@@ -28,7 +28,7 @@ import type { Workspace } from "../shared/model";
 import type { ListWorkspace } from "../shared/list";
 import { bottomInset, Button, errorText, focusSoon, IconButton, SubmitScope, text, type Theme } from "./kit";
 import { glyphColor } from "./home-list";
-import { useArranged, useHomeModel, type HomeSources } from "./home-data";
+import { useHomeModel, type HomeSources } from "./home-data";
 import { useInbox } from "./inbox";
 import { QuestionBody, QuestionDismissX, type SendReady } from "./questions";
 import { DismissReveal, useDismiss } from "./dismiss";
@@ -83,14 +83,13 @@ function cardWord(card: DeckCard): string {
   if (card.kind === "brief") return card.s.word ?? "Ask";
   switch (card.item?.kind) {
     case "merge": return "Merge"; case "reviewers": return "Add reviewers"; case "send": return "Send"; case "answer": return "Your answer";
-    case "hold": return "Paused"; case "retry": case "capped": case "message": return "Retry"; case "check": return "Check"; case "stuck": return "Stuck";
-    case "alert": return card.item.severity === "critical" ? "Urgent" : "Action";
+    case "hold": return "Paused"; case "retry": case "capped": case "message": return "Retry"; case "check": return "Check"; case "decision": return "Blocked"; case "stuck": return "Stuck";
     case "person": return card.item.review ? "Re-review" : "Someone else";
     default: return card.s.word ?? "Needs you";
   }
 }
 const cardIcon = (card: DeckCard) => card.kind === "permission" ? "ShieldQuestion" : card.kind === "question" ? "MessageCircleQuestion" : card.kind === "answer" ? "MessageSquareReply"
-  : card.item?.kind === "stuck" ? "OctagonAlert" : card.item?.kind === "alert" ? (card.item.severity === "critical" ? "OctagonAlert" : "TriangleAlert") : card.item?.kind === "merge" ? "GitMerge" : card.item?.kind === "reviewers" ? "UserPlus" : card.item?.kind === "person" ? "UserRound" : card.item?.kind === "send" ? "Send" : card.kind === "finished" ? "Flag" : card.s.icon;
+  : card.item?.kind === "stuck" ? "OctagonAlert" : card.item?.kind === "merge" ? "GitMerge" : card.item?.kind === "reviewers" ? "UserPlus" : card.item?.kind === "person" ? "UserRound" : card.item?.kind === "send" ? "Send" : card.kind === "finished" ? "Flag" : card.s.icon;
 /**
  * The card Skip names what it skips, so it never reads as the workspace (Tom, beta.3: "at first I thought it skips the
  * workspace"): the card's kind where one word says it, else "card", the deck's own word ("N skipped" counts cards).
@@ -107,10 +106,7 @@ const askFor = (context: readonly ContextRequest[], card: DeckCard) => contextFo
 export function CatchUp({ theme, compact, deps, navigation, onExit }: { theme: Theme; compact: boolean; deps: CatchUpDeps; navigation: Nav; onExit: () => void }) {
   const c = theme.colors; const t = text(c, compact);
   const { inbox, live, extras } = deps.sources;
-  const homeModel = useHomeModel(deps.sources);
-  // The deck deals the rows Home's strip counts: Display's filters applied (useArranged, invariant 249).
-  const { arranged } = useArranged(deps.sources, homeModel);
-  const model = useMemo(() => ({ ...homeModel, groups: arranged.byGroup }), [homeModel, arranged]);
+  const model = useHomeModel(deps.sources);
   const rows = useInbox(inbox, () => inbox.rows());
   const version = useSyncExternalStore(live.subscribe, live.version, live.version);
   const context = useSyncExternalStore(extras.subscribe, extras.context, extras.context);

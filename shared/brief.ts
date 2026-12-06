@@ -106,17 +106,6 @@ export const briefSchema = z.object({
   delivery: z.object({ state: z.enum(["queued", "sending", "retrying", "failed", "cancelled"]), error: z.string().nullable().default(null), nextAt: z.string().optional() }).nullable().optional(),
 });
 export type Brief = z.infer<typeof briefSchema>;
-/**
- * A brief with every list it draws from, whatever shape it arrived in (one-row-never-blanks-the-view, invariant 266).
- * A brief that reaches a card without going through briefSchema (a reply the host didn't parse, a record from an older
- * version) can lack `decisions`, `facts`, `links`, `moves` or `questionIds`, or a decision its `options`; 2026-12-05,
- * an answered decision brief with no facts or links threw "Cannot read property 'length' of undefined" on a phone.
- * The card and shownBrief read briefs through this, so a missing list reads as empty.
- */
-export function wholeBrief<B extends Brief>(b: B): B {
-  const x = b as Partial<Brief> & B;
-  return { ...x, decisions: (x.decisions ?? []).map(d => ({ ...d, options: d.options ?? [] })), facts: x.facts ?? [], links: x.links ?? [], moves: x.moves ?? [], questionIds: x.questionIds ?? [] };
-}
 export type BriefDecision = z.infer<typeof briefDecisionSchema>;
 export type BriefFact = z.infer<typeof briefFactSchema>;
 export type BriefMove = z.infer<typeof briefMoveSchema>;
@@ -621,12 +610,12 @@ export const newAnswerId = (): string => `a${Date.now().toString(36)}-${Math.ran
  * Decisions backed by a stored question show that question's live, full text and its recorded answer.
  */
 export function shownBrief(row: Brief, live: { brief: Brief | null } | undefined, questions: readonly Pick<Question, "id" | "question" | "options" | "answer">[] = []): { brief: Brief; actionable: boolean } {
-  const mine = wholeBrief(live?.brief?.id === row.id ? live.brief! : row);
+  const mine = live?.brief?.id === row.id ? live.brief! : row;
   const byId = new Map(questions.map(q => [q.id, q]));
   const decisions = mine.decisions.map(d => {
     const q = byId.get(d.id);
     if (!q) return d;
-    const options = q.options?.length ? q.options.map(o => ({ letter: o.letter, label: o.label, consequence: o.consequence ?? null })) : d.options;
+    const options = q.options.length ? q.options.map(o => ({ letter: o.letter, label: o.label, consequence: o.consequence ?? null })) : d.options;
     const chosen = d.chosen ?? q.answer?.choice ?? null;
     return { ...d, question: q.question, options, chosen, words: d.words ?? (chosen ? q.answer?.words ?? null : null) };
   });
@@ -740,17 +729,6 @@ export function briefCardAsk<B extends Pick<Brief, "state" | "kind" | "source" |
 }
 
 /** The PR an add-reviewers brief asks about: its Add reviewers move's PR. Null for every other kind. */
-/**
- * Follow-up's own PR-event brief (a conflict, review threads, a failing check: `source` followup, kind review): a test
- * for the PR keys it is about (its facts' PR, its Open PR move, else a "#N" its ask names). Null for any other brief.
- * Its repair rides a Send row, which it folds into (shared/needs-block.ts).
- */
-export function repairBriefPrs(b: { kind?: string; source?: string; factsPr?: string | null; ask?: string; moves?: readonly { kind: string; prKey?: string | null }[] }): ((prKey: string) => boolean) | null {
-  if (b.kind !== "review" || b.source !== "followup") return null;
-  const keys = [b.factsPr, ...(b.moves ?? []).map(m => m.prKey)].filter((k): k is string => !!k);
-  const numbers = keys.length ? [] : [...(b.ask ?? "").matchAll(/#(\d+)\b/g)].map(m => m[1]!);
-  return key => keys.includes(key) || numbers.includes(key.split("#").pop()!);
-}
 export function reviewersBriefPr(b: { kind: string; moves?: readonly { kind: string; prKey?: string | null }[]; prKey?: string }): string | null {
   if (b.kind !== "reviewers") return null;
   return b.prKey ?? b.moves?.find(m => m.kind === "add_reviewers")?.prKey ?? null;

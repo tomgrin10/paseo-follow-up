@@ -2,13 +2,6 @@ import { prTone, stackOrder, type NeedItem, type PrTone } from "./attention";
 import type { Pr, Workspace } from "./model";
 import { agentRunning, type InboxRow } from "./inbox";
 import { rowChips, type RowChips } from "./row-chips";
-import { needsYouBlock, type BlockBrief } from "./needs-block";
-import { briefKey, HEADLINE_ICON, HEADLINE_TONE, HEADLINE_WORD, rowWord, workspaceHeadline, type HeadlineKey, type HeadlineTone } from "./headline";
-import type { BriefKind } from "./brief";
-import type { Question } from "./questions";
-import { finishedAgent, finishedPr, finishedTask } from "./finished";
-import type { ContextRequest } from "./catch-up";
-import { unreadAnswer } from "./your-questions";
 
 /**
  * The new workspace view's pure parts (client/view-r.tsx, invariants 220-223): the index's section order, what a
@@ -26,62 +19,21 @@ export function indexSections(wide: boolean): IndexSection[] {
 }
 
 /** A section header's count and the most urgent thing in it, in words, for when it is folded. */
-/** `count` is what isn't settled (invariant 271); `all` everything, settled included, when that is more. */
-export type SectionSummary = { count: number; state: string | null; tone: "danger" | "warning" | "plain"; all?: number };
+export type SectionSummary = { count: number; state: string | null; tone: "danger" | "warning" | "plain" };
 
 const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 const STATE_RANK: PrTone[] = ["danger", "warning", "pending", "draft", "approved", "unknown", "merged", "closed"];
 
 /**
- * Needs you, one entry per index row (invariant 224, one-needs-you-count): the tool asks as one row, then the asks and
- * rows of the workspace's one Needs you block (shared/needs-block.ts needsYouBlock). A brief that points at an open
- * question folds into that question's row (invariant 79, one ask, one item), so a decision brief and its own question
- * are one row, as in the panel's block. Every Needs-you number in the view (the section header open and folded, the
- * header's "N need you", the overview's "N things need you") is needsCount of this list, so they always agree, and
- * they equal the block's own count.
- * `brief`: the main agent's open brief this surface shows (true: one with no question and no kind), or null.
+ * Needs you, one entry per index row (invariant 224, one-needs-you-count): the tool asks as one row, the brief, then
+ * needsYou's items. Every Needs-you number in the view (the section header open and folded, the header's "N need you",
+ * the overview's "N things need you") is needsCount of this list, so they always agree.
  */
-export type NeedEntry = { kind: "permissions"; count: number } | { kind: "brief"; briefKind: BriefKind | null }
-  | { kind: "item"; item: NeedItem; /** This row carries the brief's context: the question it points at, or the Send or reviewers row it folded into. */ withBrief?: boolean }
-  /** An answer to the developer's own question they haven't opened (Your questions; Home's ANSWER_TIER row): last, never a blocker. */
-  | { kind: "answer"; id: string; ask: string };
-export type EntriesExtra = { permissions: number; brief: BlockBrief | boolean | null; questions?: readonly Pick<Question, "id" | "answer" | "closed">[];
-  /** This workspace's questions (Your questions, oldest first, as the store keeps them): the unread answers become rows. */
-  answers?: readonly Pick<ContextRequest, "id" | "ask" | "state" | "readAt">[] };
-export function needsEntries(items: readonly NeedItem[], extra: EntriesExtra): NeedEntry[] {
-  const brief: BlockBrief | null = extra.brief === true ? { questionIds: [] } : extra.brief || null;
-  const block = needsYouBlock(items, brief, extra.questions ?? []);
-  const asks: NeedEntry[] = block.cards.flatMap((c): NeedEntry[] => {
-    if (c.kind === "brief") return [{ kind: "brief", briefKind: (brief?.kind as BriefKind | undefined) ?? null }];
-    const item = items.find(i => i.kind === "question" && i.questionId === c.questionId);
-    return item ? [{ kind: "item", item, ...(c.brief ? { withBrief: true } : {}) }] : [];
-  });
-  const answers = (extra.answers ?? []).filter(unreadAnswer).reverse().map(r => ({ kind: "answer" as const, id: r.id, ask: r.ask }));
-  return [...(extra.permissions ? [{ kind: "permissions" as const, count: extra.permissions }] : []), ...asks, ...block.rows.map(item => ({ kind: "item" as const, item, ...(item.key === block.foldedInto ? { withBrief: true } : {}) })), ...answers];
+export type NeedEntry = { kind: "permissions"; count: number } | { kind: "brief" } | { kind: "item"; item: NeedItem };
+export function needsEntries(items: readonly NeedItem[], extra: { permissions: number; brief: boolean }): NeedEntry[] {
+  return [...(extra.permissions ? [{ kind: "permissions" as const, count: extra.permissions }] : []), ...(extra.brief ? [{ kind: "brief" as const }] : []), ...items.map(item => ({ kind: "item" as const, item }))];
 }
-export const needsCount = (items: readonly NeedItem[], extra: EntriesExtra): number => needsEntries(items, extra).length;
-
-/**
- * What an index Needs-you row is, as Home's rows say it (one icon and word per kind, shared/headline.ts): a question
- * reads Question with its glyph, a Review its PR glyph, a repair Send, a merge Merge. Never a question's glyph or "a
- * question waits" for something that isn't one. `state`: the folded section's words when this entry is first.
- */
-export type NeedLook = { key: HeadlineKey | "answer"; icon: string; tone: HeadlineTone; word: string; state: string };
-const STATE: Record<HeadlineKey, string> = {
-  permission: "a tool waits for your OK", error: "an agent stopped on an error", paused: "an agent is paused", blocked: "something is blocked on you",
-  decision: "a decision waits", question: "a question waits", action: "an action waits for you", repairs: "repairs to send", finish: "ready to finish",
-  merge: "a merge waits", reviewers: "reviewers to add", review: "a review waits", finished: "an agent finished", flagged: "a check failed",
-  pr_closed: "a PR closed", pr_merged: "a PR merged",
-};
-export function needLook(e: NeedEntry): NeedLook {
-  // Home's answer row (shared/home.ts, ANSWER_TIER): the reply glyph, amber, "Answer".
-  if (e.kind === "answer") return { key: "answer", icon: "MessageSquareReply", tone: "warning", word: "Answer", state: "an answer to read" };
-  const key: HeadlineKey = e.kind === "permissions" ? "permission" : e.kind === "brief" ? (e.briefKind ? briefKey(e.briefKind) : "decision") : workspaceHeadline([e.item])!.key;
-  const h = e.kind === "item" ? workspaceHeadline([e.item])! : null;
-  const stopped = e.kind === "item" && e.item.kind === "question" && e.item.state === "stopped";
-  return { key, icon: HEADLINE_ICON[key], tone: HEADLINE_TONE[key], word: h ? rowWord(h) : HEADLINE_WORD[key], state: stopped ? "an agent stopped for your answer" : STATE[key] };
-}
-
+export const needsCount = (items: readonly NeedItem[], extra: { permissions: number; brief: boolean }): number => needsEntries(items, extra).length;
 /**
  * An index row's one-click chips (invariant 200): a question entry offers the chips Home's row offers for that
  * question, Read last (it opens the row in the reader). They sit on needsEntries' rows, so they add no row and no count.
@@ -94,16 +46,18 @@ export function needChips(e: NeedEntry, w: Pick<Workspace, "id" | "questions">):
 }
 
 export function sectionSummary(s: IndexSection, w: Pick<Workspace, "prs" | "mainAgentId" | "contributorAgentIds"> & { obligations?: Workspace["obligations"] }, now: number, ctx: {
-  rows: readonly Pick<InboxRow, "agentId" | "status" | "subagents">[]; needs: readonly NeedItem[]; cards: readonly { freshness: { kind: string } }[]; links: number; linksAll?: number; permissions: number; brief: EntriesExtra["brief"]; questions?: EntriesExtra["questions"]; answers?: EntriesExtra["answers"];
+  rows: readonly Pick<InboxRow, "agentId" | "status" | "subagents">[]; needs: readonly NeedItem[]; cards: readonly { freshness: { kind: string } }[]; links: number; permissions: number; brief: boolean;
   tasks?: readonly { status: string }[];
 }): SectionSummary {
   void now;
   switch (s) {
     case "needs": {
-      const entries = needsEntries(ctx.needs, { permissions: ctx.permissions, brief: ctx.brief, questions: ctx.questions, answers: ctx.answers });
-      if (!entries.length) return { count: 0, state: null, tone: "plain" };
+      const count = needsCount(ctx.needs, { permissions: ctx.permissions, brief: ctx.brief });
+      if (!count) return { count: 0, state: null, tone: "plain" };
+      const first = ctx.permissions ? "permission" : ctx.brief ? "brief" : ctx.needs[0]!.kind;
       const stopped = ctx.needs.some(n => n.kind === "question" && n.state === "stopped");
-      return { count: entries.length, state: stopped ? "an agent stopped for your answer" : needLook(entries[0]!).state, tone: "warning" };
+      const state = stopped ? "an agent stopped for your answer" : first === "permission" ? "a tool waits for your OK" : first === "question" || first === "brief" ? "a question waits" : first === "merge" ? "a merge waits" : first === "send" ? "repairs to send" : first === "reviewers" ? "reviewers to add" : "waits on you";
+      return { count, state, tone: "warning" };
     }
     case "prs": {
       const open = w.prs.filter(p => p.snapshot?.state === "OPEN");
@@ -111,32 +65,27 @@ export function sectionSummary(s: IndexSection, w: Pick<Workspace, "prs" | "main
       const look = open.filter(p => prTone(p) === "warning").length;
       const approved = open.filter(p => prTone(p) === "approved").length;
       const state = fix ? `${fix} to fix` : look ? `${plural(look, "needs", "need")} a look` : approved ? `${approved} approved` : open.length ? "in review" : w.prs.length ? "all merged" : null;
-      // Open PRs only (invariant 271): a merged or closed PR is settled (finishedPr), behind "Show all N".
-      const live = w.prs.filter(p => !finishedPr(p)).length;
-      return { count: live, state, tone: fix ? "danger" : look ? "warning" : "plain", ...(w.prs.length > live ? { all: w.prs.length } : {}) };
+      return { count: w.prs.length, state, tone: fix ? "danger" : look ? "warning" : "plain" };
     }
     case "agents": {
       const ids = [w.mainAgentId, ...(w.contributorAgentIds ?? []).filter(id => id !== w.mainAgentId)];
       const rows = ctx.rows.filter(r => ids.includes(r.agentId));
       const working = rows.filter(agentRunning).length;
-      // Unsettled subagents only: the inbox row's count leaves closed ones out (invariant 271, descendants).
       const subs = rows.reduce((n, r) => n + (r.subagents ?? 0), 0);
       const state = [working ? `${working} working` : "idle", subs ? plural(subs, "subagent") : null].filter(Boolean).join(" · ");
-      // The main agent always counts; a contributor Paseo closed is settled.
-      const live = ids.filter(id => id === w.mainAgentId || !rows.some(r => r.agentId === id && finishedAgent(r))).length;
-      return { count: live, state, tone: "plain", ...(ids.length > live ? { all: ids.length } : {}) };
+      return { count: ids.length, state, tone: "plain" };
     }
     case "tasks": {
       const tasks = ctx.tasks ?? w.obligations ?? [];
-      const open = tasks.filter(t => !finishedTask(t));
+      const open = tasks.filter(t => t.status !== "done" && t.status !== "waived");
       const blocked = open.filter(t => t.status === "blocked").length;
-      return { count: open.length, state: blocked ? `${blocked} waiting on you` : open.length ? null : tasks.length ? "all done" : null, tone: blocked ? "warning" : "plain", ...(tasks.length > open.length ? { all: tasks.length } : {}) };
+      return { count: open.length, state: blocked ? `${blocked} waiting on you` : open.length ? null : tasks.length ? "all done" : null, tone: blocked ? "warning" : "plain" };
     }
     case "cards": {
       const live = ctx.cards.filter(c => c.freshness.kind === "live").length;
       return { count: ctx.cards.length, state: live ? `${live} live` : null, tone: "plain" };
     }
-    case "links": return { count: ctx.links, state: null, tone: "plain", ...((ctx.linksAll ?? 0) > ctx.links ? { all: ctx.linksAll } : {}) };
+    case "links": return { count: ctx.links, state: null, tone: "plain" };
     default: return { count: 0, state: null, tone: "plain" };
   }
 }
@@ -221,93 +170,4 @@ export type ViewAt = { kind: "question"; id: string } | { kind: "card"; id: stri
 export function viewAtRow(at: ViewAt, rowKeys: readonly string[]): string | null {
   const keys = at.kind === "question" ? [`need:question:${at.id}`, `need:answer:${at.id}`] : [`card:${at.id}`];
   return keys.find(k => rowKeys.includes(k)) ?? null;
-}
-
-/**
- * The side panel and phone (invariant 225, the-panel-is-needs-you-and-a-dock): the dock's tiles under the header,
- * Needs you filling what is left, and a 5-row cap on every section of the tab view's index.
- */
-export const CAP = 5;
-/** At most CAP rows; past it the CAP-1 first and how many more ("N more" opens the whole list in the reader). */
-export function capRows<T>(rows: readonly T[]): { shown: T[]; more: number } {
-  if (rows.length <= CAP) return { shown: [...rows], more: 0 };
-  return { shown: rows.slice(0, CAP - 1), more: rows.length - (CAP - 1) };
-}
-
-/**
- * Only what isn't settled, by default (invariant 271, only-unsettled-by-default): a list (a tab section, a side panel
- * tile's list, an agent's subagents) shows its unsettled rows, at most CAP in a tab section, then one "Show all N" row
- * (N: every row, settled included) whenever anything is left out. One settled rule per kind, shared/finished.ts: a
- * merged or closed PR, a done or waived task, a closed agent, a done or cancelled linked item.
- */
-export function unsettledRows<T extends { settled?: boolean }>(rows: readonly T[], cap = Infinity): { shown: T[]; all: number } {
-  const live = rows.filter(r => !r.settled);
-  const shown = live.length > cap ? live.slice(0, cap - 1) : live;
-  return { shown, all: shown.length < rows.length ? rows.length : 0 };
-}
-export const showAllWords = (n: number) => `Show all ${n}`;
-
-export type DockTile = { key: "prs" | "spec" | "links" | "agents" | "tasks" | "cards"; label: string; icon: string; count: number | null; words: string | null; tone: SectionSummary["tone"]; muted: boolean };
-/** The dock: six tiles in two fixed rows, the same at any count; a tile's words are its most urgent state, plain says none. */
-export function dockTiles(s: { prs: SectionSummary; tasks: SectionSummary; links: number; agents: number; cards: number; spec: boolean }): DockTile[] {
-  const urgent = (x: SectionSummary) => x.tone === "plain" ? null : x.state;
-  return [
-    { key: "prs", label: "PRs", icon: "GitPullRequest", count: s.prs.count, words: urgent(s.prs), tone: s.prs.tone, muted: false },
-    { key: "spec", label: "Spec", icon: "FileText", count: null, words: null, tone: "plain", muted: !s.spec },
-    { key: "links", label: "Links", icon: "Link", count: s.links, words: null, tone: "plain", muted: false },
-    { key: "agents", label: "Agents", icon: "Bot", count: s.agents, words: null, tone: "plain", muted: false },
-    { key: "tasks", label: "Tasks", icon: "ListChecks", count: s.tasks.count, words: urgent(s.tasks), tone: s.tasks.tone, muted: false },
-    { key: "cards", label: "Cards", icon: "LayoutList", count: s.cards, words: null, tone: "plain", muted: false },
-  ];
-}
-
-/** How many measured rows fit `box` px, keeping room for an "N more" line when not all do; unmeasured (0) draws all. */
-export function fitCount(heights: readonly number[], box: number, moreH: number): number {
-  if (!box || heights.reduce((n, h) => n + h, 0) <= box) return heights.length;
-  let y = 0; let fit = 0;
-  for (const h of heights) { if (y + h + moreH > box) break; y += h; fit++; }
-  return fit;
-}
-
-/** Nothing needs you: what is moving instead, running agents first, then PRs in checks or review, at most QUIET_CAP. */
-export const QUIET_CAP = 5;
-export const quietRows = <T>(running: readonly T[], waiting: readonly T[]): T[] => [...running, ...waiting].slice(0, QUIET_CAP);
-/** The line when nothing moves either: the last activity's age in one unit ("1h ago", never "1h 29m ago"). */
-export function lastActivityWords(at: string | null, now: number): string {
-  const ms = at ? now - Date.parse(at) : NaN;
-  if (!Number.isFinite(ms)) return "Nothing needs you";
-  const m = Math.max(0, Math.floor(ms / 60_000));
-  const age = m < 1 ? "just now" : m < 60 ? `${m}m ago` : m < 60 * 24 ? `${Math.floor(m / 60)}h ago` : `${Math.floor(m / 1440)}d ago`;
-  return `Nothing needs you · last activity ${age}`;
-}
-
-/**
- * The tab's index column (invariant 269, the-index-is-on-the-right-and-resizable): on the right, so the view isn't
- * Paseo's sidebar and then a second sidebar; its share of the width is dragged (ResizableSplit), per device. The
- * default is the old fixed column (272, 300 or 320 px by the view's width, `indexDefaultFraction`); it never goes under
- * 240 px (a row keeps its title and state) and the reader keeps at least 420 px.
- */
-export const INDEX_SPLIT = { range: [0.15, 0.5] as [number, number], minSide: 240, minMain: 420 };
-/** The index's default share of a view `width` px wide: the old fixed column's width, as a share in INDEX_SPLIT's range. */
-export function indexDefaultFraction(width: number): number {
-  const px = width >= 1400 ? 320 : width >= 1100 ? 300 : 272;
-  const [lo, hi] = INDEX_SPLIT.range;
-  return width > 0 ? Math.min(hi, Math.max(lo, px / width)) : lo;
-}
-
-/**
- * One Back (invariant 270, one-back-follows-history): every way into a page in the view (a row's press, a card link in
- * a question, a tile, a chat card's tap) is a step in one history; Back, Esc and ← go one step back, like any back
- * button. Walking the index with ↑/↓ or j/k (or the reader's Previous and Next) moves the selection without adding a
- * step. Opening the page already shown adds nothing. With no step left, Back goes to the start: the overview (the tab),
- * or the index or Needs you (the side panel and a phone).
- */
-export type NavHow = "press" | "step";
-export function navGo<P>(hist: readonly P[], from: P, to: P, how: NavHow, same: (a: P, b: P) => boolean): P[] {
-  if (how === "step" || same(from, to)) return [...hist];
-  return [...hist, from];
-}
-export function navBack<P>(hist: readonly P[], start: P): { to: P; hist: P[] } {
-  if (!hist.length) return { to: start, hist: [] };
-  return { to: hist[hist.length - 1]!, hist: hist.slice(0, -1) };
 }

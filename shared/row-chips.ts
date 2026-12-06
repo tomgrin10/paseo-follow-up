@@ -16,7 +16,7 @@ import type { HeadlineKey } from "./headline";
 import { isDoneOnly, isOpen, TASK_DONE } from "./questions";
 
 export type RowChip =
-  | { kind: "pick"; letter: string; label: string; recommended: boolean; /** What picking it means: the hover card of a cut chip reads it under the label. */ consequence?: string | null }
+  | { kind: "pick"; letter: string; label: string; recommended: boolean }
   /**
    * Ends every question row's line: opens the whole question card (the row's peek on desktop Home, the sheet on a phone
    * and in the sidebar view), where every option reads in full with its consequence. `hidden`: options not on the row.
@@ -36,7 +36,7 @@ export type RowChips = {
   chips: RowChip[];
 };
 
-type Q = { id: string; title: string; options: readonly { letter: string; label: string; consequence?: string | null }[]; recommend: string | null; need?: string | null; answer?: unknown; closed?: unknown };
+type Q = { id: string; title: string; options: readonly { letter: string; label: string }[]; recommend: string | null; need?: string | null; answer?: unknown; closed?: unknown };
 type Input = {
   key: HeadlineKey;
   agentId: string | null;
@@ -61,7 +61,7 @@ export function rowChips(i: Input): RowChips | null {
       const read: RowChip = { kind: "read", hidden: 0 };
       if (isDoneOnly(q)) return { target, chips: [{ kind: "done" }, read] };
       // No options: the answer is words, so Read alone (the card has its field).
-      return { target, chips: [...q.options.map(o => ({ kind: "pick" as const, letter: o.letter, label: o.label, recommended: q.recommend === o.letter, consequence: o.consequence ?? null })), read] };
+      return { target, chips: [...q.options.map(o => ({ kind: "pick" as const, letter: o.letter, label: o.label, recommended: q.recommend === o.letter })), read] };
     }
     if (i.key === "action" && i.brief && i.agentId && i.brief.state === "open" && i.brief.kind === "action")
       return { target: { kind: "brief", agentId: i.agentId, briefId: i.brief.id ?? null }, chips: [{ kind: "done" }] };
@@ -82,18 +82,13 @@ export function rowChips(i: Input): RowChips | null {
  */
 export type FitOpts = { charPx: number; chrome: number; recChrome: number; gap: number; maxLabel: number; floorChars: number; readPx: number; readMorePx: number; /** Lines the chips may wrap onto when every option then fits whole (2 on every surface). */ lines?: number };
 type Pick = Extract<RowChip, { kind: "pick" }>;
-/**
- * A label's width at the average glyph (charPx), plus what wide glyphs ("%", "@", "M", "W", about 0.9 em) add: the
- * average alone suits long labels, but a short one with a "%" ran past it ("4%" drew as "4..").
- */
-export const labelPx = (label: string, charPx: number): number => (label.length + 0.6 * (label.match(/[%@MW]/g)?.length ?? 0)) * charPx;
 /** Each chip with its max width; brk marks the first chip of a wrapped second line. */
 export function fitChips(chips: readonly RowChip[], width: number, o: FitOpts): { chip: RowChip; max: number | null; brk?: boolean }[] {
   const picks = chips.filter((c): c is Pick => c.kind === "pick");
   const hasRead = chips.some(c => c.kind === "read");
   if (!picks.length) return chips.map(chip => ({ chip, max: null }));
   const chromeOf = (p: Pick) => p.recommended ? o.recChrome : o.chrome;
-  const natural = (p: Pick) => chromeOf(p) + Math.min(o.maxLabel, labelPx(p.label, o.charPx));
+  const natural = (p: Pick) => chromeOf(p) + Math.min(o.maxLabel, p.label.length * o.charPx);
   const floor = (p: Pick) => Math.min(natural(p), chromeOf(p) + o.floorChars * o.charPx);
   const rec = picks.find(p => p.recommended) ?? null;
   const rest = picks.filter(p => p !== rec);
@@ -102,7 +97,7 @@ export function fitChips(chips: readonly RowChip[], width: number, o: FitOpts): 
   // whole, so a phone or sidebar row with two short options offers both instead of the recommended one alone.
   if ((o.lines ?? 1) > 1) {
     // Whole labels here, past the one-line cap: wrapping is only worth a second line when nothing on it is cut.
-    const whole = (p: Pick) => chromeOf(p) + labelPx(p.label, o.charPx);
+    const whole = (p: Pick) => chromeOf(p) + p.label.length * o.charPx;
     if (picks.every(p => whole(p) <= width)) {
     const items = [...picks.map(p => ({ chip: p as RowChip, w: whole(p) })), ...(hasRead ? [{ chip: { kind: "read", hidden: 0 } as RowChip, w: o.readPx }] : [])];
     const brk: boolean[] = []; let lines = 1, x = 0;
@@ -137,7 +132,7 @@ export function fitChips(chips: readonly RowChip[], width: number, o: FitOpts): 
   for (const p of [...(rec && shown.includes(rec) ? [rec] : []), ...shown.filter(p => p !== rec)]) {
     const add = Math.max(0, Math.min(natural(p) - max.get(p)!, spare)); max.set(p, max.get(p)! + add); spare -= add;
   }
-  const out: { chip: RowChip; max: number | null }[] = shown.map(p => ({ chip: p, max: Math.ceil(max.get(p)!) }));
+  const out: { chip: RowChip; max: number | null }[] = shown.map(p => ({ chip: p, max: Math.floor(max.get(p)!) }));
   if (hasRead) out.push({ chip: { kind: "read", hidden: picks.length - shown.length }, max: null });
   return out;
 }
@@ -145,14 +140,6 @@ export function fitChips(chips: readonly RowChip[], width: number, o: FitOpts): 
 /** How many lettered chips a layout shows before the rest fold onto Read, until the line's width is known. */
 export const CHIP_CAP = { wide: 4, touch: 3, dense: 2 } as const;
 /** How wide one option's label may get before it ends in "…" (the full label is in the card, one step away on Read). */
-/**
- * The space between a chip line's two lines (`chip-lines-read-as-one-block`), one value for every surface that draws
- * ChipLine (Home, the sidebar view, the workspace view's index, phones): half the 8 px (desktop) and 12 px (touch) the
- * lines sat apart before, so a wrapped row reads as one block. The horizontal gap and the chip sizes are unchanged. On
- * touch a chip's vertical hit slop toward the other line is half this gap, so two lines' targets meet and never overlap
- * (32 + 3 + 6 = 41 pt each on a two-line phone row; one line keeps 44).
- */
-export const CHIP_ROW_GAP = { touch: 6, pointer: 4 } as const;
 export const CHIP_LABEL_MAX = { wide: 168, touch: 150, dense: 104 } as const;
 
 /** Before the line is measured: every pick up to the cap in letter order, the recommended one always among them, then Read. */

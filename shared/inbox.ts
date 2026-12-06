@@ -303,16 +303,6 @@ function withoutReasons(needs: Needs | null, drop: readonly Reason[]): Needs | n
   return reasons.length ? { reasons, since: reasons.map(r => r.at).sort()[0] } : null;
 }
 /** Drop the run-state flags a newer turn has outlived (all of them without `before`); null when nothing is left. */
-/**
- * Follow-up's own inference that steps aside for another plugin's word (invariant 262): `paused`, read from a guard's
- * state. While a live alert names the agent (`follow.attention-set` with its agentId), the plugin that owns the hold
- * already says what it needs, so the row and the card say it once, in the alert's words: the paused reason and an open
- * paused brief are left out. Read-time only: the stored flag stays, and applies again once the alert is gone.
- */
-export const ALERT_OWNED_REASONS: readonly Reason[] = ["paused"];
-export function besideAlert<B extends { kind: string; state: string }>(live: { needs: Needs | null; brief: B | null }): { needs: Needs | null; brief: B | null } {
-  return { needs: withoutReasons(live.needs, ALERT_OWNED_REASONS), brief: live.brief && live.brief.state === "open" && ALERT_OWNED_REASONS.includes(live.brief.kind as Reason) ? null : live.brief };
-}
 export function withoutRunState(needs: Needs | null, before?: string): Needs | null {
   if (!needs) return null;
   const reasons = needs.reasons.filter(r => !RUN_STATE_REASONS.includes(r.reason) || (before !== undefined && r.at >= before));
@@ -627,30 +617,12 @@ export const inboxRowSchema = z.object({
     /** An add-reviewers brief's PR, so the client withdraws it with the PR's reviewers flag (`withoutWithdrawnAsks`). */ prKey: z.string().optional() }).nullable().optional(),
   /** When the agent's current turn started, if the worker saw it start (status invariant running-is-not-stale). */
   turnStartedAt: z.string().nullable().optional(),
-  /**
-   * Its unsettled subagents by Paseo's parentAgentId, any depth (invariant 221): not closed (Paseo's idle unload ends a
-   * finished subagent, never archives it; invariant 271); absent means none. follow.agent-tree lists them.
-   */
+  /** Its live subagents by Paseo's parentAgentId, any depth (invariant 221); absent means none. follow.agent-tree lists them. */
   subagents: z.number().int().positive().optional(),
-  /** Every live (not archived) subagent, closed ones included: the "Show all N" count; absent means none. */
-  subagentsAll: z.number().int().positive().optional(),
   /** Paseo 0.16: the agent's live background work (shells, tasks); absent means none or a 0.15 host. */
   backgroundWork: z.number().int().positive().optional(),
 });
 export type InboxRow = z.infer<typeof inboxRowSchema>;
-
-/**
- * A quiet finish (one-ask-reads-the-same-everywhere): a flag that is only "finished" with no ask stated, from an agent
- * that doesn't speak for its workspace: a child started from another workspace (`delegatedFrom`; its parent reports
- * for it) or a contributor (a root agent beside the workspace's main agent; the workspace's row reports for it). No
- * surface draws it as a Needs-you row or counts it; the Agents section shows the agent idle. An ask, an error, a pause
- * or a permission keeps the agent's own row.
- */
-export function quietFinish(row: Pick<InboxRow, "agentId" | "needs" | "brief" | "delegatedFrom">, mainAgentId: string | null | undefined): boolean {
-  if (!row.needs?.reasons.length || row.needs.reasons.some(r => r.reason !== "finished")) return false;
-  if (row.brief && row.brief.state === "open" && briefAsks(row.brief, row)) return false;
-  return !!row.delegatedFrom || (!!mainAgentId && row.agentId !== mainAgentId);
-}
 
 /** An inbox row's agent is at work (invariant 240): the one rule Home's running count and the view's "N working" read. */
 export const agentRunning = (row: Pick<InboxRow, "status">): boolean => row.status === "running" || row.status === "initializing";
@@ -713,13 +685,9 @@ export function nextAfter(rows: InboxRow[], currentAgentId: string | null, now: 
   return sectionRows(rows, "needs", now).find(r => r.agentId !== currentAgentId && flagFate(r, now, !!r.workspaceId && archived.has(r.workspaceId)) === "show") ?? null;
 }
 
-/**
- * Title for a row: "Workspace › Agent" only when the workspace has more than one root agent, and only when the agent's
- * name says something the workspace's doesn't ("Retry failed card payments › Retry failed card payments" said it twice).
- */
+/** Title for a row: "Workspace › Agent" only when the workspace has more than one root agent. */
 export function rowTitle(row: Pick<InboxRow, "title" | "workspaceTitle" | "multiRoot">): { primary: string; agent: string | null } {
-  const same = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase();
-  if (row.multiRoot && row.workspaceTitle) return { primary: row.workspaceTitle, agent: same(row.title, row.workspaceTitle) ? null : row.title };
+  if (row.multiRoot && row.workspaceTitle) return { primary: row.workspaceTitle, agent: row.title };
   return { primary: row.workspaceTitle || row.title, agent: null };
 }
 

@@ -1,8 +1,8 @@
 import { autoSendHold } from "../shared/sending";
 import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import type { PluginClientContext } from "@getpaseo/plugin/client";
-import { buildHome, type HomeCounts, type HomeModel, type PaseoWorkspaceLite } from "../shared/home";
-import { arrangeHome, arrangedCounts, type ArrangedHome, type HomeView } from "../shared/home-arrange";
+import { buildHome, type HomeModel, type PaseoWorkspaceLite } from "../shared/home";
+import { arrangeHome, type ArrangedHome, type HomeView } from "../shared/home-arrange";
 import type { ArchiveFacts } from "../shared/row-menu";
 import type { InboxStore } from "./inbox-store";
 import type { LiveStore } from "./live";
@@ -104,25 +104,12 @@ export function useHomeModel(sources: HomeSources): HomeModel {
   const hold = useSyncExternalStore(extras.subscribe, () => autoSendHold(extras.usage().resources, Date.now()), () => null);
   // "Nobody's on it" rows (raised issues and urgent Compass asks) count in Needs you, the worker's one number (home
   // feed), so Home's header, strip and brief line and the sidebar badge (client/live.tsx) agree (nobody-s-on-it-is-needs-you).
-  // Other plugins' Home-level rows (shared/alerts.ts) head Needs you beside them and count the same way.
-  const raised = useSyncExternalStore(extras.subscribe, () => extras.queue().needs.length + extras.alerts().length, () => 0);
+  const raised = useSyncExternalStore(extras.subscribe, () => extras.queue().needs.length, () => 0);
   const compass = useSyncExternalStore(extras.subscribe, extras.compass, extras.compass);
   // Your questions: an unread answer is a Needs-you row; a question asking is its row's line (the home feed's context).
   const questions = useSyncExternalStore(extras.subscribe, extras.context, extras.context);
   const deps = [inbox, live, paseo, extras, a, b, c, now, sort, priorities, overseer, hold, raised, compass, questions];
   return useMemo(() => sharedHome(deps, () => buildHome({ rows: inbox.rows(), tracked: live.all(), paseo: paseo.all(), now: Date.now(), sort, priorities, hidden: overseer ? [overseer] : [], hold, compass, raised, questions })), deps);
-}
-
-/**
- * Home's status counts (one-needs-you-count, invariant 249): Display's filters applied, pinned rows in their group,
- * "Nobody's on it" rows in Needs you (arrangedCounts). Home's strip and group header, its brief line, the sidebar view's
- * badges, the sidebar item's badge and "Done while you were away" all read this, so every Needs-you number is one.
- */
-export function useHomeCounts(sources: HomeSources, model?: HomeModel): HomeCounts {
-  const own = useHomeModel(sources);
-  const m = model ?? own;
-  const { arranged } = useArranged(sources, m);
-  return useMemo(() => arrangedCounts(m, arranged), [m, arranged]);
 }
 
 /**
