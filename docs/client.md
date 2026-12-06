@@ -314,13 +314,6 @@ Each card and sheet in the view draws inside `CardBoundary` (`client/card-bounda
 renders (data the client wasn't built for, a bug in that card), it becomes one line, "This card couldn't be shown",
 with the error, and the rest of the view keeps working; new data for the workspace tries it again (invariant 189).
 
-The new view goes further (invariant 266, `one-row-never-blanks-the-view`): each index row, section, the dock and the
-side panel's lists drop alone when they throw, the index builds its parts one at a time, and the reader shows one
-line with Back. Every part a boundary leaves out is also reported to the daemon, fire and forget
-(`client/drop-report.ts`, `follow.client-drop`, at most 20 a run), since a phone's console never reaches the host:
-`client-drops.jsonl` keeps the part, its section, the error, its first stack lines, the version and the platform.
-Briefs are read through `wholeBrief` (`shared/brief.ts`), so a brief missing a list draws it as empty.
-
 ### Opening it: drawn at once, detail fills in place
 
 The view never waits on `follow.get` to draw (invariant 180, `the-view-draws-before-its-read`). `useWorkspace`
@@ -371,27 +364,20 @@ above, unchanged. On, `WorkspaceViewBody` returns `ViewR` with its own one-row h
 ⌂ Home, the title, the status, the stack bar, Checked and ↻, Auto-send, ⋯ with Settings and the version), and keeps the
 same sheets and actions.
 
-- **The index** (on the right of the reader, from 760; invariant 269): a divider the developer drags (← → on it, Enter
-  or a double-click resets), its share kept per device (default the old column, 272-320 px by the view's width; never under 240 px). One line
-  per thing in the workspace, in fixed sections
+- **The index** (left, 272-320 px wide from 760): one line per thing in the workspace, in fixed sections
   (`indexSections`, `shared/view-r.ts`): the goal, Needs you, Agents, Pull requests, Spec and linked, Tasks, Cards.
   Every section header folds it (click or Enter), remembered per device (`useFold("view-r.<section>")`); folded, it
   keeps its count and most urgent state in words (`sectionSummary`: "1 to fix", "a question waits", "1 working · 8
-  subagents"). Only what isn't settled shows (invariant 271): open PRs, open tasks, unsettled agents and subagents,
-  live links; counts are those. A section shows at most 5 rows, then "Show all N" (N: everything, settled included),
-  which opens the whole list in the reader (`capRows`, `unsettledRows`; the selected row stays in view).
-- **One Back** (invariant 270): plain "Back", one step of the view's history (a card, the question that opened it,
-  the overview); Esc and ← do the same, walking rows adds no step, and only one Back is ever drawn.
+  subagents"). A section shows at most 5 rows: the 4 first and "N more", which opens the whole list in the reader
+  (`capRows`; the selected row stays in view).
 - **The side panel and a phone** (invariant 225): Needs you and a dock. The header is two short lines (the status keeps
   every number, what waits first). Under it the dock (`Dock`, `dockTiles`): six one-line tiles in two rows, PRs · Spec ·
   Links and Agents · Tasks · Cards, that never move with a count; Spec opens the doc and is muted with no spec, every
-  other tile opens its list in Needs you's place under the one plain Back, unsettled rows first and "Show all N" in
-  place. Then the goal on one line and
+  other tile opens its list in Needs you's place with a Back bar reading "Needs you 20". Then the goal on one line and
   Needs you filling the rest (`NeedsFill`, `fitCount`): every entry that fits, then "N more". A stack row opens its PRs
   in place; an agent row has its own Open chat. With nothing waiting, "Nothing needs you" and what is moving (running
   agents, then PRs in checks or review, at most 5; `quietRows`), else "Nothing needs you · last activity 2h ago".
-- **Agents** are a tree (invariant 221): an agent with unsettled subagents has a folded "N subagents" row (a closed
-  subagent is settled; "Show all N" adds them) that reads
+- **Agents** are a tree (invariant 221): an agent with subagents has a folded "N subagents" row that reads
   `follow.agent-tree` when opened and shows them nested, each with its state; any of them opens in the reader. The
   "N subagents" row only folds and unfolds: the reader keeps what it shows and a click leaves the highlight where it
   was (j/k can step onto the row, Enter folds it there); the agent row above it opens the chat.
@@ -405,10 +391,7 @@ same sheets and actions.
   the rest of it with its context left of the options, field and Send (`questionLayout`, `shared/question-layout.ts`,
   invariant 254; CSS floats and Pretext were weighed in PR notes: the estimate needs no measuring pass and runs on
   phones too). `scripts/screenshots.mjs --only question-layout` renders six question shapes in every place. Narrow, a row pushes the reader with Back and ‹ ›, and a question's
-  answer foot sticks to the bottom (`footSticky`) with Later and Reply while it fits in a share of the screen
-  (`footPin`); taller, it follows the question in the scroll and only its Send row sticks. Every surface draws a question's options
-  through one piece, `OptionList` and `OptionRow` (`client/option-list.tsx`, sizes in `shared/option-rows.ts`): one
-  grouped list with hairline dividers, a boxed letter only with a fine pointer, 44 px rows on a phone. Cards open at full width with a reply box to
+  answer foot sticks to the bottom (`footSticky`) with Later and Reply. Cards open at full width with a reply box to
   their agent; a question's card link opens it in the reader with "Back to Q1" (`CardOpenContext`). The goal row opens
   the overview (the goal, what the work waits on, the main agent's last messages) at any time; it is also what the
   reader shows when nothing waits.
@@ -837,19 +820,6 @@ and the drafts in the question card, Your questions (ask and reply), Catch up's 
 Dispatch's field, the spec sheet's fields, and Home's search and the sidebar filter. `tests/kept-state.test.ts` fails a
 `useState` named like a sheet or a draft (`KEPT_NAMES`) unless it is listed in `EXEMPT` with why (Settings screens, the
 phone-only peek sheet, Dispatch's highlighted row). The reply box's draft has its own store (invariant 173).
-
-## Cut lines on hover
-
-Invariant 258 (`a-cut-ask-line-shows-itself-whole`). A Needs-you ask line or an option chip cut with "…" shows its whole
-text in one card on desktop web: `useLineHover` (`client/line-hover.tsx`) on the row (Home's `Row` in
-`client/home-list.tsx`, which is also the sidebar view's, and the workspace view's `IndexRow`) and on each option in
-`ChipLine` (`client/row-chips.tsx`, label, Recommended and consequence). It opens on the peek's timing (`peekStep`)
-only when `isCut` says the text is cut, sits where `lineCardPlace` (`shared/line-hover.ts`) puts it, and draws nothing on
-touch. A line's card is skipped where the row already peeks (Home's question card or agent turn); an option's card shows on
-every desktop row and closes the row's peek as it opens (`usePeekClose`, `client/turn-view.tsx`). The card is plain DOM on
-`document.body` (`buildCard`), since React Native Web offers no non-modal portal, a modal one traps focus, and `position:
-fixed` inside the sidebar is caught by Paseo's transformed container. A wrapped chip line's lines
-sit `CHIP_ROW_GAP` apart (`shared/row-chips.ts`).
 
 ## Agent peek
 
