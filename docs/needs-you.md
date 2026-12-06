@@ -18,18 +18,11 @@
   `facts_live` event withdraws the rest, with Follow-up's own PR card of that kind (`briefStep` `fact_ended`). An agent
   with a PR Follow-up couldn't read keeps everything (unknown is not off). One predicate, `asksForReviewers`
   (`shared/attention.ts`), decides "Add reviewers" for both the flag and the Needs-you item: an open, non-draft PR with
-  no reviewers, in a repository someone is set up to review, that the developer merges (`developerMerges`: not the
-  agent, and not the repository's maintainers). Invariants `outside-fact-is-live` (`factFlagViolations`),
-  `agent-merges-asks-nothing` and `a-pr-you-cant-merge-never-asks-you`.
-- **PR-linked asks expire** (`pr-linked-asks-expire`, invariant 210). An agent's Review or Action whose `needs_you`
-  links PRs (`pr` links) stops asking once every one of them is known merged or closed, one of them after the agent
-  asked (GitHub's close time). Its card reads "No longer needed · the PR moved on" and the finish it flagged leaves
-  Needs you. An ask about PRs that had already ended stays. An unread or open PR keeps the ask. Decisions
-  and asks with questions follow their own lifecycle.
+  no reviewers, in a repository someone is set up to review, that the agent doesn't merge itself. Invariants
+  `outside-fact-is-live` (`factFlagViolations`) and `agent-merges-asks-nothing`.
 - **In-flight work reads as waiting.** A PR registered with `agentMerges`, or any PR in a No review repository
   (`agentMerges(pr)`, [review mode](prs.md#review-mode)), is the agent's own merge, so it asks the developer for
-  neither reviewers nor a merge. A PR in a repository where the developer's GitHub access is below write waits on that
-  repository's maintainers ([who merges](prs.md#who-merges)): no merge or reviewers ask, and its merge is quiet. A working or waiting task puts the workspace in Waiting (never Quiet),
+  neither reviewers nor a merge. A working or waiting task puts the workspace in Waiting (never Quiet),
   and a waiting task is the agent's declared wait: its live line is the task's title, with the waiting icon. Invariant
   `in-flight-reads-waiting`; `tests/in-flight-status.test.ts` enumerates every in-flight signal.
 - **Background work is running (Paseo 0.16).** An agent that started a shell or task and ended its turn reports
@@ -243,16 +236,6 @@ Queued with when it retries, Retrying, Failed with **Retry**, Not sent) and clea
 - **Grouping** (`shared/home.ts`): every workstream in one list, grouped by what it needs (`HOME_GROUPS`: needs,
   sending, running, waiting, later, quiet). A tracked workspace's group comes from `trackedGroup`, which reads the
   status model ([workspaces.md](workspaces.md#status-model)).
-- **One ask reads the same everywhere** (invariant 249, `one-ask-reads-the-same-everywhere`): every Home-level
-  Needs-you number reads `useHomeCounts` (Display's filters applied); a running agent never hides its workspace's ask
-  (an approved PR reads Merge with "· 1 running"); a finish after Ask again reads that the Done check is out
-  (`finishLine`); a row keeps the "#N" in the agent's own words (`rowLine`); a fresh install's backlog (invariant 203)
-  is one line, "N repairs waiting for your OK", that counts once and opens to its workspaces, each with its own Send.
-- **Running beside an ask** (invariant `running-and-needs-you-are-separate`): the group says what a row needs, never
-  whether its agents run. `runningIn` counts each workspace's running root agents and every row carries the count
-  (`running`); a Needs-you row draws it after its line ("· 2 running", Working's spinner), and the workspace's other
-  root agents' Working rows fold into it, so it shows once. The brief's "Nothing needs you. N running." counts every
-  workspace with a running agent (`HomeModel.running`); group counts stay their own rows.
 - **A row's age** (`one-age-per-ask`): a row headlined by a question is as old as the question (`askedAt`), so Home,
   the sidebar, Catch up's meta line and the card's "Asked 39m ago" agree; `age` and `ago` count the same floored
   minutes. Question titles start with a capital (`questionTitle`), and a narrow card (a phone, under `NARROW_ASK_PX`)
@@ -269,24 +252,6 @@ Queued with when it retries, Retrying, Failed with **Retry**, Not sent) and clea
   width, with the memory % only when the reading is current; while it shows, the memory meter keeps its reading and
   drops "· paused". On phones the status strip has its row to itself (the version is a caption at the end of the list). Agents read the same rows: `sending` on
   `workspace_status`, `inbox_list` (on the main agent's row) and `workstreams`; their Send now is `send_repairs`.
-- **One-click chips on Needs-you rows** (#397, `shared/row-chips.ts`, `client/row-chips.tsx`, invariant 200
-  `needs-you-chips-read-before-you-pick`): one line under a Needs-you row answers its headline ask. A question's
-  lettered options (the recommended one with a stronger disc and border and the card's thumb glyph, never coloured), then **Read**,
-  which always ends the line; an action card's Done; Sign off on a finished, merged or closed row; Open #N on a review
-  row. Read opens the question card itself (`QuestionBody`: the whole text, context, links, task line, every option with
-  its consequence, Something else, Add note, Send), never a copy: on desktop Home in the row's peek (`PeekHost`, the same
-  one an agent row's turn uses; a question row peeks its question after a 350 ms rest or on focus, and Read pins it), on
-  a phone and in the sidebar view as a sheet. One peek at a time, Esc closes it and focus goes back to the row. The card
-  reads the list's own copy of the question (the list carries open questions whole), so opening it reads nothing. Options
-  that don't fit the row (each shown one keeps 24 readable characters; Read's width is reserved first) are counted on
-  Read ("Read all 5"). A pick, Done or Sign off is held on the client for a 6 s Undo window (`runUndoable`) and
-  sent only when it ends, through the card's own path (`follow.answer-question`, `follow.sign-off`); meanwhile the row
-  holds its place and reads "Sending A · CSV [Undo]", then "Sent" for 2 s. That row's Undo is the only one, on every
-  surface: the window runs without a toast over the list (`inPlace`; Ctrl+Z still finds it). In the new workspace view
-  (Display › New workspace view) each index Needs-you question row carries the same line (`needChips` in
-  `shared/view-r.ts`, on `needsEntries`' rows, so the count stays one), and its Read opens the row in the reader. A line
-  draws nothing until it is measured, then its chips once; a line drawn later starts at the last measured width. Cost
-  (Home, 20 question rows): `tests/home-cost.test.ts`.
 - **Search, sort and colour:**
   - `shared/search.ts`: the client-side omnibox index. `rowHit` turns a hit into what the list Row shows (in-place
     highlights, or line 2 as "<Field> · excerpt" for a field the row hides); search results are that Row
@@ -457,13 +422,6 @@ about a card (`cardKey`), a free question has `cardKey: null`. Design: `DESIGN.m
   owned by the agent that answered, the Q&A as its `note`), Withdraw. Each records `by`; an agent's act never marks
   the answer read for the developer (`readAt` is the developer's only), and the agent a question was asked of can't
   act on it (it answers with `context_reply`).
-- **Where the answer is** (invariant 259, `an-answer-is-never-hidden`): one settled rule (`questionSettled`): asking,
-  or answered and not opened, waits; opened (`seen`) or Done or withdrawn is settled. The chat card shows the answer's
-  first line (`answerLine`) and opens the whole answer in place, which reads it. The new workspace view has no Your
-  questions card: each unread answer is a Needs-you row there (`needsEntries` `answers`, last, Home's look, counted in
-  every Needs-you number), the question with the answer's first line; it opens in the reader with Done · Reply · Make a
-  task · Open chat (`AnswerItem`) and is read on open. Everything else folds behind one "Your questions" row (not
-  counted) that opens the whole card (ask field, asking, history) in the reader.
 - **Needs you** (Q172 C=a): an unread answer (`unreadAnswer`: answered, from its chat, or failed, not yet read) puts
   its workspace's row in Needs you at the lowest tier (`ANSWER_TIER`, below finished turns) as "Answer · <question>",
   unless the row already needs the developer for something louder; Catch up deals it as an `answer` card, last in its
@@ -584,12 +542,8 @@ Tests: `tests/inbox.test.ts`, `tests/brief.test.ts`, `tests/decision-card.test.t
 
 Every Needs-you item has one Dismiss: a small muted x in its card's top-right corner, beside its age
 (`client/dismiss.tsx`, invariant `dismissing-anything-in-needs-you-sends-the-agent-nothing`). It means "this no longer
-needs me": the item leaves Needs you and every count at once (on the click, before the request: `every-remove-is-instant`,
-invariant 202; the item reads dismissed through `withPendingRemovals` until the server's copy shows it, and a refusal
-brings it back with the reason), and no agent is sent anything (no message, no turn, no
-tokens). The toast says "Removed <what>. The agent wasn't messaged." with Undo for 6 s; Undo puts the item back on the
-click the same way, and a refused Undo removes it again with the reason. Home's "Nobody's on it" rows (no workspace)
-leave and come back on the click too, through the home store's queue (`withPendingIssues`). On a phone the x is always
+needs me": the item leaves Needs you and every count at once, and no agent is sent anything (no message, no turn, no
+tokens). The toast says "Removed <what>. The agent wasn't messaged." with Undo for 6 s. On a phone the x is always
 there, muted, with a 44 px hit area (a real box: react-native-web ignores hitSlop); on desktop it shows while the pointer is over the card or focus is
 inside it (`RevealScope`), and always on the selected card (Catch up's card, Home's detail pane: `DismissReveal`).
 It takes two clicks in place (`dismiss-takes-two-clicks-in-place`, `armed-dismiss-shows-remove-and-keep`): the first
@@ -669,51 +623,3 @@ stuck items are `stuck` items ("Stuck · Ticket 04", "From Progress · …"). An
 nowhere; it lives on the agent line. The brief card and the finish flag count open outside asks, so "No ask stated" never
 sits beside one. Send, the pre-send "Answered in Progress" check, the once-per-delivery comeback and Remove keyed by
 `askedAt`: [outside-runs.md](outside-runs.md#answers).
-
-## Other plugins
-
-Invariant `another-plugin-s-ask-is-one-needs-you-row` (262). Another plugin hands Follow-up the few things only a person
-can fix (a guard that couldn't resume, memory or disk nearly full, a send or a transfer that stopped) and Needs you
-shows each as one row with at most one button. Follow-up stays generic: it never names a caller, and every word on the
-row is the plugin's.
-
-- **The call** (`follow.attention-set`, contract in `shared/alerts.ts` `attentionSetInput`): `{ source, ttlMs?, items }`,
-  at most 20 items, each `{ key, workspaceId?, agentId?, title, detail?, severity: warning | critical, action? }`; an
-  action is `{ label, plugin, rpc, input? }` with `plugin` equal to `source` and `input` JSON of at most 4 KB. The reply
-  is `{ accepted, expiresAt }`. A plugin calls it with the kit's `callPlugin("follow-up", "follow.attention-set", …,
-  { timeoutMs: 2000 })`: on `ok` it drops its own loud surface for those items, on `absent` or `unknown` it behaves as
-  if Follow-up weren't there. It sends when an item starts or ends, and while one is open again at `ttlMs / 2`.
-- **Sets, keys, expiry.** Each call replaces that source's whole set (`applySet`); `[]` clears it. An item sent again
-  keeps its first time (`since`, the row's age) and its button's failure while its title and severity stay the same.
-  Every item expires `ttlMs` after its call (1 minute to 1 hour, default 15 minutes): readers drop expired items
-  (`alertLive`), and the inbox's 15 s tick prunes them from the store (`Alerts.prune`). At most 32 sources at once.
-- **Where a row goes.** An item whose `workspaceId` is a workspace Follow-up tracks is stored on it (`Workspace.alerts`)
-  and is that workspace's Needs-you item of kind `alert` (`needsYou`): critical right after a question that stopped
-  the agent, a warning after an outside run's stuck items. An item with an `agentId` and no `workspaceId` goes to the
-  tracked workspace whose main agent or contributor that agent is, from Follow-up's own data (never a read from Paseo,
-  which could wake a dormant agent); the resolved `workspaceId` is stored on the item. It reads as the plugin wrote it
-  ("Urgent", red, for a critical one and "Action" for a warning, with the title as its line), and has the same Remove,
-  count, Catch up card and headline as every item. Every other item (no workspace, a workspace Follow-up doesn't track,
-  or an agent it doesn't know) is a Home-level row, kept in
-  `attention.json` and pushed on `follow.home-feed` (`alerts`; on 0.15 with `follow.priorities`), drawn first in Needs
-  you on Home and in the sidebar view (`AlertRows`, `client/alert-rows.tsx`) and counted in Needs you with
-  "Nobody's on it" (`HomeModel.raised`). An item placed on a workspace that later stops being tracked comes back as a
-  Home-level row with the source's next send.
-- **The plugin's word wins over Follow-up's own guess.** While a live item names an agent (`agentId`), Follow-up's
-  own `paused` inference for that agent (read from a guard's state, `server/inbox.ts` `observeGuard`) steps aside on
-  every surface: the agent's row has no paused flag and the chat's paused card isn't drawn (`besideAlert`,
-  `shared/inbox.ts`, applied in `Inbox.list` and `Inbox.brief`), so the hold reads once, in the item's words. Nothing
-  stored changes: when the item clears or expires, the paused flag and card show again. A pause no item names stays
-  as before.
-- **The button** (`follow.alert-act { id }`, `<source>/<key>`): Follow-up's server calls the item's action on that
-  plugin through the kit's `callPlugin` (`server/call-plugin/`, vendored from paseo-plugin-kit; 10 s). `ok` says it
-  ran; the row stays until the plugin clears the item. `absent` ("isn't running" or "too old for this button") and
-  `unknown` (no answer in time, or the plugin's error) are kept on the item and shown on the row in red until the
-  plugin sends something new. Without an action, an item naming an agent offers Open chat.
-- **Remove.** A workspace's item is removed like every Needs-you item (`follow.dismiss { workspaceId, key:
-  "alert:<source>/<key>" }`), pinned to its title and severity. A Home-level row is removed with `follow.dismiss
-  { alert: "<source>/<key>" }`, pinned the same way (`homePrint`); both come back when the plugin says something new.
-  The plugin is told nothing: it already handed the item to Follow-up.
-- **Agents.** `alert_action` (planned; its dry run lists every live item from `follow.alerts`) presses the button;
-  `dismiss_item { alert }` or `{ workspaceId, key }` removes one. A workspace's items are in `workspace_status` and
-  `catch_up_deck` like the rest.

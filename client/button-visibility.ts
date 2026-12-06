@@ -1,14 +1,10 @@
 import type { PluginClientContext, PluginButtonRegistration } from "@getpaseo/plugin/client";
-import { displayValues, subscribeDisplay } from "./display";
+import { subscribeDisplay } from "./display";
 
 export function withButtonVisibility(client: PluginClientContext) {
   const entries = new Set<{ reconcile(): void; remove(): void }>();
-  // off-means-fully-off: a Display document read before this subscribed (the last client's kept copy, invariant 213)
-  // decides from the first registration, so an off pill or header button never flashes on.
-  const known = displayValues();
-  let enableHeader = known ? known.enable_header_button !== false : true;
-  // Unknown is not off: older saved documents predate the pill preference.
-  let enableComposer = known ? known.enable_composer_pill !== false : true;
+  let enableHeader = true;
+  let enableComposer = true;
   function gated<K extends "addHeaderButton" | "addComposerPill">(method: K, input: Parameters<PluginClientContext[K]>[0]): PluginButtonRegistration {
     let descriptor = input.button;
     let registration: PluginButtonRegistration | undefined;

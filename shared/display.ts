@@ -5,14 +5,6 @@ import { homeViewSchema, parseHomeView, type HomeView } from "./home-arrange";
 import { DEFAULT_SEARCH_SHORTCUT, NEW_SHORTCUTS, SEARCH_SHORTCUTS } from "./search-key";
 
 /** Home's right pane as a share of Home's width: the default and the range set_display and the divider accept. */
-/**
- * AI priority (the ranker) on or off. Unset means the install's default (fresh-installs-start-ranker-off): a fresh
- * install starts with it off, since with only GitHub signed in it would run hourly on workdays with little to rank,
- * and an upgrade keeps what it had (on). An unknown install counts as an upgrade (invariant 7).
- */
-export const rankerEnabled = (values: { enable_ranker?: boolean } | null | undefined, install: "fresh" | "existing" | null | undefined): boolean =>
-  values?.enable_ranker ?? install !== "fresh";
-
 export const HOME_DETAIL_DEFAULT = 0.42;
 export const HOME_DETAIL_MIN = 0.2;
 export const HOME_DETAIL_MAX = 0.8;
@@ -48,15 +40,14 @@ export type OpenStep =
 /**
  * The steps that open a picked row (invariant 135), the one plan every surface runs: the workspace view's tab
  * (`workspace` then `view`), or the agent's chat with Follow-up docked in the side panel beside it (`agent` then
- * `side`; a phone has no side panel, and `dock` false, Display `enable_dock_beside_chat` off, opens the chat alone). 2.6.0-beta.11: the chat opens docked a tab instead of the side panel, or nothing.
+ * `side`; a phone has no side panel). 2.6.0-beta.11: the chat opens docked a tab instead of the side panel, or nothing.
  */
-export function rowOpenSteps(row: { agentId: string | null; workspaceId: string | null }, setting: OpenWorkspaceOn | undefined, modified: boolean, compact: boolean, dock?: boolean): OpenStep[] {
+export function rowOpenSteps(row: { agentId: string | null; workspaceId: string | null }, setting: OpenWorkspaceOn | undefined, modified: boolean, compact: boolean): OpenStep[] {
   const opens = rowOpens(row, setting, modified);
   if (opens === "view" && row.workspaceId) return [{ kind: "workspace", workspaceId: row.workspaceId }, { kind: "view", workspaceId: row.workspaceId }];
   if (opens !== "chat" || !row.agentId) return [];
   const steps: OpenStep[] = [{ kind: "agent", agentId: row.agentId }];
-  // Display enable_dock_beside_chat: off opens the chat alone. Unset or unknown docks (invariant 7).
-  if (row.workspaceId && !compact && dock !== false) steps.push({ kind: "side", workspaceId: row.workspaceId });
+  if (row.workspaceId && !compact) steps.push({ kind: "side", workspaceId: row.workspaceId });
   return steps;
 }
 
@@ -77,9 +68,7 @@ export const displayPreferences = defineSettings({
     // 1.4.0-beta.0: the Overseer row on Home and its per-turn digest. Off never archives an existing Overseer.
     enable_overseer: z.boolean().default(true),
     // 1.4.0-beta.0: the ranker behind Home's Priority sort (Linear, Slack, GitHub reviews, the CPO's plan).
-    // 2.7: no default here. Unset reads off on a fresh install and on for an upgrade (`rankerEnabled`); a value the
-    // developer or an agent saved always wins.
-    enable_ranker: z.boolean().optional(),
+    enable_ranker: z.boolean().default(true),
     // Trust bypass agents: a plain tool permission from an agent whose current mode is bypassPermissions (Claude) or
     // full-access (Codex) is approved automatically. Off restores the prompt.
     enable_trust_bypass: z.boolean().default(true),
@@ -114,30 +103,7 @@ export const displayPreferences = defineSettings({
     enable_new_sidebar_row: z.boolean().default(true),
     // 2.x (invariant 135): what opening a workspace from Follow-up's sidebar list (and Home's Open) shows: its
     // workspace view as a tab in the main area ("view", the default when absent) or its main agent's chat ("chat").
-    open_workspace_on: z.enum(OPEN_WORKSPACE_ON).optional(),
-    // 2.6 (settings-turn-features-off): every chat Follow-up opens (a row, Home's Enter, Open chat) docks Follow-up in
-    // the side panel beside it; off opens the chat alone.
-    enable_dock_beside_chat: z.boolean().default(true),
-    // 2.6: agents show their work as cards in the workspace view (show_card). Off: no agent is offered show_card or told
-    // about it, and no card is drawn; the cards stay saved and come back when it's on.
-    enable_cards: z.boolean().default(true),
-    // 2.6: a question the developer asks in an agent's chat lands in Your questions (note_question). Off: no agent is
-    // offered note_question or told about it. Asking from the panel, Home or /ask still works.
-    enable_chat_questions: z.boolean().default(true),
-    // 2.7 (off-means-fully-off): the Summary, one sentence under each workspace's title written by a small model. Off:
-    // no Summary job runs (on open, ahead of time or on Rewrite), none is drawn and none reaches an agent or a job.
-    enable_summaries: z.boolean().default(true),
-    // 2.7 (off-means-fully-off): Follow-up's cards in agents' chats: the card at the end of a turn saying what the agent
-    // needs, and the cards for repairs, answers, Done, created agents and Follow-up's tool rows. Off: the worker appends
-    // no card to any chat and the client draws Paseo's own rows; Needs you, Home and the pill still show everything.
-    enable_chat_cards: z.boolean().default(true),
-    // 2.7 beta (invariant 220, new-view-is-opt-in): the workspace view as an index and a reader (client/view-r.tsx).
-    // Off, the default: the view users have today, unchanged. Unset or unreadable reads as off (the default).
-    enable_new_workspace_view: z.boolean().default(false),
-    // Follow-up's own language (invariant 199, shared/i18n.ts): "app" (Same as Paseo, also what unset means) or a
-    // language Follow-up ships. Any string parses, so a language a later version stops shipping never invalidates the
-    // document; it reads as English key by key. set_display accepts only shipped ones (isLanguageChoice).
-    language: z.string().min(1).max(35).optional() }),
+    open_workspace_on: z.enum(OPEN_WORKSPACE_ON).optional() }),
 });
 
 /** Every Display key, set or not: what set_display accepts. */
@@ -235,11 +201,3 @@ export function legacyProjectSort(values: { home_sort?: unknown; sidebar_sort?: 
   if (values.home_sort !== "project") return null;
   return { home_sort: DEFAULT_SORT, ...(values.sidebar_sort === "project" ? { sidebar_sort: DEFAULT_SORT } : {}), home_view: { ...parseHomeView(values.home_view), grouping: "project" } };
 }
-
-/**
- * "Ask agents to state what they need" (enable_brief_nudge), the one copy Settings and setup show. What it costs, as
- * a turn end works since #495: a turn that made its turn-end calls gets nothing; one that skipped needs_you is asked
- * once. Claude Code continues that turn (a reminder, never an error row), Codex's Stop hook asks before it stops, and
- * other providers get one queued message after a turn the developer started (server/turn-end.ts).
- */
-export const BRIEF_NUDGE_HINT = "An agent that ends a turn without saying what you need is asked once to state it: one short extra turn, only when it skipped that. Claude Code and Codex are asked as the turn ends; other providers get one message after a turn you started.";

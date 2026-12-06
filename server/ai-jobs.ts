@@ -1,13 +1,11 @@
 import { spawn } from "node:child_process";
-import { mkdtemp, rm } from "node:fs/promises";
+import { appendFile, mkdir, mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { basename, join } from "node:path";
+import { basename, dirname, join } from "node:path";
 import type { z } from "zod";
 import { guardFor, refusedCalls, type ToolGrant } from "./job-guard";
 import { guardedProvider } from "../shared/agent-settings";
 import { GUARDED_PHRASE } from "../shared/provider-support";
-import { isBackground, MODEL_CEILING, type UsageRow, type UsageTrigger } from "../shared/usage-record";
-import { UsageRecord } from "./usage-record";
 
 /**
  * Small bounded model jobs: a prompt in, validated JSON out. Shared by Summaries and the Overseer ranker.
@@ -19,7 +17,7 @@ import { UsageRecord } from "./usage-record";
  */
 
 export type RunInput = { prompt: string; system: string; provider: string; model: string; thinking: string | null; timeoutMs: number; signal: AbortSignal };
-export type RunOutput = { text: string; costUsd: number | null; inputTokens: number | null; outputTokens: number | null; /** Of inputTokens, read from the prompt cache. */ cachedInputTokens?: number | null; /** Tool calls the job guard refused, "Tool.action" names only (job-guard.ts). */ refused?: string[] };
+export type RunOutput = { text: string; costUsd: number | null; inputTokens: number | null; outputTokens: number | null; /** Tool calls the job guard refused, "Tool.action" names only (job-guard.ts). */ refused?: string[] };
 export type Runner = (input: RunInput) => Promise<RunOutput>;
 
 export type JobSpec<T> = {
@@ -49,19 +47,11 @@ export type JobSpec<T> = {
   outside?: boolean;
   /** A privacy-safe rule code for a parsed reply, never its name, prompt or response text. Logging cannot fail a job. */
   diagnose?: (value: T) => string | null;
-  /**
-   * Who asked (shared/usage-record.ts): "background" (the default) and "schedule" are held by the hourly ceiling and by
-   * a Claude account near its limit; a click ("open", "developer") or an agent's call ("agent") never is, but counts.
-   */
-  trigger?: UsageTrigger;
-  /** The workspace the job is about, for the usage record. */
-  workspaceId?: string | null;
 };
 export type JobResult<T> =
   | { ok: true; value: T; costUsd: number | null; durationMs: number; inputTokens?: number | null; outputTokens?: number | null }
-  | { ok: false; error: string; reason: "timeout" | "too-large" | "invalid-json" | "invalid-shape" | "failed" | "stopped" | "unguarded" | "ceiling" | "usage"; costUsd: number | null; durationMs: number; inputTokens?: number | null; outputTokens?: number | null };
-/** One job's row in the usage record (shared/usage-record.ts). */
-export type JobLog = UsageRow;
+  | { ok: false; error: string; reason: "timeout" | "too-large" | "invalid-json" | "invalid-shape" | "failed" | "stopped" | "unguarded"; costUsd: number | null; durationMs: number; inputTokens?: number | null; outputTokens?: number | null };
+export type JobLog = { at: string; name: string; provider: string; model: string; ok: boolean; reason: string | null; durationMs: number; costUsd: number | null; promptChars: number; inputTokens: number | null; outputTokens: number | null; validationReason?: string; refused?: string[] };
 
 export const DEFAULT_SYSTEM = "You turn the material you are given into the JSON object the user asks for. Reply with that JSON object only: no prose, no code fence. Use only facts in the material; never guess names, numbers or links.";
 
@@ -74,26 +64,7 @@ export class AiJobs {
    * `runner` replaces every provider (tests); `runners` replaces one provider's CLI. `generic` runs every provider
    * without a CLI fast path (server/job-agent.ts: a short-lived agent in a background workspace).
    */
-  readonly record: UsageRecord | null;
-  constructor(private opts: {
-    runner?: Runner; runners?: Partial<Record<string, Runner>>; generic?: Runner; concurrency?: number;
-    /** The usage record's file (usage.jsonl); null: no record and no ceiling (tests). */
-    logPath?: string | null; now?: () => number;
-    /** The hourly ceiling for background jobs (MODEL_CEILING). */
-    ceiling?: { tokensPerHour: number; callsPerHour: number };
-    /** False while a Claude account is above its usage ceiling (Smart Session's meters): background jobs wait. */
-    usageAllows?: () => Promise<boolean>;
-  } = {}) { this.record = opts.logPath ? new UsageRecord(opts.logPath, opts.now ?? Date.now) : null; }
-
-  /**
-   * Whether a background job may start now: the hour's ceiling and the account's usage. A caller with a backlog
-   * (Summaries) asks before each item and stops for the hour, instead of queueing them all.
-   */
-  async room(): Promise<"ok" | "ceiling" | "usage"> {
-    if (this.record && !(await this.record.ceiling(this.opts.ceiling ?? MODEL_CEILING)).allowed) return "ceiling";
-    if (this.opts.usageAllows && !await this.opts.usageAllows().catch(() => true)) return "usage";
-    return "ok";
-  }
+  constructor(private opts: { runner?: Runner; runners?: Partial<Record<string, Runner>>; generic?: Runner; concurrency?: number; logPath?: string | null; now?: () => number } = {}) {}
 
   get active(): number { return this.running; }
   get waiting(): number { return this.queue.length; }
@@ -107,7 +78,7 @@ export class AiJobs {
     const done = (r: JobResult<T>, out?: RunOutput | null) => {
       let validationReason: string | null = null;
       try { if (r.ok) validationReason = spec.diagnose?.(r.value) ?? null; } catch { /* diagnostics never discard a reply */ }
-      entry = ({ v: 1, at: new Date(started).toISOString(), kind: "job", name: spec.name, trigger: spec.trigger ?? "background", provider, model, workspaceId: spec.workspaceId ?? null, ok: r.ok, reason: r.ok ? null : r.reason, durationMs: Math.max(0, Math.round(r.durationMs)), costUsd: r.costUsd, promptChars: spec.prompt.length, inputTokens: out?.inputTokens ?? null, cachedInputTokens: out?.cachedInputTokens ?? null, outputTokens: out?.outputTokens ?? null, ...(validationReason ? { validationReason: validationReason.slice(0, 80) } : {}), ...(out?.refused?.length ? { refused: out.refused } : {}) }); return { ...r, inputTokens: out?.inputTokens ?? null, outputTokens: out?.outputTokens ?? null }; };
+      entry = ({ at: new Date(started).toISOString(), name: spec.name, provider, model, ok: r.ok, reason: r.ok ? null : r.reason, durationMs: r.durationMs, costUsd: r.costUsd, promptChars: spec.prompt.length, inputTokens: out?.inputTokens ?? null, outputTokens: out?.outputTokens ?? null, ...(validationReason ? { validationReason } : {}), ...(out?.refused?.length ? { refused: out.refused } : {}) }); return { ...r, inputTokens: out?.inputTokens ?? null, outputTokens: out?.outputTokens ?? null }; };
     try { return await this.attempt({ ...spec, provider, model }, model, started, done); } finally { if (entry) await this.log(entry); }
   }
 
@@ -115,12 +86,6 @@ export class AiJobs {
     const now = this.opts.now ?? Date.now;
     if (spec.prompt.length > (spec.maxPromptChars ?? 60_000)) return done({ ok: false, reason: "too-large", error: `The prompt is ${spec.prompt.length} characters; the cap is ${spec.maxPromptChars ?? 60_000}.`, costUsd: null, durationMs: 0 });
     if (this.stopped) return done({ ok: false, reason: "stopped", error: "Follow-up is stopping.", costUsd: null, durationMs: 0 });
-    // Background work is bounded (invariant 203): past the hour's ceiling, or with a Claude account near its limit, it
-    // waits; the caller tries again later. A click or an agent's call is never held.
-    if (isBackground(spec.trigger ?? "background")) {
-      const room = await this.room();
-      if (room !== "ok") return done({ ok: false, reason: room, error: room === "ceiling" ? "Follow-up's hourly budget for background AI work is used; it tries again later." : "A Claude account is near its usage limit; background AI work waits.", costUsd: null, durationMs: 0 });
-    }
     const provider = spec.provider ?? "claude";
     // Someone else's words never reach a model that has tools: refused before any runner, the tests' included.
     if (spec.outside && !guardedProvider(provider)) return done({ ok: false, reason: "unguarded", error: `This job reads words other people wrote, and Follow-up can't take ${provider}'s tools away. Pick ${GUARDED_PHRASE} in Settings → Agents.`, costUsd: null, durationMs: 0 });
@@ -163,7 +128,8 @@ export class AiJobs {
   }
   private release(): void { this.running--; const next = this.queue.shift(); if (next) next(); }
   private async log(entry: JobLog): Promise<void> {
-    await this.record?.append(entry).catch(() => undefined);
+    if (!this.opts.logPath) return;
+    try { await mkdir(dirname(this.opts.logPath), { recursive: true, mode: 0o700 }); await appendFile(this.opts.logPath, JSON.stringify(entry) + "\n", { mode: 0o600 }); } catch { /* the log never fails a job */ }
   }
 }
 
@@ -184,7 +150,7 @@ export function parseClaudeEnvelope(stdout: string): RunOutput {
   if (envelope.is_error || typeof envelope.result !== "string") throw new Error(`Claude returned no reply${envelope.subtype ? ` (${envelope.subtype})` : ""}.`);
   const u = envelope.usage;
   return { text: envelope.result, costUsd: typeof envelope.total_cost_usd === "number" ? envelope.total_cost_usd : null,
-    inputTokens: u ? (u.input_tokens ?? 0) + (u.cache_creation_input_tokens ?? 0) + (u.cache_read_input_tokens ?? 0) : null, cachedInputTokens: u ? u.cache_read_input_tokens ?? 0 : null, outputTokens: u?.output_tokens ?? null,
+    inputTokens: u ? (u.input_tokens ?? 0) + (u.cache_creation_input_tokens ?? 0) + (u.cache_read_input_tokens ?? 0) : null, outputTokens: u?.output_tokens ?? null,
     ...(refusedCalls(envelope.permission_denials).length ? { refused: refusedCalls(envelope.permission_denials) } : {}) };
 }
 

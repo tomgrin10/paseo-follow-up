@@ -16,7 +16,6 @@ import { scopes, workflowSummary } from "../server/scopes";
 import { needsYou } from "../shared/attention";
 import { mergeBlockers } from "../shared/pr-actions";
 import { detect, PR_WORKFLOW_LABELS } from "../shared/pr-workflow";
-import { applyChange } from "../shared/workflows";
 import type { Pr, Snapshot } from "../shared/model";
 import { pr, snapshot, workspace } from "./fixtures";
 import * as agentText from "../shared/agent-text.mjs";
@@ -166,14 +165,14 @@ test("Tom's setup (fakes): gt on PATH, Graphite sign-in, a gt-initialised repo o
 test("overrides win over auto, and an unreadable file means the defaults", async () => {
   const f = await storeWith(probe({ gt: false, auth: false, init: false }));
   try {
-    await f.store.mutate(c => applyChange(c, { repo: "example/app", setting: "graphite" }));
+    await f.store.mutate(c => { c.repos["example/app"] = { workflow: "graphite" }; });
     assert.equal(await f.store.workflow("Example/App"), "graphite");
-    await f.store.mutate(c => { applyChange(c, { default: "graphite" }); applyChange(c, { repo: "example/app", workflow: null }); });
+    await f.store.mutate(c => { c.default = "graphite"; delete c.repos["example/app"]; });
     assert.equal(await f.store.workflow("example/app"), "graphite");
     await f.store.flush(); // Land the queued save before deliberately corrupting its file.
     await writeFile(join(f.dir, "pr-workflow.json"), "{not json");
     const fresh = testStore(PrWorkflowStore, f.dir, probe({ gt: false, auth: false, init: false }));
-    assert.equal((await fresh.read()).workflows[0].ship, "auto");
+    assert.equal((await fresh.read()).default, "auto");
   } finally { await f.close(); }
 });
 
@@ -181,13 +180,12 @@ test("review-fix seed: an install with a /fix-pr command keeps it, a fresh one g
   const seeded = await storeWith(probe({ gt: true, auth: true, init: true }));
   const fresh = await storeWith(probe({ gt: false, auth: false, init: false }));
   try {
-    // Every workflow on the built-in steps takes the command.
-    assert.deepEqual((await seeded.store.migrate(async () => true)).workflows.map(w => w.reviewFix), [{ kind: "command", command: "/fix-pr" }, { kind: "command", command: "/fix-pr" }]);
-    assert.deepEqual((await fresh.store.migrate(async () => false)).workflows[0].reviewFix, { kind: "builtin" });
+    assert.deepEqual((await seeded.store.migrate(async () => true)).reviewFix, { kind: "command", command: "/fix-pr" });
+    assert.deepEqual((await fresh.store.migrate(async () => false)).reviewFix, { kind: "builtin" });
     // Runs once: the developer's later choice is never overwritten.
-    await seeded.store.mutate(c => { c.workflows[0].reviewFix = { kind: "builtin" }; });
-    assert.deepEqual((await seeded.store.migrate(async () => true)).workflows[0].reviewFix, { kind: "builtin" });
-    await seeded.store.flush(); assert.equal(JSON.parse(await readFile(join(seeded.dir, "pr-workflow.json"), "utf8")).workflows[0].reviewFix.kind, "builtin");
+    await seeded.store.mutate(c => { c.reviewFix = { kind: "builtin" }; });
+    assert.deepEqual((await seeded.store.migrate(async () => true)).reviewFix, { kind: "builtin" });
+    await seeded.store.flush(); assert.equal(JSON.parse(await readFile(join(seeded.dir, "pr-workflow.json"), "utf8")).reviewFix.kind, "builtin");
   } finally { await seeded.close(); await fresh.close(); }
 });
 
@@ -471,28 +469,25 @@ test("scopes.json carries each agent's workflow; the summary picks the action to
   assert.equal(workflowSummary([]), null);
 });
 
-test("Settings summaries: the glance lines count what each repository ships with and what's picked by hand", async () => {
-  const { shippingSummary, repoWorkflowLine, reposShippingSummary, workflowSummary: folded } = await import("../shared/workflows");
-  const row = (repo: string, effective: "github" | "graphite", own: Partial<{ workflowFrom: "repo" | "own" | "other" }> = {}) =>
-    ({ repo, workflow: "team-review", workflowFrom: "other" as const, setting: "auto" as const, detected: effective, effective, reason: "", path: null, inherits: true, mergeMethod: null, reviewFix: null, reviewComments: null, review: "team" as const, deploy: null, github: null, canMerge: null, ...own });
-  const repos = [row("a/one", "github"), row("a/two", "github", { workflowFrom: "own" }), row("a/three", "graphite"), row("a/four", "github", { workflowFrom: "repo" })];
+test("Settings summaries: the glance lines count what each repository ships with and what's set by hand", async () => {
+  const { shippingSummary, repoShippingSummary, reposShippingSummary } = await import("../shared/pr-workflow");
+  const row = (repo: string, effective: "github" | "graphite", own: Partial<{ inherits: boolean; mergeMethod: "rebase" | null; setting: "auto" | "github" | "graphite" }> = {}) =>
+    ({ repo, setting: "auto" as const, detected: effective, effective, reason: "", path: null, inherits: true, mergeMethod: null, reviewFix: null, review: "team" as const, deploy: null, github: null, ...own });
+  const repos = [row("a/one", "github"), row("a/two", "github", { mergeMethod: "rebase" }), row("a/three", "graphite"), row("a/four", "github", { inherits: false, setting: "github" })];
   assert.equal(shippingSummary({ default: "auto", repos }), "Auto · GitHub in 3, Graphite in 1");
   assert.equal(shippingSummary({ default: "auto", repos: repos.filter(r => r.effective === "github") }), "Auto · GitHub everywhere");
   assert.equal(shippingSummary({ default: "github", repos: [] }), "GitHub");
-  assert.equal(reposShippingSummary(repos), "3 GitHub · 1 Graphite · 1 picked here");
-  assert.equal(reposShippingSummary([repos[0]]), "1 GitHub");
-  assert.equal(repoWorkflowLine(repos[0]), "By the rule · ships with GitHub");
-  assert.equal(repoWorkflowLine(repos[1]), "Your own repo, by the rule · ships with GitHub");
-  assert.equal(repoWorkflowLine(repos[3]), "Picked here · ships with GitHub");
-  const w = { id: "team-review", name: "Team review", ship: "auto" as const, mergeMethod: null, review: "team" as const, reviewComments: "reply" as const, reviewFix: { kind: "builtin" as const }, repos: 3 };
-  assert.equal(folded(w), "Auto · Team review · 3 repositories");
-  assert.equal(folded({ ...w, mergeMethod: "rebase", review: "none", reviewComments: "fix", repos: 1 }), "Auto · Rebase · No review · Fix only · 1 repository");
+  assert.equal(reposShippingSummary(repos), "3 GitHub · 1 Graphite · 2 set here");
+  assert.equal(reposShippingSummary(repos.filter(r => r.effective === "github" && r.inherits && !r.mergeMethod)), "1 GitHub");
+  assert.equal(repoShippingSummary(repos[0]), "GitHub · Auto");
+  assert.equal(repoShippingSummary(repos[1]), "GitHub · Rebase · Auto");
+  assert.equal(repoShippingSummary(repos[3]), "GitHub · set here");
   // A GitHub-only machine never reads the word Graphite in these lines.
-  assert.doesNotMatch([shippingSummary({ default: "auto", repos: [repos[0]] }), reposShippingSummary([repos[0]]), repoWorkflowLine(repos[0]), folded(w)].join(" "), GRAPHITE_WORDS);
+  assert.doesNotMatch([shippingSummary({ default: "auto", repos: [repos[0]] }), reposShippingSummary([repos[0]]), repoShippingSummary(repos[0])].join(" "), GRAPHITE_WORDS);
 });
 
 test("setup's Auto means inherit, like Settings' Default, so trying Graphite then Auto leaves nothing pinned", async () => {
-  const { setupWrite, setupValue } = await import("../shared/workflows");
+  const { setupWrite, setupValue } = await import("../shared/pr-workflow");
   const auto = { default: "auto" as const };
   assert.deepEqual(setupWrite(auto, "acme/api", "graphite"), { repo: "acme/api", setting: "graphite" });
   assert.deepEqual(setupWrite(auto, "acme/api", "auto"), { repo: "acme/api", setting: null });
@@ -503,8 +498,9 @@ test("setup's Auto means inherit, like Settings' Default, so trying Graphite the
   // Through the store: graphite, then back to Auto, inherits again.
   const f = await storeWith(probe({ gt: false, auth: false, init: false }));
   try {
-    await f.store.mutate(c => applyChange(c, { repo: "example/app", setting: "graphite" }));
-    await f.store.mutate(c => applyChange(c, setupWrite(auto, "example/app", "auto")));
+    await f.store.mutate(c => { c.repos["example/app"] = { workflow: "graphite" }; });
+    const { setting } = setupWrite(auto, "example/app", "auto");
+    await f.store.mutate(c => { if (setting === null) delete c.repos["example/app"]?.workflow; });
     assert.equal((await f.store.view(["example/app"])).repos[0].inherits, true);
   } finally { await f.close(); }
 });
@@ -522,7 +518,7 @@ test("workflow cleanup waits for a write already in fsync", async () => {
   proto.sync = async function () { entered(); await gate; return real.call(this); };
   let closing: Promise<void> | undefined;
   try {
-    await f.store.mutate(c => applyChange(c, { default: "github" }));
+    await f.store.mutate(c => { c.default = "github"; });
     // Explicit flush starts the pending write without depending on timer scheduling.
     const writing = f.store.flush(); void writing.catch(() => undefined);
     await started;
@@ -542,12 +538,4 @@ test("workflow cleanup waits for a write already in fsync", async () => {
     await f.store.flush();
     await rm(f.dir, { recursive: true, force: true });
   }
-});
-
-test("a-pr-you-cant-merge-never-asks-you: pr_workflow reports canMerge per repository (agent parity), null until read", async () => {
-  const f = await storeWith(probe({ gt: false, auth: false, init: false }), { "example/app": "/src/app", "acme/registry": "/src/registry" });
-  try {
-    const view = await f.store.view(["example/app", "acme/registry", "acme/unread"], false, () => null, repo => repo === "acme/registry" ? false : repo === "example/app" ? true : null);
-    assert.deepEqual(view.repos.map(r => [r.repo, r.canMerge]), [["acme/registry", false], ["acme/unread", null], ["example/app", true]]);
-  } finally { await f.close(); }
 });

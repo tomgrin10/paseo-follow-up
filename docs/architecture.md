@@ -92,16 +92,6 @@ Answers that the client polls are kept small:
   unchanged workspace's frozen object, so the same object is skipped. A changed workspace becomes the store's own
   parsed, frozen copy at the commit (`committed-workspaces-are-owned`), so it is built once, not on every call until
   the next save.
-- **A change sends only what changed** (invariant 253, `a-change-sends-only-what-changed`): a client that passes
-  `patch: true` to `follow.list` or `follow.workspaces-feed` gets a change inside a workspace it holds as a patch
-  (`shared/list.ts` `diffEntry`): changed top-level fields, and for each list whose items have an id (`key` for PRs,
-  `id` for the rest) the changed or new items, the ids that left and the order when it isn't the old order plus new
-  items. `ListCache` keeps each workspace's previous entry and the revision it became current at, makes a patch once
-  per change, and sends the whole entry instead when the client's copy isn't that version or the patch is over
-  `PATCH_MAX_SHARE` of it. The patch names its base (`from`..`to`); `client/live.tsx` applies it (`applyEntryPatch`,
-  then the contract's schema) only to the copy it got from the worker at a revision in that range, and otherwise reads
-  the list whole once. A patched entry's read stamps go only when they moved. An older client (no `patch`) gets whole
-  entries as before.
 - `follow.list` and `follow.workspaces-feed` carry each workspace's **list form** (`shared/list.ts`, invariant
   `a-list-carries-only-what-lists-draw`): what Home, the pill, the sidebar, header dots and search draw. It is the
   stored schema minus named detail fields: deployment evidence and commits; a snapshot's base, trunk and head branch;
@@ -128,26 +118,11 @@ Answers that the client polls are kept small:
 
 ## The daemon, seen from the worker
 
-`server/daemon-url.mjs` (`daemonUrl`, types in `server/daemon-url.d.mts`) is the worker and bridge's one
-config-to-URL resolver. It lives in `server/` because the kit module imports `node:` built-ins, which Paseo's plugin
-compiler refuses in `shared/` (a shared file can't import a server one either). It builds on `server/daemon-endpoint/` (`index.mjs`, types in `index.d.mts`), paseo-plugin-kit's
-`daemon-endpoint` module vendored at the kit tag its headers name: never edit the copy, change the kit, release it,
-and run `paseo-kit vendor daemon-endpoint server/daemon-endpoint` from the new tag. CI checks the copy against that tag
-(`vendored-kit-matches-its-tag`; the kit is checked out, not installed, since `.npmrc` allows no git dependencies). The
-bridge imports `daemon-url.mjs` in `server/mcp.mjs`; the build inlines it and the kit module into
-`server/mcp-source.ts` (and the watchdog's `server/update-watchdog-source.ts`), dropping a `node:` import the file
-already makes (`scripts/inline.mjs`). `PASEO_DAEMON_URL` wins. Like Paseo's `getMainListenAddress`, TCP lists use the
+`shared/daemon-url.mjs` (`daemonUrl`, types in `shared/daemon-url.d.mts`) is the worker and bridge's one
+config-to-URL resolver. The bridge imports it in `server/mcp.mjs`; the build inlines it into
+`server/mcp-source.ts`. `PASEO_DAEMON_URL` wins. Like Paseo's `getMainListenAddress`, TCP lists use the
 trimmed first entry; socket and pipe paths keep literal commas and use the client's `ws+unix` transport URL.
 `tests/daemon-url.test.ts` exercises the worker and generated bridge and guards against another direct config reader.
-
-The same module's `daemonSocketFactory` is how every client opens that URL (`daemon-clients-reach-every-listener`):
-the worker (`workerClientOptions`, `socketModule` in `server/daemon.ts`), the bridge and the update watchdog each
-resolve the `ws` package beside Paseo's client (`socketBesideClient`, the kit's `findWebSocket` given that client's
-path: inside a plugin process the kit's own lookup doesn't find the host's client) and hand DaemonClient a
-`webSocketFactory` (the kit's, from the address's endpoint) that passes the socket path for a `ws+unix` address. Node's built-in WebSocket, DaemonClient's default, refuses `ws+unix://`. A failed open throws
-`DaemonConnectError` ("can't connect to Paseo at <address>: <reason>"), and `sharedDaemon` logs it once per cause;
-callers such as `deliverTo` still turn it into the queue's "Paseo unreachable". `tests/daemon-clients.test.ts` runs
-the real client against a server on every listener form.
 
 
 Timeline reads parse every entry they fetch, and live entries carry tool output (8 KB is common), so each entry is

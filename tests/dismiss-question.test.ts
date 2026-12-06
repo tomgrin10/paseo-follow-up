@@ -11,8 +11,7 @@ import { mkdtemp } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createElement as ce } from "react";
-import { QueryClientProvider } from "@tanstack/react-query";
-import { testQueryClient } from "./support/query-client";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { Engine, type Gateway, type Runtime } from "../server/engine";
 import { Store } from "../server/store";
 import { askQuestion, dismissQuestion, needsYouQuestions, syncTaskQuestions, undoDismiss } from "../server/questions";
@@ -154,7 +153,7 @@ const question: Question = questionSchema.parse({ id: "Q1", ...shape, askedBy: "
 async function card(q: Question, props: Record<string, unknown> = {}) {
   let r!: ReturnType<typeof create>;
   const orig = console.error; console.error = () => {};
-  try { await act(() => { r = create(createElement(QueryClientProvider, { client: testQueryClient() }, createElement(QuestionBody, { workspace: workspace({ questions: [q] }), question: q, theme, compact: true, now: clock, ...props }))); }); }
+  try { await act(() => { r = create(createElement(QueryClientProvider, { client: new QueryClient() }, createElement(QuestionBody, { workspace: workspace({ questions: [q] }), question: q, theme, compact: true, now: clock, ...props }))); }); }
   finally { console.error = orig; }
   const labelled = (re: RegExp) => r.root.findAll(n => typeof n.props.onPress === "function" && re.test(String(n.props.accessibilityLabel ?? "")));
   const texts = () => r.root.findAll(n => typeof n.props.children === "string" || Array.isArray(n.props.children)).map(n => [n.props.children].flat().filter(x => typeof x === "string").join("")).join("\n");

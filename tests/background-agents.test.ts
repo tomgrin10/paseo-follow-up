@@ -1,9 +1,10 @@
-import { testStore, rm, tempDir } from "./support/store-temp-dir";
+import { testStore, rm } from "./support/store-temp-dir";
 import test from "node:test";
 import assert from "node:assert/strict";
-import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, writeFile } from "node:fs/promises";
 import { spawn } from "node:child_process";
 import { resolve } from "node:path";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { isWorkspaceRoot } from "../server/workspace-agent";
 import { BackgroundAgents, backgroundAgentsFile, isBackgroundAgent } from "../server/background-agents";
@@ -13,7 +14,6 @@ import type { Sources } from "../server/inbox-classifier";
 import { Wait } from "../server/wait";
 import type { Agent, Daemon, withDaemon } from "../server/daemon";
 import { shipped } from "./support/shipped";
-import { stopSaid } from "./support/stop-said";
 
 /*
  * Invariant: a background agent (Paseo 0.16 `background: true`, a helper another plugin runs for itself) never gets
@@ -53,7 +53,7 @@ test("only 'yes' is remembered: an early read before the snapshot exists doesn't
 });
 
 test("Wait doesn't attach to a background agent's session", async t => {
-  const root = await tempDir(t, "follow-bg-wait-");
+  const root = await mkdtemp(join(tmpdir(), "follow-bg-wait-")); t.after(() => rm(root, { recursive: true, force: true }));
   const wait = new Wait(join(root, "wait"), { enabled: async () => true, config: async () => null }); t.after(() => wait.close());
   const request = { purpose: "interactive", provider: "claude", agentId: "helper", labels: {}, env: {}, tools: [], mcpServers: {} } as never;
   const opened = await wait.open(request);
@@ -80,7 +80,7 @@ test("the directory never takes in a background agent from agent.created", async
 });
 
 test("a background agent's turns raise no inbox rows; a root agent's still do", async t => {
-  const dir = await tempDir(t, "follow-bg-inbox-");
+  const dir = await mkdtemp(join(tmpdir(), "follow-bg-inbox-")); t.after(() => rm(dir, { recursive: true, force: true }));
   const base = { workspaceId: "w1", parentAgentId: null, title: "Agent", status: "idle", archivedAt: null, updatedAt: "2026-11-10T00:00:00.000Z", lastUserMessageAt: null, requiresAttention: false, attentionReason: null };
   const agents: AgentInfo[] = [{ ...base, id: "main" }, { ...base, id: "helper", background: true }];
   const tails: Record<string, unknown[]> = {};
@@ -114,7 +114,7 @@ test("session open asks about background before giving any root treatment", asyn
 });
 
 test("the hook stays silent for a listed background agent: no context, no Stop-hook nudge", async t => {
-  const root = await tempDir(t, "follow-bg-hook-");
+  const root = await mkdtemp(join(tmpdir(), "follow-bg-hook-")); t.after(() => rm(root, { recursive: true, force: true }));
   const directory = join(root, "plugin-data/follow-up"); await mkdir(join(directory, "hook-state"), { recursive: true });
   await writeFile(join(directory, "agent-hook.mjs"), shipped("agent-hook.mjs"));
   await writeFile(join(directory, "hooks-enabled.json"), JSON.stringify({ expiresAt: Date.now() + 60_000, clientEntry: "/fixture/client.js" }));
@@ -131,5 +131,5 @@ test("the hook stays silent for a listed background agent: no context, no Stop-h
   await fire("helper", { hook_event_name: "UserPromptSubmit", prompt: "classify this" });
   assert.equal(await fire("helper", { hook_event_name: "Stop" }), "", "no needs_you nudge, so no extra model turn");
   await fire("root", { hook_event_name: "UserPromptSubmit", prompt: "do it" });
-  assert.ok(stopSaid(await fire("root", { hook_event_name: "Stop" })), "a root agent still gets it");
+  assert.equal(JSON.parse(await fire("root", { hook_event_name: "Stop" })).decision, "block", "a root agent still gets it");
 });

@@ -62,12 +62,6 @@ export type Headline = {
    * ("Reviewer"), never the generic "Blocked" (2026-11-29: "Blocked · Part of the review feedback").
    */
   word?: string;
-  /**
-   * The line is the agent's own words (its brief's ask, a question's title or detail, a decision): a row shows it as
-   * written, never with a PR ref cut out (rowLine). 2026-12-03: "Check the reminder emails after #12 ships" read
-   * "Check the reminder emails after ships" beside the #12 chip.
-   */
-  agentWords?: boolean;
 };
 
 /** The word a row leads with: the headline's own word, else its key's. */
@@ -76,7 +70,7 @@ export const rowWord = (h: Pick<Headline, "key" | "word">) => h.word ?? HEADLINE
 /** Flags that report news rather than ask anything: any ask the agent or its workspace has outranks them. */
 export const FYI_KEYS: ReadonlySet<HeadlineKey> = new Set(["finished", "pr_merged", "pr_closed"]);
 /** Workspace items that are an ask of the developer: a question, a decision, an answer not sent yet. */
-export const isAsk = (i: NeedItem) => i.kind === "question" || (i.kind === "answer" && !!i.waiting);
+export const isAsk = (i: NeedItem) => i.kind === "question" || i.kind === "decision" || (i.kind === "answer" && !!i.waiting);
 
 const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 
@@ -92,8 +86,7 @@ function headReason(needs: InboxRow["needs"]): ReasonEntry | null {
  * The flag's headline, for the pill, the row and the card. With an open brief, its kind replaces "finished"
  * (and agrees with permission, pause and error, which the brief mirrors).
  */
-/** `doneLine`: the workspace's settled Done check (doneCheckLine), which a finish that states no ask reads instead. */
-export function flagHeadline(row: Pick<InboxRow, "needs" | "snooze" | "brief">, now: number, items: NeedItem[] = [], run?: OutsideRun | null, doneLine?: string | null): Headline | null {
+export function flagHeadline(row: Pick<InboxRow, "needs" | "snooze" | "brief">, now: number, items: NeedItem[] = [], run?: OutsideRun | null): Headline | null {
   if (!row.needs || row.snooze) return null;
   const top = headReason(row.needs);
   if (!top) return null;
@@ -121,9 +114,6 @@ export function flagHeadline(row: Pick<InboxRow, "needs" | "snooze" | "brief">, 
     if (there) return { key, label: word, line: answeredThereText(run!.plugin, there.id), source: "flag" };
     if (run?.finished) return { key, label: word, line: runWork(run, false), source: "flag" };
   }
-  // Only Follow-up's own PR news yields to the repair that fixes it; the agent's own Review ask stays the row's ask, as
-  // it leads the workspace's Needs you list everywhere else (one-ask-reads-the-same-everywhere).
-  if ((key === "flagged" || key === "review") && brief?.source === "agent" && briefAsks(brief, row)) items = items.filter(i => i.kind !== "send" && i.kind !== "person");
   // A failed check or review thread headlines as the developer's action: tasks ready to send.
   const send = items.find((i): i is Extract<NeedItem, { kind: "send" }> => i.kind === "send" && !i.finish);
   // A person item ahead of it (the part only a person can move) headlines like any other Needs-you item.
@@ -150,18 +140,11 @@ export function flagHeadline(row: Pick<InboxRow, "needs" | "snooze" | "brief">, 
   // items the top item is the line; for another flag (a merged PR) the flag's own fact is (2026-11-13: Billing's row
   // read "Merged · No ask stated" over "1 repair ready" and "#143 is approved").
   const speaks = !!brief && briefCardShown(brief, row, items.length) && (briefAsks(brief, row) || key === "finished");
-  // a-settled-done-check-is-not-queued-again: a finish after a Done check that declared nothing says so, with its
-  // reason, never "No ask stated".
-  const line = key === "finished" && doneLine && !items.length && (!brief || brief.source === "none") ? doneLine
-    : speaks ? (brief!.source === "none" ? "No ask stated" : brief!.ask)
+  const line = speaks ? (brief!.source === "none" ? "No ask stated" : brief!.ask)
     : brief && items.length ? items[0].title
     : flagFact(key, fact) || HEADLINE_WORD[key];
-  const own = line !== doneLine && (speaks ? brief!.source !== "none" : !!brief && items.length > 0 && items[0].kind === "question");
-  return { key, label: since ? `${HEADLINE_WORD[key]} ${since}` : HEADLINE_WORD[key], line, source: "flag", ...(own ? { agentWords: true } : {}) };
+  return { key, label: since ? `${HEADLINE_WORD[key]} ${since}` : HEADLINE_WORD[key], line, source: "flag" };
 }
-
-/** A row's line: the headline's, without the PR refs the row already shows (sayNew), unless it is the agent's own words. */
-export const rowLine = (h: Pick<Headline, "line" | "agentWords">, shown: { label?: string | null; chip?: string | null }): string => h.agentWords ? h.line : sayNew(h.line, shown);
 
 /**
  * a-headline-says-only-what-is-new: what a headline's line repeats from the row it sits in, or null. The row already
@@ -232,11 +215,11 @@ export function workspaceHeadline(items: NeedItem[]): Headline | null {
   // needsYou() already orders by urgency; questions read as a count when there are several.
   if (top.kind === "question") {
     const stopped = top.state === "stopped";
-    if (questions.length > 1) return { key: "question", label: plural(questions.length, "question"), line: stopped ? `The main agent stopped until you answer ${top.questionId}` : top.title, source: "workspace", ...(stopped ? {} : { agentWords: true }) };
+    if (questions.length > 1) return { key: "question", label: plural(questions.length, "question"), line: stopped ? `The main agent stopped until you answer ${top.questionId}` : top.title, source: "workspace" };
     // An outside ask keeps "Progress Q1 · title" on a row with one ask too: its id says whose question it is. The line
     // names it, so the label doesn't again (say-it-once: not "Question Progress Q1 / Progress Q1 · title").
-    if (isOutsideId(top.questionId)) return { key: "question", label: "Question", line: top.title, source: "workspace", agentWords: true };
-    return { key: "question", label: `Question ${top.questionId}`, line: top.detail || top.title, source: "workspace", agentWords: true };
+    if (isOutsideId(top.questionId)) return { key: "question", label: "Question", line: top.title, source: "workspace" };
+    return { key: "question", label: `Question ${top.questionId}`, line: top.detail || top.title, source: "workspace" };
   }
   switch (top.kind) {
     case "hold": return { key: "blocked", label: "On hold", line: top.detail || top.title, source: "workspace" };
@@ -245,13 +228,9 @@ export function workspaceHeadline(items: NeedItem[]): Headline | null {
     case "person": return { key: "blocked", label: top.review ? "Waits on reviewer" : "Waits on a person", word: top.review ? "Reviewer" : "Person", line: personLine(top), source: "workspace" };
     case "check": return { key: "blocked", label: "Check PR", line: top.title, source: "workspace" };
     case "message": return { key: "blocked", label: "Message not sent", line: top.title, source: "workspace" };
-    // Another plugin's item reads as the plugin wrote it: its title is the word, its detail (or why the button failed) the line.
-    // Another plugin's item: critical reads "Urgent" (danger), a warning "Action"; the line is the plugin's own title.
-    case "alert": return top.severity === "critical"
-      ? { key: "blocked", word: "Urgent", label: "Urgent", line: top.title, source: "workspace", agentWords: true }
-      : { key: "action", label: "Action", line: top.title, source: "workspace", agentWords: true };
     case "stuck": return { key: "blocked", label: "Stuck", line: top.title.replace(/^Stuck · /, "") || top.detail, source: "workspace" };
     case "answer": return top.waiting ? { key: "decision", label: "Send answer", line: top.title, source: "workspace" } : { key: "blocked", label: "Check answer", line: top.title, source: "workspace" };
+    case "decision": return { key: "decision", label: "Decision", line: top.title, source: "workspace" };
     case "send": return top.finish ? { key: "finish", label: FINISH_WORD, line: FINISH_ASK[0].toUpperCase() + FINISH_ASK.slice(1), source: "workspace" } : { key: "repairs", label: sendButton(top.what), line: top.title, source: "workspace" };
     // a-headline-says-only-what-is-new: the label names the PR, so the line is the PR's title or whom to ask.
     case "merge": return { key: "merge", label: `Merge #${top.number}`, line: top.detail || top.title, source: "workspace" };
@@ -319,8 +298,6 @@ export function pillState(input: {
   recent: { agentIds: string[]; at: number; kind?: "sign_off" | "later" | "later_ws" } | null;
   /** This agent has a Done waiting on its Undo toast (client/done-windows.ts). */
   done?: boolean;
-  /** The workspace's Done-check line (shared/status.ts finishLine), only when this agent is its main agent. */
-  doneLine?: string | null;
   now: number;
 }): PillState {
   const { row, recent, now } = input;
@@ -328,7 +305,7 @@ export function pillState(input: {
   // Done waits on its toast, so the Action brief is still open on the daemon: the developer's move owns the pill for
   // as long as the toast does (the store clears it when the toast ends), not a fixed 6 s.
   if (row && input.done) return { mode: "undo", label: "Done" };
-  const flag = row ? flagHeadline(row, now, items, input.run, input.doneLine) : null;
+  const flag = row ? flagHeadline(row, now, items, input.run) : null;
   if (flag) return { mode: "flag", headline: flag, todo: items.length };
   if (row && recent && recent.agentIds.includes(row.agentId) && now - recent.at < UNDO_MS) return { mode: "undo", label: recent.kind === "later" ? "Later" : "Signed off" };
   const work = workspaceHeadline(items);

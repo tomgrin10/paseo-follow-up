@@ -60,8 +60,6 @@ export const briefSchema = z.object({
   /** Decisions stored as Follow-up questions (tracked workspaces only). */
   questionIds: z.array(z.string()).default([]),
   at: z.string(),
-  /** When the agent's needs_you call behind this brief was made (`pr-linked-asks-expire`); absent on other briefs. */
-  askedAt: z.string().optional(),
   /** The inbox entry's seq when this brief was made, so a stale click is refused. */
   seq: z.number().int().default(0),
   /** False for a brief shown without a flag (Don't flag finishes, a delegated agent, a muted turn). */
@@ -106,17 +104,6 @@ export const briefSchema = z.object({
   delivery: z.object({ state: z.enum(["queued", "sending", "retrying", "failed", "cancelled"]), error: z.string().nullable().default(null), nextAt: z.string().optional() }).nullable().optional(),
 });
 export type Brief = z.infer<typeof briefSchema>;
-/**
- * A brief with every list it draws from, whatever shape it arrived in (one-row-never-blanks-the-view, invariant 266).
- * A brief that reaches a card without going through briefSchema (a reply the host didn't parse, a record from an older
- * version) can lack `decisions`, `facts`, `links`, `moves` or `questionIds`, or a decision its `options`; 2026-12-05,
- * an answered decision brief with no facts or links threw "Cannot read property 'length' of undefined" on a phone.
- * The card and shownBrief read briefs through this, so a missing list reads as empty.
- */
-export function wholeBrief<B extends Brief>(b: B): B {
-  const x = b as Partial<Brief> & B;
-  return { ...x, decisions: (x.decisions ?? []).map(d => ({ ...d, options: d.options ?? [] })), facts: x.facts ?? [], links: x.links ?? [], moves: x.moves ?? [], questionIds: x.questionIds ?? [] };
-}
 export type BriefDecision = z.infer<typeof briefDecisionSchema>;
 export type BriefFact = z.infer<typeof briefFactSchema>;
 export type BriefMove = z.infer<typeof briefMoveSchema>;
@@ -191,8 +178,6 @@ export type BriefSources = {
   paused?: { note: string | null; resetsAt: string | null } | null;
   error?: { message: string } | null;
   agent?: NeedsYouCall | null;
-  /** When that call was made (NeedsYouRecord.at). */
-  askedAt?: string;
   /** The agent's newest open PR: a review brief that links no PR is about it, and S5 events are about it. */
   pr?: PrState | null;
   /** Every readable open PR in the agent's workspace, so a brief that links one shows that PR's own state. */
@@ -202,7 +187,7 @@ export type BriefSources = {
   /** S6 extraction is out of scope (Phase 2); kept so the precedence reads like the design. */
   extracted?: null;
 };
-export type BriefContent = Pick<Brief, "source" | "kind" | "ask" | "askedAt" | "slim" | "decisions" | "context" | "mono" | "facts" | "factsPr" | "links" | "moves" | "also" | "sourceLine">;
+export type BriefContent = Pick<Brief, "source" | "kind" | "ask" | "slim" | "decisions" | "context" | "mono" | "facts" | "factsPr" | "links" | "moves" | "also" | "sourceLine">;
 
 const line = (text: string, max = 140) => { const t = text.replace(/\s+/g, " ").trim(); return t.length > max ? `${t.slice(0, max - 1)}…` : t; };
 const letter = (i: number) => String.fromCharCode(65 + i);
@@ -230,18 +215,6 @@ function subjectPr(s: BriefSources, kind: BriefContent["kind"], links: { pr: str
     return null;
   }
   return kind === "review" ? s.pr ?? null : null;
-}
-
-/**
- * Whether an agent's open Review or Action ask is moot (`pr-linked-asks-expire`): it links PRs, every one has merged
- * or closed (`ended`, shared/inbox.ts endedPrs), and at least one did so, by GitHub's time, after the agent asked. An
- * ask about PRs that had already ended stays. Decisions and asks with questions settle through their own lifecycle.
- */
-export function askExpired(brief: Pick<Brief, "state" | "source" | "kind" | "questionIds" | "links" | "at" | "askedAt">, ended: ReadonlyMap<string, number>): boolean {
-  if (brief.state !== "open" || brief.source !== "agent" || (brief.kind !== "review" && brief.kind !== "action") || brief.questionIds.length) return false;
-  const prs = brief.links.flatMap(l => l.pr ? [l.pr] : []);
-  const asked = Date.parse(brief.askedAt ?? brief.at);
-  return prs.length > 0 && prs.every(key => ended.has(key)) && prs.some(key => ended.get(key)! > asked);
 }
 
 /**
@@ -284,7 +257,7 @@ export function pickBrief(s: BriefSources): BriefContent {
       // A decision or question about a PR still opens it in one click (a-row-that-names-a-pr-opens-it-in-one-click).
       : openPr(pr);
     return { ...base, ...a, source: "agent", slim: false, facts, factsPr: facts.length ? pr!.key : null, moves,
-      ...(s.askedAt ? { askedAt: s.askedAt } : {}), sourceLine: null };
+      sourceLine: null };
   }
   if (s.reviewers) {
     const r = s.reviewers;
@@ -429,9 +402,7 @@ export type BriefEvent =
   /** Every question the brief points at is settled, by any path (briefQuestionsEvent): an answer, or null if withdrawn. */
   | { type: "questions"; answers: Record<string, { choice: string; words: string | null } | null>; /** Every unanswered one was dismissed by the developer. */ dismissed?: boolean }
   /** The PR facts a Follow-up card reported no longer hold (shared/inbox.ts FACT_REASONS): its card of these kinds closes. */
-  | { type: "fact_ended"; kinds: BriefKind[] }
-  /** Every PR the agent's open Review or Action links has ended (askExpired): that ask closes. */
-  | { type: "ask_ended"; briefId: string };
+  | { type: "fact_ended"; kinds: BriefKind[] };
 
 /** A bare letter, or an option's label, as the developer's message counts as picking it (§2 Keyboard). */
 export function matchOption(b: Pick<Brief, "decisions">, text: string | null): { decision: BriefDecision; letter: string } | null {
@@ -473,8 +444,7 @@ export function briefStep(prev: Brief | null, event: BriefEvent, now: string): {
       }
       return keep;
     case "message": {
-      // A done brief asked nothing, so a message doesn't answer it (a-done-card-is-never-answered).
-      if (prev?.state !== "open" || prev.kind === "done") return keep;
+      if (prev?.state !== "open") return keep;
       const picked = matchOption(prev, event.text);
       const b = picked
         ? { ...collapse(prev, "answered", `You picked ${picked.letter} · ${picked.decision.options.find(o => o.letter === picked.letter)!.label}`), decisions: prev.decisions.map(d => d.id === picked.decision.id ? { ...d, chosen: picked.letter } : d) }
@@ -520,11 +490,6 @@ export function briefStep(prev: Brief | null, event: BriefEvent, now: string): {
       // Only Follow-up's own PR card: an agent's ask, or a card with questions, waits for the developer.
       if (prev?.state !== "open" || prev.source !== "followup" || prev.questionIds.length || !event.kinds.includes(prev.kind)) return keep;
       { const b = collapse(prev, "superseded", RESOLVED.factEnded); return { brief: b, appends: [b] }; }
-    case "ask_ended": {
-      if (prev?.state !== "open" || prev.id !== event.briefId || prev.questionIds.length) return keep;
-      const b = collapse(prev, "superseded", RESOLVED.factEnded);
-      return { brief: b, appends: [b] };
-    }
     case "facts":
       if (prev?.state !== "open" || prev.factsPr !== event.prKey || JSON.stringify(prev.facts) === JSON.stringify(event.facts.slice(0, 3))) return keep;
       { const b = { ...prev, facts: event.facts.slice(0, 3) }; return { brief: b, appends: [b] }; }
@@ -578,13 +543,6 @@ export function answeredOutcome(decisions: BriefDecision[]): string {
   return `You picked ${asked.map((d, i) => `${i + 1}. ${isOther(d.chosen) ? OTHER_LABEL : d.chosen ?? "skipped"}`).join(" · ")}`;
 }
 
-/**
- * a-done-card-is-never-answered: an agent's own done brief (not flagged) is the one muted "Nothing needed" line in every
- * state. It asked nothing, so it never reads "You replied", "Answered" or "The agent kept going", even a version stored
- * before a message stopped answering it.
- */
-export const quietDone = (b: Pick<Brief, "kind" | "source" | "flagged">): boolean => b.kind === "done" && b.source === "agent" && !b.flagged;
-
 /** F7: the one muted timeline line for a "Nothing needed" turn: "Nothing needed · <what was finished>". */
 export function nothingNeededLine(ask: string): string {
   const rest = ask.replace(/^\s*nothing(?: is)? needed(?: from you)?\s*[.:·—–-]?\s*/i, "").trim();
@@ -621,12 +579,12 @@ export const newAnswerId = (): string => `a${Date.now().toString(36)}-${Math.ran
  * Decisions backed by a stored question show that question's live, full text and its recorded answer.
  */
 export function shownBrief(row: Brief, live: { brief: Brief | null } | undefined, questions: readonly Pick<Question, "id" | "question" | "options" | "answer">[] = []): { brief: Brief; actionable: boolean } {
-  const mine = wholeBrief(live?.brief?.id === row.id ? live.brief! : row);
+  const mine = live?.brief?.id === row.id ? live.brief! : row;
   const byId = new Map(questions.map(q => [q.id, q]));
   const decisions = mine.decisions.map(d => {
     const q = byId.get(d.id);
     if (!q) return d;
-    const options = q.options?.length ? q.options.map(o => ({ letter: o.letter, label: o.label, consequence: o.consequence ?? null })) : d.options;
+    const options = q.options.length ? q.options.map(o => ({ letter: o.letter, label: o.label, consequence: o.consequence ?? null })) : d.options;
     const chosen = d.chosen ?? q.answer?.choice ?? null;
     return { ...d, question: q.question, options, chosen, words: d.words ?? (chosen ? q.answer?.words ?? null : null) };
   });
@@ -740,17 +698,6 @@ export function briefCardAsk<B extends Pick<Brief, "state" | "kind" | "source" |
 }
 
 /** The PR an add-reviewers brief asks about: its Add reviewers move's PR. Null for every other kind. */
-/**
- * Follow-up's own PR-event brief (a conflict, review threads, a failing check: `source` followup, kind review): a test
- * for the PR keys it is about (its facts' PR, its Open PR move, else a "#N" its ask names). Null for any other brief.
- * Its repair rides a Send row, which it folds into (shared/needs-block.ts).
- */
-export function repairBriefPrs(b: { kind?: string; source?: string; factsPr?: string | null; ask?: string; moves?: readonly { kind: string; prKey?: string | null }[] }): ((prKey: string) => boolean) | null {
-  if (b.kind !== "review" || b.source !== "followup") return null;
-  const keys = [b.factsPr, ...(b.moves ?? []).map(m => m.prKey)].filter((k): k is string => !!k);
-  const numbers = keys.length ? [] : [...(b.ask ?? "").matchAll(/#(\d+)\b/g)].map(m => m[1]!);
-  return key => keys.includes(key) || numbers.includes(key.split("#").pop()!);
-}
 export function reviewersBriefPr(b: { kind: string; moves?: readonly { kind: string; prKey?: string | null }[]; prKey?: string }): string | null {
   if (b.kind !== "reviewers") return null;
   return b.prKey ?? b.moves?.find(m => m.kind === "add_reviewers")?.prKey ?? null;

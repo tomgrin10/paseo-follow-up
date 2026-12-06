@@ -120,9 +120,7 @@ test("harnessEnv resolves no external tool to a real binary outside the harness 
     for (const name of (await readdir("scripts")).filter(n => n.endsWith(".mjs") && n !== "harness-env.mjs")) if (/\breal:\s*(\[|REAL\b)/.test(await readFile(join("scripts", name), "utf8"))) optOuts.push(name);
     // check-agent-guidance: the opt-in real-agent check of Follow-up's agent text (Claude, and Codex on a harness-only login).
     // check-progress-proof: the opt-in real-agent check of Follow-up reading a Progress run (Claude).
-    // check-tool-text: the opt-in real-agent check that a main agent makes the right calls on Follow-up's tool text (invariant 208).
-    // check-transfer: keeps Claude a real provider only so Paseo imports its written transcript; it never sends a turn.
-    assert.deepEqual(optOuts, ["check-agent-guidance.mjs", "check-progress-proof.mjs", "check-tool-text.mjs", "check-transfer.mjs", "check-wait-for-checks.mjs", "check-wait.mjs"], "only the opt-in live-model checks keep a real tool");
+    assert.deepEqual(optOuts, ["check-agent-guidance.mjs", "check-progress-proof.mjs", "check-wait-for-checks.mjs", "check-wait.mjs"], "only the opt-in live-model checks keep a real tool");
   } finally { await rm(root, { recursive: true, force: true }); }
 });
 
@@ -141,7 +139,6 @@ test("harnessConfig turns off every provider whose tool is stubbed, and only tho
   }
   const config = harnessConfig({ port: 4321, mcp: true, webUi: true, extra: { plugins: { x: { enabled: true } } } });
   assert.equal(config.daemon.listen, "127.0.0.1:4321");
-  assert.equal(harnessConfig({ port: 4321, listen: "/tmp/acme/paseo.sock" }).daemon.listen, "/tmp/acme/paseo.sock");
   assert.deepEqual([config.daemon.relay.enabled, config.daemon.browserTools.enabled, config.daemon.mcp.injectIntoAgents, config.features.webUi.enabled, config.plugins.x.enabled], [false, false, true, true, true]);
 });
 

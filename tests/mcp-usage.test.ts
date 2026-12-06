@@ -2,12 +2,10 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { spawn, execFile } from "node:child_process";
 import { promisify } from "node:util";
-import { mkdtemp, mkdir, writeFile, readFile } from "node:fs/promises";
+import { mkdtemp, mkdir, writeFile, readFile, rm } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { tmpdir } from "node:os";
 import { workspace } from "./fixtures";
-import { until } from "./support/until";
-import { rm } from "./support/store-temp-dir";
 
 async function fixture(t: any) {
   const root = await mkdtemp(join(tmpdir(), "follow-mcp-usage-")); t.after(()=>rm(root,{recursive:true,force:true}));
@@ -55,7 +53,7 @@ test("CLI retains full replies for existing scripts and offers compact calls plu
   const recorded = (await readFile(f.calls,"utf8")).split(/\\n|\n/).filter(Boolean).map(line => JSON.parse(line));
   assert.equal(recorded[0].input.detail,"full","uncompacted CLI requests full budgeting at the handler");
   assert.equal(recorded[1].input.detail,undefined,"compact CLI keeps summary budgeting");
-  assert.equal((await run(["list"])).tools.length, 135); // alert_action (another plugin's Needs-you button) + send_to_paseo_status + set_up_send_to_paseo (Send to Paseo setup) + daily_brief + add_repair (Add to repairs) + workspace_cards + card_action (cards) + note_question (the developer's chat question) + set_outside_runs (Show Progress runs) + pin_workspace + find_action + run_action (the action lookup) + workspace_now + compass + compass_find + set_compass + read_compass + compass_note + why_suggested (Compass) + brief_sources + set_brief_sources (the brief's sources) + pr_stats + pr_stats_settings + set_pr_stats (PR statistics) + brief_settings + set_brief_settings + brief_plan + set_brief_plan + brief_chat_search (Settings → Morning brief) + linear_queue + sweep_queue (the Morning brief) + the 8 New tools (dispatch, dispatch_sources, dispatch_records, dispatch_undo, dispatch_actions, set_dispatch_actions, dispatch_settings, set_dispatch_settings) + wait_for_checks + dismiss_item + dismiss_question + context_reply + catch_up_deck + context_requests + ask_context + question_action (Catch up, Your questions) + queue_list + queue_action + ai_rename + report_issue + report_send + retry_move + 33 (link_item, unlink_item, snooze_workspace among them) + the Overseer's 5 routing tools + rerank + 42 parity tools (server/agent-parity.ts, release_notes, set_wait_for_jobs, the four Updates tools, link_items and set_linked_items among them) + make_main_agent
+  assert.equal((await run(["list"])).tools.length, 130); // workspace_cards + card_action (cards) + note_question (the developer's chat question) + set_outside_runs (Show Progress runs) + pin_workspace + find_action + run_action (the action lookup) + workspace_now + compass + compass_find + set_compass + read_compass + compass_note + why_suggested (Compass) + brief_sources + set_brief_sources (the brief's sources) + pr_stats + pr_stats_settings + set_pr_stats (PR statistics) + brief_settings + set_brief_settings + brief_plan + set_brief_plan + brief_chat_search (Settings → Morning brief) + linear_queue + sweep_queue (the Morning brief) + the 8 New tools (dispatch, dispatch_sources, dispatch_records, dispatch_undo, dispatch_actions, set_dispatch_actions, dispatch_settings, set_dispatch_settings) + wait_for_checks + dismiss_item + dismiss_question + context_reply + catch_up_deck + context_requests + ask_context + question_action (Catch up, Your questions) + queue_list + queue_action + ai_rename + report_issue + report_send + retry_move + 33 (link_item, unlink_item, snooze_workspace among them) + the Overseer's 5 routing tools + rerank + 42 parity tools (server/agent-parity.ts, release_notes, set_wait_for_jobs, the four Updates tools, link_items and set_linked_items among them) + make_main_agent
   assert.ok((await exec(process.execPath,[resolve("server/mcp.mjs"),"--help"],{env:f.env})).stdout.includes("--compact"));
 });
 test("native discovery is silent outside tracked scope and recovery never gains main-only tools",async t=>{
@@ -73,9 +71,9 @@ test("an already-open MCP connection announces activation changes without messag
   child.stdout.on("data",c=>output+=c);child.stderr.on("data",c=>error+=c);
   const done=new Promise<void>((ok,bad)=>{child.once("error",bad);child.once("exit",code=>code===0?ok():bad(new Error(error)));});
   child.stdin.write(JSON.stringify({jsonrpc:"2.0",id:1,method:"initialize",params:{}})+"\n");
-  await until(()=>output.includes('"id":1'),"the initialize reply");
+  for(let i=0;!output.includes('"id":1')&&i<100;i++)await new Promise(r=>setTimeout(r,20));
   assert.ok(output.includes('"listChanged":true'));f.w.enable_tracking=true;await f.save();
-  await until(()=>output.includes("notifications/tools/list_changed"),"tools/list_changed");
+  for(let i=0;!output.includes("notifications/tools/list_changed")&&i<150;i++)await new Promise(r=>setTimeout(r,20));
   assert.ok(output.includes("notifications/tools/list_changed"));child.stdin.end(JSON.stringify({jsonrpc:"2.0",id:2,method:"tools/list"})+"\n");await done;
   const result=output.trim().split("\n").map(l=>JSON.parse(l)).find(r=>r.id===2);assert.equal(result.result.tools.length,18);assert.equal(error,"");
 });

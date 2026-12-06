@@ -1,5 +1,5 @@
 // Types for shared/agent-text.mjs (plain JS: scripts/build.mjs inlines it into the agent hook and the stdio bridge).
-export type Workflow = { mode?: string; reviewFix?: string | null; noReview?: boolean; reviewComments?: "reply" | "fix" | "off" } | null | undefined;
+export type Workflow = { mode?: string; reviewFix?: string | null; noReview?: boolean } | null | undefined;
 export const TOOL_NAMES: string[];
 export function named(text: string, isNative: boolean): string;
 export const detachedNotice: string;
@@ -11,24 +11,13 @@ export const dueHeader: string;
 export const syncBookkeeping: string;
 export const syncCall: string;
 export const ENVELOPE_GUIDANCE: string;
-export const FIX_ONLY_LINE: string;
 export function batchParagraph(workflow: Workflow): string;
 export const NO_REVIEW_MERGE: string;
 export function mergeLine(workflow: Workflow): string;
 export const checksLine: string;
 export const pollNudge: string;
 export const linkInstruction: string;
-export const triggerNote: string;
-export const communicationNote: string;
-export function fieldNotes(input: { trigger?: unknown; communication?: unknown } | null | undefined): string[];
-export function workspaceText(o: { contributor?: boolean; workflow?: Workflow; native?: boolean; clientEntry: string; bridge: string; off?: readonly string[] }): string;
-/** Display switch → the agent tool it takes away while off. */
-export const FEATURE_TOOLS: { enable_cards: "show_card"; enable_chat_questions: "note_question" };
-/** The tools Display switches took away: only an explicit false is off (invariant 7). */
-export function featuresOff(values: unknown): string[];
-export function featureOffError(tool: string): string;
-/** One valid call per tool agents get wrong most (errors-teach-with-an-example); invented values. */
-export const TOOL_EXAMPLES: Record<string, Record<string, unknown>>;
+export function workspaceText(o: { contributor?: boolean; workflow?: Workflow; native?: boolean; clientEntry: string; bridge: string }): string;
 export function demotedNotice(demoted: { at?: string; to?: string; by?: string; reason?: string } | null | undefined, now?: number): { at: string; text: string } | null;
 export const backgroundWorkInstruction: string;
 export const waitInstruction: string;
@@ -36,7 +25,7 @@ export const needsYouInstruction: string;
 export const overseerInstruction: string;
 export const actionInstruction: string;
 export function batchInstructions(workflow?: Workflow): string;
-export function bridgeInstructions(o: { role: string | null; brief: boolean; acting: boolean; overseeing: boolean; workflow?: Workflow; off?: readonly string[] }): string;
+export function bridgeInstructions(o: { role: string | null; brief: boolean; acting: boolean; overseeing: boolean; workflow?: Workflow }): string;
 export const runOpenLine: string;
 export const runClosedLine: string;
 export function runSameIds(ids: readonly string[]): string;

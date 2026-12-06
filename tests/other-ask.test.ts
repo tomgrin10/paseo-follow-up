@@ -1,13 +1,12 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
-import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { mkdtemp, mkdir, readFile, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { askedElsewhere, isAskInput } from "../shared/ask-shape";
 import { turnEndCheck, type TurnEndInput } from "../server/turn-end";
 import { importShipped, shipped as shippedFile } from "./support/shipped";
-import { rm, tempDir } from "./support/store-temp-dir";
-import { stopSaid } from "./support/stop-said";
 
 // Invariant other-ask-tool-counts-as-asked: one decision, one card. A turn whose ask already reached the developer
 // through another tool (another plugin's question board, Claude Code's AskUserQuestion) gets no turn-end needs_you
@@ -76,7 +75,7 @@ test("the Stop hook's decision: an ask through another tool this turn counts, on
 });
 
 async function hookHome(t: { after: (f: () => Promise<void>) => void }, workspaces: object[]) {
-  const root = await tempDir(t, "other-ask-");
+  const root = await mkdtemp(join(tmpdir(), "other-ask-")); t.after(() => rm(root, { recursive: true, force: true }));
   const directory = join(root, "plugin-data/follow-up"); await mkdir(join(directory, "hook-state"), { recursive: true });
   await writeFile(join(directory, "agent-hook.mjs"), shippedFile("agent-hook.mjs"));
   await writeFile(join(directory, "hooks-enabled.json"), JSON.stringify({ expiresAt: Date.now() + 60_000, clientEntry: "/fixture/client.js" }));
@@ -92,7 +91,7 @@ async function hookHome(t: { after: (f: () => Promise<void>) => void }, workspac
 for (const [who, workspaces] of [["an untracked root agent", []], ["a tracked main agent", [{ id: "w1", title: "Acme checkout", mainAgentId: "a1", enable_tracking: true, archived: false }]]] as const) {
   test(`the installed hook, ${who}: a turn that asked through another tool isn't nudged to ask again`, async t => {
     const fire = await hookHome(t, [...workspaces]);
-    const reason = async () => { const out = await fire({ hook_event_name: "Stop" }); return stopSaid(out) ?? ""; };
+    const reason = async () => { const out = await fire({ hook_event_name: "Stop" }); return out ? JSON.parse(out).reason as string : ""; };
     await fire({ hook_event_name: "UserPromptSubmit", prompt: "Add coupons to checkout." });
     await fire({ hook_event_name: "PostToolUse", tool_name: "mcp__paseo__board_question_ask", tool_input: BOARD_ASK });
     assert.doesNotMatch(await reason(), /needs_you once/, "asked through the board: no needs_you nudge");

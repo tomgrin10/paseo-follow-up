@@ -11,8 +11,7 @@ import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { register } from "node:module";
 import { createElement as ce } from "react";
-import { QueryClientProvider } from "@tanstack/react-query";
-import { testQueryClient } from "./support/query-client";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { questionSchema, type Question } from "../shared/questions";
 import { briefSchema, decisionQuestion } from "../shared/brief";
 import { clock, workspace } from "./fixtures";
@@ -46,7 +45,7 @@ function texts(r: Rendered): string {
 async function mount(el: unknown): Promise<Rendered> {
   let r!: Rendered;
   const orig = console.error; console.error = () => {};
-  try { await act(() => { r = create(createElement(QueryClientProvider, { client: testQueryClient() }, el)); }); } finally { console.error = orig; }
+  try { await act(() => { r = create(createElement(QueryClientProvider, { client: new QueryClient() }, el)); }); } finally { console.error = orig; }
   return r;
 }
 

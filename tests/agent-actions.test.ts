@@ -1,9 +1,10 @@
 import { callableTools, findActions } from "../server/mcp.mjs";
-import { testStore, rm, tempDir } from "./support/store-temp-dir";
+import { testStore, rm } from "./support/store-temp-dir";
 import test, { type TestContext } from "node:test";
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
-import { mkdir, writeFile, readFile } from "node:fs/promises";
+import { mkdtemp, mkdir, writeFile, readFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { Store } from "../server/store";
 import { PrActions } from "../server/pr-actions";
@@ -25,7 +26,7 @@ const needs = { since: new Date(clock).toISOString(), reasons: [{ reason: "finis
 
 /** A real store and the real PrActions, with GitHub stubbed at its boundary. */
 async function fixture(t: TestContext, prs = [pr({ snapshot: snapshot({ reviewers: reviewers() }) })]) {
-  const directory = await tempDir(t, "follow-agent-actions-");
+  const directory = await mkdtemp(join(tmpdir(), "follow-agent-actions-")); t.after(() => rm(directory, { recursive: true, force: true }));
   const store = testStore(Store, directory);
   await store.mutate(s => { s.workspaces = [workspace({ prs })]; });
   const current = new Map(prs.map(p => [p.key, structuredClone(p.snapshot!)]));
@@ -164,7 +165,7 @@ test("decision 3: the brief's own decision isn't repeated as Q1 in the popover's
 });
 
 test("the bridge offers action tools to Paseo-launched root agents only, honestly annotated, through follow.agent-act", async t => {
-  const root = await tempDir(t, "follow-agent-mcp-");
+  const root = await mkdtemp(join(tmpdir(), "follow-agent-mcp-")); t.after(() => rm(root, { recursive: true, force: true }));
   const directory = join(root, "plugin-data/follow-up"); await mkdir(directory, { recursive: true });
   await writeFile(join(directory, "state.json"), JSON.stringify({ workspaces: [] }));
   await writeFile(join(directory, "hooks-enabled.json"), JSON.stringify({ expiresAt: Date.now() + 60_000 }));

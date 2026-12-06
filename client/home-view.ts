@@ -1,8 +1,7 @@
 import type { DispatchRecord } from "../shared/dispatch";
-import { reportInstalledVersion } from "./install-scope";
 import type { PluginClientContext } from "@getpaseo/plugin/client";
 import type { ImageUpload } from "../shared/images";
-import { agentTitlesRpc, contextAskRpc, contextListRpc, questionActionRpc, dispatchRecordsRpc, homeFeed, queueNeedsSchema, overseerAskRpc, overseerRestartRpc, overseerStartRpc, overseerStatusRpc, prioritiesRpc, prStatsSettingsRpc, rankNowRpc, rankStatusRpc, usageRpc } from "../shared/contracts";
+import { contextAskRpc, contextListRpc, questionActionRpc, dispatchRecordsRpc, homeFeed, queueNeedsSchema, overseerAskRpc, overseerRestartRpc, overseerStartRpc, overseerStatusRpc, prioritiesRpc, prStatsSettingsRpc, rankNowRpc, rankStatusRpc, usageRpc } from "../shared/contracts";
 import { openFeed } from "./feeds";
 import { followDisplayDoc } from "./display";
 import { sharedRead, USAGE_SHARED_MS } from "./shared-read";
@@ -19,12 +18,7 @@ export type QueueNeeds = z.infer<typeof queueNeedsSchema>;
 const NO_QUEUE: QueueNeeds = { needs: [], timeZone: "UTC", revision: "" };
 import { onVisible, whileVisible } from "./visibility";
 import { createWebSearchFocus } from "./search-focus";
-import { createFilterStep } from "../shared/search-focus";
 import type { ContextRequest } from "../shared/catch-up";
-import { pendingRemovals, settleRemovals, subscribePendingRemovals } from "./pending-removals";
-import { settledAlerts, settledIssues, withPendingAlerts, withPendingIssues } from "../shared/optimistic-removals";
-import type { Alert } from "../shared/alerts";
-import { recallLastKnown, registerLastKnown } from "./last-known";
 
 /**
  * What Home adds on top of the inbox, live and Paseo stores (1.3.0-beta.2): the sort choice, external
@@ -42,10 +36,6 @@ const SIDEBAR_SORT_KEY = "follow-up.sidebar.sort";
 /** This device's copy of the Display setting `home_view`, so the list opens arranged before the setting arrives. */
 const VIEW_KEY = "follow-up.home.view";
 const PRIORITY_POLL_MS = 60_000;
-/** Home opens Paseo's agent subscription with this one-agent page (invariant 253); updates arrive for every agent. */
-export const AGENT_FIRST_PAGE = 1;
-/** follow.agent-titles before the worker's first directory read: asked again this often, at most this many times. */
-const TITLES_RETRY_MS = 3_000, TITLES_RETRIES = 10;
 
 /** Per-device storage where the host has it (web, desktop). Native or blocked storage: memory only. */
 const storage = {
@@ -86,34 +76,7 @@ export function createHomeExtras(client: PluginClientContext) {
   /** Each workspace's first live Compass note as one line (Home rows, Catch up), from the worker with the priorities. */
   let compass: Record<string, string> = {};
   const setCompass = (next: Record<string, string> | undefined) => { if (!next || JSON.stringify(next) === JSON.stringify(compass)) return false; compass = next; return true; };
-  const setQueue = (next: QueueNeeds | undefined) => {
-    if (!next || JSON.stringify(next) === JSON.stringify(queue)) return false;
-    queue = next;
-    const settled = settledIssues(queue, pendingRemovals()); if (settled.length) settleRemovals(settled);
-    return true;
-  };
-  /** Other plugins' Home-level rows (shared/alerts.ts), from the worker: pushed on the home feed, on 0.15 with the priorities. */
-  let alerts: readonly Alert[] = [];
-  const setAlerts = (next: readonly Alert[] | undefined) => {
-    if (!next || JSON.stringify(next) === JSON.stringify(alerts)) return false;
-    alerts = next;
-    const settled = settledAlerts(alerts, pendingRemovals()); if (settled.length) settleRemovals(settled);
-    return true;
-  };
-  let shownAlerts = { from: alerts, pending: pendingRemovals(), out: alerts };
-  const readAlerts = () => {
-    const pending = pendingRemovals();
-    if (shownAlerts.from !== alerts || shownAlerts.pending !== pending) shownAlerts = { from: alerts, pending, out: withPendingAlerts(alerts, pending) };
-    return shownAlerts.out;
-  };
-  // every-remove-is-instant: a "Nobody's on it" row removed or brought back on the click (client/pending-removals.ts)
-  // reads so here, the one place Home's rows, Needs you's count and the brief line take the queue from.
-  let shownQueue = { from: queue, pending: pendingRemovals(), out: queue };
-  const readQueue = () => {
-    const pending = pendingRemovals();
-    if (shownQueue.from !== queue || shownQueue.pending !== pending) shownQueue = { from: queue, pending, out: withPendingIssues(queue, pending) };
-    return shownQueue.out;
-  };
+  const setQueue = (next: QueueNeeds | undefined) => { if (!next || JSON.stringify(next) === JSON.stringify(queue)) return false; queue = next; return true; };
   const setContext = (next: ContextRequest[]) => { if (JSON.stringify(next) === JSON.stringify(context)) return false; context = next; return true; };
   const readContext = async () => setContext((await client.rpc(contextListRpc, {})).requests);
   const agents = new Map<string, AgentLite>();
@@ -124,18 +87,6 @@ export function createHomeExtras(client: PluginClientContext) {
   const emit = () => { version++; for (const l of listeners) l(); };
   // Agent updates arrive in bursts (every status change); only title or workspace changes matter, coalesced.
   const emitSoon = () => { if (pending) return; pending = setTimeout(() => { pending = null; emit(); }, 250); };
-  const offRemovals = subscribePendingRemovals(() => { const before = shownQueue.out, was = shownAlerts.out; if (readQueue() !== before || readAlerts() !== was) emit(); });
-  // a-client-restart-never-blanks-follow-up (invariant 213): the last client's home-feed values draw the first frame
-  // (Home, the badge's queue, Compass lines); the feed's first event replaces them. Values only: no side effects.
-  const kept = recallLastKnown("home", homeFeed.event.extend({ rank: homeFeed.event.shape.rank.nullable(), overseer: homeFeed.event.shape.overseer.nullable() }));
-  let heard = !!kept;
-  if (kept) {
-    priorities = kept.priorities; rank = kept.rank; overseer = kept.overseer;
-    context = kept.context ?? []; dispatches = kept.dispatches ?? []; prStatsOn = kept.prStats ?? false;
-    queue = kept.queue ?? NO_QUEUE; alerts = kept.alerts ?? []; compass = kept.compass ?? {}; if (kept.usage) usage = kept.usage;
-  }
-  const offKeep = registerLastKnown("home", () => heard
-    ? { priorities, rank, overseer, usage, usageLive: true, context, dispatches, prStats: prStatsOn, queue, alerts: [...alerts], compass } : null);
 
   // One pending timer per poll (it used to append one per run and never drop it: about 8 a minute for an open Home).
   const timers = new Set<ReturnType<typeof setTimeout>>();
@@ -158,7 +109,6 @@ export function createHomeExtras(client: PluginClientContext) {
   };
   const searchFocus = createWebSearchFocus();
   const offSearchFocus = searchFocus.install();
-  const filterStep = createFilterStep();
   const offVisible = onVisible(() => { for (const r of runs) void r(); });
   const together = (stops: (() => void)[]) => () => { for (const s of stops) s(); };
   const readRank = async () => {
@@ -174,8 +124,8 @@ export function createHomeExtras(client: PluginClientContext) {
     poll(PRIORITY_POLL_MS, async () => {
       const answer = await client.rpc(prioritiesRpc, {});
       // Set every store the answer carries: `a() || b()` skips b once a changed (a Compass line hid Nobody's on it).
-      const compassMoved = setCompass(answer.compass), queueMoved = setQueue(answer.queue), alertsMoved = setAlerts(answer.alerts);
-      const queued = compassMoved || queueMoved || alertsMoved;
+      const compassMoved = setCompass(answer.compass), queueMoved = setQueue(answer.queue);
+      const queued = compassMoved || queueMoved;
       if (JSON.stringify(answer.items) === JSON.stringify(priorities)) return queued;
       priorities = answer.items; return true;
     }),
@@ -203,13 +153,11 @@ export function createHomeExtras(client: PluginClientContext) {
   const home = openFeed(client, homeFeed, {}, {
     event: event => {
       if (stopped) return;
-      reportInstalledVersion(event.version);
-      heard = true;
       priorities = event.priorities; rank = event.rank; overseer = event.overseer;
       if (event.context) setContext(event.context);
       if (event.dispatches) dispatches = event.dispatches;
       if (event.prStats !== undefined) prStatsOn = event.prStats;
-      setQueue(event.queue); setAlerts(event.alerts); setCompass(event.compass);
+      setQueue(event.queue); setCompass(event.compass);
       if (event.usage) usage = { ...event.usage, resources: usage.resources };
       if (!event.rank.running) { for (const done of rankWaiters) done(); rankWaiters.clear(); }
       // Smart Session's files can't be watched: read the meters once a minute instead.
@@ -241,12 +189,9 @@ export function createHomeExtras(client: PluginClientContext) {
   }).catch(() => undefined);
   if (!home) void readDispatches();
 
-  /** Agents Paseo said are archived or removed: a titles read that answers after it doesn't bring them back. */
-  const gone = new Set<string>();
   const putAgent = (a: AgentEntry["agent"]) => {
     if (!a?.id) return;
-    if (a.archivedAt) { gone.add(a.id); if (agents.delete(a.id)) emitSoon(); return; }
-    gone.delete(a.id);
+    if (a.archivedAt) { if (agents.delete(a.id)) emitSoon(); return; }
     const prior = agents.get(a.id);
     const next = { id: a.id, title: a.title ?? null, workspaceId: a.workspaceId ?? null };
     if (prior && prior.title === next.title && prior.workspaceId === next.workspaceId) return;
@@ -254,17 +199,14 @@ export function createHomeExtras(client: PluginClientContext) {
   };
   // Push for the inbox and live stores (1.4.0): an agent's status, attention or permissions changing is when Needs you
   // and the pills can change, so those stores re-read then instead of polling every few seconds.
-  // a-change-sends-only-what-changed (invariant 253): this client no longer lists every agent at connect, so the first
-  // update it sees for an agent (one outside the first page, or new) counts as activity too: a permission request on
-  // an agent it never listed must reach Needs you. Only the first page's own entries are taken as the starting state.
   const activity = new Set<() => void>();
   const signatures = new Map<string, string>();
-  const noteActivity = (a: unknown, listed = false) => {
+  const noteActivity = (a: unknown) => {
     const x = a as { id?: string; status?: string; requiresAttention?: boolean; attentionReason?: string | null; pendingPermissions?: unknown[]; archivedAt?: string | null } | undefined;
     if (!x?.id) return;
     const signature = [x.status, x.requiresAttention, x.attentionReason, x.pendingPermissions?.length ?? 0, x.archivedAt].join("|");
     const prior = signatures.get(x.id); signatures.set(x.id, signature);
-    if (prior === undefined ? !listed : prior !== signature) for (const l of activity) l();
+    if (prior !== undefined && prior !== signature) for (const l of activity) l();
   };
   // Per-agent listeners (the chat's created-agent cards): Paseo's own agent stream, so a card's state costs no RPC.
   const agentWatchers = new Map<string, Set<(agent: unknown) => void>>();
@@ -272,29 +214,23 @@ export function createHomeExtras(client: PluginClientContext) {
     const u = update as { kind: string; agent?: AgentEntry["agent"]; agentId?: string };
     const watchers = agentWatchers.get(u.agent?.id ?? u.agentId ?? "");
     if (watchers) for (const w of watchers) w(u.kind === "remove" ? null : u.agent);
-    if (u.kind === "remove") { if (u.agentId) { gone.add(u.agentId); if (agents.delete(u.agentId)) emitSoon(); signatures.delete(u.agentId); } for (const l of activity) l(); }
+    if (u.kind === "remove") { if (u.agentId && agents.delete(u.agentId)) emitSoon(); if (u.agentId) signatures.delete(u.agentId); for (const l of activity) l(); }
     else { putAgent(u.agent); noteActivity(u.agent); }
   });
   let release: (() => Promise<void>) | null = null;
-  // The subscription only needs a page to open it: Paseo sends updates for every agent its filter matches, on that
-  // page or not. Every page of full agent snapshots at connect was megabytes on a big install, for titles only.
   void (async () => {
-    const page = await client.paseo.agents.list({ subscribe: {}, page: { limit: AGENT_FIRST_PAGE } });
+    const page = await client.paseo.agents.list({ subscribe: {}, page: { limit: 200 } });
     if (stopped) { await page.subscription.release(); return; }
     release = () => page.subscription.release();
-    (page.entries as AgentEntry[]).forEach(e => { putAgent(e.agent); noteActivity(e.agent, true); });
+    (page.entries as AgentEntry[]).forEach(e => { putAgent(e.agent); noteActivity(e.agent); });
+    let cursor = page.pageInfo.nextCursor;
+    for (let i = 0; cursor && !stopped && i < 20; i++) {
+      const next = await client.paseo.agents.list({ page: { limit: 200, cursor } });
+      (next.entries as AgentEntry[]).forEach(e => { putAgent(e.agent); noteActivity(e.agent); });
+      if (next.pageInfo.nextCursor === cursor) break;
+      cursor = next.pageInfo.nextCursor;
+    }
   })().catch(() => undefined);
-  // Search's agent titles: one compact read from the worker. What Paseo's stream sent first wins.
-  // A worker that hasn't read its directory yet (just started) says so: ask again a few times, then Paseo's updates
-  // alone fill titles in.
-  const readTitles = (attempt: number): void => void client.rpc(agentTitlesRpc, {}).then(r => {
-    if (stopped) return;
-    let added = false;
-    for (const [id, title, workspaceId] of r.agents) if (!agents.has(id) && !gone.has(id)) { agents.set(id, { id, title, workspaceId }); added = true; }
-    if (added) emitSoon();
-    if (!r.ready && attempt < TITLES_RETRIES) { const t = setTimeout(() => { timers.delete(t); readTitles(attempt + 1); }, TITLES_RETRY_MS); timers.add(t); }
-  }).catch(() => undefined);
-  readTitles(0);
 
   return {
     subscribe(listener: () => void) { listeners.add(listener); return () => { listeners.delete(listener); }; },
@@ -363,13 +299,11 @@ export function createHomeExtras(client: PluginClientContext) {
     /** Whether Home shows the PR stats icon (some repository has PR statistics). */
     prStatsOn: () => prStatsOn,
     /** The raised Linear issues in Needs you and the queue's revision (Q8), from the worker. */
-    queue: readQueue,
-    /** Other plugins' Home-level rows (no workspace Follow-up tracks), as the developer's removals make them. */
-    alerts: readAlerts,
+    queue: () => queue,
     /** Each workspace's first live Compass note as one line. */
     compass: () => compass,
     /** A dismissal on a 0.15 host (or with the feed down): read the answer once now; the feed pushes it itself. */
-    refreshQueue: () => { if (home && !homePolls) return; void client.rpc(prioritiesRpc, {}).then(a => { if (stopped) return; const q = setQueue(a.queue), al = setAlerts(a.alerts); if (q || al) emit(); }).catch(() => undefined); },
+    refreshQueue: () => { if (home && !homePolls) return; void client.rpc(prioritiesRpc, {}).then(a => { if (!stopped && setQueue(a.queue)) emit(); }).catch(() => undefined); },
     /** Reads the asks once (Catch up opening or moving on, so a 0.15 host or a dropped feed is never stale for long). */
     async refreshContext() { if (await readContext().catch(() => false)) emit(); },
     /** Asks the Overseer or the card's agent; the ask shows at once, its answer arrives on the feed. */
@@ -391,8 +325,6 @@ export function createHomeExtras(client: PluginClientContext) {
      * key, ⌘K "Follow-up: Search" and `/` ask it; the search field on screen takes it (client/search-focus.ts).
      */
     searchFocus,
-    /** The search key's first stop, the sidebar view's filter (the-search-key-tries-the-sidebar-filter-first). */
-    filterStep,
     /** Calls `listener` when an agent's status, attention or permissions change (see above). */
     onActivity(listener: () => void) { activity.add(listener); return () => { activity.delete(listener); }; },
     /** Each update Paseo sends about one agent (null when it's removed). */
@@ -400,7 +332,7 @@ export function createHomeExtras(client: PluginClientContext) {
       const set = agentWatchers.get(agentId) ?? new Set(); set.add(listener); agentWatchers.set(agentId, set);
       return () => { set.delete(listener); if (!set.size) agentWatchers.delete(agentId); };
     },
-    async stop() { stopped = true; offKeep(); stopFeeds(); offRemovals(); offVisible(); offSearchFocus(); activity.clear(); for (const t of timers) clearTimeout(t); timers.clear(); if (pending) clearTimeout(pending); listeners.clear(); unsubscribe(); await release?.(); },
+    async stop() { stopped = true; stopFeeds(); offVisible(); offSearchFocus(); activity.clear(); for (const t of timers) clearTimeout(t); timers.clear(); if (pending) clearTimeout(pending); listeners.clear(); unsubscribe(); await release?.(); },
   };
 }
 export type HomeExtras = ReturnType<typeof createHomeExtras>;

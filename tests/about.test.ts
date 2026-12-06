@@ -20,7 +20,6 @@ import { readTranscript, parseLine } from "../server/transcript";
 import { claudeRunner, MAX_STDOUT } from "../server/ai-jobs";
 import { mkdir, writeFile, chmod } from "node:fs/promises";
 import { pr, snapshot, workspace } from "./fixtures";
-import { until } from "./support/until";
 
 const NOW = Date.parse("2026-11-09T09:50:00.000Z");
 const iso = (minutesAgo: number) => new Date(NOW - minutesAgo * 60_000).toISOString();
@@ -162,7 +161,7 @@ test("the claude call strips tools, MCP, settings and sessions; the envelope giv
   for (const flag of ["-p", "--tools", "--strict-mcp-config", "--setting-sources", "--no-session-persistence", "--disable-slash-commands", "--max-turns"]) assert.ok(args.includes(flag), flag);
   assert.equal(args[args.indexOf("--tools") + 1], "");
   const out = parseClaudeEnvelope(JSON.stringify({ result: "{\"a\":1}", total_cost_usd: 0.0004, usage: { input_tokens: 2, cache_creation_input_tokens: 800, output_tokens: 30 } }));
-  assert.deepEqual(out, { text: "{\"a\":1}", costUsd: 0.0004, inputTokens: 802, cachedInputTokens: 0, outputTokens: 30 });
+  assert.deepEqual(out, { text: "{\"a\":1}", costUsd: 0.0004, inputTokens: 802, outputTokens: 30 });
   assert.throws(() => parseClaudeEnvelope(JSON.stringify({ is_error: true, subtype: "error_max_turns" })), /error_max_turns/);
   assert.equal(parseJsonReply("no json here"), undefined);
   assert.deepEqual(parseJsonReply("Here: {\"a\":1} done"), { a: 1 });
@@ -290,7 +289,7 @@ test("older long overviews are never shown; the first view writes the sentence",
   } finally { await rm(dir, { recursive: true, force: true }); }
 });
 
-async function service(over: { runner?: Runner; sources?: AboutSources; usage?: number; room?: boolean; enabled?: () => Promise<boolean>; ws?: ReturnType<typeof workspace>[]; role?: () => Promise<{ provider: string; model: string | null; thinking: string | null; dailyCap: number | null; maxPromptChars: number | null }> } = {}) {
+async function service(over: { runner?: Runner; sources?: AboutSources; usage?: number; room?: boolean; ws?: ReturnType<typeof workspace>[]; role?: () => Promise<{ provider: string; model: string | null; thinking: string | null; dailyCap: number | null; maxPromptChars: number | null }> } = {}) {
   const dir = await mkdtemp(join(tmpdir(), "about-"));
   let now = NOW;
   const all = over.ws ?? [workspace({ id: "w1", title: "Investigate and plan database query fix", goal: "Investigate why the vendor activity query is slow (ACME-1312)", mainAgentId: "a1", prs: [] })];
@@ -299,7 +298,7 @@ async function service(over: { runner?: Runner; sources?: AboutSources; usage?: 
   const s = new AboutService({
     store: testStore(AboutStore, dir), jobs: new AiJobs({ runner }), sources: over.sources ?? fakeSources(),
     workspace: async id => all.find(w => w.id === id) ?? null, context: () => ctx(),
-    usage: async () => ({ accounts: [{ family: "claude", windows: [{ pct: over.usage ?? 10 }] }] }), roomForBackground: async () => over.room ?? true, now: () => now, ...(over.role ? { role: over.role } : {}), ...(over.enabled ? { enabled: over.enabled } : {}),
+    usage: async () => ({ accounts: [{ family: "claude", windows: [{ pct: over.usage ?? 10 }] }] }), roomForBackground: async () => over.room ?? true, now: () => now, ...(over.role ? { role: over.role } : {}),
   });
   return { s, dir, advance: (ms: number) => { now += ms; }, calls: () => calls };
 }
@@ -446,9 +445,9 @@ test("the claude runner kills its whole process tree on timeout and caps stdout"
     await writeFile(hang, `#!/bin/sh\nsleep 30 &\necho $! > ${pidFile}\nwait\n`); await chmod(hang, 0o755);
     const r = await new AiJobs({ runner: claudeRunner(hang) }).run({ name: "t", prompt: "p", schema, timeoutMs: 400 });
     assert.equal(!r.ok && r.reason, "timeout");
+    await new Promise(res => setTimeout(res, 150));
     const pid = Number((await readFile(pidFile, "utf8")).trim());
-    const alive = () => { try { process.kill(pid, 0); return true; } catch { return false; } };
-    await until(() => !alive(), "the grandchild to be gone too", 5_000);
+    assert.throws(() => process.kill(pid, 0), "the grandchild is gone too");
     const loud = join(dir, "loud.sh");
     await writeFile(loud, `#!/bin/sh\nhead -c ${MAX_STDOUT * 2} /dev/zero | tr '\\0' x\n`); await chmod(loud, 0o755);
     const big = await new AiJobs({ runner: claudeRunner(loud) }).run({ name: "t", prompt: "p", schema, timeoutMs: 10_000 });
@@ -511,51 +510,4 @@ test("Settings → Agents: the about role picks the job's provider, model and ef
   } finally { await rm(dir, { recursive: true, force: true }); }
   // Records written before 1.4.0-beta.2 have no model and keep the old footer.
   assert.match(footerText({ generatedAt: new Date(NOW).toISOString(), basis: { chat: true, source: "live", prs: 0, issues: [] }, failed: [] }, NOW), /^Summarized just now/);
-});
-
-// off-means-fully-off (invariant 242): Summaries off is no model call on any path, and nothing to draw.
-test("Summaries off: open, Rewrite, an agent's wait and the background pass make no call and return nothing", async () => {
-  let on = false;
-  const { s, dir, calls } = await service({ enabled: async () => on });
-  try {
-    for (const opts of [{}, { open: true }, { open: true, refresh: true }, { open: true, refresh: true, wait: true }]) {
-      const v = await s.view("w1", opts);
-      assert.deepEqual(v, { status: "off", record: null, firstMessage: null, links: [], error: null }, JSON.stringify(opts));
-    }
-    assert.deepEqual(await s.background(["w1"]), { started: 0, skipped: "off" });
-    assert.equal(calls(), 0, "no model call while off");
-    // On again: the same service writes as before (upgrades and a switch flipped back keep today's behaviour).
-    on = true;
-    const v = await s.view("w1", { open: true, wait: true });
-    assert.equal(v.status, "ready"); assert.equal(calls(), 1);
-    // Off hides a saved sentence too; it stays on disk and comes back when turned on.
-    on = false;
-    assert.equal((await s.view("w1")).record, null);
-    on = true;
-    assert.ok((await s.view("w1")).record?.gist);
-  } finally { await rm(dir, { recursive: true, force: true }); }
-});
-
-test("Summaries off: a switch read that fails keeps them on (unknown is not off)", async () => {
-  const { s, dir, calls } = await service({ enabled: async () => { throw new Error("unreadable"); } });
-  try {
-    assert.equal((await s.view("w1", { open: true, wait: true })).status, "ready");
-    assert.equal(calls(), 1);
-  } finally { await rm(dir, { recursive: true, force: true }); }
-});
-
-test("Summaries off: turned off while the inputs were read, the job never starts", async () => {
-  let on = true;
-  let release!: () => void;
-  const gate = new Promise<void>(resolve => { release = resolve; });
-  const { s, dir, calls } = await service({ enabled: async () => on, runner: async () => { throw new Error("must not run"); } });
-  try {
-    const ctx = (s as unknown as { deps: { context: () => { history: (...a: unknown[]) => Promise<unknown> } | null } }).deps;
-    const original = ctx.context;
-    ctx.context = () => { const c = original(); return c && { ...c, history: async (...a: unknown[]) => { await gate; return c.history(...a); } }; };
-    const pending = s.view("w1", { open: true, wait: true });
-    on = false; release();
-    await pending;
-    assert.equal(calls(), 0);
-  } finally { await rm(dir, { recursive: true, force: true }); }
 });

@@ -6,8 +6,7 @@ import test, { beforeEach } from "node:test";
 import assert from "node:assert/strict";
 import { register } from "node:module";
 import { createElement as ce, useState } from "react";
-import { QueryClientProvider } from "@tanstack/react-query";
-import { testQueryClient } from "./support/query-client";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { questionSchema, OTHER, type Question } from "../shared/questions";
 import { hostDictationHook, insertDictated, micView, type HostDictation } from "../shared/dictation";
 import { CATCH_UP_KEYS, catchUpKey, type KeyPress } from "../shared/catch-up";
@@ -18,8 +17,6 @@ register("./support/native/hooks.mjs", import.meta.url);
 type Node = { type: unknown; props: Record<string, any> };
 const { create, act } = await import("react-test-renderer" as string) as { create: (el: unknown) => { root: { findAll(f: (n: Node) => boolean): Node[] }; unmount(): void }; act: (f: () => Promise<void> | void) => Promise<void> };
 const { QuestionBody } = await import("../client/questions");
-// Each card starts with nothing drafted: an unsent draft is kept per question (an-answer-in-progress-is-never-lost).
-const { forgetDrafts } = await import("../client/question-draft");
 // Each case renders the same question: start each with nothing kept from the last (open-work-survives-a-view-rebuild).
 const { forgetKept } = await import("../client/kept");
 beforeEach(() => forgetKept());
@@ -54,9 +51,8 @@ function fakeHost(init: Partial<Pick<HostDictation, "unavailable" | "status" | "
 }
 
 async function card(props: Record<string, unknown> = { dictate: true }) {
-  forgetDrafts();
   const w = workspace({ questions: [question] });
-  const client = testQueryClient();
+  const client = new QueryClient();
   let r!: ReturnType<typeof create>;
   const orig = console.error; console.error = () => {};
   try { await act(() => { r = create(createElement(QueryClientProvider, { client }, createElement(QuestionBody, { workspace: w, question, theme, now: clock, compact: false, ...props }))); }); }
@@ -140,6 +136,7 @@ test("a note on a lettered pick takes the same mic, and the note is what's sent"
   dictationHost.set(hook);
   const c = await card();
   await c.press(/^Retry once after a day|^A\b|Option A/);
+  await c.press(/^Add a note/);
   assert.ok(c.labelled(/^Dictate/), "the note field has the mic");
   await c.act(() => { ctl.onText("only for card_declined"); ctl.bump(); });
   await c.press(/^Send your Q5 answer/);

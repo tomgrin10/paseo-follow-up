@@ -1,17 +1,12 @@
 import { autoSendHold } from "../shared/sending";
 import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import type { PluginClientContext } from "@getpaseo/plugin/client";
-import { buildHome, type HomeCounts, type HomeModel, type PaseoWorkspaceLite } from "../shared/home";
-import { arrangeHome, arrangedCounts, type ArrangedHome, type HomeView } from "../shared/home-arrange";
+import { buildHome, type HomeModel, type PaseoWorkspaceLite } from "../shared/home";
+import { arrangeHome, type ArrangedHome, type HomeView } from "../shared/home-arrange";
 import type { ArchiveFacts } from "../shared/row-menu";
 import type { InboxStore } from "./inbox-store";
 import type { LiveStore } from "./live";
 import type { HomeExtras } from "./home-view";
-import { z } from "zod";
-import { recallLastKnown, registerLastKnown } from "./last-known";
-
-/** What a kept Paseo row must have to draw; the rest is the row as it was kept (shared/home.ts PaseoWorkspaceLite). */
-const keptLite = z.array(z.object({ id: z.string(), name: z.string() }).passthrough());
 
 type Descriptor = { id: string; name?: string | null; title?: string | null; projectDisplayName?: string | null; projectCustomName?: string | null; activityAt?: string | null; archivingAt?: string | null;
   workspaceKind?: ArchiveFacts["kind"]; status?: string | null; diffStat?: { additions: number; deletions: number } | null;
@@ -42,38 +37,29 @@ export function createPaseoWorkspaces(client: PluginClientContext, hooks: { onAd
   const emit = () => { if (pending) return; pending = setTimeout(() => { pending = null; version++; for (const l of listeners) l(); }, 50); };
   const put = (w: Descriptor) => { if (w.archivingAt) { remove(w.id); return; } map.set(w.id, lite(w)); hooks.onAdd?.(w.id); emit(); };
   const remove = (id: string) => { if (map.delete(id)) emit(); hooks.onRemove?.(id); };
-  // a-client-restart-never-blanks-follow-up (invariant 213): the last client's rows draw the first frame and register
-  // their header buttons at once; a kept row the first whole listing doesn't name is removed then.
-  const kept = recallLastKnown("paseo", keptLite) as PaseoWorkspaceLite[] | null;
-  const seeded = new Set<string>();
-  for (const w of kept ?? []) { map.set(w.id, w); seeded.add(w.id); hooks.onAdd?.(w.id); }
-  if (seeded.size) version++;
-  const offKeep = registerLastKnown("paseo", () => map.size ? [...map.values()] : null);
   const unsubscribe = client.paseo.workspaces.subscribe(update => {
     if (update.kind === "remove") remove(update.id);
-    else { seeded.delete(update.workspace.id); put(update.workspace as Descriptor); }
+    else put(update.workspace as Descriptor);
   });
   void (async () => {
     const page = await client.paseo.workspaces.list({ subscribe: {}, page: { limit: 200 } });
     if (stopped) { await page.subscription.release(); return; }
     release = () => page.subscription.release();
-    const listed = (w: unknown) => { seeded.delete((w as Descriptor).id); put(w as Descriptor); };
-    page.entries.forEach(listed);
+    page.entries.forEach(w => put(w as Descriptor));
     let cursor = page.pageInfo.nextCursor;
     while (cursor && !stopped) {
       const next = await client.paseo.workspaces.list({ page: { limit: 200, cursor } });
-      next.entries.forEach(listed);
+      next.entries.forEach(w => put(w as Descriptor));
       if (next.pageInfo.nextCursor === cursor) break;
       cursor = next.pageInfo.nextCursor;
     }
-    if (!stopped) for (const id of [...seeded]) { seeded.delete(id); remove(id); }
   })().catch(() => undefined);
   return {
     subscribe(listener: () => void) { listeners.add(listener); return () => { listeners.delete(listener); }; },
     version: () => version,
     all: () => [...map.values()],
     get: (id: string) => map.get(id),
-    async stop() { stopped = true; offKeep(); if (pending) clearTimeout(pending); listeners.clear(); unsubscribe(); await release?.(); },
+    async stop() { stopped = true; if (pending) clearTimeout(pending); listeners.clear(); unsubscribe(); await release?.(); },
   };
 }
 export type PaseoWorkspaces = ReturnType<typeof createPaseoWorkspaces>;
@@ -104,25 +90,12 @@ export function useHomeModel(sources: HomeSources): HomeModel {
   const hold = useSyncExternalStore(extras.subscribe, () => autoSendHold(extras.usage().resources, Date.now()), () => null);
   // "Nobody's on it" rows (raised issues and urgent Compass asks) count in Needs you, the worker's one number (home
   // feed), so Home's header, strip and brief line and the sidebar badge (client/live.tsx) agree (nobody-s-on-it-is-needs-you).
-  // Other plugins' Home-level rows (shared/alerts.ts) head Needs you beside them and count the same way.
-  const raised = useSyncExternalStore(extras.subscribe, () => extras.queue().needs.length + extras.alerts().length, () => 0);
+  const raised = useSyncExternalStore(extras.subscribe, () => extras.queue().needs.length, () => 0);
   const compass = useSyncExternalStore(extras.subscribe, extras.compass, extras.compass);
   // Your questions: an unread answer is a Needs-you row; a question asking is its row's line (the home feed's context).
   const questions = useSyncExternalStore(extras.subscribe, extras.context, extras.context);
   const deps = [inbox, live, paseo, extras, a, b, c, now, sort, priorities, overseer, hold, raised, compass, questions];
   return useMemo(() => sharedHome(deps, () => buildHome({ rows: inbox.rows(), tracked: live.all(), paseo: paseo.all(), now: Date.now(), sort, priorities, hidden: overseer ? [overseer] : [], hold, compass, raised, questions })), deps);
-}
-
-/**
- * Home's status counts (one-needs-you-count, invariant 249): Display's filters applied, pinned rows in their group,
- * "Nobody's on it" rows in Needs you (arrangedCounts). Home's strip and group header, its brief line, the sidebar view's
- * badges, the sidebar item's badge and "Done while you were away" all read this, so every Needs-you number is one.
- */
-export function useHomeCounts(sources: HomeSources, model?: HomeModel): HomeCounts {
-  const own = useHomeModel(sources);
-  const m = model ?? own;
-  const { arranged } = useArranged(sources, m);
-  return useMemo(() => arrangedCounts(m, arranged), [m, arranged]);
 }
 
 /**

@@ -1,9 +1,10 @@
 // nobody-s-on-it-is-needs-you (AGENTS.md invariant 86): a raised issue with no workspace is a counted Needs-you row, with one set of actions on screen.
 import test, { type TestContext } from "node:test";
 import assert from "node:assert/strict";
-import { readFile } from "node:fs/promises";
+import { mkdtemp, readFile } from "node:fs/promises";
 import { join } from "node:path";
-import { rm, testStore, tempDir } from "./support/store-temp-dir";
+import { tmpdir } from "node:os";
+import { rm, testStore } from "./support/store-temp-dir";
 import { LinearQueue, LinearQueueStore, type QueueReader } from "../server/linear-queue";
 import { RPC_TOOLS } from "../server/agent-parity";
 import { dismissRpc } from "../shared/contracts";
@@ -109,7 +110,8 @@ function reader(issues: Raw[]): QueueReader & { set(next: Raw[]): void } {
   };
 }
 async function setup(t: TestContext, r: QueueReader, workspaces = new Map<string, { workspaceId: string; title: string }>()) {
-  const directory = await tempDir(t, "brief-since-");
+  const directory = await mkdtemp(join(tmpdir(), "brief-since-"));
+  t.after(() => rm(directory, { recursive: true, force: true }));
   const time = { now: MON - 72 * H };
   const store = testStore(LinearQueueStore, directory);
   const queue = new LinearQueue({ store, linear: r, clock: async () => CLOCK, now: () => time.now, workspaces: async () => workspaces });
@@ -186,13 +188,12 @@ test("nobody-s-on-it-is-needs-you: the sidebar badge counts the raised issues fr
   const { buildHome, homeCounts } = await import("../shared/home");
   const model = buildHome({ rows: [], tracked: [], paseo: [], now: Date.now(), raised: 1 });
   assert.equal(homeCounts(model).needs, 1, "a raise alone makes Needs you 1");
-  // Home and the sidebar item both count useHomeCounts (invariant 249: arrangedCounts over useHomeModel), and
-  // useHomeModel takes the worker's raised list from the home feed's store: no per-surface read that could disagree.
+  // Home and the sidebar item both count homeCounts(useHomeModel(...)), and useHomeModel takes the worker's raised list
+  // from the home feed's store: no per-surface read that could disagree or go stale.
   const live = await readFile(new URL("../client/live.tsx", import.meta.url), "utf8");
-  assert.match(live, /const count = useHomeCounts\(sources\)\.needs;/);
+  assert.match(live, /const count = homeCounts\(useHomeModel\(sources\)\)\.needs;/);
   const data = await readFile(new URL("../client/home-data.ts", import.meta.url), "utf8");
   assert.match(data, /extras\.queue\(\)\.needs\.length/);
-  assert.match(data, /arrangedCounts\(m, arranged\)/, "useHomeCounts counts raised rows with the arrangement (arrangedCounts adds model.raised)");
   assert.match(data, /buildHome\(\{[^}]*raised[,} ]/);
   const home = await readFile(new URL("../client/home.tsx", import.meta.url), "utf8");
   assert.doesNotMatch(home, /useRaised|linearQueueRpc/, "Home reads no queue of its own for Needs you");
@@ -200,7 +201,8 @@ test("nobody-s-on-it-is-needs-you: the sidebar badge counts the raised issues fr
 
 test("nobody-s-on-it-is-needs-you: the worker's needs() is the home feed's answer; a sweep that raises an issue changes it and calls onChange (the feed's push)", async t => {
   const r = reader([{ key: "ACME-142", priority: 4 }]);
-  const directory = await tempDir(t, "brief-since-");
+  const directory = await mkdtemp(join(tmpdir(), "brief-since-"));
+  t.after(() => rm(directory, { recursive: true, force: true }));
   const time = { now: MON - 72 * H };
   let changes = 0;
   const queue = new LinearQueue({ store: testStore(LinearQueueStore, directory), linear: r, clock: async () => CLOCK, now: () => time.now, workspaces: async () => new Map(), onChange: () => { changes++; } });

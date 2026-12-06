@@ -2,13 +2,13 @@ import { MERGE_QUEUED_STATUSES as QUEUED, checksState, mergeQueued } from "./pr-
 export { mergeQueued } from "./pr-status";
 import { sendItems } from "./send-words";
 import { githubOffLine } from "./github-setup";
-import { batchView, doneCheckLine, FINISH_LINE, perSnapshot, stuckLine, unconfirmedRefs } from "./status";
+import { batchView, FINISH_LINE, perSnapshot, stuckLine, unconfirmedRefs } from "./status";
 import { deliveryStatus } from "./queue";
 import { sentence } from "./errors";
 import { blockedOnDeveloper, completionCheck, liveWorkingTask, statusKnown, summary, type Task, type Status } from "./model";
 import type { ListBatch as Batch, ListPr as Pr, ListWorkspace as Workspace } from "./list";
-import { BASELINE_REASON, backlogOnly, STALE_REASON, MAIN_WAIT, NO_PROGRESS_CAP, QUIET_WAIT, holdsQueue, mainWait, personPart, stuckBatch } from "./send-decision";
-import { waitingOn, workingLine } from "./task-status";
+import { STALE_REASON, MAIN_WAIT, NO_PROGRESS_CAP, QUIET_WAIT, holdsQueue, mainWait, personPart, stuckBatch } from "./send-decision";
+import { workingLine } from "./task-status";
 import { owedTask } from "./task-view";
 import { taskDue } from "./task-due";
 import { clockLabel, pendingAt } from "./task-trigger";
@@ -16,10 +16,9 @@ import { followUpObligations, recoveryBatch } from "./follow-up";
 import { orderedStacks, prLink, settledForDisplay, type PrLink } from "./presentation";
 import { downstackScan, githubApproved, graphiteReady, isGithubFlow, mergeBlockers, prActionBlocks } from "./pr-actions";
 import { configuredReviewers, noReviewers, reviewersAsk, suggestedReviewers } from "./reviewers";
-import { developerMerges, maintainersWait, whoMerges } from "./pr-workflow";
+import { agentMerges } from "./pr-workflow";
 import { awaitingSend, isOpen as questionOpen, questionState, type QuestionState } from "./questions";
 import { isOutsideId, outsideQuestions, runOpen } from "./outside-run";
-import { alertLive, alertNeedKey, alertOrder, type Alert } from "./alerts";
 
 /** One colour language for the stack bar, rail nodes and overview bars. */
 export type PrTone = "merged" | "approved" | "danger" | "warning" | "pending" | "draft" | "closed" | "unknown";
@@ -181,21 +180,14 @@ type NeedItemBase =
    */
   | { kind: "person"; key: string; taskKey: string; prKey: string | null; review: boolean; /** Only part of the task (Batch.waitingOn): the agent goes on with the rest. */ part: boolean; title: string; detail: string }
   /** `finish`: the Done check. It never auto-sends, so it always waits on you. */
-  | { kind: "send"; key: string; batchId: string; title: string; tasks: string[]; /** "2 repairs": what the message holds, in the developer's words (send-words). */ what: string; blocker: string | null; finish?: true;
-    /** The PRs its repairs are about: Follow-up's own PR-event brief for one of them folds into this row (shared/needs-block.ts). */ prKeys?: string[];
-    /** Only the backlog Auto-send found when it turned on (invariant 203): Home folds these into one line (invariant 249). */ backlog?: true }
+  | { kind: "send"; key: string; batchId: string; title: string; tasks: string[]; /** "2 repairs": what the message holds, in the developer's words (send-words). */ what: string; blocker: string | null; finish?: true }
+  | { kind: "decision"; key: string; obligationId: string; title: string; detail: string }
   | { kind: "question"; key: string; questionId: string; title: string; detail: string; state: QuestionState; big: string | null }
   /**
    * An outside run's stuck item (shared/outside-run.ts): a ticket blocked on something that isn't another ticket, or one
    * the agent set stuck; never overdue. Open chat, never a question. `plugin` names the owner ("From Progress · …").
    */
   | { kind: "stuck"; key: string; plugin: string; title: string; detail: string }
-  /**
-   * What another plugin needs the developer for (shared/alerts.ts, `follow.attention-set`): its title and detail as the
-   * plugin wrote them, and at most one button that runs the plugin's own RPC (`label`; null: none). `failed`: the
-   * button's last failure, shown on the row until the plugin clears the item.
-   */
-  | { kind: "alert"; key: string; source: string; alertKey: string; severity: "warning" | "critical"; label: string | null; failed: string | null; agentId: string | null; title: string; detail: string }
   | { kind: "answer"; key: string; questionId: string; title: string; detail: string; waiting?: "copied" | "in-chat" }
   | { kind: "check"; key: string; actionId: string; title: string; detail: string }
   /** A forward or report to an agent that didn't go out (Workspace.undelivered): Retry or Cancel its queue item. */
@@ -263,7 +255,7 @@ export function activeNeeds(w: Workspace, now = Date.now()): NeedItem[] {
  * request or merge already in flight. Status invariant reviewers-ask-agrees.
  */
 export function asksForReviewers(pr: Pr, w: Pick<Workspace, "prActions">): boolean {
-  return developerMerges(pr) && noReviewers(pr) && !pr.snapshot!.draft && configuredReviewers(pr.repo).length > 0 && !w.prActions.some(a => prActionBlocks(a, [pr.key]));
+  return !agentMerges(pr) && noReviewers(pr) && !pr.snapshot!.draft && configuredReviewers(pr.repo).length > 0 && !w.prActions.some(a => prActionBlocks(a, [pr.key]));
 }
 
 /**
@@ -285,11 +277,10 @@ export function dismissPrint(i: NeedItem, w: Workspace): string {
     case "retry": { const b = w.batches.find(b => b.id === i.batchId); return `${i.batchId}|${b?.state ?? ""}|${b?.attempts ?? 0}|${b?.result ?? ""}`; }
     case "capped": case "person": { const h = (w.heldTasks ?? []).find(h => h.task.key === i.taskKey); return `${i.taskKey}|${h?.task.fingerprint ?? ""}|${i.detail}`; }
     case "send": { const b = w.batches.find(b => b.id === i.batchId); return `${i.batchId}|${(b?.tasks ?? []).map(t => `${t.key}:${t.fingerprint}`).sort().join(",")}`; }
+    case "decision": { const o = w.obligations.find(o => o.id === i.obligationId); return `${i.obligationId}|${o?.revision ?? ""}|${i.detail}`; }
     // An outside ask is keyed by when it was asked too: Remove hides that ask, and a re-ask (new askedAt) comes back.
     case "question": { const q = isOutsideId(i.questionId) ? outsideQuestions(w).find(q => q.id === i.questionId) : undefined; return q ? `${i.questionId}|${q.askedAt}` : i.questionId; }
     case "stuck": return `${i.key}|${i.detail}`;
-    // An alert comes back when the plugin says something new about it (its title or how urgent it is).
-    case "alert": return `${i.key}|${i.title}|${i.severity}`;
     case "answer": { const a = (w.questions ?? []).find(q => q.id === i.questionId)?.answer; return `${i.questionId}|${a?.delivery.state ?? ""}|${a?.at ?? ""}|${a?.choice ?? ""}|${a?.words ?? ""}`; }
     case "check": return `${i.actionId}|${i.detail}`;
     case "message": { const m = (w.undelivered ?? []).find(m => m.id === i.itemId); return `${i.itemId}|${m?.state ?? ""}`; }
@@ -319,10 +310,6 @@ const needsYouOnce = perSnapshot((w: Workspace, now: number) => {
   return w.dismissed?.length ? all.filter(i => !isDismissedNeed(w, i.key, dismissPrint(i, w))) : all;
 });
 export const needsYou = (w: Workspace, now = Date.now()): NeedItem[] => [...needsYouOnce(w, now)];
-/** A workspace's live alerts (shared/alerts.ts), critical first, then the oldest. */
-export const liveAlerts = (w: Pick<Workspace, "alerts">, now: number): Alert[] => (w.alerts ?? []).filter(a => alertLive(a, now)).sort(alertOrder);
-const alertItem = (a: Alert): NeedItem => ({ kind: "alert", key: alertNeedKey(a), source: a.source, alertKey: a.key, severity: a.severity, label: a.action?.label ?? null,
-  failed: a.failed ? `Didn't work: ${a.failed.text}` : null, agentId: a.agentId, title: a.title, detail: a.detail ?? "" });
 function computeAllNeeds(w: Workspace, now: number): NeedItem[] {
   if (!w.enable_tracking || w.archived) return [];
   const items: NeedItem[] = [];
@@ -335,9 +322,6 @@ function computeAllNeeds(w: Workspace, now: number): NeedItem[] {
   // A question that stopped the agent outranks everything: nothing moves until it's answered.
   const open = questions.filter(questionOpen);
   for (const q of open.filter(q => questionState(q) === "stopped")) items.push({ kind: "question", key: `question:${q.id}`, questionId: q.id, title: `${q.id} · ${q.title}`, detail: q.question, state: "stopped", big: q.big });
-  // Another plugin's urgent item comes next: the machine or a guard needs a person before work can move.
-  const alerts = liveAlerts(w, now);
-  for (const a of alerts.filter(a => a.severity === "critical")) items.push(alertItem(a));
   if (w.hold) items.push({ kind: "hold", key: "hold", title: "Follow-up is paused", detail: w.hold });
   // A batch whose review changed, went away or was sent again (Batch.movedOn) isn't stuck: it never shows as failing.
   for (const b of w.batches.filter(b => !recoveryBatch(b) && stuckBatch(b) && !(w.completion && completionCheck(b)))) {
@@ -392,10 +376,10 @@ function computeAllNeeds(w: Workspace, now: number): NeedItem[] {
   // The open run's stuck items (blocked, or set stuck by the agent; overdue stays off Needs you).
   if (runOpen(w.outsideRun)) for (const st of w.outsideRun.stuck)
     items.push({ kind: "stuck", key: `stuck:${st.id}`, plugin: w.outsideRun.plugin, title: st.ticket ? `Stuck · ${st.ticket}` : "Stuck", detail: `From ${w.outsideRun.plugin} · ${st.text}` });
-  for (const a of alerts.filter(a => a.severity !== "critical")) items.push(alertItem(a));
-  // A blocked task asks through its card (the question above), or the question that covers it (one-decision-one-card).
-  // There is no second, unanswerable kind of row for it: the worker's store makes the card on every commit and load
-  // (a-task-ask-is-always-answerable, server/questions.ts settleTaskAsks).
+  // A blocked task is a question once the server mirrors it, or the question that covers it (one-decision-one-card);
+  // until then it still shows as a decision.
+  for (const o of followUpObligations(w).filter(o => blockedOnDeveloper(o) && !o.coveredBy && !questions.some(q => q.taskId === o.id && q.taskRevision !== null)))
+    items.push({ kind: "decision", key: `decision:${o.id}`, obligationId: o.id, title: o.title, detail: o.ask! });
   // Repairs Auto won't send (an agent the developer hasn't messaged within the active window) wait on you just like hand-sent ones (shared/status.ts).
   const view = batchView(w, now);
   const idleWait = (b: Batch) => view?.batch.id === b.id && view.phase === "queued" && view.waitingOn === "you" && !w.hold && !w.goneAgent && !w.dormant;
@@ -403,10 +387,8 @@ function computeAllNeeds(w: Workspace, now: number): NeedItem[] {
     items.push(completionCheck(b)
       ? { kind: "send", key: `send:${b.id}`, batchId: b.id, tasks: b.tasks.map(t => t.title), what: sendItems(b.tasks), blocker: sendBlocker(w, b), title: FINISH_LINE, finish: true }
       : { kind: "send", key: `send:${b.id}`, batchId: b.id, tasks: b.tasks.map(t => t.title), what: sendItems(b.tasks), blocker: sendBlocker(w, b),
-      prKeys: [...new Set(b.tasks.flatMap(t => t.target.includes("#") ? [t.target] : []))],
       // Say it once: the tasks are rows in Tasks; the send item says only why it waits on you, and its button how many.
-      ...(w.enable_auto_sends && w.sendWait !== "stale" && w.sendWait !== "unloaded" && backlogOnly(w, b) ? { backlog: true as const } : {}),
-      title: w.enable_auto_sends ? capitalize(w.sendWait !== "stale" && w.sendWait !== "unloaded" && backlogOnly(w, b) ? BASELINE_REASON : STALE_REASON) : autoOffLine(b.tasks) });
+      title: w.enable_auto_sends ? capitalize(STALE_REASON) : autoOffLine(b.tasks) });
   }
   const blocking = (pr: Pr) => w.prActions.some(a => prActionBlocks(a, [pr.key]));
   // One click merges the PR and its unmerged downstack (a-click-on-merge-merges), so Merge is offered only when every
@@ -420,9 +402,8 @@ function computeAllNeeds(w: Workspace, now: number): NeedItem[] {
   for (const pr of stackOrder(w.prs)) {
     // Only offer Merge here when the PR's workflow (Graphite, or GitHub itself) agrees; otherwise the PR sheet explains what is missing.
     // A PR the agent merges itself (its own register_pr answer, else a No review repository) is the agent's work in
-    // flight, never the developer's merge or review. Invariant a-no-review-repo-never-asks-for-review-or-merge. A PR in
-    // a repository the developer can't merge in waits on its maintainers (a-pr-you-cant-merge-never-asks-you).
-    if (!developerMerges(pr)) continue;
+    // flight, never the developer's merge or review. Invariant a-no-review-repo-never-asks-for-review-or-merge.
+    if (agentMerges(pr)) continue;
     if (canMerge(pr) && stackReady(pr)) items.push({ kind: "merge", key: `merge:${pr.key}`, prKey: pr.key, number: pr.number, pr: prLink(pr), title: isGithubFlow(pr.snapshot) && pr.snapshot!.reviewDecision !== "APPROVED" ? `#${pr.number} is ready to merge` : `#${pr.number} is approved`, detail: pr.snapshot!.title });
     // One ask per PR (one-reviewers-ask-per-pr): it names whom Follow-up suggests, so Follow-up's own reviewers brief
     // folds into it (shared/needs-block.ts) instead of drawing a second ask for the same PR.
@@ -469,7 +450,7 @@ export function heldMerges(w: Workspace, now = Date.now()): { pr: Pr; by: Pr; li
   const holding = downstackScan(w.prs, canMerge);
   const out: { pr: Pr; by: Pr; line: string }[] = [];
   for (const pr of stackOrder(w.prs)) {
-    if (!developerMerges(pr) || !canMerge(pr)) continue;
+    if (agentMerges(pr) || !canMerge(pr)) continue;
     const by = holding(pr.key);
     if (by && by !== "unreadable") out.push({ pr, by, line: `#${pr.number} ${isGithubFlow(pr.snapshot) && pr.snapshot!.reviewDecision !== "APPROVED" ? "is ready" : "approved"} · waits on #${by.number} (${holdReason(by)})` });
   }
@@ -499,25 +480,21 @@ export function doneFoldWords(merged: number, closed: number): { show: string; h
   const what = merged && closed ? "merged and closed" : closed ? "closed" : "merged";
   return { show: merged && closed ? `${n} more: ${merged} merged, ${closed} closed` : `${n} more ${what}`, hide: `Hide ${what}`, spoken: `${n} ${what} PR${n === 1 ? "" : "s"}` };
 }
-/**
- * "2 of 6 PRs merged, 3 need you, 1 to fix": counts that say where the work stands. `needs`: the Needs-you count to
- * say, when the caller already has it (the new workspace view passes shared/view-r.ts needsCount, so its header, its
- * section and its overview say one number, `one-needs-you-count`); a count also shows beside Done then.
- */
-export function headline(w: Workspace, now = Date.now(), needs?: number): HeadlinePart[] {
+/** "2 of 6 PRs merged, 3 need you, 1 to fix": counts that say where the work stands. */
+export function headline(w: Workspace, now = Date.now()): HeadlinePart[] {
   const bar = stackBar(w);
   const parts: HeadlinePart[] = [];
   const state = summary(w, now);
-  const needPart = (n: number): HeadlinePart[] => n ? [{ text: `${n} need${n === 1 ? "s" : ""} you`, tone: "warning" }] : [];
   if (state.status === "done") {
     const unconfirmed = w.completion?.unconfirmed ?? [];
     const closed = w.prs.filter(p => p.snapshot?.state === "CLOSED").length, shipped = w.prs.length - closed;
     const done = (verb: string) => `Done · ${shipped || !closed ? `${plural(shipped, "PR")} ${verb}${closed ? `, ${closed} closed` : ""}` : `${plural(closed, "PR")} closed`}`;
-    return unconfirmed.length ? [{ text: done("merged"), tone: "success" }, { text: `deploy unconfirmed for ${unconfirmedRefs(unconfirmed)}`, tone: "warning" }, ...needPart(needs ?? 0)]
-      : [{ text: done("shipped"), tone: "success" }, ...needPart(needs ?? 0)];
+    return unconfirmed.length ? [{ text: done("merged"), tone: "success" }, { text: `deploy unconfirmed for ${unconfirmedRefs(unconfirmed)}`, tone: "warning" }]
+      : [{ text: done("shipped"), tone: "success" }];
   }
   parts.push({ text: bar.total ? prCountText(bar) : "No PRs registered yet" });
-  parts.push(...needPart(needs ?? needsYou(w, now).length));
+  const need = needsYou(w, now).length;
+  if (need) parts.push({ text: `${need} need${need === 1 ? "s" : ""} you`, tone: "warning" });
   // A PR whose only open condition waits on a person (a-human-only-outcome-is-a-human-item) isn't the agent's to fix.
   const personOnly = (p: Pr) => !p.snapshot?.conflict && !p.snapshot?.failedChecks?.length && !!w.heldTasks?.some(h => h.held === "person" && h.task.target === p.key);
   const repair = w.prs.filter(p => needsRepair(p) && !personOnly(p)).length;
@@ -570,11 +547,9 @@ export function liveLine(w: Workspace, now = Date.now()): { icon: LiveIcon; text
   // With what moves it ("· after #232 merges"), so the line never reads as if that task were happening now.
   // A wait with its own check-back time names the time (the soonest one): "Registry publish · checks back 12:15".
   const timed = followUpObligations(w).filter(o => o.status === "waiting" && o.enable_follow_up && pendingAt(o.trigger)).sort((a, b) => a.trigger!.at!.localeCompare(b.trigger!.at!))[0];
-  // A running agent recorded on it comes first (waitingOn, a-waiting-task-names-its-blocker).
-  const named = (o: typeof timed, moves: string | null) => { const on = waitingOn(o!, w, w.taskAgents ?? {}, moves)?.text ?? moves; return { icon: "waiting" as const, text: on ? `${o!.title} · ${on[0].toLowerCase()}${on.slice(1)}` : o!.title, since: null }; };
-  if (timed) return named(timed, `Checks back ${clockLabel(timed.trigger!.at!, now)}`);
+  if (timed) return { icon: "waiting", text: `${timed.title} · checks back ${clockLabel(timed.trigger!.at!, now)}`, since: null };
   const waiting = followUpObligations(w).find(o => o.status === "waiting");
-  if (waiting) { const d = taskDue(waiting, w, now); return named(waiting, d && !d.due && !titleSaysTrigger(waiting.title, d.label) ? d.label : null); }
+  if (waiting) { const d = taskDue(waiting, w, now); const moves = d && !d.due && !titleSaysTrigger(waiting.title, d.label) ? d.label : null; return { icon: "waiting", text: moves ? `${waiting.title} · ${moves[0].toLowerCase()}${moves.slice(1)}` : waiting.title, since: null }; }
   // GitHub off (works-without-github): nothing is retrying and the statuses below are from before, so the line says
   // why, in the Pull requests card's words (githubOffLine), never "retrying".
   if (w.githubOff && w.prs.some(p => p.snapshot?.state !== "MERGED" && p.snapshot?.state !== "CLOSED")) return { icon: "waiting", text: githubOffLine(w.githubOff)!.title, since: null };
@@ -584,11 +559,8 @@ export function liveLine(w: Workspace, now = Date.now()): { icon: LiveIcon; text
   // Red, in the rows' words ("Checks failed"): a failed check is a repair, not something waiting on the developer.
   if (failing.length) return { icon: "failing", text: failing.length === 1 ? `Checks failed on #${failing[0]!.number}` : `Checks failed on ${failing.length} PRs`, since: null };
   if (w.prs.some(p => p.snapshot?.state === "OPEN" && checksState(p.snapshot) === "running")) return { icon: "waiting", text: "Checks are running", since: null };
-  const open = w.prs.filter(p => p.snapshot?.state === "OPEN");
-  // Every open PR is one only its repository's maintainers can merge: say who it waits on (a-pr-you-cant-merge-never-asks-you).
-  if (open.length && open.every(p => whoMerges(p) === "maintainers")) return { icon: "waiting", text: maintainersWait(open.map(p => p.repo)), since: null };
-  if (open.length) return { icon: "waiting", text: "Waiting on review and merges", since: null };
-  return { icon: "idle", text: doneCheckLine(w) ?? "Waiting for the main agent to declare Done", since: null };
+  if (w.prs.some(p => p.snapshot?.state === "OPEN")) return { icon: "waiting", text: "Waiting on review and merges", since: null };
+  return { icon: "idle", text: "Waiting for the main agent to declare Done", since: null };
 }
 
 /**

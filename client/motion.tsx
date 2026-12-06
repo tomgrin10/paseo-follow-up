@@ -1,8 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { initialReducedMotion, rememberReducedMotion } from "../shared/motion";
-import { spinStart } from "../shared/spin";
 import { AccessibilityInfo, ActivityIndicator, Animated, Easing, Platform, View, type PressableProps, type StyleProp, type ViewStyle } from "react-native";
-import { Icon } from "@getpaseo/plugin/client/ui";
 import { Pressable } from "./text";
 
 // The native driver is unavailable on web, where react-native-web animates in JS.
@@ -75,35 +73,11 @@ export function Reveal({ children, delay = 0 }: { children: ReactNode; delay?: n
   return <Animated.View style={{ opacity: value, transform: [{ translateY: value.interpolate({ inputRange: [0, 1], outputRange: [6, 0] }) }] }}>{children}</Animated.View>;
 }
 
-/**
- * The system spinner, sized to sit beside a line of text.
- *
- * spinners-turn-in-step (invariant 207): every spinner on a page shows the same angle at the same moment. On the web
- * the spin is a CSS animation that starts when its element mounts, so a row that turned Working later spun out of
- * step with the rows beside it. Each spinner's animation runs from one shared origin (`startTime = spinStart(…)`,
- * shared/spin.ts), so its angle depends on the page's clock alone and one that mounts later joins the shared phase.
- * Native spinners are the platform's own and keep their own phase.
- */
+/** The system spinner, sized to sit beside a line of text. */
 export function Spinner({ color, size = 12, label = "Working" }: { color: string; size?: number; label?: string }) {
-  const box = useRef<View>(null);
-  // Reduced motion: the same mark, still (spinners-turn-in-step, invariant 207), for every caller.
-  const reduced = useReducedMotion();
-  useLayoutEffect(() => { if (Platform.OS === "web" && !reduced) inStep(box.current as unknown as WebAnimated | null); });
-  return <View ref={box} accessibilityLabel={label} style={{ width: size, height: size, alignItems: "center", justifyContent: "center" }}>
-    {reduced ? <Icon name="LoaderCircle" size={size} color={color} /> : Platform.OS === "ios" ? <ActivityIndicator size="small" color={color} style={{ transform: [{ scale: size / 20 }] }} /> : <ActivityIndicator size={size} color={color} />}
+  return <View accessibilityLabel={label} style={{ width: size, height: size, alignItems: "center", justifyContent: "center" }}>
+    {Platform.OS === "ios" ? <ActivityIndicator size="small" color={color} style={{ transform: [{ scale: size / 20 }] }} /> : <ActivityIndicator size={size} color={color} />}
   </View>;
-}
-
-/** The slice of a DOM element and its Web Animations `inStep` needs (the client compiles without the DOM lib). */
-type WebAnimated = { getAnimations?(options?: { subtree?: boolean }): { startTime: number | null; timeline?: { currentTime: number | null } | null }[] };
-/** Pins every running animation under `el` to the shared origin (`spinStart`, see Spinner). Never throws. */
-export function inStep(el: WebAnimated | null): void {
-  try {
-    for (const a of el?.getAnimations?.({ subtree: true }) ?? []) {
-      const start = spinStart(Number(a.timeline?.currentTime ?? 0));
-      if (a.startTime !== start) a.startTime = start;
-    }
-  } catch { /* an engine without Web Animations keeps its own phase */ }
 }
 
 /** A soft breathing placeholder bar for loading states. Static under reduced motion. */

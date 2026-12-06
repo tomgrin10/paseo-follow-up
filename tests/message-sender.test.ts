@@ -1,6 +1,8 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { mkdtemp, rm } from "node:fs/promises";
 import { join } from "node:path";
+import { tmpdir } from "node:os";
 import { messageSender, developerWords } from "../shared/message-sender";
 import { tailSteps } from "../shared/home";
 import { timelineRefs } from "../shared/linked-extract";
@@ -11,7 +13,6 @@ import { classify, type Ledger, type Sources } from "../server/inbox-classifier"
 import { Overseer, handoffSummary, type OverseerPaseo } from "../server/overseer";
 import { senderViolations } from "../shared/status-invariants";
 import type { State } from "../shared/model";
-import { rm, tempDir } from "./support/store-temp-dir";
 
 /**
  * Invariant `only-developer-is-developer` / `no-raw-paseo-envelope`: Paseo delivers other agents' messages, finish
@@ -107,7 +108,7 @@ test("Needs-you clearing: nothing but the developer's message counts as the deve
 });
 
 test("approvesNewWorkspace: an agent's message, notification, schedule or forward never approves", async t => {
-  const dir = await tempDir(t, "sender-");
+  const dir = await mkdtemp(join(tmpdir(), "sender-")); t.after(() => rm(dir, { recursive: true, force: true }));
   const NOW = Date.parse("2026-11-10T10:00:00.000Z");
   const ledger: Ledger = [];
   let tail: unknown[] = [];

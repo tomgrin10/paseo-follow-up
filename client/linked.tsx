@@ -1,7 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useOpenLink } from "./open-link";
 import { SpecCardChip } from "./shown-cards";
-import { useCardsOn } from "./display";
 import { Platform, View, type TextInput as NativeTextInput } from "react-native";
 import { Pressable, Text } from "./text";
 import { useRpc } from "@getpaseo/plugin/client";
@@ -111,7 +110,7 @@ export function ReferencesLine({ workspace: w, theme, compact }: { workspace: Wo
   const sheets = useLinkedSheets(w, theme, compact);
   const counts = query.data?.counts as LinkedView["counts"] | undefined;
   // The agent keeps its spec as the card `spec` (docs/cards.md): the header's spec link goes to that card.
-  const specCard = useCardsOn() && !!w.shownCards?.some(s => s.id === "spec");
+  const specCard = !!w.shownCards?.some(s => s.id === "spec");
   if (!referencesShown(w.spec?.url || (specCard ? "card" : null), counts)) return sheets.element;
   const model = linkedChip(counts, compact ? CHIP_MAX.phone : CHIP_MAX.desktop);
   return <>

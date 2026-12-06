@@ -1,8 +1,9 @@
 import { CardsStore } from "../server/cards";
-import { testStore, rm, tempDir } from "./support/store-temp-dir";
+import { testStore, rm } from "./support/store-temp-dir";
 import test from "node:test";
 import assert from "node:assert/strict";
-import { readdir, readFile } from "node:fs/promises";
+import { mkdtemp, readdir, readFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Store } from "../server/store";
 import { InboxStore } from "../server/inbox";
@@ -68,7 +69,6 @@ const COPY_ON_ACCESS: Record<string, Collected> = {
  * not listed here or above fails the walk.
  */
 const EXEMPT: Record<string, string> = {
-  "server/client-drops.ts": "an append-only capped log of client drop reports (invariant 266); it holds no collection in memory to copy",
   "server/agent-hooks.ts": "the provider's settings.json/hooks.json, written on install and lease renewals only",
   "server/agent-settings.ts": "Settings → Agents (a few hundred bytes), written on the developer's change",
   "server/background-agents.ts": "a list of background agent ids, written when one appears",
@@ -115,7 +115,7 @@ test("a-mutation-copies-only-what-it-changes: every JSON writer in server/ is a 
 
 for (const [name, s] of Object.entries(COPY_ON_ACCESS)) {
   test(`a-mutation-copies-only-what-it-changes: ${name}`, async t => {
-    const dir = await tempDir(t, "follow-store-copies-");
+    const dir = await mkdtemp(join(tmpdir(), "follow-store-copies-")); t.after(() => rm(dir, { recursive: true, force: true }));
     const store = await s.make(dir);
     await store.mutate(v => s.seed(v, 40));
     const before = await store.read();
@@ -136,7 +136,8 @@ for (const [name, s] of Object.entries(COPY_ON_ACCESS)) {
 test("a-mutation-copies-only-what-it-changes: searching every workspace inside a mutation copies none of them", async t => {
   const { Store } = await import("../server/store");
   const { workspace, pr } = await import("./fixtures");
-  const root = await tempDir(t, "follow-cow-find-");
+  const root = await mkdtemp(join(tmpdir(), "follow-cow-find-"));
+  t.after(() => rm(root, { recursive: true, force: true }));
   const store = testStore(Store, root);
   await store.mutate(s => { s.workspaces = Array.from({ length: 50 }, (_, i) => workspace({ id: `ws-${i}`, title: `Workspace ${i}`, prs: [pr({ key: `example/app#${i + 1}`, number: i + 1 })] })); });
   const original = structuredClone; let clones = 0;

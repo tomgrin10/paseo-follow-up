@@ -32,8 +32,6 @@ export type FollowUpReportDeps = {
   startedAt: number;
   /** A workspace's agents from the directory (metadata only; never loads one), for a report about that workspace. */
   agents?: (workspaceId: string) => Promise<ReportAgent[]>;
-  /** Report workspaces (server/report-send.ts): their agents ask through the question card and end the report. */
-  session?: ReportPluginConfig["session"];
   now?: () => number;
 };
 
@@ -50,25 +48,16 @@ const ago = (ms: number) => { const m = Math.round(ms / 60_000); return m < 60 ?
 const onOff = (v: unknown) => v === true ? "on" : v === false ? "off" : "unknown";
 
 /** Versions and install: also what the sheet's Open on GitHub link carries (no GitHub call needed). */
-export async function versionsSection(d: FollowUpReportDeps): Promise<DiagnosticsSection> {
-  // Both read through the daemon connection: when it fails, say why instead of a bare "unknown".
-  let why: string | null = null;
-  const reason = (error: unknown) => { why ??= unknownReason(error); return null; };
-  const u = await d.updates().catch(reason);
-  const info = await d.serverInfo().catch(reason);
+async function versionsSection(d: FollowUpReportDeps): Promise<DiagnosticsSection> {
+  const u = await d.updates().catch(() => null);
+  const info = await d.serverInfo().catch(() => null);
   const daemon = typeof info?.version === "string" ? info.version : typeof info?.serverVersion === "string" ? info.serverVersion : null;
   const last = u?.history?.[0];
-  const unknown = why ? `unknown (${why})` : "unknown";
   return { title: "Versions and install", level: "versions", rows: [
-    ["Follow-up", u ? `${u.version} (${u.channel} channel, installed from ${u.installKind}, updates: ${u.mode})` : unknown],
+    ["Follow-up", u ? `${u.version} (${u.channel} channel, installed from ${u.installKind}, updates: ${u.mode})` : "unknown"],
     ...(last ? [["Last update", `${last.from ?? "?"} → ${last.to ?? "?"}, ${String(last.result)}`] as [string, string]] : []),
-    ["Paseo", daemon ? `daemon ${daemon}` : `daemon ${unknown}`],
+    ["Paseo", `daemon ${daemon ?? "unknown"}`],
   ] };
-}
-
-/** Why a version read failed, in one short line (a connection failure already reads "can't connect to Paseo at …"). */
-export function unknownReason(error: unknown): string {
-  return String(error instanceof Error ? error.message : error ?? "no answer").replace(/\s+/g, " ").trim().slice(0, 200) || "no answer";
 }
 
 async function stateSection(d: FollowUpReportDeps): Promise<DiagnosticsSection> {
@@ -223,7 +212,6 @@ export function followUpReportConfig(d: FollowUpReportDeps): ReportPluginConfig 
     },
     redaction: () => redaction(d),
     subject: { param: "workspace_id", read: id => workspaceSubject(d, id) },
-    ...(d.session ? { session: d.session } : {}),
     now: d.now,
   };
 }
@@ -238,20 +226,15 @@ export function followUpReporter(d: FollowUpReportDeps) {
   };
 }
 
-/**
- * What a report agent starts with. The words name the tool so the agent takes it from there. `session`: it runs in a
- * report workspace of its own, where the developer isn't watching, so it asks through the question card.
- */
-export function reportPrompt(kind: ReportKind, text: string, error?: string | null, workspaceId?: string | null, o: { session?: boolean } = {}): string {
+/** What the sheet sends to the agent it picked. The words name the tool so the agent takes it from there. */
+export function reportPrompt(kind: ReportKind, text: string, error?: string | null, workspaceId?: string | null): string {
   const what = kind === "bug" ? "a bug" : kind === "feature" ? "a feature request" : "feedback";
   const lines = [
     `Report ${what} about Follow-up for me: ${text.trim() || "(I'll describe it when you ask.)"}`,
     ...(error ? [``, `The error I saw: ${error.trim()}`] : []),
     ``,
     ...(workspaceId ? [`It's about the Follow-up workspace ${workspaceId}. Pass workspace_id="${workspaceId}" on every follow_report_issue call: the first reply gives you Follow-up's view of it to diagnose with. That view stays local; the public issue gets only its structural rows.`, ``] : []),
-    `Use the follow_report_issue tool (call it with kind="${kind}"${workspaceId ? `, workspace_id="${workspaceId}"` : ""} and a one-line summary first; it returns the steps). ${o.session
-      ? "Follow-up opened this workspace for this one report and I'm not watching this chat: ask me anything with follow_ask_question, show me the exact issue the same way, and file it only after my yes. When it's filed or I say no, stop; Follow-up archives this workspace."
-      : "Ask me for anything it needs, and show me the exact issue before filing it."}`,
+    `Use the follow_report_issue tool (call it with kind="${kind}"${workspaceId ? `, workspace_id="${workspaceId}"` : ""} and a one-line summary first; it returns the steps). Ask me for anything it needs, and show me the exact issue before filing it.`,
   ];
   return lines.join("\n");
 }

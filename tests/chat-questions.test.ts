@@ -1,4 +1,3 @@
-import { followChatItem } from "../shared/moments";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { mkdtemp } from "node:fs/promises";
@@ -174,15 +173,16 @@ test("the asking line and the answered line read 'in chat', same order in both s
   assert.equal(askingLine({ ...r, via: "field", deliveredAt: null }, now, false), "Asking · queued just now");
 });
 
-test("the chat shows the question as one card, kept in Your questions (invariant 195)", () => {
+test("the chat shows one quiet row, 'Added to Your questions', the recorded words on expand", () => {
   assert.equal(TOOL_PRESENTATION.note_question, "moment");
   const call = (status: TimelineToolCall["status"], error: unknown = null): TimelineToolCall => ({ type: "tool_call", callId: "c1", name: "mcp__paseo__follow_note_question", status, error,
     detail: { type: "unknown", input: { question: ASKED }, output: { content: [{ type: "text", text: JSON.stringify({ requestId: "ctx-1a2b3c4d" }) }] } } });
-  const item = followChatItem(call("completed"), createMomentLedger())!;
-  assert.equal(item.kind, "moment");
-  assert.deepEqual(item.data, { kind: "chat-question", requestId: "ctx-1a2b3c4d", question: ASKED });
+  const row = followTimelineItem(call("completed"), createMomentLedger())!;
+  assert.equal(row.line, "Added to Your questions");
+  assert.equal(row.tone, "muted");
+  assert.match(row.more!, /hotfixes/);
   // A refusal (an untracked workspace) stays Paseo's own failed tool call, with its reason, like every moment's.
-  assert.equal(followChatItem(call("failed", "Follow-up doesn't track this workspace"), createMomentLedger()), undefined);
+  assert.equal(followTimelineItem(call("failed", "Follow-up doesn't track this workspace"), createMomentLedger()), undefined);
 });
 
 test("main agents and contributors list note_question; untracked and recovery agents don't; the line is in both texts", () => {

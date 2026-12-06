@@ -6,8 +6,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { register } from "node:module";
 import { createElement as ce } from "react";
-import { QueryClientProvider } from "@tanstack/react-query";
-import { testQueryClient } from "./support/query-client";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { PAGE, boundDone, pageInfo, pageLabel, window } from "../shared/paged";
 import { HISTORY_KEPT, activityPage, boundHistory } from "../shared/history";
 import { listEntry } from "../shared/list";
@@ -110,7 +109,7 @@ async function card(w = big()) {
   rpcCalls.length = 0;
   let opened = false;
   const toggle = () => { opened = !opened; };
-  const client = testQueryClient({ defaultOptions: { queries: { retry: false } } });
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   let r: ReturnType<typeof create>;
   const el = () => createElement(QueryClientProvider, { client }, createElement(ActivityCard, { workspace: shown, theme, compact: true, now: Date.parse("2026-01-03T00:00:00Z"), open: (k: string) => k === "activity" && opened, toggle, onOpenQuestion: () => {} }));
   const orig = console.error; console.error = () => {};

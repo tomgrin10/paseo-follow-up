@@ -9,7 +9,6 @@ import { errorText } from "../shared/errors";
 import { Button, text, type Theme } from "./kit";
 import { useReducedMotion } from "./motion";
 import { useTick } from "./home-data";
-import { useSummariesOn } from "./display";
 
 export const aboutKey = (workspaceId: string) => ["follow-up", "about", workspaceId] as const;
 
@@ -22,8 +21,6 @@ export const aboutKey = (workspaceId: string) => ["follow-up", "about", workspac
 export function useSummary(workspaceId: string) {
   const read = useRpc(workspaceAboutRpc);
   const client = useQueryClient();
-  // Summaries off (off-means-fully-off): no read, so the worker is never asked to write one.
-  const on = useSummariesOn();
   // Pending replies in a row: the next ask comes after 500 ms, backing off to 3 s (pendingPollMs). None while not pending.
   const pendingRun = useRef(0);
   const query = useQuery({
@@ -31,7 +28,6 @@ export function useSummary(workspaceId: string) {
     queryFn: async () => { const v = await read({ workspaceId, open: true }); pendingRun.current = v.status === "pending" ? pendingRun.current + 1 : 0; return v; },
     refetchInterval: q => (q.state.data as AboutView | undefined)?.status === "pending" ? pendingPollMs(pendingRun.current) : false,
     staleTime: 60_000,
-    enabled: on,
   });
   const [rewriting, setRewriting] = useState(false);
   const rewrite = async () => {
@@ -40,7 +36,7 @@ export function useSummary(workspaceId: string) {
     try { client.setQueryData(aboutKey(workspaceId), await read({ workspaceId, open: true, refresh: true })); }
     catch { /* the query's error shows */ } finally { setRewriting(false); }
   };
-  return { query, view: on ? query.data ?? null : null, rewrite, rewriting, on };
+  return { query, view: query.data ?? null, rewrite, rewriting };
 }
 
 /**
@@ -80,10 +76,8 @@ export function SummaryLine({ workspace, theme, compact, lead = false }: { works
  */
 export function SummaryRow({ workspaceId, theme, compact }: { workspaceId: string; theme: Theme; compact: boolean }) {
   const c = theme.colors; const t = text(c, compact);
-  const { query, view, rewrite, rewriting, on } = useSummary(workspaceId);
+  const { query, view, rewrite, rewriting } = useSummary(workspaceId);
   useTick(60_000);
-  // Summaries off: no row, no Rewrite (off-means-fully-off).
-  if (!on) return null;
   const d = summaryDisplay(view, Date.now());
   const busy = rewriting || d.pending;
   const line = query.error ? `Couldn't load the summary: ${errorText(query.error)}`

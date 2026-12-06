@@ -171,15 +171,7 @@ Tests: `tests/main-claim.test.ts`, `tests/main-handover.test.ts`.
      `personLine` in `shared/headline.ts`), never the label again (`say-it-once`). Every later
      message for that task ends its item with "Leave this part for a person: "…"", and its review count leaves that part
      out ("3 open threads" where the PR row says 4). An `in_progress` answer without `waitingOn` carries the part over; a
-     completed or blocked answer without it, Hand back to agent (`retryTask`) or a merged PR ends it. `waitingOn` is
-     only for a person, never an agent or a report: an explicit empty `waitingOn` takes a mistaken part back, and an
-     agent still in progress may restate or clear it on the same batch (only the part and the words change).
-   - **A person part leaves with its task** (`a-person-part-leaves-with-its-task`). Once the task's condition is gone
-     (`taskGone` in `shared/send-decision.ts`, the conditions `tasksFor` yields a task by: the conflict resolved, no open
-     thread, checks passing, the PR merged, closed or a draft, the task done or removed), `personPart` drops it for
-     every reader: Needs you, the Home line and counts, the next message and its review count. While GitHub's answer is
-     unknown it stays. Each pass records the gone task on the answer (`Batch.partGone`, `settleGoneParts`), so a
-     condition that comes back later is new work without the old part.
+     completed or blocked answer without it, Hand back to agent (`retryTask`) or a merged PR ends it.
    - A recovery batch follows the same rule: one that ends without an acknowledgment but caught the PR list up
      (`inventory.syncedRevision`) is done.
    - A reload mid-send makes it `uncertain` (`engine.recover()`). The next refresh reads the recipient's chat for the
@@ -191,8 +183,7 @@ Tests: `tests/main-claim.test.ts`, `tests/main-handover.test.ts`.
    unless Session Guard owns the interruption (`server/session-guard.ts`, `sessionGuardOwnsInterruption`).
    - Only a Stop holds. Paseo reports a Stop, a turn replaced by a newer message (the developer's or another
      agent's) and a refreshed session all as "Interrupted", so `cancelCause` reads the context: a newer turn already
-     started, or Follow-up's own queue started a send to that agent within `OUR_SEND_CANCEL_MS` before the cancel
-     (`replaced`, `ourSendCanceled`, invariant 247: the newer turn the send starts may not be seen yet), the turn was a `/compact` (`compaction`: its prompt, or Smart Session's queue showing a
+     started (`replaced`), the turn was a `/compact` (`compaction`: its prompt, or Smart Session's queue showing a
      `/compact` it just delivered, `compactionDelivered`), the reason names a reload or close (`reload`,
      `closed`), else `stop`. When unsure it doesn't hold: a missed pause is cheap, a stuck one silently stops repairs
      (invariant `only-a-stop-holds`, `tests/cancel-hold.test.ts`).
@@ -276,10 +267,6 @@ all read it (`agentCard` stays as a pure helper for the invariants; the panel no
 - The Done check never auto-sends, so it waits on you: Needs you shows "Ready to finish · ask the main agent to
   declare Done" with **Ask to finish**, whether Auto is on or off. Done settles any open Done check
   (`settleDoneChecks`).
-- After a sent check settles without a declaration, the same completion condition stays delivered. The workspace row
-  says **Done not declared** with the agent's acknowledgment when recorded. **Ask to finish again** in the row menu sends a new
-  check in that one click (`controlAndSend`); it's refused while another message is queued or awaits acknowledgment. An older acknowledgment saved without a send timestamp has no reason or Ask again
-  action.
 - A queued batch never claims it "sends when the agent is idle". Repairs Auto won't send because the agent is idle
   and unloaded wait on you: Needs you offers Send (`waits-on-you-means-needs-you`).
 - The Done check uses one wording everywhere (`FINISH_WORD`, `FINISH_ASK`, `FINISH_LINE`) and its own icon, never
@@ -376,8 +363,7 @@ waiting one, and a waiting one says what moves it ("Check alert emails in stagin
   summary says "Agent handling" (Home's Agent working) only for a running agent, never for the stored status alone.
 
 - **Writing tasks.** `update_obligation` writes tasks (`server/obligations.ts`). `afterPrs` uses `owner/repo#number`
-  keys. `title` is for a new task; an update by id keeps the stored title unless it passes a new one (invariant 256,
-  `title-kept-by-id`). A refusal ends with one valid call, unless it already names the tasks by id (`tasksListed`).
+  keys.
 - **Duplicates at write time** (invariant `a-new-task-is-checked-once`, `shared/task-dup.ts`). A write without an id is
   checked once against the workspace's open tasks, by token Jaccard on the first 60 characters of the titles. The same
   agent's exact whole title updates its task (a repeated write); a similar one (0.5 or more) is refused with up to 3 lines,
@@ -421,7 +407,7 @@ waiting one, and a waiting one says what moves it ("Check alert emails in stagin
   nothing. Every 10 minutes the worker reads that receipt into each task's `nudged` (`maintainTasks`); two nudges with
   no change to the task make it **stale** (`isStale`: "Stale · #231 deployed · nudged twice, no answer"), and it is
   never closed for the agent (only a supersede by id waives one). The task row says the moving fact: "Due · #231
-  merged", "After #232 merges", "Re-check Nov 25", "Due since Nov 22" (`dueLabel` through `taskSchedule`). A waiting task whose recorded agent (`workingAgentId`, not the main agent) is running names it first ("Waiting on Copy pass · working · re-check Nov 25"); an idle, closed or unlisted one is left out, since the field stays after an agent finishes (`waitingOn`, invariant 212). The same pass stamps tasks from
+  merged", "After #232 merges", "Re-check Nov 25", "Due since Nov 22" (`dueLabel` through `taskSchedule`). The same pass stamps tasks from
   before due-by-fact (a re-check 3 days out, `finishedAt` now) and prunes finished tasks 30 days after `finishedAt`
   unless something still reads them (`pruneBlocked`): every task finished in a workspace not yet declared done (the
   completion batch's fingerprint lists every task), an unsettled batch carrying it, an open question naming it.
@@ -439,16 +425,6 @@ waiting one, and a waiting one says what moves it ("Check alert emails in stagin
   An ask set while blocked is kept by blocked updates that leave it out. Invariant
   `a-question-always-asks-the-developer-something` (`tests/task-question-asks.test.ts`): 2026-11-12, Q48 put a task's
   evidence in the developer's Needs you as a question with no options while the task waited on a PR.
-- **Every task ask is answerable** (invariant 257, `a-task-ask-is-always-answerable`). The card is made on every
-  commit and load of a workspace, not only where an agent tool or the tick remembers: the worker's store runs
-  `settleTaskAsks` (`syncTaskQuestions`) through `Store.normalize` on each workspace a commit changed and on each
-  workspace at load, so a task an older version stored without a card, one in a dormant workspace (no tick observes
-  it), or one changed by Refine tasks, a trigger edit or a restored stack has its Done or question card at once, with
-  Done, options and Add note on every surface and `answer_question` for agents. The card is asked at the task's
-  `blockedAt` (when it blocked with its current ask), so a late card keeps the ask's age; tasks saved before that field
-  get the time the card is made. Needs you has no other row for a task's
-  ask: the bare "decision" item (Answer in chat only) is gone. 2.7.0-beta.4, the developer: "why is this a thing? no
-  way to answer in the plugin?". Guarded by `tests/task-ask-answerable.test.ts`.
 - **One decision, one card** (`one-decision-one-card`). A blocked task makes a card only when no question already asks
   its decision. `findTaskCover` (`shared/questions.ts`) looks for one the ask names ("Q1: may I …?", or
   `update_obligation` `question: "Q1"`, which also writes the ask), one asked with `task` set to it, or an open one that
@@ -579,26 +555,6 @@ fresh contrary evidence does.
 else to "gcloud call failed", "gh call failed", "unreadable response", "read timed out" or "lookup failed", so no
 transport detail leaks. The reason goes into the PR's evidence line and `lastError`. A failed read retries on the next
 15 s refresh, and isn't cached for a minute.
-
-## Moving to another host
-
-Another plugin that moves or copies a workspace to another Paseo host (Transfer) carries its Follow-up state with it
-through three server RPCs (invariant 267, `shared/workspace-transfer.ts`):
-
-1. `follow.workspace-export { workspaceId, mode }` on the source returns a versioned bundle and its counts (open tasks,
-   timed ones, PRs, linked items), which the mover shows in its preview. Move: goal, tracking and Auto-send, every task
-   not already moved, the PRs (without their GitHub snapshot), the spec and the linked items. Copy: the linked items
-   only. Questions, batches, cards and the inbox stay behind: they are conversations with this host's agents.
-2. `follow.workspace-import { workspaceId, bundle, agentMap }` on the destination, once the workspace and its agents
-   exist there. Agent ids are remapped through `agentMap` (source → destination); the main agent must be in it, other
-   ids it doesn't name are dropped. A task queued but never sent on the source goes out here. A workspace that already
-   has tasks or PRs is refused, so a retry never adds twice; linked items it has are skipped.
-3. `follow.workspace-moved { workspaceId, host }` on the source, after a move's import: every open task gets
-   `movedTo` and reads "Moved to <host>". It counts as finished (`finishedTask`), so the archive that follows cancels
-   nothing and no task row says Didn't go out.
-
-`scripts/check-transfer.mjs` runs a Move (or `--mode copy`) end to end on two harness daemons with Transfer
-installed from a checkout (`--transfer <dir>`) and prints what each host holds before and after.
 
 ## The message queue
 

@@ -1,6 +1,8 @@
-import { testStore, rm, tempDir } from "./support/store-temp-dir";
+import { testStore, rm } from "./support/store-temp-dir";
 import test from "node:test";
 import assert from "node:assert/strict";
+import { mkdtemp } from "node:fs/promises";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { isWorkspaceRoot, type WorkspaceAgent } from "../server/workspace-agent";
 import { PaseoGateway, type Agent, type Daemon, type withDaemon } from "../server/daemon";
@@ -27,7 +29,7 @@ test("unknown, malformed and self parent references cannot grant root scope", as
 });
 
 async function fixture(t: any, enableDefault = true, parentIndexed = true) {
-  const directory = await tempDir(t, "follow-created-agent-");
+  const directory = await mkdtemp(join(tmpdir(), "follow-created-agent-")); t.after(() => rm(directory, { recursive: true, force: true }));
   let timelineCalls = 0;
   const parent = agent("creator", "creator-workspace"); let agents: Agent[] = parentIndexed ? [parent] : [];
   const created = agent("created", "new-workspace", parent.id);

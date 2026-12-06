@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { mkdtemp, writeFile } from "node:fs/promises";
+import { mkdtemp, writeFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { execFileSync } from "node:child_process";
@@ -29,9 +29,8 @@ for (const caller of ["worker", "generated bridge"]) {
   });
 }
 
-import { daemonUrl } from "../server/daemon-url.mjs";
+import { daemonUrl } from "../shared/daemon-url.mjs";
 import { readFile, readdir } from "node:fs/promises";
-import { rm } from "./support/store-temp-dir";
 
 test("daemon-url: TCP defaults, whitespace, IPv6, ports and URL override", () => {
   assert.equal(daemonUrl({}), "ws://127.0.0.1:6767/ws");
@@ -61,20 +60,4 @@ test("daemon-url: only the shared resolver reads daemon.listen", async () => {
   const worker = await readFile("server/daemon.ts", "utf8");
   const bridge = await readFile("server/mcp.mjs", "utf8");
   for (const source of [worker, bridge]) assert.match(source, /daemonUrl\(config/);
-});
-
-test("vendored-kit-matches-its-tag: CI checks server/daemon-endpoint/ against the kit tag its headers name", async () => {
-  const files = (await readdir("server/daemon-endpoint")).filter(f => /\.(?:mjs|mts|ts)$/.test(f)).sort();
-  assert.deepEqual(files, ["index.d.mts", "index.mjs"]);
-  const versions = new Set<string>();
-  for (const file of files) {
-    const first = (await readFile(`server/daemon-endpoint/${file}`, "utf8")).split("\n", 1)[0];
-    const m = /^\/\/ Vendored from paseo-plugin-kit v(\S+) \(daemon-endpoint\//.exec(first);
-    assert.ok(m, `server/daemon-endpoint/${file} starts with the kit's vendored header`);
-    versions.add(m[1]);
-  }
-  assert.equal(versions.size, 1, "every vendored file comes from one kit version");
-  const ci = await readFile(".github/workflows/ci.yml", "utf8");
-  assert.match(ci, new RegExp(`repository: tomgrin10/paseo-plugin-kit\\n\\s+ref: v${[...versions][0].replace(/\./g, "\\.")}\\n`));
-  assert.match(ci, /run: node \.paseo-plugin-kit\/bin\/paseo-kit\.mjs vendor --check daemon-endpoint server\/daemon-endpoint$/m);
 });

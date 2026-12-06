@@ -1,6 +1,6 @@
 // Follow-up reading a Progress run, on a real Claude agent (docs/outside-runs.md), Paseo 0.17.
 //
-// Packs Follow-up and installs it, with Progress (1.17.1 or later) from a local unpacked package (--progress <dir>; its npm scripts
+// Packs Follow-up and installs it, with Progress 1.17.1 from a local unpacked package (--progress <dir>; its npm scripts
 // never run), into an isolated in-process Paseo daemon (its own PASEO_HOME, HOME, CLAUDE_CONFIG_DIR; the agent MCP on;
 // PASEO_BIN the harness CLI, which Progress's tools call). One real Claude agent (Haiku by default) in its own tracked
 // synthetic git workspace (fictional names). Four items:
@@ -18,7 +18,7 @@
 // the installed hooks, Follow-up's each through a logging shim. Its transcripts move out of that config dir afterwards.
 //
 //   HARNESS_PASEO=system ~/paseo-harness/tools/harness-slot node scripts/check-progress-proof.mjs \
-//     --progress <unpacked Progress package, 1.17.1 or later> [--model haiku] [--out <dir>]
+//     --progress <unpacked Progress 1.17.1 package> [--model haiku] [--out <dir>]
 // Writes report.json, the hook log, the run file and the transcript to --out. Real model calls: a few cents.
 // Never touches the live daemon, ~/.paseo, ~/.local/state/paseo-progress or a live plugin.
 import assert from "node:assert/strict";
@@ -104,9 +104,7 @@ const settled = async (agentId, from, label) => {
 };
 async function turn(agentId, text, label) { const from = items(agentId).length; await client.sendMessage(agentId, text); return settled(agentId, from, label); }
 const hooks = async () => (await readFile(hookLog, "utf8").catch(() => "")).split("\n").filter(Boolean).map(l => JSON.parse(l));
-const stopBlocks = async (agentId, since) => (await hooks()).filter(h => h.agentId === agentId && h.event === "Stop" && h.at >= since && h.output.trim()).map(h => stopSaid(JSON.parse(h.output)));
-/** A Stop output's words, either way it continues the turn: a block (`reason`, shown as an error on Claude Code) or Claude's `additionalContext` (invariant 246). */
-const stopSaid = o => ({ ...o, reason: o.reason ?? o.hookSpecificOutput?.additionalContext ?? "", asError: o.decision === "block" });
+const stopBlocks = async (agentId, since) => (await hooks()).filter(h => h.agentId === agentId && h.event === "Stop" && h.at >= since && h.output.trim()).map(h => JSON.parse(h.output));
 const said = async (agentId, since, needle) => (await hooks()).filter(h => h.agentId === agentId && h.at >= since && h.output.includes(needle)).map(h => h.event);
 const rpc = (name, input) => client.invokePluginRpc(pluginId, name, input);
 const runFile = async () => {

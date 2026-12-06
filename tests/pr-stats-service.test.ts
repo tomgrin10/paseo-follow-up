@@ -11,7 +11,6 @@ import type { Budget } from "../shared/poll";
 import { FakeStatsGithub } from "./support/fake-stats-github";
 import { rm, trackPersistence } from "./support/store-temp-dir";
 import { clock } from "./fixtures";
-import { until } from "./support/until";
 
 /** The service over the fake repository: search and team queries answered beside the fake's pages. */
 async function service(o: { teamReadable?: boolean; zone?: string; at?: number } = {}) {
@@ -29,7 +28,7 @@ async function service(o: { teamReadable?: boolean; zone?: string; at?: number }
   const budgets = new Map<string, Budget>();
   const stats = trackPersistence(directory, new PrStats({ directory, api, clientTimeZone: () => zone, now: () => now, log: () => undefined,
     gate: { budget: owner => budgets.get(owner), noteRateLimit: (owner, r) => budgets.set(owner, { remaining: r.remaining!, resetAt: Date.parse(r.resetAt!), limit: r.limit }), noteLimited: () => undefined, allowsBackground: () => true } }));
-  const idle = async () => { stats.tick(); await until(() => !((stats as unknown as { running: unknown }).running)); };
+  const idle = async () => { stats.tick(); for (let i = 0; i < 200 && (stats as unknown as { running: unknown }).running; i++) await new Promise(r => setTimeout(r, 2)); };
   return { directory, fake, stats, calls, idle, advance: (ms: number) => { now += ms; }, now: () => now, setZone: (z: string) => { zone = z; } };
 }
 

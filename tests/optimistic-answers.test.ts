@@ -9,8 +9,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { register } from "node:module";
 import { createElement as ce } from "react";
-import { QueryClientProvider } from "@tanstack/react-query";
-import { testQueryClient } from "./support/query-client";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { questionSchema, OTHER, isOpen, type Question } from "../shared/questions";
 import { developerAnswer } from "../server/questions";
 import { withPendingAnswers, settledAnswers, withSettledBrief, type InFlightAnswer } from "../shared/optimistic-answers";
@@ -22,7 +21,6 @@ import { listEntry, type ListWorkspace } from "../shared/list";
 import type { InboxRow } from "../shared/inbox";
 import type { Workspace } from "../shared/model";
 import { clock, workspace } from "./fixtures";
-import { until } from "./support/until";
 const createElement = (type: unknown, props: unknown, ...kids: unknown[]) => ce(type as never, props as never, ...(kids as never[]));
 
 register("./support/native/hooks.mjs", import.meta.url);
@@ -144,7 +142,7 @@ function fakeClient(list: ListWorkspace[]) {
 test("the shared live store hides the question the moment the answer is kept, and settles from the server's copy", async () => {
   const store = createLiveStore(fakeClient([listEntry(ws()) as ListWorkspace]));
   try {
-    await until(() => store.get("w-acme") !== undefined, "the first list to land");
+    await new Promise(res => setTimeout(res, 10));
     assert.equal(store.get("w-acme")?.questions.filter(isOpen).length, 1);
     const v = store.version();
     pending.setPendingAnswer("w-acme", "Q5", { choice: OTHER, words: typed });
@@ -162,7 +160,7 @@ test("the shared live store hides the question the moment the answer is kept, an
 // ---------- the card: hidden at once, and back with everything on failure ----------
 
 async function card(w: Workspace, props: Record<string, unknown> = {}) {
-  const client = testQueryClient();
+  const client = new QueryClient();
   let r!: ReturnType<typeof create>;
   const orig = console.error; console.error = () => {};
   try { await act(() => { r = create(createElement(QueryClientProvider, { client }, createElement(QuestionBody, { workspace: w, question: w.questions[0], theme, now: clock, ...props }))); }); }
@@ -220,6 +218,7 @@ test("a lettered pick with a note comes back with both after a failure", async (
   try {
     const c = await card(w);
     await c.press(/^B\b|Retry hourly/);
+    await c.press(/^Add a note/);
     await c.type("Only for card_declined");
     await c.press(/^Send your Q5 answer/);
     await c.settle();

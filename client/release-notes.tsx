@@ -12,21 +12,21 @@ import { deviceStorage, viewStatus } from "../shared/settings-nav";
 import { useViewVersion } from "./view-store";
 import { Button, text, type Theme } from "./kit";
 import { useOnboarding } from "./onboarding";
-import { releaseNotesKey, updatesKey, useInstalledVersion } from "./install-scope";
 import { useReducedMotion } from "./motion";
 import { NOTES_SCROLL_ATTR, notesScrollbarCss } from "../shared/notes-scrollbar";
-import { ImageViewer, ImageViewerContext, refocus, useImageViewer, type ViewedImage } from "./image-viewer";
+import { ImageViewer, ImageViewerContext, refocus, useImageViewer, viewerInline, type ViewedImage } from "./image-viewer";
 
 /**
  * Release notes on the client: What's new, one scroll of every stable version's notes, shown after an update and from
  * Home's version line and Settings. The notes come from the installed package's CHANGELOG.md through
- * `follow.release-notes`, read once per installed version (invariant 198, `client/install-scope.ts`).
+ * `follow.release-notes`, read once per app session.
  */
 
-export { releaseNotesKey, updatesKey };
+export const releaseNotesKey = ["follow-up", "release-notes"];
+/** The updater's view (`client/updates.tsx` reads it); here only for its pending notes. */
+export const updatesKey = ["follow-up", "updates"];
 export function useReleaseNotes() {
   const read = useRpc(releaseNotesRpc);
-  useInstalledVersion();
   return useQuery({ queryKey: releaseNotesKey, queryFn: () => read({}), staleTime: Infinity, retry: 1 });
 }
 
@@ -71,7 +71,7 @@ function NoteImage({ block, theme, compact }: { block: Extract<NoteBlock, { kind
       onError={() => setFailed(true)}
       onLoad={e => { const src = (e.nativeEvent as { source?: { width?: number; height?: number } } | undefined)?.source; if (!block.aspect && src?.width && src?.height) setAspect(src.width / src.height); }} />
   </Pressable>
-  {own && <ImageViewer image={image} onClose={() => { setOwn(false); refocus(self.current); }} />}
+  {own && <ImageViewer image={image} inline={false} onClose={() => { setOwn(false); refocus(self.current); }} />}
   </>;
 }
 
@@ -175,11 +175,9 @@ const SHEET_INSET = 24;
  * host's Modal has a title and nothing else). The dialog is as wide as the reading column plus its inset, and nothing
  * inside caps itself: text, version rules, dates, screenshots, the credits' rule and the header's icons all share one
  * right edge (2026-11-26: an 840px dialog capped only its text at 600px, leaving a dead band right of every line, the
- * rules and icons past it). 2026-11-30, the developer: "widen the release notes popup a bit, so these get in nice":
- * 2.6.0's screenshots read small in a 600px column, so it is 720 (about 100 characters a line at the notes' size),
- * never past the window less 48. A screenshot shows larger in the image viewer.
+ * rules and icons past it). A screenshot shows larger in the image viewer.
  */
-const NOTES_COLUMN = 720; const DIALOG_INSET = 24;
+const NOTES_COLUMN = 600; const DIALOG_INSET = 24;
 
 /**
  * The desktop dialog, drawn like the host's (same dim, card and X) with Paseo's What's new header: a gift, the title,
@@ -227,12 +225,13 @@ export function WhatsNewSheet({ open, name, feed, releases, theme, compact, onCl
   if (!feed.length) return null;
   const closeViewer = () => { const from = viewing?.from; setViewing(null); refocus(from); };
   const dismiss = () => { if (viewing) closeViewer(); else onClose(); };
-  const viewer = viewing && <ImageViewer image={viewing.image} onClose={closeViewer} />;
+  const viewer = viewing && <ImageViewer image={viewing.image} inline={viewerInline(compact)} onClose={closeViewer} />;
   const body = <ImageViewerContext.Provider value={(image, from) => setViewing({ image, from })}>
     <NotesFeed feed={feed} theme={theme} compact={compact} />
   </ImageViewerContext.Provider>;
   const title = notesTitle(name);
-  // The viewer is a Modal of its own over the notes (FullWindow), so Esc and the dim close it first.
+  // The viewer always sits outside the scroll view: react-native-web's ScrollView sets translateZ(0), which would trap
+  // the viewer's fixed position inside the dialog.
   if (!compact) return <NotesDialog title={title} open={open} onDismiss={dismiss} theme={theme} releases={releases} openUrl={openUrl}
     width={Math.min(NOTES_COLUMN + 2 * DIALOG_INSET, win.width - 48)} overlay={viewer}>{body}</NotesDialog>;
   return <Modal title={title} open={open} onOpenChange={next => { if (!next) dismiss(); }}>
@@ -281,8 +280,7 @@ export function WhatsNewGate({ surface, theme, compact }: { surface: string; the
   const owner = useSyncExternalStore(subscribeClaim, claimVersion, claimVersion);
   const seen = useRpc(whatsNewSeenRpc); const cache = useQueryClient();
   const pending = usePendingNotes();
-  // Closed for one version: after a live update the new version's notes open again (invariant 198).
-  const [closedFor, setClosedFor] = useState<string | null>(null);
+  const [closed, setClosed] = useState(false);
   const view = query.data;
   const viewVersion = useViewVersion();
   const decision = useMemo(() => {
@@ -295,9 +293,9 @@ export function WhatsNewGate({ surface, theme, compact }: { surface: string; the
     if (claimedBy == null) { claimedBy = surface; listeners.forEach(l => l()); }
   }, [decision, view, surface]);
   useEffect(() => () => { if (claimedBy === surface) { claimedBy = null; listeners.forEach(l => l()); } }, [surface]);
-  if (!view || !decision?.show || owner !== surface || closedFor === view.version) return null;
+  if (!view || !decision?.show || owner !== surface || closed) return null;
   const close = () => {
-    deviceStorage.set(LAST_SEEN_KEY, view.version); setClosedFor(view.version);
+    deviceStorage.set(LAST_SEEN_KEY, view.version); setClosed(true);
     void seen({ version: view.version }).then(v => cache.setQueryData(releaseNotesKey, v), () => undefined);
   };
   return <WhatsNewSheet open name={view.name} feed={notesFeed(view.notes, view.version, pending)} releases={view.releases} theme={theme} compact={compact} onClose={close} />;

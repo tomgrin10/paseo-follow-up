@@ -1,4 +1,4 @@
-import { testStore, rm, tempDir } from "./support/store-temp-dir";
+import { testStore, rm } from "./support/store-temp-dir";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { mkdtemp, mkdir, writeFile } from "node:fs/promises";
@@ -367,7 +367,7 @@ test("a permission answered within the grace period never flags", async () => {
   await done();
 });
 test("the grace period on a mock clock: answered at 2.999 s never flags, unanswered at 3 s flags, a late answer clears it", async t => {
-  const dir = await tempDir(t, "inbox-");
+  const dir = await mkdtemp(join(tmpdir(), "inbox-")); t.after(() => rm(dir, { recursive: true, force: true }));
   const f = fake([agent({ id: "a1" }), agent({ id: "a2" })]);
   // The production default grace (no graceMs); only setTimeout is mocked, so store I/O stays real.
   t.mock.timers.enable({ apis: ["setTimeout"] });
@@ -441,13 +441,6 @@ test("'Sign off & next' opens the top of Needs you, skipping the current agent",
 test("titles read 'Workspace › Agent' only with several root agents", () => {
   assert.deepEqual(rowTitle({ title: "Main", workspaceTitle: "TKT-1", multiRoot: false }), { primary: "TKT-1", agent: null });
   assert.deepEqual(rowTitle({ title: "Reviewer", workspaceTitle: "TKT-1", multiRoot: true }), { primary: "TKT-1", agent: "Reviewer" });
-});
-
-test("rowTitle: an agent named like its workspace adds no › name", () => {
-  // 2026-12-04 phone render: a helper row read "Retry failed card payments at checkout › Retry failed card payments at checkout".
-  assert.deepEqual(rowTitle({ title: "Fix the invoice export", workspaceTitle: "Fix the invoice export", multiRoot: true }), { primary: "Fix the invoice export", agent: null });
-  assert.deepEqual(rowTitle({ title: " fix the Invoice export ", workspaceTitle: "Fix the invoice export", multiRoot: true }), { primary: "Fix the invoice export", agent: null });
-  assert.deepEqual(rowTitle({ title: "Reviewer", workspaceTitle: "Fix the invoice export", multiRoot: true }), { primary: "Fix the invoice export", agent: "Reviewer" });
 });
 
 test("Follow-up events: red CI per head SHA, threads, conflicts and merges, suppressed while repairing", () => {
@@ -563,7 +556,7 @@ test("load repair: an error from before a restart clears for an agent that is ru
 
 test("a-tick-copies-the-state-at-most-once: a tick that only moves lastSeen copies nothing; a due snooze still runs", async t => {
   // 2026-11-12: Inbox.tick ran a full mutate every worker tick for lastSeen alone (copy, validate, stringify the inbox).
-  const dir = await tempDir(t, "follow-inbox-tick-");
+  const dir = await mkdtemp(join(tmpdir(), "follow-inbox-tick-")); t.after(() => rm(dir, { recursive: true, force: true }));
   let now = Date.parse(at(1));
   const f = fake([agent({ id: "a1" })]);
   const inbox = testStore(Inbox, dir, { enabled: async () => ({ enable_inbox: true, enable_inbox_pr_closed: true }), directory: f.directory, sources: f.none, guard: async () => null, now: () => now });
@@ -581,7 +574,7 @@ test("a-tick-copies-the-state-at-most-once: a tick that only moves lastSeen copi
 
 test("a-tick-copies-the-state-at-most-once: the seen-event drop never swallows a PR's first merge; repeats copy nothing", async t => {
   // #144 added pr_merged ('Merged'); the per-tick drop of already-seen PR events must let its first sighting through.
-  const dir = await tempDir(t, "follow-inbox-merged-");
+  const dir = await mkdtemp(join(tmpdir(), "follow-inbox-merged-")); t.after(() => rm(dir, { recursive: true, force: true }));
   const f = fake([agent({ id: "a1" }), agent({ id: "a2" })]);
   const inbox = testStore(Inbox, dir, { enabled: async () => ({ enable_inbox: true, enable_inbox_pr_closed: true }), directory: f.directory, sources: f.none, guard: async () => null, now: () => Date.parse(at(1)) });
   await inbox.store.mutate(s => { s.importedAt = at(0); s.primedAt = at(0); s.notifiedAt = at(0); });

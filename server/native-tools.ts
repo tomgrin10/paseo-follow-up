@@ -1,8 +1,7 @@
 import { z } from "zod";
 import type { AgentToolDefinition, AgentToolContext, PluginSessionOpenRequest } from "@getpaseo/plugin/server";
-import { callableTools, checkArgs, compact, overseerTools, runTool, schemas, toolList, type ToolTuple } from "./mcp.mjs";
+import { callableTools, compact, overseerTools, runTool, schemas, toolList, validate, type ToolTuple } from "./mcp.mjs";
 import type { Role } from "./scopes";
-import { featureOffError } from "../shared/agent-text.mjs";
 
 /**
  * 1.4.0-beta.2: Follow-up's agent tools served natively. At agent.session_open they're attached to request.tools,
@@ -17,17 +16,15 @@ import { featureOffError } from "../shared/agent-text.mjs";
 export const PREFIX = "follow_";
 
 /** What session_open knew about the agent; the per-call check also reads the agent's current role. */
-/** `off`: tools a Display switch took away at session open (featuresOff); `Live.off` is the same, read per call. */
-export type SessionFlags = { recovery: boolean; brief: boolean; root: boolean; overseer: boolean; off?: string[] };
-export type Live = { role: Role | null; inbox: boolean; off?: string[] };
+export type SessionFlags = { recovery: boolean; brief: boolean; root: boolean; overseer: boolean };
+export type Live = { role: Role | null; inbox: boolean };
 
 /** The same rule as the stdio bridge's per-request list: what the agent's current role may call (ROLE_TOOLS). */
 export function availableTools(flags: SessionFlags, live: Live): ToolTuple[] {
   const brief = flags.brief && live.inbox && !flags.recovery;
   const acting = flags.root && !flags.recovery;
   const role = live.role === "main" && flags.recovery ? "recovery" : live.role;
-  const off = [...new Set([...(flags.off ?? []), ...(live.off ?? [])])];
-  const base = role ? callableTools(role === "recovery", role === "contributor", brief, false, acting, off) : callableTools(false, false, brief, true, acting, off);
+  const base = role ? callableTools(role === "recovery", role === "contributor", brief, false, acting) : callableTools(false, false, brief, true, acting);
   return [...base, ...(flags.overseer && !flags.recovery ? overseerTools : [])];
 }
 
@@ -39,8 +36,7 @@ export function availableTools(flags: SessionFlags, live: Live): ToolTuple[] {
 export function attachableTools(flags: SessionFlags): ToolTuple[] {
   if (flags.recovery) return toolList(true, false, false, false, false);
   const all: ToolTuple[] = [];
-  const off = flags.off ?? [];
-  for (const list of [toolList(false, false, flags.brief, false, flags.root, off), toolList(false, true, flags.brief, false, flags.root, off), toolList(false, false, flags.brief, true, flags.root, off)])
+  for (const list of [toolList(false, false, flags.brief, false, flags.root), toolList(false, true, flags.brief, false, flags.root), toolList(false, false, flags.brief, true, flags.root)])
     for (const t of list) if (!all.some(a => a[0] === t[0])) all.push(t);
   return [...all, ...(flags.overseer ? overseerTools : [])];
 }
@@ -71,13 +67,11 @@ export function nativeTools(flags: SessionFlags, live: (agentId: string) => Prom
     input: (z as unknown as { fromJSONSchema: (schema: unknown) => z.ZodType }).fromJSONSchema(shapes[i].inputSchema),
     async execute(input: unknown, context: AgentToolContext) {
       try {
-        const now = await live(context.agent.id);
-        const callable = availableTools(flags, now);
+        const callable = availableTools(flags, await live(context.agent.id));
         const current = callable.find(t => t[0] === tool[0]);
-        if (!current && now.off?.includes(tool[0])) throw new Error(featureOffError(tool[0]));
         if (!current) throw new Error("This tool is unavailable for the current agent. Tracking must be active; recovery authority ends after acknowledgment.");
         const args = (input ?? {}) as Record<string, unknown>;
-        checkArgs(current, args);
+        validate(args, shapes[i].inputSchema);
         const { name, args: used, value } = await runTool(current, args, callable, (method: string, body: Record<string, unknown>) => invoke(method, { ...body, agentId: context.agent.id }, context), workflows);
         const result = JSON.stringify(used.detail === "full" ? value : compact(name, used, value));
         const before = lead ? await lead(context.agent.id).catch(() => null) : null;

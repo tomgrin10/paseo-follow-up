@@ -1,27 +1,23 @@
 import * as sdk from "@getpaseo/plugin/client";
 import type { PluginClientContext, PluginHostProps } from "@getpaseo/plugin/client";
 import { useCallback, useMemo, useState, useSyncExternalStore, type ComponentType } from "react";
-import { AlertRows } from "./alert-rows";
 import { Platform, View } from "react-native";
 import { displayValues } from "./display";
 import { rowOpenSteps } from "../shared/display";
-import { dockBesideChat, runOpenSteps } from "./open-steps";
+import { runOpenSteps } from "./open-steps";
 import { Text } from "./text";
 import { UndoBar, useInbox, useSidebarViewMounted } from "./inbox";
-import { livePeekQuestion, useRowChipActions, type ChipRow } from "./row-chips";
-import { PeekHost } from "./turn-view";
 import { HomeList, OVERSEER_KEY, type OverseerRowState } from "./home-list";
 import { sidebarSelected, withAlpha } from "./theme";
-import { DisplayMenu, FilterAgainLine, FilterField, filterKey, FilterLine, LayoutNotice, OVERSEER_FIRST, StatusBadges, useListFilter } from "./home-chrome";
+import { DisplayMenu, FilterField, FilterLine, LayoutNotice, OVERSEER_FIRST, StatusBadges, useListFilter } from "./home-chrome";
 import { searchFooter } from "../shared/search";
-import { homeViewFiltered } from "../shared/home-arrange";
+import { arrangedCounts, homeViewFiltered } from "../shared/home-arrange";
 import type { HomeGroupId } from "../shared/home";
-import { useArranged, useHomeCounts, useHomeModel, type HomeSources } from "./home-data";
+import { useArranged, useHomeModel, type HomeSources } from "./home-data";
 import { useRowMenu } from "./row-actions";
 import { RenameHost } from "./rename";
 import { resortHome, type Workstream } from "../shared/home";
 import { listOverseerRow, overseerRowTarget } from "../shared/overseer";
-import type { SearchKey } from "./search-key";
 
 /**
  * Phase 2: Home's list as Paseo's sidebar (the same HomeList component Home uses). `addSidebarView` and the ref queries exist on Paseo main
@@ -63,18 +59,12 @@ const modifiedPick = () => lastPress.modified && Date.now() - lastPress.at < 1_0
  * `openOverseerHome`: Follow-up Home with the Overseer selected, where Start and Restart live. `openView`: a workspace's
  * view tab. `dockSide`: the workspace view in the side panel, beside a chat (invariant 135).
  */
-const noSubscribe = () => () => undefined;
-const noLabel = () => null;
-export function inboxSidebarView(sources: HomeSources, openOverseerHome: () => void, openView: (workspaceId: string) => void, dockSide: (workspaceId: string) => void, searchKey?: SearchKey) {
+export function inboxSidebarView(sources: HomeSources, openOverseerHome: () => void, openView: (workspaceId: string) => void, dockSide: (workspaceId: string) => void) {
   return function NeedsYouSidebar(view: SidebarViewProps) {
     const refs = sdk as unknown as RefSdk;
     useSidebarViewMounted();
-    // The search key's label: its first press lands in the filter (the-search-key-tries-the-sidebar-filter-first).
-    const keyLabel = useSyncExternalStore(searchKey?.subscribe ?? noSubscribe, searchKey?.label ?? noLabel, searchKey?.label ?? noLabel);
     // The sidebar keeps its own order (`sidebar_sort`): the shared model re-sorted, never rebuilt (resortHome).
     const sidebarSort = useSyncExternalStore(sources.extras.subscribe, sources.extras.sidebarSort, sources.extras.sidebarSort);
-    // Other plugins' Home-level rows (no workspace Follow-up tracks) head Needs you here as on Home, and count the same.
-    const alerts = useSyncExternalStore(sources.extras.subscribe, sources.extras.alerts, sources.extras.alerts);
     const home = useHomeModel(sources);
     const full = useMemo(() => resortHome(home, sidebarSort), [home, sidebarSort]);
     // Home's pinned Overseer row, the same state (one-row-everywhere); a filter keeps it only when it's about it.
@@ -84,12 +74,11 @@ export function inboxSidebarView(sources: HomeSources, openOverseerHome: () => v
     // Overseer row, when the query is about it, is drawn first and is the first stop of the arrows and Enter.
     const filter = useListFilter(full, sources, q => !!listOverseerRow(overseerStatus, overseerInbox, q));
     const model = full;
-    const [filterFocused, setFilterFocused] = useState(false);
     // Display's Pinned (Paseo's own pins), grouping and filters, the same arrangement as Home (shared/home-arrange.ts).
     const { arranged, view: display, facts } = useArranged(sources, model);
     // The status badges: counts as the list shows them, and the one-group filter Home's strip sets.
     const [status, setStatus] = useState<HomeGroupId | null>(null);
-    const counts = useHomeCounts(sources, model);
+    const counts = useMemo(() => arrangedCounts(model, arranged), [model, arranged]);
     const rank = useSyncExternalStore(sources.extras.subscribe, sources.extras.rank, sources.extras.rank);
     const agents = refs.useAgents({});
     const workspaces = refs.useWorkspaces({});
@@ -119,21 +108,16 @@ export function inboxSidebarView(sources: HomeSources, openOverseerHome: () => v
       const agent = s?.agentId ? agentRef.get(s.agentId) : undefined;
       const workspace = s?.workspaceId ? workspaceRef.get(s.workspaceId) : undefined;
       if (!s) return;
-      const steps = rowOpenSteps({ agentId: agent ? s.agentId : null, workspaceId: s.workspaceId }, displayValues()?.open_workspace_on, modifiedPick(), touch, dockBesideChat());
+      const steps = rowOpenSteps({ agentId: agent ? s.agentId : null, workspaceId: s.workspaceId }, displayValues()?.open_workspace_on, modifiedPick(), touch);
       if (steps.length) runOpenSteps(steps, { agent: () => agent && view.navigation.openAgent(agent), workspace: () => workspace && view.navigation.openWorkspace(workspace), view: openView, side: dockSide });
       else if (workspace) view.navigation.openWorkspace(workspace);
     }, [full, agentRef, workspaceRef, view.navigation, overseer, overseerAgent, touch]);
     // The row menu, as on Home (rename among it). No omnibox here, so no Ask; Open and Answer go to the chat.
     const openKey = (s: Workstream) => onSelect(s.key);
     const menu = useRowMenu({ sources, openFull: openKey, openQuestion: openKey, overseerOn: false });
-    // #397: chips act in place; +N opens the row (its workspace view shows the question).
-    const onChip = useRowChipActions(sources.inbox, useCallback((s: ChipRow) => onSelect(s.key), [onSelect]));
-    // Read opens the question card as a sheet here: the sidebar is too narrow for a peek beside the row, and a row's own click opens its chat.
-    const peekQuestion = useMemo(() => livePeekQuestion(sources.live), []);
     if (!sources.inbox.enabled()) return <View style={{ padding: 12 }}><Text style={{ color: c.foregroundMuted, fontSize: 12 }}>The Needs-you inbox is off. Turn it on in Follow-up's display settings.</Text></View>;
     return <View style={{ flex: 1 }}>
-      <PeekHost where="panel" theme={view.theme} compact lines={false} questions={peekQuestion}>
-      <HomeList model={model} onChip={onChip} results={filter.results} activeResult={filter.active} onResult={item => onSelect(item.key)} overseerInResults overseerActive={filter.overseerActive}
+      <HomeList model={model} results={filter.results} activeResult={filter.active} onResult={item => onSelect(item.key)} overseerInResults overseerActive={filter.overseerActive}
         // The keyboard cursor in the results: a light tint, lighter than the open chat's fill, on the sidebar's background.
         activeBg={withAlpha(c.foreground, 0.06)} theme={view.theme} dense touch={touch} selectedKey={selectedKey} onSelect={onSelect} menu={menu} overseer={overseer} stackOverseer
         arranged={arranged} view={display} facts={facts} filter={status}
@@ -141,14 +125,11 @@ export function inboxSidebarView(sources: HomeSources, openOverseerHome: () => v
         keys={{ mode: "focus", onOpen: onSelect }}
         // The open chat's row wears Paseo's own selected-item fill, so it reads like a selected native item.
         selectedBg={sidebarSelected(c)}
-        raised={<AlertRows theme={view.theme} compact={touch} stacked alerts={alerts} titleOf={id => sources.paseo.all().find(w => w.id === id)?.name ?? null} onDismissed={sources.extras.refreshQueue}
-          openAgent={id => { const ref = agentRef.get(id); if (ref) view.navigation.openAgent(ref); }} />}
         // One control row: the filter takes the width, the sort is an icon. A layout hint may sit below. zIndex keeps the
         // sort menu above the list on web, where every View is its own stacking context.
         top={<View style={{ zIndex: 10, paddingHorizontal: touch ? 12 : 8, paddingVertical: touch ? 8 : 6, borderBottomWidth: 1, borderBottomColor: c.border }}>
-          <View style={{ flexDirection: "row", alignItems: "center", gap: touch ? 8 : 4 }}><FilterField theme={view.theme} filter={filter} dense={touch} step={sources.extras.filterStep} searchKey={keyLabel} onFocusChange={setFilterFocused} onEnter={key => onSelect(key === OVERSEER_FIRST ? OVERSEER_KEY : key)} />
+          <View style={{ flexDirection: "row", alignItems: "center", gap: touch ? 8 : 4 }}><FilterField theme={view.theme} filter={filter} dense={touch} onEnter={key => onSelect(key === OVERSEER_FIRST ? OVERSEER_KEY : key)} />
           <DisplayMenu theme={view.theme} mode={full.sort} onSort={sources.extras.setSidebarSort} view={display} onView={sources.extras.setView} projects={arranged.projects} labels={arranged.labels} rankedAt={full.rankedAt} touch={touch} rank={rank} onRerank={sources.extras.rankNow} /></View>
-          <FilterAgainLine theme={view.theme} keyLabel={filterKey(touch, sources.extras.filterStep, keyLabel)} shown={filterFocused} />
           {/* As on Home, a search lists past Display's filters, so their line steps aside while it shows. */}
           {!filter.results && <FilterLine theme={view.theme} view={display} onView={sources.extras.setView} touch={touch} />}
           <LayoutNotice theme={view.theme} query={filter.layoutHint} dense={touch} />
@@ -159,7 +140,6 @@ export function inboxSidebarView(sources: HomeSources, openOverseerHome: () => v
         footer={filter.results ? <Text style={{ color: c.foregroundMuted, fontSize: touch ? 13 : 11, paddingHorizontal: 8, paddingTop: 10, paddingBottom: 32 }}>{searchFooter(homeViewFiltered(display), touch)}</Text> : undefined} />
       <View style={{ position: "absolute", left: 8, right: 8, bottom: 8 }}><UndoBar store={sources.inbox} theme={view.theme} touch={touch} /></View>
       <RenameHost theme={view.theme} compact={touch} />
-      </PeekHost>
     </View>;
   };
 }

@@ -2,7 +2,6 @@ import { finishedTask } from "./finished";
 import { blockedOnDeveloper } from "./model";
 import type { ListObligation as Obligation, ListWorkspace as Workspace } from "./list";
 import { taskSchedule } from "./task-trigger";
-import { dueLabel } from "./task-due";
 import { isLive } from "./agent-load";
 import { obligationDelivery } from "./task-rows";
 
@@ -86,7 +85,6 @@ export function workingLine(o: Obligation, agents: TaskAgents): TaskStatus {
 /** `agents` defaults to the live states the engine stores on the workspace (`w.taskAgents`), the same ones the live line,
  * the summary and Home read. */
 export function taskStatus(o: Obligation, w: Workspace, agents: TaskAgents = w.taskAgents ?? {}, now = Date.now()): TaskStatus {
-  if (o.movedTo) return { text: `Moved to ${o.movedTo.host}`, tone: "waived", agentId: null };
   if (finishedTask(o)) return { text: o.status === "done" ? "Done" : "Waived", tone: o.status === "done" ? "done" : "waived", agentId: null };
   const q = linkedQuestion(o, w);
   // No question id: the card in Needs you shows none (an action card has no Q at all), so the row just points there.
@@ -97,28 +95,7 @@ export function taskStatus(o: Obligation, w: Workspace, agents: TaskAgents = w.t
   const delivery = obligationDelivery(w, o);
   if (delivery) return { text: delivery === "sent" ? "Sent" : "Queued", tone: delivery, agentId: null };
   const schedule = taskSchedule(o, w, now);
-  if (schedule.ready) return { text: "Ready to send", tone: "ready", agentId: null };
-  const on = o.status === "waiting" ? waitingOn(o, w, agents, o.enable_follow_up && o.trigger ? schedule.label : dueLabel(o, w, now)) : null;
-  return on ?? { text: schedule.label, tone: "scheduled", agentId: null };
-}
-
-/** The agent a waiting task may wait on: the one recorded on it (workingAgentId), unless that is the main agent keeping it. */
-export const waitedAgent = (o: Pick<Obligation, "status" | "workingAgentId">, mainAgentId: string) =>
-  o.status === "waiting" && o.workingAgentId && o.workingAgentId !== mainAgentId ? o.workingAgentId : null;
-
-/**
- * What a waiting task waits on (a-waiting-task-names-its-blocker), derived from what it already stores, never from a
- * field the agent fills in. The agent recorded on it is named only while it runs ("Waiting on Copy review · working"),
- * then what moves it (`moves`: "After #232 merges", "Re-check Dec 9", a check-back time). An idle, closed, archived or
- * unlisted agent is not what it waits on (workingAgentId stays after an agent finishes): null, and the line is `moves`
- * alone, as before. The one wording for the task row, the Task sheet and the live line.
- */
-export function waitingOn(o: Obligation, w: Pick<Workspace, "mainAgentId">, agents: TaskAgents, moves: string | null): TaskStatus | null {
-  const id = waitedAgent(o, w.mainAgentId);
-  const live = id ? agents[id] : undefined;
-  if (!id || live?.state !== "working") return null;
-  const who = `Waiting on ${name(live)} · ${PRESENCE.working.word}`;
-  return { text: moves ? `${who} · ${moves[0].toLowerCase()}${moves.slice(1)}` : who, tone: "working", agentId: id, link: PRESENCE.working.link };
+  return schedule.ready ? { text: "Ready to send", tone: "ready", agentId: null } : { text: schedule.label, tone: "scheduled", agentId: null };
 }
 
 /**

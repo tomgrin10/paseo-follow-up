@@ -1,6 +1,8 @@
-import { testStore, rm, tempDir } from "./support/store-temp-dir";
+import { testStore, rm } from "./support/store-temp-dir";
 import test from "node:test";
 import assert from "node:assert/strict";
+import { mkdtemp } from "node:fs/promises";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Engine } from "../server/engine";
 import { PaseoGateway, type Agent, type Daemon, type withDaemon } from "../server/daemon";
@@ -43,7 +45,7 @@ function timelines() {
 
 /** 140 followed workspaces, one main agent each; `live` agents are loaded (their histories are read), the rest closed. */
 async function setup(t: { after: (fn: () => Promise<void>) => void }, live: number[]) {
-  const dir = await tempDir(t, "follow-nudge-");
+  const dir = await mkdtemp(join(tmpdir(), "follow-nudge-")); t.after(() => rm(dir, { recursive: true, force: true }));
   let now = clock;
   const agents: Agent[] = Array.from({ length: N }, (_, i) => ({ id: `a${i}`, workspaceId: `w${i}`, provider: "claude", cwd: "/fixture", createdAt: "2026-01-01T00:00:00Z", status: live.includes(i) ? "idle" : "closed", ...(live.includes(i) ? { activeTurn: null } : {}), labels: {}, lastUserMessageAt: new Date(clock).toISOString(), pendingPermissions: [] }) as unknown as Agent);
   const tl = timelines();

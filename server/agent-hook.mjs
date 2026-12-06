@@ -1,12 +1,12 @@
 #!/usr/bin/env node
-import { readFile, writeFile, mkdir, rename, stat, appendFile } from "node:fs/promises";
+import { readFile, writeFile, mkdir, rename, stat } from "node:fs/promises";
 import { execFile } from "node:child_process";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { createHash, randomUUID } from "node:crypto";
 // One place for Follow-up's words and the one turn-end decision (shared/agent-text.mjs, shared/turn-checks.mjs).
 // scripts/build.mjs inlines both into hook-source.ts, so the copy in the data directory still imports nothing else.
-import { featuresOff, named, detachedNotice, quietInstruction, stopReason, nudgeReason, syncBookkeeping, syncCall, checksLine, pollNudge, workspaceText, demotedNotice, needsYouInstruction, actionInstruction, overseerInstruction, waitInstruction, backgroundWorkInstruction, runLineChange } from "../shared/agent-text.mjs";
+import { named, detachedNotice, quietInstruction, stopReason, nudgeReason, syncBookkeeping, syncCall, checksLine, pollNudge, workspaceText, demotedNotice, needsYouInstruction, actionInstruction, overseerInstruction, waitInstruction, backgroundWorkInstruction, runLineChange } from "../shared/agent-text.mjs";
 import { isAskInput, pickNudges, turnEndDecision, dueBlock, bookkeepingTurn, treeFingerprint, runStat, TREE_GIT_TIMEOUT_MS } from "../shared/turn-checks.mjs";
 import { ProgressLog, progressLines, reduceProgressRun } from "../shared/progress-run.mjs";
 
@@ -128,8 +128,8 @@ const say = text => named(text, native);
  * The tracked workspace's instructions (shared/agent-text.mjs workspaceText), with the bridge in this data directory.
  * The worker builds the same text for a provider without the hook (server/session-prompt.ts).
  */
-export function workspaceInstructions({ contributor = false, workflow, native: isNative = native, clientEntry, dir = directory, off = [] }) {
-  return workspaceText({ contributor, workflow, native: isNative, clientEntry, bridge: join(dir, "mcp.mjs"), off });
+export function workspaceInstructions({ contributor = false, workflow, native: isNative = native, clientEntry, dir = directory }) {
+  return workspaceText({ contributor, workflow, native: isNative, clientEntry, bridge: join(dir, "mcp.mjs") });
 }
 
 /** With native tools there's no MCP initialize reply, so the role text it carried comes from the hook instead. */
@@ -156,16 +156,14 @@ function waitExtras() {
  * changed here. A root agent is one launched with FOLLOW_UP_BRIEF (a tracked main, or a root agent outside any tracked
  * workspace); a turn whose start the hook never saw (no UserPromptSubmit) is not nudged.
  */
-export function stopDecision({ workspace, contributor, root, brief, agentId, turn, synced, called, settled = null, due, receipt, now, askedRun = false, bookkeeping = false }) {
+export function stopDecision({ workspace, contributor, root, brief, agentId, turn, synced, called, due, receipt, now, askedRun = false, bookkeeping = false }) {
   const startedAt = turn?.startedAt ?? 0;
   return turnEndDecision({
     trigger: "hook", role: workspace ? (contributor ? "contributor" : "main") : null, root: root && !!startedAt && !turn?.stopped,
     nudgeOn: brief?.enable_inbox === true && brief?.enable_brief_nudge === true && !(Array.isArray(brief.pending) && brief.pending.includes(agentId)),
     changed: true, synced: !!(turn && workspace && synced?.workspaceId === workspace.id && synced.at >= Math.max(startedAt, turn.dirtyAt ?? 0)),
     // An open outside ask from this agent counts as asked on every turn (one-decision-one-card), read from the file.
-    // Invariant 203: a turn that settled its batch (acknowledge_batch completed or blocked) already told the developer
-    // what happened, so it draws no needs_you nudge either: no forced continuation after a repair that reported back.
-    needsYouCalled: !!(called && called.at >= startedAt) || !!(settled && settled.at >= startedAt), askedElsewhere: !!(turn?.askedAt && turn.askedAt >= startedAt) || askedRun, bookkeeping,
+    needsYouCalled: !!(called && called.at >= startedAt), askedElsewhere: !!(turn?.askedAt && turn.askedAt >= startedAt) || askedRun, bookkeeping,
     due, receipt, now,
   });
 }
@@ -253,9 +251,7 @@ async function main() {
     if (event.hook_event_name === "SessionStart") { const extras = await waitExtras(); if (extras.length) process.stdout.write(JSON.stringify({ hookSpecificOutput: { hookEventName: "SessionStart", additionalContext: extras.join("\n\n") } }) + "\n"); }
     return;
   }
-  // Display switches that take a feature from agents (brief.json; unreadable: none off, invariant 7).
-  const off = featuresOff(brief ?? (workspace ? await json(join(directory, "brief.json")).catch(() => null) : null));
-  const context = () => workspaceInstructions({ contributor, workflow, clientEntry: lease.clientEntry, off });
+  const context = () => workspaceInstructions({ contributor, workflow, clientEntry: lease.clientEntry });
   // Paseo 0.17: the workspace text is in the system prompt (part "workspace"), and hook-state/prompt-<agent>.json records
   // which. Left out while it is still that text; a changed one (a role or workflow change, an enrollment) is said once,
   // here or in the next Follow-up tool result, whichever comes first, and recorded (server/session-prompt.ts).
@@ -335,7 +331,6 @@ async function main() {
   if (event.stop_hook_active || turn?.stopped || event.background_tasks?.length) return;
   const synced = await json(join(directory, "hook-state", `sync-${agentId}.json`)).catch(() => null);
   const called = await json(join(directory, "hook-state", `needs-you-${agentId}.json`)).catch(() => null);
-  const settled = await json(join(directory, "hook-state", `settled-${agentId}.json`)).catch(() => null);
   // due-by-fact: the receipt is the workspace's, so the main agent and the task's worker share the cap.
   const receiptPath = workspace && /^[\w-]+$/.test(workspace.id) ? join(directory, "hook-state", `task-nudges-${workspace.id}.json`) : null;
   // The outside run: this agent's open ask counts as asked; a turn that moved only the run's file is bookkeeping.
@@ -348,30 +343,15 @@ async function main() {
       bookkeeping = bookkeepingTurn(turn.print, { run: after, tree: await treePrint(event.cwd) }, !!(turn.followAt && turn.followAt >= (turn.startedAt ?? 0)));
     }
   }
-  const decision = stopDecision({ workspace, contributor, root: !!provider, brief, agentId, turn, synced, called, settled, due: receiptPath ? due : [], receipt: receiptPath && due.length ? await json(receiptPath).catch(() => ({})) : {}, now: Date.now(), askedRun, bookkeeping });
+  const decision = stopDecision({ workspace, contributor, root: !!provider, brief, agentId, turn, synced, called, due: receiptPath ? due : [], receipt: receiptPath && due.length ? await json(receiptPath).catch(() => ({})) : {}, now: Date.now(), askedRun, bookkeeping });
   if (!decision.any) return;
   if (decision.receipt) await save(receiptPath, decision.receipt).catch(() => undefined);
   await save(path, { ...turn, startedAt: turn?.startedAt ?? Date.now(), stopped: true, ...(decision.nudge ? { nudgedAt: Date.now() } : {}) });
   // The reply this Stop interrupts is the agent's real answer; what it says after the bookkeeping continuation answers
   // Follow-up. The inbox reports this one as the Finished reason (server/inbox-classifier.ts finishedReply).
   if (typeof event.last_assistant_message === "string" && event.last_assistant_message.trim()) await save(join(directory, "hook-state", `bookkeeping-${agentId}.json`), { at: Date.now(), reply: event.last_assistant_message.slice(0, 4000) }).catch(() => undefined);
-  const reasons = [detached ? detachedNotice : null, decision.due.length ? dueBlock(decision.due, native) : null, decision.sync ? `${stopReason} ${syncBookkeeping} ${say(syncCall)}` : null, decision.nudge ? say(nudgeReason) : null].filter(Boolean);
-  // Invariant 203: this continuation is a model call Follow-up causes in the agent's turn (the developer's own turns too),
-  // so it is one row of the usage record. Its tokens are inside the agent's turn; the row counts it and sizes the ask.
-  const usageRow = { v: 1, at: new Date().toISOString(), kind: "agent-turn", name: "stop-hook", trigger: "background", provider: "claude", model: "", workspaceId: workspace?.id ?? null, ok: true, reason: null, inputTokens: null, cachedInputTokens: null, outputTokens: null, costUsd: null, durationMs: 0, promptChars: reasons.join("\n\n").length };
-  await appendFile(join(directory, "usage.jsonl"), JSON.stringify(usageRow) + "\n").catch(() => undefined);
-  process.stdout.write(JSON.stringify(stopOutput(env("PROVIDER"), event, reasons.join("\n\n"))) + "\n");
-}
-/**
- * Invariant 246, a-turn-end-reminder-is-never-an-error: how the Stop hook keeps a turn going. Claude Code shows any
- * `decision: "block"` to the user as "Stop hook error occurred", while Stop's `additionalContext` continues the turn
- * with the same words and shows nothing (proven on Claude Code 2.1.323). Codex's Stop hook can only block, and its
- * continuation is a hidden hook prompt Paseo doesn't draw. Codex is told by its provider or by the `turn_id` its Stop
- * input carries (Claude Code's has none), so a Codex-based provider never gets a field it would ignore.
- */
-export function stopOutput(provider, event, text) {
-  const codex = provider === "codex" || typeof event?.turn_id === "string";
-  return codex ? { decision: "block", reason: text } : { hookSpecificOutput: { hookEventName: "Stop", additionalContext: text } };
+  const reasons = [detached ? detachedNotice : null, decision.due.length ? dueBlock(decision.due, native) : null, decision.sync ? (inPrompt.has("workspace") ? `${stopReason} ${syncBookkeeping} ${say(syncCall)}` : `${stopReason} ${syncBookkeeping}\n\n` + context()) : null, decision.nudge ? say(nudgeReason) : null].filter(Boolean);
+  process.stdout.write(JSON.stringify({ decision: "block", reason: reasons.join("\n\n") }) + "\n");
 }
 // Tests import shouldNudge without running the hook; the worker imports workspaceInstructions the same way.
 if (env("HOOK_IMPORT") !== "1" && !globalThis.followUpHookLibrary) main().catch(() => {});

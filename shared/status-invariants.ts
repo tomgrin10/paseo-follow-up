@@ -1,36 +1,30 @@
 import { boundHistory } from "./history";
-import { finishedBatch, finishedPrAction, finishedTask } from "./finished";
+import { finishedBatch, finishedPrAction } from "./finished";
 import { recoveryBatch } from "./follow-up";
 import { oneReading } from "./status";
 import type { Actor } from "./actor";
 import { ANY_HOOK_TEXT_PREFIXES } from "./message-sender";
 import { BATCH_PREFIXES, RECOVERY_TITLES } from "./legacy";
-import { applyEntryPatch, diffEntry, listEntrySchema, type ListWorkspace as Workspace } from "./list";
-import { z } from "zod";
-import { decodeLastKnown, encodeLastKnown } from "./last-known";
+import type { ListWorkspace as Workspace } from "./list";
 import { answerMessage, awaitingSend, duplicateOpenQuestions, findTaskCover, isOpen, isOther, TASK_DONE, taskCardsFor, taskNeed, parseAnswerMessage, parseAnswersMessage } from "./questions";
-import { askExpired, briefAnswer, briefAnswers, briefAsks, briefStep, pickBrief, quietDone, reviewersBriefPr, shouldReopen, type Brief } from "./brief";
+import { briefAnswer, briefAnswers, briefAsks, briefStep, reviewersBriefPr, shouldReopen, type Brief } from "./brief";
 import { workspaceHeadline, sayNew, repeatsRow, flagHeadline, HEADLINE_WORD, FYI_KEYS, isAsk } from "./headline";
-import { endedPrs, finishOutlived, flagFate, newEntry, prEndEvent, REASONS, reduce, type InboxRow } from "./inbox";
+import { finishOutlived, flagFate, newEntry, prEndEvent, REASONS, reduce, type InboxRow } from "./inbox";
 import { blockedOnDeveloper, completionCheck, liveWorkingTask, summary } from "./model";
-import { isDismissedNeed, liveLine, needsYou, reviewersAskStands, type NeedItem } from "./attention";
-import { alertLive, alertNeedKey } from "./alerts";
+import { liveLine, needsYou, reviewersAskStands, type NeedItem } from "./attention";
 import { HOME_GROUPS, homeCounts, prChip, trackedGroup, type HomeModel } from "./home";
-import { INDEX_SPLIT, indexDefaultFraction, navBack, navGo, needsEntries, sectionSummary } from "./view-r";
-import { sideWidth } from "./split";
-import { finishedPr } from "./finished";
 import { freshPriorities, type Priority } from "./priorities";
-import { agentCard, automaticHold, batchView, finishLine, holdSuperseded } from "./status";
-import { conditionId, isCapped, mainWait, NO_PROGRESS_CAP, personHeld, personPart, sendDecision, stuckRepair, taskGone } from "./send-decision";
+import { agentCard, automaticHold, batchView, holdSuperseded } from "./status";
+import { conditionId, isCapped, mainWait, NO_PROGRESS_CAP, personHeld, personPart, sendDecision, stuckRepair } from "./send-decision";
 import { messageStrip, obligationDelivery, repairRows } from "./task-rows";
 import { followUpObligations } from "./follow-up";
-import { PRESENCE, claimsWorking, taskStatus, waitedAgent } from "./task-status";
+import { PRESENCE, claimsWorking, taskStatus } from "./task-status";
 import { cadence, movingReason, OBSERVATION_FRESH_MS, POLL_IDLE_MS, RUNNING_POLL_MS, TICK_MS } from "./poll";
 import { staleUpdatePhase, type UpdatePhase } from "./updates";
 import { foldedAsk, needsYouBlock, onceViolation } from "./needs-block";
 import { compactPrStatus, prLink, prPresentation } from "./presentation";
 import { checksState } from "./pr-status";
-import { agentMerges, whoMerges } from "./pr-workflow";
+import { agentMerges } from "./pr-workflow";
 import { mergeScope } from "./merge-click";
 import { reviewersScope } from "./reviewers-click";
 import { GONE_REASON } from "./queue";
@@ -38,12 +32,6 @@ import { taskSchedule } from "./task-trigger";
 import { taskDue } from "./task-due";
 import { taskViewRows } from "./task-view";
 import { askRefusal } from "./reopen";
-import { ISSUES, cardRemoval, withPendingIssues, withPendingRemovals } from "./optimistic-removals";
-import { emptyDraft, patchDraft, questionDraftKey, readDraft, seedDraft } from "./question-draft";
-import { fieldNotes, workspaceText } from "./agent-text.mjs";
-import { spinAngle, spinStart } from "./spin";
-import { questionText } from "./questions";
-import { estFormHeight, footPin, pinnedHeight, PIN_SHARE, questionLayout } from "./question-layout";
 export { reopenViolations } from "./reopen";
 
 /**
@@ -56,141 +44,7 @@ export type Invariant = { id: string; why: string; check(w: Workspace, now: numb
 const inFlight = (w: Workspace) => w.batches.some(b => ["sending", "sent"].includes(b.state));
 const lines = (w: Workspace, now: number) => [liveLine(w, now).text, agentCard(w, now)?.line ?? "", batchView(w, now)?.line ?? "", ...needsYou(w, now).flatMap(i => [i.title, "blocker" in i ? i.blocker ?? "" : ""])];
 
-const keptList = z.array(listEntrySchema);
-
 export const INVARIANTS: Invariant[] = [
-  {
-    id: "the-index-is-on-the-right-and-resizable",
-    why: "2026-12-05, the developer, on the new view in a tab: its column of Needs you, Agents, PRs, Spec and linked and Tasks sat on the left, so it read as Paseo's sidebar and then a second sidebar, and its width was fixed. The index is the right side of a ResizableSplit, its share kept per device inside INDEX_SPLIT's bounds.",
-    check() {
-      for (const total of [900, 1100, 1440, 2200]) {
-        const side = sideWidth(indexDefaultFraction(total), total, INDEX_SPLIT.minSide, INDEX_SPLIT.minMain);
-        if (side < INDEX_SPLIT.minSide || total - side < INDEX_SPLIT.minMain) return `at ${total} px the index is ${side} px and the reader ${total - side} px`;
-      }
-      return null;
-    },
-  },
-  {
-    id: "one-back-follows-history",
-    why: "2026-12-05, the developer: one plain Back that follows history like any back button (a card, then the question that opened it, then the overview), never a second 'Back to Q1' line or a bar naming where it goes; Esc and ← are the same Back, and walking between rows adds no step.",
-    check(w, now) {
-      const same = (a: string, b: string) => a === b;
-      const rows = needsYou(w, now).map(n => n.key);
-      // Walking every ask leaves no step; pressing each then going back retraces them in reverse, then the start.
-      let h: string[] = [];
-      for (let i = 1; i < rows.length; i++) h = navGo(h, rows[i - 1]!, rows[i]!, "step", same);
-      if (h.length) return `walking ${rows.length} asks left ${h.length} history steps`;
-      let at = "overview";
-      for (const r of rows) { h = navGo(h, at, r, "press", same); at = r; }
-      for (const want of [...rows.slice(0, -1)].reverse()) { const b = navBack(h, "overview"); if (b.to !== want) return `Back went to ${b.to}, not ${want}`; h = b.hist; }
-      if (rows.length && navBack(h, "overview").to !== "overview") return "Back with nothing left didn't reach the overview";
-      return null;
-    },
-  },
-  {
-    id: "only-unsettled-by-default",
-    why: "2026-12-05, the developer: the tab read 'Pull requests 531' and '531 subagents': every PR ever tracked, and every subagent Paseo had closed but never archived. A list shows what isn't settled (open PRs, open tasks, unsettled agents, live links) and 'Show all N' for the rest; every count is the unsettled one.",
-    check(w, now) {
-      const prs = sectionSummary("prs", w as never, now, { rows: [], needs: [], cards: [], links: 0, permissions: 0, brief: null });
-      const open = w.prs.filter(p => !finishedPr(p)).length;
-      if (prs.count !== open) return `the PRs count says ${prs.count} with ${open} open`;
-      if (open < w.prs.length && prs.all !== w.prs.length) return `Show all says ${prs.all} of ${w.prs.length} PRs`;
-      const tasks = followUpObligations(w);
-      const t = sectionSummary("tasks", w as never, now, { rows: [], needs: [], cards: [], links: 0, permissions: 0, brief: null, tasks });
-      if (t.count !== tasks.filter(o => !finishedTask(o)).length) return `the Tasks count says ${t.count}`;
-      return null;
-    },
-  },
-  {
-    id: "one-question-block",
-    why: "2026-12-02, the developer: \"The artifact link is also in the question and in the 'attachment'\". The question block shows a link its text names by the link's title and never again below it; every other link stays below, none is lost.",
-    check(w) {
-      for (const q of w.questions) {
-        const links = q.links ?? [];
-        const { text, below } = questionText(q.question, links);
-        for (const l of links) {
-          const inText = !!l.url && q.question.includes(l.url);
-          if (inText && below.includes(l)) return `${q.id}: ${l.url} is in its text and repeated below`;
-          if (!inText && !below.includes(l)) return `${q.id}: a link its text doesn't name is gone`;
-          if (inText && !text.includes(l.url!)) return `${q.id}: ${l.url} left its text`;
-        }
-      }
-      return null;
-    },
-  },
-  {
-    id: "a-client-restart-never-blanks-follow-up",
-    why: "2026-12-03, the developer: \"when switching workspaces sometimes it turns off follow-up for a few seconds\". Paseo 0.19's web app restarts every plugin client on a popstate navigation (Back, Workspace Switcher's fallback), and the new client's stores started empty, so the header button, pill, badge, Home and the view vanished until the worker's feeds answered. Each store keeps its last state in sessionStorage when the client stops (shared/last-known.ts) and the next client draws it on its first frame (scripts/screenshots.mjs --only restart).",
-    check(w, now) {
-      try {
-        // The entry with at most one PR: what is checked is the record's round trip, and a check stays linear in its
-        // workspace (a-check-costs-linear-in-its-workspace: stringifying every PR read each one's parent once more).
-        const entry = { ...w, prs: w.prs.slice(0, 1) };
-        const text = encodeLastKnown([entry], now);
-        if (!text) return null; // too large to keep: the store keeps nothing and draws as before
-        const back = decodeLastKnown(text, keptList, now + 1_000);
-        if (!back || back.length !== 1 || back[0]!.id !== w.id || back[0]!.title !== entry.title || back[0]!.archived !== entry.archived) return `${w.id}'s kept list entry doesn't come back`;
-        return null;
-      } catch (e) { return `keeping ${w.id} threw ${String(e).slice(0, 60)}`; }
-    },
-  },
-  {
-    id: "spinners-turn-in-step",
-    why: "2026-12-02, the developer: the \"working\" spinners are \"at different times for each workspace\": each web spinner's CSS spin started when its row mounted. Every spinner runs from one origin (shared/spin.ts), so two spinners mounted at different times show the same angle at the same moment (scripts/screenshots.mjs --only spinner-phase).",
-    check(w, now) {
-      // The workspace's own times stand in for two mounts: when it was last updated and now.
-      const mounts = [Date.parse(w.updatedAt) || 0, now, now - 375];
-      const angles = mounts.map(m => spinAngle(spinStart(m), now, 750));
-      return angles.every(a => Math.abs(a - angles[0]) < 1e-9) ? null : `spinners mounted at ${mounts.join(", ")} show ${angles.map(a => a.toFixed(1)).join("°, ")}°`;
-    },
-  },
-  {
-    id: "an-answer-in-progress-is-never-lost",
-    why: "2026-12-02, the developer: \"when I'm writing an answer, or choosing one, and the question disappears from chat for some reason and then comes back, or from the view, it doesn't save the answer\". The view's form reset its kept draft to the server's copy on every mount, its note was component state, and the chat's card kept its own stores. One draft per question (client/question-draft.ts), keyed by workspace and question, read by every surface and kept on the device until Send.",
-    check(w, now) {
-      const keys = new Set(w.questions.map(q => questionDraftKey(w.id, q.id)));
-      if (keys.size !== new Set(w.questions.map(q => q.id)).size) return "two questions share one draft key";
-      const q = w.questions.find(isOpen);
-      if (!q) return null;
-      const d = patchDraft(undefined, { choice: q.options[0]?.letter ?? "other", words: "a note", noteOpen: true }, now);
-      const back = readDraft(JSON.parse(JSON.stringify(d)));
-      if (!back || back.choice !== d.choice || back.words !== d.words || back.noteOpen !== d.noteOpen || back.at !== d.at) return `${q.id}'s draft doesn't survive the device's copy`;
-      if (!emptyDraft(seedDraft(null) && { ...seedDraft(null), noteOpen: false })) return "an untouched question seeds a draft that holds something";
-      return null;
-    },
-  },
-  {
-    id: "every-remove-is-instant",
-    why: "2026-12-02, the developer: \"when removing custom panels, it takes a couple seconds instead of being instant\". A card's Remove and the Needs-you x waited for the request and the next push. Every surface reads the client's removals in flight (withPendingRemovals): whatever is removed is gone from the overlaid workspace at once, and nothing else changes. Amended the same day: Undo, and Home's \"Nobody's on it\" rows, waited the same way; an Undo puts the item back where it stood at once, from a copy that no longer has it.",
-    check(w, now) {
-      if (withPendingRemovals(w, {}, now) !== w) return "an empty overlay must keep the workspace object";
-      // One card and one question, with no Needs-you pass, so the check stays linear (a-check-costs-linear-in-its-workspace);
-      // every other item kind is compared with server/dismiss.ts in tests/instant-remove.test.ts.
-      const c = w.shownCards?.[0];
-      if (c) {
-        const out = withPendingRemovals(w, { [`${w.id}/${cardRemoval(c.id)}`]: { at: now } }, now);
-        if (out.shownCards?.some(x => x.id === c.id)) return `card ${c.id} still shows after its Remove`;
-        if ((out.shownCards?.length ?? 0) !== (w.shownCards?.length ?? 0) - 1) return `removing card ${c.id} changed other cards`;
-        const back = withPendingRemovals(out, { [`${w.id}/${cardRemoval(c.id)}`]: { at: now, restore: { card: c, index: 0 } } }, now);
-        if (back.shownCards?.map(x => x.id).join() !== w.shownCards?.map(x => x.id).join()) return `card ${c.id} isn't back in its place after its Undo`;
-      }
-      const q = w.questions.find(isOpen);
-      if (q) {
-        const out = withPendingRemovals(w, { [`${w.id}/question:${q.id}`]: { at: now } }, now);
-        const after = out.questions.find(x => x.id === q.id);
-        if (!after?.closed || !(after.closed as { dismissed?: boolean }).dismissed) return `${q.id} still open after its x`;
-        if (out.questions.filter(isOpen).length !== w.questions.filter(isOpen).length - 1) return `dismissing ${q.id} changed other questions`;
-        const back = withPendingRemovals(out, { [`${w.id}/question:${q.id}`]: { at: now, restore: {} } }, now);
-        if (back.questions.filter(isOpen).length !== w.questions.filter(isOpen).length) return `${q.id} isn't open again after its Undo`;
-      }
-      // "Nobody's on it" rows have no workspace: the same entries under ISSUES, on a two-row queue.
-      const queue = { needs: [{ key: `${w.id}-a` }, { key: `${w.id}-b` }] };
-      const gone = withPendingIssues(queue, { [`${ISSUES}/${w.id}-a`]: { at: now } });
-      if (gone.needs.map(n => n.key).join() !== `${w.id}-b`) return "a removed Nobody's-on-it row still shows";
-      if (withPendingIssues(gone, { [`${ISSUES}/${w.id}-a`]: { at: now, restore: { need: queue.needs[0], index: 0 } } }).needs.map(n => n.key).join() !== queue.needs.map(n => n.key).join()) return "a Nobody's-on-it row isn't back in its place after its Undo";
-      return null;
-    },
-  },
   {
     id: "checks-say-what-they-are-doing",
     why: "2026-11-27: the panel's agent line read \"Waiting on CI for #9602\", an upstream fork PR whose required checks never start. checksPending (a required check missing or running) is the merge gate; display read it as running. One helper (checksState) says what the checks are doing, and a required check that hasn't reported, with nothing running, is never \"running\".",
@@ -242,35 +96,6 @@ export const INVARIANTS: Invariant[] = [
     },
   },
   {
-    id: "a-person-part-leaves-with-its-task",
-    why: "2026-12-04 (2.7.0-beta.2): a main agent acknowledged two conflict repairs with waitingOn set. Hours after the conflicts were fixed and both PRs were mergeable, Needs you still showed \"Part of #N waits on a person\" for each: the part only checked that the PR was open. Once its task's condition is gone (whatever tasksFor no longer yields) the part leaves; while GitHub's answer is unknown it stays.",
-    check(w, now) {
-      for (const i of needsYou(w, now)) {
-        if (i.kind !== "person" || !i.part) continue;
-        const t = w.batches.flatMap(b => b.tasks).find(t => t.key === i.taskKey);
-        if (t && taskGone(w, t)) return `${i.taskKey}: GitHub no longer shows the task, but Needs you still says part of it waits on a person`;
-      }
-      return null;
-    },
-  },
-  {
-    id: "another-plugin-s-ask-is-one-needs-you-row",
-    why: "2026-12-05, the attention-inbox proposal: five plugins flagged what needs a person five ways (a pill on every composer, a chat card, a list row, a red dot, a toast). Each live item another plugin sends about a tracked workspace is exactly one Needs-you item there, an expired one none, and its button only ever calls the plugin that sent it.",
-    check(w, now) {
-      const items = needsYou(w, now).filter(i => i.kind === "alert");
-      for (const a of w.alerts ?? []) {
-        const key = alertNeedKey(a);
-        const shown = items.filter(i => i.key === key).length;
-        const dismissed = isDismissedNeed(w, key, `${key}|${a.title}|${a.severity}`);
-        if (a.action && a.action.plugin !== a.source) return `${key}: its button calls ${a.action.plugin}, not the plugin that sent it`;
-        if (!w.enable_tracking || w.archived) continue;
-        if (!alertLive(a, now) && shown) return `${key}: expired at ${a.expiresAt} but still in Needs you`;
-        if (alertLive(a, now) && !dismissed && shown !== 1) return `${key}: live, shown ${shown} times in Needs you`;
-      }
-      return null;
-    },
-  },
-  {
     id: "a-pr-summary-says-the-worst",
     why: "2026-11-22: a 126-PR workspace with four PRs failing checks read \"#1001+125 ✓\" on Home (the chip took the first open PR's state) and \"Checks are running\" in the panel header (running outranked failing). A line or chip that sums up a workspace's PRs says the worst of its open PRs, and the chip counts failing PRs as the live line does.",
     check(w, now) {
@@ -302,23 +127,6 @@ export const INVARIANTS: Invariant[] = [
       const listed = new Set(needsYou(w, now).map(i => i.key));
       const lost = w.enable_tracking && !w.archived ? (w.questions ?? []).filter(q => awaitingSend(q) && !listed.has(`answer:${q.id}`)) : [];
       return lost.length ? `${lost.map(q => q.id).join(", ")} ${lost.length === 1 ? "is" : "are"} waiting to be sent but not in Needs you` : null;
-    },
-  },
-  {
-    id: "a-waiting-task-names-its-blocker",
-    why: "A waiting task read \"Re-check Dec 9\" while another agent was running the work it waited on. Its line is derived from what it stores (shared/task-status.ts waitingOn): the agent recorded on it, named only while it runs (workingAgentId stays after an agent finishes, and a finished agent isn't a blocker), then its PRs and stage or its re-check date; never a field the agent fills in.",
-    check(w, now) {
-      const agents = w.taskAgents ?? {};
-      for (const o of followUpObligations(w)) {
-        if (o.status !== "waiting") continue;
-        const s = taskStatus(o, w, agents, now);
-        const id = waitedAgent(o, w.mainAgentId);
-        const running = !!id && agents[id]?.state === "working";
-        if (["queued", "sent", "ready"].includes(s.tone)) continue;
-        if (running && !s.text.startsWith("Waiting on ")) return `waiting task ${o.id} reads "${s.text}" without the running agent it waits on`;
-        if (!running && s.text.startsWith("Waiting on ")) return `waiting task ${o.id} names an agent that isn't running: "${s.text}"`;
-      }
-      return null;
     },
   },
   {
@@ -485,17 +293,6 @@ export const INVARIANTS: Invariant[] = [
     },
   },
   {
-    id: "a-settled-done-check-is-not-queued-again",
-    why: "A check that settled without a declaration waits for the developer to ask again or the completion condition to change.",
-    check(w) {
-      const settled = w.batches.find(b => b.id === w.doneCheckResult?.batchId);
-      if (!settled) return null;
-      const checked = new Set(settled.tasks.map(conditionId));
-      return w.batches.some(b => b.state === "pending" && completionCheck(b) && b.tasks.some(t => checked.has(conditionId(t))))
-        ? "A completed Done check still has a matching check queued" : null;
-    },
-  },
-  {
     id: "done-check-waits-on-you", why: "the Done check never auto-sends, so it must show as yours to send, never as Sending",
     check: (w, now) => {
       const check = w.batches.find(b => b.state === "pending" && completionCheck(b));
@@ -547,31 +344,6 @@ export const INVARIANTS: Invariant[] = [
       const at = new Date(now).toISOString();
       const flagged = w.prs.filter(agentMerges).filter(p => { const ev = prEndEvent(p); return ev?.merged && reduce(newEntry("agent"), ev, at).needs; });
       return flagged.length ? flagged.map(p => `#${p.number} merged by its agent flags the developer`).join(", ") : null;
-    },
-  },
-  {
-    id: "agent-text-has-one-home",
-    why: "2026-12-02: Follow-up's 22 agent tools were 20.4 KB of every agent request, update_obligation alone 4.5 KB, beside a system-prompt block that repeated the same rules. A rule that matters only once a field is set (a task's trigger, a stakeholder reply) is said in the reply of the call that sets it, never in the session text.",
-    check(w) {
-      const o = w.obligations.find(o => o.trigger || o.communication);
-      if (!o) return null;
-      const notes = fieldNotes(o);
-      if (notes.length !== Number(!!o.trigger) + Number(!!o.communication)) return `task ${o.id}'s reply would not say its field rules`;
-      const text = workspaceText({ workflow: undefined, native: true, clientEntry: "x", bridge: "y" });
-      return notes.some(n => text.includes(n)) ? "a field's rules are in the session text too" : null;
-    },
-  },
-  {
-    id: "a-pr-you-cant-merge-never-asks-you",
-    why: "2026-12-02: Needs you showed \"#N is ready to merge\" with a Merge button for PRs on a registry repository only its maintainers can merge. A PR whose repository gives the developer less than WRITE waits on its maintainers: no merge or reviewers ask, and its merge flags nobody.",
-    check(w, now) {
-      const theirs = w.prs.filter(p => whoMerges(p) === "maintainers");
-      if (!theirs.length) return null;
-      const keys = new Set(theirs.map(p => p.key));
-      const asked = needsYou(w, now).filter(i => (i.kind === "merge" || i.kind === "reviewers") && keys.has(i.prKey)).map(i => i.title);
-      const at = new Date(now).toISOString();
-      const flagged = theirs.filter(p => { const ev = prEndEvent(p); return ev?.merged && reduce(newEntry("agent"), ev, at).needs; }).map(p => `#${p.number} merged by its maintainers flags the developer`);
-      return [...asked, ...flagged].join(", ") || null;
     },
   },
   {
@@ -681,36 +453,6 @@ export const INVARIANTS: Invariant[] = [
     },
   },
   {
-    id: "a-done-card-is-never-answered",
-    why: "2026-12-04, the side-panel prototype's small workspace: a turn ended with needs_you kind=done, the developer sent the next task, and the chat redrew the done card as a full card reading \"You replied · Answered\". A message leaves a done brief as it was (briefStep), and the card draws a done brief as the one muted Nothing needed line in every state (quietDone), including versions stored before.",
-    check(_w, now) {
-      const at = new Date(now).toISOString();
-      const open = briefStep(null, { type: "create", id: "brief:done", turnId: "t1", content: pickBrief({ agent: { ask: "Nothing needed: the link is fixed.", kind: "done" } }), flagged: false, seq: 1 }, at).brief;
-      if (!open) return "a done needs_you made no brief";
-      const after = briefStep(open, { type: "message", text: "Next task" }, at);
-      if (after.appends.length || after.brief?.state !== "open" || after.brief.outcome) return `a message turned a done brief into ${after.brief?.state} "${after.brief?.outcome}"`;
-      for (const state of ["answered", "superseded", "signed"] as const) if (!quietDone({ ...open, state, outcome: "You replied" } as Brief)) return `a ${state} done brief draws as a closed card`;
-      return null;
-    },
-  },
-  {
-    id: "pr-linked-asks-expire",
-    why: "An agent's Action to merge a PR still read Needs you after the PR merged; then one asked after the merge was dropped at once. A Review or Action whose linked PRs are all known merged or closed, one of them after the ask by GitHub's time, stops asking; an unread or open one keeps it (askExpired).",
-    check(w) {
-      const pr = w.prs[0];
-      if (!pr) return null;
-      const ended = endedPrs([w]);
-      const ask = { state: "open" as const, source: "agent" as const, kind: "action" as const, questionIds: [],
-        links: [{ label: "PR", url: null, path: null, pr: pr.key }], at: "1970-01-02T00:00:00.000Z" };
-      const known = w.enable_tracking && !w.archived && !pr.error && !!pr.snapshot?.complete && (pr.snapshot.state === "MERGED" || pr.snapshot.state === "CLOSED")
-        && Date.parse(pr.snapshot.closedAt ?? "") > Date.parse(ask.at);
-      if (askExpired(ask, ended) !== known) return `#${pr.number}: its linked ask ${known ? "still asks after it ended" : "expired while it may be open"}`;
-      if (askExpired({ ...ask, askedAt: "9999-01-01T00:00:00.000Z" }, ended)) return `#${pr.number}: an ask made after it ended expired`;
-      if (askExpired({ ...ask, kind: "decision" }, ended)) return "a decision expired with its PR";
-      return null;
-    },
-  },
-  {
     id: "an-ask-outranks-a-pr-flag",
     why: "2026-11-29 polish audit (P1-1): Billing retries had an open Q1, but its Home and sidebar row read \"Merged\", the pill \"Merged 34m\", and the popover led with Sign off over the question. A flag that only reports news (a merged or closed PR, a finish) never headlines over an ask: an open question, a decision, an answer not sent, or the agent's own asking brief (askOutranksFlagViolations).",
     check(w, now) {
@@ -746,7 +488,7 @@ export const INVARIANTS: Invariant[] = [
       let chip: ReturnType<typeof prChip> | undefined;
       const chipOf = () => chip === undefined ? chip = prChip(w) : chip;
       for (const i of needsYou(w, now)) {
-        if (i.kind === "question") continue;
+        if (i.kind === "question" || i.kind === "decision") continue;
         const h = workspaceHeadline([i]); if (!h || h.line === HEADLINE_WORD[h.key]) continue;
         // A merge or reviewers line that is the PR's own title is outside text too ("APP-7: Merge the two settings pages"
         // under "Merge #15"): the developer's words, not Follow-up's to reword.
@@ -784,20 +526,8 @@ export const INVARIANTS: Invariant[] = [
           if (q.question !== o.ask!.trim()) return `${q.id} asks "${q.question.slice(0, 60)}" instead of its task's question`;
         }
       }
-      return null;
-    },
-  },
-  {
-    id: "a-task-ask-is-always-answerable",
-    why: "2.7.0-beta.4, the developer: a task blocked with an ask (\"tap Done when it works\") showed in Needs you with only \"Answer in chat\": \"why is this a thing? no way to answer in the plugin?\". Its card was made only where agent tools and the tick ran syncTaskQuestions; a dormant workspace, start-up and Refine tasks never did, and attention drew a bare decision item. Every commit and load now makes the card (server/questions.ts settleTaskAsks, Store.normalize), and that item kind is gone.",
-    check(w) {
-      const questions = w.questions ?? [];
-      for (const o of followUpObligations(w)) {
-        if (!blockedOnDeveloper(o)) continue;
-        if (o.coveredBy ? questions.some(q => q.id === o.coveredBy) : questions.some(q => q.taskId === o.id && q.taskRevision !== null)) continue;
-        return `task ${o.title} asks the developer something with no card to answer it in Follow-up`;
-      }
-      return null;
+      const stray = needsYou(w, now).find(i => i.kind === "decision" && !blockedOnDeveloper(w.obligations.find(o => o.id === i.obligationId) ?? { status: "" }));
+      return stray ? `Needs you asks about task ${stray.title}, which isn't blocked on the developer` : null;
     },
   },
   {
@@ -838,7 +568,8 @@ export const INVARIANTS: Invariant[] = [
         const twin = findTaskCover(o, questions, w.mainAgentId);
         if (twin && isOpen(twin)) return `${own.id} repeats ${twin.id} for task ${o.title}`;
       }
-      return null;
+      const decision = needsYou(w, now).find(i => i.kind === "decision" && w.obligations.find(o => o.id === i.obligationId)?.coveredBy);
+      return decision && decision.kind === "decision" ? `Needs you asks task ${decision.title}'s decision beside the question that covers it` : null;
     },
   },
   {
@@ -925,89 +656,6 @@ export const INVARIANTS: Invariant[] = [
       const owed = rows.find(r => r.kind === "stale" || r.kind === "due");
       const live = liveLine(w, now);
       if (owed && followUpObligations(w).some(o => o.status === "waiting" && live.text === o.title)) return `the live line names a waiting task while ${owed.o.id} is ${owed.kind}`;
-      return null;
-    },
-  },
-  {
-    id: "one-ask-reads-the-same-everywhere",
-    why: "2026-12-03 (AGENTS.md invariant 249): one ask read differently by surface. The new view listed a decision brief and its own question as two rows and counted them twice; a running agent's Working row hid its workspace's approved PR; after Ask again the row read \"No ask stated\" while the Done check was out. Every surface reads one list (needsYouBlock), one row per workspace that asks, and one Done-check line (finishLine).",
-    check(w, now) {
-      const items = needsYou(w, now);
-      // The view's Needs-you rows are the block's: a brief that points at an open question is that question's row.
-      for (const q of items) {
-        if (q.kind !== "question") continue;
-        const brief = { questionIds: [q.questionId], kind: "decision" };
-        const n = needsEntries(items, { permissions: 0, brief, questions: w.questions });
-        if (n.length !== needsYouBlock(items, brief, w.questions).count) return `the view counts ${n.length} Needs-you rows where the block counts ${needsYouBlock(items, brief, w.questions).count}`;
-        if (n.some(e => e.kind === "brief")) return `a brief pointing at ${q.questionId} is its own row beside it`;
-        break;
-      }
-      // A running agent never hiding its workspace's ask is buildHome's (tests/needs-you-rows.test.ts): a Home build per
-      // check would break a-check-costs-linear-in-its-workspace.
-      // A Done check out with the agent has its line, so a finish never reads "No ask stated" meanwhile.
-      const v = batchView(w, now);
-      if (v?.kind === "finish" && v.phase === "sent" && !finishLine(w, now)) return "the Done check is out but has no line";
-      return null;
-    },
-  },
-  {
-    id: "a-moved-workspace-keeps-its-follow-up-state",
-    why: "2026-12-05 (AGENTS.md invariant 267, harness Move between two daemons): Transfer archived the source workspace, its timed task read \"Didn't go out · the workspace was archived\" and the destination started with nothing. A task moved with its workspace is finished here and says where it went: never a send, never Didn't go out, never a due task.",
-    check(w, now) {
-      for (const o of w.obligations) {
-        if (!o.movedTo) continue;
-        if (!finishedTask(o)) return `task ${o.id} moved to ${o.movedTo.host} but still reads as live here`;
-        if (o.trigger?.notSent) return `task ${o.id} moved to ${o.movedTo.host} but reads Didn't go out`;
-        if (taskStatus(o, w, w.taskAgents ?? {}, now).text !== `Moved to ${o.movedTo.host}`) return `task ${o.id}'s row doesn't say where it moved`;
-      }
-      return null;
-    },
-  },
-  {
-    id: "a-change-sends-only-what-changed",
-    why: "2026-12-05 (AGENTS.md invariant 253, issue #503): one task changed in a busy workspace resent its whole list entry (its settled history, every merged PR's title) to every client on every change, megabytes on a slow phone link. A client that asks for patches gets the items that moved; applying the patch to the entry it holds must give exactly the new entry, or a feed would draw something other than what the worker holds.",
-    check(whole) {
-      // A bounded sample of the entry (a few items of each list), so the check costs the same for any workspace
-      // (a-check-costs-linear-in-its-workspace); the diff works item by item, so a sample exercises the same paths.
-      const w: Workspace = { ...whole, prs: whole.prs.slice(0, 3), obligations: whole.obligations.slice(0, 3), questions: whole.questions.slice(0, 3), batches: whole.batches.slice(0, 3) };
-      const canon = (v: unknown): string => JSON.stringify(v, (_k, x) => x && typeof x === "object" && !Array.isArray(x) ? Object.fromEntries(Object.keys(x).sort().map(k => [k, (x as Record<string, unknown>)[k]])) : x);
-      const changes: Workspace[] = [
-        { ...w, title: `${w.title} (renamed)` },
-        w.obligations.length ? { ...w, obligations: [{ ...w.obligations[0]!, title: `${w.obligations[0]!.title} again` }, ...w.obligations.slice(1)] } : w,
-        w.prs.length > 1 ? { ...w, prs: [...w.prs.slice(1), w.prs[0]!] } : w,
-        w.questions.length ? { ...w, questions: w.questions.slice(1) } : w,
-      ];
-      for (const next of changes) {
-        const body = diffEntry(w, next);
-        if (!body) { if (canon(next) !== canon(w)) return "a changed entry made no patch"; continue; }
-        if (canon(applyEntryPatch(w, body)) !== canon(next)) return "a patch applied to the entry it was made from isn't the new entry";
-      }
-      return diffEntry(w, JSON.parse(JSON.stringify(w)) as Workspace) ? "an unchanged entry made a patch" : null;
-    },
-  },
-  {
-    id: "a-question-reads-whole-in-either-layout",
-    why: "2026-12-05 (AGENTS.md invariant 254): the new view's reader always split a question beside its answers, which looked wrong when the text was short. Short questions now stack and long ones get the newspaper (a full-width lead, the rest beside the answers); the cut must never drop, reorder or break the question's words, and a phone must always stack. 2026-12-05: on a phone the pinned answers covered a long question, so the answers pin only while they fit a small share of the screen (else only the Send row).",
-    check(w) {
-      // At most a few questions and widths, so the check costs the same for any workspace.
-      for (const q of w.questions.slice(-5)) {
-        const text = questionText(q.question, q.links ?? []).text.trim();
-        if (!text) continue;
-        const options = q.options.map(o => ({ label: o.label, consequence: o.consequence ?? null }));
-        if (questionLayout({ width: 1200, phone: true, text, contextLines: 0, options }).kind !== "stacked") return `${q.id}: a phone got two columns`;
-        // The narrow reader: whatever pins to the bottom leaves the question most of the screen.
-        for (const [width, height] of [[360, 640], [390, 844]] as const) {
-          const form = estFormHeight(width, options);
-          if (height - pinnedHeight(footPin(form, height), form) < height * (1 - PIN_SHARE)) return `${q.id}: the pinned answers cover the question on a ${width}x${height} phone`;
-        }
-        for (const width of [720, 960, 1280]) {
-          const l = questionLayout({ width, phone: false, text, contextLines: 2, options });
-          if (l.kind !== "newspaper") continue;
-          const whole = l.rest ? `${l.lead} ${l.rest}` : l.lead;
-          if (whole.replace(/\s+/g, " ") !== text.replace(/\s+/g, " ")) return `${q.id}: the lead and the rest don't make the question at ${width}px`;
-          if (!l.lead) return `${q.id}: an empty lead at ${width}px`;
-        }
-      }
       return null;
     },
   },

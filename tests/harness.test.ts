@@ -1,10 +1,9 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { spawn, type ChildProcess } from "node:child_process";
-import { chmod, mkdir, mkdtemp, writeFile } from "node:fs/promises";
+import { chmod, mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { delimiter, join, resolve } from "node:path";
-import { rm } from "./support/store-temp-dir";
 
 // scripts/harness.mjs: machine-wide slots shared with the harness-slot shell wrapper, and no orphaned daemons.
 const helper = resolve("scripts/harness.mjs");
@@ -76,10 +75,9 @@ for (const signal of ["SIGINT", "SIGTERM"] as const) test(`${signal} (Ctrl+C, a 
 test("every script that starts a Paseo daemon or a browser takes a slot, and starts daemons through spawnDaemon", async () => {
   const { readdir, readFile } = await import("node:fs/promises");
   const heavy: string[] = [];
-  for (const name of (await readdir("scripts")).filter(n => n.endsWith(".mjs") && n !== "harness.mjs" && n !== "harness-browser.mjs")) {
+  for (const name of (await readdir("scripts")).filter(n => n.endsWith(".mjs") && n !== "harness.mjs")) {
     const source = await readFile(join("scripts", name), "utf8");
-    // A browser launches through scripts/harness-browser.mjs (invariant 214), so its import marks a browser script.
-    if (!/"daemon", "run"|createPaseoDaemon\(|chromium\.launch|from "\.\/harness-browser\.mjs"/.test(source)) continue;
+    if (!/"daemon", "run"|createPaseoDaemon\(|chromium\.launch/.test(source)) continue;
     heavy.push(name);
     assert.match(source, /from "\.\/harness\.mjs"/, `${name} imports scripts/harness.mjs`);
     assert.match(source, /^await harness\(/m, `${name} awaits harness() before its heavy work`);

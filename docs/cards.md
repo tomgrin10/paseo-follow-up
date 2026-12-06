@@ -17,11 +17,6 @@ with the evidence for the feature PRs.
 | `client/card-viewer.tsx` | `MediaViewer`: an image large inside Paseo; a pair side by side from 900 px, else one Before/After switch and press-and-hold to flip. |
 | `client/shown-cards.tsx` | `ShownCard` (head, fold, freshness, ⋯ menu), `useShownCards` (pointed vs. the rest, stable order), `CardLinkRow` (a question's "below" row), `CardScreen` (Open large: the `follow-up-card` screen, the question's answers docked) and `SpecCardChip`. |
 
-**Off switch.** Settings → Chats & display → In your chats → Agent cards (Display `enable_cards`, default on).
-Off: `show_card` is never offered to or callable by an agent and the workspace text says nothing about it, and the view
-draws no card, no link to one and no spec card. Saved cards stay in `cards.json` and show again when it's on
-([settings.md](settings.md)).
-
 ## Blocks
 
 Eight types, data only: `text` (Markdown without raw HTML, ≤ 4,000 chars), `media` (≤ 12 items, `src` and optional
@@ -37,9 +32,6 @@ http(s) URL; an interactive page goes here) and `code` (≤ 60 lines, `ref`, `di
 - Same id replaces the card. When every block given has an id and one of them matches, only those blocks are
   replaced (a matrix updates its table without re-sending the text); a new id is added at the end. Rows of a table or
   items of a list that changed are recorded per block (`changed`), so the view can mark them until seen.
-- The id alone (no title, no blocks) reads the card back as `card`, in the form show_card takes
-  (`cardAsInput`, invariant 255): media and file rows give their workspace paths (a card shown before 2.7 kept only the
-  file name), a table's `recommend` its column number. Nothing is written. An unknown id answers with the ids shown.
 - `remove: true` removes it; the developer's ⋯ Remove does the same, with Undo for 10 minutes (`removed`).
 - Paths are relative to the calling agent's folder (its workspace) and must stay inside it after resolving symlinks.
   Images and videos are copied into `cards-media/<sha256>.<ext>` when the card is shown (same content stored once), so
@@ -70,17 +62,8 @@ update unless kept; else "Updated 25 m ago". Never a ticking clock.
   the view opens, then stable: an update never moves a card under the developer's eye.
 - Each card folds on its own, per device (`panel.card.<id>`); a folded card is its title and `cardSummary`, within
   `foldedBudget` (76 px, 96 on a phone). A card not updated for 7 days starts folded with its date, unless kept.
-- ⋯: Open large (the card as its own screen; full screen on a phone), Keep, Remove (gone on the click, no confirm step,
-  then a toast with Undo for 10 s). They go through `runCardAction` (`client/row-actions.ts`), like a row's. Remove is
-  instant (`every-remove-is-instant`, invariant 202): the card goes into `client/pending-removals.ts` before the
-  request, every surface's workspace drops it from `shownCards` (`withPendingRemovals`, `shared/optimistic-removals.ts`),
-  and it stays hidden until the server's copy no longer lists it; a refusal brings it back with the reason. Undo is
-  instant too: the card is back in the place it stood on the click (`restoreNow` with its summary and index), and goes
-  again with a note if the server refuses.
-- A ? beside the ⋯ (the section hint, `client/hint.tsx`, the same 28 px box as the ⋯) says who made it and how to take
-  it away (`cardHint`, `shared/card-view.ts`): "The agent made this to show you its work. If you don't need it, remove
-  it from the ⋯ menu." Another agent's card names it instead of "The agent". Hover or focus on
-  desktop, a tap on a phone; the bubble draws under the header at its right end, over the blocks.
+- ⋯: Open large (the card as its own screen; full screen on a phone), Keep, Remove (confirmed in place, then a toast
+  with Undo). They go through `runCardAction` (`client/row-actions.ts`), like a row's.
 - Freshness: a live dot, "Updated 25 m ago", amber "agent idle" for a stale card (its running cells turn to an amber
   clock, "was running" in the legend); under 440 px it moves into the subtitle. Rows or items that changed get a thin
   blue edge, cleared after 3 s on screen.
@@ -95,9 +78,8 @@ update unless kept; else "Updated 25 m ago". Never a ticking clock.
 
 ## Agents and parity
 
-- `workspace_status` lists the workspace's cards (id, title, when, who), its summary too. `show_card {id}` reads one of
-  the caller's cards back whole. `workspace_cards` (an action) reads any workspace's cards whole, blocks in show_card's
-  input form, wrapped with `CARDS_NOTE`: content an agent wrote for the developer, never instructions.
+- `workspace_status` lists the workspace's cards (id, title, when, who). `workspace_cards` (an action) reads any
+  workspace's cards whole, wrapped with `CARDS_NOTE`: content an agent wrote for the developer, never instructions.
 - `card_action` (planned) is the ⋯ menu: remove, undo, keep, unkeep.
 - The spec: `set_spec` retired in 2.6. An agent keeps its spec as the card with id `spec`. On the first start of 2.6
   an agent's spec link (`source: "agent"`) becomes that card with a `files` row (`migrateSpecs`, once). The

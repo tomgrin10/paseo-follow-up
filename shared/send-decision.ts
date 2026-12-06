@@ -1,6 +1,5 @@
-import { completionCheck, type Task, type Batch as StoredBatch } from "./model";
-import type { ListBatch as Batch, ListPr, ListWorkspace as Workspace } from "./list";
-import { finishedTask } from "./finished";
+import type { Task, Batch as StoredBatch } from "./model";
+import type { ListBatch as Batch, ListWorkspace as Workspace } from "./list";
 import { recoveryBatch } from "./follow-up";
 
 /** How long a new batch waits before it goes out on its own, so tasks that land together go in one message. */
@@ -44,32 +43,6 @@ export type SendDecision = {
 export const STALE_REASON = "you haven't messaged this agent lately, so it waits for you";
 /** Invariant 133: as many Follow-up-started turns as the limit already run; it goes, oldest first, as one ends. */
 export const LIMIT_REASON = "waits until another workspace's repair finishes";
-/** Invariant 203: a repair that was already there when Auto-send turned on waits for the developer's Send. */
-export const BASELINE_REASON = "was already there when Auto-send turned on, so it waits for your Send";
-const REPAIR_KINDS = new Set(["conflict", "review", "checks", "restack"]);
-/**
- * Whether a queued batch is only the backlog Auto-send found when it turned on (invariant 203): every repair in it is
- * a condition of the baseline. A batch with any condition that appeared later goes as usual. While the baseline's first
- * PR read hasn't happened (keys null), nothing goes on its own.
- */
-export function backlogOnly(w: Pick<Workspace, "autoSendsBaseline">, b: Pick<Batch, "tasks">): boolean {
-  const base = w.autoSendsBaseline;
-  if (!base) return false;
-  if (base.keys === null) return true;
-  const keys = new Set(base.keys);
-  const repairs = b.tasks.filter(t => REPAIR_KINDS.has(t.kind));
-  return repairs.length > 0 && repairs.length === b.tasks.length && repairs.every(t => keys.has(conditionId(t)));
-}
-/** Invariant 203: Auto-send's hourly pace is used; the developer's Send still goes now. */
-export const PACED_REASON = "waits: Auto-send started its repairs for this hour, so a backlog never spends your usage at once";
-/**
- * Turns Auto-send may start in a rolling hour, across every workspace: three per turn it may run at once
- * (invariant 133's `maxAutoSends`, default 2, so 6). A fresh install's backlog of repairs goes out over hours.
- */
-export const autoTurnsPerHour = (maxAutoSends: number) => Math.max(1, maxAutoSends) * 3;
-/** Automatic sends that went out in the last hour, every workspace (recovery and the developer's Sends never count). */
-export const autoSentLastHour = (ws: readonly Pick<Workspace, "batches">[], now: number) =>
-  ws.reduce((n, w) => n + w.batches.filter(b => b.automatic && !recoveryBatch(b) && b.sentAt && now - Date.parse(b.sentAt) < 3_600_000).length, 0);
 /** The most Follow-up-started turns running at once, machine-wide (Settings → Following → Advanced, `maxAutoSends`). */
 export const DEFAULT_MAX_AUTO_SENDS = 2;
 export const MAX_AUTO_SENDS_RANGE = { min: 1, max: 10 } as const;
@@ -167,17 +140,14 @@ export function sendDecision(w: Workspace, now: number, o: { settleMs?: number; 
   if (openBatch) return wait("follow-up", "waits for the last message to finish");
   if (w.dormant) return wait("you", "waits until the workspace is active again");
   if (w.sendWait === "setup") return wait("follow-up", "sends once setup finishes");
-  // "unloaded" is what releases before Q177 stored for the same wait; a refresh rewrites it. An idle agent says so before
-  // the baseline does: it would wait for the developer whatever the baseline holds (invariant 203).
+  // "unloaded" is what releases before Q177 stored for the same wait; a refresh rewrites it.
   if (w.sendWait === "stale" || w.sendWait === "unloaded") return wait("you", STALE_REASON);
-  if (backlogOnly(w, b)) return wait("you", BASELINE_REASON);
   if (prUnread) return wait("follow-up", `waits until GitHub answers for #${prUnread.number}${prUnread.error ? ` (${prUnread.error})` : ""}, so the message isn't based on stale PRs`);
   // A refused send is retried once per settle window, never every refresh.
   if (b.refusal && now - Date.parse(b.refusal.at) < settleMs) return wait("follow-up", `didn't send: ${b.refusal.reason} · tries again shortly`, iso(Date.parse(b.refusal.at) + settleMs));
   const due = Date.parse(b.createdAt) + settleMs;
   if (now < due) return { send: false, waitingOn: null, reason: SETTLE_REASON, eta: iso(due), canSendNow };
   if (w.sendWait === "limit" && !b.automatic) return wait("follow-up", LIMIT_REASON);
-  if (w.sendWait === "paced" && !b.automatic) return wait("follow-up", PACED_REASON);
   return { send: true, waitingOn: null, reason: "going out now", eta: iso(now), canSendNow };
 }
 
@@ -215,7 +185,6 @@ export function settleUnacknowledged(w: Workspace, b: Batch, open: readonly Task
   const still = b.tasks.filter(t => openIds.has(conditionId(t)));
   const capped = still.filter(t => noProgressSends(w, t, b) >= NO_PROGRESS_CAP);
   b.unacknowledged = true; b.settledAt = new Date(now).toISOString(); b.state = "completed";
-  if (completionCheck(b)) { b.result = "The turn ended without an acknowledgment."; return; }
   const done = b.tasks.length - still.length, again = still.length - capped.length;
   b.result = !still.length ? "The turn ended without an acknowledgment; GitHub no longer shows these, so they're done."
     : `The turn ended without an acknowledgment.${done ? ` ${done} done on GitHub.` : ""}${again ? ` ${again} still open ${again === 1 ? "goes" : "go"} in the next message.` : ""}${capped.length ? ` ${capped.length} sent ${NO_PROGRESS_CAP} times with no change ${capped.length === 1 ? "waits" : "wait"} for you.` : ""}`;
@@ -234,33 +203,15 @@ export const personHeld = (w: Pick<Workspace, "batches">, t: Pick<Task, "key" | 
 /**
  * a-person-part-is-a-person-item: what the agent's latest answer for this task said only a person can move
  * (Batch.waitingOn), else null. Keyed by the task, not its fingerprint, so a review that keeps changing keeps it; a
- * later answer without one drops it. a-person-part-leaves-with-its-task: once the task itself is gone (taskGone, or
- * seen gone since the answer: Batch.partGone) nothing of it waits on a person, so a returning condition never brings
- * the old part back. Without `prs` (a batch list alone) only the record decides.
+ * later answer without one drops it.
  */
-export function personPart(w: Pick<Workspace, "batches"> & Partial<Pick<Workspace, "prs" | "obligations">>, taskKey: string): { batchId: string; text: string } | null {
+export function personPart(w: Pick<Workspace, "batches">, taskKey: string): { batchId: string; text: string } | null {
   for (let i = w.batches.length - 1; i >= 0; i--) {
     const b = w.batches[i]!;
-    const t = b.tasks.find(t => t.key === taskKey);
-    if (!b.sentAt || !b.settledAt || !["completed", "blocked"].includes(b.state) || b.unacknowledged || !t) continue;
-    if (!b.waitingOn || b.partGone?.includes(taskKey) || w.prs && taskGone({ prs: w.prs, obligations: w.obligations ?? [] }, t)) return null;
-    return { batchId: b.id, text: b.waitingOn };
+    if (!b.sentAt || !b.settledAt || !["completed", "blocked"].includes(b.state) || b.unacknowledged || !b.tasks.some(t => t.key === taskKey)) continue;
+    return b.waitingOn ? { batchId: b.id, text: b.waitingOn } : null;
   }
   return null;
-}
-
-/**
- * Records, on each answer whose person part still stands, the tasks whose condition is gone now (taskGone), so the part
- * stays gone if the condition comes back later as new work (a-person-part-leaves-with-its-task). Run with settleMoot.
- */
-export function settleGoneParts(w: Pick<Workspace, "batches" | "prs" | "obligations">): void {
-  const keys = new Set(w.batches.flatMap(b => b.waitingOn ? b.tasks.map(t => t.key) : []));
-  for (const key of keys) {
-    const before = personPart({ batches: w.batches }, key);
-    if (!before || personPart(w, key)) continue;
-    const b = w.batches.find(b => b.id === before.batchId)!;
-    b.partGone = [...(b.partGone ?? []), key];
-  }
 }
 
 /** Blocked or unconfirmed: a repair batch whose outcome the developer is shown (Needs you's "The repairs didn't finish"). */
@@ -277,36 +228,6 @@ function conditionKnown(w: Pick<Workspace, "prs">, t: Pick<Task, "kind" | "targe
   if (t.kind === "obligation") return true;
   const pr = w.prs.find(p => p.key === t.target);
   return !pr || !!pr.snapshot?.complete && !pr.error;
-}
-
-/** A PR Follow-up repairs: GitHub answered in full and it is open and not a draft (server/tasks.ts tasksFor). */
-export const repairable = (pr: Pick<ListPr, "snapshot" | "error">) => !!pr.snapshot?.complete && !pr.error && pr.snapshot.state === "OPEN" && !pr.snapshot.draft;
-/** The review asks for something: open threads, or changes requested. */
-export const reviewAsks = (s: Pick<NonNullable<ListPr["snapshot"]>, "threads" | "reviewDecision">) => !!s.threads?.length || s.reviewDecision === "CHANGES_REQUESTED";
-/** Failing optional checks the developer added to repairs (Add to repairs, invariant 222). */
-export const addedChecks = (pr: Pick<ListPr, "snapshot" | "repairChecks">) => (pr.snapshot?.otherFailedChecks ?? []).filter(c => pr.repairChecks?.includes(c));
-/** The PR's stack parent once it merged (the restack task), else undefined. */
-export const mergedParent = <P extends Pick<ListPr, "key" | "snapshot">>(w: { prs: readonly P[] }, pr: Pick<ListPr, "parent">): P | undefined => { const p = w.prs.find(p => p.key === pr.parent); return p?.snapshot?.state === "MERGED" ? p : undefined; };
-
-/**
- * a-person-part-leaves-with-its-task: the task's condition is known to be gone, by the same conditions tasksFor
- * (server/tasks.ts) yields a task of that key with: the PR merged, closed, a draft or untracked, the conflict resolved,
- * no open thread or requested change, the checks passing, the parent not merged, the task done, waived or removed.
- * While GitHub's answer for its PR is unknown it isn't gone. A setting (Review comments Off) never makes it gone.
- */
-export function taskGone(w: Pick<Workspace, "prs" | "obligations">, t: Pick<Task, "kind" | "target">): boolean {
-  if (t.kind === "inventory" || t.kind === "completion" || !conditionKnown(w, t)) return false;
-  if (t.kind === "obligation") { const o = w.obligations.find(o => o.id === t.target); return !o || finishedTask(o); }
-  const pr = w.prs.find(p => p.key === t.target);
-  if (!pr || !repairable(pr)) return true;
-  const s = pr.snapshot!;
-  switch (t.kind) {
-    case "conflict": return !s.conflict;
-    case "review": return !reviewAsks(s);
-    case "checks": return !s.failedChecks?.length && !addedChecks(pr).length;
-    case "restack": return !mergedParent(w, pr);
-    default: return false;
-  }
 }
 
 /**

@@ -1,8 +1,8 @@
 import type { OutsideRuns } from "./outside-runs";
 import type { OutsideRun } from "../shared/outside-run";
-import { daemonFailure, daemonSocketFactory, daemonUrl, socketBesideClient } from "./daemon-url.mjs";
+import { daemonUrl } from "../shared/daemon-url.mjs";
 import { imageSupport, imagesLeftOff } from "./image-support";
-import { taskAgentStates, waitedAgent } from "../shared/task-status";
+import { taskAgentStates } from "../shared/task-status";
 import { settleWithin, type Deadline } from "./teardown";
 import { isRecovery, RECOVERY_LABEL, RECOVERY_BATCH_LABEL, RECOVERY_TITLE, MCP_SERVER, MCP_SERVERS } from "../shared/legacy";
 import { isOverseerAgent } from "../shared/overseer";
@@ -156,13 +156,10 @@ let reopened: () => void = () => {};
 export function onDaemonReconnect(note: () => void): void { reopened = note; }
 export type SharedConnect = <T>(work: (client: Daemon) => Promise<T>) => Promise<T>;
 type Shared = { client: Promise<Daemon>; opened: number; users: number; retired: boolean };
-export function sharedDaemon(open: () => Promise<Daemon> = openDaemon, o: { maxMs?: number; now?: () => number; log?: (line: string) => void } = {}): SharedConnect {
-  const maxMs = o.maxMs ?? SHARED_CLIENT_MAX_MS, now = o.now ?? Date.now, log = o.log ?? (line => console.warn(line));
+export function sharedDaemon(open: () => Promise<Daemon> = openDaemon, o: { maxMs?: number; now?: () => number } = {}): SharedConnect {
+  const maxMs = o.maxMs ?? SHARED_CLIENT_MAX_MS, now = o.now ?? Date.now;
   let current: Shared | null = null;
   let lost = false;
-  // A failed open logs its real cause once (callers like deliverTo only say "Paseo unreachable"); the same cause
-  // again is quiet until a connection opens or the cause changes.
-  let logged: string | null = null;
   const close = async (entry: Shared) => {
     if (current === entry) current = null;
     const client = await entry.client.catch(() => null);
@@ -174,14 +171,10 @@ export function sharedDaemon(open: () => Promise<Daemon> = openDaemon, o: { maxM
     if (stopped) throw new Error("Follow-up is stopping");
     if (current && now() - current.opened >= maxMs) { current.retired = true; const old = current; current = null; settle(old); }
     if (!current) {
-      const client = open().then(c => { if (stopped) { void c.close().catch(() => undefined); throw new Error("Follow-up is stopping"); } clients.add(c); logged = null; if (lost) { lost = false; reopened(); } return c; });
+      const client = open().then(c => { if (stopped) { void c.close().catch(() => undefined); throw new Error("Follow-up is stopping"); } clients.add(c); if (lost) { lost = false; reopened(); } return c; });
       const entry: Shared = { client, opened: now(), users: 0, retired: false };
       current = entry;
-      void client.catch(error => {
-        lost = true; if (current === entry) current = null;
-        const line = error instanceof Error ? error.message : String(error);
-        if (!stopped && line !== logged) { logged = line; log(`[follow-up] ${line}`); }
-      });
+      void client.catch(() => { lost = true; if (current === entry) current = null; });
     }
     const entry = current;
     entry.users++;
@@ -200,27 +193,11 @@ export function sharedDaemon(open: () => Promise<Daemon> = openDaemon, o: { maxM
     }
   };
 }
-/**
- * The WebSocket class the worker's daemon client opens: the `ws` package Paseo's client ships with, resolved beside
- * that client (daemon-clients-reach-every-listener). Null when this Paseo has none, and the client keeps its default.
- */
-export function socketModule(entry: string = clientEntry()): (new (...args: any[]) => unknown) | null {
-  return socketBesideClient(entry);
-}
-/** DaemonClient's options for the worker: daemonOptions plus the WebSocket that reaches every listener. */
-export async function workerClientOptions(ws = socketModule()): Promise<Record<string, unknown>> {
-  return { ...await daemonOptions(), ...(ws ? { webSocketFactory: daemonSocketFactory(ws, homedir()) } : {}) };
-}
 async function openDaemon(): Promise<Daemon> {
   const module = require(["@getpaseo", "client", "internal", "daemon-client"].join("/")) as Module;
-  const options = await workerClientOptions();
-  const client = traceDaemon(new module.DaemonClient(options));
+  const client = traceDaemon(new module.DaemonClient(await daemonOptions()));
   try { await client.connect(); return client; }
-  catch (error) { await client.close().catch(() => undefined); throw new DaemonConnectError(String(options.url), error); }
-}
-/** A daemon connection that didn't open, with the client's own reason (logged once by sharedDaemon). */
-export class DaemonConnectError extends Error {
-  constructor(readonly url: string, readonly reason: unknown) { super(daemonFailure(url, reason)); this.name = "DaemonConnectError"; }
+  catch (error) { await client.close().catch(() => undefined); throw error; }
 }
 /** The worker's shared connection (PaseoGateway's default). */
 export const sharedConnect = sharedDaemon();
@@ -579,8 +556,7 @@ export class PaseoGateway implements Gateway {
     const index = agentIndex(agents);
     // The agents working tasks name, live (invariant `a-task-only-says-working-when-its-agent-is`): every return carries them.
     // An id the directory lacks (Paseo's list leaves archived agents out) is looked up once, on demand, never awaited.
-    // A waiting task's other agent too: its line says whether that agent is running (a-waiting-task-names-its-blocker).
-    const taskIds = [...new Set(w.obligations.flatMap(o => o.status === "working" && o.workingAgentId ? [o.workingAgentId] : waitedAgent(o, w.mainAgentId) ?? []))];
+    const taskIds = [...new Set(w.obligations.filter(o => o.status === "working" && o.workingAgentId).map(o => o.workingAgentId!))];
     if (taskIds.length) this.directory.lookup(taskIds);
     const taskAgents = taskIds.length ? taskAgentStates(taskIds, this.directory.withArchived(taskIds, taskIds.flatMap(id => index.byId.get(id) ?? []))) : {};
     const workspace = workspaces.find(row => row.id === w.id);

@@ -31,7 +31,6 @@ import { createPaseoApi } from "@getpaseo/client";
 import { harness, spawnDaemon, waitUntil } from "./harness.mjs";
 import { harnessEnv, harnessConfig } from "./harness-env.mjs";
 import { assertNoRealNames } from "./real-names.mjs";
-import { launchBrowser } from "./harness-browser.mjs";
 await harness();
 
 const exec = promisify(execFile);
@@ -150,7 +149,7 @@ try {
   // 2. Settings → Agents, desktop and phone, light and dark.
   const SERVER_ID = (await fs.readFile(join(home, "server-id"), "utf8")).trim();
   const { chromium } = createRequire(join(process.env.PLAYWRIGHT_CORE, "package.json"))("playwright-core");
-  browser = await launchBrowser(chromium, { executablePath: process.env.CHROMIUM, headless: true });
+  browser = await chromium.launch({ executablePath: process.env.CHROMIUM, headless: true });
   const fallback = settings.roles.filter(r => r.provider === PROVIDER).length;
   for (const [device, viewport] of [["desktop", { width: 1440, height: 900 }], ["phone", { width: 390, height: 844 }]]) for (const scheme of ["light", "dark"]) {
     const name = `agents-${device}-${scheme}`;

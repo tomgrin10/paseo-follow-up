@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
-import { mkdtemp, mkdir, readFile, writeFile } from "node:fs/promises";
+import { mkdtemp, mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { dueByAgent, dueLabel, isStale, maintainTasks, nudgeLine, pickNudges, pruneBlocked, RECHECK_DAYS, taskDue, type DueEntry } from "../shared/task-due";
@@ -14,8 +14,6 @@ import type { Obligation, State } from "../shared/model";
 import { questionSchema } from "../shared/questions";
 import { clock, pr, snapshot, workspace } from "./fixtures";
 import { importShipped } from "./support/shipped";
-import { rm } from "./support/store-temp-dir";
-import { stopSaid } from "./support/stop-said";
 
 /**
  * 2026-11-22, live: 104 open tasks, half unchanged for over 5 days. 35 had every PR merged (22 deployed): post-deploy
@@ -203,10 +201,10 @@ test("due-by-fact: the Stop hook names due tasks once per turn and says nothing 
     // The real clock: scopes' due time is a day before now.
     await write({ version: 1, workspaces: [w] } as unknown as State, Date.now());
     const blocked = await turn();
-    const said = stopSaid(blocked)!;
-    assert.match(said, /^Follow-up: these tasks are due\./);
-    assert.match(said, /- Task t1 "Check alert emails in staging": #1 merged\./);
-    assert.doesNotMatch(said, /bookkeeping/, "synced: only the due line");
+    assert.equal(blocked.decision, "block");
+    assert.match(blocked.reason, /^Follow-up: these tasks are due\./);
+    assert.match(blocked.reason, /- Task t1 "Check alert emails in staging": #1 merged\./);
+    assert.doesNotMatch(blocked.reason, /bookkeeping/, "synced: only the due line");
     const receipt = JSON.parse(await readFile(join(directory, "hook-state", `task-nudges-${w.id}.json`), "utf8"));
     assert.equal(receipt.t1.count, 1);
     assert.equal(await turn(), null, "named once a day at most");

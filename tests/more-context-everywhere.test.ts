@@ -9,8 +9,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { register } from "node:module";
 import { createElement as ce } from "react";
-import { QueryClientProvider } from "@tanstack/react-query";
-import { testQueryClient } from "./support/query-client";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { questionSchema, type Question } from "../shared/questions";
 import { CONTEXT_ASKS, contextFor, questionCardKey, sameCard, type ContextRequest } from "../shared/catch-up";
 import { ContextRequests } from "../server/context-requests";
@@ -65,7 +64,7 @@ function source(requests: ContextRequest[] = [], fail: string | null = null) {
 }
 
 async function card(props: Record<string, unknown> = {}) {
-  const client = testQueryClient();
+  const client = new QueryClient();
   let r!: ReturnType<typeof create>;
   const orig = console.error; console.error = () => {};
   try { await act(() => { r = create(createElement(QueryClientProvider, { client }, createElement(QuestionBody, { workspace: w, question, theme, compact: true, now: clock, openAgent: () => {}, ...props }))); }); }
@@ -147,6 +146,7 @@ test("replied: the answer lands on the question, live, with Ask more", async () 
   assert.match(c.texts(), /Retrying once catches most soft declines\./);
   assert.match(c.texts(), /you asked: I don't get it\./);
   assert.ok(c.label(/^More context on Q1$/).length > 0, "ask again from the same link");
+  assert.match(c.texts(), /Ask more/);
   c.unmount(); await use(null);
 });
 

@@ -1,14 +1,10 @@
-import { useEffect, useRef, useState } from "react";
-import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { useRpc } from "@getpaseo/plugin/client";
-import { setOnboardingRpc } from "../shared/contracts";
-import type { OnboardingView } from "../shared/onboarding";
+import { useEffect, useState } from "react";
 import { View } from "react-native";
 import { Icon } from "@getpaseo/plugin/client/ui";
 import { Pressable, Text } from "./text";
 import { Button, text, type Theme } from "./kit";
 import { finishSetupLine, setupOwner, setupPopup } from "../shared/setup-popup";
-import { Setup, TITLES, onboardingKey, useOnboarding, type SetupDeps } from "./onboarding";
+import { Setup, TITLES, useOnboarding, type SetupDeps } from "./onboarding";
 import { ReleaseNotesSheet, useReleaseNotes } from "./release-notes";
 import { reopenSetup, resetSetupSession, setupClosed, setupSession, useSetupSession } from "./setup-ui";
 import { useViewVersion } from "./view-store";
@@ -32,14 +28,6 @@ export function SetupGate({ surface, theme, compact, deps = {} }: { surface: str
   const [notesOpen, setNotesOpen] = useState(false);
   // Setup over (finished, skipped, or by an agent): forget Close, so the next Set up again opens the popup by itself.
   useEffect(() => { if (view && !view.show && !session.done) reopenSetup(); }, [view, session.done]);
-  // A Close made on this device before Close was the host's: tell the host once, so every other device keeps it away.
-  const act = useRpc(setOnboardingRpc); const cache = useQueryClient();
-  const told = useRef(false);
-  useEffect(() => {
-    if (told.current || !view?.show || view.closed || closed !== true) return;
-    told.current = true;
-    void act({ action: "close" }).then(next => cache.setQueryData(onboardingKey, next), () => { told.current = false; });
-  }, [view?.show, view?.closed, closed, act, cache]);
   useEffect(() => {
     if (decision === "open" && session.owner == null) setupSession.set({ owner: setupOwner(session.owner, surface) });
   }, [decision, session.owner, surface]);
@@ -59,13 +47,12 @@ export function SetupGate({ surface, theme, compact, deps = {} }: { surface: str
 export function FinishSetupLine({ theme, compact }: { theme: Theme; compact: boolean }) {
   const c = theme.colors; const t = text(c, compact);
   const view = useOnboarding().data;
-  const reopen = useReopenSetup();
   useViewVersion();
   const line = finishSetupLine(view, setupClosed());
   if (!line) return null;
   // Where setup stopped, by the step's own title, so the line says what is left.
   const meta = line.step === "intro" ? "Setup hasn't started yet." : `Next: ${TITLES[line.step]}`;
-  if (compact) return <Pressable accessibilityRole="button" accessibilityLabel={line.label} accessibilityHint={meta} onPress={reopen}
+  if (compact) return <Pressable accessibilityRole="button" accessibilityLabel={line.label} accessibilityHint={meta} onPress={reopenSetup}
     style={state => ({ flexDirection: "row", alignItems: "center", gap: 10, minHeight: 56, marginHorizontal: 16, paddingHorizontal: 14, paddingVertical: 10, borderRadius: 10, borderWidth: 1, borderColor: c.border, backgroundColor: state.pressed ? c.surface2 : c.surface1 })}>
     <Icon name="ListChecks" size={16} color={c.foregroundMuted} />
     <View style={{ flex: 1, minWidth: 0, gap: 1 }}>
@@ -77,17 +64,6 @@ export function FinishSetupLine({ theme, compact }: { theme: Theme; compact: boo
   return <View style={{ flexDirection: "row", alignItems: "center", gap: 10, marginHorizontal: 16, paddingLeft: 12, paddingRight: 4, paddingVertical: 4, borderRadius: 8, backgroundColor: c.surface1 }}>
     <Icon name="ListChecks" size={14} color={c.foregroundMuted} />
     <Text style={[t.meta, { flex: 1 }]}>{meta}</Text>
-    <Button theme={theme} kind="ghost" title={line.label} onPress={reopen} />
+    <Button theme={theme} kind="ghost" title={line.label} onPress={reopenSetup} />
   </View>;
-}
-
-/** Finish setup: clear Close here and on the host (start keeps the step), so the popup opens again where it was left. */
-function useReopenSetup() {
-  const act = useRpc(setOnboardingRpc); const cache = useQueryClient();
-  const run = useMutation({ mutationFn: () => act({ action: "start" }), onSuccess: next => cache.setQueryData(onboardingKey, next) });
-  return () => {
-    reopenSetup();
-    cache.setQueryData<OnboardingView>(onboardingKey, v => v && { ...v, closed: false });
-    run.mutate();
-  };
 }

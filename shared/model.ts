@@ -2,7 +2,6 @@ import { finishedPr, finishedTask } from "./finished";
 import { sendItems } from "./send-words";
 import { GITHUB_OFF } from "./github-setup";
 import { z } from "zod";
-import { ALERT_ITEMS_MAX, ALERT_SOURCES_MAX, alertSchema } from "./alerts";
 import { OUTSIDE_ASKS_MAX, outsideAnswerSchema, outsideRunSchema } from "./outside-run";
 import { deliveryReceiptSchema } from "./queue";
 import { OBSERVATION_FRESH_MS } from "./poll";
@@ -10,14 +9,6 @@ import { followUpObligations, deployState, recoveryBatch } from "./follow-up";
 import { communicationSchema, replyRecorded } from "./communication";
 import { taskTriggerSchema } from "./task-trigger";
 import { blockedOnDeveloper, isOpen as questionOpen, questionSchema, waitsOnDeveloper } from "./questions";
-/** The most conditions an Auto-send baseline keeps (invariant 203); past it, the rest count as new. */
-export const AUTO_BASELINE_MAX = 2000;
-/**
- * Invariant 203: how long after Auto-send turns on a PR's first complete read still joins the baseline. A fresh install
- * follows its workspaces before their PRs are found or registered; without this the baseline closed empty and every PR
- * found a minute later counted as new (harness, 2026-12-02: 6 backlog repairs went on their own, the rest queued).
- */
-export const AUTO_BASELINE_SETTLE_MS = 30 * 60_000;
 export { blockedOnDeveloper, waitsOnDeveloper };
 import { artifactSchema, specSchema } from "./spec";
 import { CARD_LIMITS } from "./cards";
@@ -61,8 +52,6 @@ export const snapshotSchema = z.object({
   complete: z.boolean(), observedAt: z.string(),
   mergeCommit: z.string().nullable().optional(), deployment: deploymentSchema.nullable().optional(),
   mergedAt: z.string().nullable().optional(),
-  /** When GitHub says the PR merged or closed (`pr-linked-asks-expire`). Only a GitHub read sets it, unlike `mergedAt`. */
-  closedAt: z.string().nullable().optional(),
   /** 1.4.0-beta.14: which workflow observed this PR. Absent (older snapshots) means Graphite, as before. */
   prWorkflow: z.enum(["graphite", "github"]).optional(),
   /** GitHub's own merge verdict (CLEAN, BLOCKED, BEHIND, DIRTY, UNSTABLE, HAS_HOOKS, DRAFT, UNKNOWN). */
@@ -70,9 +59,6 @@ export const snapshotSchema = z.object({
   inMergeQueue: z.boolean().optional(),
   /** What the repository allows, read with the PR (no extra request): merge methods, auto-merge and a merge queue. */
   repoMerge: z.object({ methods: z.array(z.enum(["squash", "merge", "rebase"])), preferred: z.enum(["squash", "merge", "rebase"]).nullable(), autoMerge: z.boolean(), mergeQueue: z.boolean() }).optional(),
-  /** The developer's GitHub permission in the PR's repository is below WRITE (`viewerPermission`, read with the PR): only the
-   * repository's maintainers can merge it. Absent: the developer can merge (or it wasn't read yet). shared/pr-workflow.ts whoMerges. */
-  maintainersMerge: z.literal(true).optional(),
 });
 export const prObjectSchema = z.object({
   key: idSchema, repo: z.string().regex(/^[\w.-]+\/[\w.-]+$/), number: z.number().int().positive(),
@@ -82,8 +68,6 @@ export const prObjectSchema = z.object({
   discoveredFromSubmission: z.boolean().optional(),
   /** The agent merges this PR itself (register_pr agentMerges): Follow-up never asks the developer to review or merge it. */
   agentMerges: z.boolean().optional(),
-  /** Optional checks the developer added to repairs (Add to repairs, `add_repair`; invariant 222): while one fails, the PR's checks repair names it. */
-  repairChecks: z.array(z.string().min(1).max(200)).max(50).optional(),
   deploymentAnchor: z.object({ mergeCommit: z.string(), at: z.string() }).optional(),
 });
 /**
@@ -131,16 +115,8 @@ export const obligationSchema = z.object({
    * earliest a PR-made due fact nudges it again. ISO time.
    */
   recheckAt: z.string().optional(),
-  /**
-   * While blocked on the developer: when it became blocked with its current ask (ISO). Its card takes this as its asked
-   * time, so a card made later (a-task-ask-is-always-answerable: at load, for a resting workspace) keeps the ask's age.
-   * Tasks saved before 2.7.0 have none; their card is asked at the time it is made.
-   */
-  blockedAt: z.string().optional(),
   /** When it was done or waived (ISO). Finished tasks are pruned 30 days later (shared/task-due.ts pruneFinished). */
   finishedAt: z.string().optional(),
-  /** Moved with its workspace to another host (`follow.workspace-moved`): finished here, live there (shared/workspace-transfer.ts). */
-  movedTo: z.object({ host: z.string().trim().min(1).max(120), at: z.string() }).optional(),
   /**
    * The turn-end nudges about this task's current due fact (`key`), as the agent hook recorded them: how many, the last
    * one, and the task's revision then. Two with no change since make the task stale (shared/task-due.ts).
@@ -179,8 +155,6 @@ export const batchSchema = z.object({
   automatic: z.boolean().optional(),
   /** The agent's turn ended without acknowledge_batch; Follow-up settled it from GitHub instead (settleUnacknowledged). */
   unacknowledged: z.boolean().optional(),
-  /** Explicit evidence for a Done check, including acknowledgments saved before the delivery receipt. */
-  doneCheckOutcome: z.enum(["acknowledged", "declared"]).optional(),
   /**
    * The agent acknowledged it blocked with nothing left for an agent: only a person can move what is still open (a
    * reviewer re-reviews or dismisses a stale review, access is granted). Settled completed, and its still-open
@@ -193,12 +167,6 @@ export const batchSchema = z.object({
    * tells the agent to leave that part (a-person-part-is-a-person-item).
    */
   waitingOn: z.string().max(500).optional(),
-  /**
-   * Keys of this batch's tasks whose condition went away after the answer named `waitingOn` (the conflict resolved, the
-   * PR merged): the part no longer waits on a person for them, even if the condition comes back as new work
-   * (a-person-part-leaves-with-its-task, settleGoneParts in shared/send-decision.ts).
-   */
-  partGone: z.array(z.string().max(500)).optional(),
   /**
    * The agent acknowledged it in_progress: it (or its own subagent) is already working on it. Settled completed, not a
    * failure; its unchanged conditions are not sent again while that work runs (inProgressHolds, shared/send-decision.ts),
@@ -247,17 +215,8 @@ export const workspaceSchema = z.object({
     unconfirmed: z.array(z.string()).optional() }).nullable(),
   /** The main agent declared Done while only Follow-up's own waits remained (a rollout, a refresh); recorded as Done once they clear. */
   declaration: z.object({ summary: textSchema, at: z.string() }).nullable().optional(),
-  /** The completed check for the current completion condition, kept on the row even when its history is paged. */
-  doneCheckResult: z.object({ batchId: idSchema, reason: z.string().max(500) }).nullable().optional(),
   /** Why the worker holds queued repairs although nothing in this record blocks them (unloaded/long-idle agent, setup). */
-  sendWait: z.enum(["stale", "limit", "setup", "unloaded", "paced"]).nullable().optional(),
-  /**
-   * Invariant 203: what was already wrong when Auto-send turned on for this workspace (an install, or the switch turned
-   * on). `keys` are the repair conditions ("<key>:<fingerprint>") the first complete PR read after `at` found; null
-   * until that read. Those wait for the developer's Send; Auto-send acts only on conditions that appear later.
-   * Removed when Auto-send turns off, so turning it on again takes a new baseline.
-   */
-  autoSendsBaseline: z.object({ at: z.string(), keys: z.array(z.string().max(400)).max(AUTO_BASELINE_MAX).nullable(), prs: z.array(z.string().max(400)).max(AUTO_BASELINE_MAX).optional() }).optional(),
+  sendWait: z.enum(["stale", "limit", "setup", "unloaded"]).nullable().optional(),
   updatedAt: z.string(), managedDoneLabel: z.boolean(),
   runtimeReason: z.string().nullable(), runtimeBusy: z.boolean(), backgroundBusy: z.boolean().default(false),
   /**
@@ -280,11 +239,6 @@ export const workspaceSchema = z.object({
    * only, never the plugin's log. Absent or null: none, or "Show Progress runs" is off.
    */
   outsideRun: outsideRunSchema.nullable().optional(),
-  /**
-   * What other plugins need the developer for in this workspace (shared/alerts.ts, `follow.attention-set`), kept by the
-   * worker's Alerts (server/alerts.ts): each source's live set, expired ones read as gone (`liveAlerts`).
-   */
-  alerts: z.array(alertSchema).max(ALERT_SOURCES_MAX * ALERT_ITEMS_MAX).optional(),
   /** The developer's answers to the run's asks sent from Follow-up, until the owner's file stops showing the ask open. */
   outsideAnswers: z.array(outsideAnswerSchema).max(OUTSIDE_ASKS_MAX).optional(),
   // Added with spec links; older saved states parse with none.
@@ -386,7 +340,6 @@ export type BlockerOwner = "agent" | "developer" | "wait";
 /** `contrary`: positive evidence that shipped work regressed (a rollback). It takes back a Done even though nobody acts. */
 export type Blocker = { text: string; owner: BlockerOwner; contrary?: true };
 export type CompletionGate = { blockers: Blocker[]; unconfirmed: string[] };
-export const DONE_CHECK_DECLARED = "The main agent declared Done.";
 /** A completion check is the nudge to declare Done; it never blocks Done itself. */
 export const completionCheck = (b: Pick<Batch, "tasks">): boolean => b.tasks.length > 0 && b.tasks.every(t => t.kind === "completion");
 export function completionGate(w: ListWorkspace, now = Date.now()): CompletionGate {

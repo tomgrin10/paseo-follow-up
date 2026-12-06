@@ -12,8 +12,7 @@ import { mkdtemp } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createElement as ce } from "react";
-import { QueryClientProvider } from "@tanstack/react-query";
-import { testQueryClient } from "./support/query-client";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { Engine, type Gateway, type Runtime } from "../server/engine";
 import { Store } from "../server/store";
 import { dismissItem, dismissedNeeds, undoDismissItem } from "../server/dismiss";
@@ -45,6 +44,8 @@ const KINDS: { kind: NeedItem["kind"]; make: () => Workspace; change: (w: Worksp
   { kind: "retry", make: () => workspace({ batches: [batch({ state: "blocked", result: "Needs credentials" })] }), change: w => { w.batches = [batch({ state: "blocked", result: "Needs credentials", attempts: 2 })]; } },
   { kind: "capped", make: () => workspace({ heldTasks: [{ task: task(), held: "capped" }] }), change: w => { w.heldTasks = [{ task: task("f2"), held: "capped" }]; } },
   { kind: "person", make: () => workspace({ heldTasks: [{ task: task(), held: "person" }] }), change: w => { w.heldTasks = [{ task: task("f2"), held: "person" }]; } },
+  { kind: "decision", make: () => workspace({ obligations: [{ id: "d", title: "Pick a migration strategy", status: "blocked", afterPrs: [], evidence: "", ask: "Expand-contract or a window?", enable_follow_up: false, revision: 0 }] }),
+    change: w => { w.obligations = [{ ...w.obligations[0], revision: 1, ask: "Expand-contract, or a window tonight?" }]; } },
   { kind: "hold", make: () => workspace({ hold: "You stopped the main agent." }), change: w => { w.hold = "Follow-up couldn't reach the main agent."; } },
   { kind: "check", make: () => workspace({ prActions: [{ id: "a", kind: "merge", prs: ["example/app#1"], heads: {}, createdAt: iso(), state: "uncertain", result: "Graphite did not confirm" }] }),
     change: w => { w.prActions = [{ ...w.prActions[0], result: "GitHub timed out" }]; } },
@@ -184,7 +185,7 @@ test("the row: every kind draws the x top right, and it sends only follow.dismis
     let moved = 0;
     let r!: ReturnType<typeof create>;
     const orig = console.error; console.error = () => {};
-    try { await act(() => { r = create(createElement(QueryClientProvider, { client: testQueryClient() }, createElement(NeedsYouList, { workspace: w, theme, compact: true, now: clock, actions: { after: () => { moved++; } } }))); }); }
+    try { await act(() => { r = create(createElement(QueryClientProvider, { client: new QueryClient() }, createElement(NeedsYouList, { workspace: w, theme, compact: true, now: clock, actions: { after: () => { moved++; } } }))); }); }
     finally { console.error = orig; }
     const xs = r.root.findAll(n => typeof n.props.onPress === "function" && /^Remove .*: it no longer needs you, and the agent isn't messaged$/.test(String(n.props.accessibilityLabel ?? "")));
     const labels = [...new Set(xs.map(n => n.props.accessibilityLabel))];
