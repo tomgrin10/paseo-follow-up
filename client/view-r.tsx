@@ -1,7 +1,8 @@
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useLineHover } from "./line-hover";
 import { Platform, View, type TextStyle } from "react-native";
-import { Icon, copyText } from "@getpaseo/plugin/client/ui";
+import { Icon, copyText, useToast } from "@getpaseo/plugin/client/ui";
+import { useQueryClient } from "@tanstack/react-query";
 import type { RowMenuItem } from "../shared/row-menu";
 import type { Workstream } from "../shared/home";
 import { RowMenu, useRowMenuTrigger, type DomNode, type MenuAnchor, type RowMenuOpen } from "./row-menu";
@@ -32,7 +33,7 @@ import { PrDetail } from "./pr-sheet";
 import { RecentSteps } from "./agent-card";
 import { ReplyBox } from "./home";
 import { NeedsYouList } from "./needs-you";
-import { agentTreeRpc } from "../shared/contracts";
+import { agentTreeRpc, sendRpc } from "../shared/contracts";
 import { freshLabel, pointedCards, stableOrder, startsFolded } from "../shared/card-view";
 import { ago, needsYou, prTone, stackOrder, type NeedItem } from "../shared/attention";
 import { compactPrStatus, checksState } from "../shared/pr-status";
@@ -51,6 +52,11 @@ import { tabLink, useColumnShowing, useReportColumnShowing, useTabPick, useTabSh
 import type { AgentTreeNode, InboxRow } from "../shared/inbox";
 import type { InboxStore } from "./inbox-store";
 import type { Pr, Workspace } from "../shared/model";
+import { overviewWaits, queuedFix, type PrWait, type QueuedFix } from "../shared/overview-waits";
+import { useAutoSendHold } from "./send-hold";
+import { withAlpha } from "./theme";
+/** A goal longer than this (or on several lines) folds to two lines with Read all on the Overview. */
+const GOAL_FOLD_CHARS = 140;
 import type { ViewPlace } from "./agent-card";
 import type { BlockBrief } from "../shared/needs-block";
 import { allQuestions } from "../shared/outside-run";
@@ -707,6 +713,12 @@ function Reader({ listRows, open, workspace: w, theme, compact, now, place, wide
   const pad = compact ? 16 : 28;
   const beside = place === "panel";
   const [replying, setReplying] = useState(false);
+  // The Overview's goal (two lines until Read all) and its grouped rows, opened in place.
+  const [goalOpen, setGoalOpen] = useState(false);
+  // A queued fix and why it waits (invariant 295): Home's Sending answer, the governor's hold included.
+  const hold = useAutoSendHold(!!queuedFix(w, now, null));
+  const fix = queuedFix(w, now, hold);
+  const [openGroups, setOpenGroups] = useState<readonly string[]>([]);
   const bigTitle = compact ? t.title : { color: c.foreground, fontSize: 18, lineHeight: 25, fontWeight: "600" as const };
   // The reply box under agent, PR and card items; never under a question (one text box at a time), never beside the chat.
   const reply = (agentId: string, about: string | null, name = "the main agent") => beside ? null : <View style={{ marginTop: 20, marginHorizontal: -14 }}>
@@ -792,15 +804,15 @@ function Reader({ listRows, open, workspace: w, theme, compact, now, place, wide
     }
     case "stack": {
       const prs = stackOrder(w.prs.filter(p => p.stack === open.stack));
-      body = <>{head("Layers", c.foreground, open.stack, `${prs.length} PRs, in merge order`)}<StackLadder w={w} prs={prs} now={now} theme={theme} compact={compact} onPick={onPick} /></>;
+      body = <>{head("Layers", c.foreground, open.stack, `${prs.length} PRs, in merge order`)}<StackLadder w={w} prs={prs} now={now} theme={theme} compact={compact} onPick={onPick} fix={fix} /></>;
       break;
     }
     case "prs-all": {
       const groups = stackRows(w.prs);
       body = <>{head("GitPullRequest", c.foreground, "All pull requests", allWords(w.prs.length, groups))}
         {groups.map(g => <View key={g.kind === "lone" ? g.pr.key : g.stack} style={{ marginBottom: 18 }}>
-          {g.kind === "stack" ? <AllStack w={w} stack={g.stack} words={g.words} now={now} theme={theme} compact={compact} onPick={onPick} />
-            : <StackLadder w={w} prs={[g.pr]} now={now} theme={theme} compact={compact} onPick={onPick} />}
+          {g.kind === "stack" ? <AllStack w={w} stack={g.stack} words={g.words} now={now} theme={theme} compact={compact} onPick={onPick} fix={fix} />
+            : <StackLadder w={w} prs={[g.pr]} now={now} theme={theme} compact={compact} onPick={onPick} fix={fix} />}
         </View>)}</>;
       break;
     }
@@ -875,30 +887,53 @@ function Reader({ listRows, open, workspace: w, theme, compact, now, place, wide
     }
     case "overview": {
       // The goal, what the work waits on, and the main agent's last words; reachable at any time from the goal row.
+      // Each PR row says what it waits on and who moves it, alike rows as one (invariant 295, shared/overview-waits.ts).
       const main = workspaceNow(w, rows, now).find(n => n.role === "main");
       const waiting = needsCount(needsYou(w, now), needsExtra(w, parts));
-      const live = w.batches.filter(b => b.state === "pending" || b.state === "sending" || b.state === "sent" || b.state === "uncertain");
-      const waits = w.prs.filter(p => p.snapshot?.state === "OPEN" && prTone(p) !== "approved").map(p => {
-        const tone = prTone(p); const word = prWord(compactPrStatus(p).label);
-        const batch = live.find(b => b.tasks.some(x => x.target === p.key));
-        const who = batch ? (batch.state === "sent" ? "the agent is fixing it" : "queued, goes with your Send") : null;
-        return { key: p.key, tone, text: `#${p.number} ${word}${who ? ` · ${who}` : ""}` };
-      });
+      const waits = overviewWaits(w, now, { hold });
+      const goal = w.goal?.trim() ?? "";
+      const long = goal.length > GOAL_FOLD_CHARS || goal.includes("\n");
+      const milestone = w.milestones?.[w.mainAgentId]?.now?.trim() || null;
+      const work = main?.work?.text && main.work.text !== "Main agent" && main.work.text !== milestone ? lowerLead(main.work.text) : null;
+      const prRow = (x: PrWait, inGroup = false) => <Pressable key={x.key} accessibilityRole="button" accessibilityLabel={`#${x.number} ${x.title}, ${x.words}`} onPress={() => onPick({ kind: "pr", key: x.key })}
+        style={{ flexDirection: "row", gap: 10, paddingVertical: compact ? 8 : 4, paddingLeft: inGroup ? 24 : 0 }}>
+        <View style={{ paddingTop: 2 }}><Icon name="GitPullRequest" size={14} color={toneColor(c, x.tone)} /></View>
+        <Text style={[t.body, { flex: 1 }]}><Text style={{ color: x.tone === "danger" ? c.statusDanger : c.foreground }}>#{x.number}</Text>{inGroup && x.title ? <Text style={{ color: c.foregroundMuted }}> <RichText plain style={{ color: c.foregroundMuted }}>{x.title}</RichText></Text> : <Text style={{ color: x.tone === "danger" ? c.statusDanger : c.foreground }}> <RichText plain style={{ color: x.tone === "danger" ? c.statusDanger : c.foreground }}>{x.words}</RichText></Text>}</Text>
+      </Pressable>;
       body = <>
         <View style={{ flexDirection: "row", gap: 10, marginBottom: 6 }}>
           <View style={{ paddingTop: 4 }}><Icon name={waiting ? "CircleAlert" : "CircleCheck"} size={16} color={waiting ? c.statusWarning : readable(c.statusSuccess, c)} /></View>
           <Text style={[bigTitle, { flex: 1 }]}>{waiting ? `${waiting} ${waiting === 1 ? "thing needs" : "things need"} you` : "Nothing needs you right now"}</Text>
         </View>
-        {!!w.goal?.trim() && <RichText plain style={[t.body, { paddingLeft: 26, color: c.foregroundMuted, marginBottom: 18 }]}>{w.goal.trim()}</RichText>}
+        {!!goal && <View style={{ paddingLeft: 26, marginBottom: milestone ? 6 : 18 }}>
+          <RichText plain numberOfLines={goalOpen ? undefined : 2} style={[t.body, { color: c.foregroundMuted }]}>{goal}</RichText>
+          {long && <Pressable accessibilityRole="button" accessibilityLabel={goalOpen ? "Show less of the goal" : "Read the whole goal"} onPress={() => setGoalOpen(o => !o)} style={{ alignSelf: "flex-start", paddingVertical: compact ? 10 : 2 }}>
+            <Text style={[t.meta, { textDecorationLine: "underline" }]}>{goalOpen ? "Show less" : "Read all"}</Text>
+          </Pressable>}
+        </View>}
+        {!!milestone && <View style={{ flexDirection: "row", gap: 10, marginBottom: 18 }}>
+          <View style={{ paddingTop: 3 }}><Icon name="Flag" size={14} color={c.foregroundMuted} /></View>
+          <Text style={[t.body, { flex: 1 }]}><Text style={{ color: c.foregroundMuted }}>Now: </Text>{milestone}</Text>
+        </View>}
         {(waits.length > 0 || !!main) && <><Text accessibilityRole="header" style={[t.section, { marginBottom: 6 }]}>Waiting on</Text>
           {main && <View style={{ flexDirection: "row", gap: 10, paddingVertical: 4 }}>
             <View style={{ paddingTop: 2 }}><RowGlyph icon={main.state.kind === "working" ? SPIN : "Bot"} size={14} color={main.state.kind === "working" ? runningColor(c) : c.foregroundMuted} theme={theme} /></View>
-            <Text style={[t.body, { flex: 1 }]}>The main agent{main.work?.text && main.work.text !== "Main agent" ? `: ${lowerLead(main.work.text)}` : ""}{main.state.text ? ` · ${lowerLead(main.state.text)}` : ""}</Text>
+            <Text style={[t.body, { flex: 1 }]}>The main agent{work ? `: ${work}` : ""}{main.state.text ? ` · ${lowerLead(main.state.text)}` : ""}</Text>
           </View>}
-          {waits.map(x => <Pressable key={x.key} accessibilityRole="button" onPress={() => onPick({ kind: "pr", key: x.key })} style={{ flexDirection: "row", gap: 10, paddingVertical: 4 }}>
-            <View style={{ paddingTop: 2 }}><Icon name="GitPullRequest" size={14} color={toneColor(c, x.tone)} /></View>
-            <Text style={[t.body, { flex: 1 }]}>{x.text}</Text>
-          </Pressable>)}</>}
+          {waits.map(r => {
+            if (r.kind === "pr") return prRow(r);
+            const on = openGroups.includes(r.key);
+            return <View key={r.key}>
+              <Pressable accessibilityRole="button" accessibilityState={{ expanded: on }} accessibilityLabel={`${r.words}. ${on ? "Hide" : "Show"} them`} onPress={() => setOpenGroups(g => on ? g.filter(k => k !== r.key) : [...g, r.key])}
+                style={{ flexDirection: "row", gap: 10, paddingVertical: compact ? 8 : 4 }}>
+                <View style={{ paddingTop: 2 }}><Icon name="GitPullRequest" size={14} color={toneColor(c, r.tone)} /></View>
+                <RichText plain style={[t.body, { flex: 1 }]}>{r.words}</RichText>
+                <View style={{ paddingTop: 2 }}><Icon name={on ? "ChevronDown" : "ChevronRight"} size={14} color={c.foregroundMuted} /></View>
+              </Pressable>
+              {on && r.prs.map(x => prRow(x, true))}
+            </View>;
+          })}</>}
+        {fix && <FixQueued fix={fix} w={w} theme={theme} compact={compact} />}
         {main && <><Text accessibilityRole="header" style={[t.section, { marginTop: 18, marginBottom: 2 }]}>Main agent</Text>
           <View style={{ marginHorizontal: compact ? -16 : -12 }}>
             <RecentSteps agentId={main.agentId} name="the main agent" theme={theme} compact={compact} steps={4} place={place} reply={!beside} prs={w.prs} openAgent={openAgent} />
@@ -940,13 +975,16 @@ function cardGlyph(card: ViewCard): string {
 }
 
 /** One stack's PRs, base to top, joined by the stack line: each PR's state in words, its checks and what's queued for its agent. */
-function StackLadder({ w, prs, now, theme, compact, onPick }: { w: Workspace; prs: readonly Pr[]; now: number; theme: Theme; compact: boolean; onPick: (o: Open) => void }) {
+function StackLadder({ w, prs, now, theme, compact, onPick, fix }: { w: Workspace; prs: readonly Pr[]; now: number; theme: Theme; compact: boolean; onPick: (o: Open) => void; fix: QueuedFix | null }) {
   const c = theme.colors; const t = text(c, compact);
   const live = w.batches.filter(b => b.state === "pending" || b.state === "sending" || b.state === "sent" || b.state === "uncertain");
   return <View>
     {prs.map((p, i) => {
       const tone = prTone(p); const st = compactPrStatus(p); const s = p.snapshot;
-      const queued = queuedWords(live.flatMap(b => b.tasks.filter(x => x.target === p.key).map(x => ({ kind: x.kind, sent: b.state === "sent" }))));
+      const mine = live.flatMap(b => b.tasks.filter(x => x.target === p.key).map(x => ({ kind: x.kind, sent: b.state === "sent", batch: b.id })));
+      // Queued for the agent, and why it waits (the governor's hold included): the Sending answer's words, never our own.
+      const words = queuedWords(mine);
+      const queued = words && fix && mine.some(x => !x.sent && x.batch === fix.batchId) ? `${words} · ${fix.why}` : words;
       const checks = s?.state === "OPEN" ? checksLine(p) : null;
       return <Pressable key={p.key} accessibilityRole="button" accessibilityLabel={`#${p.number} ${s?.title ?? ""}, ${st.label}`} onPress={() => onPick({ kind: "pr", key: p.key })}
         style={state => ({ ...focusRing((state as { focused?: boolean }).focused, c, true), flexDirection: "row", gap: 12, paddingRight: 8, borderRadius: 6, backgroundColor: (state as { hovered?: boolean }).hovered ? c.surface1 : "transparent" })}>
@@ -970,7 +1008,7 @@ function StackLadder({ w, prs, now, theme, compact, onPick }: { w: Workspace; pr
 }
 
 /** One stack in All pull requests: its name and words over its ladder; a stack that merged whole is folded to one line. */
-function AllStack({ w, stack, words, now, theme, compact, onPick }: { w: Workspace; stack: string; words: string; now: number; theme: Theme; compact: boolean; onPick: (o: Open) => void }) {
+function AllStack({ w, stack, words, now, theme, compact, onPick, fix }: { w: Workspace; stack: string; words: string; now: number; theme: Theme; compact: boolean; onPick: (o: Open) => void; fix: QueuedFix | null }) {
   const c = theme.colors; const t = text(c, compact);
   const prs = stackOrder(w.prs.filter(p => p.stack === stack));
   const settled = prs.filter(p => p.snapshot?.state === "MERGED" || p.snapshot?.state === "CLOSED");
@@ -980,7 +1018,7 @@ function AllStack({ w, stack, words, now, theme, compact, onPick }: { w: Workspa
     <Pressable accessibilityRole="button" onPress={() => onPick({ kind: "stack", stack })} style={{ flexDirection: "row", alignItems: "center", gap: 8, paddingVertical: 4 }}>
       <Icon name="Layers" size={14} color={c.foreground} /><Text style={[t.label, { flex: 1 }]}>{stack}</Text><Text style={t.meta}>{words}</Text>
     </Pressable>
-    <StackLadder w={w} prs={shown} now={now} theme={theme} compact={compact} onPick={onPick} />
+    <StackLadder w={w} prs={shown} now={now} theme={theme} compact={compact} onPick={onPick} fix={fix} />
     {settled.length > 0 && <Pressable accessibilityRole="button" accessibilityState={{ expanded: showMerged }} onPress={() => setShowMerged(v => !v)} style={{ alignSelf: "flex-start", flexDirection: "row", alignItems: "center", gap: 4, paddingVertical: compact ? 10 : 4, paddingLeft: 28 }}>
       <Icon name={showMerged ? "ChevronDown" : "ChevronRight"} size={12} color={c.foregroundMuted} />
       <Text style={t.meta}>{showMerged ? "Hide merged" : `${settled.length} merged`}</Text>
@@ -1274,4 +1312,39 @@ function PaneListBody(p: PanelProps & { section: PaneKey }) {
       {section === "resources" && <View style={{ flexDirection: "row", paddingHorizontal: compact ? 8 : 6, paddingTop: 6 }}><InlineLink icon="Pencil" label="Edit resources" theme={theme} compact={compact} onPress={p.editLinks} /></View>}
     </ScrollView>
   </View>;
+}
+
+/**
+ * Under the overview's waits: a queued fix, why it waits and Send now (invariant 295). The machine-wide hold reads as
+ * Home's hold line does (shared/sending.ts autoSendHold); Send now is the developer's Send (follow.send), offered only
+ * where the server would take it, the same path as the Messages strip's.
+ */
+function FixQueued({ fix, w, theme, compact }: { fix: QueuedFix; w: Workspace; theme: Theme; compact: boolean }) {
+  const c = theme.colors; const t = text(c, compact);
+  return <View accessibilityRole="summary" style={{ marginTop: 10, gap: 8 }}>
+    {fix.hold && <View style={{ flexDirection: "row", gap: 8, paddingHorizontal: 10, paddingVertical: 8, borderRadius: 6, backgroundColor: withAlpha(c.statusWarning, 0.1) }}>
+      <View style={{ paddingTop: 2 }}><Icon name="CirclePause" size={14} color={c.statusWarning} /></View>
+      <Text style={[t.body, { flex: 1 }]}>{fix.hold}</Text>
+    </View>}
+    <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 8 }}>
+      <Text style={[t.meta, { flexGrow: 1, flexShrink: 1, minWidth: 0 }]}>{fix.line}</Text>
+      {fix.canSendNow && <SendFixNow fix={fix} w={w} theme={theme} compact={compact} />}
+    </View>
+  </View>;
+}
+
+function SendFixNow({ fix, w, theme, compact }: { fix: QueuedFix; w: Workspace; theme: Theme; compact: boolean }) {
+  const send = useRpc(sendRpc); const cache = useQueryClient(); const toast = useToast();
+  const [busy, setBusy] = useState(false);
+  const press = async () => {
+    setBusy(true);
+    try {
+      const after = await send({ workspaceId: w.id, batchId: fix.batchId });
+      const b = after.batches.find(x => x.id === fix.batchId);
+      const out = !b || ["sent", "sending", "completed"].includes(b.state);
+      toast.show(out ? "Sent to the main agent" : b.state === "pending" ? "Queued. It goes out when the main agent is free." : b.result || "The message couldn't be sent.", { variant: out ? "success" : "info" });
+    } catch (error) { toast.error(error instanceof Error ? error.message : "The message couldn't be sent."); }
+    finally { setBusy(false); void cache.invalidateQueries(); }
+  };
+  return <Button theme={theme} compact={compact} kind="secondary" title="Send now" accessibilityLabel={`Send ${fix.what} to the main agent now`} loading={busy} disabled={busy} onPress={() => void press()} />;
 }
