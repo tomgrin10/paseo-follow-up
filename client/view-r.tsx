@@ -1,5 +1,4 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { useLineHover } from "./line-hover";
 import { Platform, View } from "react-native";
 import { Icon } from "@getpaseo/plugin/client/ui";
 import { usePaseo, useRpc } from "@getpaseo/plugin/client";
@@ -7,7 +6,6 @@ import { Pressable, Text } from "./text";
 import { ScrollView } from "./keyboard";
 import { RichText } from "./rich-text";
 import { Button, IconButton, focusRing, text, type Theme } from "./kit";
-import { Spinner } from "./motion";
 import { headlineColor, readable, runningColor, toneColor } from "./theme";
 import { CardOpenContext, ShownCard } from "./shown-cards";
 import { useCards, type ViewCard } from "./card-data";
@@ -28,22 +26,13 @@ import { followUpObligations } from "../shared/follow-up";
 import { workspaceNow, lowerLead } from "../shared/now";
 import { ChipLine, useRowChipActions, type ChipRow } from "./row-chips";
 import type { RowChip, RowChips } from "../shared/row-chips";
-import { capRows, unsettledRows, showAllWords, dockTiles, fitCount, indexSections, lastActivityWords, needChips, needLook, needsCount, needsEntries, quietRows, sectionSummary, stackRows, keyIntent, queuedWords, readerFor, rowSelect, viewAtRow, navBack, navGo, INDEX_SPLIT, indexDefaultFraction, type DockTile, type IndexSection, type NavHow } from "../shared/view-r";
-import { ResizableSplit } from "./split";
-import { readIndexFraction, writeIndexFraction } from "../shared/settings-nav";
-import { useViewVersion } from "./view-store";
+import { indexSections, needChips, needLook, needsCount, needsEntries, sectionSummary, stackRows, keyIntent, queuedWords, readerFor, rowSelect, viewAtRow, type IndexSection } from "../shared/view-r";
 import { takeViewAt, useViewAt } from "./view-at";
 import type { AgentTreeNode, InboxRow } from "../shared/inbox";
 import type { Pr, Workspace } from "../shared/model";
 import type { ViewPlace } from "./agent-card";
 import type { BlockBrief } from "../shared/needs-block";
 import { allQuestions } from "../shared/outside-run";
-import { finishedAgent, finishedLink, finishedPr, finishedTask } from "../shared/finished";
-import { AnswerItem, YourQuestionsCard, answerMeta } from "./your-questions";
-import { useContextStore } from "./more-context";
-import type { ContextRequest } from "../shared/catch-up";
-import { answerLine, askingNow, questionLine, unreadAnswer } from "../shared/your-questions";
-import { CardBoundary, orLogged } from "./card-boundary";
 
 /**
  * The new workspace view (Display `enable_new_workspace_view`, beta; invariant 220): an index and a reader. A narrow
@@ -63,10 +52,6 @@ import { CardBoundary, orLogged } from "./card-boundary";
  * - Keys (web): j/k and ↑/↓ walk the rows; Enter or → moves into the reader; a–e pick a question's option, ⌘↵ sends;
  *   Esc or ← goes back to the index.
  * - Selecting is view state, never an action: every action in the reader is the same RPC and tool as before.
- * - The tab's index shows at most 5 rows a section (the 4 first and "N more", which opens the whole list in the
- *   reader). The side panel and phone (invariant 225) are Needs you and a dock: six one-line tiles under the header
- *   that never move (`Dock`), the goal on one line, then Needs you filling what is left (`NeedsFill`); a tile opens its
- *   list in Needs you's place with Back. A stack row opens its PRs in place; an agent row has its own Open chat.
  */
 
 type Open =
@@ -75,21 +60,18 @@ type Open =
   | { kind: "pr"; key: string } | { kind: "stack"; stack: string } | { kind: "prs-all" }
   | { kind: "task"; id: string } | { kind: "tasks-done" }
   | { kind: "spec" } | { kind: "link"; key: string } | { kind: "links-all" }
-  | { kind: "agent"; id: string; node?: AgentTreeNode } | { kind: "subagents"; id: string; all?: boolean }
-  | { kind: "answer"; id: string } | { kind: "questions" }
-  | { kind: "overview" } | { kind: "list"; section: IndexSection };
+  | { kind: "agent"; id: string; node?: AgentTreeNode } | { kind: "subagents"; id: string }
+  | { kind: "overview" };
 type Row = { key: string; section: IndexSection; icon: string; color: string; title: string; meta?: string | null; metaColor?: string; open: Open; a11y?: string; muted?: boolean; depth?: number; expanded?: boolean;
-  /** Settled (invariant 271): left out by default, listed behind its section's "Show all N". */
-  settled?: boolean;
   /** A Needs-you question's one-click chips (invariant 200, needChips): answer from the index; Read opens it in the reader. */
-  chips?: RowChips | null;
-  /** A second line under the title: an answer's first line under its question (invariant 259). */
-  sub?: string | null };
+  chips?: RowChips | null };
 type OnChip = (s: ChipRow, chip: RowChip) => void;
 
 /** What the view's Needs-you list is built from: the permissions, the brief (folding into its question) and the questions. */
-export const needsExtra = (w: Workspace, parts: Pick<ReaderParts, "permissionCount" | "brief" | "asked">) => ({ permissions: parts.permissionCount, brief: parts.brief?.ask ?? null, questions: allQuestions(w), answers: parts.asked });
+export const needsExtra = (w: Workspace, parts: Pick<ReaderParts, "permissionCount" | "brief">) => ({ permissions: parts.permissionCount, brief: parts.brief?.ask ?? null, questions: allQuestions(w) });
 
+export const INDEX_W = (width: number) => width >= 1400 ? 320 : width >= 1100 ? 300 : 272;
+const LINKS_SHOWN = 3;
 const SECTION_LABEL: Record<IndexSection, string> = { goal: "", needs: "Needs you", prs: "Pull requests", cards: "Cards", tasks: "Tasks", links: "Spec and linked", agents: "Agents" };
 
 export type ReaderParts = {
@@ -102,16 +84,10 @@ export type ReaderParts = {
   brief: { title: string; card: ReactNode; ask: BlockBrief } | null;
   /** Spec and linked's sheet (edit the spec link and the linked items). */
   editLinks: () => void;
-  /** This workspace's questions (Your questions, the client's one store): unread answers are Needs-you rows. */
-  asked: readonly ContextRequest[];
 };
 
-/** Where the view is: one step of its history (invariant 270, one-back-follows-history). */
-type Place = { selKey: string | null; opened: Open | null; narrowOpen: boolean; pane: PaneKey | null };
-const samePlace = (a: Place, b: Place) => a.selKey === b.selKey && a.narrowOpen === b.narrowOpen && a.pane === b.pane && (a.opened ? openKey(a.opened) : "") === (b.opened ? openKey(b.opened) : "");
-
 const openKey = (o: Open): string => o.kind === "need" ? `need:${o.item.key}` : o.kind === "card" ? `card:${o.id}` : o.kind === "pr" ? `pr:${o.key}` : o.kind === "stack" ? `stack:${o.stack}`
-  : o.kind === "task" ? `task:${o.id}` : o.kind === "link" ? `link:${o.key}` : o.kind === "answer" ? `answer:${o.id}` : o.kind === "agent" ? `agent:${o.id}` : o.kind === "subagents" ? `subagents:${o.id}${o.all ? ":all" : ""}` : o.kind;
+  : o.kind === "task" ? `task:${o.id}` : o.kind === "link" ? `link:${o.key}` : o.kind === "agent" ? `agent:${o.id}` : o.kind === "subagents" ? `subagents:${o.id}` : o.kind;
 
 export function ViewR({ workspace: w, theme, compact, now, place, wide, width, header, top, rows, openAgent, browserReady, parts, jump }: {
   /** The header's "5 need you" / "1 to fix", pressed: select the first ask, or the first PR to fix. */
@@ -121,16 +97,13 @@ export function ViewR({ workspace: w, theme, compact, now, place, wide, width, h
 }) {
   const c = theme.colors;
   const [openSubs, setOpenSubs] = useState<readonly string[]>([]);
-  // Agents whose closed subagents show too ("Show all N", invariant 271).
-  const [allSubs, setAllSubs] = useState<readonly string[]>([]);
-  const index = useIndexRows(w, theme, now, rows, wide, parts, openSubs, allSubs);
-  const needs = index.rows.filter(r => r.section === "needs" && r.open.kind !== "overview" && r.open.kind !== "questions");
+  const index = useIndexRows(w, theme, now, rows, wide, parts, openSubs);
+  const needs = index.rows.filter(r => r.section === "needs" && r.open.kind !== "overview");
   const [selKey, setSelKey] = useState<string | null>(null);
   const [opened, setOpened] = useState<Open | null>(null);
   const [narrowOpen, setNarrowOpen] = useState(false);
-  // The side panel's open tile (invariant 225): its list sits in Needs you's place until Back.
-  const [pane, setPane] = useState<PaneKey | null>(null);
   const lastNeed = useRef(0);
+  const readerRef = useRef<View>(null);
   const byKey = new Map(index.rows.map(r => [r.key, r]));
   let sel: Row | null = selKey ? byKey.get(selKey) ?? null : null;
   // The selected ask left the index (answered, merged, sent): the next ask in its place, else the overview.
@@ -145,25 +118,11 @@ export function ViewR({ workspace: w, theme, compact, now, place, wide, width, h
   const onChip = useRowChipActions(null, useCallback((s: ChipRow) => pickRef.current(s.key), []));
   const toggleSubs = (id: string) => setOpenSubs(prev => prev.includes(id) ? prev.filter(x => x !== id) : [...prev, id]);
   pickRef.current = key => { const r = byKey.get(key); if (r) pick(r); };
-  // One Back (invariant 270): every press is a step in one history; walking (↑/↓, j/k, Previous/Next) adds none.
-  const [hist, setHist] = useState<readonly Place[]>([]);
-  const here = (): Place => ({ selKey: sel?.key ?? null, opened: open, narrowOpen, pane });
-  const restore = (p: Place) => { setSelKey(p.selKey); setOpened(p.opened); setNarrowOpen(p.narrowOpen); setPane(p.pane); };
-  const go = (to: Place, how: NavHow) => { const from = here(); setHist(h => navGo(h, from, to, how, samePlace)); restore(to); };
-  const back = () => {
-    const start: Place = { selKey: null, opened: wide ? { kind: "overview" } : null, narrowOpen: false, pane: null };
-    const b = navBack(hist, start); setHist(b.hist); restore(b.to);
-  };
-  const openPane = (p: PaneKey | null) => { if (p === null || p === pane) back(); else go({ ...here(), selKey: sel?.key ?? null, pane: p }, "press"); };
-  const pick = (row: Row | null, o?: Open, how: NavHow = "press") => {
+  const pick = (row: Row | null, o?: Open, how: "press" | "step" = "press") => {
     const does = rowSelect(row?.open.kind ?? "", how);
-    if (row?.open.kind === "subagents") {
-      // "Show all N" under a tree: the closed ones join it, folded open; never a step of the history.
-      if (row.open.all && does.fold) { const id = row.open.id; setAllSubs(prev => prev.includes(id) ? prev : [...prev, id]); setOpenSubs(prev => prev.includes(id) ? prev : [...prev, id]); return; }
-      if (does.fold) toggleSubs(row.open.id); if (does.select) { setOpened(open); setSelKey(row.key); } return;
-    }
+    if (row?.open.kind === "subagents") { if (does.fold) toggleSubs(row.open.id); if (does.select) { setOpened(open); setSelKey(row.key); } return; }
     if (row?.section === "needs") lastNeed.current = Math.max(0, needs.indexOf(row));
-    go({ selKey: row?.key ?? null, opened: o ?? row?.open ?? null, narrowOpen: wide ? narrowOpen : true, pane }, how);
+    setSelKey(row?.key ?? null); setOpened(o ?? row?.open ?? null); if (!wide) setNarrowOpen(true);
   };
   useEffect(() => {
     if (!jump) return;
@@ -214,7 +173,7 @@ export function ViewR({ workspace: w, theme, compact, now, place, wide, width, h
       const el = e.target as El | null;
       const typing = !!el && (el.tagName === "INPUT" || el.tagName === "TEXTAREA" || !!el.isContentEditable);
       const inReader = !!el?.closest?.(`[data-testid="follow-up-reader"]`);
-      const intent = keyIntent({ key: e.key, meta: e.metaKey, ctrl: e.ctrlKey, alt: e.altKey, shift: e.shiftKey, typing, inReader, narrowOpen: !wide && (narrowOpen || !!pane), question: open.kind === "need" && open.item.kind === "question" });
+      const intent = keyIntent({ key: e.key, meta: e.metaKey, ctrl: e.ctrlKey, alt: e.altKey, shift: e.shiftKey, typing, inReader, narrowOpen: !wide && narrowOpen, question: open.kind === "need" && open.item.kind === "question" });
       if (!intent) return;
       const r = root();
       if (intent.kind === "step") { e.preventDefault(); step(intent.by); }
@@ -232,93 +191,63 @@ export function ViewR({ workspace: w, theme, compact, now, place, wide, width, h
         const send = Array.from(r?.querySelectorAll?.(`[role="button"], button`) ?? []).find(x => /^Send/.test(x.getAttribute?.("aria-label") ?? ""));
         if (send?.click) { e.preventDefault(); send.click(); }
       } else if (intent.kind === "back") {
-        // Esc and ← are the one Back: one step of the view's history (invariant 270).
         e.preventDefault();
-        back();
+        if (!wide && narrowOpen) setNarrowOpen(false);
+        else doc.querySelector?.(`[data-testid="follow-up-index"] [aria-selected="true"]`)?.focus?.();
       }
     };
     doc.addEventListener("keydown", down, true); doc.addEventListener("keydown", on);
     return () => { doc.removeEventListener("keydown", down, true); doc.removeEventListener("keydown", on); };
   });
-  // Answered: the next ask takes its place, a walk rather than a step (Back never returns to an answered ask).
-  const advance = () => { const i = needs.findIndex(r => r.key === sel?.key); const next = needs[i + 1] ?? needs[i - 1] ?? null; lastNeed.current = Math.max(0, i); if (next) pick(next, undefined, "step"); else { setSelKey(null); setOpened({ kind: "overview" }); } };
-  // The one Back: the narrow reader's bar, else the tab's reader once there is somewhere to go back to.
-  const readerBack = !wide || hist.length > 0 || open.kind !== "overview" ? back : null;
+  const advance = () => { const i = needs.findIndex(r => r.key === sel?.key); const next = needs[i + 1] ?? needs[i - 1] ?? null; lastNeed.current = Math.max(0, i); if (next) pick(next); else { setSelKey(null); setOpened({ kind: "overview" }); } };
   const sectionRows = sel ? index.rows.filter(r => r.section === sel!.section) : [];
-  // Its own boundary (invariant 266): a page that throws draws one line, under the one Back on a narrow view.
-  const readerBody = <CardBoundary key={sel?.key ?? openKey(open)} theme={theme} compact={compact} name={`reader:${sel?.key ?? openKey(open)}`} report={{ part: "reader", section: sel?.section ?? open.kind }}
-      after={!wide ? <BackButton theme={theme} compact={compact} onPress={back} /> : null}>
-    <Reader open={open} listRows={sec => listRows(index, w, theme, sec)} workspace={w} theme={theme} compact={compact} now={now} place={place} wide={wide} rows={rows} cards={index.cards} linked={index.linked}
+  const reader = <View ref={readerRef} testID="follow-up-reader" style={{ flex: 1, minWidth: 0, minHeight: 0, backgroundColor: c.surface0 }}>
+    <Reader key={sel?.key ?? openKey(open)} open={open} workspace={w} theme={theme} compact={compact} now={now} place={place} wide={wide} rows={rows} cards={index.cards} linked={index.linked}
       openAgent={openAgent} browserReady={browserReady} parts={parts} onAnswered={advance} onPick={(o) => { const r = index.rows.find(x => openKey(x.open) === openKey(o)) ?? null; pick(r, o); }}
-      back={readerBack}
-      nav={!wide ? { prev: at > 0 ? () => step(-1) : null, next: at < index.rows.length - 1 ? () => step(1) : null, where: sel && SECTION_LABEL[sel.section] ? `${SECTION_LABEL[sel.section]} · ${sectionRows.indexOf(sel) + 1} of ${sectionRows.length}` : open.kind === "list" ? `${SECTION_LABEL[open.section]} · all` : open.kind === "prs-all" ? "Pull requests · all" : "Overview" } : null}
-      position={sel?.section === "needs" && needs.length > 1 && needs.includes(sel) ? { at: needs.indexOf(sel) + 1, of: needs.length, prev: needs.indexOf(sel) > 0 ? () => pick(needs[needs.indexOf(sel!) - 1]!, undefined, "step") : null, next: needs.indexOf(sel) < needs.length - 1 ? () => pick(needs[needs.indexOf(sel!) + 1]!, undefined, "step") : null } : null} />
-    </CardBoundary>;
-  const reader = <View testID="follow-up-reader" style={{ flex: 1, minWidth: 0, minHeight: 0, backgroundColor: c.surface0 }}>{readerBody}</View>;
-  const list = <IndexList index={index} selected={sel?.key ?? null} theme={theme} compact={compact} onPick={r => pick(r)} wide={wide} openAll={() => pick(null, { kind: "prs-all" })} onChip={onChip} openList={s => pick(null, { kind: "list", section: s })} />;
-  // The tab: the reader, then the index on the right behind a divider the developer drags (invariant 269), so the view
-  // isn't Paseo's sidebar and then a second sidebar; its share is kept per device.
+      nav={!wide ? { back: () => setNarrowOpen(false), prev: at > 0 ? () => step(-1) : null, next: at < index.rows.length - 1 ? () => step(1) : null, where: sel && SECTION_LABEL[sel.section] ? `${SECTION_LABEL[sel.section]} · ${sectionRows.indexOf(sel) + 1} of ${sectionRows.length}` : "Overview" } : null}
+      position={sel?.section === "needs" && needs.length > 1 && needs.includes(sel) ? { at: needs.indexOf(sel) + 1, of: needs.length, prev: needs.indexOf(sel) > 0 ? () => pick(needs[needs.indexOf(sel!) - 1]!) : null, next: needs.indexOf(sel) < needs.length - 1 ? () => pick(needs[needs.indexOf(sel!) + 1]!) : null } : null} />
+  </View>;
+  const list = <IndexList index={index} selected={sel?.key ?? null} theme={theme} compact={compact} onPick={r => pick(r)} wide={wide} openAll={() => pick(null, { kind: "prs-all" })} onChip={onChip} />;
   if (wide) return <View testID="follow-up-view-r" style={{ flex: 1, minHeight: 0 }}>
     {place !== "panel" && top}
     {header}
-    <IndexSplit theme={theme} width={width} main={readerBody} side={<ScrollView style={{ flex: 1 }} contentContainerStyle={{ paddingBottom: 16 }}>{list}</ScrollView>} />
+    <View style={{ flex: 1, minHeight: 0, flexDirection: "row" }}>
+      <View testID="follow-up-index" style={{ width: INDEX_W(width), flexShrink: 0, borderRightWidth: 1, borderRightColor: c.border, backgroundColor: c.surface0 }}>
+        <ScrollView style={{ flex: 1 }} contentContainerStyle={{ paddingBottom: 16 }}>{list}</ScrollView>
+      </View>
+      {reader}
+    </View>
   </View>;
   return <View testID="follow-up-view-r" style={{ flex: 1, minHeight: 0 }}>
     {(!compact || place !== "panel") && top}
     {narrowOpen ? <View style={{ flex: 1, minHeight: 0 }}>{header}{reader}</View>
-      : <View style={{ flex: 1, minHeight: 0 }}>{header}<View testID="follow-up-index" style={{ flex: 1, minHeight: 0 }}>
-        <PanelBody index={index} w={w} theme={theme} compact={compact} selected={sel?.key ?? null} pane={pane} setPane={openPane} back={back} onChip={onChip}
-          onPick={r => pick(r)} openOpen={o => pick(null, o)} openAgent={openAgent} />
-      </View></View>}
+      : <ScrollView style={{ flex: 1 }} contentContainerStyle={{ paddingBottom: 24 }}><View testID="follow-up-index">{header}{list}</View></ScrollView>}
   </View>;
 }
 
-/** The index column's divider: dragged, ← → on it, Enter or a double-click resets; its share is this device's. */
-function IndexSplit({ theme, width, main, side }: { theme: Theme; width: number; main: ReactNode; side: ReactNode }) {
-  useViewVersion();
-  return <ResizableSplit theme={theme} main={main} side={side} testID="follow-up-index-split" mainTestID="follow-up-reader" sideTestID="follow-up-index" label="Resize the list"
-    fraction={readIndexFraction(INDEX_SPLIT.range)} defaultFraction={indexDefaultFraction(width)} range={INDEX_SPLIT.range}
-    minSide={INDEX_SPLIT.minSide} minMain={INDEX_SPLIT.minMain} onCommit={f => writeIndexFraction(f)} />;
-}
-
-/**
- * one-row-never-blanks-the-view (invariant 266): every index row, section, the dock and the side panel's lists draw
- * inside their own boundary, which drops just the one that throws (logged) and draws the rest; the reader shows one
- * line instead (client/card-boundary.tsx). Paseo's boundary wraps the whole surface, so before this one row's throw
- * blanked the tab ("Plugin failed: …").
- */
-const IndexRow = (p: Parameters<typeof IndexRowBody>[0]) => <CardBoundary drop theme={p.theme} compact={p.compact} name={`row:${p.row.key}`} report={{ part: "row", section: p.row.section }}><IndexRowBody {...p} /></CardBoundary>;
-const IndexSectionBlock = (p: Parameters<typeof IndexSectionBlockBody>[0]) => <CardBoundary drop theme={p.theme} compact={p.compact} name={`section:${p.section}`} report={{ part: "section", section: p.section }}><IndexSectionBlockBody {...p} /></CardBoundary>;
-const Dock = (p: PanelProps) => <CardBoundary drop theme={p.theme} compact={p.compact} name="dock" report={{ part: "section", section: "dock" }}><DockBody {...p} /></CardBoundary>;
-const NeedsFill = (p: PanelProps) => <CardBoundary drop theme={p.theme} compact={p.compact} name="section:needs" report={{ part: "section", section: "needs" }}><NeedsFillBody {...p} /></CardBoundary>;
-const PaneList = (p: PanelProps & { section: PaneKey }) => <CardBoundary drop theme={p.theme} compact={p.compact} name={`section:${p.section}`} report={{ part: "section", section: p.section }}><PaneListBody {...p} /></CardBoundary>;
-
 /** An agent's subagents, read when its "N subagents" row is open (follow.agent-tree; never a wake). */
-function useAgentTrees(ids: readonly string[], all: readonly string[]) {
+function useAgentTrees(ids: readonly string[]) {
   const read = useRpc(agentTreeRpc);
   const [trees, setTrees] = useState<Record<string, { nodes: AgentTreeNode[]; more: number } | "loading" | "error">>({});
-  // One entry per agent and scope: unsettled only, or every subagent once "Show all N" was pressed.
-  const keys = ids.map(id => all.includes(id) ? `${id}:all` : id);
-  const key = keys.join(",");
+  const key = ids.join(",");
   useEffect(() => {
     let live = true;
-    for (const k of keys) {
-      const [id, scope] = k.split(":") as [string, string | undefined];
-      setTrees(prev => prev[k] && prev[k] !== "error" ? prev : { ...prev, [k]: "loading" });
-      read({ agentId: id, ...(scope ? { all: true } : {}) }).then(t => { if (live) setTrees(prev => ({ ...prev, [k]: t })); }, () => { if (live) setTrees(prev => ({ ...prev, [k]: "error" })); });
+    for (const id of ids) {
+      setTrees(prev => prev[id] && prev[id] !== "error" ? prev : { ...prev, [id]: "loading" });
+      read({ agentId: id }).then(t => { if (live) setTrees(prev => ({ ...prev, [id]: t })); }, () => { if (live) setTrees(prev => ({ ...prev, [id]: "error" })); });
     }
     return () => { live = false; };
   }, [key]); // eslint-disable-line react-hooks/exhaustive-deps
-  return (id: string) => trees[all.includes(id) ? `${id}:all` : id];
+  return trees;
 }
 
 /** Every row of the index, in the fixed section order. */
-function useIndexRows(w: Workspace, theme: Theme, now: number, inboxRows: readonly InboxRow[], wide: boolean, parts: ReaderParts, openSubs: readonly string[], allSubs: readonly string[]) {
+function useIndexRows(w: Workspace, theme: Theme, now: number, inboxRows: readonly InboxRow[], wide: boolean, parts: ReaderParts, openSubs: readonly string[]) {
   const c = theme.colors;
   const on = useCardsOn();
   const data = useCards(w.id, on ? w.shownCards : undefined, on);
   const linked = useLinked(w.id);
-  const treeOf = useAgentTrees(openSubs, allSubs);
+  const trees = useAgentTrees(openSubs);
   const order = useRef<string[] | null>(null);
   const asked = useMemo(() => pointedCards(w.questions), [w.questions]);
   const out: Row[] = [];
@@ -326,98 +255,68 @@ function useIndexRows(w: Workspace, theme: Theme, now: number, inboxRows: readon
   if (w.goal?.trim()) out.push({ key: "goal", section: "goal", icon: "Target", color: c.foregroundMuted, title: w.goal.trim(), muted: true, open: { kind: "overview" }, a11y: `Goal: ${w.goal.trim()}. Opens the overview` });
   // Needs you: pending permissions, the main agent's open brief, then one row per item in Needs you's own order.
   // One row per needsEntries entry (invariant 224, one-needs-you-count): every Needs-you number counts these rows.
-  orLogged("the Needs you rows", undefined, () => {
-    const entries = needsEntries(needsYou(w, now), needsExtra(w, parts));
-    // One icon and colour per kind, Home's (needLook): a Review never wears a question's glyph.
-    const glyph = (e: Parameters<typeof needLook>[0]): [string, string] => { const l = needLook(e); return [l.icon, l.key === "merge" ? readable(c.statusSuccess, c) : headlineColor(l.tone, c)]; };
-    for (const e of entries) {
-      if (e.kind === "answer") {
-        const r = parts.asked.find(x => x.id === e.id);
-        const [icon, color] = glyph(e);
-        const sub = r?.answer ? answerLine(r.answer) : r?.state === "failed" ? "Couldn't ask" : "Answered in its chat";
-        out.push({ key: `answer:${e.id}`, section: "needs", icon, color, title: questionLine(e.ask), sub, meta: "answer", open: { kind: "answer", id: e.id }, a11y: `Answer to your question: ${questionLine(e.ask)}. ${sub}` });
-        continue;
-      }
-      if (e.kind === "permissions") { out.push({ key: "permissions", section: "needs", icon: "ShieldQuestion", color: c.statusWarning, title: e.count === 1 ? "An agent asks to run a tool" : `${e.count} agents ask to run a tool`, meta: "allow or deny", open: { kind: "permissions" } }); continue; }
-      if (e.kind === "brief") { const [icon, color] = glyph(e); out.push({ key: "brief", section: "needs", icon, color, title: parts.brief!.title, meta: needLook(e).word.toLowerCase(), open: { kind: "brief" } }); continue; }
-      const n = e.item;
-      const [icon, color] = glyph(e);
-      // A send names the PRs its repairs are about, so "1 to fix" and "2 repairs" can be told apart.
-      const batch = n.kind === "send" ? w.batches.find(b => b.id === n.batchId) : null;
-      const about = batch ? [...new Set(batch.tasks.map(t => t.target.includes("#") ? `#${t.target.split("#").pop()}` : null).filter(Boolean))].join(", ") : "";
-      const title = n.kind === "send" ? `Send ${n.what}${about ? ` · ${about}` : ""}` : n.title;
-      const meta = n.kind === "question" ? (n.state === "stopped" ? "stopped" : null) : n.kind === "merge" ? (title.includes(`#${n.number}`) ? null : `#${n.number}`) : n.kind === "send" ? (w.enable_auto_sends ? "auto" : null) : null;
-      out.push({ key: `need:${n.key}`, section: "needs", icon, color, title, meta, metaColor: n.kind === "question" && n.state === "stopped" ? readable(c.statusWarning, c) : undefined, open: { kind: "need", item: n }, chips: needChips(e, w) });
-    }
-    // Your questions: what isn't unread folds behind one row (settled, or still asking); it opens the whole card.
-    const quiet = parts.asked.filter(r => !unreadAnswer(r));
-    if (quiet.length) {
-      const asking = quiet.filter(askingNow).length;
-      out.push({ key: "questions", section: "needs", icon: "MessageSquareReply", color: c.foregroundMuted, title: "Your questions", muted: true, meta: asking ? `${asking} asking` : String(quiet.length),
-        open: { kind: "questions" }, a11y: `Your questions, ${quiet.length}${asking ? `, ${asking} asking` : ""}` });
-    }
-  }, "needs");
+  const entries = needsEntries(needsYou(w, now), needsExtra(w, parts));
+  // One icon and colour per kind, Home's (needLook): a Review never wears a question's glyph.
+  const glyph = (e: Parameters<typeof needLook>[0]): [string, string] => { const l = needLook(e); return [l.icon, l.key === "merge" ? readable(c.statusSuccess, c) : headlineColor(l.tone, c)]; };
+  for (const e of entries) {
+    if (e.kind === "permissions") { out.push({ key: "permissions", section: "needs", icon: "ShieldQuestion", color: c.statusWarning, title: e.count === 1 ? "An agent asks to run a tool" : `${e.count} agents ask to run a tool`, meta: "allow or deny", open: { kind: "permissions" } }); continue; }
+    if (e.kind === "brief") { const [icon, color] = glyph(e); out.push({ key: "brief", section: "needs", icon, color, title: parts.brief!.title, meta: needLook(e).word.toLowerCase(), open: { kind: "brief" } }); continue; }
+    const n = e.item;
+    const [icon, color] = glyph(e);
+    // A send names the PRs its repairs are about, so "1 to fix" and "2 repairs" can be told apart.
+    const batch = n.kind === "send" ? w.batches.find(b => b.id === n.batchId) : null;
+    const about = batch ? [...new Set(batch.tasks.map(t => t.target.includes("#") ? `#${t.target.split("#").pop()}` : null).filter(Boolean))].join(", ") : "";
+    const title = n.kind === "send" ? `Send ${n.what}${about ? ` · ${about}` : ""}` : n.title;
+    const meta = n.kind === "question" ? (n.state === "stopped" ? "stopped" : null) : n.kind === "merge" ? (title.includes(`#${n.number}`) ? null : `#${n.number}`) : n.kind === "send" ? (w.enable_auto_sends ? "auto" : null) : null;
+    out.push({ key: `need:${n.key}`, section: "needs", icon, color, title, meta, metaColor: n.kind === "question" && n.state === "stopped" ? readable(c.statusWarning, c) : undefined, open: { kind: "need", item: n }, chips: needChips(e, w) });
+  }
   // Agents: one row each, main first, with what it is doing now; its subagents fold under it as a tree.
-  orLogged("the agents rows", undefined, () => {
-    const byAgent = new Map(inboxRows.map(r => [r.agentId, r]));
-    // A contributor Paseo closed is settled (invariant 271): behind the section's "Show all N".
-    for (const n of workspaceNow(w, inboxRows, now)) {
-      const settled = n.role !== "main" && n.state.kind === "closed";
-      const who = n.role === "main" ? "Main agent" : byAgent.get(n.agentId)?.title?.trim() || w.taskAgents?.[n.agentId]?.title?.trim() || "Another agent";
-      const running = n.state.kind === "working" || n.state.kind === "compacting";
-      out.push({ key: `agent:${n.agentId}`, section: "agents", icon: running ? SPIN : "Bot", color: running ? runningColor(c) : c.foregroundMuted, title: who,
-        meta: (n.work?.text && n.work.text !== who ? n.work.text : null) ?? (n.state.text ? lowerLead(n.state.text) : null), open: { kind: "agent", id: n.agentId }, ...(settled ? { settled } : {}) });
-      // Its unsettled subagents (invariant 271); closed ones join the tree on "Show all N".
-      const ib = byAgent.get(n.agentId);
-      const subs = ib?.subagents ?? 0; const everyone = Math.max(subs, ib?.subagentsAll ?? 0);
-      if (!everyone) continue;
-      const showsAll = allSubs.includes(n.agentId);
-      const expanded = openSubs.includes(n.agentId);
-      const tree = treeOf(n.agentId);
-      const shownN = showsAll ? everyone : subs;
-      out.push({ key: `subagents:${n.agentId}`, section: "agents", icon: expanded ? "ChevronDown" : "ChevronRight", color: c.foregroundMuted, depth: 1, expanded, ...(settled ? { settled } : {}),
-        title: shownN ? `${shownN} subagent${shownN === 1 ? "" : "s"}` : `${showAllWords(everyone)} subagents`,
-        meta: expanded && tree === "loading" ? "loading" : expanded && tree === "error" ? "couldn't load" : null, open: { kind: "subagents", id: n.agentId, ...(shownN ? {} : { all: true }) }, a11y: shownN ? `${shownN} subagent${shownN === 1 ? "" : "s"} of ${who}` : `${showAllWords(everyone)} subagents of ${who}, every one closed` });
-      if (expanded && tree && typeof tree === "object") {
-        for (const node of tree.nodes) {
-          const busy = node.status === "running" || node.status === "initializing";
-          out.push({ key: `agent:${node.agentId}`, section: "agents", icon: busy ? SPIN : "Bot", color: busy ? runningColor(c) : c.foregroundMuted, title: node.title ?? "Subagent", depth: node.depth + 1,
-            meta: nodeLine(node, now), open: { kind: "agent", id: node.agentId, node } });
-        }
-        if (tree.more) out.push({ key: `subagents-more:${n.agentId}`, section: "agents", icon: "Ellipsis", color: c.foregroundMuted, title: `${tree.more} more`, depth: 2, open: { kind: "agent", id: n.agentId } });
-        if (!showsAll && everyone > subs) out.push({ key: `subagents-all:${n.agentId}`, section: "agents", icon: "ChevronsDown", color: c.foregroundMuted, title: showAllWords(everyone), muted: true, depth: 2,
-          open: { kind: "subagents", id: n.agentId, all: true }, a11y: `${showAllWords(everyone)} subagents of ${who}, closed ones too` });
+  const byAgent = new Map(inboxRows.map(r => [r.agentId, r]));
+  for (const n of workspaceNow(w, inboxRows, now).filter(n => n.role === "main" || n.state.kind !== "closed")) {
+    const who = n.role === "main" ? "Main agent" : byAgent.get(n.agentId)?.title?.trim() || w.taskAgents?.[n.agentId]?.title?.trim() || "Another agent";
+    const running = n.state.kind === "working" || n.state.kind === "compacting";
+    out.push({ key: `agent:${n.agentId}`, section: "agents", icon: running ? "LoaderCircle" : "Bot", color: running ? runningColor(c) : c.foregroundMuted, title: who,
+      meta: (n.work?.text && n.work.text !== who ? n.work.text : null) ?? (n.state.text ? lowerLead(n.state.text) : null), open: { kind: "agent", id: n.agentId } });
+    const subs = byAgent.get(n.agentId)?.subagents ?? 0;
+    if (!subs) continue;
+    const expanded = openSubs.includes(n.agentId);
+    const tree = trees[n.agentId];
+    out.push({ key: `subagents:${n.agentId}`, section: "agents", icon: expanded ? "ChevronDown" : "ChevronRight", color: c.foregroundMuted, title: `${subs} subagent${subs === 1 ? "" : "s"}`, depth: 1, expanded,
+      meta: expanded && tree === "loading" ? "loading" : expanded && tree === "error" ? "couldn't load" : null, open: { kind: "subagents", id: n.agentId }, a11y: `${subs} subagent${subs === 1 ? "" : "s"} of ${who}` });
+    if (expanded && tree && typeof tree === "object") {
+      for (const node of tree.nodes) {
+        const busy = node.status === "running" || node.status === "initializing";
+        out.push({ key: `agent:${node.agentId}`, section: "agents", icon: busy ? "LoaderCircle" : "Bot", color: busy ? runningColor(c) : c.foregroundMuted, title: node.title ?? "Subagent", depth: node.depth + 1,
+          meta: nodeLine(node, now), open: { kind: "agent", id: node.agentId, node } });
       }
+      if (tree.more) out.push({ key: `subagents-more:${n.agentId}`, section: "agents", icon: "Ellipsis", color: c.foregroundMuted, title: `${tree.more} more`, depth: 2, open: { kind: "agent", id: n.agentId } });
     }
-  }, "agents");
+  }
   // Pull requests: one row per stack, one per PR outside a stack (shared/view-r.ts stackRows).
-  orLogged("the pull request rows", undefined, () => {
-    for (const s of stackRows(w.prs)) {
-      if (s.kind === "lone") {
-        const p = s.pr; const tone = prTone(p); const st = prWord(compactPrStatus(p).label);
-        out.push({ key: `pr:${p.key}`, section: "prs", icon: tone === "merged" ? "GitMerge" : tone === "draft" ? "GitPullRequestDraft" : "GitPullRequest", color: toneColor(c, tone), title: p.snapshot?.title ?? `#${p.number}`,
-          meta: st, metaColor: tone === "danger" || tone === "warning" || tone === "approved" ? toneColor(c, tone) : undefined, a11y: `#${p.number} ${p.snapshot?.title ?? ""}, ${st}`, open: { kind: "pr", key: p.key }, ...(finishedPr(p) ? { settled: true } : {}) });
-      } else {
-        const tone = s.worst;
-        out.push({ key: `stack:${s.stack}`, section: "prs", icon: "Layers", color: toneColor(c, tone), title: s.stack, meta: s.words, metaColor: tone === "danger" || tone === "warning" ? toneColor(c, tone) : undefined,
-          a11y: `Stack ${s.stack}, ${s.words}`, open: { kind: "stack", stack: s.stack }, ...(s.prs.every(finishedPr) ? { settled: true } : {}) });
-      }
+  for (const s of stackRows(w.prs)) {
+    if (s.kind === "lone") {
+      const p = s.pr; const tone = prTone(p); const st = prWord(compactPrStatus(p).label);
+      out.push({ key: `pr:${p.key}`, section: "prs", icon: tone === "merged" ? "GitMerge" : tone === "draft" ? "GitPullRequestDraft" : "GitPullRequest", color: toneColor(c, tone), title: p.snapshot?.title ?? `#${p.number}`,
+        meta: st, metaColor: tone === "danger" || tone === "warning" || tone === "approved" ? toneColor(c, tone) : undefined, a11y: `#${p.number} ${p.snapshot?.title ?? ""}, ${st}`, open: { kind: "pr", key: p.key } });
+    } else {
+      const tone = s.worst;
+      out.push({ key: `stack:${s.stack}`, section: "prs", icon: "Layers", color: toneColor(c, tone), title: s.stack, meta: s.words, metaColor: tone === "danger" || tone === "warning" ? toneColor(c, tone) : undefined,
+        a11y: `Stack ${s.stack}, ${s.words}`, open: { kind: "stack", stack: s.stack } });
     }
-  }, "prs");
-  // Spec and linked: the spec, then every linked item; one whose own status ended (finishedLink) is settled.
+  }
+  // Spec and linked: the spec, then three linked items, then "N more".
   if (w.spec?.url) out.push({ key: "spec", section: "links", icon: "FileText", color: c.foreground, title: w.spec.title || "Spec", meta: "spec", open: { kind: "spec" } });
   const items = (linked.data?.items ?? []).filter(i => !(w.spec?.url && i.url === w.spec.url) && i.origin !== "spec");
-  for (const i of items) out.push({ key: `link:${i.key}`, section: "links", icon: `kind:${i.kind}`, color: c.foregroundMuted, title: i.title ?? i.key, meta: finishedLink(i) ? i.status?.toLowerCase() ?? null : null, open: { kind: "link", key: i.key }, ...(finishedLink(i) ? { settled: true } : {}) });
-  // Tasks: a row each; done and waived ones are settled.
+  for (const i of items.slice(0, LINKS_SHOWN)) out.push({ key: `link:${i.key}`, section: "links", icon: `kind:${i.kind}`, color: c.foregroundMuted, title: i.title ?? i.key, open: { kind: "link", key: i.key } });
+  if (items.length > LINKS_SHOWN) out.push({ key: "links-all", section: "links", icon: "Ellipsis", color: c.foregroundMuted, title: `${items.length - LINKS_SHOWN} more`, open: { kind: "links-all" } });
+  // Tasks: the open ones a row each; done ones fold into one row.
   const tasks = followUpObligations(w);
-  orLogged("the task rows", undefined, () => {
-    for (const o of tasks) {
-      const done = finishedTask(o);
-      const after = o.afterPrs.map(k => `#${k.split("#").pop()}`).join(", ");
-      out.push({ key: `task:${o.id}`, section: "tasks", icon: done ? "CircleCheck" : o.status === "blocked" ? "CircleAlert" : "Circle", color: done ? readable(c.statusSuccess, c) : o.status === "blocked" ? c.statusWarning : c.foregroundMuted, title: o.title,
-        meta: !done && after ? `after ${after}` : statusWord(o.status).toLowerCase(), open: { kind: "task", id: o.id }, ...(done ? { settled: true } : {}) });
-    }
-  }, "tasks");
+  const doneTasks = tasks.filter(o => o.status === "done" || o.status === "waived");
+  for (const o of tasks.filter(o => !doneTasks.includes(o))) {
+    const after = o.afterPrs.map(k => `#${k.split("#").pop()}`).join(", ");
+    out.push({ key: `task:${o.id}`, section: "tasks", icon: o.status === "blocked" ? "CircleAlert" : "Circle", color: o.status === "blocked" ? c.statusWarning : c.foregroundMuted, title: o.title, meta: after ? `after ${after}` : statusWord(o.status).toLowerCase(), open: { kind: "task", id: o.id } });
+  }
+  if (doneTasks.length) out.push({ key: "tasks-done", section: "tasks", icon: "CircleCheck", color: readable(c.statusSuccess, c), title: `${doneTasks.length} done`, open: { kind: "tasks-done" } });
   // Cards: the current ones a line each (the existing card rules: an old card starts folded), older ones in one Earlier row.
   let cards: { current: ViewCard[]; earlier: ViewCard[]; byId: Map<string, ViewCard> } = { current: [], earlier: [], byId: new Map() };
   if (on && data.cards.length) {
@@ -433,106 +332,79 @@ function useIndexRows(w: Workspace, theme: Theme, now: number, inboxRows: readon
   const sections = indexSections(wide);
   const rank = (r: Row) => sections.indexOf(r.section);
   const sorted = out.map((r, i) => [r, i] as const).sort((a, b) => rank(a[0]) - rank(b[0]) || a[1] - b[1]).map(x => x[0]);
-  // The workspace's latest activity, for "Nothing needs you · last activity 2h ago" (invariant 225).
-  const mine = new Set([w.mainAgentId, ...(w.contributorAgentIds ?? [])]);
-  // Its agents' last activity, else (no inbox row yet) the last merge or question Follow-up recorded.
-  const lastAt = [...inboxRows.filter(r => r.workspaceId === w.id || mine.has(r.agentId)).map(r => r.lastActivityAt ?? ""),
-    ...w.prs.map(x => x.snapshot?.mergedAt ?? ""), ...w.questions.map(q => q.askedAt ?? "")].sort().pop() || null;
-  // Unsettled rows by default (invariant 271); `all` keeps the settled ones for "Show all N".
-  const links = items.filter(i => !finishedLink(i)).length + (w.spec?.url ? 1 : 0);
-  return { now, lastAt, all: sorted, rows: sorted.filter(r => !r.settled), cards, linked: items, sections, summary: (s: IndexSection) => sectionSummary(s, w, now, { rows: inboxRows, cards: cards.current, links, linksAll: items.length + (w.spec?.url ? 1 : 0), needs: needsYou(w, now), ...needsExtra(w, parts), tasks }) };
+  return { all: sorted, rows: sorted, cards, linked: items, sections, summary: (s: IndexSection) => sectionSummary(s, w, now, { rows: inboxRows, cards: cards.current, links: items.length + (w.spec?.url ? 1 : 0), needs: needsYou(w, now), ...needsExtra(w, parts), tasks }) };
 }
 
 type Index = ReturnType<typeof useIndexRows>;
 
 /** The index: the sections in order, each folding from its header; a folded one is left out of j/k too. */
-function IndexList({ index, selected, theme, compact, onPick, wide, openAll, onChip, openList }: { index: Index; selected: string | null; theme: Theme; compact: boolean; onPick: (r: Row) => void; wide: boolean; openAll: () => void; onChip: OnChip; openList: (s: IndexSection) => void }) {
+function IndexList({ index, selected, theme, compact, onPick, wide, openAll, onChip }: { index: Index; selected: string | null; theme: Theme; compact: boolean; onPick: (r: Row) => void; wide: boolean; openAll: () => void; onChip: OnChip }) {
   return <View accessibilityRole="list" style={{ paddingTop: wide ? 4 : 0 }}>
-    {index.sections.map(s => <IndexSectionBlock key={s} section={s} index={index} selected={selected} theme={theme} compact={compact} onPick={onPick} wide={wide} openAll={openAll} onChip={onChip} openList={openList} />)}
+    {index.sections.map(s => <IndexSectionBlock key={s} section={s} index={index} selected={selected} theme={theme} compact={compact} onPick={onPick} wide={wide} openAll={openAll} onChip={onChip} />)}
   </View>;
 }
 
-function IndexSectionBlockBody({ section: s, index, selected, theme, compact, onPick, wide, openAll, onChip, openList }: { section: IndexSection; index: Index; selected: string | null; theme: Theme; compact: boolean; onPick: (r: Row) => void; wide: boolean; openAll: () => void; onChip: OnChip; openList: (s: IndexSection) => void }) {
+function IndexSectionBlock({ section: s, index, selected, theme, compact, onPick, wide, openAll, onChip }: { section: IndexSection; index: Index; selected: string | null; theme: Theme; compact: boolean; onPick: (r: Row) => void; wide: boolean; openAll: () => void; onChip: OnChip }) {
   const c = theme.colors; const t = text(c, compact);
   // Remembered per device (invariant 132's one fold); Needs you starts open, as every section does.
   const fold = useFold(`view-r.${s}`, true);
   const rows = index.rows.filter(r => r.section === s);
-  const allTop = index.all.filter(r => r.section === s && !r.depth).length;
-  if (!rows.length && !allTop && s !== "needs") return null;
+  if (!rows.length && s !== "needs") return null;
   const label = SECTION_LABEL[s];
   const sum = label ? index.summary(s) : null;
   const pad = compact ? 16 : 14;
-  const head = (
-    <Pressable accessibilityRole="button" accessibilityState={{ expanded: fold.open }} aria-expanded={fold.open} accessibilityLabel={`${label}${sum ? `, ${sum.count}${sum.state ? `, ${sum.state}` : ""}` : ""}`} onPress={fold.toggle}
-      style={state => ({ ...focusRing((state as { focused?: boolean }).focused, c, true), ...(s === "prs" ? { flex: 1, minWidth: 0 } : null), flexDirection: "row", alignItems: "center", gap: 6, paddingLeft: pad, paddingRight: 8, minHeight: compact ? 40 : 26, borderRadius: 6,
-        backgroundColor: (state as { hovered?: boolean }).hovered ? c.surface1 : "transparent" })}>
-      <Icon name={fold.open ? "ChevronDown" : "ChevronRight"} size={12} color={c.foregroundMuted} />
-      {/* A plain section's count reads in the label's own ink, so it is the label's text (one Text a header; invariant 220's cost). */}
-      <Text accessibilityRole="header" style={t.section}>{label}{s !== "needs" && !!sum?.count && ` ${sum.count}`}</Text>
-      {s === "needs" && !!sum?.count && <Text style={[t.section, { color: readable(c.statusWarning, c) }]}>{sum.count}</Text>}
-      {/* Folded, the header still says the most urgent thing in it. */}
-      {!fold.open && !!sum?.state && <Text numberOfLines={1} style={[t.small, { flexShrink: 1, color: sum.tone === "danger" ? c.statusDanger : sum.tone === "warning" ? readable(c.statusWarning, c) : c.foregroundMuted }]}>{sum.state}</Text>}
-    </Pressable>
-  );
-  const all = fold.open ? <Pressable accessibilityRole="button" accessibilityLabel="All pull requests, in the reader" onPress={openAll}
-      style={state => ({ ...focusRing((state as { focused?: boolean }).focused, c, true), paddingHorizontal: 8, minHeight: compact ? 40 : 26, justifyContent: "center", borderRadius: 6, marginRight: compact ? 8 : 6, backgroundColor: (state as { hovered?: boolean }).hovered ? c.surface1 : "transparent" })}>
-      <Text style={[t.small, { color: c.foreground }]}>All</Text>
-    </Pressable> : null;
   return <View style={{ marginTop: s === "goal" ? (compact ? 8 : 6) : compact ? 14 : 10 }}>
-    {/* Only Pull requests has a control beside its header (All): the others draw the header alone, no row view. */}
-    {!!label && (s === "prs" ? <View style={{ flexDirection: "row", alignItems: "center" }}>{head}{all}</View> : head)}
-    {fold.open && s === "needs" && !rows.some(r => r.open.kind !== "questions") && <Text style={[t.meta, { paddingHorizontal: pad, paddingVertical: 6 }]}>Nothing needs you right now</Text>}
-    {fold.open && capped(rows, s, selected, allTop).map(r => r.key === `more:${s}` ? <IndexRow key={r.key} row={r} selected={false} theme={theme} compact={compact} onPress={() => openList(s)} />
-      : <IndexRow key={r.key} row={r} selected={selected === r.key} theme={theme} compact={compact} lines={r.muted || (!wide && r.section === "needs") ? 2 : 1} onPress={() => onPick(r)} onChip={onChip} />)}
+    {!!label && <View style={{ flexDirection: "row", alignItems: "center" }}>
+      <Pressable accessibilityRole="button" accessibilityState={{ expanded: fold.open }} aria-expanded={fold.open} accessibilityLabel={`${label}${sum ? `, ${sum.count}${sum.state ? `, ${sum.state}` : ""}` : ""}`} onPress={fold.toggle}
+        style={state => ({ ...focusRing((state as { focused?: boolean }).focused, c, true), flex: 1, minWidth: 0, flexDirection: "row", alignItems: "center", gap: 6, paddingLeft: pad, paddingRight: 8, minHeight: compact ? 40 : 26, borderRadius: 6,
+          backgroundColor: (state as { hovered?: boolean }).hovered ? c.surface1 : "transparent" })}>
+        <Icon name={fold.open ? "ChevronDown" : "ChevronRight"} size={12} color={c.foregroundMuted} />
+        <Text accessibilityRole="header" style={t.section}>{label}</Text>
+        {!!sum?.count && <Text style={[t.section, { color: s === "needs" ? readable(c.statusWarning, c) : c.foregroundMuted }]}>{sum.count}</Text>}
+        {/* Folded, the header still says the most urgent thing in it. */}
+        {!fold.open && !!sum?.state && <Text numberOfLines={1} style={[t.small, { flexShrink: 1, color: sum.tone === "danger" ? c.statusDanger : sum.tone === "warning" ? readable(c.statusWarning, c) : c.foregroundMuted }]}>{sum.state}</Text>}
+      </Pressable>
+      {s === "prs" && fold.open && <Pressable accessibilityRole="button" accessibilityLabel="All pull requests, in the reader" onPress={openAll}
+        style={state => ({ ...focusRing((state as { focused?: boolean }).focused, c, true), paddingHorizontal: 8, minHeight: compact ? 40 : 26, justifyContent: "center", borderRadius: 6, marginRight: compact ? 8 : 6, backgroundColor: (state as { hovered?: boolean }).hovered ? c.surface1 : "transparent" })}>
+        <Text style={[t.small, { color: c.foreground }]}>All</Text>
+      </Pressable>}
+    </View>}
+    {fold.open && !rows.length && <Text style={[t.meta, { paddingHorizontal: pad, paddingVertical: 6 }]}>Nothing needs you right now</Text>}
+    {fold.open && rows.map(r => <IndexRow key={r.key} row={r} selected={selected === r.key} theme={theme} compact={compact} lines={r.muted || (!wide && r.section === "needs") ? 2 : 1} onPress={() => onPick(r)} onChip={onChip} />)}
   </View>;
 }
 
-/** A working agent's glyph: the shared Spinner (it turns in step and holds still under reduced motion; invariant 207). */
-const SPIN = "spinner";
 function RowGlyph({ icon, color, size, theme }: { icon: string; color: string; size: number; theme: Theme }) {
-  if (icon === SPIN) return <Spinner color={color} size={size} />;
   if (icon.startsWith("kind:")) return <LinkedGlyph glyph={{ type: "kind", kind: icon.slice(5) as never }} colors={theme.colors} size={size} />;
   return <Icon name={icon} size={size} color={color} />;
 }
 
-function IndexRowBody({ row: r, selected, theme, compact, lines = 1, onPress, onChip }: { row: Row; selected: boolean; theme: Theme; compact: boolean; lines?: number; onPress: () => void; onChip?: OnChip }) {
+function IndexRow({ row: r, selected, theme, compact, lines = 1, onPress, onChip }: { row: Row; selected: boolean; theme: Theme; compact: boolean; lines?: number; onPress: () => void; onChip?: OnChip }) {
   const c = theme.colors;
   const indent = (r.depth ?? 0) * 14;
   // One per question, so the held line keys on the row (workspaceId null), never on the workspace.
   const chipRow = useMemo<ChipRow | null>(() => r.chips && onChip ? { key: r.key, workspaceId: null, chips: r.chips } : null, [r.key, r.chips, onChip]);
-  const shownLines = chipRow || r.sub ? Math.max(lines, 2) : lines;
-  // A Needs-you row cut to its lines shows itself whole on hover or focus, and so does a cut option (client/line-hover.tsx).
-  const rowRef = useRef<unknown>(null); const textRef = useRef<unknown>(null);
-  const hovers = !compact && r.section === "needs";
-  useLineHover({ on: hovers, row: rowRef, text: textRef, skip: "[data-follow-chip]", line: r.title, color: r.color, theme });
-  const anchor = useCallback(() => rowRef.current, []);
-  return <Pressable ref={rowRef as never} accessibilityRole="button" accessibilityState={{ selected, ...(r.expanded !== undefined ? { expanded: r.expanded } : {}) }} aria-selected={selected} accessibilityLabel={r.a11y ?? [r.title, r.meta].filter(Boolean).join(", ")} onPress={onPress}
+  const shownLines = chipRow ? Math.max(lines, 2) : lines;
+  return <Pressable accessibilityRole="button" accessibilityState={{ selected, ...(r.expanded !== undefined ? { expanded: r.expanded } : {}) }} aria-selected={selected} accessibilityLabel={r.a11y ?? [r.title, r.meta].filter(Boolean).join(", ")} onPress={onPress}
     style={state => ({ ...focusRing((state as { focused?: boolean }).focused, c, true), flexDirection: "row", alignItems: shownLines > 1 ? "flex-start" : "center", gap: 9, marginHorizontal: compact ? 8 : 6, paddingLeft: 8 + indent, paddingRight: 8,
       paddingVertical: shownLines > 1 ? (compact ? 10 : 6) : 0, minHeight: compact ? 44 : 30, borderRadius: 6, backgroundColor: selected ? c.surface2 : state.pressed ? c.surface2 : (state as { hovered?: boolean }).hovered ? c.surface1 : "transparent" })}>
     {/* A subagent's tree line: a thin rule down the left, so the nesting reads without a box. */}
     {!!r.depth && <View style={{ position: "absolute", left: 8 + indent - 8, top: 0, bottom: 0, width: 1, backgroundColor: c.border }} />}
     <View style={{ width: 16, alignItems: "center", paddingTop: shownLines > 1 ? (compact ? 3 : 2) : 0 }}><RowGlyph icon={r.icon} color={r.color} size={14} theme={theme} /></View>
-    {chipRow ? <View ref={textRef as never} style={{ flex: 1, minWidth: 0 }}>
+    {chipRow ? <View style={{ flex: 1, minWidth: 0 }}>
       <RichText plain numberOfLines={lines} style={{ color: c.foreground, fontSize: compact ? 15 : 13, lineHeight: compact ? 20 : 18, fontWeight: selected ? "600" : "400" }}>{r.title}</RichText>
-      <ChipLine s={chipRow} theme={theme} layout={compact ? "touch" : "dense"} onChip={onChip!} anchor={anchor} hover={!compact} top={compact ? 8 : 5} />
+      <ChipLine s={chipRow} theme={theme} layout={compact ? "touch" : "dense"} onChip={onChip!} top={compact ? 8 : 5} />
     </View>
-    : r.sub ? <View ref={textRef as never} style={{ flex: 1, minWidth: 0 }}>
-      <RichText plain numberOfLines={1} style={{ color: c.foreground, fontSize: compact ? 15 : 13, lineHeight: compact ? 20 : 18, fontWeight: selected ? "600" : "400" }}>{r.title}</RichText>
-      <RichText plain numberOfLines={compact ? 2 : 1} style={{ color: c.foregroundMuted, fontSize: compact ? 14 : 12, lineHeight: compact ? 19 : 16 }}>{r.sub}</RichText>
-    </View>
-    : <View ref={textRef as never} style={{ flex: 1, minWidth: 0 }}><RichText plain numberOfLines={lines} style={{ minWidth: 0, color: r.muted || r.open.kind === "subagents" ? c.foregroundMuted : c.foreground, fontSize: compact ? 15 : 13, lineHeight: compact ? 20 : 18, fontWeight: selected ? "600" : "400" }}>{r.title}</RichText></View>}
+    : <RichText plain numberOfLines={lines} style={{ flex: 1, minWidth: 0, color: r.muted || r.open.kind === "subagents" ? c.foregroundMuted : c.foreground, fontSize: compact ? 15 : 13, lineHeight: compact ? 20 : 18, fontWeight: selected ? "600" : "400" }}>{r.title}</RichText>}
     {!!r.meta && <Text numberOfLines={1} style={{ flexShrink: 0, maxWidth: "46%", color: r.metaColor ?? c.foregroundMuted, fontSize: compact ? 13 : 12, lineHeight: 16, fontVariant: ["tabular-nums"] }}>{r.meta}</Text>}
   </Pressable>;
 }
 
-function Reader({ listRows, open, workspace: w, theme, compact, now, place, wide, rows, cards, linked, openAgent, browserReady, parts, onAnswered, onPick, back, nav, position }: {
-  /** A section's whole list, for "N more" (the tab's capped sections and the panel's Needs you). */ listRows: (s: IndexSection) => Row[];
+function Reader({ open, workspace: w, theme, compact, now, place, wide, rows, cards, linked, openAgent, browserReady, parts, onAnswered, onPick, nav, position }: {
   open: Open; workspace: Workspace; theme: Theme; compact: boolean; now: number; place: ViewPlace; wide: boolean; rows: readonly InboxRow[];
   cards: Index["cards"]; linked: Index["linked"]; openAgent?: (id: string) => void; browserReady: boolean; parts: ReaderParts;
   onAnswered: () => void; onPick: (o: Open) => void;
-  /** The view's one Back (invariant 270): one step of its history; null at the start of the tab (the overview). */
-  back: (() => void) | null;
-  nav: { prev: (() => void) | null; next: (() => void) | null; where: string } | null;
+  nav: { back: () => void; prev: (() => void) | null; next: (() => void) | null; where: string } | null;
   position: { at: number; of: number; prev: (() => void) | null; next: (() => void) | null } | null;
 }) {
   const c = theme.colors; const t = text(c, compact);
@@ -603,14 +475,6 @@ function Reader({ listRows, open, workspace: w, theme, compact, now, place, wide
       }
       break;
     }
-    case "answer": {
-      const r = parts.asked.find(x => x.id === open.id);
-      body = r ? <AnswerReader r={r} w={w} theme={theme} compact={compact} now={now} openAgent={openAgent} head={head} /> : <Text style={t.meta}>This question is no longer kept.</Text>;
-      break;
-    }
-    case "questions": body = <View style={{ marginHorizontal: compact ? -16 : -12, marginTop: compact ? -12 : -12 }}>
-      <YourQuestionsCard workspaceId={w.id} mainAgentId={w.mainAgentId} theme={theme} compact={compact} openAgent={openAgent} style={{ marginTop: 0, borderWidth: 0 }} historyOpen />
-    </View>; break;
     case "brief": body = parts.brief ? <>{(() => { const l = needLook({ kind: "brief", briefKind: (parts.brief.ask.kind as never) ?? null }); return head(l.icon, headlineColor(l.tone, c), parts.brief.title); })()}<View style={{ marginHorizontal: compact ? -16 : -12 }}>{parts.brief.card}</View></> : null; break;
     case "permissions": body = <>{head("ShieldQuestion", c.statusWarning, "Allow or deny", "An agent waits for your answer before it runs the tool.")}<View style={{ marginHorizontal: compact ? -16 : -12 }}>{parts.permissions}</View></>; break;
     case "pr": {
@@ -647,7 +511,9 @@ function Reader({ listRows, open, workspace: w, theme, compact, now, place, wide
         break;
       }
       const card = cards.byId.get(open.id);
+      const from = open.from?.kind === "need" && open.from.item.kind === "question" ? open.from : null;
       body = card ? <>
+        {from && <BackTo label={`Back to ${from.item.kind === "question" ? from.item.questionId : "the ask"}`} theme={theme} compact={compact} onPress={() => onPick(from)} />}
         <View style={{ marginHorizontal: compact ? -16 : 0 }}><ShownCard card={card} workspace={w} theme={theme} compact={compact} now={now} place="large" openQuestion={id => { const it = needsYou(w, now).find(x => x.kind === "question" && x.questionId === id); if (it) onPick({ kind: "need", item: it }); }} /></View>
         {reply(card.by, `"${card.title}"`, card.by === w.mainAgentId ? "the main agent" : card.byTitle?.trim() || "the agent")}
       </> : <Text style={t.meta}>This card is no longer shown.</Text>;
@@ -678,17 +544,10 @@ function Reader({ listRows, open, workspace: w, theme, compact, now, place, wide
       const main = id === w.mainAgentId;
       const who = main ? "Main agent" : node?.title ?? rows.find(r => r.agentId === id)?.title?.trim() ?? w.taskAgents?.[id]?.title?.trim() ?? "Agent";
       const busy = n ? n.state.kind === "working" : node?.status === "running";
-      body = <>{head(busy ? SPIN : "Bot", busy ? runningColor(c) : c.foregroundMuted, who, node ? nodeLine(node, now) : [n?.work?.text === who ? null : n?.work?.text, n?.state.text ? lowerLead(n.state.text) : null].filter(Boolean).join(" · "))}
+      body = <>{head(busy ? "LoaderCircle" : "Bot", busy ? runningColor(c) : c.foregroundMuted, who, node ? nodeLine(node, now) : [n?.work?.text === who ? null : n?.work?.text, n?.state.text ? lowerLead(n.state.text) : null].filter(Boolean).join(" · "))}
         <View style={{ marginHorizontal: compact ? -16 : -12 }}>
           <RecentSteps agentId={id} name={main ? "the main agent" : who} theme={theme} compact={compact} steps={wide ? 18 : 10} place={place} reply={!beside} prs={w.prs} openAgent={openAgent} />
         </View></>;
-      break;
-    }
-    case "list": {
-      // "N more": a section's whole list, each row opening its item.
-      const all = listRows(open.section);
-      body = <>{head("List", c.foreground, SECTION_LABEL[open.section] || "All", `${all.length} in all`)}
-        <View style={{ marginHorizontal: compact ? -8 : -6 }}>{all.map(r => <IndexRow key={r.key} row={r} selected={false} theme={theme} compact={compact} lines={r.section === "needs" ? 2 : 1} onPress={() => onPick(r.open)} />)}</View></>;
       break;
     }
     case "overview": {
@@ -710,7 +569,7 @@ function Reader({ listRows, open, workspace: w, theme, compact, now, place, wide
         {!!w.goal?.trim() && <RichText plain style={[t.body, { paddingLeft: 26, color: c.foregroundMuted, marginBottom: 18 }]}>{w.goal.trim()}</RichText>}
         {(waits.length > 0 || !!main) && <><Text accessibilityRole="header" style={[t.section, { marginBottom: 6 }]}>Waiting on</Text>
           {main && <View style={{ flexDirection: "row", gap: 10, paddingVertical: 4 }}>
-            <View style={{ paddingTop: 2 }}><RowGlyph icon={main.state.kind === "working" ? SPIN : "Bot"} size={14} color={main.state.kind === "working" ? runningColor(c) : c.foregroundMuted} theme={theme} /></View>
+            <View style={{ paddingTop: 2 }}><Icon name={main.state.kind === "working" ? "LoaderCircle" : "Bot"} size={14} color={main.state.kind === "working" ? runningColor(c) : c.foregroundMuted} /></View>
             <Text style={[t.body, { flex: 1 }]}>The main agent{main.work?.text && main.work.text !== "Main agent" ? `: ${lowerLead(main.work.text)}` : ""}{main.state.text ? ` · ${lowerLead(main.state.text)}` : ""}</Text>
           </View>}
           {waits.map(x => <Pressable key={x.key} accessibilityRole="button" onPress={() => onPick({ kind: "pr", key: x.key })} style={{ flexDirection: "row", gap: 10, paddingVertical: 4 }}>
@@ -727,13 +586,14 @@ function Reader({ listRows, open, workspace: w, theme, compact, now, place, wide
   }
   return <View style={{ flex: 1, minHeight: 0 }}>
     {nav && <View style={{ flexDirection: "row", alignItems: "center", gap: 4, paddingHorizontal: 8, minHeight: 48, borderBottomWidth: 1, borderBottomColor: c.border }}>
-      {back && <BackButton theme={theme} compact={compact} onPress={back} />}
+      <Pressable accessibilityRole="button" accessibilityLabel="Back to everything in this workspace" onPress={nav.back} style={{ flexDirection: "row", alignItems: "center", gap: 2, minHeight: 44, paddingHorizontal: 6 }}>
+        <Icon name="ChevronLeft" size={18} color={c.foreground} /><Text style={[t.label, { fontWeight: "500" }]}>Back</Text>
+      </Pressable>
       <Text numberOfLines={1} style={[t.meta, { flex: 1, textAlign: "center" }]}>{nav.where}</Text>
       <IconButton icon="ChevronUp" label="Previous" disabled={!nav.prev} onPress={() => nav.prev?.()} theme={theme} compact={compact} />
       <IconButton icon="ChevronDown" label="Next" disabled={!nav.next} onPress={() => nav.next?.()} theme={theme} compact={compact} />
     </View>}
-    <ScrollView style={{ flex: 1 }} contentContainerStyle={{ paddingHorizontal: pad, paddingTop: back && !nav ? 8 : compact ? 16 : 22, paddingBottom: 32 }}>
-      {back && !nav && <BackButton theme={theme} compact={compact} onPress={back} top />}
+    <ScrollView style={{ flex: 1 }} contentContainerStyle={{ paddingHorizontal: pad, paddingTop: compact ? 16 : 22, paddingBottom: 32 }}>
       {/* Cards read at full width; everything else keeps a readable measure. */}
       <View style={{ width: "100%", maxWidth: open.kind === "card" ? undefined : 760 }}>{body}</View>
     </ScrollView>
@@ -813,39 +673,12 @@ function checksLine(p: Pr): string | null {
   return state === "running" ? "Checks running" : state === "not-started" ? "Checks haven't started" : "Checks passed";
 }
 
-/**
- * The view's one Back (invariant 270, one-back-follows-history): plain "Back", never where it goes; it goes one step
- * back in the view's history, as Esc and ← do. Every back in the view is this one.
- */
-function BackButton({ theme, compact, onPress, top }: { theme: Theme; compact: boolean; onPress: () => void; /** At the top of the tab's reader, on its own line. */ top?: boolean }) {
-  const c = theme.colors; const t = text(c, compact);
-  return <Pressable testID="follow-up-back" accessibilityRole="button" accessibilityLabel="Back" onPress={onPress}
-    style={s => ({ ...focusRing((s as { focused?: boolean }).focused, c, true), ...(top ? { alignSelf: "flex-start" as const, marginLeft: -10, marginBottom: 6 } : null), flexDirection: "row", alignItems: "center", gap: 2, minHeight: compact ? 44 : 28, paddingHorizontal: 6, borderRadius: 6, backgroundColor: s.pressed ? c.surface2 : (s as { hovered?: boolean }).hovered ? c.surface1 : "transparent" })}>
-    <Icon name="ChevronLeft" size={compact ? 18 : 16} color={c.foreground} /><Text style={[t.label, { fontWeight: "500" }]}>Back</Text>
-  </Pressable>;
-}
-
-/**
- * An answer to the developer's own question, opened: the question, the whole answer, Done · Reply · Make a task · Open
- * chat (Your questions' own item). Opening it reads it (`seen`, invariant 259), so it settles: the index row folds into
- * Your questions while the reader keeps it.
- */
-function AnswerReader({ r, w, theme, compact, now, openAgent, head }: { r: ContextRequest; w: Workspace; theme: Theme; compact: boolean; now: number; openAgent?: (id: string) => void;
-  head: (icon: string, color: string, title: string, meta?: ReactNode) => ReactNode }) {
-  const c = theme.colors;
-  const { source } = useContextStore();
-  useEffect(() => { if (unreadAnswer(r) && source?.questionAction) void source.questionAction({ id: r.id, action: "seen" }).catch(() => undefined); }, [r.id]); // eslint-disable-line react-hooks/exhaustive-deps
-  return <>{head("MessageSquareReply", c.foregroundMuted, "Your question", answerMeta(r, now, w.mainAgentId))}
-    <View style={{ marginHorizontal: compact ? -16 : -12, marginTop: -12 }}><AnswerItem r={r} theme={theme} compact={compact} now={now} mainAgentId={w.mainAgentId} openAgent={openAgent} meta={false} /></View>
-  </>;
-}
-
-/** A quiet inline link under a tile's list (All pull requests, Edit spec and linked). */
-function InlineLink({ label, theme, compact, onPress, icon }: { label: string; theme: Theme; compact: boolean; onPress: () => void; icon: string }) {
+/** Above a card opened from a question's link: the way back to that question. */
+function BackTo({ label, theme, compact, onPress }: { label: string; theme: Theme; compact: boolean; onPress: () => void }) {
   const c = theme.colors; const t = text(c, compact);
   return <Pressable accessibilityRole="button" accessibilityLabel={label} onPress={onPress}
     style={s => ({ alignSelf: "flex-start", flexDirection: "row", alignItems: "center", gap: 4, marginBottom: 12, marginLeft: -6, paddingVertical: compact ? 10 : 4, paddingHorizontal: 6, borderRadius: 6, backgroundColor: s.pressed ? c.surface2 : (s as { hovered?: boolean }).hovered ? c.surface1 : "transparent" })}>
-    <Icon name={icon} size={14} color={c.foregroundMuted} /><Text style={[t.meta, { color: c.foreground }]}>{label}</Text>
+    <Icon name="ChevronLeft" size={14} color={c.foregroundMuted} /><Text style={[t.meta, { color: c.foreground }]}>{label}</Text>
   </Pressable>;
 }
 
@@ -895,192 +728,3 @@ function PrRepairs({ w, prKey, now, theme, compact, onPick }: { w: Workspace; pr
 }
 
 export type { Row as ViewRRow };
-
-// ─── The tab's 5-row cap and the side panel (invariant 225, the-panel-is-needs-you-and-a-dock) ───────────────────────
-
-/**
- * A section's unsettled rows under the cap: top-level rows count, a shown row keeps its nested rows; past it, or with
- * settled rows left out (`allTop`: every top-level row), one "Show all N" (invariant 271).
- */
-function capped(rows: Row[], s: IndexSection, selected: string | null, allTop: number): Row[] {
-  const top = rows.filter(r => !r.depth);
-  const { shown, more } = capRows(top);
-  const showAll = (n: number): Row => ({ key: `more:${s}`, section: s, icon: "Ellipsis", color: "", title: showAllWords(n), open: { kind: "list", section: s }, a11y: `${showAllWords(n)} in ${SECTION_LABEL[s] || "this section"}, the whole list in the reader` });
-  if (!more) return allTop > top.length ? [...rows, showAll(allTop)] : rows;
-  // The selected row stays in view: it takes the last shown slot.
-  const sel = top.find(r => r.key === selected);
-  const keep = sel && !shown.includes(sel) ? [...shown.slice(0, -1), sel] : shown;
-  const out: Row[] = []; let on = false;
-  for (const r of rows) { if (!r.depth) on = keep.includes(r); if (on) out.push(r); }
-  return [...out, showAll(Math.max(allTop, top.length))];
-}
-
-/** A section's whole list: the panel's tile lists and the reader's "N more". Links lists the spec and every linked item. */
-function listRows(index: Index, w: Workspace, theme: Theme, s: IndexSection): Row[] {
-  const c = theme.colors;
-  void c;
-  return index.all.filter(r => r.section === s && r.open.kind !== "overview");
-}
-
-type PaneKey = "prs" | "links" | "agents" | "tasks" | "cards";
-type PanelProps = {
-  index: Index; w: Workspace; theme: Theme; compact: boolean; selected: string | null; pane: PaneKey | null; setPane: (p: PaneKey | null) => void; back: () => void;
-  onPick: (r: Row) => void; openOpen: (o: Open) => void; openAgent?: (id: string) => void; onChip: OnChip;
-  /** Stacks opened in place. */ stacks?: readonly string[]; toggleStack?: (stack: string) => void;
-};
-
-/** The side panel and phone: the dock on top, the goal on one line, then Needs you or the open tile's list. */
-function PanelBody(p: PanelProps) {
-  const [stacks, setStacks] = useState<readonly string[]>([]);
-  const q: PanelProps = { ...p, stacks, toggleStack: st => setStacks(prev => prev.includes(st) ? prev.filter(x => x !== st) : [...prev, st]) };
-  const goal = p.index.rows.find(r => r.section === "goal");
-  return <View style={{ flex: 1, minHeight: 0 }}>
-    <Dock {...q} />
-    {goal && <View style={{ paddingTop: 4 }}><IndexRow row={goal} selected={p.selected === goal.key} theme={p.theme} compact={p.compact} lines={1} onPress={() => p.onPick(goal)} /></View>}
-    {p.pane ? <PaneList {...q} section={p.pane} /> : <NeedsFill {...q} />}
-  </View>;
-}
-
-/** A stack row's PRs in place under it, base to top, each opening in the reader. */
-function expandRows(rows: Row[], w: Workspace, theme: Theme, open: readonly string[] | undefined): Row[] {
-  if (!open) return rows;
-  const c = theme.colors;
-  return rows.flatMap(r => {
-    if (r.open.kind !== "stack") return [r];
-    const st = r.open.stack; const on = open.includes(st);
-    const head: Row = { ...r, expanded: on, a11y: `${r.a11y ?? r.title}, ${on ? "open" : "opens its PRs here"}` };
-    if (!on) return [head];
-    return [head, ...stackOrder(w.prs.filter(x => x.stack === st)).map((x): Row => {
-      const tone = prTone(x); const word = prWord(compactPrStatus(x).label);
-      return { key: `pr:${x.key}`, section: "prs", icon: tone === "merged" ? "GitMerge" : tone === "draft" ? "GitPullRequestDraft" : "GitPullRequest", color: toneColor(c, tone), depth: 1,
-        title: x.snapshot?.title ?? `#${x.number}`, meta: `#${x.number} · ${word}`, metaColor: tone === "danger" || tone === "warning" || tone === "approved" ? toneColor(c, tone) : undefined,
-        a11y: `#${x.number} ${x.snapshot?.title ?? ""}, ${word}`, open: { kind: "pr", key: x.key } };
-    })];
-  });
-}
-
-/** A panel row: a stack row opens its PRs in place; an agent row carries its own Open chat (an agent's chat in two clicks). */
-function PanelRow({ row: r, p, lines = 1, onPress }: { row: Row; p: PanelProps; lines?: number; onPress?: () => void }) {
-  const { theme, compact, selected, onPick, openAgent, toggleStack, onChip } = p;
-  const press = onPress ?? (() => r.open.kind === "stack" && toggleStack ? toggleStack(r.open.stack) : onPick(r));
-  const row = <IndexRow row={r} selected={selected === r.key} theme={theme} compact={compact} lines={lines} onPress={press} onChip={onChip} />;
-  if (r.open.kind !== "agent" || r.depth || !openAgent) return row;
-  const id = r.open.id;
-  return <View style={{ flexDirection: "row", alignItems: "center" }}>
-    <View style={{ flex: 1, minWidth: 0 }}>{row}</View>
-    <View style={{ marginRight: compact ? 4 : 2 }}><IconButton icon="MessageSquare" label={`Open chat: ${r.title}`} tooltip onPress={() => openAgent(id)} theme={theme} compact={compact} /></View>
-  </View>;
-}
-
-/**
- * Needs you, filling the height it is given: every entry that fits, "N more" past it (each row is measured; rows that
- * don't fit stay laid out, hidden, so their heights are known). Nothing waiting is never a blank box: `NothingNeedsYou`.
- */
-function NeedsFillBody(p: PanelProps) {
-  const { index, theme, compact } = p;
-  const c = theme.colors; const t = text(c, compact);
-  const all = index.rows.filter(r => r.section === "needs");
-  const sum = index.summary("needs");
-  const [box, setBox] = useState(0);
-  const [hs, setHs] = useState<Record<string, number>>({});
-  const moreH = compact ? 44 : 30;
-  const measured = all.every(r => hs[r.key]);
-  const fit = fitCount(measured ? all.map(r => hs[r.key]!) : [], box, moreH) || (measured ? 0 : all.length);
-  const y = all.slice(0, fit).reduce((n, r) => n + (hs[r.key] ?? 0), 0);
-  const more = all.length - fit;
-  const moreRow: Row = { key: "more:needs", section: "needs", icon: "Ellipsis", color: c.foregroundMuted, title: `${more} more`, open: { kind: "list", section: "needs" }, a11y: `${more} more that need you, the whole list in the reader` };
-  return <View style={{ flex: 1, minHeight: 0 }}>
-    {all.length > 0 && <Text accessibilityRole="header" style={[t.section, { paddingHorizontal: compact ? 16 : 14, paddingTop: compact ? 10 : 8, paddingBottom: 4 }]}>
-      Needs you <Text style={{ color: readable(c.statusWarning, c) }}>{sum.count}</Text></Text>}
-    <View testID="follow-up-needs-fill" onLayout={e => setBox(Math.floor(e.nativeEvent.layout.height))} style={{ flex: 1, minHeight: 0, overflow: "hidden" }}>
-      {!all.length && <NothingNeedsYou {...p} />}
-      {all.map((r, i) => <View key={r.key} onLayout={e => { const h = Math.ceil(e.nativeEvent.layout.height); setHs(prev => prev[r.key] === h ? prev : { ...prev, [r.key]: h }); }}
-        aria-hidden={i >= fit} pointerEvents={i >= fit ? "none" : "auto"} style={{ opacity: i >= fit ? 0 : 1 }}>
-        <PanelRow row={r} p={p} lines={2} />
-      </View>)}
-      {more > 0 && <View style={{ position: "absolute", left: 0, right: 0, top: y, height: moreH, justifyContent: "center", backgroundColor: c.surface0 }}>
-        <PanelRow row={moreRow} p={p} />
-      </View>}
-    </View>
-  </View>;
-}
-
-/** Nothing needs you: one line, then what is moving in the Agents and Pull requests lists' own rows; else the last activity. */
-function NothingNeedsYou(p: PanelProps) {
-  const { index, w, theme, compact } = p;
-  const c = theme.colors; const t = text(c, compact);
-  const running = index.rows.filter(r => r.section === "agents" && r.open.kind === "agent" && !r.depth && r.icon === SPIN);
-  const waiting = w.prs.filter(x => prTone(x) === "pending").map((x): Row => {
-    const word = prWord(compactPrStatus(x).label);
-    return { key: `pr:${x.key}`, section: "prs", icon: "GitPullRequest", color: toneColor(c, "pending"), title: x.snapshot?.title ?? `#${x.number}`, meta: word, a11y: `#${x.number} ${x.snapshot?.title ?? ""}, ${word}`, open: { kind: "pr", key: x.key } };
-  });
-  const moving = quietRows(running, waiting);
-  const line = moving.length ? "Nothing needs you" : lastActivityWords(index.lastAt, index.now);
-  return <View testID="follow-up-nothing-needs-you">
-    <View style={{ flexDirection: "row", alignItems: "center", gap: 8, paddingHorizontal: compact ? 16 : 14, paddingTop: compact ? 10 : 8, paddingBottom: 6 }}>
-      <Icon name="Check" size={14} color={c.foregroundMuted} />
-      <Text accessibilityRole="header" numberOfLines={1} style={[t.label, { flexShrink: 1, color: c.foregroundMuted, fontWeight: "600" }]}>{line}</Text>
-    </View>
-    {moving.map(r => <PanelRow key={r.key} row={r} p={p} />)}
-  </View>;
-}
-
-/** The dock: six one-line tiles in two rows under the header, the same at any count; a tile opens its list here, Spec the doc. */
-function DockBody(p: PanelProps) {
-  const { index, w, theme, compact, pane, setPane, openOpen } = p;
-  const c = theme.colors;
-  const tiles = dockTiles({ prs: index.summary("prs"), tasks: index.summary("tasks"), links: index.summary("links").count, agents: index.summary("agents").count, cards: index.summary("cards").count, spec: !!w.spec?.url });
-  const press = (d: DockTile) => {
-    if (d.key === "spec") { if (w.spec?.url) openLinkQuietly(w.spec.url, { workspaceId: w.id }); else openOpen({ kind: "spec" }); return; }
-    setPane(pane === d.key ? null : d.key);
-  };
-  const ink = (d: DockTile) => d.tone === "danger" ? c.statusDanger : d.tone === "warning" ? readable(c.statusWarning, c) : c.foregroundMuted;
-  const grow = (d: DockTile) => d.key === "prs" ? 1.7 : 1;
-  return <View testID="follow-up-dock" style={{ flexShrink: 0, gap: 6, paddingHorizontal: compact ? 10 : 8, paddingTop: 8, paddingBottom: compact ? 10 : 8, borderBottomWidth: 1, borderBottomColor: c.border, backgroundColor: c.surface0 }}>
-    {[tiles.slice(0, 3), tiles.slice(3)].map((line, i) => <View key={i} style={{ flexDirection: "row", gap: 6 }}>
-      {line.map(d => {
-        const on = pane === d.key;
-        const words = [d.label, d.count != null ? String(d.count) : null, d.words].filter(Boolean).join(" · ");
-        return <Pressable key={d.key} accessibilityRole="button" accessibilityState={{ selected: on }} onPress={() => press(d)}
-          accessibilityLabel={d.key === "spec" ? (w.spec?.url ? `Spec: ${w.spec.title || "the spec"}, opens the doc` : "Spec: no spec yet, add one") : `${words}, the list here`}
-          style={s => ({ ...focusRing((s as { focused?: boolean }).focused, c, true), flex: grow(d), minWidth: 0, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 5, height: compact ? 44 : 32, paddingHorizontal: 8, borderRadius: 7, borderWidth: 1,
-            borderColor: on ? c.foregroundMuted : c.border, backgroundColor: on ? c.surface2 : (s as { hovered?: boolean }).hovered ? c.surface2 : d.muted ? c.surface0 : c.surface1 })}>
-          <Icon name={d.icon} size={13} color={d.tone === "plain" ? c.foregroundMuted : ink(d)} />
-          <Text numberOfLines={1} style={{ flexShrink: 1, fontSize: compact ? 13 : 12, lineHeight: 16, color: d.muted ? c.foregroundMuted : c.foreground, fontWeight: on ? "600" : "500" }}>
-            {d.label}{d.count != null && <Text style={{ color: c.foregroundMuted, fontVariant: ["tabular-nums"] }}>{` ${d.count}`}</Text>}
-            {!!d.words && <Text style={{ color: ink(d), fontWeight: "500" }}>{` · ${d.words}`}</Text>}
-          </Text>
-          {d.key === "spec" && !d.muted && <Icon name="ArrowUpRight" size={12} color={c.foregroundMuted} />}
-        </Pressable>;
-      })}
-    </View>)}
-  </View>;
-}
-
-/** A tile's whole list in Needs you's place, under the view's one plain Back (invariant 270). */
-function PaneListBody(p: PanelProps & { section: PaneKey }) {
-  const { index, w, theme, compact, openOpen, section, back } = p;
-  const c = theme.colors; const t = text(c, compact);
-  // Unsettled only, then "Show all N" in place (invariant 271).
-  const [everything, setEverything] = useState(false);
-  const list = listRows(index, w, theme, section);
-  const cut = unsettledRows(list.filter(r => !r.depth));
-  const rows = expandRows(everything ? list : list.filter(r => !r.settled), w, theme, p.stacks);
-  const allN = everything ? 0 : cut.all;
-  const sum = index.summary(section);
-  const label = section === "links" ? "Spec and linked" : SECTION_LABEL[section];
-  return <View style={{ flex: 1, minHeight: 0 }}>
-    <View style={{ flexDirection: "row", alignItems: "center", gap: 4, paddingHorizontal: 6, minHeight: compact ? 48 : 36, borderBottomWidth: 1, borderBottomColor: c.border }}>
-      <BackButton theme={theme} compact={compact} onPress={back} />
-      <Text numberOfLines={1} style={[t.label, { flex: 1, textAlign: "right", marginRight: 6, fontWeight: "600" }]}>{label} <Text style={{ color: c.foregroundMuted, fontWeight: "400" }}>{sum.count}</Text>
-        {!!sum.state && sum.tone !== "plain" && <Text style={{ color: sum.tone === "danger" ? c.statusDanger : readable(c.statusWarning, c), fontWeight: "400" }}>{` · ${sum.state}`}</Text>}</Text>
-    </View>
-    <ScrollView style={{ flex: 1 }} contentContainerStyle={{ paddingTop: 6, paddingBottom: 16 }}>
-      {!rows.length && <Text style={[t.meta, { paddingHorizontal: compact ? 16 : 14, paddingVertical: 8 }]}>Nothing here yet</Text>}
-      {rows.map(r => <PanelRow key={r.key} row={r} p={p} />)}
-      {allN > 0 && <PanelRow p={p} row={{ key: `all:${section}`, section, icon: "ChevronsDown", color: c.foregroundMuted, title: showAllWords(allN), muted: true, open: { kind: "list", section }, a11y: `${showAllWords(allN)} in ${label}, settled ones too` }} onPress={() => setEverything(true)} />}
-      {section === "prs" && rows.length > 0 && <View style={{ flexDirection: "row", paddingHorizontal: compact ? 8 : 6, paddingTop: 6 }}><InlineLink icon="ArrowRight" label="All pull requests, base to top" theme={theme} compact={compact} onPress={() => openOpen({ kind: "prs-all" })} /></View>}
-      {section === "links" && <View style={{ flexDirection: "row", paddingHorizontal: compact ? 8 : 6, paddingTop: 6 }}><InlineLink icon="Pencil" label="Edit spec and linked" theme={theme} compact={compact} onPress={() => openOpen({ kind: "links-all" })} /></View>}
-    </ScrollView>
-  </View>;
-}
