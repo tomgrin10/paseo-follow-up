@@ -48,7 +48,7 @@ import {
   rowLabel, CUSTOM_MAX, SORTS, statusGlyphs, threadsTone, threadsWords, type Action, type BatchKind, type Column, type Glyph, type Inbox, type InboxPr,
   type Outcome, type PageNoun, type PrInboxView, type PrSections, type Row, type Section, type SectionPref, type Tone,
   refuseWhy,
-  compactRef, rowSubLine, threadsShort,
+  compactRef, rowSubLine, threadsShort, wideLayout, reviewerName,
 } from "../shared/pr-inbox";
 
 /**
@@ -548,7 +548,9 @@ function ListColumn({ ctx, header, bar, empty, counts, sections, focusLine, add,
   const { theme, inbox } = ctx; const c = theme.colors;
   const [w, setW] = useState(0);
   const wide = w >= WIDE_LIST;
-  const grid = pageGrid(sections, ctx);
+  const grid = pageGrid(sections, ctx, w - 2 * LIST_PAD);
+  // One column header for the page (fu-406), held under the page header while the cards scroll, never one per card.
+  const heads = wide && !empty && sections.some(s => !s.folded && s.count > 0);
   return <View style={{ flex: 1, minWidth: 0 }} onLayout={(e: LayoutChangeEvent) => setW(e.nativeEvent.layout.width)}>
     {header}
     {search}
@@ -557,7 +559,8 @@ function ListColumn({ ctx, header, bar, empty, counts, sections, focusLine, add,
     </View>}
     {focusLine}
     {bar && <View style={{ paddingHorizontal: 20, paddingBottom: 10 }}>{bar}</View>}
-    <ScrollView style={{ flex: 1 }} contentContainerStyle={{ paddingHorizontal: 20, paddingBottom: 48, gap: 12 }}>
+    <ScrollView style={{ flex: 1 }} contentContainerStyle={{ paddingHorizontal: LIST_PAD, paddingBottom: 48, gap: 12 }} stickyHeaderIndices={heads ? [0] : undefined}>
+      {heads && <ColumnHeads theme={theme} grid={grid} />}
       {noMatch}
       {empty ? <EmptyPage theme={theme} compact={false} repos={inbox.repos} noun={inbox.noun} /> : sections.map(s => <SectionCard key={s.id} ctx={ctx} section={s} wide={wide} grid={grid} />)}
       {!empty && add && <AddSectionButton ctx={ctx} />}
@@ -598,17 +601,27 @@ function OffPage({ theme, compact, noun, onSettings }: { theme: Theme; compact: 
 // ---------- a section's card ----------
 
 /** The page's one column template (every section card draws it, so each column sits at the same x down the page). */
-type Grid = { cols: Column[]; widths: Partial<Record<Column, number>>; hoverAction: boolean };
-function pageGrid(sections: readonly Section[], ctx: RowCtx): Grid {
+/**
+ * `titleMax`, `names`, `repo`: the list's width decides them (`wideLayout`); `slack` is what a roomy list has left once
+ * the title reaches its cap, kept at the row's right end so every column sits beside its title (fu-406).
+ */
+type Grid = { cols: Column[]; widths: Partial<Record<Column, number>>; hoverAction: boolean; titleMax: number; names: boolean; repo: boolean; slack: number };
+/** The list's side padding, around the cards (px). */
+const LIST_PAD = 20;
+function pageGrid(sections: readonly Section[], ctx: RowCtx, listWidth: number): Grid {
   const rows = sections.filter(s => !s.hidden && !s.folded).flatMap(s => s.rows);
   // The action column is drawn only while some visible row shows its action at rest; otherwise the hover action floats
   // over the row's right end, and the title and its meta line take that width (never cut beside an empty column).
   const restAction = rows.some(r => !!ctx.outcomes[r.key] || r.restful && !!r.primary);
-  return {
-    cols: pageColumns(sections).filter(k => k !== "action" || restAction),
-    widths: { ...COL, action: actionWidth(rows, ctx) },
-    hoverAction: !restAction,
-  };
+  const layout = wideLayout(listWidth, !ctx.inbox.oneRepo);
+  const cols = pageColumns(sections).filter(k => k !== "action" || restAction);
+  const widths: Partial<Record<Column, number>> = { ...COL, action: actionWidth(rows, ctx), ...(layout.names ? { reviewers: REVIEWERS_NAMED } : {}) };
+  // A row's fixed parts (the card's border, its padding, the lead, the drawn columns, the ⋯ and the gaps between them);
+  // what is left past the title's cap stays at the row's end.
+  const drawn = cols.filter(k => widths[k]);
+  const fixed = 2 + ROW_PAD_L + ROW_PAD_R + LEAD_W + drawn.reduce((n, k) => n + widths[k]!, 0) + (layout.repo ? REPO_W : 0) + DOTS_W
+    + CELL_GAP * (drawn.length + (layout.repo ? 1 : 0) + 2);
+  return { cols, widths, hoverAction: !restAction, ...layout, slack: Math.max(0, Math.floor(listWidth - fixed - layout.titleMax)) };
 }
 
 /** A section's count beside its name: the number, or a spinner while its search hasn't run yet (never an empty count). */
@@ -624,7 +637,6 @@ function SectionCard({ ctx, section, wide, grid }: { ctx: RowCtx; section: Secti
   const { theme } = ctx; const c = theme.colors;
   const [all, setAll] = useState(false);
   const folded = section.folded;
-  const { cols, widths, hoverAction } = grid;
   const muted = section.id === "merging";
   return <View accessibilityLabel={section.name} style={{ borderWidth: 1, borderColor: c.border, borderRadius: 8, backgroundColor: c.surface0, overflow: "hidden" }}>
     <View style={{ flexDirection: "row", alignItems: "center", gap: 6, paddingLeft: 12, paddingRight: 6, minHeight: 38, backgroundColor: withAlpha(c.foregroundMuted, isLight(c) ? 0.04 : 0.06), borderBottomWidth: folded ? 0 : 1, borderBottomColor: c.border }}>
@@ -640,9 +652,8 @@ function SectionCard({ ctx, section, wide, grid }: { ctx: RowCtx; section: Secti
     </View>
     {!folded && section.custom && !section.count && <CustomState ctx={ctx} section={section} />}
     {!folded && section.count > 0 && <>
-      {wide && <ColumnHeads theme={theme} cols={cols} widths={widths} />}
       <PagedRows items={section.rows} open={all} onToggle={() => setAll(!all)} preview={PREVIEW} resetKey={section.id} theme={theme} compact={false} icon="GitPullRequest" noun={ctx.inbox.noun.many}
-        row={(r, i) => wide ? <WideRow key={r.key} ctx={ctx} row={r} first={i === 0} cols={cols} widths={widths} hoverAction={hoverAction} section={section.id} /> : <NarrowRow key={r.key} ctx={ctx} row={r} first={i === 0} section={section.id} />} />
+        row={(r, i) => wide ? <WideRow key={r.key} ctx={ctx} row={r} first={i === 0} grid={grid} section={section.id} /> : <NarrowRow key={r.key} ctx={ctx} row={r} first={i === 0} section={section.id} />} />
     </>}
   </View>;
 }
@@ -659,6 +670,10 @@ function AskAll({ ctx, section }: { ctx: RowCtx; section: Section }) {
 
 // Wide columns (px). The title takes the free width; a column no visible section fills is left out (pageColumns).
 const COL: Partial<Record<Column, number>> = { reviewers: 72, status: 60, changes: 72, updated: 56, action: 136 };
+/** Reviewers with their names beside their faces, and the Repository column, on a roomy list (`wideLayout`). */
+const REVIEWERS_NAMED = 200; const REPO_W = 150;
+/** A wide row's side padding (its column heads match). */
+const ROW_PAD_L = 12; const ROW_PAD_R = 6;
 /** The gap between the wide row's cells (and its column heads, which must match). */
 const CELL_GAP = 8;
 const LEAD_W = 46;
@@ -676,12 +691,18 @@ const HEADS: Partial<Record<Column, { label: string; align: "left" | "right" | "
   status: { label: "Status", align: "center" }, changes: { label: "Changes", align: "right" }, updated: { label: "Updated", align: "right" }, action: { label: "", align: "right" },
 };
 
-function ColumnHeads({ theme, cols, widths }: { theme: Theme; cols: Column[]; widths: Partial<Record<Column, number>> }) {
+/**
+ * The page's one column header (fu-406): drawn once above the cards and held under the page header while they scroll,
+ * on the page's background, its cells at the rows' x (the cards' 1 px border included).
+ */
+function ColumnHeads({ theme, grid }: { theme: Theme; grid: Grid }) {
   const c = theme.colors;
+  const { cols, widths } = grid;
   const style = { color: c.foregroundMuted, fontSize: 10, lineHeight: 14, fontWeight: "600" as const, letterSpacing: 0.5, textTransform: "uppercase" as const };
-  return <View style={{ flexDirection: "row", alignItems: "center", gap: CELL_GAP, paddingLeft: 12, paddingRight: 6, height: 26, borderBottomWidth: 1, borderBottomColor: c.border }}>
+  return <View accessibilityElementsHidden importantForAccessibility="no-hide-descendants" style={{ flexDirection: "row", alignItems: "center", gap: CELL_GAP, paddingLeft: ROW_PAD_L + 1, paddingRight: ROW_PAD_R + 1 + grid.slack, height: 28, marginBottom: -4, backgroundColor: c.surface0, borderBottomWidth: 1, borderBottomColor: c.border }}>
     <View style={{ width: LEAD_W }} />
-    <Text style={[style, { flex: 1 }]}>Title</Text>
+    <Text style={[style, { flex: 1, minWidth: 0, maxWidth: grid.titleMax }]}>Title</Text>
+    {grid.repo && <Text style={[style, { width: REPO_W }]}>Repository</Text>}
     {cols.filter(k => widths[k]).map(k => <Text key={k} style={[style, { width: widths[k], textAlign: HEADS[k]!.align }]}>{HEADS[k]!.label}</Text>)}
     <View style={{ width: DOTS_W }} />
   </View>;
@@ -801,7 +822,8 @@ function MoreButton({ ctx, row, shown }: { ctx: RowCtx; row: Row; shown: boolean
   </View>;
 }
 
-function WideRow({ ctx, row, first, cols, widths, hoverAction, section }: { ctx: RowCtx; row: Row; first: boolean; cols: Column[]; widths: Partial<Record<Column, number>>; hoverAction: boolean; section: string }) {
+function WideRow({ ctx, row, first, grid, section }: { ctx: RowCtx; row: Row; first: boolean; grid: Grid; section: string }) {
+  const { cols, widths, hoverAction } = grid;
   // Invariant 287: the checkbox and the hover-only action are drawn while the pointer is anywhere in the row, its own
   // controls included (a nested Pressable would end the row's own hover).
   const hw = useHoverWithin();
@@ -818,8 +840,14 @@ function WideRow({ ctx, row, first, cols, widths, hoverAction, section }: { ctx:
   const trigger = usePrRowMenu(ctx, row);
   const cell = (k: Column, state: unknown): ReactNode => {
     switch (k) {
-      case "reviewers": return <View key={k} style={{ width: COL.reviewers, flexDirection: "row", alignItems: "center", gap: 3 }}>
-        {revs.map(r => <Disc key={r.login} theme={theme} name={r.name ?? r.login} login={r.login} repo={p.repo} size={20} mark={r.state} team={r.team} />)}
+      // A roomy list names each reviewer beside their face ("You" for the developer); a name that doesn't fit is cut.
+      case "reviewers": return <View key={k} style={{ width: widths.reviewers, flexDirection: "row", alignItems: "center", gap: grid.names ? 8 : 3, overflow: "hidden" }}>
+        {revs.map(r => grid.names
+          ? <View key={r.login} style={{ flexDirection: "row", alignItems: "center", gap: 4, flexShrink: 1, minWidth: 0 }}>
+            <Disc theme={theme} name={r.name ?? r.login} login={r.login} repo={p.repo} size={20} mark={r.state} team={r.team} />
+            <Text numberOfLines={1} style={{ flexShrink: 1, minWidth: 0, color: c.foreground, fontSize: 12 }}>{reviewerName(r, row.me ?? []).split(" ")[0]}</Text>
+          </View>
+          : <Disc key={r.login} theme={theme} name={r.name ?? r.login} login={r.login} repo={p.repo} size={20} mark={r.state} team={r.team} />)}
         {p.reviewers.length > 3 && <Text style={{ color: c.foregroundMuted, fontSize: 11 }}>{`+${p.reviewers.length - 3}`}</Text>}
       </View>;
       case "status": return <View key={k} style={{ width: COL.status, flexDirection: "row", justifyContent: "center", gap: 3 }}>
@@ -835,25 +863,26 @@ function WideRow({ ctx, row, first, cols, widths, hoverAction, section }: { ctx:
   };
   return <View ref={trigger.ref} collapsable={false} {...hw.props}><Pressable {...rowKeys(row, section)} accessibilityRole="button" accessibilityLabel={rowLabel(row, now)} aria-selected={open === row.key} onPress={e => shiftPress(e) && ctx.extendTo ? ctx.extendTo(row.key) : ctx.openRow(row.key)}
     onLongPress={trigger.onLongPress} delayLongPress={trigger.onLongPress ? 450 : undefined}
-    style={state => ({ ...focusRing(focused(state), c, true), flexDirection: "row", alignItems: "center", gap: CELL_GAP, paddingLeft: 12, paddingRight: 6, minHeight: 48, paddingVertical: 6,
+    style={state => ({ ...focusRing(focused(state), c, true), flexDirection: "row", alignItems: "center", gap: CELL_GAP, paddingLeft: ROW_PAD_L, paddingRight: ROW_PAD_R + grid.slack, minHeight: 48, paddingVertical: 6,
       borderTopWidth: first ? 0 : 1, borderTopColor: withAlpha(c.border, 0.7), backgroundColor: on ? withAlpha(c.accent, isLight(c) ? 0.07 : 0.12) : open === row.key ? c.surface2 : hw.shown ? c.surface1 : "transparent" })}>
     {state => <>
       <CursorMark ctx={ctx} row={row} />
       <View style={{ width: LEAD_W }}><Lead ctx={{ ...ctx, selecting: ctx.selecting || hw.shown }} row={row} size={22} /></View>
-      <View style={{ flex: 1, minWidth: 0, gap: 1 }}>
+      <View style={{ flex: 1, minWidth: 0, maxWidth: grid.titleMax, gap: 1 }}>
         <Text numberOfLines={1} style={{ color: merged ? c.foregroundMuted : c.foreground, fontSize: 13, lineHeight: 18, fontWeight: row.unread ? "600" : "500" }}>{p.title}</Text>
         <View style={{ flexDirection: "row", alignItems: "center", minWidth: 0, height: 16 }}>
           {!!word.text && <Text numberOfLines={1} style={{ flexShrink: 0, color: toneInk(c, word.tone), fontSize: 12, lineHeight: 16, fontWeight: o && !failed ? "600" : "400" }}>{word.text}</Text>}
           {row.stack && <MetaPart theme={theme} lead={!!word.text}><Icon name="Layers" size={12} color={c.foregroundMuted} /><Text style={{ color: c.foregroundMuted, fontSize: 12, lineHeight: 16, fontVariant: ["tabular-nums"] }}>{`${row.stack.at}/${row.stack.of}`}</Text></MetaPart>}
           {p.threads.total > 0 && <MetaPart theme={theme} lead={!!word.text || !!row.stack} label={threadsWords(p)}><Icon name="MessageSquare" size={12} color={toneInk(c, threadsTone(p))} /><Text style={{ color: toneInk(c, threadsTone(p)), fontSize: 12, lineHeight: 16, fontVariant: ["tabular-nums"] }}>{threadsShort(p)}</Text></MetaPart>}
           {(!!word.text || !!row.stack || p.threads.total > 0) && <MetaDot theme={theme} />}
-          <Text numberOfLines={1} style={{ flexShrink: 1, minWidth: 0, color: c.foregroundMuted, fontSize: 12, lineHeight: 16 }}>{rowSubLine(row, inbox.oneRepo, inbox.matchedBy?.get(row.key))}</Text>
+          <Text numberOfLines={1} style={{ flexShrink: 1, minWidth: 0, color: c.foregroundMuted, fontSize: 12, lineHeight: 16 }}>{rowSubLine(row, inbox.oneRepo || grid.repo, inbox.matchedBy?.get(row.key))}</Text>
         </View>
         {failed && <FailLine ctx={ctx} row={row} />}
       </View>
+      {grid.repo && <Text numberOfLines={1} style={{ width: REPO_W, color: c.foregroundMuted, fontSize: 12 }}>{p.repo}</Text>}
       {cols.map(k => cell(k, state))}
       <MoreButton ctx={ctx} row={row} shown={hw.shown} />
-      {floating && <View style={{ position: "absolute", right: DOTS_W + 6 + CELL_GAP, top: 0, bottom: 0, justifyContent: "center", paddingLeft: 16, paddingRight: 4,
+      {floating && <View style={{ position: "absolute", right: DOTS_W + ROW_PAD_R + grid.slack + CELL_GAP, top: 0, bottom: 0, justifyContent: "center", paddingLeft: 16, paddingRight: 4,
         backgroundColor: on ? c.surface1 : open === row.key ? c.surface2 : c.surface1 }}><ActionCell ctx={ctx} row={row} show /></View>}
     </>}
   </Pressable></View>;
