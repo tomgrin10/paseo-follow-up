@@ -23,7 +23,6 @@ import { AttachImageButton, ImageField, PICKER_ON, useImageAttachments } from ".
 import type { ImageTarget, ImageUpload } from "../shared/images";
 import { Field } from "./field";
 import { HintBubble, HintIcon, useHint } from "./hint";
-import { questionRefForAgent } from "../shared/question-title";
 
 const CATCH_UP_FOOTNOTE = "This workspace steps aside while you keep going, and comes back as your next card with the answer. Back reaches it any time.";
 const isMac = () => typeof navigator !== "undefined" && /Mac|iPhone|iPad/.test((navigator as { platform?: string }).platform ?? "");
@@ -73,11 +72,9 @@ export function useQuestionContext(workspaceId: string, questionId: string): { r
  * button. Open, it is Catch up's panel (suggestions, then your own words) in Catch up's sheet; asked, the card says it
  * is waiting; answered, the answer sits on the question. `children` are the row's other quiet links (they follow it).
  */
-export function QuestionMoreContext({ workspace: w, question: q, theme, compact, openAgent, children, controlled, blank = false }: { workspace: Pick<ListWorkspace, "id" | "mainAgentId">; question: Pick<ListQuestion, "id" | "title" | "askedBy">; theme: Theme; compact: boolean; openAgent?: (agentId: string) => void; children?: ReactNode;
+export function QuestionMoreContext({ workspace: w, question: q, theme, compact, openAgent, children, controlled }: { workspace: Pick<ListWorkspace, "id" | "mainAgentId">; question: Pick<ListQuestion, "id" | "title" | "askedBy">; theme: Theme; compact: boolean; openAgent?: (agentId: string) => void; children?: ReactNode;
   /** The question block opens it from an icon in its action row (MoreContextButton): no text link here, only the sheet and the answer. */
-  controlled?: { open: boolean; setOpen: (open: boolean) => void };
-  /** Open because of the layout (MorePanel `blank`): nothing picked or drafted. */
-  blank?: boolean }) {
+  controlled?: { open: boolean; setOpen: (open: boolean) => void } }) {
   const c = theme.colors;
   const { request, ask } = useQuestionContext(w.id, q.id);
   const [own, setOwn] = useState(false);
@@ -86,7 +83,7 @@ export function QuestionMoreContext({ workspace: w, question: q, theme, compact,
   const asking = request?.state === "asking";
   const agentId = q.askedBy ?? w.mainAgentId ?? null;
   const chatOf = request?.askedOf ?? w.mainAgentId ?? null;
-  const onAsk = async (words: string, images?: ImageUpload[]) => { await ask!(words, questionRefForAgent(q), agentId, images); setOpen(false); };
+  const onAsk = async (words: string, images?: ImageUpload[]) => { await ask!(words, `${q.id} · ${q.title}`, agentId, images); setOpen(false); };
   const link = !controlled && !!ask && !asking && !open && <Pressable accessibilityRole="button" accessibilityLabel={`More context on ${q.id}`} accessibilityHint="Ask the agent to explain this question" hitSlop={6} onPress={() => setOpen(true)}
     style={({ hovered, pressed }: { hovered?: boolean; pressed: boolean }) => ({ flexDirection: "row", alignItems: "center", gap: 6, alignSelf: "flex-start", minHeight: compact ? 44 : 28, paddingHorizontal: 4, marginLeft: -4, borderRadius: 6, opacity: pressed ? 0.7 : 1, backgroundColor: hovered ? withAlpha(c.foreground, 0.05) : "transparent" })}>
     <Icon name="Sparkles" size={14} color={c.foregroundMuted} />
@@ -98,7 +95,7 @@ export function QuestionMoreContext({ workspace: w, question: q, theme, compact,
     {request && <ContextAnswer theme={theme} compact={compact} request={request} waiting={false} onQuestion agent="the agent"
       openChat={() => { if (chatOf) openAgent?.(chatOf); }} chatDisabled={!openAgent || !chatOf} openAgent={openAgent} />}
     {open && ask && <MoveResult place="sheet" inset theme={theme} label="More context">
-      <MorePanel theme={theme} compact={compact} blank={blank} onClose={() => setOpen(false)} onAsk={onAsk} target={{ kind: "workspace", workspaceId: w.id }}
+      <MorePanel theme={theme} compact={compact} onClose={() => setOpen(false)} onAsk={onAsk} target={{ kind: "workspace", workspaceId: w.id }}
         footnote="Keep going meanwhile: the answer shows on this question here, on Home and in Catch up." />
     </MoveResult>}
     {(link || children) && <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", columnGap: 16 }}>{link}{children}</View>}
@@ -135,12 +132,12 @@ export function MoveResult({ place, theme, label, width, inset = false, children
 export function ContextAnswer({ theme, compact, request, waiting, agent, openChat, openAgent, onQuestion = false, chatDisabled = false }: { theme: Theme; compact: boolean; request: ContextRequest; waiting: boolean; agent: string; openChat: () => void; openAgent?: (agentId: string) => void;
   /** On a question card outside Catch up: a pending ask says where its answer will show. */ onQuestion?: boolean; chatDisabled?: boolean }) {
   const c = theme.colors; const t = text(c, compact);
-  const who = request.target === "overseer" ? "Assistant" : agent === "the agent" ? "The agent" : agent;
+  const who = request.target === "overseer" ? "Overseer" : agent === "the agent" ? "The agent" : agent;
   const asking = request.state === "asking";
   return <View accessibilityLiveRegion="polite" style={{ gap: 8, padding: compact ? 14 : 16, borderRadius: 12, borderWidth: 1, borderColor: asking ? c.border : withAlpha(c.statusSuccess, 0.4), backgroundColor: c.surface1 }}>
     <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
       <Icon name={asking ? "Hourglass" : request.state === "failed" ? "CircleAlert" : "Sparkles"} size={14} color={request.state === "failed" ? c.statusDanger : c.foregroundMuted} />
-      <RichText plain style={[t.small, { flex: 1 }]}>{asking ? `Asked ${who === "Assistant" ? "the Assistant" : who === "The agent" ? "the agent" : who}${waiting ? " · this comes back as the next card when it answers. You can still act on it now" : onQuestion ? " · the answer shows here when it comes. You can still answer now" : ""}` : `${who} · you asked: ${askHeadline(request.ask)}`}</RichText>
+      <RichText plain style={[t.small, { flex: 1 }]}>{asking ? `Asked ${who === "Overseer" ? "the Overseer" : who === "The agent" ? "the agent" : who}${waiting ? " · this comes back as the next card when it answers. You can still act on it now" : onQuestion ? " · the answer shows here when it comes. You can still answer now" : ""}` : `${who} · you asked: ${askHeadline(request.ask)}`}</RichText>
     </View>
     {request.state === "answered" && request.answer && <RichText selectable style={t.body}>{request.answer}</RichText>}
     {/* Turn-end capture: the agent ended its turn without context_reply, and its last message after the ask is the answer. */}
@@ -149,10 +146,10 @@ export function ContextAnswer({ theme, compact, request, waiting, agent, openCha
       <Text style={t.small}>From its chat: the agent answered there, not with a reply here.</Text>
     </View>}
     {request.state === "chat" && !request.answer && <View style={{ gap: 8 }}>
-      <Text style={t.body}>{who === "Assistant" ? "The Assistant answered in its own chat, not here: it can't reply on a card." : `${who} answered in its chat.`}</Text>
+      <Text style={t.body}>{who === "Overseer" ? "The Overseer answered in its own chat, not here: it can't reply on a card." : `${who} answered in its chat.`}</Text>
       {/* A 2.2.0-beta.3 ask of the Overseer: its answer is in the Overseer's chat (an-ask-goes-only-to-an-agent-that-can-answer-it). */}
-      <View style={{ flexDirection: "row" }}>{who === "Assistant"
-        ? <Button theme={theme} compact={compact} icon="MessageSquare" title="Open Assistant" disabled={!request.askedOf || !openAgent} onPress={() => request.askedOf && openAgent?.(request.askedOf)} />
+      <View style={{ flexDirection: "row" }}>{who === "Overseer"
+        ? <Button theme={theme} compact={compact} icon="MessageSquare" title="Open Overseer" disabled={!request.askedOf || !openAgent} onPress={() => request.askedOf && openAgent?.(request.askedOf)} />
         : <Button theme={theme} compact={compact} icon="MessageSquare" title="Open chat" disabled={chatDisabled} onPress={openChat} />}</View>
     </View>}
     {request.state === "failed" && <Text style={t.body}>{request.error ?? "The ask didn't go through. Try again, or open the chat."}</Text>}
@@ -164,12 +161,7 @@ export function ContextAnswer({ theme, compact, request, waiting, agent, openCha
  * the card's workspace's main agent, the one that can answer on the card (an-ask-goes-only-to-an-agent-that-can-answer-
  * it). It may wake, because the developer asked. The deck moves on and this workspace comes back when the answer is ready.
  */
-export function MorePanel({ theme, compact, onClose, onAsk, footnote = CATCH_UP_FOOTNOTE, target, blank = false }: { theme: Theme; compact: boolean; onClose: () => void;
-  /**
-   * Opened by the layout, not by a press (a wide reader's context column, invariant 301): no suggestion picked and an
-   * empty field, so nothing is drafted until the developer chooses. Its own kept draft, never the pressed panel's.
-   */
-  blank?: boolean;
+export function MorePanel({ theme, compact, onClose, onAsk, footnote = CATCH_UP_FOOTNOTE, target }: { theme: Theme; compact: boolean; onClose: () => void;
   /** `images`: pasted on the ask (every-agent-field-takes-images); they ride the ask to the card's main agent. */
   onAsk: (words: string, images?: ImageUpload[]) => Promise<void>; /** What happens while the agent answers, in this surface's terms. */ footnote?: string;
   /** The card's workspace: its main agent gets the ask (an-ask-goes-only-to-an-agent-that-can-answer-it). */
@@ -177,8 +169,8 @@ export function MorePanel({ theme, compact, onClose, onAsk, footnote = CATCH_UP_
   const c = theme.colors; const t = text(c, compact);
   const img = useImageAttachments({ target });
   const where = target ? JSON.stringify(target) : "none";
-  const [words, setWords] = useKept<string>(`more:${where}:${blank ? "open:" : ""}words`, blank ? "" : CONTEXT_ASKS[0].text);
-  const [picked, setPicked] = useKept<string>(`more:${where}:${blank ? "open:" : ""}picked`, blank ? "" : CONTEXT_ASKS[0].id);
+  const [words, setWords] = useKept<string>(`more:${where}:words`, CONTEXT_ASKS[0].text);
+  const [picked, setPicked] = useKept<string>(`more:${where}:picked`, CONTEXT_ASKS[0].id);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   // What happens while the agent answers sits behind the ? beside the title (client/hint.tsx), not under the field.

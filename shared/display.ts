@@ -1,7 +1,7 @@
 import { defineSettings, settingsRpc } from "@getpaseo/plugin";
 import { z } from "zod";
 import { DEFAULT_SORT, isSortMode, SORT_MODES, type SortMode } from "./sort";
-import { ACTIVE_WINDOWS, activeWindows, homeViewSchema, parseHomeView, type ActiveWindow, type HomeView, type Surface } from "./home-arrange";
+import { homeViewSchema, parseHomeView, type HomeView } from "./home-arrange";
 import { DEFAULT_SEARCH_SHORTCUT, NEW_SHORTCUTS, SEARCH_SHORTCUTS } from "./search-key";
 
 /** Home's right pane as a share of Home's width: the default and the range set_display and the divider accept. */
@@ -25,17 +25,6 @@ export const CATCH_UP_RAIL_MAX = 0.5;
 export const OPEN_WORKSPACE_ON = ["view", "chat"] as const;
 export type OpenWorkspaceOn = typeof OPEN_WORKSPACE_ON[number];
 export const DEFAULT_OPEN_WORKSPACE_ON: OpenWorkspaceOn = "view";
-
-/**
- * What Follow-up's button in a workspace's header opens (Display `header_button_opens`, invariant 352): the workspace
- * view as a tab in the main area ("view", the default when absent) or docked in the side panel beside the chat ("side").
- */
-export const HEADER_BUTTON_OPENS = ["view", "side"] as const;
-export type HeaderButtonOpens = typeof HEADER_BUTTON_OPENS[number];
-export const DEFAULT_HEADER_BUTTON_OPENS: HeaderButtonOpens = "view";
-/** The saved choice, or the default for unset or unknown (invariant 7). */
-export const headerButtonOpens = (values: { header_button_opens?: unknown } | null | undefined): HeaderButtonOpens =>
-  values?.header_button_opens === "side" ? "side" : DEFAULT_HEADER_BUTTON_OPENS;
 
 /**
  * Where a picked row opens (Display `open_workspace_on`, invariant 135): a row with a workspace opens it on its
@@ -102,10 +91,6 @@ export const displayPreferences = defineSettings({
     // first client reads it: that read copies home_sort into it once (`homeSortSync`), so nothing changes until the
     // developer changes one. Each surface's sort control writes only its own key.
     sidebar_sort: z.enum(SORT_MODES).optional(),
-    // 2.7 (invariant 294): Display's Active filter, per surface like the sort: Home's (`home_active`) and the sidebar
-    // view's (`sidebar_active`), each written only by its own surface's menu. Absent reads Any time on both.
-    home_active: z.enum(ACTIVE_WINDOWS).optional(),
-    sidebar_active: z.enum(ACTIVE_WINDOWS).optional(),
     // 2.6: one-time notices closed with Got it, once per host (Home's notice slot, shared/outside-run.ts runNotice):
     // notice key → when. set_display merges it, so an agent's Got it keeps the others.
     notices_seen: z.record(z.string().min(1).max(60), z.string().max(40)).optional(),
@@ -127,24 +112,9 @@ export const displayPreferences = defineSettings({
     // 2.4: the sidebar's New row (client/new-entry.tsx). Off removes the row; New stays on Home, in ⌘K and on its key
     // (new-row-is-optional). Settings → New work and setup's tour show it; set_display sets it.
     enable_new_sidebar_row: z.boolean().default(true),
-    // 2.8 (invariant 332): the sidebar's Catch up row (client/sidebar-rows.tsx). Off removes only the row, and the
-    // Needs-you count moves back to Follow-up's row (invariant 333). Settings → Chats & display → In the sidebar.
-    enable_catch_up_sidebar_row: z.boolean().default(true),
-    // 2.7 (invariant 242, one-switch-per-big-feature, shared/features.mjs): Dispatch and Compass each have one switch,
-    // at the top of their Settings tab. Off: none of the feature's background work, surfaces or tools; its settings and
-    // records are kept. Set through follow.set-feature / set_feature (set_display takes them too).
-    enable_dispatch: z.boolean().default(true),
-    enable_compass: z.boolean().default(true),
-    // 2.8 (docs/prs.md#where-it-lives): the Pull requests page is a feature with one switch (shared/features.mjs `prs`),
-    // and its sidebar row has its own, like Dispatch's (enable_new_sidebar_row). Both default on.
-    enable_prs: z.boolean().default(true),
-    enable_prs_sidebar_row: z.boolean().default(true),
     // 2.x (invariant 135): what opening a workspace from Follow-up's sidebar list (and Home's Open) shows: its
     // workspace view as a tab in the main area ("view", the default when absent) or its main agent's chat ("chat").
     open_workspace_on: z.enum(OPEN_WORKSPACE_ON).optional(),
-    // 2.8 (invariant 352): what the workspace header's Follow-up button opens: the workspace view's tab ("view", the
-    // default when absent) or the side panel ("side"). A second press toggles it (shared/header-press.ts).
-    header_button_opens: z.enum(HEADER_BUTTON_OPENS).optional(),
     // 2.6 (settings-turn-features-off): every chat Follow-up opens (a row, Home's Enter, Open chat) docks Follow-up in
     // the side panel beside it; off opens the chat alone.
     enable_dock_beside_chat: z.boolean().default(true),
@@ -161,24 +131,14 @@ export const displayPreferences = defineSettings({
     // needs, and the cards for repairs, answers, Done, created agents and Follow-up's tool rows. Off: the worker appends
     // no card to any chat and the client draws Paseo's own rows; Needs you, Home and the pill still show everything.
     enable_chat_cards: z.boolean().default(true),
-    // 2.7.0 (invariant 220, new-view-is-an-opt-in-beta): the new workspace view, the index and reader
-    // (client/view-r.tsx), as a beta. Off, the default: the previous view. A key of its own on purpose: the 2.7 betas
-    // stored `enable_new_workspace_view` (false when never touched) and then `use_previous_workspace_view` (false when
-    // never touched, meaning the new view), so neither stored value tells a choice apart. zod drops both on read.
-    enable_workspace_view_beta: z.boolean().default(false),
+    // 2.7 beta (invariant 220, new-view-is-opt-in): the workspace view as an index and a reader (client/view-r.tsx).
+    // Off, the default: the view users have today, unchanged. Unset or unreadable reads as off (the default).
+    enable_new_workspace_view: z.boolean().default(false),
     // Follow-up's own language (invariant 199, shared/i18n.ts): "app" (Same as Paseo, also what unset means) or a
     // language Follow-up ships. Any string parses, so a language a later version stops shipping never invalidates the
     // document; it reads as English key by key. set_display accepts only shipped ones (isLanguageChoice).
     language: z.string().min(1).max(35).optional() }),
 });
-
-/**
- * Whether the workspace view draws as the index and reader (invariant 220): only while Display
- * `enable_workspace_view_beta` is on. Unknown (not read yet, unreadable) is the default, the previous view
- * (invariant 7). The 2.7 betas' `enable_new_workspace_view` and `use_previous_workspace_view` are never read.
- */
-export const newViewOn = (values: { enable_workspace_view_beta?: unknown } | null | undefined): boolean =>
-  values?.enable_workspace_view_beta === true;
 
 /** Every Display key, set or not: what set_display accepts. */
 export const DISPLAY_KEYS = Object.keys(displayPreferences.schema.shape);
@@ -239,7 +199,7 @@ type SortSlot = { current: () => SortMode; adopt: (sort: SortMode) => void };
  * (2.6: nothing changes until the developer changes one). `write` saves Home's order, `writeSidebar` the sidebar's,
  * each re-reading once when another write got there first.
  */
-export function homeSortSync(client: DisplayClient, current: () => SortMode, adopt: (sort: SortMode) => void, view?: { current: () => HomeView; adopt: (v: HomeView) => void }, sidebar?: SortSlot, active?: { current: () => Record<Surface, ActiveWindow>; adopt: (w: Record<Surface, ActiveWindow>) => void }) {
+export function homeSortSync(client: DisplayClient, current: () => SortMode, adopt: (sort: SortMode) => void, view?: { current: () => HomeView; adopt: (v: HomeView) => void }, sidebar?: SortSlot) {
   const call = (contract: unknown, input: unknown) => client.rpc(contract as never, input as never);
   const shown = () => ({ home: current(), sidebar: sidebar?.current() ?? current() });
   const write = async (next: SortMode) => { await writeDisplay(client, sortPatch("home", next, shown())); };
@@ -254,8 +214,6 @@ export function homeSortSync(client: DisplayClient, current: () => SortMode, ado
     const legacy = legacyProjectSort(values);
     if (legacy) { stored = legacy.home_sort; storedSidebar = legacy.sidebar_sort ?? storedSidebar; storedView = legacy.home_view; await writeDisplay(client, legacy); }
     let changed = false;
-    // Each surface's Active filter (invariant 294): adopted as stored; neither is seeded from the other.
-    if (active) { const stored = activeWindows(values as Record<string, unknown>), was = active.current(); if (stored.home !== was.home || stored.sidebar !== was.sidebar) { active.adopt(stored); changed = true; } }
     if (view && storedView && JSON.stringify(storedView) !== JSON.stringify(view.current())) { view.adopt(storedView); changed = true; }
     if (!isSortMode(stored)) {
       if (current() !== DEFAULT_SORT) await writeDisplay(client, { home_sort: current(), sidebar_sort: current() });

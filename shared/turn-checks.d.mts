@@ -1,8 +1,6 @@
 // Types for shared/turn-checks.mjs (plain JS: scripts/build.mjs inlines it into the agent hook).
 export type DueLine = { id: string; key: string; revision: number; dueAt: string; line: string };
 export type NudgeReceipt = Record<string, { key: string; revision: number; count: number; at: string }>;
-/** A tool that only reads or loads schemas: it never makes a turn "changed" (sync-only-after-a-changing-turn). */
-export const READ_ONLY_TOOL: RegExp;
 export function isAskInput(input: unknown): boolean;
 /** The turn's tool calls, one per callId: the finished copy decides (a-turn-end-check-reads-only-its-turn). */
 export function turnCalls(items: readonly unknown[] | null | undefined): unknown[];
@@ -29,10 +27,8 @@ export type TurnEndFacts = {
   due?: readonly DueLine[];
   receipt?: NudgeReceipt;
   now: number;
-  /** Invariant 280: questions the agent's card links, still open after the developer's free text this turn. */
-  stillOpen?: readonly string[];
 };
-export type TurnEndDecision = { sync: boolean; nudge: boolean; due: string[]; receipt: NudgeReceipt | null; stillOpen: readonly string[]; any: boolean };
+export type TurnEndDecision = { sync: boolean; nudge: boolean; due: string[]; receipt: NudgeReceipt | null; any: boolean };
 export function turnEndDecision(f: TurnEndFacts): TurnEndDecision;
 export function dueBlock(lines: readonly string[], native: boolean): string;
 export function turnEndMessage(d: TurnEndDecision, native?: boolean): string;

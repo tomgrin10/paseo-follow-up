@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { DraftSync, ownText, setOwnText } from "./reply-draft";
 import { useComposer, useHostComposers, type UseComposers } from "./composers";
-import { composerText } from "../shared/composer-text";
 
 /**
  * The reply box's words for `agentId` (a-reply-draft-is-kept): the agent's composer draft when Paseo can reach it, so
@@ -12,7 +11,7 @@ import { composerText } from "../shared/composer-text";
 export function useDraftText(agentId: string | null, use: UseComposers | null = useHostComposers): { value: string; set: (text: string) => void; clear: () => void; shared: boolean } {
   const composer = useComposer({ agentId: agentId ?? "" }, use);
   const composerRef = useRef(composer); composerRef.current = composer;
-  const read = () => !agentId ? "" : composer ? composerText(composer) : ownText(agentId);
+  const read = () => !agentId ? "" : composer ? composer.prompt : ownText(agentId);
   const [held, setHeld] = useState(() => ({ agentId, value: read() }));
   const value = held.agentId === agentId ? held.value : read();
   const valueRef = useRef(value); valueRef.current = value;
@@ -21,7 +20,7 @@ export function useDraftText(agentId: string | null, use: UseComposers | null = 
   // A new agent: a fresh sync, so its echoes never match another agent's words.
   useEffect(() => { sync.current = new DraftSync(text => composerRef.current?.setPrompt(text)); if (held.agentId !== agentId) setHeld({ agentId, value: read() }); }, [agentId]); // eslint-disable-line react-hooks/exhaustive-deps
   // The composer changed: take an edit made there; ignore our own writes coming back.
-  const prompt = composer ? composerText(composer) : undefined;
+  const prompt = composer?.prompt;
   useEffect(() => {
     if (prompt === undefined || !agentId) return;
     const next = sync.current!.incoming(prompt, valueRef.current);

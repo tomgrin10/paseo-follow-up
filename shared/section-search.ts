@@ -4,7 +4,6 @@ import type { RepairRow } from "./task-rows";
 import { shortTitle } from "./task-rows";
 import { answerLabel, answerStatus, closedLine, type Question } from "./questions";
 import type { ItemField } from "./search";
-import { refOf } from "./forge";
 
 /**
  * What each workspace panel section searches (section search, shared/search.ts `filterItems`). Shown fields are the
@@ -26,7 +25,7 @@ export function prFields(pr: Pr): ItemField[] {
   const branch = s?.headBranch || pr.stack;
   return [
     { label: "Title", text: s?.title ?? pr.stack, shown: true },
-    { label: "PR", text: `${refOf(pr.repo, pr.number)}`, shown: true },
+    { label: "PR", text: `#${pr.number}`, shown: true },
     ...(branch ? [{ label: "Branch", text: branch, shown: false }] : []),
     ...[...new Set([...(s?.failedChecks ?? []), ...(s?.otherFailedChecks ?? [])])].map(text => ({ label: "Check", text, shown: false })),
   ];
@@ -41,9 +40,9 @@ export function repairFields(r: RepairRow): ItemField[] {
   return [{ label: "Title", text: shortTitle(r.task), shown: true }, { label: "PR", text: r.pr, shown: true }];
 }
 
-/** A timeline entry: its line, its detail and a question's number, all on the row (the number last, so the detail keeps index 1). */
-export function activityFields(r: Pick<Activity, "text" | "detail" | "number">): ItemField[] {
-  return [{ label: "Text", text: r.text, shown: true }, ...(r.detail ? [{ label: "Detail", text: r.detail, shown: true }] : []), ...(r.number ? [{ label: "Number", text: r.number, shown: true }] : [])];
+/** A timeline entry: its line and its detail, both on the row. */
+export function activityFields(r: Pick<Activity, "text" | "detail">): ItemField[] {
+  return [{ label: "Text", text: r.text, shown: true }, ...(r.detail ? [{ label: "Detail", text: r.detail, shown: true }] : [])];
 }
 
 /** The Questions tab's line 2: the answer, where it is on its way, or why it was withdrawn. */
@@ -51,9 +50,9 @@ export function questionStatus(q: Question): string {
   const s = answerStatus(q);
   return q.answer ? `${s && !s.delivered ? `${s.label} · ` : ""}${answerLabel(q, q.answer.choice, q.answer.words)}` : q.closed ? closedLine(q) : "Waiting for you";
 }
-/** A question: its title, its number (drawn muted after the title, invariant 274) and its status line, all on the row. */
+/** A question: "Q2 · title" and its status line, both on the row. */
 export function questionFields(q: Question): ItemField[] {
-  return [{ label: "Question", text: q.title, shown: true }, { label: "Number", text: q.id, shown: true }, { label: "Status", text: questionStatus(q), shown: true }];
+  return [{ label: "Question", text: `${q.id} · ${q.title}`, shown: true }, { label: "Status", text: questionStatus(q), shown: true }];
 }
 
 /**

@@ -1,4 +1,3 @@
-import { linearKeyMatches } from "../shared/about";
 import { randomBytes } from "node:crypto";
 import { readFile as fsReadFile, stat as fsStat } from "node:fs/promises";
 import { basename, isAbsolute, join } from "node:path";
@@ -17,7 +16,6 @@ import {
   DOC_FILE, READER_MISSING, docBlocks, fileDocId, priorityStrength, ruleUntil, shortHash, syncRuleNotes, trackerRef, type Readers, type Role, type RuleItem,
   type CompassChange, type CompassFile, type CompassItem, type CompassNote, type CompassSettings, type CompassSource, type Place, type PlaceIndex, type RankCompassNote, type RefuseCode,
 } from "../shared/compass";
-import { githubRepoQuery, prKeyOf } from "../shared/forge";
 
 export class CompassStore extends JsonFileStore<CompassFile> {
   constructor(directory: string) {
@@ -69,12 +67,12 @@ export type CompassDeps = {
   log?: (line: string) => void;
 };
 
-/** One line for a failed read: a timeout, the reader's first line, or the error's. Never the text read. */
+/** One line for a failed read: a timeout, mcpproxy's first line, or the error's. Never the text read. */
 function readError(e: unknown): string {
   const x = e as { killed?: unknown; signal?: unknown; message?: unknown };
   if (x?.killed || x?.signal === "SIGTERM") return "The chat tool didn't answer in time.";
   const m = typeof x?.message === "string" ? x.message.split("\n")[0] : String(e);
-  return /^Command failed/i.test(m) ? "The read couldn't run." : m.slice(0, 200);
+  return /^Command failed/i.test(m) ? "mcpproxy couldn't run the read." : m.slice(0, 200);
 }
 
 /** The cursor a page reply carries for the next page ("cursor: `…`", or JSON next_cursor). */
@@ -474,7 +472,7 @@ export class Compass {
       const raw = await this.d.github.rest(ref.repo, `repos/${ref.repo}/issues?state=open&per_page=50&${q}`);
       const list = (Array.isArray(raw) ? raw : []) as { number?: unknown; title?: unknown; html_url?: unknown; updated_at?: unknown; pull_request?: unknown; milestone?: { due_on?: unknown } | null }[];
       items = list.filter(i => !i.pull_request && typeof i.number === "number" && typeof i.title === "string").map(i => {
-        const key = prKeyOf(ref.repo, i.number as number);
+        const key = `${ref.repo}#${i.number}`;
         const due = typeof i.milestone?.due_on === "string" ? i.milestone.due_on.slice(0, 10) : null;
         return {
           ref: key, key, title: i.title as string, kind: "issue" as const, link: typeof i.html_url === "string" ? i.html_url : null, at: typeof i.updated_at === "string" ? i.updated_at : new Date(now).toISOString(),
@@ -511,7 +509,7 @@ export class Compass {
       if (filter === "with-guests" && e.guests === 0) return [];
       const dayOf = zoned(t, clock.timeZone).day;
       // A meeting that names an issue ("APP-142 review") goes to that issue, as a note's own key would.
-      const key = linearKeyMatches(e.title)[0]?.key ?? null;
+      const key = /(?:^|[^A-Za-z0-9-])([A-Z][A-Z0-9]{1,9}-\d{1,7})(?![A-Za-z0-9])/.exec(e.title)?.[1] ?? null;
       return [{ ref: `${e.title}|${e.start}`, key, title: e.title, kind: "event" as const, link: e.url, at: new Date(now).toISOString(), quote: `${e.title} · ${e.start}`, until: dayOf, strength: "normal" as const }];
     });
     return this.applyRules(source, placeKey(place), role, items, index, false, COMPASS.calendarNotes, setCursor);
@@ -601,8 +599,7 @@ export class Compass {
         return { results: [{ id: "primary", name: "Your calendar", place: { kind: "calendar", id: "primary", name: "Your calendar", filter: "with-guests" }, detail: "Meetings with guests" }], error: null };
       }
       // Trackers: "owner/repo [words]" reads that repository's labels and milestones; anything else, the queue's projects and milestones.
-      const found = githubRepoQuery(q);
-      const repo = found && [q, found.repo, found.rest ?? undefined] as const;
+      const repo = /^([\w.-]+\/[\w.-]+)(?:\s+(.*))?$/.exec(q);
       const want = (name: string) => !(repo ? repo[2] ?? "" : q).trim() || name.toLowerCase().includes((repo ? repo[2] ?? "" : q).trim().toLowerCase());
       if (repo) {
         if (!this.d.github) return { results: [], error: READER_MISSING.tracker };

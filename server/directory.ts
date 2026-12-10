@@ -2,7 +2,6 @@ import type { Project } from "../shared/settings";
 import { pages, withDaemon, type Agent, type Daemon } from "./daemon";
 import { isBackgroundAgent } from "./background-agents";
 import { isLoaded } from "./agent-load";
-import { cacheAge } from "../shared/cache-age";
 
 /** A row of Paseo's workspace list. fetch_workspaces carries more (git and GitHub runtime) for the Overseer. */
 export type WorkspaceRow = { id: string; name: string; projectId?: string | null; labels?: string[]; archivingAt?: string | null; [key: string]: unknown };
@@ -33,8 +32,6 @@ export const LOOKUP_MAX = 40;
 export class DaemonDirectory {
   /** Discovery metadata changed; passive consumers can retry work for agents now loaded. */
   onAgentsChanged: () => void = () => {};
-  /** A full read of Paseo's workspace list landed (started at `startedAt`): what each workspace carries now. */
-  onWorkspacesRead: (workspaces: readonly WorkspaceRow[], startedAt: number) => void = () => {};
   private rows: (DirectoryRows & { at: number; agentsAt: number; projectsAt: number }) | null = null;
   /**
    * In-flight reads, joined by every concurrent caller (concurrent-readers-share-one-request): one request per list,
@@ -90,7 +87,7 @@ export class DaemonDirectory {
     if (this.loading) { await this.loading.catch(() => undefined); if (!options.fresh) return this.read(); }
     const now = this.now();
     const rows = this.rows;
-    const due = !rows || options.fresh === true || cacheAge(now, rows.at) >= BACKSTOP_REFRESH_MS || (this.dirty && cacheAge(now, rows.at) >= DIRTY_REFRESH_MS);
+    const due = !rows || options.fresh === true || now - rows.at >= BACKSTOP_REFRESH_MS || (this.dirty && now - rows.at >= DIRTY_REFRESH_MS);
     if (!due && rows && options.fresh === "agents") return this.listedThisTick() && !options.force ? rows : this.refreshAgents(options.force === true);
     if (!due && rows && !this.projectsStale) return rows;
     if (!due && rows) return this.refreshProjects();
@@ -112,7 +109,6 @@ export class DaemonDirectory {
       const at = this.now();
       this.rows = { ...fresh, at, agentsAt: at, projectsAt: at }; this.agentsTick = this.tick;
       this.onAgentsChanged();
-      this.onWorkspacesRead(fresh.workspaces, now);
       if (failedProjects) this.projectsStale = true;
       return this.rows;
     } catch (error) { this.dirty = true; throw error; }
@@ -193,20 +189,7 @@ export class DaemonDirectory {
     for (const id of missing) this.looked.add(id);
     void this.connect(async client => { for (const id of missing) await this.live(client, id).catch(() => null); }).catch(() => undefined);
   }
-  /**
-   * One map read (invariant 276, status-never-waits-on-a-cache-ttl): every list that serves an agent's status reads
-   * it here, where lifecycle events patch it, so a copy kept for a few seconds never decides running or idle. The index
-   * is built once per agent list and dropped wherever the list changes (`reindex`); a patch edits the indexed object.
-   */
-  cached(id: string): Agent | undefined {
-    const agents = this.rows?.agents;
-    if (!agents) return undefined;
-    if (this.indexed !== agents) { this.byId = new Map(agents.map(row => [row.agent.id, row.agent])); this.indexed = agents; }
-    return this.byId.get(id);
-  }
-  private byId = new Map<string, Agent>();
-  private indexed: unknown = null;
-  private reindex(): void { this.indexed = null; }
+  cached(id: string): Agent | undefined { return this.rows?.agents.find(row => row.agent.id === id)?.agent; }
 
   /**
    * One agent as Paseo has it now (a single fetch_agent), patched into the directory. Call before anything that
@@ -221,7 +204,6 @@ export class DaemonDirectory {
     if (agent && this.rows) {
       const i = this.rows.agents.findIndex(row => row.agent.id === id);
       if (i >= 0) this.rows.agents[i] = { agent }; else this.rows.agents.push({ agent });
-      this.reindex();
     }
     this.onAgentsChanged();
     return agent;

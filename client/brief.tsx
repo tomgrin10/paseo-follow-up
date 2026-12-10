@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState, useSyncExternalStore, type ReactNode } from "react";
-import { useChatCardsOn } from "./display-store";
+import { useChatCardsOn } from "./display";
 import { useKept } from "./kept";
 import { LinkWorkspaceProvider, openLinkQuietly } from "./open-link";
 import { browserKey, liveBriefKey, LIVE_BRIEF_POLL_MS, workspaceKey } from "./keys";
@@ -9,7 +9,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useRpc, type PluginClientContext, type PluginTimelineItemProps } from "@getpaseo/plugin/client";
 import { deliveryStatus } from "../shared/queue";
 import { Icon, copyText, useToast } from "@getpaseo/plugin/client/ui";
-import { wholeBrief, BRIEF_KIND, briefCardAsk, BRIEF_VERSION, askedDecisions, cardPicks, decisionQuestion, notedCount, pickedCount, briefSchema, collapsedLine, outcomeLabel, extrasFit, hasOriginal, nothingNeededLine, quietDone, isTight, pastRows, pastTone, selectsFirst, sendBar, shownBrief, pastAsk, liveBrief, newAnswerId, answeredOutcome, type Brief, type BriefDecision, type BriefMove } from "../shared/brief";
+import { BRIEF_KIND, briefCardAsk, BRIEF_VERSION, askedDecisions, cardPicks, decisionQuestion, notedCount, pickedCount, briefSchema, collapsedLine, outcomeLabel, extrasFit, hasOriginal, nothingNeededLine, quietDone, isTight, pastRows, pastTone, selectsFirst, sendBar, shownBrief, pastAsk, liveBrief, newAnswerId, answeredOutcome, type Brief, type BriefDecision, type BriefMove } from "../shared/brief";
 import { needsYou } from "../shared/attention";
 import { age, briefOutlived } from "../shared/inbox";
 import { noReviewReposVersion, onNoReviewRepos } from "../shared/pr-workflow";
@@ -20,7 +20,6 @@ import { answerQuestionRpc, briefActionRpc, browserStatusRpc, inboxBriefRpc } fr
 import { ImageField, useImageAttachments, type ImageAttachments } from "./image-attach";
 import { errorText, mootNote } from "../shared/errors";
 import { PRIMARY_FORM } from "./dock";
-import { OptionList, OptionRow as SharedOptionRow } from "./option-list";
 import { QuestionContextBlock } from "./question-context";
 import { QuestionBody } from "./questions";
 import { OTHER, OTHER_LABEL, OWN_ANSWER_HINT, briefAnswerStatus, isDoneOnly, isOpen, isOther, TASK_DONE, type Question } from "../shared/questions";
@@ -39,7 +38,6 @@ import { dismissToast, notice, runAction, runUndoable } from "./toasts";
 import { DismissX, RevealScope, useDismiss } from "./dismiss";
 import { clearPendingAnswer, confirmPendingAnswer, failPendingAnswer, markSentHere, setPendingAnswer } from "./pending-answers";
 import { Field } from "./field";
-import { NoteLink } from "./note-link";
 
 /**
  * The brief card (design §2): the ask in one line, decisions as option rows, only the context needed, and the one
@@ -72,6 +70,7 @@ const factTone = (tone: string, c: Colors) => tone === "ok" ? c.statusSuccess : 
 const clock = (iso: string | null) => { if (!iso) return ""; const d = new Date(iso); return Number.isFinite(d.getTime()) ? d.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }) : ""; };
 /** Web keyboard focus: a visible ring, since sending an answer is one-shot. Not after a tap, where it read as a state. */
 const ring = (focused: boolean | undefined, c: Colors) => focusRing(focused, c);
+const letters = (d: BriefDecision) => { const l = d.options.map(o => o.letter); return l.length > 1 ? `${l.slice(0, -1).join(", ")} or ${l.at(-1)}` : l[0] ?? ""; };
 
 function Btn({ label, icon, primary, onPress, c, compact, disabled, shortcut = false, hint }: { label: string; icon?: string; primary?: boolean; onPress: () => void; c: Colors; compact: boolean; disabled?: boolean; shortcut?: boolean; hint?: string }) {
   // A disabled primary is neutral (disabledPrimary), the same as kit's Button: no faded accent, no key hint.
@@ -121,31 +120,50 @@ function OptionRow({ option, recommended, sending, disabled, tight, open, onTogg
   /** A single-decision card with a note typed: the tap sends this letter with it, and the row says so. */
   withNote?: boolean;
 }) {
-  // The shared option row (client/option-list.tsx), as every surface draws it; this adds the card's own modes.
+  const strong = withAlpha(c.foreground, isLight(c) ? 0.38 : 0.42);
   const showDetail = !!option.consequence && (!tight || open);
   const readonly = mode === "readonly";
   // Something else marks itself in send mode too: tapping it opens the answer field instead of sending.
   const marked = selected && (mode !== "send" || other);
-  // A past card mutes what wasn't picked through colour, not opacity, so it stays readable.
+  // While picking, only a pick is loud: a recommendation keeps its label but not the filled badge, so it never looks
+  // picked. A past card mutes what wasn't picked through colour, not opacity, so it stays readable.
   const dim = !readonly && disabled && !sending;
   const muted = readonly && answered && !selected;
+  const loudRecommend = recommended && mode === "send";
+  const border = marked ? c.accent : loudRecommend ? strong : c.border;
+  const badge = marked ? c.accent : loudRecommend ? c.foreground : c.surface2;
+  const badgeText = marked ? c.accentForeground : loudRecommend ? c.surface1 : muted ? c.foregroundMuted : c.foreground;
   const noted = withNote && mode === "send" && !other;
   const chip = noted ? <View style={{ flexDirection: "row", alignItems: "center", gap: 5, alignSelf: compact ? "flex-start" : "center", marginTop: compact ? 4 : 0, paddingHorizontal: 8, paddingVertical: 3, borderRadius: 999, backgroundColor: withAlpha(c.accent, isLight(c) ? 0.08 : 0.14) }}>
     <Icon name="Send" size={12} color={c.accent} />
     <Text numberOfLines={1} style={{ color: c.accent, fontSize: 12, lineHeight: 16, fontWeight: "600" }}>{`Send ${option.letter} with note`}</Text>
   </View> : null;
   const label = noted ? `Send ${option.letter} with your note: ${option.label}${recommended ? " (recommended)" : ""}` : other ? `${option.label}${readonly ? `: ${option.consequence ?? ""}` : ", write your own answer"}` : mode === "select" ? `${option.letter}: ${option.label}${recommended ? " (recommended)" : ""}` : readonly ? `${option.letter}: ${option.label}${selected ? " (your answer)" : ""}` : `Answer ${option.letter}: ${option.label}${recommended ? " (recommended)" : ""}`;
-  const radio = mode === "select" || other && !readonly;
-  return <SharedOptionRow c={c} letter={other ? undefined : option.letter} own={other} label={option.label} consequence={showDetail ? option.consequence : null}
-    recommended={recommended && !readonly} selected={marked} check disabled={disabled} still={readonly} muted={muted} dim={dim} compact={compact}
-    tag={sending ? "Sending…" : readonly && selected ? answerLabel : undefined}
-    role={radio ? "radio" : readonly ? "text" : "button"} a11yLabel={label} a11yHint={mode === "select" && selected ? "Tap again to clear" : option.consequence ?? undefined}
-    a11yState={radio ? { checked: selected, disabled } : { disabled: disabled || readonly, busy: sending }} onPress={onPress}
-    below={compact ? chip : null} aside={compact ? null : chip}
-    trailing={tight && !!option.consequence ? <Pressable accessibilityRole="button" aria-expanded={open} accessibilityLabel={`${open ? "Hide" : "Show"} what ${option.letter} means`} onPress={onToggle}
+  return <View style={{ flexDirection: "row", alignItems: "stretch", borderRadius: 8, borderWidth: 1, borderColor: noted ? withAlpha(c.accent, recommended ? 0.9 : 0.5) : border, backgroundColor: marked && !readonly ? withAlpha(c.accent, isLight(c) ? 0.06 : 0.1) : "transparent", opacity: dim ? 0.45 : 1, overflow: "hidden" }}>
+    <Pressable accessibilityRole={mode === "select" || other && !readonly ? "radio" : readonly ? "text" : "button"} accessibilityLabel={label} accessibilityHint={mode === "select" && selected ? "Tap again to clear" : option.consequence ?? undefined}
+      accessibilityState={mode === "select" || other && !readonly ? { checked: selected, disabled } : { disabled: disabled || readonly, busy: sending }} disabled={disabled || readonly} onPress={onPress}
+      style={({ hovered, pressed, focused }: { hovered?: boolean; pressed: boolean; focused?: boolean }) => ({ ...ring(focused, c), flex: 1, flexDirection: "row", alignItems: "flex-start", gap: 10, paddingVertical: readonly ? (compact ? 8 : 7) : compact ? 11 : 9, paddingHorizontal: 10, minHeight: readonly ? 0 : compact ? 44 : 0,
+        backgroundColor: readonly ? "transparent" : pressed ? c.surface2 : hovered && !disabled ? withAlpha(c.foreground, 0.05) : "transparent" })}>
+      <View style={{ width: 22, height: 22, borderRadius: 5, alignItems: "center", justifyContent: "center", backgroundColor: badge }}>
+        {marked ? <Icon name="Check" size={13} color={badgeText} /> : other ? <Icon name="PenLine" size={12} color={badgeText} /> : <Text style={{ fontSize: 12, fontWeight: "700", color: badgeText }}>{option.letter}</Text>}
+      </View>
+      <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
+        <View style={{ flexDirection: "row", alignItems: "center", columnGap: 8, flexWrap: "wrap" }}>
+          <RichText linkColor={c.foreground} style={{ color: muted ? c.foregroundMuted : c.foreground, fontSize: 14, lineHeight: 20, fontWeight: muted ? "400" : "600" }}>{`${marked && !other ? `${option.letter} · ` : ""}${option.label}`}</RichText>
+          {recommended && !readonly && <Text style={{ color: c.foregroundMuted, fontSize: 12, lineHeight: 16, fontWeight: "600" }}>Recommended</Text>}
+          {readonly && selected && <Text style={{ color: c.foregroundMuted, fontSize: 12, lineHeight: 16, fontWeight: "600" }}>{answerLabel}</Text>}
+          {sending && <Text accessibilityLiveRegion="polite" style={{ color: c.foregroundMuted, fontSize: 12, lineHeight: 16 }}>Sending…</Text>}
+        </View>
+        {showDetail && <RichText linkColor={c.foreground} style={{ color: c.foregroundMuted, fontSize: 13, lineHeight: 18 }}>{option.consequence}</RichText>}
+        {compact && chip}
+      </View>
+      {!compact && chip}
+    </Pressable>
+    {tight && !!option.consequence && <Pressable accessibilityRole="button" aria-expanded={open} accessibilityLabel={`${open ? "Hide" : "Show"} what ${option.letter} means`} onPress={onToggle}
       style={({ pressed, focused }: { pressed: boolean; focused?: boolean }) => ({ ...ring(focused, c), width: 44, alignItems: "center", justifyContent: "center", borderLeftWidth: 1, borderLeftColor: c.border, backgroundColor: pressed ? c.surface2 : "transparent" })}>
       <View style={{ transform: [{ rotate: open ? "180deg" : "0deg" }] }}><Icon name="ChevronDown" size={16} color={c.foregroundMuted} /></View>
-    </Pressable> : null} />;
+    </Pressable>}
+  </View>;
 }
 
 /** "Add note" / "Remove note": a quiet text link (muted, 13px), 44 tall on phones. QuestionBody uses it too. */
@@ -154,6 +172,14 @@ function OptionRow({ option, recommended, sending, disabled, tight, open, onTogg
 function WithImages({ img, c, compact, row, children }: { img?: ImageAttachments; c: Colors; compact: boolean; row: boolean; children: ReactNode }) {
   return img ? <ImageField model={img} theme={{ colors: c }} compact={compact} row={row}>{children}</ImageField> : <>{children}</>;
 }
+export function NoteLink({ icon, label, a11y, disabled, onPress, c, compact }: { icon: string; label: string; a11y: string; disabled: boolean; onPress: () => void; c: Colors; compact: boolean }) {
+  return <Pressable accessibilityRole="button" accessibilityLabel={a11y} accessibilityState={{ disabled }} disabled={disabled} onPress={onPress} hitSlop={6}
+    style={({ hovered, pressed, focused }: { hovered?: boolean; pressed: boolean; focused?: boolean }) => ({ ...ring(focused, c), flexDirection: "row", alignItems: "center", gap: 6, alignSelf: "flex-start", minHeight: compact ? 44 : 28, paddingHorizontal: 4, marginLeft: -4, borderRadius: 6, opacity: disabled ? 0.5 : pressed ? 0.7 : 1, backgroundColor: hovered && !disabled ? withAlpha(c.foreground, 0.05) : "transparent" })}>
+    <Icon name={icon} size={14} color={c.foregroundMuted} />
+    <Text style={{ color: c.foregroundMuted, fontSize: 13, lineHeight: 18, fontWeight: "500" }}>{label}</Text>
+  </Pressable>;
+}
+
 /**
  * The card's body: decisions, error text, details, context, facts and links, and the agent's extra ask. Shared by the
  * open card and by a past card's read-only "Show full question", so a past question reads exactly as it was asked.
@@ -194,8 +220,7 @@ export function BriefBody({ b, c, compact, tight, embedded, height, mode, picks,
     {b.decisions.map((d, i) => { const done = !readonly && doneIds.includes(d.id); return <View key={d.id} accessibilityRole={mode === "select" ? "radiogroup" : undefined} accessibilityLabel={mode === "select" ? d.question : undefined} style={{ gap: 8 }}>
       {(numbered || d.question.trim() !== b.ask.trim()) && <RichText style={{ color: c.foreground, fontSize: 14, lineHeight: 20, fontWeight: numbered ? "600" : "400" }}>{`${numbered ? `${i + 1}. ` : ""}${d.question}`}</RichText>}
       {(() => { const q = workspace ? decisionQuestion(b, d.id, workspace.questions) : null; return q && workspace ? <QuestionContextBlock workspace={workspace} question={q} theme={{ colors: c }} compact={compact} open={!readonly && isOpen(q)} openAgent={openAgent} /> : null; })()}
-      {d.options.length > 0 && <View style={{ gap: 8 }}>
-        <OptionList c={c}>
+      {d.options.length > 0 && <View style={{ gap: 6 }}>
         {!done && d.options.map(o => <OptionRow key={o.letter} option={o} recommended={d.recommend === o.letter} mode={mode} answerLabel={answerLabel} selected={readonly ? d.chosen === o.letter : picks[d.id] === o.letter} answered={readonly && !!d.chosen}
           sending={busy === `${d.id}:${o.letter}`} disabled={!!busy} tight={tight && !readonly} withNote={!!notesOpen[d.id] && !!notes[d.id]?.trim()}
           open={!!open[`${d.id}:${o.letter}`]} onToggle={() => setOpen(v => ({ ...v, [`${d.id}:${o.letter}`]: !v[`${d.id}:${o.letter}`] }))}
@@ -204,7 +229,6 @@ export function BriefBody({ b, c, compact, tight, embedded, height, mode, picks,
         {!done && (!readonly || isOther(d.chosen)) && <OptionRow other option={{ letter: "", label: OTHER_LABEL, consequence: readonly ? `"${d.words ?? ""}"` : null }} recommended={false} mode={mode} answerLabel={answerLabel}
           selected={readonly ? isOther(d.chosen) : isOther(picks[d.id])} answered={readonly && !!d.chosen} sending={busy === `${d.id}:${OTHER}`} disabled={!!busy} tight={false} open={false} onToggle={() => undefined}
           onPress={() => onPick(d.id, OTHER)} c={c} compact={compact} />}
-        </OptionList>
         {/* Something else's field with its Send answer, kept on screen together while typing (DockedPane). */}
         {!readonly && isOther(picks[d.id]) && <View {...PRIMARY_FORM} style={{ gap: 8 }}>
           <WithImages img={img} c={c} compact={compact} row={rowAt === d.id}><Field accessibilityLabel={`Your answer${numbered ? ` to question ${i + 1}` : ""}, required`} placeholder="Your answer (required)" placeholderTextColor={c.foregroundMuted} autoFocus multiline maxLength={2000}
@@ -224,12 +248,13 @@ export function BriefBody({ b, c, compact, tight, embedded, height, mode, picks,
           <NoteLink icon="X" label="Remove note" a11y={`Remove the note${numbered ? ` on decision ${i + 1}` : ""}`} disabled={!!busy} onPress={() => { onNote?.(d.id, ""); onNoteOpen?.(d.id, false); setFocusNote(null); }} c={c} compact={compact} />
         </View> : done ? null : <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", columnGap: 14 }}>
           <NoteLink icon="MessageSquarePlus" label="Add note" a11y={numbered ? `Add note to decision ${i + 1}` : "Add note"} disabled={!!busy} onPress={() => { setFocusNote(d.id); onNoteOpen?.(d.id, true); }} c={c} compact={compact} />
+          {mode === "send" && !tight && !embedded && !done && <Text style={{ flexShrink: 1, color: c.foregroundMuted, fontSize: 12, lineHeight: 16 }}>{`Or type ${letters(d)} in the composer.`}</Text>}
         </View>)}
       </View>}
       {readonly && !!d.chosen && !isOther(d.chosen) && !!d.words && <RichText selectable linkColor={c.foreground} style={{ color: c.foregroundMuted, fontSize: 13, lineHeight: 18 }}>{`Note: ${d.words}`}</RichText>}
       {readonly && b.state === "answered" && d.options.length > 0 && !d.chosen && numbered && <Text style={{ color: c.foregroundMuted, fontSize: 12, lineHeight: 16 }}>Skipped</Text>}
-      {!readonly && b.questionIds.length > 0 && mode === "send" && !tight && !d.options.length && <Text style={{ color: c.foregroundMuted, fontSize: 12, lineHeight: 16 }}>{embedded ? "Reply below." : "Reply in the composer."}</Text>}
-      {!readonly && b.questionIds.length > 0 && (mode === "select" || tight) && !d.options.length && <Text style={{ color: c.foregroundMuted, fontSize: 12, lineHeight: 16 }}>{embedded ? "Reply below." : "Reply in the composer."}</Text>}
+      {!readonly && mode === "send" && !tight && !d.options.length && <Text style={{ color: c.foregroundMuted, fontSize: 12, lineHeight: 16 }}>{embedded ? "Reply below." : "Reply in the composer."}</Text>}
+      {!readonly && (mode === "select" || tight) && !d.options.length && <Text style={{ color: c.foregroundMuted, fontSize: 12, lineHeight: 16 }}>{embedded ? "Reply below." : "Reply in the composer."}</Text>}
     </View>; })}
 
     {!!b.mono && !b.ask.endsWith(b.mono) && <View style={{ borderRadius: 8, backgroundColor: withAlpha(c.statusDanger, isLight(c) ? 0.07 : 0.1), paddingHorizontal: 10, paddingVertical: 8 }}>
@@ -374,12 +399,7 @@ function Past({ b, c, now, compact, height, pending = false, onResend, resending
   </View>;
 }
 
-/**
- * `embedded`: inside a pane with its own reply box (Home's detail pane, Catch up, the Overseer's pane): "Reply below.",
- * no outer margin. It never takes the card's moves: one ask has the same buttons on every surface (invariant 249).
- * 2026-12-03: Home's pane and Catch up passed `embedded`, left from before Home drew the workspace view, and dropped every
- * move: an Action card there had no Done while the tab's and the chat's had one.
- */
+/** `embedded`: inside Home's detail pane, which has its own reply box and action bar, so the card drops its moves. */
 /** `snoozed`: the row is in Later, so the card wears the row's muted tone and says "Later" instead of "Needs you". */
 /** `bare`: a section of the Needs you block (client/needs-you.tsx), whose frame says "Needs you": no border, margin or second label. */
 type BriefCardProps = PluginTimelineItemProps<Brief> & { deps: BriefDeps; embedded?: boolean; snoozed?: boolean; bare?: boolean; /** After its x is pressed (Catch up moves on). */ onDismissed?: () => void };
@@ -391,7 +411,7 @@ export function BriefCard(props: BriefCardProps) {
 }
 
 function BriefCardBody({ item, theme, layout, agentId, deps, embedded = false, snoozed = false, bare = false, onDismissed }: BriefCardProps) {
-  const c = theme.colors; const row = useMemo(() => wholeBrief(item.data), [item.data]); const compact = layout.compact;
+  const c = theme.colors; const row = item.data; const compact = layout.compact;
   // The row is a snapshot; the live brief decides (shownBrief). Only a row that still looks open asks, one query per
   // agent for every card in its chat. A card is actionable only when the server says this exact brief is open.
   const readBrief = useRpc(inboxBriefRpc);
@@ -433,8 +453,6 @@ function BriefCardBody({ item, theme, layout, agentId, deps, embedded = false, s
   const [sent, setSent] = useState(false);
   // A brief-only decision answered from this card: drawn answered at once, until the server's answered brief replaces it.
   const [answering, setAnswering] = useState<Brief | null>(null);
-  // Invariant 280: the card's Reply field (null: closed). Sending it settles the card as "You replied".
-  const [reply, setReply] = useState<string | null>(null);
   const dismiss = useDismiss();
   const where = { workspaceId: row.workspaceId, agentId };
   useDrafts(b.decisions.map(d => draftKeyOf(b, where, d.id)));
@@ -557,7 +575,7 @@ function BriefCardBody({ item, theme, layout, agentId, deps, embedded = false, s
       <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", columnGap: 10, rowGap: 8 }}>
         <RichText numberOfLines={3} tooltip={askText}
           style={{ flexGrow: 1, flexShrink: 1, flexBasis: 200, minWidth: 0, color: acts ? c.foreground : c.foregroundMuted, fontSize: 14, lineHeight: 20, fontWeight: acts ? "600" : "400" }}>{askText}</RichText>
-        {moves.map(m => <Btn key={m.kind} label={moveLabel(m)} icon={moveIcon(m)} disabled={moveOff(m)} onPress={() => press(m)} c={c} compact={compact} hint={MOVE_HINT[m.kind]} />)}
+        {!embedded && moves.map(m => <Btn key={m.kind} label={moveLabel(m)} icon={moveIcon(m)} disabled={moveOff(m)} onPress={() => press(m)} c={c} compact={compact} hint={MOVE_HINT[m.kind]} />)}
       </View>
       {!!error && <Text accessibilityRole="alert" style={{ color: c.statusDanger, fontSize: 13, lineHeight: 18 }}>{error}</Text>}
       {!!mergeWhy && <Text accessibilityRole="alert" style={{ color: c.statusWarning, fontSize: 13, lineHeight: 18 }}>{mergeWhy}</Text>}
@@ -617,24 +635,10 @@ function BriefCardBody({ item, theme, layout, agentId, deps, embedded = false, s
   // one-done-button: on an action card the keyboard sends Done (with its note), as the panel's card does.
   const doneMove = doneQ && !multi && !isOther(picks[doneQ.id]) && moves[0]?.kind === "done" ? moves[0] : null;
   const keySend = multi ? (sendBar(b, sendable).ready ? () => sendAll() : null) : otherId && words[otherId]?.trim() ? () => sendOther(otherId) : doneMove ? () => press(doneMove) : null;
-  // Invariant 280: every card that asks something and has no stored question behind it takes a Reply (a card about a
-  // question answers it with Something else, or Reply instead on an action card). Sending it settles the card.
-  const replies = !b.questionIds.length && !asked && !doneQ && b.source !== "permission" && !["done", "error", "paused", "permission"].includes(b.kind);
-  const sendReply = () => {
-    const words = reply?.trim();
-    if (!words) return;
-    void run("reply", async answerId => {
-      setAnswering({ ...b, state: "answered", outcome: "You replied", outcomeAt: new Date().toISOString(), delivery: { state: "sending", error: null } });
-      const release = deps.holdAnswered?.(agentId);
-      if (img.blocked) throw new Error(img.blocked);
-      try { await act({ agentId, briefId: b.id, reply: words, answerId, ...withImages() }); img.clear(); setReply(null); }
-      catch (e) { setAnswering(null); release?.(); throw e; }
-    }, "Reply not sent");
-  };
   const sendOther = (decisionId: string) => { const text = words[decisionId]?.trim(); if (text) void run(`${decisionId}:${OTHER}`, async answerId => { await answer([{ decisionId, choice: OTHER, words: text }], answerId); clearCard(b, where); }); };
   return <RevealScope accessibilityRole="summary" accessibilityLabel={`${acts ? "Needs you" : flaggedAct ? "Later" : word(b.kind)}: ${askText}`}
     style={[{ marginVertical: embedded ? 0 : 10, borderRadius: 12, borderWidth: 1, borderColor: border, backgroundColor: c.surface1, overflow: "hidden" }, bare && BARE]}>
-    <SubmitScope message compact={compact} enabled={(!!keySend || !!reply?.trim()) && !busy} onSubmit={() => reply?.trim() ? sendReply() : keySend?.()} style={{ paddingHorizontal: pad, paddingTop: compact ? 12 : 14, paddingBottom: 14, gap: tight ? 10 : 12 }}>
+    <SubmitScope message compact={compact} enabled={!!keySend && !busy} onSubmit={() => keySend?.()} style={{ paddingHorizontal: pad, paddingTop: compact ? 12 : 14, paddingBottom: 14, gap: tight ? 10 : 12 }}>
       <View style={{ gap: 4 }}>
         <View style={{ flexDirection: "row", alignItems: "center", gap: 7 }}>
           <Icon name={ICON[b.kind]} size={14} color={tone} />
@@ -665,23 +669,11 @@ function BriefCardBody({ item, theme, layout, agentId, deps, embedded = false, s
 
       {multi && <SendBar b={b} picks={sendable} noted={notedCount(sendable, openNotes)} busy={busy} error={error} onSend={sendAll} c={c} compact={compact} />}
 
-      {moves.length > 0 && <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 8, columnGap: 14 }}>
+      {!embedded && moves.length > 0 && <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 8, columnGap: 14 }}>
         {moves.map((m, i) => <Btn key={m.kind} shortcut={m === doneMove} label={moveLabel(m)} icon={moveIcon(m)} primary={i === 0 && !multi} disabled={moveOff(m)} onPress={() => press(m)} c={c} compact={compact} hint={MOVE_HINT[m.kind]} />)}
         {/* one-done-button: the quiet choices sit beside Done, never above the context, away from it. */}
         {doneQ && !notesOpen[doneQ.id] && !isOther(picks[doneQ.id]) && <NoteLink icon="MessageSquarePlus" label="Add note" a11y="Add a note, sent with Done" disabled={!!busy} onPress={() => setDraft(keyOf(doneQ.id), { noteOpen: true })} c={c} compact={compact} />}
         {doneQ && !isOther(picks[doneQ.id]) && <NoteLink icon="Reply" label="Reply instead" a11y="Write a reply instead of Done" disabled={!!busy} onPress={() => setDraft(keyOf(doneQ.id), { choice: OTHER, noteOpen: false })} c={c} compact={compact} />}
-        {replies && reply === null && <NoteLink icon="Reply" label="Reply" a11y="Reply to this card" disabled={!!busy} onPress={() => setReply("")} c={c} compact={compact} />}
-      </View>}
-      {replies && reply === null && moves.length === 0 && <NoteLink icon="Reply" label="Reply" a11y="Reply to this card" disabled={!!busy} onPress={() => setReply("")} c={c} compact={compact} />}
-      {/* Invariant 280: the card's own Reply. The words go to the agent tied to this card, and the card reads "You replied". */}
-      {replies && reply !== null && <View {...PRIMARY_FORM} style={{ gap: 8 }}>
-        <WithImages img={img} c={c} compact={compact} row><Field accessibilityLabel="Your reply to this card" placeholder="Your reply" placeholderTextColor={c.foregroundMuted} autoFocus multiline maxLength={4000}
-          value={reply} editable={!busy} onChangeText={setReply}
-          style={{ minHeight: compact ? 66 : 58, paddingHorizontal: 10, paddingVertical: 8, borderRadius: 8, borderWidth: 1, borderColor: reply.trim() ? c.border : withAlpha(c.accent, 0.7), color: c.foreground, backgroundColor: c.surface0, fontSize: 14, lineHeight: 20, textAlignVertical: "top" }} /></WithImages>
-        <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 14 }}>
-          <Btn shortcut label={busy === "reply" ? "Sending…" : "Send reply"} icon="Send" primary disabled={!reply.trim() || !!busy || !!img?.blocked} onPress={sendReply} c={c} compact={compact} />
-          <NoteLink icon="X" label="Cancel" a11y="Close the reply without sending" disabled={!!busy} onPress={() => setReply(null)} c={c} compact={compact} />
-        </View>
       </View>}
 
       {!!error && !multi && <Text accessibilityRole="alert" style={{ color: c.statusDanger, fontSize: 13, lineHeight: 18 }}>{error}</Text>}

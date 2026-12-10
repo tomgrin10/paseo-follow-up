@@ -1,1 +1,0 @@
-- Pull requests rows have a menu (⋯, right-click or long-press) to open, copy, send to an agent or run the section's actions. The stack rail can copy the stack.

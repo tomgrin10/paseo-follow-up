@@ -6,8 +6,8 @@ import { questionDraftKey, seedDraft } from "../shared/question-draft";
 // (@stevecastaneda/paseo-progress, MIT, © 2026 Steve Castaneda); see THIRD_PARTY_NOTICES.md.
 import { allQuestions, answerTextOf } from "../shared/outside-run";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { Platform, View, useWindowDimensions, type ViewStyle } from "react-native";
-import { Pressable, Text } from "./text";
+import { Platform, View, type ViewStyle } from "react-native";
+import { Pressable, Text, copyable } from "./text";
 import { useRpc } from "@getpaseo/plugin/client";
 import { Icon, Modal, ScrollView, copyText, useToast } from "@getpaseo/plugin/client/ui";
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -15,7 +15,7 @@ import { activityRpc, answerQuestionRpc } from "../shared/contracts";
 import { AttachImageButton, ImageField, PICKER_ON, useImageAttachments } from "./image-attach";
 import type { Workspace } from "../shared/model";
 import type { ListQuestion, ListWorkspace } from "../shared/list";
-import { OTHER, OTHER_LABEL, answerMarker, closedLine, isDismissed, answerDraft, answerHeading, answerLabel, answerStatus, answerHasActions, resendTitle, isOpen, isOther, isDoneOnly, questionState, questionText, TASK_DONE, type Question } from "../shared/questions";
+import { OTHER, OTHER_LABEL, closedLine, isDismissed, answerDraft, answerHeading, answerLabel, answerStatus, answerHasActions, resendTitle, isOpen, isOther, isDoneOnly, questionState, questionText, TASK_DONE, type Question } from "../shared/questions";
 import { ago } from "../shared/attention";
 import { RETRYING_DETAIL, deliveryStatus, receiptNote } from "../shared/queue";
 import { mootNote, sentence } from "../shared/errors";
@@ -23,29 +23,24 @@ import { type ActivityTone } from "../shared/activity";
 import { activityPage, type ActivityTab } from "../shared/history";
 import { PAGE, pageInfo } from "../shared/paged";
 import { Pager } from "./paged-list";
-import { Button, Card, CardRow, Chip, FoldRow, IconButton, SubmitScope, errorText, text, type Theme } from "./kit";
+import { Button, Card, CardRow, Chip, FoldRow, IconButton, SubmitScope, errorText, focusRing, text, type Theme } from "./kit";
 import { Spinner } from "./motion";
 import { DictationField, useCaret, type FieldPad } from "./dictation";
-import { NoteLink } from "./note-link";
+import { NoteLink } from "./brief";
 import { QuestionContextBlock } from "./question-context";
 import { MoreContextButton } from "./more-context";
 import { PRIMARY_FORM } from "./dock";
-import { OptionList, OptionRow } from "./option-list";
-import { mergedColor, tint, type Colors } from "./theme";
+import { mergedColor, tint, withAlpha, type Colors } from "./theme";
 import { activityKey, overviewKey, workspaceKey } from "./keys";
 import { RichText } from "./rich-text";
-import { QuestionTitle } from "./question-title";
-import { questionSpoken } from "../shared/question-title";
 import { notice, openQuestion, runAction } from "./toasts";
 import { DismissX, useDismiss } from "./dismiss";
 import { putInChatOrCopy } from "../shared/put-in-chat";
 import { useChatComposer } from "./put-in-chat";
-import { composerText } from "../shared/composer-text";
 import { Marked, NoMatchRow, useSectionSearch } from "./section-search";
 import { questionStatus } from "../shared/section-search";
 import { answerImagesKey, clearPendingAnswer, confirmPendingAnswer, failPendingAnswer, markSentHere, pendingKey, retryPendingAnswer, setPendingAnswer, usePendingAnswer, usePendingAnswers, type PendingAnswer } from "./pending-answers";
 import { inFlight } from "../shared/optimistic-answers";
-import { CONTEXT_MAX, CONTEXT_MIN, MEASURE_PX, READER_TEXT_MAX, STACK_MAX, consequenceLines, estLines, footPin, questionLayout } from "../shared/question-layout";
 import { Field } from "./field";
 
 const who = (w: Pick<ListWorkspace, "mainAgentId">, agentId: string | null) => !agentId || agentId === w.mainAgentId ? "the main agent" : "a root session";
@@ -85,26 +80,47 @@ function deliveryLine(w: ListWorkspace, q: ListQuestion, now: number): { icon: s
       return { icon: s.tone === "spinner" ? "" : d.state === "queued" ? "Clock" : d.state === "retrying" ? "RotateCcw" : d.state === "cancelled" ? "CircleSlash" : "TriangleAlert", tone: s.tone === "danger" ? "warning" : s.tone, text: s.detail };
     }
     case "unconfirmed": return { icon: "RotateCcw", tone: "muted", text: RETRYING_DETAIL };
+    case "copied": return { icon: "Copy", tone: "muted", text: `Copied ${ago(d.at, now)}. Paste it into the agent's chat, or send it from here.` };
     case "signed-off": return { icon: "Check", tone: "muted", text: `You signed it off ${ago(d.at, now)}; Follow-up didn't see it in the chat.` };
-    // Stored before 2.7 only; the one-time repair drops them (invariant 292).
-    case "copied": case "in-chat": return { icon: "MessageSquareText", tone: "muted", text: "Not sent." };
+    case "in-chat": return { icon: "MessageSquareText", tone: "muted", text: `Put in ${who(w, d.to)}'s chat ${ago(d.at, now)}. Send it there, or send it from here.` };
     case "recorded": return { icon: "MessageSquare", tone: "muted", text: `You answered in chat; the agent recorded it ${ago(d.at, now)}.` };
   }
 }
 
 /**
- * One option of the question block (`one-question-block`, invariant 206), drawn by the shared OptionRow
- * (client/option-list.tsx) inside an OptionList: its letter, the label, Recommended, and the consequence. Picked, the
- * row tints and `children` (the note, or Something else's answer) opens inside it, so the block has one text field
- * and it sits where the choice is. Setup's Updates choice uses it with no letter.
+ * One option of the question block (`one-question-block`, invariant 206): its letter in a small badge (the letter is
+ * also the key that picks it), the label, Recommended, and the consequence on one line until picked. Picked, the badge
+ * fills, the consequence reads in full and `children` (the note, or Something else's answer) opens inside the card, so
+ * the block has one text field and it sits where the choice is. Setup's Updates choice uses it with no letter.
  */
-export function OptionCard({ theme, letter, label, consequence, recommended, selected, disabled, onPress, compact, dense = false, own = false, clamp, reader = false, children }: { theme: Theme; letter?: string; own?: boolean;
-  /** The new view's reader: every consequence reads whole (consequenceLines). */ reader?: boolean;
-  /** Lines of the consequence while not picked (an option: 2, so the pill still shows what sets it apart); picked, it reads in full. */ clamp?: number; label: string; consequence?: string; recommended: boolean; selected: boolean; disabled: boolean; onPress: () => void; compact: boolean; dense?: boolean;
-  /** Opens inside the row while it is picked: the note on a letter, the answer on Something else. */
+export function OptionCard({ theme, letter, label, consequence, recommended, selected, disabled, onPress, compact, dense = false, own = false, clamp, ring = false, children }: { theme: Theme; letter?: string; own?: boolean;
+  /** A keyboard focus ring (the new view, where Enter moves focus to the first option). */ ring?: boolean;
+  /** Lines of the consequence while not picked (an option: 2, so a narrow panel or a phone still shows what sets it apart); picked, it reads in full. */ clamp?: number; label: string; consequence?: string; recommended: boolean; selected: boolean; disabled: boolean; onPress: () => void; compact: boolean; dense?: boolean;
+  /** Opens inside the card while it is picked: the note on a letter, the answer on Something else. */
   children?: ReactNode }) {
-  return <OptionRow c={theme.colors} letter={letter} own={own} label={label} consequence={consequence} consequenceLines={consequenceLines({ selected, reader, badge: !!(letter || own), clamp })}
-    recommended={recommended} selected={selected} disabled={disabled} onPress={onPress} compact={compact} dense={dense}>{children}</OptionRow>;
+  const c = theme.colors; const t = text(c);
+  const badge = 20;
+  return <View style={{ borderRadius: 8, borderWidth: 1, borderColor: selected ? c.accent : c.border, backgroundColor: selected ? withAlpha(c.accent, 0.08) : "transparent", overflow: "hidden" }}>
+    <Pressable accessibilityRole="radio" aria-checked={selected} accessibilityState={{ checked: selected, disabled }} accessibilityLabel={`${letter ? `${letter}. ` : ""}${label}${recommended ? ". Recommended" : ""}${consequence ? `. ${consequence}` : ""}`}
+      disabled={disabled} onPress={onPress}
+      style={state => ({ flexDirection: "row", gap: 10, paddingHorizontal: dense ? 8 : 10, paddingVertical: compact ? 11 : dense ? 6 : 8, minHeight: compact ? 44 : undefined,
+        backgroundColor: selected ? "transparent" : state.pressed ? c.surface2 : (state as { hovered?: boolean }).hovered && !disabled ? c.surface1 : "transparent",
+        ...(ring ? focusRing((state as { focused?: boolean }).focused, c) : null) })}>
+      {(letter || own) && <View style={{ width: badge, height: badge, borderRadius: 5, alignItems: "center", justifyContent: "center", borderWidth: 1,
+        borderColor: selected ? c.accent : c.border, backgroundColor: selected ? c.accent : c.surface1 }}>
+        {own ? <Icon name="PenLine" size={11} color={selected ? c.accentForeground : c.foregroundMuted} />
+          : <Text style={{ color: selected ? c.accentForeground : c.foreground, fontSize: 11, lineHeight: 14, fontWeight: "700", fontVariant: ["tabular-nums"] }}>{letter}</Text>}
+      </View>}
+      <View style={{ flex: 1, minWidth: 0, gap: 1, paddingTop: 1 }}>
+        <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", columnGap: 8, rowGap: 2 }}>
+          <RichText linkColor={c.foreground} style={t.label}>{label}</RichText>
+          {recommended && <Text style={[t.small, { fontWeight: "600" }]}>Recommended</Text>}
+        </View>
+        {!!consequence && <RichText selectable={copyable} linkColor={c.foreground} numberOfLines={selected ? undefined : clamp ?? (letter || own ? 2 : undefined)} style={t.meta}>{consequence}</RichText>}
+      </View>
+    </Pressable>
+    {selected && children ? <View style={{ paddingHorizontal: dense ? 8 : 10, paddingBottom: dense ? 8 : 10 }}>{children}</View> : null}
+  </View>;
 }
 
 /**
@@ -112,8 +128,6 @@ export function OptionCard({ theme, letter, label, consequence, recommended, sel
  * react-native-web passes through), with the column's own surface behind it and a hairline above. Native draws it in
  * place: the wide tiers only occur on the web and tablets, where it reads as the end of the question.
  */
-/** What pinnedFoot adds to a height as laid out: its padding and hairline. */
-const FOOT_PAD = 10 + 12 + 1;
 const pinnedFoot = (c: Colors) => ({ position: "sticky", bottom: 0, zIndex: 2, backgroundColor: c.surface0, paddingTop: 10, paddingBottom: 12, marginBottom: -12, borderTopWidth: 1, borderTopColor: c.border } as unknown as ViewStyle);
 
 const inputStyle = (c: Colors, compact: boolean, lines: number) => ({ minHeight: compact ? 44 : 18 * lines + 16, paddingHorizontal: 10, paddingVertical: 8, borderRadius: 6, borderWidth: 1, borderColor: c.border, color: c.foreground, backgroundColor: c.surface1, fontSize: 13, lineHeight: 18, textAlignVertical: "top" as const });
@@ -208,7 +222,7 @@ function QuestionBodyBody({ workspace: w, question: q, theme, compact, now = Dat
   const open = isOpen(q);
   // Paseo 0.16: the asking agent's composer, for Put in chat. Null on 0.15, or when the app doesn't know that agent.
   const asker = q.askedBy ?? w.mainAgentId ?? null;
-  const composer = useChatComposer(open ? asker : null);
+  const composer = useChatComposer(open || q.answer?.delivery.state === "in-chat" ? asker : null);
   // Pasted images (every-agent-field-takes-images) ride the answer's message to the asking agent, on Send only.
   // A failed send keeps them under the answer's key (pending-answers), so the card's Retry sends them again.
   const img = useImageAttachments({ target: asker ? { kind: "agent", agentId: asker } : { kind: "workspace", workspaceId: w.id }, keep: answerImagesKey(w.id, q.id), draft: questionDraftKey(w.id, q.id) });
@@ -236,11 +250,6 @@ function QuestionBodyBody({ workspace: w, question: q, theme, compact, now = Dat
   useEffect(() => { if (!open && !pending) clearDraft(draftKey); }, [open, !!pending, draftKey]);
   // The pill's scrolling body: track whether more sits below the fold, so it can say so.
   const [scroll, setScroll] = useState({ content: 0, view: 0, offset: 0 });
-  // Split: the width the body has, measured once it lays out; it picks stacked or the newspaper (invariant 254).
-  const [splitWidth, setSplitWidth] = useState(0);
-  // The narrow reader's foot: its height as laid out, less what pinning adds, so it pins whole only when it fits.
-  const [footH, setFootH] = useState(Number.POSITIVE_INFINITY);
-  const viewH = useWindowDimensions().height;
   const more = scroll.content - scroll.view - scroll.offset > 4;
   const refresh = () => { void cache.invalidateQueries({ queryKey: workspaceKey(w.id) }); void cache.invalidateQueries({ queryKey: overviewKey }); };
   const free = !q.options.length;
@@ -261,12 +270,14 @@ function QuestionBodyBody({ workspace: w, question: q, theme, compact, now = Dat
   const [rowWidth, setRowWidth] = useState(0);
   const done = () => quick("send", { choice: TASK_DONE.letter, words: choice === TASK_DONE.letter ? sentWords : undefined });
   const run = useMutation({
-    mutationFn: async (action: "send" | "resend") => {
+    mutationFn: async (action: "send" | "copy" | "resend") => {
+      if (action === "copy") await copyText(answerTextOf(q, q.answer?.choice ?? answer!, q.answer?.words ?? sentWords) ?? "");
       return answerRpc({ workspaceId: w.id, questionId: q.id, choice: q.answer?.choice ?? answer!, words: q.answer?.words ?? sentWords, action });
     },
     onSuccess: (result, action) => {
       const d = result.question.answer?.delivery;
-      if (d?.state === "sent") toast.show(`Sent your ${q.id} answer to the agent`, { variant: "success" });
+      if (action === "copy") toast.show(`Copied the ${q.id} answer. Paste it into the agent's chat.`, { variant: "success" });
+      else if (d?.state === "sent") toast.show(`Sent your ${q.id} answer to the agent`, { variant: "success" });
       else if (d?.state === "failed" || d?.state === "cancelled") toast.show(deliveryStatus({ state: d.state, reason: d.reason }).detail, { variant: "warning" });
       else toast.show(`Answer saved. Follow-up delivers it and retries on its own.`, { variant: "info" });
       refresh();
@@ -278,32 +289,25 @@ function QuestionBodyBody({ workspace: w, question: q, theme, compact, now = Dat
    * the background and its outcome is a toast. The answer is kept in pending-answers until the server has it.
    */
   /**
-   * Put in chat and Copy (invariant 292, a-draft-is-not-an-answer): the answer goes into the asking agent's composer
-   * (put-in-chat-never-rewrites-a-draft) or onto the clipboard, and nothing is recorded: the question stays open, the
-   * card drops its local pick (it lives in the box now), and the message the developer sends settles it (`chatPick` on the server). When
-   * the composer can't be reached nothing was inserted, so it falls back to Copy.
+   * Put in chat: the answer goes into the asking agent's composer (put-in-chat-never-rewrites-a-draft) and is recorded
+   * as in-chat once it is there. When the composer can't be reached nothing was inserted, so it falls back to Copy.
    */
-  const copyAnswer = (text: string, lead?: string) => void copyText(text).then(
-    () => toast.show(`${lead ?? "Copied."} It counts as your ${q.id} answer once you send it to the agent.`, { variant: "success" }),
-    () => toast.error("Couldn't copy here"));
   const putIn = () => {
     if (!answer || !composer) return;
     const message = answerTextOf(q, answer, sentWords);
     if (!message) return;
     onClose?.();
     void putInChatOrCopy(composer, message, {
-      // The pick now lives in the box, not on the card: the card is plain open (no pick) with the quiet line, and once
-      // the text is deleted, plain open with nothing (2026-12-06, the reported case).
-      inChat: () => { clearDraft(draftKey); toast.show(`In ${who(w, q.askedBy)}'s message box, not sent. It counts as your ${q.id} answer once you send it.`, { variant: "info" }); },
-      copy: () => copyAnswer(message, "Couldn't open the agent's chat, so your answer was copied instead."),
+      inChat: () => quick("chat"),
+      copy: () => { toast.show("Couldn't open the agent's chat, so your answer was copied instead.", { variant: "info" }); quick("copy"); },
     });
   };
-  const copyOut = () => { const text = answer ? answerTextOf(q, answer, sentWords) : null; if (text) copyAnswer(text); };
-  const quick = (action: "send", pick?: { choice: string; words?: string }) => {
+  const quick = (action: "send" | "copy" | "chat", pick?: { choice: string; words?: string }) => {
     const chosen = pick?.choice ?? answer; const said = pick ? pick.words : sentWords;
     if (!chosen) return;
     const images = action === "send" ? img.uploads() : undefined;
     const input = { workspaceId: w.id, questionId: q.id, choice: chosen, words: said, action, ...(images ? { images } : {}) };
+    if (action === "copy") void copyText(answerTextOf(q, chosen, said) ?? "").catch(() => undefined);
     // answering-is-optimistic: from this line the question reads as answered on every surface (the stores overlay the
     // entry, shared/optimistic-answers.ts), so it leaves Needs you and every count before the server replies. The entry
     // keeps exactly what was sent, so a failure brings the card back as it was and Retry sends it again.
@@ -318,6 +322,8 @@ function QuestionBodyBody({ workspace: w, question: q, theme, compact, now = Dat
       run: () => { retryPendingAnswer(w.id, q.id); markSentHere(w.id, q.id); return answerRpc(input); },
       success: result => {
         const d = result.question.answer?.delivery;
+        if (action === "copy") return { message: `Copied the ${q.id} answer. Paste it into the agent's chat.` };
+        if (action === "chat") return { message: `Your ${q.id} answer is in ${agent}'s chat. Send it there.` };
         if (d?.state === "sent") return { message: `Sent to ${agent}` };
         if (d?.state === "failed" || d?.state === "cancelled") return { tone: "warning", message: deliveryStatus({ state: d.state, reason: d.reason }).detail };
         // Recorded and queued: Follow-up sends it within seconds and retries on its own.
@@ -343,15 +349,13 @@ function QuestionBodyBody({ workspace: w, question: q, theme, compact, now = Dat
   const dismissX = open && dismissAt !== "host" ? <QuestionDismissX workspaceId={w.id} questionId={q.id} theme={theme} compact={compact} disabled={run.isPending} onDismissed={() => { onClose?.(); onAnswered?.(); }} dismiss={dismissAny} /> : null;
   // The footer's Send calls the latest quick through a ref, so it never sends a stale choice or words.
   // On an action card the form's Send is Done (one-done-button), wherever it is pressed from.
-  const quickRef = useRef(quick); quickRef.current = doneOnly ? () => done() : quick;
+  const quickRef = useRef(quick); quickRef.current = doneOnly ? (action: "send" | "copy" | "chat") => action === "send" ? done() : quick(action) : quick;
   const sendable = open && (!!answer || doneOnly) && !img.blocked;
   useEffect(() => { onSendReady?.(sendable ? { send: () => quickRef.current("send"), busy: run.isPending } : null); }, [sendable, run.isPending]);
   useEffect(() => () => onSendReady?.(null), []);
   // What the agent does meanwhile, only when it isn't the usual "keeps working on the rest" (one-question-block).
   const state = open && !inline ? blockState(q) : null;
   const [asking, setAsking] = useState(false);
-  // Beside the answers on a wide reader (invariant 301), More context's ask stands open until it's closed once.
-  const [besideClosed, setBesideClosed] = useState(false);
   const [noteFocus, setNoteFocus] = useState(false);
   const [more2, setMore2] = useState(false);
   const shown = useMemo(() => questionText(q.question, q.links ?? []), [q.question, q.links]);
@@ -361,7 +365,7 @@ function QuestionBodyBody({ workspace: w, question: q, theme, compact, now = Dat
   const heading = answerHeading(q);
   const deliveryColor = delivery?.tone === "success" ? c.statusSuccess : delivery?.tone === "warning" ? c.statusWarning : c.foregroundMuted;
   // Cmd+Enter (and Enter outside the answer field) does what Send does, only when Send is enabled.
-  const submittable = !run.isPending && !img.blocked && open && (!!answer || doneOnly);
+  const submittable = !run.isPending && !img.blocked && (open ? !!answer || doneOnly : q.answer?.delivery.state === "copied" || q.answer?.delivery.state === "in-chat");
   // In the pill popover the answer field and actions stay pinned below a scrolling body.
   const pinned = dense && !!bodyMaxHeight;
   // The one text field (what-you-typed-is-what-gets-sent): inside Something else's card, inside the picked letter's card
@@ -384,37 +388,25 @@ function QuestionBodyBody({ workspace: w, question: q, theme, compact, now = Dat
       </View>
     </ImageField>;
   })();
-  // The wide reader's layout (shared/question-layout.ts): stacked unless the question is long and the reader wide.
-  const layout = !!split && open && !dense && splitWidth > 0 ? questionLayout({
-    width: splitWidth, phone: compact, text: shown.text, options: q.options,
-    contextLines: (q.background ? Math.min(3, estLines(q.background, splitWidth)) : 0) + shown.below.length + (q.prKey ? 1 : 0),
-  }) : null;
-  const paper = layout?.kind === "newspaper" ? layout : null;
-  // Split (the new view's wide reader): the form stands beside the text only in the newspaper (see its return below).
-  const twoCols = !!paper;
-  const options = !!q.options.length && !doneOnly && <OptionList c={c} radio label={`Options for ${q.id}`}>
-    {q.options.map(o => <OptionCard key={o.letter} theme={theme} compact={compact} dense={dense || twoCols} reader={split || footSticky} letter={o.letter} label={o.label} consequence={o.consequence} recommended={q.recommend === o.letter}
+  // Split (the new view's wide reader): the form stands beside the text (see the twoCols return below).
+  const twoCols = !!split && open && !dense;
+  const options = !!q.options.length && !doneOnly && <View accessibilityRole="radiogroup" accessibilityLabel={`Options for ${q.id}`} style={{ gap: dense ? 4 : 6 }}>
+    {q.options.map(o => <OptionCard key={o.letter} theme={theme} compact={compact} dense={dense || twoCols} ring={split || footSticky} letter={o.letter} label={o.label} consequence={o.consequence} recommended={q.recommend === o.letter}
       selected={(open ? choice : q.answer?.choice) === o.letter} disabled={!open || run.isPending} onPress={() => setChoice(o.letter)}>{open && draft.field === "note" ? input : null}</OptionCard>)}
     {/* Built in on every question with options, after the agent's own: the developer's own answer, written in place. */}
-    {(open || isOther(q.answer?.choice)) && <OptionCard theme={theme} compact={compact} dense={dense || twoCols} reader={split || footSticky} own label={OTHER_LABEL} recommended={false}
+    {(open || isOther(q.answer?.choice)) && <OptionCard theme={theme} compact={compact} dense={dense || twoCols} ring={split || footSticky} own label={OTHER_LABEL} recommended={false}
       selected={open ? other : isOther(q.answer?.choice)} disabled={!open || run.isPending} onPress={() => setChoice(OTHER)}>{open && draft.field === "answer" ? input : null}</OptionCard>}
-  </OptionList>;
+  </View>;
   // Context comes before the options so the developer reads why before choosing.
-  const askText = (words: string, top: boolean) => {
-    /* Inline: the block's header carries the title, so the question reads as body text under it. */
-    const question = <RichText selectable style={[inline ? text(c, compact).body : [t.body, { fontSize: dense ? 13 : 15, lineHeight: dense ? 19 : 22 }], { flex: 1, minWidth: 0 }]}>{words}</RichText>;
-    return top && dismissX && dismissAt === "top" ? <View style={{ flexDirection: "row", alignItems: "flex-start", gap: 8 }}>{question}<View style={{ marginTop: -2, marginRight: -5 }}>{dismissX}</View></View> : question;
-  };
   const body = <View style={{ gap: dense ? 10 : 14 }}>
     <View style={{ gap: 6 }}>
-      {/* The newspaper's lead is drawn above both columns, so the left column starts with the rest of the question. */}
-      {paper ? (paper.rest ? askText(paper.rest, false) : null) : askText(shown.text, true)}
+      {/* Inline: the block's header carries the title, so the question reads as body text under it. */}
+      {(() => {
+        const question = <RichText selectable style={[inline ? text(c, compact).body : [t.body, { fontSize: dense ? 13 : 15, lineHeight: dense ? 19 : 22 }], { flex: 1, minWidth: 0 }]}>{shown.text}</RichText>;
+        return dismissX && dismissAt === "top" ? <View style={{ flexDirection: "row", alignItems: "flex-start", gap: 8 }}>{question}<View style={{ marginTop: -2, marginRight: -5 }}>{dismissX}</View></View> : question;
+      })()}
       {/* Phones: who asked and when is meta under the question, not a footnote after the buttons. */}
-      {/* The foot's x comes with it (every-dismiss-can-be-seen): left in the foot, a phone drew none. */}
-      {compact && !dense && !inline && <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
-        <Text style={[t.small, { flex: 1 }]}>Asked {ago(q.askedAt, now)} by {who(w, q.askedBy)}{q.taskId && !q.options.length ? " (blocked task)" : ""}</Text>
-        {dismissAt === "foot" && dismissX}
-      </View>}
+      {compact && !dense && !inline && <Text style={t.small}>Asked {ago(q.askedAt, now)} by {who(w, q.askedBy)}{q.taskId && !q.options.length ? " (blocked task)" : ""}</Text>}
       {state && <StateLine state={state} theme={theme} />}
     </View>
     {afterAsk}
@@ -424,28 +416,15 @@ function QuestionBodyBody({ workspace: w, question: q, theme, compact, now = Dat
     </View>}
     {/* The question's own context (its note, links, PR, task), then More context: one block on every surface that
         shows a question, the brief card in the chat included (one-answer-flow-for-every-question). */}
-    {!paper?.beside && <QuestionContextBlock workspace={w} question={q} theme={theme} compact={compact} dense={dense} inline={inline} unfold={!!paper && !paper.lead} open={open} moreContext={moreContext} openAgent={openAgent} pressed={asking} asking={{ open: asking, setOpen: setAsking }} />}
+    <QuestionContextBlock workspace={w} question={q} theme={theme} compact={compact} dense={dense} inline={inline} open={open} moreContext={moreContext} openAgent={openAgent} asking={{ open: asking, setOpen: setAsking }} />
   </View>;
-  // A wide reader's third column (invariant 301): the question's context whole (the note unfolded, its links and PR)
-  // and More context's ask open, beside the answers instead of folded under the question.
-  const besideOpen = asking || !besideClosed;
-  const besideCol = paper?.beside ? <View testID="follow-up-question-beside" style={{ flex: 1, minWidth: CONTEXT_MIN, maxWidth: CONTEXT_MAX, gap: 12 }}>
-    <QuestionContextBlock workspace={w} question={q} theme={theme} compact={compact} unfold open={open} moreContext={moreContext} openAgent={openAgent} pressed={asking}
-      asking={{ open: besideOpen, setOpen: v => { setAsking(v); if (!v) setBesideClosed(true); } }} />
-  </View> : null;
-  // Invariant 292: Put in chat is a draft, so the card stays open. While the answer is really in the agent's composer
-  // (Paseo lets a plugin read it, and re-renders on each change) one quiet line says so; it goes when the text does.
-  const inBox = open && !q.outside && composerText(composer).includes(answerMarker(q.id));
   // The answer as recorded and a send that failed, under the options.
   const after = <>
-    {inBox && <View style={{ flexDirection: "row", gap: 6 }}>
-      <View style={{ paddingTop: 2 }}><Icon name="MessageSquareText" size={11} color={c.foregroundMuted} /></View>
-      <Text style={[t.meta, { flex: 1, color: c.foregroundMuted }]}>In {who(w, asker)}'s message box, not sent yet</Text>
-    </View>}
-    {/* Only a delivered answer is green; queued, retrying or failed keeps the check but stays neutral (answerHeading). */}
+    {/* Not sent yet (copied, or in the agent's message box) never reads as answered: no check, no green. Only a
+        delivered answer is green; queued, retrying or failed keeps the check but stays neutral (answerHeading). */}
     {heading && <View style={{ gap: 6, padding: 10, borderRadius: 8, backgroundColor: heading.delivered ? tint(c.statusSuccess, c) : c.surface1 }}>
       <View style={{ flexDirection: "row", gap: 6 }}>
-        <View style={{ paddingTop: 2 }}><Icon name="CircleCheck" size={13} color={heading.delivered ? c.statusSuccess : c.foregroundMuted} /></View>
+        <View style={{ paddingTop: 2 }}><Icon name={heading.waiting ? "CircleDashed" : "CircleCheck"} size={13} color={heading.delivered ? c.statusSuccess : c.foregroundMuted} /></View>
         <RichText selectable style={[t.label, { flex: 1 }]}>{heading.text}</RichText>
       </View>
       {!!q.answer?.words && <RichText selectable style={[t.meta, { color: c.foreground, paddingLeft: 19 }]}>{q.answer.words}</RichText>}
@@ -473,14 +452,16 @@ function QuestionBodyBody({ workspace: w, question: q, theme, compact, now = Dat
       {open && !doneOnly && <View style={{ flex: 1 }} />}
       {open && !doneOnly && moreContext && <MoreContextButton workspace={w} question={q} theme={theme} compact={compact} open={asking} onOpen={() => setAsking(true)} />}
       {open && !doneOnly && <IconButton theme={theme} compact={compact} icon="Ellipsis" label={more2 ? "Fewer ways to answer" : "More ways to answer"} tooltip={!compact} onPress={() => setMore2(v => !v)} />}
+      {(q.answer?.delivery.state === "copied" || q.answer?.delivery.state === "in-chat") && <Button shortcut theme={theme} compact={compact} kind="primary" icon="Send" title="Send to agent" accessibilityLabel={`Send your ${q.id} answer to the agent`} loading={run.isPending} onPress={() => run.mutate("send")} />}
       {q.answer && resendTitle(q.answer.delivery) && <Button theme={theme} compact={compact} kind={q.answer.delivery.state === "failed" ? "primary" : undefined} icon="RotateCcw" title={resendTitle(q.answer.delivery)!} accessibilityLabel={q.answer.delivery.state === "failed" ? `Send the ${q.id} answer again` : `Try sending the ${q.id} answer now`} loading={run.isPending} onPress={() => run.mutate("resend")} />}
       {q.answer && (q.answer.delivery.state === "failed" || q.answer.delivery.state === "cancelled") && <Button theme={theme} compact={compact} kind="ghost" icon="Copy" title="Copy" accessibilityLabel={`Copy the ${q.id} answer`} onPress={() => { void copyText(answerTextOf(q, q.answer!.choice, q.answer!.words) ?? "").then(() => toast.show("Copied", { variant: "success" }), () => toast.error("Couldn't copy here")); }} />}
+      {q.answer?.delivery.state === "in-chat" && composer && <Button theme={theme} compact={compact} kind="ghost" icon="MessageSquareText" title="Open chat" accessibilityLabel={`Open the chat your ${q.id} answer is in`} onPress={() => { onClose?.(); void composer.focus().catch(() => undefined); }} />}
       {(q.answer?.delivery.state === "failed" || q.answer?.delivery.state === "unconfirmed") && openAgent && <Button theme={theme} compact={compact} kind="ghost" icon="MessageSquare" title="Open agent" onPress={() => openAgent(q.askedBy ?? w.mainAgentId)} />}
       {dense && onDetails && <IconButton theme={theme} compact={compact} icon="Maximize2" label={`Open ${q.id} with its links and full context`} onPress={onDetails} />}
     </View>
     {open && !doneOnly && more2 && <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}>
       {composer && <Button theme={theme} compact={compact} kind="ghost" icon="MessageSquareText" title="Put in chat" accessibilityLabel={`Put your ${q.id} answer in the agent's chat, to read over and send there`} disabled={!answer || run.isPending} onPress={putIn} />}
-      <Button theme={theme} compact={compact} kind="ghost" icon="Copy" title="Copy" accessibilityLabel={`Copy your ${q.id} answer instead of sending it`} disabled={!answer || run.isPending} onPress={copyOut} />
+      <Button theme={theme} compact={compact} kind="ghost" icon="Copy" title="Copy" accessibilityLabel={`Copy your ${q.id} answer instead of sending it`} disabled={!answer || run.isPending} onPress={() => quick("copy")} />
     </View>}
   </View>;
   // In the pill popover the question scrolls and the answer field and actions stay put, so Send is never cut off.
@@ -512,46 +493,30 @@ function QuestionBodyBody({ workspace: w, question: q, theme, compact, now = Dat
     <Text style={[t.small, { flex: 1 }]}>Asked {ago(q.askedAt, now)} by {who(w, q.askedBy)}{q.taskId && !q.options.length ? " (blocked task)" : ""}</Text>
     {dismissAt === "foot" && dismissX}
   </View>;
-  // Split measures its width first; until then it draws the stacked form, unseen, so nothing jumps.
-  const measure = split && open && !dense ? { onLayout: (e: { nativeEvent: { layout: { width: number } } }) => { const next = Math.round(e.nativeEvent.layout.width); if (Math.abs(next - splitWidth) > 1) setSplitWidth(next); } } : null;
-  // The new view's wide reader, a long question (the newspaper): its first lines full width, then the rest of it and
-  // its context on the left, the same form (options with the field in place, the answer as recorded, Send) on the
-  // right, sticky.
-  if (paper) return <SubmitScope message compact={compact} enabled={submittable} onLetter={onLetter} onSubmit={() => doneOnly ? done() : open ? quick("send") : run.mutate("send")} style={{ gap: 14 }}>
-    <View testID="follow-up-question-newspaper" {...measure} style={{ gap: 14 }}>
-      {!!paper.lead && askText(paper.lead, true)}
-      <View style={{ flexDirection: "row", alignItems: "flex-start", gap: 28 }}>
-        <View style={{ flex: 1, minWidth: 0, maxWidth: paper.lead ? undefined : MEASURE_PX }}>{body}</View>
-        <View {...PRIMARY_FORM} style={[{ width: paper.formWidth, flexShrink: 0, gap: 12 }, Platform.OS === "web" ? { position: "sticky", top: 0 } as unknown as ViewStyle : null]}>
-          {options}
-          {open && free && input}
-          {after}
-          {actions}
-          {askedLine}
-        </View>
-        {besideCol}
-      </View>
-    </View>
-  </SubmitScope>;
-  // The narrow reader (a phone, the side panel): its answers pin to the bottom only while they leave the question most
-  // of the screen; else they follow the text in the scroll and only the Send row pins (invariant 254).
-  const pin = footSticky && open && Platform.OS === "web" ? footPin(footH, viewH) : null;
-  const footLayout = (e: { nativeEvent: { layout: { height: number } } }) => { const h = Math.round(e.nativeEvent.layout.height - FOOT_PAD); if (Math.abs(h - footH) > 1) setFootH(h); };
-  const stacked = <SubmitScope message compact={compact} enabled={submittable} onLetter={onLetter} onSubmit={() => doneOnly ? done() : open ? quick("send") : run.mutate("send")} style={{ gap: dense ? 10 : 12 }}>
-    {body}
-    {/* The field with its Send: kept on screen together while typing (a-focused-field-and-its-send-stay-in-view). */}
-    <View {...PRIMARY_FORM} onLayout={pin ? footLayout : undefined}
-      style={[{ gap: dense ? 10 : 14 }, split ? { maxWidth: STACK_MAX } : null, pin === "form" ? pinnedFoot(c) : null]}>
+  // The new view's wide reader: the question and its context on the left, the same form (options with the field in
+  // place, the answer as recorded, Send) on the right, sticky.
+  if (twoCols) return <SubmitScope message compact={compact} enabled={submittable} onLetter={onLetter} onSubmit={() => doneOnly ? done() : open ? quick("send") : run.mutate("send")} style={{ flexDirection: "row", alignItems: "flex-start", gap: 28 }}>
+    <View style={{ flex: 1, minWidth: 0 }}>{body}</View>
+    <View {...PRIMARY_FORM} style={[{ width: 400, flexShrink: 0, gap: 12 }, Platform.OS === "web" ? { position: "sticky", top: 0 } as unknown as ViewStyle : null]}>
       {options}
       {open && free && input}
       {after}
-      {pin === "send" ? <View style={pinnedFoot(c)}>{actions}</View> : actions}
+      {actions}
+      {askedLine}
+    </View>
+  </SubmitScope>;
+  return <SubmitScope message compact={compact} enabled={submittable} onLetter={onLetter} onSubmit={() => doneOnly ? done() : open ? quick("send") : run.mutate("send")} style={{ gap: dense ? 10 : 12 }}>
+    {body}
+    {/* The field with its Send: kept on screen together while typing (a-focused-field-and-its-send-stay-in-view). */}
+    <View {...PRIMARY_FORM} style={[{ gap: dense ? 10 : 14 }, footSticky && open && Platform.OS === "web" ? pinnedFoot(c) : null]}>
+      {options}
+      {open && free && input}
+      {after}
+      {actions}
       {open && footExtra}
     </View>
     {!dense && !compact && !inline && askedLine}
   </SubmitScope>;
-  // Measured uncapped (the reader's whole width picks the layout); drawn at the stacked measure (invariant 301).
-  return measure ? <View testID="follow-up-question-stacked" {...measure} style={splitWidth ? null : { opacity: 0 }}><View style={{ maxWidth: READER_TEXT_MAX }}>{stacked}</View></View> : stacked;
 }
 
 /** A question's x: closes it as dismissed (follow.dismiss with "question:Qn"), sends the agent nothing, Undo in the toast. */
@@ -566,11 +531,8 @@ export function QuestionSheet({ workspace: w, questionId, theme, compact, onClos
   const c = theme.colors;
   const q = questionId ? allQuestions(w).find(x => x.id === questionId) ?? (fallback?.id === questionId ? fallback : null) : null;
   const color = !q ? c.foregroundMuted : q.answer ? c.statusSuccess : q.closed ? c.foregroundMuted : c.statusWarning;
-  // The sheet's title bar takes only a string and cuts a long title to one line, so the body opens with the whole title
-  // and its number muted after it (invariant 274).
-  return <Modal title={q ? q.title : "Question"} icon={<Icon name={q?.answer ? "MessageCircleReply" : "MessageCircleQuestion"} size={18} color={color} />} open={!!q} onOpenChange={next => { if (!next) onClose(); }}>
+  return <Modal title={q ? `${q.id} · ${q.title}` : "Question"} icon={<Icon name={q?.answer ? "MessageCircleReply" : "MessageCircleQuestion"} size={18} color={color} />} open={!!q} onOpenChange={next => { if (!next) onClose(); }}>
     <Modal.Content contentContainerStyle={{ padding: compact ? 16 : 20 }}>
-      {q && <QuestionTitle accessibilityRole="header" question={q} colors={c} style={text(c, compact).label} />}
       {q && <QuestionBody key={q.id} workspace={w} question={q} theme={theme} compact={compact} openAgent={openAgent} onClose={onClose} dismissAt={compact ? "top" : "foot"} />}
     </Modal.Content>
   </Modal>;
@@ -596,7 +558,7 @@ export function QuestionStepper({ workspace: w, theme, compact, openAgent, onAns
   return <View style={{ gap: 8 }}>
     <View style={{ flexDirection: "row", alignItems: "center", gap: 6, minHeight: compact ? 40 : 26 }}>
       <Icon name={questionState(q) === "stopped" ? "CirclePause" : "MessageCircleQuestion"} size={14} color={c.statusWarning} />
-      <QuestionTitle accessibilityRole="header" numberOfLines={2} question={q} colors={c} style={[t.label, { flex: 1 }]} />
+      <RichText accessibilityRole="header" numberOfLines={2} style={[t.label, { flex: 1 }]}>{`${q.id} · ${q.title}`}</RichText>
       {open.length > 1 && <>
         <Text accessibilityLabel={`Question ${at + 1} of ${open.length}`} style={[t.small, { marginLeft: 4 }]}>{at + 1} of {open.length}</Text>
         {arrow("ChevronLeft", "Previous question", -1)}{arrow("ChevronRight", "Next question", 1)}
@@ -684,8 +646,7 @@ export function ActivityCard({ workspace: w, theme, compact, now, open, toggle, 
           </View>
           <View style={{ flex: 1, minWidth: 0, gap: 2, paddingTop: 6, paddingBottom: 8 }}>
             <View style={{ flexDirection: "row", alignItems: "baseline", gap: 8 }}>
-              {r.number ? <QuestionTitle plain numberOfLines={2} question={{ id: r.number, title: r.text }} colors={c} style={[t.body, { flex: 1 }]} marks={hit ? { title: hit.ranges[0], number: hit.ranges[r.detail ? 2 : 1] } : undefined} />
-                : hit ? <Marked numberOfLines={2} text={r.text} ranges={hit.ranges[0]} theme={theme} style={[t.body, { flex: 1 }]} /> : <RichText numberOfLines={2} style={[t.body, { flex: 1 }]}>{r.text}</RichText>}
+              {hit ? <Marked numberOfLines={2} text={r.text} ranges={hit.ranges[0]} theme={theme} style={[t.body, { flex: 1 }]} /> : <RichText numberOfLines={2} style={[t.body, { flex: 1 }]}>{r.text}</RichText>}
               <Text style={t.small}>{ago(r.at, now)}</Text>
             </View>
             {(r.detail || r.took) && <RichText marks={hit && r.detail ? { ranges: hit.ranges[1], colors: c } : undefined} linkColor={c.foreground} numberOfLines={2} style={t.meta}>{[r.detail, r.took ? `took ${r.took}` : null].filter(Boolean).join(" · ")}</RichText>}
@@ -698,15 +659,15 @@ export function ActivityCard({ workspace: w, theme, compact, now, open, toggle, 
       const status = questionStatus(q);
       const icon = q.answer ? "MessageCircleReply" : q.closed ? "MessageCircleOff" : "MessageCircleQuestion";
       const color = s?.delivered ? c.statusSuccess : q.answer || q.closed ? c.foregroundMuted : c.statusWarning;
-      return <CardRow key={q.id} theme={theme} onPress={() => onOpenQuestion(q.id, q as Question)} accessibilityLabel={`${questionSpoken(q)}. ${status}. Open`}>
+      return <CardRow key={q.id} theme={theme} onPress={() => onOpenQuestion(q.id, q as Question)} accessibilityLabel={`${q.id}, ${q.title}. ${status}. Open`}>
         <View style={{ flexDirection: "row", gap: 9 }}>
           <View style={{ paddingTop: 2 }}><Icon name={icon} size={13} color={color} /></View>
           <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
             <View style={{ flexDirection: "row", alignItems: "baseline", gap: 8 }}>
-              <QuestionTitle plain numberOfLines={1} question={q} colors={c} style={[t.body, { flex: 1 }]} marks={hit ? { title: hit.ranges[0], number: hit.ranges[1] } : undefined} />
+              {hit ? <Marked numberOfLines={1} text={`${q.id} · ${q.title}`} ranges={hit.ranges[0]} theme={theme} style={[t.body, { flex: 1 }]} /> : <RichText plain numberOfLines={1} style={[t.body, { flex: 1 }]}>{`${q.id} · ${q.title}`}</RichText>}
               <Text style={t.small}>{ago(q.answer?.at ?? q.closed?.at ?? q.askedAt, now)}</Text>
             </View>
-            {hit ? <Marked numberOfLines={2} text={status} ranges={hit.ranges[2]} theme={theme} style={[t.meta, !q.answer && !q.closed ? { color: c.statusWarning } : null]} />
+            {hit ? <Marked numberOfLines={2} text={status} ranges={hit.ranges[1]} theme={theme} style={[t.meta, !q.answer && !q.closed ? { color: c.statusWarning } : null]} />
               : <RichText plain numberOfLines={2} style={[t.meta, !q.answer && !q.closed ? { color: c.statusWarning } : null]}>{status}</RichText>}
           </View>
         </View>

@@ -1,16 +1,14 @@
 import { autoSendHold } from "../shared/sending";
 import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import type { PluginClientContext } from "@getpaseo/plugin/client";
-import { buildHome, type HomeCounts, type HomeModel, type PaseoWorkspaceLite } from "../shared/home";
-import { arrangeHome, arrangedCounts, type ActiveWindow, type ArrangedHome, type HomeView, type Surface } from "../shared/home-arrange";
-import { focusOn, unfocused } from "../shared/focus";
+import { buildHome, type HomeModel, type PaseoWorkspaceLite } from "../shared/home";
+import { arrangeHome, type ArrangedHome, type HomeView } from "../shared/home-arrange";
 import type { ArchiveFacts } from "../shared/row-menu";
 import type { InboxStore } from "./inbox-store";
 import type { LiveStore } from "./live";
 import type { HomeExtras } from "./home-view";
 import { z } from "zod";
 import { recallLastKnown, registerLastKnown } from "./last-known";
-import { countedAlerts } from "../shared/source-setup";
 
 /** What a kept Paseo row must have to draw; the rest is the row as it was kept (shared/home.ts PaseoWorkspaceLite). */
 const keptLite = z.array(z.object({ id: z.string(), name: z.string() }).passthrough());
@@ -106,50 +104,26 @@ export function useHomeModel(sources: HomeSources): HomeModel {
   const hold = useSyncExternalStore(extras.subscribe, () => autoSendHold(extras.usage().resources, Date.now()), () => null);
   // "Nobody's on it" rows (raised issues and urgent Compass asks) count in Needs you, the worker's one number (home
   // feed), so Home's header, strip and brief line and the sidebar badge (client/live.tsx) agree (nobody-s-on-it-is-needs-you).
-  // Other plugins' Home-level rows (shared/alerts.ts) head Needs you beside them and count the same way; the sources
-  // invite sits last and counts nowhere (countedAlerts).
-  const raised = useSyncExternalStore(extras.subscribe, () => extras.queue().needs.length + countedAlerts(extras.alerts()).length, () => 0);
+  const raised = useSyncExternalStore(extras.subscribe, () => extras.queue().needs.length, () => 0);
   const compass = useSyncExternalStore(extras.subscribe, extras.compass, extras.compass);
   // Your questions: an unread answer is a Needs-you row; a question asking is its row's line (the home feed's context).
   const questions = useSyncExternalStore(extras.subscribe, extras.context, extras.context);
-  // Each workspace's newest agent activity, for Display's Active filter (invariant 294; absent in older test fakes).
-  const agentActivity = useSyncExternalStore(extras.subscribe, () => extras.agentActivity?.() ?? null, () => null);
-  const deps = [inbox, live, paseo, extras, a, b, c, now, sort, priorities, overseer, hold, raised, compass, questions, agentActivity];
-  return useMemo(() => sharedHome(deps, () => buildHome({ rows: inbox.rows(), tracked: live.all(), paseo: paseo.all(), now: Date.now(), sort, priorities, hidden: overseer ? [overseer] : [], hold, compass, raised, questions, agentActivity })), deps);
-}
-
-/**
- * Home's status counts (one-needs-you-count, invariant 249): Display's filters applied, pinned rows in their group,
- * "Nobody's on it" rows in Needs you (arrangedCounts). Home's strip and group header, its brief line, the sidebar view's
- * badges, the sidebar item's badge and "Done while you were away" all read this, so every Needs-you number is one.
- */
-export function useHomeCounts(sources: HomeSources, model?: HomeModel, surface: Surface = "home", peek = false): HomeCounts {
-  const own = useHomeModel(sources);
-  const m = model ?? own;
-  const { arranged } = useArranged(sources, m, surface, peek);
-  return useMemo(() => arrangedCounts(m, arranged), [m, arranged]);
+  const deps = [inbox, live, paseo, extras, a, b, c, now, sort, priorities, overseer, hold, raised, compass, questions];
+  return useMemo(() => sharedHome(deps, () => buildHome({ rows: inbox.rows(), tracked: live.all(), paseo: paseo.all(), now: Date.now(), sort, priorities, hidden: overseer ? [overseer] : [], hold, compass, raised, questions })), deps);
 }
 
 /**
  * The Display arrangement over a model (shared/home-arrange.ts): Home and the sidebar view call this with the model
  * they draw, so both show the same Pinned, grouping and filters. `facts` reads Paseo's descriptor (pins, labels).
  */
-export function useArranged(sources: HomeSources, model: HomeModel, surface: Surface = "home", peek = false): { arranged: ArrangedHome; view: HomeView; facts: (id: string) => PaseoWorkspaceLite | undefined; within: ActiveWindow } {
+export function useArranged(sources: HomeSources, model: HomeModel): { arranged: ArrangedHome; view: HomeView; facts: (id: string) => PaseoWorkspaceLite | undefined } {
   const { paseo, extras } = sources;
   const view = useSyncExternalStore(extras.subscribe, extras.view, extras.view);
   const c = useSyncExternalStore(paseo.subscribe, paseo.version, paseo.version);
-  // Each surface reads its own Active window (invariant 294); the minute clock matters only while one is set.
-  const within = useSyncExternalStore(extras.subscribe, () => extras.active?.()[surface] ?? "any", () => "any" as ActiveWindow);
-  const now = useMinute();
-  // Shared like the model (one-home-model-per-change): every consumer of one surface arranges the same model once.
-  const deps = [model, view, paseo, c, within, within === "any" ? 0 : now];
-  const shared = useMemo(() => arrangementFor(within)(deps, () => { const facts = (id: string) => paseo.get(id); return { facts, arranged: arrangeHome(model, view, facts, { within, now: Date.now() }) }; }), deps);
-  // A peek (the focus line's "N need you elsewhere") shows everything on one screen while the focus stays on: that
-  // screen arranges its own unfocused copy (its Active window kept), so the shared arrangement, the badge and the other
-  // surfaces keep the focus.
-  const peeked = useMemo(() => peek && focusOn(view) ? arrangeHome(model, unfocused(view), shared.facts, { within, now: Date.now() }) : null, [peek, view, model, shared, within]);
-  // `view` stays the saved one, so the line still names the focus while peeking.
-  return { arranged: peeked ?? shared.arranged, view, facts: shared.facts, within };
+  // Shared like the model (one-home-model-per-change): Home and the sidebar view arrange the same model once.
+  const deps = [model, view, paseo, c];
+  const { facts, arranged } = useMemo(() => sharedArrangement(deps, () => { const facts = (id: string) => paseo.get(id); return { facts, arranged: arrangeHome(model, view, facts) }; }), deps);
+  return { arranged, view, facts };
 }
 
 /**
@@ -169,16 +143,10 @@ function sharedOne<T>() {
   return Object.assign(get, { builds: () => builds });
 }
 export const sharedHome = sharedOne<HomeModel>();
-type Arrangement = { facts: (id: string) => PaseoWorkspaceLite | undefined; arranged: ArrangedHome };
-/**
- * One kept arrangement per Active window: surfaces on the same window share it (arranged once), and Home and the
- * sidebar view on different windows (invariant 294) never evict each other.
- */
-const sharedArrangement = new Map<ActiveWindow, ReturnType<typeof sharedOne<Arrangement>>>();
-const arrangementFor = (w: ActiveWindow) => { let one = sharedArrangement.get(w); if (!one) sharedArrangement.set(w, one = sharedOne<Arrangement>()); return one; };
+const sharedArrangement = sharedOne<{ facts: (id: string) => PaseoWorkspaceLite | undefined; arranged: ArrangedHome }>();
 /** How many times Home's model and its arrangement were built (tests/one-home-model.test.ts). */
 export const homeBuilds = () => sharedHome.builds();
-export const arrangeBuilds = () => [...sharedArrangement.values()].reduce((n, one) => n + one.builds(), 0);
+export const arrangeBuilds = () => sharedArrangement.builds();
 
 /** Rebuilds a value at most every `ms` while mounted (used for the brief pane's source ages). */
 export function useTick(ms: number): number {

@@ -4,9 +4,6 @@ import { Text } from "./text";
 import { excerpt, filterItems, type ItemField, type ItemHit, type Range } from "../shared/search";
 import { matchCount, noMatchLine, queryFor, SECTION_PLACEHOLDER, type SectionId, type SectionQuery } from "../shared/section-search";
 import { QueryField } from "./home-chrome";
-import { LayoutNotice } from "./layout-notice";
-import { usePhysicalQuery } from "./layout-capture";
-import { layoutHint } from "../shared/layout-swap.mjs";
 import { RichText } from "./rich-text";
 import { focusSoon, IconButton, text, type Theme } from "./kit";
 
@@ -42,15 +39,13 @@ export function useSectionSearch<T>(workspaceId: string, section: SectionId, { t
   const placeholder = SECTION_PLACEHOLDER[section];
   const buttonId = `follow-section-search-${section}`;
   const close = () => { setState(null); focusSoon(buttonId); };
-  const [physical, onLayoutQuery] = usePhysicalQuery(query ?? "");
-  const results = query === null || remote !== undefined ? null : filterItems(items, fields, query, physical);
-  const hint = results ? layoutHint(results.map(r => r.hit)) : null;
+  const results = query === null || remote !== undefined ? null : filterItems(items, fields, query);
   const hits = results ? new Map(results.map(r => [r.item, r.hit])) : null;
-  const header = query === null ? undefined : <View style={{ flex: 1, minWidth: 0, marginVertical: -4 }}><View style={{ flexDirection: "row", alignItems: "center", gap: compact ? 4 : 6 }}>
-    <QueryField theme={theme} onLayoutQuery={onLayoutQuery} value={query} onChange={q => setState({ workspaceId, query: q })} placeholder={placeholder} icon="Search" dense={compact}
+  const header = query === null ? undefined : <View style={{ flex: 1, minWidth: 0, flexDirection: "row", alignItems: "center", gap: compact ? 4 : 6, marginVertical: -4 }}>
+    <QueryField theme={theme} value={query} onChange={q => setState({ workspaceId, query: q })} placeholder={placeholder} icon="Search" dense={compact}
       inputRef={inputRef} slashHint={false} autoFocus onEscape={close} count={results ? matchCount(results.length, items.length) : remote && query?.trim() ? matchCount(remote.matches, remote.total) : ""} />
     <IconButton icon="X" label={`Close ${placeholder.toLowerCase()}`} onPress={close} theme={theme} compact={compact} />
-  </View><LayoutNotice theme={theme} query={hint} dense={compact} /></View>;
+  </View>;
   const button = query === null ? <IconButton nativeID={buttonId} icon="Search" label={placeholder} tooltip onPress={() => setState({ workspaceId, query: "" })} theme={theme} compact={compact} /> : null;
   return { query, hits, header, button };
 }

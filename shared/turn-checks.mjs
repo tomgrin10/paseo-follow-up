@@ -7,7 +7,7 @@
  * Plain JS that imports only ./agent-text.mjs, so scripts/build.mjs can inline it into the hook (types:
  * turn-checks.d.mts). Internal helpers carry a `tc` prefix so the inlined copy can't collide with the file it lands in.
  */
-import { dueHeader, named, nudgeReason, stillOpenLine, stopReason, syncBookkeeping, syncCall, turnEndPrefix } from "./agent-text.mjs";
+import { dueHeader, named, nudgeReason, stopReason, syncBookkeeping, syncCall, turnEndPrefix } from "./agent-text.mjs";
 
 const tcRecord = v => typeof v === "object" && v !== null && !Array.isArray(v);
 const tcAsks = v => tcRecord(v) && typeof v.question === "string" && v.question.trim().length > 0 && Array.isArray(v.options) && v.options.length > 0;
@@ -16,11 +16,6 @@ const tcAsks = v => tcRecord(v) && typeof v.question === "string" && v.question.
  * or `{questions: [{question, options[]}, …]}`, told by shape, never by tool name. A bare `question` with no choices is
  * a lookup (a docs or code search), not an ask.
  */
-/**
- * A tool that only reads or loads tool schemas: calling it changes nothing, so it doesn't make a turn "changed"
- * (sync-only-after-a-changing-turn). A closed list: any other tool, Codex's code-mode exec included, counts as a change.
- */
-export const READ_ONLY_TOOL = /^(ToolSearch|Read|Grep|Glob|LS|WebFetch|WebSearch|view_image)$/;
 export function isAskInput(input) {
   if (tcAsks(input)) return true;
   return tcRecord(input) && Array.isArray(input.questions) && input.questions.length > 0 && input.questions.every(tcAsks);
@@ -72,8 +67,6 @@ export function pickNudges(entries, receipt, now) {
  *   the developer through another tool. The same for every provider: the provider never decides it. The event trigger
  *   costs the agent a whole turn, so there it also needs a turn the developer started (`developerTurn`).
  * - due: the tracked agent's due tasks (pickNudges).
- * - stillOpen: questions the agent's card links that are still open after the developer wrote free text this turn
- *   (invariant 280); only for the agent that owns the card (a main or root agent), and the line names them.
  */
 /**
  * The paths `git status --porcelain=v2 --branch` names (changed, renamed, unmerged, untracked), so a fingerprint can
@@ -134,8 +127,7 @@ export function turnEndDecision(f) {
   const nudge = f.role !== "contributor" && f.role !== "recovery" && f.root && f.nudgeOn && !f.needsYouCalled && !f.askedElsewhere && !f.bookkeeping
     && (f.trigger === "hook" || f.developerTurn === true);
   const picked = tracked && f.due?.length ? pickNudges(f.due, f.receipt ?? {}, f.now) : { lines: [], receipt: null };
-  const stillOpen = f.role !== "contributor" && f.role !== "recovery" && (f.role === "main" || f.root) && Array.isArray(f.stillOpen) ? f.stillOpen : [];
-  return { sync, nudge, due: picked.lines, receipt: picked.lines.length ? picked.receipt : null, stillOpen, any: sync || nudge || picked.lines.length > 0 || stillOpen.length > 0 };
+  return { sync, nudge, due: picked.lines, receipt: picked.lines.length ? picked.receipt : null, any: sync || nudge || picked.lines.length > 0 };
 }
 
 /** The due tasks' block, named for the agent's tools. */
@@ -147,7 +139,6 @@ export function turnEndMessage(d, native = true) {
     d.due.length ? dueBlock(d.due, native) : null,
     d.sync ? `${stopReason} ${syncBookkeeping} ${named(syncCall, native)}` : null,
     d.nudge ? named(nudgeReason, native) : null,
-    d.stillOpen?.length ? named(stillOpenLine(d.stillOpen), native) : null,
   ].filter(Boolean);
   return `${turnEndPrefix} your turn ended with this still open. Handle it, then stop without repeating your reply.\n\n${parts.join("\n\n")}`;
 }

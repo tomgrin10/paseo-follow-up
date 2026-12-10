@@ -5,9 +5,7 @@
 import { z } from "zod";
 import type { HomeModel, Workstream } from "./home";
 import type { InboxRow } from "./inbox";
-import { workspaceNeeds, type NeedItem } from "./attention";
-import type { ListWorkspace as Workspace } from "./list";
-import { repairBriefPrs } from "./brief";
+import type { NeedItem } from "./attention";
 
 export type CardKind = "permission" | "question" | "item" | "brief" | "finished" | "answer";
 /**
@@ -21,18 +19,8 @@ export type DeckCard = { key: string; kind: CardKind; s: Workstream; questionId?
 type Source = {
   model: Pick<HomeModel, "groups">;
   rows: readonly Pick<InboxRow, "agentId" | "needs" | "brief">[];
-  /** The workspace's Needs-you items in block order (stopped questions first): `eligibleNeeds` (`needsSource`). */
+  /** The workspace's Needs-you items in block order (stopped questions first), from `needsYou`. */
   items: (workspaceId: string) => readonly NeedItem[];
-  /**
-   * Every open item of the workspace, put off or not (`needsYou`): a brief that links one of its questions is answered
-   * through that question, never as a card of its own, so a question one Later put off is never dealt through another
-   * row's brief (invariant 300). Absent: `items`.
-   */
-  open?: (workspaceId: string) => readonly NeedItem[];
-  /** The workspace's main agent: only its row (or the workspace's own) deals the workspace's items. Absent: every row. */
-  mainAgent?: (workspaceId: string) => string | null;
-  /** The questions another root agent's row carries (`carriedQuestions`): that row deals them, the workspace's doesn't. */
-  carried?: (workspaceId: string, agentId: string) => readonly NeedItem[];
   /** The workspace's unread answers to the developer's questions, newest first: one card each, last in the workstream. */
   answers?: (workspaceId: string) => readonly { id: string; ask?: string }[];
 };
@@ -43,70 +31,31 @@ export const ANSWER_TIER = 3 as const;
 
 /**
  * The deck, in Home's Needs-you order: the order the developer already sees in the list (blocking asks first, then
- * decisions, then finished turns; inside a tier the chosen sort, AI priority included). One card per Needs-you row, so
- * Catch up counts what Needs you counts (one-ask-reads-the-same-everywhere): the row's lead ask, in the workspace
- * block's order (a pending permission, the agent's own ask unless it points at a question, each open question, every
- * other item). When it is handled the row's next ask is its card (`sync` adds it after the row's last card). The
- * fresh-install backlog (rows whose only ask is the backlog Send) is one card, its first workspace's, as it is one line.
- * `model` is the arranged model (Display's filters applied), the one `useHomeCounts` counts.
+ * decisions, then finished turns; inside a tier the chosen sort, AI priority included). Inside a workstream: a pending
+ * permission, then each open question, then every other item, then the agent's own ask when nothing above speaks for it.
  */
-export function deckCards(source: Source): DeckCard[] {
+export function deckCards({ model, rows, items, answers }: Source): DeckCard[] {
+  const needs = model.groups.find(g => g.id === "needs")?.items ?? [];
   const out: DeckCard[] = [];
-  let backlog = false;
-  for (const s of source.model.groups.find(g => g.id === "needs")?.items ?? []) {
-    if (s.backlog) { if (backlog) continue; backlog = true; }
-    const [lead] = rowCards(s, source);
-    if (lead) out.push(lead);
-  }
-  return out;
-}
-
-/** Every card one Needs-you row holds, its lead first (the workspace block's order). */
-export function rowCards(s: Workstream, { rows, items, answers, open, mainAgent, carried }: Source): DeckCard[] {
-  const out: DeckCard[] = [];
-  {
+  for (const s of needs) {
     const row = s.agentId ? rows.find(r => r.agentId === s.agentId) ?? null : null;
     const reasons = row?.needs?.reasons.map(r => r.reason) ?? [];
     const before = out.length;
     if (reasons.includes("permission")) out.push({ key: `${s.key}|permission`, kind: "permission", s });
-    // one-eligibility-for-needs-you (invariant 300): the workspace's items go with the row that carries them on Home,
-    // its own or its main agent's; another root agent's row deals only its own ask.
-    const owns = !!s.workspaceId && (s.key.startsWith("ws:") || !mainAgent || s.agentId === mainAgent(s.workspaceId));
-    const asks = owns ? items(s.workspaceId!) : s.workspaceId && s.agentId && carried ? carried(s.workspaceId, s.agentId) : [];
-    const linkable = s.workspaceId ? (open ?? items)(s.workspaceId) : [];
-    const brief = row?.brief as { kind?: string; source?: string; ask?: string; questionIds?: string[] } | null | undefined;
-    const pointsAtQuestion = !!brief?.questionIds?.some(id => linkable.some(i => i.kind === "question" && i.questionId === id));
-    // Follow-up's own PR-event brief folds into the Send row that holds its repair (shared/needs-block.ts): no card of its own.
-    const repair = brief ? repairBriefPrs(brief as never) : null;
-    const folded = !!repair && asks.some(i => i.kind === "send" && (i.prKeys ?? []).some(repair));
-    if (brief && !pointsAtQuestion && !folded && BRIEF_CARD_KINDS.includes(brief.kind ?? "")) out.push({ key: `${s.key}|brief`, kind: "brief", s });
+    const asks = s.workspaceId ? items(s.workspaceId) : [];
     for (const item of asks) {
       if (item.kind === "question") out.push({ key: `${s.key}|${item.questionId}`, kind: "question", s, questionId: item.questionId, item });
       else out.push({ key: `${s.key}|${item.key}`, kind: "item", s, item });
     }
+    const brief = row?.brief as { kind?: string; questionIds?: string[] } | null | undefined;
+    const pointsAtQuestion = !!brief?.questionIds?.length && out.slice(before).some(c => c.kind === "question");
+    if (brief && !pointsAtQuestion && BRIEF_CARD_KINDS.includes(brief.kind ?? "")) out.push({ key: `${s.key}|brief`, kind: "brief", s });
     // An answer to read: the lowest tier (Q172 C=a), after everything else the workstream asks.
     const read = s.workspaceId && answers ? answers(s.workspaceId) : [];
     if (out.length === before && s.tier !== ANSWER_TIER) out.push({ key: `${s.key}|finished`, kind: "finished", s });
     for (const a of read) out.push({ key: `${s.key}|${a.id}`, kind: "answer", s, requestId: a.id, ...(a.ask ? { ask: a.ask } : {}) });
   }
   return out;
-}
-
-/**
- * The deck's inputs from the workspaces and inbox rows a surface holds, so the client's deck, Home's count and the
- * worker's `catch_up_deck` read one eligibility (invariant 300).
- */
-export function needsSource(rows: readonly InboxRow[], workspace: (id: string) => Workspace | undefined, now = Date.now(), answers?: Source["answers"]): Omit<Source, "model"> {
-  const memo = new Map<string, ReturnType<typeof workspaceNeeds>>();
-  const needsOf = (id: string) => { const w = workspace(id); if (!w) return null; let e = memo.get(id); if (!e) memo.set(id, e = workspaceNeeds(w, rows, now)); return e; };
-  return {
-    rows,
-    items: id => needsOf(id)?.items ?? [],
-    carried: (id, agentId) => needsOf(id)?.carried.get(agentId) ?? [],
-    open: id => needsOf(id)?.all ?? [],
-    mainAgent: id => workspace(id)?.mainAgentId ?? null,
-    ...(answers ? { answers } : {}),
-  };
 }
 
 /** The workstream a card key belongs to (`agent:<id>` or `ws:<id>`): cards of one workstream move together. */
@@ -120,7 +69,9 @@ export type SessionStats = { done: number; skipped: number; later: number; gone:
  * A Catch up session. `order` is every card key seen this session (done ones stay, so Back works); `pos` is the card
  * on screen, `order.length` once nothing is left. `parked` maps a workstream waiting for More context to its request.
  */
-export type Session = { order: string[]; pos: number; outcomes: Record<string, Outcome>; parked: Record<string, string>; lapped?: boolean };
+export type Session = { order: string[]; pos: number; outcomes: Record<string, Outcome>; parked: Record<string, string>; lapped?: boolean;
+  /** Skip workspace jumped from `to` and landed on `from` (undefined: the finished screen): Back from there returns to `to`. */
+  back?: { to: string; from: string | undefined } };
 
 export const startSession = (cards: readonly Pick<DeckCard, "key">[]): Session => ({ order: cards.map(c => c.key), pos: 0, outcomes: {}, parked: {} });
 
@@ -141,9 +92,37 @@ export function advance(s: Session, from: number): Pick<Session, "pos" | "lapped
 }
 export const nextPos = (s: Session, from: number): number => advance(s, from).pos;
 
-/** Back: the card before, whatever happened to it (done cards show what was sent; a parked one shows it is asking). */
+/**
+ * Back: the card before, whatever happened to it (done cards show what was sent; a parked one shows it is asking).
+ * Right after Skip workspace, Back returns to the card it was pressed on, not the last card of the skipped workspace.
+ */
 export function prevPos(s: Session): number {
+  if (s.back && s.order[s.pos] === s.back.from) { const i = s.order.indexOf(s.back.to); if (i >= 0) return i; }
   return Math.max(0, Math.min(s.pos, s.order.length) - 1);
+}
+
+/** The cards of the on-screen card's workspace still to act on, the current one included: Skip workspace shows only above one. */
+export function openInWorkspace(s: Session, key = s.order[s.pos]): string[] {
+  if (key === undefined) return [];
+  const g = groupOf(key);
+  return s.order.filter(k => groupOf(k) === g && open(s, k));
+}
+
+/**
+ * Skip workspace: every card of this workspace still to act on is skipped at once (each counts as one skipped card) and
+ * the deck moves to the next workspace. They come back on the second pass like any skipped card; on the second pass
+ * itself it moves past the rest of them.
+ */
+export function skipWorkspace(s: Session): Session {
+  const key = s.order[s.pos];
+  if (key === undefined) return s;
+  const g = groupOf(key);
+  const outcomes = { ...s.outcomes };
+  for (const k of openInWorkspace(s)) outcomes[k] = "skipped";
+  const next: Session = { ...s, outcomes };
+  let at = advance(next, s.pos);
+  while (at.pos < s.order.length && groupOf(s.order[at.pos]) === g) at = advance({ ...next, lapped: at.lapped }, at.pos);
+  return { ...next, ...at, back: { to: key, from: s.order[at.pos] } };
 }
 
 /** Phone drag: which way a touch is going, decided once it has moved this far, so a vertical scroll stays a scroll. */
@@ -154,23 +133,23 @@ export function swipeLock(dx: number, dy: number): "x" | "y" | null {
 }
 /**
  * A released drag: past `SWIPE_COMMIT` of the card's width, or flung faster than `SWIPE_FLING` px/ms the same way, left
- * skips the card (as J does) and right goes Back (when there is a card to go back to); anything else springs back.
- * Left used to skip the whole workspace, but since Catch up deals one card per Needs-you row (2026-12-04) a workspace
- * group holds one card, so the two were the same move (2.7.1 removed Skip workspace).
+ * skips the workspace and right goes Back (when there is a card to go back to); anything else springs back. Left is the
+ * workspace, not the card (Tom, 2.2.0-beta.4: "it makes more sense for the drag left to skip the whole workspace"); the
+ * bar's Skip stays the way to skip one card. With one card left in the workspace the two are the same.
  */
 export const SWIPE_COMMIT = 0.35;
 export const SWIPE_FLING = 0.5;
-export type SwipeOutcome = "skip" | "back" | "stay";
+export type SwipeOutcome = "skip-workspace" | "back" | "stay";
 export function swipeOutcome(g: { dx: number; vx: number; width: number; canBack: boolean }): SwipeOutcome {
   const far = Math.abs(g.dx) > SWIPE_COMMIT * g.width;
   const fling = Math.abs(g.vx) > SWIPE_FLING && Math.sign(g.vx) === Math.sign(g.dx);
   if (!far && !fling) return "stay";
-  if (g.dx < 0) return "skip";
+  if (g.dx < 0) return "skip-workspace";
   return g.canBack && g.dx > 0 ? "back" : "stay";
 }
 /** What a released drag does to the session: the screen and the tests run this one function. */
 export function applySwipe(s: Session, out: SwipeOutcome): Session {
-  return out === "skip" ? settle(s, "skipped") : out === "back" ? { ...s, pos: prevPos(s) } : s;
+  return out === "skip-workspace" ? skipWorkspace(s) : out === "back" ? { ...s, pos: prevPos(s) } : s;
 }
 
 /** Records what happened to the card on screen and moves on. */
@@ -244,7 +223,7 @@ export function statsOf(s: Session): SessionStats {
  * anywhere presets. Paseo takes Shift+? (its shortcuts dialog) and Escape (interrupt agent) when focus is outside a
  * field, which is exactly when these fire, so the sheet is S and leaving is X.
  */
-export type CatchUpAction = "pick" | "own" | "send" | "skip" | "back" | "more" | "chip" | "ask" | "note" | "later" | "chat" | "rail" | "rail-up" | "rail-down" | "keys" | "leave" | "dictate" | "dismiss" | "done" | "reply" | "task";
+export type CatchUpAction = "pick" | "own" | "send" | "skip" | "skip-workspace" | "back" | "more" | "chip" | "ask" | "note" | "later" | "chat" | "rail" | "rail-up" | "rail-down" | "keys" | "leave" | "dictate" | "dismiss" | "done" | "reply" | "task";
 /**
  * a-move-bar-action-opens-in-view: where each move-bar action opens what it opens, so its result is where the eye
  * already is and never appended below the fold. `sheet`: drawn in the phone's dock, above the bar, kept above the
@@ -270,12 +249,13 @@ export const CATCH_UP_KEYS: readonly { key: string; what: string; action: CatchU
   { key: "W", what: "Write your own answer", action: "own", combos: ["W"] },
   { key: "⌘↵", what: "Send", action: "send", combos: ["Cmd+Enter", "Ctrl+Enter"] },
   { key: "J / →", what: "Skip this card (it comes back after the rest)", action: "skip", combos: ["J", "ArrowRight"] },
+  { key: "⇧J", what: "Skip workspace (all its cards come back after the rest)", action: "skip-workspace", combos: ["Shift+J"] },
   { key: "K / ←", what: "Back", action: "back", combos: ["K", "ArrowLeft"] },
   { key: "M", what: "More context", action: "more", combos: ["M"] },
   { key: "1–4", what: "Pick a More context ask", action: "chip", combos: ["Digit"], when: "more" },
   { key: "⌘↵", what: "Ask the agent", action: "ask", combos: ["Cmd+Enter", "Ctrl+Enter"], when: "more" },
   { key: "N", what: "Add a note", action: "note", combos: ["N"] },
-  // D alone picks option D, so Dismiss takes Shift.
+  // D alone picks option D, so Dismiss takes Shift, as Skip workspace does beside J.
   { key: "⇧D", what: "Remove it (the agent isn't messaged)", action: "dismiss", combos: ["Shift+D"] },
   { key: "V", what: "Dictate your answer, and stop", action: "dictate", combos: ["V"], needs: "dictation" },
   { key: "L", what: "Later", action: "later", combos: ["L"] },
@@ -283,8 +263,8 @@ export const CATCH_UP_KEYS: readonly { key: string; what: string; action: CatchU
   { key: "R", what: "Go to the queue, and back", action: "rail", combos: ["R"] },
   { key: "↑ / ↓", what: "Move in the queue (Enter opens)", action: "rail-up", combos: ["ArrowUp", "ArrowDown"], when: "rail" },
   { key: "S", what: "Show the keys", action: "keys", combos: ["S"] },
-  // An answer to one of your questions (Your questions) has no options, so D, W and T are its own: Read, Reply, Task.
-  { key: "D", what: "Read: takes the answer off the list", action: "done", combos: ["D"], when: "answer" },
+  // An answer to one of your questions (Your questions) has no options, so D, W and T are its own: Done, Reply, Task.
+  { key: "D", what: "Done: the answer is read", action: "done", combos: ["D"], when: "answer" },
   { key: "W", what: "Reply with a follow-up question", action: "reply", combos: ["W"], when: "answer" },
   { key: "T", what: "Make a task of it", action: "task", combos: ["T"], when: "answer" },
   { key: "X", what: "Leave Catch up", action: "leave", combos: ["X"] },
@@ -309,6 +289,7 @@ export function catchUpKey(e: KeyPress, at: { typing: boolean; inMore: boolean; 
   if (e.key === "ArrowRight") return { action: "skip" };
   if (e.key === "ArrowLeft") return { action: "back" };
   if (at.moreOpen && /^[1-4]$/.test(e.key)) return { action: "chip", arg: e.key };
+  if (e.shift && e.key.toLowerCase() === "j") return { action: "skip-workspace" };
   if (e.shift && e.key.toLowerCase() === "d") return { action: "dismiss" };
   if (e.shift || e.key.length !== 1) return null;
   const k = e.key.toLowerCase();
@@ -326,8 +307,8 @@ const asks = (n: number) => `${n} ${n === 1 ? "ask" : "asks"}`;
 export const MODE = {
   name: "Catch up",
   /**
-   * The number is its cards, one per Needs-you row, so it is Needs you's count right above it on a phone (invariant 249;
-   * "Catch up · 28 asks" under "11 Needs you" read as a contradiction, as "Catch up · 6" under "4 Needs you" did, P2-7).
+   * The number is asks (cards), which differs from Needs you's count of workspaces right above it on a phone (P2-7:
+   * "Catch up · 6" under "4 Needs you" read as a contradiction), so the button names what it counts.
    */
   button: (n: number) => `Catch up · ${asks(n)}`,
   /** The button's accessible name and tooltip. */
@@ -337,12 +318,6 @@ export const MODE = {
    * counts asks, so a count on the button beside it read as a mismatch ("Catch up · 6 asks"); it says what it does.
    */
   buttonPlain: "Catch up",
-  /**
-   * Today's message's button: the deck is one card per Needs-you row, so it counts rows, never asks ("Catch up · 2
-   * asks" over two Needs-you workspaces miscounted what it covers).
-   */
-  buttonNeeds: (n: number) => `Catch up on ${n} that ${n === 1 ? "needs" : "need"} you`,
-  buttonNeedsLabel: (n: number) => `Catch up on ${n} that ${n === 1 ? "needs" : "need"} you, one at a time`,
   buttonPlainLabel: "Catch up on what needs you, one at a time",
   /** The quiet key hint in Catch up's head on desktop (P3-17): one key, S, that lists the rest. */
   keysHint: (finished: boolean) => finished ? "S keys · X leave" : "S keys",

@@ -54,11 +54,11 @@ const row = (patch: Partial<InboxRow> = {}): InboxRow => ({ agentId: "main-agent
 /** Every count a surface draws for one workspace: the panel's block and pill (needsYou), the header dot (activeNeeds), Home and the sidebar (homeCounts). */
 const counts = (w: Workspace) => ({ needs: needsYou(w, clock).length, dot: activeNeeds(w).length, home: homeCounts(buildHome({ rows: [row()], tracked: [w], paseo: [], now: clock })).needs, open: w.questions.filter(isOpen).length });
 /** The server's copy after the same answer: developerAnswer is what follow.answer-question records. */
-const recorded = (action: "send") => { const w = structuredClone(ws()); developerAnswer(w, "Q5", OTHER, typed, action, clock); return w; };
+const recorded = (action: "send" | "copy" | "chat") => { const w = structuredClone(ws()); developerAnswer(w, "Q5", OTHER, typed, action, clock); return w; };
 
 test("an answer in flight reads as answered at once, exactly as the server records it", () => {
-  for (const action of ["send"] as const) {
-    const w = withPendingAnswers(ws(), entry(), key);
+  for (const action of ["send", "copy", "chat"] as const) {
+    const w = withPendingAnswers(ws(), entry(action === "send" ? {} : { action }), key);
     const q = w.questions[0];
     const server = recorded(action).questions[0];
     assert.equal(isOpen(q), false, `${action}: not open`);
@@ -79,13 +79,16 @@ test("counts drop on every surface at once, and a failure brings them back", () 
   const w = ws(); assert.equal(withPendingAnswers(w, {}, key), w, "nothing in flight: the same object (identity caches hold)");
 });
 
-test("invariant 292: an entry kept before 2.7 by Copy or Put in chat is a draft: never drawn as answered, and dropped", () => {
-  for (const action of ["copy", "chat"]) {
-    const w = withPendingAnswers(ws(), entry({ action }), key);
-    assert.equal(w.questions[0].answer, null, `${action}: still open`);
-    assert.deepEqual(needsYou(w, clock).map(i => i.kind), ["question"], `${action}: still asks`);
-    assert.deepEqual(settledAnswers(ws(), entry({ action }), key), [key("w-acme", "Q5")], `${action}: the kept draft is dropped`);
+test("Copy and Put in chat leave the answer waiting to be sent, as invariant 20 says", () => {
+  for (const action of ["copy", "chat"] as const) {
+    const items = needsYou(withPendingAnswers(ws(), entry({ action }), key), clock);
+    assert.deepEqual(items.map(i => i.kind), ["answer"], `${action}: "Your Q5 answer isn't sent yet"`);
   }
+  // Send on that waiting answer: on its way at once.
+  const copied = recorded("copy");
+  const sending = withPendingAnswers(copied, entry(), key);
+  assert.equal(sending.questions[0].answer?.delivery.state, "sending");
+  assert.deepEqual(needsYou(sending, clock), [], "it leaves Needs you");
 });
 
 test("the brief that asked the question resolves with it, as the worker resolves it", () => {
@@ -101,8 +104,8 @@ test("a sent answer stops the row asking on the pill, Home and the sidebar, as t
   assert.equal(pillState({ row: row(), items: [], recent: null, now: clock })?.mode, "flag", "the pill asks before the answer");
   assert.equal(pillState({ row: sent, items: [], recent: null, now: clock }), null, "and is gone the moment it is sent");
   assert.equal(homeCounts(buildHome({ rows: [sent], tracked: [], paseo: [], now: clock })).needs, 0);
-  // A draft kept before 2.7 (Copy, Put in chat) sends nothing: the row keeps its flag (invariant 292).
-  for (const action of ["copy", "chat"]) assert.ok(withSettledBrief(row(), withPendingAnswers(ws(), entry({ action }), key)).needs, action);
+  // Copy and Put in chat send nothing yet: the row keeps its flag until the answer goes out.
+  for (const action of ["copy", "chat"] as const) assert.ok(withSettledBrief(row(), withPendingAnswers(ws(), entry({ action }), key)).needs, action);
 });
 
 test("a sent answer clears its agent's flag even when no brief named the question; an older one or a failure does not", () => {
@@ -116,7 +119,7 @@ test("a sent answer clears its agent's flag even when no brief named the questio
 });
 
 test("Activity reads the answer in flight too: the timeline gains the answer row, as the server's page will", () => {
-  const rows = (w: Workspace) => activity(w).filter(r => r.number === "Q5").map(r => r.key);
+  const rows = (w: Workspace) => activity(w).filter(r => r.text.startsWith("Q5")).map(r => r.key);
   assert.deepEqual(rows(ws()), ["asked:Q5"]);
   const live = withPendingAnswers(ws(), entry(), key);
   assert.deepEqual(rows(live), rows(recorded("send")), "the same rows the worker's copy will draw");
@@ -129,6 +132,7 @@ test("the server's copy settles what it has: recorded, answered or withdrawn els
   assert.deepEqual(settledAnswers(ws(), p, key), [], "still open on the server: keep it");
   assert.deepEqual(settledAnswers(recorded("send"), p, key), [key("w-acme", "Q5")], "recorded");
   assert.deepEqual(settledAnswers(ws({ questions: [{ ...question, closed: { at: new Date(clock).toISOString(), reason: "Moved on", by: null } }] }), entry({ error: "x" }), key), [key("w-acme", "Q5")], "withdrawn meanwhile: no error left to show");
+  assert.deepEqual(settledAnswers(recorded("copy"), p, key), [], "a Send over a copied answer waits until the server shows it sending");
 });
 
 // ---------- the client stores: one overlay for every surface ----------

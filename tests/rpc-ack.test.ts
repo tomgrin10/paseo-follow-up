@@ -46,8 +46,6 @@ const EXEMPT: Record<string, string> = {
   "follow.check-pr-action": "Re-checks a PR action against GitHub; read-only.",
   "follow.request-reviewers": "Requests reviewers on GitHub; with Remember on, the list is saved before the request.",
   "follow.reviewer-suggestions": "Suggestions are the repository's collaborators, from GitHub; read-only.",
-  "follow.pr-detail": "Opening a PR's pane reads its description from GitHub once per head and caches it; read-only.",
-  "follow.pr-patch": "Opening a changed file in a PR's pane reads its patch from GitHub once per head and caches it; read-only.",
   "follow.pr-workflow": "Settings → PR workflow resolves each repository's workflow (Graphite or GitHub); read-only.",
   "follow.set-pr-workflow": "Saves the setting, then re-resolves the workflow for the view it returns.",
   // Rename title with AI: the dialog shows "Suggesting a name…" and Try again, and the rename is Paseo's own title.
@@ -59,7 +57,8 @@ const EXEMPT: Record<string, string> = {
   "follow.set-project-tracking": "Checks the project against Paseo's list before saving the toggle.",
   "follow.agent-settings": "Settings → Agents reads Paseo's provider catalog (cached ten minutes); read-only.",
   "follow.set-agent-setting": "Saves the role's agent, then returns the view with Paseo's provider catalog.",
-  "follow.set-feature": "A Display-backed switch (Dispatch, Compass, the Assistant, AI priority, Summaries) is saved through the host's own settings RPC over the daemon connection, as set_display's confirm is; the host gives the worker no other write. agents.json switches reply at once.",
+  "follow.set-wait": "Saves the switch, then returns the Agents view with Paseo's provider catalog.",
+  "follow.set-outside-runs": "Saves the switch, then returns the Agents view with Paseo's provider catalog.",
   "follow.onboarding-checks": "Getting started's readiness checks run gh and ask Paseo; read-only.",
   "follow.updates": "Settings → General asks Paseo for this install's source and npm for a newer version; read-only.",
   "follow.set-updates": "Saves the update mode, then returns the view above.",
@@ -74,18 +73,14 @@ const EXEMPT: Record<string, string> = {
   "follow.release-notes": "What's new asks Paseo for this install's version and source; read-only.",
   "follow.whats-new-seen": "Marks What's new seen, then returns the view above.",
   // Report a bug (docs/report-issue.md): the sheet shows its own spinner, keeps the typed words on failure, and nothing is filed by these.
-  "follow.report-issue-place": "The Report sheet's place line reads Paseo's directory (cached) for the project; read-only, the line stays blank meanwhile.",
+  "follow.report-issue-targets": "The sheet's agent picker reads Paseo's agent directory (cached); read-only, the picker shows a spinner meanwhile.",
   "follow.report-issue-send": "Hands the developer's words to an agent through Paseo (or starts one); the sheet keeps the text and shows Not sent on a timeout.",
   "follow.report-issue-link": "Open on GitHub builds the prefilled link with the versions block, asking Paseo for the daemon's version; read-only.",
   "follow.retry-move": "2.0's Try again on the plugin-id move asks Paseo for this install's id and source to see the move failed, records the ask, then returns the view above; the move itself runs after the reply. A timeout loses nothing; one click asks again.",
   // The Overseer. Follow-up: queue the developer's question like brief answers (overseer-ask carries their words).
-  "follow.overseer-start": "Starts the Assistant agent through Paseo; its status says starting until it's up.",
-  "follow.overseer-restart": "Restarts the Assistant agent through Paseo.",
-  // Setup by conversation: each waits on the developer's own CLI or the Overseer, by design (one click, one result).
-  "follow.source-setup-start": "Starts the Assistant if needed and sends it the setup ask through Paseo, as overseer-ask does; the button spins until it's sent.",
-  "follow.source-connect": "Apply runs `claude mcp add` (up to 60 s) and replies with what it added; the card's Apply spins meanwhile.",
-  "follow.source-sign-in": "Finish sign-in hands the pasted address to the running login and waits for it to end (up to 60 s); the button spins meanwhile.",
-  "follow.overseer-ask": "Sends the developer's question to the Assistant agent through Paseo. The search box keeps the words unless it succeeds (client/home.tsx).",
+  "follow.overseer-start": "Starts the Overseer agent through Paseo; its status says starting until it's up.",
+  "follow.overseer-restart": "Restarts the Overseer agent through Paseo.",
+  "follow.overseer-ask": "Sends the developer's question to the Overseer agent through Paseo. The search box keeps the words unless it succeeds (client/home.tsx).",
 };
 
 test("rpc ack: every RPC the client calls replies within ACK_MS while Paseo, the daemon and GitHub hang", { timeout: 180_000 }, async t => {
@@ -95,9 +90,6 @@ test("rpc ack: every RPC the client calls replies within ACK_MS while Paseo, the
   t.after(() => host.close());
   await seed(host.directory);
   const { default: contribute } = await import("../index.server");
-  // A daemon call inside the reopen gap fails at once with the last connect's failure: a shared wait that gave up.
-  const { daemonGate } = await import("../server/daemon");
-  const giveUps = () => host.giveUps() + daemonGate.refused;
   const { server, handlers } = fakeServer();
   const stop = contribute(server as never) as unknown as () => Promise<void>;
   t.after(() => stop());
@@ -113,7 +105,7 @@ test("rpc ack: every RPC the client calls replies within ACK_MS while Paseo, the
   assert.ok(names.length >= 40, `found only ${names.length} client RPCs registered; the scan or the harness is broken`);
   for (const name of names) {
     const h = handlers.get(name)!;
-    const r = await timeAck(run(h, INPUT[name] ?? sample(h.input)), ACK_MS, giveUps);
+    const r = await timeAck(run(h, INPUT[name] ?? sample(h.input)), ACK_MS, host.giveUps);
     timings.push(`${name} ${r.verdict === "late" ? `>${ACK_MS} ms` : `${Math.round(r.ms)} ms${r.verdict === "tainted" ? " (a slow wait gave up meanwhile)" : ""}${r.error ? ` (${r.error.slice(0, 60)})` : ""}`}${r.runs > 1 ? `, ${r.runs} runs` : ""}`);
     if (MUST_SUCCEED.has(name) && r.verdict !== "late" && r.error) failed.push(`${name}: ${r.error}`);
     if (r.verdict === "late" && !EXEMPT[name]) late.push(name);

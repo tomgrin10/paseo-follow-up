@@ -8,7 +8,7 @@ import { useInbox } from "./inbox";
 import { AgentLines } from "./now-lines";
 import { FoldButton, PANEL_FOLDS, useFold } from "./fold";
 import { HintBubble, HintIcon, useHint } from "./hint";
-import { ReplyBox } from "./reply-box";
+import { ReplyBox } from "./home";
 import { LetListOut, RaiseSlot } from "./float-over";
 import { TurnView, useTurn } from "./turn-view";
 import { useMarkTimelineOnScreen } from "./on-screen";
@@ -19,7 +19,7 @@ import { raised, runningColor, type Colors } from "./theme";
 import type { Theme } from "./kit";
 import type { Workspace } from "../shared/model";
 import type { InboxRow } from "../shared/inbox";
-import { MAX_TURNS, NO_SAVED_TURN, turnPhase, turnSource, type Turn } from "../shared/turn";
+import { MAX_TURNS, turnSource, type Turn } from "../shared/turn";
 import { useChatBeside } from "./composers";
 import { IconButton } from "./kit";
 
@@ -30,7 +30,7 @@ const NO_INBOX = { subscribe: () => () => undefined, version: () => 0, rows: () 
 const NO_ROWS: readonly InboxRow[] = [];
 
 export const STEPS_HINT = "The agent's chat: live while it's awake, or its saved chat while it's asleep, so it isn't woken.";
-const HOME_REPLY_HINT = " Sending clears Needs you; Read & next moves on without a reply.";
+const HOME_REPLY_HINT = " Sending clears Needs you; Sign off & next moves on without a reply.";
 
 /**
  * The agent card (docs/client.md#the-workspace-view): one row per agent (client/now-lines.tsx), then the Chat section's body
@@ -150,15 +150,13 @@ function ChatHeader({ chat, theme, compact, children }: { chat: ChatState; theme
 }
 
 /** Chat's body and (when `reply`) the reply box under it. */
-function ChatBody({ chat, agentId, name, theme, compact, steps, height, reply, prs = [], onSent, empty }: {
-  chat: ChatState; agentId: string | null; name: string; theme: Theme; compact: boolean; steps: number; height?: number; reply: boolean; prs?: Workspace["prs"]; onSent?: () => void; empty?: string;
+function ChatBody({ chat, agentId, name, theme, compact, steps, reply, prs = [], onSent, empty }: {
+  chat: ChatState; agentId: string | null; name: string; theme: Theme; compact: boolean; steps: number; reply: boolean; prs?: Workspace["prs"]; onSent?: () => void; empty?: string;
 }) {
   const paseo = usePaseo();
-  // a-read-with-nothing-saved-says-so: a finished read with no saved transcript says so, never a spinner.
-  const phase = turnPhase(chat.turn);
   return <>
     <View style={{ paddingHorizontal: compact ? 14 : 12, paddingBottom: reply ? 0 : 12 }}>
-      <StepsBody key={agentId ?? ""} height={height ?? stepsHeight(steps, compact)} theme={theme} compact={compact} turn={chat.turn.turn} error={chat.turn.turn ? null : chat.turn.error} waiting={!!agentId && phase === "reading"} none={phase === "none"}
+      <StepsBody key={agentId ?? ""} height={stepsHeight(steps, compact)} theme={theme} compact={compact} turn={chat.turn.turn} error={chat.turn.turn ? null : chat.turn.error} waiting={!!agentId && !chat.turn.turn && !chat.turn.error}
         empty={empty ?? (reply ? "No messages yet. Write to the agent below, or open its chat." : "No messages yet. Open its chat to write to it.")}
         prs={prs} turns={chat.turns} onEarlier={chat.earlier} />
     </View>
@@ -171,10 +169,8 @@ function ChatBody({ chat, agentId, name, theme, compact, steps, height, reply, p
  * The Chat section on its own, for one agent, under a plain "Chat" header with the same controls: Home's pane for a
  * row with no workspace and the Overseer. Never wakes the agent.
  */
-export function RecentSteps({ agentId, name, theme, compact, steps, height, place, reply, prs = [], onSent, onHint, empty, openAgent }: {
+export function RecentSteps({ agentId, name, theme, compact, steps, place, reply, prs = [], onSent, onHint, empty, openAgent }: {
   agentId: string | null; name: string; theme: Theme; compact: boolean; steps: number; place: ViewPlace; reply: boolean;
-  /** The steps' height, when the owner sizes it (the Overview's chat tile grows to the fold, invariant 343); else from `steps`. */
-  height?: number;
   prs?: Workspace["prs"]; onSent?: () => void;
   /** The ? hint opened or closed (the owner lets it draw past its edge). */
   onHint?: (open: boolean) => void;
@@ -188,7 +184,7 @@ export function RecentSteps({ agentId, name, theme, compact, steps, height, plac
     <ChatHeader chat={chat} theme={theme} compact={compact}>
       <ChatControls chat={chat} agentId={agentId} name={name} theme={theme} compact={compact} openAgent={openAgent} reply={reply} named={false} />
     </ChatHeader>
-    {chat.open && <ChatBody chat={chat} agentId={agentId} name={name} theme={theme} compact={compact} steps={steps} height={height} reply={reply} prs={prs} onSent={onSent} empty={empty} />}
+    {chat.open && <ChatBody chat={chat} agentId={agentId} name={name} theme={theme} compact={compact} steps={steps} reply={reply} prs={prs} onSent={onSent} empty={empty} />}
   </View>;
 }
 
@@ -215,10 +211,8 @@ const SPINNER_DELAY_MS = 300;
  * down. Show earlier messages at the top reads one more turn back (saved transcript or live tail, never waking), and
  * keeps what was on screen where it was.
  */
-function StepsBody({ height, theme, compact, turn, error, waiting, none = false, empty, prs, turns, onEarlier }: {
+function StepsBody({ height, theme, compact, turn, error, waiting, empty, prs, turns, onEarlier }: {
   height: number; theme: Theme; compact: boolean; turn: Turn | null; error: string | null; waiting: boolean; empty: string;
-  /** The read is done and there is no saved transcript (turnPhase `none`). */
-  none?: boolean;
   prs: Workspace["prs"]; turns: number; onEarlier: () => void;
 }) {
   const c = theme.colors;
@@ -251,7 +245,6 @@ function StepsBody({ height, theme, compact, turn, error, waiting, none = false,
   const earlier = () => { m.current.anchor = { content: m.current.content, y: m.current.y }; m.current.pinned = false; setAsked(turn); onEarlier(); };
   const note = (text: string) => <View style={{ height, justifyContent: "center" }}><Text style={{ color: c.foregroundMuted, fontSize: 12, lineHeight: 17 }}>{text}</Text></View>;
   if (error) return note(`Couldn't read the steps: ${error}`);
-  if (!turn && none) return note(NO_SAVED_TURN);
   if (!turn) return <View style={{ height, justifyContent: "center", alignItems: "flex-start" }}>{spin && <Spinner color={c.foregroundMuted} size={12} label="Reading the agent's steps" />}</View>;
   if (turn.empty) return note(empty);
   const more = !!turn.older && turns < MAX_TURNS;

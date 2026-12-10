@@ -10,7 +10,6 @@
  * entries under `ISSUES` (withPendingIssues).
  */
 import { allNeeds, dismissPrint, type NeedItem } from "./attention";
-import { groupMembers, isGroupKey } from "./needs-group";
 import { DISMISS_REASON } from "./questions";
 import type { Workspace } from "./model";
 
@@ -81,9 +80,7 @@ export function withPendingRemovals<T extends W>(w: T, pending: Pending, now = D
   if (rest.length) {
     let items: NeedItem[] = [];
     try { items = allNeeds(out as unknown as Workspace, now); } catch { items = []; }
-    // A group's Remove hides each of its members (alike-asks-are-one-row).
-    const keys = new Set(rest.flatMap(k => isGroupKey(k) ? groupMembers(items, k).map(m => m.key) : [k]));
-    const add = items.filter(i => keys.has(i.key)).map(i => ({ key: i.key, print: safePrint(i, out), title: i.title.slice(0, 400), at, by: "developer" }));
+    const add = items.filter(i => rest.includes(i.key)).map(i => ({ key: i.key, print: safePrint(i, out), title: i.title.slice(0, 400), at, by: "developer" }));
     if (add.length) out = { ...out, dismissed: [...(out.dismissed ?? []).filter(d => !add.some(a => a.key === d.key)), ...add] };
   }
   return out;
@@ -98,13 +95,6 @@ export function settledRemovals(w: W, pending: Pending, now = Date.now()): strin
   const whats = entriesFor(w.id, pending);
   if (!whats.length) return [];
   let live: Set<string> | null = null;
-  // A group key settles on its members (alike-asks-are-one-row): the server dismisses them, never the group itself.
-  let members: ((key: string) => string[]) | null = null;
-  const keysOf = (what: string): string[] => {
-    if (!isGroupKey(what)) return [what];
-    if (!members) { let all: NeedItem[] = []; try { all = allNeeds(w as unknown as Workspace, now); } catch { all = []; } members = k => groupMembers(all, k).map(m => m.key); }
-    return members(what);
-  };
   const open = () => {
     if (live) return live;
     try {
@@ -122,11 +112,11 @@ export function settledRemovals(w: W, pending: Pending, now = Date.now()): strin
       if (!p.confirmed) return false;
       if (card) return !!w.shownCards?.some(c => c.id === card);
       if (q) { const found = w.questions?.find(x => x.id === q); return !found || !isDismissedQ(found); }
-      return !keysOf(what).some(k => w.dismissed?.some(d => d.key === k));
+      return !w.dismissed?.some(d => d.key === what);
     }
     if (card) return !w.shownCards?.some(c => c.id === card);
     if (q) { const found = w.questions?.find(x => x.id === q); return !found || !!found.answer || !!found.closed; }
-    return !keysOf(what).some(k => open().has(k));
+    return !open().has(what);
   }).map(([what]) => `${w.id}/${what}`);
 }
 
@@ -152,26 +142,4 @@ export function withPendingIssues<Q extends { needs: readonly { key: string }[] 
 /** The worker's queue settled these: a removed row is gone from it, a confirmed Undo's row is back. */
 export function settledIssues(queue: { needs: readonly { key: string }[] }, pending: Pending): string[] {
   return entriesFor(ISSUES, pending).filter(([key, p]) => p.restore ? !!p.confirmed && queue.needs.some(n => n.key === key) : !queue.needs.some(n => n.key === key)).map(([key]) => `${ISSUES}/${key}`);
-}
-
-// ---------- Other plugins' Home-level rows (shared/alerts.ts) ----------
-
-/** The store's id for other plugins' Home-level rows (follow.dismiss `alert`, by `<source>/<key>`). */
-export const ALERTS = "~alerts";
-type Keyed = { source: string; key: string };
-const alertRef = (a: Keyed) => `${a.source}/${a.key}`;
-/** The Home-level rows as the developer's removals make them; the same array when nothing applies. */
-export function withPendingAlerts<A extends Keyed>(alerts: readonly A[], pending: Pending): readonly A[] {
-  const all = entriesFor(ALERTS, pending);
-  if (!all.length) return alerts;
-  let out = alerts as A[];
-  for (const [id, p] of all) if (p.restore?.need) out = putBack(out, p.restore.need as unknown as A, p.restore.index, x => alertRef(x) === id);
-  const gone = new Set(all.filter(([, p]) => !p.restore).map(([id]) => id));
-  if (gone.size && out.some(a => gone.has(alertRef(a)))) out = out.filter(a => !gone.has(alertRef(a)));
-  return out;
-}
-/** The worker's list settled these: a removed row is gone from it, a confirmed Undo's row is back. */
-export function settledAlerts(alerts: readonly Keyed[], pending: Pending): string[] {
-  const has = (id: string) => alerts.some(a => alertRef(a) === id);
-  return entriesFor(ALERTS, pending).filter(([id, p]) => p.restore ? !!p.confirmed && has(id) : !has(id)).map(([id]) => `${ALERTS}/${id}`);
 }

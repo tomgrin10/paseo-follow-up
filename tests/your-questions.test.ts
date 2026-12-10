@@ -203,8 +203,8 @@ test("new ids are short (ctx- and 8 hex) and unique in the file; an old long id 
   assert.equal(capturedAnswer(items, "ctx-3f9a2b1c"), null, "a short id never matches inside an older long one");
 });
 
-// Updates (invariant 281, was Q172 C=a): an unread answer is an update; a question asking is the row's line, never Needs you.
-test("an unread answer is a quiet Updates row, never Needs you or Catch up's deck; asking only changes its line", async () => {
+// Needs you (Q172 C=a): an unread answer is the lowest tier; a question asking is the row's line, never Needs you.
+test("an unread answer puts a quiet row in Needs you at the lowest tier; asking only changes its line", async () => {
   const { buildHome } = await import("../shared/home");
   const { deckCards, ANSWER_TIER } = await import("../shared/catch-up");
   const { workspace } = await import("./fixtures");
@@ -216,24 +216,20 @@ test("an unread answer is a quiet Updates row, never Needs you or Catch up's dec
     deliveredAt: null, by: "developer", via: "field", parentId: null, readAt: null, done: null, task: null, ...over });
   const questions = [q("ctx-1", "w-a", "answered"), q("ctx-2", "w-b", "asking"), q("ctx-3", "w-a", "answered", { readAt: "2026-11-26T09:40:00.000Z" })];
   const model = buildHome({ rows: [], tracked: [a, b], paseo: [], now, questions });
-  assert.equal(model.groups.find(g => g.id === "needs"), undefined, "an answer asks nothing");
-  const needs = model.groups.find(g => g.id === "updates")!.items;
+  const needs = model.groups.find(g => g.id === "needs")!.items;
   assert.equal(needs.length, 1);
   assert.equal(needs[0].workspaceId, "w-a");
   assert.equal(needs[0].tier, ANSWER_TIER);
   assert.equal(needs[0].word, "Answer");
-  assert.equal(needs[0].line, "Because.");
-  const noAnswerText = buildHome({ rows: [], tracked: [a, b], paseo: [], now, questions: [q("ctx-4", "w-a", "chat", { answer: null })] });
-  assert.equal(noAnswerText.groups.find(g => g.id === "updates")!.items[0].line, "Question ctx-4?");
+  assert.equal(needs[0].line, "Question ctx-1?");
   const asking = model.byKey.get("ws:w-b")!;
   assert.notEqual(asking.group, "needs", "asking is never Needs you");
   assert.equal(asking.line, "Asking · Question ctx-2?");
   const cards = deckCards({ model, rows: [], items: () => [], answers: id => id === "w-a" ? [{ id: "ctx-1" }] : [] });
-  assert.deepEqual(cards, [], "Catch up deals asks; the answer is read from Updates");
-  assert.deepEqual(needs[0].chips, { target: { kind: "answer", requestId: "ctx-1" }, chips: [{ kind: "signoff" }] }, "its one move: Read");
-  // Read: the row leaves Updates.
+  assert.deepEqual(cards.map(c => [c.kind, c.requestId]), [["answer", "ctx-1"]], "one answer card, no 'finished' card beside it");
+  // Read: the row leaves Needs you.
   const read = buildHome({ rows: [], tracked: [a, b], paseo: [], now, questions: questions.map(x => ({ ...x, readAt: x.readAt ?? "2026-11-26T09:50:00.000Z" })) });
-  assert.equal(read.groups.find(g => g.id === "updates"), undefined);
+  assert.equal(read.groups.find(g => g.id === "needs"), undefined);
 });
 
 test("questionSource says where a question came from, for its history row", async () => {

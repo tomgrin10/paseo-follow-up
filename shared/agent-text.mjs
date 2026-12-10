@@ -1,4 +1,3 @@
-import { featureToolsOff } from "./features.mjs";
 /**
  * Everything Follow-up says to an agent, in one place (one-place-for-agent-text): the workspace instructions, the role
  * texts, Wait's guidance, the turn-end and nudge wording. Plain JS with no imports, so the agent hook and the stdio
@@ -42,18 +41,6 @@ export function runLineChange(run, said) {
 /** The rest of the turn-end message's sync line, after stopReason. */
 export const syncBookkeeping = "This is metadata bookkeeping only; do not start queued repairs or recovery.";
 /** What the sync reminder asks, when the workspace instructions are already in the agent's context. */
-/**
- * Invariant 280: the turn-end line when a question the agent's card links is still open after the developer wrote free
- * text in that turn. Only the agent can tell whether the words answered it; record_answer records it on the server.
- */
-export const stillOpenLine = ids => {
-  const qs = ids.filter(id => id !== "card");
-  const list = qs.length > 1 ? `${qs.slice(0, -1).join(", ")} and ${qs.at(-1)}` : qs[0];
-  return [
-    qs.length ? `${list} ${qs.length > 1 ? "are" : "is"} still open: if their message answered ${qs.length > 1 ? "them" : "it"}, call record_answer.` : null,
-    ids.includes("card") ? "Your card is still open: if their message answered it, call record_answer with id \"card\"." : null,
-  ].filter(Boolean).join(" ");
-};
 export const syncCall = "Call sync_workspace with a short summary; pass milestone when the milestone you're on changed.";
 /**
  * One Follow-up message can carry several parts (shared/queue.ts ENVELOPE_SEPARATOR, PART_HEADERS): an answer and the
@@ -65,29 +52,17 @@ export const ENVELOPE_GUIDANCE = "One Follow-up message can carry several parts,
  * that never name one (review-comment-wording-follows-the-setting).
  */
 export const FIX_ONLY_LINE = "push the fix only and leave every GitHub comment and thread to people";
-/** FIX_ONLY_LINE for a GitLab workspace (PR-workflow mode "gitlab"). */
-export const FIX_ONLY_LINE_GITLAB = "push the fix only and leave every GitLab comment and discussion to people";
-/**
- * PR-workflow mode "gitlab" (a workspace whose repository is a GitLab project; agent-facing only): the glab commands
- * that stand in for gh's, so a GitLab agent is never told to run gh. `submit`, `restack` and `threads` per mode.
- */
-const GITLAB_SUBMIT = "push the branch (glab mr create --fill --yes for a new merge request, glab mr update --ready when it leaves draft)";
-const GITHUB_SUBMIT = "push the branch (gh pr create for a new PR, gh pr ready when it leaves draft)";
-const fixOnly = mode => mode === "gitlab" ? FIX_ONLY_LINE_GITLAB : FIX_ONLY_LINE;
 export function batchParagraph(workflow) {
   const mode = workflow?.mode ?? "graphite";
   const fix = workflow === undefined || workflow === null ? "/fix-pr" : workflow.reviewFix ?? null;
   const comments = workflow?.reviewComments ?? "reply";
   const steps = "Follow-up batches contain a batch ID and task list. Read workspace_status and refresh live conditions before acting; skip resolved tasks. Process dependent PRs bottom to top, one PR fully before the next.";
-  const submit = mode === "graphite" ? "submit through Graphite with --publish" : mode === "gitlab" ? GITLAB_SUBMIT : GITHUB_SUBMIT;
-  const restack = mode === "graphite" ? "Follow the repository's safe reparent procedure for merged parents"
-    : mode === "gitlab" ? "Keep stacked merge requests as a chain of target branches: restack with git rebase --update-refs and push with --force-with-lease, and when a parent merges retarget its child with glab mr update --target-branch if GitLab didn't already"
-    : "Keep stacked PRs as a chain of base branches: restack with git rebase --update-refs and push with --force-with-lease, and when a parent merges retarget its child with gh pr edit --base if GitHub didn't already";
+  const submit = mode === "graphite" ? "submit through Graphite with --publish" : "push the branch (gh pr create for a new PR, gh pr ready when it leaves draft)";
+  const restack = mode === "graphite" ? "Follow the repository's safe reparent procedure for merged parents" : "Keep stacked PRs as a chain of base branches: restack with git rebase --update-refs and push with --force-with-lease, and when a parent merges retarget its child with gh pr edit --base if GitHub didn't already";
   // Off: Follow-up sends no review-comment repairs, so the paragraph says nothing of review comments.
   if (comments === "off") return `${steps} Validate each change, ${submit}. ${restack} and preserve uncommitted work.`;
-  const threads = mode === "gitlab" ? "read the merge request's unresolved discussions with glab api (projects/:id/merge_requests/:iid/discussions)" : comments === "fix" ? "read the PR's open threads with gh" : "read the PR's unresolved threads with gh";
-  const review = fix ? `Use the repository's ${fix} workflow, validate feedback, verify changes,` : `For review comments, ${threads}, validate the feedback, fix it and verify the change,`;
-  if (comments === "fix") return `${steps} ${review} then ${fixOnly(mode)}: ${submit}. ${restack} and preserve uncommitted work.`;
+  const review = fix ? `Use the repository's ${fix} workflow, validate feedback, verify changes,` : comments === "fix" ? "For review comments, read the PR's open threads with gh, validate the feedback, fix it and verify the change," : "For review comments, read the PR's unresolved threads with gh, validate the feedback, fix it and verify the change,";
+  if (comments === "fix") return `${steps} ${review} then ${FIX_ONLY_LINE}: ${submit}. ${restack} and preserve uncommitted work.`;
   const reply = fix ? "reply/resolve addressed threads" : "reply to each addressed thread and resolve it";
   return `${steps} ${review} ${submit}, and ${reply}. ${restack} and preserve uncommitted work.`;
 }
@@ -102,11 +77,6 @@ export const mergeLine = workflow => workflow?.noReview ? NO_REVIEW_MERGE : "Mer
  */
 export const checksLine = "To wait for CI after pushing, call wait_for_checks and end your turn; don't poll GitHub (gh pr checks --watch, gh run watch, sleep loops).";
 export const pollNudge = "That command polls GitHub for CI, which spends the developer's shared GitHub budget. Stop it, call wait_for_checks with the PR (no prs = every open PR of this workspace) and end your turn: Follow-up messages you once when the checks finish, from reads it already makes. A single gh pr checks to look once is fine.";
-/** checksLine and pollNudge for a GitLab workspace (mode "gitlab"): its pipelines, glab's commands. */
-export const checksLineGitlab = "To wait for CI after pushing, call wait_for_checks and end your turn; don't poll GitLab (glab ci status --live, glab ci view, sleep loops).";
-export const pollNudgeGitlab = "That command polls GitLab for CI. Stop it, call wait_for_checks with the merge request (no prs = every open one of this workspace) and end your turn: Follow-up messages you once when the pipeline finishes, from reads it already makes. A single glab ci status to look once is fine.";
-/** The checks line for this workspace's mode. */
-export const checksLineFor = workflow => workflow?.mode === "gitlab" ? checksLineGitlab : checksLine;
 /**
  * update_obligation's rules that matter only once a field is set (invariant 208, agent-text-has-one-home): said in the
  * reply of the call that sets it, never in the tool's description or the session text.
@@ -117,7 +87,7 @@ export const communicationNote = "Reply: read the thread first. Without the deve
 export function fieldNotes(input) {
   return [input?.trigger ? triggerNote : null, input?.communication ? communicationNote : null].filter(Boolean);
 }
-export const linkInstruction = "Pin what this work turns on with link_item: the spec, a doc or site it follows, an artifact you publish for the developer, the issue or thread it starts from. Not things you only mention.";
+export const linkInstruction = "Link the Linear issue, Slack thread or doc this work starts from or opens with link_item.";
 const atQuote = value => "'" + value.replaceAll("'", "'\\''") + "'";
 /**
  * The tracked workspace's instructions, for the agent's role (main or contributor), its PR workflow and its tool names.
@@ -133,26 +103,8 @@ export function workspaceText({ contributor = false, workflow, native = false, c
  */
 export const FEATURE_TOOLS = { enable_cards: "show_card", enable_chat_questions: "note_question", enable_summaries: "workspace_about" };
 export function featuresOff(values) {
-  // Plus the big features' tools (shared/features.mjs, invariant 242): one registry for the worker, the hook and the bridge.
-  return [...new Set([...Object.entries(FEATURE_TOOLS).filter(([key]) => values?.[key] === false).map(([, tool]) => tool), ...featureToolsOff(values)])];
+  return Object.entries(FEATURE_TOOLS).filter(([key]) => values?.[key] === false).map(([, tool]) => tool);
 }
-/**
- * One valid call for the tools agents get wrong most (errors-teach-with-an-example): an invalid-argument error ends
- * with it (server/mcp.mjs teach). Every other tool's example is built from its input schema. Invented values only.
- * update_obligation shows an update by id, which keeps the task's stored title (title-kept-by-id).
- */
-export const TOOL_EXAMPLES = {
-  update_obligation: { id: "T4", status: "done", evidence: "The nightly export ran clean on staging." },
-  register_pr: { repo: "acme/app", number: 42, stack: "export-fix" },
-  needs_you: { ask: "Pick the cache for the export", kind: "decision", decisions: [{ question: "Which cache?", options: [{ label: "Redis", consequence: "One more service" }, { label: "In memory", consequence: "Lost on restart" }], recommend: 0 }] },
-  show_card: { id: "matrix", title: "Browser matrix", blocks: [{ type: "table", id: "grid", columns: ["Browser", "Linux"], rows: [["Chrome", { state: "done" }]] }] },
-  ask_question: { title: "Cache for the export", question: "Which cache should the export use?", options: [{ letter: "A", label: "Redis" }, { letter: "B", label: "In memory" }], recommend: "A" },
-  acknowledge_batch: { batchId: "B7", outcome: "completed", result: "Fixed the failing lint check and pushed." },
-  sync_workspace: { summary: "Export fix in review", milestone: { now: "Shipping the export fix" } },
-  // key is optional only for the confirm (confirm=true and planId), so the example to copy is the dry run with a key.
-  pr_send_to_agent: { key: "acme/app#42" },
-};
-
 /** What a call of a tool that is off returns, so the agent stops rather than retries. */
 export const featureOffError = tool => `${tool} is turned off in Follow-up's settings. Carry on without it; don't retry.`;
 /** Whether a paragraph or sentence of agent text is about a tool that is off. */
@@ -161,24 +113,24 @@ function workspaceParagraphs({ contributor, workflow, clientEntry, bridge }) {
   // Each rule has one home (invariant 208, agent-text-has-one-home): what a tool does and how to fill its fields live in
   // its description, a field's after-the-fact rules in its reply, and only turn-level behaviour and the "when X, call Y"
   // triggers here (a host with tool search may not show a tool's description until the agent loads it).
-  const ask = "When the developer asks something to answer rather than do (an opinion, a how or why), call note_question once, just before your final reply, with their words and your answer (just the answer, not a status report).";
+  const ask = "When the developer asks something to answer rather than do (an opinion, a how or why), call note_question first with their words.";
   if (contributor) return [
-    "Keep PR tracking for this session's tracked workspace: read workspace_status now and after compaction, register each PR you submit with register_pr (also from secondary git worktrees), and before finishing a turn that changed something call sync_workspace {summary: \"<one line>\"}. The main agent retains the goal, tasks, scope and Done.",
+    "Keep PR tracking for this session's tracked workspace: read workspace_status now and after compaction, register each PR you submit with register_pr (also from secondary git worktrees), and call sync_workspace before finishing. The main agent retains the goal, tasks, scope and Done.",
     linkInstruction,
     quietInstruction,
     ask,
     `Prefer native Follow-up tools. CLI fallback: FOLLOW_UP_CLIENT_ENTRY=${atQuote(clientEntry)} node ${atQuote(bridge)} call <tool> '<json>' --compact. Do not ask the developer to maintain the sidebar.`,
   ];
   return [
-    "Maintain this tracked workspace's Follow-up sidebar as you work, unprompted: read workspace_status now and after compaction, register each PR you submit with register_pr, set the goal once with enroll_workspace (the whole job; again only when the developer changes it), and keep real follow-up tasks (update_obligation) current.",
+    "Maintain this tracked workspace's Follow-up sidebar as you work, unprompted: read workspace_status now and after compaction, register each PR you submit with register_pr, and keep the goal (enroll_workspace) and real follow-up tasks (update_obligation) current.",
     quietInstruction,
     ask,
     "Ask each decision once, with ask_question. Answers arrive as messages starting \"Follow-up answer Q<n>\" and are already recorded; Something else — \"…\" is the developer's own answer. " + ENVELOPE_GUIDANCE,
     linkInstruction,
     "What the developer should see to decide or follow along (renders, results, progress, a report) goes in show_card, not chat or a page.",
     batchParagraph(workflow) + " Post-deploy work waits for a verified serving revision that contains every dependency. Acknowledge the batch with acknowledge_batch before finishing. " + mergeLine(workflow),
-    "Before ending a turn that changed something, sync the sidebar: sync_workspace {summary: \"<one line>\"}. Call declare_done once the whole goal is verified; a finished step isn't the goal. Bookkeeping never launches recovery, starts queued repairs, merges or archives. Subagents report to the main agent.",
-    `Prefer the native follow-up MCP tools. workspace_status's summary is enough; detail=full only for full history. CLI compatibility fallback: FOLLOW_UP_CLIENT_ENTRY=${atQuote(clientEntry)} node ${atQuote(bridge)} call <tool> '<json>' --compact. Omit --compact only when an existing script needs the full response. Never ask the developer to maintain the sidebar or run this bridge.`,
+    "Before ending a turn, reconcile the sidebar with what you did and call sync_workspace with a short summary, even when nothing changed. When the whole goal is fulfilled, call declare_done. Bookkeeping never launches recovery, starts queued repairs, merges or archives. Subagents report to the main agent.",
+    `Prefer the native follow-up MCP tools. For a full historical record, use workspace_status with detail=full. CLI compatibility fallback: FOLLOW_UP_CLIENT_ENTRY=${atQuote(clientEntry)} node ${atQuote(bridge)} call <tool> '<json>' --compact. Omit --compact only when an existing script needs the full response. Never ask the developer to maintain the sidebar or run this bridge.`,
   ];
 }
 /** The old main's notice, within a day of losing the role: who took over, why, and what to do. Null otherwise. */
@@ -196,9 +148,9 @@ export function demotedNotice(demoted, now = Date.now()) {
 export const backgroundWorkInstruction = "Run a finite shell command that may take a while (tests, builds, installs, deploy checks) with native Bash run_in_background=true and keep working. When only waiting remains, end your turn and say what you're waiting for: Paseo wakes you when it finishes. Don't sleep or poll to keep the turn open. Confirm the exit code before reporting completion.";
 export const waitInstruction = "When you need a long shell command's result to finish the task (tests, builds, installs, deploy checks), run it through Wait: wait_prepare_job, then its bashCommand as the reply says, then wait_for_job until it ends, instead of ending your turn with \"waiting for a notification\". Don't rerun an already-started command just to wrap it. Confirm the exit code before reporting completion.";
 // The brief's tool: every root agent while the Needs-you inbox is on; never contributors, recovery or subagents.
-export const needsYouInstruction = "When you end a turn, call `needs_you` once, just before your final reply, with what the developer has to do next (when nothing: `needs_you {kind: \"done\", ask: \"Nothing needed. <what you finished>\"}`; ask: one line, ≤120 chars); still write your normal reply. Not while a permission prompt waits or you're still working.";
+export const needsYouInstruction = "When you end a turn, call `needs_you` once, just before your final reply, with what the developer has to do next (kind=done when nothing); still write your normal reply. Not while a permission prompt waits or you're still working.";
 /** The Overseer's role text. */
-export const overseerInstruction = "You are Follow-up's Assistant. Route the developer's asks with route_candidates and send_to_agent; ask with needs_you kind=decision when unsure; start_workspace only when the developer asked or approved, passing the keys, never your summary of an issue (the new agent reads it itself). Never merge, post to people or archive.";
+export const overseerInstruction = "You are Follow-up's Overseer. Route the developer's asks with route_candidates and send_to_agent; ask with needs_you kind=decision when unsure; start_workspace only when the developer asked or approved, passing the keys, never your summary of an issue (the new agent reads it itself). Never merge, post to people or archive.";
 /** The action tools' role text (agent parity): every root agent. */
 export const actionInstruction = "Follow-up's actions do anything the developer can click, in any tracked workspace or Settings tab: find one with find_action, run it with run_action. Read freely; act only when the developer asks (\"assign reviewers on all\": list_prs {needs_reviewers: true}, then add_reviewers with those keys, then confirm the plan), including for other agents. Never sign yourself off or answer your own brief.";
 
@@ -216,12 +168,10 @@ export function batchInstructions(workflow) {
   const merging = workflow?.noReview ? atNoReviewMerge : null;
   const comments = workflow?.reviewComments ?? "reply";
   if (mode === "graphite" && fix === "/fix-pr" && comments === "reply") return merging ? atBatchMain.replace("Leave merging and archiving to the developer.", merging) : atBatchMain;
-  const fixing = comments === "off" ? null : fix ? `using the repository's ${fix} workflow for review comments` : mode === "gitlab" ? "reading each merge request's unresolved discussions with glab api" : comments === "fix" ? "reading each PR's open review threads with gh" : "reading each PR's unresolved review threads with gh";
-  const restack = mode === "graphite" ? "the repository's safe reparent workflow"
-    : mode === "gitlab" ? "target branches kept in a chain (restack with git rebase --update-refs, push with --force-with-lease, and after a parent merges retarget its child with glab mr update --target-branch if GitLab didn't)"
-    : "base branches kept in a chain (restack with git rebase --update-refs, push with --force-with-lease, and after a parent merges retarget its child with gh pr edit --base if GitHub didn't)";
-  const submit = mode === "graphite" ? "submit with Graphite --publish" : mode === "gitlab" ? GITLAB_SUBMIT : GITHUB_SUBMIT;
-  const reply = comments === "fix" ? fixOnly(mode) : fix ? "reply/resolve addressed threads" : "reply to each addressed thread and resolve it";
+  const fixing = comments === "off" ? null : fix ? `using the repository's ${fix} workflow for review comments` : comments === "fix" ? "reading each PR's open review threads with gh" : "reading each PR's unresolved review threads with gh";
+  const restack = mode === "graphite" ? "the repository's safe reparent workflow" : "base branches kept in a chain (restack with git rebase --update-refs, push with --force-with-lease, and after a parent merges retarget its child with gh pr edit --base if GitHub didn't)";
+  const submit = mode === "graphite" ? "submit with Graphite --publish" : "push the branch (gh pr create for a new PR, gh pr ready when it leaves draft)";
+  const reply = comments === "fix" ? FIX_ONLY_LINE : fix ? "reply/resolve addressed threads" : "reply to each addressed thread and resolve it";
   return atBatchMain
     .replace("using the repository's /fix-pr and safe reparent workflow.", fixing ? `${fixing}, with ${restack}.` : `with ${restack}.`)
     .replace("Validate feedback, verify changes, submit with Graphite --publish, reply/resolve addressed threads", comments === "off" ? `Verify changes, ${submit}` : `Validate feedback, verify changes, ${submit}, ${reply}`)
@@ -230,5 +180,5 @@ export function batchInstructions(workflow) {
 
 /** The stdio bridge's MCP instructions (its initialize reply), for the session's role, the inbox, actions and the Overseer. */
 export function bridgeInstructions({ role, brief, acting, overseeing, workflow, off = [] }) {
-  return (role ? (role === "contributor" ? "Register PRs this session submits, including from secondary git worktrees. Read workspace_status and call sync_workspace after a turn that changed something. Goal, task, scope and completion changes remain with the designated main agent." : role === "recovery" ? "Recover tracking metadata from evidence, acknowledge your assigned batch, and leave completion to the main agent." : "Keep workspace follow-up updated after PR submission and scope changes. Read workspace_status after compaction. Track all post-merge work. When a decision needs the developer, ask it with ask_question (lettered options and a recommendation) and follow the question mode in its reply. " + (off.includes("show_card") ? "" : "Show evidence the developer must see with show_card, not a separate page. ") + batchInstructions(workflow)) + " Perform bookkeeping silently: no sidebar-update announcements, plugin-status commentary or final sidebar recap. Put receipts and summaries in tools. Report actual work outcomes or decisions/blockers; discuss sidebar status only when explicitly asked." : brief ? "" : "Follow-up tools are available to tracked workspace root agents and active recovery agents; contributor sessions receive PR registration and status tools.") + (brief && role !== "contributor" && role !== "recovery" ? (role ? " " : "") + needsYouInstruction : "") + (acting && role !== "contributor" && role !== "recovery" ? " " + actionInstruction : "") + (overseeing ? " " + overseerInstruction : "");
+  return (role ? (role === "contributor" ? "Register PRs this session submits, including from secondary git worktrees. Read workspace_status and call sync_workspace before finishing. Goal, task, scope and completion changes remain with the designated main agent." : role === "recovery" ? "Recover tracking metadata from evidence, acknowledge your assigned batch, and leave completion to the main agent." : "Keep workspace follow-up updated after PR submission and scope changes. Read workspace_status after compaction. Track all post-merge work. When a decision needs the developer, ask it with ask_question (lettered options and a recommendation) and follow the question mode in its reply. " + (off.includes("show_card") ? "" : "Show evidence the developer must see with show_card, not a separate page. ") + batchInstructions(workflow)) + " Perform bookkeeping silently: no sidebar-update announcements, plugin-status commentary or final sidebar recap. Put receipts and summaries in tools. Report actual work outcomes or decisions/blockers; discuss sidebar status only when explicitly asked." : brief ? "" : "Follow-up tools are available to tracked workspace root agents and active recovery agents; contributor sessions receive PR registration and status tools.") + (brief && role !== "contributor" && role !== "recovery" ? (role ? " " : "") + needsYouInstruction : "") + (acting && role !== "contributor" && role !== "recovery" ? " " + actionInstruction : "") + (overseeing ? " " + overseerInstruction : "");
 }

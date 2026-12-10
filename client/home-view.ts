@@ -2,21 +2,19 @@ import type { DispatchRecord } from "../shared/dispatch";
 import { reportInstalledVersion } from "./install-scope";
 import type { PluginClientContext } from "@getpaseo/plugin/client";
 import type { ImageUpload } from "../shared/images";
-import { withPendingReads } from "../shared/your-questions";
-import { dailyMessageRpc, dailyMessageSeenRpc, type daySignalSchema, agentTitlesRpc, contextAskRpc, contextListRpc, questionActionRpc, dispatchRecordsRpc, homeFeed, queueNeedsSchema, overseerAskRpc, overseerRestartRpc, overseerStartRpc, overseerStatusRpc, prioritiesRpc, prStatsSettingsRpc, rankNowRpc, rankStatusRpc, usageRpc } from "../shared/contracts";
+import { contextAskRpc, contextListRpc, questionActionRpc, dispatchRecordsRpc, homeFeed, queueNeedsSchema, overseerAskRpc, overseerRestartRpc, overseerStartRpc, overseerStatusRpc, prioritiesRpc, prStatsSettingsRpc, rankNowRpc, rankStatusRpc, usageRpc } from "../shared/contracts";
 import { openFeed } from "./feeds";
-import { followDisplayDoc } from "./display-store";
+import { followDisplayDoc } from "./display";
 import { sharedRead, USAGE_SHARED_MS } from "./shared-read";
 import type { RpcInput, RpcOutput } from "@getpaseo/plugin";
 import type { Priority } from "../shared/priorities";
 import { DEFAULT_SORT, isSortMode, type SortMode } from "../shared/sort";
 import { displayRpc, homeSortSync, writeDisplay } from "../shared/display";
-import { activeFilterPatch, activeWindows, DEFAULT_HOME_VIEW, parseHomeView, type ActiveWindow, type HomeView, type Surface, newestActivity } from "../shared/home-arrange";
+import { DEFAULT_HOME_VIEW, parseHomeView, type HomeView } from "../shared/home-arrange";
 import type { AgentLite } from "../shared/search";
 import { NO_USAGE, USAGE_POLL_MS, type Usage } from "../shared/usage";
 import type { z } from "zod";
 
-type DaySignal = import("zod").infer<typeof daySignalSchema>;
 export type QueueNeeds = z.infer<typeof queueNeedsSchema>;
 const NO_QUEUE: QueueNeeds = { needs: [], timeZone: "UTC", revision: "" };
 import { onVisible, whileVisible } from "./visibility";
@@ -24,8 +22,7 @@ import { createWebSearchFocus } from "./search-focus";
 import { createFilterStep } from "../shared/search-focus";
 import type { ContextRequest } from "../shared/catch-up";
 import { pendingRemovals, settleRemovals, subscribePendingRemovals } from "./pending-removals";
-import { settledAlerts, settledIssues, withPendingAlerts, withPendingIssues } from "../shared/optimistic-removals";
-import type { Alert } from "../shared/alerts";
+import { settledIssues, withPendingIssues } from "../shared/optimistic-removals";
 import { recallLastKnown, registerLastKnown } from "./last-known";
 
 /**
@@ -43,13 +40,7 @@ const SORT_KEY = "follow-up.home.sort";
 const SIDEBAR_SORT_KEY = "follow-up.sidebar.sort";
 /** This device's copy of the Display setting `home_view`, so the list opens arranged before the setting arrives. */
 const VIEW_KEY = "follow-up.home.view";
-/** This device's copy of each surface's Active filter (`home_active`, `sidebar_active`). */
-const ACTIVE_KEY = "follow-up.active";
 const PRIORITY_POLL_MS = 60_000;
-/** Home opens Paseo's agent subscription with this one-agent page (invariant 253); updates arrive for every agent. */
-export const AGENT_FIRST_PAGE = 1;
-/** follow.agent-titles before the worker's first directory read: asked again this often, at most this many times. */
-const TITLES_RETRY_MS = 3_000, TITLES_RETRIES = 10;
 
 /** Per-device storage where the host has it (web, desktop). Native or blocked storage: memory only. */
 const storage = {
@@ -57,9 +48,7 @@ const storage = {
   set(key: string, value: string) { try { (globalThis as { localStorage?: Storage }).localStorage?.setItem(key, value); } catch { /* memory only */ } },
 };
 
-type AgentEntry = { agent?: { id?: string; title?: string | null; workspaceId?: string | null; archivedAt?: string | null; lastActivityAt?: string | null; lastUserMessageAt?: string | null; attentionTimestamp?: string | null } };
-/** Display's Active filter counts days, so a workspace's activity re-renders Home only when it moves this much. */
-export const ACTIVITY_STEP_MS = 3_600_000;
+type AgentEntry = { agent?: { id?: string; title?: string | null; workspaceId?: string | null; archivedAt?: string | null } };
 
 export function createHomeExtras(client: PluginClientContext) {
   const saved = storage.get(SORT_KEY);
@@ -68,11 +57,8 @@ export function createHomeExtras(client: PluginClientContext) {
   const keepView = (next: HomeView) => { view = next; storage.set(VIEW_KEY, JSON.stringify(next)); };
   const savedSidebar = storage.get(SIDEBAR_SORT_KEY);
   let sidebarSort: SortMode = isSortMode(savedSidebar) ? savedSidebar : sort;
-  // Each surface's Active filter (`home_active`, `sidebar_active`, invariant 294), cached on this device like the sorts.
-  let active: Record<Surface, ActiveWindow> = (() => { try { return activeWindows(JSON.parse(storage.get(ACTIVE_KEY) ?? "{}")); } catch { return activeWindows({}); } })();
-  const keepActive = (next: Record<Surface, ActiveWindow>) => { active = next; storage.set(ACTIVE_KEY, JSON.stringify({ home_active: next.home, sidebar_active: next.sidebar })); };
   const sync = homeSortSync(client, () => sort, next => { sort = next; storage.set(SORT_KEY, next); }, { current: () => view, adopt: keepView },
-    { current: () => sidebarSort, adopt: next => { sidebarSort = next; storage.set(SIDEBAR_SORT_KEY, next); } }, { current: () => active, adopt: keepActive });
+    { current: () => sidebarSort, adopt: next => { sidebarSort = next; storage.set(SIDEBAR_SORT_KEY, next); } });
   // The order's read joins the other modules' Display read at mount (sharedRead); a write never goes through it.
   const writeSort = sync.write, readSort = () => sharedRead("settings.display.read", () => client.rpc(displayRpc.read, {})).then(doc => sync.apply(doc as { status: string; values?: unknown }));
   // Ranker runs this client started ("Re-rank now"), resolved when the feed says the run is over.
@@ -80,8 +66,6 @@ export function createHomeExtras(client: PluginClientContext) {
   let priorities: Priority[] = [];
   let usage: Usage = NO_USAGE;
   let overseer: RpcOutput<typeof overseerStatusRpc> | null = null;
-  /** Today's message on the Overseer row (title, dot, build state): the home feed's `day`, or the poll's read on 0.15. */
-  let day: DaySignal | null = null;
   let rank: RpcOutput<typeof rankStatusRpc> | null = null;
   /** Catch up's More context asks: pushed on the home feed; read when Catch up opens or moves, never on a timer of their own. */
   let context: ContextRequest[] = [];
@@ -103,20 +87,6 @@ export function createHomeExtras(client: PluginClientContext) {
     const settled = settledIssues(queue, pendingRemovals()); if (settled.length) settleRemovals(settled);
     return true;
   };
-  /** Other plugins' Home-level rows (shared/alerts.ts), from the worker: pushed on the home feed, on 0.15 with the priorities. */
-  let alerts: readonly Alert[] = [];
-  const setAlerts = (next: readonly Alert[] | undefined) => {
-    if (!next || JSON.stringify(next) === JSON.stringify(alerts)) return false;
-    alerts = next;
-    const settled = settledAlerts(alerts, pendingRemovals()); if (settled.length) settleRemovals(settled);
-    return true;
-  };
-  let shownAlerts = { from: alerts, pending: pendingRemovals(), out: alerts };
-  const readAlerts = () => {
-    const pending = pendingRemovals();
-    if (shownAlerts.from !== alerts || shownAlerts.pending !== pending) shownAlerts = { from: alerts, pending, out: withPendingAlerts(alerts, pending) };
-    return shownAlerts.out;
-  };
   // every-remove-is-instant: a "Nobody's on it" row removed or brought back on the click (client/pending-removals.ts)
   // reads so here, the one place Home's rows, Needs you's count and the brief line take the queue from.
   let shownQueue = { from: queue, pending: pendingRemovals(), out: queue };
@@ -125,18 +95,7 @@ export function createHomeExtras(client: PluginClientContext) {
     if (shownQueue.from !== queue || shownQueue.pending !== pending) shownQueue = { from: queue, pending, out: withPendingIssues(queue, pending) };
     return shownQueue.out;
   };
-  const setContext = (next: ContextRequest[]) => {
-    // A read the server's copy now carries is settled: nothing left to overlay.
-    for (const r of next) if (r.readAt) pendingReads.delete(r.id);
-    if (JSON.stringify(next) === JSON.stringify(context)) return false; context = next; return true;
-  };
-  // Read is instant (a-read-only-item-has-one-read): ids read on this client whose reply hasn't landed yet.
-  const pendingReads = new Map<string, string>();
-  let readView: { from: ContextRequest[]; size: number; out: readonly ContextRequest[] } | null = null;
-  const contextView = (): ContextRequest[] => {
-    if (!readView || readView.from !== context || readView.size !== pendingReads.size) readView = { from: context, size: pendingReads.size, out: withPendingReads(context, pendingReads) };
-    return readView.out as ContextRequest[];
-  };
+  const setContext = (next: ContextRequest[]) => { if (JSON.stringify(next) === JSON.stringify(context)) return false; context = next; return true; };
   const readContext = async () => setContext((await client.rpc(contextListRpc, {})).requests);
   const agents = new Map<string, AgentLite>();
   let version = 0;
@@ -146,7 +105,7 @@ export function createHomeExtras(client: PluginClientContext) {
   const emit = () => { version++; for (const l of listeners) l(); };
   // Agent updates arrive in bursts (every status change); only title or workspace changes matter, coalesced.
   const emitSoon = () => { if (pending) return; pending = setTimeout(() => { pending = null; emit(); }, 250); };
-  const offRemovals = subscribePendingRemovals(() => { const before = shownQueue.out, was = shownAlerts.out; if (readQueue() !== before || readAlerts() !== was) emit(); });
+  const offRemovals = subscribePendingRemovals(() => { const before = shownQueue.out; if (readQueue() !== before) emit(); });
   // a-client-restart-never-blanks-follow-up (invariant 213): the last client's home-feed values draw the first frame
   // (Home, the badge's queue, Compass lines); the feed's first event replaces them. Values only: no side effects.
   const kept = recallLastKnown("home", homeFeed.event.extend({ rank: homeFeed.event.shape.rank.nullable(), overseer: homeFeed.event.shape.overseer.nullable() }));
@@ -154,10 +113,10 @@ export function createHomeExtras(client: PluginClientContext) {
   if (kept) {
     priorities = kept.priorities; rank = kept.rank; overseer = kept.overseer;
     context = kept.context ?? []; dispatches = kept.dispatches ?? []; prStatsOn = kept.prStats ?? false;
-    queue = kept.queue ?? NO_QUEUE; alerts = kept.alerts ?? []; compass = kept.compass ?? {}; if (kept.usage) usage = kept.usage;
+    queue = kept.queue ?? NO_QUEUE; compass = kept.compass ?? {}; if (kept.usage) usage = kept.usage;
   }
   const offKeep = registerLastKnown("home", () => heard
-    ? { priorities, rank, overseer, usage, usageLive: true, context, dispatches, prStats: prStatsOn, queue, alerts: [...alerts], compass } : null);
+    ? { priorities, rank, overseer, usage, usageLive: true, context, dispatches, prStats: prStatsOn, queue, compass } : null);
 
   // One pending timer per poll (it used to append one per run and never drop it: about 8 a minute for an open Home).
   const timers = new Set<ReturnType<typeof setTimeout>>();
@@ -196,9 +155,8 @@ export function createHomeExtras(client: PluginClientContext) {
     poll(PRIORITY_POLL_MS, async () => {
       const answer = await client.rpc(prioritiesRpc, {});
       // Set every store the answer carries: `a() || b()` skips b once a changed (a Compass line hid Nobody's on it).
-      // The answer is whole: no queue or Compass lines is none (Compass turned off, invariant 242), never "keep the last".
-      const compassMoved = setCompass(answer.compass ?? {}), queueMoved = setQueue(answer.queue ?? NO_QUEUE), alertsMoved = setAlerts(answer.alerts);
-      const queued = compassMoved || queueMoved || alertsMoved;
+      const compassMoved = setCompass(answer.compass), queueMoved = setQueue(answer.queue);
+      const queued = compassMoved || queueMoved;
       if (JSON.stringify(answer.items) === JSON.stringify(priorities)) return queued;
       priorities = answer.items; return true;
     }),
@@ -206,11 +164,9 @@ export function createHomeExtras(client: PluginClientContext) {
     poll(PRIORITY_POLL_MS, readRank),
     poll(15_000, async () => {
       const next = await client.rpc(overseerStatusRpc, {});
-      // Without the feed, an ask still open is read on the Overseer's existing poll: no poll of its own; so is the day's row signal.
+      // Without the feed, an ask still open is read on the Overseer's existing poll: no poll of its own.
       const asked = context.some(r => r.state === "asking") ? await readContext().catch(() => false) : false;
-      const d = await client.rpc(dailyMessageRpc, {}).then(r => r.signal ? { ...r.signal, running: r.running, key: `${(r.message as { createdAt?: string } | null)?.createdAt ?? ""}|${r.seenAt ?? ""}|${r.running}` } : null, () => day);
-      const dayMoved = d?.key !== day?.key; day = d;
-      if (JSON.stringify(next) === JSON.stringify(overseer)) return asked || dayMoved;
+      if (JSON.stringify(next) === JSON.stringify(overseer)) return asked;
       overseer = next; return true;
     }),
     pollUsage(),
@@ -230,12 +186,11 @@ export function createHomeExtras(client: PluginClientContext) {
       if (stopped) return;
       reportInstalledVersion(event.version);
       heard = true;
-      priorities = event.priorities; rank = event.rank; overseer = event.overseer; day = event.day ?? null;
+      priorities = event.priorities; rank = event.rank; overseer = event.overseer;
       if (event.context) setContext(event.context);
       if (event.dispatches) dispatches = event.dispatches;
       if (event.prStats !== undefined) prStatsOn = event.prStats;
-      // A feed value is whole: no queue or Compass lines is none (Compass turned off, invariant 242), never "keep the last".
-      setQueue(event.queue ?? NO_QUEUE); setAlerts(event.alerts); setCompass(event.compass ?? {});
+      setQueue(event.queue); setCompass(event.compass);
       if (event.usage) usage = { ...event.usage, resources: usage.resources };
       if (!event.rank.running) { for (const done of rankWaiters) done(); rankWaiters.clear(); }
       // Smart Session's files can't be watched: read the meters once a minute instead.
@@ -267,26 +222,9 @@ export function createHomeExtras(client: PluginClientContext) {
   }).catch(() => undefined);
   if (!home) void readDispatches();
 
-  /** Agents Paseo said are archived or removed: a titles read that answers after it doesn't bring them back. */
-  const gone = new Set<string>();
-  // Each workspace's newest agent activity (Display's Active filter, invariant 294): the worker's read, then Paseo's
-  // stream. Replaced (never mutated) only when a workspace's time moves ACTIVITY_STEP_MS, so agent turns don't rebuild Home.
-  let wsActivity: Readonly<Record<string, string>> = {};
-  // Known once the worker answers with its map; until then (or from an older worker) Active hides nothing.
-  let activityKnown = false;
-  const noteActivityAt = (next: Readonly<Record<string, string>>) => {
-    let out: Record<string, string> | null = null;
-    for (const [id, at] of Object.entries(next)) {
-      const was = (out ?? wsActivity)[id];
-      if (!was || Date.parse(at) - Date.parse(was) >= ACTIVITY_STEP_MS) (out ??= { ...wsActivity })[id] = at;
-    }
-    if (out) { wsActivity = out; emitSoon(); }
-  };
   const putAgent = (a: AgentEntry["agent"]) => {
     if (!a?.id) return;
-    if (!a.archivedAt) noteActivityAt(newestActivity([a]));
-    if (a.archivedAt) { gone.add(a.id); if (agents.delete(a.id)) emitSoon(); return; }
-    gone.delete(a.id);
+    if (a.archivedAt) { if (agents.delete(a.id)) emitSoon(); return; }
     const prior = agents.get(a.id);
     const next = { id: a.id, title: a.title ?? null, workspaceId: a.workspaceId ?? null };
     if (prior && prior.title === next.title && prior.workspaceId === next.workspaceId) return;
@@ -294,17 +232,14 @@ export function createHomeExtras(client: PluginClientContext) {
   };
   // Push for the inbox and live stores (1.4.0): an agent's status, attention or permissions changing is when Needs you
   // and the pills can change, so those stores re-read then instead of polling every few seconds.
-  // a-change-sends-only-what-changed (invariant 253): this client no longer lists every agent at connect, so the first
-  // update it sees for an agent (one outside the first page, or new) counts as activity too: a permission request on
-  // an agent it never listed must reach Needs you. Only the first page's own entries are taken as the starting state.
   const activity = new Set<() => void>();
   const signatures = new Map<string, string>();
-  const noteActivity = (a: unknown, listed = false) => {
+  const noteActivity = (a: unknown) => {
     const x = a as { id?: string; status?: string; requiresAttention?: boolean; attentionReason?: string | null; pendingPermissions?: unknown[]; archivedAt?: string | null } | undefined;
     if (!x?.id) return;
     const signature = [x.status, x.requiresAttention, x.attentionReason, x.pendingPermissions?.length ?? 0, x.archivedAt].join("|");
     const prior = signatures.get(x.id); signatures.set(x.id, signature);
-    if (prior === undefined ? !listed : prior !== signature) for (const l of activity) l();
+    if (prior !== undefined && prior !== signature) for (const l of activity) l();
   };
   // Per-agent listeners (the chat's created-agent cards): Paseo's own agent stream, so a card's state costs no RPC.
   const agentWatchers = new Map<string, Set<(agent: unknown) => void>>();
@@ -312,30 +247,23 @@ export function createHomeExtras(client: PluginClientContext) {
     const u = update as { kind: string; agent?: AgentEntry["agent"]; agentId?: string };
     const watchers = agentWatchers.get(u.agent?.id ?? u.agentId ?? "");
     if (watchers) for (const w of watchers) w(u.kind === "remove" ? null : u.agent);
-    if (u.kind === "remove") { if (u.agentId) { gone.add(u.agentId); if (agents.delete(u.agentId)) emitSoon(); signatures.delete(u.agentId); } for (const l of activity) l(); }
+    if (u.kind === "remove") { if (u.agentId && agents.delete(u.agentId)) emitSoon(); if (u.agentId) signatures.delete(u.agentId); for (const l of activity) l(); }
     else { putAgent(u.agent); noteActivity(u.agent); }
   });
   let release: (() => Promise<void>) | null = null;
-  // The subscription only needs a page to open it: Paseo sends updates for every agent its filter matches, on that
-  // page or not. Every page of full agent snapshots at connect was megabytes on a big install, for titles only.
   void (async () => {
-    const page = await client.paseo.agents.list({ subscribe: {}, page: { limit: AGENT_FIRST_PAGE } });
+    const page = await client.paseo.agents.list({ subscribe: {}, page: { limit: 200 } });
     if (stopped) { await page.subscription.release(); return; }
     release = () => page.subscription.release();
-    (page.entries as AgentEntry[]).forEach(e => { putAgent(e.agent); noteActivity(e.agent, true); });
+    (page.entries as AgentEntry[]).forEach(e => { putAgent(e.agent); noteActivity(e.agent); });
+    let cursor = page.pageInfo.nextCursor;
+    for (let i = 0; cursor && !stopped && i < 20; i++) {
+      const next = await client.paseo.agents.list({ page: { limit: 200, cursor } });
+      (next.entries as AgentEntry[]).forEach(e => { putAgent(e.agent); noteActivity(e.agent); });
+      if (next.pageInfo.nextCursor === cursor) break;
+      cursor = next.pageInfo.nextCursor;
+    }
   })().catch(() => undefined);
-  // Search's agent titles: one compact read from the worker. What Paseo's stream sent first wins.
-  // A worker that hasn't read its directory yet (just started) says so: ask again a few times, then Paseo's updates
-  // alone fill titles in.
-  const readTitles = (attempt: number): void => void client.rpc(agentTitlesRpc, {}).then(r => {
-    if (stopped) return;
-    let added = false;
-    for (const [id, title, workspaceId] of r.agents) if (!agents.has(id) && !gone.has(id)) { agents.set(id, { id, title, workspaceId }); added = true; }
-    if (added) emitSoon();
-    if (r.active) { if (!activityKnown) { activityKnown = true; emitSoon(); } noteActivityAt(r.active); }
-    if (!r.ready && attempt < TITLES_RETRIES) { const t = setTimeout(() => { timers.delete(t); readTitles(attempt + 1); }, TITLES_RETRY_MS); timers.add(t); }
-  }).catch(() => undefined);
-  readTitles(0);
 
   return {
     subscribe(listener: () => void) { listeners.add(listener); return () => { listeners.delete(listener); }; },
@@ -346,10 +274,6 @@ export function createHomeExtras(client: PluginClientContext) {
     sidebarSort: () => sidebarSort,
     /** The sidebar view's order: shown at once, saved as the Display setting `sidebar_sort`. Home's stays as it is. */
     setSidebarSort(next: SortMode) { if (next === sidebarSort) return; sidebarSort = next; storage.set(SIDEBAR_SORT_KEY, next); emit(); void sync.writeSidebar(next).catch(() => undefined); },
-    /** Each surface's Active filter (invariant 294): Home's and the sidebar view's, never synced. */
-    active: () => active,
-    /** One surface's Active: shown at once, saved as its own Display field; the other surface's stays as it is. */
-    setActive(surface: Surface, next: ActiveWindow) { if (active[surface] === next) return; keepActive({ ...active, [surface]: next }); emit(); void writeDisplay(client, activeFilterPatch(surface, next)).catch(() => undefined); },
     /** Grouping, Title, Show, the filters and Show background (shared/home-arrange.ts), for Home and the sidebar view. */
     view: () => view,
     /** Shown at once, saved as the Display setting `home_view`. */
@@ -394,17 +318,13 @@ export function createHomeExtras(client: PluginClientContext) {
     },
     /** The Overseer: off, not started yet, or its agent and workspace. */
     overseer: () => overseer,
-    /** Today's message on the Overseer row: its title and dot (host-scoped seen), or null before today's message. */
-    day: () => day,
-    /** Opened on this device: the dot goes here at once; the worker marks it for every device. */
-    async seenDay() { if (day?.dot) { day = { ...day, dot: false, key: `${day.key}|seen` }; emit(); } await client.rpc(dailyMessageSeenRpc, {}).catch(() => undefined); },
     async startOverseer() { overseer = await client.rpc(overseerStartRpc, {}); emit(); return overseer; },
     /** Sends the omnibox's ask to the Overseer, starting it on first use. */
     async askOverseer(text: string, images?: ImageUpload[]) { overseer = await client.rpc(overseerAskRpc, { text, ...(images?.length ? { images } : {}) }); emit(); return overseer; },
     /** Settings → Agents changed: a new Overseer on the configured agent, handed the old one's last steps. */
     async restartOverseer() { overseer = await client.rpc(overseerRestartRpc, {}); emit(); return overseer; },
     /** Catch up's More context asks and their answers. */
-    context: contextView,
+    context: () => context,
     /** New's recent dispatches (client/new.tsx's Home row). */
     dispatches: () => dispatches,
     /** New closed: without the feed, read the dispatches it may have started (the feed pushes them itself). */
@@ -413,12 +333,10 @@ export function createHomeExtras(client: PluginClientContext) {
     prStatsOn: () => prStatsOn,
     /** The raised Linear issues in Needs you and the queue's revision (Q8), from the worker. */
     queue: readQueue,
-    /** Other plugins' Home-level rows (no workspace Follow-up tracks), as the developer's removals make them. */
-    alerts: readAlerts,
     /** Each workspace's first live Compass note as one line. */
     compass: () => compass,
     /** A dismissal on a 0.15 host (or with the feed down): read the answer once now; the feed pushes it itself. */
-    refreshQueue: (force = false) => { if (home && !homePolls && !force) return; void client.rpc(prioritiesRpc, {}).then(a => { if (stopped) return; const q = setQueue(a.queue ?? NO_QUEUE), al = setAlerts(a.alerts); if (q || al) emit(); }).catch(() => undefined); },
+    refreshQueue: () => { if (home && !homePolls) return; void client.rpc(prioritiesRpc, {}).then(a => { if (!stopped && setQueue(a.queue)) emit(); }).catch(() => undefined); },
     /** Reads the asks once (Catch up opening or moving on, so a 0.15 host or a dropped feed is never stale for long). */
     async refreshContext() { if (await readContext().catch(() => false)) emit(); },
     /** Asks the Overseer or the card's agent; the ask shows at once, its answer arrives on the feed. */
@@ -429,17 +347,12 @@ export function createHomeExtras(client: PluginClientContext) {
     },
     /** Your questions: Done, Reply, Make a task, Withdraw. The question (and a reply's new one) show at once. */
     async questionAction(input: RpcInput<typeof questionActionRpc>) {
-      // Read leaves every list on the click; a refusal brings it back (the caller's toast says why).
-      const reading = (input.action === "read" || input.action === "done") && context.some(r => r.id === input.id && !r.readAt);
-      if (reading) { pendingReads.set(input.id, new Date().toISOString()); readView = null; emit(); }
-      const out = await client.rpc(questionActionRpc, input).catch((error: unknown) => { if (reading && pendingReads.delete(input.id)) { readView = null; emit(); } throw error; });
-      if (reading) pendingReads.delete(input.id);
+      const out = await client.rpc(questionActionRpc, input);
       const next = context.map(r => r.id === out.request.id ? out.request : r);
       setContext(out.reply ? [...next.filter(r => r.id !== out.reply!.id), out.reply] : next); emit();
       return out;
     },
     agents: () => [...agents.values()],
-    agentActivity: (): Readonly<Record<string, string>> | null => activityKnown ? wsActivity : null,
     /**
      * The one owner of "put the caret in Home's search" (every-search-request-lands-in-the-visible-search): the search
      * key, ⌘K "Follow-up: Search" and `/` ask it; the search field on screen takes it (client/search-focus.ts).

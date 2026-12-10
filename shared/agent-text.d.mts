@@ -5,7 +5,6 @@ export function named(text: string, isNative: boolean): string;
 export const detachedNotice: string;
 export const quietInstruction: string;
 export const stopReason: string;
-export function stillOpenLine(ids: readonly string[]): string;
 export const nudgeReason: string;
 export const turnEndPrefix: string;
 export const dueHeader: string;
@@ -13,15 +12,11 @@ export const syncBookkeeping: string;
 export const syncCall: string;
 export const ENVELOPE_GUIDANCE: string;
 export const FIX_ONLY_LINE: string;
-export const FIX_ONLY_LINE_GITLAB: string;
 export function batchParagraph(workflow: Workflow): string;
 export const NO_REVIEW_MERGE: string;
 export function mergeLine(workflow: Workflow): string;
 export const checksLine: string;
 export const pollNudge: string;
-export const checksLineGitlab: string;
-export const pollNudgeGitlab: string;
-export function checksLineFor(workflow: Workflow): string;
 export const linkInstruction: string;
 export const triggerNote: string;
 export const communicationNote: string;
@@ -32,8 +27,6 @@ export const FEATURE_TOOLS: { enable_cards: "show_card"; enable_chat_questions: 
 /** The tools Display switches took away: only an explicit false is off (invariant 7). */
 export function featuresOff(values: unknown): string[];
 export function featureOffError(tool: string): string;
-/** One valid call per tool agents get wrong most (errors-teach-with-an-example); invented values. */
-export const TOOL_EXAMPLES: Record<string, Record<string, unknown>>;
 export function demotedNotice(demoted: { at?: string; to?: string; by?: string; reason?: string } | null | undefined, now?: number): { at: string; text: string } | null;
 export const backgroundWorkInstruction: string;
 export const waitInstruction: string;

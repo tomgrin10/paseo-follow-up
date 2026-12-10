@@ -1,17 +1,12 @@
-import { PERIODS as USAGE_PERIODS, usageStatsSchema } from "./usage-stats";
-import { approvalActInput, approvalActOutput } from "./approvals";
-import { FEATURE_CATEGORIES, FEATURE_IDS, type FeatureCategory, type FeatureId } from "./features.mjs";
-import { workspaceBundleSchema } from "./workspace-transfer";
 import { queueViewSchema } from "./queue";
 import { QUESTION_REF } from "./outside-run";
 import type { Turn } from "./turn";
 import { briefPlanInputSchema, compassSetSchema, planChangeSchema, queueChangeSchema } from "./morning-brief";
-import { connectInputSchema } from "./source-setup";
 import { sourcesChangeSchema } from "./brief-sources";
 import { noteActionSchema } from "./compass";
 import { projectSchema } from "./settings";
 import { renameResultSchema, renameStatusSchema } from "./rename";
-import { MAX_REVIEWERS, REPO, reviewerConfigSchema, reviewerEntrySchema, reviewerListSchema, reviewerLoginSchema } from "./reviewers";
+import { MAX_REVIEWERS, REPO, reviewerConfigSchema, reviewerEntrySchema, reviewerListSchema } from "./reviewers";
 import { prioritySchema } from "./priorities";
 import { sendingSchema } from "./sending";
 import { usageSchema } from "./usage";
@@ -20,35 +15,30 @@ import { LINKED_KINDS, linkedItemSchema } from "./linked";
 import { AGENT_ROLES, agentSettingsViewSchema, savedRoleSchema } from "./agent-settings";
 import { prStatsInputSchema, prStatsOutputSchema, setPrStatsInputSchema, statsRepoName, statsSettingsViewSchema, statsStatusSchema } from "./pr-stats-settings";
 import { defineRpc, type PluginSubscriptionContract } from "@getpaseo/plugin";
-import { BATCH_ACTIONS, BATCH_KEYS_MAX, REPLY_MAX, THREAD_ACTIONS, prDetailSchema, prPatchSchema, prInboxViewSchema, prSectionsSchema, reviewThreadSchema, threadPlanSchema } from "./pr-inbox";
 import { CONTEXT_ANSWER_MAX, CONTEXT_TARGETS, contextRequestSchema } from "./catch-up";
 import { HISTORY_FILTERS, QUESTION_ACTIONS } from "./your-questions";
 import { ONBOARDING_ACTIONS, stepSchema, checksSchema, onboardingViewSchema } from "./onboarding";
-import { sendToPaseoViewSchema } from "./send-to-paseo";
 import { z } from "zod";
 import { HISTORY_KINDS, pageInput } from "./paged";
 import { batchGlanceSchema, prGlanceSchema, questionGlanceSchema, taskGlanceSchema, prActionGlanceSchema } from "./history";
 import { actionChangeSchema, dispatchActionSchema, dispatchInputSchema, dispatchRecordSchema, settingsChangeSchema } from "./dispatch";
-import { agentTreeNodeSchema, inboxRowSchema, subagentCountsSchema } from "./inbox";
+import { agentTreeNodeSchema, inboxRowSchema } from "./inbox";
 import { briefSchema } from "./brief";
 import { batchSchema, idSchema, prSchema, textSchema, workspaceSchema } from "./model";
-import { entryPatchSchema, listEntrySchema, readStampsSchema } from "./list";
+import { listEntrySchema, readStampsSchema } from "./list";
 import { communicationSchema } from "./communication";
 import { taskTriggerInputSchema } from "./task-trigger";
 import { QUESTION_MODES, questionSchema } from "./questions";
 import { cardSchema } from "./cards";
 import { milestoneInputSchema, NOW_SOURCES } from "./now";
 import { HOME_GROUPS } from "./home";
-import { reviewModeSchema } from "./pr-workflow";
-import { prWorkflowViewSchema, setPrWorkflowInputSchema } from "./workflows";
+import { prWorkflowViewSchema, setPrWorkflowInputSchema } from "./pr-workflow";
 import { setUpdatesInputSchema, updatesViewSchema } from "./updates";
 import { releaseNotesViewSchema } from "./changelog";
 import { SCALE } from "./scale";
 import { IMAGE_TYPES, imageSupportSchema, imageTargetSchema, imageUploadsSchema } from "./images";
 import { actionPlanSchema, actionResultSchema, browserCommandSchema, browserExchangeSchema, browserPrSchema, browserStatusSchema, prActionKind } from "./pr-actions";
 import { agentCommandSchema, COMMAND_SOURCES } from "./agent-commands";
-import { alertSchema, attentionSetInput, attentionSetOutput } from "./alerts";
-import { GITHUB_REPO, prKeySchema, repoSchema } from "./forge";
 /** Each workspace's first live Compass note as one line (shared/compass.ts noteLines). */
 const compassLinesSchema = z.record(z.string(), z.string().max(200));
 
@@ -61,10 +51,10 @@ const agentCommunicationSchema = z.strictObject({
  * Tracked workspaces. 1.3.0-beta.4: pass the `revision` you hold as `since` to get only what changed (`full` false,
  * plus `removed` ids). Without it, or when it's too old, the answer is the full list.
  */
-export const listRpc = defineRpc({ name: "follow.list", input: z.object({ since: z.number().optional(), patch: z.boolean().optional() }), output: z.object({ workspaces: z.array(listEntrySchema), patches: z.array(entryPatchSchema).optional(), error: z.string().nullable(), revision: z.number().optional(), since: z.number().optional(), full: z.boolean().optional(), removed: z.array(z.string()).optional(), reads: readStampsSchema.optional() }) });
-export const getRpc = defineRpc({ name: "follow.get", input: z.object({ workspaceId: idSchema }), output: z.object({ workspace: workspaceSchema.nullable(), revision: z.number().optional(), error: z.string().nullable() }) });
+export const listRpc = defineRpc({ name: "follow.list", input: z.object({ since: z.number().optional() }), output: z.object({ workspaces: z.array(listEntrySchema), error: z.string().nullable(), revision: z.number().optional(), full: z.boolean().optional(), removed: z.array(z.string()).optional(), reads: readStampsSchema.optional() }) });
+export const getRpc = defineRpc({ name: "follow.get", input: z.object({ workspaceId: idSchema }), output: z.object({ workspace: workspaceSchema.nullable(), error: z.string().nullable() }) });
 const hitSchema = z.object({ ranges: z.array(z.array(z.tuple([z.number(), z.number()]))), via: z.object({ label: z.string(), text: z.string(), ranges: z.array(z.tuple([z.number(), z.number()])) }).nullable() }).nullable();
-const activityRowSchema = z.object({ key: z.string(), at: z.string(), icon: z.string(), tone: z.enum(["merged", "success", "warning", "danger", "muted"]), text: z.string(), detail: z.string().nullable(), took: z.string().nullable(), number: z.string().optional() });
+const activityRowSchema = z.object({ key: z.string(), at: z.string(), icon: z.string(), tone: z.enum(["merged", "success", "warning", "danger", "muted"]), text: z.string(), detail: z.string().nullable(), took: z.string().nullable() });
 /**
  * One page of a workspace's Activity card (shared/history.ts activityPage): the timeline or the questions tab, searched
  * across every row on the worker (`query`), then [offset, offset + limit). follow.get carries only the newest settled
@@ -115,14 +105,12 @@ const nowLineSchema = z.object({
 /** workspace_now: every agent's line in the caller's workspace, as the panel and Home draw it (shared/now.ts). */
 export const workspaceNowRpc = defineRpc({ name: "follow.workspace-now", input: z.strictObject({ agentId: idSchema }), output: z.object({ workspaceId: idSchema, agents: z.array(nowLineSchema) }) });
 export const enrollRpc = defineRpc({ name: "follow.enroll", input: z.strictObject({ workspaceId: idSchema.optional(), agentId: idSchema, goal: textSchema }), output: workspaceSchema });
-/** `url` (a GitHub, Graphite or GitLab merge request link) stands in for repo and number. The reply names the PR it registered (`registered`). */
-export const registerPrRpc = defineRpc({ name: "follow.register-pr", input: z.strictObject({ agentId: idSchema, repo: repoSchema.optional(), number: z.number().int().positive().optional(), url: z.string().trim().max(2000).optional(), stack: textSchema, parentNumber: z.number().int().positive().nullable().optional(), disposition: z.string().max(2000).optional(), agentMerges: z.boolean().optional() }), output: workspaceSchema.extend({ registered: z.string().optional() }) });
-export const obligationRpc = defineRpc({ name: "follow.obligation", input: z.strictObject({ agentId: idSchema, workingAgentId: idSchema.optional(), id: idSchema.optional(), /** Required for a new task; by id the stored one is kept. */ title: textSchema.optional(), status: z.enum(["pending", "waiting", "working", "blocked", "done", "waived"]), afterPrs: z.array(idSchema).optional(), dependencyStage: z.enum(["merged", "deployed"]).optional(), evidence: z.string().max(4000).optional(), ask: z.string().trim().min(1).max(1000).optional(), question: z.string().regex(/^Q\d+$/).optional(), need: z.enum(["decision", "action"]).optional(), enable_follow_up: z.boolean().optional(), communication: agentCommunicationSchema.optional(), trigger: taskTriggerInputSchema.strict().nullable().optional(), recheck: z.string().trim().min(1).max(40).optional(), new: z.boolean().optional() }), output: workspaceSchema.extend({ updatedObligationId: idSchema, note: z.string().optional() }) });
+export const registerPrRpc = defineRpc({ name: "follow.register-pr", input: z.strictObject({ agentId: idSchema, repo: z.string().regex(/^[\w.-]+\/[\w.-]+$/), number: z.number().int().positive(), stack: textSchema, parentNumber: z.number().int().positive().nullable().optional(), disposition: z.string().max(2000).optional(), agentMerges: z.boolean().optional() }), output: workspaceSchema });
+export const obligationRpc = defineRpc({ name: "follow.obligation", input: z.strictObject({ agentId: idSchema, workingAgentId: idSchema.optional(), id: idSchema.optional(), title: textSchema, status: z.enum(["pending", "waiting", "working", "blocked", "done", "waived"]), afterPrs: z.array(idSchema).optional(), dependencyStage: z.enum(["merged", "deployed"]).optional(), evidence: z.string().max(4000).optional(), ask: z.string().trim().min(1).max(1000).optional(), question: z.string().regex(/^Q\d+$/).optional(), need: z.enum(["decision", "action"]).optional(), enable_follow_up: z.boolean().optional(), communication: agentCommunicationSchema.optional(), trigger: taskTriggerInputSchema.strict().nullable().optional(), recheck: z.string().trim().min(1).max(40).optional(), new: z.boolean().optional() }), output: workspaceSchema.extend({ updatedObligationId: idSchema, note: z.string().optional() }) });
 export const declareDoneRpc = defineRpc({ name: "follow.done", input: z.strictObject({ agentId: idSchema, summary: textSchema }), output: z.object({ workspace: workspaceSchema, blockers: z.array(z.string()), unconfirmed: z.array(z.string()).default([]), alreadyDone: z.boolean().default(false), next: z.string().default("") }) });
 export const acknowledgeRpc = defineRpc({ name: "follow.acknowledge", input: z.strictObject({ agentId: idSchema, batchId: idSchema, /** in_progress: the agent or its own subagent is already on it (Batch.inProgress). */ outcome: z.enum(["completed", "blocked", "in_progress"]), result: textSchema, /** With blocked: only a person can move what is still open (Batch.humanOnly). */ humanOnly: z.boolean().optional(), /** The part only a person can move, with any outcome (Batch.waitingOn). */ waitingOn: z.string().max(500).optional() }), output: workspaceSchema });
 export const controlRpc = defineRpc({ name: "follow.control", input: z.object({ workspaceId: idSchema, /** Add to repairs (invariant 222): a failing optional check joins the PR's checks repair. */ repairCheck: z.strictObject({ prKey: idSchema, check: z.string().trim().min(1).max(200) }).optional(), enable_auto_sends: z.boolean().optional(), clearHold: z.boolean().optional(), retryBatchId: idSchema.optional(), /** Retry one capped task (Q49): its key. */ retryTask: z.string().max(400).optional(), /** Auto per task: a task key and whether Follow-up sends it. */ taskAuto: z.object({ key: z.string().max(400), auto: z.boolean() }).optional(), /** The developer's "Make main agent": one of the workspace's other root agents. */ mainAgentId: idSchema.optional(),
-  /** Later on a workspace-only Needs-you row; null is Bring back now. */ snooze: z.object({ until: z.string().trim().min(1).max(200) }).nullable().optional(),
-  /** Mark important / Not important (invariant 319): its Needs-you rows lead Needs you, after blocking asks. */ important: z.boolean().optional() }), output: workspaceSchema });
+  /** Later on a workspace-only Needs-you row; null is Bring back now. */ snooze: z.object({ until: z.string().trim().min(1).max(200) }).nullable().optional() }), output: workspaceSchema });
 export const refreshRpc = defineRpc({ name: "follow.refresh", input: z.object({ workspaceId: idSchema.optional() }), output: z.object({ ok: z.boolean() }) });
 
 export const activateRpc = defineRpc({ name: "follow.activate", input: z.object({ workspaceId: idSchema }), output: workspaceSchema });
@@ -139,21 +127,14 @@ export const confirmPrActionRpc = defineRpc({ name: "follow.confirm-pr-action", 
 export const checkPrActionRpc = defineRpc({ name: "follow.check-pr-action", input: z.object({ workspaceId: idSchema, actionId: idSchema }), output: actionResultSchema });
 /** `reviewers` picks who to ask for this PR only (the picker); `remember` also saves them as the repository's list. */
 export const requestReviewersRpc = defineRpc({ name: "follow.request-reviewers", input: z.object({ workspaceId: idSchema, prKey: idSchema, reviewers: z.array(reviewerEntrySchema).min(1).max(MAX_REVIEWERS).optional(), remember: z.boolean().optional() }), output: actionResultSchema });
-/**
- * `noReview`: the repositories set to No review on the repository (pr-workflow.json). `review`: everything that decides
- * a repository's review mode (the default's Review, the developer's GitHub logins, each repository's pick), so the
- * client's Needs you agrees with the server's (`reviewOf`, shared/pr-workflow.ts).
- */
-const reviewerSettingsSchema = z.object({ config: reviewerConfigSchema, repos: z.array(z.string()), noReview: z.array(z.string()).default([]),
-  review: z.object({ own: reviewModeSchema, other: reviewModeSchema, logins: z.array(z.string()), repos: z.record(z.string(), reviewModeSchema),
-    /** Each repository's picked workflow id (Undo puts this back). */
-    assigned: z.record(z.string(), z.string()).default({}) }).optional() });
+/** `noReview`: the repositories set to No review (pr-workflow.json), so the client's Needs you agrees with the server's. */
+const reviewerSettingsSchema = z.object({ config: reviewerConfigSchema, repos: z.array(z.string()), noReview: z.array(z.string()).default([]) });
 /** Settings → Reviewers: the saved lists and the repositories Follow-up has seen PRs in. */
 export const reviewerSettingsRpc = defineRpc({ name: "follow.reviewer-settings", input: z.object({}), output: reviewerSettingsSchema });
 /** `repo: null` is the default for all repos. An empty list clears it. */
 export const saveReviewersRpc = defineRpc({ name: "follow.save-reviewers", input: z.object({ repo: z.string().regex(REPO).nullable(), reviewers: reviewerListSchema }), output: reviewerSettingsSchema });
 /** Autocomplete from the repository's collaborators and teams. Read on demand and cached; never polled. */
-export const reviewerSuggestionsRpc = defineRpc({ name: "follow.reviewer-suggestions", input: z.object({ repo: z.string().regex(GITHUB_REPO) }), output: z.object({ suggestions: z.array(z.object({ login: z.string(), name: z.string().nullable(), kind: z.enum(["user", "team"]) })), error: z.string().nullable() }) });
+export const reviewerSuggestionsRpc = defineRpc({ name: "follow.reviewer-suggestions", input: z.object({ repo: z.string().regex(REPO) }), output: z.object({ suggestions: z.array(z.object({ login: z.string(), name: z.string().nullable(), kind: z.enum(["user", "team"]) })), error: z.string().nullable() }) });
 
 export const projectSettingsRpc = defineRpc({ name: "follow.project-settings", input: z.object({}), output: z.object({ projects: z.array(projectSchema) }) });
 export const setProjectTrackingRpc = defineRpc({ name: "follow.set-project-tracking", input: z.object({ projectId: idSchema, enable_default_tracking: z.boolean() }), output: z.object({ projects: z.array(projectSchema) }) });
@@ -189,30 +170,24 @@ export const queueNeedsSchema = z.object({
   /** "1 from Dana": what Compass heard since the brief's point, for Home's brief row; null: nothing new. */
   heard: z.string().nullable().optional(),
 });
-export const prioritiesRpc = defineRpc({ name: "follow.priorities", input: z.object({}), output: z.object({ items: z.array(prioritySchema), queue: queueNeedsSchema.optional(),
-  /** Other plugins' Home-level rows, for a 0.15 client (no home feed); absent from an older worker. */
-  alerts: z.array(alertSchema).optional(), compass: compassLinesSchema.optional() }) });
+export const prioritiesRpc = defineRpc({ name: "follow.priorities", input: z.object({}), output: z.object({ items: z.array(prioritySchema), queue: queueNeedsSchema.optional(), compass: compassLinesSchema.optional() }) });
 /** Provider session limits from the Smart Session plugin, for Home's meters. Hidden when it isn't installed. */
 /** Summary: collapsed reads the cache; open may start an overview; refresh always does. */
 export const workspaceAboutRpc = defineRpc({ name: "follow.workspace-about", input: z.object({ workspaceId: idSchema, open: z.boolean().optional(), refresh: z.boolean().optional() }), output: aboutViewSchema });
 // Rename title with AI (shared/rename.ts): the dialog's state and one suggestion, and the rename or its Undo.
 export const renameStatusRpc = defineRpc({ name: "follow.rename-status", input: z.object({ workspaceId: idSchema, suggest: z.boolean().optional() }), output: renameStatusSchema });
 export const renameWorkspaceRpc = defineRpc({ name: "follow.rename-workspace", input: z.object({ workspaceId: idSchema, title: z.string().max(300).optional(), undo: z.boolean().optional() }), output: renameResultSchema });
-/** Follow-up's own model use for a period (shared/usage-stats.ts, docs/usage.md); agents read it as `usage_stats`. */
-export const usageStatsRpc = defineRpc({ name: "follow.usage-stats", input: z.object({ period: z.enum(USAGE_PERIODS) }), output: usageStatsSchema });
 export const usageRpc = defineRpc({ name: "follow.usage", input: z.object({}), output: usageSchema });
 // Trust bypass agents: how many permission prompts were approved today, and the newest few (tool and a short summary).
 export const trustBypassRpc = defineRpc({ name: "follow.trust-bypass", input: z.object({}), output: z.object({ today: z.number().int().nonnegative(), recent: z.array(z.object({ at: z.string(), agentId: z.string(), tool: z.string(), summary: z.string(), mode: z.string() })).max(20) }) });
 export const refineTasksRpc = defineRpc({ name: "follow.refine-tasks", input: z.object({ workspaceId: idSchema, tasks: z.array(z.object({ id: idSchema, title: textSchema, afterPrs: z.array(idSchema), dependencyStage: z.enum(["merged", "deployed"]), enable_follow_up: z.boolean(), communication: communicationSchema.optional(), trigger: taskTriggerInputSchema.nullable().optional() })).max(SCALE.perWorkspace) }), output: workspaceSchema });
 export const taskTriggerRpc = defineRpc({ name: "follow.set-task-trigger", input: z.object({ workspaceId: idSchema, obligationId: idSchema, expectedRevision: z.number().int().nonnegative(), trigger: taskTriggerInputSchema.strict().nullable(), afterPrs: z.array(idSchema) }), output: workspaceSchema });
-/** The developer's Not needed on one task (#633): waives it with their reason, leaves the other tasks, sends no agent anything. */
-export const waiveTaskRpc = defineRpc({ name: "follow.waive-task", input: z.object({ workspaceId: idSchema, obligationId: idSchema, expectedRevision: z.number().int().nonnegative(), reason: z.string().trim().min(1).max(500) }), output: workspaceSchema });
 
 // Narrow integration: no inventory, messages, paths, or credentials cross this RPC.
-export const prOwnerRpc = defineRpc({ name: "follow.pr-owner", input: z.strictObject({ repo: repoSchema, number: z.number().int().positive() }), output: z.object({ owner: z.object({ workspaceId: idSchema, agentId: idSchema }).nullable() }) });
+export const prOwnerRpc = defineRpc({ name: "follow.pr-owner", input: z.strictObject({ repo: z.string().regex(/^[\w.-]+\/[\w.-]+$/), number: z.number().int().positive() }), output: z.object({ owner: z.object({ workspaceId: idSchema, agentId: idSchema }).nullable() }) });
 // Read-only browser view of who owns a PR: titles, ids, agent status and Follow-up's one line. Nothing else.
 // `tracked: false` means the repository is outside the scope Follow-up advertises to the browser, so nothing is returned.
-export const prWorkspacesRpc = defineRpc({ name: "follow.pr-workspaces", input: z.strictObject({ repo: repoSchema, number: z.number().int().positive() }), output: z.object({ tracked: z.boolean(), more: z.number().int().nonnegative(), workspaces: z.array(z.object({ workspaceId: idSchema, agentId: idSchema, title: z.string().max(200), agentStatus: z.string().max(40), group: z.enum(HOME_GROUPS), state: z.string().max(200), tone: z.enum(["attention", "danger", "success", "accent", "muted"]) })).max(3) }) });
+export const prWorkspacesRpc = defineRpc({ name: "follow.pr-workspaces", input: z.strictObject({ repo: z.string().regex(/^[\w.-]+\/[\w.-]+$/), number: z.number().int().positive() }), output: z.object({ tracked: z.boolean(), more: z.number().int().nonnegative(), workspaces: z.array(z.object({ workspaceId: idSchema, agentId: idSchema, title: z.string().max(200), agentStatus: z.string().max(40), group: z.enum(HOME_GROUPS), state: z.string().max(200), tone: z.enum(["attention", "danger", "success", "accent", "muted"]) })).max(3) }) });
 
 // Questions. Agents ask, record an answer given in chat, or withdraw; the developer answers from the UI.
 const optionInput = z.strictObject({ letter: z.string().regex(/^[A-Z]$/), label: z.string().trim().min(1).max(200), consequence: z.string().trim().max(600).optional() });
@@ -224,8 +199,7 @@ export const askQuestionRpc = defineRpc({ name: "follow.ask-question", input: z.
   pr: z.string().trim().max(200).optional(), task: idSchema.optional(), supersedes: z.string().regex(/^Q\d+$/).optional(),
 }), output: z.object({ workspaceId: idSchema, question: questionSchema, mode: z.enum(QUESTION_MODES), instruction: z.string(),
   outcome: z.enum(["asked", "duplicate", "superseded", "dismissed"]).default("asked"), of: z.string().nullable().default(null) }) });
-/** `id: "card"` (invariant 280): the developer's chat message answered the agent's own open card; it reads "You replied". */
-export const recordAnswerRpc = defineRpc({ name: "follow.record-answer", input: z.strictObject({ agentId: idSchema, id: z.string().regex(/^(Q\d+|card)$/), choice: z.string().trim().min(1).max(200), words: z.string().trim().max(2000).optional() }), output: z.object({ workspaceId: idSchema.nullable(), question: questionSchema.optional(), brief: briefSchema.optional() }) });
+export const recordAnswerRpc = defineRpc({ name: "follow.record-answer", input: z.strictObject({ agentId: idSchema, id: z.string().regex(/^Q\d+$/), choice: z.string().trim().min(1).max(200), words: z.string().trim().max(2000).optional() }), output: z.object({ workspaceId: idSchema, question: questionSchema }) });
 export const withdrawQuestionRpc = defineRpc({ name: "follow.withdraw-question", input: z.strictObject({ agentId: idSchema, id: z.string().regex(/^Q\d+$/), reason: z.string().trim().min(1).max(500) }), output: z.object({ workspaceId: idSchema, question: questionSchema }) });
 /** Dismiss a question that no longer matters, or undo that (dismissing-a-question-sends-the-agent-nothing). Sends nothing. */
 export const dismissQuestionRpc = defineRpc({ name: "follow.dismiss-question", input: z.strictObject({ workspaceId: idSchema, questionId: z.string().regex(QUESTION_REF), undo: z.boolean().optional() }), output: z.object({ workspace: workspaceSchema, question: questionSchema }) });
@@ -238,21 +212,17 @@ export const dismissRpc = defineRpc({ name: "follow.dismiss", input: z.strictObj
   /** A "Nobody's on it" row (it has no workspace), by its issue key: the queue's raise and Compass's asks on it alike. */
   issue: z.string().regex(/^[A-Za-z][A-Za-z0-9]*-\d+$/).max(30).optional(),
   /** One Compass suggestion, by its note id (New's Remove, or a row Compass alone put in Needs you). */
-  compass: z.string().min(1).max(80).optional(),
-  /** A Home-level row another plugin sent (no workspace Follow-up tracks), as `<source>/<key>` (shared/alerts.ts). */
-  alert: z.string().min(3).max(200).optional(), undo: z.boolean().optional() })
-  .refine(i => [!!i.agentId, !!(i.workspaceId && i.key), !!i.issue, !!i.compass, !!i.alert].filter(Boolean).length === 1, "Give workspaceId and key for a Needs-you item, agentId for an agent's brief, issue for a Nobody's-on-it row, compass for a Compass suggestion, or alert for another plugin's Home-level row."),
+  compass: z.string().min(1).max(80).optional(), undo: z.boolean().optional() })
+  .refine(i => [!!i.agentId, !!(i.workspaceId && i.key), !!i.issue, !!i.compass].filter(Boolean).length === 1, "Give workspaceId and key for a Needs-you item, agentId for an agent's brief, issue for a Nobody's-on-it row, or compass for a Compass suggestion."),
   /** `owner`: an outside run's item was hidden in Follow-up only and its owner still shows it open ("Progress"). */
   output: z.object({ name: z.string(), owner: z.string().optional() }) });
 /** `questionId`: Follow-up's "Q1", or an outside run's ask, "Progress Q1" (server/outside-answers.ts). */
-export const answerQuestionRpc = defineRpc({ name: "follow.answer-question", input: z.object({ workspaceId: idSchema, questionId: z.string().regex(QUESTION_REF), choice: z.string().trim().min(1).max(200), words: z.string().trim().max(2000).optional(), action: z.enum(["send", "resend"]),
+export const answerQuestionRpc = defineRpc({ name: "follow.answer-question", input: z.object({ workspaceId: idSchema, questionId: z.string().regex(QUESTION_REF), choice: z.string().trim().min(1).max(200), words: z.string().trim().max(2000).optional(), action: z.enum(["send", "copy", "chat", "resend"]),
   /** Pasted images (shared/images.ts): they ride the answer's message, on Send only. */
   images: imageUploadsSchema.optional() }), output: z.object({ workspace: workspaceSchema, question: questionSchema }) });
 // Cards an agent shows the developer (shared/cards.ts, docs/cards.md). show is the agent's; the rest the view's, with agent parity.
 const cardOut = cardSchema.extend({ freshness: z.object({ kind: z.enum(["live", "updated", "stale", "old"]), label: z.string() }), summary: z.string(), contents: z.string(), question: z.string().nullable() });
-export const showRpc = defineRpc({ name: "follow.show", input: z.object({ agentId: idSchema }).passthrough(), output: z.object({ workspaceId: idSchema, id: z.string(), shown: z.boolean(), removed: z.boolean().optional(), blocks: z.number(), bytes: z.number(), notes: z.array(z.string()),
-  /** The id alone: the card as show_card takes it (shared/cards.ts cardAsInput). */
-  card: z.object({ id: z.string(), title: z.string(), blocks: z.array(z.record(z.string(), z.unknown())) }).optional() }) });
+export const showRpc = defineRpc({ name: "follow.show", input: z.object({ agentId: idSchema }).passthrough(), output: z.object({ workspaceId: idSchema, id: z.string(), shown: z.boolean(), removed: z.boolean().optional(), blocks: z.number(), bytes: z.number(), notes: z.array(z.string()) }) });
 export const cardsRpc = defineRpc({ name: "follow.cards", input: z.strictObject({ workspaceId: idSchema }), output: z.object({ cards: z.array(cardOut), removed: z.array(z.object({ id: z.string(), title: z.string(), removedAt: z.string() })) }) });
 export const cardMediaRpc = defineRpc({ name: "follow.card-media", input: z.strictObject({ workspaceId: idSchema, hash: z.string().regex(/^[a-f0-9]{64}$/) }), output: z.object({ mime: z.string(), data: z.string(), bytes: z.number() }) });
 export const cardActRpc = defineRpc({ name: "follow.card-act", input: z.strictObject({ workspaceId: idSchema, id: z.string().min(1).max(40), action: z.enum(["remove", "undo", "keep", "unkeep"]) }), output: z.object({ ok: z.boolean(), message: z.string() }) });
@@ -293,16 +263,14 @@ export const linkedIndexRpc = defineRpc({ name: "follow.linked-index", input: z.
  * `{ unchanged: true }` with empty rows instead of the whole list again. Older clients omit it and get full answers.
  */
 /** A root agent's subagents as a tree (invariant 221), from the worker's directory snapshot: never a daemon read or a wake. */
-export const agentTreeRpc = defineRpc({ name: "follow.agent-tree", input: z.strictObject({ agentId: idSchema, /** Closed subagents too ("Show all N"). */ all: z.boolean().optional() }), output: z.object({ nodes: z.array(agentTreeNodeSchema), more: z.number().int().nonnegative() }) });
+export const agentTreeRpc = defineRpc({ name: "follow.agent-tree", input: z.strictObject({ agentId: idSchema }), output: z.object({ nodes: z.array(agentTreeNodeSchema), more: z.number().int().nonnegative() }) });
 export const inboxListRpc = defineRpc({ name: "follow.inbox-list", input: z.object({ etag: z.string().max(64).optional() }), output: z.object({ etag: z.string().optional(), unchanged: z.boolean().optional(), enabled: z.boolean(), rows: z.array(inboxRowSchema), unsorted: z.array(inboxRowSchema).nullable(), firstRun: z.boolean(), batchUndo: z.object({ at: z.string(), count: z.number().int() }).nullable(), signOffs: z.number().int(), error: z.string().nullable(),
   /** Adoption share of needs_you over the last 7 days of flagged turns (R2). Optional for older daemons. */
   briefStats: z.object({ days: z.number().int(), total: z.number().int(), tool: z.number().int(), structured: z.number().int(), extraction: z.number().int(), fallback: z.number().int() }).optional(),
   /** The Overseer's own row (1.4.0-beta.0), kept out of rows and every Needs-you count. */
   overseer: inboxRowSchema.nullable().optional(),
   /** PRs in No review repositories that hand their merge back (shared/pr-workflow.ts handsMergeBack). Usually empty. */
-  handedBack: z.array(z.string()).optional(),
-  /** Every agent's subagent counts (invariant 316): apart from the rows, so an idle main agent keeps its "N subagents". */
-  subagents: subagentCountsSchema.optional() }) });
+  handedBack: z.array(z.string()).optional() }) });
 export const inboxActRpc = defineRpc({ name: "follow.inbox-act", input: z.strictObject({
   action: z.enum(["sign_off", "undo", "snooze", "unsnooze", "mute_turn", "set_finish_flags", "unsorted_flag", "unsorted_sign_off", "batch_undo"]),
   agentIds: z.array(idSchema).max(500).optional(), seqs: z.record(z.string(), z.number().int()).optional(),
@@ -327,8 +295,6 @@ export const inboxBriefRpc = defineRpc({ name: "follow.inbox-brief", input: z.st
 export const briefChoiceSchema = z.string().regex(/^(?:[A-Z]|other)$/);
 export const briefActionRpc = defineRpc({ name: "follow.brief-action", input: z.strictObject({
   agentId: idSchema, briefId: z.string().max(300), decisionId: z.string().max(20).optional(), choice: briefChoiceSchema.optional(), words: z.string().trim().max(2000).optional(), move: z.enum(["retry", "done"]).optional(),
-  /** Invariant 280: the card's Reply, the developer's words about this card; the card reads "You replied". */
-  reply: z.string().trim().min(1).max(4000).optional(),
   /** 1.4.0: every pick of a multi-decision card, sent together. "other" is Something else, with the words. */
   choices: z.array(z.object({ decisionId: z.string().max(20), choice: briefChoiceSchema, words: z.string().trim().max(2000).optional() })).min(1).max(10).optional(),
   /** One per Send, reused on Retry: the same answer is recorded and sent once (server/inbox.ts briefAction). */
@@ -380,11 +346,22 @@ export const contextListRpc = defineRpc({ name: "follow.context-list", input: z.
 export const questionActionRpc = defineRpc({ name: "follow.question-action", input: z.strictObject({ id: z.string().min(1).max(80), action: z.enum([...QUESTION_ACTIONS, "seen"]),
   text: z.string().trim().min(1).max(2000).optional(), images: imageUploadsSchema.optional() }),
   output: z.object({ request: contextRequestSchema, reply: contextRequestSchema.optional(), taskId: z.string().optional() }) });
+/**
+ * The daily brief (shared/daily-brief.ts, invariant 197): Home's brief pane and `daily_brief` read the same model.
+ * `meetings` is the morning read's calendar for today (null: none read today); the client builds the rest live.
+ */
+const dailyBriefItemSchema = z.object({ id: z.string(), kind: z.enum(["needs", "nobody"]), title: z.string(), why: z.string(), where: z.string(),
+  open: z.union([z.object({ kind: z.literal("row"), key: z.string() }), z.object({ kind: z.literal("issue"), key: z.string(), url: z.string().nullable() })]), tool: z.string(),
+  section: z.enum(["needs", "work"]).nullable() });
+export const dailyBriefRpc = defineRpc({ name: "follow.daily-brief", input: z.strictObject({}), output: z.object({
+  meetings: z.array(z.object({ title: z.string(), start: z.string().nullable(), end: z.string().nullable().optional(), url: z.string().nullable() })).nullable(),
+  meetingsAt: z.string().nullable(), timeZone: z.string(),
+  brief: z.object({ headline: z.string(),
+    day: z.object({ from: z.number(), to: z.number(), now: z.number().nullable(), meetings: z.array(z.object({ title: z.string(), url: z.string().nullable(), from: z.number(), to: z.number(), time: z.string() })),
+      minute: z.number(), open: z.array(z.object({ from: z.number(), to: z.number() })), longest: z.object({ from: z.number(), to: z.number() }).nullable() }).nullable(),
+    today: z.array(dailyBriefItemSchema), more: z.number().int(), sorted: z.object({ cleared: z.string().nullable(), away: z.number().int(), waiting: z.number().int() }) }) }) });
 /** Catch up's deck as the developer's Home would deal it (agent parity: an agent sees what the developer goes through). */
 export const catchUpDeckRpc = defineRpc({ name: "follow.catch-up-deck", input: z.strictObject({}), output: z.object({
-  /** Focus (shared/focus.ts): the deck deals only it; outsideFocus counts the Needs-you lines waiting elsewhere. */
-  focus: z.object({ projects: z.array(z.string()), labels: z.array(z.string()), name: z.string() }).nullable().optional(),
-  outsideFocus: z.number().int().nonnegative().optional(),
   cards: z.array(z.object({ key: z.string(), kind: z.string(), workspaceId: z.string().nullable(), agentId: z.string().nullable(), title: z.string(), line: z.string(),
     questionId: z.string().nullable(), item: z.string().nullable(), context: contextRequestSchema.pick({ id: true, state: true, target: true }).nullable() })) }) });
 /**
@@ -394,9 +371,7 @@ export const catchUpDeckRpc = defineRpc({ name: "follow.catch-up-deck", input: z
 export const waitForChecksRpc = defineRpc({ name: "follow.wait-for-checks", input: z.strictObject({ agentId: z.string().min(1).max(200), prs: z.array(z.string().trim().min(1).max(2000)).max(SCALE.perWorkspace).optional(), minutes: z.number().int().min(1).max(720).optional(), cancel: z.boolean().optional() }),
   output: z.object({ text: z.string(), waiting: z.array(z.string()), done: z.array(z.object({ pr: z.string(), result: z.string(), text: z.string() })), notFollowed: z.array(z.string()) }) });
 /** note_question: the developer's question typed in this agent's chat, recorded by that agent (docs/needs-you.md#your-questions). */
-export const noteQuestionRpc = defineRpc({ name: "follow.note-question", input: z.strictObject({ agentId: z.string().min(1).max(200), question: z.string().trim().min(1).max(2000),
-  /** The answer, given with the question: recorded at once, so a chat question takes one call (no context_reply). */
-  answer: z.string().trim().min(1).max(CONTEXT_ANSWER_MAX).optional() }), output: z.object({ requestId: z.string(), already: z.boolean(), answered: z.boolean().optional(), next: z.string().optional() }) });
+export const noteQuestionRpc = defineRpc({ name: "follow.note-question", input: z.strictObject({ agentId: z.string().min(1).max(200), question: z.string().trim().min(1).max(2000) }), output: z.object({ requestId: z.string(), already: z.boolean(), next: z.string() }) });
 export const contextReplyRpc = defineRpc({ name: "follow.context-reply", input: z.strictObject({ agentId: z.string().min(1).max(200), requestId: z.string().min(1).max(80), text: z.string().trim().min(1).max(CONTEXT_ANSWER_MAX) }), output: z.object({ ok: z.boolean() }) });
 export const rankStatusSchema = z.object({ enabled: z.boolean(), running: z.boolean(), lastRunAt: z.string().nullable(), healthLine: z.string(), error: z.string().nullable(), costUsd: z.number().nullable(), notStarted: z.number().int(),
   last: z.object({ ok: z.boolean(), skipped: z.string().nullable(), top: z.string().nullable(), provider: z.string().nullable(), inputTokens: z.number().nullable(), outputTokens: z.number().nullable() }).nullable() });
@@ -412,14 +387,6 @@ export const setAgentSettingRpc = defineRpc({ name: "follow.set-agent-setting", 
 export const setWaitRpc = defineRpc({ name: "follow.set-wait", input: z.strictObject({ enable_wait: z.boolean() }), output: agentSettingsViewSchema });
 /** Settings → Agents → "Show Progress runs" (agents.json `enable_outside_runs`, docs/outside-runs.md). */
 export const setOutsideRunsRpc = defineRpc({ name: "follow.set-outside-runs", input: z.strictObject({ progress: z.boolean() }), output: agentSettingsViewSchema });
-/**
- * The big features' one switch each (shared/features.mjs, invariant 242): Settings, the usage page and the agent action
- * `set_feature` read and write them here, and nowhere else. The switch lives in the field it always had.
- */
-export const featureStateSchema = z.object({ id: z.enum(FEATURE_IDS as [FeatureId, ...FeatureId[]]), label: z.string(), category: z.enum(FEATURE_CATEGORIES as [FeatureCategory, ...FeatureCategory[]]), on: z.boolean(), does: z.string(), off: z.string() });
-export const featuresViewSchema = z.object({ features: z.array(featureStateSchema) });
-export const featuresRpc = defineRpc({ name: "follow.features", input: z.object({}), output: featuresViewSchema });
-export const setFeatureRpc = defineRpc({ name: "follow.set-feature", input: z.strictObject({ id: z.enum(FEATURE_IDS as [FeatureId, ...FeatureId[]]), on: z.boolean() }), output: featuresViewSchema });
 
 // Getting started (1.4.0-beta.10): the setup flow's progress and its readiness checks. Choices write through the
 // Settings screen's own RPCs and settings documents; these only hold where the flow is.
@@ -428,42 +395,9 @@ export const setOnboardingRpc = defineRpc({ name: "follow.set-onboarding", input
 /** Run on demand while the flow is open, cached a minute; `fresh` is Check again. Never polled. */
 export const onboardingChecksRpc = defineRpc({ name: "follow.onboarding-checks", input: z.object({ fresh: z.boolean().optional() }), output: checksSchema });
 /**
- * Send to Paseo on the pull request (shared/send-to-paseo.ts): whether its plugin is installed, running and paired with
- * Chrome. Read while setup's card or the Settings section is on screen, cached 10 s; `fresh` is Check again.
- */
-export const sendToPaseoRpc = defineRpc({ name: "follow.send-to-paseo", input: z.object({ fresh: z.boolean().optional() }), output: sendToPaseoViewSchema });
-/** Install: Paseo installs the plugin from npm; turn-on: an installed plugin that is turned off in Paseo. */
-export const setUpSendToPaseoRpc = defineRpc({ name: "follow.set-up-send-to-paseo", input: z.strictObject({ action: z.enum(["install", "turn-on"]) }), output: sendToPaseoViewSchema });
-/**
  * Settings → Following → Shipping PRs, and onboarding's "How do you ship PRs?": the global default, each repository's
  * setting and what auto detected (filesystem checks only, cached; `refresh` re-checks). Never polled.
  */
-// The Pull requests page (docs/prs.md#the-pull-requests-page): its search, the badge's cached read, the pane's
-// description and images, read marks, sections, and batches (agent tools pr_inbox, pr_detail, set_pr_sections, pr_batch).
-const prKeyInput = prKeySchema("Use owner/repo#number keys from pr_inbox.").max(300);
-const batchKindSchema = z.enum(BATCH_ACTIONS);
-const refusalSchema = z.object({ key: z.string(), why: z.string() });
-export const prInboxRpc = defineRpc({ name: "follow.pr-inbox", input: z.object({ fresh: z.boolean().optional(), wait: z.boolean().optional() }), output: prInboxViewSchema });
-export const prInboxBadgeRpc = defineRpc({ name: "follow.pr-inbox-badge", input: z.object({}), output: prInboxViewSchema });
-// The pane's read (invariant 329): the description and the first page of review threads; `after` reads only the next
-// page of threads (body and images empty). A reply, resolve or unresolve acts on one thread a read returned (invariant
-// 330); the plan is the dry run of pr_reply and pr_resolve, and the developer's click runs at once.
-// `head`: the head the caller knows (invariant 377); a kept read for another head is read again.
-export const prDetailRpc = defineRpc({ name: "follow.pr-detail", input: z.object({ key: prKeyInput, after: z.string().min(1).max(500).optional(), filesAfter: z.string().min(1).max(500).optional(), head: z.string().min(1).max(200).optional() }), output: prDetailSchema });
-// One changed file's patch, read when the pane opens the file (invariant 331); `filesAfter` above pages the file list.
-export const prPatchRpc = defineRpc({ name: "follow.pr-patch", input: z.object({ key: prKeyInput, path: z.string().min(1).max(1000) }), output: prPatchSchema });
-const threadInput = { key: prKeyInput, thread: z.string().trim().min(1).max(200), action: z.enum(THREAD_ACTIONS), body: z.string().max(REPLY_MAX).optional() };
-export const prThreadPlanRpc = defineRpc({ name: "follow.pr-thread-plan", input: z.object(threadInput), output: threadPlanSchema });
-export const prThreadRpc = defineRpc({ name: "follow.pr-thread", input: z.object(threadInput), output: z.object({ thread: reviewThreadSchema }) });
-export const prImageRpc = defineRpc({ name: "follow.pr-image", input: z.object({ url: z.string().url().max(4000) }), output: z.object({ dataUrl: z.string() }) });
-export const prSeenRpc = defineRpc({ name: "follow.pr-seen", input: z.object({ key: prKeyInput, updatedAt: z.number() }), output: z.object({ ok: z.boolean() }) });
-export const prSectionsRpc = defineRpc({ name: "follow.pr-sections", input: z.object({}), output: prSectionsSchema });
-export const setPrSectionsRpc = defineRpc({ name: "follow.set-pr-sections", input: prSectionsSchema, output: prSectionsSchema });
-/** Pick reviewers… (invariant 371): add_reviewers asks these logins (or org/team) instead of the saved list. */
-const batchReviewers = z.array(reviewerLoginSchema).min(1).max(MAX_REVIEWERS).optional();
-export const prBatchPlanRpc = defineRpc({ name: "follow.pr-batch-plan", input: z.object({ action: batchKindSchema, keys: z.array(prKeyInput).min(1).max(BATCH_KEYS_MAX), reviewers: batchReviewers }), output: z.object({ action: batchKindSchema, runs: z.array(z.object({ key: z.string(), head: z.string() })), refused: z.array(refusalSchema), first: z.array(z.string()) }) });
-export const prBatchRpc = defineRpc({ name: "follow.pr-batch", input: z.object({ action: batchKindSchema, keys: z.array(prKeyInput).min(1).max(BATCH_KEYS_MAX), reviewers: batchReviewers }), output: z.object({ results: z.array(z.object({ key: z.string(), state: z.string(), result: z.string(), reviewers: z.array(z.string()).optional() })), refused: z.array(refusalSchema) }) });
-
 // PR statistics (docs/pr-stats.md): the model the page and pr_stats read, Settings → PR statistics, and its writes.
 export const prStatsRpc = defineRpc({ name: "follow.pr-stats", input: prStatsInputSchema, output: prStatsOutputSchema });
 export const prStatsSettingsRpc = defineRpc({ name: "follow.pr-stats-settings", input: z.object({ repo: statsRepoName.optional(), estimate: z.boolean().optional() }), output: statsSettingsViewSchema });
@@ -485,43 +419,25 @@ export const setUpdatesRpc = defineRpc({ name: "follow.set-updates", input: setU
 export const installUpdateRpc = defineRpc({ name: "follow.install-update", input: z.strictObject({ version: z.string().max(64), anyway: z.boolean().optional() }), output: updatesViewSchema });
 /** Hides a Home update notice on every device (until the next version, for "available"). */
 /** The developer's IANA timezone, from their Follow-up client: an agent tool's "tonight"/"tomorrow" resolve in it. */
-/**
- * A part of the workspace view a boundary left out (one-row-never-blanks-the-view, invariant 266), reported from the
- * client so a phone's failure is readable on the host (server/client-drops.ts). Code-side facts only: never a title,
- * an id or any other text the developer or an agent wrote.
- */
-export const clientDropSchema = z.strictObject({
-  part: z.enum(["row", "section", "reader", "card", "value"]),
-  section: z.string().regex(/^[a-z-]{1,40}$/).nullable(),
-  message: z.string().max(300),
-  stack: z.array(z.string().max(200)).max(5),
-  platform: z.string().regex(/^[a-z]{1,20}$/),
-});
-export const clientDropRpc = defineRpc({ name: "follow.client-drop", input: clientDropSchema, output: z.object({ ok: z.boolean() }) });
 export const clientTimeZoneRpc = defineRpc({ name: "follow.client-time-zone", input: z.strictObject({ timeZone: z.string().min(1).max(64) }), output: z.object({ ok: z.boolean() }) });
 /** 2.0's move to the new plugin id: ask again after it rolled back or failed (same quiet rule as an update). */
 export const retryMoveRpc = defineRpc({ name: "follow.retry-move", input: z.strictObject({}), output: updatesViewSchema });
 export const dismissUpdateNoticeRpc = defineRpc({ name: "follow.dismiss-update-notice", input: z.strictObject({ id: z.string().max(120) }), output: updatesViewSchema });
 
 /**
- * Report an issue (server/report-issue/, the sheet in client/report-issue.tsx). The sheet opens a workspace for the report
- * whose agent files the issue with follow_report_issue after its own dry run and the developer's yes.
+ * Report an issue (server/report-issue/, the sheet in client/report-issue.tsx). The sheet only hands the developer's
+ * words to an agent, which files the issue with follow_report_issue after its own dry run and the developer's yes.
  */
 export const reportKindSchema = z.enum(["bug", "feature", "feedback"]);
-/**
- * Where Report an issue's Send would open the report's workspace: the project of `workspaceId` (where the sheet was
- * opened; Home's pick otherwise), and that workspace as the report's subject. `project` null: no place (no project,
- * or the host can't share a root), so the sheet offers Open on GitHub.
- */
-export const reportPlaceRpc = defineRpc({ name: "follow.report-issue-place", input: z.object({ workspaceId: z.string().max(200).optional() }),
-  output: z.object({ fromWorkspaceId: z.string().nullable(), project: z.object({ projectId: idSchema, title: z.string() }).nullable(), subject: z.object({ id: idSchema, title: z.string() }).nullable() }) });
-/** Send: opens a workspace for the report in `fromWorkspaceId`'s project with one agent that does the work; `workspaceId` is what it's about. */
-export const reportSendRpc = defineRpc({ name: "follow.report-issue-send", input: z.object({ kind: reportKindSchema, text: z.string().max(8000), error: z.string().max(2000).nullable().optional(), fromWorkspaceId: z.string().max(200).nullable().optional(), /** The workspace the report is about (its subject, structure only). */ workspaceId: z.string().max(200).nullable().optional() }),
-  output: z.object({ reportId: z.string(), agentId: idSchema, workspaceId: idSchema, title: z.string() }) });
-/** Reports that ended and haven't been shown (the toast with the issue's link), and how many are still open; `seen` marks shown ones. */
-const reportOutcomeSchema = z.object({ id: z.string(), kind: reportKindSchema, title: z.string(), state: z.enum(["filed", "link", "cancelled", "failed"]), url: z.string().nullable(), issueTitle: z.string().nullable(), reason: z.string().nullable() });
-export const reportOutcomesRpc = defineRpc({ name: "follow.report-issue-outcomes", input: z.object({ seen: z.array(z.string().max(100)).max(50).optional() }),
-  output: z.object({ outcomes: z.array(reportOutcomeSchema), open: z.number() }) });
+const reportTargetSchema = z.object({ id: idSchema, title: z.string(), provider: z.string(), status: z.string(), workspaceId: z.string().nullable(), workspaceTitle: z.string().nullable(), main: z.boolean() });
+/** Who the sheet can send to: live agents (metadata only, nothing is loaded), the default first; where a new one would start. */
+export const reportTargetsRpc = defineRpc({ name: "follow.report-issue-targets", input: z.object({ workspaceId: z.string().max(200).optional(), agentId: z.string().max(200).optional() }),
+  output: z.object({ agents: z.array(reportTargetSchema), defaultId: z.string().nullable(), newAgentWorkspace: z.object({ id: idSchema, title: z.string() }).nullable(),
+    // The project a new workspace would start in (server/report-send.ts); null without one or without the host feature.
+    newWorkspace: z.object({ projectId: idSchema, title: z.string() }).nullable().optional() }) });
+/** Send to agent: the report prompt goes to `agentId`, a new agent in `newAgentWorkspaceId`, or a new workspace in `newWorkspaceProjectId`. */
+export const reportSendRpc = defineRpc({ name: "follow.report-issue-send", input: z.object({ kind: reportKindSchema, text: z.string().max(8000), error: z.string().max(2000).nullable().optional(), agentId: z.string().max(200).optional(), newAgentWorkspaceId: z.string().max(200).optional(), newWorkspaceProjectId: z.string().max(200).optional(), /** The workspace the report is about; its prompt names it for follow_report_issue's workspace_id. */ workspaceId: z.string().max(200).nullable().optional() }),
+  output: z.object({ agentId: idSchema, title: z.string(), started: z.boolean(), workspaceId: z.string().optional(), queued: z.boolean().optional() }) });
 /** Open on GitHub (no agent to send to): a prefilled new-issue link carrying the redacted versions block. */
 export const reportLinkRpc = defineRpc({ name: "follow.report-issue-link", input: z.object({ kind: reportKindSchema, text: z.string().max(8000) }), output: z.object({ url: z.string() }) });
 
@@ -555,15 +471,6 @@ export const linearQueueInputSchema = z.strictObject({
 });
 export const linearQueueRpc = defineRpc({ name: "follow.linear-queue", input: linearQueueInputSchema, output: z.unknown() });
 // `wait: false` (the queue screen's Sweep now): reply at once with `{ running: true }` and poll the view; agents wait.
-/** The Overseer row's day signal: today's message title, its dot until opened, its build state; `key` moves when it changes. */
-export const daySignalSchema = z.object({ line: z.string(), dot: z.boolean(), running: z.boolean(), key: z.string() });
-// The daily message (shared/daily-message.ts, server/daily-message.ts): today's message and the row's signal, opened
-// (host-scoped), Regenerate (answers at once: started, running or recent).
-export const dailyMessageRpc = defineRpc({ name: "follow.daily-message", input: z.strictObject({}), output: z.object({
-  message: z.unknown().nullable(), signal: z.object({ line: z.string(), dot: z.boolean() }).nullable(), seenAt: z.string().nullable(), timeZone: z.string(),
-  running: z.boolean(), lastRegenAt: z.string().nullable() }) });
-export const dailyMessageSeenRpc = defineRpc({ name: "follow.daily-message-seen", input: z.strictObject({}), output: z.object({ seenAt: z.string() }) });
-export const regenerateDayRpc = defineRpc({ name: "follow.regenerate-day", input: z.strictObject({}), output: z.object({ state: z.enum(["started", "running", "recent"]), at: z.string().nullable() }) });
 export const sweepQueueRpc = defineRpc({ name: "follow.sweep-queue", input: z.strictObject({ wait: z.boolean().optional() }), output: z.unknown() });
 // Settings → Morning brief (shared/morning-brief.ts, server/morning-brief.ts): the queue's settings, the plan link and
 // its finder, and the pickers' chat search.
@@ -575,21 +482,6 @@ export const setBriefPlanRpc = defineRpc({ name: "follow.set-brief-plan", input:
 // sends it on open).
 export const briefSourcesRpc = defineRpc({ name: "follow.brief-sources", input: z.strictObject({ check: z.boolean().optional() }), output: z.unknown() });
 export const setBriefSourcesRpc = defineRpc({ name: "follow.set-brief-sources", input: sourcesChangeSchema, output: z.unknown() });
-// Setup by conversation (shared/source-setup.ts, server/source-setup.ts): the Overseer's setup tools and its cards.
-/** What connecting gives you and what the agent CLIs list, with health: no turn, no read. */
-export const sourcesScanRpc = defineRpc({ name: "follow.sources-scan", input: z.strictObject({}), output: z.unknown() });
-/** One read of one server, shown as a count (its listing turn first if none looked at it). */
-export const sourceTestRpc = defineRpc({ name: "follow.source-test", input: z.strictObject({ server: z.string().trim().min(1).max(200) }), output: z.unknown() });
-/** The connect dry run: the exact `claude mcp add` command and its scope. Runs nothing. */
-export const sourceConnectPlanRpc = defineRpc({ name: "follow.source-connect-plan", input: connectInputSchema, output: z.unknown() });
-/** Connect (invariant 340): the developer's Apply, or an agent's confirmed source_connect. */
-export const sourceConnectRpc = defineRpc({ name: "follow.source-connect", input: connectInputSchema, output: z.unknown() });
-/** A sign-in link; with `callback`, finish a CLI login with the pasted address (invariant 341). */
-export const sourceSignInRpc = defineRpc({ name: "follow.source-sign-in", input: z.strictObject({ server: z.string().trim().min(1).max(200), callback: z.string().max(4000).optional() }), output: z.unknown() });
-/** Set up: start the Overseer if needed (this click is the consent) and ask it to set up the developer's sources. */
-export const sourceSetupStartRpc = defineRpc({ name: "follow.source-setup-start", input: z.strictObject({ ask: z.string().trim().max(300).optional() }).default({}), output: z.object({ agentId: z.string().nullable() }) });
-/** Whether setup is running (the panel's layout) and when it last finished. */
-export const sourceSetupStateRpc = defineRpc({ name: "follow.source-setup-state", input: z.strictObject({ finish: z.boolean().optional() }).default({}), output: z.object({ startedAt: z.string().nullable(), finishedAt: z.string().nullable(), active: z.boolean(), tested: z.record(z.string(), z.string()), applied: z.record(z.string(), z.string()) }) });
 export const briefChatSearchRpc = defineRpc({ name: "follow.brief-chat-search", input: z.strictObject({ kind: z.enum(["people", "channels", "docs", "file", "trackers", "calendars"]), query: z.string().trim().min(1).max(1_000) }), output: z.unknown() });
 // Compass (shared/compass.ts, server/compass.ts, docs/compass.md): the sources that set the developer's priorities.
 export const compassRpc = defineRpc({ name: "follow.compass", input: z.strictObject({ workspace: z.string().min(1).max(200).optional() }), output: z.unknown() });
@@ -608,39 +500,13 @@ export const createdItemsRpc = defineRpc({ name: "follow.created-items",
   }) });
 
 /**
- * Every agent's title and workspace, for Home's search (a-change-sends-only-what-changed, invariant 253): one
- * `[id, title, workspaceId]` row per agent from the worker's directory, instead of the client listing every page of
- * Paseo's agent snapshots at connect. Paseo's agent subscription keeps the titles current after it.
- */
-export const agentTitlesRpc = defineRpc({ name: "follow.agent-titles", input: z.object({}),
-  output: z.object({ agents: z.array(z.tuple([z.string(), z.string().nullable(), z.string().nullable()])),
-    /** False before the worker's first directory read (it answers from that cache, never waiting on Paseo): ask again soon. */
-    ready: z.boolean(),
-    /** Each workspace's newest agent activity (Paseo's `lastActivityAt`), for Display's Active filter (invariant 294). Absent from older workers. */
-    active: z.record(z.string(), z.string()).optional() }) });
-
-/**
- * Other plugins' asks (shared/alerts.ts, invariant 262). `follow.attention-set` is called by other plugins' servers
- * (the kit's callPlugin): it replaces the caller's set. The contract is fixed; adopters code against it.
- */
-export const attentionSetRpc = defineRpc({ name: "follow.attention-set", input: attentionSetInput, output: attentionSetOutput });
-/** Every live item, Home-level and per workspace: what an agent reads before `alert_action`. */
-export const alertsRpc = defineRpc({ name: "follow.alerts", input: z.object({}), output: z.object({
-  home: z.array(alertSchema), workspaces: z.array(z.object({ workspaceId: idSchema, title: z.string().nullable(), alerts: z.array(alertSchema) })) }) });
-/** The row's one button: runs the item's action on the plugin that sent it. `id` is `<source>/<key>`. */
-export const alertActRpc = defineRpc({ name: "follow.alert-act", input: z.strictObject({ id: z.string().min(3).max(200) }), output: z.object({ ok: z.boolean(), gone: z.boolean().optional(), text: z.string() }) });
-// Approve or Decline on an agent's request to install or start outside code (shared/approvals.ts, invariant 310). The
-// developer's only: an agent's call is refused, so no agent tool runs it.
-export const approvalActRpc = defineRpc({ name: "follow.approval-act", input: approvalActInput, output: approvalActOutput });
-
-/**
  * Subscriptions (Paseo 0.16, `client.subscribe`): the polled reads above as pushes from the worker's own state
  * (server/feeds.ts). Plain objects rather than `defineSubscription`, which a 0.15 host's SDK doesn't have; on 0.15 the
  * client keeps polling the RPCs (`client/feeds.ts`). Each pushes its current value first, then only real changes.
  */
 const subscription = <I extends z.ZodType, E extends z.ZodType>(name: string, input: I, event: E): PluginSubscriptionContract<I, E> => ({ name, input, event });
-export const workspacesFeed = subscription("follow.workspaces-feed", z.object({ since: z.number().optional(), patch: z.boolean().optional() }),
-  z.object({ revision: z.number(), since: z.number().optional(), full: z.boolean(), workspaces: z.array(listEntrySchema), patches: z.array(entryPatchSchema).optional(), removed: z.array(z.string()), reads: readStampsSchema.optional(), error: z.string().nullable() }));
+export const workspacesFeed = subscription("follow.workspaces-feed", z.object({ since: z.number().optional() }),
+  z.object({ revision: z.number(), full: z.boolean(), workspaces: z.array(listEntrySchema), removed: z.array(z.string()), reads: readStampsSchema.optional(), error: z.string().nullable() }));
 export const inboxFeed = subscription("follow.inbox-feed", z.object({}), inboxListRpc.output);
 /** Home's extras: priorities, the ranker, the Overseer and the usage meters (without the worker's live resources). */
 export const homeFeed = subscription("follow.home-feed", z.object({}), z.object({
@@ -656,12 +522,8 @@ export const homeFeed = subscription("follow.home-feed", z.object({}), z.object(
   prStats: z.boolean().optional(),
   /** The raised Linear issues in Needs you (Q8) and the queue's revision; pushed when a sweep or a dismissal changes them. */
   queue: queueNeedsSchema.optional(),
-  /** Other plugins' Home-level rows (no workspace Follow-up tracks; shared/alerts.ts); absent from an older worker. */
-  alerts: z.array(alertSchema).optional(),
   /** Each workspace's first live Compass note as one line (Home rows, Catch up); absent from an older worker. */
   compass: compassLinesSchema.optional(),
-  /** Today's message on the Overseer row (invariant 323): its title, the unread dot (host-scoped) and whether a build runs. */
-  day: daySignalSchema.nullable().optional(),
   /** The installed version, so a reconnected or reloaded app refetches what it read for the old one (invariant 198). */
   version: z.string().max(64).optional(),
 }));
@@ -676,14 +538,3 @@ export const prStatsFeed = subscription("follow.pr-stats-feed", z.object({ repo:
   waiting: statsStatusSchema.shape.waiting, error: statsStatusSchema.shape.error,
 }));
 export const FEEDS = [workspacesFeed, inboxFeed, homeFeed, displayFeed, prStatsFeed] as const;
-/**
- * Moving a workspace's Follow-up state to another host (shared/workspace-transfer.ts). Another plugin that moves or
- * copies workspaces (Transfer) calls these on each host's worker: export on the source, import on the destination after
- * the workspace and its agents arrived, then, for a move, moved on the source. Not for agents or the client.
- */
-export const workspaceExportRpc = defineRpc({ name: "follow.workspace-export", input: z.strictObject({ workspaceId: idSchema, mode: z.enum(["move", "copy"]) }),
-  output: z.object({ bundle: workspaceBundleSchema, counts: z.object({ tasks: z.number(), timed: z.number(), prs: z.number(), links: z.number() }) }) });
-export const workspaceImportRpc = defineRpc({ name: "follow.workspace-import", input: z.strictObject({ workspaceId: idSchema, bundle: z.unknown(), agentMap: z.record(idSchema, idSchema) }),
-  output: z.object({ tasks: z.number(), prs: z.number(), links: z.number(), tracked: z.boolean() }) });
-export const workspaceMovedRpc = defineRpc({ name: "follow.workspace-moved", input: z.strictObject({ workspaceId: idSchema, host: z.string().trim().min(1).max(120) }),
-  output: z.object({ tasks: z.number() }) });

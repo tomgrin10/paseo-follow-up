@@ -4,7 +4,7 @@ import { randomUUID } from "node:crypto";
 import { blockedOnDeveloper, type Workspace } from "../shared/model";
 import { followUpObligations } from "../shared/follow-up";
 import { resolveTask } from "../shared/task-dup";
-import { DISMISS_REASON, OTHER, questionTitle, TASK_DONE, currentQuestion, findTaskCover, pointedQuestions, taskCardsFor, taskNeed, OTHER_LABEL, QUESTION_MODE_RULES, choiceError, findDismissedMatch, findOpenMatch, isDismissed, isOpen, isOther, nextQuestionId, validChoice, type Question, type QuestionMode } from "../shared/questions";
+import { DISMISS_REASON, OTHER, questionTitle, TASK_DONE, currentQuestion, findTaskCover, taskCardsFor, taskNeed, OTHER_LABEL, QUESTION_MODE_RULES, choiceError, findDismissedMatch, findOpenMatch, isDismissed, isOpen, isOther, nextQuestionId, validChoice, type Question, type QuestionMode } from "../shared/questions";
 
 /** "other" and its label both mean Something else, so an agent recording "Something else" lands on the same answer. */
 const normalChoice = (choice: string) => [OTHER, OTHER_LABEL.toLowerCase()].includes(choice.trim().toLowerCase()) ? OTHER : choice.trim();
@@ -144,11 +144,8 @@ export function undoDismiss(w: Workspace, id: string): Question {
 
 /** Delivery states a Resend (Retry, Try now) applies to. */
 export const RESENDABLE: readonly string[] = ["queued", "retrying", "failed", "unconfirmed"];
-/**
- * How the developer's answer leaves the card: sent by Follow-up, or sent again. Copy and Put in chat record nothing
- * (invariant 292): the message the developer then sends carries the pick (`chatPick`).
- */
-export type AnswerAction = "send" | "resend";
+/** How the developer's answer leaves the card: sent by Follow-up, copied, or put in the agent's chat (Paseo 0.16), or sent again. */
+export type AnswerAction = "send" | "copy" | "chat" | "resend";
 
 /** The developer's answer from the UI. Sending happens outside the state lock; this only records it. */
 export function developerAnswer(w: Workspace, id: string, choice: string, words: string | undefined, action: AnswerAction, now: number, actor: Actor = DEVELOPER): Question {
@@ -162,14 +159,14 @@ export function developerAnswer(w: Workspace, id: string, choice: string, words:
     // The queue item keeps its own state; Retry on a failed one resends, Try now on a waiting one moves its time.
     return q;
   }
-  // Copy and Put in chat are drafts on the client; nothing is recorded until a message goes (invariant 292).
-  if (action !== "send") throw new Error(`Only a sent answer is recorded; ${String(action)} isn't one.`);
-  if (q.answer) throw new Error(`${id} is already answered.`);
+  if (q.answer && !(q.answer.by === "developer" && ["copied", "in-chat"].includes(q.answer.delivery.state) && action === "send")) throw new Error(`${id} is already answered.`);
   choice = normalChoice(choice);
   if (!validChoice(q, choice, words)) throw new Error(choiceError(q, choice));
   // An agent answering for the developer (answer_question) is recorded as that agent, never as the developer.
   q.answer = { choice, ...(words?.trim() ? { words: words.trim() } : {}), at, ...(actor.kind === "agent" ? { by: "agent" as const, agentId: actor.agentId, agentTitle: actor.title } : { by: "developer" as const }),
-    delivery: { state: "sending", to: null, messageId: randomUUID(), at, reason: null } };
+    delivery: action === "copy" ? { state: "copied", to: null, messageId: null, at, reason: null }
+      : action === "chat" ? { state: "in-chat", to: q.askedBy ?? w.mainAgentId ?? null, messageId: null, at, reason: null }
+      : { state: "sending", to: null, messageId: randomUUID(), at, reason: null } };
   return q;
 }
 
@@ -214,26 +211,13 @@ export function syncTaskQuestions(w: Workspace, now: number): boolean {
     }
     if (ask && !cover && !open && !linked.some(q => q.taskRevision === o.revision && q.question === ask)) {
       w.questions.push({ id: nextQuestionId(w.questions), title: questionTitle(o.title.slice(0, 120)), question: ask, options: need === "action" ? [{ ...TASK_DONE }] : [], recommend: null, big: null,
-        background: null, links: [], prKey: null, taskId: o.id, taskRevision: o.revision, askedBy: w.mainAgentId, askedAt: askedTime(o.blockedAt, now) ?? at, mode: "work-around", answer: null, closed: null, via: "task",
+        background: null, links: [], prKey: null, taskId: o.id, taskRevision: o.revision, askedBy: w.mainAgentId, askedAt: at, mode: "work-around", answer: null, closed: null, via: "task",
         ...(need === "action" ? { need } : {}) });
       changed = true;
     }
   }
   return changed;
 }
-
-/**
- * a-task-ask-is-always-answerable: the rule the worker's store runs on every workspace it commits or loads
- * (`Store.normalize`), so a task blocked on the developer has its card whatever wrote it: an agent tool, Refine tasks, a
- * trigger edit, a restored stack, or an older version's saved state in a workspace no tick observes (a dormant one).
- */
-export const settleTaskAsks = (w: Workspace): boolean => syncTaskQuestions(w, Date.now());
-
-/** A new task card is asked when its task blocked (`blockedAt`), never later than now; null without a usable time. */
-const askedTime = (blockedAt: string | undefined, now: number): string | null => {
-  const t = blockedAt ? Date.parse(blockedAt) : NaN;
-  return Number.isFinite(t) ? new Date(Math.min(t, now)).toISOString() : null;
-};
 
 /** The question covering a task blocked on the developer: the one it recorded while that still stands, else a fresh look. */
 function taskCover(w: Workspace, o: Workspace["obligations"][number]): Question | null {
@@ -271,8 +255,8 @@ export function decisionOf(q: Question): NeedsYouDecision {
  * questions. A second call in the same turn replaces only the questions the first call created, never one it linked.
  */
 export function needsYouQuestions(w: Workspace, agentId: string, call: { kind?: string; ask?: string; context?: string; decisions?: NeedsYouDecision[]; questions?: string[] }, mode: QuestionMode, now: number,
-  previous: { createdIds?: string[]; questionIds?: string[] } | null, turnStartedAt: number | null = null): { questionIds: string[]; createdIds: string[]; decisions: NeedsYouDecision[]; dismissed: string[]; /** Open questions the ask only pointed at (invariant 302): the brief is them. */ pointed: string[] } {
-  const questionIds: string[] = [], createdIds: string[] = [], decisions: NeedsYouDecision[] = [], dismissed: string[] = [], pointed: string[] = [];
+  previous: { createdIds?: string[]; questionIds?: string[] } | null, turnStartedAt: number | null = null): { questionIds: string[]; createdIds: string[]; decisions: NeedsYouDecision[]; dismissed: string[] } {
+  const questionIds: string[] = [], createdIds: string[] = [], decisions: NeedsYouDecision[] = [], dismissed: string[] = [];
   for (const id of call.questions ?? []) {
     const q = w.questions.find(q => q.id === id);
     if (!q) throw new Error(`No question ${id} in this workspace.`);
@@ -297,17 +281,11 @@ export function needsYouQuestions(w: Workspace, agentId: string, call: { kind?: 
     if (questionIds.includes(q.id)) continue;
     questionIds.push(q.id); decisions.push(decisionOf(q));
   }
-  // Invariant 302 (a-pointer-ask-is-its-question): an ask that only points at open questions ("Waiting on your answer
-  // to Q30") is those questions, as questions=["Q30"] would be.
-  for (const q of pointedQuestions(call, w.questions)) {
-    if (questionIds.includes(q.id)) continue;
-    questionIds.push(q.id); decisions.push(decisionOf(q)); pointed.push(q.id);
-  }
   // Called twice in one turn: the last call wins, so what the first call created and this one doesn't keep closes.
   // Records from before 1.4.0-beta.25 have no createdIds; their questionIds were all created by the call.
   if (previous) for (const id of previous.createdIds ?? previous.questionIds ?? []) {
     const q = w.questions.find(q => q.id === id);
     if (q && isOpen(q) && !questionIds.includes(id) && q.via !== "ask") q.closed = { at: new Date(now).toISOString(), reason: "Replaced by a newer needs_you call.", by: agentId };
   }
-  return { questionIds, createdIds, decisions, dismissed, pointed };
+  return { questionIds, createdIds, decisions, dismissed };
 }

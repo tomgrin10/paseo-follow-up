@@ -132,9 +132,7 @@ async function loggingGit(t: { after(fn: () => unknown): void }, delayMs = 0) {
   return { env: { PATH: `${dir}:${process.env.PATH}` }, calls: async () => (await readFile(log, "utf8").catch(() => "")).split("\n").filter(Boolean) };
 }
 
-// Without Progress the hook still takes one tree print at a tracked turn's start, for sync-only-after-a-changing-turn
-// (tests/sync-changed-turn.test.ts), and none at Stop after a tool call already counted as the change.
-test("no Progress, little cost: one tree print at the turn's start, none at Stop after an edit", async t => {
+test("no Progress, no cost: without a runFile in scopes.json the hook takes no tree print (no git) on any turn", async t => {
   const git = await loggingGit(t);
   const f = await fixture(t, "claude", git.env);
   await f.scopes(null, null); // the worker names no runFile on a host without Progress's state folder
@@ -143,7 +141,7 @@ test("no Progress, little cost: one tree print at the turn's start, none at Stop
   await appendFile(join(f.repo, "app.txt"), "two\n");
   await f.fire({ hook_event_name: "PostToolUse", tool_name: "Edit", tool_input: { file_path: join(f.repo, "app.txt") } });
   assert.ok((await f.fire({ hook_event_name: "Stop", stop_hook_active: false })).includes(stopReason), "the usual reminder");
-  assert.equal((await git.calls()).filter(c => c.startsWith("status")).length, 1, "one git status, at the prompt");
+  assert.deepEqual((await git.calls()).filter(c => c.startsWith("status")), [], "no git status");
 });
 
 test("a git that times out or fails is a fact unknown: a run-file-only turn gets the usual reminder, never bookkeeping", async t => {

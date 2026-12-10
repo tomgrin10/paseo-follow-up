@@ -1,9 +1,7 @@
-import { featureOnNow } from "./features";
 import { Platform } from "react-native";
 import type { PluginClientContext } from "@getpaseo/plugin/client";
 import { isDesktopApp, isMac, matchesShortcut, newShortcutPreset, searchShortcutOf, shortcutLabel, type KeyEventLike, type NewShortcut, type SearchShortcut } from "../shared/search-key";
-import { displayValues } from "./display-store";
-import { subscribeDisplay } from "./display-store";
+import { displayValues, subscribeDisplay } from "./display";
 import { requestSearch } from "./search-focus";
 import type { FilterStepOwner, SearchFocus } from "../shared/search-focus";
 
@@ -66,10 +64,8 @@ export function installSearchShortcut(client: PluginClientContext, key: SearchKe
   let live = true;
   // The Display store's copy (client/display.tsx: the feed, or its poll on 0.15), never a read of its own
   // (one-read-per-key-at-mount): the values it already has, then every change.
-  // Dispatch off (invariant 242): its key is None, so the press reaches Paseo and ⌘K names no key.
-  const newShortcut = (values: { new_shortcut?: NewShortcut }) => featureOnNow("dispatch") ? values.new_shortcut : "none";
-  const now = displayValues(); if (now) { key.set(now.search_shortcut); extra?.key.set(newShortcut(now)); }
-  const offDisplay = subscribeDisplay(values => { key.set(values.search_shortcut); extra?.key.set(newShortcut(values)); });
+  const now = displayValues(); if (now) { key.set(now.search_shortcut); extra?.key.set(now.new_shortcut); }
+  const offDisplay = subscribeDisplay(values => { key.set(values.search_shortcut); extra?.key.set(values.new_shortcut); });
   const onKey = (e: DomKey) => {
     // New from anywhere shares this one listener (every-shortcut-is-configurable-and-never-paseo-s).
     if (extra && matchesShortcut(e, extra.key.preset(), mac) && !e.target?.closest?.(EDITOR_SELECTOR)) { e.preventDefault(); e.stopPropagation(); extra.open(); return; }
@@ -85,25 +81,4 @@ export function installSearchShortcut(client: PluginClientContext, key: SearchKe
   };
   doc.addEventListener("keydown", onKey, true);
   return () => { live = false; offDisplay(); doc.removeEventListener("keydown", onKey, true); };
-}
-
-/**
- * One press of Search from anywhere, for Paseo 0.20's action (keys-are-paseo-actions-on-0-20): the same steps as the
- * listener's match above. The sidebar view's filter first (invariant 190), then Home's search (invariant 116).
- */
-export function searchPress(client: PluginClientContext, open: { screenId: string; focus: SearchFocus; filter?: FilterStepOwner }): () => void {
-  return () => {
-    const step = open.filter?.press() ?? { to: "home", carry: "" };
-    if (step.to === "filter") return;
-    requestSearch(open.focus, () => client.openScreen({ screenId: open.screenId }), step.carry);
-  };
-}
-
-/**
- * Keeps both keys on the Display settings, for Paseo 0.20's actions, whose default binding follows them. Dispatch off
- * removes New's action itself there (installAnywhereActions), so New's key is the pick as it is.
- */
-export function followDisplayKeys(search: SearchKey, next: NewKey): () => void {
-  const now = displayValues(); if (now) { search.set(now.search_shortcut); next.set(now.new_shortcut); }
-  return subscribeDisplay(values => { search.set(values.search_shortcut); next.set(values.new_shortcut); });
 }

@@ -11,8 +11,6 @@ import { ROLE_DEFAULTS, ROLE_INFO, SAME_LABEL, hasSame, isJobRole, modelName, pr
 import { NO_PROMPT_MODE, jobRow, jobsHeader, preselect as toPreselect, recommendedEntry, type JobRowModel } from "../shared/job-rows";
 import { Button, Chip, Switch, errorText, text, type Theme } from "./kit";
 import { Spinner } from "./motion";
-import { useFeatures } from "./features";
-import { featureOn, type FeatureId } from "../shared/features.mjs";
 
 /**
  * The helper jobs as rows: setup's step and Settings → Agents both render <JobRows>, so they show the same
@@ -22,8 +20,7 @@ export const agentSettingsKey = ["follow-up", "agent-settings"];
 type RoleView = AgentSettingsView["roles"][number];
 const SAME = "__same";
 const DEFAULT = "__default";
-/** A job that is a big feature leads its row with the feature's one switch (shared/features.mjs, invariant 242). */
-const SWITCH: Partial<Record<AgentRole, FeatureId>> = { about: "summaries", overseer: "overseer", ranker: "ranker" };
+const SWITCH: Partial<Record<AgentRole, "enable_overseer" | "enable_ranker" | "enable_summaries">> = { about: "enable_summaries", overseer: "enable_overseer", ranker: "enable_ranker" };
 
 /** The one read of roles and the provider catalog, shared by every screen that shows the jobs. */
 export function useAgentSettings() {
@@ -37,7 +34,7 @@ export function useAgentSettings() {
       cache.setQueryData(agentSettingsKey, value);
       void cache.invalidateQueries({ queryKey: ["follow-up", "about"] });
       const r = value.roles.find(x => x.role === input.role);
-      if (r && !input.quiet) toast.show(input.role === "overseer" ? `Assistant: ${r.summary}. Restart it from Home to switch.` : `${ROLE_INFO[input.role].title}: ${r.summary}`, { variant: "success" });
+      if (r && !input.quiet) toast.show(input.role === "overseer" ? `Overseer: ${r.summary}. Restart it from Home to switch.` : `${ROLE_INFO[input.role].title}: ${r.summary}`, { variant: "success" });
     },
     onError: error => toast.error(errorText(error)),
   });
@@ -62,7 +59,6 @@ export function JobRows({ theme, compact, order, extra, preselect = false, brief
   const display = useSettings(displayPreferences);
   // The install kind, from setup's own read (no new request: the same query key Home and setup use).
   const install = useOnboarding().data?.install ?? null;
-  const features = useFeatures();
   const [open, setOpen] = useState<AgentRole | null>(null);
   const [bulk, setBulk] = useState(false);
   const data = query.data;
@@ -91,7 +87,7 @@ export function JobRows({ theme, compact, order, extra, preselect = false, brief
         await change.mutateAsync({ role: row.role, entry: recommendedEntry(roles[i], row.rec), quiet: true });
         if (row.role === "overseer") overseer = true;
       }
-      toast.show(overseer ? "Using the recommended models. A running Assistant switches when you restart it from Home." : "Using the recommended models.", { variant: "success" });
+      toast.show(overseer ? "Using the recommended models. A running Overseer switches when you restart it from Home." : "Using the recommended models.", { variant: "success" });
     } catch { /* the mutation's toast says why */ } finally { setBulk(false); }
   };
 
@@ -112,13 +108,13 @@ export function JobRows({ theme, compact, order, extra, preselect = false, brief
     </View>
     {roles.map((r, i) => {
       const field = SWITCH[r.role];
-      // The registry's state (follow.features), which reads AI priority's unset value as the install's default.
-      const on = field ? features.query.data?.features?.find(f => f.id === field)?.on ?? (display.status === "ready" ? (field === "ranker" ? rankerEnabled(display.values, install) : featureOn(field, display.values)) : null) : null;
+      // AI priority unset reads the install's default (rankerEnabled): off on a fresh install, on for an upgrade.
+      const on = field && display.status === "ready" ? (field === "enable_ranker" ? rankerEnabled(display.values, install) : display.values[field] !== false) : null;
       const Line = brief ? JobLine : JobRow;
       return <Line key={r.role} first={i === 0} row={rows[i]} r={r} catalog={catalog?.providers ?? []} loading={!catalog} theme={theme} compact={compact} busy={busy}
         open={open === r.role} onToggle={() => setOpen(open === r.role ? null : r.role)}
         // A job no available provider can run (needsGuard) shows off, and its notice says why; the setting is kept.
-        enabled={field ? (rows[i]!.blocked ? false : on) : undefined} onEnable={field && !rows[i]!.blocked ? v => features.change.mutate({ id: field, on: v }) : undefined}
+        enabled={field ? (rows[i]!.blocked ? false : on) : undefined} onEnable={field && display.status === "ready" && !rows[i]!.blocked ? v => void display.save({ ...display.values, [field]: v }, display.revision).catch(e => toast.error(errorText(e))) : undefined}
         save={entry => change.mutate({ role: r.role, entry })} extra={extra} />;
     })}
   </View>;

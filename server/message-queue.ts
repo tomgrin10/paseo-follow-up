@@ -1,8 +1,8 @@
 import { readFile } from "node:fs/promises";
-import { isAbsolute, join, relative } from "node:path";
-import { realpathNearest } from "./write-through";
+import { isAbsolute, join, relative, resolve } from "node:path";
+import { realpathSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { envelopeRank, MESSAGE_STUCK_MS, PASEO_UNREACHABLE, PROBE_MS, PROBE_SLOW_MS, PROBE_BACKOFF_AFTER_MS, envelopeText, ambiguousDelay, GONE_REASON, QUEUE_ATTEMPT_MS, QUEUE_CAP_MS, QUEUE_QUIET_MS, QUEUE_RECENT, neverLeftDelay, queueFileSchema, queueItemSchema, type QueueFile, type QueueItem, type QueueItemInput, type NewQueueItem, type QueueKind, type DeliveryReceipt, deliveryReceipt } from "../shared/queue";
+import { MESSAGE_STUCK_MS, PASEO_UNREACHABLE, PROBE_MS, PROBE_SLOW_MS, PROBE_BACKOFF_AFTER_MS, envelopeText, ambiguousDelay, GONE_REASON, QUEUE_ATTEMPT_MS, QUEUE_CAP_MS, QUEUE_QUIET_MS, QUEUE_RECENT, neverLeftDelay, queueFileSchema, queueItemSchema, type QueueFile, type QueueItem, type QueueItemInput, type NewQueueItem, type QueueKind, type DeliveryReceipt, deliveryReceipt } from "../shared/queue";
 import { ConversationGone, DeliveryDeferred, idRefused, realTimers, stableMessageId, withDeadline, type Timers } from "./delivery";
 import { WriteBehind, type WriteHealth } from "./write-behind";
 import type { Workspace } from "../shared/model";
@@ -45,12 +45,6 @@ export interface Channel {
    * repair that only waits on its settle window). Called only for envelopes holding a `now` item.
    */
   companions?(key: string, target: Target): Promise<NewQueueItem[]>;
-  /**
-   * A send that may have left, now confirmed absent from the agent's chat, is about to go again with its stored text:
-   * a reason here cancels it instead (a-task-message-rechecks-its-task, invariant 349: a task closed since the first
-   * attempt). Not called when it arrived or its arrival is unknown.
-   */
-  beforeResend?(item: QueueItem): Promise<string | null>;
 }
 /** A send that left: who got it, and Paseo's receipt (0.17.2+; null before). */
 export type Delivered = { to: string; receipt: DeliveryReceipt | null };
@@ -76,7 +70,8 @@ export const UNKNOWN_REASON = "Paseo didn't confirm it";
 export function queueTimeScale(directory: string, env: NodeJS.ProcessEnv = process.env, temp = tmpdir()): number {
   const value = Number(env.FOLLOW_UP_QUEUE_TIME_SCALE);
   if (!value || !(value > 0) || value >= 1) return 1;
-  const r = relative(realpathNearest(temp), realpathNearest(directory));
+  const real = (p: string) => { try { return realpathSync(p); } catch { return resolve(p); } };
+  const r = relative(real(temp), real(directory));
   if (r === "" || r.startsWith("..") || isAbsolute(r)) return 1;
   return Math.max(0.001, value);
 }
@@ -122,8 +117,6 @@ export class MessageQueue {
   private sentAt = new Map<string, number>();
   /** When Follow-up's last send to this agent started, or null (since this worker started). */
   lastSendTo(agentId: string): number | null { return this.sentAt.get(agentId) ?? null; }
-  /** Called once a send's items settle as sent, with who got them (the worker marks the main agent's own use). */
-  onSent?: (items: readonly QueueItem[], to: string | null, recovered?: boolean) => void;
   private images: QueueImages | null;
   constructor(readonly directory: string, private courier: Courier, o: { health?: WriteHealth; writeMs?: number; images?: QueueImages } = {}) {
     this.scale = queueTimeScale(directory);
@@ -293,7 +286,7 @@ export class MessageQueue {
           group.items.push(item);
         }
       }
-      group.items.sort((x, y) => envelopeRank(x) - envelopeRank(y) || x.createdAt.localeCompare(y.createdAt));
+      group.items.sort((x, y) => (x.priority === y.priority ? 0 : x.priority === "now" ? -1 : 1) || x.createdAt.localeCompare(y.createdAt));
       await this.send(group.items, group.target);
     }
   }
@@ -309,12 +302,7 @@ export class MessageQueue {
     if ("defer" in r) { await this.neverLeft(item, r.defer); return null; }
     if (item.state === "uncertain" && item.envelope) {
       const arrived = await this.check(item, r.target);
-      if (arrived.found) {
-        await this.settle(item, "sent", null, arrived.found);
-        // Found in the chat after its send timed out: the listener hears it like a send confirmed at once.
-        try { this.onSent?.([item], arrived.found, true); } catch { /* a listener never fails a send */ }
-        return null;
-      }
+      if (arrived.found) { await this.settle(item, "sent", null, arrived.found); return null; }
       if (arrived.unknown) {
         // An unknown isn't a no: check again on the ladder, its last step for as long as the chat can't tell. Never
         // failed here (a-queued-message-never-stops-short): only a gone target stops a message.
@@ -323,11 +311,6 @@ export class MessageQueue {
         await this.project(item); this.save();
         return null;
       }
-      // Confirmed absent: what the stored text asks may have closed since the first attempt.
-      let why: string | null = null;
-      try { why = await channel.beforeResend?.(item) ?? null; }
-      catch (error) { await this.neverLeft(item, error instanceof Error ? error.message : String(error)); return null; }
-      if (why) { await this.settle(item, "cancelled", why, null); return null; }
     }
     return r.target;
   }
@@ -374,7 +357,6 @@ export class MessageQueue {
       const { to, receipt: real } = typeof sent === "string" ? { to: sent, receipt: null } : sent;
       const receipt = real ?? harnessReceipt(this.directory);
       for (const item of items) { if (item.envelope) item.envelope.to = to; item.receipt = receipt; await this.settle(item, "sent", null, to); }
-      try { this.onSent?.(items, to); } catch { /* a listener never fails a send */ }
     } catch (error) {
       if (this.stopped) return;
       for (const item of items) {

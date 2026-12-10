@@ -1,5 +1,3 @@
-import { closedTaskReason } from "../shared/finished";
-import { realPrError } from "../shared/pr-error";
 import { followUpObligations } from "../shared/follow-up";
 import { taskSchedule } from "../shared/task-trigger";
 import { STOP_WAIT_MS, settleWithin, type Deadline } from "./teardown";
@@ -8,7 +6,6 @@ import { randomUUID } from "node:crypto";
 import { AUTO_BASELINE_MAX, AUTO_BASELINE_SETTLE_MS, completionBlockers, completionCheck, completionGate, DONE_CHECK_DECLARED, revokesDone, type CompletionGate, type Workspace, type State, type Batch, type Task } from "../shared/model";
 import { Store } from "./store";
 import { Github } from "./github";
-import { forgeOf } from "../shared/forge";
 import { batchPrompt, messageText, tasksFor, isRecovery, needsPrObservations, type TaskWording } from "./tasks";
 import { answerRecipients, developerAnswer, dismissQuestion, undoDismiss, syncTaskQuestions, type AnswerAction } from "./questions";
 import { answerMessage, isOpen as isOpenQuestion, type Question } from "../shared/questions";
@@ -26,12 +23,11 @@ import { recordSnapshot } from "./deployment-anchor";
 import { askRefusal } from "../shared/reopen";
 import { pruneUnsent } from "./batch-archive";
 import { holdSuperseded, liftHold } from "../shared/status";
-import { agentAnswered, autoSentLastHour, changeRequestOnly, noProgressSends, autoTurnsPerHour, DEFAULT_MAX_AUTO_SENDS, runningAutoTurns, changedNotGone, conditionId, holdsQueue, inProgressHolds, IN_PROGRESS_MAX_MS, isCapped, MAIN_WAIT, movedOnReason, personHeld, personPart, QUIET_WAIT, readSince, repairWait, sendDecision, settleGoneParts, settleUnacknowledged, stillApplies, stuckRepair, UNACKNOWLEDGED_MS, type MainWait } from "../shared/send-decision";
+import { agentAnswered, autoSentLastHour, autoTurnsPerHour, DEFAULT_MAX_AUTO_SENDS, runningAutoTurns, changedNotGone, conditionId, holdsQueue, inProgressHolds, IN_PROGRESS_MAX_MS, isCapped, MAIN_WAIT, movedOnReason, personHeld, personPart, QUIET_WAIT, readSince, repairWait, sendDecision, settleUnacknowledged, stillApplies, stuckRepair, UNACKNOWLEDGED_MS, type MainWait } from "../shared/send-decision";
 import { isRepair } from "../shared/task-rows";
 import { outsideQuestions, parseOutsideId, type OutsideRun } from "../shared/outside-run";
 import { dismissItem, undoDismissItem } from "./dismiss";
 import { applyOutsideRun, comebacks, outsideItemId, projectOutside, recordOutsideAnswer, resolveOutside } from "./outside-answers";
-import { cacheAge } from "../shared/cache-age";
 export { settleUnacknowledged, UNACKNOWLEDGED_MS, NO_PROGRESS_CAP, repairWait, QUIET_WAIT } from "../shared/send-decision";
 
 export interface Runtime {
@@ -47,7 +43,7 @@ export interface Runtime {
   guarded?: boolean; guardedInterruptionId?: string;
   /** The main agent's runtime is loaded (see isLoaded). Undefined means unknown. Never gates a send (Q177): a send resumes it. */
   mainLoaded?: boolean;
-  /** The main agent was in use (a user message or its own work) within the active window. Undefined means unknown. */
+  /** The main agent had a user message within the active window. Undefined means unknown. */
   mainRecent?: boolean;
   /** The main agent's title in Paseo. Undefined means unknown. */
   mainTitle?: string | null;
@@ -167,7 +163,7 @@ export class Engine {
         }
         // A batch left blocked or unconfirmed by a release before a-batch-item-leaves-once-nothing-applies, whose PRs
         // have since merged or changed, settles at start-up, dormant workspaces included (no tick observes those).
-        if (w.enable_tracking && !w.archived) { settleMoot(w, eligible, this.now()); settleGoneParts(w); }
+        if (w.enable_tracking && !w.archived) settleMoot(w, eligible, this.now());
         const healed = healBatches(w);
         if (healed.restored || healed.relabelled || healed.duplicates) console.warn(`[follow-up] healed batches in ${w.id}: ${healed.restored} answered restored, ${healed.relabelled} relabelled as updated, ${healed.duplicates} duplicates set aside`);
         for (const b of w.batches) if (isRecovery(b) && b.state === "pending" && !b.enable_manual_recovery) { b.state = "cancelled"; b.result = "Recovery is now optional. Run recovery when needed; registered work continues independently."; }
@@ -283,7 +279,7 @@ export class Engine {
       // ~150 small objects, so their JSON is cheap.
       const rowsKey = JSON.stringify(discovered);
       const lastDiscovery = this.lastDiscovery;
-      const fresh = !lastDiscovery || lastDiscovery.rows !== rowsKey || lastDiscovery.state !== saved || cacheAge(this.now(), lastDiscovery.at) >= OBSERVE_FULL_MS;
+      const fresh = !lastDiscovery || lastDiscovery.rows !== rowsKey || lastDiscovery.state !== saved || this.now() - lastDiscovery.at >= OBSERVE_FULL_MS;
       if (fresh) await this.store.mutate(state => {
         applyDiscovery(state, discovered.filter(row => followsByDefault(state, row) || saved.workspaces.some(w => w.id === row.id && w.enable_tracking && !w.archived)), this.now());
         migrateActiveScope(state, new Set(discovered.filter(row => row.active !== false).map(row => row.id)));
@@ -316,11 +312,10 @@ export class Engine {
       // rules, like the 120 s acknowledgement, run on that pass). The checks cost a ~200-byte JSON and a shallow compare per PR.
       const runtimeKey = JSON.stringify(runtime);
       const githubWait = this.githubWait(original);
-      // GitHub off speaks only for a workspace with a GitHub PR: GitLab merge requests are read without gh.
-      const githubOff = original.prs.some(p => forgeOf(p.repo) === "github") ? off : null;
+      const githubOff = original.prs.length ? off : null;
       const last = this.observedPass.get(original.id);
       // A scheduled task due since the last pass makes it a full pass, so a trigger fires at its time, not up to a minute late.
-      const untouched = (original.githubWait?.until ?? null) === githubWait && (original.githubOff ?? null) === githubOff && !!last && last.w === original && last.runtime === runtimeKey && cacheAge(this.now(), last.at) < OBSERVE_FULL_MS && this.now() < last.dueAt && o.workspaceId !== original.id &&
+      const untouched = (original.githubWait?.until ?? null) === githubWait && (original.githubOff ?? null) === githubOff && !!last && last.w === original && last.runtime === runtimeKey && this.now() - last.at < OBSERVE_FULL_MS && this.now() < last.dueAt && o.workspaceId !== original.id &&
         original.prs.every(p => { const seen = observations.get(p.key); return !seen || seen.error === p.error && sameSnapshot(seen.snapshot, p.snapshot, !isHot(original) && !awaitsRead(original)); });
       if (!untouched) this.observationWrites++;
       if (!untouched) await this.store.mutateWorkspace(original.id, w => {
@@ -629,7 +624,7 @@ export class Engine {
   attachQueue(queue: MessageQueue): void {
     this.queue = queue;
     queue.register("answer", { resolve: item => this.resolveAnswer(item), project: item => this.projectAnswer(item) });
-    queue.register("repair", { resolve: item => this.resolveRepair(item), project: item => this.projectRepair(item), companions: (key, target) => this.rideAlong(key, target), beforeResend: item => this.repairTasksClosed(item) });
+    queue.register("repair", { resolve: item => this.resolveRepair(item), project: item => this.projectRepair(item), companions: (key, target) => this.rideAlong(key, target) });
     queue.register("recovery", { resolve: item => this.resolveRecovery(item), project: item => this.projectRepair(item) });
   }
   private answerItem(workspaceId: string, q: Question, now = false): NewQueueItem {
@@ -750,8 +745,7 @@ export class Engine {
     if (item.ref.automatic && (!w.enable_auto_sends || this.autoSendsHeld())) return { cancel: "Auto-send was turned off." };
     if (w.goneAgent?.agentId === w.mainAgentId) return { cancel: GONE_REASON };
     if (w.batches.some(o => o.id !== b.id && !isRecovery(o) && holdsQueue(o))) return { defer: "waits for the last message to finish" };
-    if (needsPrObservations(w, b) && w.prs.some(p => realPrError(p.error) || !p.snapshot?.complete)) return { defer: "waits until GitHub answers, so the message isn't based on stale PRs" };
-    for (const t of b.tasks) if (t.kind === "obligation") { const closed = closedTaskReason(w, t.target); if (closed) return { cancel: closed }; }
+    if (needsPrObservations(w, b) && w.prs.some(p => p.error || !p.snapshot?.complete)) return { defer: "waits until GitHub answers, so the message isn't based on stale PRs" };
     const eligible = tasksFor(w, this.now(), this.wording);
     if (b.tasks.some(t => t.kind === "obligation" && !eligible.some(e => e.key === t.key && e.fingerprint === t.fingerprint))) return { cancel: "Task dependencies changed or deployment evidence expired. Review the updated message." };
     let runtime: Runtime;
@@ -771,20 +765,8 @@ export class Engine {
     if (item.ref.automatic && (!fresh.enable_auto_sends || this.autoSendsHeld())) return { cancel: "Auto-send was turned off." };
     // An Auto-sent repair whose conditions cleared down to the Done check never goes out as one (done-check-waits-on-you).
     if (item.ref.automatic && completionCheck(freshBatch)) return { cancel: "The Done check waits for Ask to finish." };
-    // The task list after the last wait decides what goes (invariant 349): a task closed meanwhile never reaches the agent.
-    for (const t of freshBatch.tasks) if (t.kind === "obligation") { const closed = closedTaskReason(fresh, t.target); if (closed) return { cancel: closed }; }
-    const freshEligible = tasksFor(fresh, this.now(), this.wording);
-    if (freshBatch.tasks.some(t => t.kind === "obligation" && !freshEligible.some(e => e.key === t.key && e.fingerprint === t.fingerprint))) return { cancel: "Task dependencies changed or deployment evidence expired. Review the updated message." };
     item.text = batchPrompt(fresh, freshBatch);
     return { target: { workspaceId: w.id, recipients: [w.mainAgentId] } };
-  }
-  /** Invariant 349 on a resend: a repair whose send was confirmed absent goes again only while its tasks are open. */
-  private async repairTasksClosed(item: QueueItem): Promise<string | null> {
-    const w = (await this.store.snapshot()).workspaces.find(w => w.id === item.ref.workspaceId);
-    const b = w?.batches.find(b => b.id === item.ref.batchId);
-    if (!w || !b) return null;
-    for (const t of b.tasks) if (t.kind === "obligation") { const closed = closedTaskReason(w, t.target); if (closed) return closed; }
-    return null;
   }
   /** A recovery batch's agent is made when it goes out (a Paseo call), never in the reply. */
   private async resolveRecovery(item: QueueItem): Promise<Resolution> {
@@ -895,7 +877,7 @@ export class Engine {
       // Each PR's first complete read within the settle window adds what it already shows; PRs found later are new work.
       const base = w.autoSendsBaseline;
       const repairs = tasks.filter(t => ["conflict", "review", "checks", "restack"].includes(t.kind));
-      const read = w.prs.filter(p => !realPrError(p.error) && p.snapshot?.complete);
+      const read = w.prs.filter(p => !p.error && p.snapshot?.complete);
       if (base.keys === null && read.length === w.prs.length)
         w.autoSendsBaseline = { at: base.at, keys: repairs.map(conditionId).slice(0, AUTO_BASELINE_MAX), prs: read.map(p => p.key).slice(0, AUTO_BASELINE_MAX) };
       else if (base.keys !== null && this.now() - Date.parse(base.at) < AUTO_BASELINE_SETTLE_MS) {
@@ -916,9 +898,6 @@ export class Engine {
     // A stuck batch re-checks what it asked for like a queued one: once nothing still applies, it settles and leaves
     // Needs you (a-batch-item-leaves-once-nothing-applies).
     settleMoot(w, tasks, this.now());
-    // A person part leaves with its task: once GitHub no longer shows the condition, nothing of it waits on a person
-    // (a-person-part-leaves-with-its-task), and it stays gone if the condition comes back as new work.
-    settleGoneParts(w);
     // A human-only outcome isn't a delivery that awaits GitHub: its still-open conditions are held as "person" at once.
     // An in-progress answer holds its unchanged conditions while the agent's work runs (inProgressHolds), then they go
     // out again like any unacknowledged condition, toward the same cap.
@@ -927,10 +906,7 @@ export class Engine {
     const stillDelivered = (b: Batch) => completionCheck(b) ? b.movedOn?.why !== "retried" && (b.state !== "completed" || !!b.sentAt || !b.unacknowledged) :
       b.state !== "completed" || !(b.unacknowledged || b.humanOnly || b.inProgress && !inProgressHolds(w, b, this.now()));
     const delivered = new Set(w.batches.filter(b => ["sending", "sent", "completed", "blocked", "uncertain"].includes(b.state) && stillDelivered(b))
-      .flatMap(b => b.tasks.filter(t => b.state !== "completed" || b.inProgress || !isRepair(t) || !readSince(w, t, b.settledAt) ||
-        // Invariant 305: an acknowledged answer to a thread-less change request settles that review until a newer one,
-        // unless the developer handed it back since (Retry re-arms its sends, taskRetries).
-        !b.unacknowledged && changeRequestOnly(t) && noProgressSends(w, t) > 0).map(conditionId)));
+      .flatMap(b => b.tasks.filter(t => b.state !== "completed" || b.inProgress || !isRepair(t) || !readSince(w, t, b.settledAt)).map(conditionId)));
     const completion = tasks.find(t => t.kind === "completion");
     const completionId = completion && conditionId(completion);
     const check = completionId ? w.batches.findLast(b => b.state !== "cancelled" && completionCheck(b) &&
@@ -1026,25 +1002,20 @@ export class Engine {
       agentWorkspace({ version: 1, workspaces: [w] }, agentId, "read", w.id);
       requireTracking(w, agentId);
       const b = w.batches.find(b => b.id === batchId);
-      // Still in progress, the agent may name its person part again or take back one set by mistake (waitingOn ""):
-      // only the part and the words change, never when it settled (a-person-part-leaves-with-its-task).
-      const restated = !!b?.inProgress && b.state === "completed" && outcome === "in_progress" && waitingOn !== undefined && !humanOnly;
-      if (!b || !restated && !["sending", "sent", "blocked", "uncertain"].includes(b.state)) throw new Error("Batch is not awaiting acknowledgment.");
+      if (!b || !["sending", "sent", "blocked", "uncertain"].includes(b.state)) throw new Error("Batch is not awaiting acknowledgment.");
       if ((b.recipientAgentId ?? w.mainAgentId) !== agentId) throw new Error(`Only the assigned agent can acknowledge this batch: expected agent ${b.recipientAgentId ?? w.mainAgentId}, received agent ${agentId}.`);
       if (outcome === "completed" && b.tasks.some(t => t.kind === "obligation" && w.obligations.some(o => o.id === t.target && o.communication && o.status !== "waived" && (o.status !== "done" || !replyRecorded(o.communication))))) throw new Error("Record the sent reply on each communication task before completing this batch, or acknowledge blocked with the posting/access reason.");
       if (humanOnly && (isRecovery(b) || completionCheck(b))) throw new Error("humanOnly is for repair batches. Acknowledge this one blocked with the reason.");
       if (outcome === "in_progress" && (isRecovery(b) || completionCheck(b))) throw new Error("in_progress is for repair batches. Acknowledge this one completed or blocked.");
-      if (restated) { b.result = result; if (waitingOn!.trim()) b.waitingOn = waitingOn!.trim(); else delete b.waitingOn; return w; }
       // in_progress: the agent (or its own subagent) is already on it. Not a failure and not finished: the batch settles
       // completed and its unchanged conditions wait for that work (inProgressHolds), never sent again meanwhile.
       b.state = humanOnly || outcome === "in_progress" ? "completed" : outcome; b.result = result; b.acknowledgmentError = null; b.settledAt = new Date(this.now()).toISOString();
       if (completionCheck(b) && outcome === "completed") b.doneCheckOutcome = "acknowledged";
       if (humanOnly) b.humanOnly = true; else delete b.humanOnly;
       // The person part is this answer's: a later answer without one says nothing waits on a person any more.
-      // An in_progress answer that leaves waitingOn out carries the last one over: "already on it" isn't "nothing waits on
-      // a person". An explicit empty waitingOn takes a part set by mistake back while staying in progress; a completed or
-      // blocked answer without one, or Hand back to agent, clears it too.
-      const carried = outcome === "in_progress" && waitingOn === undefined ? b.tasks.map(t => personPart({ ...w, batches: w.batches.filter(x => x !== b) }, t.key)?.text).find(Boolean) : undefined;
+      // An in_progress answer that names none carries the last one over: "already on it" isn't "nothing waits on a person".
+      // A completed or blocked answer without one, or Hand back to agent, clears it.
+      const carried = outcome === "in_progress" && !waitingOn?.trim() ? b.tasks.map(t => personPart({ batches: w.batches.filter(x => x !== b) }, t.key)?.text).find(Boolean) : undefined;
       const part = waitingOn?.trim() || carried;
       if (part && !isRecovery(b) && !completionCheck(b)) b.waitingOn = part; else delete b.waitingOn;
       if (outcome === "in_progress") b.inProgress = true; else delete b.inProgress;

@@ -8,8 +8,6 @@ import { HOME_GROUPS, buildHome, type HomeGroupId, type PaseoWorkspaceLite, type
 import type { InboxRow } from "./inbox";
 import type { ListWorkspace as Workspace } from "./list";
 import type { Priority } from "./priorities";
-import { refOf, prRef } from "./forge";
-import { keysFromBranch, linearKeyMatches, linearKeysIn } from "./about";
 
 /**
  * The Overseer (1.4.0-beta.0): one long-lived agent the developer talks to about the work and the other agents.
@@ -19,17 +17,14 @@ import { keysFromBranch, linearKeyMatches, linearKeysIn } from "./about";
 
 /** The label Follow-up puts on the Overseer agent. Discovery, tracking and the inbox counts skip agents carrying it. */
 export const OVERSEER_LABEL = "follow-up.overseer";
-export const OVERSEER_TITLE = "Assistant";
-/** The title versions before 2.8.0 gave its Paseo agent and workspace: matched to rename them, never shown. */
-export const LEGACY_OVERSEER_TITLE = "Overseer";
+export const OVERSEER_TITLE = "Overseer";
 /** Prefix on every task the Overseer forwards, so the receiving agent knows whose words they are. */
-export const FORWARD_PREFIX = "From the developer via the Assistant:";
+export const FORWARD_PREFIX = "From the developer via Overseer:";
 /**
  * Every prefix a forwarded message has carried. An earlier one named the developer; old transcripts keep that spelling,
  * so anything that recognises a forward checks all of them (isForwarded).
  */
-/** Before 2.8.0 the Assistant was called the Overseer: messages already in chats keep the old prefixes, still read as forwards. */
-export const FORWARD_PREFIXES = [FORWARD_PREFIX, "From the developer via Overseer:", "From Tom via Overseer:"] as const;
+export const FORWARD_PREFIXES = [FORWARD_PREFIX, "From Tom via Overseer:"] as const;
 export const isForwarded = (text: string) => FORWARD_PREFIXES.some(p => text.trimStart().startsWith(p));
 
 export const overseerStateSchema = z.object({
@@ -85,16 +80,9 @@ export type WorkstreamRow = {
   sending?: Sending | null;
 };
 
-/** Linear team prefixes Follow-up knows (shared/linked.ts `knownTeams`); empty or absent when none are known yet. */
-export type Teams = readonly string[] | null | undefined;
-/** The Linear keys in some texts, through the one matcher (shared/about.ts `linearKeyMatches`, invariant 365). */
-export const linearKeys = (texts: readonly (string | null | undefined)[], teams?: Teams): string[] => linearKeysIn(texts, { teams });
-/** `text` without the Linear keys the matcher finds in it. */
-const withoutKeys = (text: string, teams?: Teams) => {
-  let out = text;
-  for (const m of linearKeyMatches(text, { teams }).reverse()) out = `${out.slice(0, m.at)} ${out.slice(m.at + m.length)}`;
-  return out;
-};
+const KEY = /\b[A-Z][A-Z0-9]{1,9}-\d{1,6}\b/g;
+export const linearKeys = (...texts: (string | null | undefined)[]): string[] =>
+  [...new Set(texts.flatMap(t => (t ?? "").toUpperCase().match(KEY) ?? []))];
 
 const prChecks = (p: Workspace["prs"][number]): WorkstreamPr["checks"] => {
   const s = p.snapshot;
@@ -152,7 +140,7 @@ function rowOf(s: Workstream, w: Workspace | undefined, p: PaseoWorkspaceLite | 
     ask: needs ? [s.word, s.line].filter(Boolean).join(": ") || null : null, askKind: needs ? s.word : null,
     activity: needs ? null : s.line || null, activityAt: s.activityAt ?? s.at,
     priority: s.priority ? { score: s.priority.score, reason: s.priority.reason } : null,
-    keys: [...new Set([...linearKeys([s.title, p?.pr?.title, ...(w?.prs ?? []).map(x => x.snapshot?.title)]), ...keysFromBranch(p?.branch)])],
+    keys: linearKeys(s.title, p?.branch, p?.pr?.title, ...(w?.prs ?? []).map(x => x.snapshot?.title)),
     dormant: false,
   };
 }
@@ -162,7 +150,7 @@ const CHECK: Record<WorkstreamPr["checks"], string> = { passed: "✓", failed: "
 
 /** One compact digest line for a workstream (≈ 25–40 tokens). */
 export function digestLine(r: WorkstreamRow): string {
-  const prs = r.prs.filter(p => !["MERGED", "CLOSED"].includes(p.state)).slice(0, 3).map(p => `${prRef(p.key)}${CHECK[p.checks]}${p.threads ? ` ${p.threads}t` : ""}`);
+  const prs = r.prs.filter(p => !["MERGED", "CLOSED"].includes(p.state)).slice(0, 3).map(p => `#${p.number}${CHECK[p.checks]}${p.threads ? ` ${p.threads}t` : ""}`);
   const merged = r.prs.filter(p => p.state === "MERGED").length;
   return [
     `${clip(r.title, 60)}${r.branch ? ` [${clip(r.branch, 40)}]` : ""}`,
@@ -189,7 +177,7 @@ export function pageRows(rows: WorkstreamRow[], opts: { page?: number; size?: nu
   const filtered = searchRows(grouped, r => [
     { field: "name", text: r.title }, { field: "branch", text: r.branch ?? "" },
     { field: "project", text: r.project ?? "" }, { field: "ask", text: [r.ask, r.activity].filter(Boolean).join(" ") },
-    { field: "linked", text: r.keys.join(" ") }, { field: "pr", text: r.prs.map(p => `${prRef(p.key)}`).join(" ") },
+    { field: "linked", text: r.keys.join(" ") }, { field: "pr", text: r.prs.map(p => `#${p.number}`).join(" ") },
   ], q ?? "");
   const pages = Math.max(1, Math.ceil(filtered.length / size));
   const page = Math.min(Math.max(opts.page ?? 1, 1), pages);
@@ -217,12 +205,10 @@ export type DigestFile = {
    * compass_* tools, never a source.
    */
   compass?: string[];
-  /** The developer's focus in words ("app"), when Focus is on. */
-  focus?: string;
 };
 const hash = (s: string) => { let h = 2166136261; for (let i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 16777619); } return (h >>> 0).toString(36); };
 /** The digest file. Only meaningful fields go into the hash, so a ticking age never counts as a change. */
-export function digestFile(agentId: string, rows: WorkstreamRow[], now: number, compass: readonly string[] = [], focus: string | null = null): DigestFile {
+export function digestFile(agentId: string, rows: WorkstreamRow[], now: number, compass: readonly string[] = []): DigestFile {
   const ordered = orderRows(rows);
   const out = ordered.map(r => {
     if (r.dormant) { const line = `${clip(r.title, 50)} ws=${r.workspaceId}`; return { id: r.workspaceId, group: r.group, line, hash: hash(`rest|${line}`), resting: true as const }; }
@@ -230,10 +216,8 @@ export function digestFile(agentId: string, rows: WorkstreamRow[], now: number, 
   });
   return {
     version: 1, agentId, at: new Date(now).toISOString(), total: ordered.length, needs: ordered.filter(r => r.group === "needs").length,
-    hash: hash(`${agentId}|${out.map(r => `${r.id}:${r.hash}`).join(",")}${compass.length ? `|c:${compass.join("\n")}` : ""}${focus ? `|f:${focus}` : ""}`), rows: out,
+    hash: hash(`${agentId}|${out.map(r => `${r.id}:${r.hash}`).join(",")}${compass.length ? `|c:${compass.join("\n")}` : ""}`), rows: out,
     ...(compass.length ? { compass: [...compass] } : {}),
-    // Focus (shared/focus.ts): what the developer is focused on; the Assistant still sees every workspace.
-    ...(focus ? { focus } : {}),
   };
 }
 
@@ -248,8 +232,7 @@ export type Candidate = { workspaceId: string; agentId: string | null; title: st
  * branch, words of the workspace name, words of its open ask, then recent activity as a tie-breaker.
  */
 export function scoreCandidates(ask: string, rows: WorkstreamRow[], now: number): Candidate[] {
-  // Any case: a key only counts when a workstream already holds it, so "the acme-12 one" finds ACME-12.
-  const keys = linearKeysIn([ask], { anyCase: true });
+  const keys = linearKeys(ask);
   const prNumbers = [...ask.matchAll(/(?:#|pull\/|pr\s*)(\d{1,6})\b/gi)].map(m => Number(m[1]));
   const tokens = new Set(words(ask));
   const lowered = ask.toLowerCase();
@@ -259,7 +242,7 @@ export function scoreCandidates(ask: string, rows: WorkstreamRow[], now: number)
     const hitKeys = keys.filter(k => r.keys.includes(k));
     if (hitKeys.length) { score += 60; reasons.push(`key ${hitKeys.join(", ")}`); }
     const hitPrs = prNumbers.filter(n => r.prs.some(p => p.number === n));
-    if (hitPrs.length) { score += 60; reasons.push(`PR ${r.prs.filter(p => hitPrs.includes(p.number)).map(p => prRef(p.key)).join(", ")}`); }
+    if (hitPrs.length) { score += 60; reasons.push(`PR #${hitPrs.join(", #")}`); }
     if (r.branch && r.branch.length >= 4 && lowered.includes(r.branch.toLowerCase())) { score += 45; reasons.push(`branch ${r.branch}`); }
     else {
       const b = words(r.branch?.replace(/^[\w.-]+\//, "")).filter(w => tokens.has(w));
@@ -300,9 +283,9 @@ export function forwardedSender(input: { replyToAsk: boolean; targetFlagged: boo
 export const forwardText = (text: string) => `${FORWARD_PREFIX} ${text.trim()}`;
 
 /** A workspace name from a task: the Linear key first when there is one, then the first words, at most 60 chars. */
-export function workspaceTitleFor(task: string, key?: string | null, teams?: Teams): string {
-  const k = key ?? linearKeys([task], teams)[0] ?? null;
-  const body = withoutKeys(task, teams).replace(/\s+/g, " ").replace(/^[\s:,.-]+/, "").trim();
+export function workspaceTitleFor(task: string, key?: string | null): string {
+  const k = key ?? linearKeys(task)[0] ?? null;
+  const body = task.replace(KEY, "").replace(/\s+/g, " ").replace(/^[\s:,.-]+/, "").trim();
   const title = `${k ? `${k} ` : ""}${body.charAt(0).toUpperCase()}${body.slice(1)}`;
   return clip(title, 60).replace(/[.…]+$/, "");
 }
@@ -348,8 +331,8 @@ const WH_QUESTION = /^(which|what|how|why|where|when|who|whose|is|are|was|were|d
 /** A whole message that says yes to the Overseer's proposal. */
 const YES = /^(?:yes|yeah|yep|yup|ya|y|sure|ok(?:ay)?|k|go(?: ahead| for it)?|do it|do (?:both|all|them|those|these|each)|both|all of them|all|approved?|start (?:it|them|both|all)|please do|sounds good|lgtm|ship it|go on|proceed|confirmed?)\b/;
 
-/** Clauses: sentences, lines, and "but"/";" breaks, lower-cased unless `keepCase` (keys are read in their own case). */
-const clauses = (text: string, keepCase = false) => (keepCase ? text : text.toLowerCase()).split(/[.!?;\n]+|,?\s+but\s+|,\s+(?=not\b)/i).map(c => c.trim()).filter(Boolean);
+/** Clauses: sentences, lines, and "but"/";" breaks, lower-cased. */
+const clauses = (text: string) => text.toLowerCase().split(/[.!?;\n]+|,?\s+but\s+|,\s+(?=not\b)/).map(c => c.trim()).filter(Boolean);
 
 /** A clause that asks for new work: an imperative or polite request with a start verb and something to start. */
 function requests(clause: string): boolean {
@@ -364,17 +347,17 @@ function requests(clause: string): boolean {
   // The verb's object, past particles, articles and counts: "spin up agents", "start a new workspace", "kick them off".
   const object = rest.trim().split(/[\s,:]+/).find(w => !/^(up|off|on|a|an|the|new|some|more|another|\d+|two|three|separate|fresh|working)$/.test(w)) ?? "";
   if (WORKSPACE.test(object)) return true;
-  return STRONG.has(verb) && (linearKeyMatches(object, { anyCase: true }).length > 0 || ANAPHOR.test(object) || object === "work");
+  return STRONG.has(verb) && (new RegExp(`^${KEY.source}$`, "i").test(object) || ANAPHOR.test(object) || object === "work");
 }
 
 /** Keys named in clauses that say no ("not ACME-14", "skip ACME-14", "don't start ACME-14"). */
-const negatedKeys = (text: string, teams?: Teams) => clauses(text, true).filter(c => NEGATION.test(c.toLowerCase())).flatMap(c => linearKeys([c], teams));
+const negatedKeys = (text: string) => clauses(text).filter(c => NEGATION.test(c)).flatMap(c => linearKeys(c));
 
 /** A card decision's pick that starts a workspace: "New workspace", or yes/start on a question about starting one. */
 const startsWork = (label: string | null, question: string) => !!label && (/\bnew (workspace|worktree|agent)s?\b/i.test(label) || (/^(yes|start|go|do it)\b/i.test(label) && /\b(start|new|workspace|worktree)\b/i.test(question)));
 
 /** A Follow-up answer from the Overseer's own card: exactly the decisions answered with a start pick. */
-function cardApproval(text: string, teams?: Teams): StartApproval | null | undefined {
+function cardApproval(text: string): StartApproval | null | undefined {
   const head = envelopeParts(text)[0] ?? text;
   if (!head.trim().startsWith(ANSWER_PREFIX)) return undefined;
   const several = parseAnswersMessage(head);
@@ -383,10 +366,10 @@ function cardApproval(text: string, teams?: Teams): StartApproval | null | undef
   if (!decisions.length) return undefined;
   const keys: string[] = []; const declined: string[] = []; let unnamed = false;
   for (const d of decisions) {
-    const named = linearKeys([d.question], teams);
+    const named = linearKeys(d.question);
     // "Something else" in the developer's own words reads like a chat message about that decision.
     const words = d.choice === OTHER_LABEL ? (d.words ?? d.label?.replace(/^"|"$/g, "") ?? "") : "";
-    const own = words ? startApproval(words, d.question, teams) : null;
+    const own = words ? startApproval(words, d.question) : null;
     if ((d.choice !== OTHER_LABEL && startsWork(d.label, d.question)) || own) {
       const k = own?.keys ?? named;
       if (k.length) keys.push(...k); else unnamed = true;
@@ -401,14 +384,14 @@ function cardApproval(text: string, teams?: Teams): StartApproval | null | undef
  * what the Overseer said since the developer's previous message (its reply and its card): a bare "yes", or "spin
  * these up", approves the keys it named.
  */
-export function startApproval(message: string | null | undefined, proposal?: string | null, teams?: Teams): StartApproval | null {
+export function startApproval(message: string | null | undefined, proposal?: string | null): StartApproval | null {
   const m = (message ?? "").trim();
   if (!m) return null;
-  const card = cardApproval(m, teams);
+  const card = cardApproval(m);
   if (card !== undefined) return card;
-  const declined = negatedKeys(m, teams);
-  const named = linearKeys([m], teams).filter(k => !declined.includes(k));
-  const proposed = linearKeys([proposal], teams).filter(k => !declined.includes(k));
+  const declined = negatedKeys(m);
+  const named = linearKeys(m).filter(k => !declined.includes(k));
+  const proposed = linearKeys(proposal).filter(k => !declined.includes(k));
   const parts = clauses(m);
   if (parts.some(requests)) {
     // Named keys win; "these"/"this"/"both" points at what the Overseer proposed; otherwise any work they described.
@@ -427,7 +410,7 @@ export function startApproval(message: string | null | undefined, proposal?: str
  * keys it names and the "start these" request itself, or null when nothing else is left. For a card answer, the note
  * the developer wrote on that key's decision. Never the Overseer's paraphrase of the issue: the agent reads it itself.
  */
-export function developerNote(message: string | null | undefined, key: string | null, teams?: Teams): string | null {
+export function developerNote(message: string | null | undefined, key: string | null): string | null {
   const m = (message ?? "").trim();
   if (!m) return null;
   const head = envelopeParts(m)[0] ?? m;
@@ -435,14 +418,14 @@ export function developerNote(message: string | null | undefined, key: string | 
     const several = parseAnswersMessage(head);
     const one = several ? null : parseAnswerMessage(head);
     const decisions = several?.answers ?? (one ? [{ question: one.title, choice: one.choice, label: one.label, words: one.words }] : []);
-    const d = decisions.find(d => key && linearKeys([d.question], teams).includes(key.toUpperCase())) ?? (decisions.length === 1 ? decisions[0] : null);
+    const d = decisions.find(d => key && linearKeys(d.question).includes(key.toUpperCase())) ?? (decisions.length === 1 ? decisions[0] : null);
     const words = d ? d.words ?? (d.choice === OTHER_LABEL ? d.label?.replace(/^"|"$/g, "") ?? null : null) : null;
     return words?.trim() || null;
   }
   const kept = m.split(/[.!?;\n]+|,\s*/).filter(f => {
     const lower = f.toLowerCase().trim();
     return !requests(lower) && !(YES.test(lower) && lower.replace(YES, "").replace(/[^a-z]+/g, "").length === 0);
-  }).map(f => withoutKeys(f, teams).replace(/\s+/g, " ").replace(/^[\s:,&-]+|[\s:,&-]+$/g, "").replace(/^(and|also|then|but)\s+/i, "").trim())
+  }).map(f => f.replace(new RegExp(KEY.source, "gi"), " ").replace(/\s+/g, " ").replace(/^[\s:,&-]+|[\s:,&-]+$/g, "").replace(/^(and|also|then|but)\s+/i, "").trim())
     .filter(f => /[a-z]/i.test(f) && !/^(and|or|for|these|those|them|both|all|please|thanks|thank you|asap|now)$/i.test(f));
   return kept.length ? kept.join(". ") : null;
 }
@@ -480,20 +463,14 @@ export function approvesNewWorkspace(message: string | null | undefined, proposa
  */
 export const OVERSEER_INVITE = "Ask about any workspace or agent";
 /** The pinned row's state and line, from the Overseer's status and its own inbox row. Null: the Overseer is off. */
-/**
- * The pinned Overseer row: its state, its line and the day's dot (invariant 323). While it's idle or not started yet
- * the line is today's message title (`daySignal`, shared/daily-message.ts); running, an ask and an error keep their own
- * lines. The dot (ink) shows until the developer opens today's message on any device.
- */
-export function overseerRowState(status: { enabled: boolean; agentId: string | null; error: string | null } | null, row: Pick<InboxRow, "status" | "needs" | "snooze" | "brief"> | null, day: { line: string; dot: boolean } | null = null):
-  { state: "start" | "idle" | "running" | "asks" | "error"; line: string; dot: boolean } | null {
+export function overseerRowState(status: { enabled: boolean; agentId: string | null; error: string | null } | null, row: Pick<InboxRow, "status" | "needs" | "snooze" | "brief"> | null):
+  { state: "start" | "idle" | "running" | "asks" | "error"; line: string } | null {
   if (!status?.enabled) return null;
-  const dot = !!day?.dot;
-  if (!status.agentId) return { state: "start", line: day?.line ?? OVERSEER_INVITE, dot };
-  if (status.error) return { state: "error", line: `Couldn't bring it back: ${status.error}`, dot };
-  if (row && ["running", "initializing"].includes(row.status)) return { state: "running", line: "Working on your ask…", dot };
-  if (row?.brief?.state === "open" && row.brief.kind === "decision" && row.needs && !row.snooze) return { state: "asks", line: `Asks you · ${row.brief.ask}`, dot };
-  return { state: "idle", line: day?.line ?? OVERSEER_INVITE, dot };
+  if (!status.agentId) return { state: "start", line: OVERSEER_INVITE };
+  if (status.error) return { state: "error", line: `Couldn't bring it back: ${status.error}` };
+  if (row && ["running", "initializing"].includes(row.status)) return { state: "running", line: "Working on your ask…" };
+  if (row?.brief?.state === "open" && row.brief.kind === "decision" && row.needs && !row.snooze) return { state: "asks", line: `Asks you · ${row.brief.ask}` };
+  return { state: "idle", line: OVERSEER_INVITE };
 }
 
 /**
@@ -502,8 +479,8 @@ export function overseerRowState(status: { enabled: boolean; agentId: string | n
  * query is about it ("over", "asks", words of its line), the way Home's search keeps the Overseer reachable through
  * its Ask row; anything else hides it, so a filtered list shows only what matches.
  */
-export function listOverseerRow(status: Parameters<typeof overseerRowState>[0], row: Parameters<typeof overseerRowState>[1], query: string, day: Parameters<typeof overseerRowState>[2] = null): (NonNullable<ReturnType<typeof overseerRowState>> & { ranges?: [number, number][] }) | null {
-  const o = overseerRowState(status, row, day);
+export function listOverseerRow(status: Parameters<typeof overseerRowState>[0], row: Parameters<typeof overseerRowState>[1], query: string): (NonNullable<ReturnType<typeof overseerRowState>> & { ranges?: [number, number][] }) | null {
+  const o = overseerRowState(status, row);
   if (!o || !overseerMatches(o, query)) return null;
   const ranges = overseerLineRanges(o.line, query);
   return ranges.length ? { ...o, ranges } : o;
@@ -517,10 +494,10 @@ export function overseerLineRanges(line: string, query: string): [number, number
   for (let i = text.indexOf(q); i >= 0; i = text.indexOf(q, i + q.length)) out.push([i, i + q.length]);
   return out;
 }
-/** An empty query, or one found in "Assistant" (or its old name, "Overseer") plus the row's line. */
+/** An empty query, or one found in "Overseer" plus the row's line. */
 export function overseerMatches(o: { line: string }, query: string): boolean {
   const q = query.trim().toLowerCase();
-  return !q || `assistant overseer ${o.line}`.toLowerCase().includes(q);
+  return !q || `overseer ${o.line}`.toLowerCase().includes(q);
 }
 /** What selecting the pinned row does where the list opens chats: a live Overseer opens its chat; Start and a
  * failed restart open Home's Overseer pane, where those controls live. */

@@ -5,8 +5,6 @@ import type { Batch, Obligation, Task } from "./model";
 import type { Question } from "./questions";
 import type { InboxRow } from "./inbox";
 import { answeredThereText, askAgent, outsideAskId, runOpen, runWork, type OutsideAnswer, type OutsideRun } from "./outside-run";
-import { mainClosed } from "./main-closed";
-import { prRef as keyRef, refOf, changeNoun } from "./forge";
 
 /**
  * What each agent is working on now, in one line Tom reads at a glance (phase 2, step 1): the work it is on toward the
@@ -89,8 +87,6 @@ export type NowWorkspace = {
   /** Another plugin's run in this workspace (shared/outside-run.ts) and the answers sent to its asks from Follow-up. */
   outsideRun?: OutsideRun | null;
   outsideAnswers?: readonly OutsideAnswer[];
-  /** Discovery saw the main agent closed (shared/send-decision.ts mainClosed). */
-  mainClosedSince?: string | null;
 };
 
 export type NowWork = { text: string; source: NowSource; done: string[]; next: string[]; position: { at: number; of: number } | null };
@@ -107,7 +103,7 @@ export type Now = {
   needs: string | null;
 };
 
-const prRef = (key: string, prs: NowWorkspace["prs"]) => { const pr = prs.find(p => p.key === key); return pr ? `${refOf(pr.repo, pr.number)}` : keyRef(key); };
+const prRef = (key: string, prs: NowWorkspace["prs"]) => { const pr = prs.find(p => p.key === key); return pr ? `#${pr.number}` : key.includes("#") ? `#${key.split("#").pop()}` : key; };
 const VERB: Partial<Record<Task["kind"], string>> = { checks: "Fixing CI on", review: "Answering review on", conflict: "Resolving conflicts on", restack: "Restacking" };
 
 /** Work Follow-up handed this agent and it hasn't settled: a sent batch addressed to it (the main agent's when unaddressed). */
@@ -191,7 +187,7 @@ export function stateOf(w: NowWorkspace, agent: AgentFacts, now: number): { stat
   if ((agent.backgroundWork ?? 0) > 0) return { state: { kind: "background", text: agent.backgroundWork === 1 ? "Its background job is running" : `${agent.backgroundWork} background jobs are running`, since: null }, waitingOn: null, needs: null };
   const ci = ownedPrs(w, agent).filter(p => isOpenPr(p) && !!p.snapshot && checksState(p.snapshot) === "running");
   if (ci.length) {
-    const on = ci.length === 1 ? `${refOf(ci[0]!.repo, ci[0]!.number)}` : `${ci.length} ${changeNoun(ci.map(p => p.repo)).shorts}`;
+    const on = ci.length === 1 ? `#${ci[0]!.number}` : `${ci.length} PRs`;
     return { state: { kind: "waiting-ci", text: `Waiting on CI for ${on}`, since: null }, waitingOn: `CI on ${on}`, needs: null };
   }
   if (agent.status === "unknown") return { state: { kind: "unknown", text: "", since: null }, waitingOn: null, needs: null };
@@ -262,12 +258,10 @@ const CLOSED = new Set(["closed", "archived"]);
  * record (compacting, a task agent's live state). The worker and every client call this with the same row, so the
  * agent tool and the screen read one line. No row: the task agents' state, else unknown.
  */
-export function agentFacts(w: Pick<NowWorkspace, "taskAgents" | "mainClosedSince"> & { mainBusy?: string | null }, agentId: string, role: NowRole, row: NowRow | undefined): AgentFacts {
+export function agentFacts(w: Pick<NowWorkspace, "taskAgents"> & { mainBusy?: string | null }, agentId: string, role: NowRole, row: NowRow | undefined): AgentFacts {
   const task = w.taskAgents?.[agentId];
-  const seen: AgentFacts["status"] = row ? RUNNING.has(row.status) ? "running" : CLOSED.has(row.status) ? "closed" : "idle"
+  const status: AgentFacts["status"] = row ? RUNNING.has(row.status) ? "running" : CLOSED.has(row.status) ? "closed" : "idle"
     : task ? task.state === "working" ? "running" : task.state === "idle" ? "idle" : "closed" : "unknown";
-  // A main agent discovery saw closed is closed, whatever a stale row says, unless it runs again (invariant 291).
-  const status = role === "main" && seen !== "running" && mainClosed(w) ? "closed" : seen;
   const permission = row?.needs?.reasons.find(r => r.reason === "permission")?.detail ?? null;
   return {
     agentId, role, status, title: row?.title ?? task?.title ?? null,

@@ -1,9 +1,7 @@
-import { layoutHint, withLayouts } from "./layout-swap.mjs";
-import { queryTokens, tokenize, tokenMatch, withinOneEdit, type Token } from "./match.mjs";
+import { layoutQueries } from "./layout-swap";
 import type { HomeGroupId, HomeModel, PaseoWorkspaceLite } from "./home";
 import type { ArchivedListWorkspace, ListWorkspace as Workspace } from "./list";
 import { linkedSearchText, type LinkedSearchItem } from "./linked-display";
-import { refOf, prRef, bareRef } from "./forge";
 
 /**
  * Home's omnibox search (1.3.0-beta.2). Pure and client-side: the index is built once per model change and every
@@ -37,17 +35,53 @@ export type SearchDoc = {
 };
 export type Range = [start: number, end: number];
 
+type Token = { t: string; start: number; end: number };
 type Part = { field: SearchField; text: string; tokens: Token[]; joined: string };
 type Entry = { doc: SearchDoc; parts: Part[] };
 export type SearchIndex = { entries: Entry[] };
 
-export { queryTokens, tokenMatch, withinOneEdit };
+const WORD = /[\p{L}\p{N}]+/gu;
+function tokenize(text: string): Token[] {
+  const lower = text.toLowerCase();
+  // toLowerCase keeps offsets for the scripts we see here; when it doesn't, fall back to unhighlighted tokens.
+  const same = lower.length === text.length;
+  const out: Token[] = [];
+  for (const m of lower.matchAll(WORD)) out.push({ t: m[0], start: same ? m.index! : 0, end: same ? m.index! + m[0].length : 0 });
+  return out;
+}
+export const queryTokens = (query: string): string[] => [...new Set(tokenize(query).map(t => t.t))];
 
 export function indexDocs(docs: SearchDoc[]): SearchIndex {
   return { entries: docs.map(doc => ({ doc, parts: doc.fields.filter(f => f.text.trim()).map(f => {
     const tokens = tokenize(f.text);
     return { field: f.field, text: f.text, tokens, joined: tokens.map(t => t.t).join(" ") };
   }) })) };
+}
+
+/** True when a and b differ by at most one edit (insert, delete, substitute or swap of neighbours). */
+export function withinOneEdit(a: string, b: string): boolean {
+  if (a === b) return true;
+  const la = a.length, lb = b.length;
+  if (Math.abs(la - lb) > 1) return false;
+  let i = 0;
+  while (i < la && i < lb && a[i] === b[i]) i++;
+  if (la === lb) return a.slice(i + 1) === b.slice(i + 1) || (a[i] === b[i + 1] && a[i + 1] === b[i] && a.slice(i + 2) === b.slice(i + 2));
+  return la > lb ? a.slice(i + 1) === b.slice(i) : a.slice(i) === b.slice(i + 1);
+}
+
+/** How well one query token matches one word, 0 for no match. */
+export function tokenMatch(q: string, t: string): number {
+  if (t === q) return 1;
+  if (t.startsWith(q)) return 0.85;
+  // Numbers are identities (ACME-1312, PR #1402): 1352 isn't a typo of 1312. Exact or a prefix while typing, nothing fuzzy.
+  if (/^\d+$/.test(q)) return 0;
+  if (q.length >= 4) {
+    if (withinOneEdit(q, t)) return 0.55;
+    // A typo while still typing: compare against the word's start.
+    if (t.length > q.length && withinOneEdit(q, t.slice(0, q.length))) return 0.45;
+  }
+  if (q.length >= 3 && t.includes(q)) return 0.4;
+  return 0;
 }
 
 export type SearchHit = {
@@ -87,14 +121,25 @@ const DAY = 86_400_000;
  */
 export function search(index: SearchIndex, query: string, now = Date.now(), limit = 60, physical?: string | null): SearchHit[] {
   if (!queryTokens(query).length) return [];
-  const all = withLayouts(query, q => searchTyped(index, q, now, Infinity), { keyOf: h => h.key, physical })
-    .map(r => r.layoutQuery ? { ...r.hit, layoutQuery: r.layoutQuery } : r.hit);
+  const direct = searchTyped(index, query, now, Infinity);
+  const seen = new Set(direct.map(h => h.key));
+  const converted: SearchHit[] = [];
+  for (const variant of layoutQueries(query, physical)) for (const hit of searchTyped(index, variant, now, Infinity)) {
+    if (seen.has(hit.key)) continue;
+    seen.add(hit.key); converted.push({ ...hit, layoutQuery: variant });
+  }
   // Keep archived rows under their own heading at the bottom. Inside each group, direct matches come first.
-  return all.sort((a, b) => Number(a.group === "archived") - Number(b.group === "archived") || byScore(a, b)).slice(0, limit);
+  return [...direct, ...converted].sort((a, b) => Number(a.group === "archived") - Number(b.group === "archived") || byScore(a, b)).slice(0, limit);
 }
 
-/** The quiet "Showing results for" line (shared/layout-swap.mjs): only when a converted query finds more. */
-export { layoutHint };
+/** Quiet explanation only when a converted query finds more rows than the typed query. */
+export function layoutHint(hits: readonly SearchHit[]): string | null {
+  const direct = hits.filter(h => !h.layoutQuery).length;
+  const counts = new Map<string, number>();
+  for (const h of hits) if (h.layoutQuery) counts.set(h.layoutQuery, (counts.get(h.layoutQuery) ?? 0) + 1);
+  const best = [...counts].sort((a, b) => b[1] - a[1])[0];
+  return best && best[1] > direct ? best[0] : null;
+}
 
 /** Reuse the workspace matcher for agent-tool filters too. */
 export function searchRows<T>(rows: readonly T[], fields: (row: T) => SearchDoc["fields"], query: string, now = Date.now()): T[] {
@@ -248,8 +293,8 @@ export function homeSearchDocs(input: { model: HomeModel; paseo: PaseoWorkspaceL
     const out: SearchDoc["fields"] = [];
     if (p?.branch) out.push({ field: "branch", text: p.branch });
     const prs = new Map<string, string>();
-    if (p?.pr) prs.set(String(p.pr.number ?? p.pr.title), `${p.pr.number ? `${bareRef(p.pr.number)} ` : ""}${p.pr.title}`);
-    for (const pr of w?.prs ?? []) prs.set(String(pr.number), `${prRef(pr.key)}${pr.snapshot?.title ? ` ${pr.snapshot.title}` : ""}`);
+    if (p?.pr) prs.set(String(p.pr.number ?? p.pr.title), `${p.pr.number ? `#${p.pr.number} ` : ""}${p.pr.title}`);
+    for (const pr of w?.prs ?? []) prs.set(String(pr.number), `#${pr.number}${pr.snapshot?.title ? ` ${pr.snapshot.title}` : ""}`);
     for (const text of prs.values()) out.push({ field: "pr", text });
     // Stack names are usually the branch.
     for (const stack of new Set((w?.prs ?? []).map(pr => pr.stack))) if (stack && stack !== p?.branch && !stack.startsWith("PR #")) out.push({ field: "branch", text: stack });
@@ -288,26 +333,15 @@ export type ItemHit = {
   ranges: Range[][];
   /** The hidden field to show as line 2 when the shown fields don't explain the match. */
   via: { label: string; text: string; ranges: Range[] } | null;
-  /** The query as typed on another keyboard layout that found it; absent on typed matches. */
-  layoutQuery?: string;
 };
 /**
  * The workspace panel's section search: the same matcher as every workspace search (`tokenMatch`, invariant
  * one-ranking-for-every-workspace-search), applied as a filter. Every query token must match a word of some field.
  * It never re-ranks: an item list keeps its own order. An empty query returns null (not searching).
  */
-export function filterItems<T>(items: readonly T[], fieldsOf: (item: T) => readonly ItemField[], query: string, physical?: string | null): { item: T; hit: ItemHit }[] | null {
-  if (!queryTokens(query).length) return null;
-  // Typed matches, then what the query typed on another layout finds (invariant 283), back in the list's own order.
-  const found = withLayouts(query, q => filterTyped(items, fieldsOf, q), { keyOf: r => r.item, physical });
-  const order = new Map(items.map((item, i) => [item, i]));
-  return found.map(r => r.layoutQuery ? { item: r.hit.item, hit: { ...r.hit.hit, layoutQuery: r.layoutQuery } } : r.hit)
-    .sort((a, b) => order.get(a.item)! - order.get(b.item)!);
-}
-
-function filterTyped<T>(items: readonly T[], fieldsOf: (item: T) => readonly ItemField[], query: string): { item: T; hit: ItemHit }[] {
+export function filterItems<T>(items: readonly T[], fieldsOf: (item: T) => readonly ItemField[], query: string): { item: T; hit: ItemHit }[] | null {
   const qs = queryTokens(query);
-  if (!qs.length) return [];
+  if (!qs.length) return null;
   const out: { item: T; hit: ItemHit }[] = [];
   for (const item of items) {
     const fields = fieldsOf(item);

@@ -1,8 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { workspaceHeadline } from "../shared/headline";
-import { heldMerges, ago, headline, liveLine, mergeReady, needsYou, overviewStatus, stackBar, stackOrder } from "../shared/attention";
-import { prTone } from "../shared/pr-tone";
+import { heldMerges, ago, headline, liveLine, mergeReady, needsYou, overviewStatus, prTone, stackBar, stackOrder } from "../shared/attention";
 import { linkify } from "../shared/links";
 import { prLinksByNumber } from "../shared/presentation";
 import { clock, pr, snapshot, workspace } from "./fixtures";
@@ -39,22 +38,19 @@ test("the stack bar follows merge order and drops settled stacks while work is a
   assert.deepEqual(stackBar(workspace({ prs: [shipped] })).segments.map(s => s.number), [9], "an all-settled workspace still shows its history");
 });
 
-test("needs-you lists one action per decision and respects Auto and send guards", async () => {
-  const { syncTaskQuestions } = await import("../server/questions");
+test("needs-you lists one action per decision and respects Auto and send guards", () => {
   const w = workspace({ prs: stack(), batches: [batch()], obligations: [{ id: "d", title: "Pick a migration strategy", status: "blocked", afterPrs: [], evidence: "Two options", ask: "Expand-contract or a maintenance window?", enable_follow_up: false, revision: 0 }] });
-  // The store makes the blocked task's card on every commit (a-task-ask-is-always-answerable).
-  syncTaskQuestions(w, clock);
   const items = needsYou(w, clock);
   // #3 is approved but sits on #2, which conflicts: its one-click Merge would merge #2 too and be refused, so it isn't
   // offered (a-click-on-merge-merges). The conflict on #2 is the work.
-  assert.deepEqual(items.map(i => i.kind), ["question", "send"]);
+  assert.deepEqual(items.map(i => i.kind), ["decision", "send"]);
   // It never goes quiet: the panel's Pull requests card and Home's detail pane say what holds it, both numbers linked.
   const waits = heldMerges(w, clock);
   assert.deepEqual(waits.map(h => h.line), ["#3 approved · waits on #2 (conflicts)"]);
   assert.deepEqual(linkify(waits[0].line, prLinksByNumber(w.prs)).filter(r => r.url).map(r => [r.text, r.label]), [["#3", "Open pull request #3"], ["#2", "Open pull request #2"]]);
   const send = items.find(i => i.kind === "send");
   assert.equal(send?.kind === "send" && send.blocker, null);
-  assert.deepEqual(needsYou({ ...w, enable_auto_sends: true }, clock).map(i => i.kind), ["question"], "Auto sends without asking");
+  assert.deepEqual(needsYou({ ...w, enable_auto_sends: true }, clock).map(i => i.kind), ["decision"], "Auto sends without asking");
   // Once #2 can merge too, #3 offers Merge (its click merges #2 and #3).
   const fixed = w.prs.map(p => p.number === 2 ? { ...p, snapshot: { ...p.snapshot!, conflict: false, reviewDecision: "APPROVED" as const, graphiteMergeStatus: "READY_TO_MERGE" } } : p);
   assert.deepEqual(needsYou({ ...w, prs: fixed, enable_auto_sends: true }, clock).filter(i => i.kind === "merge").map(i => i.kind === "merge" && i.number), [3], "one Merge per stack: #3's names #2 too");
@@ -99,7 +95,7 @@ test("headline, live line and pill read the same state", () => {
   // The line says why repairs wait, never "sends when the agent is idle" while it is idle.
   assert.equal(liveLine({ ...w, enable_auto_sends: true }, clock).text, "1 repair queued · going out now");
   assert.equal(liveLine({ ...w, enable_auto_sends: true, runtimeBusy: true }, clock).text, "1 repair queued · sends when the main agent's turn ends, so it isn't interrupted");
-  assert.equal(liveLine({ ...w, enable_auto_sends: true, sendWait: "stale" }, clock).text, "1 repair queued · this agent hasn't been in use lately, so it waits for you");
+  assert.equal(liveLine({ ...w, enable_auto_sends: true, sendWait: "stale" }, clock).text, "1 repair queued · you haven't messaged this agent lately, so it waits for you");
 });
 
 test("done workspaces read as shipped and sort into Done", () => {
@@ -137,7 +133,7 @@ test("RPC errors show only the reason", async () => {
 test("questions join Needs you: stop-mode first, blocked tasks fold into their question, a failed answer asks for a check", async () => {
   const { askQuestion, syncTaskQuestions, developerAnswer } = await import("../server/questions");
   const w = workspace({ prs: [], obligations: [{ id: "cohort", title: "Choose the rollout cohort", status: "blocked", afterPrs: [], enable_follow_up: true, evidence: "Needs a product call", ask: "Which cohort goes first?", revision: 1 }] });
-  assert.deepEqual(needsYou(w, clock).map(i => i.kind), [], "no row kind without an answer: the store makes the card on commit (a-task-ask-is-always-answerable)");
+  assert.deepEqual(needsYou(w, clock).map(i => i.kind), ["decision"], "before the server mirrors it, a blocked task is a decision");
   syncTaskQuestions(w, clock);
   askQuestion(w, "main-agent", { title: "Retry window", question: "How long?", options: [{ letter: "A", label: "An hour" }, { letter: "B", label: "A day" }], recommend: "A" }, "work-around", clock);
   askQuestion(w, "main-agent", { title: "Public API name", question: "Which name?", options: [{ letter: "A", label: "retries" }], recommend: "A" }, "stop", clock);
@@ -146,15 +142,15 @@ test("questions join Needs you: stop-mode first, blocked tasks fold into their q
   w.hold = "You stopped the main agent. Resume follow-up when ready.";
   assert.deepEqual(needsYou(w, clock).slice(0, 2).map(i => i.kind === "question" ? i.questionId : i.kind), ["Q3", "hold"], "a question that stopped the agent outranks a pause");
   w.hold = null;
-  assert.equal(items[0].title, "Public API name", "the number rides on questionId, drawn muted after the title (invariant 274)");
+  assert.equal(items[0].title, "Q3 · Public API name");
   assert.equal(workspaceHeadline(needsYou(w, clock))?.label, "3 questions");
   assert.equal(liveLine(w, clock).text, "Main agent stopped until you answer Q3");
   developerAnswer(w, "Q3", "A", undefined, "send", clock);
   w.questions[2].answer!.delivery.state = "failed";
-  assert.equal(needsYou(w, clock)[0].key, "answer:Q3", "the failed answer to check leads");
-  developerAnswer(w, "Q2", "A", undefined, "send", clock);
-  developerAnswer(w, "Q1", "Internal users first", undefined, "send", clock);
-  assert.deepEqual(needsYou(w, clock).map(i => i.key), ["answer:Q3"]);
+  developerAnswer(w, "Q2", "A", undefined, "copy", clock);
+  developerAnswer(w, "Q1", "Internal users first", undefined, "copy", clock);
+  // an-answer-leaves-needs-you-only-when-delivered: the copied answers wait to be sent, after the one to check.
+  assert.deepEqual(needsYou(w, clock).map(i => i.key), ["answer:Q3", "answer:Q1", "answer:Q2"]);
   assert.equal(workspaceHeadline(needsYou(w, clock))?.label, "Check answer");
   for (const q of w.questions) q.answer!.delivery.state = "sent";
   assert.deepEqual(needsYou(w, clock), [], "an answered blocked-task question doesn't ask again while the agent catches up");

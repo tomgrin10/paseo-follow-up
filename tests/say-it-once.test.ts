@@ -1,6 +1,5 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { NO_ASK_LINE } from "../shared/brief";
 import { echoedItems, flagHeadline, HEADLINE_WORD, repeatsRow, sayNew, todoLine } from "../shared/headline";
 import { newEntry, prEndEvent, reduce, REASONS, type InboxRow, type Reason, type ReasonEntry } from "../shared/inbox";
 import { prChip } from "../shared/home";
@@ -118,36 +117,35 @@ test("a-brief-without-an-ask-never-sits-beside-needs-you: the headline never say
   const none = { state: "open", kind: "unknown", source: "none", ask: "No ask stated. Its last paragraph is right above; nothing is guessed." };
   const drawn: Item[] = [
     { kind: "send", key: "send:b1", batchId: "b1", title: "1 repair ready", tasks: ["Fix the lint"], what: "1 repair", blocker: null } as Item,
-    { kind: "question", key: "question:Q1", questionId: "Q1", title: "Q1 · Pick the rollout cohort", detail: "Which cohort goes first?", state: "open", big: null } as unknown as Item,
+    { kind: "decision", key: "decision:pr143", title: "#143 is approved", detail: "" } as unknown as Item,
   ];
   const failures: string[] = [];
   for (const reason of REASONS) {
     const { row: base, snap } = flagged(reason);
     const row = { ...base, brief: none } as unknown as InboxRow;
     const beside = flagHeadline(row, NOW, drawn)!;
-    if (beside.line === NO_ASK_LINE) failures.push(`${reason}: No ask stated beside ${drawn.length} drawn items`);
+    if (beside.line === "No ask stated") failures.push(`${reason}: No ask stated beside ${drawn.length} drawn items`);
     // The reviewers flag is its own ask (its line: whom to ask, else the PR title); a failed check headlines as the tasks to send.
-    // an-ask-outranks-a-pr-flag: beside a news flag (a merged or closed PR, a finish) the drawn ask (here the question) headlines.
-    else if (beside.key === "reviewers" ? beside.line !== "No reviewers yet" : beside.key !== "repairs" && beside.line !== (["finished", "pr_merged", "pr_closed"].includes(reason) ? (drawn[1] as { detail: string }).detail : drawn[0].title)) failures.push(`${reason}: "${beside.line}" is not the top drawn item`);
+    // an-ask-outranks-a-pr-flag: beside a news flag (a merged or closed PR, a finish) the drawn ask (here the decision) headlines.
+    else if (beside.key === "reviewers" ? beside.line !== "No reviewers yet" : beside.key !== "repairs" && beside.line !== (["finished", "pr_merged", "pr_closed"].includes(reason) ? drawn[1].title : drawn[0].title)) failures.push(`${reason}: "${beside.line}" is not the top drawn item`);
     const alone = flagHeadline(row, NOW, [])!;
-    if (reason !== "finished" && alone.line === NO_ASK_LINE) failures.push(`${reason}: No ask stated speaks for a ${reason} flag`);
+    if (reason !== "finished" && alone.line === "No ask stated") failures.push(`${reason}: No ask stated speaks for a ${reason} flag`);
     if ((reason === "pr_merged" || reason === "pr_closed") && alone.line !== TITLE) failures.push(`${reason}: alone reads "${alone.line}", not the PR title`);
     void snap;
   }
   assert.deepEqual(failures, []);
-  // The plain finish with nothing drawn still speaks: the agent's own last line, its card the row's only word.
-  assert.equal(flagHeadline({ ...flagged("finished").row, brief: none } as unknown as InboxRow, NOW, [])!.line, "Exports stream now");
+  // The plain finish with nothing drawn still says so: its card is the row's only word.
+  assert.equal(flagHeadline({ ...flagged("finished").row, brief: none } as unknown as InboxRow, NOW, [])!.line, "No ask stated");
   // A real ask always speaks, items or not.
   const ask = { state: "open", kind: "decision", source: "agent", ask: "Pick the export format" };
   assert.equal(flagHeadline({ ...flagged("finished").row, brief: ask } as unknown as InboxRow, NOW, drawn)!.line, "Pick the export format");
-  // #163's sent-from-row case: the answer failed to send; Needs you draws it, so the Merged row reads it.
+  // #163's sent-from-row case: the answer was copied, not sent; Needs you draws it, so the Merged row reads it.
   const w = workspace({ questions: [questionSchema.parse({ id: "Q1", title: "Duplicate contacts?", question: "Update or skip?", askedBy: "main-agent", askedAt: new Date(clock).toISOString(), mode: "stop", options: [{ letter: "A", label: "Update" }] })] });
-  developerAnswer(w, "Q1", "A", undefined, "send", clock);
-  w.questions[0].answer!.delivery.state = "failed";
+  developerAnswer(w, "Q1", "A", undefined, "copy", clock);
   const items = needsYou(w, clock);
   const merged = { ...flagged("pr_merged").row, brief: none } as unknown as InboxRow;
   assert.equal(flagHeadline(merged, NOW, items)!.line, items[0].title);
-  assert.notEqual(flagHeadline(merged, NOW, items)!.line, NO_ASK_LINE);
+  assert.notEqual(flagHeadline(merged, NOW, items)!.line, "No ask stated");
 });
 
 test("a-headline-says-only-what-is-new: a workspace's top item reads only what its label and chip don't say", async () => {

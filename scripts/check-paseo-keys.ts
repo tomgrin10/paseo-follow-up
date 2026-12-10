@@ -6,7 +6,6 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { CATCH_UP_KEYS } from "../shared/catch-up";
 import { HOME_KEYS } from "../shared/home-keys";
-import { PRS_KEYS } from "../shared/prs-keys";
 import { PASEO_BOUND, SEARCH_SHORTCUTS, shortcutCombos } from "../shared/search-key";
 import { extractPaseoCombos, keyConflicts, normalizeCombos } from "../shared/paseo-keys";
 
@@ -15,7 +14,6 @@ const followUp = normalizeCombos([
   ...SEARCH_SHORTCUTS.flatMap(shortcutCombos),
   ...CATCH_UP_KEYS.flatMap(k => k.combos),
   ...HOME_KEYS.flatMap(k => k.combos ?? []),
-  ...PRS_KEYS.flatMap(k => k.combos),
 ]).filter(c => /^(Cmd|Ctrl|Alt|Shift)\+/.test(c));
 let failed = false;
 for (const tag of ["latest", "beta"]) {

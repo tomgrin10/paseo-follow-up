@@ -1,4 +1,3 @@
-import { viaGraphite } from "../shared/pr-actions";
 import { finishedTask } from "../shared/finished";
 import { useKept } from "./kept";
 import { LinkWorkspaceProvider } from "./open-link";
@@ -9,7 +8,7 @@ import type { SettingsCategory } from "../shared/settings-nav";
 import { recoveryActions } from "./recovery-actions";
 import { Platform, View, type ScrollView as NativeScrollView } from "react-native";
 import { Text } from "./text";
-import { CardBoundary, orLogged } from "./card-boundary";
+import { CardBoundary } from "./card-boundary";
 import { Icon, useToast } from "@getpaseo/plugin/client/ui";
 import { ScrollView } from "./keyboard";
 import { useAgent, useRpc, useTabState, type PluginHostProps, type PluginWorkspacePanelProps } from "@getpaseo/plugin/client";
@@ -20,10 +19,10 @@ import { PeekHost } from "./turn-view";
 import { AgentCard, type ViewPlace } from "./agent-card";
 import { DockedPane } from "./docked-pane";
 import type { DockState } from "./dock";
-import { PermissionBlock, useAgentLive } from "./agent-live";
+import { PermissionBlock, useAgentLive } from "./home";
 import { AGENT_SHARE, layoutFor, placeCards, type Layout } from "../shared/workspace-layout";
 import { workspaceNow } from "../shared/now";
-import { NO_SUBAGENTS, type InboxRow } from "../shared/inbox";
+import type { InboxRow } from "../shared/inbox";
 import { BriefCard, type BriefDeps } from "./brief";
 import { briefAsks, liveBrief, type Brief } from "../shared/brief";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
@@ -40,16 +39,14 @@ import { Reveal, Skeleton } from "./motion";
 import { WorkspaceHeader } from "./header";
 import { ViewR } from "./view-r";
 import { HeadMore, ViewRHeader } from "./view-r-header";
-import { useNewView } from "./display-store";
+import { useNewView } from "./display";
 import { needsCount } from "../shared/view-r";
-import { allQuestions } from "../shared/outside-run";
 import { useLinkedSheets } from "./linked";
 import { PanelMore } from "./panel-menu";
 import { openRowChat, type StepOpeners } from "./open-steps";
 import type { HomeSources } from "./home-data";
 import { NeedsYouBlock, overviewKey, workspaceKey } from "./needs-you";
-import { useReviewerSettings } from "./reviewers";
-import { YourQuestionsCard, useWorkspaceQuestions, useWorkspaceRunning } from "./your-questions";
+import { YourQuestionsCard, useWorkspaceRunning } from "./your-questions";
 import { browserKey } from "./keys";
 import { DetailPending, useDetailPending, useWorkspace } from "./workspace-data";
 import type { LiveStore } from "./live";
@@ -63,7 +60,7 @@ import { SpecRow, SpecSheet } from "./spec";
 import { LinkedItemsRow } from "./linked";
 import { mergedColor, tint } from "./theme";
 import { SummaryRow } from "./about";
-import { useSummariesOn } from "./display-store";
+import { useSummariesOn } from "./display";
 import { WhatsNewGate } from "./release-notes";
 import { SetupGate } from "./setup-gate";
 import { ViewSync } from "./view-store";
@@ -91,7 +88,7 @@ type PanelProps = PluginWorkspacePanelProps & PanelLinks & { inbox?: InboxStore;
  * tasks, questions, spec, activity and Details. What needs you elsewhere lives on Home.
  */
 export function FollowPanel(props: PanelProps) {
-  // The tab reports whether it is on screen, so the side panel draws the view's column beside it (invariant 278).
+  // The tab reports whether it is on screen, so the side panel's copy can step aside (`ShowingInTab`, Q198).
   const root = useRef<View>(null);
   useReportTabShowing(props.workspaceId, root, props.place === "tab" && !props.layout.compact);
   const body = props.place === "tab" ? <View ref={root} collapsable={false} style={{ flex: 1 }}><PanelBody {...props} /></View> : <PanelBody {...props} />;
@@ -102,7 +99,6 @@ export function PanelBody(props: PanelProps) {
   // Paints from the client's live store; one small read of this workspace on open, no poll (1.4.0).
   const query = useWorkspace(props.live, props.workspaceId);
   const tabShowing = useTabShowing(props.workspaceId);
-  const newView = useNewView();
   const c = props.theme.colors;
   const base = { flex: 1, backgroundColor: c.surface0 };
   if (query.pending) return <PanelSkeleton theme={props.theme} compact={props.layout.compact} />;
@@ -115,19 +111,15 @@ export function PanelBody(props: PanelProps) {
     </Card>
   </View>;
   if (!query.shown) return <NothingYet {...props} loadError={query.loadError} />;
-  // panel-drives-tab (invariant 278): beside the workspace's tab the side panel draws the new view's column, which
-  // drives the tab's reader, wide or narrow: the tab then hands its index over and shows only its reader. The old view
-  // has no column, so there it still says where the view is (never two copies). Hidden or unknown, the full view.
-  const besideTab = props.place === "panel" && !props.layout.compact && tabShowing;
-  const beside = besideTab && newView;
-  if (besideTab && !newView) return <ShowingInTab theme={props.theme} title={query.shown.title} />;
+  // Q198: the tab already shows this view, so the side panel says so in one line; hidden or unknown, the full view.
+  if (props.place === "panel" && !props.layout.compact && tabShowing) return <ShowingInTab theme={props.theme} title={query.shown.title} />;
   // the-view-draws-before-its-read: the list copy draws the whole view at once; detail fills in place when the read
   // lands. A failed read keeps what is drawn and says so (the header's notice and its Refresh), never a blank view.
   const failed = query.error ? query.partial ? `Couldn't read this workspace's details: ${errorText(query.error)}` : "Refresh failed. Showing the last saved state." : null;
-  return <PanelWorkspace {...props} workspace={query.shown} partial={query.partial && !query.error} loadError={failed ?? query.loadError} column={beside} />;
+  return <PanelWorkspace {...props} workspace={query.shown} partial={query.partial && !query.error} loadError={failed ?? query.loadError} />;
 }
 
-/** The old view's side panel while the workspace's Follow-up tab is on screen (invariant 278): its title and where the view is. */
+/** The side panel while the workspace's Follow-up tab is on screen (invariant 135): its title and where the view is. */
 function ShowingInTab({ theme, title }: { theme: Theme; title: string }) {
   const c = theme.colors;
   return <View testID="follow-up-view-panel-in-tab" style={{ flex: 1, backgroundColor: c.surface0 }}>
@@ -234,7 +226,7 @@ function useMainBrief(w: Workspace, inbox: InboxStore | undefined): Brief | null
   return row?.snooze || !briefAsks(b, row) ? null : b;
 }
 
-export function PanelWorkspace(props: PanelProps & { workspace: Workspace; partial?: boolean; loadError?: string | null; /** The side panel beside this workspace's tab: the new view draws only its column (invariant 278). */ column?: boolean }) {
+export function PanelWorkspace(props: PanelProps & { workspace: Workspace; partial?: boolean; loadError?: string | null }) {
   const [state, setState] = useTabState(props.tab, folds, { open: sessionFolds.get(props.workspaceId) ?? [] });
   const isOpen = (key: string) => state.open.includes(key);
   const toggle = (key: string) => { const next = isOpen(key) ? state.open.filter(k => k !== key) : [...state.open, key]; sessionFolds.set(props.workspaceId, next); setState({ open: next }); };
@@ -325,7 +317,7 @@ function WorkspaceCard({ workspace: w, theme, compact, openAgent, browserReady, 
         </View>
       </CardRow>
       {/* Graphite's merge-when-ready needs the browser companion; GitHub repositories use auto-merge and never see this. */}
-      {active && browserReady === false && w.prs.some(p => !settledForDisplay(p) && p.snapshot && viaGraphite(p)) && <CardRow theme={theme} compact={compact}>
+      {active && browserReady === false && w.prs.some(p => !settledForDisplay(p) && p.snapshot && p.snapshot.prWorkflow !== "github") && <CardRow theme={theme} compact={compact}>
         <View style={{ gap: 8 }}>
           <View style={{ gap: 2 }}>
             <Text style={t.label}>Merge when ready</Text>
@@ -481,9 +473,7 @@ function AgentPermissions({ agentId, theme, compact }: { agentId: string; theme:
 export function WorkspaceView(props: Parameters<typeof WorkspaceViewBody>[0] & { partial?: boolean }) {
   return <DetailPending.Provider value={!!props.partial}><LinkWorkspaceProvider workspaceId={props.workspace.id}><WorkspaceViewBody {...props} /></LinkWorkspaceProvider></DetailPending.Provider>;
 }
-function WorkspaceViewBody({ theme, layout, workspace: w, navigation, loadError, openSettings, openOverview, openView, dockSide, folds: { isOpen, toggle }, resize, top, ask, sources, paseo, inbox, place, head, moves, dock, onSent, column }: PluginHostProps & Pick<PanelLinks, "openView" | "dockSide"> & {
-  /** The side panel beside this workspace's tab: the new view draws only its column (invariant 278). */
-  column?: boolean;
+function WorkspaceViewBody({ theme, layout, workspace: w, navigation, loadError, openSettings, openOverview, openView, dockSide, folds: { isOpen, toggle }, resize, top, ask, sources, paseo, inbox, place, head, moves, dock, onSent }: PluginHostProps & Pick<PanelLinks, "openView" | "dockSide"> & {
   /** The inbox rows' store, for each agent's line (client/now-lines.tsx). Absent: the lines read the record alone. */
   inbox?: InboxStore;
   navigation?: PluginWorkspacePanelProps["navigation"]; workspace: Workspace; loadError?: string | null; openSettings: (category?: SettingsCategory) => void; openOverview: () => void;
@@ -506,13 +496,8 @@ function WorkspaceViewBody({ theme, layout, workspace: w, navigation, loadError,
   onSent?: () => void;
 }) {
   const control = useRpc(controlRpc); const refresh = useRpc(refreshRpc); const browserRead = useRpc(browserStatusRpc);
-  // The new workspace view (invariant 220): only while Display enable_workspace_view_beta is on.
+  // Display enable_new_workspace_view (invariant 220): off unless the document says on.
   const newView = useNewView();
-  // Needs you reads the saved reviewer lists (an "ask reviewers" row, No review): loaded here for both views, since
-  // only the previous view's Needs-you block loaded them and the new view's index computed Needs you without them.
-  useReviewerSettings();
-  // Your questions in the new view (invariant 259): unread answers are Needs-you rows, the rest fold behind one row.
-  const asked = useWorkspaceQuestions(w.id).all;
   const [jump, setJump] = useState<{ to: "needs" | "fix"; at: number } | null>(null);
   const linkSheets = useLinkedSheets(w, theme, layout.compact);
   const cache = useQueryClient(); const toast = useToast();
@@ -553,7 +538,6 @@ function WorkspaceViewBody({ theme, layout, workspace: w, navigation, loadError,
     more={sources ? <PanelMore w={w} sources={sources} theme={theme} compact={compact} openChat={navigation ? row => openRowChat(row, compact, chatOpeners(navigation, { openView, dockSide })) : undefined} openQuestion={setQuestion} openSettings={() => openSettings()} showMenu={setMoreMenu} /> : undefined} />;
   const running = useWorkspaceRunning(sources?.paseo ?? paseo, w.id);
   const rows = useInbox(inbox ?? NO_INBOX, () => inbox?.rows() ?? NO_ROWS);
-  const subagents = useInbox(inbox ?? NO_INBOX, () => inbox?.subagents() ?? NO_SUBAGENTS);
   // A pending permission is the developer's to answer: first in Needs you, with Allow and Deny; the agent's row says so.
   const permitting = workspaceNow(w, rows, now).filter(n => n.state.kind === "permission").map(n => n.agentId);
   const permissions = permitting.length ? { count: permitting.length, node: <>{permitting.map(id => <AgentPermissions key={id} agentId={id} theme={theme} compact={compact} />)}</> } : null;
@@ -610,13 +594,12 @@ function WorkspaceViewBody({ theme, layout, workspace: w, navigation, loadError,
     { key: "log", node: log }, { key: "extras", node: extras },
   ].filter(x => !!x.node);
   const one = <>{shipped}{needs}{pointedCards}{agentCard}{messages}{questions}{shownCards}{history}{stacks}{tasks}{log}{extras}</>;
-  // The new workspace view (invariant 220, an opt-in beta): an index and a reader. Display enable_workspace_view_beta
-  // off draws exactly what is below; on, the same sheets and actions, laid out by client/view-r.tsx.
+  // The new workspace view (Display enable_new_workspace_view, beta; invariant 220): an index and a reader. Off draws
+  // exactly what is below; on, the same sheets and actions, laid out by client/view-r.tsx.
   if (newView) {
     const wideR = width >= 760 && !compact;
     // one-needs-you-count (invariant 224): the header's "N need you" is the index's Needs-you count.
-    // one-row-never-blanks-the-view (invariant 266): a count that can't be made reads as none, never a blank tab.
-    const needsN = orLogged("the Needs-you count", 0, () => needsCount(needsYou(w, now), { permissions: permissions?.count ?? 0, brief: ask?.card ? ask.brief : null, questions: allQuestions(w), answers: asked }), "needs");
+    const needsN = needsCount(needsYou(w, now), { permissions: permissions?.count ?? 0, brief: !!ask?.card });
     const rHead = <ViewRHeader workspace={w} theme={theme} compact={compact} now={now} needs={needsN} wide={wideR} width={width} onHome={place === "home" ? undefined : openOverview}
       titleLead={head?.lead} titleTail={head?.tail} actions={head?.actions} resize={resize} onRefresh={() => update.mutate()} refreshing={update.isPending}
       onAuto={next => auto.mutate(next)} autoPending={auto.isPending} notice={loadError ?? null} moves={moves?.(lay)} onOpenPr={openPr} onPart={to => setJump({ to, at: Date.now() })}
@@ -625,10 +608,10 @@ function WorkspaceViewBody({ theme, layout, workspace: w, navigation, loadError,
     const mainBrief = rows.find(r => r.agentId === w.mainAgentId)?.brief;
     return <View testID={`follow-up-view-${place}`} onLayout={event => setWidth(event.nativeEvent.layout.width)} style={{ flex: 1, backgroundColor: theme.colors.surface0 }}>
       <PeekHost where={place === "panel" ? "panel" : "main"} theme={theme} compact={compact} openAgent={openAgent} names={agentName} enabled={place === "panel"}>
-        {guard("view", <ViewR inbox={inbox} workspace={w} theme={theme} compact={compact} now={now} place={place} wide={wideR} width={width} column={column} header={guard("header", rHead)} top={place === "home" ? top : undefined} jump={jump} rows={rows} subagents={subagents} openAgent={openAgent}
+        <ViewR workspace={w} theme={theme} compact={compact} now={now} place={place} wide={wideR} width={width} header={rHead} top={place === "home" ? top : undefined} jump={jump} rows={rows} openAgent={openAgent}
           browserReady={browser.data?.ready ?? false}
           parts={{ messages: guard("messages", <MessagesCard workspace={w} theme={theme} compact={compact} openAgent={openAgent} now={now} />), permissions: permissions?.node ?? null, permissionCount: permissions?.count ?? 0,
-            brief: ask?.card ? { title: mainBrief?.ask || "The main agent asks", card: guard("brief", ask.card), ask: ask.brief } : null, editLinks: linkSheets.open, asked }} />)}
+            brief: ask?.card ? { title: mainBrief?.ask || "The main agent asks", card: guard("brief", ask.card) } : null, editLinks: linkSheets.open }} />
       </PeekHost>
       {guard("pr-sheet", <PrSheet workspace={w} prKey={detailPending ? null : sheet?.key ?? null} intent={sheet?.intent ?? null} theme={theme} compact={compact} browserReady={browser.data?.ready ?? false} onClose={() => setSheet(null)} />)}
       {guard("question-sheet", <QuestionSheet workspace={w} questionId={detailPending ? null : question} fallback={oldQuestion} theme={theme} compact={compact} openAgent={openAgent} onClose={() => setQuestion(null)} />)}

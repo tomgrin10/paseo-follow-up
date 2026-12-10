@@ -1,14 +1,13 @@
-import { finishLine } from "./status";
+import { doneCheckLine } from "./status";
 import { CHECKS_NOT_STARTED, PR_CHECKING_WORD, checksState } from "./pr-status";
 import { finishedTask } from "./finished";
 import type { ArchiveFacts } from "./row-menu";
 import { sendingOf, type Sending } from "./sending";
-import { activeNeeds, liveLine, workspaceNeeds, needsYou, sendAsk, stackOrder, workspaceSnoozed, type NeedItem } from "./attention";
-import { prTone, type PrTone } from "./pr-tone";
+import { liveLine, needsYou, prTone, stackOrder, workspaceSnoozed, type NeedItem, type PrTone } from "./attention";
 import { activity, type Activity } from "./activity";
 import { followUpObligations, recoveryBatch } from "./follow-up";
-import { rowLine, rowWord, flagAt, flagHeadline, FYI_KEYS, isNewsOnly, HEADLINE_ICON, HEADLINE_TONE, HEADLINE_WORD, workspaceHeadline, withoutBriefQuestions, type Headline, type HeadlineKey, type HeadlineTone } from "./headline";
-import { agentRunning, flagFate, quietFinish, rowTitle, sectionOf, type InboxRow } from "./inbox";
+import { sayNew, rowWord, flagHeadline, HEADLINE_ICON, HEADLINE_TONE, HEADLINE_WORD, workspaceHeadline, withoutBriefQuestions, type Headline, type HeadlineKey, type HeadlineTone } from "./headline";
+import { agentRunning, flagFate, rowTitle, sectionOf, type InboxRow } from "./inbox";
 import { settled, summary } from "./model";
 import type { ListPr as Pr, ListWorkspace as Workspace } from "./list";
 import { isOpen as questionOpen } from "./questions";
@@ -19,10 +18,9 @@ import { freshPriorities, priorityRow, type Priority, type PrioritySourceKind } 
 import { DEFAULT_SORT, sortItems, type SortMode } from "./sort";
 import { messageSender, notificationText, senderLabel, workItems } from "./message-sender";
 import { ANSWER_TIER, type ContextRequest } from "./catch-up";
-import { answerLine, questionLine, questionsByWorkspace } from "./your-questions";
+import { questionLine, questionsByWorkspace } from "./your-questions";
 import { chipsSig, rowChips, type RowChips } from "./row-chips";
 import { prLink } from "./presentation";
-import { refOf, changeNoun, leadingRef } from "./forge";
 
 /**
  * Home (design §3): every workstream in one list, grouped by what it needs from the developer. Pure, so the
@@ -30,10 +28,10 @@ import { refOf, changeNoun, leadingRef } from "./forge";
  * agent; a workspace with several flagged root agents shows one row per agent.
  */
 
-export const HOME_GROUPS = ["needs", "updates", "older", "sending", "running", "waiting", "later", "quiet"] as const;
+export const HOME_GROUPS = ["needs", "older", "sending", "running", "waiting", "later", "quiet"] as const;
 export type HomeGroupId = typeof HOME_GROUPS[number];
 export const GROUP_TITLE: Record<HomeGroupId, string> = {
-  needs: "Needs you", updates: "Updates", older: "Older", sending: "Sending", running: "Working", waiting: "Waiting on others", later: "Later", quiet: "Quiet",
+  needs: "Needs you", older: "Older", sending: "Sending", running: "Working", waiting: "Waiting on others", later: "Later", quiet: "Quiet",
 };
 
 /**
@@ -63,7 +61,7 @@ export const blocksOn = (s: Pick<Workstream, "group" | "tier">): boolean => s.gr
  */
 export const LINE_KEEPS = 260;
 const CHAR_PX = 5.6;
-export const lineBasis = (text: string): number => Math.min(LINE_KEEPS, Math.ceil(text.length * CHAR_PX));
+export const lineBasis = (text: string, railKeeps = 0): number => Math.min(LINE_KEEPS - railKeeps, Math.ceil(text.length * CHAR_PX));
 /**
  * The most a line grows to: its whole text (plus a character of slack), so leftover room goes to the chip rail. Not
  * wider: at 6.5 px a character the line kept blank room the rail's second chip needed (r7, 1440).
@@ -127,25 +125,10 @@ export type Workstream = {
   /** Later rows: when it comes back (an ISO time, "next-event" or "pr:<repo#n>"); the time column shows this instead of the age. */
   wakeAt?: string | null;
   readyToArchive: boolean;
-  /**
-   * A workspace whose only ask is the backlog Auto-send found when it turned on: how many repairs wait for its Send.
-   * Needs you draws every such row behind one line ("12 repairs waiting for your OK") that counts once (needsLines).
-   */
-  backlog?: number;
   /** Latest activity anywhere on the workstream, for the Recent sort. */
   activityAt?: string | null;
-  /**
-   * The newest thing a person or an agent did here (an agent's turn, a message to it, Paseo's own workspace activity),
-   * without Follow-up's own bookkeeping (a PR poll moves `updatedAt`): what Display's Active filter reads (invariant 294).
-   */
-  activeAt?: string | null;
   /** Existing importance data: a big open question. */
   urgent?: boolean;
-  /**
-   * The developer marked the row's workspace important (`Workspace.important`): in Needs you it sorts after blocking
-   * asks and before everything else (invariant 319), and the row wears a quiet star so the order explains itself.
-   */
-  important?: boolean;
   /** The nearest task deadline, when a scheduled task has one. */
   due?: string | null;
   /** A fresh external priority (Priority sort): the one-line reason and its sources. Never invented. */
@@ -179,8 +162,6 @@ export type HomeModel = {
   hold: string | null;
   /** The sort the groups are in, and when fresh external priorities were ranked (null: "By urgency"). */
   sort: SortMode; rankedAt: string | null;
-  /** False when the agents' activity map is absent (an older worker, or not read yet): Display's Active filter hides nothing then (invariant 294, fail open). */
-  activityKnown?: boolean;
   /** The fresh external priorities the Priority sort read, so `resortHome` orders the same rows the same way. */
   priorities?: Map<string, Priority>;
   /** How many workspaces have a running agent, in any group (invariant 240): what a summary's "N running" counts. */
@@ -210,9 +191,8 @@ function prChecks(s: Pr["snapshot"]): ChipChecks | null {
  * is ambiguous: "✗ 4" counts PRs on a chip for many open PRs and checks on a chip for one.
  */
 export function prChipSpoken(pr: PrChip): string {
-  const [, number, more] = /^([#!]\d+)(?:\+(\d+))?$/.exec(pr.label) ?? [, pr.label, undefined];
-  // forge-refs: "!41" is a GitLab merge request.
-  const name = `${number?.startsWith("!") ? "Merge request" : "Pull request"} ${number}${more ? ` and ${more} more` : ""}`;
+  const [, number, more] = /^(#\d+)(?:\+(\d+))?$/.exec(pr.label) ?? [, pr.label, undefined];
+  const name = `Pull request ${number}${more ? ` and ${more} more` : ""}`;
   return pr.checks ? `${name}, ${pr.checks.spoken ?? pr.checks.text}` : name;
 }
 /** How bad an open PR's checks are, worst first: failing, open threads, unknown, running, draft, clear. */
@@ -222,9 +202,6 @@ function chipRank(s: Pr["snapshot"]): number {
   if (!s?.complete) return 2;
   return s.threads?.length ? 1 : s.checksPending ? 3 : s.draft ? 4 : 5;
 }
-/** A PR summary as a row draws it: "#2143 +5", the count apart from the number (the label keeps "#2143+5"). */
-export const prLabelText = (label: string): string => label.replace(/\+(\d)/, " +$1");
-
 /**
  * The PR chip (`a-pr-summary-says-the-worst`): the workspace's PRs in one chip, so it says the worst of its open PRs,
  * never the first one's. It names the first open PR in stack order with the worst state ("#1058+125"), else the first
@@ -240,132 +217,36 @@ export function prChip(w: Workspace | undefined): PrChip | null {
   const more = (open.length || ordered.length) - 1;
   if (open.length <= 1) {
     const pr: Pr = open[0] ?? ordered.at(-1)!;
-    return { label: `${refOf(pr.repo, pr.number)}${more > 0 ? `+${more}` : ""}`, tone: prTone(pr), checks: prChecks(pr.snapshot), url: pr.snapshot?.url ?? null };
+    return { label: `#${pr.number}${more > 0 ? `+${more}` : ""}`, tone: prTone(pr), checks: prChecks(pr.snapshot), url: pr.snapshot?.url ?? null };
   }
   const ranks = open.map(p => chipRank(p.snapshot));
   const worst = Math.min(...ranks);
   const at = open.filter((_, i) => ranks[i] === worst);
   const pr = worst < 5 ? at[0]! : open[0]!;
   const sum = (f: (s: NonNullable<Pr["snapshot"]>) => number) => at.reduce((n, p) => n + f(p.snapshot!), 0);
-  const checks: ChipChecks | null = worst === 0 ? { text: `✗ ${at.length}`, tone: "danger", spoken: `${plural(at.length, changeNoun(at.map(p => p.repo)).short)} with failed checks` }
+  const checks: ChipChecks | null = worst === 0 ? { text: `✗ ${at.length}`, tone: "danger", spoken: `${plural(at.length, "PR")} with failed checks` }
     : worst === 1 ? { text: plural(sum(s => s.threads?.length ?? 0), "thread"), tone: "warning" }
     : worst === 2 ? null
     : prChecks(pr.snapshot);
-  return { label: `${refOf(pr.repo, pr.number)}${more > 0 ? `+${more}` : ""}`, tone: prTone(pr), checks, url: pr.snapshot?.url ?? null };
+  return { label: `#${pr.number}${more > 0 ? `+${more}` : ""}`, tone: prTone(pr), checks, url: pr.snapshot?.url ?? null };
 }
 
 /**
  * the-rail-keeps-its-first-chip: what the line's reserve (`lineBasis`) leaves for the rail's first chip, the most telling
  * one (`railChips`): its width at 11 px (about 5.1 px a character, with padding, icon and border, plus 8 px of
- * slack), whole. The rail also starts at this width (`ChipRail`'s flexBasis).
+ * slack), up to RAIL_KEEPS. The rail also starts at this width (`ChipRail`'s flexBasis).
  * 2026-11-29: once a question row's line was the whole question, the line held 260 px at 1280 and Billing retries' chip
  * shrank to "#142+1", cutting its red "✗ 1".
  */
+export const RAIL_KEEPS = 100;
 const CHIP_CHAR_PX = 5.1;
 export function railKeeps(s: Pick<Workstream, "badges" | "pr">): number {
   const first = railChips(s)[0];
-  return first ? chipPx(first) : 0;
-}
-/** One chip's drawn width at 11 px, whole. */
-function chipPx(c: RailChip): number {
-  const px = c.kind === "badge" ? 12 + c.badge.text.length * CHIP_CHAR_PX
-    : 2 + 12 + 11 + 4 + prLabelText(c.pr.label).length * CHIP_CHAR_PX + (c.pr.checks ? 4 + c.pr.checks.text.length * CHIP_CHAR_PX : 0);
-  // +8: the rail starts at this width, and a few pixels short clipped the chip's last mark ("#142+1 ✗…", r7 1280). Whole:
-  // the first chip takes its width from the line (down to LINE_FLOOR), or drops into "+N", never cut.
-  return Math.ceil(px) + 8;
-}
-/** A chip in a red state: a danger badge (Conflict, Budget reached) or a PR chip whose checks failed. */
-export const urgentChip = (c: RailChip): boolean => c.kind === "badge" ? c.badge.tone === "danger" : c.pr.checks?.tone === "danger";
-/**
- * a-red-chip-never-folds (invariant 344): the width the rail holds whatever the line wants: every red chip whole (they
- * lead `railChips`), with the rail's 10 px gaps between them. 0 for a row without one. The row's reserves leave it
- * (`rowReserve`, `titleRoom`), so the line gives up its text before a red chip drops into "+N". 2026-12-08 renders at
- * 1440: a finished row with a 37-character line drew its Conflict and its PR as "+2" while the line kept 33 characters.
- */
-/**
- * The rail's hold as CSS: `holds` while the row has `reserve` (the title's floor, the word, the mark, "+N", the
- * gaps; never the line's) beside it, less below. The time column outranks a red chip (invariant 34): a row too narrow
- * for both folds it into "+N". 2026-12-09 rowchips at list 320: a fixed floor pushed a "+2" onto its time.
- */
-export const holdsCss = (holds: number, reserve: number): string => `min(${holds}px, max(0px, 100% - ${reserve}px))`;
-export function railHolds(s: Pick<Workstream, "badges" | "pr">): number {
-  const red = railChips(s).filter(urgentChip);
-  return red.length ? red.reduce((n, c) => n + chipPx(c), 0) + 10 * (red.length - 1) : 0;
-}
-
-/**
- * a-row-never-clips-a-chip (invariants 34 and 176): the line keeps its reserve (`lineBasis`, up to `LINE_KEEPS`) first;
- * the rail's first chip takes width from the line down to `LINE_FLOOR` (the line shrinks before the rail does); every
- * chip that doesn't fit whole, the first included below that floor, drops into "+N". The ask text is what people read,
- * so the line is never a stub.
- */
-export const LINE_FLOOR = 160;
-export const lineFloor = (text: string): number => Math.min(LINE_FLOOR, Math.ceil(text.length * CHAR_PX));
-/**
- * Below this a squeezed line shows nothing, not a lone separator or "· …": its words wrap onto a hidden second line.
- * About "· " and three characters with the ellipsis at 12 px.
- */
-export const LINE_SHOWS = 40;
-/** A wide row's title keeps this much (or its own width) when the list is too narrow for everything else. */
-export const TITLE_KEEPS = 80;
-export const titleFloor = (title: string): number => Math.min(TITLE_KEEPS, Math.ceil(title.length * 7));
-/**
- * nothing-runs-onto-the-time (invariant 34): what a wide row's line must leave for the rest of its line when the list is
- * narrow, generously estimated (7 px a character at 12-13 px): the title's floor, the word, the running mark, the rail
- * at "+N", Send now, the gaps. The line's floor is LINE_FLOOR only while the row has that much beside it; below, it
- * gives way before the title's floor does, so in a 400 px list the line shortens instead of drawing over the time.
- */
-export function rowReserve(r: { title: string; word: string | null; mark: string | null; rail: boolean; sendNow: boolean; read: boolean; holds?: number }): number {
-  return 10 + titleFloor(r.title) + (r.word ? r.word.length * 7 : 0) + (r.mark ? r.mark.length * 7 + 31 : 0) + (r.rail ? 40 : 0) + (r.holds ?? 0) + (r.sendNow ? 100 : 0) + (r.read ? READ_PX : 0) + 10;
-}
-/**
- * An update's Read pill on a wide row (client/home-list.tsx `ReadPill`): about 59 px drawn, its 8 px margin and the
- * row's 10 px gap. It sits in the row's line, so the title's room and the line's floor both leave it (invariant 34):
- * without it they overran the row by its width and drew the pill over the time (Home's Pinned, 2026-12-06).
- */
-export const READ_PX = 80;
-/** What a wide row's title leaves for the rest of its line (`titleMaxCss`): the word, the line's floor, the mark, "+N", Send now, Read, the gaps. */
-export function titleRoom(r: { word: string | null; line: string; mark: string | null; rail: boolean; sendNow: boolean; read: boolean; holds?: number }): number {
-  return 10 + (r.word ? r.word.length * 7 + 10 : 0) + lineFloor(r.line) + (r.mark ? r.mark.length * 7 + 31 : 0) + (r.rail ? 40 : 0) + (r.holds ?? 0) + (r.sendNow ? 100 : 0) + (r.read ? READ_PX : 0);
-}
-/**
- * A wide row's running mark ("· ◌ 2 running") keeps its whole width while the row has `reserve` (the title's floor,
- * the word, "+N", the gaps) beside it, and only below that gives way, down to its spinner. Flex shrink factors can't
- * order this: the overflow is shared by factor times width, so a mark beside a long title still lost a pixel and read
- * "2 runni…" at 1440 (2026-12-04).
- */
-/**
- * A wide row's title never flex-shrinks; its max-width is the room the rest of the row leaves (`others`: the word, the
- * line's floor, the running mark, "+N", the gaps), capped at 55 % and never under `titleFloor`. A shrink factor lost it
- * a pixel to its line ("acme-split-shipme…" at 1440), and a min-width from an estimate padded short titles with blank
- * room (2026-12-04); a max-width does neither: a title that fits is drawn at its own width.
- */
-export const titleMaxCss = (title: string, others: number): string => `max(${titleFloor(title)}px, min(55%, 100% - ${others}px))`;
-export const markFloorCss = (text: string, size: number, reserve: number): string => {
-  const whole = 8 + 4 + size + 4 + Math.ceil(size * 0.62) * text.length + 4, spinner = 8 + 4 + size;
-  return `min(${whole}px, max(${spinner}px, 100% - ${reserve}px))`;
-};
-/** The line's min-width as CSS: LINE_FLOOR (or its own width) while the row has `reserve` beside it, less below. */
-export const lineFloorCss = (text: string, reserve: number): string => `min(${lineFloor(text)}px, max(0px, 100% - ${reserve}px))`;
-/**
- * Which chips the rail can't show whole, from their laid-out boxes in a rail `width` wide that wraps onto hidden lines:
- * a chip on a later line, or one sticking out of the first (a lone chip wider than the rail). They are not drawn, and
- * the rail says "+N" for them; a chip is never clipped to a sliver. Unmeasured chips count as shown.
- */
-export function hiddenChips(boxes: readonly ({ x: number; y: number; width: number } | null)[], width: number | null): Set<number> {
-  const out = new Set<number>();
-  if (width === null) return out;
-  boxes.forEach((b, i) => { if (b && (b.y > 0.5 || b.x < -0.5 || b.x + b.width > width + 0.5)) out.add(i); });
-  return out;
-}
-
-/**
- * The chips' boxes against their rail's, from live client rects (the web's `getBoundingClientRect`). A chip's onLayout
- * fires only when its size changes, so a chip pushed out of a narrow rail kept its old x once the rail widened and
- * stayed in "+N" beside free room (2026-12-09 rowchips: "#188 ✗ 1" folded beside ~100 px). Null: not mounted.
- */
-export function boxesWithin(wrap: { left: number; top: number; width: number }, chips: readonly ({ left: number; top: number; width: number } | null)[]): ({ x: number; y: number; width: number } | null)[] {
-  return chips.map(b => b ? { x: b.left - wrap.left, y: b.top - wrap.top, width: b.width } : null);
+  if (!first) return 0;
+  const px = first.kind === "badge" ? 12 + first.badge.text.length * CHIP_CHAR_PX
+    : 2 + 12 + 11 + 4 + first.pr.label.length * CHIP_CHAR_PX + (first.pr.checks ? 4 + first.pr.checks.text.length * CHIP_CHAR_PX : 0);
+  // +8: the rail starts at this width, and a few pixels short clipped the chip's last mark ("#142+1 ✗…", r7 1280).
+  return Math.min(RAIL_KEEPS, Math.ceil(px) + 8);
 }
 
 /** One trailing chip on a desktop row: a semantic badge or the PR chip. */
@@ -382,16 +263,6 @@ export function railChips(s: Pick<Workstream, "badges" | "pr">): RailChip[] {
   // muted badge never outlasts it (2026-11-29 critique: "Merge ready" stayed while "#151 ✓" dropped).
   const rank = (c: RailChip) => c.kind === "badge" ? TONE_RANK[c.badge.tone] : c.pr.checks && c.pr.checks.tone !== "muted" ? TONE_RANK[c.pr.checks.tone] - 0.5 : 1.5;
   return chips.map((c, i) => ({ c, i })).sort((a, b) => rank(a.c) - rank(b.c) || a.i - b.i).map(x => x.c);
-}
-
-/**
- * a-phone-row-says-what-the-desktop-row-says (invariant 342): what a narrow row's meta line draws, from the desktop
- * rail's own list. A phone row ("touch") draws every chip the rail does, badges and the PR, in the rail's order; the
- * sidebar view ("dense") keeps its one-line rows without badges, the PR alone. 2026-12-08 renders: a conflicting PR
- * read "Conflict  #7311 ✓" at 1440 and "#7311 ✓" at 390, because the phone drew `s.pr` and Conflict is a badge.
- */
-export function metaChips(s: Pick<Workstream, "badges" | "pr">, layout: "touch" | "dense"): RailChip[] {
-  return layout === "touch" ? railChips(s) : s.pr ? [{ kind: "pr", pr: s.pr }] : [];
 }
 
 /**
@@ -434,12 +305,12 @@ export function badges(input: { headline: Headline | null; row?: InboxRow; works
 
 function sigOf(s: Omit<Workstream, "sig">): string {
   return [s.group, s.tier, s.icon, s.tone, s.title, s.agent, s.lead ? `${s.lead.text}:${s.lead.position}` : "", s.line, s.word, s.at, s.wakeAt ?? "", s.readyToArchive, s.badges.map(b => b.text).join("|"), s.pr ? `${s.pr.label}:${s.pr.checks?.text}` : "",
-    s.priority ? `${s.priority.reason}:${s.priority.source?.label}` : "", s.compass ?? "", s.sendNow ? `send:${s.sendNow.batchId}` : "", chipsSig(s.chips), s.running ?? 0, s.important ? "important" : ""].join("\u0001");
+    s.priority ? `${s.priority.reason}:${s.priority.source?.label}` : "", s.compass ?? "", s.sendNow ? `send:${s.sendNow.batchId}` : "", chipsSig(s.chips), s.running ?? 0].join("\u0001");
 }
 const sendNowOf = (s: Sending) => s.state === "queued" && s.canSendNow ? { batchId: s.batchId, count: s.count, what: s.what } : null;
 /** Where a review row's Open #N goes: the row's PR through prLink (Graphite or GitHub), like every row that names a PR. */
 function chipPrUrl(w: Workspace | undefined, pr: PrChip): string | null {
-  const n = Number(leadingRef(pr.label)?.number);
+  const n = Number(/^#(\d+)/.exec(pr.label)?.[1]);
   const found = w?.prs.find(p => p.number === n);
   return found ? prLink(found).url : pr.url;
 }
@@ -448,10 +319,8 @@ function chipsOf(key: HeadlineKey, agentId: string | null, w: Workspace | undefi
   const order = items.filter((i): i is Extract<NeedItem, { kind: "question" }> => i.kind === "question").map(i => i.questionId);
   const qs = (w?.questions ?? []).filter(q => questionOpen(q));
   const questions = [...order.map(id => qs.find(q => q.id === id)).filter(<T,>(q: T | undefined): q is T => !!q), ...qs.filter(q => !order.includes(q.id))];
-  return rowChips({ key, agentId, workspaceId: w?.id ?? null, brief: brief ?? null, questions: questions as never, liveItems: items, pr: pr ? { label: pr.label, url: chipPrUrl(w, pr) } : null, send: sendAsk(items) });
+  return rowChips({ key, agentId, workspaceId: w?.id ?? null, brief: brief ?? null, questions: questions as never, pr: pr ? { label: pr.label, url: chipPrUrl(w, pr) } : null });
 }
-/** The quiet mark an Important workspace's row and the view's head wear after the title (invariant 319); labels say "Important". */
-export const IMPORTANT_STAR = " ★";
 const make = (s: Omit<Workstream, "sig">): Workstream => ({ ...s, sig: sigOf(s) });
 const stripSig = ({ sig: _sig, ...s }: Workstream): Omit<Workstream, "sig"> => s;
 const lowerFirst = lowerLead;
@@ -491,7 +360,8 @@ export const runningMark = (s: Pick<Workstream, "group" | "running">): string | 
 const runningOf = (running: ReadonlyMap<string, number>, s: Pick<Workstream, "workspaceId" | "key">) => running.get(s.workspaceId ?? s.key) ?? 0;
 
 /** The Home group of a tracked workspace without an agent row: the order buildHome uses below. */
-export function trackedGroup(w: Workspace, now: number, items: NeedItem[] = needsYou(w, now)): HomeGroupId {
+export function trackedGroup(w: Workspace, now: number): HomeGroupId {
+  const items = needsYou(w, now);
   if (items.length) return workspaceSnoozed(w, items, now) ? "later" : "needs";
   if (sendingOf(w, now)) return "sending";
   if (w.runtimeBusy) return "running";
@@ -502,20 +372,8 @@ export function trackedGroup(w: Workspace, now: number, items: NeedItem[] = need
   return "quiet";
 }
 
-/**
- * A flagged agent's headline with everything its workspace adds when it is the main agent: the workspace's items, its
- * outside run and its Done-check line (finishLine). Home's and the sidebar's rows, inbox_list and the Overseer's
- * transcript read this one, so an agent's line is the same on every surface (invariant 249).
- */
-export function rowFlagHeadline(row: Pick<InboxRow, "agentId" | "needs" | "snooze" | "brief">, w: Workspace | undefined | null, now: number, items?: NeedItem[]): Headline | null {
-  const main = !!w && w.mainAgentId === row.agentId;
-  return flagHeadline(row, now, main ? withoutBriefQuestions(items ?? needsYou(w!, now), row) : [], main ? w!.outsideRun : null, main ? finishLine(w, now) : null);
-}
-
 /** Build every group from the inbox rows, Follow-up's tracked workspaces and Paseo's workspace list. */
 export function buildHome(input: { rows: InboxRow[]; tracked: Workspace[]; paseo: PaseoWorkspaceLite[]; now: number; sort?: SortMode; priorities?: readonly Priority[]; hidden?: readonly string[];
-  /** Each workspace's newest agent activity (`newestActivity`, shared/home-arrange.ts): what Display's Active filter reads for a workspace with no row. */
-  agentActivity?: Readonly<Record<string, string>> | null;
   /** The machine-wide hold line (autoSendHold in shared/sending.ts), null when auto-sends aren't held. */
   hold?: string | null;
   /** The machine holds auto-sends without a line to show (the agent tools): queued Sending rows still say so. */
@@ -542,11 +400,6 @@ export function buildHome(input: { rows: InboxRow[]; tracked: Workspace[]; paseo
   const anyAgent = new Map<string, string>();
 
   const archived = new Set(input.tracked.filter(w => w.archived).map(w => w.id));
-  // one-eligibility-for-needs-you (invariant 300): what each workspace asks now, after its own Later and its agents',
-  // less the questions another root agent's own row carries (its brief links them), so each shows once.
-  const needsMemo = new Map<string, ReturnType<typeof workspaceNeeds>>();
-  const needsOf = (w: Workspace) => { let e = needsMemo.get(w.id); if (!e) needsMemo.set(w.id, e = workspaceNeeds(w, rows, now)); return e; };
-  const eligible = (w: Workspace): NeedItem[] => needsOf(w).items;
   // answering-is-optimistic: a brief whose questions are all answered resolves here as the worker resolves it, so the
   // row moves with the question the moment it is answered (shared/optimistic-answers.ts).
   for (const raw of rows) {
@@ -561,45 +414,30 @@ export function buildHome(input: { rows: InboxRow[]; tracked: Workspace[]; paseo
     const live = row.workspaceId && row.workspaceTitle ? paseo.get(row.workspaceId)?.name : undefined;
     const t = rowTitle(live ? { ...row, workspaceTitle: live } : row);
     const base = { key: `agent:${row.agentId}`, agentId: row.agentId, workspaceId: row.workspaceId, title: t.primary, agent: t.agent, project: project(row.workspaceId), readyToArchive: false };
-    // A helper's or delegated child's quiet finish: no row; the workspace's row (or the parent) reports for it.
-    if (section === "needs" && quietFinish(row, w?.mainAgentId)) continue;
     if (section === "needs") {
       // The workspace's items go with its main agent's flag; another root agent's flag stands on its own.
-      const main = !!w && w.mainAgentId === row.agentId;
-      const items = main ? withoutBriefQuestions(eligible(w!), row) : w ? needsOf(w).carried.get(row.agentId) ?? [] : [];
-      const h = rowFlagHeadline(row, w, now, w ? eligible(w) : undefined);
+      const items = w && w.mainAgentId === row.agentId ? withoutBriefQuestions(needsYou(w, now), row) : [];
+      const h = flagHeadline(row, now, items, w && w.mainAgentId === row.agentId ? w.outsideRun : null, w && w.mainAgentId === row.agentId ? doneCheckLine(w) : null);
       if (!h) continue;
       // a-headline-says-only-what-is-new: the row's chip names its PR, so the line drops that ref ("on #240").
-      const chip = prChip(w); const line = rowLine(h, { chip: chip?.label });
+      const chip = prChip(w); const line = sayNew(h.line, { chip: chip?.label });
       // An Older row never carries a live workspace item: with one, it stays in Needs you.
-      const group = fate === "older" && !(w && eligible(w).length) ? "older" : "needs";
-      // news-is-not-an-ask (invariant 281): a finished turn, a merge or a closed PR is an update, never Needs you.
-      // A live item about the workspace (another plugin's row among them) keeps it in Needs you (isNewsOnly). Another
-      // root agent's finish is still its own update, but leaves the workspace's row to carry what the workspace needs.
-      // Live means not put off: a workspace's own Later (activeNeeds) leaves its news an update.
-      const wsItems = w ? eligible(w) : [];
-      if (group === "needs" && isNewsOnly(h, wsItems.length ? items : [])) { out.push(updateRow(base, h, row, w, chip, line, items)); if (row.workspaceId && !wsItems.length) covered.add(row.workspaceId); continue; }
+      const group = fate === "older" && !(w && needsYou(w, now).length) ? "older" : "needs";
       out.push(make({ ...base, group, tier: tierOf(h.key), icon: HEADLINE_ICON[h.key], tone: HEADLINE_TONE[h.key], word: rowWord(h),
         line: line === rowWord(h) ? "" : line, badges: badges({ headline: h, row, workspace: w, items }), pr: chip, at: askedAt(h, items, w) ?? row.needs!.since,
-        chips: group === "needs" ? chipsOf(h.key, row.agentId, w, w ? eligible(w) : [], row.brief, chip) : null }));
-      // Another root agent's ask never carries the workspace's: with a live item the workspace's own row shows it.
-      if (row.workspaceId && (main || !(w && eligible(w).length))) covered.add(row.workspaceId);
+        chips: group === "needs" ? chipsOf(h.key, row.agentId, w, w ? needsYou(w, now) : [], row.brief, chip) : null }));
+      if (row.workspaceId) covered.add(row.workspaceId);
     } else if (section === "later") {
       const h = flagHeadline({ ...row, snooze: null }, now);
       out.push(make({ ...base, group: "later", tier: null, icon: "AlarmClock", tone: "muted", word: h ? rowWord(h) : null,
-        line: h && rowLine(h, { chip: prChip(w)?.label }) !== rowWord(h) ? rowLine(h, { chip: prChip(w)?.label }) : "", badges: [], pr: prChip(w), at: row.needs?.since ?? null, wakeAt: row.snooze?.until ?? null }));
-      // #570: an agent's Later puts off only what it carries (eligibleNeeds); a question it doesn't keeps the
-      // workspace's own row in Needs you, whatever the workspace's other agents are doing.
-      if (row.workspaceId && !(w && eligible(w).length)) covered.add(row.workspaceId);
+        line: h && sayNew(h.line, { chip: prChip(w)?.label }) !== rowWord(h) ? sayNew(h.line, { chip: prChip(w)?.label }) : "", badges: [], pr: prChip(w), at: row.needs?.since ?? null, wakeAt: row.snooze?.until ?? null }));
+      if (row.workspaceId) covered.add(row.workspaceId);
     } else if (section === "running") {
       const sending = w && w.mainAgentId === row.agentId ? sendingOf(w, now, { held }) : null;
       if (sending) out.push(make({ ...base, group: "sending", tier: null, icon: sendingIcon(sending), tone: "running", word: null, line: sending.line, badges: [], pr: prChip(w), at: sending.state === "sent" ? sending.when ?? row.lastActivityAt : row.lastActivityAt, sendNow: sendNowOf(sending) }));
       else out.push(make({ ...base, group: "running", tier: null, icon: row.resumesAt ? "CirclePause" : "LoaderCircle", tone: "running",
         word: null, ...(row.resumesAt ? { line: "Paused at the usage limit" } : agentLine(w, row.agentId, row, now, "Working")), badges: [], pr: prChip(w), at: row.lastActivityAt }));
-      // running-and-needs-you-are-separate: a running agent never hides what its workspace asks of the developer (an
-      // approved PR to merge, a question). The workspace's own row goes to Needs you below, with "· N running", and
-      // this Working row folds into it (invariant 240). 2026-12-03: an approved PR read as a plain Working row.
-      if (row.workspaceId && !(w && eligible(w).length)) covered.add(row.workspaceId);
+      if (row.workspaceId) covered.add(row.workspaceId);
     }
   }
 
@@ -607,23 +445,17 @@ export function buildHome(input: { rows: InboxRow[]; tracked: Workspace[]; paseo
     if (covered.has(w.id) || !w.enable_tracking) continue;
     covered.add(w.id);
     const base = { key: `ws:${w.id}`, agentId: w.mainAgentId, workspaceId: w.id, title: paseo.get(w.id)?.name || w.title, agent: null, project: project(w.id) };
-    const { all } = needsOf(w);
-    const items = eligible(w);
-    // What an agent's Later put off waits with it (eligibleNeeds): the workspace's row shows the rest.
-    const parked = all.length > 0 && !items.length;
-    const group = items.length ? "needs" : parked ? "later" : trackedGroup(w, now, all);
-    const h = workspaceHeadline(parked ? all : items);
+    const items = needsYou(w, now);
+    const group = trackedGroup(w, now);
+    const h = workspaceHeadline(items);
     // Later on the workspace's own needs: it waits in Later until its time or a new need.
     if (group === "later" && h) {
-      out.push(make({ ...base, group: "later", tier: null, icon: "AlarmClock", tone: "muted", word: rowWord(h), line: rowLine(h, { chip: prChip(w)?.label }), badges: [], pr: prChip(w), at: w.updatedAt, wakeAt: w.snooze?.until ?? null, readyToArchive: false }));
+      out.push(make({ ...base, group: "later", tier: null, icon: "AlarmClock", tone: "muted", word: rowWord(h), line: sayNew(h.line, { chip: prChip(w)?.label }), badges: [], pr: prChip(w), at: w.updatedAt, wakeAt: w.snooze?.until ?? null, readyToArchive: false }));
       continue;
     }
     if (group === "needs" && h) {
-      // A fresh install's backlog (invariant 203) waits for the developer's Send per workspace; Needs you shows those
-      // workspaces behind one line, so 40 of them never read as 40 asks (invariant 249).
-      const backlog = items.every(i => i.kind === "send" && i.backlog) ? items.reduce((n, i) => n + (i.kind === "send" ? i.tasks.length : 0), 0) : 0;
-      out.push(make({ ...base, group: "needs", tier: tierOf(h.key), icon: HEADLINE_ICON[h.key], tone: HEADLINE_TONE[h.key], word: rowWord(h), line: rowLine(h, { chip: prChip(w)?.label }),
-        badges: badges({ headline: h, workspace: w, items }), pr: prChip(w), at: askedAt(h, items, w) ?? w.updatedAt, readyToArchive: false, chips: chipsOf(h.key, null, w, items, null, prChip(w)), ...(backlog ? { backlog } : {}) }));
+      out.push(make({ ...base, group: "needs", tier: tierOf(h.key), icon: HEADLINE_ICON[h.key], tone: HEADLINE_TONE[h.key], word: rowWord(h), line: sayNew(h.line, { chip: prChip(w)?.label }),
+        badges: badges({ headline: h, workspace: w, items }), pr: prChip(w), at: askedAt(h, items, w) ?? w.updatedAt, readyToArchive: false, chips: chipsOf(h.key, null, w, items, null, prChip(w)) }));
       continue;
     }
     const sending = group === "sending" ? sendingOf(w, now, { held }) : null;
@@ -655,43 +487,22 @@ export function buildHome(input: { rows: InboxRow[]; tracked: Workspace[]; paseo
       const row = out[at];
       if (row.group === "needs" || row.group === "later") continue;
       const answer = q.unread[0];
-      // An unread answer to the developer's own question is an update: Read marks it read (question_action done).
-      if (answer) {
-        const preview = answer.answer ? answerLine(answer.answer) : "";
-        out[at] = make({ ...stripSig(row), group: "updates", tier: ANSWER_TIER, icon: "MessageSquareReply", tone: "muted", word: "Answer", line: preview || questionLine(answer.ask), at: answer.settledAt ?? answer.askedAt, readyToArchive: false,
-          chips: { target: { kind: "answer", requestId: answer.id }, chips: [{ kind: "signoff" }] } });
-      }
+      if (answer) out[at] = make({ ...stripSig(row), group: "needs", tier: ANSWER_TIER, icon: "MessageSquareReply", tone: "warning", word: "Answer", line: questionLine(answer.ask), at: answer.settledAt ?? answer.askedAt, readyToArchive: false });
       else if (q.asking[0]) out[at] = make({ ...stripSig(row), line: `Asking · ${questionLine(q.asking[0].ask)}` });
     }
   }
 
-  // one-update-per-workspace (invariant 282): a workspace keeps one update, the newest, and none while it needs the
-  // developer (its ask says more than its news).
-  const asking = new Set(out.filter(s => s.group === "needs" && s.workspaceId).map(s => s.workspaceId!));
-  const newest = new Map<string, Workstream>();
-  for (const s of out) if (s.group === "updates" && s.workspaceId && (newest.get(s.workspaceId)?.at ?? "") <= (s.at ?? "")) newest.set(s.workspaceId, s);
-  const kept = out.filter(s => s.group !== "updates" || !s.workspaceId || (!asking.has(s.workspaceId) && newest.get(s.workspaceId) === s));
-  const listed = oneRowPerWorkspace(kept, id => { const w = tracked.get(id); return w ? sendingOf(w, now, { held }) : null; }, id => tracked.get(id)?.mainAgentId ?? null);
+  // One row per workspace (invariant 240): a workspace in Needs you keeps its other root agents' Working rows off the
+  // list; they run, and its Needs-you row says so with its count. Sending rows stay: they say what is about to be sent.
+  const needing = new Set(out.filter(s => s.group === "needs" && s.workspaceId).map(s => s.workspaceId!));
+  const listed = needing.size ? out.filter(s => !(s.group === "running" && s.workspaceId && needing.has(s.workspaceId))) : out;
   const running = runningIn(rows, tracked.values());
-  // The mark says an agent really runs (invariant 240, one-ask-reads-the-same-everywhere): another root agent's own row
-  // counts only that agent, and a Finished row whose agent is idle carries none ("Finished · No ask stated · 1 running"
-  // read as the finished agent running). The row that speaks for the workspace keeps the workspace's count.
-  const runs = new Map(rows.map(r => [r.agentId, agentRunning(r)]));
-  const runningMarkOf = (s: Workstream, w: Workspace | undefined): number => {
-    if (!s.agentId) return runningOf(running, s);
-    const own = runs.get(s.agentId) ? 1 : 0;
-    if (s.word?.startsWith(HEADLINE_WORD.finished) && !own) return 0;
-    return w && s.agentId !== w.mainAgentId ? own : runningOf(running, s);
-  };
 
   // Facts the sorts read: latest activity, importance, deadlines and fresh external priorities.
   const lastActivity = new Map<string, string>();
   const bump = (key: string | null, at: string | null | undefined) => { if (key && at && (!lastActivity.has(key) || lastActivity.get(key)! < at)) lastActivity.set(key, at); };
   for (const r of rows) { bump(r.workspaceId, r.lastActivityAt); bump(`agent:${r.agentId}`, r.lastActivityAt); }
   for (const p of paseo.values()) bump(p.id, p.activityAt);
-  // Display's Active filter reads the same facts without `updatedAt`, which Follow-up's own polls move (invariant 294).
-  const lastActive = new Map(lastActivity);
-  for (const [id, at] of Object.entries(input.agentActivity ?? {})) if (!(lastActive.get(id)! >= at)) lastActive.set(id, at);
   for (const w of tracked.values()) bump(w.id, w.updatedAt);
   // A priority is per workspace, its reason about one row: only that row shows it (`row-lines-own-row`).
   const rowsOf = new Map<string, Workstream[]>();
@@ -703,96 +514,26 @@ export function buildHome(input: { rows: InboxRow[]; tracked: Workspace[]; paseo
     const w = s.workspaceId ? tracked.get(s.workspaceId) : undefined;
     const p = s.workspaceId && owner.get(s.workspaceId) === s.key ? fresh.byWorkspace.get(s.workspaceId) : undefined;
     const activityAt = [s.at, lastActivity.get(s.key) ?? null, s.workspaceId ? lastActivity.get(s.workspaceId) ?? null : null].filter((x): x is string => !!x).sort().at(-1) ?? null;
-    const activeAt = [lastActive.get(s.key) ?? null, s.workspaceId ? lastActive.get(s.workspaceId) ?? null : null].filter((x): x is string => !!x).sort().at(-1) ?? null;
     const urgent = !!w?.questions.some(q => questionOpen(q) && !!q.big);
     const due = w ? followUpObligations(w).filter(o => !finishedTask(o)).map(o => taskSchedule(o, w, now).dueAt).filter((x): x is string => !!x).sort()[0] ?? null : null;
-    // An update that happened after its workspace was ranked (a merge, a close, a finish, an answer) outlives the
-    // reason: it was written about what the row said before. The score still orders the row; the line waits for the
-    // next ranking, which the row's change starts (a-reason-never-predates-its-update).
-    const outlived = !!p && s.group === "updates" && !!s.at && s.at > p.at;
-    const priority = p && !outlived ? { score: p.score, reason: p.reason, source: p.sources[0] ? { kind: p.sources[0].kind, label: p.sources[0].label } : null } : null;
+    const priority = p ? { score: p.score, reason: p.reason, source: p.sources[0] ? { kind: p.sources[0].kind, label: p.sources[0].label } : null } : null;
     // Rule 5 of main-agent claims: a quiet badge for a day after an agent or Follow-up changed the main agent.
     // Last in line, so it never pushes out a badge that asks for something.
     const badges = w && recentMainChange(w, now) ? [...s.badges, { text: "Main agent changed", tone: "muted" as const }].slice(0, 2) : s.badges;
     const compass = s.workspaceId && noteOwner.get(s.workspaceId) === s.key ? input.compass![s.workspaceId] : null;
-    const n = runningMarkOf(s, w);
-    const important = !!w?.important;
-    return make({ ...stripSig(s), badges, activityAt, activeAt, urgent, due, priority, compass, ...(n ? { running: n } : {}), ...(important ? { important } : {}) });
+    const n = runningOf(running, s);
+    return make({ ...stripSig(s), badges, activityAt, urgent, due, priority, compass, ...(n ? { running: n } : {}) });
   });
   const byGroup = new Map<HomeGroupId, Workstream[]>(HOME_GROUPS.map(g => [g, []]));
   for (const s of finished) byGroup.get(s.group)!.push(s);
   for (const id of HOME_GROUPS) byGroup.set(id, sortGroup(byGroup.get(id)!, sort, id, fresh.byWorkspace));
   const groups = HOME_GROUPS.map(id => ({ id, title: GROUP_TITLE[id], items: byGroup.get(id)! })).filter(g => g.items.length > 0);
   const hold = input.hold && byGroup.get("sending")!.length ? input.hold : null;
-  return { groups, needs: groupLines(byGroup.get("needs")!), running: new Set(finished.filter(s => s.running || s.group === "running").map(s => s.workspaceId ?? s.key)).size, byKey: new Map(finished.map(s => [s.key, s])), hold, sort, rankedAt: fresh.rankedAt, priorities: fresh.byWorkspace, activityKnown: !!input.agentActivity, ...(input.raised ? { raised: input.raised } : {}) };
+  return { groups, needs: byGroup.get("needs")!.length, running: new Set(finished.filter(s => s.running || s.group === "running").map(s => s.workspaceId ?? s.key)).size, byKey: new Map(finished.map(s => [s.key, s])), hold, sort, rankedAt: fresh.rankedAt, priorities: fresh.byWorkspace, ...(input.raised ? { raised: input.raised } : {}) };
 }
 
-/** The words a done turn's brief opens with ("Nothing needed. Shipped the sitemap"): the row's word already says Done. */
-const DONE_PREFIX = /^nothing needed[.:,;\s-]*/i;
-/**
- * news-is-not-an-ask (invariant 281): a flag that only reports news (FYI_KEYS: a turn that finished, a PR that merged
- * or closed) is an Updates row: muted, uncounted, one move (Read, the agent's sign-off). A turn the developer started
- * that the agent ended with needs_you kind=done reads "Done" and the agent's own words.
- */
-function updateRow(base: Pick<Workstream, "key" | "agentId" | "workspaceId" | "title" | "agent" | "project" | "readyToArchive">, h: Headline, row: InboxRow, w: Workspace | undefined, chip: PrChip | null, line: string, items: NeedItem[]): Workstream {
-  const done = h.key === "finished" && row.brief?.state === "open" && row.brief.kind === "done" && row.brief.source === "agent";
-  const words = done ? row.brief!.ask.replace(DONE_PREFIX, "") : line === rowWord(h) ? "" : line;
-  return make({ ...base, group: "updates", tier: tierOf(h.key), icon: done ? "CircleCheck" : HEADLINE_ICON[h.key], tone: "muted", word: done ? "Done" : rowWord(h),
-    line: words, badges: badges({ headline: h, row, workspace: w, items }), pr: chip, at: flagAt(row) ?? row.needs!.since,
-    chips: row.agentId ? { target: { kind: "agent", agentId: row.agentId }, chips: [{ kind: "signoff" }] } : null });
-}
-
-/**
- * Updates read like a feed: an answer to the developer's question first, then a merge or a declared Done, then a turn
- * that just ended; newest first in each, so the 3 shown before the fold are the ones worth reading.
- */
-const updateRank = (s: Workstream): number => s.chips?.target.kind === "answer" ? 0 : s.word === "Done" || s.word === HEADLINE_WORD.pr_merged ? 1 : 2;
-export const compareUpdates = (a: Workstream, b: Workstream): number => updateRank(a) - updateRank(b) || (b.at ?? "").localeCompare(a.at ?? "") || a.key.localeCompare(b.key);
-
-/**
- * Which of a workspace's rows speaks for it when they'd sit in different groups: what it needs, then its news (an
- * update stays visible while another of its agents runs: invariants 279, 282), then live work.
- */
-const SPEAKS: readonly HomeGroupId[] = ["needs", "updates", "sending", "running", "waiting", "later", "older", "quiet"];
-
-/**
- * One row per workspace (invariants 240 and 279), whatever groups its root agents' rows would fall into: the row in
- * the first group of `SPEAKS` stays and the others fold into it, so Pinned, every group, the badge, the strip and
- * Needs you list and count the workspace once. The one exception is another agent's own ask (invariant 250: an ask, an
- * error, a pause or a permission keeps its own row): Needs-you rows of different agents each stay, since folding one
- * would hide an ask. A folded row's news rides on the row that stays only where it says something the developer can't
- * read there: a Sending row's "1 repair queued" (or "sent") becomes a quiet badge; running agents already show as
- * "· N running", and a Waiting, Later, Older or Quiet row says nothing the workspace's view doesn't.
- * 2026-12-06: a pinned workspace showed twice, its Sending row beside its Needs-you row.
- */
-export function oneRowPerWorkspace(rows: readonly Workstream[], sendingFor: (workspaceId: string) => Sending | null, mainAgentFor: (workspaceId: string) => string | null = () => null): Workstream[] {
-  const byWs = new Map<string, Workstream[]>();
-  for (const s of rows) if (s.workspaceId) byWs.set(s.workspaceId, [...byWs.get(s.workspaceId) ?? [], s]);
-  const drop = new Set<string>(), replace = new Map<string, Workstream>();
-  for (const [id, mine] of byWs) {
-    if (mine.length < 2) continue;
-    const rank = (s: Workstream) => SPEAKS.indexOf(s.group);
-    const top = Math.min(...mine.map(rank));
-    // In one group the workspace's own row speaks first, then its main agent's.
-    const main = mainAgentFor(id);
-    const voice = (s: Workstream) => s.key.startsWith("ws:") ? 0 : s.agentId && s.agentId === main ? 1 : 2;
-    const keep = top === 0 ? mine.filter(s => s.group === "needs") : [mine.filter(s => rank(s) === top).sort((a, b) => voice(a) - voice(b))[0]!];
-    const folded = mine.filter(s => !keep.includes(s));
-    if (!folded.length) continue;
-    for (const s of folded) drop.add(s.key);
-    if (folded.some(s => s.group === "sending")) {
-      const sending = sendingFor(id);
-      const lead = keep[0]!;
-      const text = sending && `${sending.what} ${sending.state === "sent" ? "sent" : "queued"}`;
-      if (text && !lead.badges.some(b => b.text === text)) replace.set(lead.key, make({ ...stripSig(lead), badges: [...lead.badges, { text, tone: "muted" as const }].slice(0, 2) }));
-    }
-  }
-  return rows.filter(s => !drop.has(s.key)).map(s => replace.get(s.key) ?? s);
-}
-
-/** One group in a sort's order. Quiet folds by project; each fold keeps the chosen order. Updates keep their feed order. */
+/** One group in a sort's order. Quiet folds by project; each fold keeps the chosen order. */
 function sortGroup(items: Workstream[], sort: SortMode, id: HomeGroupId, priorities: Map<string, Priority>): Workstream[] {
-  if (id === "updates") return [...items].sort(compareUpdates);
   const sorted = sortItems(items, sort, id, priorities);
   return id === "quiet" ? [...sorted].sort((a, b) => (a.project ?? "￿").localeCompare(b.project ?? "￿")) : sorted;
 }
@@ -813,19 +554,10 @@ export function resortHome(model: HomeModel, sort: SortMode): HomeModel {
  * and the brief headline all read this, so they never disagree.
  */
 export type HomeCounts = Record<HomeGroupId, number> & { archivable: number };
-/**
- * How many lines a group's rows make (invariant 249): every row one, except a fresh install's backlog, whose rows are
- * one line together (`backlog`). Every count of a group (the strip, the header, the badges, the brief) reads this.
- */
-export const groupLines = (items: readonly Pick<Workstream, "backlog">[]): number => {
-  let n = 0, backlog = false;
-  for (const s of items) { if (s.backlog) backlog = true; else n++; }
-  return n + (backlog ? 1 : 0);
-};
 export function homeCounts(model: Pick<HomeModel, "groups" | "raised">): HomeCounts {
   const out = Object.fromEntries(HOME_GROUPS.map(g => [g, 0])) as HomeCounts;
   out.archivable = 0;
-  for (const g of model.groups) { out[g.id] = groupLines(g.items); if (g.id === "quiet") out.archivable = g.items.filter(s => s.readyToArchive).length; }
+  for (const g of model.groups) { out[g.id] = g.items.length; if (g.id === "quiet") out.archivable = g.items.filter(s => s.readyToArchive).length; }
   out.needs += model.raised ?? 0;
   return out;
 }
@@ -867,14 +599,49 @@ export function followUpLog(workspaces: Workspace[], since: number): LogLine[] {
     .sort((a, b) => Date.parse(b.at) - Date.parse(a.at) || a.key.localeCompare(b.key));
 }
 
-/**
- * A Needs-you row with no workspace (another plugin's Home-level ask, an agent's request for approval, a raised issue):
- * they head the Needs-you group, so the brief's headline starts with the first of them (invariant 311).
- */
-export type RaisedLead = { title: string; urgent: boolean };
-/** Home-level rows as Needs you draws them: other plugins' asks (critical first, as given), then Nobody's on it. */
-export function raisedLeads(alerts: readonly { title: string; severity: string }[], nobody: readonly { title: string }[]): RaisedLead[] {
-  return [...alerts.map(a => ({ title: a.title, urgent: a.severity === "critical" })), ...nobody.map(n => ({ title: n.title, urgent: false }))];
+export type BriefPaneModel = {
+  headline: string;
+  /** The row the headline points at, so the pane can offer it as the first move. */
+  first: Workstream | null;
+  waiting: string | null;
+  cleared: string | null;
+  away: { count: number; top: LogLine[] };
+  counts: HomeCounts;
+};
+
+const MOVE: Partial<Record<HeadlineKey, string>> = {
+  permission: "It's waiting on a permission.", error: "It stopped on an error.", paused: "It's paused until you look.", blocked: "Follow-up is blocked on it.",
+  decision: "The agent is blocked on your answer.", question: "The agent is waiting on your answer.", merge: "It's approved and ready to merge.",
+  reviewers: "Its PR has no reviewers yet.", repairs: "Fixes are ready to send.", finish: "Its work is in: ask the main agent to check and declare Done.", review: "It has review feedback.", action: "It needs something only you can do.",
+  finished: "It finished and is waiting for your sign-off.", pr_closed: "Its PR closed without merging.", pr_merged: "Its PR merged.",
+};
+const keyOfWord = (word: string | null): HeadlineKey | null => (Object.entries(HEADLINE_WORD).find(([, w]) => w === word)?.[0] as HeadlineKey | undefined) ?? null;
+
+/** Brief pane v0 (design §4): a headline that names the first move, the waiting note, what cleared, Done while away. */
+export function briefPane(input: { model: HomeModel; rows: InboxRow[]; tracked: Workspace[]; now: number }): BriefPaneModel {
+  const { model, rows, tracked, now } = input;
+  const since = lastWorkdayEnd(now);
+  const get = (id: HomeGroupId) => model.groups.find(g => g.id === id)?.items ?? [];
+  const needs = get("needs"), sending = get("sending"), waiting = get("waiting");
+  // invariant 240: "N running" counts every workspace with a running agent, whichever group it's in.
+  const running = model.running ?? get("running").length;
+  const first = needs[0] ?? null;
+  let headline: string;
+  if (first) {
+    const key = keyOfWord(first.word);
+    const more = needs.length > 1 ? ` ${plural(needs.length - 1, "other thing", "other things")} after that.` : "";
+    headline = `Start with ${first.title}. ${(key && MOVE[key]) ?? "It needs you."}${more}`;
+  } else headline = sending.length || running
+    ? `Nothing needs you. ${[running ? `${running} running` : "", sending.length ? `${sending.length} sending` : ""].filter(Boolean).join(", ")}.`
+    : "Nothing needs you.";
+  const oldestWait = waiting[0];
+  const waitingNote = oldestWait ? `${oldestWait.title}${oldestWait.pr ? ` (${oldestWait.pr.label})` : ""}: ${oldestWait.line || "waiting"}${waiting.length > 1 ? `, and ${waiting.length - 1} more waiting on others` : ""}.` : null;
+  const merged = tracked.flatMap(w => w.prs).filter(p => p.snapshot?.state === "MERGED" && p.snapshot.mergedAt && Date.parse(p.snapshot.mergedAt) >= since).length;
+  const signed = rows.filter(r => r.signedOffAt && Date.parse(r.signedOffAt) >= since).length;
+  const cleared = merged || signed ? [merged ? `${plural(merged, "PR")} merged` : "", signed ? `${signed} signed off` : ""].filter(Boolean).join(", ") : null;
+  const log = followUpLog(tracked, since);
+  return { headline, first, waiting: waitingNote, cleared, away: { count: log.length, top: log.slice(0, 4) },
+    counts: homeCounts(model) };
 }
 
 /** "Mon 18:00": when "since you were away" starts, for the pane's labels. */
@@ -944,10 +711,6 @@ export type PaneInput = {
   /** The workspace's own items (merge, reviewers, send, hold…). */
   items: NeedItem["kind"][];
   flagged: boolean;
-  /** The flag only reports news (a finished turn, a merge): Read and Read & next only while it is all there is (isNewsOnly). */
-  news?: boolean;
-  /** The workspace's live items (not put off by its Later, activeNeeds); defaults to `items`. */
-  liveItems?: number;
   hasAgent: boolean;
 };
 export type PaneButton = "allow" | "deny" | "sign_off" | "sign_off_next" | "later" | "open_full" | "reply";
@@ -959,16 +722,13 @@ export type PaneButton = "allow" | "deny" | "sign_off" | "sign_off_next" | "late
 export function paneButtons(p: PaneInput): { buttons: PaneButton[]; primary: PaneButton | "item" | null } {
   const buttons: PaneButton[] = [];
   if (p.permissions) buttons.push("deny", "allow");
-  // Read on news beside a live item would clear nothing visible: the row stays in Needs you for the item (isNewsOnly).
-  const read = p.flagged && !(p.news && (p.liveItems ?? p.items.length));
-  if (read) buttons.push("sign_off", "sign_off_next");
-  if (p.flagged) buttons.push("later");
+  if (p.flagged) buttons.push("sign_off", "sign_off_next", "later");
   buttons.push("open_full");
   if (p.hasAgent) buttons.push("reply");
   const primary = p.permissions ? "allow"
-    : p.items.some(k => k === "hold" || k === "send" || k === "finish") ? "item"
+    : p.items.some(k => k === "hold" || k === "send") ? "item"
     : p.decisions ? null
-    : read ? "sign_off" : null;
+    : p.flagged ? "sign_off" : null;
   return { buttons, primary };
 }
 

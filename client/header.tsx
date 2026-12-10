@@ -12,7 +12,6 @@ import { segmentPaint, type Colors } from "./theme";
 import { ReferencesLine } from "./linked";
 import { WhyItMatters } from "./why-it-matters";
 import { SummaryLine } from "./about";
-import { refOf, prRef, repoOfKey, changeNoun } from "../shared/forge";
 
 /** PR status older than this means the poll has stopped working; say so instead of looking current. */
 export const STALE_MS = 10 * 60_000;
@@ -24,12 +23,12 @@ export const STALE_MS = 10 * 60_000;
  * requests card's rows right below open every PR, so the compact header draws it without `onOpen` (one progress bar,
  * no buttons).
  */
-export function StackBar({ workspace, theme, height = 6, onOpen }: { workspace: Workspace; theme: Theme; height?: number; onOpen?: (key: string) => void }) {
+export function StackBar({ workspace, theme, height = 6, onOpen }: { workspace: Pick<Workspace, "prs">; theme: Theme; height?: number; onOpen?: (key: string) => void }) {
   const bar = stackBar(workspace);
   if (!bar.total) return null;
   // The label says what the marks show, so a phone's bar (no per-mark buttons) still tells a screen reader what is red (failed checks or a conflict: the header's "to fix").
   const failing = bar.segments.filter(s => s.tone === "danger").length;
-  return <View accessibilityRole="progressbar" accessibilityLabel={`${prCountText(bar, true, changeNoun(workspace.prs.map(p => p.repo)).short)}${failing ? `, ${failing} to fix` : ""}`} accessibilityValue={{ min: 0, max: bar.total, now: bar.merged + bar.closed }}
+  return <View accessibilityRole="progressbar" accessibilityLabel={`${prCountText(bar)}${failing ? `, ${failing} to fix` : ""}`} accessibilityValue={{ min: 0, max: bar.total, now: bar.merged + bar.closed }}
     style={{ flexDirection: "row", gap: 2, height, borderRadius: height / 2, overflow: onOpen ? "visible" : "hidden" }}>
     {barMarks(bar.segments).map((s, i, marks) => {
       const paint = segmentPaint(theme.colors, s.tone);
@@ -39,7 +38,7 @@ export function StackBar({ workspace, theme, height = 6, onOpen }: { workspace: 
       const mark = Math.max(2, Math.round(height / 3));
       const line = paint.line ? <View style={{ width: "36%", minWidth: 6, height: mark, borderRadius: mark / 2, backgroundColor: paint.line }} /> : null;
       return onOpen
-        ? <Pressable key={s.key} accessibilityRole="button" accessibilityLabel={s.count === 1 ? `Open ${changeNoun([repoOfKey(s.key)]).one} ${prRef(s.key)}` : `${s.count} ${changeNoun([repoOfKey(s.key)]).many}, ${refOf(repoOfKey(s.key), s.from)} to ${refOf(repoOfKey(s.key), s.to)}: open ${prRef(s.key)}`} hitSlop={{ top: 8, bottom: 8 }} onPress={() => onOpen(s.key)} style={state => [fill, (state as { hovered?: boolean }).hovered ? { opacity: 0.75 } : null]}>{line}</Pressable>
+        ? <Pressable key={s.key} accessibilityRole="button" accessibilityLabel={s.count === 1 ? `Open pull request ${s.number}` : `${s.count} pull requests, #${s.from} to #${s.to}: open #${s.number}`} hitSlop={{ top: 8, bottom: 8 }} onPress={() => onOpen(s.key)} style={state => [fill, (state as { hovered?: boolean }).hovered ? { opacity: 0.75 } : null]}>{line}</Pressable>
         : <View key={s.key} style={fill}>{line}</View>;
     })}
   </View>;

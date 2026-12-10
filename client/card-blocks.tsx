@@ -5,7 +5,7 @@ import { useRpc } from "@getpaseo/plugin/client";
 import { openLink } from "./open-link";
 import { Pressable, Text } from "./text";
 import { Spinner } from "./motion";
-import { EdgeFade, text, type Theme } from "./kit";
+import { text, type Theme } from "./kit";
 import { isLight, readable, runningColor, tint, withAlpha, type Colors } from "./theme";
 import { notice } from "./toast-store";
 import { cardMediaRpc } from "../shared/contracts";
@@ -17,7 +17,6 @@ import {
 } from "../shared/card-view";
 import { readVideo, useMediaData } from "./card-data";
 import { MediaViewer, type Viewed } from "./card-viewer";
-import { BeforeAfter } from "./before-after";
 
 /**
  * The eight blocks an agent writes into a card (shared/cards.ts), drawn natively in the host's tokens, both themes,
@@ -207,6 +206,19 @@ function Grid({ items, ctx, onOpen }: { items: MediaItem[]; ctx: BlockCtx; onOpe
   </View>;
 }
 
+/** A Before / After switch: one for the whole set, two equal segments. */
+export function BeforeAfter({ value, onChange, theme, compact, big = false }: { value: "before" | "after"; onChange: (v: "before" | "after") => void; theme: Theme; compact: boolean; big?: boolean }) {
+  const c = theme.colors;
+  const seg = (v: "before" | "after", label: string) => <Pressable key={v} accessibilityRole="radio" aria-checked={value === v} accessibilityState={{ selected: value === v, checked: value === v }} onPress={() => onChange(v)}
+    style={s => ({ minHeight: big ? 44 : compact ? 36 : 24, minWidth: big ? 96 : 60, paddingHorizontal: big ? 18 : 10, borderRadius: 6, alignItems: "center", justifyContent: "center",
+      backgroundColor: value === v ? c.surface0 : s.pressed ? c.surface2 : "transparent", borderWidth: 1, borderColor: value === v ? c.border : "transparent" })}>
+    <Text style={{ color: value === v ? c.foreground : c.foregroundMuted, fontSize: big ? 15 : 12, lineHeight: big ? 20 : 16, fontWeight: value === v ? "600" : "400" }}>{label}</Text>
+  </Pressable>;
+  return <View accessibilityRole="radiogroup" accessibilityLabel="Show the images before or after" style={{ flexDirection: "row", gap: 2, padding: 2, borderRadius: 8, backgroundColor: c.surface2, alignSelf: "flex-start" }}>
+    {seg("before", "Before")}{seg("after", "After")}
+  </View>;
+}
+
 function Pairs({ items, ctx, onOpen }: { items: MediaItem[]; ctx: BlockCtx; onOpen: (i: number) => void }) {
   const c = ctx.theme.colors; const t = text(c, ctx.compact);
   const { inner, sideBySide } = cardMode(ctx.width, ctx.compact);
@@ -371,6 +383,14 @@ export function TableBlock({ block, ctx }: { block: TableBlockData; ctx: BlockCt
       </View>
     </View>
     {more}{legend}
+  </View>;
+}
+
+/** The fade at a scrolling table's right edge, so a cut column reads as "more this way" (a few strips: no gradients on native). */
+function EdgeFade({ color }: { color: string }) {
+  const steps = [0.15, 0.35, 0.55, 0.75, 0.9];
+  return <View pointerEvents="none" style={{ position: "absolute", right: 0, top: 0, bottom: 0, width: 25, flexDirection: "row" }}>
+    {steps.map(a => <View key={a} style={{ width: 5, backgroundColor: withAlpha(color, a) }} />)}
   </View>;
 }
 

@@ -5,7 +5,6 @@ import { join } from "node:path";
 import { INSTRUCTIONS_LEAD, turnEndCheck, TurnEnd, type TurnEndInput } from "../server/turn-end";
 import { CodexHooks, FOLLOW_UP_CODEX_EVENTS, listCodexHooks, readCodexHooks, type ListedHook } from "../server/codex-hooks";
 import { toolsCheck } from "../shared/onboarding";
-import { reconcileHooks } from "../server/agent-hooks";
 import { INSTRUCTIONS_TOOL, SYSTEM_PROMPT_ENV, withSystemPrompt, type BridgeTexts, type PromptDeps } from "../server/session-prompt";
 import * as agentText from "../shared/agent-text.mjs";
 import type { AgentToolDefinition } from "@getpaseo/plugin/server";
@@ -38,13 +37,6 @@ test("a-hook-codex-doesnt-run-falls-back: while Codex runs the hook (or it isn't
   assert.equal(turnEndCheck(input({ provider: "opencode", hooksRun: true })).text !== null, true, "a provider without the hook always gets the event");
 });
 
-test("sync-only-after-a-changing-turn: a turn of reads and schema loads isn't asked to sync, the Stop hook's rule", () => {
-  const reads = [{ type: "user_message", text: "Why does the parser skip blank lines?" }, { type: "tool_call", name: "ToolSearch", callId: "c1" }, { type: "tool_call", name: "Read", callId: "c2" }];
-  const text = turnEndCheck(input({ hooksRun: false, items: reads })).text ?? "";
-  assert.doesNotMatch(text, /sync_workspace/);
-  assert.match(text, /follow_needs_you once/, "the needs_you nudge stays");
-});
-
 test("a-hook-codex-doesnt-run-falls-back: the worker sends the message for that Codex agent", async () => {
   const sent: string[] = [];
   const turnEnd = new TurnEnd({
@@ -62,33 +54,24 @@ test("a-hook-codex-doesnt-run-falls-back: the worker sends the message for that 
 });
 
 // Codex's hooks/list, as Codex 0.167 answers it (fields trimmed to what Follow-up reads; fictional paths).
-const USER_HOME = "/home/user";
 const SCRIPT = "/home/user/.paseo/plugin-data/follow-up/agent-hook.mjs";
 const listed = (trust: Record<string, string>, extra: ListedHook[] = []): ListedHook[] => [
-  ...FOLLOW_UP_CODEX_EVENTS.map((eventName, i) => ({ key: `/home/user/.codex/hooks.json:${eventName}:${i}:0`, eventName, command: `node "$HOME"/'.paseo/plugin-data/follow-up/agent-hook.mjs'`, enabled: true, trustStatus: trust[eventName] ?? "trusted" })),
+  ...FOLLOW_UP_CODEX_EVENTS.map((eventName, i) => ({ key: `/home/user/.codex/hooks.json:${eventName}:${i}:0`, eventName, command: `node '${SCRIPT}'`, enabled: true, trustStatus: trust[eventName] ?? "trusted" })),
   ...extra,
 ];
 
 test("a-hook-codex-doesnt-run-falls-back: Codex's own list decides, for Follow-up's hooks only", () => {
-  assert.deepEqual(readCodexHooks(listed({}), SCRIPT, USER_HOME), { stopRuns: true, notRunning: [] }, "all reviewed");
-  const fresh = readCodexHooks(listed({ sessionStart: "untrusted", userPromptSubmit: "untrusted", postToolUse: "untrusted", stop: "untrusted" }), SCRIPT, USER_HOME);
+  assert.deepEqual(readCodexHooks(listed({}), SCRIPT), { stopRuns: true, notRunning: [] }, "all reviewed");
+  const fresh = readCodexHooks(listed({ sessionStart: "untrusted", userPromptSubmit: "untrusted", postToolUse: "untrusted", stop: "untrusted" }), SCRIPT);
   assert.equal(fresh.stopRuns, false, "a new user: nothing reviewed");
   assert.deepEqual(fresh.notRunning, [...FOLLOW_UP_CODEX_EVENTS]);
-  const changed = readCodexHooks(listed({ stop: "modified" }), SCRIPT, USER_HOME);
+  const changed = readCodexHooks(listed({ stop: "modified" }), SCRIPT);
   assert.equal(changed.stopRuns, false, "reviewed, then changed: Codex skips it again");
   assert.deepEqual(changed.notRunning, ["stop"]);
-  assert.equal(readCodexHooks(listed({}).map(h => h.eventName === "stop" ? { ...h, enabled: false } : h), SCRIPT, USER_HOME).stopRuns, false, "turned off in /hooks");
-  assert.equal(readCodexHooks(listed({ stop: "managed" }), SCRIPT, USER_HOME).stopRuns, true, "an admin-managed hook runs");
-  assert.equal(readCodexHooks([{ key: "k", eventName: "stop", command: "python3 /tmp/other.py", trustStatus: "trusted" }], SCRIPT, USER_HOME).stopRuns, false, "another tool's hook isn't Follow-up's");
-  assert.equal(readCodexHooks(listed({}).map(({ trustStatus: _t, ...h }) => h), SCRIPT, USER_HOME).stopRuns, true, "no trust status: no review step, it runs");
-});
-
-test("a-hook-codex-doesnt-run-falls-back: Follow-up knows its hooks however the command spells the script ($HOME or absolute)", () => {
-  const written = (script: string, home: string) => FOLLOW_UP_CODEX_EVENTS.map((eventName, i) => ({ key: `k${i}`, eventName, command: reconcileHooks({}, script, home).hooks!.Stop[0].hooks![0].command!, enabled: true, trustStatus: "trusted" }));
-  const underHome = written(SCRIPT, "/home/user");
-  assert.ok(!underHome[0].command.includes(SCRIPT), "the default data dir is spelled from $HOME");
-  assert.deepEqual(readCodexHooks(underHome, SCRIPT, USER_HOME), { stopRuns: true, notRunning: [] }, "reviewed hooks spelled from $HOME run");
-  assert.deepEqual(readCodexHooks(written("/srv/paseo/plugin-data/follow-up/agent-hook.mjs", "/home/user"), "/srv/paseo/plugin-data/follow-up/agent-hook.mjs", "/home/user"), { stopRuns: true, notRunning: [] }, "an absolute path outside the home dir");
+  assert.equal(readCodexHooks(listed({}).map(h => h.eventName === "stop" ? { ...h, enabled: false } : h), SCRIPT).stopRuns, false, "turned off in /hooks");
+  assert.equal(readCodexHooks(listed({ stop: "managed" }), SCRIPT).stopRuns, true, "an admin-managed hook runs");
+  assert.equal(readCodexHooks([{ key: "k", eventName: "stop", command: "python3 /tmp/other.py", trustStatus: "trusted" }], SCRIPT).stopRuns, false, "another tool's hook isn't Follow-up's");
+  assert.equal(readCodexHooks(listed({}).map(({ trustStatus: _t, ...h }) => h), SCRIPT).stopRuns, true, "no trust status: no review step, it runs");
 });
 
 /** A stand-in `codex` whose app-server answers initialize and hooks/list the way Codex does. */
@@ -116,7 +99,7 @@ test("a-hook-codex-doesnt-run-falls-back: Follow-up asks Codex's app server, in 
 test("a-hook-codex-doesnt-run-falls-back: a Codex without hooks/list (no review step) runs the hooks", async t => {
   const { command } = await fakeCodex(t, JSON.stringify({ id: "ID", error: { code: -32601, message: "Method not found" } }));
   assert.equal(await listCodexHooks({ codexHome: "/home/user/.codex", command }), null);
-  const hooks = new CodexHooks({ codexHome: "/nonexistent", script: SCRIPT, home: USER_HOME, list: () => listCodexHooks({ codexHome: "/nonexistent", command }) });
+  const hooks = new CodexHooks({ codexHome: "/nonexistent", script: SCRIPT, list: () => listCodexHooks({ codexHome: "/nonexistent", command }) });
   await hooks.refresh();
   assert.equal(hooks.hooksRun(), true);
 });
@@ -125,7 +108,7 @@ test("a-hook-codex-doesnt-run-falls-back: Codex is asked again only when its hoo
   const home = await tempDir(t, "codex-home-");
   await writeFile(join(home, "hooks.json"), "{}");
   let asks = 0; let answer = listed({ stop: "untrusted" });
-  const hooks = new CodexHooks({ codexHome: home, script: SCRIPT, home: USER_HOME, list: async () => { asks++; return answer; } });
+  const hooks = new CodexHooks({ codexHome: home, script: SCRIPT, list: async () => { asks++; return answer; } });
   assert.equal(hooks.hooksRun(), null, "unknown until asked: the hook is assumed to run");
   await hooks.refresh(); await hooks.refresh();
   assert.deepEqual([asks, hooks.hooksRun()], [1, false], "one ask while nothing changed");
@@ -205,20 +188,11 @@ test("a-hook-codex-doesnt-run-falls-back: on Paseo 0.17 it is in the system prom
 
 test("a-hook-codex-doesnt-run-falls-back: Follow-up's hooks in a Codex home of the agent's own count, not the worker's", async t => {
   const asked: string[] = [];
-  const hooks = new CodexHooks({ codexHome: "/home/user/.codex", script: SCRIPT, home: USER_HOME, list: async home => { asked.push(home); return home === "/srv/codex-home" ? listed({ stop: "untrusted" }) : listed({}); } });
+  const hooks = new CodexHooks({ codexHome: "/home/user/.codex", script: SCRIPT, list: async home => { asked.push(home); return home === "/srv/codex-home" ? listed({ stop: "untrusted" }) : listed({}); } });
   await hooks.refresh("/srv/codex-home");
   assert.deepEqual(asked, ["/srv/codex-home"]);
   assert.equal(hooks.hooksRun("/srv/codex-home"), false);
   assert.equal(hooks.hooksRun(), null, "the worker's home wasn't asked");
   assert.deepEqual(hooks.notRunning(), ["stop"]);
   t.diagnostic("per-home answers");
-});
-
-test("a-hook-codex-doesnt-run-falls-back: a HOME of Codex's own, where the $HOME-spelled script isn't, counts as not running", async () => {
-  const hooks = new CodexHooks({ codexHome: "/srv/codex-home", script: SCRIPT, home: USER_HOME, list: async () => listed({}) });
-  await hooks.refresh("/srv/codex-home", "/srv/sandbox-home");
-  assert.equal(hooks.hooksRun("/srv/codex-home"), false, "the hook would look under /srv/sandbox-home and run nothing: the turn-end event covers it");
-  assert.deepEqual(hooks.notRunning(), [...FOLLOW_UP_CODEX_EVENTS]);
-  await hooks.refresh("/srv/codex-home", USER_HOME);
-  assert.equal(hooks.hooksRun("/srv/codex-home"), true, "the same files, asked again once that HOME changes back");
 });

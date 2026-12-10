@@ -4,7 +4,7 @@
 
 | Setting | Stored in | Code |
 | --- | --- | --- |
-| Display (header button, the sidebar rows: Follow-up, Catch up, Dispatch and Pull requests, composer pill, cards in chats, inbox, closed-PR flags, brief nudge, Summaries, Assistant, ranker, trust bypass, Home's order) | Paseo host settings document `display` (`displayPreferences`). It's host-scoped and keeps older saved sidebar values. | `shared/display.ts`, `client/display.tsx`, `client/display-store.ts` |
+| Display (header button, sidebar item, Dispatch's sidebar row, composer pill, cards in chats, inbox, closed-PR flags, brief nudge, Summaries, Overseer, ranker, trust bypass, Home's order) | Paseo host settings document `display` (`displayPreferences`). It's host-scoped and keeps older saved sidebar values. | `shared/display.ts`, `client/display.tsx` |
 | Question mode | host settings `questionPreferences` | `shared/questions.ts` |
 | Following, projects, per-workspace exceptions; its Advanced section: the active window (`activeWindowDays`) and repairs at once (`maxAutoSends`) | `state.json` | `shared/settings.ts`; RPCs `follow.follow-settings`, `follow.set-follow-settings`, `follow.project-settings`, `follow.set-project-tracking` |
 | Agents (incl. Dispatch, role `dispatch`) and Wait | `agents.json` | [ai-roles.md](ai-roles.md), [wait.md](wait.md) |
@@ -23,16 +23,9 @@
   `home_sort` and no `sidebar_sort` copies one into the other, once (`homeSortSync`), and a write while the other is
   still unset stores what that surface shows (`sortPatch`), so nothing changes until the developer changes one.
   `set_display` with `{ values: { home_sort: "recent" } }` sets both, as before; `sidebar_sort` sets the sidebar's.
-- **Each list's Active filter** (invariant 294) is per surface like the sort: Home's is the Display field `home_active`,
-  the sidebar view's `sidebar_active` (`any`, `1`, `7` or `30` days; absent reads `any`). Each surface's Display menu
-  Active, and Settings → Chats & display's two rows, write only that surface's key; neither is ever seeded from the
-  other. It hides only Waiting and Quiet rows last active before the window (`activeAt`: the newest agent turn, message
-  to an agent or Paseo workspace activity, never Follow-up's own `updatedAt`); Needs you, Older, Sending, Working, Later
-  and pinned rows always show (`keepsAnyway`), so badges and phone counts never move. The line above the list says how
-  many it hides, and Show all clears it; under a focus it is the focus line's second part ([needs-you.md](needs-you.md#focus)). Search ignores it. `set_display` sets either key alone.
 - **How Home's list is arranged** is the Display field `home_view` (`shared/home-arrange.ts`): grouping
   (`status`, `project`, `none`), title (`title`, `branch`), show (`branch`, `project`, `pr`, `labels`, `time`),
-  `projects` and `labels` (Focus, [needs-you.md](needs-you.md#focus)), and `show_background`. The Display menu on Home and in the sidebar view writes it;
+  `projects` and `labels` filters, and `show_background`. The Display menu on Home and in the sidebar view writes it;
   `set_display` takes a partial one (`{ values: { home_view: { grouping: "project" } } }`). A saved `home_sort` of
   `project` (the old By project) is read as grouping Project with Priority and written back once.
 - **Home's right pane width** is the Display field `home_detail_fraction`: the pane's share of Home's width, 0.2 to
@@ -47,22 +40,14 @@
   main agent's chat; Cmd/Ctrl-click opens the other one (`rowOpens`, `shared/display.ts`). Enter on a Home row still
   opens the chat (invariant 57). Settings → Chats & display → Opening from the sidebar and Home picks it; `set_display` sets it with
   `{ values: { open_workspace_on: "chat" } }`.
-- **What the header button opens** is the Display field `header_button_opens` (invariant 352): `view` (the default
-  when absent) opens the workspace view as a tab in the main area, and `side` docks it in the side panel beside the
-  chat. A second press goes back to the tab that was in front, else the view's neighbour in its pane (`view`), or hides the side panel (`side`), as Paseo's own
-  side panel button does (`pressHeader`, `shared/header-press.ts`, on Paseo 0.19's workspace layout; older Paseo opens
-  on every press). Follow-up's list as Paseo's sidebar view isn't a choice: Paseo lets a plugin register a sidebar view
-  but not switch to it. Settings → Chats & display → Where it shows, under Workspace header button (greyed out while
-  the button is off); `set_display` sets it with `{ values: { header_button_opens: "side" } }`.
 - **Language** is the Display field `language` (invariant 199, [translations](translations.md)): `app`, Same as Paseo
   (the default when absent), or a language Follow-up ships, each listed in its own name. It changes only Follow-up's
   screens. Settings → General → Language picks it, a row shown only once Follow-up ships a second language (with
   English alone a picker has one real choice; `languageRowShown`); `display_settings` lists the choices as `languages` and
   `set_display` sets it with `{ values: { language: "en" } }`, refusing a language Follow-up doesn't ship.
-- **New workspace view (beta)** is the Display field `enable_workspace_view_beta` (default off): the workspace view as
-  an index and a reader ([client](client.md#the-new-workspace-view-beta), invariant 220). Off draws the view as before.
-  Settings → Chats & display → Opening from the sidebar and Home; `set_display` sets it. The 2.7 betas' keys
-  (`enable_new_workspace_view`, `use_previous_workspace_view`) are never read, so an update starts with it off.
+- **New workspace view (beta)** is the Display field `enable_new_workspace_view` (default off): the workspace view as
+  an index and a reader ([client](client.md#the-new-workspace-view-beta), invariant 220). Off draws today's view
+  unchanged. Settings → Inbox & display → Opening from the sidebar and Home; `set_display` sets it.
 - **Show Follow-up beside the chat** is the Display field `enable_dock_beside_chat` (default on): every chat Follow-up
   opens (a sidebar row on the chat setting, Home's Enter and Open, Open chat in the workspace view's More and its tab)
   docks the workspace view in the side panel beside it; off opens the chat alone (`rowOpenSteps`' `dock`,
@@ -84,11 +69,11 @@
   (`ROLE_COST`): up to 6 short calls an hour and 60 a day.
 - **Cards in chats** is the Display field `enable_chat_cards` (default on), Settings → Chats & display → In your chats:
   the card at the end of an agent's turn (`BriefTimeline`'s append) and Follow-up's chat transformers (repairs,
-  answers, Done, created agents, tool rows; `chatCardsOn` in `client/display-store.ts`). Off, the worker appends nothing and
+  answers, Done, created agents, tool rows; `chatCardsOn` in `client/display.tsx`). Off, the worker appends nothing and
   chats show Paseo's own rows; a card a later feature adds to chats asks `chatCardsOn` too. `set_display` sets it.
 - **Settings → Chats & display is grouped by what a switch touches** (2.7): In your chats (Composer pill, Cards in
-  chats, Ask agents to state what they need, Agent cards, Questions you ask in chat), In the sidebar (2.8: the Follow-up, Catch up and Dispatch rows in one card,
-  [client.md](client.md#sidebar-rows)), Where it shows (Workspace header button, Needs-you inbox, Flag merged and closed PRs), Opening from the sidebar and Home, Keyboard.
+  chats, Ask agents to state what they need, Agent cards, Questions you ask in chat), Where it shows (Sidebar item,
+  Workspace header button, Needs-you inbox, Flag merged and closed PRs), Opening from the sidebar and Home, Keyboard.
   Jobs that spend model usage on their own are Settings → Agents, each with its switch and cost; Auto-send is Settings
   → Following.
 - **Search from anywhere** is the Display field `search_shortcut`: `mod-shift-k` (⌘⇧K on a Mac, Ctrl+Shift+K elsewhere; the
@@ -98,11 +83,6 @@
 - **Dispatch from anywhere** is the Display field `new_shortcut`: `mod-shift-n`, `mod-shift-o` or `none`. Unset means the
   host's default: ⌘⇧N (Ctrl+Shift+N) in Paseo's desktop app, ⌘⇧O (Ctrl+Shift+O) in a browser tab, where Chrome keeps
   Ctrl/Cmd+Shift+N for a new incognito window. A pick wins everywhere. It opens Dispatch ([dispatch.md](dispatch.md#the-dialog)).
-- **On Paseo 0.20+** both keys are Paseo actions: Settings → Chats & display → Keyboard shows each key as Paseo's badge
-  and says to change it in Paseo's Settings → Shortcuts; a key set to None keeps the picker, since Paseo lists an
-  action there only once it has a key. The two Display fields stay (agents still set
-  them) and are each action's default key; a key changed in Paseo wins (AGENTS.md invariant 33,
-  `keys-are-paseo-actions-on-0-20`).
 - **Display fields** are read and written by agents through `display_settings` and `set_display`
   (`DISPLAY_TOOLS` in `server/agent-parity.ts`, PARITY key `settings.display`).
 - **View state is per device; settings are per host** (invariant 22, `view-state-is-per-device-settings-are-per-host`).
@@ -139,84 +119,7 @@
     this device showed. Nothing writes the category and then opens settings. Legacy screen ids still open the
     one-screen page. Guarded by `tests/settings-screens.test.ts`.
 
-## Feature switches
-
-One switch per big feature (invariant 242, `one-switch-per-big-feature`). First-run setup asks three of them in its Features group (Dispatch, Sources, the Assistant: the ones that start
-agents or model calls), through the same `follow.set-feature`. The registry is `shared/features.mjs`: each
-feature's id, label, where its switch is stored (the field it always had, so nothing is migrated), its default, the
-agent tools it takes away while off, and its **gates**: every kind of background work and every surface that asks the
-switch before it runs or draws. `server/features.ts` (`FeatureSwitches`) reads and writes the stores; the worker asks
-`gate("<feature>:<what>")`; screens ask `useFeatureOn`/`featureOnNow`/`followFeature` (`client/features.tsx`), which
-follow the Display feed, so a switch flipped anywhere takes effect live without a reload.
-
-| Feature | Switch | Off stops |
-| --- | --- | --- |
-| Dispatch | Display `enable_dispatch`, top of Settings → Dispatch | `dispatch:run` (start, preview, sources; a queued dispatch waits and goes once it's on), `dispatch:home` (Home's rows), ⌘K's item, its key, the sidebar row, Home's + Dispatch and the dialog's host, `openNew`, the toast following a dispatch (`dispatch:toast`: it stops reading and goes), Start… on suggestions, the queue and the Since lines; tools `dispatch`, `dispatch_sources` |
-| Sources (id `compass`) | Display `enable_compass`, top of Settings → Sources; a fresh install starts off (written once) and turning a source on turns it on ([morning-brief.md](morning-brief.md#setup-by-conversation)); while off, onboarding's row is setup's Set up link | `compass:read` (the morning and daytime reads, the queue sweep, the inputs' daily check, Read now, the plan's read, Retry/Check/Preview, Settings asking the source host on open), `compass:inputs` (every input AI priority reads), `compass:show` (notes, suggestions, Nobody's-on-it rows, reason lines, the Since block, the Assistant's Compass block), `compass:note`, the panel's Why it matters; tools `compass_find`, `read_compass`, `compass_note`, `why_suggested`, `brief_chat_search` (`regenerate_day` and its old name `sweep_queue` stay: Regenerate with Compass off reads nothing and calls no model) |
-| Assistant | Display `enable_overseer`, its row in Settings → Agents | `overseer:run` |
-| AI priority | Display `enable_ranker` (unset: the install's default) | `ranker:run` |
-| Summaries | Display `enable_summaries` | `summaries:run` (invariant 242); tool `workspace_about` |
-| Progress runs | agents.json `enable_outside_runs` | `progress:read` |
-| Wait for background jobs | agents.json `enable_wait` | `wait:run` |
-
-- **One switch, one write path.** Settings (`FeatureSwitch`, the first card of the feature's section, with
-  `FeatureBody` muting the rest while it's off; the job rows' switches in Settings → Agents), the usage page and the
-  agent action `set_feature` (planned, then confirmed) all call `follow.set-feature`; `follow.features` (and the
-  `features` action) reads every state with what it does and what off stops. The older per-feature writes
-  (`set_display`'s fields, `set_wait_for_jobs`, `set_outside_runs`) still work and land in the same field.
-- **Off keeps everything.** Settings, sources, notes, actions, rules and queued dispatches are kept; on again picks
-  up where it was. The settings under a switch that's off stay editable, so a feature can be set up first.
-- **Findable.** Settings search indexes each `FeatureSwitch` by its registry label and what it does (`scripts/settings-index.mjs`), so "Sources" or "turn off Dispatch" lands on the switch.
-- **Settings stay reachable to agents.** Off takes only the tools that do the feature's work; reading and changing its
-  settings (`compass`, `set_compass`, `dispatch_actions`, `set_dispatch_settings`…) still work.
-- **Not a big feature:** PR statistics is off until a repository is turned on (per repository, nothing runs before),
-  and the daily brief is Home's own pane (its Compass parts go quiet with Compass). Small switches (cards, chat
-  questions, the pill) stay where they are (invariant 242).
-- Guarded by `tests/off-means-fully-off.test.ts`: each gate is called where the registry says, each guarded call
-  (`compass.tick()`, `linearQueue.tick()`, `briefSources!.set(`, the dispatch retry's kick…) has its gate in the 8
-  lines above it, no unregistered gate is called, off refuses and on resumes.
-
-## Search
-
-One field on top of every settings category ("Search all settings", `client/settings-search.tsx`) searches every
-category, not only the open tab (invariant 268, `every-setting-is-findable`).
-
-- **The index is built from the screens.** `scripts/settings-index.mjs` reads the client's JSX with TypeScript 5's
-  parser, starting at each category's branch in `FollowSettings` (`client/settings.tsx`) and following every component
-  it renders across files (props and local constants included). Each `SettingsSection` and `Disclosure` is a section
-  entry, each switch, select, action, input and row inside one a setting, with its hint, a select's choices, its
-  section and the folds that must open to show it. It writes `shared/settings-index.mjs` (generated; `npm run
-  prepare` runs it, and `tests/settings-search.test.ts` fails when the committed file isn't a fresh build). A new
-  setting needs nothing but a static label: a label the walk can't read fails the test until it is made static or
-  listed in `UNREAD_OK` with why (a data row such as a project's name, or a stand-in label). Rows drawn from a table
-  come from the table (`TABLES`: the Helper agents' roles).
-- **Matching** (`shared/settings-search.mjs`) is the one matcher every search uses (`tokenMatch`, `shared/match.mjs`):
-  every word must match the label, the section, a choice, a plain synonym (`SYNONYMS`, keyed by index id), the hint or
-  the category, by word, prefix, one typo or inside a word. "turn off", "enable", "the" and the like are optional and
-  lift switches. A label match ranks first, then section, choices and synonyms, then hint and category.
-- **Results** replace the category while the field has words, grouped by category (the best hit's group first), each
-  row its label with the matched words marked, where it lives, and its hint or where it matched. The category stays
-  mounted but hidden, so Escape or clearing returns to it as it was. No match says so, with the closest category when
-  the words are each somewhere (`closestCategory`).
-- **Keys** (web): `/` or ⌘F / Ctrl+F focus the field while a settings screen is up (never inside a dialog); ↑↓ move,
-  Enter opens, Escape clears, then leaves the field.
-- **A pick** (`pickSetting`, `client/settings-reveal.ts`) opens the setting's folds, switches to its category through
-  `openSettings(category)` (0.16; Follow-up's own tab on 0.15 and phones) and leaves the setting for that screen, which
-  finds its row in the page (`revealPending`, `findSettingRow`: only a root on screen, never a hidden copy of the previous tab; its label, widened to the row but never to a card holding another
-  setting), scrolls it to the middle and marks it for about three seconds. Native has no page to search, so there the pick
-  opens the category and the folds only.
-- **Agents**: `find_action` with a query adds `settings` (where each matching setting lives, `settingsForAgent`), from
-  the same index, so an agent points the developer at a setting or picks the tool for its screen. Home's search stays
-  workspaces only.
-- **Renders**: `scripts/screenshots.mjs --only settings-search` (through `harness-slot`, `HARNESS_PASEO=0.16` or
-  0.15.4) shoots the field empty and focused with `/`, a query reaching several categories, a typo, no match, and a
-  pick from General landing in Following with the row in view, desktop and 390 px, light and dark, plus Escape
-  restoring the tab; it writes `settings-search.json` and fails on any failed check.
-
 ## Adding a setting
-
-Settings search finds a new setting from its screen (see [Search](#search)): give it a static label and run
-`npm run prepare`.
 
 First, pick where it lives:
 
@@ -258,13 +161,10 @@ First, pick where it lives:
   - Paseo's `config.json`;
   - the count of `hook-state/native-*.json`.
 - **The one step** (`setup-asks-only-what-must-be-chosen`, invariant 243, `SetupStep` in `client/onboarding.tsx`) has
-  five parts: What Follow-up needs (the checks), In your chats (Cards in chats, Composer pill, Ask agents to state what
+  four parts: What Follow-up needs (the checks), In your chats (Cards in chats, Composer pill, Ask agents to state what
   they need, Trust bypass agents), On its own, with your model usage (Follow every workspace, Auto-send repairs, then
   the Summaries and AI priority job rows, `SETUP_JOBS`, each with its cost, `ROLE_COST`; AI priority starts off on a
-  fresh install, `rankerEnabled`), On the pull request (optional: Send to Paseo's card, the same one Settings →
-  Chats & display shows, [prs.md](prs.md#setting-it-up)), Use Follow-up as your sidebar (optional, invariant 289: a
-  picture of Paseo's Settings → Sidebar and the place to pick, only on a Paseo with sidebar views and only while
-  Follow-up isn't the sidebar; Paseo gives plugins no way to switch it), and one line per Settings
+  fresh install, `rankerEnabled`), and one line per Settings
   category saying what's there (Following, Agents, General with "updates install on their own", Chats & display).
   Shipping, reviewers, the update mode, the other agents' models and the sidebar's Dispatch row are Settings only.
 - **Choices** write through the same RPCs and settings document the Settings screen uses (`CHOICE_WRITES`).
@@ -330,7 +230,7 @@ First, pick where it lives:
   previous one, and the host-wide "seen" record.
 - **RPCs:** `follow.release-notes` (tool `release_notes`) and `follow.whats-new-seen` (exempt from parity: it records
   a person closing the sheet).
-- **UI:** `client/release-notes.tsx` shows What's new: one scroll like Paseo's own (`notes-read-like-one-feed`, invariant 120). `notesFeed` in `shared/changelog.ts` picks what it holds: every stable version's curated notes up to the installed one, newest first, plus an update's pending notes (the updater's `pendingNotes`, when Settings has read them) above it. Each version has a header row (its number, an Installed pill on the one this host runs, its date on the right, a rule under it), then its intro as the first paragraph and its bullets, headings and images, all shown: no fold, no "See all", no second view. It opens at the newest version after an update and from Home or Settings by hand. Betas never appear: they ship no curated notes, and what they carried is in the next stable's section. The collapsed "Full changelog" lists stay on the GitHub release pages. Every version ends in a Full changelog link to its own release (`versionReleaseUrl`, invariant 313: an rc's own tag while it runs or is on offer, `FeedNote.tag`), and the header's open-in-browser icon opens every release (the phone sheet's "On GitHub" in its pinned footer); the URL comes from package.json's `repository` (`releasesUrl`, the view's `releases`). A link a curated note is written with is a link run (`InlineRun.url`, http(s) only) that opens where it points; nobody writes the full changelog link by hand (check:notes refuses it). A curated note's images load by URL (the app may be a phone away from the host), never wider than their CSS size, at the shape the URL gives; one that fails to load is left out. A tap opens it in Follow-up's image viewer (`client/image-viewer.tsx`) over the notes, never in a browser tab; Esc or a click closes the viewer before the notes. Desktop draws the notes in a dialog of its own (the host's Modal has no header actions), as wide as its 720px reading column plus its inset (never past the window less 48px), so text, version rules, dates, screenshots, the credits' rule and the header's icons share one right edge (a screenshot shows larger in the image viewer); phones use the host's sheet. The notes are read once per installed version, not once per app session: after a live update the open app reads them again and What's new opens for the new version (invariant 198, `client/install-scope.ts`). The version marker at the top of Home and the panel (`VersionMark` in `client/updates.tsx`, text from `versionMark` in `shared/updates.ts`) shows only the running version, with no word or dot for the update state. Tapping it opens Settings → General, which shows the update state, Release notes and What's new.
+- **UI:** `client/release-notes.tsx` shows What's new: one scroll like Paseo's own (`notes-read-like-one-feed`, invariant 120). `notesFeed` in `shared/changelog.ts` picks what it holds: every stable version's curated notes up to the installed one, newest first, plus an update's pending notes (the updater's `pendingNotes`, when Settings has read them) above it. Each version has a header row (its number, an Installed pill on the one this host runs, its date on the right, a rule under it), then its intro as the first paragraph and its bullets, headings and images, all shown: no fold, no "See all", no second view. It opens at the newest version after an update and from Home or Settings by hand. Betas never appear: they ship no curated notes, and what they carried is in the next stable's section. The collapsed "Full changelog" lists stay on the GitHub release pages, which the header's open-in-browser icon opens (the phone sheet's "On GitHub" in its pinned footer); the URL comes from package.json's `repository` (`releasesUrl`, the view's `releases`). A curated note's images load by URL (the app may be a phone away from the host), never wider than their CSS size, at the shape the URL gives; one that fails to load is left out. A tap opens it in Follow-up's image viewer (`client/image-viewer.tsx`) over the notes, never in a browser tab; Esc or a click closes the viewer before the notes. Desktop draws the notes in a dialog of its own (the host's Modal has no header actions), as wide as its 720px reading column plus its inset (never past the window less 48px), so text, version rules, dates, screenshots, the credits' rule and the header's icons share one right edge (a screenshot shows larger in the image viewer); phones use the host's sheet. The notes are read once per installed version, not once per app session: after a live update the open app reads them again and What's new opens for the new version (invariant 198, `client/install-scope.ts`). The version marker at the top of Home and the panel (`VersionMark` in `client/updates.tsx`, text from `versionMark` in `shared/updates.ts`) shows only the running version, with no word or dot for the update state. Tapping it opens Settings → General, which shows the update state, Release notes and What's new.
 - **Self-update** (check npm, install, watch, roll back) is in [updates.md](updates.md).
 - How notes get written is in [releasing.md](releasing.md).
 

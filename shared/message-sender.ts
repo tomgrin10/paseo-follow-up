@@ -4,8 +4,7 @@ import { BATCH_PREFIXES, RECOVERY_TITLES, LEGACY_HOOK_TEXT_PREFIXES } from "./le
  * Who wrote a user-role message, from its text alone. Pure and shared by every surface that reads a conversation.
  *
  * Paseo delivers more than the developer's words as user-role messages: another agent's message
- * (`<paseo-system kind="agent-message">` before Paseo 0.18.1; since then the body followed by a trailing
- * `<paseo-message kind="agent-message" … length="N"/>` marker, `markedMessages`), a child agent's finish notification (`kind="agent-notification"`, its
+ * (`<paseo-system kind="agent-message">`), a child agent's finish notification (`kind="agent-notification"`, its
  * reply inside `<agent-response>`), schedule fires (`<paseo-system>` with no attributes), Follow-up's own batches,
  * recoveries and answers, the Overseer's forwards, and the provider harness's wrappers (system reminders, command
  * caveats, AGENTS.md). Anything that treats "user role" as "the developer" without asking this module is the bug
@@ -37,7 +36,7 @@ export type MessageSender =
  * Every prefix an Overseer forward has carried. The first named the developer; old transcripts keep it, so both are
  * recognised whichever one shared/overseer.ts sends today.
  */
-export const FORWARD_PREFIXES = ["From the developer via the Assistant:", "From the developer via Overseer:", "From Tom via Overseer:"] as const;
+export const FORWARD_PREFIXES = ["From the developer via Overseer:", "From Tom via Overseer:"] as const;
 const escapeRe = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 /** Follow-up's own message prefixes, any version's spelling (shared/legacy.ts keeps 1.x's). */
 const FOLLOW_UP: { prefix: RegExp; what: "batch" | "recovery" | "answer" }[] = [
@@ -96,54 +95,8 @@ export function notificationText(body: string): string {
   return body.replace(/<permission-request>[\s\S]*?<\/permission-request>/g, "").trim();
 }
 
-/**
- * Paseo 0.18.1+'s marked messages: each body is followed by `\n\n<paseo-message …/>`, whose `length` claims the
- * characters before it; a batch is several, separated by newlines. Read from the end, exactly as Paseo's own
- * `parseMarkedMessages` (agent-messages/envelope.js) does, so prose that merely mentions the syntax stays prose.
- * Null unless the whole text is marked messages. 2026-12-05 (the render fixtures, then transcripts on Paseo 0.19):
- * an agent's note read from a transcript classified as the developer's, its marker drawn as text.
- */
-export function markedMessages(text: string): { attrs: Map<string, string>; body: string }[] | null {
-  const START = "\n\n<paseo-message ";
-  const out: { attrs: Map<string, string>; body: string }[] = [];
-  let rest = text.replace(/\n+$/, "");
-  while (rest) {
-    const at = rest.lastIndexOf(START);
-    if (at < 0) return null;
-    const marker = /^<paseo-message((?:\s+[a-z-]+="[^"<>]*")+)\/>$/.exec(rest.slice(at + 2));
-    if (!marker) return null;
-    const attrs = new Map<string, string>();
-    for (const m of marker[1].matchAll(/\s+([a-z-]+)="([^"<>]*)"/g)) { if (attrs.has(m[1])) return null; attrs.set(m[1], unescape(m[2])); }
-    const length = attrs.get("length");
-    if (!length || !/^\d+$/.test(length) || !attrs.get("message-id")) return null;
-    const start = at - Number(length);
-    if (start < 0) return null;
-    out.unshift({ attrs, body: rest.slice(start, at) });
-    rest = rest.slice(0, start);
-    const previous = rest.replace(/\n+$/, "");
-    if (previous === rest && rest) return null;
-    rest = previous;
-  }
-  return out.length ? out : null;
-}
-
-/** A marked prompt's sender: the first message decides who, and every body is kept (a batch Paseo joined). */
-function markedSender(messages: { attrs: Map<string, string>; body: string }[]): MessageSender {
-  const first = messages[0].attrs;
-  const kind = first.get("kind");
-  if (kind === "user-message") return { kind: "developer", text: messages.map(m => m.body).join("\n\n") };
-  if (kind === "agent-message" || kind === "agent-notification") {
-    const event = kind === "agent-message" ? "message" : EVENTS.has(first.get("event") as AgentEvent) ? first.get("event") as AgentEvent : "finished";
-    const bodies = messages.map(m => m.attrs.get("kind") === "agent-notification" ? notificationText(m.body) : m.body.trim());
-    return { kind: "agent", event, agentId: first.get("source-agent-id") ?? "", title: first.get("source-agent-title") || null, text: bodies.filter(Boolean).join("\n\n") };
-  }
-  return { kind: "system", source: "paseo", text: messages.map(m => m.body).join("\n\n") };
-}
-
 export function messageSender(raw: string): MessageSender {
   const text = raw.trim();
-  const marked = text.includes("\n\n<paseo-message ") ? markedMessages(text) : null;
-  if (marked) return markedSender(marked);
   if (text.startsWith("<paseo-system")) {
     const first = envelopeAt(text);
     if (!first) return { kind: "system", source: "paseo", text };
@@ -198,7 +151,7 @@ export function senderLabel(s: MessageSender): string | null {
       return s.event === "message" ? `From ${who}` : `${s.title ?? "A child agent"} ${{ finished: "finished", errored: "errored", "permission-required": "needs permission", closed: "closed" }[s.event]}`;
     }
     case "follow-up": return s.what === "batch" ? "Follow-up batch" : s.what === "recovery" ? "Follow-up recovery" : s.what === "answer" ? (onBehalfOf(s.text) ? `Answer from ${onBehalfOf(s.text)!.title}` : "Follow-up answer") : null;
-    case "overseer-forward": return "You, via the Assistant";
+    case "overseer-forward": return "You, via Overseer";
     case "system": return null;
   }
 }

@@ -1,5 +1,5 @@
 // The workspace view's cost on the packed example (invariant 220: the new view never costs more than today's): texts,
-// views and reads on opening the view and on a new question arriving, with the new view off (the default; Display enable_workspace_view_beta) and
+// views and reads on opening the view and on a new question arriving, with Display enable_new_workspace_view off and
 // on, on one workspace with everything at once: three open questions
 // (Q1 long, five options), six PRs in two stacks (merged, approved, failing, draft; in review, conflict), four tasks,
 // the spec and five linked items, two helper agents, a milestone and eight cards of mixed kinds and ages.
@@ -31,14 +31,14 @@ const CARDS: [string, string, number, unknown[]][] = [
   ["renders-2141", "Renders · #2141 retry policy settings", 50, [{ type: "text", id: "t", md: "Settings page." }]],
   ["staging-check", "Staging check · retry policy", 52, [{ type: "list", id: "l", items: [{ state: "done", text: "Decline 200 cards" }, { state: "failed", text: "No double charges" }] }]],
 ];
-export function viewCards() {
+function viewCards() {
   return CARDS.map(([id, title, h, blocks]) => {
     const card = { id, title, blocks, by: "main-agent", byTitle: null, createdAt: at(h), updatedAt: at(h), changed: {}, keep: false } as never;
     const freshness = h > 24 ? { kind: "old", label: `${Math.round(h / 24)} d ago` } : { kind: "updated", label: `Updated ${h} h ago` };
     return { ...(card as object), freshness, summary: cardSummary(card), contents: cardContents(card), question: id === "retry-store" ? "Q1" : null };
   });
 }
-export const linked = () => ({ items: [
+const linked = () => ({ items: [
   ["ACME-431", "issue", "https://example.com/acme/issues/ACME-431", "ACME-431 · Retry state survives deploys", "What Q1 decides"],
   ["slack:C0PAYMENTS/p2", "slack", "https://example.slack.com/archives/C0PAYMENTS/p2", "#support-payments: charged twice on retry?", "Where support raised it"],
   ["https://docs.acme.dev/payments/data-model", "doc", "https://docs.acme.dev/payments/data-model", "Payments data model", "The tables a retry touches"],
@@ -46,7 +46,7 @@ export const linked = () => ({ items: [
   ["acme/payments-sdk#88", "pr", "https://github.com/acme/payments-sdk/pull/88", "acme/payments-sdk#88 · Expose decline codes", "The SDK change #2141 reads"],
 ].map(([key, kind, url, title, why]) => ({ key, kind, url, title, why, status: null, statusTone: null, origin: "registered", by: "main-agent", firstSeen: at(30), lastSeen: at(2), checkedAt: null, spec: false })), excluded: [], counts: {}, pending: 0, workspaceId: "workspace" });
 
-export function packed(): Workspace {
+function packed(): Workspace {
   const s = (n: number, title: string, patch: Record<string, unknown>) => snapshot({ title, url: `https://github.com/acme/storefront/pull/${n}`, ...patch } as never);
   const prs = [
     pr({ key: "acme/storefront#2141", repo: "acme/storefront", number: 2141, stack: "Checkout retries", snapshot: s(2141, "Retry policy for declined card payments", { state: "MERGED" }) }),
@@ -77,7 +77,7 @@ export async function measure(root: string, tag: string, width: number, place: s
   (globalThis as { __viewProbe?: ViewProbe }).__viewProbe = probe;
   (globalThis as { __viewProbeRpc?: unknown }).__viewProbeRpc = { "follow.cards": () => ({ cards: viewCards(), removed: [] }), "follow.linked-items": () => linked(), "follow.updates": () => ({ version: "2.6.0", phase: { kind: "current" } }) };
   const { WorkspaceView, display } = await bundleView(root, tag);
-  display?.publishDisplay?.({ enable_workspace_view_beta: newView, enable_cards: true });
+  display?.publishDisplay?.({ enable_new_workspace_view: newView, enable_cards: true });
   const theme = { colors: new Proxy({}, { get: () => "#000" }) };
   const open = new Set<string>(["needs", "prs", "tasks", "activity", "messages", "questions"]);
   const props = (w: unknown) => ({ theme, layout: { compact }, workspace: w, folds: { isOpen: (k: string) => open.has(k), toggle: () => undefined, version: [...open].join("|") }, openSettings: () => undefined, openOverview: () => undefined, resize: null, place });

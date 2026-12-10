@@ -1,6 +1,6 @@
 // Renders Home's "Chat" for a synthetic agent whose timeline holds one message from every sender kind: the
 // developer, another agent (raw envelope and Paseo's projected agent_message), a child's finish notification, a
-// Follow-up batch, a Follow-up answer and an Overseer forward. Fails if a raw <paseo-system or <paseo-message envelope is on screen or if
+// Follow-up batch, a Follow-up answer and an Overseer forward. Fails if a raw <paseo-system envelope is on screen or if
 // anything but the developer's message reads "You". Screenshots desktop and phone, dark and light.
 // Usage: node scripts/check-sender-steps.mjs [--pack <paseo-follow-up.tgz>] [--out <dir>]
 // Needs PLAYWRIGHT_CORE (a playwright-core directory) and CHROMIUM (a Chromium/headless-shell binary).
@@ -11,7 +11,7 @@ import { openSync } from "node:fs";
 import * as fs from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { tmpdir } from "node:os";
-import { freePort } from "./free-port.mjs";
+import { createServer } from "node:net";
 import { createRequire } from "node:module";
 import { DaemonClient } from "@getpaseo/client/internal/daemon-client";
 import { createPaseoApi } from "@getpaseo/client";
@@ -25,7 +25,7 @@ const out = resolve(arg("--out", "docs/evidence/sender-steps"));
 const root = await fs.mkdtemp(join(tmpdir(), "follow-sender-steps-"));
 const home = join(root, "home"); const plugin = join(root, "plugin"); const fixture = join(root, "fixture");
 await Promise.all([home, plugin, fixture, out].map(p => fs.mkdir(p, { recursive: true })));
-const port = await freePort();
+const net = createServer(); await new Promise(r => net.listen(0, "127.0.0.1", r)); const port = net.address().port; await new Promise(r => net.close(r));
 const url = `ws://127.0.0.1:${port}/ws`;
 let daemon; let client; let context;
 try {
@@ -87,7 +87,7 @@ try {
     await page.screenshot({ path: join(out, `${form}-${scheme}-steps.png`) });
     const facts = await page.evaluate(() => {
       const leaves = [...document.querySelectorAll("body *")].filter(n => n.children.length === 0).map(n => n.textContent ?? "");
-      return { raw: /<paseo-(?:system|message)\b/.test(document.body.innerText), bookkeeping: /sidebar sync is done|sidebar bookkeeping/.test(document.body.innerText), you: leaves.filter(t => t === "You").length, labels: leaves.filter(t => /^(From |You, via|Follow-up (batch|answer)|Answer from |.+ finished$)/.test(t)), overflow: document.documentElement.scrollWidth > innerWidth };
+      return { raw: document.body.innerText.includes("<paseo-system"), bookkeeping: /sidebar sync is done|sidebar bookkeeping/.test(document.body.innerText), you: leaves.filter(t => t === "You").length, labels: leaves.filter(t => /^(From |You, via|Follow-up (batch|answer)|Answer from |.+ finished$)/.test(t)), overflow: document.documentElement.scrollWidth > innerWidth };
     });
     report.push({ form, scheme, ...facts, errors, consoleErrors: consoleErrors.slice(0, 8) });
     await context.close(); context = null;
@@ -114,7 +114,7 @@ function senderTurn() {
     user('<paseo-system version="1" kind="agent-message" source-agent-id="agent-captain" message-id="m1" source-agent-title="Release captain">\nThe export truncates rows over 10k. Fix it before the 1.4 cut.\n</paseo-system>'),
     user('<paseo-system version="1" kind="agent-notification" source-agent-id="agent-tests" message-id="m2" source-agent-title="Test runner" event="finished">\nAgent agent-tests (Test runner) finished.\n\n&lt;agent-response&gt;\nAll 42 export tests pass, including the 50k-row case.\n&lt;/agent-response&gt;\n</paseo-system>'),
     user("Follow-up batch b-7\n\n- Fix CI on example/app#412: lint"),
-    user("From the developer via the Assistant: also keep the header row on every page"),
+    user("From the developer via Overseer: also keep the header row on every page"),
     // An answer another agent sent on the developer's behalf (brief_action): "Answer from Release captain", never "You".
     user(`Follow-up answer D1 (Which encoding?): B — UTF-8 with BOM\nContinue with this choice.\nAnswered by Release captain (agent agent-captain) for the developer.`),
     user("Looks good. Ship it after CI is green."),

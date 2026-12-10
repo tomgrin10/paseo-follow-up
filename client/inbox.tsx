@@ -9,7 +9,7 @@ import { Button, focusSoon, rowDomId, type Theme } from "./kit";
 import { raised } from "./theme";
 import type { InboxStore } from "./inbox-store";
 import { textNow } from "./i18n";
-import { subscribeDisplay } from "./display-store";
+import { subscribeDisplay } from "./display";
 import type { Tr } from "../shared/i18n";
 
 
@@ -52,7 +52,7 @@ export function UndoBar({ store, theme, touch }: { store: InboxStore; theme: The
     return () => doc.removeEventListener("keydown", onKey);
   }, [recent, focused, store]);
   if (!recent) return null;
-  const what = recent.kind === "sign_off" ? "Marked read" : `Later ${laterLabel(recent.until, Date.now())}`;
+  const what = recent.kind === "sign_off" ? "Signed off" : `Later ${laterLabel(recent.until, Date.now())}`;
   const restored = recent.kind === "later_ws" ? recent.key : recent.agentIds[0] ? `agent:${recent.agentIds[0]}` : undefined;
   const undo = () => { void store.undo().then(() => { if (restored) focusSoon(rowDomId(restored)); }); };
   return <View role="status" accessibilityLiveRegion="polite" style={{ flexDirection: "row", alignItems: "center", gap: 8, minHeight: touch ? 52 : 40, paddingLeft: 12, paddingRight: 4, borderRadius: 8, backgroundColor: c.surface1, borderWidth: 1, borderColor: c.border, ...raised(c) }}>
@@ -79,10 +79,6 @@ export function useSidebarViewMounted() {
     return () => { sidebarViews.mounted -= 1; sidebarViews.listeners.forEach(fn => fn()); };
   }, []);
 }
-/** Whether this Paseo has sidebar views and Follow-up registered its own (setup's sidebar group, invariant 289). */
-let sidebarViewOffered = false;
-export function markSidebarViewOffered() { sidebarViewOffered = true; }
-export function useSidebarViewOffered(): boolean { return sidebarViewOffered; }
 export function useSidebarViewActive(): boolean {
   return useSyncExternalStore(subscribeSidebarViews, () => sidebarViews.mounted > 0, () => false);
 }
@@ -91,9 +87,9 @@ export function useSidebarViewActive(): boolean {
 export function contributeInboxCommands(client: PluginClientContext, store: InboxStore, openNext: (from: string | null) => void) {
   // The moves' titles are in Follow-up's language (invariant 199): registered again when it changes.
   const moveItems = (t: Tr) => [
-    client.addCommandCenterItem({ id: "inbox-sign-off-next", title: t("commands.signOffNext"), icon: "ArrowRight", keywords: ["ok", "done", "ack", "read", "needs you", "sign off", "next"], context: "agent",
+    client.addCommandCenterItem({ id: "inbox-sign-off-next", title: t("commands.signOffNext"), icon: "ArrowRight", keywords: ["ok", "done", "ack", "needs you", "sign off", "next"], context: "agent",
       onSelect({ agent }) { void store.signOff([agent.id]); openNext(agent.id); } }),
-    client.addCommandCenterItem({ id: "inbox-sign-off", title: t("commands.signOff"), icon: "Check", keywords: ["ok", "done", "ack", "read", "needs you", "sign off"], context: "agent",
+    client.addCommandCenterItem({ id: "inbox-sign-off", title: t("commands.signOff"), icon: "Check", keywords: ["ok", "done", "ack", "needs you", "sign off"], context: "agent",
       onSelect({ agent }) { void store.signOff([agent.id]); } }),
     client.addCommandCenterItem({ id: "inbox-later", title: t("commands.laterTomorrow"), icon: "AlarmClock", keywords: ["ok", "snooze", "later", "needs you"], context: "agent",
       onSelect({ agent }) { void store.snooze([agent.id], snoozeUntil("tomorrow", new Date())); } }),
@@ -107,19 +103,19 @@ export function contributeInboxCommands(client: PluginClientContext, store: Inbo
     shown = next; moves = moveItems(next);
   });
   const removers = [
-    client.addCommandCenterItem({ id: "inbox-undo", title: "Follow-up: undo last Read or Later", icon: "Undo2", keywords: ["ok", "undo", "needs you", "sign off", "later", "snooze"], context: "global",
+    client.addCommandCenterItem({ id: "inbox-undo", title: "Follow-up: undo last sign-off or Later", icon: "Undo2", keywords: ["ok", "undo", "needs you", "sign off", "later", "snooze"], context: "global",
       onSelect() { void store.undo(); } }),
     client.addCommandCenterItem({ id: "inbox-next", title: "Follow-up: Next needs-you", icon: "Inbox", keywords: ["ok", "next", "needs you", "inbox"], context: "global",
       onSelect() { openNext(null); } }),
-    client.addSlashCommand({ name: "ok", description: "Mark this agent read. /ok next opens the next one", argumentHint: "[next]", context: "agent",
+    client.addSlashCommand({ name: "ok", description: "Sign off this agent (Needs you). /ok next opens the next one", argumentHint: "[next]", context: "agent",
       onSubmit({ agent, args }) { void store.signOff([agent.id]); if (/^\s*next\b/i.test(args)) openNext(agent.id); } }),
   ];
   return () => { offDisplay(); for (const r of moves) r(); for (const r of removers) r(); };
 }
 
 /** "Sign off & next" target, honouring D9 and skipping the agent just signed off. */
-export function nextTarget(store: InboxStore, from: string | null, archived?: ReadonlySet<string>, keep?: (r: InboxRow) => boolean): InboxRow | null {
-  return nextAfter(store.rows(), from, Date.now(), archived, keep);
+export function nextTarget(store: InboxStore, from: string | null, archived?: ReadonlySet<string>): InboxRow | null {
+  return nextAfter(store.rows(), from, Date.now(), archived);
 }
 
 /**
@@ -127,7 +123,7 @@ export function nextTarget(store: InboxStore, from: string | null, archived?: Re
  * items get no navigation, so the brief card and the created-agent card relay "open this agent" (`open`) and the
  * created-workspace card "open this workspace" (`openWorkspace`, which lands on that workspace's Follow-up panel).
  */
-export function useNextRelay(store: InboxStore, params: Record<string, string>, openAgent: ((row: InboxRow) => void) | undefined, openWorkspace?: (workspaceId: string) => void, archived?: () => ReadonlySet<string>, keep?: (r: InboxRow) => boolean) {
+export function useNextRelay(store: InboxStore, params: Record<string, string>, openAgent: ((row: InboxRow) => void) | undefined, openWorkspace?: (workspaceId: string) => void, archived?: () => ReadonlySet<string>) {
   const done = useRef<string | null>(null);
   const ready = useInbox(store, () => !!store.data());
   useEffect(() => {
@@ -137,8 +133,7 @@ export function useNextRelay(store: InboxStore, params: Record<string, string>, 
     if (!openAgent || !ready) return;
     done.current = token;
     if (params.open) { openAgent({ agentId: params.open } as InboxRow); return; }
-    // Focus (shared/focus.ts): "& next" stays inside it.
-    const target = nextTarget(store, params.from ?? null, archived?.(), keep);
+    const target = nextTarget(store, params.from ?? null, archived?.());
     if (target) openAgent(target);
-  }, [params.next, params.from, params.open, params.openWorkspace, ready, openAgent, openWorkspace, archived, store, keep]);
+  }, [params.next, params.from, params.open, params.openWorkspace, ready, openAgent, openWorkspace, archived, store]);
 }

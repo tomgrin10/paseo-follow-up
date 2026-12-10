@@ -37,10 +37,7 @@ export function recallLastKnown<S extends z.ZodTypeAny>(name: string, schema: S,
 }
 
 /** The host a mounted surface of this client was given (`props.host.id`): what this client keeps is that host's. */
-export function noteLastKnownHost(id: string | null | undefined): void { if (id) { host = id; noted = id; } }
-/** Only a host a mounted surface named (never the route's, which is whichever host is on screen). */
-let noted: string | null = null;
-export const notedHost = (): string | null => noted;
+export function noteLastKnownHost(id: string | null | undefined): void { if (id) host = id; }
 
 /** Registers what `name` keeps; read only when the client stops or the page hides. */
 export function registerLastKnown(name: string, read: () => unknown): () => void {

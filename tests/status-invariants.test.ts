@@ -63,14 +63,14 @@ test("brief-follows-questions: while a linked question is open, only the develop
   const card = (state: "open" | "answered" | "signed" | "superseded", outcome: string | null, questionIds = ["Q20", "Q21", "Q22"]) => ({ id: "brief:t9", state, outcome, questionIds });
   assert.deepEqual(briefViolations(card("open", null), open), []);
   assert.deepEqual(briefViolations(card("superseded", "The agent kept going"), open), [{ id: "brief-follows-questions", detail: "brief:t9 is superseded while Q20, Q21 are open" }]);
-  // Invariant 280: a message never closes a card whose questions are open, so "You replied" there is a violation.
-  assert.deepEqual(briefViolations(card("answered", "You replied"), open), [{ id: "brief-follows-questions", detail: "brief:t9 is answered while Q20, Q21 are open" }]);
+  assert.deepEqual(briefViolations(card("answered", "You replied"), open), [], "a developer reply closes it");
   assert.deepEqual(briefViolations(card("answered", "You picked B · Fix the network"), open), []);
   assert.deepEqual(briefViolations(card("signed", "Signed off"), open), []);
   assert.deepEqual(briefViolations(card("superseded", "The agent kept going"), new Set()), [], "its questions are closed");
-  // Fixture (2026-11-10, Q20–Q22): collapsed to "You replied" by another agent's message; the repair reopens it.
-  assert.equal(shouldReopen(card("answered", "You replied"), open), true);
-  assert.equal(shouldReopen(card("answered", "You picked B · x"), open), false);
+  // Fixture (2026-11-10, Q20–Q22): collapsed to "You replied" by another agent's message. The repair can't tell it
+  // from a real reply, so it reopens "You replied" cards whose questions are all still open.
+  assert.equal(shouldReopen(card("answered", "You replied"), open, false), true);
+  assert.equal(shouldReopen(card("answered", "You picked B · x"), open, false), false);
 });
 
 // Follow-up status surfaces (2026-11-10, wks_4b27f268): every surface reads shared/status.ts.
@@ -143,7 +143,7 @@ test("regression wks_4b27f268: an idle agent with a queued Done check is not 'on
   assert.ok(row, "it waits on you: Ready to finish");
   assert.equal(row.word, "Ready to finish", "the Done check isn't labelled as a fix");
   assert.notEqual(row.icon, "Wrench");
-  const finish = needsYou(w, clock).find(i => i.kind === "finish");
+  const finish = needsYou(w, clock).find(i => i.kind === "send");
   assert.equal(finish?.title, FINISH_LINE);
 });
 
@@ -157,7 +157,7 @@ test("regression 2026-11-10 critique: repairs queued for an idle agent Follow-up
   const w = workspace({ enable_auto_sends: true, sendWait: "stale", prs: [pr()], batches: [batch("repairs", "pending")] });
   assert.deepEqual(violations(w, clock), []);
   assert.equal(trackedGroup(w, clock), "needs");
-  assert.ok(needsYou(w, clock).some(i => i.kind === "send"), "a Send for the queued repair");
+  assert.ok(needsYou(w, clock).some(i => i.kind === "send" && !i.finish), "a Send for the queued repair");
   assert.equal(agentCard(w, clock), null, "no 'Queued for the main agent' card that can't act");
 });
 
@@ -267,30 +267,4 @@ test("fixture (2026-11-25, archived asks): a Done, archived workspace whose agen
   // Still archived in Paseo: the workspace's writes refuse with what to call instead of answering ok.
   const archived = workspace({ id: "w1", mainAgentId: "main", archived: true });
   assert.equal(violations(archived, clock).some(v => v.id === "an-ask-from-a-live-agent-reaches-the-developer"), false);
-});
-
-test("fixture (2026-12-05, #503): a-change-sends-only-what-changed holds on a busy workspace's list entry and catches a wrong patch", async () => {
-  const { listEntry, splitReadStamps, diffEntry, applyEntryPatch } = await import("../shared/list");
-  const inv = INVARIANTS.find(i => i.id === "a-change-sends-only-what-changed")!;
-  const busy = workspace({ id: "w-busy", title: "Billing retries", prs: Array.from({ length: 12 }, (_, i) => pr({ key: `example/app#${i + 1}`, number: i + 1, snapshot: snapshot({ title: `Retry step ${i + 1}` }) })),
-    obligations: [{ id: "t1", title: "Check the rollout", status: "waiting", afterPrs: [], evidence: "", enable_follow_up: false, revision: 1 }] as never });
-  const entry = splitReadStamps(listEntry(busy)).bare as never;
-  assert.equal(inv.check(entry, clock), null);
-  // A patch that loses an item's order would break it: applied to a reordered base it isn't the new entry.
-  const e = entry as { prs: unknown[] };
-  const moved = { ...e, prs: [...e.prs.slice(1), e.prs[0]] };
-  const body = diffEntry(entry, moved as never)!;
-  assert.ok(body.items?.prs?.order, "a reorder carries the order");
-  const { order: _o, ...lost } = body.items!.prs!;
-  assert.notDeepEqual(applyEntryPatch(entry, { items: { prs: lost } }), moved, "without its order the patch would draw the old order");
-});
-
-test("fixture (2026-12-05, harness Move): a-moved-workspace-keeps-its-follow-up-state holds after a move and catches a moved task read as Didn't go out", () => {
-  const inv = INVARIANTS.find(i => i.id === "a-moved-workspace-keeps-its-follow-up-state")!;
-  const timed: Obligation = { id: "t1", title: "Check the banner's error rate", status: "pending", afterPrs: [], evidence: "", enable_follow_up: true, revision: 0, trigger: { event: "at", delayDays: 0, at: new Date(clock + 60_000).toISOString() } };
-  const moved = workspace({ archived: true, obligations: [{ ...timed, movedTo: { host: "dev-box", at: new Date(clock).toISOString() } }] });
-  assert.equal(inv.check(moved, clock), null);
-  // The 2026-12-05 shape: the archive cancelled the timed task here although it had gone to the other host.
-  const old = workspace({ archived: true, obligations: [{ ...timed, movedTo: { host: "dev-box", at: new Date(clock).toISOString() }, trigger: { ...timed.trigger!, notSent: "the workspace was archived" } }] });
-  assert.match(inv.check(old, clock) ?? "", /Didn't go out/);
 });
