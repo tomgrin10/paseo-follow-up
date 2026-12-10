@@ -563,6 +563,13 @@ export function wideLayout(listWidth: number, mixed: boolean): { titleMax: numbe
   const roomy = listWidth >= ROOMY_LIST;
   return { titleMax: TITLE_MAX, names: roomy, repo: roomy && mixed };
 }
+/**
+ * Where a roomy row puts the width left past its title's cap (fu-406): before the action column, so the actions end at
+ * the card's right padding and the row reads edge to edge; with no action column, before the row's ⋯.
+ */
+export function slackBefore(cols: readonly Column[]): "action" | "end" {
+  return cols.includes("action") ? "action" : "end";
+}
 export type Column = typeof COLUMNS[number];
 /** Columns a row may leave empty; the page drops each one no row of a visible section fills. */
 const FILLS: Partial<Record<Column, (r: Row) => boolean>> = {

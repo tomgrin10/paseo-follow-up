@@ -2,8 +2,8 @@
 // workspace PR sheet is wide enough on a large screen for its facts to stand beside the reading.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { wideLayout, TITLE_MAX } from "../shared/pr-inbox";
-import { prSheetWidth, SHEET_MAX, SHEET_WIDE_FROM } from "../shared/dialog-fit";
+import { wideLayout, TITLE_MAX, slackBefore } from "../shared/pr-inbox";
+import { prSheetFacts, prSheetWidth, SHEET_MAX, SHEET_WIDE_FROM } from "../shared/dialog-fit";
 
 test("a roomy list caps the title and gives the width to real columns: reviewer names, and the repository on a mixed page", () => {
   assert.deepEqual(wideLayout(2010, true), { titleMax: TITLE_MAX, names: true, repo: true }, "2560: names and the repository");
@@ -22,4 +22,18 @@ test("the PR sheet crosses 680 px of reading on a large screen, and keeps the ho
   }
   assert.equal(prSheetWidth(SHEET_WIDE_FROM - 1), null, "a smaller window keeps the host's dialog");
   assert.equal(prSheetWidth(844), null, "a landscape phone keeps the host's dialog");
+});
+
+test("a roomy row's leftover width goes before its actions, so the actions end at the card's right padding", () => {
+  assert.equal(slackBefore(["reviewers", "status", "changes", "updated", "action"]), "action", "rows read edge to edge: no empty band after Approve/Merge");
+  assert.equal(slackBefore(["reviewers", "status", "changes", "updated"]), "end", "no action column: the ⋯ still ends the row");
+});
+
+test("the wide sheet's facts column is wide enough for its states and leaves the reading room", () => {
+  for (const w of [1200, 1440, 1920, 2560]) {
+    const sheet = prSheetWidth(w)!;
+    const facts = prSheetFacts(sheet);
+    assert.ok(facts >= 320 && facts <= 360, `${w}: facts ${facts}`);
+    assert.ok(sheet - 2 * 20 - 24 - facts >= 420, `${w}: the reading keeps ${sheet - 64 - facts} px`);
+  }
 });

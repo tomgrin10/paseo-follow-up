@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { Fragment, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Platform, View, type LayoutChangeEvent } from "react-native";
 import { useRpc } from "@getpaseo/plugin/client";
 import { Icon, ScrollView, useToast } from "@getpaseo/plugin/client/ui";
@@ -48,7 +48,7 @@ import {
   rowLabel, CUSTOM_MAX, SORTS, statusGlyphs, threadsTone, threadsWords, type Action, type BatchKind, type Column, type Glyph, type Inbox, type InboxPr,
   type Outcome, type PageNoun, type PrInboxView, type PrSections, type Row, type Section, type SectionPref, type Tone,
   refuseWhy,
-  compactRef, rowSubLine, threadsShort, wideLayout, reviewerName,
+  compactRef, rowSubLine, threadsShort, wideLayout, slackBefore, reviewerName,
 } from "../shared/pr-inbox";
 
 /**
@@ -603,7 +603,8 @@ function OffPage({ theme, compact, noun, onSettings }: { theme: Theme; compact: 
 /** The page's one column template (every section card draws it, so each column sits at the same x down the page). */
 /**
  * `titleMax`, `names`, `repo`: the list's width decides them (`wideLayout`); `slack` is what a roomy list has left once
- * the title reaches its cap, kept at the row's right end so every column sits beside its title (fu-406).
+ * the title reaches its cap, put before the actions (`slackBefore`) so the actions end at the card's right padding
+ * (fu-406).
  */
 type Grid = { cols: Column[]; widths: Partial<Record<Column, number>>; hoverAction: boolean; titleMax: number; names: boolean; repo: boolean; slack: number };
 /** The list's side padding, around the cards (px). */
@@ -617,7 +618,7 @@ function pageGrid(sections: readonly Section[], ctx: RowCtx, listWidth: number):
   const cols = pageColumns(sections).filter(k => k !== "action" || restAction);
   const widths: Partial<Record<Column, number>> = { ...COL, action: actionWidth(rows, ctx), ...(layout.names ? { reviewers: REVIEWERS_NAMED } : {}) };
   // A row's fixed parts (the card's border, its padding, the lead, the drawn columns, the ⋯ and the gaps between them);
-  // what is left past the title's cap stays at the row's end.
+  // what is left past the title's cap goes before the actions (Spacer).
   const drawn = cols.filter(k => widths[k]);
   const fixed = 2 + ROW_PAD_L + ROW_PAD_R + LEAD_W + drawn.reduce((n, k) => n + widths[k]!, 0) + (layout.repo ? REPO_W : 0) + DOTS_W
     + CELL_GAP * (drawn.length + (layout.repo ? 1 : 0) + 2);
@@ -691,6 +692,11 @@ const HEADS: Partial<Record<Column, { label: string; align: "left" | "right" | "
   status: { label: "Status", align: "center" }, changes: { label: "Changes", align: "right" }, updated: { label: "Updated", align: "right" }, action: { label: "", align: "right" },
 };
 
+/** The roomy row's leftover width, before its actions or its ⋯ (`slackBefore`); the gap after it is the row's own. */
+function Spacer({ grid }: { grid: Grid }) {
+  return grid.slack > CELL_GAP ? <View style={{ width: grid.slack - CELL_GAP }} /> : null;
+}
+
 /**
  * The page's one column header (fu-406): drawn once above the cards and held under the page header while they scroll,
  * on the page's background, its cells at the rows' x (the cards' 1 px border included).
@@ -699,11 +705,12 @@ function ColumnHeads({ theme, grid }: { theme: Theme; grid: Grid }) {
   const c = theme.colors;
   const { cols, widths } = grid;
   const style = { color: c.foregroundMuted, fontSize: 10, lineHeight: 14, fontWeight: "600" as const, letterSpacing: 0.5, textTransform: "uppercase" as const };
-  return <View accessibilityElementsHidden importantForAccessibility="no-hide-descendants" style={{ flexDirection: "row", alignItems: "center", gap: CELL_GAP, paddingLeft: ROW_PAD_L + 1, paddingRight: ROW_PAD_R + 1 + grid.slack, height: 28, marginBottom: -4, backgroundColor: c.surface0, borderBottomWidth: 1, borderBottomColor: c.border }}>
+  return <View accessibilityElementsHidden importantForAccessibility="no-hide-descendants" style={{ flexDirection: "row", alignItems: "center", gap: CELL_GAP, paddingLeft: ROW_PAD_L + 1, paddingRight: ROW_PAD_R + 1, height: 28, marginBottom: -4, backgroundColor: c.surface0, borderBottomWidth: 1, borderBottomColor: c.border }}>
     <View style={{ width: LEAD_W }} />
     <Text style={[style, { flex: 1, minWidth: 0, maxWidth: grid.titleMax }]}>Title</Text>
     {grid.repo && <Text style={[style, { width: REPO_W }]}>Repository</Text>}
-    {cols.filter(k => widths[k]).map(k => <Text key={k} style={[style, { width: widths[k], textAlign: HEADS[k]!.align }]}>{HEADS[k]!.label}</Text>)}
+    {cols.filter(k => widths[k]).map(k => <Fragment key={k}>{k === "action" && <Spacer grid={grid} />}<Text style={[style, { width: widths[k], textAlign: HEADS[k]!.align }]}>{HEADS[k]!.label}</Text></Fragment>)}
+    {slackBefore(cols) === "end" && <Spacer grid={grid} />}
     <View style={{ width: DOTS_W }} />
   </View>;
 }
@@ -837,6 +844,8 @@ function WideRow({ ctx, row, first, grid, section }: { ctx: RowCtx; row: Row; fi
   // The hover action floats over the row's end: the cells under it (Changes, Updated) step aside while it shows, so
   // nothing reads half covered. Their words stay in the row's label and the pane.
   const floating = hoverAction && hw.shown && !!row.primary;
+  // It floats over the roomy row's leftover width, so Changes and Updated step aside only when that is too narrow.
+  const covers = floating && grid.slack < actionWidth([row], ctx) + 16;
   const trigger = usePrRowMenu(ctx, row);
   const cell = (k: Column, state: unknown): ReactNode => {
     switch (k) {
@@ -853,17 +862,17 @@ function WideRow({ ctx, row, first, grid, section }: { ctx: RowCtx; row: Row; fi
       case "status": return <View key={k} style={{ width: COL.status, flexDirection: "row", justifyContent: "center", gap: 3 }}>
         {statusGlyphs(p, row.me).map(g => <GlyphIcon key={g.what} theme={theme} g={g} />)}
       </View>;
-      case "changes": return <Text key={k} style={{ width: COL.changes, textAlign: "right", fontSize: 12, fontVariant: ["tabular-nums"], opacity: floating ? 0 : 1 }}>
+      case "changes": return <Text key={k} style={{ width: COL.changes, textAlign: "right", fontSize: 12, fontVariant: ["tabular-nums"], opacity: covers ? 0 : 1 }}>
         {p.additions + p.deletions > 0 && <><Text style={{ color: c.statusSuccess }}>{`+${p.additions}`}</Text><Text style={{ color: c.foregroundMuted }}>{" "}</Text><Text style={{ color: c.statusDanger }}>{`−${p.deletions}`}</Text></>}
       </Text>;
-      case "updated": return <Text key={k} style={{ width: COL.updated, textAlign: "right", color: c.foregroundMuted, fontSize: 12, fontVariant: ["tabular-nums"], opacity: floating ? 0 : 1 }}>{age(p, now)}</Text>;
+      case "updated": return <Text key={k} style={{ width: COL.updated, textAlign: "right", color: c.foregroundMuted, fontSize: 12, fontVariant: ["tabular-nums"], opacity: covers ? 0 : 1 }}>{age(p, now)}</Text>;
       case "action": return <View key={k} style={{ width: widths.action, paddingLeft: 4, alignItems: "flex-end" }}><ActionCell ctx={ctx} row={row} show={row.restful || hw.shown} /></View>;
       default: return null;
     }
   };
   return <View ref={trigger.ref} collapsable={false} {...hw.props}><Pressable {...rowKeys(row, section)} accessibilityRole="button" accessibilityLabel={rowLabel(row, now)} aria-selected={open === row.key} onPress={e => shiftPress(e) && ctx.extendTo ? ctx.extendTo(row.key) : ctx.openRow(row.key)}
     onLongPress={trigger.onLongPress} delayLongPress={trigger.onLongPress ? 450 : undefined}
-    style={state => ({ ...focusRing(focused(state), c, true), flexDirection: "row", alignItems: "center", gap: CELL_GAP, paddingLeft: ROW_PAD_L, paddingRight: ROW_PAD_R + grid.slack, minHeight: 48, paddingVertical: 6,
+    style={state => ({ ...focusRing(focused(state), c, true), flexDirection: "row", alignItems: "center", gap: CELL_GAP, paddingLeft: ROW_PAD_L, paddingRight: ROW_PAD_R, minHeight: 48, paddingVertical: 6,
       borderTopWidth: first ? 0 : 1, borderTopColor: withAlpha(c.border, 0.7), backgroundColor: on ? withAlpha(c.accent, isLight(c) ? 0.07 : 0.12) : open === row.key ? c.surface2 : hw.shown ? c.surface1 : "transparent" })}>
     {state => <>
       <CursorMark ctx={ctx} row={row} />
@@ -880,9 +889,10 @@ function WideRow({ ctx, row, first, grid, section }: { ctx: RowCtx; row: Row; fi
         {failed && <FailLine ctx={ctx} row={row} />}
       </View>
       {grid.repo && <Text numberOfLines={1} style={{ width: REPO_W, color: c.foregroundMuted, fontSize: 12 }}>{p.repo}</Text>}
-      {cols.map(k => cell(k, state))}
+      {cols.map(k => k === "action" ? <Fragment key={k}><Spacer grid={grid} />{cell(k, state)}</Fragment> : cell(k, state))}
+      {slackBefore(cols) === "end" && <Spacer grid={grid} />}
       <MoreButton ctx={ctx} row={row} shown={hw.shown} />
-      {floating && <View style={{ position: "absolute", right: DOTS_W + ROW_PAD_R + grid.slack + CELL_GAP, top: 0, bottom: 0, justifyContent: "center", paddingLeft: 16, paddingRight: 4,
+      {floating && <View style={{ position: "absolute", right: DOTS_W + ROW_PAD_R + CELL_GAP, top: 0, bottom: 0, justifyContent: "center", paddingLeft: 16, paddingRight: 4,
         backgroundColor: on ? c.surface1 : open === row.key ? c.surface2 : c.surface1 }}><ActionCell ctx={ctx} row={row} show /></View>}
     </>}
   </Pressable></View>;

@@ -15,7 +15,7 @@ import { prTone } from "../shared/pr-tone";
 import { Button, Chip, errorText, text, useNow, type Theme } from "./kit";
 import { PrControls } from "./pr-controls";
 import { DialogFrame, WideDialog } from "./dialog-frame";
-import { prSheetWidth } from "../shared/dialog-fit";
+import { prSheetFacts, prSheetWidth } from "../shared/dialog-fit";
 import { toneColor } from "./theme";
 import { useFeatureOn } from "./features";
 import { DetailFacts, Disc, PrDetailBody, useDescription } from "./pr-detail";
@@ -123,7 +123,7 @@ export function PrSheet({ workspace: w, prKey, intent, theme, compact, browserRe
     footer={pr && <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8, paddingTop: 12, borderTopWidth: 1, borderTopColor: c.border, marginHorizontal: 20, paddingBottom: 20 }}>
       <PrLinks workspace={w} pr={pr} theme={theme} compact={false} />
     </View>}>
-    {pr && <SheetBody key={pr.key} workspace={w} pr={pr} intent={intent} theme={theme} compact={false} browserReady={browserReady} />}
+    {pr && <SheetBody key={pr.key} workspace={w} pr={pr} intent={intent} theme={theme} compact={false} browserReady={browserReady} factsWidth={prSheetFacts(wide)} />}
   </WideDialog>;
   return <Modal title={title} icon={icon} open={!!pr} onOpenChange={next => { if (!next) onClose(); }}>
     {/* The links stay under the body in a short window (invariant 43, DialogFrame). */}
@@ -139,7 +139,7 @@ export function PrSheet({ workspace: w, prKey, intent, theme, compact, browserRe
 }
 
 /** The open sheet's body: mounted only while the sheet shows a PR, so its read happens only then (invariant 328). */
-function SheetBody({ workspace: w, pr, intent, theme, compact, browserReady }: { workspace: Workspace; pr: Pr; intent: "merge" | "reviewers" | null; theme: Theme; compact: boolean; browserReady: boolean }) {
+function SheetBody({ workspace: w, pr, intent, theme, compact, browserReady, factsWidth }: { workspace: Workspace; pr: Pr; intent: "merge" | "reviewers" | null; theme: Theme; compact: boolean; browserReady: boolean; factsWidth?: number }) {
   const now = useNow();
   const subject = subjectOfWorkspacePr(pr);
   const reads = sheetReads(pr, useFeatureOn("prs"));
@@ -150,7 +150,7 @@ function SheetBody({ workspace: w, pr, intent, theme, compact, browserReady }: {
     <PrTitle workspace={w} pr={pr} theme={theme} compact={compact} />
     {/* One place per fact (invariant 377): the sheet's own status already says the checks and reviewers, so from the
         detail's facts it adds only what the detail read alone knows (Linked, Assignees). */}
-    <PrDetailBody ctx={ctx} s={subject ?? fallback} description={description} edit={sheetEdit(pr, description.detail)}
+    <PrDetailBody ctx={ctx} s={subject ?? fallback} description={description} edit={sheetEdit(pr, description.detail)} factsWidth={factsWidth}
       facts={() => <View style={{ gap: compact ? 16 : 14 }}>
         <WorkspacePrFacts workspace={w} pr={pr} intent={intent} theme={theme} compact={compact} browserReady={browserReady} detail={description.detail} />
         <DetailFacts ctx={ctx} detail={description.detail} />

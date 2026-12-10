@@ -29,3 +29,10 @@ export function prSheetWidth(windowWidth: number): number | null {
   if (windowWidth < SHEET_WIDE_FROM) return null;
   return Math.min(SHEET_MAX, Math.round(windowWidth * 0.7), windowWidth - 96);
 }
+/**
+ * The wide sheet's facts column (px): a third of the sheet, 320 to 360, so a linked item's state ("In progress") and the
+ * Auto-merge switch sit whole beside a readable title. The detail pane keeps its own 280 px column.
+ */
+export function prSheetFacts(sheetWidth: number): number {
+  return Math.max(320, Math.min(360, Math.round(sheetWidth * 0.34)));
+}
