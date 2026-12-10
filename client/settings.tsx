@@ -1,4 +1,3 @@
-import { useFeatureOn } from "./features";
 import { useEffect, useState } from "react";
 import { usePagedList } from "./paged-list";
 import { PAGE } from "../shared/paged";
@@ -22,7 +21,6 @@ import { MorningBriefCategory, briefSettingsKey, briefSourcesKey } from "./morni
 import type { SourcesView } from "../shared/brief-sources";
 import { briefSummary, type BriefSettingsView } from "../shared/morning-brief";
 import { PrStatsSettings } from "./pr-stats-settings";
-import { PrsSettings } from "./prs-entry";
 import { NewWorkCategory, newActionsKey, newSettingsKey } from "./new-settings";
 import { newWorkSummary, type SettingsView as NewSettingsView } from "../shared/new-settings";
 import type { DispatchAction } from "../shared/dispatch";
@@ -39,7 +37,6 @@ import type { AgentSettingsView } from "../shared/agent-settings";
 import { jobRow, jobsHeader } from "../shared/job-rows";
 import type { ReviewerConfig } from "../shared/reviewers";
 import { Field } from "./field";
-import { SettingsSearch } from "./settings-search";
 
 const settingsKey = ["follow-up", "project-settings"];
 
@@ -94,7 +91,6 @@ function FollowingCategory({ theme, compact }: { theme: Theme; compact: boolean 
       </SettingsCard>}
     </SettingsSection>
     <ShippingSettings theme={theme} compact={compact} />
-    <PrsSettings theme={theme} compact={compact} />
     <PrStatsSettings theme={theme} compact={compact} />
     <PermissionsSection theme={theme} />
     <ProjectsFold theme={theme} compact={compact} />
@@ -116,7 +112,7 @@ function AdvancedSection({ data, busy, set }: { data: { activeWindowDays?: numbe
   const atOnce = data.maxAutoSends ?? DEFAULT_MAX_AUTO_SENDS;
   return <SettingsSection title="Advanced">
     <SettingsCard>
-      <SettingsSelect label="Pause auto-send after" hint="If a workspace's agent hasn't been in use this long (no message from you, no work of its own), its repairs wait for your Send. Without an open PR the workspace also rests until a turn starts there."
+      <SettingsSelect label="Pause auto-send after" hint="If you haven't messaged a workspace's agent in this long, its repairs wait for your Send. Without an open PR the workspace also rests until you start a turn there."
         value={String(days)} disabled={busy}
         options={[...new Set([1, 3, 7, 14, days])].sort((a, b) => a - b).map(d => ({ value: String(d), label: d === 1 ? "1 day" : `${d} days` }))}
         onValueChange={value => set({ activeWindowDays: Number(value) })} />
@@ -251,7 +247,6 @@ function useSummaries(): Partial<Record<SettingsCategory, string | null>> {
   const agents = useQuery({ queryKey: agentSettingsKey, queryFn: skipToken }).data as AgentSettingsView | undefined;
   const changed = agents?.roles.filter(r => !r.isDefault).length ?? 0;
   // General's line reads the updates view (local files, no npm request), so the phone list shows it before a drill-in.
-  const compassOn = useFeatureOn("compass");
   const updates = useUpdates().data;
   const brief = useQuery({ queryKey: briefSettingsKey, queryFn: skipToken }).data as BriefSettingsView | undefined;
   const sources = useQuery({ queryKey: briefSourcesKey, queryFn: skipToken }).data as SourcesView | undefined;
@@ -262,8 +257,7 @@ function useSummaries(): Partial<Record<SettingsCategory, string | null>> {
     following: follow ? followingSummary(follow) : null,
     reviewers: reviewers ? reviewersSummary(reviewers.config) : null,
     agents: agents ? agentsSummary(agents, changed) : null,
-    // Compass off: the line says so, not when it would sweep.
-    brief: !compassOn ? "Off" : brief ? briefSummary(brief, Date.now(), sources?.line) : null,
+    brief: brief ? briefSummary(brief, Date.now(), sources?.line) : null,
     new: newWorkSummary(newActions?.actions ?? null, newSettings ?? null),
   };
 }
@@ -311,7 +305,7 @@ export function FollowSettings({ theme, layout, openSetup, openReport, openSetti
     : category === "brief" ? <MorningBriefCategory theme={theme} compact={compact} />
     // settings-link-lands-on-its-category: under Paseo's tabs the link opens the Agents screen; on 0.15 it picks the tab.
     : category === "new" ? <NewWorkCategory theme={theme} compact={compact} openAgents={() => openSettings ? openSettings("agents") : pick("agents")} />
-    : <DisplaySections theme={theme} compact={compact} />;
+    : <DisplaySections theme={theme} />;
   // Phones: the shared gutter and the bottom inset (the gesture bar), like every other Follow-up surface.
   const page = { padding: compact ? space(true).gutter : 24, gap: 18, maxWidth: 720, width: "100%" as const, alignSelf: "center" as const, paddingBottom: 40 };
   const line = summaries[category];
@@ -322,29 +316,20 @@ export function FollowSettings({ theme, layout, openSetup, openReport, openSetti
   // own either. Paseo's plugin page scrolls and sets the width, so the category lines up with its tabs. The line sits
   // on the section titles' inset at a readable measure, and a section's worth of space parts the last card from
   // Paseo's own Details below.
-  // Settings search (client/settings-search.tsx): one field on every category, searching all of them. Under Paseo's
-  // tabs a pick opens the other category's own screen; with Follow-up's own tabs it picks the tab (and drills in on a phone).
-  const openCategory = (id: SettingsCategory) => { if (only && openSettings) openSettings(id); else { pick(id); setDrilled(true); } };
-  if (only) return <View style={{ paddingTop: 12, paddingBottom: 40 }}>
-    <SettingsSearch theme={theme} compact={compact} category={category} open={openCategory}>
-      {lead && <View style={{ paddingHorizontal: 5, maxWidth: 680 }}>{lead}</View>}
-      {content}
-    </SettingsSearch>
+  if (only) return <View style={{ gap: 18, paddingTop: 12, paddingBottom: 40 }}>
+    {lead && <View style={{ paddingHorizontal: 5, maxWidth: 680 }}>{lead}</View>}
+    {content}
   </View>;
   // The host's header sits right above: no extra top space on a phone.
   if (compact) return <ScrollView style={{ flex: 1, backgroundColor: c.surface0 }} contentContainerStyle={{ ...page, paddingTop: 4, ...bottomInset(true, 28) }}>
-    <SettingsSearch theme={theme} compact={compact} category={drilled ? category : null} open={openCategory}>
-      {drilled ? <>
-        <BackHeader title={categoryTitle(category)} onBack={() => setDrilled(false)} theme={theme} />
-        {content}
-      </> : <CategoryList summaries={summaries} theme={theme} onOpen={id => { pick(id); setDrilled(true); }} />}
-    </SettingsSearch>
+    {drilled ? <>
+      <BackHeader title={categoryTitle(category)} onBack={() => setDrilled(false)} theme={theme} />
+      {content}
+    </> : <CategoryList summaries={summaries} theme={theme} onOpen={id => { pick(id); setDrilled(true); }} />}
   </ScrollView>;
   return <ScrollView style={{ flex: 1, backgroundColor: c.surface0 }} stickyHeaderIndices={[0]} contentContainerStyle={{ ...page, paddingTop: 0 }}>
     <View style={{ paddingTop: 24, backgroundColor: c.surface0 }}><CategoryTabs value={category} onChange={pick} theme={theme} /></View>
-    <SettingsSearch theme={theme} compact={compact} category={category} open={openCategory}>
-      {lead}
-      {content}
-    </SettingsSearch>
+    {lead}
+    {content}
   </ScrollView>;
 }

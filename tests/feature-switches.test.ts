@@ -96,8 +96,8 @@ test("every chat open passes the dock switch", async () => {
 });
 
 test("cards off draws no card and no link to one", async () => {
-  for (const [file, fn] of [["client/shown-cards.tsx", "useShownCards"], ["client/card-link.tsx", "CardLinkRow"], ["client/spec-card-chip.tsx", "SpecCardChip"]] as const) {
-    const shown = await src(file);
+  const shown = await src("client/shown-cards.tsx");
+  for (const fn of ["useShownCards", "CardLinkRow", "SpecCardChip"]) {
     const body = shown.slice(shown.indexOf(`export function ${fn}`)).split("\nexport ")[0];
     assert.match(body, /useCardsOn\(\)/, `${fn} asks the switch`);
   }

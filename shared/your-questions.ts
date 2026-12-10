@@ -1,17 +1,12 @@
 // Your questions (docs/needs-you.md#your-questions): what the developer asked an agent, kept 30 days with what came of
 // it. One request type with Catch up's More context (`contextRequestSchema`, shared/catch-up.ts): a More context ask is
 // a question about a card, a free question has `cardKey: null`. Pure, so the worker, the client and the tests agree.
-import { filterWithLayouts, layoutHint } from "./layout-swap.mjs";
 import { messageSender, workItems } from "./message-sender";
 import { ago } from "./attention";
 import { CONTEXT_ANSWER_MAX, CONTEXT_VERSION, contextFileSchema, plainAnswer, type ContextFile, type ContextRequest } from "./catch-up";
 
 /** What the developer (or an agent, with `question_action`) can do with a question. */
-/**
- * `read` is the developer's Read (a-read-only-item-has-one-read): closes the answer and marks it read. `done` is its
- * older name, kept as an alias for agents and old clients.
- */
-export const QUESTION_ACTIONS = ["read", "done", "reply", "task", "withdraw"] as const;
+export const QUESTION_ACTIONS = ["done", "reply", "task", "withdraw"] as const;
 export type QuestionAction = typeof QUESTION_ACTIONS[number];
 
 /** The tool an asked agent replies with (native tools carry the follow_ prefix; the stdio bridge doesn't). */
@@ -22,26 +17,6 @@ export const QUESTION_PREFIX = "Your question";
 /** Settled with something to read (an answer, "answered in its chat", a failure), and the developer hasn't yet. */
 export const unreadAnswer = (r: Pick<ContextRequest, "state" | "readAt">) => (r.state === "answered" || r.state === "chat" || r.state === "failed") && !r.readAt;
 export const askingNow = (r: Pick<ContextRequest, "state">) => r.state === "asking";
-/**
- * The one selector for "an answer waits for you to read it" (one-needs-you-count, invariant 224): a workspace's unread
- * answers, newest first. Home's Answer row (questionsByWorkspace) and the workspace view's Needs-you answer entries
- * (shared/view-r.ts needsEntries) both read this, so the sidebar and the view can't disagree. `workspaceId` omitted: the
- * caller already passes one workspace's questions.
- */
-export function unreadAnswers<R extends Pick<ContextRequest, "state" | "readAt"> & { workspaceId?: string | null }>(requests: readonly R[], workspaceId?: string): R[] {
-  const out: R[] = [];
-  // Unsettled and not asking (questionSettled, the one settled rule): an answer still to read.
-  for (let i = requests.length - 1; i >= 0; i--) { const r = requests[i]!; if ((workspaceId === undefined || r.workspaceId === workspaceId) && !questionSettled(r) && !askingNow(r)) out.push(r); }
-  return out;
-}
-/**
- * Settled: nothing about it waits for the developer (invariant 259). Unsettled while asking, or answered (or failed) and
- * not yet opened; opening the answer anywhere (the chat card, the view's reader, Done) settles it. Every list that shows
- * "unsettled only + Show all" folds a question by this rule, so the chat, Home and the workspace view agree.
- */
-export const questionSettled = (r: Pick<ContextRequest, "state" | "readAt">) => !askingNow(r) && !unreadAnswer(r);
-/** An answer as one line under its question: its first non-empty line, plain (no Markdown marks), cut for a row. */
-export const answerLine = (answer: string, max = 160): string => questionLine(answer.split("\n").find(l => l.trim()) ?? "", max).replace(/^(?:[#>*-]+\s+|\d+[.)]\s+)/, "").replace(/\*\*|__|`/g, "");
 /**
  * A chat question's answer that landed while its agent's chat was on screen: the client saw the row asking (`was`) and
  * now sees it answered while that chat is the focused one (`onScreen`), so the developer saw it land and it counts as
@@ -128,7 +103,7 @@ export function capturedChatAnswer(items: readonly unknown[] | null): string | n
   const text = plainAnswer(finalMessage(work.slice(at + 1))).slice(0, CONTEXT_ANSWER_MAX);
   return text || null;
 }
-/** The developer wrote in this chat (their own message or one the Assistant forwarded): an answer there was read. */
+/** The developer wrote in this chat (their own message or one the Overseer forwarded): an answer there was read. */
 export const developerWrote = (items: readonly unknown[] | null) => !!items && (workItems(items) as { type?: unknown; text?: unknown }[]).some(developerSaid);
 
 /**
@@ -194,13 +169,15 @@ export function questionTask(r: Pick<ContextRequest, "ask" | "answer">): { title
 /** The per-workspace view Home, the panel and Catch up read: unread answers and questions still asking, newest first. */
 export type WorkspaceQuestions = { unread: ContextRequest[]; asking: ContextRequest[] };
 export function questionsByWorkspace(requests: readonly ContextRequest[]): Map<string, WorkspaceQuestions> {
-  const byWs = new Map<string, ContextRequest[]>();
-  for (const r of requests) if (r.workspaceId) byWs.set(r.workspaceId, [...(byWs.get(r.workspaceId) ?? []), r]);
   const out = new Map<string, WorkspaceQuestions>();
-  for (const [id, mine] of byWs) {
-    // Unread: the one selector the view's Needs you reads too (unreadAnswers).
-    const q = { unread: unreadAnswers(mine), asking: [...mine].reverse().filter(askingNow) };
-    if (q.unread.length || q.asking.length) out.set(id, q);
+  for (let i = requests.length - 1; i >= 0; i--) {
+    const r = requests[i];
+    if (!r.workspaceId) continue;
+    const unread = unreadAnswer(r), asking = askingNow(r);
+    if (!unread && !asking) continue;
+    const q = out.get(r.workspaceId) ?? { unread: [], asking: [] };
+    (unread ? q.unread : q.asking).push(r);
+    out.set(r.workspaceId, q);
   }
   return out;
 }
@@ -220,21 +197,11 @@ export function matchesQuestion(r: Pick<ContextRequest, "ask" | "answer" | "card
 }
 export const HISTORY_FILTERS = ["all", "open", "tasks"] as const;
 export type HistoryFilter = typeof HISTORY_FILTERS[number];
-type HistoryQuery = { workspaceId?: string | null; filter?: HistoryFilter; query?: string; physical?: string | null };
 /** The history list: newest first, filtered (Open: asking or unread; Tasks: made a task) and searched. */
-export function questionHistory(requests: readonly ContextRequest[], o: HistoryQuery = {}): ContextRequest[] {
-  return searchQuestionHistory(requests, o).rows;
-}
-/**
- * The history list and, when the words typed on another keyboard layout found more, the query they meant (the quiet
- * "Showing results for" line; invariant 283).
- */
-export function searchQuestionHistory(requests: readonly ContextRequest[], o: HistoryQuery = {}): { rows: ContextRequest[]; layoutHint: string | null } {
-  const listed = requests.filter(r => (o.workspaceId === undefined || r.workspaceId === o.workspaceId)
-    && (o.filter === "open" ? askingNow(r) || unreadAnswer(r) : o.filter === "tasks" ? !!r.task : true));
-  if (!o.query?.trim()) return { rows: listed.reverse(), layoutHint: null };
-  const found = filterWithLayouts(listed, matchesQuestion, o.query, o.physical);
-  return { rows: found.map(f => f.hit).reverse(), layoutHint: layoutHint(found) };
+export function questionHistory(requests: readonly ContextRequest[], o: { workspaceId?: string | null; filter?: HistoryFilter; query?: string } = {}): ContextRequest[] {
+  return requests.filter(r => (o.workspaceId === undefined || r.workspaceId === o.workspaceId)
+    && (o.filter === "open" ? askingNow(r) || unreadAnswer(r) : o.filter === "tasks" ? !!r.task : true)
+    && (!o.query || matchesQuestion(r, o.query))).reverse();
 }
 
 /** Where a question came from, for its history row ("from Catch up on Q12", "with /ask"). Empty for the field. */
@@ -245,14 +212,4 @@ export function questionSource(r: Pick<ContextRequest, "via" | "card" | "by" | "
   if (r.via === "chat") return "asked in chat";
   if (r.via === "tool" || r.by.startsWith("agent:")) return "asked by an agent";
   return "";
-}
-
-/**
- * Reads on their way (a-read-only-item-has-one-read): the answer reads as read from the click, before the request, so
- * it leaves every list at once; the entry goes once the server's copy has its readAt, or on a refusal (the answer is
- * back). Returns the same array when nothing applies, so readers keyed by identity keep working. Pure.
- */
-export function withPendingReads<R extends { id: string; readAt?: string | null }>(requests: readonly R[], pending: ReadonlyMap<string, string>): readonly R[] {
-  if (!pending.size || !requests.some(r => !r.readAt && pending.has(r.id))) return requests;
-  return requests.map(r => !r.readAt && pending.has(r.id) ? { ...r, readAt: pending.get(r.id)! } : r);
 }

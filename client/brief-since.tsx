@@ -1,4 +1,3 @@
-import { useFeatureOn } from "./features";
 import { queueMoved } from "../shared/linear-queue";
 import { RichText } from "./rich-text";
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -10,7 +9,7 @@ import { Icon, ScrollView, useToast } from "@getpaseo/plugin/client/ui";
 import { dispatchActionsRpc, dispatchRpc, linearQueueRpc, sweepQueueRpc } from "../shared/contracts";
 import { changeChip, openedLine, queueRowMeta, sinceBlock, type SinceChange, type SinceLine } from "../shared/brief-since";
 import { nobodyRow, type CompassSince } from "../shared/nobody";
-import { PriorityLine } from "./priority-line";
+import { PriorityLine } from "./home-chrome";
 import { actionIcon, stateIcon } from "../shared/new-view";
 import type { QueueNeeds } from "./home-view";
 import type { DispatchAction } from "../shared/dispatch";
@@ -69,11 +68,9 @@ function useQueueView(input: { open?: boolean; filter?: Filter }) {
 /** New's configured actions (Settings → New), read once per mount: the brief's lines show the first two. */
 function useActions() {
   const read = useRpc(dispatchActionsRpc);
-  // Dispatch off (invariant 242): no actions on a line, and nothing read for them.
-  const on = useFeatureOn("dispatch");
   const [actions, setActions] = useState<DispatchAction[]>([]);
-  useEffect(() => { if (!on) return; let live = true; read({}).then(r => { if (live) setActions(r.actions); }).catch(() => undefined); return () => { live = false; }; }, [read, on]);
-  return on ? actions : [];
+  useEffect(() => { let live = true; read({}).then(r => { if (live) setActions(r.actions); }).catch(() => undefined); return () => { live = false; }; }, [read]);
+  return actions;
 }
 
 const ICON_TONE = (l: SinceLine, c: Colors) => l.warn ? c.statusWarning : c.foregroundMuted;
@@ -181,8 +178,6 @@ function QueueRow({ i, change, c, compact, timeZone, navigation }: { i: QueueIss
   const meta = queueRowMeta(i, now, timeZone, change);
   const opened = openedLine({ createdAt: i.createdAt ?? null, creator: i.creator ?? null }, i.openedByYou ?? null, now, timeZone);
   const ws = i.workspace;
-  // Dispatch off (invariant 242): an issue without a workspace has no Start…, and its row opens nothing.
-  const dispatchOn = useFeatureOn("dispatch");
   const open = ws ? () => navigation?.openWorkspace({ workspaceId: ws.workspaceId }) : () => openNew({ source: i.key });
   const label = `${i.key} ${i.title}. ${meta}${opened ? `. ${opened.label}` : ""}${chip ? `. ${chip.text}` : ""}${ws ? `. In ${ws.title}` : ". No workspace"}`;
   const body = <View style={{ flexDirection: "row", alignItems: "flex-start", gap: 10, flex: 1, minWidth: 0 }}>
@@ -203,10 +198,10 @@ function QueueRow({ i, change, c, compact, timeZone, navigation }: { i: QueueIss
     </View>
   </View>;
   // Phones: the row is the target (44px+), opening the workspace or New on the issue; no column of identical buttons.
-  if (compact) return <Pressable accessibilityRole="button" accessibilityLabel={label} accessibilityHint={ws ? `Opens ${ws.title}` : dispatchOn ? `Opens ${NEW_NAME} on this issue` : undefined} disabled={ws ? !navigation : !dispatchOn} onPress={open}
+  if (compact) return <Pressable accessibilityRole="button" accessibilityLabel={label} accessibilityHint={ws ? `Opens ${ws.title}` : `Opens ${NEW_NAME} on this issue`} disabled={!!ws && !navigation} onPress={open}
     style={(s: Hover) => ({ flexDirection: "row", alignItems: "center", gap: 8, minHeight: 56, paddingVertical: 10, borderBottomWidth: 1, borderBottomColor: withAlpha(c.border, 0.6), backgroundColor: s.pressed ? c.surface2 : "transparent", ...focusRing(c, s.focused) })}>
     {body}
-    {(ws || dispatchOn) && <Icon name={ws ? "ChevronRight" : "Play"} size={15} color={c.foregroundMuted} />}
+    <Icon name={ws ? "ChevronRight" : "Play"} size={15} color={c.foregroundMuted} />
   </Pressable>;
   // Desktop: the workspace chip, or a quiet Start… (Catch up stays the one filled button, and 20 rows of bordered
   // buttons would be a wall).
@@ -217,7 +212,7 @@ function QueueRow({ i, change, c, compact, timeZone, navigation }: { i: QueueIss
       <RichText plain numberOfLines={1} style={[t.small, { fontSize: 12, color: c.foreground, flexShrink: 1 }]}>{ws.title}</RichText>
       <Icon name="ChevronRight" size={14} color={c.foregroundMuted} />
     </Pressable>
-    : !dispatchOn ? null : <Pressable accessibilityRole="button" accessibilityLabel={`Start ${i.key} in ${NEW_NAME}`} onPress={open}
+    : <Pressable accessibilityRole="button" accessibilityLabel={`Start ${i.key} in ${NEW_NAME}`} onPress={open}
       style={(s: Hover) => ({ flexDirection: "row", alignItems: "center", gap: 6, minHeight: 32, paddingHorizontal: 10, borderRadius: 8, backgroundColor: s.pressed ? c.surface2 : s.hovered ? c.surface1 : "transparent", ...focusRing(c, s.focused) })}>
       <Icon name="Play" size={13} color={c.foregroundMuted} />
       <Text style={[t.small, { fontSize: 12, color: c.foreground, fontWeight: "500" }]}>Start…</Text>
@@ -294,16 +289,15 @@ export function NobodyRows({ theme, compact, data, onDismissed }: { theme: Theme
   // The same Dismiss as every Needs-you item (invariant 59): two clicks in place, one toast with Undo. The worker
   // pushes the new list on the home feed; without the feed, onDismissed reads it once.
   const dismiss = useDismiss(onDismissed);
-  const dispatchOn = useFeatureOn("dispatch");
   const now = Date.now();
   return <PagedRows items={data.needs} theme={theme} compact={compact} noun="issues" row={r => {
     const row = nobodyRow(r, now, data.timeZone);
     const first = r.reasons[0]!;
     const reason = <PriorityLine reason={first.line} source={first.from === "compass" ? { kind: "compass", label: first.source } : { kind: "linear", label: first.source }} c={c} size={compact ? 12 : 11} lines={compact ? 2 : 1} />;
     const when = age(r.at, now);
-    const start = dispatchOn ? <BarBtn c={c} compact={compact} small primary={false} disabled={false} b={{ name: "Start…", icon: "Play", key: null }} onPress={() => openNew({ source: r.key })} /> : null;
+    const start = <BarBtn c={c} compact={compact} small primary={false} disabled={false} b={{ name: "Start…", icon: "Play", key: null }} onPress={() => openNew({ source: r.key })} />;
     const x = <DismissX theme={theme} compact={compact} label={`Remove ${r.key}`} onPress={() => dismiss({ issue: r.key }, { restore: { need: r, index: data.needs.indexOf(r) } })} />;
-    const glyph = <View style={{ width: compact ? 18 : 16, alignItems: "center", paddingTop: compact ? 2 : 0 }}><Icon name={row.compass ? "MessagesSquare" : "ArrowUp"} size={compact ? 17 : 15} color={c.statusWarning} /></View>;
+    const glyph = <View style={{ width: compact ? 18 : 16, alignItems: "center", paddingTop: compact ? 2 : 0 }}><Icon name={row.compass ? "Compass" : "ArrowUp"} size={compact ? 17 : 15} color={c.statusWarning} /></View>;
     return <RevealScope key={r.key} accessibilityLabel={`Needs you: ${row.label}`}
       style={{ flexDirection: "row", alignItems: compact ? "flex-start" : "center", gap: 10, minHeight: compact ? 56 : 46, paddingLeft: compact ? 14 : 16, paddingRight: compact ? 16 : 16, paddingVertical: compact ? 12 : 5,
         borderLeftWidth: 2, borderLeftColor: withAlpha(c.statusWarning, 0.9), ...(compact ? { borderBottomWidth: 1, borderBottomColor: withAlpha(c.border, 0.6) } : {}) }}>

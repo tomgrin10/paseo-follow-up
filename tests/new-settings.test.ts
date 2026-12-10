@@ -18,15 +18,15 @@ const view = (over: Partial<SettingsView> = {}): SettingsView => ({
   ...over,
 });
 
-test("action rows: ⌘↵, ⌥↵ and ⌥⇧↵ follow New's own order, hidden and PR-only actions don't take a key", () => {
+test("action rows: ↵ and ⌥↵ follow New's own order, hidden and PR-only actions don't take a key", () => {
   const rows = actionRows(effectiveActions(null));
-  assert.deepEqual(rows.map(r => [r.name, r.key]), [["Create PR", "⌘↵"], ["Plan as artifact", "⌥↵"], ["Investigate", "⌥⇧↵"], ["Just open", null], ["Check out PR", null]]);
+  assert.deepEqual(rows.map(r => [r.name, r.key]), [["Create PR", "↵"], ["Plan as artifact", "⌥↵"], ["Investigate", null], ["Just open", null], ["Check out PR", null]]);
   assert.equal(rows.find(r => r.id === "checkout")!.scope, "PRs only");
   assert.ok(rows.find(r => r.id === "open")!.hidden);
   assert.ok(rows[0].first && !rows[0].last && rows.at(-1)!.last);
-  // Hiding Create PR moves ⌘↵ to the next shown one.
+  // Hiding Create PR moves ↵ to the next shown one.
   const hid = actionRows(effectiveActions(null).map(a => a.id === "pr" ? { ...a, hidden: true } : a));
-  assert.deepEqual(hid.filter(r => r.key).map(r => [r.id, r.key]), [["plan", "⌘↵"], ["investigate", "⌥↵"]]);
+  assert.deepEqual(hid.filter(r => r.key).map(r => [r.id, r.key]), [["plan", "↵"], ["investigate", "⌥↵"]]);
 });
 
 test("action rows: an edited built-in offers Reset, Show/Hide alone isn't an edit, an agent's action offers Delete", () => {
@@ -78,7 +78,7 @@ test("the screen on a phone: reads New's own settings only, and Hide, Move and A
     await act(async () => { r = create(createElement(QueryClientProvider, { client: testQueryClient() }, createElement(NewWorkCategory, { theme, compact: true }))); });
     await tick();
   } finally { console.error = orig; }
-  assert.deepEqual([...new Set(rpcCalls.map(c => c.name))].sort(), ["follow.dispatch-actions", "follow.dispatch-settings", "follow.features"], "opening reads New's settings and its switch, never Linear");
+  assert.deepEqual([...new Set(rpcCalls.map(c => c.name))].sort(), ["follow.dispatch-actions", "follow.dispatch-settings"], "opening reads New's settings, never Linear");
   rpcCalls.length = 0;
   const show = byLabel(r, "Show Plan as artifact in Dispatch")[0];
   await act(async () => { (show.props.onValueChange as ((v: boolean) => void) | undefined)?.(false) ?? (show.props.onPress as () => void)(); }); await tick();

@@ -5,7 +5,7 @@ import type { RunEntry } from "./scopes";
 import { providerCaps } from "../shared/provider-support";
 import { messageSender } from "../shared/message-sender";
 import { startsTurn } from "./turn-timeline";
-import { askedElsewhere, isFollowUpCall, READ_ONLY_TOOL } from "../shared/ask-shape";
+import { askedElsewhere, FOLLOW_UP_TOOL } from "../shared/ask-shape";
 import { compactionOnly } from "./inbox-classifier";
 
 /**
@@ -62,11 +62,6 @@ export type TurnEndInput = {
    * 0.16: server/session-prompt.ts), carried once by this message, even on a turn with nothing else due.
    */
   instructions?: string | null;
-  /**
-   * Invariant 280: questions the agent's card links that are still open after the developer wrote free text this turn
-   * (the worker's facts: the reply note and the workspace's questions); the turn-end message names them.
-   */
-  stillOpen?: readonly string[];
 };
 
 /** What leads a turn-end message that carries the session's instructions (TurnEndInput.instructions). */
@@ -81,8 +76,7 @@ function changedSomething(items: readonly unknown[] | null): boolean {
     const item = i as { type?: string; name?: unknown };
     if (typeof item.name !== "string") return false;
     // An ask to the developer through another tool changes nothing in the work (other-ask-tool-counts-as-asked).
-    // A read or a schema load changes nothing (sync-only-after-a-changing-turn, the Stop hook's rule too).
-    return !isFollowUpCall(item) && !READ_ONLY_TOOL.test(item.name) && !askedElsewhere([i]);
+    return !FOLLOW_UP_TOOL.test(item.name) && !askedElsewhere([i]);
   });
 }
 
@@ -110,7 +104,7 @@ export function turnEndCheck(i: TurnEndInput): { text: string | null; receipt: N
     changed: changedSomething(i.items), synced: i.syncedAt !== null && i.syncedAt >= since,
     // An open outside ask from this agent counts as asked on every turn (one-decision-one-card).
     needsYouCalled: i.needsYouAt !== null && i.needsYouAt >= since, askedElsewhere: askedElsewhere(i.items) || !!(i.entry.run?.open && i.entry.run.asks.length), bookkeeping: i.bookkeeping === true,
-    due: i.entry.due ?? [], receipt: i.receipt, now: i.now, stillOpen: i.stillOpen ?? [],
+    due: i.entry.due ?? [], receipt: i.receipt, now: i.now,
   });
   const told = i.instructions ? `${INSTRUCTIONS_LEAD}\n\n${i.instructions}` : null;
   if (!d.any) return told ? { text: `${TURN_END_PREFIX} nothing is due now; stop without repeating your reply.\n\n${told}`, receipt: null } : { text: null, receipt: null };
@@ -148,19 +142,6 @@ export type TurnEndDeps = {
   now?: () => number;
 };
 
-/**
- * Providers a harness daemon treats as running Follow-up's Stop hook (`FOLLOW_UP_HOOKED_PROVIDERS`, comma-separated;
- * unset in a real install): their turn-end checks are the hook's, never a chat message. The screenshot harness's
- * scripted agents stand in for Claude Code, whose hook feedback a person never sees as a bubble; 2026-12-06 the
- * renders drew "Follow-up turn-end check: ..." as the developer's own message.
- */
-export function hookStandIn(provider: string, env: Record<string, string | undefined> = process.env): boolean {
-  // Compared by provider id: an agent reports "followup-fixture" though it was created as "followup-fixture/fixture"
-  // (2026-12-06: listing the "provider/model" form matched no agent, and the bubble stayed).
-  const id = (p: string) => p.trim().split("/")[0];
-  return !!id(provider) && (env.FOLLOW_UP_HOOKED_PROVIDERS ?? "").split(",").map(id).filter(Boolean).includes(id(provider));
-}
-
 /** The worker's side: when turns start, which turn a check's own message started, and the send. */
 export class TurnEnd {
   private started = new Map<string, number>();
@@ -170,7 +151,7 @@ export class TurnEnd {
   private instructions = new Map<string, string>();
   constructor(private d: TurnEndDeps) {}
   /** Who runs this provider's turn-end checks now: the Stop hook, or this event when the provider won't run the hook. */
-  private byEvent(provider: string): boolean { return !hookStandIn(provider) && providerCaps(provider, { hooksRun: this.d.hooksRun?.(provider) ?? null }).turnEnd === "event"; }
+  private byEvent(provider: string): boolean { return providerCaps(provider, { hooksRun: this.d.hooksRun?.(provider) ?? null }).turnEnd === "event"; }
 
   /** A session that opened without its instructions: its next turn-end message carries them (replacing any older ones). */
   pending(agentId: string, text: string): void { this.instructions.set(agentId, text); }
@@ -198,7 +179,7 @@ export class TurnEnd {
     const now = (this.d.now ?? Date.now)();
     // a-bookkeeping-turn-asks-nothing: the run file moved, the tree didn't, and no Follow-up tool ran.
     const start = before ? await before : null;
-    const bookkeeping = !!start && !!this.d.print && bookkeepingTurn(start, await this.d.print(agent.id).catch(() => null), turnCalls(items).some((c: unknown) => isFollowUpCall(c as { name?: unknown })));
+    const bookkeeping = !!start && !!this.d.print && bookkeepingTurn(start, await this.d.print(agent.id).catch(() => null), turnCalls(items).some((c: unknown) => FOLLOW_UP_TOOL.test(String((c as { name?: unknown }).name ?? ""))));
     const runLine = base.entry.run ? await this.d.runLine?.(agent.id, false).catch(() => null) ?? null : null;
     const { text, receipt } = turnEndCheck({ ...base, provider: agent.provider, items, startedAt, now, bookkeeping, runLine, hooksRun, instructions: this.instructions.get(agent.id) ?? null });
     if (text && runLine) await this.d.runLine?.(agent.id, true).catch(() => null);

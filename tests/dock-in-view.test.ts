@@ -82,9 +82,7 @@ test("a-focused-field-and-its-send-stay-in-view: every docked pane draws through
     }
   }
   const home = await src("client/home.tsx");
-  assert.equal((home.match(/<DockedPane /g) ?? []).length, 1, "Home's detail pane");
-  const panel = await src("client/overseer-panel.tsx");
-  assert.equal((panel.match(/<DockedPane /g) ?? []).length, 2, "the Assistant panel's conversation column (wide) and its stacked pane");
+  assert.equal((home.match(/<DockedPane /g) ?? []).length, 2, "Home's detail pane and the Overseer's pane");
   assert.match(home, /\{!yields && moves\}/, "Sign off's row yields for any field, not only the reply box");
   assert.match(home, /dock=\{\(\{ yields, typingInContent \}\) => s\.agentId && !typingInContent && /, "typing an answer hides the reply box too");
   assert.doesNotMatch(home, /setTyping|!typing\b/, "no pane-local typing state decides the dock");
@@ -103,7 +101,7 @@ test("a-focused-field-and-its-send-stay-in-view: every docked pane draws through
   const questions = await src("client/questions.tsx");
   // one-question-block: the field opens inside the picked option, so the form is the options, the field and Send
   // together. Three: the pinned and full layouts, and the new view's split reader.
-  assert.equal((questions.match(/<View \{\.\.\.PRIMARY_FORM\}[^>]*>\s*\{options\}\s*\{open && free && input\}\s*\{after\}\s*\{(?:actions|pin === "send" \? <View style=\{pinnedFoot\(c\)\}>\{actions\}<\/View> : actions)\}/g) ?? []).length, 3);
+  assert.equal((questions.match(/<View \{\.\.\.PRIMARY_FORM\}[^>]*>\s*\{options\}\s*\{open && free && input\}\s*\{after\}\s*\{actions\}/g) ?? []).length, 3);
   const brief = await src("client/brief.tsx");
   assert.match(brief, /isOther\(picks\[d\.id\]\) && <View \{\.\.\.PRIMARY_FORM\}/);
   assert.match(brief, /notesOpen\[d\.id\] \? <View \{\.\.\.PRIMARY_FORM\}/);

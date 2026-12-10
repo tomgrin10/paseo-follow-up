@@ -25,7 +25,7 @@
   with `write`: `ask_question`, `update_obligation`, `register_pr`, ...) refuses with why and what to call
   (`archivedAskError`: `needs_you` kind=decision, and ask the developer to unarchive it), never an ok that records an
   ask nobody sees; `enroll_workspace` still reopens it with a new goal. Tests: `tests/archived-asks.test.ts`.
-- **Dormant.** A workspace whose agents had no use (a user message, or the main agent's own work: `recentlyUsed`) within the active window (Settings → Following, `activeWindowDays`)
+- **Dormant.** A workspace with no user message within the active window (Settings → Following, `activeWindowDays`)
   is dormant. It stays listed but gets no PR or agent observation until it's active again.
 - **PR submission discovery** (`server/submissions.ts`):
   - Uses only completed shell-tool receipts from workspace root sessions. Never a repository-wide worktree scan,
@@ -99,8 +99,7 @@ Tests: `tests/main-claim.test.ts`, `tests/main-handover.test.ts`.
    (`mainBusy`, `runtimeReason`, `sendWait`, PR reads, the batch's last refusal). It sends when:
    - Auto-send is on, nothing is held, and the agent isn't dormant or gone.
    - The batch has no completion check.
-   - The main agent was in use within the active window (the developer's message or its own work, invariant 1;
-     `activeWindowDays`, Settings → Following → Advanced; else
+   - The developer messaged the main agent within the active window (`activeWindowDays`, Settings → Following → Advanced; else
      `sendWait` is `stale` and it waits for their Send). Whether Paseo has it loaded doesn't matter (Q177): the send
      resumes it.
    - Fewer than `maxAutoSends` Auto-send turns run across all workspaces (invariant 133; else `sendWait` is `limit`,
@@ -172,15 +171,7 @@ Tests: `tests/main-claim.test.ts`, `tests/main-handover.test.ts`.
      `personLine` in `shared/headline.ts`), never the label again (`say-it-once`). Every later
      message for that task ends its item with "Leave this part for a person: "…"", and its review count leaves that part
      out ("3 open threads" where the PR row says 4). An `in_progress` answer without `waitingOn` carries the part over; a
-     completed or blocked answer without it, Hand back to agent (`retryTask`) or a merged PR ends it. `waitingOn` is
-     only for a person, never an agent or a report: an explicit empty `waitingOn` takes a mistaken part back, and an
-     agent still in progress may restate or clear it on the same batch (only the part and the words change).
-   - **A person part leaves with its task** (`a-person-part-leaves-with-its-task`). Once the task's condition is gone
-     (`taskGone` in `shared/send-decision.ts`, the conditions `tasksFor` yields a task by: the conflict resolved, no open
-     thread, checks passing, the PR merged, closed or a draft, the task done or removed), `personPart` drops it for
-     every reader: Needs you, the Home line and counts, the next message and its review count. While GitHub's answer is
-     unknown it stays. Each pass records the gone task on the answer (`Batch.partGone`, `settleGoneParts`), so a
-     condition that comes back later is new work without the old part.
+     completed or blocked answer without it, Hand back to agent (`retryTask`) or a merged PR ends it.
    - A recovery batch follows the same rule: one that ends without an acknowledgment but caught the PR list up
      (`inventory.syncedRevision`) is done.
    - A reload mid-send makes it `uncertain` (`engine.recover()`). The next refresh reads the recipient's chat for the
@@ -240,12 +231,6 @@ back (`heldTasks`), or a settled message (Done). The batch is the internal deliv
   `retryTask`, the `retry_batch` tool with `task`) records the sends so far in `taskRetries`, re-arming that one
   condition. 2.0 betas that blocked a batch for this are settled by `recover()`, and a message the retired "three
   batches" rule blocked before it went out is re-formed under the cap.
-- **An answered change request is handled** (invariant 305). GitHub keeps CHANGES_REQUESTED until the reviewer
-  reviews again, which a review bot may never do. A change request with no open thread stops being a repair once the
-  head moved past the commit its review was on (`reviewAsks`, `pushedSinceReview`, from `Snapshot.changesRequested`),
-  or once the agent acknowledged a message carrying it (`changeRequestOnly`: no wait for a newer GitHub read, so no
-  "nothing to fix" round trips). Its fingerprint is the review (its `submittedAt`), not the head, so the agent's own push
-  never makes it new work; a newer review, bot or person, is. Open threads keep the usual rule.
 - **Auto per task.** The task sheet's Auto-send switch (`follow.control` `taskAuto`, the `set_auto_send` tool with
   `task`) adds the task key to `manualTasks`; `reconcile` holds it as `manual` ("Auto off · stays with you").
 - **Done.** A task that went out and is gone from GitHub is Done: "Billing fix finished it" when acknowledged,
@@ -291,9 +276,7 @@ all read it (`agentCard` stays as a pure helper for the invariants; the panel no
   and unloaded wait on you: Needs you offers Send (`waits-on-you-means-needs-you`).
 - The Done check uses one wording everywhere (`FINISH_WORD`, `FINISH_ASK`, `FINISH_LINE`) and its own icon, never
   a wrench or a green check. A stuck Done check reads "The Done check didn't go through", never "repairs"
-  (`stuckLine`), and an unconfirmed one "Check whether the Done request arrived", both with Retry. Only a refused
-  acknowledgment or an unconfirmed delivery leaves it stuck: the agent's own answer, `blocked` included, settles it
-  as Done not declared with the reason, on the workspace row with Ask to finish again (invariant 367).
+  (`stuckLine`).
 - A Done with an unconfirmed deploy says so in the header and live line, and both cards use `unconfirmedNote`.
 
 The invariants in `shared/status-invariants.ts` check these over a grid of states
@@ -385,8 +368,7 @@ waiting one, and a waiting one says what moves it ("Check alert emails in stagin
   summary says "Agent handling" (Home's Agent working) only for a running agent, never for the stored status alone.
 
 - **Writing tasks.** `update_obligation` writes tasks (`server/obligations.ts`). `afterPrs` uses `owner/repo#number`
-  keys. `title` is for a new task; an update by id keeps the stored title unless it passes a new one (invariant 256,
-  `title-kept-by-id`). A refusal ends with one valid call, unless it already names the tasks by id (`tasksListed`).
+  keys.
 - **Duplicates at write time** (invariant `a-new-task-is-checked-once`, `shared/task-dup.ts`). A write without an id is
   checked once against the workspace's open tasks, by token Jaccard on the first 60 characters of the titles. The same
   agent's exact whole title updates its task (a repeated write); a similar one (0.5 or more) is refused with up to 3 lines,
@@ -448,16 +430,6 @@ waiting one, and a waiting one says what moves it ("Check alert emails in stagin
   An ask set while blocked is kept by blocked updates that leave it out. Invariant
   `a-question-always-asks-the-developer-something` (`tests/task-question-asks.test.ts`): 2026-11-12, Q48 put a task's
   evidence in the developer's Needs you as a question with no options while the task waited on a PR.
-- **Every task ask is answerable** (invariant 257, `a-task-ask-is-always-answerable`). The card is made on every
-  commit and load of a workspace, not only where an agent tool or the tick remembers: the worker's store runs
-  `settleTaskAsks` (`syncTaskQuestions`) through `Store.normalize` on each workspace a commit changed and on each
-  workspace at load, so a task an older version stored without a card, one in a dormant workspace (no tick observes
-  it), or one changed by Refine tasks, a trigger edit or a restored stack has its Done or question card at once, with
-  Done, options and Add note on every surface and `answer_question` for agents. The card is asked at the task's
-  `blockedAt` (when it blocked with its current ask), so a late card keeps the ask's age; tasks saved before that field
-  get the time the card is made. Needs you has no other row for a task's
-  ask: the bare "decision" item (Answer in chat only) is gone. 2.7.0-beta.4, the developer: "why is this a thing? no
-  way to answer in the plugin?". Guarded by `tests/task-ask-answerable.test.ts`.
 - **One decision, one card** (`one-decision-one-card`). A blocked task makes a card only when no question already asks
   its decision. `findTaskCover` (`shared/questions.ts`) looks for one the ask names ("Q1: may I …?", or
   `update_obligation` `question: "Q1"`, which also writes the ask), one asked with `task` set to it, or an open one that
@@ -495,9 +467,9 @@ waiting one, and a waiting one says what moves it ("Check alert emails in stagin
 - `server/questions.ts` and `shared/questions.ts` (adapted from Progress): refs Q1, Q2…, lettered options, a
   recommendation, and what the agent does while it waits.
 - The question mode (Stop, Work around, Keep building) is a host setting, `questionPreferences`.
-- Answers from the UI go through `follow.answer-question`: Send or Resend. Copy and Put in chat are client-only
-  drafts that record nothing; a sent message carrying the pick settles the question
-  ([needs-you.md](needs-you.md#a-draft-is-not-an-answer)). Send and Resend go through the message queue
+- Answers from the UI go through `follow.answer-question`: Send, Copy, Put in chat (`chat`, Paseo 0.16) or Resend.
+  Copy and Put in chat record the answer as `copied` or `in-chat` and send nothing; it waits in Needs you until it is
+  delivered ([needs-you.md](needs-you.md#answers-waiting-to-be-sent)). Send and Resend go through the message queue
   (below): an answer the agent can't take yet waits there and goes out on its own.
 - Answers given in chat are recorded with `record_answer`.
 - **Something else on every question with options.** A built-in last choice, recorded as `choice: "other"` with
@@ -589,33 +561,13 @@ else to "gcloud call failed", "gh call failed", "unreadable response", "read tim
 transport detail leaks. The reason goes into the PR's evidence line and `lastError`. A failed read retries on the next
 15 s refresh, and isn't cached for a minute.
 
-## Moving to another host
-
-Another plugin that moves or copies a workspace to another Paseo host (Transfer) carries its Follow-up state with it
-through three server RPCs (invariant 267, `shared/workspace-transfer.ts`):
-
-1. `follow.workspace-export { workspaceId, mode }` on the source returns a versioned bundle and its counts (open tasks,
-   timed ones, PRs, linked items), which the mover shows in its preview. Move: goal, tracking and Auto-send, the Important mark, every task
-   not already moved, the PRs (without their GitHub snapshot), the spec and the linked items. Copy: the linked items
-   only. Questions, batches, cards and the inbox stay behind: they are conversations with this host's agents.
-2. `follow.workspace-import { workspaceId, bundle, agentMap }` on the destination, once the workspace and its agents
-   exist there. Agent ids are remapped through `agentMap` (source → destination); the main agent must be in it, other
-   ids it doesn't name are dropped. A task queued but never sent on the source goes out here. A workspace that already
-   has tasks or PRs is refused, so a retry never adds twice; linked items it has are skipped.
-3. `follow.workspace-moved { workspaceId, host }` on the source, after a move's import: every open task gets
-   `movedTo` and reads "Moved to <host>". It counts as finished (`finishedTask`), so the archive that follows cancels
-   nothing and no task row says Didn't go out.
-
-`scripts/check-transfer.mjs` runs a Move (or `--mode copy`) end to end on two harness daemons with Transfer
-installed from a checkout (`--transfer <dir>`) and prints what each host holds before and after.
-
 ## The message queue
 
 `a-message-is-saved-before-sent-and-arrives-once` (`server/message-queue.ts`, `shared/queue.ts`). Every message
 Follow-up sends an agent for the developer goes through one durable outbox, `queue.json`, and one sender per workspace.
 Kinds: Q answers (`Engine.answer`, `answer`), brief answers (`Inbox.briefAction`, `brief`), repair batches and Done
 checks (`Engine.sendPending` and auto-send, `repair`), recovery (`recovery`, its agent made when it goes out), and
-Assistant forwards and reports handed to an agent (`message`).
+Overseer forwards and reports handed to an agent (`message`).
 
 **Delivery receipts (Paseo 0.17.2+).** `sendMessage` there answers with a receipt (`deliveryStatus: "queued"` when
 Paseo holds the message until the agent's running turn ends, `activeTurnBehavior` for what it did with the turn: Follow-up
@@ -627,8 +579,7 @@ a steer that fell back to interrupt (`deliveryStatus`, `receiptNote` in `shared/
 answer nothing, and nothing changes. A harness on an older host can render the wording with
 `FOLLOW_UP_HARNESS_RECEIPT` (`check-message-queue.mjs --receipt`), honoured only under the temp dir.
 
-- **One message per agent.** Everything due for one agent goes as one envelope, answers first (Q and brief answers,
-  then forwards, reports and turn-end checks, then repairs; `envelopeRank`), each part with its own
+- **One message per agent.** Everything due for one agent goes as one envelope, answers first, each part with its own
   header and contract, separated by a line holding only `---` (`ENVELOPE_SEPARATOR`, `envelopeParts` in
   `shared/queue.ts`). A lone part keeps its own messageId; several share one derived from their ids. The chat splits an
   envelope back into a card per part (`client/chat.tsx`), and the hook's SessionStart text tells agents the format
@@ -639,15 +590,7 @@ answer nothing, and nothing changes. A harness on an older host can render the w
   idle main agent takes the pending repair with it when `sendDecision` would send it but for its settle window (and the
   idle-agent wait, since the answer resumes the agent anyway); never the Done check, a hold, Auto off, an open message
   or unread PRs. One turn instead of two.
-- **A task message rechecks its task** (`a-task-message-rechecks-its-task`, invariant 349). A repair (`resolveRepair`)
-  and a scheduled task's time trigger (the `scheduled` channel) read their tasks again when they go, after their last
-  wait (the Paseo read, the agent's running turn): a task marked Not needed, done, waived, moved or removed meanwhile
-  cancels the message with why (`closedTaskReason`, `CLOSED_TASK` in `shared/finished.ts`), and a repair re-checks its
-  tasks' eligibility on that fresh read before its text is built. A resend is checked too: an `uncertain` send whose
-  arrival check confirms it never arrived asks its channel's `beforeResend` (both channels) before the stored text goes
-  again, and a closed task cancels it there. An agent's confirmed `waive_task` records the agent (`waivedBy`
-  `agent:<id>`), so the reason says an agent marked it.
-- **No Paseo call on the reply.** Send on a message, Retry, a Q or card answer, an Assistant forward and a report handed
+- **No Paseo call on the reply.** Send on a message, Retry, a Q or card answer, an Overseer forward and a report handed
   to an agent reply once the item is saved. What needs fresh state (the agent idle, tasks still due, the recovery
   agent made) runs in the sender; a refusal lands on the batch (`refusal`, "didn't send: …").
 

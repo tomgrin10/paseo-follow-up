@@ -7,31 +7,37 @@ import { deliveryStatus } from "./queue";
 import { sentence } from "./errors";
 import { blockedOnDeveloper, completionCheck, liveWorkingTask, statusKnown, summary, type Task, type Status } from "./model";
 import type { ListBatch as Batch, ListPr as Pr, ListWorkspace as Workspace } from "./list";
-import { BASELINE_REASON, backlogOnly, MAIN_CLOSED_FINISH, MAIN_CLOSED_SEND, STALE_REASON, MAIN_WAIT, NO_PROGRESS_CAP, QUIET_WAIT, holdsQueue, mainWait, personPart, reviewAsks, stuckBatch } from "./send-decision";
-import { mainClosed } from "./main-closed";
+import { BASELINE_REASON, backlogOnly, STALE_REASON, MAIN_WAIT, NO_PROGRESS_CAP, QUIET_WAIT, holdsQueue, mainWait, personPart, stuckBatch } from "./send-decision";
 import { waitingOn, workingLine } from "./task-status";
 import { owedTask } from "./task-view";
 import { taskDue } from "./task-due";
-import { clockLabel } from "./task-trigger";
-import { pendingAt } from "./task-due";
+import { clockLabel, pendingAt } from "./task-trigger";
 import { followUpObligations, recoveryBatch } from "./follow-up";
 import { orderedStacks, prLink, settledForDisplay, type PrLink } from "./presentation";
-import { downstackScan, forgeName, githubApproved, graphiteReady, forgeMerges, mergeBlockers, prActionBlocks, realPrError } from "./pr-actions";
-import { groupNeeds, waitingItems, waitsOnOthers } from "./needs-group";
+import { downstackScan, githubApproved, graphiteReady, isGithubFlow, mergeBlockers, prActionBlocks } from "./pr-actions";
 import { configuredReviewers, noReviewers, reviewersAsk, suggestedReviewers } from "./reviewers";
 import { developerMerges, maintainersWait, whoMerges } from "./pr-workflow";
-import { isOpen as questionOpen, questionState, type QuestionState } from "./questions";
+import { awaitingSend, isOpen as questionOpen, questionState, type QuestionState } from "./questions";
 import { isOutsideId, outsideQuestions, runOpen } from "./outside-run";
-import { flagFate, sectionOf, type InboxRow } from "./inbox";
-import { alertLive, alertNeedKey, alertOrder, type Alert } from "./alerts";
-import { fixHandled, shownTone } from "./overview-waits";
-import { numberOfKey, refOf, prRef, changeNoun, refsIn, hasRef, dropRepoFromRefs } from "./forge";
-import { type PrTone, prTone } from "./pr-tone";
+
+/** One colour language for the stack bar, rail nodes and overview bars. */
+export type PrTone = "merged" | "approved" | "danger" | "warning" | "pending" | "draft" | "closed" | "unknown";
+
+export function prTone(pr: Pr): PrTone {
+  const s = pr.snapshot;
+  if (!s?.complete) return "unknown";
+  if (s.state === "MERGED") return "merged";
+  if (s.state === "CLOSED") return "closed";
+  if (s.conflict || s.failedChecks?.length) return "danger";
+  if (s.threads?.length || s.reviewDecision === "CHANGES_REQUESTED" || s.otherFailedChecks?.length) return "warning";
+  if (s.draft) return "draft";
+  return s.reviewDecision === "APPROVED" ? "approved" : "pending";
+}
 
 /** PRs that still need repairs from the agent: conflicts, required checks or review feedback. */
 export function needsRepair(pr: Pr): boolean {
   const s = pr.snapshot;
-  return !realPrError(pr.error) && !!s?.complete && s.state === "OPEN" && !s.draft && (s.conflict || !!s.failedChecks?.length || reviewAsks(s));
+  return !pr.error && !!s?.complete && s.state === "OPEN" && !s.draft && (s.conflict || !!s.failedChecks?.length || !!s.threads?.length || s.reviewDecision === "CHANGES_REQUESTED");
 }
 
 /**
@@ -67,12 +73,12 @@ export function stackOrder<P extends Pr>(prs: readonly P[]): P[] {
 
 export type Segment = { key: string; number: number; stack: string; tone: PrTone };
 /** The header bar: one segment per PR in active stacks, or every PR once everything has settled. */
-export function stackBar(w: Workspace, now = Date.now()): { segments: Segment[]; merged: number; closed: number; total: number } {
+export function stackBar(w: Pick<Workspace, "prs">): { segments: Segment[]; merged: number; closed: number; total: number } {
   const stacks = orderedStacks(w.prs);
   const active = stacks.filter(s => !s.prs.every(settledForDisplay));
   const shown = (active.length ? active : stacks).flatMap(s => stackOrder(s.prs));
   return {
-    segments: shown.map(p => ({ key: p.key, number: p.number, stack: p.stack, tone: shownTone(p, w, now) })),
+    segments: shown.map(p => ({ key: p.key, number: p.number, stack: p.stack, tone: prTone(p) })),
     merged: shown.filter(p => p.snapshot?.state === "MERGED").length,
     closed: shown.filter(p => p.snapshot?.state === "CLOSED").length,
     total: shown.length,
@@ -143,11 +149,11 @@ export function mergeReady(pr: Pr, w: Pick<Workspace, "prActions">, now = Date.n
   const queued = QUEUED.includes(s?.graphiteMergeStatus ?? "");
   const recentlySubmitted = w.prActions.some(a => a.kind === "merge" && a.state === "submitted" && a.heads[pr.key] === s?.head && now - Date.parse(a.createdAt) < 30_000);
   // GitHub mode: the same verdict Needs you and the merge plan use, so the sheet never offers Merge on a draft, conflict or red check.
-  if (forgeMerges(s)) return mergeBlockers(pr).length === 0 && !recentlySubmitted;
-  return !realPrError(pr.error) && !!s?.complete && s.state === "OPEN" && s.reviewDecision === "APPROVED" && !s.draft && !s.conflict && !s.failedChecks?.length && !s.checksPending && !queued && !recentlySubmitted;
+  if (isGithubFlow(s)) return mergeBlockers(pr).length === 0 && !recentlySubmitted;
+  return !pr.error && !!s?.complete && s.state === "OPEN" && s.reviewDecision === "APPROVED" && !s.draft && !s.conflict && !s.failedChecks?.length && !s.checksPending && !queued && !recentlySubmitted;
 }
 /** Whether the workflow that ships this PR says it can merge now: Graphite's readiness, or GitHub's own verdict. */
-export const workflowReady = (pr: Pr) => forgeMerges(pr.snapshot) ? mergeBlockers(pr).length === 0 : graphiteReady(pr.snapshot?.graphiteMergeStatus);
+export const workflowReady = (pr: Pr) => isGithubFlow(pr.snapshot) ? mergeBlockers(pr).length === 0 : graphiteReady(pr.snapshot?.graphiteMergeStatus);
 
 /** Why a pending batch cannot be sent right now, or null when Send is available. Mirrors the server's guards. */
 export function sendBlocker(w: Workspace, batch: Batch): string | null {
@@ -173,39 +179,21 @@ type NeedItemBase =
    * re-review (the PR sheet's reviewers). Send to agent hands it back (retryTask, the retry_batch tool).
    */
   | { kind: "person"; key: string; taskKey: string; prKey: string | null; review: boolean; /** Only part of the task (Batch.waitingOn): the agent goes on with the rest. */ part: boolean; title: string; detail: string }
-  /**
-   * The Done check (invariant 291, a-done-check-is-never-a-send): its own kind, never a `send`, so no surface can count
-   * or word it as "Send N tasks". It never auto-sends, so it always waits on you; Ask to finish sends it. `detail` says
-   * what that does when the main agent is closed (it opens it again).
-   */
-  | { kind: "finish"; key: string; batchId: string; title: string; detail: string | null; blocker: string | null }
-  | { kind: "send"; key: string; batchId: string; title: string; tasks: string[]; /** "2 repairs": what the message holds, in the developer's words (send-words). */ what: string; blocker: string | null;
-    /** What Send does that the title doesn't say: it opens a closed main agent again (MAIN_CLOSED_SEND). */ detail?: string;
-    /** The PRs its repairs are about: Follow-up's own PR-event brief for one of them folds into this row (shared/needs-block.ts). */ prKeys?: string[];
-    /** Only the backlog Auto-send found when it turned on (invariant 203): Home folds these into one line (invariant 249). */ backlog?: true }
+  /** `finish`: the Done check. It never auto-sends, so it always waits on you. */
+  | { kind: "send"; key: string; batchId: string; title: string; tasks: string[]; /** "2 repairs": what the message holds, in the developer's words (send-words). */ what: string; blocker: string | null; finish?: true }
+  | { kind: "decision"; key: string; obligationId: string; title: string; detail: string }
   | { kind: "question"; key: string; questionId: string; title: string; detail: string; state: QuestionState; big: string | null }
   /**
    * An outside run's stuck item (shared/outside-run.ts): a ticket blocked on something that isn't another ticket, or one
    * the agent set stuck; never overdue. Open chat, never a question. `plugin` names the owner ("From Progress · …").
    */
   | { kind: "stuck"; key: string; plugin: string; title: string; detail: string }
-  /**
-   * What another plugin needs the developer for (shared/alerts.ts, `follow.attention-set`): its title and detail as the
-   * plugin wrote them, and at most one button that runs the plugin's own RPC (`label`; null: none). `failed`: the
-   * button's last failure, shown on the row until the plugin clears the item.
-   */
-  | { kind: "alert"; key: string; source: string; alertKey: string; severity: "warning" | "critical"; label: string | null; failed: string | null; agentId: string | null; title: string; detail: string }
-  | { kind: "answer"; key: string; questionId: string; title: string; detail: string }
+  | { kind: "answer"; key: string; questionId: string; title: string; detail: string; waiting?: "copied" | "in-chat" }
   | { kind: "check"; key: string; actionId: string; title: string; detail: string }
   /** A forward or report to an agent that didn't go out (Workspace.undelivered): Retry or Cancel its queue item. */
   | { kind: "message"; key: string; itemId: string; title: string; detail: string }
   | { kind: "merge"; key: string; prKey: string; number: number; title: string; detail: string }
-  | { kind: "reviewers"; key: string; prKey: string; number: number; /** Whom Follow-up suggests (reviewerLabel). */ suggested: string[]; title: string; detail: string }
-  /**
-   * Alike items folded into one row (alike-asks-are-one-row, shared/needs-group.ts): `of` is their kind, `members` each
-   * one, still actionable alone. Its one action does all of them.
-   */
-  | { kind: "group"; key: string; of: NeedItemBase["kind"]; members: NeedItem[]; title: string; detail: string };
+  | { kind: "reviewers"; key: string; prKey: string; number: number; /** Whom Follow-up suggests (reviewerLabel). */ suggested: string[]; title: string; detail: string };
 /**
  * Every Needs-you item that is about one PR carries `pr`: the row's one-click open of it, and what an agent hands the
  * developer (invariant a-row-that-names-a-pr-opens-it-in-one-click).
@@ -219,18 +207,18 @@ const capitalize = (s: string) => s[0].toUpperCase() + s.slice(1);
 export const autoOffLine = (items: readonly Pick<Task, "kind">[]) => `${sendItems(items)} ready · auto-send is off here`;
 export const agentName = (w: Pick<Workspace, "mainAgentTitle">) => w.mainAgentTitle?.trim() || "the main agent";
 /** A person task's Needs-you title: whom it waits on, never "didn't finish". */
-export function personTitle(t: Pick<Task, "kind" | "title">, ref?: string): string {
-  if (ref === undefined) return `${t.title}: waits on a person, not the agent`;
-  return t.kind === "review" ? `${ref} waits on its reviewer` : `${ref} waits on a person, not the agent`;
+export function personTitle(t: Pick<Task, "kind" | "title">, number?: number): string {
+  if (number === undefined) return `${t.title}: waits on a person, not the agent`;
+  return t.kind === "review" ? `#${number} waits on its reviewer` : `#${number} waits on a person, not the agent`;
 }
 /** A task part only a person can move (Batch.waitingOn): the agent goes on with the rest. */
-export function partTitle(t: Pick<Task, "kind" | "title">, ref?: string): string {
-  if (ref === undefined) return `Part of ${t.title} waits on a person`;
-  return t.kind === "review" ? `Part of ${ref} waits on its reviewer` : `Part of ${ref} waits on a person`;
+export function partTitle(t: Pick<Task, "kind" | "title">, number?: number): string {
+  if (number === undefined) return `Part of ${t.title} waits on a person`;
+  return t.kind === "review" ? `Part of #${number} waits on its reviewer` : `Part of #${number} waits on a person`;
 }
 /** A capped task's Needs-you title: what is still wrong, in plain words. */
 export function cappedTitle(t: Pick<Task, "kind" | "target" | "title">): string {
-  const pr = `${prRef(t.target)}`;
+  const pr = `#${t.target.split("#")[1] ?? t.target}`;
   const still = `still there after ${NO_PROGRESS_CAP} messages`;
   switch (t.kind) {
     case "conflict": return `Conflicts on ${pr} are ${still}`;
@@ -260,79 +248,6 @@ export function activeNeeds(w: Workspace, now = Date.now()): NeedItem[] {
   return workspaceSnoozed(w, items, now) ? [] : items;
 }
 
-/** What `eligibleNeeds` reads of an inbox row: whose it is, whether it is in Later and what its open brief links. */
-export type ParkingRow = { agentId: string; workspaceId: string | null; needs: { since: string } | null; snooze: { at: string } | null; brief?: { state: string; questionIds?: string[] } | null };
-
-/**
- * one-eligibility-for-needs-you (invariant 300, #570): what a workspace asks of the developer in Needs you right now.
- * Home, the sidebar, Catch up's deck (the client's and the worker's `catch_up_deck`) all read this one rule, so a
- * question is never dropped by one surface and dealt by another. It is `activeNeeds` (the workspace's own Later) less
- * what an agent's Later put off:
- * - the main agent's row in Later carries the workspace's items, so they wait with it, except a question asked after
- *   that Later was set: a new ask is news, and it shows on its own (the parked items stay parked);
- * - another root agent's row in Later puts off the questions its open brief links, and nothing else.
- * A question that waits for one Later is never dealt through another row's brief: a brief that links it is no card of
- * its own (`rowCards`). The workspace view still lists every open item, as before, under its own Later line.
- */
-export function eligibleNeeds(w: Workspace, rows: readonly ParkingRow[], now = Date.now(), all: NeedItem[] = needsYou(w, now)): NeedItem[] {
-  // `all`: the workspace's needsYou, when the caller already has it (a-check-costs-linear-in-its-workspace: one pass).
-  const items = workspaceSnoozed(w, all, now) ? [] : all;
-  if (!items.length) return items;
-  const later = rows.filter(r => r.workspaceId === w.id && r.needs && r.snooze);
-  if (!later.length) return items;
-  const askedAt = new Map(w.questions.map(q => [q.id, Date.parse(q.askedAt)]));
-  const parked = new Set<string>();
-  let mainSince: number | null = null;
-  for (const r of later) {
-    if (r.agentId === w.mainAgentId) mainSince = Date.parse(r.snooze!.at);
-    if (r.brief?.state === "open") for (const id of r.brief.questionIds ?? []) parked.add(id);
-  }
-  return items.filter(i => {
-    if (i.kind === "question" && parked.has(i.questionId)) return false;
-    if (mainSince === null) return true;
-    return i.kind === "question" && (askedAt.get(i.questionId) ?? -Infinity) > mainSince;
-  });
-}
-
-/**
- * The questions another root agent's own Needs-you row carries (invariant 300): its open brief links them, it shows in
- * Needs you (flagged, not in Later, not dropped or Older), and the main agent's brief doesn't link them. That row is
- * the one that shows and deals them, so a question is one row and one card: the workspace's row (or the main agent's)
- * carries every other eligible item. Keyed by agent id.
- */
-export function carriedQuestions(w: Workspace, rows: readonly InboxRow[], now = Date.now(), items: readonly NeedItem[] = eligibleNeeds(w, rows, now)): Map<string, Set<string>> {
-  const out = new Map<string, Set<string>>();
-  const eligible = new Set(items.flatMap(i => i.kind === "question" ? [i.questionId] : []));
-  if (!eligible.size) return out;
-  const mine = rows.filter(r => r.workspaceId === w.id);
-  const main = mine.find(r => r.agentId === w.mainAgentId);
-  const mainLinks = new Set(main?.brief?.state === "open" && sectionOf(main, now) === "needs" ? main.brief.questionIds ?? [] : []);
-  const taken = new Set<string>();
-  for (const r of mine) {
-    if (r.agentId === w.mainAgentId || r.brief?.state !== "open" || sectionOf(r, now) !== "needs" || flagFate(r, now) !== "show") continue;
-    const ids = (r.brief.questionIds ?? []).filter(id => eligible.has(id) && !mainLinks.has(id) && !taken.has(id));
-    if (!ids.length) continue;
-    ids.forEach(id => taken.add(id));
-    out.set(r.agentId, new Set(ids));
-  }
-  return out;
-}
-
-/**
- * The workspace's eligible items less the questions another root agent's row carries (`carriedQuestions`), from one
- * `needsYou` run (`all`, returned too), so a pass over a workspace builds its items once.
- */
-export function workspaceNeeds(w: Workspace, rows: readonly InboxRow[], now = Date.now()): { all: NeedItem[]; items: NeedItem[]; carried: Map<string, NeedItem[]> } {
-  const all = needsYou(w, now);
-  const items = eligibleNeeds(w, rows, now, all);
-  const by = carriedQuestions(w, rows, now, items);
-  if (!by.size) return { all, items, carried: new Map() };
-  const owner = new Map([...by].flatMap(([agentId, ids]) => [...ids].map(id => [id, agentId] as const)));
-  const carried = new Map<string, NeedItem[]>();
-  for (const i of items) if (i.kind === "question" && owner.has(i.questionId)) carried.set(owner.get(i.questionId)!, [...carried.get(owner.get(i.questionId)!) ?? [], i]);
-  return { all, items: items.filter(i => !(i.kind === "question" && owner.has(i.questionId))), carried };
-}
-
 /**
  * Whether a PR asks the developer to add reviewers. The one predicate for Needs you's reviewers item and the inbox's
  * "Add reviewers" flag (server/inbox.ts followUpEvents), so the two never disagree: an open, non-draft PR with no
@@ -352,7 +267,7 @@ export function asksForReviewers(pr: Pr, w: Pick<Workspace, "prActions">): boole
  * - capped, person: the task's fingerprint (what GitHub shows for it) and why it is held.
  * - send: the batch and its tasks' fingerprints (a new batch, or a task added or changed).
  * - decision: the task's revision and ask. hold: the pause's reason. check: the action and its result.
- * - answer: the delivery state and the answer (failed again after a Retry).
+ * - answer: the delivery state and the answer (failed again after a Retry, copied then put in chat).
  * - message: the queue item and its state (queued past the stuck mark, then failed).
  * A question never needs a print: its dismissal closes it (server/questions.ts dismissQuestion).
  */
@@ -361,18 +276,15 @@ export function dismissPrint(i: NeedItem, w: Workspace): string {
     case "hold": return `${w.hold ?? ""}`;
     case "retry": { const b = w.batches.find(b => b.id === i.batchId); return `${i.batchId}|${b?.state ?? ""}|${b?.attempts ?? 0}|${b?.result ?? ""}`; }
     case "capped": case "person": { const h = (w.heldTasks ?? []).find(h => h.task.key === i.taskKey); return `${i.taskKey}|${h?.task.fingerprint ?? ""}|${i.detail}`; }
-    case "send": case "finish": { const b = w.batches.find(b => b.id === i.batchId); return `${i.batchId}|${(b?.tasks ?? []).map(t => `${t.key}:${t.fingerprint}`).sort().join(",")}`; }
+    case "send": { const b = w.batches.find(b => b.id === i.batchId); return `${i.batchId}|${(b?.tasks ?? []).map(t => `${t.key}:${t.fingerprint}`).sort().join(",")}`; }
+    case "decision": { const o = w.obligations.find(o => o.id === i.obligationId); return `${i.obligationId}|${o?.revision ?? ""}|${i.detail}`; }
     // An outside ask is keyed by when it was asked too: Remove hides that ask, and a re-ask (new askedAt) comes back.
     case "question": { const q = isOutsideId(i.questionId) ? outsideQuestions(w).find(q => q.id === i.questionId) : undefined; return q ? `${i.questionId}|${q.askedAt}` : i.questionId; }
     case "stuck": return `${i.key}|${i.detail}`;
-    // An alert comes back when the plugin says something new about it (its title or how urgent it is).
-    case "alert": return `${i.key}|${i.title}|${i.severity}`;
     case "answer": { const a = (w.questions ?? []).find(q => q.id === i.questionId)?.answer; return `${i.questionId}|${a?.delivery.state ?? ""}|${a?.at ?? ""}|${a?.choice ?? ""}|${a?.words ?? ""}`; }
     case "check": return `${i.actionId}|${i.detail}`;
     case "message": { const m = (w.undelivered ?? []).find(m => m.id === i.itemId); return `${i.itemId}|${m?.state ?? ""}`; }
     case "merge": case "reviewers": return `${i.prKey}|${w.prs.find(p => p.key === i.prKey)?.snapshot?.head ?? ""}`;
-    // A group is dismissed member by member (its x removes each), so its print is theirs.
-    case "group": return i.members.map(m => dismissPrint(m, w)).join("\u0000");
   }
 }
 /** The developer dismissed this item and it hasn't changed since (dismissPrint). */
@@ -395,31 +307,9 @@ export const allNeeds = (w: Workspace, now = Date.now()): NeedItem[] => [...allN
 /** What needs the developer, most urgent first, without what they dismissed. Answered once per store snapshot and clock reading (perSnapshot); each caller gets its own array. */
 const needsYouOnce = perSnapshot((w: Workspace, now: number) => {
   const all = allNeedsOnce(w, now);
-  // alike-asks-are-one-row: alike items fold into one row, and items waiting on others leave the list (waitingOnOthers).
-  return groupNeeds(liveNeeds(w, all));
+  return w.dismissed?.length ? all.filter(i => !isDismissedNeed(w, i.key, dismissPrint(i, w))) : all;
 });
-const liveNeeds = (w: Workspace, all: readonly NeedItem[]) => w.dismissed?.length ? all.filter(i => !isDismissedNeed(w, i.key, dismissPrint(i, w))) : [...all];
-/**
- * Every live item one by one: not dismissed, not grouped, waiting-on-others included. For checks about single items
- * (the status invariants); surfaces and counts read `needsYou`.
- */
-export const liveNeedItems = (w: Workspace, now = Date.now()): NeedItem[] => liveNeeds(w, allNeedsOnce(w, now));
-/** `needsYou` before grouping: what a surface holds in place (a clicked row) before it groups (groupNeeds). */
-export const ungroupedNeeds = (w: Workspace, now = Date.now()): NeedItem[] => liveNeedItems(w, now).filter(i => !waitsOnOthers(i));
-/** What waits on someone else (a reviewer, another person): the quiet "N waiting on others" line, never counted. */
-export const waitingOnOthers = (w: Workspace, now = Date.now()): NeedItem[] => waitingItems(liveNeeds(w, allNeedsOnce(w, now)));
 export const needsYou = (w: Workspace, now = Date.now()): NeedItem[] => [...needsYouOnce(w, now)];
-/**
- * The send that waits on the developer and can go now (invariant 317, a-send-that-waits-on-you-has-its-send): the one
- * decision every surface reads to offer its Send (Home's and the sidebar view's row chip, the new view's index chip and
- * page, NeedsYouList). A blocked send names its blocker instead, so no surface offers a Send the server refuses.
- */
-export const sendAsk = (items: readonly NeedItem[]): Extract<NeedItem, { kind: "send" }> | null =>
-  items.find((i): i is Extract<NeedItem, { kind: "send" }> => i.kind === "send" && !i.blocker) ?? null;
-/** A workspace's live alerts (shared/alerts.ts), critical first, then the oldest. */
-export const liveAlerts = (w: Pick<Workspace, "alerts">, now: number): Alert[] => (w.alerts ?? []).filter(a => alertLive(a, now)).sort(alertOrder);
-const alertItem = (a: Alert): NeedItem => ({ kind: "alert", key: alertNeedKey(a), source: a.source, alertKey: a.key, severity: a.severity, label: a.action?.label ?? null,
-  failed: a.failed ? `Didn't work: ${a.failed.text}` : null, agentId: a.agentId, title: a.title, detail: a.detail ?? "" });
 function computeAllNeeds(w: Workspace, now: number): NeedItem[] {
   if (!w.enable_tracking || w.archived) return [];
   const items: NeedItem[] = [];
@@ -431,10 +321,7 @@ function computeAllNeeds(w: Workspace, now: number): NeedItem[] {
   const linkFor = (key: string) => { const pr = w.prs.find(p => p.key === key); return pr ? { pr: prLink(pr) } : {}; };
   // A question that stopped the agent outranks everything: nothing moves until it's answered.
   const open = questions.filter(questionOpen);
-  for (const q of open.filter(q => questionState(q) === "stopped")) items.push({ kind: "question", key: `question:${q.id}`, questionId: q.id, title: q.title, detail: q.question, state: "stopped", big: q.big });
-  // Another plugin's urgent item comes next: the machine or a guard needs a person before work can move.
-  const alerts = liveAlerts(w, now);
-  for (const a of alerts.filter(a => a.severity === "critical")) items.push(alertItem(a));
+  for (const q of open.filter(q => questionState(q) === "stopped")) items.push({ kind: "question", key: `question:${q.id}`, questionId: q.id, title: `${q.id} · ${q.title}`, detail: q.question, state: "stopped", big: q.big });
   if (w.hold) items.push({ kind: "hold", key: "hold", title: "Follow-up is paused", detail: w.hold });
   // A batch whose review changed, went away or was sent again (Batch.movedOn) isn't stuck: it never shows as failing.
   for (const b of w.batches.filter(b => !recoveryBatch(b) && stuckBatch(b) && !(w.completion && completionCheck(b)))) {
@@ -448,7 +335,7 @@ function computeAllNeeds(w: Workspace, now: number): NeedItem[] {
   for (const h of (w.heldTasks ?? []).filter(h => h.held === "person")) {
     const why = [...w.batches].reverse().find(b => b.humanOnly && b.state === "completed" && b.tasks.some(t => t.key === h.task.key))?.result;
     const pr = w.prs.find(p => p.key === h.task.target);
-    items.push({ kind: "person", key: `person:${h.task.key}`, taskKey: h.task.key, prKey: pr?.key ?? null, review: h.task.kind === "review", part: false, title: personTitle(h.task, pr ? prRef(pr.key) : undefined), ...linkFor(h.task.target),
+    items.push({ kind: "person", key: `person:${h.task.key}`, taskKey: h.task.key, prKey: pr?.key ?? null, review: h.task.kind === "review", part: false, title: personTitle(h.task, pr?.number), ...linkFor(h.task.target),
       detail: why || `${capitalize(agentName(w))} says nothing is left for an agent here.` });
   }
   // a-person-part-is-a-person-item: the part of a task the agent said only a person can move, while its PR is open and
@@ -459,10 +346,10 @@ function computeAllNeeds(w: Workspace, now: number): NeedItem[] {
     const part = personPart(w, t.key);
     const pr = part ? w.prs.find(p => p.key === t.target) : undefined;
     if (!part || (pr && pr.snapshot?.state && pr.snapshot.state !== "OPEN") || (w.heldTasks ?? []).some(h => h.held === "person" && h.task.key === t.key)) continue;
-    items.push({ kind: "person", key: `person:${t.key}`, taskKey: t.key, prKey: pr?.key ?? null, review: t.kind === "review", part: true, title: partTitle(t, pr ? prRef(pr.key) : undefined), ...linkFor(t.target), detail: part.text });
+    items.push({ kind: "person", key: `person:${t.key}`, taskKey: t.key, prKey: pr?.key ?? null, review: t.kind === "review", part: true, title: partTitle(t, pr?.number), ...linkFor(t.target), detail: part.text });
   }
   for (const a of w.prActions.filter(a => a.state === "uncertain")) {
-    const numbers = a.prs.map(key => `${prRef(key)}`).join(", ");
+    const numbers = a.prs.map(key => `#${key.split("#")[1]}`).join(", ");
     items.push({ kind: "check", key: `check:${a.id}`, actionId: a.id, ...(a.prs.length === 1 ? linkFor(a.prs[0]) : {}), title: `Check the ${a.kind === "merge" ? "merge" : a.kind === "request_reviewers" ? "reviewer request" : "merge-when-ready change"} on ${numbers}`, detail: a.result });
   }
   // The queue's rare loud case (a-message-is-saved-before-sent-and-arrives-once): the agent's conversation is gone, so
@@ -474,29 +361,33 @@ function computeAllNeeds(w: Workspace, now: number): NeedItem[] {
   for (const m of w.undelivered ?? [])
     items.push({ kind: "message", key: `message:${m.id}`, itemId: m.id, title: `A message to ${m.agentTitle?.trim() || "an agent"} didn't go out`,
       detail: m.state === "failed" ? deliveryStatus({ state: "failed", reason: m.reason }).detail : `${m.reason ? `${sentence(m.reason)} ` : ""}Follow-up keeps retrying; Retry tries now, Cancel drops it.` });
+  // Copied or put in the agent's chat: the developer's to send, so it stays here until it is
+  // (an-answer-leaves-needs-you-only-when-delivered, shared/questions.ts awaitingSend).
+  for (const q of questions.filter(awaitingSend)) {
+    const inChat = q.answer!.delivery.state === "in-chat";
+    items.push({ kind: "answer", key: `answer:${q.id}`, questionId: q.id, waiting: inChat ? "in-chat" : "copied", title: `Your ${q.id} answer isn't sent yet`,
+      detail: inChat ? "It's in the agent's chat. Send it there, or from here." : "You copied it. Paste it into the agent's chat, or send it from here." });
+  }
   // An answer delivered to the agent that its owner's file still shows open after the agent's next turn: back once for
   // that delivery, with Send again (server/outside-answers.ts comebacks).
   for (const q of outside.filter(q => q.outside.comeback && q.answer?.delivery.state === "sent" && !q.outside.answeredThere))
     items.push({ kind: "answer", key: `answer:${q.id}`, questionId: q.id, title: `Your ${q.id} answer was sent; ${q.outside.plugin} still shows it open`, detail: "Send it again, or check the agent's chat." });
-  for (const q of open.filter(q => questionState(q) !== "stopped")) items.push({ kind: "question", key: `question:${q.id}`, questionId: q.id, title: q.title, detail: q.question, state: questionState(q), big: q.big });
+  for (const q of open.filter(q => questionState(q) !== "stopped")) items.push({ kind: "question", key: `question:${q.id}`, questionId: q.id, title: `${q.id} · ${q.title}`, detail: q.question, state: questionState(q), big: q.big });
   // The open run's stuck items (blocked, or set stuck by the agent; overdue stays off Needs you).
   if (runOpen(w.outsideRun)) for (const st of w.outsideRun.stuck)
     items.push({ kind: "stuck", key: `stuck:${st.id}`, plugin: w.outsideRun.plugin, title: st.ticket ? `Stuck · ${st.ticket}` : "Stuck", detail: `From ${w.outsideRun.plugin} · ${st.text}` });
-  for (const a of alerts.filter(a => a.severity !== "critical")) items.push(alertItem(a));
-  // A blocked task asks through its card (the question above), or the question that covers it (one-decision-one-card).
-  // There is no second, unanswerable kind of row for it: the worker's store makes the card on every commit and load
-  // (a-task-ask-is-always-answerable, server/questions.ts settleTaskAsks).
+  // A blocked task is a question once the server mirrors it, or the question that covers it (one-decision-one-card);
+  // until then it still shows as a decision.
+  for (const o of followUpObligations(w).filter(o => blockedOnDeveloper(o) && !o.coveredBy && !questions.some(q => q.taskId === o.id && q.taskRevision !== null)))
+    items.push({ kind: "decision", key: `decision:${o.id}`, obligationId: o.id, title: o.title, detail: o.ask! });
   // Repairs Auto won't send (an agent the developer hasn't messaged within the active window) wait on you just like hand-sent ones (shared/status.ts).
   const view = batchView(w, now);
   const idleWait = (b: Batch) => view?.batch.id === b.id && view.phase === "queued" && view.waitingOn === "you" && !w.hold && !w.goneAgent && !w.dormant;
   for (const b of pendingSends(w).filter(b => completionCheck(b) ? !w.completion : !w.enable_auto_sends || idleWait(b))) {
     items.push(completionCheck(b)
-      ? { kind: "finish", key: `send:${b.id}`, batchId: b.id, blocker: sendBlocker(w, b), title: FINISH_LINE, detail: mainClosed(w) ? MAIN_CLOSED_FINISH : null }
+      ? { kind: "send", key: `send:${b.id}`, batchId: b.id, tasks: b.tasks.map(t => t.title), what: sendItems(b.tasks), blocker: sendBlocker(w, b), title: FINISH_LINE, finish: true }
       : { kind: "send", key: `send:${b.id}`, batchId: b.id, tasks: b.tasks.map(t => t.title), what: sendItems(b.tasks), blocker: sendBlocker(w, b),
-      ...(mainClosed(w) ? { detail: MAIN_CLOSED_SEND } : {}),
-      prKeys: [...new Set(b.tasks.flatMap(t => t.target.includes("#") ? [t.target] : []))],
       // Say it once: the tasks are rows in Tasks; the send item says only why it waits on you, and its button how many.
-      ...(w.enable_auto_sends && w.sendWait !== "stale" && w.sendWait !== "unloaded" && backlogOnly(w, b) ? { backlog: true as const } : {}),
       title: w.enable_auto_sends ? capitalize(w.sendWait !== "stale" && w.sendWait !== "unloaded" && backlogOnly(w, b) ? BASELINE_REASON : STALE_REASON) : autoOffLine(b.tasks) });
   }
   const blocking = (pr: Pr) => w.prActions.some(a => prActionBlocks(a, [pr.key]));
@@ -514,10 +405,10 @@ function computeAllNeeds(w: Workspace, now: number): NeedItem[] {
     // flight, never the developer's merge or review. Invariant a-no-review-repo-never-asks-for-review-or-merge. A PR in
     // a repository the developer can't merge in waits on its maintainers (a-pr-you-cant-merge-never-asks-you).
     if (!developerMerges(pr)) continue;
-    if (canMerge(pr) && stackReady(pr)) items.push({ kind: "merge", key: `merge:${pr.key}`, prKey: pr.key, number: pr.number, pr: prLink(pr), title: forgeMerges(pr.snapshot) && pr.snapshot!.reviewDecision !== "APPROVED" ? `${refOf(pr.repo, pr.number)} is ready to merge` : `${refOf(pr.repo, pr.number)} is approved`, detail: pr.snapshot!.title });
+    if (canMerge(pr) && stackReady(pr)) items.push({ kind: "merge", key: `merge:${pr.key}`, prKey: pr.key, number: pr.number, pr: prLink(pr), title: isGithubFlow(pr.snapshot) && pr.snapshot!.reviewDecision !== "APPROVED" ? `#${pr.number} is ready to merge` : `#${pr.number} is approved`, detail: pr.snapshot!.title });
     // One ask per PR (one-reviewers-ask-per-pr): it names whom Follow-up suggests, so Follow-up's own reviewers brief
     // folds into it (shared/needs-block.ts) instead of drawing a second ask for the same PR.
-    else if (asksForReviewers(pr, w)) { const suggested = suggestedReviewers(pr.repo, pr.snapshot!.reviewers?.author); items.push({ kind: "reviewers", key: `reviewers:${pr.key}`, prKey: pr.key, number: pr.number, pr: prLink(pr), suggested, title: reviewersAsk(refOf(pr.repo, pr.number), suggested, `${refOf(pr.repo, pr.number)} has no reviewers`), detail: pr.snapshot!.title }); }
+    else if (asksForReviewers(pr, w)) { const suggested = suggestedReviewers(pr.repo, pr.snapshot!.reviewers?.author); items.push({ kind: "reviewers", key: `reviewers:${pr.key}`, prKey: pr.key, number: pr.number, pr: prLink(pr), suggested, title: reviewersAsk(pr.number, suggested, `#${pr.number} has no reviewers`), detail: pr.snapshot!.title }); }
   }
   // One Merge per stack: the topmost ready PR's Merge names and merges the PRs under it ("Merge 3 PRs"), so a ready PR
   // under it isn't a second ask for the same decision. Merging only a lower one stays in its PR sheet.
@@ -536,7 +427,7 @@ function computeAllNeeds(w: Workspace, now: number): NeedItem[] {
 /** Why a downstack PR holds a merge, in a few words, in the rows' words ("checks failed"). */
 function holdReason(p: Pr): string {
   const s = p.snapshot;
-  if (!s?.complete || realPrError(p.error)) return "status unknown";
+  if (!s?.complete || p.error) return "status unknown";
   if (s.conflict) return "conflicts";
   if (s.failedChecks?.length) return "checks failed";
   if (checksState(s) === "running") return "checks running";
@@ -544,7 +435,7 @@ function holdReason(p: Pr): string {
   if (s.draft) return "a draft";
   if (s.threads?.length) return "open threads";
   if (s.reviewDecision !== "APPROVED") return "not approved yet";
-  return forgeMerges(s) ? `${forgeName(s)} can't merge it yet` : "Graphite can't merge it yet";
+  return isGithubFlow(s) ? "GitHub can't merge it yet" : "Graphite can't merge it yet";
 }
 /**
  * Approved PRs that Merge isn't offered on because a PR under them can't merge yet (a-click-on-merge-merges: a Merge
@@ -562,24 +453,22 @@ export function heldMerges(w: Workspace, now = Date.now()): { pr: Pr; by: Pr; li
   for (const pr of stackOrder(w.prs)) {
     if (!developerMerges(pr) || !canMerge(pr)) continue;
     const by = holding(pr.key);
-    if (by && by !== "unreadable") out.push({ pr, by, line: `${refOf(pr.repo, pr.number)} ${forgeMerges(pr.snapshot) && pr.snapshot!.reviewDecision !== "APPROVED" ? "is ready" : "approved"} · waits on ${refOf(by.repo, by.number)} (${holdReason(by)})` });
+    if (by && by !== "unreadable") out.push({ pr, by, line: `#${pr.number} ${isGithubFlow(pr.snapshot) && pr.snapshot!.reviewDecision !== "APPROVED" ? "is ready" : "approved"} · waits on #${by.number} (${holdReason(by)})` });
   }
   return out;
 }
 
-/** `landed`: on the PR count part only, how many of its PRs merged or closed (a header leaves out a count of 0). */
-export type HeadlinePart = { text: string; tone?: "warning" | "danger" | "success"; landed?: number };
+export type HeadlinePart = { text: string; tone?: "warning" | "danger" | "success" };
 /**
  * Where a set of PRs stands, merged and closed both counted as done (`closed-prs-are-settled`): "2 of 6 PRs merged,
  * 1 closed", "All 3 PRs closed", "4 PRs merged, 2 closed". `noun` false drops "PRs" for a stack row ("2 of 6 merged").
- * `short`: the short noun (shared/forge.ts `changeNoun(...).short`): "MR" when every PR counted is on GitLab.
  */
-export function prCountText({ merged, closed, total }: { merged: number; closed: number; total: number }, noun = true, short = "PR"): string {
-  const prs = (n: number) => noun ? plural(n, short) : `${n}`;
+export function prCountText({ merged, closed, total }: { merged: number; closed: number; total: number }, noun = true): string {
+  const prs = (n: number) => noun ? plural(n, "PR") : `${n}`;
   if (merged + closed < total) return `${merged} of ${prs(total)} merged${closed ? `, ${closed} closed` : ""}`;
   if (!closed || !merged) {
     const word = closed ? "closed" : "merged";
-    return total === 1 ? (noun ? `${short} ${word}` : `1 ${word}`) : `All ${prs(total)} ${word}`;
+    return total === 1 ? (noun ? `PR ${word}` : `1 ${word}`) : `All ${prs(total)} ${word}`;
   }
   return `${prs(merged)} merged, ${closed} closed`;
 }
@@ -598,25 +487,23 @@ export function doneFoldWords(merged: number, closed: number): { show: string; h
  * section and its overview say one number, `one-needs-you-count`); a count also shows beside Done then.
  */
 export function headline(w: Workspace, now = Date.now(), needs?: number): HeadlinePart[] {
-  const bar = stackBar(w, now);
+  const bar = stackBar(w);
   const parts: HeadlinePart[] = [];
   const state = summary(w, now);
   const needPart = (n: number): HeadlinePart[] => n ? [{ text: `${n} need${n === 1 ? "s" : ""} you`, tone: "warning" }] : [];
-  const short = changeNoun(w.prs.map(p => p.repo)).short;
   if (state.status === "done") {
     const unconfirmed = w.completion?.unconfirmed ?? [];
     const closed = w.prs.filter(p => p.snapshot?.state === "CLOSED").length, shipped = w.prs.length - closed;
-    const done = (verb: string) => `Done · ${shipped || !closed ? `${plural(shipped, short)} ${verb}${closed ? `, ${closed} closed` : ""}` : `${plural(closed, short)} closed`}`;
+    const done = (verb: string) => `Done · ${shipped || !closed ? `${plural(shipped, "PR")} ${verb}${closed ? `, ${closed} closed` : ""}` : `${plural(closed, "PR")} closed`}`;
     return unconfirmed.length ? [{ text: done("merged"), tone: "success" }, { text: `deploy unconfirmed for ${unconfirmedRefs(unconfirmed)}`, tone: "warning" }, ...needPart(needs ?? 0)]
       : [{ text: done("shipped"), tone: "success" }, ...needPart(needs ?? 0)];
   }
-  parts.push(bar.total ? { text: prCountText(bar, true, short), landed: bar.merged + bar.closed } : { text: "No PRs registered yet" });
+  parts.push({ text: bar.total ? prCountText(bar) : "No PRs registered yet" });
   parts.push(...needPart(needs ?? needsYou(w, now).length));
   // A PR whose only open condition waits on a person (a-human-only-outcome-is-a-human-item) isn't the agent's to fix.
   const personOnly = (p: Pr) => !p.snapshot?.conflict && !p.snapshot?.failedChecks?.length && !!w.heldTasks?.some(h => h.held === "person" && h.task.target === p.key);
-  const repair = w.prs.filter(p => needsRepair(p) && !personOnly(p));
-  // Red only when one of them is in nobody's hands (shared/overview-waits.ts fixHandled, invariant 295).
-  if (repair.length) parts.push({ text: `${repair.length} to fix`, ...(repair.some(p => !fixHandled(p, w, now)) ? { tone: "danger" as const } : {}) });
+  const repair = w.prs.filter(p => needsRepair(p) && !personOnly(p)).length;
+  if (repair) parts.push({ text: `${repair} to fix`, tone: "danger" });
   return parts;
 }
 
@@ -677,20 +564,9 @@ export function liveLine(w: Workspace, now = Date.now()): { icon: LiveIcon; text
   // The worst open PR first (a-pr-summary-says-the-worst): failing checks before running ones, never the reverse.
   const failing = w.prs.filter(p => p.snapshot?.state === "OPEN" && p.snapshot.failedChecks?.length);
   // Red, in the rows' words ("Checks failed"): a failed check is a repair, not something waiting on the developer.
-  if (failing.length) return { icon: "failing", text: failing.length === 1 ? `Checks failed on ${refOf(failing[0]!.repo, failing[0]!.number)}` : `Checks failed on ${failing.length} ${changeNoun(failing.map(p => p.repo)).shorts}`, since: null };
+  if (failing.length) return { icon: "failing", text: failing.length === 1 ? `Checks failed on #${failing[0]!.number}` : `Checks failed on ${failing.length} PRs`, since: null };
   if (w.prs.some(p => p.snapshot?.state === "OPEN" && checksState(p.snapshot) === "running")) return { icon: "waiting", text: "Checks are running", since: null };
   const open = w.prs.filter(p => p.snapshot?.state === "OPEN");
-  // Every open PR is a draft: it is not waiting on review or merges yet.
-  if (open.length && open.every(p => p.snapshot?.draft)) {
-    if (open.length === 1) {
-      const p = open[0]!;
-      const checks = checksState(p.snapshot!);
-      const detail = checks === "passed" ? "checks passed" : null;
-      const ref = refOf(p.repo, p.number);
-      return { icon: "waiting", text: detail ? `${ref} is a draft · ${detail}` : `${ref} is a draft`, since: null };
-    }
-    return { icon: "waiting", text: `${open.length} draft ${changeNoun(open.map(p => p.repo)).shorts}`, since: null };
-  }
   // Every open PR is one only its repository's maintainers can merge: say who it waits on (a-pr-you-cant-merge-never-asks-you).
   if (open.length && open.every(p => whoMerges(p) === "maintainers")) return { icon: "waiting", text: maintainersWait(open.map(p => p.repo)), since: null };
   if (open.length) return { icon: "waiting", text: "Waiting on review and merges", since: null };
@@ -703,7 +579,7 @@ export function liveLine(w: Workspace, now = Date.now()): { icon: LiveIcon; text
  */
 export function titleSaysTrigger(title: string, trigger: string): boolean {
   const t = title.toLowerCase(); const l = trigger.toLowerCase();
-  if (refsIn(l).some(r => hasRef(t, r.ref))) return true;
+  if ((l.match(/#\d+/g) ?? []).some(ref => new RegExp(`${ref}(?!\\d)`).test(t))) return true;
   return (/\bdeploys?\b/.test(l) && /\bdeploy/.test(t)) || (/\bmerges?\b/.test(l) && /\bmerg/.test(t));
 }
 
@@ -741,5 +617,5 @@ export function shortRefs(text: string, w: Pick<Workspace, "prs">): string {
   const repos = new Set(w.prs.map(p => p.repo));
   if (repos.size !== 1) return text;
   const [repo] = repos;
-  return dropRepoFromRefs(text, repo);
+  return text.split(`${repo}#`).join("#");
 }

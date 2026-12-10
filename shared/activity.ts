@@ -4,15 +4,12 @@ import { newestId } from "./sort";
 import type { ListWorkspace as Workspace } from "./list";
 import { followUpObligations, recoveryBatch } from "./follow-up";
 import { shortRefs } from "./attention";
-import { forgeMerges, prRefs } from "./pr-actions";
+import { isGithubFlow, prRefs } from "./pr-actions";
 import { answerLabel, answerStatus, closedLine } from "./questions";
 import { runActivity } from "./outside-run";
-import { numberOfKey, refOf, prRef } from "./forge";
 
 export type ActivityTone = "merged" | "success" | "warning" | "danger" | "muted";
-export type Activity = { key: string; at: string; icon: string; tone: ActivityTone; text: string; detail: string | null; took: string | null;
-  /** A question's number: its row's text is the title, and the number is drawn muted after it (QuestionTitle, invariant 274). */
-  number?: string };
+export type Activity = { key: string; at: string; icon: string; tone: ActivityTone; text: string; detail: string | null; took: string | null };
 
 const plural = (n: number, one: string) => `${n} ${one}${n === 1 ? "" : "s"}`;
 /** "12m", "1h 05m", "3d": how long something took, for the activity log. */
@@ -59,36 +56,34 @@ export function activity(w: Workspace): Activity[] {
     else if (b.settledAt && ["blocked", "cancelled"].includes(b.state)) rows.push({ key: `stopped:${b.id}`, at: b.settledAt, icon: "OctagonAlert", tone: b.state === "blocked" ? "danger" : "muted", text: b.state === "blocked" ? `${n} didn't finish` : `${n} cancelled`, detail: b.result || null, took: duration(b.sentAt, b.settledAt) });
   }
   for (const p of w.prs) if (p.snapshot?.state === "MERGED" && p.snapshot.mergedAt)
-    rows.push({ key: `merged:${p.key}`, at: p.snapshot.mergedAt, icon: "GitMerge", tone: "merged", text: `${refOf(p.repo, p.number)} merged`, detail: p.snapshot.title, took: null });
+    rows.push({ key: `merged:${p.key}`, at: p.snapshot.mergedAt, icon: "GitMerge", tone: "merged", text: `#${p.number} merged`, detail: p.snapshot.title, took: null });
   for (const a of w.prActions) {
     // Say a merge once: when every PR it merged has its own "#N merged" row, the action's "Merged …" row would repeat it.
     if (a.kind === "merge" && a.merge === "merged" && a.prs.every(key => { const s = w.prs.find(p => p.key === key)?.snapshot; return s?.state === "MERGED" && !!s.mergedAt; })) continue;
-    const numbers = prRefs(a.prs.map(prRef));
-    const toggle = forgeMerges(w.prs.find(p => p.key === a.prs[0])?.snapshot) ? "Auto-merge" : "Merge when ready";
+    const numbers = prRefs(a.prs.map(key => key.split("#")[1]));
+    const toggle = isGithubFlow(w.prs.find(p => p.key === a.prs[0])?.snapshot) ? "Auto-merge" : "Merge when ready";
     // The same outcome the button and toast said (mergeWords): Merged only when GitHub merged.
     const what = a.kind === "merge" ? a.merge === "merged" ? `Merged ${numbers}` : a.merge === "queued" ? `Queued ${numbers.split(", ")[0]} to merge` : `Merge requested for ${numbers}` : a.kind === "request_reviewers" ? `Reviewers requested on ${numbers}` : a.kind === "enable_mwr" ? `${toggle} on for ${numbers}` : `${toggle} off for ${numbers}`;
     rows.push({ key: `action:${a.id}`, at: a.createdAt, icon: a.kind === "request_reviewers" ? "UserPlus" : "GitMerge", tone: a.state === "failed" ? "danger" : a.state === "uncertain" ? "warning" : "muted", text: what, detail: a.state === "submitted" ? null : a.result || null, took: null });
   }
   for (const q of w.questions ?? []) {
-    // An action card ("tell me when you've done it") never shows a question id, so its rows don't either. A question's
-    // row reads its title; its number rides beside it, drawn muted after the title (invariant 274).
-    const ref = q.need === "action" ? `Action · ${q.title}` : q.title;
-    const number = q.need === "action" ? {} : { number: q.id };
-    rows.push({ key: `asked:${q.id}`, at: q.askedAt, icon: q.need === "action" ? "Hand" : "MessageCircleQuestion", tone: "warning", text: ref, ...number, detail: q.need === "action" ? "Requested" : "Asked", took: null });
+    // An action card ("tell me when you've done it") never shows a question id, so its rows don't either.
+    const ref = q.need === "action" ? `Action · ${q.title}` : `${q.id} · ${q.title}`;
+    rows.push({ key: `asked:${q.id}`, at: q.askedAt, icon: q.need === "action" ? "Hand" : "MessageCircleQuestion", tone: "warning", text: ref, detail: q.need === "action" ? "Requested" : "Asked", took: null });
     if (q.answer) {
-      // "Answered" only once it reached the agent; until then the shared state ("Sending", "Failed"…), answerStatus.
+      // "Answered" only once it reached the agent; until then the shared state ("Copied · not sent yet"…), answerStatus.
       const s = answerStatus(q)!;
       // an-answer-in-flight-reads-as-a-state (2026-11-29): until it reached the agent, the row is "<state> · <answer>":
       // the state as a word (no "Sending…:" ellipsis and colon) and no "took", since nothing is done yet.
       const label = answerLabel(q, q.answer.choice, q.answer.words);
       const detail = s.delivered ? `${q.answer.by === "agent" ? "Answered in chat" : "Answered"}: ${label}` : `${s.label.replace(/…$/, "")} · ${label}`;
-      rows.push({ key: `answered:${q.id}`, at: q.answer.at, icon: "MessageCircleReply", tone: s.delivered ? "success" : "muted", text: ref, ...number, detail, took: s.delivered ? duration(q.askedAt, q.answer.at) : null });
+      rows.push({ key: `answered:${q.id}`, at: q.answer.at, icon: "MessageCircleReply", tone: s.delivered ? "success" : "muted", text: ref, detail, took: s.delivered ? duration(q.askedAt, q.answer.at) : null });
     }
-    if (q.closed) rows.push({ key: `withdrawn:${q.id}`, at: q.closed.at, icon: "MessageCircleOff", tone: "muted", text: ref, ...number, detail: closedLine(q), took: null });
+    if (q.closed) rows.push({ key: `withdrawn:${q.id}`, at: q.closed.at, icon: "MessageCircleOff", tone: "muted", text: ref, detail: closedLine(q), took: null });
   }
   // Finished tasks live here, not in Tasks (the Tasks card's footer points here): when, and the agent's evidence.
   for (const o of followUpObligations(w)) if (finishedTask(o) && o.finishedAt)
-    rows.push({ key: `task:${o.id}`, at: o.finishedAt, icon: o.status === "done" ? "ListChecks" : "CircleSlash", tone: o.status === "done" ? "success" : "muted", text: `${o.status === "done" ? "Task done" : o.waivedBy ? "Not needed" : "Task waived"} · ${o.title}`, detail: o.evidence?.trim() || null, took: null });
+    rows.push({ key: `task:${o.id}`, at: o.finishedAt, icon: o.status === "done" ? "ListChecks" : "CircleSlash", tone: o.status === "done" ? "success" : "muted", text: `${o.status === "done" ? "Task done" : "Task waived"} · ${o.title}`, detail: o.evidence?.trim() || null, took: null });
   // Another plugin's run: when it started and finished, in its owner's name (shared/outside-run.ts runActivity).
   rows.push(...runActivity(w.outsideRun));
   if (w.completion) rows.push({ key: "done", at: w.completion.declaredAt, icon: "CircleCheck", tone: "success", text: "Main agent declared Done", detail: null, took: null });
@@ -108,7 +103,7 @@ function sentAgain(b: { id: string; tasks: readonly { key: string }[] }, w: Pick
  * Follow-up had changed GitHub.
  */
 export function changedOnGithub(b: { tasks: readonly { target: string }[] }, w: Pick<Workspace, "prs">): string {
-  const numbers = [...new Set(b.tasks.flatMap(t => { const pr = w.prs.find(p => p.key === t.target); return pr ? [`${refOf(pr.repo, pr.number)}`] : []; }))];
+  const numbers = [...new Set(b.tasks.flatMap(t => { const pr = w.prs.find(p => p.key === t.target); return pr ? [`#${pr.number}`] : []; }))];
   if (!numbers.length) return "What was sent changed on GitHub";
   const list = numbers.length === 1 ? numbers[0] : numbers.length === 2 ? `${numbers[0]} and ${numbers[1]}` : `${numbers.slice(0, -1).join(", ")} and ${numbers.at(-1)}`;
   return `${list} changed on GitHub`;

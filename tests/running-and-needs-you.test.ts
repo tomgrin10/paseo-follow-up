@@ -7,7 +7,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
-import { buildHome, homeCounts, runningIn, runningMark } from "../shared/home";
+import { buildHome, briefPane, homeCounts, runningIn, runningMark } from "../shared/home";
 import type { InboxRow, Reason } from "../shared/inbox";
 import type { Workspace } from "../shared/model";
 import { pr, snapshot, workspace } from "./fixtures";
@@ -62,9 +62,9 @@ test("a group counts its own rows; 'N running' counts every workspace with a run
   assert.equal(counts.needs, 3);
   assert.equal(counts.running, 1);
   assert.equal(model.running, 3, "w-busy, ws:merge and solo");
-  // With nothing in Needs you, the model counts running workspaces wherever they are (a snoozed one too).
+  // With nothing in Needs you, the brief's headline counts running workspaces wherever they are (a snoozed one too).
   const calm = buildHome({ now: NOW, rows: [row("solo", { status: "running" }), flagged("snoozed", "review", 9, { status: "running", snooze: { until: at(-60), at: at(1) } })], tracked: [], paseo: [] });
-  assert.equal(calm.running, 2);
+  assert.equal(briefPane({ model: calm, rows: [], tracked: [], now: NOW }).headline, "Nothing needs you. 2 running.");
 });
 
 test("Needs you keeps its order: the running mark never moves a row", () => {
@@ -97,7 +97,7 @@ test("the new workspace view's index says both: its Needs-you count and its agen
   const { sectionSummary } = await import("../shared/view-r");
   const w = ws("busy", { mainAgentId: "ask", contributorAgentIds: ["helper"], prs: mergeReady() });
   const rows = [flagged("ask", "review", 4, { workspaceId: "busy", status: "running" }), row("helper", { workspaceId: "busy", status: "initializing" })];
-  const ctx = { rows, needs: [{ kind: "merge" }] as never, cards: [], resources: 0, permissions: 0, brief: true };
+  const ctx = { rows, needs: [{ kind: "merge" }] as never, cards: [], links: 0, permissions: 0, brief: true };
   assert.match(sectionSummary("needs", w, NOW, ctx).state ?? "", /./, "Needs you has its own line");
   assert.equal(sectionSummary("needs", w, NOW, ctx).count, 2);
   assert.match(sectionSummary("agents", w, NOW, ctx).state ?? "", /^2 working/);

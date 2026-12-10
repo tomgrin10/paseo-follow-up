@@ -6,20 +6,19 @@ import type { PluginButtonIconProps, PluginClientContext, PluginSidebarItemProps
 import { Icon, SidebarRow } from "@getpaseo/plugin/client/ui";
 import { listRpc, workspacesFeed } from "../shared/contracts";
 import { openFeed, type Feed } from "./feeds";
-import { applyEntryPatch, isArchivedEntry, sameJson, listEntry, listEntrySchema, splitReadStamps, withReadStamps, type ArchivedListWorkspace, type EntryPatch, type ListEntry, type ListWorkspace, type ReadStamps } from "../shared/list";
+import { isArchivedEntry, listEntry, listEntrySchema, splitReadStamps, withReadStamps, type ArchivedListWorkspace, type ListEntry, type ListWorkspace, type ReadStamps } from "../shared/list";
 import type { Workspace } from "../shared/model";
 import { activeNeeds, needsYou } from "../shared/attention";
 import { useSidebarViewActive } from "./inbox";
-import { useHomeCounts, type HomeSources } from "./home-data";
-import { CountBadge, useDisplayNow } from "./sidebar-rows";
-import { catchUpRowOn, followUpRowActive } from "../shared/sidebar-rows";
+import { homeCounts } from "../shared/home";
+import { useHomeModel, type HomeSources } from "./home-data";
 import { onVisible, whileVisible } from "./visibility";
 import { FOLLOW_UP_ICON, NEED_DOT, needDotBox } from "./follow-up-icon";
 import { WhatsNewGate } from "./release-notes";
 import { SetupGate } from "./setup-gate";
 import { ViewSync } from "./view-store";
 import { ToastHost } from "./toasts";
-import { newer, opened, resyncs } from "./live-copies";
+import { newer, opened } from "./live-copies";
 import { pendingAnswers, pendingKey, settlePendingAnswers, subscribePendingAnswers } from "./pending-answers";
 import { settledAnswers, withPendingAnswers } from "../shared/optimistic-answers";
 import { pendingRemovals, settleRemovals, subscribePendingRemovals } from "./pending-removals";
@@ -84,74 +83,37 @@ export function createLiveStore(client: PluginClientContext) {
   const kept = recallLastKnown("workspaces", z.array(listEntrySchema));
   if (kept) hold(new Map(kept.map(w => [w.id, w])));
   const offKeep = registerLastKnown("workspaces", () => all.size ? [...all.values()] : null);
-  /**
-   * a-change-sends-only-what-changed (invariant 253): each entry as the worker last sent it (bare, before stamps and
-   * before a newer whole read replaced it on screen) and the revision it arrived at. A patch applies to that copy only
-   * when its `from`..`to` range includes that revision; otherwise the store reads the list whole once.
-   */
-  let bases = new Map<string, { entry: ListEntry; at: number }>();
-  let resyncing = false;
-  const resync = () => {
-    if (resyncing || stopped) return;
-    resyncing = true;
-    void client.rpc(listRpc, { patch: true }).then(r => { if (!stopped) apply(r); }).catch(() => undefined).finally(() => { resyncing = false; });
-  };
-  const apply = (result: { full?: boolean; workspaces: ListEntry[]; patches?: EntryPatch[]; removed?: string[]; revision?: number; since?: number; reads?: Record<string, ReadStamps> }) => {
+  const apply = (result: { full?: boolean; workspaces: ListEntry[]; removed?: string[]; revision?: number; reads?: Record<string, ReadStamps> }) => {
       const diff = result.full === false;
       const reads = result.reads ?? {};
-      const at = result.revision ?? 0;
-      // a-delta-feed-heals-itself (invariant 290): a delta is right only on the copy it was made from. One that starts
-      // past what this store holds (an event it never got) reads the list whole; one older than what it holds (late,
-      // out of order) changes nothing. A worker that sends no `since` (older) is applied as before.
-      if (diff && result.since !== undefined) {
-        if (revision === undefined || result.since > revision) { resync(); return; }
-        if (result.revision !== undefined && result.revision < revision) return;
-      }
-      if (diff && !result.workspaces.length && !result.patches?.length && !result.removed?.length && !Object.keys(reads).length) return;
+      if (diff && !result.workspaces.length && !result.removed?.length && !Object.keys(reads).length) return;
       const next = diff ? new Map(all) : new Map<string, ListEntry>();
-      const was = bases;
-      if (!diff) { stamps = new Map(); bases = new Map(); }
+      if (!diff) stamps = new Map();
       for (const [id, s] of Object.entries(reads)) stamps.set(id, s);
-      for (const id of result.removed ?? []) { next.delete(id); stamps.delete(id); bases.delete(id); }
-      const sent: ListEntry[] = [];
-      // An entry a whole list resends unchanged keeps the revision it changed at, so an open view doesn't re-read it.
-      for (const w of result.workspaces) { const old = was.get(w.id); bases.set(w.id, { entry: w, at: !diff && old && sameJson(old.entry, w) ? old.at : at }); sent.push(w); }
-      let stale = false;
-      for (const p of result.patches ?? []) {
-        const base = bases.get(p.id);
-        if (!base || base.at < p.from || base.at >= p.to) { stale = true; continue; }
-        const parsed = listEntrySchema.safeParse(applyEntryPatch(base.entry, p));
-        if (!parsed.success) { stale = true; continue; }
-        bases.set(p.id, { entry: parsed.data, at }); sent.push(parsed.data);
-      }
-      for (const w of sent) { const filled = withReadStamps(w, stamps.get(w.id)); next.set(w.id, diff ? newer(all.get(w.id), filled) : filled); }
+      for (const id of result.removed ?? []) { next.delete(id); stamps.delete(id); }
+      for (const w of result.workspaces) { const filled = withReadStamps(w, stamps.get(w.id)); next.set(w.id, diff ? newer(all.get(w.id), filled) : filled); }
       // Stamps alone: the held entry with its new stamps (a new object only for those workspaces).
-      const ids = new Set(sent.map(w => w.id));
-      for (const id of Object.keys(reads)) { const held = next.get(id); if (held && !ids.has(id)) next.set(id, withReadStamps(held, stamps.get(id))); }
+      const sent = new Set(result.workspaces.map(w => w.id));
+      for (const id of Object.keys(reads)) { const held = next.get(id); if (held && !sent.has(id)) next.set(id, withReadStamps(held, stamps.get(id))); }
       hold(next); revision = result.revision;
-      settle(sent);
+      settle(result.workspaces);
       emit();
-      if (stale) resync();
   };
   // Paseo 0.15: poll the revision diff. 0.16: the worker pushes the same diff (follow.workspaces-feed), and nothing polls.
   const poll = async () => {
     try {
-      const result = await client.rpc(listRpc, revision === undefined ? { patch: true } : { since: revision, patch: true });
+      const result = await client.rpc(listRpc, revision === undefined ? {} : { since: revision });
       if (stopped || pushed()) return;
       apply(result);
     } catch { /* Keep the last answer through restarts and disconnects. */ }
     finally { if (!stopped && !pushed()) { if (timer) clearTimeout(timer); timer = whileVisible(POLL_MS, () => void poll()); } }
   };
   // The feed went down (the worker restarted): read now and poll until it is back.
-  feed = openFeed(client, workspacesFeed, { patch: true }, { event: event => { if (!stopped) apply(event); }, down: () => { if (timer) clearTimeout(timer); void poll(); }, up: () => { if (timer) clearTimeout(timer); timer = null; } });
+  feed = openFeed(client, workspacesFeed, {}, { event: event => { if (!stopped) apply(event); }, down: () => { if (timer) clearTimeout(timer); void poll(); }, up: () => { if (timer) clearTimeout(timer); timer = null; } });
   // The store keeps list forms only: a read's full workspace is projected (shared/list.ts listEntry) before it's held.
-  // A read names the list revision it was answered at (a-delta-feed-heals-itself): one older than the list copy never
-  // replaces it, whatever its updatedAt says (an alert moves none). An older worker names none: updatedAt decides.
-  const accept = (w: Workspace, readRevision?: number) => {
+  const accept = (w: Workspace) => {
     const held = all.get(w.id);
     if (!held || Date.parse(w.updatedAt) < Date.parse(held.updatedAt)) return;
-    const base = bases.get(w.id);
-    if (readRevision !== undefined && base && base.at > readRevision) return;
     const entry = listEntry(w);
     // A whole read carries fresh stamps: keep them for the entries the feed sends bare after it.
     const read = splitReadStamps(entry).stamps; if (read) stamps.set(w.id, read);
@@ -160,7 +122,6 @@ export function createLiveStore(client: PluginClientContext) {
     emit();
   };
   opened.add(accept);
-  resyncs.add(resync);
   const offVisible = onVisible(() => { if (pushed()) return; if (timer) clearTimeout(timer); void poll(); });
   if (!feed) void poll();
   return {
@@ -175,11 +136,7 @@ export function createLiveStore(client: PluginClientContext) {
     nudge: () => { if (nudged || stopped || pushed()) return; nudged = setTimeout(() => { nudged = null; if (timer) clearTimeout(timer); void poll(); }, 1_500); },
     /** A fresh read of one workspace this store follows; kept only if newer (acceptWorkspace). */
     accept,
-    /** The list revision this store's copy of a workspace changed at: an open view's read older than it is behind. */
-    revisionOf: (id: string): number | undefined => bases.get(id)?.at,
-    /** Read the list whole once (an action found its row already gone). */
-    resync,
-    stop() { stopped = true; offKeep(); offPending(); offRemovals(); shown = new Map(); opened.delete(accept); resyncs.delete(resync); feed?.stop(); offVisible(); if (timer) clearTimeout(timer); if (nudged) clearTimeout(nudged); listeners.clear(); },
+    stop() { stopped = true; offKeep(); offPending(); offRemovals(); shown = new Map(); opened.delete(accept); feed?.stop(); offVisible(); if (timer) clearTimeout(timer); if (nudged) clearTimeout(nudged); listeners.clear(); },
   };
 }
 export type LiveStore = ReturnType<typeof createLiveStore>;
@@ -210,14 +167,15 @@ export function headerIcon(store: LiveStore) {
  */
 export function sidebarItem(sources: HomeSources, screenId: string, links: { openSettings?: (category?: string) => void } = {}) {
   return function FollowSidebarItem({ currentScreen, openScreen, theme, layout }: PluginSidebarItemProps) {
-    // The same count as Home's status strip, group header and brief line (useHomeCounts, invariant 249).
-    const count = useHomeCounts(sources).needs;
+    // The same counts as Home's status strip and the brief headline.
+    const count = homeCounts(useHomeModel(sources)).needs;
     const inSidebarView = useSidebarViewActive();
-    const display = useDisplayNow();
-    // The count shows once (invariant 333): on Catch up while its row is on.
-    const shown = count > 0 && !inSidebarView && !catchUpRowOn(display);
+    const c = theme.colors;
+    const shown = count > 0 && !inSidebarView;
     // What's new and setup's popup mount here too (the sidebar is always there), so they show even if you live in agent chats.
-    return <><ViewSync /><WhatsNewGate surface="sidebar" theme={theme} compact={layout.compact} /><SetupGate surface="sidebar" theme={theme} compact={layout.compact} deps={{ openSettings: links.openSettings, openHome: () => openScreen({ screenId }) }} /><ToastHost theme={theme} compact={layout.compact} /><SidebarRow icon={FOLLOW_UP_ICON} active={followUpRowActive(currentScreen, screenId, catchUpRowOn(display))} onPress={() => openScreen({ screenId, params: { section: "needs" } })}
-      trailing={shown ? <CountBadge theme={theme} count={count} label={`${count} need${count === 1 ? "s" : ""} you`} /> : undefined} /></>;
+    return <><ViewSync /><WhatsNewGate surface="sidebar" theme={theme} compact={layout.compact} /><SetupGate surface="sidebar" theme={theme} compact={layout.compact} deps={{ openSettings: links.openSettings, openHome: () => openScreen({ screenId }) }} /><ToastHost theme={theme} compact={layout.compact} /><SidebarRow icon={FOLLOW_UP_ICON} active={currentScreen?.screenId === screenId} onPress={() => openScreen({ screenId, params: { section: "needs" } })}
+      trailing={shown ? <View accessibilityLabel={`${count} need${count === 1 ? "s" : ""} you`} style={{ minWidth: 18, height: 18, paddingHorizontal: 5, borderRadius: 9, alignItems: "center", justifyContent: "center", backgroundColor: c.statusWarning }}>
+        <Text style={{ color: c.surface0, fontSize: 11, lineHeight: 14, fontWeight: "700", fontVariant: ["tabular-nums"] }}>{count}</Text>
+      </View> : undefined} /></>;
   };
 }

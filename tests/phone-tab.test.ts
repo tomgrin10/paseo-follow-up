@@ -20,7 +20,6 @@ const handle = { status: "idle", current: () => null, refresh: async () => null,
 native.paseoHost.set({ agents: { ref: () => handle, get: () => null, subscribe: () => () => {}, list: () => [] } });
 const { QueryClientProvider } = await import("@tanstack/react-query");
 const { PanelWorkspace } = await import("../client/panel");
-const { publishDisplay } = await import("../client/display-store");
 const { writeKept, forgetKept } = await import("../client/kept");
 const { cardSummary, cardContents } = await import("../shared/cards");
 const { closedHistory } = await import("./support/big-history");
@@ -45,9 +44,7 @@ function busyWorkspace() {
   };
 }
 
-/** previous: the previous view, the default (Display enable_workspace_view_beta off); each test names its view. */
-async function renderTab(w: ReturnType<typeof busyWorkspace>, cards: unknown[], previous = true) {
-  publishDisplay({ enable_workspace_view_beta: !previous } as never);
+async function renderTab(w: ReturnType<typeof busyWorkspace>, cards: unknown[]) {
   native.rpc.reply = (name: string) => name === "follow.cards" ? { cards, removed: [] } : null;
   const props = { workspaceId: w.id, workspace: w, theme, layout: { compact: true, platform: "android" }, host: { id: "h", label: "h" }, place: "tab", tab: "t",
     openView: () => {}, openOverview: () => {}, openSettings: () => {}, dockSide: () => {}, navigation: { openAgent: () => {}, openWorkspace: () => {} } };
@@ -64,24 +61,14 @@ const texts = (r: { root: { findAll(f: (n: Node) => boolean): Node[] } }) => r.r
 test("one card that can't be drawn never takes the phone's Follow-up tab down: it becomes one line, the rest still works", async () => {
   forgetKept();
   const { r, error } = await renderTab(busyWorkspace(), [good, broken]);
-  try {
-    assert.equal(error, null, `the whole tab failed on a phone: ${(error as Error)?.message}`);
-    const failed = r!.root.findAll(n => n.props.testID === "card-failed-card:acme-broken" && typeof n.type === "string");
-    assert.equal(failed.length, 1, "the broken card is one line");
-    assert.match(String(failed[0]!.props.accessibilityLabel), /^This card couldn't be shown: /);
-    const shown = texts(r!);
-    assert.match(shown, /Pull requests/, "the PR card still draws");
-    assert.match(shown, /checkout/, "the other shown card still draws");
-  } finally { await act(async () => { r?.unmount(); }); }
-});
-
-test("the new workspace view on a phone: a card that can't be drawn never takes the tab down, and the index still draws", async () => {
-  forgetKept();
-  const { r, error } = await renderTab(busyWorkspace(), [good, broken], false);
-  try {
-    assert.equal(error, null, `the whole tab failed on a phone: ${(error as Error)?.message}`);
-    assert.ok(r!.root.findAll(n => n.props.testID === "follow-up-index").length > 0, "the index draws");
-  } finally { await act(async () => { r?.unmount(); }); }
+  assert.equal(error, null, `the whole tab failed on a phone: ${(error as Error)?.message}`);
+  const failed = r!.root.findAll(n => n.props.testID === "card-failed-card:acme-broken" && typeof n.type === "string");
+  assert.equal(failed.length, 1, "the broken card is one line");
+  assert.match(String(failed[0]!.props.accessibilityLabel), /^This card couldn't be shown: /);
+  const shown = texts(r!);
+  assert.match(shown, /Pull requests/, "the PR card still draws");
+  assert.match(shown, /checkout/, "the other shown card still draws");
+  await act(async () => { r!.unmount(); });
 });
 
 test("the phone's Follow-up tab on a busy workspace renders under the phone's rules: folded, every fold open, every sheet it keeps open", async () => {
@@ -106,7 +93,7 @@ test("the phone's Follow-up tab on a busy workspace renders under the phone's ru
 // Paseo's agent data (a pending permission's actions) reaches the client with no RPC contract parsing it, so a field its
 // type promises can be missing on some host. A choice without a label is skipped; Allow and Deny stay.
 test("a pending permission whose provider choice has no label draws on a phone, Allow and Deny included", async () => {
-  const { PermissionBlock } = await import("../client/agent-live");
+  const { PermissionBlock } = await import("../client/home");
   const p = { id: "p1", name: "Bash", title: "Run a command", detail: { command: "npm test" }, actions: [{ id: "a1", behavior: "allow" }, { id: "a2", label: "Always for this session", behavior: "allow" }] };
   let r: ReturnType<typeof create> | undefined; let error: unknown = null;
   try { await act(async () => { r = create(createElement(PermissionBlock, { p, theme, compact: true, busy: false, primary: true, onRespond: () => {} })); }); } catch (e) { error = e; }

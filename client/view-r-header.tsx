@@ -9,12 +9,8 @@ import { ago, headline } from "../shared/attention";
 import { versionMark } from "../shared/updates";
 import { IconButton, Switch, text, type Theme } from "./kit";
 import { RowMenu, type DomNode, type RowMenuOpen } from "./row-menu";
-import { IMPORTANT_STAR } from "../shared/home";
 import { useUpdates, VersionMark } from "./updates";
 import { StackBar, STALE_MS } from "./header";
-import { queuedFix } from "../shared/overview-waits";
-import { useAutoSendHold } from "./send-hold";
-import { prTally, prTallyText } from "../shared/view-r";
 
 /**
  * The new workspace view's one header (client/view-r.tsx, invariant 220). The Follow-up bar (Home, version, settings) and the workspace head
@@ -28,11 +24,6 @@ import { prTally, prTallyText } from "../shared/view-r";
  * Summary and Spec and linked leave the head for the index (the goal row and Spec and linked).
  */
 export const CHECKED_WORDS_MIN = 1240;
-/**
- * The wide head shows "N of M PRs merged" whole or not at all (invariant 295): from this width, never cut to "0 of …".
- * A count of nothing landed says nothing the stack bar doesn't (the bar counts only stacks still open), so it is left out.
- */
-export const HEAD_COUNT_MIN = 1000;
 
 export function ViewRHeader({ workspace: w, theme, compact, now, wide, width, onHome, titleLead, titleTail, actions, resize, more, onRefresh, refreshing, onAuto, autoPending, notice, moves, onOpenPr, onPart, needs }: {
   workspace: Workspace; theme: Theme; compact: boolean; now: number;
@@ -49,13 +40,7 @@ export function ViewRHeader({ workspace: w, theme, compact, now, wide, width, on
   needs?: number;
 }) {
   const c = theme.colors; const t = text(c, compact);
-  // A queued fix and why it waits (invariant 295): Home's Sending words, the governor's hold included, under the status.
-  const hold = useAutoSendHold(!!queuedFix(w, now, null));
-  const queued = queuedFix(w, now, hold);
-  // The PR count is the view's one tally (prTally, invariant 343): "14 open, 3 merged", the number the index and the
-  // Overview say, never the stack bar's "3 of 17".
-  const tally = prTally(w);
-  const parts = headline(w, now, needs).flatMap(p => p.landed === undefined ? [p] : wide && width < HEAD_COUNT_MIN ? [] : [{ ...p, text: prTallyText(tally), landed: undefined }]);
+  const parts = headline(w, now, needs);
   const checked = w.prs.map(p => p.snapshot?.observedAt).filter((v): v is string => !!v).sort().at(-1);
   const stale = !!checked && w.prs.some(p => p.snapshot?.state === "OPEN") && now - Date.parse(checked) > STALE_MS;
   const checkedText = w.githubOff ? "Not checking GitHub" : checked ? `Checked ${ago(checked, now)}${stale ? " · may be out of date" : ""}` : "Checks GitHub every 15s";
@@ -74,9 +59,7 @@ export function ViewRHeader({ workspace: w, theme, compact, now, wide, width, on
   </View>;
   const home = onHome ? <IconButton icon="House" label="Home" tooltip onPress={onHome} theme={theme} compact={compact} /> : null;
   // Wide: one line with an ellipsis. Narrow (below 760): up to two lines, since the status has its own row there.
-  // Important (invariant 319): the same quiet star Home's row wears, and "Important" in the header's label.
-  const star = w.important ? <Text testID="follow-up-important" style={[t.meta, { color: c.foregroundMuted, fontWeight: "400" }]}>{IMPORTANT_STAR}</Text> : null;
-  const titleText = (lines: number) => <Text accessibilityRole="header" {...(w.important ? { accessibilityLabel: `${w.title}, Important` } : {})} numberOfLines={lines} style={[t.title, { flexShrink: 1, minWidth: 0 }]}>{w.title}{star}{titleTail}</Text>;
+  const titleText = (lines: number) => <Text accessibilityRole="header" numberOfLines={lines} style={[t.title, { flexShrink: 1, minWidth: 0 }]}>{w.title}{titleTail}</Text>;
   const title = titleText(1);
   const refresh = <IconButton icon="RefreshCw" label={`${checkedText}. ${w.githubOff ? "Check GitHub again" : "Refresh PR status"}`} tooltip onPress={onRefresh} theme={theme} compact={compact} disabled={refreshing} spinning={refreshing} />;
   const auto = <Switch theme={theme} compact={compact} label="Auto-send" accessibilityLabel="Auto-send repairs" hint="Send repairs to the main agent on its own when the agent is idle. Off means each message waits for your click."
@@ -94,10 +77,6 @@ export function ViewRHeader({ workspace: w, theme, compact, now, wide, width, on
       <View style={{ paddingTop: 3 }}><Icon name="TriangleAlert" size={12} color={c.statusWarning} /></View>
       <Text style={[t.meta, { flex: 1, color: c.statusWarning }]}>{notice}</Text>
     </View>}
-    {queued && <View accessibilityLabel={queued.hold ? `${queued.line}. ${queued.hold}` : queued.line} style={{ flexDirection: "row", gap: 6, paddingHorizontal: wide ? 0 : 4 }}>
-      <View style={{ paddingTop: 3 }}><Icon name={queued.hold ? "CirclePause" : "Clock"} size={12} color={queued.hold ? c.statusWarning : c.foregroundMuted} /></View>
-      <Text style={[t.meta, { flex: 1 }]}>{queued.line}</Text>
-    </View>}
     {moves}
   </>;
   if (wide) return <View testID="follow-up-head-wide" style={{ paddingHorizontal: 12, paddingVertical: 8, gap: 4, borderBottomWidth: 1, borderBottomColor: c.border }}>
@@ -105,9 +84,9 @@ export function ViewRHeader({ workspace: w, theme, compact, now, wide, width, on
       {home}
       {titleLead}
       {title}
-      <View style={{ flexDirection: "row", alignItems: "center", gap: 10, flexShrink: 0 }}>
-        {parts.length > 0 && <Text style={[t.meta, { color: c.border }]}>|</Text>}
-        {status(0)}
+      <View style={{ flexDirection: "row", alignItems: "center", gap: 10, flexShrink: 2, minWidth: 0 }}>
+        <Text style={[t.meta, { color: c.border }]}>|</Text>
+        {status(1)}
         <View style={{ width: 120, flexShrink: 0 }}><StackBar workspace={w} theme={theme} onOpen={onOpenPr} /></View>
       </View>
       <View style={{ flex: 1 }} />
@@ -118,29 +97,24 @@ export function ViewRHeader({ workspace: w, theme, compact, now, wide, width, on
     </View>
     {after}
   </View>;
-  // Narrow (the side panel, a phone; invariant 225): two short lines, the stack bar as the bottom edge. The status puts
-  // what waits first and drops words, never a count ("3 of 20 PRs merged" reads "3/20 merged"); when ↻ and the switch
-  // don't fit beside it they wrap to their own line instead of cutting it. The panel labels the switch "Auto" (its
-  // spoken label stays "Auto-send repairs"); a phone has room for the word. On a phone the bar has no per-PR presses.
-  const short = (x: string) => x.replace(/^(\d+) of (\d+) PRs? merged/, "$1/$2 merged").replace(/^No PRs registered yet$/, "No PRs yet");
-  const urgent = [...parts].sort((a, b) => Number(!(a.tone === "warning" || a.tone === "danger")) - Number(!(b.tone === "warning" || b.tone === "danger"))).map(x => ({ ...x, text: short(x.text) }));
-  return <View testID="follow-up-head-narrow" style={{ paddingTop: compact ? 0 : 2 }}>
-    <View style={{ flexDirection: "row", alignItems: "center", gap: 4, minHeight: compact ? 44 : 32, paddingHorizontal: compact ? 12 : 8 }}>
+  return <View testID="follow-up-head-narrow" style={{ paddingHorizontal: compact ? 12 : 8, paddingTop: compact ? 0 : 4, paddingBottom: 6, gap: compact ? 0 : 2, borderBottomWidth: 1, borderBottomColor: c.border }}>
+    <View style={{ flexDirection: "row", alignItems: "center", gap: 4, minHeight: compact ? 44 : 32 }}>
       {home}
       {titleLead}
-      <View style={{ flex: 1, minWidth: 0, flexDirection: "row", paddingLeft: home ? 0 : 4 }}>{titleText(1)}</View>
-      <View style={{ flexDirection: "row", alignItems: "center", flexShrink: 0, marginRight: compact ? -8 : -2 }}>{tools}</View>
+      <View style={{ flex: 1, minWidth: 0, flexDirection: "row", paddingLeft: home ? 0 : 4 }}>{titleText(2)}</View>
+      <View style={{ flexDirection: "row", alignItems: "center", gap: 0, flexShrink: 0, marginRight: compact ? -8 : -2 }}>{tools}</View>
     </View>
-    <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", columnGap: 6, minHeight: compact ? 40 : 28, paddingLeft: compact ? 16 : 12, paddingRight: compact ? 12 : 8 }}>
-      <Text accessibilityLiveRegion="polite" style={[t.meta, { flexShrink: 0, maxWidth: "100%", color: c.foregroundMuted }]}>
-        {urgent.map((part, i) => <Text key={part.text} {...press(part.tone, part.text)} style={toneOf(part.tone) ? { color: toneOf(part.tone), fontWeight: "600" } : { color: c.foreground }}>{i ? <Text style={{ color: c.foregroundMuted, fontWeight: "400" }}>{" · "}</Text> : null}{part.text}</Text>)}
-      </Text>
-      <View style={{ flexDirection: "row", alignItems: "center", gap: 2, marginLeft: "auto" }}>{refresh}{compact ? auto : <Switch theme={theme} compact={compact} label="Auto" accessibilityLabel="Auto-send repairs" hint="Send repairs to the main agent on its own when the agent is idle. Off means each message waits for your click."
-        value={w.enable_auto_sends} disabled={autoPending} onChange={onAuto} />}</View>
+    {/* Narrow (the side panel, a phone): no room for the status, the bar, ↻ and Auto-send on one line, so the status
+        keeps every part (the count that waits is never cut) beside ↻ and Auto-send, and the bar is a thin line under
+        them. On a phone the bar has no per-PR presses (its marks are under 44 pt). */}
+    <View style={{ flexDirection: "row", alignItems: "center", gap: compact ? 6 : 4, minHeight: compact ? 44 : 28, paddingLeft: 4 }}>
+      <View style={{ flex: 1, minWidth: 0 }}>{statusParts}</View>
+      {words ? checkedWords : null}
+      {refresh}
+      {auto}
     </View>
+    <View style={{ paddingLeft: 4, paddingTop: 2 }}><StackBar workspace={w} theme={theme} height={4} onOpen={compact ? undefined : onOpenPr} /></View>
     {after}
-    <View style={{ paddingTop: 4 }}><StackBar workspace={w} theme={theme} height={3} onOpen={compact ? undefined : onOpenPr} /></View>
-    <View style={{ height: 1, backgroundColor: c.border }} />
   </View>;
 }
 

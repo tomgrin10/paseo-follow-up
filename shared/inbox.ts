@@ -1,9 +1,7 @@
-import { realPrError } from "./pr-error";
 import { z } from "zod";
-import { briefAsks, briefSchema, cardHoldsRow, BRIEF_KINDS, BRIEF_SOURCES, BRIEF_STATES, reviewersBriefPr, reviewersBriefWithdrawn } from "./brief";
+import { briefAsks, briefSchema, BRIEF_KINDS, BRIEF_SOURCES, BRIEF_STATES, reviewersBriefPr, reviewersBriefWithdrawn } from "./brief";
 export { reviewersBriefPr, reviewersBriefWithdrawn };
 import { agentMergesKey, developerMerges } from "./pr-workflow";
-import { numberOfKey, parsePrKey, refOf, prRef, KEY_PREFIX_SOURCE } from "./forge";
 
 /**
  * The "Needs you" inbox: one flag per root agent that only the developer clears, by signing it off or
@@ -124,12 +122,7 @@ export type InboxEvent =
       /** F7: the agent said there is nothing for the developer (needs_you kind=done), or Paseo still shows it running. No finish flag. */
       quiet?: boolean;
       /** newest-brief-decides: the agent said so itself (needs_you kind=done), not only a still-running turn. */
-      done?: boolean;
-      /**
-       * news-is-not-an-ask (invariant 281): the developer's own message started this turn, so its declared Done is news
-       * for them: it flags `finished` (an update, uncounted), where an agent's own follow-up turn stays quiet.
-       */
-      asked?: boolean }
+      done?: boolean }
   | { type: "turn_end"; outcome: "failed"; detail: string }
   | { type: "turn_end"; outcome: "canceled"; guard: "attention" | "waiting" | null; detail: string }
   | { type: "message"; from: "tom" | "automation" }
@@ -191,7 +184,7 @@ function add(e: Entry, reason: Reason, detail: string, dedupeKey: string, at: st
 }
 /** A PR flag's dedupe key ("owner/repo#7:<head>:checks", "…#7:MERGED"), split into its PR, flag kind and state. */
 export function prNotice(key: string): { pr: string; kind: string; value: string } | null {
-  const m = new RegExp(`^(${KEY_PREFIX_SOURCE}):(.+)$`).exec(key);
+  const m = /^([^:\s]+#\d+):(.+)$/.exec(key);
   if (!m) return null;
   const [, pr, rest] = m;
   if (rest === "MERGED" || rest === "CLOSED") return { pr, kind: "end", value: rest };
@@ -310,16 +303,6 @@ function withoutReasons(needs: Needs | null, drop: readonly Reason[]): Needs | n
   return reasons.length ? { reasons, since: reasons.map(r => r.at).sort()[0] } : null;
 }
 /** Drop the run-state flags a newer turn has outlived (all of them without `before`); null when nothing is left. */
-/**
- * Follow-up's own inference that steps aside for another plugin's word (invariant 262): `paused`, read from a guard's
- * state. While a live alert names the agent (`follow.attention-set` with its agentId), the plugin that owns the hold
- * already says what it needs, so the row and the card say it once, in the alert's words: the paused reason and an open
- * paused brief are left out. Read-time only: the stored flag stays, and applies again once the alert is gone.
- */
-export const ALERT_OWNED_REASONS: readonly Reason[] = ["paused"];
-export function besideAlert<B extends { kind: string; state: string }>(live: { needs: Needs | null; brief: B | null }): { needs: Needs | null; brief: B | null } {
-  return { needs: withoutReasons(live.needs, ALERT_OWNED_REASONS), brief: live.brief && live.brief.state === "open" && ALERT_OWNED_REASONS.includes(live.brief.kind as Reason) ? null : live.brief };
-}
 export function withoutRunState(needs: Needs | null, before?: string): Needs | null {
   if (!needs) return null;
   const reasons = needs.reasons.filter(r => !RUN_STATE_REASONS.includes(r.reason) || (before !== undefined && r.at >= before));
@@ -369,12 +352,7 @@ export function reduce(prev: Entry, event: InboxEvent, now: string): Entry {
         if (e.muteTurn) { e.muteTurn = false; break; }
         // F7: "Nothing needed" and still-running turns add nothing. An older ask the developer hasn't answered stays.
         // newest-brief-decides: an older finish that asked nothing ("No ask stated") is resolved by the agent's done.
-        if (event.quiet) {
-          if (event.done) resolveStaleFinish(e);
-          // invariant 281: a turn the developer started that the agent declared done is an update for them.
-          if (event.done && event.asked && e.enable_finish_flags && !event.delegated) flag("finished", event.detail, "finished");
-          break;
-        }
+        if (event.quiet) { if (event.done) resolveStaleFinish(e); break; }
         if (!e.enable_finish_flags) break;
         if (event.delegated && !e.lastTomMessageAt) break;
         flag("finished", event.detail, "finished");
@@ -385,9 +363,7 @@ export function reduce(prev: Entry, event: InboxEvent, now: string): Entry {
     case "message":
       // #11 clears everything. #12 automation changes nothing, except that its turn supersedes the last turn's
       // failure or pause (RUN_STATE_REASONS): the agent is running again.
-      // Invariant 280: an open card that asks keeps its row through the developer's message (cardHoldsRow): a chat
-      // message settles nothing, so only its run-state flags go; Done, the card's Reply or record_answer clear it.
-      if (event.from === "tom") { e.needs = cardHoldsRow(e.brief) ? withoutRunState(e.needs) : null; e.snooze = null; e.muteTurn = false; e.dismissedAsk = null; e.lastTomMessageAt = now; }
+      if (event.from === "tom") { e.needs = null; e.snooze = null; e.muteTurn = false; e.dismissedAsk = null; e.lastTomMessageAt = now; }
       else { e.needs = withoutRunState(e.needs); if (!e.needs) e.snooze = null; }
       break;
     case "permission": flag("permission", event.detail, `permission:${event.requestId}`); break; // #4
@@ -559,9 +535,7 @@ export function resolveUntil(until: string, now: Date, timeZone?: string | null)
   const u = until.trim().toLowerCase();
   if (u === "1h" || u === "hour") return snoozeUntil("hour", now);
   if (u === "tonight" || u === "tomorrow" || u === "next-event") return snoozeUntil(u, now, timeZone);
-  // The key as validated (parsePrKey trims), so the stored `pr:<key>` matches the merge's key exactly and wakes it.
-  const key = u.startsWith("pr:") ? until.trim().slice(3).trim() : "";
-  if (key && parsePrKey(key)) return `pr:${key}`;
+  if (/^pr:[\w.-]+\/[\w.-]+#\d+$/i.test(until.trim())) return until.trim();
   return /^\d{4}-\d{2}-\d{2}T/.test(until.trim()) && Number.isFinite(Date.parse(until)) ? new Date(until).toISOString() : null;
 }
 
@@ -572,7 +546,7 @@ export function resolveUntil(until: string, now: Date, timeZone?: string | null)
 export function wakeShort(until: string | null | undefined, now: number): string {
   if (!until) return "";
   if (until === "next-event") return "next event";
-  if (until.startsWith("pr:")) return `${prRef(until)} merges`;
+  if (until.startsWith("pr:")) return `#${until.split("#")[1]} merges`;
   const at = Date.parse(until);
   if (!Number.isFinite(at)) return "";
   const m = Math.ceil((at - now) / 60_000);
@@ -591,7 +565,7 @@ export function backLabel(until: string, now: number): string {
 
 export function wakeLabel(snooze: Snooze, now: number): string {
   if (snooze.until === "next-event") return "next event";
-  if (snooze.until.startsWith("pr:")) return `when ${prRef(snooze.until)} merges`;
+  if (snooze.until.startsWith("pr:")) return `when #${snooze.until.split("#")[1]} merges`;
   const at = new Date(snooze.until);
   if (!Number.isFinite(at.getTime())) return "";
   const sameDay = new Date(now).toDateString() === at.toDateString();
@@ -643,23 +617,12 @@ export const inboxRowSchema = z.object({
     /** An add-reviewers brief's PR, so the client withdraws it with the PR's reviewers flag (`withoutWithdrawnAsks`). */ prKey: z.string().optional() }).nullable().optional(),
   /** When the agent's current turn started, if the worker saw it start (status invariant running-is-not-stale). */
   turnStartedAt: z.string().nullable().optional(),
+  /** Its live subagents by Paseo's parentAgentId, any depth (invariant 221); absent means none. follow.agent-tree lists them. */
+  subagents: z.number().int().positive().optional(),
   /** Paseo 0.16: the agent's live background work (shells, tasks); absent means none or a 0.15 host. */
   backgroundWork: z.number().int().positive().optional(),
 });
 export type InboxRow = z.infer<typeof inboxRowSchema>;
-
-/**
- * A quiet finish (one-ask-reads-the-same-everywhere): a flag that is only "finished" with no ask stated, from an agent
- * that doesn't speak for its workspace: a child started from another workspace (`delegatedFrom`; its parent reports
- * for it) or a contributor (a root agent beside the workspace's main agent; the workspace's row reports for it). No
- * surface draws it as a Needs-you row or counts it; the Agents section shows the agent idle. An ask, an error, a pause
- * or a permission keeps the agent's own row.
- */
-export function quietFinish(row: Pick<InboxRow, "agentId" | "needs" | "brief" | "delegatedFrom">, mainAgentId: string | null | undefined): boolean {
-  if (!row.needs?.reasons.length || row.needs.reasons.some(r => r.reason !== "finished")) return false;
-  if (row.brief && row.brief.state === "open" && briefAsks(row.brief, row)) return false;
-  return !!row.delegatedFrom || (!!mainAgentId && row.agentId !== mainAgentId);
-}
 
 /** An inbox row's agent is at work (invariant 240): the one rule Home's running count and the view's "N working" read. */
 export const agentRunning = (row: Pick<InboxRow, "status">): boolean => row.status === "running" || row.status === "initializing";
@@ -716,20 +679,15 @@ export function sectionRows(rows: InboxRow[], section: Section, now: number): In
 /**
  * "Sign off & next" opens the top of Needs you, never the row below, so it can't walk past a permission. Only a row
  * Home shows is next (briefs-from-closed-agents): a row `flagFate` drops or folds into Older never is. `archived` holds
- * the archived workspaces' ids, as Home reads them from tracked state. `keep` is Focus (shared/focus.ts): next never
- * leaves it, so "& next" opens the focus's next ask, never a row the list hides.
+ * the archived workspaces' ids, as Home reads them from tracked state.
  */
-export function nextAfter(rows: InboxRow[], currentAgentId: string | null, now: number, archived: ReadonlySet<string> = new Set(), keep: (r: InboxRow) => boolean = () => true): InboxRow | null {
-  return sectionRows(rows, "needs", now).find(r => r.agentId !== currentAgentId && flagFate(r, now, !!r.workspaceId && archived.has(r.workspaceId)) === "show" && keep(r)) ?? null;
+export function nextAfter(rows: InboxRow[], currentAgentId: string | null, now: number, archived: ReadonlySet<string> = new Set()): InboxRow | null {
+  return sectionRows(rows, "needs", now).find(r => r.agentId !== currentAgentId && flagFate(r, now, !!r.workspaceId && archived.has(r.workspaceId)) === "show") ?? null;
 }
 
-/**
- * Title for a row: "Workspace › Agent" only when the workspace has more than one root agent, and only when the agent's
- * name says something the workspace's doesn't ("Retry failed card payments › Retry failed card payments" said it twice).
- */
+/** Title for a row: "Workspace › Agent" only when the workspace has more than one root agent. */
 export function rowTitle(row: Pick<InboxRow, "title" | "workspaceTitle" | "multiRoot">): { primary: string; agent: string | null } {
-  const same = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase();
-  if (row.multiRoot && row.workspaceTitle) return { primary: row.workspaceTitle, agent: same(row.title, row.workspaceTitle) ? null : row.title };
+  if (row.multiRoot && row.workspaceTitle) return { primary: row.workspaceTitle, agent: row.title };
   return { primary: row.workspaceTitle || row.title, agent: null };
 }
 
@@ -743,7 +701,7 @@ export function prEndEvent(pr: { key: string; repo: string; number: number; agen
   const s = pr.snapshot;
   if (!s?.complete || (s.state !== "MERGED" && s.state !== "CLOSED")) return null;
   const merged = s.state === "MERGED";
-  return { type: "pr_closed", dedupeKey: `${pr.key}:${s.state}`, detail: `${refOf(pr.repo, pr.number)} ${merged ? "merged" : "closed"}`, prKey: pr.key, merged, ...(s.title ? { title: s.title } : {}), ...(merged && !developerMerges(pr) ? { quiet: true } : {}) };
+  return { type: "pr_closed", dedupeKey: `${pr.key}:${s.state}`, detail: `#${pr.number} ${merged ? "merged" : "closed"}`, prKey: pr.key, merged, ...(s.title ? { title: s.title } : {}), ...(merged && !developerMerges(pr) ? { quiet: true } : {}) };
 }
 
 /**
@@ -756,7 +714,7 @@ export function endedPrs(workspaces: readonly { enable_tracking: boolean; archiv
   for (const w of workspaces) {
     if (!w.enable_tracking || w.archived) continue;
     for (const pr of w.prs) {
-      if (realPrError(pr.error) || !prEndEvent(pr)) { unknownOrOpen.add(pr.key); continue; }
+      if (pr.error || !prEndEvent(pr)) { unknownOrOpen.add(pr.key); continue; }
       ended.set(pr.key, Math.max(ended.get(pr.key) ?? -Infinity, Date.parse(pr.snapshot?.closedAt ?? "") || -Infinity));
     }
   }
@@ -775,26 +733,6 @@ export function sameAsk(a: string, b: string): boolean {
 /** What needs_you tells an agent whose restated ask the developer had dismissed. */
 export const DISMISSED_ASK_NOTE = "The developer dismissed this ask: it no longer needs them, so it wasn't flagged again and nothing was sent. Don't raise it again; if something really changed, say what changed in a new ask.";
 
-/**
- * An agent's subagents by Paseo's parentAgentId, any depth (invariant 221): `live` its unsettled ones, not closed (Paseo's
- * idle unload ends a finished subagent, never archives it; invariant 271), `all` every live (not archived) one, closed
- * ones included (the "Show all N" count). follow.agent-tree lists them.
- */
-export const subagentCountSchema = z.object({ live: z.number().int().nonnegative(), all: z.number().int().positive() });
-/**
- * Every agent's subagent counts by agent id (follow.inbox-list `subagents`); an agent with none is absent. Kept apart
- * from the inbox rows (invariant 316, a-subagent-count-is-the-tree-s): a row exists only while its agent is flagged,
- * running or signed off today, and the count doesn't depend on the parent's run state.
- */
-export const subagentCountsSchema = z.record(z.string(), subagentCountSchema);
-export type SubagentCounts = z.infer<typeof subagentCountsSchema>;
-/** One empty map, never a fresh {} per read: readers memoize on it. */
-export const NO_SUBAGENTS: SubagentCounts = Object.freeze({}) as SubagentCounts;
-/** One agent's counts from a list's `subagents` (absent: none). */
-export function subagentsOf(counts: SubagentCounts | null | undefined, agentId: string): { live: number; all: number } {
-  const c = counts?.[agentId];
-  return c ? { live: c.live, all: Math.max(c.live, c.all) } : { live: 0, all: 0 };
-}
 /** The most subagents follow.agent-tree lists for one agent (the rest are counted, not listed). */
 export const AGENT_TREE_MAX = 200;
 /** One subagent under a root agent (follow.agent-tree): its parent, its depth under the root (1 = a child) and its state. */

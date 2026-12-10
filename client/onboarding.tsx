@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { onboardingKey } from "./install-scope";
 import { openLink } from "./open-link";
-import { Animated, Easing, Image, Platform, View, type ViewStyle, type ScrollView as NativeScrollView } from "react-native";
+import { Animated, Easing, Platform, View, type ViewStyle, type ScrollView as NativeScrollView } from "react-native";
 import { Pressable, Text } from "./text";
 import { useRpc, useSettings } from "@getpaseo/plugin/client";
 import { Icon, copyText, useToast } from "@getpaseo/plugin/client/ui";
@@ -11,17 +11,11 @@ import { BRIEF_NUDGE_HINT, displayPreferences } from "../shared/display";
 import { ONBOARDING_STEPS, autoSendWrites, checksSummary, type Check, type Checks, type OnboardingStep, type OnboardingView } from "../shared/onboarding";
 import { Button, IconButton, errorText, text, type Theme } from "./kit";
 import { JobRows } from "./job-rows";
-import { useFeature, useFeatureOn } from "./features";
-import { useStartSetup } from "./source-setup";
-import { featureById, type FeatureId } from "../shared/features.mjs";
 import { SETUP_JOBS } from "../shared/job-rows";
 import { Spinner, useReducedMotion } from "./motion";
-import { isLight, raised, runningColor, tint, withAlpha, type Colors } from "./theme";
+import { raised, runningColor, tint, withAlpha, type Colors } from "./theme";
 import { DoneBody, FooterLink, SETUP_TITLE, SetupShell, WelcomeBody, type DoneFact } from "./setup-dialog";
 import { closeSetup, setupSession, useSetupSession } from "./setup-ui";
-import { SendToPaseoCard, useSendToPaseo } from "./send-to-paseo";
-import { useSidebarViewActive, useSidebarViewOffered } from "./inbox";
-import { SIDEBAR_SETUP_IMAGE, SIDEBAR_SETUP_PLACE, sidebarSetupShown } from "../shared/sidebar-setup";
 
 /**
  * Getting started: the steps that take a fresh install to a configured Follow-up. Shown in Home's place while the
@@ -97,14 +91,11 @@ export function Setup({ theme, compact, view, deps }: { theme: Theme; compact: b
   };
 
   const gh0 = checks.data?.checks.find(row => row.id === "gh");
-  const send = useSendToPaseo({ cachedOnly: true });
   const followed = follow.data?.workspaces.filter(w => w.enable_tracking && !w.optedOut).length ?? 0;
   const facts: DoneFact[] = [
     { icon: "Radar", tone: "success", line: followed ? `Following ${followed} workspace${followed === 1 ? "" : "s"}` : "Following the next workspace you create" },
     { icon: "Send", line: follow.data?.enable_auto_sends_default ? "Repairs go to the agent on their own, once it's idle" : "Repairs wait for your click" },
     { icon: "GitPullRequest", tone: gh0?.state === "ok" ? "success" : "muted", line: gh0?.state === "ok" ? "GitHub connected: Follow-up follows your PRs" : "GitHub not connected: Follow-up works without it" },
-    // Only when it works: a setup that skipped it says nothing about it (never a nag).
-    ...send.data?.state === "working" ? [{ icon: "Chrome", tone: "success" as const, line: "Send to Paseo paired: your PRs show their workspace in Chrome" }] : [],
   ];
   const whatsNewLink = deps.whatsNew && <FooterLink theme={theme} compact={compact} icon="Gift" title={compact ? "What's new" : `What's new in ${deps.whatsNew.version}`} onPress={deps.whatsNew.open} />;
   if (ui.done) return <SetupShell theme={theme} compact={compact} open page={{ kind: "cover" }} onClose={closeDone} scrollRef={scroll}
@@ -112,7 +103,7 @@ export function Setup({ theme, compact, view, deps }: { theme: Theme; compact: b
     <StepFade key="done" style={{}}><DoneBody theme={theme} compact={compact} facts={facts} following={followed > 0} /></StepFade>
   </SetupShell>;
   if (step === "intro") return <SetupShell theme={theme} compact={compact} open page={{ kind: "cover" }} onClose={closeUi} scrollRef={scroll}
-    footer={<>{whatsNewLink}<View style={{ flex: 1 }} /><Button theme={theme} compact={compact} grow={compact} kind="primary" title={SETUP_TITLE} accessibilityHint="About two minutes. Nothing is sent on its own until you finish." onPress={() => go(steps[1])} /></>}>
+    footer={<>{whatsNewLink}<View style={{ flex: 1 }} /><Button theme={theme} compact={compact} grow={compact} kind="primary" title={SETUP_TITLE} accessibilityHint="About a minute. Nothing is sent on its own until you finish." onPress={() => go(steps[1])} /></>}>
     <StepFade key="intro" style={{}}><WelcomeBody theme={theme} compact={compact} name={deps.name ?? "Follow-up"} /></StepFade>
   </SetupShell>;
   return <SetupShell theme={theme} compact={compact} open page={{ kind: "step", index, count: steps.length }} onClose={closeUi} scrollRef={scroll}
@@ -266,36 +257,6 @@ function SettingsLink({ theme, before, label, after = ".", category, deps }: { t
 }
 
 /**
- * The big features setup asks about (one-switch-per-big-feature, invariant 242): only the ones that start agents or
- * model calls (invariant 243). Each row is the feature's one switch, read and written through follow.set-feature like
- * Settings' FeatureSwitch and the agent action set_feature; the line says what it costs.
- */
-const SETUP_FEATURES: readonly { id: FeatureId; hint: string }[] = [
-  { id: "dispatch", hint: "Start an agent on an issue, a PR or your words from Home, the sidebar or ⌘K. Each dispatch is a new agent's turns, only when you start it." },
-  { id: "compass", hint: "Reads your sources and Linear queue each workday to set your priorities. A few small model calls a day." },
-  { id: "overseer", hint: "A coordinating agent with a digest of every workspace each turn. Its turns use your model usage while it runs." },
-];
-function FeatureRow({ theme, compact, id, hint, first }: { theme: Theme; compact: boolean; id: FeatureId; hint: string; first?: boolean }) {
-  const f = useFeature(id);
-  if (id === "compass" && !f.on) return <SetupLinkRow theme={theme} compact={compact} first={first} />; // Sources off: setup's Set up link
-  return <SwitchRow first={first} theme={theme} compact={compact} label={featureById(id)?.label ?? id} hint={hint} value={f.on} disabled={f.busy} onChange={v => f.set(v)} />;
-}
-
-/** Sources while off: what connecting gives, and Set up, which starts setup with the Overseer. */
-function SetupLinkRow({ theme, compact, first }: { theme: Theme; compact: boolean; first?: boolean }) {
-  const c = theme.colors; const t = text(c, compact);
-  const overseerOn = useFeatureOn("overseer");
-  const { start, starting } = useStartSetup();
-  return <View style={{ flexDirection: "row", alignItems: "center", gap: 12, paddingVertical: compact ? 12 : 10, borderTopWidth: first ? 0 : 1, borderTopColor: c.border }}>
-    <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
-      <Text style={t.body}>Sources</Text>
-      <Text style={t.meta}>{overseerOn ? "Connect Slack, Linear or your calendar: the Assistant finds them, tests each with one read and connects what's missing. Nothing is read until you turn one on." : "Connect Slack, Linear or your calendar in Settings → Sources. Nothing is read until you turn one on."}</Text>
-    </View>
-    {overseerOn && <Button theme={theme} compact={compact} icon="Plug" title="Set up" loading={starting} onPress={() => void start()} />}
-  </View>;
-}
-
-/**
  * The one step (setup-asks-only-what-must-be-chosen): what Follow-up needs (the checks), then the choices that change
  * the developer's chats, then the ones that spend their model usage, each with its cost in plain words. Every switch
  * writes what Settings writes (CHOICE_WRITES). The rest is a line that says where it is.
@@ -318,8 +279,6 @@ function SetupStep({ theme, compact, checks, deps, held }: { theme: Theme; compa
     void display.save({ ...display.values, ...patch }, display.revision).catch(e => toast.error(errorText(e)));
   };
   const flag = (key: "enable_chat_cards" | "enable_composer_pill" | "enable_brief_nudge" | "enable_trust_bypass") => values ? values[key] !== false : null;
-  // Only on a Paseo with sidebar views, and only while Follow-up isn't the sidebar yet (invariant 289).
-  const sidebarStep = sidebarSetupShown({ offered: useSidebarViewOffered(), chosen: useSidebarViewActive() });
   return <View style={{ gap: compact ? 14 : 18 }}>
     <View style={{ gap: 8 }}>
       <GroupTitle c={c} title="What Follow-up needs" />
@@ -343,12 +302,6 @@ function SetupStep({ theme, compact, checks, deps, held }: { theme: Theme; compa
       </Panel>
     </View>
     <View style={{ gap: 8 }}>
-      <GroupTitle c={c} title="Features" line="Each turns a whole feature on or off, as its switch in Settings does. Off keeps its settings." />
-      <Panel c={c}>
-        {SETUP_FEATURES.map((f, i) => <FeatureRow key={f.id} first={i === 0} theme={theme} compact={compact} {...f} />)}
-      </Panel>
-    </View>
-    <View style={{ gap: 8 }}>
       <GroupTitle c={c} title="On its own, with your model usage" line="These start turns or model calls without a click. Each says what it costs." />
       {follow.error && <Text accessibilityRole="alert" style={[t.meta, { color: c.statusDanger }]}>{errorText(follow.error)}</Text>}
       <Panel c={c}>
@@ -361,29 +314,12 @@ function SetupStep({ theme, compact, checks, deps, held }: { theme: Theme; compa
       </Panel>
       <Panel c={c}><JobRows theme={theme} compact={compact} order={SETUP_JOBS} preselect brief /></Panel>
     </View>
-    {sidebarStep && <View style={{ gap: 8 }}>
-      <GroupTitle c={c} title="Use Follow-up as your sidebar" line="Optional. Needs you and your workspaces in place of Paseo's workspace list." />
-      <SidebarPicture c={c} compact={compact} />
-      <Text style={[t.meta, { paddingHorizontal: 2 }]}>In Paseo, pick it in <Text style={{ color: c.foreground }}>{SIDEBAR_SETUP_PLACE}</Text>.</Text>
-    </View>}
-    <View style={{ gap: 8 }}>
-      <GroupTitle c={c} title="On the pull request" line="Optional. Leave it and nothing else changes; it's in Settings → Chats & display too." />
-      <SendToPaseoCard theme={theme} compact={compact} />
-    </View>
     <View style={{ gap: 4 }}>
       <SettingsLink theme={theme} compact={compact} deps={deps} before="Which workspaces, shipping and reviewers: " label="Settings → Following" category="following" />
-      <SettingsLink theme={theme} compact={compact} deps={deps} before="Models, the Assistant and limits: " label="Settings → Agents" category="agents" />
+      <SettingsLink theme={theme} compact={compact} deps={deps} before="Models, the Overseer and limits: " label="Settings → Agents" category="agents" />
       <SettingsLink theme={theme} compact={compact} deps={deps} before="Updates install on their own when no agent is busy: " label="Settings → General" category="general" />
       <SettingsLink theme={theme} compact={compact} deps={deps} before="Where Follow-up shows and its keys: " label="Settings → Chats & display" category="display" />
     </View>
-  </View>;
-}
-
-/** The spot in Paseo's Settings where the sidebar view is picked, in the theme's own variant (shared/sidebar-setup.ts). */
-function SidebarPicture({ c, compact }: { c: Colors; compact: boolean }) {
-  const img = SIDEBAR_SETUP_IMAGE;
-  return <View style={{ borderRadius: 8, overflow: "hidden", borderWidth: 1, borderColor: c.border, backgroundColor: c.surface2, maxWidth: compact ? undefined : 420, width: "100%" }}>
-    <Image accessibilityLabel={img.alt} source={{ uri: isLight(c) ? img.light : img.dark }} resizeMode="contain" style={{ width: "100%", aspectRatio: img.width / img.height }} />
   </View>;
 }
 

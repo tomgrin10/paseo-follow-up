@@ -1,5 +1,4 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useReducer, useRef, useState, type ReactNode } from "react";
-import { hoverWithinProps } from "./hover-within";
 import { Platform, View } from "react-native";
 import { usePaseo, useRpc } from "@getpaseo/plugin/client";
 import { Icon, Modal } from "@getpaseo/plugin/client/ui";
@@ -10,19 +9,17 @@ import { RichText } from "./rich-text";
 import { isLight, raised, runningColor, withAlpha, type Colors } from "./theme";
 import { FloatingSurface } from "./floating-surface";
 import { useMarked, useMarkedOnScreen } from "./on-screen";
-import { PermissionBlock, useAgentLive } from "./agent-live";
+import { PermissionBlock, useAgentLive } from "./home";
 import { agentTurnRpc } from "../shared/contracts";
-import { isLoaded, refreshQuietly, type LoadSignals } from "../shared/agent-load";
+import { isLoaded, type LoadSignals } from "../shared/agent-load";
 import { errorText } from "../shared/errors";
 import { answerLine } from "../shared/overseer";
 import { since } from "../shared/now";
-import { fitTurn, foldTurn, messageHead, NO_SAVED_TURN, runLabel, runSteps, turnPhase, turnSource, type Turn, type TurnItem, type TurnRow, type TurnSource, type TurnStep } from "../shared/turn";
+import { fitTurn, foldTurn, runLabel, runSteps, turnSource, type Turn, type TurnItem, type TurnRow, type TurnSource, type TurnStep } from "../shared/turn";
 import { CLAMP, overflows } from "../shared/turn-clamp";
 import { PEEK_CLOSED, peekStep, peekWait, pointerWhere, questionOfPeek, questionPeekAllowed, timelineOnScreen, type PeekEvent } from "../shared/peek";
 import { QuestionBody } from "./questions";
 import type { ListQuestion, ListWorkspace } from "../shared/list";
-import { QuestionTitle } from "./question-title";
-import { SetupCardView } from "./source-setup";
 
 /**
  * The agent's current turn, drawn the way its chat draws it (Chat Polish's look; shared/turn.ts says what is copied).
@@ -114,7 +111,7 @@ export function useTurn(agentId: string | null | undefined, enabled = true, turn
       } catch (e) { setState(s => ({ ...s, running: false, error: errorText(e) })); }
     };
     // The snapshot says whether the agent is loaded; only then is its timeline read (reading loads an unloaded agent).
-    void refreshQuietly(handle).then(() => {
+    void handle.refresh().catch(() => null).then(() => {
       if (!live) return;
       const current = handle.current();
       if (!current || !isLoaded(current as unknown as LoadSignals)) { void readSavedTurn(); return; }
@@ -157,9 +154,9 @@ export function rowKeys(rows: readonly TurnRow[]): [TurnRow, string][] {
   const seen = new Map<string, number>();
   return rows.map((r, i) => {
     if (r.kind === "run") return [r, r.key];
-    const base = r.kind === "setup" ? r.key : "text" in r ? `${r.kind}:${r.text.slice(0, 48)}` : `${r.kind}-${i}`;
+    const base = "text" in r ? `${r.kind}:${r.text.slice(0, 48)}` : `${r.kind}-${i}`;
     const n = seen.get(base) ?? 0; seen.set(base, n + 1);
-    return [r, `${base}` + "#" + n];
+    return [r, `${base}#${n}`];
   });
 }
 
@@ -184,7 +181,7 @@ function RowView({ r, c, compact, full = false }: { r: TurnRow; c: Colors; compa
       {full ? <Clamped text={answerLine(r.text) ?? r.text} lines={CLAMP.message} c={c} style={bubble} /> : <RichText markdown={c} numberOfLines={2} style={bubble}>{answerLine(r.text) ?? r.text}</RichText>}
     </View>;
     case "message": return <View style={{ alignSelf: "flex-end", maxWidth: "88%", gap: 2, alignItems: "flex-end" }}>
-      <Text style={{ color: c.foregroundMuted, fontSize: 12, lineHeight: 16 }}>{messageHead(r)}</Text>
+      <Text style={{ color: c.foregroundMuted, fontSize: 12, lineHeight: 16 }}>{`From ${r.from}`}</Text>
       <View style={{ backgroundColor: c.surface2, borderRadius: 14, borderTopRightRadius: 4, paddingHorizontal: 10, paddingVertical: 6 }}>
         {full ? <Clamped text={r.text} lines={CLAMP.message} c={c} style={bubble} /> : <RichText markdown={c} numberOfLines={2} style={bubble}>{r.text}</RichText>}
       </View>
@@ -209,8 +206,6 @@ function RowView({ r, c, compact, full = false }: { r: TurnRow; c: Colors; compa
       <RichText plain style={{ color: c.foregroundMuted, fontSize: 12 }}>{r.text}</RichText>
       <View style={{ flex: 1, height: 1, backgroundColor: withAlpha(c.border, 0.8) }} />
     </View>;
-    // Setup by conversation: the Overseer's setup tool calls as Follow-up's own cards (client/source-setup.tsx).
-    case "setup": return <SetupCardView card={r.card} c={c} compact={compact} />;
     case "error": return <View style={{ flexDirection: "row", alignItems: "flex-start", gap: 8 }}>
       <View style={{ width: size.slot, alignItems: "center", paddingTop: 2 }}><Icon name="CircleAlert" size={size.icon} color={c.statusDanger} /></View>
       <RichText numberOfLines={3} style={{ flex: 1, color: c.statusDanger, fontSize: 13, lineHeight: 18 }}>{r.text}</RichText>
@@ -279,7 +274,7 @@ function PeekBody({ agentId, theme, compact, onAsking, footer }: { agentId: stri
   return <View style={{ gap: 10 }}>
     {s.turn ? <TurnView turn={s.turn} theme={theme} maxRows={PEEK_ROWS} compact={compact} />
       : s.error ? <Text style={{ color: c.foregroundMuted, fontSize: 12 }}>{"Couldn't load this turn. Open chat to see it."}</Text>
-      : turnPhase(s) === "none" ? <Text style={{ color: c.foregroundMuted, fontSize: 12 }}>{NO_SAVED_TURN}</Text>
+      : s.source === "saved" ? <Text style={{ color: c.foregroundMuted, fontSize: 12 }}>No saved turn for this agent.</Text>
       : <Spinner color={c.foregroundMuted} size={12} label="Reading the agent's turn" />}
     {permissions.map(p => <PermissionBlock key={p.id} p={p} theme={theme} compact={compact} busy={busy === p.id} primary={false} note={null} flat onRespond={r => void respond(p, r)} />)}
     {footer(s, startedAt, permissions.length > 0)}
@@ -362,14 +357,8 @@ export function usePeekOpen(): ((id: string, node: () => unknown) => void) | nul
   }, [host]);
 }
 
-/** Closes this host's peek (a cut option's hover card opens beside the row, where the peek would sit). Null without a host. */
-export function usePeekClose(): (() => void) | null {
-  const host = useContext(PeekContext);
-  return useMemo(() => host ? () => host.api.event({ type: "close" }) : null, [host]);
-}
-
 /** A question in the peek or the sheet: its id and title, then the card itself (the same QuestionBody as everywhere). */
-function QuestionPeek({ id, theme, compact, questions, onGone }: { id: string; theme: Theme; compact: boolean; questions: PeekQuestion; onGone: () => void }) {
+function QuestionPeek({ id, theme, compact, questions, onGone, header = true }: { id: string; theme: Theme; compact: boolean; questions: PeekQuestion; onGone: () => void; header?: boolean }) {
   const c = theme.colors;
   const at = questionOfPeek(id);
   const found = at ? questions(at.workspaceId, at.questionId) : null;
@@ -379,7 +368,7 @@ function QuestionPeek({ id, theme, compact, questions, onGone }: { id: string; t
   if (!found || gone) return null;
   const { workspace, question } = found;
   return <View style={{ gap: 10 }}>
-    <QuestionTitle accessibilityRole="header" question={question} colors={c} style={{ color: c.foreground, fontSize: 14, lineHeight: 20, fontWeight: "600" }} />
+    {header && <RichText accessibilityRole="header" style={{ color: c.foreground, fontSize: 14, lineHeight: 20, fontWeight: "600" }}>{`${question.id} · ${question.title}`}</RichText>}
     <QuestionBody workspace={workspace} question={question} theme={theme} compact={compact} dismissAt="foot" onClose={onGone} />
   </View>;
 }
@@ -549,17 +538,16 @@ export function PeekHost({ where, theme, compact, openAgent, names, chatBeside =
       {open && anchor && !covers && <FloatingSurface modal={false} anchor={{ x: anchor.x, y: anchor.y }} width={anchor.width} onClose={closeAndReturn} role="region" label={asked ? "Question" : `${names?.(open) ?? "Agent"}: current turn`} contentRef={peekRef} onSize={sz => setHeight(h => Math.abs(h - sz.height) > 1 ? sz.height : h)}
         dataSet={{ followPeek: open }}
         style={{ backgroundColor: isLight(c) ? c.surface0 : c.surface1, borderRadius: 10, maxHeight: asked ? sideRoom ?? Math.max(320, vh - 32) : 520, ...raised(c), ...(Platform.OS === "web" ? { boxShadow: `${(raised(c) as { boxShadow: string }).boxShadow}, 0px 8px 24px rgba(0, 0, 0, ${isLight(c) ? 0.12 : 0.4})` } as object : {}) }}>
-        {/* The peek's DOM hover (invariant 287): a Pressable's hover here ended as the pointer reached a button inside
-            (Open chat, an option), and the peek started closing under it. */}
-        <View {...(hoverWithinProps(inside => dispatch({ type: inside ? "peekEnter" : "peekLeave", t: clock() })) as object)} style={{ padding: 12 }}>
+        <Pressable accessible={false} focusable={false} onHoverIn={() => dispatch({ type: "peekEnter", t: clock() })} onHoverOut={() => dispatch({ type: "peekLeave", t: clock() })}
+          onFocus={() => dispatch({ type: "peekEnter", t: clock() })} onBlur={() => dispatch({ type: "peekLeave", t: clock() })} style={{ padding: 12 }}>
           {asked && questions ? <QuestionPeek key={open} id={open} theme={theme} compact={false} questions={questions} onGone={closeAndReturn} />
             : <PeekBody key={open} agentId={open} theme={theme} compact={false} onAsking={onAsking} footer={(s, startedAt, asking) => <DesktopFooter s={s} startedAt={startedAt} asking={asking} theme={theme} onOpen={openChat(open)} />} />}
-        </View>
+        </Pressable>
       </FloatingSurface>}
-      {sheet && questions && questionOfPeek(sheet) && <Modal title={(() => { const at = questionOfPeek(sheet)!; const f = questions(at.workspaceId, at.questionId); return f ? f.question.title : "Question"; })()}
+      {sheet && questions && questionOfPeek(sheet) && <Modal title={(() => { const at = questionOfPeek(sheet)!; const f = questions(at.workspaceId, at.questionId); return f ? `${f.question.id} · ${f.question.title}` : "Question"; })()}
         open onOpenChange={o => { if (!o) setSheet(null); }}>
         <Modal.Content contentContainerStyle={{ padding: compact ? 16 : 20 }}>
-          <QuestionPeek key={sheet} id={sheet} theme={theme} compact questions={questions} onGone={closeSheet} />
+          <QuestionPeek key={sheet} id={sheet} theme={theme} compact questions={questions} header={false} onGone={closeSheet} />
         </Modal.Content>
       </Modal>}
       {compact && sheet && !questionOfPeek(sheet) && <Modal title={names?.(sheet) ?? "Agent"} open onOpenChange={o => { if (!o) setSheet(null); }}>

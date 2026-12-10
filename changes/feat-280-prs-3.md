@@ -1,2 +1,0 @@
-- A pull request's changed files show under its conversation on the Pull requests page, each with its +/−; open one to read its patch in place.
-- A line at the top of the pane jumps to the description, the conversation or the files.

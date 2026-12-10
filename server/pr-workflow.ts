@@ -5,15 +5,9 @@ import { graphiteAuthToken } from "./graphite";
 import { WriteBehind } from "./write-behind";
 import { repoKey } from "../shared/reviewers";
 import {
-  commandName, detect, resolveWorkflow, workspaceReviewComments, type ReviewComments,
-  repoReview, reviewRules, setReviewRules, type AgentMode, type AgentWorkflow, type Detection, type PrWorkflow, type ReviewFix,
+  commandName, detect, emptyPrWorkflowConfig, prWorkflowConfigSchema, repoSetting, resolveWorkflow, reviewFixFor, reviewCommentsFor, workspaceReviewComments, type ReviewComments,
+  noReviewRepos, repoReview, setNoReviewRepos, type AgentWorkflow, type Detection, type PrWorkflow, type PrWorkflowConfig, type PrWorkflowView, type RepoWorkflowView, type ReviewFix,
 } from "../shared/pr-workflow";
-import {
-  configReviewRules, emptyPrWorkflowConfig, normalise, parseConfig, prWorkflowConfigSchema, repoSetting, reviewCommentsFor, reviewFixFor, workflowById, workflowFor,
-  type PrWorkflowConfig, type PrWorkflowView, type RepoWorkflowView,
-} from "../shared/workflows";
-import { cacheAge } from "../shared/cache-age";
-import { forgeOf } from "../shared/forge";
 
 /**
  * The PR workflow setting (`pr-workflow.json`, owner-only, next to state.json) and its auto-detection. Detection
@@ -78,29 +72,10 @@ export class PrWorkflowStore {
    */
   private pathsRead: { at: number; value: Promise<Map<string, string[]>> } | null = null;
   private passPaths(): Promise<Map<string, string[]>> {
-    if (this.pathsRead && cacheAge(this.now(), this.pathsRead.at) < PATHS_PASS_MS) return this.pathsRead.value;
+    if (this.pathsRead && this.now() - this.pathsRead.at < PATHS_PASS_MS) return this.pathsRead.value;
     const value = this.paths(); this.pathsRead = { at: this.now(), value };
     void value.catch(() => { if (this.pathsRead?.value === value) this.pathsRead = null; });
     return value;
-  }
-  /**
-   * The developer's GitHub logins (every gh account), for the default's "No review in your own repos". Set by the
-   * server; a local `gh auth status` read gh's own client caches for an hour.
-   */
-  logins: () => Promise<string[]> = async () => [];
-  private loginsRead: Promise<void> | null = null;
-  /**
-   * Reads the logins into the review rules. Never waits on gh past `waitMs` (a hanging gh leaves the last logins, and
-   * an RPC never waits on it: rpc-ack); one read at a time. A changed login set counts as a save (scopes, Needs you).
-   */
-  refreshLogins(waitMs = 0): Promise<void> {
-    this.loginsRead ??= this.logins().then(list => {
-      const before = reviewRules().logins.join();
-      setReviewRules({ logins: list });
-      // Only the rule tells your own repositories from the rest, so only a rule that differs between them cares.
-      if (reviewRules().logins.join() !== before && this.current().rule.own !== this.current().rule.other) this.onChanged();
-    }, () => undefined).finally(() => { this.loginsRead = null; });
-    return Promise.race([this.loginsRead, new Promise<void>(resolve => setTimeout(resolve, waitMs).unref?.())]);
   }
   /** Called after every save, so derived files (scopes.json) can be rewritten. */
   onChanged: () => void = () => undefined;
@@ -116,14 +91,13 @@ export class PrWorkflowStore {
   async read(): Promise<PrWorkflowConfig> {
     if (this.cached) return this.cached;
     let config: PrWorkflowConfig;
-    // Version 1 (fields per repository) moves to Workflows here, every repository's settings kept (`fromV1`).
-    try { config = parseConfig(JSON.parse(await readFile(this.path, "utf8"))); }
+    try { config = prWorkflowConfigSchema.parse(JSON.parse(await readFile(this.path, "utf8"))); }
     catch (error) {
       // An unreadable file means the defaults (auto everywhere), never an error that stops merging or tracking.
       config = emptyPrWorkflowConfig();
       if ((error as NodeJS.ErrnoException).code !== "ENOENT") config.migratedAt = new Date(this.now()).toISOString();
     }
-    this.cached = config; setReviewRules(configReviewRules(config));
+    this.cached = config; setNoReviewRepos(noReviewRepos(config));
     return config;
   }
   /** Synchronous view for hot paths (attention, scopes); defaults until the first read finishes. */
@@ -133,8 +107,9 @@ export class PrWorkflowStore {
     const next = this.tail.then(async () => {
       const config = structuredClone(await this.read());
       work(config);
-      const parsed = prWorkflowConfigSchema.parse(normalise(config));
-      this.cached = parsed; setReviewRules(configReviewRules(parsed));
+      for (const [key, value] of Object.entries(config.repos)) { if (value.review === "team") delete value.review; if (!value.workflow && !value.mergeMethod && !value.reviewFix && !value.reviewComments && !value.review && !value.deploy) delete config.repos[key]; }
+      const parsed = prWorkflowConfigSchema.parse(config);
+      this.cached = parsed; setNoReviewRepos(noReviewRepos(parsed));
       this.persist.set(parsed);
       this.onChanged();
       return parsed;
@@ -153,13 +128,13 @@ export class PrWorkflowStore {
     const seed = await found();
     return this.mutate(c => {
       if (c.migratedAt) return;
-      if (seed) for (const w of c.workflows) if (w.reviewFix.kind === "builtin") w.reviewFix = { kind: "command", command: REVIEW_FIX_SEED };
+      if (seed && c.reviewFix.kind === "builtin") c.reviewFix = { kind: "command", command: REVIEW_FIX_SEED };
       c.migratedAt = new Date(this.now()).toISOString();
     });
   }
 
   private async machineState(fresh: boolean) {
-    if (!fresh && this.machine && cacheAge(this.now(), this.machine.at) < this.ttl) return this.machine;
+    if (!fresh && this.machine && this.now() - this.machine.at < this.ttl) return this.machine;
     const [gtInstalled, signedIn] = await Promise.all([this.probe.gtInstalled(), this.probe.signedIn()]);
     this.machine = { at: this.now(), gtInstalled, signedIn };
     return this.machine;
@@ -168,7 +143,7 @@ export class PrWorkflowStore {
   async detect(repo: string, fresh = false, freshMachine = fresh): Promise<Detected> {
     const key = repoKey(repo);
     const hit = this.detected.get(key);
-    if (!fresh && hit && cacheAge(this.now(), hit.at) < this.ttl) return hit;
+    if (!fresh && hit && this.now() - hit.at < this.ttl) return hit;
     const machine = await this.machineState(freshMachine);
     const candidates = [...new Set((await this.passPaths()).get(key) ?? [])];
     let path = candidates[0] ?? null;
@@ -185,7 +160,7 @@ export class PrWorkflowStore {
   private guess(): PrWorkflow { return this.machine?.gtInstalled && this.machine.signedIn ? "graphite" : "github"; }
   /** The cached resolution, without touching the disk: hot paths use this. */
   cachedWorkflow(repo: string | null): PrWorkflow {
-    const setting = workflowFor(this.current(), repo).workflow.ship;
+    const { setting } = repo ? repoSetting(this.current(), repo) : { setting: this.current().default };
     if (setting !== "auto") return setting;
     return (repo && this.detected.get(repoKey(repo))?.workflow) || this.guess();
   }
@@ -205,13 +180,11 @@ export class PrWorkflowStore {
    * (`noReview`) only when all of them are No review: one team repository among them keeps the team wording, since the
    * hook text is per workspace, not per PR.
    */
-  /** The mode an agent is told for `repo`: "gitlab" for a GitLab project, else the repository's workflow. */
-  agentMode(repo: string | null): AgentMode { return repo && forgeOf(repo) === "gitlab" ? "gitlab" : this.cachedWorkflow(repo); }
   agentWorkflow(repo: string | null, repos: Iterable<string> = repo ? [repo] : []): AgentWorkflow {
     const all = [...repos];
     const comments = workspaceReviewComments((all.length ? all : [repo]).map(r => reviewCommentsFor(this.current(), r)));
     // "reply" is today's text, so it isn't written: scopes.json and the hook stay byte-for-byte what they were.
-    const workflow: AgentWorkflow = { mode: this.agentMode(repo), reviewFix: commandName(reviewFixFor(this.current(), repo)), ...(comments !== "reply" ? { reviewComments: comments } : {}) };
+    const workflow: AgentWorkflow = { mode: this.cachedWorkflow(repo), reviewFix: commandName(reviewFixFor(this.current(), repo)), ...(comments !== "reply" ? { reviewComments: comments } : {}) };
     return all.length && all.every(r => repoReview(r) === "none") ? { ...workflow, noReview: true } : workflow;
   }
   reviewFix(repo: string | null): ReviewFix { return reviewFixFor(this.current(), repo); }
@@ -219,21 +192,15 @@ export class PrWorkflowStore {
 
   async view(repos: Iterable<string>, fresh = false, github: (repo: string) => RepoWorkflowView["github"] = () => null, canMerge: (repo: string) => boolean | null = () => null): Promise<PrWorkflowView> {
     const config = await this.read();
-    void this.refreshLogins();
     const machine = await this.machineState(fresh);
     const rows: RepoWorkflowView[] = [];
     for (const repo of [...new Set([...repos].map(repoKey))].sort()) {
       const d = await this.detect(repo, fresh, false);
-      const { workflow, from } = workflowFor(config, repo);
-      rows.push({
-        repo, workflow: workflow.id, workflowFrom: from, setting: workflow.ship, inherits: from !== "repo", detected: d.workflow, effective: resolveWorkflow(workflow.ship, d.workflow),
-        reason: d.reason, path: d.path, mergeMethod: workflow.mergeMethod, reviewFix: workflow.reviewFix, reviewComments: workflow.reviewComments, review: workflow.review,
-        deploy: config.repos[repo]?.deploy ?? null, github: github(repo), canMerge: canMerge(repo),
-      });
+      const { setting, inherits } = repoSetting(config, repo);
+      const own = config.repos[repo];
+      rows.push({ repo, setting, inherits, detected: d.workflow, effective: resolveWorkflow(setting, d.workflow), reason: d.reason, path: d.path, mergeMethod: own?.mergeMethod ?? null, reviewFix: own?.reviewFix ?? null, reviewComments: own?.reviewComments ?? null, review: own?.review ?? "team", deploy: own?.deploy ?? null, github: github(repo), canMerge: canMerge(repo) });
     }
-    // A workflow's count: the known repositories on it, picked or by the rule.
-    const workflows = config.workflows.map(w => ({ ...w, repos: rows.filter(r => r.workflow === w.id).length }));
-    const other = workflowById(config, config.rule.other);
-    return { gt: { installed: machine.gtInstalled, signedIn: machine.signedIn }, workflows, rule: { ...config.rule }, logins: [...reviewRules().logins], default: other.ship, reviewFix: other.reviewFix, reviewComments: other.reviewComments, repos: rows };
+    return { gt: { installed: machine.gtInstalled, signedIn: machine.signedIn }, default: config.default, reviewFix: config.reviewFix, reviewComments: config.reviewComments, repos: rows };
   }
+
 }

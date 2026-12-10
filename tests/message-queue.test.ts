@@ -75,21 +75,6 @@ test("live bug: an answer whose send timed out but arrived is never sent a secon
   assert.equal((await f.delivery()).state, "sent");
 });
 
-test("a send confirmed late tells the sent listener like one confirmed at once, marked as recovered", async t => {
-  const received: string[] = [];
-  const f = await setup(t, {
-    deliver: (_target, _text, messageId) => { received.push(messageId); return new Promise(() => undefined); },
-    arrived: async (_agent, messageId) => received.includes(messageId),
-  });
-  const told: { kinds: string[]; to: boolean; recovered: boolean }[] = [];
-  f.queue.onSent = (items, to, recovered) => { told.push({ kinds: items.map(i => i.kind), to: typeof to === "string" && to.length > 0, recovered: !!recovered }); };
-  await f.engine.answer(f.wid, "Q1", "A", undefined, "send"); void f.engine.idle();
-  await f.timers.fire(); await f.engine.idle();
-  await f.timers.fire(); await f.engine.idle();
-  assert.equal((await f.delivery()).state, "sent");
-  assert.deepEqual(told, [{ kinds: ["answer"], to: true, recovered: true }], "the arrival check found it: the listener hears it once");
-});
-
 test("a send that never left never fails: 15 s, 1 min, then every 5 min, and at once when the daemon comes back", async t => {
   let reachable = false; let calls = 0;
   const f = await setup(t, { deliver: async target => { calls++; if (!reachable) throw new DeliveryDeferred("Paseo unreachable"); return target.recipients[0]!; } });
@@ -463,19 +448,4 @@ test("a loaded, busy agent: when its timeline can't tell, the transcript decides
   const quick = new PaseoGateway((async (work: (c: unknown) => Promise<unknown>) => work({ ...client, fetchAgentTimeline: async () => found })) as never);
   quick.transcriptArrived = async () => { throw new Error("not read when the timeline answers"); };
   assert.equal(await quick.arrivedMessage("a1", "m-1", since, "x"), true);
-});
-
-test("answers first: a turn-end check queued before an answer still goes after it in the envelope", async t => {
-  // 2026-12-05 check-message-queue: a turn-end check (kind message, priority now) queued when the turn ended went out
-  // ahead of the developer's answer, because "now" items sorted by age. Answers lead every envelope (invariant 36).
-  const f = await setup(t);
-  f.queue.register("message", { resolve: async () => ({ target: { workspaceId: f.wid, recipients: ["main-agent"] } }), project: async () => undefined });
-  f.queue.enqueue({ id: "turn-end:main-agent:t1", kind: "message", key: f.wid, ref: { agentId: "main-agent" }, messageId: "turn-end-0001", text: "Follow-up turn-end check: your turn ended with this still open.", priority: "now", state: "queued" });
-  f.timers.now += 1_000;
-  await f.engine.answer(f.wid, "Q1", "A", undefined, "send"); await f.engine.idle();
-  assert.equal(f.delivered.length, 1, "one envelope");
-  const parts = f.delivered[0]!.text.split(/\n---\n/).map(p => p.trim());
-  assert.equal(parts.length, 2);
-  assert.match(parts[0]!, /^Follow-up answer Q1 /, "the answer leads");
-  assert.match(parts[1]!, /^Follow-up turn-end check/);
 });

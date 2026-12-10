@@ -1,4 +1,3 @@
-import { featureOffMessage } from "../shared/features.mjs";
 import type { Suggestion } from "../shared/nobody";
 import { join } from "node:path";
 import { randomUUID } from "node:crypto";
@@ -18,7 +17,6 @@ import { holderOf } from "../shared/issue-workspace";
 export type { DispatchPlan, ExistingWorkspace, SourceRoute } from "../shared/dispatch";
 import type { LinearList } from "./linear-issues";
 import { NEW_OF, NEW_WORK } from "../shared/new-name";
-import { bareRef } from "../shared/forge";
 
 /**
  * New's worker side (docs/dispatch.md): the dispatch store (`dispatch.json`), reading a source, the preview every
@@ -52,11 +50,6 @@ export type AgentChoice = { config: Record<string, unknown>; label: string; pick
 export type GithubItem = { title: string; body: string | null; state: string | null };
 
 export type DispatchDeps = {
-  /**
-   * The Dispatch switch (shared/features.mjs, invariant 242): off, nothing starts (dispatch, preview and sources are
-   * refused with the switch's words) and a queued dispatch waits, untouched, until it's on again. Absent: on.
-   */
-  featureGate?: (id: "dispatch:run") => Promise<boolean>;
   store: DispatchStore;
   linear: { list(o?: { limit?: number; fresh?: boolean }): Promise<LinearList>; get(key: string): Promise<LinearIssue | null>; search(query: string): Promise<LinearList> };
   /** A GitHub issue or PR, read in process (server/github-api.ts); null when it can't be read. */
@@ -148,7 +141,6 @@ export class DispatchService {
   }
   /** What New lists when it opens: the developer's Linear issues (one shared read a minute) and the latest dispatches. */
   async sources(o: { fresh?: boolean; query?: string } = {}) {
-    await this.requireOn();
     const [linear, file, projects, learned] = await Promise.all([
       o.query ? this.d.linear.search(o.query) : this.d.linear.list({ limit: LIST_SHOWN, fresh: o.fresh }), this.d.store.read(),
       this.d.projects().catch(() => [] as DispatchProject[]), this.d.learned().catch(() => ({})),
@@ -197,7 +189,6 @@ export class DispatchService {
 
   /** The preview: everything a dispatch would do with these inputs, and what blocks it. Reads only. */
   async preview(input: DispatchInput, actor: Actor = { kind: "developer" }): Promise<DispatchPlan> {
-    await this.requireOn();
     const raw = input.source.trim();
     const [file, projects] = await Promise.all([this.d.store.read(), this.d.projects().catch(() => [] as DispatchProject[])]);
     const source = raw ? await this.readSource(raw, { body: usesBody(effectiveActions(file.actions)) }) : parseSource("");
@@ -316,7 +307,7 @@ export class DispatchService {
     const project = (await this.d.projects().catch(() => [] as DispatchProject[])).find(p => p.id === r.projectId);
     if (!project) { await this.patch(id, { state: "failed", step: "Finding the project", error: `${r.projectName} isn't in Paseo any more.`, leftBehind: "Nothing was created.", prompt: null }); return; }
     const local = r.workspace === "local";
-    await this.patch(id, { state: "creating", step: local ? `Opening ${project.name}` : r.prNumber ? `Checking out ${bareRef(r.prNumber)}` : `Creating the worktree from ${r.base}`, attempts: r.attempts + 1, nextTryAt: null, error: null });
+    await this.patch(id, { state: "creating", step: local ? `Opening ${project.name}` : r.prNumber ? `Checking out #${r.prNumber}` : `Creating the worktree from ${r.base}`, attempts: r.attempts + 1, nextTryAt: null, error: null });
     let workspace: WorkspaceHandle;
     try {
       const sourceSpec = local ? { kind: "directory", path: project.path, projectId: project.id }
@@ -367,12 +358,8 @@ export class DispatchService {
       this.timer.unref?.();
     });
   }
-  private async gated(id: "dispatch:run"): Promise<boolean> { try { return await this.d.featureGate?.(id) ?? true; } catch { return true; } }
-  private async requireOn(): Promise<void> { if (!await this.gated("dispatch:run")) throw new Error(featureOffMessage("dispatch")); }
-  /** Runs every queued dispatch whose retry is due (the timer, the worker's start, a reconnect, the switch turned on). */
+  /** Runs every queued dispatch whose retry is due (the timer, the worker's start, a reconnect). */
   async retryDue(): Promise<void> {
-    // Off: the queued ones wait as they are; turning Dispatch on calls this again (index.server.ts features.onSet).
-    if (!await this.gated("dispatch:run")) return;
     const file = await this.d.store.read();
     for (const r of Object.values(file.records)) if (r.state === "queued" && (!r.nextTryAt || Date.parse(r.nextTryAt) <= this.now())) this.kick(r.id, null, null);
     this.schedule();

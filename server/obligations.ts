@@ -6,11 +6,10 @@ import { communicationKey, communicationSchema, replyRecorded, type Communicatio
 import { storedTrigger, type TaskTrigger, type TaskTriggerInput } from "../shared/task-trigger";
 import { currentQuestion } from "../shared/questions";
 import { RECHECK_DAYS } from "../shared/task-due";
-import { resolveTask, sameTask, similarLines, similarOpen, tasksListed } from "../shared/task-dup";
+import { resolveTask, sameTask, similarLines, similarOpen } from "../shared/task-dup";
 
 type Update = {
-  /** Required for a new task; an update by id keeps the stored title when it is left out. */
-  id?: string; title?: string; status: Obligation["status"]; afterPrs?: string[]; evidence?: string;
+  id?: string; title: string; status: Obligation["status"]; afterPrs?: string[]; evidence?: string;
   /** While blocked: the developer's question. Kept across blocked updates that omit it; dropped when the task leaves blocked. */
   ask?: string;
   /** While blocked: the question (Q7) the task waits on, instead of an ask. Its words become the ask, and it covers the task. */
@@ -39,19 +38,16 @@ type Update = {
  */
 function newTaskCheck(w: Workspace, input: Update): Obligation | undefined {
   if (!input.caller || input.new) return undefined;
-  const same = sameTask(w, input.title!, input.caller);
+  const same = sameTask(w, input.title, input.caller);
   if (same) return same;
-  const similar = similarOpen(w, input.title!);
-  if (similar.length) throw tasksListed(similarLines(similar));
+  const similar = similarOpen(w, input.title);
+  if (similar.length) throw new Error(similarLines(similar));
   return undefined;
 }
 
 export function updateObligation(w: Workspace, input: Update): Obligation {
-  const { id, status, dependencyStage, enable_follow_up, communication } = input;
-  // An update by id keeps its title (title-kept-by-id): after a compaction agents know the id, not the exact words.
-  if (!id && !input.title?.trim()) throw new Error("title is required for a new task; an update by id keeps the stored title.");
+  const { id, title, status, dependencyStage, enable_follow_up, communication } = input;
   const existing = id ? resolveTask(w, id) : (communication ? w.obligations.find(o => o.communication && !finishedTask(o) && communicationKey(o.communication) === communicationKey(communicationSchema.parse(communication))) : undefined) ?? newTaskCheck(w, input);
-  const title = input.title ?? existing!.title;
   const afterPrs = input.afterPrs ?? existing?.afterPrs ?? [];
   const evidence = input.evidence ?? existing?.evidence ?? "";
   // question="Q7": blocked on an open (or answered) question; its words become the ask and it covers the task, so the
@@ -91,8 +87,6 @@ export function updateObligation(w: Workspace, input: Update): Obligation {
   // A task blocked on the developer gets none by default: the answer (or the question closing) is what moves it, and a
   // default date would hold that (shared/task-due.ts taskDue). Only a recheck the agent passes holds it.
   const recheckAt = finished ? undefined : recheck !== undefined ? new Date(recheck).toISOString() : ask ? undefined : kept ?? (afterPrs.length ? undefined : new Date(now + RECHECK_DAYS * 86_400_000).toISOString());
-  // The ask's own time: kept while the same ask stays blocked, new when the task blocks again or asks something else.
-  const blockedAt = ask ? (existing?.status === "blocked" && existing.ask === ask ? existing.blockedAt : undefined) ?? new Date(now).toISOString() : undefined;
   const finishedAt = finished ? (existing && finishedTask(existing) ? existing.finishedAt : undefined) ?? new Date(now).toISOString() : undefined;
   const record = { title, status, afterPrs, evidence: evidence || (destination ? `Reply to ${destination.recipient}: ${destination.threadUrl}` : ""), enable_follow_up: followUp, dependencyStage: stage, category: "follow_up" as const, ...(destination ? { communication: destination } : {}), ...(trigger !== undefined ? { trigger } : {}) };
   // Who is working on it: set whenever status is working (the named agent, else the caller); kept as history otherwise.
@@ -108,27 +102,10 @@ export function updateObligation(w: Workspace, input: Update): Obligation {
     if (need) existing.need = need; else delete existing.need;
     if (recheckAt) existing.recheckAt = recheckAt; else delete existing.recheckAt;
     if (finishedAt) existing.finishedAt = finishedAt; else delete existing.finishedAt;
-    if (blockedAt) existing.blockedAt = blockedAt; else delete existing.blockedAt;
-    if (status !== "waived") delete existing.waivedBy;
     if (pointed && ask) existing.coveredBy = pointed.id;
     if (input.note) existing.note = input.note;
     return existing;
   }
-  const added = { ...record, ...(recheckAt ? { recheckAt } : {}), ...(finishedAt ? { finishedAt } : {}), ...(blockedAt ? { blockedAt } : {}), ...(ask ? { ask } : {}), ...(need ? { need } : {}), ...(pointed && ask ? { coveredBy: pointed.id } : {}), ...(input.caller ? { createdBy: input.caller } : {}), ...(input.note ? { note: input.note } : {}), id: randomUUID(), revision: 0 };
+  const added = { ...record, ...(recheckAt ? { recheckAt } : {}), ...(finishedAt ? { finishedAt } : {}), ...(ask ? { ask } : {}), ...(need ? { need } : {}), ...(pointed && ask ? { coveredBy: pointed.id } : {}), ...(input.caller ? { createdBy: input.caller } : {}), ...(input.note ? { note: input.note } : {}), id: randomUUID(), revision: 0 };
   w.obligations.push(added); return added;
-}
-
-/**
- * a-developer-can-retire-one-task (#633): the developer's Not needed on one open task. It waives that task through the
- * agent's own path (updateObligation, status waived, the reason as evidence), marks it as the developer's, and touches
- * nothing else: the other tasks stay as they are, and no agent is sent anything (a waived task is in no message).
- */
-export function waiveTask(w: Workspace, input: { obligationId: string; expectedRevision: number; reason: string; now?: number; by?: string }): Obligation {
-  const reason = input.reason.trim();
-  if (!reason) throw new Error("Say in a few words why the task isn't needed: the reason is kept in Activity.");
-  const o = w.obligations.find(x => x.id === input.obligationId);
-  if (!o || o.revision !== input.expectedRevision || finishedTask(o)) throw new Error("Task changed or is already finished. Refresh it before marking it not needed.");
-  const waived = updateObligation(w, { id: o.id, status: "waived", evidence: reason, now: input.now });
-  waived.waivedBy = input.by ?? "developer";
-  return waived;
 }

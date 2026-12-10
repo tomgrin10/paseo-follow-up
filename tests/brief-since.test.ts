@@ -174,11 +174,11 @@ test("Q8 on Home: raised issues head Needs you and count in it, making the group
   const { listEntries } = await import("../shared/list-entries");
   const { homeCounts } = await import("../shared/home");
   const model = { groups: [], needs: 0, byKey: new Map(), hold: null, raised: 2 } as never;
-  const entries = listEntries({ model, closed: new Set(), openProjects: new Set(), pages: {}, results: null, hits: null, filter: null, overseer: false, touch: false, afterNeeds: false });
+  const entries = listEntries({ model, closed: new Set(), openProjects: new Set(), pages: {}, briefLine: undefined, results: null, hits: null, filter: null, overseer: false, touch: false, afterNeeds: false });
   assert.deepEqual(entries.map(e => e.type === "header" ? `${e.type}:${e.group}:${e.count}` : e.type), ["header:needs:2", "raised"]);
   assert.equal(homeCounts(model).needs, 2, "the strip's Needs you counts them too");
   // Folded: the header still counts them, the rows hide with the group.
-  const closed = listEntries({ model, closed: new Set(["needs"]), openProjects: new Set(), pages: {}, results: null, hits: null, filter: null, overseer: false, touch: false, afterNeeds: false });
+  const closed = listEntries({ model, closed: new Set(["needs"]), openProjects: new Set(), pages: {}, briefLine: undefined, results: null, hits: null, filter: null, overseer: false, touch: false, afterNeeds: false });
   assert.deepEqual(closed.map(e => e.type), ["header"]);
 });
 
@@ -186,13 +186,12 @@ test("nobody-s-on-it-is-needs-you: the sidebar badge counts the raised issues fr
   const { buildHome, homeCounts } = await import("../shared/home");
   const model = buildHome({ rows: [], tracked: [], paseo: [], now: Date.now(), raised: 1 });
   assert.equal(homeCounts(model).needs, 1, "a raise alone makes Needs you 1");
-  // Home and the sidebar item both count useHomeCounts (invariant 249: arrangedCounts over useHomeModel), and
-  // useHomeModel takes the worker's raised list from the home feed's store: no per-surface read that could disagree.
+  // Home and the sidebar item both count homeCounts(useHomeModel(...)), and useHomeModel takes the worker's raised list
+  // from the home feed's store: no per-surface read that could disagree or go stale.
   const live = await readFile(new URL("../client/live.tsx", import.meta.url), "utf8");
-  assert.match(live, /const count = useHomeCounts\(sources\)\.needs;/);
+  assert.match(live, /const count = homeCounts\(useHomeModel\(sources\)\)\.needs;/);
   const data = await readFile(new URL("../client/home-data.ts", import.meta.url), "utf8");
   assert.match(data, /extras\.queue\(\)\.needs\.length/);
-  assert.match(data, /arrangedCounts\(m, arranged\)/, "useHomeCounts counts raised rows with the arrangement (arrangedCounts adds model.raised)");
   assert.match(data, /buildHome\(\{[^}]*raised[,} ]/);
   const home = await readFile(new URL("../client/home.tsx", import.meta.url), "utf8");
   assert.doesNotMatch(home, /useRaised|linearQueueRpc/, "Home reads no queue of its own for Needs you");

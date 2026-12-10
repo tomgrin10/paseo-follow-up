@@ -1,7 +1,6 @@
 import { settleWithin, stopDeadline, type Deadline } from "./teardown";
 import { mkdir, open, readFile, rename, stat, unlink } from "node:fs/promises";
 import { readFileSync, unlinkSync } from "node:fs";
-import { execFileSync } from "node:child_process";
 import { join } from "node:path";
 import { createHash, randomUUID } from "node:crypto";
 import { stateSchema, workspaceSchema, type State, type Workspace } from "../shared/model";
@@ -34,36 +33,15 @@ export interface LockOptions {
  * A lock's pid is a live worker only while it runs, is still a Paseo plugin process (a fork of plugin-process.js), and
  * started no later than the lock was written (`lockedAt`, with OWNER_START_SLACK_MS): after the worker exits its pid
  * can be reused by anything, another plugin's worker included (a daemon restart starts them all at once), and that
- * must not block the next start. Without /proc (macOS) the same facts come from `ps`; only where neither can say does
- * a running pid count.
+ * must not block the next start. Where /proc can't be read (not Linux), a running pid counts.
  */
 export function workerOwner(pid: number, lockedAt = Infinity): boolean {
   try { process.kill(pid, 0); } catch (error) { if ((error as NodeJS.ErrnoException).code === "ESRCH") return false; }
   let cmdline: string;
-  let started: number | null;
-  try { cmdline = readFileSync(`/proc/${pid}/cmdline`, "utf8"); started = processStart(pid); }
-  catch (error) {
-    if ((error as NodeJS.ErrnoException).code !== "ENOENT") return true;
-    if (existsProc()) return false;
-    const facts = psFacts(pid);
-    if (!facts) return true;
-    cmdline = facts.command; started = facts.started;
-  }
-  if (!/plugin-process\.[cm]?[jt]s(\0|\s|$)/.test(cmdline)) return false;
+  try { cmdline = readFileSync(`/proc/${pid}/cmdline`, "utf8"); } catch (error) { return (error as NodeJS.ErrnoException).code !== "ENOENT" || !existsProc(); }
+  if (!/plugin-process\.[cm]?[jt]s(\0|$)/.test(cmdline)) return false;
+  const started = processStart(pid);
   return started === null || started <= lockedAt + OWNER_START_SLACK_MS;
-}
-/**
- * A process's command line and start time (ms since the epoch, to the second) from `ps`, for hosts without /proc;
- * null when ps is missing or doesn't know the pid. `lstart` in the C locale is a fixed "Mon Dec  7 20:15:34 2026".
- */
-export function psFacts(pid: number): { command: string; started: number | null } | null {
-  try {
-    const out = execFileSync("ps", ["-ww", "-o", "lstart=", "-o", "command=", "-p", String(pid)], { encoding: "utf8", env: { ...process.env, LC_ALL: "C" }, timeout: 2_000, stdio: ["ignore", "pipe", "ignore"] });
-    const m = /^\s*(\w{3} \w{3} +\d+ \d\d:\d\d:\d\d \d{4})\s+(.*)$/s.exec(out.trimEnd());
-    if (!m) return null;
-    const started = Date.parse(m[1]!);
-    return { command: m[2]!, started: Number.isFinite(started) ? started : null };
-  } catch { return null; }
 }
 /** Clock and rounding slack between a process's start time (/proc, 10 ms ticks on a 1 s boot time) and a file's mtime. */
 export const OWNER_START_SLACK_MS = 2_000;
@@ -109,13 +87,6 @@ export class Store {
    */
   private holds = 0;
   private held: { volatile: boolean } | null = null;
-  /**
-   * A rule every workspace must meet when it is committed or loaded (a-task-ask-is-always-answerable: a task blocked on
-   * the developer has its card). It runs on the store's own copy before it is frozen, only for workspaces the commit
-   * changed, plus once for each workspace at load, so a rule no write path remembered still holds. Returns whether it
-   * changed the workspace. The worker sets it; a bare store (tests, tools) has none.
-   */
-  normalize: ((w: Workspace) => boolean) | null = null;
   /** Workspaces the store owns: validated copies, frozen, never a caller's object (committed-workspaces-are-owned). */
   private owned = new WeakSet<Workspace>();
   private holdTimer: ReturnType<typeof setTimeout> | null = null;
@@ -143,7 +114,6 @@ export class Store {
     try { state = text === null ? { version: 1, workspaces: [] } : stateSchema.parse(JSON.parse(text)); }
     catch { throw new Error("Saved follow-up state could not be read. Restore state.json before continuing."); }
     // Loaded state is validated whole; it is also what the next write's per-workspace validation compares against.
-    if (this.normalize) for (const w of state.workspaces) this.normalize(w);
     if (!this.state) { this.state = deepFreeze(state); this.saved = this.state; for (const w of state.workspaces) this.owned.add(w); }
     return this.state;
   }
@@ -341,9 +311,7 @@ export class Store {
     const workspaces = next.workspaces.map(w => {
       if (this.owned.has(w)) return w;
       changed = true;
-      const parsed = workspaceSchema.parse(w) as Workspace;
-      this.normalize?.(parsed);
-      const copy = deepFreeze(parsed);
+      const copy = deepFreeze(workspaceSchema.parse(w) as Workspace);
       this.owned.add(copy); return copy;
     });
     return changed ? { ...next, workspaces } : next;
@@ -360,14 +328,9 @@ export class Store {
     await mkdir(this.directory, { recursive: true, mode: 0o700 });
     const path = join(this.directory, "worker.lock");
     const token = `${process.pid}:${randomUUID()}`;
-    // a-written-claim-is-released (invariant 380): the store owns its release from before the claim is written, so a
-    // stop that starts between the write and lock() returning (the caller hasn't got the release yet) still frees it.
-    this.claim = { path, token };
     const claim = async () => {
       const file = await open(path, "wx", 0o600);
       try { await file.writeFile(token); } finally { await file.close(); }
-      // A claim that lands after close() began is given back at once: stop may already be past its release.
-      if (this.closing) { this.releaseLock(); throw stopping(); }
     };
     const started = Date.now();
     for (;;) {
@@ -404,22 +367,14 @@ export class Store {
         if (await readFile(path, "utf8").catch(() => null) === prior) await unlink(path);
       } finally { await recovery.close(); await unlink(`${path}.recovery`); }
     }
-    return async () => this.releaseLock();
-  }
-  /** This store's worker.lock claim, known from before it is written (invariant 380). */
-  private claim: { path: string; token: string } | null = null;
-  /**
-   * Gives back this store's lock claim, whether or not lock() has returned yet (invariant 380). Mandatory ownership
-   * cleanup, even after the save deadline expires: synchronous, so no filesystem callback queues behind it that stop
-   * could abandon just before process.exit() (invariant 40). Only removes this claim, never a replacement.
-   */
-  releaseLock(): void {
-    const claim = this.claim;
-    if (!claim) return;
-    let held: string;
-    try { held = readFileSync(claim.path, "utf8"); }
-    catch (error) { if ((error as NodeJS.ErrnoException).code === "ENOENT") return; throw error; }
-    if (held === claim.token) unlinkSync(claim.path);
+    // Mandatory ownership cleanup, even after the save deadline expires: do not queue filesystem callbacks
+    // that stop could abandon just before process.exit(). Only remove this claim, never a replacement.
+    return async () => {
+      let held: string;
+      try { held = readFileSync(path, "utf8"); }
+      catch (error) { if ((error as NodeJS.ErrnoException).code === "ENOENT") return; throw error; }
+      if (held === token) unlinkSync(path);
+    };
   }
   /** A wait between lock attempts that close() cuts short; it never keeps the process alive on its own. */
   private lockPause(ms: number): Promise<void> {

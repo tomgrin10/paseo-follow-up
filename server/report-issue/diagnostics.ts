@@ -1,8 +1,7 @@
-// Vendored from paseo-plugin-kit v0.5.0-beta.1 (report-issue/diagnostics.ts). Do not edit; change the kit and run `paseo-kit vendor report-issue <dir>`.
 import { execFile } from "node:child_process";
 import { readFile } from "node:fs/promises";
 import { arch, release, type } from "node:os";
-import type { DiagnosticsSection } from "./render.ts";
+import type { DiagnosticsSection } from "./render";
 
 /**
  * Diagnostics every plugin shares: the machine (OS, arch, kernel, distribution, Node) and the CLIs agents run on
@@ -50,9 +49,7 @@ export async function environment(o: EnvironmentOptions = {}): Promise<Diagnosti
  */
 export class LogRing {
   private lines: string[] = [];
-  private size: number;
-  private now: () => Date;
-  constructor(size = 40, now = () => new Date()) { this.size = size; this.now = now; }
+  constructor(private size = 40, private now = () => new Date()) {}
   push(level: "warn" | "error", text: string) {
     const t = this.now().toISOString().slice(11, 19);
     this.lines.push(`${t} ${level.padEnd(5)} ${text.replace(/\s+/g, " ").slice(0, 400)}`);

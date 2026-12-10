@@ -37,7 +37,7 @@ const facts = (id: string): PaseoWorkspaceLite => ({ id, name: id, project: null
   pinnedAt: id === "a" ? "2026-11-02T00:00:00Z" : id === "d" ? "2026-11-01T00:00:00Z" : null, labels: id === "h" ? ["infra"] : [], background: id === "f" } as PaseoWorkspaceLite);
 const view = (patch: Partial<HomeView> = {}) => ({ ...DEFAULT_HOME_VIEW, ...patch });
 const entries = (m: HomeModel, v: HomeView, filter: HomeGroupId | null) =>
-  listEntries({ model: m, closed: new Set(), openProjects: new Set(["acme/app", "acme/api"]), pages: {}, results: null, hits: null, filter, overseer: true, touch: false, afterNeeds: false, arranged: arrangeHome(m, v, facts) });
+  listEntries({ model: m, closed: new Set(), openProjects: new Set(["acme/app", "acme/api"]), pages: {}, briefLine: undefined, results: null, hits: null, filter, overseer: true, touch: false, afterNeeds: false, arranged: arrangeHome(m, v, facts) });
 const shownRows = (es: ReturnType<typeof entries>) => es.filter(e => e.type === "row").map(e => (e as { s: Workstream }).s.workspaceId);
 
 for (const [name, v] of [["no filters", view()], ["Show background on", view({ show_background: true })], ["a Project filter", view({ projects: ["acme/app"] })],
@@ -70,7 +70,7 @@ test("status badges: raised issues count in Needs you, as its list draws them", 
   assert.ok(es.some(e => e.type === "raised"), "the raised rows are drawn under the filter");
 });
 
-test("status badges: clearing the filter brings back the whole list, Pinned and the Assistant on top", () => {
+test("status badges: clearing the filter brings back the whole list, Pinned and the Overseer on top", () => {
   const m = model(rows);
   const filtered = entries(m, view(), "running");
   assert.ok(!filtered.some(e => e.type === "overseer" || (e.type === "section" && e.title === "Pinned")), "filtered: one group only");
@@ -126,75 +126,4 @@ test("status badges: tap filters, tap again clears; the filtered badge stays at 
   assert.deepEqual(badges(r).map(b => b.props.testID), ["follow-up-status-badge-needs", "follow-up-status-badge-running"], "the badge on stays while its group is empty");
   await act(() => { r.update(el(null, counts({}))); });
   assert.equal(badges(r).length, 0, "nothing to count: no row at all");
-});
-
-// ---------- one row on a phone (2.7.0 polish) ----------
-// 2026-12-06, the developer on beta.24's phone sidebar: under "Filter workspaces" the six badges wrapped to two rows
-// with a big gap, about a fifth of the screen before the first workspace. "vertical space is very important… make it
-// smaller, also the spacing between the badges rows, and also make them fit in one row?" On a phone the badges are one
-// row that scrolls sideways under an edge fade (nothing-hides-past-the-edge's visible sign of more), each a smaller
-// pill in a 44 touch box; the desktop sidebar still wraps.
-const flat = (style: unknown) => Object.assign({}, ...[style].flat(Infinity).filter(Boolean)) as Record<string, number | string>;
-const six = counts({ needs: 12, updates: 3, older: 5, running: 4, waiting: 2, quiet: 9 });
-const phone = async (filter: HomeGroupId | null = null, c = six) => {
-  let r!: ReturnType<typeof create>;
-  await act(() => { r = create(createElement(StatusBadges as never, { theme, counts: c, filter, onFilter: () => {}, touch: true } as never)); });
-  return r;
-};
-const scroller = (r: ReturnType<typeof create>) => r.root.findAll(n => n.type === "ScrollView" && !!n.props.horizontal);
-const fades = (r: ReturnType<typeof create>) => r.root.findAll(n => typeof n.type === "string" && typeof n.props.testID === "string" && (n.props.testID as string).startsWith("follow-up-status-badges-fade-")).map(n => n.props.testID as string).sort();
-
-test("status badges on a phone: one row in a sideways scroller, Needs you first, list order kept", async () => {
-  const r = await phone();
-  const s = scroller(r);
-  assert.equal(s.length, 1, "one sideways scroller");
-  assert.notEqual(flat(s[0]!.props.contentContainerStyle).flexWrap, "wrap", "its badges never wrap onto a second row");
-  assert.equal(flat(s[0]!.props.contentContainerStyle).flexDirection, "row");
-  assert.equal(flat(s[0]!.props.contentContainerStyle).columnGap, 4, "compact spacing fits more badges before the fade");
-  assert.deepEqual(badges(r).map(b => b.props.testID), ["needs", "updates", "older", "running", "waiting", "quiet"].map(g => `follow-up-status-badge-${g}`));
-  // Zero counts stay hidden, as before.
-  assert.ok(!badges(r).some(b => b.props.testID === "follow-up-status-badge-sending" || b.props.testID === "follow-up-status-badge-later"));
-});
-
-test("status badges on a phone: a smaller pill in a 44 touch box", async () => {
-  const r = await phone();
-  for (const b of badges(r)) {
-    const box = flat(typeof b.props.style === "function" ? (b.props.style as (s: object) => unknown)({}) : b.props.style);
-    const pill = r.root.findAll(n => n.type === "View" && n.props.testID === `${b.props.testID}-pill`)[0];
-    assert.ok(pill, `${b.props.testID} draws its pill`);
-    const h = flat(pill!.props.style).height as number;
-    assert.equal(flat(pill!.props.style).paddingHorizontal, 8, "trim the phone pill's side padding");
-    assert.ok(h <= 24, `the pill is smaller than beta.24's 28 (${h})`);
-    assert.ok(h + 2 * (box.paddingVertical as number) >= 44, `the touch box is 44 tall (${h} + 2 × ${box.paddingVertical})`);
-    assert.equal(box.paddingHorizontal ?? 0, 0, "the touch box never grows sideways into its neighbour");
-    assert.equal(b.props.hitSlop, undefined, "no sideways hit slop on phones");
-  }
-});
-
-test("status badges on a phone: the fade shows only on the side with more", async () => {
-  const r = await phone();
-  const s = () => scroller(r)[0]!;
-  assert.deepEqual(fades(r), [], "nothing measured yet: no fade");
-  await act(() => { (s().props.onLayout as (e: object) => void)({ nativeEvent: { layout: { width: 300, height: 44 } } }); });
-  await act(() => { (s().props.onContentSizeChange as (w: number, h: number) => void)(520, 44); });
-  assert.deepEqual(fades(r), ["follow-up-status-badges-fade-right"], "more past the right edge");
-  await act(() => { (s().props.onScroll as (e: object) => void)({ nativeEvent: { contentOffset: { x: 100 } } }); });
-  assert.deepEqual(fades(r), ["follow-up-status-badges-fade-left", "follow-up-status-badges-fade-right"], "mid-way: both edges");
-  await act(() => { (s().props.onScroll as (e: object) => void)({ nativeEvent: { contentOffset: { x: 220 } } }); });
-  assert.deepEqual(fades(r), ["follow-up-status-badges-fade-left"], "at the end: only what's behind");
-  await act(() => { (s().props.onContentSizeChange as (w: number, h: number) => void)(280, 44); });
-  await act(() => { (s().props.onScroll as (e: object) => void)({ nativeEvent: { contentOffset: { x: 0 } } }); });
-  assert.deepEqual(fades(r), [], "everything fits: no fade");
-});
-
-test("status badges on the desktop sidebar: still wrap, no scroller", async () => {
-  let r!: ReturnType<typeof create>;
-  await act(() => { r = create(createElement(StatusBadges as never, { theme, counts: six, filter: null, onFilter: () => {}, touch: false } as never)); });
-  assert.equal(scroller(r).length, 0);
-  assert.equal(flat(r.root.findAll(n => typeof n.type === "string" && n.props.accessibilityLabel === "Filter by status")[0]!.props.style).flexWrap, "wrap");
-  for (const b of badges(r)) {
-    const pill = flat((b.props.style as (s: object) => unknown)({}));
-    assert.equal(pill.paddingHorizontal, 7, "desktop padding stays unchanged");
-    assert.equal(pill.height, 20, "desktop height stays unchanged");
-  }
 });

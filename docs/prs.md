@@ -8,9 +8,9 @@
   `<config>/graphite/auth`, then `~/.graphite_user_config`, skipping missing or invalid files. `<config>` is
   `$XDG_CONFIG_HOME` or `~/.config`; Graphite API requests use the same reader. Detection reads only files, never runs
   `gt`, and caches for 10 minutes.
-- **What the setting holds.** Workflows (below), the rule, each repository's pick and its deploy check. The first
-  start seeds `/fix-pr` into every workflow on the built-in steps when that command or skill exists.
-- **Review comments** (`reviewComments`, a workflow's setting; **Fix with**, the
+- **What the setting holds.** The default, per-repository overrides, merge methods, and the review-fix command. The
+  first start seeds `/fix-pr` when that command or skill exists.
+- **Review comments** (`reviewComments`, default and per repository, the first row of Shipping PRs; **Fix with**, the
   review-fix command, follows it and hides when it is Off): **Fix and reply** (`reply`, the default and what every install did before) fixes,
   pushes, then answers and closes the threads it addressed; **Fix only** (`fix`) pushes the fix and leaves every GitHub
   comment and thread to people, so no repair title, hook or batch text asks for a reply (`FIX_ONLY_LINE`, invariant
@@ -23,143 +23,6 @@
   (`TaskWording` in `server/tasks.ts`).
 - **UI:** Settings → Following → Shipping PRs (`client/shipping.tsx`). Tests: `tests/pr-workflow.test.ts`.
   End to end: `npm run test:github-mode`.
-
-## Repositories, keys and links (GitHub and GitLab)
-
-`shared/forge.ts` is the one place that knows what a repository and a PR key look like (invariant 334,
-`one-forge-module`). A repository is GitHub's `owner/name` or a GitLab project `host/group/…/project` (the host comes
-first, with a dot; any depth of subgroups). A PR key is `<repo>#<number>` on both, so `gitlab.acme.dev/platform/app#18`
-is merge request !18. Callers parse with `parsePrKey`, `repoOfKey`, `numberOfKey`, `prRef` and `prOfUrl`, validate
-with `repoSchema` (or `githubRepoSchema` for GitHub-only features: reviewers, PR stats, Graphite, the browser
-companion, Compass trackers) and build links with `prUrl`/`repoUrl`. GitLab's API id for a project is its path,
-URL-encoded once (`gitlabProjectId`).
-
-A project's repository (`gitProjectRepo`, `server/daemon.ts`) comes from Paseo's remote key, else the checkout's
-`origin`, through `repoOfRemote`. A github.com remote reads as before. Another host counts as a GitLab when it is
-gitlab.com, the host in `GITLAB_HOST`, or one `glab auth status --hostname <host>` knows (`server/gitlab-hosts.ts`,
-`gitlab-host-check-is-lazy`): asked once per host after the worker's first tick (a no is asked again after an hour),
-never for github.com and never during the cold start; until then the project has no repository, as before.
-`FOLLOW_UP_GLAB_BIN` points the check at another glab (tests use a fake).
-
-### Reading GitLab merge requests
-
-`Github.observe` is the one funnel every PR read goes through (the engine's ticks, Refresh, Done, PR actions). It hands
-GitLab PRs to `server/gitlab.ts` (invariant 335, `gitlab-reads-load-on-demand`), which it imports with a dynamic
-`import()` the first time one is observed, so a host with only GitHub PRs never loads it. GitHub's off state, budget,
-Graphite and the deploy check don't apply to them; a workspace whose PRs are all on GitLab never says "GitHub off".
-
-The reader runs `glab api --hostname <host> <path>` (an argument array, never a shell; auth is glab's own per host,
-`glab auth login` or `GITLAB_TOKEN` with `GITLAB_HOST`; paths from `gitlabMrApi`/`gitlabProjectApi` in
-`shared/forge.ts`; a host with a port goes in `GITLAB_HOST`, since glab refuses it in `--hostname`; glab's own update
-check is off, `GLAB_CHECK_UPDATE=false`, and so is its usage telemetry, `GLAB_SEND_TELEMETRY=false` (otherwise every call
-also POSTs an event to the host's `/usage_data/track_event`), and it runs outside any git directory; its own paging, since `--paginate`
-prints each page as its own array) and fills the same Snapshot GitHub's reader does, with `prWorkflow: "gitlab"`:
-
-| Snapshot | GitLab |
-| --- | --- |
-| `state`, `head`, `base`, `headBranch`, `draft` | `state` (opened and locked are OPEN), `sha`, `target_branch`, `source_branch`, `draft` |
-| `trunk` | the project's `default_branch`, cached an hour |
-| `conflict`, `mergeStateStatus` | `has_conflicts`; `detailed_merge_status` in GitHub's words (mergeable CLEAN, need_rebase BEHIND, conflict DIRTY, checking UNKNOWN, any other block BLOCKED) |
-| `reviewDecision` | `/approvals`: APPROVED, REVIEW_REQUIRED while approvals are left, CHANGES_REQUESTED from `requested_changes` |
-| `threads` | `/discussions` that are resolvable and not resolved, every page |
-| `failedChecks`, `otherFailedChecks`, `checksPending`, `checksRunning`, `checksSeen`, `checksHead` | the head pipeline's jobs: every failed or canceled job counts, an `allow_failure` one as optional; manual and skipped jobs are nothing reported; a pipeline on another commit is nothing reported on the head yet |
-| `mergeWhenReady` | `merge_when_pipeline_succeeds` / `auto_merge_enabled` |
-
-It backs off like GitHub's reader (`dueForRead`, merged and closed MRs aren't read again). A due MR, hot or not,
-costs the MR and its approvals (`gitlab-hot-reads-cost-two-calls`): two calls a tick when nothing else changed, not
-five. Approvals are read every time because gitlab.com moves no MR field on an approval (checked live; nor on a
-resolved thread). The head pipeline's jobs are read again only while the pipeline runs or when it moved
-(`pipelinePrint`: head, id, status). Discussions are read again while the last read had an unresolved one (only then can
-a resolve change anything), when what tells of a new one moved (`notesPrint`: user_notes_count, updated_at, head, merge
-status, state, target), on Refresh (a fresh read), or when the last full read is `FULL_READ_MS` (10 min) old. So an
-approval or a resolve shows at the next tick. A Refresh costs three calls an MR (the MR, approvals, discussions; a
-finished pipeline's jobs and the project's default branch stand), and a Refresh within `REFRESH_REUSE_MS` (30 s) of an
-MR's last read reuses that read (`gitlab-refresh-reuses-a-recent-read`), so pressing it again and again can't spend the
-host's pace or get a write rate-limited. An action's own reads read, except during a rate-limit pause, when they keep
-the last status with the pause's line like every read; that line is never an unread status, so it never blocks Merge
-or When ready (`realPrError`, `gitlab-pause-keeps-the-limited-line`).
-A failed read keeps what is known; a 404 says the merge request is
-unavailable; no glab says so. A rate limit (HTTP 429, `gitlab-rate-limit-pauses-the-host`) pauses reads on that host,
-like GitHub's out-of-budget: each MR keeps its last snapshot with a plain line, "GitLab is rate-limiting requests; status as of HH:MM UTC" (a
-Refresh during the pause answers at once with it and makes no call; the line isn't a failed read, so it never makes an
-MR hot or forces a full read afterwards), one never read
-says when reads resume, and nothing on that host is read, even fresh, until the pause ends. glab 1.132.0 prints only `glab: HTTP 429` (no Retry-After), so the pause is one minute,
-doubling while 429s repeat, up to 15; a successful read starts over. When GitLab's 429 carries RateLimit headers, glab
-prints `rate limited by <name>, retry after Ns`, and the pause is at least that long.
-
-GitLab has no budget to read, and self-hosted limits vary widely, so Follow-up paces each GitLab host itself
-(`gitlab-reads-are-paced-per-host`, `Pace` in `shared/poll.ts`), in the same budgets map as GitHub's accounts (keyed
-per forge host, `paceKey`). A host starts at `PACE_START` (60) calls a minute, spent a tick (15 s) at a time; calls
-spent past a window come off the next. A 429 halves it (down to `PACE_MIN`) and starts the pause above; after
-`PACE_QUIET_MS` (3 min) with no 429 in which the pace held a read back, it grows by a quarter (up to `PACE_MAX`). The
-developer's Refresh, foreground reads (agent tools, actions) and writes never wait on it and go first; they still
-count. Background reads go to hot MRs (never read, moving, busy or watched) before settled ones, longest unread first,
-while the window has the MR's likely cost left; an MR held back keeps its last snapshot, so its age shows as GitHub's
-does, and one never read says its first read is coming. There is no setting.
-
-A host that sends GitLab's RateLimit headers paces background reads by its own numbers instead of that guess
-(`gitlab-reads-follow-the-host-budget`, `ServerRate`, `paceRoom` in `shared/poll.ts`). gitlab.com's limit is per user
-(`burst_traffic_per_user_free_plan`, 100 a minute) and shared with everything else on the account: agents' own glab
-calls, a browser tab. Every Follow-up `glab api` read runs with `-i`, and `glabInclude` strips the status line and
-headers before the JSON, keeping RateLimit-Limit, -Remaining and -Reset (Unix seconds) on the host's pace. Background
-reads go while Remaining, less the calls they reserve, stays at or above `GITLAB_RESERVE` (20), and stop below it until
-Reset, so the developer's own actions keep that much; after Reset they assume the full Limit until the next answer
-says otherwise. Refresh, foreground reads and writes never wait on it. A host that sends none (self-managed may not)
-keeps the fixed pace and its 429 halving, and a 429 still pauses any host. Under the reserve, an action (Merge, When
-ready on or off, retarget, reviewers: prepare and confirm, and When ready's own pipeline check) reuses an MR read 30 s
-old or newer (`REFRESH_REUSE_MS`) instead of reading it again, so the reserve goes to the write
-(`gitlab-actions-spare-the-reserve`, `ObserveOptions.action`); the merge is pinned to the reviewed head either way.
-
-`wait_for_checks` follows GitLab merge requests from these reads. The PR sheet links the
-merge request on GitLab (never Graphite, `viaGraphite`). Tests use `tests/fixtures/fake-glab.mjs` with
-`tests/fixtures/glab/` (`tests/gitlab.test.ts`).
-
-### Acting on GitLab merge requests
-
-Every surface writes a GitLab merge request as `!49` (on GitLab `#49` is an issue) and a GitHub PR as `#49`: the
-reference comes from shared/forge.ts (`refOf`, `prRef`, `fullRefOf`; invariant 346, `forge-refs`), never a
-hand-built `#${…}`. Counts say "MR" when every change counted is on GitLab ("Merge 2 MRs", "0 of 2 MRs merged",
-`changeNoun(...).short`), else "PR"; a bare `!49` in text links a tracked merge request.
-
-Invariant 336 (`gitlab-writes-go-through-glab`). A GitLab merge request ships the way GitHub mode does: the forge
-merges it, with no Graphite between (`forgeMerges` in `shared/pr-actions.ts`, true for `prWorkflow` github and
-gitlab; `forgeName` says which in every sentence). So merge readiness is GitLab's own verdict through the same
-`mergeBlockers` (a blocked `detailed_merge_status` with nothing else named reads "A GitLab merge check"), and Needs
-you offers Merge on an approved, mergeable MR. Every write goes through `Github`'s write funnel, which hands a GitLab
-key to the GitLab module (`gitlabWriter`, the same on-demand `import()` as the reader), so `server/pr-actions.ts`
-never imports GitLab code and GitHub's off state never gates a GitLab action (`needGithub`, `githubFirst` take the
-repository):
-
-| Action | glab (an argument array, `--repo <project URL> --yes`) |
-| --- | --- |
-| Merge | `glab api --method PUT …/merge_requests/<iid>/merge -f sha=<head>` (`-F squash=true` when chosen), bottom to top like GitHub mode |
-| When ready on | the same call with `-F auto_merge=true -F merge_when_pipeline_succeeds=true` (the older key for self-managed GitLab before `auto_merge`): merge when the pipeline succeeds. Never `glab mr merge --auto-merge`: glab 1.132.0 asks for auto-merge only while the deprecated `pipeline` field runs, which gitlab.com leaves null, so it merged at once. GitLab itself merges at once when no pipeline runs, so When ready is refused up front without a pipeline running on the MR's head; one on an older commit counts as none (`GITLAB_NO_PIPELINE`, `gitlabPipelineOnHead`, `gitlab-when-ready-needs-the-head-pipeline`; `Gitlab.autoMerge` reads the MR fresh before the call). Should GitLab merge it at once anyway, that counts as a merge ("Merged !N.") and a stack's next MR still gets When ready (`gitlab-merged-at-once-is-a-merge`) |
-| When ready off | `glab api --method POST projects/<id>/merge_requests/<iid>/cancel_merge_when_pipeline_succeeds` |
-| Retarget a stacked MR | `glab mr update <iid> --target-branch <trunk>` after its parent merges, when GitLab didn't |
-| Add reviewers | `glab mr update <iid> --reviewer +<username>` (usernames only; GitLab has no team reviewers) |
-
-The merge method is the repository's saved one: squash sends `squash=true`; merge, rebase or none saved sends nothing,
-so the project's own merge method and squash setting apply. Auto-merge needs no repository switch (`autoMergeAllowed`). A refusal is
-certain only with evidence (`gitlab-write-certain-only-with-evidence`): a 4xx from GitLab quotes it ("GitLab refused
-it: …"), and when GitLab wasn't reached (glab missing, "no such host", "connection refused") it says so: "Couldn't
-reach <host> (connection refused), so nothing was merged." Everything else is uncertain and the follow-up read
-decides: every 5xx (500, 502, 503, 504), glab killed on the timeout, "context deadline exceeded", and a Go error after
-the request went out (EOF, a GOAWAY, a broken pipe). A 429 (`glab: … (HTTP 429)`) on any write is certain too, since
-GitLab refused before doing anything: "GitLab is rate-limiting requests right now; nothing was merged. Try again in a
-minute." It also starts the host's read pause (`gitlab-rate-limit-pauses-the-host`), and a stack's child merge isn't
-retried into the pause. The
-reader fills `reviewers` (asked, approved, the author), so Add reviewers is confirmed from the MR and a team-review
-repository's MR with nobody asked shows Add reviewers. Reviewer suggestions stay GitHub-only: the picker takes typed
-GitLab usernames and says "Suggestions aren't on GitLab yet."
-
-Agents in a GitLab workspace get PR-workflow mode `gitlab` (`AgentMode`, `PrWorkflowStore.agentMode`; agent-facing
-only, never a Settings choice): `glab mr create --fill --yes`, `glab mr update --ready` / `--target-branch`, the merge
-request's unresolved discussions through `glab api`, and a checks line and polling nudge in glab's words
-(`checksLineFor`, `pollsGitlab`). `register_pr` takes the merge request's `url` in place of `repo` and `number`, and
-submissions count `glab mr create`'s URL line as ownership evidence (`server/submissions.ts`). Still GitHub-only, each
-said where its control would be: Graphite, merge queues and deploy checks (Settings → Shipping PRs' row: "aren't on
-GitLab yet"), PR statistics ("PR statistics aren't on GitLab yet."), reviewer suggestions, and approving from
-Follow-up (no forge has that action). Guarded by `tests/gitlab-writes.test.ts`.
 
 ## Without GitHub (optional integration)
 
@@ -190,63 +53,20 @@ signing in is picked up without a restart.
 Guarded by `tests/works-without-github.test.ts`, `tests/works-without-github-worker.test.ts` (the real worker with no
 gh) and `npm run test:no-gh` (a real daemon, gh missing and signed out).
 
-## Workflows
-
-A **workflow** (`shared/workflows.ts`, `pr-workflow.json` version 2) is one named bundle of every shipping setting:
-the shipping tool (`ship`: Auto, Graphite, GitHub), the merge method (`mergeMethod`; null is each repository's own
-default on GitHub, and a method a repository doesn't allow falls back to it), Review (`review`, below), Review comments
-and Fix with. Each repository uses exactly one workflow, with no per-field overrides: a repository that should differ
-gets a workflow of its own (Duplicate, then edit). The deploy check stays per repository, since it names that
-repository's services.
-
-Which workflow a repository uses (`workflowFor`, with why: `repo`, `own`, `other`):
-
-- **Picked for it** (`repos[x].workflow`): always wins.
-- **Else the rule** (`rule.own`, `rule.other`): repositories whose owner is one of the developer's GitHub logins (every
-  gh account, read from `gh auth status` through `githubApi().accounts()`, never waited on by a reply;
-  `PrWorkflowStore.refreshLogins`) get `rule.own`, every other repository `rule.other`. A login is a user account, so
-  an org's repository is never your own; a fork under your account is, while a PR from it into an org's repository
-  belongs to that repository. A repository Follow-up hasn't seen yet follows the rule with no entry. Until the logins
-  are read, every repository counts as other.
-
-A fresh install has **Team review** and **Agent merges** (the same with No review), and the rule puts both kinds of
-repository on Team review: opt-in, so nothing starts merging itself (`own-repos-are-opt-in`).
-
-**The move from version 1** (`fromV1`, on read; the file is rewritten on the next change): the default becomes Team
-review (and both rule slots), and each repository that set anything is grouped with every repository whose settings
-come out the same into one workflow, named after what differs ("Graphite · Rebase"; 16 repositories set to No review
-become one Agent merges). Every repository, and every new one, ships exactly as before
-(`a-repository-keeps-its-settings-across-the-move`, `tests/workflows.test.ts` over a varied invented config).
-
-**Changes** (`applyChange`, the one path for a Settings control and a confirmed `set_pr_workflow`): `define` (a copy of
-`from` with changes), `edit` (rename or change a setting; every repository on it follows), `delete` (its repositories go
-to `moveTo` or back to the rule; one the rule uses needs `moveTo`; the last one stays), `repo` + `workflow` (null: back
-on the rule) and `rule`. The older per-repository fields still work (`setting`, `mergeMethod`, `review`,
-`reviewComments`, `reviewFix` with `repo`; null is the rule's value): the repository moves to a workflow equal to its
-own with that change, an existing one or a new one named after the difference, and back to the rule when that equals
-the rule's. Setup's shipping step and the Needs-you "Let the agent merge" link use them. Without `repo`, `default`,
-`reviewComments` and `reviewFix` edit the rule's workflow for other repositories.
-
-**Settings** (Settings → Following → Shipping PRs, `client/shipping.tsx`): Workflows, one fold each (Ship with, Merge
-method, Review, Review comments, Fix with; Rename, Duplicate, Delete, with Delete refused up front and the reason when
-the rule uses it), New repositories (the rule's two pickers and whose accounts count), then Repositories, each a
-workflow picker ("By the rule · Team review" first) with why and what it ships with. `pr_workflow` reads the same
-(`workflows` with counts, `rule`, `logins`, rows with `workflow` and `workflowFrom`).
-
 ## Review mode
 
-A workflow's Review is **Team review** or **No review**:
+Each repository is **Team review** (the default) or **No review** (`review: "none"` in `pr-workflow.json`; Team
+review stores nothing, so there is no migration).
 
 - **Team review:** Follow-up asks you to add reviewers and to merge.
 - **No review:** The agent merges its own PRs once checks pass. Follow-up never asks for reviewers or a merge there,
   and a merge flags nobody.
 
 `agentMerges(pr)` (`shared/pr-workflow.ts`) is the one rule: the PR's register_pr `agentMerges` answer wins
-(false hands one merge back), else the review of the repository's workflow decides. It reads the process-wide review
-rules (`setReviewRules`, from `configReviewRules`: the rule's two reviews, the logins, each picked repository's review
-and workflow id); `reviewOf(repo)` returns the mode and why (`repo`, `own`, `other`). `reviewersMissing(pr)` builds on it: the panel's PR rows and the PR sheet show "No reviewers" only for
+(false hands one merge back), else the repository's mode decides. It reads a process-wide set of No review
+repositories. `reviewersMissing(pr)` builds on it: the panel's PR rows and the PR sheet show "No reviewers" only for
 a PR someone will be asked to review. The worker fills it from `pr-workflow.json` first thing in `ready`, before the first tick, and on
-every save. The client fills it from `follow.reviewer-settings` (`review`; an older worker sends only `noReview`), and from each `follow.inbox-list`
+every save. The client fills it from `follow.reviewer-settings` (`noReview`), and from each `follow.inbox-list`
 answer the PRs that hand their merge back (`handedBack`). The daemon withdraws an add-reviewers flag on its next tick;
 the client doesn't wait: its inbox store hands every surface rows through `withoutWithdrawnAsks` and the brief cards
 read the daemon's brief through `liveBrief` (`shared/brief.ts`, which `briefAsks` builds on, so the done-brief rule and this one compose in one place; both keyed by `agentMergesKey`), so the ask leaves the pill, the
@@ -255,10 +75,10 @@ follow the mode: `scopes.json` carries `workflow.noReview`, true only when every
 No review, and the hook and the tools say "merge your own PR once CI is
 green" instead of "Merging and archiving remain the developer's actions."
 
-Set it on the workflow, by picking a workflow for the repository, from the Needs-you reviewers or merge row ("Let the
-agent merge in <repo>", with Undo: `useSetReviewMode`, `client/review-mode.tsx`), or with `set_pr_workflow` (a dry run
-first, then `confirm`). Undo puts back the workflow the repository had picked, or the rule. Invariant
-`a-no-review-repo-never-asks-for-review-or-merge`, `tests/review-mode.test.ts`, `tests/workflows.test.ts`.
+Set it in Settings → Following → Shipping PRs → a repository → Review, from the Needs-you reviewers or merge row ("Let the
+agent merge in <repo>", with Undo), or with `set_pr_workflow` (`review: "team" | "none"`, a dry run first, then
+`confirm`). `pr_workflow` reads it. UI: `client/review-mode.tsx`. Invariant
+`a-no-review-repo-never-asks-for-review-or-merge`, `tests/review-mode.test.ts`.
 
 ## Who merges
 
@@ -297,8 +117,8 @@ reviewers) still run `gh`. `FOLLOW_UP_GITHUB_API` points the client at a fake fo
 
 Every worker read shares that one client (`githubApi()`): PR polling, the deploy probe's ancestry compare
 (`server/deployments.ts`), Summary's PR read (`server/about.ts`), reviewer suggestions (`server/reviewer-config.ts`)
-and the Pull requests page's search, which the ranker's review requests share (`server/pr-inbox.ts`, `graphqlAs` once
-per logged-in account, invariant 373; the account list comes from `gh auth status` once an hour). 2026-11-12: the rc.3 live check still saw ~50 `gh api …/compare/…`
+and the ranker's review-requested search (`server/ranker.ts`, `restAs` once per logged-in account; the account list
+comes from `gh auth status` once an hour). 2026-11-12: the rc.3 live check still saw ~50 `gh api …/compare/…`
 spawns after a start or a deploy; `tests/worker-reads-github-in-process.test.ts` (invariant
 `worker-reads-github-in-process`) runs every read path with its default wiring and fails if one spawns gh, and scans
 `server/` for new gh spawns that aren't writes or token lookups. The setup flow's readiness check still runs
@@ -413,166 +233,6 @@ the cold start's spawns and compares).
 - **Agents** use `merge`, `enable_merge_when_ready` and `disable_merge_when_ready`, which plan and then confirm.
 - **Interrupted sends.** A reload mid-send marks the action `uncertain`.
 
-## The Pull requests page
-
-Since 2.8 Follow-up has a page of its own for pull requests: screen `prs`, opened from its sidebar row ("Follow-up: Pull requests",
-`enable_prs_sidebar_row`, switched in Settings → Chats & display → In the sidebar), Home's header icon, ⌘K "Follow-up: Pull requests" and agents'
-`pr_inbox`. One switch turns it off (`prs`, Settings → Following → Pull requests; invariant 242): then the row, the icon
-and the ⌘K item go, ⌘K offers "Follow-up: PR stats" again and the worker reads nothing for it. It says "merge requests"
-where every repository is GitLab's (`changeNoun`, `shared/forge.ts`).
-
-- **What it lists.** Every open PR the developer authored, reviewed, is assigned or is asked to review (themselves or a team), plus
-  their PRs merged in the last 24 hours, read with one GitHub search per signed-in account (`server/pr-inbox.ts`,
-  `graphqlAs`). Not only tracked workspaces' PRs: a colleague's PR waiting on the developer's review is here too.
-- **GitLab merge requests** (invariant 347). The GitLab merge requests the developer is on are listed beside them:
-  authored, asked to review, assigned, merged in the last day, and the open ones they approved, read from each GitLab
-  host of a repository Follow-up follows with a few `glab api` list reads (`listMine`, `server/gitlab.ts`, loaded on the
-  first list). With GitLab and no GitHub sign-in the page is still offered, as "Merge requests". A GitLab row has
-  Merge, Auto-merge and Add reviewers (through glab); approving and draft or ready aren't built for GitLab yet, so those
-  buttons are absent (`FORGE_ACTIONS`). Its pane shows the description from the list, without Conversation or Files,
-  and its row leaves the checks and review slots blank (no dash) and draws no threads or line counts, which GitLab's
-  list doesn't give.
-- **Sections** (`shared/pr-inbox.ts`, invariant 326): Needs your review, Returned to you, Ready to merge, No reviewers,
-  Waiting on others, Waiting on the author, Drafts, Merging and recently merged (folded), then All and up to 6 custom
-  sections (`set_pr_sections`). Each section keeps its sort, fold and hide per host (`pr-sections.json`). The sections
-  column names each by its short name (`SECTION_NAV`), which wraps instead of being cut; a press shows only that section.
-  A stack sits whole in its lowest open PR's section, and each stacked row says its own state then the PR below it
-  (`stackedWord`): "Ready · after #2220" in green only when it is approved, else "Needs review · after #2220" or
-  "Checks failed · after #2220". A narrow row (pane open, phone) leaves out muted words that repeat its section, but
-  keeps one that names the PR below it (`narrowWord`), so a stacked row in Ready to merge still says it needs review.
-- **Rows.** The title takes the free width and the page leaves out every column no row of a visible section fills
-  (`pageColumns`: one template for the whole page, so each column sits at the same x in every section; a section with nothing in a column leaves it blank). The columns are Reviewers, Status, Changes and Updated, then the action; a stack's place (1/3) and the review threads (2/3) are sparse, so they ride on the row's meta line after its word, as on a phone. The Status column's three glyphs are checks, review and
-  mergeable, each with its words (`statusGlyphs`) as its hover tip and in the row's accessibility label; the pane's
-  Status block says the same words (`paneFacts`), less what the pane's head says and the checks its Checks block (or folded Checks line) says. A review decision is said once, with who (`reviewWords`: "Changes requested by Dana", "Approved by Dana and Rin", "Review required from Kai"; the developer is "you", never their own name: "Needs your review", "Approved by you", the same in `pr_inbox`'s status), never again as a merge "Blocked" or on the reviewers line, which lists only the rest (`reviewersBesideWords`). A dot marks a PR updated since the developer last opened it
-  (`pr-seen.json`, `follow.pr-seen`).
-- **Actions** (invariant 327): a row's primary (Approve, Merge, Add reviewers, Auto-merge, Ready for review; Open opens
-  it on GitHub), the pane's buttons, the stack's Merge stack and the batch bar for selected rows all run
-  `follow.pr-batch`, which `pr_batch` runs too. A tracked PR goes through its workspace's PR actions; any other through
-  `PrActions.inboxAct`, pinned to the head the row showed.
-- **Undo** (invariant 372; `shared/pr-undo.ts`): after Auto-merge, Turn off auto-merge, Ready for review, Mark as draft,
-  Add reviewers or Pick reviewers…, one toast for the whole batch ("Auto-merge on for #12", "Reviewers asked on 3 PRs")
-  offers Undo for 8 s (`UNDO_MS`, Follow-up's own ToastHost: Paseo's toast carries no button). Undo runs the inverse
-  through `follow.pr-batch` (`UNDO_OF`): auto_merge ↔ auto_merge_off, ready ↔ draft, add_reviewers → remove_reviewers,
-  which takes back exactly who each PR was asked (the batch answers `reviewers` per PR; GitHub `DELETE
-  …/requested_reviewers`, GitLab `glab mr update --reviewer -login`). An agent undoes the same way: each inverse is a
-  `pr_batch` action with the same plan → confirm. Merge and Approve have no Undo. A batch's plan reads the page's own
-  writes for `WRITE_KEEP_MS` (`afterWrite`), since GitHub's search lags a write and a row read as before would refuse
-  the Undo ("auto-merge is off"); the rows stay as read, so none jumps section under the developer. The toast shows the
-  moment the action is pressed (`undoFlow`), naming every PR the batch asked for, and the forge's answer narrows it to
-  what changed or takes it away; an Undo pressed before the answer runs once it says what to take back. Its `UNDO_MS`
-  window starts when the answer lands, so a slow write still leaves all of it (`UNDO_WAIT_MS` caps the wait). Add reviewers'
-  toast waits for the answer, which says who was asked. While a row's action runs, its word says what it is doing
-  ("Turning on…") and its button keeps its own name, spinning (`outcomeButton`); once done, the cell only marks it.
-- **The pane** opens beside the list (a resizable split; on a phone, its own screen): the title, branch and changes, the
-  actions, the stack, and the description (`follow.pr-detail`). GitHub bodies mix in HTML, which the page never renders
-  as HTML: `bodyMarkdown` turns `<img>` into Markdown images, keeps `<details>` and `<summary>` for the parser and drops
-  other tags, keeping their words. The parser (`shared/markdown.ts`, invariant 374) reads GitHub's extras: a table is a
-  grid whose cells wrap, aligned by its delimiter row, and on a box too narrow for its columns (`tableFits`) each row
-  stacks as "head cell" lines, never a sideways scroll; a task item shows a read-only box (checked or not); a
-  `<details>` is a fold, its summary line with a chevron, closed unless the tag says `open`. Every other surface that
-  reads Markdown (chat, Home, briefs) gets the same. Images GitHub
-  signed load through `follow.pr-image` as data URLs (`SIGNED_HOSTS`, at most 5 MB, image bytes; `IMAGES_MAX` a
-  description); any other image is a link chip (invariant 185). Files come in a later release.
-- **Facts** (invariant 376): beside the description on a wide pane (720 px and over), a 280 px column: Status (the
-  merge words and Merge when ready), Checks (a pass/fail/running bar, the failed by name, View all: up to 100 checks in
-  place a page at a time, failed first, each opening its run, the rest a link to the forge's checks; else the forge's
-  Checks tab), Reviewers (people and bots with their state, Add with the reviewer picker in place on your own open PR,
-  asking only those not already asked, so Undo takes back just them; Refresh), Linked (the issues it closes, its branch's
-  Linear keys, only those whose team prefix is on a Linear item Follow-up already holds, so "kai/change-2210" is no
-  key, and its workspace's linked issues, each opening where it lives), Assignees and Labels. Everything rides
-  the pane's one request or linked.json; nothing reads Linear for it. On a narrow pane or a phone the column folds into
-  Checks · Reviewers · Linked · Assignees lines under the head, each opening in place. Your own open PR's Description has Edit (a pencil
-  in its header row, like Reviewers' Refresh), which opens the forge's editor (GitHub's PR page, GitLab's edit page). `pr_detail` returns the same assignees,
-  linked issues and checks.
-- **Conversation** (invariants 329, 330): under the description, the PR's review threads, read in the same request as
-  the description (`detailQuery`, 1 point measured either way) and kept per head and per the list's update time.
-  Open threads come first, oldest first, each with its file and line ("· outdated" when its lines are gone), its
-  comments and Reply and Resolve; resolved ones fold under "N resolved", each with Unresolve. Past 50 threads,
-  Show more reads the next page (`follow.pr-detail` with `after`). Reply (⌘↵ sends, Esc closes the field), Resolve and
-  Unresolve run `follow.pr-thread` on a thread the read returned, never an id alone; a resolve that changes nothing
-  writes nothing. Agents read the same threads in `pr_detail` and act with `pr_reply` and `pr_resolve`, planned first
-  (`follow.pr-thread-plan`); an agent's reply or resolve is refused where the repository's Review comments setting is
-  Fix only or Off (invariant 245), while the developer's own click always runs.
-- **Files** (invariant 331): under the conversation, the PR's changed files with what changed and their +/−, read in
-  the same request as the description (`files(first: 100)`, still 1 point measured). A file opens its patch in place:
-  `follow.pr-patch` reads the REST files page that holds it (`repos/<repo>/pulls/<n>/files`, 100 a page, the list's
-  order) once for the PR's head, so every other file on that page opens without a read; nothing is read for a path
-  the read didn't list. Patches draw as lines with their numbers (`patchGutter`: on desktop two gutters, old | new, as a unified diff reads; on a phone one gutter of new numbers, a removed line showing its old number dimmed), wrapped (nothing scrolls sideways; a continuation hangs under the line's own indent, `hangingIndent`, tabs to the next 4-column stop, at most 40 columns, 16 on a phone; drawn from the line's own whitespace, so a copy gives the patch line as written; the phone app's text can't size that box, so there a line wraps from the code's edge), the first 400
-  and then "N more lines · Open on GitHub"; a file GitHub shows no patch for (binary, too large) says so. Past 100
-  files, Show more files reads the next page (`follow.pr-detail` with `filesAfter`). No line comments yet. A line
-  under the head, held at the pane's top while it scrolls, reads Description · Conversation N · Files N and jumps to
-  each. Agents read the files in `pr_detail` (`files_after` pages them) and one file's patch with `pr_patch`
-  (clipped at 20,000 characters).
-- **One PR detail** (invariant 377, `one-pr-detail`): the description, conversation, files and facts are one component,
-  `PrDetailBody` (`client/pr-detail.tsx`), drawn by the pane and by the workspace view's PR sheet
-  (`client/pr-sheet.tsx`, Home, the panel, the pill and the brief open it). Each brings its own facts: the pane its
-  status glyphs, checks, reviewers and labels; the sheet its workspace's facts (required and optional checks with Add to
-  repairs, threads, reviewers, the deploy, how fresh the read is) and its merge and reviewer controls, kept in its
-  `DialogFrame` with the links under the body (invariant 43). The facts column (invariant 376) lives there too, one
-  place per fact: the sheet's own lines already say the checks and reviewers, so under them it shows only what the
-  detail read alone knows, Linked and Assignees; Description's Edit is the same on both, shown on the sheet only when
-  the read says the developer opened the PR (GitHub's `viewerDidAuthor`, GitLab's author among their logins). The read
-  carries the head the caller knows (`follow.pr-detail` `head`), so the sheet never shows an older head's files, and a
-  tracked merge request the list never read gets its description from GitLab once. In a box 680 px and over the facts stand in a column beside
-  the reading, else above it. The sheet reads `follow.pr-detail` only while it is open and the Pull requests feature is
-  on (invariant 328; off, it shows its status as before), keyed by the PR's head and newest thread
-  (`subjectOfWorkspacePr`, `shared/pr-subject.ts`), the same read, cache and budget as the pane's. A GitLab merge
-  request shows its description only, as in the pane.
-- **Keys** (desktop web, invariant 370; `shared/prs-keys.ts`): J/K or ↑/↓ move a row cursor (Home/End jump), G jumps
-  to the next section's first row, ↵ or O opens the row in the pane (with the pane open, the cursor carries it), X
-  selects the row, ⇧J/⇧K and ⇧click select up or down from where the selection started, M merges and A approves the
-  row, or the selection when there is one, and Esc closes the pane, then clears the selection. M and A run exactly
-  what the row's button or the batch bar would (`keyBatch` over `batchOf`, the same `follow.pr-batch` path and
-  `pr_batch` plan), and do nothing where no row offers it. The walk is Home's (`useListKeys`, invariant 27); the page
-  adds its keys through the hook's `onExtra`, so they share its guards: never while typing, never under a menu or
-  dialog, only while focus is on the page. S (or the header's keyboard icon) shows the keys sheet, which lists only
-  the keys that work right now, from `PRS_KEYS`. Every key is plain; none is a combo Paseo binds (`PASEO_BOUND`) and
-  none means something else on Home. On Home, P opens this page while it is on (`homeKey`, `HOME_KEYS`).
-- **Row menu** (invariant 371; `shared/pr-menu.ts`): a row's ⋯ (beside its action on desktop, drawn while the pointer
-  or focus is on the row), right-click, the menu key or ⇧F10, and a long-press on a phone open one list
-  (`prRowMenu`), drawn by Home's row menu (`RowMenu`, invariant 13). Every row has Open on GitHub (or GitLab), Copy link
-  and Send to an agent, or Open workspace instead when a tracked workspace owns the PR. Each section adds its others
-  from the design's table, never its own primary: Pick reviewers… on No reviewers yet, Auto-merge on No reviewers yet
-  (Turn off auto-merge while it is on, Ready to merge too; a ready PR merges instead, as `pr_batch` refuses), Mark as draft on Waiting on others. An action the forge can't
-  take (`FORGE_ACTIONS`) or Dispatch off leaves its item out. Auto-merge and Mark as draft run `follow.pr-batch`; Pick
-  reviewers… opens the pane with the reviewer picker (`ReviewerPicker`, Remember saves the list) and asks the picked
-  logins through `follow.pr-batch` `reviewers` (`pr_batch` takes the same). Each item's `ROW_ACTIONS` entry names its
-  tool (`runPrAction`, `client/row-actions.ts`).
-- **Custom sections and the gear** (invariant 375; `shared/pr-sections.ts`): Add section, at the end of the sections
-  column (after the last card once a PR is open, and on a phone), asks for a name and a filter in GitHub's search words
-  (`author:dana`, `base:release`, `repo:example/app label:billing`), at most 6. The filter is searched as
-  `is:pr is:open archived:false <filter>`, one more alias in the page's one request, and the section shows the
-  developer's open PRs that match, as a card after the built-in ones. It searches GitHub only: GitLab merge requests
-  never show in one, the form says so on a page that lists GitLab, and a GitLab-only page offers no Add section. Each
-  card's gear holds Sort (the four orders, the current one checked), Start folded or Start open, and Hide (the sections
-  column brings it back); a custom one adds Rename…, Edit filter…, Move up and Move down, and Delete (with a confirm).
-  Every item sends the whole sections value through `follow.set-pr-sections`, as `set_pr_sections` does. A filter
-  GitHub refuses (a login or repository that doesn't exist, say) comes back as an error on its alias: that card says
-  "GitHub couldn't search this filter" with GitHub's words and an Edit filter button, and `pr_inbox` carries it as the
-  section's `filterError`. A new or changed filter is read at once (`filtersChanged`: the page reads again after the
-  save, the worker searches on that read), and until its search lands the card and the sections column show a spinner
-  where the count goes (`sectionTally`), never an empty count; `pr_inbox` marks it `reading`.
-- **Send to an agent** (the menu and the pane's actions row, where a tracked PR shows Open workspace instead): opens
-  Dispatch's form with the PR's link as the source and "Fix review comments" (the developer's own with unresolved
-  threads or changes requested), "Work on this PR" (the developer's own with nothing to fix) or "Review this PR"
-  (someone else's; "MR" on GitLab) in its note (`sendWords`, `NewRequest.note`). It starts nothing; the developer picks
-  the action there (docs/dispatch.md). Agents do the same with `pr_send_to_agent`: dispatch's dry run and confirm,
-  with the PR as the source and the same words unless they give a note.
-- **Copy stack** (the stack rail's copy icon): the stack as one `#N title` line per PR, head first as the rail draws
-  it (`stackLines`, `refOf`, so GitLab reads `!N`). It only copies text; agents read the stack from `pr_inbox`.
-- **Stats** is the page's header switch: PR statistics ([pr-stats.md](pr-stats.md)) under the same header
-  (`?view=stats`). Every way to PR stats opens it there while the page is on, including Home's older `?view=stats`.
-- **Reads** (invariant 328): nothing before the page is first opened, every 60 s while it is on screen, never while it
-  is hidden or off. The sidebar row's count reads the worker's copy every 10 minutes (`follow.pr-inbox-badge`). Under
-  GitHub's reserve it waits and says until when.
-- **One review-requested search** (invariant 373): the ranker, the daily message and Settings → Sources' Retry read
-  the page's search (`PrInbox.reviewRequests`), never one of their own: its copy while under 10 minutes old
-  (`BADGE_MS`), else that same search once, joined with one in flight; Retry reads fresh. Before the page was opened,
-  or with the feature off, that read is GitHub only and never wakes the page or its badge (the copy is marked partial,
-  so the page reads again before it shows it). An account whose search fails leaves the others' rows. Measured with
-  a fake GitHub over an hour, two accounts: page open 124 calls before, 120 after; page closed 16 before, 12 after;
-  feature off 4 before, 4 after (the ranker's two reads, now through the same search).
-
 ## Reviewers
 
 - **Lists.** `shared/reviewers.ts` and `server/reviewer-config.ts` keep `reviewers.json`: per repository plus a
@@ -633,35 +293,6 @@ task waits with "Deploy check not set up for owner/repo" without firing, errorin
   PR numbers in a result say the first few and "+N more" (`prRefs`), so a result never outgrows its 2000-char text.
 - **Checks:** `scripts/check-browser-controls.mjs` with `scripts/browser-control-fixture.mjs` and
   `scripts/browser-control-preload.cjs`.
-
-### Setting it up
-
-Send to Paseo is optional: a Paseo plugin (`send-to-paseo`, the local bridge) plus a Chrome extension. A developer who
-doesn't know it exists learns it in two places that draw the same card (`client/send-to-paseo.tsx`): setup's step ends
-with an optional "On the pull request" group, and Settings → Chats & display has an "On pull requests" section. The card
-says what it gives in one line, shows Follow-up's own README picture of it (synthetic data, the theme's variant), and
-then two steps, each with its detected state (invariant 260, `send-to-paseo-setup-says-what-is-true`):
-
-1. **The plugin.** `server/send-to-paseo.ts` reads Paseo's plugin list (`listPlugins`) for the `send-to-paseo` row and,
-   when it runs, the plugin's own cheap `send-to-paseo.summary` RPC (`{ serverId }`, the daemon's id from
-   `PASEO_SERVER_ID` or `$PASEO_HOME/server-id`) for its bridge state and pairing. Not installed: a one-click
-   **Install** (`follow.set-up-send-to-paseo` `install`: Paseo's own `installPluginSource` with `npm:send-to-paseo`,
-   what `paseo plugin install send-to-paseo` runs), with the command beside it. It answers `installing` at once and the
-   card's check reads the result back; a failed install says why. Turned off in Paseo: **Turn on** (`enablePlugin`).
-   Failed to start, or its bridge isn't running: says so and where to look.
-2. **The Chrome extension, paired.** A link to the Chrome Web Store and send-to-paseo's own three pairing steps (open
-   Send to Paseo in the sidebar, Copy the pairing token, paste it into the extension's options). Paired is what the
-   plugin reports (`paired`, set by the first authenticated request from the extension).
-
-States: `absent`, `installing`, `off` (`disabled` when Turn on fixes it), `unpaired`, `working`, `unknown` (installed
-and its pairing unreadable, or the plugin list unreadable: never read as absent) and `checking` (no answer within
-`REPLY_MS`, 300 ms; the read finishes into the 10 s cache, so the RPC always answers in time). The card checks every
-5 s only while it is on screen and until it works; nothing else polls. Once it works Settings shows one quiet
-"Working: paired with Chrome" line, and setup's done page says so; while it doesn't, nothing nags: never in Needs you,
-Home or a notice. Agents: `send_to_paseo_status` and the planned `set_up_send_to_paseo` (pairing stays the developer's).
-Renders: `scripts/screenshots.mjs --only send-setup` installs `scripts/send-to-paseo-stub.ts` (same id and summary
-RPC, no bridge) through the real Install (`FOLLOW_UP_SEND_TO_PASEO_SOURCE`, harness only) and shoots each state.
-Tests: `tests/send-to-paseo-setup.test.ts`.
 
 Tests: `tests/pr-actions.test.ts`, `tests/pr-scale.test.ts`, `tests/pr-owner.test.ts`, `tests/github.test.ts`, `tests/graphite.test.ts`,
 `tests/reviewers.test.ts`, `tests/reviewer-config.test.ts`, `tests/deployments.test.ts`.

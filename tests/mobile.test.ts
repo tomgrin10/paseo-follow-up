@@ -42,9 +42,8 @@ test("phones: a Home row opens its own screen, so the host's back is the only ba
 test("phones: the composer dock clears the bottom inset and keeps its hint off the screen edge", async () => {
   const home = await source("client/home.tsx");
   assert.match(home, /backgroundColor: c\.surface0 \}, bottomInset\(compact\)\]\}>\s*\{!yields && moves\}\s*<ReplyBox/);
-  const reply = await source("client/reply-box.tsx");
-  assert.match(reply, /\{!!hint && !compact && <Text/, "the visible hint is desktop-only");
-  assert.match(reply, /accessibilityHint=\{compact && hint \? hint : undefined\}/, "phones keep it as the input's hint");
+  assert.match(home, /\{!!hint && !compact && <Text/, "the visible hint is desktop-only");
+  assert.match(home, /accessibilityHint=\{compact && hint \? hint : undefined\}/, "phones keep it as the input's hint");
   const kit = await source("client/kit.tsx");
   assert.match(kit, /env\(safe-area-inset-bottom\)/);
 });
@@ -57,8 +56,9 @@ test("the pill's title names the kind of ask, so the phone sheet doesn't repeat 
 
 test("a Needs-you row doesn't repeat its question as its detail", async () => {
   const needs = await source("client/needs-you.tsx");
-  const guarded = [...needs.matchAll(/!!item\.detail && !sameText\(item\.detail, item\.title\)/g)].length;
-  assert.equal(guarded, 2, "both row layouts skip a detail that only repeats the title (a question's title carries no number, invariant 274)");
+  const guarded = [...needs.matchAll(/!!item\.detail && !sameText\(item\.detail, item\.title\.replace\(\/\^Q\\d\+ · \/, ""\)\)/g)].length;
+  assert.equal(guarded, 2, "both row layouts skip a detail that only repeats the title");
+  assert.ok(sameText("Q1 · Which fix should ship?".replace(/^Q\d+ · /, ""), "Which fix should ship?"));
 });
 
 test("phones: the state word lifts dark success green to text contrast; light and passing hues are untouched", async () => {
@@ -111,7 +111,6 @@ test("phones: Home's search results use the list row, the offer sits after Needs
   assert.match(home, /afterNeeds=\{compact && model\.needs > 0 && setupRow \? <><SetupOffer /, "the slot only when there is an offer or Finish setup: an empty one left a gap above the next group");
   assert.match(home, /const setupRow = !!props\.onboarding\?\.offer \|\| !!finishSetupLine\(props\.onboarding, setupClosed\(\)\);/);
   // Nothing followed yet: the way to start is Dispatch, on phones and desktop alike (a first run lands here).
-  // Dispatch off (invariant 242) leaves no button; on, the empty state's one action starts work.
-  assert.match(home, /emptyAction=\{dispatchOn \? <Button [^>]*kind="primary"[^>]*title=\{NEW_NAME\}[^>]*onPress=\{\(\) => openNew\(\)\}/);
+  assert.match(home, /emptyAction=\{<Button [^>]*kind="primary"[^>]*title=\{NEW_NAME\}[^>]*onPress=\{\(\) => openNew\(\)\}/);
   assert.match(home, /\{!\(compact && nothing\) && <DisplayMenu/);
 });

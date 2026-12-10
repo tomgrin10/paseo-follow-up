@@ -443,13 +443,6 @@ test("titles read 'Workspace › Agent' only with several root agents", () => {
   assert.deepEqual(rowTitle({ title: "Reviewer", workspaceTitle: "TKT-1", multiRoot: true }), { primary: "TKT-1", agent: "Reviewer" });
 });
 
-test("rowTitle: an agent named like its workspace adds no › name", () => {
-  // 2026-12-04 phone render: a helper row read "Retry failed card payments at checkout › Retry failed card payments at checkout".
-  assert.deepEqual(rowTitle({ title: "Fix the invoice export", workspaceTitle: "Fix the invoice export", multiRoot: true }), { primary: "Fix the invoice export", agent: null });
-  assert.deepEqual(rowTitle({ title: " fix the Invoice export ", workspaceTitle: "Fix the invoice export", multiRoot: true }), { primary: "Fix the invoice export", agent: null });
-  assert.deepEqual(rowTitle({ title: "Reviewer", workspaceTitle: "Fix the invoice export", multiRoot: true }), { primary: "Fix the invoice export", agent: "Reviewer" });
-});
-
 test("Follow-up events: red CI per head SHA, threads, conflicts and merges, suppressed while repairing", () => {
   const w = workspace({ mainAgentId: "main", prs: [
     pr({ key: "acme/app#1", number: 1, snapshot: snapshot({ head: "s1", failedChecks: ["lint"] }) }),
@@ -599,18 +592,4 @@ test("a-tick-copies-the-state-at-most-once: the seen-event drop never swallows a
   await inbox.observeFollowUp(follow as never); await inbox.observeFollowUp(follow as never);
   assert.equal(copies, 0, "the same merges on later ticks copy the inbox zero times");
   assert.deepEqual((await inbox.store.snapshot()).entries.a1?.needs?.reasons.map(r => r.reason), ["pr_merged"]);
-});
-
-test("news-is-not-an-ask (281): a turn the developer started that ends in needs_you kind=done keeps a finished flag; the agent's own turn stays quiet", () => {
-  const done: InboxEvent = { type: "turn_end", outcome: "completed", detail: "Shipped the sitemap", quiet: true, done: true };
-  const asked = run([{ type: "message", from: "tom" }, { ...done, asked: true }]);
-  assert.deepEqual(needs(asked), ["finished"], "the developer's own ask, declared done, is an update for them");
-  assert.deepEqual(needs(run([{ type: "message", from: "automation" }, done])), [], "an agent's own follow-up turn stays quiet");
-  assert.deepEqual(needs(run([{ ...done, asked: true, delegated: true }])), [], "a delegated agent reports through its parent");
-  assert.deepEqual(needs(run([{ type: "turn_end", outcome: "failed", detail: "Boom" }])), ["error"], "a failed turn stays an error");
-  const off = { ...newEntry("a1"), enable_finish_flags: false };
-  assert.deepEqual(needs(run([{ ...done, asked: true }], off)), [], "Don't flag finishes covers it too");
-  // An older finish that asked nothing is replaced by the new one, never doubled.
-  const twice = run([finished, { type: "message", from: "tom" }, { ...done, asked: true }]);
-  assert.equal(twice.needs!.reasons.filter(r => r.reason === "finished").length, 1);
 });

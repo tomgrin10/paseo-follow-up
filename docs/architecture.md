@@ -24,7 +24,7 @@
    `*.bak` first), seeds reviewers and the PR workflow, and installs provider hooks with a 30 s lease heartbeat.
 6. Starts two loops:
    - `engine.tick()` every 15 s: discovery, PR observation, batches, auto-send, the Done label.
-   - `inboxLoop` every 15 s: inbox tick, permission reconcile, Session Guard, the Assistant digest, the ranker's
+   - `inboxLoop` every 15 s: inbox tick, permission reconcile, Session Guard, the Overseer digest, the ranker's
      scheduled run.
    - Both skip work the governor holds back.
 7. Subscribes to lifecycle events. `server.on` handles the `agent.*` and `workspace.*` events that patch the
@@ -34,9 +34,6 @@
    Work and saving share a deadline, but lock release must complete before teardown returns and the orphan worker
    exits (`stop-completes-lock-release`). The lock's token check and removal are synchronous local operations, so
    an expired save deadline cannot abandon queued filesystem cleanup.
-   Teardown asks the store for the release (`Store.releaseLock`), which knows its claim from before it is written,
-   so a stop that lands between the claim reaching disk and start-up getting `lock()`'s answer still frees it
-   (`a-written-claim-is-released`, invariant 380).
 
 ## RPCs
 
@@ -45,7 +42,7 @@ Every call is a `defineRpc` contract in `shared/contracts.ts`, named `follow.<na
 
 - `follow.agent-act`: one entry for every action tool. It dispatches to `AgentActions` (`server/agent-actions.ts`)
   or `RPC_TOOLS` (`server/agent-parity.ts`).
-- `follow.overseer-act`: the Assistant's routing tools.
+- `follow.overseer-act`: the Overseer's routing tools.
 - Each core tool's own RPC, e.g. `follow.register-pr`.
 
 The full list, with the client surface and agent tool for each, is in [rpcs-and-tools.md](rpcs-and-tools.md).
@@ -95,16 +92,6 @@ Answers that the client polls are kept small:
   unchanged workspace's frozen object, so the same object is skipped. A changed workspace becomes the store's own
   parsed, frozen copy at the commit (`committed-workspaces-are-owned`), so it is built once, not on every call until
   the next save.
-- **A change sends only what changed** (invariant 253, `a-change-sends-only-what-changed`): a client that passes
-  `patch: true` to `follow.list` or `follow.workspaces-feed` gets a change inside a workspace it holds as a patch
-  (`shared/list.ts` `diffEntry`): changed top-level fields, and for each list whose items have an id (`key` for PRs,
-  `id` for the rest) the changed or new items, the ids that left and the order when it isn't the old order plus new
-  items. `ListCache` keeps each workspace's previous entry and the revision it became current at, makes a patch once
-  per change, and sends the whole entry instead when the client's copy isn't that version or the patch is over
-  `PATCH_MAX_SHARE` of it. The patch names its base (`from`..`to`); `client/live.tsx` applies it (`applyEntryPatch`,
-  then the contract's schema) only to the copy it got from the worker at a revision in that range, and otherwise reads
-  the list whole once. A patched entry's read stamps go only when they moved. An older client (no `patch`) gets whole
-  entries as before.
 - `follow.list` and `follow.workspaces-feed` carry each workspace's **list form** (`shared/list.ts`, invariant
   `a-list-carries-only-what-lists-draw`): what Home, the pill, the sidebar, header dots and search draw. It is the
   stored schema minus named detail fields: deployment evidence and commits; a snapshot's base, trunk and head branch;
@@ -152,13 +139,6 @@ path: inside a plugin process the kit's own lookup doesn't find the host's clien
 callers such as `deliverTo` still turn it into the queue's "Paseo unreachable". `tests/daemon-clients.test.ts` runs
 the real client against a server on every listener form.
 
-Each client also authenticates the way Paseo's CLI does (`daemon-clients-use-the-local-credential`): `daemonAuth`
-sends an explicit password when one is set, else a `localCredential` that reads `$PASEO_HOME/local-credential` at
-each connect, with the legacy password file behind it. A daemon with `daemon.auth.password` set accepts the token in
-place of the password. `localCredentialFor` withholds it unless the home's `paseo.pid` names the listener being
-dialled. The watchdog rebuilds the same auth from its job's `auth` (`jobClientOptions`), since a callback can't
-travel in JSON.
-
 
 Timeline reads parse every entry they fetch, and live entries carry tool output (8 KB is common), so each entry is
 read once (`a-rescan-reads-only-new-entries`, `a-turn-end-reads-the-turn-once`). Discovery rescans a running agent
@@ -177,9 +157,8 @@ and at most `TURN_READ_CAP` entries, and the engine's and the inbox's handlers s
   It also holds `withDaemon`, `paseoHome` and `clientEntry` (the daemon client the bridge uses), and the main-agent
   choice helpers (`chooseMainAgent`, `successorMainAgent`, `handBackMainAgent`).
 - `server/directory.ts` (`DaemonDirectory`) is the one in-memory copy of Paseo's agent, workspace and project lists.
-  Discovery, runtime checks, the inbox, the Assistant and every client RPC share it.
-  - Lifecycle events patch it. `cached(id)` is a map read (indexed once per agent list), so a list that serves an
-    agent's status reads it here, never from a copy of its own (invariant 276).
+  Discovery, runtime checks, the inbox, the Overseer and every client RPC share it.
+  - Lifecycle events patch it.
   - A dirty directory re-reads at most once a minute; a clean one, every 10 minutes.
   - Before anything that could load an agent, re-read that one agent.
 - **Per-tick I/O** (2026-11-12: a live worker read ~49 MB/min, ~38 MB of it two other plugins' files re-read per
@@ -262,9 +241,9 @@ and at most `TURN_READ_CAP` entries, and the engine's and the inbox's handlers s
   writer in `server/`: a new store must use the draft or carry an exemption with its reason) and `test:scale`'s busy
   window.
 - **A derived view is built when it is read** (`a-derived-view-is-built-when-read`). A view with one reader is built
-  for that read, never on a timer in case it is read. The Assistant's digest (`overseer-digest.json`) is read only by
-  the Assistant's UserPromptSubmit hook, and a change triggers nothing, so the worker builds it on `agent.turn_started`
-  for the Assistant (and at start() and recreation). That build always writes, with `builtAt`; `at` stays the last
+  for that read, never on a timer in case it is read. The Overseer's digest (`overseer-digest.json`) is read only by
+  the Overseer's UserPromptSubmit hook, and a change triggers nothing, so the worker builds it on `agent.turn_started`
+  for the Overseer (and at start() and recreation). That build always writes, with `builtAt`; `at` stays the last
   content change, and other builds rewrite only when the hash moves. The hook (`freshDigest`) can't ask the worker
   for a build, so it takes the file when its `builtAt` is newer than the one it last consumed (kept in
   `hook-state/overseer-seen-<agent>.json`) and under 5 s old; otherwise it polls every 100 ms for up to 1.5 s and
@@ -304,7 +283,7 @@ and at most `TURN_READ_CAP` entries, and the engine's and the inbox's handlers s
 
 At `agent.session_open` (`purpose: "interactive"` only), the worker decides the agent's role:
 
-- **Assistant**: labelled `follow-up.overseer=1`.
+- **Overseer**: labelled `follow-up.overseer=1`.
 - **Tracked main**: the workspace's `mainAgentId`.
 - **Contributor**: another root agent of a tracked workspace.
 - **Recovery**: the agent Follow-up launched to run a recovery batch (labelled `follow-up.recovery`, and the

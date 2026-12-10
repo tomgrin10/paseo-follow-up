@@ -6,21 +6,17 @@
  *   the card's own Send path (`answerDraft`, `follow.answer-question`; one-answer-flow-for-every-question).
  * - An action: Done. A task's action card answers that card (`isDoneOnly`, one-ask-one-item); a bare Action brief
  *   uses the brief's Done (`follow.brief-action` `move: "done"`).
- * - A finished turn, a merged or closed PR: Sign off, only while that news is all the workspace holds (isNewsOnly):
- *   with a live item there, Sign off would leave the row where it is, so the row offers nothing and opens on a press.
+ * - A finished turn, a merged or closed PR: Sign off.
  * - A review: Open PR (navigation, not an answer).
- * - A send that waits on you (`sendAsk`, invariant 317): Send. Its button lives in Needs you only, so the row is where
- *   a list offers it (Home, the sidebar view, the new view's index).
  * Everything else draws no chip line: the row is today's row. On purpose (Q193 = A, the focused version): a permission
- * (Allow/Deny runs a command, so it should be read in the card first), an unsent draft, a Merge/Add reviewers row
- * (their pane's button names its scope first), and a question with no options (the answer is words).
+ * (Allow/Deny runs a command, so it should be read in the card first), an unsent draft, a Send/Merge/Add reviewers row
+ * (they already have their own one-click on the row), and a question with no options (the answer is words).
  */
-import { isNewsOnly, type HeadlineKey } from "./headline";
+import type { HeadlineKey } from "./headline";
 import { isDoneOnly, isOpen, TASK_DONE } from "./questions";
-import { sendButton } from "./send-words";
 
 export type RowChip =
-  | { kind: "pick"; letter: string; label: string; recommended: boolean; /** What picking it means: the hover card of a cut chip reads it under the label. */ consequence?: string | null }
+  | { kind: "pick"; letter: string; label: string; recommended: boolean }
   /**
    * Ends every question row's line: opens the whole question card (the row's peek on desktop Home, the sheet on a phone
    * and in the sidebar view), where every option reads in full with its consequence. `hidden`: options not on the row.
@@ -28,9 +24,7 @@ export type RowChip =
   | { kind: "read"; hidden: number }
   | { kind: "done" }
   | { kind: "signoff" }
-  | { kind: "openpr"; label: string; url: string }
-  /** The developer's Send for a send that waits on them (`follow.send`, the same path as SendButton's). */
-  | { kind: "send"; label: string };
+  | { kind: "openpr"; label: string; url: string };
 
 export type RowChips = {
   /** What a chip acts on. */
@@ -38,15 +32,11 @@ export type RowChips = {
     | { kind: "question"; workspaceId: string; questionId: string; title: string }
     | { kind: "brief"; agentId: string; briefId: string | null }
     | { kind: "agent"; agentId: string }
-    /** An unread answer to the developer's own question (an update): Read marks it read (question_action done). */
-    | { kind: "answer"; requestId: string }
-    /** A send that waits on the developer (invariant 317): what Send sends. */
-    | { kind: "send"; workspaceId: string; batchId: string; what: string }
     | { kind: "link" };
   chips: RowChip[];
 };
 
-type Q = { id: string; title: string; options: readonly { letter: string; label: string; consequence?: string | null }[]; recommend: string | null; need?: string | null; answer?: unknown; closed?: unknown };
+type Q = { id: string; title: string; options: readonly { letter: string; label: string }[]; recommend: string | null; need?: string | null; answer?: unknown; closed?: unknown };
 type Input = {
   key: HeadlineKey;
   agentId: string | null;
@@ -55,12 +45,8 @@ type Input = {
   brief?: { id?: string; kind: string; state: string; questionIds?: readonly string[] } | null;
   /** The workspace's open questions, in Needs-you order (the one the row's line names first). */
   questions: readonly Q[];
-  /** The workspace's live Needs-you items: any of them and a news flag's Sign off is not offered. */
-  liveItems?: readonly unknown[];
   /** Open PR's link, for a review row. */
   pr?: { label: string; url: string | null } | null;
-  /** The send that waits on the developer (`sendAsk`), for a repairs row. */
-  send?: { batchId: string; what: string } | null;
 };
 
 const SIGN_OFF_KEYS: ReadonlySet<HeadlineKey> = new Set(["finished", "pr_merged", "pr_closed"]);
@@ -75,15 +61,13 @@ export function rowChips(i: Input): RowChips | null {
       const read: RowChip = { kind: "read", hidden: 0 };
       if (isDoneOnly(q)) return { target, chips: [{ kind: "done" }, read] };
       // No options: the answer is words, so Read alone (the card has its field).
-      return { target, chips: [...q.options.map(o => ({ kind: "pick" as const, letter: o.letter, label: o.label, recommended: q.recommend === o.letter, consequence: o.consequence ?? null })), read] };
+      return { target, chips: [...q.options.map(o => ({ kind: "pick" as const, letter: o.letter, label: o.label, recommended: q.recommend === o.letter })), read] };
     }
     if (i.key === "action" && i.brief && i.agentId && i.brief.state === "open" && i.brief.kind === "action")
       return { target: { kind: "brief", agentId: i.agentId, briefId: i.brief.id ?? null }, chips: [{ kind: "done" }] };
     return null;
   }
-  if (i.key === "repairs") return i.send && i.workspaceId
-    ? { target: { kind: "send", workspaceId: i.workspaceId, batchId: i.send.batchId, what: i.send.what }, chips: [{ kind: "send", label: sendButton(i.send.what) }] } : null;
-  if (SIGN_OFF_KEYS.has(i.key) && i.agentId && isNewsOnly(i, i.liveItems ?? [])) return { target: { kind: "agent", agentId: i.agentId }, chips: [{ kind: "signoff" }] };
+  if (SIGN_OFF_KEYS.has(i.key) && i.agentId) return { target: { kind: "agent", agentId: i.agentId }, chips: [{ kind: "signoff" }] };
   if (i.key === "review" && i.pr?.url) return { target: { kind: "link" }, chips: [{ kind: "openpr", label: `Open ${i.pr.label.replace(/\+.*$/, "")}`, url: i.pr.url }] };
   return null;
 }
@@ -98,23 +82,13 @@ export function rowChips(i: Input): RowChips | null {
  */
 export type FitOpts = { charPx: number; chrome: number; recChrome: number; gap: number; maxLabel: number; floorChars: number; readPx: number; readMorePx: number; /** Lines the chips may wrap onto when every option then fits whole (2 on every surface). */ lines?: number };
 type Pick = Extract<RowChip, { kind: "pick" }>;
-/**
- * A label's width at the average glyph (charPx), plus what wide glyphs ("%", "@", "M", "W", about 0.9 em) add: the
- * average alone suits long labels, but a short one with a "%" ran past it ("4%" drew as "4..").
- */
-export const labelPx = (label: string, charPx: number): number => (label.length + 0.6 * (label.match(/[%@MW]/g)?.length ?? 0)) * charPx;
-/**
- * Each chip with its max width; brk marks the first chip of a wrapped second line; `whole` marks a pick given room for
- * its whole label (a-whole-label-is-never-capped): it draws at its own width, never at `max`, which is only the
- * estimate the line's arithmetic used. The average glyph undercounts capitals and wide glyphs, so a cap at it clipped
- * short labels ("CSV" drew "C…", "4%" drew "4.."). Only a label the fit cuts is capped.
- */
-export function fitChips(chips: readonly RowChip[], width: number, o: FitOpts): { chip: RowChip; max: number | null; brk?: boolean; whole?: true }[] {
+/** Each chip with its max width; brk marks the first chip of a wrapped second line. */
+export function fitChips(chips: readonly RowChip[], width: number, o: FitOpts): { chip: RowChip; max: number | null; brk?: boolean }[] {
   const picks = chips.filter((c): c is Pick => c.kind === "pick");
   const hasRead = chips.some(c => c.kind === "read");
   if (!picks.length) return chips.map(chip => ({ chip, max: null }));
   const chromeOf = (p: Pick) => p.recommended ? o.recChrome : o.chrome;
-  const natural = (p: Pick) => chromeOf(p) + Math.min(o.maxLabel, labelPx(p.label, o.charPx));
+  const natural = (p: Pick) => chromeOf(p) + Math.min(o.maxLabel, p.label.length * o.charPx);
   const floor = (p: Pick) => Math.min(natural(p), chromeOf(p) + o.floorChars * o.charPx);
   const rec = picks.find(p => p.recommended) ?? null;
   const rest = picks.filter(p => p !== rec);
@@ -123,7 +97,7 @@ export function fitChips(chips: readonly RowChip[], width: number, o: FitOpts): 
   // whole, so a phone or sidebar row with two short options offers both instead of the recommended one alone.
   if ((o.lines ?? 1) > 1) {
     // Whole labels here, past the one-line cap: wrapping is only worth a second line when nothing on it is cut.
-    const whole = (p: Pick) => chromeOf(p) + labelPx(p.label, o.charPx);
+    const whole = (p: Pick) => chromeOf(p) + p.label.length * o.charPx;
     if (picks.every(p => whole(p) <= width)) {
     const items = [...picks.map(p => ({ chip: p as RowChip, w: whole(p) })), ...(hasRead ? [{ chip: { kind: "read", hidden: 0 } as RowChip, w: o.readPx }] : [])];
     const brk: boolean[] = []; let lines = 1, x = 0;
@@ -132,7 +106,7 @@ export function fitChips(chips: readonly RowChip[], width: number, o: FitOpts): 
       // Read alone on a line looks orphaned: the option before it moves down to keep it company, if its line keeps one.
       const last = brk.length - 1;
       if (hasRead && brk[last] && last >= 2 && !brk[last - 1] && (o.readPx + o.gap + items[last - 1]!.w <= width)) { brk[last] = false; brk[last - 1] = true; }
-      return items.map(({ chip, w }, i) => ({ chip, max: chip.kind === "read" ? null : Math.ceil(w), ...(chip.kind === "pick" ? { whole: true as const } : {}), ...(brk[i] ? { brk: true } : {}) }));
+      return items.map(({ chip, w }, i) => ({ chip, max: chip.kind === "read" ? null : Math.ceil(w), ...(brk[i] ? { brk: true } : {}) }));
     }
     }
   }
@@ -158,7 +132,7 @@ export function fitChips(chips: readonly RowChip[], width: number, o: FitOpts): 
   for (const p of [...(rec && shown.includes(rec) ? [rec] : []), ...shown.filter(p => p !== rec)]) {
     const add = Math.max(0, Math.min(natural(p) - max.get(p)!, spare)); max.set(p, max.get(p)! + add); spare -= add;
   }
-  const out: { chip: RowChip; max: number | null; whole?: true }[] = shown.map(p => ({ chip: p, max: Math.ceil(max.get(p)!), ...(max.get(p)! >= chromeOf(p) + labelPx(p.label, o.charPx) ? { whole: true as const } : {}) }));
+  const out: { chip: RowChip; max: number | null }[] = shown.map(p => ({ chip: p, max: Math.floor(max.get(p)!) }));
   if (hasRead) out.push({ chip: { kind: "read", hidden: picks.length - shown.length }, max: null });
   return out;
 }
@@ -166,38 +140,6 @@ export function fitChips(chips: readonly RowChip[], width: number, o: FitOpts): 
 /** How many lettered chips a layout shows before the rest fold onto Read, until the line's width is known. */
 export const CHIP_CAP = { wide: 4, touch: 3, dense: 2 } as const;
 /** How wide one option's label may get before it ends in "…" (the full label is in the card, one step away on Read). */
-/**
- * The space between a chip line's two lines (`chip-lines-read-as-one-block`), one value for every surface that draws
- * ChipLine (Home, the sidebar view, the workspace view's index, phones): half the 8 px (desktop) and 12 px (touch) the
- * lines sat apart before, so a wrapped row reads as one block. The horizontal gap and the chip sizes are unchanged. On
- * touch a chip's vertical hit slop toward the other line is half this gap, so two lines' targets meet and never overlap
- * (32 + 3 + 6 = 41 pt each on a two-line phone row; one line keeps 44).
- */
-export const CHIP_ROW_GAP = { touch: 6, pointer: 4 } as const;
-
-/** Each layout's chip height (client/row-chips.tsx draws them). */
-export const CHIP_HEIGHT = { wide: 24, touch: 32, dense: 22 } as const;
-/** How far below the row's centre a single chip line's top edge stays (a-row-s-title-line-is-the-row-s, invariant 275). */
-export const CHIP_CENTRE_MARGIN = 3;
-/**
- * How far a chip's target reaches down past its pill, per input. Never up: the row's title line is the row's own target.
- * Touch reaches the 44 px a finger needs (32 px pill + 12); toward a wrapped line's other line a chip reaches half the
- * gap instead, so targets never overlap. A row that draws a touch chip line keeps at least this much padding under it.
- */
-export const CHIP_SLOP_DOWN = { touch: 12, pointer: 4 } as const;
-/** The smallest target a finger gets on a chip (Apple's 44 pt; Material's 48 dp is the same idea). */
-export const TOUCH_TARGET = 44;
-/**
- * The gap above a chip line (invariant 275, the row's title line is the row's): a chip's target never reaches up into
- * the row's text (no slop that way), and on a single chip line the line's top edge also sits CHIP_CENTRE_MARGIN below the
- * row's centre, so a press in the middle of the row opens it. `above` is the row's text over the line at its shortest.
- * A line wrapped onto two adds no room (an empty band under the title read as a gap), so on a wrapped row the centre can
- * land on the first chip line; the title line still opens the row. `base` is the surface's own gap; a row with more
- * text above keeps it. 2026-12-05: a click in the middle of a new-view index question row answered it through its chip.
- */
-export function chipLineTop(layout: keyof typeof CHIP_HEIGHT, above: number, base = 0): number {
-  return Math.max(base, Math.ceil(CHIP_HEIGHT[layout] - above + 2 * CHIP_CENTRE_MARGIN));
-}
 export const CHIP_LABEL_MAX = { wide: 168, touch: 150, dense: 104 } as const;
 
 /** Before the line is measured: every pick up to the cap in letter order, the recommended one always among them, then Read. */
@@ -216,11 +158,10 @@ export function chipSpoken(c: RowChip, target: RowChips["target"]): string {
     case "pick": return `Answer ${q} with ${c.letter}, ${c.label}${c.recommended ? ", recommended" : ""}`;
     case "read": return `Read ${q} in full${target.kind === "question" ? `: ${target.title}` : ""}${c.hidden ? `. ${c.hidden} more option${c.hidden === 1 ? "" : "s"} there` : ""}`;
     case "done": return target.kind === "question" ? `Done: answer ${q} with ${TASK_DONE.label}` : "Done: tell the agent it's done";
-    case "signoff": return "Mark read";
+    case "signoff": return "Sign off";
     case "openpr": return c.label.replace("Open #", "Open pull request #");
-    case "send": return `${c.label} to the main agent`;
   }
 }
 
 /** One line for a row's signature, so a memoised row redraws when its chips change. */
-export const chipsSig = (r: RowChips | null | undefined): string => !r ? "" : `${r.target.kind}:${"questionId" in r.target ? r.target.questionId : ""}:${r.chips.map(c => c.kind === "pick" ? `${c.letter}${c.recommended ? "*" : ""}${c.label}` : c.kind === "read" ? `read${c.hidden}` : c.kind === "send" ? `send${c.label}` : c.kind).join("|")}`;
+export const chipsSig = (r: RowChips | null | undefined): string => !r ? "" : `${r.target.kind}:${"questionId" in r.target ? r.target.questionId : ""}:${r.chips.map(c => c.kind === "pick" ? `${c.letter}${c.recommended ? "*" : ""}${c.label}` : c.kind === "read" ? `read${c.hidden}` : c.kind).join("|")}`;

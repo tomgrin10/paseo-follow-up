@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
-import { CATCH_UP_KEYS, CONTEXT_ASKS, MODE, askHeadline, plainAnswer, agentContextPrompt, contextRequestSchema, deckCards, rowCards, groupOf, nextPos, applySwipe, park, prevPos, pruneContext, settle, swipeLock, swipeOutcome, startSession, statsOf, sync, type ContextRequest, type DeckCard, type Session } from "../shared/catch-up";
+import { CATCH_UP_KEYS, CONTEXT_ASKS, MODE, askHeadline, plainAnswer, agentContextPrompt, contextRequestSchema, deckCards, groupOf, nextPos, openInWorkspace, applySwipe, park, prevPos, pruneContext, settle, skipWorkspace, swipeLock, swipeOutcome, startSession, statsOf, sync, type ContextRequest, type DeckCard, type Session } from "../shared/catch-up";
 import type { NeedItem } from "../shared/attention";
 import type { Workstream } from "../shared/home";
 
@@ -11,7 +11,7 @@ const merge = { kind: "merge", key: "merge:example/app#1" } as unknown as NeedIt
 const cards = (...keys: string[]) => keys.map(key => ({ key }));
 const none = () => false;
 
-test("the deck deals Home's Needs-you order, one card per row (its lead ask), as Needs you counts (invariant 249)", () => {
+test("the deck deals Home's Needs-you order, one card per ask, a workstream's cards together", () => {
   const model = { groups: [
     { id: "needs", items: [s("agent:a"), s("agent:b"), s("agent:c"), s("agent:d")] },
     { id: "running", items: [s("agent:e")] },
@@ -24,10 +24,8 @@ test("the deck deals Home's Needs-you order, one card per row (its lead ask), as
   ] as never;
   const items = (id: string): NeedItem[] => id === "w-a" ? [q("Q1")] : id === "w-b" ? [q("Q2"), merge] : [];
   const deck = deckCards({ model, rows, items });
-  assert.deepEqual(deck.map(c => c.key), ["agent:a|permission", "agent:b|Q2", "agent:c|brief", "agent:d|finished"]);
-  assert.deepEqual(deck.map(c => c.kind), ["permission", "question", "brief", "finished"]);
-  // The row's other asks follow once its lead is handled (rowCards, in the block's order).
-  assert.deepEqual(rowCards((model as { groups: { items: unknown[] }[] }).groups[0]!.items[1] as never, { model, rows, items }).map(c => c.key), ["agent:b|Q2", "agent:b|merge:example/app#1"]);
+  assert.deepEqual(deck.map(c => c.key), ["agent:a|permission", "agent:a|Q1", "agent:b|Q2", "agent:b|merge:example/app#1", "agent:c|brief", "agent:d|finished"]);
+  assert.deepEqual(deck.map(c => c.kind), ["permission", "question", "question", "item", "brief", "finished"]);
   assert.ok(!deck.some(c => c.s.key === "agent:e"), "only Needs you is dealt");
 });
 
@@ -56,6 +54,46 @@ test("skipping everything ends: one second pass for skipped cards, then All caug
   assert.deepEqual(statsOf(x), { done: 1, skipped: 2, later: 0, gone: 0, waiting: 0 });
 });
 
+test("Skip workspace skips every open card of the workspace, counts each, and they come back on the second pass", () => {
+  let x = startSession(cards("a|1", "b|1", "b|2", "b|3", "c|1"));
+  x = settle(x, "done");
+  assert.equal(x.order[x.pos], "b|1");
+  assert.deepEqual(openInWorkspace(x), ["b|1", "b|2", "b|3"], "three left: Skip workspace shows");
+  x = skipWorkspace(x);
+  assert.equal(x.order[x.pos], "c|1", "the next workspace");
+  assert.equal(statsOf(x).skipped, 3, "N skipped counts cards");
+  assert.equal(x.order[prevPos(x)], "b|1", "Back returns to the card Skip workspace was pressed on");
+  x = settle(x, "done");
+  assert.equal(x.order[x.pos], "b|1", "the second pass picks them up");
+  x = settle(x, "done");
+  assert.equal(x.order[x.pos], "b|2");
+  assert.equal(x.order[prevPos(x)], "b|1", "away from where it landed, Back is the card before again");
+});
+
+test("Skip workspace on the second pass moves past the rest of that workspace; with one card left it is plain Skip", () => {
+  let x = startSession(cards("a|1", "a|2", "b|1", "c|1"));
+  x = skipWorkspace(x);
+  assert.equal(x.order[x.pos], "b|1");
+  x = settle(x, "done"); x = settle(x, "done");
+  assert.equal(x.order[x.pos], "a|1"); assert.ok(x.lapped);
+  x = skipWorkspace(x);
+  assert.equal(x.pos, x.order.length, "the end, not a|2");
+  assert.equal(statsOf(x).skipped, 2);
+  assert.equal(x.order[prevPos(x)], "a|1", "Back from the end returns to where it was pressed");
+  const one = startSession(cards("a|1", "b|1"));
+  assert.deepEqual(openInWorkspace(one), ["a|1"], "one card left: no Skip workspace");
+  assert.deepEqual(skipWorkspace(one).pos, settle(one, "skipped").pos);
+});
+
+test("a live change keeps the second pass and Back after Skip workspace", () => {
+  let x = startSession(cards("a|1", "a|2", "b|1"));
+  x = skipWorkspace(x);
+  x = sync(x, cards("a|1", "a|2", "b|1", "d|1"), none);
+  assert.equal(x.order[prevPos(x)], "a|1");
+  x = { ...x, lapped: true };
+  assert.equal(sync(x, cards("a|1", "a|2", "b|1", "d|1"), none).lapped, true, "sync never drops lapped");
+});
+
 test("a card that turns up mid-session joins its workstream, so the rail keeps one group each (Your questions' answer card)", () => {
   let x = startSession(cards("a|1", "b|1", "b|2", "c|1"));
   x = sync(x, cards("a|1", "b|1", "b|2", "b|ctx-1", "c|1", "d|1"), none);
@@ -66,19 +104,17 @@ test("a card that turns up mid-session joins its workstream, so the rail keeps o
   assert.equal(x.order[x.pos], "b|2", "the card on screen stays");
 });
 
-test("a left swipe skips the card, as J does; a right swipe goes Back to it", () => {
-  let x = startSession(cards("a|1", "b|1", "b|2", "c|1"));
+test("a left swipe skips the whole workspace; a right swipe goes Back to the card it was on", () => {
+  let x = startSession(cards("a|1", "b|1", "b|2", "b|3", "c|1"));
   x = settle(x, "done");
   const left = swipeOutcome({ dx: -200, vx: 0, width: 390, canBack: true });
-  assert.equal(left, "skip");
-  const skipped = settle(x, "skipped");
   x = applySwipe(x, left);
-  assert.deepEqual(x, skipped, "the same session as Skip");
-  assert.deepEqual(["b|1", "b|2"].map(k => x.outcomes[k]), ["skipped", undefined], "only the card on screen");
-  assert.equal(x.order[x.pos], "b|2");
+  assert.deepEqual(["b|1", "b|2", "b|3"].map(k => x.outcomes[k]), ["skipped", "skipped", "skipped"], "every open card of the workspace");
+  assert.equal(x.order[x.pos], "c|1", "the next workspace");
   x = applySwipe(x, swipeOutcome({ dx: 200, vx: 0, width: 390, canBack: true }));
   assert.equal(x.order[x.pos], "b|1", "Back returns to the card the swipe left");
   const one = startSession(cards("a|1", "b|1"));
+  assert.deepEqual(applySwipe(one, left).outcomes, settle(one, "skipped").outcomes, "one card left: the same as skipping it");
   assert.equal(applySwipe(one, "stay"), one, "a spring back changes nothing");
 });
 
@@ -88,10 +124,10 @@ test("the phone drag locks its direction early and commits on distance or a flin
   assert.equal(swipeLock(6, 12), "y", "a scroll stays a scroll");
   assert.equal(swipeLock(9, 8), "y", "diagonal is a scroll");
   const w = 390;
-  assert.equal(swipeOutcome({ dx: -195, vx: 0, width: w, canBack: true }), "skip", "held halfway and let go");
+  assert.equal(swipeOutcome({ dx: -195, vx: 0, width: w, canBack: true }), "skip-workspace", "held halfway and let go");
   assert.equal(swipeOutcome({ dx: -60, vx: 0, width: w, canBack: true }), "stay", "springs back");
-  assert.equal(swipeOutcome({ dx: -60, vx: -0.9, width: w, canBack: true }), "skip", "a fling");
-  assert.equal(swipeOutcome({ dx: -200, vx: 0.9, width: w, canBack: true }), "skip", "far enough, whatever the last flick");
+  assert.equal(swipeOutcome({ dx: -60, vx: -0.9, width: w, canBack: true }), "skip-workspace", "a fling");
+  assert.equal(swipeOutcome({ dx: -200, vx: 0.9, width: w, canBack: true }), "skip-workspace", "far enough, whatever the last flick");
   assert.equal(swipeOutcome({ dx: 40, vx: -0.9, width: w, canBack: true }), "stay", "a fling against the drag");
   assert.equal(swipeOutcome({ dx: 200, vx: 0, width: w, canBack: true }), "back");
   assert.equal(swipeOutcome({ dx: 200, vx: 0, width: w, canBack: false }), "stay", "nothing to go back to");

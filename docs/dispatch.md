@@ -10,14 +10,13 @@ to do. Phase 1 shipped in three PRs: the core and the agent tools, the dialog an
 | --- | --- |
 | `shared/dispatch.ts` | Pure rules: actions as data and the built-ins, `renderAction` (placeholders, the 4 KB `{body}` clip, the developer's note), `parseSource`, titles and branches, `resolveWhere` (which project, and why), the record and `dispatch.json` schemas, and the RPC input schemas. Safe on the phone (no Node APIs). |
 | `shared/linear-issues.ts` | One typed Linear issue record (`LinearIssue`) and the parsers for `list_issues` and `get_issue` replies, a cut-off reply included (`salvageArray`). The Morning brief reuses it. |
-| `server/linear-issues.ts` | `LinearIssues`: the reader, through the source directory like the Summary (mcpproxy, or the developer's own Claude Code servers: [morning-brief.md](morning-brief.md#sources)). `list` walks every page up to its limit and is shared for `LIST_TTL_MS` (60 s); `get` reads one issue with its description; `search` runs only on an explicit press. A missing mcpproxy or Linear server reads as `missing`, not as an error. |
-| `shared/new-view.ts` | The dialog as pure data: the left list (`newRows`: My issues, a pasted source, "Start from your words", "Search all of Linear"), what a row sends to the preview, the action bar (`actionBar`: ⌘↵ the first action, ⌥↵ the second, the rest under More with ⌥⇧↵ the third, Open it when the source has a workspace), the toast that follows a dispatch (`dispatchToast`), Home's row (`homeRecords`, `recordLine`) and the keys (`newKey`). |
-| `client/dispatch-toast.ts` | The toast that follows a dispatch once Dispatch has closed (`followDispatch`): Starting, Started with Open workspace and Undo, or the failure with its remedy. |
+| `server/linear-issues.ts` | `LinearIssues`: the reader, through mcpproxy like the Summary. `list` walks every page up to its limit and is shared for `LIST_TTL_MS` (60 s); `get` reads one issue with its description; `search` runs only on an explicit press. A missing mcpproxy or Linear server reads as `missing`, not as an error. |
+| `shared/new-view.ts` | The dialog as pure data: the left list (`newRows`: My issues, a pasted source, "Start from your words", "Search all of Linear"), what a row sends to the preview, the action bar (`actionBar`: ↵ the first action, ⌥↵ the second, the rest under More, Open it when the source has a workspace), the four steps of a dispatch, Home's row (`homeRecords`, `recordLine`) and the keys (`newKey`). |
 | `client/new.tsx` | The dialog (`NewDialog`), its host on Home (`NewHost`: a dialog over everything on desktop web, a full screen on a phone), `openNew`, and Home's dispatch rows with Undo (`DispatchRows`). |
-| `client/action-row.tsx` | The action row (`ActionRow`): ⌘↵ the first action, ⌥↵ the second, More (⌥⇧↵ its first), or Open it. It starts nothing itself (the caller's `onAction`), so any surface can mount it (the Morning brief's queue). |
+| `client/action-row.tsx` | The action row (`ActionRow`): ↵ the first action, ⌥↵ the second, More, or Open it. It starts nothing itself (the caller's `onAction`), so any surface can mount it (the Morning brief's queue). |
 | `client/new-entry.tsx` | The sidebar's Dispatch row (`addSidebarHeaderItem`, id `new`), registered only while its Display switch is on (`contributeNewRow`), and that switch's one hook for Settings and setup (`useNewRowSetting`). |
 | `shared/new-name.ts` | What the developer sees Dispatch called (`NEW_NAME`, `NEW_OF`, `NEW_WORK`) and the row switch's copy (`NEW_ROW`). See [The name](#the-name). |
-| `shared/new-settings.ts` | Settings → Dispatch as pure data: each action row (its ⌘↵/⌥↵/⌥⇧↵ key, PRs only, Edited, Added by an agent, Reset and Delete), the learned teams offered as rules, the category's line. |
+| `shared/new-settings.ts` | Settings → Dispatch as pure data: each action row (its ↵/⌥↵ key, PRs only, Edited, Added by an agent, Reset and Delete), the learned teams offered as rules, the category's line. |
 | `client/new-settings.tsx` | Settings → Dispatch (`NewWorkCategory`): Actions, Where work goes, Bases. |
 | `server/dispatch.ts` | `DispatchStore` (`dispatch.json`) and `DispatchService`: sources, preview, dispatch, the background create, retries, cancel, Undo, and the action and settings edits. Every outside effect is an injected dependency, so tests run it on a fake Paseo. |
 
@@ -39,8 +38,7 @@ whose every placeholder is empty is dropped, so typed text without a key or URL 
 "Read {key} yourself" line. The developer's note goes after the instructions as "Note from the developer: …".
 
 Built-ins, in order: Create PR, Plan as artifact, Investigate, Just open (hidden by default; the project folder), and
-Check out PR (offered only for a GitHub PR link: a GitLab merge request link is a plain link until Paseo checks out
-GitLab merge requests). A built-in can be edited, hidden, moved or reset, never deleted. The saved
+Check out PR (offered only for a PR link). A built-in can be edited, hidden, moved or reset, never deleted. The saved
 list is `null` until the developer changes something, so new built-ins reach everyone.
 
 `a-prompt-says-each-thing-once` (invariant 117): the first message never carries the same text twice. A text value
@@ -64,21 +62,10 @@ link or sentence is written once and then reads "it". Branch names end on a word
 5. Learned: at least `LEARN_MIN` (2) of the team's workspaces, `LEARN_SHARE` (70 %) of them in one project. A workspace
    is the team's when it links one of its issues or its own record names one (goal, title, a PR's title or branch;
    `learnedTeams`), so it counts from the start, not once the linked loop has confirmed the key with Linear.
-6. Your words (`the-words-name-the-project`, #634): a plain-text task that names a project gets it. A project's
-   names are its name, its folder's basename, its repository's name and `owner/repo` (`projectAliases`, at least
-   `ALIAS_MIN` characters). A generic single word never counts: one under `WORD_ALIAS_MIN` (4) characters or in
-   `GENERIC_ALIASES` (app, web, api, server, client, core, docs, site, ui, backend, frontend, mobile, infra, tools,
-   utils, common, shared, main), so "the app crashes" leaves the guess alone; such a project is still named by its
-   `owner/repo`, and hyphenated and multi-word names always count. `projectsNamed` matches each whole, in any case, never inside a longer word, a hyphenated
-   word or a path, and counts each project once however many of its names appear. One project named, with the no-team
-   rule on the last used project: it is the guess, drawn dashed with "From your words: <the name that matched>".
-   Several named: Dispatch asks, those projects first and tagged "in your words", every other project still pickable.
-   With the rule on `ask`, it asks with the named projects first. The guess reads only the words, so it changes only
-   when they do (the steady preview, below), and Start sends the guessed project the preview showed. A pick always wins.
-7. For a source with no team (a link or words) that names no project, the last used project, drawn as a guess, unless
-   the no-team rule is `ask`.
-8. The only project that can take a worktree.
-9. Otherwise ambiguous: Dispatch asks, and a pick for a team with no rule is saved as that team's rule (asked once per team).
+6. For a source with no team (a link or words), the last used project, drawn as a guess, unless the no-team rule is
+   `ask`.
+7. The only project that can take a worktree.
+8. Otherwise ambiguous: Dispatch asks, and a pick for a team with no rule is saved as that team's rule (asked once per team).
 
 The base is the project's saved base, else the repository's default branch (`origin/HEAD`, read once an hour), else
 `main`. The branch is the issue's own Linear branch name or one from the title; Paseo picks a free name if it's taken.
@@ -86,8 +73,7 @@ The base is the project's saved base, else the repository's default branch (`ori
 ## A dispatch
 
 `follow.dispatch` checks the preview's blockers, writes a `queued` record and replies. The create runs after the reply,
-so the dialog never waits on Paseo. Dispatch closes on that reply (`dispatch-is-quick`, invariant 265) and a toast
-follows the record:
+so the dialog never waits on Paseo:
 
 - **creating**: `workspaces.create` with a branch-off worktree, a PR checkout (`action: "checkout"`, `githubPrNumber`
   and `checkoutSource`, as Send to Paseo does), or the project folder for Just open.
@@ -106,16 +92,16 @@ never creates again blind, which could make a second workspace.
 - `dispatch-needs-a-click-or-a-confirmed-plan`: nothing is created except from the developer's click or an agent's
   confirmed plan. The agent tool `dispatch` dry-runs first (the same preview the dialog shows). Its plan freezes the
   resolved project and the instructions' hash, and confirm is refused if what it would send has changed.
-- `the-overseer-starts-what-the-developer-asked` (invariant 105): the Assistant's dispatch passes its start gate, which
+- `the-overseer-starts-what-the-developer-asked` (invariant 105): the Overseer's dispatch passes its start gate, which
   hands the source's Linear key to `gate(actor, key)`. Only keys the developer's latest message approved pass: named in
-  a chat request, proposed by the Assistant before a "yes", or answered New workspace on its card. Its note is the
-  developer's own words (`developerNote`: their message minus the keys and the request), never the Assistant's summary
+  a chat request, proposed by the Overseer before a "yes", or answered New workspace on its card. Its note is the
+  developer's own words (`developerNote`: their message minus the keys and the request), never the Overseer's summary
   of the issue.
 - `a-failed-dispatch-leaves-nothing-behind`: see above.
 - `new-reads-nothing-while-closed`: Linear is read only when Dispatch asks; the one timer is a queued dispatch's retry.
   Settings → Dispatch reads Dispatch's own settings once when the tab opens, never Linear.
 - `an-action-is-data` and `new-never-switches-the-project-silently`: see AGENTS.md's invariants.
-- The Assistant's own dispatches keep its new-workspace gate: the developer's latest message must ask for or approve a
+- The Overseer's own dispatches keep its new-workspace gate: the developer's latest message must ask for or approve a
   new workspace. Its `start_workspace` is an alias of `dispatch` with Create PR for one release.
 
 ## The dialog
@@ -125,30 +111,17 @@ sidebar's **Dispatch** row, ⌘K **Follow-up: Dispatch…** (its title names the
 `new_shortcut` (⌘⇧N, ⌘⇧O or None). Unset, the key is ⌘⇧N in Paseo's desktop app and ⌘⇧O in a browser tab, because
 Chrome keeps Ctrl/Cmd+Shift+N for a new incognito window and never hands it to a page (`newShortcutPreset`,
 `shared/search-key.ts`); a pick wins everywhere. The key shares Search from anywhere's one capture listener
-(`client/search-key.ts`), and pressing it again closes Dispatch. On Paseo 0.20+ it is a Paseo action instead, "Follow-up: New…" in Settings → Shortcuts, where the developer changes the key; the pick above is its default (`client/anywhere-actions.ts`, AGENTS.md invariant 33). The Home on screen shows the dialog in place; with none on
+(`client/search-key.ts`), and pressing it again closes Dispatch. The Home on screen shows the dialog in place; with none on
 screen (a chat in front, or only a Home Paseo keeps mounted behind) the request waits and Home opens with
 `?new=<nonce>`, whose host shows it (`enterNew`, `index.client.tsx`). Which Home shows it is the host slot's rule
 (`client/host-slot.tsx`, invariant 96 `new-opens-where-you-are`): the one showing it keeps it, else the newest host on
 screen, never a hidden one; Report an issue and Rename title with AI use the same slot.
 
-- **Quick:** picking an action closes Dispatch at once, and the next Dispatch opens empty: once an action is
-  accepted the task field forgets its words (`a-clear-before-close-is-kept`). Closing without starting anything keeps
-  them for next time. One toast follows the dispatch, updated in place
-  (`followDispatch`, `client/dispatch-toast.ts`): "Starting <short title>…" (the source's key, else its title cut at a word
-  within 40 characters), then "Started" with **Open workspace** and **Undo** for its window, or "<short title> didn't start:
-  <why>" with the failure's remedy. There is no result screen and no Start another; reopening Dispatch is the same.
-  The toast reads the one record a second while it starts and stops once it settles; a dispatch queued because Paseo
-  can't be reached says so and hands over to Home's row, as does one still starting after three minutes.
 - **Desktop:** the sources on the left (the field, focused, then My issues: only issues you could start, the first
   preselected; each row says where it would go, or a muted "→ which project?" when Dispatch would ask), everything about the selected
   source on the right (Project, From, Workspace, Branch, Title, Agent, Show instructions, a note), and the action bar
-  across the bottom. ⌘↵ (Ctrl+↵ off a Mac) runs the first, green action from anywhere in the sheet, the note
-  included (Open it on a source with a workspace); ⌥↵ the second and ⌥⇧↵ the third (More's first), likewise. Plain ↵
-  also runs the first, but only when no other control has focus: in the note or an edit field it types, and on a focused
-  button (the second action, More, a row, a chip) it runs that button, native activation first (`keyTarget`); ⇧↵ starts a new line, ↑↓ move the list (the caret once the task
-  has more than one line), ↵ on "Search all of Linear" searches, ⌘I shows the instructions, Esc closes. Each button,
-  and More's list, shows its chord. A fourth action has none: Paseo binds every Cmd/Ctrl/Alt digit chord at window
-  capture, before Dispatch sees it, so the map stays on Enter.
+  across the bottom. ↵ runs the first action, ⌥↵ the second, ⇧↵ starts a new line, ↑↓ move the list (the caret once
+  the task has more than one line), ↵ on "Search all of Linear" searches, ⌘I shows the instructions, Esc closes. Once created: ⌘↵ opens the workspace, ⌘Z undoes.
 - **Phone:** the list with the bar pinned at the bottom, then a preview screen for any other row; on both, the bar's
   line names the target, its base, the agent and its mode before the click. While the project is unknown the list
   screen's bar asks instead ("Which project for ACME?" and the same chips as the preview's card), so the disabled
@@ -170,20 +143,17 @@ screen, never a hidden one; Report an issue and Rename title with AI use the sam
   active. The worker builds it once per read from state it holds (`issueHolders`, `takenIssues` in `index.server.ts`)
   for Dispatch's list (`taken` in `follow.dispatch-sources` and `dispatch_sources`, with each one's `routes[key].existing`),
   dispatch's `existing` (paste, preview and the `dispatch` dry run) and the Morning brief's queue.
-- **Failures:** the toast's button is the remedy: Change agent when the agent didn't start (the workspace was archived
-  again), Change base when a new worktree couldn't be made; Try again otherwise. Each reopens Dispatch on that source,
-  the remedy's field open. Home's row for a failure (kept for the hour) says why first and offers Try again (Dispatch,
-  on that source).
+- **Failures:** the remedy leads: Change agent when the agent didn't start (the workspace was archived again), Change
+  base when a new worktree couldn't be made; Try again otherwise. Home's row for a failure says why first and offers
+  Try again (Dispatch, on that source).
 - **Agent:** the chip picks the provider, model and mode for this dispatch only (`agent` on the input, kept on the
   record so a retry starts the same agent).
 - **Home's row:** dispatches in progress, failed in the last hour, or still undoable come on the home feed
-  (`dispatches`), so Home reads nothing of its own; on a Paseo without feeds (0.15) Home reads them once on start,
-  once each time Dispatch closes and once when a dispatch the toast follows settles (`onDispatchSettled`), never on a
-  timer. One that finishes while Dispatch is closed says so in a toast with
-  Undo, unless the toast that followed it from Dispatch already did (an agent's or the Assistant's dispatch).
+  (`dispatches`), so Home reads nothing of its own; on a Paseo without feeds (0.15) Home reads them once on start and
+  once each time Dispatch closes, never on a timer. One that finishes while Dispatch is closed says so in a toast with Undo.
 
-`new-reads-nothing-while-closed`: closed, Dispatch makes no request (no feed, no timer) beyond the toast following a
-dispatch just picked, one record a second while it starts. Open, it reads the list once and a preview per selection.
+`new-reads-nothing-while-closed`: closed, Dispatch makes no request (no feed, no timer). Open, it reads the list once, a
+preview per selection, and one record a second only while a dispatch is starting.
 
 The task field is the dialog's main element (`TaskField`): multi-line, growing with the words (96 to 176 px on
 desktop, 88 to 160 on a phone, then it scrolls). On desktop it sits across the top, centred and at most 760 px wide,
@@ -211,10 +181,10 @@ RPCs the agent tools `set_dispatch_actions` and `set_dispatch_settings` run.
   rule, offered as "Make it a rule".
 - **Bases**: the base branch per project that can take a worktree; empty is the repository's default branch.
 - **Sidebar** (last, after the tab's real work): Dispatch in the sidebar, the Display switch
-  `enable_new_sidebar_row` (on by default; the same switch as Chats & display → In the sidebar, which this section points to), and while it's on, one line on hiding Paseo's own New workspace row ([below](#paseos-new-workspace)); agents change it with `set_display`.
+  `enable_new_sidebar_row` (on by default), and while it's on, one line on hiding Paseo's own New workspace row ([below](#paseos-new-workspace)); agents change it with `set_display`.
 
 The agent Dispatch starts for an action without its own is **Settings → Agents → Dispatch** (role `dispatch`). Its default
-is "Same as the Assistant": the Assistant's provider, model, mode and effort. A pick of its own is a normal row (provider,
+is "Same as the Overseer": the Overseer's provider, model, mode and effort. A pick of its own is a normal row (provider,
 model, effort, permissions). The Dispatch-from-anywhere key is in Settings → Chats & display ([settings.md](settings.md)).
 
 ### The sidebar row is optional

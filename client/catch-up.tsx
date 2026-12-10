@@ -1,5 +1,3 @@
-import { FINISH_WORD } from "../shared/status";
-import { IMPORTANT_STAR } from "../shared/home";
 import { useText } from "./i18n";
 import { allQuestions } from "../shared/outside-run";
 import { useKept } from "./kept";
@@ -25,13 +23,12 @@ import { liveBrief } from "../shared/brief";
 import { age, snoozeUntil } from "../shared/inbox";
 import { laterChoices } from "../shared/row-menu";
 import { CATCH_UP_RAIL_DEFAULT, CATCH_UP_RAIL_MAX, CATCH_UP_RAIL_MIN } from "../shared/display";
-import { CATCH_UP_KEYS, MODE, catchUpKey, contextFor, keyLabel, deckCards, groupOf, needsSource, park, prevPos, applySwipe, swipeLock, swipeOutcome, settle as settleCard, startSession, statsOf, sync, type ContextRequest, type DeckCard, type Outcome, type Session } from "../shared/catch-up";
+import { CATCH_UP_KEYS, MODE, catchUpKey, contextFor, keyLabel, deckCards, groupOf, openInWorkspace, park, prevPos, applySwipe, skipWorkspace, swipeLock, swipeOutcome, settle as settleCard, startSession, statsOf, sync, type ContextRequest, type DeckCard, type Outcome, type Session } from "../shared/catch-up";
 import type { Workspace } from "../shared/model";
 import type { ListWorkspace } from "../shared/list";
 import { bottomInset, Button, errorText, focusSoon, IconButton, SubmitScope, text, type Theme } from "./kit";
 import { glyphColor } from "./home-list";
-import { catchUpFocusLine } from "../shared/focus";
-import { useArranged, useHomeModel, type HomeSources } from "./home-data";
+import { useHomeModel, type HomeSources } from "./home-data";
 import { useInbox } from "./inbox";
 import { QuestionBody, QuestionDismissX, type SendReady } from "./questions";
 import { DismissReveal, useDismiss } from "./dismiss";
@@ -42,21 +39,16 @@ import { ReferencesLine } from "./linked";
 import { openRowCopy, useWorkspace } from "./workspace-data";
 import { mergedColor, withAlpha, tint } from "./theme";
 import { RichText } from "./rich-text";
-import { QuestionTitle } from "./question-title";
-import { questionRefForAgent, questionSpoken } from "../shared/question-title";
-import { DisplaySplit } from "./display-split";
-import { PermissionBlock, useAgentLive } from "./agent-live";
+import { DisplaySplit, PermissionBlock, useAgentLive } from "./home";
 import { DockedPane } from "./docked-pane";
 import { hostDictation } from "./dictation";
 import { ownsKey, surfaceVisible } from "../shared/list-keys";
 import { useReducedMotion } from "./motion";
 import { PRIMARY_FORM } from "./dock";
 import { MorePanel, MoveResult, ContextAnswer } from "./more-context";
-import { AnswerActions, AnswerView, ReplyForm, useQuestionActs, useReadAnswer } from "./your-questions";
-import { READ_WORD } from "../shared/read";
+import { AnswerActions, AnswerView, ReplyForm, useQuestionActs } from "./your-questions";
 import { questionLine, questionsByWorkspace } from "../shared/your-questions";
 import { Field } from "./field";
-import { CardBoundary } from "./card-boundary";
 
 export { MorePanel, MoveResult, ContextAnswer };
 
@@ -70,24 +62,14 @@ const isMac = () => typeof navigator !== "undefined" && /Mac|iPhone|iPad/.test((
 export type CatchUpDeps = { sources: HomeSources; briefDeps: BriefDeps; openHome(): void; openPanel(workspaceId: string): void };
 type Nav = { openAgent(a: { agentId: string }): void; openWorkspace(a: { workspaceId: string }): void } | undefined;
 
-/** A question card's question, when the workspace still has it. */
-const cardQuestion = (card: DeckCard, w: ListWorkspace | undefined) => card.kind === "question" ? (w ? allQuestions(w) : []).find(x => x.id === card.questionId) ?? null : null;
-/**
- * One card's label in the queue rail: "Retry declined cards?", "Merge #255". A question's number is not in it: the rail
- * draws it muted after the title (QuestionTitle, invariant 274).
- */
+/** One card's label in the queue rail and in a More context ask: "Q1 · Retry declined cards?", "Merge #255". */
 export function cardLabel(card: DeckCard, w: ListWorkspace | undefined): string {
   if (card.kind === "permission") return "Permission";
-  if (card.kind === "question") { const q = cardQuestion(card, w); return q ? q.title : card.questionId ?? "Question"; }
+  if (card.kind === "question") { const q = (w ? allQuestions(w) : []).find(x => x.id === card.questionId); return q ? `${q.id} · ${q.title}` : card.questionId ?? "Question"; }
   if (card.kind === "item" && card.item) return card.item.title;
   if (card.kind === "brief") return card.s.line || card.s.word || "Ask";
   if (card.kind === "answer") return card.ask || "Your question";
   return card.s.line || "Finished";
-}
-/** What a More context ask and a screen reader name the card by: a question keeps its number ("Q1 · Retry declined cards?") so the agent finds it. */
-export function cardAskLabel(card: DeckCard, w: ListWorkspace | undefined): string {
-  const q = cardQuestion(card, w);
-  return q ? questionRefForAgent(q) : cardLabel(card, w);
 }
 /** The card's own word: a workspace row's word names its first item, the card names its own. */
 /** "4m ago", or "just now" (never "now ago"); empty when there's no time. */
@@ -100,15 +82,14 @@ function cardWord(card: DeckCard): string {
   if (card.kind === "answer") return "Your question";
   if (card.kind === "brief") return card.s.word ?? "Ask";
   switch (card.item?.kind) {
-    case "merge": return "Merge"; case "reviewers": return "Add reviewers"; case "send": return "Send"; case "finish": return FINISH_WORD; case "answer": return "Your answer";
-    case "hold": return "Paused"; case "retry": case "capped": case "message": return "Retry"; case "check": return "Check"; case "stuck": return "Stuck";
-    case "alert": return card.item.severity === "critical" ? "Urgent" : "Action";
+    case "merge": return "Merge"; case "reviewers": return "Add reviewers"; case "send": return "Send"; case "answer": return "Your answer";
+    case "hold": return "Paused"; case "retry": case "capped": case "message": return "Retry"; case "check": return "Check"; case "decision": return "Blocked"; case "stuck": return "Stuck";
     case "person": return card.item.review ? "Re-review" : "Someone else";
     default: return card.s.word ?? "Needs you";
   }
 }
 const cardIcon = (card: DeckCard) => card.kind === "permission" ? "ShieldQuestion" : card.kind === "question" ? "MessageCircleQuestion" : card.kind === "answer" ? "MessageSquareReply"
-  : card.item?.kind === "stuck" ? "OctagonAlert" : card.item?.kind === "alert" ? (card.item.severity === "critical" ? "OctagonAlert" : "TriangleAlert") : card.item?.kind === "merge" ? "GitMerge" : card.item?.kind === "reviewers" ? "UserPlus" : card.item?.kind === "person" ? "UserRound" : card.item?.kind === "send" ? "Send" : card.item?.kind === "finish" ? "ListChecks" : card.kind === "finished" ? "Flag" : card.s.icon;
+  : card.item?.kind === "stuck" ? "OctagonAlert" : card.item?.kind === "merge" ? "GitMerge" : card.item?.kind === "reviewers" ? "UserPlus" : card.item?.kind === "person" ? "UserRound" : card.item?.kind === "send" ? "Send" : card.kind === "finished" ? "Flag" : card.s.icon;
 /**
  * The card Skip names what it skips, so it never reads as the workspace (Tom, beta.3: "at first I thought it skips the
  * workspace"): the card's kind where one word says it, else "card", the deck's own word ("N skipped" counts cards).
@@ -118,25 +99,21 @@ export function skipNoun(card: Pick<DeckCard, "kind" | "item">): string {
 }
 /** The card Skip's tooltip and accessible name: what it does and that the card comes back. */
 export const skipCardHint = (noun: string) => `Skip this ${noun}. It comes back after the rest`;
+export const skipWorkspaceHint = (n: number) => `Skip this workspace's ${n} cards. They come back after the rest`;
 /** The newest ask about this card, if any, from whichever surface asked it (sameCard). */
 const askFor = (context: readonly ContextRequest[], card: DeckCard) => contextFor(context, { workspaceId: card.s.workspaceId, cardKey: card.key });
 
 export function CatchUp({ theme, compact, deps, navigation, onExit }: { theme: Theme; compact: boolean; deps: CatchUpDeps; navigation: Nav; onExit: () => void }) {
   const c = theme.colors; const t = text(c, compact);
   const { inbox, live, extras } = deps.sources;
-  const homeModel = useHomeModel(deps.sources);
-  // The deck deals the rows Home's strip counts: Display's filters applied (useArranged, invariant 249).
-  // Under Focus it deals only the focus; the end says how many wait outside it (catchUpFocusLine).
-  const { arranged, view } = useArranged(deps.sources, homeModel);
-  const focusLine = catchUpFocusLine(view, arranged.outsideFocus);
-  const model = useMemo(() => ({ ...homeModel, groups: arranged.byGroup }), [homeModel, arranged]);
+  const model = useHomeModel(deps.sources);
   const rows = useInbox(inbox, () => inbox.rows());
   const version = useSyncExternalStore(live.subscribe, live.version, live.version);
   const context = useSyncExternalStore(extras.subscribe, extras.context, extras.context);
   // Everything comes from what the client already holds: Home's model, the inbox rows, the listed workspaces.
   // Your questions: each unread answer is a card, last in its workstream (shared deckCards).
   const unread = useMemo(() => questionsByWorkspace(context), [context]);
-  const liveCards = useMemo(() => deckCards({ model, ...needsSource(rows, id => live.get(id) as never, Date.now(), id => unread.get(id)?.unread ?? []) }),
+  const liveCards = useMemo(() => deckCards({ model, rows, items: id => { const w = live.get(id); return w ? needsYou(w as unknown as Workspace) : []; }, answers: id => unread.get(id)?.unread ?? [] }),
     [model, rows, version, live, unread]); // eslint-disable-line react-hooks/exhaustive-deps
   const byKey = useMemo(() => new Map(liveCards.map(x => [x.key, x])), [liveCards]);
   // A card that left Needs you keeps its last copy, so it can say "Handled elsewhere" in place.
@@ -158,6 +135,8 @@ export function CatchUp({ theme, compact, deps, navigation, onExit }: { theme: T
   const finished = session.pos >= session.order.length;
   const settle = (outcome: Outcome) => { setMore(false); setSession(s => settleCard(s, outcome)); };
   const skip = () => settle("skipped");
+  const skipWs = () => { setMore(false); setSession(skipWorkspace); };
+  const wsLeft = openInWorkspace(session).length;
   const back = () => { setMore(false); setSession(s => ({ ...s, pos: prevPos(s) })); };
   const jump = (i: number) => { setMore(false); setSession(s => ({ ...s, pos: i })); };
   const w = card?.s.workspaceId ? live.get(card.s.workspaceId) : undefined;
@@ -167,7 +146,7 @@ export function CatchUp({ theme, compact, deps, navigation, onExit }: { theme: T
 
   const ask = async (words: string, images?: ImageUpload[]) => {
     if (!card) return;
-    const out = await extras.askContext({ workspaceId: card.s.workspaceId, agentId: card.s.agentId, cardKey: card.key, card: cardAskLabel(card, w).slice(0, 300), ask: words, ...(images?.length ? { images } : {}) });
+    const out = await extras.askContext({ workspaceId: card.s.workspaceId, agentId: card.s.agentId, cardKey: card.key, card: cardLabel(card, w).slice(0, 300), ask: words, ...(images?.length ? { images } : {}) });
     setMore(false);
     // context-never-blocks-the-deck: the workstream waits, the deck moves on.
     if (out.request.state === "asking") setSession(s => park(s, out.request.id, card.key));
@@ -208,6 +187,7 @@ export function CatchUp({ theme, compact, deps, navigation, onExit }: { theme: T
       const click = (q: string) => { const b = query(q); b?.click?.(); return !!b; };
       switch (hit.action) {
         case "skip": skip(); break;
+        case "skip-workspace": if (wsLeft < 2) return; skipWs(); break;
         case "back": back(); break;
         case "more": if (!click('[data-catch-up-card-moves] [aria-label="More context"]')) setMore(v => !v); break;
         case "keys": setKeysOpen(v => !v); break;
@@ -237,7 +217,7 @@ export function CatchUp({ theme, compact, deps, navigation, onExit }: { theme: T
         case "later": if (!click('[aria-label="Later (L)"]')) return; break;
         case "chat": if (!click('[aria-label="Open chat (O)"]')) return; break;
         // An answer card's own buttons (AnswerActions), so the key does exactly what the click does.
-        case "done": if (!click(`[data-catch-up-card] [aria-label="${READ_WORD} (D)"]`)) return; break;
+        case "done": if (!click('[data-catch-up-card] [aria-label="Done (D)"]')) return; break;
         case "reply": if (!click('[data-catch-up-card] [aria-label="Reply (W)"]')) return; break;
         case "task": if (!click('[data-catch-up-card] [aria-label="Make a task (T)"]')) return; break;
         case "chip": scopes().flatMap(s => Array.from(s.querySelectorAll("[data-catch-up-more] [role=\"radio\"]")))[Number(hit.arg) - 1]?.click?.(); break;
@@ -268,7 +248,7 @@ export function CatchUp({ theme, compact, deps, navigation, onExit }: { theme: T
   // no follow, just the move on release. Transforms only (translateX), on the native driver where there is one.
   const reduced = useReducedMotion();
   const drag = useRef(new Animated.Value(0)).current;
-  const [dragDir, setDragDir] = useState<"skip" | "back" | null>(null);
+  const [dragDir, setDragDir] = useState<"skip-workspace" | "back" | null>(null);
   // The desktop rail pages (client/paged-list.tsx) and follows the card on screen: a deck of hundreds draws one page.
   const railPage = usePagedList({ items: session.order, resetKey: String(session.pos), follow: session.pos, theme, compact, noun: "cards" });
   const width = useRef(390);
@@ -292,18 +272,18 @@ export function CatchUp({ theme, compact, deps, navigation, onExit }: { theme: T
     onPanResponderTerminationRequest: () => false,
     onPanResponderMove: e => {
       const { dx } = offset(e);
-      setDragDir(dx < 0 ? "skip" : canBack ? "back" : null);
+      setDragDir(dx < 0 ? "skip-workspace" : canBack ? "back" : null);
       // Nothing behind the first card: the drag resists instead of revealing an empty space.
       if (!reduced) drag.setValue(dx > 0 && !canBack ? dx * 0.25 : dx);
     },
     onPanResponderRelease: (e, g) => {
       lock.current = null;
       const out = swipeOutcome({ dx: offset(e).dx, vx: g.vx, width: width.current, canBack });
-      // Left skips the card (as J does); right is Back. The same applySwipe the tests run.
+      // Left skips the whole workspace (Skip workspace, ⇧J); right is Back. The same applySwipe the tests run.
       const act = () => { drag.setValue(0); setDragDir(null); setMore(false); setSession(s => applySwipe(s, out)); };
       if (out === "stay") { setDragDir(null); if (!reduced) Animated.spring(drag, { toValue: 0, bounciness: 0, speed: 20, useNativeDriver: Platform.OS !== "web" }).start(); else drag.setValue(0); return; }
       if (reduced) { act(); return; }
-      Animated.timing(drag, { toValue: (out === "skip" ? -1 : 1) * width.current, duration: 160, useNativeDriver: Platform.OS !== "web" }).start(act);
+      Animated.timing(drag, { toValue: (out === "skip-workspace" ? -1 : 1) * width.current, duration: 160, useNativeDriver: Platform.OS !== "web" }).start(act);
     },
     onPanResponderTerminate: () => { lock.current = null; setDragDir(null); drag.setValue(0); },
   }), [compact, key, finished, canBack, reduced]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -334,13 +314,13 @@ export function CatchUp({ theme, compact, deps, navigation, onExit }: { theme: T
     </View>}
   </View>;
 
-  const body = finished || !card ? <Finished theme={theme} compact={compact} stats={stats} empty={!total} focus={focusLine} onHome={onExit}
+  const body = finished || !card ? <Finished theme={theme} compact={compact} stats={stats} empty={!total} onHome={onExit}
       onSkipped={() => setSession(s => ({ ...s, pos: s.order.findIndex(k => s.outcomes[k] === "skipped"), lapped: true }))} />
     // The card on screen is the selected one: its x shows without hover (dismissing-anything-in-needs-you-sends-the-agent-nothing).
     : <DismissReveal.Provider value="always"><CardView key={card.key} card={card} w={w} theme={theme} compact={compact} deps={deps} navigation={navigation} gone={gone} more={more} setMore={setMore}
       request={askFor(context, card)} answer={card.requestId ? context.find(r => r.id === card.requestId) ?? null : null} waiting={!!session.parked[card.s.key]} onAsk={ask}
       sameWorkspace={session.order.filter(k => cardOf(k)?.s.key === card.s.key)}
-      onDone={() => settle("done")} onSkip={skip} onBack={session.pos > 0 ? back : undefined} onLater={() => settle("later")} /></DismissReveal.Provider>;
+      onDone={() => settle("done")} onSkip={skip} onSkipWorkspace={wsLeft > 1 ? skipWs : undefined} wsLeft={wsLeft} onBack={session.pos > 0 ? back : undefined} onLater={() => settle("later")} /></DismissReveal.Provider>;
 
   const rail = <ScrollView {...({ dataSet: { catchUpRail: "1" } } as object)} contentContainerStyle={{ paddingVertical: 8 }}>
     {railPage.shown.map((k, at) => {
@@ -351,16 +331,14 @@ export function CatchUp({ theme, compact, deps, navigation, onExit }: { theme: T
       const waiting = !o && !!session.parked[x.s.key];
       const firstOfWs = i === 0 || cardOf(session.order[i - 1])?.s.key !== x.s.key;
       const label = cardLabel(x, xw);
-      const railQ = cardQuestion(x, xw);
       return <View key={k}>
         {firstOfWs && <RichText plain numberOfLines={1} style={[t.small, { paddingHorizontal: 16, paddingTop: i ? 10 : 2, paddingBottom: 2, fontWeight: "600" }]}>{x.s.title}</RichText>}
-        <Pressable {...({ dataSet: here ? { catchUpHere: "1" } : {} } as object)} accessibilityRole="button" accessibilityState={{ selected: here }} accessibilityLabel={`${railQ ? questionSpoken(railQ) : label}${o ? `, ${o === "gone" ? "handled elsewhere" : o}` : waiting ? ", getting context" : ""}`} onPress={() => jump(i)}
+        <Pressable {...({ dataSet: here ? { catchUpHere: "1" } : {} } as object)} accessibilityRole="button" accessibilityState={{ selected: here }} accessibilityLabel={`${label}${o ? `, ${o === "gone" ? "handled elsewhere" : o}` : waiting ? ", getting context" : ""}`} onPress={() => jump(i)}
           style={state => ({ flexDirection: "row", alignItems: "center", gap: 8, minHeight: 32, paddingHorizontal: 16, backgroundColor: here ? c.surface2 : (state as { hovered?: boolean }).hovered ? c.surface1 : "transparent",
             borderLeftWidth: 2, borderLeftColor: here ? c.statusWarning : "transparent" })}>
           <Icon name={o === "done" ? "CircleCheck" : o === "skipped" ? "CornerUpRight" : o === "later" ? "AlarmClock" : o === "gone" ? "CircleCheck" : waiting ? "Hourglass" : cardIcon(x)} size={13}
             color={o === "done" || o === "gone" ? c.statusSuccess : o || waiting ? c.foregroundMuted : glyphColor(x.s, c, false)} />
-          {railQ ? <QuestionTitle plain question={railQ} colors={c} numberOfLines={1} style={[t.meta, { flex: 1, color: o ? c.foregroundMuted : c.foreground, textDecorationLine: o === "done" ? "line-through" : "none" }]} />
-            : <Text numberOfLines={1} style={[t.meta, { flex: 1, color: o ? c.foregroundMuted : c.foreground, textDecorationLine: o === "done" ? "line-through" : "none" }]}>{label}</Text>}
+          <Text numberOfLines={1} style={[t.meta, { flex: 1, color: o ? c.foregroundMuted : c.foreground, textDecorationLine: o === "done" ? "line-through" : "none" }]}>{label}</Text>
         </Pressable>
       </View>;
     })}
@@ -368,17 +346,17 @@ export function CatchUp({ theme, compact, deps, navigation, onExit }: { theme: T
   </ScrollView>;
 
   // Under the dragged card: the one the release would show, so the drag says where it goes.
-  // The peek says exactly what the release does: where Skip lands (applySwipe itself), or Back's card.
-  const ahead = dragDir === "skip" ? applySwipe(session, "skip") : null;
+  // The peek says exactly what the release does: where Skip workspace lands (skipWorkspace itself), or Back's card.
+  const ahead = dragDir === "skip-workspace" ? skipWorkspace(session) : null;
   const peekKey = ahead ? ahead.order[ahead.pos] : dragDir === "back" ? session.order[prevPos(session)] : undefined;
-  const peekWhat = dragDir === "back" ? "Back" : `Skip ${card ? skipNoun(card) : "card"}`;
+  const peekWhat = dragDir === "back" ? "Back" : wsLeft > 1 ? `Skip workspace · ${wsLeft} cards` : `Skip ${card ? skipNoun(card) : "card"}`;
   const peekCard = cardOf(peekKey);
   const peek = compact && dragDir && <View accessibilityElementsHidden importantForAccessibility="no-hide-descendants" pointerEvents="none"
-    style={{ position: "absolute", top: 0, bottom: 0, left: 0, right: 0, backgroundColor: c.surface1, justifyContent: "center", alignItems: dragDir === "skip" ? "flex-end" : "flex-start", paddingHorizontal: 20 }}>
-    <View style={{ maxWidth: "42%", gap: 4, alignItems: dragDir === "skip" ? "flex-end" : "flex-start" }}>
-      <Icon name={dragDir === "back" ? "ChevronLeft" : "ArrowRight"} size={18} color={c.foregroundMuted} />
+    style={{ position: "absolute", top: 0, bottom: 0, left: 0, right: 0, backgroundColor: c.surface1, justifyContent: "center", alignItems: dragDir === "skip-workspace" ? "flex-end" : "flex-start", paddingHorizontal: 20 }}>
+    <View style={{ maxWidth: "42%", gap: 4, alignItems: dragDir === "skip-workspace" ? "flex-end" : "flex-start" }}>
+      <Icon name={dragDir === "back" ? "ChevronLeft" : wsLeft > 1 ? "ChevronsRight" : "ArrowRight"} size={18} color={c.foregroundMuted} />
       <Text style={[t.small, { fontWeight: "600" }]}>{peekWhat}</Text>
-      <RichText plain numberOfLines={2} style={[t.meta, { textAlign: dragDir === "skip" ? "right" : "left" }]}>{peekCard ? `${peekCard.s.title} · ${cardLabel(peekCard, peekCard.s.workspaceId ? live.get(peekCard.s.workspaceId) : undefined)}` : MODE.endOfDeck}</RichText>
+      <RichText plain numberOfLines={2} style={[t.meta, { textAlign: dragDir === "skip-workspace" ? "right" : "left" }]}>{peekCard ? `${peekCard.s.title} · ${cardLabel(peekCard, peekCard.s.workspaceId ? live.get(peekCard.s.workspaceId) : undefined)}` : MODE.endOfDeck}</RichText>
     </View>
   </View>;
   const main = <View style={{ flex: 1, minWidth: 0, overflow: "hidden" }} onLayout={e => { width.current = e.nativeEvent.layout.width; }} {...pan.panHandlers}>
@@ -399,24 +377,14 @@ export function CatchUp({ theme, compact, deps, navigation, onExit }: { theme: T
   </View>;
 }
 
-/**
- * One card that can't be drawn stays one card (one-card-never-takes-the-view-down, invariant 189, here for Catch up):
- * it becomes "This card couldn't be shown · <error>" with Skip under it, the deck moves on, and the throw goes to the
- * daemon's drop report (section `catch-up`). Without it one card's throw blanked the whole screen on a phone
- * (2.7.0-beta.24: "Plugin failed: Cannot convert undefined value to object").
- */
-function CardView(props: Parameters<typeof CardViewBody>[0]) {
-  const { theme, compact, card, onSkip } = props;
-  return <CardBoundary theme={theme} compact={compact} name={`catch-up-${card.kind}`} resetKey={card.key} report={{ part: "card", section: "catch-up" }}
-    after={<View style={{ flexDirection: "row", gap: 8, marginHorizontal: compact ? 16 : 12, marginTop: 10 }}><Button theme={theme} compact={compact} kind="primary" icon="ArrowRight" title="Skip" accessibilityLabel={skipCardHint(skipNoun(card))} onPress={onSkip} /></View>}>
-    <LinkWorkspaceProvider workspaceId={card.s.workspaceId ?? props.w?.id}><CardViewBody {...props} /></LinkWorkspaceProvider>
-  </CardBoundary>;
-}
 /** One card: who and what, the ask through its own surface's component, then the deck's moves pinned to the bottom. */
-function CardViewBody({ card, w, theme, compact, deps, navigation, gone, more, setMore, request, answer, waiting, onAsk, sameWorkspace, onDone, onSkip, onBack, onLater }: {
+function CardView(props: Parameters<typeof CardViewBody>[0]) {
+  return <LinkWorkspaceProvider workspaceId={props.card.s.workspaceId ?? props.w?.id}><CardViewBody {...props} /></LinkWorkspaceProvider>;
+}
+function CardViewBody({ card, w, theme, compact, deps, navigation, gone, more, setMore, request, answer, waiting, onAsk, sameWorkspace, onDone, onSkip, onSkipWorkspace, wsLeft, onBack, onLater }: {
   card: DeckCard; w: ListWorkspace | undefined; theme: Theme; compact: boolean; deps: CatchUpDeps; navigation: Nav; gone: boolean; more: boolean; setMore: (v: boolean | ((v: boolean) => boolean)) => void;
   request: ContextRequest | null; /** An `answer` card's question (Your questions). */ answer: ContextRequest | null; waiting: boolean; onAsk: (words: string, images?: ImageUpload[]) => Promise<void>;
-  sameWorkspace: string[]; onDone: () => void; onSkip: () => void; onBack?: () => void; onLater: () => void;
+  sameWorkspace: string[]; onDone: () => void; onSkip: () => void; onSkipWorkspace?: () => void; wsLeft: number; onBack?: () => void; onLater: () => void;
 }) {
   const tr = useText();
   const c = theme.colors; const t = text(c, compact);
@@ -444,18 +412,24 @@ function CardViewBody({ card, w, theme, compact, deps, navigation, gone, more, s
         {/* one-age-per-ask: a question card is as old as its question, whatever its row's flag says. */}
         {[cardAt ? agoText(age(cardAt, Date.now())) : "", s.project].filter(Boolean).map(x => ` · ${x}`).join("")}
         {sameWorkspace.length > 1 ? ` · ${nth + 1} of ${sameWorkspace.length} here` : ""}
-        {/* Important (invariant 319): the same quiet star Home's rows wear, in words here. */}
-        {s.important ? <Text testID="follow-up-important" style={{ color: c.foregroundMuted }}>{` ·${IMPORTANT_STAR} Important`}</Text> : null}
       </Text>
     </View>
+    {/* Skip workspace sits on the line of the workspace it skips, top right, the same place on phone and desktop (Tom,
+        beta.4: "maybe put the skip workspace button at the top right?"). Only while more than one card is left; the meta
+        line's "1 of 2 here" gives the count, and its accessible name says it. Negative margins keep its 44 px target
+        from pushing the title line apart. */}
     <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
       <Text accessibilityRole="header" numberOfLines={2} style={[compact ? t.title : [t.title, { fontSize: 17, lineHeight: 23 }], { flex: 1 }]}><RichText plain>{s.title}</RichText>{s.agent ? <Text style={{ color: c.foregroundMuted, fontWeight: "400" }}>{` › ${s.agent}`}</Text> : null}</Text>
+      {onSkipWorkspace && <View style={{ marginVertical: compact ? -10 : -6, marginRight: compact ? -14 : -11 }}>
+        <Tip label={`${skipWorkspaceHint(wsLeft)} (⇧J)`}><Button theme={theme} compact={compact} kind="ghost" icon="ChevronsRight" title="Skip workspace" accessibilityLabel={skipWorkspaceHint(wsLeft)} accessibilityHint={compact ? undefined : "Shift+J"} onPress={onSkipWorkspace} /></Tip>
+      </View>}
     </View>
     {ws && <SummaryLine key={ws.id} workspace={ws} theme={theme} compact={compact} />}
     {full && <ReferencesLine workspace={full} theme={theme} compact={compact} />}
     {/* One muted line of pinned context (docs/compass.md): the note's own words, never a second reason. */}
     {compassLine && <View style={{ flexDirection: "row", alignItems: "center", gap: 5, minWidth: 0 }}>
-      <Text numberOfLines={1} style={[t.meta, { flex: 1, minWidth: 0, color: c.foregroundMuted, fontStyle: "italic" }]}>{compassLine}</Text>
+      <Icon name="Compass" size={12} color={c.foregroundMuted} />
+      <Text numberOfLines={1} style={[t.meta, { flex: 1, minWidth: 0, color: c.foregroundMuted }]}>{`Compass · ${compassLine}`}</Text>
     </View>}
   </View>;
 
@@ -467,20 +441,18 @@ function CardViewBody({ card, w, theme, compact, deps, navigation, gone, more, s
 
   const isAnswer = card.kind === "answer";
   const acts = useQuestionActs();
-  const readAnswer = useReadAnswer();
   const [replying, setReplying] = useState(false);
-  const [answerBusy, setAnswerBusy] = useState<"task" | "again" | null>(null);
+  const [answerBusy, setAnswerBusy] = useState<"done" | "task" | "again" | null>(null);
   const [answerError, setAnswerError] = useState<string | null>(null);
-  const answerRun = (what: "task" | "again", work: () => Promise<unknown>) => {
+  const answerRun = (what: "done" | "task" | "again", work: () => Promise<unknown>) => {
     setAnswerBusy(what); setAnswerError(null);
     work().then(onDone, e => setAnswerError(errorText(e))).finally(() => setAnswerBusy(null));
   };
   const answerChat = answer?.askedOf && navigation ? () => navigation.openAgent({ agentId: answer.askedOf! }) : openChat;
   const answerActions = (bar: boolean) => answer && <AnswerActions r={answer} theme={theme} compact={compact} keys bar={bar} busy={answerBusy} openChat={bar ? answerChat : undefined}
-    // Read moves the deck on at once (a-read-only-item-has-one-read); a refusal is its toast, the answer back in the deck.
-    onRead={() => { readAnswer(answer.id); onDone(); }} onReply={() => setReplying(true)}
+    onDone={() => answerRun("done", () => acts.act(answer.id, "done"))} onReply={() => setReplying(true)}
     onTask={() => answerRun("task", () => acts.act(answer.id, "task"))}
-    onAskAgain={() => answerRun("again", async () => { await acts.ask({ workspaceId: answer.workspaceId, agentId: answer.cardKey ? answer.agentId : answer.askedOf, cardKey: answer.cardKey, card: answer.card || undefined, ask: answer.ask, via: answer.via === "slash" ? "slash" : answer.cardKey ? "more" : "field" }); await acts.act(answer.id, "read"); })}
+    onAskAgain={() => answerRun("again", async () => { await acts.ask({ workspaceId: answer.workspaceId, agentId: answer.cardKey ? answer.agentId : answer.askedOf, cardKey: answer.cardKey, card: answer.card || undefined, ask: answer.ask, via: answer.via === "slash" ? "slash" : answer.cardKey ? "more" : "field" }); await acts.act(answer.id, "done"); })}
     extra={bar ? <Button theme={theme} compact kind="ghost" icon="ArrowRight" title={`Skip ${noun}`} accessibilityLabel={skipCardHint(noun)} onPress={onSkip} /> : undefined} />;
   const askBlock = isAnswer ? answer ? <View style={{ gap: 14 }}>
       <AnswerView r={answer} theme={theme} compact={compact} now={Date.now()} mainAgentId={full?.mainAgentId ?? w?.mainAgentId ?? null} big />
@@ -490,7 +462,7 @@ function CardViewBody({ card, w, theme, compact, deps, navigation, gone, more, s
     : card.kind === "question" && q && ws
     ? <View style={{ gap: 8 }}>
       <View style={{ flexDirection: "row", alignItems: "flex-start", gap: 8 }}>
-        <QuestionTitle plain question={q} colors={c} style={[compact ? t.ask : [t.body, { fontSize: 15, lineHeight: 21, fontWeight: "600" }], { flex: 1, minWidth: 0 }]} />
+        <RichText plain style={[compact ? t.ask : [t.body, { fontSize: 15, lineHeight: 21, fontWeight: "600" }], { flex: 1, minWidth: 0 }]}>{`${q.id} · ${q.title}`}</RichText>
         <View style={{ marginTop: compact ? -4 : -1, marginRight: -5 }}><QuestionDismissX workspaceId={ws.id} questionId={q.id} theme={theme} compact={compact} onDismissed={onDone} dismiss={dismiss} /></View>
       </View>
       <QuestionBody key={q.id} workspace={ws} question={q} theme={theme} compact={compact} inline={false} dismissAt="host"
@@ -590,8 +562,7 @@ function BriefAsk({ s, theme, compact, deps, onDismissed }: { s: DeckCard["s"]; 
   return <BriefCard {...({ embedded: true, item: { data: b }, theme, layout: { compact }, agentId: s.agentId, deps: deps.briefDeps, onDismissed } as unknown as Parameters<typeof BriefCard>[0])} />;
 }
 
-export function Finished({ theme, compact, stats, empty, onHome, onSkipped, focus = null }: { theme: Theme; compact: boolean; stats: ReturnType<typeof statsOf>; empty: boolean; onHome: () => void; onSkipped: () => void;
-  /** Under Focus: "Focus: app. 2 more need you elsewhere, after the focus." (catchUpFocusLine). */ focus?: string | null }) {
+export function Finished({ theme, compact, stats, empty, onHome, onSkipped }: { theme: Theme; compact: boolean; stats: ReturnType<typeof statsOf>; empty: boolean; onHome: () => void; onSkipped: () => void }) {
   const c = theme.colors; const t = text(c, compact);
   // "All caught up" only when it is true: a skipped or waiting card means the developer is not, so the end says so.
   const caughtUp = !stats.skipped && !stats.waiting;
@@ -603,7 +574,6 @@ export function Finished({ theme, compact, stats, empty, onHome, onSkipped, focu
       <Icon name={icon} size={28} color={tone} />
     </View>
     <Text accessibilityRole="header" style={t.headline}>{empty ? MODE.empty : caughtUp ? MODE.finished : MODE.endOfDeck}</Text>
-    {!!focus && <Text style={[t.body, { color: c.foregroundMuted, textAlign: "center", maxWidth: 420 }]}>{focus}</Text>}
     {!!line && <Text style={[t.body, { color: c.foregroundMuted, textAlign: "center" }]}>{line}</Text>}
     {stats.waiting > 0 && <Text style={[t.body, { textAlign: "center" }]}>{`${MODE.waiting(stats.waiting)}. ${stats.waiting === 1 ? "It comes" : "They come"} back here when the answer is ready; Back reaches ${stats.waiting === 1 ? "it" : "them"} now.`}</Text>}
     {stats.done > 0 && <Text style={[t.meta, { textAlign: "center", maxWidth: 420 }]}>Your answers are on their way; agents pick them up as soon as they're free. Anything new shows in Needs you and the pill.</Text>}
@@ -680,11 +650,11 @@ function DockMove({ theme, icon, caption, label, disabled = false, onPress }: { 
   </Pressable>;
 }
 
-export function CatchUpButton({ theme, compact, count, onPress, plain = false, rows = false }: { theme: Theme; compact: boolean; count: number; onPress: () => void; plain?: boolean; /** Today's message: names the Needs-you rows it covers. */ rows?: boolean }): ReactNode {
+export function CatchUpButton({ theme, compact, count, onPress, plain = false }: { theme: Theme; compact: boolean; count: number; onPress: () => void; plain?: boolean }): ReactNode {
   if (!count) return null;
   // plain: the morning brief's, beside a list that counts something else (MODE.buttonPlain).
-  const label = plain ? MODE.buttonPlainLabel : rows ? MODE.buttonNeedsLabel(count) : MODE.buttonLabel(count);
-  const button = <Button theme={theme} compact={compact} grow={compact} kind="primary" icon="Layers" title={plain ? MODE.buttonPlain : rows ? MODE.buttonNeeds(count) : MODE.button(count)} accessibilityLabel={label} onPress={onPress} />;
+  const label = plain ? MODE.buttonPlainLabel : MODE.buttonLabel(count);
+  const button = <Button theme={theme} compact={compact} grow={compact} kind="primary" icon="Layers" title={plain ? MODE.buttonPlain : MODE.button(count)} accessibilityLabel={label} onPress={onPress} />;
   return Platform.OS === "web" && !compact ? <View {...({ dataSet: { tooltip: label }, title: label } as object)}>{button}</View> : button;
 }
 

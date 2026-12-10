@@ -1,5 +1,3 @@
-import { keysFromBranch, linearKeysIn } from "./about";
-import { prKeyOf } from "./forge";
 /**
  * Which workspace already has an issue (invariant a-taken-issue-is-not-a-suggestion): one predicate for every surface
  * that offers to start work from an issue (New's list and its preselection, the dispatch preview and tool, Needs you's
@@ -37,8 +35,9 @@ export const issueKey = (key: string) => key.toUpperCase();
  */
 export function keysIn(text: string | null | undefined): string[] {
   if (!text) return [];
-  // The one matcher (invariant 365), any case since the result is only compared with keys a workspace already holds.
-  return [...new Set([...linearKeysIn([text], { anyCase: true }), ...keysFromBranch(text)])];
+  const out = new Set<string>();
+  for (const m of text.matchAll(/(?<![A-Za-z0-9])([A-Za-z][A-Za-z0-9]*-\d+)(?![0-9])/g)) out.add(issueKey(m[1]));
+  return [...out];
 }
 
 /**
@@ -74,7 +73,7 @@ export const holderOf = <T>(map: ReadonlyMap<string, T>, key: string | null | un
  */
 export function githubIssueKeysIn(repo: string | null | undefined, branch: string | null | undefined): string[] {
   const m = repo && branch ? /(?:^|\/)issue-(\d+)(?![0-9])/.exec(branch) : null;
-  return m ? [issueKey(prKeyOf(repo!, Number(m[1])))] : [];
+  return m ? [issueKey(`${repo}#${Number(m[1])}`)] : [];
 }
 
 /**

@@ -1,4 +1,3 @@
-// Vendored from paseo-plugin-kit v0.5.0-beta.1 (report-issue/redact.ts). Do not edit; change the kit and run `paseo-kit vendor report-issue <dir>`.
 /**
  * Redaction for issue reports (invariant `report-issue-never-carries-secrets`). Every field an issue carries goes
  * through one `Redactor`, so the agent's words, the diagnostics and the log lines are cleaned by the same rules:
@@ -65,10 +64,7 @@ export class Redactor {
   private privateTitles: string[];
   private publicRepos: string[];
 
-  private ctx: RedactionContext;
-
-  constructor(ctx: RedactionContext = {}) {
-    this.ctx = ctx;
+  constructor(private ctx: RedactionContext = {}) {
     this.allow = new Set((ctx.allow ?? []).map(a => a.toLowerCase()));
     const pub = new Set((ctx.publicRepos ?? []).map(r => r.toLowerCase()));
     this.privateRepos = [...new Set((ctx.privateRepos ?? []).map(r => r.trim()).filter(r => /^[\w.-]+\/[\w.-]+$/.test(r) && !pub.has(r.toLowerCase()) && !this.allow.has(r.toLowerCase())))]

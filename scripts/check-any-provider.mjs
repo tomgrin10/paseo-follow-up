@@ -24,7 +24,7 @@ import { openSync } from "node:fs";
 import * as fs from "node:fs/promises";
 import { join, relative, resolve } from "node:path";
 import { tmpdir } from "node:os";
-import { freePort } from "./free-port.mjs";
+import { createServer } from "node:net";
 import { createRequire } from "node:module";
 import { DaemonClient } from "@getpaseo/client/internal/daemon-client";
 import { createPaseoApi } from "@getpaseo/client";
@@ -42,7 +42,7 @@ const root = await fs.mkdtemp(join(tmpdir(), "follow-any-provider-"));
 const home = join(root, "home"); const plugin = join(root, "plugin"); const bin = join(root, "bin");
 const record = join(root, "acp-record.jsonl");
 await Promise.all([home, plugin, bin, out].map(p => fs.mkdir(p, { recursive: true })));
-const port = await freePort();
+const net = createServer(); await new Promise(r => net.listen(0, "127.0.0.1", r)); const port = net.address().port; await new Promise(r => net.close(r));
 const url = `ws://127.0.0.1:${port}/ws`; const ORIGIN = `http://127.0.0.1:${port}`;
 const log = (...a) => console.log("[any-provider]", ...a);
 const records = async () => (await fs.readFile(record, "utf8").catch(() => "")).split("\n").filter(Boolean).map(l => JSON.parse(l));
@@ -173,7 +173,7 @@ try {
         return { pageScrolls: document.scrollingElement.scrollWidth > vw + 1, wide: wide.slice(0, 5), line: el?.innerText ?? null, lineBox: r ? { left: r.left, right: r.right, width: Math.round(r.width), lines: Math.round(r.height / (parseFloat(getComputedStyle(el).lineHeight) || 20)), vw } : null, notes: [...document.querySelectorAll("div")].filter(d => d.children.length === 0 && /^(On Acme ACP, |Not available in Paseo|Your agents on )/.test(d.textContent ?? "")).map(d => ({ text: (d.textContent ?? "").slice(0, 40), width: Math.round(d.getBoundingClientRect().width) })), priority: (() => {
           const sw = document.querySelector('[role="switch"][aria-label="AI priority"]');
           let row = sw; while (row && !(row.innerText ?? "").includes("Sorts Home")) row = row.parentElement;
-          while (row?.parentElement && !/Recovery|Assistant|Summaries/.test(row.parentElement.innerText ?? "") ) row = row.parentElement;
+          while (row?.parentElement && !/Recovery|Overseer|Summaries/.test(row.parentElement.innerText ?? "") ) row = row.parentElement;
           const amber = [...(row?.querySelectorAll("div") ?? [])].find(d => d.children.length === 0 && /^AI priority reads other people's messages/.test(d.textContent ?? ""));
           let opacity = 1; for (let e = amber; e && e !== document.body; e = e.parentElement) opacity *= parseFloat(getComputedStyle(e).opacity);
           const pickerButton = [...(row?.querySelectorAll('[role="button"], button') ?? [])].some(b => /No provider here can run it/.test(b.textContent ?? ""));

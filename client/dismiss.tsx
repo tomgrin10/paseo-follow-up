@@ -13,8 +13,7 @@ import { liveBriefKey, overviewKey, workspaceKey } from "./keys";
 import { hasToastHost, pushToast, runAction } from "./toast-store";
 import type { InboxStore } from "./inbox-store";
 import { confirmRemoval, dropRemoval, hideNow, restoreNow } from "./pending-removals";
-import { resyncLists } from "./live-copies";
-import { ALERTS, ISSUES, type Restore } from "../shared/optimistic-removals";
+import { ISSUES, type Restore } from "../shared/optimistic-removals";
 
 /**
  * Dismiss, the same on every Needs-you item (dismissing-anything-in-needs-you-sends-the-agent-nothing): a small muted x
@@ -24,8 +23,7 @@ import { ALERTS, ISSUES, type Restore } from "../shared/optimistic-removals";
  *
  * Where it shows: on a phone (no hover) always, muted, with a 44 px hit area (a real box, since react-native-web ignores hitSlop; DESIGN.md's compact target) rather than a bigger glyph.
  * On desktop it appears while the pointer is over its card or focus is inside it (RevealScope), and always on the card
- * that is selected (Catch up's card, Home's detail pane, the new view's reader: `DismissReveal` "always"). Outside a
- * RevealScope (a dialog, the pill, a peek) it always shows: nothing there would reveal it. Hidden is opacity 0, never
+ * that is selected (Catch up's card, Home's detail pane: `DismissReveal` "always"). Hidden is opacity 0, never
  * unmounted, so the card doesn't move when it appears and the keyboard and screen readers always reach it.
  *
  * Two clicks, in place (dismiss-takes-two-clicks-in-place, armed-dismiss-shows-remove-and-keep): the first click (tap,
@@ -57,11 +55,8 @@ const watchArmed = (f: () => void) => { armWatchers.add(f); return () => { armWa
 export function disarmDismiss(): void { setArmed(null); }
 
 /** A workspace's item, an agent's brief, or a raised Linear issue with no workspace (the Morning brief's Q8 item). */
-export type DismissTarget = { workspaceId: string; key: string } | { agentId: string } | { issue: string } | { alert: string };
-const targetKey = (t: DismissTarget) => "agentId" in t ? `agent:${t.agentId}` : "issue" in t ? `issue:${t.issue}` : "alert" in t ? `alert:${t.alert}` : `${t.workspaceId}:${t.key}`;
-
-/** What a Remove on an item that already left Needs you says. */
-export const ALREADY_GONE = "It was already gone from Needs you. The list is up to date now.";
+export type DismissTarget = { workspaceId: string; key: string } | { agentId: string } | { issue: string };
+const targetKey = (t: DismissTarget) => "agentId" in t ? `agent:${t.agentId}` : "issue" in t ? `issue:${t.issue}` : `${t.workspaceId}:${t.key}`;
 
 /** The inbox store, bound once by the client entry, so dismissing a brief updates the rows at once. */
 let inbox: InboxStore | null = null;
@@ -85,7 +80,7 @@ export function useDismiss(after?: () => void): (target: DismissTarget, options?
   // every-remove-is-instant: a workspace's item and a "Nobody's on it" row read dismissed on the click, everywhere
   // (client/pending-removals.ts), before the request; a refusal brings it back with the reason. Undo is the same in
   // reverse: back on the click, gone again with a note if refused. An agent's ask is the inbox store's own patch.
-  const at = (t: DismissTarget): [string, string] | null => "workspaceId" in t ? [t.workspaceId, t.key] : "issue" in t ? [ISSUES, t.issue] : "alert" in t ? [ALERTS, t.alert] : null;
+  const at = (t: DismissTarget): [string, string] | null => "workspaceId" in t ? [t.workspaceId, t.key] : "issue" in t ? [ISSUES, t.issue] : null;
   const hide = (t: DismissTarget) => { const a = at(t); if (a) hideNow(...a); };
   const settled = (t: DismissTarget) => { const a = at(t); if (a) confirmRemoval(...a); };
   const back = (t: DismissTarget) => { const a = at(t); if (a) dropRemoval(...a); };
@@ -97,9 +92,8 @@ export function useDismiss(after?: () => void): (target: DismissTarget, options?
     options.onDismissed?.();
     void runAction({ label: "Remove", toast, run: () => { hide(t); return call(t, false); }, onSuccess: () => { settled(t); refresh(t); }, failure: "Couldn't remove it",
       onError: () => back(t),
-      // Already gone (merged, answered, sent elsewhere, its plugin cleared it): the screen was behind, so every list reads
-      // whole and the toast says so; never silent (a-delta-feed-heals-itself, invariant 290).
-      reconcile: () => { settled(t); refresh(t); resyncLists(); if (hasToastHost()) pushToast("info", ALREADY_GONE); else toast.show(ALREADY_GONE, { variant: "info" }); },
+      // Already gone (merged, answered, sent elsewhere): nothing to say, the surface shows what happened.
+      reconcile: () => { settled(t); refresh(t); },
       success: r => {
         const message = removedMessage(r.name, "owner" in r ? r.owner : undefined);
         if (!hasToastHost()) return message;
@@ -145,9 +139,7 @@ const clickCount = (e: PressEvent) => e?.nativeEvent?.detail ?? e?.detail ?? 0;
  * design: the muted foreground at 14 px (16 on phones), no fill until hovered, never the size or colour of an action.
  * Armed (the first click), it is a quiet "Keep" and a red "Remove" in the same place; Remove calls `onPress`.
  */
-export function DismissX({ theme, compact, label, onPress, disabled = false, onArmed }: { theme: Theme; compact: boolean; label: string; onPress: () => void; disabled?: boolean;
-  /** Told when this x arms or disarms, for a row that clears room for the pair (the sources invite hides its Set up). */
-  onArmed?: (armed: boolean) => void }) {
+export function DismissX({ theme, compact, label, onPress, disabled = false }: { theme: Theme; compact: boolean; label: string; onPress: () => void; disabled?: boolean }) {
   const c = theme.colors;
   const reveal = useContext(DismissReveal);
   const hovered = useContext(Hovered);
@@ -163,9 +155,7 @@ export function DismissX({ theme, compact, label, onPress, disabled = false, onA
   const armed = useSyncExternalStore(watchArmed, () => armedX === me, () => false);
   const disarm = () => { if (armedX === me) setArmed(null); };
   const touch = compact || Platform.OS !== "web";
-  // Hidden until hover only inside a RevealScope, the card the pointer reveals it from. Anywhere else (a dialog, the
-  // pill's stepper, a peek, a reader) nothing would ever reveal it, so it shows (every-dismiss-can-be-seen).
-  const shown = touch || reveal === "always" || pointerIn === null || hovered || focused || armed;
+  const shown = touch || reveal === "always" || hovered || focused || armed;
   const root = useRef<View>(null);
   const tip = useRef<View>(null);
   const keep = useRef<View>(null);
@@ -180,7 +170,6 @@ export function DismissX({ theme, compact, label, onPress, disabled = false, onA
   useEffect(() => { if (Platform.OS === "web" && !armed) dom(tip)?.setAttribute?.("title", `Remove: ${DISMISS_HINT}`); }, [armed]);
   // Gone (removed, the card moved on) or disabled: never leave an armed x behind.
   useEffect(() => () => disarm(), []);
-  useEffect(() => { onArmed?.(armed); }, [armed]);
   useEffect(() => { if (disabled) disarm(); }, [disabled, armed]);
   // Armed: focus lands on Keep (the safe default: a second Enter or Space keeps). Disarmed: the pair is gone, so its
   // focus is too, unless Esc or Keep hands it back to the x.

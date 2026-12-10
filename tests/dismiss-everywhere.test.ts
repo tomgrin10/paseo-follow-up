@@ -17,7 +17,7 @@ import { testQueryClient } from "./support/query-client";
 import { Engine, type Gateway, type Runtime } from "../server/engine";
 import { Store } from "../server/store";
 import { dismissItem, dismissedNeeds, undoDismissItem } from "../server/dismiss";
-import { activeNeeds, allNeeds, needsYou, reviewersAskStands, waitingOnOthers, type NeedItem } from "../shared/attention";
+import { activeNeeds, allNeeds, needsYou, reviewersAskStands, type NeedItem } from "../shared/attention";
 import { agentActor, DEVELOPER } from "../shared/actor";
 import { briefStep, collapsedLine, outcomeLabel, type Brief } from "../shared/brief";
 import { DISMISSED_ASK_NOTE, newEntry, reduce, sameAsk } from "../shared/inbox";
@@ -45,32 +45,29 @@ const KINDS: { kind: NeedItem["kind"]; make: () => Workspace; change: (w: Worksp
   { kind: "retry", make: () => workspace({ batches: [batch({ state: "blocked", result: "Needs credentials" })] }), change: w => { w.batches = [batch({ state: "blocked", result: "Needs credentials", attempts: 2 })]; } },
   { kind: "capped", make: () => workspace({ heldTasks: [{ task: task(), held: "capped" }] }), change: w => { w.heldTasks = [{ task: task("f2"), held: "capped" }]; } },
   { kind: "person", make: () => workspace({ heldTasks: [{ task: task(), held: "person" }] }), change: w => { w.heldTasks = [{ task: task("f2"), held: "person" }]; } },
+  { kind: "decision", make: () => workspace({ obligations: [{ id: "d", title: "Pick a migration strategy", status: "blocked", afterPrs: [], evidence: "", ask: "Expand-contract or a window?", enable_follow_up: false, revision: 0 }] }),
+    change: w => { w.obligations = [{ ...w.obligations[0], revision: 1, ask: "Expand-contract, or a window tonight?" }]; } },
   { kind: "hold", make: () => workspace({ hold: "You stopped the main agent." }), change: w => { w.hold = "Follow-up couldn't reach the main agent."; } },
   { kind: "check", make: () => workspace({ prActions: [{ id: "a", kind: "merge", prs: ["example/app#1"], heads: {}, createdAt: iso(), state: "uncertain", result: "Graphite did not confirm" }] }),
     change: w => { w.prActions = [{ ...w.prActions[0], result: "GitHub timed out" }]; } },
   { kind: "message", make: () => workspace({ undelivered: [{ id: "q1", agentId: "helper", agentTitle: null, state: "queued", reason: null, since: iso() }] }),
     change: w => { w.undelivered = [{ ...w.undelivered![0], state: "failed", reason: "Gone" }]; } },
   { kind: "answer", make: () => workspace({ questions: [{ id: "Q1", title: "Retry window", question: "How long?", options: [], recommend: null, big: null, background: null, links: [], prKey: null, taskId: null, taskRevision: null, askedBy: "main-agent", askedAt: iso(), mode: "work-around", closed: null,
-    answer: { choice: "other", words: "A day", at: iso(), by: "developer", delivery: { state: "failed", at: iso(), reason: "Agent gone" } } } as never] }),
-    change: w => { w.questions = [{ ...w.questions[0], answer: { ...w.questions[0].answer!, at: new Date(clock + 60_000).toISOString(), delivery: { state: "failed", at: iso(), reason: "Agent gone" } } } as never]; } },
+    answer: { choice: "other", words: "A day", at: iso(), by: "developer", delivery: { state: "copied", at: iso(), reason: null } } } as never] }),
+    change: w => { w.questions = [{ ...w.questions[0], answer: { ...w.questions[0].answer!, delivery: { state: "in-chat", at: iso(), reason: null } } } as never]; } },
 ];
 
-// A person item waits on someone else (alike-asks-are-one-row): it lives on the quiet "waiting on others" line, not in
-// the counted list, and its x removes it from that line the same way.
-const shown = (kind: string, w: Workspace) => kind === "person" ? waitingOnOthers(w, clock) : needsYou(w, clock);
 for (const k of KINDS) test(`${k.kind}: dismiss hides it and every count drops; undo restores it; a change brings it back`, t => {
   if (k.setup) t.after(k.setup());
   const w = k.make();
-  const needsYou = (w: Workspace, _now: number) => shown(k.kind, w);
   const item = needsYou(w, clock).find(i => i.kind === k.kind);
   assert.ok(item, `the fixture shows a ${k.kind} item`);
   const before = needsYou(w, clock).length;
-  const counted = activeNeeds(w, clock).length;
   const r = dismissItem(w, item.key, DEVELOPER, clock);
   assert.ok(r.name.length > 0);
   assert.ok(!needsYou(w, clock).some(i => i.key === item.key), "gone from Needs you");
   assert.equal(needsYou(w, clock).length, before - 1, "the count drops");
-  assert.equal(activeNeeds(w, clock).length, k.kind === "person" ? counted : before - 1, "every count reads the same list");
+  assert.equal(activeNeeds(w, clock).length, before - 1, "every count reads the same list");
   assert.ok(allNeeds(w, clock).some(i => i.key === item.key), "still known underneath: nothing Follow-up holds is dropped");
   assert.equal(w.dismissed?.[0].by, "developer");
   assert.deepEqual(dismissedNeeds(w, clock).map(d => d.key), [item.key], "workspace_status shows it as dismissed by the developer");
@@ -185,18 +182,18 @@ const theme = new Proxy({ colors }, { get: (t, k) => (k in t ? t[k as keyof type
 test("the row: every kind draws the x top right, and it sends only follow.dismiss, then moves on", async () => {
   for (const k of KINDS.filter(k => !k.setup)) {
     const w = k.make();
-    const items = shown(k.kind, w);
+    const items = needsYou(w, clock);
     let moved = 0;
     let r!: ReturnType<typeof create>;
     const orig = console.error; console.error = () => {};
-    try { await act(() => { r = create(createElement(QueryClientProvider, { client: testQueryClient() }, createElement(NeedsYouList, { workspace: w, theme, compact: true, now: clock, ...(k.kind === "person" ? { rows: items } : {}), actions: { after: () => { moved++; } } }))); }); }
+    try { await act(() => { r = create(createElement(QueryClientProvider, { client: testQueryClient() }, createElement(NeedsYouList, { workspace: w, theme, compact: true, now: clock, actions: { after: () => { moved++; } } }))); }); }
     finally { console.error = orig; }
     const xs = r.root.findAll(n => typeof n.props.onPress === "function" && /^Remove .*: it no longer needs you, and the agent isn't messaged$/.test(String(n.props.accessibilityLabel ?? "")));
     const labels = [...new Set(xs.map(n => n.props.accessibilityLabel))];
     assert.equal(labels.length, items.length, `${k.kind}: one x per row`);
     rpcCalls.length = 0;
     // Two clicks in place (dismiss-takes-two-clicks-in-place): the first arms the x and sends nothing.
-    const name = String(xs[0].props.accessibilityLabel).replace(/: it no longer needs you, and the agent isn't messaged$/, "");
+    const name = String(xs[0].props.accessibilityLabel).split(": ")[0];
     await act(async () => { xs[0].props.onPress(); await new Promise(res => setTimeout(res, 20)); });
     assert.equal(rpcCalls.length, 0, `${k.kind}: one click sends nothing`);
     const armed = r.root.findAll(n => typeof n.props.onPress === "function" && n.props.accessibilityLabel === name);

@@ -1,19 +1,17 @@
 import { MOVE_TEST_IDS } from "./move-testids";
 import { allQuestions, ownerPillShows, withoutOwnerItems } from "../shared/outside-run";
 import { useKept } from "./kept";
-import { createElement, Fragment, useState, useSyncExternalStore, type ComponentType } from "react";
+import { useState, useSyncExternalStore } from "react";
 import { browserKey } from "./keys";
 import { openRowCopy, useDetailGate, useWorkspace } from "./workspace-data";
 import { View } from "react-native";
 import { Pressable, Text } from "./text";
 import { useQuery } from "@tanstack/react-query";
 import { useRpc, type PluginButtonContentProps, type PluginButtonIconProps, type PluginButtonRegistration, type PluginClientContext } from "@getpaseo/plugin/client";
-import { Icon, ScrollView } from "@getpaseo/plugin/client/ui";
-import { hostPopoversAreRawCanvas, popoverCanvas, type PopoverCanvasProps } from "./popover-canvas/index";
+import { Icon } from "@getpaseo/plugin/client/ui";
 import { browserStatusRpc } from "../shared/contracts";
 import { activeNeeds, needsYou, type NeedItem } from "../shared/attention";
 import { briefQuestionIds, echoedItems, HEADLINE_ICON, todoLine, HEADLINE_TONE, pillState, todoLabel, withoutBriefQuestions, type PillState } from "../shared/headline";
-import { finishLine } from "../shared/status";
 import { snoozeUntil, type InboxRow } from "../shared/inbox";
 import { laterChoices } from "../shared/row-menu";
 import { isOpen as questionOpen } from "../shared/questions";
@@ -55,8 +53,7 @@ export function targets(rows: InboxRow[], workspaces: ListWorkspace[], now: numb
 }
 
 const stateFor = (t: Target | undefined, recent: { agentIds: string[]; at: number; kind?: "sign_off" | "later" | "later_ws" } | null, now: number, done = false): PillState =>
-  t ? pillState({ row: t.row, items: t.items, recent, done, now, run: t.workspace?.mainAgentId === t.agentId ? t.workspace.outsideRun : null,
-    doneLine: t.workspace?.mainAgentId === t.agentId ? finishLine(t.workspace, now) : null }) : null;
+  t ? pillState({ row: t.row, items: t.items, recent, done, now, run: t.workspace?.mainAgentId === t.agentId ? t.workspace.outsideRun : null }) : null;
 
 function useTarget(deps: Deps, agentId: string, workspaceId: string) {
   useReviewerSettings();
@@ -88,12 +85,7 @@ export function contributeFollowUpPill(client: PluginClientContext, deps: Deps) 
     return <Icon name={HEADLINE_ICON[state.headline.key]} size={props.size} color={headlineColor(HEADLINE_TONE[state.headline.key], c)} />;
   }
 
-  // popover-pads-and-scrolls-on-every-paseo: Paseo 0.20 stopped padding and scrolling popover bodies
-  // (getpaseo/paseo#12088). There the canvas pads 12px, scrolls the body and pins the footer; on older Paseo it passes
-  // the body through to the host's own padded scroller, so the padding never doubles.
-  const raw = hostPopoversAreRawCanvas(client);
-  const Canvas = popoverCanvas({ createElement, Fragment, View, ScrollView }, raw);
-  const Content = (props: PluginButtonContentProps) => <PillPopover {...props} deps={deps} Canvas={Canvas} raw={raw} />;
+  const Content = (props: PluginButtonContentProps) => <PillPopover {...props} deps={deps} />;
 
   const publish = () => {
     const now = Date.now();
@@ -111,7 +103,7 @@ export function contributeFollowUpPill(client: PluginClientContext, deps: Deps) 
       const undo = state.mode === "undo";
       const tr = textNow();
       // The undo window's label is a status word ("Later" after the move), its own key apart from the move's.
-      const label = !undo ? state.headline.label : state.label === "Later" ? tr("moves.laterStatus") : state.label === "Marked read" ? tr("moves.signedOff") : state.label;
+      const label = !undo ? state.headline.label : state.label === "Later" ? tr("moves.laterStatus") : state.label === "Signed off" ? tr("moves.signedOff") : state.label;
       // The tooltip (and accessible name) says whose pill it is and what kind of ask. On phones the host shows it as the
       // sheet's title right above the popover, which carries the ask itself in full, so the title doesn't repeat it.
       const title = undo ? `Follow-up · ${state.label === "Done" ? "Done" : tr(UNDO_TITLE[recent?.kind ?? "sign_off"] ?? "moves.signedOff")}` : `Follow-up · ${state.headline.label}`;
@@ -156,8 +148,8 @@ function FooterLink({ title, icon, onPress, theme, compact, hint }: { title: str
  * does no work on mount beyond shared, de-duplicated queries; every write is a click, and the inbox store
  * drops a second sign-off or snooze for the same agent while the first is in flight.
  */
-export function PillPopover(props: PluginButtonContentProps & { deps: Deps; Canvas: ComponentType<PopoverCanvasProps>; raw: boolean }) {
-  const { deps, Canvas } = props;
+export function PillPopover(props: PluginButtonContentProps & { deps: Deps }) {
+  const { deps } = props;
   const agentId = props.context === "agent" ? props.agentId : "";
   const touch = props.layout.compact;
   const c = props.theme.colors; const t = text(c, touch); const tr = useText();
@@ -211,30 +203,18 @@ export function PillPopover(props: PluginButtonContentProps & { deps: Deps; Canv
 
   // The 6 s after a sign-off (or Done's toast window): the pill stays a popover, and Undo is its one action.
   const doneWindow = state?.mode === "undo" && state.label === "Done";
-  if (state?.mode === "undo") return <Canvas testID="follow-up-pill-popover"><View style={{ width: 380, maxWidth: "100%", gap: 10, marginTop: touch ? -12 : 0 }}>
+  if (state?.mode === "undo") return <View style={{ width: 380, maxWidth: "100%", gap: 10, marginTop: touch ? -12 : 0 }}>
     <View style={{ flexDirection: "row", alignItems: "center", gap: 7 }}>
       <Icon name="Check" size={14} color={c.foregroundMuted} />
-      <Text style={t.meta}>{doneWindow ? "Done. The agent hears it in a few seconds." : "Marked read. It leaves the list in a few seconds."}</Text>
+      <Text style={t.meta}>{doneWindow ? "Done. The agent hears it in a few seconds." : "Signed off. It leaves Needs you in a few seconds."}</Text>
     </View>
     <View style={{ flexDirection: "row" }}>
       <Button theme={props.theme} compact={touch} grow={touch} kind="secondary" icon="Undo2" title="Undo" accessibilityHint={doneWindow ? "Keeps the ask open; nothing is sent" : "Puts this agent back in Needs you"}
         onPress={() => done(() => void deps.inbox.undo([agentId]))} />
     </View>
-  </View></Canvas>;
-
-  // 4. Quiet footer, pinned below the scrolling body on Paseo 0.20+; on older Paseo it scrolls along, 12px below the body
-  // as before (the host's gap is 8).
-  const footer = <View style={{ width: 380, maxWidth: "100%", marginTop: props.raw ? 0 : 4 }}>
-    <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", columnGap: 2, rowGap: 0, marginHorizontal: -6, paddingTop: 8, borderTopWidth: 1, borderTopColor: withAlpha(c.border, 0.8) }}>
-      {flagged && running && <FooterLink theme={props.theme} compact={touch} icon="BellOff" title="Read & mute this turn" onPress={() => done(() => void deps.inbox.signOff([agentId], { muteTurn: true }))} />}
-      {row && <FooterLink theme={props.theme} compact={touch} icon={row.enable_finish_flags ? "BellMinus" : "Bell"} title={row.enable_finish_flags ? "Don't flag finishes" : "Flag finishes again"}
-        hint="Permission prompts and errors still flag this agent" onPress={() => void deps.inbox.setFinishFlags(agentId, !row.enable_finish_flags)} />}
-      <View style={{ flex: 1 }} />
-      <FooterLink theme={props.theme} compact={touch} icon="PanelRight" title="Open Follow-up" onPress={() => done(() => deps.openPanel(props.workspaceId))} />
-    </View>
   </View>;
 
-  return <Canvas testID="follow-up-pill-popover" footer={footer}><View style={{ width: 380, maxWidth: "100%", gap: 12, marginTop: touch ? -12 : 0 }}>
+  return <View style={{ width: 380, maxWidth: "100%", gap: 12, marginTop: touch ? -12 : 0 }}>
     {/* 1. The ask, in one line. */}
     {headline ? <View style={{ gap: 3 }}>
       <View style={{ flexDirection: "row", alignItems: "center", gap: 7 }}>
@@ -272,5 +252,13 @@ export function PillPopover(props: PluginButtonContentProps & { deps: Deps; Canv
     {!askFirst && workspaceSection}
     {main && !w && query.error && <Text style={t.meta}>Couldn't read Follow-up: {errorText(query.error)}</Text>}
 
-  </View></Canvas>;
+    {/* 4. Quiet footer. */}
+    <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", columnGap: 2, rowGap: 0, marginHorizontal: -6, paddingTop: 8, borderTopWidth: 1, borderTopColor: withAlpha(c.border, 0.8) }}>
+      {flagged && running && <FooterLink theme={props.theme} compact={touch} icon="BellOff" title="Sign off & mute this turn" onPress={() => done(() => void deps.inbox.signOff([agentId], { muteTurn: true }))} />}
+      {row && <FooterLink theme={props.theme} compact={touch} icon={row.enable_finish_flags ? "BellMinus" : "Bell"} title={row.enable_finish_flags ? "Don't flag finishes" : "Flag finishes again"}
+        hint="Permission prompts and errors still flag this agent" onPress={() => void deps.inbox.setFinishFlags(agentId, !row.enable_finish_flags)} />}
+      <View style={{ flex: 1 }} />
+      <FooterLink theme={props.theme} compact={touch} icon="PanelRight" title="Open Follow-up" onPress={() => done(() => deps.openPanel(props.workspaceId))} />
+    </View>
+  </View>;
 }

@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { followCall, followTimelineItem, json, type MomentLedger, type TimelineToolCall, type ToolRow } from "./chat";
 import { featuresOff } from "./agent-text.mjs";
-import { answerLine, questionLine } from "./your-questions";
+import { questionLine } from "./your-questions";
 import type { ContextRequest } from "./catch-up";
 import type { ListQuestion } from "./list";
 
@@ -111,8 +111,7 @@ export type MomentView = {
   title: string; meta: string;
   /** The status word beside the title ("Waiting for you", "Answered"), and its tone. */
   word: string; tone: "warning" | "success" | "muted";
-  /** "answer": a chat question's kept answer, which a tap opens in place (no host API scrolls a chat to a message). */
-  opens: "card" | "question" | "questions" | "answer" | null;
+  opens: "card" | "question" | "questions" | null;
   /** The answer's first line, under the meta (a chat question's kept answer, an answered question's words). */
   answer: string | null;
 };
@@ -121,7 +120,7 @@ export type MomentView = {
 export type MomentLive = {
   workspace?: { shownCards?: { id: string; title: string }[] | null; questions: Pick<ListQuestion, "id" | "title" | "answer" | "closed" | "options">[] } | null;
   request?: Pick<ContextRequest, "state" | "answer" | "workspaceId" | "via"> | null;
-  /** The new workspace view (Display enable_workspace_view_beta on): its reader has no Your questions, so a chat question opens nothing there and its line never names it. */
+  /** Display enable_new_workspace_view: its reader has no Your questions, so a chat question opens nothing there and its line never names it. */
   newView?: boolean;
 };
 
@@ -159,9 +158,8 @@ export function momentView(card: MomentCard, live: MomentLive): MomentView {
   if (r.state === "asking") return { title, meta: on ? "Your question" : "Your question · its answer will be kept in Your questions", word: "Asking", tone: "muted", opens, answer: null };
   if (r.state === "withdrawn") return { title, meta: on ? "Your question · withdrawn" : "Your question · removed from Your questions", word: "", tone: "muted", opens: null, answer: null };
   if (r.state === "failed") return { title, meta: "Your question · couldn't be kept", word: "", tone: "muted", opens, answer: null };
-  // A kept answer: its first line under the question, so where the answer is never needs hunting; a tap opens it whole.
-  if (r.answer) return { title, meta: on ? "Your question" : "Your question · kept in Your questions", word: "Answered", tone: "success", opens: "answer", answer: answerLine(r.answer) };
-  return { title, meta: "Your question · answered below in this chat", word: "Answered", tone: "success", opens, answer: null };
+  // The answer itself is right below in this chat: the card only says it was kept, never repeats it.
+  return { title, meta: r.answer && !on ? "Your question · answer kept in Your questions" : "Your question · answered in this chat", word: "Answered", tone: "success", opens, answer: null };
 }
 
 /** The card's accessibility label: everything it says, in reading order. */

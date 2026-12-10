@@ -181,16 +181,9 @@ test("a workspace Later under a newer agent flag stays, and comes back as Later 
   const agentRow = { agentId: "main-agent", workspaceId: "workspace", title: "Main", workspaceTitle: "Migration rollout", multiRoot: false, status: "idle", delegatedFrom: null, resumesAt: null, lastActivityAt: iso(10),
     needs: { reasons: [{ reason: "finished", at: iso(10), detail: "", dedupeKey: "finished" }], since: iso(10) }, snooze: null, signedOffAt: null, undoable: false, seq: 1, muteTurn: false, enable_finish_flags: true } as never;
   const flaggedHome = buildHome({ rows: [agentRow], tracked: [w], paseo: [], now: NOW + 11 * 60_000 });
-  assert.equal(flaggedHome.byKey.get("agent:main-agent")?.group, "updates", "the agent's flag shows (a finished turn is an update, invariant 281)");
+  assert.equal(flaggedHome.byKey.get("agent:main-agent")?.group, "needs", "the agent's flag shows");
   assert.ok(workspaceSnoozed(w, needsYou(w, NOW + 11 * 60_000), NOW + 11 * 60_000), "the workspace Later is still set (the pane says so)");
   const after = buildHome({ rows: [], tracked: [w], paseo: [], now: NOW + 12 * 60_000 });
   assert.equal(after.byKey.get("ws:workspace")?.group, "later", "signed off: the workspace's items are back in Later until their time");
   assert.equal(after.byKey.get("ws:workspace")?.wakeAt, iso(120));
-});
-
-test("a pr: snooze stores the key it validated, trimmed, so the merge wakes it", () => {
-  const now = new Date(Date.parse("2026-03-02T09:00:00Z"));
-  assert.equal(resolveUntil("pr: example/app#12", now), "pr:example/app#12");
-  assert.equal(resolveUntil("  PR:  gitlab.acme.dev/platform/app#5 ", now), "pr:gitlab.acme.dev/platform/app#5");
-  assert.equal(resolveUntil("pr:example/app#12", now), "pr:example/app#12");
 });

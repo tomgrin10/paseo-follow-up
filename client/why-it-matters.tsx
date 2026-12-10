@@ -1,4 +1,3 @@
-import { useFeatureOn } from "./features";
 import { useState } from "react";
 import { openLinkQuietly } from "./open-link";
 import { View } from "react-native";
@@ -45,18 +44,16 @@ function dateChoices(now = new Date()): { label: string; day: string | null }[] 
 export function WhyItMatters({ workspace, theme, compact, openAgent }: { workspace: { id: string; title: string }; theme: Theme; compact: boolean; openAgent?: (agentId: string) => void }) {
   const c = theme.colors; const t = text(c, compact);
   const read = useRpc(compassRpc);
-  // Compass off (invariant 242): nothing is asked for and nothing is drawn.
-  const on = useFeatureOn("compass");
-  const query = useQuery({ queryKey: [...compassKey, workspace.id], queryFn: async () => await read({ workspace: workspace.id }) as View_, staleTime: 60_000, enabled: on });
+  const query = useQuery({ queryKey: [...compassKey, workspace.id], queryFn: async () => await read({ workspace: workspace.id }) as View_, staleTime: 60_000 });
   const [more, setMore] = useState(false);
-  const v = on ? query.data : undefined;
+  const v = query.data;
   const notes = v?.notes ?? [];
   if (!v || (!v.priority && !notes.length)) return null;
   const shown = more ? notes : notes.slice(0, 1);
   const echo = v.priority?.source?.kind === "compass" && notes.length > 0;
   return <View accessibilityRole="summary" accessibilityLabel="Why it matters" style={{ gap: 8, paddingVertical: 8, paddingHorizontal: compact ? 12 : 10, borderRadius: 8, backgroundColor: c.surface1, borderWidth: 1, borderColor: c.border }}>
     <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
-      <Icon name="Info" size={12} color={c.foregroundMuted} />
+      <Icon name="Compass" size={12} color={c.foregroundMuted} />
       <Text style={[t.small, { color: c.foregroundMuted, fontWeight: "600" }]}>Why it matters</Text>
     </View>
     {v.priority && <Text style={[t.meta, { color: c.foreground }]}>
@@ -108,7 +105,7 @@ function NoteCard({ note: n, view: v, workspace, theme, compact, openAgent }: { 
       if (v.overseer) openAgent?.(v.overseer);
     } catch {
       await copyText(words).catch(() => undefined);
-      toast.show("Copied. Paste it to the Assistant.", { variant: "success" });
+      toast.show("Copied. Paste it to the Overseer.", { variant: "success" });
     }
   };
   const busy = change.isPending;
@@ -128,7 +125,7 @@ function NoteCard({ note: n, view: v, workspace, theme, compact, openAgent }: { 
     <Text style={[t.meta, { fontVariant: ["tabular-nums"] }]}>{meta}</Text>
     {(n.link || v.overseer) && <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 4, marginLeft: compact ? -12 : -8 }}>
       {n.link && action("Open message", "ExternalLink", () => openLinkQuietly(n.link!))}
-      {v.overseer && action("Ask the Assistant", "MessageSquare", () => void ask())}
+      {v.overseer && action("Ask the Overseer", "MessageSquare", () => void ask())}
     </View>}
     {open === "menu" && <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 4, marginLeft: compact ? -12 : -8 }}>
       {action("Tell the agent", "Send", () => change.mutate({ action: "tell", id: n.id }))}
