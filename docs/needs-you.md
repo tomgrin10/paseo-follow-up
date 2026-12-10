@@ -131,10 +131,10 @@ one-group filter, keyboard walk, Display's filters, search, phones), but its num
     opens and closes with a tag, AGENTS.md instructions, command caveats).
   - `developer`: everything else, including Paseo's `kind="user-message"` quoting envelope.
 
-  Call sites: the Chat section and the Assistant's digest (`tailSteps`, `transcriptSteps`), Summary inputs (`tailLines`,
+  Call sites: the Chat section and the Overseer's digest (`tailSteps`, `transcriptSteps`), Summary inputs (`tailLines`,
   `readTranscript`), discovery's goal (`extractHistory`), linked items (`timelineRefs`), Needs-you clearing (`classify`)
-  and the Assistant's new-workspace gate (`lastDeveloperMessage`). Only `developer` shows as "You"; others show as
-  "From <agent>", "<agent> finished", "Follow-up batch" or "You, via the Assistant", never with the raw envelope
+  and the Overseer's new-workspace gate (`lastDeveloperMessage`). Only `developer` shows as "You"; others show as
+  "From <agent>", "<agent> finished", "Follow-up batch" or "You, via Overseer", never with the raw envelope
   (`senderViolations` in `shared/status-invariants.ts`, `tests/message-sender.test.ts`). Follow-up's own words never
   read as work: `followUpTextViolations` (`no-follow-up-text-as-work`, `tests/follow-up-text.test.ts`).
 - **Who started a turn** (`server/inbox-classifier.ts`):
@@ -306,9 +306,10 @@ Queued with when it retries, Retrying, Failed with **Retry**, Not sent) and clea
   sending, running, waiting, later, quiet). A tracked workspace's group comes from `trackedGroup`, which reads the
   status model ([workspaces.md](workspaces.md#status-model)).
 - **The brief counts and lists what Needs you lists** (invariant 311, `the-brief-counts-and-lists-what-needs-you-lists`):
-  the one Needs-you count takes the Home-level rows (`raisedLeads`: other plugins' asks, then issues nobody's on), so
-  it is never zero while Needs you lists one; the Assistant panel never says "Nothing needs you", and its Catch up says
-  the deck's number.
+  `briefPane` takes the Home-level rows (`raisedLeads`: other plugins' asks, then issues nobody's on), so the first of
+  them leads the headline before any workspace row, the count is the strip's, and it never reads "Nothing needs you"
+  while Needs you counts a row. Its Needs you today list (`dailyBrief`) lists those same rows, other plugins' asks and
+  approval requests included, in Needs you's order. Home and `daily_brief` pass the same rows.
 - **One ask reads the same everywhere** (invariant 249, `one-ask-reads-the-same-everywhere`): every Home-level
   Needs-you number reads `useHomeCounts` (Display's filters applied); a running agent never hides its workspace's ask
   (an approved PR reads Merge with "· 1 running"); a finish after Ask again reads that the Done check is out
@@ -368,60 +369,16 @@ Queued with when it retries, Retrying, Failed with **Retry**, Not sent) and clea
     chosen order is the Display setting `home_sort` (`shared/display.ts`) for Home and `sidebar_sort` for the sidebar
     view, each on every device; `homeSortSync` reads both, and the first client to load moves its old per-device choice
     there once. The sidebar re-sorts the shared model (`resortHome`, `shared/home.ts`), never builds its own.
-  - **Important leads Needs you** (invariant 319, `important-leads-needs-you`). The row menu's **Mark important** /
-    **Not important** (or an agent's confirmed `mark_important`) sets `Workspace.important` (`{ at, by }`, on any
-    workspace record that isn't archived, followed or not; `follow.control` `important`). In Needs you the Priority
-    sort (the default) puts blocking asks first (tier 0: a permission, an error, a pause, a decision), then the rows
-    of Important workspaces, then the ranker's score, then urgency; Recent, Oldest waiting and Name put Important rows
-    first and keep their own order for the rest; outside Needs you the mark changes nothing. One comparator decides
-    it (`compareFor`, `shared/sort.ts`: `byPriority`, `importantFirst`), so Home, the sidebar
-    view's own sort and Catch up's deck (dealt in Home's order) agree. The row wears a quiet star after its title
-    (`IMPORTANT_STAR`, muted, at the meta size, in every layout: Home, the sidebar view, Catch up's card meta) and its label says "Important"; the workspace view's head wears the same
-    star. Marking moves no activity (`updatedAt`), so Recent doesn't reorder on it. A Transfer move carries the mark; a
-    copy doesn't. It is Follow-up's own mark, apart from Paseo's pin (Pinned).
   - `shared/home-arrange.ts`: the Display field `home_view` and `arrangeHome`, which lays Home's model out for Home
-    and the sidebar view: Focus (below) and the background filter, Paseo's pins lifted into Pinned (newest pin
+    and the sidebar view: the Project, Labels and background filters, Paseo's pins lifted into Pinned (newest pin
     first; a pinned Needs-you row keeps its mark and still counts in Needs you), then Grouping by status (the groups
     above), by project (in order of each project's first row) or none.
   - `shared/attention.ts`: one colour language for the stack bar, rail nodes and overview bars.
 - **Client:** `client/home.tsx`, `client/home-list.tsx`, `client/home-chrome.tsx`, `client/home-view.ts`,
   `client/home-data.ts` ([client.md](client.md)).
-- **The Assistant** is pinned on Home. Its own inbox row (`overseer`) stays out of every count
+- **The Overseer** is pinned on Home. Its own inbox row (`overseer`) stays out of every count
   ([ai-roles.md](ai-roles.md)).
 - **Priority sort** reads `follow.priorities` ([ai-roles.md](ai-roles.md)).
-
-## Focus
-
-Focus is Display's Project and Labels filter, named and carried to every count (`shared/focus.ts`). It is saved in
-`home_view.projects` and `home_view.labels` (host-scoped, so the phone follows the desk), and there is no other focus
-setting: Display → Focus (Off, the projects, then the labels; picks combine), the row menu's "Focus on <project>"
-(`ROW_ACTIONS.focus`, hidden when that already is the focus) and `set_display` all write those two lists.
-
-- **One test** (`focus-is-one-test`, invariant 354): `focusKeeps(view, { project, labels })`. `arrangeHome` keeps a row
-  by it, the server's `catch_up_deck`, `inbox_list` and `daily_brief` ask it, and Follow-up's own Needs-you
-  notifications, when they come, call it with the row's workspace and the saved `home_view` and send only when it
-  says yes. Outside the focus nothing pings; the row still enters Needs you and counts in "elsewhere", and End sends
-  nothing late.
-- **Nothing hidden silently** (`focus-hides-nothing-silently`, invariant 353): `ArrangedHome.outsideFocus` counts the
-  Needs-you lines the focus hid (Show background's rows aren't the focus's). Kept Needs you plus elsewhere is every
-  Needs-you row Display shows. The focus line above Home's and the sidebar view's lists (`FilterLine`, from
-  `narrowParts`) says "Focus: app · 2 need you elsewhere · End".
-- **What follows it:** the lists, pins (a pin outside the focus is hidden with its row), the status strip and badges,
-  Follow-up's sidebar item badge (`useHomeCounts`), Catch up's count, deck and its end ("Focus: app. 2 more need you
-  elsewhere, after the focus."), Needs you's and Working's counts (`focusedModel`), "Sign off & next" on Home and from
-  ⌘K or `/ok next` (`nextAfter`'s `keep`), and Done while you were away (`focusWorkspaces`). Unchanged: the pill,
-  Auto-send, the Morning brief's Since block and Compass, Paseo's own sidebar and notifications.
-- **Peek:** a tap on "N need you elsewhere" shows everything on that screen ("Showing everything · Back to focus"). It
-  is that screen's own state (`useArranged(…, peek)` arranges an unfocused copy); the saved focus, the badge, the phone
-  and every other surface keep the focus, so it needs no tool.
-- **Active shares the line:** Display → Active (per surface, invariant 294) is the line's second part ("Focus: app ·
-  Active in the last week · 3 hidden"). It never hides Needs you, so the line keeps one "elsewhere" count, the
-  focus's. With a focus on, the one action is End (the focus ends; Active stays, it is a preference like Sort); with
-  only Active on, the line reads as before Focus, with Show all. A peek keeps the surface's Active window ("Focus paused
-  · Active in the last week"). A later filter adds a part to `narrowParts` the same way.
-- **Agents:** `set_display` sets, changes and ends it; `display_settings` reads it; `inbox_list` and `catch_up_deck`
-  return `focus` and `outsideFocus` (rows outside carry `outsideFocus: true`). The Assistant still sees every
-  workspace; its digest opens with "Focus: app." and its prompt says to answer about others only when asked.
 
 ## Catch up
 
@@ -476,8 +433,8 @@ Catch up deals Needs you one card at a time: act, next, act, next. Design and To
   who: the main agent is the only role with `context_reply`, so only it can answer on the card
   (`an-ask-goes-only-to-an-agent-that-can-answer-it`, `contextRecipient`); a contributor's or recovery agent's card
   asks the main agent too, and a workspace Follow-up doesn't track is refused with a way to its chat. `ask_context`
-  still accepts `target` and ignores it. 2.2.0-beta.3 could ask the Assistant, which can't reply on a card: such an ask
-  still open settles as `chat` on load, with Open Assistant on the card. "I don't get it" is the first suggestion. The ask is recorded (`server/context-requests.ts`,
+  still accepts `target` and ignores it. 2.2.0-beta.3 could ask the Overseer, which can't reply on a card: such an ask
+  still open settles as `chat` on load, with Open Overseer on the card. "I don't get it" is the first suggestion. The ask is recorded (`server/context-requests.ts`,
   `context.json`) and answered at once; the deck moves on to the next workstream, and every card of the asked one
   waits. When the answer arrives (`context_reply`), or the agent ends a turn without it (`chat`: read its chat), or
   the ask fails, the workstream comes back as the very next card, right after the one on screen and never in its
@@ -619,24 +576,6 @@ chat's card, Home, the panel, the sidebar, the badge, Catch up, `inbox_list`) un
 - **Put in chat** (`put-in-chat-never-rewrites-a-draft`, `shared/put-in-chat.ts`): focus the composer at the end of
   the draft, then insert the answer, after a blank line when there's a draft. It never calls `setPrompt`, inserts
   nothing when the exact answer is already there, and falls back to Copy when the composer can't come on screen.
-
-## Alike asks are one row
-
-`alike-asks-are-one-row` (AGENTS.md invariant 320): Needs you counts and lists what the developer has to act on.
-
-- **Alike items fold.** Items of one kind with the same action and target become one row where the first of them
-  stood: "Add alice and bob as reviewers on 18 PRs", with **Add to 18 PRs** (each PR's own request, as its row's button
-  sends) and **Show the 18 PRs**, which lists each PR as its own row with its own button and x. The rule is one table,
-  `GROUPS` in `shared/needs-group.ts`; only reviewers rows that name the same people group today, and the table says
-  why each other kind doesn't. A group of one is the plain row again; a dismissed member leaves the group.
-- **Waiting on others is one quiet line.** A person item (a review only its reviewer can change, a part only a person
-  can move) isn't the developer's to act on now. It leaves Needs you and every count, and the block ends with "3
-  waiting on others" (`waitingOnOthers`), which opens to those rows with their Ask for re-review, Open #N and Hand back.
-  With nothing else to do, that line stands alone and the workspace isn't in Home's Needs you.
-- **One source.** `needsYou` returns the grouped list, so Home, the sidebar view, Catch up (one card per group), the
-  panel, the new view, the pill and the phone count the same rows. Dismiss works on `allNeeds` (ungrouped): a group's x
-  removes every member, and its Undo brings them all back.
-- **Agents.** The group's one action is `add_reviewers` with the PRs as a list (`list_prs needs_reviewers` finds them).
 
 ## One Needs you block per surface
 

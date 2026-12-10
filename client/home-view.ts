@@ -3,9 +3,9 @@ import { reportInstalledVersion } from "./install-scope";
 import type { PluginClientContext } from "@getpaseo/plugin/client";
 import type { ImageUpload } from "../shared/images";
 import { withPendingReads } from "../shared/your-questions";
-import { dailyMessageRpc, dailyMessageSeenRpc, type daySignalSchema, agentTitlesRpc, contextAskRpc, contextListRpc, questionActionRpc, dispatchRecordsRpc, homeFeed, queueNeedsSchema, overseerAskRpc, overseerRestartRpc, overseerStartRpc, overseerStatusRpc, prioritiesRpc, prStatsSettingsRpc, rankNowRpc, rankStatusRpc, usageRpc } from "../shared/contracts";
+import { agentTitlesRpc, contextAskRpc, contextListRpc, questionActionRpc, dispatchRecordsRpc, homeFeed, queueNeedsSchema, overseerAskRpc, overseerRestartRpc, overseerStartRpc, overseerStatusRpc, prioritiesRpc, prStatsSettingsRpc, rankNowRpc, rankStatusRpc, usageRpc } from "../shared/contracts";
 import { openFeed } from "./feeds";
-import { followDisplayDoc } from "./display-store";
+import { followDisplayDoc } from "./display";
 import { sharedRead, USAGE_SHARED_MS } from "./shared-read";
 import type { RpcInput, RpcOutput } from "@getpaseo/plugin";
 import type { Priority } from "../shared/priorities";
@@ -16,7 +16,6 @@ import type { AgentLite } from "../shared/search";
 import { NO_USAGE, USAGE_POLL_MS, type Usage } from "../shared/usage";
 import type { z } from "zod";
 
-type DaySignal = import("zod").infer<typeof daySignalSchema>;
 export type QueueNeeds = z.infer<typeof queueNeedsSchema>;
 const NO_QUEUE: QueueNeeds = { needs: [], timeZone: "UTC", revision: "" };
 import { onVisible, whileVisible } from "./visibility";
@@ -80,8 +79,6 @@ export function createHomeExtras(client: PluginClientContext) {
   let priorities: Priority[] = [];
   let usage: Usage = NO_USAGE;
   let overseer: RpcOutput<typeof overseerStatusRpc> | null = null;
-  /** Today's message on the Overseer row (title, dot, build state): the home feed's `day`, or the poll's read on 0.15. */
-  let day: DaySignal | null = null;
   let rank: RpcOutput<typeof rankStatusRpc> | null = null;
   /** Catch up's More context asks: pushed on the home feed; read when Catch up opens or moves, never on a timer of their own. */
   let context: ContextRequest[] = [];
@@ -206,11 +203,9 @@ export function createHomeExtras(client: PluginClientContext) {
     poll(PRIORITY_POLL_MS, readRank),
     poll(15_000, async () => {
       const next = await client.rpc(overseerStatusRpc, {});
-      // Without the feed, an ask still open is read on the Overseer's existing poll: no poll of its own; so is the day's row signal.
+      // Without the feed, an ask still open is read on the Overseer's existing poll: no poll of its own.
       const asked = context.some(r => r.state === "asking") ? await readContext().catch(() => false) : false;
-      const d = await client.rpc(dailyMessageRpc, {}).then(r => r.signal ? { ...r.signal, running: r.running, key: `${(r.message as { createdAt?: string } | null)?.createdAt ?? ""}|${r.seenAt ?? ""}|${r.running}` } : null, () => day);
-      const dayMoved = d?.key !== day?.key; day = d;
-      if (JSON.stringify(next) === JSON.stringify(overseer)) return asked || dayMoved;
+      if (JSON.stringify(next) === JSON.stringify(overseer)) return asked;
       overseer = next; return true;
     }),
     pollUsage(),
@@ -230,7 +225,7 @@ export function createHomeExtras(client: PluginClientContext) {
       if (stopped) return;
       reportInstalledVersion(event.version);
       heard = true;
-      priorities = event.priorities; rank = event.rank; overseer = event.overseer; day = event.day ?? null;
+      priorities = event.priorities; rank = event.rank; overseer = event.overseer;
       if (event.context) setContext(event.context);
       if (event.dispatches) dispatches = event.dispatches;
       if (event.prStats !== undefined) prStatsOn = event.prStats;
@@ -394,10 +389,6 @@ export function createHomeExtras(client: PluginClientContext) {
     },
     /** The Overseer: off, not started yet, or its agent and workspace. */
     overseer: () => overseer,
-    /** Today's message on the Overseer row: its title and dot (host-scoped seen), or null before today's message. */
-    day: () => day,
-    /** Opened on this device: the dot goes here at once; the worker marks it for every device. */
-    async seenDay() { if (day?.dot) { day = { ...day, dot: false, key: `${day.key}|seen` }; emit(); } await client.rpc(dailyMessageSeenRpc, {}).catch(() => undefined); },
     async startOverseer() { overseer = await client.rpc(overseerStartRpc, {}); emit(); return overseer; },
     /** Sends the omnibox's ask to the Overseer, starting it on first use. */
     async askOverseer(text: string, images?: ImageUpload[]) { overseer = await client.rpc(overseerAskRpc, { text, ...(images?.length ? { images } : {}) }); emit(); return overseer; },

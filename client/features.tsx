@@ -5,8 +5,7 @@ import { SettingsCard, SettingsSwitch, useToast } from "@getpaseo/plugin/client/
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { featuresRpc, setFeatureRpc } from "../shared/contracts";
 import { featureById, featureOn, type FeatureId, type FeatureState } from "../shared/features.mjs";
-import { displayValues } from "./display-store";
-import { subscribeDisplay } from "./display-store";
+import { displayValues, subscribeDisplay } from "./display";
 import { errorText } from "./kit";
 
 /**

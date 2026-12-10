@@ -1,7 +1,6 @@
 import { z } from "zod";
-import { noReviewers, repoKey } from "./reviewers";
+import { noReviewers, REPO, repoKey } from "./reviewers";
 import type { Pr } from "./model";
-import { parsePrKey, repoOfKey } from "./forge";
 
 /**
  * How a repository ships PRs. "auto" picks Graphite only where Graphite is actually set up (the CLI on PATH, its
@@ -205,7 +204,8 @@ export function setHandedBackPrs(keys: Iterable<string>): void {
  * tick withdraws it, and comes back on Undo.
  */
 export function agentMergesKey(prKey: string): boolean {
-  return !!parsePrKey(prKey) && !handedBack.has(prKey) && isNoReview(repoOfKey(prKey));
+  const hash = prKey.lastIndexOf("#");
+  return hash > 0 && !handedBack.has(prKey) && isNoReview(prKey.slice(0, hash));
 }
 
 /**
@@ -227,7 +227,5 @@ export function workspaceReviewComments(each: readonly ReviewComments[]): Review
 export const reviewFixLabel = (fix: ReviewFix) => fix.kind === "builtin" ? "Built-in steps" : commandName(fix)!;
 
 /** What an agent's instructions depend on: the workspace's workflow and its review-fix command (null: built-in). */
-/** What an agent is told it ships with: the repository's workflow, or "gitlab" for a GitLab project (agent-facing only; glab, never gh). */
-export type AgentMode = PrWorkflow | "gitlab";
-export type AgentWorkflow = { mode: AgentMode; reviewFix: string | null; noReview?: boolean; /** Absent: "reply". */ reviewComments?: ReviewComments };
+export type AgentWorkflow = { mode: PrWorkflow; reviewFix: string | null; noReview?: boolean; /** Absent: "reply". */ reviewComments?: ReviewComments };
 

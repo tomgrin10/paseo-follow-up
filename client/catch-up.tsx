@@ -1,5 +1,4 @@
 import { FINISH_WORD } from "../shared/status";
-import { IMPORTANT_STAR } from "../shared/home";
 import { useText } from "./i18n";
 import { allQuestions } from "../shared/outside-run";
 import { useKept } from "./kept";
@@ -30,7 +29,6 @@ import type { Workspace } from "../shared/model";
 import type { ListWorkspace } from "../shared/list";
 import { bottomInset, Button, errorText, focusSoon, IconButton, SubmitScope, text, type Theme } from "./kit";
 import { glyphColor } from "./home-list";
-import { catchUpFocusLine } from "../shared/focus";
 import { useArranged, useHomeModel, type HomeSources } from "./home-data";
 import { useInbox } from "./inbox";
 import { QuestionBody, QuestionDismissX, type SendReady } from "./questions";
@@ -44,8 +42,7 @@ import { mergedColor, withAlpha, tint } from "./theme";
 import { RichText } from "./rich-text";
 import { QuestionTitle } from "./question-title";
 import { questionRefForAgent, questionSpoken } from "../shared/question-title";
-import { DisplaySplit } from "./display-split";
-import { PermissionBlock, useAgentLive } from "./agent-live";
+import { DisplaySplit, PermissionBlock, useAgentLive } from "./home";
 import { DockedPane } from "./docked-pane";
 import { hostDictation } from "./dictation";
 import { ownsKey, surfaceVisible } from "../shared/list-keys";
@@ -126,9 +123,7 @@ export function CatchUp({ theme, compact, deps, navigation, onExit }: { theme: T
   const { inbox, live, extras } = deps.sources;
   const homeModel = useHomeModel(deps.sources);
   // The deck deals the rows Home's strip counts: Display's filters applied (useArranged, invariant 249).
-  // Under Focus it deals only the focus; the end says how many wait outside it (catchUpFocusLine).
-  const { arranged, view } = useArranged(deps.sources, homeModel);
-  const focusLine = catchUpFocusLine(view, arranged.outsideFocus);
+  const { arranged } = useArranged(deps.sources, homeModel);
   const model = useMemo(() => ({ ...homeModel, groups: arranged.byGroup }), [homeModel, arranged]);
   const rows = useInbox(inbox, () => inbox.rows());
   const version = useSyncExternalStore(live.subscribe, live.version, live.version);
@@ -334,7 +329,7 @@ export function CatchUp({ theme, compact, deps, navigation, onExit }: { theme: T
     </View>}
   </View>;
 
-  const body = finished || !card ? <Finished theme={theme} compact={compact} stats={stats} empty={!total} focus={focusLine} onHome={onExit}
+  const body = finished || !card ? <Finished theme={theme} compact={compact} stats={stats} empty={!total} onHome={onExit}
       onSkipped={() => setSession(s => ({ ...s, pos: s.order.findIndex(k => s.outcomes[k] === "skipped"), lapped: true }))} />
     // The card on screen is the selected one: its x shows without hover (dismissing-anything-in-needs-you-sends-the-agent-nothing).
     : <DismissReveal.Provider value="always"><CardView key={card.key} card={card} w={w} theme={theme} compact={compact} deps={deps} navigation={navigation} gone={gone} more={more} setMore={setMore}
@@ -444,8 +439,6 @@ function CardViewBody({ card, w, theme, compact, deps, navigation, gone, more, s
         {/* one-age-per-ask: a question card is as old as its question, whatever its row's flag says. */}
         {[cardAt ? agoText(age(cardAt, Date.now())) : "", s.project].filter(Boolean).map(x => ` · ${x}`).join("")}
         {sameWorkspace.length > 1 ? ` · ${nth + 1} of ${sameWorkspace.length} here` : ""}
-        {/* Important (invariant 319): the same quiet star Home's rows wear, in words here. */}
-        {s.important ? <Text testID="follow-up-important" style={{ color: c.foregroundMuted }}>{` ·${IMPORTANT_STAR} Important`}</Text> : null}
       </Text>
     </View>
     <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
@@ -455,7 +448,8 @@ function CardViewBody({ card, w, theme, compact, deps, navigation, gone, more, s
     {full && <ReferencesLine workspace={full} theme={theme} compact={compact} />}
     {/* One muted line of pinned context (docs/compass.md): the note's own words, never a second reason. */}
     {compassLine && <View style={{ flexDirection: "row", alignItems: "center", gap: 5, minWidth: 0 }}>
-      <Text numberOfLines={1} style={[t.meta, { flex: 1, minWidth: 0, color: c.foregroundMuted, fontStyle: "italic" }]}>{compassLine}</Text>
+      <Icon name="Compass" size={12} color={c.foregroundMuted} />
+      <Text numberOfLines={1} style={[t.meta, { flex: 1, minWidth: 0, color: c.foregroundMuted }]}>{`Compass · ${compassLine}`}</Text>
     </View>}
   </View>;
 
@@ -590,8 +584,7 @@ function BriefAsk({ s, theme, compact, deps, onDismissed }: { s: DeckCard["s"]; 
   return <BriefCard {...({ embedded: true, item: { data: b }, theme, layout: { compact }, agentId: s.agentId, deps: deps.briefDeps, onDismissed } as unknown as Parameters<typeof BriefCard>[0])} />;
 }
 
-export function Finished({ theme, compact, stats, empty, onHome, onSkipped, focus = null }: { theme: Theme; compact: boolean; stats: ReturnType<typeof statsOf>; empty: boolean; onHome: () => void; onSkipped: () => void;
-  /** Under Focus: "Focus: app. 2 more need you elsewhere, after the focus." (catchUpFocusLine). */ focus?: string | null }) {
+export function Finished({ theme, compact, stats, empty, onHome, onSkipped }: { theme: Theme; compact: boolean; stats: ReturnType<typeof statsOf>; empty: boolean; onHome: () => void; onSkipped: () => void }) {
   const c = theme.colors; const t = text(c, compact);
   // "All caught up" only when it is true: a skipped or waiting card means the developer is not, so the end says so.
   const caughtUp = !stats.skipped && !stats.waiting;
@@ -603,7 +596,6 @@ export function Finished({ theme, compact, stats, empty, onHome, onSkipped, focu
       <Icon name={icon} size={28} color={tone} />
     </View>
     <Text accessibilityRole="header" style={t.headline}>{empty ? MODE.empty : caughtUp ? MODE.finished : MODE.endOfDeck}</Text>
-    {!!focus && <Text style={[t.body, { color: c.foregroundMuted, textAlign: "center", maxWidth: 420 }]}>{focus}</Text>}
     {!!line && <Text style={[t.body, { color: c.foregroundMuted, textAlign: "center" }]}>{line}</Text>}
     {stats.waiting > 0 && <Text style={[t.body, { textAlign: "center" }]}>{`${MODE.waiting(stats.waiting)}. ${stats.waiting === 1 ? "It comes" : "They come"} back here when the answer is ready; Back reaches ${stats.waiting === 1 ? "it" : "them"} now.`}</Text>}
     {stats.done > 0 && <Text style={[t.meta, { textAlign: "center", maxWidth: 420 }]}>Your answers are on their way; agents pick them up as soon as they're free. Anything new shows in Needs you and the pill.</Text>}
@@ -680,11 +672,11 @@ function DockMove({ theme, icon, caption, label, disabled = false, onPress }: { 
   </Pressable>;
 }
 
-export function CatchUpButton({ theme, compact, count, onPress, plain = false, rows = false }: { theme: Theme; compact: boolean; count: number; onPress: () => void; plain?: boolean; /** Today's message: names the Needs-you rows it covers. */ rows?: boolean }): ReactNode {
+export function CatchUpButton({ theme, compact, count, onPress, plain = false }: { theme: Theme; compact: boolean; count: number; onPress: () => void; plain?: boolean }): ReactNode {
   if (!count) return null;
   // plain: the morning brief's, beside a list that counts something else (MODE.buttonPlain).
-  const label = plain ? MODE.buttonPlainLabel : rows ? MODE.buttonNeedsLabel(count) : MODE.buttonLabel(count);
-  const button = <Button theme={theme} compact={compact} grow={compact} kind="primary" icon="Layers" title={plain ? MODE.buttonPlain : rows ? MODE.buttonNeeds(count) : MODE.button(count)} accessibilityLabel={label} onPress={onPress} />;
+  const label = plain ? MODE.buttonPlainLabel : MODE.buttonLabel(count);
+  const button = <Button theme={theme} compact={compact} grow={compact} kind="primary" icon="Layers" title={plain ? MODE.buttonPlain : MODE.button(count)} accessibilityLabel={label} onPress={onPress} />;
   return Platform.OS === "web" && !compact ? <View {...({ dataSet: { tooltip: label }, title: label } as object)}>{button}</View> : button;
 }
 

@@ -1,4 +1,3 @@
-import { viaGraphite } from "../shared/pr-actions";
 import { finishedTask } from "../shared/finished";
 import { useKept } from "./kept";
 import { LinkWorkspaceProvider } from "./open-link";
@@ -20,7 +19,7 @@ import { PeekHost } from "./turn-view";
 import { AgentCard, type ViewPlace } from "./agent-card";
 import { DockedPane } from "./docked-pane";
 import type { DockState } from "./dock";
-import { PermissionBlock, useAgentLive } from "./agent-live";
+import { PermissionBlock, useAgentLive } from "./home";
 import { AGENT_SHARE, layoutFor, placeCards, type Layout } from "../shared/workspace-layout";
 import { workspaceNow } from "../shared/now";
 import { NO_SUBAGENTS, type InboxRow } from "../shared/inbox";
@@ -40,7 +39,7 @@ import { Reveal, Skeleton } from "./motion";
 import { WorkspaceHeader } from "./header";
 import { ViewR } from "./view-r";
 import { HeadMore, ViewRHeader } from "./view-r-header";
-import { useNewView } from "./display-store";
+import { useNewView } from "./display";
 import { needsCount } from "../shared/view-r";
 import { allQuestions } from "../shared/outside-run";
 import { useLinkedSheets } from "./linked";
@@ -63,7 +62,7 @@ import { SpecRow, SpecSheet } from "./spec";
 import { LinkedItemsRow } from "./linked";
 import { mergedColor, tint } from "./theme";
 import { SummaryRow } from "./about";
-import { useSummariesOn } from "./display-store";
+import { useSummariesOn } from "./display";
 import { WhatsNewGate } from "./release-notes";
 import { SetupGate } from "./setup-gate";
 import { ViewSync } from "./view-store";
@@ -325,7 +324,7 @@ function WorkspaceCard({ workspace: w, theme, compact, openAgent, browserReady, 
         </View>
       </CardRow>
       {/* Graphite's merge-when-ready needs the browser companion; GitHub repositories use auto-merge and never see this. */}
-      {active && browserReady === false && w.prs.some(p => !settledForDisplay(p) && p.snapshot && viaGraphite(p)) && <CardRow theme={theme} compact={compact}>
+      {active && browserReady === false && w.prs.some(p => !settledForDisplay(p) && p.snapshot && p.snapshot.prWorkflow !== "github") && <CardRow theme={theme} compact={compact}>
         <View style={{ gap: 8 }}>
           <View style={{ gap: 2 }}>
             <Text style={t.label}>Merge when ready</Text>

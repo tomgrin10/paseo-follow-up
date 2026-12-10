@@ -1,5 +1,4 @@
-import { sendAsk, stackOrder, type NeedItem } from "./attention";
-import { prTone, type PrTone } from "./pr-tone";
+import { prTone, sendAsk, stackOrder, type NeedItem, type PrTone } from "./attention";
 import type { Pr, Workspace } from "./model";
 import { subagentsOf, type InboxRow, type SubagentCounts } from "./inbox";
 import { workspaceNow, type NowRow } from "./now";
@@ -16,7 +15,6 @@ import type { ContextRequest } from "./catch-up";
 import { unreadAnswers } from "./your-questions";
 import { shownTone } from "./overview-waits";
 import { mainClosed } from "./main-closed";
-import { changeNoun, forgeOf, prRef, refOf } from "./forge";
 
 /**
  * The new workspace view's pure parts (client/view-r.tsx, invariants 220-223): the index's section order, what a
@@ -125,9 +123,7 @@ export function needsHeading(asks: number, updates: number): { title: "Needs you
 export const isUpdateRow = (r: { key: string }): boolean => r.key.startsWith("update:");
 type WalkRow = { key: string; section: string; open: { kind: string } };
 /** What the reader walks through Needs you (Previous/Next, the ask that takes a gone one's place): the asks, never the update. */
-export const readerAsks = <R extends WalkRow>(rows: readonly R[]): R[] => rows.filter(r => r.section === "needs" && r.open.kind !== "overview" && !quietNeedsRow(r) && !isUpdateRow(r));
-/** Needs you's quiet rows, never an ask or a count: Your questions, and what waits on others (alike-asks-are-one-row). */
-export const quietNeedsRow = (r: { open: { kind: string } }): boolean => r.open.kind === "questions" || r.open.kind === "waiting";
+export const readerAsks = <R extends WalkRow>(rows: readonly R[]): R[] => rows.filter(r => r.section === "needs" && r.open.kind !== "overview" && r.open.kind !== "questions" && !isUpdateRow(r));
 /**
  * The reader's "Needs you · 2 of 3": the rows of the open row's section, an update counted apart from the asks and
  * named "Updates" (invariant 281), so the header never counts news as a Needs-you item.
@@ -182,12 +178,12 @@ export function needLook(e: NeedEntry): NeedLook {
 export function needWords(n: NeedItem, w: Pick<Workspace, "batches">): { title: string; meta: string | null; line: string | null } {
   if (n.kind === "send") {
     const batch = w.batches.find(b => b.id === n.batchId);
-    const about = batch ? [...new Set(batch.tasks.map(t => t.target.includes("#") ? prRef(t.target) : null).filter(Boolean))].join(", ") : "";
+    const about = batch ? [...new Set(batch.tasks.map(t => t.target.includes("#") ? `#${t.target.split("#").pop()}` : null).filter(Boolean))].join(", ") : "";
     const why = n.blocker ?? `${n.title[0]!.toUpperCase()}${n.title.slice(1)}.`;
     return { title: `Send ${n.what}${about ? ` · ${about}` : ""}`, meta: null, line: n.detail ? `${why} ${n.detail}` : why };
   }
   if (n.kind === "finish") return { title: n.title, meta: null, line: n.blocker ?? n.detail };
-  const meta = n.kind === "question" ? (n.state === "stopped" ? "stopped" : null) : n.kind === "merge" ? (n.title.includes(`${prRef(n.prKey)}`) ? null : `${prRef(n.prKey)}`) : null;
+  const meta = n.kind === "question" ? (n.state === "stopped" ? "stopped" : null) : n.kind === "merge" ? (n.title.includes(`#${n.number}`) ? null : `#${n.number}`) : null;
   return { title: n.title, meta, line: "detail" in n ? n.detail || null : null };
 }
 
@@ -226,25 +222,6 @@ export function taskWord(status: string, waiting: boolean, answered: boolean): s
   return status === "waiting" ? "Waiting" : status === "pending" ? "Not started" : status === "working" ? "In progress" : status === "done" ? "Done" : status === "waived" ? "Waived" : status;
 }
 
-/**
- * One count of a workspace's PRs for the whole new view (invariant 343, counts-agree): open is every PR not merged or
- * closed (finishedPr, invariant 271), and the header, the index's Pull requests, the dock and the Overview's tile all
- * say it, with merged and closed beside it. 2026-12-08 review: the header read "3 of 17 PRs merged" (the stack bar's
- * tally), the tile "17" and the index "14".
- */
-export function prTally(w: Pick<Workspace, "prs">): { open: number; merged: number; closed: number; total: number } {
-  const open = w.prs.filter(p => !finishedPr(p)).length;
-  const closed = w.prs.filter(p => finishedPr(p) && p.snapshot?.state === "CLOSED").length;
-  return { open, merged: w.prs.length - open - closed, closed, total: w.prs.length };
-}
-/** The tally in words: "14 open, 3 merged", "14 open, 3 merged, 1 closed", "All 17 merged", "No PRs registered yet". */
-export function prTallyText(t: ReturnType<typeof prTally>): string {
-  if (!t.total) return "No PRs registered yet";
-  const done = [t.merged ? `${t.merged} merged` : null, t.closed ? `${t.closed} closed` : null].filter(Boolean).join(", ");
-  if (!t.open) return t.closed && !t.merged ? `All ${t.total} closed` : `All ${t.total} ${t.closed ? "done: " + done : "merged"}`;
-  return done ? `${t.open} open, ${done}` : `${t.open} open`;
-}
-
 export function sectionSummary(s: IndexSection, w: Workspace, now: number, ctx: {
   rows: readonly (Pick<InboxRow, "agentId" | "status"> & Partial<NowRow>)[];
   /** Every agent's subagent counts (follow.inbox-list `subagents`, invariant 316): never read off the rows. */
@@ -268,7 +245,7 @@ export function sectionSummary(s: IndexSection, w: Workspace, now: number, ctx: 
       const approved = open.filter(p => prTone(p) === "approved").length;
       const state = fix ? `${fix} to fix` : look ? `${plural(look, "needs", "need")} a look` : approved ? `${approved} approved` : open.length ? "in review" : w.prs.length ? "all merged" : null;
       // Open PRs only (invariant 271): a merged or closed PR is settled (finishedPr), behind "Show all N".
-      const live = prTally(w).open;
+      const live = w.prs.filter(p => !finishedPr(p)).length;
       return { count: live, state, tone: unhandled ? "danger" : fix ? "plain" : look ? "warning" : "plain", ...(w.prs.length > live ? { all: w.prs.length } : {}) };
     }
     case "agents": {
@@ -319,10 +296,7 @@ export function stackRows(prs: readonly Pr[], toneOf: (p: Pr) => PrTone = prTone
     const fix = mine.filter(p => prTone(p) === "danger").length;
     const look = tones.filter(t => t === "warning").length;
     const merged = tones.filter(t => t === "merged").length;
-    // A GitLab stack spells its noun out ("2 merge requests"); GitHub keeps the "PRs" abbreviation.
-    const noun = changeNoun(mine.map(p => p.repo));
-    const count = mine.every(p => forgeOf(p.repo) === "gitlab") ? plural(mine.length, noun.one, noun.many) : plural(mine.length, noun.short, noun.shorts);
-    const words = [count, fix ? `${fix} to fix` : look ? `${look} to look at` : merged === mine.length ? "all merged" : merged ? `${merged} merged` : null].filter(Boolean).join(" · ");
+    const words = [plural(mine.length, "PR"), fix ? `${fix} to fix` : look ? `${look} to look at` : merged === mine.length ? "all merged" : merged ? `${merged} merged` : null].filter(Boolean).join(" · ");
     return [{ kind: "stack", stack, prs: mine, worst, words }, i];
   });
   const rank = (r: StackRow) => { const t = r.kind === "lone" ? toneOf(r.pr) : r.worst; return t === "danger" ? 0 : t === "warning" ? 1 : 2; };
@@ -426,8 +400,7 @@ export function dockTiles(s: { prs: SectionSummary; tasks: SectionSummary; resou
     : s.found ? [{ key: "resources", label: "Resources", icon: "Pin", count: null, words: `${s.found} found`, tone: "plain", muted: true }] : [];
   return [
     ...resources,
-    // Progress cards: a tile only once there is one (no "Cards 0" beside Needs you).
-    ...(s.cards ? [{ key: "cards", label: "Cards", icon: "LayoutList", count: s.cards, words: null, tone: "plain", muted: false } satisfies DockTile] : []),
+    { key: "cards", label: "Cards", icon: "LayoutList", count: s.cards, words: null, tone: "plain", muted: false },
     { key: "agents", label: "Agents", icon: "Bot", count: s.agents, words: null, tone: "plain", muted: false },
     { key: "prs", label: "PRs", icon: "GitPullRequest", count: s.prs.count, words: urgent(s.prs), tone: s.prs.tone, muted: false },
     { key: "tasks", label: "Tasks", icon: "ListChecks", count: s.tasks.count, words: urgent(s.tasks), tone: s.tasks.tone, muted: false },

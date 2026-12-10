@@ -1,6 +1,6 @@
 import { readFile } from "node:fs/promises";
-import { isAbsolute, join, relative } from "node:path";
-import { realpathNearest } from "./write-through";
+import { isAbsolute, join, relative, resolve } from "node:path";
+import { realpathSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { envelopeRank, MESSAGE_STUCK_MS, PASEO_UNREACHABLE, PROBE_MS, PROBE_SLOW_MS, PROBE_BACKOFF_AFTER_MS, envelopeText, ambiguousDelay, GONE_REASON, QUEUE_ATTEMPT_MS, QUEUE_CAP_MS, QUEUE_QUIET_MS, QUEUE_RECENT, neverLeftDelay, queueFileSchema, queueItemSchema, type QueueFile, type QueueItem, type QueueItemInput, type NewQueueItem, type QueueKind, type DeliveryReceipt, deliveryReceipt } from "../shared/queue";
 import { ConversationGone, DeliveryDeferred, idRefused, realTimers, stableMessageId, withDeadline, type Timers } from "./delivery";
@@ -45,12 +45,6 @@ export interface Channel {
    * repair that only waits on its settle window). Called only for envelopes holding a `now` item.
    */
   companions?(key: string, target: Target): Promise<NewQueueItem[]>;
-  /**
-   * A send that may have left, now confirmed absent from the agent's chat, is about to go again with its stored text:
-   * a reason here cancels it instead (a-task-message-rechecks-its-task, invariant 349: a task closed since the first
-   * attempt). Not called when it arrived or its arrival is unknown.
-   */
-  beforeResend?(item: QueueItem): Promise<string | null>;
 }
 /** A send that left: who got it, and Paseo's receipt (0.17.2+; null before). */
 export type Delivered = { to: string; receipt: DeliveryReceipt | null };
@@ -76,7 +70,8 @@ export const UNKNOWN_REASON = "Paseo didn't confirm it";
 export function queueTimeScale(directory: string, env: NodeJS.ProcessEnv = process.env, temp = tmpdir()): number {
   const value = Number(env.FOLLOW_UP_QUEUE_TIME_SCALE);
   if (!value || !(value > 0) || value >= 1) return 1;
-  const r = relative(realpathNearest(temp), realpathNearest(directory));
+  const real = (p: string) => { try { return realpathSync(p); } catch { return resolve(p); } };
+  const r = relative(real(temp), real(directory));
   if (r === "" || r.startsWith("..") || isAbsolute(r)) return 1;
   return Math.max(0.001, value);
 }
@@ -323,11 +318,6 @@ export class MessageQueue {
         await this.project(item); this.save();
         return null;
       }
-      // Confirmed absent: what the stored text asks may have closed since the first attempt.
-      let why: string | null = null;
-      try { why = await channel.beforeResend?.(item) ?? null; }
-      catch (error) { await this.neverLeft(item, error instanceof Error ? error.message : String(error)); return null; }
-      if (why) { await this.settle(item, "cancelled", why, null); return null; }
     }
     return r.target;
   }

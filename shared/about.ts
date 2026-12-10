@@ -1,6 +1,5 @@
 import { z } from "zod";
 import { modelName } from "./agent-settings";
-import { numberOfKey, prKeyOf, prOfUrl, prUrl, prRef } from "./forge";
 
 /**
  * Summary: one short sentence under the workspace's title saying what the workspace is for, a reminder for a developer
@@ -78,43 +77,9 @@ export const currentSummary = <T extends Pick<AboutRecord, "form">>(r: T | null 
 
 // ---------- link extraction ----------
 
-/**
- * Things shaped like Linear keys that never are: standards and units, and AI model names ("GPT-6.2", "Opus-5.5").
- */
-const NOT_ISSUES = new Set(["UTF", "ISO", "SHA", "GPT", "RFC", "HTTP", "TLS", "SSL", "MD", "AES", "RSA", "ES", "PEP", "CVE", "CWE", "COVID", "ECMA", "IPV", "X", "MP", "H", "W", "UTC", "GMT", "LTS", "V", "API", "PR", "ID",
-  "OPUS", "SONNET", "HAIKU", "CLAUDE", "FABLE", "GEMINI", "GEMMA", "LLAMA", "MISTRAL", "MIXTRAL", "CODEX", "QWEN", "GROK", "DEEPSEEK", "PHI", "KIMI", "GLM"]);
-/** A key-shaped token, any case, not glued to a longer word or hyphenated run, and not a version ("GPT-6.2"). */
-const KEY_SHAPE = /(?<![\w-])([A-Za-z][A-Za-z0-9]{1,9})-(\d{1,6})(?![\w-]|\.\d)/g;
-const UUID_RE = /\b[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}\b/gi;
-/** A prefix of hex digits with a digit in it ("E5DB", "DE5B") is a piece of an id, never a team. */
-const hexPiece = (prefix: string) => /^[0-9A-F]+$/i.test(prefix) && /\d/.test(prefix);
-/** Whether a team prefix can name a Linear issue at all (not a standard, a model or an id piece). */
-export const issuePrefix = (prefix: string) => !NOT_ISSUES.has(prefix.toUpperCase()) && !hexPiece(prefix);
-
-/**
- * THE Linear key matcher for free text (invariant 365): every place that reads keys out of prose, a title, a card or
- * the developer's message goes through here, never its own regex. A key counts when it is written in capitals (Linear
- * writes them so) and isn't a standard, a model name, a piece of a UUID or id, or a version. `teams`: the Linear team
- * prefixes Follow-up knows; when there are any, only keys of those teams count, in any case ("acme-12"). `anyCase`:
- * lower-case keys count too, for callers that check the result against keys they already hold (routing). Keys come
- * back upper-cased, deduped, in first-seen order, each with where it starts.
- */
-export function linearKeyMatches(text: string | null | undefined, o: { teams?: readonly string[] | null; anyCase?: boolean } = {}): { key: string; at: number; length: number }[] {
-  if (!text) return [];
-  const teams = o.teams?.length ? new Set(o.teams.map(t => t.toUpperCase())) : null;
-  const scan = text.replace(UUID_RE, id => " ".repeat(id.length));
-  const out: { key: string; at: number; length: number }[] = [];
-  for (const m of scan.matchAll(KEY_SHAPE)) {
-    const prefix = m[1]!.toUpperCase();
-    if (Number(m[2]) === 0 || !issuePrefix(prefix)) continue;
-    if (teams ? !teams.has(prefix) : !o.anyCase && m[1] !== prefix) continue;
-    out.push({ key: `${prefix}-${Number(m[2])}`, at: m.index ?? 0, length: m[0].length });
-  }
-  return out;
-}
-/** The Linear keys in some texts (`linearKeyMatches`), upper-cased and deduped. */
-export const linearKeysIn = (texts: readonly (string | null | undefined)[], o: { teams?: readonly string[] | null; anyCase?: boolean } = {}): string[] =>
-  [...new Set(texts.flatMap(t => linearKeyMatches(t, o).map(m => m.key)))];
+/** Things shaped like Linear keys that never are. */
+const NOT_ISSUES = new Set(["UTF", "ISO", "SHA", "GPT", "RFC", "HTTP", "TLS", "SSL", "MD", "AES", "RSA", "ES", "PEP", "CVE", "CWE", "COVID", "ECMA", "IPV", "X", "MP", "H", "W", "UTC", "GMT", "LTS", "V", "API", "PR", "ID"]);
+const LINEAR_KEY = /\b([A-Z][A-Z0-9]{1,9})-(\d{1,6})\b/g;
 const URL_RE = /https?:\/\/[^\s<>"'`)\]}]+/g;
 
 const trimUrl = (url: string) => url.replace(/[.,;:!?*]+$/, "");
@@ -128,8 +93,9 @@ export function classifyUrl(raw: string): AboutLink | null {
   const base = { url, title: null, state: null, priority: null, due: null, who: null, excerpt: null };
   const linear = host === "linear.app" ? /^\/[^/]+\/issue\/([A-Z][A-Z0-9]{1,9}-\d{1,6})\b/.exec(u.pathname) : null;
   if (linear) return { ...base, kind: "linear", key: linear[1] };
-  const pr = prOfUrl(url);
-  if (pr) return { ...base, kind: "pr", key: prKeyOf(pr.repo, pr.number), url: prUrl(pr.repo, pr.number) };
+  const pr = host === "github.com" ? /^\/([\w.-]+)\/([\w.-]+)\/pull\/(\d+)/.exec(u.pathname)
+    : /^app\.graphite\.(com|dev)$/.test(host) ? /^\/github\/pr\/([\w.-]+)\/([\w.-]+)\/(\d+)/.exec(u.pathname) : null;
+  if (pr) return { ...base, kind: "pr", key: `${pr[1]}/${pr[2]}#${Number(pr[3])}`, url: `https://github.com/${pr[1]}/${pr[2]}/pull/${Number(pr[3])}` };
   if (/(^|\.)slack\.com$/.test(host)) {
     const m = /^\/archives\/([A-Z0-9]+)\/p(\d{10})(\d{6})/.exec(u.pathname);
     if (!m) return null;
@@ -140,7 +106,7 @@ export function classifyUrl(raw: string): AboutLink | null {
   }
   if (host === "claude.ai" && /^\/(code\/)?(artifact|public\/artifacts)\//.test(u.pathname)) return { ...base, kind: "artifact", key: url.split(/[?#]/)[0] };
   if (host === "claude.ai" && /^\/(?:docs?|public\/docs?)\//.test(u.pathname)) return { ...base, kind: "doc", key: url.split(/[?#]/)[0] };
-  if (/^(docs|drive)\.google\.com$/.test(host) || /(^|\.)notion\.(so|site)$/.test(host) || host === "www.notion.so") return { ...base, kind: "doc", key: url.replace(/#[\s\S]*$/, "") };
+  if (/^(docs|drive)\.google\.com$/.test(host) || /(^|\.)notion\.(so|site)$/.test(host) || host === "www.notion.so") return { ...base, kind: "doc", key: url.split("#")[0] };
   return null;
 }
 
@@ -160,8 +126,9 @@ export function extractLinks(texts: readonly (string | null | undefined)[], limi
     for (const m of text.matchAll(URL_RE)) hits.push({ at: m.index ?? 0, link: classifyUrl(m[0]) });
     // Keys inside URLs (branch names, Linear slugs) count once through the URL; blank them before the bare scan.
     const bare = text.replace(URL_RE, url => " ".repeat(url.length));
-    for (const m of linearKeyMatches(bare)) {
-      hits.push({ at: m.at, link: { kind: "linear", key: m.key, url: null, title: null, state: null, priority: null, due: null, who: null, excerpt: null } });
+    for (const m of bare.matchAll(LINEAR_KEY)) {
+      if (NOT_ISSUES.has(m[1]) || Number(m[2]) === 0) continue;
+      hits.push({ at: m.index ?? 0, link: { kind: "linear", key: `${m[1]}-${Number(m[2])}`, url: null, title: null, state: null, priority: null, due: null, who: null, excerpt: null } });
     }
     for (const h of hits.sort((a, b) => a.at - b.at)) add(h.link);
   }
@@ -171,8 +138,7 @@ export function extractLinks(texts: readonly (string | null | undefined)[], limi
 /** Branch names carry keys in lower case ("tom/acme-1312-vendor-fix"). */
 export function keysFromBranch(branch: string | null | undefined): string[] {
   if (!branch) return [];
-  return [...branch.matchAll(/(?:^|[/_-])([a-z][a-z0-9]{1,9})-(\d{1,6})(?=$|[/_-])/gi)].filter(m => Number(m[2]) > 0 && issuePrefix(m[1]))
-    .map(m => `${m[1].toUpperCase()}-${Number(m[2])}`);
+  return [...branch.matchAll(/(?:^|[/_-])([a-z][a-z0-9]{1,9})-(\d{1,6})(?=$|[/_-])/gi)].map(m => `${m[1].toUpperCase()}-${Number(m[2])}`).filter(k => !NOT_ISSUES.has(k.split("-")[0]));
 }
 
 // ---------- cache ----------
@@ -266,7 +232,7 @@ export function summaryLine(d: Pick<ReturnType<typeof summaryDisplay>, "sentence
 
 /** One row's text: "ACME-1312 · Vendor service accounts… · In Progress · High · due Nov 12". */
 export function linkLine(l: AboutLink): { lead: string; title: string | null; meta: string[] } {
-  const lead = l.kind === "linear" ? l.key : l.kind === "pr" ? `${prRef(l.key)}` : l.kind === "slack" ? (l.title ?? "Slack thread") : l.title ?? hostOf(l.url);
+  const lead = l.kind === "linear" ? l.key : l.kind === "pr" ? `#${l.key.split("#")[1]}` : l.kind === "slack" ? (l.title ?? "Slack thread") : l.title ?? hostOf(l.url);
   const title = l.kind === "slack" ? l.excerpt : l.kind === "linear" || l.kind === "pr" ? l.title : null;
   const meta = [l.state, l.priority, l.due ? `due ${l.due}` : null, l.kind === "slack" ? l.who : null].filter((x): x is string => !!x);
   return { lead, title, meta };

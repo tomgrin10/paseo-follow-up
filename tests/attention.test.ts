@@ -1,8 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { workspaceHeadline } from "../shared/headline";
-import { heldMerges, ago, headline, liveLine, mergeReady, needsYou, overviewStatus, stackBar, stackOrder } from "../shared/attention";
-import { prTone } from "../shared/pr-tone";
+import { heldMerges, ago, headline, liveLine, mergeReady, needsYou, overviewStatus, prTone, stackBar, stackOrder } from "../shared/attention";
 import { linkify } from "../shared/links";
 import { prLinksByNumber } from "../shared/presentation";
 import { clock, pr, snapshot, workspace } from "./fixtures";

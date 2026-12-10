@@ -9,7 +9,7 @@ import { Button, focusSoon, rowDomId, type Theme } from "./kit";
 import { raised } from "./theme";
 import type { InboxStore } from "./inbox-store";
 import { textNow } from "./i18n";
-import { subscribeDisplay } from "./display-store";
+import { subscribeDisplay } from "./display";
 import type { Tr } from "../shared/i18n";
 
 
@@ -118,8 +118,8 @@ export function contributeInboxCommands(client: PluginClientContext, store: Inbo
 }
 
 /** "Sign off & next" target, honouring D9 and skipping the agent just signed off. */
-export function nextTarget(store: InboxStore, from: string | null, archived?: ReadonlySet<string>, keep?: (r: InboxRow) => boolean): InboxRow | null {
-  return nextAfter(store.rows(), from, Date.now(), archived, keep);
+export function nextTarget(store: InboxStore, from: string | null, archived?: ReadonlySet<string>): InboxRow | null {
+  return nextAfter(store.rows(), from, Date.now(), archived);
 }
 
 /**
@@ -127,7 +127,7 @@ export function nextTarget(store: InboxStore, from: string | null, archived?: Re
  * items get no navigation, so the brief card and the created-agent card relay "open this agent" (`open`) and the
  * created-workspace card "open this workspace" (`openWorkspace`, which lands on that workspace's Follow-up panel).
  */
-export function useNextRelay(store: InboxStore, params: Record<string, string>, openAgent: ((row: InboxRow) => void) | undefined, openWorkspace?: (workspaceId: string) => void, archived?: () => ReadonlySet<string>, keep?: (r: InboxRow) => boolean) {
+export function useNextRelay(store: InboxStore, params: Record<string, string>, openAgent: ((row: InboxRow) => void) | undefined, openWorkspace?: (workspaceId: string) => void, archived?: () => ReadonlySet<string>) {
   const done = useRef<string | null>(null);
   const ready = useInbox(store, () => !!store.data());
   useEffect(() => {
@@ -137,8 +137,7 @@ export function useNextRelay(store: InboxStore, params: Record<string, string>, 
     if (!openAgent || !ready) return;
     done.current = token;
     if (params.open) { openAgent({ agentId: params.open } as InboxRow); return; }
-    // Focus (shared/focus.ts): "& next" stays inside it.
-    const target = nextTarget(store, params.from ?? null, archived?.(), keep);
+    const target = nextTarget(store, params.from ?? null, archived?.());
     if (target) openAgent(target);
-  }, [params.next, params.from, params.open, params.openWorkspace, ready, openAgent, openWorkspace, archived, store, keep]);
+  }, [params.next, params.from, params.open, params.openWorkspace, ready, openAgent, openWorkspace, archived, store]);
 }

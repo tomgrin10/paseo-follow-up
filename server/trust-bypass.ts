@@ -1,6 +1,6 @@
-import { writeFileAtomic } from "./atomic-write";
-import { appendFile, mkdir, readFile } from "node:fs/promises";
+import { appendFile, mkdir, readFile, rename, writeFile } from "node:fs/promises";
 import { join } from "node:path";
+import { randomUUID } from "node:crypto";
 
 /**
  * "Bypass means bypass" (Tom, 2026-11-09). Claude Code still sends some tool calls to the permission prompt in
@@ -106,7 +106,9 @@ export class TrustBypass {
       await appendFile(this.file, JSON.stringify(entry) + "\n", { mode: 0o600 });
       const lines = (await readFile(this.file, "utf8")).split("\n").filter(Boolean);
       if (lines.length <= keep * 1.5) return;
-      await writeFileAtomic(this.file, lines.slice(-keep).join("\n") + "\n");
+      const temporary = `${this.file}.${randomUUID()}`;
+      await writeFile(temporary, lines.slice(-keep).join("\n") + "\n", { mode: 0o600 });
+      await rename(temporary, this.file);
     };
     const next = this.writes.then(run, run);
     this.writes = next.catch(() => undefined);
