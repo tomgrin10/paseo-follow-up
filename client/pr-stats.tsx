@@ -1,14 +1,14 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useKept } from "./kept";
 import { PagedRows } from "./paged-list";
-import { ActivityIndicator, Platform, View, type StyleProp, type ViewStyle } from "react-native";
+import { ActivityIndicator, Platform, View, type LayoutChangeEvent, type StyleProp, type ViewStyle } from "react-native";
 import * as PluginClient from "@getpaseo/plugin/client";
 import { useRpc } from "@getpaseo/plugin/client";
 import { Icon, Modal, ScrollView } from "@getpaseo/plugin/client/ui";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { prStatsFeed, prStatsRpc } from "../shared/contracts";
 import { PERIODS, type Period } from "../shared/pr-stats";
-import { COLUMNS, columnMax, DEFAULT_SORT, durationWords, isSortKey, medianCell, PERIOD_LABELS, personLine, personWords, rangeWords, sortPeople, syncLine, teamFacts, type Person, type SortKey } from "../shared/pr-stats-page";
+import { COLUMNS, columnMax, STATS_TABLE, statsColumns, DEFAULT_SORT, durationWords, isSortKey, medianCell, PERIOD_LABELS, personLine, personWords, rangeWords, sortPeople, syncLine, teamFacts, type Person, type SortKey } from "../shared/pr-stats-page";
 import type { PrStatsOutput } from "../shared/pr-stats-settings";
 import { refOf } from "../shared/forge";
 import { Button, errorText, IconButton, PrLinkButton, space, text, useNow, type Theme } from "./kit";
@@ -237,33 +237,39 @@ function Avatar({ theme, login }: { theme: Theme; login: string }) {
   return <View accessibilityElementsHidden importantForAccessibility="no-hide-descendants"><Disc theme={theme} name={login} login={login} repo={null} size={22} /></View>;
 }
 
-const BAR_W = 72;
+/** The desktop table (invariant 412): header and rows take their column widths from statsColumns, measured once on the table. */
 function DesktopTable({ theme, rows, max, sort, onSort, onPerson }: { theme: Theme; rows: Person[]; max: Record<SortKey, number>; sort: SortKey; onSort: (k: SortKey) => void; onPerson: (login: string) => void }) {
   const c = theme.colors; const t = text(c);
-  return <View role="table" style={{ borderWidth: 1, borderColor: c.border, borderRadius: 10, backgroundColor: c.surface1, overflow: "hidden" }}>
-    <View role="row" style={{ flexDirection: "row", alignItems: "center", paddingHorizontal: 16, minHeight: 36, borderBottomWidth: 1, borderBottomColor: c.border }}>
-      <Text role="columnheader" style={[t.meta, { flex: 1.2, minWidth: 140 }]}>Person</Text>
+  const [width, setWidth] = useState(0);
+  // The table's border is 1 px on each side; the columns lay out inside it.
+  const g = statsColumns(Math.max(0, width - 2));
+  const pad = STATS_TABLE.pad;
+  return <View role="table" onLayout={(e: LayoutChangeEvent) => setWidth(e.nativeEvent.layout.width)} style={{ borderWidth: 1, borderColor: c.border, borderRadius: 10, backgroundColor: c.surface1, overflow: "hidden" }}>
+    <View role="row" style={{ flexDirection: "row", alignItems: "center", paddingHorizontal: pad, minHeight: 36, borderBottomWidth: 1, borderBottomColor: c.border }}>
+      <Text role="columnheader" style={[t.meta, { width: g.person }]}>Person</Text>
       {COLUMNS.map(col => {
         const on = col.key === sort;
-        return <Pressable key={col.key} testID={`pst-head-${col.key}`} accessibilityRole="button" accessibilityLabel={`Sort by ${col.long}${on ? ", sorted, highest first" : ""}`} onPress={() => onSort(col.key)}
-          style={({ hovered }: { pressed: boolean; hovered?: boolean }) => ({ flex: 1, minHeight: 36, flexDirection: "row", alignItems: "center", justifyContent: "flex-end", gap: 4, paddingLeft: 8, opacity: hovered && !on ? 0.8 : 1 })}>
-          <Text numberOfLines={1} style={[t.meta, on ? { color: c.foreground, fontWeight: "600" } : null]}>{col.label}</Text>
-          {on && <Icon name="ArrowDown" size={12} color={c.foreground} />}
-        </Pressable>;
+        return <View key={col.key} role="columnheader" style={{ width: g.col, paddingLeft: g.lead }}>
+          <Pressable testID={`pst-head-${col.key}`} accessibilityRole="button" accessibilityLabel={`Sort by ${col.long}${on ? ", sorted, highest first" : ""}`} onPress={() => onSort(col.key)}
+            style={({ hovered }: { pressed: boolean; hovered?: boolean }) => ({ width: g.span, minHeight: 36, paddingVertical: 6, flexDirection: "row", alignItems: "center", gap: 4, opacity: hovered && !on ? 0.8 : 1 })}>
+            <Text numberOfLines={2} style={[t.meta, { flexShrink: 1 }, on ? { color: c.foreground, fontWeight: "600" } : null]}>{col.label}</Text>
+            {on && <Icon name="ArrowDown" size={12} color={c.foreground} />}
+          </Pressable>
+        </View>;
       })}
     </View>
     <PagedRows items={rows} theme={theme} compact={false} noun="people" row={(p, i) => <Pressable key={p.login} accessibilityRole="button" accessibilityLabel={`${p.login}: ${personWords(p)}. Opens their PRs and reviews.`} onPress={() => onPerson(p.login)}
-      style={({ hovered, pressed }: { hovered?: boolean; pressed: boolean }) => ({ flexDirection: "row", alignItems: "center", paddingHorizontal: 16, minHeight: 44, borderTopWidth: i ? 1 : 0, borderTopColor: c.border, backgroundColor: pressed ? c.surface2 : hovered ? withAlpha(c.foreground, 0.03) : "transparent" })}>
-      <View style={{ flex: 1.2, minWidth: 140, flexDirection: "row", alignItems: "center", gap: 10 }}>
+      style={({ hovered, pressed }: { hovered?: boolean; pressed: boolean }) => ({ flexDirection: "row", alignItems: "center", paddingHorizontal: pad, minHeight: 44, borderTopWidth: i ? 1 : 0, borderTopColor: c.border, backgroundColor: pressed ? c.surface2 : hovered ? withAlpha(c.foreground, 0.03) : "transparent" })}>
+      <View style={{ width: g.person, paddingRight: 8, flexDirection: "row", alignItems: "center", gap: 10 }}>
         <Avatar theme={theme} login={p.login} />
         <Text numberOfLines={1} style={[t.body, { flexShrink: 1 }]}>{p.login}</Text>
       </View>
       {COLUMNS.map(col => {
         const cell = cellText(p, col.key);
-        return <View key={col.key} style={{ flex: 1, flexDirection: "row", alignItems: "center", justifyContent: "flex-end", gap: 10, paddingLeft: 8 }}>
-          <View testID={`pst-cell-${col.key}`} style={{ flexDirection: "row", alignItems: "center", gap: 10 }}>
-            {cell.value !== null && <Bar theme={theme} value={cell.value} max={max[col.key]} width={BAR_W} />}
-            <Hover text={cell.hover}><Text style={[t.body, { minWidth: 56, textAlign: "right", fontVariant: ["tabular-nums"], color: cell.value === null ? c.foregroundMuted : c.foreground }]}>{cell.text}</Text></Hover>
+        return <View key={col.key} style={{ width: g.col, paddingLeft: g.lead }}>
+          <View testID={`pst-cell-${col.key}`} style={{ width: g.span, flexDirection: "row", alignItems: "center", gap: STATS_TABLE.gap }}>
+            {cell.value !== null ? <Bar theme={theme} value={cell.value} max={max[col.key]} width={g.bar} /> : <View style={{ width: g.bar }} />}
+            <Hover text={cell.hover}><Text numberOfLines={1} style={[t.body, { width: STATS_TABLE.num, textAlign: "right", fontVariant: ["tabular-nums"], color: cell.value === null ? c.foregroundMuted : c.foreground }]}>{cell.text}</Text></Hover>
           </View>
         </View>;
       })}
