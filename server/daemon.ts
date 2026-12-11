@@ -34,7 +34,7 @@ import { timelineRefs } from "../shared/linked-extract";
 import type { LinkRef } from "../shared/linked";
 export { ConversationGone } from "./delivery";
 import { compactionDelivered, turnIdOf } from "../shared/status";
-import { activeWindowMs, backgroundCount, isLive, isLoaded, recentlyUsed, workspaceActive, conversationGone, DEFAULT_ACTIVE_WINDOW_DAYS, DAY_MS } from "./agent-load";
+import { activeWindowMs, backgroundCount, isLive, isLoaded, waitingCount, recentlyUsed, workspaceActive, conversationGone, DEFAULT_ACTIVE_WINDOW_DAYS, DAY_MS } from "./agent-load";
 import { HistoryCache } from "./history-cache";
 import { agentRecord, markerInFile, transcriptFile } from "./transcript";
 import { DaemonDirectory, type DirectoryRows } from "./directory";
@@ -63,13 +63,13 @@ export function withBackground<T extends object>(options: T, hostHasBackgroundAg
  * batch must leave its agent with nothing that vetoes collection: no running turn, no pending permission, no live
  * background work. A violation is a bug in the batch's ending (tests/recovery-background.test.ts).
  */
-export function recoveryCollectable(agent: Pick<Agent, "status" | "pendingPermissions" | "activeTurn" | "backgroundWork">): boolean {
+export function recoveryCollectable(agent: Pick<Agent, "status" | "pendingPermissions" | "activeTurn" | "backgroundWork" | "waitingOn">): boolean {
   const work = Number(agent.backgroundWork?.count ?? 0);
-  return agent.status === "idle" && !agent.activeTurn && agent.pendingPermissions.length === 0 && !(work > 0);
+  return agent.status === "idle" && !agent.activeTurn && agent.pendingPermissions.length === 0 && !(work > 0) && waitingCount(agent) === 0;
 }
 
 export const paseoHome = process.env.PASEO_HOME ?? join(homedir(), ".paseo");
-export type Agent = { id: string; provider: string; cwd: string; model?: string | null; currentModeId?: string | null; runtimeInfo?: { modeId?: string | null } | null; thinkingOptionId?: string | null; features?: { id: string; value: unknown }[]; persistence?: { sessionId: string; nativeHandle?: string } | null; title?: string | null; createdAt: string; workspaceId?: string; status: string; archivedAt?: string | null; labels: Record<string, string>; lastUserMessageAt: string | null; pendingPermissions: unknown[]; activeTurn?: unknown; lastError?: string | null; /** Paseo 0.16 background agent; absent on 0.15. */ background?: boolean; /** Paseo 0.16: live background work (absent on 0.15). */ backgroundWork?: { count?: unknown } | null };
+export type Agent = { id: string; provider: string; cwd: string; model?: string | null; currentModeId?: string | null; runtimeInfo?: { modeId?: string | null } | null; thinkingOptionId?: string | null; features?: { id: string; value: unknown }[]; persistence?: { sessionId: string; nativeHandle?: string } | null; title?: string | null; createdAt: string; workspaceId?: string; status: string; archivedAt?: string | null; labels: Record<string, string>; lastUserMessageAt: string | null; pendingPermissions: unknown[]; activeTurn?: unknown; lastError?: string | null; /** Paseo 0.16 background agent; absent on 0.15. */ background?: boolean; /** Paseo 0.16: live background work (absent on 0.15). */ backgroundWork?: { count?: unknown } | null; /** Paseo 0.21: background work plus the agents it awaits (absent before). */ waitingOn?: number };
 
 /**
  * One directory snapshot's agents, indexed once and shared by every workspace a tick observes. 2026-11-12 (realistic
@@ -644,7 +644,9 @@ export class PaseoGateway implements Gateway {
       if (["running", "initializing"].includes(agent.status)) { busy = true; if (main) mainBusy = "turn"; else backgroundBusy = true; }
       // 0.16: work an agent started and ended its turn on (a shell, a task) is still work: no Done yet, and the main
       // agent's own job holds its repairs while Wait for background jobs is on.
-      else if (backgroundCount(agent) > 0) { backgroundBusy = true; if (main && await this.waitsForJobs()) mainBusy = "jobs"; }
+      // 0.21: an agent waiting on agents it awaits (`waitingOn`) keeps the workspace busy too (invariant 416), but only its
+      // own job holds a repair (Q96 = A: another agent's work never does).
+      else if (waitingCount(agent) > 0) { backgroundBusy = true; if (main && backgroundCount(agent) > 0 && await this.waitsForJobs()) mainBusy = "jobs"; }
     }
     // Subagents only decide the whole workspace's quiet: Done, a sent message's turn, and the Done check's send (a fresh
     // read). Repairs never wait for them (Q96 = A), so a queued repair, or its send, never lists subagents (2026-11-12).

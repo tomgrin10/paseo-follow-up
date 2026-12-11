@@ -55,7 +55,7 @@ import type { OmniboxItem } from "../shared/search";
 import { DisplayMenu, FilterLine, ListTop, SearchField, StatusStrip, UsageMeters, useOmnibox, useSlashToFocus } from "./home-chrome";
 import { LayoutNotice } from "./layout-notice";
 import { homeViewFiltered, type ActiveWindow } from "../shared/home-arrange";
-import { focusedModel, focusKeeps, focusName, focusWorkspaces, unfocused } from "../shared/focus";
+import { filteredModel, filterKeeps, filterName, filteredWorkspaces, unfiltered } from "../shared/filters";
 import { useArranged, useHomeCounts, useHomeModel, useTick, type HomeSources } from "./home-data";
 import { laterLabel, useInbox, UndoBar, useNextRelay, useSidebarViewActive } from "./inbox";
 import { livePeekQuestion, useRowChipActions, type ChipRow } from "./row-chips";
@@ -200,23 +200,23 @@ function HomeBody(props: PluginScreenProps & { deps: HomeDeps; onboarding: Onboa
   // them on the home feed; the model counts them (model.raised) and they head the group. Catch up's deck and
   // model.needs stay workspaces.
   const model = useHomeModel(deps.sources);
-  // A peek at everything while Focus stays on (the focus line's "N need you elsewhere"): Home's own, until Back to focus.
+  // A peek at everything while the filters stay on (the line's "N need you elsewhere"): Home's own, until Filter again.
   const [peek, setPeek] = useState(false);
   // Display's Pinned, grouping and filters: the same arrangement the sidebar view draws (shared/home-arrange.ts).
   const { arranged, view, facts, within } = useArranged(deps.sources, model, "home", peek);
   const setActive = useCallback((w: ActiveWindow) => deps.sources.extras.setActive("home", w), [deps.sources.extras]);
   // The strip counts what its tap lists: Display's filters applied, pinned rows in their group (arrangedCounts).
   const stripCounts = useHomeCounts(deps.sources, model, "home", peek);
-  // A changed or ended focus ends a peek.
-  const focusKey = focusName(view);
-  useEffect(() => { setPeek(false); }, [focusKey]);
-  // What this screen shows: the focus, or everything while peeking (shared/focus.ts).
-  const shownView = useMemo(() => peek ? unfocused(view) : view, [peek, view]);
-  // Home's model as the focus sees it (focus-hides-nothing-silently, invariant 353): Catch up's
+  // A changed or cleared filter ends a peek.
+  const filterKey = filterName(view);
+  useEffect(() => { setPeek(false); }, [filterKey]);
+  // What this screen shows: the filters, or everything while peeking (shared/filters.ts).
+  const shownView = useMemo(() => peek ? unfiltered(view) : view, [peek, view]);
+  // Home's model as the filters see it (filter-hides-nothing-silently, invariant 353): Catch up's
   // count and Sign off & next read only what the list keeps.
-  const focused = useMemo(() => focusedModel(model, arranged.byGroup, shownView), [model, arranged, shownView]);
-  // Focus keeps a workspace by its Paseo facts; Done while you were away and "& next" ask the same test.
-  const inFocus = useCallback((workspaceId: string | null | undefined) => !workspaceId || focusKeeps(shownView, facts(workspaceId)), [shownView, facts]);
+  const kept = useMemo(() => filteredModel(model, arranged.byGroup, shownView), [model, arranged, shownView]);
+  // The filters keep a workspace by its Paseo facts; Done while you were away and "& next" ask the same test.
+  const inFilter = useCallback((workspaceId: string | null | undefined) => !workspaceId || filterKeeps(shownView, facts(workspaceId)), [shownView, facts]);
   // The setup row: an existing install's offer, or Finish setup once Close has put setup's popup away.
   useViewVersion();
   const setupRow = !!props.onboarding?.offer || !!finishSetupLine(props.onboarding, setupClosed());
@@ -237,7 +237,7 @@ function HomeBody(props: PluginScreenProps & { deps: HomeDeps; onboarding: Onboa
     if (compact) deps.openPanel(workspaceId); else setTimeout(() => deps.openPanel(workspaceId), 900);
   } : undefined, [navigation, compact, deps]);
   const archivedIds = useCallback(() => new Set(deps.sources.live.archived().map(w => w.id)), [deps.sources.live]);
-  useNextRelay(inbox, params, openAgentRow, openWorkspaceRelay, archivedIds, useCallback((r: InboxRow) => inFocus(r.workspaceId), [inFocus]));
+  useNextRelay(inbox, params, openAgentRow, openWorkspaceRelay, archivedIds, useCallback((r: InboxRow) => inFilter(r.workspaceId), [inFilter]));
   useEffect(() => { if (params.select) setSelected(`agent:${params.select}`); }, [params.select]);
   // An already-open Home asked to show an item (the sidebar view's Overseer row: Start and Restart live here). `at` makes
   // the same item twice a second request.
@@ -361,9 +361,9 @@ function HomeBody(props: PluginScreenProps & { deps: HomeDeps; onboarding: Onboa
   const rowMenu = useRowMenu({ sources: deps.sources, openFull, openQuestion, prefillAsk, overseerOn: !!overseerStatus?.enabled });
   const signOffNext = useCallback((s: Workstream) => {
     if (s.agentId) void inbox.signOff([s.agentId]);
-    const next = nextNeeds(focused, s.key);
+    const next = nextNeeds(kept, s.key);
     setSelected(next?.key ?? null);
-  }, [inbox, focused]);
+  }, [inbox, kept]);
 
   const updateNotice = <><UpdateNotice theme={theme} compact={compact} openSettings={deps.openSettings} /><OutsideRunsNotice theme={theme} compact={compact} openSettings={deps.openSettings} /></>;
   const updateSheets = <>
@@ -450,12 +450,12 @@ function HomeBody(props: PluginScreenProps & { deps: HomeDeps; onboarding: Onboa
       <View style={{ zIndex: 2, flexDirection: "row", alignItems: "center", gap: compact ? 2 : 6, paddingLeft: compact ? 16 : 16, paddingRight: compact ? 6 : 16 }}>
         <SearchField theme={theme} omnibox={omnibox} dense={compact} onEnter={item => void pick(item)} anywhereKey={anywhereKey} sidebarView={sidebarView} />
         {compact && dispatchOn && <IconButton theme={theme} compact icon={NEW_ICON} label={NEW_NAME} onPress={() => openNew()} />}
-        {!(compact && nothing) && <DisplayMenu theme={theme} mode={model.sort} onSort={deps.sources.extras.setSort} view={view} onView={deps.sources.extras.setView} projects={arranged.projects} labels={arranged.labels} rankedAt={model.rankedAt} touch={compact} rank={rank} onRerank={deps.sources.extras.rankNow} active={within} onActive={setActive} />}
+        {!(compact && nothing) && <DisplayMenu theme={theme} mode={model.sort} onSort={deps.sources.extras.setSort} view={view} onView={deps.sources.extras.setView} projects={arranged.projects} labels={arranged.labels} hosts={arranged.hosts} rankedAt={model.rankedAt} touch={compact} rank={rank} onRerank={deps.sources.extras.rankNow} active={within} onActive={setActive} />}
         {compact && openPrs && <IconButton theme={theme} compact icon="GitPullRequest" label="Pull requests" onPress={openPrs} />}
         {compact && openStats && <IconButton theme={theme} compact icon="ChartNoAxesColumn" label="PR stats" onPress={openStats} />}
         {compact && <IconButton theme={theme} compact icon="Settings" label="Follow-up settings" onPress={deps.openSettings} />}
       </View>
-      {(homeViewFiltered(view) || within !== "any") && !omnibox.results && <View style={{ paddingHorizontal: 16 }}><FilterLine theme={theme} view={view} onView={deps.sources.extras.setView} touch={compact} active={within} inactive={arranged.inactive} onActive={setActive} outside={arranged.outsideFocus} peek={peek} onPeek={setPeek} /></View>}
+      {(homeViewFiltered(view) || within !== "any") && !omnibox.results && <View style={{ paddingHorizontal: 16 }}><FilterLine theme={theme} view={view} onView={deps.sources.extras.setView} touch={compact} active={within} inactive={arranged.inactive} onActive={setActive} outside={arranged.outsideFilter} peek={peek} onPeek={setPeek} /></View>}
       {/* Images pasted on the search ride the Overseer ask; their own line, so the search row stays one line. */}
       {(!!omnibox.images.images.length || !!omnibox.images.refusal) && <View style={{ paddingHorizontal: 16, gap: 4 }}>
         <ImageAttachmentsRow model={omnibox.images} theme={theme} compact={compact} />
@@ -847,10 +847,10 @@ function LogView({ theme, compact, sources, onHome, onOpen }: { theme: Theme; co
   const version = useSyncExternalStore(sources.live.subscribe, sources.live.version, sources.live.version);
   const [days, setDays] = useState(0);
   const since = useMemo(() => days ? Date.now() - days * 86_400_000 : lastWorkdayEnd(Date.now()), [days]);
-  // Scoped to the focus like the rest of Home (a focus on app doesn't list web's repairs).
+  // Scoped to the filters like the rest of Home (Project: app doesn't list web's repairs).
   const model = useHomeModel(sources);
   const { view, facts } = useArranged(sources, model);
-  const lines = useMemo(() => followUpLog(focusWorkspaces(sources.live.all(), view, facts), since), [version, since, sources.live, view, facts]);
+  const lines = useMemo(() => followUpLog(filteredWorkspaces(sources.live.all(), view, facts), since), [version, since, sources.live, view, facts]);
   const needs = useHomeCounts(sources, model).needs;
   // A week of a busy host is hundreds of lines: pages (client/paged-list.tsx), a new window starts at page 1.
   const page = usePagedList({ items: lines, resetKey: String(days), theme, compact, noun: "lines" });

@@ -10,7 +10,9 @@ loaded for an hour.
 
 - **Check first.** `isLoaded()` in `shared/agent-load.ts` is the check. A snapshot without `activeTurn` is a stored
   projection, so treat it as unloaded. When in doubt, don't wake it. `isLive()` is "running for Follow-up": mid-turn,
-  starting, or with Paseo 0.16 background work (`backgroundCount`; absent, zero or malformed counts read as none).
+  starting, or waiting on work it started: Paseo 0.16 background work, or 0.21's `waitingOn`, which adds the agents it
+  awaits (`waitingCount`; absent, zero or malformed counts read as none). `isLoaded()` never reads `waitingOn`: waiting
+  on another agent says nothing about this one's runtime (invariant 416).
 - **Read from disk instead.** `server/transcript.ts` reads an unloaded agent's Chat section from the provider
   transcript on disk, read-only: the last 512 KB, never credentials.
 - **The active window.** `server/agent-load.ts` defines it (`workspaceActive`, `activeWindowMs`; default

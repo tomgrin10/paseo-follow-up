@@ -11,7 +11,7 @@ A Pull requests page, GitLab merge requests, and one Home for all your Paseo hos
 - **GitLab merge requests** work like pull requests: pipelines, approvals and discussions show up, failures go back to the agent, and the Pull requests page lists them.
 - **Several Paseo hosts, one Home.** Home, Catch up, the sidebar and every Needs-you count are one list across your hosts.
 - **The Overseer is now the Assistant.** It has a message for your day and can connect your tools for you. Compass is now Sources.
-- **Focus on one project** from a row's menu, star a workspace as important, filter Home to what's ready to archive, and see what Follow-up spends on models. Plus many smaller fixes.
+- **Filter to one project or host** from Display or a row's menu, star a workspace as important, filter Home to what's ready to archive, and see what Follow-up spends on models. Plus many smaller fixes.
 
 ![The Pull requests page: PRs in sections by what each needs from you, Approve and Merge on the rows, and one PR's description and conversation open beside the list](https://raw.githubusercontent.com/tomgrin10/paseo-follow-up/2a9a67eded8a70d8e2f437945f4962270d1d814c/docs/screenshots/follow-up-notes-280-prs.png#1440x900)
 
@@ -55,6 +55,7 @@ A Pull requests page, GitLab merge requests, and one Home for all your Paseo hos
 - With two Paseo hosts or more, Home, Catch up, the sidebar view and every Needs-you count are one list over every host: the same groups, one set of counts, and rows from your other hosts named.
 - Answers, sign-offs and opens act on the row's own host, and the detail pane names it.
 - When your hosts run different versions of Follow-up, the sidebar view is drawn by the newest one, whichever host Paseo loaded it from.
+- Display → Host shows one host's workspaces, with the same line saying how many need you elsewhere.
 
 ### The Assistant
 
@@ -70,7 +71,8 @@ A Pull requests page, GitLab merge requests, and one Home for all your Paseo hos
 
 ### Home and Needs you
 
-- Focus on one project: from a row's menu or Display → Focus, Home, the sidebar view, the badge and Catch up show only its work, with one line saying how many need you elsewhere.
+- Filter to one project: from Display → Project or a row's menu (Show only), Home, the sidebar view, the badge and Catch up show only its work, with one line saying how many need you elsewhere.
+- The Display menu is in three sections, Which workspaces, Arrange and Each row, and each value says what it does, such as Background: Hidden.
 - Mark a workspace important from its row menu. Its rows lead Needs you everywhere, right after anything blocked on you, and wear a small star so you can see why.
 - Needs you groups alike asks: PRs that need the same reviewers are one row with one button that asks on all of them, and rows waiting on a reviewer or another person fold into one quiet line at the end, out of the count.
 - Home's "N to archive" count is a filter: press it to list just the workspaces ready to archive. Clock-time snoozes read "Until 18:00", and a priority note from Paseo itself no longer carries a "Paseo" chip.

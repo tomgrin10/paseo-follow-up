@@ -137,7 +137,7 @@ export function useNextRelay(store: InboxStore, params: Record<string, string>, 
     if (!openAgent || !ready) return;
     done.current = token;
     if (params.open) { openAgent({ agentId: params.open } as InboxRow); return; }
-    // Focus (shared/focus.ts): "& next" stays inside it.
+    // Display's filters (shared/filters.ts): "& next" stays inside them.
     const target = nextTarget(store, params.from ?? null, archived?.(), keep);
     if (target) openAgent(target);
   }, [params.next, params.from, params.open, params.openWorkspace, ready, openAgent, openWorkspace, archived, store, keep]);

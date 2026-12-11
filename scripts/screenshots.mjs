@@ -53,7 +53,7 @@ const arg = (name, fallback) => { const i = argv.indexOf(name); return i >= 0 ? 
 // What's new reinstalls the plugin as the CHANGELOG's newest stable, so it goes last: every other shot shows the version under test.
 const SHOTS = ["setup", "home", "sidebar", "panel", "questions", "pill", "pr-sheet", "phone", "linked-items", "notes-home", "notes-panel", "tasks", "tasks-sheet", "tasks-phone", "whats-new"];
 /** Opt-in review sets, never part of the README run: they seed extra workspaces of their own. */
-const REVIEW_SHOTS = ["overview-v4", "question-block", "needs-you-chips", "closed-settled", "cards", "badges", "spinner-phase", "enter-send", "chat-section", "own-sort", "sidebar-search", "sidebar-filter-key", "menu-bounds", "outside-runs", "tasks-view", "not-needed", "settings-tabs", "settings-search", "dictation", "local-titles", "shortcut", "search-focus", "split", "rowchips", "needs-you-states", "own-answer", "dock-in-view", "keyboard-room", "search-wrap", "strip-wrap", "done-brief", "pick-notes", "review-mode", "deploy-check", "feeds", "put-in-chat", "sending", "pr-link", "merge-click", "reviewers-click", "catch-up", "icon", "home-keys", "more-context", "dismiss", "layout-search", "pr-scale", "paged-lists", "pr-stats-settings", "morning-brief", "older-briefs", "new", "pr-stats", "pr-stats-off", "archive", "paste-images", "attach-images", "compass", "compass-suggest", "compass-readers", "batch-churn", "scheduled-tasks", "your-questions", "now-line", "peek", "steps-md", "chat-images", "pr-now", "panel-folds", "optimistic-answers", "workspace-view", "side-panel", "question-links", "gallery", "frames", "onboarding", "setup-popup", "setup-twice", "advanced", "chat-questions", "progress", "slash-commands", "first-frame", "dialog-fit", "agent-card", "feature-switches", "switches", "md-list", "notes-after-update", "i18n", "instant-remove", "who-merges", "gitlab", "restart", "view-r", "view-r-panel", "view-r-resources", "copy-workspace", "running-needs", "one-row", "config-options", "needs-you-rows", "person-part", "question-number", "question-layout", "task-ask", "question-answers", "send-setup", "sidebar-setup", "question-hover", "own-repos", "phone-answer", "attention", "approvals", "tasks-waiting", "updates", "stale-rows", "working-filter", "replied-open", "done-check", "activity-filter", "phone-sidebar", "sidebar-overlap", "read-pill", "chip-clip", "pointer-ask", "split-scroll", "subagents-idle", "prs", "prs-keys", "prs-gitlab", "day-message", "overseer-panel", "overseer-panel-rows", "overseer-setup", "usage-stats", "prs-menu", "prs-markdown", "prs-undo", "prs-reviewers", "prs-sections", "header-button", "prs-facts", "prs-instant", "pr-sheet-detail", "important", "sidebar-locate", "group-alike", "sidebar-rows", "sidebar-rows-empty", "show-wide", "prs-send-fix", "prs-review"];
+const REVIEW_SHOTS = ["overview-v4", "question-block", "needs-you-chips", "closed-settled", "cards", "badges", "spinner-phase", "enter-send", "chat-section", "own-sort", "sidebar-search", "sidebar-filter-key", "menu-bounds", "outside-runs", "tasks-view", "not-needed", "settings-tabs", "settings-search", "dictation", "local-titles", "shortcut", "search-focus", "split", "rowchips", "needs-you-states", "own-answer", "dock-in-view", "keyboard-room", "search-wrap", "strip-wrap", "done-brief", "pick-notes", "review-mode", "deploy-check", "feeds", "put-in-chat", "sending", "pr-link", "merge-click", "reviewers-click", "catch-up", "icon", "home-keys", "more-context", "dismiss", "layout-search", "pr-scale", "paged-lists", "pr-stats-settings", "morning-brief", "older-briefs", "new", "pr-stats", "pr-stats-off", "archive", "paste-images", "attach-images", "compass", "compass-suggest", "compass-readers", "batch-churn", "scheduled-tasks", "your-questions", "now-line", "peek", "steps-md", "chat-images", "pr-now", "panel-folds", "optimistic-answers", "workspace-view", "side-panel", "question-links", "gallery", "frames", "onboarding", "setup-popup", "setup-twice", "advanced", "chat-questions", "progress", "slash-commands", "first-frame", "dialog-fit", "agent-card", "feature-switches", "switches", "md-list", "notes-after-update", "i18n", "instant-remove", "who-merges", "gitlab", "restart", "view-r", "view-r-panel", "view-r-resources", "copy-workspace", "running-needs", "one-row", "config-options", "needs-you-rows", "person-part", "question-number", "question-layout", "task-ask", "question-answers", "send-setup", "sidebar-setup", "question-hover", "own-repos", "phone-answer", "attention", "approvals", "tasks-waiting", "updates", "stale-rows", "working-filter", "replied-open", "done-check", "activity-filter", "phone-sidebar", "sidebar-overlap", "read-pill", "chip-clip", "pointer-ask", "split-scroll", "subagents-idle", "prs", "prs-keys", "prs-gitlab", "day-message", "overseer-panel", "overseer-panel-rows", "overseer-setup", "usage-stats", "prs-menu", "prs-markdown", "prs-undo", "prs-reviewers", "prs-sections", "header-button", "prs-facts", "prs-instant", "pr-sheet-detail", "important", "sidebar-locate", "group-alike", "sidebar-rows", "sidebar-rows-empty", "show-wide", "prs-send-fix", "prs-review", "pr-stats-header"];
 /** Pasted images and their Add image button share one harness setup (an Overseer and the fixture provider taking images). */
 const PASTE_LIKE = only => only.includes("paste-images") || only.includes("attach-images");
 const only = arg("--only") ? arg("--only").split(",").map(s => s.trim()).filter(Boolean) : SHOTS;
@@ -3720,18 +3720,18 @@ async function shootAll({ shoot, seeded, plugin, home, cli, call }) {
     await shoot("parity-menu-dark", SIDEBAR, "dark", async page => {
       const view = await parityView(page);
       await view.getByRole("button", { name: /^Display: / }).first().click();
-      await page.getByRole("menuitem", { name: /^Show background/ }).first().waitFor();
+      await page.getByRole("menuitem", { name: /^Background/ }).first().waitFor();
     });
     await shoot("parity-grouping-menu-dark", SIDEBAR, "dark", async page => {
       const view = await parityView(page);
       await view.getByRole("button", { name: /^Display: / }).first().click();
-      await page.getByRole("menuitem", { name: /^Grouping/ }).first().click();
+      await page.getByRole("menuitem", { name: /^Group by/ }).first().click();
       await page.getByRole("menuitem", { name: /^Project/ }).first().waitFor();
     });
     await shoot("parity-grouping-project-dark", SIDEBAR, "dark", async page => {
       const view = await parityView(page);
       await view.getByRole("button", { name: /^Display: / }).first().click();
-      await page.getByRole("menuitem", { name: /^Grouping/ }).first().click();
+      await page.getByRole("menuitem", { name: /^Group by/ }).first().click();
       await page.getByRole("menuitem", { name: /^Project/ }).first().click();
       await view.getByRole("button", { name: /^Display: grouping Project/ }).first().waitFor({ timeout: 15000 });
     });
@@ -3747,9 +3747,9 @@ async function shootAll({ shoot, seeded, plugin, home, cli, call }) {
       log(`parity: Home shows Working ${await page.getByText("Working", { exact: true }).count()}, Running ${await page.getByText("Running", { exact: true }).count()}`);
     });
   }
-  // Focus mode (--focus-review; pins need Paseo 0.17+, HARNESS_PASEO=0.19): Focus off and on, the Display menu, the row
+  // Display filters (--filter-review; pins need Paseo 0.17+, HARNESS_PASEO=0.19): the Project filter off and on, the Display menu, the row
   // menu, a peek, Paseo's sidebar badge, Catch up's end and the phone, light and dark. Invented projects app and web.
-  if (argv.includes("--focus-review")) {
+  if (argv.includes("--filter-review")) {
     const caller = seeded.workspaces.find(w => w.key === "audit").agentId;
     const rest = async page => { await page.mouse.move(1100, 880); await page.waitForTimeout(300); };
     const setFocus = async projects => { await actPlanned(call, caller, "set_display", { values: { home_view: { projects, labels: [] } } }); };
@@ -3762,11 +3762,11 @@ async function shootAll({ shoot, seeded, plugin, home, cli, call }) {
     const trust = () => { try { localStorage.setItem("@paseo:plugin-execution-approval-bypass", "true"); } catch { /* none */ } };
     const fshoot = (name, vp, theme, drive, opts = {}) => shoot(name, vp, theme, drive, { init: trust, ...opts });
     for (const scheme of ["light", "dark"]) {
-      await fshoot(`focus-badge-off-${scheme}`, DESKTOP, scheme, async page => { await openHome(page); await page.getByText("Needs you", { exact: true }).first().waitFor({ timeout: 60000 }); await rest(page); return { x: 0, y: 0, width: 400, height: 420 }; }, { scale: 2 });
+      await fshoot(`filter-badge-off-${scheme}`, DESKTOP, scheme, async page => { await openHome(page); await page.getByText("Needs you", { exact: true }).first().waitFor({ timeout: 60000 }); await rest(page); return { x: 0, y: 0, width: 400, height: 420 }; }, { scale: 2 });
     }
     await setFocus(["app"]);
     for (const scheme of ["light", "dark"]) {
-      await fshoot(`focus-badge-on-${scheme}`, DESKTOP, scheme, async page => { await openHome(page); await page.getByTestId("follow-up-focus-line").first().waitFor({ timeout: 60000 }); await rest(page); return { x: 0, y: 0, width: 400, height: 420 }; }, { scale: 2 });
+      await fshoot(`filter-badge-on-${scheme}`, DESKTOP, scheme, async page => { await openHome(page); await page.getByTestId("follow-up-filter-line").first().waitFor({ timeout: 60000 }); await rest(page); return { x: 0, y: 0, width: 400, height: 420 }; }, { scale: 2 });
     }
     await setFocus([]);
     const focusView = async page => {
@@ -3779,95 +3779,95 @@ async function shootAll({ shoot, seeded, plugin, home, cli, call }) {
       await view.getByRole("button", { name: /^Billing retries/ }).first().waitFor({ timeout: 60000 });
       return view;
     };
-    await fshoot("focus-pin-setup-dark", DESKTOP, "dark", async page => {
+    await fshoot("filter-pin-setup-dark", DESKTOP, "dark", async page => {
       const view = await focusView(page);
       await pin(page, view, "Billing retries");
-      // A web pin that needs you: Focus on app must hide it from Pinned too.
+      // A web pin that needs you: Show only app must hide it from Pinned too.
       await pin(page, view, "Search filters");
     });
     for (const scheme of ["light", "dark"]) {
-      await fshoot(`focus-off-home-${scheme}`, DESKTOP, scheme, async page => { await focusView(page); await rest(page); });
-      await fshoot(`focus-menu-root-${scheme}`, DESKTOP, scheme, async page => {
+      await fshoot(`filter-off-home-${scheme}`, DESKTOP, scheme, async page => { await focusView(page); await rest(page); });
+      await fshoot(`filter-menu-root-${scheme}`, DESKTOP, scheme, async page => {
         await focusView(page);
         await (await homeButton(page)).click();
-        await page.getByRole("menuitem", { name: /^Focus/ }).first().waitFor();
+        await page.getByRole("menuitem", { name: /^Project/ }).first().waitFor();
       });
-      await fshoot(`focus-menu-page-${scheme}`, DESKTOP, scheme, async page => {
+      await fshoot(`filter-menu-page-${scheme}`, DESKTOP, scheme, async page => {
         await focusView(page);
         await (await homeButton(page)).click();
-        await page.getByRole("menuitem", { name: /^Focus/ }).first().click();
+        await page.getByRole("menuitem", { name: /^Project/ }).first().click();
         await page.getByRole("menuitem", { name: /^Off/ }).first().waitFor();
       });
-      await fshoot(`focus-row-menu-${scheme}`, DESKTOP, scheme, async page => {
+      await fshoot(`filter-row-menu-${scheme}`, DESKTOP, scheme, async page => {
         const view = await focusView(page);
         await view.getByRole("button", { name: /^Webhook signing/ }).first().click({ button: "right", position: { x: 60, y: 12 } });
-        await page.getByRole("menuitem", { name: "Focus on app" }).first().waitFor();
+        await page.getByRole("menuitem", { name: "Show only app" }).first().waitFor();
       });
     }
     await setFocus(["app"]);
     for (const scheme of ["light", "dark"]) {
-      await fshoot(`focus-on-home-${scheme}`, DESKTOP, scheme, async page => {
+      await fshoot(`filter-on-home-${scheme}`, DESKTOP, scheme, async page => {
         const view = await focusView(page);
-        await view.getByTestId("follow-up-focus-line").waitFor({ timeout: 30000 });
-        if (await view.getByRole("button", { name: /^Search filters/ }).count()) throw new Error("a pinned web workspace still shows under Focus: app");
+        await view.getByTestId("follow-up-filter-line").waitFor({ timeout: 30000 });
+        if (await view.getByRole("button", { name: /^Search filters/ }).count()) throw new Error("a pinned web workspace still shows under Project: app");
         await rest(page);
       });
-      await fshoot(`focus-peek-${scheme}`, DESKTOP, scheme, async page => {
+      await fshoot(`filter-peek-${scheme}`, DESKTOP, scheme, async page => {
         const view = await focusView(page);
         await view.getByRole("button", { name: /you elsewhere\. Show everything here$/ }).first().click();
         await view.getByText("Showing everything", { exact: true }).waitFor();
         await rest(page);
       });
-      await fshoot(`focus-log-${scheme}`, DESKTOP, scheme, async page => {
+      await fshoot(`filter-log-${scheme}`, DESKTOP, scheme, async page => {
         await openHome(page);
         await page.goto(`${homeUrl(ORIGIN, SERVER_ID)}?param.view=log&param.n=${Date.now()}`);
         await page.getByText("Done while you were away", { exact: true }).first().waitFor({ timeout: 30000 });
         await rest(page);
       });
-      await fshoot(`focus-catchup-${scheme}`, DESKTOP, scheme, async page => {
+      await fshoot(`filter-catchup-${scheme}`, DESKTOP, scheme, async page => {
         await openHome(page);
         await page.getByRole("button", { name: /^Catch up/ }).first().click();
         await page.waitForTimeout(1500);
         await rest(page);
       });
-      // Catch up's end: skip each workspace until the last screen names the focus and what waits elsewhere.
-      await fshoot(`focus-catchup-end-${scheme}`, DESKTOP, scheme, async page => {
+      // Catch up's end: skip each workspace until the last screen names the filter and what waits elsewhere.
+      await fshoot(`filter-catchup-end-${scheme}`, DESKTOP, scheme, async page => {
         await openHome(page);
         await page.getByRole("button", { name: /^Catch up/ }).first().click();
         await page.waitForTimeout(1500);
-        const end = page.getByText(/^Focus: app\./).first();
+        const end = page.getByText(/^Project: app\./).first();
         for (let i = 0; i < 12 && !await end.isVisible().catch(() => false); i++) { await page.getByRole("button", { name: /^Skip/ }).last().click().catch(() => {}); await page.waitForTimeout(500); }
         await end.waitFor({ timeout: 10000 });
         await rest(page);
       });
-      await fshoot(`focus-on-phone-${scheme}`, PHONE, scheme, async page => {
+      await fshoot(`filter-on-phone-${scheme}`, PHONE, scheme, async page => {
         await openHome(page);
         await page.setViewportSize(PHONE);
-        await page.getByTestId("follow-up-focus-line").first().waitFor({ timeout: 30000 });
+        await page.getByTestId("follow-up-filter-line").first().waitFor({ timeout: 30000 });
       });
-      await fshoot(`focus-peek-phone-${scheme}`, PHONE, scheme, async page => {
+      await fshoot(`filter-peek-phone-${scheme}`, PHONE, scheme, async page => {
         await openHome(page);
         await page.setViewportSize(PHONE);
         await page.getByRole("button", { name: /you elsewhere\. Show everything here$/ }).first().click();
         await page.getByText("Showing everything", { exact: true }).first().waitFor();
       });
     }
-    // Display → Active (invariant 294) joins the focus line as its second part: one line, one elsewhere count, End.
+    // Display → Active (invariant 294) joins the filter line as its second part: one line, one elsewhere count, End.
     await actPlanned(call, caller, "set_display", { values: { home_active: "7", sidebar_active: "7" } });
     for (const scheme of ["light", "dark"]) {
-      await fshoot(`focus-active-${scheme}`, DESKTOP, scheme, async page => {
+      await fshoot(`filter-active-${scheme}`, DESKTOP, scheme, async page => {
         const view = await focusView(page);
-        await view.getByText(/^Focus: app · Active in the last week/).first().waitFor({ timeout: 30000 });
+        await view.getByText(/^Project: app · Active in the last week/).first().waitFor({ timeout: 30000 });
         await rest(page);
       });
-      await fshoot(`focus-active-phone-${scheme}`, PHONE, scheme, async page => {
+      await fshoot(`filter-active-phone-${scheme}`, PHONE, scheme, async page => {
         await openHome(page);
         await page.setViewportSize(PHONE);
-        await page.getByText(/^Focus: app · Active in the last week/).first().waitFor({ timeout: 30000 });
+        await page.getByText(/^Project: app · Active in the last week/).first().waitFor({ timeout: 30000 });
       });
     }
     await setFocus([]);
-    await fshoot("focus-active-only-dark", DESKTOP, "dark", async page => {
+    await fshoot("filter-active-only-dark", DESKTOP, "dark", async page => {
       const view = await focusView(page);
       await view.getByText(/^Active in the last week/).first().waitFor({ timeout: 30000 });
       await rest(page);
@@ -5066,6 +5066,7 @@ async function shootAll({ shoot, seeded, plugin, home, cli, call }) {
   if (only.includes("who-merges")) await whoMergesShots({ shoot });
   if (only.includes("gitlab")) await gitlabShots({ shoot, call, seeded });
   if (only.includes("prs")) await prsShots({ shoot, call });
+  if (only.includes("pr-stats-header")) await prStatsHeaderShots({ shoot, call });
   if (only.includes("prs-keys")) await prsKeysShots({ shoot, call });
   if (only.includes("prs-menu")) await prsMenuShots({ shoot, call });
   if (only.includes("prs-sections")) await prsSectionsShots({ shoot, call });
@@ -6031,6 +6032,59 @@ async function seedPrStats(dir) {
   }, slice: 0.05, clock: "calendar", enable_stack_aware: true, timeZone: "Africa/Cairo", hours: null, weekStart: null }));
 }
 /** pr-stats only: the page from Home's icon (and ⌘K), its sort, a person, and each state, both sizes and themes. */
+/**
+ * Invariant 412 in a render: on the desktop stats table every column header spans its cell's bar and number in every
+ * person row (within 1 px), and its label starts where the bar starts. Throws with each column that drifts.
+ */
+async function statsHeaderAligned(page, name) {
+  const { heads, bad } = await page.evaluate(() => {
+    const bad = []; let heads = 0;
+    const box = el => { const r = el.getBoundingClientRect(); return r.width > 0 ? r : null; };
+    for (const key of ["opened", "merged", "wait", "reviews", "turnaround"]) {
+      const el = [...document.querySelectorAll(`[data-testid="pst-head-${key}"]`)].find(box);
+      if (!el) continue;
+      heads++;
+      const head = box(el); const label = box(el.querySelector('[dir="auto"]') ?? el);
+      const cells = [...document.querySelectorAll(`[data-testid="pst-cell-${key}"]`)].map(box).filter(Boolean);
+      if (!cells.length) bad.push(`${key}: no cells`);
+      const off = cells.find(r => Math.abs(r.left - head.left) > 1 || Math.abs(r.right - head.right) > 1);
+      if (off) bad.push(`${key}: header ${Math.round(head.left)}-${Math.round(head.right)}, cell ${Math.round(off.left)}-${Math.round(off.right)}`);
+      else if (Math.abs(label.left - head.left) > 1) bad.push(`${key}: label starts at ${Math.round(label.left)}, bar at ${Math.round(head.left)}`);
+    }
+    return { heads, bad };
+  });
+  // Too narrow for the columns, the table is the phone's list (no column headers to line up): fine, when that's what shows.
+  if (heads === 0 && await page.getByRole("button", { name: /^Sorted by / }).filter({ visible: true }).count()) return;
+  if (heads !== 5) throw new Error(`${name}: ${heads} of 5 stats headers on screen`);
+  if (bad.length) throw new Error(`${name}: stats headers don't span their cells (invariant 412): ${bad.join("; ")}`);
+}
+
+/**
+ * pr-stats-header only (invariant 412): the Pull requests page's Stats view at 1024 (a narrow window), 1440, 1920, 2560
+ * and the phone, light and dark, on the prs fixture. Every desktop size runs statsHeaderAligned before the shot.
+ */
+async function prStatsHeaderShots({ shoot, call }) {
+  const url = () => `${ORIGIN.replace(/\/$/, "")}/h/${SERVER_ID}/plugin/follow-up/surface/prs?${new URLSearchParams({ "param.view": "stats", "param.n": String(Date.now()) })}`;
+  await call("follow.pr-inbox", { fresh: true, wait: true });
+  const SIZES = [["1024", { width: 1024, height: 900 }], ["1440", { width: 1440, height: 1000 }], ["1920", { width: 1920, height: 1080 }], ["2560", { width: 2560, height: 1440 }], ["phone", { width: PHONE.width, height: 1300 }]];
+  for (const theme of ["light", "dark"]) for (const [size, vp] of SIZES) {
+    await shoot(`pst-header-${size}-${theme}`, vp, theme, async page => {
+      await page.setViewportSize(vp); await openHome(page); await page.goto(url());
+      await page.getByText("alice", { exact: true }).filter({ visible: true }).first().waitFor({ timeout: 60_000 });
+      await page.waitForTimeout(600);
+      if (size !== "phone") await statsHeaderAligned(page, `pst-header-${size}-${theme}`);
+    }, { noWide: true });
+    // Sorting still works from the header: Wait sorts, its label is bold with the arrow, and the columns still line up.
+    if (size === "1440") await shoot(`pst-header-sort-${size}-${theme}`, vp, theme, async page => {
+      await page.setViewportSize(vp); await openHome(page); await page.goto(url());
+      await page.getByRole("button", { name: /^Sort by Median wait for a first review$/ }).filter({ visible: true }).first().click({ timeout: 60_000 });
+      await page.getByRole("button", { name: /^Sort by Median wait for a first review, sorted/ }).filter({ visible: true }).first().waitFor({ timeout: 15_000 });
+      await page.waitForTimeout(500);
+      await statsHeaderAligned(page, `pst-header-sort-${size}-${theme}`);
+    }, { noWide: true });
+  }
+}
+
 async function prStatsShots({ shoot }) {
   const TALL = { width: DESKTOP.width, height: 1100 }, PHONE_TALL = { width: PHONE.width, height: 1500 };
   const healthy = async (page, vp) => {
@@ -6057,12 +6111,13 @@ async function prStatsShots({ shoot }) {
   };
   for (const theme of ["light", "dark"]) for (const [size, vp] of [["desktop", TALL], ["phone", PHONE_TALL]]) {
     const phone = size === "phone";
-    await shoot(`pst-board-${size}-${theme}`, vp, theme, async page => { await open(page, vp); });
+    await shoot(`pst-board-${size}-${theme}`, vp, theme, async page => { await open(page, vp); if (!phone) await statsHeaderAligned(page, `pst-board-${size}-${theme}`); });
     await shoot(`pst-sort-wait-${size}-${theme}`, vp, theme, async page => {
       await open(page, vp);
       if (phone) { await page.getByRole("button", { name: /^Sorted by PRs opened/ }).filter({ visible: true }).first().click(); await page.getByRole("radio", { name: /Median wait for a first review/ }).filter({ visible: true }).last().click(); }
       else await page.getByRole("button", { name: /^Sort by Median wait for a first review/ }).filter({ visible: true }).first().click();
       await page.waitForTimeout(400); await healthy(page, vp);
+      if (!phone) await statsHeaderAligned(page, `pst-sort-wait-${size}-${theme}`);
     });
     await shoot(`pst-person-${size}-${theme}`, phone ? PHONE : DESKTOP, theme, async page => {
       await open(page, vp);
@@ -13231,7 +13286,7 @@ async function prsShots({ shoot, call }) {
       await page.waitForTimeout(500);
       await check(page, `prs-select-${size}-${theme}`);
     });
-    await shoot(`prs-stats-${size}-${theme}`, vp, theme, async page => { await open(page, vp, { view: "stats" }, "alice"); await check(page, `prs-stats-${size}-${theme}`); });
+    await shoot(`prs-stats-${size}-${theme}`, vp, theme, async page => { await open(page, vp, { view: "stats" }, "alice"); if (size === "desktop") await statsHeaderAligned(page, `prs-stats-${size}-${theme}`); await check(page, `prs-stats-${size}-${theme}`); });
     await shoot(`prs-settings-${size}-${theme}`, vp, theme, async page => {
       await page.setViewportSize(vp); await openSettingsAt(page, "following", vp);
       const sw = visible(page.getByRole("switch", { name: /Pull requests/ }));
@@ -15515,7 +15570,7 @@ async function dayMessageShots({ shoot, call, home }) {
       await page.getByTestId("plugin-sidebar-view").getByTestId("follow-up-day-dot").first().waitFor({ timeout: 60_000 });
       // Longer than the dwell (SEEN_DWELL_MS), so a read that shouldn't happen would have.
       await page.waitForTimeout(2500);
-      if ((await call("follow.daily-message", {})).seenAt) throw new Error("Home's default pane in an unfocused window marked the message read");
+      if ((await call("follow.daily-message", {})).seenAt) throw new Error("Home's default pane in an unfiltered window marked the message read");
     });
     await shoot(`day-message-dot-home-phone-${theme}`, PHONE, theme, async page => { await openHome(page); await page.setViewportSize(PHONE); await dotted(page).waitFor({ timeout: 60_000 }); await page.waitForTimeout(600); });
   }
@@ -16539,7 +16594,7 @@ try {
   await writePrImages(join(root, "pr-images"));
   await fs.writeFile(join(home, "gh-fixture.json"), JSON.stringify({ ...pulls(), ...(only.includes("pr-scale") ? prScalePulls() : {}), ...(only.includes("pr-stats-settings") ? { _statsSearch: 1840 } : {}), ...(only.includes("prs-undo") ? prsUndoPulls() : {}), ...(only.includes("prs-send-fix") ? prsSendFixPulls() : {}) }));
   if (only.includes("pr-stats-settings")) await seedPrStatsSettings(join(home, "plugin-data", "follow-up"));
-  if (only.includes("pr-stats") || only.includes("prs") || only.includes("prs-keys") || only.includes("prs-menu") || only.includes("prs-sections") || only.includes("prs-undo") || only.includes("prs-send-fix") || only.includes("prs-markdown") || only.includes("prs-facts") || only.includes("prs-review")) await seedPrStats(join(home, "plugin-data", "follow-up"));
+  if (only.includes("pr-stats") || only.includes("pr-stats-header") || only.includes("prs") || only.includes("prs-keys") || only.includes("prs-menu") || only.includes("prs-sections") || only.includes("prs-undo") || only.includes("prs-send-fix") || only.includes("prs-markdown") || only.includes("prs-facts") || only.includes("prs-review")) await seedPrStats(join(home, "plugin-data", "follow-up"));
   if (!variant || variant.gh) { await fs.writeFile(join(bin, "gh"), fakeGh(join(home, "gh-fixture.json"))); await fs.chmod(join(bin, "gh"), 0o700); }
   // Stand-ins Paseo finds on PATH (it only checks the binary resolves): never the host's real CLI, and they never run a model.
   for (const id of (variant?.providers ?? []).filter(p => p === "claude" || p === "codex")) { await fs.writeFile(join(bin, id), id === "codex" && variant.codexTrust ? codexHooksStandIn(variant.codexTrust) : `#!/bin/sh\ncase "$1" in --version|-v) echo "${id} 1.0.0 (stand-in)"; exit 0;; esac\nexec cat >/dev/null\n`); await fs.chmod(join(bin, id), 0o700); }
@@ -16557,7 +16612,7 @@ try {
     // overseer-setup: the day's GitHub read (review-requested:@me, as the active account) answers, with nothing asked.
     ...(only.includes("overseer-setup") ? { active: "fixture-example", handle: ({ path }) => path.startsWith("search/issues") ? { status: 200, body: { total_count: 0, items: [] } } : path === "user" ? { status: 200, body: { login: "alice-example" } } : null } : {}),
     ...(only.includes("prs-instant") ? { handle: prsSlowHandle, handleGraphql: true, logins: ["fixture-kai"] } : {}),
-    ...(only.includes("prs") || only.includes("prs-keys") || only.includes("prs-menu") || only.includes("prs-sections") || only.includes("prs-undo") || only.includes("prs-send-fix") || only.includes("prs-markdown") || only.includes("prs-facts") || only.includes("prs-review") || only.includes("prs-reviewers") || only.includes("prs-gitlab") || only.includes("pr-sheet-detail") ? { handle: prsHandle, handleGraphql: true, logins: ["fixture-kai"] } : {}) });
+    ...(only.includes("prs") || only.includes("pr-stats-header") || only.includes("prs-keys") || only.includes("prs-menu") || only.includes("prs-sections") || only.includes("prs-undo") || only.includes("prs-send-fix") || only.includes("prs-markdown") || only.includes("prs-facts") || only.includes("prs-review") || only.includes("prs-reviewers") || only.includes("prs-gitlab") || only.includes("pr-sheet-detail") ? { handle: prsHandle, handleGraphql: true, logins: ["fixture-kai"] } : {}) });
   if (variant?.gh) await fs.writeFile(join(root, "gh-auth"), `#!/bin/sh\n[ "$1" = auth ] && [ "$2" = token ] && echo fixture-token-example && exit 0\nexit 1\n`);
   // No mcpproxy for a stranger: harnessEnv's stub, which exits like a missing tool. overseer-setup: a teammate's host,
   // where mcpproxy isn't installed at all (ENOENT, below), so the agent reader is the host and the invite shows.
