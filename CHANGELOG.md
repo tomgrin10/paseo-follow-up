@@ -13,7 +13,7 @@ A Pull requests page, GitLab merge requests, and one Home for all your Paseo hos
 - **The Overseer is now the Assistant.** It has a message for your day and can connect your tools for you. Compass is now Sources.
 - **Focus on one project** from a row's menu, star a workspace as important, filter Home to what's ready to archive, and see what Follow-up spends on models. Plus many smaller fixes.
 
-![The Pull requests page: PRs in sections by what each needs from you, Approve and Merge on the rows, and one PR's description and conversation open beside the list](https://raw.githubusercontent.com/tomgrin10/paseo-follow-up/0cd8abbbafa87ff6a77a71246b6be6f743bc9f8c/docs/screenshots/follow-up-notes-280-prs.png#900x563)
+![The Pull requests page: PRs in sections by what each needs from you, Approve and Merge on the rows, and one PR's description and conversation open beside the list](https://raw.githubusercontent.com/tomgrin10/paseo-follow-up/2a9a67eded8a70d8e2f437945f4962270d1d814c/docs/screenshots/follow-up-notes-280-prs.png#1440x900)
 
 ![A review on the Pull requests page: two comments quoted from the description, a summary, and Approve picked before Submit](https://raw.githubusercontent.com/tomgrin10/paseo-follow-up/0cd8abbbafa87ff6a77a71246b6be6f743bc9f8c/docs/screenshots/follow-up-notes-280-review.png#900x563)
 
