@@ -53,7 +53,7 @@ const arg = (name, fallback) => { const i = argv.indexOf(name); return i >= 0 ? 
 // What's new reinstalls the plugin as the CHANGELOG's newest stable, so it goes last: every other shot shows the version under test.
 const SHOTS = ["setup", "home", "sidebar", "panel", "questions", "pill", "pr-sheet", "phone", "linked-items", "notes-home", "notes-panel", "tasks", "tasks-sheet", "tasks-phone", "whats-new"];
 /** Opt-in review sets, never part of the README run: they seed extra workspaces of their own. */
-const REVIEW_SHOTS = ["overview-v4", "question-block", "needs-you-chips", "closed-settled", "cards", "badges", "spinner-phase", "enter-send", "chat-section", "own-sort", "sidebar-search", "sidebar-filter-key", "menu-bounds", "outside-runs", "tasks-view", "not-needed", "settings-tabs", "settings-search", "dictation", "local-titles", "shortcut", "search-focus", "split", "rowchips", "needs-you-states", "own-answer", "dock-in-view", "keyboard-room", "search-wrap", "strip-wrap", "done-brief", "pick-notes", "review-mode", "deploy-check", "feeds", "put-in-chat", "sending", "pr-link", "merge-click", "reviewers-click", "catch-up", "icon", "home-keys", "more-context", "dismiss", "layout-search", "pr-scale", "paged-lists", "pr-stats-settings", "morning-brief", "older-briefs", "new", "pr-stats", "pr-stats-off", "archive", "paste-images", "attach-images", "compass", "compass-suggest", "compass-readers", "batch-churn", "scheduled-tasks", "your-questions", "now-line", "peek", "steps-md", "chat-images", "pr-now", "panel-folds", "optimistic-answers", "workspace-view", "side-panel", "question-links", "gallery", "frames", "onboarding", "setup-popup", "setup-twice", "advanced", "chat-questions", "progress", "slash-commands", "first-frame", "dialog-fit", "agent-card", "feature-switches", "switches", "md-list", "notes-after-update", "i18n", "instant-remove", "who-merges", "gitlab", "restart", "view-r", "view-r-panel", "view-r-resources", "copy-workspace", "running-needs", "one-row", "config-options", "needs-you-rows", "person-part", "question-number", "question-layout", "task-ask", "question-answers", "send-setup", "sidebar-setup", "question-hover", "own-repos", "phone-answer", "attention", "approvals", "tasks-waiting", "updates", "stale-rows", "working-filter", "replied-open", "done-check", "activity-filter", "phone-sidebar", "read-pill", "chip-clip", "pointer-ask", "split-scroll", "subagents-idle", "prs", "prs-keys", "prs-gitlab", "day-message", "overseer-panel", "overseer-panel-rows", "overseer-setup", "usage-stats", "prs-menu", "prs-markdown", "prs-undo", "prs-reviewers", "prs-sections", "header-button", "prs-facts", "prs-instant", "pr-sheet-detail", "important", "sidebar-locate", "group-alike", "sidebar-rows", "sidebar-rows-empty", "show-wide", "prs-send-fix", "prs-review"];
+const REVIEW_SHOTS = ["overview-v4", "question-block", "needs-you-chips", "closed-settled", "cards", "badges", "spinner-phase", "enter-send", "chat-section", "own-sort", "sidebar-search", "sidebar-filter-key", "menu-bounds", "outside-runs", "tasks-view", "not-needed", "settings-tabs", "settings-search", "dictation", "local-titles", "shortcut", "search-focus", "split", "rowchips", "needs-you-states", "own-answer", "dock-in-view", "keyboard-room", "search-wrap", "strip-wrap", "done-brief", "pick-notes", "review-mode", "deploy-check", "feeds", "put-in-chat", "sending", "pr-link", "merge-click", "reviewers-click", "catch-up", "icon", "home-keys", "more-context", "dismiss", "layout-search", "pr-scale", "paged-lists", "pr-stats-settings", "morning-brief", "older-briefs", "new", "pr-stats", "pr-stats-off", "archive", "paste-images", "attach-images", "compass", "compass-suggest", "compass-readers", "batch-churn", "scheduled-tasks", "your-questions", "now-line", "peek", "steps-md", "chat-images", "pr-now", "panel-folds", "optimistic-answers", "workspace-view", "side-panel", "question-links", "gallery", "frames", "onboarding", "setup-popup", "setup-twice", "advanced", "chat-questions", "progress", "slash-commands", "first-frame", "dialog-fit", "agent-card", "feature-switches", "switches", "md-list", "notes-after-update", "i18n", "instant-remove", "who-merges", "gitlab", "restart", "view-r", "view-r-panel", "view-r-resources", "copy-workspace", "running-needs", "one-row", "config-options", "needs-you-rows", "person-part", "question-number", "question-layout", "task-ask", "question-answers", "send-setup", "sidebar-setup", "question-hover", "own-repos", "phone-answer", "attention", "approvals", "tasks-waiting", "updates", "stale-rows", "working-filter", "replied-open", "done-check", "activity-filter", "phone-sidebar", "sidebar-overlap", "read-pill", "chip-clip", "pointer-ask", "split-scroll", "subagents-idle", "prs", "prs-keys", "prs-gitlab", "day-message", "overseer-panel", "overseer-panel-rows", "overseer-setup", "usage-stats", "prs-menu", "prs-markdown", "prs-undo", "prs-reviewers", "prs-sections", "header-button", "prs-facts", "prs-instant", "pr-sheet-detail", "important", "sidebar-locate", "group-alike", "sidebar-rows", "sidebar-rows-empty", "show-wide", "prs-send-fix", "prs-review"];
 /** Pasted images and their Add image button share one harness setup (an Overseer and the fixture provider taking images). */
 const PASTE_LIKE = only => only.includes("paste-images") || only.includes("attach-images");
 const only = arg("--only") ? arg("--only").split(",").map(s => s.trim()).filter(Boolean) : SHOTS;
@@ -151,7 +151,7 @@ if (only.includes("feeds") && only.length > 1) fail("run --only feeds on its own
 const needs016 = [
   "sidebar", "own-sort", "sidebar-setup", "restart", "notes-after-update", "cards", "instant-remove",
   "feature-switches", "switches", "side-panel", "header-button", "agent-card", "view-r", "question-answers", "view-r-panel", "view-r-resources", "copy-workspace", "running-needs",
-  "working-filter", "phone-sidebar", "subagents-idle", "config-options", "needs-you-rows", "updates", "tasks-waiting", "question-number", "question-layout", "phone-answer",
+  "working-filter", "phone-sidebar", "sidebar-overlap", "subagents-idle", "config-options", "needs-you-rows", "updates", "tasks-waiting", "question-number", "question-layout", "phone-answer",
   "sidebar-search", "sidebar-filter-key", "question-hover", "attention", "approvals", "done-check", "stale-rows", "activity-filter", "sidebar-locate", "sidebar-rows", "sidebar-rows-empty"
 ];
 const needs017 = ["badges", "spinner-phase", "one-row", "read-pill"];
@@ -4449,6 +4449,80 @@ async function shootAll({ shoot, seeded, plugin, home, cli, call }) {
       }, { scale: 2 });
     }
     await fs.writeFile(join(out, `phone-sidebar-${tag}.json`), JSON.stringify(report, null, 2));
+  }
+  // The sidebar view's last row ends above Paseo's sidebar footer (--only sidebar-overlap, invariant 413
+  // the-sidebar-list-ends-above-the-footer, Paseo 0.16+): Follow-up as the default sidebar view on a 390x844 phone (the
+  // drawer) and in the 960 panel, light and dark. Each frame is opened, then the view is made 40 px high for a moment at
+  // the window's full height (a frame under FRAME_MIN, as the phone app's drawer gives on its first layout) and
+  // restored; the list is scrolled to its end. The last row's bottom must sit above whatever Paseo draws at the
+  // sidebar's bottom (its footer, `sidebar-footer`, or 0.21's floating controls), and the list may not end past the
+  // view. "Last row" is the list's last item (a row, a group header, the footer). `--before` names the shots for the old
+  // code and records without failing. Writes sidebar-overlap-<tag>.json.
+  if (only.includes("sidebar-overlap")) {
+    const tag = argv.includes("--before") ? "before" : "after";
+    const report = {};
+    const open = async (page, vp) => {
+      await page.goto(`${ORIGIN}/settings/sidebar`);
+      await page.getByText("Default view", { exact: true }).first().click();
+      await page.getByText("Follow-up: Needs you", { exact: true }).last().click();
+      await openHome(page);
+      await page.setViewportSize(vp);
+      await page.waitForTimeout(400);
+      const view = () => page.getByTestId("plugin-sidebar-view").filter({ visible: true }).first();
+      if (vp.width < 768) for (let i = 0; i < 3 && !await view().isVisible().catch(() => false); i++) {
+        const lead = await page.evaluate(() => [...document.querySelectorAll('[role="button"], button')].map(b => ({ r: b.getBoundingClientRect() })).filter(({ r }) => r.width && r.top < 100 && r.left < 120)
+          .map(({ r }) => ({ x: r.left + r.width / 2, y: r.top + r.height / 2 }))[0] ?? null);
+        if (!lead) break;
+        await page.mouse.click(lead.x, lead.y);
+        await page.waitForTimeout(1200);
+      }
+      await view().locator('[id^="follow-up-row-"]').first().waitFor({ timeout: 60000 });
+      // A transient short frame at the window's full height (the phone app's drawer on its first layout), then the real one.
+      await view().evaluate(el => { el.dataset.was = el.getAttribute("style") ?? ""; el.style.flex = "0 0 40px"; el.style.height = "40px"; });
+      await page.waitForTimeout(800);
+      await view().evaluate(el => { el.setAttribute("style", el.dataset.was); delete el.dataset.was; });
+      await page.waitForTimeout(1200);
+      // Scroll every scroller in the view to its end, as a swipe to the bottom would.
+      await view().evaluate(el => { for (const n of el.querySelectorAll("*")) if (n.scrollHeight > n.clientHeight + 1 && getComputedStyle(n).overflowY !== "visible") n.scrollTop = n.scrollHeight; });
+      await page.waitForTimeout(600);
+      return view();
+    };
+    const measure = view => view.evaluate(el => {
+      const vh = window.innerHeight;
+      const box = el.getBoundingClientRect();
+      // Paseo's bottom chrome: the footer (0.16-0.20) or the phone's floating controls' buttons (0.21+), whichever is on screen.
+      const chrome = [...document.querySelectorAll('[data-testid="sidebar-footer"], [data-testid="sidebar-floating-controls"] [role="button"], [data-testid="sidebar-floating-controls"] button')]
+        .map(n => n.getBoundingClientRect()).filter(r => r.width > 0 && r.height > 0 && r.top < vh && r.left < box.right && r.right > box.left);
+      const chromeTop = chrome.length ? Math.round(Math.min(...chrome.map(r => r.top))) : null;
+      const rows = [...el.querySelectorAll('[id^="follow-up-row-"]')].map(r => r.getBoundingClientRect()).filter(r => r.height > 0);
+      // The list's last item (a row, a group header, the footer line): the end of its scroll content, less the room it keeps.
+      const scroller = [...el.querySelectorAll('[data-testid="follow-up-frame-list"] *')].filter(n => n.scrollHeight > n.clientHeight + 1 && /auto|scroll/.test(getComputedStyle(n).overflowY)).sort((a, b) => b.clientHeight - a.clientHeight)[0];
+      const content = scroller?.firstElementChild;
+      const lastRowBottom = content ? Math.round(content.getBoundingClientRect().bottom - parseFloat(getComputedStyle(content).paddingBottom || "0"))
+        : rows.length ? Math.round(Math.max(...rows.map(r => r.bottom))) : null;
+      const list = el.querySelector('[data-testid="follow-up-frame-list"]')?.getBoundingClientRect();
+      const frame = el.querySelector('[data-testid="follow-up-frame"]')?.getBoundingClientRect();
+      return { window: vh, viewBottom: Math.round(box.bottom), frameBottom: frame ? Math.round(frame.bottom) : null, listBottom: list ? Math.round(list.bottom) : null,
+        lastRowBottom, chromeTop, rows: rows.length, scrolls: !!scroller, overflowX: document.documentElement.scrollWidth > document.documentElement.clientWidth };
+    });
+    const violations = m => [
+      m.chromeTop != null && m.lastRowBottom != null && m.lastRowBottom > m.chromeTop + 1 ? `last row ends at ${m.lastRowBottom}, under Paseo's footer at ${m.chromeTop}` : null,
+      m.listBottom != null && m.frameBottom != null && m.listBottom > m.frameBottom + 1 ? `the list ends at ${m.listBottom}, past its frame's ${m.frameBottom}` : null,
+      m.overflowX ? "horizontal overflow" : null,
+    ].filter(Boolean);
+    for (const [surface, vp] of [["phone", PHONE], ["panel", SIDEBAR]]) for (const scheme of ["light", "dark"]) {
+      const name = `sidebar-overlap-${tag}-${surface}-${scheme}`;
+      await shoot(name, vp, scheme, async page => {
+        const view = await open(page, vp);
+        const m = await measure(view);
+        report[`${surface}-${scheme}`] = { ...m, violations: violations(m) };
+        log(`${name}: ${JSON.stringify(report[`${surface}-${scheme}`])}`);
+        if (surface === "panel") { const b = await view.boundingBox(); return { x: 0, y: 0, width: Math.min(vp.width, b.x + b.width + 24), height: vp.height }; }
+      }, { scale: 2 });
+    }
+    await fs.writeFile(join(out, `sidebar-overlap-${tag}.json`), JSON.stringify(report, null, 2));
+    const bad = Object.entries(report).filter(([, r]) => r.violations.length);
+    if (tag === "after" && bad.length) { failures.push("sidebar-overlap"); console.error(`[shots] sidebar-overlap: ${bad.map(([k, r]) => `${k}: ${r.violations.join("; ")}`).join(" | ")}`); }
   }
   // Spinners turn in step (--only spinner-phase, invariant 207 spinners-turn-in-step, Paseo 0.17+ for the status
   // badges: HARNESS_PASEO=0.16 runs the ~/.local CLI). Home at 1440 with the sidebar view beside it: Home's Working rows
@@ -12497,6 +12571,19 @@ async function deployCheckShots({ shoot: shootAny, call }) {
  */
 /** `reviewers` (prs-reviewers, invariant 395): two more PRs with no reviewers, one on a repository nobody was asked on. */
 const PRS_FIXTURE = { empty: false, reviewers: false };
+/** The fake glab's fixture file when a GitLab flow (gitlab, prs-gitlab) shares the run, so the empty page can empty it too. */
+let GL_FIXTURE_FILE = null;
+/**
+ * The empty Pull requests page: GitHub's search answers nothing, and when a GitLab flow shares the run (`--only
+ * prs,prs-gitlab`) every merge request list in the fake glab's fixture answers nothing too, or the page lists those MRs
+ * and never draws its empty state. Returns the undo, which puts the full lists back.
+ */
+async function emptyPrsFixture() {
+  PRS_FIXTURE.empty = true;
+  const file = GL_FIXTURE_FILE; const before = file ? await fs.readFile(file, "utf8") : null;
+  if (file) await fs.writeFile(file, JSON.stringify(Object.fromEntries(Object.entries(JSON.parse(before)).map(([k, v]) => [k, /^\S+ merge_requests\?/.test(k) ? [] : v]))));
+  return async () => { PRS_FIXTURE.empty = false; if (file) await fs.writeFile(file, before); };
+}
 /** prs only: the PRs left unread (the rest are marked read before the shots), so each section mixes read and unread rows. */
 // Never a PR a shot opens (opening marks it read, so a later theme's list would draw a dot fewer): #2201 is the threads shot's.
 const PRS_UNREAD = [318, 2222, 334, 2198, 330];
@@ -13058,15 +13145,40 @@ async function prsShots({ shoot, call }) {
     const phone = size === "phone";
     await shoot(`prs-list-${size}-${theme}`, vp, theme, async page => { await open(page, vp, {}, "Retry failed webhook deliveries with backoff"); await check(page, `prs-list-${size}-${theme}`); await dotted(page, `prs-list-${size}-${theme}`); });
     await shoot(`prs-pr-${size}-${theme}`, vp, theme, async page => {
+      // #2210's description image exists only once drawn (prsImagePng, as prs-review does); without it the chip is right.
+      await prsImagePng(page);
       if (phone) await open(page, vp, { item: "example/app#2210" }, "WEBHOOK_RETRY_MAX");
       else {
         await open(page, vp, {}, "Retry failed webhook deliveries with backoff");
         await visible(page.getByRole("button", { name: /Retry failed webhook deliveries with backoff/ })).click();
         await visible(page.getByText("WEBHOOK_RETRY_MAX")).waitFor({ timeout: 60_000 });
-        await page.waitForTimeout(800);
       }
+      // The description's image draws as its thumbnail, never the grey chip it shows while loading (fix-description-image-source).
+      const thumb = visible(page.getByRole("button", { name: /View image: Delivery log with retries/ }));
+      const drawn = await thumb.waitFor({ timeout: 30_000 }).then(() => true, () => false);
+      if (!drawn) results.push({ shot: `prs-pr-${size}-${theme}`, error: "the description's image stayed a chip: no drawn thumbnail" });
+      await page.waitForTimeout(800);
       await check(page, `prs-pr-${size}-${theme}`);
     });
+    // The plugin page's 7th slide (scripts/cover.mjs, `slide-prs`): the page with a PR open, dark, Paseo's sidebar left out.
+    if (!phone && theme === "dark") await shoot("slide-prs", vp, "dark", async page => {
+      await prsImagePng(page);
+      await open(page, vp, {}, "Retry failed webhook deliveries with backoff");
+      await visible(page.getByRole("button", { name: /Retry failed webhook deliveries with backoff/ })).click();
+      await visible(page.getByRole("button", { name: /View image: Delivery log with retries/ })).waitFor({ timeout: 30_000 });
+      await page.waitForTimeout(800);
+      // The page's own title: the largest "Pull requests" on screen (the sidebar row and the tab say it too, smaller).
+      const heading = await page.evaluate(() => {
+        const own = e => [...e.childNodes].filter(n => n.nodeType === 3).map(n => n.textContent).join("").trim();
+        const hits = [...document.querySelectorAll("div,span,h1,h2")].filter(e => own(e) === "Pull requests" && e.getBoundingClientRect().width > 0);
+        const big = hits.sort((a, b) => parseFloat(getComputedStyle(b).fontSize) - parseFloat(getComputedStyle(a).fontSize))[0];
+        const r = big.getBoundingClientRect();
+        return { x: r.x, y: r.y };
+      });
+      const left = Math.max(0, Math.floor(heading.x) - 26);
+      const top = Math.max(0, Math.floor(heading.y) - 24);
+      return { x: left, y: top, width: vp.width - left, height: vp.height - top };
+    }, { scale: 3, noWide: true });
     // The stack's PR in the pane: the stack rail.
     if (!phone) await shoot(`prs-stack-${size}-${theme}`, vp, theme, async page => {
       await open(page, vp, {}, "Backfill roles for existing members");
@@ -13130,13 +13242,13 @@ async function prsShots({ shoot, call }) {
   }
   for (const size of ["desktop", "phone"]) if (dots[`prs-list-${size}-light`] !== dots[`prs-list-${size}-dark`]) results.push({ shot: `prs-list-${size}`, error: `light draws ${dots[`prs-list-${size}-light`]} dots, dark ${dots[`prs-list-${size}-dark`]}` });
   // The empty page last: the search answers nothing from here on.
-  PRS_FIXTURE.empty = true;
+  const unempty = await emptyPrsFixture();
   await call("follow.pr-inbox", { fresh: true });
   for (const theme of ["light", "dark"]) for (const [size, vp] of [["desktop", DESKTOP], ["phone", PHONE]]) {
     await shoot(`prs-empty-${size}-${theme}`, vp, theme, async page => { await open(page, vp, {}, /Nothing to review, merge or answer/); await check(page, `prs-empty-${size}-${theme}`); });
   }
   // Back to the full list, so a flow after this one in the same run (prs-markdown, prs-keys) reads the PRs.
-  PRS_FIXTURE.empty = false;
+  await unempty();
   await call("follow.pr-inbox", { fresh: true });
   await fs.writeFile(join(out, "prs.json"), JSON.stringify(results, null, 2));
   const bad = results.filter(r => r.overflow || r.error);
@@ -16414,6 +16526,7 @@ try {
   await fs.writeFile(join(fixture, "paseo-plugin.json"), JSON.stringify({ id: "followup-fixture", requirements: { paseo: ">=0.11.0" } }));
   await fs.writeFile(join(fixture, "index.server.ts"), await fs.readFile("scripts/fixture-provider.ts", "utf8"));
   // send-setup: the send-to-paseo stand-in Setup's Install puts in (FOLLOW_UP_SEND_TO_PASEO_SOURCE below).
+  if (only.includes("gitlab") || only.includes("prs-gitlab")) GL_FIXTURE_FILE = join(root, "glab-fixture.json");
   if (only.includes("gitlab")) await fs.writeFile(join(root, "glab-fixture.json"), JSON.stringify(glFixture()));
   if (only.includes("prs-gitlab")) { GL_IMAGE_FILE = join(root, "gl-delivery-log.png"); GL_LOG = join(root, "glab.log"); await fs.writeFile(join(root, "glab-fixture.json"), JSON.stringify(prsGlFixture())); }
   const sendStub = join(root, "send-to-paseo-stub");

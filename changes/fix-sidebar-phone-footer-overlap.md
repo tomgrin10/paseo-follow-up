@@ -1,0 +1,1 @@
+- On a phone, the sidebar's list no longer runs under Paseo's bottom bar: its last rows end above it again.

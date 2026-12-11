@@ -1,1 +1,0 @@
-- Fixed: the Pull requests page and PR stats now show people's GitHub and GitLab pictures instead of initials only. Initials stay while a picture loads and whenever one can't load.

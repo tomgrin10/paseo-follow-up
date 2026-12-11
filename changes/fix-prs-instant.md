@@ -1,1 +1,0 @@
-- The Pull requests page opens on its last list at once, even right after Follow-up restarts, and refreshes in place. It stays up to date in the background while the page is on, and reads faster when you have more than one GitHub account.

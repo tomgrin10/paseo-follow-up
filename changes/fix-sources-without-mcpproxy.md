@@ -1,1 +1,0 @@
-- Fixed: Compass and the morning brief no longer need mcpproxy. Follow-up uses the MCP servers your Claude Code already has, claude.ai connectors included, and reads one only after you turn it on.

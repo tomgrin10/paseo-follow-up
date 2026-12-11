@@ -1,1 +1,0 @@
-- Fixed a rare error when Follow-up saved the same settings or onboarding state twice at once.
