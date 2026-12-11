@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
-import { HYSTERESIS, layoutFor, placeCards } from "../shared/workspace-layout";
+import { layoutFor, placeCards } from "../shared/workspace-layout";
 import { rowOpens, rowOpenSteps } from "../shared/display";
 
 /**
@@ -31,12 +31,10 @@ test("free cards go to the shorter column; pinned ones stay; in three columns th
   assert.equal(three.spec, 2, "column 2 (200) is shorter than 1 (300); never column 0");
 });
 
-test("a card stays in its column unless the move gains more than the hysteresis", () => {
+test("a card stays in its column however far the heights move (invariant 415)", () => {
   const cards = [{ key: "a", column: 0 }, { key: "b", column: 1 }, { key: "log" }];
-  const near = placeCards(cards, 2, { a: 100, b: 100 + HYSTERESIS, log: 50 }, { log: 1 });
-  assert.equal(near.log, 1, "within the hysteresis it keeps its column");
-  const far = placeCards(cards, 2, { a: 100, b: 100 + HYSTERESIS + 1, log: 50 }, { log: 1 });
-  assert.equal(far.log, 0);
+  assert.equal(placeCards(cards, 2, { a: 100, b: 900, log: 50 }, { log: 1 }).log, 1, "kept beside the taller column");
+  assert.equal(placeCards(cards, 2, { a: 100, b: 900, log: 50 }).log, 0, "a new card still takes the shorter one");
 });
 
 test("a row opens its workspace view by default, the chat on chat, and Cmd/Ctrl flips it", () => {
@@ -82,11 +80,11 @@ test("the Assistant pane's ask echo shows until the turn has it, capped rows inc
   assert.equal(echoed({ rows: [], empty: true }, "assign reviewers"), false);
 });
 
-test("while anything waits on the developer, Needs you takes the left (wide) column and the agent card moves over", async () => {
+test("Needs you sits on top of the left (wide) column, the agent card under it; neither moves when something waits", async () => {
   const panel = await src("client/panel.tsx");
-  assert.match(panel, /const agentCol = waiting \? 1 : 0;/);
+  assert.doesNotMatch(panel, /agentCol/, "no column that depends on waiting (invariant 415)");
   // A card a question points at stays right under Needs you, in its column (client/shown-cards.tsx).
-  assert.match(panel, /\.\.\.\(waiting \? \[\{ key: "needs", node: needs, column: 0 \}, \{ key: "pointed", node: pointedCards, column: 0 \}\] : \[\]\)/);
+  assert.match(panel, /\{ key: "needs", node: needs, column: 0 \}, \{ key: "pointed", node: pointedCards, column: 0 \}/);
   assert.match(panel, /col === 0 \? AGENT_SHARE/, "the left column is the wide one");
 });
 

@@ -489,7 +489,7 @@ The Chat section's body (`StepsBody`, `client/agent-card.tsx`; invariant 172 `a-
   only after 300 ms. A finished read with no saved transcript says "No saved chat for this agent." (`turnPhase`
   `none`, `a-read-with-nothing-saved-says-so`), as the peek and the Assistant's pane do; it never spins.
 - **Kept per agent.** `useTurn` (`client/turn-view.tsx`) keeps the last read per agent for the app session (the newest
-  24, `TURN_CACHE`): a fold, an unfold, a remount (the agent card moves column when Needs you appears or goes) or a
+  24, `TURN_CACHE`): a fold, an unfold, a remount (switching rows on Home, reopening the tab) or a
   switch back paints it at once and refreshes it in place. Folded, it reads nothing. A refresh that fails keeps the
   rows, and the header's caption says "couldn't refresh".
 - **Pinned to the newest step.** It opens at the end and stays there as steps arrive; scrolled up, it stays put and a
