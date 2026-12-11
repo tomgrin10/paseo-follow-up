@@ -5,7 +5,7 @@ import { settled, type State, type Workspace } from "../shared/model";
 import { autoSendsByDefault, followsByDefault, turnAutoSendOn } from "../shared/settings";
 import { developerWords, messageSender } from "../shared/message-sender";
 import { interruptionHold } from "../shared/status";
-import { backgroundCount, isLive } from "../shared/agent-load";
+import { backgroundCount, isLive, waitingCount } from "../shared/agent-load";
 import { PR_URLS_IN_TEXT, prKeyOf, refOf } from "../shared/forge";
 
 export type History = { candidates: string[]; goal: string | null; complete: boolean; error: string | null };
@@ -71,7 +71,7 @@ export function markMainWork(state: State, agentId: string, now = Date.now()): b
 }
 
 /** What a claim needs to know about the current main, from the agent list (metadata; never loads an agent). Null: gone. */
-export type MainAgentInfo = { status: string; activeTurn?: unknown; pendingPermissions?: unknown[] | null; archivedAt?: string | null; backgroundWork?: { count?: unknown } | null } | null;
+export type MainAgentInfo = { status: string; activeTurn?: unknown; pendingPermissions?: unknown[] | null; archivedAt?: string | null; backgroundWork?: { count?: unknown } | null; waitingOn?: unknown } | null;
 
 /**
  * Rules 1-4 of a main-agent claim. Who may claim (the workspace's root agents) is checked by the caller. A claim the
@@ -83,7 +83,7 @@ export function checkMainClaim(w: Workspace, target: string, requested: "develop
   const blockers: string[] = [];
   if (target === w.mainAgentId) return { blockers: ["Already the main agent."], rule: null };
   if (!(w.contributorAgentIds ?? []).includes(target)) return { blockers: ["Not one of this workspace's root agents."], rule: null };
-  if (main && !main.archivedAt && (isLive(main) || !!main.activeTurn || !!main.pendingPermissions?.length)) blockers.push(backgroundCount(main) > 0 && !main.activeTurn ? "The main agent has background work running. Try again after it finishes." : "The main agent is mid-turn. Try again after its turn ends.");
+  if (main && !main.archivedAt && (isLive(main) || !!main.activeTurn || !!main.pendingPermissions?.length)) blockers.push(main.activeTurn || ["running", "initializing"].includes(main.status) ? "The main agent is mid-turn. Try again after its turn ends." : backgroundCount(main) > 0 ? "The main agent has background work running. Try again after it finishes." : waitingCount(main) > 0 ? "The main agent is still waiting on work it started. Try again after it finishes." : "The main agent is mid-turn. Try again after its turn ends.");
   if (requested === "developer") return { blockers, rule: blockers.length ? null : "asked by the developer" };
   if (inMainCooldown(w, now)) blockers.push("The main agent changed less than 30 minutes ago. Ask the developer if it should change again.");
   if (w.mainHistory?.some(c => c.from === target && now - Date.parse(c.at) < MAIN_RECLAIM_MS)) blockers.push("This agent lost the main role less than 2 hours ago and can't take it back on its own. Ask the developer.");

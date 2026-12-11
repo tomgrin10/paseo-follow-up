@@ -67,6 +67,8 @@ one-group filter, keyboard walk, Display's filters, search, phones), but its num
   plain finish doesn't flag (F7's settle sees "running"), its row sits in Working with `backgroundWork`, and
   `liveFlag` hides an older "finished" until the work ends (shown again after, not erased). Invariant
   `background-work-is-running` in `rowViolations`. On 0.15 the field is absent and nothing changes.
+  Paseo 0.21 also counts the agents an agent awaits (`waitingOn`, shown as Waiting); the directory folds that into
+  the same count (`waitingCount`, invariant 416).
 - **An archived row reopens on live activity** (invariant 111, `shared/reopen.ts`). Archiving an agent or its
   workspace sets the row's `goneAt`, which hides it and every later flag. Paseo unarchives an agent when it is prompted
   and sends no event, so the agent's own activity reopens the row (the `reopen` event, whatever the archive's age; a

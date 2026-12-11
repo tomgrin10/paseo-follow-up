@@ -11,6 +11,7 @@ import type { HomeExtras } from "./home-view";
 import { z } from "zod";
 import { recallLastKnown, registerLastKnown } from "./last-known";
 import { countedAlerts } from "../shared/source-setup";
+import { workspaceBusy } from "../shared/agent-load";
 
 /** What a kept Paseo row must have to draw; the rest is the row as it was kept (shared/home.ts PaseoWorkspaceLite). */
 const keptLite = z.array(z.object({ id: z.string(), name: z.string() }).passthrough());
@@ -24,7 +25,7 @@ const lite = (w: Descriptor): PaseoWorkspaceLite => {
   return { id: w.id, name: w.title || w.name || "Workspace", project: w.projectCustomName || w.projectDisplayName || null, activityAt: w.activityAt ?? null,
     branch: w.gitRuntime?.currentBranch ?? null, pr: pr?.title ? { number: pr.number ?? null, title: pr.title } : null,
     archive: { kind: w.workspaceKind ?? null, ownedWorktree: w.gitRuntime?.isPaseoOwnedWorktree ?? null, dirty: w.gitRuntime?.isDirty ?? null, diff: w.diffStat ?? null,
-      ahead: w.gitRuntime?.aheadOfOrigin ?? null, running: w.status === "running" },
+      ahead: w.gitRuntime?.aheadOfOrigin ?? null, running: workspaceBusy(w.status) },
     // Absent on a host without pins, so the lists draw no Pinned section there (shared/home-arrange.ts).
     ...("pinnedAt" in w ? { pinnedAt: w.pinnedAt ?? null } : {}), labels: w.labels ?? [], background: !!w.background };
 };
