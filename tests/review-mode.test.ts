@@ -78,7 +78,7 @@ test("a-no-review-repo-never-asks-for-review-or-merge: every consumer reads agen
     (await readFile(file, "utf8")).split("\n").forEach((line, i) => {
       if (!/\.agentMerges\b/.test(line)) return;
       // register_pr's own write path stores the answer; it decides nothing.
-      if (file === "index.server.ts" && /existing\.agentMerges/.test(line) && /registerPrRpc|altered|existing\.agentMerges = agentMerges/.test(line)) return;
+      if ((file === "index.server.ts" || file === join("server", "register-pr.ts")) && /existing\.agentMerges/.test(line) && /registerPrRpc|altered|existing\.agentMerges = agentMerges/.test(line)) return;
       offenders.push(`${file}:${i + 1}`);
     });
   }

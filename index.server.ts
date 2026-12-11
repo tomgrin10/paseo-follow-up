@@ -57,6 +57,7 @@ import { browserRepositories, browserWorkspaces, prClaims, prOwner } from "./ser
 import { bundleCounts, exportBundle, importLinks, importWorkspace, markMoved, parseBundle } from "./shared/workspace-transfer";
 import { type Workspace } from "./shared/model";
 import { createdItems } from "./server/created-items";
+import { registerPr } from "./server/register-pr";
 import { isWorkspaceRoot } from "./server/workspace-agent";
 import { BackgroundAgents, backgroundAgentsFile } from "./server/background-agents";
 import { mayEnroll, recordedRecoveryAgent } from "./server/tasks";
@@ -1174,27 +1175,14 @@ export default function contribute(server: PluginServerContext) {
     if (!repo || !number) throw new Error("Give the PR's url, or its repo and number.");
     await requireReady();
     const workspaceId = await callerWorkspaceId(agentId, paseo);
+    let registered = prKeyOf(repo, number);
     const result = await store.mutate(state => {
       const w = agentWorkspace(state, agentId, "write", workspaceId, "pr");
-      const key = prKeyOf(repo, number);
-      const excluded = w.excludedStacks.find(s => s.name === stack || s.prs.some(p => p.key === key));
-      if (excluded) throw new Error(`This PR or stack was excluded from workspace scope: ${excluded.reason}. Read workspace_status and preserve the exclusion.`);
-      const existing = w.prs.find(p => p.key === key);
-      const parent = parentNumber === undefined ? existing?.parent ?? null : parentNumber === null ? null : prKeyOf(repo, parentNumber);
-      if (parent === key) throw new Error("A PR cannot be its own parent.");
-      if (parent && !w.prs.some(p => p.key === parent)) throw new Error("Register the parent PR first.");
-      let ancestor = parent;
-      const seen = new Set([key]);
-      while (ancestor) {
-        if (seen.has(ancestor)) throw new Error("PR parent relationships cannot form a cycle.");
-        seen.add(ancestor); ancestor = w.prs.find(p => p.key === ancestor)?.parent ?? null;
-      }
-      const altered = !existing || existing.stack !== stack || existing.parent !== parent || disposition !== undefined && existing.disposition !== disposition || agentMerges !== undefined && existing.agentMerges !== agentMerges;
-      if (existing) { existing.registeredAgentId = agentId; existing.discoveredFromSubmission = false; existing.stack = stack; existing.parent = parent; if (disposition !== undefined) existing.disposition = disposition; if (agentMerges !== undefined) existing.agentMerges = agentMerges; }
-      else w.prs.push({ registeredAgentId: agentId, key, repo, number, stack, parent, disposition: disposition ?? null, snapshot: null, error: null, ...(agentMerges !== undefined ? { agentMerges } : {}) });
+      const { altered, key } = registerPr(w, agentId, { repo, number, stack, parentNumber, disposition, agentMerges });
+      registered = key;
       if (altered) changed(w); return w;
     });
-    void engine.nudge(result.id); return { ...result, registered: prKeyOf(repo, number) };
+    void engine.nudge(result.id); return { ...result, registered };
   });
   handle(rpc.excludeStackRpc, async ({ agentId, stack, reason, obligationIds }, { paseo }) => {
     await requireReady();

@@ -32,6 +32,9 @@
     and never plain PR mentions or links in chat.
   - Receipts are constrained by the GitHub repository identity of the workspace's project.
   - Explicit registrations, exclusions (`server/exclusions.ts`) and existing owners are preserved.
+  - One PR whatever the case of its repo's name (invariant 418): a receipt keeps the link's case, every "already
+    tracked" check compares keys without case (`samePrKey`), `register_pr` (`server/register-pr.ts`) updates the PR it
+    finds that way, and a PR saved twice before is folded into one (`foldCaseCopies`).
   - Tests cover secondary worktrees and an unavailable recorded owner.
 
 ## Root agents, subagents and roles

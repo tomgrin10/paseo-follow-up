@@ -1,0 +1,1 @@
+- A pull request an agent opens and then registers no longer shows twice in its workspace when the repository's name has capital letters.
