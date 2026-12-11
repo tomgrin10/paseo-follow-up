@@ -12497,6 +12497,19 @@ async function deployCheckShots({ shoot: shootAny, call }) {
  */
 /** `reviewers` (prs-reviewers, invariant 395): two more PRs with no reviewers, one on a repository nobody was asked on. */
 const PRS_FIXTURE = { empty: false, reviewers: false };
+/** The fake glab's fixture file when a GitLab flow (gitlab, prs-gitlab) shares the run, so the empty page can empty it too. */
+let GL_FIXTURE_FILE = null;
+/**
+ * The empty Pull requests page: GitHub's search answers nothing, and when a GitLab flow shares the run (`--only
+ * prs,prs-gitlab`) every merge request list in the fake glab's fixture answers nothing too, or the page lists those MRs
+ * and never draws its empty state. Returns the undo, which puts the full lists back.
+ */
+async function emptyPrsFixture() {
+  PRS_FIXTURE.empty = true;
+  const file = GL_FIXTURE_FILE; const before = file ? await fs.readFile(file, "utf8") : null;
+  if (file) await fs.writeFile(file, JSON.stringify(Object.fromEntries(Object.entries(JSON.parse(before)).map(([k, v]) => [k, /^\S+ merge_requests\?/.test(k) ? [] : v]))));
+  return async () => { PRS_FIXTURE.empty = false; if (file) await fs.writeFile(file, before); };
+}
 /** prs only: the PRs left unread (the rest are marked read before the shots), so each section mixes read and unread rows. */
 // Never a PR a shot opens (opening marks it read, so a later theme's list would draw a dot fewer): #2201 is the threads shot's.
 const PRS_UNREAD = [318, 2222, 334, 2198, 330];
@@ -13130,13 +13143,13 @@ async function prsShots({ shoot, call }) {
   }
   for (const size of ["desktop", "phone"]) if (dots[`prs-list-${size}-light`] !== dots[`prs-list-${size}-dark`]) results.push({ shot: `prs-list-${size}`, error: `light draws ${dots[`prs-list-${size}-light`]} dots, dark ${dots[`prs-list-${size}-dark`]}` });
   // The empty page last: the search answers nothing from here on.
-  PRS_FIXTURE.empty = true;
+  const unempty = await emptyPrsFixture();
   await call("follow.pr-inbox", { fresh: true });
   for (const theme of ["light", "dark"]) for (const [size, vp] of [["desktop", DESKTOP], ["phone", PHONE]]) {
     await shoot(`prs-empty-${size}-${theme}`, vp, theme, async page => { await open(page, vp, {}, /Nothing to review, merge or answer/); await check(page, `prs-empty-${size}-${theme}`); });
   }
   // Back to the full list, so a flow after this one in the same run (prs-markdown, prs-keys) reads the PRs.
-  PRS_FIXTURE.empty = false;
+  await unempty();
   await call("follow.pr-inbox", { fresh: true });
   await fs.writeFile(join(out, "prs.json"), JSON.stringify(results, null, 2));
   const bad = results.filter(r => r.overflow || r.error);
@@ -16414,6 +16427,7 @@ try {
   await fs.writeFile(join(fixture, "paseo-plugin.json"), JSON.stringify({ id: "followup-fixture", requirements: { paseo: ">=0.11.0" } }));
   await fs.writeFile(join(fixture, "index.server.ts"), await fs.readFile("scripts/fixture-provider.ts", "utf8"));
   // send-setup: the send-to-paseo stand-in Setup's Install puts in (FOLLOW_UP_SEND_TO_PASEO_SOURCE below).
+  if (only.includes("gitlab") || only.includes("prs-gitlab")) GL_FIXTURE_FILE = join(root, "glab-fixture.json");
   if (only.includes("gitlab")) await fs.writeFile(join(root, "glab-fixture.json"), JSON.stringify(glFixture()));
   if (only.includes("prs-gitlab")) { GL_IMAGE_FILE = join(root, "gl-delivery-log.png"); GL_LOG = join(root, "glab.log"); await fs.writeFile(join(root, "glab-fixture.json"), JSON.stringify(prsGlFixture())); }
   const sendStub = join(root, "send-to-paseo-stub");
