@@ -1,0 +1,1 @@
+- In PR stats, each column's name now sits over its own bar and number, so it's clear which bar belongs to which column. In a narrow window the table becomes a list sorted by one column.
