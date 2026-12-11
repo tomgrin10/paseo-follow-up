@@ -166,8 +166,9 @@ tracked like any PR:
 - Agents in a GitLab project are told glab's commands (`glab mr create`, `glab mr update`) instead of gh's,
   `wait_for_checks` waits for the pipeline, and `register_pr` takes the merge request's URL.
 
-Not on GitLab yet: Graphite, merge queues, deploy checks, PR statistics and reviewer suggestions (type the username);
-each says so where its control would be. Send to Paseo shows workspaces on GitHub and Graphite pages only.
+Add reviewers offers your saved reviewers and the people last asked on that project, as on GitHub, but the picker
+can't list a project's members yet (type the username). Not on GitLab yet: marking ready or draft, Graphite, merge queues, deploy checks and PR
+statistics; each says so where its control would be. Send to Paseo shows workspaces on GitHub and Graphite pages only.
 
 To set it up, install [glab](https://gitlab.com/gitlab-org/cli) (1.132 or later is recommended) and sign it in for
 your GitLab host as the user Paseo runs as:
