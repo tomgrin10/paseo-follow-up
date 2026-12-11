@@ -3,7 +3,7 @@ import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import type { PluginClientContext } from "@getpaseo/plugin/client";
 import { buildHome, type HomeCounts, type HomeModel, type PaseoWorkspaceLite } from "../shared/home";
 import { arrangeHome, arrangedCounts, type ActiveWindow, type ArrangedHome, type HomeView, type Surface } from "../shared/home-arrange";
-import { focusOn, unfocused } from "../shared/focus";
+import { filterOn, unfiltered } from "../shared/filters";
 import type { ArchiveFacts } from "../shared/row-menu";
 import type { InboxStore } from "./inbox-store";
 import type { LiveStore } from "./live";
@@ -145,11 +145,11 @@ export function useArranged(sources: HomeSources, model: HomeModel, surface: Sur
   // Shared like the model (one-home-model-per-change): every consumer of one surface arranges the same model once.
   const deps = [model, view, paseo, c, within, within === "any" ? 0 : now];
   const shared = useMemo(() => arrangementFor(within)(deps, () => { const facts = (id: string) => paseo.get(id); return { facts, arranged: arrangeHome(model, view, facts, { within, now: Date.now() }) }; }), deps);
-  // A peek (the focus line's "N need you elsewhere") shows everything on one screen while the focus stays on: that
-  // screen arranges its own unfocused copy (its Active window kept), so the shared arrangement, the badge and the other
-  // surfaces keep the focus.
-  const peeked = useMemo(() => peek && focusOn(view) ? arrangeHome(model, unfocused(view), shared.facts, { within, now: Date.now() }) : null, [peek, view, model, shared, within]);
-  // `view` stays the saved one, so the line still names the focus while peeking.
+  // A peek (the filter line's "N need you elsewhere") shows everything on one screen while the filters stay on: that
+  // screen arranges its own unfiltered copy (its Active window kept), so the shared arrangement, the badge and the other
+  // surfaces keep the filters.
+  const peeked = useMemo(() => peek && filterOn(view) ? arrangeHome(model, unfiltered(view), shared.facts, { within, now: Date.now() }) : null, [peek, view, model, shared, within]);
+  // `view` stays the saved one, so the line still names the filters while peeking.
   return { arranged: peeked ?? shared.arranged, view, facts: shared.facts, within };
 }
 

@@ -87,7 +87,7 @@ Paseo app (web, desktop, phone)          Paseo daemon (host)                    
 | Batches, repairs, tasks, questions, spec, Done, status invariants | `server/engine.ts`, `shared/status.ts`, `shared/send-decision.ts`, `shared/task-rows.ts`, `shared/send-words.ts`, `shared/task-status.ts`, `shared/status-invariants.ts`, `shared/spin.ts`, `server/status-check.ts`, `server/tasks.ts`, `server/obligations.ts`, `server/batch-archive.ts`, `server/questions.ts`, `server/spec.ts`, `server/delivery.ts`, `server/message-queue.ts`, `shared/queue.ts`, `server/session-guard.ts`, `shared/follow-up.ts`, `shared/model.ts`, `shared/questions.ts`, `shared/put-in-chat.ts`, `shared/spec.ts`, `shared/task-trigger.ts`, `server/scheduled-tasks.ts`, `shared/task-due.ts`, `shared/task-view.ts`, `shared/task-dup.ts`, `shared/communication.ts`, `shared/activity.ts` | [workspaces](docs/workspaces.md) |
 | What each agent is working on now (the agent line on the panel and Home rows; sync_workspace `milestone`, `workspace_now`); what a PR's checks are doing (`checksState`) | `shared/now.ts`, `shared/pr-status.ts`, `client/now-lines.tsx` | [workspaces](docs/workspaces.md#what-each-agent-is-working-on) |
 | Agent peek: an agent's current turn on hover (panel lines, Home rows) or a phone sheet; `TurnView` rows, "timeline already on screen" | `shared/turn.ts`, `shared/peek.ts`, `client/turn-view.tsx`, `client/on-screen.tsx`, `server/transcript.ts` | [client](docs/client.md#agent-peek) |
-| Needs-you inbox, brief, Home | `server/inbox.ts`, `server/replied-open.ts`, `server/brief-timeline.ts`, `server/inbox-classifier.ts`, `shared/message-sender.ts`, `server/inbox-directory.ts`, `server/turn-timeline.ts`, `shared/inbox.ts`, `shared/brief.ts`, `shared/headline.ts`, `shared/optimistic-answers.ts`, `shared/optimistic-removals.ts`, `client/pending-removals.ts`, `shared/home.ts`, `shared/home-arrange.ts`, `shared/sending.ts`, `shared/needs-block.ts`, `shared/needs-group.ts`, `shared/search.ts`, `shared/match.mjs`, `shared/layout-swap.mjs`, `shared/sort.ts`, `shared/attention.ts`, `shared/pr-tone.ts`, `client/note-link.tsx`, `server/dismiss.ts`, `client/dismiss.tsx`, `shared/catch-up.ts`, `client/catch-up.tsx`, `client/more-context.tsx`, `client/question-context.tsx`, `shared/question-draft.ts`, `client/question-draft.ts`, `shared/dictation.ts`, `client/dictation.tsx`, `server/context-requests.ts`, `shared/your-questions.ts`, `client/chat-seen.tsx`, `shared/row-chips.ts`, `client/row-chips.tsx`, `client/send-control.tsx`, `shared/alerts.ts`, `server/alerts.ts`, `client/alert-rows.tsx`, `server/call-plugin/index.ts` (vendored from paseo-plugin-kit), `shared/read.ts`, `shared/focus.ts` | [needs-you](docs/needs-you.md) |
+| Needs-you inbox, brief, Home | `server/inbox.ts`, `server/replied-open.ts`, `server/brief-timeline.ts`, `server/inbox-classifier.ts`, `shared/message-sender.ts`, `server/inbox-directory.ts`, `server/turn-timeline.ts`, `shared/inbox.ts`, `shared/brief.ts`, `shared/headline.ts`, `shared/optimistic-answers.ts`, `shared/optimistic-removals.ts`, `client/pending-removals.ts`, `shared/home.ts`, `shared/home-arrange.ts`, `shared/sending.ts`, `shared/needs-block.ts`, `shared/needs-group.ts`, `shared/search.ts`, `shared/match.mjs`, `shared/layout-swap.mjs`, `shared/sort.ts`, `shared/attention.ts`, `shared/pr-tone.ts`, `client/note-link.tsx`, `server/dismiss.ts`, `client/dismiss.tsx`, `shared/catch-up.ts`, `client/catch-up.tsx`, `client/more-context.tsx`, `client/question-context.tsx`, `shared/question-draft.ts`, `client/question-draft.ts`, `shared/dictation.ts`, `client/dictation.tsx`, `server/context-requests.ts`, `shared/your-questions.ts`, `client/chat-seen.tsx`, `shared/row-chips.ts`, `client/row-chips.tsx`, `client/send-control.tsx`, `shared/alerts.ts`, `server/alerts.ts`, `client/alert-rows.tsx`, `server/call-plugin/index.ts` (vendored from paseo-plugin-kit), `shared/read.ts`, `shared/filters.ts` | [needs-you](docs/needs-you.md) |
 | Summary (internal id `about`), Rename title with AI | `server/about.ts`, `server/transcript.ts`, `shared/about.ts`, `server/rename.ts`, `shared/rename.ts` | [ai-roles](docs/ai-roles.md) |
 | Dispatch (New before 2.4): start work from an issue, PR, link or words | `shared/dispatch.ts`, `shared/issue-workspace.ts`, `shared/linear-issues.ts`, `shared/new-view.ts`, `server/dispatch.ts`, `server/linear-issues.ts`, `client/new.tsx`, `client/dispatch-toast.ts`, `client/action-row.tsx`, `client/new-entry.tsx`, `client/sidebar-rows.tsx`, `shared/sidebar-rows.ts`, `shared/new-name.ts`, `shared/new-settings.ts`, `client/new-settings.tsx` | [dispatch](docs/dispatch.md) |
 | Morning brief: the whole Linear queue (sweep, snapshot, changes since you last read it), the brief's Since block, the queue screen, raised issues in Needs you | `shared/linear-queue.ts`, `server/linear-queue.ts`, `shared/brief-since.ts`, `client/brief-since.tsx` | [morning-brief](docs/morning-brief.md) |
@@ -4317,21 +4317,22 @@ These are product rules. Each has tests, and breaking one is a bug even when the
    `display_settings`/`set_display`. 2026-12-07, a teammate of the developer's wanted the button to open Follow-up beside
    the chat. Guarded by `tests/header-button.test.ts` and `tests/agent-parity.test.ts`.
 
-353. **Focus hides nothing silently** (`focus-hides-nothing-silently`). Focus (Display's Project and Labels filter,
-   `shared/focus.ts`) reaches every count: Home's list and the sidebar view, the strip and badges, Follow-up's sidebar
-   item badge, Catch up's count, deck and end, "Sign off & next" (Home, ⌘K, `/ok
-   next`), Done while you were away, and `inbox_list`/`catch_up_deck`. Every Needs-you row Display shows is either kept
-   or counted in `ArrangedHome.outsideFocus`, the "N need you elsewhere" on the focus line and the tools'
-   `outsideFocus`; no focused surface leads with a row the list hides (`focusedModel`). A peek (a tap on that count)
-   shows everything on one screen and changes nothing saved: the badge and the phone keep the focus. 2026-12-06, the
-   developer asked to hide everything outside the project being worked on; the filter already hid rows but Catch up
-   and "& next" still dealt every project, and nothing said what waited outside. Guarded by
-   `tests/focus-mode.test.ts` and `INVARIANTS`.
-354. **The focus test is one function** (`focus-is-one-test`). `focusKeeps(view, { project, labels })` is the only rule
-   for what is inside the focus. `arrangeHome`, the worker's `catch_up_deck`, `inbox_list` and the
+353. **A filter hides nothing silently** (`filter-hides-nothing-silently`). Display's filters (Project, Host,
+   Labels; `shared/filters.ts`) reach every count: Home's list and the sidebar view, the strip and badges, Follow-up's
+   sidebar item badge, Catch up's count, deck and end, "Sign off & next" (Home, ⌘K, `/ok next`), Done while you were
+   away, and `inbox_list`/`catch_up_deck`. Every Needs-you row Display shows is either kept or counted in
+   `ArrangedHome.outsideFilter`, the "N need you elsewhere" on the filter line and the tools' `outsideFilter`; no
+   filtered surface leads with a row the list hides (`filteredModel`). A peek (a tap on that count) shows everything
+   on one screen and changes nothing saved: the badge and the phone keep the filters. 2026-12-06, the developer asked
+   to hide everything outside the project being worked on; the filter already hid rows but Catch up and "& next" still
+   dealt every project, and nothing said what waited outside. 2026-12-11, the developer: a "focus mode" that only means
+   a project filter should just be a project filter; the filters keep their plain names everywhere. Guarded by
+   `tests/display-filters.test.ts` and `INVARIANTS`.
+354. **The filter test is one function** (`filter-is-one-test`). `filterKeeps(view, { project, labels, hostName })` is
+   the only rule for what the filters keep. `arrangeHome`, the worker's `catch_up_deck`, `inbox_list` and the
    Assistant's digest read it, and a path that sends the developer a notification calls it with the row's workspace and
    the saved `home_view`, sending only on true: what pings is what the list keeps, with no notification setting to keep
-   in sync. Guarded by `tests/focus-mode.test.ts` and `INVARIANTS`.
+   in sync. Guarded by `tests/display-filters.test.ts` and `INVARIANTS`.
 
 355. **You can always find where you are** (`the-current-row-is-always-drawn`, `the-current-row-is-always-findable`,
    `never-yank-a-list-being-scrolled`). In every list Home's list feeds (Home and the sidebar view), the current row
@@ -4887,6 +4888,18 @@ These are product rules. Each has tests, and breaking one is a bug even when the
    older app it is only blank room at the scroll's end. Guarded by
    `tests/sidebar-ends-above-footer.test.ts` and `scripts/screenshots.mjs --only sidebar-overlap` (a short window for a
    moment, then the real one, at 390×844 and in the 960 panel; the last row's bottom against Paseo's footer).
+414. **A host filter narrows every list** (`a-host-filter-narrows-every-list`). With two hosts or more, Display has a
+   Host filter beside Project and Labels (invariant 353), saved as `home_view.hosts` by each host's label in the app
+   and written by `set_display` too (agent parity). `filterKeeps` stays the one test (invariant 354): it reads every
+   row's `hostName`, which the merged sources set on each host's rows, the main host's included (`client/fleet.ts`), so
+   Home, the sidebar view, the badges and Catch up follow it and "N need you elsewhere" counts the other hosts' asks.
+   A surface that doesn't know the host (one host drawn, a host's own tools) isn't narrowed by it (unknown keeps,
+   invariant 7); with one host there is no Host row. The Display menu holds its rows in three plain sections,
+   `DISPLAY_SECTIONS` ("Which workspaces": Project, Host, Labels, Active, Background; "Arrange": Group by, Sort by;
+   "Each row": Title, Details), with values that say what they do (All or the picks, Background Hidden or Shown,
+   Details naming what is on, `detailsValue`). 2026-12-11, the developer, once every configured host was drawn: "do a
+   host filter ... so I can see workspaces for a specific host", and the menu's flat list of seven rows wasn't clear.
+   Guarded by `tests/host-filter.test.ts`.
 416. **Waiting is working** (`waiting-is-working`). An agent whose turn ended but that still waits on work it started
    is at work, wherever Follow-up asks whether it is busy. Paseo 0.21 shows it Waiting: its lifecycle status stays
    "idle", it carries `waitingOn` (its background work plus the agents it awaits a finish from), and its workspace's

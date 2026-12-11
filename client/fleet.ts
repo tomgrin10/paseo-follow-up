@@ -86,7 +86,9 @@ export function createFleetSources(lead: FleetCopy, given: readonly FleetCopy[],
   const labeled = () => labeledHosts(hosts, new Map(copies.map(c => [c.hostId, c.sources.live.all().length])));
   const dress = (hostId: string, w: PaseoWorkspaceLite, labels = labeled()): HostedLite => {
     const label = labels.has(hostId) ? labelOf.get(hostId) : undefined;
-    const out: HostedLite = label ? { ...w, host: label } : w;
+    // Every row names its host for Display's Host filter (invariant 414); only the others show it (invariant 364).
+    const name = labelOf.get(hostId);
+    const out: HostedLite = { ...w, ...(label ? { host: label } : {}), ...(name ? { hostName: name } : {}) };
     return online(hostId) ? out : { ...out, offline: true };
   };
 

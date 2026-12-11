@@ -70,7 +70,7 @@ export function useRowMenu(host: RowMenuHost) {
       const workspaceLater = wsOnly ? { snoozedUntil: wsSnooze ? wakeLabel({ until: wsSnooze.until, at: wsSnooze.at }, Date.now()) || null : null } : null;
       const listed = s.workspaceId ? paseo.get(s.workspaceId) : undefined;
       return rowMenu({ t: textNow(), summaries: displayValues()?.enable_summaries !== false, s, workspaceLater, flagged: !!row?.needs, snoozedUntil: row?.needs && row.snooze ? wakeLabel(row.snooze, Date.now()) || null : null, w, needs, branch: listed?.branch ?? null, canAsk: !!prefillAsk && overseerOn,
-        archive: deps().archiveWorkspace ? listed?.archive ?? null : null, settings: !!deps().host.openSettings, focus: deps().host.sources.extras.view(), ...(deps().setPinned && listed && "pinnedAt" in listed ? { pinnedAt: listed.pinnedAt ?? null } : {}) });
+        archive: deps().archiveWorkspace ? listed?.archive ?? null : null, settings: !!deps().host.openSettings, filters: deps().host.sources.extras.view(), ...(deps().setPinned && listed && "pinnedAt" in listed ? { pinnedAt: listed.pinnedAt ?? null } : {}) });
     };
     const pick = (s: Workstream, item: RowMenuItem): Promise<boolean> => {
       const { host: { sources: { inbox, live }, openFull, openQuestion, prefillAsk }, send, control, about, setFollow, cache, archiveWorkspace } = deps();
@@ -113,7 +113,7 @@ export function useRowMenu(host: RowMenuHost) {
         case "important": return runAction({ label: "Mark important", run: async () => { await control({ workspaceId, important: true }); after(); }, success: `${s.title} is important`, failure: `Couldn't mark ${s.title} important` }, `important:${workspaceId}`);
         case "not_important": return runAction({ label: "Not important", run: async () => { await control({ workspaceId, important: false }); after(); }, success: `${s.title} is no longer important`, failure: `Couldn't change ${s.title}` }, `important:${workspaceId}`);
         case "pin": return runAction({ label: "Pin to top", run: async () => { await deps().setPinned!(workspaceId, true); }, success: `Pinned ${s.title}`, failure: `Couldn't pin ${s.title}` }, `pin:${workspaceId}`);
-        case "focus": return runAction({ label: "Focus", run: async () => { deps().host.sources.extras.setView({ projects: [arg], labels: [] }); }, success: null });
+        case "only": return runAction({ label: "Show only", run: async () => { deps().host.sources.extras.setView({ projects: [arg] }); }, success: null });
         case "unpin": return runAction({ label: "Unpin", run: async () => { await deps().setPinned!(workspaceId, false); }, success: `Unpinned ${s.title}`, failure: `Couldn't unpin ${s.title}` }, `pin:${workspaceId}`);
         case "copy_name": return runAction({ label: "Copy workspace name", run: () => copyText(arg), success: "Workspace name copied", failure: "Couldn't copy here" });
         case "copy_id": return runAction({ label: "Copy workspace ID", run: () => copyText(arg), success: "Workspace ID copied", failure: "Couldn't copy here" });

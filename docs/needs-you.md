@@ -394,38 +394,47 @@ Queued with when it retries, Retrying, Failed with **Retry**, Not sent) and clea
   ([ai-roles.md](ai-roles.md)).
 - **Priority sort** reads `follow.priorities` ([ai-roles.md](ai-roles.md)).
 
-## Focus
+## Filters
 
-Focus is Display's Project and Labels filter, named and carried to every count (`shared/focus.ts`). It is saved in
-`home_view.projects` and `home_view.labels` (host-scoped, so the phone follows the desk), and there is no other focus
-setting: Display → Focus (Off, the projects, then the labels; picks combine), the row menu's "Focus on <project>"
-(`ROW_ACTIONS.focus`, hidden when that already is the focus) and `set_display` all write those two lists.
+Display's **Project**, **Host** and **Labels** are filters, each named and carried to every count
+(`shared/filters.ts`). They are saved in `home_view.projects`, `home_view.hosts` and `home_view.labels` (host-scoped,
+so the phone follows the desk), and nothing else filters: Display → Project, Host or Labels (All first, then each
+choice; picks combine), the row menu's "Show only <project>" (`ROW_ACTIONS.only`, hidden when that already is the
+filter) and `set_display` all write those lists.
 
-- **One test** (`focus-is-one-test`, invariant 354): `focusKeeps(view, { project, labels })`. `arrangeHome` keeps a row
-  by it, the server's `catch_up_deck`, `inbox_list` and `daily_brief` ask it, and Follow-up's own Needs-you
-  notifications, when they come, call it with the row's workspace and the saved `home_view` and send only when it
-  says yes. Outside the focus nothing pings; the row still enters Needs you and counts in "elsewhere", and End sends
-  nothing late.
-- **Nothing hidden silently** (`focus-hides-nothing-silently`, invariant 353): `ArrangedHome.outsideFocus` counts the
-  Needs-you lines the focus hid (Show background's rows aren't the focus's). Kept Needs you plus elsewhere is every
-  Needs-you row Display shows. The focus line above Home's and the sidebar view's lists (`FilterLine`, from
-  `narrowParts`) says "Focus: app · 2 need you elsewhere · End".
-- **What follows it:** the lists, pins (a pin outside the focus is hidden with its row), the status strip and badges,
-  Follow-up's sidebar item badge (`useHomeCounts`), Catch up's count, deck and its end ("Focus: app. 2 more need you
-  elsewhere, after the focus."), Needs you's and Working's counts (`focusedModel`), "Sign off & next" on Home and from
-  ⌘K or `/ok next` (`nextAfter`'s `keep`), and Done while you were away (`focusWorkspaces`). Unchanged: the pill,
+- **Host** (`a-host-filter-narrows-every-list`, invariant 414): with two hosts or more (the merged lists, invariant
+  356) Display shows a Host row listing them by their label in the app; with one host there is no Host row. A host is
+  saved by that label, like a project by its display name. The test reads every row's `hostName` (`client/fleet.ts`
+  sets it on each host's rows, the main host's too, while `host`, the label a row shows, stays the other hosts' only,
+  invariant 364). Where the host isn't known (one host drawn, or a host's own tools, which list only that host's
+  workspaces: `inbox_list`, `catch_up_deck`) the host part doesn't narrow (unknown keeps, invariant 7), so a host
+  filter saved while two hosts were drawn hides nothing with one.
+- **One test** (`filter-is-one-test`, invariant 354): `filterKeeps(view, { project, labels, hostName })`.
+  `arrangeHome` keeps a row by it, the server's `catch_up_deck`, `inbox_list` and `daily_brief` ask it, and
+  Follow-up's own Needs-you notifications, when they come, call it with the row's workspace and the saved `home_view`
+  and send only when it says yes. Outside the filters nothing pings; the row still enters Needs you and counts in
+  "elsewhere", and Clear sends nothing late.
+- **Nothing hidden silently** (`filter-hides-nothing-silently`, invariant 353): `ArrangedHome.outsideFilter` counts the
+  Needs-you lines the filters hid (Show background's rows aren't the filters'). Kept Needs you plus elsewhere is every
+  Needs-you row Display shows. The line above Home's and the sidebar view's lists (`FilterLine`, from `narrowParts`)
+  names each filter: "Project: app · Host: laptop · 2 need you elsewhere · Clear".
+- **What follows them:** the lists, pins (a pin outside the filters is hidden with its row), the status strip and
+  badges, Follow-up's sidebar item badge (`useHomeCounts`), Catch up's count, deck and its end ("Project: app. 2 more
+  need you elsewhere."), Needs you's and Working's counts (`filteredModel`), "Sign off & next" on Home and from ⌘K or
+  `/ok next` (`nextAfter`'s `keep`), and Done while you were away (`filteredWorkspaces`). Unchanged: the pill,
   Auto-send, the Morning brief's Since block and Compass, Paseo's own sidebar and notifications.
-- **Peek:** a tap on "N need you elsewhere" shows everything on that screen ("Showing everything · Back to focus"). It
-  is that screen's own state (`useArranged(…, peek)` arranges an unfocused copy); the saved focus, the badge, the phone
-  and every other surface keep the focus, so it needs no tool.
-- **Active shares the line:** Display → Active (per surface, invariant 294) is the line's second part ("Focus: app ·
-  Active in the last week · 3 hidden"). It never hides Needs you, so the line keeps one "elsewhere" count, the
-  focus's. With a focus on, the one action is End (the focus ends; Active stays, it is a preference like Sort); with
-  only Active on, the line reads as before Focus, with Show all. A peek keeps the surface's Active window ("Focus paused
-  · Active in the last week"). A later filter adds a part to `narrowParts` the same way.
-- **Agents:** `set_display` sets, changes and ends it; `display_settings` reads it; `inbox_list` and `catch_up_deck`
-  return `focus` and `outsideFocus` (rows outside carry `outsideFocus: true`). The Assistant still sees every
-  workspace; its digest opens with "Focus: app." and its prompt says to answer about others only when asked.
+- **Peek:** a tap on "N need you elsewhere" shows everything on that screen ("Showing everything · Filter again"). It
+  is that screen's own state (`useArranged(…, peek)` arranges an unfiltered copy); the saved filters, the badge, the
+  phone and every other surface keep them, so it needs no tool.
+- **Active shares the line:** Display → Active (per surface, invariant 294) follows the filters on the line
+  ("Project: app · Active in the last week · 3 hidden"). It never hides Needs you, so the line keeps one "elsewhere"
+  count, the filters'. With a filter on, the one action is Clear (the filters clear; Active stays, it is a preference
+  like Sort); with only Active on, the line is the quiet one with Show all. A peek keeps the surface's Active window
+  ("Filters paused · Active in the last week"). A later filter adds a part to `narrowParts` the same way.
+- **Agents:** `set_display` sets, changes and clears them; `display_settings` reads them; `inbox_list` and
+  `catch_up_deck` return `filter` (`hosts`, `projects`, `labels`, `name`) and `outsideFilter` (rows outside carry
+  `outsideFilter: true`). The Assistant still sees every workspace; its digest opens with "Display filter: Project:
+  app." and its prompt says to answer about others only when asked.
 
 ## Catch up
 

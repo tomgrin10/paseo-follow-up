@@ -3720,18 +3720,18 @@ async function shootAll({ shoot, seeded, plugin, home, cli, call }) {
     await shoot("parity-menu-dark", SIDEBAR, "dark", async page => {
       const view = await parityView(page);
       await view.getByRole("button", { name: /^Display: / }).first().click();
-      await page.getByRole("menuitem", { name: /^Show background/ }).first().waitFor();
+      await page.getByRole("menuitem", { name: /^Background/ }).first().waitFor();
     });
     await shoot("parity-grouping-menu-dark", SIDEBAR, "dark", async page => {
       const view = await parityView(page);
       await view.getByRole("button", { name: /^Display: / }).first().click();
-      await page.getByRole("menuitem", { name: /^Grouping/ }).first().click();
+      await page.getByRole("menuitem", { name: /^Group by/ }).first().click();
       await page.getByRole("menuitem", { name: /^Project/ }).first().waitFor();
     });
     await shoot("parity-grouping-project-dark", SIDEBAR, "dark", async page => {
       const view = await parityView(page);
       await view.getByRole("button", { name: /^Display: / }).first().click();
-      await page.getByRole("menuitem", { name: /^Grouping/ }).first().click();
+      await page.getByRole("menuitem", { name: /^Group by/ }).first().click();
       await page.getByRole("menuitem", { name: /^Project/ }).first().click();
       await view.getByRole("button", { name: /^Display: grouping Project/ }).first().waitFor({ timeout: 15000 });
     });
@@ -3747,9 +3747,9 @@ async function shootAll({ shoot, seeded, plugin, home, cli, call }) {
       log(`parity: Home shows Working ${await page.getByText("Working", { exact: true }).count()}, Running ${await page.getByText("Running", { exact: true }).count()}`);
     });
   }
-  // Focus mode (--focus-review; pins need Paseo 0.17+, HARNESS_PASEO=0.19): Focus off and on, the Display menu, the row
+  // Display filters (--filter-review; pins need Paseo 0.17+, HARNESS_PASEO=0.19): the Project filter off and on, the Display menu, the row
   // menu, a peek, Paseo's sidebar badge, Catch up's end and the phone, light and dark. Invented projects app and web.
-  if (argv.includes("--focus-review")) {
+  if (argv.includes("--filter-review")) {
     const caller = seeded.workspaces.find(w => w.key === "audit").agentId;
     const rest = async page => { await page.mouse.move(1100, 880); await page.waitForTimeout(300); };
     const setFocus = async projects => { await actPlanned(call, caller, "set_display", { values: { home_view: { projects, labels: [] } } }); };
@@ -3762,11 +3762,11 @@ async function shootAll({ shoot, seeded, plugin, home, cli, call }) {
     const trust = () => { try { localStorage.setItem("@paseo:plugin-execution-approval-bypass", "true"); } catch { /* none */ } };
     const fshoot = (name, vp, theme, drive, opts = {}) => shoot(name, vp, theme, drive, { init: trust, ...opts });
     for (const scheme of ["light", "dark"]) {
-      await fshoot(`focus-badge-off-${scheme}`, DESKTOP, scheme, async page => { await openHome(page); await page.getByText("Needs you", { exact: true }).first().waitFor({ timeout: 60000 }); await rest(page); return { x: 0, y: 0, width: 400, height: 420 }; }, { scale: 2 });
+      await fshoot(`filter-badge-off-${scheme}`, DESKTOP, scheme, async page => { await openHome(page); await page.getByText("Needs you", { exact: true }).first().waitFor({ timeout: 60000 }); await rest(page); return { x: 0, y: 0, width: 400, height: 420 }; }, { scale: 2 });
     }
     await setFocus(["app"]);
     for (const scheme of ["light", "dark"]) {
-      await fshoot(`focus-badge-on-${scheme}`, DESKTOP, scheme, async page => { await openHome(page); await page.getByTestId("follow-up-focus-line").first().waitFor({ timeout: 60000 }); await rest(page); return { x: 0, y: 0, width: 400, height: 420 }; }, { scale: 2 });
+      await fshoot(`filter-badge-on-${scheme}`, DESKTOP, scheme, async page => { await openHome(page); await page.getByTestId("follow-up-filter-line").first().waitFor({ timeout: 60000 }); await rest(page); return { x: 0, y: 0, width: 400, height: 420 }; }, { scale: 2 });
     }
     await setFocus([]);
     const focusView = async page => {
@@ -3779,95 +3779,95 @@ async function shootAll({ shoot, seeded, plugin, home, cli, call }) {
       await view.getByRole("button", { name: /^Billing retries/ }).first().waitFor({ timeout: 60000 });
       return view;
     };
-    await fshoot("focus-pin-setup-dark", DESKTOP, "dark", async page => {
+    await fshoot("filter-pin-setup-dark", DESKTOP, "dark", async page => {
       const view = await focusView(page);
       await pin(page, view, "Billing retries");
-      // A web pin that needs you: Focus on app must hide it from Pinned too.
+      // A web pin that needs you: Show only app must hide it from Pinned too.
       await pin(page, view, "Search filters");
     });
     for (const scheme of ["light", "dark"]) {
-      await fshoot(`focus-off-home-${scheme}`, DESKTOP, scheme, async page => { await focusView(page); await rest(page); });
-      await fshoot(`focus-menu-root-${scheme}`, DESKTOP, scheme, async page => {
+      await fshoot(`filter-off-home-${scheme}`, DESKTOP, scheme, async page => { await focusView(page); await rest(page); });
+      await fshoot(`filter-menu-root-${scheme}`, DESKTOP, scheme, async page => {
         await focusView(page);
         await (await homeButton(page)).click();
-        await page.getByRole("menuitem", { name: /^Focus/ }).first().waitFor();
+        await page.getByRole("menuitem", { name: /^Project/ }).first().waitFor();
       });
-      await fshoot(`focus-menu-page-${scheme}`, DESKTOP, scheme, async page => {
+      await fshoot(`filter-menu-page-${scheme}`, DESKTOP, scheme, async page => {
         await focusView(page);
         await (await homeButton(page)).click();
-        await page.getByRole("menuitem", { name: /^Focus/ }).first().click();
+        await page.getByRole("menuitem", { name: /^Project/ }).first().click();
         await page.getByRole("menuitem", { name: /^Off/ }).first().waitFor();
       });
-      await fshoot(`focus-row-menu-${scheme}`, DESKTOP, scheme, async page => {
+      await fshoot(`filter-row-menu-${scheme}`, DESKTOP, scheme, async page => {
         const view = await focusView(page);
         await view.getByRole("button", { name: /^Webhook signing/ }).first().click({ button: "right", position: { x: 60, y: 12 } });
-        await page.getByRole("menuitem", { name: "Focus on app" }).first().waitFor();
+        await page.getByRole("menuitem", { name: "Show only app" }).first().waitFor();
       });
     }
     await setFocus(["app"]);
     for (const scheme of ["light", "dark"]) {
-      await fshoot(`focus-on-home-${scheme}`, DESKTOP, scheme, async page => {
+      await fshoot(`filter-on-home-${scheme}`, DESKTOP, scheme, async page => {
         const view = await focusView(page);
-        await view.getByTestId("follow-up-focus-line").waitFor({ timeout: 30000 });
-        if (await view.getByRole("button", { name: /^Search filters/ }).count()) throw new Error("a pinned web workspace still shows under Focus: app");
+        await view.getByTestId("follow-up-filter-line").waitFor({ timeout: 30000 });
+        if (await view.getByRole("button", { name: /^Search filters/ }).count()) throw new Error("a pinned web workspace still shows under Project: app");
         await rest(page);
       });
-      await fshoot(`focus-peek-${scheme}`, DESKTOP, scheme, async page => {
+      await fshoot(`filter-peek-${scheme}`, DESKTOP, scheme, async page => {
         const view = await focusView(page);
         await view.getByRole("button", { name: /you elsewhere\. Show everything here$/ }).first().click();
         await view.getByText("Showing everything", { exact: true }).waitFor();
         await rest(page);
       });
-      await fshoot(`focus-log-${scheme}`, DESKTOP, scheme, async page => {
+      await fshoot(`filter-log-${scheme}`, DESKTOP, scheme, async page => {
         await openHome(page);
         await page.goto(`${homeUrl(ORIGIN, SERVER_ID)}?param.view=log&param.n=${Date.now()}`);
         await page.getByText("Done while you were away", { exact: true }).first().waitFor({ timeout: 30000 });
         await rest(page);
       });
-      await fshoot(`focus-catchup-${scheme}`, DESKTOP, scheme, async page => {
+      await fshoot(`filter-catchup-${scheme}`, DESKTOP, scheme, async page => {
         await openHome(page);
         await page.getByRole("button", { name: /^Catch up/ }).first().click();
         await page.waitForTimeout(1500);
         await rest(page);
       });
-      // Catch up's end: skip each workspace until the last screen names the focus and what waits elsewhere.
-      await fshoot(`focus-catchup-end-${scheme}`, DESKTOP, scheme, async page => {
+      // Catch up's end: skip each workspace until the last screen names the filter and what waits elsewhere.
+      await fshoot(`filter-catchup-end-${scheme}`, DESKTOP, scheme, async page => {
         await openHome(page);
         await page.getByRole("button", { name: /^Catch up/ }).first().click();
         await page.waitForTimeout(1500);
-        const end = page.getByText(/^Focus: app\./).first();
+        const end = page.getByText(/^Project: app\./).first();
         for (let i = 0; i < 12 && !await end.isVisible().catch(() => false); i++) { await page.getByRole("button", { name: /^Skip/ }).last().click().catch(() => {}); await page.waitForTimeout(500); }
         await end.waitFor({ timeout: 10000 });
         await rest(page);
       });
-      await fshoot(`focus-on-phone-${scheme}`, PHONE, scheme, async page => {
+      await fshoot(`filter-on-phone-${scheme}`, PHONE, scheme, async page => {
         await openHome(page);
         await page.setViewportSize(PHONE);
-        await page.getByTestId("follow-up-focus-line").first().waitFor({ timeout: 30000 });
+        await page.getByTestId("follow-up-filter-line").first().waitFor({ timeout: 30000 });
       });
-      await fshoot(`focus-peek-phone-${scheme}`, PHONE, scheme, async page => {
+      await fshoot(`filter-peek-phone-${scheme}`, PHONE, scheme, async page => {
         await openHome(page);
         await page.setViewportSize(PHONE);
         await page.getByRole("button", { name: /you elsewhere\. Show everything here$/ }).first().click();
         await page.getByText("Showing everything", { exact: true }).first().waitFor();
       });
     }
-    // Display → Active (invariant 294) joins the focus line as its second part: one line, one elsewhere count, End.
+    // Display → Active (invariant 294) joins the filter line as its second part: one line, one elsewhere count, End.
     await actPlanned(call, caller, "set_display", { values: { home_active: "7", sidebar_active: "7" } });
     for (const scheme of ["light", "dark"]) {
-      await fshoot(`focus-active-${scheme}`, DESKTOP, scheme, async page => {
+      await fshoot(`filter-active-${scheme}`, DESKTOP, scheme, async page => {
         const view = await focusView(page);
-        await view.getByText(/^Focus: app · Active in the last week/).first().waitFor({ timeout: 30000 });
+        await view.getByText(/^Project: app · Active in the last week/).first().waitFor({ timeout: 30000 });
         await rest(page);
       });
-      await fshoot(`focus-active-phone-${scheme}`, PHONE, scheme, async page => {
+      await fshoot(`filter-active-phone-${scheme}`, PHONE, scheme, async page => {
         await openHome(page);
         await page.setViewportSize(PHONE);
-        await page.getByText(/^Focus: app · Active in the last week/).first().waitFor({ timeout: 30000 });
+        await page.getByText(/^Project: app · Active in the last week/).first().waitFor({ timeout: 30000 });
       });
     }
     await setFocus([]);
-    await fshoot("focus-active-only-dark", DESKTOP, "dark", async page => {
+    await fshoot("filter-active-only-dark", DESKTOP, "dark", async page => {
       const view = await focusView(page);
       await view.getByText(/^Active in the last week/).first().waitFor({ timeout: 30000 });
       await rest(page);
@@ -15515,7 +15515,7 @@ async function dayMessageShots({ shoot, call, home }) {
       await page.getByTestId("plugin-sidebar-view").getByTestId("follow-up-day-dot").first().waitFor({ timeout: 60_000 });
       // Longer than the dwell (SEEN_DWELL_MS), so a read that shouldn't happen would have.
       await page.waitForTimeout(2500);
-      if ((await call("follow.daily-message", {})).seenAt) throw new Error("Home's default pane in an unfocused window marked the message read");
+      if ((await call("follow.daily-message", {})).seenAt) throw new Error("Home's default pane in an unfiltered window marked the message read");
     });
     await shoot(`day-message-dot-home-phone-${theme}`, PHONE, theme, async page => { await openHome(page); await page.setViewportSize(PHONE); await dotted(page).waitFor({ timeout: 60_000 }); await page.waitForTimeout(600); });
   }
