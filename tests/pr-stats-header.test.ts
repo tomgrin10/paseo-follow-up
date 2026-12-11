@@ -13,7 +13,9 @@ test("412: the person column and the five stat columns fill the table's inner wi
     const g = statsColumns(w);
     const inner = w - 2 * STATS_TABLE.pad;
     assert.ok(g.person >= STATS_TABLE.personMin, `${w}: person ${g.person} < ${STATS_TABLE.personMin}`);
-    if (g.col > g.minCol) assert.equal(g.person + COLUMNS.length * g.col, inner, `${w}: columns don't fill the row`);
+    // A table that fits never overflows its row; one that doesn't is drawn as the phone's list (DesktopTable).
+    if (g.fits) assert.equal(g.person + COLUMNS.length * g.col, inner, `${w}: columns don't fill the row`);
+    else assert.ok(STATS_TABLE.personMin + COLUMNS.length * g.minCol > inner, `${w}: said not to fit, but does`);
   }
 });
 
@@ -34,6 +36,7 @@ test("412: the desktop table's header and its cells read the same geometry", () 
   const src = readFileSync(new URL("../client/pr-stats.tsx", import.meta.url), "utf8");
   const table = src.slice(src.indexOf("function DesktopTable"), src.indexOf("function PhoneTable"));
   assert.match(table, /statsColumns\(/, "DesktopTable doesn't use statsColumns");
+  assert.match(table, /!g\.fits\) return [^\n]*<PhoneTable/, "a table too narrow for its columns isn't drawn as the phone's list");
   // No flex-sized stat column: a header or cell sized by flex drifts from the other row's.
   assert.doesNotMatch(table, /flex: 1(\.\d+)?[,\s}]/, "a flex-sized column in DesktopTable");
   for (const id of ["pst-head-", "pst-cell-"]) assert.ok(table.includes(id), `no ${id} testID to measure in the render check`);

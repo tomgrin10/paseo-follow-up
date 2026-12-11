@@ -5979,6 +5979,8 @@ async function statsHeaderAligned(page, name) {
     }
     return { heads, bad };
   });
+  // Too narrow for the columns, the table is the phone's list (no column headers to line up): fine, when that's what shows.
+  if (heads === 0 && await page.getByRole("button", { name: /^Sorted by / }).filter({ visible: true }).count()) return;
   if (heads !== 5) throw new Error(`${name}: ${heads} of 5 stats headers on screen`);
   if (bad.length) throw new Error(`${name}: stats headers don't span their cells (invariant 412): ${bad.join("; ")}`);
 }

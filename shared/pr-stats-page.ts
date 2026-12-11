@@ -22,17 +22,18 @@ export const isSortKey = (v: unknown): v is SortKey => COLUMNS.some(c => c.key =
 /**
  * The desktop stats table's columns (invariant 412): the header row and every person row draw from this one geometry,
  * so a header spans exactly its cell's bar and number. A stat column is a lead, the bar, a gap and the number; the
- * person column takes what's left, so a wider table adds room there, never between a header and its bar.
+ * person column takes what's left, so a wider table adds room there, never between a header and its bar. A table too
+ * narrow for every column at its smallest (`fits` false) is drawn as the phone's list instead, never overflowing.
  */
 export const STATS_TABLE = { pad: 16, personMin: 150, lead: 20, barMin: 28, barMax: 120, gap: 10, num: 64 } as const;
-export function statsColumns(width: number): { person: number; col: number; bar: number; lead: number; span: number; minCol: number } {
+export function statsColumns(width: number): { person: number; col: number; bar: number; lead: number; span: number; minCol: number; fits: boolean } {
   const T = STATS_TABLE;
   const minCol = T.lead + T.barMin + T.gap + T.num, maxCol = T.lead + T.barMax + T.gap + T.num;
   const inner = Math.max(0, width - 2 * T.pad);
   const col = Math.max(minCol, Math.min(maxCol, Math.floor((inner - T.personMin) / COLUMNS.length)));
   const person = Math.max(T.personMin, inner - COLUMNS.length * col);
   const bar = col - T.lead - T.gap - T.num;
-  return { person, col, bar, lead: T.lead, span: bar + T.gap + T.num, minCol };
+  return { person, col, bar, lead: T.lead, span: bar + T.gap + T.num, minCol, fits: T.personMin + COLUMNS.length * minCol <= inner };
 }
 
 /** A duration in the page's words: "45m", "3h 10m", "1d 2h". Seconds in. */

@@ -244,12 +244,14 @@ function DesktopTable({ theme, rows, max, sort, onSort, onPerson }: { theme: The
   // The table's border is 1 px on each side; the columns lay out inside it.
   const g = statsColumns(Math.max(0, width - 2));
   const pad = STATS_TABLE.pad;
+  // Too narrow for every column (a narrow window or pane): the phone's list, measured the same way so it can come back.
+  if (width > 0 && !g.fits) return <View onLayout={(e: LayoutChangeEvent) => setWidth(e.nativeEvent.layout.width)}><PhoneTable theme={theme} rows={rows} max={max} sort={sort} onSort={onSort} onPerson={onPerson} /></View>;
   return <View role="table" onLayout={(e: LayoutChangeEvent) => setWidth(e.nativeEvent.layout.width)} style={{ borderWidth: 1, borderColor: c.border, borderRadius: 10, backgroundColor: c.surface1, overflow: "hidden" }}>
     <View role="row" style={{ flexDirection: "row", alignItems: "center", paddingHorizontal: pad, minHeight: 36, borderBottomWidth: 1, borderBottomColor: c.border }}>
-      <Text role="columnheader" style={[t.meta, { width: g.person }]}>Person</Text>
+      <Text role="columnheader" style={[t.meta, { width: g.person, flexShrink: 0 }]}>Person</Text>
       {COLUMNS.map(col => {
         const on = col.key === sort;
-        return <View key={col.key} role="columnheader" style={{ width: g.col, paddingLeft: g.lead }}>
+        return <View key={col.key} role="columnheader" style={{ width: g.col, flexShrink: 0, paddingLeft: g.lead }}>
           <Pressable testID={`pst-head-${col.key}`} accessibilityRole="button" accessibilityLabel={`Sort by ${col.long}${on ? ", sorted, highest first" : ""}`} onPress={() => onSort(col.key)}
             style={({ hovered }: { pressed: boolean; hovered?: boolean }) => ({ width: g.span, minHeight: 36, paddingVertical: 6, flexDirection: "row", alignItems: "center", gap: 4, opacity: hovered && !on ? 0.8 : 1 })}>
             <Text numberOfLines={2} style={[t.meta, { flexShrink: 1 }, on ? { color: c.foreground, fontWeight: "600" } : null]}>{col.label}</Text>
@@ -260,13 +262,13 @@ function DesktopTable({ theme, rows, max, sort, onSort, onPerson }: { theme: The
     </View>
     <PagedRows items={rows} theme={theme} compact={false} noun="people" row={(p, i) => <Pressable key={p.login} accessibilityRole="button" accessibilityLabel={`${p.login}: ${personWords(p)}. Opens their PRs and reviews.`} onPress={() => onPerson(p.login)}
       style={({ hovered, pressed }: { hovered?: boolean; pressed: boolean }) => ({ flexDirection: "row", alignItems: "center", paddingHorizontal: pad, minHeight: 44, borderTopWidth: i ? 1 : 0, borderTopColor: c.border, backgroundColor: pressed ? c.surface2 : hovered ? withAlpha(c.foreground, 0.03) : "transparent" })}>
-      <View style={{ width: g.person, paddingRight: 8, flexDirection: "row", alignItems: "center", gap: 10 }}>
+      <View style={{ width: g.person, flexShrink: 0, paddingRight: 8, flexDirection: "row", alignItems: "center", gap: 10 }}>
         <Avatar theme={theme} login={p.login} />
         <Text numberOfLines={1} style={[t.body, { flexShrink: 1 }]}>{p.login}</Text>
       </View>
       {COLUMNS.map(col => {
         const cell = cellText(p, col.key);
-        return <View key={col.key} style={{ width: g.col, paddingLeft: g.lead }}>
+        return <View key={col.key} style={{ width: g.col, flexShrink: 0, paddingLeft: g.lead }}>
           <View testID={`pst-cell-${col.key}`} style={{ width: g.span, flexDirection: "row", alignItems: "center", gap: STATS_TABLE.gap }}>
             {cell.value !== null ? <Bar theme={theme} value={cell.value} max={max[col.key]} width={g.bar} /> : <View style={{ width: g.bar }} />}
             <Hover text={cell.hover}><Text numberOfLines={1} style={[t.body, { width: STATS_TABLE.num, textAlign: "right", fontVariant: ["tabular-nums"], color: cell.value === null ? c.foregroundMuted : c.foreground }]}>{cell.text}</Text></Hover>
