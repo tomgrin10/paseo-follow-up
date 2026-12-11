@@ -227,3 +227,8 @@ test("a-reason-never-predates-its-update: an update after the ranking drops the 
     priorities: [{ workspaceId: "m", score: 80, reason: "Merged; tell the team", sources: [{ kind: "paseo", label: "Paseo" }], at: at(2) }] });
   assert.equal(later.groups.find(g => g.id === "updates")?.items.find(s => s.workspaceId === "m")?.priority?.reason, "Merged; tell the team");
 });
+
+test("a turn that stated nothing keeps its fallback line (no blank reason)", async () => {
+  const { briefLine, NO_ASK_LINE } = await import("../shared/brief");
+  assert.equal(briefLine({ source: "none", ask: "", state: "open" }), NO_ASK_LINE);
+});

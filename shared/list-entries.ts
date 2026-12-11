@@ -16,7 +16,7 @@ export const OVERSEER_KEY = "overseer";
 export type Entry =
   | { type: "overseer"; key: string; pinned?: boolean }
   /** `rows`: the Updates header's rows, for its Read all (each row's own Read). */
-  | { type: "header"; key: string; group: HomeGroupId; title: string; /** null: no number (Needs you holding only the invite, which counts nowhere). */ count: number | null; open: boolean; rows?: readonly Workstream[];
+  | { type: "header"; key: string; group: HomeGroupId; /** The fold this header toggles when it isn't its group's (the "to archive" filter). */ fold?: string; title: string; /** null: no number (Needs you holding only the invite, which counts nowhere). */ count: number | null; open: boolean; rows?: readonly Workstream[];
     /** Drawn only to hold the current row a filter hides (`here: "filtered"`): no count, nothing to fold. */
     holds?: true }
   /** Pinned, or a project under Grouping › Project: a quiet header like Paseo's sidebar sections. */
@@ -55,9 +55,13 @@ export function archivedRow(hit: SearchHit): Workstream {
     icon: "Archive", tone: "muted", line: "Archived", word: null, badges: [], pr: null, at: null, readyToArchive: false, sig: `archived:${hit.key}` } as unknown as Workstream;
 }
 
+export type HomeFilter = HomeGroupId | "archivable";
+/** The "to archive" filter's fold, kept apart from Quiet's. */
+export const ARCHIVABLE_FOLD = "archivable";
+
 export type ListEntriesInput = {
   model: HomeModel; closed: Set<string>; openProjects: Set<string>; pages: Record<string, number>;
-  results: OmniboxItem[] | null | undefined; hits: Map<string, SearchHit> | null; filter: HomeGroupId | null; overseer: boolean; touch: boolean; afterNeeds: boolean;
+  results: OmniboxItem[] | null | undefined; hits: Map<string, SearchHit> | null; filter: HomeFilter | null; overseer: boolean; touch: boolean; afterNeeds: boolean;
   /** A suggestion row (the sources invite) to draw last in Needs you; it counts nowhere. */
   suggested?: boolean;
   /**
@@ -160,6 +164,18 @@ function drawEntries({ model, closed, openProjects, pages, results, hits, filter
   }
   const arrange = filter ? null : arranged;
   const hitOf = (s: Workstream) => { const h = hits?.get(s.key); return h ? rowHit(h, s) : null; };
+  if (filter === "archivable") {
+    const source = arranged ? arranged.byGroup : model.groups;
+    const rows = source.flatMap(g => g.items).filter(s => s.readyToArchive);
+    // Its own fold key: drawn as Quiet's header, it once folded Quiet for good (#727).
+    const open = !!hits || !closed.has(ARCHIVABLE_FOLD);
+    if (!touch) out.push({ type: "header", key: "h:archivable", group: "quiet", fold: ARCHIVABLE_FOLD, title: "Ready to archive", count: rows.length, open });
+    if (open || touch) for (const s of rows) out.push({ type: "row", key: s.key, s, hit: hitOf(s) });
+    else folded(rows);
+    if (hits && !out.some(e => e.type === "row")) out.push({ type: "label", key: "l:none", text: "No workspace matches." });
+    else if (!hits && !rows.length) out.push({ type: "label", key: "l:empty", text: "Nothing ready to archive right now." });
+    return out;
+  }
   // Pinned: the Overseer first, then pinned workspaces' rows. With nothing pinned (or a host without pins), the
   // Overseer stays on top on its own, as before pins.
   if (arrange?.pinned?.length) {

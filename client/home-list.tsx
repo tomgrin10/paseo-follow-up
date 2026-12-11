@@ -22,7 +22,7 @@ import { ChipLine, heldKey, isHeld, useHeldVersion, type ChipRow } from "./row-c
 import { keepInPlace } from "../shared/keep-in-place";
 import type { RowChip } from "../shared/row-chips";
 import { walkOrder } from "../shared/list-keys";
-import { BACKLOG_KEY, OVERSEER_KEY, QUIET_PAGE, UPDATES_MORE, backlogLine, backlogTitle, listEntries, type Entry } from "../shared/list-entries";
+import { BACKLOG_KEY, OVERSEER_KEY, QUIET_PAGE, UPDATES_MORE, backlogLine, backlogTitle, listEntries, ARCHIVABLE_FOLD, type Entry, type HomeFilter } from "../shared/list-entries";
 import { RowMenu, useRowMenuTrigger, type OpenRowMenu, type RowMenuOpen } from "./row-menu";
 import type { RowMenuItem, RowMenuSection } from "../shared/row-menu";
 import { homeGroupOpen, writeHomeGroupOpen } from "../shared/settings-nav";
@@ -81,8 +81,8 @@ export type HomeListProps = {
   activeBg?: string;
   activeResult?: number;
   onResult?: (item: OmniboxItem) => void;
-  /** The status strip's filter: only this group, expanded. */
-  filter?: HomeGroupId | null;
+  /** The status strip's filter: only this group or archivable workspaces, expanded. */
+  filter?: HomeFilter | null;
   /** The pinned Overseer row (today's message on its line, invariant 323). Absent: the Overseer is off (or this surface has none). */
   overseer?: OverseerRowState | null;
   /** A narrow list (Paseo's sidebar view): the Overseer row stacks like every row there, title then its line. */
@@ -135,7 +135,7 @@ export function HomeList({ model, theme, dense = false, touch, selectedKey, onSe
   // you is the exception: it opens on every mount, and closing it holds only for this mount.
   const viewVersion = useViewVersion();
   const [needsClosed, setNeedsClosed] = useState(false);
-  const closed = useMemo(() => { const n = new Set([...model.groups.map(g => g.id as string), ...(arranged?.sections ?? []).filter(x => x.kind === "project").map(x => x.key)].filter(id => id !== "needs" && !homeGroupOpen(id))); if (needsClosed) n.add("needs"); return n; }, [model.groups, arranged, needsClosed, viewVersion]);
+  const closed = useMemo(() => { const n = new Set([...model.groups.map(g => g.id as string), ARCHIVABLE_FOLD, ...(arranged?.sections ?? []).filter(x => x.kind === "project").map(x => x.key)].filter(id => id !== "needs" && !homeGroupOpen(id))); if (needsClosed) n.add("needs"); return n; }, [model.groups, arranged, needsClosed, viewVersion]);
   const [openProjects, setOpenProjects] = useState<Set<string>>(new Set());
   const [pages, setPages] = useState<Record<string, number>>({});
   const toggle = useCallback((key: string) => { if (key === "needs") setNeedsClosed(v => !v); else writeHomeGroupOpen(key, !homeGroupOpen(key)); }, []);
@@ -204,7 +204,7 @@ export function HomeList({ model, theme, dense = false, touch, selectedKey, onSe
       case "overseer": return overseer ? <View><OverseerRow theme={theme} o={overseer} pinned={!!item.pinned} selected={selectedKey === OVERSEER_KEY || (overseerActive && !touch)} touch={touch} stacked={stackOverseer} onSelect={onSelect} selectedBg={selectedKey === OVERSEER_KEY ? selectedBg : activeBg} />
         {selectedKey === OVERSEER_KEY && <CurrentMark c={c} store={here.store} inset={touch ? 8 : 4} />}</View> : null;
       case "header": {
-        const head = <GroupHeader theme={theme} title={item.title} count={item.holds ? null : item.count} open={item.open} tone={item.group === "needs" && item.count ? c.statusWarning : undefined} dense={dense} touch={touch} folds={item.group === "older" || item.group === "quiet"} onPress={() => toggle(item.group)} />;
+        const head = <GroupHeader theme={theme} title={item.title} count={item.holds ? null : item.count} open={item.open} tone={item.group === "needs" && item.count ? c.statusWarning : undefined} dense={dense} touch={touch} folds={!!item.fold || item.group === "older" || item.group === "quiet"} onPress={() => toggle(item.fold ?? item.group)} />;
         const news = item.group === "updates" && onChip ? readAllChips(item.rows ?? []) : [];
         if (news.length < 2) return head;
         // invariant 281: one Read all clears the day's news (each row's own Read, held and undoable).
@@ -383,10 +383,15 @@ export function PrSummaryText({ s, c, lead = "" }: { s: Workstream; c: Colors; l
     {checks && <Text style={{ color: checks.tone === "muted" ? c.foregroundMuted : badgeColor({ text: "", tone: checks.tone }, c) }}>{` ${checks.text}`}</Text>}</Text>;
 }
 
-/** A Later row's time column: when it comes back ("in 25m", "tomorrow 09:00"), on the same minute clock as Age. */
+/** Clock-time snoozes ("18:00", "tomorrow 09:00") lead with "Until " while relative/event snoozes ("in 25m", "#12 merges") keep theirs. */
+export function formatWakeTime(text: string): string {
+  return !text ? "" : /^(?:in |#|now$|next )/.test(text) ? text : `Until ${text}`;
+}
+
+/** A Later row's time column: when it comes back ("in 25m", "Until tomorrow 09:00"), on the same minute clock as Age. */
 export function WakeTime({ until, c, size = 12 }: { until: string; c: Colors; size?: number }) {
   const now = useMinute();
-  const text = wakeShort(until, Math.max(now, Date.now()));
+  const text = formatWakeTime(wakeShort(until, Math.max(now, Date.now())));
   return text ? <Text style={{ color: c.foregroundMuted, fontSize: size, fontVariant: ["tabular-nums"], minWidth: 26, textAlign: "right" }}>{text}</Text> : null;
 }
 /**
