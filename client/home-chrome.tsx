@@ -12,7 +12,7 @@ import type { HomeFilter } from "../shared/list-entries";
 import { filterStop, layoutHint, homeSearchDocs, homeSearchResults, indexDocs, defaultActive, type OmniboxItem, type OmniboxProvider } from "../shared/search";
 import { fullPlaceholder, type Placeholder } from "../shared/placeholder-fit";
 import { DEFAULT_SORT, isMenuSort, MENU_SORTS, SORT_HINT, SORT_LABEL, type SortMode } from "../shared/sort";
-import { elsewhereText, filterName, filterOn, narrowParts, unfiltered } from "../shared/filters";
+import { elsewhereText, filterOn, filterParts, narrowParts, unfiltered } from "../shared/filters";
 import { ACTIVE_LABEL, ACTIVE_WINDOWS, activeLine, detailsValue, DISPLAY_SECTIONS, GROUPING_LABEL, GROUPINGS, homeViewFiltered, SHOW_ITEMS, SHOW_LABEL, TITLE_LABEL, TITLE_SOURCES, type ActiveWindow, type HomeView } from "../shared/home-arrange";
 import { rankFooter } from "../shared/ranker";
 import { meters, meterText, type Meter } from "../shared/usage";
@@ -432,6 +432,8 @@ export function DisplayMenu({ theme, mode, onSort, view, onView, projects, label
  * state: the saved filters, the badge and the phone don't change. A later filter adds a part to this line, never a
  * second line or a second count.
  */
+/** A filter's words stay on one line when the list wraps ("Host: laptop", never "Host:" then "laptop"). */
+const keepTogether = (part: string) => part.replace(/ /g, "\u00a0");
 export function FilterLine({ theme, view, onView, touch, outside = 0, peek = false, onPeek, active = "any", inactive = 0, onActive }: { theme: Theme; view: HomeView; onView: (patch: Partial<HomeView>) => void; touch: boolean;
   /** Needs-you lines the filters hide (`ArrangedHome.outsideFilter`). */ outside?: number;
   /** This screen is showing everything while the filters stay on. */ peek?: boolean; onPeek?: (on: boolean) => void;
@@ -453,7 +455,7 @@ export function FilterLine({ theme, view, onView, touch, outside = 0, peek = fal
     {/* The filters lead in full ink; this surface's Active part follows muted. Narrow lists (the sidebar, a phone)
         wrap the words to a second line rather than cut the Active part off. */}
     <Text numberOfLines={2} style={{ flexShrink: 1, minWidth: 0, color: strong ? c.foreground : c.foregroundMuted, fontSize: size, fontWeight: strong ? "500" : "400" }}>
-      {peek && filtered ? activePart ? "Filters paused" : "Showing everything" : filtered ? filterName(view) : parts.join(" · ")}
+      {peek && filtered ? activePart ? "Filters paused" : "Showing everything" : filtered ? filterParts(view).map(keepTogether).join(" · ") : parts.join(" · ")}
       {filtered && activePart && <Text style={{ color: c.foregroundMuted, fontWeight: "400" }}>{` · ${activePart}`}</Text>}
     </Text>
     <View style={{ flex: 1 }} />
