@@ -1,1 +1,0 @@
-- Ask the Assistant to start work on a particular model and thinking level, and it starts that agent. If the model isn't available here, it tells you which ones are.

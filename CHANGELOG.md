@@ -2,6 +2,136 @@
 
 What changed in each version of Follow-up, newest first. Follow-up shows "What's new" after an update that brings new release notes: the curated part of each stable release since you last looked (betas install quietly; Settings → General can turn it off), and every version's notes from Home's version line.
 
+## 2.8.0 (2026-12-11)
+
+A Pull requests page, GitLab merge requests, and one Home for all your Paseo hosts.
+
+- **A Pull requests page.** Every open PR you're on, sorted by what it needs from you, with its description, conversation and files beside the list. Approve, merge or add reviewers for one or many at once; Send fix hands fixes to the agent.
+- **Review from the page.** Comment on the description or draw a box on one of its images, then send it all as one review.
+- **GitLab merge requests** work like pull requests: pipelines, approvals and discussions show up, failures go back to the agent, and the Pull requests page lists them.
+- **Several Paseo hosts, one Home.** Home, Catch up, the sidebar and every Needs-you count are one list across your hosts.
+- **The Overseer is now the Assistant.** It has a message for your day and can connect your tools for you. Compass is now Sources.
+- **Focus on one project** from a row's menu, star a workspace as important, filter Home to what's ready to archive, and see what Follow-up spends on models. Plus many smaller fixes.
+
+![The Pull requests page: PRs in sections by what each needs from you, Approve and Merge on the rows, and one PR's description and conversation open beside the list](https://raw.githubusercontent.com/tomgrin10/paseo-follow-up/2a9a67eded8a70d8e2f437945f4962270d1d814c/docs/screenshots/follow-up-notes-280-prs.png#1440x900)
+
+![A review on the Pull requests page: two comments quoted from the description, a summary, and Approve picked before Submit](https://raw.githubusercontent.com/tomgrin10/paseo-follow-up/0cd8abbbafa87ff6a77a71246b6be6f743bc9f8c/docs/screenshots/follow-up-notes-280-review.png#900x563)
+
+![A GitLab merge request open beside GitHub pull requests, with a comment on its description and a box drawn on its image waiting to be sent as one review](https://raw.githubusercontent.com/tomgrin10/paseo-follow-up/0cd8abbbafa87ff6a77a71246b6be6f743bc9f8c/docs/screenshots/follow-up-notes-280-gitlab.png#900x563)
+
+<details><summary>Full changelog since 2.7.5</summary>
+
+### The Pull requests page
+
+- A Pull requests page: every open PR you're on, in sections by what each needs from you, with its description beside the list.
+- The sidebar has a Pull requests row, and PR stats moved under the page's header; turn either off in Settings → Following.
+- Approve, merge, turn on auto-merge or add reviewers from a row or for several at once, even for PRs no workspace tracks.
+- Auto-merge, Ready for review, Mark as draft and Add reviewers show a toast with Undo for 8 seconds; Merge and Approve can't be taken back, so they have none.
+- Add reviewers asks in one click and says who: your saved reviewers, else the people last asked on that repository. Add them to every PR in No reviewers yet, or a selection, at once.
+- A tracked PR with a fix waiting has Send fix: it sends the queued repairs to the workspace's agent in one click, from the row, the pane or a selection. Send to an agent on your own PR asks to fix review comments only when there are some.
+- The pane shows the description with its images, tables, task boxes and collapsible sections, then the review conversation, then the changed files with their +/−; open a file to read its patch in place. A line at the top jumps between them.
+- It also shows the PR's linked issue, assignees and every check, lets you add reviewers or refresh in place, and has Edit on your own description. On a narrow pane or a phone each fact opens in place.
+- Reply to, resolve or unresolve a review thread from the pane. Agents can read the same threads and, when you ask, reply or resolve them, except where a repository's review comments are left to people.
+- Comment on the description: select text (or long-press a paragraph on a phone), write a comment, and it waits under that paragraph until you send it. Comment on an image by drawing a box around what you mean, or on the whole image.
+- Approve has Request changes and Comment beside it, and once you have written comments it becomes Submit review, which sends them all as one review with your verdict.
+- Sent reviews show in the Conversation, with your boxes drawn on their images and quotes that jump to their place in the description.
+- Search with / or the search icon, by title, number, author, repository or workspace name. Add section makes your own section from GitHub search words, and each section's gear sorts, folds, hides, renames, moves or deletes it.
+- Rows have a menu (⋯, right-click or long-press) to open, copy, send to an agent or run the section's actions, and the stack rail can copy the stack.
+- The page works from the keyboard: J and K move, X selects, M merges, A approves, Enter opens the pane, G jumps sections; S shows the keys and P opens the page from Home.
+- People's GitHub and GitLab pictures show on the page and in PR stats, with initials while a picture loads or when it can't.
+- The page opens on its last list at once, refreshes in place and stays up to date while it's on. With several GitHub accounts each keeps its own rows, and the page says when part of it is from the last read.
+
+### GitLab merge requests
+
+- Follow-up works with GitLab merge requests, on gitlab.com and your own GitLab, through the glab CLI: pipelines, approvals, open discussions and merge status show like any pull request's.
+- Failed jobs, conflicts and open discussions go back to the agent, and agents in a GitLab project are told glab's commands. Reads are paced per GitLab host and slow down when it rate-limits; your Refresh and actions never wait.
+- The Pull requests page lists your merge requests beside your GitHub pull requests; with GitLab alone it reads "Merge requests".
+- Merge, When ready, Add reviewers and Approve work on them, Approve with Undo for a few seconds; when GitLab says no, you see its own reason.
+- Comment on a merge request's description or draw a box on one of its images, and send it all as one review. The box is drawn into a copy of a PNG; on other pictures the comment shows the original and says where the box is.
+- Not on GitLab yet: Ready for review and Mark as draft (the page says why when it skips one), Graphite, merge queues, deploy checks and PR statistics.
+
+### Several Paseo hosts
+
+- With two Paseo hosts or more, Home, Catch up, the sidebar view and every Needs-you count are one list over every host: the same groups, one set of counts, and rows from your other hosts named.
+- Answers, sign-offs and opens act on the row's own host, and the detail pane names it.
+- When your hosts run different versions of Follow-up, the sidebar view is drawn by the newest one, whichever host Paseo loaded it from.
+
+### The Assistant
+
+- The Overseer is now called the Assistant.
+- The Assistant has a message for your day: what changed since yesterday, your main tasks and asks from chat, each with Open a workspace. Its row shows a dot until you read it. The Morning brief row on Home is gone.
+- Clicking the Assistant opens one panel with today's message, what's moving and your conversation with it, from Home, the sidebar or your phone. It replaces Home's brief pane.
+- The Assistant can connect your tools: Set up has it find what your agents already reach, test each with one read and add what's missing after you OK the exact command, sign-in included.
+- Ask the Assistant to start work on a particular model and thinking level, and it starts that agent. If the model isn't available here, it tells you which ones are.
+- Settings → Compass is now Settings → Sources, and a new install starts with it off until you turn a source on.
+- Sources no longer needs mcpproxy: Follow-up uses the MCP servers your Claude Code already has, claude.ai connectors included, and reads one only after you turn it on.
+- AI priority and the daily message reuse the Pull requests page's search for your review requests, so Follow-up makes fewer GitHub calls.
+- The Assistant's intro says its workspace stays off Follow-up's lists; Paseo's own sidebar still shows it.
+
+### Home and Needs you
+
+- Focus on one project: from a row's menu or Display → Focus, Home, the sidebar view, the badge and Catch up show only its work, with one line saying how many need you elsewhere.
+- Mark a workspace important from its row menu. Its rows lead Needs you everywhere, right after anything blocked on you, and wear a small star so you can see why.
+- Needs you groups alike asks: PRs that need the same reviewers are one row with one button that asks on all of them, and rows waiting on a reviewer or another person fold into one quiet line at the end, out of the count.
+- Home's "N to archive" count is a filter: press it to list just the workspaces ready to archive. Clock-time snoozes read "Until 18:00", and a priority note from Paseo itself no longer carries a "Paseo" chip.
+- A task you know no longer matters can be marked Not needed from its row, with a short reason. Only that task closes, the reason shows in Activity, no agent gets a message, and a message already queued for it is not sent.
+- Home's Add reviewers names the same people as the Pull requests page, including people last asked on that repository. Triage access can add reviewers; read-only rows no longer offer it.
+- The workspace you're in is easy to find in the sidebar and on Home: its row has a bar on its left edge, stays shown in folded groups and filters, and when scrolled away a marker with its name jumps back to it.
+- Catch up can have its own row in the sidebar, carrying the Needs-you count.
+- Settings → Chats & display → In the sidebar switches each of Follow-up's sidebar rows (Follow-up, Catch up, Dispatch) on or off, beside a live picture of your sidebar.
+- Paseo's Settings → Sidebar lists those rows as "Follow-up: Catch up" and "Follow-up: Dispatch".
+- Dispatch has one icon everywhere it shows, so the plain + is Paseo's New workspace alone. Follow-up's sidebar row has a gear that opens Settings in one click.
+- Display › Show › Branch, Project and Labels show on wide Home rows too, on a line under the row. Under Grouping › Project rows no longer repeat their project.
+
+### Questions and answers
+
+- In an agent's chat, an answer Follow-up delivered reads as the answer you gave. Show original shows the whole message the agent got.
+- Unread Answer rows preview the agent's answer instead of repeating the question, and settled updates drop old priority notes.
+
+### Repairs and PRs
+
+- A workspace's PR sheet shows its description, review conversation, changed files, linked issues and assignees, the same as the Pull requests page's pane, read only while it's open.
+- On large screens it opens wider, with its facts beside the description.
+- A pull request marked Changes requested reads as waiting on the reviewer once you have answered: pushed a fix, asked them to review again, or replied on their comments.
+- Draft pull requests read as drafts instead of waiting on review and merges.
+- When the main agent checks and finds work left, the workspace row says Done wasn't declared and why, with Ask to finish again in its menu, instead of a failed delivery with Retry.
+
+### Agents and tools
+
+- Links to files on your computer in agent text show as short file chips, such as `retry.ts:42`. Click one to copy its full path.
+- Code blocks in agent text have a Copy button, so a command an agent asks you to run is one click from your clipboard.
+- On Paseo 0.20.3 and later, Follow-up's rows show for every agent's tool calls in a chat, whichever provider the agent runs on.
+- You can paste and attach images when you reply to or start an Antigravity agent.
+- Rename title with AI lets you choose how long names can be: 4 to 10 words and a character limit, in Settings → Agents → Summaries.
+
+### Dispatch, Settings and shortcuts
+
+- When the task you type in New names one of your projects by name, folder or repository, New suggests it instead of the last one used. Name several and it asks which. Common words like app or web don't count alone.
+- See what Follow-up itself spends on models: Home's meter line shows its part of your 5-hour window and opens a page with where it went and the one setting that makes a heavy line cheaper.
+- A total that leaves out calls with no price says so, such as "for 3 of 5 calls".
+- Choose what Follow-up's header button opens: the workspace view as a tab, or the side panel beside the chat. Press it again to go back or close the panel. Settings → Chats & display.
+- On Paseo 0.20 and later, Search from anywhere and New from anywhere are listed in Paseo's Settings → Shortcuts, where you can change their keys, and their Command Center rows show the key.
+- A key set to None isn't listed there until you pick one in Follow-up's Keyboard settings, and New is listed only while Dispatch is on.
+- On Paseo 0.20, the Search key (Ctrl/Cmd+Shift+K) wins over the file editor's delete line. Change it in Paseo's Settings → Shortcuts.
+
+### The new workspace view (beta)
+
+- The new workspace view opens on an Overview of the whole workspace: goal, resources, Needs you as one card you answer in place, the main agent's chat, PRs, tasks and agents, filling a wide screen. Not needed is on its tasks too.
+
+### Fixes
+
+- Follow-up no longer sends your agent work for someone else's pull request, even when you can push to its branch, and your own review comments are never treated as something to fix.
+- Opening an agent's chat in Paseo no longer loads its whole history: Follow-up's cards stopped stretching across later turns.
+- Agents on a custom provider that extends Claude Code or Codex get each turn-end check once, and Sources and the other helpers run on them.
+- Clicking a sidebar row that just left your list opens its workspace or agent, or says it's gone, instead of doing nothing.
+- Dispatch opens empty after you start something. Before, it could open on the words of the last task you sent. Its keyboard shortcuts start what is on screen, not what was there when it opened.
+- With several GitHub accounts, a repository whose owner isn't in your account map no longer follows whichever gh account is active: Follow-up uses the first signed-in account that can see it.
+- On macOS, Follow-up works when your Paseo folder or temp folder is reached through a symlink.
+- On macOS, Follow-up starts again on its own after it was stopped abruptly, instead of waiting on what the stopped copy left behind.
+- A rare error when Follow-up saved your settings or setup progress twice at once is gone.
+
+</details>
+
 ## 2.7.5 (2026-12-09)
 
 Fixes for 2.7.4.
