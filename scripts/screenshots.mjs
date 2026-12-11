@@ -5957,6 +5957,31 @@ async function seedPrStats(dir) {
   }, slice: 0.05, clock: "calendar", enable_stack_aware: true, timeZone: "Africa/Cairo", hours: null, weekStart: null }));
 }
 /** pr-stats only: the page from Home's icon (and ⌘K), its sort, a person, and each state, both sizes and themes. */
+/**
+ * Invariant 412 in a render: on the desktop stats table every column header spans its cell's bar and number in every
+ * person row (within 1 px), and its label starts where the bar starts. Throws with each column that drifts.
+ */
+async function statsHeaderAligned(page, name) {
+  const { heads, bad } = await page.evaluate(() => {
+    const bad = []; let heads = 0;
+    const box = el => { const r = el.getBoundingClientRect(); return r.width > 0 ? r : null; };
+    for (const key of ["opened", "merged", "wait", "reviews", "turnaround"]) {
+      const el = [...document.querySelectorAll(`[data-testid="pst-head-${key}"]`)].find(box);
+      if (!el) continue;
+      heads++;
+      const head = box(el); const label = box(el.querySelector('[dir="auto"]') ?? el);
+      const cells = [...document.querySelectorAll(`[data-testid="pst-cell-${key}"]`)].map(box).filter(Boolean);
+      if (!cells.length) bad.push(`${key}: no cells`);
+      const off = cells.find(r => Math.abs(r.left - head.left) > 1 || Math.abs(r.right - head.right) > 1);
+      if (off) bad.push(`${key}: header ${Math.round(head.left)}-${Math.round(head.right)}, cell ${Math.round(off.left)}-${Math.round(off.right)}`);
+      else if (Math.abs(label.left - head.left) > 1) bad.push(`${key}: label starts at ${Math.round(label.left)}, bar at ${Math.round(head.left)}`);
+    }
+    return { heads, bad };
+  });
+  if (heads !== 5) throw new Error(`${name}: ${heads} of 5 stats headers on screen`);
+  if (bad.length) throw new Error(`${name}: stats headers don't span their cells (invariant 412): ${bad.join("; ")}`);
+}
+
 async function prStatsShots({ shoot }) {
   const TALL = { width: DESKTOP.width, height: 1100 }, PHONE_TALL = { width: PHONE.width, height: 1500 };
   const healthy = async (page, vp) => {
@@ -5983,12 +6008,13 @@ async function prStatsShots({ shoot }) {
   };
   for (const theme of ["light", "dark"]) for (const [size, vp] of [["desktop", TALL], ["phone", PHONE_TALL]]) {
     const phone = size === "phone";
-    await shoot(`pst-board-${size}-${theme}`, vp, theme, async page => { await open(page, vp); });
+    await shoot(`pst-board-${size}-${theme}`, vp, theme, async page => { await open(page, vp); if (!phone) await statsHeaderAligned(page, `pst-board-${size}-${theme}`); });
     await shoot(`pst-sort-wait-${size}-${theme}`, vp, theme, async page => {
       await open(page, vp);
       if (phone) { await page.getByRole("button", { name: /^Sorted by PRs opened/ }).filter({ visible: true }).first().click(); await page.getByRole("radio", { name: /Median wait for a first review/ }).filter({ visible: true }).last().click(); }
       else await page.getByRole("button", { name: /^Sort by Median wait for a first review/ }).filter({ visible: true }).first().click();
       await page.waitForTimeout(400); await healthy(page, vp);
+      if (!phone) await statsHeaderAligned(page, `pst-sort-wait-${size}-${theme}`);
     });
     await shoot(`pst-person-${size}-${theme}`, phone ? PHONE : DESKTOP, theme, async page => {
       await open(page, vp);
@@ -13119,7 +13145,7 @@ async function prsShots({ shoot, call }) {
       await page.waitForTimeout(500);
       await check(page, `prs-select-${size}-${theme}`);
     });
-    await shoot(`prs-stats-${size}-${theme}`, vp, theme, async page => { await open(page, vp, { view: "stats" }, "alice"); await check(page, `prs-stats-${size}-${theme}`); });
+    await shoot(`prs-stats-${size}-${theme}`, vp, theme, async page => { await open(page, vp, { view: "stats" }, "alice"); if (size === "desktop") await statsHeaderAligned(page, `prs-stats-${size}-${theme}`); await check(page, `prs-stats-${size}-${theme}`); });
     await shoot(`prs-settings-${size}-${theme}`, vp, theme, async page => {
       await page.setViewportSize(vp); await openSettingsAt(page, "following", vp);
       const sw = visible(page.getByRole("switch", { name: /Pull requests/ }));

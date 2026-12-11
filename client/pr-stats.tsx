@@ -245,7 +245,7 @@ function DesktopTable({ theme, rows, max, sort, onSort, onPerson }: { theme: The
       <Text role="columnheader" style={[t.meta, { flex: 1.2, minWidth: 140 }]}>Person</Text>
       {COLUMNS.map(col => {
         const on = col.key === sort;
-        return <Pressable key={col.key} accessibilityRole="button" accessibilityLabel={`Sort by ${col.long}${on ? ", sorted, highest first" : ""}`} onPress={() => onSort(col.key)}
+        return <Pressable key={col.key} testID={`pst-head-${col.key}`} accessibilityRole="button" accessibilityLabel={`Sort by ${col.long}${on ? ", sorted, highest first" : ""}`} onPress={() => onSort(col.key)}
           style={({ hovered }: { pressed: boolean; hovered?: boolean }) => ({ flex: 1, minHeight: 36, flexDirection: "row", alignItems: "center", justifyContent: "flex-end", gap: 4, paddingLeft: 8, opacity: hovered && !on ? 0.8 : 1 })}>
           <Text numberOfLines={1} style={[t.meta, on ? { color: c.foreground, fontWeight: "600" } : null]}>{col.label}</Text>
           {on && <Icon name="ArrowDown" size={12} color={c.foreground} />}
@@ -261,8 +261,10 @@ function DesktopTable({ theme, rows, max, sort, onSort, onPerson }: { theme: The
       {COLUMNS.map(col => {
         const cell = cellText(p, col.key);
         return <View key={col.key} style={{ flex: 1, flexDirection: "row", alignItems: "center", justifyContent: "flex-end", gap: 10, paddingLeft: 8 }}>
-          {cell.value !== null && <Bar theme={theme} value={cell.value} max={max[col.key]} width={BAR_W} />}
-          <Hover text={cell.hover}><Text style={[t.body, { minWidth: 56, textAlign: "right", fontVariant: ["tabular-nums"], color: cell.value === null ? c.foregroundMuted : c.foreground }]}>{cell.text}</Text></Hover>
+          <View testID={`pst-cell-${col.key}`} style={{ flexDirection: "row", alignItems: "center", gap: 10 }}>
+            {cell.value !== null && <Bar theme={theme} value={cell.value} max={max[col.key]} width={BAR_W} />}
+            <Hover text={cell.hover}><Text style={[t.body, { minWidth: 56, textAlign: "right", fontVariant: ["tabular-nums"], color: cell.value === null ? c.foregroundMuted : c.foreground }]}>{cell.text}</Text></Hover>
+          </View>
         </View>;
       })}
     </Pressable>} resetKey={sort} />
