@@ -83,6 +83,15 @@ export function newestCopy(copies: readonly { key: string; version?: string; eli
   return best?.key ?? selfKey;
 }
 
+/** Paseo 0.21+ floats its phone sidebar's controls (search, settings, more, +) over the bottom of the sidebar, plugin
+ * views included, and tells only its own list how much room to leave (`floatingBarClearance`: the bar's 12 px gap, its
+ * 48 px controls and a 48 px scrim above them). A plugin view gets no inset and can't tell whether they are there, so on
+ * a phone the list always leaves that room after its last item, and anything pinned to the view's bottom (the Undo bar)
+ * sits above the bar's top (`PHONE_BAR_TOP` plus a gap). On older apps, whose footer sits below the view, it is only
+ * blank room at the end of the scroll (invariant 413). */
+export const PHONE_END_ROOM = 108;
+export const PHONE_BAR_TOP = 60;
+
 /** Below this the sidebar view's frame is collapsed (a desktop sidebar can hand the view a frame with no height): the list
  * no longer takes a flex share of it but draws at a height of its own (`frameFloor`). */
 export const FRAME_MIN = 120;
@@ -91,9 +100,13 @@ export const FRAME_FLOOR_MIN = 240;
 /** The list's own height and top inset when the frame is collapsed, else null (a frame with room: the flex share, as
  * before). `top` is the frame's top in the window; `footerBottom` the bottom of Paseo's footer when the footer was laid
  * out over the frame's first `FRAME_MIN` px, so the list starts under it instead of under its icons. `floored` is the
- * height last given: a frame that only grew to hold it (an indefinite parent) stays floored instead of flipping back. */
+ * height last given: a frame that only grew to hold it (an indefinite parent, its height the floored one within 1 px)
+ * stays floored instead of flipping back. Any other frame with room gets its flex share back
+ * (the-sidebar-list-ends-above-the-footer, invariant 413): a frame that measured short for one layout (a phone drawer's
+ * first layout, the keyboard up) and then got its real height, the window less Paseo's footer, which is always shorter
+ * than the floor, must end the list there, never keep the floor and run under the footer. */
 export function frameFloor(f: { frame: number; top: number; windowHeight: number; footerBottom?: number | null; floored?: number | null }): { height: number; marginTop: number } | null {
-  if (f.frame >= FRAME_MIN && !(f.floored != null && f.frame <= f.floored + 1)) return null;
+  if (f.frame >= FRAME_MIN && !(f.floored != null && Math.abs(f.frame - f.floored) <= 1)) return null;
   const marginTop = f.footerBottom != null && f.footerBottom > f.top && f.footerBottom < f.top + FRAME_MIN + 80 ? Math.round(f.footerBottom - f.top) : 0;
   return { height: Math.max(FRAME_FLOOR_MIN, Math.round(f.windowHeight - f.top - marginTop - 8)), marginTop };
 }
