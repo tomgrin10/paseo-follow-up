@@ -36,7 +36,9 @@ All your workspaces, across every project, on one screen. Each shows its state, 
 is working on now, and the Linear issues, Slack threads and docs it's about. It's on Home, or always open as Paseo's
 sidebar, with your pinned workspaces on top and status counts you tap to filter. Display → Active hides workspaces
 idle for longer than a day, week or month, unless they need you. Focus on one project and every list, count and Catch
-up shows only its work, with one quiet line saying how many need you elsewhere.
+up shows only its work, with one quiet line saying how many need you elsewhere. Mark a workspace important and its
+rows lead Needs you. Running Paseo on more than one machine? Home, Catch up, the sidebar and every count are one list
+across your hosts, and each row acts on its own host.
 
 <img alt="Follow-up as Paseo's sidebar: status counts under the filter, the Assistant and two pinned workspaces on top, then Needs you" src="https://raw.githubusercontent.com/tomgrin10/paseo-follow-up/main/docs/screenshots/follow-up-notes-260-sidebar.png" width="321">
 
@@ -57,6 +59,20 @@ method and review, one per repository, and a repository you can't merge in never
 later or at a time you pick, and go back to the agent that owns them: verify it in production, reply in the Slack
 thread once it's live, check the numbers again next week. Work isn't done when the agent stops, or even when the PR merges. Merging
 and answering stay yours: see [what it never does on its own](#what-it-never-does-on-its-own).
+
+### Every pull request you're on
+
+The Pull requests page lists every open PR you author or review, on GitHub and GitLab, in sections by what each needs
+from you: your review, a fix, a merge. Pick one and its description, conversation, checks and changed files open
+beside the list. Approve, merge, turn on auto-merge or add reviewers from a row or for a whole selection, with Undo
+where it can be undone, and Send fix hands a tracked PR's waiting fixes to its agent in one click. Comment on the
+description, or draw a box on one of its images, and send it all as one review. Add your own sections from search
+words, and drive it all from the keyboard.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/tomgrin10/paseo-follow-up/main/docs/screenshots/follow-up-prs-dark.png">
+  <img alt="The Pull requests page: PRs in sections by what each needs from you, Approve and Merge on the rows, and one PR's description and conversation open beside the list" src="https://raw.githubusercontent.com/tomgrin10/paseo-follow-up/main/docs/screenshots/follow-up-prs-light.png">
+</picture>
 
 ### One inbox of what needs you, ranked by AI
 
@@ -80,7 +96,8 @@ answerable right there.
 ### An Assistant that knows all of it
 
 One agent with every workspace's context. Ask it anything from Home's search box, like "what's blocked on review?",
-and it answers or passes your words to the agent doing the work. It can re-rank the inbox too. It also connects your tools
+and it answers or passes your words to the agent doing the work. It can re-rank the inbox too. Each morning it has a
+message for your day: what changed since yesterday and your main tasks, each a click from its workspace. It also connects your tools
 for you: Set up has it find what your agents can already reach (Slack, Linear, your calendar), test each with one read,
 and add what's missing after you OK the exact change.
 
@@ -144,6 +161,8 @@ tracked like any PR:
 - Merge, When ready (merge when the pipeline succeeds), Add reviewers (by GitLab username) and retargeting a stacked
   merge request after its parent merges all go through glab. When ready needs a pipeline running on the merge
   request's latest commit: without one GitLab would merge at once, so Follow-up says so instead.
+- The Pull requests page lists your merge requests beside your GitHub pull requests. Approve one, with a few seconds
+  to Undo, or comment on its description and images and send it all as one review.
 - Agents in a GitLab project are told glab's commands (`glab mr create`, `glab mr update`) instead of gh's,
   `wait_for_checks` waits for the pipeline, and `register_pr` takes the merge request's URL.
 

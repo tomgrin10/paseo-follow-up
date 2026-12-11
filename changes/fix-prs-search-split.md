@@ -1,1 +1,0 @@
-- The Pull requests page no longer drops an account's pull requests when that account has many of them, and it uses fewer of your GitHub requests per read.

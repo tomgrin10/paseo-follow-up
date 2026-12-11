@@ -1,1 +1,0 @@
-- Home's "N to archive" count is now a filter: press it to list just the workspaces ready to archive. Clock-time snoozes read "Until 18:00", and a priority note from Paseo itself no longer carries a "Paseo" chip.
