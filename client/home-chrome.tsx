@@ -12,8 +12,8 @@ import type { HomeFilter } from "../shared/list-entries";
 import { filterStop, layoutHint, homeSearchDocs, homeSearchResults, indexDocs, defaultActive, type OmniboxItem, type OmniboxProvider } from "../shared/search";
 import { fullPlaceholder, type Placeholder } from "../shared/placeholder-fit";
 import { DEFAULT_SORT, isMenuSort, MENU_SORTS, SORT_HINT, SORT_LABEL, type SortMode } from "../shared/sort";
-import { elsewhereText, focusName, focusOn, narrowParts, unfocused } from "../shared/focus";
-import { ACTIVE_LABEL, ACTIVE_WINDOWS, activeLine, GROUPING_LABEL, GROUPINGS, homeViewFiltered, SHOW_ITEMS, SHOW_LABEL, TITLE_LABEL, TITLE_SOURCES, type ActiveWindow, type HomeView } from "../shared/home-arrange";
+import { elsewhereText, filterOn, filterParts, narrowParts, unfiltered } from "../shared/filters";
+import { ACTIVE_LABEL, ACTIVE_WINDOWS, activeLine, detailsValue, DISPLAY_SECTIONS, GROUPING_LABEL, GROUPINGS, homeViewFiltered, SHOW_ITEMS, SHOW_LABEL, TITLE_LABEL, TITLE_SOURCES, type ActiveWindow, type HomeView } from "../shared/home-arrange";
 import { rankFooter } from "../shared/ranker";
 import { meters, meterText, type Meter } from "../shared/usage";
 import { resourceMeter, type Resources } from "../shared/resources";
@@ -313,18 +313,21 @@ export type RankState = { enabled: boolean; running: boolean; healthLine: string
 
 
 type Rerank = () => Promise<{ ok: boolean; skipped: string | null; error: string | null; top?: { title: string }[] }>;
-type DisplayPage = "root" | "grouping" | "sort" | "title" | "show" | "focus" | "active";
+type DisplayPage = "root" | "grouping" | "sort" | "title" | "show" | "project" | "host" | "labels" | "active";
 
 /**
  * Home's and the sidebar view's Display menu: Paseo's sidebar options button and menu shape (one row per decision with
  * its current value, its options a page down), over the one setting both lists share (`home_sort` + `home_view`,
- * shared/home-arrange.ts). Sort keeps Follow-up's orders with Re-rank now and the ranking's age; Project and Labels
- * filter, and appear once there is something to filter by (or a filter is on). A filter on shows as a dot.
+ * shared/home-arrange.ts). Its rows sit in three plain sections (`DISPLAY_SECTIONS`, invariant 414): which workspaces
+ * the list holds (Project, Host with two hosts or more, Labels once there are any, Active, Background), how they are
+ * arranged (Group by, Sort by), and what each row says (Title, Details). Sort keeps Follow-up's orders with Re-rank now
+ * and the ranking's age. A filter on shows as a dot.
  */
-export function DisplayMenu({ theme, mode, onSort, view, onView, projects, labels, rankedAt, touch, rank = null, onRerank, active = "any", onActive }: {
+export function DisplayMenu({ theme, mode, onSort, view, onView, projects, labels, hosts = [], rankedAt, touch, rank = null, onRerank, active = "any", onActive }: {
   /** This surface's own Active filter (invariant 294), beside its own Sort. */ active?: ActiveWindow; onActive?: (w: ActiveWindow) => void;
   theme: Theme; mode: SortMode; onSort: (m: SortMode) => void;
-  view: HomeView; onView: (patch: Partial<HomeView>) => void; projects: readonly string[]; labels: readonly string[]; rankedAt: string | null; touch: boolean; rank?: RankState; onRerank?: Rerank }) {
+  view: HomeView; onView: (patch: Partial<HomeView>) => void; projects: readonly string[]; labels: readonly string[];
+  /** Host labels the list holds (`ArrangedHome.hosts`): empty with one host, so there is no Host row. */ hosts?: readonly string[]; rankedAt: string | null; touch: boolean; rank?: RankState; onRerank?: Rerank }) {
   const c = theme.colors;
   const [page, setPage] = useState<DisplayPage | null>(null);
   const now = useMinute();
@@ -363,39 +366,48 @@ export function DisplayMenu({ theme, mode, onSort, view, onView, projects, label
     item(key, label, set, { glyph: (Array.isArray(current) ? current.includes(value) : current === value) ? "Check" : null, hint, selected: Array.isArray(current) ? current.includes(value) : current === value });
   const toggleIn = (list: readonly string[], v: string) => list.includes(v) ? list.filter(x => x !== v) : [...list, v];
   const showLabels = labels.length > 0 || view.labels.length > 0;
-  const shown = SHOW_ITEMS.filter(k => view.show[k]).map(k => SHOW_LABEL[k]);
+  const hostChoices = [...new Set([...hosts, ...view.hosts])];
+  const showHosts = hosts.length > 1 || view.hosts.length > 0;
+  const shown = SHOW_ITEMS.filter(k => view.show[k]);
+  const filterPage = (title: string, all: string, field: "projects" | "hosts" | "labels", choices: readonly string[]) => <>{back(title)}
+    {item("all", all, () => { onView({ [field]: [] } as Partial<HomeView>); close(); }, { glyph: view[field].length ? null : "Check", selected: !view[field].length })}{sep("f1")}
+    <ScrollView style={{ maxHeight: touch ? 420 : 320 }}>
+      {choices.map(v => choose(`${field}:${v}`, view[field], v, v, () => onView({ [field]: toggleIn(view[field], v) } as Partial<HomeView>)))}
+    </ScrollView></>;
+  const head = (key: string, title: string, first = false) => <Text key={key} accessibilityRole="header" style={{ color: c.foregroundMuted, fontSize: 11, fontWeight: "500", paddingHorizontal: touch ? 12 : 10, paddingTop: first ? 4 : 10, paddingBottom: 2 }}>{title}</Text>;
   let body: ReactNode;
   switch (page) {
-    case "grouping": body = <>{back("Grouping")}{GROUPINGS.map(g => choose(g, view.grouping, g, GROUPING_LABEL[g], () => { onView({ grouping: g }); close(); }))}</>; break;
-    case "sort": body = <>{back("Sort")}{MENU_SORTS.map(m => choose(m, sort, m, SORT_LABEL[m], () => { onSort(m); close(); }, SORT_HINT[m]))}
+    case "grouping": body = <>{back("Group by")}{GROUPINGS.map(g => choose(g, view.grouping, g, GROUPING_LABEL[g], () => { onView({ grouping: g }); close(); }))}</>; break;
+    case "sort": body = <>{back("Sort by")}{MENU_SORTS.map(m => choose(m, sort, m, SORT_LABEL[m], () => { onSort(m); close(); }, SORT_HINT[m]))}
       {(rank?.enabled && onRerank || note) && sep("s1")}
       {rank?.enabled && onRerank && item("rerank", running ? "Ranking…" : "Re-rank now", () => void rerank(), { glyph: running ? <Spinner color={c.foregroundMuted} size={menuGlyph(touch).size - 2} label="Ranking" /> : "RefreshCw", disabled: running, muted: running })}
       {note && <Text style={{ color: c.foregroundMuted, fontSize: 11, paddingHorizontal: touch ? 12 : 10, paddingTop: 4, paddingBottom: 6 }}>{note}</Text>}</>; break;
     case "title": body = <>{back("Title")}{TITLE_SOURCES.map(t => choose(t, view.title, t, TITLE_LABEL[t], () => { onView({ title: t }); close(); }))}</>; break;
     // Show's items toggle in place: the menu stays open so several can change at once.
-    case "show": body = <>{back("Show")}{SHOW_ITEMS.map(k => item(k, SHOW_LABEL[k], () => onView({ show: { ...view.show, [k]: !view.show[k] } }), { glyph: view.show[k] ? "Check" : null, selected: view.show[k] }))}</>; break;
-    // Focus (shared/focus.ts): Display's Project and Labels filter as one page. Off, then each project, then each
-    // label; picks toggle in place and combine, so the menu stays open for a second pick.
-    case "focus": body = <>{back("Focus")}{item("off", "Off", () => { onView(unfocused(view)); close(); }, { glyph: focusOn(view) ? null : "Check", selected: !focusOn(view), hint: "Every project and label" })}{sep("f1")}
-      <ScrollView style={{ maxHeight: touch ? 420 : 320 }}>
-        {[...new Set([...projects, ...view.projects])].map(p => choose(`p:${p}`, view.projects, p, p, () => onView({ projects: toggleIn(view.projects, p) })))}
-        {showLabels && <Text style={{ color: c.foregroundMuted, fontSize: 11, paddingHorizontal: touch ? 12 : 10, paddingTop: 8, paddingBottom: 2 }}>Labels</Text>}
-        {showLabels && [...new Set([...labels, ...view.labels])].map(l => choose(`l:${l}`, view.labels, l, l, () => onView({ labels: toggleIn(view.labels, l) })))}
-      </ScrollView></>; break;
+    case "show": body = <>{back("Details")}{SHOW_ITEMS.map(k => item(k, SHOW_LABEL[k], () => onView({ show: { ...view.show, [k]: !view.show[k] } }), { glyph: view.show[k] ? "Check" : null, selected: view.show[k] }))}</>; break;
+    // Project, Host and Labels (shared/filters.ts): All first, then each choice; picks toggle in place and combine, so
+    // the menu stays open for a second pick.
+    case "project": body = filterPage("Project", "All projects", "projects", [...new Set([...projects, ...view.projects])]); break;
+    case "host": body = filterPage("Host", "All hosts", "hosts", hostChoices); break;
+    case "labels": body = filterPage("Labels", "All labels", "labels", [...new Set([...labels, ...view.labels])]); break;
     // Active (invariant 294): this surface's own, like Sort. Any time first: the default, what the line's Show all sets.
     case "active": body = <>{back("Active")}{ACTIVE_WINDOWS.map(w => choose(`a:${w}`, active, w, ACTIVE_LABEL[w], () => { onActive?.(w); close(); }))}
       <Text style={{ color: c.foregroundMuted, fontSize: 11, paddingHorizontal: touch ? 12 : 10, paddingTop: 6, paddingBottom: 6 }}>Workspaces that need you, are working or sending, snoozed or pinned always show.</Text></>; break;
+    // Three sections (DISPLAY_SECTIONS, invariant 414): which workspaces, how they're arranged, what each row says.
     default: body = <>
-      {item("grouping", "Grouping", () => setPage("grouping"), { glyph: "LayoutList", value: GROUPING_LABEL[view.grouping], next: true })}
-      {item("sort", "Sort", () => setPage("sort"), { glyph: "ArrowUpDown", value: SORT_LABEL[sort], next: true })}
+      {head("s1", DISPLAY_SECTIONS[0], true)}
+      {item("project", "Project", () => setPage("project"), { glyph: "Folder", value: view.projects.length ? view.projects.join(", ") : "All", next: true })}
+      {showHosts && item("host", "Host", () => setPage("host"), { glyph: "Server", value: view.hosts.length ? view.hosts.join(", ") : "All", next: true })}
+      {showLabels && item("labels", "Labels", () => setPage("labels"), { glyph: "Tag", value: view.labels.length ? view.labels.join(", ") : "All", next: true })}
       {onActive && item("active", "Active", () => setPage("active"), { glyph: "Clock", value: ACTIVE_LABEL[active], next: true })}
+      {/* A setting, not a command: its value says what the list does with them, like the rows above. */}
+      {item("background", "Background", () => onView({ show_background: !view.show_background }), { glyph: view.show_background ? "Eye" : "EyeOff", value: view.show_background ? "Shown" : "Hidden", selected: view.show_background })}
+      {head("s2", DISPLAY_SECTIONS[1])}
+      {item("grouping", "Group by", () => setPage("grouping"), { glyph: "LayoutList", value: GROUPING_LABEL[view.grouping], next: true })}
+      {item("sort", "Sort by", () => setPage("sort"), { glyph: "ArrowUpDown", value: SORT_LABEL[sort], next: true })}
+      {head("s3", DISPLAY_SECTIONS[2])}
       {item("title", "Title", () => setPage("title"), { glyph: "Type", value: TITLE_LABEL[view.title], next: true })}
-      {item("show", "Show", () => setPage("show"), { glyph: "Eye", value: shown.length === SHOW_ITEMS.length ? "All" : shown.length ? `${shown.length} on` : "None", next: true })}
-      {sep("r1")}
-      {item("focus", "Focus", () => setPage("focus"), { glyph: "Crosshair", value: focusOn(view) ? focusName(view) : "Off", next: true })}
-      {sep("r2")}
-      {/* A setting, not a command: its state reads On or Off like the rows above show their values. */}
-      {item("background", "Show background", () => onView({ show_background: !view.show_background }), { glyph: view.show_background ? "Eye" : "EyeOff", value: view.show_background ? "On" : "Off", selected: view.show_background })}
+      {item("show", "Details", () => setPage("show"), { glyph: "Eye", value: detailsValue(shown), next: true })}
     </>;
   }
   return <View style={{ position: "relative", zIndex: 20 }}>
@@ -412,19 +424,22 @@ export function DisplayMenu({ theme, mode, onSort, view, onView, projects, label
 }
 
 /**
- * The one line above Home's and the sidebar view's lists while the list is narrowed: what narrows it (`narrowParts`:
- * the focus, then this surface's Active window with how many quiet workspaces it hides, invariant 294), how many need
- * you outside the focus (a tap peeks at everything on this screen), and one action. With a focus on it is End (the
- * focus ends; this surface's Active stays, it is a preference like Sort); with only Active on it is Show all. While
- * peeking: "Showing everything · Back to focus". A peek is the screen's own state: the saved focus, the badge and the
- * phone don't change. A later filter adds a part to this line, never a second line or a second count.
+ * The one line above Home's and the sidebar view's lists while the list is narrowed: each Display filter by name
+ * (`narrowParts`: "Project: app", "Host: laptop"), then this surface's Active window with how many quiet workspaces it
+ * hides (invariant 294), how many need you outside the filters (a tap peeks at everything on this screen), and one
+ * action. With a filter on it is Clear (the filters clear; this surface's Active stays, it is a preference like Sort);
+ * with only Active on it is Show all. While peeking: "Showing everything · Filter again". A peek is the screen's own
+ * state: the saved filters, the badge and the phone don't change. A later filter adds a part to this line, never a
+ * second line or a second count.
  */
+/** A filter's words stay on one line when the list wraps ("Host: laptop", never "Host:" then "laptop"). */
+const keepTogether = (part: string) => part.replace(/ /g, "\u00a0");
 export function FilterLine({ theme, view, onView, touch, outside = 0, peek = false, onPeek, active = "any", inactive = 0, onActive }: { theme: Theme; view: HomeView; onView: (patch: Partial<HomeView>) => void; touch: boolean;
-  /** Needs-you lines the focus hides (`ArrangedHome.outsideFocus`). */ outside?: number;
-  /** This screen is showing everything while the focus stays on. */ peek?: boolean; onPeek?: (on: boolean) => void;
+  /** Needs-you lines the filters hide (`ArrangedHome.outsideFilter`). */ outside?: number;
+  /** This screen is showing everything while the filters stay on. */ peek?: boolean; onPeek?: (on: boolean) => void;
   /** This surface's Active window and the rows only it hid (`ArrangedHome.inactive`). */ active?: ActiveWindow; inactive?: number; onActive?: (w: ActiveWindow) => void }) {
   const c = theme.colors;
-  const focused = focusOn(view);
+  const filtered = filterOn(view);
   const activePart = activeLine(active, inactive);
   const parts = narrowParts(view, activePart);
   if (!parts.length) return null;
@@ -433,21 +448,21 @@ export function FilterLine({ theme, view, onView, touch, outside = 0, peek = fal
     style={{ minHeight: touch ? 32 : undefined, justifyContent: "center" }}>
     <Text numberOfLines={1} style={{ color: strong ? c.foreground : c.foregroundMuted, fontSize: size, fontWeight: strong ? "500" : "400", textDecorationLine: strong ? "none" : "underline" }}>{label}</Text>
   </Pressable>;
-  // Only Active on: the quiet line it had before Focus (muted words, Show all); Focus leads with its mark.
-  const strong = focused && !peek;
-  return <View testID="follow-up-focus-line" style={{ flexDirection: "row", alignItems: "center", gap: 10, paddingTop: touch ? 8 : 6 }}>
-    {focused && <Icon name="Crosshair" size={touch ? 14 : 12} color={peek ? c.foregroundMuted : c.foreground} />}
-    {/* The focus leads in full ink; this surface's Active part follows muted. Narrow lists (the sidebar, a phone)
+  // Only Active on: the quiet line (muted words, Show all); a filter leads with its mark.
+  const strong = filtered && !peek;
+  return <View testID="follow-up-filter-line" style={{ flexDirection: "row", alignItems: "center", gap: 10, paddingTop: touch ? 8 : 6 }}>
+    {filtered && <Icon name="ListFilter" size={touch ? 14 : 12} color={peek ? c.foregroundMuted : c.foreground} />}
+    {/* The filters lead in full ink; this surface's Active part follows muted. Narrow lists (the sidebar, a phone)
         wrap the words to a second line rather than cut the Active part off. */}
     <Text numberOfLines={2} style={{ flexShrink: 1, minWidth: 0, color: strong ? c.foreground : c.foregroundMuted, fontSize: size, fontWeight: strong ? "500" : "400" }}>
-      {peek && focused ? activePart ? "Focus paused" : "Showing everything" : focused ? parts[0] : parts.join(" · ")}
-      {focused && activePart && <Text style={{ color: c.foregroundMuted, fontWeight: "400" }}>{` · ${activePart}`}</Text>}
+      {peek && filtered ? activePart ? "Filters paused" : "Showing everything" : filtered ? filterParts(view).map(keepTogether).join(" · ") : parts.join(" · ")}
+      {filtered && activePart && <Text style={{ color: c.foregroundMuted, fontWeight: "400" }}>{` · ${activePart}`}</Text>}
     </Text>
     <View style={{ flex: 1 }} />
-    {!focused ? link("Show all", "Show all workspaces", () => onActive?.("any"), true)
-      : peek ? link("Back to focus", "Back to focus", () => onPeek?.(false), true)
+    {!filtered ? link("Show all", "Show all workspaces", () => onActive?.("any"), true)
+      : peek ? link("Filter again", "Filter again", () => onPeek?.(false), true)
       : <>{outside > 0 && !!onPeek && link(elsewhereText(outside), `${elsewhereText(outside)}. Show everything here`, () => onPeek(true))}
-        {link("End", "End focus", () => { onPeek?.(false); onView(unfocused(view)); }, true)}</>}
+        {link("Clear", "Clear filters", () => { onPeek?.(false); onView(unfiltered(view)); }, true)}</>}
   </View>;
 }
 

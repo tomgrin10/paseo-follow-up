@@ -97,6 +97,8 @@ export type PaseoWorkspaceLite = {
   labels?: string[];
   /** The host's label, on a row from another host in the merged sidebar list (a-host-label-names-only-the-others). */
   host?: string;
+  /** Every row's host label, the main host's too, while more than one host is drawn: what Display's Host filter tests (invariant 414). */
+  hostName?: string;
   /** Its host can't be reached: the row is as last seen, muted (one-list-covers-every-host). */
   offline?: true;
   /** A workspace an agent or plugin started in the background; hidden unless Show background is on. */

@@ -80,15 +80,16 @@ off with **Follow-up: Done** in the sidebar's Show menu. Older Paseo versions ge
 
 <img alt="The workspace panel beside the agent's chat: 1 of 3 PRs merged, a stack bar, a question to answer, a failed check for the agent to fix and a task waiting on a deploy" src="screenshots/follow-up-panel.png">
 
-### Focus on one project
+### Show only one project or host
 
-To see only one project's work, right-click one of its rows (long-press on a phone) and pick **Focus on app**, or
-pick it in Display → **Focus** (the sliders icon over Home and the sidebar view), which also takes labels and several
-picks. Home, the sidebar view, Follow-up's sidebar badge, the right pane and Catch up then show only that work, and
-"Sign off & next" stays inside it. Everything else keeps running. One line above the list says **Focus: app**, how many
-need you elsewhere, and **End**; tap the count to see everything on that screen until **Back to focus**. The focus is
-saved on the host, so your phone follows it. Paseo's own sidebar and its notifications aren't Follow-up's and still
-show everything.
+To see only one project's work, right-click one of its rows (long-press on a phone) and pick **Show only app**, or
+pick it in Display → **Project** (the sliders icon over Home and the sidebar view). **Labels** filters the same way, and
+with more than one host **Host** shows only one host's workspaces; filters combine, and each takes several picks.
+Home, the sidebar view, Follow-up's sidebar badge, the right pane and Catch up then show only that work, and "Sign off &
+next" stays inside it. Everything else keeps running. One line above the list says **Project: app**, how many need
+you elsewhere, and **Clear**; tap the count to see everything on that screen until **Filter again**. Filters are saved
+on the host, so your phone follows them. Paseo's own sidebar and its notifications aren't Follow-up's and still show
+everything.
 
 ### Answer a question
 
