@@ -1,1 +1,0 @@
-- On Paseo 0.21, an agent that is waiting on agents it started counts as working. It no longer shows as finished, Done waits for it, and archiving its workspace warns that an agent is still working there.

@@ -105,6 +105,7 @@ A Pull requests page, GitLab merge requests, and one Home for all your Paseo hos
 - On Paseo 0.20.3 and later, Follow-up's rows show for every agent's tool calls in a chat, whichever provider the agent runs on.
 - You can paste and attach images when you reply to or start an Antigravity agent.
 - Rename title with AI lets you choose how long names can be: 4 to 10 words and a character limit, in Settings → Agents → Summaries.
+- On Paseo 0.21, an agent waiting on agents it started counts as working: it no longer shows as finished, Done waits for it, and archiving its workspace warns that an agent is still working there.
 
 ### Dispatch, Settings and shortcuts
 
@@ -131,6 +132,9 @@ A Pull requests page, GitLab merge requests, and one Home for all your Paseo hos
 - On macOS, Follow-up works when your Paseo folder or temp folder is reached through a symlink.
 - On macOS, Follow-up starts again on its own after it was stopped abruptly, instead of waiting on what the stopped copy left behind.
 - A rare error when Follow-up saved your settings or setup progress twice at once is gone.
+- In the workspace view, cards no longer jump between columns when you fold a section, answer the last question or come back to a workspace. The agent card stays under Needs you.
+- On a phone, the sidebar's list no longer runs under Paseo's bottom bar: its last rows end above it again.
+- In PR stats, each column's name sits over its own bar and number. In a narrow window the table becomes a list sorted by one column.
 
 </details>
 

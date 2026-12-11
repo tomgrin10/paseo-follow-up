@@ -1,1 +1,0 @@
-- Cards in the wide workspace view no longer jump between columns when you fold a section, answer the last question or come back to a workspace.
