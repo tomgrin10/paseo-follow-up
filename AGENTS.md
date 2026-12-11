@@ -4873,6 +4873,13 @@ These are product rules. Each has tests, and breaking one is a bug even when the
    `application/octet-stream`, an attachment a browser won't draw (live, 2026-12-11). When the image can't be read or
    uploaded the note falls back to the original image and the words. Guarded by
    `tests/pr-review-gitlab.test.ts`.
+412. **A stats header spans its column's bar and number** (`a-stats-header-spans-its-cell`). The desktop PR stats
+   table's header row and every person row take their column widths from one geometry, `statsColumns`
+   (`shared/pr-stats-page.ts`): per stat column a lead, the bar, a gap and the number, the person column taking what's
+   left. Each header's box is its cells' bar and number, and its label starts where the bar starts; no column is sized
+   by flex. A table too narrow for every column at its smallest is drawn as the phone's list, never overflowing.
+   Guarded by `tests/pr-stats-header.test.ts` and the render check `statsHeaderAligned` in `scripts/screenshots.mjs`
+   (`--only pr-stats-header`, and the `prs` flow's `prs-stats` shots): within 1 px at 1440, 1920 and 2560.
 
 ## Bugs
 
