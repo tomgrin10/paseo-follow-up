@@ -4933,6 +4933,16 @@ These are product rules. Each has tests, and breaking one is a bug even when the
    `rowViolations` guards it too. 2026-12-11, the Paseo 0.21 review: an agent waiting only on agents it started read
    idle, and a Waiting workspace's Archive dropped the warning, because every check read only background work or
    `status === "running"`. Guarded by `tests/waiting-status.test.ts`.
+419. **A stack lands on its base** (`a-stack-lands-on-its-base`). The default branch is one branch a stack may land on,
+   not the only one. Merge accepts a bottom PR whose base is the default branch or a branch no open PR has as its head
+   (a long-lived integration branch such as `dev`), from one rule, `landingBranch` (`shared/pr-actions.ts`), over the
+   snapshot's `baseIsPr` (GitHub's full read: whether an open PR in the repository owns the base; absent while not
+   known, which still asks for a refresh). Everything that moves a stack moves it to that branch: children are
+   retargeted to it as their parents merge (`githubExecute`, and the "Retargeted … to" line), Graphite's merge gets it
+   as the trunk, and the restack repair names the merged parent's base. A base that is another PR's branch still
+   refuses with "Refresh the stack's parent relationships". Issue #733: a PR into an integration branch, with the
+   default branch elsewhere, was always refused, since the bottom PR had to target the default branch. Guarded by
+   `tests/pr-workflow.test.ts` and `tests/github.test.ts`.
 
 ## Bugs
 

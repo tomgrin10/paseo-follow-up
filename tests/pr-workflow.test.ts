@@ -281,9 +281,9 @@ test("stacks come from base-branch chains, never overriding a registered parent"
   inferBaseChains(g); assert.equal(g.prs[1].parent, null);
 });
 
-async function githubFixture(o: { refuseFirstChildMerge?: boolean } = {}) {
+async function githubFixture(o: { refuseFirstChildMerge?: boolean; land?: { base: string; baseIsPr?: boolean } } = {}) {
   const root = await mkdtemp(join(tmpdir(), "follow-gh-actions-")); const store = testStore(Store, root);
-  const bottom = pr({ snapshot: ghSnapshot({ headBranch: "feat-a", head: "a1" }) });
+  const bottom = pr({ snapshot: ghSnapshot({ headBranch: "feat-a", head: "a1", ...(o.land ? { base: o.land.base, ...(o.land.baseIsPr !== undefined ? { baseIsPr: o.land.baseIsPr } : {}) } : {}) }) });
   const top = pr({ key: "example/app#2", number: 2, parent: bottom.key, snapshot: ghSnapshot({ headBranch: "feat-b", base: "feat-a", head: "b1" }) });
   await store.mutate(s => s.workspaces.push(workspace({ prs: [top, bottom] })));
   let observed: Pr[] = [top, bottom];
@@ -303,6 +303,28 @@ async function githubFixture(o: { refuseFirstChildMerge?: boolean } = {}) {
   actions.savedMethod = () => "merge";
   return { store, actions, calls, graphiteCalls, bottom, top, observe: (prs: Pr[]) => { observed = prs; }, close: async () => { await actions.close(); await rm(root, { recursive: true, force: true }); } };
 }
+
+// Invariant 419 a-stack-lands-on-its-base: the default branch is one landing branch, not the only one. A stack into a
+// long-lived branch no open PR owns (an integration branch such as `stage`) merges, and its child moves to that branch.
+test("419: a stack into an integration branch merges, and the child is retargeted to that branch, not the default one", async () => {
+  const f = await githubFixture({ land: { base: "stage", baseIsPr: false } }); try {
+    const plan = await f.actions.prepare("workspace", f.top.key, "merge");
+    assert.ok(plan.prs.every(p => !p.blockers.length), JSON.stringify(plan.prs));
+    const reply = await f.actions.confirm(plan.id, "downstack");
+    assert.equal(reply.state, "submitted", reply.result);
+    assert.deepEqual(f.calls, ["merge #1 merge a1", "retarget #2 stage", "merge #2 merge b1"]);
+    assert.match(reply.result, /Retargeted #2 to stage/);
+  } finally { await f.close(); }
+});
+
+test("419: a bottom PR on another PR's branch, or on a base not read yet, still asks for a refresh", async () => {
+  for (const land of [{ base: "feat-0", baseIsPr: true }, { base: "stage" }]) {
+    const f = await githubFixture({ land }); try {
+      const plan = await f.actions.prepare("workspace", f.top.key, "merge");
+      assert.deepEqual(plan.prs[0].blockers, ["Refresh the stack's parent relationships"], JSON.stringify(land));
+    } finally { await f.close(); }
+  }
+});
 
 test("GitHub mode: downstack merge goes in order, retargets the child after its parent merges, and never calls Graphite", async () => {
   const f = await githubFixture(); try {

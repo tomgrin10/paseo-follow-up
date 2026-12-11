@@ -505,6 +505,8 @@ export class Github {
             const trunkChecks = open && stacked(data) ? [...(repository.defaultBranchRef.branchProtectionRule?.requiredStatusCheckContexts ?? []), ...await rulesFor(trunk, trunkRules)] : [];
             const required = [...new Set([...(data.baseRef?.branchProtectionRule?.requiredStatusCheckContexts ?? []), ...base, ...trunkChecks])];
             const snapshot = parsePr(data, trunk, askedAt, required);
+            // Whether the base is another open PR's branch: a stack may land on a base no PR owns (invariant 419).
+            if (data.baseRefName !== trunk && data.baseRef?.associatedPullRequests) snapshot.baseIsPr = !!stacked(data);
             const print = fingerprint(data);
             if (print) this.fingerprints.set(p.key, print); else this.fingerprints.delete(p.key);
             this.fullAt.set(p.key, this.now());

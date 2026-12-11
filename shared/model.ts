@@ -43,6 +43,12 @@ export const snapshotSchema = z.object({
   title: z.string(), url: z.string(), state: z.enum(["OPEN", "MERGED", "CLOSED"]),
   head: z.string(), base: z.string(), trunk: z.string(), draft: z.boolean(),
   headBranch: z.string().default(""), graphiteMergeStatus: z.string().nullable().default(null),
+  /**
+   * Whether the base branch is another open PR's head branch (the PR is stacked on it). Read by GitHub's full read for a
+   * base other than the default branch; absent when not known. False means a long-lived branch such as `dev`, which a
+   * stack may land on like the default branch (invariant 419, `landingBranch`).
+   */
+  baseIsPr: z.boolean().optional(),
   conflict: z.boolean(), reviewDecision: z.string(),
   /**
    * The newest CHANGES_REQUESTED review (any author, a bot included): when it was submitted and the commit it reviewed.
