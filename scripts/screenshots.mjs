@@ -12628,7 +12628,7 @@ function prsDetailReply(number) {
   const body = prsBody(number);
   const html = number === 2210 || number === 2205 ? `<p>…</p><img src="https://private-user-images.githubusercontent.com/1/${id}.png?jwt=fixture-signed" alt="${number === 2210 ? "Delivery log with retries" : "Plan queries per request, before and after"}">` : "<p>A short change.</p>";
   const files = PRS_FILES.get(number) ?? [];
-  return { data: { repository: { pullRequest: { body, bodyHTML: html, headRefOid: `7d1e${number}a`, viewerDidAuthor: number === 142 || undefined, reviewThreads: prsThreads(number), ...prsFacts(number),
+  return { data: { repository: { pullRequest: { body, bodyHTML: html, headRefOid: `7d1e${number}a`, viewerDidAuthor: number === 142 || undefined, reviewThreads: prsThreads(number), submitted: prsSubmitted(number), ...prsFacts(number),
     files: { totalCount: files.length, pageInfo: { hasNextPage: false, endCursor: null }, nodes: files.map(([path, changeType, additions, deletions]) => ({ path, changeType, additions, deletions })) } } } } };
 }
 function prsBody(number) {
@@ -12805,7 +12805,24 @@ function prsDetailOnly({ path, body }) {
 }
 const PRS_KNOWN = new Map();
 /** The fake GitHub's handle for prs: the page's search and its descriptions; everything else falls through to the fixture gh. */
+/** prs-review (invariant 386): the invented "delivery log" screenshot #2210's description shows, as PNG bytes once drawn. */
+const PRS_IMAGE_SVG = "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"960\" height=\"540\" viewBox=\"0 0 960 540\" font-family=\"Helvetica, Arial, sans-serif\">\n  <rect width=\"960\" height=\"540\" fill=\"#f6f7f9\"/>\n  <rect x=\"0\" y=\"0\" width=\"960\" height=\"56\" fill=\"#ffffff\"/>\n  <line x1=\"0\" y1=\"56\" x2=\"960\" y2=\"56\" stroke=\"#e3e5e8\"/>\n  <circle cx=\"32\" cy=\"28\" r=\"10\" fill=\"#5b6ee1\"/>\n  <text x=\"54\" y=\"34\" font-size=\"18\" font-weight=\"700\" fill=\"#1d2126\">Acme Hooks</text>\n  <text x=\"200\" y=\"34\" font-size=\"15\" fill=\"#6b7280\">Endpoints</text>\n  <text x=\"300\" y=\"34\" font-size=\"15\" fill=\"#1d2126\" font-weight=\"700\">Delivery log</text>\n  <text x=\"420\" y=\"34\" font-size=\"15\" fill=\"#6b7280\">Settings</text>\n  <rect x=\"32\" y=\"80\" width=\"896\" height=\"430\" rx=\"10\" fill=\"#ffffff\" stroke=\"#e3e5e8\"/>\n  <text x=\"56\" y=\"116\" font-size=\"20\" font-weight=\"700\" fill=\"#1d2126\">Deliveries</text>\n  <rect x=\"760\" y=\"96\" width=\"144\" height=\"30\" rx=\"6\" fill=\"#eef0f3\"/>\n  <text x=\"776\" y=\"116\" font-size=\"13\" fill=\"#4b5563\">Last 24 hours \u25be</text>\n  <g font-size=\"12\" fill=\"#6b7280\" font-weight=\"700\">\n    <text x=\"56\" y=\"160\">EVENT</text><text x=\"300\" y=\"160\">ENDPOINT</text><text x=\"560\" y=\"160\">STATUS</text><text x=\"690\" y=\"160\">ATTEMPTS</text><text x=\"820\" y=\"160\">LAST TRY</text>\n  </g>\n  <line x1=\"56\" y1=\"172\" x2=\"904\" y2=\"172\" stroke=\"#e3e5e8\"/>\n  <g font-size=\"14\" fill=\"#1d2126\">\n    <text x=\"56\" y=\"204\">invoice.paid</text><text x=\"300\" y=\"204\">hooks.acme.test/pay</text><text x=\"690\" y=\"204\">3 / 12</text><text x=\"820\" y=\"204\">2 min ago</text>\n    <text x=\"56\" y=\"252\">order.created</text><text x=\"300\" y=\"252\">hooks.acme.test/ord</text><text x=\"690\" y=\"252\">1 / 12</text><text x=\"820\" y=\"252\">5 min ago</text>\n    <text x=\"56\" y=\"300\">invoice.failed</text><text x=\"300\" y=\"300\">billing.example.test</text><text x=\"690\" y=\"300\">12 / 12</text><text x=\"820\" y=\"300\">1 h ago</text>\n    <text x=\"56\" y=\"348\">user.invited</text><text x=\"300\" y=\"348\">hooks.acme.test/usr</text><text x=\"690\" y=\"348\">2 / 12</text><text x=\"820\" y=\"348\">12 min ago</text>\n    <text x=\"56\" y=\"396\">order.shipped</text><text x=\"300\" y=\"396\">hooks.acme.test/ord</text><text x=\"690\" y=\"396\">1 / 12</text><text x=\"820\" y=\"396\">20 min ago</text>\n    <text x=\"56\" y=\"444\">refund.created</text><text x=\"300\" y=\"444\">billing.example.test</text><text x=\"690\" y=\"444\">5 / 12</text><text x=\"820\" y=\"444\">31 min ago</text>\n  </g>\n  <g font-size=\"12\" font-weight=\"700\">\n    <rect x=\"560\" y=\"189\" width=\"72\" height=\"22\" rx=\"11\" fill=\"#fdf0dc\"/><text x=\"572\" y=\"204\" fill=\"#a15c00\">Retrying</text>\n    <rect x=\"560\" y=\"237\" width=\"72\" height=\"22\" rx=\"11\" fill=\"#e3f4ea\"/><text x=\"568\" y=\"252\" fill=\"#1f7a4d\">Delivered</text>\n    <rect x=\"560\" y=\"285\" width=\"72\" height=\"22\" rx=\"11\" fill=\"#fbe4e4\"/><text x=\"576\" y=\"300\" fill=\"#b42318\">Gave up</text>\n    <rect x=\"560\" y=\"333\" width=\"72\" height=\"22\" rx=\"11\" fill=\"#fdf0dc\"/><text x=\"572\" y=\"348\" fill=\"#a15c00\">Retrying</text>\n    <rect x=\"560\" y=\"381\" width=\"72\" height=\"22\" rx=\"11\" fill=\"#e3f4ea\"/><text x=\"568\" y=\"396\" fill=\"#1f7a4d\">Delivered</text>\n    <rect x=\"560\" y=\"429\" width=\"72\" height=\"22\" rx=\"11\" fill=\"#fdf0dc\"/><text x=\"572\" y=\"444\" fill=\"#a15c00\">Retrying</text>\n  </g>\n  <g stroke=\"#eef0f3\"><line x1=\"56\" y1=\"224\" x2=\"904\" y2=\"224\"/><line x1=\"56\" y1=\"272\" x2=\"904\" y2=\"272\"/><line x1=\"56\" y1=\"320\" x2=\"904\" y2=\"320\"/><line x1=\"56\" y1=\"368\" x2=\"904\" y2=\"368\"/><line x1=\"56\" y1=\"416\" x2=\"904\" y2=\"416\"/></g>\n  <text x=\"56\" y=\"488\" font-size=\"13\" fill=\"#6b7280\">6 of 214 deliveries</text>\n</svg>";
+let PRS_IMAGE_PNG = null;
+async function prsImagePng(page) {
+  if (PRS_IMAGE_PNG) return PRS_IMAGE_PNG;
+  await page.setViewportSize({ width: 960, height: 540 });
+  await page.setContent(`<html><body style="margin:0">${PRS_IMAGE_SVG}</body></html>`);
+  PRS_IMAGE_PNG = await page.locator("svg").screenshot();
+  return PRS_IMAGE_PNG;
+}
+/** prs-review: the sent reviews a PR's read carries (`submitted`): one from a teammate, then whatever Submit sent. */
+function prsSubmitted(number) {
+  const nodes = number === 2210 && only.includes("prs-review") ? [{ id: "PRR_rin", body: "Ran it against the sandbox; the backoff timings match the doc.", state: "COMMENTED", url: "https://github.com/example/app/pull/2210#pullrequestreview-90", submittedAt: new Date(Date.now() - 50 * 60_000).toISOString(), author: { login: "rin-q", name: "Rin Quill" } }] : [];
+  for (const [i, r] of PRS_REVIEWS_SENT.entries()) if (String(r.pr) === `PR_${number}`) nodes.push({ id: `PRR_${i + 1}`, body: r.body, state: r.event === "COMMENT" ? "COMMENTED" : r.event === "APPROVE" ? "APPROVED" : "CHANGES_REQUESTED", url: `https://github.com/example/app/pull/${number}#pullrequestreview-${i + 1}`, submittedAt: new Date(Date.now() - 60_000).toISOString(), author: { login: "kai-dev", name: "Kai Doe" } });
+  return { nodes };
+}
 function prsHandle({ path, body }) {
+  if (path.startsWith("_signed/") && PRS_IMAGE_PNG) return { status: 200, raw: PRS_IMAGE_PNG, type: "image/png" };
   // A file's patch: the REST files page (invariant 331).
   const files = /^repos\/example\/app\/pulls\/(\d+)\/files\?/.exec(path ?? "");
   if (files) return { status: 200, body: (PRS_FILES.get(Number(files[1])) ?? []).map(([filename, , additions, deletions]) => ({
@@ -12837,6 +12854,12 @@ function prsHandle({ path, body }) {
  * because the host differs. The merge requests the developer ("kai.d") is on, every string invented.
  */
 const PRS_GL = arg("--prs-gitlab", "mixed");
+// !61's description carries one of the project's uploads (invariant 411): the fake glab serves this PNG for it (written
+// on the first shot, from PRS_IMAGE_SVG), answers the boxed SVG's upload, and logs every body glab sends to GL_LOG.
+const GL_SECRET = "0f1e2d3c4b5a69788796a5b4c3d2e1f0";
+const GL_BOXED = "9a8b7c6d5e4f30211203f4e5d6c7b8a9";
+let GL_IMAGE_FILE = null; let GL_LOG = null;
+const GL_BODY_61 = `Retries a delivery up to three times on a 5xx.\n\n- backs off exponentially\n- keeps the order per endpoint\n\n![Delivery log](/uploads/${GL_SECRET}/delivery-log.png)`;
 function prsGlFixture() {
   const host = "gitlab.acme.dev"; const at = new Date(BASE - 50 * 60_000).toISOString();
   const day = new Date(BASE - 24 * 3600_000).toISOString().slice(0, 10);
@@ -12858,10 +12881,19 @@ function prsGlFixture() {
     [`${host} projects/platform%2Fweb%2Fapp`]: { id: 4242, default_branch: "main", path_with_namespace: "platform/web/app", permissions: { project_access: { access_level: 40 }, group_access: null } },
     [`${host} user`]: { username: u, name: "Kai Doe" },
     [`${host} ${open}&author_username=${u}&per_page=100`]: authored,
-    [`${host} ${open}&reviewer_username=${u}&per_page=100`]: [mr(61, { title: "Retry webhook deliveries on 5xx", branch: "feat/webhook-retry", reviewers: [u], body: "Retries a delivery up to three times on a 5xx.\n\n- backs off exponentially\n- keeps the order per endpoint" })],
+    [`${host} ${open}&reviewer_username=${u}&per_page=100`]: [mr(61, { title: "Retry webhook deliveries on 5xx", branch: "feat/webhook-retry", reviewers: [u], body: GL_BODY_61 })],
     [`${host} ${open}&assignee_username=${u}&per_page=100`]: [authored[0]],
     [`${host} merge_requests?scope=all&state=merged&author_username=${u}&updated_after=${day}&per_page=100`]: [mr(60, { mine: true, state: "merged", title: "Log export failures with the job id", branch: "fix/export-log", status: "mergeable" })],
     [`${host} ${open}&approved_by_usernames%5B%5D=${u}&per_page=100`]: [],
+    // The review box's read of !61 (invariants 409, 410): the MR, its approvals, one draft the developer started on
+    // GitLab, and a host older than 19.7, so the box says that draft goes too.
+    [`${host} projects/platform%2Fweb%2Fapp/merge_requests/61`]: mr(61, { title: "Retry webhook deliveries on 5xx", branch: "feat/webhook-retry", reviewers: [u], body: GL_BODY_61 }),
+    [`${host} projects/platform%2Fweb%2Fapp/uploads/${GL_SECRET}/delivery-log.png`]: { $file: GL_IMAGE_FILE },
+    [`${host} POST projects/platform%2Fweb%2Fapp/uploads`]: { id: 77, alt: "Delivery-log-png-box.svg", url: `/uploads/${GL_BOXED}/Delivery-log-png-box.svg`, full_path: `/platform/web/app/uploads/${GL_BOXED}/Delivery-log-png-box.svg`, markdown: `![Delivery-log-png-box.svg](/uploads/${GL_BOXED}/Delivery-log-png-box.svg)` },
+    [`${host} POST projects/platform%2Fweb%2Fapp/merge_requests/61/draft_notes`]: { $next: "id" },
+    [`${host} projects/platform%2Fweb%2Fapp/merge_requests/61/approvals`]: { user_can_approve: true, user_has_approved: false, approved_by: [] },
+    [`${host} projects/platform%2Fweb%2Fapp/merge_requests/61/draft_notes?per_page=100`]: [{ id: 901, note: "Check the jitter here." }],
+    [`${host} version`]: { version: "19.6.2-ee" },
   };
 }
 async function prsGitlabShots({ shoot, call }) {
@@ -12881,9 +12913,20 @@ async function prsGitlabShots({ shoot, call }) {
     results.push({ shot: name, overflow, error: bad?.[0] ?? null, noun: text.includes(want), approveOnMr: false });
   };
   const open = async (page, vp, params, wait) => {
+    await glImage(page);
     await page.setViewportSize(vp); await openHome(page); await page.goto(url(params));
     await visible(page.getByText(wait)).waitFor({ timeout: 60_000 }); await page.waitForTimeout(600);
   };
+  // --prs-gitlab-before: the page as it was before Approve and reviews on GitLab (no review box to open).
+  const before = argv.includes("--prs-gitlab-before");
+  const MR_KEY = `${GL_REPO}#61`;
+  if (!before) {
+    await call("follow.pr-review-act", { key: MR_KEY, op: "discard" }).catch(() => {});
+    await call("follow.pr-review-act", { key: MR_KEY, op: "add", quote: { exact: "keeps the order per endpoint" }, body: "Does a retry wait for the deliveries queued after it?" });
+    // A box on the description's upload (invariant 411): the third row, "Gave up" after 12 of 12.
+    await call("follow.pr-review-act", { key: MR_KEY, op: "add", image: 1, box: { x: 0.04, y: 0.5, w: 0.92, h: 0.1 }, body: "This one gave up after 12 tries; should the cap be five, like exports?" });
+  }
+  const glImage = async page => { if (GL_IMAGE_FILE && !existsSync(GL_IMAGE_FILE)) await fs.writeFile(GL_IMAGE_FILE, await prsImagePng(page)); };
   for (const theme of ["light", "dark"]) for (const [size, vp] of [["desktop", DESKTOP], ["phone", PHONE]]) {
     await shoot(`prs-gl-${tag}-list-${size}-${theme}`, vp, theme, async page => { await open(page, vp, {}, "Cap export retries at five attempts"); await check(page, `prs-gl-${tag}-list-${size}-${theme}`); });
     await shoot(`prs-gl-${tag}-mr-${size}-${theme}`, vp, theme, async page => {
@@ -12893,11 +12936,87 @@ async function prsGitlabShots({ shoot, call }) {
         await visible(page.getByRole("button", { name: /Retry webhook deliveries on 5xx/ })).click();
         await visible(page.getByText("keeps the order per endpoint")).waitFor({ timeout: 60_000 }); await page.waitForTimeout(800);
       }
-      // Absent, not broken: a merge request's pane has no Approve, Conversation or Files.
-      const absent = await page.evaluate(() => ({ approve: [...(document.querySelector('[data-testid="follow-up-pr-pane"]') ?? document).querySelectorAll('[role="button"]')].some(b => b.getBoundingClientRect().width > 0 && /^Approve$/.test(b.getAttribute("aria-label") ?? b.textContent ?? "")), conversation: !!document.querySelector('[data-testid="follow-up-pr-conversation"]') }));
+      // Absent, not broken: a merge request's pane has no Conversation or Files; since invariant 410 its review button
+      // is there ("Submit review · 1" with the comment the run added), before it no Approve at all.
+      const absent = await page.evaluate(() => ({ approve: [...(document.querySelector('[data-testid="follow-up-pr-pane"]') ?? document).querySelectorAll('[role="button"]')].some(b => b.getBoundingClientRect().width > 0 && /^(Approve|Submit review)/.test(b.getAttribute("aria-label") ?? b.textContent ?? "")), conversation: !!document.querySelector('[data-testid="follow-up-pr-conversation"]') }));
       await check(page, `prs-gl-${tag}-mr-${size}-${theme}`);
-      results.push({ shot: `prs-gl-${tag}-mr-${size}-${theme}-absent`, ...absent, error: absent.approve || absent.conversation ? "GitHub-only control on a merge request" : null });
+      // Invariant 411: the description's upload loads through glab (after); before, GitLab images didn't load.
+      const img = await page.evaluate(() => [...document.querySelectorAll("img")].some(i => i.getBoundingClientRect().width > 40 && i.naturalWidth > 0 && /^data:image\//.test(i.currentSrc || i.src)));
+      results.push({ shot: `prs-gl-${tag}-mr-${size}-${theme}-image`, loaded: img, error: !before && !img ? "the description's GitLab upload didn't load" : null });
+      // The phone's docked review button keeps its count ("Submit · 2"; it was cut to "Submit review…").
+      if (size === "phone" && !before) {
+        const dockBtn = await page.evaluate(() => {
+          const b = [...document.querySelectorAll('[role="button"]')].find(el => el.getBoundingClientRect().width > 0 && /^Submit review · \d+$/.test(el.getAttribute("aria-label") ?? ""));
+          if (!b) return null;
+          const cut = [...b.querySelectorAll("*")].some(el => el.scrollWidth > el.clientWidth + 1 && getComputedStyle(el).overflow !== "visible");
+          return { text: b.innerText.trim(), cut };
+        });
+        results.push({ shot: `prs-gl-${tag}-mr-${size}-${theme}-dock`, ...dockBtn, error: !dockBtn ? "no docked review button" : dockBtn.cut || !/· \d+$/.test(dockBtn.text) ? `docked review button cut: ${dockBtn.text}` : null });
+      }
+      results.push({ shot: `prs-gl-${tag}-mr-${size}-${theme}-absent`, ...absent, error: absent.conversation ? "Conversation on a merge request" : before ? (absent.approve ? "Approve before invariant 409" : null) : (absent.approve ? null : "no review button on a merge request") });
     });
+    if (before) continue;
+    // The review box on a merge request (invariant 410): the comment, "and 1 you started on GitLab", Approve.
+    await shoot(`prs-gl-${tag}-review-${size}-${theme}`, vp, theme, async page => {
+      if (size === "phone") await open(page, vp, { item: MR_KEY }, "keeps the order per endpoint");
+      else {
+        await open(page, vp, {}, "Retry webhook deliveries on 5xx");
+        await visible(page.getByRole("button", { name: /Retry webhook deliveries on 5xx/ })).click();
+        await visible(page.getByText("keeps the order per endpoint")).waitFor({ timeout: 60_000 }); await page.waitForTimeout(800);
+      }
+      await visible(page.getByRole("button", { name: /Submit review/ })).click();
+      await visible(page.getByText(/you started on GitLab/)).waitFor({ timeout: 30_000 }); await page.waitForTimeout(600);
+      const text = await page.evaluate(() => document.body.innerText);
+      await check(page, `prs-gl-${tag}-review-${size}-${theme}`);
+      const ok = /1 comment you started on GitLab/.test(text) && text.includes("Does a retry wait") && text.includes("should the cap be five") && /Delivery log · box at/.test(text);
+      results.push({ shot: `prs-gl-${tag}-review-${size}-${theme}-box`, started: /1 comment you started on GitLab/.test(text), comment: text.includes("Does a retry wait"), boxComment: /Delivery log · box at/.test(text), error: ok ? null : "review box without its comments (the quote and the image box) or GitLab's drafts" });
+    });
+  }
+  // What GitLab gets for the boxed image (invariants 410, 411): the plan an agent sees, then a real Submit through the
+  // fake glab, whose log holds every body glab sent: the SVG upload, each draft note, the publish.
+  if (!before) {
+    const plan = await call("follow.pr-review-plan", { key: MR_KEY, op: "submit", event: "comment" });
+    await fs.writeFile(GL_LOG, "");
+    const sent = await call("follow.pr-review-act", { key: MR_KEY, op: "submit", event: "comment" });
+    const log = (await fs.readFile(GL_LOG, "utf8")).split("\n");
+    const bodies = []; for (let i = 0; i < log.length; i++) {
+      const m = log[i].match(/^ {2}(input|form): (.*)$/); if (!m) continue;
+      const call = log.slice(0, i).reverse().find(l => !/^ {2}/.test(l) && l.trim()) ?? "";
+      bodies.push({ kind: m[1], call: (call.match(/--method (\w+)/)?.[1] ?? "") + " " + (call.match(/(projects\/\S+)/)?.[1] ?? ""), body: m[2] });
+    }
+    const { boxedSvg } = await tsImport("../shared/pr-review.ts", import.meta.url);
+    const png = await fs.readFile(GL_IMAGE_FILE);
+    const svg = boxedSvg("image/png", png.toString("base64"), { width: 960, height: 540 }, { x: 0.04, y: 0.5, w: 0.92, h: 0.1 });
+    const esc = t => String(t).replace(/&/g, "&amp;").replace(/</g, "&lt;");
+    const notes = bodies.filter(b => b.kind === "input" && /draft_notes$/.test(b.call)).map(b => JSON.parse(b.body).note);
+    const publish = bodies.find(b => /bulk_publish/.test(b.call));
+    const upload = bodies.find(b => b.kind === "form");
+    const noteHtml = n => esc(n).split("\n").map(l => /^!\[.*\]\(\/uploads\//.test(l) ? `<span id="upload-md">${l}</span>` : /^\*\*In the box drawn above/.test(l) ? `<span id="words">${l}</span>` : /^&lt;!-- follow-up:box/.test(l) ? `<span id="marker">${l}</span>` : l).join("\n");
+    const html = `<!doctype html><meta charset="utf-8"><style>
+      :root { color-scheme: light dark; --bg: #fff; --fg: #1d2126; --muted: #6b7280; --card: #f6f7f9; --line: #e3e5e8; }
+      @media (prefers-color-scheme: dark) { :root { --bg: #1b1d1f; --fg: #e8eaed; --muted: #9aa0a6; --card: #24272a; --line: #3a3e42; } }
+      body { margin: 0; padding: 28px 36px; background: var(--bg); color: var(--fg); font: 15px/1.45 Helvetica, Arial, sans-serif; }
+      h1 { font-size: 22px; margin: 0 0 4px; } h2 { font-size: 13px; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); margin: 0 0 8px; }
+      .sub { color: var(--muted); margin-bottom: 20px; } .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 24px; }
+      pre { white-space: pre-wrap; word-break: break-word; background: var(--card); border: 1px solid var(--line); border-radius: 8px; padding: 12px 14px; margin: 0 0 18px; font: 13px/1.5 ui-monospace, Menlo, monospace; }
+      img { width: 100%; border-radius: 8px; border: 1px solid var(--line); display: block; margin-bottom: 18px; } span[id] { display: inline-block; }
+    </style><h1>What GitLab gets: !61, a box on the description's image</h1>
+    <div class="sub">gitlab.acme.dev/platform/web/app · Comment · invented fixture · the fake glab's log of this Submit (published: ${notes.length} notes and the 1 the developer started on GitLab, this host being on 19.6)</div>
+    <div class="grid"><div>
+      <h2>The plan (pr_review submit, dry run)</h2><pre id="plan">${esc(plan.body ?? plan.plan ?? JSON.stringify(plan))}</pre>
+      <h2>Uploaded first: ${esc(upload?.call ?? "")}</h2><img id="svg" src="data:image/svg+xml;base64,${Buffer.from(svg).toString("base64")}">
+      <pre>${esc(upload?.body ?? "no upload")}</pre>
+    </div><div>
+      ${notes.map((n, i) => `<h2>Draft note ${i + 1}: POST …/merge_requests/61/draft_notes</h2><pre id="note-${i + 1}">${noteHtml(n)}</pre>`).join("")}
+      <h2>Then: POST …/draft_notes/bulk_publish</h2><pre id="publish">${esc(publish?.body ?? "no publish")}</pre>
+    </div></div>`;
+    const GETS = { width: 1440, height: 1100 };
+    for (const theme of ["light", "dark"]) await shoot(`prs-gl-${tag}-gets-1440-${theme}`, GETS, theme, async page => {
+      await page.setViewportSize(GETS); await page.setContent(html); await page.waitForTimeout(400);
+      const r = await page.evaluate(() => Object.fromEntries(["upload-md", "words", "marker", "svg"].map(id => { const e = document.getElementById(id); if (!e) return [id, null]; const b = e.getBoundingClientRect(); const d = devicePixelRatio; return [id, [b.x, b.y, b.width, b.height].map(v => Math.round(v * d))]; })));
+      const missing = Object.entries(r).filter(([, v]) => !v).map(([k]) => k);
+      results.push({ shot: `prs-gl-${tag}-gets-1440-${theme}`, rects: r, notes: notes.length, upload: !!upload, publish: !!publish, error: missing.length || notes.length !== 2 || !upload || !publish ? `what GitLab gets is missing: ${missing.join(", ") || "a note, the upload or the publish"}` : null });
+    }, { noWide: true });
   }
   await fs.writeFile(join(out, `prs-gitlab-${tag}.json`), JSON.stringify(results, null, 2));
   for (const r of results) console.log(`[shots] ${r.error ? "FAIL" : "ok"} ${JSON.stringify(r)}`);
@@ -13304,11 +13423,20 @@ async function prsReviewShots({ shoot, call }) {
         await open(page, vp, size === "phone"); const s = await state(page);
         results.push({ shot: `prs-review-before-${size}-${theme}`, overflow: s.overflow, ok: true });
       }, { noWide: true });
+      // Part 2's before: the description's image in the pane, then a click on it (no drawing before invariant 386).
+      for (const [size, vp] of [["1440", MID], ["phone", PHONE]]) for (const step of ["image", "viewer"]) await shoot(`prs-review-before-${step}-${size}-${theme}`, vp, theme, async page => {
+        await prsImagePng(page); await open(page, vp, size === "phone");
+        const img = page.getByText(/Delivery log with retries/).or(page.getByRole("button", { name: /Delivery log with retries/ })).filter({ visible: true }).first();
+        await img.waitFor({ timeout: 30_000 }).catch(() => {}); await img.evaluate(el => el.scrollIntoView({ block: "center" })).catch(() => {}); await page.waitForTimeout(800);
+        if (step === "viewer") { await img.click().catch(() => {}); await page.waitForTimeout(800); }
+        const s = await state(page);
+        results.push({ shot: `prs-review-before-${step}-${size}-${theme}`, overflow: s.overflow, ok: true });
+      }, { noWide: true });
       continue;
     }
     await reset();
     await shoot(`prs-review-select-1440-${theme}`, MID, theme, async page => {
-      await open(page, MID, false);
+      await prsImagePng(page); await open(page, MID, false);
       await select(page, "every 30 min for a day"); await page.waitForTimeout(500);
       const shown = await visible(page.getByRole("button", { name: /^Comment(?![… ])/ })).isVisible().catch(() => false);
       const s = await state(page);
@@ -13369,8 +13497,92 @@ async function prsReviewShots({ shoot, call }) {
       results.push({ shot: `prs-review-sent-1440-${theme}`, overflow: s.overflow, event: got?.event, body, ok: !s.overflow && PRS_REVIEWS_SENT.length === sent + 1 && got?.event === "APPROVE" && got?.commit === "7d1e2210a"
         && body.startsWith("Looks right overall") && body.includes("> every 30 min for a day") && body.indexOf("every 30 min") < body.indexOf("each attempt") && !s.text.includes("Submit review · 2") && /Needs your review\s*2\b/.test(s.text)
         // It moves to Waiting for author (invariant 326), and the developer is "You" on the reviewers line.
-        && /Waiting for author\s*2\b/.test(s.text) && s.text.includes("You approved") && !s.text.includes("Kai approved") });
+        // (3: #2217 already waits on its author, from #719's fixture.)
+        && /Waiting for author\s*3\b/.test(s.text) && s.text.includes("You approved") && !s.text.includes("Kai approved") });
     }, { noWide: true });
+    // Part 2 (invariant 386): a box on the description's image, drawn in the viewer, sent, and read back in Conversation.
+    if (!before) {
+      await reset();
+      // The signed image must load through the fake (harnessImages): say why when it doesn't.
+      const probe = await call("follow.pr-image", { url: "https://private-user-images.githubusercontent.com/1/5c1f0e2a-2210.png?jwt=fixture-signed" }).then(r => `ok ${r.dataUrl.length}`, e => `error: ${e?.message ?? e}`);
+      console.log(`[prs-review] image probe: ${probe}`);
+      if (!probe.startsWith("ok")) results.push({ shot: `prs-review-image-probe-${theme}`, probe, ok: false });
+      const thumb = page => visible(page.getByRole("button", { name: /View image: Delivery log with retries/ }));
+      const openViewer = async page => {
+        const t = thumb(page); await t.waitFor({ timeout: 30_000 }); await t.scrollIntoViewIfNeeded(); await t.click();
+        await visible(page.getByText("Drag to draw a box")).waitFor({ timeout: 10_000 }); await page.waitForTimeout(400);
+      };
+      // The "Attempts" and "Last try" columns of the invented delivery log: x 0.70-0.975, y 0.26-0.85.
+      const drag = async page => {
+        const b = await visible(page.getByLabel("Draw a box on the image")).boundingBox();
+        await page.mouse.move(b.x + b.width * 0.70, b.y + b.height * 0.26); await page.mouse.down();
+        await page.mouse.move(b.x + b.width * 0.85, b.y + b.height * 0.55, { steps: 6 }); await page.mouse.move(b.x + b.width * 0.975, b.y + b.height * 0.85, { steps: 6 }); await page.mouse.up();
+        await page.waitForTimeout(300);
+      };
+      const IMG_WORDS = "These should show when the next retry is due, not only the count.";
+      await shoot(`prs-review-image-viewer-1440-${theme}`, MID, theme, async page => {
+        await open(page, MID, false); await openViewer(page); await drag(page);
+        const field = visible(page.getByRole("textbox", { name: "Your comment" })); await field.fill(IMG_WORDS); await page.waitForTimeout(300);
+        const s = await state(page);
+        results.push({ shot: `prs-review-image-viewer-1440-${theme}`, overflow: s.overflow, ok: !s.overflow && s.text.includes("box at the right side") && s.text.includes("Add to review") });
+      }, { noWide: true });
+      await shoot(`prs-review-image-keys-1440-${theme}`, MID, theme, async page => {
+        await open(page, MID, false); await openViewer(page);
+        await page.keyboard.press("b"); for (let i = 0; i < 8; i++) await page.keyboard.press("ArrowRight"); for (let i = 0; i < 4; i++) await page.keyboard.press("Shift+ArrowDown");
+        await page.keyboard.press("Enter"); await page.waitForTimeout(300);
+        const composer = await visible(page.getByRole("textbox", { name: "Your comment" })).isVisible().catch(() => false);
+        await page.keyboard.press("Escape"); await page.waitForTimeout(300);
+        const stillOpen = await visible(page.getByText("Drag to draw a box")).isVisible().catch(() => false);
+        await page.keyboard.press("Escape"); await page.waitForTimeout(400);
+        const closed = !(await page.getByText("Drag to draw a box").first().isVisible().catch(() => false));
+        // The render: the viewer again with a box from B, moved right and made taller with the keys, before Enter.
+        await openViewer(page);
+        await page.keyboard.press("b"); for (let i = 0; i < 8; i++) await page.keyboard.press("ArrowRight"); for (let i = 0; i < 4; i++) await page.keyboard.press("Shift+ArrowDown");
+        await page.waitForTimeout(300);
+        const s = await state(page);
+        const said = s.text.includes("Box at the right side") || s.text.includes("Box at");
+        results.push({ shot: `prs-review-image-keys-1440-${theme}`, overflow: s.overflow, composer, stillOpen, closed, said, ok: composer && stillOpen && closed && s.text.includes("Comment on this box") });
+      }, { noWide: true });
+      await shoot(`prs-review-image-pending-1440-${theme}`, MID, theme, async page => {
+        await open(page, MID, false); await openViewer(page); await drag(page);
+        await visible(page.getByRole("textbox", { name: "Your comment" })).fill(IMG_WORDS);
+        await visible(page.getByRole("button", { name: /Add to review/ })).click(); await page.waitForTimeout(500);
+        const numbered = await page.getByText("1", { exact: true }).count();
+        await page.keyboard.press("Escape"); await page.waitForTimeout(400);
+        await visible(page.getByLabel("Pending comment 1")).evaluate(el => el.scrollIntoView({ block: "end" })); await page.waitForTimeout(400);
+        const s = await state(page);
+        results.push({ shot: `prs-review-image-pending-1440-${theme}`, overflow: s.overflow, ok: !s.overflow && numbered > 0 && s.pane.includes("Delivery log with retries · box at the right side") && s.text.includes("Submit review · 1") });
+      }, { noWide: true });
+      await shoot(`prs-review-image-sent-1440-${theme}`, MID, theme, async page => {
+        await open(page, MID, false);
+        const sent = PRS_REVIEWS_SENT.length;
+        await visible(page.getByRole("button", { name: /Submit review · 1/ })).click(); await page.waitForTimeout(400);
+        await visible(page.getByRole("radio", { name: /Comment/ })).click();
+        await visible(page.getByRole("button", { name: /^Submit(?! review)/ }).last()).click();
+        await visible(page.getByText(/Commented on #2210 with 1 comment/)).waitFor({ timeout: 30_000 });
+        const body = String(PRS_REVIEWS_SENT[sent]?.body ?? "");
+        await visible(page.getByLabel(/Review by You/)).waitFor({ timeout: 30_000 });
+        await visible(page.getByLabel(/Review by You/)).evaluate(el => el.scrollIntoView({ block: "center" })); await page.waitForTimeout(600);
+        const s = await state(page);
+        results.push({ shot: `prs-review-image-sent-1440-${theme}`, overflow: s.overflow, body, ok: !s.overflow && /<img src="https:\/\/github\.com\/user-attachments\/assets\/5c1f0e2a-2210" width="360" alt="Delivery log with retries">/.test(body)
+          && /<!-- follow-up:box v1 image=1 x=0\.\d+ y=0\.\d+ w=0\.\d+ h=0\.\d+ -->/.test(body) && body.includes("**In the image above, right side, about a third of the width:**") && !/jwt=/.test(body)
+          && s.pane.includes("Rin Quill") && s.pane.includes(IMG_WORDS) && !s.pane.includes("In the image above, right side") && s.pane.includes("You · ") });
+      }, { noWide: true });
+      await reset();
+      await shoot(`prs-review-phone-viewer-${theme}`, PHONE, theme, async page => {
+        await open(page, PHONE, true); await thumb(page).scrollIntoViewIfNeeded(); await thumb(page).click(); await page.waitForTimeout(600);
+        const s = await state(page);
+        results.push({ shot: `prs-review-phone-viewer-${theme}`, overflow: s.overflow, ok: !s.overflow && s.text.includes("Comment") && !s.text.includes("Drag to draw a box") });
+      });
+      await shoot(`prs-review-phone-draw-${theme}`, PHONE, theme, async page => {
+        await open(page, PHONE, true); await thumb(page).scrollIntoViewIfNeeded(); await thumb(page).click(); await page.waitForTimeout(500);
+        await visible(page.getByRole("button", { name: "Comment", exact: true })).click(); await page.waitForTimeout(400);
+        await drag(page);
+        await visible(page.getByRole("textbox", { name: "Your comment" })).fill("These should show when the next retry is due"); await page.waitForTimeout(300);
+        const s = await state(page);
+        results.push({ shot: `prs-review-phone-draw-${theme}`, overflow: s.overflow, ok: !s.overflow && s.text.includes("Cancel to zoom") && !s.text.includes("Whole image") && s.text.includes("Add to review") });
+      });
+    }
     // Phone: long-press a paragraph, Comment on this, the docked composer, then the review sheet from the dock.
     await reset();
     await shoot(`prs-review-phone-offer-${theme}`, PHONE, theme, async page => {
@@ -16203,7 +16415,7 @@ try {
   await fs.writeFile(join(fixture, "index.server.ts"), await fs.readFile("scripts/fixture-provider.ts", "utf8"));
   // send-setup: the send-to-paseo stand-in Setup's Install puts in (FOLLOW_UP_SEND_TO_PASEO_SOURCE below).
   if (only.includes("gitlab")) await fs.writeFile(join(root, "glab-fixture.json"), JSON.stringify(glFixture()));
-  if (only.includes("prs-gitlab")) await fs.writeFile(join(root, "glab-fixture.json"), JSON.stringify(prsGlFixture()));
+  if (only.includes("prs-gitlab")) { GL_IMAGE_FILE = join(root, "gl-delivery-log.png"); GL_LOG = join(root, "glab.log"); await fs.writeFile(join(root, "glab-fixture.json"), JSON.stringify(prsGlFixture())); }
   const sendStub = join(root, "send-to-paseo-stub");
   if (only.includes("send-setup") || only.includes("approvals")) {
     await fs.mkdir(sendStub, { recursive: true });
@@ -16264,7 +16476,7 @@ try {
   // view-r: the same file, off (no meter, nothing held) until the ov-held-* shots put the host's CPU under load.
   if (only.includes("view-r") && !process.env.FOLLOW_SHOTS_CGROUP) { process.env.FOLLOW_SHOTS_CGROUP = join(root, "cgroup.json"); await fs.writeFile(process.env.FOLLOW_SHOTS_CGROUP, JSON.stringify({ high: 1000, current: 220, on: false })); }
 
-  const env = harnessEnv(root, { home, strip: github.strip, set: { ...github.env, FOLLOW_UP_HOOKED_PROVIDERS: FIXTURE_PROVIDER, ...(process.env.FOLLOW_SHOTS_CGROUP ? { FOLLOW_SHOTS_CGROUP: process.env.FOLLOW_SHOTS_CGROUP } : {}), ...(argv.includes("--overseer-review") || PASTE_LIKE(only) || only.includes("overseer-pane") || only.includes("day-message") || only.includes("gallery") || only.includes("frames") ? { FOLLOW_UP_OVERSEER_PROVIDER: "followup-fixture/fixture" } : {}), ...(PASTE_LIKE(only) || only.includes("your-questions") ? { FOLLOW_UP_HARNESS_IMAGE_PROVIDERS: "followup-fixture" } : {}), ...(only.includes("whats-new") ? { FOLLOW_UP_UPDATES_DEMO: "1" } : {}), ...(only.includes("send-setup") || only.includes("approvals") ? { FOLLOW_UP_SEND_TO_PASEO_SOURCE: join(root, "send-to-paseo-stub") } : {}), ...(only.includes("gitlab") || only.includes("prs-gitlab") ? { FOLLOW_UP_GLAB_BIN: fileURLToPath(new URL("../tests/fixtures/fake-glab.mjs", import.meta.url)), FAKE_GLAB_FIXTURE: join(root, "glab-fixture.json") } : {}), FOLLOW_SHOTS_IMAGES: join(root, "pr-images"), PASEO_DAEMON_URL: url, PASEO_SERVER_ID: "srv_followupshots", FIXTURE_MODEL_LABEL: "Agent", PASEO_RELAY_ENABLED: "false", PASEO_WEB_UI_ENABLED: "true", PATH: `${bin}:${process.env.PATH}`, ...((variant && !variant.gh) || (only.includes("prs-gitlab") && PRS_GL === "only") ? { FOLLOW_UP_GH_BIN: join(root, "no-such-dir", "gh") } : {}), FOLLOW_SHOTS_CLOCK: clockFile, NODE_OPTIONS: `${process.env.NODE_OPTIONS ?? ""} --require ${join(root, "clock.cjs")}`.trim(), TZ: "UTC" } });
+  const env = harnessEnv(root, { home, strip: github.strip, set: { ...github.env, FOLLOW_UP_HOOKED_PROVIDERS: FIXTURE_PROVIDER, ...(process.env.FOLLOW_SHOTS_CGROUP ? { FOLLOW_SHOTS_CGROUP: process.env.FOLLOW_SHOTS_CGROUP } : {}), ...(argv.includes("--overseer-review") || PASTE_LIKE(only) || only.includes("overseer-pane") || only.includes("day-message") || only.includes("gallery") || only.includes("frames") ? { FOLLOW_UP_OVERSEER_PROVIDER: "followup-fixture/fixture" } : {}), ...(PASTE_LIKE(only) || only.includes("your-questions") ? { FOLLOW_UP_HARNESS_IMAGE_PROVIDERS: "followup-fixture" } : {}), ...(only.includes("whats-new") ? { FOLLOW_UP_UPDATES_DEMO: "1" } : {}), ...(only.includes("send-setup") || only.includes("approvals") ? { FOLLOW_UP_SEND_TO_PASEO_SOURCE: join(root, "send-to-paseo-stub") } : {}), ...(only.includes("gitlab") || only.includes("prs-gitlab") ? { FOLLOW_UP_GLAB_BIN: fileURLToPath(new URL("../tests/fixtures/fake-glab.mjs", import.meta.url)), FAKE_GLAB_FIXTURE: join(root, "glab-fixture.json"), ...(GL_LOG ? { FAKE_GLAB_LOG: GL_LOG } : {}) } : {}), FOLLOW_SHOTS_IMAGES: join(root, "pr-images"), PASEO_DAEMON_URL: url, PASEO_SERVER_ID: "srv_followupshots", FIXTURE_MODEL_LABEL: "Agent", PASEO_RELAY_ENABLED: "false", PASEO_WEB_UI_ENABLED: "true", PATH: `${bin}:${process.env.PATH}`, ...((variant && !variant.gh) || (only.includes("prs-gitlab") && PRS_GL === "only") ? { FOLLOW_UP_GH_BIN: join(root, "no-such-dir", "gh") } : {}), FOLLOW_SHOTS_CLOCK: clockFile, NODE_OPTIONS: `${process.env.NODE_OPTIONS ?? ""} --require ${join(root, "clock.cjs")}`.trim(), TZ: "UTC" } });
   // No gh at all: harnessEnv stubs it with an exit-127 script, and a stranger's host has none.
   if (variant && !variant.gh) await fs.rm(join(root, ".harness-stubs", "gh"), { force: true });
   // overseer-setup: no mcpproxy anywhere on PATH (spawning it is ENOENT, as on a host that never installed it): the stub

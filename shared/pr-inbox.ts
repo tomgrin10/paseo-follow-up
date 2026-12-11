@@ -98,10 +98,13 @@ export const RECENT_MS = 24 * 3600_000;
 export const CUSTOM_MAX = 6;
 
 export type Action = "approve" | "open" | "merge" | "add_reviewers" | "auto_merge" | "ready" | "send_fix";
-/** pr_batch's actions; `draft`, `auto_merge_off` and `remove_reviewers` are also the Undo of Ready for review, Auto-merge and Add reviewers (shared/pr-undo.ts). */
+/**
+ * pr_batch's actions; `draft`, `auto_merge_off` and `remove_reviewers` are also the Undo of Ready for review, Auto-merge
+ * and Add reviewers, and `unapprove` (GitLab only, invariant 409) the Undo of Approve on GitLab (shared/pr-undo.ts).
+ */
 /** PRs one pr_batch call takes: a screen of selected rows, never every PR the developer is on (the bar sends what is selected). */
 export const BATCH_KEYS_MAX = 100;
-export const BATCH_ACTIONS = ["merge", "approve", "auto_merge", "ready", "add_reviewers", "draft", "auto_merge_off", "remove_reviewers", "send_fix"] as const;
+export const BATCH_ACTIONS = ["merge", "approve", "auto_merge", "ready", "add_reviewers", "draft", "auto_merge_off", "remove_reviewers", "send_fix", "unapprove"] as const;
 export type BatchKind = typeof BATCH_ACTIONS[number];
 export type Tone = "danger" | "warning" | "approved" | "merged" | "muted";
 export const SORT_KEYS = ["updated", "waiting", "title", "changes"] as const;
@@ -179,6 +182,16 @@ export type PrCheck = z.infer<typeof prCheckSchema>;
 export const prIssueSchema = z.object({ kind: z.enum(["issue", "linear"]), key: z.string(), title: z.string().nullable(), url: z.string().nullable(), status: z.string().nullable(), tone: z.enum(["done", "active", "todo", "cancelled"]).nullable() });
 export type PrIssue = z.infer<typeof prIssueSchema>;
 export const prPersonSchema = z.object({ login: z.string(), name: z.string().optional() });
+/**
+ * A review someone sent on the PR, with words (a bare approval says nothing to read): the pane's Conversation shows its
+ * body, and Follow-up draws its own sections back (boxes on images, quotes that jump to their place; invariant 386).
+ */
+export const REVIEW_STATES = ["approved", "changes_requested", "commented", "dismissed"] as const;
+export const submittedReviewSchema = z.object({ id: z.string(), author: z.string(), name: z.string().optional(), state: z.enum(REVIEW_STATES), body: z.string(), at: z.number(), url: z.string() });
+export type SubmittedReview = z.infer<typeof submittedReviewSchema>;
+/** Sent reviews the pane's read carries (the newest), and the longest body kept of each. */
+export const REVIEWS_PAGE = 20;
+export const REVIEW_BODY_MAX = 20_000;
 export const prDetailSchema = z.object({
   key: z.string(), body: z.string(), images: z.record(z.string(), z.string()),
   // Invariant 376 (`pr-facts-ride-the-pane-read`): assignees, the issues it closes and every check on its head ride the
@@ -187,6 +200,8 @@ export const prDetailSchema = z.object({
   linked: z.array(prIssueSchema).default([]),
   checks: z.array(prCheckSchema).default([]), checksTotal: z.number().default(0),
   threads: z.array(reviewThreadSchema).default([]), threadsTotal: z.number().default(0), threadsCursor: z.string().nullable().default(null),
+  // Invariant 386: the developer's and others' sent reviews with words, oldest first, in the same request.
+  reviews: z.array(submittedReviewSchema).default([]),
   // Invariant 331 (`pr-files-ride-the-description-read`): the first FILES_PAGE changed files ride the same request.
   files: z.array(prFileSchema).default([]), filesTotal: z.number().default(0), filesCursor: z.string().nullable().default(null),
   // Invariant 377: whether the developer opened it, from the forge (GitHub's viewerDidAuthor, GitLab's author among the
@@ -220,6 +235,11 @@ export type Outcome = { action: Action; phase: "running" | "done" | "failed"; re
 
 /** The row's and the pane's button once review comments are written (invariant 385): "Submit review · 2". */
 export const submitLabel = (n: number) => `Submit review · ${n}`;
+/**
+ * The same button docked under a phone's pane, beside Send to agent (about 150 px at 390 wide): short enough that the
+ * count always shows ("Submit review · 1" was cut to "Submit review…"); its accessibility label stays `submitLabel`.
+ */
+export const submitShort = (n: number) => `Submit · ${n}`;
 /** A batch's refusal for a PR with unsent review comments (invariant 385). */
 export const unsentWhy = (n: number) => `has ${n} ${n === 1 ? "comment" : "comments"} not sent`;
 export const prKey = (p: Pick<InboxPr, "repo" | "number">) => prKeyOf(p.repo, p.number);
@@ -230,13 +250,14 @@ export const mineOf = (p: InboxPr, logins: readonly string[]) => logins.some(l =
  */
 export const LISTED_FORGES: readonly Forge[] = ["github", "gitlab"];
 /**
- * What the page can do to a change on each forge. GitLab's merge, auto-merge and reviewers go through glab (invariant
- * 336); approving and draft or ready aren't built for GitLab yet, so they are absent on its rows (no button, a batch's
- * refusal names it: "is on GitLab, where Follow-up can't approve yet"), never a button that fails.
+ * What the page can do to a change on each forge. GitLab's merge, auto-merge, reviewers and approve go through glab
+ * (invariants 336, 409); draft or ready isn't built for GitLab yet, so it is absent on its rows (no button, a batch's
+ * refusal names it: "is on GitLab, where Follow-up can't mark it ready yet"), never a button that fails. Only GitLab can
+ * take an approval back (`unapprove`, Approve's Undo there); GitHub can't.
  */
 export const FORGE_ACTIONS: Record<Forge, readonly BatchKind[]> = {
-  github: BATCH_ACTIONS,
-  gitlab: ["merge", "auto_merge", "auto_merge_off", "add_reviewers", "remove_reviewers", "send_fix"],
+  github: BATCH_ACTIONS.filter(a => a !== "unapprove"),
+  gitlab: ["merge", "approve", "unapprove", "auto_merge", "auto_merge_off", "add_reviewers", "remove_reviewers", "send_fix"],
 };
 /** Whether the page can take this action on a change in `repo`. */
 export const forgeActs = (repo: string, action: BatchKind) => FORGE_ACTIONS[forgeOf(repo)].includes(action);
@@ -741,7 +762,7 @@ export const NOBODY_TO_ASK = "nobody to suggest: pick reviewers";
 const bareLogin = (login: string) => login.replace(/^@/, "").toLowerCase();
 /** What a refusal says Follow-up can't do on a forge yet (`FORGE_ACTIONS`), as "…where Follow-up can't <verb> yet". */
 const UNBUILT_VERB: Record<BatchKind, string> = { merge: "merge", approve: "approve", auto_merge: "turn on auto-merge", auto_merge_off: "turn off auto-merge",
-  ready: "mark it ready", draft: "mark it as a draft", add_reviewers: "ask reviewers", remove_reviewers: "take back a review request", send_fix: "send a fix" };
+  ready: "mark it ready", draft: "mark it as a draft", add_reviewers: "ask reviewers", remove_reviewers: "take back a review request", send_fix: "send a fix", unapprove: "take an approval back" };
 export function refuseWhy(action: BatchKind, r: Row, picked?: readonly string[]): string | null {
   const p = r.pr;
   if (p.state !== "OPEN") return "already merged";
@@ -785,6 +806,10 @@ export function refuseWhy(action: BatchKind, r: Row, picked?: readonly string[])
     case "remove_reviewers":
       if (!r.mine) return theirs;
       return p.reviewers.some(x => x.state === "waiting") ? null : "no review requests";
+    case "unapprove":
+      // Approve's Undo on GitLab (invariant 409): only the developer's own approval, which the page's write shows at once.
+      if (r.mine) return `your own ${abbrOf(p.repo)}`;
+      return p.yourReview?.state === "approved" ? null : "not approved by you";
   }
 }
 
@@ -1014,10 +1039,10 @@ export function threadRefusal(t: ReviewThread, action: ThreadAction): string | n
   return !t.resolved || t.canUnresolve ? null : "Only someone with write access can unresolve this thread.";
 }
 /** "2 open · 5 resolved", the Conversation block's count. */
-export function conversationCount(threads: readonly ReviewThread[], total: number): string {
+export function conversationCount(threads: readonly ReviewThread[], total: number, reviews = 0): string {
   const open = threads.filter(t => !t.resolved).length;
   const resolved = threads.length - open;
-  const parts = [open ? `${open} open` : "", resolved ? `${resolved} resolved` : "", total > threads.length ? `${total - threads.length} more` : ""].filter(Boolean);
+  const parts = [reviews ? `${reviews} ${reviews === 1 ? "review" : "reviews"}` : "", open ? `${open} open` : "", resolved ? `${resolved} resolved` : "", total > threads.length ? `${total - threads.length} more` : ""].filter(Boolean);
   return parts.join(" · ") || "No comments";
 }
 
@@ -1026,6 +1051,12 @@ export const AGENT_THREAD_COMMENTS = 10;
 export const AGENT_COMMENT_CHARS = 1500;
 const clip = (s: string, n: number) => s.length > n ? `${s.slice(0, n)}…` : s;
 /** pr_detail's threads: each open one with its newest comments (thread ids for pr_reply / pr_resolve), each resolved one a line. */
+/** The verdict as the pane says it: "approved", "requested changes", "commented", "dismissed". */
+export const REVIEW_STATE_WORDS: Record<SubmittedReview["state"], string> = { approved: "approved", changes_requested: "requested changes", commented: "commented", dismissed: "review dismissed" };
+/** pr_detail's `reviews`: who sent which verdict when, and the words, bounded. */
+export function reviewsForAgent(d: PrDetail) {
+  return d.reviews.slice(-REVIEWS_PAGE).map(r => ({ author: r.author, state: r.state, at: new Date(r.at).toISOString(), body: clip(r.body, AGENT_COMMENT_CHARS), url: r.url }));
+}
 export function threadsForAgent(d: PrDetail) {
   const c = conversation(d.threads);
   return {
