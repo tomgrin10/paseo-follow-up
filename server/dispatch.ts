@@ -234,7 +234,8 @@ export class DispatchService {
       title: source.title !== source.key ? source.title : "", url: source.url, key: source.key ?? "", body: source.body, words: source.kind === "text" ? source.body : "", kind: KIND_WORD[source.kind],
       team: source.team, repo, base: base?.name ?? "", branch: branch ?? (pr ? `the PR's branch` : ""), why,
     }, input.note) : "";
-    const gate = await this.d.gate?.(actor, source.kind === "linear" ? source.key ?? null : null).catch(() => null);
+    // The source's key of either kind: a Linear key, or a GitHub issue's or PR's owner/repo#N (invariant 417).
+    const gate = await this.d.gate?.(actor, source.kind === "linear" || source.kind === "issue" || source.kind === "pr" ? source.key ?? null : null).catch(() => null);
     if (gate) blockers.push(gate);
     // This dispatch's own agent (the Agent chip, dispatch's `agent`, start_workspace's provider/model/thinking): ids or
     // labels, checked against Paseo's catalog by the one check (invariant 369).

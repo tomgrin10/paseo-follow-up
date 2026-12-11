@@ -295,6 +295,14 @@ test("the gate sees the source's Linear key, so the Assistant's dispatch is scop
   assert.deepEqual(seen, ["ACME-142", null]);
 });
 
+test("417: the gate sees a GitHub issue's owner/repo#N, so the Assistant can start an issue the developer approved", async t => {
+  const seen: (string | null)[] = [];
+  const { service } = await setup(t, { gate: async (actor, key) => { seen.push(key); return actor.kind === "agent" && key?.toLowerCase() !== "example/app#12" ? `Not approved: ${key ?? "this"}.` : null; } });
+  const overseer = { kind: "agent" as const, agentId: "overseer-1", title: null };
+  assert.deepEqual((await service.preview({ source: "https://github.com/example/app/issues/12", projectId: "web" }, overseer)).blockers.filter(b => /approved/.test(b)), []);
+  assert.deepEqual(seen.map(k => k?.toLowerCase() ?? null), ["example/app#12"]);
+});
+
 test("actions: a written action is validated; a built-in hides but isn't deleted; reset-all restores", async t => {
   const { service } = await setup(t);
   await assert.rejects(service.setActions({ op: "upsert", action: { id: "triage", name: "Triage", icon: "search", description: "", instructions: "Triage {assignee}", agent: null, workspace: "worktree", branch: "title", follow: { goalFromSource: true, specFromArtifact: false, askWhenPlanReady: false }, appliesTo: ["issue"], hidden: false } }), /\{assignee\}/);

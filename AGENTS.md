@@ -4933,6 +4933,16 @@ These are product rules. Each has tests, and breaking one is a bug even when the
    `rowViolations` guards it too. 2026-12-11, the Paseo 0.21 review: an agent waiting only on agents it started read
    idle, and a Waiting workspace's Archive dropped the warning, because every check read only background work or
    `status === "running"`. Guarded by `tests/waiting-status.test.ts`.
+417. **An approval covers what was proposed** (`an-approval-covers-what-was-proposed`). The start gate (invariant 105)
+   knows both kinds of work a workspace starts from: a Linear key, and a GitHub issue or PR (`owner/repo#N` in lower
+   case, from a link, `owner/repo#N` or a bare `#N`; `githubRefsIn`, `shared/forge.ts`). A request or "yes" approves the
+   keys of either kind the developer's message names, or else the ones the Assistant proposed; "not" declines either;
+   `approvalCovers` compares them case-blind (`startKeyOf`), a bare `#N` covering that number. The gate gets the
+   source's own key for Linear, GitHub issue and PR sources (`server/dispatch.ts`), never null for an issue. A sentence
+   ends at punctuation before a space, so a link's dots never split a request (`clauses`, `developerNote`). Issue #731:
+   with no Linear source, "start them" after a list of GitHub issues approved only key-shaped words in the Assistant's
+   own prose (a quoted refusal's example), and every GitHub-issue dispatch was refused. Guarded by
+   `tests/start-approval-github.test.ts` and `tests/dispatch-flow.test.ts`.
 
 ## Bugs
 

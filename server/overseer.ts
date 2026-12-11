@@ -13,7 +13,7 @@ import { rowFlagHeadline, tailSteps, HOME_GROUPS, type PaseoWorkspaceLite, type 
 import { isOpen as questionOpen } from "../shared/questions";
 import { classify, latestPrompt, ledgerSender, type Sources } from "./inbox-classifier";
 import {
-  EMPTY_OVERSEER, OVERSEER_LABEL, OVERSEER_TITLE, LEGACY_OVERSEER_TITLE, approvalCovers, developerNote, startApproval, startRefusal, branchFor, digestFile, forwardText, forwardedSender, linearKeys,
+  EMPTY_OVERSEER, OVERSEER_LABEL, OVERSEER_TITLE, LEGACY_OVERSEER_TITLE, approvalCovers, developerNote, startApproval, workRefs, startRefusal, branchFor, digestFile, forwardText, forwardedSender, linearKeys,
   overseerStateSchema, pageRows, type DigestFile, routeDecision, scoreCandidates, workspaceTitleFor, workstreams, type OverseerState, type WorkstreamRow,
 } from "../shared/overseer";
 import { overseerPrompt } from "./overseer-prompt-source";
@@ -515,7 +515,7 @@ export class Overseer {
     const base = args.base ?? "main";
     const blockers: string[] = [];
     if (!project) blockers.push(projects.length ? `Pick a project: ${projects.slice(0, 8).map(p => p.name).join(", ")}.` : "No Paseo project is available.");
-    const gate = await this.newWorkspaceGate(paseo, key);
+    const gate = await this.newWorkspaceGate(paseo, key ?? workRefs([task])[0] ?? null);
     if (gate) blockers.push(gate);
     const pickArgs = agentPickOf(args);
     // A partial pick keeps the rest of the agent this path starts without one (the provider below, in bypass on Claude).

@@ -107,8 +107,9 @@ never creates again blind, which could make a second workspace.
   confirmed plan. The agent tool `dispatch` dry-runs first (the same preview the dialog shows). Its plan freezes the
   resolved project and the instructions' hash, and confirm is refused if what it would send has changed.
 - `the-overseer-starts-what-the-developer-asked` (invariant 105): the Assistant's dispatch passes its start gate, which
-  hands the source's Linear key to `gate(actor, key)`. Only keys the developer's latest message approved pass: named in
-  a chat request, proposed by the Assistant before a "yes", or answered New workspace on its card. Its note is the
+  hands the source's key to `gate(actor, key)`: a Linear key, or a GitHub issue's or PR's `owner/repo#N` (invariant 417).
+  Only keys the developer's latest message approved pass: named in a chat request, proposed by the Assistant before a
+  "yes" or "start them", or answered New workspace on its card. Its note is the
   developer's own words (`developerNote`: their message minus the keys and the request), never the Assistant's summary
   of the issue.
 - `a-failed-dispatch-leaves-nothing-behind`: see above.
