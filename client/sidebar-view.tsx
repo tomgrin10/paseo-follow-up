@@ -2,7 +2,7 @@ import { countedAlerts, isInvite } from "../shared/source-setup";
 import * as sdk from "@getpaseo/plugin/client";
 import type { PluginClientContext, PluginHostProps } from "@getpaseo/plugin/client";
 import { Component, useCallback, useEffect, useMemo, useReducer, useRef, useState, useSyncExternalStore, type ComponentType, type ReactNode } from "react";
-import { assignHostSections, frameFloor, newestCopy, type SidebarHost } from "../shared/sidebar-hosts";
+import { assignHostSections, frameFloor, newestCopy, PHONE_BAR_TOP, PHONE_END_ROOM, type SidebarHost } from "../shared/sidebar-hosts";
 import { FleetCore, FleetFoot, useSections, withVanished, type SidebarSection } from "./fleet-view";
 export { forgetFleetMemory, registerSidebarSection, withVanished, type SidebarSection } from "./fleet-view";
 import { useToast } from "@getpaseo/plugin/client/ui";
@@ -165,7 +165,9 @@ export function inboxSidebarView(own: HomeSources, openOverseer: () => void, own
       <PeekHost where="panel" theme={view.theme} compact lines={false} questions={peekQuestion}>
       <HomeList model={model} onChip={onChip} results={filter.results} activeResult={filter.active} onResult={item => onSelect(item.key)} overseerInResults overseerActive={filter.overseerActive}
         // The keyboard cursor in the results: a light tint, lighter than the open chat's fill, on the sidebar's background.
-        activeBg={withAlpha(c.foreground, 0.06)} theme={view.theme} dense touch={touch} selectedKey={selectedKey} onSelect={onSelect} menu={menu} overseer={overseer} stackOverseer
+        activeBg={withAlpha(c.foreground, 0.06)} theme={view.theme} dense touch={touch}
+        // Phones: room after the last item for Paseo's floating controls (invariant 413).
+        endRoom={touch ? PHONE_END_ROOM : undefined} selectedKey={selectedKey} onSelect={onSelect} menu={menu} overseer={overseer} stackOverseer
         arranged={arranged} view={display} facts={facts} filter={status}
         // Each open loads a chat and moves the main pane, so the keys move the focus and Enter opens.
         keys={{ mode: "focus", onOpen: onSelect }}
@@ -192,7 +194,7 @@ export function inboxSidebarView(own: HomeSources, openOverseer: () => void, own
         // A search lists every workspace, archived ones and those Display's filters hide too, so the footer says so.
         footer={filter.results ? <Text style={{ color: c.foregroundMuted, fontSize: touch ? 13 : 11, paddingHorizontal: 8, paddingTop: 10, paddingBottom: 32 }}>{searchFooter(homeViewFiltered(display) || within !== "any", touch)}</Text> : undefined} />
       {foot}
-      <View style={{ position: "absolute", left: 8, right: 8, bottom: 8 }}><UndoBar store={sources.inbox} theme={view.theme} touch={touch} /></View>
+      <View style={{ position: "absolute", left: 8, right: 8, bottom: touch ? PHONE_BAR_TOP + 8 : 8 }}><UndoBar store={sources.inbox} theme={view.theme} touch={touch} /></View>
       <RenameHost theme={view.theme} compact={touch} />
       </PeekHost>
     </FrameGuard>;

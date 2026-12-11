@@ -1,2 +1,0 @@
-- The Overseer is now called the Assistant.
-- Fixed: a fresh install now always starts with Sources off until you connect one. Before, it could start with Sources on, depending on start-up timing.

@@ -1,2 +1,0 @@
-- Dispatch opens empty after you start something. Before, it could open on the words of the last task you sent.
-- Keyboard shortcuts in Dispatch start what is on screen, not what was there when it opened.

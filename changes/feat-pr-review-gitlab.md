@@ -1,2 +1,0 @@
-- Approve a GitLab merge request from the Pull requests page, with Undo for a few seconds after.
-- Comment on a GitLab merge request's description, text or a box on an image, and send it all as one review.
