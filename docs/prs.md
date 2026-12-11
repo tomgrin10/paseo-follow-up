@@ -452,8 +452,12 @@ where every repository is GitLab's (`changeNoun`, `shared/forge.ts`).
   (`stackedWord`): "Ready · after #2220" in green only when it is approved, else "Needs review · after #2220" or
   "Checks failed · after #2220". A narrow row (pane open, phone) leaves out muted words that repeat its section, but
   keeps one that names the PR below it (`narrowWord`), so a stacked row in Ready to merge still says it needs review.
-- **Rows.** The title takes the free width and the page leaves out every column no row of a visible section fills
-  (`pageColumns`: one template for the whole page, so each column sits at the same x in every section; a section with nothing in a column leaves it blank). The columns are Reviewers, Status, Changes and Updated, then the action; a stack's place (1/3) and the review threads ("2 open", `threadsShort`, counted as the pane's Conversation counts them; "3 resolved" once none is open) are sparse, so they ride on the row's meta line after its word, as on a phone. The second line names the author only on someone else's PR (`rowSubLine`: the developer's own PRs leave their name out, so the repository stays readable), and a narrow row (pane open, phone) keeps a short repository name before the number when the page mixes repositories ("web#318", `compactRef`). On a phone a title takes up to two lines. The Status column's three glyphs are checks, review and
+- **Rows.** The title takes the free width up to `TITLE_MAX` and the page leaves out every column no row of a visible section fills
+  (`pageColumns`: one template for the whole page, so each column sits at the same x in every section; a section with nothing in a column leaves it blank).
+  One column header heads the page, held under the page header while the cards scroll, never one per card. A list
+  past `ROOMY_LIST` (2560) spends its width on real columns (`wideLayout`): each reviewer's first name beside their
+  face, and a Repository column when the page mixes repositories (the second line then leaves the repository out);
+  what is left past the title's cap goes before the action (`slackBefore`; with no action column, before the ⋯), so every column sits beside its title and the actions end at the card's right padding, the row edge to edge. The columns are Reviewers, Status, Changes and Updated, then the action; a stack's place (1/3) and the review threads ("2 open", `threadsShort`, counted as the pane's Conversation counts them; "3 resolved" once none is open) are sparse, so they ride on the row's meta line after its word, as on a phone. The second line names the author only on someone else's PR (`rowSubLine`: the developer's own PRs leave their name out, so the repository stays readable), and a narrow row (pane open, phone) keeps a short repository name before the number when the page mixes repositories ("web#318", `compactRef`). On a phone a title takes up to two lines. The Status column's three glyphs are checks, review and
   mergeable, each with its words (`statusGlyphs`) as its hover tip and in the row's accessibility label; the pane's
   Status block says the same words (`paneFacts`), less what the pane's head says and the checks its Checks block (or folded Checks line) says. A review decision is said once, with who (`reviewWords`: "Changes requested by Dana", "Approved by Dana and Rin", "Review required from Kai"; the developer is "you", never their own name: "Needs your review", "Approved by you", the same in `pr_inbox`'s status), never again as a merge "Blocked" or on the reviewers line, which lists only the rest (`reviewersBesideWords`): the pane's Reviewers block and folded line keep the decision's own reviewers by name with no state word (`reviewerStateWord`), and every other state in full ("Changes requested"). A dot marks a PR updated since the developer last opened it
   (`pr-seen.json`, `follow.pr-seen`).
@@ -567,7 +571,10 @@ where every repository is GitLab's (`changeNoun`, `shared/forge.ts`).
   the read says the developer opened the PR (GitHub's `viewerDidAuthor`, GitLab's author among their logins). The read
   carries the head the caller knows (`follow.pr-detail` `head`), so the sheet never shows an older head's files, and a
   tracked merge request the list never read gets its description from GitLab once. In a box 680 px and over the facts stand in a column beside
-  the reading, else above it. The sheet reads `follow.pr-detail` only while it is open and the Pull requests feature is
+  the reading, else above it. Paseo's plugin dialog stops at 520 px, so from a 1200 px window the sheet draws its own
+  dialog (`WideDialog`, `client/dialog-frame.tsx`: the host's dim, card, title bar and X, its body scrolling above the
+  pinned links), 70 % of the window up to 1040 px (`prSheetWidth`), and its facts stand beside the reading in a column a third of the sheet, 320 to 360 px (`prSheetFacts`; the pane keeps 280), a linked item's state always whole beside its cut title; smaller
+  windows and phones keep the host's. The sheet reads `follow.pr-detail` only while it is open and the Pull requests feature is
   on (invariant 328; off, it shows its status as before), keyed by the PR's head and newest thread
   (`subjectOfWorkspacePr`, `shared/pr-subject.ts`), the same read, cache and budget as the pane's. A GitLab merge
   request shows its description only, as in the pane.

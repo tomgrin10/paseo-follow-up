@@ -50,9 +50,10 @@ const focused = (s: unknown) => (s as { focused?: boolean }).focused;
  * rail when there is one, then Description, Conversation and Files. Without a read (`description.enabled` false) it is
  * the facts alone. `anchors` marks each section for a caller's jump line.
  */
-export function PrDetailBody({ ctx, s, description, facts, rail, anchors, edit, initialWidth = 0 }: { ctx: DetailCtx; s: PrSubject; description: Description; facts: (wide: boolean) => ReactNode; rail?: ReactNode; anchors?: DetailAnchors;
+export function PrDetailBody({ ctx, s, description, facts, rail, anchors, edit, initialWidth = 0, factsWidth = FACTS_W }: { ctx: DetailCtx; s: PrSubject; description: Description; facts: (wide: boolean) => ReactNode; rail?: ReactNode; anchors?: DetailAnchors;
   /** Description's Edit (`editLink`): the developer's own open PR on its forge. */ edit?: { label: string; url: string } | null;
-  /** The box's width before it lays out (the pane's split), so a wide pane doesn't draw folded first. */ initialWidth?: number }) {
+  /** The box's width before it lays out (the pane's split), so a wide pane doesn't draw folded first. */ initialWidth?: number;
+  /** The facts column's width beside the reading: the pane's 280, the wide sheet's own (`prSheetFacts`). */ factsWidth?: number }) {
   const { theme, compact } = ctx; const c = theme.colors; const t = text(c, compact);
   const [w, setW] = useState(initialWidth);
   const wide = !compact && w >= WIDE_DETAIL;
@@ -76,7 +77,7 @@ export function PrDetailBody({ ctx, s, description, facts, rail, anchors, edit, 
   return <View testID="follow-up-pr-detail" style={{ gap: 16 }} onLayout={(e: LayoutChangeEvent) => setW(e.nativeEvent.layout.width)}>
     {beside && rail}
     <View style={beside ? { flexDirection: "row-reverse", gap: 24, alignItems: "flex-start" } : { gap: 16 }}>
-      <View key="facts" style={beside ? { width: FACTS_W } : undefined}>{facts(beside || wide)}</View>
+      <View key="facts" style={beside ? { width: factsWidth } : undefined}>{facts(beside || wide)}</View>
       {!beside && rail ? <View key="rail">{rail}</View> : null}
       {reading ? <View key="reading" style={beside ? { flex: 1, minWidth: 0 } : undefined}>{reading}</View> : null}
     </View>
@@ -601,10 +602,11 @@ function LinkedFacts({ ctx, detail, compact }: { ctx: DetailCtx; detail: PrDetai
     accessibilityLabel={[issue.key, issue.title, issue.status].filter(Boolean).join(", ")}
     style={state => ({ ...focusRing(focused(state), c, true), flexDirection: "row", alignItems: "center", gap: 8, minHeight: compact ? 44 : 26, borderRadius: 4, backgroundColor: hovered(state) && issue.url ? c.surface1 : "transparent" })}>
     <Icon name={issue.kind === "issue" ? "CircleDot" : "SquareKanban"} size={13} color={tone(issue.tone)} />
-    <Text numberOfLines={1} style={[t.body, { flex: 1 }]}>
+    <Text numberOfLines={1} style={[t.body, { flex: 1, minWidth: 0 }]}>
       <Text style={{ color: c.foregroundMuted, fontVariant: ["tabular-nums"] }}>{issueRef(issue)}</Text>
       {issue.title ? <RichText plain>{` ${issue.title}`}</RichText> : null}
     </Text>
-    {issue.status && <Text style={{ color: tone(issue.tone), fontSize: 12 }}>{issueStateWord(issue.status)}</Text>}
+    {/* The state is whole; the title gives way (a Text shrinks by default on the web, cutting "Open" to "Ope"). */}
+    {issue.status && <Text numberOfLines={1} style={{ flexShrink: 0, color: tone(issue.tone), fontSize: 12 }}>{issueStateWord(issue.status)}</Text>}
   </Pressable>)}</View>;
 }

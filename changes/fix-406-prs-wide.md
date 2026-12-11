@@ -1,0 +1,1 @@
+- On large screens the Pull requests page keeps each row's columns beside its title, ends its actions at the card's edge, with one column header that stays put; a workspace's PR sheet opens wider, with its facts beside the description.

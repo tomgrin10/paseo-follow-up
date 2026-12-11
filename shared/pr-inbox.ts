@@ -571,6 +571,26 @@ export const countLine = (sections: readonly Section[]) => sections.filter(s => 
 // Stack and threads are sparse, so they ride on the row's meta line ("Approved · 1/3 · 2/3 · Kai Doe · #2220"), as
 // the phone's row has them, and the title keeps the width.
 export const COLUMNS = ["unread", "author", "title", "reviewers", "status", "changes", "updated", "action"] as const;
+/** The widest a wide row's title grows (px): past it, the columns stay beside the title instead of a long eye jump. */
+export const TITLE_MAX = 840;
+/** A list this wide (px) has room past its columns for real ones: reviewer names beside their faces, and the repository. */
+export const ROOMY_LIST = 1600;
+/**
+ * A wide row's layout for its list's width (fu-406, view rulings: use the whole width, no sparse 2560 page): the title
+ * stops at `TITLE_MAX`, and a roomy list (2560) spends the rest on reviewer names and, when the page mixes
+ * repositories, a Repository column (the second line then leaves the repository out).
+ */
+export function wideLayout(listWidth: number, mixed: boolean): { titleMax: number; names: boolean; repo: boolean } {
+  const roomy = listWidth >= ROOMY_LIST;
+  return { titleMax: TITLE_MAX, names: roomy, repo: roomy && mixed };
+}
+/**
+ * Where a roomy row puts the width left past its title's cap (fu-406): before the action column, so the actions end at
+ * the card's right padding and the row reads edge to edge; with no action column, before the row's ⋯.
+ */
+export function slackBefore(cols: readonly Column[]): "action" | "end" {
+  return cols.includes("action") ? "action" : "end";
+}
 export type Column = typeof COLUMNS[number];
 /** Columns a row may leave empty; the page drops each one no row of a visible section fills. */
 const FILLS: Partial<Record<Column, (r: Row) => boolean>> = {
