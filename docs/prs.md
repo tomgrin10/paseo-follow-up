@@ -386,6 +386,9 @@ the cold start's spawns and compares).
 
 - **Merge flow.** `follow.prepare-pr-action` builds a plan, re-checking the stack and blockers.
   `follow.confirm-pr-action` runs it (target or downstack), and `follow.check-pr-action` polls progress.
+  The bottom PR must sit on the branch the stack lands on (`landingBranch`, invariant 419): the default branch, or any
+  branch no open PR has as its head (an integration branch such as `dev`; GitHub's read records it as `baseIsPr`).
+  Children are retargeted to that branch as their parents merge, and Graphite gets it as the trunk.
 - **Add reviewers is one click** (`a-click-on-add-reviewers-asks`, `a-clicked-row-holds-its-place`). A Needs-you row
   "Add reviewers to #240: Ravi and Mina", Catch up's card and a brief's Add reviewers move ask exactly the people the
   row names at once (`follow.request-reviewers` with no `reviewers`: the saved list, minus the author), through

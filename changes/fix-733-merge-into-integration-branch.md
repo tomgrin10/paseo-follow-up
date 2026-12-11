@@ -1,0 +1,1 @@
+- Merge works for pull requests into an integration branch such as dev when the default branch is another one; it no longer asks you to refresh the stack.

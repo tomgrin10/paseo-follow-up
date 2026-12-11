@@ -154,6 +154,16 @@ export function githubBlocker(s: Snapshot): string | null {
  * What stands between a PR and Merge, each a noun phrase (P3-18): the PR sheet reads them after "Merge opens when it
  * clears:", and the Merge confirm lists them, so "Required checks failed" read as a sentence where a thing was due.
  */
+/**
+ * The branch a stack lands on: its bottom PR's base when that is the default branch, or a branch no open PR has as its
+ * head (a long-lived integration branch such as `dev`). Null while the base is another PR's branch or isn't known yet.
+ * The default branch is one landing branch, not the only one (invariant 419).
+ */
+export function landingBranch(s: { base?: string; trunk?: string; baseIsPr?: boolean } | null | undefined): string | null {
+  if (!s?.base) return null;
+  return s.base === s.trunk || s.baseIsPr === false ? s.base : null;
+}
+
 export function mergeBlockers(pr: Pr): string[] {
   const s = pr.snapshot;
   if (realPrError(pr.error) || !s?.complete) return ["An unread PR status (refresh it)"];

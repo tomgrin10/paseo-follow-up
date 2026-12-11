@@ -1,7 +1,7 @@
 import { STOP_WAIT_MS, settleWithin, type Deadline } from "./teardown";
 import { GithubOffError } from "../shared/github-setup";
 import { randomUUID } from "node:crypto";
-import { autoMergeAllowed, GITLAB_NO_PIPELINE, gitlabPipelineOnHead, realPrError, downstack, forgeMerges, forgeName, prRefs, mergeBlockers, prActionBlocks, readinessChanged, type ActionPlan, type BrowserPr, type MergeStage, type PrActionKind } from "../shared/pr-actions";
+import { autoMergeAllowed, landingBranch, GITLAB_NO_PIPELINE, gitlabPipelineOnHead, realPrError, downstack, forgeMerges, forgeName, prRefs, mergeBlockers, prActionBlocks, readinessChanged, type ActionPlan, type BrowserPr, type MergeStage, type PrActionKind } from "../shared/pr-actions";
 import type { MergeMethod } from "../shared/pr-workflow";
 import { maintainersLine, whoMerges } from "../shared/pr-workflow";
 import type { Workspace, Pr } from "../shared/model";
@@ -100,7 +100,8 @@ export class PrActions {
     if (kind === "merge") {
       for (let i = 0; i < prs.length; i++) {
         const s = prs[i].snapshot;
-        const expectedBase = i ? prs[i - 1].snapshot?.headBranch : s?.trunk;
+        // The bottom PR lands on the default branch or a long-lived one such as `dev`, never on another PR's branch (invariant 419).
+        const expectedBase = i ? prs[i - 1].snapshot?.headBranch : landingBranch(s);
         if (!s || !expectedBase || s.base !== expectedBase) rows[i].blockers.push("Refresh the stack's parent relationships");
       }
     } else if (forgeMerges(prs.at(-1)!.snapshot)) {
@@ -272,7 +273,7 @@ export class PrActions {
           for (let i = 1; i < prs.length; i++) if (prs[i].snapshot!.base !== prs[i - 1].snapshot!.headBranch) blockers.push(`${refOf(prs[i].repo, prs[i].number)}: Refresh the stack's parent relationships`);
           if (blockers.length) throw new Error(blockers[0]);
           if (forgeMerges(s)) return this.githubExecute("merge", prs);
-          await this.graphite.merge(target.repo, prs.map(p => p.number), s.trunk);
+          await this.graphite.merge(target.repo, prs.map(p => p.number), landingBranch(prs[0].snapshot) ?? s.trunk);
           return { state: "submitted" as const, result: `Merge submitted to Graphite for ${prRefs(prs.map(p => refOf(p.repo, p.number)))}.`, merge: "requested" as const };
         }
       }
@@ -322,7 +323,7 @@ export class PrActions {
     try {
       if (forgeMerges(prs[0].snapshot)) ({ state, result, merge } = await this.githubExecute(plan.kind, prs));
       else if (plan.kind === "merge") {
-        await this.graphite.merge(prs[0].repo, prs.map(p => p.number), prs[0].snapshot!.trunk);
+        await this.graphite.merge(prs[0].repo, prs.map(p => p.number), landingBranch(prs[0].snapshot) ?? prs[0].snapshot!.trunk);
         merge = "requested";
         result = `Merge submitted to Graphite for ${prs.length} PR${prs.length === 1 ? "" : "s"}. Waiting for the merge result.`;
       } else {
@@ -368,7 +369,9 @@ export class PrActions {
     // What happened so far, as numbers: said with prRefs, so a long stack's result stays one short paragraph.
     const retargeted: number[] = [], merged: number[] = [], toggled: number[] = []; let queued: number | null = null;
     const refs = (ns: number[]) => prRefs(ns.map(n => refOf(prs[0].repo, n)));
-    const progress = () => [retargeted.length ? `Retargeted ${refs(retargeted)} to ${prs[0].snapshot!.trunk}.` : "", merged.length ? `Merged ${refs(merged)}.` : "",
+    // Children move to the branch the stack lands on, which may be an integration branch, not the default one (invariant 419).
+    const landing = landingBranch(prs[0].snapshot) ?? prs[0].snapshot!.trunk;
+    const progress = () => [retargeted.length ? `Retargeted ${refs(retargeted)} to ${landing}.` : "", merged.length ? `Merged ${refs(merged)}.` : "",
       queued !== null ? `Added ${refOf(prs[0].repo, queued)} to the merge queue.` : "", toggled.length ? `Auto-merge ${kind === "enable_mwr" ? "on" : "off"} for ${refs(toggled)}.` : ""].filter(Boolean).join(" ");
     const partial = (error: unknown) => { const message = error instanceof Error ? error.message : `${forge} action failed.`; const done = progress(); return done ? `${done} Then: ${message}` : message; };
     // GitLab names a method only when one is saved; GitHub falls back to what the repository allows.
@@ -378,7 +381,7 @@ export class PrActions {
         const queue = !!prs[0].snapshot!.repoMerge?.mergeQueue;
         for (const [i, p] of prs.entries()) {
           const s = p.snapshot!;
-          if (i > 0 && s.base !== s.trunk) { await gh.retarget(p, s.trunk); retargeted.push(p.number); }
+          if (i > 0 && s.base !== landing) { await gh.retarget(p, landing); retargeted.push(p.number); }
           for (let attempt = 0; ; attempt++) {
             try { await gh.merge(p, { method: method(p), head: s.head, mergeQueue: queue }); break; }
             catch (error) {
