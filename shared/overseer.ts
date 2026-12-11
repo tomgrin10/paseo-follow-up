@@ -8,7 +8,7 @@ import { HOME_GROUPS, buildHome, type HomeGroupId, type PaseoWorkspaceLite, type
 import type { InboxRow } from "./inbox";
 import type { ListWorkspace as Workspace } from "./list";
 import type { Priority } from "./priorities";
-import { refOf, prRef } from "./forge";
+import { githubRefsIn, refOf, prRef } from "./forge";
 import { keysFromBranch, linearKeyMatches, linearKeysIn } from "./about";
 
 /**
@@ -89,6 +89,19 @@ export type WorkstreamRow = {
 export type Teams = readonly string[] | null | undefined;
 /** The Linear keys in some texts, through the one matcher (shared/about.ts `linearKeyMatches`, invariant 365). */
 export const linearKeys = (texts: readonly (string | null | undefined)[], teams?: Teams): string[] => linearKeysIn(texts, { teams });
+/**
+ * The GitHub issues and pull requests some texts name, as `owner/repo#N` in lower case: links, `owner/repo#N`, and a
+ * bare `#N` (kept as `#N`, which covers that number in any repository). The start gate's other kind of key: work from a
+ * GitHub issue has no Linear key, so an approval that knew only Linear keys could never cover it (invariant 417).
+ */
+export const workRefs = githubRefsIn;
+/** Every start key in some texts: Linear keys (upper case) and GitHub refs (`workRefs`). */
+const startKeys = (texts: readonly (string | null | undefined)[], teams?: Teams) => [...linearKeys(texts, teams), ...workRefs(texts)];
+/** A start's key as approvals hold it: a GitHub ref in lower case, a Linear key in upper case. */
+export const startKeyOf = (key: string) => /[/#]/.test(key) ? key.toLowerCase() : key.toUpperCase();
+/** Whether an approved key names this start's key: the same key, or a bare `#N` for that number. */
+const sameStart = (approved: string, key: string) => approved === key || (approved.startsWith("#") && key.endsWith(approved) && /[/]/.test(key));
+
 /** `text` without the Linear keys the matcher finds in it. */
 const withoutKeys = (text: string, teams?: Teams) => {
   let out = text;
@@ -356,7 +369,8 @@ const WH_QUESTION = /^(which|what|how|why|where|when|who|whose|is|are|was|were|d
 const YES = /^(?:yes|yeah|yep|yup|ya|y|sure|ok(?:ay)?|k|go(?: ahead| for it)?|do it|do (?:both|all|them|those|these|each)|both|all of them|all|approved?|start (?:it|them|both|all)|please do|sounds good|lgtm|ship it|go on|proceed|confirmed?)\b/;
 
 /** Clauses: sentences, lines, and "but"/";" breaks, lower-cased unless `keepCase` (keys are read in their own case). */
-const clauses = (text: string, keepCase = false) => (keepCase ? text : text.toLowerCase()).split(/[.!?;\n]+|,?\s+but\s+|,\s+(?=not\b)/i).map(c => c.trim()).filter(Boolean);
+// A sentence ends at punctuation before a space or the end, so a link's dots never split it (invariant 417).
+const clauses = (text: string, keepCase = false) => (keepCase ? text : text.toLowerCase()).split(/[.!?;]+(?=\s|$)|\n+|,?\s+but\s+|,\s+(?=not\b)/i).map(c => c.trim()).filter(Boolean);
 
 /** A clause that asks for new work: an imperative or polite request with a start verb and something to start. */
 function requests(clause: string): boolean {
@@ -371,11 +385,11 @@ function requests(clause: string): boolean {
   // The verb's object, past particles, articles and counts: "spin up agents", "start a new workspace", "kick them off".
   const object = rest.trim().split(/[\s,:]+/).find(w => !/^(up|off|on|a|an|the|new|some|more|another|\d+|two|three|separate|fresh|working)$/.test(w)) ?? "";
   if (WORKSPACE.test(object)) return true;
-  return STRONG.has(verb) && (linearKeyMatches(object, { anyCase: true }).length > 0 || ANAPHOR.test(object) || object === "work");
+  return STRONG.has(verb) && (linearKeyMatches(object, { anyCase: true }).length > 0 || workRefs([rest.trim().split(/[\s,]+/).find(w => /[/#]/.test(w)) ?? ""]).length > 0 || ANAPHOR.test(object) || object === "work");
 }
 
 /** Keys named in clauses that say no ("not ACME-14", "skip ACME-14", "don't start ACME-14"). */
-const negatedKeys = (text: string, teams?: Teams) => clauses(text, true).filter(c => NEGATION.test(c.toLowerCase())).flatMap(c => linearKeys([c], teams));
+const negatedKeys = (text: string, teams?: Teams) => clauses(text, true).filter(c => NEGATION.test(c.toLowerCase())).flatMap(c => startKeys([c], teams));
 
 /** A card decision's pick that starts a workspace: "New workspace", or yes/start on a question about starting one. */
 const startsWork = (label: string | null, question: string) => !!label && (/\bnew (workspace|worktree|agent)s?\b/i.test(label) || (/^(yes|start|go|do it)\b/i.test(label) && /\b(start|new|workspace|worktree)\b/i.test(question)));
@@ -390,7 +404,7 @@ function cardApproval(text: string, teams?: Teams): StartApproval | null | undef
   if (!decisions.length) return undefined;
   const keys: string[] = []; const declined: string[] = []; let unnamed = false;
   for (const d of decisions) {
-    const named = linearKeys([d.question], teams);
+    const named = startKeys([d.question], teams);
     // "Something else" in the developer's own words reads like a chat message about that decision.
     const words = d.choice === OTHER_LABEL ? (d.words ?? d.label?.replace(/^"|"$/g, "") ?? "") : "";
     const own = words ? startApproval(words, d.question, teams) : null;
@@ -414,8 +428,9 @@ export function startApproval(message: string | null | undefined, proposal?: str
   const card = cardApproval(m, teams);
   if (card !== undefined) return card;
   const declined = negatedKeys(m, teams);
-  const named = linearKeys([m], teams).filter(k => !declined.includes(k));
-  const proposed = linearKeys([proposal], teams).filter(k => !declined.includes(k));
+  const named = startKeys([m], teams).filter(k => !declined.includes(k));
+  // What the Assistant proposed, of either kind: "start them" after a list of GitHub issues approves those issues.
+  const proposed = startKeys([proposal], teams).filter(k => !declined.includes(k));
   const parts = clauses(m);
   if (parts.some(requests)) {
     // Named keys win; "these"/"this"/"both" points at what the Overseer proposed; otherwise any work they described.
@@ -442,11 +457,11 @@ export function developerNote(message: string | null | undefined, key: string | 
     const several = parseAnswersMessage(head);
     const one = several ? null : parseAnswerMessage(head);
     const decisions = several?.answers ?? (one ? [{ question: one.title, choice: one.choice, label: one.label, words: one.words }] : []);
-    const d = decisions.find(d => key && linearKeys([d.question], teams).includes(key.toUpperCase())) ?? (decisions.length === 1 ? decisions[0] : null);
+    const d = decisions.find(d => key && startKeys([d.question], teams).includes(startKeyOf(key))) ?? (decisions.length === 1 ? decisions[0] : null);
     const words = d ? d.words ?? (d.choice === OTHER_LABEL ? d.label?.replace(/^"|"$/g, "") ?? null : null) : null;
     return words?.trim() || null;
   }
-  const kept = m.split(/[.!?;\n]+|,\s*/).filter(f => {
+  const kept = m.split(/[.!?;]+(?=\s|$)|\n+|,\s*/).filter(f => {
     const lower = f.toLowerCase().trim();
     return !requests(lower) && !(YES.test(lower) && lower.replace(YES, "").replace(/[^a-z]+/g, "").length === 0);
   }).map(f => withoutKeys(f, teams).replace(/\s+/g, " ").replace(/^[\s:,&-]+|[\s:,&-]+$/g, "").replace(/^(and|also|then|but)\s+/i, "").trim())
@@ -454,12 +469,12 @@ export function developerNote(message: string | null | undefined, key: string | 
   return kept.length ? kept.join(". ") : null;
 }
 
-/** Whether an approval covers a start with this key (null: a task with no Linear key). */
+/** Whether an approval covers a start with this key: a Linear key or a GitHub ref (null: work with neither). */
 export function approvalCovers(a: StartApproval, key: string | null): boolean {
-  const k = key?.toUpperCase() ?? null;
-  if (k && a.declined.includes(k)) return false;
+  const k = key ? startKeyOf(key) : null;
+  if (k && a.declined.some(d => sameStart(d, k))) return false;
   if (!a.keys) return true;
-  return !!k && a.keys.includes(k);
+  return !!k && a.keys.some(d => sameStart(d, k));
 }
 
 /**
@@ -471,9 +486,9 @@ export function startRefusal(a: StartApproval | null, key: string | null): strin
   const ask = `"Start ${what}?"`;
   const counts = "The developer's go-ahead counts in any form: their request in chat (\"start ACME-12\", \"create workspaces for these\"), \"yes\" to your proposal, or New workspace on your card.";
   if (!a) return `The developer's latest message doesn't ask for ${what}. ${counts} If they haven't asked, ask once in plain words, ${ask}, and wait for the answer.`;
-  const k = key?.toUpperCase() ?? null;
-  if (k && a.declined.includes(k)) return `The developer said no to ${k} (Skip or "not ${k}"). Don't start it; ask once, ${ask}, only if something changed.`;
-  return `The developer approved ${a.keys!.join(", ")}, not ${key ?? "work without one of those keys"}. Start only what they approved; pass the Linear key as linear_key. ${counts} If they want more, ask once, ${ask}.`;
+  const k = key ? startKeyOf(key) : null;
+  if (k && a.declined.some(d => sameStart(d, k))) return `The developer said no to ${k} (Skip or "not ${k}"). Don't start it; ask once, ${ask}, only if something changed.`;
+  return `The developer approved ${a.keys!.join(", ")}, not ${key ?? "work without one of those keys"}. Start only what they approved: a Linear issue by its key, a GitHub issue by its link. ${counts} If they want more, ask once, ${ask}.`;
 }
 
 /** True when the developer's latest message approves at least one new workspace (any key). */

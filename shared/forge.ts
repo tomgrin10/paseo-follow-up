@@ -96,6 +96,19 @@ export const hasRef = (text: string, ref: string) => refsIn(text).some(r => r.re
 export const refIn = (text: string, repo: string, number: number | string) => refsIn(text).some(r => r.number === String(number) && (r.ref[0] === "#" || forgeOf(repo) === "gitlab"));
 /** A key-shaped ref's repo dropped: "acme/app#4" or "gitlab.acme.dev/g/app!49" reads "#4" / "!49" (one-repo workspaces). */
 export const dropRepoFromRefs = (text: string, repo: string) => text.replace(new RegExp(`${repo.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}([#!])(?=\\d)`, "g"), "$1");
+/**
+ * The GitHub issues and pull requests some texts name, as lower-case keys: a github.com issue or PR link, an
+ * `owner/repo#N`, or a bare `#N` (kept as `#N`; any repository). The Assistant's start gate reads them (invariant 417).
+ */
+export function githubRefsIn(texts: readonly (string | null | undefined)[]): string[] {
+  const out: string[] = [];
+  const named = /https?:\/\/github\.com\/([\w.-]+)\/([\w.-]+)\/(?:issues|pull)\/(\d+)|(?<![\w/.:-])([\w.-]+)\/([\w.-]+)#(\d+)\b/gi;
+  for (const text of texts) {
+    const rest = (text ?? "").replace(named, (_, o1, n1, d1, o2, n2, d2) => { out.push(prKeyOf(`${o1 ?? o2}/${n1 ?? n2}`, d1 ?? d2).toLowerCase()); return " "; });
+    for (const r of refsIn(rest)) if (r.ref[0] === "#") out.push(r.ref);
+  }
+  return [...new Set(out)];
+}
 /** A PR key's "repo#N" at the start of a dedupe key ("owner/repo#7:<head>:checks"): keys keep "#" (prKeyOf). */
 export const KEY_PREFIX_SOURCE = "[^:\\s]+#\\d+";
 
