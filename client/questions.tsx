@@ -117,7 +117,7 @@ const FOOT_PAD = 10 + 12 + 1;
 const pinnedFoot = (c: Colors) => ({ position: "sticky", bottom: 0, zIndex: 2, backgroundColor: c.surface0, paddingTop: 10, paddingBottom: 12, marginBottom: -12, borderTopWidth: 1, borderTopColor: c.border } as unknown as ViewStyle);
 
 const inputStyle = (c: Colors, compact: boolean, lines: number) => ({ minHeight: compact ? 44 : 18 * lines + 16, paddingHorizontal: 10, paddingVertical: 8, borderRadius: 6, borderWidth: 1, borderColor: c.border, color: c.foreground, backgroundColor: c.surface1, fontSize: 13, lineHeight: 18, textAlignVertical: "top" as const });
-/** An empty, unfiltered note: one line of placeholder, no box (one-question-block). */
+/** An empty, unfocused note: one line of placeholder, no box (one-question-block). */
 const QUIET_NOTE = { minHeight: 0, maxHeight: 22, borderWidth: 0, paddingVertical: 0, paddingHorizontal: 0, backgroundColor: "transparent" } as const;
 /** The actions row width (px) from which Done shows its ⌘↵ hint (one-done-button). */
 const DONE_HINT_MIN_WIDTH = 400;
