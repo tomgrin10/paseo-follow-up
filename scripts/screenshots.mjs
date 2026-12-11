@@ -13058,15 +13058,40 @@ async function prsShots({ shoot, call }) {
     const phone = size === "phone";
     await shoot(`prs-list-${size}-${theme}`, vp, theme, async page => { await open(page, vp, {}, "Retry failed webhook deliveries with backoff"); await check(page, `prs-list-${size}-${theme}`); await dotted(page, `prs-list-${size}-${theme}`); });
     await shoot(`prs-pr-${size}-${theme}`, vp, theme, async page => {
+      // #2210's description image exists only once drawn (prsImagePng, as prs-review does); without it the chip is right.
+      await prsImagePng(page);
       if (phone) await open(page, vp, { item: "example/app#2210" }, "WEBHOOK_RETRY_MAX");
       else {
         await open(page, vp, {}, "Retry failed webhook deliveries with backoff");
         await visible(page.getByRole("button", { name: /Retry failed webhook deliveries with backoff/ })).click();
         await visible(page.getByText("WEBHOOK_RETRY_MAX")).waitFor({ timeout: 60_000 });
-        await page.waitForTimeout(800);
       }
+      // The description's image draws as its thumbnail, never the grey chip it shows while loading (fix-description-image-source).
+      const thumb = visible(page.getByRole("button", { name: /View image: Delivery log with retries/ }));
+      const drawn = await thumb.waitFor({ timeout: 30_000 }).then(() => true, () => false);
+      if (!drawn) results.push({ shot: `prs-pr-${size}-${theme}`, error: "the description's image stayed a chip: no drawn thumbnail" });
+      await page.waitForTimeout(800);
       await check(page, `prs-pr-${size}-${theme}`);
     });
+    // The plugin page's 7th slide (scripts/cover.mjs, `slide-prs`): the page with a PR open, dark, Paseo's sidebar left out.
+    if (!phone && theme === "dark") await shoot("slide-prs", vp, "dark", async page => {
+      await prsImagePng(page);
+      await open(page, vp, {}, "Retry failed webhook deliveries with backoff");
+      await visible(page.getByRole("button", { name: /Retry failed webhook deliveries with backoff/ })).click();
+      await visible(page.getByRole("button", { name: /View image: Delivery log with retries/ })).waitFor({ timeout: 30_000 });
+      await page.waitForTimeout(800);
+      // The page's own title: the largest "Pull requests" on screen (the sidebar row and the tab say it too, smaller).
+      const heading = await page.evaluate(() => {
+        const own = e => [...e.childNodes].filter(n => n.nodeType === 3).map(n => n.textContent).join("").trim();
+        const hits = [...document.querySelectorAll("div,span,h1,h2")].filter(e => own(e) === "Pull requests" && e.getBoundingClientRect().width > 0);
+        const big = hits.sort((a, b) => parseFloat(getComputedStyle(b).fontSize) - parseFloat(getComputedStyle(a).fontSize))[0];
+        const r = big.getBoundingClientRect();
+        return { x: r.x, y: r.y };
+      });
+      const left = Math.max(0, Math.floor(heading.x) - 26);
+      const top = Math.max(0, Math.floor(heading.y) - 24);
+      return { x: left, y: top, width: vp.width - left, height: vp.height - top };
+    }, { scale: 3, noWide: true });
     // The stack's PR in the pane: the stack rail.
     if (!phone) await shoot(`prs-stack-${size}-${theme}`, vp, theme, async page => {
       await open(page, vp, {}, "Backfill roles for existing members");
