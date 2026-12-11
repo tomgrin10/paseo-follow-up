@@ -22,7 +22,7 @@ import { BADGE_TUCK, DisplayMenu, FilterAgainLine, FilterField, filterKey, Filte
 import { LayoutNotice } from "./layout-notice";
 import { searchFooter } from "../shared/search";
 import { homeViewFiltered, type ActiveWindow } from "../shared/home-arrange";
-import { focusName } from "../shared/focus";
+import { filterName } from "../shared/filters";
 import type { HomeGroupId, PaseoWorkspaceLite } from "../shared/home";
 import { useArranged, useHomeCounts, useHomeModel, type HomeSources } from "./home-data";
 import { useRowMenu } from "./row-actions";
@@ -104,12 +104,12 @@ export function inboxSidebarView(own: HomeSources, openOverseer: () => void, own
     const model = full;
     const [filterFocused, setFilterFocused] = useState(false);
     // Display's Pinned (Paseo's own pins), grouping and filters, the same arrangement as Home (shared/home-arrange.ts).
-    // A peek at everything while Focus stays on: this list's own, until Back to focus (Home keeps its focus).
+    // A peek at everything while the filters stay on: this list's own, until Filter again (Home keeps its filters).
     const [peek, setPeek] = useState(false);
     const { arranged, view: display, facts, within } = useArranged(sources, model, "sidebar", peek);
     const setActive = useCallback((w: ActiveWindow) => sources.extras.setActive("sidebar", w), [sources.extras]);
-    const focusKey = focusName(display);
-    useEffect(() => { setPeek(false); }, [focusKey]);
+    const narrowKey = filterName(display);
+    useEffect(() => { setPeek(false); }, [narrowKey]);
     // The status badges: counts as the list shows them, and the one-group filter Home's strip sets.
     const [status, setStatus] = useState<HomeGroupId | null>(null);
     const counts = useHomeCounts(sources, model, "sidebar", peek);
@@ -181,10 +181,10 @@ export function inboxSidebarView(own: HomeSources, openOverseer: () => void, own
         // sort menu above the list on web, where every View is its own stacking context.
         top={<View style={{ zIndex: 10, paddingHorizontal: touch ? 12 : 8, paddingVertical: touch ? BADGE_TUCK : 6, borderBottomWidth: 1, borderBottomColor: c.border }}>
           <View style={{ flexDirection: "row", alignItems: "center", gap: touch ? 8 : 4 }}><FilterField theme={view.theme} filter={filter} dense={touch} step={sources.extras.filterStep} searchKey={keyLabel} onFocusChange={setFilterFocused} onEnter={key => onSelect(key === OVERSEER_FIRST ? OVERSEER_KEY : key)} />
-          <DisplayMenu theme={view.theme} mode={full.sort} onSort={sources.extras.setSidebarSort} view={display} onView={sources.extras.setView} projects={arranged.projects} labels={arranged.labels} rankedAt={full.rankedAt} touch={touch} rank={rank} onRerank={sources.extras.rankNow} active={within} onActive={setActive} /></View>
+          <DisplayMenu theme={view.theme} mode={full.sort} onSort={sources.extras.setSidebarSort} view={display} onView={sources.extras.setView} projects={arranged.projects} labels={arranged.labels} hosts={arranged.hosts} rankedAt={full.rankedAt} touch={touch} rank={rank} onRerank={sources.extras.rankNow} active={within} onActive={setActive} /></View>
           <FilterAgainLine theme={view.theme} keyLabel={filterKey(touch, sources.extras.filterStep, keyLabel)} shown={filterFocused} />
           {/* As on Home, a search lists past Display's filters, so their line steps aside while it shows. */}
-          {!filter.results && <FilterLine theme={view.theme} view={display} onView={sources.extras.setView} touch={touch} active={within} inactive={arranged.inactive} onActive={setActive} outside={arranged.outsideFocus} peek={peek} onPeek={setPeek} />}
+          {!filter.results && <FilterLine theme={view.theme} view={display} onView={sources.extras.setView} touch={touch} active={within} inactive={arranged.inactive} onActive={setActive} outside={arranged.outsideFilter} peek={peek} onPeek={setPeek} />}
           <LayoutNotice theme={view.theme} query={filter.layoutHint} dense={touch} />
           {/* Home hides its status strip while search results show; so does the sidebar. */}
           {!filter.results && <StatusBadges theme={view.theme} counts={counts} filter={status} onFilter={setStatus} touch={touch} />}

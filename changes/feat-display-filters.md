@@ -1,0 +1,3 @@
+- Show only one project's work: pick it in Display → Project, or Show only from a row's menu. Home, the sidebar view, the badge and Catch up show only that work, with one line saying how many need you elsewhere.
+- With more than one host, Display → Host shows only one host's workspaces, alone or with a project.
+- The Display menu is easier to read: its settings sit in three groups (which workspaces, how they're arranged, what each row shows), and each says what it does, such as Background: Hidden.

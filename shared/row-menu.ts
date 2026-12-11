@@ -42,7 +42,7 @@ export const ROW_ACTIONS = {
   not_important: { tool: "mark_important", note: "important=false." },
   pin: { tool: "pin_workspace", note: "pinned=true." },
   unpin: { tool: "pin_workspace", note: "pinned=false." },
-  focus: { tool: "set_display", note: "values.home_view = { projects: [<the row's project>], labels: [] } (Focus, shared/focus.ts)." },
+  only: { tool: "set_display", note: "values.home_view = { projects: [<the row's project>] } (Display's Project filter, shared/filters.ts)." },
   make_main: { tool: "make_main_agent" },
   stop_following: { tool: "set_follow_settings" },
   report: { tool: "report_issue", note: "workspace_id=<id>; the developer's report goes to an agent through report_send with workspaceId, as the sheet's Send does." },
@@ -194,8 +194,8 @@ export type RowMenuInput = {
    * lists Follow-up settings.
    */
   settings?: boolean;
-  /** The saved focus (`home_view`), so the menu offers Focus on this row's project unless that is already the focus. Absent: no Focus item. */
-  focus?: { projects: readonly string[]; labels: readonly string[] };
+  /** The saved filters (`home_view`), so the menu offers Show only this row's project unless that already is the filter. Absent: no such item. */
+  filters?: { projects: readonly string[]; labels: readonly string[] };
   /** Display `enable_summaries`: false leaves Rewrite summary out (off-means-fully-off). Absent is on. */
   summaries?: boolean;
 };
@@ -204,7 +204,7 @@ const MAX_ANSWERS = 2;
 
 /** The row's menu, in sections: triage, answer, fix, go, copy and tidy. Only what applies to this row is listed. */
 export function rowMenu(input: RowMenuInput): RowMenuSection[] {
-  const { s, flagged, snoozedUntil, w, needs = [], branch, canAsk, workspaceLater, archive, pinnedAt, settings, summaries, focus, now = new Date(), t = english } = input;
+  const { s, flagged, snoozedUntil, w, needs = [], branch, canAsk, workspaceLater, archive, pinnedAt, settings, summaries, filters, now = new Date(), t = english } = input;
   const sections: RowMenuSection[] = [];
   const add = (key: string, items: (RowMenuItem | null | false | undefined)[]) => {
     const kept = items.filter((x): x is RowMenuItem => !!x);
@@ -261,8 +261,8 @@ export function rowMenu(input: RowMenuInput): RowMenuSection[] {
     // Paseo's own words and pin: it shows in Paseo's sidebar and in Follow-up's Pinned alike.
     important,
     !!s.workspaceId && pinnedAt !== undefined && (pinnedAt ? { key: "unpin", action: "unpin", label: "Unpin", icon: "PinOff" } : { key: "pin", action: "pin", label: "Pin to top", icon: "Pin" }),
-    // Focus: one move from a row to its project's focus (Display → Focus does the rest). Hidden when it already is.
-    !!s.project && !!focus && !(focus.projects.length === 1 && focus.projects[0] === s.project && !focus.labels.length) && { key: "focus", action: "focus", label: `Focus on ${s.project}`, icon: "Crosshair", arg: s.project },
+    // Show only: one move from a row to Display's Project filter on its project. Hidden when that already is the filter.
+    !!s.project && !!filters && !(filters.projects.length === 1 && filters.projects[0] === s.project) && { key: "only", action: "only", label: `Show only ${s.project}`, icon: "ListFilter", arg: s.project },
     // Follow-up's own settings, where the menu stands in for the view's second gear.
     !!settings && { key: "settings", action: "settings", label: "Follow-up settings", icon: "Settings" },
   ]);

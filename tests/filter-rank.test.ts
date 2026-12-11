@@ -102,7 +102,7 @@ const shownKeys = (entries: ReturnType<typeof listEntries>) => entries.filter(e 
 test("to-archive filter: Display's filters apply, and its header counts the rows shown", () => {
   const model = archivableModel();
   // Display hides ws:q2 (say, a label filter): arranged.byGroup keeps only ws:n1 and ws:q1.
-  const arranged = { byGroup: [model.groups[0], { ...model.groups[1], items: [model.groups[1].items[0]] }], pinned: null, sections: [], projects: [], labels: [], hidden: 1, inactive: 0, outsideFocus: 0 };
+  const arranged = { byGroup: [model.groups[0], { ...model.groups[1], items: [model.groups[1].items[0]] }], pinned: null, sections: [], projects: [], labels: [], hidden: 1, inactive: 0, outsideFilter: 0 };
   const entries = listEntries({ model, arranged, ...archivableBase() } as unknown as ListEntriesInput);
   assert.deepEqual(shownKeys(entries), ["ws:q1"]);
   const head = entries.find(e => e.type === "header") as { count: number } | undefined;

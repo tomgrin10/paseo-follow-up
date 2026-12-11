@@ -233,11 +233,13 @@ top only when the query is about it (the first stop of the arrows); the arrows s
 the active one. The line under the results says "Searching all workspaces" ("past your filters" while a Display filter
 is on; `searchFooter` in `shared/search.ts`). It never says "Search" or takes a shortcut, because Paseo's own sidebar
 Search opens the Command Center (⌘K). The Display menu (`DisplayMenu`, the same one as Home's, Paseo's Settings2 icon
-and menu shape) holds Grouping (Status, Project, None), Sort, Title (title or branch name), Show (branch, project, pull
-request, labels, last activity; each draws in every layout, wide Home rows put branch, project and labels on a
-line under the row, invariant `show-means-shown`), Focus (the Project and Labels filter as one page, [needs-you.md](needs-you.md#focus))
-and Show background. It is one Display field, `home_view` (`shared/home-arrange.ts`), shared with Home; a focus on puts
-a neutral dot on the icon and one "Focus: acme/app · 2 need you elsewhere · End" line above the list. Paseo's pins (`pinnedAt`) are the Pinned section on top, the Assistant
+and menu shape) holds its rows in three plain sections (`DISPLAY_SECTIONS`, invariant 414): **Which workspaces**: the
+Project, Host (two hosts or more) and Labels (once there are any) filters ([needs-you.md](needs-you.md#filters)), Active
+and Background (Hidden or Shown); **Arrange**: Group by (Status, Project, None) and Sort by; **Each row**: Title
+(title or branch name) and Details (branch, project, pull request, labels, last activity, its value naming what is on,
+`detailsValue`; each draws in every layout, wide Home rows put branch, project and labels on a line under the row,
+invariant `show-means-shown`). It is one Display field, `home_view` (`shared/home-arrange.ts`), shared with Home; a
+filter on puts a neutral dot on the icon and one "Project: acme/app · 2 need you elsewhere · Clear" line above the list. Paseo's pins (`pinnedAt`) are the Pinned section on top, the Assistant
 first; a host without pins draws none (invariant `sidebar-view-is-paseo-s-sidebar-plus-follow-up-s-line`). Under the
 filter bar, above Pinned, one wrapping row of status badges ("12 Needs you", "4 Working"; `StatusBadges` in
 `client/home-chrome.tsx`) counts each status group the list holds, in its order, zero counts left out. A tap is the
