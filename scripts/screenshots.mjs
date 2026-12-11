@@ -53,7 +53,7 @@ const arg = (name, fallback) => { const i = argv.indexOf(name); return i >= 0 ? 
 // What's new reinstalls the plugin as the CHANGELOG's newest stable, so it goes last: every other shot shows the version under test.
 const SHOTS = ["setup", "home", "sidebar", "panel", "questions", "pill", "pr-sheet", "phone", "linked-items", "notes-home", "notes-panel", "tasks", "tasks-sheet", "tasks-phone", "whats-new"];
 /** Opt-in review sets, never part of the README run: they seed extra workspaces of their own. */
-const REVIEW_SHOTS = ["overview-v4", "question-block", "needs-you-chips", "closed-settled", "cards", "badges", "spinner-phase", "enter-send", "chat-section", "own-sort", "sidebar-search", "sidebar-filter-key", "menu-bounds", "outside-runs", "tasks-view", "not-needed", "settings-tabs", "settings-search", "dictation", "local-titles", "shortcut", "search-focus", "split", "rowchips", "needs-you-states", "own-answer", "dock-in-view", "keyboard-room", "search-wrap", "strip-wrap", "done-brief", "pick-notes", "review-mode", "deploy-check", "feeds", "put-in-chat", "sending", "pr-link", "merge-click", "reviewers-click", "catch-up", "icon", "home-keys", "more-context", "dismiss", "layout-search", "pr-scale", "paged-lists", "pr-stats-settings", "morning-brief", "older-briefs", "new", "pr-stats", "pr-stats-off", "archive", "paste-images", "attach-images", "compass", "compass-suggest", "compass-readers", "batch-churn", "scheduled-tasks", "your-questions", "now-line", "peek", "steps-md", "chat-images", "pr-now", "panel-folds", "optimistic-answers", "workspace-view", "side-panel", "question-links", "gallery", "frames", "onboarding", "setup-popup", "setup-twice", "advanced", "chat-questions", "progress", "slash-commands", "first-frame", "dialog-fit", "agent-card", "feature-switches", "switches", "md-list", "notes-after-update", "i18n", "instant-remove", "who-merges", "gitlab", "restart", "view-r", "view-r-panel", "view-r-resources", "copy-workspace", "running-needs", "one-row", "config-options", "needs-you-rows", "person-part", "question-number", "question-layout", "task-ask", "question-answers", "send-setup", "sidebar-setup", "question-hover", "own-repos", "phone-answer", "attention", "approvals", "tasks-waiting", "updates", "stale-rows", "working-filter", "replied-open", "done-check", "activity-filter", "phone-sidebar", "read-pill", "chip-clip", "pointer-ask", "split-scroll", "subagents-idle", "prs", "prs-keys", "prs-gitlab", "day-message", "overseer-panel", "overseer-panel-rows", "overseer-setup", "usage-stats", "prs-menu", "prs-markdown", "prs-undo", "prs-reviewers", "prs-sections", "header-button", "prs-facts", "prs-instant", "pr-sheet-detail", "important", "sidebar-locate", "group-alike", "sidebar-rows", "sidebar-rows-empty", "show-wide", "prs-send-fix", "prs-review"];
+const REVIEW_SHOTS = ["overview-v4", "question-block", "needs-you-chips", "closed-settled", "cards", "badges", "spinner-phase", "enter-send", "chat-section", "own-sort", "sidebar-search", "sidebar-filter-key", "menu-bounds", "outside-runs", "tasks-view", "not-needed", "settings-tabs", "settings-search", "dictation", "local-titles", "shortcut", "search-focus", "split", "rowchips", "needs-you-states", "own-answer", "dock-in-view", "keyboard-room", "search-wrap", "strip-wrap", "done-brief", "pick-notes", "review-mode", "deploy-check", "feeds", "put-in-chat", "sending", "pr-link", "merge-click", "reviewers-click", "catch-up", "icon", "home-keys", "more-context", "dismiss", "layout-search", "pr-scale", "paged-lists", "pr-stats-settings", "morning-brief", "older-briefs", "new", "pr-stats", "pr-stats-off", "archive", "paste-images", "attach-images", "compass", "compass-suggest", "compass-readers", "batch-churn", "scheduled-tasks", "your-questions", "now-line", "peek", "steps-md", "chat-images", "pr-now", "panel-folds", "optimistic-answers", "workspace-view", "side-panel", "question-links", "gallery", "frames", "onboarding", "setup-popup", "setup-twice", "advanced", "chat-questions", "progress", "slash-commands", "first-frame", "dialog-fit", "agent-card", "feature-switches", "switches", "md-list", "notes-after-update", "i18n", "instant-remove", "who-merges", "gitlab", "restart", "view-r", "view-r-panel", "view-r-resources", "copy-workspace", "running-needs", "one-row", "config-options", "needs-you-rows", "person-part", "question-number", "question-layout", "task-ask", "question-answers", "send-setup", "sidebar-setup", "question-hover", "own-repos", "phone-answer", "attention", "approvals", "tasks-waiting", "updates", "stale-rows", "working-filter", "replied-open", "done-check", "activity-filter", "phone-sidebar", "sidebar-overlap", "read-pill", "chip-clip", "pointer-ask", "split-scroll", "subagents-idle", "prs", "prs-keys", "prs-gitlab", "day-message", "overseer-panel", "overseer-panel-rows", "overseer-setup", "usage-stats", "prs-menu", "prs-markdown", "prs-undo", "prs-reviewers", "prs-sections", "header-button", "prs-facts", "prs-instant", "pr-sheet-detail", "important", "sidebar-locate", "group-alike", "sidebar-rows", "sidebar-rows-empty", "show-wide", "prs-send-fix", "prs-review"];
 /** Pasted images and their Add image button share one harness setup (an Overseer and the fixture provider taking images). */
 const PASTE_LIKE = only => only.includes("paste-images") || only.includes("attach-images");
 const only = arg("--only") ? arg("--only").split(",").map(s => s.trim()).filter(Boolean) : SHOTS;
@@ -151,7 +151,7 @@ if (only.includes("feeds") && only.length > 1) fail("run --only feeds on its own
 const needs016 = [
   "sidebar", "own-sort", "sidebar-setup", "restart", "notes-after-update", "cards", "instant-remove",
   "feature-switches", "switches", "side-panel", "header-button", "agent-card", "view-r", "question-answers", "view-r-panel", "view-r-resources", "copy-workspace", "running-needs",
-  "working-filter", "phone-sidebar", "subagents-idle", "config-options", "needs-you-rows", "updates", "tasks-waiting", "question-number", "question-layout", "phone-answer",
+  "working-filter", "phone-sidebar", "sidebar-overlap", "subagents-idle", "config-options", "needs-you-rows", "updates", "tasks-waiting", "question-number", "question-layout", "phone-answer",
   "sidebar-search", "sidebar-filter-key", "question-hover", "attention", "approvals", "done-check", "stale-rows", "activity-filter", "sidebar-locate", "sidebar-rows", "sidebar-rows-empty"
 ];
 const needs017 = ["badges", "spinner-phase", "one-row", "read-pill"];
@@ -4449,6 +4449,80 @@ async function shootAll({ shoot, seeded, plugin, home, cli, call }) {
       }, { scale: 2 });
     }
     await fs.writeFile(join(out, `phone-sidebar-${tag}.json`), JSON.stringify(report, null, 2));
+  }
+  // The sidebar view's last row ends above Paseo's sidebar footer (--only sidebar-overlap, invariant 413
+  // the-sidebar-list-ends-above-the-footer, Paseo 0.16+): Follow-up as the default sidebar view on a 390x844 phone (the
+  // drawer) and in the 960 panel, light and dark. Each frame is opened, then the view is made 40 px high for a moment at
+  // the window's full height (a frame under FRAME_MIN, as the phone app's drawer gives on its first layout) and
+  // restored; the list is scrolled to its end. The last row's bottom must sit above whatever Paseo draws at the
+  // sidebar's bottom (its footer, `sidebar-footer`, or 0.21's floating controls), and the list may not end past the
+  // view. "Last row" is the list's last item (a row, a group header, the footer). `--before` names the shots for the old
+  // code and records without failing. Writes sidebar-overlap-<tag>.json.
+  if (only.includes("sidebar-overlap")) {
+    const tag = argv.includes("--before") ? "before" : "after";
+    const report = {};
+    const open = async (page, vp) => {
+      await page.goto(`${ORIGIN}/settings/sidebar`);
+      await page.getByText("Default view", { exact: true }).first().click();
+      await page.getByText("Follow-up: Needs you", { exact: true }).last().click();
+      await openHome(page);
+      await page.setViewportSize(vp);
+      await page.waitForTimeout(400);
+      const view = () => page.getByTestId("plugin-sidebar-view").filter({ visible: true }).first();
+      if (vp.width < 768) for (let i = 0; i < 3 && !await view().isVisible().catch(() => false); i++) {
+        const lead = await page.evaluate(() => [...document.querySelectorAll('[role="button"], button')].map(b => ({ r: b.getBoundingClientRect() })).filter(({ r }) => r.width && r.top < 100 && r.left < 120)
+          .map(({ r }) => ({ x: r.left + r.width / 2, y: r.top + r.height / 2 }))[0] ?? null);
+        if (!lead) break;
+        await page.mouse.click(lead.x, lead.y);
+        await page.waitForTimeout(1200);
+      }
+      await view().locator('[id^="follow-up-row-"]').first().waitFor({ timeout: 60000 });
+      // A transient short frame at the window's full height (the phone app's drawer on its first layout), then the real one.
+      await view().evaluate(el => { el.dataset.was = el.getAttribute("style") ?? ""; el.style.flex = "0 0 40px"; el.style.height = "40px"; });
+      await page.waitForTimeout(800);
+      await view().evaluate(el => { el.setAttribute("style", el.dataset.was); delete el.dataset.was; });
+      await page.waitForTimeout(1200);
+      // Scroll every scroller in the view to its end, as a swipe to the bottom would.
+      await view().evaluate(el => { for (const n of el.querySelectorAll("*")) if (n.scrollHeight > n.clientHeight + 1 && getComputedStyle(n).overflowY !== "visible") n.scrollTop = n.scrollHeight; });
+      await page.waitForTimeout(600);
+      return view();
+    };
+    const measure = view => view.evaluate(el => {
+      const vh = window.innerHeight;
+      const box = el.getBoundingClientRect();
+      // Paseo's bottom chrome: the footer (0.16-0.20) or the phone's floating controls' buttons (0.21+), whichever is on screen.
+      const chrome = [...document.querySelectorAll('[data-testid="sidebar-footer"], [data-testid="sidebar-floating-controls"] [role="button"], [data-testid="sidebar-floating-controls"] button')]
+        .map(n => n.getBoundingClientRect()).filter(r => r.width > 0 && r.height > 0 && r.top < vh && r.left < box.right && r.right > box.left);
+      const chromeTop = chrome.length ? Math.round(Math.min(...chrome.map(r => r.top))) : null;
+      const rows = [...el.querySelectorAll('[id^="follow-up-row-"]')].map(r => r.getBoundingClientRect()).filter(r => r.height > 0);
+      // The list's last item (a row, a group header, the footer line): the end of its scroll content, less the room it keeps.
+      const scroller = [...el.querySelectorAll('[data-testid="follow-up-frame-list"] *')].filter(n => n.scrollHeight > n.clientHeight + 1 && /auto|scroll/.test(getComputedStyle(n).overflowY)).sort((a, b) => b.clientHeight - a.clientHeight)[0];
+      const content = scroller?.firstElementChild;
+      const lastRowBottom = content ? Math.round(content.getBoundingClientRect().bottom - parseFloat(getComputedStyle(content).paddingBottom || "0"))
+        : rows.length ? Math.round(Math.max(...rows.map(r => r.bottom))) : null;
+      const list = el.querySelector('[data-testid="follow-up-frame-list"]')?.getBoundingClientRect();
+      const frame = el.querySelector('[data-testid="follow-up-frame"]')?.getBoundingClientRect();
+      return { window: vh, viewBottom: Math.round(box.bottom), frameBottom: frame ? Math.round(frame.bottom) : null, listBottom: list ? Math.round(list.bottom) : null,
+        lastRowBottom, chromeTop, rows: rows.length, scrolls: !!scroller, overflowX: document.documentElement.scrollWidth > document.documentElement.clientWidth };
+    });
+    const violations = m => [
+      m.chromeTop != null && m.lastRowBottom != null && m.lastRowBottom > m.chromeTop + 1 ? `last row ends at ${m.lastRowBottom}, under Paseo's footer at ${m.chromeTop}` : null,
+      m.listBottom != null && m.frameBottom != null && m.listBottom > m.frameBottom + 1 ? `the list ends at ${m.listBottom}, past its frame's ${m.frameBottom}` : null,
+      m.overflowX ? "horizontal overflow" : null,
+    ].filter(Boolean);
+    for (const [surface, vp] of [["phone", PHONE], ["panel", SIDEBAR]]) for (const scheme of ["light", "dark"]) {
+      const name = `sidebar-overlap-${tag}-${surface}-${scheme}`;
+      await shoot(name, vp, scheme, async page => {
+        const view = await open(page, vp);
+        const m = await measure(view);
+        report[`${surface}-${scheme}`] = { ...m, violations: violations(m) };
+        log(`${name}: ${JSON.stringify(report[`${surface}-${scheme}`])}`);
+        if (surface === "panel") { const b = await view.boundingBox(); return { x: 0, y: 0, width: Math.min(vp.width, b.x + b.width + 24), height: vp.height }; }
+      }, { scale: 2 });
+    }
+    await fs.writeFile(join(out, `sidebar-overlap-${tag}.json`), JSON.stringify(report, null, 2));
+    const bad = Object.entries(report).filter(([, r]) => r.violations.length);
+    if (tag === "after" && bad.length) { failures.push("sidebar-overlap"); console.error(`[shots] sidebar-overlap: ${bad.map(([k, r]) => `${k}: ${r.violations.join("; ")}`).join(" | ")}`); }
   }
   // Spinners turn in step (--only spinner-phase, invariant 207 spinners-turn-in-step, Paseo 0.17+ for the status
   // badges: HARNESS_PASEO=0.16 runs the ~/.local CLI). Home at 1440 with the sidebar view beside it: Home's Working rows

@@ -59,6 +59,9 @@ export type HomeListProps = {
   renderExpanded?: (s: Workstream) => ReactNode;
   header?: ReactNode;
   footer?: ReactNode;
+  /** Room after the last item, so it can scroll clear of controls floating over the list's bottom (the sidebar view on a
+   * phone, invariant 413). Default 8. */
+  endRoom?: number;
   /** Chrome above the list that never scrolls away: search, sort, status, limits. */
   top?: ReactNode;
   /** Phones: a row placed right after the Needs-you group (the setup offer), so it never pushes the first ask down. */
@@ -121,7 +124,7 @@ const noMenu: OpenRowMenu = () => undefined;
 /** Where a phone row's text starts: its 14 padding, the 18 glyph, the 10 gap. Older's explainer lines up with it. */
 export const TOUCH_ROW_TEXT = 14 + 18 + 10;
 
-export function HomeList({ model, theme, dense = false, touch, selectedKey, onSelect, renderExpanded, header, footer, top, afterNeeds, raised, suggested, emptyAction, results, hits = null, activeResult = 0, onResult, filter = null, arranged = null, view = DEFAULT_HOME_VIEW, facts, overseer = null, stackOverseer = false, asking = false, menu, onSendNow, keys, selectedBg, overseerInResults = false, overseerActive = false, activeBg, onChip }: HomeListProps) {
+export function HomeList({ model, theme, dense = false, touch, selectedKey, onSelect, renderExpanded, header, footer, endRoom = 8, top, afterNeeds, raised, suggested, emptyAction, results, hits = null, activeResult = 0, onResult, filter = null, arranged = null, view = DEFAULT_HOME_VIEW, facts, overseer = null, stackOverseer = false, asking = false, menu, onSendNow, keys, selectedBg, overseerInResults = false, overseerActive = false, activeBg, onChip }: HomeListProps) {
   const c = theme.colors;
   const onOpen = useRowOpen(keys?.onOpen);
   const [openMenu, setOpenMenu] = useState<RowMenuOpen | null>(null);
@@ -275,7 +278,7 @@ export function HomeList({ model, theme, dense = false, touch, selectedKey, onSe
   const list = <FlatList ref={listRef} data={data} keyExtractor={e => e.key} renderItem={render} extraData={`${selectedKey}:${activeResult}:${asking}:${menuKey}`} {...here.listProps}
     initialNumToRender={30} maxToRenderPerBatch={30} windowSize={9} removeClippedSubviews={false}
     ListHeaderComponent={header ? <>{header}</> : null} ListFooterComponent={footer ? <>{footer}</> : <View style={{ height: 32 }} />}
-    style={{ flex: 1 }} contentContainerStyle={{ paddingBottom: 8 }} keyboardShouldPersistTaps="handled" />;
+    style={{ flex: 1 }} contentContainerStyle={{ paddingBottom: endRoom }} keyboardShouldPersistTaps="handled" />;
   const overlay = openMenu ? <RowMenu key={`${openMenu.s.key}:${openMenu.anchor?.x ?? "sheet"}:${openMenu.anchor?.y ?? ""}`} menu={openMenu} theme={theme} onClose={() => setOpenMenu(null)} onPick={item => menu.pick(openMenu.s, item)} /> : null;
   // The wrapper is always there, so opening the menu never remounts the list (and its scroll).
   const at = currentIndex(data, selectedKey);
