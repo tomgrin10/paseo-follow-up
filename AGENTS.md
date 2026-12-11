@@ -1981,8 +1981,8 @@ These are product rules. Each has tests, and breaking one is a bug even when the
 135. **One workspace view** (`one-workspace-view`). Home's detail pane, the right side panel (`follow-up`) and the
    main-area tab (`follow-up-view`) draw one `WorkspaceView` (`client/panel.tsx`), its layout from its own width only
    (`layoutFor`, `shared/workspace-layout.ts`: one dense column under 560, one roomy under 760, two under 1400, then
-   three), never from where it is mounted. In more than one column the left (wide) column is Needs you's while
-   anything waits on the developer, else the agent card's. Only the head's controls and the reply box differ by place: the side panel
+   three), never from where it is mounted. In more than one column the left (wide) column holds Needs you on
+   top and the agent card under it, whatever waits (invariant 415). Only the head's controls and the reply box differ by place: the side panel
    never draws the reply box and its Chat section starts folded (the developer's fold wins, invariant 132). The agent
    card has one header line, the selected agent's row with Chat's controls (? hint, caption and fold, Open chat) at its
    right end (2026-11-30, the developer: "the 2 headers can be merged into one header"), and puts the Chat section (the
@@ -2176,7 +2176,7 @@ These are product rules. Each has tests, and breaking one is a bug even when the
 
 149. **A card resize redraws no other card** (`a-card-resize-redraws-no-other-card`). In the wide workspace view the
    cards sit in columns placed from their measured heights (`placeCards`, `shared/workspace-layout.ts`); those heights
-   and the last placement live in `Columns` (`client/panel.tsx`), never in `WorkspaceView`'s own state. A card that
+   live in `Columns` (`client/panel.tsx`), and the placement in its per-workspace, per-tier `KEPT_PLACEMENT` (invariant 415), never in `WorkspaceView`'s own state. A card that
    grows or shrinks (a question opened, picked or closed in Needs you) redraws the columns alone, and
    every card in them is the element `WorkspaceView` last built, so React skips it. 2026-11-27, the developer: "Needs
    you question open felt laggy"; the broad perf check found each pick or close in Needs you redrew the whole panel on
@@ -2388,8 +2388,8 @@ These are product rules. Each has tests, and breaking one is a bug even when the
 172. **The Chat section keeps what it read** (`a-chat-section-keeps-what-it-read`). The Chat section's body has one steady
    height from the layout tier (`stepsHeight`), whatever it holds, and scrolls inside: it opens at the newest step and
    stays pinned there unless the developer scrolled up (then Latest takes them down). What it read is kept per agent
-   for the app session (`useTurn`, `TURN_CACHE`), so a fold, an unfold, a remount (the agent card moving column when
-   Needs you appears) or a switch back paints at once and refreshes in place, never passing through a spinner; a first
+   for the app session (`useTurn`, `TURN_CACHE`), so a fold, an unfold, a remount (switching rows on Home,
+   reopening the tab) or a switch back paints at once and refreshes in place, never passing through a spinner; a first
    read shows one only after 300 ms, and a failed refresh keeps the rows. **A read with nothing saved says so**
    (`a-read-with-nothing-saved-says-so`): an unloaded agent with no saved transcript (`follow.agent-turn` answers
    `turn: null`) is a finished read, never a spinner; one function decides where a read stands (`turnPhase`,
@@ -4907,6 +4907,18 @@ These are product rules. Each has tests, and breaking one is a bug even when the
    Details naming what is on, `detailsValue`). 2026-12-11, the developer, once every configured host was drawn: "do a
    host filter ... so I can see workspaces for a specific host", and the menu's flat list of seven rows wasn't clear.
    Guarded by `tests/host-filter.test.ts`.
+415. **Cards stay in their column** (`cards-stay-in-their-column`). In the wide workspace view (two or three columns) a
+   card keeps the column it was placed in for as long as the view stays in its tier: a height change (a section folded,
+   a question answered, a list that grew) never moves a card. Only a card added is placed, in the shorter column it may
+   use, counting every card already there; a card removed moves nothing; a tier change places everything again.
+   `placeCards` (`shared/workspace-layout.ts`) keeps every card of `previous` that may still use its column, and
+   `Columns` (`client/panel.tsx`) keeps the placement per workspace and tier (`KEPT_PLACEMENT`), so a remount (switching
+   rows on Home, reopening the tab) shows it as it was. The first frame waits until every card is measured or kept
+   (`placementReady`, at most `FIRST_PAINT_WAIT_MS`), never a placement by order that jumps once heights arrive. Needs
+   you and the agent card both live in the left column (Needs you on top), so nothing swaps when something starts or
+   stops waiting. 2026-12-11 (#728, since 2.6.0): folding Pull requests moved Activity and the agents' cards to other
+   columns, the shortest-column rule re-ran on every height change behind a 32 px hysteresis. Guarded by
+   `tests/cards-stay.test.ts` and `tests/workspace-view.test.ts`.
 416. **Waiting is working** (`waiting-is-working`). An agent whose turn ended but that still waits on work it started
    is at work, wherever Follow-up asks whether it is busy. Paseo 0.21 shows it Waiting: its lifecycle status stays
    "idle", it carries `waitingOn` (its background work plus the agents it awaits a finish from), and its workspace's

@@ -21,7 +21,7 @@ import { AgentCard, type ViewPlace } from "./agent-card";
 import { DockedPane } from "./docked-pane";
 import type { DockState } from "./dock";
 import { PermissionBlock, useAgentLive } from "./agent-live";
-import { AGENT_SHARE, layoutFor, placeCards, type Layout } from "../shared/workspace-layout";
+import { AGENT_SHARE, layoutFor, placeCards, placementReady, type Layout } from "../shared/workspace-layout";
 import { workspaceNow } from "../shared/now";
 import { NO_SUBAGENTS, type InboxRow } from "../shared/inbox";
 import { BriefCard, type BriefDeps } from "./brief";
@@ -439,18 +439,35 @@ function Slot({ id, onHeight, children }: { id: string; onHeight: (id: string, h
 
 type PanelCard = { key: string; node: ReactNode; column?: number };
 /**
+ * Each workspace's placement per tier (invariant 415, cards-stay-in-their-column), kept across remounts (switching
+ * rows on Home, reopening the tab), so a card shows where it was and never moves while the view stays in its tier.
+ */
+const KEPT_PLACEMENT = new Map<string, Record<string, number>>();
+/** How long the first paint waits for a card that never reports a height. */
+const FIRST_PAINT_WAIT_MS = 400;
+/**
  * The cards in columns, placed from their measured heights (invariant 149, a-card-resize-redraws-no-other-card). The
  * heights live here, not in WorkspaceView: a card that grows or shrinks (a question picked or closed in Needs you)
- * redraws these columns alone, and every card in them is the same element as before, so React skips it.
+ * redraws these columns alone, and every card in them is the same element as before, so React skips it. A card keeps
+ * its column (invariant 415): only one added gets placed, and the first frame waits until every card is measured or
+ * known from `keep`'s kept placement, so it never shows a guess that then jumps.
  */
-function Columns({ cards, columns }: { cards: readonly PanelCard[]; columns: number }) {
-  // Measured heights and the last placement (so a card whose height changes with its column doesn't flip back and forth).
+function Columns({ cards, columns, keep }: { cards: readonly PanelCard[]; columns: number; keep: string }) {
   const [heights, setHeights] = useState<Record<string, number>>({});
-  const placed = useRef<Record<string, number>>({});
   const onHeight = useCallback((id: string, h: number) => setHeights(prev => prev[id] === h ? prev : { ...prev, [id]: h }), []);
-  const where = placeCards(cards, columns, heights, placed.current);
-  placed.current = where;
-  return <View style={{ flexDirection: "row", alignItems: "flex-start" }}>
+  const kept = KEPT_PLACEMENT.get(keep) ?? {};
+  const ready = placementReady(cards, heights, kept);
+  const [waited, setWaited] = useState(false);
+  useEffect(() => {
+    if (ready) return;
+    const t = setTimeout(() => setWaited(true), FIRST_PAINT_WAIT_MS);
+    return () => clearTimeout(t);
+  }, [ready]);
+  const show = ready || waited;
+  const where = placeCards(cards, columns, heights, kept);
+  // Remember the placement only once it was placed from real heights (or the wait ran out).
+  if (show) KEPT_PLACEMENT.set(keep, where);
+  return <View style={{ flexDirection: "row", alignItems: "flex-start", opacity: show ? 1 : 0 }}>
     {Array.from({ length: columns }, (_, col) => <View key={col} style={{ flex: columns === 2 ? (col === 0 ? AGENT_SHARE : 1 - AGENT_SHARE) : 1, minWidth: 0 }}>
       {cards.filter(x => where[x.key] === col).map(x => <Slot key={x.key} id={x.key} onHeight={onHeight}>{x.node}</Slot>)}
     </View>)}
@@ -593,17 +610,15 @@ function WorkspaceViewBody({ theme, layout, workspace: w, navigation, loadError,
   const shown = useShownCards(w, { theme, compact, now, openQuestion: setQuestion });
   const pointedCards = guard("pointed", shown.pointed);
   const shownCards = shown.others.length ? <>{shown.others.map(x => <View key={x.id}>{guard(`card:${x.id}`, x.node)}</View>)}</> : null;
-  // Priority order. The left column (the wide one in two) is the agent's, or Needs you's while anything waits on the
-  // developer: it reads first, as in one column, and the agent card moves to the next column. In two columns the
-  // decisions and PRs stay right and the record joins the shorter column; in three every other card goes to the
-  // shorter of the two right columns.
-  const waiting = needsYou(w, now).length > 0 || !!permissions || !!ask?.card;
+  // Priority order. The left column (the wide one in two) holds Needs you on top and the agent card under it, so it
+  // reads first as in one column, and nothing changes column when something starts or stops waiting (invariant 415).
+  // In two columns the decisions and PRs stay right and the record joins the shorter column; in three every other card
+  // goes to the shorter of the two right columns when it first appears, and stays there.
   const right = lay.columns === 2 ? 1 : undefined;
-  const agentCol = waiting ? 1 : 0;
   const cards: PanelCard[] = [
-    { key: "shipped", node: shipped, column: 0 }, ...(waiting ? [{ key: "needs", node: needs, column: 0 }, { key: "pointed", node: pointedCards, column: 0 }] : []),
-    { key: "agent", node: agentCard, column: agentCol }, { key: "messages", node: messages, column: agentCol }, { key: "history", node: history, column: agentCol },
-    ...(waiting ? [] : [{ key: "needs", node: needs, column: right }, { key: "pointed", node: pointedCards, column: right }]), { key: "questions", node: questions, column: right }, { key: "stacks", node: stacks, column: right },
+    { key: "shipped", node: shipped, column: 0 }, { key: "needs", node: needs, column: 0 }, { key: "pointed", node: pointedCards, column: 0 },
+    { key: "agent", node: agentCard, column: 0 }, { key: "messages", node: messages, column: 0 }, { key: "history", node: history, column: 0 },
+    { key: "questions", node: questions, column: right }, { key: "stacks", node: stacks, column: right },
     { key: "tasks", node: tasks, column: right },
     // Each card its own slot in the pool (the shorter column); in one column they read together after Your questions.
     ...(multi ? shown.others.map(x => ({ key: `card:${x.id}`, node: guard(`card:${x.id}`, x.node) })) : [{ key: "shown", node: shownCards }]),
@@ -641,7 +656,7 @@ function WorkspaceViewBody({ theme, layout, workspace: w, navigation, loadError,
     <PeekHost where={place === "panel" ? "panel" : "main"} theme={theme} compact={compact} openAgent={openAgent} names={agentName} enabled={place === "panel"}>
     <DockedPane compact={compact} scrollRef={scrollRef as never} header={!compact || place !== "panel" ? top : undefined} dock={dock} style={{ flex: 1 }} contentContainerStyle={{ paddingBottom: 20 }}>
       {header}
-      {multi ? <Columns cards={cards} columns={lay.columns} /> : one}
+      {multi ? <Columns cards={cards} columns={lay.columns} keep={`${w.id}:${lay.tier}`} /> : one}
     </DockedPane>
     </PeekHost>
     {guard("pr-sheet", <PrSheet workspace={w} prKey={detailPending ? null : sheet?.key ?? null} intent={sheet?.intent ?? null} theme={theme} compact={compact} browserReady={browser.data?.ready ?? false} onClose={() => setSheet(null)} />)}
