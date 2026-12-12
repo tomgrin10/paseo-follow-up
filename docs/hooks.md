@@ -235,8 +235,10 @@ Invariant `a-turn-end-check-reads-only-its-turn`: whatever decides a turn end re
   the turn marker UserPromptSubmit writes (`startedAt`) and what PostToolUse records after it (`askedAt`, `dirtyAt`, `workAt`).
 - **How the hook decides "changed"** (`sync-only-after-a-changing-turn`). The same rule as the event's: a tool call
   that isn't Follow-up's, isn't an ask and isn't read-only (`READ_ONLY_TOOL`: ToolSearch, Read, Grep, Glob, LS, web
-  reads, view_image; a closed list, so an unknown tool counts). PostToolUse records `workAt`; Codex's code-mode `exec`
-  counts. Opus loading a deferred schema with ToolSearch on a question turn was enough to get the reminder before. PostToolUse
+  reads, view_image; a closed list, so an unknown tool counts), and isn't a shell call that only reads (`readOnlyCall`,
+  `shared/turn-checks.mjs`, invariant 420: every segment of the command a known reader such as grep, cat, git log or
+  gh … view, with no redirect, substitution or writing flag; anything unknown counts, so a push or a deploy still gets
+  the reminder). PostToolUse records `workAt`; Codex's code-mode `exec` counts. Opus loading a deferred schema with ToolSearch on a question turn was enough to get the reminder before. PostToolUse
   runs only for a call that finished without an error, so a call that failed part way (a script that wrote files, then
   exited non-zero) leaves no trace there: the hook also takes the working tree's fingerprint (`treePrint`: git status
   with the branch line, plus each changed path's size and mtime) at UserPromptSubmit and compares it at Stop when no

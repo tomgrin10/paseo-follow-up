@@ -5,7 +5,7 @@ import type { RunEntry } from "./scopes";
 import { providerCaps } from "../shared/provider-support";
 import { messageSender } from "../shared/message-sender";
 import { startsTurn } from "./turn-timeline";
-import { askedElsewhere, isFollowUpCall, READ_ONLY_TOOL } from "../shared/ask-shape";
+import { askedElsewhere, isFollowUpCall, readOnlyCall } from "../shared/ask-shape";
 import { compactionOnly } from "./inbox-classifier";
 
 /**
@@ -78,11 +78,13 @@ export const INSTRUCTIONS_LEAD = "Follow-up's instructions for this session, whi
  */
 function changedSomething(items: readonly unknown[] | null): boolean {
   return turnCalls(items).some((i: unknown) => {
-    const item = i as { type?: string; name?: unknown };
+    const item = i as { type?: string; name?: unknown; detail?: { type?: string; command?: unknown; input?: unknown } };
     if (typeof item.name !== "string") return false;
     // An ask to the developer through another tool changes nothing in the work (other-ask-tool-counts-as-asked).
-    // A read or a schema load changes nothing (sync-only-after-a-changing-turn, the Stop hook's rule too).
-    return !isFollowUpCall(item) && !READ_ONLY_TOOL.test(item.name) && !askedElsewhere([i]);
+    // A read, a schema load or a shell call that only reads changes nothing (sync-only-after-a-changing-turn, invariant
+    // 420; the Stop hook's rule too): Paseo's shell item carries the command it ran.
+    const input = item.detail?.type === "shell" ? { command: item.detail.command } : item.detail?.input;
+    return !isFollowUpCall(item) && !readOnlyCall(item.name, input) && !askedElsewhere([i]);
   });
 }
 
