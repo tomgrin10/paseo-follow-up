@@ -21,6 +21,85 @@ const tcAsks = v => tcRecord(v) && typeof v.question === "string" && v.question.
  * (sync-only-after-a-changing-turn). A closed list: any other tool, Codex's code-mode exec included, counts as a change.
  */
 export const READ_ONLY_TOOL = /^(ToolSearch|Read|Grep|Glob|LS|WebFetch|WebSearch|view_image)$/;
+/**
+ * Shell tools, by provider: Claude's Bash, Codex's shell and exec_command. Their call is judged by its command
+ * (`readOnlyCommand`); typing into a running process (write_stdin) never is.
+ */
+const TC_SHELL = /^(bash|shell|exec_command|local_shell|shell_command)$/i;
+/** Commands that only read, whatever their arguments, unless a flag below says otherwise. */
+const TC_READERS = new Set(["cat", "head", "tail", "grep", "egrep", "fgrep", "rg", "ls", "wc", "find", "sed", "sort", "uniq", "cut", "tr", "jq", "diff", "stat", "file", "pwd", "echo", "printf", "which", "du", "df", "tree", "basename", "dirname", "realpath", "readlink", "date", "true", "nl", "column", "cd", "less", "more", "test", "["]);
+/** Per command, what makes it write: find's actions, sed's in-place edit, sort's output file. */
+const TC_WRITES = { find: /^-(?:exec|execdir|ok|okdir|delete|fprint\w*|fls)$/, sed: /^(?:-i\S*|--in-place\S*)$/, sort: /^(?:-o\S*|--output\S*)$/ };
+const TC_GIT_READS = new Set(["log", "show", "diff", "status", "blame", "grep", "rev-parse", "ls-files", "ls-tree", "cat-file", "describe", "shortlog", "merge-base", "rev-list", "show-ref", "whatchanged"]);
+const TC_GH_READS = /^(?:view|list|search|status|diff|checks)$/;
+/** One segment of a command line (no pipes or chains left in it, quoted text removed): whether it only reads. */
+function tcReads(segment) {
+  const words = segment.trim().split(/\s+/).filter(Boolean);
+  while (words.length && /^[A-Za-z_][A-Za-z0-9_]*=/.test(words[0])) words.shift();
+  if (words[0] === "timeout" && /^\d+[smh]?$/.test(words[1] ?? "")) words.splice(0, 2);
+  const [cmd, ...rest] = words;
+  if (!cmd) return true;
+  if (cmd === "git") {
+    let i = 0; while (rest[i] === "-C" || rest[i] === "-c" || rest[i] === "--no-pager") i += rest[i] === "--no-pager" ? 1 : 2;
+    const sub = rest[i]; const args = rest.slice(i + 1);
+    if (TC_GIT_READS.has(sub)) return true;
+    // `git branch` lists only with no name: a bare word creates one, -d/-m/-c change them.
+    if (sub === "branch") return args.every(a => /^(?:-a|-r|-v|-vv|--all|--remotes|--list|--show-current|--merged|--no-merged|--contains|--sort=\S+|--format=\S+)$/.test(a));
+    if (sub === "remote") return args.length === 0 || (args.length === 1 && args[0] === "-v");
+    if (sub === "stash" || sub === "worktree" || sub === "tag") return args[0] === "list" || (sub === "tag" && args.length === 0);
+    return false;
+  }
+  if (cmd === "gh") {
+    const flagless = rest.filter(a => !a.startsWith("-"));
+    if (flagless[0] === "search") return true;
+    if (flagless[0] === "api") {
+      // A GET only: no other method, and no field or input (either turns gh api into a POST).
+      for (let i = 0; i < rest.length; i++) {
+        const m = /^(?:-X|--method=?)(.*)$/.exec(rest[i]);
+        if (m && (m[1] || rest[++i] || "").toUpperCase() !== "GET") return false;
+        if (!m && /^(?:-f|-F|--field|--raw-field|--input)(?:=|$)/.test(rest[i])) return false;
+      }
+      return true;
+    }
+    return TC_GH_READS.test(flagless[1] ?? "");
+  }
+  if (cmd === "uniq") return rest.filter(a => !a.startsWith("-")).length <= 1;
+  if (!TC_READERS.has(cmd)) return false;
+  const writes = TC_WRITES[cmd];
+  return !writes || !rest.some(a => writes.test(a));
+}
+/**
+ * Whether a shell command only reads (a-read-only-shell-call-changes-nothing, invariant 420): every segment of its
+ * pipes and chains is a known reader, and nothing in it writes or runs other code (a redirect to a file, a here-doc,
+ * a command or process substitution). Anything not known for sure is a change.
+ */
+export function readOnlyCommand(command) {
+  if (typeof command !== "string" || !command.trim() || command.length > 4000) return false;
+  if (/`|\$\(|<\(|>\(|<<|\bxargs\b|\btee\b/.test(command)) return false;
+  // Quoted text is an argument (a pattern, a jq filter), never a separator or a redirect.
+  const bare = command.replace(/\\./g, "_").replace(/'[^']*'|"[^"]*"/g, "_");
+  if (/['"]/.test(bare)) return false;
+  const cleaned = bare.replace(/\d?>&\d/g, " ").replace(/&>\s*\/dev\/null|\d?>{1,2}\s*\/dev\/null/g, " ");
+  if (/[>]/.test(cleaned)) return false;
+  return cleaned.split(/\|\||&&|[|;&\n]/).every(tcReads);
+}
+/** The command a shell tool call runs: Bash's `command`, Codex's `cmd`, or the script in `["bash", "-lc", script]`. */
+function tcCommandOf(input) {
+  if (!input || typeof input !== "object") return null;
+  const c = input.command ?? input.cmd;
+  if (typeof c === "string") return c;
+  if (Array.isArray(c) && c.every(x => typeof x === "string")) return /^(?:\/\S*\/)?(?:ba|z)?sh$/.test(c[0] ?? "") && /^-l?c$/.test(c[1] ?? "") && c.length === 3 ? c[2] : c.join(" ");
+  return null;
+}
+/**
+ * Whether a tool call changes nothing (sync-only-after-a-changing-turn): a reader by name (`READ_ONLY_TOOL`), or a shell
+ * call whose command only reads (`readOnlyCommand`). The one rule for the Stop hook and the turn-end check.
+ */
+export function readOnlyCall(tool, input) {
+  const name = String(tool ?? "");
+  if (READ_ONLY_TOOL.test(name)) return true;
+  return TC_SHELL.test(name) && readOnlyCommand(tcCommandOf(input));
+}
 export function isAskInput(input) {
   if (tcAsks(input)) return true;
   return tcRecord(input) && Array.isArray(input.questions) && input.questions.length > 0 && input.questions.every(tcAsks);

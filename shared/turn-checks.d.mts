@@ -4,6 +4,8 @@ export type NudgeReceipt = Record<string, { key: string; revision: number; count
 /** A tool that only reads or loads schemas: it never makes a turn "changed" (sync-only-after-a-changing-turn). */
 export const READ_ONLY_TOOL: RegExp;
 export function isAskInput(input: unknown): boolean;
+export function readOnlyCommand(command: unknown): boolean;
+export function readOnlyCall(tool: unknown, input: unknown): boolean;
 /** The turn's tool calls, one per callId: the finished copy decides (a-turn-end-check-reads-only-its-turn). */
 export function turnCalls(items: readonly unknown[] | null | undefined): unknown[];
 export function pickNudges<E extends DueLine>(entries: readonly E[], receipt: NudgeReceipt, now: number): { lines: string[]; receipt: NudgeReceipt };
