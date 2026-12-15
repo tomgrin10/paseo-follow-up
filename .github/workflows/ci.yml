@@ -1,109 +1,48 @@
 name: CI
 
+# Probe (not for merge): test:scale's judged peak on main at the #851 merge (f8b925fb, A) and current main
+# (9fcca028, B), paired in the SAME job: each runner runs both trees, A B on odd jobs and B A on even ones, so the
+# machine is the same for each pair. probe/* runs never count as gate readings.
 on:
   pull_request:
-    # No labeled/unlabeled/edited: a label never changes what verify tests, so it never re-runs it
-    # (release-note-check-runs-alone). The release note check reads labels in its own workflow, release-note.yml.
     types: [opened, synchronize, reopened]
-  push:
-    # release/vX.Y.Z: a stable hotfix's branch gets the same checks before its tag (docs/releasing.md "Stable hotfix").
-    branches: [main, "release/**"]
 
-# Read-only token: CI reads the repository and nothing else.
 permissions:
   contents: read
 
-# One run per PR (invariant 497): `gh pr create --label X` fires `opened` and `labeled` on the same head, and a push or a
-# re-label fires another; the newer run cancels the older one. Push runs (main, release/**) share one group per branch
-# and never cancel a run that started (main's scale readings and a hotfix's checks need it to finish): a newer push only
-# replaces the run still queued behind it, which the newer run's checks cover (superseded-push-runs-never-queue).
-# 2026-12-15: a group per run kept every merge's run queued, 37 main runs in a day on a 20-runner pool, and a v* tag's
-# publish waited 16 to 21 min behind them and PR runs.
-concurrency:
-  group: ${{ github.workflow }}-${{ github.event_name == 'pull_request' && format('pr-{0}', github.event.pull_request.number) || format('push-{0}', github.ref) }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
-
 jobs:
-  verify:
+  scale-probe:
     runs-on: ubuntu-latest
-    # About twice a normal run (~21 min, 2026-12-06): a hung test fails in minutes, not after GitHub's 6 h.
-    timeout-minutes: 45
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          # CI never pushes: don't leave the token in .git/config.
-          persist-credentials: false
-          # tests/changelog.test.ts checks that the notes' image URLs name commits in this branch's history.
-          fetch-depth: 0
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        with:
-          node-version: 24
-          cache: npm
-      - run: npm ci
-      # npm ci's prepare rebuilds server/*-source.ts from its source (scripts/build.mjs). A hand edit to a generated
-      # file is silently replaced there and only its behaviour tests fail; this names the cause instead (2026-12-02).
-      - name: Generated files match their sources
-        run: |
-          if ! git diff --exit-code -- 'server/*-source.ts'; then
-            echo "::error::A server/*-source.ts file was edited by hand. scripts/build.mjs makes it from its source (server/agent-hook.mjs, server/mcp.mjs, ...): edit the source, then run node scripts/build.mjs."
-            exit 1
-          fi
-      # npm run verify includes the scale check, which drives a real (isolated) Paseo daemon.
-      # The same CLIs and checks as the publish workflow: a PR passes exactly the gate a release must pass
-      # (tests/publish-gate.test.ts). 2026-11-11: test:install ran only at publish, and v2.0.0-rc.3 failed there.
-      - name: Install CLIs for isolated integration checks
-        run: npm install --global @getpaseo/cli@0.15.2 @anthropic-ai/claude-code@2.1.300 @openai/codex@0.162.1
-      - run: npm run verify
-      - run: npm run test:install
-      # a-test-run-leaves-the-tree-clean (invariant 498): a test that writes into the checkout (a data dir of "", a
-      # tracked fixture rewritten) fails here instead of reaching a commit. Ignored outputs (.gitignore) don't count.
-      - name: Tests leave the working tree clean
-        run: |
-          dirty=$(git status --porcelain --untracked-files=all)
-          if [ -n "$dirty" ]; then
-            echo "$dirty"
-            echo "::error::The test run changed or created files in the checkout (above). Tests write under a temp dir (tests/support/store-temp-dir.ts), never the repository."
-            exit 1
-          fi
-      - run: npm pack --dry-run
-      # vendored-kit-matches-its-tag: server/daemon-endpoint/, server/call-plugin/, server/report-issue/, shared/report-issue-sheet/ and client/popover-canvas/ are paseo-plugin-kit's modules, copied at the tag its
-      # headers name. The kit is checked out at that tag, not installed (.npmrc allows no git dependencies), and its
-      # own `vendor --check` compares the copy. Last, so nothing above scans the checkout. tests/vendored-kit.test.ts
-      # finds every copy by its header and keeps this ref and these checks in step with them.
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          repository: tomgrin10/paseo-plugin-kit
-          ref: v0.5.0-beta.2
-          path: .paseo-plugin-kit
-          persist-credentials: false
-      - name: Vendored kit modules match the kit
-        run: node .paseo-plugin-kit/bin/paseo-kit.mjs vendor --check daemon-endpoint server/daemon-endpoint
-      - name: Vendored plugin caller matches the kit
-        run: node .paseo-plugin-kit/bin/paseo-kit.mjs vendor --check call-plugin server/call-plugin
-      - name: Vendored popover canvas matches the kit
-        run: node .paseo-plugin-kit/bin/paseo-kit.mjs vendor --check popover-canvas client/popover-canvas
-      - name: Vendored report-issue matches the kit
-        run: node .paseo-plugin-kit/bin/paseo-kit.mjs vendor --check report-issue server/report-issue
-      - name: Vendored report sheet words match the kit
-        run: node .paseo-plugin-kit/bin/paseo-kit.mjs vendor --check report-issue-sheet shared/report-issue-sheet
-
-  # idle-budget-follows-main: main's latest test:scale idle readings against the budget's median
-  # (scripts/scale-readings.mjs --drift). A step either way fails here, on main, where its commits are, instead of
-  # leaving later PRs that change nothing to fail test:scale by chance.
-  scale-drift:
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
-    needs: verify
-    runs-on: ubuntu-latest
-    permissions:
-      contents: read
-      actions: read
+    timeout-minutes: 80
+    strategy:
+      fail-fast: false
+      max-parallel: 4
+      matrix:
+        n: [1, 2, 3, 4]
+    name: scale-probe (${{ matrix.n }})
+    env:
+      A: f8b925fba3c18e72a1e692a47ae877cd5d90b4e9
+      B: 9fcca02821cf77e1c088b2faaea9c6ab9cc92bb4
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          ref: ${{ env.A }}
+          path: a
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          ref: ${{ env.B }}
+          path: b
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 24
-      - run: node scripts/scale-readings.mjs --drift
-        env:
-          GH_TOKEN: ${{ github.token }}
+      - run: (cd a && npm ci) && (cd b && npm ci)
+      - run: npm install --global @getpaseo/cli@0.15.2 @anthropic-ai/claude-code@2.1.300 @openai/codex@0.162.1
+      - name: Paired runs
+        run: |
+          if [ $(( ${{ matrix.n }} % 2 )) -eq 1 ]; then order="a b"; else order="b a"; fi
+          for t in $order; do
+            echo "PROBE-TREE $t"
+            (cd $t && npm run test:scale 2>&1 | grep -E 'scale-diag|Worker RSS|PROBE' ) || true
+          done
