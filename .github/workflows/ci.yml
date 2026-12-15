@@ -3,9 +3,10 @@ name: CI
 # Probe (idle-budget-follows-main): this branch's tree is an older commit's, to read its test:scale idle level on
 # today's runners beside a paired control. Only the scale check runs, 12 times in parallel; probe/* runs never count
 # as gate readings. Closed when read.
+# push, not pull_request: an old tree's PR conflicts with main, and GitHub runs no pull_request workflow then.
 on:
-  pull_request:
-    types: [opened, synchronize, reopened]
+  push:
+    branches: ["probe/**"]
 
 permissions:
   contents: read
