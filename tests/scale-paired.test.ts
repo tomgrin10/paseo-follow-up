@@ -81,7 +81,7 @@ test("scale paired: too few pairs never passes an over-budget reading; one round
 
 test("scale paired: the check says the budget, the measured value and the paired step in plain words", () => {
   assert.equal(b.budgetLine({ leg: "idle", mb: 238, budgetMb: 236.4 }), "Worker idle memory (median of the idle window): 238 MB, budget 236.4 MB: over by 1.6 MB.");
-  assert.match(b.budgetLine({ leg: "peak", mb: 247, budgetMb: 252 }), /peak memory .*: 247 MB, budget 252 MB: within\.$/);
+  assert.match(b.budgetLine({ leg: "peak", mb: 247, budgetMb: 253 }), /peak memory .*: 247 MB, budget 253 MB: within\.$/);
   const flat = { idleMb: 230, peakMb: 248 };
   assert.match(b.pairedLine(b.pairedVerdict(round(flat, flat, flat, flat, 1), { leg: "idle" })), /reads \+1 MB against its base on this runner \(pairs \+1 MB, \+1 MB\), limit [\d.]+ MB: within/);
   assert.match(b.pairedLine(b.pairedVerdict(round(flat, flat, flat, flat, 12), { leg: "peak" })), /\(peak\): this PR reads \+12 MB .* a real step/);
@@ -122,7 +122,32 @@ test("scale planted: the planted runs parse per job and the table reads over bud
   const log = ["PLANTED-RUN 0", diag(230, 248), "PLANTED-RUN 10", diag(241, 258), "PLANTED-RUN 15", diag(245, 263), "PLANTED-RUN 20", diag(250, 268), "PLANTED-RUN 0", diag(231, 247)].join("\n");
   const job = b.plantedRuns(log);
   assert.deepEqual(job.map(r => [r.mb, r.idleMb, r.peakMb]), [[0, 230, 248], [10, 241, 258], [15, 245, 263], [20, 250, 268], [0, 231, 247]]);
-  const rows = b.plantedTable([job], { idleBudgetMb: 236.4, peakBudgetMb: 252 });
+  const rows = b.plantedTable([job], { idleBudgetMb: 236.4, peakBudgetMb: 253 });
   assert.deepEqual(rows.map(r => [r.mb, r.leg, r.caughtRate]), [[10, "idle", 1], [10, "peak", 1], [15, "idle", 1], [15, "peak", 1], [20, "idle", 1], [20, "peak", 1]]);
   assert.equal(b.plantedTable([job], { idleBudgetMb: 260, peakBudgetMb: 280 })[0].caughtRate, 0, "under budget is not caught");
+});
+
+test("scale planted: with today's budgets the fixture's planted +10 MB fails the PR on most runs and no plain run fails it", () => {
+  // The fixture's +10 MB runs (scale-check --retain-mb 10), read as the planted workflow reads them: over the leg's budget
+  // AND over the paired limit against the job's own plain runs. A PR fails when either leg is both.
+  const planted = jobs.map(job => job.map(r => ({ mb: r.kind === "retain" ? 10 : 0, idleMb: r.idleMb, peakMb: r.peakMb, inPhase: r.inPhase })));
+  const rows = b.plantedTable(planted, { idleBudgetMb: b.REALISTIC_IDLE_BUDGET_MB, peakBudgetMb: b.REALISTIC_PEAK_BUDGET_MB }).filter(r => r.mb === 10);
+  for (const r of rows) assert.ok(r.runs >= 12 && r.caughtRate! >= 0.75, `${r.leg}: +10 MB caught in ${r.caughtRate} of ${r.runs}`);
+  let caught = 0, n = 0;
+  for (const job of planted) {
+    const plain = job.filter(r => r.mb === 0); const mean = (k: "idleMb" | "peakMb") => plain.reduce((t, r) => t + r[k], 0) / plain.length;
+    for (const r of job.filter(r => r.mb === 10)) {
+      n++;
+      if ((r.idleMb > b.REALISTIC_IDLE_BUDGET_MB && r.idleMb - mean("idleMb") > b.PAIRED_IDLE_LIMIT_MB) || (r.peakMb > b.REALISTIC_PEAK_BUDGET_MB && r.peakMb - mean("peakMb") > b.PAIRED_PEAK_LIMIT_MB)) caught++;
+    }
+  }
+  assert.ok(caught / n >= 0.9, `+10 MB fails the PR in ${caught} of ${n} runs`);
+  // Plain runs: at most 1 in 20 over a budget, and those go to the round, where noise passes (tests above).
+  const plain = runs.filter(r => r.kind === "plain");
+  assert.ok(plain.filter(r => r.idleMb > b.REALISTIC_IDLE_BUDGET_MB || r.peakMb > b.REALISTIC_PEAK_BUDGET_MB).length / plain.length <= 0.05, "plain runs rarely read over");
+});
+
+test("scale-probe.yml caps both trees, so a base older than --young-cap is read under the same cap", async () => {
+  const wf = await readFile(".github/workflows/scale-probe.yml", "utf8");
+  assert.match(wf, new RegExp(`NODE_OPTIONS: --max-semi-space-size=${b.CI_YOUNG_CAP_MB}\\n`));
 });

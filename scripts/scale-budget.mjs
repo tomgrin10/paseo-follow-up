@@ -39,7 +39,18 @@ export const CI_YOUNG_CAP_MB = 8;
 export const underCap = r => r.youngCapMb === CI_YOUNG_CAP_MB;
 /**
  * test:scale's idle budget (realistic seed), derived from CI's own distribution: test:scale runs on CI's runner, so its
- * budget comes from what that runner reads, not from harness terms. 2026-12-15 later (idle-reading-waits-out-a-settle):
+ * budget comes from what that runner reads, not from harness terms. 2026-12-16 (ci-measures-a-capped-young-generation,
+ * over-budget-is-paired): the first readings under CI_YOUNG_CAP_MB, 36 plain test:scale runs of main 5f083dcc on 12
+ * runners (tests/fixtures/ci-capped-runs.txt, scale-probe runs 49736660810, 49743178842, 49749805888; ci-idle-rss.txt
+ * holds their idle readings, all in phase): median 230, spread above it 3.2, budget 236.4 at IDLE_SPREAD_SDS 2.
+ *   Why re-derived: uncapped, the reading followed V8's young generation, not the code (above), so PRs that changed
+ *   nothing read 255-263 (#888, #889, #890) and a +10 MB step was under one run's noise. Capped, the readings sit
+ *   tight (223-237), and IDLE_SPREAD_SDS drops 3 to 2 so a planted +10 MB (scale-check --retain-mb 10, 12 runs: 236-248)
+ *   fails 92 % of runs shifted through the fixture. The price: ~3 % of plain runs read over (1 of 36, 237). Those are
+ *   the paired round's: a reading over budget is judged once against the PR's base on the same runner
+ *   (PAIRED_IDLE_LIMIT_MB, scripts/scale-paired.mjs), and noise passes there; publish's gate has no round, so a release
+ *   that reads over reruns.
+ *   2026-12-15 later (idle-reading-waits-out-a-settle):
  * the in-phase readings only, 77 of the 147 from 2026-12-13 00:00 UTC (main and PRs, every attempt, probe/* excluded):
  * median 242, spread above it 4.1, budget 254.3. Out of phase, a settle in or just before the window read 221-236 and
  * made a fifth of runs blind to a +20 MB step; in phase the readings sit tight (robust SD 3.0 pooled, 4.5 on the usual
@@ -88,17 +99,16 @@ export const underCap = r => r.youngCapMb === CI_YOUNG_CAP_MB;
  *   (`upperSpreadMb`, the RMS distance of the readings at or over it). The gate fails only high readings and a settle
  *   only pulls one down, so the budget measures the side it guards (idle-budget-measures-the-side-it-guards); the low
  *   tail can't loosen it.
- *   IDLE_SPREAD_SDS: how many of those the budget absorbs (3 × 3.6 = 10.8 MB). The idle budget used SPREAD_SDS (4)
- *   until idleDriftVerdict kept its median honest: its margin no longer has to absorb drift.
- * What it catches (stepFailRate over the fixture): +20 MB (scale-retain.cjs's synthetic regression) fails 97 % of runs,
- * +25 MB every run; the readings themselves never fail (the highest, 254, is 0.3 MB under). #800 had read 70 % and 80 %
- * from every reading, the out-of-phase ones included.
+ *   IDLE_SPREAD_SDS: how many of those the budget absorbs (2 × 3.2 = 6.4 MB since the cap; 3 before, and SPREAD_SDS (4)
+ *   until idleDriftVerdict kept its median honest: its margin no longer has to absorb drift).
+ * What it catches (stepFailRate over the capped fixture): +10 MB fails 92 % of runs, +15 and +20 every run; 1 plain
+ * reading in 36 (237) is over and goes to the paired round. Uncapped (12-15), +20 MB failed 97 % and +10 under half.
  * tests/scale-budget.test.ts checks these constants against the fixture.
  */
-export const CI_IDLE_P50_MB = 242;
-export const CI_IDLE_UPPER_SD_MB = 4.1;
+export const CI_IDLE_P50_MB = 230;
+export const CI_IDLE_UPPER_SD_MB = 3.2;
 export const SPREAD_SDS = 4;
-export const IDLE_SPREAD_SDS = 3;
+export const IDLE_SPREAD_SDS = 2;
 /** The fewest CI readings a budget is derived from: a standard deviation from a couple of dozen understates the tail. */
 export const MIN_READINGS = 30;
 /** The RMS distance from the median of the readings at or above it: the spread on the side a one-sided gate guards. */
@@ -128,21 +138,28 @@ export const DRIFT_WINDOW = 15;
  * never trips it alone (the fixture's own windows read 228-239), and a step on every image, or on one too new for its
  * own entry, still does. Steps on a known image are its own verdict's, at its tighter limit.
  */
+// 2026-12-16 (ci-measures-a-capped-young-generation): 2. Under the cap the two images drawn read 230 (v24.22.3
+// 7.0.0-1020-azure, 27 readings) and 232 (7.0.0-1018-aws, 9) against the pooled 230; the v24.23.0 image drew no runner
+// in the capped readings, so its gap under the cap is unmeasured. The uncapped gap (9.5, below) was the young generation's
+// too: it can't be kept, or main could sit over the per-run budget (6.4 MB above the median) without drifting. If that
+// image comes back reading low, scale-drift reads it as a step down and the release's paired probe (both trees capped)
+// clears it; re-derive the gap from its readings then. Window spread: medianSpreadMb(capped, 15) = 1.07.
 // 2026-12-15 (idle-reading-waits-out-a-settle): 9.5. The pool is nearly all the usual image now, 1 MB under the pooled
 // median; the v24.23.0 image read 8.5 under the usual one on 12-10 and drew no runner since, so a window wholly from it
 // would sit about 9.5 from the median. (The 12-10 value, 7, measured it against a pooled median that image pulled down.)
-export const CI_IDLE_IMAGE_GAP_MB = 9.5;
-export const CI_IDLE_MIX_WINDOW_SD_MB = 1.2;
+export const CI_IDLE_IMAGE_GAP_MB = 2;
+export const CI_IDLE_MIX_WINDOW_SD_MB = 1.1;
 export const DRIFT_LIMIT_MB = Math.round((CI_IDLE_IMAGE_GAP_MB + CI_IDLE_MIX_WINDOW_SD_MB) * 10) / 10;
 /**
  * Runner images with at least MIN_READINGS readings in the fixture (its second column), each with its own idle median
  * and robust spread (1.4826 × MAD, `robustSdMb`), judged at imageDriftLimitMb (3.6 MB for 3.7). 2026-12-10: 76 of the
  * fixture's 102 readings ran on v24.22.3 7.0.0-1020-azure; the other 26 (v24.23.0 on 7.0.0-1024-azure and -1021-aws,
  * v24.22.3 on 7.0.0-1018-aws) read 228 and have no entry: they count in the pooled window only.
+ * 2026-12-16 (capped): no image has MIN_READINGS of the 36 capped readings (7.0.0-1020-azure 27, -1018-aws 9) and the
+ * images read 2 MB apart, so only the pooled window judges, at DRIFT_LIMIT_MB (3.1, tighter than the per-image 3.6 it
+ * had). An image gets its entry back once it has MIN_READINGS capped readings and reads apart from the pool.
  */
-export const CI_IDLE_IMAGES = Object.freeze({
-  "v24.22.3 7.0.0-1020-azure": Object.freeze({ p50Mb: 241, robustSdMb: 4.5 }),
-});
+export const CI_IDLE_IMAGES = Object.freeze({});
 export function idleDriftVerdict(readingsMb, { p50Mb = CI_IDLE_P50_MB, window = DRIFT_WINDOW, limitMb = DRIFT_LIMIT_MB } = {}) {
   const last = readingsMb.slice(-window);
   const medianMb = median(last); const shiftMb = medianMb - p50Mb;
@@ -264,7 +281,18 @@ export function idleBudgetMb(value) {
 }
 
 /**
- * test:scale's worker peak budget (realistic seed), derived from CI's own distribution the same way. 2026-12-10: the
+ * test:scale's worker peak budget (realistic seed), derived from CI's own distribution the same way. 2026-12-16
+ * (ci-measures-a-capped-young-generation, over-budget-is-paired): the same 36 capped runs as the idle fixture (main
+ * 5f083dcc, tests/fixtures/ci-judged-peak.txt and ci-peak-rss.txt): judged median 248 (SD 2.5, range 241-253), starts
+ * median 248 (SD 4.5, highest 257), budget 253 at PEAK_SPREAD_SDS 2.
+ *   Why re-derived: from v2.9.0-beta.7 main failed the peak gate (350-351 against 348) with no code step: 7bbbf8a8's
+ *   interleaved local bisect read becf0124a 344.5 and c98d70e99 340 (n=4 and 5), with ~20 MB between starts of one
+ *   commit. Uncapped, the cold-start peak too carried however far V8 had grown the young generation; capped it reads
+ *   ~100 MB lower and tight, so the uncapped 348 would never fire. PEAK_SPREAD_SDS is 2, not SPREAD_SDS, so a +10 MB
+ *   step (the size of the beta.7 drift that turned main red) fails 94 % of runs shifted through the judged fixture and
+ *   every planted +10 MB run (12 of 12 judged 254-261); no plain run is over (the highest, 253, equals it). A reading
+ *   over budget is judged once against the PR's base on the same runner (PAIRED_PEAK_LIMIT_MB).
+ *   2026-12-10: the
  * judged peaks and their cold starts of the same 101 runs as the idle fixture, 2026-12-10 08:33 to 18:29 UTC
  * (tests/fixtures/ci-judged-peak.txt, ci-peak-rss.txt): judged median 336 (SD 2.9), starts median 335 (SD 4.2), the
  * same on both runner images. CI moved, not the code: main read 328 on e108ef55 and 337 from 09200f50 (#686) on, and
@@ -286,8 +314,8 @@ export function idleBudgetMb(value) {
  * #283's pre-fix head (28881bc4), the last large regression, read 412-413; 2026-11-28's #386 (+13 MB) is the small one.
  * tests/scale-budget.test.ts checks these constants against the fixture (drift over 1 MB fails).
  */
-export const CI_PEAK_P50_MB = 336;
-export const CI_PEAK_SD_MB = 4.7;
+export const CI_PEAK_P50_MB = 248;
+export const CI_PEAK_SD_MB = 4.5;
 /**
  * CI_PEAK_MEDIAN_SD_MB: the spread of the judged peak, the median of PEAK_COLD_STARTS starts, read from CI's judged
  * medians (2026-12-09: 3.0; below). The budget is SPREAD_SDS of it over the median (341), so noise never fails. What one
@@ -307,9 +335,11 @@ export const CI_PEAK_SD_MB = 4.7;
  * unnoticed until runs failed at 339: peakDriftVerdict now watches main's level, as idleDriftVerdict does.
  * Earlier (2026-12-06): 210 starts, median 328, SD 4.1, judged spread 2.1 (medianSpreadMb), budget 336.4.
  */
-export const CI_PEAK_MEDIAN_SD_MB = 3.0;
-export const REALISTIC_PEAK_BUDGET_MB = CI_PEAK_P50_MB + SPREAD_SDS * CI_PEAK_MEDIAN_SD_MB;
-/** One start's limit, for a probe that can read only one (scale-check --title-index): 4 sd of one start, 344.4. */
+export const CI_PEAK_MEDIAN_SD_MB = 2.5;
+/** How many judged-median SDs the peak budget absorbs since the cap (2; SPREAD_SDS, 4, before): see the 2026-12-16 note above. */
+export const PEAK_SPREAD_SDS = 2;
+export const REALISTIC_PEAK_BUDGET_MB = CI_PEAK_P50_MB + PEAK_SPREAD_SDS * CI_PEAK_MEDIAN_SD_MB;
+/** One start's limit, for a probe that can read only one (scale-check --title-index): 4 sd of one start, 266. */
 export const ONE_START_PEAK_MB = CI_PEAK_P50_MB + SPREAD_SDS * CI_PEAK_SD_MB;
 /**
  * The peak is judged on several cold starts (peak-is-judged-on-several-cold-starts): test:scale starts the worker
@@ -343,7 +373,7 @@ export function stepFailRate(readings, stepMb, k, budgetMb) {
   let pass = 0; for (let j = need; j <= k; j++) pass += choose(k, j) * f ** j * (1 - f) ** (k - j);
   return 1 - pass;
 }
-/** peak-follows-main: main's recent judged peaks (peakDriftWindow) against CI_PEAK_P50_MB (SE of a 7-reading median ~1.4 MB: 1.25 × 3.0 / √7). */
+/** peak-follows-main: main's recent judged peaks (peakDriftWindow) against CI_PEAK_P50_MB (SE of a 7-reading median ~1.2 MB since the cap: 1.25 × 2.5 / √7; kept at 4, the capped fixture's 7-run windows read 246-250). */
 export const PEAK_DRIFT_LIMIT_MB = 4;
 /**
  * drift-window-clears-after-a-fix: which of main's judged peaks the drift verdict reads. The readings of the last
@@ -389,8 +419,12 @@ export function peakDriftVerdict(readings, { p50Mb = CI_PEAK_P50_MB, limitMb = P
  * the budget's tree, not the last release, so a creep under the limit per release still adds up and fails: the probe
  * measures how far main moved from the tree the budget describes, which is what scale-drift judges, minus the runner.
  * Re-deriving a budget moves SCALE_PROBE_BASE to a release cut from the readings' level.
+ * 2026-12-16 (capped): v2.9.0-beta.7, the first release holding 5f083dcc, the tree the capped budgets were read on
+ * (7bbbf8a8's bisect read no step between them). Its test:scale has no --young-cap, so scale-probe.yml caps both trees
+ * through NODE_OPTIONS (the harness passes it to the daemon, so the worker inherits it), and the pair compares capped
+ * with capped.
  */
-export const SCALE_PROBE_BASE = "v2.9.0-beta.0";
+export const SCALE_PROBE_BASE = "v2.9.0-beta.7";
 export const PROBE_PAIRS = 4;
 /** At least this many complete pairs (both trees read on the runner) decide; fewer is inconclusive. */
 export const PROBE_MIN_PAIRS = 3;

@@ -36,6 +36,7 @@ export function upperSpreadMb(xs: readonly number[]): number;
 export function robustSdMb(xs: readonly number[]): number;
 export const SPREAD_SDS: number;
 export const IDLE_SPREAD_SDS: number;
+export const PEAK_SPREAD_SDS: number;
 export const DRIFT_WINDOW: number;
 export const DRIFT_LIMIT_MB: number;
 export function idleDriftVerdict(readingsMb: readonly number[], opts?: { p50Mb?: number; window?: number; limitMb?: number }): { readings: number; medianMb: number; p50Mb: number; shiftMb: number; limitMb: number; over: boolean };
