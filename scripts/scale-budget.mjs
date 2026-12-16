@@ -447,6 +447,55 @@ export function releaseDriftDecision({ drift, probe }) {
 }
 const fmt = x => (x === null || x === undefined ? "-" : `${x >= 0 ? "+" : ""}${x} MB`);
 /**
+ * idle-over-budget-is-paired (invariant __INV__): a PR's idle median over the budget is judged again on its own runner
+ * before it fails. CI's pool reads one tree ±5 MB apart by runner, so a PR that changes nothing idle can land over
+ * REALISTIC_IDLE_BUDGET_MB on a high runner (#889 read 255, #890 263, both server-untouched; #890 passed on a rerun).
+ * When verify's idle median is over, the same job checks out the PR's base (main as the merge ref merged it), builds it,
+ * and reads idle on both trees, alternating, until it has IDLE_PAIRS head/base pairs; verify's own reading is the first
+ * head. It fails when the mean head - base difference is over PAIRED_IDLE_LIMIT_MB, or when it can't read IDLE_PAIRS
+ * in-phase pairs (an over-budget reading never passes unconfirmed). The budget stays one number (254.3 MB) and a run
+ * under it never pays for the pairs.
+ *
+ * The limit, from same-runner, in-phase pairs of trees at one idle level (tests/fixtures/ci-idle-pairs.txt: __PAIRS__ pairs,
+ * #875's and the __PROBE__ probe's): head - base median CI_IDLE_PAIR_P50_MB, SD CI_IDLE_PAIR_SD_MB. The mean of IDLE_PAIRS
+ * pairs has SD CI_IDLE_PAIR_SD_MB / sqrt(IDLE_PAIRS); the limit sits IDLE_PAIR_SDS of those over the median, so noise
+ * passes and a step the size the budget guards (+15 MB, scale-retain's) fails.
+ *
+ * What it doesn't catch, and what does: a step under the limit passes here, and many of them add up. That creep is
+ * scale-drift's (idleDriftVerdicts): main's own readings judged against the absolute CI_IDLE_P50_MB, never against
+ * a PR's base, so steps under the paired limit still sum to a red drift (tests/idle-paired.test.ts).
+ */
+export const CI_IDLE_PAIR_P50_MB = -1.5;
+export const CI_IDLE_PAIR_SD_MB = 4.08;
+export const IDLE_PAIRS = 2;
+export const IDLE_PAIR_SDS = 3;
+export const PAIRED_IDLE_LIMIT_MB = Math.ceil(CI_IDLE_PAIR_P50_MB + IDLE_PAIR_SDS * CI_IDLE_PAIR_SD_MB / Math.sqrt(IDLE_PAIRS));
+/**
+ * The order the fallback reads the trees in, after verify's own head reading: base, base, head, so the two pairs are
+ * head-first and base-first and a runner that warms (or cools) over the job doesn't read as a step. When verify's
+ * reading was out of phase it doesn't count, and a head run goes first.
+ */
+export function idlePairOrder({ headInPhase }) {
+  return headInPhase === false ? ["head", "base", "base", "head"] : ["base", "base", "head"];
+}
+/**
+ * The paired verdict over readings in the order they ran ({ tree, idleMb, inPhase }), verify's head first. Pairs are
+ * consecutive head/base readings; out-of-phase readings are dropped before pairing (a settle moves one ~40 MB). Fewer
+ * than IDLE_PAIRS pairs: incomplete, which fails.
+ */
+export function pairedIdleVerdict(readings, { limitMb = PAIRED_IDLE_LIMIT_MB, pairs: want = IDLE_PAIRS } = {}) {
+  const pairs = []; let open = null;
+  for (const r of readings) {
+    if (r.inPhase === false || typeof r.idleMb !== "number") { open = null; continue; }
+    if (open && open.tree !== r.tree) { pairs.push(open.tree === "head" ? { head: open.idleMb, base: r.idleMb } : { head: r.idleMb, base: open.idleMb }); open = null; }
+    else open = r;
+  }
+  const diffs = pairs.slice(0, want).map(p => p.head - p.base);
+  if (diffs.length < want) return { state: "incomplete", pairs: diffs.length, diffsMb: diffs, stepMb: null, limitMb, over: true };
+  const stepMb = Math.round(diffs.reduce((n, d) => n + d, 0) / diffs.length * 10) / 10;
+  return { state: stepMb > limitMb ? "step" : "noise", pairs: diffs.length, diffsMb: diffs, stepMb, limitMb, over: stepMb > limitMb };
+}
+/**
  * test:scale's idle CPU budget (realistic seed), derived from CI's own distribution like the RSS budgets. It was a
  * typed-in 3 %. 2026-12-09: 608 CI readings of the idle window's CPU, 2026-12-04 00:25 to 12-09 01:46 UTC
  * (tests/fixtures/ci-idle-cpu.txt): every verify and publish run of main and PRs, every attempt. Median 2.0 %, SD 0.36,

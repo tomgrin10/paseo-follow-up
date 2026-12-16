@@ -24,7 +24,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { tmpdir } from "node:os";
 import { freePort } from "./free-port.mjs";
-import { openSync } from "node:fs";
+import { openSync, writeFileSync } from "node:fs";
 import { DaemonClient } from "@getpaseo/client/internal/daemon-client";
 import { createPaseoApi } from "@getpaseo/client";
 import { startCounter, ratePerMinute } from "./daemon-counter.mjs";
@@ -504,7 +504,16 @@ try {
   }
   // The peak budget judges the cold starts' median (coldPeaks, below), start-up tick included: 2026-11-12's spike was over before idle began.
   // The idle budget judges the window's median (a GC sawtooth's one spike decides nothing); the peak is reported.
-  if (budget.idleRssMb && worker && idleVerdict(worker.idleSamplesMb, budget.idleRssMb).over) { over(`Worker idle RSS median ${worker.idleMedianRssMb} MB (peak ${worker.idlePeakRssMb}), over ${budget.idleRssMb} MB`); }
+  // idle-over-budget-is-paired: in CI (SCALE_IDLE_PAIRED_FALLBACK names a file) an over-budget idle median is written
+  // there instead of failing, and the job's next step (scripts/idle-paired.mjs) reads base and head on this runner and
+  // fails unless the step is noise. Everywhere else (local runs, the publish gate) it fails here, as before.
+  if (budget.idleRssMb && worker && idleVerdict(worker.idleSamplesMb, budget.idleRssMb).over) {
+    const message = `Worker idle RSS median ${worker.idleMedianRssMb} MB (peak ${worker.idlePeakRssMb}), over ${budget.idleRssMb} MB`;
+    if (process.env.SCALE_IDLE_PAIRED_FALLBACK && !REPORT_ONLY) {
+      writeFileSync(process.env.SCALE_IDLE_PAIRED_FALLBACK, JSON.stringify({ idleMb: worker.idleMedianRssMb, inPhase: worker.idleInPhase, budgetMb: budget.idleRssMb }));
+      console.error(`${message}: judged next on this runner against the PR's base (scripts/idle-paired.mjs)`);
+    } else over(message);
+  }
   // The busy window's growth (2026-11-13: live stepped 315 → 405 MB under agent turns while an idle check passed).
   if (worker?.busy && budget.busyGrowthMb && busyVerdict(worker.busy.samplesMb, budget.busyGrowthMb).over) { over(`Worker RSS grew ${worker.busy.growthMb} MB across the ${worker.busy.seconds} s busy window (${worker.busy.firstMb} → ${worker.busy.lastMb}), over ${budget.busyGrowthMb} MB`); }
   // Every list pages: enforced even with --budgets-report-only (scripts/scale-budget.mjs PAGED_REPLY_BUDGET_BYTES).

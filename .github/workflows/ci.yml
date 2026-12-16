@@ -26,8 +26,9 @@ concurrency:
 jobs:
   verify:
     runs-on: ubuntu-latest
-    # About twice a normal run (~21 min, 2026-12-06): a hung test fails in minutes, not after GitHub's 6 h.
-    timeout-minutes: 45
+    # About twice a normal run (~21 min, 2026-12-06): a hung test fails in minutes, not after GitHub's 6 h. Plus ~30 min
+    # for the same-runner idle pairs, which only a run over the idle budget pays for (idle-over-budget-is-paired).
+    timeout-minutes: 80
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -53,7 +54,18 @@ jobs:
       # (tests/publish-gate.test.ts). 2026-11-11: test:install ran only at publish, and v2.0.0-rc.3 failed there.
       - name: Install CLIs for isolated integration checks
         run: npm install --global @getpaseo/cli@0.15.2 @anthropic-ai/claude-code@2.1.300 @openai/codex@0.162.1
+      # idle-over-budget-is-paired: an idle median over the budget is written to this file instead of failing verify,
+      # and the next step judges it on this runner against the PR's base (scripts/idle-paired.mjs). Any other verdict
+      # fails here as before. The publish workflow sets no file, so a release's gate stays the plain budget.
       - run: npm run verify
+        env:
+          SCALE_IDLE_PAIRED_FALLBACK: ${{ runner.temp }}/idle-over-budget.json
+      - name: Idle over budget, judged against the PR's base on this runner
+        env:
+          READING: ${{ runner.temp }}/idle-over-budget.json
+        run: |
+          if [ ! -f "$READING" ]; then echo "idle within budget: nothing to pair"; exit 0; fi
+          node scripts/idle-paired.mjs "$READING"
       - run: npm run test:install
       # a-test-run-leaves-the-tree-clean (invariant 498): a test that writes into the checkout (a data dir of "", a
       # tracked fixture rewritten) fails here instead of reaching a commit. Ignored outputs (.gitignore) don't count.
