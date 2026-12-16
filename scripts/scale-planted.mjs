@@ -24,7 +24,11 @@ if (has("start")) {
 } else if (has("verdict")) {
   const run = arg("run", null); if (!run) throw new Error("--verdict needs --run <id>");
   const jobs = JSON.parse(await gh("api", `repos/${repo}/actions/runs/${run}/jobs`)).jobs;
-  const logs = await Promise.all(jobs.map(j => gh("api", `repos/${repo}/actions/jobs/${j.id}/logs`).catch(() => "")));
+  // A job log carries terminal escapes (colours), which gh refuses to print without --allow-escape-sequences. A log that
+  // can't be read is an error, never an empty job: 2026-12-16 the first table read 0 runs from 4 green jobs.
+  const logs = await Promise.all(jobs.map(j => gh("api", "--allow-escape-sequences", `repos/${repo}/actions/jobs/${j.id}/logs`)));
+  const empty = logs.map(plantedRuns).filter(r => r.length === 0).length;
+  if (empty) { console.error(`${empty} of ${jobs.length} jobs had no planted readings in their log`); process.exitCode = 1; }
   const rows = plantedTable(logs.map(plantedRuns), { idleBudgetMb: REALISTIC_IDLE_BUDGET_MB, peakBudgetMb: REALISTIC_PEAK_BUDGET_MB });
   const pct = x => (x === null ? "-" : `${Math.round(x * 100)} %`);
   console.log(`Budgets: idle ${REALISTIC_IDLE_BUDGET_MB} MB (paired limit ${PAIRED_IDLE_LIMIT_MB}), peak ${REALISTIC_PEAK_BUDGET_MB} MB (paired limit ${PAIRED_PEAK_LIMIT_MB}).\n`);
