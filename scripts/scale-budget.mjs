@@ -24,6 +24,20 @@ export function median(xs) {
 export const LIVE_MALLOC_ENV = Object.freeze({ MALLOC_ARENA_MAX: "2", MALLOC_MMAP_THRESHOLD_: "131072", MALLOC_TRIM_THRESHOLD_: "131072" });
 
 /**
+ * ci-measures-a-capped-young-generation (2026-12-16): test:scale runs the harness daemon, and so the worker, with V8's
+ * semi-space capped at CI_YOUNG_CAP_MB (scale-check --young-cap). Uncapped, V8 sizes the worker's young generation on
+ * its own, 1 to 64 MB within one idle phase, and RSS steps up with each growth and comes down only at a HeapSettler
+ * settle, so the idle median read how many growths happened since the last settle: one commit read 244-261 on one
+ * runner, and 242-262 across four (A/A probes 49724402596, 49728825536). Capped, RSS is flat through the idle phase
+ * (range under 6 MB, no settles) and the same commit read 227-237 on eight runs over four runners (49732898330).
+ * Users run uncapped until Paseo can cap a plugin worker (upstream); test:scale:live (scale-live.yml, every PR and
+ * main push) still runs uncapped, so a regression only the uncapped path shows is read there. Every reading carries
+ * its cap (scale-diag youngCapMb), and the budgets and main's drift read only readings under this cap.
+ */
+export const CI_YOUNG_CAP_MB = 8;
+/** A reading taken under the measure the budgets describe: test:scale's young-generation cap. */
+export const underCap = r => r.youngCapMb === CI_YOUNG_CAP_MB;
+/**
  * test:scale's idle budget (realistic seed), derived from CI's own distribution: test:scale runs on CI's runner, so its
  * budget comes from what that runner reads, not from harness terms. 2026-12-15 later (idle-reading-waits-out-a-settle):
  * the in-phase readings only, 77 of the 147 from 2026-12-13 00:00 UTC (main and PRs, every attempt, probe/* excluded):
@@ -164,7 +178,7 @@ export function scaleDiagReadings(logText) {
     if (typeof d.idleMedianMb !== "number") continue;
     // inPhase: scale-check's own verdict, else the settles' (lines from before it judged the phase); null: unknown.
     const inPhase = typeof d.idleInPhase === "boolean" ? d.idleInPhase : idleInPhase(d.idleSettles, d.idleWindowS ?? IDLE_WINDOW_S);
-    out.push({ idleMb: d.idleMedianMb, peakMb: d.judgedPeakMb ?? null, cpu: d.runner?.model ?? null, image: runnerImage(d.runner), ...(typeof d.cpuPct === "number" ? { cpuPct: d.cpuPct } : {}), ...(inPhase === null ? {} : { inPhase }) });
+    out.push({ idleMb: d.idleMedianMb, peakMb: d.judgedPeakMb ?? null, cpu: d.runner?.model ?? null, image: runnerImage(d.runner), youngCapMb: typeof d.youngCapMb === "number" ? d.youngCapMb : null, ...(typeof d.cpuPct === "number" ? { cpuPct: d.cpuPct } : {}), ...(inPhase === null ? {} : { inPhase }) });
   }
   return out;
 }

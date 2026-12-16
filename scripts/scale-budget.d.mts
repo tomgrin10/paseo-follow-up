@@ -39,7 +39,7 @@ export const IDLE_SPREAD_SDS: number;
 export const DRIFT_WINDOW: number;
 export const DRIFT_LIMIT_MB: number;
 export function idleDriftVerdict(readingsMb: readonly number[], opts?: { p50Mb?: number; window?: number; limitMb?: number }): { readings: number; medianMb: number; p50Mb: number; shiftMb: number; limitMb: number; over: boolean };
-export function scaleDiagReadings(logText: string): { idleMb: number; peakMb: number | null; cpu: string | null; image: string | null; cpuPct?: number; inPhase?: boolean }[];
+export function scaleDiagReadings(logText: string): { idleMb: number; peakMb: number | null; cpu: string | null; image: string | null; youngCapMb: number | null; cpuPct?: number; inPhase?: boolean }[];
 export function runAttempts(run: { run_attempt?: number | string } | null | undefined): number[];
 export function isProbeBranch(branch: string | null | undefined): boolean;
 export function runCountsForReadings(run: { status?: string | null; conclusion?: string | null; head_branch?: string | null } | null | undefined): boolean;
@@ -103,3 +103,5 @@ export function idleInPhase(settles: { s: number; dropMb?: number }[] | null | u
 export function phasedWindowStart(startMs: number, settleAts: number[]): number;
 export function settleDrops(timed: { at: number; mb: number }[]): number[];
 export function distinctSettles(ats: number[]): number[];
+export const CI_YOUNG_CAP_MB: number;
+export function underCap(r: { youngCapMb?: number | null }): boolean;

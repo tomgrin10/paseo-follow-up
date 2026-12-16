@@ -16,7 +16,7 @@
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 import { readFile, writeFile } from "node:fs/promises";
-import { CI_IDLE_P50_MB, CI_IDLE_UPPER_SD_MB, CI_IDLE_MIX_WINDOW_SD_MB, CI_IDLE_IMAGES, robustSdMb, upperSpreadMb, DRIFT_WINDOW, DRIFT_HOURS, DRIFT_MIN_READINGS, MIN_READINGS, idleDriftVerdicts, medianSpreadMb, peakDriftVerdict, median, runAttempts, runCountsForReadings, scaleDiagReadings } from "./scale-budget.mjs";
+import { CI_YOUNG_CAP_MB, underCap, CI_IDLE_P50_MB, CI_IDLE_UPPER_SD_MB, CI_IDLE_MIX_WINDOW_SD_MB, CI_IDLE_IMAGES, robustSdMb, upperSpreadMb, DRIFT_WINDOW, DRIFT_HOURS, DRIFT_MIN_READINGS, MIN_READINGS, idleDriftVerdicts, medianSpreadMb, peakDriftVerdict, median, runAttempts, runCountsForReadings, scaleDiagReadings } from "./scale-budget.mjs";
 
 const exec = promisify(execFile);
 const arg = (name, fallback) => { const i = process.argv.indexOf(`--${name}`); return i > 0 ? process.argv[i + 1] : fallback; };
@@ -60,6 +60,9 @@ const read = [];
 if (from) read.push(...(await readFile(from, "utf8")).split("\n").filter(Boolean).map(l => JSON.parse(l)));
 else for (const run of await runs()) read.push(...await readings(run));
 read.sort((a, b) => a.at.localeCompare(b.at));
+// ci-measures-a-capped-young-generation: only readings under test:scale's young-generation cap describe the budgets;
+// readings from before it (or another cap) are another measure and leave every number here.
+{ const other = read.filter(r => !underCap(r)).length; if (other) { console.log(`${other} of ${read.length} readings not under the ${CI_YOUNG_CAP_MB} MB young-generation cap (another measure): left out`); read.splice(0, read.length, ...read.filter(underCap)); } }
 // idle-reading-waits-out-a-settle: the idle budget and its drift read in-phase readings only (no settle from
 // SETTLE_CLEAR_MS before the window to its end); a reading that can't say (no settles on its line) counts. The peak
 // doesn't depend on the idle window's phase, so its drift reads every reading.
