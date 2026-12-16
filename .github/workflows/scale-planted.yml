@@ -1,0 +1,53 @@
+name: Scale planted
+
+# planted-steps-are-caught: how often the test:scale gate (budget plus the same-runner round) catches a planted +10, +15
+# and +20 MB. Each job runs test:scale on one runner plain, +10, +15, +20 (scale-check --retain-mb), plain again.
+# scripts/scale-planted.mjs starts it (--start) and prints the catch-rate table (--verdict --run <id>). Rerun it whenever a
+# budget is re-derived; the PR that moves a budget carries the table. Never part of a PR's checks, and its runs are not
+# ci.yml's, so scale-readings never counts them as gate readings.
+run-name: scale planted ${{ inputs.sha }}
+on:
+  workflow_dispatch:
+    inputs:
+      sha:
+        description: "The tree whose gate to measure (a full sha, usually main's head)"
+        required: true
+
+# Read-only token: it reads the repository and nothing else.
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ inputs.sha }}
+  cancel-in-progress: false
+
+jobs:
+  planted:
+    runs-on: ubuntu-latest
+    # Five test:scale runs (~12 min each) and an install.
+    timeout-minutes: 100
+    strategy:
+      fail-fast: false
+      max-parallel: 4
+      matrix:
+        n: [1, 2, 3, 4]
+    name: planted (${{ matrix.n }})
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          ref: ${{ inputs.sha }}
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+      - run: npm ci
+      # The same CLIs as verify (ci.yml): the scale check drives a real (isolated) Paseo daemon.
+      - run: npm install --global @getpaseo/cli@0.15.2 @anthropic-ai/claude-code@2.1.300 @openai/codex@0.162.1
+      # A run over its budget still prints its scale-diag line; the table reads the line, not the exit code.
+      - name: Plain and planted runs
+        run: |
+          for mb in 0 10 15 20 0; do
+            echo "PLANTED-RUN $mb"
+            if [ "$mb" = 0 ]; then npm run test:scale 2>&1 | grep -E 'scale-diag|MB, budget' || true
+            else npm run test:scale -- --retain-mb "$mb" 2>&1 | grep -E 'scale-diag|MB, budget' || true; fi
+          done

@@ -447,53 +447,96 @@ export function releaseDriftDecision({ drift, probe }) {
 }
 const fmt = x => (x === null || x === undefined ? "-" : `${x >= 0 ? "+" : ""}${x} MB`);
 /**
- * idle-over-budget-is-paired (invariant __INV__): a PR's idle median over the budget is judged again on its own runner
- * before it fails. CI's pool reads one tree ±5 MB apart by runner, so a PR that changes nothing idle can land over
- * REALISTIC_IDLE_BUDGET_MB on a high runner (#889 read 255, #890 263, both server-untouched; #890 passed on a rerun).
- * When verify's idle median is over, the same job checks out the PR's base (main as the merge ref merged it), builds it,
- * and reads idle on both trees, alternating, until it has IDLE_PAIRS head/base pairs; verify's own reading is the first
- * head. It fails when the mean head - base difference is over PAIRED_IDLE_LIMIT_MB, or when it can't read IDLE_PAIRS
- * in-phase pairs (an over-budget reading never passes unconfirmed). The budget stays one number (254.3 MB) and a run
- * under it never pays for the pairs.
+ * over-budget-is-paired (invariant __INV__): a run over the idle or the peak budget is judged once more on its own runner
+ * before it fails. Under the young-generation cap (CI_YOUNG_CAP_MB) one runner reads a tree within a few MB, but runners
+ * differ by more (2026-12-16: same-runner SD 2.4 MB idle against 3.2 across runners), so budgets tight enough to catch a
+ * +10 MB step (p50 + 2 SD) leave about one run in thirty over on runner level alone. For those runs only, the job checks
+ * out the PR's base (the merge ref's first parent), builds it, and reads both trees on this runner, base, base, head
+ * after verify's own head reading, so it has PAIRS head/base pairs, one head-first and one base-first. Only a leg that
+ * was over is judged, and only once (no retries): over when the mean head - base step is over its PAIRED_*_LIMIT_MB,
+ * or when the round couldn't read PAIRS pairs (an over-budget reading never passes unconfirmed).
  *
- * The limit, from same-runner, in-phase pairs of trees at one idle level (tests/fixtures/ci-idle-pairs.txt: __PAIRS__ pairs,
- * #875's and the __PROBE__ probe's): head - base median CI_IDLE_PAIR_P50_MB, SD CI_IDLE_PAIR_SD_MB. The mean of IDLE_PAIRS
- * pairs has SD CI_IDLE_PAIR_SD_MB / sqrt(IDLE_PAIRS); the limit sits IDLE_PAIR_SDS of those over the median, so noise
- * passes and a step the size the budget guards (+15 MB, scale-retain's) fails.
- *
- * What it doesn't catch, and what does: a step under the limit passes here, and many of them add up. That creep is
- * scale-drift's (idleDriftVerdicts): main's own readings judged against the absolute CI_IDLE_P50_MB, never against
- * a PR's base, so steps under the paired limit still sum to a red drift (tests/idle-paired.test.ts).
+ * The limits, from same-runner readings of one tree (tests/fixtures/ci-capped-runs.txt: 3 plain runs per job, 12 jobs,
+ * 3 probes): the pooled within-runner SD (CI_SAME_RUNNER_*_SD_MB). The mean of PAIRS head - base differences has that SD,
+ * so a limit PAIR_SDS of them over zero passes a tree that only reads its runner. Creep under the limits, PR after PR,
+ * is scale-drift's: main's readings against the absolute CI_IDLE_P50_MB and CI_PEAK_P50_MB, never a PR's base.
  */
-export const CI_IDLE_PAIR_P50_MB = -1.5;
-export const CI_IDLE_PAIR_SD_MB = 4.08;
-export const IDLE_PAIRS = 2;
-export const IDLE_PAIR_SDS = 3;
-export const PAIRED_IDLE_LIMIT_MB = Math.ceil(CI_IDLE_PAIR_P50_MB + IDLE_PAIR_SDS * CI_IDLE_PAIR_SD_MB / Math.sqrt(IDLE_PAIRS));
-/**
- * The order the fallback reads the trees in, after verify's own head reading: base, base, head, so the two pairs are
- * head-first and base-first and a runner that warms (or cools) over the job doesn't read as a step. When verify's
- * reading was out of phase it doesn't count, and a head run goes first.
- */
-export function idlePairOrder({ headInPhase }) {
-  return headInPhase === false ? ["head", "base", "base", "head"] : ["base", "base", "head"];
+export const PAIRS = 2;
+export const PAIR_SDS = 3;
+export const CI_SAME_RUNNER_IDLE_SD_MB = 2.37;
+export const CI_SAME_RUNNER_PEAK_SD_MB = 2.56;
+export const PAIRED_IDLE_LIMIT_MB = Math.round(PAIR_SDS * CI_SAME_RUNNER_IDLE_SD_MB * 10) / 10;
+export const PAIRED_PEAK_LIMIT_MB = Math.round(PAIR_SDS * CI_SAME_RUNNER_PEAK_SD_MB * 10) / 10;
+/** The order the round reads the trees in, after verify's head: base, base, head. Out of phase, verify's idle doesn't pair. */
+export function pairOrder({ headUsable }) {
+  return headUsable === false ? ["head", "base", "base", "head"] : ["base", "base", "head"];
 }
 /**
- * The paired verdict over readings in the order they ran ({ tree, idleMb, inPhase }), verify's head first. Pairs are
- * consecutive head/base readings; out-of-phase readings are dropped before pairing (a settle moves one ~40 MB). Fewer
- * than IDLE_PAIRS pairs: incomplete, which fails.
+ * One leg's paired verdict over readings in the order they ran ({ tree, idleMb, peakMb, inPhase }), verify's head first.
+ * Pairs are consecutive head/base readings; for idle, an out-of-phase reading is dropped before pairing (a settle moves
+ * it ~40 MB). Fewer than PAIRS pairs: incomplete, which fails.
  */
-export function pairedIdleVerdict(readings, { limitMb = PAIRED_IDLE_LIMIT_MB, pairs: want = IDLE_PAIRS } = {}) {
+export function pairedVerdict(readings, { leg, limitMb = leg === "peak" ? PAIRED_PEAK_LIMIT_MB : PAIRED_IDLE_LIMIT_MB, pairs: want = PAIRS }) {
+  const key = leg === "peak" ? "peakMb" : "idleMb";
   const pairs = []; let open = null;
   for (const r of readings) {
-    if (r.inPhase === false || typeof r.idleMb !== "number") { open = null; continue; }
-    if (open && open.tree !== r.tree) { pairs.push(open.tree === "head" ? { head: open.idleMb, base: r.idleMb } : { head: r.idleMb, base: open.idleMb }); open = null; }
+    if ((leg === "idle" && r.inPhase === false) || typeof r[key] !== "number") { open = null; continue; }
+    if (open && open.tree !== r.tree) { pairs.push(open.tree === "head" ? { head: open[key], base: r[key] } : { head: r[key], base: open[key] }); open = null; }
     else open = r;
   }
   const diffs = pairs.slice(0, want).map(p => p.head - p.base);
-  if (diffs.length < want) return { state: "incomplete", pairs: diffs.length, diffsMb: diffs, stepMb: null, limitMb, over: true };
+  if (diffs.length < want) return { leg, state: "incomplete", pairs: diffs.length, diffsMb: diffs, stepMb: null, limitMb, over: true };
   const stepMb = Math.round(diffs.reduce((n, d) => n + d, 0) / diffs.length * 10) / 10;
-  return { state: stepMb > limitMb ? "step" : "noise", pairs: diffs.length, diffsMb: diffs, stepMb, limitMb, over: stepMb > limitMb };
+  return { leg, state: stepMb > limitMb ? "step" : "noise", pairs: diffs.length, diffsMb: diffs, stepMb, limitMb, over: stepMb > limitMb };
+}
+/**
+ * planted-steps-are-caught (scripts/scale-planted.mjs, .github/workflows/scale-planted.yml): each job runs test:scale on
+ * one runner plain, then with PLANTED_MB held by every plugin process (scale-check --retain-mb), then plain again. A
+ * planted run is caught on a leg when it is over that leg's budget AND its step over the job's own plain runs (the
+ * same-runner round's stand-in) is over the paired limit. Rerun it whenever a budget is re-derived; the PR that moves a
+ * budget carries its table.
+ */
+export const PLANTED_MB = Object.freeze([10, 15, 20]);
+/** One planted job's log as its runs: the scale-diag reading after each `PLANTED-RUN <mb>` marker (0 = plain). */
+export function plantedRuns(logText) {
+  const out = []; let mb = null;
+  for (const line of logText.split("\n")) {
+    const m = /PLANTED-RUN (\d+)\s*$/.exec(line);
+    if (m) { mb = Number(m[1]); continue; }
+    if (mb === null) continue;
+    const [r] = scaleDiagReadings(line);
+    if (r) { out.push({ mb, ...r }); mb = null; }
+  }
+  return out;
+}
+/** The catch rates over every planted job's runs: per planted size and leg, the share over budget, confirmed by the pairs, and both. */
+export function plantedTable(jobs, { idleBudgetMb, peakBudgetMb, idleLimitMb = PAIRED_IDLE_LIMIT_MB, peakLimitMb = PAIRED_PEAK_LIMIT_MB } = {}) {
+  const rows = [];
+  for (const mb of PLANTED_MB) for (const [leg, key, budgetMb, limitMb] of [["idle", "idleMb", idleBudgetMb, idleLimitMb], ["peak", "peakMb", peakBudgetMb, peakLimitMb]]) {
+    let runs = 0, over = 0, confirmed = 0, caught = 0;
+    for (const job of jobs) {
+      const plain = job.filter(r => r.mb === 0 && typeof r[key] === "number" && !(leg === "idle" && r.inPhase === false)).map(r => r[key]);
+      for (const r of job.filter(r => r.mb === mb && typeof r[key] === "number" && !(leg === "idle" && r.inPhase === false))) {
+        runs++;
+        const isOver = r[key] > budgetMb; const step = plain.length ? r[key] - plain.reduce((n, x) => n + x, 0) / plain.length : null;
+        const isConfirmed = step !== null && step > limitMb;
+        if (isOver) over++; if (isConfirmed) confirmed++; if (isOver && isConfirmed) caught++;
+      }
+    }
+    rows.push({ mb, leg, runs, overRate: runs ? over / runs : null, confirmedRate: runs ? confirmed / runs : null, caughtRate: runs ? caught / runs : null });
+  }
+  return rows;
+}
+const signed = x => `${x >= 0 ? "+" : ""}${x} MB`;
+/** What the check says, in plain words: the budget, the measured value and, after the round, the paired step. */
+export function budgetLine({ leg, mb, budgetMb }) {
+  const what = leg === "peak" ? "Worker peak memory (median of cold starts)" : "Worker idle memory (median of the idle window)";
+  return `${what}: ${mb} MB, budget ${budgetMb} MB: ${mb > budgetMb ? `over by ${Math.round((mb - budgetMb) * 10) / 10} MB` : "within"}.`;
+}
+export function pairedLine(v) {
+  const what = v.leg === "peak" ? "peak" : "idle";
+  if (v.state === "incomplete") return `Same-runner check (${what}): only ${v.pairs} of ${PAIRS} base/head pairs could be read, so the over-budget ${what} reading stands.`;
+  return `Same-runner check (${what}): this PR reads ${signed(v.stepMb)} against its base on this runner (pairs ${v.diffsMb.map(signed).join(", ")}), limit ${v.limitMb} MB: ${v.over ? "a real step, the change grew memory" : "within, so the over-budget reading was this runner's level, not the change"}.`;
 }
 /**
  * test:scale's idle CPU budget (realistic seed), derived from CI's own distribution like the RSS budgets. It was a
