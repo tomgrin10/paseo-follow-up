@@ -481,7 +481,7 @@ export function releaseDriftDecision({ drift, probe }) {
 }
 const fmt = x => (x === null || x === undefined ? "-" : `${x >= 0 ? "+" : ""}${x} MB`);
 /**
- * over-budget-is-paired (invariant __INV__): a run over the idle or the peak budget is judged once more on its own runner
+ * over-budget-is-paired (invariant 919): a run over the idle or the peak budget is judged once more on its own runner
  * before it fails. Under the young-generation cap (CI_YOUNG_CAP_MB) one runner reads a tree within a few MB, but runners
  * differ by more (2026-12-16: same-runner SD 2.4 MB idle against 3.2 across runners), so budgets tight enough to catch a
  * +10 MB step (p50 + 2 SD) leave about one run in thirty over on runner level alone. For those runs only, the job checks
