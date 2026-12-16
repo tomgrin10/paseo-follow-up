@@ -1,3 +1,4 @@
+import { useText, textNow } from "./i18n";
 import { FloatingSurface } from "./floating-surface";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Platform, View } from "react-native";
@@ -88,6 +89,7 @@ export function RowMenu({ menu, theme, onClose, onPick }: { menu: RowMenuOpen; t
 type BodyProps = { menu: RowMenuOpen; theme: Theme; expanded: string | null; setExpanded: (k: string | null) => void; confirm: RowMenuItem | null; setConfirm: (i: RowMenuItem | null) => void; choose: (i: RowMenuItem) => void; close: () => void };
 
 function Popover({ menu, theme, expanded, setExpanded, confirm, setConfirm, choose, close, anchor }: BodyProps & { anchor: { x: number; y: number } }) {
+  const tr = useText();
   const c = theme.colors;
   const [size, setSize] = useState<{ width: number; height: number } | null>(null);
   const items = flatItems(menu.sections, expanded);
@@ -137,7 +139,7 @@ function Popover({ menu, theme, expanded, setExpanded, confirm, setConfirm, choo
   });
 
   return <FloatingSurface anchor={anchor} onClose={close} dismissOnEscape={false} role={confirm ? "alertdialog" : "menu"}
-    label={confirm ? confirm.label.replace(/…$/, "") : `Actions for ${menu.s.title}`} onSize={next => setSize(old => old?.width === next.width && old.height === next.height ? old : next)}
+    label={confirm ? confirm.label.replace(/…$/, "") : tr("needsYou.rowMenu.actionsFor", { title: menu.s.title })} onSize={next => setSize(old => old?.width === next.width && old.height === next.height ? old : next)}
     style={{ paddingVertical: 4, borderRadius: 8, backgroundColor: c.surface1, ...floating(c) }}>
       {confirm ? <ConfirmBody theme={theme} item={confirm} onCancel={() => setConfirm(null)} onConfirm={() => choose(confirm)} cancelRef={confirmRef} /> : menu.sections.map((sec, si) => <View key={sec.key} style={si ? { marginTop: 4, paddingTop: 4, borderTopWidth: 1, borderTopColor: c.border } : undefined}>
         {sec.items.map(item => {
@@ -154,6 +156,7 @@ function Popover({ menu, theme, expanded, setExpanded, confirm, setConfirm, choo
 }
 
 function Sheet({ menu, theme, expanded, confirm, setConfirm, choose: pick, close }: BodyProps) {
+  const tr = useText();
   const c = theme.colors; const t = text(c, true);
   const state = [menu.s.word, menu.s.line].filter(Boolean).join(" · ");
   // The long-press that opened the sheet must not also pick the item that slid up under the finger (sheetArmed).
@@ -170,7 +173,7 @@ function Sheet({ menu, theme, expanded, confirm, setConfirm, choose: pick, close
   return <Modal title={menu.s.title} open onOpenChange={o => { if (!o) close(); }}>
     <Modal.Content contentContainerStyle={{ paddingVertical: 8, paddingHorizontal: 0, gap: 0 }}>
       {confirm ? <View style={{ paddingHorizontal: 16 }}><ConfirmBody theme={theme} item={confirm} touch onCancel={() => setConfirm(null)} onConfirm={() => choose(confirm)} /></View>
-        : <View role="menu" aria-label={`Actions for ${menu.s.title}`}>
+        : <View role="menu" aria-label={tr("needsYou.rowMenu.actionsFor", { title: menu.s.title })}>
           {/* Which row this is, the way the list says it, so a long-press on the wrong row shows before a pick. */}
           {!!state && <Text numberOfLines={2} style={[t.meta, { paddingHorizontal: 16, paddingBottom: 8 }]}>{state}</Text>}
           {menu.sections.map((sec, si) => <View key={sec.key} style={si || state ? { marginTop: si ? 6 : 0, paddingTop: 6, borderTopWidth: 1, borderTopColor: c.border } : undefined}>
@@ -178,7 +181,7 @@ function Sheet({ menu, theme, expanded, confirm, setConfirm, choose: pick, close
               <MenuRow item={item} theme={theme} touch open={expanded === item.key} onPress={() => choose(item)} />
               {/* Later's times as one row of chips: one row of height instead of four, Home's density. */}
               {expanded === item.key && item.children && <View role="group" aria-label={item.label} style={{ flexDirection: "row", flexWrap: "wrap", gap: 8, paddingLeft: 46, paddingRight: 16, paddingBottom: 10 }}>
-                {item.children.map(ch => <Button key={ch.key} theme={theme} compact kind={ch.current ? "primary" : "secondary"} title={ch.label.replace(/^In 1 hour$/, "1 hour")} accessibilityLabel={`${item.label}: ${ch.label}${ch.current ? ", current" : ""}`} onPress={() => choose(ch)} />)}
+                {item.children.map(ch => <Button key={ch.key} theme={theme} compact kind={ch.current ? "primary" : "secondary"} title={ch.arg === "hour" ? tr("laterChoices.hourShort") : ch.label} accessibilityLabel={`${item.label}: ${ch.label}${ch.current ? tr("needsYou.rowMenu.current") : ""}`} onPress={() => choose(ch)} />)}
               </View>}
             </View>)}
           </View>)}
@@ -190,6 +193,7 @@ function Sheet({ menu, theme, expanded, confirm, setConfirm, choose: pick, close
 function MenuRow({ item, theme, touch, child = false, open = false, active = false, ring = false, nodeRef, onHover, onPress }: {
   item: RowMenuItem; theme: Theme; touch: boolean; child?: boolean; open?: boolean; active?: boolean; ring?: boolean; nodeRef?: (n: DomNode | null) => void; onHover?: () => void; onPress: () => void;
 }) {
+  const checkGlyph = "Check";
   const c = theme.colors;
   // Later opens in place (a disclosure), so it says expanded/collapsed, not "has a submenu".
   return <Pressable ref={nodeRef as never} accessibilityRole="menuitem" aria-expanded={item.children ? open : undefined}
@@ -203,16 +207,17 @@ function MenuRow({ item, theme, touch, child = false, open = false, active = fal
       // The keyboard's focus ring: a 2px ring at 3:1 or better, only while keys drive the menu.
       ...(ring ? { boxShadow: `inset 0 0 0 2px ${withAlpha(c.foreground, 0.55)}` } as object : {}),
       ...(web ? { outlineStyle: "none" } as object : {}) })}>
-    <MenuItemContent theme={theme} touch={touch} glyph={child ? (item.current ? "Check" : null) : item.icon} quietGlyph label={item.label} hint={item.hint} hintLines={2}
+    <MenuItemContent theme={theme} touch={touch} glyph={child ? (item.current ? checkGlyph : null) : item.icon} quietGlyph label={item.label} hint={item.hint} hintLines={2}
       trailing={item.children && <Icon name={open ? "ChevronDown" : "ChevronRight"} size={touch ? 16 : 13} color={c.foregroundMuted} />} />
   </Pressable>;
 }
 
 function ConfirmBody({ theme, item, touch = false, onCancel, onConfirm, cancelRef }: { theme: Theme; item: RowMenuItem; touch?: boolean; onCancel: () => void; onConfirm: () => void; /** The body's node: the confirm step finds its two buttons in it (Cancel first). */ cancelRef?: { current: DomNode | null } }) {
+  const tr = useText();
   return <View ref={cancelRef as never} style={{ gap: touch ? 14 : 10, paddingHorizontal: touch ? 0 : 12, paddingVertical: touch ? 8 : 8 }}>
     <ConfirmText theme={theme} item={item} touch={touch} />
     <View style={{ flexDirection: "row", justifyContent: "flex-end", gap: 8 }}>
-      <Button theme={theme} compact={touch} kind="ghost" title="Cancel" onPress={onCancel} />
+      <Button theme={theme} compact={touch} kind="ghost" title={tr("needsYou.rowMenu.cancel")} onPress={onCancel} />
       <Button theme={theme} compact={touch} kind="danger" title={item.label.replace(/…$/, "")} onPress={onConfirm} />
     </View>
   </View>;

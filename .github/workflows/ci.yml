@@ -41,14 +41,7 @@ jobs:
           node-version: 24
           cache: npm
       - run: npm ci
-      # npm ci's prepare rebuilds server/*-source.ts from its source (scripts/build.mjs). A hand edit to a generated
-      # file is silently replaced there and only its behaviour tests fail; this names the cause instead (2026-12-02).
-      - name: Generated files match their sources
-        run: |
-          if ! git diff --exit-code -- 'server/*-source.ts'; then
-            echo "::error::A server/*-source.ts file was edited by hand. scripts/build.mjs makes it from its source (server/agent-hook.mjs, server/mcp.mjs, ...): edit the source, then run node scripts/build.mjs."
-            exit 1
-          fi
+      # npm ci's prepare builds server/*-source.ts from their sources (scripts/build.mjs); they're never committed.
       # npm run verify includes the scale check, which drives a real (isolated) Paseo daemon.
       # The same CLIs and checks as the publish workflow: a PR passes exactly the gate a release must pass
       # (tests/publish-gate.test.ts). 2026-11-11: test:install ran only at publish, and v2.0.0-rc.3 failed there.

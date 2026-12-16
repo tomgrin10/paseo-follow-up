@@ -9,10 +9,10 @@ import { nextAfter, snoozeUntil, wakeLabel, type InboxRow } from "../shared/inbo
 import { Button, focusSoon, rowDomId, type Theme } from "./kit";
 import { raised } from "./theme";
 import type { InboxStore } from "./inbox-store";
-import { textNow } from "./i18n";
+import { textNow, useText } from "./i18n";
 import { followDisplayDoc, subscribeDisplay } from "./display-store";
 import { SIDEBAR_REQUEST_FRESH_MS, SIDEBAR_VIEW_ID, sidebarRequestDue } from "../shared/sidebar-setup";
-import type { Tr } from "../shared/i18n";
+import { english, type Tr } from "../shared/i18n";
 
 
 export function useInbox<T>(store: InboxStore, select: () => T): T {
@@ -24,7 +24,7 @@ export function useInbox<T>(store: InboxStore, select: () => T): T {
 export const rowHeadline = (row: InboxRow, now: number): Headline | null => flagHeadline({ ...row, snooze: null }, now);
 
 /** "until 09:00", "until Tue 09:00", "until next event": a Later's wake time for the Undo bar. */
-export const laterLabel = (until: string, now: number) => { const w = wakeLabel({ until, at: new Date(now).toISOString() }, now); return w ? `until ${w}` : "snoozed"; };
+export const laterLabel = (until: string, now: number, t: Tr = english) => { const w = wakeLabel({ until, at: new Date(now).toISOString() }, now); return w ? t("needsYou.inbox.until", { subject: w }) : t("needsYou.inbox.snoozed"); };
 
 /**
  * The undo bar: in-surface, so it can carry an Undo action that host toasts can't. Lasts 6 s. Says Signed off or Later.
@@ -32,6 +32,7 @@ export const laterLabel = (until: string, now: number) => { const w = wakeLabel(
  * focus goes to the restored row, since the bar that had it is gone.
  */
 export function UndoBar({ store, theme, touch }: { store: InboxStore; theme: Theme; touch: boolean }) {
+  const tr = useText();
   const c = theme.colors;
   const recent = useInbox(store, () => store.recent());
   const [focused, setFocused] = useState(false);
@@ -54,7 +55,7 @@ export function UndoBar({ store, theme, touch }: { store: InboxStore; theme: The
     return () => doc.removeEventListener("keydown", onKey);
   }, [recent, focused, store]);
   if (!recent) return null;
-  const what = recent.kind === "sign_off" ? "Marked read" : `Later ${laterLabel(recent.until, Date.now())}`;
+  const what = recent.kind === "sign_off" ? textNow()("needsYou.inbox.markedRead") : textNow()("needsYou.inbox.later", { subject: laterLabel(recent.until, Date.now(), tr) });
   const restored = recent.kind === "later_ws" ? recent.key : recent.agentIds[0] ? `agent:${recent.agentIds[0]}` : undefined;
   const undo = () => { void store.undo().then(() => { if (restored) focusSoon(rowDomId(restored)); }); };
   return <View role="status" accessibilityLiveRegion="polite" style={{ flexDirection: "row", alignItems: "center", gap: 8, minHeight: touch ? 52 : 40, paddingLeft: 12, paddingRight: 4, borderRadius: 8, backgroundColor: c.surface1, borderWidth: 1, borderColor: c.border, ...raised(c) }}>
@@ -67,7 +68,7 @@ export function UndoBar({ store, theme, touch }: { store: InboxStore; theme: The
       <Text numberOfLines={1} style={{ flexShrink: 1, color: c.foreground, fontSize: touch ? 14 : 12 }}>{recent.label}</Text>
       <Text numberOfLines={1} style={{ flexShrink: 0, color: c.foregroundMuted, fontSize: touch ? 13 : 12 }}>{touch ? what : `\u00a0· ${what}`}</Text>
     </View>
-    <Button theme={theme} compact={touch} kind="ghost" icon="Undo2" title="Undo" accessibilityLabel={`Undo: ${what}, ${recent.label}`} onPress={undo}
+    <Button theme={theme} compact={touch} kind="ghost" icon="Undo2" title={tr("needsYou.inbox.undo")} accessibilityLabel={tr("needsYou.inbox.undo2", { what: what, label: recent.label })} onPress={undo}
       onInteract={e => { if (e === "focus" || e === "blur") setFocused(e === "focus"); else setHovered(e === "hoverIn"); }} />
   </View>;
 }
@@ -187,11 +188,11 @@ export function contributeInboxCommands(client: PluginClientContext, store: Inbo
     shown = next; moves = moveItems(next);
   });
   const removers = [
-    client.addCommandCenterItem({ id: "inbox-undo", title: "Follow-up: undo last Read or Later", icon: "Undo2", keywords: ["ok", "undo", "needs you", "sign off", "later", "snooze"], context: "global",
+    client.addCommandCenterItem({ id: "inbox-undo", title: textNow()("needsYou.inbox.followUpUndoLastReadOrLater"), icon: "Undo2", keywords: ["ok", "undo", "needs you", "sign off", "later", "snooze"], context: "global",
       onSelect() { void store.undo(); } }),
-    client.addCommandCenterItem({ id: "inbox-next", title: "Follow-up: Next needs-you", icon: "Inbox", keywords: ["ok", "next", "needs you", "inbox"], context: "global",
+    client.addCommandCenterItem({ id: "inbox-next", title: textNow()("needsYou.inbox.followUpNextNeedsYou"), icon: "Inbox", keywords: ["ok", "next", "needs you", "inbox"], context: "global",
       onSelect() { openNext(null); } }),
-    client.addSlashCommand({ name: "ok", description: "Mark this agent read. /ok next opens the next one", argumentHint: "[next]", context: "agent",
+    client.addSlashCommand({ name: "ok", description: textNow()("needsYou.inbox.markThisAgentReadOkNextOpens"), argumentHint: textNow()("needsYou.inbox.next"), context: "agent",
       onSubmit({ agent, args }) { void store.signOff([agent.id]); if (/^\s*next\b/i.test(args)) openNext(agent.id); } }),
   ];
   return () => { offDisplay(); for (const r of moves) r(); for (const r of removers) r(); };

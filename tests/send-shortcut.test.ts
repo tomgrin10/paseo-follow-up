@@ -72,8 +72,8 @@ test("every box that sends a message uses SubmitScope's message rule, and none h
   const read = (f: string) => readFile(join(import.meta.dirname, "..", "client", f), "utf8");
   const boxes: [string, RegExp][] = [
     ["reply-box.tsx", /export function ReplyBox[\s\S]*?<SubmitScope message compact=\{compact\}/], // Recent steps, the Overseer
-    ["your-questions.tsx", /<SubmitScope message compact=\{compact\}[^>]*>\s*<View \{\.\.\.PRIMARY_FORM\}[^>]*>\s*<AgentField[^>]*label="Your reply"/],
-    ["your-questions.tsx", /<SubmitScope message compact=\{compact\}[^>]*>\s*<View \{\.\.\.PRIMARY_FORM\}[^>]*>\s*<AgentField[^>]*label="Ask the main agent"/],
+    ["your-questions.tsx", /<SubmitScope message compact=\{compact\}[^>]*>\s*<View \{\.\.\.PRIMARY_FORM\}[^>]*>\s*<AgentField[^>]*label=\{tr\("needsYou\.yourQuestions\.yourReply"\)\}/],
+    ["your-questions.tsx", /<SubmitScope message compact=\{compact\}[^>]*>\s*<View \{\.\.\.PRIMARY_FORM\}[^>]*>\s*<AgentField[^>]*label=\{tr\("needsYou\.yourQuestions\.askTheMainAgent"\)\}/],
     ["questions.tsx", /<SubmitScope message compact=\{compact\}/], // Something else and every answer field
     ["brief.tsx", /<SubmitScope message compact=\{compact\}/], // the chat's brief card answers
   ];

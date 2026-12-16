@@ -107,6 +107,10 @@ still controls focus. `tests/move-testids.test.ts` pins the strings, every rende
   reason in the test: Merge and merge-when-ready, which re-check the stack and can ask again.
 - **The composer pill is always a popover**, Undo included (Paseo 0.16 draws a chevron on popover pills;
   `tests/pill-popover.test.ts`).
+- **The composer pill registers only for composers on screen** on Paseo 0.20+ (`pill-registers-only-agents-on-screen`):
+  one pill item (`addComposerPillItem`) draws nothing and reports each agent composer the host shows, and the pill is
+  registered only for those agents; older hosts register one per agent with something to show
+  (invariant 891, `client/visible-agents.ts`, `tests/pill-on-screen.test.ts`).
 
 ## Files
 
@@ -118,6 +122,7 @@ still controls focus. `tests/move-testids.test.ts` pins the strings, every rende
 | `client/layout-notice.tsx`, `client/priority-line.tsx`, `client/note-link.tsx` | Small pieces several surfaces draw: the search box's layout notice, a row's reason line, the icon link under a question. Each is its own module so no surface imports a hub for it (invariant 357). |
 | `client/catch-up.tsx` | Catch up ([needs-you.md](needs-you.md#catch-up)): Needs you one card at a time over the pure session in `shared/catch-up.ts`. Each card renders the shared components (QuestionBody, NeedsYouList, BriefCard, the permission block); More context asks through `follow.context-ask` and parks the workstream; answers arrive on Home's feed (`extras.context`). Phones: one card with the moves in thumb reach, swipe to skip or go back. Desktop: the queue rail in a `DisplaySplit` (`catch_up_rail_fraction`) and the keys. `CatchUpButton` is Home's way in. |
 | `client/slash-commands.tsx`, `client/float-over.ts`, `shared/agent-commands.ts` | The reply box's `/` list ([Slash commands](#slash-commands)): `useSlashCommands` (reads, cache, keys on the field) and `SlashCommandList`; the pure filter, query and key rules. |
+| `client/raise-over.tsx` | `Raisable` and `useRaiseWhile`: a section holding an overlay that draws past its edge (a PR's floating Comment button) rises over the sections after it while the overlay is out, so the overlay takes clicks everywhere it draws (overlay-takes-clicks-where-it-draws). |
 | `client/image-attach.tsx` | Pasted images ([Pasted images](#pasted-images)): `useImageAttachments`, `ImageField`, `ImageAttachmentsRow`, `useImagePaste`. The one component every agent-bound field uses. |
 | `client/more-context.tsx` | More context for every question surface ([needs-you.md](needs-you.md#more-context)): `MorePanel`, `MoveResult` and `ContextAnswer` (Catch up's), and `QuestionMoreContext`, the quiet link `QuestionBody` draws on an open question outside Catch up. Reads the asks from one store, Home's extras (`setContextSource`, set in `index.client.tsx`). |
 | `client/motion.tsx`, `client/settings-skeleton.tsx`, `client/page-skeleton.tsx` | The shared loading set ([Loading states](#loading-states), invariant 819): `Skeleton`, `SkeletonText`, `SkeletonRows`, `AfterDelay`, `skeletonColor`, `Spinner`; `SettingsSkeleton` (a settings card still being read) and `StatsSkeleton` (Activity and Usage still being read). |
@@ -163,6 +168,7 @@ still controls focus. `tests/move-testids.test.ts` pins the strings, every rende
 | `client/brief.tsx` | The brief card in agent timelines. |
 | `client/question-draft.ts`, `shared/question-draft.ts` | The one store of answers in progress (invariant 205): the pick, the words and the open note per question (or per brief-only decision), read by every surface that draws the question, kept in memory and this device's localStorage, cleared on Send. |
 | `client/pill.tsx` | The composer pill. |
+| `client/visible-agents.ts` | The agent composers on screen, from one pill item (Paseo 0.20+), so the pill registers only for those. |
 | `client/chat.tsx` | Compact rows for Follow-up's tool calls, batch cards and Done cards in chats (recognised by `shared/chat.ts`). |
 | `client/live.tsx`, `client/workspace-data.ts`, `shared/list.ts` | The shared workspace poll (diffed `follow.list`, list forms only) and the per-workspace full read (`follow.get`). Opening a workspace reads it once: the check it asks for (`follow.refresh`) reaches the view as a list change (one re-read) or as read stamps over the copy it holds (`newerReadStamps`), and new reviewer lists redraw that copy, never a read (invariant `opening-reads-the-workspace-once`, `tests/panel-open-reads.test.ts`). |
 | `client/visibility.ts` | Foreground detection; hidden means no polling. |

@@ -1,7 +1,7 @@
 {
   "name": "paseo-follow-up",
   "private": false,
-  "version": "2.9.0-beta.6",
+  "version": "2.9.0-beta.8",
   "description": "Every agent, one inbox. Follows every workspace your coding agents work in until it's done: one list of what needs you.",
   "type": "module",
   "files": [
@@ -24,6 +24,7 @@
     "scripts/inline.mjs"
   ],
   "scripts": {
+    "pretypecheck": "node scripts/build.mjs",
     "typecheck": "tsc --noEmit",
     "test": "tsx --test --test-timeout=180000 --import ./tests/hermetic-env.mjs tests/*.test.ts",
     "verify": "npm run typecheck && npm run check:notes && npm test && node --test button-visibility.test.mjs && npm run test:scale && npm run test:native && npm run test:trust",

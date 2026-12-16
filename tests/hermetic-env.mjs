@@ -72,3 +72,28 @@ if (process.env.NODE_TEST_CONTEXT?.startsWith("child")) {
     setTimeout(() => process.exit(1), 5_000).unref();
   }, 1_000).unref();
 }
+// server/*-source.ts are built, not committed (AGENTS.md, Hard rules): build them when one is missing or older than a
+// source. Test files start in parallel, so the first takes a lock (a directory) and builds; the rest wait for it. A
+// worktree that links another checkout's node_modules never ran npm install's prepare, so this is where it gets them.
+{
+  const { existsSync, mkdirSync, readdirSync, rmSync, statSync } = await import("node:fs");
+  const root = new URL("../", import.meta.url);
+  const mtime = path => statSync(new URL(path, root)).mtimeMs;
+  const outputs = ["server/mcp-source.ts", "server/hook-source.ts", "server/overseer-prompt-source.ts", "server/wait-runner-source.ts", "server/update-watchdog-source.ts"];
+  const inputs = ["server/mcp.mjs", "server/agent-hook.mjs", "server/overseer-prompt.md", "server/wait-runner.sh", "server/update-watchdog.mjs", "scripts/build.mjs", "scripts/inline.mjs",
+    ...readdirSync(new URL("shared/", root)).filter(f => f.endsWith(".mjs")).map(f => `shared/${f}`)];
+  const stale = () => { const newest = Math.max(...inputs.filter(p => existsSync(new URL(p, root))).map(mtime)); return outputs.some(p => !existsSync(new URL(p, root)) || mtime(p) < newest); };
+  const lock = new URL("server/.generated-build.lock", root);
+  const sleep = ms => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
+  for (let tries = 0; stale() && tries < 600; tries++) {
+    let mine = false;
+    try { mkdirSync(lock); mine = true; } catch { if (Date.now() - statSync(lock, { throwIfNoEntry: false })?.mtimeMs > 60_000) rmSync(lock, { recursive: true, force: true }); }
+    if (!mine) { sleep(100); continue; }
+    try {
+      if (stale()) {
+        const { execFileSync } = await import("node:child_process");
+        execFileSync(process.execPath, ["scripts/build.mjs"], { cwd: new URL(".", root), stdio: "inherit" });
+      }
+    } finally { rmSync(lock, { recursive: true, force: true }); }
+  }
+}

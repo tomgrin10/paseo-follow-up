@@ -70,6 +70,8 @@ controls, Summary, recovery, Report an issue and usage. Registered command title
 components read `useText()` before early returns. Toast Open, Undo and Report actions carry a stable kind so their
 behavior survives translated labels. The sidebar badge keeps its English agreement through `_one`/`_other` keys.
 
+The Needs you area covers its inbox, question context, Your questions, row chips, row actions and workspace row menus. Shared row-menu and row-chip helpers accept a translator with English as the default, and both shared files are held at zero by the text guard.
+
 ## For translators
 
 `npm run i18n:export` (`scripts/i18n-export.ts`) writes `locales/en.json` (English in the resource shape a translation

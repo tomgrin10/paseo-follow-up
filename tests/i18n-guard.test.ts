@@ -62,6 +62,8 @@ test("the baseline names only files that exist", () => {
 test("the scanner finds UI text and leaves code alone", () => {
   const hits = scanSource("x.tsx", `
     import { View } from "react-native";
+    const parity = { exempt: "Navigation: opens the workspace and changes nothing." };
+    const ROW_ACTIONS = { open: { note: "Opens the workspace for navigation; changes nothing." } };
     const a = <Text>Nothing needs you</Text>;
     const b = <Button title="Send now" testID="send-now" icon="ArrowRight" onPress={f} />;
     const c = <Row label={busy ? "Sending…" : "Send"} accessibilityLabel={\`Open \${name}\`} />;

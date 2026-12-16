@@ -19,7 +19,8 @@ import { readFileSync, realpathSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 
 /** Props that never carry words a person reads. */
-const NOT_TEXT_PROPS = new Set(["testID", "nativeID", "key", "accessibilityRole", "pointerEvents", "name", "icon", "variant", "size", "tone", "kind",
+// Agent-parity exemption reasons are read by reviewers and tests, never shown.
+const NOT_TEXT_PROPS = new Set(["exempt", "testID", "nativeID", "key", "accessibilityRole", "pointerEvents", "name", "icon", "variant", "size", "tone", "kind",
   "id", "role", "href", "url", "color", "mode", "type", "side", "align", "keyboardType", "autoCapitalize", "returnKeyType", "textContentType",
   "autoComplete", "resizeMode", "importantForAccessibility", "accessibilityLiveRegion", "ellipsizeMode", "dataSet", "className", "target", "rel",
   "fontFamily", "place", "slot", "surface", "placement", "direction", "justify", "shape", "inputMode", "enterKeyHint", "focusKey", "scope", "section", "anchor", "keywords", "also"]);
@@ -73,6 +74,12 @@ export function scanSource(path: string, code: string): Hit[] {
       const text = ts.isTemplateExpression(n) ? `${n.head.text}${n.templateSpans.map(s => `{}${s.literal.text}`).join("")}` : n.text;
       if (!/[A-Za-z]/.test(text)) { ts.forEachChild(n, visit); return; }
       const owner = ownerName(n);
+      // ROW_ACTIONS also carries reviewer-only parity notes beside each tool name.
+      if (owner === "note") {
+        let at: ts.Node | undefined = n.parent;
+        while (at && !ts.isVariableDeclaration(at)) at = at.parent;
+        if (at && at.name.getText() === "ROW_ACTIONS") return;
+      }
       if (owner && (NOT_TEXT_PROPS.has(owner) || ICONISH.test(owner))) { ts.forEachChild(n, visit); return; }
       const named = owner !== undefined && TEXT_PROPS.test(owner);
       const sentence = ts.isPropertyAssignment(p) && /^[A-Z][a-z']*[,.]? [a-z]/.test(text);

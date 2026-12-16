@@ -3,10 +3,13 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { runInNewContext } from "node:vm";
 import ts from "typescript-5";
+import { loadScenes } from "../scripts/shots/index.mjs";
 
 const source = readFileSync("scripts/screenshots.mjs", "utf8");
-const groups: string[] = ["SHOTS", "REVIEW_SHOTS"].flatMap(name =>
-  JSON.parse(source.match(new RegExp(`const ${name} = (\\[[^;]+\\]);`))![1]!));
+// SHOTS and REVIEW_SHOTS' inline names, then every scene file's names (scripts/shots/).
+const groups: string[] = [...["SHOTS", "REVIEW_SHOTS"].flatMap(name =>
+  JSON.parse(source.match(new RegExp(`const ${name} = (\\[[^;]+?)(?:, \\.\\.\\.SCENES[^;]*)?\\];`))![1]! + "]")),
+  ...(await loadScenes()).flatMap(scene => scene.names)];
 // Execute the real preflight, without starting a daemon, packing the plugin or launching a browser.
 const preflight = source.slice(source.indexOf('const paseoVersion = await exec("paseo"'), source.indexOf("if (changelogArg &&"));
 const check = (version: string | null, only: string[], argv: string[] = []) => runInNewContext(

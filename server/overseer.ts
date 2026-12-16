@@ -1,5 +1,6 @@
 import { workspaceName } from "../shared/workspace-name";
 import { writeFileAtomic } from "./atomic-write";
+import { CARD_CLICKS_MAX, clickLine, type CardClick } from "../shared/card-prs";
 import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { randomUUID } from "node:crypto";
@@ -162,6 +163,9 @@ export class Overseer {
   private starting: Promise<OverseerState> | null = null;
   private written: string | null = null;
   private writtenAt: string | null = null;
+  /** Serialises every read-modify-write of overseer-card-clicks.json, so a press recorded mid-build is never lost. */
+  private clicksLock: Promise<unknown> = Promise.resolve();
+  private withClicks<T>(fn: () => Promise<T>): Promise<T> { const run = this.clicksLock.then(fn, fn); this.clicksLock = run.catch(() => undefined); return run; }
   private builtAt = -Infinity;
   /** Digest builds since start, for tests and the scale check. */
   digestBuilds = 0;
@@ -172,6 +176,30 @@ export class Overseer {
   private now() { return this.d.now?.() ?? Date.now(); }
   private get path() { return join(this.d.directory, "overseer.json"); }
   get digestPath() { return join(this.d.directory, "overseer-digest.json"); }
+  private get clicksPath() { return join(this.d.directory, "overseer-card-clicks.json"); }
+
+  /**
+   * Presses on the Assistant's cards still in the digest (docs/assistant-cards.md): the ones no turn carried yet, and
+   * the ones the current turn carried (`sentAt`, its build), kept until the next turn starts so a rebuild before the hook
+   * reads (another press, the backstop) never drops them.
+   */
+  async cardClicks(): Promise<(CardClick & { sentAt?: string })[]> {
+    try { const v = JSON.parse(await readFile(this.clicksPath, "utf8")); return Array.isArray(v?.clicks) ? v.clicks as CardClick[] : []; } catch { return []; }
+  }
+  /** Keeps one press for the next turn's digest (the newest CARD_CLICKS_MAX) and rebuilds the digest so the hook sees it. */
+  async recordCardClick(click: CardClick): Promise<void> {
+    await this.withClicks(async () => atomic(this.clicksPath, { version: 1, clicks: [...await this.cardClicks(), { ...click, id: click.id ?? randomUUID() }].slice(-CARD_CLICKS_MAX) }));
+    await this.writeDigest().catch(() => undefined);
+  }
+  /** A turn's build: drops what the previous turn carried, marks what this one carries. Other builds read as is. */
+  private turnClicks(builtAt: string): Promise<CardClick[]> {
+    return this.withClicks(async () => {
+      const all = await this.cardClicks();
+      const kept = all.filter(c => !c.sentAt).map(c => ({ ...c, sentAt: builtAt }));
+      if (kept.length || all.length) await atomic(this.clicksPath, { version: 1, clicks: kept });
+      return kept;
+    });
+  }
 
   async state(): Promise<OverseerState> {
     try { return overseerStateSchema.parse(JSON.parse(await readFile(this.path, "utf8"))); } catch { return { ...EMPTY_OVERSEER }; }
@@ -366,12 +394,14 @@ export class Overseer {
       this.written = prior?.hash ?? ""; this.writtenAt = prior?.at ?? null;
     }
     const now = this.now();
-    const file = digestFile(s.agentId, await this.workstreams(), now, await this.d.compass?.().catch(() => []) ?? [], await this.d.filters?.().catch(() => null) ?? null);
+    const builtAt = new Date(now).toISOString();
+    const clicks = options.turn ? await this.turnClicks(builtAt) : await this.cardClicks();
+    const file = digestFile(s.agentId, await this.workstreams(), now, await this.d.compass?.().catch(() => []) ?? [], await this.d.filters?.().catch(() => null) ?? null, clicks.map(clickLine), clicks.map(c => c.id ?? ""));
     this.builtAt = now; this.digestBuilds++;
     const same = file.hash === this.written;
     if (same && !options.turn) return "same";
     const at = same ? this.writtenAt ?? file.at : file.at;
-    await atomic(this.digestPath, { ...file, at, builtAt: new Date(now).toISOString() });
+    await atomic(this.digestPath, { ...file, at, builtAt });
     this.written = file.hash; this.writtenAt = at;
     return same ? "same" : "written";
   }

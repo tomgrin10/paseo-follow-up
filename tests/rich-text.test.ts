@@ -50,7 +50,7 @@ const AGENT_FIELDS = [
   /\bstep\.text\b/, // the Overseer's replies
   /\b(?:r|l)\.detail\b/, // activity rows: answers, results
   // Invariant 187: titles and lines agents write, drawn one line in rows (RichText plain keeps their marks styled).
-  /\b(?:card|listed)\.title\b/, // cards an agent shows
+  /\b(?:card|listed)\.title\b/, /\bprsTitle\b/, // cards an agent shows (prsTitle: an Assistant card of PRs)
   /\btitleText\b/, /\bs\.title\b/, // PR titles
   /\bws\.title\b/, // workspace titles (an agent renames them)
   /\br\.text\b/, // Activity's timeline lines ("Task done · <the agent's title>"), turn rows

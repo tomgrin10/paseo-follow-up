@@ -10,6 +10,8 @@ export default texts(() => ({
         "Title of the legacy Follow-up settings screen opened by saved links."],
       followUpSidePanel: ["Follow-up side panel",
         "Title of the Follow-up panel docked beside a workspace's chat."],
+      assistantPanel: ["Today",
+        "Title of the panel beside the Assistant's chat: today's message and what's moving."],
       followUpOpenForThisWorkspace: ["Follow-up: open for this workspace",
         "Command Center action that opens this workspace's Follow-up tab."],
       followUpOpenInTheSidePanel: ["Follow-up: open in the side panel",

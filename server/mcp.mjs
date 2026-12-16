@@ -41,7 +41,7 @@ const tools = [
   ["note_question", "When the developer asks something to answer rather than do (an opinion, a how or why), call this once, just before your final reply, with their words and your answer (just the answer, plain words): it goes on their Your questions. Not for commands, status pings or a message with a ctx- id.", "follow.note-question", { question: { ...string, minLength: 1, maxLength: 2000 }, answer: { ...string, minLength: 1, maxLength: 4000 } }, ["question"]],
   ["context_reply", "Answer a question the developer asked through Follow-up, with the requestId it gave: plain, short words. Change nothing unless it asks; then end your turn.", "follow.context-reply", { requestId: { ...string, maxLength: 80 }, text: { ...string, minLength: 1, maxLength: 4000 } }, ["requestId", "text"]],
   ["withdraw_question", "Withdraw a question that no longer matters, with a short reason.", "follow.withdraw-question", { id: string, reason: string }, ["id", "reason"]],
-  ["show_card", "Show the developer something in the workspace view instead of chat or a page: renders, options side by side, a benchmark, a test matrix, steps, findings, a report. Not for a one-line answer. Same id replaces it; a block's id replaces that block; the id alone reads it back; remove:true once it's no longer true. Link a question to it: ask_question links:[{card:id}]. Blocks (data, no HTML): text{md} media{items[{src,before?,label?,caption?}],layout?:pairs|grid|single} table{columns,rows,recommend?:header} facts{items[[label,value]]} list{items[{text,detail?,state?,refs?}],ranked?} chart{kind:bars|line,labels,series[{name,values}],unit?} files{items[{path|url,label?}]} code{text,ref?,diff?,mark?}. Paths are workspace-relative; a cell is text, a number or {value?,state?}; state: done running failed warning todo skipped.", "follow.show", { id: { ...string, maxLength: 40 }, title: { ...string, maxLength: 80 }, blocks: { type: "array", maxItems: 12, items: { type: "object", properties: { type: string, id: string }, required: ["type"] } }, remove: boolean }, ["id"]],
+  ["show_card", "Show the developer something in the workspace view instead of chat: renders, options side by side, a test matrix, findings, a report. Not for a one-line answer. Same id replaces it (a block's id, that block); the id alone reads it back; remove:true once stale. Link a question: ask_question links:[{card:id}]. Blocks (data, no HTML): text{md} media{items[{src,before?,label?,caption?}],layout?:pairs|grid|single} table{columns,rows,recommend?:header} facts{items[[label,value]]} list{items[{text,detail?,state?,refs?}],ranked?} chart{kind:bars|line,labels,series[{name,values}],unit?} files{items[{path|url,label?}]} code{text,ref?,diff?,mark?}. Paths are workspace-relative; a cell is text, a number or {value?,state?}; state: done running failed warning todo skipped.", "follow.show", { id: { ...string, maxLength: 40 }, title: { ...string, maxLength: 80 }, blocks: { type: "array", maxItems: 12, items: { type: "object", properties: { type: string, id: string }, required: ["type"] } }, remove: boolean }, ["id"]],
   ["link_item", "Pin a resource this work turns on; it shows at the top of the workspace view: the spec, a doc or site it follows, an artifact you published, the issue or thread it starts from (ref: its URL or Linear key; why: one line). Not things you only mention, and not PRs (register_pr).", "follow.link-item", { ref: { ...string, maxLength: 2000 }, why: { ...string, maxLength: 140 }, title: { ...string, maxLength: 200 } }, ["ref"]],
   ["unlink_item", "Unpin a resource that isn't this workspace's or no longer matters (ref: its URL or key; reason: why); it stays out.", "follow.unlink-item", { ref: { ...string, maxLength: 2000 }, reason: { ...string, maxLength: 200 } }, ["ref", "reason"]],
   ["needs_you", "What the developer has to do next. ask: one line, 120 characters at most. kind: decision (decisions with 2–5 options, a consequence each, recommend=<option index>; their answers come back in one message), action (only they can do it: merge, approve, log in, run or send), review (a PR; link it with pr), or done (\"Nothing needed. <what you finished>.\"; won't flag them). A decision that is already an open question goes in questions=[\"Q18\"], never restated. context: only what they need to decide.", "follow.needs-you", { ask: { ...string, minLength: 1, maxLength: 120 }, kind: { type: "string", enum: ["decision", "action", "review", "done"] }, decisions: { type: "array", maxItems: 3, items: { type: "object", properties: { question: { ...string, minLength: 1, maxLength: 200 }, options: { type: "array", minItems: 2, maxItems: 5, items: { type: "object", properties: { label: { ...string, minLength: 1, maxLength: 60 }, consequence: { ...string, maxLength: 160 } }, required: ["label"], additionalProperties: false } }, recommend: { type: "integer", minimum: 0, maximum: 4 } }, required: ["question"], additionalProperties: false } }, questions: { type: "array", maxItems: 3, items: { type: "string", pattern: "^Q\\d+$" } }, context: { ...string, maxLength: 400 }, links: { type: "array", maxItems: 4, items: { type: "object", properties: { label: string, url: string, path: string, pr: string }, required: ["label"], additionalProperties: false } } }, ["ask", "kind"]],
@@ -221,6 +221,10 @@ const overseerTools = [
   ["rerank", "Re-rank Home's Priority sort now from Linear, Slack, GitHub review requests and the weekly plan, when the developer asks for it. Returns the top 10 with their reasons. Skips the model when nothing changed.", "follow.overseer-act", {}, []],
 ];
 const overseerNames = new Set(overseerTools.map(t => t[0]));
+/** Workspace tools the Assistant lists too: show_card, whose cards stay in its chat (docs/assistant-cards.md). */
+const OVERSEER_SHARED = ["show_card"];
+/** The Assistant's own tools plus the shared ones a Display switch left on, for a list that may already hold some. */
+const overseerList = (list = [], off = []) => [...overseerTools, ...tools.filter(t => OVERSEER_SHARED.includes(t[0]) && !off.includes(t[0]) && !list.some(l => l[0] === t[0]))];
 // Setup by conversation: the Overseer lists its setup actions directly (the rest stay behind find_action/run_action).
 const SETUP_ACTIONS = ["sources_scan", "source_test", "source_connect", "source_sign_in", "set_compass"];
 const actionNames = new Set(actionTools.map(t => t[0]));
@@ -579,7 +583,7 @@ async function call(method, input) {
 
 // The worker imports this file for the same tool tables, validation and receipts (1.4.0-beta.2: Follow-up's tools
 // served natively through Paseo's own MCP). Only a direct run is the CLI / stdio bridge.
-export { tools, actionTools, overseerTools, SETUP_ACTIONS, lookupTools, ROLE_TOOLS, toolList, callableTools, roleActions, findActions, resolveAction, runTool, schemas, validate, checkArgs, teach, exampleArgs, compact, callInput, describeAction };
+export { tools, actionTools, overseerTools, overseerList, SETUP_ACTIONS, lookupTools, ROLE_TOOLS, toolList, callableTools, roleActions, findActions, resolveAction, runTool, schemas, validate, checkArgs, teach, exampleArgs, compact, callInput, describeAction };
 function isMain() {
   // 2.0's recovery shim (shared/legacy.ts) imports this file from the old data directory and asks for a bridge run.
   if (globalThis.followUpRunAsBridge === true) return true;
@@ -592,7 +596,8 @@ if (command === "list" || command === "--help" || command === "help") {
   process.stdout.write(command === "list" ? JSON.stringify({ tools: schemas([...callableTools(undefined, false, true, false, true), ...overseerTools]) }, null, 2) + "\n" : "Usage: node mcp.mjs list | call <tool> '<json>' [--compact]\nNative MCP returns compact receipts; workspace_status({detail:full}) requests complete evidence; history=<kind> pages finished items; detail=full live=<kind> pages current evidence. CLI calls retain full replies unless --compact is supplied.\n");
 } else if (command === "call") {
   try {
-    const callable = [...callableTools(undefined, false, await briefEnabled(), false, await actionsEnabled(), await offTools()), ...(await overseerEnabled() ? overseerTools : [])];
+    const base = callableTools(undefined, false, await briefEnabled(), false, await actionsEnabled(), await offTools());
+    const callable = [...base, ...(await overseerEnabled() ? overseerList(base, await offTools()) : [])];
     const tool = callable.find(t => t[0] === process.argv[3]);
     if (!tool) throw new Error(await notCallable(process.argv[3]));
     const input = JSON.parse(process.argv[4] ?? "{}");
@@ -626,7 +631,8 @@ if (command === "list" || command === "--help" || command === "help") {
         const workflow = workflowOf(process.env.PASEO_AGENT_ID);
         const off = await offTools();
         const args = [role === "recovery", role === "contributor", brief, !role, acting, off];
-        const available = [...toolList(...args), ...(overseeing ? overseerTools : [])];
+        const listed = toolList(...args);
+        const available = [...listed, ...(overseeing ? overseerList(listed, args[5] ?? []) : [])];
         const callable = [...callableTools(...args), ...(overseeing ? overseerTools : [])];
         if (request.method === "initialize") {
           initialized = true; lastScope = `${role}:${brief}:${acting}:${overseeing}:${off}`;

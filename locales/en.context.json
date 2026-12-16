@@ -13,6 +13,10 @@
       "text": "Follow-up side panel",
       "context": "Title of the Follow-up panel docked beside a workspace's chat."
     },
+    "app.index.assistantPanel": {
+      "text": "Today",
+      "context": "Title of the panel beside the Assistant's chat: today's message and what's moving."
+    },
     "app.index.followUpOpenForThisWorkspace": {
       "text": "Follow-up: open for this workspace",
       "context": "Command Center action that opens this workspace's Follow-up tab."
@@ -1177,6 +1181,38 @@
       "text": "Your dictation finished after its box closed. It's saved in Settings → Dictation.",
       "context": "Toast when dictated words arrive after the box they were for closed."
     },
+    "cards.prs.openAll": {
+      "text": "Open all in Pull requests",
+      "context": "A card of pull requests in an agent's chat (an Assistant answer): the link that opens the Pull requests page."
+    },
+    "cards.prs.count": {
+      "text": "{{count}} pull requests",
+      "context": "A card of pull requests in an agent's chat: the line under the card's title. {{count}} is how many PRs it lists (2 or more)."
+    },
+    "cards.prs.countOne": {
+      "text": "1 pull request",
+      "context": "A card of pull requests in an agent's chat: the line under the card's title when it lists one PR."
+    },
+    "cards.prs.reading": {
+      "text": "Reading the pull requests",
+      "context": "A card of pull requests in an agent's chat: the spoken name of the small spinner beside the count until the Pull requests page's first read arrives."
+    },
+    "cards.prs.requesting": {
+      "text": "Requesting…",
+      "context": "A card of pull requests in an agent's chat: a row's button while its Add reviewers request is on its way."
+    },
+    "cards.prs.openOne": {
+      "text": "Open {{ref}} {{title}} in Pull requests, {{word}}",
+      "context": "A card of pull requests in an agent's chat: the accessible name of a row's title, which opens that one PR on the Pull requests page. {{ref}} is its number (#2241), {{title}} its title, {{word}} what the row says about it now (Merged, Asked Ana, Ben)."
+    },
+    "cards.prs.changed": {
+      "text": ", changed since shown",
+      "context": "A card of pull requests in an agent's chat: added to a row's accessible name when the PR changed since the agent showed the card (the row's thin edge says the same)."
+    },
+    "cards.prs.undo": {
+      "text": "Undo",
+      "context": "A card of pull requests in an agent's chat: the toast's button that takes back the reviewers just requested."
+    },
     "common.retry": {
       "text": "Retry",
       "context": "Button. Reads or sends again what just failed (a pull request that couldn't be read, its description)."
@@ -1396,6 +1432,1226 @@
     "commands.laterTomorrow": {
       "text": "Follow-up: Later (tomorrow 09:00)",
       "context": "Command palette (⌘K) item that puts the current agent off until tomorrow 09:00."
+    },
+    "needsYou.needsYou.followUpResumed": {
+      "text": "Follow-up resumed",
+      "context": "Label or status in the workspace Needs you list."
+    },
+    "needsYou.needsYou.queuedAgain": {
+      "text": "Queued again",
+      "context": "Label or status in the workspace Needs you list."
+    },
+    "needsYou.needsYou.queuedForTheNextMessage": {
+      "text": "Queued for the next message",
+      "context": "Label or status in the workspace Needs you list."
+    },
+    "needsYou.needsYou.sendingYourAnswerAgain": {
+      "text": "Sending your {{questionId}} answer again",
+      "context": "Label or status in the workspace Needs you list. {{questionId}}: question identifier."
+    },
+    "needsYou.needsYou.resumeFollowUp": {
+      "text": "Resume follow-up",
+      "context": "title in the workspace Needs you list."
+    },
+    "needsYou.needsYou.openMainAgent": {
+      "text": "Open main agent",
+      "context": "Control label or accessible name in the workspace Needs you list. Opens the workspace main agent conversation."
+    },
+    "needsYou.needsYou.retry": {
+      "text": "Retry",
+      "context": "Control label or accessible name in the workspace Needs you list. Queues the failed message or answer to send again."
+    },
+    "needsYou.needsYou.queueTheMessageAgain": {
+      "text": "Queue the message again",
+      "context": "accessibilityLabel in the workspace Needs you list."
+    },
+    "needsYou.needsYou.openAgent": {
+      "text": "Open agent",
+      "context": "Control label or accessible name in the workspace Needs you list. Opens the relevant agent conversation."
+    },
+    "needsYou.needsYou.retry2": {
+      "text": "Retry: {{title}}",
+      "context": "Label or status in the workspace Needs you list.title. {{title}}: workspace, question or item title."
+    },
+    "needsYou.needsYou.open": {
+      "text": "Open {{ref}}",
+      "context": "Label or status in the workspace Needs you list.pr.ref. {{ref}}: pull request reference."
+    },
+    "needsYou.needsYou.openToSee": {
+      "text": "Open {{ref}} to see {{context}}",
+      "context": "Label or status in the workspace Needs you list.pr.ref.detail    item.title. {{ref}}: pull request reference. {{context}}: the related item, action, time or context shown on this row."
+    },
+    "needsYou.needsYou.askForReReview": {
+      "text": "Ask for re-review",
+      "context": "Control label or accessible name in the workspace Needs you list. Opens reviewer controls to request another review."
+    },
+    "needsYou.needsYou.askForAReReview": {
+      "text": "Ask for a re-review: {{title}}",
+      "context": "Label or status in the workspace Needs you list.title. {{title}}: workspace, question or item title."
+    },
+    "needsYou.needsYou.checkState": {
+      "text": "Check state",
+      "context": "Control label or accessible name in the workspace Needs you list. Checks again whether the requested external action has completed."
+    },
+    "needsYou.needsYou.sendItAgain": {
+      "text": "Send it again: {{title}}",
+      "context": "Label or status in the workspace Needs you list.title. {{title}}: workspace, question or item title."
+    },
+    "needsYou.needsYou.cancel": {
+      "text": "Cancel",
+      "context": "Control label or accessible name in the workspace Needs you list. Cancels the pending message so it will not be sent."
+    },
+    "needsYou.needsYou.donTSendIt": {
+      "text": "Don't send it: {{title}}",
+      "context": "Label or status in the workspace Needs you list.title. {{title}}: workspace, question or item title."
+    },
+    "needsYou.needsYou.openChat": {
+      "text": "Open chat",
+      "context": "Control label or accessible name in the workspace Needs you list. Opens the agent conversation."
+    },
+    "needsYou.needsYou.openTheAgentSChat": {
+      "text": "Open the agent's chat: {{title}}",
+      "context": "Label or status in the workspace Needs you list.title. {{title}}: workspace, question or item title."
+    },
+    "needsYou.needsYou.answer": {
+      "text": "Answer",
+      "context": "Control label or accessible name in the workspace Needs you list. Opens the question card so the developer can answer."
+    },
+    "needsYou.needsYou.answer2": {
+      "text": "Answer {{detail}}",
+      "context": "Label or status in the workspace Needs you list.questionId  title  item.title. {{detail}}: the related item, action, time or context shown on this row."
+    },
+    "needsYou.needsYou.sendYourAnswerAgain": {
+      "text": "Send your {{questionId}} answer again",
+      "context": "Label or status in the workspace Needs you list.questionId. {{questionId}}: question identifier."
+    },
+    "needsYou.needsYou.openTheAgentSChatToCheck": {
+      "text": "Open the agent's chat to check for your {{questionId}} answer",
+      "context": "Label or status in the workspace Needs you list.questionId. {{questionId}}: question identifier."
+    },
+    "needsYou.needsYou.askToFinish": {
+      "text": "Ask to finish",
+      "context": "Control label or accessible name in the workspace Needs you list. Sends a completion check to the workspace main agent."
+    },
+    "needsYou.needsYou.askToFinish2": {
+      "text": "Ask to finish: {{FINISH_ASK}}",
+      "context": "Label or status in the workspace Needs you list. {{FINISH_ASK}}: completion-check request."
+    },
+    "needsYou.needsYou.addToPRs": {
+      "text": "Add to {{length}} PRs",
+      "context": "Label or status in the workspace Needs you list.members.length. {{length}}: number of matching items."
+    },
+    "needsYou.needsYou.asked": {
+      "text": "Asked",
+      "context": "Label or status in the workspace Needs you list."
+    },
+    "needsYou.needsYou.handBack": {
+      "text": "Hand back",
+      "context": "Control label or accessible name in the workspace Needs you list. Returns the blocked task to its agent."
+    },
+    "needsYou.needsYou.handBackToAgent": {
+      "text": "Hand back to agent",
+      "context": "Control label or accessible name in the workspace Needs you list. Returns the blocked task to its agent."
+    },
+    "needsYou.needsYou.handItBackTo": {
+      "text": "Hand it back to {{detail}}: {{title}}",
+      "context": "Label or status in the workspace Needs you list.title. {{detail}}: the related item, action, time or context shown on this row. {{title}}: workspace, question or item title."
+    },
+    "needsYou.needsYou.remove": {
+      "text": "Remove {{detail}}",
+      "context": "Control label or accessible name in the workspace Needs you list. Removes the item from this list without sending the agent a message. {{detail}}: the related item, action, time or context shown on this row."
+    },
+    "needsYou.needsYou.showThePRs": {
+      "text": "Show the {{length}} PRs",
+      "context": "Label or status in the workspace Needs you list.members.length. {{length}}: number of matching items."
+    },
+    "needsYou.needsYou.hideThePRs": {
+      "text": "Hide the PRs",
+      "context": "hide in the workspace Needs you list."
+    },
+    "needsYou.needsYou.later": {
+      "text": "Later {{later}}",
+      "context": "Label or status in the workspace Needs you list. {{later}}: the related item, action, time or context shown on this row."
+    },
+    "needsYou.needsYou.reviewersRequested": {
+      "text": "Reviewers requested",
+      "context": "Label or status in the workspace Needs you list."
+    },
+    "needsYou.needsYou.needsYou": {
+      "text": "Needs you",
+      "context": "Label or status in the workspace Needs you list."
+    },
+    "needsYou.needsYou.wantsYourOK": {
+      "text": "Wants your OK",
+      "context": "Label or status in the workspace Needs you list."
+    },
+    "needsYou.needsYou.open2": {
+      "text": "{{detail}} open",
+      "context": "label in the workspace Needs you list.count. {{detail}}: the related item, action, time or context shown on this row."
+    },
+    "needsYou.needsYou.show": {
+      "text": "Show {{detail}}",
+      "context": "Label or status in the workspace Needs you list. {{detail}}: the related item, action, time or context shown on this row."
+    },
+    "needsYou.needsYou.hide": {
+      "text": "Hide {{detail}}",
+      "context": "Label or status in the workspace Needs you list. {{detail}}: the related item, action, time or context shown on this row."
+    },
+    "needsYou.needsYou.sendingItAgain": {
+      "text": "Sending it again",
+      "context": "Message status in Needs you: Sending it again."
+    },
+    "needsYou.needsYou.cancelledItWonTBeSent": {
+      "text": "Cancelled; it won't be sent",
+      "context": "Message status in Needs you: Cancelled; it won't be sent."
+    },
+    "needsYou.needsYou.justNow": {
+      "text": "just now",
+      "context": "Message status in Needs you: just now."
+    },
+    "needsYou.needsYou.hasNoRecordedAnswer": {
+      "text": "{{subject}} has no recorded answer",
+      "context": "Text in the needsYou surface. {{subject}}: the related item, action, time or context shown on this row."
+    },
+    "needsYou.needsYou.asked2": {
+      "text": "Asked {{subject}}",
+      "context": "Text in the needsYou surface. {{subject}}: the related item, action, time or context shown on this row."
+    },
+    "needsYou.yourQuestions.showLessOfTheAnswer": {
+      "text": "Show less of the answer",
+      "context": "Label or status in the Your questions list and answer cards."
+    },
+    "needsYou.yourQuestions.readAllOfTheAnswer": {
+      "text": "Read all of the answer",
+      "context": "Label or status in the Your questions list and answer cards."
+    },
+    "needsYou.yourQuestions.showLess": {
+      "text": "Show less",
+      "context": "Control label or accessible name in the Your questions cards and history. Collapses the answer to its preview."
+    },
+    "needsYou.yourQuestions.readAll": {
+      "text": "Read all",
+      "context": "Control label or accessible name in the Your questions cards and history. Expands the complete answer."
+    },
+    "needsYou.yourQuestions.theAgentEndedItsTurnWithoutAnswering": {
+      "text": "The agent ended its turn without answering here. Its answer is in its chat.",
+      "context": "Visible text in the Your questions list and answer cards."
+    },
+    "needsYou.yourQuestions.theQuestionDidnTReachTheAgent": {
+      "text": "The question didn't reach the agent.",
+      "context": "Label or status in the Your questions list and answer cards."
+    },
+    "needsYou.yourQuestions.moreActions": {
+      "text": "More actions",
+      "context": "Control label or accessible name in the Your questions cards and history. Reveals additional actions for this answer."
+    },
+    "needsYou.yourQuestions.copy": {
+      "text": "Copy",
+      "context": "title in the Your questions list and answer cards."
+    },
+    "needsYou.yourQuestions.copyTheQuestionAndItsAnswer": {
+      "text": "Copy the question and its answer",
+      "context": "accessibilityLabel in the Your questions list and answer cards."
+    },
+    "needsYou.yourQuestions.openInChat": {
+      "text": "Open in chat{{detail}}",
+      "context": "Label or status in the Your questions list and answer cards. {{detail}}: the related item, action, time or context shown on this row."
+    },
+    "needsYou.yourQuestions.askAgain": {
+      "text": "Ask again",
+      "context": "title in the Your questions list and answer cards."
+    },
+    "needsYou.yourQuestions.reply": {
+      "text": "Reply{{detail}}",
+      "context": "Label or status in the Your questions list and answer cards. {{detail}}: the related item, action, time or context shown on this row."
+    },
+    "needsYou.yourQuestions.asksAFollowUpQuestionInThe": {
+      "text": "Asks a follow-up question in the same thread",
+      "context": "accessibilityHint in the Your questions list and answer cards."
+    },
+    "needsYou.yourQuestions.task": {
+      "text": "Task",
+      "context": "Control label or accessible name in the Your questions cards and history. Creates a task for the answering agent using this question and answer as context."
+    },
+    "needsYou.yourQuestions.makeATask": {
+      "text": "Make a task",
+      "context": "Control label or accessible name in the Your questions cards and history. Creates a task for the answering agent using this question and answer as context."
+    },
+    "needsYou.yourQuestions.makeATask2": {
+      "text": "Make a task{{detail}}",
+      "context": "Label or status in the Your questions list and answer cards. {{detail}}: the related item, action, time or context shown on this row."
+    },
+    "needsYou.yourQuestions.addsATaskForTheAgentThat": {
+      "text": "Adds a task for the agent that answered, with this question and answer as its note",
+      "context": "accessibilityHint in the Your questions list and answer cards."
+    },
+    "needsYou.yourQuestions.openChat": {
+      "text": "Open chat{{detail}}",
+      "context": "Control label or accessible name in the Your questions cards and history. Opens the agent conversation. {{detail}}: the related item, action, time or context shown on this row."
+    },
+    "needsYou.yourQuestions.fewerActions": {
+      "text": "Fewer actions",
+      "context": "Control label or accessible name in the Your questions cards and history. Hides the additional answer actions."
+    },
+    "needsYou.yourQuestions.takenFromItsChatTheAgentEnded": {
+      "text": "Taken from its chat: the agent ended its turn without answering here.",
+      "context": "Visible text in the Your questions list and answer cards."
+    },
+    "needsYou.yourQuestions.yourReply": {
+      "text": "Your reply",
+      "context": "label in the Your questions list and answer cards."
+    },
+    "needsYou.yourQuestions.askAFollowUp": {
+      "text": "Ask a follow-up…",
+      "context": "placeholder in the Your questions list and answer cards."
+    },
+    "needsYou.yourQuestions.cancel": {
+      "text": "Cancel",
+      "context": "Cancel button in the question reply form. Closes the form without sending a follow-up question."
+    },
+    "needsYou.yourQuestions.sendReply": {
+      "text": "Send reply",
+      "context": "Control label or accessible name in the Your questions cards and history. Sends the follow-up question in the same thread."
+    },
+    "needsYou.yourQuestions.asking": {
+      "text": "Asking",
+      "context": "label in the Your questions list and answer cards."
+    },
+    "needsYou.yourQuestions.keep": {
+      "text": "Keep",
+      "context": "Control label or accessible name in the Your questions cards and history. Cancels removal and leaves the item visible."
+    },
+    "needsYou.yourQuestions.it": {
+      "text": "{{word}} it",
+      "context": "Confirmation button for withdrawing an unanswered question or removing a question imported from chat. word is Remove or Withdraw."
+    },
+    "needsYou.yourQuestions.it2": {
+      "text": "{{word}} it: {{context}}",
+      "context": "Accessible name of the question removal confirmation button. word is Remove or Withdraw and context is the beginning of the question."
+    },
+    "needsYou.yourQuestions.takesItOffYourQuestionsTheAgent": {
+      "text": "Takes it off Your questions; the agent keeps answering in its chat",
+      "context": "Label or status in the Your questions list and answer cards."
+    },
+    "needsYou.yourQuestions.takesTheQuestionBackAMessageStill": {
+      "text": "Takes the question back; a message still queued isn't sent",
+      "context": "Label or status in the Your questions list and answer cards."
+    },
+    "needsYou.yourQuestions.askTheMainAgent": {
+      "text": "Ask the main agent",
+      "context": "Control label or accessible name in the Your questions cards and history. Opens or submits a question to the workspace main agent."
+    },
+    "needsYou.yourQuestions.opensAFieldForAQuestionTo": {
+      "text": "Opens a field for a question to the workspace's main agent",
+      "context": "accessibilityHint in the Your questions list and answer cards."
+    },
+    "needsYou.yourQuestions.askTheMainAgent2": {
+      "text": "Ask the main agent…",
+      "context": "placeholder in the Your questions list and answer cards."
+    },
+    "needsYou.yourQuestions.unread": {
+      "text": "Unread",
+      "context": "Visible text in the Your questions list and answer cards."
+    },
+    "needsYou.yourQuestions.searchQuestionsAndAnswers": {
+      "text": "Search questions and answers",
+      "context": "placeholder in the Your questions list and answer cards."
+    },
+    "needsYou.yourQuestions.clearTheSearch": {
+      "text": "Clear the search",
+      "context": "label in the Your questions list and answer cards."
+    },
+    "needsYou.yourQuestions.show": {
+      "text": "Show",
+      "context": "Accessible name of the history filter group in Your questions; All, Open and Tasks select which saved questions are listed."
+    },
+    "needsYou.yourQuestions.noQuestionOrAnswerHasThoseWords": {
+      "text": "No question or answer has those words.",
+      "context": "Label or status in the Your questions list and answer cards."
+    },
+    "needsYou.yourQuestions.nothingOpenEveryQuestionHasItsAnswer": {
+      "text": "Nothing open: every question has its answer read.",
+      "context": "Label or status in the Your questions list and answer cards."
+    },
+    "needsYou.yourQuestions.noAnswerHasBecomeATaskYet": {
+      "text": "No answer has become a task yet.",
+      "context": "Label or status in the Your questions list and answer cards."
+    },
+    "needsYou.yourQuestions.noQuestionsYetAskOneAbove": {
+      "text": "No questions yet. Ask one above.",
+      "context": "Label or status in the Your questions list and answer cards."
+    },
+    "needsYou.yourQuestions.yourQuestions": {
+      "text": "Your questions",
+      "context": "title in the Your questions list and answer cards."
+    },
+    "needsYou.yourQuestions.aboutYourQuestions": {
+      "text": "About Your questions",
+      "context": "label in the Your questions list and answer cards."
+    },
+    "needsYou.yourQuestions.asking2": {
+      "text": "{{length}} asking",
+      "context": "Label or status in the Your questions list and answer cards.asking.length. {{length}}: number of matching items."
+    },
+    "needsYou.yourQuestions.yourQuestions2": {
+      "text": "Your questions, {{counts}}",
+      "context": "Label or status in the Your questions list and answer cards. {{counts}}: the related item, action, time or context shown on this row."
+    },
+    "needsYou.yourQuestions.searchEveryQuestionAndAnswerKept30": {
+      "text": "Search every question and answer, kept 30 days",
+      "context": "accessibilityHint in the Your questions list and answer cards."
+    },
+    "needsYou.yourQuestions.history": {
+      "text": "History · {{total}}",
+      "context": "Label or status in the Your questions list and answer cards. {{total}}: number of matching items."
+    },
+    "needsYou.yourQuestions.searchKept30Days": {
+      "text": "search, kept 30 days",
+      "context": "Visible text in the Your questions list and answer cards."
+    },
+    "needsYou.yourQuestions.theAnswerLandsHereQuestionsYouAskIn": {
+      "text": "The answer lands here. Questions you ask in a chat do too.",
+      "context": "Status or action in Your questions: The answer lands here. Questions you ask in a chat do too.."
+    },
+    "needsYou.yourQuestions.all": {
+      "text": "All",
+      "context": "Status or action in Your questions: All. Filter in Your questions history; selects which questions are listed."
+    },
+    "needsYou.yourQuestions.open": {
+      "text": "Open",
+      "context": "Status or action in Your questions: Open. Filter in Your questions history; selects which questions are listed."
+    },
+    "needsYou.yourQuestions.tasks": {
+      "text": "Tasks",
+      "context": "Status or action in Your questions: Tasks. Filter in Your questions history; selects which questions are listed."
+    },
+    "needsYou.yourQuestions.followUpIsnTConnectedYet": {
+      "text": "Follow-up isn't connected yet.",
+      "context": "Status or action in Your questions: Follow-up isn't connected yet.."
+    },
+    "needsYou.yourQuestions.couldnTAsk": {
+      "text": "Couldn't ask",
+      "context": "Status or action in Your questions: Couldn't ask."
+    },
+    "needsYou.yourQuestions.answered": {
+      "text": "Answered",
+      "context": "Status or action in Your questions: Answered."
+    },
+    "needsYou.yourQuestions.inChat": {
+      "text": "in chat",
+      "context": "Status or action in Your questions: in chat."
+    },
+    "needsYou.yourQuestions.answeredFromItsChat": {
+      "text": "Answered · from its chat",
+      "context": "Status or action in Your questions: Answered · from its chat."
+    },
+    "needsYou.yourQuestions.answeredInItsChat": {
+      "text": "Answered in its chat",
+      "context": "Status or action in Your questions: Answered in its chat."
+    },
+    "needsYou.yourQuestions.copiedTheQuestionAndItsAnswer": {
+      "text": "Copied the question and its answer",
+      "context": "Status or action in Your questions: Copied the question and its answer."
+    },
+    "needsYou.yourQuestions.replySentItShowsHereWhileTheAgent": {
+      "text": "Reply sent · it shows here while the agent answers",
+      "context": "Status or action in Your questions: Reply sent · it shows here while the agent answers."
+    },
+    "needsYou.yourQuestions.madeATaskForTheAgentThatAnswered": {
+      "text": "Made a task for the agent that answered",
+      "context": "Status or action in Your questions: Made a task for the agent that answered."
+    },
+    "needsYou.yourQuestions.removedInHistory": {
+      "text": "Removed · in History",
+      "context": "Status or action in Your questions: Removed · in History."
+    },
+    "needsYou.yourQuestions.withdrawnInHistory": {
+      "text": "Withdrawn · in History",
+      "context": "Status or action in Your questions: Withdrawn · in History."
+    },
+    "needsYou.yourQuestions.remove": {
+      "text": "Remove",
+      "context": "Control label or accessible name in the Your questions cards and history. Removes the item from this list without sending the agent a message."
+    },
+    "needsYou.yourQuestions.withdraw": {
+      "text": "Withdraw",
+      "context": "Status or action in Your questions: Withdraw."
+    },
+    "needsYou.yourQuestions.answeredInItsChat2": {
+      "text": "Answered in its chat · {{subject}}",
+      "context": "Text in the yourQuestions surface. {{subject}}: the related item, action, time or context shown on this row."
+    },
+    "needsYou.yourQuestions.qA": {
+      "text": "Q: {{subject}}\nA: {{detail}}",
+      "context": "Text in the yourQuestions surface. Copied question and answer on the clipboard, after choosing Copy in the answer card. {{subject}}: the related item, action, time or context shown on this row. {{detail}}: the related item, action, time or context shown on this row."
+    },
+    "needsYou.yourQuestions.mainAgent": {
+      "text": "main agent",
+      "context": "Agent attribution in the answer status line: the workspace main agent supplied this answer."
+    },
+    "needsYou.yourQuestions.anotherAgent": {
+      "text": "another agent",
+      "context": "Agent attribution in the answer status line: an agent other than the workspace main agent supplied this answer."
+    },
+    "needsYou.yourQuestions.answer_one": {
+      "text": "{{count}} answer",
+      "context": "Unread answer count beside the Your questions heading. {{count}}: number of matching items."
+    },
+    "needsYou.yourQuestions.answer_other": {
+      "text": "{{count}} answers",
+      "context": "Unread answer count beside the Your questions heading. {{count}}: number of matching items."
+    },
+    "needsYou.yourQuestions.historyQuestion_one": {
+      "text": "History, {{count}} question",
+      "context": "Screen-reader name of History button in Your questions; opens all saved questions and answers. {{count}}: number of matching items."
+    },
+    "needsYou.yourQuestions.historyQuestion_other": {
+      "text": "History, {{count}} questions",
+      "context": "Screen-reader name of History button in Your questions; opens all saved questions and answers. {{count}}: number of matching items."
+    },
+    "needsYou.rowActions.bringBackNow": {
+      "text": "Bring back now",
+      "context": "label in the workspace row menu action feedback."
+    },
+    "needsYou.rowActions.backInNeedsYou": {
+      "text": "Back in Needs you",
+      "context": "success in the workspace row menu action feedback."
+    },
+    "needsYou.rowActions.answer": {
+      "text": "Answer",
+      "context": "Control label or accessible name in the row menu action toast. Opens the question card so the developer can answer."
+    },
+    "needsYou.rowActions.sendRepairs": {
+      "text": "Send repairs",
+      "context": "label in the workspace row menu action feedback."
+    },
+    "needsYou.rowActions.sentToTheMainAgent": {
+      "text": "Sent to the main agent",
+      "context": "Label or status in the workspace row menu action feedback."
+    },
+    "needsYou.rowActions.queuedItGoesOutWhenTheAgent": {
+      "text": "Queued. It goes out when the agent is free.",
+      "context": "Label or status in the workspace row menu action feedback."
+    },
+    "needsYou.rowActions.deliveryWasnTConfirmedCheckTheAgent": {
+      "text": "Delivery wasn't confirmed. Check the agent before retrying.",
+      "context": "Label or status in the workspace row menu action feedback."
+    },
+    "needsYou.rowActions.retryMessage": {
+      "text": "Retry message",
+      "context": "label in the workspace row menu action feedback."
+    },
+    "needsYou.rowActions.resumeFollowUp": {
+      "text": "Resume follow-up",
+      "context": "label in the workspace row menu action feedback."
+    },
+    "needsYou.rowActions.followUpResumed": {
+      "text": "Follow-up resumed",
+      "context": "success in the workspace row menu action feedback."
+    },
+    "needsYou.rowActions.open": {
+      "text": "Open",
+      "context": "label in the workspace row menu action feedback (runPrAction)."
+    },
+    "needsYou.rowActions.followUpSettings": {
+      "text": "Follow-up settings",
+      "context": "label in the workspace row menu action feedback."
+    },
+    "needsYou.rowActions.askTheAssistant": {
+      "text": "Ask the Assistant",
+      "context": "label in the workspace row menu action feedback."
+    },
+    "needsYou.rowActions.markImportant": {
+      "text": "Mark important",
+      "context": "label in the workspace row menu action feedback."
+    },
+    "needsYou.rowActions.isImportant": {
+      "text": "{{title}} is important",
+      "context": "success in the workspace row menu action feedback.title. {{title}}: workspace, question or item title."
+    },
+    "needsYou.rowActions.couldnTMarkImportant": {
+      "text": "Couldn't mark {{title}} important",
+      "context": "failure in the workspace row menu action feedback.title. {{title}}: workspace, question or item title."
+    },
+    "needsYou.rowActions.notImportant": {
+      "text": "Not important",
+      "context": "label in the workspace row menu action feedback."
+    },
+    "needsYou.rowActions.isNoLongerImportant": {
+      "text": "{{title}} is no longer important",
+      "context": "success in the workspace row menu action feedback.title. {{title}}: workspace, question or item title."
+    },
+    "needsYou.rowActions.couldnTChange": {
+      "text": "Couldn't change {{title}}",
+      "context": "failure in the workspace row menu action feedback.title. {{title}}: workspace, question or item title."
+    },
+    "needsYou.rowActions.pinToTop": {
+      "text": "Pin to top",
+      "context": "Control label or accessible name in the row menu action toast. Pins the workspace above other rows."
+    },
+    "needsYou.rowActions.pinned": {
+      "text": "Pinned {{title}}",
+      "context": "success in the workspace row menu action feedback.title. {{title}}: workspace, question or item title."
+    },
+    "needsYou.rowActions.couldnTPin": {
+      "text": "Couldn't pin {{title}}",
+      "context": "failure in the workspace row menu action feedback.title. {{title}}: workspace, question or item title."
+    },
+    "needsYou.rowActions.showOnly": {
+      "text": "Show only",
+      "context": "label in the workspace row menu action feedback."
+    },
+    "needsYou.rowActions.unpin": {
+      "text": "Unpin",
+      "context": "Control label or accessible name in the row menu action toast. Removes the workspace pin."
+    },
+    "needsYou.rowActions.unpinned": {
+      "text": "Unpinned {{title}}",
+      "context": "success in the workspace row menu action feedback.title. {{title}}: workspace, question or item title."
+    },
+    "needsYou.rowActions.couldnTUnpin": {
+      "text": "Couldn't unpin {{title}}",
+      "context": "failure in the workspace row menu action feedback.title. {{title}}: workspace, question or item title."
+    },
+    "needsYou.rowActions.copyWorkspaceName": {
+      "text": "Copy workspace name",
+      "context": "Control label or accessible name in the row menu action toast. Copies the workspace name to the clipboard."
+    },
+    "needsYou.rowActions.workspaceNameCopied": {
+      "text": "Workspace name copied",
+      "context": "success in the workspace row menu action feedback."
+    },
+    "needsYou.rowActions.couldnTCopyHere": {
+      "text": "Couldn't copy here",
+      "context": "failure in the workspace row menu action feedback."
+    },
+    "needsYou.rowActions.copyWorkspaceID": {
+      "text": "Copy workspace ID",
+      "context": "Control label or accessible name in the row menu action toast. Copies the workspace identifier to the clipboard."
+    },
+    "needsYou.rowActions.workspaceIDCopied": {
+      "text": "Workspace ID copied",
+      "context": "success in the workspace row menu action feedback."
+    },
+    "needsYou.rowActions.copyBranch": {
+      "text": "Copy branch",
+      "context": "Control label or accessible name in the row menu action toast. Copies the branch name to the clipboard."
+    },
+    "needsYou.rowActions.branchNameCopied": {
+      "text": "Branch name copied",
+      "context": "success in the workspace row menu action feedback."
+    },
+    "needsYou.rowActions.rewriteSummary": {
+      "text": "Rewrite summary",
+      "context": "Control label or accessible name in the row menu action toast. Requests a new AI summary for the workspace."
+    },
+    "needsYou.rowActions.summaryRewritten": {
+      "text": "Summary rewritten",
+      "context": "success in the workspace row menu action feedback."
+    },
+    "needsYou.rowActions.reportAnIssue": {
+      "text": "Report an issue",
+      "context": "Control label or accessible name in the row menu action toast. Opens the issue report sheet for this workspace."
+    },
+    "needsYou.rowActions.renameTitleWithAI": {
+      "text": "Rename title with AI",
+      "context": "Control label or accessible name in the row menu action toast. Opens the AI title rename dialog."
+    },
+    "needsYou.rowActions.makeMainAgent": {
+      "text": "Make main agent",
+      "context": "label in the workspace row menu action feedback."
+    },
+    "needsYou.rowActions.isNowTheMainAgent": {
+      "text": "{{detail}} is now the main agent",
+      "context": "success in the workspace row menu action feedback.agent     That agent. {{detail}}: the related item, action, time or context shown on this row."
+    },
+    "needsYou.rowActions.stopFollowing": {
+      "text": "Stop following",
+      "context": "label in the workspace row menu action feedback."
+    },
+    "needsYou.rowActions.stoppedFollowing": {
+      "text": "Stopped following {{title}}",
+      "context": "success in the workspace row menu action feedback.title. {{title}}: workspace, question or item title."
+    },
+    "needsYou.rowActions.archive": {
+      "text": "Archive",
+      "context": "label in the workspace row menu action feedback."
+    },
+    "needsYou.rowActions.couldnTArchive": {
+      "text": "Couldn't archive {{title}}",
+      "context": "failure in the workspace row menu action feedback.title. {{title}}: workspace, question or item title."
+    },
+    "needsYou.rowActions.openLarge": {
+      "text": "Open large",
+      "context": "label in the workspace row menu action feedback (runCardAction)."
+    },
+    "needsYou.rowActions.letItFoldWhenOld": {
+      "text": "Let it fold when old",
+      "context": "Label or status in the workspace row menu action feedback (runCardAction)."
+    },
+    "needsYou.rowActions.keep": {
+      "text": "Keep",
+      "context": "Control label or accessible name in the row menu action toast. Cancels removal and leaves the item visible."
+    },
+    "needsYou.rowActions.couldnTLetItFold": {
+      "text": "Couldn't let it fold",
+      "context": "Label or status in the workspace row menu action feedback (runCardAction)."
+    },
+    "needsYou.rowActions.couldnTKeepIt": {
+      "text": "Couldn't keep it",
+      "context": "Label or status in the workspace row menu action feedback (runCardAction)."
+    },
+    "needsYou.rowActions.undo": {
+      "text": "Undo",
+      "context": "Control label or accessible name in the row menu action toast. Reverses the previous action."
+    },
+    "needsYou.rowActions.couldnTBringBack": {
+      "text": "Couldn't bring back {{title}}",
+      "context": "failure in the workspace row menu action feedback (runCardAction).title. {{title}}: workspace, question or item title."
+    },
+    "needsYou.rowActions.remove": {
+      "text": "Remove",
+      "context": "Control label or accessible name in the row menu action toast. Removes the item from this list without sending the agent a message."
+    },
+    "needsYou.rowActions.couldnTRemove": {
+      "text": "Couldn't remove {{title}}",
+      "context": "failure in the workspace row menu action feedback (runCardAction).title. {{title}}: workspace, question or item title."
+    },
+    "needsYou.rowActions.removed": {
+      "text": "Removed {{title}}",
+      "context": "Label or status in the workspace row menu action feedback (runCardAction).title. {{title}}: workspace, question or item title."
+    },
+    "needsYou.rowActions.details": {
+      "text": "Details",
+      "context": "label in the workspace row menu action feedback (runResourceAction)."
+    },
+    "needsYou.rowActions.copyLink": {
+      "text": "Copy link",
+      "context": "Control label or accessible name in the row menu action toast. Copies the link to the clipboard."
+    },
+    "needsYou.rowActions.linkCopied": {
+      "text": "Link copied",
+      "context": "success in the workspace row menu action feedback (runPrAction)."
+    },
+    "needsYou.rowActions.couldnTCopyTheLink": {
+      "text": "Couldn't copy the link",
+      "context": "failure in the workspace row menu action feedback (runPrAction)."
+    },
+    "needsYou.rowActions.pin": {
+      "text": "Pin",
+      "context": "label in the workspace row menu action feedback (runResourceAction)."
+    },
+    "needsYou.rowActions.sendToAnAgent": {
+      "text": "Send to an agent",
+      "context": "label in the workspace row menu action feedback (runPrAction)."
+    },
+    "needsYou.rowActions.openWorkspace": {
+      "text": "Open workspace",
+      "context": "label in the workspace row menu action feedback (runPrAction)."
+    },
+    "needsYou.rowActions.turnOffAutoMerge": {
+      "text": "Turn off auto-merge",
+      "context": "Label or status in the workspace row menu action feedback (runPrAction)."
+    },
+    "needsYou.rowActions.autoMerge": {
+      "text": "Auto-merge",
+      "context": "Label or status in the workspace row menu action feedback (runPrAction)."
+    },
+    "needsYou.rowActions.markAsDraft": {
+      "text": "Mark as draft",
+      "context": "label in the workspace row menu action feedback (runPrAction)."
+    },
+    "needsYou.rowActions.pickReviewers": {
+      "text": "Pick reviewers",
+      "context": "label in the workspace row menu action feedback (runPrAction)."
+    },
+    "needsYou.rowActions.sort": {
+      "text": "Sort",
+      "context": "label in the workspace row menu action feedback (runSectionAction)."
+    },
+    "needsYou.rowActions.startOpen": {
+      "text": "Start open",
+      "context": "Label or status in the workspace row menu action feedback (runSectionAction)."
+    },
+    "needsYou.rowActions.startFolded": {
+      "text": "Start folded",
+      "context": "Label or status in the workspace row menu action feedback (runSectionAction)."
+    },
+    "needsYou.rowActions.hide": {
+      "text": "Hide",
+      "context": "label in the workspace row menu action feedback (runSectionAction)."
+    },
+    "needsYou.rowActions.rename": {
+      "text": "Rename",
+      "context": "label in the workspace row menu action feedback (runSectionAction)."
+    },
+    "needsYou.rowActions.editFilter": {
+      "text": "Edit filter",
+      "context": "label in the workspace row menu action feedback (runSectionAction)."
+    },
+    "needsYou.rowActions.moveUp": {
+      "text": "Move up",
+      "context": "Label or status in the workspace row menu action feedback (runSectionAction)."
+    },
+    "needsYou.rowActions.moveDown": {
+      "text": "Move down",
+      "context": "Label or status in the workspace row menu action feedback (runSectionAction)."
+    },
+    "needsYou.rowActions.delete": {
+      "text": "Delete",
+      "context": "label in the workspace row menu action feedback (runSectionAction)."
+    },
+    "needsYou.rowActions.thisPaseoCanTPinWorkspaces": {
+      "text": "This Paseo can't pin workspaces.",
+      "context": "Feedback after a row menu action: This Paseo can't pin workspaces.."
+    },
+    "needsYou.rowActions.theRepairsCouldnTBeSent": {
+      "text": "The repairs couldn't be sent.",
+      "context": "Feedback after a row menu action: The repairs couldn't be sent.."
+    },
+    "needsYou.rowActions.askedTheMainAgentToFinish": {
+      "text": "Asked the main agent to finish",
+      "context": "Feedback after a row menu action: Asked the main agent to finish."
+    },
+    "needsYou.rowActions.queuedToSendAgain": {
+      "text": "Queued to send again",
+      "context": "Feedback after a row menu action: Queued to send again."
+    },
+    "needsYou.rowActions.thatAgent": {
+      "text": "That agent",
+      "context": "Feedback after a row menu action: That agent."
+    },
+    "needsYou.rowActions.thisPaseoCanTArchiveFromAPlugin": {
+      "text": "This Paseo can't archive from a plugin.",
+      "context": "Feedback after a row menu action: This Paseo can't archive from a plugin.."
+    },
+    "needsYou.rowActions.about": {
+      "text": "About {{subject}}: ",
+      "context": "Text in the rowActions surface. {{subject}}: the related item, action, time or context shown on this row."
+    },
+    "needsYou.rowActions.staysItsArchiveWasUndone": {
+      "text": "{{subject}} stays: its archive was undone",
+      "context": "Text in the rowActions surface. {{subject}}: the related item, action, time or context shown on this row."
+    },
+    "needsYou.rowActions.archivedItSUnderArchivedInSearch": {
+      "text": "Archived {{subject}}. It's under Archived in search.",
+      "context": "Text in the rowActions surface. Reports the result of archiving the workspace. {{subject}}: the related item, action, time or context shown on this row."
+    },
+    "needsYou.rowActions.archive2": {
+      "text": "archive:{{subject}}",
+      "context": "Text in the rowActions surface. {{subject}}: the related item, action, time or context shown on this row."
+    },
+    "needsYou.rowChips.send": {
+      "text": "Send",
+      "context": "label in the Needs you row quick action chips."
+    },
+    "needsYou.rowChips.notSent": {
+      "text": "{{what}} not sent",
+      "context": "failure in the Needs you row quick action chips. {{what}}: description of the message being sent."
+    },
+    "needsYou.rowChips.answer": {
+      "text": "Answer",
+      "context": "Control label or accessible name in the Needs you row quick action chips. Opens the question card so the developer can answer."
+    },
+    "needsYou.rowChips.answerToNotSent": {
+      "text": "Answer to {{questionId}} not sent",
+      "context": "failure in the Needs you row quick action chips.questionId. {{questionId}}: question identifier."
+    },
+    "needsYou.rowChips.wasAlreadyAnsweredElsewhereNothingWasSent": {
+      "text": "{{questionId}} was already answered elsewhere. Nothing was sent.",
+      "context": "Label or status in the Needs you row quick action chips.questionId. {{questionId}}: question identifier."
+    },
+    "needsYou.rowChips.undoDonTSend": {
+      "text": "Undo: don't send {{what}}",
+      "context": "Label or status in the Needs you row quick action chips.what. {{what}}: description of the message being sent."
+    },
+    "needsYou.rowChips.undo": {
+      "text": "Undo",
+      "context": "Control label or accessible name in the Needs you row quick action chips. Reverses the previous action."
+    },
+    "needsYou.rowChips.retrySend": {
+      "text": "Retry: send {{what}}",
+      "context": "Label or status in the Needs you row quick action chips.what. {{what}}: description of the message being sent."
+    },
+    "needsYou.rowChips.retry": {
+      "text": "Retry",
+      "context": "Control label or accessible name in the Needs you row quick action chips. Queues the failed message or answer to send again."
+    },
+    "needsYou.rowChips.openAll": {
+      "text": "Open all {{detail}}",
+      "context": "Label or status in the Needs you row quick action chips.hidden   r.chips.filter x    x.kind      pick  .length   chip.hidden. {{detail}}: the related item, action, time or context shown on this row."
+    },
+    "needsYou.rowChips.open": {
+      "text": "Open",
+      "context": "Label or status in the Needs you row quick action chips."
+    },
+    "needsYou.rowChips.done": {
+      "text": "Done",
+      "context": "Quick-action status on a Needs you row: Done."
+    },
+    "needsYou.rowChips.answerWith": {
+      "text": "Answer {{q}} with {{letter}}, {{label}}{{value3}}",
+      "context": "Accessible name of a lettered answer chip beneath a Needs you row. Pressing sends that option as the answer. q is the question ID, letter and label name the option, value3 is the optional recommended suffix."
+    },
+    "needsYou.rowChips.readInFull": {
+      "text": "Read {{q}} in full{{context}}{{extra}}",
+      "context": "Accessible name of the Read chip beneath a Needs you row. Opens the complete question and all its options. q is the question ID, context is its title, extra describes options hidden from this row."
+    },
+    "needsYou.rowChips.markRead": {
+      "text": "Mark read",
+      "context": "Label or status in the Needs you row quick action chips (chipSpoken)."
+    },
+    "needsYou.rowChips.toTheMainAgent": {
+      "text": "{{label}} to the main agent",
+      "context": "Label or status in the Needs you row quick action chips (chipSpoken).label. {{label}}: item or action label."
+    },
+    "needsYou.rowChips.tellingTheAgentItSDone": {
+      "text": "Telling the agent it's done",
+      "context": "Quick-action status on a Needs you row: Telling the agent it's done."
+    },
+    "needsYou.rowChips.markingRead": {
+      "text": "Marking read",
+      "context": "Quick-action status on a Needs you row: Marking read."
+    },
+    "needsYou.rowChips.sending": {
+      "text": "Sending",
+      "context": "Quick-action status on a Needs you row: Sending."
+    },
+    "needsYou.rowChips.sent": {
+      "text": "Sent",
+      "context": "Quick-action status on a Needs you row: Sent."
+    },
+    "needsYou.rowChips.notSent2": {
+      "text": "Not sent",
+      "context": "Quick-action status on a Needs you row: Not sent."
+    },
+    "needsYou.rowChips.recommended": {
+      "text": ", recommended",
+      "context": "Screen-reader suffix on an answer chip recommended by the agent. Keep the leading comma and space."
+    },
+    "needsYou.rowChips.doneTellTheAgentItSDone": {
+      "text": "Done: tell the agent it's done",
+      "context": "Quick-action status on a Needs you row: Done: tell the agent it's done."
+    },
+    "needsYou.rowChips.open2": {
+      "text": "Open {{reference}}",
+      "context": "Quick action on a review row. Opens the pull request named by reference. {{reference}}: pull request reference."
+    },
+    "needsYou.rowChips.doneAnswerWith": {
+      "text": "Done: answer {{question}} with {{answer}}",
+      "context": "Accessible name of Done chip on an action question; sends the Done answer. {{question}}: the related item, action, time or context shown on this row. {{answer}}: the related item, action, time or context shown on this row."
+    },
+    "needsYou.rowChips.sendingToTheMainAgent": {
+      "text": "Sending {{subject}} to the main agent",
+      "context": "Status while a row Send action waits through its undo window. subject describes the message that will go to the main agent."
+    },
+    "needsYou.rowChips.answeringWith": {
+      "text": "Answering {{subject}} with {{detail}}",
+      "context": "Status while a row answer waits through its undo window. subject is the question ID and detail is the selected option letter and label."
+    },
+    "needsYou.rowChips.moreOptions_one": {
+      "text": ". {{count}} more option there",
+      "context": "Screen-reader suffix on Read chip: opening the question reveals this many options hidden from the row. {{count}}: number of matching items."
+    },
+    "needsYou.rowChips.moreOptions_other": {
+      "text": ". {{count}} more options there",
+      "context": "Screen-reader suffix on Read chip: opening the question reveals this many options hidden from the row. {{count}}: number of matching items."
+    },
+    "needsYou.rowMenu.actionsFor": {
+      "text": "Actions for {{title}}",
+      "context": "Accessible name of the workspace row actions popover or phone sheet. title is the workspace name."
+    },
+    "needsYou.rowMenu.current": {
+      "text": ", current",
+      "context": "Screen-reader suffix on the selected Later choice in the row menu. Keep the leading comma and space."
+    },
+    "needsYou.rowMenu.cancel": {
+      "text": "Cancel",
+      "context": "Cancel button in the row menu confirmation step. Closes the confirmation without archiving, transferring the main agent or stopping follow-up."
+    },
+    "needsYou.rowMenu.paseoDeletesItsWorktreeFolder": {
+      "text": "Paseo deletes its worktree folder.",
+      "context": "Consequence in the workspace Archive confirmation, shown before the developer confirms. Paseo deletes its worktree folder."
+    },
+    "needsYou.rowMenu.paseoDeletesItsWorktreeFolderTheBranch": {
+      "text": "Paseo deletes its worktree folder. The branch and its commits stay.",
+      "context": "Consequence in the workspace Archive confirmation, shown before the developer confirms. Paseo deletes its worktree folder. The branch and its commits stay."
+    },
+    "needsYou.rowMenu.paseoDeletesItsWorktreeFolderWithAny": {
+      "text": "Paseo deletes its worktree folder, with any uncommitted changes in it. The branch and its commits stay.",
+      "context": "Consequence in the workspace Archive confirmation, shown before the developer confirms. Paseo deletes its worktree folder, with any uncommitted changes in it. The branch and its commits stay."
+    },
+    "needsYou.rowMenu.itsFolderStaysAndPaseoCanRestore": {
+      "text": "Its folder stays, and Paseo can restore it later.",
+      "context": "Consequence in the workspace Archive confirmation, shown before the developer confirms. Its folder stays, and Paseo can restore it later."
+    },
+    "needsYou.rowMenu.archiveWorkspace": {
+      "text": "Archive workspace…",
+      "context": "Workspace row menu action. Opens a confirmation describing what archiving will stop or delete."
+    },
+    "needsYou.rowMenu.bringBackNow": {
+      "text": "Bring back now",
+      "context": "label in the workspace row actions menu and confirmation dialog."
+    },
+    "needsYou.rowMenu.notImportant": {
+      "text": "Not important",
+      "context": "label in the workspace row actions menu and confirmation dialog."
+    },
+    "needsYou.rowMenu.markImportant": {
+      "text": "Mark important",
+      "context": "label in the workspace row actions menu and confirmation dialog."
+    },
+    "needsYou.rowMenu.answer": {
+      "text": "Answer {{questionId}}",
+      "context": "Control label or accessible name in the workspace row menu. Opens the question card so the developer can answer. {{questionId}}: question identifier."
+    },
+    "needsYou.rowMenu.resumeFollowUp": {
+      "text": "Resume follow-up",
+      "context": "label in the workspace row actions menu and confirmation dialog."
+    },
+    "needsYou.rowMenu.send": {
+      "text": "Send {{what}}",
+      "context": "label in the workspace row actions menu and confirmation dialog.what. {{what}}: description of the message being sent."
+    },
+    "needsYou.rowMenu.askToFinish": {
+      "text": "Ask to finish",
+      "context": "Control label or accessible name in the workspace row menu. Sends a completion check to the workspace main agent."
+    },
+    "needsYou.rowMenu.retry": {
+      "text": "Retry",
+      "context": "Control label or accessible name in the workspace row menu. Queues the failed message or answer to send again."
+    },
+    "needsYou.rowMenu.askToFinishAgain": {
+      "text": "Ask to finish again",
+      "context": "label in the workspace row actions menu and confirmation dialog."
+    },
+    "needsYou.rowMenu.openChat": {
+      "text": "Open chat",
+      "context": "Control label or accessible name in the workspace row menu. Opens the agent conversation."
+    },
+    "needsYou.rowMenu.openWorkspace": {
+      "text": "Open workspace",
+      "context": "Workspace row menu action. Opens the workspace in Paseo."
+    },
+    "needsYou.rowMenu.askTheAssistant": {
+      "text": "Ask the Assistant",
+      "context": "Workspace row menu action. Opens the Assistant question field with this workspace as context."
+    },
+    "needsYou.rowMenu.unpin": {
+      "text": "Unpin",
+      "context": "Control label or accessible name in the workspace row menu. Removes the workspace pin."
+    },
+    "needsYou.rowMenu.pinToTop": {
+      "text": "Pin to top",
+      "context": "Control label or accessible name in the workspace row menu. Pins the workspace above other rows."
+    },
+    "needsYou.rowMenu.showOnly": {
+      "text": "Show only {{project}}",
+      "context": "Workspace row menu action. Filters the list to workspaces in the named project."
+    },
+    "needsYou.rowMenu.followUpSettings": {
+      "text": "Follow-up settings",
+      "context": "Workspace row menu action. Opens Follow-up settings."
+    },
+    "needsYou.rowMenu.copyWorkspaceName": {
+      "text": "Copy workspace name",
+      "context": "Control label or accessible name in the workspace row menu. Copies the workspace name to the clipboard."
+    },
+    "needsYou.rowMenu.copyWorkspaceID": {
+      "text": "Copy workspace ID",
+      "context": "Control label or accessible name in the workspace row menu. Copies the workspace identifier to the clipboard."
+    },
+    "needsYou.rowMenu.copyBranchName": {
+      "text": "Copy branch name",
+      "context": "Workspace row menu action. Copies its branch name to the clipboard."
+    },
+    "needsYou.rowMenu.renameTitleWithAI": {
+      "text": "Rename title with AI…",
+      "context": "Control label or accessible name in the workspace row menu. Opens the AI title rename dialog."
+    },
+    "needsYou.rowMenu.rewriteSummary": {
+      "text": "Rewrite summary",
+      "context": "Control label or accessible name in the workspace row menu. Requests a new AI summary for the workspace."
+    },
+    "needsYou.rowMenu.makeTheMainAgent": {
+      "text": "Make {{agent}} the main agent…",
+      "context": "Workspace row menu action. Opens confirmation before transferring the goal, tasks, questions and Done to the named agent."
+    },
+    "needsYou.rowMenu.stopFollowing": {
+      "text": "Stop following…",
+      "context": "Workspace row menu action. Opens confirmation before Follow-up stops tracking this workspace; its history remains."
+    },
+    "needsYou.rowMenu.stopFollowingFollowUpKeepsItsHistory": {
+      "text": "Stop following {{title}}? Follow-up keeps its history, and you can follow it again in Settings → Following.",
+      "context": "confirm in the workspace row actions menu and confirmation dialog.title. {{title}}: workspace, question or item title."
+    },
+    "needsYou.rowMenu.reportAnIssue": {
+      "text": "Report an issue…",
+      "context": "Control label or accessible name in the workspace row menu. Opens the issue report sheet for this workspace."
+    },
+    "needsYou.rowMenu.anAgentIsWorkingInItNowArchiving": {
+      "text": "An agent is working in it now. Archiving stops it and the other agents, closes its terminals and takes it off your workspace list.",
+      "context": "Consequence in the workspace Archive confirmation, shown before the developer confirms. An agent is working in it now. Archiving stops it and the other agents, closes its terminals and takes it off your workspace list."
+    },
+    "needsYou.rowMenu.itsAgentsStopItsTerminalsCloseAndIt": {
+      "text": "Its agents stop, its terminals close and it leaves your workspace list.",
+      "context": "Consequence in the workspace Archive confirmation, shown before the developer confirms. Its agents stop, its terminals close and it leaves your workspace list."
+    },
+    "needsYou.rowMenu.paseoCanRestoreTheWorkspaceLaterWithoutThose": {
+      "text": "Paseo can restore the workspace later, without those changes.",
+      "context": "Consequence in the workspace Archive confirmation, shown before the developer confirms. Paseo can restore the workspace later, without those changes."
+    },
+    "needsYou.rowMenu.paseoCanRestoreItLater": {
+      "text": "Paseo can restore it later.",
+      "context": "Consequence in the workspace Archive confirmation, shown before the developer confirms. Paseo can restore it later."
+    },
+    "needsYou.rowMenu.archive": {
+      "text": "Archive {{title}}?",
+      "context": "Title of the workspace Archive confirmation. Confirms archiving the named workspace. {{title}}: workspace, question or item title."
+    },
+    "needsYou.rowMenu.uncommittedChangesAreLost": {
+      "text": "Uncommitted changes{{stat}} are lost.",
+      "context": "Consequence in the workspace Archive confirmation, shown before the developer confirms. Uncommitted changesthe displayed details are lost."
+    },
+    "needsYou.rowMenu.makeTheMainAgentOfItTakesOver": {
+      "text": "Make {{subject}} the main agent of {{detail}}? It takes over the goal, tasks, questions and Done.",
+      "context": "Text in the rowMenu surface. Confirmation before transferring the workspace goal, tasks and questions to this agent. {{subject}}: the related item, action, time or context shown on this row. {{detail}}: the related item, action, time or context shown on this row."
+    },
+    "needsYou.rowMenu.unpushedCommits_one": {
+      "text": "{{count}} unpushed commit stay on the local branch.",
+      "context": "Archive confirmation warning: unpushed commits remain on this local branch after archiving. {{count}}: number of matching items."
+    },
+    "needsYou.rowMenu.unpushedCommits_other": {
+      "text": "{{count}} unpushed commits stay on the local branch.",
+      "context": "Archive confirmation warning: unpushed commits remain on this local branch after archiving. {{count}}: number of matching items."
+    },
+    "needsYou.rowMenu.addedLines_one": {
+      "text": "{{count}} added line",
+      "context": "Added lines in the Archive confirmation warning about uncommitted changes that will be lost. {{count}}: number of matching items."
+    },
+    "needsYou.rowMenu.addedLines_other": {
+      "text": "{{count}} added lines",
+      "context": "Added lines in the Archive confirmation warning about uncommitted changes that will be lost. {{count}}: number of matching items."
+    },
+    "needsYou.rowMenu.deletedLines_one": {
+      "text": "{{count}} deleted line",
+      "context": "Deleted lines in the Archive confirmation warning about uncommitted changes that will be lost. {{count}}: number of matching items."
+    },
+    "needsYou.rowMenu.deletedLines_other": {
+      "text": "{{count}} deleted lines",
+      "context": "Deleted lines in the Archive confirmation warning about uncommitted changes that will be lost. {{count}}: number of matching items."
+    },
+    "needsYou.inbox.undo": {
+      "text": "Undo",
+      "context": "Control label or accessible name in the Needs you undo bar and commands. Reverses the previous action."
+    },
+    "needsYou.inbox.undo2": {
+      "text": "Undo: {{what}}, {{label}}",
+      "context": "Label or status in the Needs you undo bar and keyboard commands.label. {{what}}: description of the message being sent. {{label}}: item or action label."
+    },
+    "needsYou.inbox.followUpUndoLastReadOrLater": {
+      "text": "Follow-up: undo last Read or Later",
+      "context": "title in the Needs you undo bar and keyboard commands (contributeInboxCommands)."
+    },
+    "needsYou.inbox.followUpNextNeedsYou": {
+      "text": "Follow-up: Next needs-you",
+      "context": "title in the Needs you undo bar and keyboard commands (contributeInboxCommands)."
+    },
+    "needsYou.inbox.markThisAgentReadOkNextOpens": {
+      "text": "Mark this agent read. /ok next opens the next one",
+      "context": "description in the Needs you undo bar and keyboard commands (contributeInboxCommands)."
+    },
+    "needsYou.inbox.next": {
+      "text": "[next]",
+      "context": "argumentHint in the Needs you undo bar and keyboard commands (contributeInboxCommands)."
+    },
+    "needsYou.inbox.markedRead": {
+      "text": "Marked read",
+      "context": "Undo bar status: Marked read."
+    },
+    "needsYou.inbox.until": {
+      "text": "until {{subject}}",
+      "context": "Wake-time status in the Needs you Undo bar after choosing Later. subject is the formatted wake time."
+    },
+    "needsYou.inbox.later": {
+      "text": "Later {{subject}}",
+      "context": "Status in the Needs you Undo bar after deferring an item. subject is its wake-time status."
+    },
+    "needsYou.inbox.snoozed": {
+      "text": "snoozed",
+      "context": "Fallback wake-time status in the Needs you Undo bar when no wake time can be displayed."
+    },
+    "needsYou.dismiss.itNoLongerNeedsYouAndThe": {
+      "text": "it no longer needs you, and the agent isn't messaged",
+      "context": "Label or status in the Needs you Remove control and undo toast."
+    },
+    "needsYou.dismiss.removeOrKeepToCancel": {
+      "text": "Remove, or Keep to cancel",
+      "context": "Label or status in the Needs you Remove control and undo toast."
+    },
+    "needsYou.dismiss.itWasAlreadyGoneFromNeedsYou": {
+      "text": "It was already gone from Needs you. The list is up to date now.",
+      "context": "Label or status in the Needs you Remove control and undo toast."
+    },
+    "needsYou.dismiss.undoRemove": {
+      "text": "Undo remove {{name}}",
+      "context": "label in the Needs you Remove control and undo toast. {{name}}: removed item name."
+    },
+    "needsYou.dismiss.couldnTBringBack": {
+      "text": "Couldn't bring back {{name}}",
+      "context": "failure in the Needs you Remove control and undo toast. {{name}}: removed item name."
+    },
+    "needsYou.dismiss.remove": {
+      "text": "Remove",
+      "context": "Confirmation button after pressing an item’s Remove icon. Removes it from Needs you without sending an agent message."
+    },
+    "needsYou.dismiss.couldnTRemoveIt": {
+      "text": "Couldn't remove it",
+      "context": "failure in the Needs you Remove control and undo toast."
+    },
+    "needsYou.dismiss.undo": {
+      "text": "Undo",
+      "context": "Control label or accessible name in the Needs you removal control. Reverses the previous action."
+    },
+    "needsYou.dismiss.keep": {
+      "text": "Keep",
+      "context": "Quiet button after pressing an item’s Remove icon. Cancels removal and keeps the item in Needs you."
+    },
+    "needsYou.dismiss.isBackInNeedsYou": {
+      "text": "{{subject}}{{detail}} is back in Needs you",
+      "context": "Text in the dismiss surface. {{subject}}: the related item, action, time or context shown on this row. {{detail}}: the related item, action, time or context shown on this row."
+    },
+    "needsYou.dismiss.keep2": {
+      "text": "Keep {{subject}}",
+      "context": "Text in the dismiss surface. {{subject}}: the related item, action, time or context shown on this row."
+    },
+    "needsYou.dismiss.remove2": {
+      "text": "Remove: {{subject}}",
+      "context": "Text in the dismiss surface. {{subject}}: the related item, action, time or context shown on this row."
+    },
+    "needsYou.questionContext.showLessOfSNote": {
+      "text": "Show less of {{id}}'s note",
+      "context": "Label or status in the question context below the question.id. {{id}}: question identifier."
+    },
+    "needsYou.questionContext.showAllOfSNote": {
+      "text": "Show all of {{id}}'s note",
+      "context": "Label or status in the question context below the question.id. {{id}}: question identifier."
+    },
+    "needsYou.questionContext.less": {
+      "text": "Less",
+      "context": "Control label or accessible name in the context beneath a question card. Collapses the question context note to three lines."
+    },
+    "needsYou.questionContext.more": {
+      "text": "More",
+      "context": "Control label or accessible name in the context beneath a question card. Expands the full question context note."
+    },
+    "needsYou.questionContext.open": {
+      "text": "Open {{detail}}",
+      "context": "Label or status in the question context below the question.label    link.url. {{detail}}: the related item, action, time or context shown on this row."
+    },
+    "needsYou.questionContext.about": {
+      "text": "About {{detail}}{{context}}",
+      "context": "Context line beneath a question linking its pull request. detail is the PR reference and context is the optional PR title."
     },
     "prs.draftMark": {
       "text": "Draft",

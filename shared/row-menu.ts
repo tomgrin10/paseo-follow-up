@@ -116,40 +116,40 @@ export type ArchiveFacts = {
   running: boolean;
 };
 
-const lines = (n: number, word: string) => `${n} ${word} line${n === 1 ? "" : "s"}`;
+
 
 /**
  * The confirm line for Archive: what Paseo's archive really does to this workspace, in plain words. It names what
  * Paseo's own archive warns about (uncommitted changes, unpushed commits; `worktree-archive-warning.ts` upstream) and
  * an agent working right now.
  */
-export function archiveConfirm(title: string, f: ArchiveFacts): string {
-  return archiveConfirmLines(title, f).lines.join("\n");
+export function archiveConfirm(title: string, f: ArchiveFacts, t: Tr = english): string {
+  return archiveConfirmLines(title, f, t).lines.join("\n");
 }
 
 /** The confirm's lines (the question first, one consequence a line) and the one about losing work, if any. */
-export function archiveConfirmLines(title: string, f: ArchiveFacts): { lines: string[]; loss: string | null } {
-  const out = [`Archive ${title}?`];
-  out.push(f.running ? "An agent is working in it now. Archiving stops it and the other agents, closes its terminals and takes it off your workspace list."
-    : "Its agents stop, its terminals close and it leaves your workspace list.");
+export function archiveConfirmLines(title: string, f: ArchiveFacts, t: Tr = english): { lines: string[]; loss: string | null } {
+  const out = [t("needsYou.rowMenu.archive", { title: title })];
+  out.push(f.running ? t("needsYou.rowMenu.anAgentIsWorkingInItNowArchiving")
+    : t("needsYou.rowMenu.itsAgentsStopItsTerminalsCloseAndIt"));
   let loss: string | null = null;
   if (f.kind === "worktree" && f.ownedWorktree !== false) {
     const changed = !!f.diff && (f.diff.additions > 0 || f.diff.deletions > 0);
     const dirty = f.dirty === true || (f.dirty == null && changed);
-    const stat = changed ? [f.diff!.additions > 0 && lines(f.diff!.additions, "added"), f.diff!.deletions > 0 && lines(f.diff!.deletions, "deleted")].filter(Boolean).join(", ") : "";
+    const stat = changed ? [f.diff!.additions > 0 && t("needsYou.rowMenu.addedLines", { count: f.diff!.additions }), f.diff!.deletions > 0 && t("needsYou.rowMenu.deletedLines", { count: f.diff!.deletions })].filter(Boolean).join(", ") : "";
     // Paseo's list streams isDirty only once the row has read its git status; until then (null, no diff) nothing says
     // the worktree is clean, so the line names the loss as possible rather than promising it's safe.
-    if (dirty) { out.push("Paseo deletes its worktree folder."); loss = `Uncommitted changes${stat ? ` (${stat})` : ""} are lost.`; out.push(loss); }
-    else if (f.dirty === false) out.push("Paseo deletes its worktree folder. The branch and its commits stay.");
-    else out.push("Paseo deletes its worktree folder, with any uncommitted changes in it. The branch and its commits stay.");
-    if ((f.ahead ?? 0) > 0) out.push(`${f.ahead} unpushed commit${f.ahead === 1 ? "" : "s"} stay on the local branch.`);
-    out.push(dirty ? "Paseo can restore the workspace later, without those changes." : "Paseo can restore it later.");
-  } else out.push("Its folder stays, and Paseo can restore it later.");
+    if (dirty) { out.push(t("needsYou.rowMenu.paseoDeletesItsWorktreeFolder")); loss = t("needsYou.rowMenu.uncommittedChangesAreLost", { stat: stat ? ` (${stat})` : "" }); out.push(loss); }
+    else if (f.dirty === false) out.push(t("needsYou.rowMenu.paseoDeletesItsWorktreeFolderTheBranch"));
+    else out.push(t("needsYou.rowMenu.paseoDeletesItsWorktreeFolderWithAny"));
+    if ((f.ahead ?? 0) > 0) out.push(t("needsYou.rowMenu.unpushedCommits", { count: f.ahead ?? 0 }));
+    out.push(dirty ? t("needsYou.rowMenu.paseoCanRestoreTheWorkspaceLaterWithoutThose") : t("needsYou.rowMenu.paseoCanRestoreItLater"));
+  } else out.push(t("needsYou.rowMenu.itsFolderStaysAndPaseoCanRestore"));
   return { lines: out, loss };
 }
 
-function archiveConfirmItem(title: string, f: ArchiveFacts): Pick<RowMenuItem, "confirm" | "confirmLoss"> {
-  const { lines, loss } = archiveConfirmLines(title, f);
+function archiveConfirmItem(title: string, f: ArchiveFacts, t: Tr = english): Pick<RowMenuItem, "confirm" | "confirmLoss"> {
+  const { lines, loss } = archiveConfirmLines(title, f, t);
   return { confirm: lines.join("\n"), ...(loss ? { confirmLoss: loss } : {}) };
 }
 
@@ -214,31 +214,31 @@ export function rowMenu(input: RowMenuInput): RowMenuSection[] {
 
   // Archive, only on the developer's click and after the confirm (invariant 6). A row Follow-up calls ready to archive
   // (the "N to archive" cue) leads with it, first in triage; any other row has it last in tidy.
-  const archiveItem: RowMenuItem | null = s.workspaceId && archive ? { key: "archive", action: "archive", label: "Archive workspace…", icon: "Archive", ...archiveConfirmItem(s.title, archive) } : null;
+  const archiveItem: RowMenuItem | null = s.workspaceId && archive ? { key: "archive", action: "archive", label: t("needsYou.rowMenu.archiveWorkspace"), icon: "Archive", ...archiveConfirmItem(s.title, archive, t) } : null;
   const archiveFirst = !!s.readyToArchive && !!archiveItem;
 
   // 1. Triage, the moves made many times a day. Later first: it's the one Tom named.
   const triage: (RowMenuItem | null | false)[] = s.agentId && flagged ? [
     { key: "later", action: "later", label: t("moves.later"), icon: "AlarmClock", ...(snoozedUntil ? { hint: t("moves.laterUntil", { time: snoozedUntil }) } : {}),
       children: laterChoices(now, t).map(([id, label]) => ({ key: `later:${id}`, action: "later" as const, label, icon: "Clock", arg: id })) },
-    !!snoozedUntil && { key: "bring_back", action: "bring_back", label: "Bring back now", icon: "BellRing" },
+    !!snoozedUntil && { key: "bring_back", action: "bring_back", label: t("needsYou.rowMenu.bringBackNow"), icon: "BellRing" },
     { key: "sign_off", action: "sign_off", label: t("moves.signOff"), icon: "Check" },
   ] : !flagged && workspaceLater && w ? [
     // No agent flag, so nothing to sign off: the workspace's needs themselves are put off.
     { key: "later_ws", action: "later_ws", label: t("moves.later"), icon: "AlarmClock", ...(workspaceLater.snoozedUntil ? { hint: t("moves.laterUntil", { time: workspaceLater.snoozedUntil }) } : {}),
       children: laterChoices(now, t).map(([id, label]) => ({ key: `later_ws:${id}`, action: "later_ws" as const, label, icon: "Clock", arg: id })) },
-    !!workspaceLater.snoozedUntil && { key: "bring_back_ws", action: "bring_back_ws", label: "Bring back now", icon: "BellRing" },
+    !!workspaceLater.snoozedUntil && { key: "bring_back_ws", action: "bring_back_ws", label: t("needsYou.rowMenu.bringBackNow"), icon: "BellRing" },
   ] : [];
   // Important (invariant 319), beside Pin in "go": its Needs-you rows lead Needs you. Any workspace Follow-up
   // has a record of, followed or not; an archived one has no Needs you to lead.
   const important: RowMenuItem | null = w && !w.archived ? (w.important
-    ? { key: "not_important", action: "not_important", label: "Not important", icon: "StarOff" }
-    : { key: "important", action: "important", label: "Mark important", icon: "Star" }) : null;
+    ? { key: "not_important", action: "not_important", label: t("needsYou.rowMenu.notImportant"), icon: "StarOff" }
+    : { key: "important", action: "important", label: t("needsYou.rowMenu.markImportant"), icon: "Star" }) : null;
   add("triage", [archiveFirst && archiveItem, ...triage]);
 
   // 2. Answer the open questions, stopped ones first (needsYou's order).
   add("answer", needs.filter(i => i.kind === "question").slice(0, MAX_ANSWERS).map(i => i.kind === "question" && {
-    key: `answer:${i.questionId}`, action: "answer" as const, label: `Answer ${i.questionId}`, icon: "MessageCircleReply", arg: i.questionId, hint: i.title,
+    key: `answer:${i.questionId}`, action: "answer" as const, label: t("needsYou.rowMenu.answer", { questionId: i.questionId }), icon: "MessageCircleReply", arg: i.questionId, hint: i.title,
   }));
 
   // 3. What Follow-up itself is stuck on, only when it applies.
@@ -248,44 +248,44 @@ export function rowMenu(input: RowMenuInput): RowMenuSection[] {
   const hold = needs.some(i => i.kind === "hold");
   const askAgain = w && doneCheckLine(w) ? w.doneCheckResult?.batchId : undefined;
   add("fix", w ? [
-    hold && { key: "clear_hold", action: "clear_hold", label: "Resume follow-up", icon: "Play" },
-    send?.kind === "send" && { key: `send_repairs:${send.batchId}`, action: "send_repairs", label: `Send ${send.what}`, icon: "Send", arg: send.batchId },
-    finish?.kind === "finish" && { key: `send_repairs:${finish.batchId}`, action: "send_repairs", label: "Ask to finish", icon: "ListChecks", arg: finish.batchId },
-    retry?.kind === "retry" && { key: `retry_batch:${retry.batchId}`, action: "retry_batch", label: "Retry", icon: "RotateCcw", arg: retry.batchId },
-    !!askAgain && { key: `retry_batch:${askAgain}`, action: "retry_batch", label: "Ask to finish again", icon: "RotateCcw", arg: askAgain },
+    hold && { key: "clear_hold", action: "clear_hold", label: t("needsYou.rowMenu.resumeFollowUp"), icon: "Play" },
+    send?.kind === "send" && { key: `send_repairs:${send.batchId}`, action: "send_repairs", label: t("needsYou.rowMenu.send", { what: send.what }), icon: "Send", arg: send.batchId },
+    finish?.kind === "finish" && { key: `send_repairs:${finish.batchId}`, action: "send_repairs", label: t("needsYou.rowMenu.askToFinish"), icon: "ListChecks", arg: finish.batchId },
+    retry?.kind === "retry" && { key: `retry_batch:${retry.batchId}`, action: "retry_batch", label: t("needsYou.rowMenu.retry"), icon: "RotateCcw", arg: retry.batchId },
+    !!askAgain && { key: `retry_batch:${askAgain}`, action: "retry_batch", label: t("needsYou.rowMenu.askToFinishAgain"), icon: "RotateCcw", arg: askAgain },
   ] : []);
 
   // 4. Go somewhere.
   add("go", [
-    !!(s.agentId || s.workspaceId) && { key: "open_chat", action: "open_chat", label: s.agentId ? "Open chat" : "Open workspace", icon: "PanelRightOpen" },
-    canAsk && { key: "ask_overseer", action: "ask_overseer", label: "Ask the Assistant", icon: "MessagesSquare" },
+    !!(s.agentId || s.workspaceId) && { key: "open_chat", action: "open_chat", label: s.agentId ? t("needsYou.rowMenu.openChat") : t("needsYou.rowMenu.openWorkspace"), icon: "PanelRightOpen" },
+    canAsk && { key: "ask_overseer", action: "ask_overseer", label: t("needsYou.rowMenu.askTheAssistant"), icon: "MessagesSquare" },
     // Paseo's own words and pin: it shows in Paseo's sidebar and in Follow-up's Pinned alike.
     important,
-    !!s.workspaceId && pinnedAt !== undefined && (pinnedAt ? { key: "unpin", action: "unpin", label: "Unpin", icon: "PinOff" } : { key: "pin", action: "pin", label: "Pin to top", icon: "Pin" }),
+    !!s.workspaceId && pinnedAt !== undefined && (pinnedAt ? { key: "unpin", action: "unpin", label: t("needsYou.rowMenu.unpin"), icon: "PinOff" } : { key: "pin", action: "pin", label: t("needsYou.rowMenu.pinToTop"), icon: "Pin" }),
     // Show only: one move from a row to Display's Project filter on its project. Hidden when that already is the filter.
-    !!s.project && !!filters && !(filters.projects.length === 1 && filters.projects[0] === s.project) && { key: "only", action: "only", label: `Show only ${s.project}`, icon: "ListFilter", arg: s.project },
+    !!s.project && !!filters && !(filters.projects.length === 1 && filters.projects[0] === s.project) && { key: "only", action: "only", label: t("needsYou.rowMenu.showOnly", { project: s.project }), icon: "ListFilter", arg: s.project },
     // Follow-up's own settings, where the menu stands in for the view's second gear.
-    !!settings && { key: "settings", action: "settings", label: "Follow-up settings", icon: "Settings" },
+    !!settings && { key: "settings", action: "settings", label: t("needsYou.rowMenu.followUpSettings"), icon: "Settings" },
   ]);
 
   // 5. Copy and tidy.
   const multiRootOther = !!w && !!s.agent && !!s.agentId && s.agentId !== w.mainAgentId;
   add("tidy", [
     // Invariant 194: every row with a workspace copies its name and id, tracked or not.
-    !!s.workspaceId && { key: "copy_name", action: "copy_name", label: "Copy workspace name", icon: "Copy", arg: s.title },
-    !!s.workspaceId && { key: "copy_id", action: "copy_id", label: "Copy workspace ID", icon: "Hash", arg: s.workspaceId },
-    !!branch && { key: "copy_branch", action: "copy_branch", label: "Copy branch name", icon: "GitBranch", arg: branch },
-    !!s.workspaceId && { key: "rename_ai", action: "rename_ai", label: "Rename title with AI…", icon: "Sparkles" },
-    !!w && summaries !== false && { key: "rewrite_summary", action: "rewrite_summary", label: "Rewrite summary", icon: "RefreshCw" },
-    multiRootOther && { key: "make_main", action: "make_main", label: `Make ${s.agent} the main agent…`, icon: "Crown", arg: s.agentId!,
-      confirm: `Make ${s.agent} the main agent of ${s.title}? It takes over the goal, tasks, questions and Done.` },
-    !!w?.enable_tracking && { key: "stop_following", action: "stop_following", label: "Stop following…", icon: "EyeOff",
-      confirm: `Stop following ${s.title}? Follow-up keeps its history, and you can follow it again in Settings → Following.` },
+    !!s.workspaceId && { key: "copy_name", action: "copy_name", label: t("needsYou.rowMenu.copyWorkspaceName"), icon: "Copy", arg: s.title },
+    !!s.workspaceId && { key: "copy_id", action: "copy_id", label: t("needsYou.rowMenu.copyWorkspaceID"), icon: "Hash", arg: s.workspaceId },
+    !!branch && { key: "copy_branch", action: "copy_branch", label: t("needsYou.rowMenu.copyBranchName"), icon: "GitBranch", arg: branch },
+    !!s.workspaceId && { key: "rename_ai", action: "rename_ai", label: t("needsYou.rowMenu.renameTitleWithAI"), icon: "Sparkles" },
+    !!w && summaries !== false && { key: "rewrite_summary", action: "rewrite_summary", label: t("needsYou.rowMenu.rewriteSummary"), icon: "RefreshCw" },
+    multiRootOther && { key: "make_main", action: "make_main", label: t("needsYou.rowMenu.makeTheMainAgent", { agent: s.agent ?? "null" }), icon: "Crown", arg: s.agentId!,
+      confirm: t("needsYou.rowMenu.makeTheMainAgentOfItTakesOver", { subject: s.agent ?? "null", detail: s.title }) },
+    !!w?.enable_tracking && { key: "stop_following", action: "stop_following", label: t("needsYou.rowMenu.stopFollowing"), icon: "EyeOff",
+      confirm: t("needsYou.rowMenu.stopFollowingFollowUpKeepsItsHistory", { title: s.title }) },
     !archiveFirst && archiveItem,
   ]);
 
   // 6. Report an issue about this workspace (invariant 154): the Report sheet, already about it. Last, out of the way.
-  add("report", [!!s.workspaceId && { key: "report", action: "report", label: "Report an issue…", icon: "Bug" }]);
+  add("report", [!!s.workspaceId && { key: "report", action: "report", label: t("needsYou.rowMenu.reportAnIssue"), icon: "Bug" }]);
   return sections;
 }
 

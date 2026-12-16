@@ -43,7 +43,7 @@
 
   "client/dialog-frame.tsx": 0,
 
-  "client/dismiss.tsx": 7,
+  "client/dismiss.tsx": 0,
 
   "client/dispatch-toast.ts": 3,
 
@@ -65,7 +65,7 @@
 
   "client/image-viewer.tsx": 14,
 
-  "client/inbox.tsx": 6,
+  "client/inbox.tsx": 0,
 
   "client/job-rows.tsx": 29,
 
@@ -89,7 +89,7 @@
 
   "client/morning-brief-settings.tsx": 93,
 
-  "client/needs-you.tsx": 45,
+  "client/needs-you.tsx": 0,
 
   "client/new-settings.tsx": 0,
 
@@ -129,7 +129,7 @@
 
   "client/prs.tsx": 95,
 
-  "client/question-context.tsx": 6,
+  "client/question-context.tsx": 0,
 
   "client/questions.tsx": 72,
 
@@ -153,11 +153,11 @@
 
   "client/rich-text.tsx": 18,
 
-  "client/row-actions.ts": 79,
+  "client/row-actions.ts": 0,
 
-  "client/row-chips.tsx": 11,
+  "client/row-chips.tsx": 0,
 
-  "client/row-menu.tsx": 5,
+  "client/row-menu.tsx": 0,
 
   "client/section-search.tsx": 0,
 
@@ -217,7 +217,9 @@
 
   "client/why-it-matters.tsx": 32,
 
-  "client/your-questions.tsx": 61,
+  "client/your-questions.tsx": 0,
 
-  "index.client.tsx": 0
+  "index.client.tsx": 0,
+  "shared/row-menu.ts": 0,
+  "shared/row-chips.ts": 0
 }
