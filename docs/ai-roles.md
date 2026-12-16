@@ -49,6 +49,10 @@
   Settings reads it when it opens); reading a role never waits on Paseo, so no RPC does (tests/rpc-ack.test.ts).
 - **Defaults.** Jobs default to fast models: Summary on Haiku, the ranker on Sonnet. Validate required fields rather
   than raising effort.
+- **Comparing ranker models.** `scripts/ranker-eval/run.ts` runs the real ranker prompt on ten invented days
+  (`scripts/ranker-eval/days.ts`, each with its expected top three written down first) for each provider, model and
+  context size, then prints one table: top-1 and top-3 against the expected order, invalid replies, tokens, cost and
+  model time. It makes real model calls (`--runs`, `--configs` and `--days` keep it small).
 
 ## AI jobs (`server/ai-jobs.ts`)
 
