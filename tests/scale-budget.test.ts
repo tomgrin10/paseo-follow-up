@@ -300,9 +300,9 @@ test("scale budget: idle drift is judged per runner image, so which image main d
 
 test("scale budget: CI's scale-diag lines read back as readings, in log order", async () => {
   const b = await import("../scripts/scale-budget.mjs");
-  const diag = (idle: number, peak: number) => `2026-12-01T18:51:32.4098836Z scale-diag ${JSON.stringify({ peakMb: 471, coldPeaksMb: [peak], judgedPeakMb: peak, idleMedianMb: idle, runner: { model: "AMD EPYC 7763 64-Core Processor", arenas: 2 } })}`;
-  const log = ["2026-12-01T18:44:00.0266148Z ✔ scale budget: something", diag(228, 317), "2026-12-01T18:51:33Z     idleMedianRssMb: 228,", "scale-diag {not json", diag(231, 320)].join("\n");
-  assert.deepEqual(b.scaleDiagReadings(log), [{ idleMb: 228, peakMb: 317, cpu: "AMD EPYC 7763 64-Core Processor", image: null }, { idleMb: 231, peakMb: 320, cpu: "AMD EPYC 7763 64-Core Processor", image: null }]);
+  const diag = (idle: number, peak: number, cap?: number) => `2026-12-01T18:51:32.4098836Z scale-diag ${JSON.stringify({ youngCapMb: cap, peakMb: 471, coldPeaksMb: [peak], judgedPeakMb: peak, idleMedianMb: idle, runner: { model: "AMD EPYC 7763 64-Core Processor", arenas: 2 } })}`;
+  const log = ["2026-12-01T18:44:00.0266148Z ✔ scale budget: something", diag(228, 317), "2026-12-01T18:51:33Z     idleMedianRssMb: 228,", "scale-diag {not json", diag(231, 320, 8)].join("\n");
+  assert.deepEqual(b.scaleDiagReadings(log), [{ idleMb: 228, peakMb: 317, cpu: "AMD EPYC 7763 64-Core Processor", image: null, youngCapMb: null }, { idleMb: 231, peakMb: 320, cpu: "AMD EPYC 7763 64-Core Processor", image: null, youngCapMb: 8 }], "a reading carries its young-generation cap, null before the cap");
   const imaged = `scale-diag ${JSON.stringify({ judgedPeakMb: 330, idleMedianMb: 229, runner: { model: "Some CPU", node: "v24.23.0", kernel: "7.0.0-1024-azure" } })}`;
   assert.equal(b.scaleDiagReadings(imaged)[0]?.image, "v24.23.0 7.0.0-1024-azure", "each reading names its runner image");
   assert.deepEqual(b.scaleDiagReadings(""), []);
@@ -592,7 +592,7 @@ test("scale budget: the peak budget's median must describe main's latest judged 
   const { readFile } = await import("node:fs/promises");
   const src = await readFile("scripts/scale-readings.mjs", "utf8");
   assert.match(src, /peakDriftVerdict\(/, "scale-readings --drift checks the peak too");
-  assert.deepEqual(b.scaleDiagReadings(`x scale-diag ${JSON.stringify({ judgedPeakMb: 330, idleMedianMb: 231, cpuPct: 2.1 })}`), [{ idleMb: 231, peakMb: 330, cpu: null, image: null, cpuPct: 2.1 }], "the scale-diag line carries idle CPU");
+  assert.deepEqual(b.scaleDiagReadings(`x scale-diag ${JSON.stringify({ judgedPeakMb: 330, idleMedianMb: 231, cpuPct: 2.1 })}`), [{ idleMb: 231, peakMb: 330, cpu: null, image: null, youngCapMb: null, cpuPct: 2.1 }], "the scale-diag line carries idle CPU");
 });
 
 /**
@@ -626,7 +626,7 @@ test("scale drift: a peak step on main fails the scale-drift job (exit 1, ::erro
   const dir = await mkdtemp(join(tmpdir(), "drift-"));
   const run = async (peak: (i: number) => number) => {
     const f = join(dir, `r${Math.random()}.jsonl`);
-    await writeFile(f, Array.from({ length: 20 }, (_, i) => JSON.stringify({ at: `2026-12-07T${String(i).padStart(2, "0")}:00:00Z`, sha: `c0ffee${String(i).padStart(2, "0")}`, idleMb: CI_IDLE_P50_MB, peakMb: peak(i) })).join("\n") + "\n");
+    await writeFile(f, Array.from({ length: 20 }, (_, i) => JSON.stringify({ youngCapMb: 8, at: `2026-12-07T${String(i).padStart(2, "0")}:00:00Z`, sha: `c0ffee${String(i).padStart(2, "0")}`, idleMb: CI_IDLE_P50_MB, peakMb: peak(i) })).join("\n") + "\n");
     return spawnSync(process.execPath, ["scripts/scale-readings.mjs", "--drift", "--from", f], { encoding: "utf8", timeout: 20_000, env: { ...process.env, GH_TOKEN: "" } });
   };
   const steady = await run(i => CI_PEAK_P50_MB - 2 + (i % 5));
@@ -653,7 +653,7 @@ test("scale drift: the job log names each reading's runner image, and a red idle
   const dir = await mkdtemp(join(tmpdir(), "drift-image-"));
   const run = async (reading: (i: number) => { idleMb: number; image: string }) => {
     const f = join(dir, `r${Math.random()}.jsonl`);
-    await writeFile(f, Array.from({ length: 40 }, (_, i) => JSON.stringify({ at: `2026-12-07T${String(Math.floor(i / 2)).padStart(2, "0")}:${i % 2 ? "30" : "00"}:00Z`, sha: `c0ffee${String(i).padStart(2, "0")}`, peakMb: b.CI_PEAK_P50_MB, ...reading(i) })).join("\n") + "\n");
+    await writeFile(f, Array.from({ length: 40 }, (_, i) => JSON.stringify({ youngCapMb: 8, at: `2026-12-07T${String(Math.floor(i / 2)).padStart(2, "0")}:${i % 2 ? "30" : "00"}:00Z`, sha: `c0ffee${String(i).padStart(2, "0")}`, peakMb: b.CI_PEAK_P50_MB, ...reading(i) })).join("\n") + "\n");
     return spawnSync(process.execPath, ["scripts/scale-readings.mjs", "--drift", "--from", f], { encoding: "utf8", timeout: 20_000, env: { ...process.env, GH_TOKEN: "" } });
   };
   // Main draws the lower image for every other run: the mix moves, nothing fires, and the log says which image read what.
@@ -715,7 +715,7 @@ test("idle phase: scale-readings leaves out-of-phase readings out of the idle nu
   const { spawnSync } = await import("node:child_process");
   const { CI_IDLE_P50_MB, CI_PEAK_P50_MB } = await import("../scripts/scale-budget.mjs");
   const f = join(await mkdtemp(join(tmpdir(), "phase-")), "r.jsonl");
-  await writeFile(f, Array.from({ length: 20 }, (_, i) => JSON.stringify({ at: `2026-12-15T${String(i).padStart(2, "0")}:00:00Z`, sha: `beef${String(i).padStart(2, "0")}`, idleMb: i % 4 === 0 ? CI_IDLE_P50_MB - 30 : CI_IDLE_P50_MB, peakMb: CI_PEAK_P50_MB, ...(i % 4 === 0 ? { inPhase: false } : {}) })).join("\n") + "\n");
+  await writeFile(f, Array.from({ length: 20 }, (_, i) => JSON.stringify({ youngCapMb: 8, at: `2026-12-15T${String(i).padStart(2, "0")}:00:00Z`, sha: `beef${String(i).padStart(2, "0")}`, idleMb: i % 4 === 0 ? CI_IDLE_P50_MB - 30 : CI_IDLE_P50_MB, peakMb: CI_PEAK_P50_MB, ...(i % 4 === 0 ? { inPhase: false } : {}) })).join("\n") + "\n");
   const out = spawnSync(process.execPath, ["scripts/scale-readings.mjs", "--drift", "--from", f], { encoding: "utf8", timeout: 20_000, env: { ...process.env, GH_TOKEN: "" } });
   assert.equal(out.status, 0, out.stderr + out.stdout);
   assert.match(out.stdout, /5 of 20 readings out of phase/);
