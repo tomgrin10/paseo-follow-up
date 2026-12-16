@@ -28,7 +28,7 @@ A Pull requests page, GitLab merge requests, one Home for all your Paseo hosts, 
 - Comment on a paragraph or draw a box on a screenshot, then send it all as one review: Approve, Request changes or Comment.
 - Send fix hands a PR's waiting repairs to its agent in one click. The page works from the keyboard: J and K move, A approves, M merges.
 
-![A pull request open on the Pull requests page with two comments on its description, and the Submit review box picking Approve with a short summary, ready to send as one review](https://raw.githubusercontent.com/tomgrin10/paseo-follow-up/0cd8abbbafa87ff6a77a71246b6be6f743bc9f8c/docs/screenshots/follow-up-notes-280-review.png#900x563)
+![A pull request open on the Pull requests page with two comments on its description, and the Submit review box picking Approve with a short summary, ready to send as one review](https://raw.githubusercontent.com/tomgrin10/paseo-follow-up/95e7eb236b2fa2a2709cec276c87b15010de214a/docs/screenshots/follow-up-notes-280-review.png#900x563)
 
 ### GitLab merge requests
 
@@ -36,7 +36,7 @@ A Pull requests page, GitLab merge requests, one Home for all your Paseo hosts, 
 - Failed jobs, conflicts and open discussions go back to the agent, as they do on GitHub.
 - The Pull requests page lists them beside your GitHub PRs, with Merge, Approve, Add reviewers and reviews on the description.
 
-![The Pull requests page: PRs in sections by what each needs from you, and a GitLab merge request open beside the GitHub pull requests, with a comment on its description and a box drawn on its image waiting to be sent as one review](https://raw.githubusercontent.com/tomgrin10/paseo-follow-up/0cd8abbbafa87ff6a77a71246b6be6f743bc9f8c/docs/screenshots/follow-up-notes-280-gitlab.png#900x563)
+![The Pull requests page: PRs in sections by what each needs from you, and a GitLab merge request open beside the GitHub pull requests, with a comment on its description and a box drawn on its image waiting to be sent as one review](https://raw.githubusercontent.com/tomgrin10/paseo-follow-up/95e7eb236b2fa2a2709cec276c87b15010de214a/docs/screenshots/follow-up-notes-280-gitlab.png#900x563)
 
 ### Several Paseo hosts, one Home
 
@@ -50,7 +50,7 @@ A Pull requests page, GitLab merge requests, one Home for all your Paseo hosts, 
 - It can connect your tools: it finds what your agents already reach, tests each with one read, and adds what's missing after you OK it.
 - Compass is now Sources, and it reads the MCP servers your Claude Code already has, claude.ai connectors included.
 
-![The Assistant's panel: today's message with action items from Slack and Linear, your main tasks and what changed since yesterday, beside a conversation asking what's blocked](https://raw.githubusercontent.com/tomgrin10/paseo-follow-up/3d99d94a9dc8990e15c2e110d7cbb80b152fb720/docs/screenshots/follow-up-notes-280-assistant.png#900x563)
+![The Assistant's panel: today's message with action items from Slack and Linear, your main tasks and what changed since yesterday, beside a conversation asking what's blocked](https://raw.githubusercontent.com/tomgrin10/paseo-follow-up/fc95f7ff58ad21eea4e143df896df32376cbe2a0/docs/screenshots/follow-up-notes-280-assistant.png#900x563)
 
 ### Home and Needs you
 
@@ -65,9 +65,9 @@ A Pull requests page, GitLab merge requests, one Home for all your Paseo hosts, 
 - Follow-up adds four sidebar rows: Follow-up, Catch up, Dispatch and Pull requests. Turn any off in the setup or in Settings → Chats & display → In the sidebar.
 - Settings has a Pull requests category, and a usage page shows what Follow-up itself spends on models.
 
-![Setup's page on what Follow-up may do on its own: send fixes to agents, ask agents to say what they need, approve prompts in Bypass, each with what it costs](https://raw.githubusercontent.com/tomgrin10/paseo-follow-up/3d99d94a9dc8990e15c2e110d7cbb80b152fb720/docs/screenshots/follow-up-notes-280-setup.png#900x563)
+![Setup's page on what Follow-up may do on its own: send fixes to agents, ask agents to say what they need, approve prompts in Bypass, each with what it costs](https://raw.githubusercontent.com/tomgrin10/paseo-follow-up/fc95f7ff58ad21eea4e143df896df32376cbe2a0/docs/screenshots/follow-up-notes-280-setup.png#900x563)
 
-![Paseo's sidebar with Follow-up's four rows on top: Follow-up with its gear, Catch up with a count, Dispatch with its key, and Pull requests, then your workspaces](https://raw.githubusercontent.com/tomgrin10/paseo-follow-up/7359d1fb38ffd844b8fff8170e3fdd9e5fbd39ba/docs/screenshots/follow-up-notes-280-sidebar.png#320x385)
+![Paseo's sidebar with Follow-up's four rows on top: Follow-up with its gear, Catch up with a count, Dispatch with its key, and Pull requests, then your workspaces](https://raw.githubusercontent.com/tomgrin10/paseo-follow-up/1db6a259abef75b5d4909b35542f01d8d3ea9514/docs/screenshots/follow-up-notes-280-sidebar.png#320x385)
 
 ### Agents and chats
 
@@ -352,7 +352,7 @@ Answer from Needs you, a quicker Dispatch, and Settings search.
 - **Shipping PRs has Workflows**: merge method, review and fixes per repo. Plus fewer tokens for agents and many smaller fixes.
 - **Try the new workspace view (beta).** One list, what needs you on top, the item you pick open beside it. Turn on New workspace view (beta) in Settings → Chats & display.
 
-![Home's Needs you: Billing retries with its lettered options on the row, and Large CSV exports sending option C with Undo beside it](https://raw.githubusercontent.com/tomgrin10/paseo-follow-up/029ad0273daa86e473e60a3992c8232283bc9efd/docs/screenshots/follow-up-notes-270-answer.png#976x549)
+![Home's Needs you: Billing retries with its lettered options on the row, and Large CSV exports sending option C with Undo beside it](https://raw.githubusercontent.com/tomgrin10/paseo-follow-up/1f1ee997cb405132afeffd0e70c73830b555db41/docs/screenshots/follow-up-notes-270-answer.png#976x549)
 
 Tip: Follow-up can be your sidebar. In Paseo's Settings → Sidebar, set View to Follow-up: Needs you.
 
@@ -487,15 +487,15 @@ A new workspace view, a redesigned sidebar, agents that show you their work, and
 
 - **Clicking a workspace in the sidebar opens its new workspace view**, with all you need to run it: PRs and checks, what needs you, each agent's chat with a reply box, your questions, tasks and activity.
 
-![The workspace view in its own tab: the workspace's PRs and their progress, a question waiting in Needs you, and the main agent's chat](https://raw.githubusercontent.com/tomgrin10/paseo-follow-up/7790cf60072ca6a2c802761eca7a5d1299d13f63/docs/screenshots/follow-up-notes-260-view.png#1120x512)
+![The workspace view in its own tab: the workspace's PRs and their progress, a question waiting in Needs you, and the main agent's chat](https://raw.githubusercontent.com/tomgrin10/paseo-follow-up/fff4f157b61c243b26e30d02c754214d448fbb51/docs/screenshots/follow-up-notes-260-view.png#1120x512)
 
 - **The sidebar got a redesign.** It looks like Paseo's own list, with your pins on top and status counts you tap to filter.
 
-![Follow-up as Paseo's sidebar: status counts under the filter, the Overseer and two pinned workspaces on top, then Needs you](https://raw.githubusercontent.com/tomgrin10/paseo-follow-up/1e525ee3ebf415c5c8f173dc883326bdaff5bdc6/docs/screenshots/follow-up-notes-260-sidebar.png#321x380)
+![Follow-up as Paseo's sidebar: status counts under the filter, the Overseer and two pinned workspaces on top, then Needs you](https://raw.githubusercontent.com/tomgrin10/paseo-follow-up/0c9372cdce273746b4afedc333646a09cea9ddad/docs/screenshots/follow-up-notes-260-sidebar.png#321x380)
 
 - **Agents can show you things.** Screenshots, benchmarks, tables or a report show up as cards in the workspace view, by the question they're about.
 
-![An agent's card in the workspace view: before and after latency as bars for p50, p95 and p99, a table of endpoints with the change, and a link to a flame graph](https://raw.githubusercontent.com/tomgrin10/paseo-follow-up/ea45a1394e99759323d7015e7f35810f51f8ad85/docs/screenshots/follow-up-notes-260-cards.png#550x441)
+![An agent's card in the workspace view: before and after latency as bars for p50, p95 and p99, a table of endpoints with the change, and a link to a flame graph](https://raw.githubusercontent.com/tomgrin10/paseo-follow-up/623dd096324dbbe2df5043f2ca116aa252c61627/docs/screenshots/follow-up-notes-260-cards.png#550x441)
 
 - **Works with the Progress plugin.** Its runs show on the agent's line, and their questions and stuck tickets land in Needs you, answerable right there.
 - **Ask an agent something** from the panel or Home, or with /ask in its chat; the answer stays in Your questions. Rest the pointer on an agent's line for its latest steps.
@@ -1224,7 +1224,7 @@ Fixes are easier to follow, merging takes one click, and Follow-up runs much lig
 
 Follow-up keeps track of every workspace your coding agents work in, until the work is merged and done. It shows you in one place which agents are waiting on you and why, sends failed checks and review comments back to the right agent by itself, and lets you answer an agent's question without opening its chat.
 
-![Follow-up Home: every workspace in one list, grouped by what it needs from you, with the selected workspace's question on the right](https://raw.githubusercontent.com/tomgrin10/paseo-follow-up/175c85a5bf012c6727fef9d5565fa375bef60ccd/docs/screenshots/follow-up-notes-home.png#1120x680)
+![Follow-up Home: every workspace in one list, grouped by what it needs from you, with the selected workspace's question on the right](https://raw.githubusercontent.com/tomgrin10/paseo-follow-up/3c062c643fc60d89fe42adc1f0e2e9859b4c459a/docs/screenshots/follow-up-notes-home.png#1120x680)
 
 ### One list of what needs you
 
@@ -1234,7 +1234,7 @@ Home lists every workspace, grouped by what it needs from you. When an agent fin
 
 The Follow-up tab beside a workspace's chat shows how far its PRs are, what needs you and what's left to fix, with a bar for the PR stack, what the agent is doing now and the question it's waiting on.
 
-![The Follow-up panel on a workspace: 1 of 3 PRs merged, 3 need you, 1 to fix, a stack bar, Auto-send, and the agent's question with three lettered options, one recommended](https://raw.githubusercontent.com/tomgrin10/paseo-follow-up/175c85a5bf012c6727fef9d5565fa375bef60ccd/docs/screenshots/follow-up-notes-panel.png#320x910)
+![The Follow-up panel on a workspace: 1 of 3 PRs merged, 3 need you, 1 to fix, a stack bar, Auto-send, and the agent's question with three lettered options, one recommended](https://raw.githubusercontent.com/tomgrin10/paseo-follow-up/3c062c643fc60d89fe42adc1f0e2e9859b4c459a/docs/screenshots/follow-up-notes-panel.png#320x910)
 
 ### Answer questions from anywhere
 

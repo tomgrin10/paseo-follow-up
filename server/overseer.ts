@@ -380,7 +380,7 @@ export class Overseer {
    * The file the agent hook reads at the start of every Overseer turn, from metadata and Follow-up's state only.
    * a-derived-view-is-built-when-read: built when the Overseer's turn starts (turnStarted), at start() and recreation,
    * and by a backstop every DIGEST_BACKSTOP_MS while an Overseer exists, never on the 15 s inbox tick. 2026-11-14 (main
-   * 8c54f00, live mix): the tick rebuilt it from the whole Home model, 2.7 MB at 139 workspaces, ~55 of the worker's
+   * db5f455, live mix): the tick rebuilt it from the whole Home model, 2.7 MB at 139 workspaces, ~55 of the worker's
    * ~480 MB per 5 min, for a file only the Overseer's prompt hook reads. A turn's build always writes, so `builtAt` tells
    * the hook it is fresh; other builds rewrite only when the content hash moves. `at` stays the last content change.
    * Skipped while the resource governor pauses background work.

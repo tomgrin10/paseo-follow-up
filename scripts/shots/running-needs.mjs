@@ -135,7 +135,7 @@ async function runningNeedsShots({ shoot: shootAny, call, seeded, home }) {
   for (const theme of ["light", "dark"]) {
     await shoot(`rn-brief-1440-${theme}`, size, theme, async page => {
       await page.setViewportSize(size); await openHome(page);
-      // The brief pane's heading, whatever it says: since the daily message model (1b7e9f62, shared/daily-message.ts)
+      // The brief pane's heading, whatever it says: since the daily message model (47f666f0, shared/daily-message.ts)
       // it is written from the date and what changed ("Nothing new since yesterday"), never the fixed "Nothing needs
       // you" this waited for (2026-12-13: all four rn-brief shots timed out on a correct Home). Needs you reads 0 first.
       await page.getByText("Needs you", { exact: true }).filter({ visible: true }).first().waitFor({ timeout: 60_000 });

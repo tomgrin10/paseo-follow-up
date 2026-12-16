@@ -17,7 +17,7 @@
      retained heap +5 MB of source, compiled code and native, no single merge). One start is allocator luck
      (2026-11-30: one run's five starts read 314-324 MB); judged on one start the gate never failed at a steady level
      but caught 2026-11-28's real +13 MB step in only 7 of 58 runs, so a regression looked like a flake. When CI's level
-     moves without the code (2026-11-30: 79b9994f read 308, then 314-317 hours later), the budget is re-derived from
+     moves without the code (2026-11-30: e663533b read 308, then 314-317 hours later), the budget is re-derived from
      readings at the new level, with the probe that shows the old code moved too.
      **Seed dates are ages** (`seed-dates-are-ages`): every date the harness seeds (merged PRs, review comments, due
      dates) is an age from the run's start, never a fixed day, or the measured cold start moves with the calendar.
@@ -133,7 +133,7 @@
      when the Overseer's turn starts (`agent.turn_started`), at start() and recreation, and by a 10-min backstop
      (`DIGEST_BACKSTOP_MS`) that bounds how old the hook's fallback can be. Its prompt hook (`freshDigest`,
      `server/agent-hook.mjs`) takes a build newer than the last one it consumed and under 5 s old, else polls 100 ms
-     for up to 1.5 s, then uses what is there. 2026-11-14 (main 8c54f00, live mix): the 15 s inbox tick rebuilt it
+     for up to 1.5 s, then uses what is there. 2026-11-14 (main db5f455, live mix): the 15 s inbox tick rebuilt it
      from the whole Home model, 2.7 MB at 139 workspaces, ~55 of the worker's ~480 MB per 5 min, for a file nothing
      else reads. Guarded by `tests/overseer.test.ts` (`a-derived-view-is-built-when-read`).
    - **An ack never waits on the disk** (`an-ack-never-waits-on-the-disk`): no client RPC's reply waits on an fsync,

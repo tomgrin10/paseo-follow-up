@@ -361,7 +361,7 @@ for (const signal of ['SIGTERM', 'SIGINT', 'SIGHUP'] as const) {
 /**
  * a-stop-reaches-a-job-that-just-started (2026-12-04): the native launcher spawned the job's runner (its own session)
  * and only then installed the TERM/INT/HUP handlers that forward a stop to it. A signal in between hit Node's default
- * action: the launcher died and the job, out of reach in its own session, ran on (main's 1f0a4b08 run: SIGHUP, group,
+ * action: the launcher died and the job, out of reach in its own session, ran on (main's 59907aca run: SIGHUP, group,
  * still_pending after 5 s against an 8 s sleep). A preload stalls the launcher right after spawn, so the signal lands in
  * that window every time.
  */

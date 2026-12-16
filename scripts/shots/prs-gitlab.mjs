@@ -147,7 +147,7 @@ async function prsGitlabShots({ shoot, call }) {
       const call = log.slice(0, i).reverse().find(l => !/^ {2}/.test(l) && l.trim()) ?? "";
       bodies.push({ kind: m[1], call: (call.match(/--method (\w+)/)?.[1] ?? "") + " " + (call.match(/(projects\/\S+)/)?.[1] ?? ""), body: m[2] });
     }
-    // Since 4526974e a box on a PNG upload is drawn into its pixels (server/png-box.ts); the page shows that PNG.
+    // Since 531195d3 a box on a PNG upload is drawn into its pixels (server/png-box.ts); the page shows that PNG.
     const { drawBoxOnPng } = await tsImport("../server/png-box.ts", import.meta.url);
     const boxed = await drawBoxOnPng(await fs.readFile(kit.GL_IMAGE_FILE), { x: 0.04, y: 0.5, w: 0.92, h: 0.1 });
     if (!boxed) throw new Error("prs-gitlab: drawBoxOnPng couldn't read the fixture PNG");
