@@ -151,3 +151,35 @@ test("scale-probe.yml caps both trees, so a base older than --young-cap is read 
   const wf = await readFile(".github/workflows/scale-probe.yml", "utf8");
   assert.match(wf, new RegExp(`NODE_OPTIONS: --max-semi-space-size=${b.CI_YOUNG_CAP_MB}\\n`));
 });
+
+/**
+ * 2026-12-16 review of #919: ci.yml runs verify on pushes to main and release/** too, where the commit is a squash merge
+ * or a cherry-pick with one parent and its merge base with origin/main is itself. Base == head reads ~0, which would
+ * pass an over-budget reading unconfirmed. pairedBase picks a tree that isn't HEAD, or the round fails and says why.
+ */
+test("scale paired: the base is never the commit itself, on a PR merge ref, a main push and a release push", async () => {
+  const [H, P, M, B, T] = ["h".repeat(40), "p".repeat(40), "m".repeat(40), "b".repeat(40), "t".repeat(40)];
+  // A PR: CI's merge ref has two parents; the first is main as the merge saw it.
+  assert.deepEqual(b.pairedBase({ event: "pull_request", ref: "refs/pull/7/merge", head: H, parents: [M, P] }).base, M);
+  // A push to main: the tip before the push when it's an ancestor (a push of several commits is judged whole), else HEAD^.
+  assert.deepEqual(b.pairedBase({ event: "push", ref: "refs/heads/main", head: H, parents: [P], before: B, beforeIsAncestor: true }).base, B);
+  assert.deepEqual(b.pairedBase({ event: "push", ref: "refs/heads/main", head: H, parents: [P], before: B, beforeIsAncestor: false }).base, P, "a force-pushed before is not a base");
+  assert.deepEqual(b.pairedBase({ event: "push", ref: "refs/heads/main", head: H, parents: [P], before: "0".repeat(40) }).base, P);
+  // Never the merge base with origin/main on a push: that is HEAD itself.
+  assert.notEqual(b.pairedBase({ event: "push", ref: "refs/heads/main", head: H, parents: [P], mergeBase: H }).base, H);
+  // A release/** push: its tip before the push; a new release branch: the stable tag it was cut from, so every
+  // cherry-pick on it is judged, not only the last; HEAD^ when no tag is found.
+  assert.deepEqual(b.pairedBase({ event: "push", ref: "refs/heads/release/v2.8.1", head: H, parents: [P], before: B, beforeIsAncestor: true, releaseTag: T }).base, B);
+  assert.deepEqual(b.pairedBase({ event: "push", ref: "refs/heads/release/v2.8.1", head: H, parents: [P], before: "0".repeat(40), releaseTag: T }).base, T);
+  assert.deepEqual(b.pairedBase({ event: "push", ref: "refs/heads/release/v2.8.1", head: H, parents: [P], before: "0".repeat(40) }).base, P);
+  // The guard: a base equal to the head, or none, fails the round with a plain line.
+  const same = b.pairedBase({ event: "push", ref: "refs/heads/main", head: H, parents: [H] });
+  assert.equal(same.base, null); assert.match(same.error!, /no base to compare with \(the previous commit on this branch \(HEAD\^\) is this commit itself\), so the over-budget reading stands\./);
+  assert.match(b.pairedBase({ event: "workflow_dispatch", head: H, parents: [P], mergeBase: H }).error!, /is this commit itself/);
+  assert.match(b.pairedBase({ event: "push", ref: "refs/heads/main", head: H, parents: [] }).error!, /is missing/);
+  // The wiring: CI hands the script the push's before, and the script stops on the guard before building anything.
+  const ci = await readFile(".github/workflows/ci.yml", "utf8");
+  assert.match(ci, /PAIRED_BEFORE: \$\{\{ github\.event\.before \}\}/);
+  const paired = await readFile("scripts/scale-paired.mjs", "utf8");
+  assert.ok(paired.indexOf("if (error)") > 0 && paired.indexOf("if (error)") < paired.indexOf('git("worktree", "add"'), "the guard runs before the base is built");
+});

@@ -56,6 +56,8 @@ jobs:
       - name: Over budget, judged once against the PR's base on this runner
         env:
           READING: ${{ runner.temp }}/scale-over-budget.json
+          # A push's base is the branch's tip before it (scale-budget.mjs pairedBase); empty on pull_request.
+          PAIRED_BEFORE: ${{ github.event.before }}
         run: |
           if [ ! -f "$READING" ]; then echo "idle and peak within budget: nothing to pair"; exit 0; fi
           node scripts/scale-paired.mjs "$READING"

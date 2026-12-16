@@ -561,6 +561,28 @@ export function plantedTable(jobs, { idleBudgetMb, peakBudgetMb, idleLimitMb = P
   }
   return rows;
 }
+/**
+ * over-budget-is-paired: which tree the same-runner round compares this commit with. Never the commit itself: a base
+ * equal to the head reads ~0 and would pass an over-budget reading unconfirmed, so the round fails instead.
+ *   pull_request: CI checks out the merge ref (main + the PR), whose first parent is main as the merge saw it.
+ *   push (main, release/**): ci.yml's push runs are squash merges or cherry-picks, one parent each, where a merge base
+ *   with origin/main is HEAD itself (2026-12-16 review of #919). The base is the branch's tip before this push
+ *   (github.event.before) when it is an ancestor, so a push of several commits is judged whole; else, for a new
+ *   release/** branch, the stable tag it was cut from (docs/releasing.md "Stable hotfix"), so every cherry-pick on it
+ *   is judged; else HEAD^.
+ *   anything else (a local run): the merge base with origin/main.
+ */
+export function pairedBase({ event, ref = "", head, parents = [], before = null, beforeIsAncestor = false, releaseTag = null, mergeBase = null }) {
+  let base = null, from;
+  if (event === "push") {
+    if (before && !/^0+$/.test(before) && beforeIsAncestor) { base = before; from = "the branch's tip before this push"; }
+    else if (/^refs\/heads\/release\//.test(ref) && releaseTag) { base = releaseTag; from = "the stable tag this release branch was cut from"; }
+    else { base = parents[0] ?? null; from = "the previous commit on this branch (HEAD^)"; }
+  } else if (parents.length > 1) { base = parents[0]; from = "the PR's base (the merge ref's first parent)"; }
+  else { base = mergeBase; from = "the merge base with origin/main"; }
+  if (!base || base === head) return { base: null, from, error: `Same-runner check: there is no base to compare with (${from} is ${base ? "this commit itself" : "missing"}), so the over-budget reading stands.` };
+  return { base, from, error: null };
+}
 const signed = x => `${x >= 0 ? "+" : ""}${x} MB`;
 /** What the check says, in plain words: the budget, the measured value and, after the round, the paired step. */
 export function budgetLine({ leg, mb, budgetMb }) {
