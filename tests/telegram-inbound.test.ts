@@ -4,7 +4,7 @@ import { mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { TelegramChannel } from "../server/telegram";
 import { TelegramInbound, type InboundOptions } from "../server/telegram-inbound";
-import { DecoderPool, transcribeVoice } from "../server/telegram-voice";
+import { DecoderPool, transcribeVoice, UnreadableVoice } from "../server/telegram-voice";
 import type { ChannelTarget } from "../shared/channel";
 import { channelReplyInstruction } from "../shared/agent-text.mjs";
 import { fakeEngine } from "./support/fake-dictation";
@@ -298,4 +298,36 @@ test("inbound: a long note's transcript echo fits Telegram's 4096 characters; th
   assert.ok(echo, "the echo went out (the fake refuses over 4096, like Telegram)");
   assert.ok(echo.text.startsWith("<blockquote expandable>word0 word1"));
   assert.ok(delivered[0].text.includes("word1499"), "the whole transcript is delivered");
+});
+
+test("inbound (#994): /send while a voice note is still transcribing sends as soon as its transcript is in", async t => {
+  const root = await tempDir(t, "tg-in-unit-");
+  let release!: () => void;
+  const heard = new Promise<void>(resolve => { release = resolve; });
+  const { inbound, delivered } = bare(t, root, { transcribe: async () => { await heard; return { text: "ship the checkout fix today", seconds: 40, parts: 1 }; } });
+  const updateId = nextUpdate++;
+  await inbound.message({ ...said("", updateId), message: { message_id: updateId, date: 1_700_000_000, chat: { id: DANA, type: "private" }, from, voice: { file_id: "note-1", file_unique_id: "u-note-1", duration: 40 } } as never });
+  await inbound.message(said("/send")); // mid-transcription
+  assert.equal(delivered.length, 0, "the note's words belong in the batch: nothing goes before the transcript");
+  release();
+  await until(() => delivered.length === 1, "sent once the transcript is in, not after the 60 s quiet time", 5_000);
+  assert.ok(delivered[0].text.includes("ship the checkout fix today"));
+});
+
+test("inbound (#994): a /send kept for an unreadable note doesn't rush the next message", async t => {
+  const root = await tempDir(t, "tg-in-unit-");
+  let release!: () => void;
+  const heard = new Promise<void>(resolve => { release = resolve; });
+  const { inbound, delivered } = bare(t, root, {
+    transcribe: async () => { await heard; throw new UnreadableVoice("not an Ogg Opus file"); },
+    withApi: async fn => fn({ sendMessage: async () => ({ message_id: 9100 }), setMessageReaction: async () => true } as never), // the "couldn't read" answer goes
+  });
+  const updateId = nextUpdate++;
+  await inbound.message({ ...said("", updateId), message: { message_id: updateId, date: 1_700_000_000, chat: { id: DANA, type: "private" }, from, voice: { file_id: "bad", file_unique_id: "u-bad", duration: 3 } } as never });
+  await inbound.message(said("/send"));
+  release();
+  await until(async () => (await inbound.pending()).every(p => p.transcribing === 0), "the note settled");
+  await inbound.message(said("and one more thing"));
+  assert.equal((await inbound.pending())[0].items, 1, "waits for its quiet time, not sent at once");
+  assert.equal(delivered.length, 0);
 });

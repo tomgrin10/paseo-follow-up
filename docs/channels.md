@@ -103,7 +103,9 @@ message and button press from the poller's journal.
   `QUIET_MS` (30 s) and no voice note is still being transcribed. Then they go as ONE message
   (`channelInput` in `shared/channel.ts`: a "Telegram, from <name> (N messages, M voice notes):" line, then each
   message in order, a voice note as `[voice m:ss] <transcript>`, and a last line, `channelReplyInstruction` in
-  `shared/agent-text.mjs`, saying to answer with `telegram_send`), so the receiver answers once. `/send` sends now.
+  `shared/agent-text.mjs`, saying to answer with `telegram_send`), so the receiver answers once. `/send` sends now; sent while a voice
+  note is still being transcribed, it's kept (`sendNow`, saved) and the batch goes the moment the transcript is in,
+  not after the quiet time (issue #994). A message after that waits its own quiet time.
 - **Acks.** Each message gets a reaction as soon as it's saved: 👀, or ✍ for a voice note while it's transcribed.
   It gets 👍 once its batch is delivered. A voice note's transcript comes back as a reply under it, in an expandable
   quote. An unreadable note gets "Couldn't read that voice note" and stays out of the batch.
