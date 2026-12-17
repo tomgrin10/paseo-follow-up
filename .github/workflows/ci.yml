@@ -95,6 +95,13 @@ jobs:
           SCALE_PAIRED_FALLBACK: ${{ runner.temp }}/scale-over-budget.json
         if: env.QUICK != 'true'
         timeout-minutes: 45
+      # THROWAWAY, never merge (#1038's chain check): plants an over-budget idle reading (invented numbers) so that
+      # tests -> paired -> gate runs once for real on a ready PR. The round itself reads both trees as usual.
+      - name: Plant an over-budget idle reading (chain check only)
+        if: env.QUICK != 'true'
+        env:
+          READING: ${{ runner.temp }}/scale-over-budget.json
+        run: echo '{"legs":{"idle":{"mb":240,"budgetMb":231}},"idleMb":240,"inPhase":true,"peakMb":250}' > "$READING"
       # The round runs in the `paired` job (round-leaves-the-pr-slot); this hands it the reading, one JSON line.
       - name: Hand an over-budget reading to the same-runner round
         id: reading
