@@ -61,11 +61,13 @@ export const DRIFT_MIN_READINGS: number;
 export function driftWindow<T extends { at: string }>(readings: readonly T[], opts?: { hours?: number; min?: number; max?: number }): T[];
 export function peakDriftVerdict(readings: readonly DriftReading[], opts?: { p50Mb?: number; limitMb?: number; hours?: number; min?: number; max?: number }): { readings: number; medianMb: number; p50Mb: number; shiftMb: number; limitMb: number; over: boolean; from: string | null };
 export const SCALE_PROBE_BASE: string;
+export const SCALE_PROBE_PEAK_BASE: string;
 export const PROBE_PAIRS: number;
 export const PROBE_MIN_PAIRS: number;
 export const PROBE_WAIT_MIN: number;
 export type ProbeReading = { idleMb: number; peakMb: number | null; inPhase?: boolean; [key: string]: unknown };
-export type ProbePair = { base: ProbeReading; head: ProbeReading };
+/** probe-base-per-leg: `peakBase`, when the job ran one, is the tree the peak leg is judged against; null: its read failed (no peak pair). */
+export type ProbePair = { base: ProbeReading; head: ProbeReading; peakBase?: ProbeReading | null };
 export function probePair(logText: string): ProbePair | null;
 export type ProbeVerdict = { state: "confirmed" | "cleared" | "inconclusive"; pairs: number; peakStepMb: number | null; idleStepMb: number | null; peakLimitMb: number; idleLimitMb: number };
 export function probeVerdict(pairs: readonly (ProbePair | null)[], opts?: { minPairs?: number; peakLimitMb?: number; idleLimitMb?: number }): ProbeVerdict;
