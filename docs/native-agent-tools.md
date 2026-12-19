@@ -76,6 +76,17 @@ token code of your own.
 9. **Reuse your handlers.** Follow-up records every `server.handle` handler in a map and calls it in-process from
    `execute` with `{ paseo: context.paseo }`, so the stdio bridge and the native tools run the same code.
 
+10. **Be there on the first turn** (invariant `tools-are-there-on-the-first-turn`). Claude Code serves plugin tools as
+   deferred MCP tools behind ToolSearch. Names are not the problem: a bare `select:wait_prepare_job` resolves to
+   `mcp__paseo__wait_prepare_job` once the server is up, and `tests/tools-at-first-turn.test.ts` checks that every tool
+   name in Follow-up's agent text resolves to a tool a session has. Timing can be: on 2.1.220 with Paseo 0.15, a search
+   ran while Paseo's MCP was still connecting and found nothing, so Wait's text says to retry a search that found no
+   Wait tool once after a few seconds. Follow-up sets no startup wait of its own (`CLAUDE_CODE_MCP_STARTUP_WAIT_MS`):
+   measured on 2.1.337 with Paseo 0.21.5 (2026-12-18, 5 runs each), Claude Code already holds the first turn for the
+   servers passed with the session. With Paseo's own server delayed 3 s, the first bare search found the tool every
+   time with and without a hold. A slow 6 s server passed with the session delayed the first output in both arms
+   alike (median 7.7 s vs 7.5 s).
+
 ## Testing it
 
 `scripts/check-native-tools.mjs` starts an isolated daemon with its agent MCP on, attaches tools to fixture
