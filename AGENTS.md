@@ -201,6 +201,8 @@ up-to-date image is always to hand. It stays out of the npm package; the README'
   (`<surface>-desktop-light.png`, `<surface>-phone-dark.png`), so the folder stays current instead of growing.
 - Fictional data only (`acme`, `example/app`, made-up people such as Dana), compressed (the scripts take shots at 2× and run pngquant).
 - Update `INDEX.md`: `node scripts/gallery-index.mjs` rewrites it with each file's commit and version.
+- A scene that waits for a settled batch (`movedOn`, `settledAt`) reads the workspace with `follow.get`, never the lite
+  `follow.list` (invariant 1057, `tests/screenshot-settled-reads.test.ts`).
 - The renders a PR already makes for its final review count: copy the matching ones in under the gallery's names
   instead of shooting twice.
 - A new scene is a new file, `scripts/shots/<name>.mjs` (`--only <name>`; the format is at the top of

@@ -27,7 +27,9 @@ async function batchChurnShots({ shoot, seeded, call, home, cli }) {
   const { BASE, BATCH_CHURN_STATES, DESKTOP, PHONE, clockFile, msg, openChat, openHome, setDaemonClock, think, until } = kit;
   const w = seeded.workspaces.find(x => x.key === "bc-review");
   const spec = BATCH_CHURN_STATES[0];
-  const ws = async () => (await call("follow.list", {})).workspaces.find(x => x.id === w.workspaceId);
+  // The whole workspace, settled batches included: follow.list is lite (a-list-carries-live-work) and drops a batch
+  // once it's moved on, the very state this scene waits for (invariant 1057, a-scene-reads-settled-history-whole).
+  const ws = async () => (await call("follow.get", { workspaceId: w.workspaceId })).workspace;
   const pendingBatch = async (test = () => true) => {
     let batch = null;
     await until("Webhook signatures queued batch", async () => { await call("follow.refresh", {}); batch = (await ws())?.batches.find(b => b.state === "pending" && test(b)); return !!batch; }, { tries: 240, every: 500 });
