@@ -252,7 +252,7 @@ Project, Host (two hosts or more) and Labels (once there are any) filters ([need
 and Background (Hidden or Shown); **Arrange**: Group by (Status, Project, None) and Sort by; **Each row**: Title
 (title or branch name) and Details (branch, project, pull request, labels, last activity, its value naming what is on,
 `detailsValue`; each draws in every layout, wide Home rows put branch, project and labels on a line under the row,
-invariant `show-means-shown`). It is one Display field, `home_view` (`shared/home-arrange.ts`), shared with Home; a
+invariant `show-means-shown`; labels only on a workspace's own row, see [Workspace labels](#workspace-labels)). It is one Display field, `home_view` (`shared/home-arrange.ts`), shared with Home; a
 filter on puts a neutral dot on the icon and one "Project: acme/app · 2 need you elsewhere · Clear" line above the list. Paseo's pins (`pinnedAt`) are the Pinned section on top, the Assistant
 first; a host without pins draws none (invariant `sidebar-view-is-paseo-s-sidebar-plus-follow-up-s-line`). Under the
 filter bar, above Pinned, one wrapping row of status badges ("12 Needs you", "4 Working"; `StatusBadges` in
@@ -1277,3 +1277,17 @@ menu and Settings → Sidebar list one Follow-up item instead of four.
 - **Host API:** `addSidebarHeaderItem` with Follow-up's own `Component`, `SidebarRow`'s `trailing` slot and the
   item's `openScreen` and `currentScreen`, all in Paseo's plugin types since 0.15. Nothing here needs a newer Paseo,
   and nothing reaches into Paseo's own sidebar settings, which a plugin can't read or change.
+
+## Workspace labels
+
+Paseo's workspace labels (a dot and a name: one the developer set, or one another plugin set, such as a "Deferred"
+label while some agent in the workspace has messages scheduled) describe the whole workspace, never one ask
+(`an-item-row-never-shows-workspace-labels`). `shared/home-arrange.ts`'s `itemRow` says which rows are items: a
+Needs-you or Updates row, whose line is an ask or an update. `rowDetail` leaves labels off those rows in every layout,
+so a label never sits beside a question and its PR where it would read as their state. The workspace's own row (any
+other group) and its header (`client/header.tsx`, `client/view-r-header.tsx`, fed by `useWorkspaceLabels` from Paseo's
+workspace list, no read of its own) show them. Each label is `WorkspaceLabel` (`client/workspace-labels.tsx`): on hover
+it says what it is (`workspaceLabelTip`, `shared/workspace-labels.ts`, the same `hoverTitle` rule as invariant 1009),
+and a phone long-presses the header's label for the same words. Paseo's label catalog keeps only a name and a colour,
+so the tip says "Workspace label"; once Paseo records who set a label, the tip should name it.
+Guarded by `tests/workspace-labels-off-items.test.ts` and the status invariant of the same id.
