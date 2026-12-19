@@ -1,7 +1,7 @@
 import { linkablePrs } from "../shared/lite-list";
 import { PrHover, pressLink } from "./pr-link";
 import { onlyFailingPr, useRerun } from "./check-actions";
-import { useEffect, useMemo, useState, useSyncExternalStore, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { useChatCardsOn } from "./display-store";
 import { useKept } from "./kept";
 import { Spinner } from "./motion";
@@ -36,8 +36,8 @@ import { PrLinksProvider, RichText } from "./rich-text";
 import { useMergeButtons } from "./merge-button";
 import { useReviewerButtons } from "./reviewers-button";
 import { prLinksByNumber } from "../shared/presentation";
-import { clearDraft, getDraft, setDraft, useDrafts } from "./question-draft";
-import { decisionDraftKey, questionDraftKey } from "../shared/question-draft";
+import { clearDraft, getDraft, setDraft, useDraft, useDrafts } from "./question-draft";
+import { cardReplyKey, decisionDraftKey, draftsToDrop, questionDraftKey } from "../shared/question-draft";
 import { PrSheet } from "./pr-sheet";
 import { disabledPrimary, isLight, withAlpha, type Colors } from "./theme";
 import { dismissToast, notice, runAction, runUndoable } from "./toasts";
@@ -102,11 +102,13 @@ function Btn({ label, icon, primary, onPress, c, compact, disabled, shortcut = f
  * The card's picks, Something else's words and notes live in the one draft store (client/question-draft.ts,
  * an-answer-in-progress-is-never-lost): a decision that is a tracked question shares its draft with every other surface
  * showing that question (the view's Needs you, Home, the pill), keyed by the question; a brief-only decision is keyed by
- * the brief. The one text field is Something else's answer once Something else is picked, else the note.
+ * what it asks, never by the brief, so the same decision re-sent on a newer brief keeps its draft
+ * (a-re-sent-ask-keeps-its-draft). The one text field is Something else's answer once Something else is picked, else the note.
  */
 type Where = { workspaceId?: string | null; agentId: string };
-const draftKeyOf = (b: Pick<Brief, "id" | "questionIds">, where: Where, decisionId: string) =>
-  where.workspaceId && b.questionIds.includes(decisionId) ? questionDraftKey(where.workspaceId, decisionId) : decisionDraftKey(where.workspaceId ?? where.agentId, b.id, decisionId);
+const draftKeyOf = (b: Pick<Brief, "id" | "questionIds" | "decisions">, where: Where, decisionId: string) =>
+  where.workspaceId && b.questionIds.includes(decisionId) ? questionDraftKey(where.workspaceId, decisionId)
+    : decisionDraftKey(where.workspaceId ?? where.agentId, b.decisions.find(d => d.id === decisionId) ?? { question: decisionId, options: [] });
 function cardDrafts(b: Pick<Brief, "id" | "questionIds" | "decisions">, where: Where) {
   const picks: Record<string, string> = {}, words: Record<string, string> = {}, notes: Record<string, string> = {}, notesOpen: Record<string, string> = {};
   for (const d of b.decisions) {
@@ -117,8 +119,11 @@ function cardDrafts(b: Pick<Brief, "id" | "questionIds" | "decisions">, where: W
   }
   return { picks, words, notes, notesOpen };
 }
-/** A sent answer leaves nothing behind on the card: picks, Something else's words and notes. */
-const clearCard = (b: Pick<Brief, "id" | "questionIds" | "decisions">, where: Where) => { for (const d of b.decisions) clearDraft(draftKeyOf(b, where, d.id)); };
+/**
+ * A sent answer leaves nothing behind on the card: picks, Something else's words and notes, drafted before the send
+ * started (`sentAt`), so words another copy of the card typed while it was in flight stay.
+ */
+const clearCard = (b: Pick<Brief, "id" | "questionIds" | "decisions">, where: Where, sentAt: number) => { for (const d of b.decisions) clearDraft(draftKeyOf(b, where, d.id), { before: sentAt }); };
 /** Picks that can be sent: Something else counts only once it has words. */
 const ready = (picks: Record<string, string>, words: Record<string, string>) => Object.fromEntries(Object.entries(picks).filter(([id, c]) => !isOther(c) || !!words[id]?.trim()));
 
@@ -449,8 +454,13 @@ function BriefCardBody({ item, theme, layout, agentId, deps, embedded = false, s
   const { height } = useWindowDimensions();
   const act = useRpc(briefActionRpc);
   const answerQuestion = useRpc(answerQuestionRpc);
-  // Pasted images on the answer or the note (every-agent-field-takes-images): they ride the answer to the brief's agent.
-  const img = useImageAttachments({ target: { kind: "agent", agentId }, draft: b.decisions.length === 1 ? draftKeyOf(b, { workspaceId: row.workspaceId, agentId }, b.decisions[0].id) : `brief:${row.workspaceId ?? agentId}:${b.id}` });
+  // Invariant 280: the card's Reply field (null: closed). Sending it settles the card as "You replied". Its words live in
+  // the draft store under what the card asks (a-re-sent-ask-keeps-its-draft), so a remount or the same ask re-sent on a
+  // newer brief keeps them; Send and Cancel clear it.
+  const replyKey = cardReplyKey(row.workspaceId ?? agentId, b);
+  // Pasted images on the answer, the note or the Reply (every-agent-field-takes-images): they ride the answer to the
+  // brief's agent, kept under the same key as the words they go with, so a re-sent ask keeps both.
+  const img = useImageAttachments({ target: { kind: "agent", agentId }, draft: b.decisions.length === 1 ? draftKeyOf(b, { workspaceId: row.workspaceId, agentId }, b.decisions[0].id) : !b.decisions.length ? replyKey : `brief:${row.workspaceId ?? agentId}:${b.id}` });
   const withImages = () => { const images = img.uploads(); return images ? { images } : {}; };
   const browserRead = useRpc(browserStatusRpc);
   const [sending, setBusy] = useState<string | null>(null);
@@ -458,30 +468,55 @@ function BriefCardBody({ item, theme, layout, agentId, deps, embedded = false, s
   const busy = sending ?? (shown.actionable ? null : "checking");
   const [error, setError] = useState<string | null>(null);
   const toast = useToast();
+  // What the card draws for its own sends belongs to the brief it was sent on: a pane keeps this card mounted while the
+  // agent's next brief arrives (keepAgentBrief), and an answer to the old one never stands for the new one.
   // Done collapses the card the moment it's pressed; the server's answered brief replaces this when the send lands.
-  const [marked, setMarked] = useState<string | null>(null);
+  const [markedFor, setMarkedFor] = useState<{ id: string; at: string } | null>(null);
+  const marked = markedFor?.id === row.id ? markedFor.at : null;
+  const setMarked = (at: string | null) => setMarkedFor(at === null ? null : { id: row.id, at });
   // The send landed: green at once, before the server's answered brief replaces the card.
   const [sent, setSent] = useState(false);
   // A brief-only decision answered from this card: drawn answered at once, until the server's answered brief replaces it.
-  const [answering, setAnswering] = useState<Brief | null>(null);
-  // Invariant 280: the card's Reply field (null: closed). Sending it settles the card as "You replied".
-  const [reply, setReply] = useState<string | null>(null);
+  const [answeringFor, setAnsweringFor] = useState<Brief | null>(null);
+  const answering = answeringFor?.id === row.id ? answeringFor : null;
+  const setAnswering = setAnsweringFor;
+  // A newer brief handed to this mounted card: its live check re-reads at once, rather than calling the newer brief
+  // superseded until the next poll.
+  const shownId = useRef(row.id);
+  useEffect(() => { if (shownId.current === row.id) return; shownId.current = row.id; void cache.invalidateQueries({ queryKey: liveBriefKey(agentId) }); }, [row.id, agentId]);
   const dismiss = useDismiss();
   const where = { workspaceId: row.workspaceId, agentId };
+  // The brief a draft is written on, by its own (the daemon's) time: settling compares it, never the device's clock.
+  const briefAt = Date.parse(b.at);
+  const on = Number.isFinite(briefAt) ? { on: briefAt } : {};
+  const [replyDraft, setReplyDraft] = useDraft(replyKey);
+  const reply = replyDraft?.noteOpen ? replyDraft.words : null;
+  const setReply = (next: string | null) => next === null ? clearDraft(replyKey) : setReplyDraft({ words: next, noteOpen: true, ...on });
   useDrafts(b.decisions.map(d => draftKeyOf(b, where, d.id)));
   const { picks, words, notes, notesOpen } = cardDrafts(b, where);
-  // A brief that's no longer open, or a decision whose question was answered, withdrawn or removed: its draft goes.
-  const settled = b.state !== "open" ? b.decisions.map(d => d.id) : b.decisions.filter(d => {
-    // A question in the list reads isOpen; one that left it reads askEnded (link form: ended; in neither list on a lite
-    // entry: not here yet, so its typed draft stays).
-    if (!workspace || !b.questionIds.includes(d.id)) return false;
-    const q = workspace.questions.find(x => x.id === d.id);
-    return q ? !isOpen(q) : askEnded(workspace, d.id);
-  }).map(d => d.id);
-  useEffect(() => { for (const id of settled) clearDraft(draftKeyOf(b, where, id)); }, [settled.join(","), b.id, row.workspaceId, agentId]);
+  // a-re-sent-ask-keeps-its-draft: a draft goes only when what it answers is over (draftsToDrop). A question's when that
+  // question was answered, withdrawn or removed, whatever this brief's state: a brief that is only no longer the open
+  // one (the agent re-stated the ask, kept going) shares the question with the newer card, the view and Home, and
+  // clearing it here wiped what the developer was typing there (2026-12-19). A question in the list reads isOpen; one
+  // that left it reads askEnded (link form: ended; in neither list on a lite entry: not here yet, so its draft stays).
+  const drop = draftsToDrop(b, id => {
+    if (!workspace) return false;
+    const q = workspace.questions.find(x => x.id === id);
+    return q ? !isOpen(q) : askEnded(workspace, id);
+  });
+  const settled = drop.decisions.map(d => d.id);
+  // A card settled on its own (a brief-only decision, the Reply) takes only drafts written on it or an older brief (`on`,
+  // the daemon's clock on both sides): the same ask re-sent since, on a newer card, keeps what is typed there.
+  useEffect(() => {
+    const upTo = Number.isFinite(briefAt) ? { upTo: briefAt } : {};
+    for (const d of drop.decisions) clearDraft(draftKeyOf(b, where, d.id), b.questionIds.includes(d.id) ? {} : upTo);
+    if (drop.reply) clearDraft(replyKey, upTo);
+  }, [settled.join(","), drop.reply, b.id, row.workspaceId, agentId]);
   const keyOf = (decisionId: string) => draftKeyOf(b, where, decisionId);
+  // A brief-only decision's draft carries the brief it was written on (`on`); a question's is shared with every surface.
+  const setCardDraft = (decisionId: string, patch: Parameters<typeof setDraft>[1]) => setDraft(keyOf(decisionId), b.questionIds.includes(decisionId) ? patch : { ...patch, ...on });
   // Picking the picked letter again clears it, so a decision can be skipped on a multi-decision card.
-  const pick = (decisionId: string, letter: string) => setDraft(keyOf(decisionId), { choice: getDraft(keyOf(decisionId))?.choice === letter ? null : letter });
+  const pick = (decisionId: string, letter: string) => setCardDraft(decisionId, { choice: getDraft(keyOf(decisionId))?.choice === letter ? null : letter });
   const [sheet, setSheet] = useKept<{ key: string; intent: "merge" | "reviewers" } | null>(`brief:${b.id}:sheet`, null);
   // The PR sheet draws review and deploy detail the list form leaves out: one read of the full workspace while it's open.
   const detail = useWorkspace(undefined, row.workspaceId ?? "", { enabled: !!sheet });
@@ -652,10 +687,10 @@ function BriefCardBody({ item, theme, layout, agentId, deps, embedded = false, s
     void cache.invalidateQueries({ queryKey: liveBriefKey(agentId) }); void cache.invalidateQueries({ queryKey: workspaceKey(wid) });
   };
   // A tap sends the letter, with the note when one is typed; a sent answer clears the card (clearCard).
-  const sendOne = (key: string) => { const [decisionId, choice] = key.split(":"); void run(key, async answerId => { await answer(cardPicks({ [decisionId]: choice }, {}, notesOpen[decisionId] ? notes : {}), answerId); clearCard(b, where); }); };
+  const sendOne = (key: string) => { const [decisionId, choice] = key.split(":"); void run(key, async answerId => { const sentAt = Date.now(); await answer(cardPicks({ [decisionId]: choice }, {}, notesOpen[decisionId] ? notes : {}), answerId); clearCard(b, where, sentAt); }); };
   const sendable = ready(picks, words);
   const openNotes = Object.fromEntries(Object.entries(notes).filter(([id]) => notesOpen[id]));
-  const sendAll = () => void run("answers", async answerId => { await answer(cardPicks(sendable, words, openNotes), answerId); clearCard(b, where); });
+  const sendAll = () => void run("answers", async answerId => { const sentAt = Date.now(); await answer(cardPicks(sendable, words, openNotes), answerId); clearCard(b, where, sentAt); });
   // The keyboard's Send: every pick on a multi-decision card, or a single card's Something else once it has words.
   const otherId = !multi ? askedDecisions(b).find(d => isOther(picks[d.id]))?.id : undefined;
   // one-done-button: on an action card the keyboard sends Done (with its note), as the panel's card does.
@@ -671,11 +706,12 @@ function BriefCardBody({ item, theme, layout, agentId, deps, embedded = false, s
       setAnswering({ ...b, state: "answered", outcome: "You replied", outcomeAt: new Date().toISOString(), delivery: { state: "sending", error: null } });
       const release = deps.holdAnswered?.(agentId);
       if (img.blocked) throw new Error(img.blocked);
-      try { await act({ agentId, briefId: b.id, reply: words, answerId, ...withImages() }); img.clear(); setReply(null); }
+      const sentAt = Date.now();
+      try { await act({ agentId, briefId: b.id, reply: words, answerId, ...withImages() }); img.clear(); clearDraft(replyKey, { before: sentAt }); }
       catch (e) { setAnswering(null); release?.(); throw e; }
     }, "Reply not sent");
   };
-  const sendOther = (decisionId: string) => { const text = words[decisionId]?.trim(); if (text) void run(`${decisionId}:${OTHER}`, async answerId => { await answer([{ decisionId, choice: OTHER, words: text }], answerId); clearCard(b, where); }); };
+  const sendOther = (decisionId: string) => { const text = words[decisionId]?.trim(); if (text) void run(`${decisionId}:${OTHER}`, async answerId => { const sentAt = Date.now(); await answer([{ decisionId, choice: OTHER, words: text }], answerId); clearCard(b, where, sentAt); }); };
   return <RevealScope accessibilityRole="summary" accessibilityLabel={`${acts ? "Needs you" : flaggedAct ? "Later" : word(b.kind)}: ${askText}`}
     style={[{ marginVertical: embedded ? 0 : 10, borderRadius: 12, borderWidth: 1, borderColor: border, backgroundColor: c.surface1, overflow: "hidden" }, bare && BARE]}>
     <SubmitScope message compact={compact} enabled={(!!keySend || !!reply?.trim()) && !busy} onSubmit={() => reply?.trim() ? sendReply() : keySend?.()} style={{ paddingHorizontal: pad, paddingTop: compact ? 12 : 14, paddingBottom: 14, gap: tight ? 10 : 12 }}>
@@ -704,8 +740,8 @@ function BriefCardBody({ item, theme, layout, agentId, deps, embedded = false, s
       {asked ? <QuestionBody workspace={workspace!} question={asked} theme={theme} compact={compact} inline dismissAt="host" openAgent={deps.openAgent} />
         : <BriefBody b={b} c={c} compact={compact} tight={tight} embedded={embedded} height={height} mode={multi ? "select" : "send"} picks={picks}
         onPick={(decisionId, letter) => { if (!busy) pick(decisionId, letter); }} busy={busy} onSend={sendOne}
-        words={words} onWords={(decisionId, t) => setDraft(keyOf(decisionId), { words: t })} onSendOther={sendOther}
-        notes={notes} notesOpen={notesOpen} onNote={(decisionId, t) => setDraft(keyOf(decisionId), { words: t })} onNoteOpen={(decisionId, open) => setDraft(keyOf(decisionId), open ? { noteOpen: true } : { noteOpen: false, words: "" })} doneIds={doneQ ? [doneQ.id] : []} img={img} workspace={workspace} openAgent={deps.openAgent} />}
+        words={words} onWords={(decisionId, t) => setCardDraft(decisionId, { words: t })} onSendOther={sendOther}
+        notes={notes} notesOpen={notesOpen} onNote={(decisionId, t) => setCardDraft(decisionId, { words: t })} onNoteOpen={(decisionId, open) => setCardDraft(decisionId, open ? { noteOpen: true } : { noteOpen: false, words: "" })} doneIds={doneQ ? [doneQ.id] : []} img={img} workspace={workspace} openAgent={deps.openAgent} />}
 
       {multi && <SendBar b={b} picks={sendable} noted={notedCount(sendable, openNotes)} busy={busy} error={error} onSend={sendAll} c={c} compact={compact} />}
 
@@ -713,8 +749,8 @@ function BriefCardBody({ item, theme, layout, agentId, deps, embedded = false, s
         {moves.map((m, i) => <Btn key={m.kind} shortcut={m === doneMove} label={moveLabel(m)} icon={moveIcon(m)} primary={i === 0 && !multi} disabled={moveOff(m)} onPress={() => press(m)} c={c} compact={compact} hint={MOVE_HINT[m.kind]} />)}
         {rerun && <Btn label={rerun.label} icon={rerun.icon} disabled={rerun.busy || rerun.done} onPress={rerun.run} c={c} compact={compact} hint={rerun.a11y} />}
         {/* one-done-button: the quiet choices sit beside Done, never above the context, away from it. */}
-        {doneQ && !notesOpen[doneQ.id] && !isOther(picks[doneQ.id]) && <NoteLink icon="MessageSquarePlus" label="Add note" a11y="Add a note, sent with Done" disabled={!!busy} onPress={() => setDraft(keyOf(doneQ.id), { noteOpen: true })} c={c} compact={compact} />}
-        {doneQ && !isOther(picks[doneQ.id]) && <NoteLink icon="Reply" label="Reply instead" a11y="Write a reply instead of Done" disabled={!!busy} onPress={() => setDraft(keyOf(doneQ.id), { choice: OTHER, noteOpen: false })} c={c} compact={compact} />}
+        {doneQ && !notesOpen[doneQ.id] && !isOther(picks[doneQ.id]) && <NoteLink icon="MessageSquarePlus" label="Add note" a11y="Add a note, sent with Done" disabled={!!busy} onPress={() => setCardDraft(doneQ.id, { noteOpen: true })} c={c} compact={compact} />}
+        {doneQ && !isOther(picks[doneQ.id]) && <NoteLink icon="Reply" label="Reply instead" a11y="Write a reply instead of Done" disabled={!!busy} onPress={() => setCardDraft(doneQ.id, { choice: OTHER, noteOpen: false })} c={c} compact={compact} />}
         {replies && reply === null && <NoteLink icon="Reply" label="Reply" a11y="Reply to this card" disabled={!!busy} onPress={() => setReply("")} c={c} compact={compact} />}
       </View>}
       {replies && reply === null && moves.length === 0 && <NoteLink icon="Reply" label="Reply" a11y="Reply to this card" disabled={!!busy} onPress={() => setReply("")} c={c} compact={compact} />}

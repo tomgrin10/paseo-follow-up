@@ -75,14 +75,20 @@ export function getDraft(key: string): QuestionDraft | undefined { return load(k
 export function setDraft(key: string, patch: Partial<Omit<QuestionDraft, "at">>, at = Date.now()): void {
   const prev = load(key);
   const next = patchDraft(prev, patch, at);
-  if (prev && prev.choice === next.choice && prev.words === next.words && prev.noteOpen === next.noteOpen) return;
+  if (prev && prev.choice === next.choice && prev.words === next.words && prev.noteOpen === next.noteOpen && prev.on === next.on) return;
   save(key, emptyDraft(next) ? undefined : next);
   emit();
 }
 
-/** Sent (or answered elsewhere): the draft goes. */
-export function clearDraft(key: string): void {
-  if (!load(key)) return;
+/**
+ * Sent (or answered elsewhere): the draft goes. `before` (this device's clock): only a draft last changed by then, so a
+ * send never takes what another copy of the card typed while it was in flight. `upTo` (a brief's own time, the daemon's
+ * clock): only a draft written on that brief or an older one (`on`), so a card settled earlier never takes a draft written
+ * on a newer card for the same ask (a-re-sent-ask-keeps-its-draft).
+ */
+export function clearDraft(key: string, { before, upTo }: { before?: number; upTo?: number } = {}): void {
+  const d = load(key);
+  if (!d || before !== undefined && d.at > before || upTo !== undefined && d.on !== undefined && d.on > upTo) return;
   save(key, undefined);
   emit();
 }

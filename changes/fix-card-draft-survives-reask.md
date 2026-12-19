@@ -1,0 +1,1 @@
+- What you pick or type on a question card stays there when the agent keeps working and asks the same question again.

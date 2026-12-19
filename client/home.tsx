@@ -20,7 +20,7 @@ import { ScrollView } from "./keyboard";
 import { useQuery } from "@tanstack/react-query";
 import { browserStatusRpc, controlRpc, inboxBriefRpc, sendRpc } from "../shared/contracts";
 import { needsYou, workspaceSnoozed } from "../shared/attention";
-import { briefAsks, briefCardShown, liveBrief } from "../shared/brief";
+import { briefAsks, briefCardShown, liveBrief, keepAgentBrief } from "../shared/brief";
 import { flagHeadline, FYI_KEYS } from "../shared/headline";
 import { HOME_GROUPS, followUpLog, lastWorkdayEnd, nextNeeds, paneButtons, prChipSpoken, sameText, sinceLabel, type HomeGroupId, type HomeModel, type LogLine, type Workstream } from "../shared/home";
 import type { HomeFilter } from "../shared/list-entries";
@@ -647,7 +647,7 @@ function DetailPane({ s, model, theme, compact, deps, openFull, signOffNext, ask
   useMarkTimelineOnScreen(s.agentId);
   const readBrief = useRpc(inboxBriefRpc);
   const control = useRpc(controlRpc);
-  const brief = useQuery({ queryKey: ["follow-up", "home-brief", s.agentId, row?.seq ?? 0], queryFn: () => readBrief({ agentId: s.agentId! }), enabled: !!s.agentId && !!row?.brief });
+  const brief = useQuery({ queryKey: ["follow-up", "home-brief", s.agentId, row?.seq ?? 0], queryFn: () => readBrief({ agentId: s.agentId! }), enabled: !!s.agentId && !!row?.brief, placeholderData: keepAgentBrief(s.agentId) });
   const browserRead = useRpc(browserStatusRpc);
   const [sheet, setSheet] = useKept<{ key: string; intent: "merge" | "reviewers" } | null>(`home:${s.key}:sheet`, null);
   const browser = useQuery({ queryKey: browserKey, queryFn: () => browserRead({}), enabled: !!sheet, staleTime: 0, refetchOnMount: "always" });

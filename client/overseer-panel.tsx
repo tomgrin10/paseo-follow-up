@@ -17,7 +17,7 @@ import { assistantMeta } from "../shared/assistant-host";
 import { Icon, useToast } from "@getpaseo/plugin/client/ui";
 import { useQuery } from "@tanstack/react-query";
 import { inboxBriefRpc, linearQueueRpc } from "../shared/contracts";
-import { liveBrief } from "../shared/brief";
+import { liveBrief, keepAgentBrief } from "../shared/brief";
 import { errorText } from "../shared/errors";
 import type { HomeModel } from "../shared/home";
 import { echoed, NO_SAVED_TURN, turnPhase, turnSource } from "../shared/turn";
@@ -106,7 +106,7 @@ export function OverseerPanel(props: OverseerPanelProps) {
   const shown = turn.turn && echo ? { rows: [...turn.turn.rows, { kind: "you" as const, text: echo }], empty: false } : turn.turn ?? (echo ? { rows: [{ kind: "you" as const, text: echo }], empty: false } : null);
   const saved = turnSource(turn);
   const readBrief = useRoutedRpc(inboxBriefRpc);
-  const brief = useQuery({ queryKey: ["follow-up", "overseer-brief", agentId, row?.seq ?? 0], queryFn: () => readBrief({ agentId: agentId! }), enabled: !!agentId && !!row?.brief });
+  const brief = useQuery({ queryKey: ["follow-up", "overseer-brief", agentId, row?.seq ?? 0], queryFn: () => readBrief({ agentId: agentId! }), enabled: !!agentId && !!row?.brief, placeholderData: keepAgentBrief(agentId) });
   const b = liveBrief(brief.data?.brief);
   const [starting, setStarting] = useState(false);
   const [restarting, setRestarting] = useState(false);

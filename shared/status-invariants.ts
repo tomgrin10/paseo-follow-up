@@ -14,7 +14,7 @@ import { applyEntryPatch, diffEntry, listEntrySchema, sameJson, type ListWorkspa
 import { z } from "zod";
 import { decodeLastKnown, encodeLastKnown } from "./last-known";
 import { answerMessage, chatPick, duplicateOpenQuestions, findTaskCover, isOpen, isOther, pointedQuestions, TASK_DONE, taskCardsFor, taskNeed, turnQuestions, parseAnswerMessage, parseAnswersMessage } from "./questions";
-import { askExpired, briefAnswer, briefAnswers, briefAsks, briefStep, pickBrief, quietDone, reviewersBriefPr, shouldReopen, shownBrief, type Brief } from "./brief";
+import { BRIEF_STATES, askExpired, briefAnswer, briefAnswers, briefAsks, briefStep, pickBrief, quietDone, reviewersBriefPr, shouldReopen, shownBrief, type Brief } from "./brief";
 import { workspaceHeadline, sayNew, repeatsRow, flagHeadline, HEADLINE_WORD, FYI_KEYS, isAsk } from "./headline";
 import { endedPrs, finishOutlived, flagFate, inboxRowSchema, newEntry, prEndEvent, REASONS, reduce, subagentsOf, type InboxRow } from "./inbox";
 import { blockedOnDeveloper, completionCheck, liveWorkingTask, summary, type Pr } from "./model";
@@ -50,7 +50,7 @@ import { taskDue } from "./task-due";
 import { taskViewRows } from "./task-view";
 import { askRefusal } from "./reopen";
 import { ISSUES, cardRemoval, withPendingIssues, withPendingRemovals } from "./optimistic-removals";
-import { emptyDraft, patchDraft, questionDraftKey, readDraft, seedDraft } from "./question-draft";
+import { cardReplyKey, decisionDraftKey, draftsToDrop, emptyDraft, patchDraft, questionDraftKey, readDraft, seedDraft } from "./question-draft";
 import { fieldNotes, workspaceText } from "./agent-text.mjs";
 import { spinAngle, spinStart } from "./spin";
 import { questionText } from "./questions";
@@ -289,6 +289,24 @@ export const INVARIANTS: Invariant[] = [
       const back = readDraft(JSON.parse(JSON.stringify(d)));
       if (!back || back.choice !== d.choice || back.words !== d.words || back.noteOpen !== d.noteOpen || back.at !== d.at) return `${q.id}'s draft doesn't survive the device's copy`;
       if (!emptyDraft(seedDraft(null) && { ...seedDraft(null), noteOpen: false })) return "an untouched question seeds a draft that holds something";
+      return null;
+    },
+  },
+  {
+    id: "a-re-sent-ask-keeps-its-draft",
+    why: "2026-12-19, the developer: \"When I'm answering a needs you card in the card itself, sometimes the card disappears and appears again, because the agent continues working and bumps it up again, but I lose all my text I wrote\". An agent re-stating an open ask makes a new brief each turn; every card still showing the old one (now superseded) cleared the drafts of its decisions, the question's shared draft with them. A draft goes only when what it answers is over (draftsToDrop): never because the brief around it is no longer the open one; a brief-only decision and the card's Reply are keyed by what they ask, not by the brief.",
+    check(w) {
+      for (const q of w.questions.filter(isOpen)) {
+        for (const state of BRIEF_STATES) {
+          const drop = draftsToDrop({ state, questionIds: [q.id], decisions: [{ id: q.id }] }, () => false);
+          if (drop.decisions.length) return `a ${state} brief drops open ${q.id}'s draft`;
+        }
+      }
+      const d = { id: "D1", question: w.title, options: [{ letter: "A", label: "Yes" }, { letter: "B", label: "No" }] };
+      if (decisionDraftKey(w.id, d) !== decisionDraftKey(w.id, { ...d, id: "D2" })) return "the same decision re-sent gets another draft key";
+      if (decisionDraftKey(w.id, d) === decisionDraftKey(w.id, { ...d, options: [...d.options].reverse().map((o, i) => ({ ...o, letter: d.options[i].letter })) })) return "a kept pick could change meaning when the options are reordered";
+      if (cardReplyKey(w.id, { kind: "review", ask: w.title, questionIds: [] }) !== cardReplyKey(w.id, { kind: "review", ask: w.title, questionIds: [] })) return "the same ask re-sent gets another Reply key";
+      if (draftsToDrop({ state: "superseded", questionIds: [], decisions: [d] }, () => true).decisions.length) return "a superseded brief drops a brief-only decision's draft";
       return null;
     },
   },

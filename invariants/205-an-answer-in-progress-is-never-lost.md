@@ -5,7 +5,7 @@
    in `client/question-draft.ts` (memory, then this device's localStorage; images through the image field's own draft,
    IndexedDB on the web), and every surface that answers a question reads and writes it there, never in component
    state: `QuestionBody` (the view, Home, the pill, Catch up, phones) and the chat's brief card for a decision that is a
-   tracked question (a brief-only decision keys by the brief, `decisionDraftKey`). So the chat and the view show the same
+   tracked question (a brief-only decision keys by what it asks, `decisionDraftKey`, and the card's Reply by the card's ask, `cardReplyKey`; invariant 1084). So the chat and the view show the same
    draft. Nothing drafted, the form starts from a failed send's payload, else the recorded answer, and never writes that
    seed back; Send clears the draft (the pending answer holds the payload from then on, invariant 53). The key carries
    the workspace (Q numbers repeat across workspaces; a brief-only decision's carries its workspace, else its agent).

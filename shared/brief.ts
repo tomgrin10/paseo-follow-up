@@ -878,3 +878,12 @@ export function sealedStep(prev: Brief | null, event: BriefEvent, now: string, s
   const result = briefStep(prev, event, now);
   return { ...result, appends: result.appends.filter(b => b.id !== seal), sealed: seal };
 }
+
+/**
+ * a-re-sent-ask-keeps-its-draft: the placeholder for a surface that re-reads an agent's brief on every change to its
+ * inbox row (the query key carries the row's seq: Home's pane, the panel, the Overseer's pane). Until the new read lands
+ * the agent's last brief stays on screen, so the card never unmounts and mounts again on each event (the field typed in
+ * lost its focus, and the card blinked out and back while the agent worked). Another agent's brief never stands in.
+ */
+export const keepAgentBrief = (agentId: string | null | undefined) => <T>(prev: T | undefined, prevQuery?: { queryKey: readonly unknown[] }): T | undefined =>
+  agentId && prevQuery?.queryKey[2] === agentId ? prev : undefined;
