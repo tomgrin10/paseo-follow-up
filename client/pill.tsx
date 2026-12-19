@@ -17,7 +17,7 @@ import { briefQuestionIds, echoedItems, HEADLINE_ICON, todoLine, HEADLINE_TONE, 
 import { finishLine } from "../shared/status";
 import { snoozeUntil, type InboxRow } from "../shared/inbox";
 import { laterChoices } from "../shared/row-menu";
-import { isOpen as questionOpen } from "../shared/questions";
+import { isOpen as questionOpen, deferredNow } from "../shared/questions";
 import type { ListWorkspace } from "../shared/list";
 import { Button, errorText, text, type Theme } from "./kit";
 import { headlineColor, withAlpha } from "./theme";
@@ -228,7 +228,7 @@ export function PillPopover(props: PluginButtonContentProps & { deps: Deps; Canv
   const running = !!row && ["running", "initializing"].includes(row.status);
   // The flagged brief's own decision is its ask above; don't repeat it as Q1 in the stepper or the count.
   const asked = briefQuestionIds(row);
-  const asking = !!w && allQuestions(w).some(q => questionOpen(q) && !q.outside?.answeredThere && !asked.has(q.id));
+  const asking = !!w && allQuestions(w).some(q => questionOpen(q) && !q.outside?.answeredThere && !asked.has(q.id) && !deferredNow(q as never, Date.now()));
   const items = w ? withoutBriefQuestions(needsYou(w, now), row) : [];
   const done = (work: () => void) => { props.close(); work(); };
   const headline = state && state.mode !== "undo" ? state.headline : null;

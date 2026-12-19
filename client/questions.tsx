@@ -17,7 +17,7 @@ import { AttachImageButton, ImageField, PICKER_ON, useImageAttachments } from ".
 import type { Workspace } from "../shared/model";
 import type { ListQuestion, ListWorkspace } from "../shared/list";
 import { CommandRow } from "./command-row";
-import { OTHER, OTHER_LABEL, answerMarker, closedLine, isDismissed, answerDraft, answerHeading, answerLabel, answerStatus, answerHasActions, resendTitle, isOpen, isOther, isDoneOnly, questionState, questionText, TASK_DONE, type Question } from "../shared/questions";
+import { OTHER, OTHER_LABEL, answerMarker, closedLine, isDismissed, answerDraft, answerHeading, answerLabel, answerStatus, answerHasActions, resendTitle, isOpen, isOther, isDoneOnly, questionState, questionText, TASK_DONE, type Question, deferredNow } from "../shared/questions";
 import { ago } from "../shared/attention";
 import { RETRYING_DETAIL, deliveryStatus, receiptNote } from "../shared/queue";
 import { mootNote, sentence } from "../shared/errors";
@@ -599,7 +599,7 @@ export function QuestionStepper({ workspace: w, theme, compact, openAgent, onAns
   // An answer on its way reads as answered (the overlaid workspace, answering-is-optimistic), so the pill steps on at
   // once; one that failed is open again and comes back as Not sent.
   // An outside run's asks too, once the pill's copy keeps them (no owner pill in this chat); one answered there is not open.
-  const open = allQuestions(w).filter(q => isOpen(q) && !q.outside?.answeredThere).sort((a, b) => Number(questionState(b) === "stopped") - Number(questionState(a) === "stopped"));
+  const open = allQuestions(w).filter(q => isOpen(q) && !q.outside?.answeredThere).filter(q => !deferredNow(q as never, Date.now())).sort((a, b) => Number(questionState(b) === "stopped") - Number(questionState(a) === "stopped"));
   const [index, setIndex] = useState(0);
   const dismiss = useDismiss();
   if (!open.length) return null;

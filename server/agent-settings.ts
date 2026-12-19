@@ -192,6 +192,19 @@ export class AgentSettingsStore {
     this.tail = next.catch(() => undefined);
     return next;
   }
+  /** Parked work names its wake (parked-names-its-wake): on unless turned off. */
+  setParkedWakes(enabled: boolean): Promise<AgentSettingsFile> {
+    const next = this.tail.then(async () => {
+      const { file, invalid } = await this.load();
+      const copy: AgentSettingsFile = { ...structuredClone(file), enable_parked_wakes: enabled };
+      if (enabled) delete copy.enable_parked_wakes;
+      this.cached = { file: copy, invalid };
+      this.persist.set(copy);
+      return copy;
+    });
+    this.tail = next.catch(() => undefined);
+    return next;
+  }
   /** A request with no task: its dry run in use (on unless saved off). */
   async turnDispositionSettings(): Promise<{ dryRun: boolean }> { return turnDispositionSettings((await this.load()).file.turn_dispositions); }
   /** A change saved; dry_run back to its default (or null) leaves the file. */

@@ -590,6 +590,25 @@ waiting one, and a waiting one says what moves it ("Check alert emails in stagin
     says the turn answered it. One ask, one task: a write whose `fromTurn` differs from a turn the task already holds
     gets "This adds a second ask to …" in its reply (`secondAskLine`), so a side request isn't folded into a bigger task
     by accident.
+  - **Parked work names its wake** (invariant 988 `parked-names-its-wake`; switch `enable_parked_wakes`, feature
+    `parked-wakes`, gates `parked-wakes:rows`, `:owner`, `:later`, `:note`, on by default). A waiting task is parked
+    only while it names what wakes it (`shared/parked.ts` `namedWake`): a trigger that can still fire
+    (`shared/task-trigger.ts` `triggerWaits`: an at trigger until it went out; merge or deploy while its PRs haven't
+    reached that stage; never `now`, a trigger on a task with no PRs, or one on a task Follow-up doesn't follow), a
+    `waitsFor` link, an open PR in `afterPrs`, or an open question; on the row a re-check date still ahead names a day
+    (invariant 212), though the note below ignores it, since a re-check wakes nobody. What moves a task counts a trigger only by that
+    rule, so a dead trigger no longer reads "Check-back set". A waiting task that names nothing and that nothing moves
+    reads "Waiting on nothing named · <agent> idle" (`nothingNamedLine`) and is a gap the stopped-task wake above
+    reaches; `update_obligation` on such a task saves it and adds one note (`NOTHING_NAMED_NOTE`) that teaches
+    `waitsFor` and `trigger`. A time trigger goes to the task's owner (`workingAgentId`, else its nearest parent that
+    isn't archived, else the main agent; `server/scheduled-tasks.ts`), waits out the owner's Session Guard hold, and
+    falls back to the main agent when the owner was archived after it was queued. A deferred question comes back
+    (`shared/question-later.ts`): an answer that is only a deferral ("later", "not now", "later tomorrow", "later in
+    2 hours", "later next week") records `Question.later { until, at, by }` instead of an answer and sends nothing;
+    the question stays open (its task still waits on the developer) but leaves Needs you, the pill and the question
+    list until `until` (tomorrow 09:00 in the developer's zone when no time is named), then returns by itself. A
+    picked option is always an answer. Agents do the same through `answer_question` (agent parity). Off: everything
+    reads and routes as before, and "later" is sent as an answer.
   - **PR routing** (invariant `pr-events-go-to-the-pr-owner`, docs/coordination.md question 1 = A). A workspace's
     **coordinators** (`coordinatorsOf`) are the main agents of other active workspaces (tracked, not archived, not
     dormant, the last read found them neither gone nor `MAIN_UNAVAILABLE`) that own one of its open handed-off tasks,

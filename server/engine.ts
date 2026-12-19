@@ -48,6 +48,8 @@ export interface Runtime {
   taskAgents?: Workspace["taskAgents"];
   /** Whether What moves a task was on for that read (Workspace.taskMovers). */
   taskMovers?: boolean;
+  /** Whether Parked work names its wake was on for that read (Workspace.parkedWakes). */
+  parkedWakes?: boolean;
   guarded?: boolean; guardedInterruptionId?: string;
   /** The main agent's runtime is loaded (see isLoaded). Undefined means unknown. Never gates a send (Q177): a send resumes it. */
   mainLoaded?: boolean;
@@ -333,7 +335,7 @@ export class Engine {
         original.prs.every(p => { const seen = observations.get(p.key); return !seen || seen.error === p.error && sameSnapshot(seen.snapshot, p.snapshot, !isHot(original) && !awaitsRead(original)); });
       if (!untouched) this.observationWrites++;
       if (!untouched) await this.store.mutateWorkspace(original.id, w => {
-        w.runtimeBusy = runtime.busy; w.runtimeReason = runtime.reason; w.taskAgents = runtime.taskAgents; if (runtime.taskMovers === false) w.taskMovers = false; else if (runtime.taskMovers === true) delete w.taskMovers;
+        w.runtimeBusy = runtime.busy; w.runtimeReason = runtime.reason; w.taskAgents = runtime.taskAgents; if (runtime.taskMovers === false) w.taskMovers = false; else if (runtime.taskMovers === true) delete w.taskMovers; if (runtime.parkedWakes === false) w.parkedWakes = false; else delete w.parkedWakes;
         w.backgroundBusy = runtime.backgroundBusy ?? false;
         w.mainBusy = repairWait(runtime);
         if (rerouted) { if (routed) w.prRoutes = routed; else delete w.prRoutes; }
@@ -550,18 +552,25 @@ export class Engine {
     void this.tick({ background: true, workspaceId });
     return activated;
   }
+  /** Parked work names its wake (index.server.ts sets it): whether a "later" answer keeps its question for later. Unset: off. */
+  laterAnswers?: () => Promise<boolean>;
+  /** The developer's IANA zone, for a "later" answer's "tomorrow" (index.server.ts sets it). Unset: the host's. */
+  timeZone?: () => string | null | undefined;
   /** Records the developer's answer, then queues it unless they chose to copy it or put it in chat. */
   async answer(workspaceId: string, questionId: string, choice: string, words: string | undefined, action: AnswerAction, actor: Actor = DEVELOPER, images: ImageRef[] = []): Promise<{ workspace: Workspace; question: Question }> {
     if (parseOutsideId(questionId)) return this.answerOutside(workspaceId, questionId, choice, words, action, actor, images);
+    // parked-names-its-wake: a "later" answer keeps its question for later (Parked work names its wake, gate parked-wakes:later).
+    const later = action === "send" && await (this.laterAnswers?.() ?? Promise.resolve(false)).catch(() => false);
     await this.store.mutateWorkspace(workspaceId, w => {
       if (!w.enable_tracking || w.archived) throw new Error("Follow-up isn't following this workspace. Turn it back on in Follow-up settings, under Workspace exceptions.");
-      developerAnswer(w, questionId, choice, words, action, this.now(), actor);
+      developerAnswer(w, questionId, choice, words, action, this.now(), actor, { later, timeZone: this.timeZone?.() ?? null });
       if (!w.questions.some(isOpenQuestion)) w.updatedAt = new Date(this.now()).toISOString();
     });
     // Recorded: the reply goes back now. The message goes through the queue (server/message-queue.ts), which saves it
     // before sending, retries what never left, and reads the chat before resending what may have.
     const recorded = findWorkspace(await this.store.snapshot(), workspaceId).questions.find(q => q.id === questionId)!;
-    if (this.queue && (action === "send" || action === "resend")) {
+    // Kept for later: no answer, so nothing goes to the agent.
+    if (this.queue && (action === "send" && recorded.answer || action === "resend")) {
       const id = answerItemId(workspaceId, recorded);
       const queued = this.queue.get(id);
       if (action === "resend" && queued && !["sent", "cancelled"].includes(queued.state)) await this.queue.retry(id);
@@ -1002,7 +1011,7 @@ export class Engine {
     ]);
     return this.store.mutate(state => {
       const w = ownedWorkspace(state, agentId, workspaceId);
-      w.runtimeBusy = runtime.busy; w.runtimeReason = runtime.reason; w.taskAgents = runtime.taskAgents; if (runtime.taskMovers === false) w.taskMovers = false; else if (runtime.taskMovers === true) delete w.taskMovers;
+      w.runtimeBusy = runtime.busy; w.runtimeReason = runtime.reason; w.taskAgents = runtime.taskAgents; if (runtime.taskMovers === false) w.taskMovers = false; else if (runtime.taskMovers === true) delete w.taskMovers; if (runtime.parkedWakes === false) w.parkedWakes = false; else delete w.parkedWakes;
       w.backgroundBusy = runtime.backgroundBusy ?? false;
       w.mainBusy = repairWait(runtime);
       if (runtime.archived) w.archived = true;

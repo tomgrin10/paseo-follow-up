@@ -69,4 +69,5 @@ export function rollupLine(green: readonly string[], failing: number, who: strin
 export function routedVerdictLine(who: string, failing: boolean): string;
 export function routedWaitLine(refs: readonly string[]): string;
 export const dispositionLine: (time: string, turn: string) => string;
+export const NOTHING_NAMED_NOTE: string;
 export const secondAskLine: (title: string) => string;

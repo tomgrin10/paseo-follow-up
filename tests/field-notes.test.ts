@@ -1,4 +1,5 @@
 import test from "node:test";
+import { NOTHING_NAMED_NOTE } from "../shared/agent-text.mjs";
 import assert from "node:assert/strict";
 import { fakeServer, hangingHost, type Registered } from "./support/hanging-host";
 import { seed } from "./support/seed";
@@ -32,7 +33,11 @@ test("agent-text-has-one-home: update_obligation's reply says the trigger and co
   // This test is about the field rules; the third open task would add the coordination band note (its own test).
   await run("follow.set-feature", { id: "coordination", on: false });
   const plain = await update({});
-  assert.equal(plain.note, undefined, "no field rules when no field with rules is set");
+  // parked-names-its-wake: a waiting task with nothing named to wake it carries the one teach note, no field rules.
+  assert.equal(plain.note, NOTHING_NAMED_NOTE, "no field rules when no field with rules is set");
+  await run("follow.set-feature", { id: "parked-wakes", on: false });
+  assert.equal((await update({ title: "Check the invented import job" })).note, undefined, "the switch off: no note");
+  await run("follow.set-feature", { id: "parked-wakes", on: true });
   const timed = await update({ title: "Look at the invented registry again", trigger: { event: "at", inMinutes: 90 } });
   assert.equal(timed.note, triggerNote);
   const reply = await update({ title: "Reply to the invented requester", status: "pending", communication: { threadUrl: "https://acme.slack.com/archives/C0123456/p1767261600000100", recipient: "Requester", purpose: "progress" } });

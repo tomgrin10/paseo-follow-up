@@ -109,6 +109,20 @@ export function taskSchedule(o: Obligation, w: Workspace, now = Date.now()): { r
   return { ready: due <= now, dueAt: new Date(due).toISOString(), label };
 }
 
+/**
+ * Whether a task's trigger can still fire. An at trigger until it went out (server/scheduled-tasks.ts); merge and deploy
+ * while the task has PRs that haven't reached that stage yet. A trigger on a task Follow-up doesn't follow
+ * (`enable_follow_up` off), a merge or deploy trigger with no PRs, or a `now` trigger (it joins the next message, and is
+ * done once that goes) never fires again, so it moves nothing.
+ */
+export function triggerWaits(o: Obligation, w: Pick<Workspace, "prs">, now: number): boolean {
+  const t = o.trigger;
+  if (!t || t.sentAt || t.notSent || !o.enable_follow_up) return false;
+  if (t.event === "at") return !!t.at;
+  if (t.event === "now" || !o.afterPrs.length) return false;
+  return !taskSchedule(o, w as Workspace, now).ready;
+}
+
 /** The one line under the sheet's choices: what the selected one does. */
 export const TRIGGER_HELP = {
   manual: "Comes due when its PRs merge or deploy, or one closes unmerged (the agent gets a message), or on its re-check date; the agent is reminded at the end of its turn.",

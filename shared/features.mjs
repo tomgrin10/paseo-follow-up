@@ -180,6 +180,18 @@ export const FEATURES = [
     ],
   },
   {
+    id: "parked-wakes", label: "Name what wakes a waiting task", category: "agents", store: "agents", field: "enable_parked_wakes", default: true,
+    does: "Waiting tasks say when nothing will wake them, set times go to the owner, and \"later\" answers come back.",
+    off: "Off: as before.",
+    tools: [],
+    gates: [
+      { id: "parked-wakes:rows", kind: "data", where: "index.server.ts", what: "the waiting line" },
+      { id: "parked-wakes:owner", kind: "background", where: "index.server.ts", what: "times to the owner" },
+      { id: "parked-wakes:later", kind: "data", where: "index.server.ts", what: "\"later\" answers" },
+      { id: "parked-wakes:note", kind: "data", where: "index.server.ts", what: "update_obligation's note" },
+    ],
+  },
+  {
     id: "wait", label: "Wait for background jobs", category: "agents", store: "agents", field: "enable_wait", default: true,
     does: "Agents hand a long job to Follow-up and get one message when it ends, instead of polling.",
     off: "Off: no wait_* tools and no words about them.",

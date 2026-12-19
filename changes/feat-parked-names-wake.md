@@ -1,0 +1,1 @@
+- Waiting tasks now say when nothing named will wake them, a task's set time goes to the agent that owns it, and a question you answer "later" comes back tomorrow or at the time you name. Settings has a switch.

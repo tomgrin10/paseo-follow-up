@@ -21,7 +21,7 @@ import { downstackScan, forgeName, graphiteReady, forgeMerges, mergeBlockers, pr
 import { groupNeeds, waitingItems, waitsOnOthers } from "./needs-group";
 import { askedFor, askedFrom, noReviewers, reviewerLabel, reviewersAsk } from "./reviewers";
 import { developerMerges, maintainersWait, whoMerges } from "./pr-workflow";
-import { isOpen as questionOpen, questionState, type QuestionState } from "./questions";
+import { isOpen as questionOpen, questionState, type QuestionState, deferredNow } from "./questions";
 import { isOutsideId, outsideQuestions, runOpen } from "./outside-run";
 import { flagFate, sectionOf, type InboxRow } from "./inbox";
 import { alertLive, alertNeedKey, alertOrder, type Alert, type AlertField } from "./alerts";
@@ -436,7 +436,8 @@ function computeAllNeeds(w: Workspace, now: number): NeedItem[] {
   // A capped task or an uncertain action about one tracked PR links it like the merge and reviewers rows do.
   const linkFor = (key: string) => { const pr = w.prs.find(p => p.key === key); return pr ? { pr: prLink(pr) } : {}; };
   // A question that stopped the agent outranks everything: nothing moves until it's answered.
-  const open = questions.filter(questionOpen);
+  // parked-names-its-wake: a question the developer answered "later" is out of Needs you until its time (shared/question-later.ts).
+  const open = questions.filter(q => questionOpen(q) && !deferredNow(q as { later?: { until: string } | null }, now));
   for (const q of open.filter(q => questionState(q) === "stopped")) items.push({ kind: "question", key: `question:${q.id}`, questionId: q.id, title: q.title, detail: q.question, state: "stopped", big: q.big });
   // Another plugin's urgent item comes next: the machine or a guard needs a person before work can move.
   const alerts = liveAlerts(w, now);

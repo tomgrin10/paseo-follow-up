@@ -189,6 +189,8 @@ export const closedHeader = n => `Follow-up: ${n === 1 ? "1 task you worked on w
  */
 export const dispositionLine = (time, turn) => `Follow-up: the developer asked for something at ${time} (turn ${turn}) and it has no task yet. Record it: update_obligation with fromTurn "${turn}" (a new task, or the open one it belongs to). If this turn already answered it, call sync_workspace with answered "${turn}" instead.`;
 /** update_obligation's reply when a task already carries a different developer turn (one ask, one task). */
+/** parked-names-its-wake: update_obligation's note on a waiting task that names nothing that wakes it (never a refusal). */
+export const NOTHING_NAMED_NOTE = "Saved as waiting, but nothing named wakes it: no open PR, question, trigger or waitsFor. Add waitsFor (the issue or PR link) or a trigger (a time, or merge/deploy of its PRs); otherwise Follow-up counts it as idle and checks back with its owner.";
 export const secondAskLine = title => `This adds a second ask to "${title}": give it its own task unless it is the same work.`;
 export const nothingMovingAsk = "For each: pick it up yourself or with the agent that had it, hand it on, record what it waits for (update_obligation with waitsFor, a trigger or a recheck date), or mark it done with evidence if it is finished.";
 /** The main agent's load advice (docs/coordination.md section 3): in sync_workspace's reply, at most once an hour, Coordination tips on. */

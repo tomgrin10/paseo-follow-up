@@ -37,6 +37,8 @@ import { changeRequestAnswer, reviewAsks as reviewAsksOf, someoneElses, threadsT
 import { needsRepair } from "./attention";
 import { PRESENCE, claimsWorking, taskStatus, waitedAgent, type TaskAgents } from "./task-status";
 import { movable, taskBacking } from "./task-movers";
+import { namedWake, NOTHING_NAMED } from "./parked";
+import { triggerWaits } from "./task-trigger";
 import { cadence, movingReason, OBSERVATION_FRESH_MS, POLL_IDLE_MS, RUNNING_POLL_MS, TICK_MS } from "./poll";
 import { staleUpdatePhase, type UpdatePhase } from "./updates";
 import { foldedAsk, needsYouBlock, onceViolation } from "./needs-block";
@@ -533,6 +535,24 @@ export const INVARIANTS: Invariant[] = [
         if (!movable(o)) continue;
         const s = taskStatus(o, w, agents, now);
         if (s.agentId && agents[s.agentId]?.jobEnded && (s.tone === "working" || claimsWorking(s.text))) return `task ${o.id} reads "${s.text}" on a job that ended unheard`;
+      }
+      return null;
+    },
+  },
+  {
+    id: "parked-names-its-wake",
+    why: "2026-12-16: 18 asks sat as waiting or working with nothing that would ever move them (11 on the developer, 7 on upstream work nobody watched), a merge trigger on a task with no PRs read \"Check-back set\" for days, and a question answered \"later\" never came back. A trigger counts as moving a task only while it can still fire, and a waiting task that names no wake (a time, its PRs, waitsFor, a question) says so on its row instead of reading as parked.",
+    check(w, now) {
+      if (w.taskMovers === false || w.parkedWakes === false) return null;
+      const agents = w.taskAgents ?? {};
+      for (const o of followUpObligations(w)) {
+        if (!movable(o)) continue;
+        const b = taskBacking(o, w, agents, now);
+        if (b.movers.some(m => m.kind === "time") && !triggerWaits(o, w, now)) return `task ${o.id} counts a trigger that can no longer fire as moving it`;
+        if (o.status !== "waiting" || o.movedTo) continue;
+        const s = taskStatus(o, w, agents, now);
+        if (!namedWake(o, w, now) && !b.leaf && !b.movers.length && !s.text.startsWith(NOTHING_NAMED) && !o.trigger?.notSent && !["Queued", "Sent", "Ready to send"].includes(s.text)) return `waiting task ${o.id} names no wake but reads "${s.text}"`;
+        if (s.text.startsWith(NOTHING_NAMED) && (namedWake(o, w, now) || b.movers.length)) return `waiting task ${o.id} reads "${s.text}" while something wakes it`;
       }
       return null;
     },

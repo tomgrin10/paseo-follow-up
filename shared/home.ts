@@ -15,7 +15,7 @@ import { agentRunning, flagFate, quietFinish, rowTitle, sectionOf, type InboxRow
 import { settled, summary } from "./model";
 import { prTotal } from "./lite-list";
 import type { ListPr as Pr, ListWorkspace as Workspace } from "./list";
-import { isOpen as questionOpen } from "./questions";
+import { isOpen as questionOpen, deferredNow } from "./questions";
 import { withSettledBrief } from "./optimistic-answers";
 import { taskSchedule } from "./task-trigger";
 import { agentFacts, lowerLead, nowOf, positionText, type NowWorkspace } from "./now";
@@ -474,7 +474,7 @@ function chipPrUrl(w: Workspace | undefined, pr: PrChip): string | null {
 /** The row's chips: its headline's ask, the questions in Needs-you order (the one the line names first). */
 function chipsOf(key: HeadlineKey, agentId: string | null, w: Workspace | undefined, items: readonly NeedItem[], brief: InboxRow["brief"] | null | undefined, pr: PrChip | null): RowChips | null {
   const order = items.filter((i): i is Extract<NeedItem, { kind: "question" }> => i.kind === "question").map(i => i.questionId);
-  const qs = (w?.questions ?? []).filter(q => questionOpen(q));
+  const qs = (w?.questions ?? []).filter(q => questionOpen(q) && !deferredNow(q, Date.now()));
   const questions = [...order.map(id => qs.find(q => q.id === id)).filter(<T,>(q: T | undefined): q is T => !!q), ...qs.filter(q => !order.includes(q.id))];
   return rowChips({ key, agentId, workspaceId: w?.id ?? null, brief: brief ?? null, questions: questions as never, liveItems: items, pr: pr ? { label: pr.label, url: chipPrUrl(w, pr) } : null, send: sendAsk(items) });
 }

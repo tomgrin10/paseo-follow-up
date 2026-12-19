@@ -115,6 +115,12 @@ export const questionSchema = lazySchema(() => z.object({
   /** Which path created it (1.4.0-beta.25): ask_question, a needs_you decision, or a blocked task. Older records: null. */
   via: z.enum(["ask", "needs_you", "task"]).nullable().optional(),
   /**
+   * parked-names-its-wake: the developer answered "later" (shared/question-later.ts). The question stays open and its
+   * task still waits on them, but it is out of Needs you until `until`, then back once by itself. `by` is who said it
+   * ("developer", or "agent:<id>" for answer_question).
+   */
+  later: z.object({ until: z.string(), at: z.string(), by: z.string().nullable() }).nullable().optional(),
+  /**
    * A blocked task's card that asks the developer to do something and report back ("Share the page with alice and tell
    * me when they've picked"), not to decide: one Done option (TASK_DONE), never "write the decision" (one-ask-one-item).
    */
@@ -131,6 +137,9 @@ export type Question = z.infer<typeof questionSchema>;
 export type Answer = z.infer<typeof answerSchema>;
 
 export const isOpen = (q: Pick<Question, "answer" | "closed">) => !q.answer && !q.closed;
+/** parked-names-its-wake: a question answered "later" (shared/question-later.ts) whose time is still ahead: open, out of Needs you. */
+export const deferredNow = (q: { later?: { until: string } | null; answer?: unknown; closed?: unknown }, now: number) =>
+  !!q.later && !q.answer && !q.closed && Date.parse(q.later.until) > now;
 /**
  * A task blocked on the developer: blocked with a real question for them (`ask`). Only these become questions, flag
  * Needs you or count as the developer's. A task blocked on a PR or another agent has no ask (agents use waiting).

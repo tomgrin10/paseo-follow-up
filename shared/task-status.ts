@@ -7,6 +7,7 @@ import { isLive, LIVE_STATUSES } from "./agent-load";
 import { obligationDelivery } from "./task-rows";
 import { taskQuestion } from "./questions";
 import { stoppedText, taskBacking, waitsForText, type MoverAgent, type MoverKind } from "./task-movers";
+import { namedWake, NOTHING_NAMED } from "./parked";
 
 /**
  * A task's status line, shared by the task row and the Task sheet (invariant `a-task-only-says-working-when-its-agent-is`).
@@ -120,6 +121,23 @@ function waitsForLine(o: Obligation, w: Workspace): TaskStatus | null {
   return w.taskMovers !== false && o.waitsFor ? { text: `Waits for ${waitsForText(o.waitsFor.url)}`, tone: "scheduled", agentId: null } : null;
 }
 
+/**
+ * parked-names-its-wake: a waiting task that names nothing that wakes it (no trigger that can fire, no waitsFor, no open
+ * PR or question) and that nothing moves says so, with its idle agent: "Waiting on nothing named · Builder idle". Never
+ * a re-check date that reads as a wait. Null when it names a wake, something moves it, or the switch is off.
+ */
+export function nothingNamedLine(o: Obligation, w: Workspace, agents: TaskAgents, now: number): TaskStatus | null {
+  // A time that didn't go out keeps its row ("Didn't go out · the agent was archived"): it says why.
+  if (w.taskMovers === false || w.parkedWakes === false || o.trigger?.notSent || namedWake(o, w, now)) return null;
+  const b = taskBacking(o, w, agents, now);
+  if (b.leaf || b.movers.length) return null;
+  const id = b.stopped?.agentId;
+  const live = id ? agents[id] : undefined;
+  if (!id || !live) return { text: NOTHING_NAMED, tone: "idle", agentId: null };
+  const p = PRESENCE[live.state];
+  return { text: `${NOTHING_NAMED} · ${name(live)} ${p.word}`, tone: live.state, agentId: p.opens ? id : null, link: p.link };
+}
+
 /** `agents` defaults to the live states the engine stores on the workspace (`w.taskAgents`), the same ones the live line,
  * the summary and Home read. */
 export function taskStatus(o: Obligation, w: Workspace, agents: TaskAgents = w.taskAgents ?? {}, now = Date.now()): TaskStatus {
@@ -135,6 +153,8 @@ export function taskStatus(o: Obligation, w: Workspace, agents: TaskAgents = w.t
   if (delivery) return { text: delivery === "sent" ? "Sent" : "Queued", tone: delivery, agentId: null };
   const schedule = taskSchedule(o, w, now);
   if (schedule.ready) return { text: "Ready to send", tone: "ready", agentId: null };
+  const unnamed = o.status === "waiting" ? nothingNamedLine(o, w, agents, now) : null;
+  if (unnamed) return unnamed;
   const on = o.status === "waiting" ? waitingOn(o, w, agents, o.enable_follow_up && o.trigger ? schedule.label : dueLabel(o, w, now)) ?? waitsForLine(o, w) : null;
   return on ?? { text: schedule.label, tone: "scheduled", agentId: null };
 }

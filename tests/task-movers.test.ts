@@ -199,7 +199,7 @@ test("review fixes (#978): counted jobs, failed reads, traversal order, disabled
   assert.ok(moverAgentIds(shape(q, p), children).includes("y"));
 
   // A check-back moves a task only while Follow-up for it is on.
-  const trigger = { at: ago(-30), sentAt: null } as never;
+  const trigger = { event: "at", at: ago(-30), sentAt: null } as never;
   const agents = { coord: { title: "Coordinator", state: "idle" as const, since: ago(40) } };
   const off = workspace({ prs: [], obligations: [task("t1", { workingAgentId: "coord", trigger, enable_follow_up: false })], taskAgents: agents });
   assert.equal(taskStatus(off.obligations[0], off, agents, now).text, "Stopped 40m ago · Coordinator idle");

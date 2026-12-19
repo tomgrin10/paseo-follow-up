@@ -89,6 +89,7 @@ function QuestionSettings({ theme }: Pick<PluginSurfaceProps, "theme">) {
     <FeatureSwitch id="task-nudges" />
     <FeatureSwitch id="landed-closes" />
     <FeatureSwitch id="turn-dispositions" />
+    <FeatureSwitch id="parked-wakes" />
   </SettingsSection>;
 }
 

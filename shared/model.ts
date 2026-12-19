@@ -396,6 +396,8 @@ export const workspaceSchema = lazySchema(() => z.object({
     parentAgentId: idSchema.nullable().optional(), since: z.string().nullable().optional(), paused: z.literal(true).optional(), jobEnded: z.literal(true).optional() })).optional(),
   /** What moves a task (`enable_task_movers`) as the last pass read it; absent: on (unknown is not off). */
   taskMovers: z.boolean().optional(),
+  /** Parked work names its wake (`enable_parked_wakes`, shared/parked.ts) as the last pass read it; absent: on. */
+  parkedWakes: z.boolean().optional(),
   /** pr-events-go-to-the-pr-owner (shared/coordination.ts prRoutes): open PRs a coordinator owns in its own workspace, by
    * PR key, written by the engine's pass. Their repairs and check results go there; this workspace sends none. */
   prRoutes: z.record(z.string(), z.object({ agentId: idSchema, workspaceId: idSchema, title: z.string().nullable() })).optional(),
