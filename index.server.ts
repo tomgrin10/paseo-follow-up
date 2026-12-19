@@ -741,10 +741,11 @@ export default function contribute(server: PluginServerContext) {
       });
     },
   });
-  const enqueueMessage = (agentId: string, text: string, messageId: string, by?: string, images: ImageRef[] = [], from?: string) => {
+  const messageItem = (agentId: string, text: string, messageId: string, by?: string, images: ImageRef[] = [], from?: string) => {
     const key = gateway.directory.cached(agentId)?.workspaceId ?? `agent:${agentId}`;
-    queue.enqueue({ id: `message:${agentId}:${messageId}`, kind: "message", key, ref: { agentId }, messageId, text, ...(by ? { by } : {}), ...(from ? { from } : {}), ...(images.length ? { images } : {}), priority: "now", state: "queued" });
+    return { id: `message:${agentId}:${messageId}`, kind: "message" as const, key, ref: { agentId }, messageId, text, ...(by ? { by } : {}), ...(from ? { from } : {}), ...(images.length ? { images } : {}), priority: "now" as const, state: "queued" as const };
   };
+  const enqueueMessage = (agentId: string, text: string, messageId: string, by?: string, images: ImageRef[] = [], from?: string) => { queue.enqueue(messageItem(agentId, text, messageId, by, images, from)); };
   onDaemonReconnect(() => queue.reconnected());
   // One connection try per probe while Paseo is down, on the queue's (harness-scaled) clock.
   daemonReopenGap(REOPEN_GAP_MS * queue.scale);
@@ -1751,9 +1752,9 @@ export default function contribute(server: PluginServerContext) {
           if (!api) throw new Error("Follow-up isn't connected to Paseo yet.");
           agentId = (await overseer.begin(api as unknown as OverseerPaseo)).agentId!;
         }
-        if (queue.get(`message:${agentId}:${key}`)) return;
-        enqueueMessage(agentId, text, key, "developer");
-        await queue.flush();
+        // Once per batch key, whatever agent (a recreated Assistant) and however long ago; every return waits for
+        // queue.json to hold it, so a failed write keeps the batch in inbound.json (issue #998).
+        await queue.enqueueOnce(key, messageItem(agentId, text, key, "developer"));
       },
       targets: async query => {
         const names = new Map((await paseoWorkspaces()).map(w => [w.id, w.name]));

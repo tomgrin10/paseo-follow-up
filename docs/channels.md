@@ -130,8 +130,8 @@ message and button press from the poller's journal.
   agents), and `/to <words>` matches a workspace by name (`shared/search.ts`). Both set where messages go from then
   on, and `/to assistant` goes back. A reply to a bot message that's about a workspace (each is remembered with its
   target) goes to that workspace's agent. Only a paired person's button press counts.
-- **Delivery.** Through the message queue: saved before it's sent, and taken once per id, which is the batch's key
-  (`telegram:<chat>:<first update>-<last update>`). The Assistant gets it as a message from the developer, and so
+- **Delivery.** Through the message queue (`MessageQueue.enqueueOnce`): saved before it's sent, and taken once per
+  batch key (`telegram:<bot>:<chat>:<first update>-<last update>`), whatever agent it's for. The Assistant gets it as a message from the developer, and so
   does an agent; when the Assistant isn't running, `overseer.ask` starts it. A failed delivery goes again with the
   same key, from 5 s doubling to a minute, without another quiet wait.
 - **Nothing lost or twice.** Everything is saved to `telegram/inbound.json` before the update leaves the poller's
@@ -139,9 +139,12 @@ message and button press from the poller's journal.
   the poller's retry runs it again). A command (`/send`, `/to`, `/start`) or a button is saved as handled before it
   runs (invariant 1021): a replay never runs it twice, and one that throws is unmarked so the retry runs it. A batch is frozen and saved
   before its first try: a retry sends the same items under the same key (`telegram:<bot>:<chat>:<first>-<last>`) on
-  its own timer, and later messages make the next batch. It counts as delivered once the message queue has the key on
-  disk; a key the queue has, live or settled, is never enqueued again. The state is per bot: another bot's update ids
-  start clean. Inbound starts only once the worker is ready (never two workers on one file), and stops writing when it
+  its own timer, and later messages make the next batch. It counts as delivered once queue.json holds it: every
+  `enqueueOnce` return waits for the queue's write, so a failed write throws and the batch stays in inbound.json. The
+  queue keeps the keys it took (`handed`, the last 2,000) apart from its settled items, so a replay after a crash, a
+  recreated Assistant or any number of settled items since never enqueues a key twice (issue #998). The state is per
+  bot: another bot's update ids start clean, and each message keeps the bot it came through, so a batch never mixes
+  bots and its key names its own. Inbound starts only once the worker is ready (never two workers on one file), and stops writing when it
   stops. A restart resumes transcriptions, timers and frozen batches.
 - **Outgoing words pass one hook.** Every text the inbound path sends to Telegram (acks are reactions, so they
   carry none) goes through `filter`, a neutral hook that can change or drop it. That includes the `/to` picker's button
