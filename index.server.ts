@@ -156,7 +156,7 @@ import { copyFile, readFile, rename, stat } from "node:fs/promises";
 import { HistoryCache } from "./server/history-cache";
 import { Governor } from "./server/governor";
 import { ListCache } from "./server/list-cache";
-import { scopeWriter, workflowSummary } from "./server/scopes";
+import { firstRunStamp, scopeWriter, workflowSummary } from "./server/scopes";
 import { turnPrint } from "./server/outside-runs/turn-print";
 import { maintainTasks, type NudgeReceipt } from "./shared/task-due";
 import { PrWorkflowStore } from "./server/pr-workflow";
@@ -367,7 +367,9 @@ export default function contribute(server: PluginServerContext) {
   let dispositionsDry = true;
   let nothingMovingOf: ((w: Workspace) => NothingMovingEntry[]) | null = null;
   const listOf = (w: Workspace) => taskNudgesOn && nothingMovingOf && w.taskMovers !== false && w.taskAgents ? nothingMovingOf(w) : null;
-  const writeScopes = scopeWriter(directory, { agent: w => prWorkflow.agentWorkflow(workspaceRepo(w), touchedRepos(w)), summary: state => workflowSummary([...knownRepos(state)].map(r => prWorkflow.agentMode(r))), runFile: w => gateway.outsideRuns?.file(w.id) ?? null, taskLinks: () => taskLinksOn, dispositions: () => dispositionsOn ? (dispositionsDry ? "dry-run" : true) : false, nothingMoving: listOf });
+  // 876.2: the finished-task count starts when it first runs with its switch on (no backlog at install).
+  const doneStamp = firstRunStamp(join(directory, "rollup-done-since.json"));
+  const writeScopes = scopeWriter(directory, { agent: w => prWorkflow.agentWorkflow(workspaceRepo(w), touchedRepos(w)), summary: state => workflowSummary([...knownRepos(state)].map(r => prWorkflow.agentMode(r))), runFile: w => gateway.outsideRuns?.file(w.id) ?? null, taskLinks: () => taskLinksOn, doneSince: async () => taskNudgesOn ? doneStamp() : null, dispositions: () => dispositionsOn ? (dispositionsDry ? "dry-run" : true) : false, nothingMoving: listOf });
   // Every write: scopes for the hooks, then any open brief whose questions are now all settled resolves (every answer
   // path writes here, so one check covers them all; tests/stale-brief.test.ts).
   // Not awaited: onChanged runs inside the store's write queue, and resolving a brief can write the store again

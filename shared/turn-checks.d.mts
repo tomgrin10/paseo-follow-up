@@ -49,9 +49,11 @@ export type TurnEndFacts = {
   /** When the turn started (ms); 0 when the hook never saw it. */
   startedAt?: number;
   /** pr-events-go-to-the-pr-owner: the main agent's roll-up (scopes.json) and the key it last heard. */
-  rollup?: { line: string; prs: Record<string, string> } | null;
+  rollup?: { line: string; prs: Record<string, string>; done?: Record<string, string> } | null;
   /** Each PR's state the agent last heard, by the roll-up or by its own watch. */
   rollupSaid?: Record<string, string> | null;
+  /** 876.2: the finished-task keys the agent already heard counted (the receipt's `done`). */
+  rollupDoneSaid?: Record<string, unknown> | null;
   /** a-nudge-checks-the-leaf-first: the main agent's list of tasks nothing moves (scopes.json `nothingMoving`) and what it last heard. */
   nothingMoving?: readonly NothingMovingEntry[] | null;
   nothingMovingSaid?: NothingMovingReceipt | null;
@@ -123,3 +125,7 @@ export const DISPOSITION_KEEP_MS: number;
 export function pickDisposition(file: { pending?: unknown } | null | undefined, change: { add?: PendingDisposition; clear?: string | null }, now: number): { pending: PendingDisposition[] };
 export function openWork(tool: unknown, input: unknown): "handoff" | "background" | "pr" | "scheduled" | "asked" | null;
 export function promisesLater(text: unknown): boolean;
+/** 876.2: the finished-task keys in the roll-up the agent hasn't heard counted. */
+export function freshDone(rollup: { done?: Record<string, string> } | null | undefined, heard: Record<string, unknown> | null | undefined): number;
+/** a-count-never-costs-a-turn (876.2): the count for the next prompt's hook text, and the receipt to save with it. */
+export function promptDone(role: string | null | undefined, rollup: { done?: Record<string, string> } | null | undefined, heard: { prs?: Record<string, string>; done?: Record<string, unknown> } | null | undefined): { line: string | null; receipt: { prs: Record<string, string>; done: Record<string, string>; at: number } | null };

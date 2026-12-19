@@ -200,6 +200,8 @@ export const loadLine = (agents, total) => `${agents} of your ${total} turns thi
  * its coordinators' open PRs; their checks and repairs go to the coordinators. Facts, so Coordination tips doesn't hide it.
  */
 export const rollupLine = (green, failing, who, running) => `Coordinators' PRs: ${[green.length ? `${green.length} green (${green.slice(0, 5).join(", ")}${green.length > 5 ? ", …" : ""})` : null, failing ? `${failing} failing (with ${who})` : null, running ? `${running} running` : null].filter(Boolean).join(", ")}. Merges are yours.`;
+/** 876.2: the roll-up's count of tasks the main agent's coordinators finished that it hasn't heard of. */
+export const doneRollupLine = n => `${n} task${n === 1 ? "" : "s"} done by coordinators since your last turn.`;
 /** A routed PR's watch message to the agent that asked (pr-events-go-to-the-pr-owner): who has it, so it doesn't fix it too. */
 export const routedVerdictLine = (who, failing) => `With ${who}${failing ? ", who gets the repair" : ""}; merges are yours.`;
 /** wait_for_checks' reply line for routed PRs: the coordinator hears too; the caller ends its turn as usual. */

@@ -7,7 +7,7 @@
  * Plain JS that imports only ./agent-text.mjs, so scripts/build.mjs can inline it into the hook (types:
  * turn-checks.d.mts). Internal helpers carry a `tc` prefix so the inlined copy can't collide with the file it lands in.
  */
-import { closedHeader, dueHeader, named, nothingMovingAsk, nothingMovingHeader, restartToolsLine, ownerDueHeader, nudgeReasonFor, stillOpenLine, stopReason, syncBookkeeping, syncCall, turnEndPrefix } from "./agent-text.mjs";
+import { closedHeader, doneRollupLine, dueHeader, named, nothingMovingAsk, nothingMovingHeader, restartToolsLine, ownerDueHeader, nudgeReasonFor, stillOpenLine, stopReason, syncBookkeeping, syncCall, turnEndPrefix } from "./agent-text.mjs";
 
 const tcRecord = v => typeof v === "object" && v !== null && !Array.isArray(v);
 const tcAsks = v => tcRecord(v) && typeof v.question === "string" && v.question.trim().length > 0 && Array.isArray(v.options) && v.options.length > 0;
@@ -318,7 +318,7 @@ export function turnEndDecision(f) {
   const ownerAny = owner.lines.length > 0 || owner.due.length > 0;
   // pr-events-go-to-the-pr-owner: the main agent hears its coordinators' PRs once per change of what's green or failing.
   const said = f.rollupSaid && typeof f.rollupSaid === "object" ? f.rollupSaid : {};
-  const rollup = f.role === "main" && f.rollup?.line && Object.entries(f.rollup.prs ?? {}).some(([k, v]) => said[k] !== v) ? f.rollup.line : null;
+  const prNews = f.role === "main" && !!f.rollup?.line && Object.entries(f.rollup.prs ?? {}).some(([k, v]) => said[k] !== v);
   // a-nudge-checks-the-leaf-first: the main agent's one list of tasks nothing moves, at most once an hour.
   const moving = f.role === "main" && f.nothingMoving?.length ? pickNothingMoving(f.nothingMoving, f.nothingMovingSaid ?? {}, f.now) : { lines: [], receipt: null };
   // 985.2: tasks Follow-up closed that this agent owns or is linked to, each once.
@@ -330,8 +330,31 @@ export function turnEndDecision(f) {
   const due9 = f.role === "main" && f.developerAsk && !f.disposed && f.dispositionSaid !== f.developerAsk.turn ? f.developerAsk : null;
   const disposition = due9 && !f.dispositionDry ? due9 : null;
   const shadow = due9 && f.dispositionDry ? due9 : null;
+  const others = sync || nudge || picked.lines.length > 0 || stillOpen.length > 0 || ownerAny || prNews || moving.lines.length > 0 || closed.lines.length > 0 || !!disposition;
+  // 876.2: how many tasks its coordinators finished that it hasn't heard of (`rollupDoneSaid`, the receipt's `done`).
+  // a-count-never-costs-a-turn: it rides only on a turn end that continues for something else; otherwise the next
+  // prompt's hook text says it (`promptDone`), so it never makes a turn of its own.
+  const fresh = f.role === "main" && others ? freshDone(f.rollup, f.rollupDoneSaid) : 0;
+  const rollup = [prNews ? f.rollup.line : null, fresh ? doneRollupLine(fresh) : null].filter(Boolean).join(" ") || null;
   // The nudge's update_obligation clause only for a session that has it (nudgeReasonFor).
-  return { sync, nudge, nudgeTasks: can("due"), due: picked.lines, receipt: picked.lines.length ? picked.receipt : null, stillOpen, owner, rollup, moving, closed, disposition, shadow, any: sync || nudge || picked.lines.length > 0 || stillOpen.length > 0 || ownerAny || !!rollup || moving.lines.length > 0 || closed.lines.length > 0 || !!disposition };
+  return { sync, nudge, nudgeTasks: can("due"), due: picked.lines, receipt: picked.lines.length ? picked.receipt : null, stillOpen, owner, rollup, moving, closed, disposition, shadow, any: others };
+}
+
+/** 876.2: the finished-task keys in the roll-up (`rollup.done`) the agent hasn't heard counted (`heard`, the receipt's `done`). */
+export function freshDone(rollup, heard) {
+  const done = rollup?.done && typeof rollup.done === "object" ? rollup.done : {};
+  const said = heard && typeof heard === "object" ? heard : {};
+  return Object.keys(done).filter(k => !Object.hasOwn(said, k)).length;
+}
+
+/**
+ * a-count-never-costs-a-turn (876.2): the main agent's finished-task count for the hook text at its next prompt, when a
+ * turn end didn't carry it. `line` null when nothing is new; `receipt` the roll-up receipt to save with the count said.
+ */
+export function promptDone(role, rollup, heard) {
+  if (role !== "main") return { line: null, receipt: null };
+  const n = freshDone(rollup, heard?.done);
+  return n ? { line: doneRollupLine(n), receipt: { prs: heard?.prs && typeof heard.prs === "object" ? heard.prs : {}, done: rollup.done, at: Date.now() } } : { line: null, receipt: null };
 }
 
 /**

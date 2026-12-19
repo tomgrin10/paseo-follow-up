@@ -624,8 +624,13 @@ waiting one, and a waiting one says what moves it ("Check alert emails in stagin
     said when a PR's green or failing state differs from the one the agent last heard (receipt
     `hook-state/rollup-<agent>.json` `prs`, which the worker also writes when the agent's own watch told it), never for
     running alone. Merges stay with the main agent. These are facts: Coordination tips off changes none of it.
+    The same line also counts the tasks the agents it handed them to finished since it last heard ("2 tasks done by
+    coordinators since your last turn.", `coordinatorsDone`, `rollup.done`, receipt `done`; Follow-up's landed-work
+    closes count, dry-run ones never do; only finishes after the count first ran, `rollup-done-since.json`), each
+    once, while One list of tasks nothing moves is on (invariant 876.2). The count never continues a turn by itself:
+    it rides on a turn end that continues anyway, else on the next prompt's hook text (invariant 876.3).
     Providers without the hook don't hear the roll-up yet.
-  Guarded by `tests/coordination.test.ts`, `tests/pr-routing.test.ts` (invariant 876), `tests/coordination-load.test.ts` (invariant 886) and `tests/coordination-lanes.test.ts` (invariant 934).
+  Guarded by `tests/coordination.test.ts`, `tests/pr-routing.test.ts` (invariant 876), `tests/rollup-done-tasks.test.ts` (invariants 876.2, 876.3), `tests/coordination-load.test.ts` (invariant 886) and `tests/coordination-lanes.test.ts` (invariant 934).
 - **Writing tasks.** `update_obligation` writes tasks (`server/obligations.ts`). `afterPrs` uses `owner/repo#number`
   keys. `title` is for a new task; an update by id keeps the stored title unless it passes a new one (invariant 256,
   `title-kept-by-id`). A refusal ends with one valid call, unless it already names the tasks by id (`tasksListed`).

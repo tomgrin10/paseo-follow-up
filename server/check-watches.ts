@@ -147,8 +147,9 @@ export class CheckWatches {
     const state = toldState(kind);
     if (!state || !/^[\w-]+$/.test(agentId)) return;
     const path = join(this.directory, "hook-state", `rollup-${agentId}.json`);
-    const said = await readFile(path, "utf8").then(t => JSON.parse(t) as { prs?: Record<string, string> }).catch(() => ({ prs: {} }));
-    await writeFileAtomic(path, JSON.stringify({ prs: { ...said.prs, [prKey]: state }, at: this.now() }), { mode: 0o600, mkdir: true }).catch(() => undefined);
+    const said = await readFile(path, "utf8").then(t => JSON.parse(t) as { prs?: Record<string, string>; done?: Record<string, string> }).catch(() => ({ prs: {} } as { prs?: Record<string, string>; done?: Record<string, string> }));
+    // 876.2: the finished tasks the agent heard of stay heard.
+    await writeFileAtomic(path, JSON.stringify({ prs: { ...said.prs, [prKey]: state }, ...(said.done && typeof said.done === "object" ? { done: said.done } : {}), at: this.now() }), { mode: 0o600, mkdir: true }).catch(() => undefined);
   }
   /** The queue's `checks` channel: the agent is resolved when the message goes, Paseo reopens unloaded agents; archived targets cancel. */
   attachQueue(queue: MessageQueue): void {
