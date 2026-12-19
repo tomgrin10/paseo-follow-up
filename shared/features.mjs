@@ -134,6 +134,15 @@ export const FEATURES = [
     ],
   },
   {
+    id: "task-movers", label: "What moves a task", category: "agents", store: "agents", field: "enable_task_movers", default: true,
+    does: "A task's line says what is moving it now: the agent at work below its owner, a PR's checks, your answer, or how long ago it stopped.",
+    off: "Off: a task's line names only the agent recorded on it, as before.",
+    tools: [],
+    gates: [
+      { id: "task-movers:rows", kind: "data", where: "index.server.ts", what: "what moves each task, read with the agent list, and the lines that say it" },
+    ],
+  },
+  {
     id: "wait", label: "Wait for background jobs", category: "agents", store: "agents", field: "enable_wait", default: true,
     does: "Agents hand a long job to Follow-up and get one message when it ends, instead of polling.",
     off: "Off: no wait_* tools and no words about them.",

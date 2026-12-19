@@ -11,4 +11,5 @@
    (invariant 1). The inbox rows carry the count as `backgroundWork`, so `background-work-is-running` in
    `rowViolations` guards it too. 2026-12-11, the Paseo 0.21 review: an agent waiting only on agents it started read
    idle, and a Waiting workspace's Archive dropped the warning, because every check read only background work or
-   `status === "running"`. Guarded by `tests/waiting-status.test.ts`.
+   `status === "running"`. Guarded by `tests/waiting-status.test.ts`. For task rows, invariant 978.2 narrows it: a job
+   whose end reached the timeline unanswered is no longer work.

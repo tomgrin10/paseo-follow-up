@@ -112,6 +112,20 @@ test("the inbox tail never reads an unloaded agent", async () => {
   assert.deepEqual(d.reads, ["awake"]);
 });
 
+test("a background tail read (EndedJobs) asks Paseo first: a cached row that still reads loaded never wakes an unloaded agent", async () => {
+  const render = agent("render", "w", { status: "running" });
+  const d = daemon([render], [{ id: "w", name: "w", projectId: "project" }]);
+  const shared = new DaemonDirectory(d.connect);
+  const directory = daemonDirectory(shared, d.connect);
+  await shared.read();
+  // The daemon unloads it; the directory's cached row still says running until its next re-read.
+  Object.assign(render, { status: "idle", activeTurn: undefined });
+  const cachedLoaded = { ...render, status: "running" };
+  (shared as unknown as { cached: (id: string) => unknown }).cached = id => id === "render" ? cachedLoaded : null;
+  assert.deepEqual(await directory.liveTail!("render", 8), []);
+  assert.deepEqual(d.reads, []);
+});
+
 async function engineFixture(t: any, w: Workspace, runtime: Runtime) {
   const root = await temp(t);
   const store = testStore(Store, root); await store.mutate(s => { s.workspaces.push(w); s.migrations = [ACTIVE_SCOPE_MIGRATION]; });

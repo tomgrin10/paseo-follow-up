@@ -114,6 +114,10 @@ export default texts(() => ({
         agents: {
           enable_wait: ["Wait for background jobs", "Name of the Agents setting, as listed on the settings-sync card's list of what differs."],
           enable_outside_runs: ["Show Progress runs", "Name of the Agents setting, as listed on the settings-sync card's list of what differs."],
+          enable_coordination_tips: ["Coordination tips", "Name of the Agents setting, as listed on the settings-sync card's list of what differs."],
+          enable_task_links: ["Hand-offs link their task", "Name of the Agents setting, as listed on the settings-sync card's list of what differs."],
+          enable_task_movers: ["What moves a task", "Name of the Agents setting, as listed on the settings-sync card's list of what differs."],
+          agent_messages_per_hour: ["Agent messages per hour", "Name of the Agents setting, as listed on the settings-sync card's list of what differs."],
         },
         prWorkflow: {
           workflows: ["Workflows", "Name of the Pull requests setting, as listed on the settings-sync card's list of what differs."],

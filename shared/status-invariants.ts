@@ -35,7 +35,8 @@ import { messageStrip, obligationDelivery, repairRows } from "./task-rows";
 import { followUpObligations } from "./follow-up";
 import { changeRequestAnswer, reviewAsks as reviewAsksOf, someoneElses, threadsToFix as fixThreads } from "./pr-ownership";
 import { needsRepair } from "./attention";
-import { PRESENCE, claimsWorking, taskStatus, waitedAgent } from "./task-status";
+import { PRESENCE, claimsWorking, taskStatus, waitedAgent, type TaskAgents } from "./task-status";
+import { movable, taskBacking } from "./task-movers";
 import { cadence, movingReason, OBSERVATION_FRESH_MS, POLL_IDLE_MS, RUNNING_POLL_MS, TICK_MS } from "./poll";
 import { staleUpdatePhase, type UpdatePhase } from "./updates";
 import { foldedAsk, needsYouBlock, onceViolation } from "./needs-block";
@@ -481,15 +482,19 @@ export const INVARIANTS: Invariant[] = [
       const agents = w.taskAgents ?? {};
       const running = (id: string | undefined) => !!id && agents[id]?.state === "working";
       // The task row and sheet, with the stored live states and with none.
-      for (const o of followUpObligations(w)) for (const known of [agents, {}]) {
+      for (const o of followUpObligations(w)) for (const known of [agents, {}] as TaskAgents[]) {
         const s = taskStatus(o, w, known, now);
-        if ((claimsWorking(s.text) || s.tone === "working") && !(known === agents && running(o.workingAgentId))) return `task row "${s.text}" with no live working agent`;
+        // working-means-something-is-moving widens "its agent" to the agent the row names: the deepest one at work.
+        if ((claimsWorking(s.text) || s.tone === "working") && !(known === agents && (running(o.workingAgentId) || (w.taskMovers !== false && !!s.agentId && running(s.agentId))))) return `task row "${s.text}" with no live working agent`;
         if (o.status !== "working" || !o.workingAgentId) continue;
         const live = known[o.workingAgentId];
+        const b = w.taskMovers !== false ? taskBacking(o, w, known, now) : null;
+        const moved = !!b && (!!b.leaf || b.movers.length > 0 || (!!b.stopped?.agentId && !!known[b.stopped.agentId]));
         // An agent the directory doesn't know is words only: no live state, no link, and never "In progress".
-        if (!live && (s.tone !== "unknown" || s.agentId || s.text === "In progress")) return `task row "${s.text}" (${s.tone}) for an agent the directory doesn't know`;
+        if (!live && !moved && (s.tone !== "unknown" || s.agentId || s.text === "In progress")) return `task row "${s.text}" (${s.tone}) for an agent the directory doesn't know`;
         // A known agent's link follows PRESENCE, the table the chat cards read too.
-        if (live && (!!s.agentId !== PRESENCE[live.state].opens || (s.link ?? null) !== PRESENCE[live.state].link)) return `task row "${s.text}" links unlike PRESENCE.${live.state}`;
+        const named = s.agentId ? known[s.agentId] : !moved ? live : undefined;
+        if (named && (!!s.agentId !== PRESENCE[named.state].opens || (s.link ?? null) !== PRESENCE[named.state].link)) return `task row "${s.text}" links unlike PRESENCE.${named.state}`;
       }
       // Anything else that spins or says handling needs a running agent or Follow-up's own batch in flight.
       const working = followUpObligations(w).find(o => o.status === "working" && !running(o.workingAgentId));
@@ -497,6 +502,54 @@ export const INVARIANTS: Invariant[] = [
       if (working && live.icon === "spinner" && live.text.startsWith(working.title)) return `live line spins on "${working.title}" with no live working agent`;
       if (summary(w, now).status === "handling" && !w.runtimeBusy && !inFlight(w) && !liveWorkingTask(w)) return `"${summary(w, now).label}: ${summary(w, now).reason}" with no live working agent`;
       if (trackedGroup(w, now) === "running" && !w.runtimeBusy) return "Home's running group with no live working agent";
+      return null;
+    },
+  },
+  {
+    id: "working-means-something-is-moving",
+    why: "2026-12-16: 19 of 54 task chains were dead (the coordinator idle, its builder idle or closed, no PR moving) while their rows read working or named an idle agent with no age; nobody noticed for 25 min to 2.4 h. A working task's row now says what moves it (shared/task-movers.ts): the deepest agent at work below its owner or linked to it, else a PR's checks, the merge queue, an open question, a Guard pause, a check-back or an outside wait, else \"Stopped <age> · <agent> idle\". Never working without a live mover.",
+    check(w, now) {
+      if (w.taskMovers === false) return null;
+      const agents = w.taskAgents ?? {};
+      for (const o of followUpObligations(w)) {
+        if (o.status !== "working") continue;
+        const s = taskStatus(o, w, agents, now);
+        const b = taskBacking(o, w, agents, now);
+        if (b.leaf && s.agentId !== b.leaf) return `task ${o.id} has ${b.leaf} at work but its row names ${s.agentId ?? "nobody"}: "${s.text}"`;
+        if (!b.leaf && b.movers.length && s.text !== b.movers[0]!.text) return `task ${o.id} is moved by "${b.movers[0]!.text}" but reads "${s.text}"`;
+        if (!b.leaf && !b.movers.length && b.stopped?.agentId && agents[b.stopped.agentId] && !s.text.startsWith("Stopped")) return `nothing moves task ${o.id} but it reads "${s.text}"`;
+        if (s.text.startsWith("Stopped") && (b.leaf || b.movers.length)) return `task ${o.id} reads "${s.text}" while "${b.movers[0]?.text}" moves it`;
+      }
+      return null;
+    },
+  },
+  {
+    id: "waiting-is-working-only-while-the-wait-is-alive",
+    why: "2026-12-16: an agent's background job ended during a Session Guard pause, the turn that would have answered it was cancelled, and Paseo still counted the job, so the agent read working for hours and the dead-chain list missed it. Invariant 416 holds only while the wait is alive: an agent whose job ended unheard (jobEnded, server/task-movers.ts) reads idle and no task row calls it working.",
+    check(w, now) {
+      const agents = w.taskAgents ?? {};
+      for (const [id, a] of Object.entries(agents)) if (a.jobEnded && a.state === "working") return `agent ${id} reads working after its job ended unheard`;
+      for (const o of followUpObligations(w)) {
+        if (!movable(o)) continue;
+        const s = taskStatus(o, w, agents, now);
+        if (s.agentId && agents[s.agentId]?.jobEnded && (s.tone === "working" || claimsWorking(s.text))) return `task ${o.id} reads "${s.text}" on a job that ended unheard`;
+      }
+      return null;
+    },
+  },
+  {
+    id: "a-queue-claim-is-a-fact",
+    why: "2026-12-16: two tasks said their PR was \"with the captain\" when no agent had registered or watched it. A row says a PR is with an agent only when that agent registered the PR and runs (shared/task-movers.ts); otherwise the PR is no mover and the row says what is true.",
+    check(w, now) {
+      const agents = w.taskAgents ?? {};
+      for (const o of followUpObligations(w)) {
+        if (!movable(o)) continue;
+        for (const m of taskBacking(o, w, agents, now).movers) {
+          if (m.kind !== "pr" || !/ · with /.test(m.text)) continue;
+          const p = w.prs.find(p => o.afterPrs.includes(p.key) && p.registeredAgentId === m.agentId);
+          if (!p || agents[m.agentId!]?.state !== "working") return `task ${o.id} says "${m.text}" without a running agent that registered it`;
+        }
+      }
       return null;
     },
   },

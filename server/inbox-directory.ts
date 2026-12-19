@@ -72,6 +72,16 @@ export function daemonDirectory(shared: DaemonDirectory = new DaemonDirectory(),
         return [...page.entries].sort((a, b) => a.seqStart - b.seqStart).map(e => e.item);
       });
     },
+    async liveTail(id, limit) {
+      return connect(async client => {
+        // Called off a turn (a pass's background read), so the cached row may predate an unload: ask Paseo now and
+        // never read the timeline of an agent that isn't loaded (invariant 1; DaemonDirectory.live).
+        const agent = await shared.live(client, id);
+        if (!isLoaded(agent)) return [];
+        const page = await client.fetchAgentTimeline(id, { direction: "tail", limit, projection: "canonical", timeout: 10_000 });
+        return [...page.entries].sort((a, b) => a.seqStart - b.seqStart).map(e => e.item);
+      });
+    },
     async clearAttention(ids) { await connect(async client => { await client.clearAgentAttention?.(ids); }); },
   };
 }
