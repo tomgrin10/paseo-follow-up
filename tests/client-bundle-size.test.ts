@@ -13,7 +13,7 @@ import { join } from "node:path";
 import { build } from "esbuild";
 // @ts-expect-error: a plain .mjs build script, no types
 import { buildClientEntry, CLIENT_EXTERNALS, stripTranslatorNotes } from "../scripts/build-client.mjs";
-import { paseoCompile, sizeOf, growthBase, baseSizeAt, addedReasons, judgeClientSize, parseReason, GROWTH_ALLOWANCE, CAP_HEADROOM } from "../scripts/client-size.mjs";
+import { paseoCompile, sizeOf, growthBase, baseSizeAt, assertNotMissingGenerated, addedReasons, judgeClientSize, parseReason, GROWTH_ALLOWANCE, CAP_HEADROOM } from "../scripts/client-size.mjs";
 import * as babel from "@babel/core";
 import { englishText, textNotes } from "../shared/i18n";
 import { tempDir } from "./support/store-temp-dir";
@@ -23,9 +23,11 @@ import { tempDir } from "./support/store-temp-dir";
  * on a PR (a PR answers for its growth, GROWTH_ALLOWANCE). When main reaches it, one PR raises it to main +
  * CAP_HEADROOM with the reason in its PR. History: 2026-12-16 2,276,214 / 700,141 (unminified 3,071,864 / 789,374).
  * 2026-12-17 (PR #900) raised for the lite list form, +8,651 / +2,894. 2026-12-18 (PR #1031) main 2,464,690 / 751,211,
- * set to main + CAP_HEADROOM.
+ * set to main + CAP_HEADROOM. 2026-12-18 (translator notes stripped, PR #1027): measured there 2,461,256 / 750,132 before
+ * and 2,309,677 / 721,605 after (-151,579 / -28,527); main after it 2,313,005 / 722,658. 2026-12-19: main d83a6e60 (after issue triage and other 12-18 merges) 2,378,427 /
+ * 743,068, set to main + CAP_HEADROOM.
  */
-export const CLIENT_BUDGET = { raw: 2_513_842, gzip: 763_499 };
+export const CLIENT_BUDGET = { raw: 2_427_579, gzip: 755_356 };
 
 const root = fileURLToPath(new URL("..", import.meta.url));
 const shipped: string = await buildClientEntry();
@@ -160,4 +162,17 @@ test("a base that doesn't build: the head is judged by the absolute cap alone, a
 
 test("baseSizeAt catches only the base's build: a commit git can't find still throws", async () => {
   await assert.rejects(baseSizeAt(root, "0".repeat(40)), "an unknown base commit fails the check instead of dropping it to the cap");
+});
+
+test("a base tree builds: its generated files are written there first, so growth is judged against a real size", { timeout: 300_000 }, async () => {
+  // invariant 1073 keeps generated files out of git, so `git archive` of any base lacks them. 2026-12-19: every PR's
+  // base read "does not build" (could not resolve ../shared/list-fingerprint) and growth silently fell back to the cap.
+  const at = await baseSizeAt(root, "HEAD");
+  assert.equal(at.broken, undefined, `this commit's own tree must build as a base: ${at.broken}`);
+  assert.ok(at.size && at.size.raw > 0);
+});
+
+test("a base 'broken' only by a missing generated file fails loudly instead of falling back to the cap", () => {
+  assert.throws(() => assertNotMissingGenerated('Could not resolve "../shared/list-fingerprint"'), /missing the generated shared\/list-fingerprint\.ts/);
+  assert.doesNotThrow(() => assertNotMissingGenerated("Expected \";\" but found \"}\""), "a real client build error stays invariant 1068's cap judgment");
 });

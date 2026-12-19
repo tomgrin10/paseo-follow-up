@@ -72,12 +72,21 @@ jobs:
       # npm run verify includes the scale check, which drives a real (isolated) Paseo daemon.
       # The same CLIs and checks as the publish workflow: a PR passes exactly the gate a release must pass
       # (tests/publish-gate.test.ts). 2026-11-11: test:install ran only at publish, and v2.0.0-rc.3 failed there.
+      # Every version comes from scripts/agent-pins.json, the one set harness-slot runs too (invariant agent-pins-one-source).
       # A draft installs only the Paseo CLI: npm test reads its client externals (tests/hermes-sees-what-v8-sees.test.ts).
       - name: Install the Paseo CLI
-        run: npm install --global @getpaseo/cli@0.15.2
+        # The specs resolve in their own assignment, so a refused pin fails the step (bash -e) instead of running a bare
+        # `npm install --global` (agent-pins-one-source).
+        run: |
+          set -euo pipefail
+          specs=$(node scripts/pins.mjs --npm @getpaseo/cli)
+          npm install --global $specs
       - name: Install CLIs for isolated integration checks
         if: env.QUICK != 'true'
-        run: npm install --global @anthropic-ai/claude-code@2.1.300 @openai/codex@0.162.1
+        run: |
+          set -euo pipefail
+          specs=$(node scripts/pins.mjs --npm @anthropic-ai/claude-code @openai/codex)
+          npm install --global $specs
       # over-budget-is-paired: an idle or peak reading over its budget is written to this file instead of failing verify,
       # and the paired job judges it once on a runner of its own against the PR's base (the same-runner round). Any other verdict
       # fails here as before. The publish workflow sets no file, so a release's gate stays the plain budget.
@@ -190,7 +199,10 @@ jobs:
       - run: npm ci
       # The same CLIs as the tests job: the scale check drives a real (isolated) Paseo daemon.
       - name: Install CLIs for the scale check
-        run: npm install --global @getpaseo/cli@0.15.2 @anthropic-ai/claude-code@2.1.300 @openai/codex@0.162.1
+        run: |
+          set -euo pipefail
+          specs=$(node scripts/pins.mjs --npm)
+          npm install --global $specs
       - name: Over budget, judged once against the PR's base on this runner
         # Up to npm ci and eight reads of ~12.5 min (~101) when the round reads more; scale-paired's own deadlines
         # (28 a read, 105 the round) speak first.
@@ -228,8 +240,10 @@ jobs:
           if [ "$PAIRED" != "success" ] && [ "$PAIRED" != "skipped" ]; then echo "::error::The same-runner round did not pass ($PAIRED): see the same-runner round job."; exit 1; fi
 
   # idle-budget-follows-main: main's latest test:scale idle readings against the budget's median
-  # (scripts/scale-readings.mjs --drift). A step either way fails here, on main, where its commits are, instead of
-  # leaving later PRs that change nothing to fail test:scale by chance.
+  # (scripts/scale-readings.mjs --drift), on main, where its commits are, instead of leaving later PRs that change
+  # nothing to fail test:scale by chance. drift-is-judged-by-its-probe: CI's pool reads one tree ±5 MB apart by runner,
+  # so a step is only suspect here: scale-drift warns and stays green, scale-drift-probe gets a same-runner paired probe,
+  # and scale-drift-judge.yml decides when it finishes (red and the drift alert on a confirmed step).
   scale-drift:
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     needs: tests
@@ -237,6 +251,8 @@ jobs:
     permissions:
       contents: read
       actions: read
+    outputs:
+      step: ${{ steps.drift.outputs.step }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -244,6 +260,30 @@ jobs:
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 24
-      - run: node scripts/scale-readings.mjs --drift
+      - id: drift
+        run: node scripts/scale-readings.mjs --drift --suspect
         env:
           GH_TOKEN: ${{ github.token }}
+
+  # drift-is-judged-by-its-probe: the one job whose token may start a workflow, and only when scale-drift saw a
+  # step. It reuses this commit's probe, or one still running for an earlier commit of main, or starts one
+  # (scale-probe.yml, on the probe runner slots), and fails only when it can't get a probe.
+  scale-drift-probe:
+    needs: scale-drift
+    if: needs.scale-drift.outputs.step == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+      - run: node scripts/scale-probe.mjs --ensure --head "$HEAD_SHA"
+        env:
+          GH_TOKEN: ${{ github.token }}
+          HEAD_SHA: ${{ github.sha }}

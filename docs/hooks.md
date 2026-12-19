@@ -313,6 +313,13 @@ Tests: `tests/agent-hooks.test.ts` and `tests/hook-native.test.ts`, plus `tests/
 from a test or from the worker's system-prompt copy, only loads its functions, with or without `FOLLOW_UP_HOOK_IMPORT=1`.
 Inside an agent's shell `PASEO_AGENT_ID` is set and stdin never closes, so an import that ran `main()` waited forever
 (hook-import-never-runs-main, `tests/hook-import-never-runs.test.ts`).
+A test that spawns the hook or the bridge builds the child's environment with `hookEnv({...})`
+(`tests/support/hook-env.ts`), never by spreading `process.env`. That environment is the parent's minus every
+`FOLLOW_UP_*` and `PASEO_*` variable (and the legacy prefix), then the test's own. Run from an agent's shell, a spread
+handed the hook that agent's `FOLLOW_UP_SYSTEM_PROMPT` or `PASEO_HOME`, or a `FOLLOW_UP_HOOK_IMPORT=1` that another test
+had set, and the hook did nothing. `tests/hook-env.test.ts` guards it per file: a test file that runs the hook or the
+bridge copies `process.env` nowhere, so an env built in a variable before the spawn is caught too, and every hook or
+bridge spawn passes an `env`.
 
 ## Another plugin's ask
 

@@ -47,7 +47,9 @@ test("scaleJobs: anything in a scale job that can move the worker's memory count
     ["the workflow's env", wf.replace("permissions:\n  contents: read\n", "permissions:\n  contents: read\nenv:\n  NODE_OPTIONS: --max-semi-space-size=16\n")],
     ["runs-on", wf.replace("runs-on: ubuntu-latest", "runs-on: ubuntu-26.04")],
     ["node-version", wf.replace("node-version: 24", "node-version: 26")],
-    ["the Paseo pin", wf.replaceAll("@getpaseo/cli@0.15.2", "@getpaseo/cli@0.16.0")],
+    // The versions live in scripts/agent-pins.json (agent-pins-one-source; fingerprint's "scale jobs" case below);
+    // which CLIs a step installs is still the step's.
+    ["the CLIs a step installs", wf.replace("specs=$(node scripts/pins.mjs --npm @getpaseo/cli)", "specs=$(node scripts/pins.mjs --npm)")],
     ["a command", wf.replace("node scripts/scale-paired.mjs \"$READING\"", "node --expose-gc scripts/scale-paired.mjs \"$READING\"")],
   ];
   for (const [what, changed] of moves) { assert.notEqual(changed, wf, `${what}: the case edits the file`); assert.notEqual(print(changed), base, `${what} counts`); }
@@ -118,11 +120,12 @@ test("the same tree twice is identical, and one input changed is judged", { time
     ["plugin manifest", dir => { const p = join(dir, "paseo-plugin.json"); const m = JSON.parse(readFileSync(p, "utf8")); m.serverHeap = { maxSemiSpaceMb: 16 }; writeFileSync(p, JSON.stringify(m, null, 2)); }],
     ["changelog", dir => appendFileSync(join(dir, "CHANGELOG.md"), "\n- Another line.\n")],
     ["scale jobs", dir => { const p = join(dir, ".github/workflows/ci.yml"); writeFileSync(p, readFileSync(p, "utf8").replace("          SCALE_PAIRED_FALLBACK: ${{ runner.temp }}/scale-over-budget.json\n", "          SCALE_PAIRED_FALLBACK: ${{ runner.temp }}/scale-over-budget.json\n          NODE_OPTIONS: --max-semi-space-size=16\n")); }],
+    ["scale jobs", dir => { const p = join(dir, "scripts/agent-pins.json"); const m = JSON.parse(readFileSync(p, "utf8")); m["@getpaseo/cli"] = "0.15.9"; writeFileSync(p, JSON.stringify(m, null, 2)); }],
     ["scale harness", dir => appendFileSync(join(dir, "scripts/scale-budget.mjs"), "\n// a harness change\n")],
     ["package fields", dir => { const p = join(dir, "package.json"); const m = JSON.parse(readFileSync(p, "utf8")); m.version = "9.9.9"; writeFileSync(p, JSON.stringify(m, null, 2)); }],
     ["lockfile", dir => appendFileSync(join(dir, "package-lock.json"), "\n")],
   ];
-  assert.deepEqual(changes.map(([n]) => n).sort(), [...NAMES].sort(), "every input has a case");
+  assert.deepEqual([...new Set(changes.map(([n]) => n))].sort(), [...NAMES].sort(), "every input has a case");
   for (const [name, change] of changes) {
     const dir = await tree(t, name.replace(/\W/g, "-"));
     change(dir);

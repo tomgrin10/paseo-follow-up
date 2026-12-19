@@ -20,3 +20,7 @@
    reading stood. Judged head-only, it read within on one runner type and over on another (main's own level there,
    the change touched no worker code), which is why pairing against a buildable ancestor comes first.
    Guarded by `tests/scale-paired-base-broken.test.ts` (written first).
+   2026-12-19: the base tree is built as npm install would: `baseSizeAt` runs the base's own `scripts/build.mjs` first,
+   since generated files are never committed (invariant 1073). A base that "doesn't build" only because a generated file
+   is missing, or whose build.mjs fails, fails the check loudly: that is the check's setup, never the base. Guarded by
+   `tests/client-bundle-size.test.ts` ("a base tree builds", which fails without the generate step).

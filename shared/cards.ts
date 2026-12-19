@@ -83,6 +83,22 @@ export const prsBlockInput = lazySchema(() => z.strictObject({
   .refine(b => !b.all || b.keys.length > 1, "all needs two or more PRs"));
 export type PrsBlock = z.infer<typeof prsBlockInput>;
 
+/**
+ * A secret the agent made and gives the developer (docs/cards.md#a-secret, invariant 1020): its name and the file it is
+ * in now (`from`, in the workspace's folder or the system temp folder). At show_card the worker moves the value into the
+ * secret store and keeps only the ref; the card draws the name hidden, with an eye and Copy. Reading the card back gives
+ * the store's path as `from`, and showing that again keeps the same secret.
+ */
+export const SECRET_NAME = /^[A-Z][A-Z0-9_]{0,63}$/;
+export const secretBlockInput = lazySchema(() => z.strictObject({
+  type: z.literal("secret"), ...blockId,
+  name: z.string().regex(SECRET_NAME, "a secret's name is capital letters, digits and _ (STAGING_DB_PASSWORD), starting with a letter, at most 64"),
+  from: z.string().trim().min(1).max(1000),
+}));
+/** A given secret as a card keeps it: the store's id and path, and when the store deletes it. Never the value. */
+export const secretRefSchema = lazySchema(() => z.object({ id: z.string().regex(/^s[0-9a-f]{12}$/), path: z.string().max(1000), expiresAt: z.number() }));
+export type SecretBlock = { type: "secret"; id: string; name: string; ref: z.infer<typeof secretRefSchema>; expired?: boolean };
+
 /** Blocks as the agent writes them. */
 export const blockInputSchema = lazySchema(() => z.discriminatedUnion("type", [
   z.strictObject({ type: z.literal("text"), ...blockId, md: text(CARD_LIMITS.text) }),
@@ -97,6 +113,7 @@ export const blockInputSchema = lazySchema(() => z.discriminatedUnion("type", [
     .refine(c => c.kind === "bars" || c.series.length === 1, "a line chart has one series"),
   z.strictObject({ type: z.literal("files"), ...blockId, items: z.array(fileItemInput).min(1).max(CARD_LIMITS.files) }),
   prsBlockInput,
+  secretBlockInput,
   z.strictObject({ type: z.literal("code"), ...blockId, text: z.string().max(CARD_LIMITS.codeChars).refine(t => t.split("\n").length <= CARD_LIMITS.codeLines, `code is at most ${CARD_LIMITS.codeLines} lines`), ref: optText(300), lang: optText(20), diff: z.boolean().optional(), mark: z.array(z.number().int().min(1)).max(CARD_LIMITS.codeLines).optional() }),
 ]));
 export type BlockInput = z.infer<typeof blockInputSchema>;
@@ -124,9 +141,11 @@ const fileItemStored = lazySchema(() => z.object({ path: z.string().optional(), 
 export const blockSchema = lazySchema(() => z.union([
   z.object({ type: z.literal("media"), id: z.string(), items: z.array(mediaItemStored), layout: z.enum(["pairs", "grid", "single"]).optional() }),
   z.object({ type: z.literal("files"), id: z.string(), items: z.array(fileItemStored) }),
+  z.object({ type: z.literal("secret"), id: z.string(), name: z.string().regex(SECRET_NAME), ref: secretRefSchema }),
   z.object({ type: z.enum(["text", "table", "facts", "list", "chart", "code", "prs"]), id: z.string() }).passthrough(),
 ]));
-export type Block = Exclude<BlockInput, { type: "media" } | { type: "files" }> & { id: string }
+export type Block = Exclude<BlockInput, { type: "media" } | { type: "files" } | { type: "secret" }> & { id: string }
+  | SecretBlock
   | { type: "media"; id: string; items: { src: MediaSource; before?: MediaSource; label?: string; caption?: string }[]; layout?: "pairs" | "grid" | "single" }
   | { type: "files"; id: string; items: { path?: string; url?: string; label?: string; note?: string; bytes?: number; gone?: boolean; media?: MediaRef }[] };
 
@@ -158,6 +177,8 @@ export function cardAsInput(card: Pick<Card, "id" | "title" | "blocks">): { id: 
   const blocks = card.blocks.map((b): BlockInput => {
     if (b.type === "media") return { type: "media", id: b.id, items: b.items.map(i => ({ src: src(i.src), ...(i.before ? { before: src(i.before) } : {}), ...(i.label ? { label: i.label } : {}), ...(i.caption ? { caption: i.caption } : {}) })), ...(b.layout ? { layout: b.layout } : {}) };
     if (b.type === "files") return { type: "files", id: b.id, items: b.items.map(i => ({ ...(i.url ? { url: i.url } : { path: i.path }), ...(i.label ? { label: i.label } : {}), ...(i.note ? { note: i.note } : {}) })) };
+    // A given secret reads back with its store path: shown again as it is, it keeps the same secret.
+    if (b.type === "secret") return { type: "secret", id: b.id, name: b.name, from: b.ref.path };
     return { ...b } as BlockInput;
   });
   return { id: card.id, title: card.title, blocks };
@@ -223,6 +244,7 @@ export function cardContents(card: Pick<Card, "blocks">): string {
     else if (b.type === "chart") parts.push("a chart");
     else if (b.type === "list") { const n = (b as { items: unknown[] }).items.length; parts.push(`${n} ${(b as { ranked?: boolean }).ranked ? "ranked " : ""}item${n === 1 ? "" : "s"}`); }
     else if (b.type === "files") parts.push(`${b.items.length} file${b.items.length === 1 ? "" : "s"}`);
+    else if (b.type === "secret") parts.push("a secret");
   }
   return [...new Set(parts)].slice(0, 3).join(" · ");
 }

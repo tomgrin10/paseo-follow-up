@@ -1,0 +1,1 @@
+- A control's hint now shows when you hover it, or long-press it on a phone, next to the control. The pill popover's "Don't flag finishes", "Flag finishes again", "Read & mute this turn" and "Open Follow-up" each explain what they do.

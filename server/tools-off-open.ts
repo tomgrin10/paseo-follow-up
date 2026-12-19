@@ -26,7 +26,7 @@ export async function isDevelopersAgent(agentId: string, refresh: (id: string) =
 
 type Request = { agentId?: unknown; capabilities?: unknown };
 export type OpenDeps = {
-  record(provider: string, request: Request, ours: readonly string[], config: unknown, stdio: boolean, openedAt: number): void;
+  record(provider: string, request: Request, ours: readonly string[], config: unknown, how: { off?: boolean; stdio?: boolean; openedAt?: number }): void;
   offer(agentId: string, card: ToolsOffCard): void;
   label(provider: string): string;
   refresh(id: string): Promise<AgentSnapshot>;
@@ -34,14 +34,18 @@ export type OpenDeps = {
   sleep?(ms: number): Promise<void>;
   delays?: readonly number[];
 };
-/** One interactive session opened: record what Paseo said, and when it got none of Follow-up's tools, the card. */
-export async function noteOpen(provider: string, request: Request, ours: readonly string[], config: unknown, stdio: boolean, d: OpenDeps): Promise<void> {
+/**
+ * One interactive session opened: record what Paseo said, and when it got none of Follow-up's tools, the card. `off`:
+ * an explicit off, so Follow-up offered none (an-explicit-off-is-respected); `stdio`: its stdio bridge instead.
+ */
+export async function noteOpen(provider: string, request: Request, ours: readonly string[], config: unknown, how: { off?: boolean; stdio?: boolean }, d: OpenDeps): Promise<void> {
   const openedAt = d.now();
   const caps = openCapabilities(request);
-  if (!caps || blockedTools(caps, ours, stdio) !== "all") { d.record(provider, request, ours, config, stdio, openedAt); return; }
+  // An explicit off is a session without tools on any host, Paseo before 0.21 (no capabilities) included.
+  if (!how.off && (!caps || blockedTools(caps, ours, how.stdio) !== "all")) { d.record(provider, request, ours, config, { ...how, openedAt }); return; }
   const agentId = typeof request.agentId === "string" ? request.agentId : "";
   if (!agentId || !await isDevelopersAgent(agentId, d.refresh, d.sleep, d.delays)) return;
-  d.record(provider, request, ours, config, stdio, openedAt);
+  d.record(provider, request, ours, config, { ...how, openedAt });
   const why = toolsOffWhy(provider, caps, config);
   d.offer(agentId, { provider, label: d.label(provider), why, key: toolsOffKey(provider, why) });
 }

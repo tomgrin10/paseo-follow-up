@@ -488,3 +488,59 @@ test("answers first: a turn-end check queued before an answer still goes after i
   assert.match(parts[0]!, /^Follow-up answer Q1 /, "the answer leads");
   assert.match(parts[1]!, /^Follow-up turn-end check/);
 });
+
+/**
+ * a-handed-off-batch-goes-once (issue #998): Telegram inbound hands each batch to the queue under its batch key and
+ * drops it from inbound.json once `enqueueOnce` returns. So `enqueueOnce` returns only once queue.json holds the batch,
+ * every time, and a key goes once whatever agent it's for and however many items have settled since.
+ */
+const handoff = (agentId: string, key: string, text = "Telegram, from Dana: ship it") =>
+  ({ id: `message:${agentId}:${key}`, kind: "message" as const, key: `agent:${agentId}`, ref: { agentId }, messageId: key, text, by: "developer", priority: "now" as const, state: "queued" as const });
+
+test("#998: a failed queue write keeps the batch pending until a write lands; a restart then has it exactly once", async t => {
+  const root = await tempDir(t, "follow-handoff-");
+  const first = await testQueue(root);
+  const writer = first.queue.writer as unknown as { o: { path: string } };
+  const real = writer.o.path;
+  await writeFile(join(root, "blocker"), "a file where a folder should be");
+  writer.o.path = join(root, "blocker", QUEUE_FILE); // the next write fails (ENOTDIR)
+  const key = "telegram:4242:7001:5-6";
+  await assert.rejects(first.queue.enqueueOnce(key, handoff("agent-assistant", key)), "the failed write reaches the caller: inbound keeps the batch");
+  await assert.rejects(first.queue.enqueueOnce(key, handoff("agent-assistant", key)), "the retry fails while the disk does: never a quiet return");
+  writer.o.path = real;
+  await first.queue.enqueueOnce(key, handoff("agent-assistant", key)); // the write lands: now inbound may drop it
+  first.queue.stop();
+  // A crash right after: the next worker reads only the disk.
+  const next = await testQueue(root);
+  t.after(async () => { next.queue.stop(); await next.queue.writer.flush().catch(() => undefined); });
+  assert.ok(next.queue.get(`message:agent-assistant:${key}`), "queue.json has the batch");
+  await next.queue.enqueueOnce(key, handoff("agent-assistant", key)); // inbound's replay of the same batch
+  assert.equal(next.queue.list().items.length, 1, "exactly once");
+});
+
+test("#998: a batch key goes once across agents: a recreated Assistant doesn't get it again", async t => {
+  const root = await tempDir(t, "follow-handoff-");
+  const q = await testQueue(root);
+  t.after(async () => { q.queue.stop(); await q.queue.writer.flush().catch(() => undefined); });
+  const key = "telegram:4242:7001:8-9";
+  await q.queue.enqueueOnce(key, handoff("agent-assistant-old", key));
+  await q.queue.enqueueOnce(key, handoff("agent-assistant-new", key));
+  assert.deepEqual(q.queue.list().items.map(i => i.ref.agentId), ["agent-assistant-old"]);
+});
+
+test("#998: a handed-off key is still known after it left the recent list and the worker restarted", async t => {
+  const root = await tempDir(t, "follow-handoff-");
+  const q = await testQueue(root);
+  const key = "telegram:4242:7001:10-10";
+  await q.queue.enqueueOnce(key, handoff("agent-assistant", key));
+  q.queue.stop();
+  // It went, and more than QUEUE_RECENT items settled after it: it's in neither items nor recent on disk.
+  const file = queueFileSchema.parse(JSON.parse(await readFile(join(root, QUEUE_FILE), "utf8")));
+  const settled = (n: number) => ({ ...handoff("agent-other", `other-${n}`), text: "", state: "sent", to: "agent-other", settledAt: "2026-11-16T09:00:00.000Z", createdAt: "2026-11-16T08:59:00.000Z" });
+  await writeFile(join(root, QUEUE_FILE), JSON.stringify({ ...file, items: [], recent: Array.from({ length: QUEUE_RECENT }, (_, n) => settled(n)) }));
+  const next = await testQueue(root);
+  t.after(async () => { next.queue.stop(); await next.queue.writer.flush().catch(() => undefined); });
+  assert.equal(next.queue.get(`message:agent-assistant:${key}`), null, "evicted from recent");
+  await next.queue.enqueueOnce(key, handoff("agent-assistant", key)); // inbound's replay after a crash
+  assert.deepEqual(next.queue.list().items, [], "not enqueued again");
+});

@@ -33,7 +33,7 @@ import { seedProgressRuns } from "./scale-progress.mjs";
 import { harnessEnv, harnessConfig } from "./harness-env.mjs";
 import { fakeGithub } from "./fake-github.mjs";
 import { scaleGh } from "./scale-github.mjs";
-import { budgetLine, ACK_READ_MS, distinctSettles, IDLE_EXTRA_WINDOWS, idleInPhase, phasedWindowStart, SETTLE_CLEAR_MS, SETTLE_DROP_SAMPLES, settleDrops, BUSY_GROWTH_BUDGET_MB, BUSY_ITEM_BYTES, BUSY_TURN_ITEMS, BUSY_TURNS_PER_MIN, burstBaselineMb, burstReturnVerdict, burstSettleMb, BURST_RETURN_GROWTH_MB, busyVerdict, idleFeedVerdict, idleWindowEvents, listPollEvent, pagedReplyVerdict, DRAIN_BOUND_MS, DRAIN_QUIET_MS, drainPlan, drainState, cpuBudgetPct, idleBudgetMb, idleVerdict, peakBudgetMb, peakVerdict, COLD_START_WINDOW_MS, PEAK_COLD_STARTS, LIVE_MALLOC_ENV, ONE_START_PEAK_MB, SEND_SETTLE_MS, settleBoundMs, settlesAround, settleState } from "./scale-budget.mjs";
+import { budgetLine, ACK_READ_MS, distinctSettles, IDLE_EXTRA_WINDOWS, IDLE_SETTLE_WAIT_MS, idleSettleState, idleInPhase, phasedWindowStart, SETTLE_CLEAR_MS, SETTLE_DROP_SAMPLES, settleDrops, BUSY_GROWTH_BUDGET_MB, BUSY_ITEM_BYTES, BUSY_TURN_ITEMS, BUSY_TURNS_PER_MIN, burstBaselineMb, burstReturnVerdict, burstSettleMb, BURST_RETURN_GROWTH_MB, busyVerdict, feedIdleVerdict, listPollEvent, pagedReplyVerdict, DRAIN_BOUND_MS, DRAIN_QUIET_MS, drainPlan, drainState, cpuBudgetPct, idleBudgetMb, idleVerdict, peakBudgetMb, peakVerdict, COLD_START_WINDOW_MS, PEAK_COLD_STARTS, LIVE_MALLOC_ENV, ONE_START_PEAK_MB, SEND_SETTLE_MS, settleBoundMs, settlesAround, settleState, idleFeedVerdict, idleWindowEvents } from "./scale-budget.mjs";
 
 import { linkRuntimeDeps } from "./plugin-deps.mjs";
 import { deadline } from "./deadline.mjs";
@@ -42,7 +42,7 @@ const exec = promisify(execFile);
 // The check drives a real Paseo daemon, so it needs the paseo CLI (CI installs @getpaseo/cli). Without it, local
 // runs skip with a message; in CI a missing CLI is a failure, so the resource budget is always enforced there.
 try { await exec("paseo", ["--version"], { timeout: 30_000 }); } catch {
-  const message = "scale check: the paseo CLI isn't on PATH (npm i -g @getpaseo/cli@0.15.2).";
+  const message = "scale check: the paseo CLI isn't on PATH (npm i -g $(node scripts/pins.mjs --npm @getpaseo/cli)).";
   if (process.env.CI) { console.error(`${message} Required in CI.`); process.exit(1); }
   console.warn(`${message} Skipping.`); process.exit(0);
 }
@@ -435,17 +435,22 @@ try {
     // Live load (--live-mix, --app-burst) reads the whole window as before: its samples are indexed by the burst.
     const phased = !mix && !burst;
     const beatPath = join(home, "plugin-data/follow-up/heartbeat.json");
-    const beatSettles = async () => (JSON.parse(await readFile(beatPath, "utf8").catch(() => "{}")).memory?.settles ?? []).map(x => x.at);
+    // idle-reads-after-a-settle (scale-budget.mjs idleSettleState): the window is held until the heartbeat reports a
+    // settle, or that none is owed, for at most IDLE_SETTLE_WAIT_MS.
+    const beatMemory = async () => JSON.parse(await readFile(beatPath, "utf8").catch(() => "{}")).memory ?? null;
+    const beatSettles = async () => { const m = await beatMemory(); settleState = idleSettleState(m); return (m?.settles ?? []).map(x => x.at); };
+    let settleState = "owed"; const settleWaitUntil = started + IDLE_SETTLE_WAIT_MS;
     const sampleAts = [Date.now()]; const settleAts = new Set(phased ? await beatSettles() : []); let nextBeat = Date.now() + 5_000;
-    let windowFrom = phased ? phasedWindowStart(started, [...settleAts]) : started;
-    const capAt = started + IDLE_MS + IDLE_EXTRA_WINDOWS * (SETTLE_CLEAR_MS + IDLE_MS);
+    const placeWindow = () => { const from = phasedWindowStart(started, [...settleAts]); return settleState === "owed" && Date.now() < settleWaitUntil ? Math.max(from, Date.now()) : from; };
+    let windowFrom = phased ? placeWindow() : started;
+    const capAt = started + IDLE_SETTLE_WAIT_MS + IDLE_MS + IDLE_EXTRA_WINDOWS * (SETTLE_CLEAR_MS + IDLE_MS);
     while (Date.now() - windowFrom < IDLE_MS && !(phased && Date.now() >= capAt)) {
       await sleep(500); idleSamples.push(await rss()); sampleAts.push(Date.now());
       if (phased) {
         if (Date.now() >= nextBeat) { nextBeat = Date.now() + 5_000; for (const at of await beatSettles()) settleAts.add(at); }
         const tail = idleSamples.slice(-SETTLE_DROP_SAMPLES - 1).map((mb, i, all) => ({ at: sampleAts[sampleAts.length - all.length + i], mb }));
         for (const at of settleDrops(tail)) settleAts.add(at);
-        windowFrom = phasedWindowStart(started, [...settleAts]);
+        windowFrom = placeWindow();
       }
       pollList();
       if (appBurst && Date.now() >= nextBurst && Date.now() < burstAt + burst[1] * 1000) {
@@ -490,7 +495,8 @@ try {
     // In phase: no settle from SETTLE_CLEAR_MS before the judged window to its end, by the heartbeat's times or a drop
     // seen in the samples (the heartbeat lags up to a minute). Live-load windows aren't phased: null.
     const windowS = Math.round((ended - judgedFrom) / 1000);
-    worker.idleInPhase = phased ? idleInPhase(worker.idleSettles, windowS) !== false && ![...settleAts].some(at => at > judgedFrom - SETTLE_CLEAR_MS && at <= ended) : null;
+    worker.idleSettle = phased ? settleState : null;
+    worker.idleInPhase = phased ? settleState !== "owed" && idleInPhase(worker.idleSettles, windowS) !== false && ![...settleAts].some(at => at > judgedFrom - SETTLE_CLEAR_MS && at <= ended) : null;
     worker.idleWindowS = windowS;
     // The seeded Progress runs were read: an even workspace shows its run, an odd one none.
     if (progressRuns) {
@@ -537,7 +543,7 @@ try {
     const first = trace.coldPeakMb ?? worker.lifetimePeakRssMb; const later = [];
     for (let k = 1; k < COLD_STARTS; k++) { phase = `cold start ${k + 1} of ${COLD_STARTS}`; later.push(await laterColdStart()); }
     worker.coldPeaks = peakVerdict([first, ...later], budget.rssMb);
-    console.log(`scale-diag ${JSON.stringify({ peakMb: worker.lifetimePeakRssMb, coldPeaksMb: worker.coldPeaks.peaksMb, judgedPeakMb: worker.coldPeaks.medianMb, idleMedianMb: worker.idleMedianRssMb, cpuPct: worker.cpuPct, idleSettles: worker.idleSettles, idleInPhase: worker.idleInPhase, idleWindows: worker.idleWindows, idleWaitS: worker.idleWaitS, idleWindowS: worker.idleWindowS, peakSplit: trace.peakSplit, heapTotalMb: trace.peakHeapTotalMb, runner: worker.runner, youngCapMb: YOUNG_CAP_MB || null })}`);
+    console.log(`scale-diag ${JSON.stringify({ peakMb: worker.lifetimePeakRssMb, coldPeaksMb: worker.coldPeaks.peaksMb, judgedPeakMb: worker.coldPeaks.medianMb, idleMedianMb: worker.idleMedianRssMb, cpuPct: worker.cpuPct, idleSettles: worker.idleSettles, idleInPhase: worker.idleInPhase, idleSettle: worker.idleSettle, idleWindows: worker.idleWindows, idleWaitS: worker.idleWaitS, idleWindowS: worker.idleWindowS, peakSplit: trace.peakSplit, heapTotalMb: trace.peakHeapTotalMb, runner: worker.runner, youngCapMb: YOUNG_CAP_MB || null })}`);
   }
   // The peak budget judges the cold starts' median (coldPeaks, below), start-up tick included: 2026-11-12's spike was over before idle began.
   // The idle budget judges the window's median (a GC sawtooth's one spike decides nothing); the peak is reported.

@@ -7,6 +7,8 @@ import {
   type Block, type BlockInput, type Card, type CardsFile, type MediaRef, type MediaSource, type MediaType, type ShowInput, type WorkspaceCards,
 } from "../shared/cards";
 import { JsonFileStore } from "./json-file-store";
+import { giveSecret, givenNote, reveal, type Revealed, type SecretGiving } from "./secret-gives";
+import type { SecretBlock } from "../shared/cards";
 
 /**
  * Cards an agent shows the developer (docs/cards.md): `cards.json` beside state.json, one entry per workspace, and the
@@ -68,7 +70,22 @@ export type Author = { agentId: string; title: string | null; root: string };
 
 export class Cards {
   readonly mediaDir: string;
+  /** The secret store a `secret` block gives into (server/secret-gives.ts); without it the block is refused. */
+  private giving: SecretGiving | null = null;
   constructor(private store: CardsStore, directory: string, private now: () => number = Date.now) { this.mediaDir = join(directory, CARDS_MEDIA_DIR); }
+  setSecretGiving(giving: SecretGiving | null) { this.giving = giving; }
+
+  /**
+   * `follow.secret-reveal`: a given secret's value, read from the store now, for the one client that pressed the eye or
+   * Copy (invariant 1020). Nothing keeps it.
+   */
+  async revealSecret(workspaceId: string, cardId: string, blockId: string): Promise<Revealed> {
+    const card = (await this.list(workspaceId)).cards.find(c => c.id === cardId);
+    const block = card?.blocks.find(b => b.id === blockId);
+    if (!card || block?.type !== "secret") throw new Error("That secret isn't on any card here any more.");
+    if (!this.giving) return { state: "expired", name: block.name };
+    return reveal(this.giving.store, block, this.now());
+  }
 
   async list(workspaceId: string): Promise<WorkspaceCards> { return (await this.store.read()).workspaces[workspaceId] ?? empty(); }
 
@@ -103,7 +120,7 @@ export class Cards {
   }
 
   /** The agent's blocks with every path read: media copied, file rows checked. Refuses on a cap; a missing file is drawn as missing. */
-  private async resolveBlocks(root: string, blocks: readonly BlockInput[], previous: Card | undefined, notes: string[]): Promise<Block[]> {
+  private async resolveBlocks(root: string, blocks: readonly BlockInput[], previous: Card | undefined, notes: string[], owner: { workspaceId: string; agentId: string }, given: string[]): Promise<Block[]> {
     const out: Block[] = [];
     const used = new Set<string>();
     for (const [index, b] of blocks.entries()) {
@@ -131,6 +148,15 @@ export class Cards {
           items.push({ path: i.path!, ...(i.label ? { label: i.label } : {}), ...(i.note ? { note: i.note } : {}), ...(found.ok ? { bytes: found.bytes } : { gone: true }), ...(media ? { media } : {}) });
         }
         out.push({ type: "files", id, items });
+      } else if (b.type === "secret") {
+        // Shown again as it reads back (the store's path as `from`): the same secret, nothing read or written.
+        const kept = previous?.blocks.find((p): p is SecretBlock => p.type === "secret" && p.name === b.name && p.ref.path === b.from);
+        if (kept) { out.push({ ...kept, id }); continue; }
+        if (!this.giving) throw new Error("show_card: a secret block needs Follow-up's secret store, which isn't available here.");
+        const secret = await giveSecret(this.giving, owner, { id, name: b.name, from: b.from }, root);
+        given.push(secret.ref.id);
+        notes.push(givenNote(secret, b.from));
+        out.push(secret);
       } else if (b.type === "table" && b.recommend !== undefined) {
         // A recommended option column by its header or number; options laid out as rows mark that row instead; a
         // recommend that names neither is dropped with a note, never a refusal (the agent would drop it anyway).
@@ -169,7 +195,20 @@ export class Cards {
     if (!previous && !input.blocks?.length) throw new Error("show_card: a new card needs at least one block.");
     if (!previous && current.cards.length >= CARD_LIMITS.cards) throw new Error(capRefusal());
     const notes: string[] = [];
-    const resolved = input.blocks ? await this.resolveBlocks(author.root, input.blocks, previous, notes) : [];
+    // Secrets given in this call: a refusal after they were written (a cap, a bad block further on) deletes them again.
+    const given: string[] = [];
+    try {
+      const out = await this.place(workspaceId, author, input, current, previous, notes, given);
+      if (given.length) this.giving?.written?.();
+      return out;
+    } catch (error) {
+      for (const id of given) await this.giving?.store.remove(id).catch(() => undefined);
+      throw error;
+    }
+  }
+
+  private async place(workspaceId: string, author: Author, input: ShowInput, current: WorkspaceCards, previous: Card | undefined, notes: string[], given: string[]): Promise<ShowResult> {
+    const resolved = input.blocks ? await this.resolveBlocks(author.root, input.blocks, previous, notes, { workspaceId, agentId: author.agentId }, given) : [];
     // Blocks with an id replace that block in place; a new id is added at the end. Without ids the card is replaced whole.
     const partial = !!previous && !!input.blocks?.length && input.blocks.every(b => b.id && b.id !== "") && input.blocks.some(b => previous.blocks.some(p => p.id === b.id));
     let blocks: Block[] = previous && !input.blocks ? previous.blocks : resolved;

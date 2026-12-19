@@ -8,6 +8,7 @@ import { turnEndCheck, type TurnEndInput } from "../server/turn-end";
 import { importShipped, shipped as shippedFile } from "./support/shipped";
 import { rm, tempDir } from "./support/store-temp-dir";
 import { stopSaid } from "./support/stop-said";
+import { hookEnv } from "./support/hook-env";
 
 // Invariant other-ask-tool-counts-as-asked: one decision, one card. A turn whose ask already reached the developer
 // through another tool (another plugin's question board, Claude Code's AskUserQuestion) gets no turn-end needs_you
@@ -85,7 +86,7 @@ async function hookHome(t: { after: (f: () => Promise<void>) => void }, workspac
   await writeFile(join(directory, "state.json"), JSON.stringify({ workspaces }));
   await writeFile(join(directory, "brief.json"), JSON.stringify({ enable_inbox: true, enable_brief_nudge: true, pending: [] }));
   return (event: object) => new Promise<string>((ok, bad) => {
-    const child = spawn(process.execPath, [join(directory, "agent-hook.mjs")], { env: { ...process.env, FOLLOW_UP_HOOK_IMPORT: "", PASEO_AGENT_ID: "a1", FOLLOW_UP_BRIEF: "claude", FOLLOW_UP_RECOVERY: "", FOLLOW_UP_TOOLS: "native" }, stdio: ["pipe", "pipe", "pipe"] });
+    const child = spawn(process.execPath, [join(directory, "agent-hook.mjs")], { env: hookEnv({ FOLLOW_UP_HOOK_IMPORT: "", PASEO_AGENT_ID: "a1", FOLLOW_UP_BRIEF: "claude", FOLLOW_UP_RECOVERY: "", FOLLOW_UP_TOOLS: "native" }), stdio: ["pipe", "pipe", "pipe"] });
     let out = ""; child.stdout.on("data", c => out += c); child.once("error", bad); child.once("exit", () => ok(out.trim()));
     child.stdin.end(JSON.stringify({ session_id: "s1", ...event }));
   });

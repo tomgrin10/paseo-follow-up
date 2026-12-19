@@ -8,7 +8,11 @@
    (`turnEnded`'s tail); an unrelated or ambiguous message leaves it open for the agent's `record_answer`. While the
    text really sits in the composer the chat's card shows a quiet "In <agent>'s message box, not sent yet" line,
    read live and never stored. The one-time repair `drop-unsent-answers` drops answers stored as `copied` or
-   `in-chat` before 2.7. Supersedes invariant 20's waiting-to-be-sent part. 2026-12-06: the developer pressed Put in
+   `in-chat` before 2.7. Supersedes invariant 20's waiting-to-be-sent part. The message that
+   settles it also seals the card's row (invariant 392) and its turn ends with a newer card, so the chat reads how the
+   card ended from its questions (`shownBrief`): the pick ("You picked B · …", never "You replied", which is the card's
+   Reply) and the answer's time, from a whole question or a lite list's link-form one (`settledQuestions` carries the
+   answer's `at`). 2026-12-17: the put-in-chat scene's sent card read "You replied" with its age in the corner. 2026-12-06: the developer pressed Put in
    the message box on option A; the card at once read "In your message box · not sent yet" with A ticked as their
-   answer, and stayed so after they deleted the text. Guarded by `tests/put-in-box-is-a-draft.test.ts`,
+   answer, and stayed so after they deleted the text. Guarded by `tests/put-in-box-is-a-draft.test.ts`, `tests/chat-pick-keeps-the-pick.test.ts`,
    `tests/optimistic-answers.test.ts`, `tests/answer-status.test.ts` and `INVARIANTS`.

@@ -117,7 +117,7 @@ import { Deployments } from "./server/deployments";
 import { AgentHooks } from "./server/agent-hooks";
 import { CodexHooks } from "./server/codex-hooks";
 import { withSessionMcp } from "./server/session-mcp";
-import { attachableTools, nativeTools, nativeToolsAvailable, PREFIX, type Invoke, type Live } from "./server/native-tools";
+import { attachableTools, nativeTools, nativeToolsAvailable, PREFIX, toolDelivery, type Invoke, type Live } from "./server/native-tools";
 import { openFlags, sessionToolsPath, sessionToolsRecord, sweepSessionFiles } from "./server/session-tools";
 import { restartNoticeFor, sessionToolsFor, type SessionToolsRecord } from "./shared/turn-checks.mjs";
 import { compact, teach } from "./server/mcp.mjs";
@@ -129,6 +129,9 @@ import { scopes } from "./server/scopes";
 import { TASK_LINK_KEY, briefTask, firstPrompt, linkPossible, linkTask, linkedUpdate, openLink, type TaskRef } from "./shared/task-links";
 import { resolveTask } from "./shared/task-dup";
 import { TaskLinker } from "./server/task-links";
+import { EndedJobs } from "./server/task-movers";
+import { movingPage, movingView } from "./shared/task-movers";
+import { taskStatus } from "./shared/task-status";
 import { TurnEnd, isTurnEndItem, turnEndDelivery, turnEndItemId } from "./server/turn-end";
 import { RepliedOpen, stillOpenAfterReply } from "./server/replied-open";
 import { ourSendCanceled } from "./shared/status";
@@ -183,7 +186,8 @@ import { baseProvider, blockedTools, isAcp, openCapabilities, providerKinds, pro
 import { SessionCapabilities, withoutCapabilities } from "./server/session-capabilities";
 import { noteOpen } from "./server/tools-off-open";
 import { ToolsOffCards } from "./server/tools-off-cards";
-import { TOOLS_OFF_KIND, TOOLS_OFF_VERSION } from "./shared/tools-off";
+import { TOOLS_OFF_KIND, TOOLS_OFF_VERSION, turnOnTargets } from "./shared/tools-off";
+import { turnOnTools, TurnOnRuns } from "./server/tools-turn-on";
 import { ReportWorkspaces, reportPlace } from "./server/report-send";
 type ServerInfoClient = { getLastServerInfoMessage?: () => ServerInfo };
 import { inboxAnswer } from "./server/etag";
@@ -215,6 +219,7 @@ import { countedAlerts, INVITE_KEY } from "./shared/source-setup";
 import { SecretRequests, withSecretWrites } from "./server/secret-requests";
 import { SECRET_SOURCE, secretLifetimeOf, secretRequestIdOf } from "./shared/secret-requests";
 import { SecretGuard, createSecretStore } from "./server/secret-core/index";
+import { markExpired } from "./server/secret-gives";
 import { AboutService, AboutStore, liveSources, rootHistory, type AboutContext } from "./server/about";
 import { LinkedService, LinkedStore, liveLinkedSources, type LinkResult } from "./server/linked";
 import { workspaceRefs } from "./shared/linked-extract";
@@ -409,6 +414,9 @@ export default function contribute(server: PluginServerContext) {
   gateway.recoveryRole = () => agentSettings.role("recovery");
   // The main agent's own background job holds its repairs only while Wait for background jobs is on (Q96 = A).
   gateway.waitForJobs = () => gate("wait:run");
+  // working-means-something-is-moving: the rows' switch, and the bounded tail reads for jobs that ended unheard.
+  gateway.taskMovers = () => gate("task-movers:rows");
+  gateway.endedJobs = new EndedJobs((id, limit) => (inboxDirectory.liveTail ?? inboxDirectory.tail)(id, limit));
   const graphite = new Graphite();
   const github = new Github(undefined, graphite, new Deployments(undefined, undefined, undefined, undefined, repo => prWorkflow.current().repos[repoKey(repo)]?.deploy));
   github.workflow = repo => prWorkflow.workflow(repo);
@@ -496,7 +504,7 @@ export default function contribute(server: PluginServerContext) {
     agents: async () => (await agentSettings.load()).file as unknown as Record<string, unknown>,
     install: () => onboarding.init().then(f => f.install, () => null),
     writeDisplay: async (field, value) => { const now = await displayBridge.read(); await displayBridge.write(now.revision, { ...now.values, [field]: value }); },
-    writeAgents: async (field, value) => { if (field === "enable_wait") await agentSettings.setWait(value); else if (field === "enable_outside_runs") await agentSettings.setOutsideRuns(value); else if (field === "enable_coordination_tips") await agentSettings.setCoordinationTips(value); else if (field === "enable_task_links") await agentSettings.setTaskLinks(value); else throw new Error(`No agents.json switch ${field}.`); },
+    writeAgents: async (field, value) => { if (field === "enable_wait") await agentSettings.setWait(value); else if (field === "enable_outside_runs") await agentSettings.setOutsideRuns(value); else if (field === "enable_coordination_tips") await agentSettings.setCoordinationTips(value); else if (field === "enable_task_links") await agentSettings.setTaskLinks(value); else if (field === "enable_task_movers") await agentSettings.setTaskMovers(value); else throw new Error(`No agents.json switch ${field}.`); },
   });
   const gate = (id: string) => features.gate(id).catch(() => true);
   // Progress runs: the engine's reader keeps its own copy of the switch, set here and on every set-feature.
@@ -666,6 +674,13 @@ export default function contribute(server: PluginServerContext) {
   // root and layout as Attach Secrets, and one guard per root (whichever plugin holds the lease serves it).
   const secretStore = createSecretStore({ root: join(paseoHome, "secrets") });
   const secretGuard = new SecretGuard({ pluginId: "follow-up", store: secretStore, paseoHome, log: m => console.warn(`[follow-up] secrets ${m}`) });
+  // A secret an agent gives the developer (show_card block `secret`, server/secret-gives.ts): the same store, lifetime
+  // and guard as a requested one.
+  cards.setSecretGiving({
+    store: secretStore,
+    lifetime: async () => { try { const s = await questionSettings.read(); return secretLifetimeOf(s.status === "ready" ? (s.values as { secret_lifetime?: unknown }).secret_lifetime : undefined); } catch { return secretLifetimeOf(undefined); } },
+    written: () => void secretGuard.sync().catch(() => undefined),
+  });
   const secretRequests = new SecretRequests({
     directory, store: secretStore, guard: secretGuard,
     lifetime: async () => { try { const s = await questionSettings.read(); return secretLifetimeOf(s.status === "ready" ? (s.values as { secret_lifetime?: unknown }).secret_lifetime : undefined); } catch { return secretLifetimeOf(undefined); } },
@@ -741,10 +756,11 @@ export default function contribute(server: PluginServerContext) {
       });
     },
   });
-  const enqueueMessage = (agentId: string, text: string, messageId: string, by?: string, images: ImageRef[] = [], from?: string) => {
+  const messageItem = (agentId: string, text: string, messageId: string, by?: string, images: ImageRef[] = [], from?: string) => {
     const key = gateway.directory.cached(agentId)?.workspaceId ?? `agent:${agentId}`;
-    queue.enqueue({ id: `message:${agentId}:${messageId}`, kind: "message", key, ref: { agentId }, messageId, text, ...(by ? { by } : {}), ...(from ? { from } : {}), ...(images.length ? { images } : {}), priority: "now", state: "queued" });
+    return { id: `message:${agentId}:${messageId}`, kind: "message" as const, key, ref: { agentId }, messageId, text, ...(by ? { by } : {}), ...(from ? { from } : {}), ...(images.length ? { images } : {}), priority: "now" as const, state: "queued" as const };
   };
+  const enqueueMessage = (agentId: string, text: string, messageId: string, by?: string, images: ImageRef[] = [], from?: string) => { queue.enqueue(messageItem(agentId, text, messageId, by, images, from)); };
   onDaemonReconnect(() => queue.reconnected());
   // One connection try per probe while Paseo is down, on the queue's (harness-scaled) clock.
   daemonReopenGap(REOPEN_GAP_MS * queue.scale);
@@ -1087,7 +1103,11 @@ export default function contribute(server: PluginServerContext) {
     // any provider that takes MCP servers. FOLLOW_UP_TOOL_PROVIDERS narrows it for the isolated harness only.
     const providers = process.env.FOLLOW_UP_TOOL_PROVIDERS ? process.env.FOLLOW_UP_TOOL_PROVIDERS.split(",") : null;
     if (request.purpose !== "interactive" || (providers && !providers.includes(request.provider)) || request.labels["plugin-tools/enabled"] === "false") return request;
-    if (process.env.FOLLOW_UP_FORCE_STDIO !== "1" && nativeToolsAvailable(request, await paseoConfig())) {
+    const delivery = toolDelivery(request, await paseoConfig());
+    // an-explicit-off-is-respected: the developer turned Paseo's tools off for this host or provider, so Follow-up offers
+    // none (no native tools, no stdio bridge); the agent's line and Settings say why (FOLLOW_UP_TOOLS=off).
+    if (delivery === "off") return { ...request, env: { ...request.env, FOLLOW_UP_TOOLS: "off", FOLLOW_UP_PROVIDER: baseProvider(request.provider) } };
+    if (process.env.FOLLOW_UP_FORCE_STDIO !== "1" && delivery === "native") {
       toolTransport = "native (Paseo's agent MCP)";
       const flags = { ...openFlags({ recovery, root, overseer, inbox: promotable, mainBrief: !!brief, off: agentText.featuresOff(await inboxSettings()) }), ...(linked ? { linked: true } : {}) };
       const env = { ...request.env, FOLLOW_UP_TOOLS: "native", FOLLOW_UP_PROVIDER: baseProvider(request.provider), ...(flags.root ? { FOLLOW_UP_ROOT: "1" } : {}), ...(flags.overseer ? { FOLLOW_UP_OVERSEER: "1" } : {}) };
@@ -1320,6 +1340,16 @@ export default function contribute(server: PluginServerContext) {
     const { band, lanes, hot } = lanesOf(w);
     return lanes.length || hot.length ? { coordination: { band, lanes: lanes.map(l => ({ tasks: l.tasks.map(id => id.slice(0, 8)), owners: l.owners, ...(l.shared.length ? { shared: l.shared } : {}) })), hotFiles: hot.slice(0, 10) } } : {};
   };
+  /**
+   * workspace_status `moving` (working-means-something-is-moving, agent parity for the task rows): each working or
+   * waiting task's row as the developer sees it, what moves it, and since when nothing has (stopped). Absent with none,
+   * and while What moves a task is off (the rows then read as before).
+   */
+  const movingOf = (w: Workspace, page: { offset?: number; limit?: number } = {}) => {
+    if (w.taskMovers === false) return {};
+    const now = Date.now();
+    return movingPage(movingView(w, o => taskStatus(o, w, w.taskAgents ?? {}, now).text, now), page);
+  };
   handle(rpc.syncWorkspaceRpc, async ({ agentId, summary, milestone }, { paseo }) => {
     await requireReady();
     const workspaceId = await callerWorkspaceId(agentId, paseo, false);
@@ -1352,7 +1382,7 @@ export default function contribute(server: PluginServerContext) {
     return { workspaceId: w.id, agents: workspaceNow(w, rows, Date.now()) };
   });
   // Finished items are a count plus the newest few, paged by history/offset/limit (shared/history.ts agentView), summary and full alike.
-  handle(rpc.agentStatusRpc, async ({ agentId, detail, history, live, offset, limit }, { paseo }) => { await requireReady(); const workspaceId = await callerWorkspaceId(agentId, paseo); const w = agentWorkspace(await store.snapshot(), agentId, "read", workspaceId, "pr"); return agentView(w, { kind: history, live, offset, limit }, { dismissed: dismissedNeeds(w, Date.now()), dismissedAsk: await inbox.dismissedAsk(agentId), prWorkflow: prWorkflow.agentWorkflow(workspaceRepo(w), touchedRepos(w)), nextMessageInfo: nextMessageInfo(w, Date.now()), sending: sendingOf(w, Date.now(), { held: !governor.allowsBackground() }), cards: (await cards.list(w.id)).cards.map(c => ({ id: c.id, title: c.title, updatedAt: c.updatedAt, by: c.by })), load: await mainLoad(w), ...coordinationOf(w) }, detail === "full" ? undefined : view => compact("workspace_status", {}, view)); });
+  handle(rpc.agentStatusRpc, async ({ agentId, detail, history, live, offset, limit }, { paseo }) => { await requireReady(); const workspaceId = await callerWorkspaceId(agentId, paseo); const w = agentWorkspace(await store.snapshot(), agentId, "read", workspaceId, "pr"); return agentView(w, { kind: history, live, offset, limit }, { dismissed: dismissedNeeds(w, Date.now()), dismissedAsk: await inbox.dismissedAsk(agentId), prWorkflow: prWorkflow.agentWorkflow(workspaceRepo(w), touchedRepos(w)), nextMessageInfo: nextMessageInfo(w, Date.now()), sending: sendingOf(w, Date.now(), { held: !governor.allowsBackground() }), cards: (await cards.list(w.id)).cards.map(c => ({ id: c.id, title: c.title, updatedAt: c.updatedAt, by: c.by })), load: await mainLoad(w), ...coordinationOf(w), ...movingOf(w, live === "tasks" ? { offset, limit } : {}) }, detail === "full" ? undefined : view => compact("workspace_status", {}, view)); });
   handle(rpc.activateRpc, async ({ workspaceId }) => { await requireReady(); return engine.activate(workspaceId); });
   handle(rpc.sendRpc, async ({ workspaceId, batchId }) => { await requireReady(); return engine.sendPending(workspaceId, batchId); });
   handle(rpc.recoverRpc, async ({ workspaceId }) => { await requireReady(); return engine.startRecovery(workspaceId); });
@@ -1515,12 +1545,16 @@ export default function contribute(server: PluginServerContext) {
     // The open question pointing at a card ("Q12 · Ship the dark slides?"), from its links' card field.
     const asked = new Map<string, string>();
     for (const q of w.questions) if (!q.answer && !q.closed) for (const l of q.links ?? []) if (l.card && !asked.has(l.card)) asked.set(l.card, q.id);
+    // A given secret the store no longer has (its lifetime ran out, the workspace was archived) draws "Expired".
+    const liveSecrets = list.cards.some(c => c.blocks.some(b => b.type === "secret")) ? new Set((await secretStore.list().catch(() => [])).map(r => r.id)) : new Set<string>();
     return {
-      cards: list.cards.map(c => ({ ...c, freshness: freshness(c, agentNow(c.by), now), summary: cardSummary(c), contents: cardContents(c), question: asked.get(c.id) ?? null })),
+      cards: list.cards.map(c => ({ ...c, blocks: markExpired(c.blocks, liveSecrets, now), freshness: freshness(c, agentNow(c.by), now), summary: cardSummary(c), contents: cardContents(c), question: asked.get(c.id) ?? null })),
       removed: list.removed.map(r => ({ id: r.id, title: r.title, removedAt: r.removedAt })),
     };
   });
   handle(rpc.cardMediaRpc, async ({ workspaceId, hash }) => { await requireReady(); return cards.media(findWorkspace(await store.snapshot(), workspaceId).id, hash); });
+  // The eye and Copy of a given secret (invariant 1020): the value read now for this one client, never kept or logged.
+  handle(rpc.secretRevealRpc, async ({ workspaceId, card, block }) => { await requireReady(); return cards.revealSecret(findWorkspace(await store.snapshot(), workspaceId).id, card, block); });
   handle(rpc.cardActRpc, async ({ workspaceId, id, action }) => {
     await requireReady();
     const w = findWorkspace(await store.snapshot(), workspaceId);
@@ -1751,9 +1785,9 @@ export default function contribute(server: PluginServerContext) {
           if (!api) throw new Error("Follow-up isn't connected to Paseo yet.");
           agentId = (await overseer.begin(api as unknown as OverseerPaseo)).agentId!;
         }
-        if (queue.get(`message:${agentId}:${key}`)) return;
-        enqueueMessage(agentId, text, key, "developer");
-        await queue.flush();
+        // Once per batch key, whatever agent (a recreated Assistant) and however long ago; every return waits for
+        // queue.json to hold it, so a failed write keeps the batch in inbound.json (issue #998).
+        await queue.enqueueOnce(key, messageItem(agentId, text, key, "developer"));
       },
       targets: async query => {
         const names = new Map((await paseoWorkspaces()).map(w => [w.id, w.name]));
@@ -2364,6 +2398,9 @@ export default function contribute(server: PluginServerContext) {
   const seenCapabilities = new SessionCapabilities(join(directory, "provider-capabilities.json"));
   /** A provider's name as Paseo's catalog shows it ("Pi"), from the last read; its id before one. */
   const providerLabel = (provider: string) => providerCatalog.peek()?.providers.find(p => p.id === provider)?.label ?? provider;
+  // Providers whose last session got none of Follow-up's tools, with which switches Turn on can still flip in Paseo's config
+  // (tools-turn-on-waits-for-a-person): one copy for Settings, Home's notice and agent_settings.
+  const toolsOffRows = async () => { const now = await paseoConfig(); return seenCapabilities.toolsOff(providerLabel).map(r => ({ ...r, turnOn: turnOnTargets(r.why, now, r.provider) })); };
   const agentSettingsView = async (catalog: boolean, fresh = false): Promise<AgentSettingsView> => {
     // The catalog first, so the roles show what runs (a default on a provider Paseo lacks moves: runnableRole).
     const cat = catalog ? await providerCatalog.read(fresh) : null;
@@ -2375,7 +2412,9 @@ export default function contribute(server: PluginServerContext) {
     // The same lines Settings draws under the rows, for the agent_settings tool (agent parity).
     const notes = shown ? providerNotes(shown.providers, roles.about.provider) : undefined;
     // Providers whose last session got none of Follow-up's tools, with why: Home's notice, and agents (agent parity).
-    return { notes, toolsOff: seenCapabilities.toolsOff(providerLabel), roles: Object.values(roles).map(r => ({ ...r, summary: roleSummary(r, labelsFor(r, cat)) })), invalid, catalog: shown, wait: await currentWait(), outsideRuns: await outsideRuns.status(), agentMessagesPerHour: await agentSettings.agentMessagesPerHour() };
+    // Turn on: which of each row's switches are still off in Paseo's config (tools-turn-on-waits-for-a-person).
+    const toolsOff = await toolsOffRows();
+    return { notes, toolsOff, roles: Object.values(roles).map(r => ({ ...r, summary: roleSummary(r, labelsFor(r, cat)) })), invalid, catalog: shown, wait: await currentWait(), outsideRuns: await outsideRuns.status(), agentMessagesPerHour: await agentSettings.agentMessagesPerHour() };
   };
   // What's new and Settings -> General. Follow-up's own install comes from Paseo's plugin list, read once per worker.
   const versions = new VersionsStore(directory);
@@ -2525,6 +2564,14 @@ export default function contribute(server: PluginServerContext) {
     feeds.home();
   });
   handle(rpc.setOutsideRunsRpc, async ({ progress }, { paseo }) => { await requireReady(); seen(paseo); await agentSettings.setOutsideRuns(progress); outsideRuns.enabled = progress; void engine.nudge(); return agentSettingsView(true); });
+  // Turn on Paseo's tools (tools-turn-on-waits-for-a-person): the person's button, through Paseo's own config API. An
+  // agent reaches it only by the developer's Approve (OUTSIDE_CODE); the RPC bridge refuses its direct call.
+  const turnOnRuns = new TurnOnRuns();
+  handle(rpc.turnOnToolsRpc, async (input, { paseo }) => {
+    await requireReady(); seen(paseo);
+    const config = (paseo as { config?: { patch?: (p: Record<string, unknown>) => Promise<{ config?: unknown }> } }).config;
+    return turnOnRuns.ask(input, () => turnOnTools(input, { config: () => paseoConfig(), patch: config?.patch ? p => config.patch!(p as never) : null, label: providerLabel }));
+  });
   handle(rpc.setWaitRpc, async ({ enable_wait }, { paseo }) => { await requireReady(); seen(paseo); await agentSettings.setWait(enable_wait); return agentSettingsView(true); });
   handle(rpc.overseerActRpc, async ({ agentId, tool, args }, { paseo }) => {
     await requireReady(); seen(paseo);
@@ -3315,7 +3362,7 @@ export default function contribute(server: PluginServerContext) {
     const asker = { workspaceId: w.id, agentId, askedBy: w.mainAgentId === agentId ? "main" as const : "contributor" as const, agentTitle: agent.title?.trim() || null };
     return { workspaceId: w.id, ...await secretRequests.ask(asker, input as { why: string; secrets: { name: string; kind?: "text" | "pem" | "json"; label?: string }[] }) };
   };
-  const agentActions = new AgentActions({ fleet: { record: () => fleet.record(), queueDispatch: (host, input, text) => fleet.queueDispatch(host, input, text) }, timeZone: () => clientTimeZone, autoSendsHeld: () => !governor.allowsBackground(), store, prActions: actions, engine, inbox, priorities: priorityStore, about, agentSettings, wait: { status: currentWait }, outsideRuns, prWorkflows: () => prWorkflowView(), rpc: rpcBridge, approvals: agentApprovals, display: displayBridge, questions: questionsBridge, filters: filtersNow, installKind: () => onboarding.init().then(f => f.install, () => null), report: { run: (caller, args) => reportKit.reporter.run(caller, args) }, secrets: { ask: askSecrets }, agentTitle: async id => (await api?.agents.ref(id).refresh().catch(() => null))?.agent?.title ?? null,
+  const agentActions = new AgentActions({ fleet: { record: () => fleet.record(), queueDispatch: (host, input, text) => fleet.queueDispatch(host, input, text) }, timeZone: () => clientTimeZone, autoSendsHeld: () => !governor.allowsBackground(), store, prActions: actions, engine, inbox, priorities: priorityStore, about, agentSettings, wait: { status: currentWait }, outsideRuns, toolsOff: toolsOffRows, prWorkflows: () => prWorkflowView(), rpc: rpcBridge, approvals: agentApprovals, display: displayBridge, questions: questionsBridge, filters: filtersNow, installKind: () => onboarding.init().then(f => f.install, () => null), report: { run: (caller, args) => reportKit.reporter.run(caller, args) }, secrets: { ask: askSecrets }, agentTitle: async id => (await api?.agents.ref(id).refresh().catch(() => null))?.agent?.title ?? null,
     pins: {
       async read(workspaceId) {
         const w = await api?.workspaces.ref(workspaceId).refresh().catch(() => null) as { name?: string; title?: string | null; pinnedAt?: string | null } | null | undefined;
@@ -3889,9 +3936,11 @@ export default function contribute(server: PluginServerContext) {
     const stdio = !!opened.mcpServers?.["follow-up"] && !input.request.mcpServers?.["follow-up"];
     if (!background && opened.purpose === "interactive") {
       const config = await paseoConfig();
+      // An explicit off (an-explicit-off-is-respected): Follow-up offered no tools, so the session has none of them.
+      const off = opened.env.FOLLOW_UP_TOOLS === "off";
       // None of Follow-up's tools: the provider's row and a card in this agent's chat, the first time
       // (tools-off-shows-where-you-look), once Paseo shows it's the developer's agent (tools-off-is-the-developers-agent).
-      void noteOpen(opened.provider, input.request, ours, config, stdio, {
+      void noteOpen(opened.provider, input.request, ours, config, { off, stdio }, {
         record: (...args) => seenCapabilities.record(...args),
         offer: (agentId, card) => void toolsOffCards.offer(agentId, card),
         label: providerLabel,

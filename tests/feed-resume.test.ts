@@ -161,3 +161,43 @@ test("a-feed-resumes-from-its-revision: the next client resumes from the kept re
     } finally { fifth.stop(); }
   } finally { mock.timers.reset(); g.localStorage = before; }
 });
+
+test("a-feed-resumes-from-its-revision: a kept list another build's schemas made draws, but is never the delta base", { timeout: 60_000 }, async () => {
+  const stores = await bundleStores();
+  const g = globalThis as { localStorage?: Storage };
+  const before = g.localStorage; g.localStorage = memoryStorage();
+  mock.timers.enable({ apis: ["setTimeout", "setInterval", "Date"], now: NOW });
+  const step = async (ms = 250) => { mock.timers.tick(ms); await settle(); };
+  const start = async () => {
+    const end = stores.startLastKnownClient();
+    const host = fakeHost(true);
+    const live = stores.createLiveStore(host.client as never) as unknown as { stop(): void; all(): { title: string }[] };
+    await step();
+    return { host, live, sub: () => host.subscribed.find(s => s.name === "follow.workspaces-feed")!, stop: () => { stores.keepLastKnown(); live.stop(); end(); } };
+  };
+  const keep = (fingerprint: string | undefined) => {
+    stores.clearLastKnown();
+    // An older client parsed the worker's copy with its own schemas (fields it doesn't know are gone) and kept it with the revision.
+    const value = { revision: 70, entries: [listEntry(ws("w6", "Quarry survey"))], stamps: {}, ...(fingerprint !== undefined ? { fingerprint } : {}) };
+    g.localStorage!.setItem(`${LAST_KNOWN_PREFIX}workspaces`, JSON.stringify({ format: 2, at: NOW, value }));
+  };
+  try {
+    for (const fingerprint of ["0f1e2d3c4b5a6978", undefined]) {
+      keep(fingerprint);
+      const c = await start();
+      try {
+        assert.deepEqual(c.live.all().map(w => w.title), ["Quarry survey"], "it still draws the first frame");
+        assert.deepEqual(JSON.parse(c.sub().sent), { patch: true }, `fingerprint ${fingerprint}: the feed asks for the whole list`);
+        assert.deepEqual(c.sub().input, { patch: true }, "and the poll names no revision either");
+        // A delta can't apply on it: the whole list replaces it, and only that copy is kept as a base.
+        c.host.push("follow.workspaces-feed", { revision: 80, full: true, workspaces: [listEntry(ws("w6", "Quarry survey, staked"))], removed: [], error: null });
+        await step();
+        assert.deepEqual(c.live.all().map(w => w.title), ["Quarry survey, staked"]);
+      } finally { c.stop(); }
+      const next = await start();
+      try {
+        assert.deepEqual(JSON.parse(next.sub().sent), { patch: true, since: 80 }, "the fresh whole list, kept by this build, resumes the next client");
+      } finally { next.stop(); }
+    }
+  } finally { mock.timers.reset(); g.localStorage = before; }
+});

@@ -1,11 +1,12 @@
-import { finishedTask } from "./finished";
+import { finishedTask, prState } from "./finished";
 import { blockedOnDeveloper } from "./model";
 import type { ListObligation as Obligation, ListWorkspace as Workspace } from "./list";
 import { taskSchedule } from "./task-trigger";
 import { dueLabel } from "./task-due";
-import { isLive } from "./agent-load";
+import { isLive, LIVE_STATUSES } from "./agent-load";
 import { obligationDelivery } from "./task-rows";
 import { taskQuestion } from "./questions";
+import { stoppedText, taskBacking, waitsForText, type MoverAgent, type MoverKind } from "./task-movers";
 
 /**
  * A task's status line, shared by the task row and the Task sheet (invariant `a-task-only-says-working-when-its-agent-is`).
@@ -19,7 +20,7 @@ import { taskQuestion } from "./questions";
  * sheet, the panel's live line, the summary ("Agent handling") and Home all read one source.
  */
 export type TaskAgentState = "working" | "idle" | "closed" | "archived";
-export type TaskAgentLive = { title: string | null; state: TaskAgentState };
+export type TaskAgentLive = MoverAgent;
 /** Live state of the agents tasks name, by agent id. Missing: unknown (not read yet, or Paseo doesn't list it). */
 export type TaskAgents = Readonly<Record<string, TaskAgentLive>>;
 
@@ -83,6 +84,42 @@ export function workingLine(o: Obligation, agents: TaskAgents): TaskStatus {
   return { text: `${name(live)} ${p.word}`, tone: live.state, agentId: p.opens ? id : null, link: p.link };
 }
 
+const MOVER_TONE: Record<MoverKind, TaskStatus["tone"]> = { agent: "working", question: "question", pr: "progress", pause: "scheduled", time: "scheduled", outside: "scheduled" };
+/** "2 of 5 PRs merged", for a task with several PRs once one has merged (design: a long build shows its movement). */
+function prProgress(o: Obligation, w: Workspace): string {
+  if (o.afterPrs.length < 2) return "";
+  const merged = o.afterPrs.filter(key => { const p = w.prs.find(p => p.key === key); return !!p && prState(p) === "MERGED"; }).length;
+  return merged ? ` · ${merged} of ${o.afterPrs.length} PRs merged` : "";
+}
+
+/**
+ * working-means-something-is-moving: a working task's line from what moves it (shared/task-movers.ts). The deepest agent at
+ * work ("Builder working"), else the first other mover ("PR #12 · checks running", "Waits on you (Q3)"), else
+ * "Stopped 20m ago · Builder idle". Null when What moves a task is off, or when no agent it names is known: the
+ * recorded agent's line (workingLine) as before.
+ */
+export function movingLine(o: Obligation, w: Workspace, agents: TaskAgents, now: number): TaskStatus | null {
+  if (w.taskMovers === false) return null;
+  const b = taskBacking(o, w, agents, now);
+  if (b.leaf) return { text: `${name(agents[b.leaf]!)} ${PRESENCE.working.word}${prProgress(o, w)}`, tone: "working", agentId: b.leaf, link: PRESENCE.working.link };
+  const first = b.movers[0];
+  if (first) {
+    const live = first.agentId ? agents[first.agentId] : undefined;
+    const opens = !!live && PRESENCE[live.state].opens;
+    return { text: first.text, tone: MOVER_TONE[first.kind], agentId: opens ? first.agentId! : null, ...(opens ? { link: PRESENCE[live!.state].link } : {}) };
+  }
+  const id = b.stopped?.agentId;
+  const live = id ? agents[id] : undefined;
+  if (!id || !live) return null;
+  const p = PRESENCE[live.state];
+  return { text: stoppedText(live, b.stopped!.since, now, p.word), tone: live.state, agentId: p.opens ? id : null, link: p.link };
+}
+
+/** A waiting task that names an outside wait (`waitsFor`) and runs nothing: "Waits for owner/repo#12". */
+function waitsForLine(o: Obligation, w: Workspace): TaskStatus | null {
+  return w.taskMovers !== false && o.waitsFor ? { text: `Waits for ${waitsForText(o.waitsFor.url)}`, tone: "scheduled", agentId: null } : null;
+}
+
 /** `agents` defaults to the live states the engine stores on the workspace (`w.taskAgents`), the same ones the live line,
  * the summary and Home read. */
 export function taskStatus(o: Obligation, w: Workspace, agents: TaskAgents = w.taskAgents ?? {}, now = Date.now()): TaskStatus {
@@ -92,13 +129,13 @@ export function taskStatus(o: Obligation, w: Workspace, agents: TaskAgents = w.t
   // No question id: the card in Needs you shows none (an action card has no Q at all), so the row just points there.
   if (q) return { text: q.answer ? ANSWERED_TASK : IN_NEEDS_YOU, tone: "question", agentId: null };
   if (o.status === "blocked") return blockedOnDeveloper(o) ? { text: "Needs a decision", tone: "blocked", agentId: null } : { text: blockedLine(o, w), tone: "blocked", agentId: null };
-  if (o.status === "working") return workingLine(o, agents);
+  if (o.status === "working") return movingLine(o, w, agents, now) ?? workingLine(o, agents);
   // An Auto task riding the next message reads like every task in it: just Queued or Sent (the strip says when and why).
   const delivery = obligationDelivery(w, o);
   if (delivery) return { text: delivery === "sent" ? "Sent" : "Queued", tone: delivery, agentId: null };
   const schedule = taskSchedule(o, w, now);
   if (schedule.ready) return { text: "Ready to send", tone: "ready", agentId: null };
-  const on = o.status === "waiting" ? waitingOn(o, w, agents, o.enable_follow_up && o.trigger ? schedule.label : dueLabel(o, w, now)) : null;
+  const on = o.status === "waiting" ? waitingOn(o, w, agents, o.enable_follow_up && o.trigger ? schedule.label : dueLabel(o, w, now)) ?? waitsForLine(o, w) : null;
   return on ?? { text: schedule.label, tone: "scheduled", agentId: null };
 }
 
@@ -146,13 +183,18 @@ export const claimsWorking = (text: string) => /\bworking\b/i.test(text);
  * anything else is idle. An agent the directory doesn't list is left out (unknown: words only), and a directory that
  * couldn't be read (null) says nothing, so every line with a recorded agent reads "Agent unavailable".
  */
-export function taskAgentStates(ids: readonly string[], agents: readonly { id: string; status: string; title?: string | null; archivedAt?: string | null; backgroundWork?: { count?: unknown } | null }[] | null): Record<string, TaskAgentLive> {
+export type MoverFacts = { ended: ReadonlySet<string>; paused: ReadonlySet<string> };
+export function taskAgentStates(ids: readonly string[], agents: readonly { id: string; status: string; title?: string | null; archivedAt?: string | null; backgroundWork?: { count?: unknown } | null; parentAgentId?: string | null; updatedAt?: string | null; labels?: Record<string, string> | null }[] | null, movers?: MoverFacts): Record<string, TaskAgentLive> {
   if (!agents) return {};
   const byId = new Map(agents.map(a => [a.id, a]));
   return Object.fromEntries(ids.flatMap(id => {
     const a = byId.get(id);
     if (!a) return [];
-    const state: TaskAgentLive["state"] = a.archivedAt ? "archived" : a.status === "closed" ? "closed" : isLive(a) ? "working" : "idle";
-    return [[id, { title: a.title ?? null, state }]];
+    // waiting-is-working-only-while-the-wait-is-alive: a job that ended unheard is no work (What moves a task on).
+    const ended = !!movers?.ended.has(id) && !LIVE_STATUSES.includes(a.status);
+    const state: TaskAgentLive["state"] = a.archivedAt ? "archived" : a.status === "closed" ? "closed" : isLive(a) && !ended ? "working" : "idle";
+    if (!movers) return [[id, { title: a.title ?? null, state }]];
+    const parent = a.parentAgentId ?? a.labels?.["paseo.parent-agent-id"] ?? null;
+    return [[id, { title: a.title ?? null, state, ...(parent ? { parentAgentId: parent } : {}), ...(a.updatedAt ? { since: a.updatedAt } : {}), ...(movers.paused.has(id) ? { paused: true as const } : {}), ...(ended && state === "idle" ? { jobEnded: true as const } : {}) }]];
   }));
 }

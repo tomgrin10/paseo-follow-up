@@ -11,6 +11,10 @@ export default texts(() => ({
       none: ["Nothing matches “{{query}}”",
         "Under that search field when no row matches. {{query}} is what the developer typed."],
     },
+    workspaceLabel: {
+      tip: ["Workspace label: {{name}}. It describes this workspace, not one ask or pull request.",
+        "Hover text (long-press on phones) on a Paseo workspace label on Home's rows and the workspace header. {{name}} is the label's name."],
+    },
     retry: ["Retry",
       "Button. Reads or sends again what just failed (a pull request that couldn't be read, its description)."],
     close: ["Close",

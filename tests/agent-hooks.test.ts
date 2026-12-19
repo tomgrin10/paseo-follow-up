@@ -11,6 +11,7 @@ import { workspace } from "./fixtures";
 import { usageRowSchema } from "../shared/usage-record";
 import { rm } from "./support/store-temp-dir";
 import { stopSaid } from "./support/stop-said";
+import { hookEnv } from "./support/hook-env";
 
 async function fixture() {
   const directory = await mkdtemp(join(tmpdir(), "follow-hook-"));
@@ -24,7 +25,7 @@ async function fixture() {
   const save = () => writeFile(join(directory, "state.json"), JSON.stringify(state));
   await save();
   const run = async (event: Record<string, unknown>, env: Record<string, string> = {}) => {
-    const child = spawn(process.execPath, [join(directory, "agent-hook.mjs")], { env: { ...process.env, PASEO_AGENT_ID: w.mainAgentId, FOLLOW_UP_RECOVERY: "", ...env }, stdio: ["pipe", "pipe", "pipe"] });
+    const child = spawn(process.execPath, [join(directory, "agent-hook.mjs")], { env: hookEnv({ PASEO_AGENT_ID: w.mainAgentId, FOLLOW_UP_RECOVERY: "", ...env }), stdio: ["pipe", "pipe", "pipe"] });
     let output = ""; let error = "";
     child.stdout.on("data", c => { output += c; }); child.stderr.on("data", c => { error += c; });
     const done = new Promise<void>((resolve, reject) => { child.once("error", reject); child.once("exit", code => code === 0 ? resolve() : reject(new Error(error))); });
@@ -63,7 +64,7 @@ test("a hook script under the home dir is spelled from $HOME, so a settings file
     await writeFile(script, `import { writeFileSync } from "node:fs"; writeFileSync(${JSON.stringify(join(home, "ran"))}, "yes");`);
     const command = commandFor(script, home);
     assert.ok(command.includes('"$HOME"/'), command);
-    const child = spawn("sh", ["-c", command], { env: { ...process.env, HOME: home }, stdio: "ignore" });
+    const child = spawn("sh", ["-c", command], { env: hookEnv({ HOME: home }), stdio: "ignore" });
     assert.equal(await new Promise(resolve => child.once("exit", resolve)), 0);
     assert.equal(await readFile(join(home, "ran"), "utf8"), "yes");
   } finally { await rm(home, { recursive: true, force: true }); }

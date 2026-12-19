@@ -76,7 +76,7 @@ function AgentLine({ n, who, first, theme, compact, openAgent, peek, selected = 
   // In the agent card a row selects its agent; Cmd/Ctrl-click (web) opens its chat instead. A phone's tap opens the peek
   // (linePress): select stays for click and keys on desktop.
   const select = onSelect ? (e: { nativeEvent?: unknown }) => { const k = (e?.nativeEvent ?? {}) as { metaKey?: boolean; ctrlKey?: boolean }; onSelect(n.agentId, !!(k.metaKey || k.ctrlKey)); } : null;
-  const line = <Pressable ref={ref} accessibilityRole={openAgent || tap || select ? "button" : undefined} accessibilityLabel={label} accessibilityState={onSelect ? { selected } : undefined}
+  const line = <Pressable ref={ref} hintTitle={peeks ? false : undefined} accessibilityRole={openAgent || tap || select ? "button" : undefined} accessibilityLabel={label} accessibilityState={onSelect ? { selected } : undefined}
     accessibilityHint={tap ? "Shows what this agent is doing" : select ? "Shows this agent's Chat section here. Cmd or Ctrl opens its chat" : openAgent ? "Opens this agent's chat" : undefined} disabled={!openAgent && !tap && !select}
     {...peeks} onPress={linePress(peeks?.onPress, select ?? (() => openAgent?.(n.agentId)))}
     style={state => ({ ...focusRing((state as { focused?: boolean }).focused, c, true), flex: 1, minWidth: 0, flexDirection: "row", alignItems: meta ? "flex-start" : "center", gap: 10, paddingLeft: compact ? 14 : 12, paddingRight: controls ? 4 : compact ? 14 : 12, paddingVertical: compact ? 12 : 9, minHeight: compact ? 56 : 0,

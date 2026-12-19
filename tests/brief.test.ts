@@ -17,6 +17,7 @@ import { shipped } from "./support/shipped";
 import { needsYouInstruction as NEEDS_YOU_INSTRUCTION, nudgeReason as NEEDS_YOU_NUDGE } from "../shared/agent-text.mjs";
 import { tools as mcpTools } from "../server/mcp.mjs";
 import { stopSaid } from "./support/stop-said";
+import { hookEnv } from "./support/hook-env";
 const toolDescription = (name: string) => mcpTools.find(t => t[0] === name)![1];
 
 const T0 = "2026-11-08T10:00:00.000Z";
@@ -618,7 +619,7 @@ async function hookHome(t: { after: (f: () => Promise<void>) => void }, brief: o
   await writeFile(join(directory, "state.json"), JSON.stringify({ workspaces: [] }));
   await writeFile(join(directory, "brief.json"), JSON.stringify(brief));
   const fire = (event: object, env: Record<string, string> = {}) => new Promise<string>((ok, bad) => {
-    const child = spawn(process.execPath, [join(directory, "agent-hook.mjs")], { env: { ...process.env, FOLLOW_UP_HOOK_IMPORT: "", PASEO_AGENT_ID: "a1", FOLLOW_UP_BRIEF: "claude", FOLLOW_UP_RECOVERY: "", ...env }, stdio: ["pipe", "pipe", "pipe"] });
+    const child = spawn(process.execPath, [join(directory, "agent-hook.mjs")], { env: hookEnv({ FOLLOW_UP_HOOK_IMPORT: "", PASEO_AGENT_ID: "a1", FOLLOW_UP_BRIEF: "claude", FOLLOW_UP_RECOVERY: "", ...env }), stdio: ["pipe", "pipe", "pipe"] });
     let out = ""; child.stdout.on("data", c => out += c); child.once("error", bad); child.once("exit", () => ok(out.trim()));
     child.stdin.end(JSON.stringify({ session_id: "s1", ...event }));
   });
@@ -676,7 +677,7 @@ test("needs_you reaches an untracked root agent while the inbox is on, never oth
   await writeFile(join(directory, "hooks-enabled.json"), JSON.stringify({ expiresAt: Date.now() + 60_000 }));
   await writeFile(join(directory, "state.json"), JSON.stringify({ workspaces: [] }));
   const ask = (env: Record<string, string>) => new Promise<any[]>((ok, bad) => {
-    const child = spawn(process.execPath, [resolve("server/mcp.mjs")], { env: { ...process.env, PASEO_HOME: root, PASEO_AGENT_ID: "a1", FOLLOW_UP_RECOVERY: "", FOLLOW_UP_BRIEF: "", ...env }, stdio: ["pipe", "pipe", "pipe"] });
+    const child = spawn(process.execPath, [resolve("server/mcp.mjs")], { env: hookEnv({ PASEO_HOME: root, PASEO_AGENT_ID: "a1", FOLLOW_UP_RECOVERY: "", FOLLOW_UP_BRIEF: "", ...env }), stdio: ["pipe", "pipe", "pipe"] });
     let out = ""; child.stdout.on("data", c => out += c); child.once("error", bad); child.once("exit", () => ok(out.trim().split("\n").map(l => JSON.parse(l))));
     child.stdin.end([{ jsonrpc: "2.0", id: 1, method: "initialize", params: {} }, { jsonrpc: "2.0", id: 2, method: "tools/list" }].map(r => JSON.stringify(r)).join("\n") + "\n");
   });

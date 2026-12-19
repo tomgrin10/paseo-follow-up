@@ -10,6 +10,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { gzipSync } from "node:zlib";
 import { pathToFileURL } from "node:url";
+import { BUILT_FILES } from "./generated-files.mjs";
 
 /** What a PR may grow the compiled client without a stated reason. */
 export const GROWTH_ALLOWANCE = { raw: 4_096, gzip: 1_280 };
@@ -60,8 +61,31 @@ async function inBaseTree(root, commit, use) {
     const tar = execFileSync("git", ["archive", "--format=tar", commit, "--", ".", ":(exclude)docs", ":(exclude)tests", ":(exclude)video"], { cwd: root, maxBuffer: 1 << 30 });
     execFileSync("tar", ["-x", "-C", dir], { input: tar });
     symlinkSync(join(root, "node_modules"), join(dir, "node_modules"), "dir");
+    generateIn(dir);
     return await use(dir);
   } finally { rmSync(dir, { recursive: true, force: true }); }
+}
+
+/**
+ * Writes the base tree's generated files (invariant 1073: never committed, so `git archive` has none) with the base's own
+ * scripts/build.mjs, as npm install's prepare would. A failure here throws: it is the check's setup, not the base's
+ * client, and a base that can't even generate must never pass as "does not build" (invariant 1068 covers the client
+ * build only). A base from before the generator has no build step to run, and its generated files are committed.
+ */
+function generateIn(dir) {
+  if (!existsSync(join(dir, "scripts/build.mjs"))) return;
+  try { execFileSync(process.execPath, ["scripts/build.mjs"], { cwd: dir, stdio: "pipe" }); }
+  catch (e) { throw new Error(`client size: the base tree's scripts/build.mjs failed, so its size can't be read:\n${String(e?.stderr ?? e?.message ?? e)}`); }
+}
+
+/**
+ * A base that "doesn't build" only because a generated file is missing is the check's own setup failing, never the
+ * base: say so loudly instead of judging by the cap alone (2026-12-19: after invariant 1073 every PR's base missed
+ * shared/list-fingerprint.ts, and growth went unjudged).
+ */
+export function assertNotMissingGenerated(broken) {
+  const missing = BUILT_FILES.find(f => broken.includes(f.replace(/\.(ts|mjs)$/, "")));
+  if (missing) throw new Error(`client size: the base tree is missing the generated ${missing} (${broken}); the check's base setup is broken, not the base.`);
 }
 
 /** The base commit's compiled client: its tree (no docs, tests or video) in a temp dir, this checkout's node_modules. */
@@ -85,6 +109,7 @@ async function buildOrBroken(dir) {
 export async function baseSizeAt(root, commit) {
   return inBaseTree(root, commit, async dir => {
     const built = await buildOrBroken(dir);
+    if (built.broken) assertNotMissingGenerated(built.broken);
     return built.broken ? { broken: built.broken } : { size: sizeOf(built.code) };
   });
 }

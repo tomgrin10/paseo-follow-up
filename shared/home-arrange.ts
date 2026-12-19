@@ -195,12 +195,18 @@ export const rowTitle = (s: Workstream, view: HomeView, workspaces: (id: string)
  */
 /** `host`: another host's label in the merged sidebar list (a-host-label-names-only-the-others); `offline`: its host is unreachable. */
 export type RowDetail = { title: string; branch: string | null; project: string | null; pr: boolean; labels: string[]; time: boolean; meta: boolean; sig: string; host: string | null; offline: boolean };
+/**
+ * An item row: its line is an ask (Needs you) or an update (Updates), not the workspace's own state. Paseo's workspace
+ * labels describe the workspace, so they stay off it (`an-item-row-never-shows-workspace-labels`, shared/workspace-labels.ts):
+ * "● Deferred" beside a question and its PR read as the question's state (2026-12-17).
+ */
+export const itemRow = (s: Pick<Workstream, "group">): boolean => s.group === "needs" || s.group === "updates";
 export function rowDetail(s: Workstream, view: HomeView, facts: ((id: string) => Facts | undefined) | undefined, narrow: boolean): RowDetail {
   const f = s.workspaceId ? facts?.(s.workspaceId) : undefined;
   const title = rowTitle(s, view, id => facts?.(id));
   const branch = view.show.branch ? f?.branch ?? null : null;
   const project = view.show.project && view.grouping !== "project" ? s.project : null;
-  const labels = view.show.labels ? f?.labels ?? [] : [];
+  const labels = view.show.labels && !itemRow(s) ? f?.labels ?? [] : [];
   const pr = view.show.pr;
   // The host's label shows whatever Show says: with two hosts it says where the row lives (never set with one host).
   const host = f?.host ?? null, offline = !!f?.offline;

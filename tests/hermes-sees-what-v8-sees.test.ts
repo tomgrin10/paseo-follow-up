@@ -3,6 +3,7 @@
 // keeps the loop's last value, on phones only. scripts/build-client.mjs lowers block scoping before the package ships,
 // so no `let` or `const` is left for the two engines to read differently.
 import test from "node:test";
+import { BUILT_FILES } from "../scripts/generated-files.mjs";
 import assert from "node:assert/strict";
 import { existsSync, readFileSync, realpathSync } from "node:fs";
 import { execFileSync } from "node:child_process";
@@ -48,11 +49,20 @@ test("the shipped client entry imports only what Paseo's runtime injects", () =>
 
 test("the package builds the entry at pack time, ships it, and never keeps it in the tree", () => {
   const pkg = JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8"));
-  assert.equal(pkg.scripts.prepack, "node scripts/build-client.mjs");
+  // The generated files the entry imports (the list fingerprint, the settings index) are built first, so the bundle
+  // never takes a stale one (invariant 1073), then the entry itself.
+  assert.equal(pkg.scripts.prepack, "node scripts/build.mjs && node scripts/build-client.mjs");
   assert.equal(pkg.scripts.postpack, "node scripts/build-client.mjs --clean");
-  assert.ok(pkg.files.includes(SHIPPED_ENTRY), "the files list ships it");
-  const ignored = execFileSync("git", ["check-ignore", SHIPPED_ENTRY], { cwd: new URL("..", import.meta.url), encoding: "utf8" }).trim();
-  assert.equal(ignored, SHIPPED_ENTRY, "a pack that stopped half way can't leave it to be committed (it would shadow index.client.tsx)");
+  const cwd = new URL("..", import.meta.url);
+  // The entry and every file scripts/build.mjs writes into a shipped folder: shipped, ignored, never tracked.
+  const shipped = [SHIPPED_ENTRY, ...BUILT_FILES.filter(f => pkg.files.some((entry: string) => entry.endsWith("/") && f.startsWith(entry)))];
+  assert.ok(shipped.includes("shared/list-fingerprint.ts") && shipped.includes("shared/settings-index.mjs"), "the shipped folders hold the generated modules");
+  assert.ok(pkg.files.includes(SHIPPED_ENTRY), "the files list ships the entry");
+  for (const file of shipped) {
+    const ignored = execFileSync("git", ["check-ignore", "--no-index", file], { cwd, encoding: "utf8" }).trim();
+    assert.equal(ignored, file, `${file}: a pack that stopped half way can't leave it to be committed (the entry would shadow index.client.tsx)`);
+    assert.equal(execFileSync("git", ["ls-files", "--", file], { cwd, encoding: "utf8" }).trim(), "", `${file} is never in the tree`);
+  }
 });
 
 /** The installed Paseo's plugin compiler (the `paseo` CLI on PATH, as CI installs it before verify), or null. */

@@ -14,3 +14,4 @@ export function growthBase(o: { env?: Record<string, string | undefined>; root: 
 export function parseReason(name: string, text: string): { raw: number; gzip: number; reason: string; error?: undefined } | { error: string; raw?: undefined; gzip?: undefined; reason?: undefined };
 export function addedReasons(root: string, base: string): Reason[];
 export function judgeClientSize(o: { head: Size; base?: Size | null; baseBroken?: string | null; cap: Size; allowance?: Size; reasons?: Reason[] }): { ok: boolean; lines: string[]; growth?: Size };
+export function assertNotMissingGenerated(broken: string): void;

@@ -9,7 +9,7 @@ import {
   SETTING_SCOPE, firstMeeting, hashValue, meetingLine, planCatchUp, syncedLine, fieldWords, kindOf, valueWords, keepSettings, differWords,
   type SyncCopy, type SyncView,
 } from "../shared/settings-sync";
-import { SettingsSync, documentAdapter, mapStoreAdapter, type SyncAdapter } from "../server/settings-sync";
+import { SettingsSync, agentsAdapter, documentAdapter, mapStoreAdapter, type SyncAdapter } from "../server/settings-sync";
 import { chooseSettingsHost, resetSettingsSync, syncNow, useSettingsSyncState, type SettingsSyncCopy } from "../client/settings-sync";
 import * as contracts from "../shared/contracts";
 import { english, englishText, type Tr } from "../shared/i18n";
@@ -19,17 +19,21 @@ import { stateSchema } from "../shared/model";
 import { prWorkflowConfigSchema } from "../shared/workflows";
 import { reviewerConfigSchema } from "../shared/reviewers";
 import { dispatchFileSchema } from "../shared/dispatch";
+import { parseAgentSettings, type AgentSettingsFile } from "../shared/agent-settings";
 
 const NOW = Date.parse("2026-12-15T09:00:00.000Z");
 
 // ---------- every field has a kind ----------
 
+const FULL_AGENTS: Required<AgentSettingsFile> = { version: 1, roles: {}, enable_wait: false, enable_outside_runs: false, enable_coordination_tips: false, enable_task_links: false, enable_task_movers: false, agent_messages_per_hour: 40 };
 test("481: every field of every settings store has a kind, so a new setting picks one once", () => {
   const shapes: [keyof typeof SETTING_SCOPE, Record<string, unknown>][] = [
     ["display", (displayPreferences.schema as unknown as { shape: Record<string, unknown> }).shape],
     ["questions", (questionPreferences.schema as unknown as { shape: Record<string, unknown> }).shape],
     ["state", stateSchema.shape], ["prWorkflow", prWorkflowConfigSchema.shape], ["reviewers", reviewerConfigSchema.shape],
     ["dispatch", dispatchFileSchema.shape],
+    // agents.json has no zod schema: a full file (Required<>, so a new field fails the typecheck here) through its parser.
+    ["agents", parseAgentSettings(FULL_AGENTS).file],
   ];
   for (const [store, shape] of shapes) {
     const missing = Object.keys(shape).filter(f => !kindOf(store, f));
@@ -233,4 +237,24 @@ test("481: one host: no catch-up, no card, no line", async t => {
   await syncNow(clock.now);
   assert.deepEqual(g.__followUpSettingsSync!.state.synced, []);
   assert.equal(await dev.sync.summary(), null, "nothing is handed to a lone host");
+});
+
+test("481: every agents.json switch and the load threshold travel between hosts (a switch off on one host is off on the other)", async () => {
+  const file: Record<string, unknown> = { roles: {} };
+  const set = (field: string) => async (v: unknown) => { if (v === true || v === null) delete file[field]; else file[field] = v; };
+  const store = {
+    load: async () => ({ file: file as never }), save: async () => undefined,
+    setWait: set("enable_wait"), setOutsideRuns: set("enable_outside_runs"), setCoordinationTips: set("enable_coordination_tips"),
+    setTaskLinks: set("enable_task_links"), setTaskMovers: set("enable_task_movers"), setAgentMessagesPerHour: set("agent_messages_per_hour"),
+  };
+  const adapter = agentsAdapter(store);
+  for (const field of Object.keys(SETTING_SCOPE.agents)) if (field !== "version") assert.ok(adapter.families.some(f => f.startsWith(`agents.${field}`)), `agents.${field} is synced`);
+  await adapter.write({ "agents.enable_task_movers": false, "agents.agent_messages_per_hour": 30 });
+  assert.deepEqual(file, { roles: {}, enable_task_movers: false, agent_messages_per_hour: 30 });
+  const read = await adapter.read();
+  assert.equal(read["agents.enable_task_movers"], false);
+  assert.equal(read["agents.enable_task_links"], undefined);
+  assert.equal(read["agents.agent_messages_per_hour"], 30);
+  await adapter.write({ "agents.enable_task_movers": undefined });
+  assert.equal(file.enable_task_movers, undefined, "back on");
 });

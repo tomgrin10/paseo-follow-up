@@ -4,7 +4,9 @@
 //
 //   node scripts/scale-readings.mjs --drift
 //     main's latest DRIFT_WINDOW readings, pooled and per known runner image (idleDriftVerdicts), each printed with its
-//     image; exits 1 when main drifted.
+//     image; exits 1 when main drifted. With --suspect (main's CI scale-drift job): a step is only suspect
+//     (drift-is-judged-by-its-probe), so it warns instead, writes step=true to $GITHUB_OUTPUT and exits 0; the
+//     scale-drift-probe job then gets a same-runner paired probe, and scale-drift-judge.yml judges it.
 //   node scripts/scale-readings.mjs --since 2026-11-30T05:38:00Z [--branch main|all] [--limit 200] [--write]
 //     every reading since then, with its commit, and the median and standard deviation a budget would take; --write
 //     puts the idle medians, in CI's order, each with its runner image, in tests/fixtures/ci-idle-rss.txt (then set
@@ -15,12 +17,19 @@
 // runs are deliberate regressions). Every attempt of a run is read (runAttempts): a re-run hides the attempt it replaced.
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
-import { readFile, writeFile } from "node:fs/promises";
+import { appendFile, readFile, writeFile } from "node:fs/promises";
 import { CI_YOUNG_CAP_MB, underCap, CI_IDLE_P50_MB, CI_IDLE_UPPER_SD_MB, CI_IDLE_MIX_WINDOW_SD_MB, CI_IDLE_IMAGES, robustSdMb, upperSpreadMb, DRIFT_WINDOW, DRIFT_HOURS, DRIFT_MIN_READINGS, MIN_READINGS, idleDriftVerdicts, medianSpreadMb, peakDriftVerdict, median, runAttempts, runCountsForReadings, scaleDiagReadings } from "./scale-budget.mjs";
 
 const exec = promisify(execFile);
 const arg = (name, fallback) => { const i = process.argv.indexOf(`--${name}`); return i > 0 ? process.argv[i + 1] : fallback; };
 const DRIFT = process.argv.includes("--drift");
+const SUSPECT = process.argv.includes("--suspect");
+/** A step either way: red, or with --suspect a warning and step=true for the scale-drift-probe job. */
+async function stepped(message) {
+  if (!SUSPECT) { console.error(`::error::${message}`); process.exitCode = 1; return; }
+  console.log(`::warning title=scale-drift step::${message} Suspect until the same-runner paired probe decides (scale-drift-probe, scale-drift-judge.yml).`);
+  if (process.env.GITHUB_OUTPUT) await appendFile(process.env.GITHUB_OUTPUT, "step=true\n");
+}
 const branch = arg("branch", "main");
 const since = arg("since", null);
 // --drift reads enough runs for each known image to fill its own window (idle-is-judged-per-runner-image).
@@ -85,16 +94,14 @@ if (DRIFT) {
     console.log(`main's last ${v.readings} test:scale idle medians ${what}: median ${v.medianMb} MB, budget median ${v.p50Mb} (${v.shiftMb >= 0 ? "+" : ""}${v.shiftMb}, limit ±${v.limitMb})`);
     if (!v.over) continue;
     const way = v.shiftMb > 0 ? "up" : "down";
-    console.error(`::error::main's test:scale idle level ${what} moved ${way} ${Math.abs(v.shiftMb)} MB from the budget's median (idle-budget-follows-main, idle-is-judged-per-runner-image). The step is in the readings above. Find what ${v.shiftMb > 0 ? "grew and fix it" : "shrank"}, or, when it is an intended cost or the runners moved, re-derive: node scripts/scale-readings.mjs --since <after the step> --branch all --write, then CI_IDLE_P50_MB/CI_IDLE_UPPER_SD_MB/CI_IDLE_IMAGE_GAP_MB/CI_IDLE_MIX_WINDOW_SD_MB and CI_IDLE_IMAGES in scripts/scale-budget.mjs.`);
-    process.exitCode = 1;
+    await stepped(`main's test:scale idle level ${what} moved ${way} ${Math.abs(v.shiftMb)} MB from the budget's median (idle-budget-follows-main, idle-is-judged-per-runner-image). The step is in the readings above. Find what ${v.shiftMb > 0 ? "grew and fix it" : "shrank"}, or, when it is an intended cost or the runners moved, re-derive: node scripts/scale-readings.mjs --since <after the step> --branch all --write, then CI_IDLE_P50_MB/CI_IDLE_UPPER_SD_MB/CI_IDLE_IMAGE_GAP_MB/CI_IDLE_MIX_WINDOW_SD_MB and CI_IDLE_IMAGES in scripts/scale-budget.mjs.`);
   }
   // peak-follows-main: the judged peak's level, the same way (main stepped 328 → 333 on 2026-12-06 unnoticed).
   // drift-window-clears-after-a-fix: the last DRIFT_HOURS of readings, at least DRIFT_MIN_READINGS, at most DRIFT_WINDOW.
   const p = peakDriftVerdict(read);
   console.log(`main's last ${p.readings} judged peaks (since ${p.from ?? "-"}; the last ${DRIFT_HOURS} h, at least ${DRIFT_MIN_READINGS}, at most ${DRIFT_WINDOW}): median ${p.medianMb} MB, CI_PEAK_P50_MB ${p.p50Mb} (${p.shiftMb >= 0 ? "+" : ""}${p.shiftMb}, limit ±${p.limitMb})${p.readings < DRIFT_MIN_READINGS ? `; fewer than ${DRIFT_MIN_READINGS}: no verdict` : ""}`);
   if (p.over) {
-    console.error(`::error::main's test:scale judged peak moved ${p.shiftMb > 0 ? "up" : "down"} ${Math.abs(p.shiftMb)} MB from the budget's median (peak-follows-main). Find what ${p.shiftMb > 0 ? "grew and fix it" : "shrank"}, or, when it is an intended cost, re-derive CI_PEAK_P50_MB and its fixtures (tests/fixtures/ci-judged-peak.txt, ci-peak-rss.txt) in scripts/scale-budget.mjs. Cross-runner level alone can read this: a release confirms with a same-runner paired probe first (node scripts/scale-probe.mjs --release-check).`);
-    process.exitCode = 1;
+    await stepped(`main's test:scale judged peak moved ${p.shiftMb > 0 ? "up" : "down"} ${Math.abs(p.shiftMb)} MB from the budget's median (peak-follows-main). Find what ${p.shiftMb > 0 ? "grew and fix it" : "shrank"}, or, when it is an intended cost, re-derive CI_PEAK_P50_MB and its fixtures (tests/fixtures/ci-judged-peak.txt, ci-peak-rss.txt) in scripts/scale-budget.mjs. Cross-runner level alone can read this: a release confirms with a same-runner paired probe first (node scripts/scale-probe.mjs --release-check).`);
   }
 } else {
   for (const r of all) console.log(`${r.at} ${r.sha} idle ${r.idleMb} MB peak ${r.peakMb ?? "-"} MB [${r.image ?? "image unknown"}]${r.cpu ? ` (${r.cpu})` : ""}`);

@@ -1,4 +1,5 @@
 // --only own-answer: moved from scripts/screenshots.mjs (one file per scene, AGENTS.md "Screenshots and the gallery").
+import { questionRow } from "../ui-question-card.mjs";
 import { openHomeRow } from "../ui-home.mjs";
 
 /** The screenshot script's helpers and run state (scripts/screenshots.mjs `kit`), set before the scene runs. */
@@ -32,7 +33,7 @@ async function ownAnswerShots({ shoot }) {
   const dialog = (s, wait) => async page => {
     await panel(s, wait)(page);
     await visible(page.getByRole("tab", { name: /^Questions/ })).click();
-    await visible(page.getByRole("button", { name: /^Q1, Missing keys/ })).click();
+    await questionRow(page, "Q1").click();
     await visible(page.getByRole("dialog")).waitFor();
   };
   const scope = page => page.getByRole("dialog").count().then(n => n ? page.getByRole("dialog").last() : page);

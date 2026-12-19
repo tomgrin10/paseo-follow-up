@@ -1,5 +1,6 @@
 import { memo, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useText } from "./i18n";
+import { WorkspaceLabel } from "./workspace-labels";
 import { useLineHover } from "./line-hover";
 import { NEW_NAME } from "../shared/new-name";
 import { Platform, View, type FlatList as NativeFlatList } from "react-native";
@@ -34,7 +35,7 @@ import { homeGroupOpen, writeHomeGroupOpen } from "../shared/settings-nav";
 import { useViewVersion } from "./view-store";
 import { usePeekLine } from "./turn-view";
 import { linePress, questionPeekId } from "../shared/peek";
-import { DEFAULT_HOME_VIEW, rowDetail, rowTitle, type ArrangedHome, type RowDetail, type HomeView } from "../shared/home-arrange";
+import { DEFAULT_HOME_VIEW, itemRow, rowDetail, rowTitle, type ArrangedHome, type RowDetail, type HomeView } from "../shared/home-arrange";
 import type { PaseoWorkspaceLite } from "../shared/home";
 import { CurrentMark, CurrentWaypoint, useCurrentRow } from "./current-row";
 import { ProjectMark, sectionProject, type ProjectRef } from "./project-icon";
@@ -518,7 +519,7 @@ const lineText = (s: Workstream, hit: RowHit | null): string => hit?.via ? `${FI
   : [s.lead && [s.lead.text, s.lead.position].filter(Boolean).join(" "), s.word && !leads(s.group) ? s.word : null, s.line].filter(Boolean).join(" · ") + (s.word && leads(s.group) && s.line ? " · " : "");
 
 /** Needs-you and Updates rows lead with their word (Permission, Merged, Done) and carry a chip line. */
-const leads = (g: Workstream["group"]): boolean => g === "needs" || g === "updates";
+const leads = (g: Workstream["group"]): boolean => itemRow({ group: g });
 
 type RowProps = { s: Workstream; sig: string; detail?: RowDetail; detailSig?: string; theme: Theme; dense: boolean; touch: boolean; selected: boolean; onSelect: (key: string) => void; onOpen?: (key: string) => void; onMenu: OpenRowMenu; menuOpen?: boolean; hit?: RowHit | null; onSendNow?: (s: Workstream) => Promise<void>; selectedBg?: string; onChip?: (s: ChipRow, chip: RowChip) => void };
 const Row = memo(function Row({ s: raw, theme, dense, touch, selected, onSelect, onOpen, onMenu, menuOpen = false, hit = null, onSendNow, selectedBg, detail, onChip }: RowProps) {
@@ -719,7 +720,8 @@ function MetaLine({ d: given, chips, c, touch, dim }: { d: RowDetail | undefined
       {checks && <Text numberOfLines={1} style={{ color: checks.tone === "muted" ? c.foregroundMuted : badgeColor({ text: "", tone: checks.tone }, c), fontSize: size }}>{checks.text}</Text>}
     </View>);
   }
-  for (const l of d.labels) parts.push(<View key={`l:${l}`} style={{ flexDirection: "row", alignItems: "center", gap: 4, flexShrink: 1, minWidth: 0 }}><View style={{ width: 6, height: 6, borderRadius: 3, backgroundColor: c.foregroundMuted }} /><Text numberOfLines={1} style={{ flexShrink: 1, color: c.foregroundMuted, fontSize: size }}>{l}</Text></View>);
+  // The workspace's labels: on its own row only (rowDetail leaves them off an item row), each saying what it is on hover.
+  for (const l of d.labels) parts.push(<WorkspaceLabel key={`l:${l}`} name={l} c={c} size={size} />);
   return <View testID="follow-up-row-detail" style={{ flexDirection: "row", alignItems: "center", gap: 8, overflow: "hidden", marginTop: touch ? 2 : 1, ...(dim ? { opacity: 0.6 } : {}) }}>{parts}</View>;
 }
 

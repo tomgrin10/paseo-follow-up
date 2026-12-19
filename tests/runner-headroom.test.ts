@@ -77,7 +77,7 @@ test("follow-up-leaves-runner-headroom: Follow-up's jobs at once stay at half th
   assert.equal(push, 2, "main's CI and Scale live each run one at a time");
   assert.match(wf("publish-npm.yml"), /^concurrency:\n\s+group: npm-publish-\$\{\{ github\.repository \}\}\n\s+cancel-in-progress: false$/m, "one publish at a time");
   const publish = 1;
-  for (const file of ["release-note.yml", "runner-headroom.yml"]) {
+  for (const file of ["release-note.yml", "runner-headroom.yml", "scale-drift-judge.yml"]) {
     for (const job of jobs(wf(file))) assert.equal(jobGroup(job.body), "follow-up-short-runner", `${file} ${job.id}: the shared short slot`);
   }
   assert.equal(jobGroup(jobs(wf("ci.yml")).find(j => j.id === "gate")!.body), "follow-up-short-runner", "ci.yml gate: the shared short slot");
@@ -87,7 +87,7 @@ test("follow-up-leaves-runner-headroom: Follow-up's jobs at once stay at half th
   assert.ok(PR_SLOTS + PAIRED_SLOTS + PROBE_SLOTS + push + publish + SHORT_SLOTS <= CAP + 1, "at most half the account plus one seconds-long slot");
   for (const file of workflows) assert.doesNotMatch(wf(file), /runs-on:.*macos/, `${file}: no macOS runner (the account's macOS jobs belong to other repositories)`);
   // A new workflow that holds runners must take a slot or be counted here.
-  const known = ["ci.yml", "scale-live.yml", "scale-probe.yml", "scale-planted.yml", "publish-npm.yml", "release-note.yml", "runner-headroom.yml"];
+  const known = ["ci.yml", "scale-live.yml", "scale-probe.yml", "scale-planted.yml", "publish-npm.yml", "release-note.yml", "runner-headroom.yml", "scale-drift-judge.yml"];
   assert.deepEqual(workflows.filter(f => !known.includes(f)), [], "an uncounted workflow");
 });
 
@@ -95,8 +95,8 @@ test("follow-up-leaves-runner-headroom: a draft takes the least; the full checks
   const ci = wf("ci.yml");
   assert.match(ci, /^ {6}QUICK: \$\{\{ github\.event_name == 'pull_request' && github\.event\.pull_request\.draft \}\}$/m);
   // A draft still installs the Paseo CLI (npm test reads it), but not the Claude and Codex CLIs only test:install uses.
-  assert.match(ci, /^ {8}run: npm install --global @getpaseo\/cli@[\d.]+$/m);
-  for (const step of ["run: npm install --global @anthropic-ai", "run: npm run verify\n", "- name: Hand an over-budget reading", "run: npm run test:install"]) {
+  assert.match(ci, /^ {10}specs=\$\(node scripts\/pins\.mjs --npm @getpaseo\/cli\)$/m);
+  for (const step of ["specs=$(node scripts/pins.mjs --npm @anthropic-ai", "run: npm run verify\n", "- name: Hand an over-budget reading", "run: npm run test:install"]) {
     const at = ci.indexOf(step);
     assert.ok(at > 0, step);
     const start = ci.lastIndexOf("\n      - ", at), end = ci.indexOf("\n      - ", at);

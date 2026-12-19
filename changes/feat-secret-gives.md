@@ -1,0 +1,1 @@
+- An agent that makes a password or key for you can hand it over on a card: it shows hidden, with an eye to reveal it and Copy, and never passes through the chat.
