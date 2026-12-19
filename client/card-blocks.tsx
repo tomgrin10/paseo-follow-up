@@ -12,6 +12,7 @@ import { isLight, readable, runningColor, tint, withAlpha, type Colors } from ".
 import { notice } from "./toast-store";
 import { FileRun } from "./rich-text";
 import { cardMediaRpc } from "../shared/contracts";
+import { SecretBlockView } from "./secret-block";
 import { isVideo, type Block, type Cell, type ItemState, type MediaSource, type Tone } from "../shared/cards";
 import { parseMd, type Run } from "../shared/card-md";
 import {
@@ -23,12 +24,14 @@ import { MediaViewer, type Viewed } from "./card-viewer";
 import { BeforeAfter } from "./before-after";
 
 /**
- * The eight blocks an agent writes into a card (shared/cards.ts), drawn natively in the host's tokens, both themes,
+ * The nine blocks an agent writes into a card (shared/cards.ts), drawn natively in the host's tokens, both themes,
  * every width (the layout math is shared/card-view.ts). Every block handles its limits in place: a long text clips
  * with "Read all", a wide table scrolls with its first column pinned, long lists and code fold with "Show all".
  */
 export type BlockCtx = {
   workspaceId: string; theme: Theme; compact: boolean; width: number;
+  /** The card the block is on (a given secret's eye and Copy name it). */
+  cardId?: string;
   /** The card says something runs but its agent is idle or gone: running reads "was running" (an amber clock). */
   stale: boolean;
   /** Rows or items that changed in the last update, still unseen: a thin blue edge on the first cell. */
@@ -47,6 +50,7 @@ export function BlockView({ block, ctx }: { block: Block; ctx: BlockCtx }) {
     case "chart": return <ChartBlock block={block as never} ctx={ctx} />;
     case "files": return <FilesBlock block={block} ctx={ctx} />;
     case "code": return <CodeBlock block={block as never} ctx={ctx} />;
+    case "secret": return <SecretBlockView block={block} ctx={ctx} />;
     default: return null;
   }
 }

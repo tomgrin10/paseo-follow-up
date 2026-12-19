@@ -87,7 +87,7 @@ export function ShownCard({ card, workspace: w, theme, compact, now, place = "vi
     const r = !compact && Platform.OS === "web" ? node?.getBoundingClientRect?.() as { right?: number; left: number; bottom: number } | undefined : null;
     setMenu({ s: { key: `card:${card.id}`, title: card.title } as unknown as Workstream, anchor: r ? { x: r.right ?? r.left, y: r.bottom + 4 } : null, sections: [{ key: "card", items }], returnTo: node });
   };
-  const ctx = (blockId: string): BlockCtx => ({ workspaceId: w.id, theme, compact, width: inside || (compact ? 328 : 400), stale, changed: seen === card.updatedAt ? [] : card.changed[blockId] ?? [], openQuestion });
+  const ctx = (blockId: string): BlockCtx => ({ workspaceId: w.id, theme, compact, width: inside || (compact ? 328 : 400), cardId: card.id, stale, changed: seen === card.updatedAt ? [] : card.changed[blockId] ?? [], openQuestion });
   const head = <View style={{ flexDirection: "row", alignItems: "flex-start", zIndex: hintOpen ? 30 : undefined }}>
     {/* The title and its line are the fold's button; ⋯ sits outside it (a button never holds another). */}
     <View style={{ flex: 1, minWidth: 0 }}>

@@ -3,6 +3,22 @@ import { texts } from "./define";
 
 export default texts(() => ({
   cards: {
+    secret: {
+      // Every note is about a card's secret block: a password or key the agent made for the developer. {{name}} is its name (STAGING_DB_PASSWORD).
+      hidden: ["hidden", "Under the name of a secret (a password or key the agent made) while its value is hidden."],
+      expired: ["Expired", "Under the name once its file was deleted; nothing can be shown or copied."],
+      reveal: ["Show {{name}}", "Accessible name of the eye button."],
+      hide: ["Hide {{name}}", "Accessible name of the eye button while the value shows."],
+      copy: ["Copy", "Button that copies the value without showing it."],
+      copyLabel: ["Copy {{name}}", "Accessible name of Copy."],
+      copied: ["Copied", "Replaces Copy's word for 1.5 s after copying; keep it as short."],
+      showTip: ["Show value", "Hover tip of the eye button."],
+      hideTip: ["Hide value", "Hover tip of the eye button while the value shows."],
+      copyTip: ["Copy value", "Hover tip of the Copy button."],
+      reading: ["Reading {{name}}", "Spoken name of the spinner while the value is read."],
+      failed: ["Couldn't read {{name}}: {{why}}", "{{why}} is the reason."],
+      expiredHint: ["Its file was deleted. Ask the agent for a new one if you still need it.", "Under an Expired secret."],
+    },
     prs: {
       openAll: ["Open all in Pull requests",
         "A card of pull requests in an agent's chat (an Assistant answer): the link that opens the Pull requests page."],

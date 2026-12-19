@@ -1023,6 +1023,8 @@ An agent that needs a secret the developer has (an API key, a token, a password,
   socket (a read tool or a shell read of a secret file is refused, with how to use it instead) and adds the core's
   rules to every session's system prompt. With Attach Secrets also on, only one of them does this. It stops
   accidental reads, not a determined agent: anything with a shell can read a file it can name.
+- **The other way.** An agent that made a secret for the developer gives it with a `show_card` block `secret`: the
+  value goes into the same store and the card shows it hidden, with an eye and Copy ([cards.md](cards.md#a-secret)).
 - **Codex and Claude.** The action and the rows are the same for both; the hook is Claude Code's, so Codex agents
   rely on the rules and the path-only message.
 

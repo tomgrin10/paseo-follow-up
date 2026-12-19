@@ -215,6 +215,7 @@ import { countedAlerts, INVITE_KEY } from "./shared/source-setup";
 import { SecretRequests, withSecretWrites } from "./server/secret-requests";
 import { SECRET_SOURCE, secretLifetimeOf, secretRequestIdOf } from "./shared/secret-requests";
 import { SecretGuard, createSecretStore } from "./server/secret-core/index";
+import { markExpired } from "./server/secret-gives";
 import { AboutService, AboutStore, liveSources, rootHistory, type AboutContext } from "./server/about";
 import { LinkedService, LinkedStore, liveLinkedSources, type LinkResult } from "./server/linked";
 import { workspaceRefs } from "./shared/linked-extract";
@@ -666,6 +667,13 @@ export default function contribute(server: PluginServerContext) {
   // root and layout as Attach Secrets, and one guard per root (whichever plugin holds the lease serves it).
   const secretStore = createSecretStore({ root: join(paseoHome, "secrets") });
   const secretGuard = new SecretGuard({ pluginId: "follow-up", store: secretStore, paseoHome, log: m => console.warn(`[follow-up] secrets ${m}`) });
+  // A secret an agent gives the developer (show_card block `secret`, server/secret-gives.ts): the same store, lifetime
+  // and guard as a requested one.
+  cards.setSecretGiving({
+    store: secretStore,
+    lifetime: async () => { try { const s = await questionSettings.read(); return secretLifetimeOf(s.status === "ready" ? (s.values as { secret_lifetime?: unknown }).secret_lifetime : undefined); } catch { return secretLifetimeOf(undefined); } },
+    written: () => void secretGuard.sync().catch(() => undefined),
+  });
   const secretRequests = new SecretRequests({
     directory, store: secretStore, guard: secretGuard,
     lifetime: async () => { try { const s = await questionSettings.read(); return secretLifetimeOf(s.status === "ready" ? (s.values as { secret_lifetime?: unknown }).secret_lifetime : undefined); } catch { return secretLifetimeOf(undefined); } },
@@ -1515,12 +1523,16 @@ export default function contribute(server: PluginServerContext) {
     // The open question pointing at a card ("Q12 · Ship the dark slides?"), from its links' card field.
     const asked = new Map<string, string>();
     for (const q of w.questions) if (!q.answer && !q.closed) for (const l of q.links ?? []) if (l.card && !asked.has(l.card)) asked.set(l.card, q.id);
+    // A given secret the store no longer has (its lifetime ran out, the workspace was archived) draws "Expired".
+    const liveSecrets = list.cards.some(c => c.blocks.some(b => b.type === "secret")) ? new Set((await secretStore.list().catch(() => [])).map(r => r.id)) : new Set<string>();
     return {
-      cards: list.cards.map(c => ({ ...c, freshness: freshness(c, agentNow(c.by), now), summary: cardSummary(c), contents: cardContents(c), question: asked.get(c.id) ?? null })),
+      cards: list.cards.map(c => ({ ...c, blocks: markExpired(c.blocks, liveSecrets, now), freshness: freshness(c, agentNow(c.by), now), summary: cardSummary(c), contents: cardContents(c), question: asked.get(c.id) ?? null })),
       removed: list.removed.map(r => ({ id: r.id, title: r.title, removedAt: r.removedAt })),
     };
   });
   handle(rpc.cardMediaRpc, async ({ workspaceId, hash }) => { await requireReady(); return cards.media(findWorkspace(await store.snapshot(), workspaceId).id, hash); });
+  // The eye and Copy of a given secret (invariant 1020): the value read now for this one client, never kept or logged.
+  handle(rpc.secretRevealRpc, async ({ workspaceId, card, block }) => { await requireReady(); return cards.revealSecret(findWorkspace(await store.snapshot(), workspaceId).id, card, block); });
   handle(rpc.cardActRpc, async ({ workspaceId, id, action }) => {
     await requireReady();
     const w = findWorkspace(await store.snapshot(), workspaceId);

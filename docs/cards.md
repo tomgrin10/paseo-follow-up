@@ -26,12 +26,13 @@ draws no card, no link to one and no spec card. Saved cards stay in `cards.json`
 
 ## Blocks
 
-Eight types, data only: `text` (Markdown without raw HTML, ≤ 4,000 chars), `media` (≤ 12 items, `src` and optional
+Nine types, data only: `text` (Markdown without raw HTML, ≤ 4,000 chars), `media` (≤ 12 items, `src` and optional
 `before`, layout `pairs`, `grid` or `single`; PNG, JPEG, GIF, WebP, MP4, WebM by their bytes), `table` (≤ 8 columns,
 ≤ 50 rows; a cell is text, a number, or `{value?, state?, tone?}`; `recommend` names the recommended option: a column header or number marks that column, a row label marks that row, and anything else is dropped with a note, never refused), `facts`
 (≤ 12 `[label, value, tone?]`), `list` (≤ 30 items with `state`, `detail`, `tag`, `refs`, `at`; `ranked`), `chart`
 (`bars` with one or two series, or `line` with one; ≤ 60 points), `files` (≤ 20 rows, a workspace path or an
-http(s) URL; an interactive page goes here) and `code` (≤ 60 lines, `ref`, `diff`, `mark`). A card is a title
+http(s) URL; an interactive page goes here), `code` (≤ 60 lines, `ref`, `diff`, `mark`) and `secret` (`name`, `from`: a
+secret the agent made, [below](#a-secret)). A card is a title
 (≤ 80) and ≤ 12 blocks; ≤ 12 cards a workspace; a card's JSON ≤ 64 KB.
 
 ## show_card
@@ -94,6 +95,45 @@ update unless kept; else "Updated 25 m ago". Never a ticking clock.
   Copy path.
 - The harness (`scripts/screenshots.mjs --only cards`) renders every block at its limits at 360/390, 400, 1000, 1440,
   1900 and Home's pane, light and dark, and fails on any horizontal overflow or a folded card past its budget.
+
+## A secret
+
+The agent gives the developer a secret it made (a rotated password, a new API key) with a `secret` block (invariant
+1020). Code: `server/secret-gives.ts`, `client/secret-block.tsx`.
+
+```
+show_card({ id: "pw", title: "New database password", blocks: [
+  { type: "text", md: "Rotated the staging password. The deploy script reads it from the store." },
+  { type: "secret", name: "STAGING_DB_PASSWORD", from: "/tmp/acme-pw.txt" } ] })
+```
+
+- **At show_card** the worker reads `from` once: a regular file, the caller's own, never a symlink or a file with a
+  second hard link, UTF-8, 64 KiB or less, inside the workspace's folder or the system temp folder (anything else is
+  refused, `~/.ssh` included). A one-line file loses its final newline (`openssl rand -base64 24 > file`). The value
+  goes into the secret store (`<paseo home>/secrets/<id>/<NAME>`, 0600, the same store, lifetime setting and guard as
+  [secret requests](needs-you.md#secret-requests)) with `source: "agent-made"`, owned by the workspace and the agent.
+  The card keeps only the ref (the store's id, the path and when it expires). The reply's `notes` give the agent the
+  store path, how to use it by path, and to delete its own copy now.
+- **A refusal** (a path rule, a bad value, a cap, another block) names the secret and the path, never the file's
+  contents, and deletes any secret the same call already stored.
+- **On the card** the block draws the name with "hidden" under it, an eye and Copy. Both call
+  `follow.secret-reveal` {workspaceId, card, block}, routed to the agent's host (invariant 903), which reads the store
+  file at that moment and returns the value to that one client. The value lives in the block's state while it shows:
+  no query cache, draft or storage. It hides again when the block scrolls out of view (web), the app leaves the
+  foreground, or the card unmounts. Copy copies without showing, and the button itself says "Copied" (a check) for
+  1.5 s, with no toast. Both buttons say what they do on hover ("Show value" or "Hide value", "Copy value").
+- **Expired.** The secret's lifetime is the store's (Settings → Agents → Secrets, 30 days by default, and every
+  secret of a workspace goes when it is archived). After that `follow.cards` marks the block `expired` and it reads
+  "Expired", with no eye or Copy.
+- **Read back** (the id alone, `workspace_cards`) a secret block gives the store's path as `from`; shown again like
+  that it keeps the same secret, and nothing is read or written.
+- **The value goes only to its store file and the client that pressed reveal** (invariant 1020): never a card
+  record, a log, the timeline (the tool call carries the name and the path) or a reply. Guarded by
+  `tests/secret-gives.test.ts`, which sends a random canary through show, read-back, reveal and every refusal.
+- **Agents** never get the value back: `follow.secret-reveal` has no tool (a PARITY exemption, invariant 930). The
+  agent that gave it has the path from the reply; any agent finds it with `workspace_cards`. Everything else on the
+  card (Remove, Keep) is `card_action`.
+- The Assistant's chat cards refuse it (they hold `prs` blocks only).
 
 ## Agents and parity
 
