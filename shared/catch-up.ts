@@ -9,6 +9,7 @@ import { workspaceNeeds, type NeedItem } from "./attention";
 import type { ListWorkspace as Workspace } from "./list";
 import { repairBriefPrs } from "./brief";
 import { lazySchema } from "./lazy-schema";
+import { CHANNELS } from "./channel-id";
 
 export type CardKind = "permission" | "question" | "item" | "brief" | "finished" | "answer";
 /**
@@ -386,7 +387,7 @@ export const CONTEXT_ASKS = [
 ] as const;
 
 export const CONTEXT_ANSWER_MAX = 4000;
-export const CONTEXT_VIA = ["more", "field", "slash", "tool", "chat"] as const;
+export const CONTEXT_VIA = ["more", "field", "slash", "tool", "chat", "assistant"] as const;
 export type ContextVia = typeof CONTEXT_VIA[number];
 const iso = lazySchema(() => z.string().max(40));
 export const contextRequestSchema = lazySchema(() => z.object({
@@ -429,6 +430,11 @@ export const contextRequestSchema = lazySchema(() => z.object({
   done: z.object({ at: iso, by: z.string().max(120) }).nullable().default(null),
   /** Make a task: the obligation it became, owned by the agent that answered. */
   task: z.object({ id: z.string().max(80), at: iso, by: z.string().max(120) }).nullable().default(null),
+  /**
+   * Where the developer asked it when the Assistant relayed it (`via: "assistant"`, shared/relay.ts): a channel such as
+   * Telegram, whose side sends the answer back there once the request settles. Null: asked in Paseo.
+   */
+  origin: z.object({ channel: z.enum(CHANNELS) }).nullable().default(null),
 }));
 export type ContextRequest = z.infer<typeof contextRequestSchema>;
 /** `context.json`. v1 (no `version`) had card-bound asks only; it is migrated on load (`migrateContext`). */

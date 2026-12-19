@@ -166,6 +166,31 @@ until a message arrives and reaches whichever agent the developer routed to.
 - **Audited and the same hook.** It's a `write` tool, so every send is in the agent's activity, and the text goes
   through the same `filter` hook as everything else the line sends.
 
+### Answers come back
+
+A request that starts on a channel ends there. When the Assistant relays something the developer asked to an agent
+(`send_to_agent`: anything from a channel, or a question typed to the Assistant, `question`), the relay is a
+Your-questions request (`via: "assistant"`), and its message follows one contract,
+`shared/relay.ts` (invariant 1061, `a-relay-carries-its-id-and-how-to-answer`):
+
+- **The message.** `relayPrompt`: the developer's words under the forward prefix (so the sender rules still read a
+  forward), a blank line, then one line with the request id, where it was asked, and the call that answers it
+  (`context_reply {requestId, text}`). `parseRelay` reads the id and origin back from any message; the turn-end
+  capture finds the message by the same id.
+- **Where it was asked.** The worker reads it from the prompt the Assistant is answering (its tail, on the tool call
+  only): `channelOf` in `shared/channel.ts` recognises `channelInput`'s header. The request keeps it as `origin`
+  (`{ channel: "telegram" }`, or null for Paseo). The model never has to say where it was asked.
+- **How it settles.** Like any question: `context_reply`, `note_question` (it matches the open request), or the
+  turn's end (the agent's last message). The channel side sends the settled answer to `origin`; a Paseo request
+  lands in Your questions.
+- **Not a request.** The Assistant's own task forwards from Paseo and `reply_to_ask` (the developer answering that
+  agent's own ask) stay plain forwards: no request, no Your-questions row. An agent
+  that can't answer with `context_reply` (no tracked workspace's main agent or contributor) gets a plain forward,
+  and the tool result tells the Assistant so. A forward queued for another host stays plain too.
+- **Answered without asking.** Status questions ("are we ready for the release?") are the Assistant's own to
+  answer from what it can read: `workstreams` (PRs, checks, the current ask) and `agent_digest` (open asks, open
+  tasks, last steps). It relays only when an agent's judgement is needed.
+
 ### Redaction
 
 The developer chose (Q315, 2026-12-16): the Assistant's words go to Telegram everywhere, work workspaces included,
