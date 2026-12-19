@@ -52,6 +52,17 @@ export function joinedAskError(asks: readonly string[]): string {
 export const QUESTIONS_CONTEXT_ERROR = "questions show each question's own card, and a question card shows only that question, never this call's context. "
   + "Leave context out (the question already says what the developer needs to decide). Anything else the developer must do is its own task (update_obligation status=blocked need=action).";
 
+/**
+ * The refusal for url or path links beside `questions` alone (ask-links-reach-the-card): each question shows its own
+ * card with its own links, so a link on this call would be on no card the developer sees.
+ */
+export const QUESTIONS_LINKS_ERROR = "questions show each question's own card with that question's own links, so links on this call would show nowhere. "
+  + "Put the link on the question: ask_question with links and supersedes=\"Q…\" (or link a card: links:[{card:id}]), then questions=[\"Q…\"]. A pr link may stay.";
+
+/** What needs_you says when it folded the call into question cards it found itself and its url or path links aren't shown. */
+export const FOLDED_LINKS_NOTE = "Shown as the question's own card, which shows only that question's links: your links aren't on it. "
+  + "Put them on the question with ask_question links and supersedes=\"Q…\".";
+
 /** What needs_you says when it folded the call into question cards it found itself (a pointer, a task card) and its context isn't shown. */
 export const FOLDED_CONTEXT_NOTE = "Shown as the question's own card, which shows only that question: your context isn't on it. "
   + "If the context names something else the developer must do, make that its own task (update_obligation status=blocked need=action).";

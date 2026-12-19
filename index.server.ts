@@ -1,5 +1,6 @@
 import { machineCostOf, ownWindow, usageStats, type MeterWindow, type UsagePeriod, type UsageStats } from "./shared/usage-stats";
-import { FOLDED_CONTEXT_NOTE } from "./shared/one-ask";
+import { FOLDED_CONTEXT_NOTE, FOLDED_LINKS_NOTE } from "./shared/one-ask";
+import { picturesAsCards, type AskLink } from "./server/ask-pictures";
 import { NO_QUEUE, requeue, resolveQueue, type RepoQueue } from "./shared/merge-queue";
 import { mergeUsageStats, seenParts, type UsageHostInput, type UsageSeen } from "./shared/usage-fleet";
 import { githubUsage, ingestCommands, withGithub } from "./server/github-usage";
@@ -1438,6 +1439,15 @@ export default function contribute(server: PluginServerContext) {
     });
     void engine.nudge(result.id); return result;
   });
+  /** The ask's links with each linked picture shown as a card (server/ask-pictures.ts); null when none is a path. */
+  const askPictures = async <L extends AskLink>(agentId: string, workspaceId: string, links: readonly L[] | undefined, paseo: PaseoApi) => {
+    if (!links?.some(l => l.path)) return null;
+    const agent = (await paseo.agents.ref(agentId).refresh())?.agent;
+    if (!agent?.cwd) return null;
+    const out = await picturesAsCards(links, { cards, workspaceId, author: { agentId, title: agent.title ?? null, root: agent.cwd } });
+    if (out.shown) { await stampCards(workspaceId); feeds.workspaces(); }
+    return out;
+  };
   handle(rpc.askQuestionRpc, async ({ agentId, ...input }, { paseo }) => {
     await requireReady();
     const workspaceId = await callerWorkspaceId(agentId, paseo);
@@ -1445,14 +1455,17 @@ export default function contribute(server: PluginServerContext) {
     // A link to a card must name one this workspace shows (show it first).
     const shown = new Set((await cards.list(workspaceId)).cards.map(c => c.id));
     for (const l of input.links ?? []) if (l.card && !shown.has(l.card)) throw new Error(`No card ${l.card} in this workspace. Show it with show_card first, then link it: links:[{card:"${l.card}"}].`);
-    return store.mutate(state => {
+    // ask-links-reach-the-card: a picture linked by path shows as a picture on the question's card.
+    const pictures = await askPictures(agentId, workspaceId, input.links, paseo);
+    const asked = await store.mutate(state => {
       const w = agentWorkspace(state, agentId, "write", workspaceId);
-      const { supersedes, ...ask } = input;
+      const { supersedes, ...ask } = { ...input, ...(pictures ? { links: pictures.links } : {}) };
       const { question, instruction, outcome, of } = askQuestion(w, agentId, ask, mode, Date.now(), { via: "ask", ...(supersedes ? { supersedes } : {}) });
       // A card a blocked task made for this decision closes now (one-decision-one-card), not on the next tick.
       if (outcome !== "duplicate") { syncTaskQuestions(w, Date.now()); changed(w); }
-      return { workspaceId: w.id, question, mode, instruction, outcome, of };
+      return { workspaceId: w.id, question, mode, instruction: [instruction, ...(pictures?.notes ?? [])].join(" "), outcome, of };
     });
+    return asked;
   });
   handle(rpc.recordAnswerRpc, async ({ agentId, id, choice, words }, { paseo }) => {
     await requireReady();
@@ -3697,12 +3710,17 @@ export default function contribute(server: PluginServerContext) {
     const turn = inbox.currentTurn(agentId);
     const previous = await readFile(needsYouPath(agentId), "utf8").then(t => JSON.parse(t) as NeedsYouRecord).catch(() => null);
     const sameTurn = !!previous && (turn?.turnId ? previous.turnId === turn.turnId : !!turn && previous.at >= turn.at);
-    let questionIds: string[] = []; let createdIds: string[] = []; let dismissed: string[] = []; let folded = false;
+    let questionIds: string[] = []; let createdIds: string[] = []; let dismissed: string[] = []; let folded = false; let foldedLinks = false;
+    let pictureNotes: string[] = [];
     if (tracked) {
       const mode = await questionMode();
+      // ask-links-reach-the-card: the questions this call makes carry its links, a linked picture as a picture card.
+      const pictures = call.decisions?.length ? await askPictures(agentId, tracked.id, call.links, paseo) : null;
+      pictureNotes = pictures?.notes ?? [];
+      const asking = pictures ? { ...call, links: pictures.links } : call;
       const linked = await store.mutate(state => {
         const w = findWorkspace(state, tracked.id);
-        const result = needsYouQuestions(w, agentId, call, mode, Date.now(), sameTurn ? previous : null, turn?.at ?? null);
+        const result = needsYouQuestions(w, agentId, asking, mode, Date.now(), sameTurn ? previous : null, turn?.at ?? null);
         if (result.createdIds.length) syncTaskQuestions(w, Date.now());
         if (result.questionIds.length || sameTurn) changed(w);
         return { ...result, ask: foldedAsk(call.ask, result.questionIds, w.questions) };
@@ -3719,6 +3737,8 @@ export default function contribute(server: PluginServerContext) {
       // one-needs-you-item-per-ask: a brief that is question cards carries no context of its own. A decision's context
       // went onto the question it made; one folded into cards the server found (a pointer, a task card) is said back.
       if (questionIds.length && call.context) { if (!createdIds.length) folded = true; delete call.context; }
+      // ask-links-reach-the-card: links went onto the questions the call made; folded into cards found here, they're said back.
+      if (questionIds.length && !createdIds.length && !(input.decisions ?? []).length && call.links?.some(l => l.url || l.path)) foldedLinks = true;
     } else if (call.questions?.length) throw new Error(stillArchived ? "questions point at a tracked workspace's open questions, and Paseo has this workspace archived. Leave questions out and state the ask in ask and decisions; ask the developer to unarchive the workspace." : "questions point at a tracked workspace's open questions, and this workspace isn't tracked.");
     // dismissing-anything-in-needs-you-sends-the-agent-nothing: an ask the developer dismissed, stated again with nothing
     // new to decide, isn't flagged again: the turn ends quiet, and the call says why.
@@ -3734,7 +3754,9 @@ export default function contribute(server: PluginServerContext) {
     return { ok: true as const, briefId: `brief:${turn?.turnId ?? record.at}`, ...(due ? { due } : {}),
       ...(restated ? { note: DISMISSED_ASK_NOTE }
         : stillArchived && call.kind !== "done" ? { note: ARCHIVED_NEEDS_YOU_NOTE }
-        : folded ? { note: FOLDED_CONTEXT_NOTE }
+        : folded ? { note: foldedLinks ? `${FOLDED_CONTEXT_NOTE} ${FOLDED_LINKS_NOTE}` : FOLDED_CONTEXT_NOTE }
+        : foldedLinks ? { note: FOLDED_LINKS_NOTE }
+        : pictureNotes.length ? { note: pictureNotes.join(" ") }
         : dismissed.length ? { note: `The developer dismissed ${dismissed.join(", ")}: ${dismissed.length === 1 ? "it no longer matters, so it was" : "they no longer matter, so they were"} left off the card. Don't raise ${dismissed.length === 1 ? "it" : "them"} again.` } : {}) };
   });
   // Replies once the answer is recorded; the send runs after (Inbox.briefAction), so a dormant agent's slow resume never

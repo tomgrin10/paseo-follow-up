@@ -1,5 +1,5 @@
 import { realPrError } from "./pr-error";
-import { joinedAsks, joinedAskError, QUESTIONS_CONTEXT_ERROR } from "./one-ask";
+import { joinedAsks, joinedAskError, QUESTIONS_CONTEXT_ERROR, QUESTIONS_LINKS_ERROR } from "./one-ask";
 import { CHECKS_NOT_STARTED, checksState } from "./pr-status";
 import { prLink } from "./presentation";
 import { z } from "zod";
@@ -196,6 +196,8 @@ export function validateNeedsYou(input: NeedsYouCall, resolvePr: (ref: string) =
     if (!options.length && d.recommend !== undefined) throw new Error(`decisions[${i}] has no options to recommend.`);
   }
   if (questions.length && input.context?.trim()) throw new Error(QUESTIONS_CONTEXT_ERROR);
+  // ask-links-reach-the-card: with only questions, a url or path link would be on no card.
+  if (questions.length && !(input.decisions ?? []).length && (input.links ?? []).some(l => l.url || l.path)) throw new Error(QUESTIONS_LINKS_ERROR);
   // ask-to-run-shows-the-command: one line, refused otherwise; an older ```sh block in context still becomes one.
   if (input.command !== undefined && input.kind !== "action") throw new Error("command is only for kind \"action\": a command the developer runs.");
   let command = input.command !== undefined ? checkedCommand(input.command) : undefined;

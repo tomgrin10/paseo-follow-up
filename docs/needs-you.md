@@ -724,6 +724,25 @@ chat's card, Home, the panel, the sidebar, the badge, Catch up, `inbox_list`) un
   agent's own ask as a separate card under it ("From the agent"), never a paragraph inside it.
 - Guarded by `tests/one-needs-you-item-per-ask.test.ts` and `INVARIANTS` (`one-needs-you-item-per-ask`).
 
+## An ask's links reach its card (invariant 1071)
+
+`ask-links-reach-the-card`: every link and picture an agent attaches to an ask shows on the card the developer
+answers, on every surface and at phone width.
+
+- **A decision `needs_you` writes carries the call's links.** Its decisions become questions, and a question card shows
+  only its own fields, so the call's `links` go onto each question it makes (`questionLinksOf` in
+  `server/questions.ts`): a url or path as it is, the first tracked PR as the question's own PR, any other PR as its
+  page's link. A decision restated as an open question adds the links that question lacks.
+- **Nothing is dropped without the agent knowing.** url or path links beside `questions` alone are refused with the
+  fix (`QUESTIONS_LINKS_ERROR`: put them on the question with `ask_question` and `supersedes`); a call the server folds
+  into cards it found itself says its links aren't shown (`FOLDED_LINKS_NOTE`).
+- **A picture shows as a picture.** A path link (from `ask_question` or `needs_you`) to an image inside the asking
+  agent's workspace becomes a card of that picture (`server/ask-pictures.ts`, the same copy `show_card` makes, id
+  `pic-<hash of the path>`), and the question links that card. A card that is one picture draws the picture at the
+  column's width, at most 240 px tall (`isPictureCard`, `pictureBox` in `shared/card-view.ts`; `CardLinkRow`), above
+  its title row; a tap opens it. A picture outside the workspace stays a path and the tool's reply says why.
+- Guarded by `tests/ask-links-reach-the-card.test.ts`.
+
 ## One Needs you block per surface
 
 `an-open-question-renders-once-per-surface`: the panel and Home's detail pane each draw one "Needs you · N" block

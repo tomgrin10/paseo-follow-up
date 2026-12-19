@@ -21,6 +21,16 @@ export default texts(() => ({
       undo: ["Undo",
         "A card of pull requests in an agent's chat: the toast's button that takes back the reviewers just requested."],
     },
+    link: {
+      removed: ["The card this pointed at was removed.",
+        "Under a question (or a Needs you line) that pointed at a card an agent showed: said instead of the card's row when the agent has since removed that card."],
+      open: ["open",
+        "Under a question that points at a card an agent showed: the small word at the right of the card's row when pressing it opens the card here."],
+      below: ["below",
+        "Under a question that points at a card an agent showed: the small word at the right of the card's row when the card is further down the same view."],
+      opensIt: ["opens it",
+        "Screen-reader end of a card row's name (\"Both layouts, 1 image, opens it\") when pressing it opens the card."],
+    },
     iconLabel: {
       closeImage: ["Close image",
         "Hover, long-press and screen-reader name of the X on the full-window image viewer."],

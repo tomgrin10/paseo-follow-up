@@ -1,4 +1,4 @@
-import { CARD_LIMITS, ago, type Cell, type ItemState } from "./cards";
+import { CARD_LIMITS, ago, type Block, type Cell, type ItemState } from "./cards";
 
 /**
  * How a card an agent shows (shared/cards.ts) lays out in the workspace view, as pure math so the view, its unit test
@@ -276,4 +276,23 @@ export function freshLabel(kind: "live" | "updated" | "stale" | "old", serverLab
 /** Facts cells: a short value takes one grid cell, a long one (a sentence) the whole row so it reads as a line, not a column. */
 export function factWidth(value: string, cell: number, inner: number): number {
   return value.length > CARD_VIEW.factShort ? inner : cell;
+}
+
+/** A card whose only block is one picture. */
+export function isPictureCard(blocks: readonly Block[]): boolean {
+  return blocks.length === 1 && blocks[0].type === "media" && (blocks[0].items as unknown[]).length === 1;
+}
+
+/** The box a linked picture draws in: the column's width, at most 240 tall (MiniThumb fits the picture inside it). */
+/**
+ * What leads a card link's title row: the picture drawn above it (a one-picture card with an image), so the row shows
+ * no second copy of it; else a small thumbnail of the card's first image, or a glyph.
+ */
+export function cardLinkLead(blocks: readonly Block[] | undefined, thumb: unknown): "picture" | "thumb" | "glyph" {
+  if (!thumb) return "glyph";
+  return blocks && isPictureCard(blocks) ? "picture" : "thumb";
+}
+
+export function pictureBox(width: number): { width: number; height: number } {
+  return { width, height: Math.min(240, Math.round(width * 0.62)) };
 }

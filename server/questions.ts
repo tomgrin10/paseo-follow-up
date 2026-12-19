@@ -2,6 +2,9 @@ import { finishedTask } from "../shared/finished";
 import { foldedAsk } from "../shared/needs-block";
 import { askedPointLine } from "../shared/agent-text.mjs";
 import type { NeedsYouRecord } from "../shared/brief";
+import { prKeyUrl } from "../shared/forge";
+
+type NeedsYouLink = { label?: string; url?: string; path?: string; pr?: string; card?: string };
 import { DEVELOPER, actorBy, type Actor } from "../shared/actor";
 import { randomUUID } from "node:crypto";
 import { blockedOnDeveloper, type Workspace } from "../shared/model";
@@ -294,7 +297,29 @@ export function turnQuestionsRecord(w: Workspace, agentId: string, since: number
  * asked again. `decisions` comes back aligned with `questionIds`, which is how the brief maps its decisions to
  * questions. A second call in the same turn replaces only the questions the first call created, never one it linked.
  */
-export function needsYouQuestions(w: Workspace, agentId: string, call: { kind?: string; ask?: string; context?: string; decisions?: NeedsYouDecision[]; questions?: string[] }, mode: QuestionMode, now: number,
+/**
+ * Invariant ask-links-reach-the-card: a needs_you call's links in the shape a question keeps. A url or a path stays as
+ * it is; the first tracked PR becomes the question's own PR (its "About #142" line), any other PR its page's link. Nothing the
+ * call linked is left behind: a question card shows only its own fields, so a link left on the brief is never seen.
+ */
+export function questionLinksOf(links: readonly NeedsYouLink[] | undefined, tracked: (pr: string) => boolean): { links: { url?: string; path?: string; card?: string; label?: string }[]; pr?: string } {
+  let pr: string | undefined;
+  const out: { url?: string; path?: string; card?: string; label?: string }[] = [];
+  for (const l of links ?? []) {
+    const label = l.label?.trim() || undefined;
+    if (l.url) out.push({ url: l.url, ...(label ? { label } : {}) });
+    else if (l.path) out.push({ path: l.path, ...(label ? { label } : {}) });
+    else if (l.card) out.push({ card: l.card, ...(label ? { label } : {}) });
+    else if (l.pr) {
+      if (!pr && tracked(l.pr)) { pr = l.pr; continue; }
+      const url = prKeyUrl(l.pr);
+      if (url) out.push({ url, label: label ?? l.pr });
+    }
+  }
+  return { links: out, ...(pr ? { pr } : {}) };
+}
+
+export function needsYouQuestions(w: Workspace, agentId: string, call: { kind?: string; ask?: string; context?: string; decisions?: NeedsYouDecision[]; questions?: string[]; links?: NeedsYouLink[] }, mode: QuestionMode, now: number,
   previous: { createdIds?: string[]; questionIds?: string[] } | null, turnStartedAt: number | null = null): { questionIds: string[]; createdIds: string[]; decisions: NeedsYouDecision[]; dismissed: string[]; /** Open questions the ask only pointed at (invariant 302): the brief is them. */ pointed: string[] } {
   const questionIds: string[] = [], createdIds: string[] = [], decisions: NeedsYouDecision[] = [], dismissed: string[] = [], pointed: string[] = [];
   for (const id of call.questions ?? []) {
@@ -305,14 +330,22 @@ export function needsYouQuestions(w: Workspace, agentId: string, call: { kind?: 
     if (questionIds.includes(id)) continue;
     questionIds.push(id); decisions.push(decisionOf(q));
   }
+  const linked = questionLinksOf(call.links, key => w.prs.some(p => p.key === key));
   for (const d of call.decisions ?? []) {
     const options = (d.options ?? []).map((o, i) => ({ letter: String.fromCharCode(65 + i), label: o.label, ...(o.consequence ? { consequence: o.consequence } : {}) }));
     // The call's context is this decision's background, on its own card (one-needs-you-item-per-ask): a question card
     // shows only its own fields, so what the developer needs to decide lives on the question itself.
-    const r = askQuestion(w, agentId, { title: d.question.slice(0, 120), question: d.question, options, ...(d.options?.length ? { recommend: String.fromCharCode(65 + d.recommend!) } : {}), ...(call.context?.trim() ? { background: call.context.trim() } : {}) }, mode, now, { via: "needs_you" });
+    const r = askQuestion(w, agentId, { title: d.question.slice(0, 120), question: d.question, options, ...(d.options?.length ? { recommend: String.fromCharCode(65 + d.recommend!) } : {}), ...(call.context?.trim() ? { background: call.context.trim() } : {}),
+      // Its links too (ask-links-reach-the-card): the brief that holds them is drawn as this question's card.
+      ...(linked.links.length ? { links: linked.links } : {}), ...(linked.pr ? { pr: linked.pr } : {}) }, mode, now, { via: "needs_you" });
     // A decision the developer dismissed doesn't come back on the card.
     if (r.outcome === "dismissed") { dismissed.push(r.question.id); continue; }
     if (questionIds.includes(r.question.id)) continue;
+    // Restated as an open question: that question's card is the one shown, so a link it lacks goes onto it.
+    if (r.outcome === "duplicate") for (const l of linked.links) {
+      const have = r.question.links ?? (r.question.links = []);
+      if (have.length < 10 && !have.some(h => (h.url ?? h.path ?? h.card) === (l.url ?? l.path ?? l.card))) have.push(l);
+    }
     questionIds.push(r.question.id);
     decisions.push(r.outcome === "duplicate" ? decisionOf(r.question) : d);
     if (r.outcome !== "duplicate") createdIds.push(r.question.id);
