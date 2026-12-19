@@ -97,7 +97,7 @@ Tests: `tests/main-claim.test.ts`, `tests/main-handover.test.ts`.
    (`tasksFor` in `server/tasks.ts`). It then builds a pending **batch** for the main agent, with one prompt from
    `batchPrompt`, also in `server/tasks.ts`.
 4. Auto-sends a pending batch exactly when `sendDecision(w, now)` (`shared/send-decision.ts`) says `send`. It is
-   the one rule: every surface's batch line shows its `reason` (status invariant
+   the one rule: every surface's batch line shows its `reason` (status invariant 1018,
    `the-send-line-matches-the-send-decision`), and it reads only what the refresh persisted before deciding
    (`mainBusy`, `runtimeReason`, `sendWait`, PR reads, the batch's last refusal). It sends when:
    - Auto-send is on, nothing is held, and the agent isn't dormant or gone.
@@ -113,7 +113,7 @@ Tests: `tests/main-claim.test.ts`, `tests/main-handover.test.ts`.
      `observe`, the same read that sets `runtimeBusy`) is its own turn (`turn`), its own background job while Wait for
      background jobs is on (`jobs`), a permission prompt or question (`permission`), a Session Guard pause (`guard`) or
      a compaction (`compacting`), each said in `MAIN_WAIT`'s words. Another agent in the workspace, a subagent the main
-     agent started, or the main agent's provider subagents never hold a repair (Q96 = A, invariant
+     agent started, or the main agent's provider subagents never hold a repair (Q96 = A, invariant 1018,
      `a-repair-goes-to-a-free-main-agent`). While the main agent is busy, Send now is offered and taken: the repair
      waits in the queue and goes on the tick that sees the main agent free.
    - Setup isn't holding auto-sends (`sendWait` is `setup`).
@@ -555,7 +555,8 @@ waiting one, and a waiting one says what moves it ("Check alert emails in stagin
   completion batch's fingerprint lists every task), an unsettled batch carrying it, an open question naming it.
   Batches and Activity keep their own copy of a task's title.
 - **Lifecycle-only tasks.** `shared/follow-up.ts` drops approve, merge and deploy checklist tasks (`lifecycleOnly`),
-  and decides `deployed` and recovery batches. `server/deployment-anchor.ts` pins the merge commit a deploy was
+  and a write is refused as one only for a title it brings, a new task's or a changed one (`lifecycleWrite`, invariant 1018,
+  `an-update-is-judged-by-what-it-supplies`): an update by id that keeps its title is never refused for it. It also decides `deployed` and recovery batches. `server/deployment-anchor.ts` pins the merge commit a deploy was
   seen for.
 - **Communication receipts** (`shared/communication.ts`): stakeholder replies need the developer's authorization and
   a sent-message receipt.
@@ -640,7 +641,7 @@ waiting one, and a waiting one says what moves it ("Check alert emails in stagin
 
 ### Dismissing a question
 
-A question that no longer matters can be dismissed instead of answered (invariant
+A question that no longer matters can be dismissed instead of answered (invariant 1018,
 `dismissing-a-question-sends-the-agent-nothing`): the small x every Needs-you item has (docs/needs-you.md#dismiss), on every
 open question card (the panel's Needs you, Home's detail pane, the question dialog, the pill, phones and Catch up, where
 ⇧D does it), and the `dismiss_item` / `dismiss_question` agent tools for another agent's question. `follow.dismiss`

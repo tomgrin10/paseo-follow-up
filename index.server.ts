@@ -112,7 +112,7 @@ import { mcpSource } from "./server/mcp-source";
 import * as agentText from "./shared/agent-text.mjs";
 import { excludeStack } from "./server/exclusions";
 import { applyDiscovery, mainWorkDue, markMainWork } from "./server/discovery";
-import { lifecycleOnly, recoveryBatch } from "./shared/follow-up";
+import { lifecycleWrite, recoveryBatch } from "./shared/follow-up";
 import { Deployments } from "./server/deployments";
 import { AgentHooks } from "./server/agent-hooks";
 import { CodexHooks } from "./server/codex-hooks";
@@ -1664,7 +1664,7 @@ export default function contribute(server: PluginServerContext) {
       for (const edit of tasks) {
         const o = w.obligations.find(o => o.id === edit.id);
         if (!o || ["done", "waived", "working"].includes(o.status)) throw new Error("Task changed or is no longer editable. Refresh before refining it.");
-        if (lifecycleOnly(edit) || edit.afterPrs.some(key => !w.prs.some(p => p.key === key))) throw new Error("Record concrete follow-up and owned PR dependencies.");
+        if (lifecycleWrite(o, edit) || edit.afterPrs.some(key => !w.prs.some(p => p.key === key))) throw new Error("Record concrete follow-up and owned PR dependencies.");
         if (o.title !== edit.title) o.previousTitles = [...(o.previousTitles ?? []), o.title];
         updateObligation(w, { ...edit, status: o.status, evidence: o.evidence });
       }
