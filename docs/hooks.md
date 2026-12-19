@@ -363,4 +363,6 @@ within the turn, and no signal of what the turn did (a hand-off, a background jo
 promise of later work) separated them well enough. So scopes.json says `dispositions: "dry-run"` and the agent hears
 nothing: the Stop hook appends the line it would have said to `turn-dispositions.jsonl`, with the turn's open-work
 signals (`openWork` at PostToolUse, `promisesLater` on the last reply), for the shadow to judge. The turn still goes to
-`hook-state/dispositions-<agent>.json`, so the compaction check keeps the request. `dry_run: false` says the line.
+`hook-state/dispositions-<agent>.json`, so the compaction check keeps the request. Smart Session reads the agent's open
+tasks through `follow.agent-open-work` (one read, [rpcs-and-tools.md](rpcs-and-tools.md)); that read carries the list
+(named in its `request_compaction` reply, as advice) only once `dry_run` is false, so a dry run reaches no agent. `dry_run: false` says the line.

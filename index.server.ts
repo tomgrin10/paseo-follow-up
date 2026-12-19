@@ -60,6 +60,7 @@ import { randomUUID } from "node:crypto";
 import { hostname } from "node:os";
 import { activityPage, agentView, boundHistory } from "./shared/history";
 import * as rpc from "./shared/contracts";
+import { agentOpenWork, agentOpenWorkRpc, turnsGoOut } from "./shared/agent-open-work";
 import { LogRing } from "./server/report-issue/diagnostics";
 import { followUpReporter } from "./server/report-issue-adapter";
 import { reportDestinationView, reportTarget } from "./server/report-local";
@@ -1341,6 +1342,15 @@ export default function contribute(server: PluginServerContext) {
   handle(rpc.dictationRpc, input => relayDictation(engineLink, input));
   // "follow-up" is Follow-up's own rows (secret requests): another plugin can't send or replace them.
   handle(rpc.attentionSetRpc, async input => { await requireReady(); if (input.source === SECRET_SOURCE) throw new Error("The source \"follow-up\" is Follow-up's own; send your plugin's id."); return alerts.set(input); });
+  // open-tasks-survive-compaction: Smart Session's post-compaction note and request_compaction reply (another plugin's
+  // server, the kit's callPlugin). Read-only; the pending turns only while "Ask for a task when a request has none" is on
+  // and out of its dry run (turnsGoOut), read fresh so a just-changed setting counts.
+  handle(agentOpenWorkRpc, async ({ agentId }) => {
+    await requireReady();
+    const live = turnsGoOut(dispositionsOn, await agentSettings.turnDispositionSettings().then(s => s.dryRun, () => true));
+    const pending = live && /^[\w-]+$/.test(agentId) ? await readFile(join(directory, "hook-state", `dispositions-${agentId}.json`), "utf8").then(t => JSON.parse(t) as unknown, () => null) : null;
+    return agentOpenWork((await store.snapshot()).workspaces, agentId, pending, Date.now());
+  });
   handle(rpc.alertsRpc, async () => { await requireReady(); return alerts.list(); });
   handle(rpc.alertActRpc, async ({ id, value }) => {
     await requireReady();

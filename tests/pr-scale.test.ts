@@ -224,6 +224,8 @@ const FIXED_CAPS: Record<string, string> = {
   "shared/contracts.ts:seen:50": "report outcomes the sheet just toasted; reports.json keeps at most 50 reports, never grows with a workspace",
   "shared/model.ts:alerts:ALERT_SOURCES_MAX * ALERT_ITEMS_MAX": "what other plugins send about one workspace (follow.attention-set): at most 20 items per plugin and 32 plugins, never grows with a workspace",
   "server/alerts.ts:dismissed:200": "Home-level rows the developer removed, pruned to the live ones on every tick; at most 32 plugins times 20 items, never grows with a workspace",
+  "shared/agent-open-work.ts:tasks:OPEN_WORK.maxTasks": "one agent's open tasks for Smart Session's post-compaction note (follow.agent-open-work): truncated to 12, the rest a count (`more`), never grows with a workspace",
+  "shared/agent-open-work.ts:undisposed:OPEN_WORK.maxTurns": "one agent's developer turns with no task (follow.agent-open-work): the newest 8 of the hook's list (itself at most 20), never grows with a workspace",
   "shared/contracts.ts:stack:5": "a client drop report's first stack lines (follow.client-drop, invariant 266): one error's, never grows with a workspace",
   "shared/model.ts:repairChecks:50": "one PR's checks the developer added to repairs by hand (follow.control repairCheck keeps the last 50), never grows with a workspace",
   "shared/usage-record.ts:refused:20": "a usage row's refused tool names: refusedCalls keeps at most 20 per job, never grows with a workspace",
