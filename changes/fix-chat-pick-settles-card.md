@@ -1,0 +1,2 @@
+- When you put an answer in an agent's message box and send it, the question's card in the chat now shows the option you picked and when, instead of "You replied".
+- After an update, the workspace list no longer builds on a copy the previous version kept; it reads the list whole once, so nothing the new version adds goes missing.
