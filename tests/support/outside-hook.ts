@@ -3,6 +3,7 @@ import { mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { shipped } from "./shipped";
 import { rm, tempDir } from "./store-temp-dir";
+import { hookEnv } from "./hook-env";
 
 // A shipped agent hook with an outside run (docs/outside-runs.md): a git checkout, Progress's run file outside it and
 // scopes.json naming it. Used by tests/outside-run-hook.test.ts and tests/tool-budget.test.ts. Fictional data only.
@@ -18,7 +19,7 @@ export async function fixture(t: { after(fn: () => unknown): void }, provider = 
   await writeFile(join(directory, "background-agents.json"), JSON.stringify({ agents: [] }));
   // The workspace's checkout and Progress's run file outside it.
   const repo = join(root, "repo"); await mkdir(repo);
-  const git = (...args: string[]) => execFileSync("git", args, { cwd: repo, stdio: "ignore", env: { ...process.env, GIT_AUTHOR_NAME: "Dev", GIT_AUTHOR_EMAIL: "dev@example.com", GIT_COMMITTER_NAME: "Dev", GIT_COMMITTER_EMAIL: "dev@example.com" } });
+  const git = (...args: string[]) => execFileSync("git", args, { cwd: repo, stdio: "ignore", env: hookEnv({ GIT_AUTHOR_NAME: "Dev", GIT_AUTHOR_EMAIL: "dev@example.com", GIT_COMMITTER_NAME: "Dev", GIT_COMMITTER_EMAIL: "dev@example.com" }) });
   git("init", "-q"); await writeFile(join(repo, "app.txt"), "one\n"); git("add", "."); git("commit", "-qm", "init");
   await writeFile(join(repo, "wip.txt"), "draft\n"); // an already-changed file: the status alone wouldn't see it change again
   const file = join(root, "state/paseo-progress/repo-00000000/progress.jsonl"); await mkdir(join(file, ".."), { recursive: true });
@@ -28,7 +29,7 @@ export async function fixture(t: { after(fn: () => unknown): void }, provider = 
   const env = { FOLLOW_UP_TOOLS: "native", FOLLOW_UP_ROOT: "1", FOLLOW_UP_BRIEF: provider, FOLLOW_UP_PROVIDER: provider, FOLLOW_UP_SYSTEM_PROMPT: "workspace,checks,needsYou,action,wait", FOLLOW_UP_WAIT: "" };
   const blank = Object.fromEntries(["HOOK_IMPORT", "RECOVERY", "OVERSEER", "BACKGROUND_WORK"].map(k => [`FOLLOW_UP_${k}`, ""]));
   const fire = (event: object) => new Promise<string>((ok, bad) => {
-    const child = spawn(process.execPath, [join(directory, "agent-hook.mjs")], { env: { ...process.env, ...blank, ...env, ...extraEnv, PASEO_AGENT_ID: "a1", FOLLOW_UP_DATA_DIR: directory }, stdio: ["pipe", "pipe", "pipe"] });
+    const child = spawn(process.execPath, [join(directory, "agent-hook.mjs")], { env: hookEnv({ ...blank, ...env, ...extraEnv, PASEO_AGENT_ID: "a1", FOLLOW_UP_DATA_DIR: directory }), stdio: ["pipe", "pipe", "pipe"] });
     let out = ""; child.stdout.on("data", c => out += c); child.once("error", bad);
     child.once("exit", () => { const o = out.trim(); if (!o) return ok(""); const j = JSON.parse(o); ok(j.reason ?? j.hookSpecificOutput?.additionalContext ?? ""); });
     child.stdin.end(JSON.stringify({ session_id: "s1", cwd: repo, ...event }));

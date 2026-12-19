@@ -4,6 +4,7 @@ import { mkdtemp, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { execFileSync } from "node:child_process";
+import { hookEnv } from "./support/hook-env";
 import { mcpSource } from "../server/mcp-source";
 
 for (const caller of ["worker", "generated bridge"]) {
@@ -11,8 +12,7 @@ for (const caller of ["worker", "generated bridge"]) {
     const home = await mkdtemp(join(tmpdir(), "follow-url-"));
     try {
       await writeFile(join(home, "config.json"), JSON.stringify({ daemon: { listen: "127.0.0.1:6767,100.64.0.1:6767" } }));
-      const env: NodeJS.ProcessEnv = { ...process.env, PASEO_HOME: home, PASEO_AGENT_ID: "fixture-agent" };
-      delete env.PASEO_DAEMON_URL;
+      const env = hookEnv({ PASEO_HOME: home, PASEO_AGENT_ID: "fixture-agent" });
       let result: string;
       if (caller === "worker") {
         result = execFileSync(process.execPath, ["--import", "tsx", "--input-type=module", "-e", `import { daemonOptions } from ${JSON.stringify(resolve("server/daemon.ts"))}; console.log(JSON.stringify(await daemonOptions()));`], { env, encoding: "utf8" });

@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { spawn, execFile } from "node:child_process";
+import { hookEnv } from "./support/hook-env";
 import { promisify } from "node:util";
 import { mkdtemp, mkdir, writeFile, readFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
@@ -18,7 +19,7 @@ async function fixture(t: any) {
   await writeFile(join(directory,"hooks-enabled.json"),JSON.stringify({expiresAt:Date.now()+60_000})); await writeFile(join(root,"config.json"),JSON.stringify({daemon:{listen:"127.0.0.1:1"}}));
   const client=join(root,"client.mjs"),calls=join(root,"calls.jsonl");
   await writeFile(client,`import{appendFileSync}from'node:fs';const w=${JSON.stringify(w)};export class DaemonClient{async connect(){}async close(){}async invokePluginRpc(plugin,method,input){appendFileSync(${JSON.stringify(calls)},JSON.stringify({method,input})+'\\n');if(method==='follow.obligation')return{...w,updatedObligationId:'current'};if(method==='follow.done')return{workspace:w,blockers:['Still open']};return w;}}`);
-  const env={...process.env,PASEO_HOME:root,PASEO_AGENT_ID:w.mainAgentId,FOLLOW_UP_CLIENT_ENTRY:client,FOLLOW_UP_RECOVERY:""};
+  const env=hookEnv({PASEO_HOME:root,PASEO_AGENT_ID:w.mainAgentId,FOLLOW_UP_CLIENT_ENTRY:client,FOLLOW_UP_RECOVERY:""});
   const rpc=async(requests:any[],override:Record<string,string>={})=>{
     const child=spawn(process.execPath,[resolve("server/mcp.mjs")],{env:{...env,...override},stdio:["pipe","pipe","pipe"]});let output="",error="";
     child.stdout.on("data",c=>output+=c);child.stderr.on("data",c=>error+=c);

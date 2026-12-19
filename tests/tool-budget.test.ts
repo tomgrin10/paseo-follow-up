@@ -11,6 +11,7 @@ import { WAIT_TOOLS } from "../server/wait";
 import { shipped } from "./support/shipped";
 import { fixture as outsideHook, open as openRun } from "./support/outside-hook";
 import { rm, tempDir } from "./support/store-temp-dir";
+import { hookEnv } from "./support/hook-env";
 
 // Invariant 139, agent-tools-by-role: each kind of agent lists the tools its role uses (ROLE_TOOLS in server/mcp.mjs),
 // and every other action stays reachable through find_action/run_action. Before (2.6.0-beta.2) every root agent listed
@@ -146,7 +147,7 @@ async function sessionStart(t: { after: (f: () => Promise<void>) => void }, scop
   await writeFile(join(directory, "background-agents.json"), JSON.stringify({ agents: [] }));
   const blank = Object.fromEntries(["HOOK_IMPORT", "RECOVERY", "TOOLS", "PROVIDER", "ROOT", "BRIEF", "OVERSEER", "WAIT", "BACKGROUND_WORK", "SYSTEM_PROMPT"].map(k => [`FOLLOW_UP_${k}`, ""]));
   return new Promise<string>((ok, bad) => {
-    const child = spawn(process.execPath, [join(directory, "agent-hook.mjs")], { env: { ...process.env, ...blank, PASEO_AGENT_ID: "a1", FOLLOW_UP_PROVIDER: "claude", ...env }, stdio: ["pipe", "pipe", "pipe"] });
+    const child = spawn(process.execPath, [join(directory, "agent-hook.mjs")], { env: hookEnv({ ...blank, PASEO_AGENT_ID: "a1", FOLLOW_UP_PROVIDER: "claude", ...env }), stdio: ["pipe", "pipe", "pipe"] });
     let out = ""; child.stdout.on("data", c => out += c); child.once("error", bad);
     child.once("exit", () => ok(out.trim() ? JSON.parse(out.trim()).hookSpecificOutput.additionalContext as string : ""));
     child.stdin.end(JSON.stringify({ session_id: "s1", hook_event_name: "SessionStart" }));
@@ -230,7 +231,7 @@ for (const provider of ["claude", "codex"])
       const opened = await withSystemPrompt({ agentId: "a1", provider, purpose: "interactive", env }, deps);
       const blank = Object.fromEntries(["HOOK_IMPORT", "RECOVERY", "TOOLS", "PROVIDER", "ROOT", "BRIEF", "OVERSEER", "WAIT", "BACKGROUND_WORK", "SYSTEM_PROMPT"].map(k => [`FOLLOW_UP_${k}`, ""]));
       const fire = (event: object) => new Promise<string>((ok, bad) => {
-        const child = spawn(process.execPath, [join(directory, "agent-hook.mjs")], { env: { ...process.env, ...blank, PASEO_AGENT_ID: "a1", ...opened.env }, stdio: ["pipe", "pipe", "pipe"] });
+        const child = spawn(process.execPath, [join(directory, "agent-hook.mjs")], { env: hookEnv({ ...blank, PASEO_AGENT_ID: "a1", ...opened.env }), stdio: ["pipe", "pipe", "pipe"] });
         let out = ""; child.stdout.on("data", c => out += c); child.once("error", bad);
         child.once("exit", () => { const o = out.trim(); if (!o) return ok(""); const j = JSON.parse(o); ok(j.reason ?? j.hookSpecificOutput?.additionalContext ?? ""); });
         child.stdin.end(JSON.stringify({ session_id: "s1", ...event }));

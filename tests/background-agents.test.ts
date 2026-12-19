@@ -14,6 +14,7 @@ import { Wait } from "../server/wait";
 import type { Agent, Daemon, withDaemon } from "../server/daemon";
 import { shipped } from "./support/shipped";
 import { stopSaid } from "./support/stop-said";
+import { hookEnv } from "./support/hook-env";
 
 /*
  * Invariant: a background agent (Paseo 0.16 `background: true`, a helper another plugin runs for itself) never gets
@@ -121,7 +122,7 @@ test("the hook stays silent for a listed background agent: no context, no Stop-h
   await writeFile(join(directory, "state.json"), JSON.stringify({ workspaces: [] }));
   await writeFile(join(directory, "brief.json"), JSON.stringify({ enable_inbox: true, enable_brief_nudge: true, pending: [] }));
   const fire = (agent: string, event: object) => new Promise<string>((ok, bad) => {
-    const child = spawn(process.execPath, [join(directory, "agent-hook.mjs")], { env: { ...process.env, FOLLOW_UP_HOOK_IMPORT: "", PASEO_AGENT_ID: agent, FOLLOW_UP_BRIEF: "claude", FOLLOW_UP_RECOVERY: "" }, stdio: ["pipe", "pipe", "pipe"] });
+    const child = spawn(process.execPath, [join(directory, "agent-hook.mjs")], { env: hookEnv({ FOLLOW_UP_HOOK_IMPORT: "", PASEO_AGENT_ID: agent, FOLLOW_UP_BRIEF: "claude", FOLLOW_UP_RECOVERY: "" }), stdio: ["pipe", "pipe", "pipe"] });
     let out = ""; child.stdout.on("data", c => out += c); child.once("error", bad); child.once("exit", () => ok(out.trim()));
     child.stdin.end(JSON.stringify({ session_id: "s1", ...event }));
   });

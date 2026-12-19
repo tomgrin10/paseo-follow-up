@@ -325,7 +325,7 @@ test("the Assistant's session skips the Stop-hook nudge and gets the digest inst
   await writeFile(join(dir, "overseer-digest.json"), JSON.stringify(digestFile("ov", fleet.map(r => r.workspaceId === "scim" ? { ...r, group: "needs" as const, ask: "Decision: A or B" } : r), Date.now())));
   await mkdir(join(dir, "hook-state"), { recursive: true });
   const run = (event: object) => new Promise<string>(resolve => {
-    const p = spawn(process.execPath, [join(dir, "agent-hook.mjs")], { env: { ...process.env, FOLLOW_UP_HOOK_IMPORT: "", PASEO_AGENT_ID: "ov", FOLLOW_UP_OVERSEER: "1", FOLLOW_UP_BRIEF: "claude" } });
+    const p = spawn(process.execPath, [join(dir, "agent-hook.mjs")], { env: hookEnv({ FOLLOW_UP_HOOK_IMPORT: "", PASEO_AGENT_ID: "ov", FOLLOW_UP_OVERSEER: "1", FOLLOW_UP_BRIEF: "claude" }) });
     let out = ""; p.stdout.on("data", d => { out += d; }); p.on("close", () => resolve(out)); p.stdin.end(JSON.stringify(event));
   });
   const submitted = JSON.parse(await run({ hook_event_name: "UserPromptSubmit", session_id: "s", prompt: "what needs me?" }));
@@ -338,6 +338,7 @@ test("the Assistant's session skips the Stop-hook nudge and gets the digest inst
 
 import { encodeProjectDir, transcriptSteps, transcriptTail } from "../server/transcript";
 import { mkdir } from "node:fs/promises";
+import { hookEnv } from "./support/hook-env";
 
 /** A Paseo home with one stored agent record and its Claude transcript, plus a Codex one. Synthetic only. */
 async function transcriptHome(t: any) {
