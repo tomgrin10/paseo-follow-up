@@ -59,8 +59,8 @@
     "check:paseo-keys": "tsx scripts/check-paseo-keys.ts"
   },
   "devDependencies": {
-    "@babel/core": "7.29.17",
-    "@babel/plugin-transform-block-scoping": "7.29.17",
+    "@babel/core": "7.29.19",
+    "@babel/plugin-transform-block-scoping": "7.29.18",
     "@getpaseo/client": "0.21.1",
     "@getpaseo/plugin": "0.21.1",
     "@tanstack/react-query": "^5.108.2",
@@ -73,7 +73,7 @@
     "tsx": "^4.20.0",
     "typescript": "^7.0.2",
     "typescript-5": "npm:typescript@^5.9.3",
-    "zod": "4.6.6"
+    "zod": "4.6.7"
   },
   "allowScripts": {
     "esbuild": false,
@@ -113,7 +113,7 @@
     "i18next": "26.3.4",
     "ws@6": "6.2.7",
     "ws@7": "7.5.14",
-    "zod": "4.6.6"
+    "zod": "4.6.7"
   },
   "dependencies": {
     "opus-decoder": "0.7.12"
