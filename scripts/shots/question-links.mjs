@@ -1,7 +1,7 @@
 // --only question-links: moved from scripts/screenshots.mjs (one file per scene, AGENTS.md "Screenshots and the gallery").
 import * as fs from "node:fs/promises";
 import { join } from "node:path";
-import { openHomeRow } from "../ui-home.mjs";
+import { openHomeRow, prRowName } from "../ui-home.mjs";
 
 /** The screenshot script's helpers and run state (scripts/screenshots.mjs `kit`), set before the scene runs. */
 let kit;
@@ -71,7 +71,7 @@ async function questionLinksShots({ shoot, call, seeded, home }) {
       else {
         await page.setViewportSize(TALL); await openChat(page, spec("ql-fork").title, spec("ql-fork").prompt);
         await page.getByRole("button", { name: "Follow-up", exact: true }).last().click();
-        await page.getByRole("button", { name: /^Pull request 8811: / }).filter({ visible: true }).first().waitFor({ timeout: 60_000 });
+        await page.getByRole("button", { name: prRowName(8811) }).filter({ visible: true }).first().waitFor({ timeout: 60_000 });
       }
       await visible(page, "Checks not started").first().waitFor({ timeout: 60_000 });
       if (await visible(page, /Waiting on CI|Checks running|Checking/).count()) throw new Error("a never-run check reads as running");

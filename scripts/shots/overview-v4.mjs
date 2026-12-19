@@ -1,7 +1,7 @@
 // --only overview-v4: moved from scripts/screenshots.mjs (one file per scene, AGENTS.md "Screenshots and the gallery").
 import * as fs from "node:fs/promises";
 import { join } from "node:path";
-import { openHomeRow } from "../ui-home.mjs";
+import { openHomeRow, SHOW_MORE } from "../ui-home.mjs";
 import { tmpdir } from "node:os";
 
 /** The screenshot script's helpers and run state (scripts/screenshots.mjs `kit`), set before the scene runs. */
@@ -47,7 +47,7 @@ async function overviewV4Shots({ shoot: shootAny, call, seeded }) {
   const rest = async page => { await page.mouse.move(Math.round(page.viewportSize().width / 2), 8); await page.waitForTimeout(500); };
   const openWs = async (page, title) => {
     const row = page.getByText(title, { exact: true }).first();
-    for (let i = 0; i < 4 && !await row.isVisible().catch(() => false); i++) { const more = page.getByText("Show more", { exact: true }).filter({ visible: true }).first(); if (!await more.count()) break; await more.click(); await page.waitForTimeout(600); }
+    for (let i = 0; i < 4 && !await row.isVisible().catch(() => false); i++) { const more = page.getByText(SHOW_MORE).filter({ visible: true }).first(); if (!await more.count()) break; await more.click(); await page.waitForTimeout(600); }
     await row.click({ timeout: 30000 }); await page.waitForTimeout(1500);
   };
   const SIZES = { 1440: { width: 1440, height: 900 }, 1920: { width: 1920, height: 1080 }, 2560: { width: 2560, height: 1440 }, 3440: { width: 3440, height: 1440 } };

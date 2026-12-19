@@ -1,4 +1,5 @@
 // --only brief-design: moved from scripts/screenshots.mjs (one file per scene, AGENTS.md "Screenshots and the gallery").
+import { drawnHeadline } from "../ui-home.mjs";
 import * as fs from "node:fs/promises";
 import { join } from "node:path";
 import { tsImport } from "tsx/esm/api";
@@ -22,12 +23,6 @@ export default {
  * nothing connected. The fake mcpproxy's servers are renamed to product names so known products show their marks; a
  * fifth server (warehouse) has no recipe and shows a generic icon. Every string and number is invented.
  */
-/**
- * Today's headline as the page draws it: the stored headline, then what still waits on the developer now ("· 2 need
- * you", `withNeeds` in shared/daily-message.ts, #884, invariant 904), which the seeded workspaces add.
- * tests/scene-fixtures.test.ts checks it against `withNeeds` itself.
- */
-export const drawnHeadline = line => new RegExp(`^${line.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?: · \\d+ needs? you)?$`);
 
 async function briefDesignShots({ shoot, call, home }) {
   const { DESKTOP, PHONE, openHome, scrollsSideways, until } = kit;

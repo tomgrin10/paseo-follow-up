@@ -95,8 +95,11 @@ async function usageStatsShots({ shoot: shootAny, home, call, seeded }) {
     await setDaemonClock(NOW); await page.setViewportSize(vp);
     if (via === "settings") { await openSettingsAt(page, "agents", vp); await page.getByText("What each one used →").filter({ visible: true }).first().click({ timeout: 60_000 }); }
     else { await openHome(page); await page.getByRole("link", { name: /Open Follow-up's usage/ }).filter({ visible: true }).first().click({ timeout: 60_000 }); }
-    await page.getByText("Follow-up's usage", { exact: true }).filter({ visible: true }).first().waitFor({ timeout: 30_000 });
-    if (period) await page.getByRole("radio", { name: period }).filter({ visible: true }).first().click();
+    // The usage page is the Activity page's AI section since f1d6a9406 (client/activity.tsx, view=usage lands there).
+    await page.getByTestId("activity-ai").filter({ visible: true }).first().waitFor({ timeout: 30_000 });
+    // Always pick the period: the page keeps the last one per developer (invariant 500), so a set without its own
+    // period would read the previous set's.
+    await page.getByRole("radio", { name: period ?? "This 5-hour window" }).filter({ visible: true }).first().click();
     await page.getByText(wait).filter({ visible: true }).first().waitFor({ timeout: 30_000 });
     await page.waitForTimeout(400); const body = await healthy(page, vp);
     if (check) check(body);
@@ -106,7 +109,7 @@ async function usageStatsShots({ shoot: shootAny, home, call, seeded }) {
   const SIZES = { empty: [900, 1050], quiet: [900, 1300], "quiet-today": [1000, 1400], normal: [1150, 1300], heavy: [1300, 1850] };
   const sets = [
     ["empty", null, 34, null, null, /Nothing yet/, b => { if (!b.includes("Up to 6 short calls an hour and 60 a day")) throw new Error("usage-stats: the empty state doesn't use ROLE_COST's words"); }, "settings"],
-    ["quiet", quiet, 30, 9, "7 days", /Recorded since/, b => { if (/times an average day/.test(b)) throw new Error("usage-stats: a quiet install compares with an average day"); }],
+    ["quiet", quiet, 30, 9, "7 days", /model calls since /, b => { if (/times an average day/.test(b)) throw new Error("usage-stats: a quiet install compares with an average day"); }],
     ["quiet-today", quiet, 30, 9, "Today", /model calls today/, b => { if (/average day/.test(b)) throw new Error("usage-stats: Today compares with fewer than 3 full days"); }],
     ["normal", typical, 48, 22, null, /meter is at 48%/, b => { if (/About under/.test(b)) throw new Error("usage-stats: \"About under 1%\""); }],
     ["heavy", heavy, 62, 105, null, /meter is at 62%/],
@@ -160,13 +163,14 @@ async function usageStatsShots({ shoot: shootAny, home, call, seeded }) {
     await shoot(`usage-settings-agents-${size}-${theme}`, vp, theme, async page => {
       await setDaemonClock(NOW); await page.setViewportSize(vp); await openSettingsAt(page, "agents", vp);
       await page.getByText("What each one used →").filter({ visible: true }).first().waitFor({ timeout: 60_000 });
-      await page.getByText("Helper agents", { exact: true }).filter({ visible: true }).first().evaluate(el => el.scrollIntoView({ block: "start" }));
+      await page.getByText("What each one used →").filter({ visible: true }).first().evaluate(el => el.scrollIntoView({ block: "center" }));
       await page.waitForTimeout(800); await healthy(page, vp);
     });
   // The link opens the page.
   await shoot("usage-settings-link-opens-desktop-light", TALL, "light", async page => {
     await setDaemonClock(NOW); await page.setViewportSize(TALL); await openSettingsAt(page, "agents", TALL);
     await page.getByText("What each one used →").filter({ visible: true }).first().click({ timeout: 60_000 });
+    await page.getByRole("radio", { name: "This 5-hour window" }).filter({ visible: true }).first().click();
     await page.getByText(/of your 5-hour limit/).filter({ visible: true }).first().waitFor({ timeout: 30_000 });
   });
 }

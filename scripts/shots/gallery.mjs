@@ -1,6 +1,6 @@
 // --only gallery, frames, i18n: moved from scripts/screenshots.mjs (one file per scene, AGENTS.md "Screenshots and the gallery").
 import * as fs from "node:fs/promises";
-import { homeRow } from "../ui-home.mjs";
+import { homeRow, prRowName } from "../ui-home.mjs";
 import { join } from "node:path";
 import { openCatchUp } from "../ui-home.mjs";
 import { openHomeRow } from "../ui-home.mjs";
@@ -97,7 +97,7 @@ async function galleryShots({ shoot, call, home, billing, seeded }) {
     await openChat(page, "Billing retries", billing.prompt);
     await page.getByRole("button", { name: "Follow-up", exact: true }).last().click();
     // The previous view's PR row, or the new view (slide 5 switches it on).
-    await page.getByRole("button", { name: /^Pull request 142: / }).or(page.locator('[data-testid="follow-up-view-r"]')).filter({ visible: true }).first().waitFor();
+    await page.getByRole("button", { name: prRowName(142) }).or(page.locator('[data-testid="follow-up-view-r"]')).filter({ visible: true }).first().waitFor();
   };
   // Home: the list with Billing retries' question open beside it; on a phone, the list.
   const homeDrive = async (page, vp) => {
@@ -183,7 +183,7 @@ async function galleryShots({ shoot, call, home, billing, seeded }) {
     else {
       await openChat(page, "Invoice PDFs", invoices.prompt);
       await page.getByRole("button", { name: "Follow-up", exact: true }).last().click();
-      await page.getByRole("button", { name: /^Pull request 188: / }).first().waitFor();
+      await page.getByRole("button", { name: prRowName(188) }).first().waitFor();
     }
     await narrow(page, vp);
     // The Tasks card can start folded (invariant 89); open it if the task's own row (its "After #N deploys" line) is
@@ -218,7 +218,7 @@ async function galleryShots({ shoot, call, home, billing, seeded }) {
   // The workspace panel beside the chat; phones read a workspace in the larger view.
   await both("panel", async page => { await openPanel(page); }, { phoneDrive: async (page, vp) => {
     await openPanel(page);
-    await page.getByRole("button", { name: /^Pull request 142: / }).last().waitFor();
+    await page.getByRole("button", { name: prRowName(142) }).last().waitFor();
     await page.setViewportSize(vp); await page.waitForTimeout(500);
   } });
   // The composer pill opened: the question and the workspace's other asks.
@@ -232,7 +232,7 @@ async function galleryShots({ shoot, call, home, billing, seeded }) {
   // crossing the phone breakpoint, so opening it first and narrowing after shot the panel without it.
   await both("pr-sheet", async (page, vp) => {
     await openPanel(page); await narrow(page, vp); await page.waitForTimeout(400);
-    await page.getByRole("button", { name: /^Pull request 142: / }).filter({ visible: true }).first().click();
+    await page.getByRole("button", { name: prRowName(142) }).filter({ visible: true }).first().click();
     await page.getByText("Pull request #142").filter({ visible: true }).first().waitFor();
     await page.getByText(/check.*failed.*test/i).filter({ visible: true }).first().waitFor();
   });

@@ -1,6 +1,6 @@
 // --only first-frame: moved from scripts/screenshots.mjs (one file per scene, AGENTS.md "Screenshots and the gallery").
 import * as fs from "node:fs/promises";
-import { homeRow } from "../ui-home.mjs";
+import { homeRow, prRowName } from "../ui-home.mjs";
 import { join } from "node:path";
 
 /** The screenshot script's helpers and run state (scripts/screenshots.mjs `kit`), set before the scene runs. */
@@ -53,7 +53,7 @@ async function firstFrameShots({ shoot, billing, out }) {
     server.onMessage(m => { const id = typeof m === "string" ? [...held].find(h => m.includes(h)) : undefined; if (id) setTimeout(() => ws.send(m), ms); else ws.send(m); });
   };
   const timings = [];
-  const prRow = page => page.getByRole("button", { name: /^Pull request 142: / }).filter({ visible: true }).first();
+  const prRow = page => page.getByRole("button", { name: prRowName(142) }).filter({ visible: true }).first();
   const surfaces = {
     panel: async (page, vp) => {
       await openChat(page, "Billing retries", billing.prompt);

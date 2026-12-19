@@ -45,7 +45,7 @@ import { PROVIDER_TOOLS, daemonCrashes, harnessEnv, harnessConfig } from "./harn
 import { fakeGithub } from "./fake-github.mjs";
 // shared/onboarding.ts imports without extensions, which plain node can't load: read its step list as text.
 const ONBOARDING_STEPS = JSON.parse((await fs.readFile(new URL("../shared/onboarding.ts", import.meta.url), "utf8")).match(/ONBOARDING_STEPS = (\[[^\]]*\])/)[1]);
-import { openHome as openHomeAt, homeRow, openHomeRow, homeUrl, openCatchUp } from "./ui-home.mjs";
+import { openHome as openHomeAt, homeRow, openHomeRow, homeUrl, openCatchUp, prRowName, drawnHeadline, SHOW_MORE } from "./ui-home.mjs";
 import { seedOrder, seedClock } from "./seed-order.mjs";
 import { launchBrowser } from "./harness-browser.mjs";
 import { isNodesRead, isPageSearch, nodesReply, rememberSearch } from "./split-search-stub.mjs";
@@ -3310,7 +3310,7 @@ async function clearDock(page, inPane, dockButton) {
 async function openChat(page, title, prompt) {
   const row = page.getByText(title, { exact: true }).first();
   for (let i = 0; i < 4 && !await row.isVisible().catch(() => false); i++) {
-    const more = page.getByText("Show more", { exact: true }).filter({ visible: true }).first();
+    const more = page.getByText(SHOW_MORE).filter({ visible: true }).first();
     if (!await more.isVisible().catch(() => false)) break;
     await more.click();
   }
@@ -3875,7 +3875,7 @@ async function shootAll({ shoot, seeded, plugin, home, cli, call }) {
     const panel = async page => {
       await openChat(page, billing.title, billing.prompt);
       await page.getByRole("button", { name: "Follow-up", exact: true }).last().click();
-      await page.getByRole("button", { name: /^Pull request 142: / }).first().waitFor({ timeout: 60000 });
+      await page.getByRole("button", { name: prRowName(142) }).first().waitFor({ timeout: 60000 });
     };
     /** Opens a section's search, types the query, and brings that card to the top of the panel. */
     const searchIn = (placeholder, query, wait) => async page => {
@@ -4731,7 +4731,7 @@ async function shootAll({ shoot, seeded, plugin, home, cli, call }) {
     if (name === "panel") await shoot("panel", DESKTOP, "dark", async page => {
       await openChat(page, "Billing retries", billing.prompt);
       await page.getByRole("button", { name: "Follow-up", exact: true }).last().click();
-      await page.getByRole("button", { name: /^Pull request 142: / }).first().waitFor();
+      await page.getByRole("button", { name: prRowName(142) }).first().waitFor();
       await checkNeedDot(page);
     });
     // Repairs (Q49, Q141): Onboarding email's PR #160 has a conflict and review threads. With Auto on, the strip
@@ -4783,7 +4783,7 @@ async function shootAll({ shoot, seeded, plugin, home, cli, call }) {
     if (name === "pr-sheet") await shoot("pr-sheet", DESKTOP, "dark", async page => {
       await openChat(page, "Billing retries", billing.prompt);
       await page.getByRole("button", { name: "Follow-up", exact: true }).last().click();
-      await page.getByRole("button", { name: /^Pull request #?142: / }).first().click();
+      await page.getByRole("button", { name: prRowName(142) }).first().click();
       await page.getByText("Pull request #142").first().waitFor();
       await page.getByText(/check.*failed.*test/i).first().waitFor();
     });
@@ -4815,7 +4815,8 @@ async function shootAll({ shoot, seeded, plugin, home, cli, call }) {
       await shoot("local-titles-spec", DESKTOP, "dark", async page => {
         await openHome(page);
         await openHomeRow(page, "Billing retries");
-        await page.getByRole("link", { name: "Open the spec: Charge retry spec" }).first().waitFor();
+        // The seed keeps its spec as the agent's `spec` card, so the header draws SpecCardChip (client/spec-card-chip.tsx).
+        await page.getByRole("link", { name: "The spec: Charge retry spec" }).first().waitFor();
       });
       await shoot("local-titles-linked", DESKTOP, "dark", async page => {
         await openHome(page);
@@ -4841,10 +4842,10 @@ async function shootAll({ shoot, seeded, plugin, home, cli, call }) {
     if (name === "notes-panel") await shoot("notes-panel", DESKTOP, "dark", async page => {
       await openChat(page, "Billing retries", billing.prompt);
       await page.getByRole("button", { name: "Follow-up", exact: true }).last().click();
-      await page.getByRole("button", { name: /^Pull request 142: / }).first().waitFor();
+      await page.getByRole("button", { name: prRowName(142) }).first().waitFor();
       // A taller window shows more of the panel; it stays 320 CSS px wide (its real width at 1440), shot at 3x.
       await page.setViewportSize({ width: DESKTOP.width, height: 1400 });
-      await page.getByRole("button", { name: /^Pull request 142: / }).first().waitFor();
+      await page.getByRole("button", { name: prRowName(142) }).first().waitFor();
       return { x: 1120, y: 0, width: 320, height: Number(process.env.NOTES_PANEL_HEIGHT ?? 910) };
     }, { scale: 3 });
     if (name === "whats-new") {
@@ -6593,7 +6594,7 @@ async function agentCardShots({ shoot, call, seeded, restart }) {
   // A workspace with a contributor opens on whichever agent Paseo shows first: wait for either agent's prompt.
   const openWs = async (page, s) => {
     const row = page.getByText(s.title, { exact: true }).first();
-    for (let i = 0; i < 4 && !await row.isVisible().catch(() => false); i++) { const more = page.getByText("Show more", { exact: true }).filter({ visible: true }).first(); if (!await more.isVisible().catch(() => false)) break; await more.click(); }
+    for (let i = 0; i < 4 && !await row.isVisible().catch(() => false); i++) { const more = page.getByText(SHOW_MORE).filter({ visible: true }).first(); if (!await more.isVisible().catch(() => false)) break; await more.click(); }
     await row.click({ timeout: 30000 });
     await [s.prompt, ...(s.helpers ?? []).map(h => h.prompt)].map(t => page.getByText(t).first()).reduce((a, b) => a.or(b)).first().waitFor();
   };
@@ -7646,7 +7647,7 @@ async function overseerPanelShots({ shoot, call, home, rowsOnly = false, paneWid
   const full = await seedFullDay({ call, home, now: Date.parse(zero.createdAt) + 60_000 });
   const reply = page => page.getByText(/^Two workspaces wait on you/);
   const check = async (page, name) => {
-    await visible(page.getByText(full.headline, { exact: true })).waitFor({ timeout: 60_000 });
+    await visible(page.getByText(drawnHeadline(full.headline))).waitFor({ timeout: 60_000 });
     await visible(reply(page)).waitFor({ timeout: 60_000 });
     await page.waitForTimeout(800);
     if (await scrollsSideways(page)) throw new Error(`${name}: the panel scrolls sideways`);
@@ -7707,14 +7708,14 @@ async function overseerPanelShots({ shoot, call, home, rowsOnly = false, paneWid
       } else await fromCard(page);
       await check(page, "wide");
       // Side by side: the conversation's column starts right of the message.
-      const [m, cv] = [await visible(page.getByText(full.headline, { exact: true })).boundingBox(), await visible(reply(page)).boundingBox()];
+      const [m, cv] = [await visible(page.getByText(drawnHeadline(full.headline))).boundingBox(), await visible(reply(page)).boundingBox()];
       if (!m || !cv || cv.x < m.x + m.width) throw new Error("wide: the conversation isn't beside the message");
     });
     await shoot(`overseer-panel-narrow-${theme}`, DESKTOP, theme, async page => { await openHome(page); await check(page, "narrow"); });
     await shoot(`overseer-panel-phone-${theme}`, PHONE, theme, async page => {
       await openHome(page); await page.setViewportSize(PHONE);
       await visible(page.getByRole("button", { name: /^Assistant\. / })).click();
-      await visible(page.getByText(full.headline, { exact: true })).waitFor({ timeout: 60_000 });
+      await visible(page.getByText(drawnHeadline(full.headline))).waitFor({ timeout: 60_000 });
       await visible(page.getByPlaceholder("Ask, or give a task")).waitFor({ timeout: 60_000 });
       await page.waitForTimeout(800);
       if (await scrollsSideways(page)) throw new Error("phone: the panel scrolls sideways");

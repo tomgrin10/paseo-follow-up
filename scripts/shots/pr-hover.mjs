@@ -123,7 +123,8 @@ async function prHoverShots({ shoot, call, out }) {
   // The PR's workspace waits on a question: the pane's line beside Open workspace, and a press opens it on Home.
   const retries = PH_STATES[1];
   const prsAt = key => `${kit.ORIGIN.replace(/\/$/, "")}/h/${kit.SERVER_ID}/plugin/follow-up/surface/prs?param.item=${encodeURIComponent(key)}&param.n=${Date.now()}`;
-  const waitingLine = page => visible(page.getByRole("link", { name: /^Waiting on you\. Question: Failed deliveries retry with backoff/ }));
+  // One Needs-you item per ask (2c927dbee): the line reads that ask, its word and the question's title.
+  const waitingLine = page => visible(page.getByRole("link", { name: /^Waiting on you\. Decision: Retry for 24 or 72 hours\?/ }));
   const openWaiting = async (page, vp) => {
     await page.setViewportSize(vp); await openHome(page); await homeRow(page, retries.title);
     await page.goto(prsAt("example/app#2210")); await waitingLine(page).waitFor({ timeout: 60_000 }); await page.waitForTimeout(800);

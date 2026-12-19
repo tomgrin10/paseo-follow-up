@@ -8,6 +8,25 @@
 //   await openHome(page, { origin: "http://127.0.0.1:<port>", serverId, failShot: "shots/home-failed.png" });
 //   await (await homeRow(page, "TKT-1 Fix the build")).click();
 
+/**
+ * A PR row's accessible name as client/stacks.tsx draws it: `${changeNoun.One} ${refOf(repo, n)}: …`, so
+ * "Pull request #142: …" (a GitLab merge request "Merge request !41: …"). Scenes match rows through this, never their
+ * own regex: the "#" came in with GitLab's "!" (bcc24ca5c) and broke every scene that spelled "Pull request 142: ".
+ * tests/pr-row-name.test.ts holds it to shared/forge.ts and keeps literal row regexes out of scripts/.
+ */
+export const prRowName = (n, { gitlab = false } = {}) => new RegExp(`^${gitlab ? "Merge request !" : "Pull request #"}${n}: `);
+
+/**
+ * Today's headline as the daily message draws it: the stored headline, then what still waits on the developer now
+ * ("· 2 need you", `withNeeds` in shared/daily-message.ts, #884, invariant 904), which seeded workspaces add. Scenes
+ * wait for a headline only through this, never `getByText(headline, { exact: true })`: that timed out in five scenes
+ * once the seed had something waiting (#926 scan, class 4). tests/scene-fixtures.test.ts pins it to `withNeeds`.
+ */
+export const drawnHeadline = line => new RegExp(`^${line.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?: · \\d+ needs? you)?$`);
+
+/** Paseo's sidebar "Show more" under a project's rows: "Show 2 more" since Paseo 0.21, plain "Show more" before. */
+export const SHOW_MORE = /^Show (?:\d+ )?more$/;
+
 /** Follow-up Home's route in Paseo's web app. `serverId` is the daemon's `$PASEO_HOME/server-id`. */
 export const homeUrl = (origin, serverId) => `${origin.replace(/\/$/, "")}/h/${serverId}/plugin/follow-up/surface/follow-up`;
 

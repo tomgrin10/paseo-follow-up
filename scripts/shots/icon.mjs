@@ -1,4 +1,5 @@
 // --only icon: moved from scripts/screenshots.mjs (one file per scene, AGENTS.md "Screenshots and the gallery").
+import { prRowName } from "../ui-home.mjs";
 
 /** The screenshot script's helpers and run state (scripts/screenshots.mjs `kit`), set before the scene runs. */
 let kit;
@@ -41,7 +42,7 @@ async function iconShots({ shoot, billing }) {
     }, { scale: 2 });
     await shoot(`icon-panel-${theme}`, DESKTOP, theme, async page => {
       const header = await openPanel(page); await header.click();
-      await page.getByRole("button", { name: /^Pull request 142: / }).first().waitFor();
+      await page.getByRole("button", { name: prRowName(142) }).first().waitFor();
       const tab = page.getByText("Follow-up", { exact: true }).filter({ visible: true }).last();
       return around(tab, [180, 14, 80, 14]);
     }, { scale: 2 });

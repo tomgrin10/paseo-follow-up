@@ -1,7 +1,7 @@
 // --only rerun-checks: moved from scripts/screenshots.mjs (one file per scene, AGENTS.md "Screenshots and the gallery").
 import * as fs from "node:fs/promises";
 import { join } from "node:path";
-import { openHomeRow } from "../ui-home.mjs";
+import { openHomeRow, prRowName } from "../ui-home.mjs";
 
 /** The screenshot script's helpers and run state (scripts/screenshots.mjs `kit`), set before the scene runs. */
 let kit;
@@ -56,7 +56,7 @@ async function rerunChecksShots({ shoot }) {
         await page.setViewportSize({ width: 1440, height: 900 });
         await openChat(page, "CSV exports for invoices", RC_STATES[0].prompt);
         await page.getByRole("button", { name: "Follow-up", exact: true }).last().click();
-        const pr = page.getByRole("button", { name: /^Pull request #?2301: / });
+        const pr = page.getByRole("button", { name: prRowName(2301) });
         await pr.first().waitFor({ timeout: 60_000 });
         if (vp.width !== 1440) { await page.setViewportSize(vp); await page.waitForTimeout(500); }
         // The workspace panel first: its Needs-you card's Rerun, when it carries one.

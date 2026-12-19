@@ -1,6 +1,6 @@
 // --only updates: moved from scripts/screenshots.mjs (one file per scene, AGENTS.md "Screenshots and the gallery").
 import * as fs from "node:fs/promises";
-import { homeRow } from "../ui-home.mjs";
+import { homeRow, SHOW_MORE } from "../ui-home.mjs";
 import { join } from "node:path";
 
 /** The screenshot script's helpers and run state (scripts/screenshots.mjs `kit`), set before the scene runs. */
@@ -158,7 +158,7 @@ async function updatesShots({ shoot: shootAny, call, seeded, home, cli }) {
       // The sidebar shows 8 workspaces per project; an older one sits under "Show more".
       const name = page.getByText(s.title, { exact: true }).filter({ visible: true }).first();
       if (!await name.waitFor({ timeout: 5000 }).then(() => true, () => false))
-        for (const more of await page.getByText("Show more", { exact: true }).filter({ visible: true }).all()) { await more.click().catch(() => {}); if (await name.isVisible().catch(() => false)) break; }
+        for (const more of await page.getByText(SHOW_MORE).filter({ visible: true }).all()) { await more.click().catch(() => {}); if (await name.isVisible().catch(() => false)) break; }
       await name.click({ timeout: 30_000 });
       const prompt = page.getByText(s.prompt).filter({ visible: true }).first();
       if (!await prompt.waitFor({ timeout: 5000 }).then(() => true, () => false)) {

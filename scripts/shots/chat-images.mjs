@@ -31,12 +31,8 @@ async function chatImageShots({ shoot }) {
   };
   for (const theme of ["light", "dark"]) {
     await shoot(`chat-images-home-${theme}`, { ...DESKTOP, height: 1000 }, theme, async page => { await openHome(page); await openHomeRow(page, spec.title); await ready("chat-images-home")(page); });
-    await shoot(`chat-images-panel-${theme}`, { ...DESKTOP, height: 1000 }, theme, async page => {
-      await openChat(page, spec.title, spec.prompt.replace(/\n[\s\S]*/, ""));
-      await page.keyboard.press("Control+k"); await page.keyboard.type("Follow-up: open in the side panel");
-      await page.getByText("Follow-up: open in the side panel").first().waitFor(); await page.keyboard.press("Enter");
-      await ready("chat-images-panel")(page);
-    });
+    // No chat-images-panel: the side panel beside the agent's own chat draws no Chat section (invariant 348), so the
+    // images show in the chat itself there. Home's pane and the phone keep the Chat section.
     await shoot(`chat-images-phone-${theme}`, PHONE, theme, async page => { await openHome(page); await page.setViewportSize(PHONE); await openHomeRow(page, spec.title); await ready("chat-images-phone")(page); });
     // The reply's chips, scrolled into view: the remote image's link and the cleared attachment's inert chip.
     for (const [name, vp] of [["chips-panel", { ...DESKTOP, height: 1000 }], ["chips-phone", PHONE]]) {

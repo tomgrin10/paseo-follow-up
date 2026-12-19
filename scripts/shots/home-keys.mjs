@@ -24,7 +24,7 @@ export default {
 /**
  * the-selected-workspace-opens-with-enter (AGENTS.md invariant 57): every way of selecting a workspace on Home, then
  * Enter (or O), lands in its chat; Enter on another control stays that control's; S toggles the keys sheet. Renders:
- * Home after a search pick (the selection and Open full's ↵ hint), and the keys sheet, light and dark. Writes
+ * Home after a search pick (the selection and Open's ↵ hint), and the keys sheet, light and dark. Writes
  * `home-keys.json`.
  */
 async function homeKeysShots({ shoot, out }) {
@@ -35,7 +35,9 @@ async function homeKeysShots({ shoot, out }) {
   const onHome = page => page.url().includes("/surface/follow-up");
   const settle = async (page, ok) => { for (let i = 0; i < 20; i++) { if (await ok()) return true; await page.waitForTimeout(150); } return false; };
   const search = page => page.getByRole("textbox", { name: /^(Search, or ask the Assistant|Search workspaces, branches, PRs)$/ }).filter({ visible: true }).first();
-  const paneShows = page => page.getByRole("button", { name: "Open full" }).filter({ visible: true }).count().then(n => n > 0);
+  // The detail pane shows the pick: its title heading and its Open button (Open full until ae51eb3a6, client/home.tsx).
+  const paneShows = async page => await page.getByRole("heading", { name: TITLE }).filter({ visible: true }).count() > 0
+    && await page.getByRole("button", { name: /^Open(?: ↵)?$/ }).filter({ visible: true }).count() > 0;
   const searchPick = async page => {
     await openHome(page);
     await page.keyboard.press("/");

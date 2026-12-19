@@ -1,4 +1,5 @@
 // --only prs-limit: moved from scripts/screenshots.mjs (one file per scene, AGENTS.md "Screenshots and the gallery").
+import { prRowName } from "../ui-home.mjs";
 import * as fs from "node:fs/promises";
 import { join } from "node:path";
 
@@ -52,7 +53,7 @@ async function prsLimitShots({ shoot, call, billing }) {
       await page.setViewportSize(MID);
       await openChat(page, "Billing retries", billing.prompt);
       await page.getByRole("button", { name: "Follow-up", exact: true }).last().click();
-      await page.getByRole("button", { name: /^Pull request #?142: / }).filter({ visible: true }).first().click();
+      await page.getByRole("button", { name: prRowName(142) }).filter({ visible: true }).first().click();
       await page.getByText("Pull request #142").filter({ visible: true }).first().waitFor();
       const s = await line(page);
       const body = await page.evaluate(() => document.body.innerText);

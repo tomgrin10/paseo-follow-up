@@ -3,6 +3,7 @@
 // 2-PR base-chain stack merged bottom to top with the child retargeted. Then the same repository in Graphite mode.
 // Screenshots (synthetic data) of the panel and PR sheet, desktop and phone, dark and light, go to
 // $FOLLOW_SHOTS (default docs/screenshots/github-mode). Needs SEND_TO_PASEO_SOURCE for playwright-core.
+import { prRowName } from "./ui-home.mjs";
 import assert from 'node:assert/strict';
 import { readFile, writeFile, chmod, mkdir, mkdtemp, rm, access } from 'node:fs/promises';
 import { join } from 'node:path';
@@ -144,7 +145,7 @@ try {
         await page.getByText('Tidy the vendor settings copy').first().waitFor({ timeout: 15000 });
       }
       await capture('panel', mobile);
-      await page.getByRole('button', { name: new RegExp('^Pull request 21: ') }).first().click();
+      await page.getByRole('button', { name: prRowName(21) }).first().click();
       await page.getByRole('button', { name: 'Merge #21' }).first().waitFor();
       // GitHub refuses auto-merge on a PR it can already merge, so a ready PR shows Merge alone.
       assert.equal(await page.getByRole('dialog').getByText('Auto-merge', { exact: true }).count(), 0, 'no Auto-merge switch next to an enabled Merge');
@@ -162,7 +163,7 @@ try {
     await mutate(d => { d.prs[21].mergeStateStatus = 'BEHIND'; });
     w = await refresh();
     await page.setViewportSize({ width: 1440, height: 1000 }); await open();
-    await page.getByRole('button', { name: new RegExp('^Pull request 21: ') }).first().click();
+    await page.getByRole('button', { name: prRowName(21) }).first().click();
     await page.getByText('Merge opens when it clears: an out-of-date branch (update it from its base).').first().waitFor();
     await page.getByRole('dialog').getByText('Auto-merge', { exact: true }).first().waitFor();
     await capture('pr-sheet-waiting', false);
@@ -214,7 +215,7 @@ try {
     plan = await call('follow.prepare-pr-action', { workspaceId: preview.workspaceId, prKey: 'example/app#24', kind: 'merge' });
     assert.ok(plan.prs[0].blockers.some(b => /Graphite/.test(b)), 'Graphite readiness gates merge again');
     await open();
-    await page.getByRole('button', { name: new RegExp('^Pull request 24: ') }).first().click();
+    await page.getByRole('button', { name: prRowName(24) }).first().click();
     await page.getByText('Open in Graphite').first().waitFor();
     await capture('pr-sheet-graphite', false);
     await call('follow.set-pr-workflow', { repo: 'example/app', setting: null });

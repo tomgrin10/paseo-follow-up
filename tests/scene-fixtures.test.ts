@@ -4,9 +4,9 @@
 // exactly, though the page has drawn it with "· N need you" since #884. These checks run without a daemon or a browser.
 import test from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { readFileSync, readdirSync } from "node:fs";
 import { NARROWS_SEED, RIDES_ON_SEED, loadScenes, seedConflict } from "../scripts/shots/index.mjs";
-import { drawnHeadline } from "../scripts/shots/brief-design.mjs";
+import { drawnHeadline } from "../scripts/ui-home.mjs";
 import { withNeeds } from "../shared/daily-message.ts";
 
 test("scene fixtures: every trait that empties the shared seed is in NARROWS_SEED", () => {
@@ -39,11 +39,19 @@ test("scene fixtures: every scene file's names are accepted by --only", async ()
   assert.ok((await loadScenes()).some(s => s.names.includes("overseer-pane")));
 });
 
-test("scene fixtures: brief-design waits for today's headline as the page draws it", () => {
+test("scene fixtures: scenes wait for today's headline as the page draws it", () => {
   const stored = "2 asks from Slack, ACME-431 raised to Urgent";
   for (const needs of [0, 1, 2, 12]) assert.match(withNeeds(stored, needs), drawnHeadline(stored), `with ${needs} waiting`);
   // Still exact: another headline, or the Assistant row's dated line, is not today's headline.
   assert.doesNotMatch("Nothing new since yesterday", drawnHeadline(stored));
   assert.doesNotMatch(`Wed, Mar 4 · ${stored}`, drawnHeadline(stored));
   assert.match(withNeeds("A (b) [c] + d?", 3), drawnHeadline("A (b) [c] + d?"), "regex characters in a headline");
+});
+
+test("scene fixtures: no scene waits for a headline exactly", () => {
+  // 2026-12-17 (#926 scan, class 4): day-message, overseer-panel, overseer-panel-rows and pane-width still matched the
+  // stored headline with { exact: true } after brief-design moved to drawnHeadline, and timed out the same way.
+  const files = ["scripts/screenshots.mjs", ...readdirSync("scripts/shots").filter(f => f.endsWith(".mjs")).map(f => `scripts/shots/${f}`)];
+  const hits = files.flatMap(f => readFileSync(f, "utf8").split("\n").map((l, i) => /getByText\([\w.]*\.headline, \{ exact: true \}\)/.test(l) ? `${f}:${i + 1}` : null).filter(Boolean));
+  assert.deepEqual(hits, [], "wait for a headline with drawnHeadline(headline) from scripts/ui-home.mjs");
 });

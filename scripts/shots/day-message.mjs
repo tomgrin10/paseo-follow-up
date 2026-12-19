@@ -1,4 +1,5 @@
 // --only day-message: moved from scripts/screenshots.mjs (one file per scene, AGENTS.md "Screenshots and the gallery").
+import { drawnHeadline } from "../ui-home.mjs";
 import * as fs from "node:fs/promises";
 import { join } from "node:path";
 import { tsImport } from "tsx/esm/api";
@@ -45,8 +46,8 @@ async function dayMessageShots({ shoot, call, home }) {
   // badge's words: no news with rows waiting, news with rows waiting, then nothing waiting (no clause).
   if (kit.argv.includes("--headline-needs")) { await headlineNeedsShots({ shoot, call, home, zero, pane }); return; }
   for (const theme of ["light", "dark"]) {
-    await shoot(`day-message-zero-${theme}`, DESKTOP, theme, pane(null, page => page.getByText(zero.headline, { exact: true })));
-    await shoot(`day-message-zero-phone-${theme}`, PHONE, theme, pane(PHONE, page => page.getByText(zero.headline, { exact: true })));
+    await shoot(`day-message-zero-${theme}`, DESKTOP, theme, pane(null, page => page.getByText(drawnHeadline(zero.headline))));
+    await shoot(`day-message-zero-phone-${theme}`, PHONE, theme, pane(PHONE, page => page.getByText(drawnHeadline(zero.headline))));
   }
   await call("follow.set-feature", { id: "compass", on: true });
   const full = await seedFullDay({ call, home, now: Date.parse(zero.createdAt) + 60_000 });
@@ -125,7 +126,7 @@ async function headlineNeedsShots({ shoot, call, home, zero, pane }) {
   await until("every Needs-you row in Later", async () => !(await call("follow.inbox-list", {})).rows.some(r => r.needs && !r.snooze), { tries: 120, every: 500 });
   for (const theme of ["light", "dark"]) for (const [name, size] of sizes)
     await shoot(`hn-news-none-${name}-${theme}`, size, theme, async page => {
-      await pane(size === PHONE ? PHONE : null, p => p.getByText(full.headline, { exact: true }))(page);
+      await pane(size === PHONE ? PHONE : null, p => p.getByText(drawnHeadline(full.headline)))(page);
       if (await page.getByText(clause(full.headline)).filter({ visible: true }).count()) throw new Error("nothing waits, yet the headline carries a clause");
     }, { noWide: true });
 }

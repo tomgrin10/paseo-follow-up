@@ -1,4 +1,5 @@
 // --only pr-sheet-detail: moved from scripts/screenshots.mjs (one file per scene, AGENTS.md "Screenshots and the gallery").
+import { prRowName } from "../ui-home.mjs";
 import * as fs from "node:fs/promises";
 import { join } from "node:path";
 
@@ -30,9 +31,9 @@ async function prSheetDetailShots({ shoot, billing }) {
       await page.setViewportSize(MID);
       await openChat(page, "Billing retries", billing.prompt);
       await page.getByRole("button", { name: "Follow-up", exact: true }).last().click();
-      await page.getByRole("button", { name: /^Pull request #?142: / }).first().waitFor();
+      await page.getByRole("button", { name: prRowName(142) }).first().waitFor();
       if (vp !== MID) { await page.setViewportSize(vp); await page.waitForTimeout(500); }
-      await page.getByRole("button", { name: /^Pull request #?142: / }).filter({ visible: true }).first().click();
+      await page.getByRole("button", { name: prRowName(142) }).filter({ visible: true }).first().click();
       await page.getByText("Pull request #142").filter({ visible: true }).first().waitFor();
       if (!before) await page.getByText(/Soft declines/).filter({ visible: true }).first().waitFor({ timeout: 30_000 });
       await page.waitForTimeout(900);

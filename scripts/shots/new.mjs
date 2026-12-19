@@ -75,7 +75,7 @@ async function newShots({ shoot, call, out, home, billing }) {
     await linear("error");
     await shoot(`new-fail-linear-${device}-${theme}`, vp, theme, async page => { await openFromHome(page, vp, { list: false }); await dialog(page).getByText("Couldn't read Linear").waitFor(); });
     await linear("missing");
-    await shoot(`new-no-linear-${device}-${theme}`, vp, theme, async page => { await openFromHome(page, vp, { list: false }); await dialog(page).getByText(/once Linear is connected/).waitFor(); });
+    await shoot(`new-no-linear-${device}-${theme}`, vp, theme, async page => { await openFromHome(page, vp, { list: false }); await dialog(page).getByText(/^Connect Linear to see your issues here/).first().waitFor(); });
   }
   await linear("ok");
 
@@ -182,13 +182,13 @@ async function newShots({ shoot, call, out, home, billing }) {
       await realSpeed(async () => { await primary(page, action).click(); await toastLine(page, /^Fix the export button.* didn't start: /).waitFor({ timeout: DISPATCH_WAIT }); });
       check(`${device} ${theme}: a worktree failure's toast offers Change base`, await toastButton(page, /^Change base/).count() > 0);
       if (project("app")) await call("follow.set-dispatch-settings", { bases: { [project("app").id]: null } });
-    });
+    }, { noWide: true }); // A wide re-drive would add two more failed dispatches: Home shows the newest 3 (homeRecords), and home-row's Undo row fell off.
     await shoot(name("fail-agent"), vp, theme, async page => {
       await startWords(page, vp, `Tidy the audit log filters (${++n}).`);
       await primary(page, /^More/).click();
       await realSpeed(async () => { await dialog(page).getByRole("button", { name: "Try elsewhere" }).click(); await toastLine(page, /^Tidy the audit log.* didn't start: /).waitFor({ timeout: DISPATCH_WAIT }); });
       check(`${device} ${theme}: an agent failure's toast offers Change agent`, await toastButton(page, /^Change agent/).count() > 0);
-    });
+    }, { noWide: true });
     // Home's row for the dispatches just made: Undo inside the window.
     await shoot(name("home-row"), vp, theme, async page => { await openHome(page); await narrow(page, vp); await page.getByRole("button", { name: /^Undo / }).filter({ visible: true }).first().waitFor(); });
   }
@@ -225,7 +225,8 @@ async function newShots({ shoot, call, out, home, billing }) {
     await shoot(`new-entry-home-${theme}`, DESKTOP, theme, async page => { await openHome(page); await page.getByRole("button", { name: /^Dispatch \(Ctrl\+Shift\+O\)$/ }).click(); await dialog(page).waitFor(); });
     await shoot(`new-entry-cmdk-${theme}`, DESKTOP, theme, async page => {
       await openHome(page); await page.keyboard.press("Control+k"); await page.keyboard.type("new");
-      const item = page.getByText("Follow-up: Dispatch… (Ctrl+Shift+O)", { exact: true }).filter({ visible: true }).first();
+      // Paseo 0.21's Command Center draws the shortcut as a badge of its own; older ones put it in the title.
+      const item = page.getByText(/^Follow-up: Dispatch…(?: \(Ctrl\+Shift\+O\))?$/).filter({ visible: true }).first();
       await item.waitFor(); await shoot.now(`new-cmdk-row-${theme}`, page, theme);
       await item.click(); await dialog(page).waitFor();
     });
@@ -331,14 +332,14 @@ async function newShots({ shoot, call, out, home, billing }) {
       await openHome(page); await page.getByRole("button", { name: /^Dispatch \(Ctrl\+Shift\+O\)$/ }).click(); await dialog(page).waitFor();
       check(`${theme}: off, Home's + Dispatch still opens Dispatch`, true);
       await page.keyboard.press("Escape");
-    });
+    }, { noWide: true }); // Each click flips the switch: a wide re-drive would flip it back.
     await shoot(`new-row-on-${theme}`, DESKTOP, theme, async page => {
       await openSettingsAt(page, "new", DESKTOP);
       await rowSwitch(page).click();
       await page.waitForFunction(() => !!document.querySelector('[role="switch"][aria-label="Dispatch in the sidebar"][aria-checked="true"]'));
       await openHome(page); await openChat(page, billing.title, billing.prompt); await sideRow(page).first().waitFor();
       check(`${theme}: on again, one Dispatch row`, await sideRow(page).count() === 1);
-    });
+    }, { noWide: true });
   }
   await fs.writeFile(join(out, "new.json"), JSON.stringify({ checks }, null, 2));
 }

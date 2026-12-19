@@ -1,5 +1,5 @@
 // --only pr-now: moved from scripts/screenshots.mjs (one file per scene, AGENTS.md "Screenshots and the gallery").
-import { homeRow } from "../ui-home.mjs";
+import { homeRow, prRowName } from "../ui-home.mjs";
 
 /** The screenshot script's helpers and run state (scripts/screenshots.mjs `kit`), set before the scene runs. */
 let kit;
@@ -30,7 +30,7 @@ async function prNowShots({ shoot, call, seeded }) {
           await page.getByRole("button", { name: "Follow-up", exact: true }).last().click();
           await page.setViewportSize(viewport);
           await visible(page, line).waitFor({ timeout: 60_000 });
-          const row = page.getByRole("button", { name: new RegExp(`^Pull request ${8801 + i}: `) }).filter({ visible: true }).first();
+          const row = page.getByRole("button", { name: prRowName(8801 + i) }).filter({ visible: true }).first();
           const words = await row.innerText();
           if (!words.includes(line.split(" · ")[0]) || !words.includes(line.split(" · ")[1])) throw new Error("PR row and agent line disagree");
           if (await page.evaluate(() => document.documentElement.scrollWidth > innerWidth)) throw new Error("PR line overflows");

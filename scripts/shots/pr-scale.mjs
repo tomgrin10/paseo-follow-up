@@ -1,5 +1,5 @@
 // --only pr-scale: moved from scripts/screenshots.mjs (one file per scene, AGENTS.md "Screenshots and the gallery").
-import { openHomeRow } from "../ui-home.mjs";
+import { openHomeRow, prRowName } from "../ui-home.mjs";
 
 /** The screenshot script's helpers and run state (scripts/screenshots.mjs `kit`), set before the scene runs. */
 let kit;
@@ -21,10 +21,15 @@ async function prScaleShots({ shoot }) {
     if (bad) throw new Error(`pr-scale: the page shows "${bad[0]}"`);
     if (vp?.width === PHONE.width && await page.evaluate(() => document.documentElement.scrollWidth) > PHONE.width) throw new Error("pr-scale: the phone page scrolls sideways");
   };
-  const row = (page, n) => page.getByRole("button", { name: new RegExp(`^Pull request ${n}: `) }).filter({ visible: true }).first();
-  const panel = async page => {
+  const row = (page, n) => page.getByRole("button", { name: prRowName(n) }).filter({ visible: true }).first();
+  // `beside`: the side panel next to the chat. The header button opens Follow-up as a tab by default (7c240a4a5),
+  // which hides the chat, so a shot that needs both opens the panel from ⌘K.
+  const panel = async (page, { beside = false } = {}) => {
     await page.setViewportSize(TALL); await openChat(page, spec.title, spec.prompt);
-    await page.getByRole("button", { name: "Follow-up", exact: true }).last().click();
+    if (beside) {
+      await page.keyboard.press("Control+k"); await page.keyboard.type("Follow-up: open in the side panel");
+      await page.getByText("Follow-up: open in the side panel").first().waitFor(); await page.keyboard.press("Enter");
+    } else await page.getByRole("button", { name: "Follow-up", exact: true }).last().click();
     await fold(page).waitFor({ timeout: 60_000 });
   };
   // The top PR (#1120) sits in the first "+4 in review" fold (a-long-stack-shows-its-problems): shots that need a row
@@ -38,7 +43,7 @@ async function prScaleShots({ shoot }) {
     await shoot(`ps-panel-end-${theme}`, TALL, theme, async page => {
       await panel(page);
       const r = row(page, PR_SCALE.bottom); await r.evaluate(el => el.scrollIntoView({ block: "center" }));
-      const web = page.getByRole("button", { name: /^Pull request 1221: / }).filter({ visible: true }).first();
+      const web = page.getByRole("button", { name: prRowName(1221) }).filter({ visible: true }).first();
       if (await web.isVisible().catch(() => false)) await web.evaluate(el => el.scrollIntoView({ block: "end" }));
       await healthy(page);
     });
@@ -82,7 +87,7 @@ async function prScaleShots({ shoot }) {
     // you, never "No ask stated". Desktop with the panel open, and the phone's chat.
     const card = page => page.getByText(/^(Needs you: |Waiting on your answer to |It didn.t say what it needs)/).filter({ visible: true }).last();
     const noBareCard = async page => { if (await page.getByText(/^It didn.t say what it needs/).filter({ visible: true }).count()) throw new Error("pr-scale: the chat card says it stated nothing beside Needs you"); };
-    await shoot(`ps-chat-${theme}`, TALL, theme, async page => { await panel(page); await card(page).waitFor({ timeout: 60_000 }); await card(page).evaluate(el => el.scrollIntoView({ block: "center" })); await noBareCard(page); await healthy(page); });
+    await shoot(`ps-chat-${theme}`, TALL, theme, async page => { await panel(page, { beside: true }); await card(page).waitFor({ timeout: 60_000 }); await card(page).evaluate(el => el.scrollIntoView({ block: "center" })); await noBareCard(page); await healthy(page); });
     await shoot(`ps-chat-phone-${theme}`, PHONE, theme, async page => {
       await page.setViewportSize(TALL); await openChat(page, spec.title, spec.prompt); await page.setViewportSize(PHONE);
       await card(page).waitFor({ timeout: 60_000 }); await card(page).evaluate(el => el.scrollIntoView({ block: "center" })); await noBareCard(page); await healthy(page, PHONE);

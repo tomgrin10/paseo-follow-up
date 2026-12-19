@@ -1,6 +1,6 @@
 // --only view-r: moved from scripts/screenshots.mjs (one file per scene, AGENTS.md "Screenshots and the gallery").
 import * as fs from "node:fs/promises";
-import { homeRow } from "../ui-home.mjs";
+import { homeRow, SHOW_MORE } from "../ui-home.mjs";
 import { join } from "node:path";
 import { openHomeRow } from "../ui-home.mjs";
 import { tmpdir } from "node:os";
@@ -64,7 +64,7 @@ async function overviewShots({ shoot: shootAny, call, seeded }) {
   const openWs = async page => {
     const name = page.getByText(spec.title, { exact: true }).filter({ visible: true }).first();
     if (!await name.waitFor({ timeout: 5000 }).then(() => true, () => false))
-      for (const more of await page.getByText("Show more", { exact: true }).filter({ visible: true }).all()) { await more.click().catch(() => {}); if (await name.isVisible().catch(() => false)) break; }
+      for (const more of await page.getByText(SHOW_MORE).filter({ visible: true }).all()) { await more.click().catch(() => {}); if (await name.isVisible().catch(() => false)) break; }
     await name.click({ timeout: 30_000 }); await page.waitForTimeout(1500);
   };
   const openTab = async page => {
@@ -242,7 +242,7 @@ async function overviewHeldShots({ shoot: shootAny, call, seeded }) {
   const openWs = async page => {
     const name = page.getByText(spec.title, { exact: true }).filter({ visible: true }).first();
     if (!await name.waitFor({ timeout: 5000 }).then(() => true, () => false))
-      for (const more of await page.getByText("Show more", { exact: true }).filter({ visible: true }).all()) { await more.click().catch(() => {}); if (await name.isVisible().catch(() => false)) break; }
+      for (const more of await page.getByText(SHOW_MORE).filter({ visible: true }).all()) { await more.click().catch(() => {}); if (await name.isVisible().catch(() => false)) break; }
     await name.click({ timeout: 30_000 }); await page.waitForTimeout(1500);
   };
   const openTab = async page => {

@@ -1,7 +1,7 @@
 // --only who-merges: moved from scripts/screenshots.mjs (one file per scene, AGENTS.md "Screenshots and the gallery").
 import * as fs from "node:fs/promises";
 import { join } from "node:path";
-import { openHomeRow } from "../ui-home.mjs";
+import { openHomeRow, prRowName } from "../ui-home.mjs";
 
 /** The screenshot script's helpers and run state (scripts/screenshots.mjs `kit`), set before the scene runs. */
 let kit;
@@ -41,7 +41,7 @@ async function whoMergesShots({ shoot }) {
     });
     await shoot(`wm-outside-sheet-${size}-${theme}`, vp, theme, async page => {
       await open(page, vp, outside.title);
-      await visible(page.getByRole("button", { name: /^Pull request 290: / })).click();
+      await visible(page.getByRole("button", { name: prRowName(290) })).click();
       await visible(page.getByText("Waits on acme/plugin-registry's maintainers. Your GitHub access there can't merge it.")).waitFor({ timeout: 60000 });
       const merges = await page.getByRole("button", { name: /Merge.*#?290/ }).filter({ visible: true }).count();
       results.push({ shot: `wm-outside-sheet-${size}-${theme}`, mergeButtons: merges, overflow: await overflow(page) });
