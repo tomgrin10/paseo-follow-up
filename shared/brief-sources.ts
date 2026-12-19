@@ -82,6 +82,8 @@ type Matcher = {
   props?: string[];
   /** At least one of these inputs. */
   anyProps?: string[];
+  /** Every input of at least one of these sets (one recipe role, several schemas for it). */
+  propSets?: string[][];
   /** The tool's description. */
   description?: RegExp;
   /** Among several that fit, the one whose name says it reaches further (private channels and DMs too). */
@@ -118,7 +120,9 @@ export const RECIPES: readonly Recipe[] = [
   {
     id: "chat", label: "Chat", adds: "DMs and mentions in the chat window", cost: "2 lookups", defaultOn: true,
     roles: {
-      messages: { name: /search/, not: /user|people|channel|file|emoji/, props: ["filters"], anyProps: ["keywords", "query", "natural_language_query"], prefer: /private|dm|all/ },
+      // Two search shapes (chatSearchArgs builds either): a `filters` string beside keywords, or Slack's own server's
+      // `query` with its modifiers inside and `channel_types` for where to look.
+      messages: { name: /search/, not: /user|people|channel|file|emoji/, propSets: [["filters"], ["query", "channel_types"]], anyProps: ["keywords", "query", "natural_language_query"], prefer: /private|dm|all/ },
       channels: { name: /search_?channels|channels_?search/ },
       people: { name: /search_?users|users_?search|search_?people/ },
       thread: { name: /read_?thread/ },
@@ -152,7 +156,8 @@ export const RECIPES: readonly Recipe[] = [
 export const recipe = (id: RecipeId): Recipe => RECIPES.find(r => r.id === id)!;
 
 const fits = (t: ReadTool, m: Matcher) => m.name.test(t.name) && !(m.not?.test(t.name)) && (m.props ?? []).every(p => t.props.includes(p))
-  && (!m.anyProps || m.anyProps.some(p => t.props.includes(p))) && (!m.description || m.description.test(t.description));
+  && (!m.anyProps || m.anyProps.some(p => t.props.includes(p))) && (!m.propSets || m.propSets.some(set => set.every(p => t.props.includes(p))))
+  && (!m.description || m.description.test(t.description));
 
 /** The recipe a server's read tools match, and the tool for each role it has. Null: no recipe fits. */
 export function matchRecipe(tools: readonly ReadTool[]): { recipe: RecipeId; roles: Record<string, string> } | null {
@@ -188,6 +193,58 @@ export function toolFor(matched: readonly Matched[], id: RecipeId, role: string,
 export function selfIdFrom(tools: readonly ReadTool[]): string | null {
   for (const t of tools) { const m = /user_id is ([A-Z][A-Z0-9]{6,})/.exec(t.description); if (m) return m[1]; }
   return null;
+}
+
+/**
+ * What a chat message search looks for: DMs only, one conversation (`in`: `<@U...>` or `<#C...>`), a mention of the
+ * developer (`mention`: their chat user id), and a day range (`after`/`before`: YYYY-MM-DD, the chat's own day bounds).
+ */
+export type ChatQuery = { dm?: boolean; in?: string; mention?: string | null; after?: string; before?: string };
+
+/**
+ * One chat search in the shape the matched tool's schema takes (its input names, `props`): a `filters` string beside
+ * `keywords`, or a single `query` with the modifiers inside and `channel_types` for DMs (Slack's own server, whose
+ * search has no `filters`). Every caller builds its search here, so a new shape is one more branch, never a second
+ * builder in a reader. The result is shaped to the schema again by the read (shapeArgs).
+ */
+export function chatSearchArgs(props: readonly string[], s: ChatQuery): Record<string, unknown> {
+  const mods = [s.in ? `in:${s.in}` : "", s.after ? `after:${s.after}` : "", s.before ? `before:${s.before}` : ""].filter(Boolean);
+  if (!props.includes("filters") && props.includes("query")) {
+    return { query: [s.mention ? `<@${s.mention}>` : "", ...mods].filter(Boolean).join(" "), ...(s.dm ? { channel_types: "im,mpim" } : {}) };
+  }
+  return { ...(s.mention ? { keywords: [`<@${s.mention}>`] } : {}), query: "", natural_language_query: "", filters: [s.dm ? "is:dm" : "", ...mods].filter(Boolean).join(" ") };
+}
+
+/** One chat message as a JSON reply carries it, in any of the shapes the chat tools answer with. */
+export type ChatJsonMessage = { ts: string; user: string | null; name: string | null; channel: string | null; text: string; permalink: string | null; replies: number };
+
+/**
+ * The messages of a chat tool's JSON reply, or null when the reply isn't JSON with a message list: `messages` or
+ * `results.messages`, each message with `ts` / `message_ts`, `user` / `author_user_id`, a name (`author_name`,
+ * `real_name`, `user_name`, `username`, `name`), `channel_name`, `text` / `content` and `permalink`. One reader for
+ * every JSON shape, so the ranker's and Compass's parsers can't disagree on one.
+ */
+export function chatJsonMessages(reply: string): ChatJsonMessage[] | null {
+  let j: unknown;
+  try { j = JSON.parse(reply); } catch { return null; }
+  if (!j || typeof j !== "object") return null;
+  const o = j as Record<string, unknown>;
+  const results = o.results && typeof o.results === "object" ? o.results as Record<string, unknown> : null;
+  const list = Array.isArray(o.messages) ? o.messages : Array.isArray(results?.messages) ? results!.messages as unknown[] : null;
+  if (!list) return null;
+  const str = (v: unknown) => typeof v === "string" && v.trim() ? v.trim() : null;
+  const out: ChatJsonMessage[] = [];
+  for (const raw of list) {
+    if (!raw || typeof raw !== "object") continue;
+    const m = raw as Record<string, unknown>;
+    const ts = str(m.ts) ?? str(m.message_ts);
+    const text = str(m.text) ?? str(m.content);
+    if (!ts || !/^\d{9,11}(\.\d+)?$/.test(ts) || !text) continue;
+    const link = str(m.permalink);
+    out.push({ ts, user: str(m.user) ?? str(m.author_user_id), name: str(m.author_name) ?? str(m.real_name) ?? str(m.user_name) ?? str(m.username) ?? str(m.name),
+      channel: str(m.channel_name), text, permalink: link && /^https:\/\//.test(link) ? link : null, replies: typeof m.reply_count === "number" ? m.reply_count : 0 });
+  }
+  return out;
 }
 
 /** Only the inputs a tool takes (names only; a read's arguments are shaped to the whole schema by shapeArgs, shared/tool-args.ts). */

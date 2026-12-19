@@ -7,7 +7,7 @@ import { mkdir } from "node:fs/promises";
 import { atomic } from "./overseer";
 import { claudeArgs, claudeRunner, type AiJobs, type RunInput } from "./ai-jobs";
 import { NoSourceError, sourceDirectory, type SourceDirectory } from "./source-tools";
-import { parseEvents, parseMail, rangeArgs } from "../shared/brief-sources";
+import { chatJsonMessages, chatSearchArgs, parseEvents, parseMail, rangeArgs, type ChatQuery } from "../shared/brief-sources";
 import {
   damped, emptyReasons, fillReasons, rankChatSince, RANK_READS, workspaceInputs, healthLine, inRankWindow, RANK_STRICT, REASON_SYSTEM, reasonInputs, reasonReplySchema, stableInputs, rankPrompt, rankReplySchema, RANK_SYSTEM, rankWorkstream, toPriorities,
   type NotStarted, type RankAsked, type RankEvent, type RankInputs, type RankIssue, type RankMessage, type RankPlanning, type RankReview, type RankSource, type SourceHealth,
@@ -68,11 +68,23 @@ export function rankIssue(i: QueueIssue & { change: string | null }): RankIssue 
 }
 
 /**
- * `slack_search_public_and_private` in concise form: "1. DM with Tom, Dana Levi - Dana Levi: text... 2026-11-09 18:12:18 IST".
- * The developer's own messages and bots are dropped.
+ * A chat search's reply: the concise form ("1. DM with Dana, Lee Park - Lee Park: text... 2026-11-09 18:12:18 IST"), or
+ * a JSON message list (chatJsonMessages: Slack's own server and the search API's `results.messages`). The developer's own
+ * messages and bots are dropped.
  */
 export function parseSlackSearch(text: string, self: string | null): RankMessage[] {
   const out: RankMessage[] = [];
+  const bot = (who: string | null) => /^(GitHub|Linear|Graphite|Jira|Sentry|Datadog|Slackbot)\b/i.test(who ?? "");
+  const json = chatJsonMessages(text);
+  if (json) {
+    for (const m of json) {
+      const who = m.name ?? m.user;
+      if ((self && (m.user === self || who?.toLowerCase() === self.toLowerCase())) || bot(who)) continue;
+      const at = new Date(Number(m.ts) * 1000).toISOString().replace("T", " ").slice(0, 19) + " UTC";
+      out.push({ where: m.channel ?? "Slack", who, text: m.text.replace(/\s+/g, " ").trim(), at, ...(m.permalink ? { url: m.permalink } : {}) });
+    }
+    return out;
+  }
   const body = (() => { try { const j = JSON.parse(text) as { results?: string }; return typeof j.results === "string" ? j.results : text; } catch { return text; } })();
   for (const m of body.matchAll(/(?:^|\n)\s*\d+\.\s+([\s\S]*?)(?=\n\s*\d+\.\s|\n*$)/g)) {
     const item = m[1].replace(/\\n/g, " ").replace(/\s+/g, " ").trim();
@@ -82,7 +94,7 @@ export function parseSlackSearch(text: string, self: string | null): RankMessage
     const rest = (at ? item.slice(0, at.index) : item).replace(link?.[0] ?? "\u0000", " ").trim();
     const head = /^(.*?),\s*([^:]{1,80}?)\s*-\s*([^:]{1,80}?):\s*([\s\S]*)$/.exec(rest);
     const where = head ? head[1] : "Slack"; const who = head ? head[3].trim() : null; const msg = (head ? head[4] : rest).replace(/\u2026$/, "").trim();
-    if (!msg || (who && self && who.toLowerCase() === self.toLowerCase()) || /^(GitHub|Linear|Graphite|Jira|Sentry|Datadog|Slackbot)\b/i.test(who ?? "")) continue;
+    if (!msg || (who && self && who.toLowerCase() === self.toLowerCase()) || bot(who)) continue;
     out.push({ where, who, text: msg, at: at ? at[1] : null, ...(link ? { url: link[1] } : {}) });
   }
   return out;
@@ -146,11 +158,12 @@ export function liveRankSources(jobs: AiJobs, opts: { /** The source directory (
       const allowed = await gate("chat", "Chat");
       const after = new Date(since).toISOString().slice(0, 10);
       const base = { limit: RANK_READS.chatPerSearch, response_format: "concise", sort: "timestamp", include_context: false, natural_language_query: "" };
-      const search = async (args: Record<string, unknown>) => parseSlackSearch(await tools.call("chat", "messages", { ...base, ...args }, { reason, timeoutMs: 60_000, allowed }), opts.slackSelf ?? null);
-      const dms = await search({ filters: `is:dm after:${after}` });
+      // The search in whichever shape the chat tool takes (a filters string, or Slack's own query with channel types).
+      const search = async (q: ChatQuery) => parseSlackSearch(await tools.call("chat", "messages", props => ({ ...base, ...chatSearchArgs(props, q) }), { reason, timeoutMs: 60_000, allowed }), opts.slackSelf ?? null);
+      const dms = await search({ dm: true, after });
       // The developer's own chat id, from the chat tool's description.
       const user = opts.slackUser !== undefined ? opts.slackUser : await tools.selfId(allowed).catch(() => null);
-      const mentions = user ? await search({ keywords: [`<@${user}>`], filters: `after:${after}` }) : [];
+      const mentions = user ? await search({ mention: user, after }) : [];
       const seen = new Set<string>();
       return [...mentions, ...dms].filter(m => { const k = `${m.who}|${m.text}`; if (seen.has(k)) return false; seen.add(k); return true; });
     },

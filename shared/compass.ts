@@ -5,6 +5,7 @@ import { guardedProvider } from "./agent-settings";
 import { GUARDED_PHRASE } from "./provider-support";
 import { GITHUB_REF_IN_TEXT, GITHUB_REPO } from "./forge";
 import { lazySchema } from "./lazy-schema";
+import { chatJsonMessages } from "./brief-sources";
 
 /**
  * Compass (docs/compass.md): Follow-up takes the developer's priorities from where the developer takes them. A
@@ -708,7 +709,8 @@ export function parseConversation(reply: string): { id: string; by: { id: string
   let body = reply;
   try {
     const j = JSON.parse(reply) as Record<string, unknown>;
-    if (Array.isArray(j.messages)) return jsonMessages(j.messages);
+    const json = chatJsonMessages(reply);
+    if (json) return json.flatMap(m => m.user ? [{ id: m.ts, by: { id: m.user, name: (m.name ?? m.user).slice(0, 80) }, at: new Date(Number(m.ts) * 1000).toISOString(), text: m.text.slice(0, 4_000), link: m.permalink, replies: m.replies }] : []);
     if (typeof j.messages === "string") body = j.messages;
     else if (typeof j.results === "string") body = j.results;
   } catch { /* text form */ }
@@ -729,20 +731,6 @@ export function parseConversation(reply: string): { id: string; by: { id: string
   }
   return out;
 }
-function jsonMessages(list: unknown[]): ReturnType<typeof parseConversation> {
-  const out: ReturnType<typeof parseConversation> = [];
-  for (const raw of list) {
-    const m = raw as Record<string, unknown>;
-    const ts = typeof m.ts === "string" ? m.ts : null;
-    const user = typeof m.user === "string" ? m.user : null;
-    const text = typeof m.text === "string" ? m.text.trim() : "";
-    if (!ts || !user || !text || !/^\d{9,11}(\.\d+)?$/.test(ts)) continue;
-    const name = [m.real_name, m.user_name, m.username, m.name].find(v => typeof v === "string") as string | undefined;
-    out.push({ id: ts, by: { id: user, name: (name ?? user).slice(0, 80) }, at: new Date(Number(ts) * 1000).toISOString(), text: text.slice(0, 4_000), link: typeof m.permalink === "string" && /^https:\/\//.test(m.permalink) ? m.permalink : null, replies: typeof m.reply_count === "number" ? m.reply_count : 0 });
-  }
-  return out;
-}
-
 /** Whose words a source reads: their messages; with `person`/`people`, the developer's replies come along only as context. */
 export function whoFilter(who: Who, self: string | null): (by: { id: string }) => "source" | "context" | null {
   if (who.kind === "me") return by => self && by.id === self ? "source" : null;

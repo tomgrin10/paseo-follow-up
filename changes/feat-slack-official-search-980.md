@@ -1,0 +1,1 @@
+- Slack's own MCP server now works as your chat source: the brief reads your DMs and mentions through it, and Sources and Compass read conversations through it.

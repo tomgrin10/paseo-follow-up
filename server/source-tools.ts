@@ -228,14 +228,16 @@ export class SourceDirectory {
    * One read: the recipe's tool for `role`, with only the arguments its schema takes, through `tool-read`. Throws
    * NoSourceError when no (allowed) server has it.
    */
-  async call(id: RecipeId, role: string, args: Record<string, unknown>, opts: { reason: string; timeoutMs: number; allowed?: (server: string) => boolean; fit?: boolean; fresh?: boolean; trigger?: UsageTrigger }): Promise<string> {
+  async call(id: RecipeId, role: string, args: Record<string, unknown> | ((props: readonly string[]) => Record<string, unknown>), opts: { reason: string; timeoutMs: number; allowed?: (server: string) => boolean; fit?: boolean; fresh?: boolean; trigger?: UsageTrigger }): Promise<string> {
     // Every recipe read is shaped to the tool's own schema and checked before it runs (invariant 441). A tool discovery
     // didn't list (none in practice) keeps the old rule: nothing unless the caller names its inputs.
     const resolve: Resolve = async () => {
       const tool = await this.tool(id, role, opts.allowed);
       if (!tool) return null;
       const schema = await this.schema(tool);
-      return { tool, json: schema ? shapeArgs(schema, args, { fit: opts.fit }) : opts.fit === false ? args : fitArgs([], args) };
+      // Arguments built from the tool's own inputs (a chat search's two shapes, chatSearchArgs), then shaped to its schema.
+      const built = typeof args === "function" ? args(schema?.props ?? []) : args;
+      return { tool, json: schema ? shapeArgs(schema, built, { fit: opts.fit }) : opts.fit === false ? built : fitArgs([], built) };
     };
     const first = await resolve();
     if (!first) throw new NoSourceError(id, role);

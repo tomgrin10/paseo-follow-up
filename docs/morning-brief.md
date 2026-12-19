@@ -425,7 +425,7 @@ shape and input schema.
 | Recipe | Required tools | Adds | Default |
 | --- | --- | --- | --- |
 | Linear | `list_issues`, `get_issue` (plus `get_user`, `list_teams`) | the queue (the sweep), Dispatch, the Summary, Linked | on |
-| Chat | a message search taking `filters` and a query (the one that also reaches private channels and DMs, when there are several), a channel search (plus people search, read thread) | DMs and mentions over the chat window; Compass's conversation reader | on |
+| Chat | a message search taking `filters` and a query, or Slack's own server's `query` with `channel_types` and no `filters` (the one that also reaches private channels and DMs, when there are several; every search is built for the shape the tool takes, `chatSearchArgs`, and a JSON reply is read by one reader, `chatJsonMessages`), a channel search (plus people search, read thread) | DMs and mentions over the chat window; Compass's conversation reader | on |
 | Calendar | an events list taking a time range | today's meetings (or today and tomorrow); a Compass calendar place's next two weeks | on |
 | Mail | a mail or message search taking a query, described as e-mail or inbox | unread mail to you | off |
 | Docs | a read (`fetch`, `get`, `read` or `retrieve`, optionally `_page`/`_doc`) taking an id or a link, and a search taking a query, both described as about pages or docs | nothing for the brief itself: Compass reads the pages its sources name ([compass.md](compass.md)) | on |

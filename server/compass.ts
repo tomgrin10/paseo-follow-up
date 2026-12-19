@@ -9,7 +9,7 @@ import type { AiJobs } from "./ai-jobs";
 import type { MorningBriefStore } from "./morning-brief";
 import { artifactLinks, parseChatRefs } from "../shared/morning-brief";
 import { isWorkday, priorityName, zoned, type Clock, type QueueIssue } from "../shared/linear-queue";
-import { parseEvents, rangeArgs } from "../shared/brief-sources";
+import { chatSearchArgs, parseEvents, rangeArgs } from "../shared/brief-sources";
 import { compassSince, digestLines, suggestions, type CompassSince, type Suggestion } from "../shared/nobody";
 import {
   COMPASS, EXTRACT_SYSTEM, ROLE_INFO, applyCompassChange, batchItems, compassFileSchema, emptyCompassFile, extractPrompt, extractReplySchema, guardedProvider,
@@ -556,10 +556,10 @@ export class Compass {
       return { messages: out, slow: false, partial };
     }
     const out: ReturnType<typeof parseConversation> = [];
-    const where = place.sub === "dm" ? `in:<@${place.id}>` : `in:<#${place.id}>`;
+    const where = place.sub === "dm" ? `<@${place.id}>` : `<#${place.id}>`;
     for (let day = Math.floor(since / 86_400_000) * 86_400_000; day <= this.now(); day += 86_400_000) {
       const after = new Date(day - 86_400_000).toISOString().slice(0, 10); const before = new Date(day + 86_400_000).toISOString().slice(0, 10);
-      const reply = await this.d.tools.call("chat", "messages", { keywords: [], query: "", natural_language_query: "", filters: `${where} after:${after} before:${before}`, sort: "timestamp", sort_dir: "asc", limit: 50, include_context: false, response_format: "detailed" }, opts);
+      const reply = await this.d.tools.call("chat", "messages", props => ({ ...chatSearchArgs(props, { in: where, after, before }), sort: "timestamp", sort_dir: "asc", limit: 50, include_context: false, response_format: "detailed" }), opts);
       out.push(...parseConversation(reply));
     }
     return { messages: out, slow: true, partial: false };
