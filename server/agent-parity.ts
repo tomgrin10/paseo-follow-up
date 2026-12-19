@@ -256,7 +256,7 @@ export const RPC_TOOLS: readonly RpcTool[] = [
   // The Telegram channel (docs/channels.md): the bot from an attached secret's file, pairing, disconnect. Never the token.
   { name: "telegram_status", rpc: "follow.telegram-status", kind: "read", input: none },
   { name: "telegram_act", rpc: "follow.telegram-act", kind: "planned", before: { rpc: "follow.telegram-status" },
-    input: z.strictObject({ action: z.enum(["connect", "pair", "unpair", "disconnect", "redaction", "reactions"]).optional(), secret_file: z.string().trim().min(1).max(4096).optional(), who: z.string().trim().min(1).max(80).optional(), enable_redaction: z.boolean().optional(), enable_reactions: z.boolean().optional(), rules: z.array(redactionRuleSchema).max(REDACTION_RULES_MAX).optional(), ...confirm }) },
+    input: z.strictObject({ action: z.enum(["connect", "pair", "unpair", "disconnect", "redaction", "reactions", "questions"]).optional(), secret_file: z.string().trim().min(1).max(4096).optional(), who: z.string().trim().min(1).max(80).optional(), enable_redaction: z.boolean().optional(), enable_reactions: z.boolean().optional(), enable_questions: z.boolean().optional(), rules: z.array(redactionRuleSchema).max(REDACTION_RULES_MAX).optional(), ...confirm }) },
   // An agent's message to the developer (audited like every write; once per key, so a retry never sends twice).
   { name: "telegram_send", rpc: "follow.telegram-send", kind: "write", input: z.strictObject({ text: z.string().trim().min(1).max(4096), key: z.string().trim().min(1).max(120), to: z.string().trim().min(1).max(80).optional() }) },
   // Works well with: setup's last step and Settings -> General (shared/works-well.ts)

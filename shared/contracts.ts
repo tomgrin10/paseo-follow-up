@@ -547,8 +547,8 @@ export const sendToPaseoRpc = defineRpc({ name: "follow.send-to-paseo", input: l
 /** Install: Paseo installs the plugin from npm; turn-on: an installed plugin that is turned off in Paseo. */
 /** The Telegram channel (docs/channels.md#settings-and-tools): connect a bot from an attached secret, pair, disconnect. */
 export const telegramStatusRpc = defineRpc({ name: "follow.telegram-status", input: lazySchema(() => z.object({})), output: telegramStatusSchema });
-/** connect (`secret_file`: the file Attach Secrets wrote), pair (a one-time code), unpair (`who`, or everyone), disconnect, redaction (`enable_redaction`, `rules`). */
-export const telegramActRpc = defineRpc({ name: "follow.telegram-act", input: lazySchema(() => z.strictObject({ action: z.enum(["connect", "pair", "unpair", "disconnect", "redaction", "reactions"]), secret_file: z.string().trim().min(1).max(4096).optional(), who: z.string().trim().min(1).max(80).optional(), enable_redaction: z.boolean().optional(), enable_reactions: z.boolean().optional(), rules: z.array(redactionRuleSchema).max(REDACTION_RULES_MAX).optional() })), output: telegramStatusSchema });
+/** connect (`secret_file`: the file Attach Secrets wrote), pair (a one-time code), unpair (`who`, or everyone), disconnect, redaction (`enable_redaction`, `rules`), reactions, questions (`enable_questions`). */
+export const telegramActRpc = defineRpc({ name: "follow.telegram-act", input: lazySchema(() => z.strictObject({ action: z.enum(["connect", "pair", "unpair", "disconnect", "redaction", "reactions", "questions"]), secret_file: z.string().trim().min(1).max(4096).optional(), who: z.string().trim().min(1).max(80).optional(), enable_redaction: z.boolean().optional(), enable_reactions: z.boolean().optional(), enable_questions: z.boolean().optional(), rules: z.array(redactionRuleSchema).max(REDACTION_RULES_MAX).optional() })), output: telegramStatusSchema });
 /**
  * An agent's message to the developer on Telegram (telegram_send, docs/channels.md#outbound): HTML, once per `key`,
  * to `to` (a paired person's name) or whoever wrote last. A reply to it comes back to the sender.

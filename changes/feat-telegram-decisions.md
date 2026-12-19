@@ -1,0 +1,2 @@
+- A decision an agent asks while handling your Telegram question arrives on Telegram with a button per option; tap one or reply with its letter.
+- Answered or closed in Paseo, the Telegram message says so. Optional: send every open question to Telegram while you're on it (off by default).

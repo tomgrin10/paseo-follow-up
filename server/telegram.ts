@@ -68,8 +68,11 @@ type Pairing = {
 const EMPTY: Pairing = { version: 1, bot: null, paired: [], code: null, used: null, consumed: [], dropped: { count: 0, lastAt: null } };
 /** What a code-shaped message from someone not paired came to. */
 type CodeOutcome = { kind: "paired" } | { kind: "wrong"; left: number } | { kind: "used-up"; now?: true } | { kind: "expired" } | { kind: "unexpected" };
-/** The Telegram settings file: redaction, and whether messages get reactions (eyes thumbs-up). */
-type TelegramSettings = { redaction: Redaction; reactions: boolean };
+/**
+ * The Telegram settings file: redaction, whether messages get reactions (eyes thumbs-up), and whether every open
+ * question goes to Telegram while the developer is on it (`questions`, off by default; telegram-decisions).
+ */
+type TelegramSettings = { redaction: Redaction; reactions: boolean; questions: boolean };
 
 /** What the channel tells Settings and agents. Never the token. */
 export type TelegramStatus = {
@@ -81,6 +84,7 @@ export type TelegramStatus = {
   transport: TransportStatus;
   redaction: Redaction;
   reactions: boolean;
+  questions: boolean;
   privacy: string;
 };
 
@@ -165,7 +169,7 @@ export class TelegramChannel {
         say: botText.pairSteps(p.bot!.username, code),
       } : null,
       dropped: p.dropped.count, transport: this.poller.status(),
-      redaction: await this.redaction(), reactions: await this.reactions(), privacy: englishText().settings.telegram.cloud,
+      redaction: await this.redaction(), reactions: await this.reactions(), questions: await this.questions(), privacy: englishText().settings.telegram.cloud,
     };
   }
 
@@ -173,13 +177,15 @@ export class TelegramChannel {
   async redaction(): Promise<Redaction> { return (await this.settings()).redaction; }
   /** Whether messages get reactions (eyes when saved, writing-hand while a voice note is transcribed, thumbs-up once delivered). On by default. */
   async reactions(): Promise<boolean> { return (await this.settings()).reactions; }
+  /** Whether any open question goes to Telegram while the developer is on it. Off by default. */
+  async questions(): Promise<boolean> { return (await this.settings()).questions; }
   private async settings(): Promise<TelegramSettings> {
     if (this.settingsKept) return this.settingsKept;
-    let saved: { redaction?: unknown; reactions?: unknown } = {};
+    let saved: { redaction?: unknown; reactions?: unknown; questions?: unknown } = {};
     try { saved = JSON.parse(await readFile(join(this.o.directory, SETTINGS_FILE), "utf8")) ?? {}; } catch { /* none yet */ }
     const parsed = redactionSchema.safeParse(saved.redaction);
     // A change that landed while this read was out wins: a cold read never puts the old value back.
-    this.settingsKept ??= { redaction: parsed.success ? parsed.data as Redaction : REDACTION_OFF, reactions: saved.reactions !== false };
+    this.settingsKept ??= { redaction: parsed.success ? parsed.data as Redaction : REDACTION_OFF, reactions: saved.reactions !== false, questions: saved.questions === true };
     return this.settingsKept;
   }
   private settingsKept: TelegramSettings | null = null;
@@ -204,6 +210,12 @@ export class TelegramChannel {
   /** Turn message reactions on or off (telegram_act `reactions`). */
   async setReactions(on: boolean): Promise<TelegramStatus> {
     await this.changeSettings(now => ({ ...now, reactions: on }));
+    return this.status();
+  }
+
+  /** Send every open question to Telegram while the developer is on it, or only those about a question asked there (telegram_act `questions`). */
+  async setQuestions(on: boolean): Promise<TelegramStatus> {
+    await this.changeSettings(now => ({ ...now, questions: on }));
     return this.status();
   }
 

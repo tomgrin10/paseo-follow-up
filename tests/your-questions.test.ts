@@ -213,7 +213,7 @@ test("an unread answer is a quiet Updates row, never Needs you or Catch up's dec
   const b = workspace({ id: "w-b", title: "Usage export", mainAgentId: "m-b" });
   const q = (id: string, workspaceId: string, state: ContextRequest["state"], over: Partial<ContextRequest> = {}): ContextRequest => ({ id, workspaceId, agentId: null, cardKey: null, card: "", target: "agent",
     ask: `Question ${id}?`, askedOf: "m", state, answer: state === "answered" ? "Because." : null, error: null, askedAt: "2026-11-26T09:00:00.000Z", settledAt: state === "asking" ? null : "2026-11-26T09:30:00.000Z",
-    deliveredAt: null, by: "developer", via: "field", parentId: null, readAt: null, done: null, task: null, ...over });
+    deliveredAt: null, by: "developer", via: "field", parentId: null, readAt: null, done: null, task: null, origin: null, ...over });
   const questions = [q("ctx-1", "w-a", "answered"), q("ctx-2", "w-b", "asking"), q("ctx-3", "w-a", "answered", { readAt: "2026-11-26T09:40:00.000Z" })];
   const model = buildHome({ rows: [], tracked: [a, b], paseo: [], now, questions });
   assert.equal(model.groups.find(g => g.id === "needs"), undefined, "an answer asks nothing");
@@ -242,4 +242,6 @@ test("questionSource says where a question came from, for its history row", asyn
   assert.equal(questionSource({ via: "slash", card: "", by: "developer", parentId: null }), "with /ask");
   assert.equal(questionSource({ via: "field", card: "", by: "developer", parentId: "ctx-abc" }), "a reply");
   assert.equal(questionSource({ via: "field", card: "", by: "developer", parentId: null }), "");
+  assert.equal(questionSource({ via: "assistant", card: "", by: "developer", parentId: null, origin: { channel: "telegram" } }), "asked on Telegram");
+  assert.equal(questionSource({ via: "assistant", card: "", by: "developer", parentId: null, origin: null }), "through the Assistant");
 });

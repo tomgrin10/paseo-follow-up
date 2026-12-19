@@ -1,0 +1,2 @@
+- An agent's answer to something you asked the Assistant comes back to where you asked it: the message the agent gets says how to answer, and the answer lands on Telegram or in Your questions.
+- The Assistant answers status questions such as "are we ready for the release?" itself from what Follow-up already knows, and asks an agent only when its judgement is needed.

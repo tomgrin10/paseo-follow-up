@@ -8,9 +8,9 @@ import { channelReplyInstruction } from "./agent-text.mjs";
  * channel-neutral; one file per channel holds its transport (`server/telegram-api.ts`, `server/telegram-poller.ts`).
  */
 
-/** The channels Follow-up knows. One entry per transport; the rest of Follow-up reads only `ChannelId`. */
-export const CHANNELS = ["telegram"] as const;
-export type ChannelId = (typeof CHANNELS)[number];
+import { CHANNELS, CHANNEL_NAMES, type ChannelId } from "./channel-id";
+/** The channels Follow-up knows (shared/channel-id.ts). One entry per transport; the rest of Follow-up reads only `ChannelId`. */
+export { CHANNELS, CHANNEL_NAMES, type ChannelId };
 
 /**
  * A channel's transport, as its status line shows it. `off`: not configured (no token), nothing runs. `polling`: one
@@ -91,6 +91,7 @@ export const telegramStatusSchema = lazySchema(() => z.object({
   redaction: redactionSchema,
   /** Whether the bot reacts to messages (eyes saved, writing-hand transcribing, thumbs-up delivered). On by default. */
   reactions: z.boolean(),
+  questions: z.boolean(),
   /** What the chat is: Telegram bot chats are cloud chats, not end-to-end encrypted (Settings shows it as written). */
   privacy: z.string(),
 }));
@@ -101,7 +102,6 @@ export type ChannelTarget = { kind: "assistant" } | { kind: "agent"; agentId: st
 /** One collected message: typed, or a voice note's transcript. */
 export type ChannelItem = { kind: "text" | "voice"; text: string; at: number; seconds?: number };
 
-const CHANNEL_NAMES: Record<ChannelId, string> = { telegram: "Telegram" };
 const clock = (seconds: number) => `${Math.floor(seconds / 60)}:${String(Math.round(seconds % 60)).padStart(2, "0")}`;
 
 /**
@@ -114,6 +114,17 @@ export function channelInput({ channel, name, items }: { channel: ChannelId; nam
   const count = items.length === 1 ? (voices ? "a voice note" : "a message") : `${items.length} messages${voices ? `, ${voices === 1 ? "1 voice note" : `${voices} voice notes`}` : ""}`;
   const head = `${CHANNEL_NAMES[channel]}, from ${name || "the developer"} (${count}):`;
   return [head, ...items.map(i => i.kind === "voice" ? `[voice ${clock(i.seconds ?? 0)}] ${i.text}` : i.text), channelReplyInstruction].join("\n\n");
+}
+
+/**
+ * The channel a message came in on, from its text alone: `channelInput`'s header line, or null for anything else (the
+ * developer typing in Paseo, an agent, Follow-up). The Assistant's relay reads it from the prompt it is answering, so a
+ * request asked on Telegram records Telegram as its origin (shared/relay.ts) without the model having to say so.
+ */
+const HEAD = /^(\w+), from .* \((?:a message|a voice note|\d+ messages(?:, (?:1 voice note|\d+ voice notes))?)\):\n/;
+export function channelOf(text: string): ChannelId | null {
+  const m = HEAD.exec(text.trimStart());
+  return m ? CHANNELS.find(c => CHANNEL_NAMES[c] === m[1]) ?? null : null;
 }
 
 /** Exponential backoff with full jitter: `min * 2^(failures-1)`, capped at `max`, then a random part of it (at least `min`). */

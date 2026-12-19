@@ -18,7 +18,7 @@ export type TgFile = { file_id: string; file_unique_id: string; file_size?: numb
 export type TgCallbackQuery = { id: string; from: TgUser; message?: TgMessage; data?: string };
 export type TgUpdate = { update_id: number; message?: TgMessage; edited_message?: TgMessage; callback_query?: TgCallbackQuery };
 
-export type SendOptions = { parse_mode?: "HTML"; reply_to_message_id?: number; message_thread_id?: number; disable_notification?: boolean; link_preview_options?: { is_disabled?: boolean }; reply_markup?: unknown };
+export type SendOptions = { parse_mode?: "HTML"; reply_to_message_id?: number; reply_parameters?: { message_id: number; allow_sending_without_reply?: boolean }; message_thread_id?: number; disable_notification?: boolean; link_preview_options?: { is_disabled?: boolean }; reply_markup?: unknown };
 
 /** A refused or failed call. `status` 0 means no HTTP answer (network, timeout, abort). */
 export class TelegramError extends Error {
@@ -62,6 +62,8 @@ export type TelegramApi = {
   /** A reaction on a message (an ack); `null` clears it. */
   setMessageReaction(chatId: number, messageId: number, emoji: string | null, signal?: AbortSignal): Promise<true>;
   answerCallbackQuery(id: string, text?: string, signal?: AbortSignal): Promise<true>;
+  /** Rewrite a message the bot sent (a decision once it's answered); its buttons go unless `reply_markup` keeps some. */
+  editMessageText(chatId: number, messageId: number, text: string, options?: Pick<SendOptions, "parse_mode" | "reply_markup" | "link_preview_options">, signal?: AbortSignal): Promise<TgMessage | true>;
   /** A file's bytes as they arrive (`getFile`'s `file_path`), for a voice note decoded while it downloads. */
   download(filePath: string, signal?: AbortSignal): AsyncIterable<Uint8Array>;
 };
@@ -106,6 +108,7 @@ export function telegramApi({ token, base = TELEGRAM_API, fetch = globalThis.fet
     getFile: (fileId, signal) => call<TgFile>("getFile", { file_id: fileId }, signal),
     setMessageReaction: (chatId, messageId, emoji, signal) => call<true>("setMessageReaction", { chat_id: chatId, message_id: messageId, reaction: emoji ? [{ type: "emoji", emoji }] : [] }, signal),
     answerCallbackQuery: (id, text, signal) => call<true>("answerCallbackQuery", { callback_query_id: id, ...(text ? { text } : {}) }, signal),
+    editMessageText: (chatId, messageId, text, options = {}, signal) => call<TgMessage | true>("editMessageText", { chat_id: chatId, message_id: messageId, text, ...options }, signal),
     async *download(filePath, signal) {
       // The whole download may take as long as a slow phone link needs; only a stall of `timeoutMs` ends it.
       const controller = new AbortController();

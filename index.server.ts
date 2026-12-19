@@ -22,7 +22,7 @@ import { pluginCaller } from "./server/call-plugin/index";
 import { EngineLink, engineSocketPath, relayDictation } from "./server/dictation-engine";
 import { ALERT_TTL, parseAlertId } from "./shared/alerts";
 import { WriteHealth } from "./server/write-behind";
-import { actorBy, actorOf, type Actor } from "./shared/actor";
+import { actorBy, actorOf, DEVELOPER, type Actor } from "./shared/actor";
 import { TICK_MS } from "./shared/poll";
 import { PluginMove } from "./server/plugin-move";
 import { recordDrop } from "./server/client-drops";
@@ -32,7 +32,7 @@ import { searchRows } from "./shared/search";
 import { moveData, dataDirs, writeLegacyHeartbeat, type DataMove } from "./server/data-move";
 import { isRecovery, withRuntimePrelude, invokeSelf, PLUGIN_ID } from "./shared/legacy";
 import { displayPreferences, followUpRowMigration, rankerEnabled, trustBypassEnabled } from "./shared/display";
-import { DEFAULT_QUESTION_MODE, QUESTION_DEDUPE_MIGRATION, anyAnsweredInChat, dropUnsentAnswers, collapseDuplicateQuestions, questionPreferences, type QuestionMode } from "./shared/questions";
+import { DEFAULT_QUESTION_MODE, QUESTION_DEDUPE_MIGRATION, anyAnsweredInChat, dropUnsentAnswers, collapseDuplicateQuestions, questionPreferences, type Question, type QuestionMode } from "./shared/questions";
 import { askQuestion, coverNote, needsYouQuestions, recordAnswer, settleTaskAsks, syncTaskQuestions, turnQuestionsRecord, withdrawQuestion } from "./server/questions";
 import { dismissItem, dismissedNeeds, undoDismissItem } from "./server/dismiss";
 import { developerSetSpec } from "./server/spec";
@@ -429,7 +429,10 @@ export default function contribute(server: PluginServerContext) {
   const browser = new BrowserBridge();
   const reviewerStore = new ReviewerConfigStore(directory);
   const contextRequests = new ContextRequests(directory);
-  contextRequests.onChange = () => feeds.home();
+  /** Set once Telegram is wired below: a question asked there gets its answer back there (docs/channels.md#answers-come-back). */
+  let relayChanged: (() => Promise<void>) | null = null;
+  let relayDecided: ((agentId: string, workspaceId: string | null, questions: readonly Question[]) => Promise<void>) | null = null;
+  contextRequests.onChange = () => { feeds.home(); void relayChanged?.().catch(error => telegramLog(`telegram: an answer couldn't go back: ${String((error as Error)?.message ?? error).slice(0, 200)}`)); };
   // an-ack-never-waits-on-the-disk (server/write-behind.ts): these files save behind the reply; one still failing after
   // SURFACE_AFTER attempts shows as the worker's error line until it lands.
   const writeHealth = new WriteHealth();
@@ -1445,7 +1448,7 @@ export default function contribute(server: PluginServerContext) {
     // A link to a card must name one this workspace shows (show it first).
     const shown = new Set((await cards.list(workspaceId)).cards.map(c => c.id));
     for (const l of input.links ?? []) if (l.card && !shown.has(l.card)) throw new Error(`No card ${l.card} in this workspace. Show it with show_card first, then link it: links:[{card:"${l.card}"}].`);
-    return store.mutate(state => {
+    const asked = await store.mutate(state => {
       const w = agentWorkspace(state, agentId, "write", workspaceId);
       const { supersedes, ...ask } = input;
       const { question, instruction, outcome, of } = askQuestion(w, agentId, ask, mode, Date.now(), { via: "ask", ...(supersedes ? { supersedes } : {}) });
@@ -1453,6 +1456,9 @@ export default function contribute(server: PluginServerContext) {
       if (outcome !== "duplicate") { syncTaskQuestions(w, Date.now()); changed(w); }
       return { workspaceId: w.id, question, mode, instruction, outcome, of };
     });
+    // Asked while handling a question from Telegram: it goes there too (a-request-ends-where-it-started).
+    if (asked.outcome !== "duplicate") void relayDecided?.(agentId, asked.workspaceId, [asked.question]);
+    return asked;
   });
   handle(rpc.recordAnswerRpc, async ({ agentId, id, choice, words }, { paseo }) => {
     await requireReady();
@@ -1726,7 +1732,7 @@ export default function contribute(server: PluginServerContext) {
   let inboundKept: import("./server/telegram-inbound").TelegramInbound | null = null;
   let voicePoolKept: import("./server/telegram-voice").DecoderPool | null = null;
   let inboundMade: Promise<import("./server/telegram-inbound").TelegramInbound> | null = null;
-  const telegramInbound = () => inboundMade ??= Promise.all([import("./server/telegram-inbound"), import("./server/telegram-voice")]).then(([{ TelegramInbound }, voice]) => {
+  const telegramInbound = (): Promise<import("./server/telegram-inbound").TelegramInbound> => inboundMade ??= Promise.all([import("./server/telegram-inbound"), import("./server/telegram-voice")]).then(([{ TelegramInbound }, voice]) => {
     const voicePool = voicePoolKept = new voice.DecoderPool();
     const inbound = inboundKept = new TelegramInbound({
       directory: join(directory, "telegram"), log: telegramLog,
@@ -1761,24 +1767,100 @@ export default function contribute(server: PluginServerContext) {
           .map(w => ({ agentId: w.mainAgentId!, label: names.get(w.id) || w.title || "Workspace" }));
         return query ? searchRows(live, c => [{ field: "name", text: c.label }], query) : live;
       },
+      // Decisions sent here (a-decision-asked-on-telegram-is-answered-there): only once one was, never a read before.
+      decide: {
+        press: async (chatId, data) => decisionsMade ? (await telegramDecisions()).press(chatId, data) : null,
+        claims: async (chatId, replyTo, text) => !!decisionsMade && (await telegramDecisions()).claims(chatId, replyTo, text),
+        typed: async (chatId, replyTo, text) => (await telegramDecisions()).typed(chatId, replyTo, text),
+      },
     });
     if (stopped) inbound.stop(); else void inbound.start();
     return inbound;
   });
   const telegram = new TelegramChannel({ directory: join(directory, "telegram"), secretsDirectory: join(paseoHome, "secrets"), log: telegramLog,
     onMessage: async m => (await telegramInbound()).message(m), onPress: async p => (await telegramInbound()).press(p) });
+  // a-request-ends-where-it-started (docs/channels.md#answers-come-back): a question the developer asked on Telegram
+  // (a context request with a Telegram origin) gets its answer, or why there is none, back on Telegram, and a slow one
+  // one status. Nothing asked there means nothing loads: no module, no read, no timer.
+  const agentLabel = async (agentId: string) => {
+    const owner = (await store.snapshot()).workspaces.find(w => w.mainAgentId === agentId);
+    return owner ? (await paseoWorkspaces()).find(w => w.id === owner.id)?.name || owner.title || "Agent" : "Agent";
+  };
+  const workspaceName = async (workspaceId: string | null) => (workspaceId ? (await paseoWorkspaces()).find(w => w.id === workspaceId)?.name : null) || "The agent";
+  // a-decision-asked-on-telegram-is-answered-there (docs/channels.md#decisions): a decision sent to Telegram with a
+  // button per option; a press or a typed letter answers it as the card does. Built on the first decision sent, or at
+  // start when decisions.json is there; until then nothing reads it.
+  const decisionsFile = join(directory, "telegram", "decisions.json");
+  /** "While I'm on Telegram" (the questions setting): the developer wrote there in the last half hour. */
+  const TELEGRAM_PRESENT_MS = 30 * 60_000;
+  let decisionsMade: Promise<import("./server/telegram-decisions").TelegramDecisions> | null = null;
+  const telegramDecisions = (): Promise<import("./server/telegram-decisions").TelegramDecisions> => decisionsMade ??= import("./server/telegram-decisions").then(({ TelegramDecisions }) => new TelegramDecisions({
+    directory: join(directory, "telegram"), log: telegramLog,
+    bot: () => telegram.botId(),
+    send: async (route, text, key, agentId, buttons) => {
+      const r = await (await telegramInbound()).reply(route.chatId, text, key, { kind: "agent", agentId, label: await agentLabel(agentId) }, route.replyTo ?? null, buttons); // a decision goes only to a chat someone is paired in
+      return r.sent ? r.messageId : null;
+    },
+    edit: async (chatId, messageId, text) => (await telegramInbound()).edit(chatId, messageId, text), // a sent decision: someone is paired
+    // Exactly as the card's send: the developer's answer, through the message queue to the agent that asked.
+    answer: async (workspaceId, questionId, choice, words) => { await engine.answer(workspaceId, questionId, choice, words, "send", DEVELOPER); },
+    name: workspaceName,
+  }));
+  const questionsBefore = store.onChanged;
+  store.onChanged = async state => { await questionsBefore(state); if (decisionsMade) void decisionsMade.then(d => d.questionsChanged(state.workspaces)).catch(error => telegramLog(`telegram: a decision's message couldn't be updated: ${String((error as Error)?.message ?? error).slice(0, 200)}`)); };
+  let relayKept: import("./server/relay-return").RelayReturn | null = null;
+  let relayMade: Promise<import("./server/relay-return").RelayReturn> | null = null;
+  relayChanged = async () => {
+    const requests = await contextRequests.list();
+    if (stopped || !requests.some(r => r.origin?.channel === "telegram")) return;
+    const relay = await (relayMade ??= import("./server/relay-return").then(({ RelayReturn }) => relayKept = new RelayReturn({
+      directory: join(directory, "telegram"),
+      log: telegramLog,
+      route: async () => {
+        const bot = await telegram.botId();
+        if (!bot) return null;
+        const last = await (await telegramInbound()).lastMessage(); // a question came from Telegram: someone is paired
+        return last ? { chatId: last.chatId, bot, replyTo: last.messageId } : null;
+      },
+      // Through the line's one outgoing path (redaction, once per key). A reply to it goes to the agent that answered.
+      send: async (route, text, key, agentId) => {
+        const r = await (await telegramInbound()).reply(route.chatId, text, key, agentId ? { kind: "agent", agentId, label: await agentLabel(agentId) } : { kind: "assistant" }, route.replyTo ?? null); // someone is paired
+        return r.sent || "filtered" in r;
+      },
+      name: workspaceName,
+    })));
+    await relay.changed(requests);
+  };
+  // A decision an agent opens goes to Telegram when it handles a question asked there, or, with the questions setting
+  // on, whenever the developer wrote there in the last half hour. Neither: nothing read (zero work).
+  relayDecided = async (agentId, workspaceId, questions) => {
+    if (stopped || !workspaceId || !questions.length) return;
+    let route = relayMade ? await (await relayMade).routeFor(agentId, await contextRequests.list()) : null;
+    if (!route) {
+      if (!existsSync(inboundFile) || !await telegram.questions()) return;
+      const inbound = await telegramInbound(); // inbound.json is there: someone is paired
+      const [bot, chatId, at] = [await telegram.botId(), await inbound.lastChat(), await inbound.lastAt()];
+      if (!bot || chatId === null || at === null || Date.now() - at > TELEGRAM_PRESENT_MS) return;
+      route = { chatId, bot };
+    }
+    const decisions = await telegramDecisions();
+    for (const q of questions) await decisions.forward(route, agentId, workspaceId, q);
+  };
+
   // Only once this worker is the one (ready waits for the previous worker's lock): two workers must never read the
   // same updates or flush the same inbound.json. Saved inbound work resumes at start; otherwise inbound waits for an update.
   void ready.then(() => {
     if (stopped || loadError) return;
     if (existsSync(inboundFile)) void telegramInbound();
+    if (existsSync(decisionsFile)) void telegramDecisions();
     telegram.start();
   }, () => undefined);
   handle(rpc.telegramStatusRpc, async () => telegram.status());
-  handle(rpc.telegramActRpc, async ({ action, secret_file, who, enable_redaction, enable_reactions, rules }) => {
+  handle(rpc.telegramActRpc, async ({ action, secret_file, who, enable_redaction, enable_reactions, enable_questions, rules }) => {
     if (action === "connect") { if (!secret_file) throw new Error("Connect needs secret_file: the file Attach Secrets wrote for the bot token."); return telegram.connect(secret_file); }
     if (action === "redaction") return telegram.setRedaction({ enable_redaction, rules });
     if (action === "reactions") { if (enable_reactions === undefined) throw new Error("Reactions needs enable_reactions: true or false."); return telegram.setReactions(enable_reactions); }
+    if (action === "questions") { if (enable_questions === undefined) throw new Error("Questions needs enable_questions: true or false."); return telegram.setQuestions(enable_questions); }
     return action === "pair" ? telegram.pair() : action === "unpair" ? telegram.unpair(who) : telegram.disconnect();
   });
   // telegram_send (docs/channels.md#outbound): to a paired person (by name, else whoever wrote last, else the only
@@ -2134,7 +2216,15 @@ export default function contribute(server: PluginServerContext) {
   };
   const overseerOn = () => gate("overseer:run");
   overseer = new Overseer({ directory, store, inbox,
-    fleet: { elsewhere: () => oneHost() ? null : fleet.record()?.assistantLabel || fleet.record()?.assistantHost || null, merged: rows => fleet.merged(rows), hostOfAgent: id => fleet.hostOfAgent(id) as never, queue: (host, agentId, text, by) => fleet.queue(host, agentId, text, by), record: () => fleet.record(), queueDispatch: (host, input, text) => fleet.queueDispatch(host, input, text) }, titles: renameDaemon(withDaemon as never, () => gateway.directory.markDirty()), renameAgent: (agentId, name) => withDaemon(c => c.updateAgent(agentId, { name })), enqueue: enqueueMessage, sources: senderSources, priorities: priorityStore, workspaces: paseoWorkspaces, enabled: overseerOn, linearTeams: async () => knownTeams(await linkedStore.read()), catalog: () => providerCatalog.read(), paseoHome, tight: async () => !governor.allowsBackground(),
+    fleet: { elsewhere: () => oneHost() ? null : fleet.record()?.assistantLabel || fleet.record()?.assistantHost || null, merged: rows => fleet.merged(rows), hostOfAgent: id => fleet.hostOfAgent(id) as never, queue: (host, agentId, text, by) => fleet.queue(host, agentId, text, by), record: () => fleet.record(), queueDispatch: (host, input, text) => fleet.queueDispatch(host, input, text) }, titles: renameDaemon(withDaemon as never, () => gateway.directory.markDirty()), renameAgent: (agentId, name) => withDaemon(c => c.updateAgent(agentId, { name })), enqueue: enqueueMessage,
+    // A relayed request (shared/relay.ts): recorded as a Your-questions request of an agent that has context_reply
+    // (an-ask-goes-only-to-an-agent-that-can-answer-it); the Assistant enqueues the relay with the request's id.
+    relay: async ({ agentId, ask, origin }) => {
+      const to = questionRecipient((await store.snapshot()).workspaces, { agentId }, null);
+      if ("error" in to) return { refused: to.error };
+      return { id: (await contextRequests.ask({ workspaceId: to.workspaceId, agentId, cardKey: null, card: "", target: "agent", ask: ask.slice(0, 2000), via: "assistant", origin }, "developer", to.agentId)).request.id };
+    },
+    sources: senderSources, priorities: priorityStore, workspaces: paseoWorkspaces, enabled: overseerOn, linearTeams: async () => knownTeams(await linkedStore.read()), catalog: () => providerCatalog.read(), paseoHome, tight: async () => !governor.allowsBackground(),
     windowMs: async () => activeWindowMs(await store.snapshot()), agent: () => agentSettings.role("overseer"),
     // Compass's digest block (compass-without-the-overseer): built only with the digest, only when a note is live.
     filters: async () => filterOf((await filtersNow()).view)?.name ?? null,
@@ -3702,9 +3792,10 @@ export default function contribute(server: PluginServerContext) {
         const result = needsYouQuestions(w, agentId, call, mode, Date.now(), sameTurn ? previous : null, turn?.at ?? null);
         if (result.createdIds.length) syncTaskQuestions(w, Date.now());
         if (result.questionIds.length || sameTurn) changed(w);
-        return { ...result, ask: foldedAsk(call.ask, result.questionIds, w.questions) };
+        return { ...result, ask: foldedAsk(call.ask, result.questionIds, w.questions), created: w.questions.filter(q => result.createdIds.includes(q.id)) };
       });
       questionIds = linked.questionIds; createdIds = linked.createdIds; dismissed = linked.dismissed;
+      if (linked.created.length) void relayDecided?.(agentId, tracked.id, linked.created);
       // one-ask-one-title: a brief that folds into its question is named by the question everywhere.
       call = { ...call, ask: linked.ask };
       // Invariant 302: an ask that only pointed at open questions is those questions, a decision like questions=[...].
@@ -4083,7 +4174,7 @@ export default function contribute(server: PluginServerContext) {
     if (secretTimer) clearInterval(secretTimer);
     gateway.directory.onAgentsChanged = () => {};
     gateway.directory.onWorkspacesRead = () => {}; workspaceStates.stop();
-    stopped = true; wait.close(); updater.stop(); pluginMove.stop(); governor.stop(); if (timer) clearTimeout(timer); if (aboutTimer) clearTimeout(aboutTimer); if (linkedTimer) clearTimeout(linkedTimer); if (titleTimer) clearTimeout(titleTimer); if (reportTimer) clearTimeout(reportTimer); aiJobs.stop(); inboundKept?.stop(); void telegram.stop(); voicePoolKept?.close(); sourceSetup?.close(); dispatcher.stop(); ranker = null; if (inboxTimer) clearTimeout(inboxTimer); inbox.stop(); queue.stop(); rpcTiming.stop(); if (hookTimer) clearInterval(hookTimer); clearInterval(ghCommandsTimer); if (dueTimer) clearInterval(dueTimer); if (prsWarmTimer) clearTimeout(prsWarmTimer); memoryWatch?.stop(); displayOff?.(); usageWatch?.close(); removers.forEach(remove => remove());
+    stopped = true; wait.close(); updater.stop(); pluginMove.stop(); governor.stop(); if (timer) clearTimeout(timer); if (aboutTimer) clearTimeout(aboutTimer); if (linkedTimer) clearTimeout(linkedTimer); if (titleTimer) clearTimeout(titleTimer); if (reportTimer) clearTimeout(reportTimer); aiJobs.stop(); inboundKept?.stop(); relayKept?.stop(); void telegram.stop(); voicePoolKept?.close(); sourceSetup?.close(); dispatcher.stop(); ranker = null; if (inboxTimer) clearTimeout(inboxTimer); inbox.stop(); queue.stop(); rpcTiming.stop(); if (hookTimer) clearInterval(hookTimer); clearInterval(ghCommandsTimer); if (dueTimer) clearInterval(dueTimer); if (prsWarmTimer) clearTimeout(prsWarmTimer); memoryWatch?.stop(); displayOff?.(); usageWatch?.close(); removers.forEach(remove => remove());
     // One deadline for every wait (worker-stop-never-waits-on-a-stuck-pass, server/teardown.ts): start-up and the work
     // in flight may be stuck on a daemon or CLI that never answers. Work that ends inside the deadline is saved; what
     // outlives it can't write, because the store closes before the lock is released.

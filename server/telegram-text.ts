@@ -4,7 +4,11 @@
  * bot replies as plain English the same way). The texts are fixed English, like the bot's errors in telegram.ts.
  */
 const TRIES = 5, CODE_MINUTES = 10;
+/** Telegram HTML: the developer's and an agent's words go as text, never as markup. */
+const esc = (t: string) => t.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 const ASK = "In Paseo, ask the Assistant";
+/** An option as the decision shows it; the agent's pick says Recommended, as the card does. */
+const optionLine = (o: { letter: string; label: string }, recommend?: string | null) => `${o.letter}. ${o.label}${recommend === o.letter ? " (Recommended)" : ""}`;
 
 export const botText = {
   /** How to pair, in telegram_act pair's and telegram_status's result (`pairing.say`); the Assistant passes it on word for word. */
@@ -27,4 +31,37 @@ export const botText = {
   unexpectedCode: `That isn't a code I'm expecting. ${ASK} for one: pair my Telegram.`,
   /** To someone already paired who sends /start or a pairing code again. */
   alreadyPaired: "Already connected. Just write or send a voice note.",
+  /** A question asked on Telegram, answered by the agent it went to (a-request-ends-where-it-started). */
+  relayAnswer: (name: string, answer: string) => `<b>${esc(name)}</b> answered:\n\n${esc(answer)}`,
+  /** It answered in its own chat, and that answer couldn't be read. */
+  relayInChat: (name: string) => `${esc(name)} answered in its own chat, and I couldn't read it from here. Open it in Paseo to see the answer.`,
+  /** The question couldn't reach the agent. */
+  relayFailed: (name: string, why: string) => `${esc(name)} couldn't take your question${why ? ` (${esc(why)})` : ""}. Ask again, or open it in Paseo.`,
+  /**
+   * A decision an agent opened (telegram-decisions): its question and lettered options, the agent's pick marked with
+   * the card's word (app.optionList.recommended), and how to answer from here: a button, a letter, or own words
+   * (the card's Something else).
+   */
+  decision: (name: string, q: { title: string; question: string; options: readonly { letter: string; label: string }[]; recommend?: string | null }) =>
+    [`<b>${esc(name)}</b> needs a decision: <b>${esc(q.title)}</b>`, "", esc(q.question), ...(q.options.length ? ["", ...q.options.map(o => esc(optionLine(o, q.recommend)))] : []), "",
+      q.options.length ? "Tap an option, or reply with its letter or your own answer." : "Reply to this message with your answer."].join("\n"),
+  /** A button: the option line as the message shows it. */
+  decisionButton: (o: { letter: string; label: string }, recommend?: string | null) => optionLine(o, recommend).slice(0, 60),
+  /** The decision's message once it's settled: the question stays, the way to answer becomes who answered what. */
+  decided: (decision: string, how: { by: "telegram" | "paseo"; letter: string | null; label: string | null; words?: string | null } | "closed") => {
+    const head = decision.slice(0, decision.lastIndexOf("\n") + 1);
+    if (how === "closed") return `${head}Closed in Paseo.`;
+    const choice = how.letter ? `<b>${esc(how.letter)}. ${esc(how.label ?? "")}</b>` : how.words ? `<i>${esc(how.words)}</i>` : null;
+    if (how.by === "telegram") return how.letter ? `${head}You chose ${choice}.` : `${head}You answered: ${choice}`;
+    return `${head}${choice ? `Answered in Paseo: ${choice}${how.letter ? "." : ""}` : "Answered in Paseo."}`;
+  },
+  /** The toast on a button press. */
+  decisionSent: (letter: string, label: string) => `Sent: ${letter}. ${label}`.slice(0, 190),
+  decisionAlready: "Already answered.",
+  /** A bare letter while more than one decision is open in the chat: which one isn't guessed. */
+  decisionWhich: (open: number) => `${open === 2 ? "Two" : open} decisions are open here. Reply to the one you're answering.`,
+  /** A reply with a letter that isn't one of the decision's options. */
+  decisionNoSuchOption: (letters: readonly string[]) => `That isn't one of its options (${letters.join(", ")}). Reply with one of them, or with your own answer.`,
+  /** No answer yet after a while: once, never silence. */
+  relayStatus: (name: string) => `Still with ${esc(name)}. Its answer comes here as soon as it replies.`,
 } as const;

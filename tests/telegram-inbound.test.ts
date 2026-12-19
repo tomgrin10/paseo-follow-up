@@ -11,7 +11,7 @@ import { channelReplyInstruction } from "../shared/agent-text.mjs";
 import { fakeEngine } from "./support/fake-dictation";
 import { fakeTelegram, type FakeTelegram } from "./support/fake-telegram";
 import { oggOpus } from "./support/ogg";
-import { tempDir } from "./support/store-temp-dir";
+import { tempDir, trackPersistence } from "./support/store-temp-dir";
 import { until } from "./support/until";
 
 const DANA = 7001;
@@ -435,4 +435,117 @@ test("inbound: reactions turned off while a 👀 waits to retry: the retry never
   await until(() => delivered.length === 1, "delivered");
   await until(() => fake.calls.filter(c => c.method === "setMessageReaction").length >= 2, "a retry (none, once fixed)", 3_000).catch(() => {});
   assert.deepEqual(fake.reactions.filter(r => r.messageId === m.message!.message_id), [], "no reaction after the setting went off");
+});
+
+// ---------- a-request-ends-where-it-started: end to end, Telegram -> Assistant relay -> agent -> Telegram ----------
+
+import { ContextRequests } from "../server/context-requests";
+import { RelayReturn } from "../server/relay-return";
+import { channelOf } from "../shared/channel";
+import { parseRelay, relayPrompt } from "../shared/relay";
+
+test("inbound: a question asked on Telegram and relayed to an agent gets the agent's context_reply back in the same chat", async t => {
+  const { fake, channel, inbound, delivered, root } = await line(t);
+  // Wired as the worker wires it (index.server.ts): every change to the requests goes to the Telegram return.
+  const requests = trackPersistence(root, new ContextRequests(join(root, "requests")));
+  const relay = new RelayReturn({
+    directory: join(root, "telegram"),
+    route: async () => { const bot = await channel.botId(); const last = await inbound.lastMessage(); return bot && last ? { chatId: last.chatId, bot, replyTo: last.messageId } : null; },
+    send: async (route, body, key, agentId) => { const r = await inbound.reply(route.chatId, body, key, agentId ? { kind: "agent", agentId, label: "acme checkout" } : { kind: "assistant" }, route.replyTo ?? null); return r.sent || "filtered" in r; },
+    name: async () => "acme checkout",
+  });
+  t.after(() => relay.stop());
+  const swept: Promise<void>[] = [];
+  requests.onChange = () => { swept.push(requests.list().then(list => relay.changed(list))); };
+
+  const question = fake.push(text("ask the checkout agent if the rounding fix is ready"));
+  await until(() => delivered.length === 1, "the message reaches the Assistant");
+  assert.equal(delivered[0].target.kind, "assistant");
+
+  // The Assistant relays it (send_to_agent): the request's origin comes from the prompt it is answering.
+  const channelId = channelOf(delivered[0].text);
+  assert.equal(channelId, "telegram");
+  const { request } = await requests.ask({ workspaceId: "ws-checkout", agentId: "agent-checkout", cardKey: null, card: "", target: "agent", ask: "Is the rounding fix ready to ship?", via: "assistant", origin: { channel: channelId! } }, "developer", "agent-checkout");
+  const toAgent = relayPrompt({ id: request.id, ask: request.ask, origin: request.origin });
+  await requests.delivered(request.id, new Date().toISOString());
+
+  // The agent reads the id from its message and answers with context_reply.
+  const asked = parseRelay(toAgent)!;
+  await requests.reply(asked.requestId, "agent-checkout", "Yes: the last check passed a minute ago.");
+  await until(async () => { await Promise.all(swept); return fake.sent.some(m => m.text.includes("the last check passed")); }, "the answer on Telegram");
+  const answers = fake.sent.filter(m => m.text.includes("the last check passed"));
+  assert.equal(answers.length, 1, "once");
+  assert.equal(answers[0].chat.id, DANA, "in the chat that asked");
+  assert.equal(answers[0].text, "<b>acme checkout</b> answered:\n\nYes: the last check passed a minute ago.");
+  assert.equal((answers[0].options as { parse_mode?: string }).parse_mode, "HTML");
+  // It quotes the question it answers, and still goes if that message was deleted.
+  assert.deepEqual((answers[0].options as { reply_parameters?: unknown }).reply_parameters, { message_id: question.message!.message_id, allow_sending_without_reply: true });
+  await requests.flush();
+});
+
+// ---------- a-decision-asked-on-telegram-is-answered-there: end to end on the fake Bot API ----------
+
+import { TelegramDecisions } from "../server/telegram-decisions";
+
+test("inbound: a decision sent here is answered by a button or a typed letter, and one answered in Paseo updates", async t => {
+  let decisions: TelegramDecisions | null = null;
+  const { fake, channel, inbound, delivered, root } = await line(t, { decide: {
+    press: (chatId, data) => decisions!.press(chatId, data),
+    claims: (chatId, replyTo, body) => decisions!.claims(chatId, replyTo, body),
+    typed: (chatId, replyTo, body) => decisions!.typed(chatId, replyTo, body),
+  } });
+  const answers: string[] = [];
+  let token = 0;
+  decisions = new TelegramDecisions({
+    directory: join(root, "telegram"), bot: () => channel.botId(), token: () => `t${++token}`,
+    send: async (route, body, key, agentId, buttons) => { const r = await inbound.reply(route.chatId, body, key, { kind: "agent", agentId, label: "acme uploads" }, route.replyTo ?? null, buttons); return r.sent ? r.messageId : null; },
+    edit: (chatId, messageId, body) => inbound.edit(chatId, messageId, body),
+    answer: async (ws, q, letter, words) => { answers.push(`${ws}/${q}/${letter}${words ? `/${words}` : ""}`); },
+    name: async () => "acme uploads",
+  });
+  const route = { chatId: DANA, bot: (await channel.botId())! };
+  const q = { id: "Q7", title: "Which retry policy?", question: "The flaky upload job needs a policy before the rc.", options: [{ letter: "A", label: "Retry twice" }, { letter: "B", label: "Fail fast" }] };
+
+  assert.equal(await decisions.forward(route, "agent-uploads", "ws-uploads", q), true);
+  const card = fake.sent.at(-1)!;
+  assert.equal(card.chat.id, DANA);
+  const options = card.options as { parse_mode: string; reply_markup: { inline_keyboard: { text: string; callback_data: string }[][] } };
+  assert.equal(options.parse_mode, "HTML");
+  assert.deepEqual(options.reply_markup.inline_keyboard, [[{ text: "A. Retry twice", callback_data: "qa:t1:A" }], [{ text: "B. Fail fast", callback_data: "qa:t1:B" }]]);
+
+  // Someone not paired can't answer it; the developer's press does, once.
+  fake.push({ callback_query: { id: "c1", from: { id: 6666, is_bot: false, first_name: "Mallory" }, message: card, data: "qa:t1:A" } });
+  fake.push({ callback_query: { id: "c2", from, message: card, data: "qa:t1:B" } });
+  await until(() => fake.edits.length === 1, "the message updates");
+  assert.deepEqual(answers, ["ws-uploads/Q7/B"]);
+  assert.match(fake.edits[0].text, /You chose <b>B\. Fail fast<\/b>\.$/);
+  assert.deepEqual((fake.edits[0].options as { reply_markup: unknown }).reply_markup, { inline_keyboard: [] }, "its buttons go");
+  await until(() => fake.calls.some(c => c.method === "answerCallbackQuery" && c.body.callback_query_id === "c2"), "the press's toast");
+  assert.equal(fake.calls.find(c => c.method === "answerCallbackQuery" && c.body.callback_query_id === "c2")!.body.text, "Sent: B. Fail fast");
+
+  // A typed letter answers the next one; it never reaches an agent as a message.
+  await decisions.forward(route, "agent-uploads", "ws-uploads", { ...q, id: "Q8" });
+  fake.push(text("a"));
+  await until(() => answers.length === 2, "the letter answers it");
+  assert.deepEqual(answers, ["ws-uploads/Q7/B", "ws-uploads/Q8/A"]);
+  fake.push(text("thanks"));
+  await until(() => delivered.length === 1);
+  assert.equal(delivered[0].text.includes("thanks") && !delivered[0].text.includes("\na\n"), true, "only the real message is delivered");
+
+  // Two open: a bare letter answers neither and the bot asks which; a reply in own words answers that one (Something else).
+  await decisions.forward(route, "agent-uploads", "ws-uploads", { ...q, id: "Q10" });
+  await decisions.forward(route, "agent-uploads", "ws-uploads", { ...q, id: "Q11" });
+  const q11 = fake.sent.at(-1)!;
+  fake.push(text("b"));
+  await until(() => fake.sent.some(m => m.text === "Two decisions are open here. Reply to the one you're answering."), "the bot asks which");
+  assert.equal(answers.length, 2, "neither answered");
+  fake.push(text("only on timeouts, please", { reply_to_message: { message_id: q11.message_id, date: 1_700_000_000, chat: { id: DANA, type: "private" } } }));
+  await until(() => answers.length === 3, "the reply answers Q11");
+  assert.equal(answers[2], "ws-uploads/Q11/other/only on timeouts, please");
+  assert.equal(delivered.length, 1, "none of it reached an agent as a message");
+
+  // Answered in Paseo: the message says so.
+  await decisions.forward(route, "agent-uploads", "ws-uploads", { ...q, id: "Q9" });
+  await decisions.questionsChanged([{ id: "ws-uploads", questions: [{ ...q, id: "Q9", answer: { choice: "A" } }] }]);
+  assert.match(fake.edits.at(-1)!.text, /Answered in Paseo: <b>A\. Retry twice<\/b>\.$/);
 });
