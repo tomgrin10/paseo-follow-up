@@ -3,6 +3,7 @@ import { PrHover, pressLink } from "./pr-link";
 import { onlyFailingPr, useRerun } from "./check-actions";
 import { useEffect, useMemo, useState, useSyncExternalStore, type ReactNode } from "react";
 import { useChatCardsOn } from "./display-store";
+import { useInChatSection } from "./host-chat";
 import { useKept } from "./kept";
 import { Spinner } from "./motion";
 import { LinkWorkspaceProvider, openLinkQuietly } from "./open-link";
@@ -744,6 +745,7 @@ const MOVE_ICON: Record<BriefMove["kind"], string> = { merge: "GitMerge", open_p
 
 export function contributeBrief(client: PluginClientContext, deps: BriefDeps) {
   // Cards in chats off (off-means-fully-off): a card the worker appended before stays in the timeline, drawn as nothing.
-  const Component = (props: PluginTimelineItemProps<Brief>) => useChatCardsOn() ? <BriefCard {...props} deps={deps} /> : null;
+  // Inside the Chat section's embedded chat (#683) it draws nothing: Follow-up's own body leaves it out too.
+  const Component = (props: PluginTimelineItemProps<Brief>) => { const on = useChatCardsOn(); const inSection = useInChatSection(); return on && !inSection ? <BriefCard {...props} deps={deps} /> : null; };
   return client.addTimelineRenderer({ kind: BRIEF_KIND, version: BRIEF_VERSION, schema: briefSchema, Component });
 }

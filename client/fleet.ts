@@ -289,6 +289,19 @@ export function ownerPaseoForAgent(agentId: string): PluginClientContext["paseo"
   return owner && owner !== router!.lead ? owner.paseo : null;
 }
 
+/**
+ * The id of the host that owns an agent, or null for the mounted host's own (#1008: Paseo's embedded chat takes it as
+ * `hostId`, which defaults to this installation's host).
+ */
+export function ownerHostForAgent(agentId: string): string | null {
+  if (testOwnerHost) return testOwnerHost(agentId);
+  const owner = router?.ownerOfAgent(agentId);
+  return owner && owner !== router!.lead ? owner.hostId : null;
+}
+let testOwnerHost: ((agentId: string) => string | null) | null = null;
+/** Tests only: answer `ownerHostForAgent` without a fleet drawn. */
+export const setTestOwnerHost = (f: ((agentId: string) => string | null) | null) => { testOwnerHost = f; };
+
 /** `useRpc`'s call, rerouted to the owning copy's client for a row another host owns (see `ownerRpcFor`). */
 export function routed<I, O>(contract: unknown, local: (input: I) => Promise<O>): (input: I) => Promise<O> {
   return input => {

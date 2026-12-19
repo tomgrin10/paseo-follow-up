@@ -1,0 +1,1 @@
+- Replies with another plugin's card (a chart, a form) now show the card in the Chat section, as in the agent's chat.

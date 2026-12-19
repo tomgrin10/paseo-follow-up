@@ -199,7 +199,9 @@ test("Home's rows read their title and ask line as Markdown, search hit or not",
 
 test("one inline Markdown parser: only rich-text.tsx and card-md.ts read Markdown, and card-md has no marks regex of its own", async () => {
   const { readdir } = await import("node:fs/promises");
-  const allowed = new Set(["client/rich-text.tsx", "shared/card-md.ts", "shared/markdown.ts", "shared/turn-clamp.ts"]);
+  const allowed = new Set(["client/rich-text.tsx", "shared/card-md.ts", "shared/markdown.ts", "shared/turn-clamp.ts",
+    // reads only fence languages, never draws (#683)
+    "shared/foreign-fence.ts"]);
   for (const dir of ["client", "shared"]) {
     for (const f of await readdir(join(import.meta.dirname, "..", dir))) {
       if (!/\.tsx?$/.test(f) || allowed.has(`${dir}/${f}`)) continue;

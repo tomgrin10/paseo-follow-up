@@ -1,4 +1,4 @@
-import { useContext, useEffect, useRef, useState, type ReactNode } from "react";
+import { useContext, useEffect, useReducer, useRef, useState, type ReactNode } from "react";
 import { View, type NativeScrollEvent, type NativeSyntheticEvent, type ScrollView as NativeScrollView } from "react-native";
 import { Icon, ScrollView } from "@getpaseo/plugin/client/ui";
 import { usePaseo } from "@getpaseo/plugin/client";
@@ -11,6 +11,9 @@ import { HintBubble, HintIcon, useHint } from "./hint";
 import { ReplyBox } from "./reply-box";
 import { LetListOut, RaiseSlot } from "./float-over";
 import { TurnView, useTurn } from "./turn-view";
+import { holdCrop, hostAgentChat, InChatSection } from "./host-chat";
+import { ownerHostForAgent } from "./fleet";
+import { chatBodyDrawer, turnHasForeignFence } from "../shared/foreign-fence";
 import { useMarkTimelineOnScreen } from "./on-screen";
 import { Spinner } from "./motion";
 import { PrLinksProvider } from "./rich-text";
@@ -96,16 +99,28 @@ function useChat(agentId: string | null, place: ViewPlace, shown = true, onHint?
   const open = fold.open;
   useMarkTimelineOnScreen(place !== "panel" && open ? agentId : null);
   // How many turns back it reads (Show earlier messages), per agent for the app session, so a remount keeps it.
-  const [turns, setTurns] = useState(() => readBack(agentId));
-  useEffect(() => { setTurns(readBack(agentId)); }, [agentId]);
-  const turn = useTurn(agentId, open && shown, turns);
-  const earlier = () => { if (!agentId) return; const next = Math.min(MAX_TURNS, turns + 1); turnsBack.set(agentId, next); setTurns(next); };
+  // Both choices below live in per-agent stores and are read in render, so a switch never draws the previous agent's
+  // choice for a commit (a state copy reset in an effect did: AgentChat mounted for an ordinary agent, #1008).
+  const [, redraw] = useReducer((n: number) => n + 1, 0);
+  const turns = readBack(agentId);
+  // #683: once a read reply of this agent carries a fence Follow-up has no meaning for, Paseo's chat draws the body (it
+  // runs other plugins' renderers), for the rest of the app session; Follow-up then reads nothing more for it.
+  const paseoDraws = !!agentId && paseoBody.has(agentId);
+  const turn = useTurn(agentId, open && shown && !paseoDraws, turns);
+  useEffect(() => {
+    if (!agentId || paseoDraws) return;
+    if (chatBodyDrawer({ hostAgentChat: !!hostAgentChat(), foreignFence: turnHasForeignFence(turn.turn) }) !== "paseo") return;
+    paseoBody.add(agentId); redraw();
+  }, [agentId, paseoDraws, turn.turn]);
+  const earlier = () => { if (!agentId) return; const next = Math.min(MAX_TURNS, turns + 1); turnsBack.set(agentId, next); redraw(); };
   const [hintOpen, setHintOpen] = useState(false);
   const help = useHint(next => { setHintOpen(next); onHint?.(next); });
   // A failed refresh keeps the rows it has and says so in the caption; with nothing read yet, the error takes their place.
   const stale = !!turn.error && !!turn.turn;
-  const caption = stale ? "couldn't refresh" : turn.running ? "live" : turnSource(turn);
-  return { fold, open, turn, turns, earlier, help, hintOpen, stale, caption, place };
+  // Once Paseo's chat draws the body Follow-up stops reading, so its last running reading would freeze: no caption, no dot.
+  const running = !paseoDraws && turn.running;
+  const caption = paseoDraws ? null : stale ? "couldn't refresh" : running ? "live" : turnSource(turn);
+  return { fold, open, turn, turns, earlier, help, hintOpen, stale, caption, place, paseoDraws, running };
 }
 type ChatState = ReturnType<typeof useChat>;
 
@@ -132,7 +147,7 @@ function ChatControls({ chat, agentId, name, theme, compact, openAgent, reply = 
         style={(hovered, pressed) => ({ flexShrink: 1, minWidth: compact ? 44 : 28, flexDirection: "row", alignItems: "center", justifyContent: "flex-end", gap: 5, paddingHorizontal: compact ? 10 : 6, minHeight: compact ? 44 : 28, borderRadius: 6, backgroundColor: pressed ? c.surface2 : hovered ? c.surface1 : "transparent" })}>
         {named && <Text numberOfLines={1} style={{ flexShrink: 0, color: c.foregroundMuted, fontSize: 12, fontWeight: "500" }}>Chat</Text>}
         {named && !!chat.caption && <Text style={{ flexShrink: 0, color: c.foregroundMuted, fontSize: 12 }}>·</Text>}
-        {chat.turn.running && !chat.stale && <View style={{ width: 6, height: 6, borderRadius: 3, backgroundColor: runningColor(c) }} />}
+        {chat.running && !chat.stale && <View style={{ width: 6, height: 6, borderRadius: 3, backgroundColor: runningColor(c) }} />}
         {!!chat.caption && <Text numberOfLines={1} style={{ flexShrink: 1, color: c.foregroundMuted, fontSize: 12 }}>{chat.caption}</Text>}
       </FoldButton>
       {openAgent && agentId && <IconButton icon="Maximize2" label={`Open ${name}'s chat`} theme={theme} compact={compact} onPress={() => openAgent(agentId)} />}
@@ -157,11 +172,12 @@ function ChatBody({ chat, agentId, name, theme, compact, steps, height, reply, p
   const paseo = usePaseo();
   // a-read-with-nothing-saved-says-so: a finished read with no saved transcript says so, never a spinner.
   const phase = turnPhase(chat.turn);
+  const Paseo = chat.paseoDraws && agentId ? hostAgentChat() : null;
   return <>
     <View style={{ paddingHorizontal: compact ? 14 : 12, paddingBottom: reply ? 0 : 12 }}>
-      <StepsBody key={agentId ?? ""} height={height ?? stepsHeight(steps, compact)} theme={theme} compact={compact} turn={chat.turn.turn} error={chat.turn.turn ? null : chat.turn.error} waiting={!!agentId && phase === "reading"} none={phase === "none"}
+      {Paseo ? <PaseoChatBody Chat={Paseo} agentId={agentId!} height={height ?? stepsHeight(steps, compact)} /> : <StepsBody key={agentId ?? ""} height={height ?? stepsHeight(steps, compact)} theme={theme} compact={compact} turn={chat.turn.turn} error={chat.turn.turn ? null : chat.turn.error} waiting={!!agentId && phase === "reading"} none={phase === "none"}
         empty={empty ?? (reply ? "No messages yet. Write to the agent below, or open its chat." : "No messages yet. Open its chat to write to it.")}
-        prs={prs} turns={chat.turns} onEarlier={chat.earlier} />
+        prs={prs} turns={chat.turns} onEarlier={chat.earlier} />}
     </View>
     {reply && agentId && <ReplyBox theme={theme} compact={compact} agentName={name} hint={null} placeholder={`Reply to ${name}`} target={{ kind: "agent", agentId }} draft={agentId}
       onSend={async (text, images) => { await paseo.agents.ref(agentId).send(text, images?.length ? { images } : undefined); onSent?.(); }} />}
@@ -192,6 +208,36 @@ export function RecentSteps({ agentId, name, theme, compact, steps, height, plac
     {chat.open && <ChatBody chat={chat} agentId={agentId} name={name} theme={theme} compact={compact} steps={steps} height={height} reply={reply} prs={prs} onSent={onSent} empty={empty} />}
   </View>;
 }
+
+/**
+ * #683's interim body: Paseo's `<AgentChat>` in the Chat section's steady height (`a-chat-section-keeps-what-it-read`'s box), never its
+ * composer (the reply box below stays Follow-up's, sharing the agent composer's draft, `a-reply-draft-is-kept`). It opens slower
+ * than Follow-up's body and shows hook feedback (measured, docs/client.md#chat-section).
+ */
+function PaseoChatBody({ Chat, agentId, height }: { Chat: NonNullable<ReturnType<typeof hostAgentChat>>; agentId: string; height: number }) {
+  const crop = useRef<View>(null);
+  // Another host's agent (Home's merged list) is drawn from its own host; a local one keeps the installation default.
+  const host = ownerHostForAgent(agentId);
+  useEffect(() => holdCrop(crop.current), []);
+  return <View ref={crop} style={{ height, overflow: "hidden", marginHorizontal: -4 }} {...({ dataSet: { followSteps: "", followPaseoChat: "" } } as object)}>
+    <View style={{ marginTop: -PASEO_CHAT_TOP, height: height + PASEO_CHAT_TOP + PASEO_CHAT_TAIL }}>
+      <InChatSection.Provider value={true}><Chat key={agentId} agentId={agentId} {...(host ? { hostId: host } : {})} composer={false} testID="follow-paseo-chat" /></InChatSection.Provider>
+    </View>
+  </View>;
+}
+
+/**
+ * Paseo's chat draws rows Follow-up's body doesn't, and no prop turns them off: its agent line ("Agent · Default"),
+ * fixed above the list and repeating the card's own header, and empty space under the turn footer (the footer's
+ * bottom spacing, the list's bottom padding and the composer slot left by `composer={false}`). The section crops both
+ * inside its own box, so the reply opens in view at the old steady height. Measured on Paseo 0.21.5 in #1008's DOM
+ * probe: the agent line is 23 px; under the footer's text line sit 60 px, of which 52 are cropped.
+ */
+export const PASEO_CHAT_TOP = 23;
+export const PASEO_CHAT_TAIL = 52;
+
+/** Agents whose Chat body Paseo's chat draws this app session (#683): a reply with a foreign fence was read. */
+const paseoBody = new Set<string>();
 
 /** Turns read back per agent this app session (Show earlier messages), so a remount or a fold keeps the scroll-back. */
 const turnsBack = new Map<string, number>();

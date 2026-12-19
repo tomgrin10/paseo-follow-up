@@ -522,16 +522,27 @@ The Chat section's body (`StepsBody`, `client/agent-card.tsx`; invariant 172 `a-
 - **Not beside its own chat.** In the side panel next to Paseo's view of the same agent, the card leaves Chat out and
   keeps its agent rows (`useChatBeside`, `client/composers.ts`: Paseo's focused composer is that agent's; the panel
   draws no reply box anyway). Another agent's Chat still shows.
-- **Not Paseo's `<AgentChat>`.** Paseo 0.20 lets a plugin embed an agent's conversation as its tab shows it. Measured
-  against this body on 2026-12-07 (invented chats, 5 runs, Paseo 0.20.0), it lost on
-  both counts that matter. Opening it streams the agent's whole stored history (it asks for a 40-item page; the daemon
-  sends every item: about 1 MB for 2,000 items, 5.2 MB for 10,000, against this body's 43 KB). The newest message
-  shows in 1.4 s at 2,000 items and 14 s at 10,000 on desktop, against 0.15 s here; on a phone at 4x CPU, 4 s, and at
-  10,000 items not within 45 s, against 0.5 to 0.6 s here. It also can't hide Follow-up's hook bookkeeping. Its
-  composer lists the agent's slash commands at mount, a request that loads an unloaded agent (invariant 1), and edits a
-  draft of its own instead of the agent composer's. Where it wins: scrolling back is instant once loaded (about 60 ms
-  to three turns back, against 0.5 s of Show earlier messages here). Measure again when Paseo pages the embed's
-  first read.
+- **Not Paseo's `<AgentChat>`, except for another plugin's card** (#683). Paseo's chat lets installed plugins turn an
+  assistant reply's fenced block into a card (charts, forms); Follow-up's body draws every fence as code, and a plugin
+  can't run another plugin's renderers. Only `<AgentChat>` can. So when a read reply carries a fenced block in a language
+  Follow-up has no meaning for (`hasForeignFence`, `shared/foreign-fence.ts`: anything but the code languages in
+  `CODE_LANGS`; no plugin's format is named), the full Chat section hands its body to `<AgentChat composer={false}>` for
+  that agent for the app session, in the same steady height, and reads nothing more itself (`chatBodyDrawer`). The peek
+  stays text. The reply box stays Follow-up's. Follow-up's turn-end card ("Finished · …") draws nothing inside it
+  (`InChatSection`, `client/host-chat.ts`), as Follow-up's body leaves it out: it sits under the reply and would fill
+  the section as it opens. Paseo's own rows Follow-up's body doesn't draw (its agent line, fixed above the list, and the empty space under
+  the turn footer) are cropped inside the section's box (`PASEO_CHAT_TOP`, `PASEO_CHAT_TAIL`, measured on Paseo 0.21.5),
+  so it opens on the reply at the same steady height. On web the crop box can't be scrolled by code (`holdCrop`: `overflow: clip`), so a `scrollIntoView` inside Paseo's chat never shows the cropped tail. Another host's agent (Home's merged list) is drawn from that host (`ownerHostForAgent`, passed as `hostId`). A fence inside `<details>` or a quote counts, and so does one the reply's length cap cut (the fold marks the reply `foreign` first). Once Paseo draws the body, the Chat fold shows no live dot: Follow-up no longer reads that agent. The switch goes once Paseo ships a component that draws one message as
+  its chat does (asked for upstream, name not settled) and Follow-up's body draws such replies through it, in the same
+  change; the export alone never turns it back, or the card's source would show again.
+  What it costs, measured on Paseo 0.21.5 (2026-12-17, invented chats, 3 runs, median; Follow-up's body against
+  `<AgentChat>`): the newest message shows at 1.14 s vs 1.30 s (about 2,000 items), 0.64 s vs 1.07 s (10,000) and
+  0.40 s vs 0.91 s (1,000 with four helpers) on desktop; 3.7 vs 6.5 s, 2.2 vs 3.7 s and 2.3 vs 10.5 s on a phone at
+  4x CPU. Data on opening is close (431 vs 435 KB, 59 vs 110 KB, 58 vs 56 KB): since 0.21 the embed's first read is
+  paged (on 0.20 it streamed the whole history, 5.2 MB at 10,000 items). Mounting it never loaded a closed agent,
+  with or without `composer={false}`. It shows Follow-up's hook feedback (it has no filter), and it scrolls back
+  faster (about 0.2 s to three turns back, against 0.5 to 0.6 s of Show earlier messages here). So it stays the
+  exception: an agent whose replies carry no such block keeps this body.
 - **Every message in full.** The Chat section folds with `full` (`shared/turn.ts`): every row, and each message's whole
   text up to `FULL_MESSAGE_CHARS` / `FULL_REPLY_CHARS`. A long message shows its first lines (`CLAMP`,
   `shared/turn-clamp.ts`) with Show more, which opens it in place. The peek stays bounded and clamped.

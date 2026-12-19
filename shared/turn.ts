@@ -4,6 +4,7 @@ import { ago } from "./attention";
 import { followToolOf, toolRow, FOLLOW_TOOL_ICON } from "./chat";
 import { toolResult } from "./tool-result";
 import { setupCard, setupToolName, type SetupCard, type SetupTool } from "./source-setup";
+import { hasForeignFence } from "./foreign-fence";
 
 /**
  * The agent's current turn as its chat draws it, condensed (the peek, and later the workspace view's Chat section).
@@ -52,7 +53,11 @@ export type TurnRow =
   | { kind: "you"; text: string }
   /** `from`: the sender's whole label (senderLabel: "From Billing agent", "Billing agent finished"). */
   | { kind: "message"; from: string; text: string }
-  | { kind: "reply"; text: string }
+  /**
+   * `foreign`: a cut reply's classification from its uncut text, false included (shared/foreign-fence.ts, #683): the cap
+   * can drop a fence's opener, so the kept text alone may read as code or as foreign wrongly. Absent on an uncut reply.
+   */
+  | { kind: "reply"; text: string; foreign?: boolean }
   | { kind: "run"; key: string; steps: TurnStep[]; hidden: number; counts: RunCounts; live: boolean; failed: number }
   | { kind: "tasks"; done: number; total: number; active: string | null }
   | { kind: "notice"; text: string; live: boolean }
@@ -177,6 +182,8 @@ export function foldTurn(all: readonly TurnItem[], live: boolean, opts: FoldOpti
   let tasks = null as Extract<TurnRow, { kind: "tasks" }> | null;
   let run = null as Run | null;
   let reply = null as Extract<TurnRow, { kind: "reply" }> | null;
+  // Each reply's uncut text, so a cut reply is classified on what it was, not on what the cap kept (once the turn is folded).
+  const uncut = new Map<Extract<TurnRow, { kind: "reply" }>, string>();
   const closeRun = () => {
     if (!run) return;
     const steps = run.steps;
@@ -209,8 +216,8 @@ export function foldTurn(all: readonly TurnItem[], live: boolean, opts: FoldOpti
       else if (s?.kind === "message") rows.push({ kind: "message", from: s.from, text: capStart(s.text.trim(), messageChars) });
     } else if (it.type === "assistant_message" && it.text) {
       // Streaming arrives as chunks of one message: join consecutive agent text.
-      if (reply) reply.text = cap(reply.text + it.text, replyChars);
-      else { reply = { kind: "reply", text: cap(it.text, replyChars) }; rows.push(reply); }
+      if (reply) { const whole = (uncut.get(reply) ?? reply.text) + it.text; uncut.set(reply, whole); reply.text = cap(whole, replyChars); }
+      else { reply = { kind: "reply", text: cap(it.text, replyChars) }; uncut.set(reply, it.text); rows.push(reply); }
     } else if (it.type === "error" && (it.message || it.text)) {
       reply = null; rows.push({ kind: "error", text: capStart(String(it.message ?? it.text), messageChars) });
     } else if (it.type === "compaction") {
@@ -225,6 +232,7 @@ export function foldTurn(all: readonly TurnItem[], live: boolean, opts: FoldOpti
     for (const r of rows) if (r.kind === "notice" && r !== rows.at(-1)) r.live = false;
   } else for (const r of rows) if (r.kind === "notice") r.live = false;
   const all2 = tasks ? [...rows, tasks] : rows;
+  for (const [r, whole] of uncut) if (whole.length > r.text.length) r.foreign = hasForeignFence(whole);
   return { rows: full ? all2 : bound(all2), empty: !rows.length && !tasks, ...(older ? { older } : {}) };
 }
 

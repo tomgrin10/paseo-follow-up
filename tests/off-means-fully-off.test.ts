@@ -93,7 +93,7 @@ test("Cards in chats off: every chat row stays Paseo's own (tool calls, the crea
 });
 
 test("Cards in chats off: a brief card already in a chat draws nothing; the worker appends none", async () => {
-  assert.match(await src("client/brief.tsx"), /useChatCardsOn\(\) \? <BriefCard \{\.\.\.props\} deps=\{deps\} \/> : null/);
+  assert.match(await src("client/brief.tsx"), /const on = useChatCardsOn\(\);.*return on && !inSection \? <BriefCard \{\.\.\.props\} deps=\{deps\} \/> : null/);
   assert.match(await src("index.server.ts"), /enabled: async \(\) => \(await inboxSettings\(\)\)\.enable_chat_cards !== false,/);
 });
 

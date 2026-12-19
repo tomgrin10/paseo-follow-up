@@ -15,3 +15,6 @@ export const copyText = async text => { copied.push(text); };
 export const useToast = () => ({ show() {}, success() {}, error() {}, info() {} });
 export { Text };
 export const WorkspaceRowBadge = props => createElement(View, { testID: "row-badge", accessibilityLabel: props.accessibilityLabel }, createElement(Text, null, props.label ?? ""));
+// Paseo 0.20+'s chat components: absent by default (an older app); a test sets them with setHostChat.
+export let AgentChat;
+export const setHostChat = ({ agentChat } = {}) => { AgentChat = agentChat; };
