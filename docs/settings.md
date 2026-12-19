@@ -256,8 +256,8 @@ category, not only the open tab (invariant 268, `every-setting-is-findable`).
   parser, starting at each category's branch in `FollowSettings` (`client/settings.tsx`) and following every component
   it renders across files (props and local constants included). Each `SettingsSection` and `Disclosure` is a section
   entry, each switch, select, action, input and row inside one a setting, with its hint, a select's choices, its
-  section and the folds that must open to show it. It writes `shared/settings-index.mjs` (generated; `npm run
-  prepare` runs it, and `tests/settings-search.test.ts` fails when the committed file isn't a fresh build). A new
+  section and the folds that must open to show it. It writes `shared/settings-index.mjs` (built, never committed; `npm run
+  prepare`, typecheck, every test run and npm pack run it, and `tests/settings-search.test.ts` fails when the file isn't a fresh build). A new
   setting needs nothing but a static label: a label the walk can't read fails the test until it is made static or
   listed in `UNREAD_OK` with why (a data row such as a project's name, or a stand-in label). Rows drawn from a table
   come from the table (`TABLES`: the Helper agents' roles).
