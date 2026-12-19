@@ -1,3 +1,4 @@
+import { english } from "../shared/i18n";
 import { normalizeCombos } from "../shared/paseo-keys";
 import test from "node:test";
 import assert from "node:assert/strict";
@@ -87,7 +88,15 @@ test("Home's own keys are off while Catch up shows: its list isn't mounted and /
   const screen = await readFile(join(ROOT, "client/catch-up.tsx"), "utf8");
   assert.match(screen, /\{MODE\.keysHint\(finished\)\}/, "the hint line is MODE.keysHint");
   assert.equal(MODE.keysHint(true), "S keys · X leave", "the hint line names the sheet and Leave keys");
-  for (const label of ["Leave ${MODE.name} (X)", "Back (K or ←)", "Later (L)", "Open chat (O)", "More context (M)", "${skipCardHint(noun)} (J or →)", "Close the keys (S)"]) assert.ok(screen.includes(label), `tooltip ${label}`);
+  for (const label of ["home.catchUp.leaveX", "home.cardViewBody.backKOr", "Later (L)", "home.cardViewBody.openChatO", "home.cardViewBody.moreContextM", "home.cardViewBody.jOr", "home.keysSheet.closeTheKeysS"]) assert.ok(screen.includes(label), `tooltip ${label}`);
+  for (const [key, hint] of [
+    ["home.catchUp.leaveX", "(X)"],
+    ["home.cardViewBody.backKOr", "(K or ←)"],
+    ["home.cardViewBody.jOr", "(J or →)"],
+    ["home.keysSheet.closeTheKeysS", "(S)"],
+    ["home.cardViewBody.openChatO", "(O)"],
+    ["home.cardViewBody.moreContextM", "(M)"],
+  ] as const) assert.ok(english(key).includes(hint), `${key} keeps its English shortcut hint ${hint}`);
 });
 
 test("the keys read as this platform spells them: ⌘ on a Mac, Ctrl elsewhere, as Send's own hint does", () => {

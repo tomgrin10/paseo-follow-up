@@ -1,4 +1,6 @@
 import { linkablePrs } from "../shared/lite-list";
+import { useText } from "./i18n";
+import { english, type Tr } from "../shared/i18n";
 import { PrHover, pressLink } from "./pr-link";
 import { onlyFailingPr, useRerun } from "./check-actions";
 import { useEffect, useMemo, useState, useSyncExternalStore, type ReactNode } from "react";
@@ -49,7 +51,6 @@ import { CommandRow } from "./command-row";
 import { NoteLink } from "./note-link";
 import { askEnded } from "../shared/ask-ended";
 import { hoverTitle } from "./hover-title";
-import { useText } from "./i18n";
 
 /**
  * The brief card (design §2): the ask in one line, decisions as option rows, only the context needed, and the one
@@ -126,13 +127,14 @@ const ready = (picks: Record<string, string>, words: Record<string, string>) => 
  * One option. `send` answers on tap (a single-decision card); `select` marks it as this decision's pick (a card with
  * several decisions, sent together); `readonly` shows a past card, the chosen option marked and the rest dimmed.
  */
-function OptionRow({ option, recommended, sending, disabled, tight, open, onToggle, onPress, c, compact, mode = "send", selected = false, answered = false, other = false, answerLabel = "Your answer", withNote = false }: {
+function OptionRow({ option, recommended, sending, disabled, tight, open, onToggle, onPress, c, compact, mode = "send", selected = false, answered = false, other = false, answerLabel: givenAnswerLabel, withNote = false }: {
   option: BriefDecision["options"][number]; recommended: boolean; sending: boolean; disabled: boolean; tight: boolean; open: boolean; onToggle: () => void; onPress: () => void; c: Colors; compact: boolean;
   mode?: "send" | "select" | "readonly"; selected?: boolean; answered?: boolean; other?: boolean; answerLabel?: string;
   /** A single-decision card with a note typed: the tap sends this letter with it, and the row says so. */
   withNote?: boolean;
 }) {
   const tr = useText();
+  const answerLabel = givenAnswerLabel ?? tr("home.optionRow.yourAnswer");
   // The shared option row (client/option-list.tsx), as every surface draws it; this adds the card's own modes.
   const showDetail = !!option.consequence && (!tight || open);
   const readonly = mode === "readonly";
@@ -144,14 +146,14 @@ function OptionRow({ option, recommended, sending, disabled, tight, open, onTogg
   const noted = withNote && mode === "send" && !other;
   const chip = noted ? <View style={{ flexDirection: "row", alignItems: "center", gap: 5, alignSelf: compact ? "flex-start" : "center", marginTop: compact ? 4 : 0, paddingHorizontal: 8, paddingVertical: 3, borderRadius: 999, backgroundColor: withAlpha(c.accent, isLight(c) ? 0.08 : 0.14) }}>
     <Icon name="Send" size={12} color={c.accent} />
-    <Text numberOfLines={1} style={{ color: c.accent, fontSize: 12, lineHeight: 16, fontWeight: "600" }}>{`Send ${option.letter} with note`}</Text>
+    <Text numberOfLines={1} style={{ color: c.accent, fontSize: 12, lineHeight: 16, fontWeight: "600" }}>{tr("home.optionRow.sendWithNote", { letter: option.letter })}</Text>
   </View> : null;
-  const label = noted ? `Send ${option.letter} with your note: ${option.label}${recommended ? " (recommended)" : ""}` : other ? `${option.label}${readonly ? `: ${option.consequence ?? ""}` : ", write your own answer"}` : mode === "select" ? `${option.letter}: ${option.label}${recommended ? " (recommended)" : ""}` : readonly ? `${option.letter}: ${option.label}${selected ? " (your answer)" : ""}` : `Answer ${option.letter}: ${option.label}${recommended ? " (recommended)" : ""}`;
+  const label = noted ? tr("home.optionRow.sendWithYourNote", { letter: option.letter, option: option.label, recommendation: recommended ? tr("home.optionRow.recommended") : "" }) : other ? `${option.label}${readonly ? `: ${option.consequence ?? ""}` : tr("home.optionRow.writeYourOwnAnswer")}` : mode === "select" ? `${option.letter}: ${option.label}${recommended ? tr("home.optionRow.recommended") : ""}` : readonly ? `${option.letter}: ${option.label}${selected ? tr("home.optionRow.yourAnswer2") : ""}` : tr("home.optionRow.answer", { letter: option.letter, option: option.label, recommendation: recommended ? tr("home.optionRow.recommended") : "" });
   const radio = mode === "select" || other && !readonly;
   return <SharedOptionRow c={c} letter={other ? undefined : option.letter} own={other} label={option.label} consequence={showDetail ? option.consequence : null}
     recommended={recommended && !readonly} selected={marked} check disabled={disabled} still={readonly} muted={muted} dim={dim} compact={compact}
-    tag={sending ? "Sending…" : readonly && selected ? answerLabel : undefined} tagBusy={sending}
-    role={radio ? "radio" : readonly ? "text" : "button"} a11yLabel={label} a11yHint={mode === "select" && selected ? "Tap again to clear" : option.consequence ?? undefined}
+    tag={sending ? tr("home.optionRow.sending") : readonly && selected ? answerLabel : undefined} tagBusy={sending}
+    role={radio ? "radio" : readonly ? "text" : "button"} a11yLabel={label} a11yHint={mode === "select" && selected ? tr("home.optionRow.tapAgainToClear") : option.consequence ?? undefined}
     a11yState={radio ? { checked: selected, disabled } : { disabled: disabled || readonly, busy: sending }} onPress={onPress}
     below={compact ? chip : null} aside={compact ? null : chip}
     trailing={tight && !!option.consequence ? <Pressable {...hoverTitle(tr(open ? "home.iconLabel.hideMeaning" : "home.iconLabel.showMeaning", { letter: option.letter }))} accessibilityRole="button" aria-expanded={open} accessibilityLabel={tr(open ? "home.iconLabel.hideMeaning" : "home.iconLabel.showMeaning", { letter: option.letter })} onPress={onToggle}
@@ -186,6 +188,7 @@ export function BriefBody({ b, c, compact, tight, embedded, height, mode, picks,
   /** Notes on lettered picks, and which decisions have the note field open (client/question-draft.ts: they survive a remount and a reload). */
   notes?: Record<string, string>; notesOpen?: Record<string, string>; onNote?: (decisionId: string, text: string) => void; onNoteOpen?: (decisionId: string, open: boolean) => void;
 }) {
+  const tr = useText();
   const [open, setOpen] = useState<Record<string, boolean>>({});
   const [details, setDetails] = useState(false);
   const [fullContext, setFullContext] = useState(false);
@@ -195,7 +198,7 @@ export function BriefBody({ b, c, compact, tight, embedded, height, mode, picks,
   const [contextWidth, setContextWidth] = useState(0);
   const readonly = mode === "readonly";
   // An agent's brief_action answered this card for the developer: say whose answer it is, never "Your answer".
-  const answerLabel = b.answeredBy?.startsWith("agent:") ? `${b.answeredByTitle ?? "An agent"}'s answer` : "Your answer";
+  const answerLabel = b.answeredBy?.startsWith("agent:") ? tr("home.briefBody.sAnswer", { agentName: b.answeredByTitle ?? tr("home.briefBody.anAgent") }) : tr("home.briefBody.yourAnswer");
   const extra = !!b.context || b.facts.length > 0 || b.links.length > 0;
   const showExtra = readonly || !tight || details || extrasFit(b, height);
   const numbered = b.decisions.length > 1;
@@ -219,46 +222,46 @@ export function BriefBody({ b, c, compact, tight, embedded, height, mode, picks,
         </OptionList>
         {/* Something else's field with its Send answer, kept on screen together while typing (DockedPane). */}
         {!readonly && isOther(picks[d.id]) && <View {...PRIMARY_FORM} style={{ gap: 8 }}>
-          <WithImages img={img} c={c} compact={compact} row={rowAt === d.id}><DictatedField theme={{ colors: c } as Theme} compact={compact} accessibilityLabel={`Your answer${numbered ? ` to question ${i + 1}` : ""}, required`} placeholder="Your answer (required)" placeholderTextColor={c.foregroundMuted} autoFocus multiline maxLength={2000}
+          <WithImages img={img} c={c} compact={compact} row={rowAt === d.id}><DictatedField theme={{ colors: c } as Theme} compact={compact} accessibilityLabel={tr("home.briefBody.yourAnswerRequired", { question: numbered ? tr("home.briefBody.toQuestion", { number: i + 1 }) : "" })} placeholder={tr("home.briefBody.yourAnswerRequired2")} placeholderTextColor={c.foregroundMuted} autoFocus multiline maxLength={2000}
             value={words[d.id] ?? ""} editable={!busy} onChangeText={t => onWords?.(d.id, t)}
             style={{ minHeight: compact ? 66 : 58, paddingHorizontal: 10, paddingVertical: 8, borderRadius: 8, borderWidth: 1, borderColor: words[d.id]?.trim() ? c.border : withAlpha(c.accent, 0.7), color: c.foreground, backgroundColor: c.surface0, fontSize: 14, lineHeight: 20, textAlignVertical: "top" }} /></WithImages>
           {mode === "send" && <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 10 }}>
-            <Btn shortcut label="Send answer" loading={busy === `${d.id}:${OTHER}`} icon="Send" primary disabled={!words[d.id]?.trim() || !!busy || !!img?.blocked} onPress={() => onSendOther?.(d.id)} c={c} compact={compact} />
+            <Btn shortcut label={tr("home.briefBody.sendAnswer")} loading={busy === `${d.id}:${OTHER}`} icon="Send" primary disabled={!words[d.id]?.trim() || !!busy || !!img?.blocked} onPress={() => onSendOther?.(d.id)} c={c} compact={compact} />
             {!words[d.id]?.trim() && <Text style={{ flexShrink: 1, color: c.foregroundMuted, fontSize: 12, lineHeight: 16 }}>{OWN_ANSWER_HINT}</Text>}
           </View>}
         </View>}
         {/* A note on a lettered pick ("A, but…"): quiet until asked for, never in the way of the one-tap answer. */}
         {!readonly && !isOther(picks[d.id]) && (notesOpen[d.id] ? <View {...PRIMARY_FORM} style={{ gap: 6, marginTop: 2 }}>
-          <Text style={{ color: c.foregroundMuted, fontSize: 12, lineHeight: 16, fontWeight: "600" }}>Note</Text>
-          <WithImages img={img} c={c} compact={compact} row={rowAt === d.id}><DictatedField theme={{ colors: c } as Theme} compact={compact} accessibilityLabel={`Note for the agent${numbered ? ` on decision ${i + 1}` : ""}, optional`} placeholder={mode === "select" ? "Sent with your pick for this decision" : "Sent with the option you tap"}
+          <Text style={{ color: c.foregroundMuted, fontSize: 12, lineHeight: 16, fontWeight: "600" }}>{tr("home.briefBody.note")}</Text>
+          <WithImages img={img} c={c} compact={compact} row={rowAt === d.id}><DictatedField theme={{ colors: c } as Theme} compact={compact} accessibilityLabel={tr("home.briefBody.noteForTheAgentOptional", { decision: numbered ? tr("home.briefBody.onDecision", { number: i + 1 }) : "" })} placeholder={mode === "select" ? tr("home.briefBody.sentWithYourPickForThisDecision") : tr("home.briefBody.sentWithTheOptionYouTap")}
             placeholderTextColor={c.foregroundMuted} autoFocus={focusNote === d.id} multiline maxLength={2000} value={notes[d.id] ?? ""} editable={!busy} onChangeText={t => onNote?.(d.id, t)}
             style={{ minHeight: compact ? 66 : 58, paddingHorizontal: 10, paddingVertical: 8, borderRadius: 8, borderWidth: 1, borderColor: c.border, color: c.foreground, backgroundColor: c.surface0, fontSize: 14, lineHeight: 20, textAlignVertical: "top" }} /></WithImages>
-          <NoteLink icon="X" label="Remove note" a11y={`Remove the note${numbered ? ` on decision ${i + 1}` : ""}`} disabled={!!busy} onPress={() => { onNote?.(d.id, ""); onNoteOpen?.(d.id, false); setFocusNote(null); }} c={c} compact={compact} />
+          <NoteLink icon="X" label={tr("home.briefBody.removeNote")} a11y={tr("home.briefBody.removeTheNote", { decision: numbered ? tr("home.briefBody.onDecision", { number: i + 1 }) : "" })} disabled={!!busy} onPress={() => { onNote?.(d.id, ""); onNoteOpen?.(d.id, false); setFocusNote(null); }} c={c} compact={compact} />
         </View> : done ? null : <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", columnGap: 14 }}>
-          <NoteLink icon="MessageSquarePlus" label="Add note" a11y={numbered ? `Add note to decision ${i + 1}` : "Add note"} disabled={!!busy} onPress={() => { setFocusNote(d.id); onNoteOpen?.(d.id, true); }} c={c} compact={compact} />
+          <NoteLink icon="MessageSquarePlus" label={tr("home.briefBody.addNote")} a11y={numbered ? tr("home.briefBody.addNoteToDecision", { number: i + 1 }) : tr("home.briefBody.addNote")} disabled={!!busy} onPress={() => { setFocusNote(d.id); onNoteOpen?.(d.id, true); }} c={c} compact={compact} />
         </View>)}
       </View>}
-      {readonly && !!d.chosen && !isOther(d.chosen) && !!d.words && <RichText selectable linkColor={c.foreground} style={{ color: c.foregroundMuted, fontSize: 13, lineHeight: 18 }}>{`Note: ${d.words}`}</RichText>}
-      {readonly && b.state === "answered" && d.options.length > 0 && !d.chosen && numbered && <Text style={{ color: c.foregroundMuted, fontSize: 12, lineHeight: 16 }}>Skipped</Text>}
-      {!readonly && b.questionIds.length > 0 && mode === "send" && !tight && !d.options.length && <Text style={{ color: c.foregroundMuted, fontSize: 12, lineHeight: 16 }}>{embedded ? "Reply below." : "Reply in the composer."}</Text>}
-      {!readonly && b.questionIds.length > 0 && (mode === "select" || tight) && !d.options.length && <Text style={{ color: c.foregroundMuted, fontSize: 12, lineHeight: 16 }}>{embedded ? "Reply below." : "Reply in the composer."}</Text>}
+      {readonly && !!d.chosen && !isOther(d.chosen) && !!d.words && <RichText selectable linkColor={c.foreground} style={{ color: c.foregroundMuted, fontSize: 13, lineHeight: 18 }}>{tr("home.briefBody.note2", { words: d.words })}</RichText>}
+      {readonly && b.state === "answered" && d.options.length > 0 && !d.chosen && numbered && <Text style={{ color: c.foregroundMuted, fontSize: 12, lineHeight: 16 }}>{tr("home.briefBody.skipped")}</Text>}
+      {!readonly && b.questionIds.length > 0 && mode === "send" && !tight && !d.options.length && <Text style={{ color: c.foregroundMuted, fontSize: 12, lineHeight: 16 }}>{embedded ? tr("home.briefBody.replyBelow") : tr("home.briefBody.replyInTheComposer")}</Text>}
+      {!readonly && b.questionIds.length > 0 && (mode === "select" || tight) && !d.options.length && <Text style={{ color: c.foregroundMuted, fontSize: 12, lineHeight: 16 }}>{embedded ? tr("home.briefBody.replyBelow") : tr("home.briefBody.replyInTheComposer")}</Text>}
     </View>; })}
 
     {!!b.mono && !b.ask.endsWith(b.mono) && <View style={{ borderRadius: 8, backgroundColor: withAlpha(c.statusDanger, isLight(c) ? 0.07 : 0.1), paddingHorizontal: 10, paddingVertical: 8 }}>
       <RichText selectable numberOfLines={tight && !readonly ? 3 : undefined} style={{ color: c.foreground, fontFamily: mono(), fontSize: 12, lineHeight: 18 }}>{b.mono}</RichText>
     </View>}
 
-    {!readonly && extra && tight && !extrasFit(b, height) && <Pressable accessibilityRole="button" aria-expanded={details} accessibilityLabel={details ? "Hide details" : "Show details"} onPress={() => setDetails(v => !v)} hitSlop={6}
+    {!readonly && extra && tight && !extrasFit(b, height) && <Pressable accessibilityRole="button" aria-expanded={details} accessibilityLabel={details ? tr("home.briefBody.hideDetails") : tr("home.briefBody.showDetails")} onPress={() => setDetails(v => !v)} hitSlop={6}
       style={{ flexDirection: "row", alignItems: "center", gap: 4, alignSelf: "flex-start", minHeight: compact ? 44 : 24 }}>
       <View style={{ transform: [{ rotate: details ? "90deg" : "0deg" }] }}><Icon name="ChevronRight" size={14} color={c.foregroundMuted} /></View>
-      <Text style={{ color: c.foregroundMuted, fontSize: 13, lineHeight: 18, fontWeight: "500" }}>Details</Text>
+      <Text style={{ color: c.foregroundMuted, fontSize: 13, lineHeight: 18, fontWeight: "500" }}>{tr("home.briefBody.details")}</Text>
     </Pressable>}
 
     {showExtra && !!b.context && <View onLayout={e => setContextWidth(e.nativeEvent.layout.width)}>
       <RichText selectable linkColor={c.foreground} numberOfLines={readonly || fullContext ? undefined : CONTEXT_LINES} style={{ color: c.foregroundMuted, fontSize: 13, lineHeight: 19 }}>{b.context}</RichText>
     </View>}
     {/* Clamped by lines (a word boundary, with an ellipsis), never cut in the data; long context opens in full. */}
-    {showExtra && !readonly && clamps(b.context, CONTEXT_LINES, contextWidth) && <Reveal label="Show more" openLabel="Show less" open={fullContext} onPress={() => setFullContext(v => !v)} c={c} compact={compact} />}
+    {showExtra && !readonly && clamps(b.context, CONTEXT_LINES, contextWidth) && <Reveal label={tr("home.briefBody.showMore")} openLabel={tr("home.briefBody.showLess")} open={fullContext} onPress={() => setFullContext(v => !v)} c={c} compact={compact} />}
 
     {/* ask-to-run-shows-the-command: an Action's command after its reason, verbatim with Copy and Open in terminal, while it asks. */}
     {!readonly && !!b.command && <CommandRow command={b.command} workspaceId={b.workspaceId ?? workspace?.id ?? null} theme={{ colors: c } as Theme} compact={compact} />}
@@ -280,15 +283,16 @@ export function BriefBody({ b, c, compact, tight, embedded, height, mode, picks,
 
 /** The decision-card's send bar: one message for every pick, or an explicit partial send that names what it skips. */
 function SendBar({ b, picks, noted = 0, busy, error, onSend, c, compact }: { b: Brief; picks: Record<string, string>; noted?: number; busy: string | null; error: string | null; onSend: () => void; c: Colors; compact: boolean }) {
+  const tr = useText();
   const bar = sendBar(b, picks);
   return <View style={{ gap: 6 }}>
     <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 10 }}>
       <Btn shortcut label={bar.label} loading={busy === "answers"} icon="Send" primary={bar.ready && !bar.partial} disabled={!bar.ready || !!busy} onPress={onSend} c={c} compact={compact} />
-      {!bar.ready && <Text style={{ flexShrink: 1, color: c.foregroundMuted, fontSize: 12, lineHeight: 16 }}>Pick your answers, then send them in one message.</Text>}
-      {bar.ready && noted > 0 && <Text style={{ flexShrink: 1, color: c.foregroundMuted, fontSize: 12, lineHeight: 16 }}>{noted === 1 ? "1 with a note" : `${noted} with notes`}</Text>}
+      {!bar.ready && <Text style={{ flexShrink: 1, color: c.foregroundMuted, fontSize: 12, lineHeight: 16 }}>{tr("home.sendBar.pickYourAnswersThenSendThemInOne")}</Text>}
+      {bar.ready && noted > 0 && <Text style={{ flexShrink: 1, color: c.foregroundMuted, fontSize: 12, lineHeight: 16 }}>{tr("home.sendBar.noted", { count: noted })}</Text>}
     </View>
     {bar.skipped && <Text style={{ color: c.foregroundMuted, fontSize: 12, lineHeight: 16 }}>{bar.skipped}</Text>}
-    {!!error && <Text accessibilityRole="alert" style={{ color: c.statusDanger, fontSize: 13, lineHeight: 18 }}>Couldn't send: {error} Your picks are kept; try again.</Text>}
+    {!!error && <Text accessibilityRole="alert" style={{ color: c.statusDanger, fontSize: 13, lineHeight: 18 }}>{tr("home.sendBar.failed", { error })}</Text>}
   </View>;
 }
 
@@ -325,6 +329,7 @@ function Reveal({ label, openLabel, open, onPress, c, compact }: { label: string
  * "Show full question" opens the original read-only. Superseded or signed off: the one muted line, plus "Show original".
  */
 function Past({ b, c, now, compact, height, pending = false, onResend, resending = false, questions = [], workspace }: { workspace?: ListWorkspace; b: Brief; c: Colors; now: number; compact: boolean; height: number; pending?: boolean; onResend?: () => void; resending?: boolean; questions?: readonly ListQuestion[] }) {
+  const tr = useText();
   const [expanded, setExpanded] = useState(false);
   const answered = b.state === "answered";
   // Its questions' answers as every surface reads them (briefAnswerStatus): copied or in the message box is "not sent
@@ -343,14 +348,14 @@ function Past({ b, c, now, compact, height, pending = false, onResend, resending
   const cancelled = b.delivery?.state === "cancelled";
   // Pending reads as in progress (a dashed circle), and becomes the solid check when the send lands.
   const icon = b.state === "superseded" ? "History" : failed ? "CircleAlert" : sending ? "CircleDashed" : "CircleCheck";
-  const spoken = pending ? `Done, sending (undo available): ${ask}` : unsent ? `${status!.label}: ${ask}` : failed ? `Answer not delivered: ${ask}` : sending ? `Answered, sending to the agent: ${ask}` : undefined;
+  const spoken = pending ? tr("home.past.doneSendingUndoAvailable", { ask: ask }) : unsent ? `${status!.label}: ${ask}` : failed ? tr("home.past.answerNotDelivered", { ask: ask }) : sending ? tr("home.past.answeredSendingToTheAgent", { ask: ask }) : undefined;
   const color = failed ? c.statusWarning : pastTone(b.state, sending) === "success" ? c.statusSuccess : c.foregroundMuted;
   // A Done card already says "Done" as its outcome; its time stands alone rather than repeating it.
-  const right = delivery && !pending ? delivery.label : unsent ? status!.label : answered && b.outcomeAt ? (b.outcome === "Done" ? clock(b.outcomeAt) : `Answered ${clock(b.outcomeAt)}`) : age(b.outcomeAt ?? b.at, now);
+  const right = delivery && !pending ? delivery.label : unsent ? status!.label : answered && b.outcomeAt ? (b.outcome === "Done" ? clock(b.outcomeAt) : tr("home.past.answered", { time: clock(b.outcomeAt) })) : age(b.outcomeAt ?? b.at, now);
   // Failed (the rare loud case) says so with Retry; a timer's wait (Queued, Retrying) offers Try now; Cancelled says why.
   const undelivered = (indent: number) => delivery && !pending && (failed || cancelled || delivery.action === "try-now") && <View style={{ paddingLeft: indent, gap: 8, alignItems: "flex-start" }}>
-    <Text accessibilityRole={failed ? "alert" : undefined} style={{ color: failed ? c.statusWarning : c.foregroundMuted, fontSize: 13, lineHeight: 18 }}>{failed ? `${delivery.detail} Your answer is kept.` : delivery.detail}</Text>
-    {onResend && delivery.action && <Btn label={delivery.action === "retry" ? "Retry" : "Try now"} loading={resending} icon="RotateCcw" primary={delivery.action === "retry"} onPress={onResend} disabled={resending} c={c} compact={compact} hint={delivery.action === "retry" ? "Sends the same answer again" : "Tries sending it now"} />}
+    <Text accessibilityRole={failed ? "alert" : undefined} style={{ color: failed ? c.statusWarning : c.foregroundMuted, fontSize: 13, lineHeight: 18 }}>{failed ? tr("home.past.yourAnswerIsKept", { detail: delivery.detail }) : delivery.detail}</Text>
+    {onResend && delivery.action && <Btn label={delivery.action === "retry" ? tr("home.past.retry") : tr("home.past.tryNow")} loading={resending} icon="RotateCcw" primary={delivery.action === "retry"} onPress={onResend} disabled={resending} c={c} compact={compact} hint={delivery.action === "retry" ? tr("home.past.sendsTheSameAnswerAgain") : tr("home.past.triesSendingItNow")} />}
   </View>;
   const body = expanded && <View style={{ gap: 10, paddingTop: 4 }}>
     <BriefBody b={b} c={c} compact={compact} tight={false} embedded height={height} mode="readonly" picks={{}} onPick={() => undefined} busy={null} workspace={workspace} />
@@ -367,12 +372,12 @@ function Past({ b, c, now, compact, height, pending = false, onResend, resending
       <Text style={{ color: c.foregroundMuted, fontSize: 12, lineHeight: 16, fontVariant: ["tabular-nums"] }}>{right}</Text>
     </View>
     {undelivered(25)}
-    {hasOriginal(b) && <View style={{ paddingLeft: 25 }}><Reveal label={answered ? (b.kind === "action" ? "Show full ask" : "Show full question") : "Show original"} open={expanded} onPress={() => setExpanded(v => !v)} c={c} compact={compact} /></View>}
+    {hasOriginal(b) && <View style={{ paddingLeft: 25 }}><Reveal label={answered ? (b.kind === "action" ? tr("home.past.showFullAsk") : tr("home.past.showFullQuestion")) : tr("home.past.showOriginal")} open={expanded} onPress={() => setExpanded(v => !v)} c={c} compact={compact} /></View>}
     {body}
   </View>;
   // Answered with picks: the ask, then each decision's question and the picked option, so the answer is never
   // separated from what it answered.
-  return <View accessibilityRole="summary" accessibilityLabel={spoken ?? `Answered: ${ask}`} style={{ marginVertical: 10, gap: 8, paddingVertical: 10, paddingHorizontal: 12, borderRadius: 10, borderWidth: 1, borderColor: c.border }}>
+  return <View accessibilityRole="summary" accessibilityLabel={spoken ?? tr("home.past.answered2", { ask: ask })} style={{ marginVertical: 10, gap: 8, paddingVertical: 10, paddingHorizontal: 12, borderRadius: 10, borderWidth: 1, borderColor: c.border }}>
     <View style={{ flexDirection: "row", gap: 8, alignItems: "flex-start" }}>
       <View style={{ paddingTop: 2 }}><Icon name={icon} size={15} color={color} /></View>
       <RichText style={{ flex: 1, minWidth: 0, color: c.foreground, fontSize: 14, lineHeight: 20, fontWeight: "600" }}>{ask}</RichText>
@@ -381,11 +386,11 @@ function Past({ b, c, now, compact, height, pending = false, onResend, resending
     {!expanded && <View style={{ gap: 6, paddingLeft: 23 }}>
       {pastRows(b).map(r => <View key={r.id} style={{ gap: 1 }}>
         {!!r.question && <RichText linkColor={c.foreground} numberOfLines={2} style={{ color: c.foregroundMuted, fontSize: 12, lineHeight: 16 }}>{r.question}</RichText>}
-        <RichText style={{ color: r.answer ? c.foreground : c.foregroundMuted, fontSize: 13, lineHeight: 19, fontWeight: r.answer ? "600" : "400" }}>{r.answer ?? "Skipped"}</RichText>
+        <RichText style={{ color: r.answer ? c.foreground : c.foregroundMuted, fontSize: 13, lineHeight: 19, fontWeight: r.answer ? "600" : "400" }}>{r.answer ?? tr("home.past.skipped")}</RichText>
       </View>)}
     </View>}
     {undelivered(23)}
-    <View style={{ paddingLeft: 23 }}><Reveal label="Show full question" open={expanded} onPress={() => setExpanded(v => !v)} c={c} compact={compact} /></View>
+    <View style={{ paddingLeft: 23 }}><Reveal label={tr("home.past.showFullQuestion")} open={expanded} onPress={() => setExpanded(v => !v)} c={c} compact={compact} /></View>
     {expanded && <View style={{ paddingLeft: 23 }}>{body}</View>}
   </View>;
 }
@@ -413,15 +418,17 @@ export function BriefCard(props: BriefCardProps) {
 
 /** The agent's own ask that a blocker card headlines over: a card of its own, its words only. */
 function AgentAskCard({ ask, context, theme, compact, bare }: { ask: string; context: string | null; theme: Theme; compact: boolean; bare: boolean }) {
+  const tr = useText();
   const c = theme.colors;
   return <View testID="follow-up-agent-ask" accessibilityRole="summary" style={[{ marginTop: bare ? 12 : 8, gap: 3, paddingHorizontal: 12, paddingVertical: 10, borderRadius: 10, borderWidth: 1, borderColor: c.border }]}>
-    <Text style={{ color: c.foregroundMuted, fontSize: 12, lineHeight: 16, fontWeight: "600" }}>From the agent</Text>
+    <Text style={{ color: c.foregroundMuted, fontSize: 12, lineHeight: 16, fontWeight: "600" }}>{tr("home.briefCardBody.fromTheAgent")}</Text>
     <RichText style={{ color: c.foreground, fontSize: compact ? 15 : 14, lineHeight: 20 }}>{ask}</RichText>
     {!!context && <RichText linkColor={c.foreground} numberOfLines={3} style={{ color: c.foregroundMuted, fontSize: 13, lineHeight: 19 }}>{context}</RichText>}
   </View>;
 }
 
 function BriefCardBody({ item, theme, layout, agentId, deps, embedded = false, snoozed = false, bare = false, onDismissed }: BriefCardProps) {
+  const tr = useText();
   const c = theme.colors; const row = useMemo(() => wholeBrief(item.data), [item.data]); const compact = layout.compact;
   // The row is a snapshot; the live brief decides (shownBrief). Only a row that still looks open asks, one query per
   // agent for every card in its chat. A card is actionable only when the server says this exact brief is open.
@@ -497,7 +504,7 @@ function BriefCardBody({ item, theme, layout, agentId, deps, embedded = false, s
   const resend = () => {
     // Only a send in flight blocks it: a resolved card is never "actionable", but its undelivered answer can go again.
     if (sending || !b.answerId) return; setBusy("resend");
-    void runAction({ label: "Answer", toast, run: () => act({ agentId, briefId: b.id, answerId: b.answerId! }), success: () => null, reconcile, failure: "Your answer wasn't sent again" }).finally(() => setBusy(null));
+    void runAction({ label: tr("home.briefCardBody.answer"), toast, run: () => act({ agentId, briefId: b.id, answerId: b.answerId! }), success: () => null, reconcile, failure: tr("home.briefCardBody.yourAnswerWasnTSentAgain") }).finally(() => setBusy(null));
   };
   // An add-reviewers card for a PR the agent merges itself isn't an ask: gone the moment the repository flips to No
   // review, back on Undo (invariant a-no-review-repo-never-asks-for-review-or-merge).
@@ -512,7 +519,7 @@ function BriefCardBody({ item, theme, layout, agentId, deps, embedded = false, s
   </View>;
   if (shown.brief.state !== "open") return <Past b={shown.brief} c={c} now={now} compact={compact} height={height} onResend={b.answerId ? resend : undefined} resending={sending === "resend"} questions={workspace?.questions} workspace={workspace} />;
   // Muted until the send lands: the server's answered brief then replaces this, green.
-  if (marked) return <Past b={{ ...b, state: "answered", outcome: "Done", outcomeAt: marked }} pending={!sent} c={c} now={now} compact={compact} height={height} />;
+  if (marked) return <Past b={{ ...b, state: "answered", outcome: DONE_OUTCOME, outcomeAt: marked }} pending={!sent} c={c} now={now} compact={compact} height={height} />;
   if (answering) return <Past b={answering} c={c} now={now} compact={compact} height={height} questions={workspace?.questions} />;
 
   const attention = c.statusWarning;
@@ -524,16 +531,16 @@ function BriefCardBody({ item, theme, layout, agentId, deps, embedded = false, s
   // dismissing-anything-in-needs-you-sends-the-agent-nothing: an ask still in Needs you (or in Later) has the small x
   // beside its age. It signs the row off as dismissed: the agent is sent nothing, and a restated ask isn't flagged again.
   const x = flaggedAct && shown.actionable && agentId ? <View style={{ marginVertical: compact ? -8 : -5, marginRight: compact ? -8 : -6 }}>
-    <DismissX theme={theme} compact={compact} label="Remove the agent's ask" disabled={!!sending} onPress={() => dismiss({ agentId }, { onDismissed })} />
+    <DismissX theme={theme} compact={compact} label={tr("home.briefCardBody.removeTheAgentSAsk")} disabled={!!sending} onPress={() => dismiss({ agentId }, { onDismissed })} />
   </View> : null;
   const border = acts ? withAlpha(attention, isLight(c) ? 0.5 : 0.45) : c.border;
   // Every send from the card (a pick, Something else, Send answers, the keyboard's Send) goes through runAction: the
   // card keeps the picks and words and says what failed, and the toast offers Retry. Success is the card itself.
   // One answerId per Send: the toast's Retry runs the same closure, so it repeats this answer instead of sending a second.
-  const run = async (key: string, work: (answerId: string) => Promise<unknown>, failure = "Your answer wasn't sent") => {
+  const run = async (key: string, work: (answerId: string) => Promise<unknown>, failure = tr("home.briefCardBody.yourAnswerWasnTSent")) => {
     if (busy) return; setBusy(key); setError(null);
     const answerId = newAnswerId();
-    await runAction({ label: "Brief", toast, run: () => work(answerId), success: () => null, onError: e => setError(errorText(e)), reconcile, failure });
+    await runAction({ label: tr("home.briefCardBody.brief"), toast, run: () => work(answerId), success: () => null, onError: e => setError(errorText(e)), reconcile, failure });
     setBusy(null);
   };
   // Done: "Done: <ask>" can't be unsent, so it goes out when the toast's Undo window ends (runUndoable). A failure
@@ -551,9 +558,9 @@ function BriefCardBody({ item, theme, layout, agentId, deps, embedded = false, s
     const card = doneQ && workspace ? { wid: workspace.id, qid: doneQ.id } : null;
     if (card) { setPendingAnswer(card.wid, card.qid, { choice: TASK_DONE.letter, words }); markSentHere(card.wid, card.qid); }
     const undone = () => { setMarked(null); if (card) clearPendingAnswer(card.wid, card.qid); };
-    const id = runUndoable("Telling the agent it's done", { label: "Done", toast, run: async (): Promise<unknown> => card ? answerQuestion({ workspaceId: card.wid, questionId: card.qid, choice: TASK_DONE.letter, ...(words ? { words } : {}), ...withImages(), action: "send" })
-      : act({ agentId, briefId: b.id, move: "done", answerId: doneId }), success: "Marked done. The agent has it.",
-      failure: "Done not sent", open: () => deps.openAgent(agentId), onSuccess: () => { setSent(true); if (card) confirmPendingAnswer(card.wid, card.qid); }, onError: e => { undone(); setError(errorText(e)); }, reconcile: e => { undone(); reconcile(e); } }, undone, `done:${b.id}`, () => deps.endDone?.(agentId));
+    const id = runUndoable(tr("home.briefCardBody.tellingTheAgentItSDone"), { label: tr("home.briefCardBody.done"), toast, run: async (): Promise<unknown> => card ? answerQuestion({ workspaceId: card.wid, questionId: card.qid, choice: TASK_DONE.letter, ...(words ? { words } : {}), ...withImages(), action: "send" })
+      : act({ agentId, briefId: b.id, move: "done", answerId: doneId }), success: tr("home.briefCardBody.markedDoneTheAgentHasIt"),
+      failure: tr("home.briefCardBody.doneNotSent"), open: () => deps.openAgent(agentId), onSuccess: () => { setSent(true); if (card) confirmPendingAnswer(card.wid, card.qid); }, onError: e => { undone(); setError(errorText(e)); }, reconcile: e => { undone(); reconcile(e); } }, undone, `done:${b.id}`, () => deps.endDone?.(agentId));
     // The pill's Undo is this toast's Undo: it closes the toast (so nothing is sent) and reopens the card.
     if (id !== null) deps.noteDone?.(agentId, () => { dismissToast(id); undone(); });
   };
@@ -574,7 +581,7 @@ function BriefCardBody({ item, theme, layout, agentId, deps, embedded = false, s
     else if ((m.kind === "merge" || m.kind === "add_reviewers") && m.prKey) { if (workspace?.prs.some(p => p.key === m.prKey)) setSheet({ key: m.prKey, intent: m.kind === "merge" ? "merge" : "reviewers" }); else if (b.workspaceId) deps.openPanel(b.workspaceId); }
     else if (m.kind === "open_pr" && m.url) pressLink(m.url, () => openLinkQuietly(m.url!, { workspaceId: b.workspaceId }));
     else if (m.kind === "sign_off_next") { deps.signOff(agentId); deps.openNext(agentId); }
-    else if (m.kind === "retry") void run("retry", answerId => act({ agentId, briefId: b.id, move: "retry", answerId }), "Retry didn't start");
+    else if (m.kind === "retry") void run("retry", answerId => act({ agentId, briefId: b.id, move: "retry", answerId }), tr("home.briefCardBody.retryDidnTStart"));
     else if (m.kind === "done") markDone();
     else if (m.kind === "copy_error" && b.mono) void copyText(b.mono).catch(() => undefined);
     else if (m.kind === "open_subagent" && m.agentId) deps.openAgent(m.agentId);
@@ -582,16 +589,16 @@ function BriefCardBody({ item, theme, layout, agentId, deps, embedded = false, s
   // A merge runs Follow-up's own merge flow, so it needs the tracked workspace; without one it isn't offered.
   const tracked = b.moves.filter(m => (m.kind !== "merge" && m.kind !== "add_reviewers") || !!b.workspaceId);
   // A decision brief that folded into an action card still gets the card's one Done, first.
-  const moves: BriefMove[] = doneQ && !tracked.some(m => m.kind === "done") ? [{ kind: "done", label: "Done", prKey: null, url: null, agentId: null }, ...tracked] : tracked;
+  const moves: BriefMove[] = doneQ && !tracked.some(m => m.kind === "done") ? [{ kind: "done", label: tr("home.briefCardBody.done"), prKey: null, url: null, agentId: null }, ...tracked] : tracked;
 
   if (b.slim) {
     // Permission: Paseo's own prompt below is the control (F9). Fallback: the paragraph is right above.
     // The label and age share the top line so the ask always gets the full width; at a narrow panel the move wraps under it.
-    return <RevealScope accessibilityRole="summary" accessibilityLabel={`${acts ? "Needs you: " : ""}${askText}.${b.sourceLine ? ` ${b.sourceLine}` : ""}`}
+    return <RevealScope accessibilityRole="summary" accessibilityLabel={`${acts ? tr("home.briefCardBody.needsYou") : ""}${askText}.${b.sourceLine ? ` ${b.sourceLine}` : ""}`}
       style={[{ marginVertical: embedded ? 0 : 10, gap: 4, paddingHorizontal: 12, paddingVertical: 10, borderRadius: 10, borderWidth: 1, borderColor: border }, bare && BARE]}>
       <View style={{ flexDirection: "row", alignItems: "center", gap: 7 }}>
         <Icon name={ICON[b.kind]} size={14} color={tone} />
-        <Text numberOfLines={1} style={{ flexShrink: 1, color: acts ? attention : tone, fontSize: 12, lineHeight: 16, fontWeight: "600" }}>{acts && !bare ? "Needs you" : flaggedAct && !bare ? "Later" : word(b.kind)}</Text>
+        <Text numberOfLines={1} style={{ flexShrink: 1, color: acts ? attention : tone, fontSize: 12, lineHeight: 16, fontWeight: "600" }}>{acts && !bare ? tr("home.briefCardBody.needsYou2") : flaggedAct && !bare ? tr("home.briefCardBody.later") : word(b.kind)}</Text>
         <View style={{ flex: 1 }} />
         {/* In Later the age would read as a second clock beside "Later until"; the pane header keeps it. */}
         {!snoozed && <Text style={{ color: c.foregroundMuted, fontSize: 12, lineHeight: 16, fontVariant: ["tabular-nums"] }}>{ageText}</Text>}
@@ -600,7 +607,7 @@ function BriefCardBody({ item, theme, layout, agentId, deps, embedded = false, s
       <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", columnGap: 10, rowGap: 8 }}>
         <RichText numberOfLines={3} tooltip={askText}
           style={{ flexGrow: 1, flexShrink: 1, flexBasis: 200, minWidth: 0, color: acts ? c.foreground : c.foregroundMuted, fontSize: 14, lineHeight: 20, fontWeight: acts ? "600" : "400" }}>{askText}</RichText>
-        {moves.map(m => <Btn key={m.kind} label={moveLabel(m)} icon={moveIcon(m)} disabled={moveOff(m)} onPress={() => press(m)} c={c} compact={compact} hint={MOVE_HINT[m.kind]} />)}
+        {moves.map(m => <Btn key={m.kind} label={moveLabel(m)} icon={moveIcon(m)} disabled={moveOff(m)} onPress={() => press(m)} c={c} compact={compact} hint={moveHints(tr)[m.kind]} />)}
         {rerun && <Btn label={rerun.label} icon={rerun.icon} disabled={rerun.busy || rerun.done} onPress={rerun.run} c={c} compact={compact} hint={rerun.a11y} />}
       </View>
       {!!error && <Text accessibilityRole="alert" style={{ color: c.statusDanger, fontSize: 13, lineHeight: 18 }}>{error}</Text>}
@@ -668,23 +675,23 @@ function BriefCardBody({ item, theme, layout, agentId, deps, embedded = false, s
     const words = reply?.trim();
     if (!words) return;
     void run("reply", async answerId => {
-      setAnswering({ ...b, state: "answered", outcome: "You replied", outcomeAt: new Date().toISOString(), delivery: { state: "sending", error: null } });
+      setAnswering({ ...b, state: "answered", outcome: tr("home.briefCardBody.youReplied"), outcomeAt: new Date().toISOString(), delivery: { state: "sending", error: null } });
       const release = deps.holdAnswered?.(agentId);
       if (img.blocked) throw new Error(img.blocked);
       try { await act({ agentId, briefId: b.id, reply: words, answerId, ...withImages() }); img.clear(); setReply(null); }
       catch (e) { setAnswering(null); release?.(); throw e; }
-    }, "Reply not sent");
+    }, tr("home.briefCardBody.replyNotSent"));
   };
   const sendOther = (decisionId: string) => { const text = words[decisionId]?.trim(); if (text) void run(`${decisionId}:${OTHER}`, async answerId => { await answer([{ decisionId, choice: OTHER, words: text }], answerId); clearCard(b, where); }); };
-  return <RevealScope accessibilityRole="summary" accessibilityLabel={`${acts ? "Needs you" : flaggedAct ? "Later" : word(b.kind)}: ${askText}`}
+  return <RevealScope accessibilityRole="summary" accessibilityLabel={`${acts ? tr("home.briefCardBody.needsYou2") : flaggedAct ? tr("home.briefCardBody.later") : word(b.kind)}: ${askText}`}
     style={[{ marginVertical: embedded ? 0 : 10, borderRadius: 12, borderWidth: 1, borderColor: border, backgroundColor: c.surface1, overflow: "hidden" }, bare && BARE]}>
     <SubmitScope message compact={compact} enabled={(!!keySend || !!reply?.trim()) && !busy} onSubmit={() => reply?.trim() ? sendReply() : keySend?.()} style={{ paddingHorizontal: pad, paddingTop: compact ? 12 : 14, paddingBottom: 14, gap: tight ? 10 : 12 }}>
       <View style={{ gap: 4 }}>
         <View style={{ flexDirection: "row", alignItems: "center", gap: 7 }}>
           <Icon name={ICON[b.kind]} size={14} color={tone} />
-          <Text style={{ color: acts ? attention : tone, fontSize: 12, lineHeight: 16, fontWeight: "600" }}>{acts && !bare ? "Needs you" : flaggedAct && !bare ? "Later" : word(b.kind)}</Text>
+          <Text style={{ color: acts ? attention : tone, fontSize: 12, lineHeight: 16, fontWeight: "600" }}>{acts && !bare ? tr("home.briefCardBody.needsYou2") : flaggedAct && !bare ? tr("home.briefCardBody.later") : word(b.kind)}</Text>
           {flaggedAct && !bare && <Text style={{ color: c.foregroundMuted, fontSize: 12, lineHeight: 16 }}>{word(b.kind)}</Text>}
-          {multi && <Text accessibilityLiveRegion="polite" style={{ color: c.foregroundMuted, fontSize: 12, lineHeight: 16, fontVariant: ["tabular-nums"] }}>· {pickedCount(b, sendable)} of {askedDecisions(b).length} picked</Text>}
+          {multi && <Text accessibilityLiveRegion="polite" style={{ color: c.foregroundMuted, fontSize: 12, lineHeight: 16, fontVariant: ["tabular-nums"] }}>{tr("home.briefCardBody.pickedCount", { picked: pickedCount(b, sendable), total: askedDecisions(b).length })}</Text>}
           <View style={{ flex: 1 }} />
           {/* In Later the age would read as a second clock beside "Later until"; the pane header keeps it. */}
         {!snoozed && <Text style={{ color: c.foregroundMuted, fontSize: 12, lineHeight: 16, fontVariant: ["tabular-nums"] }}>{ageText}</Text>}
@@ -710,22 +717,22 @@ function BriefCardBody({ item, theme, layout, agentId, deps, embedded = false, s
       {multi && <SendBar b={b} picks={sendable} noted={notedCount(sendable, openNotes)} busy={busy} error={error} onSend={sendAll} c={c} compact={compact} />}
 
       {(moves.length > 0 || !!rerun) && <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 8, columnGap: 14 }}>
-        {moves.map((m, i) => <Btn key={m.kind} shortcut={m === doneMove} label={moveLabel(m)} icon={moveIcon(m)} primary={i === 0 && !multi} disabled={moveOff(m)} onPress={() => press(m)} c={c} compact={compact} hint={MOVE_HINT[m.kind]} />)}
+        {moves.map((m, i) => <Btn key={m.kind} shortcut={m === doneMove} label={moveLabel(m)} icon={moveIcon(m)} primary={i === 0 && !multi} disabled={moveOff(m)} onPress={() => press(m)} c={c} compact={compact} hint={moveHints(tr)[m.kind]} />)}
         {rerun && <Btn label={rerun.label} icon={rerun.icon} disabled={rerun.busy || rerun.done} onPress={rerun.run} c={c} compact={compact} hint={rerun.a11y} />}
         {/* one-done-button: the quiet choices sit beside Done, never above the context, away from it. */}
-        {doneQ && !notesOpen[doneQ.id] && !isOther(picks[doneQ.id]) && <NoteLink icon="MessageSquarePlus" label="Add note" a11y="Add a note, sent with Done" disabled={!!busy} onPress={() => setDraft(keyOf(doneQ.id), { noteOpen: true })} c={c} compact={compact} />}
-        {doneQ && !isOther(picks[doneQ.id]) && <NoteLink icon="Reply" label="Reply instead" a11y="Write a reply instead of Done" disabled={!!busy} onPress={() => setDraft(keyOf(doneQ.id), { choice: OTHER, noteOpen: false })} c={c} compact={compact} />}
-        {replies && reply === null && <NoteLink icon="Reply" label="Reply" a11y="Reply to this card" disabled={!!busy} onPress={() => setReply("")} c={c} compact={compact} />}
+        {doneQ && !notesOpen[doneQ.id] && !isOther(picks[doneQ.id]) && <NoteLink icon="MessageSquarePlus" label={tr("home.briefCardBody.addNote")} a11y={tr("home.briefCardBody.addANoteSentWithDone")} disabled={!!busy} onPress={() => setDraft(keyOf(doneQ.id), { noteOpen: true })} c={c} compact={compact} />}
+        {doneQ && !isOther(picks[doneQ.id]) && <NoteLink icon="Reply" label={tr("home.briefCardBody.replyInstead")} a11y={tr("home.briefCardBody.writeAReplyInsteadOfDone")} disabled={!!busy} onPress={() => setDraft(keyOf(doneQ.id), { choice: OTHER, noteOpen: false })} c={c} compact={compact} />}
+        {replies && reply === null && <NoteLink icon="Reply" label={tr("home.briefCardBody.reply")} a11y={tr("home.briefCardBody.replyToThisCard")} disabled={!!busy} onPress={() => setReply("")} c={c} compact={compact} />}
       </View>}
-      {replies && reply === null && moves.length === 0 && <NoteLink icon="Reply" label="Reply" a11y="Reply to this card" disabled={!!busy} onPress={() => setReply("")} c={c} compact={compact} />}
+      {replies && reply === null && moves.length === 0 && <NoteLink icon="Reply" label={tr("home.briefCardBody.reply")} a11y={tr("home.briefCardBody.replyToThisCard")} disabled={!!busy} onPress={() => setReply("")} c={c} compact={compact} />}
       {/* Invariant 280: the card's own Reply. The words go to the agent tied to this card, and the card reads "You replied". */}
       {replies && reply !== null && <View {...PRIMARY_FORM} style={{ gap: 8 }}>
-        <WithImages img={img} c={c} compact={compact} row><DictatedField theme={{ colors: c } as Theme} compact={compact} accessibilityLabel="Your reply to this card" placeholder="Your reply" placeholderTextColor={c.foregroundMuted} autoFocus multiline maxLength={4000}
+        <WithImages img={img} c={c} compact={compact} row><DictatedField theme={{ colors: c } as Theme} compact={compact} accessibilityLabel={tr("home.briefCardBody.yourReplyToThisCard")} placeholder={tr("home.briefCardBody.yourReply")} placeholderTextColor={c.foregroundMuted} autoFocus multiline maxLength={4000}
           value={reply} editable={!busy} onChangeText={setReply}
           style={{ minHeight: compact ? 66 : 58, paddingHorizontal: 10, paddingVertical: 8, borderRadius: 8, borderWidth: 1, borderColor: reply.trim() ? c.border : withAlpha(c.accent, 0.7), color: c.foreground, backgroundColor: c.surface0, fontSize: 14, lineHeight: 20, textAlignVertical: "top" }} /></WithImages>
         <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 14 }}>
-          <Btn shortcut label="Send reply" loading={busy === "reply"} icon="Send" primary disabled={!reply.trim() || !!busy || !!img?.blocked} onPress={sendReply} c={c} compact={compact} />
-          <NoteLink icon="X" label="Cancel" a11y="Close the reply without sending" disabled={!!busy} onPress={() => setReply(null)} c={c} compact={compact} />
+          <Btn shortcut label={tr("home.briefCardBody.sendReply")} loading={busy === "reply"} icon="Send" primary disabled={!reply.trim() || !!busy || !!img?.blocked} onPress={sendReply} c={c} compact={compact} />
+          <NoteLink icon="X" label={tr("home.briefCardBody.cancel")} a11y={tr("home.briefCardBody.closeTheReplyWithoutSending")} disabled={!!busy} onPress={() => setReply(null)} c={c} compact={compact} />
         </View>
       </View>}
 
@@ -738,8 +745,11 @@ function BriefCardBody({ item, theme, layout, agentId, deps, embedded = false, s
   </RevealScope>;
 }
 
+// Persisted outcome marker; compared with server records independently of display language.
+const DONE_OUTCOME = "Done";
+
 const BARE = { marginVertical: 0, borderWidth: 0, borderRadius: 0, backgroundColor: "transparent" } as const;
-const MOVE_HINT: Partial<Record<BriefMove["kind"], string>> = { done: "Tells the agent you did this. Undo for 6 seconds." };
+const moveHints = (tr: Tr = english): Partial<Record<BriefMove["kind"], string>> => ({ done: tr("home.moveHints.tellsTheAgentYouDidThisUndoFor") });
 const MOVE_ICON: Record<BriefMove["kind"], string> = { merge: "GitMerge", open_pr: "ExternalLink", sign_off_next: "ArrowRight", retry: "RotateCcw", copy_error: "Copy", open_subagent: "SquareArrowOutUpRight", add_reviewers: "UserPlus", done: "Check" };
 
 export function contributeBrief(client: PluginClientContext, deps: BriefDeps) {

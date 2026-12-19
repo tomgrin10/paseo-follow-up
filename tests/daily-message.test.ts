@@ -132,14 +132,14 @@ test("each action item's meta line says the rule that picked it", () => {
 test("Open a workspace is a quiet text button on the meta line; Catch up is the one filled button", () => {
   const view = readFileSync(new URL("../client/daily-message.tsx", import.meta.url), "utf8");
   const row = view.slice(view.indexOf("function ActionRow("), view.indexOf("/** Where a line goes:"));
-  assert.match(row, /kind="ghost" icon="Plus" title="Open a workspace" loading=\{busy\}/);
+  assert.match(row, /kind="ghost" icon="Plus" title=\{tr\("home\.actionRow\.openAWorkspace"\)\} loading=\{busy\}/);
   assert.match(row, /kind="ghost" icon="SquareArrowOutUpRight"/, "the workspace already on it too");
   assert.match(row, /<Text style=\{\[t\.meta, \{ flexShrink: 1 \}\]\}>\{a\.who\}<\/Text>\s*\{buttons &&/, "the buttons sit beside the meta line");
   assert.doesNotMatch(row, /hovered|onHoverIn|under &&/, "always shown, one layout");
   // No sources: a ghost button in the footer, no card and no filled Set up (the Needs-you invite is the one call to action).
   assert.deepEqual([...view.matchAll(/kind="primary"/g)], [], "no filled button in the message; Catch up is the panel's only one");
   // Connect lives in the panel's header row; the footer offers it only where that row isn't drawn (invariant 472).
-  assert.match(view, /\{zero && onSetup && connectInFooter\(\{ rowShown, connected: 0 \}\) && <Button theme=\{theme\} compact=\{compact\} kind="ghost" icon="Plug" title="Connect a source"/);
+  assert.match(view, /\{zero && onSetup && connectInFooter\(\{ rowShown, connected: 0 \}\) && <Button theme=\{theme\} compact=\{compact\} kind="ghost" icon="Plug" title=\{tr\("home\.dailyMessageView\.connectASource"\)\}/);
   assert.doesNotMatch(view, /to see asks and changes here/, "no zero-sources card");
 });
 

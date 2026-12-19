@@ -1,3 +1,5 @@
+import { useText } from "./i18n";
+import { english, type Tr } from "../shared/i18n";
 import { FloatingSurface } from "./floating-surface";
 import { useKept } from "./kept";
 // More context, the one component and the one request path for every surface that answers a question
@@ -25,7 +27,9 @@ import { DictationField, useCaret } from "./dictation";
 import { HintBubble, HintIcon, useHint } from "./hint";
 import { questionRefForAgent } from "../shared/question-title";
 
-const CATCH_UP_FOOTNOTE = "This workspace steps aside while you keep going, and comes back as your next card with the answer. Back reaches it any time.";
+// Unnamed-agent marker passed by question surfaces; the display name is translated in ContextAnswer.
+const UNNAMED_AGENT = "the agent";
+const catchUpFootnote = (tr: Tr = english) => tr("home.catchUpFootnote.thisWorkspaceStepsAsideWhileYouKeepGoing");
 const isMac = () => typeof navigator !== "undefined" && /Mac|iPhone|iPad/.test((navigator as { platform?: string }).platform ?? "");
 
 /**
@@ -68,6 +72,7 @@ export function QuestionMoreContext({ workspace: w, question: q, theme, compact,
   controlled?: { open: boolean; setOpen: (open: boolean) => void };
   /** Open because of the layout (MorePanel `blank`): nothing picked or drafted. */
   blank?: boolean }) {
+  const tr = useText();
   const c = theme.colors;
   const { request, ask } = useQuestionContext(w.id, q.id);
   const [own, setOwn] = useState(false);
@@ -77,19 +82,19 @@ export function QuestionMoreContext({ workspace: w, question: q, theme, compact,
   const agentId = q.askedBy ?? w.mainAgentId ?? null;
   const chatOf = request?.askedOf ?? w.mainAgentId ?? null;
   const onAsk = async (words: string, images?: ImageUpload[]) => { await ask!(words, questionRefForAgent(q), agentId, images); setOpen(false); };
-  const link = !controlled && !!ask && !asking && !open && <Pressable accessibilityRole="button" accessibilityLabel={`More context on ${q.id}`} accessibilityHint="Ask the agent to explain this question" hitSlop={6} onPress={() => setOpen(true)}
+  const link = !controlled && !!ask && !asking && !open && <Pressable accessibilityRole="button" accessibilityLabel={tr("home.questionMoreContext.moreContextOn", { id: q.id })} accessibilityHint={tr("home.questionMoreContext.askTheAgentToExplainThisQuestion")} hitSlop={6} onPress={() => setOpen(true)}
     style={({ hovered, pressed }: { hovered?: boolean; pressed: boolean }) => ({ flexDirection: "row", alignItems: "center", gap: 6, alignSelf: "flex-start", minHeight: compact ? 44 : 28, paddingHorizontal: 4, marginLeft: -4, borderRadius: 6, opacity: pressed ? 0.7 : 1, backgroundColor: hovered ? withAlpha(c.foreground, 0.05) : "transparent" })}>
     <Icon name="Sparkles" size={14} color={c.foregroundMuted} />
-    <Text style={{ color: c.foregroundMuted, fontSize: 13, lineHeight: 18, fontWeight: "500" }}>{request ? "Ask more" : "More context"}</Text>
+    <Text style={{ color: c.foregroundMuted, fontSize: 13, lineHeight: 18, fontWeight: "500" }}>{request ? tr("home.questionMoreContext.askMore") : tr("home.questionMoreContext.moreContext")}</Text>
   </Pressable>;
   if (!ask && !request && !children) return null;
   if (controlled && !request && !open) return null;
   return <View {...({ dataSet: { moreContext: q.id } } as object)} style={{ gap: 8 }}>
-    {request && <ContextAnswer theme={theme} compact={compact} request={request} waiting={false} onQuestion agent="the agent"
+    {request && <ContextAnswer theme={theme} compact={compact} request={request} waiting={false} onQuestion agent={UNNAMED_AGENT}
       openChat={() => { if (chatOf) openAgent?.(chatOf); }} chatDisabled={!openAgent || !chatOf} openAgent={openAgent} />}
-    {open && ask && <MoveResult place="sheet" inset theme={theme} label="More context">
+    {open && ask && <MoveResult place="sheet" inset theme={theme} label={tr("home.questionMoreContext.moreContext")}>
       <MorePanel theme={theme} compact={compact} blank={blank} onClose={() => setOpen(false)} onAsk={onAsk} target={{ kind: "workspace", workspaceId: w.id }}
-        footnote="Keep going meanwhile: the answer shows on this question here, on Home and in Catch up." />
+        footnote={tr("home.questionMoreContext.keepGoingMeanwhileTheAnswerShowsOnThis")} />
     </MoveResult>}
     {(link || children) && <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", columnGap: 16 }}>{link}{children}</View>}
   </View>;
@@ -124,28 +129,31 @@ export function MoveResult({ place, theme, label, width, inset = false, children
 /** What came back for this card: the answer, "answered in its chat", a failure, or (seen going Back) that it's still asking. */
 export function ContextAnswer({ theme, compact, request, waiting, agent, openChat, openAgent, onQuestion = false, chatDisabled = false }: { theme: Theme; compact: boolean; request: ContextRequest; waiting: boolean; agent: string; openChat: () => void; openAgent?: (agentId: string) => void;
   /** On a question card outside Catch up: a pending ask says where its answer will show. */ onQuestion?: boolean; chatDisabled?: boolean }) {
+  const tr = useText();
   const c = theme.colors; const t = text(c, compact);
-  const who = request.target === "overseer" ? "Assistant" : agent === "the agent" ? "The agent" : agent;
+  const assistant = request.target === "overseer" || agent === "Assistant";
+  const unnamed = agent === UNNAMED_AGENT || agent === "The agent";
+  const who = assistant ? tr("home.contextAnswer.assistant") : agent === UNNAMED_AGENT ? tr("home.contextAnswer.theAgent") : agent;
   const asking = request.state === "asking";
   return <View accessibilityLiveRegion="polite" style={{ gap: 8, padding: compact ? 14 : 16, borderRadius: 12, borderWidth: 1, borderColor: asking ? c.border : withAlpha(c.statusSuccess, 0.4), backgroundColor: c.surface1 }}>
     <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
       <Icon name={asking ? "Hourglass" : request.state === "failed" ? "CircleAlert" : "Sparkles"} size={14} color={request.state === "failed" ? c.statusDanger : c.foregroundMuted} />
-      <RichText plain style={[t.small, { flex: 1 }]}>{asking ? `Asked ${who === "Assistant" ? "the Assistant" : who === "The agent" ? "the agent" : who}${waiting ? " · this comes back as the next card when it answers. You can still act on it now" : onQuestion ? " · the answer shows here when it comes. You can still answer now" : ""}` : `${who} · you asked: ${askHeadline(request.ask)}`}</RichText>
+      <RichText plain style={[t.small, { flex: 1 }]}>{asking ? tr("home.contextAnswer.asked", { agentName: assistant ? tr("home.contextAnswer.theAssistant") : unnamed ? tr("home.contextAnswer.theAgent2") : who, pendingDetail: waiting ? tr("home.contextAnswer.thisComesBackAsTheNextCardWhen") : onQuestion ? tr("home.contextAnswer.theAnswerShowsHereWhenItComesYou") : "" }) : tr("home.contextAnswer.youAsked", { who: who, ask: askHeadline(request.ask) })}</RichText>
     </View>
     {request.state === "answered" && request.answer && <RichText selectable style={t.body}>{request.answer}</RichText>}
     {/* Turn-end capture: the agent ended its turn without context_reply, and its last message after the ask is the answer. */}
     {request.state === "chat" && request.answer && <View style={{ gap: 4 }}>
       <RichText selectable style={t.body}>{request.answer}</RichText>
-      <Text style={t.small}>From its chat: the agent answered there, not with a reply here.</Text>
+      <Text style={t.small}>{tr("home.contextAnswer.fromItsChatTheAgentAnsweredThereNot")}</Text>
     </View>}
     {request.state === "chat" && !request.answer && <View style={{ gap: 8 }}>
-      <Text style={t.body}>{who === "Assistant" ? "The Assistant answered in its own chat, not here: it can't reply on a card." : `${who} answered in its chat.`}</Text>
+      <Text style={t.body}>{assistant ? tr("home.contextAnswer.theAssistantAnsweredInItsOwnChatNot") : tr("home.contextAnswer.answeredInItsChat", { who: who })}</Text>
       {/* A 2.2.0-beta.3 ask of the Overseer: its answer is in the Overseer's chat (an-ask-goes-only-to-an-agent-that-can-answer-it). */}
-      <View style={{ flexDirection: "row" }}>{who === "Assistant"
-        ? <Button theme={theme} compact={compact} icon="MessageSquare" title="Open Assistant" disabled={!request.askedOf || !openAgent} onPress={() => request.askedOf && openAgent?.(request.askedOf)} />
-        : <Button theme={theme} compact={compact} icon="MessageSquare" title="Open chat" disabled={chatDisabled} onPress={openChat} />}</View>
+      <View style={{ flexDirection: "row" }}>{assistant
+        ? <Button theme={theme} compact={compact} icon="MessageSquare" title={tr("home.contextAnswer.openAssistant")} disabled={!request.askedOf || !openAgent} onPress={() => request.askedOf && openAgent?.(request.askedOf)} />
+        : <Button theme={theme} compact={compact} icon="MessageSquare" title={tr("home.contextAnswer.openChat")} disabled={chatDisabled} onPress={openChat} />}</View>
     </View>}
-    {request.state === "failed" && <Text style={t.body}>{request.error ?? "The ask didn't go through. Try again, or open the chat."}</Text>}
+    {request.state === "failed" && <Text style={t.body}>{request.error ?? tr("home.contextAnswer.theAskDidnTGoThroughTryAgain")}</Text>}
   </View>;
 }
 
@@ -154,7 +162,7 @@ export function ContextAnswer({ theme, compact, request, waiting, agent, openCha
  * the card's workspace's main agent, the one that can answer on the card (an-ask-goes-only-to-an-agent-that-can-answer-
  * it). It may wake, because the developer asked. The deck moves on and this workspace comes back when the answer is ready.
  */
-export function MorePanel({ theme, compact, onClose, onAsk, footnote = CATCH_UP_FOOTNOTE, target, blank = false }: { theme: Theme; compact: boolean; onClose: () => void;
+export function MorePanel({ theme, compact, onClose, onAsk, footnote: givenFootnote, target, blank = false }: { theme: Theme; compact: boolean; onClose: () => void;
   /**
    * Opened by the layout, not by a press (a wide reader's context column, invariant 301): no suggestion picked and an
    * empty field, so nothing is drafted until the developer chooses. Its own kept draft, never the pressed panel's.
@@ -164,7 +172,9 @@ export function MorePanel({ theme, compact, onClose, onAsk, footnote = CATCH_UP_
   onAsk: (words: string, images?: ImageUpload[]) => Promise<void>; /** What happens while the agent answers, in this surface's terms. */ footnote?: string;
   /** The card's workspace: its main agent gets the ask (an-ask-goes-only-to-an-agent-that-can-answer-it). */
   target: ImageTarget | null }) {
+  const tr = useText();
   const c = theme.colors; const t = text(c, compact);
+  const footnote = givenFootnote ?? catchUpFootnote(tr);
   const img = useImageAttachments({ target });
   const where = target ? JSON.stringify(target) : "none";
   const [words, setWords] = useKept<string>(`more:${where}:${blank ? "open:" : ""}words`, blank ? "" : CONTEXT_ASKS[0].text);
@@ -184,10 +194,10 @@ export function MorePanel({ theme, compact, onClose, onAsk, footnote = CATCH_UP_
   return <View {...({ dataSet: { catchUpMore: "1" } } as object)} style={{ gap: 10 }}>
     <View style={{ zIndex: hintOpen ? 30 : undefined }}><View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
       <Icon name="Sparkles" size={14} color={c.foreground} />
-      <Text style={[t.label, { flexShrink: 1, fontWeight: "600" }]}>More context</Text>
-      <HintIcon hint={help} text={footnote} theme={theme} compact={compact} label="About More context" />
+      <Text style={[t.label, { flexShrink: 1, fontWeight: "600" }]}>{tr("home.morePanel.moreContext")}</Text>
+      <HintIcon hint={help} text={footnote} theme={theme} compact={compact} label={tr("home.morePanel.aboutMoreContext")} />
       <View style={{ flex: 1 }} />
-      <IconButton theme={theme} compact={compact} icon="X" label="Close more context" onPress={onClose} />
+      <IconButton theme={theme} compact={compact} icon="X" label={tr("home.morePanel.closeMoreContext")} onPress={onClose} />
     </View><HintBubble hint={help} text={footnote} theme={theme} /></View>
     <View accessibilityRole="radiogroup" style={{ flexDirection: "row", flexWrap: "wrap", gap: 6 }}>
       {CONTEXT_ASKS.map((x, i) => <Pressable key={x.id} accessibilityLabel={compact ? x.label : `${x.label} (${i + 1})`} accessibilityRole="radio" accessibilityState={{ checked: picked === x.id }} onPress={() => { setPicked(x.id); setWords(x.text); }}
@@ -198,14 +208,14 @@ export function MorePanel({ theme, compact, onClose, onAsk, footnote = CATCH_UP_
     {/* The form below: Add image is an icon inside the field's corner, as on Your questions' ask and the reply boxes (attach="inline"). */}
     <View {...PRIMARY_FORM} style={{ gap: 10 }}>
     <ImageField model={img} theme={theme} compact={compact} attach="inline"><DictationField theme={theme} compact={compact} onText={said => setWords(caret.insert(words, said, 2000))}
-      field={pad => <View style={{ position: "relative" }}><Field accessibilityLabel="What do you want to know?" placeholder="What do you want to know?" placeholderTextColor={c.foregroundMuted} value={words} multiline
+      field={pad => <View style={{ position: "relative" }}><Field accessibilityLabel={tr("home.morePanel.whatDoYouWantToKnow")} placeholder={tr("home.morePanel.whatDoYouWantToKnow")} placeholderTextColor={c.foregroundMuted} value={words} multiline
       onChangeText={v => { setWords(v); setPicked(CONTEXT_ASKS.find(x => x.text === v)?.id ?? ""); }} onSelectionChange={caret.onSelectionChange}
       style={{ minHeight: compact ? 84 : 76, paddingHorizontal: 10, paddingVertical: 8, paddingRight: (pad?.paddingRight ?? 10) + (PICKER_ON ? (compact ? 44 : 30) : 0), borderRadius: 6, borderWidth: 1, borderColor: c.border, color: c.foreground, backgroundColor: c.surface0 }} />
       {PICKER_ON && <View style={{ position: "absolute", right: pad ? pad.paddingRight - 4 : 4, bottom: compact ? 0 : 4 }}><AttachImageButton model={img} theme={theme} compact={compact} /></View>}</View>} /></ImageField>
     {!!error && <Text accessibilityRole="alert" style={[t.meta, { color: c.statusDanger }]}>{error}</Text>}
     <View {...({ dataSet: { askAgent: "1" } } as object)} style={{ flexDirection: "row" }}>
-      <Button theme={theme} compact={compact} grow={compact} kind="primary" icon="MessageSquareText" title="Ask the agent" loading={busy} disabled={!words.trim() || busy || !!img.blocked}
-        accessibilityHint={compact ? "Asks this workspace's main agent, which may wake it" : `Asks this workspace's main agent, which may wake it. ${keyLabel("⌘↵", isMac())}`} onPress={send} />
+      <Button theme={theme} compact={compact} grow={compact} kind="primary" icon="MessageSquareText" title={tr("home.morePanel.askTheAgent")} loading={busy} disabled={!words.trim() || busy || !!img.blocked}
+        accessibilityHint={compact ? tr("home.morePanel.asksThisWorkspaceSMainAgentWhichMay") : tr("home.morePanel.asksThisWorkspaceSMainAgentWhichMay2", { keyHint: keyLabel("⌘↵", isMac()) })} onPress={send} />
     </View>
     </View>
   </View>;
@@ -218,7 +228,8 @@ export function MorePanel({ theme, compact, onClose, onAsk, footnote = CATCH_UP_
  * (the answer shows in the block) or when there is no one to ask.
  */
 export function MoreContextButton({ workspace: w, question: q, theme, compact, open, onOpen }: { workspace: Pick<ListWorkspace, "id">; question: Pick<ListQuestion, "id">; theme: Theme; compact: boolean; open: boolean; onOpen: () => void }) {
+  const tr = useText();
   const { request, ask } = useQuestionContext(w.id, q.id);
   if (!ask || request?.state === "asking" || open) return null;
-  return <IconButton theme={theme} compact={compact} icon="Sparkles" label={`More context on ${q.id}`} onPress={onOpen} />;
+  return <IconButton theme={theme} compact={compact} icon="Sparkles" label={tr("home.moreContextButton.moreContextOn", { id: q.id })} onPress={onOpen} />;
 }

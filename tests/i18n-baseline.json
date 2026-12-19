@@ -19,9 +19,9 @@
 
   "client/before-after.tsx": 0,
 
-  "client/brief-since.tsx": 30,
+  "client/brief-since.tsx": 0,
 
-  "client/brief.tsx": 81,
+  "client/brief.tsx": 0,
 
   "client/card-blocks.tsx": 43,
 
@@ -31,7 +31,7 @@
 
   "client/card-viewer.tsx": 13,
 
-  "client/catch-up.tsx": 51,
+  "client/catch-up.tsx": 0,
 
   "client/chat.tsx": 17,
 
@@ -39,7 +39,7 @@
 
   "client/created.tsx": 5,
 
-  "client/daily-message.tsx": 21,
+  "client/daily-message.tsx": 0,
 
   "client/dialog-frame.tsx": 0,
 
@@ -55,11 +55,11 @@
 
   "client/header.tsx": 0,
 
-  "client/home-chrome.tsx": 34,
+  "client/home-chrome.tsx": 0,
 
-  "client/home-list.tsx": 30,
+  "client/home-list.tsx": 0,
 
-  "client/home.tsx": 42,
+  "client/home.tsx": 0,
 
   "client/image-attach.tsx": 4,
 
@@ -85,7 +85,7 @@
 
   "client/moments.tsx": 0,
 
-  "client/more-context.tsx": 28,
+  "client/more-context.tsx": 0,
 
   "client/morning-brief-settings.tsx": 93,
 

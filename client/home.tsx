@@ -202,6 +202,7 @@ function FleetHome({ f, ...props }: PluginScreenProps & { deps: HomeDeps; onboar
 }
 
 function HomeBody(props: PluginScreenProps & { deps: HomeDeps; onboarding: OnboardingView | undefined }) {
+  const tr = useText();
   const { theme, layout, navigation, params = {}, deps } = props;
   const { inbox } = deps.sources;
   const c = theme.colors;
@@ -300,9 +301,9 @@ function HomeBody(props: PluginScreenProps & { deps: HomeDeps; onboarding: Onboa
     try {
       const after = await send({ workspaceId: s.workspaceId, batchId: s.sendNow.batchId });
       const b = after.batches.find(x => x.id === s.sendNow!.batchId);
-      toast.show(!b || ["sent", "sending", "completed"].includes(b.state) ? `Sent to ${s.title}` : b.result || "Queued. It goes out when the main agent is free.", { variant: !b || ["sent", "sending", "completed"].includes(b.state) ? "success" : "info" });
+      toast.show(!b || ["sent", "sending", "completed"].includes(b.state) ? tr("home.homeBody.sentTo", { workspaceTitle: s.title }) : b.result || tr("home.homeBody.queuedItGoesOutWhenTheMainAgent"), { variant: !b || ["sent", "sending", "completed"].includes(b.state) ? "success" : "info" });
     } catch (e) { toast.error(errorText(e)); } finally { deps.sources.live.refresh(); }
-  }, [send, toast, deps.sources.live]);
+  }, [send, toast, deps.sources.live, tr]);
   // The omnibox's "Ask the Overseer" row: send, then show the conversation it lands in.
   const [asking, setAsking] = useState(false);
   const [pendingAsk, setPendingAsk] = useState<string | null>(null);
@@ -355,7 +356,7 @@ function HomeBody(props: PluginScreenProps & { deps: HomeDeps; onboarding: Onboa
   const [replyFocus, setReplyFocus] = useState(0);
   useEffect(() => {
     if (!takeOneShot("ask", params.ask)) return;
-    if (overseerStatus && !overseerStatus.enabled) { toast.show("The Assistant is off. Turn it on in Follow-up settings."); return; }
+    if (overseerStatus && !overseerStatus.enabled) { toast.show(tr("home.homeBody.theAssistantIsOffTurnItOnIn")); return; }
     setSelected(OVERSEER_KEY); setReplyFocus(n => n + 1);
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [params.ask]);
@@ -393,7 +394,7 @@ function HomeBody(props: PluginScreenProps & { deps: HomeDeps; onboarding: Onboa
   if (params.view === "catchup") return <View style={{ flex: 1 }}>
     {/* The screen itself (its deck, the progress line) inside one boundary too: a throw outside a card is one line with Back to Home, never Paseo's "Plugin failed" (invariant 189). */}
     <CardBoundary theme={theme} compact={compact} name="catch-up" resetKey={params.n ?? null} report={{ part: "section", section: "catch-up" }}
-      after={<View style={{ flexDirection: "row", marginHorizontal: compact ? 16 : 12, marginTop: 10 }}><Button theme={theme} compact={compact} kind="primary" icon="House" title="Back to Home" onPress={deps.openHome} /></View>}>
+      after={<View style={{ flexDirection: "row", marginHorizontal: compact ? 16 : 12, marginTop: 10 }}><Button theme={theme} compact={compact} kind="primary" icon="House" title={tr("home.homeBody.backToHome")} onPress={deps.openHome} /></View>}>
       <CatchUp theme={theme} compact={compact} deps={{ sources: deps.sources, briefDeps: deps.briefDeps, openHome: deps.openHome, openPanel: deps.openPanel }} navigation={navigation as never} onExit={deps.openHome} />
     </CardBoundary>
     {updateSheets}
@@ -477,17 +478,17 @@ function HomeBody(props: PluginScreenProps & { deps: HomeDeps; onboarding: Onboa
         {!(compact && searchWide) && <>
         {compact && dispatchOn && <IconButton theme={theme} compact icon={NEW_ICON} label={NEW_NAME} onPress={() => openNew()} />}
         {!(compact && nothing) && <DisplayMenu theme={theme} mode={model.sort} onSort={deps.sources.extras.setSort} view={view} onView={deps.sources.extras.setView} projects={arranged.projects} labels={arranged.labels} hosts={arranged.hosts} rankedAt={model.rankedAt} touch={compact} rank={rank} onRerank={deps.sources.extras.rankNow} active={within} onActive={setActive} />}
-        {compact && openPrs && <IconButton theme={theme} compact icon="GitPullRequest" label="Pull requests" onPress={openPrs} />}
-        {compact && openStats && <IconButton theme={theme} compact icon="ChartNoAxesColumn" label="PR stats" onPress={openStats} />}
+        {compact && openPrs && <IconButton theme={theme} compact icon="GitPullRequest" label={tr("home.homeBody.pullRequests")} onPress={openPrs} />}
+        {compact && openStats && <IconButton theme={theme} compact icon="ChartNoAxesColumn" label={tr("home.homeBody.pRStats")} onPress={openStats} />}
         {compact && activityButton}
-        {compact && <IconButton theme={theme} compact icon="Settings" label="Follow-up settings" onPress={deps.openSettings} />}
+        {compact && <IconButton theme={theme} compact icon="Settings" label={tr("home.homeBody.followUpSettings")} onPress={deps.openSettings} />}
         </>}
       </View>
       {(homeViewFiltered(view) || within !== "any") && !omnibox.results && <View style={{ paddingHorizontal: 16 }}><FilterLine theme={theme} view={view} onView={deps.sources.extras.setView} touch={compact} active={within} inactive={arranged.inactive} onActive={setActive} outside={arranged.outsideFilter} peek={peek} onPeek={setPeek} /></View>}
       {/* Images pasted on the search ride the Overseer ask; their own line, so the search row stays one line. */}
       {(!!omnibox.images.images.length || !!omnibox.images.refusal) && <View style={{ paddingHorizontal: 16, gap: 4 }}>
         <ImageAttachmentsRow model={omnibox.images} theme={theme} compact={compact} />
-        {!!omnibox.images.images.length && !omnibox.images.blocked && <Text style={text(theme.colors, compact).small}>{omnibox.query.trim() ? "Sent with your ask to the Assistant." : "Type your ask; these go with it to the Assistant."}</Text>}
+        {!!omnibox.images.images.length && !omnibox.images.blocked && <Text style={text(theme.colors, compact).small}>{omnibox.query.trim() ? tr("home.homeBody.sentWithYourAskToTheAssistant") : tr("home.homeBody.typeYourAskTheseGoWithItTo")}</Text>}
       </View>}
       <View style={{ paddingHorizontal: 16 }}><LayoutNotice theme={theme} query={omnibox.layoutHint} dense={compact} /></View>
       {!omnibox.results && dispatchRows}
@@ -519,17 +520,17 @@ function HomeBody(props: PluginScreenProps & { deps: HomeDeps; onboarding: Onboa
   </View>;
   return <View ref={homeRef} style={{ flex: 1, flexDirection: "row", backgroundColor: c.surface0 }}>
     {/* A row with an agent peeks at its turn beside it (client/turn-view.tsx), except the selected one: its pane shows it. */}
-    <PeekHost where="main" theme={theme} compact={false} questions={peekQuestion} openAgent={navigation ? agentId => navigation.openAgent({ agentId }) : undefined} names={id => inbox.rows().find(r => r.agentId === id)?.title ?? "Agent"}>
+    <PeekHost where="main" theme={theme} compact={false} questions={peekQuestion} openAgent={navigation ? agentId => navigation.openAgent({ agentId }) : undefined} names={id => inbox.rows().find(r => r.agentId === id)?.title ?? tr("home.homeBody.agent")}>
     <HomeSplit theme={theme} detail={detail} main={<View style={{ flex: 1, minWidth: 0 }}>
       {list}
       {updateSheets}
       <View style={{ position: "absolute", left: 12, right: 12, bottom: 12 }}><UndoBar store={inbox} theme={theme} touch={false} /></View>
     </View>} />
     </PeekHost>
-    {keysOpen && <KeysSheet theme={theme} label="Home keys" keyWidth={104} onClose={() => setKeysOpen(false)} sections={[
-      { title: "In the list", keys: HOME_KEYS.filter(k => !k.when && (k.needs !== "prs" || !!openPrs)) },
-      { title: "In the search", keys: HOME_KEYS.filter(k => k.when === "search").map(k => k.key === "/" && anywhereKey && !searchKeys ? { ...k, key: `/ or ${anywhereKey}` } : k) },
-      { title: "Answering", keys: HOME_KEYS.filter(k => k.when === "pane") },
+    {keysOpen && <KeysSheet theme={theme} label={tr("home.homeBody.homeKeys")} keyWidth={104} onClose={() => setKeysOpen(false)} sections={[
+      { title: tr("home.homeBody.inTheList"), keys: HOME_KEYS.filter(k => !k.when && (k.needs !== "prs" || !!openPrs)) },
+      { title: tr("home.homeBody.inTheSearch"), keys: HOME_KEYS.filter(k => k.when === "search").map(k => k.key === "/" && anywhereKey && !searchKeys ? { ...k, key: `/ or ${anywhereKey}` } : k) },
+      { title: tr("home.homeBody.answering"), keys: HOME_KEYS.filter(k => k.when === "pane") },
     ]} />}
     {newHost}
   </View>;
@@ -540,7 +541,8 @@ function HomeBody(props: PluginScreenProps & { deps: HomeDeps; onboarding: Onboa
  * (side-panes-are-resizable). The pane's share is the Display setting `home_detail_fraction`, so set_display reaches it.
  */
 function HomeSplit({ theme, main, detail }: { theme: Theme; main: ReactNode; detail: ReactNode }) {
-  return <DisplaySplit theme={theme} main={main} side={detail} field="home_detail_fraction" testID="follow-up-home-split" label="Resize the detail pane"
+  const tr = useText();
+  return <DisplaySplit theme={theme} main={main} side={detail} field="home_detail_fraction" testID="follow-up-home-split" label={tr("home.homeSplit.resizeTheDetailPane")}
     defaultFraction={HOME_DETAIL_DEFAULT} range={[HOME_DETAIL_MIN, HOME_DETAIL_MAX]} minSide={HOME_DETAIL_MIN_PX} minMain={HOME_LIST_MIN_PX} />;
 }
 
@@ -549,28 +551,30 @@ const HOME_DETAIL_MIN_PX = 360;
 const HOME_LIST_MIN_PX = 480;
 
 function ListHeader({ theme, compact, onSettings, onKeys, onStats, onPrs, onNew, newLabel, newBadge, activity }: { theme: Theme; compact: boolean; onSettings: () => void; onKeys?: () => void; onStats?: () => void; onPrs?: () => void; onNew?: () => void; activity?: ReactNode; newLabel?: string | null; newBadge?: ReactElement | null }) {
+  const tr = useText();
   const c = theme.colors;
   return <View style={{ flexDirection: "row", alignItems: "center", gap: 8, paddingHorizontal: 16 }}>
     {/* Home first, the version second: a muted caption on the title's line, never a control beside the cog. */}
     {/* a-split-pane-fits-its-column, a-button-never-cuts-a-word: "Home" never gives way; in a narrow list the version
         goes first, whole (never "v…"), and its slot takes the row's free room so the controls stay at the end. */}
-    <Text accessibilityRole="header" numberOfLines={1} style={{ color: c.foreground, fontSize: compact ? 17 : 15, fontWeight: "600", flexShrink: 0 }}>Home</Text>
+    <Text accessibilityRole="header" numberOfLines={1} style={{ color: c.foreground, fontSize: compact ? 17 : 15, fontWeight: "600", flexShrink: 0 }}>{tr("home.listHeader.home")}</Text>
     <WholeOrNone grow={1} style={{ marginLeft: -4 }}><VersionMark theme={theme} touch={compact} openSettings={onSettings} /></WholeOrNone>
     {/* New first, then the other header controls. */}
     {onNew && <Button theme={theme} compact={compact} kind="secondary" icon={NEW_ICON} title={NEW_NAME} iconAlign="end" keyHint={newLabel ?? undefined} keyBadge={newBadge} accessibilityLabel={newLabel ? `${NEW_NAME} (${newLabel})` : `${NEW_NAME}`} onPress={onNew} />}
     {/* The keys sheet's way in for the mouse (S from the keyboard); desktop web, where the keys are. */}
-    {onKeys && Platform.OS === "web" && <IconButton theme={theme} compact={compact} icon="Keyboard" label="Keys (S)" onPress={onKeys} />}
+    {onKeys && Platform.OS === "web" && <IconButton theme={theme} compact={compact} icon="Keyboard" label={tr("home.listHeader.keysS")} onPress={onKeys} />}
     {/* Shown once a repository has PR statistics (docs/pr-stats.md#where-it-opens-from). */}
     {/* The Pull requests page while it is on (its header switch holds PR stats), else PR stats itself. */}
-    {onPrs && <IconButton theme={theme} compact={compact} icon="GitPullRequest" label="Pull requests" onPress={onPrs} />}
-    {onStats && <IconButton theme={theme} compact={compact} icon="ChartNoAxesColumn" label="PR stats" onPress={onStats} />}
+    {onPrs && <IconButton theme={theme} compact={compact} icon="GitPullRequest" label={tr("home.listHeader.pullRequests")} onPress={onPrs} />}
+    {onStats && <IconButton theme={theme} compact={compact} icon="ChartNoAxesColumn" label={tr("home.listHeader.pRStats")} onPress={onStats} />}
     {activity}
-    <IconButton theme={theme} compact={compact} icon="Settings" label="Follow-up settings" onPress={onSettings} />
+    <IconButton theme={theme} compact={compact} icon="Settings" label={tr("home.listHeader.followUpSettings")} onPress={onSettings} />
   </View>;
 }
 
 /** Home header's Activity button, with its dot. */
 function ActivityButton({ theme, compact, sources, onPress }: { theme: Theme; compact: boolean; sources: HomeSources; onPress: () => void }) {
+  const tr = useText();
   const tone = useSyncExternalStore(sources.extras.subscribe, () => sources.extras.usage().activity ?? "ok", () => "ok");
   const c = theme.colors; const t = text(c, compact);
   const dot = tone === "failing" ? c.statusDanger : tone === "hold" ? c.statusWarning : null;
@@ -578,14 +582,14 @@ function ActivityButton({ theme, compact, sources, onPress }: { theme: Theme; co
   // so there the word goes below ACTIVITY_LABEL_MIN and the icon stays, with its dot and the same accessible name.
   const width = useWindowDimensions().width;
   const labeled = !compact || width >= ACTIVITY_LABEL_MIN;
-  const label = dot ? `Follow-up activity: ${tone === "failing" ? "something is failing" : "something is held"}` : "Follow-up activity";
+  const label = dot ? tone === "failing" ? tr("home.activityButton.failing") : tr("home.activityButton.held") : tr("home.activityButton.followUpActivity2");
   return <Pressable {...hoverTitle(label)} testID="follow-up-activity-button" accessibilityRole="button" accessibilityLabel={label} onPress={onPress}
     style={({ pressed, hovered }: { pressed: boolean; hovered?: boolean }) => ({ flexDirection: "row", alignItems: "center", gap: 6, height: compact ? 44 : 28, paddingHorizontal: labeled ? 8 : 0, width: labeled ? undefined : 44, justifyContent: "center", borderRadius: 6, backgroundColor: pressed ? c.surface2 : hovered ? c.surface1 : "transparent" })}>
     <View>
       <Icon name="Activity" size={compact ? 18 : 15} color={c.foregroundMuted} />
       {dot && <View testID={`follow-up-activity-dot-${tone}`} pointerEvents="none" style={{ position: "absolute", top: -3, right: -4, width: 8, height: 8, borderRadius: 4, backgroundColor: dot, borderWidth: 1.5, borderColor: c.surface0 }} />}
     </View>
-    {labeled && <Text style={[t.small, { color: c.foregroundMuted, fontWeight: "500" }]}>Activity</Text>}
+    {labeled && <Text style={[t.small, { color: c.foregroundMuted, fontWeight: "500" }]}>{tr("home.activityButton.activity")}</Text>}
   </Pressable>;
 }
 /** A phone this wide fits the word beside the icon in Home's search row. */
@@ -602,6 +606,7 @@ const NO_HOST = { id: "", label: "" };
  * Tasks strip's: taken while the main agent is busy, it goes the moment the main agent is free.
  */
 function DetailSendNow({ s, theme, compact, deps }: { s: Workstream; theme: Theme; compact: boolean; deps: HomeDeps }) {
+  const tr = useText();
   const send = useRpc(sendRpc); const toast = useToast();
   const [busy, setBusy] = useState(false);
   const n = s.sendNow!.count;
@@ -612,11 +617,11 @@ function DetailSendNow({ s, theme, compact, deps }: { s: Workstream; theme: Them
       const after = await send({ workspaceId: s.workspaceId, batchId: s.sendNow.batchId });
       const b = after.batches.find(x => x.id === s.sendNow!.batchId);
       const out = !b || ["sent", "sending", "completed"].includes(b.state);
-      toast.show(out ? `Sent to ${s.title}` : b.result || "Queued. It goes out when the main agent is free.", { variant: out ? "success" : "info" });
+      toast.show(out ? tr("home.detailSendNow.sentTo", { workspaceTitle: s.title }) : b.result || tr("home.detailSendNow.queuedItGoesOutWhenTheMainAgent"), { variant: out ? "success" : "info" });
     } catch (e) { toast.error(errorText(e)); } finally { setBusy(false); deps.sources.live.refresh(); }
   };
   return <View style={{ flexDirection: "row" }}>
-    <Button theme={theme} compact={compact} kind="secondary" title="Send now" accessibilityLabel={`Send ${s.sendNow!.what} to ${s.title} now`} loading={busy} disabled={busy} onPress={() => void press()} />
+    <Button theme={theme} compact={compact} kind="secondary" title={tr("home.detailSendNow.sendNow")} accessibilityLabel={tr("home.detailSendNow.sendToNow", { repairs: s.sendNow!.what, workspaceTitle: s.title })} loading={busy} disabled={busy} onPress={() => void press()} />
   </View>;
 }
 
@@ -682,7 +687,7 @@ function DetailPane({ s, model, theme, compact, deps, openFull, signOffNext, ask
     try { await work(); if (done) toast.show(done, { variant: "success" }); inbox.refresh(); } catch (e) { toast.error(errorText(e)); } finally { setBusy(null); }
   };
   const respond = (p: Permission, response: { behavior: "allow" | "deny"; selectedActionId?: string; message?: string }) =>
-    run(`perm:${p.id}`, () => agent.handle!.respondToPermission({ requestId: p.id, response: response as never }), response.behavior === "allow" ? "Allowed" : "Denied");
+    run(`perm:${p.id}`, () => agent.handle!.respondToPermission({ requestId: p.id, response: response as never }), response.behavior === "allow" ? tr("home.detailPane.allowed") : tr("home.detailPane.denied"));
   const color = glyphColor(s, c, compact);
 
   // A snoozed row says when it comes back and offers Bring back now, on every width.
@@ -693,15 +698,15 @@ function DetailPane({ s, model, theme, compact, deps, openFull, signOffNext, ask
   // Workspace Later under an agent flag: the agent's row shows, and the workspace's own items stay put off until their
   // time (the developer chose that; a new item still breaks it). Said in the pane so it isn't hidden (docs/needs-you.md).
   const wsUnder = row?.needs && w && w.snooze && s.key !== `ws:${w.id}` && workspaceSnoozed(w, asks, Date.now()) ? w.snooze : null;
-  const laterText = later ? `Later ${laterLabel(later.until, Date.now())}` : "";
+  const laterText = later ? tr("home.detailPane.later", { returnTime: laterLabel(later.until, Date.now()) }) : "";
   const ago = s.at ? age(s.at, Date.now()) : "";
-  const metaRest = [laterText, ago === "now" ? "just now" : ago, s.project].filter(Boolean).join(" · ");
+  const metaRest = [laterText, ago === "now" ? tr("home.detailPane.justNow") : ago, s.project].filter(Boolean).join(" · ");
   // Phones: the host header already says Follow-up and carries ←. The pane head is the full-width title, then one meta
   // line (state, age, project, PRs as text) that ellipsizes instead of wrapping, with Open full as an icon at its end.
   // While typing (DockedPane yields) the phone head keeps only the title, so the form gets the height.
   const header = ({ yields: writing }: DockState) => compact ? <View style={{ paddingHorizontal: 16, paddingTop: 10, paddingBottom: 6, gap: 2, borderBottomWidth: 1, borderBottomColor: c.border }}>
     <RichText plain accessibilityRole="header" numberOfLines={writing ? 1 : 3} style={t.title}>{s.title}</RichText>
-    {!!hostName && <Text testID="follow-up-detail-host" numberOfLines={1} style={t.meta}>{`On ${hostName}`}</Text>}
+    {!!hostName && <Text testID="follow-up-detail-host" numberOfLines={1} style={t.meta}>{tr("home.detailPane.on", { hostName: hostName })}</Text>}
     {/* The Summary: what this workspace is for, right under its name. */}
     {!writing && s.workspaceId && w && <View style={{ marginTop: 4 }}><SummaryLine key={s.workspaceId} workspace={w} theme={theme} compact /></View>}
     {!writing && s.workspaceId && w && <View style={{ marginTop: 6 }}><ReferencesLine key={`refs:${s.workspaceId}`} workspace={w} theme={theme} compact /></View>}
@@ -714,21 +719,21 @@ function DetailPane({ s, model, theme, compact, deps, openFull, signOffNext, ask
         {metaRest ? (s.word ? ` · ${metaRest}` : metaRest) : ""}
         <PrSummaryText s={s} c={c} lead=" · " />
       </Text>
-      <IconButton theme={theme} compact icon="PanelRightOpen" label="Open full" onPress={() => openFull(s)} />
+      <IconButton theme={theme} compact icon="PanelRightOpen" label={tr("home.detailPane.openFull")} onPress={() => openFull(s)} />
     </View>}
   </View> : <View style={{ paddingHorizontal: 20, paddingTop: 12, paddingBottom: 12, gap: 6, borderBottomWidth: 1, borderBottomColor: c.border }}>
     <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
-      {onBack && <IconButton theme={theme} compact icon="ChevronLeft" label="Back to Home" onPress={onBack} />}
+      {onBack && <IconButton theme={theme} compact icon="ChevronLeft" label={tr("home.detailPane.backToHome")} onPress={onBack} />}
       <Icon name={s.icon} size={16} color={color} />
-      <Text accessibilityRole="header" numberOfLines={2} style={[t.title, { flex: 1, fontSize: 16 }]}><RichText plain>{s.title}</RichText>{s.agent ? <Text style={{ color: c.foregroundMuted, fontWeight: "400" }}>{` › ${s.agent}`}</Text> : null}{hostName ? <Text testID="follow-up-detail-host" style={{ color: c.foregroundMuted, fontWeight: "400" }}>{` · on ${hostName}`}</Text> : null}</Text>
-      <Button theme={theme} compact={compact} icon="PanelRightOpen" title="Open full" iconAlign="end" keyHint="↵" accessibilityHint="Opens the agent's chat and docks this list beside it (Enter)" onPress={() => openFull(s)} />
+      <Text accessibilityRole="header" numberOfLines={2} style={[t.title, { flex: 1, fontSize: 16 }]}><RichText plain>{s.title}</RichText>{s.agent ? <Text style={{ color: c.foregroundMuted, fontWeight: "400" }}>{` › ${s.agent}`}</Text> : null}{hostName ? <Text testID="follow-up-detail-host" style={{ color: c.foregroundMuted, fontWeight: "400" }}>{tr("home.detailPane.on2", { hostName: hostName })}</Text> : null}</Text>
+      <Button theme={theme} compact={compact} icon="PanelRightOpen" title={tr("home.detailPane.openFull")} iconAlign="end" keyHint="↵" accessibilityHint={tr("home.detailPane.opensTheAgentSChatAndDocksThis")} onPress={() => openFull(s)} />
     </View>
     {s.workspaceId && w && <SummaryLine key={s.workspaceId} workspace={w} theme={theme} compact={false} />}
     {s.workspaceId && w && <ReferencesLine key={`refs:${s.workspaceId}`} workspace={w} theme={theme} compact={false} />}
     {s.workspaceId && w && <WhyItMatters key={`why:${s.workspaceId}`} workspace={w} theme={theme} compact={false} openAgent={openAgent} />}
     <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 6 }}>
       {!!s.word && <Text style={{ color, fontSize: 12, fontWeight: "600" }}>{s.word}</Text>}
-      <Text style={t.meta}>{[laterText, s.at ? age(s.at, Date.now()) === "now" ? "just now" : `${age(s.at, Date.now())} ago` : "", s.project].filter(Boolean).join(" · ")}</Text>
+      <Text style={t.meta}>{[laterText, s.at ? age(s.at, Date.now()) === "now" ? tr("home.detailPane.justNow") : tr("home.detailPane.ago", { age: age(s.at, Date.now()) }) : "", s.project].filter(Boolean).join(" · ")}</Text>
       {s.badges.map(x => <BadgeView key={x.text} b={x} c={c} />)}
       <PrChipView s={s} c={c} />
     </View>
@@ -757,15 +762,15 @@ function DetailPane({ s, model, theme, compact, deps, openFull, signOffNext, ask
   // The header already says "Later until …", so each row says when it's back and offers Bring back now with a name
   // that tells the two apart. Bring back removes its row, so focus moves to the pane's Sign off.
   const laterRows = [
-    later && { key: "bring_back", who: wsUnder ? "This agent" : null, until: later.until, label: `Bring back ${s.title} now`, back: later.back },
-    wsUnder && w && { key: "bring_back_ws", who: "Workspace items", until: wsUnder.until, label: `Bring back ${s.title}'s workspace items now`,
+    later && { key: "bring_back", who: wsUnder ? tr("home.detailPane.thisAgent") : null, until: later.until, label: tr("home.detailPane.bringBackNow", { workspaceTitle: s.title }), back: later.back },
+    wsUnder && w && { key: "bring_back_ws", who: tr("home.detailPane.workspaceItems"), until: wsUnder.until, label: tr("home.detailPane.bringBackSWorkspaceItemsNow", { workspaceTitle: s.title }),
       back: async () => { await control({ workspaceId: w.id, snooze: null }); live.refresh(); } },
   ].filter(Boolean) as { key: string; who: string | null; until: string; label: string; back: () => Promise<unknown> }[];
   const laterBlock = laterRows.length > 0 && <View style={{ gap: compact ? 10 : 6 }}>
     {laterRows.map(r => <View key={r.key} style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", columnGap: 8, rowGap: 6 }}>
       <Icon name="AlarmClock" size={14} color={c.foregroundMuted} />
       <Text style={[t.meta, { flexShrink: 1 }]}>{[r.who, backLabel(r.until, Date.now())].filter(Boolean).join(" · ")}</Text>
-      <Button theme={theme} compact={compact} kind="secondary" icon="BellRing" title="Bring back now" accessibilityLabel={r.label} loading={busy === r.key}
+      <Button theme={theme} compact={compact} kind="secondary" icon="BellRing" title={tr("home.detailPane.bringBackNow2")} accessibilityLabel={r.label} loading={busy === r.key}
         onPress={() => void run(r.key, async () => { await r.back(); focusSoon(PANE_PRIMARY); })} />
     </View>)}
   </View>;
@@ -818,10 +823,10 @@ function DetailPane({ s, model, theme, compact, deps, openFull, signOffNext, ask
       ask={inBlock && b ? { brief: b, card: <BriefCard {...({ embedded: true, bare: true, item: { data: b }, theme, layout: { compact }, agentId: s.agentId, deps: deps.briefDeps } as unknown as Parameters<typeof BriefCard>[0])} /> } : null}
       onSent={() => inbox.refresh()}
       head={{
-        lead: !compact && <>{onBack && <IconButton theme={theme} compact icon="ChevronLeft" label="Back to Home" onPress={onBack} />}<View style={{ paddingTop: 3 }}><Icon name={s.icon} size={16} color={color} /></View></>,
-        tail: (s.agent && s.agent !== "Main agent") || hostName ? <Text style={{ color: c.foregroundMuted, fontWeight: "400" }}>{s.agent && s.agent !== "Main agent" ? ` › ${s.agent}` : ""}{hostName ? <Text testID="follow-up-detail-host">{` · on ${hostName}`}</Text> : null}</Text> : null,
-        actions: compact ? <IconButton theme={theme} compact icon="PanelRightOpen" label="Open" onPress={open} />
-          : <Button theme={theme} compact={compact} icon="PanelRightOpen" title="Open" keyHint={opensView ? undefined : "↵"} accessibilityHint={opensView ? "Opens the workspace view as a tab" : "Opens the agent's chat (Enter)"} onPress={open} />,
+        lead: !compact && <>{onBack && <IconButton theme={theme} compact icon="ChevronLeft" label={tr("home.detailPane.backToHome")} onPress={onBack} />}<View style={{ paddingTop: 3 }}><Icon name={s.icon} size={16} color={color} /></View></>,
+        tail: (s.agent && s.agent !== "Main agent") || hostName ? <Text style={{ color: c.foregroundMuted, fontWeight: "400" }}>{s.agent && s.agent !== "Main agent" ? ` › ${s.agent}` : ""}{hostName ? <Text testID="follow-up-detail-host">{tr("home.detailPane.on2", { hostName: hostName })}</Text> : null}</Text> : null,
+        actions: compact ? <IconButton theme={theme} compact icon="PanelRightOpen" label={tr("home.detailPane.open")} onPress={open} />
+          : <Button theme={theme} compact={compact} icon="PanelRightOpen" title={tr("home.detailPane.open")} keyHint={opensView ? undefined : "↵"} accessibilityHint={opensView ? tr("home.detailPane.opensTheWorkspaceViewAsATab") : tr("home.detailPane.opensTheAgentSChatEnter")} onPress={open} />,
       }}
       moves={() => compact ? null : <View style={{ gap: 8, marginTop: 4 }}>
         {(!row?.needs && s.sendNow) ? <DetailSendNow s={s} theme={theme} compact={compact} deps={deps} /> : null}
@@ -843,7 +848,7 @@ function DetailPane({ s, model, theme, compact, deps, openFull, signOffNext, ask
       dock={compact && s.agentId ? ({ yields, typingInContent }) => !typingInContent && <View nativeID={TOAST_ANCHOR} style={[{ borderTopWidth: 1, borderTopColor: c.border, backgroundColor: c.surface0 }, bottomInset(compact)]}>
         {!yields && moves}
         {!yields && laterBlock && <View style={{ paddingHorizontal: 12, paddingTop: 8 }}>{laterBlock}</View>}
-        <ReplyBox theme={theme} compact={compact} agentName={s.title} placeholder="Reply to the agent" target={{ kind: "agent", agentId: s.agentId! }} onSend={async (text, images) => {
+        <ReplyBox theme={theme} compact={compact} agentName={s.title} placeholder={tr("home.detailPane.replyToTheAgent")} target={{ kind: "agent", agentId: s.agentId! }} onSend={async (text, images) => {
           await agent.handle!.send(text, images?.length ? { images } : undefined);
           inbox.refresh();
         }} />
@@ -854,7 +859,7 @@ function DetailPane({ s, model, theme, compact, deps, openFull, signOffNext, ask
   return <DismissReveal.Provider value="always"><DockedPane compact={compact} header={header} style={{ backgroundColor: c.surface0 }} contentContainerStyle={{ padding: compact ? 16 : 20, gap: 16, paddingBottom: 24 }}
     dock={({ yields, typingInContent }) => s.agentId && !typingInContent && <View nativeID={compact ? TOAST_ANCHOR : undefined} style={[{ borderTopWidth: 1, borderTopColor: c.border, backgroundColor: c.surface0 }, bottomInset(compact)]}>
       {!yields && moves}
-      <ReplyBox theme={theme} compact={compact} agentName={s.title} placeholder={compact ? "Reply to the agent" : undefined} target={{ kind: "agent", agentId: s.agentId }} onSend={async (text, images) => {
+      <ReplyBox theme={theme} compact={compact} agentName={s.title} placeholder={compact ? tr("home.detailPane.replyToTheAgent") : undefined} target={{ kind: "agent", agentId: s.agentId }} onSend={async (text, images) => {
         await agent.handle!.send(text, images?.length ? { images } : undefined);
         inbox.refresh();
       }} />
@@ -862,7 +867,7 @@ function DetailPane({ s, model, theme, compact, deps, openFull, signOffNext, ask
       {agent.permissions.map(p => <PermissionBlock key={p.id} p={p} theme={theme} compact={compact} busy={busy === `perm:${p.id}`} primary={plan.primary === "allow"} onRespond={r => void respond(p, r)} />)}
       {showBrief ? inBlock ? null : <BriefCard {...({ embedded: true, snoozed: !!later, item: { data: b }, theme, layout: { compact }, agentId: s.agentId, deps: deps.briefDeps } as unknown as Parameters<typeof BriefCard>[0])} />
         : echoed || (b && compact && b.source === "none" && asks.length) ? null
-        : row?.needs && !agent.permissions.length && !b ? <Text style={compact ? t.ask : [t.body, { fontSize: 15, lineHeight: 21, fontWeight: "600" }]}>{s.line || s.word || "Needs you"}</Text>
+        : row?.needs && !agent.permissions.length && !b ? <Text style={compact ? t.ask : [t.body, { fontSize: 15, lineHeight: 21, fontWeight: "600" }]}>{s.line || s.word || tr("home.detailPane.needsYou")}</Text>
         : !row?.needs && s.line ? <Text style={t.body}>{s.line}</Text> : null}
       {!row?.needs && s.sendNow && <DetailSendNow s={s} theme={theme} compact={compact} deps={deps} />}
       {w && <NeedsYouBlock workspace={w} theme={theme} compact={compact} now={Date.now()} style={{ marginHorizontal: 0, marginTop: 0 }}
@@ -882,13 +887,14 @@ function DetailPane({ s, model, theme, compact, deps, openFull, signOffNext, ask
 }
 
 function LogRow({ l, c, onOpen }: { l: LogLine; c: Colors; onOpen?: () => void }) {
+  const tr = useText();
   const t = text(c);
   const tone = l.tone === "success" ? c.statusSuccess : l.tone === "danger" ? c.statusDanger : l.tone === "warning" ? c.statusWarning : l.tone === "merged" ? mergedColor(c) : c.foregroundMuted;
   return <Pressable accessibilityRole={onOpen ? "button" : "text"} disabled={!onOpen} onPress={onOpen} style={{ flexDirection: "row", alignItems: "flex-start", gap: 8, paddingVertical: 3 }}>
     <View style={{ paddingTop: 2 }}><Icon name={l.icon} size={13} color={tone} /></View>
     <View style={{ flex: 1, minWidth: 0 }}>
       <Text numberOfLines={1} style={t.body}>{l.text} <Text style={{ color: c.foregroundMuted }}>· {l.workspaceTitle}</Text></Text>
-      {!!l.detail && <RichText plain numberOfLines={2} style={t.meta}>{`${l.detail}${l.took ? ` · took ${l.took}` : ""}`}</RichText>}
+      {!!l.detail && <RichText plain numberOfLines={2} style={t.meta}>{`${l.detail}${l.took ? tr("home.logRow.took", { duration: l.took }) : ""}`}</RichText>}
     </View>
     <Age iso={l.at} c={c} />
   </Pressable>;
@@ -902,6 +908,7 @@ const LOG_FRESH_MS = 15_000;
  * A hook the page calls once per render (client/activity.tsx `deps.log`).
  */
 function useActivityLog(sources: HomeSources, since: number, theme: Theme, compact: boolean, onOpen: (key: string) => void, onHome: () => void): { rows: ReactNode; count: number } {
+  const tr = useText();
   const c = theme.colors; const t = text(c, compact);
   const version = useSyncExternalStore(sources.live.subscribe, sources.live.version, sources.live.version);
   // Scoped to the filters like the rest of Home (Project: app doesn't list web's repairs).
@@ -929,7 +936,7 @@ function useActivityLog(sources: HomeSources, since: number, theme: Theme, compa
   return { count: lines.length, rows: <View style={{ gap: 6 }}>
     {needs > 0 && <Pressable accessibilityRole="link" onPress={onHome} style={{ flexDirection: "row", alignItems: "center", gap: 8, padding: 10, borderRadius: 8, backgroundColor: c.surface1 }}>
       <Icon name="Inbox" size={14} color={c.statusWarning} />
-      <Text style={[t.body, { flex: 1 }]}>{`${needs} thing${needs === 1 ? "" : "s"} it left for you ${needs === 1 ? "is" : "are"} on Home →`}</Text>
+      <Text style={[t.body, { flex: 1 }]}>{tr("home.useActivityLog.remaining", { count: needs })}</Text>
     </Pressable>}
     {page.shown.map(l => <LogRow key={l.key} l={l} c={c} onOpen={() => onOpen(`agent:${l.agentId}`)} />)}
     {page.footer}

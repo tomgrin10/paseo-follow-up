@@ -27,11 +27,13 @@ const NOT_TEXT_PROPS = new Set(["exempt", "testID", "nativeID", "key", "accessib
 /** Props and properties whose string value is words a person reads, whatever it looks like. */
 const TEXT_PROPS = /^(label|title|hint|text|placeholder|accessibilityLabel|accessibilityHint|subtitle|message|description|caption|heading|tooltip|emptyText|help|confirmLabel|cancelLabel|actionLabel|aria-label|alt|success|failure|line|argumentHint)$/;
 const ICONISH = /icon/i;
+/** CSS function values are layout code, even when they contain words or feed a text-named property. */
+const CSS_FUNCTION = /^\s*(?:min|max|calc|clamp|var)\(/i;
 
 /** A string that reads as words: has a letter, and a space, a capital start or closing punctuation; not a URL, path, colour or icon name. */
 export function looksLikeText(value: string): boolean {
   const s = value.trim();
-  if (!/[A-Za-z]/.test(s)) return false;
+  if (!/[A-Za-z]/.test(s) || CSS_FUNCTION.test(s)) return false;
   if (/^(https?:|mailto:|\/|\.{1,2}\/|#[0-9a-f]{3,8}$|rgba?\(|hsla?\()/i.test(s)) return false;
   if (/^[A-Z][a-z0-9]+(?:[A-Z][a-z0-9]*)+$/.test(s)) return false; // PascalCase: an icon or component name
   return /\s/.test(s) || /^[A-Z][a-z]/.test(s) || /[…?!:]$/.test(s);
@@ -72,7 +74,7 @@ export function scanSource(path: string, code: string): Hit[] {
       if (ts.isPropertyAssignment(p) && p.name === n) return;
       if (ts.isElementAccessExpression(p)) return;
       const text = ts.isTemplateExpression(n) ? `${n.head.text}${n.templateSpans.map(s => `{}${s.literal.text}`).join("")}` : n.text;
-      if (!/[A-Za-z]/.test(text)) { ts.forEachChild(n, visit); return; }
+      if (!/[A-Za-z]/.test(text) || CSS_FUNCTION.test(text)) { ts.forEachChild(n, visit); return; }
       const owner = ownerName(n);
       // ROW_ACTIONS also carries reviewer-only parity notes beside each tool name.
       if (owner === "note") {

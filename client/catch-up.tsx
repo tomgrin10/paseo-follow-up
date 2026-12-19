@@ -1,3 +1,4 @@
+import { english, type Tr } from "../shared/i18n";
 import { FINISH_WORD } from "../shared/status";
 import { IMPORTANT_STAR } from "../shared/home";
 import { useText } from "./i18n";
@@ -78,13 +79,13 @@ const cardQuestion = (card: DeckCard, w: ListWorkspace | undefined) => card.kind
  * One card's label in the queue rail: "Retry declined cards?", "Merge #255". A question's number is not in it: the rail
  * draws it muted after the title (QuestionTitle, invariant 274).
  */
-export function cardLabel(card: DeckCard, w: ListWorkspace | undefined): string {
-  if (card.kind === "permission") return "Permission";
-  if (card.kind === "question") { const q = cardQuestion(card, w); return q ? q.title : card.questionId ?? "Question"; }
+export function cardLabel(card: DeckCard, w: ListWorkspace | undefined, tr: Tr = english): string {
+  if (card.kind === "permission") return tr("home.cardLabel.permission");
+  if (card.kind === "question") { const q = cardQuestion(card, w); return q ? q.title : card.questionId ?? tr("home.cardLabel.question"); }
   if (card.kind === "item" && card.item) return card.item.title;
-  if (card.kind === "brief") return card.s.line || card.s.word || "Ask";
-  if (card.kind === "answer") return card.ask || "Your question";
-  return card.s.line || "Finished";
+  if (card.kind === "brief") return card.s.line || card.s.word || tr("home.cardLabel.ask");
+  if (card.kind === "answer") return card.ask || tr("home.cardLabel.yourQuestion");
+  return card.s.line || tr("home.cardLabel.finished");
 }
 /** What a More context ask and a screen reader name the card by: a question keeps its number ("Q1 · Retry declined cards?") so the agent finds it. */
 export function cardAskLabel(card: DeckCard, w: ListWorkspace | undefined): string {
@@ -93,20 +94,20 @@ export function cardAskLabel(card: DeckCard, w: ListWorkspace | undefined): stri
 }
 /** The card's own word: a workspace row's word names its first item, the card names its own. */
 /** "4m ago", or "just now" (never "now ago"); empty when there's no time. */
-const agoText = (a: string) => !a ? "" : a === "now" ? "just now" : `${a} ago`;
+const agoText = (a: string, tr: Tr = english) => !a ? "" : a === "now" ? tr("home.agoText.justNow") : tr("home.agoText.ago", { age: a });
 
-function cardWord(card: DeckCard): string {
-  if (card.kind === "permission") return "Permission";
-  if (card.kind === "question") return card.item?.kind === "question" && card.item.state === "stopped" ? "Agent stopped" : "Question";
-  if (card.kind === "finished") return "Finished";
-  if (card.kind === "answer") return "Your question";
-  if (card.kind === "brief") return card.s.word ?? "Ask";
+function cardWord(card: DeckCard, tr: Tr = english): string {
+  if (card.kind === "permission") return tr("home.cardWord.permission");
+  if (card.kind === "question") return card.item?.kind === "question" && card.item.state === "stopped" ? tr("home.cardWord.agentStopped") : tr("home.cardWord.question");
+  if (card.kind === "finished") return tr("home.cardWord.finished");
+  if (card.kind === "answer") return tr("home.cardWord.yourQuestion");
+  if (card.kind === "brief") return card.s.word ?? tr("home.cardWord.ask");
   switch (card.item?.kind) {
-    case "merge": return "Merge"; case "reviewers": return "Add reviewers"; case "send": return "Send"; case "finish": return FINISH_WORD; case "answer": return "Your answer";
-    case "hold": return "Paused"; case "retry": case "capped": case "message": return "Retry"; case "check": return "Check"; case "stuck": return "Stuck";
-    case "alert": return card.item.severity === "critical" ? "Urgent" : "Action";
-    case "person": return card.item.review ? "Re-review" : "Someone else";
-    default: return card.s.word ?? "Needs you";
+    case "merge": return tr("home.cardWord.merge"); case "reviewers": return tr("home.cardWord.addReviewers"); case "send": return tr("home.cardWord.send"); case "finish": return FINISH_WORD; case "answer": return tr("home.cardWord.yourAnswer");
+    case "hold": return tr("home.cardWord.paused"); case "retry": case "capped": case "message": return tr("home.cardWord.retry"); case "check": return tr("home.cardWord.check"); case "stuck": return tr("home.cardWord.stuck");
+    case "alert": return card.item.severity === "critical" ? tr("home.cardWord.urgent") : tr("home.cardWord.action");
+    case "person": return card.item.review ? tr("home.cardWord.reReview") : tr("home.cardWord.someoneElse");
+    default: return card.s.word ?? tr("home.cardWord.needsYou");
   }
 }
 const cardIcon = (card: DeckCard) => card.kind === "permission" ? "ShieldQuestion" : card.kind === "question" ? "MessageCircleQuestion" : card.kind === "answer" ? "MessageSquareReply"
@@ -115,15 +116,16 @@ const cardIcon = (card: DeckCard) => card.kind === "permission" ? "ShieldQuestio
  * The card Skip names what it skips, so it never reads as the workspace (Tom, beta.3: "at first I thought it skips the
  * workspace"): the card's kind where one word says it, else "card", the deck's own word ("N skipped" counts cards).
  */
-export function skipNoun(card: Pick<DeckCard, "kind" | "item">): string {
-  return card.kind === "question" ? "question" : card.kind === "answer" ? "answer" : card.kind === "permission" ? "permission" : card.item?.kind === "merge" ? "merge" : "card";
+export function skipNoun(card: Pick<DeckCard, "kind" | "item">, tr: Tr = english): string {
+  return card.kind === "question" ? tr("home.skipNoun.question") : card.kind === "answer" ? tr("home.skipNoun.answer") : card.kind === "permission" ? tr("home.skipNoun.permission") : card.item?.kind === "merge" ? tr("home.skipNoun.merge") : tr("home.skipNoun.card");
 }
 /** The card Skip's tooltip and accessible name: what it does and that the card comes back. */
-export const skipCardHint = (noun: string) => `Skip this ${noun}. It comes back after the rest`;
+export const skipCardHint = (noun: string, tr: Tr = english) => tr("home.skipCardHint.skipThisItComesBackAfterTheRest", { noun: noun });
 /** The newest ask about this card, if any, from whichever surface asked it (sameCard). */
 const askFor = (context: readonly ContextRequest[], card: DeckCard) => contextFor(context, { workspaceId: card.s.workspaceId, cardKey: card.key });
 
 export function CatchUp({ theme, compact, deps, navigation, onExit }: { theme: Theme; compact: boolean; deps: CatchUpDeps; navigation: Nav; onExit: () => void }) {
+  const tr = useText();
   const c = theme.colors; const t = text(c, compact);
   const { inbox, live, extras } = deps.sources;
   const homeModel = useHomeModel(deps.sources);
@@ -211,7 +213,7 @@ export function CatchUp({ theme, compact, deps, navigation, onExit }: { theme: T
       switch (hit.action) {
         case "skip": skip(); break;
         case "back": back(); break;
-        case "more": if (!click('[data-catch-up-card-moves] [aria-label="More context"]')) setMore(v => !v); break;
+        case "more": if (!click(`[data-catch-up-card-moves] [aria-label=${JSON.stringify(tr("home.cardViewBody.moreContext"))}]`)) setMore(v => !v); break;
         case "keys": setKeysOpen(v => !v); break;
         case "leave": onExit(); break;
         case "pick": inCard(`[role="radio"][aria-label^="${hit.arg}. "]`)?.click?.(); break;
@@ -234,10 +236,10 @@ export function CatchUp({ theme, compact, deps, navigation, onExit }: { theme: T
         // The card's own x (client/dismiss.tsx), whatever the card is, so the key does exactly what the click does.
         // Its last button: the x itself, or Remove once armed (so ⇧D twice removes, as two clicks would).
         case "dismiss": { const all = root()?.querySelectorAll('[data-catch-up-card] [data-testid="dismiss-x"] [role="button"]'); const d = all?.length ? all[all.length - 1] : null; if (!d) return; d.click?.(); break; }
-        case "note": { const add = inCard('[aria-label^="Add a note"]'); if (add) add.click?.(); else r.querySelector('[aria-label="Tell the agent something"]')?.focus?.(); break; }
+        case "note": { const add = inCard('[aria-label^="Add a note"]'); if (add) add.click?.(); else r.querySelector(`[aria-label=${JSON.stringify(tr("home.noteRow.tellTheAgentSomething"))}]`)?.focus?.(); break; }
         // Its sheet or popover takes focus itself (MoveResult).
         case "later": if (!click('[aria-label="Later (L)"]')) return; break;
-        case "chat": if (!click('[aria-label="Open chat (O)"]')) return; break;
+        case "chat": if (!click(`[aria-label=${JSON.stringify(tr("home.cardViewBody.openChatO"))}]`)) return; break;
         // An answer card's own buttons (AnswerActions), so the key does exactly what the click does.
         case "done": if (!click(`[data-catch-up-card] [aria-label="${READ_WORD} (D)"]`)) return; break;
         case "reply": if (!click('[data-catch-up-card] [aria-label="Reply (W)"]')) return; break;
@@ -312,17 +314,17 @@ export function CatchUp({ theme, compact, deps, navigation, onExit }: { theme: T
 
   const stats = statsOf(session);
   const total = session.order.length;
-  const waitingChip = stats.waiting > 0 && <View accessibilityLabel={`${MODE.waiting(stats.waiting)}. They come back as the next card when the answer is ready; Back reaches them any time.`}
+  const waitingChip = stats.waiting > 0 && <View accessibilityLabel={tr("home.catchUp.theyComeBackAsTheNextCardWhen", { waiting: MODE.waiting(stats.waiting) })}
     style={{ flexDirection: "row", alignItems: "center", gap: 4, paddingHorizontal: 8, height: 22, borderRadius: 11, backgroundColor: c.surface2 }}>
     <Icon name="Hourglass" size={11} color={c.foregroundMuted} /><Text style={[t.small, { fontWeight: "600" }]}>{MODE.waiting(stats.waiting)}</Text>
   </View>;
   const progress = <View style={{ gap: 6, paddingHorizontal: compact ? 16 : 20, paddingTop: compact ? 8 : 14, paddingBottom: 10 }}>
     <View style={{ flexDirection: "row", alignItems: "center", flexWrap: "wrap", gap: 8, minHeight: compact ? 44 : 32 }}>
       {/* Phones: the host header's ← is the only back control (DESIGN.md "One header"). */}
-      {!compact && <IconButton theme={theme} compact={compact} icon="X" label={`Leave ${MODE.name} (X)`} onPress={onExit} />}
+      {!compact && <IconButton theme={theme} compact={compact} icon="X" label={tr("home.catchUp.leaveX", { mode: MODE.name })} onPress={onExit} />}
       <Text accessibilityRole="header" style={[t.title, { flex: 1 }]}>{finished || !total ? MODE.name : <>{MODE.name} <Text style={{ color: c.foregroundMuted, fontWeight: "400", fontVariant: ["tabular-nums"] }}>{MODE.progress(session.pos + 1, total).slice(MODE.name.length + 1)}</Text></>}</Text>
       {waitingChip}
-      {!compact && <Pressable accessibilityRole="button" accessibilityLabel="Show the keys (S)" onPress={() => setKeysOpen(v => !v)}><Text style={t.small}>{MODE.keysHint(finished)}</Text></Pressable>}
+      {!compact && <Pressable accessibilityRole="button" accessibilityLabel={tr("home.catchUp.showTheKeysS")} onPress={() => setKeysOpen(v => !v)}><Text style={t.small}>{MODE.keysHint(finished)}</Text></Pressable>}
     </View>
     {/* One segment per card: done in the foreground colour, skipped hollow, waiting for context amber-tinted, the current one amber. */}
     {total > 0 && <View accessibilityElementsHidden importantForAccessibility="no-hide-descendants" style={{ flexDirection: "row", gap: 3 }}>
@@ -352,11 +354,11 @@ export function CatchUp({ theme, compact, deps, navigation, onExit }: { theme: T
       const o = session.outcomes[k]; const here = i === session.pos;
       const waiting = !o && !!session.parked[x.s.key];
       const firstOfWs = i === 0 || cardOf(session.order[i - 1])?.s.key !== x.s.key;
-      const label = cardLabel(x, xw);
+      const label = cardLabel(x, xw, tr);
       const railQ = cardQuestion(x, xw);
       return <View key={k}>
         {firstOfWs && <RichText plain numberOfLines={1} style={[t.small, { paddingHorizontal: 16, paddingTop: i ? 10 : 2, paddingBottom: 2, fontWeight: "600" }]}>{x.s.title}</RichText>}
-        <Pressable {...({ dataSet: here ? { catchUpHere: "1" } : {} } as object)} accessibilityRole="button" accessibilityState={{ selected: here }} accessibilityLabel={`${railQ ? questionSpoken(railQ) : label}${o ? `, ${o === "gone" ? "handled elsewhere" : o}` : waiting ? ", getting context" : ""}`} onPress={() => jump(i)}
+        <Pressable {...({ dataSet: here ? { catchUpHere: "1" } : {} } as object)} accessibilityRole="button" accessibilityState={{ selected: here }} accessibilityLabel={`${railQ ? questionSpoken(railQ) : label}${o ? `, ${o === "gone" ? tr("home.catchUp.handledElsewhere") : o}` : waiting ? tr("home.catchUp.gettingContext") : ""}`} onPress={() => jump(i)}
           style={state => ({ flexDirection: "row", alignItems: "center", gap: 8, minHeight: 32, paddingHorizontal: 16, backgroundColor: here ? c.surface2 : (state as { hovered?: boolean }).hovered ? c.surface1 : "transparent",
             borderLeftWidth: 2, borderLeftColor: here ? c.statusWarning : "transparent" })}>
           <Icon name={o === "done" ? "CircleCheck" : o === "skipped" ? "CornerUpRight" : o === "later" ? "AlarmClock" : o === "gone" ? "CircleCheck" : waiting ? "Hourglass" : cardIcon(x)} size={13}
@@ -373,14 +375,14 @@ export function CatchUp({ theme, compact, deps, navigation, onExit }: { theme: T
   // The peek says exactly what the release does: where Skip lands (applySwipe itself), or Back's card.
   const ahead = dragDir === "skip" ? applySwipe(session, "skip") : null;
   const peekKey = ahead ? ahead.order[ahead.pos] : dragDir === "back" ? session.order[prevPos(session)] : undefined;
-  const peekWhat = dragDir === "back" ? "Back" : `Skip ${card ? skipNoun(card) : "card"}`;
+  const peekWhat = dragDir === "back" ? tr("home.catchUp.back") : tr("home.catchUp.skip", { kind: card ? skipNoun(card, tr) : tr("home.catchUp.card") });
   const peekCard = cardOf(peekKey);
   const peek = compact && dragDir && <View accessibilityElementsHidden importantForAccessibility="no-hide-descendants" pointerEvents="none"
     style={{ position: "absolute", top: 0, bottom: 0, left: 0, right: 0, backgroundColor: c.surface1, justifyContent: "center", alignItems: dragDir === "skip" ? "flex-end" : "flex-start", paddingHorizontal: 20 }}>
     <View style={{ maxWidth: "42%", gap: 4, alignItems: dragDir === "skip" ? "flex-end" : "flex-start" }}>
       <Icon name={dragDir === "back" ? "ChevronLeft" : "ArrowRight"} size={18} color={c.foregroundMuted} />
       <Text style={[t.small, { fontWeight: "600" }]}>{peekWhat}</Text>
-      <RichText plain numberOfLines={2} style={[t.meta, { textAlign: dragDir === "skip" ? "right" : "left" }]}>{peekCard ? `${peekCard.s.title} · ${cardLabel(peekCard, peekCard.s.workspaceId ? live.get(peekCard.s.workspaceId) : undefined)}` : MODE.endOfDeck}</RichText>
+      <RichText plain numberOfLines={2} style={[t.meta, { textAlign: dragDir === "skip" ? "right" : "left" }]}>{peekCard ? `${peekCard.s.title} · ${cardLabel(peekCard, peekCard.s.workspaceId ? live.get(peekCard.s.workspaceId) : undefined, tr)}` : MODE.endOfDeck}</RichText>
     </View>
   </View>;
   const main = <View style={{ flex: 1, minWidth: 0, overflow: "hidden" }} onLayout={e => { width.current = e.nativeEvent.layout.width; }} {...pan.panHandlers}>
@@ -394,7 +396,7 @@ export function CatchUp({ theme, compact, deps, navigation, onExit }: { theme: T
       {/* Desktop: the queue rail beside the card, resizable (side-panes-are-resizable); its width is the Display field catch_up_rail_fraction. */}
       {keysOpen && !compact && <KeysSheet theme={theme} onClose={() => setKeysOpen(false)} />}
       {!compact && total > 0 && !finished
-        ? <DisplaySplit theme={theme} main={main} side={rail} field="catch_up_rail_fraction" testID="follow-up-catch-up-split" label="Resize the queue"
+        ? <DisplaySplit theme={theme} main={main} side={rail} field="catch_up_rail_fraction" testID="follow-up-catch-up-split" label={tr("home.catchUp.resizeTheQueue")}
           defaultFraction={CATCH_UP_RAIL_DEFAULT} range={[CATCH_UP_RAIL_MIN, CATCH_UP_RAIL_MAX]} minSide={RAIL_MIN_PX} minMain={CARD_MIN_PX} />
         : main}
     </View>
@@ -408,9 +410,10 @@ export function CatchUp({ theme, compact, deps, navigation, onExit }: { theme: T
  * (2.7.0-beta.24: "Plugin failed: Cannot convert undefined value to object").
  */
 function CardView(props: Parameters<typeof CardViewBody>[0]) {
+  const tr = useText();
   const { theme, compact, card, onSkip } = props;
   return <CardBoundary theme={theme} compact={compact} name={`catch-up-${card.kind}`} resetKey={card.key} report={{ part: "card", section: "catch-up" }}
-    after={<View style={{ flexDirection: "row", gap: 8, marginHorizontal: compact ? 16 : 12, marginTop: 10 }}><Button theme={theme} compact={compact} kind="primary" icon="ArrowRight" title="Skip" accessibilityLabel={skipCardHint(skipNoun(card))} onPress={onSkip} /></View>}>
+    after={<View style={{ flexDirection: "row", gap: 8, marginHorizontal: compact ? 16 : 12, marginTop: 10 }}><Button theme={theme} compact={compact} kind="primary" icon="ArrowRight" title={tr("home.cardView.skip")} accessibilityLabel={skipCardHint(skipNoun(card, tr), tr)} onPress={onSkip} /></View>}>
     <LinkWorkspaceProvider workspaceId={card.s.workspaceId ?? props.w?.id}><CardViewBody {...props} /></LinkWorkspaceProvider>
   </CardBoundary>;
 }
@@ -429,13 +432,13 @@ function CardViewBody({ card, w, theme, compact, deps, navigation, gone, more, s
   const [ready, setReady] = useState<SendReady | null>(null);
   const dismiss = useDismiss();
   const openChat = () => { if (!navigation) return; if (s.agentId) navigation.openAgent({ agentId: s.agentId }); else if (s.workspaceId) navigation.openWorkspace({ workspaceId: s.workspaceId }); };
-  const word = cardWord(card);
+  const word = cardWord(card, tr);
   const compassLine = s.compass ?? (s.priority?.source?.kind === "compass" ? s.priority.reason : null);
   const color = card.item?.kind === "merge" ? mergedColor(c) : card.kind === "finished" ? c.foregroundMuted : c.statusWarning;
   const q = card.kind === "question" ? (ws ? allQuestions(ws) : []).find(x => x.id === card.questionId) ?? null : null;
   const nth = sameWorkspace.indexOf(card.key);
-  const agentName = s.agent ?? "the agent";
-  const noun = skipNoun(card);
+  const agentName = s.agent ?? tr("home.cardViewBody.theAgent");
+  const noun = skipNoun(card, tr);
   const cardAt = q?.askedAt ?? s.at;
 
   const head = <View style={{ gap: 6 }}>
@@ -444,7 +447,7 @@ function CardViewBody({ card, w, theme, compact, deps, navigation, gone, more, s
       <Text numberOfLines={1} style={[t.meta, { flexShrink: 0, maxWidth: "60%" }]}>
         <Text style={{ color, fontWeight: "600" }}>{word}</Text>
         {/* one-age-per-ask: a question card is as old as its question, whatever its row's flag says. */}
-        {cardAt ? ` · ${agoText(age(cardAt, Date.now()))}` : ""}
+        {cardAt ? ` · ${agoText(age(cardAt, Date.now()), tr)}` : ""}
       </Text>
       {/* The project with Paseo's own icon for it (project-rows-wear-paseo-s-icon, invariant 480); older Paseo: the name alone. */}
       {s.project ? <View testID="follow-up-catch-up-project" style={{ flexDirection: "row", alignItems: "center", gap: 4, flexShrink: 1, minWidth: 0 }}>
@@ -453,9 +456,9 @@ function CardViewBody({ card, w, theme, compact, deps, navigation, gone, more, s
         <Text numberOfLines={1} style={[t.meta, { flexShrink: 1 }]}>{s.project}</Text>
       </View> : null}
       <Text numberOfLines={1} style={[t.meta, { flex: 1, minWidth: 0 }]}>
-        {sameWorkspace.length > 1 ? ` · ${nth + 1} of ${sameWorkspace.length} here` : ""}
+        {sameWorkspace.length > 1 ? tr("home.cardViewBody.ofHere", { number: nth + 1, total: sameWorkspace.length }) : ""}
         {/* Important (invariant 319): the same quiet star Home's rows wear, in words here. */}
-        {s.important ? <Text testID="follow-up-important" style={{ color: c.foregroundMuted }}>{` ·${IMPORTANT_STAR} Important`}</Text> : null}
+        {s.important ? <Text testID="follow-up-important" style={{ color: c.foregroundMuted }}>{tr("home.cardViewBody.important", { star: IMPORTANT_STAR })}</Text> : null}
       </Text>
     </View>
     <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
@@ -471,8 +474,8 @@ function CardViewBody({ card, w, theme, compact, deps, navigation, gone, more, s
 
   const goneBanner = gone && <View accessibilityRole="alert" style={{ flexDirection: "row", alignItems: "center", gap: 8, padding: 12, borderRadius: 10, backgroundColor: c.surface1, borderWidth: 1, borderColor: c.border }}>
     <Icon name="CircleCheck" size={16} color={c.statusSuccess} />
-    <Text style={[t.body, { flex: 1 }]}>Handled elsewhere. Nothing left to do here.</Text>
-    <Button theme={theme} compact={compact} kind="primary" icon="ArrowRight" title="Next" onPress={onSkip} />
+    <Text style={[t.body, { flex: 1 }]}>{tr("home.cardViewBody.handledElsewhereNothingLeftToDoHere")}</Text>
+    <Button theme={theme} compact={compact} kind="primary" icon="ArrowRight" title={tr("home.cardViewBody.next")} onPress={onSkip} />
   </View>;
 
   const isAnswer = card.kind === "answer";
@@ -491,12 +494,12 @@ function CardViewBody({ card, w, theme, compact, deps, navigation, gone, more, s
     onRead={() => { readAnswer(answer.id); onDone(); }} onReply={() => setReplying(true)}
     onTask={() => answerRun("task", () => acts.act(answer.id, "task"))}
     onAskAgain={() => answerRun("again", async () => { await acts.ask({ workspaceId: answer.workspaceId, agentId: answer.cardKey ? answer.agentId : answer.askedOf, cardKey: answer.cardKey, card: answer.card || undefined, ask: answer.ask, via: answer.via === "slash" ? "slash" : answer.cardKey ? "more" : "field" }); await acts.act(answer.id, "read"); })}
-    extra={bar ? <Button theme={theme} compact kind="ghost" icon="ArrowRight" title={`Skip ${noun}`} accessibilityLabel={skipCardHint(noun)} onPress={onSkip} /> : undefined} />;
+    extra={bar ? <Button theme={theme} compact kind="ghost" icon="ArrowRight" title={tr("home.cardViewBody.skip", { noun: noun })} accessibilityLabel={skipCardHint(noun, tr)} onPress={onSkip} /> : undefined} />;
   const askBlock = isAnswer ? answer ? <View style={{ gap: 14 }}>
       <AnswerView r={answer} theme={theme} compact={compact} now={Date.now()} mainAgentId={full?.mainAgentId ?? w?.mainAgentId ?? null} big />
       {replying ? <ReplyForm r={answer} theme={theme} compact={compact} onCancel={() => setReplying(false)} onSent={onDone} /> : !compact && answerActions(false)}
       {!!answerError && <Text accessibilityRole="alert" style={[t.meta, { color: c.statusDanger }]}>{answerError}</Text>}
-    </View> : <RichText selectable style={t.ask}>{card.ask || "Your question"}</RichText>
+    </View> : <RichText selectable style={t.ask}>{card.ask || tr("home.cardViewBody.yourQuestion")}</RichText>
     : card.kind === "question" && q && ws
     ? <View style={{ gap: 8 }}>
       <View style={{ flexDirection: "row", alignItems: "flex-start", gap: 8 }}>
@@ -513,8 +516,8 @@ function CardViewBody({ card, w, theme, compact, deps, navigation, gone, more, s
     : card.kind === "permission" ? <PermissionCard s={s} theme={theme} compact={compact} onDone={onDone} />
     : card.kind === "brief" ? <BriefAsk s={s} theme={theme} compact={compact} deps={deps} onDismissed={onDone} />
     : <View style={{ gap: 10 }}>
-      <Text style={compact ? t.ask : [t.body, { fontSize: 15, lineHeight: 21, fontWeight: "600" }]}>{s.line || "The agent finished its turn."}</Text>
-      <Text style={t.meta}>Nothing to decide. Sign it off once you've read it, or reply.</Text>
+      <Text style={compact ? t.ask : [t.body, { fontSize: 15, lineHeight: 21, fontWeight: "600" }]}>{s.line || tr("home.cardViewBody.theAgentFinishedItsTurn")}</Text>
+      <Text style={t.meta}>{tr("home.cardViewBody.nothingToDecideSignItOffOnceYou")}</Text>
       <View style={{ flexDirection: "row", gap: 8 }}><Button theme={theme} compact={compact} grow={compact} kind="primary" icon="Check" title={tr("moves.signOff")} onPress={() => { if (s.agentId) void deps.sources.inbox.signOff([s.agentId]); onDone(); }} /></View>
     </View>;
 
@@ -540,26 +543,26 @@ function CardViewBody({ card, w, theme, compact, deps, navigation, gone, more, s
   // agent takes the bar's primary slot: the question's own Send (onSendReady), so one click, one flow. Icon-only moves
   // carry their name for screen readers and as a desktop tooltip.
   const send = ready && (compact
-    ? <View style={{ flex: 1 }}><Button theme={theme} compact grow kind="primary" icon="Send" title="Send" accessibilityLabel="Send to agent" shortcut disabled={ready.busy} onPress={ready.send} /></View>
-    : <Button theme={theme} kind="primary" icon="Send" title="Send to agent" shortcut disabled={ready.busy} onPress={ready.send} />);
+    ? <View style={{ flex: 1 }}><Button theme={theme} compact grow kind="primary" icon="Send" title={tr("home.cardViewBody.send")} accessibilityLabel={tr("home.cardViewBody.sendToAgent")} shortcut disabled={ready.busy} onPress={ready.send} /></View>
+    : <Button theme={theme} kind="primary" icon="Send" title={tr("home.cardViewBody.sendToAgent")} shortcut disabled={ready.busy} onPress={ready.send} />);
   // An answer on a phone: its own actions are the thumb bar (Done, Reply, Task, ⋯ with Open chat and Skip); swipes still move.
   const moves = compact && isAnswer && answer && !replying ? <View {...({ dataSet: { catchUpCardMoves: "1" } } as object)} style={{ paddingHorizontal: 12, paddingTop: 10 }}>{answerActions(true)}</View>
     : <View {...({ dataSet: { catchUpCardMoves: "1" } } as object)} style={{ flexDirection: "row", alignItems: "center", gap: compact ? 4 : 8, paddingHorizontal: compact ? 12 : 0, paddingTop: compact ? 10 : 4 }}>
     {/* Phones (P2-7): each icon move carries its name under it, as the labelled Skip beside it does. */}
-    {compact ? <DockMove theme={theme} icon="ChevronLeft" caption="Back" label="Back" disabled={!onBack} onPress={() => onBack?.()} />
-      : <IconButton theme={theme} icon="ChevronLeft" label="Back (K or ←)" disabled={!onBack} onPress={() => onBack?.()} />}
-    {isAnswer ? null : compact ? <DockMove theme={theme} icon="Sparkles" caption="Context" label="More context" onPress={toggleMore} />
-      : <View>{popover(moreBlock, "More context", 560)}<Tip label="More context (M)"><Button theme={theme} icon="Sparkles" title="More context" accessibilityHint="M" nativeID="catch-up-more" onPress={toggleMore} /></Tip></View>}
+    {compact ? <DockMove theme={theme} icon="ChevronLeft" caption={tr("home.cardViewBody.back")} label={tr("home.cardViewBody.back")} disabled={!onBack} onPress={() => onBack?.()} />
+      : <IconButton theme={theme} icon="ChevronLeft" label={tr("home.cardViewBody.backKOr")} disabled={!onBack} onPress={() => onBack?.()} />}
+    {isAnswer ? null : compact ? <DockMove theme={theme} icon="Sparkles" caption={tr("home.cardViewBody.context")} label={tr("home.cardViewBody.moreContext")} onPress={toggleMore} />
+      : <View>{popover(moreBlock, tr("home.cardViewBody.moreContext"), 560)}<Tip label={tr("home.cardViewBody.moreContextM")}><Button theme={theme} icon="Sparkles" title={tr("home.cardViewBody.moreContext")} accessibilityHint={tr("home.cardViewBody.m")} nativeID="catch-up-more" onPress={toggleMore} /></Tip></View>}
     {compact ? <DockMove theme={theme} icon="AlarmClock" caption={tr("moves.later")} label={tr("moves.later")} disabled={!s.agentId} onPress={toggleLater} />
       : <View>{popover(laterBlock, tr("moves.later"), 380)}<IconButton theme={theme} icon="AlarmClock" label={tr("moves.laterKey")} disabled={!s.agentId} onPress={toggleLater} /></View>}
-    {compact ? <DockMove theme={theme} icon="MessageSquare" caption="Chat" label="Open chat" disabled={!navigation} onPress={openChat} />
-      : <IconButton theme={theme} icon="MessageSquare" label="Open chat (O)" disabled={!navigation} onPress={openChat} />}
+    {compact ? <DockMove theme={theme} icon="MessageSquare" caption={tr("home.cardViewBody.chat")} label={tr("home.cardViewBody.openChat")} disabled={!navigation} onPress={openChat} />
+      : <IconButton theme={theme} icon="MessageSquare" label={tr("home.cardViewBody.openChatO")} disabled={!navigation} onPress={openChat} />}
     {!compact && <View style={{ flex: 1 }} />}
     {/* Two skips, named apart: this card (J), and the whole workspace (⇧J), shown only while it has more than one card left. */}
-    {compact ? ready ? <DockMove theme={theme} icon="ArrowRight" caption="Skip" label={skipCardHint(noun)} onPress={onSkip} />
-        : <View style={{ flex: 1 }}><Button theme={theme} compact grow icon="ArrowRight" title={`Skip ${noun}`} accessibilityLabel={skipCardHint(noun)} onPress={onSkip} /></View>
+    {compact ? ready ? <DockMove theme={theme} icon="ArrowRight" caption={tr("home.cardViewBody.skip2")} label={skipCardHint(noun, tr)} onPress={onSkip} />
+        : <View style={{ flex: 1 }}><Button theme={theme} compact grow icon="ArrowRight" title={tr("home.cardViewBody.skip", { noun: noun })} accessibilityLabel={skipCardHint(noun, tr)} onPress={onSkip} /></View>
       : <>
-        <Tip label={`${skipCardHint(noun)} (J or →)`}><Button theme={theme} icon="ArrowRight" title={`Skip ${noun}`} accessibilityLabel={skipCardHint(noun)} accessibilityHint="J" onPress={onSkip} /></Tip>
+        <Tip label={tr("home.cardViewBody.jOr", { hint: skipCardHint(noun, tr) })}><Button theme={theme} icon="ArrowRight" title={tr("home.cardViewBody.skip", { noun: noun })} accessibilityLabel={skipCardHint(noun, tr)} accessibilityHint={tr("home.cardViewBody.j")} onPress={onSkip} /></Tip>
       </>}
     {send}
   </View>;
@@ -571,7 +574,7 @@ function CardViewBody({ card, w, theme, compact, deps, navigation, gone, more, s
   return <DockedPane compact={compact}
     contentContainerStyle={{ padding: compact ? 16 : 28, gap: compact ? 16 : 18, ...(compact ? {} : { maxWidth: 720, width: "100%", alignSelf: "center" }) }}
     dock={({ yields, typingInContent }) => compact && (sheet && !typingInContent || !yields) && <View style={[{ borderTopWidth: 1, borderTopColor: c.border, backgroundColor: c.surface0 }, bottomInset(compact)]}>
-      {sheet && !typingInContent && <MoveResult place="sheet" theme={theme} label={moreBlock ? "More context" : tr("moves.later")}>{sheet}</MoveResult>}
+      {sheet && !typingInContent && <MoveResult place="sheet" theme={theme} label={moreBlock ? tr("home.cardViewBody.moreContext") : tr("moves.later")}>{sheet}</MoveResult>}
       {!yields && moves}
     </View>}>
     {goneBanner}
@@ -585,9 +588,10 @@ function CardViewBody({ card, w, theme, compact, deps, navigation, gone, more, s
 }
 
 function PermissionCard({ s, theme, compact, onDone }: { s: DeckCard["s"]; theme: Theme; compact: boolean; onDone: () => void }) {
+  const tr = useText();
   const agent = useAgentLive(s.agentId);
   const t = text(theme.colors, compact);
-  if (!agent.permissions.length) return <Text style={t.ask}>{s.line || "Permission"}</Text>;
+  if (!agent.permissions.length) return <Text style={t.ask}>{s.line || tr("home.permissionCard.permission")}</Text>;
   return <View style={{ gap: 10 }}>{agent.permissions.map(p => <PermissionBlock key={p.id} p={p} theme={theme} compact={compact} busy={false} primary
     onRespond={r => { void agent.handle?.respondToPermission({ requestId: p.id, response: r as never }); onDone(); }} />)}</View>;
 }
@@ -602,12 +606,13 @@ function BriefAsk({ s, theme, compact, deps, onDismissed }: { s: DeckCard["s"]; 
 
 export function Finished({ theme, compact, stats, empty, onHome, onSkipped, filtered = null }: { theme: Theme; compact: boolean; stats: ReturnType<typeof statsOf>; empty: boolean; onHome: () => void; onSkipped: () => void;
   /** Under a filter: "Project: app. 2 more need you elsewhere." (catchUpFilterLine). */ filtered?: string | null }) {
+  const tr = useText();
   const c = theme.colors; const t = text(c, compact);
   // "All caught up" only when it is true: a skipped or waiting card means the developer is not, so the end says so.
   const caughtUp = !stats.skipped && !stats.waiting;
   const icon = caughtUp ? "Check" : stats.waiting ? "Hourglass" : "CornerUpRight";
   const tone = caughtUp ? c.statusSuccess : stats.waiting ? c.statusWarning : c.foregroundMuted;
-  const line = [stats.done && `${stats.done} done`, stats.skipped && `${stats.skipped} skipped`, stats.later && `${stats.later} for later`, stats.gone && `${stats.gone} handled elsewhere`].filter(Boolean).join(" · ");
+  const line = [stats.done && tr("home.finished.done", { count: stats.done }), stats.skipped && tr("home.finished.skipped", { count: stats.skipped }), stats.later && tr("home.finished.forLater", { count: stats.later }), stats.gone && tr("home.finished.handledElsewhere", { count: stats.gone })].filter(Boolean).join(" · ");
   return <ScrollView style={STABLE_GUTTER} contentContainerStyle={{ flexGrow: 1, justifyContent: "center", alignItems: "center", padding: 24, gap: 14 }}>
     <View style={{ width: 56, height: 56, borderRadius: 28, alignItems: "center", justifyContent: "center", backgroundColor: tint(tone, c) }}>
       <Icon name={icon} size={28} color={tone} />
@@ -615,11 +620,11 @@ export function Finished({ theme, compact, stats, empty, onHome, onSkipped, filt
     <Text accessibilityRole="header" style={t.headline}>{empty ? MODE.empty : caughtUp ? MODE.finished : MODE.endOfDeck}</Text>
     {!!filtered && <Text style={[t.body, { color: c.foregroundMuted, textAlign: "center", maxWidth: 420 }]}>{filtered}</Text>}
     {!!line && <Text style={[t.body, { color: c.foregroundMuted, textAlign: "center" }]}>{line}</Text>}
-    {stats.waiting > 0 && <Text style={[t.body, { textAlign: "center" }]}>{`${MODE.waiting(stats.waiting)}. ${stats.waiting === 1 ? "It comes" : "They come"} back here when the answer is ready; Back reaches ${stats.waiting === 1 ? "it" : "them"} now.`}</Text>}
-    {stats.done > 0 && <Text style={[t.meta, { textAlign: "center", maxWidth: 420 }]}>Your answers are on their way; agents pick them up as soon as they're free. Anything new shows in Needs you and the pill.</Text>}
+    {stats.waiting > 0 && <Text style={[t.body, { textAlign: "center" }]}>{tr("home.finished.waiting", { count: stats.waiting, waiting: MODE.waiting(stats.waiting) })}</Text>}
+    {stats.done > 0 && <Text style={[t.meta, { textAlign: "center", maxWidth: 420 }]}>{tr("home.finished.yourAnswersAreOnTheirWayAgentsPick")}</Text>}
     <View style={{ flexDirection: compact ? "column" : "row", alignSelf: compact ? "stretch" : "center", gap: 8, marginTop: 6 }}>
-      {stats.skipped > 0 && <Button theme={theme} compact={compact} grow={compact} kind="primary" icon="CornerUpRight" title={`Catch up on ${stats.skipped} skipped`} onPress={onSkipped} />}
-      <Button theme={theme} compact={compact} grow={compact} kind={stats.skipped ? "secondary" : "primary"} icon="House" title="Back to Home" onPress={onHome} />
+      {stats.skipped > 0 && <Button theme={theme} compact={compact} grow={compact} kind="primary" icon="CornerUpRight" title={tr("home.finished.catchUpOnSkipped", { count: stats.skipped })} onPress={onSkipped} />}
+      <Button theme={theme} compact={compact} grow={compact} kind={stats.skipped ? "secondary" : "primary"} icon="House" title={tr("home.finished.backToHome")} onPress={onHome} />
     </View>
   </ScrollView>;
 }
@@ -631,7 +636,8 @@ export type KeySection = { title: string; keys: readonly { key: string; what: st
  * S: the keys, from the one list the handler reads (Catch up: shared/catch-up.ts; Home: shared/home-keys.ts). A dialog
  * over the screen; S or its X closes it.
  */
-export function KeysSheet({ theme, onClose, label = "Catch up keys", sections: given, keyWidth = 64 }: { theme: Theme; onClose: () => void; label?: string; sections?: readonly KeySection[]; /** The key column, wide enough for the list's longest key so every description lines up. */ keyWidth?: number }) {
+export function KeysSheet({ theme, onClose, label: givenLabel, sections: given, keyWidth = 64 }: { theme: Theme; onClose: () => void; label?: string; sections?: readonly KeySection[]; /** The key column, wide enough for the list's longest key so every description lines up. */ keyWidth?: number }) {
+  const tr = useText();
   useEffect(() => {
     if (Platform.OS !== "web") return;
     type Key = { key: string; metaKey: boolean; ctrlKey: boolean; altKey: boolean; preventDefault(): void; stopPropagation(): void };
@@ -641,7 +647,8 @@ export function KeysSheet({ theme, onClose, label = "Catch up keys", sections: g
     return () => win.removeEventListener?.("keydown", key);
   }, [onClose]);
   const dictation = dictationOn();
-  const sections = given ?? catchUpSections(dictation);
+  const label = givenLabel ?? tr("home.keysSheet.catchUpKeys");
+  const sections = given ?? catchUpSections(dictation, tr);
   const c = theme.colors; const t = text(c, false);
   const row = (k: KeySection["keys"][number], i: number) => <View key={`${k.key}-${i}`} style={{ flexDirection: "row", gap: 10, alignItems: "center" }}>
     <View style={{ width: keyWidth }}><Text style={[t.meta, { alignSelf: "flex-start", paddingHorizontal: 6, borderRadius: 4, borderWidth: 1, borderColor: c.border, color: c.foreground, fontVariant: ["tabular-nums"] }]}>{keyLabel(k.key, isMac())}</Text></View>
@@ -649,8 +656,8 @@ export function KeysSheet({ theme, onClose, label = "Catch up keys", sections: g
   </View>;
   return <FloatingSurface modal={false} side="top-right" label={label} width={236 + keyWidth} onClose={onClose} style={{ padding: 16, gap: 12, borderRadius: 10, borderWidth: 1, borderColor: c.border, backgroundColor: c.surface1, shadowColor: "#000", shadowOpacity: 0.25, shadowRadius: 12 }}>
     <View style={{ flexDirection: "row", alignItems: "center" }}>
-      <Text style={[t.label, { flex: 1, fontWeight: "600" }]}>Keys</Text>
-      <IconButton theme={theme} compact={false} icon="X" label="Close the keys (S)" onPress={onClose} />
+      <Text style={[t.label, { flex: 1, fontWeight: "600" }]}>{tr("home.keysSheet.keys")}</Text>
+      <IconButton theme={theme} compact={false} icon="X" label={tr("home.keysSheet.closeTheKeysS")} onPress={onClose} />
     </View>
     {sections.filter(s => s.keys.length).map(s => <View key={s.title} style={{ gap: 6 }}>
       <Text style={[t.small, { fontWeight: "600" }]}>{s.title}</Text>{s.keys.map(row)}
@@ -658,11 +665,11 @@ export function KeysSheet({ theme, onClose, label = "Catch up keys", sections: g
   </FloatingSurface>;
 }
 /** Catch up's sheet: the dictation key only where the host has a mic. */
-const catchUpSections = (dictation: boolean): readonly KeySection[] => [
-  { title: "On a card", keys: CATCH_UP_KEYS.filter(k => !k.when && (!k.needs || dictation)) },
-  { title: "On an answer to your question", keys: CATCH_UP_KEYS.filter(k => k.when === "answer") },
-  { title: "In More context", keys: CATCH_UP_KEYS.filter(k => k.when === "more") },
-  { title: "In the queue", keys: CATCH_UP_KEYS.filter(k => k.when === "rail") },
+const catchUpSections = (dictation: boolean, tr: Tr = english): readonly KeySection[] => [
+  { title: tr("home.catchUpSections.onACard"), keys: CATCH_UP_KEYS.filter(k => !k.when && (!k.needs || dictation)) },
+  { title: tr("home.catchUpSections.onAnAnswerToYourQuestion"), keys: CATCH_UP_KEYS.filter(k => k.when === "answer") },
+  { title: tr("home.catchUpSections.inMoreContext"), keys: CATCH_UP_KEYS.filter(k => k.when === "more") },
+  { title: tr("home.catchUpSections.inTheQueue"), keys: CATCH_UP_KEYS.filter(k => k.when === "rail") },
 ];
 
 /** A desktop hover title on any control (react-native-web drops `title` on a Pressable; IconButton does the same). */
@@ -700,6 +707,7 @@ export function CatchUpButton({ theme, compact, count, onPress, plain = false, r
 
 /** Tell the agent something with or without acting: a plain message, the detail pane's reply box in a line. */
 function NoteRow({ theme, compact, agentId }: { theme: Theme; compact: boolean; agentId: string }) {
+  const tr = useText();
   const c = theme.colors;
   const agent = useAgentLive(agentId);
   const [words, setWords] = useKept(`note:${agentId}`, "");
@@ -710,8 +718,8 @@ function NoteRow({ theme, compact, agentId }: { theme: Theme; compact: boolean; 
     void agent.handle?.send(words.trim(), images ? { images } : undefined); setWords(""); img.clear();
   };
   return <ImageField model={img} theme={theme} compact={compact}><View {...PRIMARY_FORM} style={{ flexDirection: "row", alignItems: "flex-end", gap: 8 }}>
-    <DictatedField theme={theme} compact={compact} accessibilityLabel="Tell the agent something" placeholder="Tell the agent something" placeholderTextColor={c.foregroundMuted} value={words} onChangeText={setWords} multiline
+    <DictatedField theme={theme} compact={compact} accessibilityLabel={tr("home.noteRow.tellTheAgentSomething")} placeholder={tr("home.noteRow.tellTheAgentSomething")} placeholderTextColor={c.foregroundMuted} value={words} onChangeText={setWords} multiline
       style={{ flex: 1, minHeight: compact ? 44 : 36, paddingHorizontal: 10, paddingVertical: 8, borderRadius: 6, borderWidth: 1, borderColor: c.border, color: c.foreground, backgroundColor: c.surface0 }} />
-    <IconButton theme={theme} compact={compact} icon="Send" label="Send to the agent" disabled={!words.trim() || !!img.blocked} onPress={send} />
+    <IconButton theme={theme} compact={compact} icon="Send" label={tr("home.noteRow.sendToTheAgent")} disabled={!words.trim() || !!img.blocked} onPress={send} />
   </View></ImageField>;
 }

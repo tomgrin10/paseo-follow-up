@@ -1,3 +1,4 @@
+import { english, type Tr } from "../shared/i18n";
 import { memo, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useText } from "./i18n";
 import { useLineHover } from "./line-hover";
@@ -132,6 +133,7 @@ const noMenu: OpenRowMenu = () => undefined;
 export const TOUCH_ROW_TEXT = 14 + 18 + 10;
 
 export function HomeList({ model, theme, dense = false, touch, selectedKey, onSelect, renderExpanded, header, footer, endRoom = 8, top, afterNeeds, raised, suggested, emptyAction, results, hits = null, activeResult = 0, onResult, filter = null, arranged = null, view = DEFAULT_HOME_VIEW, facts, overseer = null, stackOverseer = false, asking = false, menu, onSendNow, keys, selectedBg, overseerInResults = false, overseerActive = false, activeBg, onChip }: HomeListProps) {
+  const tr = useText();
   const c = theme.colors;
   const onOpen = useRowOpen(keys?.onOpen);
   const [openMenu, setOpenMenu] = useState<RowMenuOpen | null>(null);
@@ -193,8 +195,8 @@ export function HomeList({ model, theme, dense = false, touch, selectedKey, onSe
       case "label": return <Text accessibilityRole={item.key === "l:archived" ? "header" : undefined} style={{ color: c.foregroundMuted, fontSize: item.key === "l:archived" && !touch ? 11 : 13, fontWeight: item.key === "l:archived" ? "600" : "400",
         letterSpacing: item.key === "l:archived" && !touch ? 0.6 : 0, textTransform: item.key === "l:archived" && !touch ? "uppercase" : "none", paddingHorizontal: dense ? 8 : 16, ...(item.key === "l:older" && touch ? { paddingLeft: TOUCH_ROW_TEXT } : null), paddingTop: 12, paddingBottom: 4 }}>{item.text}</Text>;
       case "empty": return <View accessibilityRole="summary" style={{ marginHorizontal: 16, marginTop: 20, gap: 6 }}>
-        <Text accessibilityRole="header" style={{ color: c.foreground, fontSize: 17, lineHeight: 23, fontWeight: "600" }}>Nothing followed yet</Text>
-        <Text style={{ color: c.foregroundMuted, fontSize: 14, lineHeight: 20 }}>{`Workspaces show up here once their agents work. Start one with ${NEW_NAME}, from an issue, a PR or your words.`}</Text>
+        <Text accessibilityRole="header" style={{ color: c.foreground, fontSize: 17, lineHeight: 23, fontWeight: "600" }}>{tr("home.homeList.nothingFollowedYet")}</Text>
+        <Text style={{ color: c.foregroundMuted, fontSize: 14, lineHeight: 20 }}>{tr("home.homeList.workspacesShowUpHereOnceTheirAgentsWork", { dispatch: NEW_NAME })}</Text>
         {emptyAction ? <View style={{ flexDirection: "row", marginTop: 6 }}>{emptyAction}</View> : null}
       </View>;
       case "slot": return <View style={{ paddingVertical: 10 }}>{afterNeeds}</View>;
@@ -219,15 +221,15 @@ export function HomeList({ model, theme, dense = false, touch, selectedKey, onSe
         if (news.length < 2) return head;
         // invariant 281: one Read all clears the day's news (each row's own Read, held and undoable).
         return <View style={{ flexDirection: "row", alignItems: "center" }}><View style={{ flex: 1 }}>{head}</View>
-          <Pressable testID="follow-up-read-all" accessibilityRole="button" accessibilityLabel={`Read all ${news.length} updates`} onPress={() => news.forEach(({ s, chip }) => onChip!(s, chip))}
+          <Pressable testID="follow-up-read-all" accessibilityRole="button" accessibilityLabel={tr("home.homeList.readAllUpdates", { count: news.length })} onPress={() => news.forEach(({ s, chip }) => onChip!(s, chip))}
             style={state => ({ flexDirection: "row", alignItems: "center", gap: 4, marginRight: touch ? 16 : dense ? 8 : 16, marginTop: touch ? 8 : dense ? 4 : 8, height: touch ? 32 : 22, paddingHorizontal: 9, borderRadius: 999, borderWidth: 1, borderColor: c.border,
               backgroundColor: (state as { hovered?: boolean }).hovered ? c.surface2 : "transparent" })}>
-            <Icon name="CheckCheck" size={12} color={c.foreground} /><Text style={{ fontSize: 12, color: c.foreground, fontWeight: "500" }}>Read all</Text>
+            <Icon name="CheckCheck" size={12} color={c.foreground} /><Text style={{ fontSize: 12, color: c.foreground, fontWeight: "500" }}>{tr("home.homeList.readAll")}</Text>
           </Pressable></View>;
       }
       // invariant 249: a fresh install's backlog is one Needs-you line; it opens to the workspaces, each with its own Send.
       case "backlog": return <Pressable testID="follow-up-backlog" accessibilityRole="button" aria-expanded={item.open} accessibilityState={{ expanded: item.open }}
-        accessibilityLabel={`${backlogTitle(item.repairs)}. ${backlogLine(item.workspaces)}. ${item.open ? "Collapse" : "Show them"}`} onPress={() => toggleProject(BACKLOG_KEY)}
+        accessibilityLabel={`${backlogTitle(item.repairs)}. ${backlogLine(item.workspaces)}. ${item.open ? tr("home.homeList.collapse") : tr("home.homeList.showThem")}`} onPress={() => toggleProject(BACKLOG_KEY)}
         style={state => ({ flexDirection: "row", alignItems: "flex-start", gap: touch ? 10 : dense ? 8 : 10, minHeight: touch ? 56 : dense ? 36 : 38, paddingHorizontal: touch ? 14 : dense ? 8 : 16, paddingVertical: touch ? 12 : 6,
           ...(touch ? { borderBottomWidth: 1, borderBottomColor: withAlpha(c.border, 0.6) } : {}), backgroundColor: (state as { hovered?: boolean }).hovered ? c.surface1 : "transparent" })}>
         <View style={{ width: touch ? 18 : 16, alignItems: "center", paddingTop: touch ? 2 : 1 }}><Icon name="Send" size={touch ? 17 : 15} color={c.statusWarning} /></View>
@@ -237,16 +239,16 @@ export function HomeList({ model, theme, dense = false, touch, selectedKey, onSe
         </View>
         <View style={{ paddingTop: touch ? 2 : 1 }}><Icon name={item.open ? "ChevronDown" : "ChevronRight"} size={14} color={c.foregroundMuted} /></View>
       </Pressable>;
-      case "fold": return <Pressable accessibilityRole="button" aria-expanded={item.open} accessibilityState={{ expanded: item.open }} accessibilityLabel={`${item.project}, ${item.count}. ${item.open ? "Collapse" : "Expand"}`} onPress={() => toggleProject(item.project)}
+      case "fold": return <Pressable accessibilityRole="button" aria-expanded={item.open} accessibilityState={{ expanded: item.open }} accessibilityLabel={`${item.project}, ${item.count}. ${item.open ? tr("home.homeList.collapse") : tr("home.homeList.expand")}`} onPress={() => toggleProject(item.project)}
         style={state => ({ flexDirection: "row", alignItems: "center", gap: 8, minHeight: touch ? 44 : dense ? 28 : 34, paddingHorizontal: dense ? 8 : 16, backgroundColor: (state as { hovered?: boolean }).hovered ? c.surface1 : "transparent" })}>
         <Icon name={item.open ? "ChevronDown" : "ChevronRight"} size={13} color={c.foregroundMuted} />
         <Text numberOfLines={1} style={{ color: c.foreground, fontSize: dense ? 12 : 13, fontWeight: "500" }}>{item.project}</Text>
         <Text style={{ color: c.foregroundMuted, fontSize: dense ? 11 : 12, fontVariant: ["tabular-nums"] }}>{item.count}</Text>
-        {item.archivable > 0 && <Text numberOfLines={1} style={{ color: c.statusSuccess, fontSize: dense ? 11 : 12 }}>· {item.archivable} ready to archive</Text>}
+        {item.archivable > 0 && <Text numberOfLines={1} style={{ color: c.statusSuccess, fontSize: dense ? 11 : 12 }}>{tr("home.homeList.archivable", { count: item.archivable })}</Text>}
       </Pressable>;
       case "more": return <Pressable accessibilityRole="button" onPress={() => setPages(p => ({ ...p, [item.project]: (p[item.project] ?? 1) + 1 }))}
         style={{ minHeight: touch ? 44 : 30, justifyContent: "center", paddingHorizontal: dense ? 30 : 42 }}>
-        <Text style={{ color: c.foregroundMuted, fontSize: 12 }}>{item.project === UPDATES_MORE ? <>{item.left} more</> : <>Show {Math.min(QUIET_PAGE, item.left)} more of {item.left}</>}</Text>
+        <Text style={{ color: c.foregroundMuted, fontSize: 12 }}>{item.project === UPDATES_MORE ? tr("home.homeList.moreUpdates", { count: item.left }) : tr("home.homeList.moreWorkspaces", { shown: Math.min(QUIET_PAGE, item.left), count: item.left })}</Text>
       </Pressable>;
       case "section": return <SectionHeader theme={theme} title={item.title} count={item.count} open={item.open} project={item.project} dense={dense} touch={touch}
         projectRef={item.project ? sectionProject(arranged?.sections.find(x => `h:${x.key}` === item.key)?.items ?? [], facts, notedHost()) : null} onPress={item.project ? () => toggle(item.key.slice(2)) : undefined} />;
@@ -297,8 +299,9 @@ export function HomeList({ model, theme, dense = false, touch, selectedKey, onSe
 }
 
 function GroupHeader({ theme, title, count, open, tone, dense, touch, folds = false, onPress }: { theme: Theme; title: string; count: number | null; open: boolean; tone?: string; dense: boolean; touch: boolean; folds?: boolean; onPress: () => void }) {
+  const tr = useText();
   const c = theme.colors;
-  return <Pressable accessibilityRole="button" aria-expanded={open} accessibilityState={{ expanded: open }} accessibilityLabel={`${title}${count === null ? "" : `, ${count}`}. ${open ? "Collapse" : "Expand"}`} onPress={onPress}
+  return <Pressable accessibilityRole="button" aria-expanded={open} accessibilityState={{ expanded: open }} accessibilityLabel={`${title}${count === null ? "" : `, ${count}`}. ${open ? tr("home.groupHeader.collapse") : tr("home.groupHeader.expand")}`} onPress={onPress}
     style={{ flexDirection: "row", alignItems: "center", gap: 6, minHeight: touch ? 44 : dense ? 28 : 34, paddingHorizontal: touch ? 16 : dense ? 8 : 16, paddingTop: touch ? 8 : dense ? 4 : 8 }}>
     {/* one-group-head-case (P3-20): the sidebar view's heads speak Home's small caps (no chevron while open there);
         phones keep sentence case at 13, the phone's own type scale. */}
@@ -326,14 +329,15 @@ function DayDot({ color }: { color: string }) {
 }
 
 function OverseerRow({ theme, o, selected, touch, stacked = false, pinned = false, onSelect, selectedBg }: { theme: Theme; o: OverseerRowState; selected: boolean; touch: boolean; stacked?: boolean; pinned?: boolean; onSelect: (key: string) => void; selectedBg?: string }) {
+  const tr = useText();
   const c = theme.colors;
   const tone = o.state === "asks" ? c.statusWarning : o.state === "error" ? c.statusDanger : o.state === "running" ? runningColor(c) : c.foregroundMuted;
-  const icon = o.state === "running" ? <Spinner color={tone} size={13} label="Assistant working" /> : <Icon name="MessagesSquare" size={touch ? 16 : 15} color={o.state === "idle" || o.state === "start" ? c.foregroundMuted : tone} />;
+  const icon = o.state === "running" ? <Spinner color={tone} size={13} label={tr("home.overseerRow.assistantWorking")} /> : <Icon name="MessagesSquare" size={touch ? 16 : 15} color={o.state === "idle" || o.state === "start" ? c.foregroundMuted : tone} />;
   const lineColor = o.state === "asks" || o.state === "error" ? tone : c.foregroundMuted;
   // One line on wide Home and phones; stacked (the sidebar view), the whole line, wrapping to two. The words are the
   // state's own (overseerRowState), never a per-surface variant.
   const line = marks(o.line, o.ranges, c);
-  return <Pressable nativeID={rowDomId(OVERSEER_KEY)} accessibilityRole="button" accessibilityState={{ selected }} accessibilityLabel={`Assistant. ${o.dot ? "Unread today. " : ""}${o.line}`} onPress={() => onSelect(OVERSEER_KEY)}
+  return <Pressable nativeID={rowDomId(OVERSEER_KEY)} accessibilityRole="button" accessibilityState={{ selected }} accessibilityLabel={tr("home.overseerRow.assistant", { unread: o.dot ? tr("home.overseerRow.unreadToday") : "", line: o.line })} onPress={() => onSelect(OVERSEER_KEY)}
     style={state => ({ ...focusRing((state as { focused?: boolean }).focused, c, true), flexDirection: "row", alignItems: stacked ? "flex-start" : "center", gap: stacked && !touch ? 8 : 10, minHeight: touch ? 52 : 40, paddingLeft: stacked && !touch ? 8 : 14, paddingRight: stacked && !touch ? 8 : 16, paddingVertical: stacked ? (touch ? 12 : 6) : 0,
       // In Pinned it is the section's first row, so no rule splits it from the pinned workspaces under it.
       borderBottomWidth: pinned ? 0 : 1, borderBottomColor: c.border,
@@ -344,11 +348,11 @@ function OverseerRow({ theme, o, selected, touch, stacked = false, pinned = fals
     {stacked ? <View style={{ width: touch ? 18 : 16, alignItems: "center", paddingTop: 2 }}>{icon}</View> : icon}
     {stacked
       ? <View style={{ flex: 1, gap: 2 }}>
-          <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}><Text style={{ color: c.foreground, fontSize: touch ? 14 : 13, fontWeight: "600" }}>Assistant</Text>{o.dot && <DayDot color={c.foreground} />}</View>
+          <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}><Text style={{ color: c.foreground, fontSize: touch ? 14 : 13, fontWeight: "600" }}>{tr("home.overseerRow.assistant2")}</Text>{o.dot && <DayDot color={c.foreground} />}</View>
           <Text numberOfLines={2} style={{ color: lineColor, fontSize: touch ? 13 : 12, lineHeight: touch ? 18 : 16 }}>{line}</Text>
         </View>
       : <>
-          <Text style={{ color: c.foreground, fontSize: touch ? 14 : 13, fontWeight: "600" }}>Assistant</Text>
+          <Text style={{ color: c.foreground, fontSize: touch ? 14 : 13, fontWeight: "600" }}>{tr("home.overseerRow.assistant2")}</Text>
           {o.dot && <DayDot color={c.foreground} />}
           <Text numberOfLines={1} style={{ flex: 1, color: lineColor, fontSize: touch ? 13 : 12 }}>{line}</Text>
           {touch && <Icon name="ChevronRight" size={16} color={c.foregroundMuted} />}
@@ -361,7 +365,7 @@ function OverseerRow({ theme, o, selected, touch, stacked = false, pinned = fals
  * uses the host accent and success green, both fill colours at about 3:1 as 12px text.
  */
 /** The row's hint, the same on Home rows and search results. */
-export const quickActionsHint = (touch: boolean) => touch ? "Long-press for quick actions" : "Quick actions: Shift+F10";
+export const quickActionsHint = (touch: boolean, tr: Tr = english) => touch ? tr("home.quickActionsHint.longPressForQuickActions") : tr("home.quickActionsHint.quickActionsShiftF10");
 
 export function glyphColor(s: Pick<Workstream, "tone">, c: Colors, text = false): string {
   const base = s.tone === "running" ? runningColor(c) : s.tone === "success" ? c.statusSuccess : headlineColor(s.tone, c);
@@ -404,14 +408,15 @@ export function PrSummaryText({ s, c, lead = "" }: { s: Workstream; c: Colors; l
 }
 
 /** Clock-time snoozes ("18:00", "tomorrow 09:00") lead with "Until " while relative/event snoozes ("in 25m", "#12 merges") keep theirs. */
-export function formatWakeTime(text: string): string {
-  return !text ? "" : /^(?:in |#|now$|next )/.test(text) ? text : `Until ${text}`;
+export function formatWakeTime(text: string, tr: Tr = english): string {
+  return !text ? "" : /^(?:in |#|now$|next )/.test(text) ? text : tr("home.formatWakeTime.until", { text: text });
 }
 
 /** A Later row's time column: when it comes back ("in 25m", "Until tomorrow 09:00"), on the same minute clock as Age. */
 export function WakeTime({ until, c, size = 12 }: { until: string; c: Colors; size?: number }) {
+  const tr = useText();
   const now = useMinute();
-  const text = formatWakeTime(wakeShort(until, Math.max(now, Date.now())));
+  const text = formatWakeTime(wakeShort(until, Math.max(now, Date.now())), tr);
   return text ? <Text style={{ color: c.foregroundMuted, fontSize: size, fontVariant: ["tabular-nums"], minWidth: 26, textAlign: "right" }}>{text}</Text> : null;
 }
 /**
@@ -426,10 +431,11 @@ export const rowRenders = () => ({ rows: rowDraws, rails: chipRails });
  * zero width inline. 16 tall in the row's 16 px line (20 drawn, -2 above and below), so the time beside it stays level.
  */
 function ReadPill({ c, label, onPress }: { c: Colors; label: string; onPress: () => void }) {
+  const tr = useText();
   return <Pressable testID="follow-up-read" accessibilityRole="button" accessibilityLabel={label} onPress={onPress} {...{ dataSet: { followChip: "" } }}
     style={state => ({ flexShrink: 0, marginLeft: 8, height: 20, marginVertical: -2, paddingHorizontal: 8, borderRadius: 10, flexDirection: "row", alignItems: "center", gap: 4,
       borderWidth: 1, borderColor: c.border, backgroundColor: (state as { hovered?: boolean }).hovered ? c.surface2 : "transparent" })}>
-    <Icon name="CheckCheck" size={11} color={c.foreground} /><Text style={{ fontSize: 11, lineHeight: 14, color: c.foreground, fontWeight: "500" }}>Read</Text>
+    <Icon name="CheckCheck" size={11} color={c.foreground} /><Text style={{ fontSize: 11, lineHeight: 14, color: c.foreground, fontWeight: "500" }}>{tr("home.readPill.read")}</Text>
   </Pressable>;
 }
 
@@ -522,6 +528,7 @@ const leads = (g: Workstream["group"]): boolean => g === "needs" || g === "updat
 
 type RowProps = { s: Workstream; sig: string; detail?: RowDetail; detailSig?: string; theme: Theme; dense: boolean; touch: boolean; selected: boolean; onSelect: (key: string) => void; onOpen?: (key: string) => void; onMenu: OpenRowMenu; menuOpen?: boolean; hit?: RowHit | null; onSendNow?: (s: Workstream) => Promise<void>; selectedBg?: string; onChip?: (s: ChipRow, chip: RowChip) => void };
 const Row = memo(function Row({ s: raw, theme, dense, touch, selected, onSelect, onOpen, onMenu, menuOpen = false, hit = null, onSendNow, selectedBg, detail, onChip }: RowProps) {
+  const tr = useText();
   rowDraws++;
   // Title › Branch name swaps the row's title; everything else reads the workstream as built.
   const s = detail && detail.title !== raw.title ? { ...raw, title: detail.title } : raw;
@@ -579,16 +586,16 @@ const Row = memo(function Row({ s: raw, theme, dense, touch, selected, onSelect,
   // Phones: "Working" under every row of a "Working 9" group says nothing the header didn't; one line per row instead.
   const generic = touch && !s.word && !s.lead && s.line === "Working";
   // The reason line: AI priority's, else the workspace's first live Compass note (a live note is a reason).
-  const why = s.priority?.reason ? { reason: s.priority.reason, source: s.priority.source } : s.compass ? { reason: s.compass, source: { kind: "compass" as const, label: "Sources" } } : null;
+  const why = s.priority?.reason ? { reason: s.priority.reason, source: s.priority.source } : s.compass ? { reason: s.compass, source: { kind: "compass" as const, label: tr("home.row.sources") } } : null;
   // Send now: outlined (filled is only for what waits on the developer), and only where the server would take it.
   const sendNow = s.sendNow && onSendNow && !dense ? <SendNowButton s={s} theme={theme} touch={touch} onSendNow={onSendNow} /> : null;
   // A Later row says when it comes back on screen; the label also keeps how long it has waited.
   const wake = s.group === "later" && s.wakeAt ? wakeLabel({ until: s.wakeAt, at: s.at ?? new Date().toISOString() }, Date.now()) : "";
   const waited = s.group === "later" && s.at ? age(s.at, Date.now()) : "";
-  const label = [s.title + (s.agent ? ` › ${s.agent}` : ""), s.important && "Important", s.word, s.lead && [s.lead.text, s.lead.position].filter(Boolean).join(" "), s.line, runningMark(s), hit?.via && `${FIELD_LABEL[hit.via.field]}: ${hit.via.text}`,
+  const label = [s.title + (s.agent ? ` › ${s.agent}` : ""), s.important && tr("home.row.important"), s.word, s.lead && [s.lead.text, s.lead.position].filter(Boolean).join(" "), s.line, runningMark(s), hit?.via && `${FIELD_LABEL[hit.via.field]}: ${hit.via.text}`,
     // Every chip, even one a narrow row hides (row-chips-never-cover-the-time).
-    ...s.badges.map(b => b.text), s.pr && prChipSpoken(s.pr), wake && `Later until ${wake}`, waited && (waited === "now" ? "just now" : `waiting ${waited}`)].filter(Boolean).join(". ");
-  return <Pressable ref={trigger.ref} nativeID={rowDomId(s.key)} accessibilityRole="button" accessibilityState={{ selected }} accessibilityLabel={label} accessibilityHint={quickActionsHint(touch)}
+    ...s.badges.map(b => b.text), s.pr && prChipSpoken(s.pr), wake && tr("home.row.laterUntil", { wake: wake }), waited && (waited === "now" ? tr("home.row.justNow") : tr("home.row.waiting", { waited: waited }))].filter(Boolean).join(". ");
+  return <Pressable ref={trigger.ref} nativeID={rowDomId(s.key)} accessibilityRole="button" accessibilityState={{ selected }} accessibilityLabel={label} accessibilityHint={quickActionsHint(touch, tr)}
     {...peek} onPress={linePress(peek?.onPress, () => onSelect(s.key))} onLongPress={trigger.onLongPress} delayLongPress={450}
     style={state => ({ ...focusRing((state as { focused?: boolean }).focused, c, true), flexDirection: "row", alignItems: dense || chips ? "flex-start" : "center", gap: touch ? 10 : dense ? 8 : 10, minHeight: touch ? 56 : dense ? 36 : 38, paddingLeft: touch ? 14 : dense ? 8 : 16, paddingRight: touch ? 16 : dense ? 8 : 16, paddingVertical: touch ? 12 : dense ? 6 : 0,
       ...(touch ? { borderBottomWidth: 1, borderBottomColor: withAlpha(c.border, 0.6) } : {}),
@@ -598,7 +605,7 @@ const Row = memo(function Row({ s: raw, theme, dense, touch, selected, onSelect,
       backgroundColor: selected ? selectedBg ?? c.surface2 : menuOpen || state.pressed && touch ? c.surface2 : (state as { hovered?: boolean }).hovered ? c.surface1 : "transparent" })}>
     {blocking && <BlockingBar color={withAlpha(color, 0.9)} inset={touch ? 8 : 6} />}
     <View style={{ width: touch ? 18 : 16, alignItems: "center", paddingTop: touch ? 2 : dense ? 1 : chips ? 7 : 0 }}>
-      {s.tone === "running" && s.icon === "LoaderCircle" ? <Spinner color={color} size={13} label="Working" /> : <Icon name={s.icon} size={touch ? 17 : 15} color={color} />}
+      {s.tone === "running" && s.icon === "LoaderCircle" ? <Spinner color={color} size={13} label={tr("home.row.working")} /> : <Icon name={s.icon} size={touch ? 17 : 15} color={color} />}
     </View>
     {/* Phones: title 15/20 over two lines, then state · reason, then the PRs as plain text (no bordered chips). */}
     {touch ? <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
@@ -660,7 +667,7 @@ const Row = memo(function Row({ s: raw, theme, dense, touch, selected, onSelect,
       {!via && <RunningMark s={s} c={c} size={12} lineHeight={16} tight reserve={rowReserve({ title: titleText, word: leads(s.group) ? s.word : null, mark: null, rail: railChips(rail).length > 0, holds: railHolds(rail), sendNow: !!sendNow, read: !!readChip }, scale)} />}
       <ChipRail s={rail} c={c} dim={older} reserve={rowReserve({ title: titleText, word: !via && leads(s.group) ? s.word : null, mark: via ? null : runningMark(s), rail: true, sendNow: !!sendNow, read: !!readChip }, scale)} />
       {sendNow}
-      {readChip && <ReadPill c={c} label={`Mark read: ${titleText}`} onPress={() => onChip!(s, readChip)} />}
+      {readChip && <ReadPill c={c} label={tr("home.row.markRead", { titleText: titleText })} onPress={() => onChip!(s, readChip)} />}
     </View>{detail?.meta && <View style={{ paddingRight: 40 }}><MetaLine d={detail} chips={[]} c={c} touch={false} dim={older} /></View>}
       {!!why && <View style={{ paddingRight: 40 }}><PriorityLine reason={why.reason} source={why.source} c={c} /></View>}
       {!why && s.quotaHint && <View style={{ paddingRight: 40 }}><QuotaHintLine hint={s.quotaHint} c={c} lines={2} /></View>}
@@ -680,6 +687,7 @@ function Marked({ s, c, size, lineHeight, align, children }: { s: Workstream; c:
   return <View style={{ flexDirection: "row", alignItems: align, minWidth: 0 }}>{children}<RunningMark s={s} c={c} size={size} lineHeight={lineHeight} /></View>;
 }
 function RunningMark({ s, c, size, lineHeight, tight = false, reserve = 0 }: { s: Workstream; c: Colors; size: number; lineHeight: number; /** Wide rows: take back the row gap. */ tight?: boolean; /** Wide rows: what the rest of the row needs beside the mark (markFloorCss). */ reserve?: number }) {
+  const tr = useText();
   const ratio = useTypeScale();
   const box = scaleSize(lineHeight, ratio);
   const text = runningMark(s);
@@ -692,7 +700,7 @@ function RunningMark({ s, c, size, lineHeight, tight = false, reserve = 0 }: { s
   return <View style={{ flexShrink: web ? 1 : 0, minWidth: web ? markFloorCss(text, scaleSize(size, ratio), reserve) as unknown as number : undefined, flexDirection: "row", alignItems: "center", gap: 4, height: box, marginLeft: tight ? -6 : 0,
     ...(web ? { flexWrap: "wrap" as const, alignContent: "flex-start" as const, overflow: "hidden" as const } : {}) }}>
     <Text style={{ flexShrink: 0, color: c.foregroundMuted, fontSize: size, lineHeight }}>{"\u00a0·"}</Text>
-    <Spinner color={runningColor(c)} size={size - 1} label="Working" />
+    <Spinner color={runningColor(c)} size={size - 1} label={tr("home.runningMark.working")} />
     <Text testID="follow-up-row-running-text" numberOfLines={1} style={{ flexShrink: web ? 0 : 1, minWidth: 0, color: c.foregroundMuted, fontSize: size, lineHeight, fontVariant: ["tabular-nums"] }}>{text}</Text>
   </View>;
 }
@@ -725,10 +733,11 @@ function MetaLine({ d: given, chips, c, touch, dim }: { d: RowDetail | undefined
 
 /** Pinned, or a project under Grouping › Project: Paseo's quiet section header. A project folds; Pinned doesn't. */
 function SectionHeader({ theme, title, count, open, project, projectRef, dense, touch, onPress }: { theme: Theme; title: string; count: number | null; open: boolean; project: string | null; projectRef?: ProjectRef | null; dense: boolean; touch: boolean; onPress?: () => void }) {
+  const tr = useText();
   const c = theme.colors;
   const initials = project ? project.split(/[/\s_-]+/).filter(Boolean).slice(0, 2).map(w => w[0]!.toUpperCase()).join("") : "";
   return <Pressable accessibilityRole={onPress ? "button" : "header"} disabled={!onPress} aria-expanded={onPress ? open : undefined} accessibilityState={onPress ? { expanded: open } : undefined}
-    accessibilityLabel={`${title}${count !== null ? `, ${count}` : ""}${onPress ? `. ${open ? "Collapse" : "Expand"}` : ""}`} onPress={onPress}
+    accessibilityLabel={`${title}${count !== null ? `, ${count}` : ""}${onPress ? `. ${open ? tr("home.sectionHeader.collapse") : tr("home.sectionHeader.expand")}` : ""}`} onPress={onPress}
     style={state => ({ flexDirection: "row", alignItems: "center", gap: 8, minHeight: touch ? 44 : 28, paddingHorizontal: touch ? 16 : dense ? 8 : 16, paddingTop: touch ? 8 : 6,
       backgroundColor: onPress && (state as { hovered?: boolean }).hovered ? c.surface1 : "transparent" })}>
     {/* project-rows-wear-paseo-s-icon (invariant 480): Paseo's own icon for the project on 0.21+, else the initials box. */}
@@ -744,20 +753,22 @@ function SectionHeader({ theme, title, count, open, project, projectRef, dense, 
 
 /** The machine-wide auto-send hold, once above Sending's rows: the same words on every width (shared/sending.ts). */
 function HoldLine({ theme, text: line, dense, touch }: { theme: Theme; text: string; dense: boolean; touch: boolean }) {
+  const tr = useText();
   const c = theme.colors;
   return <View accessibilityRole="text" style={{ flexDirection: "row", alignItems: "flex-start", gap: touch ? 10 : 8, marginHorizontal: touch ? 14 : dense ? 8 : 16, marginVertical: 4, paddingHorizontal: 10, paddingVertical: 8,
     borderRadius: 6, backgroundColor: withAlpha(c.statusWarning, 0.1) }}>
     <View style={{ paddingTop: 2 }}><Icon name="CirclePause" size={touch ? 15 : 13} color={c.statusWarning} /></View>
     <Text style={{ flex: 1, minWidth: 0, color: c.foreground, fontSize: touch ? 13 : 12, lineHeight: touch ? 18 : 17 }}>{line}</Text>
     {/* Why → : the hold's story (since when, what waits) on Follow-up activity's Right now. */}
-    <ActivityLink theme={theme} touch={touch} title="Why →" section="now" testID="follow-up-hold-why" />
+    <ActivityLink theme={theme} touch={touch} title={tr("home.holdLine.why")} section="now" testID="follow-up-hold-why" />
   </View>;
 }
 
 /** Send now on a Sending row: the developer's Send, through the same path as the Tasks strip's. */
 function SendNowButton({ s, theme, touch, onSendNow }: { s: Workstream; theme: Theme; touch: boolean; onSendNow: (s: Workstream) => Promise<void> }) {
+  const tr = useText();
   const [busy, setBusy] = useState(false);
   const n = s.sendNow!.count;
-  return <Button theme={theme} compact={touch} kind="secondary" title="Send now" accessibilityLabel={`Send ${s.sendNow!.what} to ${s.title} now`} loading={busy} disabled={busy}
+  return <Button theme={theme} compact={touch} kind="secondary" title={tr("home.sendNowButton.sendNow")} accessibilityLabel={tr("home.sendNowButton.sendToNow", { repairs: s.sendNow!.what, workspaceTitle: s.title })} loading={busy} disabled={busy}
     onPress={() => { setBusy(true); void onSendNow(s).finally(() => setBusy(false)); }} />;
 }

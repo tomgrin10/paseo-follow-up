@@ -35,7 +35,7 @@ test("phones: a Home row opens its own screen, so the host's back is the only ba
   const pane = home.slice(home.indexOf("function DetailPane"), home.indexOf("function OverseerPane"));
   const phoneHead = pane.slice(pane.indexOf("const header = ({ yields: writing }: DockState) => compact ?"), pane.indexOf(": <View style={{ paddingHorizontal: 20"));
   assert.doesNotMatch(phoneHead, /ChevronLeft/);
-  assert.match(phoneHead, /<IconButton theme=\{theme\} compact icon="PanelRightOpen" label="Open full"/);
+  assert.match(phoneHead, /<IconButton theme=\{theme\} compact icon="PanelRightOpen" label=\{tr\("home\.detailPane\.openFull"\)\}/);
   assert.match(phoneHead, /numberOfLines=\{1\}/, "the meta line ellipsizes instead of wrapping");
 });
 

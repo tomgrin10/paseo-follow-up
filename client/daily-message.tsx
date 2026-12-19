@@ -1,3 +1,4 @@
+import { english, type Tr } from "../shared/i18n";
 // The daily message (docs/morning-brief.md#the-daily-message): today's page of the Overseer. One component every host
 // draws (Home's Overseer pane now, the Overseer panel in PR 3), and the chat card the worker appends to the Overseer's
 // chat once a day. The model is shared/daily-message.ts (invariant 323, the-day-is-one-message): this draws the file
@@ -43,6 +44,7 @@ export const RUNNING_POLL_MS = 3000;
  * while a build runs. Never a timer otherwise.
  */
 export function useDailyMessage(revision: string): { view: DayView | null; error: string | null; regenerate: () => Promise<void>; seen: () => void } {
+  const tr = useText();
   const read = useRoutedRpc(dailyMessageRpc), regen = useRoutedRpc(regenerateDayRpc), markSeen = useRoutedRpc(dailyMessageSeenRpc);
   const [view, setView] = useState<DayView | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -56,10 +58,10 @@ export function useDailyMessage(revision: string): { view: DayView | null; error
   const regenerate = useCallback(async () => {
     try {
       const r = await regen({});
-      if (r.state === "recent") pushToast("info", `Updated ${r.at ? clockOf(r.at, view?.timeZone) : "a moment ago"}. Regenerate again in a few minutes.`);
+      if (r.state === "recent") pushToast("info", tr("home.useDailyMessage.updatedRegenerateAgainInAFewMinutes", { time: r.at ? clockOf(r.at, view?.timeZone) : tr("home.useDailyMessage.aMomentAgo") }));
       setView(v => v ? { ...v, running: r.state !== "recent" } : v);
     } catch (e) { pushToast("error", errorText(e)); }
-  }, [regen, view?.timeZone]);
+  }, [regen, view?.timeZone, tr]);
   const seen = useCallback(() => { void markSeen({}).catch(() => undefined); }, [markSeen]);
   return { view, error, regenerate, seen };
 }
@@ -108,6 +110,7 @@ export function LineRow({ theme, compact, icon, iconColor, title, meta, onPress,
  * under it where they don't. Catch up stays the message's one filled button.
  */
 function ActionRow({ theme, compact, a, first, navigation, onRow, evidence }: { theme: Theme; compact: boolean; a: ActionItem; first: boolean; navigation: Nav; onRow: (key: string) => void; evidence?: ReactNode }) {
+  const tr = useText();
   const c = theme.colors; const t = text(c, compact);
   const send = useRoutedRpc(dispatchRpc), readActions = useRoutedRpc(dispatchActionsRpc), readRecords = useRoutedRpc(dispatchRecordsRpc), undo = useRoutedRpc(dispatchUndoRpc);
   const dispatchOn = useFeatureOn("dispatch");
@@ -131,10 +134,10 @@ function ActionRow({ theme, compact, a, first, navigation, onRow, evidence }: { 
     finally { setBusy(false); }
   };
   const buttons = a.workspace
-    ? <Button theme={theme} compact={compact} kind="ghost" icon="SquareArrowOutUpRight" title={a.workspace.title} accessibilityLabel={`Open ${a.workspace.title}`} onPress={() => onRow(a.workspace!.key)} />
+    ? <Button theme={theme} compact={compact} kind="ghost" icon="SquareArrowOutUpRight" title={a.workspace.title} accessibilityLabel={tr("home.actionRow.open", { title: a.workspace.title })} onPress={() => onRow(a.workspace!.key)} />
     : dispatchOn ? <>
-        <Button theme={theme} compact={compact} kind="ghost" icon="Plus" title="Open a workspace" loading={busy} accessibilityLabel={`Open a workspace for ${a.title}`} onPress={() => void start()} />
-        <IconButton theme={theme} compact={compact} icon="Ellipsis" label={`More ways to start ${a.title}`} onPress={() => openNew({ source: a.source })} />
+        <Button theme={theme} compact={compact} kind="ghost" icon="Plus" title={tr("home.actionRow.openAWorkspace")} loading={busy} accessibilityLabel={tr("home.actionRow.openAWorkspaceFor", { title: a.title })} onPress={() => void start()} />
+        <IconButton theme={theme} compact={compact} icon="Ellipsis" label={tr("home.actionRow.moreWaysToStart", { title: a.title })} onPress={() => openNew({ source: a.source })} />
       </> : null;
   const quote = quoteSaysMore(a.title, a.quote) ? a.quote : null;
   const pad = compact ? 14 : 11; // Button's paddingHorizontal (client/kit.tsx)
@@ -164,8 +167,8 @@ const opener = (open: MessageOpen | null, onRow: (key: string) => void, dispatch
   !open ? undefined : open.kind === "row" ? () => onRow(open.key) : open.kind === "issue" ? (dispatchOn ? () => openNew({ source: open.key }) : open.url ? () => openLinkQuietly(open.url!) : undefined) : () => openLinkQuietly(open.url);
 
 /** The "Updated 09:02 · Linear, Slack" words for the date line; no reads: where it came from instead. */
-export function readWords(m: Pick<DailyMessage, "readAt" | "sources">, timeZone: string): string {
-  return m.readAt ? `Updated ${clockOf(m.readAt, timeZone)}${m.sources.length ? ` · ${m.sources.join(", ")}` : ""}` : "From GitHub and your workspaces";
+export function readWords(m: Pick<DailyMessage, "readAt" | "sources">, timeZone: string, tr: Tr = english): string {
+  return m.readAt ? tr("home.readWords.updated", { time: clockOf(m.readAt, timeZone), sources: m.sources.length ? tr("home.readWords.sources", { sources: m.sources.join(", ") }) : "" }) : tr("home.readWords.fromGitHubAndYourWorkspaces");
 }
 
 /**
@@ -186,40 +189,40 @@ export function DailyMessageView({ theme, compact, view, regenerate, navigation,
   /** What waits on the developer now (the pill's number): the headline's clause, "· 3 need you" (#884). 0 adds nothing. */
   needs?: number;
 }) {
-  const c = theme.colors; const t = text(c, compact);
   const tr = useText();
+  const c = theme.colors; const t = text(c, compact);
   const dispatchOn = useFeatureOn("dispatch");
   const [width, setWidth] = useState(0);
   const m = view.message;
   if (!m) return <View style={{ gap: 8 }}>
-    <Text style={t.meta}>{view.running ? "Building today's message…" : "Today's message comes with the morning read."}</Text>
-    {!view.running && <View style={{ flexDirection: "row" }}><Button theme={theme} compact={compact} icon="RefreshCw" title="Build it now" onPress={regenerate} /></View>}
+    <Text style={t.meta}>{view.running ? tr("home.dailyMessageView.buildingTodaySMessage") : tr("home.dailyMessageView.todaySMessageComesWithTheMorningRead")}</Text>
+    {!view.running && <View style={{ flexDirection: "row" }}><Button theme={theme} compact={compact} icon="RefreshCw" title={tr("home.dailyMessageView.buildItNow")} onPress={regenerate} /></View>}
   </View>;
   const zero = m.actions === null;
   const now = Date.parse(m.createdAt);
   const ev = (items?: Evidence[]) => items?.length ? <EvidenceLinks theme={theme} compact={compact} items={items} now={now} timeZone={view.timeZone} /> : undefined;
   const wide = !compact && width >= 980;
-  const clockWords = m.readAt ? `updated ${clockOf(m.readAt, view.timeZone)}` : null;
+  const clockWords = m.readAt ? tr("home.dailyMessageView.updated", { time: clockOf(m.readAt, view.timeZone) }) : null;
   const head = <View style={{ gap: 6 }}>
     {/* The date, then what it was built from on its own line: the marks, or words for a message saved before 2.8.1. */}
     {m.reads?.some(r => r.state !== "skipped") ? <>
       <Text style={t.meta}>{[m.date, clockWords].filter(Boolean).join(" · ")}</Text>
       <BuiltFrom theme={theme} compact={compact} reads={m.reads} onSelect={id => onSource?.(id)} />
-    </> : <Text style={t.meta}>{[m.date, clockWords, zero ? "from GitHub and your workspaces" : m.sources.length ? m.sources.join(", ") : null].filter(Boolean).join(" · ")}</Text>}
+    </> : <Text style={t.meta}>{[m.date, clockWords, zero ? tr("home.dailyMessageView.fromGitHubAndYourWorkspaces") : m.sources.length ? m.sources.join(", ") : null].filter(Boolean).join(" · ")}</Text>}
     <Text accessibilityRole="header" style={[t.headline, !compact && { fontSize: 24, lineHeight: 31 }]}>{withNeeds(m.headline, needs, tr)}</Text>
   </View>;
-  const actions = !!m.actions?.length && <Section theme={theme} compact={compact} title="Action items" count={m.actions.length}>
+  const actions = !!m.actions?.length && <Section theme={theme} compact={compact} title={tr("home.dailyMessageView.actionItems")} count={m.actions.length}>
     <View>{m.actions.map((a, i) => <ActionRow key={a.id} theme={theme} compact={compact} a={a} first={i === 0} navigation={navigation} onRow={onRow} evidence={ev(a.evidence)} />)}</View>
   </Section>;
-  const tasks = m.tasks.length > 0 && <Section theme={theme} compact={compact} title="Your main tasks" count={m.tasks.length}>
+  const tasks = m.tasks.length > 0 && <Section theme={theme} compact={compact} title={tr("home.dailyMessageView.yourMainTasks")} count={m.tasks.length}>
     {m.tasks.map((k, i) => <LineRow key={k.id} theme={theme} compact={compact} title={k.title} meta={k.why || null} onPress={opener(k.open, onRow, dispatchOn)} evidence={ev(k.evidence)}
       lead={<SourceTile theme={theme} compact={compact} face={null}><Text style={[t.label, { fontVariant: ["tabular-nums"] }]}>{String(i + 1)}</Text></SourceTile>} />)}
   </Section>;
-  const since = m.since.length > 0 && <Section theme={theme} compact={compact} title="Since yesterday" count={m.since.length}>
+  const since = m.since.length > 0 && <Section theme={theme} compact={compact} title={tr("home.dailyMessageView.sinceYesterday")} count={m.since.length}>
     {m.since.map((l: MessageLine) => <LineRow key={l.id} theme={theme} compact={compact} title={l.title} meta={l.meta} onPress={opener(l.open, onRow, dispatchOn)} evidence={ev(l.evidence)}
       lead={<SourceTile theme={theme} compact={compact} face={l.evidence?.[0] ? faceOf(l.evidence[0]) : null} icon={l.icon} warn={l.warn} />} />)}
   </Section>;
-  const dayPart = m.day_line && <Section theme={theme} compact={compact} title="The day" open={!compact}>
+  const dayPart = m.day_line && <Section theme={theme} compact={compact} title={tr("home.dailyMessageView.theDay")} open={!compact}>
     <DayLineView day={m.day_line} theme={theme} compact={compact} />
     {m.day_line.meetings.length > 0 && <Text style={t.meta}>{m.day_line.meetings.map(x => `${x.title} ${x.time}`).join(" · ")}</Text>}
   </Section>;
@@ -233,9 +236,9 @@ export function DailyMessageView({ theme, compact, view, regenerate, navigation,
     {!m.reads?.length && m.errors.length > 0 && <Text style={[t.meta, { color: c.statusWarning }]}>{m.errors.join(" · ")}</Text>}
     {/* Connect lives in the panel's header row; the footer offers it only where that row isn't drawn (connectInFooter). */}
     <View style={{ flexDirection: "row", alignItems: "center", gap: 8, flexWrap: "wrap", paddingTop: 8, borderTopWidth: 1, borderTopColor: c.border }}>
-      <Button theme={theme} compact={compact} icon="RefreshCw" title="Regenerate" loading={view.running} onPress={regenerate} />
-      {!zero && openQueue && m.sources.includes("Linear") && <Button theme={theme} compact={compact} kind="ghost" icon="ListOrdered" title="Your Linear queue" accessibilityHint="Every issue by priority" onPress={openQueue} />}
-      {zero && onSetup && connectInFooter({ rowShown, connected: 0 }) && <Button theme={theme} compact={compact} kind="ghost" icon="Plug" title="Connect a source" accessibilityHint="Slack, Linear, your calendar and more" onPress={onSetup} />}
+      <Button theme={theme} compact={compact} icon="RefreshCw" title={tr("home.dailyMessageView.regenerate")} loading={view.running} onPress={regenerate} />
+      {!zero && openQueue && m.sources.includes("Linear") && <Button theme={theme} compact={compact} kind="ghost" icon="ListOrdered" title={tr("home.dailyMessageView.yourLinearQueue")} accessibilityHint={tr("home.dailyMessageView.everyIssueByPriority")} onPress={openQueue} />}
+      {zero && onSetup && connectInFooter({ rowShown, connected: 0 }) && <Button theme={theme} compact={compact} kind="ghost" icon="Plug" title={tr("home.dailyMessageView.connectASource")} accessibilityHint={tr("home.dailyMessageView.slackLinearYourCalendarAndMore")} onPress={onSetup} />}
     </View>
   </View>;
 }
@@ -246,7 +249,7 @@ export function DayCardView({ card, theme, compact, onOpen, needs = 0 }: { card:
   const tr = useText();
   // Today's card says what waits now, as the row and the message do (#884); an older day's card keeps its own words.
   const title = withNeeds(card.title, needs, tr);
-  return <Pressable accessibilityRole="link" accessibilityLabel={`${title}. ${card.line}. Open today's message`} onPress={onOpen}
+  return <Pressable accessibilityRole="link" accessibilityLabel={tr("home.dayCardView.openTodaySMessage", { title, line: card.line })} onPress={onOpen}
     style={(s: Hover) => ({ flexDirection: "row", gap: 10, alignItems: "flex-start", borderRadius: 10, borderWidth: 1, borderColor: c.border, paddingHorizontal: compact ? 14 : 12, paddingVertical: compact ? 12 : 10,
       maxWidth: compact ? undefined : 560, width: "100%", backgroundColor: s.hovered || s.pressed ? c.surface2 : c.surface1 })}>
     <View style={{ width: compact ? 32 : 28, height: compact ? 32 : 28, borderRadius: 7, backgroundColor: c.surface2, alignItems: "center", justifyContent: "center" }}>
@@ -271,11 +274,12 @@ const pct = (m: number, d: DayLine) => `${((m - d.from) / (d.to - d.from)) * 100
  * the longest open stretch still ahead as a quiet fill, now as a thin rule in ink.
  */
 export function DayLineView({ day, theme, compact }: { day: DayLine; theme: Theme; compact: boolean }) {
+  const tr = useText();
   const c = theme.colors; const t = text(c, compact);
   const ticks = [day.from, ...[12 * 60, 16 * 60].filter(m => m > day.from && m < day.to), day.to];
   const label = day.meetings.length
-    ? `Today's meetings: ${day.meetings.map(m => `${m.title} at ${m.time}`).join(", ")}.${day.now !== null ? ` Now ${clock(day.now)}.` : ""}${day.longest ? ` Longest open stretch ahead: ${clock(day.longest.from)} to ${clock(day.longest.to)}.` : ""}`
-    : "No meetings today.";
+    ? tr("home.dayLineView.todaySMeetings", { meetings: day.meetings.map(m => tr("home.dayLineView.at", { title: m.title, time: m.time })).join(", "), currentTime: day.now !== null ? tr("home.dayLineView.now", { time: clock(day.now) }) : "", openTime: day.longest ? tr("home.dayLineView.longestOpenStretchAheadTo", { start: clock(day.longest.from), end: clock(day.longest.to) }) : "" })
+    : tr("home.dayLineView.noMeetingsToday");
   const span = (from: number, to: number) => ({ left: pct(from, day), width: pct(to - from + day.from, day) });
   return <View accessible accessibilityLabel={label} style={{ height: 36 }}>
     <View style={{ position: "absolute", left: 0, right: 0, top: 11, height: 2, borderRadius: 1, backgroundColor: c.border }} />

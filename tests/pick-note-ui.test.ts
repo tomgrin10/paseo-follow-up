@@ -41,7 +41,7 @@ test("Enter in the note field never sends; Ctrl+Enter (Cmd+Enter on a Mac) still
   assert.equal(submitKey(key({}), { tag: "TEXTAREA" }, false), false, "plain Enter in the multiline note adds a line");
   assert.equal(submitKey(key({ ctrlKey: true }), { tag: "TEXTAREA" }, false), true);
   assert.equal(submitKey(key({ metaKey: true }), { tag: "TEXTAREA" }, true), true);
-  assert.match(source, /<(?:Dictated)?Field (?:theme=\{[^\n]*? compact=\{\w+\} )?accessibilityLabel=\{`Note for the agent[^]*?multiline/, "the note field is multiline");
+  assert.match(source, /<(?:Dictated)?Field (?:theme=\{[^\n]*? compact=\{\w+\} )?accessibilityLabel=\{tr\("home\.briefBody\.noteForTheAgentOptional"[^]*?multiline/, "the note field is multiline");
   // Multi: the keyboard's Send is Send all, carrying the notes; a single card's keyboard Send stays Something else's.
   assert.match(source, /const keySend = multi \? \(sendBar\(b, sendable\)\.ready \? \(\) => sendAll\(\)/);
   assert.match(source, /const sendAll = \(\) => void run\("answers", async answerId => \{ await answer\(cardPicks\(sendable, words, openNotes\), answerId\); clearCard\(b, where\); \}\);/);
@@ -67,10 +67,10 @@ test("a sent answer clears that card's drafts: every send path ends in clearCard
 });
 
 test("the copy: a labelled field, a placeholder that says what it does, and only Remove note under it", () => {
-  assert.match(source, />Note<\/Text>/);
-  assert.match(source, /"Sent with your pick for this decision" : "Sent with the option you tap"/);
-  assert.match(source, /label="Remove note"/);
-  assert.match(source, /a11y=\{numbered \? `Add note to decision \$\{i \+ 1\}` : "Add note"\}/);
-  assert.match(source, /`Send \$\{option\.letter\} with note`/);
+  assert.match(source, />\{tr\("home\.briefBody\.note"\)\}<\/Text>/);
+  assert.match(source, /tr\("home\.briefBody\.sentWithYourPickForThisDecision"\) : tr\("home\.briefBody\.sentWithTheOptionYouTap"\)/);
+  assert.match(source, /label=\{tr\("home\.briefBody\.removeNote"\)\}/);
+  assert.match(source, /a11y=\{numbered \? tr\("home\.briefBody\.addNoteToDecision", \{ number: i \+ 1 \}\) : tr\("home\.briefBody\.addNote"\)\}/);
+  assert.match(source, /tr\("home\.optionRow\.sendWithNote", \{ letter: option\.letter \}\)/);
   assert.doesNotMatch(source, /Tap an option to send it with this note|Sent with your pick for \d/);
 });

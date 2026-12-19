@@ -1,3 +1,5 @@
+import { useText } from "./i18n";
+import { english, type Tr } from "../shared/i18n";
 import { ownWindowWords } from "../shared/usage-stats";
 import { FloatingSurface } from "./floating-surface";
 import { useKept } from "./kept";
@@ -35,7 +37,6 @@ import { useLinkedIndex } from "./linked";
 import { Field } from "./field";
 import { STABLE_GUTTER } from "./scroll-gutter";
 import { hoverTitle } from "./hover-title";
-import { useText } from "./i18n";
 
 /**
  * Home's chrome above the list (1.3.0-beta.2): the omnibox, the sort menu, the status strip and the provider
@@ -216,9 +217,9 @@ export function QueryField({ theme, value, onChange, placeholder, icon, dense, i
 }
 
 /** Home's search wordings, longest first: a phone's half-width field shows the longest that fits (invariant 153). */
-export const searchPlaceholder = (askOn: boolean, dense: boolean): readonly string[] => askOn
-  ? [dense ? "Search or ask the Assistant" : "Search, or ask the Assistant", "Search or ask", "Search"]
-  : ["Search workspaces, branches, PRs", "Search workspaces", "Search"];
+export const searchPlaceholder = (askOn: boolean, dense: boolean, tr: Tr = english): readonly string[] => askOn
+  ? [dense ? tr("home.searchPlaceholder.searchOrAskTheAssistant") : tr("home.searchPlaceholder.searchOrAskTheAssistant2"), tr("home.searchPlaceholder.searchOrAsk"), tr("home.searchPlaceholder.search")]
+  : [tr("home.searchPlaceholder.searchWorkspacesBranchesPRs"), tr("home.searchPlaceholder.searchWorkspaces"), tr("home.searchPlaceholder.search")];
 
 /**
  * Home's search. Its chip names the search-from-anywhere key when one is set (it works here too), else "/"; plain "/"
@@ -230,12 +231,13 @@ export function SearchField({ theme, omnibox, dense, onEnter, anywhereKey, sideb
   sidebarView?: boolean;
   /** Phones: the ask is in use and takes the whole row (Home hides the row's icon buttons meanwhile). */
   onWide?: (wide: boolean) => void }) {
+  const tr = useText();
   const { query, setQuery, move, inputRef, askOn } = omnibox;
-  const placeholder = searchPlaceholder(askOn, dense);
+  const placeholder = searchPlaceholder(askOn, dense, tr);
   // Paseo 0.20: Paseo's badge for the key, which follows a change in Settings → Shortcuts.
   const badge = useKeyBadge(SEARCH_ACTION);
   const chip = badge ?? (anywhereKey || "/");
-  const chipTitle = badge ? homeSearchChipTitle(ANY_KEY, sidebarView) : anywhereKey ? homeSearchChipTitle(anywhereKey, sidebarView) : "/ focuses the search";
+  const chipTitle = badge ? homeSearchChipTitle(anyKey(tr), sidebarView) : anywhereKey ? homeSearchChipTitle(anywhereKey, sidebarView) : tr("home.searchField.focusesTheSearch");
   // The bar stays one line: a paste or drop lands here, and Home draws the thumbnails on their own line under it.
   // Asking the Assistant takes the mic (invariant 482): the words go at the end of the ask; the bar floats under the bar.
   const queryNow = useRef(query); queryNow.current = query;
@@ -252,7 +254,7 @@ export function SearchField({ theme, omnibox, dense, onEnter, anywhereKey, sideb
   useEffect(() => () => latestWide.current?.(false), []);
   const tools = !dense || wide;
   if (askOn) return <View style={{ flex: 1, minWidth: 0 }} {...within.props}><ImageField model={omnibox.images} theme={theme} compact={dense} row={false} attach="inline" style={{ flex: 1, minWidth: 0 }}><QueryField theme={theme} onLayoutQuery={omnibox.setPhysical} value={query} onChange={setQuery} placeholder={placeholder} icon="Search" dense={dense} inputRef={inputRef} onLayout={omnibox.onSearchLayout} slashHint={chip}
-    trailing={tools ? <>{mic.button}<AttachImageButton model={omnibox.images} theme={theme} compact={dense} label="Add image for the Assistant" /></> : null} onFocusChange={setInputFocused}
+    trailing={tools ? <>{mic.button}<AttachImageButton model={omnibox.images} theme={theme} compact={dense} label={tr("home.searchField.addImageForTheAssistant")} /></> : null} onFocusChange={setInputFocused}
     slashTitle={chipTitle}
     onSubmit={() => { const item = omnibox.enterItem(); if (item || !query.trim()) onEnter(item ?? null); }} onArrow={move} listKeys={!query.trim()} /></ImageField>
     {/* The bar: on a phone in the page's flow, so it pushes what's below down instead of drawing over it; on a desktop
@@ -314,11 +316,12 @@ export function useListFilter(model: HomeModel, sources: HomeSources, aboutOvers
 export function FilterField({ theme, filter, dense, onEnter, step, searchKey, onFocusChange }: { theme: Theme; filter: ListFilter; dense: boolean; onEnter: (key: string) => void;
   /** The search key's first stop, and the key's label (null: None). */
   step?: FilterStepOwner; searchKey?: string | null; onFocusChange?: (focused: boolean) => void }) {
+  const tr = useText();
   const query = filter.query;
   useFilterStepField(step, filter.inputRef, () => query);
   const badge = useKeyBadge(SEARCH_ACTION);
-  const key = filterKey(dense, step, badge ? ANY_KEY : searchKey);
-  return <QueryField theme={theme} onLayoutQuery={filter.setPhysical} value={filter.query} onChange={filter.setQuery} placeholder={["Filter workspaces", "Filter"]} icon="ListFilter" dense={dense} box={dense ? FILTER_BOX : undefined} inputRef={filter.inputRef}
+  const key = filterKey(dense, step, badge ? anyKey(tr) : searchKey);
+  return <QueryField theme={theme} onLayoutQuery={filter.setPhysical} value={filter.query} onChange={filter.setQuery} placeholder={[tr("home.filterField.filterWorkspaces"), tr("home.filterField.filter")]} icon="ListFilter" dense={dense} box={dense ? FILTER_BOX : undefined} inputRef={filter.inputRef}
     slashHint={key ? badge ?? key : false} slashTitle={key ? filterChipTitle(key) : undefined} onFocusChange={onFocusChange}
     onSubmit={() => { const key = filter.enterKey(); if (key) onEnter(key); }} onArrow={filter.move} listKeys={!filter.query.trim()} />;
 }
@@ -340,7 +343,7 @@ export function FilterAgainLine({ theme, keyLabel, shown }: { theme: Theme; keyL
 }
 
 /** Names the key where Paseo 0.20 draws the key itself as a badge (hover titles). */
-const ANY_KEY = "The search key";
+const anyKey = (tr: Tr = english) => tr("home.anyKey.theSearchKey");
 
 // ---------- display (sort, grouping, filters) ----------
 
@@ -375,9 +378,9 @@ export function DisplayMenu({ theme, mode, onSort, view, onView, projects, label
     close();
     try {
       const r = await onRerank();
-      if (!r.ok) toast.error(r.error ?? "Couldn't re-rank.");
-      else if (r.skipped === "busy") toast.show("Still ranking; Home updates when it's done");
-      else toast.show(r.skipped === "same" ? "Nothing new in Linear, Slack, GitHub or the plan since the last ranking" : r.top?.[0] ? `Re-ranked · ${r.top[0].title} first` : "Re-ranked", { variant: "success" });
+      if (!r.ok) toast.error(r.error ?? tr("home.displayMenu.couldnTReRank"));
+      else if (r.skipped === "busy") toast.show(tr("home.displayMenu.stillRankingHomeUpdatesWhenItSDone"));
+      else toast.show(r.skipped === "same" ? tr("home.displayMenu.nothingNewInLinearSlackGitHubOrThe") : r.top?.[0] ? tr("home.displayMenu.reRankedFirst", { title: r.top[0].title }) : tr("home.displayMenu.reRanked"), { variant: "success" });
     } catch (e) { toast.error(e instanceof Error ? e.message : String(e)); }
   };
   // "Ranked 12m ago": only when the ranking last ran (and a failed run's reason); never its cost.
@@ -395,7 +398,7 @@ export function DisplayMenu({ theme, mode, onSort, view, onView, projects, label
         </View> : undefined} />
     </Pressable>;
   const sep = (key: string) => <View key={key} style={{ height: 1, backgroundColor: c.border, marginVertical: 4 }} />;
-  const back = (title: string) => <Pressable key="back" accessibilityRole="menuitem" accessibilityLabel={`Back from ${title}`} onPress={() => setPage("root")}
+  const back = (title: string) => <Pressable key="back" accessibilityRole="menuitem" accessibilityLabel={tr("home.displayMenu.backFrom", { title: title })} onPress={() => setPage("root")}
     style={state => ({ ...menuItemRow(touch), minHeight: touch ? 44 : 30, paddingHorizontal: touch ? 12 : 10, backgroundColor: (state as { hovered?: boolean }).hovered ? c.surface2 : "transparent" })}>
     <MenuItemContent theme={theme} touch={touch} glyph="ChevronLeft" quietGlyph label={title} muted />
   </Pressable>;
@@ -414,48 +417,48 @@ export function DisplayMenu({ theme, mode, onSort, view, onView, projects, label
   const head = (key: string, title: string, first = false) => <Text key={key} accessibilityRole="header" style={{ color: c.foregroundMuted, fontSize: 11, fontWeight: "500", paddingHorizontal: touch ? 12 : 10, paddingTop: first ? 4 : 10, paddingBottom: 2 }}>{title}</Text>;
   let body: ReactNode;
   switch (page) {
-    case "grouping": body = <>{back("Group by")}{GROUPINGS.map(g => choose(g, view.grouping, g, GROUPING_LABEL[g], () => { onView({ grouping: g }); close(); }))}</>; break;
-    case "sort": body = <>{back("Sort by")}{MENU_SORTS.map(m => choose(m, sort, m, SORT_LABEL[m], () => { onSort(m); close(); }, SORT_HINT[m]))}
+    case "grouping": body = <>{back(tr("home.displayMenu.groupBy"))}{GROUPINGS.map(g => choose(g, view.grouping, g, GROUPING_LABEL[g], () => { onView({ grouping: g }); close(); }))}</>; break;
+    case "sort": body = <>{back(tr("home.displayMenu.sortBy"))}{MENU_SORTS.map(m => choose(m, sort, m, SORT_LABEL[m], () => { onSort(m); close(); }, SORT_HINT[m]))}
       {(rank?.enabled && onRerank || note) && sep("s1")}
-      {rank?.enabled && onRerank && item("rerank", running ? "Ranking…" : "Re-rank now", () => void rerank(), { glyph: running ? <Spinner color={c.foregroundMuted} size={menuGlyph(touch).size - 2} label="Ranking" /> : "RefreshCw", disabled: running, muted: running })}
+      {rank?.enabled && onRerank && item("rerank", running ? tr("home.displayMenu.ranking") : tr("home.displayMenu.reRankNow"), () => void rerank(), { glyph: running ? <Spinner color={c.foregroundMuted} size={menuGlyph(touch).size - 2} label={tr("home.displayMenu.ranking2")} /> : "RefreshCw", disabled: running, muted: running })}
       {note && <Text style={{ color: c.foregroundMuted, fontSize: 11, paddingHorizontal: touch ? 12 : 10, paddingTop: 4, paddingBottom: 6 }}>{note}</Text>}</>; break;
-    case "title": body = <>{back("Title")}{TITLE_SOURCES.map(t => choose(t, view.title, t, TITLE_LABEL[t], () => { onView({ title: t }); close(); }))}</>; break;
+    case "title": body = <>{back(tr("home.displayMenu.title"))}{TITLE_SOURCES.map(t => choose(t, view.title, t, TITLE_LABEL[t], () => { onView({ title: t }); close(); }))}</>; break;
     // Show's items toggle in place: the menu stays open so several can change at once.
-    case "show": body = <>{back("Details")}{SHOW_ITEMS.map(k => item(k, SHOW_LABEL[k], () => onView({ show: { ...view.show, [k]: !view.show[k] } }), { glyph: view.show[k] ? "Check" : null, selected: view.show[k] }))}</>; break;
+    case "show": body = <>{back(tr("home.displayMenu.details"))}{SHOW_ITEMS.map(k => item(k, SHOW_LABEL[k], () => onView({ show: { ...view.show, [k]: !view.show[k] } }), { glyph: view.show[k] ? "Check" : null, selected: view.show[k] }))}</>; break;
     // Project, Host and Labels (shared/filters.ts): All first, then each choice; picks toggle in place and combine, so
     // the menu stays open for a second pick.
-    case "project": body = filterPage("Project", "All projects", "projects", [...new Set([...projects, ...view.projects])]); break;
-    case "host": body = filterPage("Host", "All hosts", "hosts", hostChoices); break;
-    case "labels": body = filterPage("Labels", "All labels", "labels", [...new Set([...labels, ...view.labels])]); break;
+    case "project": body = filterPage(tr("home.displayMenu.project"), tr("home.displayMenu.allProjects"), "projects", [...new Set([...projects, ...view.projects])]); break;
+    case "host": body = filterPage(tr("home.displayMenu.host"), tr("home.displayMenu.allHosts"), "hosts", hostChoices); break;
+    case "labels": body = filterPage(tr("home.displayMenu.labels"), tr("home.displayMenu.allLabels"), "labels", [...new Set([...labels, ...view.labels])]); break;
     // Active (invariant 294): this surface's own, like Sort. Any time first: the default, what the line's Show all sets.
-    case "active": body = <>{back("Active")}{ACTIVE_WINDOWS.map(w => choose(`a:${w}`, active, w, ACTIVE_LABEL[w], () => { onActive?.(w); close(); }))}
-      <Text style={{ color: c.foregroundMuted, fontSize: 11, paddingHorizontal: touch ? 12 : 10, paddingTop: 6, paddingBottom: 6 }}>Workspaces that need you, are working or sending, snoozed or pinned always show.</Text></>; break;
+    case "active": body = <>{back(tr("home.displayMenu.active"))}{ACTIVE_WINDOWS.map(w => choose(`a:${w}`, active, w, ACTIVE_LABEL[w], () => { onActive?.(w); close(); }))}
+      <Text style={{ color: c.foregroundMuted, fontSize: 11, paddingHorizontal: touch ? 12 : 10, paddingTop: 6, paddingBottom: 6 }}>{tr("home.displayMenu.workspacesThatNeedYouAreWorkingOrSending")}</Text></>; break;
     // Three sections (DISPLAY_SECTIONS, invariant 414): which workspaces, how they're arranged, what each row says.
     default: body = <>
       {head("s1", DISPLAY_SECTIONS[0], true)}
-      {item("project", "Project", () => setPage("project"), { glyph: "Folder", value: view.projects.length ? view.projects.join(", ") : "All", next: true })}
-      {showHosts && item("host", "Host", () => setPage("host"), { glyph: "Server", value: view.hosts.length ? view.hosts.join(", ") : "All", next: true })}
-      {showLabels && item("labels", "Labels", () => setPage("labels"), { glyph: "Tag", value: view.labels.length ? view.labels.join(", ") : "All", next: true })}
-      {onActive && item("active", "Active", () => setPage("active"), { glyph: "Clock", value: ACTIVE_LABEL[active], next: true })}
+      {item("project", tr("home.displayMenu.project"), () => setPage("project"), { glyph: "Folder", value: view.projects.length ? view.projects.join(", ") : tr("home.displayMenu.all"), next: true })}
+      {showHosts && item("host", tr("home.displayMenu.host"), () => setPage("host"), { glyph: "Server", value: view.hosts.length ? view.hosts.join(", ") : tr("home.displayMenu.all"), next: true })}
+      {showLabels && item("labels", tr("home.displayMenu.labels"), () => setPage("labels"), { glyph: "Tag", value: view.labels.length ? view.labels.join(", ") : tr("home.displayMenu.all"), next: true })}
+      {onActive && item("active", tr("home.displayMenu.active"), () => setPage("active"), { glyph: "Clock", value: ACTIVE_LABEL[active], next: true })}
       {/* A setting, not a command: its value says what the list does with them, like the rows above. */}
-      {item("background", "Background", () => onView({ show_background: !view.show_background }), { glyph: view.show_background ? "Eye" : "EyeOff", value: view.show_background ? "Shown" : "Hidden", selected: view.show_background })}
+      {item("background", tr("home.displayMenu.background"), () => onView({ show_background: !view.show_background }), { glyph: view.show_background ? "Eye" : "EyeOff", value: view.show_background ? tr("home.displayMenu.shown") : tr("home.displayMenu.hidden"), selected: view.show_background })}
       {head("s2", DISPLAY_SECTIONS[1])}
-      {item("grouping", "Group by", () => setPage("grouping"), { glyph: "LayoutList", value: GROUPING_LABEL[view.grouping], next: true })}
-      {item("sort", "Sort by", () => setPage("sort"), { glyph: "ArrowUpDown", value: SORT_LABEL[sort], next: true })}
+      {item("grouping", tr("home.displayMenu.groupBy"), () => setPage("grouping"), { glyph: "LayoutList", value: GROUPING_LABEL[view.grouping], next: true })}
+      {item("sort", tr("home.displayMenu.sortBy"), () => setPage("sort"), { glyph: "ArrowUpDown", value: SORT_LABEL[sort], next: true })}
       {head("s3", DISPLAY_SECTIONS[2])}
-      {item("title", "Title", () => setPage("title"), { glyph: "Type", value: TITLE_LABEL[view.title], next: true })}
-      {item("show", "Details", () => setPage("show"), { glyph: "Eye", value: detailsValue(shown), next: true })}
+      {item("title", tr("home.displayMenu.title"), () => setPage("title"), { glyph: "Type", value: TITLE_LABEL[view.title], next: true })}
+      {item("show", tr("home.displayMenu.details"), () => setPage("show"), { glyph: "Eye", value: detailsValue(shown), next: true })}
     </>;
   }
   return <View style={{ position: "relative", zIndex: 20 }}>
     <Pressable {...hoverTitle(displayLabel)} accessibilityRole="button" accessibilityLabel={displayLabel}
       aria-expanded={!!page} accessibilityState={{ expanded: !!page }} onPress={() => setPage(p => p ? null : "root")}
       style={state => ({ alignItems: "center", justifyContent: "center", height: touch ? 44 : 32, width: touch ? 44 : 32, borderRadius: touch ? 8 : 6, backgroundColor: page || (state as { hovered?: boolean }).hovered ? c.surface2 : "transparent" })}>
-      {running ? <Spinner color={c.foreground} size={12} label="Ranking" /> : <Icon name="Settings2" size={touch ? 18 : 14} color={page ? c.foreground : c.foregroundMuted} />}
+      {running ? <Spinner color={c.foreground} size={12} label={tr("home.displayMenu.ranking2")} /> : <Icon name="Settings2" size={touch ? 18 : 14} color={page ? c.foreground : c.foregroundMuted} />}
       {/* A filter narrows the list: a neutral dot, as Paseo marks its own filtered sidebar. */}
       {filtered && <View style={{ position: "absolute", top: touch ? 9 : 5, right: touch ? 9 : 5, width: 6, height: 6, borderRadius: 3, backgroundColor: c.foreground }} />}
     </Pressable>
-    {page && <FloatingSurface role="menu" label="Display" width={touch ? 280 : 232} onClose={close} style={{ padding: 4, borderRadius: 8, borderWidth: 1, borderColor: c.border, backgroundColor: c.surface1,
+    {page && <FloatingSurface role="menu" label={tr("home.displayMenu.display")} width={touch ? 280 : 232} onClose={close} style={{ padding: 4, borderRadius: 8, borderWidth: 1, borderColor: c.border, backgroundColor: c.surface1,
       shadowColor: "#000", shadowOpacity: 0.25, shadowRadius: 12, shadowOffset: { width: 0, height: 4 }, elevation: 8 }}>{body}</FloatingSurface>}
   </View>;
 }
@@ -475,6 +478,7 @@ export function FilterLine({ theme, view, onView, touch, outside = 0, peek = fal
   /** Needs-you lines the filters hide (`ArrangedHome.outsideFilter`). */ outside?: number;
   /** This screen is showing everything while the filters stay on. */ peek?: boolean; onPeek?: (on: boolean) => void;
   /** This surface's Active window and the rows only it hid (`ArrangedHome.inactive`). */ active?: ActiveWindow; inactive?: number; onActive?: (w: ActiveWindow) => void }) {
+  const tr = useText();
   const c = theme.colors;
   const filtered = filterOn(view);
   const activePart = activeLine(active, inactive);
@@ -492,21 +496,21 @@ export function FilterLine({ theme, view, onView, touch, outside = 0, peek = fal
     {/* The filters lead in full ink; this surface's Active part follows muted. Narrow lists (the sidebar, a phone)
         wrap the words to a second line rather than cut the Active part off. */}
     <Text numberOfLines={2} style={{ flexShrink: 1, minWidth: 0, color: strong ? c.foreground : c.foregroundMuted, fontSize: size, fontWeight: strong ? "500" : "400" }}>
-      {peek && filtered ? activePart ? "Filters paused" : "Showing everything" : filtered ? filterParts(view).map(keepTogether).join(" · ") : parts.join(" · ")}
+      {peek && filtered ? activePart ? tr("home.filterLine.filtersPaused") : tr("home.filterLine.showingEverything") : filtered ? filterParts(view).map(keepTogether).join(" · ") : parts.join(" · ")}
       {filtered && activePart && <Text style={{ color: c.foregroundMuted, fontWeight: "400" }}>{` · ${activePart}`}</Text>}
     </Text>
     <View style={{ flex: 1 }} />
-    {!filtered ? link("Show all", "Show all workspaces", () => onActive?.("any"), true)
-      : peek ? link("Filter again", "Filter again", () => onPeek?.(false), true)
-      : <>{outside > 0 && !!onPeek && link(elsewhereText(outside), `${elsewhereText(outside)}. Show everything here`, () => onPeek(true))}
-        {link("Clear", "Clear filters", () => { onPeek?.(false); onView(unfiltered(view)); }, true)}</>}
+    {!filtered ? link(tr("home.filterLine.showAll"), tr("home.filterLine.showAllWorkspaces"), () => onActive?.("any"), true)
+      : peek ? link(tr("home.filterLine.filterAgain"), tr("home.filterLine.filterAgain"), () => onPeek?.(false), true)
+      : <>{outside > 0 && !!onPeek && link(elsewhereText(outside), tr("home.filterLine.showEverythingHere", { outside: elsewhereText(outside) }), () => onPeek(true))}
+        {link(tr("home.filterLine.clear"), tr("home.filterLine.clearFilters"), () => { onPeek?.(false); onView(unfiltered(view)); }, true)}</>}
   </View>;
 }
 
 // ---------- status strip ----------
 
-const STRIP: { id: HomeGroupId; label: string }[] = [
-  { id: "needs", label: "Needs you" }, { id: "updates", label: "Updates" }, { id: "sending", label: "Sending" }, { id: "running", label: "Working" }, { id: "waiting", label: "Waiting" }, { id: "quiet", label: "Quiet" },
+const statusStrip = (tr: Tr = english): { id: HomeGroupId; label: string }[] => [
+  { id: "needs", label: tr("home.statusStrip.needsYou") }, { id: "updates", label: tr("home.statusStrip.updates") }, { id: "sending", label: tr("home.statusStrip.sending") }, { id: "running", label: tr("home.statusStrip.working") }, { id: "waiting", label: tr("home.statusStrip.waiting") }, { id: "quiet", label: tr("home.statusStrip.quiet") },
 ];
 
 /**
@@ -516,6 +520,7 @@ const STRIP: { id: HomeGroupId; label: string }[] = [
 export function StatusStrip({ theme, model, counts: given, filter, onFilter, touch, dense }: { theme: Theme; model: HomeModel;
   /** The counts as the list shows them (useHomeCounts, invariant 249). */ counts: HomeCounts;
   filter: HomeFilter | null; onFilter: (g: HomeFilter | null) => void; touch: boolean; dense: boolean }) {
+  const tr = useText();
   const c = theme.colors;
   const counts = given;
   const chip = (key: string, label: string, n: number | null, selected: boolean, onPress: () => void, tone?: string, testID?: string) => {
@@ -524,7 +529,7 @@ export function StatusStrip({ theme, model, counts: given, filter, onFilter, tou
     const pill = (hovered?: boolean) => ({ flexDirection: "row" as const, alignItems: "center" as const, gap: 5, height: touch ? 32 : 30, paddingHorizontal: touch ? 10 : 8, borderRadius: 16,
       borderWidth: 1, borderColor: selected ? withAlpha(c.foreground, 0.4) : "transparent",
       backgroundColor: selected ? c.surface2 : hovered ? c.surface1 : "transparent" });
-    return <Pressable key={key} testID={testID} accessibilityRole="button" accessibilityState={{ selected }} accessibilityLabel={n === null ? label : `${label}, ${n}${selected ? ". Showing only these; press to show all" : ". Show only these"}`} onPress={onPress}
+    return <Pressable key={key} testID={testID} accessibilityRole="button" accessibilityState={{ selected }} accessibilityLabel={n === null ? label : `${label}, ${n}${selected ? tr("home.statusStrip.showingOnlyThesePressToShowAll") : tr("home.statusStrip.showOnlyThese")}`} onPress={onPress}
       // Phones: a 32-tall chip inside a real 44 touch box (react-native-web ignores hitSlop).
       style={touch ? { paddingVertical: 6, ...(testID === "strip-archivable" ? { minHeight: 44, justifyContent: "center" } : null) } : state => pill((state as { hovered?: boolean }).hovered)}>
       {state => {
@@ -538,22 +543,22 @@ export function StatusStrip({ theme, model, counts: given, filter, onFilter, tou
     </Pressable>;
   };
   const chips = <>
-    {STRIP.filter(s => !touch || counts[s.id] > 0 || filter === s.id).map(s => chip(s.id, s.label, counts[s.id], filter === s.id, () => onFilter(filter === s.id ? null : s.id), s.id === "needs" && counts.needs ? c.statusWarning : s.id === "updates" ? c.foregroundMuted : undefined))}
-    {(counts.later > 0 || filter === "later") && chip("later", "Later", counts.later, filter === "later", () => onFilter(filter === "later" ? null : "later"))}
+    {statusStrip(tr).filter(s => !touch || counts[s.id] > 0 || filter === s.id).map(s => chip(s.id, s.label, counts[s.id], filter === s.id, () => onFilter(filter === s.id ? null : s.id), s.id === "needs" && counts.needs ? c.statusWarning : s.id === "updates" ? c.foregroundMuted : undefined))}
+    {(counts.later > 0 || filter === "later") && chip("later", tr("home.statusStrip.later"), counts.later, filter === "later", () => onFilter(filter === "later" ? null : "later"))}
     {/* Clickable filter for workspaces ready to archive; keeps the phone 44 touch box height. */}
-    {(counts.archivable > 0 || filter === "archivable") && chip("archivable", "to archive", counts.archivable, filter === "archivable", () => onFilter(filter === "archivable" ? null : "archivable"), counts.archivable ? c.statusSuccess : undefined, "strip-archivable")}
+    {(counts.archivable > 0 || filter === "archivable") && chip("archivable", tr("home.statusStrip.toArchive"), counts.archivable, filter === "archivable", () => onFilter(filter === "archivable" ? null : "archivable"), counts.archivable ? c.statusSuccess : undefined, "strip-archivable")}
   </>;
   // Phones: only groups that have something, wrapping onto a second line when a narrow screen or a large font needs it
   // (nothing-hides-past-the-edge: a sideways scroller cut its last chip at the edge with nothing saying more was there).
-  if (touch) return <View accessibilityRole="toolbar" accessibilityLabel="Status"
+  if (touch) return <View accessibilityRole="toolbar" accessibilityLabel={tr("home.statusStrip.status")}
     style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", columnGap: 8, paddingHorizontal: 12, paddingVertical: 2 }}>{chips}</View>;
-  return <View accessibilityRole="toolbar" accessibilityLabel="Status" style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", columnGap: dense ? 0 : 2, rowGap: 2, paddingHorizontal: dense ? 4 : 10 }}>
+  return <View accessibilityRole="toolbar" accessibilityLabel={tr("home.statusStrip.status")} style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", columnGap: dense ? 0 : 2, rowGap: 2, paddingHorizontal: dense ? 4 : 10 }}>
     {chips}
   </View>;
 }
 
 /** The badges' words: the strip's, plus Older (the sidebar lists every group it draws). */
-const BADGE_LABEL: Record<HomeGroupId, string> = { needs: "Needs you", updates: "Updates", older: "Older", sending: "Sending", running: "Working", waiting: "Waiting", later: "Later", quiet: "Quiet" };
+const badgeLabels = (tr: Tr = english): Record<HomeGroupId, string> => ({ needs: tr("home.badgeLabels.needsYou"), updates: tr("home.badgeLabels.updates"), older: tr("home.badgeLabels.older"), sending: tr("home.badgeLabels.sending"), running: tr("home.badgeLabels.working"), waiting: tr("home.badgeLabels.waiting"), later: tr("home.badgeLabels.later"), quiet: tr("home.badgeLabels.quiet") });
 
 /**
  * The sidebar view's status badges: one small badge per status group the list holds ("12 Needs you", "4 Working"), in
@@ -563,6 +568,7 @@ const BADGE_LABEL: Record<HomeGroupId, string> = { needs: "Needs you", updates: 
  * phones scroll one compact row with edge fades showing more badges.
  */
 export function StatusBadges({ theme, counts, filter, onFilter, touch }: { theme: Theme; counts: HomeCounts; filter: HomeGroupId | null; onFilter: (g: HomeGroupId | null) => void; touch: boolean }) {
+  const tr = useText();
   const c = theme.colors;
   // Phones: what the sideways row shows of itself (its width, its content's, how far it's scrolled), for the edge fades.
   const [edge, setEdge] = useState({ w: 0, content: 0, x: 0 });
@@ -580,23 +586,23 @@ export function StatusBadges({ theme, counts, filter, onFilter, touch }: { theme
       ...focusRing(st.focused, c) });
     const inner = <>
       <Text style={{ color: on ? c.surface0 : needs ? c.statusWarning : g === "updates" ? c.foregroundMuted : c.foreground, fontSize: size, fontWeight: "600", fontVariant: ["tabular-nums"] }}>{n}</Text>
-      <Text numberOfLines={1} style={{ color: on ? c.surface0 : c.foregroundMuted, fontSize: size, fontWeight: on ? "500" : undefined }}>{BADGE_LABEL[g]}</Text>
+      <Text numberOfLines={1} style={{ color: on ? c.surface0 : c.foregroundMuted, fontSize: size, fontWeight: on ? "500" : undefined }}>{badgeLabels(tr)[g]}</Text>
       {on && <Icon name="X" size={touch ? 11 : 10} color={c.surface0} />}
     </>;
     return <Pressable key={g} testID={`follow-up-status-badge-${g}`} accessibilityRole="button" accessibilityState={{ selected: on }}
-      accessibilityLabel={`${n} ${BADGE_LABEL[g]}${on ? ". Showing only these; press to show all" : ". Show only these"}`}
+      accessibilityLabel={`${n} ${badgeLabels(tr)[g]}${on ? tr("home.statusBadges.showingOnlyThesePressToShowAll") : tr("home.statusBadges.showOnlyThese")}`}
       onPress={() => onFilter(on ? null : g)} hitSlop={touch ? undefined : 2}
       // Phones: a 24 pill in a 44 touch box (react-native-web ignores hitSlop): the target grows, not the pill.
       style={touch ? { paddingVertical: (44 - BADGE_PILL) / 2 } : (st: St) => pill(st)}>
       {(st: St) => touch ? <View testID={`follow-up-status-badge-${g}-pill`} style={pill(st)}>{inner}</View> : inner}
     </Pressable>;
   });
-  if (!touch) return <View testID="follow-up-status-badges" accessibilityRole="toolbar" accessibilityLabel="Filter by status"
+  if (!touch) return <View testID="follow-up-status-badges" accessibilityRole="toolbar" accessibilityLabel={tr("home.statusBadges.filterByStatus")}
     style={{ flexDirection: "row", flexWrap: "wrap", columnGap: 4, rowGap: 4, paddingTop: 6 }}>{items}</View>;
   // Phones: one row (2.7.0: two wrapped rows took a fifth of the screen). It runs edge to edge under the bar's 12 gutter
   // and scrolls sideways; a fade marks each edge with more past it (nothing-hides-past-the-edge's visible sign).
   const left = edge.w > 0 && edge.x > 1, right = edge.w > 0 && edge.content - edge.x - edge.w > 1;
-  return <View testID="follow-up-status-badges" accessibilityRole="toolbar" accessibilityLabel="Filter by status" style={{ marginHorizontal: -12, marginBottom: -BADGE_TUCK }}>
+  return <View testID="follow-up-status-badges" accessibilityRole="toolbar" accessibilityLabel={tr("home.statusBadges.filterByStatus")} style={{ marginHorizontal: -12, marginBottom: -BADGE_TUCK }}>
     <ScrollView horizontal showsHorizontalScrollIndicator={false} scrollEventThrottle={32} style={Platform.OS === "web" ? edgeMask(left, right) : undefined} contentContainerStyle={{ flexDirection: "row", columnGap: 4, paddingHorizontal: 12 }}
       onLayout={e => { const w = e.nativeEvent.layout.width; setEdge(p => p.w === w ? p : { ...p, w }); }}
       onContentSizeChange={(content: number) => setEdge(p => p.content === content ? p : { ...p, content })}
@@ -624,6 +630,7 @@ const toneColor = (m: Pick<Meter, "tone">, c: Colors) => m.tone === "danger" ? c
 export function UsageMeters({ theme, sources, dense, hold = false, onUsage, onMachine }: { theme: Theme; sources: HomeSources; dense: boolean; /** Opens Follow-up's usage page (docs/usage.md). */ onUsage?: () => void;
   /** Opens Follow-up activity at Machine: the memory meter is a link there. */ onMachine?: () => void;
   /** Home's hold line is on screen (HomeModel.hold): the memory meter doesn't repeat "· paused". */ hold?: boolean }) {
+  const tr = useText();
   const c = theme.colors;
   const usage = useSyncExternalStore(sources.extras.subscribe, sources.extras.usage, sources.extras.usage);
   const now = useMinute();
@@ -636,19 +643,19 @@ export function UsageMeters({ theme, sources, dense, hold = false, onUsage, onMa
   return <View style={{ paddingHorizontal: dense ? 8 : 16, gap: 4 }}>
     <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", columnGap: 12, rowGap: 2 }}>
       {vm && <VmMeter r={vm} c={c} now={Math.max(now, Date.now())} holdShown={hold} onPress={onMachine} />}
-      {list.map(m => <Pressable key={m.family} accessibilityRole="button" accessibilityLabel={`${meterText(m, now)}. ${m.accounts.length > 1 ? `${m.accounts.length} accounts; ` : ""}show detail`}
+      {list.map(m => <Pressable key={m.family} accessibilityRole="button" accessibilityLabel={tr("home.usageMeters.showDetail", { meter: meterText(m, now), accounts: m.accounts.length > 1 ? tr("home.usageMeters.accounts", { accountCount: m.accounts.length }) : "" })}
         aria-expanded={open === m.family} onPress={() => setOpen(o => o === m.family ? null : m.family)}
         style={{ flexDirection: "row", alignItems: "center", gap: 6, minHeight: 22 }}>
         <Bar pct={Math.max(...m.windows.map(w => w.pct))} color={toneColor(m, c)} c={c} />
         <Text numberOfLines={1} style={{ color: c.foregroundMuted, fontSize: 11, fontVariant: ["tabular-nums"] }}>
-          {meterText(m, now)}{m.accounts.length > 1 ? ` · ${m.accounts.length} accounts` : ""}
+          {meterText(m, now)}{m.accounts.length > 1 ? tr("home.usageMeters.accounts2", { accountCount: m.accounts.length }) : ""}
         </Text>
       </Pressable>)}
       {own && onUsage && <OwnUsage theme={theme} words={own} onUsage={onUsage} />}
     </View>
     {detail && <View style={{ gap: 2, paddingLeft: 4, paddingBottom: 2 }}>
       {detail.accounts.map(a => <Text key={a.id} numberOfLines={1} style={{ color: c.foregroundMuted, fontSize: 11, fontVariant: ["tabular-nums"] }}>
-        {`${a.name}${a.isDefault ? " (default)" : ""}: ${a.windows.map(w => `${w.label} ${w.pct}%`).join(" · ")}`}
+        {`${a.name}${a.isDefault ? tr("home.usageMeters.default") : ""}: ${a.windows.map(w => `${w.label} ${w.pct}%`).join(" · ")}`}
       </Text>)}
     </View>}
   </View>;
@@ -659,9 +666,10 @@ export function UsageMeters({ theme, sources, dense, hold = false, onUsage, onMa
  * (`usage.own` on the home feed and follow.usage): no read of its own (invariant 18). Nothing until Follow-up used a model.
  */
 function OwnUsage({ theme, words, onUsage }: { theme: Theme; words: { text: string; warning: boolean }; onUsage: () => void }) {
+  const tr = useText();
   const c = theme.colors;
   const tone = words.warning ? c.statusWarning : c.foregroundMuted;
-  return <Pressable accessibilityRole="link" accessibilityLabel={`${words.text}. Open Follow-up's usage`} onPress={() => onUsage()}
+  return <Pressable accessibilityRole="link" accessibilityLabel={tr("home.ownUsage.openFollowUpSUsage", { text: words.text })} onPress={() => onUsage()}
     style={(st: { pressed: boolean; hovered?: boolean }) => ({ flexDirection: "row", alignItems: "center", gap: 5, minHeight: 22, opacity: st.hovered ? 0.8 : 1 })}>
     <Icon name="Gauge" size={12} color={tone} />
     <Text numberOfLines={1} style={{ color: tone, fontSize: 11, fontVariant: ["tabular-nums"], textDecorationLine: "underline", textDecorationColor: withAlpha(c.foreground, 0.25) } as never}>{words.text}</Text>
@@ -672,10 +680,11 @@ function OwnUsage({ theme, words, onUsage }: { theme: Theme; words: { text: stri
  * and the "· paused" suffix take amber or red when Follow-up has held back its own work. Old readings dim.
  */
 function VmMeter({ r, c, now, holdShown, onPress }: { r: Resources; c: Colors; now: number; holdShown: boolean; onPress?: () => void }) {
+  const tr = useText();
   const m = resourceMeter(r, now, undefined, { holdShown });
   if (!m) return null;
   const color = toneColor(m, c);
-  return <Pressable accessibilityRole={onPress ? "link" : "text"} accessibilityLabel={onPress ? `${m.label}. Open Follow-up activity` : m.label} disabled={!onPress} onPress={onPress}
+  return <Pressable accessibilityRole={onPress ? "link" : "text"} accessibilityLabel={onPress ? tr("home.vmMeter.openFollowUpActivity", { label: m.label }) : m.label} disabled={!onPress} onPress={onPress}
     style={(st: { pressed: boolean; hovered?: boolean }) => ({ flexDirection: "row", alignItems: "center", gap: 6, minHeight: 22, opacity: m.stale ? 0.6 : st.hovered ? 0.8 : 1 })}>
     <Bar pct={m.pct} color={color} c={c} />
     <Text numberOfLines={1} style={{ color: c.foregroundMuted, fontSize: 11, fontVariant: ["tabular-nums"], ...(onPress ? { textDecorationLine: "underline", textDecorationColor: withAlpha(c.foreground, 0.25) } : {}) } as never}>
@@ -696,16 +705,17 @@ function Bar({ pct, color, c }: { pct: number; color: string; c: Colors }) {
  * finds the agent that owns it. Quiet until it's the active row, so it never competes with real matches.
  */
 export function AskRow({ ask, theme, active, dense, touch, sending, onPress }: { ask: string; theme: Theme; active: boolean; dense: boolean; touch: boolean; sending: boolean; onPress: () => void }) {
+  const tr = useText();
   const c = theme.colors;
-  return <Pressable accessibilityRole="button" accessibilityState={{ selected: active, busy: sending }} accessibilityLabel={`Ask the Assistant: ${ask}`} accessibilityHint="Sends this to the Assistant, which passes it to the agent that owns it" disabled={sending} onPress={onPress}
+  return <Pressable accessibilityRole="button" accessibilityState={{ selected: active, busy: sending }} accessibilityLabel={tr("home.askRow.askTheAssistant", { ask: ask })} accessibilityHint={tr("home.askRow.sendsThisToTheAssistantWhichPassesIt")} disabled={sending} onPress={onPress}
     style={state => ({ flexDirection: "row", alignItems: "center", gap: 10, minHeight: touch ? 56 : dense ? 40 : 44, paddingHorizontal: dense ? 8 : 16, paddingVertical: 4,
       borderLeftWidth: 2, borderLeftColor: active ? withAlpha(c.foreground, 0.5) : "transparent",
       backgroundColor: active ? c.surface2 : (state as { hovered?: boolean }).hovered ? c.surface1 : "transparent" })}>
     <Text numberOfLines={dense ? 2 : 1} style={{ flex: 1, minWidth: 0, fontSize: 13, lineHeight: 18 }}>
-      <Text style={{ color: c.foregroundMuted }}>Ask the Assistant: </Text>
+      <Text style={{ color: c.foregroundMuted }}>{tr("home.askRow.askTheAssistant2")}{" "}</Text>
       <Text style={{ color: c.foreground, fontWeight: "500" }}>{ask}</Text>
     </Text>
-    {sending ? <Spinner color={c.foregroundMuted} size={12} label="Sending to the Assistant" />
+    {sending ? <Spinner color={c.foregroundMuted} size={12} label={tr("home.askRow.sendingToTheAssistant")} />
       : active && Platform.OS === "web" && !touch ? <Text style={{ color: c.foregroundMuted, fontSize: 11, paddingHorizontal: 4, borderRadius: 3, borderWidth: 1, borderColor: withAlpha(c.foreground, 0.2) }}>↵</Text> : null}
     <Icon name="MessagesSquare" size={14} color={active ? c.foreground : c.foregroundMuted} />
   </Pressable>;

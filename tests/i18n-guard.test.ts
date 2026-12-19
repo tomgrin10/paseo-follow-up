@@ -73,3 +73,21 @@ test("the scanner finds UI text and leaves code alone", () => {
     const f = <View style={{ color: "#fff" }}>{"https://example.com"}</View>;`);
   assert.deepEqual(hits.map(h => h.text), ["Nothing needs you", "Send now", "Sending…", "Send", "Open {}", "Later"]);
 });
+
+test("the scanner leaves CSS function strings and templates alone", () => {
+  const css = [
+    '"min(300px, 100%)"', '`min(${holds}px, 100%)`',
+    '"max(24px, 100%)"', '`max(${holds}px, 100%)`',
+    '"calc(100% - 24px)"', '`calc(100% - ${holds}px)`',
+    '"clamp(24px, 50%, 300px)"', '`clamp(24px, ${holds}px, 300px)`',
+    '"var(--row-width, 100%)"', '`var(--row-width, ${holds}px)`',
+  ];
+  for (const value of css) {
+    assert.deepEqual(scanSource("x.tsx", `
+      const row = <View style={{ minWidth: ${value} }} />;
+      const expression = <View>{${value}}</View>;
+      const named = <Row label={${value}} />;`), [], value);
+  }
+  assert.deepEqual(scanSource("x.tsx", '<Text>Show max(24px, 100%) details</Text>').map(h => h.text),
+    ["Show max(24px, 100%) details"], "ordinary UI text mentioning a CSS function is still found");
+});
