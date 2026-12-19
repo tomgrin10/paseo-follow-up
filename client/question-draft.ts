@@ -20,6 +20,13 @@ import { DRAFTS_KEPT, draftExpired, emptyDraft, patchDraft, readDraft, type Ques
  */
 const mem = new Map<string, QuestionDraft | null>();
 const listeners = new Set<() => void>();
+/**
+ * Every write bumps its key's revision, and forgetting the memory copy bumps the epoch: what a multi-draft reader's
+ * snapshot compares (useDrafts). Never the drafts' times: two writes in one millisecond, or a clock that stands still
+ * or steps back (invariant 309), leave `at` unchanged, and the card kept its old render (a note that never opened).
+ */
+const revs = new Map<string, number>();
+let epoch = 0;
 const PREFIX = "follow-up:answer-draft:";
 
 const storage = (): Storage | null => { try { return (globalThis as { localStorage?: Storage }).localStorage ?? null; } catch { return null; } };
@@ -42,8 +49,14 @@ function save(key: string, d: QuestionDraft | undefined): void {
   // A key first written adds a draft to the device, so that is when the cap is checked; an update (a keystroke) never scans.
   const added = !mem.get(key) && !!d;
   mem.delete(key); mem.set(key, d ?? null);
-  // The oldest drafts go first, in memory and on the device.
-  while (mem.size > DRAFTS_KEPT * 2) mem.delete(mem.keys().next().value!);
+  revs.set(key, (revs.get(key) ?? 0) + 1);
+  // The oldest drafts go first, in memory and on the device. A dropped memory copy is a change for its readers: the next
+  // read goes to the device, which may have pruned it.
+  while (mem.size > DRAFTS_KEPT * 2) {
+    const old = mem.keys().next().value!;
+    mem.delete(old);
+    revs.set(old, (revs.get(old) ?? 0) + 1);
+  }
   const s = storage(); if (!s) return;
   try {
     if (!d) { s.removeItem(PREFIX + key); return; }
@@ -89,7 +102,7 @@ export function clearDraft(key: string): void {
 
 /** Tests: forget the memory copy (as a reload does), and with `device` the device's copy too. */
 export function forgetDrafts({ device = false } = {}): void {
-  mem.clear(); prunedOnce = false;
+  mem.clear(); prunedOnce = false; epoch++;
   const s = storage();
   if (device && s) try { for (let i = s.length - 1; i >= 0; i--) { const k = s.key(i); if (k?.startsWith(PREFIX)) s.removeItem(k); } } catch { /* nothing kept */ }
   emit();
@@ -108,10 +121,10 @@ export function useDraft(key: string): [QuestionDraft | undefined, (patch: Parti
 
 /**
  * A card that reads several drafts (a brief with several decisions) re-renders when one of those changes, and no other;
- * it reads them with getDraft. The snapshot is the drafts' change times, a string, so it compares by value.
+ * it reads them with getDraft. The snapshot is the drafts' revisions (and the epoch), a string, so it compares by value.
  */
 export function useDrafts(keys: readonly string[]): void {
   const sig = keys.join("\n");
-  const get = useCallback(() => sig.split("\n").map(k => load(k)?.at ?? 0).join(","), [sig]);
+  const get = useCallback(() => `${epoch}:${sig.split("\n").map(k => revs.get(k) ?? 0).join(",")}`, [sig]);
   useSyncExternalStore(subscribeDrafts, get, get);
 }
