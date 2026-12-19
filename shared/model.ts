@@ -249,6 +249,12 @@ export const obligationSchema = lazySchema(() => z.object({
    * link (update_obligation `waitsFor`). While set it counts as what moves the task; the row reads "Waits for owner/repo#12".
    */
   waitsFor: z.object({ url: z.string().url().max(500), at: z.string() }).optional(),
+  /**
+   * landed-work-closes-itself (shared/landed-closes.ts): Follow-up closed it because its PRs landed. `landedAt` is when
+   * the last one landed (merged, or released for a repository with a release source), `notice` the words its owner and
+   * linked agents hear once. Dropped when the task reopens (a new PR, an open question, reopen_task).
+   */
+  closedBy: z.object({ at: z.string(), landedAt: z.string(), notice: z.string().max(600) }).optional(),
 }));
 // blockedOnDeveloper and waitsOnDeveloper live in shared/questions.ts (task-due reads them too; no import cycle).
 export const taskSchema = lazySchema(() => z.object({

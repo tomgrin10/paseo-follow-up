@@ -177,6 +177,11 @@ export const handoffLine = (id, title, who, state, minutes) => `Hand-off quiet: 
  * each task with its evidence and asks for a move; it never tells an agent to halt or wait.
  */
 export const nothingMovingHeader = n => `Follow-up: ${n === 1 ? "1 open task has" : `${n} open tasks have`} nothing moving them (you hear each one once):`;
+/**
+ * 985.2: the header over tasks Follow-up closed because their PRs landed (each line is the task's close notice). It
+ * reports a close; it never tells the agent to halt anything (tests/landed-closes.test.ts holds it to NOT_A_STOP).
+ */
+export const closedHeader = n => `Follow-up: ${n === 1 ? "1 task you worked on was" : `${n} tasks you worked on were`} closed because their PRs landed:`;
 export const nothingMovingAsk = "For each: pick it up yourself or with the agent that had it, hand it on, record what it waits for (update_obligation with waitsFor, a trigger or a recheck date), or mark it done with evidence if it is finished.";
 /** The main agent's load advice (docs/coordination.md section 3): in sync_workspace's reply, at most once an hour, Coordination tips on. */
 export const loadLine = (agents, total) => `${agents} of your ${total} turns this hour started from agent reports: give each area a coordinator so its reports stop there. The developer's own instructions win.`;

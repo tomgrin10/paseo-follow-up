@@ -55,6 +55,9 @@ export type TurnEndFacts = {
   /** a-nudge-checks-the-leaf-first: the main agent's list of tasks nothing moves (scopes.json `nothingMoving`) and what it last heard. */
   nothingMoving?: readonly NothingMovingEntry[] | null;
   nothingMovingSaid?: NothingMovingReceipt | null;
+  /** 985.2: tasks Follow-up closed that this agent owns or is linked to (scopes.json `closed`), and what it already heard. */
+  closed?: readonly ClosedEntry[] | null;
+  closedSaid?: ClosedReceipt | null;
 };
 export type OwnedLine = { workspaceId: string; id: string; updatedAt: string | null; line: string };
 export type OwnerLineReceipt = Record<string, { updatedAt: string | null; count: number; at: string }>;
@@ -67,7 +70,12 @@ export const NOTHING_MOVING_KEEP_MS: number;
 export const NOTHING_MOVING_MAX: number;
 export function pickNothingMoving(entries: readonly NothingMovingEntry[] | null | undefined, receipt: NothingMovingReceipt | null | undefined, now: number): { lines: string[]; receipt: { at: string; said: Record<string, string> } | null };
 export function nothingMovingBlock(lines: readonly string[], native: boolean): string;
-export type TurnEndDecision = { sync: boolean; nudge: boolean; /** Invariant 921: the nudge names update_obligation only when the session has it. */ nudgeTasks?: boolean; due: string[]; receipt: NudgeReceipt | null; stillOpen: readonly string[]; owner?: OwnerDecision; rollup?: string | null; moving?: { lines: string[]; receipt: { at: string; said: Record<string, string> } | null }; any: boolean };
+export type ClosedEntry = { key: string; line: string };
+export type ClosedReceipt = { said?: Record<string, string> };
+export const CLOSED_KEEP_MS: number;
+export function pickClosed(entries: readonly ClosedEntry[] | null | undefined, receipt: ClosedReceipt | null | undefined, now: number): { lines: string[]; receipt: { said: Record<string, string> } | null };
+export function closedBlock(lines: readonly string[]): string;
+export type TurnEndDecision = { sync: boolean; nudge: boolean; /** Invariant 921: the nudge names update_obligation only when the session has it. */ nudgeTasks?: boolean; due: string[]; receipt: NudgeReceipt | null; stillOpen: readonly string[]; owner?: OwnerDecision; rollup?: string | null; moving?: { lines: string[]; receipt: { at: string; said: Record<string, string> } | null }; closed?: { lines: string[]; receipt: { said: Record<string, string> } | null }; any: boolean };
 export function isAgentReport(tool: unknown, input: unknown): boolean;
 export function pickOwnerLines(tasks: readonly OwnedLine[], receipt: OwnerLineReceipt, startedAt: number, now: number): { lines: string[]; receipt: OwnerLineReceipt };
 export function ownerBlock(owner: OwnerDecision, native: boolean): string;

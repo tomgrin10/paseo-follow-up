@@ -236,13 +236,13 @@ type AgentsStore = {
   load(): Promise<{ file: AgentsFile }>; save(role: never, entry: never): Promise<unknown>;
   setWait(on: boolean): Promise<unknown>; setOutsideRuns(on: boolean): Promise<unknown>; setCoordinationTips(on: boolean): Promise<unknown>;
   setTaskLinks(on: boolean): Promise<unknown>; setTaskMovers(on: boolean): Promise<unknown>; setAgentMessagesPerHour(value: number | null): Promise<unknown>;
-  setTaskWakes(on: boolean): Promise<unknown>; setTaskNudges(on: boolean): Promise<unknown>;
-  setTaskWakeSettings(change: never): Promise<unknown>;
+  setTaskWakes(on: boolean): Promise<unknown>; setLandedCloses(on: boolean): Promise<unknown>; setTaskNudges(on: boolean): Promise<unknown>;
+  setTaskWakeSettings(change: never): Promise<unknown>; setLandedCloseSettings(change: never): Promise<unknown>;
 };
 /** Each feature switch in agents.json (absent means on, so only a false is synced) and the store's setter for it. */
 const AGENT_SWITCHES = {
   enable_wait: "setWait", enable_outside_runs: "setOutsideRuns", enable_coordination_tips: "setCoordinationTips",
-  enable_task_links: "setTaskLinks", enable_task_movers: "setTaskMovers", enable_task_wakes: "setTaskWakes", enable_task_nudges: "setTaskNudges",
+  enable_task_links: "setTaskLinks", enable_task_movers: "setTaskMovers", enable_task_wakes: "setTaskWakes", enable_landed_closes: "setLandedCloses", enable_task_nudges: "setTaskNudges",
 } as const satisfies Partial<Record<keyof AgentsFile, keyof AgentsStore>>;
 /**
  * Each feature's settings object in agents.json (only what differs from its defaults is kept) and the store's setter,
@@ -250,6 +250,7 @@ const AGENT_SWITCHES = {
  */
 const AGENT_OBJECTS = {
   task_wakes: "setTaskWakeSettings",
+  landed_closes: "setLandedCloseSettings",
 } as const satisfies Record<string, keyof AgentsStore>;
 export function agentsAdapter(store: AgentsStore, after?: () => void): SyncAdapter {
   const switches = Object.keys(AGENT_SWITCHES) as (keyof typeof AGENT_SWITCHES)[];

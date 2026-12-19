@@ -1,0 +1,1 @@
+- Tasks whose PRs all landed (merged, or released where you name a release) close by themselves after a settle time, unless an agent on them is still at work; a new PR or question reopens them. Starts in a dry run.

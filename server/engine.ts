@@ -20,6 +20,7 @@ import { replyRecorded } from "../shared/communication";
 import type { CheckWatches } from "./check-watches";
 import type { ScheduledTasks } from "./scheduled-tasks";
 import type { TaskWakes } from "./task-wakes";
+import type { LandedCloses } from "./landed-closes";
 import type { MessageQueue, Resolution, Target } from "./message-queue";
 import type { ImageRef } from "../shared/images";
 import { PASEO_UNREACHABLE, deliveryOf, type NewQueueItem, type QueueItem, type QueueItemInput } from "../shared/queue";
@@ -465,11 +466,14 @@ export class Engine {
   scheduledTasks: Pick<ScheduledTasks, "evaluate"> | null = null;
   /** A stopped task wakes its owner (server/task-wakes.ts): planned after every pass, at most once a minute. */
   taskWakes: Pick<TaskWakes, "evaluate"> | null = null;
+  /** Landed work closes itself (server/landed-closes.ts): planned after every pass, at most every 5 min. */
+  landedCloses: Pick<LandedCloses, "evaluate"> | null = null;
   private async afterPass(affected?: ReadonlySet<string>): Promise<void> {
     if (this.stopped) return;
     if (this.checkWatches) await this.checkWatches.evaluate(affected).catch(error => console.warn(`[follow-up] couldn't check the waits for checks: ${error instanceof Error ? error.message : String(error)}`));
     if (this.scheduledTasks && !this.stopped) await this.scheduledTasks.evaluate(affected).catch(error => console.warn(`[follow-up] couldn't send the scheduled tasks: ${error instanceof Error ? error.message : String(error)}`));
     if (this.taskWakes && !this.stopped) await this.taskWakes.evaluate();
+    if (this.landedCloses && !this.stopped) await this.landedCloses.evaluate();
   }
   /**
    * Archived is Paseo's state, never a latch (invariant 111, shared/reopen.ts): a tracked workspace Follow-up reads as

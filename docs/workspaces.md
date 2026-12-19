@@ -556,6 +556,34 @@ waiting one, and a waiting one says what moves it ("Check alert emails in stagin
     quiet hand-offs leave the due list that `sync_workspace` and `needs_you` replies carry. With Wake a task's owner
     off, the wake pass still keeps each task's stop clock (`planWakes` `clockOnly`), and plans no wake. Off: the
     backstop above, as before.
+  - **Landed work closes itself** (invariants `landed-work-closes-itself`, `a-close-notice-reaches-its-owner-without-waking-it`,
+    `done-on-a-closed-task-is-a-no-op`, `a-new-pr-or-question-reopens-a-closed-task`, `reopen-is-an-agent-tool`,
+    `a-release-stage-task-closes-on-the-release`; switch `enable_landed_closes`, feature `landed-closes`, gate
+    `landed-closes:close`, on by default, in a dry run). The 38-day replay found tasks whose PRs had all landed open a
+    median 23 h after, because closing them was one more call nobody made. `shared/landed-closes.ts` `planCloses` holds
+    the rule; `server/landed-closes.ts` runs it after an engine pass, at most every 5 min. A task closes when it is an
+    agent's `working` or `waiting` task with `afterPrs`, no developer-timed trigger (merge, deploy, now) and no Slack
+    reply to record, and: every PR landed (merged; in a repository with a release source, published in a release:
+    `prLanding`); the settle time (`settle_hours`, 6) passed since the last landing and since the last agent write on
+    the task; and nothing else moves it (the builder-liveness guard: What moves a task finds no agent at work at any
+    depth below its owner or linked agents, no Guard hold, open question, check-back or outside wait; no live check
+    watch by those agents or on its PRs; and the agents' states were read: with What moves a task off, nothing closes).
+    Release sources are data, `set_agent_setting` `landed_closes.release_sources`: `{ repo, kind: npm, package, tag }`
+    (the dist-tag's version, published at or after the merge, read from the public registry), `{ repo, kind:
+    github-release, prerelease? }` (the newest release, one REST read) or `{ repo, kind: cloud-run }` (the deploy check
+    on this merge commit). A source is read at most every 10 min and only while a merged PR waits on it. A close sets
+    the task `done` with the evidence "Closed by Follow-up: its PRs landed (…)" and `closedBy { at, landedAt, notice }`,
+    and sends nothing: the owner and each linked agent hear the notice once at their next turn end (`scopes.json`
+    `closed`, `pickClosed`, receipt `hook-state/closed-<agent>.json`), and `workspace_status` lists it for a day as
+    `closedByFollowUp`. The notice says the PRs landed and that a new PR or an open question reopens the task; it never
+    reads as stop (`NOT_A_STOP`). A new `afterPrs` entry or an `ask_question` naming a task Follow-up closed reopens it
+    to `waiting`; `reopen_task` (and `update_obligation` status `waiting`) reopens any done or waived task; `done` again
+    on a done task is a success that changes nothing. Dry run (`landed_closes.dry_run`, on) closes nothing and appends
+    to `landed-closes.jsonl`: each `would-close` (task, title, owner and linked agents with their state, each PR's merge
+    and landing, `landedAt`, `wouldCloseAt`, the notice), the first reason a due close waits (`held`), and for 7 days
+    each kind of later work on a would-be-closed task once (`after`: a new `pr`, a `question`, an agent `update`, an
+    agent at work on it `turn`, or the agent marking it done itself `agent-closed`), which is what the 24 h shadow
+    measures harm with. `agent_settings` shows the settings as `landedCloses` with the log's path.
   - **PR routing** (invariant `pr-events-go-to-the-pr-owner`, docs/coordination.md question 1 = A). A workspace's
     **coordinators** (`coordinatorsOf`) are the main agents of other active workspaces (tracked, not archived, not
     dormant, the last read found them neither gone nor `MAIN_UNAVAILABLE`) that own one of its open handed-off tasks,

@@ -54,10 +54,28 @@ function newTaskCheck(w: Workspace, input: Update): Obligation | undefined {
 }
 
 export function updateObligation(w: Workspace, input: Update): Obligation {
-  const { id, status, dependencyStage, enable_follow_up, communication } = input;
+  const { id, dependencyStage, enable_follow_up, communication } = input;
+  let status = input.status;
   // An update by id keeps its title (title-kept-by-id): after a compaction agents know the id, not the exact words.
   if (!id && !input.title?.trim()) throw new Error("title is required for a new task; an update by id keeps the stored title.");
   const existing = id ? resolveTask(w, id) : (communication ? w.obligations.find(o => o.communication && !finishedTask(o) && communicationKey(o.communication) === communicationKey(communicationSchema.parse(communication))) : undefined) ?? newTaskCheck(w, input);
+  const addsPr = !!existing && !!input.afterPrs?.some(k => !existing.afterPrs.includes(k));
+  if (existing?.status === "done" && status === "done") {
+    // 985.4 (a-new-pr-or-question-reopens-a-closed-task): a new PR on a task Follow-up closed reopens it, whatever status
+    // the agent passed; the PR is more work on it.
+    if (addsPr && existing.closedBy) status = "waiting";
+    // 985.3 (done-on-a-closed-task-is-a-no-op): done again on a done task (Follow-up closed it, or the agent did) is a
+    // success, never an error: an agent that closes its own work after Follow-up did must not hear a refusal it then
+    // works around. Only words it gives change (a new title renames, title-kept-by-id; new evidence is kept); nothing
+    // else is checked or touched.
+    else if (!addsPr) {
+      const title = input.title?.trim();
+      const evidence = input.evidence?.trim();
+      if (title && title !== existing.title) { existing.title = title; existing.revision++; }
+      if (evidence && evidence !== existing.evidence) existing.evidence = input.evidence!;
+      return existing;
+    }
+  }
   const title = input.title ?? existing!.title;
   const afterPrs = input.afterPrs ?? existing?.afterPrs ?? [];
   const evidence = input.evidence ?? existing?.evidence ?? "";
@@ -126,6 +144,7 @@ export function updateObligation(w: Workspace, input: Update): Obligation {
     if (finishedAt) existing.finishedAt = finishedAt; else delete existing.finishedAt;
     if (blockedAt) existing.blockedAt = blockedAt; else delete existing.blockedAt;
     if (status !== "waived") delete existing.waivedBy;
+    if (!finished) delete existing.closedBy;
     if (pointed && ask) existing.coveredBy = pointed.id;
     if (input.note) existing.note = input.note;
     if (input.touches) { if (input.touches.length) existing.touches = [...new Set(input.touches)]; else delete existing.touches; }
@@ -150,4 +169,24 @@ export function waiveTask(w: Workspace, input: { obligationId: string; expectedR
   const waived = updateObligation(w, { id: o.id, status: "waived", evidence: reason, now: input.now });
   waived.waivedBy = input.by ?? "developer";
   return waived;
+}
+
+/**
+ * 985.5 (reopen-is-an-agent-tool): Reopen on a finished task, the agent's reopen_task and the developer's alike. A done or
+ * waived task goes back to waiting, with what closed it dropped (closedBy, waivedBy, finishedAt) and its revision
+ * bumped; an open task is left as it is (a success, never an error).
+ */
+export function reopenTask(w: Workspace, input: { obligationId: string; now?: number }): { task: Obligation; reopened: boolean } {
+  const o = resolveTask(w, input.obligationId);
+  if (!finishedTask(o)) return { task: o, reopened: false };
+  const task = updateObligation(w, { id: o.id, status: "waiting", now: input.now });
+  return { task, reopened: true };
+}
+
+/** 985.4: an open question asked about a task Follow-up closed reopens it (askQuestion calls this). */
+export function reopenForQuestion(w: Workspace, taskId: string | null, now: number): boolean {
+  const o = taskId ? w.obligations.find(x => x.id === taskId) : undefined;
+  if (!o || o.status !== "done" || !o.closedBy) return false;
+  updateObligation(w, { id: o.id, status: "waiting", now });
+  return true;
 }

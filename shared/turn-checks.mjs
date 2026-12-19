@@ -7,7 +7,7 @@
  * Plain JS that imports only ./agent-text.mjs, so scripts/build.mjs can inline it into the hook (types:
  * turn-checks.d.mts). Internal helpers carry a `tc` prefix so the inlined copy can't collide with the file it lands in.
  */
-import { dueHeader, named, nothingMovingAsk, nothingMovingHeader, restartToolsLine, ownerDueHeader, nudgeReasonFor, stillOpenLine, stopReason, syncBookkeeping, syncCall, turnEndPrefix } from "./agent-text.mjs";
+import { closedHeader, dueHeader, named, nothingMovingAsk, nothingMovingHeader, restartToolsLine, ownerDueHeader, nudgeReasonFor, stillOpenLine, stopReason, syncBookkeeping, syncCall, turnEndPrefix } from "./agent-text.mjs";
 
 const tcRecord = v => typeof v === "object" && v !== null && !Array.isArray(v);
 const tcAsks = v => tcRecord(v) && typeof v.question === "string" && v.question.trim().length > 0 && Array.isArray(v.options) && v.options.length > 0;
@@ -164,6 +164,26 @@ export function pickNothingMoving(entries, receipt, now) {
   for (const e of fresh) next[e.key] = at;
   return { lines: fresh.map(e => e.line), receipt: { at, said: next } };
 }
+/**
+ * 985.2 (a-close-notice-reaches-its-owner-without-waking-it): each task Follow-up closed that this agent owns or is linked
+ * to, said once at its next turn end (any role; no hourly cap, a close is news for this agent). `receipt` is
+ * `{ said: { key: at } }`, kept CLOSED_KEEP_MS. Nothing is sent to an idle agent: it hears this when it next runs. Pure.
+ */
+export const CLOSED_KEEP_MS = 3 * 86_400_000;
+export function pickClosed(entries, receipt, now) {
+  const said = tcRecord(receipt?.said) ? receipt.said : {};
+  if (!Array.isArray(entries) || !entries.length) return { lines: [], receipt: null };
+  const fresh = entries.filter(e => tcRecord(e) && typeof e.key === "string" && typeof e.line === "string" && !Object.hasOwn(said, e.key));
+  if (!fresh.length) return { lines: [], receipt: null };
+  const at = new Date(now).toISOString();
+  const next = {};
+  for (const [k, v] of Object.entries(said)) if (typeof v === "string" && now - Date.parse(v) < CLOSED_KEEP_MS) next[k] = v;
+  for (const e of fresh) next[e.key] = at;
+  return { lines: fresh.map(e => e.line), receipt: { said: next } };
+}
+/** The closes' block: a header and one line each. */
+export const closedBlock = lines => `${closedHeader(lines.length)}\n${lines.map(l => `- ${l}`).join("\n")}`;
+
 /** The list's block, named for the agent's tools. */
 export const nothingMovingBlock = (lines, native) => `${nothingMovingHeader(lines.length)}\n${lines.map(l => `- ${l}`).join("\n")}\n${named(nothingMovingAsk, native)}`;
 
@@ -301,8 +321,10 @@ export function turnEndDecision(f) {
   const rollup = f.role === "main" && f.rollup?.line && Object.entries(f.rollup.prs ?? {}).some(([k, v]) => said[k] !== v) ? f.rollup.line : null;
   // a-nudge-checks-the-leaf-first: the main agent's one list of tasks nothing moves, at most once an hour.
   const moving = f.role === "main" && f.nothingMoving?.length ? pickNothingMoving(f.nothingMoving, f.nothingMovingSaid ?? {}, f.now) : { lines: [], receipt: null };
+  // 985.2: tasks Follow-up closed that this agent owns or is linked to, each once.
+  const closed = f.closed?.length ? pickClosed(f.closed, f.closedSaid ?? {}, f.now) : { lines: [], receipt: null };
   // The nudge's update_obligation clause only for a session that has it (nudgeReasonFor).
-  return { sync, nudge, nudgeTasks: can("due"), due: picked.lines, receipt: picked.lines.length ? picked.receipt : null, stillOpen, owner, rollup, moving, any: sync || nudge || picked.lines.length > 0 || stillOpen.length > 0 || ownerAny || !!rollup || moving.lines.length > 0 };
+  return { sync, nudge, nudgeTasks: can("due"), due: picked.lines, receipt: picked.lines.length ? picked.receipt : null, stillOpen, owner, rollup, moving, closed, any: sync || nudge || picked.lines.length > 0 || stillOpen.length > 0 || ownerAny || !!rollup || moving.lines.length > 0 || closed.lines.length > 0 };
 }
 
 /**

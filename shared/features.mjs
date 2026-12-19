@@ -162,6 +162,15 @@ export const FEATURES = [
     ],
   },
   {
+    id: "landed-closes", label: "Close tasks whose PRs landed", category: "agents", store: "agents", field: "enable_landed_closes", default: true,
+    does: "A task whose PRs all merged (or, where you named a release, were released) closes itself after a settle time, unless an agent on it is still at work or it waits on a question; a new PR or question reopens it. Starts in a dry run that only logs what it would close.",
+    off: "Off: nothing is planned or closed; tasks stay open until an agent closes them.",
+    tools: [],
+    gates: [
+      { id: "landed-closes:close", kind: "background", where: "index.server.ts", what: "planning the closes after each pass, reading the named releases, and closing once dry run is off" },
+    ],
+  },
+  {
     id: "wait", label: "Wait for background jobs", category: "agents", store: "agents", field: "enable_wait", default: true,
     does: "Agents hand a long job to Follow-up and get one message when it ends, instead of polling.",
     off: "Off: no wait_* tools and no words about them.",

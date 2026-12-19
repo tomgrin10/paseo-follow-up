@@ -211,6 +211,7 @@ const FIXED_CAPS: Record<string, string> = {
   "shared/secret-requests.ts:requests:500": "secret-requests.json: at most 300 open (MAX_OPEN, a new ask past it is refused) plus the newest 200 settled (KEEP_SETTLED)",
   "shared/model.ts:labels:100": "one PR's labels (GitHub's read asks for its first 30): a PR's own list, it doesn't grow with a workspace",
   "shared/model.ts:files:100": "one open PR's changed paths (GitHub's full read asks for its first 100, coordination's hot files): a PR's own list, it doesn't grow with a workspace",
+  "shared/landed-closes.ts:release_sources:50": "the release sources the developer names in agents.json, one per repository and kind: settings, it doesn't grow with a workspace",
   "shared/model.ts:touches:50": "the paths or globs one task declares it edits (update_obligation touches): one task's own list, it doesn't grow with a workspace",
   "shared/contracts.ts:touches:50": "the same task's touches as update_obligation takes them, under the same bound",
   "shared/model.ts:queueEvents:10": "one PR's latest merge queue and label events (queueEventsOf keeps the last 10)",

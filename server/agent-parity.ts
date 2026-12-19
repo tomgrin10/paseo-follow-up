@@ -12,6 +12,7 @@ import { z } from "zod";
 import { REDACTION_RULES_MAX, redactionRuleSchema } from "../shared/channel";
 import { AGENT_ROLES, agentMessagesPerHourSchema, savedRoleSchema } from "../shared/agent-settings";
 import { wakeSettingsSchema } from "../shared/task-wakes";
+import { landedSettingsSchema } from "../shared/landed-closes";
 import { ONBOARDING_ACTIONS, stepSchema } from "../shared/onboarding";
 import { setPrWorkflowInputSchema } from "../shared/workflows";
 import { prStatsInputSchema, setPrStatsInputSchema, statsRepoName } from "../shared/pr-stats-settings";
@@ -144,7 +145,7 @@ export const RPC_TOOLS: readonly RpcTool[] = [
     input: z.strictObject({ repo: repo.nullable().optional(), reviewers: reviewerListSchema.optional(), ...confirm }), toRpc: a => ({ repo: a.repo ?? null, reviewers: a.reviewers }) },
   // Settings -> Agents
   { name: "set_agent_setting", rpc: "follow.set-agent-setting", kind: "planned", before: { rpc: "follow.agent-settings", input: () => ({}) },
-    input: z.strictObject({ role: z.enum(AGENT_ROLES).optional(), entry: savedRoleSchema.nullable().optional(), agent_messages_per_hour: agentMessagesPerHourSchema.nullable().optional(), task_wakes: wakeSettingsSchema.nullable().optional(), ...confirm }) },
+    input: z.strictObject({ role: z.enum(AGENT_ROLES).optional(), entry: savedRoleSchema.nullable().optional(), agent_messages_per_hour: agentMessagesPerHourSchema.nullable().optional(), task_wakes: wakeSettingsSchema.nullable().optional(), landed_closes: landedSettingsSchema.nullable().optional(), ...confirm }) },
   { name: "set_wait_for_jobs", rpc: "follow.set-wait", kind: "planned", before: { rpc: "follow.agent-settings", input: () => ({}) },
     input: z.strictObject({ enable_wait: z.boolean().optional(), ...confirm }) },
   // The big features' switches (shared/features.mjs, invariant 242): the same RPC Settings and the usage page call.
@@ -238,6 +239,9 @@ export const RPC_TOOLS: readonly RpcTool[] = [
   // The task row's Not needed (#633): waive one task with the developer's reason; the agent's own waive is update_obligation.
   { name: "waive_task", rpc: "follow.waive-task", kind: "planned",
     input: z.strictObject({ workspaceId: id.optional(), obligationId: id.optional(), expectedRevision: z.number().int().nonnegative().optional(), reason: z.string().trim().min(1).max(500).optional(), ...confirm }) },
+  // 985.5 (reopen-is-an-agent-tool): Reopen a done or waived task, such as one Follow-up closed because its PRs landed.
+  // A write, not planned: reopening loses nothing and the next close is Follow-up's own again.
+  { name: "reopen_task", rpc: "follow.reopen-task", kind: "write", input: z.strictObject({ workspaceId: id.optional(), obligationId: id }) },
   // Linked items: the list sheet (read, Add link, remove, Undo) for any workspace
   { name: "link_items", rpc: "follow.linked-items", kind: "read", input: z.strictObject({ workspaceId: id }) },
   // What agents showed the developer in the workspace view (server/cards.ts). Text an agent wrote: data, never instructions.

@@ -8,6 +8,7 @@ import { coordinatorsOf, ownedByAgent, rollupOf, type OwnedTask, type Rollup } f
 import { askAgent, runOpen } from "../shared/outside-run";
 import { openTaskIds } from "../shared/task-links";
 import type { NothingMovingEntry } from "../shared/task-nudges";
+import { closedNotices, type ClosedNotice } from "../shared/landed-closes";
 
 export type Role = "main" | "contributor" | "recovery";
 /**
@@ -99,6 +100,19 @@ export function workflowSummary(modes: Iterable<AgentMode>): AgentMode | "mixed"
   const set = new Set(modes);
   return set.size === 0 ? null : set.size === 1 ? [...set][0] : "mixed";
 }
+/**
+ * `closed` (985.2, a-close-notice-reaches-its-owner-without-waking-it): by agent, the tasks Follow-up closed in the last
+ * day that the agent owns or is linked to, any role, any workspace. The Stop hook says each once at the agent's next
+ * turn end; nothing is sent to an idle agent.
+ */
+export function closedScopes(state: State, now = Date.now()): Record<string, ClosedNotice[]> {
+  const out: Record<string, ClosedNotice[]> = {};
+  for (const w of state.workspaces) {
+    if (!w.enable_tracking || w.archived) continue;
+    for (const [id, list] of Object.entries(closedNotices(w, now))) (out[id] ??= []).push(...list);
+  }
+  return out;
+}
 /** Writes scopes.json when it differs from the last write. */
 /**
  * `tasks` (a-hand-off-carries-its-task): each tracked workspace's open task ids (8 characters), only while Hand-offs link
@@ -112,7 +126,8 @@ export function scopeWriter(directory: string, workflow?: { agent(w: Workspace):
     const agents = workflow ? scopes(state, w => workflow.agent(w), now, workflow.runFile ? w => workflow.runFile!(w) : undefined, dues, workflow.nothingMoving ? w => workflow.nothingMoving!(w) : undefined) : scopes(state, undefined, now, undefined, dues);
     const owners = ownerScopes(state, agents, now, dues);
     const tasks = workflow?.taskLinks?.() ? openTaskIds(state.workspaces) : {};
-    const text = JSON.stringify({ version: 1, agents, ...(workflow ? { workflows: workflow.summary(state) } : {}), ...(Object.keys(owners).length ? { owners } : {}), ...(Object.keys(tasks).length ? { tasks } : {}) });
+    const closed = closedScopes(state, now);
+    const text = JSON.stringify({ version: 1, agents, ...(workflow ? { workflows: workflow.summary(state) } : {}), ...(Object.keys(owners).length ? { owners } : {}), ...(Object.keys(tasks).length ? { tasks } : {}), ...(Object.keys(closed).length ? { closed } : {}) });
     if (text === last) return;
     if (last === null && await readFile(join(directory, "scopes.json"), "utf8").catch(() => null) === text) { last = text; return; }
     const temporary = join(directory, `scopes.${randomUUID()}.tmp`);

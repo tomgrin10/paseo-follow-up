@@ -61,6 +61,7 @@ import { agentCommandSchema, COMMAND_SOURCES } from "./agent-commands";
 import { FIELD_VALUE_MAX, alertSchema, attentionSetInput, attentionSetOutput } from "./alerts";
 import { GITHUB_REPO, prKeySchema, repoSchema } from "./forge";
 import { wakeSettingsSchema } from "./task-wakes";
+import { landedSettingsSchema } from "./landed-closes";
 import { AVATARS_PER_READ, avatarKeySchema } from "./avatars";
 import { decisionRecordSchema, decisionSchema, triageViewSchema } from "./issue-triage";
 /** Each workspace's first live Compass note as one line (shared/compass.ts noteLines). */
@@ -261,6 +262,8 @@ export const trustBypassRpc = defineRpc({ name: "follow.trust-bypass", input: la
 export const refineTasksRpc = defineRpc({ name: "follow.refine-tasks", input: lazySchema(() => z.object({ workspaceId: idSchema, tasks: z.array(z.object({ id: idSchema, title: textSchema, afterPrs: z.array(idSchema), dependencyStage: z.enum(["merged", "deployed"]), enable_follow_up: z.boolean(), communication: communicationSchema.optional(), trigger: taskTriggerInputSchema.nullable().optional() })).max(SCALE.perWorkspace) })), output: workspaceSchema });
 export const taskTriggerRpc = defineRpc({ name: "follow.set-task-trigger", input: lazySchema(() => z.object({ workspaceId: idSchema, obligationId: idSchema, expectedRevision: z.number().int().nonnegative(), trigger: taskTriggerInputSchema.strict().nullable(), afterPrs: z.array(idSchema) })), output: workspaceSchema });
 /** The developer's Not needed on one task (#633): waives it with their reason, leaves the other tasks, sends no agent anything. */
+/** 985.5 (reopen-is-an-agent-tool): Reopen a done or waived task (back to waiting); an open task is left as it is. */
+export const reopenTaskRpc = defineRpc({ name: "follow.reopen-task", input: lazySchema(() => z.object({ workspaceId: idSchema, obligationId: idSchema })), output: workspaceSchema });
 export const waiveTaskRpc = defineRpc({ name: "follow.waive-task", input: lazySchema(() => z.object({ workspaceId: idSchema, obligationId: idSchema, expectedRevision: z.number().int().nonnegative(), reason: z.string().trim().min(1).max(500) })), output: workspaceSchema });
 
 // Narrow integration: no inventory, messages, paths, or credentials cross this RPC.
@@ -523,10 +526,11 @@ export const overseerRestartRpc = defineRpc({ name: "follow.overseer-restart", i
 export const agentSettingsRpc = defineRpc({ name: "follow.agent-settings", input: lazySchema(() => z.object({ catalog: z.boolean().optional(), fresh: z.boolean().optional() })), output: agentSettingsViewSchema });
 /**
  * A role's saved entry, or the load threshold (`agent_messages_per_hour`, null for the default), or a stopped task's
- * wakes (`task_wakes`: dry_run and the thresholds, merged onto what is saved; null for every default), or several.
+ * wakes (`task_wakes`: dry_run and the thresholds, merged onto what is saved; null for every default), or landed work
+ * closing itself (`landed_closes`: dry_run, settle_hours, release_sources, merged the same way), or several.
  */
-export const setAgentSettingRpc = defineRpc({ name: "follow.set-agent-setting", input: lazySchema(() => z.strictObject({ role: z.enum(AGENT_ROLES).optional(), entry: savedRoleSchema.nullable().optional(), agent_messages_per_hour: agentMessagesPerHourSchema.nullable().optional(), task_wakes: wakeSettingsSchema.nullable().optional() })
-  .refine(i => i.role ? i.entry !== undefined : i.entry === undefined && (i.agent_messages_per_hour !== undefined || i.task_wakes !== undefined), { message: "Give role with entry, agent_messages_per_hour, or task_wakes." })), output: agentSettingsViewSchema });
+export const setAgentSettingRpc = defineRpc({ name: "follow.set-agent-setting", input: lazySchema(() => z.strictObject({ role: z.enum(AGENT_ROLES).optional(), entry: savedRoleSchema.nullable().optional(), agent_messages_per_hour: agentMessagesPerHourSchema.nullable().optional(), task_wakes: wakeSettingsSchema.nullable().optional(), landed_closes: landedSettingsSchema.nullable().optional() })
+  .refine(i => i.role ? i.entry !== undefined : i.entry === undefined && (i.agent_messages_per_hour !== undefined || i.task_wakes !== undefined || i.landed_closes !== undefined), { message: "Give role with entry, agent_messages_per_hour, task_wakes, or landed_closes." })), output: agentSettingsViewSchema });
 /** Settings -> Agents -> Wait for background jobs (1.4.0-beta.24). Applies to sessions opened afterwards. */
 export const setWaitRpc = defineRpc({ name: "follow.set-wait", input: lazySchema(() => z.strictObject({ enable_wait: z.boolean() })), output: agentSettingsViewSchema });
 /** Settings -> Agents -> "Show Progress runs" (agents.json `enable_outside_runs`, docs/outside-runs.md). */

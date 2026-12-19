@@ -7,6 +7,7 @@ import {
   type AgentRole, type AgentSettingsFile, type Catalog, type CatalogProvider, type RoleConfig, type SavedRole,
 } from "../shared/agent-settings";
 import { mergeWakeSettings, wakeSettings, type WakeSettings, type WakeSettingsFile } from "../shared/task-wakes";
+import { landedSettings, mergeLandedSettings, type LandedSettings, type LandedSettingsFile } from "../shared/landed-closes";
 import { runnableRole } from "../shared/job-rows";
 
 /**
@@ -158,6 +159,35 @@ export class AgentSettingsStore {
       const { file, invalid } = await this.load();
       const copy: AgentSettingsFile = { ...structuredClone(file), enable_task_nudges: enabled };
       if (enabled) delete copy.enable_task_nudges;
+      this.cached = { file: copy, invalid };
+      this.persist.set(copy);
+      return copy;
+    });
+    this.tail = next.catch(() => undefined);
+    return next;
+  }
+  /** Landed work closes itself (shared/landed-closes.ts): on unless the developer turned it off. */
+  setLandedCloses(enabled: boolean): Promise<AgentSettingsFile> {
+    const next = this.tail.then(async () => {
+      const { file, invalid } = await this.load();
+      const copy: AgentSettingsFile = { ...structuredClone(file), enable_landed_closes: enabled };
+      if (enabled) delete copy.enable_landed_closes;
+      this.cached = { file: copy, invalid };
+      this.persist.set(copy);
+      return copy;
+    });
+    this.tail = next.catch(() => undefined);
+    return next;
+  }
+  /** Its dry run, settle time and release sources in use (defaults for what the file lacks). */
+  async landedCloseSettings(): Promise<LandedSettings> { return landedSettings((await this.load()).file.landed_closes); }
+  /** A change merged onto the saved one; null goes back to every default (the key leaves the file). */
+  setLandedCloseSettings(change: LandedSettingsFile | null): Promise<AgentSettingsFile> {
+    const next = this.tail.then(async () => {
+      const { file, invalid } = await this.load();
+      const copy: AgentSettingsFile = { ...structuredClone(file) };
+      const merged = change === null ? undefined : mergeLandedSettings(copy.landed_closes, change);
+      if (merged) copy.landed_closes = merged; else delete copy.landed_closes;
       this.cached = { file: copy, invalid };
       this.persist.set(copy);
       return copy;
