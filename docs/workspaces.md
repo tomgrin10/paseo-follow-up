@@ -482,6 +482,20 @@ waiting one, and a waiting one says what moves it ("Check alert emails in stagin
     tasks handed to it) gets one hook line after the call (`unlinkedHandoff`, `unlinkedBriefLine`). Off: no new link,
     no timeline read, no tools for linked agents and no line; links already made stay listed. The stdio bridge
     serves no linked role.
+  - **A task's agent updates its task** (`a-task-s-agent-updates-its-task`, the same switch). The narrow write a
+    linked agent has is also open to the task's working agent (`workingAgentId`), when it isn't a root agent, and any
+    agent it started, at any depth: `ownerChain` takes the caller and the agents above it (Paseo's parent label, at
+    most 8 up), cut below the first root agent and leaving it out, so a root agent's task stays the root's.
+    `writerTask` takes that chain and the id the call names, and returns the task as `owner` or, through the link,
+    `linked`; an id that names an open task the caller may not write is refused with the call that works
+    (`writerRefusal`: its own task's update_obligation, else a report to the agent that started it). update_obligation then goes through
+    `taskCaller` and re-checks inside the write (`taskWorkspace`). Either way the call may set that one task's status,
+    evidence, recheck and afterPrs, never create (no id), reassign (another `workingAgentId`), waive or block (blocked
+    puts an item in Needs you, the root agent's call; `linkedUpdate` refuses with the call that works: waiting with
+    evidence, the decision sent to the agent that started it), and each write is audited on the task (`Obligation.audit`: caller, `via`, the
+    status it set, time; at most 20, `auditTask`). A root agent always keeps its usual path. The session gets the
+    linked role's tools when an agent of its owner chain works on an open task (`linkPossible`, `ownsOpenTask`, the
+    chain read from the directory the worker holds, so nothing wakes); a root agent's tasks alone give none. register_pr stays link-only, and every other tool keeps the root guard.
   - **PR routing** (invariant `pr-events-go-to-the-pr-owner`, docs/coordination.md question 1 = A). A workspace's
     **coordinators** (`coordinatorsOf`) are the main agents of other active workspaces (tracked, not archived, not
     dormant, the last read found them neither gone nor `MAIN_UNAVAILABLE`) that own one of its open handed-off tasks,

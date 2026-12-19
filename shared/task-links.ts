@@ -1,4 +1,4 @@
-import { TASK_LINKS_MAX, type Obligation, type State, type Workspace } from "./model";
+import { TASK_AUDIT_MAX, TASK_LINKS_MAX, type Obligation, type State, type Workspace } from "./model";
 import { finishedTask } from "./finished";
 import { TASK_ID_PREFIX_MIN } from "./task-dup";
 import { idWords } from "./turn-checks.mjs";
@@ -11,10 +11,15 @@ import { idWords } from "./turn-checks.mjs";
  * workspace_status lists every task's linked agents. The Hand-offs link their task switch
  * (`enable_task_links`, shared/features.mjs) turns all of it off.
  *
+ * a-task-s-agent-updates-its-task: the same narrow write is open to the task's working agent (`workingAgentId`), when
+ * it isn't a root agent, and any agent it started, at any depth (`ownerChain`, `writerTask`), so a status change no longer goes through the root agent. Either way
+ * the write may set status, evidence, recheck and afterPrs of that one task, never create, reassign or waive
+ * (`linkedUpdate`), and each write is audited on the task with its caller (`auditTask`).
+ *
  * Everything here is pure: the worker reads the first prompt and calls these.
  */
 export const TASK_LINK_KEY = "follow-up.task";
-export { TASK_LINKS_MAX } from "./model";
+export { TASK_AUDIT_MAX, TASK_LINKS_MAX } from "./model";
 const open = (o: Obligation) => !finishedTask(o);
 const live = (w: Workspace) => w.enable_tracking && !w.archived;
 
@@ -85,14 +90,89 @@ export function openTaskIds(workspaces: readonly Workspace[]): Record<string, st
   return out;
 }
 
+/** How a non-root agent may write a task: through its link, or as its working agent (or one of that agent's descendants). */
+export type WriteVia = "linked" | "owner";
+/** The fields a non-root agent's update_obligation may carry (besides the agent ids). */
+const WRITABLE = new Set(["id", "status", "evidence", "recheck", "afterPrs", "workingAgentId"]);
+
 /**
- * What a linked agent's update_obligation may do: update its own task by id. A write with no id or another task's id
- * is refused with the one call that works (errors-teach-with-an-example). The task's recorded owner stays unless the
- * call names one: the coordinator keeps it, and the link already says who builds.
+ * What a non-root agent's update_obligation may do: update its own task by id, setting only status, evidence, recheck
+ * and afterPrs. A write with no id (a create) or another task's id, a new workingAgentId (a reassign), status waived
+ * or blocked (blocked puts an item in Needs you, the root agent's call), or any other field is refused with the one call that works (errors-teach-with-an-example). The task's recorded owner
+ * stays: the coordinator keeps it, and the link already says who builds.
  */
-export function linkedUpdate<T extends { id?: string; workingAgentId?: string }>(input: T, task: Obligation, matches: (id: string) => boolean): T & { id: string; workingAgentId?: string } {
-  if (!input.id || !matches(input.id)) throw new Error(`You can update only the task your brief named: ${task.id.slice(0, TASK_ID_PREFIX_MIN)} "${task.title.slice(0, 80)}". Call update_obligation {id: "${task.id.slice(0, TASK_ID_PREFIX_MIN)}", status: "working", evidence: "<what changed>"}; anything else goes to the agent that started you.`);
+export function linkedUpdate<T extends { id?: string; workingAgentId?: string; status?: string }>(input: T, task: Obligation, matches: (id: string) => boolean, via: WriteVia = "linked"): T & { id: string; workingAgentId?: string } {
+  const key = task.id.slice(0, TASK_ID_PREFIX_MIN);
+  const example = `Call update_obligation {id: "${key}", status: "working", evidence: "<what changed>"}`;
+  const yours = via === "linked" ? "the task your brief named" : "the task you (or the agent that started you) work on";
+  if (!input.id || !matches(input.id)) throw new Error(`You can update only ${yours}: ${key} "${task.title.slice(0, 80)}". ${example}; anything else goes to the agent that started you.`);
+  if (input.workingAgentId !== undefined && input.workingAgentId !== task.workingAgentId) throw new Error(`You can't reassign task ${key}: leave workingAgentId out. ${example}; a new owner is the root agent's call.`);
+  if (input.status === "waived") throw new Error(`You can't waive task ${key}: only the root agent or the developer drops a task. Use status "waiting" with evidence, and send the decision to the agent that started you.`);
+  // Blocked waits on the developer and puts an item in Needs you; only the root agent decides what goes there.
+  if (input.status === "blocked") throw new Error(`You can't set status "blocked" on task ${key}: blocked puts it in the developer's Needs you, which only the root agent decides. Use status "waiting" with evidence, and send the decision to the agent that started you.`);
+  const extra = Object.entries(input).filter(([k, v]) => v !== undefined && !WRITABLE.has(k)).map(([k]) => k);
+  if (extra.length) throw new Error(`You can set only status, evidence, recheck and afterPrs on task ${key}, not ${extra.join(", ")}. ${example}.`);
   return { ...input, id: task.id, workingAgentId: input.workingAgentId ?? task.workingAgentId };
+}
+
+/**
+ * The task a non-root agent may write, or null. `owners` is the caller's owner chain (`ownerChain`: the caller, then
+ * the agents above it, cut below the first root agent); `id` is the id the call names (full or its first 8
+ * characters). An open task of a tracked workspace whose working agent is in `owners` is the caller's as `owner`; a
+ * root agent's task never is. Otherwise its link (#977), when the id names the linked task or is left out, is
+ * `linked`. Without an id the owner path finds nothing: it never creates.
+ */
+export function writerTask(state: Pick<State, "workspaces">, agentId: string, owners: readonly string[], id: string | undefined): (TaskRef & { via: WriteVia }) | null {
+  const word = id?.trim().toLowerCase();
+  if (word && owners.length) {
+    const hits: TaskRef[] = [];
+    for (const w of state.workspaces) if (live(w)) for (const o of w.obligations) if (open(o) && !!o.workingAgentId && owners.includes(o.workingAgentId) && names(word, o.id)) hits.push({ workspaceId: w.id, taskId: o.id });
+    if (hits.length === 1) return { ...hits[0], via: "owner" };
+  }
+  const link = openLink(state, agentId);
+  if (link && (!word || names(word, link.taskId))) return { ...link, via: "linked" };
+  return null;
+}
+
+/**
+ * The refusal for a non-root agent whose id names an open task it may not write (a root agent's, or another agent's),
+ * naming the call that works: its own task's update_obligation, else a report to the agent that started it. Null when
+ * the id names no open task, so the call takes its usual path.
+ */
+export function writerRefusal(state: Pick<State, "workspaces">, agentId: string, owners: readonly string[], id: string): string | null {
+  const word = id.trim().toLowerCase();
+  const named = state.workspaces.filter(live).flatMap(w => w.obligations.filter(o => open(o) && names(word, o.id)));
+  if (named.length !== 1) return null;
+  const task = named[0];
+  const key = task.id.slice(0, TASK_ID_PREFIX_MIN);
+  const mineRef = openLink(state, agentId) ?? (() => { for (const w of state.workspaces) if (live(w)) for (const o of w.obligations) if (open(o) && !!o.workingAgentId && owners.includes(o.workingAgentId)) return { workspaceId: w.id, taskId: o.id }; return null; })();
+  const why = `You can't update task ${key} "${task.title.slice(0, 80)}": only its working agent${task.workingAgentId ? ` (${task.workingAgentId})` : ""} or the workspace's root agent updates it.`;
+  if (mineRef) return `${why} Update your own task instead: update_obligation {id: "${mineRef.taskId.slice(0, TASK_ID_PREFIX_MIN)}", status: "working", evidence: "<what changed>"}, and report the rest to the agent that started you.`;
+  const parent = owners[1] ?? null;
+  return `${why} Report what changed to the agent that started you${parent ? ` (${parent})` : ""}: paseo send ${parent ?? "<its id>"} "<task ${key}: what changed>".`;
+}
+
+/** Records a non-root agent's write on the task (`Obligation.audit`), newest last, at most TASK_AUDIT_MAX. */
+export function auditTask(task: Obligation, entry: { agentId: string; via: WriteVia; at: string }): void {
+  task.audit = [...(task.audit ?? []), { agentId: entry.agentId, via: entry.via, status: task.status, at: entry.at }].slice(-TASK_AUDIT_MAX);
+}
+
+/**
+ * The caller's owner chain for `writerTask`: the agent, then its parent, grandparent and so on (Paseo's parent label),
+ * cut below the first root agent, which is left out: a root agent's tasks stay its own, so the agents under it never
+ * match them. Empty for a root agent or an unknown one; the walk stops at an unknown agent, a cycle or ANCESTRY_MAX.
+ */
+export const ANCESTRY_MAX = 8;
+export type ChainLookup = (id: string) => Promise<{ parent: string | null; root: boolean } | null>;
+export async function ownerChain(agentId: string, lookup: ChainLookup): Promise<string[]> {
+  const out: string[] = [];
+  let next: string | null = agentId;
+  while (next && out.length < ANCESTRY_MAX && !out.includes(next)) {
+    const at: { parent: string | null; root: boolean } | null = await lookup(next).catch(() => null);
+    if (!at || at.root) break;
+    out.push(next); next = at.parent;
+  }
+  return out;
 }
 
 /** The agent's link when it can act on it: the task is open and its workspace tracked. */
@@ -106,12 +186,18 @@ export function openLink(state: Pick<State, "workspaces">, agentId: string): Tas
 
 /**
  * Whether a non-root agent opening now could be or is linked, so its session gets the linked role's tools: it already
- * is, or its workspace has open tasks, or its parent owns one. Paseo opens a new agent's session before its first
+ * is, or its workspace has open tasks, or its parent owns one, or an agent of its owner chain (`owners`) does. Paseo opens a new agent's session before its first
  * prompt, so the tools come with the chance of a link; each call re-checks the link itself (`openLink`).
  */
-export function linkPossible(state: Pick<State, "workspaces">, agentId: string, workspaceId: string | null, parentAgentId: string | null): boolean {
+export function linkPossible(state: Pick<State, "workspaces">, agentId: string, workspaceId: string | null, parentAgentId: string | null, owners: readonly string[] = []): boolean {
   if (openLink(state, agentId)) return true;
-  return state.workspaces.some(w => live(w) && w.obligations.some(o => open(o) && (w.id === workspaceId || (!!parentAgentId && o.workingAgentId === parentAgentId))));
+  // a-task-s-agent-updates-its-task: or it, or a non-root agent above it (`owners`, ownerChain), works on an open task.
+  return state.workspaces.some(w => live(w) && w.obligations.some(o => open(o) && (w.id === workspaceId || (!!parentAgentId && o.workingAgentId === parentAgentId) || (!!o.workingAgentId && owners.includes(o.workingAgentId)))));
+}
+
+/** Whether an agent of the owner chain (`ownerChain`, never a root agent) works on an open task now: the owner side of the linked role's tools. */
+export function ownsOpenTask(state: Pick<State, "workspaces">, chain: readonly string[]): boolean {
+  return state.workspaces.some(w => live(w) && w.obligations.some(o => open(o) && !!o.workingAgentId && chain.includes(o.workingAgentId)));
 }
 
 /** The first prompt of a timeline page: the text of its first user message, or null. */

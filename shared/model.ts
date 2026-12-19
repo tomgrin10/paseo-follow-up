@@ -165,6 +165,8 @@ function liftedState<P extends { disposition: string | null; snapshot: { complet
 export const statusKnown = <P extends { snapshot: { complete: boolean } | null }>(pr: P): pr is P & { snapshot: NonNullable<P["snapshot"]> } => !!pr.snapshot?.complete;
 /** The most agents one task keeps linked (a-hand-off-carries-its-task); the oldest drop first. */
 export const TASK_LINKS_MAX = 20;
+/** The most agent writes one task keeps in its audit (a-task-s-agent-updates-its-task); the oldest drop first. */
+export const TASK_AUDIT_MAX = 20;
 export const obligationSchema = lazySchema(() => z.object({
   id: idSchema, title: textSchema,
   status: z.enum(["pending", "waiting", "working", "blocked", "done", "waived"]),
@@ -244,6 +246,12 @@ export const obligationSchema = lazySchema(() => z.object({
    * at most TASK_LINKS_MAX. Each may call register_pr and update_obligation for this task; workspace_status lists them.
    */
   linked: z.array(z.object({ agentId: idSchema, title: z.string().max(200).nullable(), at: z.string() })).max(TASK_LINKS_MAX).optional(),
+  /**
+   * a-task-s-agent-updates-its-task (shared/task-links.ts): every update_obligation write made by a non-root agent
+   * through its link (`linked`) or as the task's working agent or one of its descendants (`owner`): who called, the
+   * status it set and when, oldest first, at most TASK_AUDIT_MAX.
+   */
+  audit: z.array(z.object({ agentId: idSchema, via: z.enum(["linked", "owner"]), status: z.string().max(20), at: z.string() })).max(TASK_AUDIT_MAX).optional(),
 }));
 // blockedOnDeveloper and waitsOnDeveloper live in shared/questions.ts (task-due reads them too; no import cycle).
 export const taskSchema = lazySchema(() => z.object({
