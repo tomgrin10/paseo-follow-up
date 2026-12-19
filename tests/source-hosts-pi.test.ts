@@ -81,7 +81,7 @@ test("Pi's servers are listed with their health and a line saying why the brief 
   assert.equal(notes.summary, piOnly());
   assert.notEqual(piOnly(), CODEX_ONLY);
   assert.deepEqual(upstreamHealth(notes), { health: "off", detail: piOnly() });
-  await assert.rejects(h.reader.read("acme-notes", "list_notes", {}, { reason: "test", timeoutMs: 1000 }), new RegExp(piOnly().replace(/[.*+?^${}()|[\]\\]/g, "\\$&")));
+  await assert.rejects(h.reader.read("acme-notes", "list_notes", {}, { reason: "test", timeoutMs: 1000, trigger: "background" }), new RegExp(piOnly().replace(/[.*+?^${}()|[\]\\]/g, "\\$&")));
   assert.equal(h.reader.turns, 0, "no model turn for a Pi server");
   // The version is asked before `pi mcp list`, and nothing but the two read-only commands runs.
   assert.deepEqual(h.cli.filter(c => c[0] === "pi").map(c => c.slice(1).join(" ")), ["--version", "mcp list --json"]);

@@ -36,7 +36,7 @@ export type ChatSearch = {
 };
 export function mcpproxyChat(opts: { tools?: SourceDirectory; allowed?: () => Promise<((server: string) => boolean) | undefined> } = {}): ChatSearch {
   const tools = opts.tools ?? sourceDirectory();
-  const call = async (role: string, args: Record<string, unknown>, reason: string) => tools.call("chat", role, args, { reason, timeoutMs: 20_000, allowed: await opts.allowed?.() });
+  const call = async (role: string, args: Record<string, unknown>, reason: string) => tools.call("chat", role, args, { reason, timeoutMs: 20_000, allowed: await opts.allowed?.(), trigger: "background" });
   const words = (q: string) => q.trim().split(/\s+/).filter(Boolean).slice(0, 4);
   return {
     people: q => call("people", { keywords: words(q), query: q.trim(), natural_language_query: "", limit: 10, response_format: "detailed" }, "move the weekly plan's person into Compass"),

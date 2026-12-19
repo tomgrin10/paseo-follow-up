@@ -6,6 +6,7 @@ import type { AddressInfo } from "node:net";
 import { join } from "node:path";
 import { tempDir, testStore } from "./support/store-temp-dir";
 import { HttpMcpHost } from "../server/http-mcp";
+import type { AgentReader } from "../server/source-hosts";
 import { sourceDirectory } from "../server/source-tools";
 import { liveRankSources } from "../server/ranker";
 import { liveSources } from "../server/about";
@@ -121,4 +122,37 @@ test("one-source-host-chain: the worker has one directory; nothing in the worker
     assert.doesNotMatch(src, /new SourceDirectory\(/, `${file} builds a SourceDirectory of its own; read through sourceDirectory()`);
     assert.doesNotMatch(src, /sourceDirectory\([^)]/, `${file} passes something to sourceDirectory()`);
   }
+});
+
+test("one-source-host-chain: on a host with no mcpproxy and no endpoint, the ranker built as index.server.ts builds it reads through the worker's agent reader (#979)", async t => {
+  // #979 (on 2.8.1): the ranker built its own directory over its own run, with no agent reader, so on a host without
+  // mcpproxy its chat, calendar and mail reads failed with `spawn mcpproxy ENOENT`. The first test covers the endpoint
+  // host; this one covers the agent reader, the host sources-need-no-proxy serves when nothing else is there.
+  const empty = await tempDir(t, "one-chain-nobin-");
+  const path = process.env.PATH;
+  process.env.PATH = empty;
+  t.after(() => { process.env.PATH = path; });
+  const ro = (server: string, name: string, ...props: string[]) => ({ server, name, description: name.replace(/_/g, " "), props, required: [] });
+  const read: { server: string; tool: string; trigger: string }[] = [];
+  const reader = {
+    async tools() { return [ro("example-chat", "search_messages", "keywords", "filters", "limit"), ro("example-chat", "search_channels", "keywords"), ro("example-calendar", "list_events", "timeMin", "timeMax", "timeZone")]; },
+    async wantedNow() { return new Set(["example-chat", "example-calendar"]); },
+    async upstreams() { return []; },
+    async read(server: string, tool: string, _args: unknown, opts: { trigger: string }) {
+      read.push({ server, tool, trigger: opts.trigger });
+      return tool === "list_events" ? JSON.stringify({ events: [{ title: "Example standup", start: "2026-11-24T09:00:00Z" }] }) : "1. DM with example-person - example-person: an invented message 2026-11-24 08:00:00 UTC";
+    },
+  };
+  // As index.server.ts wires it: the agent reader is set once on the worker's directory; no endpoint is set.
+  sourceDirectory().useHttp(null);
+  sourceDirectory().useAgent(reader as unknown as AgentReader);
+  t.after(() => { sourceDirectory().useAgent(null); });
+  await sourceDirectory().discover("always");
+  assert.equal(sourceDirectory().host(), "agent");
+  const before = sourceDirectory().hostStats().reads.agent;
+  const rank = liveRankSources(new AiJobs(), { slackUser: null, gate: async () => ({ on: true }) });
+  assert.ok((await rank.slack(Date.parse("2026-11-24T00:00:00Z"))).length >= 1);
+  assert.equal((await rank.calendar!({ start: "2026-11-24T00:00:00Z", end: "2026-11-25T00:00:00Z", timeZone: "UTC" }))[0]?.title, "Example standup");
+  assert.deepEqual(read.map(r => [r.server, r.tool, r.trigger]), [["example-chat", "search_messages", "background"], ["example-calendar", "list_events", "background"]]);
+  assert.equal(sourceDirectory().hostStats().reads.agent - before, 2, "the ranker's reads show in hosts.reads");
 });

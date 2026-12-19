@@ -10,6 +10,7 @@ import { briefSources, matchRecipe, matchServers, RECIPES, sourceId, upstreamHea
 import { AgentReader, CODEX_ONLY, readerArgs, SourceToolsStore } from "../server/source-hosts";
 import { NoSourceError, SourceDirectory } from "../server/source-tools";
 import { AiJobs } from "../server/ai-jobs";
+import { askSource, toolsHash } from "../server/ask";
 import { BriefSources } from "../server/brief-sources";
 import { MorningBriefStore } from "../server/morning-brief";
 import { GRANT_ENV } from "../server/job-guard";
@@ -161,7 +162,7 @@ let input = ""; process.stdin.on("data", d => input += d); process.stdin.on("end
   return { command, runs: async () => (await readFile(log, "utf8").catch(() => "")).split("\n").filter(Boolean).map(l => JSON.parse(l)) };
 }
 
-async function agentHost(t: test.TestContext, o: { on?: string[]; mcpproxy?: boolean; codexOnly?: boolean; calendar?: boolean; wanted?: () => Promise<ReadonlySet<string>> } = {}) {
+async function agentHost(t: test.TestContext, o: { on?: string[]; mcpproxy?: boolean; codexOnly?: boolean; calendar?: boolean; wanted?: () => Promise<ReadonlySet<string>>; jobs?: AiJobs } = {}) {
   const dir = await tempDir(t, "source-hosts-");
   const fake = await fakeClaude(dir, o.calendar);
   const enoent = () => Object.assign(new Error("spawn ENOENT"), { code: "ENOENT" });
@@ -175,7 +176,7 @@ async function agentHost(t: test.TestContext, o: { on?: string[]; mcpproxy?: boo
   };
   const on = new Set(o.on ?? []);
   const store = testStore(SourceToolsStore, dir);
-  const reader = new AgentReader({ jobs: new AiJobs(), store, run, claude: fake.command, claudeConfigDir: join(dir, "claude-config"), claudeJson: join(dir, "none.json"),
+  const reader = new AgentReader({ jobs: o.jobs ?? new AiJobs(), store, run, claude: fake.command, claudeConfigDir: join(dir, "claude-config"), claudeJson: join(dir, "none.json"),
     role: async () => ({ provider: "codex", model: "gpt-x" }), wanted: o.wanted ?? (async () => on), gatherMs: 5 });
   const tools = new SourceDirectory(run);
   tools.useAgent(reader);
@@ -185,7 +186,7 @@ async function agentHost(t: test.TestContext, o: { on?: string[]; mcpproxy?: boo
 test("sources-need-no-proxy: without mcpproxy the agent reader lists, then reads, through guarded turns; nothing runs unset", async t => {
   const h = await agentHost(t);
   // A reader with nothing turned on: the servers are listed (the CLI, no model), no tool is listed, nothing is read.
-  await assert.rejects(h.tools.call("linear", "list_issues", { assignee: "me" }, { reason: "test", timeoutMs: 5000 }), NoSourceError);
+  await assert.rejects(h.tools.call("linear", "list_issues", { assignee: "me" }, { reason: "test", timeoutMs: 5000, trigger: "background" }), NoSourceError);
   assert.equal(h.reader.turns, 0, "nothing runs unset: no model turn before a source is on");
   assert.equal(h.tools.host(), "agent");
 
@@ -201,7 +202,7 @@ test("sources-need-no-proxy: without mcpproxy the agent reader lists, then reads
   assert.equal(await h.tools.tool("linear", "list_issues"), null);
   // Turned on: one read turn, the planned call only, its whole result.
   h.on.add(ISSUES);
-  const text = await h.tools.call("linear", "list_issues", { assignee: "me", limit: 5 }, { reason: "test", timeoutMs: 5000 });
+  const text = await h.tools.call("linear", "list_issues", { assignee: "me", limit: 5 }, { reason: "test", timeoutMs: 5000, trigger: "background" });
   assert.match(text, /^READ mcp__claude_ai_Ovenbird_Tracker__list_issues \{"assignee":"me","limit":5\} y{50000}$/);
   const read = (await h.fake.runs())[1];
   assert.deepEqual(Object.keys(JSON.parse(read.grant)).sort(), ["ToolSearch", "mcp__claude_ai_Ovenbird_Tracker__list_issues"], "the guard grants exactly that tool");
@@ -211,13 +212,13 @@ test("sources-need-no-proxy: without mcpproxy the agent reader lists, then reads
   assert.deepEqual(await readdir(join(h.dir, "claude-config", "projects")).catch(() => []), []);
 
   // A background read of the same call reuses it; a fresh one (a Retry) reads again.
-  await h.tools.call("linear", "list_issues", { assignee: "me", limit: 5 }, { reason: "test", timeoutMs: 5000 });
+  await h.tools.call("linear", "list_issues", { assignee: "me", limit: 5 }, { reason: "test", timeoutMs: 5000, trigger: "background" });
   assert.equal(h.reader.turns, 2);
-  await h.tools.call("linear", "list_issues", { assignee: "me", limit: 5 }, { reason: "test", timeoutMs: 5000, fresh: true });
+  await h.tools.call("linear", "list_issues", { assignee: "me", limit: 5 }, { reason: "test", timeoutMs: 5000, fresh: true, trigger: "background" });
   assert.equal(h.reader.turns, 3);
 
   // A write shape is refused before any turn, by name, even through Ask's direct call.
-  await assert.rejects(h.tools.callTool(ISSUES, "create_issue", { title: "x" }, { reason: "test", timeoutMs: 5000 }), /isn't one of|changes things/);
+  await assert.rejects(h.tools.callTool(ISSUES, "create_issue", { title: "x" }, { reason: "test", timeoutMs: 5000, trigger: "background" }), /isn't one of|changes things/);
   assert.equal(h.reader.turns, 3);
 
   // The morning's background check lists only servers that are on: a new server that's off gets no turn.
@@ -239,7 +240,7 @@ test("a Codex-only server is listed but not read: it says reads need Claude Code
   const ups = await h.reader.upstreams(true);
   assert.deepEqual(ups.map(u => [u.name, u.host]), [["acme-cx", "codex"]]);
   assert.deepEqual(upstreamHealth(ups[0]), { health: "off", detail: CODEX_ONLY });
-  await assert.rejects(h.reader.read("acme-cx", "list_issues", {}, { reason: "test", timeoutMs: 1000 }), new RegExp(CODEX_ONLY));
+  await assert.rejects(h.reader.read("acme-cx", "list_issues", {}, { reason: "test", timeoutMs: 1000, trigger: "background" }), new RegExp(CODEX_ONLY));
   assert.equal(h.reader.turns, 0);
 });
 
@@ -310,14 +311,14 @@ test("a-morning-is-one-read: the morning round's reads (the Linear queue's 3 sta
   // The sweep over the real directory: each state's first page goes out at once; one page each.
   const asked: string[] = [];
   const linear = {
-    async queuePage(state: string, cursor: string | null) { asked.push(state); await h.tools.call("linear", "list_issues", { assignee: "me", state, ...(cursor ? { cursor } : {}) }, { reason: "test", timeoutMs: 5000 }); return { issues: [], next: null, readable: true, whole: true }; },
+    async queuePage(state: string, cursor: string | null) { asked.push(state); await h.tools.call("linear", "list_issues", { assignee: "me", state, ...(cursor ? { cursor } : {}) }, { reason: "test", timeoutMs: 5000, trigger: "background" }); return { issues: [], next: null, readable: true, whole: true }; },
     async leftIssue() { return null; }, async viewerId() { return null; },
   };
   const queue = new LinearQueue({ store: testStore(LinearQueueStore, h.dir), linear, clock: async () => clockFor({ timeZone: "UTC" } as never, null), settings: async () => ({ ...BRIEF_SETTINGS_DEFAULT, states: ["triage", "unstarted", "started"] }) });
   const [sweep, chat, cal] = await Promise.all([
     queue.sweep("morning"),
-    h.tools.call("chat", "messages", { keywords: "to:me", limit: 20 }, { reason: "test", timeoutMs: 5000 }),
-    h.tools.call("calendar", "events", { timeMin: "2026-03-03T00:00:00Z" }, { reason: "test", timeoutMs: 5000 }),
+    h.tools.call("chat", "messages", { keywords: "to:me", limit: 20 }, { reason: "test", timeoutMs: 5000, trigger: "background" }),
+    h.tools.call("calendar", "events", { timeMin: "2026-03-03T00:00:00Z" }, { reason: "test", timeoutMs: 5000, trigger: "background" }),
   ]);
   assert.equal(sweep.ok, true);
   assert.deepEqual(asked.sort(), ["started", "triage", "unstarted"]);
@@ -329,7 +330,7 @@ test("a-morning-is-one-read: the morning round's reads (the Linear queue's 3 sta
   assert.deepEqual(Object.keys(JSON.parse(read.grant)).sort(), ["ToolSearch", "mcp__claude_ai_Ovenbird_Calendar__list_events", "mcp__claude_ai_Ovenbird_Chat__search_public_and_private", "mcp__claude_ai_Ovenbird_Tracker__list_issues"],
     "the turn's grant is exactly the round's tools");
   // The reuse cache is filled per call: the ranker's later background read of the same call runs no turn.
-  await h.tools.call("chat", "messages", { keywords: "to:me", limit: 20 }, { reason: "test", timeoutMs: 5000 });
+  await h.tools.call("chat", "messages", { keywords: "to:me", limit: 20 }, { reason: "test", timeoutMs: 5000, trigger: "background" });
   assert.equal(h.reader.turns - listed, 1);
 });
 
@@ -338,9 +339,29 @@ test("a-morning-is-one-read: the same call twice in a round is made once; a fail
   await h.tools.discover("always", { list: "all" });
   const listed = h.reader.turns;
   const args = { assignee: "me", limit: 3 };
-  const [a, b] = await Promise.all([h.tools.call("linear", "list_issues", args, { reason: "test", timeoutMs: 5000 }), h.tools.call("linear", "list_issues", args, { reason: "test", timeoutMs: 5000 })]);
+  const [a, b] = await Promise.all([h.tools.call("linear", "list_issues", args, { reason: "test", timeoutMs: 5000, trigger: "background" }), h.tools.call("linear", "list_issues", args, { reason: "test", timeoutMs: 5000, trigger: "background" })]);
   assert.equal(a, b);
   assert.equal(h.reader.turns - listed, 1);
   const read = (await h.fake.runs()).at(-1)!;
   assert.equal(read.argv[read.argv.indexOf("--max-turns") + 1], "4", "one planned call");
+});
+
+test("a source read says whose it is: a developer's Ask preview on the agent reader reads past the background ceiling; a background Ask waits (#979)", async t => {
+  // #979: Ask's reads went to the agent reader with no trigger, so the reader charged them to the background budget and a
+  // developer's preview failed with "hourly budget for background AI work is used" once background use was over the
+  // ceiling. Every source read now names its trigger (the type requires it), and the reader's turn takes it.
+  const log = join(await tempDir(t, "source-hosts-ceiling-"), "usage.jsonl");
+  const ceiling = new AiJobs({ logPath: log, ceiling: { tokensPerHour: 0, callsPerHour: 0 } });
+  const h = await agentHost(t, { on: [ISSUES], jobs: ceiling });
+  await h.tools.discover("always", { list: "all" });
+  const tools = await h.tools.serverTools(ISSUES);
+  assert.ok(tools.some(x => x.name === "list_issues"));
+  const now = Date.parse("2026-11-24T07:30:00Z");
+  const plan = { at: new Date(now).toISOString(), hash: toolsHash(tools), calls: [{ tool: "list_issues", args: { assignee: "me" } }] };
+  const items = new AiJobs({ runner: async () => ({ text: JSON.stringify({ items: [] }), costUsd: null, inputTokens: null, outputTokens: null }) });
+  const deps = { tools: h.tools, jobs: items, role: async () => ({ provider: "claude", model: "haiku", thinking: null }) };
+  const background = await askSource(deps, ISSUES, { since: now - 86_400_000, now, timeZone: "UTC", plan, trigger: "background" });
+  assert.match(String(background.error), /hourly budget|ceiling/i, "a background Ask is held by the ceiling");
+  const developer = await askSource(deps, ISSUES, { since: now - 86_400_000, now, timeZone: "UTC", plan, trigger: "developer" });
+  assert.equal(developer.error, null, "the developer's preview is theirs, not the background budget's");
 });

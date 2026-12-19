@@ -89,8 +89,8 @@ function directory(shapes: object[], reply: (args: string[]) => Promise<string> 
 
 test("every read path shapes its arguments: a recipe read and a read by name", async () => {
   const { d, reads } = directory([NEW_SHAPE, CHANNELS]);
-  await d.call("chat", "messages", CHAT_TEST, { reason: "test", timeoutMs: 5_000 });
-  await d.callTool("acme-chat", "search_messages_all", CHAT_TEST, { reason: "test", timeoutMs: 5_000 });
+  await d.call("chat", "messages", CHAT_TEST, { reason: "test", timeoutMs: 5_000, trigger: "background" });
+  await d.callTool("acme-chat", "search_messages_all", CHAT_TEST, { reason: "test", timeoutMs: 5_000, trigger: "background" });
   assert.deepEqual(reads, [
     { keywords: [], filters: "to:me", natural_language_query: "messages to me today", limit: 20 },
     { keywords: [], filters: "to:me", natural_language_query: "messages to me today", limit: 20 },
@@ -99,7 +99,7 @@ test("every read path shapes its arguments: a recipe read and a read by name", a
 
 test("a refused shape never reaches the server", async () => {
   const { d, reads } = directory([NEW_SHAPE, CHANNELS]);
-  await assert.rejects(d.callTool("acme-chat", "search_messages_all", { response_format: "full" }, { reason: "test", timeoutMs: 5_000 }), ToolArgsError);
+  await assert.rejects(d.callTool("acme-chat", "search_messages_all", { response_format: "full" }, { reason: "test", timeoutMs: 5_000, trigger: "background" }), ToolArgsError);
   assert.equal(reads.length, 0);
 });
 
@@ -123,7 +123,7 @@ test("a failed read says why in plain words; the command line only behind its de
     assert.match((plain as SourceReadError).detail ?? "", /Command failed: mcpproxy call tool-read/);
   }
   const { d } = directory([NEW_SHAPE, CHANNELS], async () => { throw execError({ stderr: "Error: upstream acme-chat: invalid_arguments\n" }); });
-  await assert.rejects(d.call("chat", "messages", CHAT_TEST, { reason: "test", timeoutMs: 60_000 }), (e: unknown) => e instanceof SourceReadError && e.message === "upstream acme-chat: invalid_arguments");
+  await assert.rejects(d.call("chat", "messages", CHAT_TEST, { reason: "test", timeoutMs: 60_000, trigger: "background" }), (e: unknown) => e instanceof SourceReadError && e.message === "upstream acme-chat: invalid_arguments");
 });
 
 test("the card's line says the reason, never the command", () => {

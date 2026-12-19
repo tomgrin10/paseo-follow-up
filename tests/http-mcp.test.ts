@@ -191,14 +191,14 @@ test("configured, the endpoint serves discovery, health and reads in process, be
   const ups = await dir.upstreams();
   assert.deepEqual(ups.map(u => [u.name, u.host, u.connected, u.tools]), [["acme-tracker", "http", true, 2], ["acme-chat", "http", true, 1]]);
 
-  const text = await dir.callTool("acme-tracker", "list_issues", { assignee: "alice", extra: "dropped" }, { reason: "test", timeoutMs: 5_000 });
+  const text = await dir.callTool("acme-tracker", "list_issues", { assignee: "alice", extra: "dropped" }, { reason: "test", timeoutMs: 5_000, trigger: "background" });
   assert.match(text, /ACME-1/);
   // Shaped to the tool's schema (invariant 441), called by its wire name.
   assert.deepEqual(f.calls, [{ name: "acme-tracker__list_issues", arguments: { assignee: "alice" } }]);
   // A tool's error is a SourceReadError with its own words.
-  await assert.rejects(dir.callTool("acme-tracker", "get_issue", { id: "ACME-2" }, { reason: "test", timeoutMs: 5_000 }), (e: Error) => e.name === "SourceReadError" && e.message === "Issue not found");
+  await assert.rejects(dir.callTool("acme-tracker", "get_issue", { id: "ACME-2" }, { reason: "test", timeoutMs: 5_000, trigger: "background" }), (e: Error) => e.name === "SourceReadError" && e.message === "Issue not found");
   // Never a write: not listed, and refused by name.
-  await assert.rejects(dir.callTool("acme-tracker", "save_issue", {}, { reason: "test", timeoutMs: 5_000 }), /isn't one of/);
+  await assert.rejects(dir.callTool("acme-tracker", "save_issue", {}, { reason: "test", timeoutMs: 5_000, trigger: "background" }), /isn't one of/);
   assert.deepEqual(dir.hostStats(), { served: "http", reads: { http: 1, mcpproxy: 0, agent: 0 }, endpointError: null });
   assert.deepEqual(runs, []);
   // The key went in the configured header, and one session served everything.
@@ -215,7 +215,7 @@ test("the endpoint going away after discovery: the read says why in source healt
   dir.useHttp(new HttpMcpHost(async () => endpoint));
   assert.equal((await dir.discover()).host, "http");
   await f.close();
-  assert.equal(await dir.callTool("acme-tracker", "list_issues", {}, { reason: "test", timeoutMs: 5_000 }), "via mcpproxy");
+  assert.equal(await dir.callTool("acme-tracker", "list_issues", {}, { reason: "test", timeoutMs: 5_000, trigger: "background" }), "via mcpproxy");
   assert.deepEqual(runs.map(r => r[0]), ["tools", "call"]);
   const stats = dir.hostStats();
   assert.equal(stats.served, "mcpproxy");
@@ -250,7 +250,7 @@ test("not configured: today's order unchanged (mcpproxy, then the agent reader);
     const dir = new SourceDirectory(run);
     dir.useHttp(new HttpMcpHost(async () => null));
     assert.equal((await dir.discover()).host, "mcpproxy");
-    assert.equal(await dir.callTool("acme-tracker", "list_issues", {}, { reason: "test", timeoutMs: 5_000 }), "via mcpproxy");
+    assert.equal(await dir.callTool("acme-tracker", "list_issues", {}, { reason: "test", timeoutMs: 5_000, trigger: "background" }), "via mcpproxy");
     assert.deepEqual(runs.map(r => r[0]), ["tools", "call"]);
     assert.deepEqual(dir.hostStats().reads, { http: 0, mcpproxy: 1, agent: 0 });
   }
@@ -270,7 +270,7 @@ test("not configured: today's order unchanged (mcpproxy, then the agent reader);
   down.useHttp(new HttpMcpHost(async () => ({ url: f.url, keyFile: await keyFile(t), header: "X-API-Key" })));
   assert.equal((await down.discover()).host, "mcpproxy");
   assert.match(down.hostStats().endpointError!, /^Couldn't read through the MCP endpoint, .*: Nothing answered at the endpoint \(ECONNREFUSED\)\.$/);
-  assert.equal(await down.callTool("acme-tracker", "list_issues", {}, { reason: "test", timeoutMs: 5_000 }), "via mcpproxy");
+  assert.equal(await down.callTool("acme-tracker", "list_issues", {}, { reason: "test", timeoutMs: 5_000, trigger: "background" }), "via mcpproxy");
   // An endpoint that accepts and never answers: the listing's bound, then mcpproxy serves.
   const silent = createServer(() => { /* never answers */ });
   await new Promise<void>(r => silent.listen(0, "127.0.0.1", r));

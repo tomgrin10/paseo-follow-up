@@ -225,7 +225,7 @@ export class AgentReader {
    * gather into ONE `source-read` turn (the morning round's Linear pages, chat, calendar and Compass reads together);
    * each caller still gets its own call's result. The same call asked twice in a round is made once.
    */
-  async read(server: string, tool: string, args: Record<string, unknown>, opts: { reason: string; timeoutMs: number; fresh?: boolean; trigger?: UsageTrigger }): Promise<string> {
+  async read(server: string, tool: string, args: Record<string, unknown>, opts: { reason: string; timeoutMs: number; fresh?: boolean; trigger: UsageTrigger }): Promise<string> {
     if (isWriteShaped(tool)) throw new Error(`${tool} changes things, so Follow-up never calls it.`);
     const s = (await this.servers()).find(x => x.name === server);
     if (!s) throw new Error(`${server} isn't listed by your agent CLI any more.`);
@@ -241,7 +241,7 @@ export class AgentReader {
     const round = this.round ??= this.openRound();
     let settle!: { resolve: (t: string) => void; reject: (e: Error) => void };
     const result = new Promise<string>((resolve, reject) => { settle = { resolve, reject }; });
-    round.calls.push({ key, server, name, args, timeoutMs: opts.timeoutMs, trigger: opts.trigger ?? "background", result, ...settle });
+    round.calls.push({ key, server, name, args, timeoutMs: opts.timeoutMs, trigger: opts.trigger, result, ...settle });
     return result;
   }
 

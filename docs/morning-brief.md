@@ -373,7 +373,9 @@ The servers come from one of three hosts behind `SourceDirectory` (`sources-need
 Both agent-reader turns run on the AI-jobs runner (`outside`, the hourly ceiling, the usage record), always Claude, on
 the Summaries role's model when it is Claude and Haiku otherwise, with `--setting-sources ""` (no hooks, settings,
 skills or CLAUDE.md; the claude.ai connectors still load), user-scoped servers passed with `--mcp-config` from Claude
-Code's own file, and the job guard granting exactly ToolSearch and the planned tool. Nothing runs unset
+Code's own file, and the job guard granting exactly ToolSearch and the planned tool. Each read names whose it is
+(`a-source-read-names-whose-it-is`, invariant 996): the turn takes that trigger, so a developer's Ask preview or Retry
+is never held by the background ceiling. Nothing runs unset
 (`nothing-runs-unset`, invariant 322): on the agent reader a recipe starts off, a read uses only servers the developer
 turned on, and the morning's background check lists only those. Viewing never spends: Settings opening asks only the
 CLIs' lists, so a server no turn has looked at shows as found, with the CLI's health and a switch; turning it on lists

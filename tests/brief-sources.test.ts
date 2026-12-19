@@ -55,14 +55,14 @@ test("sources-are-read-only: a tool whose annotations say it writes is never mat
   assert.equal(parseReadTools(JSON.stringify(listed)).some(t => t.name === "post_message_search"), false);
   const calls: string[][] = [];
   const dir = new SourceDirectory(async (_c, args) => { const d = discoveryReply(args); if (d) return d; calls.push(args); return wrap("{}"); });
-  await dir.call("chat", "messages", { filters: "is:dm", keywords: [], extra_input: 1 }, { reason: "test", timeoutMs: 1000 });
+  await dir.call("chat", "messages", { filters: "is:dm", keywords: [], extra_input: 1 }, { reason: "test", timeoutMs: 1000, trigger: "background" });
   assert.deepEqual(calls.map(a => a.slice(0, 2)), [["call", "tool-read"]]);
   const json = JSON.parse(calls[0].find(a => a.startsWith("--json_args="))!.slice(12));
   assert.equal("extra_input" in json, false, "only the inputs the tool's schema has");
   assert.equal(dir.discoveries, 1);
-  await dir.call("linear", "get_issue", { id: "ACME-1" }, { reason: "test", timeoutMs: 1000, fit: false });
+  await dir.call("linear", "get_issue", { id: "ACME-1" }, { reason: "test", timeoutMs: 1000, fit: false, trigger: "background" });
   assert.equal(dir.discoveries, 1, "discovery is cached until asked again");
-  await assert.rejects(dir.call("mail", "messages", {}, { reason: "test", timeoutMs: 1000 }), /Mail tools not found/);
+  await assert.rejects(dir.call("mail", "messages", {}, { reason: "test", timeoutMs: 1000, trigger: "background" }), /Mail tools not found/);
 });
 
 test("health: turned off, quarantined, waiting for a sign-in, not connected, a failed read, off in the brief", () => {
@@ -185,12 +185,12 @@ test("discovery heals itself: a recipe missing at the first discovery is found o
   };
   const dir = new SourceDirectory(run, () => now);
   // Linear's upstream was still connecting at the first discovery: a miss, and inside MISS_REDISCOVER_MS reads don't re-ask.
-  await assert.rejects(dir.call("linear", "get_issue", { id: "ACME-142" }, { reason: "test", timeoutMs: 1000 }), NoSourceError);
-  for (let i = 0; i < 5; i++) await assert.rejects(dir.call("linear", "get_issue", { id: "ACME-142" }, { reason: "test", timeoutMs: 1000 }), NoSourceError);
+  await assert.rejects(dir.call("linear", "get_issue", { id: "ACME-142" }, { reason: "test", timeoutMs: 1000, trigger: "background" }), NoSourceError);
+  for (let i = 0; i < 5; i++) await assert.rejects(dir.call("linear", "get_issue", { id: "ACME-142" }, { reason: "test", timeoutMs: 1000, trigger: "background" }), NoSourceError);
   assert.equal(lists, 1, "N misses inside the window make one discovery");
   // The upstream comes back; after the window the next read asks again and finds it.
   linearUp = true; now += MISS_REDISCOVER_MS;
-  assert.equal(await dir.call("linear", "get_issue", { id: "ACME-142" }, { reason: "test", timeoutMs: 1000 }), "{}");
+  assert.equal(await dir.call("linear", "get_issue", { id: "ACME-142" }, { reason: "test", timeoutMs: 1000, trigger: "background" }), "{}");
   assert.equal(lists, 2);
   assert.equal(await dir.tool("linear", "get_issue"), `${FAKE_SERVERS.issues}:get_issue`);
   assert.equal(lists, 2, "a hit never re-asks");

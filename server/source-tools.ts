@@ -178,7 +178,7 @@ export class SourceDirectory {
   async serverTools(server: string): Promise<ReadTool[]> { return (await this.discover()).tools.filter(t => t.server === server); }
 
   /** One read of `server`'s tool by name, through `tool-read`, only if it's in the read list, its arguments shaped to its schema (invariant 441). */
-  async callTool(server: string, tool: string, args: Record<string, unknown>, opts: { reason: string; timeoutMs: number; trigger?: UsageTrigger }): Promise<string> {
+  async callTool(server: string, tool: string, args: Record<string, unknown>, opts: { reason: string; timeoutMs: number; trigger: UsageTrigger }): Promise<string> {
     const resolve: Resolve = async () => {
       const t = (await this.serverTools(server)).find(x => x.name === tool);
       return t ? { tool: `${server}:${tool}`, json: shapeArgs(t, args) } : null;
@@ -194,7 +194,7 @@ export class SourceDirectory {
    * once more on whichever host it chose (the endpoint again, or the usual host), so every read fits its tool's schema
    * on either host (invariant 441).
    */
-  private async read(tool: string, json: Record<string, unknown>, opts: { reason: string; timeoutMs: number; fresh?: boolean; trigger?: UsageTrigger }, resolve?: Resolve, retried = false): Promise<string> {
+  private async read(tool: string, json: Record<string, unknown>, opts: { reason: string; timeoutMs: number; fresh?: boolean; trigger: UsageTrigger }, resolve?: Resolve, retried = false): Promise<string> {
     const at = tool.indexOf(":");
     // A name with a write shape is refused on every host, even when a recipe names it (sources-are-read-only).
     if (isWriteShaped(tool.slice(at + 1))) throw new Error(`${tool.slice(at + 1)} changes things, so Follow-up never calls it.`);
@@ -228,7 +228,7 @@ export class SourceDirectory {
    * One read: the recipe's tool for `role`, with only the arguments its schema takes, through `tool-read`. Throws
    * NoSourceError when no (allowed) server has it.
    */
-  async call(id: RecipeId, role: string, args: Record<string, unknown>, opts: { reason: string; timeoutMs: number; allowed?: (server: string) => boolean; fit?: boolean; fresh?: boolean; trigger?: UsageTrigger }): Promise<string> {
+  async call(id: RecipeId, role: string, args: Record<string, unknown>, opts: { reason: string; timeoutMs: number; allowed?: (server: string) => boolean; fit?: boolean; fresh?: boolean; trigger: UsageTrigger }): Promise<string> {
     // Every recipe read is shaped to the tool's own schema and checked before it runs (invariant 441). A tool discovery
     // didn't list (none in practice) keeps the old rule: nothing unless the caller names its inputs.
     const resolve: Resolve = async () => {

@@ -40,7 +40,7 @@ export class LinearIssues {
   private async call(tool: string, args: unknown, reason: string, timeoutMs = CALL_TIMEOUT_MS): Promise<string> {
     this.calls++;
     // Whichever server has Linear's tools (found by their shape, never by a server name), through tool-read.
-    return this.tools.call("linear", tool, args as Record<string, unknown>, { reason, timeoutMs, fit: false });
+    return this.tools.call("linear", tool, args as Record<string, unknown>, { reason, timeoutMs, fit: false, trigger: "background" });
   }
 
   /**

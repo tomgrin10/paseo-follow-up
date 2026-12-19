@@ -19,6 +19,7 @@ import {
   type CompassChange, type CompassFile, type CompassItem, type CompassNote, type CompassSettings, type CompassSource, type Place, type PlaceIndex, type RankCompassNote, type RefuseCode,
 } from "../shared/compass";
 import { githubRepoQuery, prKeyOf } from "../shared/forge";
+import type { UsageTrigger } from "../shared/usage-record";
 
 export class CompassStore extends JsonFileStore<CompassFile> {
   constructor(directory: string) {
@@ -252,6 +253,8 @@ export class Compass {
     return r === "t" ? { running: true } : { running: false, lastRead: r };
   }
 
+  /** Whose the read under way is, in the usage record's words: its model calls and its source reads say the same. */
+  private usageTrigger(): UsageTrigger { return this.readTrigger === "manual" || this.readTrigger === "added" ? "developer" : this.readTrigger === "agent" ? "agent" : "background"; }
   /** The read under way's trigger, for the usage record and the hourly ceiling (reads run one at a time). */
   private readTrigger = "morning";
   private async readOnce(trigger: string, opts: { source?: string; plans?: boolean }): Promise<CompassFile["lastRead"]> {
@@ -371,7 +374,7 @@ export class Compass {
       if (extractions >= COMPASS.extractionsPerDay) break;
       const { batch } = batchItems(rest);
       const r = await this.d.jobs.run({
-        name: "compass-extract", trigger: this.readTrigger === "manual" || this.readTrigger === "added" ? "developer" : this.readTrigger === "agent" ? "agent" : "background", outside: true, system: EXTRACT_SYSTEM, schema: extractReplySchema, provider: role.provider, model: role.model ?? undefined, thinking: role.thinking,
+        name: "compass-extract", trigger: this.usageTrigger(), outside: true, system: EXTRACT_SYSTEM, schema: extractReplySchema, provider: role.provider, model: role.model ?? undefined, thinking: role.thinking,
         prompt: extractPrompt({ source, global: settings.instructions, items: batch, open, now, clock: o.clock }), maxPromptChars: 24_000, maxOutputChars: 8_000, timeoutMs: 90_000,
       });
       extractions++;
@@ -414,7 +417,7 @@ export class Compass {
         text = await fsReadFile(place.path, "utf8");
       } else {
         const allowed = await this.d.allowed?.("doc");
-        text = docText(await this.d.tools.call("doc", "read", { id: place.id, page_id: place.id, pageId: place.id, document_id: place.id, documentId: place.id, doc_id: place.id, url: place.link ?? place.id }, { reason: "read the developer's Compass", timeoutMs: 30_000, allowed }));
+        text = docText(await this.d.tools.call("doc", "read", { id: place.id, page_id: place.id, pageId: place.id, document_id: place.id, documentId: place.id, doc_id: place.id, url: place.link ?? place.id }, { reason: "read the developer's Compass", timeoutMs: 30_000, allowed, trigger: this.usageTrigger() }));
       }
     } catch (e) {
       const why = e instanceof NoSourceError ? READER_MISSING.doc : place.path ? fileError(e) : readError(e);
@@ -502,7 +505,7 @@ export class Compass {
     if (!tool) throw new NoSourceError("calendar", "events");
     const start = new Date(now).toISOString(); const end = new Date(now + COMPASS.calendarDays * 86_400_000).toISOString();
     const args = { ...rangeArgs(await this.d.tools.props(tool), start, end, clock.timeZone), ...(place.id !== "primary" ? { calendarId: place.id, calendar_id: place.id } : {}) };
-    const events = parseEvents(await this.d.tools.call("calendar", "events", args, { reason: "read the developer's Compass", timeoutMs: 30_000, allowed }));
+    const events = parseEvents(await this.d.tools.call("calendar", "events", args, { reason: "read the developer's Compass", timeoutMs: 30_000, allowed, trigger: this.usageTrigger() }));
     const filter = place.filter ?? "all";
     const role = noteRole(source.roles) ?? "deadlines";
     const items: RuleItem[] = events.flatMap(e => {
@@ -539,7 +542,7 @@ export class Compass {
    */
   private async readConversation(place: Extract<Place, { kind: "conversation" }>, since: number): Promise<{ messages: ReturnType<typeof parseConversation>; slow: boolean; partial: boolean }> {
     const allowed = await this.d.allowed?.("chat");
-    const opts = { reason: "read the developer's Compass", timeoutMs: 30_000, allowed };
+    const opts = { reason: "read the developer's Compass", timeoutMs: 30_000, allowed, trigger: this.usageTrigger() };
     const history = await this.d.tools.tool("chat", "history", allowed);
     const oldest = (since / 1000).toFixed(6);
     if (history) {
@@ -578,13 +581,13 @@ export class Compass {
       if (kind === "people" || kind === "channels") {
         const allowed = await this.d.allowed?.("chat").catch(() => undefined);
         const words = q.split(/\s+/).filter(Boolean).slice(0, 4);
-        const reply = await this.d.tools.call("chat", kind, { keywords: words, query: q, natural_language_query: "", limit: 10, response_format: "detailed", ...(kind === "channels" ? { channel_types: "public_channel,private_channel" } : {}) }, { reason: "set up the developer's Compass", timeoutMs: 20_000, allowed });
+        const reply = await this.d.tools.call("chat", kind, { keywords: words, query: q, natural_language_query: "", limit: 10, response_format: "detailed", ...(kind === "channels" ? { channel_types: "public_channel,private_channel" } : {}) }, { reason: "set up the developer's Compass", timeoutMs: 20_000, allowed, trigger: "developer" });
         const results = parseChatRefs(reply, kind).flatMap(r => r.id ? [{ id: r.id, name: r.name, place: { kind: "conversation" as const, sub: kind === "people" ? "dm" as const : "channel" as const, id: r.id, name: r.name } }] : []);
         return { results, error: null };
       }
       if (kind === "docs") {
         const allowed = await this.d.allowed?.("doc").catch(() => undefined);
-        const reply = await this.d.tools.call("doc", "search", { query: q, q, limit: 10 }, { reason: "set up the developer's Compass", timeoutMs: 20_000, allowed });
+        const reply = await this.d.tools.call("doc", "search", { query: q, q, limit: 10 }, { reason: "set up the developer's Compass", timeoutMs: 20_000, allowed, trigger: "developer" });
         return { results: parseDocRefs(reply).map(d => ({ id: d.id, name: d.name, place: { kind: "doc" as const, id: d.id, name: d.name, ...(d.url ? { link: d.url } : {}) } })), error: null };
       }
       if (kind === "file") {
