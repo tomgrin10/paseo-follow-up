@@ -1,0 +1,2 @@
+- An answer that reached the agent no longer shows "not sent" when the connection drops before the reply. Follow-up checks first, and the notice goes away by itself once the answer is recorded.
+- On a phone, the "not sent" notice and failed-send rows in Needs you show their whole text, with the buttons on their own line.

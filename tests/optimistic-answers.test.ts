@@ -11,7 +11,8 @@ import { QueryClientProvider } from "@tanstack/react-query";
 import { testQueryClient } from "./support/query-client";
 import { questionSchema, OTHER, isOpen, type Question } from "../shared/questions";
 import { developerAnswer } from "../server/questions";
-import { withPendingAnswers, settledAnswers, withSettledBrief, type InFlightAnswer } from "../shared/optimistic-answers";
+import { withPendingAnswers, settledAnswers, withSettledBrief, answerLanded, type InFlightAnswer } from "../shared/optimistic-answers";
+import { liteHistory } from "../shared/lite-list";
 import { activeNeeds, needsYou } from "../shared/attention";
 import { buildHome, homeCounts } from "../shared/home";
 import { pillState } from "../shared/headline";
@@ -172,8 +173,9 @@ test("Send hides the question before the server replies; a failure restores the 
   let release!: (v: unknown) => void;
   const reply = rpc.reply;
   // The RPC hangs until released: the round trip the developer used to wait for.
-  rpc.reply = () => new Promise((_, reject) => { release = reject; });
   const w = ws();
+  // a-failed-send-reconciles-with-the-server: a failed send reads the server's copy first; here it has no answer.
+  rpc.reply = (name: string) => name === "follow.get" ? { workspace: w, revision: 1, error: null } : new Promise((_, reject) => { release = reject; });
   try {
     const c = await card(w);
     await c.press(/Something else/);
@@ -194,7 +196,7 @@ test("Send hides the question before the server replies; a failure restores the 
     assert.ok(back.selected().some(l => /Something else/.test(l)), "Something else is still picked");
     assert.match(back.texts(), /Not sent ·\s+Paseo is offline/);
     // Retry sends the same answer, hidden again while it goes.
-    rpc.reply = () => new Promise(() => undefined);
+    rpc.reply = (name: string) => name === "follow.get" ? { workspace: w, revision: 1, error: null } : new Promise(() => undefined);
     await back.press(/^Retry sending your Q5 answer/);
     assert.equal(pending.pendingAnswer(w.id, "Q5")?.error, undefined, "in flight again: hidden");
     assert.deepEqual(rpcCalls.filter(x => x.name === "follow.answer-question").map(x => [x.input.choice, x.input.words]).at(-1), [OTHER, typed]);
@@ -204,8 +206,8 @@ test("Send hides the question before the server replies; a failure restores the 
 
 test("a lettered pick with a note comes back with both after a failure", async () => {
   const reply = rpc.reply;
-  rpc.reply = () => Promise.reject(new Error("Timed out"));
   const w = ws();
+  rpc.reply = (name: string) => name === "follow.get" ? { workspace: w, revision: 1, error: null } : Promise.reject(new Error("Timed out"));
   try {
     const c = await card(w);
     await c.press(/^B\b|Retry hourly/);
@@ -231,4 +233,80 @@ test("a confirmed answer stays hidden until the client's copy shows it, so the c
     assert.equal(pending.pendingAnswer(w.id, "Q5")?.confirmed, true, "the reply confirmed it");
     assert.equal(withPendingAnswers(w, pending.pendingAnswers(), key).questions.filter(isOpen).length, 0, "still hidden on the old copy");
   } finally { pending.clearPendingAnswer(w.id, "Q5"); }
+});
+
+// ---------- a-failed-send-reconciles-with-the-server ----------
+// 2026-12-18, the developer on a phone: answered with Something else; the worker recorded it and delivered it to the
+// agent within seconds, yet Home kept a "Q<n> not sent" toast with Retry. Root cause: the answer's reply was lost on a
+// flaky connection, the client called any thrown send "not sent" without asking the server, and the settle step read
+// only `questions`, while a delivered answer leaves the lite list for `settledQuestions`, so nothing ever cleared it.
+
+test("a question that left the lite list settles its failed answer", () => {
+  const sent = recorded("send");
+  sent.questions[0].answer!.delivery = { ...sent.questions[0].answer!.delivery, state: "sent" };
+  const lite = liteHistory(listEntry(sent) as never) as unknown as ListWorkspace;
+  assert.equal(lite.questions.some(q => q.id === "Q5"), false, "delivered: out of the lite list's questions");
+  assert.deepEqual(settledAnswers(lite, entry({ error: "Timed out" }), key), [key("w-acme", "Q5")], "its link form settles the entry");
+  assert.deepEqual(settledAnswers({ id: "w-acme", questions: [], settledQuestions: [] }, entry({ error: "Timed out" }), key), [], "nothing there: kept");
+});
+
+test("answerLanded: this answer recorded is a success, another answer or a withdrawal is moot, none is a failure", () => {
+  const sent = { choice: OTHER, words: typed };
+  assert.equal(answerLanded(recorded("send").questions[0], sent), "landed");
+  assert.equal(answerLanded({ answer: { choice: "Something else", words: ` ${typed} ` } }, sent), "landed", "the worker's normalChoice and trim");
+  assert.equal(answerLanded({ answer: { choice: "A" } }, sent), "moot");
+  assert.equal(answerLanded({ answer: null, closed: { reason: "Moved on" } }, sent), "moot");
+  assert.equal(answerLanded({ answer: null }, sent), "missing");
+  assert.equal(answerLanded(null, sent), "missing");
+});
+
+test("a lost reply over a recorded answer is sent: no Not sent, and Retry never records it twice", async () => {
+  const reply = rpc.reply;
+  const w = ws();
+  let server: Workspace = w;
+  rpcCalls.length = 0;
+  // The worker records the answer, then the reply is lost (the phone's connection dropped).
+  rpc.reply = (name: string, input: unknown) => {
+    if (name === "follow.get") return { workspace: server, revision: 2, error: null };
+    const i = input as { choice: string; words?: string };
+    if (server.questions[0].answer) return Promise.reject(new Error("Q5 is already answered."));
+    server = structuredClone(w); developerAnswer(server, "Q5", i.choice, i.words, "send", clock);
+    return Promise.reject(new Error("Timed out waiting for Paseo"));
+  };
+  try {
+    const c = await card(w);
+    await c.press(/Something else/);
+    await c.type(typed);
+    await c.press(/^Send your Q5 answer/);
+    await until(async () => { await c.settle(); return pending.pendingAnswer(w.id, "Q5")?.error === undefined && rpcCalls.some(x => x.name === "follow.get"); }, "the server's copy read");
+    await c.settle();
+    assert.equal(pending.pendingAnswer(w.id, "Q5")?.error, undefined, "never Not sent: the server has it");
+    c.unmount();
+    // Retry from a stale toast: the server refuses a second record, and its copy says this answer is there: sent.
+    const { sendAnswerChecked } = pending;
+    const again = await sendAnswerChecked(() => Promise.reject(new Error("Q5 is already answered.")), async () => server, { workspaceId: w.id, questionId: "Q5", choice: OTHER, words: typed }, q => q.id);
+    assert.equal(again, "Q5", "Retry of an answer that landed reads as sent");
+    assert.equal(rpcCalls.filter(x => x.name === "follow.answer-question").length, 1, "one record, one send");
+    await assert.rejects(sendAnswerChecked(() => Promise.reject(new Error("Timed out")), async () => ws({ questions: [{ ...question, answer: { ...recorded("send").questions[0].answer!, choice: "A", words: undefined } }] }),
+      { workspaceId: w.id, questionId: "Q5", choice: OTHER, words: typed }, q => q.id), /Q5 is already answered/, "answered otherwise: the moot refusal callers reconcile");
+    await assert.rejects(sendAnswerChecked(() => Promise.reject(new Error("Timed out")), async () => { throw new Error("offline"); },
+      { workspaceId: w.id, questionId: "Q5", choice: OTHER, words: typed }, q => q.id, [0, 0]), /Timed out/, "no read at all: the failure stands");
+  } finally { rpc.reply = reply; pending.clearPendingAnswer(w.id, "Q5"); }
+});
+
+test("a failure toast never shows over a settled answer, and goes once the answer settles", async () => {
+  const toasts = await import("../client/toast-store");
+  toasts.hosts.push(99);
+  let done = false; const listeners = new Set<() => void>();
+  const settled = { subscribe: (l: () => void) => { listeners.add(l); return () => { listeners.delete(l); }; }, done: () => done };
+  const notSent = () => toasts.toastsNow().filter(t => t.message === "Q5 not sent");
+  try {
+    await toasts.runAction({ label: "Answer to Q5", run: () => Promise.reject(new Error("Timed out")), success: null, failure: "Q5 not sent", open: () => undefined, settled });
+    assert.equal(notSent().length, 1, "a real failure shows");
+    done = true; for (const l of [...listeners]) l();
+    assert.equal(notSent().length, 0, "the answer settled: the toast goes by itself");
+    assert.equal(listeners.size, 0, "and stops watching");
+    await toasts.runAction({ label: "Answer to Q5", run: () => Promise.reject(new Error("Timed out")), success: null, failure: "Q5 not sent", open: () => undefined, settled });
+    assert.equal(notSent().length, 0, "already settled when it failed: never shown");
+  } finally { toasts.hosts.splice(toasts.hosts.indexOf(99), 1); for (const t of toasts.toastsNow()) toasts.dismissToast(t.id); }
 });

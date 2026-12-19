@@ -30,7 +30,7 @@ import { QuestionContextBlock } from "./question-context";
 import { QuestionBody } from "./questions";
 import { OTHER, OTHER_LABEL, OWN_ANSWER_HINT, briefAnswerStatus, isDoneOnly, isOpen, isOther, TASK_DONE, type Question } from "../shared/questions";
 import type { ListQuestion, ListWorkspace } from "../shared/list";
-import { useDetailGate, useWorkspace } from "./workspace-data";
+import { useAnswerRead, useDetailGate, useWorkspace } from "./workspace-data";
 import { SubmitScope, focusRing, submitHint, text, useNow } from "./kit";
 import { PrLinksProvider, RichText } from "./rich-text";
 import { useMergeButtons } from "./merge-button";
@@ -42,7 +42,7 @@ import { PrSheet } from "./pr-sheet";
 import { disabledPrimary, isLight, withAlpha, type Colors } from "./theme";
 import { dismissToast, notice, runAction, runUndoable } from "./toasts";
 import { DismissX, RevealScope, useDismiss } from "./dismiss";
-import { clearPendingAnswer, confirmPendingAnswer, failPendingAnswer, markSentHere, setPendingAnswer } from "./pending-answers";
+import { clearPendingAnswer, confirmPendingAnswer, failPendingAnswer, markSentHere, sendAnswerChecked, setPendingAnswer } from "./pending-answers";
 import { DictatedField } from "./dictation";
 import type { Theme } from "./theme";
 import { CommandRow } from "./command-row";
@@ -448,7 +448,13 @@ function BriefCardBody({ item, theme, layout, agentId, deps, embedded = false, s
   useSyncExternalStore(onNoReviewRepos, noReviewReposVersion, noReviewReposVersion);
   const { height } = useWindowDimensions();
   const act = useRpc(briefActionRpc);
-  const answerQuestion = useRpc(answerQuestionRpc);
+  const answerRpc = useRpc(answerQuestionRpc);
+  const readServer = useAnswerRead();
+  // a-failed-send-reconciles-with-the-server: every question answer here is checked against the server's copy when its
+  // send throws, so a lost reply over a recorded answer is a success, never "not sent" (sendAnswerChecked).
+  const answerQuestion = (input: Parameters<typeof answerRpc>[0]) => sendAnswerChecked(() => answerRpc(input), readServer,
+    { workspaceId: input.workspaceId, questionId: input.questionId, choice: input.choice, words: input.words ?? undefined },
+    recorded => ({ question: recorded }) as unknown as Awaited<ReturnType<typeof answerRpc>>);
   // Pasted images on the answer or the note (every-agent-field-takes-images): they ride the answer to the brief's agent.
   const img = useImageAttachments({ target: { kind: "agent", agentId }, draft: b.decisions.length === 1 ? draftKeyOf(b, { workspaceId: row.workspaceId, agentId }, b.decisions[0].id) : `brief:${row.workspaceId ?? agentId}:${b.id}` });
   const withImages = () => { const images = img.uploads(); return images ? { images } : {}; };

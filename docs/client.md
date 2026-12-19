@@ -102,7 +102,12 @@ still controls focus. `tests/move-testids.test.ts` pins the strings, every rende
   mounted, `runAction` uses the host toast. A sent answer stays in `client/pending-answers.ts` (localStorage on web
   and desktop, memory on phones) until the client's copy has it, and every surface reads it as answered at once
   through one overlay (`shared/optimistic-answers.ts`, invariant 138 `answering-is-optimistic`); a failed one is open
-  again with "Not sent · Retry", the pick, the words and the images.
+  again with "Not sent · Retry", the pick, the words and the images. A send that throws is never "not sent" on its own
+  say (`a-failed-send-reconciles-with-the-server`): every answer path sends through `sendAnswerChecked`, which reads
+  the server's copy (`useAnswerRead`, `client/workspace-data.ts`) and calls this answer recorded a success, answered
+  otherwise or withdrawn the moot refusal, and only no answer a failure. The failure toast carries `settled`
+  (`ActionSpec`), so it never shows over, and leaves once, an answer the server's copy settles, the lite list's
+  `settledQuestions` included. On a phone a toast with buttons puts its words on their own line.
   `tests/quick-actions.test.ts` fails when a dialog closes in a mutation's `onSuccess`. Left blocking, with the
   reason in the test: Merge and merge-when-ready, which re-check the stack and can ask again.
 - **The composer pill is always a popover**, Undo included (Paseo 0.16 draws a chevron on popover pills;

@@ -46,7 +46,8 @@ import { useChatComposer } from "./put-in-chat";
 import { composerText } from "../shared/composer-text";
 import { Marked, NoMatchRow, useSectionSearch } from "./section-search";
 import { questionStatus } from "../shared/section-search";
-import { answerImagesKey, clearPendingAnswer, confirmPendingAnswer, failPendingAnswer, markSentHere, pendingKey, retryPendingAnswer, setPendingAnswer, usePendingAnswer, usePendingAnswers, type PendingAnswer } from "./pending-answers";
+import { useAnswerRead } from "./workspace-data";
+import { answerImagesKey, clearPendingAnswer, confirmPendingAnswer, failPendingAnswer, markSentHere, pendingAnswer, pendingKey, retryPendingAnswer, sendAnswerChecked, setPendingAnswer, subscribePendingAnswers, usePendingAnswer, usePendingAnswers, type PendingAnswer } from "./pending-answers";
 import { inFlight } from "../shared/optimistic-answers";
 import { CONTEXT_MAX, CONTEXT_MIN, MEASURE_PX, READER_TEXT_MAX, STACK_MAX, consequenceLines, estLines, footPin, questionLayout } from "../shared/question-layout";
 import { Field } from "./field";
@@ -211,6 +212,7 @@ function QuestionBodyBody({ workspace: w, question: q, theme, compact, now = Dat
   const c = theme.colors; const t = text(c);
   const toast = useToast(); const cache = useQueryClient();
   const answerRpc = useRpc(answerQuestionRpc);
+  const readServer = useAnswerRead();
   const open = isOpen(q);
   // Paseo 0.16: the asking agent's composer, for Put in chat. Null on 0.15, or when the app doesn't know that agent.
   const asker = q.askedBy ?? w.mainAgentId ?? null;
@@ -321,7 +323,11 @@ function QuestionBodyBody({ workspace: w, question: q, theme, compact, now = Dat
     void runAction({
       label: `Answer to ${q.id}`, toast,
       // The toast's Retry runs this again: the answer is in flight (hidden) again until the server replies.
-      run: () => { retryPendingAnswer(w.id, q.id); markSentHere(w.id, q.id); return answerRpc(input); },
+      // a-failed-send-reconciles-with-the-server: a send that throws is checked against the server's copy first, so a
+      // lost reply over an answer the worker recorded reads as sent, never "not sent" (Retry included).
+      run: () => { retryPendingAnswer(w.id, q.id); markSentHere(w.id, q.id); return sendAnswerChecked(() => answerRpc(input), readServer, { workspaceId: w.id, questionId: q.id, choice: chosen, words: said },
+        // The server's own copy of the question (follow.get's whole workspace), as the reply would have carried it.
+        recorded => ({ question: recorded }) as unknown as Awaited<ReturnType<typeof answerRpc>>); },
       success: result => {
         const d = result.question.answer?.delivery;
         if (d?.state === "sent") return { message: `Sent to ${agent}` };
@@ -338,6 +344,8 @@ function QuestionBodyBody({ workspace: w, question: q, theme, compact, now = Dat
       failure: `${q.id} not sent`, open: () => openQuestion(w.id, q.id),
       // The card that says it (Not sent · Retry) is on screen: no toast over it repeating the same thing.
       shownBy: notSentId(w.id, q.id),
+      // The toast goes (or never shows) once the server's copy settles this answer (settledAnswers clears the entry).
+      settled: { subscribe: subscribePendingAnswers, done: () => !pendingAnswer(w.id, q.id)?.error },
     });
     onClose?.(); onAnswered?.();
   };

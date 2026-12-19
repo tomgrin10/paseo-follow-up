@@ -1,4 +1,4 @@
-import { createContext, useContext, useEffect, useMemo, useRef, useSyncExternalStore } from "react";
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useSyncExternalStore } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { useRoutedRpc as useRpc } from "./fleet";
 import { getRpc } from "../shared/contracts";
@@ -47,6 +47,15 @@ export async function readWorkspace(read: (input: { workspaceId: string }) => Pr
     if (gone.length) settleRemovals(gone);
   }
   return reply;
+}
+
+/**
+ * The server's copy a failed answer is checked against (a-failed-send-reconciles-with-the-server, sendAnswerChecked):
+ * one fresh read, which also settles what it shows recorded on every surface.
+ */
+export function useAnswerRead(): (workspaceId: string) => Promise<Workspace | null> {
+  const read = useRpc(getRpc);
+  return useCallback(async (workspaceId: string) => (await readWorkspace(read, workspaceId)).workspace, [read]);
 }
 
 export function useWorkspace(live: LiveStore | undefined, workspaceId: string, options: { enabled?: boolean } = {}) {
