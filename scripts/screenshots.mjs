@@ -7272,7 +7272,21 @@ function prsRowFields(number) {
   return { ...node, rowCommits: node.commits };
 }
 const PRS_BODY_LONG = (number) => [`Moves the ${number === 246 ? "audit log export" : "CSV importer"} onto the shared job runner.`, "", "## What changes", "",
-  ...Array.from({ length: 14 }, (_, i) => `- Step ${i + 1}: a line that keeps the description long enough to scroll inside the preview.`), "", "## Testing", "", "Ran the suite twice on a copy of staging."].join("\n");
+  // Long enough to scroll inside the preview (the scrolled and selected shots), and reads like a real PR.
+  "- The export runs as a queued job instead of inside the request, so a large account no longer times out.",
+  "- Each run writes its rows in pages of 5,000 and streams them to the file, keeping memory flat.",
+  "- The admin page shows the job's progress and a Download button once the file is ready.",
+  "- Finished files expire after 7 days; the cleanup job removes them from the bucket.",
+  "- A failed run retries twice with backoff, then shows the error on the admin page.",
+  "- Only one export per account runs at a time; a second request joins the running one.",
+  "- `EXPORT_PAGE_SIZE` and `EXPORT_RETENTION_DAYS` replace the hardcoded limits.",
+  "", "## Not in this PR", "",
+  "- Scheduled exports (a follow-up once the runner has cron support).",
+  "- Filtering by date range; the export still covers the whole log.",
+  "", "## Risks", "",
+  "- The first run on a large account takes a few minutes; the page says so instead of spinning.",
+  "- Old export links in emails keep working until they expire.",
+  "", "## Testing", "", "Ran the suite twice on a copy of staging, then exported an account with 1.2M rows."].join("\n");
 function prsBody(number) {
   const id = `5c1f0e2a-${number}`;
   if (PRS_UNLISTED[number] && only.includes("pr-hover")) return PRS_BODY_LONG(number);

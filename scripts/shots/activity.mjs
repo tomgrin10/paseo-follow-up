@@ -103,8 +103,10 @@ async function activityShots({ shoot: shootAny, home, call, seeded, cli, out }) 
     await cli("plugin", "disable", "follow-up");
     await new Promise(r => setTimeout(r, 1500));
     await write();
-    await cli("plugin", "enable", "follow-up");
-    for (let i = 0; i < 120; i++) { try { await call("follow.pr-sections", {}); break; } catch { await new Promise(r => setTimeout(r, 500)); } }
+    // Enable rebuilds the plugin, which can outlast the CLI's fixed 60 s request timeout on a busy machine: a timeout
+    // there isn't a failure, so wait for the worker to answer instead (up to 10 minutes).
+    await cli("plugin", "enable", "follow-up").catch(e => { if (!/DAEMON_REQUEST_TIMEOUT/.test(`${e?.message} ${e?.stdout} ${e?.stderr}`)) throw e; });
+    for (let i = 0; i < 1200; i++) { try { await call("follow.pr-sections", {}); break; } catch { await new Promise(r => setTimeout(r, 500)); } }
     await new Promise(r => setTimeout(r, 3000));
   };
   const writeAll = async ({ github, jobs, usage }) => {
