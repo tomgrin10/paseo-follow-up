@@ -44,22 +44,18 @@ export function useSidebarModel(sources: HomeSources, liveModel: HomeModel): { m
   const [subscribe] = useState(() => subscribeAll(sources));
   const filled = useSyncExternalStore(subscribe, () => storesFilled(sources), () => storesFilled(sources));
   const [waitedOut, setWaitedOut] = useState(false);
-  // Read once per mount, in the first render (web: localStorage, so the first frame draws it), or when the phone's
-  // device document arrives (`late`). Dropped silently when it fails the check, is another version's, or the stores
-  // filled first.
-  const [read] = useState(() => {
-    const box = { value: null as HomeModel | null, cancel: () => undefined as void, late: null as HomeModel | null, onLate: null as (() => void) | null };
-    if (storesFilled(sources)) return box;
-    const r = recallLastKnown(NAME, keptSidebarSchema(OWN_VERSION), v => { box.late = keptModel(v); box.onLate?.(); });
-    box.value = keptModel(r.value); box.cancel = r.cancel;
-    return box;
-  });
-  const [kept, setKept] = useState<HomeModel | null>(read.value);
+  // Read in the first render where it can be (web: localStorage, so the first frame draws it); where it can't yet (the
+  // phone's device document still loading), the effect waits for it (`late`). The wait is set up in the effect and
+  // dropped in its cleanup, so an effect that runs again on the same state (a held view shown again, invariant 949)
+  // waits again instead of keeping a cancelled wait. Dropped silently when it fails the check, is another version's,
+  // or the stores filled first.
+  const [kept, setKept] = useState<HomeModel | null>(() => storesFilled(sources) ? null : keptModel(recallLastKnown(NAME, keptSidebarSchema(OWN_VERSION)).value));
   useEffect(() => {
-    if (read.late) setKept(read.late);
-    read.onLate = () => { if (read.late) setKept(read.late); };
+    let live = true;
+    const r = storesFilled(sources) ? null : recallLastKnown(NAME, keptSidebarSchema(OWN_VERSION), v => { if (live) { const m = keptModel(v); if (m) setKept(m); } });
+    if (r?.value) { const m = keptModel(r.value); if (m) setKept(prev => prev ?? m); }
     const timer = setTimeout(() => setWaitedOut(true), KEPT_SIDEBAR_MAX_WAIT_MS);
-    return () => { read.cancel(); read.onLate = null; clearTimeout(timer); };
+    return () => { live = false; r?.cancel(); clearTimeout(timer); };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
   useEffect(() => { if (filled) noteBuiltSidebar(liveModel); }, [filled, liveModel]);

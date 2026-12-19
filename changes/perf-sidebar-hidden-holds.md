@@ -1,0 +1,1 @@
+- Follow-up's sidebar does no work while the drawer or the sidebar is closed in the web and desktop app.
