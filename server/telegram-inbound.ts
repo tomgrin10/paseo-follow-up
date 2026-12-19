@@ -5,6 +5,7 @@ import { backoffMs, channelInput, type ChannelItem, type ChannelTarget } from ".
 import { UnreadableVoice, type VoiceResult } from "./telegram-voice";
 import type { InboundMessage, InboundPress } from "./telegram";
 import { TelegramError, withRetries, type SendOptions, type TelegramApi } from "./telegram-api";
+import { untag } from "./telegram-html";
 import { botText } from "./telegram-text";
 
 /**
@@ -47,8 +48,12 @@ export type InboundOptions = {
   bot?: () => Promise<string | null>;
   /** Writes inbound.json (tests fail it); atomic by default. */
   write?: (path: string, text: string) => Promise<void>;
-  /** The hook every outgoing text passes through (docs/channels.md#outbound): the worker's redaction setting. Null drops it. */
-  filter?: (text: string) => string | null | Promise<string | null>;
+  /**
+   * The hook every outgoing text passes through (docs/channels.md#outbound): the worker's redaction setting. Null
+   * drops it. `mode` says how Telegram reads it (HTML, or plain words such as a button's label), so the rules match
+   * what the developer reads (invariant 1063).
+   */
+  filter?: (text: string, mode: "html" | "plain") => string | null | Promise<string | null>;
   /** Whether messages get reactions (the setting); on when not given. */
   reactions?: () => Promise<boolean>;
   quietMs?: number;
@@ -81,7 +86,6 @@ const SEEN_KEPT = 1000;
 const DELIVERED_KEPT = 200;
 const THREADS_KEPT = 500;
 const SENT_KEPT = 500;
-const untag = (html: string) => html.replace(/<[^>]*>/g, "").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, "\"").replace(/&amp;/g, "&");
 const VOICE_TRIES = 4;
 const ECHO_MAX = 3_500;
 const ACK = { received: "👀", transcribing: "✍", delivered: "👍" } as const;
@@ -194,7 +198,7 @@ export class TelegramInbound {
       const s = await this.current();
       const done = s.sent.find(x => x.key === key);
       if (done) return { sent: true, messageId: done.messageId, duplicate: true as const };
-      const kept = this.o.filter ? await this.o.filter(text) : text;
+      const kept = this.o.filter ? await this.o.filter(text, "html") : text;
       if (kept === null) return { sent: false, messageId: null, filtered: true as const };
       const once = (body: string, html: boolean) => this.o.withApi(api => api.sendMessage(chatId, body, { ...(html ? { parse_mode: "HTML" as const } : {}), link_preview_options: { is_disabled: true } }));
       let plain = false;
@@ -242,7 +246,7 @@ export class TelegramInbound {
       if (arg) { await this.route(chatId, null, arg); return; }
       const choices = (await this.o.targets()).slice(0, 8);
       // A button's label is outgoing text too: it passes the filter hook (redaction), and one it drops isn't offered.
-      const labels = await Promise.all(choices.map(async c => this.o.filter ? await this.o.filter(c.label) : c.label));
+      const labels = await Promise.all(choices.map(async c => this.o.filter ? await this.o.filter(c.label, "plain") : c.label));
       const keyboard = [[{ text: "Assistant", callback_data: "to:assistant" }], ...choices.flatMap((c, i) => labels[i] === null ? [] : [[{ text: labels[i]!.slice(0, 60), callback_data: `to:${c.agentId}` }]])];
       await this.send(chatId, "Where should your messages go?", { reply_markup: { inline_keyboard: keyboard } });
       return;
@@ -422,7 +426,7 @@ export class TelegramInbound {
 
   /** Send through the filter hook; the sent message's id, or null (dropped, not connected or failed). */
   private async send(chatId: number, text: string, options: SendOptions = {}): Promise<number | null> {
-    const kept = this.o.filter ? await this.o.filter(text) : text;
+    const kept = this.o.filter ? await this.o.filter(text, "html") : text;
     if (kept === null) return null;
     try {
       const sent = await this.o.withApi(api => api.sendMessage(chatId, kept, { parse_mode: "HTML", link_preview_options: { is_disabled: true }, ...options }));

@@ -180,8 +180,16 @@ The developer chose (Q315, 2026-12-16): the Assistant's words go to Telegram eve
   backreference (`riskyPattern` in `shared/channel.ts`). No static check catches everything, so each rule also runs
   in its own `vm` context with a 50 ms limit (`redactWithin` in `server/telegram.ts`). A rule that runs out of time,
   or throws, drops that message (fail closed) and logs which way it failed, never the words.
-- **The token is cut out always**, whether redaction is on or not (`TelegramChannel.outgoing`). The worker reads no
-  other secret.
+- **The rules match what the developer reads** (`redaction-reads-what-the-developer-reads`,
+  `server/telegram-html.ts`). Every outgoing text passes the one hook with how Telegram reads it: `html` (the bot's
+  messages and agents' sends, `parse_mode: "HTML"`) or `plain` (pairing replies, button labels). In HTML the
+  entities are decoded (`&lt; &gt; &amp; &quot;` and numeric ones) and the tags set aside, so `ACME-&#52;2`,
+  `R&amp;D` and `<b>ACME</b>-42` match as `ACME-42` and `R&D`. A hit is put back escaped where it began, every tag
+  stays (the markup stays balanced), and text no rule touched keeps its bytes. A link's address is matched too.
+  A replacement's `$1`, `$&` and `$<name>` mean what they mean in `String.prototype.replace`. When Telegram refuses
+  the HTML, the plain words sent instead come from the redacted text.
+- **The token is cut out always**, whether redaction is on or not (`TelegramChannel.outgoing`), however it is
+  written (raw, or with entities), and the cut reads `<token>` in either mode. The worker reads no other secret.
 - **Agent parity.** `telegram_status` shows the setting. `telegram_act` action `redaction` (planned, audited) turns
   it on or off and replaces the rules; it's the only control (there's no Settings screen for Telegram yet). Changes go
   one at a time (`changeSettings`), so two at once both land.

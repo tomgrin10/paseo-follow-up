@@ -1733,7 +1733,7 @@ export default function contribute(server: PluginServerContext) {
       bot: () => telegram.botId(),
       withApi: fn => telegram.withApi(api => fn(api)),
       // Every outgoing text: the token always cut out, the redaction rules while that setting is on (off by default).
-      filter: text => telegram.outgoing(text),
+      filter: (text, mode) => telegram.outgoing(text, mode),
       reactions: () => telegram.reactions(),
       transcribe: async fileId => {
         const done = await telegram.withApi(async api => voice.transcribeVoice(api.download((await api.getFile(fileId)).file_path ?? ""), { pool: voicePool, engine: voice.engineTranscriber(engineLink) }));

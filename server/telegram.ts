@@ -8,6 +8,7 @@ import { redact, telegramApi, TELEGRAM_API, withRetries, type TelegramApi, type 
 import { REDACTION_OFF, redactionSchema, type Redaction, type TransportStatus } from "../shared/channel";
 import { cacheAge } from "../shared/cache-age";
 import { botText } from "./telegram-text";
+import { applyHtml, applyPlain, substitute, type Find } from "./telegram-html";
 import { englishText } from "../shared/i18n";
 
 /**
@@ -32,10 +33,36 @@ export const SETTINGS_FILE = "settings.json";
 /** How long one redaction rule may run on one message before the message is dropped (a ReDoS can't stall the worker). */
 export const RULE_TIMEOUT_MS = 50;
 
-/** The rules, each in a fresh context with a time limit (V8 interrupts a backtracking regex at the timeout). */
-export function redactWithin(text: string, r: Redaction, timeoutMs = RULE_TIMEOUT_MS): string {
+/** How a text goes to Telegram: as HTML (parse_mode, the bot's own messages and agents' sends) or as plain words (pairing replies, button labels). */
+export type SendMode = "html" | "plain";
+
+/**
+ * One rule's hits in shown text, found in a fresh context with a time limit (V8 interrupts a backtracking regex at the
+ * timeout). The replacement's `$` patterns are read as String.prototype.replace reads them.
+ */
+function ruleHits(rule: { pattern: string; ignoreCase?: boolean; replace: string }, timeoutMs: number): Find {
+  return shown => {
+    const found = runInNewContext(HITS, { t: shown, p: rule.pattern, f: rule.ignoreCase ? "gi" : "g" }, { timeout: timeoutMs }) as [string, (string | undefined)[], number, Record<string, string> | undefined][];
+    return Array.from(found, ([match, captures, at, named]) => ({ start: at, end: at + match.length, replacement: substitute(rule.replace, match, shown, at, captures, named) }));
+  };
+}
+const HITS = "var r = []; t.replace(new RegExp(p, f), function () { var a = Array.prototype.slice.call(arguments); var named = typeof a[a.length - 1] === 'object' ? a.pop() : undefined; a.pop(); var at = a.pop(); r.push([a[0], a.slice(1), at, named]); return ''; }); r";
+
+/**
+ * redaction-reads-what-the-developer-reads (invariant 1063): the rules match the text Telegram shows, never the
+ * markup that carries it. In HTML the entities are decoded and the tags set aside, the hits are put back escaped and
+ * every tag kept; plain words are matched as they are.
+ */
+export function redactWithin(text: string, r: Redaction, timeoutMs = RULE_TIMEOUT_MS, mode: SendMode = "html"): string {
   if (!r.enable_redaction) return text;
-  return r.rules.reduce((t, rule) => runInNewContext("t.replace(new RegExp(p, f), w)", { t, p: rule.pattern, f: rule.ignoreCase ? "gi" : "g", w: rule.replace }, { timeout: timeoutMs }) as string, text);
+  return r.rules.reduce((t, rule) => (mode === "html" ? applyHtml : applyPlain)(t, ruleHits(rule, timeoutMs)), text);
+}
+
+/** The token cut out of a text however it is written: raw (a link's address, any markup), then as shown. */
+export function cutToken(text: string, token: string, mode: SendMode): string {
+  const raw = redact(text, token);
+  const find: Find = shown => { const hits = []; for (let at = shown.indexOf(token); at !== -1; at = shown.indexOf(token, at + token.length)) hits.push({ start: at, end: at + token.length, replacement: "<token>" }); return hits; };
+  return mode === "html" ? applyHtml(raw.split("<token>").join("&lt;token&gt;"), find) : raw;
 }
 const PAIRING_FILE = "pairing.json";
 const OFFSET_FILE = "offset.json";
@@ -211,10 +238,12 @@ export class TelegramChannel {
    * Every text the line sends, last (the inbound path's `filter`): the bot token is always cut out, and the rules
    * apply while redaction is on. What the Assistant says otherwise goes as written (Q315: everywhere, no exclusions).
    */
-  async outgoing(text: string): Promise<string | null> {
+  async outgoing(text: string, mode: SendMode): Promise<string | null> {
     const token = await this.token();
-    const plain = token ? redact(text, token) : text;
-    try { return redactWithin(plain, await this.redaction()); } catch (error) {
+    try {
+      const cut = token ? cutToken(text, token, mode) : text;
+      return redactWithin(cut, await this.redaction(), RULE_TIMEOUT_MS, mode);
+    } catch (error) {
       // Fail closed: a rule that ran too long (or threw) means the words weren't checked, so they aren't sent.
       this.o.log?.(`telegram: a redaction rule failed (${String((error as Error)?.message ?? error).slice(0, 120)}); that message wasn't sent`);
       return null;
@@ -388,7 +417,7 @@ export class TelegramChannel {
   private answer(chatId: number, text: string): void {
     void (async () => {
       const bot = await this.token();
-      const kept = bot ? await this.outgoing(text) : null;
+      const kept = bot ? await this.outgoing(text, "plain") : null; // sent without parse_mode
       if (!bot || kept === null) return;
       await withRetries(() => this.withApi((api, token) => token === bot ? api.sendMessage(chatId, kept) : Promise.resolve(null)));
     })().catch(error => this.o.log?.(`telegram: pairing reply failed: ${String((error as Error)?.message ?? error)}`));

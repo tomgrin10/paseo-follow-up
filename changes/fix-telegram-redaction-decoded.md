@@ -1,0 +1,1 @@
+- Telegram redaction rules now match the text you read, so an id written with HTML entities or split by bold or italic markup is still redacted.

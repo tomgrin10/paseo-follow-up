@@ -167,18 +167,42 @@ test("telegram redaction: off by default, the token always cut out, rules apply 
   assert.deepEqual(before.redaction, { enable_redaction: false, rules: [] }, "off, no rules, no exclusions by default");
   assert.match(before.privacy, /cloud chats, not end-to-end encrypted/);
   // Off: the words go as written, but the token never does.
-  assert.equal(await channel.outgoing(`ticket ACME-42 is done; token ${fake.token}`), "ticket ACME-42 is done; token <token>");
+  assert.equal(await channel.outgoing(`ticket ACME-42 is done; token ${fake.token}`, "plain"), "ticket ACME-42 is done; token <token>");
   await assert.rejects(channel.setRedaction({ rules: [{ pattern: "(", replace: "x" }] }), "a broken pattern is refused, nothing kept");
   await channel.setRedaction({ enable_redaction: true, rules: [{ pattern: "ACME-\\d+", replace: "[issue]" }, { pattern: "dana@example\\.com", ignoreCase: true }] });
-  assert.equal(await channel.outgoing("ACME-42 for DANA@example.com"), "[issue] for [redacted]");
+  assert.equal(await channel.outgoing("ACME-42 for DANA@example.com", "html"), "[issue] for [redacted]");
   // Kept server side: a new channel on the same folder reads it back, and disconnect keeps it.
   const again = new TelegramChannel({ directory: join(root, "telegram"), secretsDirectory: secrets, base: fake.base });
   assert.equal((await again.redaction()).rules.length, 2);
   await channel.disconnect();
   assert.equal((await channel.status()).redaction.enable_redaction, true);
   await channel.setRedaction({ enable_redaction: false });
-  assert.equal(await channel.outgoing("ACME-42"), "ACME-42", "off again: rules kept, not applied");
+  assert.equal(await channel.outgoing("ACME-42", "html"), "ACME-42", "off again: rules kept, not applied");
   assert.equal((await channel.redaction()).rules.length, 2);
+});
+
+test("telegram redaction (1063, #1032): rules match the text the developer reads, not the HTML that carries it", async t => {
+  const fake = await fakeTelegram(); t.after(() => fake.close());
+  const { secretFile, channel } = await setup(t, fake);
+  await channel.connect(secretFile);
+  await channel.setRedaction({ enable_redaction: true, rules: [{ pattern: "ACME-\\d+", replace: "[issue]" }, { pattern: "R&D", replace: "[team]" }, { pattern: "BETA-(\\d+)", replace: "[beta $1]" }] });
+  // An entity renders as its character: the rule sees ACME-42, R&D.
+  assert.equal(await channel.outgoing("ticket ACME-&#52;2 ships", "html"), "ticket [issue] ships");
+  assert.equal(await channel.outgoing("ticket ACME-&#x34;2 ships", "html"), "ticket [issue] ships");
+  assert.equal(await channel.outgoing("R&amp;D signed off", "html"), "[team] signed off");
+  // Markup inside a match doesn't split it; the tags stay balanced, the replacement goes where the match began.
+  assert.equal(await channel.outgoing("<b>ACME</b>-42 is next", "html"), "<b>[issue]</b> is next");
+  assert.equal(await channel.outgoing("<i>BETA-</i><b>7</b> done", "html"), "<i>[beta 7]</i><b></b> done");
+  // What the bot puts back is escaped, so it reads as written; escaped text around it stays escaped.
+  assert.equal(await channel.outgoing("&lt;ACME-7&gt; R&amp;D", "html"), "&lt;[issue]&gt; [team]");
+  // A link's address is sent too.
+  assert.equal(await channel.outgoing('<a href="https://example.com/t/ACME-42">the ticket</a>', "html"), '<a href="https://example.com/t/[issue]">the ticket</a>');
+  // Plain sends (pairing replies, button labels) read as written: an entity there is just text.
+  assert.equal(await channel.outgoing("R&D and ACME-&#52;2", "plain"), "[team] and ACME-&#52;2");
+  // The token is cut out however it is written, and the cut reads "<token>" in both modes.
+  const encoded = fake.token.replace(":", "&#58;");
+  assert.equal(await channel.outgoing(`key ${encoded}`, "html"), "key &lt;token&gt;");
+  assert.equal(await channel.outgoing(`key ${fake.token}`, "plain"), "key <token>");
 });
 
 test("telegram redaction: a ReDoS pattern is refused when set, and a slow rule at send time drops the message, never stalls", async t => {
@@ -199,7 +223,7 @@ test("telegram redaction: a ReDoS pattern is refused when set, and a slow rule a
   assert.throws(() => redactWithin("a".repeat(30) + "b", evil, 50), /timed out/i);
   assert.ok(Date.now() - started < 2_000, "stopped at the limit");
   (channel as unknown as { settingsKept: unknown }).settingsKept = { redaction: evil, reactions: true };
-  assert.equal(await channel.outgoing("a".repeat(30) + "b"), null, "fail closed: not sent unchecked");
+  assert.equal(await channel.outgoing("a".repeat(30) + "b", "html"), null, "fail closed: not sent unchecked");
   assert.ok(logs.some(l => l.includes("redaction rule failed")) && !logs.some(l => l.includes("a".repeat(30))), "logged without the words");
 });
 
