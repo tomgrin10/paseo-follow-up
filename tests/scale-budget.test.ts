@@ -442,7 +442,8 @@ test("ci.yml checks main's idle drift after every push to main", async () => {
   assert.match(job, /if: github\.event_name == 'push' && github\.ref == 'refs\/heads\/main'/);
   assert.match(job, /needs: tests/);
   assert.match(job, /actions: read/);
-  assert.match(job, /- run: node scripts\/scale-readings\.mjs --drift$/m);
+  // drift-is-judged-by-its-probe: a step only warns here; scale-drift-probe and the judge decide (scale-drift-window.test.ts).
+  assert.match(job, /^ {8}run: node scripts\/scale-readings\.mjs --drift --suspect$/m);
 });
 
 test("scale budget: the realistic peak budget is computed from its named terms, which match CI's readings", async () => {
