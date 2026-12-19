@@ -6,7 +6,7 @@ import { z } from "zod";
 import type { ListPr as Pr, ListWorkspace as Workspace } from "./list";
 import { agentMergesKey } from "./pr-workflow";
 import { reviewersAsk } from "./reviewers";
-import { ANSWER_PREFIX, OTHER_LABEL, answerLabel, answerTitle, isOther, type Question } from "./questions";
+import { ANSWER_PREFIX, CONTINUE_LINES, NOT_AN_OPTION, OTHER_LABEL, answerLabel, answerTitle, isOther, type Question } from "./questions";
 import { numberOfKey, prRef, refsIn } from "./forge";
 import { lazySchema } from "./lazy-schema";
 import { checkedCommand, commandFromContext } from "./terminal-command";
@@ -391,6 +391,7 @@ export const RESOLVED = {
   withdrawn: "The agent withdrew this question",
   dismissed: "You dismissed this question",
   factEnded: "No longer needed · the PR moved on",
+  reviewersRequested: "Reviewers requested",
 } as const;
 const OWN_OUTCOMES: readonly string[] = Object.values(RESOLVED);
 
@@ -478,7 +479,7 @@ export type BriefEvent =
   /** Every question the brief points at is settled, by any path (briefQuestionsEvent): an answer, or null if withdrawn. */
   | { type: "questions"; answers: Record<string, { choice: string; words: string | null } | null>; /** Every unanswered one was dismissed by the developer. */ dismissed?: boolean }
   /** The PR facts a Follow-up card reported no longer hold (shared/inbox.ts FACT_REASONS): its card of these kinds closes. */
-  | { type: "fact_ended"; kinds: BriefKind[] }
+  | { type: "fact_ended"; kinds: BriefKind[]; /** PRs a review request went out for: an Add reviewers card on one ends "Reviewers requested". */ requested?: string[] }
   /** Every PR the agent's open Review or Action links has ended (askExpired): that ask closes. */
   | { type: "ask_ended"; briefId: string };
 
@@ -571,7 +572,11 @@ export function briefStep(prev: Brief | null, event: BriefEvent, now: string): {
     case "fact_ended":
       // Only Follow-up's own PR card: an agent's ask, or a card with questions, waits for the developer.
       if (prev?.state !== "open" || prev.source !== "followup" || prev.questionIds.length || !event.kinds.includes(prev.kind)) return keep;
-      { const b = collapse(prev, "superseded", RESOLVED.factEnded); return { brief: b, appends: [b] }; }
+      {
+        // The card's own Add reviewers (or any request on its PR) is why the fact ended: say so, not "moved on".
+        const asked = prev.kind === "reviewers" && prev.moves.some(m => m.kind === "add_reviewers" && !!m.prKey && !!event.requested?.includes(m.prKey));
+        const b = collapse(prev, "superseded", asked ? RESOLVED.reviewersRequested : RESOLVED.factEnded); return { brief: b, appends: [b] };
+      }
     case "ask_ended": {
       if (prev?.state !== "open" || prev.id !== event.briefId || prev.questionIds.length) return keep;
       const b = collapse(prev, "superseded", RESOLVED.factEnded);
@@ -733,9 +738,9 @@ export function briefReply(ask: string, words: string): string {
 /** The developer's option click, in the existing answer format so Follow-up's answer card renders it. */
 export function briefAnswer(id: string, question: string, letter: string, label: string, words?: string): string {
   const title = answerTitle(question).slice(0, 80);
-  if (isOther(letter)) return `${ANSWER_PREFIX} ${id} (${title}): ${OTHER_LABEL} — "${(words ?? "").trim()}"\nNone of your options: the developer's own answer is in the quotes.`;
+  if (isOther(letter)) return `${ANSWER_PREFIX} ${id} (${title}): ${OTHER_LABEL} — "${(words ?? "").trim()}"\n${NOT_AN_OPTION}`;
   const note = words?.trim() ? `\nThe developer added: ${words.trim()}` : "";
-  return `${ANSWER_PREFIX} ${id} (${title}): ${letter} — ${label}${note}\nContinue with this choice.`;
+  return `${ANSWER_PREFIX} ${id} (${title}): ${letter} — ${label}${note}\n${CONTINUE_LINES[4]}`;
 }
 /**
  * Several decisions answered together (1.4.0): one message, a summary line the developer reads at a glance, then one

@@ -54,3 +54,18 @@ test("a single answer whose free text looks like a summary line is still a singl
   assert.equal(parseAnswersMessage(text), null);
   assert.equal(parseAnswerMessage(text)?.choice, "1. Measure first");
 });
+
+// A line of the developer's own words that starts like a trailer ("Continue …", "You were building …", "None of your
+// options …") is still their words: only the exact lines Follow-up adds end the answer or the note.
+const lookalikes = ["Continue with the old parser for now", "You were building the wrong thing", "None of your options fit"];
+for (const line of lookalikes) for (const tail of tails) test(`answer round trip: a note line that starts like a trailer, "${line.split(" ")[0]}" (${tail.name})`, () => {
+  const note = `ship it\n${line}`;
+  assert.deepEqual(parseAnswerMessage(tail.add(answerMessage(question({ mode: "keep-building" }), "B", note))), { id: "Q7", title: "Ship the export fix now?", choice: "B", label: "Wait for CI", words: note });
+  assert.deepEqual(parseAnswerMessage(tail.add(answerMessage(question({ options: [], taskId: "t1" }), note))), { id: "Q7", title: "Ship the export fix now?", choice: note, label: null, words: null });
+  assert.deepEqual(parseAnswerMessage(tail.add(answerMessage(question(), "other", note))), { id: "Q7", title: "Ship the export fix now?", choice: OTHER_LABEL, label: null, words: note });
+});
+for (const line of lookalikes) test(`brief answer round trip: a note line that starts like a trailer, "${line.split(" ")[0]}"`, () => {
+  const note = `ship it\n${line}`;
+  assert.equal(parseAnswerMessage(briefAnswer("D1", "Which encoding?", "B", "UTF-8", note))?.words, note);
+  assert.equal(parseAnswerMessage(briefAnswer("D1", "Which encoding?", "other", "", note))?.words, note);
+});
