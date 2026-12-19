@@ -63,8 +63,9 @@ export type SavedRole = z.infer<typeof savedRoleSchema>;
 /** `enable_outside_runs`: Show Progress runs (docs/outside-runs.md); absent means on. */
 /** `enable_coordination_tips`: Coordination tips (docs/coordination.md); absent means on. */
 /** `enable_task_links`: Hand-offs link their task (shared/task-links.ts); absent means on. */
+/** `enable_task_movers`: What moves a task (shared/task-movers.ts); absent means on. */
 /** `agent_messages_per_hour`: the load threshold (docs/coordination.md section 3); absent means LOAD.agentMessagesPerHour. */
-export type AgentSettingsFile = { version: 1; roles: Partial<Record<AgentRole, SavedRole>>; enable_wait?: boolean; enable_outside_runs?: boolean; enable_coordination_tips?: boolean; enable_task_links?: boolean; agent_messages_per_hour?: number };
+export type AgentSettingsFile = { version: 1; roles: Partial<Record<AgentRole, SavedRole>>; enable_wait?: boolean; enable_outside_runs?: boolean; enable_coordination_tips?: boolean; enable_task_links?: boolean; enable_task_movers?: boolean; agent_messages_per_hour?: number };
 /** The load threshold's bounds: whole turns an hour. */
 export const agentMessagesPerHourSchema = lazySchema(() => z.number().int().min(1).max(200));
 export const EMPTY_AGENT_SETTINGS: AgentSettingsFile = { version: 1, roles: {} };
@@ -140,8 +141,9 @@ export function parseAgentSettings(raw: unknown): { file: AgentSettingsFile; inv
   const outside = raw && typeof raw === "object" ? (raw as { enable_outside_runs?: unknown }).enable_outside_runs : undefined;
   const tips = raw && typeof raw === "object" ? (raw as { enable_coordination_tips?: unknown }).enable_coordination_tips : undefined;
   const links = raw && typeof raw === "object" ? (raw as { enable_task_links?: unknown }).enable_task_links : undefined;
+  const movers = raw && typeof raw === "object" ? (raw as { enable_task_movers?: unknown }).enable_task_movers : undefined;
   const perHour = agentMessagesPerHourSchema.safeParse(raw && typeof raw === "object" ? (raw as { agent_messages_per_hour?: unknown }).agent_messages_per_hour : undefined);
-  return { file: { version: 1, roles, ...(typeof wait === "boolean" ? { enable_wait: wait } : {}), ...(typeof outside === "boolean" ? { enable_outside_runs: outside } : {}), ...(typeof tips === "boolean" ? { enable_coordination_tips: tips } : {}), ...(typeof links === "boolean" ? { enable_task_links: links } : {}), ...(perHour.success ? { agent_messages_per_hour: perHour.data } : {}) }, invalid };
+  return { file: { version: 1, roles, ...(typeof wait === "boolean" ? { enable_wait: wait } : {}), ...(typeof outside === "boolean" ? { enable_outside_runs: outside } : {}), ...(typeof tips === "boolean" ? { enable_coordination_tips: tips } : {}), ...(typeof links === "boolean" ? { enable_task_links: links } : {}), ...(typeof movers === "boolean" ? { enable_task_movers: movers } : {}), ...(perHour.success ? { agent_messages_per_hour: perHour.data } : {}) }, invalid };
 }
 
 /** The role as used. A provider that changed without a model drops the old model, thinking and mode. */

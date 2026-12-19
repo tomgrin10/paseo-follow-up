@@ -6,7 +6,7 @@ import { z } from "zod";
 import type { ListPr as Pr, ListWorkspace as Workspace } from "./list";
 import { agentMergesKey } from "./pr-workflow";
 import { reviewersAsk } from "./reviewers";
-import { ANSWER_PREFIX, OTHER_LABEL, answerLabel, answerTitle, isOther, type Question } from "./questions";
+import { ANSWER_PREFIX, CONTINUE_LINES, NOT_AN_OPTION, OTHER_LABEL, answerLabel, answerTitle, isOther, type Question } from "./questions";
 import { numberOfKey, prRef, refsIn } from "./forge";
 import { lazySchema } from "./lazy-schema";
 import { checkedCommand, commandFromContext } from "./terminal-command";
@@ -391,6 +391,7 @@ export const RESOLVED = {
   withdrawn: "The agent withdrew this question",
   dismissed: "You dismissed this question",
   factEnded: "No longer needed · the PR moved on",
+  reviewersRequested: "Reviewers requested",
 } as const;
 const OWN_OUTCOMES: readonly string[] = Object.values(RESOLVED);
 
@@ -478,7 +479,7 @@ export type BriefEvent =
   /** Every question the brief points at is settled, by any path (briefQuestionsEvent): an answer, or null if withdrawn. */
   | { type: "questions"; answers: Record<string, { choice: string; words: string | null } | null>; /** Every unanswered one was dismissed by the developer. */ dismissed?: boolean }
   /** The PR facts a Follow-up card reported no longer hold (shared/inbox.ts FACT_REASONS): its card of these kinds closes. */
-  | { type: "fact_ended"; kinds: BriefKind[] }
+  | { type: "fact_ended"; kinds: BriefKind[]; /** PRs a review request went out for: an Add reviewers card on one ends "Reviewers requested". */ requested?: string[] }
   /** Every PR the agent's open Review or Action links has ended (askExpired): that ask closes. */
   | { type: "ask_ended"; briefId: string };
 
@@ -571,7 +572,11 @@ export function briefStep(prev: Brief | null, event: BriefEvent, now: string): {
     case "fact_ended":
       // Only Follow-up's own PR card: an agent's ask, or a card with questions, waits for the developer.
       if (prev?.state !== "open" || prev.source !== "followup" || prev.questionIds.length || !event.kinds.includes(prev.kind)) return keep;
-      { const b = collapse(prev, "superseded", RESOLVED.factEnded); return { brief: b, appends: [b] }; }
+      {
+        // The card's own Add reviewers (or any request on its PR) is why the fact ended: say so, not "moved on".
+        const asked = prev.kind === "reviewers" && prev.moves.some(m => m.kind === "add_reviewers" && !!m.prKey && !!event.requested?.includes(m.prKey));
+        const b = collapse(prev, "superseded", asked ? RESOLVED.reviewersRequested : RESOLVED.factEnded); return { brief: b, appends: [b] };
+      }
     case "ask_ended": {
       if (prev?.state !== "open" || prev.id !== event.briefId || prev.questionIds.length) return keep;
       const b = collapse(prev, "superseded", RESOLVED.factEnded);
@@ -677,9 +682,13 @@ export function shownBrief(row: Brief, live: { brief: Brief | null } | undefined
   settled: readonly { id: string; answer: unknown; closed: unknown }[] = []): { brief: Brief; actionable: boolean } {
   const mine = wholeBrief(live?.brief?.id === row.id ? live.brief! : row);
   const byId = new Map(questions.map(q => [q.id, q]));
+  // Invariant 292 with 392: a pick sent from the message box settles the question, but the developer's message seals the
+  // card's row and the turn ends with a newer card, so this row is still stored open. How it ended comes from the
+  // question: its pick (a link-form one carries the choice and words, never its options; the card has its own) and when.
+  const linkForm = (id: string) => settled.find(q => q.id === id)?.answer as { choice?: string; words?: string; at?: string } | null | undefined;
   const decisions = mine.decisions.map(d => {
     const q = byId.get(d.id);
-    if (!q) return d;
+    if (!q) { const a = linkForm(d.id); return a?.choice && !d.chosen ? { ...d, chosen: a.choice, words: d.words ?? a.words ?? null } : d; }
     const options = q.options?.length ? q.options.map(o => ({ letter: o.letter, label: o.label, consequence: o.consequence ?? null })) : d.options;
     const chosen = d.chosen ?? q.answer?.choice ?? null;
     return { ...d, question: q.question, options, chosen, words: d.words ?? (chosen ? q.answer?.words ?? null : null) };
@@ -695,7 +704,9 @@ export function shownBrief(row: Brief, live: { brief: Brief | null } | undefined
     const linked = brief.questionIds.filter(id => !!ended(id));
     const allAnswered = linked.length > 0 && linked.length === brief.questionIds.length && linked.every(id => !!ended(id)!.answer);
     const elsewhere = !!live && live.brief?.id !== row.id;
-    if (allAnswered) brief = { ...brief, state: "answered", outcome: answeredOutcome(decisions), outcomeAt: brief.outcomeAt ?? null };
+    // Answered when the last of them was, so the corner reads "Answered <time>" as on a card that settled live.
+    const answeredAt = () => linked.map(id => (byId.get(id)?.answer as { at?: string } | null | undefined)?.at ?? linkForm(id)?.at ?? "").sort().at(-1) || null;
+    if (allAnswered) brief = { ...brief, state: "answered", outcome: answeredOutcome(decisions), outcomeAt: brief.outcomeAt ?? answeredAt() };
     else if (elsewhere) brief = { ...brief, state: "superseded", outcome: live!.brief ? RESOLVED.replaced : RESOLVED.movedOn, outcomeAt: brief.outcomeAt ?? null };
   }
   return { brief, actionable: !!live && live.brief?.id === row.id && live.brief.state === "open" && brief.state === "open" };
@@ -733,9 +744,9 @@ export function briefReply(ask: string, words: string): string {
 /** The developer's option click, in the existing answer format so Follow-up's answer card renders it. */
 export function briefAnswer(id: string, question: string, letter: string, label: string, words?: string): string {
   const title = answerTitle(question).slice(0, 80);
-  if (isOther(letter)) return `${ANSWER_PREFIX} ${id} (${title}): ${OTHER_LABEL} — "${(words ?? "").trim()}"\nNone of your options: the developer's own answer is in the quotes.`;
+  if (isOther(letter)) return `${ANSWER_PREFIX} ${id} (${title}): ${OTHER_LABEL} — "${(words ?? "").trim()}"\n${NOT_AN_OPTION}`;
   const note = words?.trim() ? `\nThe developer added: ${words.trim()}` : "";
-  return `${ANSWER_PREFIX} ${id} (${title}): ${letter} — ${label}${note}\nContinue with this choice.`;
+  return `${ANSWER_PREFIX} ${id} (${title}): ${letter} — ${label}${note}\n${CONTINUE_LINES[4]}`;
 }
 /**
  * Several decisions answered together (1.4.0): one message, a summary line the developer reads at a glance, then one

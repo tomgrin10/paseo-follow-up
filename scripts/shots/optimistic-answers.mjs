@@ -1,5 +1,6 @@
 // --only optimistic-answers: moved from scripts/screenshots.mjs (one file per scene, AGENTS.md "Screenshots and the gallery").
 import { openHomeRow } from "../ui-home.mjs";
+import { answerCard, cardOption, waitCard } from "../ui-question-card.mjs";
 
 /** The screenshot script's helpers and run state (scripts/screenshots.mjs `kit`), set before the scene runs. */
 let kit;
@@ -17,14 +18,15 @@ export default {
  * typed), right after Send while the server hasn't replied (the request held on the page's daemon socket: the question
  * is gone and every count dropped), and a send that fails (the request dropped, then the socket closed: the question is
  * back with its pick and words, Not sent and Retry, and the toast). Desktop light and dark, Home on a phone dark, and
- * the chat's brief card before and right after a lettered tap.
+ * the chat's question card before and right after a pick and Send.
  */
 async function optimisticAnswerShots({ shoot }) {
   const { DESKTOP, PHONE, openChat, openHome, pick } = kit;
   const OWN = "Show the key itself, and log it so we add the translation.";
   const TALL = { width: DESKTOP.width, height: 1000 };
   const lone = pick("ny-lone");
-  // A decision card in the chat with no tracked question behind it (pick-notes' fixture): a tap answers the brief itself.
+  // A one-decision card in the chat (pick-notes' fixture): its decision is tracked as a question, so the chat draws the
+  // question block (scripts/ui-question-card.mjs): pick a letter, then Send.
   const card = pick("pn-one");
   const visible = l => l.filter({ visible: true }).first();
   // An answer goes out as follow.answer-question (a question) or follow.brief-action (a chat card's own decision).
@@ -52,14 +54,15 @@ async function optimisticAnswerShots({ shoot }) {
   await shoot("opt-before-home-phone-dark", PHONE, "dark", async page => { await homePhone(page); await own(page); });
   await shoot("opt-after-home-phone-dark", PHONE, "dark", async page => { await homePhone(page); await own(page); await send(page); await gone(page); }, { ws: proxy("hold") });
   await shoot("opt-failed-home-phone-dark", PHONE, "dark", async page => { await homePhone(page); await own(page); await send(page); await failed(page); }, { ws: proxy("fail") });
-  // The chat's brief card: a lettered tap, and the card reads answered while the request is still held.
+  // The chat's question card: a pick and Send, and the card reads answered while the request is still held.
   for (const theme of ["light", "dark"]) {
-    await shoot(`opt-chat-before-${theme}`, DESKTOP, theme, async page => { await openChat(page, card.title, card.prompt); await visible(page.getByRole("button", { name: /^Answer A: / })).waitFor(); });
+    await shoot(`opt-chat-before-${theme}`, DESKTOP, theme, async page => { await openChat(page, card.title, card.prompt); await waitCard(page); });
     await shoot(`opt-chat-after-${theme}`, DESKTOP, theme, async page => {
       await openChat(page, card.title, card.prompt);
-      await visible(page.getByRole("button", { name: /^Answer A: / })).click();
+      await waitCard(page);
+      await answerCard(page, "A");
       await page.waitForTimeout(300);
-      if (await page.getByRole("button", { name: /^Answer A: / }).filter({ visible: true }).count()) throw new Error("optimistic-answers: the chat card still offers A after the tap");
+      if (await cardOption(page, "A").count()) throw new Error("optimistic-answers: the chat card still offers A after Send");
     }, { ws: proxy("hold") });
   }
 }

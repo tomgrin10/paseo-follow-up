@@ -97,7 +97,7 @@ Tests: `tests/main-claim.test.ts`, `tests/main-handover.test.ts`.
    (`tasksFor` in `server/tasks.ts`). It then builds a pending **batch** for the main agent, with one prompt from
    `batchPrompt`, also in `server/tasks.ts`.
 4. Auto-sends a pending batch exactly when `sendDecision(w, now)` (`shared/send-decision.ts`) says `send`. It is
-   the one rule: every surface's batch line shows its `reason` (status invariant
+   the one rule: every surface's batch line shows its `reason` (status invariant 1018,
    `the-send-line-matches-the-send-decision`), and it reads only what the refresh persisted before deciding
    (`mainBusy`, `runtimeReason`, `sendWait`, PR reads, the batch's last refusal). It sends when:
    - Auto-send is on, nothing is held, and the agent isn't dormant or gone.
@@ -113,7 +113,7 @@ Tests: `tests/main-claim.test.ts`, `tests/main-handover.test.ts`.
      `observe`, the same read that sets `runtimeBusy`) is its own turn (`turn`), its own background job while Wait for
      background jobs is on (`jobs`), a permission prompt or question (`permission`), a Session Guard pause (`guard`) or
      a compaction (`compacting`), each said in `MAIN_WAIT`'s words. Another agent in the workspace, a subagent the main
-     agent started, or the main agent's provider subagents never hold a repair (Q96 = A, invariant
+     agent started, or the main agent's provider subagents never hold a repair (Q96 = A, invariant 1018,
      `a-repair-goes-to-a-free-main-agent`). While the main agent is busy, Send now is offered and taken: the repair
      waits in the queue and goes on the tick that sees the main agent free.
    - Setup isn't holding auto-sends (`sendWait` is `setup`).
@@ -482,6 +482,28 @@ waiting one, and a waiting one says what moves it ("Check alert emails in stagin
     tasks handed to it) gets one hook line after the call (`unlinkedHandoff`, `unlinkedBriefLine`). Off: no new link,
     no timeline read, no tools for linked agents and no line; links already made stay listed. The stdio bridge
     serves no linked role.
+  - **What moves a task** (invariant `working-means-something-is-moving`, with `waiting-is-working-only-while-the-wait-is-alive`
+    and `a-queue-claim-is-a-fact`; switch `enable_task_movers`, feature `task-movers`, gate `task-movers:rows`, on by
+    default). A task's stored status is only what an agent last wrote, so a working task's row says what moves it now
+    (`shared/task-movers.ts` `taskBacking`, read by `taskStatus`'s `movingLine` and the panel's live line): the deepest
+    agent at work among its owner (`workingAgentId`), its linked agents and every agent below those by Paseo's
+    `parentAgentId` (an agent linked to another open task moves that one), "Builder working", with "· 2 of 5 PRs merged"
+    once one of several has; else an open `afterPrs` entry whose checks run ("PR #12 · checks running"), that sits in a
+    merge queue, or whose registered agent runs ("PR #12 · with Merge captain": only the agent that registered it); an open
+    question about the task ("Waits on you (Q3)"); a Session Guard pause of one of its agents; a check-back not sent yet;
+    an outside wait (`waitsFor`, an upstream issue or PR link set by update_obligation: "Waits for acme/engine#41", also
+    on a waiting task). Nothing moving: "Stopped 20m ago · Builder idle" (the age from the newest of the task's update
+    and its agents' activity; Paseo rewrites `updatedAt` in bulk, so it can only read younger), naming first an agent
+    whose job ended unheard, then a linked or lower agent, then the owner. The worker's pass (`server/daemon.ts`
+    `observe`) reads these agents from the directory snapshot it already holds (`AgentIndex.byParent`, at most
+    `MOVER_AGENTS_MAX` per workspace, `MOVER_DEPTH` deep) into `Workspace.taskAgents` (parent, activity, `paused`,
+    `jobEnded`); no new subscription. A background job counts only while it is alive (`server/task-movers.ts`
+    `EndedJobs`): an agent idle for `ENDED_JOB_IDLE_MS` with a background count and loaded gets its timeline tail read
+    once per activity stamp (8 items, at most 3 reads at a time, never awaited by the pass); when the newest item is a
+    `task_notification` (the job's end, with no turn answering it, as when Session Guard cancelled that turn) the agent
+    reads idle with `jobEnded` and its row "Stopped 20m ago · Render pass idle, its job ended". `workspace_status`
+    carries `moving`: each working or waiting task's row, its movers and `stoppedSince` (agent parity). Off: the rows
+    name only the recorded agent, as before, and nothing extra is read.
   - **PR routing** (invariant `pr-events-go-to-the-pr-owner`, docs/coordination.md question 1 = A). A workspace's
     **coordinators** (`coordinatorsOf`) are the main agents of other active workspaces (tracked, not archived, not
     dormant, the last read found them neither gone nor `MAIN_UNAVAILABLE`) that own one of its open handed-off tasks,
@@ -555,7 +577,8 @@ waiting one, and a waiting one says what moves it ("Check alert emails in stagin
   completion batch's fingerprint lists every task), an unsettled batch carrying it, an open question naming it.
   Batches and Activity keep their own copy of a task's title.
 - **Lifecycle-only tasks.** `shared/follow-up.ts` drops approve, merge and deploy checklist tasks (`lifecycleOnly`),
-  and decides `deployed` and recovery batches. `server/deployment-anchor.ts` pins the merge commit a deploy was
+  and a write is refused as one only for a title it brings, a new task's or a changed one (`lifecycleWrite`, invariant 1018,
+  `an-update-is-judged-by-what-it-supplies`): an update by id that keeps its title is never refused for it. It also decides `deployed` and recovery batches. `server/deployment-anchor.ts` pins the merge commit a deploy was
   seen for.
 - **Communication receipts** (`shared/communication.ts`): stakeholder replies need the developer's authorization and
   a sent-message receipt.
@@ -640,7 +663,7 @@ waiting one, and a waiting one says what moves it ("Check alert emails in stagin
 
 ### Dismissing a question
 
-A question that no longer matters can be dismissed instead of answered (invariant
+A question that no longer matters can be dismissed instead of answered (invariant 1018,
 `dismissing-a-question-sends-the-agent-nothing`): the small x every Needs-you item has (docs/needs-you.md#dismiss), on every
 open question card (the panel's Needs you, Home's detail pane, the question dialog, the pill, phones and Catch up, where
 ⇧D does it), and the `dismiss_item` / `dismiss_question` agent tools for another agent's question. `follow.dismiss`

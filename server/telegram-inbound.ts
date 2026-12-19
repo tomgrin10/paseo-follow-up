@@ -62,6 +62,8 @@ export type InboundOptions = {
 
 type Item = ChannelItem & {
   updateId: number; messageId: number; state: "ready" | "transcribing" | "unreadable" | "failed"; target: ChannelTarget;
+  /** The bot it came through (update ids are per bot): its batch's key names this bot, never one connected later. */
+  bot?: string | null;
   /** A voice note: its file, failed tries, whether its transcript is in (`text`) and whether it was echoed back. */
   fileId?: string; tries?: number; heard?: boolean; echoed?: boolean; echoTries?: number;
 };
@@ -140,9 +142,10 @@ export class TelegramInbound {
       if (!voice && !text) { await this.save(); return { kind: "unsupported" as const }; }
       const reply = m.message.reply_to_message?.message_id;
       const target = (reply ? s.threads.find(t => t.chatId === m.chatId && t.messageId === reply)?.target : null) ?? chat.to ?? ASSISTANT;
+      const bot = s.bot ?? null;
       chat.items.push(voice
-        ? { updateId: m.updateId, messageId: m.messageId, at: m.at, kind: "voice", text: "", state: "transcribing", fileId: voice.file_id, seconds: voice.duration, target }
-        : { updateId: m.updateId, messageId: m.messageId, at: m.at, kind: "text", text, state: "ready", target });
+        ? { updateId: m.updateId, messageId: m.messageId, at: m.at, kind: "voice", text: "", state: "transcribing", fileId: voice.file_id, seconds: voice.duration, target, bot }
+        : { updateId: m.updateId, messageId: m.messageId, at: m.at, kind: "text", text, state: "ready", target, bot });
       chat.prevAt = chat.lastAt;
       chat.lastAt = this.now();
       await this.save();
@@ -359,12 +362,14 @@ export class TelegramInbound {
         // messages that arrive meanwhile form the next batch (never a new key for words that may have gone already).
         const ready = chat.items.filter(i => i.state === "ready"); // unreadable and failed notes were answered already
         const out: Batch[] = [];
+        // A batch never mixes bots: its key names the bot its update ids belong to (issue #998).
+        const botOf = (item: Item) => item.bot === undefined ? s.bot ?? null : item.bot;
         for (const item of ready) {
           const last = out[out.length - 1];
-          if (last && sameTarget(last.target, item.target)) last.items.push(item);
+          if (last && sameTarget(last.target, item.target) && botOf(last.items[0]) === botOf(item)) last.items.push(item);
           else out.push({ target: item.target, items: [item], key: "", name: chat.name });
         }
-        for (const b of out) b.key = `telegram:${s.bot ?? "bot"}:${chatId}:${b.items[0].updateId}-${b.items[b.items.length - 1].updateId}`;
+        for (const b of out) b.key = `telegram:${botOf(b.items[0]) ?? "bot"}:${chatId}:${b.items[0].updateId}-${b.items[b.items.length - 1].updateId}`;
         chat.batches = [...(chat.batches ?? []), ...out];
         chat.items = [];
         await this.save();

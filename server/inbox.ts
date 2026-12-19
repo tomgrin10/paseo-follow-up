@@ -262,6 +262,8 @@ export interface Directory {
   status?(id: string): string | null;
   /** Recent timeline items, oldest first. */
   tail(id: string, limit: number): Promise<unknown[]>;
+  /** A tail read off a turn: re-checks the agent is loaded with a fresh fetch first (never wakes one). */
+  liveTail?(id: string, limit: number): Promise<unknown[]>;
   /** The ended turn's items, oldest first, read once per turn end and shared with the engine (inbox-directory.ts). */
   turnItems?(id: string, turnId: string | null): Promise<unknown[]>;
   /** A turn start's read: what's new since the agent's last read, normally the prompt (a-turn-s-timeline-is-read-once). */
@@ -295,6 +297,12 @@ export type BriefHost = {
    * keeps the still-open ones for this turn's end check (`hook-state/replied-<agent>.json`).
    */
   replied?(agentId: string, questionIds: string[]): Promise<void>;
+  /**
+   * Issue #928 (invariant 995): the card's open asks (its linked questions, or "card" while a card without stored
+   * questions asks), written when a card opens and emptied when it settles. The worker keeps them in
+   * `hook-state/asks-<agent>.json`, which the UserPromptSubmit hook reads to name the open ask at the turn's start.
+   */
+  asks?(agentId: string, ids: string[]): Promise<void>;
   /**
    * The developer's message that started this agent's turn (invariant 292): a question's pick it carries (Put in chat
    * or Copy, then sent) answers that question now, not at the turn's end.
@@ -345,7 +353,7 @@ export function autoBrief(event: InboxEvent, prev?: Entry): BriefEvent | null {
     const kinds: BriefKind[] = [];
     if (!event.live.includes("reviewers")) kinds.push("reviewers");
     if (!event.live.includes("ci") && !event.live.includes("review")) kinds.push("review");
-    return kinds.length ? { type: "fact_ended", kinds } : null;
+    return kinds.length ? { type: "fact_ended", kinds, ...(event.requested?.length ? { requested: event.requested } : {}) } : null;
   }
   if (event.type === "ask_ended") return { type: "ask_ended", briefId: event.briefId };
   return null;
@@ -449,6 +457,7 @@ export class Inbox {
       await this.o.briefs?.sink(agentId, brief).catch(() => undefined);
       // Invariant 280: a settled card leaves the turn-end note (a no-op unless one is kept for this agent).
       if (brief.state !== "open") await this.o.briefs?.replied?.(agentId, []).catch(() => undefined);
+      await this.o.briefs?.asks?.(agentId, brief.state === "open" && cardHoldsRow(brief) ? brief.questionIds.length ? brief.questionIds : ["card"] : []).catch(() => undefined);
       if (brief.state !== "open" && brief.questionIds.length) await this.o.briefs?.settled?.(agentId, brief).catch(() => undefined);
     }
   }
@@ -994,6 +1003,9 @@ export class Inbox {
     if (pruned.length) await this.store.mutate(s => { for (const id of pruned) if (s.entries[id]) s.entries[id] = pruneNotified(s.entries[id], tracked); });
     // Then withdraw the flags (and Follow-up's PR cards) whose fact ended since: merged, fixed, reviewed, or the agent is on it.
     const live = liveFacts(follow, events);
+    const asked = reviewersAskedOn(follow.workspaces);
+    // Only the open reviewers card's own PR rides on the event, never every request on record.
+    const requestedFor = (agentId: string) => { const b = entries[agentId]?.brief; return b?.state === "open" && b.kind === "reviewers" ? b.moves.flatMap(m => m.kind === "add_reviewers" && m.prKey && asked.has(m.prKey) ? [m.prKey] : []) : []; };
     const entries = (await this.store.snapshot()).entries;
     const stale = [...live].filter((pair): pair is [string, Reason[]] => {
       const [agentId, facts] = pair; const e = entries[agentId];
@@ -1003,7 +1015,7 @@ export class Inbox {
       return !!e.needs?.reasons.some(r => dead(r.reason)) || card && (e.brief!.kind === "reviewers" ? dead("reviewers") : dead("ci") && dead("review"));
     });
     await this.apply([
-      ...stale.map(([agentId, facts]) => ({ agentId, event: { type: "facts_live" as const, live: facts } })),
+      ...stale.map(([agentId, facts]) => { const requested = requestedFor(agentId); return { agentId, event: { type: "facts_live" as const, live: facts, ...(requested.length ? { requested } : {}) } }; }),
       ...this.prAskExpiry(follow, entries),
     ]);
   }
@@ -1486,6 +1498,11 @@ export function repairsGoToAgent(w: Pick<FollowWorkspace, "enable_auto_sends" | 
  * The outside facts (FACT_REASONS) that still hold per agent, from the same events that flag them. An agent with a PR
  * Follow-up couldn't read maps to null: unknown is not off, so nothing of theirs is withdrawn.
  */
+/** PRs with a review request sent or in flight: a reviewers card on one ended because it was answered. */
+export function reviewersAskedOn(workspaces: readonly Pick<FollowWorkspace, "prActions">[]): Set<string> {
+  return new Set(workspaces.flatMap(w => w.prActions.filter(a => a.kind === "request_reviewers" && (a.state === "submitted" || a.state === "sending")).flatMap(a => a.prs)));
+}
+
 export function liveFacts(follow: FollowState, events: { agentId: string; event: InboxEvent }[]): Map<string, Reason[] | null> {
   const out = new Map<string, Reason[] | null>();
   for (const w of follow.workspaces.filter(w => w.enable_tracking && !w.archived)) for (const pr of w.prs) {

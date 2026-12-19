@@ -17,6 +17,7 @@ import type { InboxRow } from "../shared/inbox";
 import { snapshot, pr, workspace, clock } from "./fixtures";
 import type { Snapshot, State } from "../shared/model";
 import { interruptionHold } from "../shared/status";
+import { hookEnv } from "./support/hook-env";
 
 const reviewers = (patch = {}) => ({ author: "author", requested: [] as string[], teams: [] as string[], reviewed: [] as string[], complete: true, ...patch });
 const row = (patch: Partial<InboxRow> & { agentId: string }): InboxRow => ({ workspaceId: "workspace", title: "Agent", workspaceTitle: "Migration rollout", multiRoot: false, status: "idle", delegatedFrom: null, resumesAt: null, lastActivityAt: null, needs: null, snooze: null, signedOffAt: null, ...patch } as InboxRow);
@@ -174,7 +175,7 @@ test("the bridge offers action tools to Paseo-launched root agents only, honestl
   const calls = join(root, "calls.jsonl"), client = join(root, "client.mjs");
   await writeFile(client, `import{appendFileSync}from'node:fs';export class DaemonClient{async connect(){}async close(){}async invokePluginRpc(plugin,method,input){appendFileSync(${JSON.stringify(calls)},JSON.stringify({method,input})+'\\n');return{prs:[],workspaces:[]};}}`);
   const ask = (env: Record<string, string>) => new Promise<any[]>((ok, bad) => {
-    const child = spawn(process.execPath, [resolve("server/mcp.mjs")], { env: { ...process.env, PASEO_HOME: root, PASEO_AGENT_ID: "orchestrator", FOLLOW_UP_CLIENT_ENTRY: client, FOLLOW_UP_RECOVERY: "", FOLLOW_UP_BRIEF: "", FOLLOW_UP_ROOT: "", ...env }, stdio: ["pipe", "pipe", "pipe"] });
+    const child = spawn(process.execPath, [resolve("server/mcp.mjs")], { env: hookEnv({ PASEO_HOME: root, PASEO_AGENT_ID: "orchestrator", FOLLOW_UP_CLIENT_ENTRY: client, FOLLOW_UP_RECOVERY: "", FOLLOW_UP_BRIEF: "", FOLLOW_UP_ROOT: "", ...env }), stdio: ["pipe", "pipe", "pipe"] });
     let out = ""; child.stdout.on("data", c => out += c); child.once("error", bad); child.once("exit", () => ok(out.trim().split("\n").map(l => JSON.parse(l))));
     child.stdin.end([{ jsonrpc: "2.0", id: 1, method: "initialize", params: {} }, { jsonrpc: "2.0", id: 2, method: "tools/list" }, { jsonrpc: "2.0", id: 3, method: "tools/call", params: { name: "list_prs", arguments: { needs_reviewers: true } } }].map(r => JSON.stringify(r)).join("\n") + "\n");
   });

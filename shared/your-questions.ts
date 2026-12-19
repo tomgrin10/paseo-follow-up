@@ -70,7 +70,7 @@ export function questionOutcome(r: Pick<ContextRequest, "state" | "answer" | "do
 export function migrateContext(raw: unknown): { file: ContextFile; migrated: boolean } {
   const file = contextFileSchema.parse(raw);
   if (file.version === CONTEXT_VERSION) return { file, migrated: false };
-  return { file: { version: CONTEXT_VERSION, requests: file.requests.map(r => r.state === "asking" || r.readAt ? r : { ...r, readAt: r.settledAt ?? r.askedAt }) }, migrated: true };
+  return { file: { version: CONTEXT_VERSION, notes: file.notes, requests: file.requests.map(r => r.state === "asking" || r.readAt ? r : { ...r, readAt: r.settledAt ?? r.askedAt }) }, migrated: true };
 }
 
 /**

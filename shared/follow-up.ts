@@ -9,6 +9,15 @@ export function lifecycleOnly(o: Pick<Obligation, "title" | "category"> & { afte
   if (!o.afterPrs.length || /\b(verify|confirm|check|test|run|decide|decision|monitor|resolve|reconcile)\b/i.test(o.title)) return false;
   return /^(merge|approve|publish|land|deploy)\b/i.test(o.title) || new RegExp(`^${REF_SOURCE}.*\\bneeds?\\b.*\\b(approval|merge)\\b`, "i").test(o.title);
 }
+/**
+ * an-update-is-judged-by-what-it-supplies: whether a write is refused as PR lifecycle only (merge, approve, deploy).
+ * It judges a title the write brings: a new task's, or a changed one. A title an update by id keeps (title-kept-by-id,
+ * or passed back unchanged) was judged when it was written, so status, evidence, recheck or afterPrs never trip it.
+ */
+export function lifecycleWrite(stored: Pick<Obligation, "title"> | undefined, write: { title: string; afterPrs: readonly string[] }): boolean {
+  if (stored && stored.title === write.title) return false;
+  return lifecycleOnly(write);
+}
 export const followUpObligations = <W extends Workspace>(w: W): W["obligations"] => w.obligations.filter(o => !lifecycleOnly(o));
 /**
  * Where a merged PR stands against its deploy target.

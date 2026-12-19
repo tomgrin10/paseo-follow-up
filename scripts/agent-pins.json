@@ -1,0 +1,11 @@
+{
+  "why": "The one Paseo + agent CLI set CI and harness-slot both run (invariant agent-pins-one-source). The pair must speak one MCP protocol: Paseo 0.15.x serves through 2025-11-25 and claude 2.1.220 is the newest CLI that never asks for 2026-07-28 (2.1.221 does), so a real agent gets Paseo's tools (test:install's check-agent-tools proves it). 0.15.x also keeps Follow-up's Wait job cases (0.16+ runs background work itself). CI: npm install --global $(node scripts/pins.mjs --npm). Harness: node ~/paseo-harness/tools/install-agent-clis.mjs scripts/agent-pins.json. newestPaseo is the newest Paseo the harness runs for checks that need 0.16+ (HARNESS_PASEO=newest, from ~/paseo-harness/cli/<newestPaseo>); CI never installs it.",
+  "@getpaseo/cli": "0.15.4",
+  "@anthropic-ai/claude-code": "2.1.220",
+  "@openai/codex": "0.162.1",
+  "newestPaseo": "0.21.5",
+  "mcp": {
+    "paseo": [{ "from": "0.15.0", "through": "2025-11-25" }],
+    "@anthropic-ai/claude-code": [{ "from": "0.0.0", "asks": "2025-11-25", "note": "at most" }, { "from": "2.1.221", "asks": "2026-07-28" }]
+  }
+}

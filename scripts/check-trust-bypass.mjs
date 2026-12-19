@@ -28,7 +28,7 @@ await harness();
 
 const exec = promisify(execFile);
 try { await exec("paseo", ["--version"], { timeout: 30_000 }); } catch {
-  const message = "trust bypass check: the paseo CLI isn't on PATH (npm i -g @getpaseo/cli@0.15.2).";
+  const message = "trust bypass check: the paseo CLI isn't on PATH (npm i -g $(node scripts/pins.mjs --npm @getpaseo/cli)).";
   if (process.env.CI) { console.error(`${message} Required in CI.`); process.exit(1); }
   console.warn(`${message} Skipping.`); process.exit(0);
 }

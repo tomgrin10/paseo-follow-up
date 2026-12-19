@@ -4,10 +4,13 @@
 // exactly, though the page has drawn it with "· N need you" since #884. These checks run without a daemon or a browser.
 import test from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { readFileSync, readdirSync } from "node:fs";
 import { NARROWS_SEED, RIDES_ON_SEED, loadScenes, seedConflict } from "../scripts/shots/index.mjs";
 import { drawnHeadline } from "../scripts/shots/brief-design.mjs";
 import { withNeeds } from "../shared/daily-message.ts";
+import { questionRowName } from "../scripts/ui-question-card.mjs";
+import { questionSpoken } from "../shared/question-title.ts";
+import { answerDraft } from "../shared/questions.ts";
 
 test("scene fixtures: every trait that empties the shared seed is in NARROWS_SEED", () => {
   const text = readFileSync("scripts/screenshots.mjs", "utf8");
@@ -47,3 +50,38 @@ test("scene fixtures: brief-design waits for today's headline as the page draws 
   assert.doesNotMatch(`Wed, Mar 4 · ${stored}`, drawnHeadline(stored));
   assert.match(withNeeds("A (b) [c] + d?", 3), drawnHeadline("A (b) [c] + d?"), "regex characters in a headline");
 });
+
+// 2026-12-17 (scene classes 13, 17): seven scenes rotted on question selectors the app had moved past: `/^Q1,/` rows
+// (the number has followed the title since ccb2bd6d8), the chat card's one-tap "Answer A:" and "Add note" (the chat
+// draws the question block since e5e3cc04a), a note placeholder that changed, and a chat-question tool output with an
+// invented requestId the moment card could never match. The drives now go through scripts/ui-question-card.mjs, pinned here.
+test("scene fixtures: a question row is found by its reference, as the row speaks it", () => {
+  const spoken = `${questionSpoken({ id: "Q1", title: "Retry declined cards?" })}. Waiting for you. Open`;
+  assert.match(spoken, questionRowName("Q1"));
+  assert.doesNotMatch(spoken, questionRowName("Q12"));
+  assert.doesNotMatch(`${questionSpoken({ id: "Q12", title: "Retry?" })}. Open`, questionRowName("Q1"));
+});
+
+test("scene fixtures: the question card's note field is labelled as the drives find it", () => {
+  const q = { id: "Q3", options: [{ letter: "A", label: "UTF-8" }, { letter: "B", label: "Latin-1" }] };
+  assert.match(answerDraft(q, { choice: "B", words: "", noteOpen: true }).label, /^Note for the agent, sent with [A-E] on Q\d+, optional$/);
+});
+
+test("scene fixtures: no scene drives a question by a selector the app no longer draws", () => {
+  const files = ["scripts/screenshots.mjs", ...loadScenesFiles()];
+  const stale = [/name: \/\^Q\d+,/, /\/\^Answer A: \//, /requestId: "ctx-[0-9a-f]+"/];
+  for (const f of files) {
+    const text = readFileSync(f, "utf8");
+    for (const re of stale) assert.doesNotMatch(text, re, `${f} drives a question by ${re} (use scripts/ui-question-card.mjs, or {{rpc.requestId}})`);
+  }
+});
+
+test("scene fixtures: a card in a finished turn is reached by opening the turn, never past it", () => {
+  // Paseo 0.17+ folds a finished turn behind its summary row ("Collapse turns"); the chat-card scenes open it first.
+  for (const f of ["scripts/shots/chat-questions.mjs", "scripts/shots/question-number.mjs", "scripts/shots/put-in-chat.mjs"]) assert.match(readFileSync(f, "utf8"), /openTurnsFor\(page, /, `${f} opens the finished turn (scripts/ui-turns.mjs)`);
+  assert.match(readFileSync("scripts/ui-turns.mjs", "utf8"), /data-testid="turn-summary"\] \[role="button"\]/);
+});
+
+function loadScenesFiles(): string[] {
+  return readdirSync("scripts/shots").filter(f => f.endsWith(".mjs") && f !== "index.mjs").map(f => `scripts/shots/${f}`);
+}

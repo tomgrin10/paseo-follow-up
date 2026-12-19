@@ -55,6 +55,17 @@ export function prReference(pr: Pick<Pr, "repo" | "number">, workspaceRepo: stri
   return `${workspaceRepo?.toLowerCase() === pr.repo.toLowerCase() ? refOf(pr.repo, pr.number) : fullRefOf(pr.repo, pr.number)}`;
 }
 
+/**
+ * An in-flight PR action's row on the Pull requests card: which PR (one title, or a stack's references), then the
+ * status. Five review requests in flight are five rows a developer can tell apart (#312 critique).
+ */
+export function inFlightLine(action: { prs: readonly string[]; result: string }, prs: readonly (Pick<Pr, "key" | "repo" | "number"> & { snapshot: { title: string } | null })[], workspaceRepo: string | null | undefined): string {
+  const named = action.prs.map(k => prs.find(p => p.key === k)).filter((p): p is NonNullable<typeof p> => !!p);
+  if (!named.length) return action.result;
+  const which = named.length === 1 ? [prReference(named[0], workspaceRepo), named[0].snapshot?.title].filter(Boolean).join(" ") : named.map(p => prReference(p, workspaceRepo)).join(", ");
+  return `${which} · ${action.result}`;
+}
+
 export const MERGE_QUEUED_STATUSES = ["QUEUED_TO_MERGE", "WAITING_TO_MERGE", "REBASING", "HANDED_OFF_TO_EXTERNAL_MERGE_QUEUE"];
 export const mergeQueued = (pr: Pr): boolean => inQueue(prQueueState(pr)) || (pr.snapshot?.prWorkflow === "github" ? !!pr.snapshot.inMergeQueue : MERGE_QUEUED_STATUSES.includes(pr.snapshot?.graphiteMergeStatus ?? ""));
 

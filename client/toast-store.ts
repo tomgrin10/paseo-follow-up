@@ -134,6 +134,12 @@ export type ActionSpec<T> = {
    */
   reconcile?: (error: unknown) => void;
   /**
+   * a-failed-send-reconciles-with-the-server: the failure is over once this says so (the server's copy has the answer, or
+   * it was answered or withdrawn elsewhere). Checked before the failure toast shows, which it then skips, and on every
+   * change after, which takes a showing toast away: a "not sent" never stays up over an answer that was recorded.
+   */
+  settled?: { subscribe: (listener: () => void) => () => void; done: () => boolean };
+  /**
    * runUndoable only: the surface that started it says what is about to go, with its own Undo (a held chip row, on
    * every surface), so no toast is drawn over the list. The window still runs, and Ctrl+Z still finds it.
    */
@@ -191,15 +197,28 @@ export async function runAction<T>(opts: ActionSpec<T>, key?: string): Promise<b
     const failure = typeof opts.failure === "function" ? opts.failure(error) : opts.failure ?? textNow()("app.toastStore.didnTWork", { action: opts.label });
     const reason = errorText(error);
     if (opts.shownBy && await onScreen(opts.shownBy)) { opts.reopen?.(); return false; }
+    if (opts.settled?.done()) return false;
     if (hasToastHost()) {
       const actions: ToastAction[] = [{ label: textNow()("app.toastStore.retry"), onPress: () => void runAction(opts, key) }];
       if (opts.open) actions.push({ kind: "open", label: textNow()("app.toastStore.open"), onPress: opts.open });
       // With Open, the toast is one line, as narrow as Paseo's own: the reason lives on the surface Open returns to.
-      pushToast("error", opts.open ? failure : `${sentence(failure)} ${sentence(reason)}`, actions);
+      const id = pushToast("error", opts.open ? failure : `${sentence(failure)} ${sentence(reason)}`, actions);
+      if (opts.settled) clearWhenSettled(id, opts.settled);
     } else toast?.error(`${sentence(failure)} ${opts.open ? textNow()("app.toastStore.retryFromNeedsYou") : sentence(reason)}`);
     opts.reopen?.();
     return false;
   } finally { if (key !== undefined) inflight.delete(key); }
+}
+
+/** Takes the failure toast away once its failure is over (ActionSpec.settled); stops watching once the toast is gone. */
+function clearWhenSettled(id: number, settled: NonNullable<ActionSpec<unknown>["settled"]>) {
+  let off: (() => void) | null = null;
+  const check = () => {
+    if (!items.some(x => x.id === id)) { off?.(); off = null; return; }
+    if (settled.done()) { off?.(); off = null; dismissToast(id); }
+  };
+  off = settled.subscribe(check);
+  check();
 }
 
 /**

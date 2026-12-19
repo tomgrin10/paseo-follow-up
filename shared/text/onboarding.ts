@@ -24,5 +24,9 @@ export default texts(() => ({
       unknown: ["Couldn't read Paseo's plugin list", "A recommended plugin's state when Paseo's plugin list couldn't be read."],
       failed: ["The install didn't finish: {{error}}", "A recommended plugin's state after a failed install. {{error}} is Paseo's message."],
     },
+    footer: {
+      whatsNewHint: ["Opens what changed in this version of Follow-up, newest first.",
+        "Hover, long-press and screen-reader text on the setup dialog's What's new link."],
+    },
   },
 }));

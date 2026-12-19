@@ -2,6 +2,7 @@ import { Fragment, createContext, useContext, useState, type ReactNode } from "r
 import { useOpenLink } from "./open-link";
 import { Platform, StyleSheet, View, type DimensionValue, type StyleProp, type TextStyle, type ViewStyle } from "react-native";
 import { Pressable, Text } from "./text";
+import { TextRole } from "./type-scale";
 import { copyText, Icon } from "@getpaseo/plugin/client/ui";
 import { linkify, type NumberedPr } from "../shared/links";
 import { prLinkOf } from "../shared/pr-link";
@@ -122,7 +123,12 @@ export function FileRun({ file, colors: c, codeSize, style, children }: { file: 
  * `markdown` passes the theme's colours for code tints, quote and rule lines; without it they use a neutral tint that
  * reads on light and dark.
  */
-export function RichText({ children, style, linkColor, numberOfLines, selectable, plain = false, accessibilityRole, tooltip, marks, markdown, trail }: {
+export function RichText(props: RichTextProps) {
+  // An agent's words follow Paseo's Content size, as Paseo's own chat does; a plain one-line title stays UI text.
+  return props.markdown && !props.plain ? <TextRole role="content"><RichTextBody {...props} /></TextRole> : <RichTextBody {...props} />;
+}
+
+type RichTextProps = {
   children: string | null | undefined; style?: StyleProp<TextStyle>; linkColor?: string; numberOfLines?: number; selectable?: boolean; plain?: boolean; accessibilityRole?: "header" | "text"; tooltip?: string;
   /** A search hit's matched words (offsets into `children`), highlighted in place; links stay links. */
   marks?: { ranges: readonly Range[]; colors: Colors };
@@ -130,7 +136,9 @@ export function RichText({ children, style, linkColor, numberOfLines, selectable
   markdown?: Colors;
   /** Drawn inline after the text, inside the same line box (a question's muted number, QuestionTitle), so a clamp cuts it first. */
   trail?: ReactNode;
-}) {
+};
+
+function RichTextBody({ children, style, linkColor, numberOfLines, selectable, plain = false, accessibilityRole, tooltip, marks, markdown, trail }: RichTextProps) {
   const prs = useContext(PrLinks);
   const open = useOpenLink();
   // An image (`![alt](src)`) is a thumbnail where the text has room for one, else an inline chip: never its raw link.
@@ -435,7 +443,7 @@ function renderBlocks(blocks: MdBlock[], budget: number, p: MdProps, muted = fal
         const all = b.text.split("\n");
         const shown = bounded ? all.slice(0, Math.max(1, left)) : all;
         out.push(<View key={i} style={{ minWidth: 0, borderRadius: 6, paddingLeft: 8, paddingRight: 28, paddingVertical: 6, backgroundColor: tintOf(c, 0.1), borderWidth: 1, borderColor: lineOf(c) }}>
-          <Text selectable style={[c ? { color: c.foreground } : p.style, { fontFamily: monoFamily, fontSize: 12, lineHeight: 17 }, preWrap]}>{shown.join("\n") + (shown.length < all.length ? "\n…" : "")}</Text>
+          <TextRole role="code"><Text selectable style={[c ? { color: c.foreground } : p.style, { fontFamily: monoFamily, fontSize: 12, lineHeight: 17 }, preWrap]}>{shown.join("\n") + (shown.length < all.length ? "\n…" : "")}</Text></TextRole>
           <CopyCode text={b.text} c={c} />
         </View>);
         if (shown.length < all.length) return { nodes: out, used: budget, cut: false }; // the block already says "…"

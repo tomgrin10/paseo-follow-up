@@ -2,6 +2,7 @@ import { activityPageSchema, JOB_IDS } from "./activity-page";
 import { PERIODS as USAGE_PERIODS, usageStatsSchema } from "./usage-stats";
 import { githubUsageSchema } from "./github-usage";
 import { approvalActInput, approvalActOutput } from "./approvals";
+import { TURN_ON_TARGETS } from "./tools-off";
 import { FEATURE_CATEGORIES, FEATURE_IDS, type FeatureCategory, type FeatureId } from "./features.mjs";
 import { workspaceBundleSchema } from "./workspace-transfer";
 import { lazySchema } from "./lazy-schema";
@@ -28,7 +29,7 @@ import { prStatsInputSchema, prStatsOutputSchema, setPrStatsInputSchema, statsRe
 import { defineRpc, type PluginSubscriptionContract } from "@getpaseo/plugin";
 import { reviewActSchema, reviewPlanSchema, reviewResultSchema, reviewViewSchema } from "./pr-review";
 import { BATCH_ACTIONS, BATCH_KEYS_MAX, REPLY_MAX, THREAD_ACTIONS, prDetailSchema, prPatchSchema, prInboxViewSchema, prSectionsSchema, reviewThreadSchema, threadPlanSchema } from "./pr-inbox";
-import { CONTEXT_ANSWER_MAX, CONTEXT_TARGETS, contextRequestSchema } from "./catch-up";
+import { CONTEXT_ANSWER_MAX, CONTEXT_TARGETS, NOTE_STATES, contextRequestSchema, sentNoteSchema } from "./catch-up";
 import { HISTORY_FILTERS, QUESTION_ACTIONS } from "./your-questions";
 import { ONBOARDING_ACTIONS, stepSchema, checksSchema, onboardingViewSchema } from "./onboarding";
 import { sendToPaseoViewSchema } from "./send-to-paseo";
@@ -150,7 +151,8 @@ export const workspaceNowRpc = defineRpc({ name: "follow.workspace-now", input: 
 export const enrollRpc = defineRpc({ name: "follow.enroll", input: lazySchema(() => z.strictObject({ workspaceId: idSchema.optional(), agentId: idSchema, goal: textSchema })), output: workspaceSchema });
 /** `url` (a GitHub, Graphite or GitLab merge request link) stands in for repo and number. The reply names the PR it registered (`registered`). */
 export const registerPrRpc = defineRpc({ name: "follow.register-pr", input: lazySchema(() => z.strictObject({ agentId: idSchema, repo: repoSchema.optional(), number: z.number().int().positive().optional(), url: z.string().trim().max(2000).optional(), stack: textSchema, parentNumber: z.number().int().positive().nullable().optional(), disposition: z.string().max(2000).optional(), state: z.enum(["open", "merged", "closed"]).optional(), agentMerges: z.boolean().optional() })), output: lazySchema(() => workspaceSchema.extend({ registered: z.string().optional() })) });
-export const obligationRpc = defineRpc({ name: "follow.obligation", input: lazySchema(() => z.strictObject({ agentId: idSchema, workingAgentId: idSchema.optional(), id: idSchema.optional(), /** Required for a new task; by id the stored one is kept. */ title: textSchema.optional(), status: z.enum(["pending", "waiting", "working", "blocked", "done", "waived"]), afterPrs: z.array(idSchema).optional(), dependencyStage: z.enum(["merged", "deployed"]).optional(), evidence: z.string().max(4000).optional(), ask: z.string().trim().min(1).max(1000).optional(), question: z.string().regex(/^Q\d+$/).optional(), need: z.enum(["decision", "action"]).optional(), /** With an action ask: the one line the developer runs ("" clears). */ command: z.string().max(2000).optional(), enable_follow_up: z.boolean().optional(), communication: agentCommunicationSchema.optional(), trigger: taskTriggerInputSchema.strict().nullable().optional(), recheck: z.string().trim().min(1).max(40).optional(), new: z.boolean().optional(), /** Files or globs the task edits ([] clears; left out keeps). */ touches: z.array(z.string().trim().min(1).max(300)).max(50).optional() })), output: lazySchema(() => workspaceSchema.extend({ updatedObligationId: idSchema, note: z.string().optional() })) });
+export const obligationRpc = defineRpc({ name: "follow.obligation", input: lazySchema(() => z.strictObject({ agentId: idSchema, workingAgentId: idSchema.optional(), id: idSchema.optional(), /** Required for a new task; by id the stored one is kept. */ title: textSchema.optional(), status: z.enum(["pending", "waiting", "working", "blocked", "done", "waived"]), afterPrs: z.array(idSchema).optional(), dependencyStage: z.enum(["merged", "deployed"]).optional(), evidence: z.string().max(4000).optional(), ask: z.string().trim().min(1).max(1000).optional(), question: z.string().regex(/^Q\d+$/).optional(), need: z.enum(["decision", "action"]).optional(), /** With an action ask: the one line the developer runs ("" clears). */ command: z.string().max(2000).optional(), enable_follow_up: z.boolean().optional(), communication: agentCommunicationSchema.optional(), trigger: taskTriggerInputSchema.strict().nullable().optional(), recheck: z.string().trim().min(1).max(40).optional(), new: z.boolean().optional(), /** Files or globs the task edits ([] clears; left out keeps). */ touches: z.array(z.string().trim().min(1).max(300)).max(50).optional(),
+  /** An upstream issue or PR link the task waits for: the row reads "Waits for owner/repo#12" and it counts as moving (null clears). */ waitsFor: z.string().trim().url().max(500).nullable().optional() })), output: lazySchema(() => workspaceSchema.extend({ updatedObligationId: idSchema, note: z.string().optional() })) });
 export const declareDoneRpc = defineRpc({ name: "follow.done", input: lazySchema(() => z.strictObject({ agentId: idSchema, summary: textSchema })), output: lazySchema(() => z.object({ workspace: workspaceSchema, blockers: z.array(z.string()), unconfirmed: z.array(z.string()).default([]), alreadyDone: z.boolean().default(false), next: z.string().default("") })) });
 export const acknowledgeRpc = defineRpc({ name: "follow.acknowledge", input: lazySchema(() => z.strictObject({ agentId: idSchema, batchId: idSchema, /** in_progress: the agent or its own subagent is already on it (Batch.inProgress). */ outcome: z.enum(["completed", "blocked", "in_progress"]), result: textSchema, /** With blocked: only a person can move what is still open (Batch.humanOnly). */ humanOnly: z.boolean().optional(), /** The part only a person can move, with any outcome (Batch.waitingOn). */ waitingOn: z.string().max(500).optional() })), output: workspaceSchema });
 export const controlRpc = defineRpc({ name: "follow.control", input: lazySchema(() => z.object({ workspaceId: idSchema, /** Add to repairs (invariant 222): a failing optional check joins the PR's checks repair. */ repairCheck: z.strictObject({ prKey: idSchema, check: z.string().trim().min(1).max(200) }).optional(), enable_auto_sends: z.boolean().optional(), clearHold: z.boolean().optional(), retryBatchId: idSchema.optional(), /** Retry one capped task (Q49): its key. */ retryTask: z.string().max(400).optional(), /** Auto per task: a task key and whether Follow-up sends it. */ taskAuto: z.object({ key: z.string().max(400), auto: z.boolean() }).optional(), /** The developer's "Make main agent": one of the workspace's other root agents. */ mainAgentId: idSchema.optional(),
@@ -309,6 +311,11 @@ export const showRpc = defineRpc({ name: "follow.show", input: lazySchema(() => 
   card: z.object({ id: z.string(), title: z.string(), blocks: z.array(z.record(z.string(), z.unknown())) }).optional() })) });
 export const cardsRpc = defineRpc({ name: "follow.cards", input: lazySchema(() => z.strictObject({ workspaceId: idSchema })), output: lazySchema(() => z.object({ cards: z.array(cardOut), removed: z.array(z.object({ id: z.string(), title: z.string(), removedAt: z.string() })) })) });
 export const cardMediaRpc = defineRpc({ name: "follow.card-media", input: lazySchema(() => z.strictObject({ workspaceId: idSchema, hash: z.string().regex(/^[a-f0-9]{64}$/) })), output: lazySchema(() => z.object({ mime: z.string(), data: z.string(), bytes: z.number() })) });
+/**
+ * A given secret's value for the one client that pressed the eye or Copy (docs/cards.md#a-secret, invariant 1020):
+ * read from the store on the agent's host at that moment, never kept. No agent tool reaches it (PARITY exempt).
+ */
+export const secretRevealRpc = defineRpc({ name: "follow.secret-reveal", input: lazySchema(() => z.strictObject({ workspaceId: idSchema, card: z.string().min(1).max(40), block: z.string().min(1).max(40) })), output: lazySchema(() => z.discriminatedUnion("state", [z.object({ state: z.literal("shown"), name: z.string(), value: z.string() }), z.object({ state: z.literal("expired"), name: z.string() })])) });
 export const cardActRpc = defineRpc({ name: "follow.card-act", input: lazySchema(() => z.strictObject({ workspaceId: idSchema, id: z.string().min(1).max(40), action: z.enum(["remove", "undo", "keep", "unkeep"]) })), output: lazySchema(() => z.object({ ok: z.boolean(), message: z.string() })) });
 export const workspaceSpecRpc = defineRpc({ name: "follow.workspace-spec", input: lazySchema(() => z.discriminatedUnion("action", [
   z.object({ workspaceId: idSchema, action: z.literal("set"), url: z.string().trim().min(1).max(2000), title: z.string().trim().max(120).nullable().optional() }),
@@ -498,7 +505,15 @@ export const catchUpDeckRpc = defineRpc({ name: "follow.catch-up-deck", input: l
   filter: z.object({ hosts: z.array(z.string()), projects: z.array(z.string()), labels: z.array(z.string()), name: z.string() }).nullable().optional(),
   outsideFilter: z.number().int().nonnegative().optional(),
   cards: z.array(z.object({ key: z.string(), kind: z.string(), workspaceId: z.string().nullable(), agentId: z.string().nullable(), title: z.string(), line: z.string(),
-    questionId: z.string().nullable(), item: z.string().nullable(), context: contextRequestSchema.pick({ id: true, state: true, target: true }).nullable() })) })) });
+    questionId: z.string().nullable(), item: z.string().nullable(), context: contextRequestSchema.pick({ id: true, state: true, target: true }).nullable(),
+    /** catch-up-says-what-it-sent: the newest note or More context ask sent about this card, and where it stands (`sentOnCard`). */
+    sent: z.object({ what: z.enum(["note", "ask"]), state: z.enum(NOTE_STATES), at: z.string() }).nullable().optional() })) })) });
+/**
+ * catch-up-says-what-it-sent: the developer's note to a card's own agent from Catch up. Recorded, then sent through the
+ * message queue straight to `agentId` (never rerouted); the queue's settle marks it sent, and every surface reads it.
+ */
+export const catchUpNoteRpc = defineRpc({ name: "follow.catch-up-note", input: lazySchema(() => z.strictObject({ workspaceId: z.string().min(1).max(200).nullable().optional(), agentId: z.string().min(1).max(200),
+  cardKey: z.string().min(1).max(400), text: z.string().trim().min(1).max(20_000), images: imageUploadsSchema.optional() })), output: lazySchema(() => z.object({ note: sentNoteSchema })) });
 /**
  * Wait for checks (docs/wait-for-checks.md): the caller's PRs whose checks it waits on. `prs`: URLs, owner/repo#N or
  * numbers; none means every open PR of the caller's workspace. `cancel` stops waiting. One message comes after the turn.
@@ -524,6 +539,14 @@ export const setAgentSettingRpc = defineRpc({ name: "follow.set-agent-setting", 
   .refine(i => i.role ? i.entry !== undefined : i.entry === undefined && i.agent_messages_per_hour !== undefined, { message: "Give role with entry, or agent_messages_per_hour." })), output: agentSettingsViewSchema });
 /** Settings -> Agents -> Wait for background jobs (1.4.0-beta.24). Applies to sessions opened afterwards. */
 export const setWaitRpc = defineRpc({ name: "follow.set-wait", input: lazySchema(() => z.strictObject({ enable_wait: z.boolean() })), output: agentSettingsViewSchema });
+/**
+ * Turn on Paseo's tools (tools-turn-on-waits-for-a-person): the person's button next to the reason an agent got none of
+ * Follow-up's tools. `turn_on` names the switches it flips (the host's Enable tools, this provider's Paseo tools); only
+ * those still off in Paseo's config are written. An agent reaches it only through a Needs-you approval (OUTSIDE_CODE).
+ */
+export const turnOnToolsRpc = defineRpc({ name: "follow.turn-on-tools", input: lazySchema(() => z.strictObject({ provider: z.string().trim().min(1).max(120), turn_on: z.array(z.enum(TURN_ON_TARGETS)).min(1).max(TURN_ON_TARGETS.length) })),
+  // pending: Paseo's patch is still running past the reply-fast wait; ask again with the same input (server/tools-turn-on.ts TurnOnRuns).
+  output: lazySchema(() => z.object({ changed: z.array(z.enum(["host", "provider"])), text: z.string(), pending: z.literal(true).optional() })) });
 /** Settings -> Agents -> "Show Progress runs" (agents.json `enable_outside_runs`, docs/outside-runs.md). */
 export const setOutsideRunsRpc = defineRpc({ name: "follow.set-outside-runs", input: lazySchema(() => z.strictObject({ progress: z.boolean() })), output: agentSettingsViewSchema });
 /**
@@ -802,6 +825,8 @@ export const homeFeed = subscription("follow.home-feed", lazySchema(() => z.obje
   usageLive: z.boolean(),
   /** Catch up's More context asks (pushed when one is asked or answered); absent from an older worker. */
   context: z.array(contextRequestSchema).optional(),
+  /** Catch up's sent notes (catch-up-says-what-it-sent): the footer and the More context panel read them. */
+  notes: z.array(sentNoteSchema).optional(),
   /** New's recent dispatches (Home's row: in progress, failed, Undo); absent from an older worker. */
   dispatches: z.array(dispatchRecordSchema).optional(),
   /** Whether any repository has PR statistics (on or paused): Home's PR stats icon shows only then. Absent from an older worker. */

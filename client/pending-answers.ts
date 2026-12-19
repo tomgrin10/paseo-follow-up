@@ -1,6 +1,7 @@
 import { useSyncExternalStore } from "react";
 import type { ImageUpload } from "../shared/images";
-import type { AnswerHow } from "../shared/optimistic-answers";
+import { answerLanded, type AnswerHow } from "../shared/optimistic-answers";
+import { isMoot } from "../shared/errors";
 import { dropUnsent, keepUnsent } from "./unsent-images";
 
 /**
@@ -184,3 +185,35 @@ export const pendingAnswers = () => entries;
 export function subscribePendingAnswers(listener: () => void) { listeners.add(listener); return () => { listeners.delete(listener); }; }
 // A page loaded with answers a reload left in flight checks them once their grace is over.
 if (Object.values(entries).some(p => !p.error)) { const t = setTimeout(() => expireReloaded(), RELOAD_GRACE_MS + 50) as { unref?: () => void }; t.unref?.(); }
+
+/**
+ * a-failed-send-reconciles-with-the-server: every answer path sends through this. A send that throws is never "not
+ * sent" on its own say: a reply lost or timed out on a flaky connection can follow an answer the worker recorded
+ * (it records before it replies, invariant 36). So the server's copy is read first (a few tries while the connection
+ * comes back) and decides: this answer recorded is a success; answered otherwise or withdrawn is the moot refusal the
+ * caller already reconciles; only no answer there (or no read at all) lets the failure stand. Retry goes through here
+ * too, so a Retry of an answer that landed reads as sent, and the worker refuses a second record (`developerAnswer`).
+ */
+export type ServerQuestion = { id: string; answer?: { choice: string; words?: string | null } | null; closed?: unknown };
+/** The server's copy of a workspace's questions (follow.get through readWorkspace), null when it has none. */
+export type AnswerRead = (workspaceId: string) => Promise<{ questions?: readonly ServerQuestion[] } | null>;
+/** Reads of the server's copy after a failed send: again only when a read itself fails (the connection still down). */
+export const LANDED_READ_DELAYS_MS = [0, 1_500, 3_000];
+export async function sendAnswerChecked<T>(send: () => Promise<T>, read: AnswerRead, sent: { workspaceId: string; questionId: string; choice: string; words?: string },
+  landed: (question: ServerQuestion) => T, delays: readonly number[] = LANDED_READ_DELAYS_MS): Promise<T> {
+  try { return await send(); }
+  catch (error) {
+    for (const wait of delays) {
+      if (wait) await new Promise(r => { const t = setTimeout(r, wait) as { unref?: () => void }; t.unref?.(); });
+      let copy: { questions?: readonly ServerQuestion[] } | null;
+      try { copy = await read(sent.workspaceId); } catch { continue; }
+      const q = copy?.questions?.find(x => x.id === sent.questionId) ?? null;
+      const verdict = answerLanded(q, sent);
+      if (verdict === "landed") return landed(q!);
+      if (verdict === "moot") throw isMoot(error) ? error : new Error(q?.closed ? `${sent.questionId} was withdrawn.` : `${sent.questionId} is already answered.`);
+      // A read that answered is the server's word: no answer there, so the failure stands.
+      break;
+    }
+    throw error;
+  }
+}

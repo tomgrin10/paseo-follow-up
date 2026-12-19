@@ -16,6 +16,7 @@ import { clock, pr, snapshot, workspace } from "./fixtures";
 import { importShipped } from "./support/shipped";
 import { rm } from "./support/store-temp-dir";
 import { stopSaid } from "./support/stop-said";
+import { hookEnv } from "./support/hook-env";
 
 /**
  * 2026-11-22, live: 104 open tasks, half unchanged for over 5 days. 35 had every PR merged (22 deployed): post-deploy
@@ -192,7 +193,7 @@ test("due-by-fact: the Stop hook names due tasks once per turn and says nothing 
     const w = workspace({ prs: [merged(1)], obligations: [task({ afterPrs: ["example/app#1"], dependencyStage: "merged" })] });
     const write = (state: State, now = NOW) => writeFile(join(directory, "scopes.json"), JSON.stringify({ version: 1, agents: scopes(state, undefined, now) }));
     const run = async (event: Record<string, unknown>) => {
-      const child = spawn(process.execPath, [join(directory, "agent-hook.mjs")], { env: { ...process.env, PASEO_AGENT_ID: w.mainAgentId, FOLLOW_UP_RECOVERY: "", FOLLOW_UP_HOOK_IMPORT: "" }, stdio: ["pipe", "pipe", "pipe"] });
+      const child = spawn(process.execPath, [join(directory, "agent-hook.mjs")], { env: hookEnv({ PASEO_AGENT_ID: w.mainAgentId, FOLLOW_UP_RECOVERY: "", FOLLOW_UP_HOOK_IMPORT: "" }), stdio: ["pipe", "pipe", "pipe"] });
       let output = "";
       child.stdout.on("data", c => { output += c; });
       await new Promise<void>((resolve, reject) => { child.once("error", reject); child.once("exit", () => resolve()); child.stdin.end(JSON.stringify({ session_id: "s", ...event })); });

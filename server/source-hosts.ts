@@ -111,6 +111,16 @@ export function piAgentDir(env: NodeJS.ProcessEnv = process.env): string {
   return set === "~" ? homedir() : set.startsWith("~/") ? join(homedir(), set.slice(2)) : set;
 }
 
+/**
+ * Where Claude Code keeps user-scoped servers: `$CLAUDE_CONFIG_DIR/.claude.json` when that is set, else
+ * `~/.claude.json` (beside the ~/.claude folder, never inside it). The one place the agent reader resolves it, so the
+ * first turn reads the same file as every later one (#980).
+ */
+export function claudeJsonPath(env: NodeJS.ProcessEnv = process.env, home: string = homedir()): string {
+  const dir = env.CLAUDE_CONFIG_DIR?.trim();
+  return dir ? join(dir, ".claude.json") : join(home, ".claude.json");
+}
+
 const missing = (e: unknown) => (e as { code?: unknown })?.code === "ENOENT";
 const oneLine = (e: unknown) => String((e as Error)?.message ?? e).split("\n")[0].replace(/\s+/g, " ").slice(0, 200);
 
@@ -188,17 +198,22 @@ export class AgentReader {
     const servers = (await this.servers(opts.fresh)).filter(s => s.host === "claude" && s.state === "connected");
     const file = await this.d.store.read();
     const wanted = opts.list === "wanted" ? await this.d.wanted() : null;
-    const stale = (name: string) => { const l = file.servers[name]; return !l || (opts.list === "all" && opts.fresh && cacheAge(this.now(), Date.parse(l.at)) > LIST_MAX_AGE_MS); };
+    // The developer's Check sources again also lists again a server kept with no tools: an empty listing may be a turn
+    // that never loaded the server, not a server with only write tools, and only an explicit action spends on it.
+    const stale = (name: string) => { const l = file.servers[name]; return !l || (opts.list === "all" && opts.fresh && (!l.tools.length || cacheAge(this.now(), Date.parse(l.at)) > LIST_MAX_AGE_MS)); };
     const due = opts.list === "none" ? [] : servers.filter(s => stale(s.name) && (!wanted || wanted.has(s.name)));
     if (due.length) await (this.listing ??= this.list(due.map(s => s.name), opts.trigger ?? (opts.list === "all" ? "developer" : "background")).finally(() => { this.listing = null; }));
     const now = await this.d.store.read();
     return servers.flatMap(s => now.servers[s.name]?.tools ?? []);
   }
 
-  /** One listing turn for these servers now (setup's test of a server no turn has looked at): an explicit action. */
+  /**
+   * One listing turn for these servers now (setup's test of a server no turn has looked at, or one kept with no tools):
+   * an explicit action, so an empty listing gets another turn.
+   */
   async listServers(names: string[], trigger: UsageTrigger): Promise<void> {
     const file = await this.d.store.read();
-    const due = names.filter(n => !file.servers[n]);
+    const due = names.filter(n => !file.servers[n]?.tools.length);
     if (due.length) await this.list(due, trigger);
   }
 
@@ -225,7 +240,7 @@ export class AgentReader {
    * gather into ONE `source-read` turn (the morning round's Linear pages, chat, calendar and Compass reads together);
    * each caller still gets its own call's result. The same call asked twice in a round is made once.
    */
-  async read(server: string, tool: string, args: Record<string, unknown>, opts: { reason: string; timeoutMs: number; fresh?: boolean; trigger?: UsageTrigger }): Promise<string> {
+  async read(server: string, tool: string, args: Record<string, unknown>, opts: { reason: string; timeoutMs: number; fresh?: boolean; trigger: UsageTrigger }): Promise<string> {
     if (isWriteShaped(tool)) throw new Error(`${tool} changes things, so Follow-up never calls it.`);
     const s = (await this.servers()).find(x => x.name === server);
     if (!s) throw new Error(`${server} isn't listed by your agent CLI any more.`);
@@ -241,7 +256,7 @@ export class AgentReader {
     const round = this.round ??= this.openRound();
     let settle!: { resolve: (t: string) => void; reject: (e: Error) => void };
     const result = new Promise<string>((resolve, reject) => { settle = { resolve, reject }; });
-    round.calls.push({ key, server, name, args, timeoutMs: opts.timeoutMs, trigger: opts.trigger ?? "background", result, ...settle });
+    round.calls.push({ key, server, name, args, timeoutMs: opts.timeoutMs, trigger: opts.trigger, result, ...settle });
     return result;
   }
 
@@ -280,20 +295,18 @@ export class AgentReader {
     const wanted = servers.filter(s => !/^claude\.ai /.test(s));
     if (!wanted.length) return null;
     try {
-      const all = (JSON.parse(await readFile(this.d.claudeJson ?? join(this.configDir(), ".claude.json"), "utf8")) as { mcpServers?: Record<string, unknown> }).mcpServers ?? {};
+      const all = (JSON.parse(await readFile(this.d.claudeJson ?? claudeJsonPath(), "utf8")) as { mcpServers?: Record<string, unknown> }).mcpServers ?? {};
       const picked = Object.fromEntries(wanted.filter(s => all[s] && typeof all[s] === "object").map(s => [s, all[s]]));
       return Object.keys(picked).length ? JSON.stringify({ mcpServers: picked }) : null;
     } catch { return null; }
   }
   private configDir() { return this.d.claudeConfigDir ?? process.env.CLAUDE_CONFIG_DIR ?? join(homedir(), ".claude"); }
-  private claudeJsonDefault() { return process.env.CLAUDE_CONFIG_DIR ? join(process.env.CLAUDE_CONFIG_DIR, ".claude.json") : join(homedir(), ".claude.json"); }
 
   private async turn(t: { name: string; prompt: string; system: string; grant: ToolGrant; servers: string[]; maxTurns: number; timeoutMs: number; trigger: UsageTrigger; maxOutputChars: number }): Promise<StreamReply> {
     this.turns++;
     const role = await this.d.role();
     const model = role.provider === "claude" && role.model ? role.model : "haiku";
     const mcp = await this.mcpConfig(t.servers);
-    if (!this.d.claudeJson) this.d.claudeJson = this.claudeJsonDefault();
     const command = this.d.claude ?? "claude";
     const configDir = this.configDir();
     const runner: Runner = async input => {

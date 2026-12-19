@@ -32,11 +32,11 @@ test("a-task-only-says-working-when-its-agent-is: the stored status alone never 
 
 test("a working task names its agent and that agent's live state, and opens it unless it's archived", () => {
   assert.deepEqual(line({ workingAgentId: "sub-1" }, { "sub-1": { title: "Reader fix", state: "working" } }), { text: "Reader fix working", tone: "working", agentId: "sub-1", link: "Open agent" });
-  assert.deepEqual(line({ workingAgentId: "sub-1" }, { "sub-1": { title: "Reader fix", state: "idle" } }), { text: "Reader fix idle", tone: "idle", agentId: "sub-1", link: "Open agent" });
+  assert.deepEqual(line({ workingAgentId: "sub-1" }, { "sub-1": { title: "Reader fix", state: "idle" } }), { text: "Stopped · Reader fix idle", tone: "idle", agentId: "sub-1", link: "Open agent" });
   // Paseo closes a session on the idle unload and every plugin reload: still the developer's agent, so it keeps a link.
-  assert.deepEqual(line({ workingAgentId: "sub-1" }, { "sub-1": { title: "Backfill pass", state: "closed" } }), { text: "Backfill pass closed", tone: "closed", agentId: "sub-1", link: "Open chat" });
-  assert.deepEqual(line({ workingAgentId: "gone" }, { gone: { title: null, state: "closed" } }), { text: "Agent closed", tone: "closed", agentId: "gone", link: "Open chat" }, "name unknown");
-  assert.deepEqual(line({ workingAgentId: "sub-1" }, { "sub-1": { title: "Backfill pass", state: "archived" } }), { text: "Backfill pass archived", tone: "archived", agentId: null, link: null }, "archived: words only");
+  assert.deepEqual(line({ workingAgentId: "sub-1" }, { "sub-1": { title: "Backfill pass", state: "closed" } }), { text: "Stopped · Backfill pass closed", tone: "closed", agentId: "sub-1", link: "Open chat" });
+  assert.deepEqual(line({ workingAgentId: "gone" }, { gone: { title: null, state: "closed" } }), { text: "Stopped · Agent closed", tone: "closed", agentId: "gone", link: "Open chat" }, "name unknown");
+  assert.deepEqual(line({ workingAgentId: "sub-1" }, { "sub-1": { title: "Backfill pass", state: "archived" } }), { text: "Stopped · Backfill pass archived", tone: "archived", agentId: null, link: null }, "archived: words only");
   assert.equal(line({ workingAgentId: "sub-1" }, { "sub-1": { title: null, state: "working" } }).text, "Agent working");
   // Another task's live agent doesn't lend it a state.
   assert.equal(line({ workingAgentId: "sub-2" }, { "sub-1": { title: "Reader fix", state: "working" } }).text, "Agent unavailable");
@@ -90,7 +90,8 @@ test("a-task-only-says-working-when-its-agent-is: the live line, the summary and
   const at = (state: "working" | "idle" | "closed" | null) => ({ ...ws([{ title: "Backfill the deploy anchors", workingAgentId: "sub-1" }]), ...(state ? { taskAgents: { "sub-1": { title: "Backfill pass", state } } } : {}) });
   const inv = INVARIANTS.find(i => i.id === "a-task-only-says-working-when-its-agent-is")!;
   const home = (w: Workspace) => buildHome({ rows: [], tracked: [w], paseo: [], now }).groups.flatMap(g => g.items).find(r => r.workspaceId === w.id)!;
-  for (const [state, words] of [["closed", "Backfill pass closed"], ["idle", "Backfill pass idle"], [null, "Agent unavailable"]] as const) {
+  // working-means-something-is-moving: nothing moves the task, so it says it stopped (no age: none is known here).
+  for (const [state, words] of [["closed", "Stopped · Backfill pass closed"], ["idle", "Stopped · Backfill pass idle"], [null, "Agent unavailable"]] as const) {
     const w = at(state);
     assert.deepEqual(liveLine(w, now), { icon: "waiting", text: `Backfill the deploy anchors · ${words}`, since: null }, `${state}: no spinner, the row's words`);
     assert.notEqual(summary(w, now).status, "handling", `${state}: not Agent handling`);

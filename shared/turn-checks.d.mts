@@ -10,6 +10,8 @@ export function readOnlyCall(tool: unknown, input: unknown): boolean;
 export function turnCalls(items: readonly unknown[] | null | undefined): unknown[];
 export function pickNudges<E extends DueLine>(entries: readonly E[], receipt: NudgeReceipt, now: number): { lines: string[]; receipt: NudgeReceipt };
 export type TurnEndFacts = {
+  /** The session runs with Follow-up's tools off (an-explicit-off-is-respected): no continuation at all. */
+  toolsOff?: boolean;
   /** Who decides: the Stop hook (in the turn) or Paseo's turn-end event (a queued message). */
   trigger: "hook" | "event";
   /** The agent's role in a tracked workspace, or null outside one. */
@@ -64,6 +66,7 @@ export function ownerBlock(owner: OwnerDecision, native: boolean): string;
 export const REPORT_CALL: RegExp;
 export function reportCall(text: unknown): boolean;
 export function answerPrompt(text: unknown): boolean;
+export function developerPrompt(text: unknown): boolean;
 export function turnEndDecision(f: TurnEndFacts): TurnEndDecision;
 export type TurnPart = "sync" | "nudge" | "due" | "stillOpen";
 export const PART_TOOLS: Readonly<Record<TurnPart, string>>;

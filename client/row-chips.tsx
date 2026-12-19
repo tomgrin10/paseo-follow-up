@@ -8,6 +8,8 @@ import { useText, textNow } from "./i18n";
  * row below never slides under the pointer (a-clicked-row-holds-its-place). Read uses the inbox's own Undo bar;
  * Open PR is a link.
  */
+import { sendAnswerChecked } from "./pending-answers";
+import { useAnswerRead } from "./workspace-data";
 import { PrHover, pressLink } from "./pr-link";
 import { memo, useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { View } from "react-native";
@@ -75,6 +77,7 @@ export function useRowChipActions(inbox: InboxStore | null, open: (s: ChipRow) =
   const tr = useText();
   const toast = useToast();
   const answer = useRpc(answerQuestionRpc);
+  const readServer = useAnswerRead();
   const readAnswer = useReadAnswer();
   const sendBatch = useSendBatch();
   const self = useRef<(s: ChipRow, chip: RowChip) => void>(() => undefined);
@@ -118,7 +121,9 @@ export function useRowChipActions(inbox: InboxStore | null, open: (s: ChipRow) =
     const what = chip.kind === "pick" ? pickWords(chip) : textNow()("needsYou.rowChips.done");
     id = runUndoable(chip.kind === "pick" ? textNow()("needsYou.rowChips.answeringWith", { subject: t.questionId, detail: pickWords(chip) }) : textNow()("needsYou.rowChips.tellingTheAgentItSDone"), {
       label: tr("needsYou.rowChips.answer"), toast,
-      run: () => answer({ workspaceId: t.workspaceId, questionId: t.questionId, choice, action: "send" }),
+      // a-failed-send-reconciles-with-the-server: a lost reply over a recorded answer is a success, never "not sent".
+      run: () => sendAnswerChecked(() => answer({ workspaceId: t.workspaceId, questionId: t.questionId, choice, action: "send" }), readServer,
+        { workspaceId: t.workspaceId, questionId: t.questionId, choice }, recorded => ({ question: recorded }) as unknown as Awaited<ReturnType<typeof answer>>),
       success: null, failure: tr("needsYou.rowChips.answerToNotSent", { questionId: t.questionId }), open: () => open(s), inPlace: true,
       onSuccess: () => sent(what),
       // The row keeps saying what didn't go, with Retry in place (the toast offers Retry and Open too).
@@ -127,7 +132,7 @@ export function useRowChipActions(inbox: InboxStore | null, open: (s: ChipRow) =
       reconcile: () => { setHeld(k, null); toast.show(tr("needsYou.rowChips.wasAlreadyAnsweredElsewhereNothingWasSent", { questionId: t.questionId }), { variant: "info" }); },
     }, undone, `chip:${s.key}`);
     setHeld(k, { what, state: "holding", undo: () => { if (id !== null) dismissToast(id); undone(); } });
-  }, [inbox, open, toast, answer, readAnswer, sendBatch]);
+  }, [inbox, open, toast, answer, readAnswer, readServer, sendBatch]);
   self.current = act;
   return act;
 }

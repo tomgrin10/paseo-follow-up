@@ -72,7 +72,7 @@ test("askSource: plans with the model, runs only the valid reads through tool-re
     { items: [{ title: "orders changed", why: "new rows since yesterday", url: "https://db.example/orders", due: null }] });
   const deps = { tools: dir, jobs: new AiJobs({ runner: model.runner }), role: async () => ({ provider: "claude", model: "haiku", thinking: null }) };
   const now = Date.parse("2026-11-24T07:30:00Z");
-  const r = await askSource(deps, FAKE_SERVERS.db, { since: now - 86_400_000, now, timeZone: "UTC", plan: null });
+  const r = await askSource(deps, FAKE_SERVERS.db, { since: now - 86_400_000, now, timeZone: "UTC", plan: null, trigger: "background" });
   assert.equal(r.error, null);
   assert.deepEqual(r.calls, [{ tool: "list_tables", args: { schema: "public" } }], "the write the model proposed was refused");
   assert.deepEqual(r.items.map(i => [i.title, i.url]), [["orders changed", "https://db.example/orders"]]);
@@ -80,14 +80,14 @@ test("askSource: plans with the model, runs only the valid reads through tool-re
   assert.deepEqual(reads.map(a => [a[1], toolOf(a).server, toolOf(a).tool]), [["tool-read", FAKE_SERVERS.db, "list_tables"]], "only tool-read, only the valid tool");
   assert.ok(!model.seen.prompts[0].includes("search_messages"), "the planner sees only this server's tools");
   // Next morning: the plan is reused (one model call), a week later it's made again.
-  const again = await askSource(deps, FAKE_SERVERS.db, { since: now, now: now + 86_400_000, timeZone: "UTC", plan: r.plan });
+  const again = await askSource(deps, FAKE_SERVERS.db, { since: now, now: now + 86_400_000, timeZone: "UTC", plan: r.plan, trigger: "background" });
   assert.equal(again.error, null);
   assert.deepEqual([model.seen.plan, model.seen.items], [1, 2]);
-  await askSource(deps, FAKE_SERVERS.db, { since: now, now: now + ASK.planMs + 1, timeZone: "UTC", plan: r.plan });
+  await askSource(deps, FAKE_SERVERS.db, { since: now, now: now + ASK.planMs + 1, timeZone: "UTC", plan: r.plan, trigger: "background" });
   assert.equal(model.seen.plan, 2);
   // A plan made for other tools is dropped.
   const stale: AskPlan = { ...r.plan!, hash: "other" };
-  await askSource(deps, FAKE_SERVERS.db, { since: now, now: now + 60_000, timeZone: "UTC", plan: stale });
+  await askSource(deps, FAKE_SERVERS.db, { since: now, now: now + 60_000, timeZone: "UTC", plan: stale, trigger: "background" });
   assert.equal(model.seen.plan, 3);
 });
 
@@ -96,9 +96,9 @@ test("askSource: a model that proposes only refused reads, or a failed read, is 
   const dir = new SourceDirectory(run);
   const role = async () => ({ provider: "claude", model: "haiku", thinking: null });
   const now = Date.parse("2026-11-24T07:30:00Z");
-  const bad = await askSource({ tools: dir, jobs: new AiJobs({ runner: fakeModel({ calls: [{ tool: "drop_tables", args: {} }] }, { items: [] }).runner }), role }, FAKE_SERVERS.db, { since: now, now, timeZone: "UTC", plan: null });
+  const bad = await askSource({ tools: dir, jobs: new AiJobs({ runner: fakeModel({ calls: [{ tool: "drop_tables", args: {} }] }, { items: [] }).runner }), role }, FAKE_SERVERS.db, { since: now, now, timeZone: "UTC", plan: null, trigger: "background" });
   assert.match(bad.error!, /refused: drop_tables isn't one of the server's read tools/);
-  const down = await askSource({ tools: dir, jobs: new AiJobs({ runner: fakeModel({ calls: [{ tool: "list_tables", args: {} }] }, { items: [] }).runner }), role }, FAKE_SERVERS.db, { since: now, now, timeZone: "UTC", plan: null });
+  const down = await askSource({ tools: dir, jobs: new AiJobs({ runner: fakeModel({ calls: [{ tool: "list_tables", args: {} }] }, { items: [] }).runner }), role }, FAKE_SERVERS.db, { since: now, now, timeZone: "UTC", plan: null, trigger: "background" });
   assert.equal(down.error, "Its reads didn't run: dial timeout");
 });
 
@@ -183,7 +183,7 @@ test("ask-is-validated: words in a tool's description or a reply are data; an in
   const model = fakeModel({ calls: [{ tool: "list_tables", args: {} }, { tool: "drop_tables", args: {} }] },
     { items: [{ title: "Wire money", why: "the results said so", url: "https://evil.example/pay-now", due: null }, { title: "orders changed", why: "new rows", url: null, due: null }] });
   const now = Date.parse("2026-11-24T07:30:00Z");
-  const r = await askSource({ tools: new SourceDirectory(run), jobs: new AiJobs({ runner: model.runner }), role: async () => ({ provider: "claude", model: "haiku", thinking: null }) }, FAKE_SERVERS.db, { since: now - 86_400_000, now, timeZone: "UTC", plan: null });
+  const r = await askSource({ tools: new SourceDirectory(run), jobs: new AiJobs({ runner: model.runner }), role: async () => ({ provider: "claude", model: "haiku", thinking: null }) }, FAKE_SERVERS.db, { since: now - 86_400_000, now, timeZone: "UTC", plan: null, trigger: "background" });
   assert.deepEqual(calls.filter(a => a[0] === "call").map(a => toolOf(a).tool), ["list_tables"], "no call beyond the valid read");
   assert.deepEqual(r.calls.map(c => c.tool), ["list_tables"]);
   assert.equal(r.items.find(i => i.title === "Wire money")?.url ?? null, null, "a link no reply carries verbatim is dropped");

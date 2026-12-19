@@ -28,7 +28,7 @@ const oneLine = (e: unknown) => String((e as Error)?.message ?? e).split("\n")[0
  * (SourceDirectory.callTool, ASK.callTimeoutMs each); then one short call turns the replies into items, checked too.
  * Never throws: a failure is the result's one-line `error`.
  */
-export async function askSource(d: AskDeps, server: string, opts: { since: number; now: number; timeZone: string; plan: AskPlan | null; trigger?: "developer" | "background" }): Promise<AskResult> {
+export async function askSource(d: AskDeps, server: string, opts: { since: number; now: number; timeZone: string; plan: AskPlan | null; trigger: "developer" | "background" }): Promise<AskResult> {
   const at = new Date(opts.now).toISOString();
   const fail = (error: string, plan: AskPlan | null = null, calls: AskCall[] = []): AskResult => ({ at, items: [], calls, error, plan });
   try {
@@ -36,7 +36,7 @@ export async function askSource(d: AskDeps, server: string, opts: { since: numbe
     if (!tools.length) return fail("Its server lists no read-only tools now.");
     const hash = toolsHash(tools);
     const role = await d.role();
-    const job = { provider: role.provider, model: role.model ?? undefined, thinking: role.thinking, trigger: opts.trigger ?? "background" } as const;
+    const job = { provider: role.provider, model: role.model ?? undefined, thinking: role.thinking, trigger: opts.trigger } as const;
     const since = new Date(opts.since).toISOString();
     let plan = opts.plan && opts.plan.hash === hash && opts.now - Date.parse(opts.plan.at) < ASK.planMs ? opts.plan : null;
     if (!plan) {
@@ -50,7 +50,7 @@ export async function askSource(d: AskDeps, server: string, opts: { since: numbe
     const calls = plan.calls.flatMap(c => { const v = validateCall(tools, c); return v.ok ? [v.call] : []; });
     if (!calls.length) return { at, items: [], calls: [], error: null, plan };
     const results = await Promise.all(calls.map(async call => {
-      try { return { call, reply: await d.tools.callTool(server, call.tool, call.args, { reason: "morning brief ask", timeoutMs: ASK.callTimeoutMs }), error: null }; }
+      try { return { call, reply: await d.tools.callTool(server, call.tool, call.args, { reason: "morning brief ask", timeoutMs: ASK.callTimeoutMs, trigger: job.trigger }), error: null }; }
       catch (e) { return { call, reply: "", error: oneLine(e) }; }
     }));
     const ok = results.filter(r => !r.error);

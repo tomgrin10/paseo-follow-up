@@ -7,8 +7,10 @@ import type { HomeModel, Workstream } from "./home";
 import type { InboxRow } from "./inbox";
 import { workspaceNeeds, type NeedItem } from "./attention";
 import type { ListWorkspace as Workspace } from "./list";
-import { repairBriefPrs } from "./brief";
+import { briefAsks, repairBriefPrs } from "./brief";
 import { lazySchema } from "./lazy-schema";
+import { clockLabel } from "./task-trigger";
+import { english, type Tr } from "./i18n";
 
 export type CardKind = "permission" | "question" | "item" | "brief" | "finished" | "answer";
 /**
@@ -21,7 +23,7 @@ export type DeckCard = { key: string; kind: CardKind; s: Workstream; questionId?
 
 type Source = {
   model: Pick<HomeModel, "groups">;
-  rows: readonly Pick<InboxRow, "agentId" | "needs" | "brief">[];
+  rows: readonly Pick<InboxRow, "agentId" | "needs" | "brief" | "snooze">[];
   /** The workspace's Needs-you items in block order (stopped questions first): `eligibleNeeds` (`needsSource`). */
   items: (workspaceId: string) => readonly NeedItem[];
   /**
@@ -75,7 +77,11 @@ export function rowCards(s: Workstream, { rows, items, answers, open, mainAgent,
     const owns = !!s.workspaceId && (s.key.startsWith("ws:") || !mainAgent || s.agentId === mainAgent(s.workspaceId));
     const asks = owns ? items(s.workspaceId!) : s.workspaceId && s.agentId && carried ? carried(s.workspaceId, s.agentId) : [];
     const linkable = s.workspaceId ? (open ?? items)(s.workspaceId) : [];
-    const brief = row?.brief as { kind?: string; source?: string; ask?: string; questionIds?: string[] } | null | undefined;
+    // The agent's ask is a card only while it asks (shared briefAsks, the check Home and the side panel draw it by):
+    // flagged and not in Later. A workspace's row names its main agent, so without it a dismissed ask (needs cleared,
+    // the brief still stored) was dealt again there, its x refused, and the row's other cards never came.
+    const asking = row && !row.snooze && briefAsks(row.brief, row) ? row.brief : null;
+    const brief = asking as { kind?: string; source?: string; ask?: string; questionIds?: string[] } | null;
     const pointsAtQuestion = !!brief?.questionIds?.some(id => linkable.some(i => i.kind === "question" && i.questionId === id));
     // Follow-up's own PR-event brief folds into the Send row that holds its repair (shared/needs-block.ts): no card of its own.
     const repair = brief ? repairBriefPrs(brief as never) : null;
@@ -433,7 +439,29 @@ export const contextRequestSchema = lazySchema(() => z.object({
 export type ContextRequest = z.infer<typeof contextRequestSchema>;
 /** `context.json`. v1 (no `version`) had card-bound asks only; it is migrated on load (`migrateContext`). */
 export const CONTEXT_VERSION = 2 as const;
-export const contextFileSchema = lazySchema(() => z.object({ version: z.literal(CONTEXT_VERSION).optional(), requests: z.array(contextRequestSchema) }));
+/**
+ * catch-up-says-what-it-sent: a note the developer sent a card's agent from Catch up (the note box under a card that
+ * isn't a question). It goes straight to that agent through the message queue (`note-<8 hex>`), never through the
+ * Assistant; the queue's settle marks it sent. Kept beside the asks in `context.json`, but it is not a question: Your
+ * questions never lists it.
+ */
+export const NOTE_STATES = ["queued", "sent", "failed"] as const;
+export const sentNoteSchema = lazySchema(() => z.object({
+  id: z.string().min(1).max(80),
+  workspaceId: z.string().nullable(),
+  /** The card's own agent: the one that got the note. */
+  agentId: z.string().min(1).max(200),
+  cardKey: z.string().min(1).max(400),
+  /** The note's first words, for the panel and catch_up_deck. */
+  words: z.string().max(200),
+  by: z.string().max(120),
+  state: z.enum(NOTE_STATES),
+  at: iso,
+  sentAt: iso.nullable(),
+  error: z.string().max(500).nullable().default(null),
+}));
+export type SentNote = z.infer<typeof sentNoteSchema>;
+export const contextFileSchema = lazySchema(() => z.object({ version: z.literal(CONTEXT_VERSION).optional(), requests: z.array(contextRequestSchema), notes: z.array(sentNoteSchema).default([]) }));
 export type ContextFile = z.infer<typeof contextFileSchema>;
 
 /** Questions are kept this long (Your questions' history), and at most this many per workspace (Q172 E=a). */
@@ -504,3 +532,35 @@ export function contextFor(requests: readonly ContextRequest[], card: { workspac
 
 /** The ask as the card's header quotes it: its first sentence ("I don't get it."), not the whole prompt. */
 export const askHeadline = (ask: string): string => (ask.match(/^.+?[.?!](?=\s|$)/)?.[0] ?? ask).slice(0, 120);
+
+/** What the developer last sent about a card from Catch up: a note, or a More context ask, and where it stands. */
+export type SentMark = { what: "note" | "ask"; state: (typeof NOTE_STATES)[number]; at: string };
+/**
+ * catch-up-says-what-it-sent: the newest thing sent about a card (a note or a More context ask), matched on every
+ * surface (`sameCard`). The footer, the More context panel and catch_up_deck read this one answer. A withdrawn ask
+ * reached nobody, so it marks nothing.
+ */
+export function sentOnCard(notes: readonly SentNote[], requests: readonly ContextRequest[], card: { workspaceId: string | null; cardKey: string }): SentMark | null {
+  let note: SentNote | null = null;
+  for (let i = notes.length - 1; i >= 0 && !note; i--) if (sameCard(notes[i], card)) note = notes[i];
+  const r = contextFor(requests, card);
+  const ask: SentMark | null = !r || r.state === "withdrawn" ? null
+    : r.state === "failed" ? { what: "ask", state: "failed", at: r.settledAt ?? r.askedAt }
+    : r.deliveredAt ? { what: "ask", state: "sent", at: r.deliveredAt }
+    : r.state === "asking" ? { what: "ask", state: "queued", at: r.askedAt }
+    : { what: "ask", state: "sent", at: r.settledAt ?? r.askedAt };
+  const mine: SentMark | null = note && { what: "note", state: note.state, at: note.state === "sent" ? note.sentAt ?? note.at : note.at };
+  if (!mine) return ask;
+  if (!ask) return mine;
+  return Date.parse(note!.at) >= Date.parse(r!.askedAt) ? mine : ask;
+}
+/** The mark's words, the queue's own: "Sent · 09:41", "Queued", "Failed" (moves.sentMark and its siblings). */
+/** Whether the card's footer draws the sent mark. On the phone the open More context sheet sits right above the
+ * footer and carries the mark itself, so the footer leaves it out then: one mark on screen, the panel's. */
+export function sentMarkInFooter(mark: SentMark | null, view: { phone: boolean; moreOpen: boolean }): boolean {
+  return !!mark && !(view.phone && view.moreOpen);
+}
+
+export function sentWords(mark: SentMark, now: number, timeZone?: string, tr: Tr = english): string {
+  return mark.state === "sent" ? tr("moves.sentMark", { time: clockLabel(mark.at, now, timeZone) }) : tr(mark.state === "queued" ? "moves.queuedMark" : "moves.failedMark");
+}

@@ -50,8 +50,30 @@ export function withPendingAnswers<W extends { id: string; mainAgentId?: string 
  * Entries the server's copy of a workspace has settled: the question is answered or closed there (this answer landed,
  * or it was answered or withdrawn elsewhere meanwhile). Read from the server's copy, never the overlaid one.
  */
-export function settledAnswers(w: { id: string; questions: readonly Q[] }, pending: Readonly<Record<string, InFlightAnswer>>, key: (workspaceId: string, questionId: string) => string): string[] {
-  return (w.questions ?? []).filter(q => { const p = pending[key(w.id, q.id)]; return !!p && (!!q.closed || !!q.answer || !!p.action && p.action !== "send" && !p.error); }).map(q => key(w.id, q.id));
+export function settledAnswers(w: { id: string; questions: readonly Q[]; settledQuestions?: readonly { id: string }[] }, pending: Readonly<Record<string, InFlightAnswer>>, key: (workspaceId: string, questionId: string) => string): string[] {
+  const live = (w.questions ?? []).filter(q => { const p = pending[key(w.id, q.id)]; return !!p && (!!q.closed || !!q.answer || !!p.action && p.action !== "send" && !p.error); }).map(q => key(w.id, q.id));
+  // a-list-carries-live-work: a delivered answer leaves the lite list for its link form, so a question there has ended
+  // (this answer landed, or it was answered or withdrawn elsewhere). Read only `questions` and an answer whose reply was
+  // lost stayed "Not sent" with its toast for good (a-failed-send-reconciles-with-the-server, 2026-12-18).
+  const gone = (w.settledQuestions ?? []).map(q => key(w.id, q.id)).filter(k => k in pending && !live.includes(k));
+  return [...live, ...gone];
+}
+
+/** What an answer the developer sent is to the server's copy of its question (answerLanded). */
+export type Landed = "landed" | "moot" | "missing";
+/**
+ * Whether the server recorded the answer a failed send carried (a-failed-send-reconciles-with-the-server). A reply can
+ * be lost after the worker recorded the answer (a flaky phone connection): "landed" is a success, never "not sent".
+ * "moot": the question was answered otherwise or closed meanwhile, so nothing is left to send. "missing": the server
+ * has no answer, and the failure stands. `q` is the server's copy (follow.get), null when it isn't there.
+ */
+export function answerLanded(q: { answer?: { choice: string; words?: string | null; by?: string } | null; closed?: unknown } | null | undefined, sent: { choice: string; words?: string }): Landed {
+  if (!q) return "missing";
+  const a = q.answer;
+  // The worker's normalChoice: "Something else" is recorded as `other`.
+  const norm = (c: string) => { const t = c.trim().toLowerCase(); return t === "something else" ? "other" : t; };
+  if (a) return norm(a.choice) === norm(sent.choice) && (a.words ?? "").trim() === (sent.words ?? "").trim() ? "landed" : "moot";
+  return q.closed ? "moot" : "missing";
 }
 
 /**

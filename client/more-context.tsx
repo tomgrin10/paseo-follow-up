@@ -10,7 +10,8 @@ import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode } fro
 import { Platform, View } from "react-native";
 import { Pressable, Text } from "./text";
 import { Icon } from "@getpaseo/plugin/client/ui";
-import { CONTEXT_ASKS, askHeadline, contextFor, keyLabel, questionCardKey, type ContextRequest } from "../shared/catch-up";
+import { CONTEXT_ASKS, askHeadline, contextFor, keyLabel, questionCardKey, sentWords, type ContextRequest, type SentMark } from "../shared/catch-up";
+import { useText } from "./i18n";
 import { contextSource, subscribeContextSource, type ContextSource } from "./context-source";
 import type { ListQuestion, ListWorkspace } from "../shared/list";
 import { errorText } from "../shared/errors";
@@ -154,7 +155,28 @@ export function ContextAnswer({ theme, compact, request, waiting, agent, openCha
  * the card's workspace's main agent, the one that can answer on the card (an-ask-goes-only-to-an-agent-that-can-answer-
  * it). It may wake, because the developer asked. The deck moves on and this workspace comes back when the answer is ready.
  */
-export function MorePanel({ theme, compact, onClose, onAsk, footnote = CATCH_UP_FOOTNOTE, target, blank = false }: { theme: Theme; compact: boolean; onClose: () => void;
+/**
+ * catch-up-says-what-it-sent: what the developer sent the card's agent from Catch up, and where it stands ("Sent · 09:41",
+ * "Queued", "Failed"), with a note's first words when `words` is given. One component for the card's footer and the
+ * More context panel, so both say the same.
+ */
+export function SentMarkLine({ theme, compact, mark, words }: { theme: Theme; compact: boolean; mark: SentMark; words?: string | null }) {
+  const tr = useText();
+  const c = theme.colors; const t = text(c, compact);
+  const said = sentWords(mark, Date.now(), undefined, tr);
+  const tone = mark.state === "failed" ? c.statusDanger : mark.state === "sent" ? c.statusSuccess : c.foregroundMuted;
+  return <View {...({ dataSet: { catchUpSent: mark.state } } as object)} accessibilityLabel={`${tr("moves.sentToAgent")}: ${said}`} style={{ gap: 2, flexShrink: 1 }}>
+    <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
+      <Icon name={mark.state === "sent" ? "CheckCheck" : mark.state === "queued" ? "Clock" : "CircleAlert"} size={13} color={tone} />
+      <Text numberOfLines={1} style={[t.small, { fontWeight: "600", color: mark.state === "failed" ? c.statusDanger : c.foregroundMuted }]}>{said}</Text>
+    </View>
+    {words ? <Text numberOfLines={2} style={[t.small, { color: c.foregroundMuted }]}>{tr("moves.sentNote", { words })}</Text> : null}
+  </View>;
+}
+
+export function MorePanel({ theme, compact, onClose, onAsk, footnote = CATCH_UP_FOOTNOTE, target, blank = false, sent = null }: { theme: Theme; compact: boolean; onClose: () => void;
+  /** What was last sent about this card from Catch up (a note or an ask): said at the panel's top (catch-up-says-what-it-sent). */
+  sent?: { mark: SentMark; words: string | null } | null;
   /**
    * Opened by the layout, not by a press (a wide reader's context column, invariant 301): no suggestion picked and an
    * empty field, so nothing is drafted until the developer chooses. Its own kept draft, never the pressed panel's.
@@ -189,6 +211,7 @@ export function MorePanel({ theme, compact, onClose, onAsk, footnote = CATCH_UP_
       <View style={{ flex: 1 }} />
       <IconButton theme={theme} compact={compact} icon="X" label="Close more context" onPress={onClose} />
     </View><HintBubble hint={help} text={footnote} theme={theme} /></View>
+    {sent && <SentMarkLine theme={theme} compact={compact} mark={sent.mark} words={sent.words} />}
     <View accessibilityRole="radiogroup" style={{ flexDirection: "row", flexWrap: "wrap", gap: 6 }}>
       {CONTEXT_ASKS.map((x, i) => <Pressable key={x.id} accessibilityLabel={compact ? x.label : `${x.label} (${i + 1})`} accessibilityRole="radio" accessibilityState={{ checked: picked === x.id }} onPress={() => { setPicked(x.id); setWords(x.text); }}
         style={{ minHeight: compact ? 36 : 28, justifyContent: "center", paddingHorizontal: 10, borderRadius: 999, borderWidth: 1, borderColor: picked === x.id ? c.foreground : c.border, backgroundColor: picked === x.id ? c.surface2 : "transparent" }}>

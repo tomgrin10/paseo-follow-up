@@ -217,13 +217,16 @@ export function NeedsYouList({ workspace: w, theme, compact, actions, now = Date
       // So does a row with a field (a masked input and its button): inline, they'd squeeze the title to nothing.
       // So does a reviewers row: its one click asks the people its title names, so the title shows them in full. Reviewers
       // and merge rows also carry "Let the agent merge in <repo>" under the text (NoReviewLink).
-      const inline = compact && button && item.kind !== "group" && item.kind !== "send" && item.kind !== "finish" && !(item.kind === "retry" && !item.exhausted) && item.kind !== "person" && item.kind !== "reviewers" && item.kind !== "merge" && item.kind !== "stuck" && !(item.kind === "alert" && (item.failed || item.field)) && !scopeLine && !notice;
+      // So does a row with two buttons (a failed answer's or message's Retry and Open agent, a capped task's Retry and
+      // Open agent): beside two buttons a phone's title was a few letters a line ("Fail / ing... / Sen...", 2026-12-18).
+      const twoButtons = item.kind === "answer" || item.kind === "message" || item.kind === "capped";
+      const inline = compact && button && !twoButtons && item.kind !== "group" && item.kind !== "send" && item.kind !== "finish" && !(item.kind === "retry" && !item.exhausted) && item.kind !== "person" && item.kind !== "reviewers" && item.kind !== "merge" && item.kind !== "stuck" && !(item.kind === "alert" && (item.failed || item.field)) && !scopeLine && !notice;
       if (inline) return <CardRow key={item.key} theme={theme} compact first={index === 0 && flush} style={flush ? { paddingHorizontal: 0 } : undefined}>
         <RevealScope style={{ flexDirection: "row", alignItems: "center", gap: 10 }}>
           <View><Icon name={g.name} size={16} color={g.color} /></View>
           <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
             {!said && (item.kind === "question" ? <QuestionTitle question={{ id: item.questionId, title: item.title }} colors={c} numberOfLines={2} style={titleStyle(t.label)} /> : <RichText numberOfLines={2} style={titleStyle(t.label)}>{item.title}</RichText>)}
-            {"detail" in item && !!item.detail && !sameText(item.detail, item.title) && <RichText linkColor={c.foreground} numberOfLines={item.kind === "answer" || item.kind === "message" ? 3 : 1} style={t.meta}>{item.detail}</RichText>}
+            {"detail" in item && !!item.detail && !sameText(item.detail, item.title) && <RichText linkColor={c.foreground} numberOfLines={1} style={t.meta}>{item.detail}</RichText>}
           </View>
           <View>{pair ?? button}</View>
           {/* Top right, a step away from the action so a thumb aimed at it doesn't land here. */}

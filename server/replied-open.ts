@@ -32,10 +32,17 @@ export function stillOpenAfterReply(note: { at: number; ids: string[] } | null, 
   return note.ids.filter(id => stillApplies(id, byId) && (id !== "card" || cardAsks));
 }
 
+/**
+ * One note per agent, kept the same way under two names:
+ * - `replied`: the developer's free text this turn left the card's asks open (the turn-end event path and the
+ *   needs_you nudge's stale-card rule read it).
+ * - `asks` (issue #928, invariant 995): the card's open asks, written when the card opens and gone once they settle.
+ *   The UserPromptSubmit hook reads it to name the open ask at the turn's start, so the Stop hook never has to.
+ */
 export class RepliedOpen {
   private notes = new Map<string, { at: number; ids: string[] }>();
-  constructor(private directory: string, private now: () => number = Date.now) {}
-  private path(agentId: string) { return join(this.directory, "hook-state", `replied-${agentId}.json`); }
+  constructor(private directory: string, private now: () => number = Date.now, private name: "replied" | "asks" = "replied") {}
+  private path(agentId: string) { return join(this.directory, "hook-state", `${this.name}-${agentId}.json`); }
   get(agentId: string): { at: number; ids: string[] } | null { return this.notes.get(agentId) ?? null; }
 
   /** Keep the open ones of `ids` for this agent's turn end; none clears the note. */
@@ -44,7 +51,8 @@ export class RepliedOpen {
     const byId = new Map(questions.map(q => [q.id, q]));
     const open = ids.filter(id => stillApplies(id, byId));
     if (!open.length) {
-      if (!this.notes.delete(agentId)) return;
+      // An asks note can outlive the worker that wrote it (a reload), so its clear always removes the file.
+      if (!this.notes.delete(agentId) && this.name !== "asks") return;
       await rm(this.path(agentId), { force: true });
       return;
     }

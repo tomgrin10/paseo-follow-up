@@ -2,7 +2,7 @@ import { finishedTask } from "../shared/finished";
 import { checkedCommand } from "../shared/terminal-command";
 import { randomUUID } from "node:crypto";
 import type { Obligation, Workspace } from "../shared/model";
-import { lifecycleOnly } from "../shared/follow-up";
+import { lifecycleWrite } from "../shared/follow-up";
 import { communicationKey, communicationSchema, replyRecorded, type Communication } from "../shared/communication";
 import { storedTrigger, type TaskTrigger, type TaskTriggerInput } from "../shared/task-trigger";
 import { currentQuestion } from "../shared/questions";
@@ -36,6 +36,8 @@ type Update = {
   new?: boolean;
   /** The files it edits, paths or globs (coordination's lanes and hot files). [] clears them; left out keeps them. */
   touches?: string[];
+  /** An upstream issue or PR link it waits for (working-means-something-is-moving); null clears, left out keeps. */
+  waitsFor?: string | null;
 };
 /**
  * a-new-task-is-checked-once: a write without an id is checked against this workspace's open tasks, once, here. The
@@ -81,7 +83,7 @@ export function updateObligation(w: Workspace, input: Update): Obligation {
   const needWithCommand = command ? "action" as const : need;
   if (finishedTask({ status }) && !(existing?.status === status ? evidence.trim() : input.evidence?.trim())) throw new Error("Completed or waived work requires result evidence.");
   if (afterPrs.some(key => !w.prs.some(p => p.key === key))) throw new Error("Register dependency PRs before referencing them.");
-  if (lifecycleOnly({ title, afterPrs })) throw new Error("PR approval, merging and deployment belong in Pull requests. Record a concrete follow-up action such as verifying behavior after deployment, with afterPrs and dependencyStage=deployed.");
+  if (lifecycleWrite(existing, { title, afterPrs })) throw new Error("PR approval, merging and deployment belong in Pull requests. Record a concrete follow-up action such as verifying behavior after deployment, with afterPrs and dependencyStage=deployed.");
   const destination = communication ? communicationSchema.parse({ ...existing?.communication, ...communication }) : existing?.communication;
   if (destination?.replyUrl && !replyRecorded(destination)) throw new Error("The reply receipt must be a different message in the original Slack workspace/channel/thread.");
   if (destination && status === "done" && !replyRecorded(destination)) throw new Error("A draft is not a sent reply. Record communication.replyUrl before completing this task; use blocked when posting is unavailable or uncertain.");
@@ -127,9 +129,11 @@ export function updateObligation(w: Workspace, input: Update): Obligation {
     if (pointed && ask) existing.coveredBy = pointed.id;
     if (input.note) existing.note = input.note;
     if (input.touches) { if (input.touches.length) existing.touches = [...new Set(input.touches)]; else delete existing.touches; }
+    if (input.waitsFor === null) delete existing.waitsFor;
+    else if (input.waitsFor && input.waitsFor !== existing.waitsFor?.url) existing.waitsFor = { url: input.waitsFor, at: new Date().toISOString() };
     return existing;
   }
-  const added = { ...record, ...(recheckAt ? { recheckAt } : {}), ...(finishedAt ? { finishedAt } : {}), ...(blockedAt ? { blockedAt } : {}), ...(ask ? { ask } : {}), ...(needWithCommand ? { need: needWithCommand } : {}), ...(command ? { command } : {}), ...(pointed && ask ? { coveredBy: pointed.id } : {}), ...(input.caller ? { createdBy: input.caller } : {}), ...(input.note ? { note: input.note } : {}), ...(input.touches?.length ? { touches: [...new Set(input.touches)] } : {}), id: randomUUID(), revision: 0 };
+  const added = { ...record, ...(recheckAt ? { recheckAt } : {}), ...(finishedAt ? { finishedAt } : {}), ...(blockedAt ? { blockedAt } : {}), ...(ask ? { ask } : {}), ...(needWithCommand ? { need: needWithCommand } : {}), ...(command ? { command } : {}), ...(pointed && ask ? { coveredBy: pointed.id } : {}), ...(input.caller ? { createdBy: input.caller } : {}), ...(input.note ? { note: input.note } : {}), ...(input.touches?.length ? { touches: [...new Set(input.touches)] } : {}), ...(input.waitsFor ? { waitsFor: { url: input.waitsFor, at: new Date().toISOString() } } : {}), id: randomUUID(), revision: 0 };
   w.obligations.push(added); return added;
 }
 

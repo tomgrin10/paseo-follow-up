@@ -32,7 +32,7 @@
     "verify:quick": "npm run typecheck && npm run check:notes && npm test && node --test button-visibility.test.mjs && npm run test:native && npm run test:trust",
     "test:trust": "node scripts/check-trust-bypass.mjs",
     "preview": "node scripts/check-install.mjs --keep",
-    "test:install": "node scripts/check-install.mjs && node scripts/check-wait.mjs && node scripts/check-archived-lookup.mjs && tsx scripts/check-voice-install.mjs",
+    "test:install": "node scripts/check-install.mjs && node scripts/check-agent-tools.mjs && node scripts/check-wait.mjs && node scripts/check-archived-lookup.mjs && tsx scripts/check-voice-install.mjs",
     "test:move": "tsx scripts/check-move.mjs",
     "test:move:registry": "tsx scripts/check-move.mjs --registry",
     "test:registry-updates": "tsx scripts/check-registry-updates.mjs",
@@ -40,7 +40,7 @@
     "test:no-gh": "node scripts/check-no-gh.mjs && node scripts/check-no-gh.mjs --signed-out",
     "test:native": "node scripts/check-native-tools.mjs --agents 10",
     "prepare": "node scripts/build.mjs",
-    "prepack": "node scripts/build-client.mjs",
+    "prepack": "node scripts/build.mjs && node scripts/build-client.mjs",
     "postpack": "node scripts/build-client.mjs --clean",
     "test:scale": "node scripts/scale-check.mjs --young-cap 8 --workspaces 140 --awake 5 --idle 90 --realistic --rss-budget realistic --idle-rss-budget realistic --cpu-budget realistic --request-budget 2",
     "test:scale:live": "node scripts/scale-check.mjs --workspaces 140 --awake 5 --live-sized --busy 180 --cycles 2,120,180 --idle 90 --rss-budget 300 --idle-rss-budget 240 --cpu-budget 3 --request-budget 2 --budgets-report-only",
@@ -59,8 +59,8 @@
     "check:paseo-keys": "tsx scripts/check-paseo-keys.ts"
   },
   "devDependencies": {
-    "@babel/core": "7.29.17",
-    "@babel/plugin-transform-block-scoping": "7.29.17",
+    "@babel/core": "7.29.19",
+    "@babel/plugin-transform-block-scoping": "7.29.18",
     "@getpaseo/client": "0.21.1",
     "@getpaseo/plugin": "0.21.1",
     "@tanstack/react-query": "^5.108.2",
@@ -73,7 +73,7 @@
     "tsx": "^4.20.0",
     "typescript": "^7.0.2",
     "typescript-5": "npm:typescript@^5.9.3",
-    "zod": "4.6.6"
+    "zod": "4.6.7"
   },
   "allowScripts": {
     "esbuild": false,
@@ -113,7 +113,7 @@
     "i18next": "26.3.4",
     "ws@6": "6.2.7",
     "ws@7": "7.5.14",
-    "zod": "4.6.6"
+    "zod": "4.6.7"
   },
   "dependencies": {
     "opus-decoder": "0.7.12"

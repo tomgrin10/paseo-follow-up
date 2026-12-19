@@ -1,6 +1,16 @@
 import type { ListCache } from "./list-cache";
 import type { State } from "../shared/model";
 import { READS_PUSH_MS, type EntryPatch, type ListEntry, type ReadStamps } from "../shared/list";
+import { usageKey, type Usage } from "../shared/usage";
+
+/**
+ * The home feed's key: every field the value carries, so a change to any of them (a Catch up note going from queued
+ * to sent or failed, catch-up-says-what-it-sent) reaches the client. Only `usage` is coarsened (usageKey), so its
+ * meters' small moves don't push. A key that listed fields by hand dropped `notes`.
+ */
+export function homeFeedKey(value: Record<string, unknown>): string {
+  return JSON.stringify(Object.keys(value).sort().map(k => [k, k === "usage" ? usageKey(value[k] as Usage | null) : value[k] ?? null]));
+}
 
 /**
  * Pushes instead of client polling (Paseo 0.16 subscriptions, plan item 6). A feed is one shared serve per topic: a

@@ -21,7 +21,7 @@ export default {
  * sends are past their settle minute on screen. Then: the workspace view's stack ladder ("Restack waiting since …") as
  * a tab at 1440, the side panel and a phone; acme-gift-cards' conflict line the same way; and Paseo's own sidebar rows
  * with the Waiting badge (muted and amber) at 1440 and on a phone; light and dark. Fails when a line or badge is missing.
- * Needs Paseo 0.17.1+ for the row badge (HARNESS_PASEO=0.16 runs the ~/.local CLI).
+ * Needs Paseo 0.17.1+ for the row badge (HARNESS_PASEO=newest runs agent-pins.json's newestPaseo).
  */
 async function restackWaitingShots({ shoot: shootAny, call, seeded, home }) {
   const { BASE, DESKTOP, PHONE, RESTACK_WAIT_STATES, VIEW, actPlanned, clockFile, inboxTicks, log, openChat, openHome, out, setDaemonClock, think, until } = kit;

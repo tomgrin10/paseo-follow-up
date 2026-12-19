@@ -195,7 +195,7 @@ export function liveLinkedSources(tools: SourceDirectory = sourceDirectory()): L
   return {
     async issue(key) { const i = await about.linear(key); return i ? { title: i.title, state: i.state, url: i.url } : null; },
     async teams() {
-      return parseLinearTeams(await tools.call("linear", "list_teams", {}, { reason: "which Linear keys are real", timeoutMs: 45_000, fit: false }));
+      return parseLinearTeams(await tools.call("linear", "list_teams", {}, { reason: "which Linear keys are real", timeoutMs: 45_000, fit: false, trigger: "background" }));
     },
   };
 }

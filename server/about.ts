@@ -76,7 +76,7 @@ export function parseSlackThread(text: string): SlackThread | null {
  */
 export function liveSources(tools: SourceDirectory = sourceDirectory(), api: Pick<GithubApi, "rest"> = githubApi(), lab: () => Promise<GlabApi> = () => import("./gitlab").then(m => m.glabApi())): AboutSources {
   // Whichever servers have Linear's and the chat source's tools (found by shape: nothing-built-in-about-a-workplace).
-  const opts = { reason: "what a workspace is about", timeoutMs: 45_000, fit: false };
+  const opts = { reason: "what a workspace is about", timeoutMs: 45_000, fit: false, trigger: "background" } as const;
   return {
     async linear(key) { return parseLinearIssue(await tools.call("linear", "get_issue", { id: key }, opts)); },
     async slack(channel, ts) { return parseSlackThread(await tools.call("chat", "thread", { channel_id: channel, message_ts: ts, limit: 1 }, opts)); },

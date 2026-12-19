@@ -40,7 +40,9 @@ still controls focus. `tests/move-testids.test.ts` pins the strings, every rende
 - Use native React Native controls and host theme tokens (`client/theme.ts`).
 - Write font sizes as plain numbers, tuned at Paseo's default size, and draw text through `Text` and `Field`
   (`client/text.tsx`, `client/field.tsx`): they follow Paseo's Settings → Appearance → Interface size on 0.21+
-  (`client/type-scale.tsx`, invariant 479). Text drawn outside React Native (a DOM node) takes `useScaledSize`.
+  (`client/type-scale.tsx`, invariant 479). An agent's words follow Content size and code follows Code size instead:
+  wrap such text in `TextRole` (`RichText` with `markdown` already does; code blocks use `role="code"`). Text drawn
+  outside React Native (a DOM node) takes `useScaledSize`.
 - Use the type scale in `client/kit.tsx`.
 - A kit `Button` never cuts a word (`a-button-never-cuts-a-word`): in a narrow column it drops its key hint, then
   draws its `shortTitle`, then its icon alone (name on hover and in its accessible label). Give a long label a
@@ -102,7 +104,12 @@ still controls focus. `tests/move-testids.test.ts` pins the strings, every rende
   mounted, `runAction` uses the host toast. A sent answer stays in `client/pending-answers.ts` (localStorage on web
   and desktop, memory on phones) until the client's copy has it, and every surface reads it as answered at once
   through one overlay (`shared/optimistic-answers.ts`, invariant 138 `answering-is-optimistic`); a failed one is open
-  again with "Not sent · Retry", the pick, the words and the images.
+  again with "Not sent · Retry", the pick, the words and the images. A send that throws is never "not sent" on its own
+  say (`a-failed-send-reconciles-with-the-server`): every answer path sends through `sendAnswerChecked`, which reads
+  the server's copy (`useAnswerRead`, `client/workspace-data.ts`) and calls this answer recorded a success, answered
+  otherwise or withdrawn the moot refusal, and only no answer a failure. The failure toast carries `settled`
+  (`ActionSpec`), so it never shows over, and leaves once, an answer the server's copy settles, the lite list's
+  `settledQuestions` included. On a phone a toast with buttons puts its words on their own line.
   `tests/quick-actions.test.ts` fails when a dialog closes in a mutation's `onSuccess`. Left blocking, with the
   reason in the test: Merge and merge-when-ready, which re-check the stack and can ask again.
 - **The composer pill is always a popover**, Undo included (Paseo 0.16 draws a chevron on popover pills;
@@ -131,6 +138,7 @@ still controls focus. `tests/move-testids.test.ts` pins the strings, every rende
 | `client/shared-read.ts` | `sharedRead`: a read the client's modules make together at mount (the Display document on Paseo 0.15, the usage meters) goes out once; a caller joins the read in flight or, for `freshMs`, reuses its answer (one-read-per-key-at-mount, invariant 142). On Paseo 0.16 the feeds' first events are the documents, so Home's order and the search shortcut read none, and each feed is subscribed once: Home's order follows the Display store's feed (`followDisplayDoc`, `client/display-store.ts`). |
 | `client/home-list.tsx`, `shared/list-entries.ts` | The one virtualised list, used by Home and the sidebar view; `listEntries` builds what it draws, in order. A desktop row's badges and PR chip sit in `ChipRail`, which yields (shrinks, drops the last chip in `railChips`' red-amber-green-grey order, truncates) before the time column moves (invariant `row-chips-never-cover-the-time`, `tests/row-chips.test.ts`). A red chip (Conflict, failed checks) never folds: the rail holds its width (`railHolds`, capped by the room the row leaves, `holdsCss`) and the line gives way first (invariant `a-red-chip-never-folds`, `tests/red-chip-never-folds.test.ts`). A phone row draws the same chips as text in its meta line, badges and the PR in the rail's order, from `metaChips` (`shared/home.ts`); the sidebar view's one-line rows keep the PR alone (invariant `a-phone-row-says-what-the-desktop-row-says`, `tests/phone-row-says-the-rail.test.ts`). A row draws again only when what it shows moved: `Row` compares its search hit by value (`sameHit`), the result pick is one stable callback, and `ChipRail` and the time are memoised on the row's `sig`, so a key in the search redraws only rows whose highlight moved (invariant `typing-never-redraws-unchanged-rows`, `tests/search-rows.test.ts`). |
 | `client/home-chrome.tsx` | Omnibox (the field takes each key at once; results follow the typed query through `useDeferredValue`, and Enter reads the typed query's own results with `enterItem`), Display menu (`DisplayMenu`) and its filter line, status strip, provider and memory meters. |
+| `client/off-screen-hold.tsx` | The sidebar view while it is off screen: Paseo keeps it mounted under a closed phone drawer or a collapsed sidebar, so `HoldWhileHidden` holds its list in React's `Activity` (hidden) while the host says `visible: false` or, on web, an IntersectionObserver can't see it; the list catches up in one render when it shows. A host that says neither, or a React without `Activity`, draws as before (invariant 949, `tests/off-screen-hold.test.ts`). |
 | `client/list-keys.ts`, `shared/list-keys.ts` | The keyboard walk through a list's rows, for Home and the sidebar view. See [Keyboard walk](#keyboard-walk). |
 | `client/current-row.tsx`, `shared/current-row.ts` | Where am I (AGENTS.md invariant 355): the current row's foreground bar and once-only pulse (`CurrentMark`), the edge marker with its name while it is scrolled off (`CurrentWaypoint`), and the reveal on a switch that never moves a list being scrolled (`useCurrentRow`, `mayReveal`). `listEntries`' `current` keeps the row drawn through folds, pages and Display's filters. |
 | `client/row-menu.tsx`, `client/menu-item.tsx`, `client/row-actions.ts`, `shared/row-menu.ts`, `client/panel-menu.tsx`, `client/rename.tsx` | The row menu: right-click, long-press or the menu key (Shift+F10) on a Home row or search result. See [Row menu](#row-menu). |
@@ -252,7 +260,7 @@ Project, Host (two hosts or more) and Labels (once there are any) filters ([need
 and Background (Hidden or Shown); **Arrange**: Group by (Status, Project, None) and Sort by; **Each row**: Title
 (title or branch name) and Details (branch, project, pull request, labels, last activity, its value naming what is on,
 `detailsValue`; each draws in every layout, wide Home rows put branch, project and labels on a line under the row,
-invariant `show-means-shown`). It is one Display field, `home_view` (`shared/home-arrange.ts`), shared with Home; a
+invariant `show-means-shown`; labels only on a workspace's own row, see [Workspace labels](#workspace-labels)). It is one Display field, `home_view` (`shared/home-arrange.ts`), shared with Home; a
 filter on puts a neutral dot on the icon and one "Project: acme/app · 2 need you elsewhere · Clear" line above the list. Paseo's pins (`pinnedAt`) are the Pinned section on top, the Assistant
 first; a host without pins draws none (invariant `sidebar-view-is-paseo-s-sidebar-plus-follow-up-s-line`). Under the
 filter bar, above Pinned, one wrapping row of status badges ("12 Needs you", "4 Working"; `StatusBadges` in
@@ -1073,7 +1081,7 @@ takes away can be under the pointer.
 Invariant 1009 (`an-icon-says-what-it-is`). A control whose face is only an icon (a ×, a gear, a source's mark in the
 Assistant's row, a status glyph) says what it is: `{...hoverTitle(label)}` (`client/hover-title.ts`, the DOM side pure
 in `shared/hover-title.ts`) sets the node's `title` on desktop and shows the same text on a long-press where there is
-no hover (`showLabel`, `client/label-tip.tsx`, standing against the pressed control: `labelPlace` puts it under it, or above it
+no hover (`showLabel`, `client/label-store.ts`; `client/label-tip.tsx` draws it on native, standing against the pressed control: `labelPlace` puts it under it, or above it
 with no room, inside the window, touching within 3 px; on the web one element at the end of the body, above every layer; on
 native the topmost `LabelHost`, which every `Layer` and `ToastHost` mounts; never a toast, so it can't push out an
 Undo); with no words it returns no `onLongPress`; the same words are its `accessibilityLabel`. React Native Web drops a `title` prop on a Pressable or
@@ -1083,7 +1091,9 @@ always carries it, and `SmallButton` and `Segmented` in their icon-only forms. T
 there and its state; a server no product or recipe names wears an icon from a word in its name or its first letter,
 so two of them never look alike. `tests/icon-hover-label.test.ts` parses every client file and fails on an icon-only
 pressable (no words always drawn: a word behind `&&` doesn't count) without `hoverTitle` or an accessibility label,
-with a short allow list (the hint ?, a PR link's preview) that says why.
+with a short allow list (the hint ?, a PR link's preview) that says why. A control with an `accessibilityHint` shows that hint the same way (`withHint` in
+Follow-up's own `Pressable` and `Text`, `client/text.tsx`), after the label when it is icon-only, unless it passes
+`hintTitle={false}` because it opens its own preview on hover; `FooterLink` in the pill popover requires a hint.
 
 ## Cut lines on hover
 
@@ -1277,3 +1287,17 @@ menu and Settings → Sidebar list one Follow-up item instead of four.
 - **Host API:** `addSidebarHeaderItem` with Follow-up's own `Component`, `SidebarRow`'s `trailing` slot and the
   item's `openScreen` and `currentScreen`, all in Paseo's plugin types since 0.15. Nothing here needs a newer Paseo,
   and nothing reaches into Paseo's own sidebar settings, which a plugin can't read or change.
+
+## Workspace labels
+
+Paseo's workspace labels (a dot and a name: one the developer set, or one another plugin set, such as a "Deferred"
+label while some agent in the workspace has messages scheduled) describe the whole workspace, never one ask
+(`an-item-row-never-shows-workspace-labels`). `shared/home-arrange.ts`'s `itemRow` says which rows are items: a
+Needs-you or Updates row, whose line is an ask or an update. `rowDetail` leaves labels off those rows in every layout,
+so a label never sits beside a question and its PR where it would read as their state. The workspace's own row (any
+other group) and its header (`client/header.tsx`, `client/view-r-header.tsx`, fed by `useWorkspaceLabels` from Paseo's
+workspace list, no read of its own) show them. Each label is `WorkspaceLabel` (`client/workspace-labels.tsx`): on hover
+it says what it is (`workspaceLabelTip`, `shared/workspace-labels.ts`, the same `hoverTitle` rule as invariant 1009),
+and a phone long-presses the header's label for the same words. Paseo's label catalog keeps only a name and a colour,
+so the tip says "Workspace label"; once Paseo records who set a label, the tip should name it.
+Guarded by `tests/workspace-labels-off-items.test.ts` and the status invariant of the same id.

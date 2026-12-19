@@ -92,8 +92,10 @@ test("invariant 280 is registered and holds on the grid", () => {
   assert.equal(inv!.check(workspace({}), Date.parse(T0)), null);
 });
 
-test("turn-end: one short line names a question still open after the developer's free text, only then", () => {
-  const base = { trigger: "hook" as const, role: "main" as const, root: true, nudgeOn: true, changed: false, synced: false, needsYouCalled: true, askedElsewhere: false, bookkeeping: false, due: [], receipt: {}, now: Date.parse(T0) };
+// Issue #928: with the hook the open ask is said at the turn's start (tests/open-ask-at-turn-start.test.ts); the turn end
+// names it only on the event path, where nothing was said at the start.
+test("turn-end (event path): one short line names a question still open after the developer's free text, only then", () => {
+  const base = { trigger: "event" as const, developerTurn: true, role: "main" as const, root: true, nudgeOn: true, changed: false, synced: false, needsYouCalled: true, askedElsewhere: false, bookkeeping: false, due: [], receipt: {}, now: Date.parse(T0) };
   const quiet = turnEndDecision({ ...base });
   assert.equal(quiet.any, false, "an ordinary turn says nothing");
   const d = turnEndDecision({ ...base, stillOpen: ["Q31"] });
@@ -116,7 +118,7 @@ test("turn-end event (no hook): the same line from the worker's facts", () => {
   assert.equal(none.text, null);
 });
 
-test("the reply note: kept current by the worker, read by the Stop hook for this turn only", async (t) => {
+test("the reply note: kept current by the worker, read for this turn only", async (t) => {
   const { RepliedOpen, stillOpenAfterReply } = await import("../server/replied-open");
   const { tempDir } = await import("./support/store-temp-dir");
   const { readFile } = await import("node:fs/promises");
@@ -138,7 +140,7 @@ test("the reply note: kept current by the worker, read by the Stop hook for this
   assert.deepEqual(repliedStillOpen({ at: start - 120_000, ids: ["Q31"] }, turn, false), [], "a note from an earlier turn");
   assert.deepEqual(repliedStillOpen({ at: start + 1000, ids: ["Q31"] }, turn, true), [], "a contributor owns no card");
   const d = stopDecision({ workspace: { id: "w-acme" }, contributor: false, root: true, brief: { enable_inbox: true, enable_brief_nudge: true }, agentId: "main-1", turn, synced: null, called: { at: start + 10 }, due: [], receipt: {}, now: start + 60_000, replied: { at: start + 1000, ids: ["Q31"] } });
-  assert.deepEqual(d.stillOpen, ["Q31"]); assert.equal(d.any, true);
+  assert.deepEqual(d.stillOpen, [], "issue #928: the Stop hook never continues the turn for it"); assert.equal(d.any, false);
   // The event path's read: the same rule, plus a record_answer call in the turn's items.
   assert.deepEqual(stillOpenAfterReply(r.get("main-1"), start, [open]), ["Q31"]);
   assert.deepEqual(stillOpenAfterReply(r.get("main-1"), start, [open], [{ type: "tool_call", callId: "c1", name: "mcp__paseo__follow_record_answer", status: "completed" }]), []);

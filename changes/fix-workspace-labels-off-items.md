@@ -1,0 +1,1 @@
+- Home's Needs-you and Updates rows no longer show a workspace's labels (such as Deferred) beside the ask, where they read as its state. Labels show on the workspace's own row and in its header, and hovering one says what it is.

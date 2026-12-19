@@ -155,7 +155,7 @@ export type InboxEvent =
    * (register_pr agentMerges) or its repository's maintainers did, so it wakes a "until this PR merges" snooze but flags nobody. Older events: neither. */
   | { type: "pr_closed"; dedupeKey: string; detail: string; prKey: string; merged?: boolean; quiet?: boolean; title?: string }
   /** The outside facts (FACT_REASONS) that still hold for this agent's PRs: a flag whose fact ended is withdrawn. */
-  | { type: "facts_live"; live: Reason[] }
+  | { type: "facts_live"; live: Reason[]; /** PRs with a review request sent or in flight: their reviewers card was answered, not moved on. */ requested?: string[] }
   /** The agent's open ask whose linked PRs all ended (shared/brief.ts askExpired): its finish stops asking. */
   | { type: "ask_ended"; briefId: string }
   /** `dismissed`: the developer's Dismiss, a sign-off that also remembers the brief's ask so it isn't flagged again. */

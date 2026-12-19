@@ -1016,7 +1016,9 @@ export class PrInbox {
       ...(typeof pr.title === "string" ? { title: pr.title } : {}), ...(state ? { state } : {}), ...(row ? { pr: row, logins } : {}) };
     // The row's own update time when the list doesn't hold it yet (a PR opened by its link before the list read), so
     // the list's read of the same PR, landing after, reuses this one instead of asking GitHub again (invariant 807).
-    this.details.set(key, { head: String(pr.headRefOid ?? ""), updatedAt: known?.updatedAt ?? row?.updatedAt ?? 0, at: this.now(), value, branch, closing, pending: pendingOf(pr) });
+    // The reply's own update time when it draws no row, so which of the two reads lands first never moves the kept read
+    // (invariant 443: a list landing after the pane's first read re-read a signed read inside its 300 s, 12-19).
+    this.details.set(key, { head: String(pr.headRefOid ?? ""), updatedAt: known?.updatedAt ?? row?.updatedAt ?? ms(pr.updatedAt), at: this.now(), value, branch, closing, pending: pendingOf(pr) });
     if (this.details.size > 50) this.details.delete(this.details.keys().next().value!);
     return this.queuedDetail(value);
   }

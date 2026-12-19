@@ -19,7 +19,7 @@ const built = buildSettingsIndex();
 const top = (q: string) => searchSettings(q)[0]?.entry;
 const labels = (q: string, n = 5) => searchSettings(q).slice(0, n).map(h => h.entry.label);
 
-test("the committed index is the one the screens build, and the walk read every label", () => {
+test("the built index is the one the screens build, and the walk read every label", () => {
   assert.equal(readFileSync(new URL(`../${OUT}`, import.meta.url), "utf8"), renderSettingsIndex(built), "run node scripts/settings-index.mjs");
   assert.deepEqual(built.unread, [], "a settings row's label the walk can't read: make it static, or list it in UNREAD_OK with why");
 });

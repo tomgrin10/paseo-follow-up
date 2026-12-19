@@ -6,13 +6,17 @@
 // every host's, and Read, Reply, Make a task, Ask again and a More context ask go to the copy that owns the question
 // (client/fleet.ts, ownerOfQuestion). With no fleet on screen it is the mounted copy's, as before.
 import type { RpcInput } from "@getpaseo/plugin";
-import type { ContextRequest } from "../shared/catch-up";
-import type { contextAskRpc, questionActionRpc } from "../shared/contracts";
+import type { ContextRequest, SentNote } from "../shared/catch-up";
+import type { catchUpNoteRpc, contextAskRpc, questionActionRpc } from "../shared/contracts";
 
 export type ContextSource = {
   context(): ContextRequest[];
   subscribe(listener: () => void): () => void;
   askContext(input: RpcInput<typeof contextAskRpc>): Promise<{ request: ContextRequest }>;
+  /** Catch up's sent notes (catch-up-says-what-it-sent); absent on a source that has none. */
+  notes?(): SentNote[];
+  /** A note from Catch up, straight to the card's own agent (follow.catch-up-note). */
+  sendNote?(input: RpcInput<typeof catchUpNoteRpc>): Promise<{ note: SentNote }>;
   /** Your questions' acts (follow.question-action): the store takes the result at once. */
   questionAction?(input: RpcInput<typeof questionActionRpc>): Promise<{ request: ContextRequest; reply?: ContextRequest; taskId?: string }>;
   /** Reads the asks once. A 0.15 host has no feed, and the store starts empty, so a fresh panel would miss an ask. */

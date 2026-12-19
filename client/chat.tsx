@@ -2,6 +2,7 @@ import { useState } from "react";
 import { chatCardsOn } from "./display-store";
 import { Platform, View } from "react-native";
 import { Pressable, Text } from "./text";
+import { TextRole } from "./type-scale";
 import type { PluginClientContext, PluginTimelineItemProps } from "@getpaseo/plugin/client";
 import { Icon, ScrollView } from "@getpaseo/plugin/client/ui";
 import { FOLLOW_TOOL_ICON, answerCardSchema, answerCardWhose, batchCardSchema, createMomentLedger, parseBatchPrompt, toolRowSchema, type AnswerCard, type BatchCard, type ToolRow } from "../shared/chat";
@@ -27,7 +28,7 @@ const TOOL_ICON = FOLLOW_TOOL_ICON;
 function Expanded({ text, color, border }: { text: string; color: string; border: string }) {
   return <View style={{ borderWidth: 1, borderTopWidth: 0, borderColor: border, borderBottomLeftRadius: 8, borderBottomRightRadius: 8, overflow: "hidden" }}>
     <ScrollView style={[STABLE_GUTTER, [{ maxHeight: 300 }, Platform.OS === "web" ? ({ overscrollBehavior: "contain" } as object) : null]]} contentContainerStyle={{ paddingHorizontal: 12, paddingVertical: 8 }}>
-      <Text selectable style={{ color, fontFamily: mono(), fontSize: 12, lineHeight: 18 }}>{text}</Text>
+      <TextRole role="code"><Text selectable style={{ color, fontFamily: mono(), fontSize: 12, lineHeight: 18 }}>{text}</Text></TextRole>
     </ScrollView>
   </View>;
 }

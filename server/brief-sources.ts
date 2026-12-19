@@ -25,7 +25,7 @@ export type BriefSourcesDeps = {
   probe: (id: RecipeId | "github") => Promise<void>;
   deviceZone: () => string | null;
   /** One Ask of a server (server/ask.ts askSource, bound to the worker's directory, jobs and the Summary's role). */
-  ask?: (server: string, opts: { since: number; plan: AskPlan | null; timeZone: string; trigger?: "developer" | "background" }) => Promise<AskResult>;
+  ask?: (server: string, opts: { since: number; plan: AskPlan | null; timeZone: string; trigger: "developer" | "background" }) => Promise<AskResult>;
   /** The governor says the VM is tight: the morning's asks wait (they spend model calls). */
   tight?: () => boolean;
   /**
@@ -182,7 +182,7 @@ export class BriefSources {
    * One Ask of an Ask source (a preview, a Retry or the morning's): its plan reused while fresh, its result kept as
    * the source's last ask. "Since" is its last morning ask, else a day ago.
    */
-  private async ask(row: BriefSource, preview: boolean, trigger: "developer" | "background" = "background"): Promise<void> {
+  private async ask(row: BriefSource, preview: boolean, trigger: "developer" | "background"): Promise<void> {
     if (!this.d.ask || !row.server) return;
     const file = await this.d.store.read();
     const last = file.sources.asked[row.id];
@@ -223,7 +223,7 @@ export class BriefSources {
         if (last && !last.preview && Date.parse(last.at) >= dayStart) continue;
         if (this.d.tight?.()) break;
         const before = last && !last.preview ? JSON.stringify(last.items) : null;
-        await this.ask(row, false);
+        await this.ask(row, false, "background");
         const after = (await this.d.store.read()).sources.asked[row.id];
         if (after && !after.error && JSON.stringify(after.items) !== before) changed = true;
       }

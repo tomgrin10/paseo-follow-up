@@ -1,0 +1,1 @@
+- An agent can again close or re-date a task whose title starts with a word like Merge. Only a new or changed title is checked for being PR upkeep.

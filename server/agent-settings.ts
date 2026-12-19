@@ -125,6 +125,19 @@ export class AgentSettingsStore {
     this.tail = next.catch(() => undefined);
     return next;
   }
+  /** What moves a task (shared/task-movers.ts): on unless the developer turned it off. */
+  setTaskMovers(enabled: boolean): Promise<AgentSettingsFile> {
+    const next = this.tail.then(async () => {
+      const { file, invalid } = await this.load();
+      const copy: AgentSettingsFile = { ...structuredClone(file), enable_task_movers: enabled };
+      if (enabled) delete copy.enable_task_movers;
+      this.cached = { file: copy, invalid };
+      this.persist.set(copy);
+      return copy;
+    });
+    this.tail = next.catch(() => undefined);
+    return next;
+  }
   /** Wait for background jobs: on unless the developer turned it off. */
   async waitEnabled(): Promise<boolean> { return (await this.load()).file.enable_wait !== false; }
   setWait(enabled: boolean): Promise<AgentSettingsFile> {

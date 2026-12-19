@@ -322,11 +322,13 @@ Queued with when it retries, Retrying, Failed with **Retry**, Not sent) and clea
   something and has no stored question behind it shows a quiet Reply beside its main button on every surface; a card
   about a question answers it with Something else (an action card's Reply instead), so the card and the question never
   disagree, and a Reply sent to such a card is refused with that way. A developer message on a failed or paused
-  turn's card retires it as any new turn does; Retry has its own event. After free text in chat that leaves a card
-  open, that turn's end check names it ("Q7 is still open: if their message answered it, call record_answer.", or
-  "Your card is still open: … record_answer with id "card"", `stillOpenLine`), only then, from the worker's note
-  `hook-state/replied-<agent>.json` (`server/replied-open.ts`), which drops an id the moment its question or card
-  settles. `card` means the card the developer wrote to, so it is noted and named only while that card asks
+  turn's card retires it as any new turn does; Retry has its own event. When the developer writes in chat while a card
+  asks, the turn's start names the open ask ("Q7 on your card is still open. If the developer's message answers it,
+  call record_answer; if not, just answer the message.", `openAskLine`, from the worker's
+  `hook-state/asks-<agent>.json`, invariant 995), so the agent decides in its reply and no turn-end check hides that
+  reply; a provider without hooks hears it at the turn's end instead (`stillOpenLine`, from
+  `hook-state/replied-<agent>.json`). Both notes drop an id the moment its question or card settles
+  (`server/replied-open.ts`). `card` means the card the developer wrote to, so it is noted and named only while that card asks
   (`cardHoldsRow`, never the fallback "It didn't say what it needs from you") and never after a turn that called
   `needs_you` (invariant 432), the one rule `record_answer` "card" also takes it by. The row goes with the card: a developer message keeps an open asking card's Needs-you row on Home, the
   side panel, the sidebar and the badge (`cardHoldsRow`), shown with its running mark while the agent works on that
@@ -441,7 +443,9 @@ Queued with when it retries, Retrying, Failed with **Retry**, Not sent) and clea
 - **Client:** `client/home.tsx`, `client/home-list.tsx`, `client/home-chrome.tsx`, `client/home-view.ts`,
   `client/home-data.ts` ([client.md](client.md)).
 - **The Assistant** is pinned on Home. Its own inbox row (`overseer`) stays out of every count
-  ([ai-roles.md](ai-roles.md)).
+  ([ai-roles.md](ai-roles.md)). Its open decision or action, flagged and not snoozed, is what its pinned row shows as
+  "Asks you" on Home, the sidebar view and phones (`overseerAsk`), and the panel draws the same card
+  (`overseerCard`): one list of asking kinds, `OVERSEER_ASK_KINDS` in `shared/overseer.ts`.
 - **Priority sort** reads `follow.priorities` ([ai-roles.md](ai-roles.md)).
 
 ## Filters
@@ -547,6 +551,16 @@ Catch up deals Needs you one card at a time: act, next, act, next. Design and To
   place, with the answer on the card. The answer reaches the client on `follow.home-feed` (`context`), so nothing
   polls. A finished deck still counts the cards waiting for context, and Back reaches a waiting card at any time,
   which the card and the More context panel say.
+- **What was sent** (invariant 954, `catch-up-says-what-it-sent`): a card that isn't a question has a note box ("Tell the
+  agent something"). The note goes straight to the card's own agent, the one that owns the item, never through the
+  Assistant (`follow.catch-up-note`, `noteRecipient`): recorded in `context.json` (`notes`), then sent
+  through the message queue (invariant 36), whose settle marks it sent. The card's footer (beside the moves on desktop,
+  above the bar on phones) and the More context panel's top say the newest thing sent about the card, a note or a More
+  context ask, in the queue's words: "Queued", "Sent · 09:41", "Failed" (`sentOnCard`, `sentWords`, `SentMarkLine`);
+  the panel adds a note's first words. Notes ride the home feed beside the asks (`notes`), so nothing polls, and
+  `catch_up_deck` gives each card's `sent`, so an agent reads the same mark. 2026-11-17, the developer: show a "sent
+  to the agent" mark in the card's footer and its context panel, and send added context straight to the agent that
+  owns the item. Guarded by `tests/catch-up-sent.test.ts`.
 - **An ask always ends.** The ask records when it was delivered (`deliveredAt`: the queue's settle for the main
   agent), and the first turn end after that without a `context_reply` settles it as `chat`,
   so a prompt steered into a turn already running counts. After a worker restart, an ask still open is re-derived
@@ -1023,6 +1037,8 @@ An agent that needs a secret the developer has (an API key, a token, a password,
   socket (a read tool or a shell read of a secret file is refused, with how to use it instead) and adds the core's
   rules to every session's system prompt. With Attach Secrets also on, only one of them does this. It stops
   accidental reads, not a determined agent: anything with a shell can read a file it can name.
+- **The other way.** An agent that made a secret for the developer gives it with a `show_card` block `secret`: the
+  value goes into the same store and the card shows it hidden, with an eye and Copy ([cards.md](cards.md#a-secret)).
 - **Codex and Claude.** The action and the rows are the same for both; the hook is Claude Code's, so Codex agents
   rely on the rules and the path-only message.
 

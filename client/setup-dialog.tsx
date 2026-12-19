@@ -176,7 +176,8 @@ export function DoneBody({ theme, compact, facts, following = true, children }: 
 }
 
 /** A quiet text link for the footer's left side ("What's new in 2.5.0", "Skip setup"). */
-export function FooterLink({ theme, compact, title, hint, onPress, icon }: { theme: Theme; compact: boolean; title: string; hint?: string; onPress: () => void; icon?: string }) {
+/** A footer link: a few words, so its hint (required) says what it does, on hover and long-press too (invariant 1009). */
+export function FooterLink({ theme, compact, title, hint, onPress, icon }: { theme: Theme; compact: boolean; title: string; hint: string; onPress: () => void; icon?: string }) {
   const c = theme.colors;
   return <Pressable accessibilityRole="button" accessibilityHint={hint} onPress={onPress} hitSlop={compact ? 0 : 6}
     style={state => ({ flexDirection: "row", alignItems: "center", gap: 6, minHeight: compact ? 44 : 32, paddingHorizontal: 8, borderRadius: 6, backgroundColor: (state as { hovered?: boolean }).hovered ? c.surface1 : "transparent" })}>

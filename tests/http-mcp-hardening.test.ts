@@ -166,7 +166,7 @@ test("a read the endpoint fails mid-way is made once more on the host discovery 
   const dir = new SourceDirectory(noCli);
   dir.useHttp(new HttpMcpHost(async () => ({ url: flaky.url, keyFile: await keyFile(t), header: "X-API-Key" })));
   assert.equal((await dir.discover()).host, "http");
-  assert.equal(await dir.callTool("endpoint", "list_events", {}, { reason: "test", timeoutMs: 5_000 }), "ok");
+  assert.equal(await dir.callTool("endpoint", "list_events", {}, { reason: "test", timeoutMs: 5_000, trigger: "background" }), "ok");
   assert.equal(flaky.requests.filter(r => r.method === "tools/call").length, 2);
   assert.equal(dir.hostStats().endpointError, null);
   assert.equal(dir.hostStats().reads.http, 1);
@@ -184,7 +184,7 @@ test("a read the endpoint fails mid-way is made once more on the host discovery 
   dir2.useHttp(new HttpMcpHost(async () => ({ url: dying.url, keyFile: await keyFile(t), header: "X-API-Key" })));
   assert.equal((await dir2.discover()).host, "http");
   alive = false;
-  assert.equal(await dir2.callTool("acme-tracker", "list_issues", { assignee: "alice", owner: "alice" }, { reason: "test", timeoutMs: 5_000 }), "via mcpproxy");
+  assert.equal(await dir2.callTool("acme-tracker", "list_issues", { assignee: "alice", owner: "alice" }, { reason: "test", timeoutMs: 5_000, trigger: "background" }), "via mcpproxy");
   const call = runs.find(r => r[0] === "call")!;
   assert.ok(call.includes(`--json_args=${JSON.stringify({ owner: "alice" })}`), call.join(" "));
 });

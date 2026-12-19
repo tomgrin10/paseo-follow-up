@@ -17,6 +17,7 @@ import { Text } from "./text";
 import { useKeptDevice } from "./last-known-device";
 import { useSidebarModel } from "./kept-sidebar";
 import { UndoBar, useInbox, useSidebarViewMounted } from "./inbox";
+import { HoldWhileHidden } from "./off-screen-hold";
 import { livePeekQuestion, useRowChipActions, type ChipRow } from "./row-chips";
 import { PeekHost } from "./turn-view";
 import { HomeList, OVERSEER_KEY, type OverseerRowState } from "./home-list";
@@ -228,8 +229,20 @@ export function inboxSidebarView(own: HomeSources, openOverseer: () => void, own
     return <><HostWorkspaces paseo={own.paseo} hostId={host} />{hosts.length > 1 ? <FleetList view={view} hosts={hosts} own={own} Body={NeedsYouBody} /> : <NeedsYouBody view={view} hostId={null} />}</>;
   }
   // The newest copy on the page draws the whole view; this copy draws itself when it is the newest.
-  const NeedsYouSidebar = (view: SidebarViewProps) => <SidebarHandoff view={view} self={NeedsYouSidebar} Self={OwnSidebar} />;
+  // a-hidden-sidebar-does-no-work: while Paseo keeps the view mounted off screen (a closed drawer), its list is held.
+  const NeedsYouSidebar = (view: SidebarViewProps) => <HeldSidebar visible={(view as { visible?: unknown }).visible}>
+    <SidebarHandoff view={view} self={NeedsYouSidebar} Self={OwnSidebar} />
+  </HeldSidebar>;
   return Object.assign(NeedsYouSidebar, { Body });
+}
+
+/** The view held while off screen (client/off-screen-hold.tsx). It still counts as mounted for the sidebar item's badge. */
+function HeldSidebar({ visible, children }: { visible: unknown; children: ReactNode }) {
+  useSidebarViewMounted();
+  // The phone's device document stays loaded and writable here, outside the hold: a held list's effects are cleaned up,
+  // and the records saved when the app goes to the background must not depend on the sidebar being on screen.
+  useKeptDevice();
+  return <HoldWhileHidden visible={visible}>{children}</HoldWhileHidden>;
 }
 
 /** The list's frame, measured: a frame with room gives the list its flex share, as before; a collapsed one (a desktop

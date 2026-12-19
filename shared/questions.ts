@@ -272,19 +272,33 @@ export const ANSWER_PREFIX = "Follow-up answer";
  * Overseer parse it back exactly. Every answer producer (answerMessage, server/inbox.ts briefAnswer/briefAnswers) uses it.
  */
 export const answerTitle = (text: string) => text.replace(/\)/g, "").replace(/[(\n]/g, " ").replace(/\s+/g, " ").trim();
-/** The lines Follow-up adds after an answer: the answer and the developer's note run until one of these. */
-const ANSWER_TRAILER = /^(?:The developer added: |None of your options|You were building |Continue|Answered by .+ for the developer\.$)/;
+/** Trailer lines an answer message ends with. brief.ts writes its answers with the same strings. */
+export const NOT_AN_OPTION = "None of your options: the developer's own answer is in the quotes.";
+export const CONTINUE_LINES = [
+  "Continue the blocked task with what the developer said and update the task when it moves.",
+  "The developer did it: continue the blocked task and update the task when it moves.",
+  "Continue the blocked task with this decision and update the task when it moves.",
+  "Continue with this choice. The answer is already recorded, so you don't need to record it.",
+  "Continue with this choice.",
+] as const;
+const escapeRe = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+/**
+ * The lines Follow-up adds after an answer: the answer and the developer's note run until one of these. Whole lines
+ * only, built from the same strings answerMessage writes, so a line of the developer's own words that merely starts
+ * like one ("Continue with the old parser") stays part of the answer.
+ */
+const ANSWER_TRAILER = new RegExp(`^(?:The developer added: |${[NOT_AN_OPTION, ...CONTINUE_LINES].map(escapeRe).join("|")}$|You were building .+\\. Undo the work built on it and (?:build .+|do what the developer described) first\\.$|Answered by .+ for the developer\\.$)`);
 /** The message sent to the asking agent. It starts with ANSWER_PREFIX so chat rows and history scans recognise it. */
 export function answerMessage(q: Pick<Question, "id" | "title" | "mode" | "big" | "recommend" | "taskId" | "answer"> & { need?: Question["need"]; options: readonly { letter: string; label: string }[] }, choice: string, words?: string): string {
   const lines = [`${ANSWER_PREFIX} ${q.id} (${answerTitle(q.title)}): ${answerHead(q, choice, words)}`];
-  if (isOther(choice)) lines.push("None of your options: the developer's own answer is in the quotes.");
+  if (isOther(choice)) lines.push(NOT_AN_OPTION);
   else if (words?.trim()) lines.push(`The developer added: ${words.trim()}`);
   if (q.mode === "keep-building" && !q.big && q.recommend && choice !== q.recommend) lines.push(isOther(choice)
     ? `You were building ${q.recommend}. Undo the work built on it and do what the developer described first.`
     : `You were building ${q.recommend}. Undo the work built on it and build ${choice} first.`);
-  else if (q.taskId && q.need === "action") lines.push(isOther(choice) ? "Continue the blocked task with what the developer said and update the task when it moves." : "The developer did it: continue the blocked task and update the task when it moves.");
-  else if (q.taskId) lines.push("Continue the blocked task with this decision and update the task when it moves.");
-  else lines.push("Continue with this choice. The answer is already recorded, so you don't need to record it.");
+  else if (q.taskId && q.need === "action") lines.push(isOther(choice) ? CONTINUE_LINES[0] : CONTINUE_LINES[1]);
+  else if (q.taskId) lines.push(CONTINUE_LINES[2]);
+  else lines.push(CONTINUE_LINES[3]);
   // answer_question by another agent: the receiving agent and every reader know it wasn't the developer's click.
   const byline = q.answer?.by === "agent" && q.answer.agentId ? onBehalfLine(agentActor(q.answer.agentId, q.answer.agentTitle)) : null;
   if (byline) lines.push(byline);

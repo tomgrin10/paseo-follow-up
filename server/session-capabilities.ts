@@ -11,7 +11,7 @@ import { toolsOffKey, type ToolsOffRow } from "../shared/tools-off";
  * opened on since (or any provider on an older host) falls back to Paseo's config and ACP_PROVIDERS.
  */
 /** `toolsWhy`: why its sessions got no plugin tools (toolsOffWhy), when `blockedTools` is "all"; `agentId`, the session that said so. */
-export type SeenCapabilities = { appendSystemPrompt: boolean; blockedTools: string[] | "all"; toolsWhy?: ToolsOffWhy; agentId?: string; at: number };
+export type SeenCapabilities = { appendSystemPrompt?: boolean; blockedTools: string[] | "all"; toolsWhy?: ToolsOffWhy; agentId?: string; at: number };
 
 const str = (v: unknown) => typeof v === "string" && v ? v : undefined;
 
@@ -30,23 +30,28 @@ export class SessionCapabilities {
   /**
    * One session opened: what Paseo said, against the tools Follow-up attached to it (`ours`). A session Follow-up gave
    * no tools says nothing about blocked tools, so the provider's earlier answer for those stays. `config`: Paseo's
-   * config as the session opened (null when unread), for why it got no tools (tools-blocked-says-why). `stdio`: it
-   * attached its stdio bridge instead of tools (blockedTools). A session Follow-up offered tools to is the provider's
-   * newest: it keeps that session and time even when nothing else changed. `openedAt`: when the session opened, for a
-   * record made later than that.
+   * config as the session opened (null when unread), for why it got no tools (tools-blocked-says-why). `off`: an explicit
+   * off, so Follow-up offered none. `stdio`: it attached its stdio bridge instead of tools (blockedTools). A session
+   * Follow-up offered tools to (or none, on purpose) is the provider's newest: it keeps that session and time even when
+   * nothing else changed. `openedAt`: when the session opened, for a record made later than that.
    */
-  record(provider: string, request: { capabilities?: unknown }, ours: readonly string[], config: unknown = null, stdio = false, openedAt?: number): void {
+  record(provider: string, request: { capabilities?: unknown }, ours: readonly string[], config: unknown = null, how: { off?: boolean; stdio?: boolean; openedAt?: number } = {}): void {
     const caps = openCapabilities(request);
-    if (!caps) return;
+    // A host before Paseo 0.21 sends no capabilities: only an explicit off says anything then (the session gets none of
+    // Follow-up's tools whatever the host is), so it is still recorded, with the prompt state left as it was.
+    if (!caps && !how.off) return;
     const before = this.seen[provider];
+    const { off = false, stdio = false, openedAt } = how;
     // Recorded late (a session without tools waits to be confirmed the developer's, server/tools-off-open.ts): a
     // session that opened after it already said what the provider gives now.
     if (openedAt !== undefined && before && before.at > openedAt) return;
-    const observed = ours.length > 0 || stdio;
-    const blocked = observed ? blockedTools(caps, ours, stdio) : before?.blockedTools ?? [];
+    // `off`: Follow-up offered this session no tools on purpose (an-explicit-off-is-respected), which says as much as tools.
+    const observed = off || stdio || ours.length > 0;
+    const blocked = off ? "all" : observed ? blockedTools(caps!, ours, stdio) : before?.blockedTools ?? [];
     const toolsWhy = blocked !== "all" ? undefined : observed ? toolsOffWhy(provider, caps, config) : before?.toolsWhy;
     const agentId = !toolsWhy ? undefined : observed ? str((request as { agentId?: unknown }).agentId) : before?.agentId;
-    const next: SeenCapabilities = { appendSystemPrompt: caps.appendSystemPrompt, blockedTools: blocked, ...(toolsWhy ? { toolsWhy } : {}), ...(agentId ? { agentId } : {}), at: this.now() };
+    const prompt = caps ? caps.appendSystemPrompt : before?.appendSystemPrompt;
+    const next: SeenCapabilities = { ...(prompt === undefined ? {} : { appendSystemPrompt: prompt }), blockedTools: blocked, ...(toolsWhy ? { toolsWhy } : {}), ...(agentId ? { agentId } : {}), at: this.now() };
     const same = before && before.appendSystemPrompt === next.appendSystemPrompt && JSON.stringify(before.blockedTools) === JSON.stringify(next.blockedTools) && JSON.stringify(before.toolsWhy) === JSON.stringify(next.toolsWhy);
     if (same && (!observed || before.agentId === next.agentId)) return;
     this.seen = { ...this.seen, [provider]: next };
@@ -77,7 +82,7 @@ export class SessionCapabilities {
     const s = this.get(provider);
     if (!s) return { acp: isAcp(provider, config) };
     const blocked = s.blockedTools === "all" || s.blockedTools.length ? s.blockedTools : undefined;
-    return { acp: !s.appendSystemPrompt, ...(blocked ? { blockedTools: blocked } : {}), ...(blocked === "all" && s.toolsWhy ? { toolsWhy: s.toolsWhy } : {}) };
+    return { acp: s.appendSystemPrompt === undefined ? isAcp(provider, config) : !s.appendSystemPrompt, ...(blocked ? { blockedTools: blocked } : {}), ...(blocked === "all" && s.toolsWhy ? { toolsWhy: s.toolsWhy } : {}) };
   }
 }
 

@@ -2,7 +2,7 @@ import { readFile } from "node:fs/promises";
 import { isAbsolute, join, relative } from "node:path";
 import { realpathNearest } from "./write-through";
 import { tmpdir } from "node:os";
-import { envelopeRank, MESSAGE_STUCK_MS, PASEO_UNREACHABLE, PROBE_MS, PROBE_SLOW_MS, PROBE_BACKOFF_AFTER_MS, envelopeText, ambiguousDelay, GONE_REASON, QUEUE_ATTEMPT_MS, QUEUE_CAP_MS, QUEUE_QUIET_MS, QUEUE_RECENT, neverLeftDelay, queueFileSchema, queueItemSchema, type QueueFile, type QueueItem, type QueueItemInput, type NewQueueItem, type QueueKind, type DeliveryReceipt, deliveryReceipt } from "../shared/queue";
+import { envelopeRank, MESSAGE_STUCK_MS, PASEO_UNREACHABLE, PROBE_MS, PROBE_SLOW_MS, PROBE_BACKOFF_AFTER_MS, envelopeText, ambiguousDelay, GONE_REASON, QUEUE_ATTEMPT_MS, QUEUE_CAP_MS, QUEUE_QUIET_MS, QUEUE_HANDED, QUEUE_RECENT, neverLeftDelay, queueFileSchema, queueItemSchema, type QueueFile, type QueueItem, type QueueItemInput, type NewQueueItem, type QueueKind, type DeliveryReceipt, deliveryReceipt } from "../shared/queue";
 import { ConversationGone, DeliveryDeferred, idRefused, realTimers, stableMessageId, withDeadline, type Timers } from "./delivery";
 import { WriteBehind, type WriteHealth } from "./write-behind";
 import type { Workspace } from "../shared/model";
@@ -104,6 +104,8 @@ export class MessageQueue {
   scale: number;
   private items = new Map<string, QueueItem>();
   private recent: QueueItem[] = [];
+  /** Hand-off keys already taken (`enqueueOnce`), newest last. */
+  private handed: string[] = [];
   private migrations: string[] = [];
   private channels = new Map<QueueKind, Channel>();
   private lastEnqueue = new Map<string, number>();
@@ -140,7 +142,7 @@ export class MessageQueue {
    * message stays stopped short across an upgrade (a-queued-message-never-stops-short).
    */
   async load(): Promise<void> {
-    let file: QueueFile = { version: 1, items: [], recent: [], migrations: [] };
+    let file: QueueFile = { version: 1, items: [], recent: [], handed: [], migrations: [] };
     try { file = queueFileSchema.parse(JSON.parse(await readFile(join(this.directory, QUEUE_FILE), "utf8"))); }
     catch (error) { if ((error as NodeJS.ErrnoException).code !== "ENOENT") console.warn(`[follow-up] queue.json unreadable, starting empty: ${error instanceof Error ? error.message : String(error)}`); }
     for (const item of file.items) {
@@ -148,7 +150,7 @@ export class MessageQueue {
       else if (item.state === "failed" && !item.gone) Object.assign(item, item.envelope ? { state: "uncertain", reason: UNKNOWN_REASON, nextAt: this.iso() } : { state: "queued", reason: null, nextAt: this.iso() });
       this.items.set(item.id, item);
     }
-    this.recent = file.recent; this.migrations = file.migrations; this.loaded = true;
+    this.recent = file.recent; this.handed = file.handed; this.migrations = file.migrations; this.loaded = true;
   }
   migrated(name: string): boolean { return this.migrations.includes(name); }
   /** Moves items in once (upgrade): those already here are kept. Waits for the write, so the old copy may be dropped after. */
@@ -192,6 +194,19 @@ export class MessageQueue {
   }
   /** Every image id a live item references: the worker's start sweeps the rest (ImageStore.sweep). */
   imageIds(): string[] { return [...this.items.values()].flatMap(i => i.images.map(r => r.id)); }
+  /**
+   * A hand-off from another durable store (Telegram inbound's batches, issue #998): `input` goes in once per
+   * `handoff` key, whatever agent it's for (a recreated Assistant) and however long ago (the keys are kept apart from
+   * `recent`). Every return, the first or a repeat, waits for queue.json to hold it: a failed write throws, so the
+   * caller keeps its copy and tries again; a quiet return means the batch is on disk.
+   */
+  async enqueueOnce(handoff: string, input: NewQueueItem): Promise<void> {
+    if (!this.handed.includes(handoff)) {
+      this.enqueue(input);
+      this.handed = [...this.handed, handoff].slice(-QUEUE_HANDED);
+    }
+    await this.flush();
+  }
   get(id: string): QueueItem | null { return this.items.get(id) ?? this.recent.find(i => i.id === id) ?? null; }
   list(filter: { key?: string; agentId?: string } = {}): { items: QueueItem[]; recent: QueueItem[] } {
     const pick = (i: QueueItem) => (!filter.key || i.key === filter.key) && (!filter.agentId || i.to === filter.agentId || i.envelope?.to === filter.agentId || i.ref.agentId === filter.agentId);
@@ -449,7 +464,7 @@ export class MessageQueue {
   private async project(item: QueueItem): Promise<void> {
     await this.channels.get(item.kind)?.project(item).catch(error => console.warn(`[follow-up] couldn't update the ${item.kind} record: ${error instanceof Error ? error.message : String(error)}`));
   }
-  private snapshot(): QueueFile { return { version: 1, items: [...this.items.values()].map(i => ({ ...i })), recent: this.recent, migrations: this.migrations }; }
+  private snapshot(): QueueFile { return { version: 1, items: [...this.items.values()].map(i => ({ ...i })), recent: this.recent, handed: this.handed, migrations: this.migrations }; }
   private save(): void { if (this.loaded) this.writer.set(this.snapshot()); }
   private async saveNow(): Promise<void> { this.writer.set(this.snapshot()); await this.writer.flush(); }
   private iso(delta = 0): string { return new Date(this.now() + delta).toISOString(); }

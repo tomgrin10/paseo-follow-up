@@ -13,6 +13,7 @@ import { AgentHooks } from "../server/agent-hooks";
 import type { Obligation, State, Workspace } from "../shared/model";
 import { clock, pr, snapshot, workspace } from "./fixtures";
 import { rm } from "./support/store-temp-dir";
+import { hookEnv } from "./support/hook-env";
 
 const DAY = 86_400_000;
 const iso = (ms: number) => new Date(ms).toISOString();
@@ -27,7 +28,7 @@ async function fixture(t: test.TestContext, w: Workspace) {
   t.after(async () => { await hooks.stop(); await rm(directory, { recursive: true, force: true }); });
   await writeFile(join(directory, "scopes.json"), JSON.stringify({ version: 1, agents: scopes({ version: 1, workspaces: [w] } as unknown as State, undefined, Date.now()) }));
   const run = async (event: Record<string, unknown>, env: Record<string, string> = {}) => {
-    const child = spawn(process.execPath, [join(directory, "agent-hook.mjs")], { env: { ...process.env, PASEO_AGENT_ID: w.mainAgentId, FOLLOW_UP_RECOVERY: "", FOLLOW_UP_HOOK_IMPORT: "", FOLLOW_UP_PROVIDER: "claude", ...env }, stdio: ["pipe", "pipe", "pipe"] });
+    const child = spawn(process.execPath, [join(directory, "agent-hook.mjs")], { env: hookEnv({ PASEO_AGENT_ID: w.mainAgentId, FOLLOW_UP_RECOVERY: "", FOLLOW_UP_HOOK_IMPORT: "", FOLLOW_UP_PROVIDER: "claude", ...env }), stdio: ["pipe", "pipe", "pipe"] });
     let output = "";
     child.stdout.on("data", c => { output += c; });
     await new Promise<void>((resolve, reject) => { child.once("error", reject); child.once("exit", () => resolve()); child.stdin.end(JSON.stringify({ session_id: "s", ...event })); });

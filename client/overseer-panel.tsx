@@ -22,6 +22,7 @@ import { errorText } from "../shared/errors";
 import type { HomeModel } from "../shared/home";
 import { echoed, NO_SAVED_TURN, turnPhase, turnSource } from "../shared/turn";
 import { panelLayout, whatsMoving } from "../shared/overseer-panel";
+import { overseerCard } from "../shared/overseer";
 import { BriefCard } from "./brief";
 import { bottomInset, Button, IconButton, text, type Theme } from "./kit";
 import { ScrollView } from "./keyboard";
@@ -198,7 +199,7 @@ export function OverseerPanel(props: OverseerPanelProps) {
       : <SetupProvider theme={theme} send={sendToOverseer}><TurnView turn={shown} theme={theme} compact={compact} full /></SetupProvider>}
     {(o?.state === "running" || echo) && !turn.running && <Spinner color={c.foregroundMuted} size={12} label="The Assistant is working" />}
     {/* Its open ask, after the conversation that led to it. Only something the developer can act on; never "No ask stated". */}
-    {b && agentId && (b.kind === "decision" && b.decisions.some(d => d.options.length) || b.kind === "action") ? <BriefCard {...({ embedded: true, item: { data: b }, theme, layout: { compact }, agentId, deps: deps.briefDeps } as unknown as Parameters<typeof BriefCard>[0])} /> : null}
+    {b && agentId && overseerCard(b) ? <BriefCard {...({ embedded: true, item: { data: b }, theme, layout: { compact }, agentId, deps: deps.briefDeps } as unknown as Parameters<typeof BriefCard>[0])} /> : null}
   </View>;
   const convoTitle = !o ? null : <Text accessibilityRole="header" style={sectionHead(c)}>{setup ? "Setting up your sources" : "Conversation"}</Text>;
   // The reply box, drawn as DockedPane's dock (a-focused-field-and-its-send-stay-in-view).

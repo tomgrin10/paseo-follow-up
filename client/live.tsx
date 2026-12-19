@@ -112,12 +112,14 @@ export function createLiveStore(client: PluginClientContext) {
   // On the phone the records arrive a moment later (invariant 873): drawn then, unless the worker answered first.
   // a-feed-resumes-from-its-revision: a kept list that names its revision is the worker's copy at that revision (bare
   // entries and their read stamps), so the store holds it as if it had just read it, and the feed asks for what changed
-  // since. One that arrives late (the phone's device records, after the feed has subscribed) or names none (an older
-  // client kept it) only draws; the feed's first event replaces it whole, as before.
+  // since. One that arrives late (the phone's device records, after the feed has subscribed), names none (an older
+  // client kept it) or names another build's fingerprint only draws; the feed's first event replaces it whole. Another
+  // build parsed the worker's copy with its own schemas (a field it doesn't know is gone), so it isn't this worker's
+  // copy at that revision: a delta from it would never resend the entries it dropped fields of.
   const recalled = recallLastKnown("workspaces", keptListRead, kept => { if (stopped || heard || all.size) return; hold(new Map(keptEntries(kept).map(w => [w.id, w]))); emit(); });
   if (recalled.value) {
     const kept = recalled.value;
-    if (Array.isArray(kept)) hold(new Map(kept.map(w => [w.id, w])));
+    if (Array.isArray(kept) || kept.fingerprint !== LIST_FINGERPRINT) hold(new Map(keptEntries(kept).map(w => [w.id, w])));
     else {
       stamps = new Map(Object.entries(kept.stamps) as [string, ReadStamps][]);
       bases = new Map(kept.entries.map(w => [w.id, { entry: w, at: kept.revision }]));

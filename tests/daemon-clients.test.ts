@@ -10,6 +10,7 @@ import { createServer, type Server } from "node:http";
 import { homedir } from "node:os";
 import { join, relative, resolve } from "node:path";
 import { execFile } from "node:child_process";
+import { hookEnv } from "./support/hook-env";
 import { promisify } from "node:util";
 import { createRequire } from "node:module";
 import { DaemonClient } from "@getpaseo/client/internal/daemon-client";
@@ -73,8 +74,7 @@ for (const [form, listener] of Object.entries(LISTENERS)) {
     const daemon = await daemonOn(listener, dir);
     try {
       await writeFile(join(dir, "config.json"), JSON.stringify({ daemon: { listen: daemon.listen } }));
-      const env: NodeJS.ProcessEnv = { ...process.env, PASEO_HOME: dir };
-      delete env.PASEO_DAEMON_URL;
+      const env = hookEnv({ PASEO_HOME: dir });
       // The worker's own options (server/daemon.ts), `ws` resolved beside the client as on a Paseo install.
       const script = `import { workerClientOptions, socketModule } from ${JSON.stringify(resolve("server/daemon.ts"))};
         import { DaemonClient } from "@getpaseo/client/internal/daemon-client";
@@ -101,8 +101,7 @@ for (const [form, listener] of Object.entries(LISTENERS)) {
       await symlink(resolve("node_modules/ws"), join(install, "node_modules", "ws"));
       const entry = join(install, "node_modules", "@getpaseo", "client", "dist", "daemon-client.js");
       await writeFile(join(dir, "bridge.mjs"), mcpSource);
-      const env: NodeJS.ProcessEnv = { ...process.env, PASEO_HOME: dir, PASEO_AGENT_ID: "fixture-agent", FOLLOW_UP_CLIENT_ENTRY: entry };
-      delete env.PASEO_DAEMON_URL;
+      const env = hookEnv({ PASEO_HOME: dir, PASEO_AGENT_ID: "fixture-agent", FOLLOW_UP_CLIENT_ENTRY: entry });
       const child = run(process.execPath, [join(dir, "bridge.mjs"), "call", "workspace_status", "{}"], { env, timeout: 15_000 });
       const reached = await daemon.reached;
       await daemon.close();
@@ -179,8 +178,7 @@ for (const c of CASES) {
           const pid = c.pid(daemon.listen);
           await rm(join(home, "paseo.pid"), { force: true });
           if (pid !== null) await writeFile(join(home, "paseo.pid"), JSON.stringify({ pid: 1, listen: pid }));
-          const env: NodeJS.ProcessEnv = { ...process.env, HOME: dir, PASEO_HOME: home };
-          for (const key of ["PASEO_DAEMON_URL", "PASEO_PASSWORD", "PASEO_PASSWORD_FILE"]) delete env[key];
+          const env = hookEnv({ HOME: dir, PASEO_HOME: home });
           const child = start({ ...env, ...c.env?.(dir, daemon.listen) });
           const hello = JSON.parse((await daemon.reached).first) as Hello;
           await daemon.close();

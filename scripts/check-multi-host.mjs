@@ -4,7 +4,7 @@
 // (scripts/fake-acp-agent.mjs: no model, no network), and each host with Follow-up gets an open question and a
 // Needs-you item through Follow-up's own RPCs.
 //
-//   PLAYWRIGHT_CORE=<dir> CHROMIUM=<bin> HARNESS_PASEO=0.16 ~/paseo-harness/tools/harness-slot \
+//   PLAYWRIGHT_CORE=<dir> CHROMIUM=<bin> HARNESS_PASEO=newest ~/paseo-harness/tools/harness-slot \
 //     node scripts/check-multi-host.mjs [--follow-up both|a|b] [--out <dir>] [--pack <tgz>] [--viewport WxH] [--empty b] [--keep]
 //
 // --follow-up both (default): Home on A, Home on B's route, Paseo's sidebar, the "Follow-up: Needs you" sidebar view,

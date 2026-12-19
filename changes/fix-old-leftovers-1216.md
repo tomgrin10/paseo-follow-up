@@ -1,0 +1,3 @@
+- While a review request or merge is on its way, the Pull requests card now says which PR each waiting line is about.
+- An Add reviewers card in the chat now ends as "Reviewers requested" after you click it, instead of "No longer needed".
+- A note or answer with a line that starts with "Continue" now shows whole in the chat's answer card.

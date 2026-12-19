@@ -53,6 +53,8 @@ test("the settler compacts once RSS is over its baseline and the worker has been
   const tick = (mb: number, u: number, times = 1) => { for (let i = 0; i < times; i++) { now += 5_000; rss = mb; s.observe(mb, u); } };
   assert.equal(s.floor(), null, "no floor before the first sample");
   tick(200, 0.002, 12); assert.equal(runs, 0, "quiet but at its baseline"); assert.equal(s.floor(), 200);
+  // Start-up counts as busy (idle-reads-after-a-settle): the first quiet minute 8 MB over the floor settles, once.
+  gives = 8; tick(208, 0.002, 1); assert.equal(runs, 1, "start-up's settle"); assert.equal(s.floor(), 200); runs = 0; gives = 95; now += 120_000;
   tick(230, 0.002, 12); assert.equal(runs, 0, "under the growth threshold");
   tick(240, 0.04, 6); tick(300, 0.04, 18); assert.equal(runs, 0, "a burst (busy first, then RSS over the threshold) doesn't settle");
   tick(300, 0.002, 6); assert.equal(runs, 0, "half a minute of quiet isn't enough");
@@ -63,8 +65,8 @@ test("the settler compacts once RSS is over its baseline and the worker has been
   tick(300, 0.002, 12); assert.equal(runs, 2, "again once the gap has passed");
   tick(300, 0.04, 110); assert.equal(runs, 2, "busy: waits");
   tick(300, 0.04, 10); assert.equal(runs, 3, "busy ten minutes past the threshold: settles anyway");
-  assert.deepEqual(s.settles.map(x => x.forced), [false, false, true], "the fallback's settle is marked forced");
-  assert.equal(s.quietSettles, 2); assert.equal(s.forcedSettles, 1);
+  assert.deepEqual(s.settles.map(x => x.forced), [false, false, false, true], "the fallback's settle is marked forced");
+  assert.equal(s.quietSettles, 3); assert.equal(s.forcedSettles, 1);
   assert.ok(Math.abs(s.utilization()! - 0.04) < 1e-9, "the last minute's mean utilization");
   gives = 2; tick(330, 0.002, 24); assert.equal(runs, 4);
   tick(400, 0.002, 30); assert.equal(runs, 4, "a futile collection doubles the gap");
@@ -76,7 +78,8 @@ test("settle-after-a-burst: the first quiet minute after a busy one settles what
   const s = new HeapSettler({ growthMb: 48, minGapMs: 120_000, now: () => now, rssMb: () => rss, cpuMs: () => 0, compact: () => { runs++; rss = 202; return true; } });
   const tick = (mb: number, u: number, times = 1) => { for (let i = 0; i < times; i++) { now += 5_000; rss = mb; s.observe(mb, u); } };
   tick(200, 0.002, 12);
-  // Quiet regrowth with no busy minute stays with the growth trigger.
+  tick(210, 0.002, 1); assert.equal(runs, 1, "start-up's settle (idle-reads-after-a-settle)"); runs = 0;
+  // Quiet regrowth with no busy minute since stays with the growth trigger.
   tick(230, 0.002, 30); assert.equal(runs, 0, "quiet regrowth short of the trigger doesn't settle");
   // The worker's own spikes (one or two a minute) never make a minute busy.
   for (let i = 0; i < 24; i++) tick(230, i % 6 === 0 ? 0.1 : 0.002); assert.equal(runs, 0, "spikes in a quiet minute aren't a burst");

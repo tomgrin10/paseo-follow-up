@@ -99,7 +99,26 @@ jobs:
       - run: npm ci
       # npm ci's prepare builds server/*-source.ts from their sources (scripts/build.mjs); they're never committed.
       - name: Install CLIs for isolated integration checks
-        run: npm install --global @getpaseo/cli@0.15.2 @anthropic-ai/claude-code@2.1.300 @openai/codex@0.162.1
+        env:
+          PUBLISH_WORKFLOW_SHA: ${{ github.workflow_sha }}
+        # The tag's checks compare the installed CLIs with the tag's own pins, so a tag that has them installs them
+        # (a retry from a newer workflow still matches). An older tag predates scripts/pins.mjs: it says so and installs
+        # this workflow's pins. The specs resolve in their own assignment, so a refused pin fails the step
+        # (agent-pins-one-source).
+        run: |
+          set -euo pipefail
+          if [ -f scripts/pins.mjs ] && [ -f scripts/agent-pins.json ]; then
+            echo "Installing the release tag's pins (scripts/agent-pins.json)."
+            pins=scripts/pins.mjs
+          else
+            echo "The release tag predates scripts/pins.mjs: installing this workflow's pins ($PUBLISH_WORKFLOW_SHA)."
+            mkdir -p "$RUNNER_TEMP/pins"
+            git show "$PUBLISH_WORKFLOW_SHA:scripts/pins.mjs" > "$RUNNER_TEMP/pins/pins.mjs"
+            git show "$PUBLISH_WORKFLOW_SHA:scripts/agent-pins.json" > "$RUNNER_TEMP/pins/agent-pins.json"
+            pins="$RUNNER_TEMP/pins/pins.mjs"
+          fi
+          specs=$(node "$pins" --npm)
+          npm install --global $specs
       - run: npm run verify
       - run: npm run test:install
       - run: npm pack --dry-run

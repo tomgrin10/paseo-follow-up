@@ -74,6 +74,18 @@ export const stillOpenLine = ids => {
     ids.includes("card") ? "Your card is still open: if their message answered it, call record_answer with id \"card\"." : null,
   ].filter(Boolean).join(" ");
 };
+/**
+ * Issue #928 (invariant 995): the open ask on the agent's card, said at the turn's start when the developer writes
+ * (UserPromptSubmit, from the worker's `hook-state/asks-<agent>.json`). The agent decides in the same reply, so no
+ * turn-end check continues the turn and hides its answer under the continuation's reply.
+ */
+export const openAskLine = ids => {
+  const qs = ids.filter(id => id !== "card");
+  const list = qs.length > 1 ? `${qs.slice(0, -1).join(", ")} and ${qs.at(-1)}` : qs[0];
+  const tail = "; if not, just answer the message.";
+  if (qs.length) return `${list} on your card ${qs.length > 1 ? "are" : "is"} still open. If the developer's message answers ${qs.length > 1 ? "them" : "it"}, call record_answer${tail}`;
+  return `Your card is still open. If the developer's message answers it, call record_answer with id "card"${tail}`;
+};
 export const syncCall = "Call sync_workspace with a short summary; pass milestone when the milestone you're on changed.";
 /**
  * One Follow-up message can carry several parts (shared/queue.ts ENVELOPE_SEPARATOR, PART_HEADERS): an answer and the
@@ -272,7 +284,7 @@ export function demotedNotice(demoted, now = Date.now()) {
 // (features.agentBackgroundWork) tracks background shell jobs and wakes the agent when one finishes, so Wait's tools
 // aren't attached there; backgroundWorkInstruction goes instead when FOLLOW_UP_BACKGROUND_WORK=1.
 export const backgroundWorkInstruction = "Run a finite shell command that may take a while (tests, builds, installs, deploy checks) with native Bash run_in_background=true and keep working. When only waiting remains, end your turn and say what you're waiting for: Paseo wakes you when it finishes. Don't sleep or poll to keep the turn open. Confirm the exit code before reporting completion.";
-export const waitInstruction = "When you need a long shell command's result to finish the task (tests, builds, installs, deploy checks), run it through Wait: wait_prepare_job, then its bashCommand as the reply says, then wait_for_job until it ends, instead of ending your turn with \"waiting for a notification\". Don't rerun an already-started command just to wrap it. Confirm the exit code before reporting completion.";
+export const waitInstruction = "For a long command whose result you need (tests, builds, installs, deploys), use Wait: wait_prepare_job, its bashCommand as the reply says, then wait_for_job until it ends, instead of ending your turn \"waiting for a notification\". If a Wait tool isn't found, retry that search once after a few seconds. Don't rerun a started command to wrap it. Check the exit code before reporting.";
 // The brief's tool: every root agent while the Needs-you inbox is on; never contributors, recovery or subagents.
 export const needsYouInstruction = "Before the final reply of a turn that changed something, call `needs_you` once with the developer's next step (none: kind done, ask \"Nothing needed. <what you finished, briefly>\"; to run: command). After a words-only turn, call it only when the developer has something to decide or do. Never mid-work or while a permission prompt waits.";
 /** The Overseer's role text. */

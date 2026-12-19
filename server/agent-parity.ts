@@ -1,5 +1,6 @@
 import { treeForAgent } from "../shared/agent-tree";
 import { JOB_IDS } from "../shared/activity-page";
+import { TURN_ON_TARGETS } from "../shared/tools-off";
 import { hostsForAgent, installHostRefusal } from "../shared/hosts-card";
 import type { HostsSeen } from "../shared/hosts-seen";
 import { hostsSeenNow } from "./hosts-seen";
@@ -150,6 +151,9 @@ export const RPC_TOOLS: readonly RpcTool[] = [
   { name: "features", rpc: "follow.features", kind: "read", input: none },
   { name: "set_feature", rpc: "follow.set-feature", kind: "planned", before: { rpc: "follow.features" },
     input: z.strictObject({ id: z.enum(FEATURE_IDS as [FeatureId, ...FeatureId[]]).optional(), on: z.boolean().optional(), ...confirm }) },
+  // Turn on Paseo's tools (tools-turn-on-waits-for-a-person): planned, and its confirm only files a Needs-you approval.
+  { name: "turn_on_paseo_tools", rpc: "follow.turn-on-tools", kind: "planned", before: { rpc: "follow.agent-settings", input: () => ({}) },
+    input: z.strictObject({ provider: z.string().trim().min(1).max(120).optional(), turn_on: z.array(z.enum(TURN_ON_TARGETS)).min(1).max(TURN_ON_TARGETS.length).optional(), ...confirm }) },
   { name: "set_outside_runs", rpc: "follow.set-outside-runs", kind: "planned", before: { rpc: "follow.agent-settings", input: () => ({}) },
     input: z.strictObject({ progress: z.boolean().optional(), ...confirm }) },
   // Onboarding
@@ -336,6 +340,8 @@ export const PARITY: Record<string, { tools: readonly string[]; note?: string } 
   "follow.activity": { tools: ["workspace_status"] },
   "follow.control": { tools: ["set_auto_send", "clear_hold", "retry_batch", "add_repair", "make_main_agent", "snooze_workspace", "mark_important"] },
   "follow.send": { tools: ["send_repairs"] },
+  // Turn on Paseo's tools (tools-turn-on-waits-for-a-person): the agent's confirm only files an Approve in Needs you.
+  "follow.turn-on-tools": { tools: ["turn_on_paseo_tools"] },
   "follow.recover": { tools: ["run_recovery"] },
   "follow.refresh": { tools: ["refresh"] },
   "follow.request-reviewers": { tools: ["add_reviewers"] },
@@ -419,6 +425,7 @@ export const PARITY: Record<string, { tools: readonly string[]; note?: string } 
   "follow.overseer-ask": { tools: ["overseer_ask"] },
   "follow.inbox-list": { tools: ["inbox_list"] },
   "follow.context-ask": { tools: ["ask_context"] },
+  "follow.catch-up-note": { exempt: "The developer's own note to a card's agent; an agent messages another agent with Paseo's send_agent_prompt, and reads what was sent with catch_up_deck (each card's `sent`)." },
   "follow.attachment-image": { exempt: "Draws the thumbnail of an image Paseo attached to a message, read-only; an agent reads that file with its own tools, and nothing changes." },
   "follow.image-support": { exempt: "The field's warning before Send. An agent's tool passes image paths to the same RPCs, and the server leaves images off for a recipient that can't take them and says so in the message (imageSupport), so a tool never has to ask first." },
   "follow.context-list": { tools: ["context_requests"] },
@@ -438,6 +445,7 @@ export const PARITY: Record<string, { tools: readonly string[]; note?: string } 
   "follow.set-linked-items": { tools: ["set_linked_items", "link_item", "unlink_item"] },
   // What agents show in the workspace view (client/shown-cards.tsx, docs/cards.md).
   "follow.cards": { tools: ["workspace_cards"] },
+  "follow.secret-reveal": { exempt: "A given secret's eye and Copy return its value to the developer's screen only (invariant 1020, and invariant 930: no value reaches an agent). The agent that gave it has its store path from show_card's reply; any agent reads that path with workspace_cards and uses the file by path." },
   "follow.card-act": { tools: ["card_action", "show_card"], note: "The card's ⋯ menu: Remove (with Undo) and Keep are card_action's remove, undo, keep and unkeep; the card's own agent removes it with show_card remove: true and keeps it current by showing it again." },
   "follow.card-media": { exempt: "The image and video bytes a card draws. An agent reads the card with workspace_cards and has the source files it showed." },
   "follow.linked-index": { tools: ["link_items"], note: "Home's search over every workspace's links; an agent reads them per workspace with link_items." },

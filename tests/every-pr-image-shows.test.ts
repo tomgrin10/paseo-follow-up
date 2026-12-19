@@ -27,7 +27,8 @@ function pr(n: number) {
     body: `## Appendix\n\nBefore ![before](${SHOT})\n\nAfter <img width="640" alt="after" src="${BUCKET}">\n\n![ok](${BADGE})`,
     bodyHTML: `<h2>Appendix</h2><p>Before <a href="${signed("6a1f2c3d-4b5e-4f60-8a71-92b3c4d5e6f7", n)}"><img src="${signed("6a1f2c3d-4b5e-4f60-8a71-92b3c4d5e6f7", n)}" alt="before"></a></p>`
       + `<p>After <img width="640" alt="after" src="${CAMO}" data-canonical-src="${BUCKET.replace(/&/g, "&amp;")}"></p><p><img src="${BADGE}" alt="ok"></p>`,
-    headRefOid: "c0ffee1", headRefName: "feat/shots", viewerDidAuthor: false,
+    // GitHub's reply carries the PR's own state and update time, as the list's does (the pane stamps its kept read with them).
+    state: "OPEN", updatedAt: "2026-04-02T08:30:00Z", headRefOid: "c0ffee1", headRefName: "feat/shots", viewerDidAuthor: false,
     submitted: { nodes: [{ id: "R1", body: `Looks off here ![crop](${REVIEW_SHOT})`, bodyHTML: `<p>Looks off here <img src="${signed("0b1c2d3e-4f50-4617-8899-aabbccddeeff", n)}"></p>`, state: "COMMENTED", url: "https://github.com/example/app/pull/318#r1", submittedAt: "2026-04-02T08:00:00Z", author: { login: "rin-q" } }] },
     reviewThreads: { totalCount: 1, pageInfo: { hasNextPage: false }, nodes: [{ id: "T1", isResolved: false, isOutdated: false, path: "web/list.tsx", line: 12, viewerCanReply: true, viewerCanResolve: true, viewerCanUnresolve: false,
       comments: { totalCount: 1, nodes: [{ id: "C1", body: `Same here:\n\n![row](${THREAD_SHOT})`, bodyHTML: `<p>Same here:</p><p><img src="${signed("11112222-3333-4444-5555-666677778888", n)}"></p>`, createdAt: "2026-04-02T08:10:00Z", url: "https://github.com/example/app/pull/318#c1", author: { login: "kai-dev" } }] } }] },
@@ -41,12 +42,12 @@ const LISTED = {
   reviewDecision: "REVIEW_REQUIRED", mergeStateStatus: "BLOCKED", mergeable: "MERGEABLE", isInMergeQueue: false, autoMergeRequest: null,
   commits: { nodes: [] }, reviewRequests: { nodes: [] }, latestReviews: { nodes: [] }, reviewThreads: { totalCount: 1, nodes: [] }, labels: { nodes: [] },
 };
-function inbox(dir: string, clock: { now: number }, reads: { n: number }, fetched: string[]) {
+function inbox(dir: string, clock: { now: number }, reads: { n: number }, fetched: string[], listGate: Promise<void> = Promise.resolve()) {
   const deps: PrInboxDeps = {
     dir, now: () => clock.now, on: () => true, workspaceOf: async () => null,
     repoApi: checkedApi({ graphql: async () => { reads.n++; return { data: { repository: { pullRequest: pr(reads.n) } } }; } }),
     // The list knows the PR at this head and update time, so only the signature's age can move the kept read.
-    api: checkedApi({ accounts: async () => ["kai-dev"], graphqlAs: async () => ({ data: { viewer: { login: "kai-dev" }, rateLimit: { remaining: 4990, limit: 5000, cost: 1, resetAt: "2026-04-02T10:00:00Z" }, open: { nodes: [LISTED] }, merged: { nodes: [] }, requested: { nodes: [] }, nodes: [LISTED] } }) }),
+    api: checkedApi({ accounts: async () => ["kai-dev"], graphqlAs: async () => (await listGate, { data: { viewer: { login: "kai-dev" }, rateLimit: { remaining: 4990, limit: 5000, cost: 1, resetAt: "2026-04-02T10:00:00Z" }, open: { nodes: [LISTED] }, merged: { nodes: [] }, requested: { nodes: [] }, nodes: [LISTED] } }) }),
     act: async () => ({ state: "submitted", result: "ok" }),
     fetchImage: (async (url: string) => { fetched.push(url); return new Response(PNG); }) as typeof fetch,
   };
@@ -71,7 +72,7 @@ test("a kept read holding a private image's signature is read again once it may 
   const dir = await tempDir(t, "pr-images-");
   const clock = { now: NOW }; const reads = { n: 0 }; const fetched: string[] = [];
   const p = inbox(dir, clock, reads, fetched);
-  await p.read();
+  await p.read({ wait: true });
   const first = await p.detail("example/app#318");
   await p.image(first.images[SHOT]!);
   clock.now += 2 * 60_000;
@@ -84,6 +85,26 @@ test("a kept read holding a private image's signature is read again once it may 
   const before = fetched.length;
   await p.image(again.images[SHOT]!);
   assert.equal(fetched.length, before, "the same attachment, re-signed, comes from memory");
+  await p.close();
+});
+
+test("the list's search landing after the pane's first read keeps that read while its signature lives", async t => {
+  // 2026-12-19: CI on a slow runner re-read at 2 min. `read()` never waits on GitHub, so the list's search could land
+  // after the pane's first read; the kept read had stamped no update time (0) and the list's then never matched it.
+  const dir = await tempDir(t, "pr-images-");
+  const clock = { now: NOW }; const reads = { n: 0 }; const fetched: string[] = [];
+  let release!: () => void; const gate = new Promise<void>(r => { release = r; });
+  const p = inbox(dir, clock, reads, fetched, gate);
+  await p.read();
+  const first = await p.detail("example/app#318");
+  release();
+  await p.read({ wait: true });
+  clock.now += 2 * 60_000;
+  assert.equal((await p.detail("example/app#318")).images[SHOT], first.images[SHOT], "inside the signature's life the kept read stands");
+  assert.equal(reads.n, 1);
+  clock.now += 3 * 60_000;
+  assert.notEqual((await p.detail("example/app#318")).images[SHOT], first.images[SHOT], "past it the pane reads again");
+  assert.equal(reads.n, 2);
   await p.close();
 });
 

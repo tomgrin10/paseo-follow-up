@@ -251,7 +251,20 @@ export const reportCall = text => REPORT_CALL.test(String(text ?? ""));
 /** A prompt that carries the developer's answer from a card ("Follow-up answer Q<n> …", alone or as an envelope's part): already recorded, so the card it answered is stale. */
 export const answerPrompt = text => /(?:^|\n)Follow-up answer\b/.test(String(text ?? ""));
 
+/**
+ * Whether a prompt holds the developer's own words (issue #928, the open ask said at the turn's start): not another
+ * agent's message or Paseo's own prompt (`<paseo-message …/>`, `<paseo-system>`), not Follow-up's own message (an
+ * answer already recorded, a batch, a recovery, the hook's texts). A forward through the Assistant is the developer's. Pure.
+ */
+export const developerPrompt = text => {
+  const t = String(text ?? "").trim();
+  if (!t || /<paseo-(?:message|system)\b/.test(t)) return false;
+  return !/^(?:Workspace )?Follow-up\b/.test(t);
+};
 export function turnEndDecision(f) {
+  // an-explicit-off-is-respected: a session with Follow-up's tools off can't sync, file Needs you or record an answer,
+  // and its prompt says so; every continuation below asks for one of those, so none is sent.
+  if (f.toolsOff) return { sync: false, nudge: false, due: [], receipt: null, stillOpen: [], owner: { lines: [], due: [], receipt: null }, rollup: null, any: false };
   const tracked = f.role === "main" || f.role === "contributor";
   // checks-ask-only-for-tools-the-session-has (invariant 921): each part is said only to a session that can call its tool.
   const can = part => hasPartTool(f.tools, part);
@@ -265,7 +278,10 @@ export function turnEndDecision(f) {
   const picked = tracked && f.due?.length && can("due") ? pickNudges(f.due, f.receipt ?? {}, f.now) : { lines: [], receipt: null };
   // no-record-answer-loop (invariant 432): "card" is the card the developer wrote to; a turn that called needs_you
   // replaced it, so there is nothing left to record. Stored questions outlive the card and stay named (invariant 280).
-  const stillOpen = f.role !== "contributor" && f.role !== "recovery" && (f.role === "main" || f.root) && can("stillOpen") && Array.isArray(f.stillOpen) ? f.stillOpen.filter(id => id !== "card" || !f.needsYouCalled) : [];
+  // Issue #928 (invariant 995): with the hook, the open ask was said at the turn's start, so the turn end never names
+  // it: a continuation here makes its reply the turn's last message and hides the agent's answer. Only the event path
+  // (a provider without hooks, nothing said at the start) still names it.
+  const stillOpen = f.trigger !== "hook" && f.role !== "contributor" && f.role !== "recovery" && (f.role === "main" || f.root) && can("stillOpen") && Array.isArray(f.stillOpen) ? f.stillOpen.filter(id => id !== "card" || !f.needsYouCalled) : [];
   // coordination: an agent that owns tasks handed to it, after a turn that did work and told nobody where they stand.
   const owns = (f.ownerTasks?.length || f.ownerDue?.length) && f.changed && !f.reported && !f.bookkeeping && f.startedAt > 0;
   const lines = owns && f.ownerTasks?.length ? pickOwnerLines(f.ownerTasks, f.ownerReceipt?.lines ?? {}, f.startedAt, f.now) : { lines: [], receipt: null };

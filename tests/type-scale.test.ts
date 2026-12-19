@@ -132,3 +132,36 @@ test("a row's width estimates follow the scale, and are unchanged at the default
   assert.ok(h.rowReserve(r, k) > h.rowReserve(r));
   assert.ok(h.titleRoom(r, k) > h.titleRoom(r));
 });
+
+// Paseo's Content and Code sizes (Settings > Appearance, `theme.fontSize.content` / `.code`): an agent's words follow
+// Content size and code follows Code size, as in Paseo's own chat; Follow-up's own UI text keeps the Interface size.
+test("Content and Code sizes reach agent text and code; the UI text keeps the Interface size", async () => {
+  const { RichText } = await import("../client/rich-text");
+  // Defaults on each platform: every ratio is exactly 1.
+  assert.deepEqual(scale.typeScalesOf({ fontSize: { base: 14, content: 15, code: 12 } }, "web"), { ui: 1, content: 1, code: 1 });
+  assert.deepEqual(scale.typeScalesOf({ fontSize: { base: 15, content: 16, code: 12 } }, "android"), { ui: 1, content: 1, code: 1 });
+  // A host that sends only `base` (or nothing) keeps the old behaviour: every role follows the Interface size.
+  assert.deepEqual(scale.typeScalesOf({ fontSize: { base: 18 } }, "web"), { ui: 18 / 14, content: 18 / 14, code: 18 / 14 });
+  assert.deepEqual(scale.typeScalesOf(OLD_HOST, "web"), { ui: 1, content: 1, code: 1 });
+
+  // The phone stand-in at its default Interface size, Content 20 (of 16) and Code 18 (of 12).
+  const theme = { colors, fontSize: { ...paseoTheme(15).fontSize, content: 20, code: 18 } };
+  let r!: Rendered;
+  await act(() => {
+    r = create(createElement(scale.TypeScaleRoot, { theme },
+      createElement(Text, { style: { fontSize: 12 } }, "Ready to merge"),
+      createElement(RichText, { markdown: colors, style: { fontSize: 12, lineHeight: 16 } }, "Retry the charge.\n\n```\nnpm test\n```")));
+  });
+  const texts = r.root.findAll(n => n.type === "Text");
+  const styleOf = (words: string) => {
+    // Everything a node draws; the innermost Text that draws `words` is the one whose size they get.
+    const own = (n: Node): string => n.children.map(c => typeof c === "string" ? c : own(c as Node)).join("");
+    const hit = texts.filter(n => own(n).includes(words)).at(-1);
+    assert.ok(hit, `no Text draws "${words}": ${texts.map(own).join(" | ")}`);
+    return [hit!.props.style].flat(Infinity).reduce((a: Record<string, unknown>, s) => ({ ...a, ...(s as object) }), {});
+  };
+  assert.equal(styleOf("Ready to merge").fontSize, 12, "UI text: the Interface size is the default, so as written");
+  assert.equal(styleOf("Retry the charge").fontSize, Math.round(12 * 20 / 16), "an agent's words follow Content size");
+  assert.equal(styleOf("npm test").fontSize, 18, "a code block follows Code size (12 written = Paseo's default)");
+  await act(() => r.unmount());
+});

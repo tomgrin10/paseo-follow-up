@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
+import { hookEnv } from "./support/hook-env";
 import { resolve, join } from "node:path";
 import { mkdtemp, mkdir, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -9,7 +10,7 @@ import { communicationNote, fieldNotes } from "../shared/agent-text.mjs";
 import { rm } from "./support/store-temp-dir";
 
 async function handshake(agent: boolean, recovery = false, contributor = false): Promise<any[]> {
-  const env = { ...process.env }; delete env.PASEO_AGENT_ID;
+  const env = hookEnv();
   if (agent) env.PASEO_AGENT_ID = "fixture-agent";
   if (recovery) env.FOLLOW_UP_RECOVERY = "1"; else delete env.FOLLOW_UP_RECOVERY;
   const root = await mkdtemp(join(tmpdir(), "follow-mcp-")); env.PASEO_HOME = root;

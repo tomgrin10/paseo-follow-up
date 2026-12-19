@@ -186,7 +186,7 @@ async function switchesShots({ shoot, call, seeded, home }) {
  * switches-measure.json. `--switches-window <s>` sets the window (default 180).
  */
 async function switchesMeasure({ call, home, data, record, writeDispatch, setFeature }) {
-  const { DESKTOP, INIT, UI_SIZE, arg, log, openHome, out, setDaemonClock } = kit;
+  const { DESKTOP, INIT, SIZES, arg, log, openHome, out, setDaemonClock } = kit;
   const windowS = Number(arg("--switches-window", "180"));
   // One run per line that starts with its time (a claude prompt in the arguments spans lines).
   const lines = async file => (await fs.readFile(file, "utf8").catch(() => "")).split("\n").filter(l => /^\d{13} /.test(l));
@@ -209,7 +209,7 @@ async function switchesMeasure({ call, home, data, record, writeDispatch, setFea
   const results = {};
   const context = await kit.browser.newContext({ viewport: DESKTOP, reducedMotion: "reduce", timezoneId: "UTC", locale: "en-US" });
   try {
-    await context.addInitScript(INIT, { seen: null, uiSize: UI_SIZE });
+    await context.addInitScript(INIT, { seen: null, uiSize: SIZES });
     const page = await context.newPage();
     await page.goto(kit.ORIGIN);
     await page.getByText("Follow-up", { exact: true }).first().waitFor();

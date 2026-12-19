@@ -23,9 +23,11 @@ import { tempDir } from "./support/store-temp-dir";
  * on a PR (a PR answers for its growth, GROWTH_ALLOWANCE). When main reaches it, one PR raises it to main +
  * CAP_HEADROOM with the reason in its PR. History: 2026-12-16 2,276,214 / 700,141 (unminified 3,071,864 / 789,374).
  * 2026-12-17 (PR #900) raised for the lite list form, +8,651 / +2,894. 2026-12-18 (PR #1031) main 2,464,690 / 751,211,
- * set to main + CAP_HEADROOM.
+ * set to main + CAP_HEADROOM. 2026-12-18 (translator notes stripped, PR #1027): measured there 2,461,256 / 750,132 before
+ * and 2,309,677 / 721,605 after (-151,579 / -28,527); main after it 2,313,005 / 722,658. 2026-12-19: main d83a6e60 (after issue triage and other 12-18 merges) 2,378,427 /
+ * 743,068, set to main + CAP_HEADROOM.
  */
-export const CLIENT_BUDGET = { raw: 2_513_842, gzip: 763_499 };
+export const CLIENT_BUDGET = { raw: 2_427_579, gzip: 755_356 };
 
 const root = fileURLToPath(new URL("..", import.meta.url));
 const shipped: string = await buildClientEntry();

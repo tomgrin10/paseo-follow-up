@@ -11,6 +11,7 @@ import { WAIT_TOOLS } from "../server/wait";
 import { shipped } from "./support/shipped";
 import { fixture as outsideHook, open as openRun } from "./support/outside-hook";
 import { rm, tempDir } from "./support/store-temp-dir";
+import { hookEnv } from "./support/hook-env";
 
 // Invariant 139, agent-tools-by-role: each kind of agent lists the tools its role uses (ROLE_TOOLS in server/mcp.mjs),
 // and every other action stays reachable through find_action/run_action. Before (2.6.0-beta.2) every root agent listed
@@ -52,8 +53,11 @@ test("each role's tool list stays inside its token budget", () => {
 // block grammar). The per-tool cap is the largest tool after (update_obligation, two-thirds of it schema whose field
 // names can't change) with a little room; the description cap is the longest description after with a little room.
 // A budget is a ceiling, not a target; raising one is a decision: say why in the PR.
+// 2026-12-16 (working-means-something-is-moving): total 16,800 → 16,900 for update_obligation's waitsFor (an upstream
+// wait the task row says and that counts as moving it), 63 B over, and perTool 2,800 → 2,900 for the same field on
+// update_obligation, the largest tool; the field's description is two words.
 // 2026-12-17, invariant 1001: total 16,800 → 17,000 for the same `command` field (~140 B over two tools).
-const TOOL_BYTES = { total: 17_000, perTool: 2_800, description: 850 };
+const TOOL_BYTES = { total: 17_000, perTool: 2_900, description: 850 };
 const sent = (t: { name: string; description: string; inputSchema: unknown }) => JSON.stringify({ name: `mcp__paseo__follow_${t.name}`, description: t.description, input_schema: t.inputSchema }).length;
 
 test("agent-text-has-one-home: a main agent's tool definitions stay inside their byte budget", () => {
@@ -99,7 +103,7 @@ test("find_action finds by words, gives schemas by name and lists everything wit
   // 21,300 (2026-12-17): the Telegram line's two actions (telegram_status, telegram_act; one act for its four buttons)
   // took it to ~21,120.
   // 21,500 (2026-12-17): telegram_send, the Assistant's answer on Telegram, took it to ~21,300.
-  // 21,800 (2026-12-17, secret requests): request_secrets adds ~250; an action, so it costs no role's list.
+  // 21,800 (2026-12-17, secret requests): request_secrets adds ~250; an action, so it costs no role's list. turn_on_paseo_tools (tools-turn-on-waits-for-a-person, landed 2026-12-17) adds ~120.
   assert.ok(JSON.stringify(all).length < 21_800, "the whole list stays a few thousand tokens");
   assert.equal(findActions({}, callableTools(...ROLES.contributor)).actions.length, 4, "a contributor sees only its own four");
 });
@@ -146,7 +150,7 @@ async function sessionStart(t: { after: (f: () => Promise<void>) => void }, scop
   await writeFile(join(directory, "background-agents.json"), JSON.stringify({ agents: [] }));
   const blank = Object.fromEntries(["HOOK_IMPORT", "RECOVERY", "TOOLS", "PROVIDER", "ROOT", "BRIEF", "OVERSEER", "WAIT", "BACKGROUND_WORK", "SYSTEM_PROMPT"].map(k => [`FOLLOW_UP_${k}`, ""]));
   return new Promise<string>((ok, bad) => {
-    const child = spawn(process.execPath, [join(directory, "agent-hook.mjs")], { env: { ...process.env, ...blank, PASEO_AGENT_ID: "a1", FOLLOW_UP_PROVIDER: "claude", ...env }, stdio: ["pipe", "pipe", "pipe"] });
+    const child = spawn(process.execPath, [join(directory, "agent-hook.mjs")], { env: hookEnv({ ...blank, PASEO_AGENT_ID: "a1", FOLLOW_UP_PROVIDER: "claude", ...env }), stdio: ["pipe", "pipe", "pipe"] });
     let out = ""; child.stdout.on("data", c => out += c); child.once("error", bad);
     child.once("exit", () => ok(out.trim() ? JSON.parse(out.trim()).hookSpecificOutput.additionalContext as string : ""));
     child.stdin.end(JSON.stringify({ session_id: "s1", hook_event_name: "SessionStart" }));
@@ -230,7 +234,7 @@ for (const provider of ["claude", "codex"])
       const opened = await withSystemPrompt({ agentId: "a1", provider, purpose: "interactive", env }, deps);
       const blank = Object.fromEntries(["HOOK_IMPORT", "RECOVERY", "TOOLS", "PROVIDER", "ROOT", "BRIEF", "OVERSEER", "WAIT", "BACKGROUND_WORK", "SYSTEM_PROMPT"].map(k => [`FOLLOW_UP_${k}`, ""]));
       const fire = (event: object) => new Promise<string>((ok, bad) => {
-        const child = spawn(process.execPath, [join(directory, "agent-hook.mjs")], { env: { ...process.env, ...blank, PASEO_AGENT_ID: "a1", ...opened.env }, stdio: ["pipe", "pipe", "pipe"] });
+        const child = spawn(process.execPath, [join(directory, "agent-hook.mjs")], { env: hookEnv({ ...blank, PASEO_AGENT_ID: "a1", ...opened.env }), stdio: ["pipe", "pipe", "pipe"] });
         let out = ""; child.stdout.on("data", c => out += c); child.once("error", bad);
         child.once("exit", () => { const o = out.trim(); if (!o) return ok(""); const j = JSON.parse(o); ok(j.reason ?? j.hookSpecificOutput?.additionalContext ?? ""); });
         child.stdin.end(JSON.stringify({ session_id: "s1", ...event }));

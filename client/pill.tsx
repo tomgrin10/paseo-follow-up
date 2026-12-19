@@ -184,7 +184,8 @@ function Chip({ title, onPress, theme, compact, testID, laterLabel }: { testID: 
   </Pressable>;
 }
 
-function FooterLink({ title, icon, onPress, theme, compact, hint }: { title: string; icon: string; onPress: () => void; theme: Theme; compact: boolean; hint?: string }) {
+/** A footer link: a few words, so its hint (required) says what it does, on hover and long-press too (invariant 1009). */
+function FooterLink({ title, icon, onPress, theme, compact, hint }: { title: string; icon: string; onPress: () => void; theme: Theme; compact: boolean; hint: string }) {
   const c = theme.colors;
   return <Pressable accessibilityRole="button" accessibilityLabel={title} accessibilityHint={hint} onPress={onPress} hitSlop={compact ? 0 : 4}
     style={(s: { pressed: boolean; hovered?: boolean }) => ({ flexDirection: "row", alignItems: "center", gap: 5, minHeight: compact ? 44 : 26, paddingHorizontal: 6, borderRadius: 6, backgroundColor: s.pressed || s.hovered ? c.surface2 : "transparent" })}>
@@ -274,11 +275,11 @@ export function PillPopover(props: PluginButtonContentProps & { deps: Deps; Canv
   // as before (the host's gap is 8).
   const footer = <View style={{ width: 380, maxWidth: "100%", marginTop: props.raw ? 0 : 4 }}>
     <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", columnGap: 2, rowGap: 0, marginHorizontal: -6, paddingTop: 8, borderTopWidth: 1, borderTopColor: withAlpha(c.border, 0.8) }}>
-      {flagged && running && <FooterLink theme={props.theme} compact={touch} icon="BellOff" title={tr("app.pill.readMute")} onPress={() => done(() => void deps.inbox.signOff([agentId], { muteTurn: true }))} />}
+      {flagged && running && <FooterLink theme={props.theme} compact={touch} icon="BellOff" title={tr("app.pill.readMute")} hint={tr("app.pill.readMuteHint")} onPress={() => done(() => void deps.inbox.signOff([agentId], { muteTurn: true }))} />}
       {row && <FooterLink theme={props.theme} compact={touch} icon={row.enable_finish_flags ? "BellMinus" : "Bell"} title={row.enable_finish_flags ? tr("app.pill.muteFinishes") : tr("app.pill.unmuteFinishes")}
-        hint={tr("app.pill.finishesHint")} onPress={() => void deps.inbox.setFinishFlags(agentId, !row.enable_finish_flags)} />}
+        hint={row.enable_finish_flags ? tr("app.pill.muteFinishesHint") : tr("app.pill.unmuteFinishesHint")} onPress={() => void deps.inbox.setFinishFlags(agentId, !row.enable_finish_flags)} />}
       <View style={{ flex: 1 }} />
-      <FooterLink theme={props.theme} compact={touch} icon="PanelRight" title={tr("app.pill.open")} onPress={() => done(() => deps.openPanel(props.workspaceId))} />
+      <FooterLink theme={props.theme} compact={touch} icon="PanelRight" title={tr("app.pill.open")} hint={tr("app.pill.openHint")} onPress={() => done(() => deps.openPanel(props.workspaceId))} />
     </View>
   </View>;
 

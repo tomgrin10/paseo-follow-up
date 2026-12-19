@@ -1,4 +1,4 @@
-import { checksState, prReference, prRowStatus } from "../shared/pr-status";
+import { checksState, inFlightLine, prReference, prRowStatus } from "../shared/pr-status";
 import { openLinkQuietly } from "./open-link";
 import { View } from "react-native";
 import { PagedRows } from "./paged-list";
@@ -182,7 +182,7 @@ export function StacksCard({ workspace: w, theme, compact, open, toggle, onOpen,
     {hits && !hits.size && <NoMatchRow section="prs" query={search.query!} theme={theme} compact={compact} />}
     {!hits && inFlight.map(a => <View key={a.id} style={{ flexDirection: "row", gap: 8, paddingHorizontal: 12, paddingVertical: 8, borderTopWidth: 1, borderTopColor: c.border }}>
       <View style={{ paddingTop: 3 }}><Spinner color={c.accent} size={12} /></View>
-      <RichText style={[t.meta, { flex: 1, color: c.foreground }]}>{a.result || (forgeMerges(w.prs.find(p => p.key === a.prs[0])?.snapshot) ? `Sending to ${forgeName(w.prs.find(p => p.key === a.prs[0])?.snapshot)}…` : "Submitting to Graphite…")}</RichText>
+      <RichText style={[t.meta, { flex: 1, color: c.foreground }]}>{inFlightLine({ prs: a.prs, result: a.result || (forgeMerges(w.prs.find(p => p.key === a.prs[0])?.snapshot) ? `Sending to ${forgeName(w.prs.find(p => p.key === a.prs[0])?.snapshot)}…` : "Submitting to Graphite…") }, w.prs, w.repo)}</RichText>
     </View>)}
     {!hits && wait && <View accessible accessibilityLabel={wait.label} style={{ flexDirection: "row", gap: 8, paddingHorizontal: 12, paddingVertical: 8, borderTopWidth: 1, borderTopColor: c.border }}>
       <View style={{ paddingTop: 2 }}><Icon name={off ? "CircleMinus" : "CirclePause"} size={13} color={c.foregroundMuted} /></View>
