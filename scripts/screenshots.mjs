@@ -6970,10 +6970,11 @@ function briefSinceQueue() {
  */
 /** `reviewers` (prs-reviewers, invariant 395): two more PRs with no reviewers, one on a repository nobody was asked on. */
 /** `stackMerged` (prs-stack-merged, invariant 488): a stack of four merged PRs under one open head, every string invented. */
+/** `stacks` (prs-group-by-stack, invariant 1003): the seats stack gets a second open PR and example/web a stack of two. */
 /** `staleBase` (prs-stale-base, invariant 1014): #2236 merged into main, its branch kept; #2237 still based on it. */
 /** `queue` (prs-queue, invariant 829): example/app on a Graphite merge queue (label merge-queue), example/web on GitHub's. */
 /** `assistant` (assistant-cards, docs/assistant-cards.md): eight ready PRs nobody was asked on and five still running checks; `later` adds the live changes (one asked elsewhere, one merged). */
-const PRS_FIXTURE = { empty: false, reviewers: false, drafts: false, stackMerged: only.includes("prs-stack-merged"), staleBase: only.includes("prs-stale-base"), assistant: only.includes("assistant-cards"), later: false, queue: false, steady: { resort: false, gate: null } };
+const PRS_FIXTURE = { empty: false, reviewers: false, drafts: false, stackMerged: only.includes("prs-stack-merged") || only.includes("prs-group-by-stack"), stacks: only.includes("prs-group-by-stack"), staleBase: only.includes("prs-stale-base"), assistant: only.includes("assistant-cards"), later: false, queue: false, steady: { resort: false, gate: null } };
 /** The fake glab's fixture file when a GitLab flow (gitlab, prs-gitlab) shares the run, so the empty page can empty it too. */
 let GL_FIXTURE_FILE = null;
 /** prs only: the PRs left unread (the rest are marked read before the shots), so each section mixes read and unread rows. */
@@ -7080,6 +7081,10 @@ function prsSearchReply(variables = {}) {
       open: { nodes: all.filter(p => p.state === "OPEN") }, merged: { nodes: all.filter(p => p.state === "MERGED") }, requested: { nodes: [] } } };
   }
   if (PRS_FIXTURE.stackMerged) open.push(node({ n: 2235, title: "Show seat usage on the billing page", hours: 2, base: "kai/seats-4", head: "kai/seats-5", asked: [dana], add: 72, del: 14, files: 4 }));
+  if (PRS_FIXTURE.stacks) open.push(
+    node({ n: 2238, title: "Warn owners before seats run out", hours: 1, base: "kai/seats-5", head: "kai/seats-6", asked: [dana], checks: [check("test", "FAILURE"), check("lint")], add: 51, del: 7, files: 3 }),
+    node({ repo: "example/web", n: 336, title: "Split the invoice totals helper", hours: 5, head: "kai/web-totals-1", asked: [omar], add: 58, del: 21, files: 3 }),
+    node({ repo: "example/web", n: 337, title: "Round invoice totals per line", hours: 4, base: "kai/web-totals-1", head: "kai/web-totals-2", asked: [omar], add: 24, del: 6, files: 2 }));
   const seats = PRS_FIXTURE.stackMerged ? [
     ["Add a seats table", 30], ["Count seats per workspace", 26], ["Bill seats on the monthly invoice", 20], ["Email owners when seats run out", 9],
   ].map(([title, h], i) => node({ n: 2231 + i, title, hours: h, merged: h, base: i ? `kai/seats-${i}` : "main", head: `kai/seats-${i + 1}`, decision: "APPROVED", merge: "CLEAN", reviews: [[dana, "APPROVED", h + 1]], add: 40 + i * 11, del: 3 + i, files: 2 + i })) : [];

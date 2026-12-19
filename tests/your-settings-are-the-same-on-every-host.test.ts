@@ -25,7 +25,7 @@ const NOW = Date.parse("2026-12-15T09:00:00.000Z");
 
 // ---------- every field has a kind ----------
 
-const FULL_AGENTS: Required<AgentSettingsFile> = { version: 1, roles: {}, enable_wait: false, enable_outside_runs: false, enable_coordination_tips: false, enable_task_links: false, enable_task_movers: false, agent_messages_per_hour: 40 };
+const FULL_AGENTS: Required<AgentSettingsFile> = { version: 1, roles: {}, enable_wait: false, enable_outside_runs: false, enable_coordination_tips: false, enable_task_links: false, enable_task_movers: false, enable_task_wakes: false, task_wakes: { dry_run: false }, agent_messages_per_hour: 40 };
 test("481: every field of every settings store has a kind, so a new setting picks one once", () => {
   const shapes: [keyof typeof SETTING_SCOPE, Record<string, unknown>][] = [
     ["display", (displayPreferences.schema as unknown as { shape: Record<string, unknown> }).shape],
@@ -246,6 +246,8 @@ test("481: every agents.json switch and the load threshold travel between hosts 
     load: async () => ({ file: file as never }), save: async () => undefined,
     setWait: set("enable_wait"), setOutsideRuns: set("enable_outside_runs"), setCoordinationTips: set("enable_coordination_tips"),
     setTaskLinks: set("enable_task_links"), setTaskMovers: set("enable_task_movers"), setAgentMessagesPerHour: set("agent_messages_per_hour"),
+    setTaskWakes: set("enable_task_wakes"),
+    setTaskWakeSettings: async (v: unknown) => { if (v === null) delete file.task_wakes; else file.task_wakes = { ...(file.task_wakes as object ?? {}), ...(v as object) }; },
   };
   const adapter = agentsAdapter(store);
   for (const field of Object.keys(SETTING_SCOPE.agents)) if (field !== "version") assert.ok(adapter.families.some(f => f.startsWith(`agents.${field}`)), `agents.${field} is synced`);
@@ -257,4 +259,12 @@ test("481: every agents.json switch and the load threshold travel between hosts 
   assert.equal(read["agents.agent_messages_per_hour"], 30);
   await adapter.write({ "agents.enable_task_movers": undefined });
   assert.equal(file.enable_task_movers, undefined, "back on");
+  // A stopped task's wakes: the other host's dry run and thresholds replace this host's whole, and none means the defaults.
+  const raw = file as Record<string, unknown>;
+  raw.task_wakes = { per_hour: 5 };
+  await adapter.write({ "agents.task_wakes": { dry_run: false } });
+  assert.deepEqual(raw.task_wakes, { dry_run: false });
+  assert.deepEqual((await adapter.read())["agents.task_wakes"], { dry_run: false });
+  await adapter.write({ "agents.task_wakes": undefined });
+  assert.equal(raw.task_wakes, undefined, "back to the defaults");
 });

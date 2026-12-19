@@ -16,7 +16,7 @@
    `SPLIT_PAIRS` times, and judge each leg by the median of those reads against the same absolute budget
    (`headOnlyVerdict`, `baseBrokenLine`). Only a client build is caught: a failed fetch, checkout, npm ci or read still
    fails the round, and a head-only leg whose median is over the budget, that gives no reading, or whose read exits
-   nonzero fails. 2026-12-18: the hotfix's round read 0 of 2 pairs against that main, so its own over-budget idle
+   nonzero or by a signal fails. A shallow checkout deepens the base by name before walking. 2026-12-18: the hotfix's round read 0 of 2 pairs against that main, so its own over-budget idle
    reading stood. Judged head-only, it read within on one runner type and over on another (main's own level there,
    the change touched no worker code), which is why pairing against a buildable ancestor comes first.
    Guarded by `tests/scale-paired-base-broken.test.ts` (written first).

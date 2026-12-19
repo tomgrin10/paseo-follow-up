@@ -6,7 +6,8 @@ import { bundleStores, fakeHost, settle } from "./client-stores";
 import { displayPreferences, followUpRowMigration, followUpRowOn } from "../shared/display";
 import { MODE } from "../shared/catch-up";
 import { NEW_ICON, NEW_NAME } from "../shared/new-name";
-import { ROW_ICONS, catchUpRowOn, countRow, followUpRowActive, ownedTitle } from "../shared/sidebar-rows";
+import { findSvgIconProblem } from "@getpaseo/plugin";
+import { CATCH_UP_ICON, ROW_ICONS, catchUpRowOn, countRow, followUpRowActive, ownedTitle } from "../shared/sidebar-rows";
 
 /**
  * Invariant 332 (`sidebar-rows-live-in-one-card`) and 333 (`the-sidebar-count-shows-once`). The real client modules
@@ -93,6 +94,26 @@ test("332: Dispatch has one plain icon, on every Dispatch surface and on no othe
   assert.ok(!/icon="Plus" (title|label)=\{NEW_NAME\}/.test(home), "no Dispatch button on Plus");
   assert.match(await read("index.client.tsx"), /id: "follow-up-new"[^\n]*icon: NEW_ICON/, "⌘K");
   assert.match(await read("shared/settings-nav.ts"), /id: "new", title: NEW_WORK, icon: NEW_ICON/, "its Settings tab");
+});
+
+test("332: Catch up has one icon, on every Catch up surface", async () => {
+  // Its row, Home's Catch up button and ⌘K all read ROW_ICONS.catchUp, so changing it is one line.
+  assert.match(await read("client/sidebar-rows.tsx"), /icon=\{ROW_ICONS\.catchUp\} label=\{MODE\.name\}/, "the row");
+  assert.match(await read("client/catch-up.tsx"), /kind="primary" icon=\{ROW_ICONS\.catchUp\}/, "Home's Catch up button");
+  assert.match(await read("index.client.tsx"), /id: "follow-up-catch-up"[^\n]*icon: ROW_ICONS\.catchUp/, "⌘K");
+  // Catch up's own glyph (Q329): a valid host icon in currentColor, a card with the next one tilted behind it. The two
+  // are the same card: the back one's every corner is an arc of the front rect's radius, and it has no sharp corner.
+  assert.equal(ROW_ICONS.catchUp, CATCH_UP_ICON);
+  const svg = CATCH_UP_ICON.svg;
+  assert.equal(findSvgIconProblem(svg), null);
+  assert.match(svg, /stroke="currentColor" stroke-width="1\.5" stroke-linecap="round" stroke-linejoin="round"/);
+  const rx = svg.match(/<rect [^>]*rx="([\d.]+)"/)?.[1];
+  const back = svg.match(/<path d="([^"]+)"/)?.[1] ?? "";
+  assert.ok(rx, "the front card is a rounded rect");
+  const arcs = [...back.matchAll(/A([\d.]+) ([\d.]+) /g)];
+  assert.equal(arcs.length, 3, "the back card's three corners that show are rounded");
+  for (const [, a, b] of arcs) assert.deepEqual([a, b], [rx, rx], "with the front card's radius");
+  assert.equal((back.match(/L/g) ?? []).length, 4, "and straight edges between them, no extra corner");
 });
 
 test("333: the count shows once, on Catch up while its row is on, else on Follow-up's", async () => {

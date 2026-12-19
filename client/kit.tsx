@@ -159,7 +159,7 @@ export function Button({ title, shortTitle, onPress, theme, kind = "secondary", 
   /** Focus and hover, for a surface that pauses while the button is in use (the Undo bar). */ onInteract?: (event: "focus" | "blur" | "hoverIn" | "hoverOut") => void;
   /** A DOM id on web, so focusSoon can move focus here after the control that had it goes away. */ nativeID?: string;
   /** Stable automation selector, forwarded to the underlying pressable on every platform. */ testID?: string;
-  title: string; onPress: () => void; theme: Theme; kind?: ButtonKind; disabled?: boolean; loading?: boolean; icon?: string; compact?: boolean; accessibilityLabel?: string; accessibilityHint?: string; grow?: boolean;
+  title: string; onPress: () => void; theme: Theme; kind?: ButtonKind; disabled?: boolean; loading?: boolean; icon?: string | PluginSvgIcon; compact?: boolean; accessibilityLabel?: string; accessibilityHint?: string; grow?: boolean;
   /** A whole shorter label for a narrow column ("Catch up · 2"), drawn before the button goes icon-only. */ shortTitle?: string;
   /** Where a smaller form sits in the room the whole label would take: "end" for a header's trailing control. */ iconAlign?: "start" | "end";
   /** The SubmitScope's action: shows a quiet ⌘↵ on desktop web. */ shortcut?: boolean;
@@ -202,7 +202,7 @@ export function Button({ title, shortTitle, onPress, theme, kind = "secondary", 
       : kind === "ghost" ? { backgroundColor: pressed ? c.surface2 : hovered ? c.surface1 : "transparent" }
       : { ...raised(c), backgroundColor: pressed ? c.surface2 : hovered ? c.surface2 : c.surface1 }),
   });
-  const glyph = loading ? <View style={{ flexShrink: 0 }}><Spinner color={fg} size={12} /></View> : icon ? <View style={{ flexShrink: 0 }}><Icon name={icon} size={compact ? 16 : 14} color={fg} /></View> : null;
+  const glyph = loading ? <View style={{ flexShrink: 0 }}><Spinner color={fg} size={12} /></View> : icon ? <View style={{ flexShrink: 0 }}><Glyph icon={icon} size={compact ? 16 : 14} color={fg} /></View> : null;
   // A measured form never shrinks (flexShrink 0, its natural width), or a narrow clip would measure it short.
   const words = (text: string, measured = false) => <Text numberOfLines={1} style={{ color: fg, fontSize: compact ? 14 : 12, lineHeight: compact ? 19 : 16, fontWeight: "600", ...(measured ? { flexShrink: 0 } : { flexShrink: 1, minWidth: 0 }) }}>{text}</Text>;
   const hint = (measured = false) => showHint ? <Text accessibilityElementsHidden importantForAccessibility="no" numberOfLines={1} style={{ color: fg, opacity: 0.6, fontSize: 11, lineHeight: 16, fontWeight: "500", marginLeft: 2, ...(measured ? { flexShrink: 0 } : { flexShrink: KEY_HINT_SHRINK, minWidth: 0 }) }}>{shortcut ? submitHint() : keyHint}</Text> : null;
@@ -273,6 +273,11 @@ export function PrLinkButton({ link, theme, compact = false }: { link: { url: st
     style={({ pressed, hovered }) => ({ width: size, height: size, borderRadius: 6, alignItems: "center", justifyContent: "center", backgroundColor: pressed ? c.surface2 : hovered ? c.surface1 : "transparent" })}>
     <Icon name="ExternalLink" size={compact ? 18 : 15} color={c.foregroundMuted} />
   </PressScale>{pr?.preview}</View>;
+}
+
+/** A Lucide name or Follow-up's own inline SVG (a row's icon, `ROW_ICONS`), drawn by the host's Icon either way. */
+export function Glyph({ icon, size, color }: { icon: string | PluginSvgIcon; size: number; color: string }) {
+  return typeof icon === "string" ? <Icon name={icon} size={size} color={color} /> : <Icon icon={icon} size={size} color={color} />;
 }
 
 /** An icon-only button: its label is its accessibility label, its hover title and its long-press text (an-icon-says-what-it-is). */

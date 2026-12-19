@@ -77,7 +77,7 @@ export const PAIRED_IDLE_LIMIT_MB: number;
 export const PAIRED_PEAK_LIMIT_MB: number;
 export type Leg = "idle" | "peak";
 export function pairOrder(): ("base" | "head")[];
-export type PairedReading = { tree: "base" | "head"; idleMb?: number | null; peakMb?: number | null; roundPeakMb?: number | null; inPhase?: boolean | null };
+export type PairedReading = { tree: "base" | "head"; idleMb?: number | null; peakMb?: number | null; roundPeakMb?: number | null; inPhase?: boolean | null; exit?: number | null; readS?: number };
 export type PairedVerdict = { leg: Leg; state: "noise" | "step" | "incomplete"; pairs: number; diffsMb: number[]; stepMb: number | null; meanMb: number | null; limitMb: number; over: boolean; split: boolean; more: boolean; reason: "split" | "close" | null; by: "mean" | "median" | null; spreadMb: number | null; splitMb: number };
 export const SPLIT_PAIRS: number;
 export const CLOSE_SDS: number;

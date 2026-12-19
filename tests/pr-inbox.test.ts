@@ -42,15 +42,15 @@ test("a-pr-sits-in-one-section: every open PR is in at most one built-in section
   assert.equal(all.count, [...seen.keys()].filter(k => inbox.rows.get(k)!.pr.state === "OPEN").length);
 });
 
-test("a stack sits whole in its lowest open PR's section, base first, and each row keeps its own word", () => {
+test("a stack sits whole in its lowest open PR's section, head first (base last, by the trunk), and each row keeps its own word", () => {
   const base = pr({ number: 2141, decision: "approved", headRef: "a" });
   const mid = pr({ number: 2142, decision: "approved", baseRef: "a", headRef: "b" });
   const top = pr({ number: 2143, decision: "required", baseRef: "b", headRef: "c" });
   const inbox = buildInbox({ prs: [top, base, mid], logins: ME, now: NOW });
   const ready = inbox.sections.find(s => s.id === "ready")!;
-  assert.deepEqual(ready.rows.map(r => r.pr.number), [2141, 2142, 2143]);
+  assert.deepEqual(ready.rows.map(r => r.pr.number), [2143, 2142, 2141]);
   assert.equal(ready.rows[1]!.word.text, "Ready · after #2141");
-  assert.deepEqual(ready.rows[2]!.stack, { at: 3, of: 3, id: "example/app#2141" });
+  assert.deepEqual(ready.rows[0]!.stack, { at: 3, of: 3, id: "example/app#2141" });
   assert.equal(ready.rows[1]!.primary?.label, "Merge 2", "Merge names its scope");
 });
 

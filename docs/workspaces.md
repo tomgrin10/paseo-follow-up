@@ -504,6 +504,33 @@ waiting one, and a waiting one says what moves it ("Check alert emails in stagin
     reads idle with `jobEnded` and its row "Stopped 20m ago · Render pass idle, its job ended". `workspace_status`
     carries `moving`: each working or waiting task's row, its movers and `stoppedSince` (agent parity). Off: the rows
     name only the recorded agent, as before, and nothing extra is read.
+  - **When nothing moves a task, its owner hears it** (invariants 982 `a-stopped-task-wakes-its-owner`,
+    `a-wake-never-reaches-an-archived-or-held-agent`, `wakes-are-capped-per-agent`; switch `enable_task_wakes`, feature
+    `task-wakes`, gates `task-wakes:send` and `task-wakes:ladder`, on by default, and dry run on by default).
+    `shared/task-wakes.ts` `planWakes` holds the rules, `server/task-wakes.ts` the worker's side; it reads What moves a
+    task, so it does nothing while that switch is off. After each engine pass (at most once a minute) every working or
+    waiting task whose `taskBacking` has been stopped for `stop_minutes` (15; Follow-up's own first-seen stamp, never
+    Paseo's `updatedAt`) gets one wake to the lowest agent on its ladder (`wakeLadder`): the agent that started the
+    idle leaf (usually the coordinator), or the leaf itself when it is the task's agent, then up Paseo's
+    `parentAgentId` to the main agent. Nothing moving `escalate_minutes` (30) after a wake sends the next step up; after
+    the main agent's step, nothing more for that stop. A task that moves again keeps its place on the ladder until it
+    has moved for `escalate_minutes`, so a woken agent's turn that leaves nothing behind never restarts the first wake.
+    An archived agent is skipped (the wake goes one level up); an agent inside a Session Guard hold, or one the
+    directory hasn't answered for yet, gets nothing until that ends. Each agent gets at most `per_hour` (3) wakes an
+    hour; one wake lists every task due for that agent, and tasks over the cap wait and fold into its next one. When a
+    workspace has open tasks and nothing moves any of them, its main agent gets one list (`nothing-moves`), at most
+    once per `nothing_moves_hours` (2); the tasks it names count as the main agent's step. The words name each task, how
+    long nothing moved it and its idle agent, and ask to pick it back up (continue it, hand it on, record `waitsFor`
+    or a trigger, or mark it done); they never tell an agent to halt. The worker reads the agents above each owner and
+    the main agent into `taskAgents` with the same directory snapshot (`wakeLadderIds`, gate `task-wakes:ladder`).
+    **Dry run** (`task_wakes.dry_run`, on by default): every wake is planned and logged but nothing is sent. Every wake
+    (whom, its tasks, the exact words) and the first reason each due wake waits (`archived`, `held`, `capped`,
+    `unknown`, `top`) is appended to `task-wakes.jsonl` either way; the book is `task-wakes.json`, and turning dry
+    run off starts a fresh book. Live, each wake is one `wake` queue message: it waits for a running turn to end,
+    cancels for an archived agent or when every task it names moved again or closed; a closed agent is reopened by the
+    send (owed work, as for a scheduled task). The thresholds and dry run are `set_agent_setting` `task_wakes` (agent
+    parity; `agent_settings` shows them as `taskWakes` with the log's path), and `workspace_status` carries `wakes`:
+    each such task's stop time, ladder step, last wake (with `dryRun`) and why a due one waits.
   - **PR routing** (invariant `pr-events-go-to-the-pr-owner`, docs/coordination.md question 1 = A). A workspace's
     **coordinators** (`coordinatorsOf`) are the main agents of other active workspaces (tracked, not archived, not
     dormant, the last read found them neither gone nor `MAIN_UNAVAILABLE`) that own one of its open handed-off tasks,

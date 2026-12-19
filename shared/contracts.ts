@@ -60,6 +60,7 @@ import { actionPlanSchema, actionResultSchema, browserCommandSchema, browserExch
 import { agentCommandSchema, COMMAND_SOURCES } from "./agent-commands";
 import { FIELD_VALUE_MAX, alertSchema, attentionSetInput, attentionSetOutput } from "./alerts";
 import { GITHUB_REPO, prKeySchema, repoSchema } from "./forge";
+import { wakeSettingsSchema } from "./task-wakes";
 import { AVATARS_PER_READ, avatarKeySchema } from "./avatars";
 import { decisionRecordSchema, decisionSchema, triageViewSchema } from "./issue-triage";
 /** Each workspace's first live Compass note as one line (shared/compass.ts noteLines). */
@@ -520,9 +521,12 @@ export const overseerActRpc = defineRpc({ name: "follow.overseer-act", input: la
 export const overseerRestartRpc = defineRpc({ name: "follow.overseer-restart", input: lazySchema(() => z.object({})), output: overseerStatusSchema });
 /** Settings -> Agents. `catalog` asks for Paseo's provider list (cached ten minutes; `fresh` re-reads it). */
 export const agentSettingsRpc = defineRpc({ name: "follow.agent-settings", input: lazySchema(() => z.object({ catalog: z.boolean().optional(), fresh: z.boolean().optional() })), output: agentSettingsViewSchema });
-/** A role's saved entry, or the load threshold (`agent_messages_per_hour`, null for the default), or both. */
-export const setAgentSettingRpc = defineRpc({ name: "follow.set-agent-setting", input: lazySchema(() => z.strictObject({ role: z.enum(AGENT_ROLES).optional(), entry: savedRoleSchema.nullable().optional(), agent_messages_per_hour: agentMessagesPerHourSchema.nullable().optional() })
-  .refine(i => i.role ? i.entry !== undefined : i.entry === undefined && i.agent_messages_per_hour !== undefined, { message: "Give role with entry, or agent_messages_per_hour." })), output: agentSettingsViewSchema });
+/**
+ * A role's saved entry, or the load threshold (`agent_messages_per_hour`, null for the default), or a stopped task's
+ * wakes (`task_wakes`: dry_run and the thresholds, merged onto what is saved; null for every default), or several.
+ */
+export const setAgentSettingRpc = defineRpc({ name: "follow.set-agent-setting", input: lazySchema(() => z.strictObject({ role: z.enum(AGENT_ROLES).optional(), entry: savedRoleSchema.nullable().optional(), agent_messages_per_hour: agentMessagesPerHourSchema.nullable().optional(), task_wakes: wakeSettingsSchema.nullable().optional() })
+  .refine(i => i.role ? i.entry !== undefined : i.entry === undefined && (i.agent_messages_per_hour !== undefined || i.task_wakes !== undefined), { message: "Give role with entry, agent_messages_per_hour, or task_wakes." })), output: agentSettingsViewSchema });
 /** Settings -> Agents -> Wait for background jobs (1.4.0-beta.24). Applies to sessions opened afterwards. */
 export const setWaitRpc = defineRpc({ name: "follow.set-wait", input: lazySchema(() => z.strictObject({ enable_wait: z.boolean() })), output: agentSettingsViewSchema });
 /** Settings -> Agents -> "Show Progress runs" (agents.json `enable_outside_runs`, docs/outside-runs.md). */

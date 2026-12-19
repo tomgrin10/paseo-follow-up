@@ -25,6 +25,7 @@ import { age, snoozeUntil } from "../shared/inbox";
 import { laterChoices } from "../shared/row-menu";
 import { CATCH_UP_RAIL_DEFAULT, CATCH_UP_RAIL_MAX, CATCH_UP_RAIL_MIN } from "../shared/display";
 import { CATCH_UP_KEYS, MODE, catchUpKey, contextFor, keyLabel, deckCards, groupOf, needsSource, park, prevPos, applySwipe, swipeLock, swipeOutcome, settle as settleCard, startSession, statsOf, sync, type ContextRequest, type DeckCard, type Outcome, type Session } from "../shared/catch-up";
+import { ROW_ICONS } from "../shared/sidebar-rows";
 import type { ListWorkspace } from "../shared/list";
 import { bottomInset, Button, errorText, focusSoon, IconButton, SubmitScope, text, type Theme } from "./kit";
 import { glyphColor } from "./home-list";
@@ -693,7 +694,7 @@ export function CatchUpButton({ theme, compact, count, onPress, plain = false, r
   if (!count) return null;
   // plain: the morning brief's, beside a list that counts something else (MODE.buttonPlain).
   const label = plain ? MODE.buttonPlainLabel : rows ? MODE.buttonNeedsLabel(count) : MODE.buttonLabel(count);
-  const button = <Button theme={theme} compact={compact} grow={compact} kind="primary" icon="Layers" title={plain ? MODE.buttonPlain : rows ? MODE.buttonNeeds(count) : MODE.button(count)} shortTitle={plain ? undefined : MODE.buttonShort(count)} accessibilityLabel={label} onPress={onPress} />;
+  const button = <Button theme={theme} compact={compact} grow={compact} kind="primary" icon={ROW_ICONS.catchUp} title={plain ? MODE.buttonPlain : rows ? MODE.buttonNeeds(count) : MODE.button(count)} shortTitle={plain ? undefined : MODE.buttonShort(count)} accessibilityLabel={label} onPress={onPress} />;
   return Platform.OS === "web" && !compact ? <View {...({ dataSet: { tooltip: label }, title: label } as object)} style={{ maxWidth: "100%", flexShrink: 1 }}>{button}</View> : button;
 }
 

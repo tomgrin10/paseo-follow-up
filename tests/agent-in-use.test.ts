@@ -53,8 +53,8 @@ test("a turn is the agent's own unless Follow-up's repair, recovery or bookkeepi
   assert.equal(ownTurn(null), false, "unread: nothing is marked");
 });
 
-test("requested messages count; repairs and recoveries never do", () => {
-  assert.deepEqual([...OWN_USE_KINDS].sort(), QUEUE_KINDS.filter(k => k !== "repair" && k !== "recovery").sort());
+test("requested messages count; repairs, recoveries and task wakes never do", () => {
+  assert.deepEqual([...OWN_USE_KINDS].sort(), QUEUE_KINDS.filter(k => k !== "repair" && k !== "recovery" && k !== "wake").sort());
   for (const name of ["follow.show", "follow.obligation", "follow.sync", "follow.register-pr", "follow.wait-for-checks"]) assert.ok(OWN_USE_CALLS.has(name), name);
   assert.ok(!OWN_USE_CALLS.has("follow.acknowledge"), "acknowledging a repair is the repair's work");
 });

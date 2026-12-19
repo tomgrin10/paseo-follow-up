@@ -26,7 +26,7 @@ export function recentlyUsed(agent: { lastUserMessageAt: string | null }, window
 
 /** `mainUseAt` is written at most once an hour, so a busy agent doesn't write state on every call. */
 export const USE_MARK_MS = 3_600_000;
-/** Queue messages that count as the agent's own use: the ones it asked for or another agent sent. Never repair or recovery. */
+/** Queue messages that count as the agent's own use: the ones it asked for or another agent sent. Never repair, recovery or a task wake (Follow-up's own). */
 export const OWN_USE_KINDS: ReadonlySet<QueueKind> = new Set<QueueKind>(["answer", "brief", "message", "checks", "scheduled"]);
 /**
  * The main agent's own Follow-up calls that count as use: cards, tasks, sync, PRs, questions, waits. Not

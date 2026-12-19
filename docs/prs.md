@@ -582,7 +582,8 @@ where every repository is GitLab's (`changeNoun`, `shared/forge.ts`).
   approved (or, with no requirement, someone else approved and no change request is open) it moves to Waiting on the
   author with "Approved by Dana" and no Approve at rest; the sidebar's count, `pr_inbox` and the review requests read
   the same rule.
-  A stack sits whole in its lowest open PR's section, and each stacked row says its own state then the PR below it
+  A stack sits whole in its lowest open PR's section, head first and its base last (the order the pane's Stack rail
+  and a stack card draw: bottom = next to merge), and each stacked row says its own state then the PR below it
   (`stackedWord`): "Ready · after #2220" in green only when it is approved, else "Needs review · after #2220" or
   "Checks failed · after #2220". A narrow row (pane open, phone) leaves out muted words that repeat its section, but
   keeps one that names the PR below it (`narrowWord`), so a stacked row in Ready to merge still says it needs review.
@@ -908,6 +909,24 @@ where every repository is GitLab's (`changeNoun`, `shared/forge.ts`).
 - **Merged PRs in a stack** (invariant 488): the Stack section folds each run of two or more merged PRs into one
   "N merged" row where they sit, above the trunk (`railItems`); a press shows them inline and "Hide N merged" folds
   them again. The PR on screen always keeps its row.
+- **Group by stack** (the header's switch, invariant 1003, kept per developer as the `prs_group` view choice, invariant 500;
+  `shared/pr-stacks.ts`, `client/prs-stacks.tsx`). On, every stack with two or more open PRs is one card above the
+  sections, ordered by the earliest section any of its rows needs and then by its newest update (`groupByStack`). The
+  card's header names it (`stackLabel`: the stack name its agent registered with register_pr, else the branch prefix its
+  PRs share, "kai/roles" for kai/roles-1 and kai/roles-2, else the bottom PR's title; the same name in the place's hover
+  and the pane's Stack header), counts it ("3 open, 2 merged"), names the repository on a mixed page, and draws its
+  stack bar beside the name (one segment per PR, base on the left, `barMarks`, each filled with its state; hover names it,
+  "#2221 Needs review", and a press opens it). It offers the stack's Merge (the
+  rail's `Merge stack · N` or `Merge N of M`, `stackMergeLabel`) and Copy stack, and says what holds it: "Next to merge
+  #N" and that PR's own word (`StackCard.blocker`). Its rows are the page's own rows, head at the top, the next to merge
+  at the bottom on one rail down to the trunk, a run of merged PRs folded into one line above it (`cardLines`,
+  invariant 488) and an open member the list holds no row for (nothing asks the developer there, or a search left it
+  out) a quiet line that opens it. Standalone PRs stay in their sections, plain; All and custom sections are as they
+  were. The sections column gets one Stacks item that shows the stack cards alone; the keys walk the cards' rows and G
+  jumps from stack to stack. Not grouped, each row of a stack draws a rail node in its left padding joined to the
+  stacked rows beside it in its card (`railLinks`), and its place ("2/3") says on hover which stack and where
+  (`stackTip`: "2 of 3 open in a stack, counting from the base · on #N · under #M"). Stacks are base→head chains among
+  the listed PRs (`stacksOf`), so Graphite and plain GitHub stacks read the same, each repository's on its own.
 - **Copy stack** (the stack rail's copy icon): the stack as one `#N title` line per PR, head first as the rail draws
   it (`stackLines`, `refOf`, so GitLab reads `!N`). It only copies text; agents read the stack from `pr_inbox`.
 - **Stats** is the page's header switch, List | Stats (the host bar and the heading already name the page): PR statistics ([pr-stats.md](pr-stats.md)) under the same header

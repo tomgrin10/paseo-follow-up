@@ -141,7 +141,7 @@ test("while the list is held, the sections column and the count line hold with t
   assert.match(body("PrsPageBody"), /heldCounts\(inbox\.sections, steady\.counts\)/);
   assert.doesNotMatch(body("SectionsColumn"), /inbox\.sections/, "the sections column draws the held counts");
   assert.match(body("SectionsColumn"), /ctx\.navSections\.filter\(builtIn\)/);
-  assert.match(body("ListColumn"), /countLine\(ctx\.navSections\)/, "the narrow count line too");
+  assert.match(body("ListColumn"), /countLine\(ctx\.navSections[,)]/, "the narrow count line too");
   const hook = await readFile(join(import.meta.dirname, "..", "client", "steady-rows.ts"), "utf8");
   assert.match(hook, /counts: counts\.current/);
 });

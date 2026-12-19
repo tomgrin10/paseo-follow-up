@@ -5,13 +5,14 @@ import type { PluginSidebarItemProps } from "@getpaseo/plugin/client";
 import { Icon, SidebarRow } from "@getpaseo/plugin/client/ui";
 import { useText } from "./i18n";
 import { Pressable, Text } from "./text";
+import { Glyph } from "./kit";
 import { FOLLOW_UP_ICON } from "./follow-up-icon";
 import { useFeatureOn } from "./features";
 import { useNewOpen } from "./new";
 import { PRS_SCREEN, usePrsEntryShown, usePrsShown, usePrsSummary } from "./prs-entry";
 import { MODE } from "../shared/catch-up";
 import { NEW_NAME } from "../shared/new-name";
-import { ONE_ROW_NAME_MS, ROW_ICONS, oneRowButtons, oneRowLit, sidebarBadges, type OneRowButton, type SidebarBadge } from "../shared/sidebar-rows";
+import { ONE_ROW_NAME_MS, ROW_ICONS, oneRowButtons, oneRowLit, sidebarBadges, type OneRowButton, type RowIcon, type SidebarBadge } from "../shared/sidebar-rows";
 import { hoverTitle } from "./hover-title";
 
 /**
@@ -44,7 +45,7 @@ function CornerCount({ theme, badge, label }: { theme: Theme; badge: SidebarBadg
 }
 
 function RowButton({ theme, compact, icon, name, lit, badge, badgeLabel, onPress, onName, testID }: {
-  theme: Theme; compact: boolean; icon: string; name: string; lit: boolean; badge: SidebarBadge | null; badgeLabel: string; onPress: () => void; onName: (name: string, timed?: boolean) => void; testID: string;
+  theme: Theme; compact: boolean; icon: RowIcon; name: string; lit: boolean; badge: SidebarBadge | null; badgeLabel: string; onPress: () => void; onName: (name: string, timed?: boolean) => void; testID: string;
 }) {
   const c = theme.colors;
   const size = compact ? 44 : 28;
@@ -59,7 +60,7 @@ function RowButton({ theme, compact, icon, name, lit, badge, badgeLabel, onPress
         borderWidth: 1, borderColor: lit ? c.border : "transparent",
         backgroundColor: lit ? c.surface2 : (state as { hovered?: boolean; pressed?: boolean }).pressed || (state as { hovered?: boolean }).hovered ? c.surface1 : "transparent" })}>
       <View>
-        <Icon name={icon} size={compact ? 18 : 15} color={lit ? c.foreground : c.foregroundMuted} />
+        <Glyph icon={icon} size={compact ? 18 : 15} color={lit ? c.foreground : c.foregroundMuted} />
         {badge && <CornerCount theme={theme} badge={badge} label={badgeLabel} />}
       </View>
     </Pressable>
@@ -85,7 +86,7 @@ export function OneSidebarRow({ theme, compact, currentScreen, openScreen, scree
   const buttons = oneRowButtons({ values: display, dispatch: dispatchOn && !!links.openDispatch, prs: prsOn && !!links.openPrs });
   const badges = sidebarBadges({ needs, review: prs.review, reviewOverDay: prs.overDay, inSidebarView, catchUp: buttons.includes("catchUp") });
   const lit = oneRowLit({ screen: currentScreen, newOpen, prsShown, buttons }, { home: screenId, prs: PRS_SCREEN });
-  const spec: Record<OneRowButton, { icon: string; name: string; badge: SidebarBadge | null; badgeLabel: string; press: () => void }> = {
+  const spec: Record<OneRowButton, { icon: RowIcon; name: string; badge: SidebarBadge | null; badgeLabel: string; press: () => void }> = {
     dispatch: { icon: ROW_ICONS.dispatch, name: NEW_NAME, badge: null, badgeLabel: "", press: () => links.openDispatch?.(openScreen) },
     catchUp: { icon: ROW_ICONS.catchUp, name: MODE.name, badge: badges.catchUp, badgeLabel: tr("app.sidebarRows.toCatchUpOn", { count: needs }), press: () => links.openCatchUp?.() },
     prs: { icon: ROW_ICONS.prs, name: prs.name, badge: badges.prs, badgeLabel: tr("app.sidebarRows.needYourReview", { count: prs.review }), press: () => links.openPrs?.(openScreen) },

@@ -298,6 +298,8 @@ export type PrInboxDeps = {
   workspaceOf: (key: string) => Promise<string | null>;
   /** That workspace's name, which the page's search matches (invariant 379). */
   workspaceTitle?: (workspaceId: string) => Promise<string | null>;
+  /** The stack name an agent registered for a PR in that workspace (not a discovered default): the stack's name (invariant 1003). */
+  stackNameOf?: (workspaceId: string, key: string) => Promise<string | null>;
   /** The feature's switch: off reads nothing (invariant 242, 328). */
   on: () => boolean | Promise<boolean>;
   /** Runs one action on a chain (base first): the workspace's own path for a tracked PR, else PrActions.inboxAct. */
@@ -553,6 +555,8 @@ export class PrInbox {
     p.workspace = w;
     const title = await this.d.workspaceTitle?.(w).catch(() => null);
     if (title) p.workspaceTitle = title.slice(0, 200);
+    const stack = await this.d.stackNameOf?.(w, prKeyOf(p.repo, p.number)).catch(() => null);
+    if (stack?.trim()) p.stackName = stack.trim().slice(0, 120);
   }
   /**
    * GitHub's part of a read: one search per gh account. An account that fails leaves the others' rows; every account

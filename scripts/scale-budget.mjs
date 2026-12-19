@@ -733,12 +733,13 @@ export function budgetLine({ leg, mb, budgetMb }) {
  * a-base-that-does-not-build-is-judged-by-the-cap (invariant 1068): when the PR's base doesn't build, the round has no
  * base to pair with, so it reads the head alone and judges each leg by the median of those reads against the same
  * absolute budget (idle drops reads out of phase; the peak takes each read's cold-start mean). No reading never passes,
- * and neither does a head read that exited nonzero (`exit`): with no base to pair it with, its failure is the round's.
+ * and neither does a head read that exited nonzero or by a signal (`exit` null): with no base to pair it with, its failure is the round's.
  */
 export function headOnlyVerdict(reads, { leg, budgetMb }) {
   const value = r => (leg === "peak" ? r.roundPeakMb ?? r.peakMb : r.idleMb);
   const heads = reads.filter(r => r.tree === "head");
-  const failedReads = heads.filter(r => typeof r.exit === "number" && r.exit !== 0).length;
+  // exit null: the read ended by a signal, a failure too; a reading with no exit at all (a test's) isn't one.
+  const failedReads = heads.filter(r => r.exit === null || (typeof r.exit === "number" && r.exit !== 0)).length;
   const xs = heads.filter(r => !(leg === "idle" && r.inPhase === false) && typeof value(r) === "number").map(value);
   const medianMb = xs.length ? Math.round(median(xs) * 10) / 10 : null;
   return { leg, reads: xs.length, readingsMb: xs, medianMb, budgetMb, failedReads, over: failedReads > 0 || medianMb === null || medianMb > budgetMb };

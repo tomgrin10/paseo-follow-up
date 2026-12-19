@@ -23,3 +23,9 @@
    budget, the measured value and, on fallback, the paired step in MB". Guarded by `tests/scale-paired.test.ts`
    (runner noise passes, planted steps fail, too few pairs fail, pairs that split or read close read more, judged by median and mean, CI's real rounds pass and the planted +10 fails,
    a consistent or intermittent step still fails, plain-words lines, creep turns drift red, CI wiring).
+   **Trees prepared alike** (`trees-prepared-alike`, 2026-12-19): both trees are fresh worktrees under the same temp dir,
+   each read after its own npm ci (`pairedTrees` in `scripts/paired-base.mjs`); the round never reads the CI checkout.
+   #1072's round (a scripts-only change) read the head from the checkout: its reads set up 3 to 5 min slower than the
+   base's, showed idle daemon requests and a state write the base's never did, and read +6 and +9 MB of idle, a step
+   from the trees, not the change. Each reading keeps its duration (`readS`), so a round shows an uneven setup. Guarded
+   by `tests/scale-paired-base-broken.test.ts`.

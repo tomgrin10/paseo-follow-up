@@ -18,7 +18,7 @@ import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { promisify } from "node:util";
 import { deadline, killGroup } from "./deadline.mjs";
-import { firstParentAncestors, nearestBuildable, resolvePairedBase } from "./paired-base.mjs";
+import { firstParentAncestors, nearestBuildable, pairedTrees, resolvePairedBase } from "./paired-base.mjs";
 import { ancestorLine, baseBrokenLine, budgetLine, headOnlyVerdict, moreSettled, pairOrder, pairedLine, pairedVerdict, roundReadings, scaleDiagReadings, SPLIT_PAIRS } from "./scale-budget.mjs";
 import { clientBuildError } from "./client-size.mjs";
 
@@ -36,7 +36,8 @@ const legs = Object.keys(first.legs);
 const { base, head, from, error } = await resolvePairedBase();
 for (const leg of legs) console.log(budgetLine({ leg, ...first.legs[leg] }));
 if (error) { console.error(`::error::${error}`); process.exit(1); }
-const baseDir = join(process.env.RUNNER_TEMP || tmpdir(), "scale-paired-base");
+const trees = pairedTrees({ tmp: process.env.RUNNER_TEMP || tmpdir(), base, head });
+const [baseDir, headDir] = trees.map(t => t.dir);
 console.log(`Reading base ${base.slice(0, 8)} (${from}) and this commit (${head.slice(0, 8)}) on this runner, once, for: ${legs.join(", ")}.`);
 
 const started = Date.now();
@@ -46,8 +47,13 @@ const started = Date.now();
 let phase = "building the base";
 let child = null;
 deadline({ minutes: ROUND_DEADLINE_MIN, what: "scale-paired (the same-runner round)", phase: () => phase, onTimeout: () => killGroup(child) });
-await git("worktree", "add", "--detach", baseDir, base);
-await run("npm", ["ci", "--no-audit", "--no-fund"], baseDir, false, { minutes: NPM_CI_DEADLINE_MIN, what: "npm ci of the base" });
+// trees-prepared-alike (scripts/paired-base.mjs pairedTrees): the head is read from its own fresh worktree after its own
+// npm ci, exactly as the base, never from the CI checkout.
+for (const t of trees) {
+  phase = `preparing the ${t.tree}`;
+  await git("worktree", "add", "--detach", t.dir, t.commit);
+  await run("npm", ["ci", "--no-audit", "--no-fund"], t.dir, false, { minutes: NPM_CI_DEADLINE_MIN, what: `npm ci of the ${t.tree}` });
+}
 
 const pkg = JSON.parse(readFileSync("package.json", "utf8"));
 const args = pkg.scripts["test:scale"].replace(/^node scripts\/scale-check\.mjs\s*/, "").split(/\s+/);
@@ -58,10 +64,11 @@ async function read(order, settled = () => false) {
   for (const tree of order) {
     console.log(`SCALE-PAIRED-TREE ${tree}`);
     phase = `read ${reads.length + 1} (${tree}), ${reads.length} done`;
-    const { out, code } = await run("node", ["scripts/scale-check.mjs", ...runArgs, "--budgets-report-only"], tree === "base" ? pairDir : process.cwd(), true, { minutes: READ_DEADLINE_MIN, what: `scale-paired's read ${reads.length + 1} (${tree})` });
+    const readStarted = Date.now();
+    const { out, code } = await run("node", ["scripts/scale-check.mjs", ...runArgs, "--budgets-report-only"], tree === "base" ? pairDir : headDir, true, { minutes: READ_DEADLINE_MIN, what: `scale-paired's read ${reads.length + 1} (${tree})` });
     const [r] = scaleDiagReadings(out);
     // exit: a head-only round fails on a head read that failed (headOnlyVerdict); a paired round judges its pairs as before.
-    reads.push({ tree, idleMb: r?.idleMb ?? null, peakMb: r?.peakMb ?? null, roundPeakMb: r?.roundPeakMb ?? null, inPhase: r ? r.inPhase : false, exit: code });
+    reads.push({ tree, idleMb: r?.idleMb ?? null, peakMb: r?.peakMb ?? null, roundPeakMb: r?.roundPeakMb ?? null, inPhase: r ? r.inPhase : false, exit: code, readS: Math.round((Date.now() - readStarted) / 1000) });
     if (settled()) { console.log(`The last pair can't change any leg's verdict (moreSettled): stopping after ${reads.length} reads.`); return; }
   }
 }

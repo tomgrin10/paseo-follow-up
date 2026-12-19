@@ -117,6 +117,8 @@ export default texts(() => ({
           enable_coordination_tips: ["Coordination tips", "Name of the Agents setting, as listed on the settings-sync card's list of what differs."],
           enable_task_links: ["Hand-offs link their task", "Name of the Agents setting, as listed on the settings-sync card's list of what differs."],
           enable_task_movers: ["What moves a task", "Name of the Agents setting, as listed on the settings-sync card's list of what differs."],
+          enable_task_wakes: ["Wake a task's owner when nothing moves it", "Name of the Agents setting, as listed on the settings-sync card's list of what differs."],
+          task_wakes: ["Wake a task's owner: dry run and timing", "Name of the Agents setting, as listed on the settings-sync card's list of what differs."],
           agent_messages_per_hour: ["Agent messages per hour", "Name of the Agents setting, as listed on the settings-sync card's list of what differs."],
         },
         prWorkflow: {

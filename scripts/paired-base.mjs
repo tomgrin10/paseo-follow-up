@@ -2,6 +2,7 @@
 // the server fingerprint's (scripts/server-fingerprint.mjs, same-server-skips-memory-gates). It gathers what
 // scale-budget.mjs pairedBase decides from: the checkout's parents, the event, a push's before and a release's tag.
 import { execFile } from "node:child_process";
+import { join } from "node:path";
 import { promisify } from "node:util";
 import { pairedBase } from "./scale-budget.mjs";
 
@@ -27,14 +28,16 @@ export async function resolvePairedBase({ env = process.env, cwd = process.cwd()
 export const ANCESTOR_WALK = 10;
 /**
  * The base's first-parent ancestors, nearest first, the base itself excluded, at most ANCESTOR_WALK. A shallow checkout
- * fetches the history it lacks first; a failed fetch throws (it fails the round).
+ * fetches the history it lacks first, deepening the base itself; a failed fetch throws (it fails the round).
  */
 export async function firstParentAncestors(base, { cwd = process.cwd() } = {}) {
   const git = async (...args) => (await exec("git", args, { cwd })).stdout.trim();
   const list = async () => (await git("rev-list", "--first-parent", `--max-count=${ANCESTOR_WALK + 1}`, base)).split("\n").filter(Boolean).slice(1);
   let ancestors = await list();
   if (ancestors.length < ANCESTOR_WALK && (await git("rev-parse", "--is-shallow-repository")) === "true") {
-    await git("fetch", "--no-tags", `--deepen=${ANCESTOR_WALK}`, "origin");
+    // The base by name: a base fetched on its own (a merge ref's parent) needn't be in origin's refspec, and a plain
+    // --deepen extends only what the refspec fetches on newer Git.
+    await git("fetch", "--no-tags", `--deepen=${ANCESTOR_WALK}`, "origin", base);
     ancestors = await list();
   }
   return ancestors;
@@ -47,4 +50,12 @@ export async function firstParentAncestors(base, { cwd = process.cwd() } = {}) {
 export async function nearestBuildable(ancestors, buildError) {
   for (const [i, commit] of ancestors.slice(0, ANCESTOR_WALK).entries()) if (await buildError(commit) === null) return { commit, back: i + 1 };
   return null;
+}
+/**
+ * trees-prepared-alike: the round's two trees, base then head, each a fresh worktree under the same temp dir (each gets
+ * its own npm ci before its reads). The CI checkout is never read: its tree was set up differently, and on #1072's round
+ * (2026-12-19) the head's reads from it set up minutes slower and read idle higher than the base's.
+ */
+export function pairedTrees({ tmp, base, head }) {
+  return [{ tree: "base", dir: join(tmp, "scale-paired-base"), commit: base }, { tree: "head", dir: join(tmp, "scale-paired-head"), commit: head }];
 }
