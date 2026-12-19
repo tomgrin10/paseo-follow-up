@@ -1,1 +1,0 @@
-- An agent ending its turn with a long "nothing needed" note no longer has it refused and retried. The note is shortened to fit on one line instead.

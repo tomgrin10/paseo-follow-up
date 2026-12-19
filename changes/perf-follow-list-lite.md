@@ -1,1 +1,0 @@
-- Follow-up opens faster on a phone: the workspace list it downloads leaves out finished history (merged PRs, settled repairs, answered questions), less than half what it was. The workspace view, Activity and search still read all of it.

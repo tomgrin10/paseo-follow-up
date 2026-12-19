@@ -1,1 +1,0 @@
-- Dictating in Follow-up's boxes: a crash or closed tab loses a few seconds at most, never a whole part. When your device can't store the recording, the bar says to keep the page open instead of "Saved on this device".

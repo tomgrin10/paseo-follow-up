@@ -1,1 +1,0 @@
-- Follow-up's text now follows Paseo's interface size (Settings → Appearance), so a larger size makes Follow-up larger too. Needs Paseo 0.21 or later.

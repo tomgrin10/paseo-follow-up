@@ -1,2 +1,0 @@
-- Every icon-only button now says what it is when you hover it, or long-press it on a phone. The Assistant's row of sources names each one and what it reads there.
-- Sources that no known app matches get their own icon or first letter, so they no longer all look the same.

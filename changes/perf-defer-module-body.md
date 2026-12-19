@@ -1,1 +1,0 @@
-- Follow-up opens about 0.8 seconds sooner in the Paseo app on your phone, and a little sooner on a computer too.

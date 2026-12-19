@@ -1,1 +1,0 @@
-- Settings → General → Developer can send Follow-up's reports to one of your workspaces on this machine instead of GitHub: each becomes a private task for its agent, and a repeat of the same bug adds to it.

@@ -1,1 +1,0 @@
-- Adding reviewers to many pull requests at once no longer reads "timed out" on a slow machine when the reviewers were asked: each PR shows when it really finishes, and Undo still takes back exactly who was asked.

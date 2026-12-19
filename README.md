@@ -44,7 +44,9 @@ is working on now, and the Linear issues, Slack threads and docs it's about. It'
 sidebar, with your pinned workspaces on top and status counts you tap to filter. Display → Active hides workspaces
 idle for longer than a day, week or month, unless they need you. Filter to one project, or with several hosts to one
 host, and every list, count and Catch up shows only its work, with one quiet line saying how many need you elsewhere.
-Mark a workspace important and its rows lead Needs you.
+Mark a workspace important and its rows lead Needs you. Follow-up can take one sidebar row instead of four, with
+buttons for Catch up, Dispatch, Pull requests and Settings (One row, in Settings → Chats & display), and on Paseo 0.21
+Use Follow-up's view makes it the whole sidebar in one click.
 
 Running Paseo on more than one machine? Follow-up acts as one across them. Home, Catch up, the sidebar and every count
 are one list across your hosts, and each row acts on its own host. There's one Assistant, on one host (its header says
@@ -85,6 +87,11 @@ auto-merge or add reviewers from a row or for a whole selection, with Undo where
 tracked PR's waiting fixes to its agent in one click. Comment on the description, or draw a box on one of its images,
 and send it all as one review. Add your own sections from search words, and drive it all from the keyboard.
 
+Hover a PR link anywhere in Follow-up to preview it beside what you're reading: status, checks, reviews and
+description. Group the page by stack to see each stack as one card with its progress, what holds it and one Merge.
+Merge uses your repository's merge queue on GitHub and Graphite, and each PR shows its place in it. Rerun failed checks
+from any PR's row, its Needs you card or a whole selection; a cancelled check never reads as failed.
+
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/tomgrin10/paseo-follow-up/main/docs/screenshots/follow-up-prs-dark.png">
   <img alt="The Pull requests page: PRs in sections by what each needs from you, Approve and Merge on the rows, and one PR's description and conversation open beside the list" src="https://raw.githubusercontent.com/tomgrin10/paseo-follow-up/main/docs/screenshots/follow-up-prs-light.png">
@@ -98,7 +105,9 @@ asked for that finished, a merge, an answer to your question): it never counts t
 it. Agents ask for decisions as cards with lettered options and a recommendation, so you answer in seconds without
 opening the chat or loading its context.
 
-Answer a question right from its row, with a few seconds to Undo.
+Answer a question right from its row, with a few seconds to Undo. When an agent needs a secret, like an API key,
+paste it into its row: it's saved to a file on the agent's machine, and the agent only gets the path. A command an
+agent asks you to run has Copy and Open in terminal, which types it into a terminal tab for you to check and run.
 
 Your other Paseo plugins can put what they need from you in Needs you too, one row each with a button that fixes it.
 Using the Progress plugin? Its runs show on the agent's line, and its questions and stuck tickets land in Needs you,
@@ -115,7 +124,8 @@ One agent with every workspace's context. Ask it anything from Home's search box
 and it answers or passes your words to the agent doing the work. It can re-rank the inbox too. Each morning it has a
 message for your day: what changed since yesterday and your main tasks, each a click from its workspace. It also connects your tools
 for you: Set up has it find what your agents can already reach (Slack, Linear, your calendar), test each with one read,
-and add what's missing after you OK the exact change.
+and add what's missing after you OK the exact change. Today's message shows the sources it read as logos, red or amber
+when one failed or needs a sign-in, and every item in it shows what it's based on, one click away.
 
 You can also talk to it from your phone over Telegram, with text or voice notes, once you connect a bot and pair
 your account. Telegram bot chats are cloud chats, not end-to-end encrypted: Telegram keeps them on its servers, and
@@ -167,6 +177,9 @@ Following has sending fixes to agents. Big features have one switch at the
 top of their settings tab: Dispatch and Sources off stop everything they run and show, and keep their settings for later.
 The search field on top of every settings screen finds any setting by its words, even typed on the wrong
 keyboard layout.
+
+Follow-up activity (Activity on Home) is one page for what it does on its own: whether it's healthy, what runs and
+when, what it did and what it cost, GitHub requests included. When a GitHub limit runs low, your clicks go first.
 
 It runs on your machine with your own GitHub or GitLab sign-in. [Data and access](docs/data-access.md) says exactly what it reads and
 writes.
@@ -243,7 +256,9 @@ Settings → General) installs either with one click through Paseo's own plugin 
   compact at a safe point, so they keep their place; its Session Guard pauses them at your plan's limit and resumes
   them after the reset.
 
-A plugin you already have doesn't show, and nothing asks again.
+A plugin you already have doesn't show, and nothing asks again. With the
+[Dictation](https://github.com/tomgrin10/paseo-dictation) plugin, Follow-up's text boxes get a mic too: answers,
+notes, replies, Ask and Dispatch, transcribed on your machine.
 
 ## Docs
 
@@ -260,7 +275,8 @@ Questions or bugs: ask any agent in Paseo to "report a bug about Follow-up", or
 
 Ideas borrowed, with thanks, from [Progress](https://github.com/stevecastaneda/paseo-plugins/tree/main/progress) by
 Steve Castaneda (questions with lettered options; MIT, see [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)) and
-[Better Paseo](https://github.com/RoundRedDot/better-paseo) by RoundRedDot (the grouped Home list).
+[Better Paseo](https://github.com/RoundRedDot/better-paseo) by RoundRedDot (the grouped Home list), and
+[Blind Secrets](https://paseo.sh/plugins/grigoreo-fox/blind-secrets) (agents asking you for a secret).
 
 <!-- other-plugins:start (generated from paseo-plugin-kit's other-plugins/plugins.mjs; refresh with `npm run readme:other-plugins`) -->
 ## Other plugins

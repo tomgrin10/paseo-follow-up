@@ -1,1 +1,0 @@
-- Rerun failed checks works on GitLab merge requests too: it retries the merge request's latest pipeline.

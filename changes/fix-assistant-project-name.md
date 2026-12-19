@@ -1,1 +1,0 @@
-- The Assistant's workspace header in Paseo now reads just "Assistant" instead of showing an old folder name beside it.

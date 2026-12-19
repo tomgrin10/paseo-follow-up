@@ -1,1 +1,0 @@
-- Merge uses your repository's merge queue: "Add to merge queue" on Graphite (its label) and GitHub, queue state on every PR ("Queued, 3rd", "Removed from queue"), Remove and Fast-track in the menu, and a per-repo override.

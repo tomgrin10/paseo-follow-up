@@ -1,1 +1,0 @@
-- On a phone, a note you're dictating keeps its full height, Dispatch's buttons clear the home bar, and Report an issue keeps what you type in view.

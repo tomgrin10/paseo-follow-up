@@ -1,1 +1,0 @@
-- Drafts show only in the Pull requests page's Drafts section and wear GitHub's draft icon and a muted "Draft" everywhere; hovering a row's status icon now says what it is, like "Checks: 11 passed".

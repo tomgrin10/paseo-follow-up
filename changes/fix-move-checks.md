@@ -1,1 +1,0 @@
-- Settings → Updates no longer says going back to the old plugin id failed when the old version is running again after a move from 1.x.

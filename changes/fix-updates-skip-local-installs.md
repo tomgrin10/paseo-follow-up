@@ -1,1 +1,0 @@
-- Updates never replace a copy of Follow-up you installed from a local folder or a Git checkout, even one you swap in while an update is being checked.

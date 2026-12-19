@@ -16,12 +16,12 @@ you, in one place, ranked.
 - **Automatic follow-ups, through merge, deploy and after.** Failed checks, conflicts and review comments go back to
   the agent that made the PR. After the merge, its tasks come due when the PR deploys or on a set day.
 - **Every pull request you're on,** GitHub and GitLab, on one page sorted by what each needs from you. Approve, merge
-  and review from there.
+  and review from there. Hover any PR link to preview it, and merge through your repository's merge queue.
 - **Dispatch starts new work** from a Linear issue, a link or a sentence: Follow-up makes the workspace, starts the
   agent and tracks it.
 - **An Assistant that knows all of it.** Ask one agent with every workspace's context anything from Home's search box.
   It answers, or passes your words to the agent doing the work. Each day it has a message for you: what moved and your
-  main tasks.
+  main tasks. Write to it from your phone through your own Telegram bot, by text or voice note.
 - **Catch up** after a meeting or a morning away, one card at a time, on the desktop or your phone.
 - **PR statistics** show who opens, merges and reviews PRs, and how long PRs wait for a first review.
 - **Any provider:** agents on Claude Code, Codex, OpenCode, Pi, Copilot, Cursor and more get every Follow-up feature.

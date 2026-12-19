@@ -1,1 +1,0 @@
-- With Follow-up on two hosts or more, your settings are the same on every host: change one anywhere and the others follow. If two hosts were set up differently, one card asks which host's settings to keep.
