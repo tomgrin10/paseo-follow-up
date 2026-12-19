@@ -3,11 +3,10 @@ import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 import { HeapSettler, watchMemory, writeHeartbeat, type MemoryBeat } from "../server/memory";
-import { mkdtemp, readFile, readdir, writeFile } from "node:fs/promises";
-import { tmpdir } from "node:os";
+import { readFile, readdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { until } from "./support/until";
-import { rm } from "./support/store-temp-dir";
+import { rm, fileTempDir } from "./support/store-temp-dir";
 
 // Invariant memory-returns-after-a-burst (AGENTS.md): what a burst of work grows comes back once it ends. V8 grows its
 // young generation to its cap under a burst and keeps it (or its pages, pooled) while anything allocates; only a
@@ -97,7 +96,7 @@ test("settle-after-a-burst: the first quiet minute after a busy one settles what
 });
 
 test("heartbeat.json gets the worker's memory and keeps what the installer reads", async () => {
-  const dir = await mkdtemp(join(tmpdir(), "follow-memory-"));
+  const dir = fileTempDir("follow-memory-");
   const file = join(dir, "heartbeat.json");
   await writeFile(file, JSON.stringify({ version: "9.9.9", at: 1, error: null }));
   const watch = watchMemory({ heartbeatFile: file, sampleMs: 20, beatMs: 30 });
@@ -117,7 +116,7 @@ test("heartbeat.json gets the worker's memory and keeps what the installer reads
 
 test("heartbeat-is-written-whole: overlapping beats never leave a partial heartbeat.json or drop each other's fields", async () => {
   // 2026-11-25 CI (#316): two memory beats 30 ms apart shared one temporary name; a reader got "Unexpected end of JSON input".
-  const dir = await mkdtemp(join(tmpdir(), "follow-heartbeat-"));
+  const dir = fileTempDir("follow-heartbeat-");
   try {
     const file = join(dir, "heartbeat.json");
     let reads = 0; let reading = true;

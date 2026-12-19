@@ -1,8 +1,7 @@
-import { testStore, rm, tempDir } from "./support/store-temp-dir";
+import { testStore, rm, tempDir, fileTempDir } from "./support/store-temp-dir";
 import test from "node:test";
 import assert from "node:assert/strict";
-import { mkdir, mkdtemp, readFile, writeFile } from "node:fs/promises";
-import { tmpdir } from "node:os";
+import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import type { State } from "../shared/model";
 import { clock, workspace } from "./fixtures";
@@ -13,7 +12,7 @@ import { clock, workspace } from "./fixtures";
 // InboxStore re-read inbox.json (169 KB) on every mutation.
 
 // PASEO_HOME is read when server/daemon.ts loads: point it at a temp home first.
-const home = await mkdtemp(join(tmpdir(), "follow-observe-io-"));
+const home = fileTempDir("follow-observe-io-");
 process.env.PASEO_HOME = home;
 const { PaseoGateway, sharedDaemon } = await import("../server/daemon");
 const { HistoryCache } = await import("../server/history-cache");

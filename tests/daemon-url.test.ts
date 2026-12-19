@@ -1,14 +1,13 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { mkdtemp, writeFile } from "node:fs/promises";
-import { tmpdir } from "node:os";
+import { writeFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { execFileSync } from "node:child_process";
 import { mcpSource } from "../server/mcp-source";
 
 for (const caller of ["worker", "generated bridge"]) {
   test(`daemon-url: ${caller} connects to the first TCP listener`, async () => {
-    const home = await mkdtemp(join(tmpdir(), "follow-url-"));
+    const home = fileTempDir("follow-url-");
     try {
       await writeFile(join(home, "config.json"), JSON.stringify({ daemon: { listen: "127.0.0.1:6767,100.64.0.1:6767" } }));
       const env: NodeJS.ProcessEnv = { ...process.env, PASEO_HOME: home, PASEO_AGENT_ID: "fixture-agent" };
@@ -31,7 +30,7 @@ for (const caller of ["worker", "generated bridge"]) {
 
 import { daemonUrl } from "../server/daemon-url.mjs";
 import { readFile, readdir } from "node:fs/promises";
-import { rm } from "./support/store-temp-dir";
+import { rm, fileTempDir } from "./support/store-temp-dir";
 
 test("daemon-url: TCP defaults, whitespace, IPv6, ports and URL override", () => {
   assert.equal(daemonUrl({}), "ws://127.0.0.1:6767/ws");

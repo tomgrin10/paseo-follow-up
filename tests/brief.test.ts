@@ -1,12 +1,11 @@
-import { testStore, rm, tempDir } from "./support/store-temp-dir";
+import { testStore, rm, tempDir, fileTempDir } from "./support/store-temp-dir";
 import test from "node:test";
 import { attachSent, quiesce } from "./support/queue";
 /** The messages that reached agents through the inbox's queue, as { text, messageId }. */
 const sentOf = async (inbox: Inbox, dir: string) => { const sent = await attachSent(inbox, dir); return { get length() { return sent.length; }, map: <T>(f: (m: { text: string; messageId: string }) => T) => sent.map((text, i) => f({ text, messageId: sent.ids[i]! })), at: (i: number) => ({ text: sent[i]!, messageId: sent.ids[i]! }) }; };
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
-import { mkdtemp, mkdir, writeFile } from "node:fs/promises";
-import { tmpdir } from "node:os";
+import { mkdir, writeFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { briefQuestionsEvent, briefStep, collapsedLine, nothingNeededLine, extrasFit, isTight, FALLBACK_ASK, pickBrief, prState, validateNeedsYou, type Brief, type BriefContent, type NeedsYouCall, type NeedsYouRecord, type PrState } from "../shared/brief";
 import type { Question } from "../shared/questions";
@@ -211,7 +210,7 @@ test("needs_you validation mirrors ask_question: lengths, 2–5 options, a recom
 
 const agent = (patch: Partial<AgentInfo> & { id: string }): AgentInfo => ({ workspaceId: "w1", parentAgentId: null, title: "Main", status: "idle", archivedAt: null, updatedAt: T0, lastUserMessageAt: null, requiresAttention: false, attentionReason: null, ...patch });
 async function service(agents: AgentInfo[], o: { tails?: Record<string, unknown[]>; calls?: Record<string, NeedsYouRecord>; pr?: PrState | null; prs?: PrState[]; pauses?: GuardPause[]; now?: () => number; ledger?: Sources["ledger"]; callDelay?: number; settleMs?: number } = {}) {
-  const dir = await mkdtemp(join(tmpdir(), "brief-"));
+  const dir = fileTempDir("brief-");
   const appended: { agentId: string; brief: Brief }[] = [];
   const directory: Directory = {
     async agents() { return agents; }, async workspaces() { return [{ id: "w1", name: "Synthetic workspace" }]; },

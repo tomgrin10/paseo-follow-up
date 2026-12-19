@@ -10,21 +10,29 @@ import { isAbsolute, join, relative, resolve, sep } from "node:path";
  * fire-and-forget read still saving, a child process's last line) can land between rm's listing and its rmdir, which
  * fails with ENOTEMPTY (2026-11, compass-suggestions on CI). tests/store-temp-dir.test.ts fails on a bare fs rm.
  */
-export async function tempDir(t: { after(fn: () => Promise<void> | void): void }, prefix: string): Promise<string> {
+export async function tempDir(t: { after(fn: () => Promise<void> | void): void }, prefix: string, base: string = tmpdir()): Promise<string> {
   // Resolved, so paths a test builds match the ones code under test resolves (macOS: /var is /private/var).
-  const directory = await realpath(await mkdtemp(join(tmpdir(), prefix)));
+  const directory = await realpath(await mkdtemp(join(base, prefix)));
   t.after(() => rm(directory, { recursive: true, force: true }));
   return directory;
 }
 /**
- * A temp directory for a whole test file, made at once (for sync fixture builders with no `t`), removed after the file's
- * tests through `rmSync`. Code under test that saves files gets one of these, never "" (invariant 498: "" joins to the
- * working directory, the repository).
+ * A temp directory made at once (sync fixture builders, rigs with no `t`), removed through the helper's draining `rm`
+ * when its scope ends: after the test that made it, or after the file's tests when made at the top level. Code under
+ * test that saves files gets one of these, never "" (invariant 498: "" joins to the working directory, the repository).
+ * `base` is for a directory that must live elsewhere (a short /tmp path for a unix socket, one under the home dir).
  */
-export function fileTempDir(prefix: string): string {
-  const directory = realpathSync(mkdtempSync(join(tmpdir(), prefix)));
-  after(() => rmSync(directory, { recursive: true, force: true }));
+export function fileTempDir(prefix: string, base: string = tmpdir()): string {
+  const directory = realpathSync(mkdtempSync(join(base, prefix)));
+  after(() => rm(directory, { recursive: true, force: true }));
   return directory;
+}
+/**
+ * A path under the temp root that nothing creates: for code that only reads a path's shape (a harness-looking home,
+ * a receipt that must be absent). Tests never call os.tmpdir() themselves (invariant 1065).
+ */
+export function tempPath(...parts: string[]): string {
+  return join(tmpdir(), ...parts);
 }
 /** Retries rm gives a directory a late write landed in (ENOTEMPTY, EBUSY, EPERM), 20 ms apart. */
 export const REMOVE_RETRIES = 10;

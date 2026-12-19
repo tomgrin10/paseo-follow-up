@@ -2,17 +2,16 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { resolve, join } from "node:path";
-import { mkdtemp, mkdir, writeFile } from "node:fs/promises";
-import { tmpdir } from "node:os";
+import { mkdir, writeFile } from "node:fs/promises";
 import { workspace } from "./fixtures";
 import { communicationNote, fieldNotes } from "../shared/agent-text.mjs";
-import { rm } from "./support/store-temp-dir";
+import { rm, fileTempDir } from "./support/store-temp-dir";
 
 async function handshake(agent: boolean, recovery = false, contributor = false): Promise<any[]> {
   const env = { ...process.env }; delete env.PASEO_AGENT_ID;
   if (agent) env.PASEO_AGENT_ID = "fixture-agent";
   if (recovery) env.FOLLOW_UP_RECOVERY = "1"; else delete env.FOLLOW_UP_RECOVERY;
-  const root = await mkdtemp(join(tmpdir(), "follow-mcp-")); env.PASEO_HOME = root;
+  const root = fileTempDir("follow-mcp-"); env.PASEO_HOME = root;
   const directory = join(root, "plugin-data/follow-up"); await mkdir(directory, { recursive: true });
   const w = workspace({ mainAgentId: recovery || contributor ? "other-main" : "fixture-agent", contributorAgentIds: contributor ? ["fixture-agent"] : [], batches: recovery ? [{ id: "recovery", state: "sent", recipientAgentId: "fixture-agent", settledAt: null, tasks: [{kind: "inventory"}] }] as any : [] });
   await writeFile(join(directory, "state.json"), JSON.stringify({ workspaces: [w] }));

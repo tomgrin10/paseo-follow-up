@@ -1,8 +1,6 @@
-import { testStore, rm, tempDir } from "./support/store-temp-dir";
+import { testStore, rm, tempDir, fileTempDir } from "./support/store-temp-dir";
 import test from "node:test";
 import assert from "node:assert/strict";
-import { mkdtemp } from "node:fs/promises";
-import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { queueEngine } from "./support/queue";
 import { PaseoGateway, type Agent, type Daemon, type withDaemon } from "../server/daemon";
@@ -77,7 +75,7 @@ test("the main agent's own turn and, with Wait for background jobs on, its own b
 });
 
 async function engineFixture(t: any, w: Workspace) {
-  const root = await mkdtemp(join(tmpdir(), "follow-idle-main-engine-"));
+  const root = fileTempDir("follow-idle-main-engine-");
   const store = testStore(Store, root); await store.mutate(s => { s.workspaces.push(w); });
   t.after(() => rm(root, { recursive: true, force: true }));
   let now = clock; let state: Runtime = { busy: false, reason: null, archived: false };

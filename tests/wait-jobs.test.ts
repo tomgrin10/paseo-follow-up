@@ -1,16 +1,15 @@
 // Ported from the standalone paseo-wait plugin (tests/jobs.test.ts) when Follow-up absorbed Wait.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, writeFile, symlink, readFile, access, mkdir } from 'node:fs/promises';
-import { rm } from './support/store-temp-dir';
-import { tmpdir } from 'node:os';
+import { writeFile, symlink, readFile, access, mkdir } from 'node:fs/promises';
+import { rm, fileTempDir } from './support/store-temp-dir';
 import { join } from 'node:path';
 import { spawn, spawnSync } from 'node:child_process';
 import { nodeRuntime } from '../server/job-guard';
 import { WaitJobs, waitInput, DEFAULT_WAIT_SECONDS, HARD_MAX_WAIT_SECONDS, DEFAULT_JOB_TIMEOUT_SECONDS, MAX_JOB_TIMEOUT_SECONDS } from '../server/wait-jobs';
 
 async function fixture(runtime?: (directory: string) => ReturnType<typeof nodeRuntime>) {
-  const directory = await mkdtemp(join(tmpdir(), 'follow-wait-unit-'));
+  const directory = fileTempDir('follow-wait-unit-');
   const owner = { id: 'test-agent', cwd: directory };
   const jobs = new WaitJobs(directory, null, runtime?.(directory));
   return { directory, owner, jobs, async close() { jobs.close(); await rm(directory, { recursive: true, force: true }); } };

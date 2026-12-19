@@ -5,8 +5,7 @@
 // started (between the check and the install, or while the new version is on probation).
 import test from "node:test";
 import assert from "node:assert/strict";
-import { mkdtemp, readFile } from "node:fs/promises";
-import { tmpdir } from "node:os";
+import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { Updater, type InstallJob } from "../server/updater";
 import { EMPTY_SNAPSHOT, type RegistrySnapshot } from "../server/update-registry";
@@ -17,6 +16,7 @@ import type { UpdatesFile } from "../server/updates";
 import type { InstallKind } from "../shared/changelog";
 import * as legacy from "../shared/legacy";
 import { english } from "../shared/i18n";
+import { fileTempDir } from "./support/store-temp-dir";
 
 const INTEGRITY = "sha512-kM/c8bZm2HxcQQMwaiSMYCyjq+HTquHiLEbam/EyTedfZ9H+os1VcSNtQecqKxvKA/LyO+rOzm8ShRSOSy/QVQ==";
 const REGISTRY = { url: "https://plugins.example.test", id: "acme/follow-up" };
@@ -127,7 +127,7 @@ function daemon(start: Row[]) {
 
 /** One install of 3.0.0 → 3.1.0. `during(step, d)` runs on each probation tick, so a test can swap the install mid-check. */
 async function install(o: { start: Identity; registry?: boolean; during?: (tick: number, d: ReturnType<typeof daemon>) => void; healthy?: boolean }) {
-  const directory = await mkdtemp(join(tmpdir(), "local-install-"));
+  const directory = fileTempDir("local-install-");
   const d = daemon([{ id: "follow-up", status: "running", version: "3.0.0", identity: o.start }]);
   let now = 1_000, tick = 0;
   const job = { directory, pluginId: "follow-up", from: "3.0.0", to: "3.1.0", integrity: INTEGRITY, tarball: "https://r/3.1.0.tgz", clientEntry: "", daemon: {}, packageName: "paseo-follow-up",
@@ -195,7 +195,7 @@ test("installer: npm and registry installs still update and roll back as before"
 // ── 2.0's id move (runMove) ──
 
 async function move(o: { old: Identity; during?: (tick: number, d: ReturnType<typeof daemon>) => void; healthy?: boolean }) {
-  const directory = await mkdtemp(join(tmpdir(), "local-move-"));
+  const directory = fileTempDir("local-move-");
   const OLD = legacy.LEGACY_PLUGIN_ID;
   const d = daemon([{ id: OLD, status: "running", version: "2.0.0", identity: o.old }]);
   let now = 0, tick = 0;

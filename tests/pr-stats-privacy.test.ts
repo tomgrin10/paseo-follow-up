@@ -1,14 +1,13 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { mkdtemp, readFile } from "node:fs/promises";
-import { tmpdir } from "node:os";
+import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { StatsGate } from "../server/pr-stats-gate";
 import { statsPath, StatsStore } from "../server/pr-stats-store";
 import { statsPageQuery, statsReviewsQuery, StatsSync } from "../server/pr-stats-sync";
 import { statsRecordSchema, TITLE_MAX } from "../shared/pr-stats-records";
 import { FakeStatsGithub } from "./support/fake-stats-github";
-import { rm, trackPersistence } from "./support/store-temp-dir";
+import { rm, trackPersistence, fileTempDir } from "./support/store-temp-dir";
 import { clock } from "./fixtures";
 import { checkedApi } from "./support/checked-graphql";
 
@@ -25,7 +24,7 @@ test("stats-records-hold-no-text: the queries ask for no body, comment text, dif
 
 test("stats-records-hold-no-text: a stored record has only the schema's fields, and the file holds no PR body", async () => {
   let now = clock;
-  const directory = await mkdtemp(join(tmpdir(), "fu-stats-privacy-"));
+  const directory = fileTempDir("fu-stats-privacy-");
   try {
     const fake = new FakeStatsGithub(() => now);
     fake.prs[0]!.title = "x".repeat(400);

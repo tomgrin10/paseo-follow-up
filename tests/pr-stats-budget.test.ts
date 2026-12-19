@@ -1,14 +1,13 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { mkdtemp, stat } from "node:fs/promises";
-import { tmpdir } from "node:os";
+import { stat } from "node:fs/promises";
 import { join } from "node:path";
 import { Github } from "../server/github";
 import { StatsGate, SLICE_WINDOW_MS } from "../server/pr-stats-gate";
 import { statsPath, StatsStore } from "../server/pr-stats-store";
 import { StatsSync } from "../server/pr-stats-sync";
 import { FakeStatsGithub } from "./support/fake-stats-github";
-import { rm, trackPersistence } from "./support/store-temp-dir";
+import { rm, trackPersistence, fileTempDir } from "./support/store-temp-dir";
 import { clock } from "./fixtures";
 import { checkedApi } from "./support/checked-graphql";
 
@@ -19,7 +18,7 @@ import { checkedApi } from "./support/checked-graphql";
  */
 test("stats-stay-in-their-slice: six hours of syncs never spend more than the slice in any rolling hour", async () => {
   let now = clock;
-  const directory = await mkdtemp(join(tmpdir(), "fu-stats-budget-"));
+  const directory = fileTempDir("fu-stats-budget-");
   try {
     const fake = new FakeStatsGithub(() => now, { count: 3250 });
     fake.cost = 3; // pricier than measured (1 a page), so the slice has to bite

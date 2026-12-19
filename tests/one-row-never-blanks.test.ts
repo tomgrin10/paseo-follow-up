@@ -7,6 +7,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { testQueryClient } from "./support/query-client";
 import { act, create, createElement, theme } from "./support/render";
+import { fileTempDir } from "./support/store-temp-dir";
 
 type Node = { type: unknown; props: Record<string, unknown>; children?: unknown[] };
 type Root = { root: { findAll(f: (n: Node) => boolean): Node[] }; unmount(): void };
@@ -20,8 +21,7 @@ const { workspace, pr, snapshot } = await import("./fixtures");
 const { setDropSender, resetDropReports } = await import("../client/drop-report");
 const { recordDrop, DROPS_KEPT } = await import("../server/client-drops");
 const { clientDropSchema } = await import("../shared/contracts");
-const { mkdtemp, readFile } = await import("node:fs/promises");
-const { tmpdir } = await import("node:os");
+const { readFile } = await import("node:fs/promises");
 const { join } = await import("node:path");
 const reports: unknown[] = [];
 setDropSender(async d => { reports.push(d); return { ok: true }; });
@@ -75,7 +75,7 @@ test("one-row-never-blanks-the-view: a Needs-you item the view can't draw drops 
 });
 
 test("one-row-never-blanks-the-view: the daemon keeps the last DROPS_KEPT drop reports, each with the version", async () => {
-  const file = join(await mkdtemp(join(tmpdir(), "fu-drops-")), "client-drops.jsonl");
+  const file = join(fileTempDir("fu-drops-"), "client-drops.jsonl");
   for (let i = 0; i < DROPS_KEPT + 5; i++) await recordDrop(file, { part: "row", section: "tasks", message: `boom ${i}`, stack: ["at TaskRow"], platform: "android" }, "9.9.9-beta.1", 1_000 + i);
   const lines = (await readFile(file, "utf8")).trim().split("\n").map(l => JSON.parse(l));
   assert.equal(lines.length, DROPS_KEPT);

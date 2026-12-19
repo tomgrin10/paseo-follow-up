@@ -2,11 +2,9 @@
 // started. Paseo replaces a re-appended id in place but keeps the row's first position, so the row's coverage runs from
 // where the card was first drawn to where it was re-written; a later turn inside that range joins the turns into one
 // span, and every whole-turn page Paseo reads (its agent tab, <AgentChat>) widens to the whole history.
-import { testStore, rm } from "./support/store-temp-dir";
+import { testStore, rm, fileTempDir } from "./support/store-temp-dir";
 import test from "node:test";
 import assert from "node:assert/strict";
-import { mkdtemp } from "node:fs/promises";
-import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { quiesce } from "./support/queue";
 import { briefStep, sealedStep, briefSchema, type Brief, type NeedsYouCall, type NeedsYouRecord } from "../shared/brief";
@@ -48,7 +46,7 @@ const agent = (patch: Partial<AgentInfo> & { id: string }): AgentInfo => ({ work
 const main = { id: "main", workspaceId: "w1", parentAgentId: null };
 
 async function service(timeline: Timeline) {
-  const dir = await mkdtemp(join(tmpdir(), "brief-spans-"));
+  const dir = fileTempDir("brief-spans-");
   const calls: Record<string, NeedsYouRecord> = {};
   const directory: Directory = {
     async agents() { return [agent({ id: "main" })]; }, async workspaces() { return [{ id: "w1", name: "Synthetic workspace" }]; },

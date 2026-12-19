@@ -1,8 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { mkdtemp, readFile, writeFile } from "node:fs/promises";
-import { rm, testStore, tempDir } from "./support/store-temp-dir";
-import { tmpdir } from "node:os";
+import { readFile, writeFile } from "node:fs/promises";
+import { rm, testStore, tempDir, fileTempDir, tempPath } from "./support/store-temp-dir";
 import { join } from "node:path";
 import { Engine, answerItemId, type Gateway, type Runtime } from "../server/engine";
 import { Store } from "../server/store";
@@ -30,7 +29,7 @@ const gateway: Gateway = { observe: async () => runtime, send: async () => undef
 const github = { observe: async (prs: any[]) => new Map(prs.map(p => [p.key, { snapshot: p.snapshot, error: null }])) };
 
 async function setup(t: { after(fn: () => unknown): void }, o: Parameters<typeof testQueue>[1] = {}) {
-  const root = await mkdtemp(join(tmpdir(), "follow-queue-"));
+  const root = fileTempDir("follow-queue-");
   const store = testStore(Store, root);
   const stops: (() => Promise<unknown> | void)[] = [];
   t.after(async () => { for (const stop of stops) await stop(); await store.flush().catch(() => undefined); await rm(root, { recursive: true, force: true }); });
@@ -317,10 +316,10 @@ test("an unreadable queue.json starts empty instead of stopping the worker", asy
 
 test("the harness time scale counts only for a data dir under the temp dir: a stray variable never shortens a real ladder", () => {
   const env = { FOLLOW_UP_QUEUE_TIME_SCALE: "0.01" };
-  assert.equal(queueTimeScale(join(tmpdir(), "follow-harness-x", "home", "plugin-data", "follow-up"), env), 0.01, "a harness run");
+  assert.equal(queueTimeScale(tempPath("follow-harness-x", "home", "plugin-data", "follow-up"), env), 0.01, "a harness run");
   assert.equal(queueTimeScale("/home/user/.paseo/plugin-data/follow-up", env), 1, "a developer's machine: ignored");
-  assert.equal(queueTimeScale(join(tmpdir(), "x"), {}), 1, "unset");
-  for (const bad of ["0", "-1", "2", "abc", "1"]) assert.equal(queueTimeScale(join(tmpdir(), "x"), { FOLLOW_UP_QUEUE_TIME_SCALE: bad }), 1, bad);
+  assert.equal(queueTimeScale(tempPath("x"), {}), 1, "unset");
+  for (const bad of ["0", "-1", "2", "abc", "1"]) assert.equal(queueTimeScale(tempPath("x"), { FOLLOW_UP_QUEUE_TIME_SCALE: bad }), 1, bad);
 });
 
 test("Paseo unreachable: one connect-only probe every 15 s, 60 s after 10 min, none once nothing waits; a probe that connects sends at once", async t => {

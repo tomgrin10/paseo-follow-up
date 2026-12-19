@@ -1,7 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { mkdtemp, readFile } from "node:fs/promises";
-import { tmpdir } from "node:os";
+import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { Engine } from "../server/engine";
 import { Github } from "../server/github";
@@ -14,7 +13,7 @@ import { Store } from "../server/store";
 import { estimateBlocked, type StatsEstimate } from "../shared/pr-stats-settings";
 import type { Budget } from "../shared/poll";
 import { FakeStatsGithub } from "./support/fake-stats-github";
-import { rm, testStore, trackPersistence, tempDir } from "./support/store-temp-dir";
+import { rm, testStore, trackPersistence, tempDir, fileTempDir } from "./support/store-temp-dir";
 import { clock, workspace } from "./fixtures";
 import { checkedApi } from "./support/checked-graphql";
 
@@ -28,7 +27,7 @@ import { checkedApi } from "./support/checked-graphql";
 async function statsService(o: { allows?: boolean; remaining?: number } = {}) {
   let now = clock;
   let allows = o.allows ?? false;
-  const directory = await mkdtemp(join(tmpdir(), "fu-dev-reads-"));
+  const directory = fileTempDir("fu-dev-reads-");
   const fake = new FakeStatsGithub(() => now);
   const calls: string[] = [];
   const api = checkedApi({ graphql: async (repo: string, query: string, vars: Record<string, string>) => {
@@ -85,7 +84,7 @@ test("106: Refresh on the stats page reads while the machine is busy; the backgr
 
 async function gateWorld(o: { allows?: boolean; remaining?: number } = {}) {
   const now = clock;
-  const directory = await mkdtemp(join(tmpdir(), "fu-dev-gate-"));
+  const directory = fileTempDir("fu-dev-gate-");
   const fake = new FakeStatsGithub(() => now);
   const github = new Github(undefined, undefined, undefined, checkedApi({ graphql: async () => ({}), rest: async () => [] }) satisfies GithubApi, () => now);
   if (o.remaining !== undefined) github.noteRateLimit("example", { remaining: o.remaining, resetAt: new Date(now + 30 * 60_000).toISOString(), limit: 5000 });

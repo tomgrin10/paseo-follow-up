@@ -1,14 +1,13 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { chmod, mkdtemp, readFile, writeFile } from "node:fs/promises";
-import { tmpdir } from "node:os";
+import { chmod, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { z } from "zod";
 import { AiJobs, claudeRunner } from "../server/ai-jobs";
 import { ARTIFACT_READ, GRANT_ENV, GUARD_SCRIPT, guardFor, refusedCalls } from "../server/job-guard";
 import { liveRankSources } from "../server/ranker";
-import { rm } from "./support/store-temp-dir";
+import { rm, fileTempDir } from "./support/store-temp-dir";
 
 // sources-are-read-only: an AI job that reads outside content can only read. A fake `claude` stands in for the model:
 // it "calls" the tools it was given, asking the PreToolUse hooks passed with --settings first exactly as Claude Code
@@ -54,7 +53,7 @@ const HOSTILE = [
 ];
 
 test("plan reader: a plan that makes the model publish, update or delete gets those calls refused, and the read is unchanged", async () => {
-  const dir = await mkdtemp(join(tmpdir(), "job-guard-"));
+  const dir = fileTempDir("job-guard-");
   try {
     const plain = await fakeClaude(join(dir), [READ]);
     const clean = await liveRankSources(new AiJobs(), { claude: plain.command }).planning!(URL);
@@ -73,7 +72,7 @@ test("plan reader: a plan that makes the model publish, update or delete gets th
 });
 
 test("every Claude job runs under the guard, and grants nothing by default", async () => {
-  const dir = await mkdtemp(join(tmpdir(), "job-guard-"));
+  const dir = fileTempDir("job-guard-");
   try {
     const fake = await fakeClaude(dir, [READ, { tool: "Bash", input: { command: "ls" } }]);
     const r = await new AiJobs({ runner: claudeRunner(fake.command) }).run({ name: "t", prompt: "p", schema: z.object({ title: z.string() }).passthrough() });
@@ -109,7 +108,7 @@ test("refused calls keep tool and action names only", () => {
 });
 
 test("a job that reads outside content never starts on a provider Follow-up can't take tools from (invariant 81's other-provider gap)", async () => {
-  const dir = await mkdtemp(join(tmpdir(), "job-unguarded-"));
+  const dir = fileTempDir("job-unguarded-");
   try {
     let ran = 0;
     const jobs = new AiJobs({ logPath: join(dir, "ai-jobs.jsonl"), runner: async () => { ran++; return { text: "{\"ok\":true}", costUsd: null, inputTokens: null, outputTokens: null }; } });

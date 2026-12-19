@@ -1,15 +1,14 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync, mkdirSync, writeFileSync, appendFileSync, symlinkSync } from "node:fs";
-import { rmSync } from "./support/store-temp-dir";
+import { mkdirSync, writeFileSync, appendFileSync, symlinkSync } from "node:fs";
+import { rmSync, fileTempDir } from "./support/store-temp-dir";
 import { readdir, readFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
-import { tmpdir } from "node:os";
 
 const agents = await import(resolve("scripts/harness-agents.mjs"));
 const { harnessLogin, NoHarnessLogin, claudeLoginOrExit, timelineReader, agentMcpMismatch, agentMcpGuard, AgentMcpMismatch } = agents;
 
-const scratch = (t: { after: (fn: () => void) => void }) => { const dir = mkdtempSync(join(tmpdir(), "harness-agents-")); t.after(() => rmSync(dir, { recursive: true, force: true })); return dir; };
+const scratch = (t: { after: (fn: () => void) => void }) => { const dir = fileTempDir("harness-agents-"); t.after(() => rmSync(dir, { recursive: true, force: true })); return dir; };
 
 // harness-never-uses-a-live-login (2026-12-05): the real-agent checks ran Claude on the live ~/.claude, so its
 // projects/ got every run's transcripts. A copy or an env token is no better (refresh-token race, 2026-11-17).
@@ -160,7 +159,7 @@ test("harness-never-uses-a-live-login: the secure-storage dir is pinned and stri
 });
 
 test("a-failed-agent-check-explains-itself: a failure keeps the agents' transcripts and tools in its evidence", async () => {
-  const configDir = mkdtempSync(join(tmpdir(), "agent-evidence-config-")), root = mkdtempSync(join(tmpdir(), "agent-evidence-root-"));
+  const configDir = fileTempDir("agent-evidence-config-"), root = fileTempDir("agent-evidence-root-");
   try {
     const cwd = join(root, "work"), project = agents.claudeProjectDir(configDir, cwd);
     mkdirSync(project, { recursive: true });
@@ -169,7 +168,7 @@ test("a-failed-agent-check-explains-itself: a failure keeps the agents' transcri
     assert.deepEqual(await readdir(join(into, "transcripts")), ["session-a.jsonl"]);
     assert.deepEqual(JSON.parse(await readFile(join(into, "tools.json"), "utf8")), { adoption: ["wait_prepare_job", "wait_for_job"] });
     // No transcripts (a Codex-only run, or the agent never started): the tools are still kept.
-    assert.ok(agents.keepAgentEvidence(mkdtempSync(join(tmpdir(), "agent-evidence-empty-")), { configDir: null, cwd, tools: {} }));
+    assert.ok(agents.keepAgentEvidence(fileTempDir("agent-evidence-empty-"), { configDir: null, cwd, tools: {} }));
   } finally { rmSync(configDir, { recursive: true, force: true }); rmSync(root, { recursive: true, force: true }); }
 });
 

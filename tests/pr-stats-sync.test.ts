@@ -1,7 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { mkdtemp, readFile } from "node:fs/promises";
-import { tmpdir } from "node:os";
+import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { StatsGate } from "../server/pr-stats-gate";
 import { statsPath, StatsStore } from "../server/pr-stats-store";
@@ -9,13 +8,13 @@ import { BACKFILL_PAGES_PER_RUN, StatsSync } from "../server/pr-stats-sync";
 import { FLAG, STATS_PAGE_SIZE } from "../shared/pr-stats-records";
 import type { Budget } from "../shared/poll";
 import { FakeStatsGithub } from "./support/fake-stats-github";
-import { rm, trackPersistence } from "./support/store-temp-dir";
+import { rm, trackPersistence, fileTempDir } from "./support/store-temp-dir";
 import { clock } from "./fixtures";
 
 /** A sync over the fake repository with an open gate (normal budget, a generous slice) and a pinned clock. */
 async function setup(o: { count?: number; slice?: number } = {}) {
   let now = clock;
-  const directory = await mkdtemp(join(tmpdir(), "fu-stats-"));
+  const directory = fileTempDir("fu-stats-");
   const github = new FakeStatsGithub(() => now, { count: o.count });
   const budgets = new Map<string, Budget>();
   const gate = new StatsGate({ budget: owner => budgets.get(owner), noteRateLimit: (owner, r) => budgets.set(owner, { remaining: r.remaining!, resetAt: Date.parse(r.resetAt!), limit: r.limit }), noteLimited: (owner, resetAt) => budgets.set(owner, { remaining: 0, resetAt }), allowsBackground: () => true, slice: () => o.slice ?? 0.1, now: () => now });

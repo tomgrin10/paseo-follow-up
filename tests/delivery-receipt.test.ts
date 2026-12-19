@@ -1,9 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { mkdtemp } from "node:fs/promises";
-import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { rm, testStore } from "./support/store-temp-dir";
+import { rm, testStore, fileTempDir, tempPath } from "./support/store-temp-dir";
 import { Engine, type Gateway, type Runtime } from "../server/engine";
 import { Store } from "../server/store";
 import { askQuestion } from "../server/questions";
@@ -51,7 +49,7 @@ const gateway: Gateway = { observe: async () => runtime, send: async () => undef
 const github = { observe: async (prs: any[]) => new Map(prs.map(p => [p.key, { snapshot: p.snapshot, error: null }])) };
 
 async function setup(t: { after(fn: () => unknown): void }, receipt: unknown) {
-  const root = await mkdtemp(join(tmpdir(), "follow-receipt-"));
+  const root = fileTempDir("follow-receipt-");
   const store = testStore(Store, root);
   const w = workspace({ prs: [pr()] });
   askQuestion(w, "main-agent", { title: "Retry window", question: "How long?", options: [{ letter: "A", label: "An hour" }, { letter: "B", label: "A day" }], recommend: "A" } as never, "work-around", clock);
@@ -87,7 +85,7 @@ test("Paseo 0.17.1 (no receipt): nothing is stored and nothing reads differently
 test("the harness's receipt override counts only under the temp dir", async () => {
   const { harnessReceipt } = await import("../server/message-queue");
   const env = { FOLLOW_UP_HARNESS_RECEIPT: JSON.stringify(HELD) };
-  assert.deepEqual(harnessReceipt(join(tmpdir(), "x"), env), HELD);
+  assert.deepEqual(harnessReceipt(tempPath("x"), env), HELD);
   assert.equal(harnessReceipt("/home/user/.paseo/plugin-data/follow-up", env), null, "never on a real data dir");
-  assert.equal(harnessReceipt(join(tmpdir(), "x"), {}), null);
+  assert.equal(harnessReceipt(tempPath("x"), {}), null);
 });

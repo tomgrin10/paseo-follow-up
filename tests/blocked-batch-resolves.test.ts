@@ -1,9 +1,7 @@
-import { testStore, rm } from "./support/store-temp-dir";
+import { testStore, rm, fileTempDir } from "./support/store-temp-dir";
 import test from "node:test";
 import { queueEngine } from "./support/queue";
 import assert from "node:assert/strict";
-import { mkdtemp } from "node:fs/promises";
-import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Engine, type Runtime, type Gateway } from "../server/engine";
 import { Store } from "../server/store";
@@ -20,7 +18,7 @@ import { clock, workspace, pr, snapshot } from "./fixtures";
 // a-human-only-outcome-is-a-human-item.
 
 async function fixture(t: any, w: Workspace) {
-  const root = await mkdtemp(join(tmpdir(), "follow-blocked-"));
+  const root = fileTempDir("follow-blocked-");
   const store = testStore(Store, root); await store.mutate(s => { s.workspaces.push(w); });
   t.after(() => rm(root, { recursive: true, force: true }));
   let now = clock; const state: Runtime = { busy: false, reason: null, archived: false };

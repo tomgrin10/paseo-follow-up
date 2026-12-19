@@ -1,7 +1,5 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { mkdtemp } from "node:fs/promises";
-import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { reportSubject, reportWorkspaceTitle } from "../shared/report-send";
 import { ReportWorkspaces, reportPlace, type ReportWorkspaceDeps } from "../server/report-send";
@@ -10,7 +8,7 @@ import { PARITY } from "../server/agent-parity";
 import { actionTools } from "../server/mcp.mjs";
 import type { DirectoryRows } from "../server/directory";
 import type { State } from "../shared/model";
-import { rm, trackPersistence } from "./support/store-temp-dir";
+import { rm, trackPersistence, fileTempDir } from "./support/store-temp-dir";
 
 /**
  * Report an issue, simpler (2026-12-05, the developer: the sheet was too complex; nobody needs to pick an agent for a
@@ -26,7 +24,7 @@ const rows = (): DirectoryRows => ({
 } as never);
 
 async function world(over: Partial<ReportWorkspaceDeps> = {}) {
-  const dir = await mkdtemp(join(tmpdir(), "report-ws-"));
+  const dir = fileTempDir("report-ws-");
   const log: string[] = [];
   const archived: string[] = [];
   let n = 0;

@@ -1,8 +1,6 @@
-import { testStore, rm } from "./support/store-temp-dir";
+import { testStore, rm, fileTempDir } from "./support/store-temp-dir";
 import test from "node:test";
 import assert from "node:assert/strict";
-import { mkdtemp } from "node:fs/promises";
-import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Store } from "../server/store";
 import { PrActions } from "../server/pr-actions";
@@ -15,7 +13,7 @@ function scopedExchange(browser: BrowserBridge, client: string, ready: boolean, 
   return browser.exchange(client, ready, results, acceptJobs, ["example/app"]).jobs;
 }
 async function fixture() {
-  const root = await mkdtemp(join(tmpdir(), "follow-actions-")); const store = testStore(Store, root);
+  const root = fileTempDir("follow-actions-"); const store = testStore(Store, root);
   const bottom = pr({ snapshot: snapshot({ headBranch: "bottom", head: "bottom-head", reviewDecision: "APPROVED", graphiteMergeStatus: "READY_TO_MERGE" }) });
   const top = pr({ key: "example/app#2", number: 2, parent: bottom.key, snapshot: snapshot({ headBranch: "top", head: "top-head", base: "bottom", reviewDecision: "APPROVED", graphiteMergeStatus: "READY_TO_MERGE_AS_STACK" }) });
   await store.mutate(s => s.workspaces.push(workspace({ prs: [top, bottom] })));

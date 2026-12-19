@@ -1,15 +1,14 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { existsSync } from "node:fs";
-import { mkdtemp, readFile } from "node:fs/promises";
-import { tmpdir } from "node:os";
+import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { PrStats, SYNC_IDLE_MS, SYNC_VIEWING_MS } from "../server/pr-stats";
 import { statsPath } from "../server/pr-stats-store";
 import { statsRepoLine, statsRepoWait, statsRepoWaitTone } from "../shared/pr-stats-settings";
 import type { Budget } from "../shared/poll";
 import { FakeStatsGithub } from "./support/fake-stats-github";
-import { rm, trackPersistence } from "./support/store-temp-dir";
+import { rm, trackPersistence, fileTempDir } from "./support/store-temp-dir";
 import { clock } from "./fixtures";
 import { until } from "./support/until";
 import { checkedApi } from "./support/checked-graphql";
@@ -18,7 +17,7 @@ import { checkedApi } from "./support/checked-graphql";
 async function service(o: { teamReadable?: boolean; zone?: string; at?: number } = {}) {
   let now = o.at ?? clock;
   let zone = o.zone ?? "Europe/Berlin";
-  const directory = await mkdtemp(join(tmpdir(), "fu-stats-svc-"));
+  const directory = fileTempDir("fu-stats-svc-");
   const fake = new FakeStatsGithub(() => now);
   const calls: string[] = [];
   const api = checkedApi({ graphql: async (repo: string, query: string, vars: Record<string, string>) => {

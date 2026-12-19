@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readdir, readFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
+import { fileTempDir } from "./support/store-temp-dir";
 
 const { harnessEnv } = await import(resolve("scripts/harness-env.mjs"));
 
@@ -34,8 +35,8 @@ test("harnessEnv puts HOME, CLAUDE_CONFIG_DIR, CODEX_HOME and PASEO_HOME inside 
 test("harness-never-sees-real-gh: the caller's GitHub sign-in never reaches a harness, and its gh is the harness's own", async () => {
   // 2026-11-25 (#316): the GitHub setup probe preferred /usr/bin/gh, and GH_CONFIG_DIR or a token in the caller's env
   // would have reached the real sign-in. Pass real: ["gh"] to keep it; a script's own value still wins.
-  const { mkdtemp, rm: remove } = await import("node:fs/promises"); const { tmpdir } = await import("node:os");
-  const root = await mkdtemp(join(tmpdir(), "follow-gh-env-"));
+  const { rm: remove } = await import("node:fs/promises");
+  const root = fileTempDir("follow-gh-env-");
   try {
     const base = { PATH: "/usr/bin:/bin", HOME: "/home/real", GH_TOKEN: "real-token", GITHUB_TOKEN: "real-token", GH_ENTERPRISE_TOKEN: "real", GH_ACCOUNT_MAP: "/home/real/.config/gh/account-map", GH_CONFIG_DIR: "/home/real/.config/gh", GH_HOST: "github.com" };
     const env = harnessEnv(root, { base });
@@ -82,10 +83,9 @@ test("a harness daemon never reads the real GitHub: every script that fakes gh f
 });
 test("fakeGithub answers reads through the fixture gh, only with the owner's own token", async () => {
   const { fakeGithub } = await import(resolve("scripts/fake-github.mjs"));
-  const { mkdtemp, writeFile, chmod, rm } = await import("node:fs/promises");
-  const { tmpdir } = await import("node:os");
+  const { writeFile, chmod, rm } = await import("node:fs/promises");
   const { execFile } = await import("node:child_process");
-  const dir = await mkdtemp(join(tmpdir(), "fake-github-"));
+  const dir = fileTempDir("fake-github-");
   const gh = join(dir, "gh");
   await writeFile(gh, `#!/usr/bin/env node\nif (process.env.GH_REPO !== "example/app") { console.error("wrong repo"); process.exit(1); }\nconsole.log(process.argv[3] === "graphql" ? JSON.stringify({ data: { repository: { p0: { number: 1 } } } }) : "[]");\n`); await chmod(gh, 0o700);
   const github = await fakeGithub({ dir, gh });
@@ -102,11 +102,10 @@ test("fakeGithub answers reads through the fixture gh, only with the owner's own
 test("harnessEnv resolves no external tool to a real binary outside the harness root; a script's own fake still wins", async () => {
   // 2026-11-12: the realistic scale run's ranker ran the host's real mcpproxy (Linear and Slack reads as the developer).
   const { STUBBED_TOOLS } = await import(resolve("scripts/harness-env.mjs"));
-  const { mkdtemp, writeFile, chmod, rm, access, constants } = await import("node:fs/promises");
-  const { tmpdir } = await import("node:os");
+  const { writeFile, chmod, rm, access, constants } = await import("node:fs/promises");
   const { execFile } = await import("node:child_process");
   const { promisify } = await import("node:util");
-  const root = await mkdtemp(join(tmpdir(), "follow-stubs-"));
+  const root = fileTempDir("follow-stubs-");
   try {
     const which = async (tool: string, path: string) => { for (const d of path.split(":")) { try { await access(join(d, tool), constants.X_OK); return join(d, tool); } catch {} } return null; };
     // The host PATH (with whatever real mcpproxy, gh, claude… it has) and the session's own, as every script passes it.
@@ -185,12 +184,11 @@ test("in-process harness daemons enable only the providers the check uses", asyn
 });
 
 test("the Codex stub rejects app-server requests without closing its input pipe", async () => {
-  const { mkdtemp, rm } = await import("node:fs/promises");
-  const { tmpdir } = await import("node:os");
+  const { rm } = await import("node:fs/promises");
   const { spawn } = await import("node:child_process");
   const { createInterface } = await import("node:readline");
   const { assertProviderStubsUnused } = await import(resolve("scripts/harness-env.mjs"));
-  const root = await mkdtemp(join(tmpdir(), "follow-codex-stub-"));
+  const root = fileTempDir("follow-codex-stub-");
   const env = harnessEnv(root);
   const child = spawn(join(root, ".harness-stubs", "codex"), ["app-server"], { env, stdio: ["pipe", "pipe", "pipe"] });
   child.stdin.on("error", () => {}); // The old stub closes stdin immediately; report the failed assertion below.
@@ -231,13 +229,13 @@ test("daemonCrashes reads a worker crash out of a harness daemon's log", async (
 // daemon config carries the real name.
 test("a harness process never sees the real hostname: os.hostname() (ESM and CJS) and HOSTNAME read HARNESS_HOST", async () => {
   const { HARNESS_HOST, harnessConfig } = await import(resolve("scripts/harness-env.mjs"));
-  const { mkdtemp, rm } = await import("node:fs/promises");
-  const { tmpdir, hostname } = await import("node:os");
+  const { rm } = await import("node:fs/promises");
+  const { hostname } = await import("node:os");
   const { execFile } = await import("node:child_process");
   const { promisify } = await import("node:util");
   const real = hostname();
   assert.notEqual(real, HARNESS_HOST);
-  const root = await mkdtemp(join(tmpdir(), "follow-host-"));
+  const root = fileTempDir("follow-host-");
   try {
     // A caller's own NODE_OPTIONS (screenshots' clock, scale-check's profilers) and strip keep the preload.
     for (const options of [{}, { set: { NODE_OPTIONS: "--max-old-space-size=512" } }, { strip: ["NODE_OPTIONS"] }]) {

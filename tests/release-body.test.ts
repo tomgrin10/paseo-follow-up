@@ -1,13 +1,12 @@
 import test, { type TestContext } from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { mkdtempSync, mkdirSync, writeFileSync, readFileSync } from "node:fs";
+import { mkdirSync, writeFileSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import { tmpdir } from "node:os";
 import { LATEST, MAINTENANCE, NO_NOTES, UNWRITTEN, VERIFIED, VERIFIED_BEFORE_NPM, compare, framed, gitSource, hasNotes, ownNotes, releaseBody, releaseNotes, sizedImages } from "../scripts/release-body.mjs";
 import { plan } from "../scripts/backfill-release-notes.mjs";
 import { LEGACY_PLUGIN_ID } from "../shared/legacy";
-import { rmSync } from "./support/store-temp-dir";
+import { rmSync, fileTempDir } from "./support/store-temp-dir";
 
 // Tom: "the beta releases on github don't display release notes, make sure every github release displays proper clean
 // release notes in the same format". Every GitHub release body comes from scripts/release-body.mjs: betas render their
@@ -15,7 +14,7 @@ import { rmSync } from "./support/store-temp-dir";
 
 /** A scratch repository with tagged commits; `files` per tag is what the tree holds at that tag. */
 function repo(t: TestContext, tags: [string, Record<string, string | null>][]) {
-  const dir = mkdtempSync(join(tmpdir(), "release-body-"));
+  const dir = fileTempDir("release-body-");
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   const git = (args: string[]) => execFileSync("git", args, { cwd: dir, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });
   git(["init", "-q"]); git(["config", "user.email", "test@example.com"]); git(["config", "user.name", "Test"]); git(["config", "commit.gpgsign", "false"]);

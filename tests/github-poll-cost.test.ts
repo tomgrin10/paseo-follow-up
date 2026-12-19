@@ -208,7 +208,7 @@ test("the deploy probe reads the fleet once a minute in process, each serving re
 });
 
 test("the engine's timer tick may back off; a refresh during it still gets a fresh read right after", async t => {
-  const { mkdtemp } = await import("node:fs/promises"); const { tmpdir } = await import("node:os"); const { join } = await import("node:path");
+  const { join } = await import("node:path");
   const { Engine } = await import("../server/engine"); const { Store } = await import("../server/store"); const { workspace } = await import("./fixtures");
   const root = await tempDir(t, "follow-poll-");
   const store = testStore(Store, root); await store.mutate(s => { s.workspaces.push(workspace({ prs: [pr()] }), workspace({ id: "busy", mainAgentId: "busy-agent", runtimeBusy: true, prs: [pr({ key: "example/app#2", number: 2 })] })); });

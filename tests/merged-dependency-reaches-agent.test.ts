@@ -4,11 +4,9 @@
 // none, so it sat idle until something else woke it. Now such a task joins the next message like a merge or deploy
 // trigger's: Auto-send, the hold and the active window decide when, an archived agent or workspace gets nothing, and an
 // agent Paseo merely unloaded (status closed) still gets it, as with every repair.
-import { testStore, rm } from "./support/store-temp-dir";
+import { testStore, rm, fileTempDir } from "./support/store-temp-dir";
 import test from "node:test";
 import assert from "node:assert/strict";
-import { mkdtemp } from "node:fs/promises";
-import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { queueEngine } from "./support/queue";
 import { Engine, type Runtime, type Gateway } from "../server/engine";
@@ -46,7 +44,7 @@ test("only the main agent's own waiting task, without a trigger, on a merge or d
 });
 
 async function fixture(t: { after(f: () => unknown): void }, w: Workspace) {
-  const root = await mkdtemp(join(tmpdir(), "follow-test-"));
+  const root = fileTempDir("follow-test-");
   const store = testStore(Store, root); await store.mutate(s => { s.workspaces.push(w); });
   t.after(() => rm(root, { recursive: true, force: true }));
   let now = clock; let state: Runtime = { busy: false, reason: null, archived: false, mainRecent: true };

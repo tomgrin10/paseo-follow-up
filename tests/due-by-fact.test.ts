@@ -1,9 +1,8 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
-import { mkdtemp, mkdir, readFile, writeFile } from "node:fs/promises";
+import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import { tmpdir } from "node:os";
 import { dueByAgent, dueLabel, isStale, maintainTasks, nudgeLine, pickNudges, pruneBlocked, RECHECK_DAYS, taskDue, type DueEntry } from "../shared/task-due";
 import { taskSchedule } from "../shared/task-trigger";
 import { updateObligation } from "../server/obligations";
@@ -14,7 +13,7 @@ import type { Obligation, State } from "../shared/model";
 import { questionSchema } from "../shared/questions";
 import { clock, pr, snapshot, workspace } from "./fixtures";
 import { importShipped } from "./support/shipped";
-import { rm } from "./support/store-temp-dir";
+import { rm, fileTempDir } from "./support/store-temp-dir";
 import { stopSaid } from "./support/stop-said";
 
 /**
@@ -184,7 +183,7 @@ test("due-by-fact: the status invariant catches a due task that doesn't say so",
 });
 
 test("due-by-fact: the Stop hook names due tasks once per turn and says nothing when none is due", async () => {
-  const directory = await mkdtemp(join(tmpdir(), "follow-due-"));
+  const directory = fileTempDir("follow-due-");
   try {
     const hooks = new AgentHooks(directory, "/fixture/client.js", [join(directory, "claude/settings.json"), join(directory, "codex/hooks.json")]);
     await mkdir(join(directory, "claude"));

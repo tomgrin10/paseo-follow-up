@@ -1,8 +1,7 @@
-import { testStore, rm, tempDir } from "./support/store-temp-dir";
+import { testStore, rm, tempDir, fileTempDir } from "./support/store-temp-dir";
 import test from "node:test";
 import assert from "node:assert/strict";
-import { mkdtemp, mkdir, writeFile } from "node:fs/promises";
-import { tmpdir } from "node:os";
+import { mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { wakeLabel, compareNeeds, displayReason, newEntry, nextAfter, reduce, replay, rowTitle, sectionRows, StaleSignOff, stateOf, type Entry, type InboxEvent, type InboxRow } from "../shared/inbox";
 import { classify, fileSources, latestPrompt, type Sources } from "../server/inbox-classifier";
@@ -186,7 +185,7 @@ function fake(agents: AgentInfo[], tails: Record<string, unknown[]> = {}, pauses
 }
 const agent = (patch: Partial<AgentInfo> & { id: string }): AgentInfo => ({ workspaceId: "w1", parentAgentId: null, title: "Main", status: "idle", archivedAt: null, updatedAt: T0, lastUserMessageAt: null, requiresAttention: false, attentionReason: null, ...patch });
 async function service(agents: AgentInfo[], options: { tails?: Record<string, unknown[]>; sources?: Partial<Sources>; pauses?: GuardPause[]; now?: () => number; enable_inbox?: boolean; dir?: string } = {}) {
-  const dir = options.dir ?? await mkdtemp(join(tmpdir(), "inbox-"));
+  const dir = options.dir ?? fileTempDir("inbox-");
   const f = fake(agents, options.tails, options.pauses ?? null);
   const inbox = testStore(Inbox, dir, { enabled: async () => ({ enable_inbox: options.enable_inbox ?? true, enable_inbox_pr_closed: true }), directory: f.directory, sources: { ...f.none, ...options.sources }, guard: async () => options.pauses ?? null, graceMs: 5, now: options.now ?? (() => Date.parse(at(1))) });
   return { inbox, cleared: f.cleared, done: () => rm(dir, { recursive: true, force: true }) };
@@ -313,7 +312,7 @@ test("first run: imported flags date from the agent's last activity, so D9 order
 test("migration: a store imported by 1.1.0-beta.0 is repaired once, and only entries the import wrote change", async () => {
   const now = Date.parse("2026-11-08T12:00:00.000Z");
   const importAt = "2026-11-08T10:46:52.000Z";
-  const dir = await mkdtemp(join(tmpdir(), "inbox-"));
+  const dir = fileTempDir("inbox-");
   const imported = (id: string, detail = "You haven't replied") => ({ ...newEntry(id), seq: 1, lastEventAt: importAt, needs: { since: importAt, reasons: [{ reason: "finished" as const, at: importAt, detail, dedupeKey: "finished" }] } });
   // What beta.0 left on disk: no revision field, every imported flag dated at import time.
   const beta0 = {
@@ -479,7 +478,7 @@ test("classifier: Follow-up's own delivery is automation, by message id or time"
   assert.equal(await classify({ text: "Fix CI" }, "a1", NOW, sources({ ledger: async () => [{ agentId: "a2", messageId: null, at: T0 }] })), "tom", "another agent's delivery doesn't count");
 });
 test("classifier: reads Defer, Smart Session, Session Guard and schedule files", async () => {
-  const home = await mkdtemp(join(tmpdir(), "inbox-home-"));
+  const home = fileTempDir("inbox-home-");
   const write = async (path: string, value: unknown) => { await mkdir(join(home, path, ".."), { recursive: true }); await writeFile(join(home, path), JSON.stringify(value)); };
   const near = new Date(NOW - 2_000).toISOString(); const far = new Date(NOW - 600_000).toISOString();
   const s = fileSources(home, async () => []);
@@ -550,7 +549,7 @@ test("a running agent's row never headlines a stale error; on 0.15 a stopped age
 });
 
 test("load repair: an error from before a restart clears for an agent that is running now (0.16 resumes it)", async () => {
-  const dir = await mkdtemp(join(tmpdir(), "inbox-"));
+  const dir = fileTempDir("inbox-");
   const before = await service([agent({ id: "a1", status: "idle" })], { dir });
   await mark(before.inbox);
   await before.inbox.turnEnded({ id: "a1", workspaceId: "w1" }, { kind: "failed", error: { message: "Daemon restarted" } }, "t1");

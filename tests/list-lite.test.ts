@@ -6,8 +6,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { mkdtemp, readFile, writeFile } from "node:fs/promises";
-import { tmpdir } from "node:os";
+import { readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { stateSchema, summary, completionGate, type State, type Workspace } from "../shared/model";
 import { listEntry, listEntrySchema, listForm, provisionalWorkspace, splitReadStamps, isArchivedEntry, type ListWorkspace } from "../shared/list";
@@ -29,7 +28,7 @@ import { taskViewRows } from "../shared/task-view";
 import { prLinksByNumber } from "../shared/presentation";
 import { linkablePrs, liteHistory } from "../shared/lite-list";
 import { workspace, pr, snapshot, clock } from "./fixtures";
-import { rm } from "./support/store-temp-dir";
+import { rm, fileTempDir } from "./support/store-temp-dir";
 
 const J = (v: unknown) => JSON.parse(JSON.stringify(v, (_k, x) => x instanceof Map ? [...x.entries()] : x));
 /** What a worker before this change sent: the whole list form, settled history capped at 30 per kind. */
@@ -43,7 +42,7 @@ let seeded: Promise<State> | null = null;
 /** test:scale's live-sized seed (synthetic names only), 60 workspaces. */
 function seed(): Promise<State> {
   return seeded ??= (async () => {
-    const dir = await mkdtemp(join(tmpdir(), "follow-list-lite-"));
+    const dir = fileTempDir("follow-list-lite-");
     try {
       const created = Array.from({ length: 60 }, (_, i) => ({ workspaceId: `ws-${i}`, agentId: `agent-${i}`, agentIds: [`agent-${i}`] }));
       await writeFile(join(dir, "created.json"), JSON.stringify(created));

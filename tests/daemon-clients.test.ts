@@ -4,8 +4,8 @@
 // the client's hello reaching the server's /ws is the proof.
 import test from "node:test";
 import assert from "node:assert/strict";
-import { mkdtemp, mkdir, readFile, readdir, symlink, writeFile } from "node:fs/promises";
-import { rm } from "./support/store-temp-dir";
+import { mkdir, readFile, readdir, symlink, writeFile } from "node:fs/promises";
+import { rm, fileTempDir } from "./support/store-temp-dir";
 import { createServer, type Server } from "node:http";
 import { homedir } from "node:os";
 import { join, relative, resolve } from "node:path";
@@ -23,7 +23,7 @@ const ws = createRequire(resolve("node_modules/@getpaseo/client/package.json"))(
 const { WebSocketServer, WebSocket: WsWebSocket } = ws;
 // A socket path must stay under ~104 bytes, so the fixtures live in a short directory of their own (not tempDir's
 // tmpdir), removed through the helper's rm (invariant 39).
-const scratch = () => mkdtemp("/tmp/fu-sock-");
+const scratch = async () => fileTempDir("fu-sock-", "/tmp");
 const REACH_MS = 10_000;
 
 /** `bind` listens and answers the port it got: TCP asks for port 0 and reads the kernel's pick back (invariant 950). */
@@ -228,7 +228,7 @@ test("daemon-clients: the local credential is read at each connect, in Paseo's s
     await writeFile(join(dir, "paseo.pid"), JSON.stringify({ listen: join(dir, "acme.sock") }));
     assert.equal(localCredentialFor(dir, `ws+unix://${join(dir, "acme.sock")}:/ws`), rotated);
     assert.equal(localCredentialFor(dir, url), null);
-    const underHome = await mkdtemp(join(homedir(), ".fu-sock-"));
+    const underHome = fileTempDir(".fu-sock-", homedir());
     try {
       await writeFile(join(underHome, "local-credential"), `${rotated}\n`);
       await writeFile(join(underHome, "paseo.pid"), JSON.stringify({ listen: join(underHome, "acme.sock") }));
@@ -260,7 +260,7 @@ test("daemon-clients: the local credential is read at each connect, in Paseo's s
 });
 
 test("daemon-clients: the shared factory takes the real DaemonClient to a socket with a ~ path", async () => {
-  const dir = await mkdtemp(join(homedir(), ".fu-sock-"));
+  const dir = fileTempDir(".fu-sock-", homedir());
   const listener: Listener = { listen: (_port, d) => "~/" + d.slice(homedir().length + 1) + "/acme.sock", bind: (server, d) => new Promise(ok => server.listen(join(d, "acme.sock"), () => ok(0))) };
   const daemon = await daemonOn(listener, dir);
   try {

@@ -1,8 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { mkdtemp } from "node:fs/promises";
-import { rm, testStore } from "./support/store-temp-dir";
-import { tmpdir } from "node:os";
+import { rm, testStore, fileTempDir } from "./support/store-temp-dir";
 import { join } from "node:path";
 import { Engine, heldAgentSide, repairItemId, type Gateway, type Runtime } from "../server/engine";
 import { Store } from "../server/store";
@@ -20,7 +18,7 @@ import { testQueue } from "./support/queue";
  * - the developer's Send replies once the message is queued, never after a Paseo call.
  */
 async function setup(t: { after(fn: () => unknown): void }, w = workspace({ prs: [pr({ snapshot: snapshot({ conflict: true }) })] })) {
-  const root = await mkdtemp(join(tmpdir(), "follow-queue-repairs-"));
+  const root = fileTempDir("follow-queue-repairs-");
   const store = testStore(Store, root);
   askQuestion(w, w.mainAgentId, { title: "Retry window", question: "How long?", options: [{ letter: "A", label: "An hour" }, { letter: "B", label: "A day" }], recommend: "A" } as never, "work-around", clock);
   await store.mutate(s => { s.workspaces.push(w); });

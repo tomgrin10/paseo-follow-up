@@ -1,11 +1,10 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { mkdtemp, readFile, writeFile, mkdir } from "node:fs/promises";
-import { tmpdir } from "node:os";
+import { readFile, writeFile, mkdir } from "node:fs/promises";
 import { join, dirname } from "node:path";
 import { FLAG, isBotActor, parseStatsRecord, readyAtOf, REVIEW_TIMES_MAX, withAllReviews } from "../shared/pr-stats-records";
 import { encodeStats, freshMeta, statsPath, StatsStore } from "../server/pr-stats-store";
-import { rm, trackPersistence } from "./support/store-temp-dir";
+import { rm, trackPersistence, fileTempDir } from "./support/store-temp-dir";
 import { clock } from "./fixtures";
 
 const T = (h: number) => new Date(Date.parse("2026-01-05T09:00:00Z") + h * 3_600_000).toISOString();
@@ -76,7 +75,7 @@ test("stats records: the review follow-up merges every review and clears the fla
 });
 
 test("stats store: a written file reads back the same, byte for byte JSON.stringify", async () => {
-  const directory = await mkdtemp(join(tmpdir(), "fu-stats-store-"));
+  const directory = fileTempDir("fu-stats-store-");
   try {
     const store = trackPersistence(directory, new StatsStore(directory, { now: () => clock, log: () => undefined }));
     const stats = await store.open("example/app");
@@ -93,7 +92,7 @@ test("stats store: a written file reads back the same, byte for byte JSON.string
 });
 
 test("stats store: an unchanged record keeps its object; a bad name never becomes a path", async () => {
-  const directory = await mkdtemp(join(tmpdir(), "fu-stats-store-"));
+  const directory = fileTempDir("fu-stats-store-");
   try {
     const store = trackPersistence(directory, new StatsStore(directory, { now: () => clock, log: () => undefined }));
     const stats = await store.open("example/app");
@@ -108,7 +107,7 @@ test("stats store: an unchanged record keeps its object; a bad name never become
 });
 
 test("stats-are-computed-on-read: records load for a read, at most two repositories stay loaded, and each drops after its keep time", async () => {
-  const directory = await mkdtemp(join(tmpdir(), "fu-stats-lru-"));
+  const directory = fileTempDir("fu-stats-lru-");
   try {
     for (const repo of ["example/a", "example/b", "example/c"]) {
       const path = statsPath(directory, repo)!;

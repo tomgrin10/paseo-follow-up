@@ -1,14 +1,13 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { mkdtemp, readdir, readFile as read, writeFile } from "node:fs/promises";
-import { tmpdir } from "node:os";
+import { readdir, readFile as read, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { fakeGithub } from "../scripts/fake-github.mjs";
 import { GithubAuthError, httpApi } from "../server/github-api";
 import { MAX_DESCRIPTION, Reporter, manualIssueLink, reportInputSchema, reportToolDescription, reportToolProperties, type ReportPluginConfig } from "../server/report-issue";
 import { assetPaths } from "../server/report-issue/github";
 import { URL_LIMIT, newIssueUrl, slug } from "../server/report-issue/render";
-import { rm } from "./support/store-temp-dir";
+import { rm, fileTempDir } from "./support/store-temp-dir";
 
 /**
  * Report an issue (server/report-issue/): the agent files a bug, feature request or feedback in the plugin's public
@@ -74,7 +73,7 @@ function memoryGithub(o: { login?: string | null; assetsRepo?: "missing" | "publ
 }
 
 async function setup(gh: ReturnType<typeof memoryGithub>, extra: Partial<ReportPluginConfig> & { noAuth?: boolean } = {}) {
-  const dir = await mkdtemp(join(tmpdir(), "report-issue-"));
+  const dir = fileTempDir("report-issue-");
   const fake = await fakeGithub({ dir, gh: "/bin/false", owners: ["tomgrin10"], handle: gh.handle });
   const api = httpApi({ base: fake.url, tokens: async () => { if (extra.noAuth) throw new GithubAuthError("no token"); return "fixture-token-tomgrin10"; } });
   const shot = join(dir, "toast.png"); await writeFile(shot, Buffer.from([0x89, 0x50, 0x4e, 0x47, 1, 2, 3]));

@@ -13,10 +13,8 @@ import { questionSchema, type Question } from "../shared/questions";
 import { CONTEXT_ASKS, contextFor, questionCardKey, sameCard, type ContextRequest } from "../shared/catch-up";
 import { ContextRequests } from "../server/context-requests";
 import { clock, workspace } from "./fixtures";
-import { mkdtemp } from "node:fs/promises";
-import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { testStore, rm } from "./support/store-temp-dir";
+import { testStore, rm, fileTempDir } from "./support/store-temp-dir";
 import { act, create, createElement, theme } from "./support/render";
 
 type Node = { type: unknown; props: Record<string, any> };
@@ -85,7 +83,7 @@ test("one question is one card wherever it is asked from: Catch up's workstream 
 });
 
 test("the worker keeps one open ask per question, whichever surface asks", async t => {
-  const dir = await mkdtemp(join(tmpdir(), "more-context-"));
+  const dir = fileTempDir("more-context-");
   const store = testStore(ContextRequests, dir, () => clock);
   t.after(() => rm(dir, { recursive: true, force: true }));
   const input = { workspaceId: "w1", agentId: "a1", card: "Q1 · Which retry policy?", target: "agent" as const, ask: "I don't get it" };

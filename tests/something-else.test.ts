@@ -1,9 +1,8 @@
-import { testStore, rm } from "./support/store-temp-dir";
+import { testStore, rm, fileTempDir } from "./support/store-temp-dir";
 import test from "node:test";
 import { attachSent, quiesce } from "./support/queue";
 import assert from "node:assert/strict";
-import { mkdtemp, readFile } from "node:fs/promises";
-import { tmpdir } from "node:os";
+import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { askQuestion, developerAnswer, recordAnswer } from "../server/questions";
 import { answerLabel, answerMessage, parseAnswerMessage, parseAnswersMessage, replyText } from "../shared/questions";
@@ -102,7 +101,7 @@ test("single-decision delivery from a brief keeps the Q<n> message format", () =
 });
 
 test("the server refuses Something else without words, then records it with the words on the card", async () => {
-  const dir = await mkdtemp(join(tmpdir(), "follow-other-"));
+  const dir = fileTempDir("follow-other-");
   let inbox: Inbox | null = null;
   try {
     const agent: AgentInfo = { id: "main", workspaceId: "w", parentAgentId: null, title: "Main", status: "idle", archivedAt: null, updatedAt: null, lastUserMessageAt: null, requiresAttention: false, attentionReason: null };

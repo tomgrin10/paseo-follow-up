@@ -3,13 +3,12 @@
 // take every tool away from. Fake mcpproxy (a chat server found by shape) and a fake model; fictional people only.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { mkdtemp, readFile, stat } from "node:fs/promises";
-import { tmpdir } from "node:os";
+import { readFile, stat } from "node:fs/promises";
 import { join } from "node:path";
 import { AiJobs } from "../server/ai-jobs";
 import { CompassStore } from "../server/compass";
 import { MorningBriefStore } from "../server/morning-brief";
-import { rm, testStore } from "./support/store-temp-dir";
+import { rm, testStore, fileTempDir } from "./support/store-temp-dir";
 import { AVI, CHAT_TOOLS, DANA, DEV, fakeMcpproxy, fakeModel, testCompass, historyText, type Msg } from "./support/compass-fakes";
 import type { CompassChange } from "../shared/compass";
 
@@ -23,7 +22,7 @@ const MSGS: Msg[] = [
 ];
 
 async function setup(opts: { provider?: string; history?: boolean; msgs?: Msg[]; reply?: (p: string) => unknown; beforeExtract?: () => Promise<void> } = {}) {
-  const dir = await mkdtemp(join(tmpdir(), "compass-"));
+  const dir = fileTempDir("compass-");
   const mcp = fakeMcpproxy({ tools: CHAT_TOOLS(opts.history ?? true), answer: () => historyText(opts.msgs ?? MSGS) });
   const model = fakeModel(opts.reply ?? (() => ({ notes: [{ item: "m1", what: "ACME-12 invoice export", keys: ["ACME-12"], kind: "issue", strength: "high", untilWords: "tomorrow", until: null, quote: "ACME-12 invoice export is really important" }], retracts: [], nothing: false })));
   let n = 0;

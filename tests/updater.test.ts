@@ -1,7 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { appendFile, mkdtemp, readFile, writeFile } from "node:fs/promises";
-import { tmpdir } from "node:os";
+import { appendFile, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { Updater, type InstallJob } from "../server/updater";
 import { EMPTY_SNAPSHOT, type CheckReason, type RegistrySnapshot } from "../server/update-registry";
@@ -12,12 +11,13 @@ import type { Busy } from "../shared/update-policy";
 import type { Provenance } from "../server/update-provenance";
 import { updatePhaseViolations } from "../shared/status-invariants";
 import { until } from "./support/until";
+import { fileTempDir } from "./support/store-temp-dir";
 
 const INTEGRITY = "sha512-kM/c8bZm2HxcQQMwaiSMYCyjq+HTquHiLEbam/EyTedfZ9H+os1VcSNtQecqKxvKA/LyO+rOzm8ShRSOSy/QVQ==";
 const HEX = "90cfdcf1b666d87c5c4103306a248c602ca3abe1d3aae1e22c46da9bf1324de75f67d1fea2cd5571236d41e72a2b1bca03f2f23beacece6f1285148e4b2fd055";
 
 async function rig(o: { file?: UpdatesFile; installed?: string; tags?: Record<string, string>; versions?: string[]; trust?: (v: string) => Provenance; busy?: Busy[]; kind?: "npm" | "git"; checkError?: string; onChecked?: (r: { ok: boolean; error: string | null; nextAt: number }) => void } = {}) {
-  const directory = await mkdtemp(join(tmpdir(), "updater-"));
+  const directory = fileTempDir("updater-");
   let file: UpdatesFile = o.file ?? {};
   let now = 1_000_000_000_000;
   const requests: CheckReason[] = [];
@@ -245,7 +245,7 @@ function fakeDaemon(o: { failNew?: boolean; serve?: string }) {
 }
 
 test("watchdog: applies the checked artifact, keeps it once probation passes", async () => {
-  const directory = await mkdtemp(join(tmpdir(), "watchdog-"));
+  const directory = fileTempDir("watchdog-");
   const { client, calls } = fakeDaemon({});
   let now = 1_000;
   const job = { directory, pluginId: "follow-up", from: "1.4.0-beta.23", to: "1.4.0-beta.24", integrity: INTEGRITY, tarball: "https://r/1.4.0-beta.24.tgz", clientEntry: "", daemon: {} };
@@ -257,7 +257,7 @@ test("watchdog: applies the checked artifact, keeps it once probation passes", a
 });
 
 test("watchdog: a version that fails to load is rolled back to the old one", async () => {
-  const directory = await mkdtemp(join(tmpdir(), "watchdog-"));
+  const directory = fileTempDir("watchdog-");
   const { client, calls } = fakeDaemon({ failNew: true });
   let now = 1_000;
   const job = { directory, pluginId: "follow-up", from: "1.4.0-beta.23", to: "1.4.0-beta.24", integrity: INTEGRITY, tarball: "https://r/1.4.0-beta.24.tgz", clientEntry: "", daemon: {} };
@@ -270,7 +270,7 @@ test("watchdog: a version that fails to load is rolled back to the old one", asy
 });
 
 test("watchdog: a different artifact than the one checked is never applied", async () => {
-  const directory = await mkdtemp(join(tmpdir(), "watchdog-"));
+  const directory = fileTempDir("watchdog-");
   const { client, calls } = fakeDaemon({ serve: "sha512-AAAA" });
   const job = { directory, pluginId: "follow-up", from: "1.4.0-beta.23", to: "1.4.0-beta.24", integrity: INTEGRITY, tarball: "https://r/1.4.0-beta.24.tgz", clientEntry: "", daemon: {} };
   assert.equal(await run(job, { connect: async () => client, sleep: async () => undefined }), "failed");
@@ -291,7 +291,7 @@ test("pending notes: read from the new version's verified tarball, only versions
   const { createHash } = await import("node:crypto");
   const { mkdir } = await import("node:fs/promises");
   const { tarballChangelog } = await import("../server/update-provenance");
-  const dir = await mkdtemp(join(tmpdir(), "tarball-"));
+  const dir = fileTempDir("tarball-");
   await mkdir(join(dir, "package"));
   await writeFile(join(dir, "package/package.json"), "{}");
   await writeFile(join(dir, "package/CHANGELOG.md"), "# Changelog\n\n## 1.4.0-beta.24 (2026-11-11)\n\n- New thing.\n\n## 1.4.0-beta.23 (2026-11-10)\n\n- Old thing.\n");

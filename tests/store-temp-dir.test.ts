@@ -1,16 +1,16 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { access, mkdtemp, readdir, readFile, rename, writeFile } from "node:fs/promises";
-import { tmpdir } from "node:os";
+import { access, readdir, readFile, rename, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import { discoverStores, storeCleanupProblems } from "./support/store-temp-dir-guard";
+import { writeFileSync } from "node:fs";
+import { discoverStores, storeCleanupProblems, tempDirProblems } from "./support/store-temp-dir-guard";
 import { JsonFileStore } from "../server/json-file-store";
 import { z } from "zod";
-import { rm, tempDir, testStore, trackPersistence } from "./support/store-temp-dir";
+import { rm, tempDir, testStore, trackPersistence, fileTempDir, tempPath } from "./support/store-temp-dir";
 
 // Test the ordering, not an rm retry: every registered writer must settle before removal starts.
 test("store cleanup drains every instance and nested directory, but leaves siblings alone", async () => {
-  const root = await mkdtemp(join(tmpdir(), "follow-cleanup-"));
+  const root = fileTempDir("follow-cleanup-");
   const calls: string[] = [];
   const writer = (directory: string, name: string) => trackPersistence(directory, {
     async flush() { await access(root); calls.push(name); },
@@ -27,7 +27,7 @@ test("store cleanup drains every instance and nested directory, but leaves sibli
 });
 
 test("failed flush preserves the directory and stays registered for a later cleanup", async () => {
-  const root = await mkdtemp(join(tmpdir(), "follow-cleanup-"));
+  const root = fileTempDir("follow-cleanup-");
   let fails = true, calls = 0;
   trackPersistence(root, { async flush() { calls++; if (fails) throw new Error("disk unavailable"); } });
   await assert.rejects(rm(root, { recursive: true, force: true }), /disk unavailable/);
@@ -38,7 +38,7 @@ test("failed flush preserves the directory and stays registered for a later clea
 });
 
 test("cleanup drains a JsonFileStore's inherited mutation queue without an extra save", async () => {
-  const root = await mkdtemp(join(tmpdir(), "follow-cleanup-"));
+  const root = fileTempDir("follow-cleanup-");
   let entered!: () => void, release!: () => void;
   const started = new Promise<void>(resolve => { entered = resolve; });
   const gate = new Promise<void>(resolve => { release = resolve; });
@@ -121,4 +121,40 @@ test("a-temp-dir-is-removed-after-its-writers: a write nobody registered that la
   await removing; await writer;
   await rm(root, { recursive: true, force: true });
   await assert.rejects(access(root), { code: "ENOENT" });
+});
+
+// tests-never-leave-temp-dirs (invariant 1065): 2026-12-18, tests/updater.test.ts's bare mkdtemp(join(tmpdir(), ...))
+// left 10,349 updater-* dirs in a dev VM's /tmp; esbuild rereads every ancestor dir on each resolve, so Paseo's plugin
+// compile under /tmp took 62 s instead of 6.6 s and test:scale's 'plugin enable' timed out on every local run.
+async function testSources(dir: string): Promise<string[]> {
+  const out: string[] = [];
+  for (const entry of await readdir(dir, { withFileTypes: true })) {
+    const path = join(dir, entry.name);
+    if (entry.isDirectory()) { if (entry.name !== "fixtures" && entry.name !== "node_modules") out.push(...await testSources(path)); }
+    else if (/\.(ts|tsx|mts|mjs|cjs|js)$/.test(entry.name)) out.push(path);
+  }
+  return out;
+}
+test("tests-never-leave-temp-dirs: only the temp-dir helper calls mkdtemp or tmpdir() under tests/", async () => {
+  const problems: string[] = [];
+  for (const file of await testSources("tests")) {
+    if (file === join("tests", "support", "store-temp-dir.ts")) continue;
+    problems.push(...tempDirProblems(file, await readFile(file, "utf8")));
+  }
+  assert.deepEqual(problems, []);
+});
+test("tests-never-leave-temp-dirs: the scan catches every shape and ignores a mention", () => {
+  const caught = (source: string) => tempDirProblems("x.test.ts", source).length;
+  assert.equal(caught('import { tmpdir } from "node:os"; import { mkdtemp } from "node:fs/promises"; await mkdtemp(join(tmpdir(), "a-"));'), 2);
+  assert.equal(caught('import { mkdtempSync } from "node:fs"; mkdtempSync("/tmp/a-");'), 1);
+  assert.equal(caught('import os from "node:os"; const p = os.tmpdir();'), 1);
+  assert.equal(caught('const root = await (await import("node:fs/promises")).mkdtemp(join((await import("node:os")).tmpdir(), "a-"));'), 2);
+  assert.equal(caught('const { tmpdir } = await import("node:os"); tmpdir();'), 1);
+  assert.equal(caught('assert.match(text, /cwd: tmpdir\\(\\)/); const s = "mkdtemp(tmpdir())";'), 0);
+});
+test("tests-never-leave-temp-dirs: fileTempDir removes its directory when the test that made it ends", async t => {
+  let made = "";
+  await t.test("makes one", () => { made = fileTempDir("follow-1065-"); writeFileSync(join(made, "x"), "x"); });
+  await assert.rejects(access(made), { code: "ENOENT" });
+  assert.ok(tempPath("x").endsWith("x"));
 });

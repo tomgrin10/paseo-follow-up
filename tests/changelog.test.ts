@@ -1,14 +1,14 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { readFile, mkdtemp, mkdir, writeFile, cp, readdir } from "node:fs/promises";
+import { readFile, mkdir, writeFile, cp, readdir } from "node:fs/promises";
 import { readFileSync } from "node:fs";
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 import { join } from "node:path";
-import { tmpdir } from "node:os";
 import { LEGACY_BASELINE, announcesUpdate, isRc, versionReleaseUrl, quietRelease, imageBlock, inlineRuns, notesFeed, notesSince, releasesUrl, releaseNoteSchema, notesVersion, parseChangelog, recentUpdate, whatsNew } from "../shared/changelog";
 // @ts-expect-error plain ESM script without types
 import { CURATED_MAX_BULLETS, MINOR_MAX_SECTIONS, MINOR_MAX_SECTION_BULLETS, curatedProblems, isMinor, DRAFT_MARKER, featuresInPatch, fragmentBullets, handChangelogLink, isBeta, isMajor, lintBullet, nextVersion, notesVersion as scriptNotesVersion } from "../scripts/release-notes.mjs";
+import { fileTempDir } from "./support/store-temp-dir";
 
 const exec = promisify(execFile);
 const SAMPLE = `# Release notes
@@ -138,7 +138,7 @@ test("release notes script: lints style; a stable release moves fragments under 
   assert.deepEqual(lintBullet("The PR sheet shows checks."), []);
   assert.deepEqual(lintBullet("Party \u{1F389}"), ["emoji"]);
   assert.throws(() => fragmentBullets("x.md", "Not a bullet"), /only "- " bullets/);
-  const dir = await mkdtemp(join(tmpdir(), "notes-"));
+  const dir = fileTempDir("notes-");
   await mkdir(join(dir, "scripts")); await mkdir(join(dir, "changes"));
   await cp("scripts/release-notes.mjs", join(dir, "scripts/release-notes.mjs"));
   await writeFile(join(dir, "package.json"), JSON.stringify({ files: ["CHANGELOG.md"] }));
@@ -173,7 +173,7 @@ test("release notes script: lints style; a stable release moves fragments under 
 });
 
 test("release notes script: an rc of a major writes the major's section, consumes fragments, and the final release reuses it", async () => {
-  const dir = await mkdtemp(join(tmpdir(), "notes-rc-"));
+  const dir = fileTempDir("notes-rc-");
   await mkdir(join(dir, "scripts")); await mkdir(join(dir, "changes"));
   await cp("scripts/release-notes.mjs", join(dir, "scripts/release-notes.mjs"));
   const pkg = (version: string) => writeFile(join(dir, "package.json"), JSON.stringify({ version, files: ["CHANGELOG.md"] }));
@@ -233,7 +233,7 @@ test("any rc carries its version's notes: minor rc, major rc and patch rc; a pat
 });
 
 test("release notes script: a minor rc writes its version's section; a later rc and the final release add to it", async () => {
-  const dir = await mkdtemp(join(tmpdir(), "notes-minor-rc-"));
+  const dir = fileTempDir("notes-minor-rc-");
   await mkdir(join(dir, "scripts")); await mkdir(join(dir, "changes"));
   await cp("scripts/release-notes.mjs", join(dir, "scripts/release-notes.mjs"));
   const pkg = (version: string) => writeFile(join(dir, "package.json"), JSON.stringify({ version, files: ["CHANGELOG.md"] }));
@@ -292,7 +292,7 @@ test("release notes script: a minor or patch's notes stay short, and a patch nev
   assert.match(featuresInPatch("2.0.2", ["fix-a.md", "feat-rename.md"]) ?? "", /2\.0\.2 is a patch, but 1 pending note\(s\) are features \(feat-rename\.md\)\. Features ship in a minor: release 2\.1\.0/);
   assert.equal(featuresInPatch("2.1.0", ["feat-rename.md"]), null, "a minor carries features");
   assert.equal(featuresInPatch("3.0.0", ["feat-rename.md"]), null);
-  const dir = await mkdtemp(join(tmpdir(), "notes-short-"));
+  const dir = fileTempDir("notes-short-");
   await mkdir(join(dir, "scripts")); await mkdir(join(dir, "changes"));
   await cp("scripts/release-notes.mjs", join(dir, "scripts/release-notes.mjs"));
   await writeFile(join(dir, "CHANGELOG.md"), "# Release notes\n\n## 1.0.0 (2026-01-01)\n\n- Old.\n");
@@ -323,7 +323,7 @@ test("release notes script: a minor or patch's notes stay short, and a patch nev
 test("release notes script: a curated section is never regrouped or relabeled; 0 fragments is a no-op, 1 adds one line", async () => {
   // The bug: release:notes on a curated 2.0.0 with no fragments rebuilt its full list with the area classifier,
   // moving hand-placed lines between groups and changing the summary. release-fu runs it for every release.
-  const dir = await mkdtemp(join(tmpdir(), "notes-curated-"));
+  const dir = fileTempDir("notes-curated-");
   await mkdir(join(dir, "scripts")); await mkdir(join(dir, "changes"));
   await cp("scripts/release-notes.mjs", join(dir, "scripts/release-notes.mjs"));
   await cp("CHANGELOG.md", join(dir, "CHANGELOG.md")); // the shipped, hand-curated one

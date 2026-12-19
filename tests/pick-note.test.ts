@@ -1,9 +1,7 @@
-import { testStore, rm } from "./support/store-temp-dir";
+import { testStore, rm, fileTempDir } from "./support/store-temp-dir";
 import test from "node:test";
 import { attachSent, quiesce } from "./support/queue";
 import assert from "node:assert/strict";
-import { mkdtemp } from "node:fs/promises";
-import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { askQuestion, developerAnswer } from "../server/questions";
 import { answerMessage, parseAnswerMessage, parseAnswersMessage } from "../shared/questions";
@@ -31,7 +29,7 @@ const open = (content: BriefContent = two): Brief => briefStep(null, { type: "cr
 const one = { ...two, decisions: two.decisions.slice(0, 1) } as BriefContent;
 
 async function inbox(brief: Brief) {
-  const dir = await mkdtemp(join(tmpdir(), "follow-pick-note-"));
+  const dir = fileTempDir("follow-pick-note-");
   const agent: AgentInfo = { id: "main", workspaceId: "w", parentAgentId: null, title: "Main", status: "idle", archivedAt: null, updatedAt: null, lastUserMessageAt: null, requiresAttention: false, attentionReason: null };
   const directory = { agents: async () => [agent], workspaces: async () => [{ id: "w", name: "W" }], agent: async () => agent, tail: async () => [], clearAttention: async () => {} } as unknown as Directory;
   const box = testStore(Inbox, dir, { enabled: async () => ({ enable_inbox: true, enable_inbox_pr_closed: true }), directory, sources: { ledger: async () => [], defer: async () => false, session: async () => false, schedule: async () => false } as never, guard: async () => null, graceMs: 5, now: () => Date.parse(NOW), briefs: { sink: async () => {}, call: async () => null, pr: async () => null } } as never);

@@ -2,16 +2,15 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { spawn, execFile } from "node:child_process";
 import { promisify } from "node:util";
-import { mkdtemp, mkdir, writeFile, readFile } from "node:fs/promises";
+import { mkdir, writeFile, readFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
-import { tmpdir } from "node:os";
 import { workspace } from "./fixtures";
 import { until } from "./support/until";
-import { rm } from "./support/store-temp-dir";
+import { rm, fileTempDir } from "./support/store-temp-dir";
 import { tools, actionTools, lookupTools, overseerTools } from "../server/mcp.mjs";
 
 async function fixture(t: any) {
-  const root = await mkdtemp(join(tmpdir(), "follow-mcp-usage-")); t.after(()=>rm(root,{recursive:true,force:true}));
+  const root = fileTempDir("follow-mcp-usage-"); t.after(()=>rm(root,{recursive:true,force:true}));
   const directory = join(root,"plugin-data/follow-up"); await mkdir(directory,{recursive:true});
   const w = workspace({obligations:[{id:"old",title:"Historical result",status:"done",afterPrs:[],evidence:"old evidence",enable_follow_up:false,revision:0},{id:"current",title:"Verify current behavior",status:"waiting",afterPrs:["example/app#1"],evidence:"Current evidence",enable_follow_up:true,trigger:{event:"deploy",delayDays:14},revision:0}]});
   const statePath=join(directory,"state.json"); const save=()=>writeFile(statePath,JSON.stringify({workspaces:[w]})); await save();

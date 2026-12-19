@@ -1,9 +1,7 @@
-import { testStore, rm } from "./support/store-temp-dir";
+import { testStore, rm, fileTempDir } from "./support/store-temp-dir";
 import test from "node:test";
 import { attachSent, quiesce } from "./support/queue";
 import assert from "node:assert/strict";
-import { mkdtemp } from "node:fs/promises";
-import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { briefStep, hasOriginal, pastRows, selectsFirst, sendBar, type Brief, type BriefContent } from "../shared/brief";
 import { briefAnswers, Inbox, type AgentInfo, type Directory } from "../server/inbox";
@@ -86,7 +84,7 @@ test("a superseded card keeps its previous version to show behind Show original"
 });
 
 test("the server sends every pick in one message and records them all", async () => {
-  const dir = await mkdtemp(join(tmpdir(), "follow-card-"));
+  const dir = fileTempDir("follow-card-");
   let inbox: Inbox | null = null;
   try {
     const agent: AgentInfo = { id: "main", workspaceId: "w", parentAgentId: null, title: "Main", status: "idle", archivedAt: null, updatedAt: null, lastUserMessageAt: null, requiresAttention: false, attentionReason: null };

@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { readdir, readFile } from "node:fs/promises";
 import { dirname, join, resolve } from "node:path";
 import ts from "typescript-5";
+import { fileTempDir } from "./support/store-temp-dir";
 
 // The harness scripts are plain .mjs: tsc never checks them, and most only run by hand or in a heavy CI job, so a
 // renamed or dropped export breaks a script with nothing failing until someone runs it. 2026-12-16:
@@ -80,7 +81,7 @@ test("every named import between the harness scripts is exported by the script i
 });
 
 test("the check catches a dropped export", async () => {
-  const dir = await import("node:fs/promises").then(fs => fs.mkdtemp(join((process.env.TMPDIR ?? "/tmp"), "script-imports-")));
+  const dir = fileTempDir("script-imports-");
   const { writeFile } = await import("node:fs/promises");
   await writeFile(join(dir, "lib.mjs"), "export const kept = 1; const dropped = 2; export { kept as alias };\nexport * from \"./more.mjs\";\n");
   await writeFile(join(dir, "more.mjs"), "export function viaStar() {}\nexport default 3;\n");

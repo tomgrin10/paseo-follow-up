@@ -1,8 +1,6 @@
-import { testStore, rm } from "./support/store-temp-dir";
+import { testStore, rm, fileTempDir } from "./support/store-temp-dir";
 import test from "node:test";
 import assert from "node:assert/strict";
-import { mkdtemp } from "node:fs/promises";
-import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { followUpEvents, Inbox, type AgentInfo, type Directory } from "../server/inbox";
 import { needsYou, liveLine } from "../shared/attention";
@@ -49,7 +47,7 @@ test("a PR the agent merges itself asks the developer for neither reviewers nor 
 
 const agent = (id: string): AgentInfo => ({ id, workspaceId: "workspace", parentAgentId: null, title: "Main", status: "idle", archivedAt: null, updatedAt: iso(), lastUserMessageAt: null, requiresAttention: false, attentionReason: null });
 async function inbox(agents: AgentInfo[]) {
-  const dir = await mkdtemp(join(tmpdir(), "in-flight-"));
+  const dir = fileTempDir("in-flight-");
   const directory: Directory = { async agents() { return agents; }, async workspaces() { return [{ id: "workspace", name: "Migration rollout" }]; }, async agent(id) { return agents.find(a => a.id === id) ?? null; }, async tail() { return []; }, async clearAttention() {} };
   let now = clock + 60_000;
   const box: Inbox = testStore(Inbox, dir, {

@@ -1,9 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { mkdtemp } from "node:fs/promises";
-import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { rm, testStore } from "./support/store-temp-dir";
+import { rm, testStore, fileTempDir } from "./support/store-temp-dir";
 import { Engine, repairItemId, type Gateway, type Runtime } from "../server/engine";
 import { Store } from "../server/store";
 import { ScheduledTasks } from "../server/scheduled-tasks";
@@ -23,7 +21,7 @@ const NOW_TASK: Obligation = { id: "reindex", title: "Rebuild the parcel search 
 const AT_TASK: Obligation = { id: "tide", title: "Recheck the tide-table mirror", status: "waiting", afterPrs: [], evidence: "The mirror lags by an hour.", enable_follow_up: true, revision: 0, trigger: { event: "at", delayDays: 0, at: iso(clock + MIN) } };
 
 async function setup(t: { after(fn: () => unknown): void }, w: Workspace, o: { failFirstSend?: boolean } = {}) {
-  const root = await mkdtemp(join(tmpdir(), "follow-task-recheck-"));
+  const root = fileTempDir("follow-task-recheck-");
   const store = testStore(Store, root);
   await store.mutate(s => { s.workspaces.push(w); });
   const runtime: Runtime = { busy: false, reason: null, archived: false, mainLoaded: true, mainRecent: true };

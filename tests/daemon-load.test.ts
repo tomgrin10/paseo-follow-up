@@ -1,7 +1,5 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { mkdtemp } from "node:fs/promises";
-import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { PaseoGateway, type Agent, type Daemon, type withDaemon } from "../server/daemon";
 import { DaemonDirectory, DIRTY_REFRESH_MS, BACKSTOP_REFRESH_MS } from "../server/directory";
@@ -10,7 +8,7 @@ import { HistoryCache } from "../server/history-cache";
 import { SessionGuard } from "../server/session-guard";
 import type { State } from "../shared/model";
 import { clock, workspace } from "./fixtures";
-import { rm, tempDir } from "./support/store-temp-dir";
+import { rm, tempDir, fileTempDir } from "./support/store-temp-dir";
 
 // 1.4.0-beta.1: every fetch_workspaces makes the daemon read each workspace's paseo.json through a two-wide pool.
 // Follow-up listed workspaces on every 15 s tick and on every Home/panel RPC, which slowed the app for everyone.
@@ -300,7 +298,7 @@ test("archived agents: remembered across re-reads, and a named agent the directo
 
   // The task line: the engine's observation looks up and reads the same memo.
   const w = workspace({ id: "w", mainAgentId: "live-1", obligations: [{ id: "t", title: "Docs", status: "working", afterPrs: [], evidence: "", enable_follow_up: false, revision: 0, workingAgentId: "before-1" }] });
-  const gateway = new PaseoGateway(d.connect, new SessionGuard(await mkdtemp(join(tmpdir(), "follow-arch-"))), async () => false, new HistoryCache(null), () => now, directory);
+  const gateway = new PaseoGateway(d.connect, new SessionGuard(fileTempDir("follow-arch-")), async () => false, new HistoryCache(null), () => now, directory);
   const runtime = await gateway.observe(w);
   assert.equal(runtime.taskAgents?.["before-1"]?.state, "archived");
   assert.equal(d.requests.fetch_agent_timeline, undefined);

@@ -1,8 +1,6 @@
-import { testStore, rm } from "./support/store-temp-dir";
+import { testStore, rm, fileTempDir } from "./support/store-temp-dir";
 import test from "node:test";
 import assert from "node:assert/strict";
-import { mkdtemp } from "node:fs/promises";
-import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Store } from "../server/store";
 import { ScheduledTasks } from "../server/scheduled-tasks";
@@ -85,7 +83,7 @@ test("a bundle of another version is refused in words", () => {
 });
 
 test("a move marks the source's open tasks moved: finished here, named on the row, and the archive never says Didn't go out", async t => {
-  const root = await mkdtemp(join(tmpdir(), "follow-transfer-"));
+  const root = fileTempDir("follow-transfer-");
   t.after(() => rm(root, { recursive: true, force: true }));
   const store = testStore(Store, root);
   await store.mutate(s => { s.workspaces.push(source()); });

@@ -1,10 +1,10 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { chmod, mkdtemp, readFile, writeFile } from "node:fs/promises";
-import { tmpdir } from "node:os";
+import { chmod, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { spawnSync } from "node:child_process";
 import * as b from "../scripts/scale-budget.mjs";
+import { fileTempDir } from "./support/store-temp-dir";
 
 // Fictional readings throughout: a reading every `everyMin` minutes, oldest first.
 const P50 = b.CI_PEAK_P50_MB;
@@ -134,7 +134,7 @@ else { process.stderr.write("fake gh: unexpected " + a.join(" ")); process.exit(
 
 test("scale-probe --release-check: a noise-only red starts the probe, which clears it (exit 0); a real step is refused (exit 3)", async () => {
   for (const [logs, status, line] of [[noiseOnly, 0, /cross-runner level, not a step/], [realStep, 3, /refused: the paired probe confirms/]] as const) {
-    const dir = await mkdtemp(join(tmpdir(), "scale-probe-"));
+    const dir = fileTempDir("scale-probe-");
     const gh = await fakeGh(dir, [...logs]);
     const r = spawnSync(process.execPath, ["scripts/scale-probe.mjs", "--release-check"], { encoding: "utf8", timeout: 30_000, env: { ...process.env, GH_TOKEN: "", GITHUB_REPOSITORY: "acme/app", SCALE_PROBE_GH: gh.path, SCALE_PROBE_POLL_MS: "10" } });
     assert.equal(r.status, status, r.stdout + r.stderr);
@@ -145,7 +145,7 @@ test("scale-probe --release-check: a noise-only red starts the probe, which clea
 
 test("scale-probe --release-check: a probe still running at --wait-min refuses naming SKIP_DRIFT_OK; a rerun reuses that probe", async () => {
   assert.equal(b.PROBE_WAIT_MIN, 45, "a release runs under a 5300 s timeout, so it waits 45 min at most");
-  const dir = await mkdtemp(join(tmpdir(), "scale-probe-wait-"));
+  const dir = fileTempDir("scale-probe-wait-");
   const gh = await fakeGh(dir, [...noiseOnly], "in_progress");
   const release = () => spawnSync(process.execPath, ["scripts/scale-probe.mjs", "--release-check", "--wait-min", "0.002"], { encoding: "utf8", timeout: 30_000, env: { ...process.env, GH_TOKEN: "", GITHUB_REPOSITORY: "acme/app", SCALE_PROBE_GH: gh.path, SCALE_PROBE_POLL_MS: "10" } });
   const first = release();

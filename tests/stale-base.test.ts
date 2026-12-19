@@ -1,10 +1,8 @@
 // A stacked PR never merges into a merged parent's branch (the stale-base invariant). Invented data only: example/app,
 // made-up numbers, branches and commits.
-import { testStore, rm } from "./support/store-temp-dir";
+import { testStore, rm, fileTempDir } from "./support/store-temp-dir";
 import test from "node:test";
 import assert from "node:assert/strict";
-import { mkdtemp } from "node:fs/promises";
-import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Github } from "../server/github";
 import { PrActions } from "../server/pr-actions";
@@ -60,7 +58,7 @@ test("stale-base: GitHub's full read marks the base, and Merge is refused with a
 
 async function fixture(first: Snapshot) {
   let snap = first;
-  const root = await mkdtemp(join(tmpdir(), "follow-stale-base-")); const store = testStore(Store, root);
+  const root = fileTempDir("follow-stale-base-"); const store = testStore(Store, root);
   const child = pr({ key: "example/app#32", number: 32, snapshot: snap });
   await store.mutate(s => s.workspaces.push(workspace({ prs: [child] })));
   const calls: string[] = [];

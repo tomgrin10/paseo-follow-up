@@ -36,8 +36,6 @@ test("follow.list answers with only what changed since the client's revision", (
 // touched, 23 MB of garbage every 5 minutes. The store keeps an unchanged workspace's frozen object, so only a
 // workspace whose object changed is serialised again.
 test("a-list-answer-serializes-only-what-changed: a change to 1 of 150 workspaces stringifies one workspace", async t => {
-  const { mkdtemp } = await import("node:fs/promises");
-  const { tmpdir } = await import("node:os");
   const { join } = await import("node:path");
   const { Store } = await import("../server/store");
   const root = await tempDir(t, "follow-list-");

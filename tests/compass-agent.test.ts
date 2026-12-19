@@ -4,14 +4,13 @@
 // Fake mcpproxy and model; fictional people only.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { mkdtemp, readFile } from "node:fs/promises";
-import { tmpdir } from "node:os";
+import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { AiJobs } from "../server/ai-jobs";
 import { CompassStore } from "../server/compass";
 import { MorningBriefStore } from "../server/morning-brief";
 import { RPC_TOOLS } from "../server/agent-parity";
-import { rm, testStore } from "./support/store-temp-dir";
+import { rm, testStore, fileTempDir } from "./support/store-temp-dir";
 import { CHAT_TOOLS, DANA, fakeMcpproxy, fakeModel, testCompass, historyText } from "./support/compass-fakes";
 import { applyNoteAction, noteActionSchema, noteLines, settleNotes, type CompassChange, type CompassNote } from "../shared/compass";
 
@@ -21,7 +20,7 @@ const DANA_SOURCE: CompassChange = { source: { label: "Dana · product", who: { 
 const EXPIRY = { undatedDays: 7, graceDays: 1, decayWorkdays: 3 };
 
 async function setup() {
-  const dir = await mkdtemp(join(tmpdir(), "compass-agent-"));
+  const dir = fileTempDir("compass-agent-");
   const mcp = fakeMcpproxy({ tools: CHAT_TOOLS(true), answer: () => historyText([{ by: DANA, name: "Dana", at: "2026-11-23T14:00:00Z", text: "ACME-12 invoice export is really important for the client call" }]) });
   const model = fakeModel(() => ({ notes: [{ item: "m1", what: "ACME-12 invoice export", keys: ["ACME-12"], kind: "issue", strength: "high", untilWords: null, until: null, quote: "ACME-12 invoice export is really important" }], retracts: [], nothing: false }));
   const told: { workspace: string; text: string; by: string }[] = [];

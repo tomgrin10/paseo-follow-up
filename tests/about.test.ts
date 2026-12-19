@@ -1,9 +1,8 @@
-import { testStore, rm } from "./support/store-temp-dir";
+import { testStore, rm, fileTempDir } from "./support/store-temp-dir";
 import test from "node:test";
 import assert from "node:assert/strict";
-import { mkdtemp, readFile } from "node:fs/promises";
+import { readFile } from "node:fs/promises";
 import { join } from "node:path";
-import { tmpdir } from "node:os";
 import { z } from "zod";
 import {
   summaryDisplay, summaryLine, classifyUrl, dailyBudget, extractLinks, footerText, keysFromBranch, needsOverview, stableJson, usageAllows,
@@ -109,7 +108,7 @@ const schema = z.strictObject({ gist: z.string(), overview: z.string() });
 const reply = (text: string, costUsd = 0.001): Runner => async () => ({ text, costUsd, inputTokens: 900, outputTokens: 60 });
 
 test("jobs return validated JSON, fenced or bare, and log duration and cost", async () => {
-  const dir = await mkdtemp(join(tmpdir(), "ai-jobs-"));
+  const dir = fileTempDir("ai-jobs-");
   try {
     const log = join(dir, "jobs.jsonl");
     const jobs = new AiJobs({ runner: reply("```json\n{\"gist\":\"g\",\"overview\":\"o\"}\n```"), logPath: log });
@@ -279,7 +278,7 @@ test("older long overviews are never shown; the first view writes the sentence",
 });
 
 async function service(over: { runner?: Runner; sources?: AboutSources; usage?: number; room?: boolean; enabled?: () => Promise<boolean>; ws?: ReturnType<typeof workspace>[]; role?: () => Promise<{ provider: string; model: string | null; thinking: string | null; dailyCap: number | null; maxPromptChars: number | null }> } = {}) {
-  const dir = await mkdtemp(join(tmpdir(), "about-"));
+  const dir = fileTempDir("about-");
   let now = NOW;
   const all = over.ws ?? [workspace({ id: "w1", title: "Investigate and plan database query fix", goal: "Investigate why the vendor activity query is slow (ACME-1312)", mainAgentId: "a1", prs: [] })];
   let calls = 0;
@@ -378,7 +377,7 @@ test("an unloaded root agent's timeline is never read: its transcript on disk is
 });
 
 test("transcripts: Claude and Codex files are found from the agent record, injected text and bad lines skipped", async () => {
-  const root = await mkdtemp(join(tmpdir(), "about-tx-"));
+  const root = fileTempDir("about-tx-");
   try {
     const roots = { paseoHome: join(root, "paseo"), claude: join(root, "claude"), codex: join(root, "codex") };
     const cwd = join(root, "repo"); await mkdir(cwd);
@@ -415,7 +414,7 @@ test("transcripts: Claude and Codex files are found from the agent record, injec
 });
 
 test("above the governor's on-demand threshold, opening serves the cache and starts nothing", async () => {
-  const dir = await mkdtemp(join(tmpdir(), "about-gov-"));
+  const dir = fileTempDir("about-gov-");
   try {
     let calls = 0;
     const w = workspace({ id: "w1", title: "T", goal: "G", mainAgentId: "a1", prs: [] });
@@ -427,7 +426,7 @@ test("above the governor's on-demand threshold, opening serves the cache and sta
 });
 
 test("the claude runner kills its whole process tree on timeout and caps stdout", async () => {
-  const dir = await mkdtemp(join(tmpdir(), "about-runner-"));
+  const dir = fileTempDir("about-runner-");
   try {
     const pidFile = join(dir, "child.pid");
     const hang = join(dir, "hang.sh");
@@ -452,7 +451,7 @@ test("the footer names where the history came from", () => {
 });
 
 test("an overview younger than an hour is served without reading the agent's history again", async () => {
-  const dir = await mkdtemp(join(tmpdir(), "about-fresh-"));
+  const dir = fileTempDir("about-fresh-");
   try {
     let reads = 0;
     let now = NOW;
@@ -471,7 +470,7 @@ test("an overview younger than an hour is served without reading the agent's his
 });
 
 test("the excerpt is the developer's first message, never the workspace title repeated", async () => {
-  const dir = await mkdtemp(join(tmpdir(), "about-first-"));
+  const dir = fileTempDir("about-first-");
   try {
     const w = workspace({ id: "w1", title: "Asset inventory filters", goal: "Asset inventory filters", mainAgentId: "a1", prs: [] });
     const make = (first: string | null) => new AboutService({ store: testStore(AboutStore, dir), jobs: new AiJobs({ runner: reply("{}") }), sources: fakeSources(), workspace: async () => w, context: () => null, usage: async () => ({ accounts: [] }), firstMessage: async () => first });

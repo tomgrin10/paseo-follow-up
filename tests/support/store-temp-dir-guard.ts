@@ -65,3 +65,23 @@ export function storeCleanupProblems(classes: ReadonlySet<string>, file: string,
   });
   return problems;
 }
+
+/**
+ * tests-never-leave-temp-dirs (invariant 1065): only tests/support/store-temp-dir.ts makes a temp directory or reads the
+ * temp root. Any other mkdtemp/mkdtempSync call (whatever its base) or tmpdir() call, imported, dynamically imported or as
+ * `os.tmpdir()`, is a problem: use tempDir(t, prefix) or fileTempDir(prefix), which remove what they make, or tempPath()
+ * for a path nothing creates. Read from the syntax tree, so a regex or a string that mentions tmpdir() isn't a call.
+ */
+export function tempDirProblems(file: string, source: string): string[] {
+  const ast = parse(file, source);
+  const problems: string[] = [];
+  visit(ast, node => {
+    if (!ts.isCallExpression(node)) return;
+    const callee = node.expression;
+    const name = ts.isIdentifier(callee) ? callee.text : ts.isPropertyAccessExpression(callee) ? callee.name.text : null;
+    if (name !== "mkdtemp" && name !== "mkdtempSync" && name !== "tmpdir") return;
+    const line = ast.getLineAndCharacterOfPosition(node.getStart()).line + 1;
+    problems.push(`${file}:${line}: ${name}() outside tests/support/store-temp-dir.ts: use tempDir(t, prefix), fileTempDir(prefix) or tempPath()`);
+  });
+  return problems;
+}

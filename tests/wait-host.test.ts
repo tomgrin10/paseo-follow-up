@@ -5,8 +5,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
-import { mkdtemp, mkdir, readFile, writeFile } from "node:fs/promises";
-import { tmpdir } from "node:os";
+import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import type { PluginSessionOpenRequest } from "@getpaseo/plugin/server";
 import { Wait, WAIT_TOOLS, waitStatus } from "../server/wait";
@@ -14,14 +13,14 @@ import { hostFeature } from "../server/host-features";
 import { backgroundWorkInstruction, waitInstruction } from "../shared/agent-text.mjs";
 import { WAIT_HINT, WAIT_HOST_HINT, WAIT_HOST_NOTE, WAIT_HOST_TITLE, WAIT_TITLE, waitNote, waitSwitchCopy } from "../shared/wait";
 import { shipped } from "./support/shipped";
-import { rm } from "./support/store-temp-dir";
+import { rm, fileTempDir } from "./support/store-temp-dir";
 /** Paseo 0.16 requires `metadata` on hook agents and session requests; spread, so 0.15's types accept it too. */
 const withMetadata = { metadata: {} };
 /** Paseo 0.21 reports what each open supports; older hosts leave it out (the plugin then falls back to its provider list). */
 const withCapabilities = { capabilities: { tools: true, disabledTools: [], appendSystemPrompt: true, mcpServers: true } };
 
 async function dir(t: { after: (f: () => Promise<void>) => void }, prefix = "follow-wait-host-") {
-  const root = await mkdtemp(join(tmpdir(), prefix)); t.after(() => rm(root, { recursive: true, force: true })); return root;
+  const root = fileTempDir(prefix); t.after(() => rm(root, { recursive: true, force: true })); return root;
 }
 const request = (cwd: string, patch: Partial<PluginSessionOpenRequest> = {}): PluginSessionOpenRequest => ({
   agentId: "synthetic", provider: "claude", cwd, workspaceId: null, title: null, labels: {}, tools: [], mcpServers: {},

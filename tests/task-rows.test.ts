@@ -1,9 +1,7 @@
-import { testStore, rm } from "./support/store-temp-dir";
+import { testStore, rm, fileTempDir } from "./support/store-temp-dir";
 import test from "node:test";
 import { queueEngine } from "./support/queue";
 import assert from "node:assert/strict";
-import { mkdtemp } from "node:fs/promises";
-import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Engine, type Runtime, type Gateway } from "../server/engine";
 import { Store } from "../server/store";
@@ -98,7 +96,7 @@ test("done rows say how they finished; a resolved-before-sent repair never shows
 });
 
 async function engineFixture(t: any, w: Workspace) {
-  const root = await mkdtemp(join(tmpdir(), "follow-rows-"));
+  const root = fileTempDir("follow-rows-");
   const store = testStore(Store, root); await store.mutate(s => { s.workspaces.push(w); });
   t.after(() => rm(root, { recursive: true, force: true }));
   let now = clock; const observations = new Map(w.prs.map(p => [p.key, p.snapshot!]));

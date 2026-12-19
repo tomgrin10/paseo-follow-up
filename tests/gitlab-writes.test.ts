@@ -19,7 +19,7 @@ import { reviewerLoginFits } from "../shared/reviewers";
 import { repoWorkflowLine, reposShippingSummary } from "../shared/workflows";
 import { stackRows } from "../shared/view-r";
 import type { Pr, Snapshot } from "../shared/model";
-import { testStore, rm, tempDir } from "./support/store-temp-dir";
+import { testStore, rm, tempDir, fileTempDir } from "./support/store-temp-dir";
 import { pr, snapshot, workspace } from "./fixtures";
 
 // gitlab-writes-go-through-glab (invariant 336): the developer's Merge, When ready, a stacked MR's retarget and Add
@@ -251,7 +251,7 @@ test("GitLab merge readiness is the forge's own verdict, in GitLab's name", () =
 });
 
 async function gitlabActions() {
-  const root = await (await import("node:fs/promises")).mkdtemp(join((await import("node:os")).tmpdir(), "follow-gl-actions-"));
+  const root = fileTempDir("follow-gl-actions-");
   const store = testStore(Store, root);
   const bottom = mr(18, { snapshot: labSnapshot({ head: "a1", headBranch: "feat-a" }) });
   const top = mr(19, { parent: bottom.key, snapshot: labSnapshot({ head: "b1", headBranch: "feat-b", base: "feat-a" }) });

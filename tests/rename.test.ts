@@ -1,10 +1,9 @@
-import { testStore, rm, tempDir } from "./support/store-temp-dir";
+import { testStore, rm, tempDir, fileTempDir } from "./support/store-temp-dir";
 import test from "node:test";
 import { workspaceList } from "./support/workspace-list";
 import assert from "node:assert/strict";
-import { mkdtemp, readFile, writeFile } from "node:fs/promises";
+import { readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import { tmpdir } from "node:os";
 import { checkName, lastRename, NAME_EXAMPLES, nameLimits, nameRule, NAME_CHARS, NAME_WORDS, RENAME_DAILY_CAP, renamePrompt, undoRefusal, UNDO_WINDOW_MS, type RenameInputs, renameStatusSchema, normalizeSuggestion } from "../shared/rename";
 import { RenameService, RenameStore, renameDaemon, type WorkspaceTitles, renameRunner } from "../server/rename";
 import { AiJobs, type Runner } from "../server/ai-jobs";
@@ -82,7 +81,7 @@ function fakeTitles(start: Record<string, { title: string | null; name: string }
 }
 
 async function setup(replies: string[], o: { room?: string | null; now?: () => number; inputs?: Partial<RenameInputs>; log?: boolean; runner?: Runner; about?: SavedRole } = {}) {
-  const dir = await mkdtemp(join(tmpdir(), "rename-"));
+  const dir = fileTempDir("rename-");
   const seen: { model: string; prompt: string; thinking: string | null }[] = [];
   const runner: Runner = async input => { seen.push({ model: input.model, prompt: input.prompt, thinking: input.thinking }); if (o.runner) return o.runner(input); return { text: replies.shift() ?? '{"name":"Fix retry backoff in billing"}', costUsd: 0.0005, inputTokens: 400, outputTokens: 12 }; };
   const t = fakeTitles({ w1: { title: null, name: "dev-retry-backoff" } });
@@ -171,7 +170,7 @@ test("invariant rename-never-wakes-an-agent: renameDaemon reaches only the works
   let dirty = 0;
   const titles = renameDaemon(async work => work(client as never), () => dirty++);
   assert.deepEqual(await titles.get("w1"), { title: null, name: "dev-retry-backoff" });
-  const dir = await mkdtemp(join(tmpdir(), "rename-"));
+  const dir = fileTempDir("rename-");
   const runner: Runner = async () => ({ text: '{"name":"Fix retry backoff in billing"}', costUsd: null, inputTokens: null, outputTokens: null });
   const service = new RenameService({ store: testStore(RenameStore, dir), jobs: new AiJobs({ runner }), role: async () => resolveRole(null, "about"), titles, inputs: async (_id, current) => inputs({ current }), room: async () => null });
   const s = await service.status("w1", true);

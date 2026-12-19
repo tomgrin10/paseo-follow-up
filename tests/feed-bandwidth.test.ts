@@ -1,8 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { mkdtemp, readFile, writeFile } from "node:fs/promises";
-import { tmpdir } from "node:os";
+import { readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { stateSchema, type State, type Workspace } from "../shared/model";
 import { applyEntryPatch, diffEntry, listEntry, listEntrySchema, splitReadStamps, withReadStamps, type EntryPatch, type ListEntry } from "../shared/list";
@@ -10,7 +9,7 @@ import { ListCache } from "../server/list-cache";
 import { finishedTask } from "../shared/finished";
 import { WorkspacesFeed, type WorkspacesEvent } from "../server/feeds";
 import { workspacesFeed } from "../shared/contracts";
-import { rm } from "./support/store-temp-dir";
+import { rm, fileTempDir } from "./support/store-temp-dir";
 import { bundleStores, fakeHost, settle } from "./client-stores";
 import { until } from "./support/until";
 
@@ -35,7 +34,7 @@ let seeded: Promise<State> | null = null;
 /** test:scale's live-sized seed at WORKSPACES workspaces: workspace 0 holds a long history. Synthetic names only. */
 function seed(): Promise<State> {
   return seeded ??= (async () => {
-    const dir = await mkdtemp(join(tmpdir(), "follow-feed-bandwidth-"));
+    const dir = fileTempDir("follow-feed-bandwidth-");
     try {
       const created = Array.from({ length: WORKSPACES }, (_, i) => ({ workspaceId: `ws-${i}`, agentId: `agent-${i}`, agentIds: [`agent-${i}`, `helper-${i}`] }));
       await writeFile(join(dir, "created.json"), JSON.stringify(created));

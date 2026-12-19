@@ -1,8 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { mkdtemp } from "node:fs/promises";
 import { join } from "node:path";
-import { tmpdir } from "node:os";
 import { ASK, ASK_ITEMS_SYSTEM, ASK_PLAN_SYSTEM, validateCall, validateItems, validatePlan } from "../shared/ask";
 import { applySourcesChange, briefSources, parseReadTools, matchServers, sourceId, type ReadTool } from "../shared/brief-sources";
 import { rankPrompt } from "../shared/ranker";
@@ -11,7 +9,7 @@ import { AiJobs, type Runner } from "../server/ai-jobs";
 import { BriefSources } from "../server/brief-sources";
 import { MorningBriefStore } from "../server/morning-brief";
 import { SourceDirectory } from "../server/source-tools";
-import { rm, testStore } from "./support/store-temp-dir";
+import { rm, testStore, fileTempDir } from "./support/store-temp-dir";
 import { FAKE_SERVERS, discoveryReply, fakeTools, toolOf } from "./fixtures/mcpproxy-tools";
 
 const wrap = (text: string) => `banner\n${JSON.stringify({ content: [{ text }], isError: false })}`;
@@ -103,7 +101,7 @@ test("askSource: a model that proposes only refused reads, or a failed read, is 
 });
 
 test("an Ask source is off by default, turns on only after a preview, and its morning items reach the ranker (fails on main: no Ask)", async () => {
-  const dir0 = await mkdtemp(join(tmpdir(), "ask-source-"));
+  const dir0 = fileTempDir("ask-source-");
   const run = async (_c: string, args: string[]) => { const d = discoveryReply(args); if (d) return d; return wrap("{}"); };
   const store = testStore(MorningBriefStore, dir0);
   let now = Date.parse("2026-11-24T05:00:00Z");
@@ -141,7 +139,7 @@ test("an Ask source is off by default, turns on only after a preview, and its mo
 });
 
 test("the morning's asks mark the ranker due only when their items changed, and skip an Ask source whose upstream needs a sign-in", async () => {
-  const dir0 = await mkdtemp(join(tmpdir(), "ask-due-"));
+  const dir0 = fileTempDir("ask-due-");
   let signedOut = false;
   const run = async (_c: string, args: string[]) => {
     if (args[0] === "upstream") return JSON.stringify([FAKE_SERVERS.db].map(name => ({ name, enabled: true, connected: !signedOut, authenticated: !signedOut, oauth: signedOut ? {} : null, quarantined: false })));

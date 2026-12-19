@@ -4,8 +4,7 @@
  */
 import test from "node:test";
 import assert from "node:assert/strict";
-import { appendFile, mkdir, mkdtemp, writeFile } from "node:fs/promises";
-import { tmpdir } from "node:os";
+import { appendFile, mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { agentsPillOfferShown, capRows, countStates, firstSentence, leadState, LIVE_STATES, PILL_LABEL_MAX, pillLabel, pillSegments, pillShown, pillTitle, stateOf, treeForAgent, treeHeading, treeRows, withAsk, type TreeAgent, type TreeCounts } from "../shared/agent-tree";
 import { agentTree, subagentCounts, type AgentInfo } from "../server/inbox";
@@ -14,6 +13,7 @@ import { lineReader } from "../server/agent-tree-lines";
 import { encodeProjectDir } from "../server/transcript";
 import { RPC_TOOLS } from "../server/agent-parity";
 import { translator, type Tr } from "../shared/i18n";
+import { fileTempDir } from "./support/store-temp-dir";
 
 const at = (m: number) => new Date(Date.UTC(2026, 0, 5, 12, m)).toISOString();
 const a = (agentId: string, parentAgentId: string, status: string, extra: Partial<TreeAgent> = {}): TreeAgent => ({ agentId, parentAgentId, title: agentId, status, lastActivityAt: at(0), ...extra });
@@ -145,7 +145,7 @@ test("a line is the reply's first sentence without a lead-in", () => {
 });
 
 test("lines never wake an agent: the store first, else the transcript tail on disk, re-read only when it changed", async () => {
-  const home = await mkdtemp(join(tmpdir(), "fu-tree-"));
+  const home = fileTempDir("fu-tree-");
   const paseoHome = join(home, "paseo"); const claude = join(home, "claude");
   const cwd = join(home, "acme-app");
   await mkdir(join(paseoHome, "agents", "acme"), { recursive: true });
@@ -173,7 +173,7 @@ test("lines never wake an agent: the store first, else the transcript tail on di
 
 test("an agent with no transcript on disk reads its loaded timeline, again only when it moved; an unloaded one reads nothing", async () => {
   const asked: string[] = [];
-  const reader = lineReader({ paseoHome: await mkdtemp(join(tmpdir(), "fu-tree-")), workspaces: async () => [],
+  const reader = lineReader({ paseoHome: fileTempDir("fu-tree-"), workspaces: async () => [],
     loadedTail: async id => { asked.push(id); return id === "live" ? [{ type: "assistant_message", text: "Now I'll replay the failed webhooks in batches." }] : []; } });
   const node = (agentId: string, lastActivityAt: string) => ({ agentId, parentAgentId: "chat", depth: 1, title: agentId, status: "running", workspaceId: null, lastActivityAt });
   assert.equal((await reader.lines([node("live", at(1)), node("cold", at(1))])).get("live"), "Replay the failed webhooks in batches");

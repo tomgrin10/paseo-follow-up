@@ -5,8 +5,7 @@
 // workspace locally; the public issue gets only structural rows, never the workspace's own words.
 import test from "node:test";
 import assert from "node:assert/strict";
-import { mkdtemp, readFile } from "node:fs/promises";
-import { tmpdir } from "node:os";
+import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { register } from "node:module";
 import { createElement as ce } from "react";
@@ -23,7 +22,7 @@ import { actionTools } from "../server/mcp.mjs";
 import type { Workstream } from "../shared/home";
 import type { State, Workspace } from "../shared/model";
 import { pr, snapshot, workspace } from "./fixtures";
-import { rm } from "./support/store-temp-dir";
+import { rm, fileTempDir } from "./support/store-temp-dir";
 import { testQueryClient } from "./support/query-client";
 
 const createElement = (type: unknown, props: unknown, ...kids: unknown[]) => ce(type as never, props as never, ...(kids as never[]));
@@ -66,7 +65,7 @@ function seeded(): Workspace {
 }
 
 async function reporterFor(w: Workspace, logs = new LogRing()) {
-  const dir = await mkdtemp(join(tmpdir(), "report-panel-"));
+  const dir = fileTempDir("report-panel-");
   const fake = await fakeGithub({ dir, gh: "/bin/false", owners: ["tomgrin10"], handle: (r: { method: string; path: string }) => r.path.startsWith("search/issues") ? { status: 200, body: { items: [] } } : r.path === "user" ? { status: 200, body: { login: "reporter" } } : { status: 404, body: {} } });
   const api = httpApi({ base: fake.url, tokens: async () => "fixture-token-tomgrin10" });
   const deps: FollowUpReportDeps = {

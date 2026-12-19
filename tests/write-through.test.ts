@@ -1,12 +1,11 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { mkdtemp, mkdir, writeFile, symlink, lstat, readFile, readdir, realpath } from "node:fs/promises";
+import { mkdir, writeFile, symlink, lstat, readFile, readdir, realpath } from "node:fs/promises";
 import { join } from "node:path";
-import { tmpdir } from "node:os";
 import { writeThrough, backupOnce } from "../server/write-through";
 import { unregisterClaude } from "../server/mcp-registrations";
 import { LEGACY_GLOBAL_MCP } from "../shared/legacy";
-import { rm } from "./support/store-temp-dir";
+import { rm, fileTempDir } from "./support/store-temp-dir";
 
 // Invariant: a server module that writes a user-owned config file (it names one of them and writes files) writes it through
 // server/write-through.ts, never with its own rename(): rename() onto a symlink replaces the link.
@@ -24,7 +23,7 @@ test("every server module that writes a user config file goes through write-thro
   assert.deepEqual(offenders, []);
 });
 test("writeThrough and backupOnce keep a symlinked directory and file intact and change the target", async () => {
-  const root = await realpath(await mkdtemp(join(tmpdir(), "follow-write-through-")));
+  const root = await realpath(fileTempDir("follow-write-through-"));
   try {
     await mkdir(join(root, "real")); await writeFile(join(root, "real/a.json"), "old");
     await symlink(join(root, "real"), join(root, "dir")); await symlink("a.json", join(root, "real/link.json"));
@@ -37,7 +36,7 @@ test("writeThrough and backupOnce keep a symlinked directory and file intact and
   } finally { await rm(root, { recursive: true, force: true }); }
 });
 test("unregistering the old MCP entry from a symlinked .claude.json keeps the link", async () => {
-  const root = await mkdtemp(join(tmpdir(), "follow-write-through-"));
+  const root = fileTempDir("follow-write-through-");
   try {
     await writeFile(join(root, "real.json"), JSON.stringify({ mcpServers: { [LEGACY_GLOBAL_MCP.name]: { env: { [LEGACY_GLOBAL_MCP.managedEnv]: "1" } }, keep: {} } }));
     await symlink(join(root, "real.json"), join(root, ".claude.json"));

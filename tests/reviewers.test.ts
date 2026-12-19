@@ -1,8 +1,6 @@
-import { testStore, rm, tempDir } from "./support/store-temp-dir";
+import { testStore, rm, tempDir, fileTempDir } from "./support/store-temp-dir";
 import test, { type TestContext } from "node:test";
 import assert from "node:assert/strict";
-import { mkdtemp } from "node:fs/promises";
-import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Store } from "../server/store";
 import { PrActions } from "../server/pr-actions";
@@ -78,7 +76,7 @@ test("GitHub review writes use repository-scoped argv and distinguish rejected f
 });
 
 test("two PRs can request reviewers while the first request is still in flight; duplicate clicks share one request", async t => {
-  const directory = await mkdtemp(join(tmpdir(), "follow-reviewers-parallel-"));
+  const directory = fileTempDir("follow-reviewers-parallel-");
   const store = testStore(Store, directory);
   const rows = [1, 2].map(number => pr({ key: `example/app#${number}`, number, snapshot: snapshot({ reviewers: reviewers() }) }));
   await store.mutate(s => { s.workspaces = [workspace({ prs: rows })]; });

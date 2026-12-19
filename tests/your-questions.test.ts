@@ -1,17 +1,16 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { mkdtemp, readFile, writeFile } from "node:fs/promises";
-import { tmpdir } from "node:os";
+import { readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { ContextRequests, CONTEXT_FILE } from "../server/context-requests";
 import { CONTEXT_MAX, type ContextRequest } from "../shared/catch-up";
 import { agentQuestionPrompt, capturedAnswer, newQuestionId, migrateContext, questionCounts, questionHistory, questionOutcome, questionsByWorkspace, questionTask, unreadAnswer } from "../shared/your-questions";
-import { rm, trackPersistence } from "./support/store-temp-dir";
+import { rm, trackPersistence, fileTempDir } from "./support/store-temp-dir";
 
 const free = { workspaceId: "w1", agentId: "a1", cardKey: null, card: "", target: "agent" as const, ask: "Why does the retry use a fixed 30 s gap?", via: "field" as const };
 
 async function fixture(t: { after: (fn: () => Promise<void>) => void }) {
-  const directory = await mkdtemp(join(tmpdir(), "your-questions-"));
+  const directory = fileTempDir("your-questions-");
   let now = Date.parse("2026-11-26T10:00:00.000Z");
   const clock = () => now;
   const store = trackPersistence(directory, new ContextRequests(directory, clock));

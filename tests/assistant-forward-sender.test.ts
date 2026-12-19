@@ -1,7 +1,5 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { mkdtemp } from "node:fs/promises";
-import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { messageSender, developerWords } from "../shared/message-sender";
 import { tailSteps } from "../shared/home";
@@ -11,7 +9,7 @@ import { PaseoGateway, type Agent, type Daemon, type withDaemon } from "../serve
 import { Overseer, type OverseerPaseo } from "../server/overseer";
 import type { State } from "../shared/model";
 import { testQueue } from "./support/queue";
-import { rm, tempDir } from "./support/store-temp-dir";
+import { rm, tempDir, fileTempDir } from "./support/store-temp-dir";
 
 /**
  * Invariant `assistant-forwards-come-from-the-assistant` (Tom 2026-12-17: "when agents receive messages from the
@@ -95,7 +93,7 @@ test("send_to_agent queues the forward with the Assistant as its sender", async 
 });
 
 test("the queue sends a part's sender with it, and never folds a forward into another sender's envelope", async t => {
-  const root = await mkdtemp(join(tmpdir(), "follow-forward-queue-"));
+  const root = fileTempDir("follow-forward-queue-");
   const q = await testQueue(root);
   const seen: { text: string; from?: string }[] = [];
   const deliver = q.courier.deliverTo;
@@ -220,7 +218,7 @@ test("messages already sent with the long line keep working in every shape", asy
 });
 
 test("the arrival check looks for the words, which both lines carry", async () => {
-  const root = await mkdtemp(join(tmpdir(), "follow-forward-marker-"));
+  const root = fileTempDir("follow-forward-marker-");
   const markers: string[] = [];
   const q = await testQueue(root, { deliver: async () => { throw new Error("socket closed"); }, arrived: async (_a, _id, _since, marker) => { markers.push(marker); return false; } });
   t_after.push(async () => { q.queue.stop(); await q.queue.writer.flush().catch(() => undefined); await rm(root, { recursive: true, force: true }); });

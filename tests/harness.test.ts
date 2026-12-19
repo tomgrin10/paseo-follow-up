@@ -1,10 +1,9 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { spawn, type ChildProcess } from "node:child_process";
-import { chmod, mkdir, mkdtemp, writeFile } from "node:fs/promises";
-import { tmpdir } from "node:os";
+import { chmod, mkdir, writeFile } from "node:fs/promises";
 import { delimiter, join, resolve } from "node:path";
-import { rm } from "./support/store-temp-dir";
+import { rm, fileTempDir } from "./support/store-temp-dir";
 
 // scripts/harness.mjs: machine-wide slots shared with the harness-slot shell wrapper, and no orphaned daemons.
 const helper = resolve("scripts/harness.mjs");
@@ -20,7 +19,7 @@ async function fakePaseo(dir: string, name: string, version: string) {
 const until = async (check: () => boolean, label: string, ms = 10_000) => { for (const end = Date.now() + ms; !check();) { if (Date.now() > end) throw new Error(`timed out: ${label}`); await new Promise(r => setTimeout(r, 50)); } };
 
 async function fixture(t: { after: (fn: () => Promise<void>) => void }) {
-  const dir = await mkdtemp(join(tmpdir(), "follow-slots-"));
+  const dir = fileTempDir("follow-slots-");
   const children: ChildProcess[] = [];
   t.after(async () => { for (const c of children) if (c.exitCode === null) c.kill("SIGKILL"); await rm(dir, { recursive: true, force: true }); });
   const env = { ...process.env, PATH: [await fakePaseo(dir, "cli", "0.15.4"), process.env.PATH].join(delimiter), HARNESS_SLOT_DIR: join(dir, "slots"), HARNESS_SLOTS: "1", HARNESS_SLOT_HELD: "", HARNESS_PASEO_CGROUP: join(dir, "no-cgroup") };

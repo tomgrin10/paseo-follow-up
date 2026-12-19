@@ -5,14 +5,13 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
-import { mkdtemp, mkdir, writeFile } from "node:fs/promises";
+import { mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import { tmpdir } from "node:os";
 import { scopes } from "../server/scopes";
 import { AgentHooks } from "../server/agent-hooks";
 import type { Obligation, State, Workspace } from "../shared/model";
 import { clock, pr, snapshot, workspace } from "./fixtures";
-import { rm } from "./support/store-temp-dir";
+import { rm, fileTempDir } from "./support/store-temp-dir";
 
 const DAY = 86_400_000;
 const iso = (ms: number) => new Date(ms).toISOString();
@@ -20,7 +19,7 @@ const task = (patch: Partial<Obligation> = {}): Obligation => ({ id: "t1", title
 const merged = () => pr({ snapshot: snapshot({ state: "MERGED", mergedAt: iso(clock - DAY), mergeCommit: "m1" }) });
 
 async function fixture(t: test.TestContext, w: Workspace) {
-  const directory = await mkdtemp(join(tmpdir(), "follow-turn-end-"));
+  const directory = fileTempDir("follow-turn-end-");
   const hooks = new AgentHooks(directory, "/fixture/client.js", [join(directory, "claude/settings.json"), join(directory, "codex/hooks.json")]);
   await mkdir(join(directory, "claude"));
   await hooks.start();

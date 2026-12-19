@@ -4,13 +4,11 @@
 // (invariant 1). The hook and list run under the strict native stand-in, switched to web for the keys.
 import test from "node:test";
 import assert from "node:assert/strict";
-import { mkdtemp } from "node:fs/promises";
-import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { useRef, useState } from "react";
 import { activeSlash, arrowOnScreen, listPlacement, cleanCommands, filterCommands, listHeight, listKey, nextIndex, pickCommand, slashQuery, type AgentCommand } from "../shared/agent-commands";
 import { AgentCommands, CommandsStore, COMMANDS_FRESH_MS, COMMANDS_KEPT } from "../server/agent-commands";
-import { trackPersistence, rm } from "./support/store-temp-dir";
+import { trackPersistence, rm, fileTempDir } from "./support/store-temp-dir";
 import { until } from "./support/until";
 import { act, colors, create, createElement } from "./support/render";
 
@@ -67,7 +65,7 @@ test("keys: arrows move and wrap, Enter and Tab pick, Esc closes, modified keys 
 });
 
 async function service(t: { after(f: () => Promise<void> | void): void }, opts: { loaded: boolean; error?: string; throws?: boolean }) {
-  const dir = await mkdtemp(join(tmpdir(), "fu-commands-"));
+  const dir = fileTempDir("fu-commands-");
   const store = trackPersistence(dir, new CommandsStore(dir));
   t.after(() => rm(dir, { recursive: true, force: true }));
   let now = Date.parse("2026-11-29T10:00:00Z");

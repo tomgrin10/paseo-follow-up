@@ -4,8 +4,7 @@
 // mcpproxy and a fake model; fictional people only (Dana, Avi, acme).
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { mkdtemp, readFile, readdir } from "node:fs/promises";
-import { tmpdir } from "node:os";
+import { readFile, readdir } from "node:fs/promises";
 import { join } from "node:path";
 import { AiJobs } from "../server/ai-jobs";
 import { CompassStore } from "../server/compass";
@@ -15,7 +14,7 @@ import { SETTINGS_CATEGORIES } from "../shared/settings-nav";
 import { emptyCompass, type CompassSettings } from "../shared/compass";
 import { compassSetSchema, matchPlan, moveToCompass, planSettingsSchema, type PlanSettings } from "../shared/morning-brief";
 import { inputLabel, inputRole } from "../shared/brief-sources";
-import { rm, testStore } from "./support/store-temp-dir";
+import { rm, testStore, fileTempDir } from "./support/store-temp-dir";
 import { AVI, CHAT_TOOLS, DANA, DEV, fakeMcpproxy, fakeModel, testCompass, historyText, type Msg } from "./support/compass-fakes";
 
 const NOW = Date.parse("2026-11-24T09:00:00Z");
@@ -64,7 +63,7 @@ test("the move loses nothing: a name the chat search finds gets its id; one it c
 });
 
 test("plans come from Compass on arrival: a plan source's newest claude.ai artifact goes to the brief as it is read", async () => {
-  const dir = await mkdtemp(join(tmpdir(), "compass-move-"));
+  const dir = fileTempDir("compass-move-");
   try {
     const msgs: Msg[] = [
       { by: DANA, name: "Dana", at: "2026-11-22T10:00:00Z", text: "old plan https://claude.ai/artifact/aaaa-last-week" },

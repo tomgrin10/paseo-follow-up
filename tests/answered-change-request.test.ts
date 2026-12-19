@@ -1,9 +1,7 @@
-import { testStore, rm } from "./support/store-temp-dir";
+import { testStore, rm, fileTempDir } from "./support/store-temp-dir";
 import test from "node:test";
 import { queueEngine } from "./support/queue";
 import assert from "node:assert/strict";
-import { mkdtemp } from "node:fs/promises";
-import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Engine, type Runtime, type Gateway } from "../server/engine";
 import { Store } from "../server/store";
@@ -21,7 +19,7 @@ import { clock, workspace, pr, snapshot } from "./fixtures";
 // the next GitHub read, so the unchanged review went out again up to the no-progress cap.
 
 async function fixture(t: any, w: Workspace) {
-  const root = await mkdtemp(join(tmpdir(), "follow-answered-review-"));
+  const root = fileTempDir("follow-answered-review-");
   const store = testStore(Store, root); await store.mutate(s => { s.workspaces.push(w); });
   t.after(() => rm(root, { recursive: true, force: true }));
   let now = clock; const state: Runtime = { busy: false, reason: null, archived: false };

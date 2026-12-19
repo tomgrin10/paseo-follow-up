@@ -1,19 +1,18 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
-import { mkdtemp, readFile, writeFile, mkdir, symlink, lstat, readdir, readlink } from "node:fs/promises";
+import { readFile, writeFile, mkdir, symlink, lstat, readdir, readlink } from "node:fs/promises";
 import { join } from "node:path";
-import { tmpdir } from "node:os";
 import { AgentHooks, reconcileHooks } from "../server/agent-hooks";
 import { tools } from "../server/mcp.mjs";
 import * as agentText from "../shared/agent-text.mjs";
 import { workspace } from "./fixtures";
 import { usageRowSchema } from "../shared/usage-record";
-import { rm } from "./support/store-temp-dir";
+import { rm, fileTempDir } from "./support/store-temp-dir";
 import { stopSaid } from "./support/stop-said";
 
 async function fixture() {
-  const directory = await mkdtemp(join(tmpdir(), "follow-hook-"));
+  const directory = fileTempDir("follow-hook-");
   const settings = [join(directory, "claude/settings.json"), join(directory, "codex/hooks.json")];
   await mkdir(join(directory, "claude"));
   await writeFile(settings[0], JSON.stringify({ model: "keep", hooks: { Stop: [{ matcher: "", hooks: [{ type: "command", command: "existing hook" }] }] } }));
@@ -55,7 +54,7 @@ test("a hook script under the home dir is spelled from $HOME, so a settings file
   assert.ok(commandFor("/opt/paseo/plugin-data/follow-up/agent-hook.mjs", "/home/first").includes("'/opt/paseo/plugin-data/follow-up/agent-hook.mjs'"), "a data dir outside the home dir keeps its absolute path");
 
   // The shell expands it: the hook runs for whoever's $HOME holds the script, even with quotes and $ in the path.
-  const home = await mkdtemp(join(tmpdir(), "follow-home-"));
+  const home = fileTempDir("follow-home-");
   try {
     const directory = join(home, `odd "dir" $name \`x\` it's`);
     await mkdir(directory, { recursive: true });
@@ -184,7 +183,7 @@ test("1.3.0-beta.4: the hook reads the small scopes.json instead of state.json w
 // 2026-11-10: a harness run replaced the seat account's symlinked settings.json with a regular file (rename() onto a
 // symlink replaces the link). Settings and hooks writers must write through symlinks: the link survives, the target changes.
 test("hook install and uninstall write through a symlinked settings.json and hooks.json, keeping the links", async () => {
-  const directory = await mkdtemp(join(tmpdir(), "follow-hook-link-"));
+  const directory = fileTempDir("follow-hook-link-");
   try {
     const real = join(directory, "dotfiles"); await mkdir(real);
     await mkdir(join(directory, "claude")); await mkdir(join(directory, "codex"));
@@ -208,7 +207,7 @@ test("hook install and uninstall write through a symlinked settings.json and hoo
 // A dangling link means the user's dotfiles aren't there (unmounted, moved): refuse, never create a file at the target
 // or replace the link, and say which path.
 test("a dangling settings symlink is refused with a clear error and left untouched", async () => {
-  const directory = await mkdtemp(join(tmpdir(), "follow-hook-dangling-"));
+  const directory = fileTempDir("follow-hook-dangling-");
   try {
     await mkdir(join(directory, "claude"));
     const link = join(directory, "claude/settings.json"); await symlink(join(directory, "missing/settings.json"), link);
@@ -221,7 +220,7 @@ test("a dangling settings symlink is refused with a clear error and left untouch
 // Defense in depth: a Follow-up whose data dir is a temp dir is a harness or test; it never writes a settings file
 // outside the temp dir, whatever env it inherited.
 test("a Follow-up running from a temp data dir never writes settings outside the temp dir", async () => {
-  const directory = await mkdtemp(join(tmpdir(), "follow-hook-escape-"));
+  const directory = fileTempDir("follow-hook-escape-");
   try {
     const outside = "/nonexistent-follow-real-home/.claude/settings.json";
     const hooks = new AgentHooks(directory, "/fixture/client.js", [outside, join(directory, "claude/settings.json")]);

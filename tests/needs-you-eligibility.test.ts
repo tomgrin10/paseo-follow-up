@@ -4,11 +4,9 @@
 // id the workspace never stored stayed open for ever, so a screen whose bounded history no longer held the removed
 // question dealt its old options again, and the worker sent the pick. One rule (`eligibleNeeds`) now decides what a
 // workspace asks on Home, the sidebar and both Catch up decks, and the worker checks a pick against its own store.
-import { testStore, rm } from "./support/store-temp-dir";
+import { testStore, rm, fileTempDir } from "./support/store-temp-dir";
 import test from "node:test";
 import assert from "node:assert/strict";
-import { mkdtemp } from "node:fs/promises";
-import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { attachSent, quiesce } from "./support/queue";
 import { buildHome } from "../shared/home";
@@ -129,7 +127,7 @@ test("case 3: a brief resolves on the worker once no stored question it links is
 });
 
 test("case 3: a pick on a question the worker knows was answered or removed is refused, and nothing is sent", async () => {
-  const dir = await mkdtemp(join(tmpdir(), "follow-570-"));
+  const dir = fileTempDir("follow-570-");
   let inbox: Inbox | null = null;
   try {
     const agent: AgentInfo = { id: "main", workspaceId: "w-acme", parentAgentId: null, title: "Main", status: "idle", archivedAt: null, updatedAt: null, lastUserMessageAt: null, requiresAttention: false, attentionReason: null };

@@ -2,8 +2,6 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readdir, readFile } from "node:fs/promises";
 import { join } from "node:path";
-import { mkdtemp } from "node:fs/promises";
-import { tmpdir } from "node:os";
 import {
   applySourcesChange, briefSources, matchServers, parseEvents, parseMail, parseReadTools, parseUpstreams, rangeArgs, sourcesLine, toolFor, upstreamHealth, type SourceRead,
 } from "../shared/brief-sources";
@@ -12,7 +10,7 @@ import { BriefSources } from "../server/brief-sources";
 import { MorningBriefStore } from "../server/morning-brief";
 import { liveRankSources } from "../server/ranker";
 import { AiJobs } from "../server/ai-jobs";
-import { rm, testStore } from "./support/store-temp-dir";
+import { rm, testStore, fileTempDir } from "./support/store-temp-dir";
 import { FAKE_SELF_ID, FAKE_SERVERS, discoveryReply, fakeTools, fakeUpstreams, toolOf } from "./fixtures/mcpproxy-tools";
 
 const wrap = (text: string) => `banner\n${JSON.stringify({ content: [{ text }], isError: false })}`;
@@ -127,7 +125,7 @@ test("the ranker's chat, calendar and mail reads: the discovered servers, the se
 });
 
 test("BriefSources: the card answers at once and asks mcpproxy after; switches, Retry and the morning check", async () => {
-  const dir = await mkdtemp(join(tmpdir(), "brief-sources-"));
+  const dir = fileTempDir("brief-sources-");
   let release: () => void = () => {};
   const gate = new Promise<void>(r => { release = r; });
   const run = async (_c: string, args: string[]) => { await gate; const d = discoveryReply(args); if (d) return d; return wrap("{}"); };
@@ -231,7 +229,7 @@ test("a stale failure clears: a read that worked after the host's list answers f
 });
 
 test("a stale failure clears: Home's line drops 'no longer list it' once a later ranker read works, and a later passing check clears it too", async () => {
-  const dir = await mkdtemp(join(tmpdir(), "brief-sources-stale-"));
+  const dir = fileTempDir("brief-sources-stale-");
   let listed = fakeUpstreams().filter(u => u.name !== FAKE_SERVERS.chat);
   const run = async (_c: string, args: string[]) => discoveryReply(args, { upstreams: listed }) ?? wrap("{}");
   let now = Date.parse("2026-11-24T05:00:00Z");

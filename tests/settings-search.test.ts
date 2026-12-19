@@ -1,9 +1,8 @@
 import test from "node:test";
-import { rmSync } from "./support/store-temp-dir";
-import { tmpdir } from "node:os";
+import { rmSync, fileTempDir } from "./support/store-temp-dir";
 import { join } from "node:path";
 import assert from "node:assert/strict";
-import { readFileSync, readdirSync, cpSync, mkdtempSync, writeFileSync } from "node:fs";
+import { readFileSync, readdirSync, cpSync, writeFileSync } from "node:fs";
 import { TABLES, buildSettingsIndex, renderSettingsIndex, OUT } from "../scripts/settings-index.mjs";
 import { SETTINGS_INDEX, SETTINGS_INDEX_CATEGORIES } from "../shared/settings-index.mjs";
 import { SYNONYMS, closestCategory, groupSettingHits, searchSettings, settingPath, settingsForAgent } from "../shared/settings-search.mjs";
@@ -195,7 +194,7 @@ test("find_action lists the settings a query names, from the same index", () => 
 
 
 test("translated templates resolve exactly the same static values as literal templates", () => {
-  const root = mkdtempSync(join(tmpdir(), "settings-text-"));
+  const root = fileTempDir("settings-text-");
   try {
     for (const dir of ["client", "shared"]) cpSync(new URL(`../${dir}`, import.meta.url), join(root, dir), { recursive: true });
     writeFileSync(join(root, "shared/text/fixture.ts"), 'export default texts({fixture: {label: ["Resolver {{name}}", "Test row"]}});');

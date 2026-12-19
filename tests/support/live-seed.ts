@@ -1,16 +1,15 @@
 // The live-sized seed's big workspace (scripts/scale-seed.ts --live-sized: 153 PRs, 39 tasks, 300 questions, 400
 // batches), built once per test process. Synthetic data only (example/app).
 import { execFileSync } from "node:child_process";
-import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { Workspace } from "../../shared/model";
-import { rmSync } from "./store-temp-dir";
+import { rmSync, fileTempDir } from "./store-temp-dir";
 
 let cached: Workspace | null = null;
 export function liveSizedWorkspace(): Workspace {
   if (cached) return structuredClone(cached);
-  const dir = mkdtempSync(join(tmpdir(), "live-seed-"));
+  const dir = fileTempDir("live-seed-");
   try {
     writeFileSync(join(dir, "created.json"), JSON.stringify([{ workspaceId: "ws-big", agentId: "agent-big" }, { workspaceId: "ws-2", agentId: "agent-2" }]));
     execFileSync(process.execPath, ["--import", "tsx", "scripts/scale-seed.ts", join(dir, "state.json"), join(dir, "created.json"), "3", "0", join(dir, "inbox.json"), "--live-sized"], { stdio: "ignore" });

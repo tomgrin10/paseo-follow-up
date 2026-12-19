@@ -1,8 +1,7 @@
-import { testStore, rm } from "./support/store-temp-dir";
+import { testStore, rm, fileTempDir } from "./support/store-temp-dir";
 import test from "node:test";
 import assert from "node:assert/strict";
-import { chmod, mkdir, mkdtemp, open, readFile, writeFile } from "node:fs/promises";
-import { tmpdir } from "node:os";
+import { chmod, mkdir, open, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { createRequire } from "node:module";
 import { fsProbe, gitCommonDir, PrWorkflowStore, type Probe } from "../server/pr-workflow";
@@ -35,7 +34,7 @@ const ghSnapshot = (patch: Partial<Snapshot> = {}) => snapshot({ prWorkflow: "gi
 
 const probe = (o: { gt: boolean; auth: boolean; init: boolean }): Probe => ({ gtInstalled: async () => o.gt, signedIn: async () => o.auth, initialised: async () => o.init });
 async function storeWith(p: Probe, paths: Record<string, string> = { "example/app": "/src/app" }) {
-  const dir = await mkdtemp(join(tmpdir(), "follow-workflow-"));
+  const dir = fileTempDir("follow-workflow-");
   const store = testStore(PrWorkflowStore, dir, p);
   store.paths = async () => new Map(Object.entries(paths).map(([k, v]) => [k, [v]]));
   return { store, dir, close: () => rm(dir, { recursive: true, force: true }) };
@@ -43,7 +42,7 @@ async function storeWith(p: Probe, paths: Record<string, string> = { "example/ap
 
 for (const location of [".config/graphite/user_config", ".config/graphite/auth", ".graphite_user_config"]) {
   test(`Graphite sign-in: ${location} alone is recognised`, async () => {
-    const root = await mkdtemp(join(tmpdir(), "follow-signin-"));
+    const root = fileTempDir("follow-signin-");
     try {
       await mkdir(join(root, ".config", "graphite"), { recursive: true });
       await writeFile(join(root, location), JSON.stringify({ authToken: "synthetic" }));
@@ -53,14 +52,14 @@ for (const location of [".config/graphite/user_config", ".config/graphite/auth",
 }
 
 test("Graphite sign-in: no saved token is absent", async () => {
-  const root = await mkdtemp(join(tmpdir(), "follow-signin-"));
+  const root = fileTempDir("follow-signin-");
   try { assert.equal(await fsProbe({ HOME: root }).signedIn(), false); }
   finally { await rm(root, { recursive: true, force: true }); }
 });
 
 for (const [index, invalid] of ["{", "null", "{}", '{"authToken":""}', '{"authToken":42}'].entries()) {
   test(`Graphite sign-in: invalid config case ${index} is absent and allows fallback`, async () => {
-    const root = await mkdtemp(join(tmpdir(), "follow-signin-"));
+    const root = fileTempDir("follow-signin-");
     try {
       await mkdir(join(root, ".config", "graphite"), { recursive: true });
       for (const location of [".config/graphite/user_config", ".config/graphite/auth", ".graphite_user_config"]) {
@@ -75,7 +74,7 @@ for (const [index, invalid] of ["{", "null", "{}", '{"authToken":""}', '{"authTo
 }
 
 test("Graphite sign-in: XDG_CONFIG_HOME replaces the default config directory", async () => {
-  const root = await mkdtemp(join(tmpdir(), "follow-signin-"));
+  const root = fileTempDir("follow-signin-");
   try {
     await mkdir(join(root, ".config", "graphite"), { recursive: true });
     await writeFile(join(root, ".config", "graphite", "user_config"), JSON.stringify({ authToken: "synthetic" }));
@@ -127,7 +126,7 @@ test("detection runs gt never and caches: one probe per repository until Check a
 });
 
 test("Tom's setup (fakes): gt on PATH, Graphite sign-in, a gt-initialised repo opened from a worktree resolves to Graphite", async () => {
-  const root = await mkdtemp(join(tmpdir(), "follow-tom-"));
+  const root = fileTempDir("follow-tom-");
   try {
     const bin = join(root, "bin"); await mkdir(bin);
     await writeFile(join(bin, "gt"), "#!/bin/sh\nexit 99\n"); await chmod(join(bin, "gt"), 0o755);
@@ -282,7 +281,7 @@ test("stacks come from base-branch chains, never overriding a registered parent"
 });
 
 async function githubFixture(o: { refuseFirstChildMerge?: boolean; land?: { base: string; baseIsPr?: boolean }; topRepo?: string } = {}) {
-  const root = await mkdtemp(join(tmpdir(), "follow-gh-actions-")); const store = testStore(Store, root);
+  const root = fileTempDir("follow-gh-actions-"); const store = testStore(Store, root);
   const bottom = pr({ snapshot: ghSnapshot({ headBranch: "feat-a", head: "a1", ...(o.land ? { base: o.land.base, ...(o.land.baseIsPr !== undefined ? { baseIsPr: o.land.baseIsPr } : {}) } : {}) }) });
   const topRepo = o.topRepo ?? "example/app";
   const top = pr({ key: `${topRepo}#2`, repo: topRepo, number: 2, parent: bottom.key, snapshot: ghSnapshot({ headBranch: "feat-b", base: "feat-a", head: "b1" }) });

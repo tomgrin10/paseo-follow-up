@@ -1,9 +1,8 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { mkdir, mkdtemp, readFile, writeFile } from "node:fs/promises";
-import { tmpdir } from "node:os";
+import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import { rm } from "./support/store-temp-dir";
+import { rm, fileTempDir } from "./support/store-temp-dir";
 
 /**
  * recovery-is-quiet-keeps-its-tools-and-unloads (Paseo 0.16 plan #8, 2026-11-13). The recovery agent opened a tab,
@@ -15,7 +14,7 @@ import { rm } from "./support/store-temp-dir";
  *  - unloads, meaning host-collectable: no plugin API closes an agent by id, so a settled batch must leave nothing that
  *    vetoes Paseo's idle-runtime cleanup (no running turn, pending permission or live background work).
  */
-const home = await mkdtemp(join(tmpdir(), "follow-recovery-bg-"));
+const home = fileTempDir("follow-recovery-bg-");
 process.env.PASEO_HOME = home; // prepareRecovery writes its context file under PASEO_HOME: never ~/.paseo.
 const { PaseoGateway, recoveryCollectable, withBackground } = await import("../server/daemon");
 const { mayEnroll, recordedRecoveryAgent } = await import("../server/tasks");

@@ -7,13 +7,11 @@
 // Fake mcpproxy and model; fictional people only.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { mkdtemp } from "node:fs/promises";
-import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { AiJobs } from "../server/ai-jobs";
 import { CompassStore } from "../server/compass";
 import { MorningBriefStore } from "../server/morning-brief";
-import { rm, testStore } from "./support/store-temp-dir";
+import { rm, testStore, fileTempDir } from "./support/store-temp-dir";
 import { CHAT_TOOLS, DANA, fakeMcpproxy, fakeModel, testCompass, historyText } from "./support/compass-fakes";
 import { compassSettingsSchema, type CompassChange, type CompassNote } from "../shared/compass";
 import { compassSince, heardWords, nobodyNeeds, nobodyRow, suggestions, whyText, workdaysUntil } from "../shared/nobody";
@@ -151,7 +149,7 @@ test("the one Since block: Compass first (heard, Needs you, suggestions), then t
 const DANA_SOURCE: CompassChange = { source: { label: "Dana · product", who: { kind: "person", person: { id: DANA, name: "Dana" } }, places: [{ kind: "conversation", sub: "dm", id: DANA, name: "Dana" }], roles: ["priorities"] } };
 
 async function setup(open: { value: boolean }) {
-  const dir = await mkdtemp(join(tmpdir(), "compass-suggest-"));
+  const dir = fileTempDir("compass-suggest-");
   let reads = 0;
   const mcp = fakeMcpproxy({ tools: CHAT_TOOLS(true), answer: () => { reads++; return historyText([{ by: DANA, name: "Dana", at: "2026-11-24T07:30:00Z", text: "ACME-18 has to be ready for the renewal call Thursday" }]); } });
   const model = fakeModel(() => ({ notes: [{ item: "m1", what: "renewal call", keys: ["ACME-18"], kind: "issue", strength: "high", untilWords: "Thursday", until: null, quote: "ACME-18 has to be ready for the renewal call" }], retracts: [], nothing: false }));

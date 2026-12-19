@@ -7,10 +7,9 @@
 //    still shows the update controls, disabled, with one line on why and the command that fixes it.
 import test from "node:test";
 import assert from "node:assert/strict";
-import { mkdir, mkdtemp, readFile, writeFile } from "node:fs/promises";
+import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { existsSync } from "node:fs";
-import { rm } from "./support/store-temp-dir";
-import { tmpdir } from "node:os";
+import { rm, fileTempDir } from "./support/store-temp-dir";
 import { join } from "node:path";
 import { Updater, type InstallJob } from "../server/updater";
 import { EMPTY_SNAPSHOT, type RegistrySnapshot } from "../server/update-registry";
@@ -23,7 +22,7 @@ const INTEGRITY = "sha512-kM/c8bZm2HxcQQMwaiSMYCyjq+HTquHiLEbam/EyTedfZ9H+os1VcS
 const REGISTRY = { url: "https://plugins.example.test", id: "acme/follow-up" };
 
 async function rig(kind: InstallKind, o: { id?: string; file?: UpdatesFile } = {}) {
-  const directory = await mkdtemp(join(tmpdir(), "registry-updates-"));
+  const directory = fileTempDir("registry-updates-");
   let file: UpdatesFile = o.file ?? {};
   const now = 1_000_000_000_000;
   const asked: string[] = [];
@@ -159,7 +158,7 @@ function switchDaemon(o: { failNpm?: "install" | "load"; failRegistry?: boolean;
 }
 
 async function switchJob(o: Parameters<typeof switchDaemon>[0] extends infer _ ? { failNpm?: "install" | "load"; failRegistry?: boolean; integrity?: string } : never) {
-  const directory = await mkdtemp(join(tmpdir(), "switch-"));
+  const directory = fileTempDir("switch-");
   const settingsRoot = join(directory, "plugin-settings");
   await mkdir(join(settingsRoot, "follow-up"), { recursive: true });
   await writeFile(join(settingsRoot, "follow-up", "display.json"), JSON.stringify({ home_sort: "recent" }));

@@ -1,13 +1,12 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
-import { mkdtemp, mkdir, readFile, writeFile } from "node:fs/promises";
+import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import { tmpdir } from "node:os";
 import { AgentHooks, reconcileHooks } from "../server/agent-hooks";
 import { HOOK_MARKER, LEGACY_DATA_DIR, LEGACY_HOOK_MARKER } from "../shared/legacy";
 import { workspace } from "./fixtures";
-import { rm } from "./support/store-temp-dir";
+import { rm, fileTempDir } from "./support/store-temp-dir";
 
 /**
  * a-user-level-file-is-shared-by-every-daemon (AGENTS.md). Two Paseo daemons under one OS user (two PASEO_HOMEs) each
@@ -53,7 +52,7 @@ test("a worker's start still drops 1.x's entries and its own entry spelled the o
 });
 
 test("two AgentHooks over one settings file: start, start, stop leaves the other host's hook (B3)", async () => {
-  const root = await mkdtemp(join(tmpdir(), "follow-two-daemons-"));
+  const root = fileTempDir("follow-two-daemons-");
   try {
     const settings = [join(root, "claude/settings.json"), join(root, "codex/hooks.json")];
     const dirA = join(root, "home-a/plugin-data/follow-up"); const dirB = join(root, "home-b/plugin-data/follow-up");
@@ -72,7 +71,7 @@ test("two AgentHooks over one settings file: start, start, stop leaves the other
 });
 
 test("a hook acts only for its own daemon's agents: another daemon's agent gets nothing from it (B3)", async () => {
-  const root = await mkdtemp(join(tmpdir(), "follow-hook-owner-"));
+  const root = fileTempDir("follow-hook-owner-");
   try {
     const directory = join(root, "home-a/plugin-data/follow-up"); await mkdir(directory, { recursive: true });
     const hooks = new AgentHooks(directory, "/fixture/a.js", [join(root, "claude/settings.json"), join(root, "codex/hooks.json")]);

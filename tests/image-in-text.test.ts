@@ -5,13 +5,12 @@
 // phone's rules, and the one read that draws an attachment's thumbnail: follow.attachment-image refuses every other path.
 import test from "node:test";
 import assert from "node:assert/strict";
-import { mkdtemp, mkdir, symlink, writeFile } from "node:fs/promises";
-import { tmpdir } from "node:os";
+import { mkdir, symlink, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { hasImage, imagesAsWords, markdownPlain, parseInline, parseMarkdown } from "../shared/markdown";
 import { attachmentImagePath, NOT_AN_ATTACHMENT } from "../shared/images";
 import { readAttachmentImage } from "../server/image-store";
-import { rm } from "./support/store-temp-dir";
+import { rm, fileTempDir } from "./support/store-temp-dir";
 import { act, create, createElement } from "./support/render";
 
 const HASH = "a".repeat(64);
@@ -58,7 +57,7 @@ const PNG = Buffer.from("89504e470d0a1a0a0000000d4948445200000001000000010806000
 
 // Each case gets its own temp root (`readAttachmentImage`'s `tempRoot`, the OS temp dir in production).
 async function inTemp(run: (temp: string, folder: string) => Promise<void>) {
-  const temp = await mkdtemp(join(tmpdir(), "fu-temp-"));
+  const temp = fileTempDir("fu-temp-");
   try { const folder = join(temp, "paseo-attachments-t3st01"); await mkdir(folder); await run(temp, folder); }
   finally { await rm(temp, { recursive: true, force: true }); }
 }
@@ -87,7 +86,7 @@ test("refused: traversal", async () => {
 
 test("refused: a symlink that resolves outside an attachment folder (the file or the folder)", async () => {
   await inTemp(async (temp, folder) => {
-    const outside = await mkdtemp(join(tmpdir(), "fu-out-"));
+    const outside = fileTempDir("fu-out-");
     try {
       const secret = join(outside, `${HASH}.png`); await writeFile(secret, PNG);
       await symlink(secret, join(folder, `${"d".repeat(64)}.png`));
@@ -105,7 +104,7 @@ test("refused: the wrong folder (outside the temp dir, nested deeper, another su
       const f = join(dir, `${HASH}.png`); await writeFile(f, PNG);
       await assert.rejects(readAttachmentImage(f, temp), { message: NOT_AN_ATTACHMENT }, dir);
     }
-    const other = await mkdtemp(join(tmpdir(), "fu-elsewhere-"));
+    const other = fileTempDir("fu-elsewhere-");
     try {
       await mkdir(join(other, "paseo-attachments-x2"));
       const f = join(other, "paseo-attachments-x2", `${HASH}.png`); await writeFile(f, PNG);

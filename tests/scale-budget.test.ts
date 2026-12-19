@@ -4,6 +4,7 @@ import { readFile } from "node:fs/promises";
 import { ACK_READ_MS, idleVerdict, median, PR_READ_MS, SEND_ROUNDS, SEND_SETTLE_MS, settleBoundMs, settleState } from "../scripts/scale-budget.mjs";
 import { NO_PROGRESS_CAP, SETTLE_MS } from "../shared/send-decision";
 import { POLL_IDLE_MS } from "../shared/poll";
+import { fileTempDir } from "./support/store-temp-dir";
 
 /**
  * scale-budgets-judge-the-typical-cost (2026-11-13): #152 failed CI on "Worker idle RSS peaked at 279 MB, over 240 MB"
@@ -753,11 +754,11 @@ test("scale budget: the gates' budgets are repo constants, never read from CI at
  * job (every push to main, no continue-on-error) goes red on main's commit. Run on recorded readings (--from).
  */
 test("scale drift: a peak step on main fails the scale-drift job (exit 1, ::error::); a steady main passes", async () => {
-  const { writeFile, mkdtemp, readFile } = await import("node:fs/promises");
-  const { tmpdir } = await import("node:os"); const { join } = await import("node:path");
+  const { writeFile, readFile } = await import("node:fs/promises");
+  const { join } = await import("node:path");
   const { spawnSync } = await import("node:child_process");
   const { CI_IDLE_P50_MB, CI_PEAK_P50_MB } = await import("../scripts/scale-budget.mjs");
-  const dir = await mkdtemp(join(tmpdir(), "drift-"));
+  const dir = fileTempDir("drift-");
   const run = async (peak: (i: number) => number) => {
     const f = join(dir, `r${Math.random()}.jsonl`);
     await writeFile(f, Array.from({ length: 20 }, (_, i) => JSON.stringify({ youngCapMb: 8, at: `2026-12-07T${String(i).padStart(2, "0")}:00:00Z`, sha: `c0ffee${String(i).padStart(2, "0")}`, idleMb: CI_IDLE_P50_MB, peakMb: peak(i) })).join("\n") + "\n");
@@ -779,14 +780,14 @@ test("scale drift: a peak step on main fails the scale-drift job (exit 1, ::erro
  * line per known image plus the pooled one, and a note for an image too new for its own entry. Run on recorded readings.
  */
 test("scale drift: the job log names each reading's runner image, and a red idle verdict names the image that moved", async () => {
-  const { writeFile, mkdtemp } = await import("node:fs/promises");
-  const { tmpdir } = await import("node:os"); const { join } = await import("node:path");
+  const { writeFile } = await import("node:fs/promises");
+  const { join } = await import("node:path");
   const { spawnSync } = await import("node:child_process");
   const b = await import("../scripts/scale-budget.mjs");
   // An image without its own entry (CI_IDLE_IMAGES) is judged in the pooled window only, and the log says so; a known
   // image also gets its own verdict line.
   const level = b.CI_IDLE_P50_MB; const known = "v24.22.3 7.0.0-1020-azure";
-  const dir = await mkdtemp(join(tmpdir(), "drift-image-"));
+  const dir = fileTempDir("drift-image-");
   const run = async (reading: (i: number) => { idleMb: number; image: string }) => {
     const f = join(dir, `r${Math.random()}.jsonl`);
     await writeFile(f, Array.from({ length: 40 }, (_, i) => JSON.stringify({ youngCapMb: 8, at: `2026-12-07T${String(Math.floor(i / 2)).padStart(2, "0")}:${i % 2 ? "30" : "00"}:00Z`, sha: `c0ffee${String(i).padStart(2, "0")}`, peakMb: b.CI_PEAK_P50_MB, ...reading(i) })).join("\n") + "\n");
@@ -878,11 +879,11 @@ test("idle phase: scale-diag readings carry inPhase, from scale-check's verdict 
 });
 
 test("idle phase: scale-readings leaves out-of-phase readings out of the idle numbers, never the peak's", async () => {
-  const { writeFile, mkdtemp } = await import("node:fs/promises");
-  const { tmpdir } = await import("node:os"); const { join } = await import("node:path");
+  const { writeFile } = await import("node:fs/promises");
+  const { join } = await import("node:path");
   const { spawnSync } = await import("node:child_process");
   const { CI_IDLE_P50_MB, CI_PEAK_P50_MB } = await import("../scripts/scale-budget.mjs");
-  const f = join(await mkdtemp(join(tmpdir(), "phase-")), "r.jsonl");
+  const f = join(fileTempDir("phase-"), "r.jsonl");
   await writeFile(f, Array.from({ length: 20 }, (_, i) => JSON.stringify({ youngCapMb: 8, at: `2026-12-15T${String(i).padStart(2, "0")}:00:00Z`, sha: `beef${String(i).padStart(2, "0")}`, idleMb: i % 4 === 0 ? CI_IDLE_P50_MB - 30 : CI_IDLE_P50_MB, peakMb: CI_PEAK_P50_MB, ...(i % 4 === 0 ? { inPhase: false } : {}) })).join("\n") + "\n");
   const out = spawnSync(process.execPath, ["scripts/scale-readings.mjs", "--drift", "--from", f], { encoding: "utf8", timeout: 20_000, env: { ...process.env, GH_TOKEN: "" } });
   assert.equal(out.status, 0, out.stderr + out.stdout);

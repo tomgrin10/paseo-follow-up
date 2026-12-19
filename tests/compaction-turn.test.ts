@@ -1,8 +1,6 @@
-import { testStore, rm } from "./support/store-temp-dir";
+import { testStore, rm, fileTempDir } from "./support/store-temp-dir";
 import test from "node:test";
 import assert from "node:assert/strict";
-import { mkdtemp } from "node:fs/promises";
-import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { quiesce } from "./support/queue";
 import type { Brief, NeedsYouCall, NeedsYouRecord } from "../shared/brief";
@@ -32,7 +30,7 @@ const agent = (patch: Partial<AgentInfo> & { id: string }): AgentInfo => ({ work
 const main = { id: "main", workspaceId: "w1", parentAgentId: null };
 
 async function service(o: { session?: boolean } = {}) {
-  const dir = await mkdtemp(join(tmpdir(), "compaction-turn-"));
+  const dir = fileTempDir("compaction-turn-");
   const appended: Brief[] = [];
   let tail: unknown[] = [];
   let call: NeedsYouRecord | null = null;

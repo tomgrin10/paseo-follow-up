@@ -6,8 +6,6 @@
 // QuestionBody under the native stand-in.
 import test from "node:test";
 import assert from "node:assert/strict";
-import { mkdtemp } from "node:fs/promises";
-import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { QueryClientProvider } from "@tanstack/react-query";
 import { testQueryClient } from "./support/query-client";
@@ -21,7 +19,7 @@ import { agentActor, DEVELOPER } from "../shared/actor";
 import { catchUpKey } from "../shared/catch-up";
 import { clock, workspace, pr } from "./fixtures";
 import { testQueue } from "./support/queue";
-import { testStore, rm } from "./support/store-temp-dir";
+import { testStore, rm, fileTempDir } from "./support/store-temp-dir";
 import { act, create, createElement, theme } from "./support/render";
 
 const options = [{ letter: "A", label: "Retry for a day" }, { letter: "B", label: "Retry once" }];
@@ -60,7 +58,7 @@ test("an agent dismisses another agent's question for the developer, never its o
 
 type Deliver = (recipients: string[], text: string) => Promise<string>;
 async function fixture(t: { after(f: () => Promise<void>): void }, deliver: Deliver) {
-  const root = await mkdtemp(join(tmpdir(), "follow-dismiss-"));
+  const root = fileTempDir("follow-dismiss-");
   const store = testStore(Store, root);
   await store.mutate(s => { s.workspaces.push(asked(workspace({ prs: [pr()] }))); });
   const runtime: Runtime = { busy: false, reason: null, archived: false };

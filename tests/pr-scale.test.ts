@@ -1,11 +1,10 @@
 // Invariant pr-scale-lists-batch-not-throw: a workspace far bigger than any real one (4x the busiest seen: one stack of
 // 65 PRs) runs through status, the panel, Home, PR actions, pr-workspaces and agent tool inputs without a schema
 // error, and a schema error that does happen reaches people as a plain sentence. Synthetic data only (example/app).
-import { testStore, rm } from "./support/store-temp-dir";
+import { testStore, rm, fileTempDir } from "./support/store-temp-dir";
 import test from "node:test";
 import assert from "node:assert/strict";
-import { mkdtemp, readFile, readdir } from "node:fs/promises";
-import { tmpdir } from "node:os";
+import { readFile, readdir } from "node:fs/promises";
 import { join } from "node:path";
 import ts from "typescript-5";
 import { z } from "zod";
@@ -65,7 +64,7 @@ function extension(browser: BrowserBridge) {
 }
 
 async function fixture(w: Workspace) {
-  const root = await mkdtemp(join(tmpdir(), "follow-scale-")); const store = testStore(Store, root);
+  const root = fileTempDir("follow-scale-"); const store = testStore(Store, root);
   await store.mutate(s => s.workspaces.push(w));
   const calls: string[] = [];
   const github = {

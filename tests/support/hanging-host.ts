@@ -1,12 +1,12 @@
 import { readFileSync } from "node:fs";
-import { chmod, mkdir, mkdtemp, writeFile } from "node:fs/promises";
+import { chmod, mkdir, writeFile } from "node:fs/promises";
 import { createRequire } from "node:module";
 import { createServer, type Server, type Socket } from "node:net";
-import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { performance } from "node:perf_hooks";
 // @ts-expect-error: plain ESM helper without types.
 import { harnessEnv } from "../../scripts/harness-env.mjs";
+import { fileTempDir } from "./store-temp-dir";
 
 /**
  * A host where everything slow hangs, for the RPC acknowledgement invariant (tests/rpc-ack.test.ts):
@@ -42,7 +42,7 @@ export function hanging(): unknown {
 export type HangingHost = { root: string; directory: string; giveUps(): number; close(): Promise<void> };
 
 export async function hangingHost(): Promise<HangingHost> {
-  const root = await mkdtemp(join(tmpdir(), "fu-rpc-ack-"));
+  const root = fileTempDir("fu-rpc-ack-");
   const sockets = new Set<Socket>();
   let closed = 0;
   const blackhole: Server = createServer(socket => {

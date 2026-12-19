@@ -1,7 +1,5 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { mkdtemp } from "node:fs/promises";
-import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { undeliveredEntry } from "../server/message-queue";
 import { ConversationGone, DeliveryDeferred } from "../server/delivery";
@@ -10,7 +8,7 @@ import { needsYou } from "../shared/attention";
 import { workspaceHeadline } from "../shared/headline";
 import { clock, workspace } from "./fixtures";
 import { testQueue } from "./support/queue";
-import { rm } from "./support/store-temp-dir";
+import { rm, fileTempDir } from "./support/store-temp-dir";
 
 /**
  * A forward or report handed to an agent has no card of its own, so one that doesn't go out (Failed, or Queued past
@@ -18,7 +16,7 @@ import { rm } from "./support/store-temp-dir";
  * and Cancel run the same queue path as follow_queue_action (agent parity).
  */
 async function forward(t: { after(fn: () => unknown): void }, o: Parameters<typeof testQueue>[1] = {}) {
-  const root = await mkdtemp(join(tmpdir(), "follow-queue-tools-"));
+  const root = fileTempDir("follow-queue-tools-");
   const q = await testQueue(root, o);
   q.queue.register("message", { resolve: async item => ({ target: { workspaceId: null, recipients: [item.ref.agentId!] } }), project: async () => {} });
   t.after(async () => { q.queue.stop(); await q.queue.writer.flush().catch(() => undefined); await rm(root, { recursive: true, force: true }); });

@@ -1,8 +1,6 @@
-import { testStore, rm } from "./support/store-temp-dir";
+import { testStore, rm, fileTempDir } from "./support/store-temp-dir";
 import test from "node:test";
 import assert from "node:assert/strict";
-import { mkdtemp } from "node:fs/promises";
-import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { NOW_SOURCES, lowerLead, nowOf, workOf, workspaceNow, type AgentFacts } from "../shared/now";
 import { compact } from "../server/mcp.mjs";
@@ -88,7 +86,7 @@ test("the answer RPC, answer_question and dismiss take \"Progress Q1\"", () => {
 });
 
 async function setup(t: { after(fn: () => unknown): void }, current: () => OutsideRun | null | undefined) {
-  const root = await mkdtemp(join(tmpdir(), "follow-outside-"));
+  const root = fileTempDir("follow-outside-");
   const store = testStore(Store, root);
   await store.mutate(s => { s.workspaces.push(workspace({ prs: [] })); });
   const runtime: Runtime = { busy: false, reason: null, archived: false };

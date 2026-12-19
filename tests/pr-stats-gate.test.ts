@@ -1,7 +1,5 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { mkdtemp } from "node:fs/promises";
-import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Github } from "../server/github";
 import { StatsGate, SLICE_WINDOW_MS } from "../server/pr-stats-gate";
@@ -9,7 +7,7 @@ import { StatsStore } from "../server/pr-stats-store";
 import { StatsSync } from "../server/pr-stats-sync";
 import type { GithubApi } from "../server/github-api";
 import { FakeStatsGithub } from "./support/fake-stats-github";
-import { rm, trackPersistence } from "./support/store-temp-dir";
+import { rm, trackPersistence, fileTempDir } from "./support/store-temp-dir";
 import { clock } from "./fixtures";
 import { checkedApi } from "./support/checked-graphql";
 
@@ -20,7 +18,7 @@ import { checkedApi } from "./support/checked-graphql";
  */
 async function world(o: { remaining?: number; allows?: boolean; slice?: number } = {}) {
   let now = clock;
-  const directory = await mkdtemp(join(tmpdir(), "fu-stats-gate-"));
+  const directory = fileTempDir("fu-stats-gate-");
   const fake = new FakeStatsGithub(() => now);
   // The PR poller's own client: its budget is the one stats read and feed.
   const github = new Github(undefined, undefined, undefined, checkedApi({ graphql: async () => ({}), rest: async () => [] }) satisfies GithubApi, () => now);

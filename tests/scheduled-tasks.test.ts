@@ -1,8 +1,6 @@
-import { testStore, rm } from "./support/store-temp-dir";
+import { testStore, rm, fileTempDir } from "./support/store-temp-dir";
 import test from "node:test";
 import assert from "node:assert/strict";
-import { mkdtemp } from "node:fs/promises";
-import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { queueEngine } from "./support/queue";
 import { Engine, type Gateway, type Runtime } from "../server/engine";
@@ -27,7 +25,7 @@ const iso = (ms: number) => new Date(ms).toISOString();
 const timed = (at: number, patch: Partial<Obligation> = {}): Obligation => ({ id: "registry", title: "Recheck the registry publish", status: "waiting", afterPrs: [], evidence: "Published 1.4.0; the CDN lags.", enable_follow_up: true, revision: 0, trigger: { event: "at", delayDays: 0, at: iso(at) }, ...patch });
 
 async function fixture(t: { after: (f: () => Promise<void>) => void }, w: Workspace, o: { agent?: (id: string) => ScheduledAgent; now?: number } = {}) {
-  const root = await mkdtemp(join(tmpdir(), "follow-scheduled-"));
+  const root = fileTempDir("follow-scheduled-");
   const store = testStore(Store, root); await store.mutate(s => { s.workspaces.push(w); });
   t.after(() => rm(root, { recursive: true, force: true }));
   let now = o.now ?? clock; let agent = o.agent ?? (() => ({ status: "idle", archived: false, workspaceId: w.id }));

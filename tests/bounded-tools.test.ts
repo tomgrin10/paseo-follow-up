@@ -16,6 +16,7 @@ import { finishedPr, finishedTask, finishedQuestion, finishedBatch, finishedPrAc
 import { bigHistory, closedHistory } from "./support/big-history";
 import { clock, pr, snapshot } from "./fixtures";
 import { questionSchema } from "../shared/questions";
+import { fileTempDir } from "./support/store-temp-dir";
 
 const iso = (m: number) => new Date(clock + m * 60_000).toISOString();
 const size = (value: unknown) => JSON.stringify(value).length;
@@ -137,10 +138,9 @@ test("context_requests and release_notes: open or new in full, settled or older 
 // brief now, and the reply with what the handler adds beside it is fitted to the budget.
 test("workspace_status at the scale seed's size fits the budget with what the handler adds, and a 100-row page does too", async () => {
   const { execFileSync } = await import("node:child_process");
-  const { mkdtemp, writeFile, readFile, rm } = await import("node:fs/promises");
-  const { tmpdir } = await import("node:os");
+  const { writeFile, readFile, rm } = await import("node:fs/promises");
   const { join } = await import("node:path");
-  const dir = await mkdtemp(join(tmpdir(), "scale-seed-"));
+  const dir = fileTempDir("scale-seed-");
   try {
     await writeFile(join(dir, "created.json"), JSON.stringify([{ workspaceId: "ws-big", agentId: "agent-big" }, { workspaceId: "ws-2", agentId: "agent-2" }]));
     execFileSync(process.execPath, ["--import", "tsx", "scripts/scale-seed.ts", join(dir, "state.json"), join(dir, "created.json"), "3", "0", join(dir, "inbox.json"), "--live-sized"], { stdio: "ignore" });

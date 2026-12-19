@@ -1,8 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { mkdtemp, readFile, writeFile } from "node:fs/promises";
-import { rm } from "./support/store-temp-dir";
-import { tmpdir } from "node:os";
+import { readFile, writeFile } from "node:fs/promises";
+import { rm, fileTempDir } from "./support/store-temp-dir";
 import { join } from "node:path";
 import { BriefTimeline } from "../server/brief-timeline";
 import { availableTools } from "../server/native-tools";
@@ -51,7 +50,7 @@ test("the Assistant lists show_card in any role; a Display switch still takes it
 });
 
 test("a press waits for the Assistant's next turn, which reads it once", async () => {
-  const dir = await mkdtemp(join(tmpdir(), "fu-ac-"));
+  const dir = fileTempDir("fu-ac-");
   try {
     const overseer = new Overseer({ directory: dir, store: { snapshot: async () => ({ version: 1, workspaces: [] }) as unknown as State }, inbox: { async list() { return { rows: [] }; }, async brief() { return null; }, async noteDelivery() {} },
       priorities: { read: async () => [] }, enabled: async () => true, provider: "demo/claude", now: () => Date.parse("2026-11-23T09:00:00.000Z"), tight: async () => false, workspaces: async () => [] } as never);

@@ -5,10 +5,8 @@
 // would: the brief links them and every surface (the chat card included) draws the question.
 import test from "node:test";
 import assert from "node:assert/strict";
-import { mkdtemp } from "node:fs/promises";
-import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { testStore, rm } from "./support/store-temp-dir";
+import { testStore, rm, fileTempDir } from "./support/store-temp-dir";
 import { quiesce } from "./support/queue";
 import { briefCardAsk, briefCardShown, type PrState } from "../shared/brief";
 import { needsYouBlock } from "../shared/needs-block";
@@ -40,7 +38,7 @@ test("turnQuestionsRecord: only this agent's questions asked in the turn and sti
 
 const agent = (id: string): AgentInfo => ({ id, workspaceId: "w1", parentAgentId: null, title: "Main", status: "idle", archivedAt: null, updatedAt: at(0), lastUserMessageAt: null, requiresAttention: false, attentionReason: null });
 async function service(w: Workspace, o: { pr?: PrState | null } = {}) {
-  const dir = await mkdtemp(join(tmpdir(), "turn-questions-"));
+  const dir = fileTempDir("turn-questions-");
   let clock = T0;
   const directory: Directory = {
     async agents() { return [agent("main")]; }, async workspaces() { return [{ id: "w1", name: "example-app" }]; },

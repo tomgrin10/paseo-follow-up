@@ -1,8 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { chmod, mkdtemp, readFile, writeFile } from "node:fs/promises";
+import { chmod, readFile, writeFile } from "node:fs/promises";
 import { spawnSync } from "node:child_process";
-import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { z } from "zod";
 import { providerCaps, guardedProvider } from "../shared/provider-support";
@@ -13,7 +12,7 @@ import { WaitJobs } from "../server/wait-jobs";
 import { INSTRUCTIONS_TOOL, withSystemPrompt } from "../server/session-prompt";
 import { messageSender } from "../shared/message-sender";
 import { until } from "./support/until";
-import { rm } from "./support/store-temp-dir";
+import { rm, fileTempDir } from "./support/store-temp-dir";
 
 /**
  * Invariant (an-agent-on-any-provider-gets-follow-up), 2026-11-26: every Follow-up feature works on every provider
@@ -45,7 +44,7 @@ test("Pi runs a read-only job through its own CLI with no tools and nothing of t
   assert.deepEqual(args.slice(args.indexOf("--model"), args.indexOf("--model") + 2), ["--model", "google/gemini-2.5-flash"]);
 
   // A fake pi: records its argv and stdin, prints the reply. The outside job runs on it and nowhere else.
-  const dir = await mkdtemp(join(tmpdir(), "every-provider-pi-"));
+  const dir = fileTempDir("every-provider-pi-");
   try {
     const bin = join(dir, "pi");
     await writeFile(bin, `#!/bin/sh\nprintf '%s\\n' "$@" > '${dir}/argv'\ncat > '${dir}/stdin'\necho '{"ok":true}'\n`); await chmod(bin, 0o755);
@@ -60,7 +59,7 @@ test("Pi runs a read-only job through its own CLI with no tools and nothing of t
 test("OpenCode runs a job as an agent whose every tool is denied, and a job that still asks for one fails", async () => {
   assert.deepEqual(lockedConfig("opencode"), { providerOptions: { permission: "deny", auto_accept: false } });
   assert.deepEqual(lockedConfig("copilot"), {}, "nothing is claimed where the provider can't promise it");
-  const dir = await mkdtemp(join(tmpdir(), "every-provider-oc-"));
+  const dir = fileTempDir("every-provider-oc-");
   try {
     const created: Record<string, unknown>[] = [];
     let status: "idle" | "permission" = "idle";
@@ -137,7 +136,7 @@ test("TurnEnd sends one message, never checks the turn its message started, and 
 });
 
 test("Wait on a provider without background Bash: the command detaches itself, and its receipt arrives", async () => {
-  const dir = await mkdtemp(join(tmpdir(), "every-provider-wait-"));
+  const dir = fileTempDir("every-provider-wait-");
   try {
     const jobs = new WaitJobs(dir, null);
     const owner = { id: "agent-1", cwd: dir };

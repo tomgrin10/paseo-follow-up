@@ -1,8 +1,6 @@
-import { testStore, rm } from "./support/store-temp-dir";
+import { testStore, rm, fileTempDir } from "./support/store-temp-dir";
 import test from "node:test";
 import assert from "node:assert/strict";
-import { mkdtemp } from "node:fs/promises";
-import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { briefStep, type Brief, type BriefContent } from "../shared/brief";
 import { Inbox, type AgentInfo, type Directory } from "../server/inbox";
@@ -36,7 +34,7 @@ const open = (): Brief => briefStep(null, { type: "create", id: "brief:t1", turn
 
 type QueueOptions = Parameters<typeof testQueue>[1];
 async function inbox(t: { after(fn: () => unknown): void }, o: QueueOptions = {}, sink?: (agentId: string, b: Brief) => Promise<void>) {
-  const dir = await mkdtemp(join(tmpdir(), "follow-answer-ack-"));
+  const dir = fileTempDir("follow-answer-ack-");
   const agent: AgentInfo = { id: "main", workspaceId: "w", parentAgentId: null, title: "Main", status: "idle", archivedAt: null, updatedAt: null, lastUserMessageAt: null, requiresAttention: false, attentionReason: null };
   const directory = { agents: async () => [agent], workspaces: async () => [{ id: "w", name: "W" }], agent: async () => agent, tail: async () => [], clearAttention: async () => {} } as unknown as Directory;
   const rows: Brief[] = [];
@@ -168,7 +166,7 @@ test("upgrade: 2.0's outbox in inbox.json moves into the queue once, and its sen
 });
 
 test("answer-question replies before delivery completes; the question reads sending until it lands", { timeout: 30_000 }, async t => {
-  const root = await mkdtemp(join(tmpdir(), "follow-answer-ack-q-"));
+  const root = fileTempDir("follow-answer-ack-q-");
   const store = testStore(Store, root);
   const w = workspace({ prs: [pr()] });
   askQuestion(w, "main-agent", { title: "Retry window", question: "How long?", options: [{ letter: "A", label: "An hour" }, { letter: "B", label: "A day" }], recommend: "A" } as never, "work-around", clock);

@@ -2,8 +2,6 @@
 // never a Needs-you or Catch-up card; anything that isn't an explicit usage-limit stop stays an ordinary error.
 import test from "node:test";
 import assert from "node:assert/strict";
-import { mkdtemp } from "node:fs/promises";
-import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { quotaHintOf, quotaResetsAt, quotaStop } from "../shared/quota-stop";
 import { newEntry, reduce, type InboxRow } from "../shared/inbox";
@@ -17,7 +15,7 @@ import { Inbox, type AgentInfo, type Directory } from "../server/inbox";
 import type { Usage, UsageAccount } from "../shared/usage";
 import type { QuotaHint } from "../shared/quota-stop";
 import { workspace } from "./fixtures";
-import { testStore, rm } from "./support/store-temp-dir";
+import { testStore, rm, fileTempDir } from "./support/store-temp-dir";
 import { quiesce } from "./support/queue";
 
 const NOW = Date.parse("2026-11-09T09:50:00.000Z");
@@ -91,7 +89,7 @@ test("494: a quota turn end flags nothing and records the wait; a message or the
 // The worker's inbox, as tests/brief.test.ts builds it.
 const agentInfo = (patch: Partial<AgentInfo> & { id: string }): AgentInfo => ({ workspaceId: "w1", parentAgentId: null, title: "Main", status: "idle", archivedAt: null, updatedAt: iso(0), lastUserMessageAt: null, requiresAttention: false, attentionReason: null, ...patch });
 async function service(o: { usage?: Usage; hint?: QuotaHint; agents?: AgentInfo[] } = {}) {
-  const dir = await mkdtemp(join(tmpdir(), "quota-"));
+  const dir = fileTempDir("quota-");
   const agents = o.agents ?? [agentInfo({ id: "main" })];
   const directory: Directory = {
     async agents() { return agents; }, async workspaces() { return [{ id: "w1", name: "Demo workspace" }]; },

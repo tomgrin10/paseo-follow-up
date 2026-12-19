@@ -1,15 +1,13 @@
 import { followChatItem } from "../shared/moments";
 import test from "node:test";
 import assert from "node:assert/strict";
-import { mkdtemp } from "node:fs/promises";
-import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { ContextRequests } from "../server/context-requests";
 import { ANSWER_LINES, askingLine, capturedChatAnswer, clampsAnswer, landedOnScreen, noteQuestionNext, plainQuestion, questionSource, unreadAnswer } from "../shared/your-questions";
 import { stepOf } from "../shared/turn";
 import { TOOL_PRESENTATION, followTimelineItem, createMomentLedger, type TimelineToolCall } from "../shared/chat";
 import * as mcp from "../server/mcp.mjs";
-import { rm, trackPersistence } from "./support/store-temp-dir";
+import { rm, trackPersistence, fileTempDir } from "./support/store-temp-dir";
 process.env.FOLLOW_UP_HOOK_IMPORT = "1";
 const text = await import("../shared/agent-text.mjs");
 
@@ -19,7 +17,7 @@ const text = await import("../shared/agent-text.mjs");
 // of the questions there to appear naturally."
 
 async function fixture(t: { after: (fn: () => Promise<void>) => void }) {
-  const directory = await mkdtemp(join(tmpdir(), "chat-questions-"));
+  const directory = fileTempDir("chat-questions-");
   let now = Date.parse("2026-11-28T10:00:00.000Z");
   const store = trackPersistence(directory, new ContextRequests(directory, () => now));
   t.after(() => rm(directory, { recursive: true, force: true }));

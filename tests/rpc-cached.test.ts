@@ -1,8 +1,7 @@
-import { testStore, rm } from "./support/store-temp-dir";
+import { testStore, rm, fileTempDir } from "./support/store-temp-dir";
 import test from "node:test";
 import assert from "node:assert/strict";
-import { mkdir, mkdtemp } from "node:fs/promises";
-import { tmpdir } from "node:os";
+import { mkdir } from "node:fs/promises";
 import { join } from "node:path";
 import { Inbox, type AgentInfo, type Directory } from "../server/inbox";
 import { UsageReader } from "../server/usage";
@@ -50,7 +49,7 @@ test("slow rpc logging names the tool or action a dispatching RPC ran (all 27 li
 
 test("usage answers from its last reading while Smart Session hangs, and refreshes after", async () => {
   let now = NOW; let answer: () => Promise<unknown> = async () => ({ windows: [{ id: "five_hour", pct: 40, resetsAt: null }] });
-  const home = await mkdtemp(join(tmpdir(), "follow-usage-ack-"));
+  const home = fileTempDir("follow-usage-ack-");
   try {
     await mkdir(join(home, "plugin-data", "smart-session"), { recursive: true });
     const reader = new UsageReader(home, async (_p, method) => method === "smart-session.subscriptions" ? { zerosub: false, accounts: [] } : answer(), () => now);
@@ -63,7 +62,7 @@ test("usage answers from its last reading while Smart Session hangs, and refresh
 });
 
 test("usage's first read, with nothing cached and Smart Session silent, answers 'no usage' instead of hanging", async () => {
-  const home = await mkdtemp(join(tmpdir(), "follow-usage-ack-"));
+  const home = fileTempDir("follow-usage-ack-");
   try {
     const reader = new UsageReader(home, () => hang(), () => NOW);
     const r = await settleTime(() => reader.read(), 5_000);
@@ -73,7 +72,7 @@ test("usage's first read, with nothing cached and Smart Session silent, answers 
 });
 
 async function aboutService(history: () => Promise<unknown>) {
-  const dir = await mkdtemp(join(tmpdir(), "follow-about-ack-"));
+  const dir = fileTempDir("follow-about-ack-");
   const w = workspace({ id: "w1", title: "Vendor query", goal: "Speed up the vendor activity query (ACME-1312)", mainAgentId: "a1", prs: [] });
   const ctx = { history, subagents: async () => [] } as unknown as AboutContext;
   const s = new AboutService({
@@ -114,7 +113,7 @@ test("workspace-about: while pending the client asks again after 500 ms, backing
 const agent = (id: string, title: string): AgentInfo => ({ id, workspaceId: "w", parentAgentId: null, title, status: "idle", archivedAt: null, updatedAt: null, lastUserMessageAt: null, requiresAttention: false, attentionReason: null });
 
 async function inbox(t: { after(fn: () => unknown): void }) {
-  const dir = await mkdtemp(join(tmpdir(), "follow-inbox-ack-"));
+  const dir = fileTempDir("follow-inbox-ack-");
   let agents: () => Promise<AgentInfo[]> = async () => [agent("main", "Main")];
   const cleared: string[][] = [];
   let clear: (ids: string[]) => Promise<void> = async ids => { cleared.push(ids); };

@@ -1,8 +1,6 @@
-import { testStore, rm } from "./support/store-temp-dir";
+import { testStore, rm, fileTempDir } from "./support/store-temp-dir";
 import test from "node:test";
 import assert from "node:assert/strict";
-import { mkdtemp } from "node:fs/promises";
-import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { queueEngine } from "./support/queue";
 import { Engine, type Runtime, type Gateway } from "../server/engine";
@@ -29,7 +27,7 @@ import { clock, workspace, pr, snapshot } from "./fixtures";
 // state, never whose PR it is or who wrote the review threads, and an answered change request counted only by a push.
 
 async function engineFixture(t: any, w: Workspace) {
-  const root = await mkdtemp(join(tmpdir(), "follow-pr-ownership-"));
+  const root = fileTempDir("follow-pr-ownership-");
   const store = testStore(Store, root); await store.mutate(s => { s.workspaces.push(w); });
   t.after(() => rm(root, { recursive: true, force: true }));
   let now = clock; const state: Runtime = { busy: false, reason: null, archived: false };

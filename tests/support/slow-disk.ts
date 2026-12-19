@@ -1,7 +1,7 @@
 import { open } from "node:fs/promises";
-import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { randomUUID } from "node:crypto";
+import { fileTempDir } from "./store-temp-dir";
 
 /**
  * Makes every fsync in this process take `ms` longer (FileHandle.prototype.sync), until the returned undo runs. A loaded
@@ -9,7 +9,7 @@ import { randomUUID } from "node:crypto";
  * that waited on one. `syncs()` counts the fsyncs started since.
  */
 export async function slowFsync(ms: number): Promise<{ undo(): void; syncs(): number }> {
-  const probe = join(tmpdir(), `slow-disk-${randomUUID()}`);
+  const probe = join(fileTempDir("slow-disk-"), `probe-${randomUUID()}`);
   const handle = await open(probe, "w");
   const proto = Object.getPrototypeOf(handle) as { sync(this: unknown): Promise<void> };
   await handle.close(); await import("node:fs/promises").then(fs => fs.unlink(probe)).catch(() => undefined);

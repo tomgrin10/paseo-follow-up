@@ -1,8 +1,6 @@
-import { testStore, rm } from "./support/store-temp-dir";
+import { testStore, rm, fileTempDir } from "./support/store-temp-dir";
 import test from "node:test";
 import assert from "node:assert/strict";
-import { mkdtemp } from "node:fs/promises";
-import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Engine, type Gateway, type Runtime } from "../server/engine";
 import { DeliveryDeferred } from "../server/delivery";
@@ -144,7 +142,7 @@ test("blocked tasks become questions without losing the task; unblocking closes 
 
 type Deliver = (w: unknown, recipients: string[], text: string, messageId: string) => Promise<string>;
 async function fixture(t: any, deliver: Deliver, arrived: () => Promise<boolean | null> = async () => false) {
-  const root = await mkdtemp(join(tmpdir(), "follow-questions-"));
+  const root = fileTempDir("follow-questions-");
   const store = testStore(Store, root);
   const w = workspace({ prs: [pr()] }); ask(w);
   await store.mutate(s => { s.workspaces.push(w); });

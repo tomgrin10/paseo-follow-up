@@ -1,11 +1,10 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { mkdtemp, readdir, readFile, mkdir } from "node:fs/promises";
+import { readdir, readFile, mkdir } from "node:fs/promises";
 import { join, relative } from "node:path";
-import { tmpdir } from "node:os";
 import { writeFileAtomic } from "../server/atomic-write";
 import { UpdatesStore } from "../server/updates";
-import { rm } from "./support/store-temp-dir";
+import { rm, fileTempDir } from "./support/store-temp-dir";
 
 // Invariant 351 (one-atomic-write-helper): Follow-up's own files are replaced through server/atomic-write.ts, whose temp
 // name is unique per write. A `<file>.<pid>.tmp` name is shared by every write in one process: two concurrent writes
@@ -14,7 +13,7 @@ import { rm } from "./support/store-temp-dir";
 const big = (tag: string) => JSON.stringify({ tag, fill: tag.repeat(200_000) });
 
 test("concurrent atomic writes to one file all land, the last one whole, no temp file left", async () => {
-  const dir = await mkdtemp(join(tmpdir(), "follow-atomic-"));
+  const dir = fileTempDir("follow-atomic-");
   try {
     const file = join(dir, "state.json");
     const tags = ["a", "b", "c", "d", "e", "f", "g", "h"];
@@ -29,7 +28,7 @@ test("concurrent atomic writes to one file all land, the last one whole, no temp
 });
 
 test("a store's concurrent writes (updates.json) both land without ENOENT", async () => {
-  const dir = await mkdtemp(join(tmpdir(), "follow-atomic-"));
+  const dir = fileTempDir("follow-atomic-");
   try {
     const store = new UpdatesStore(dir);
     const results = await Promise.allSettled([store.write({ mode: "auto", dismissed: ["x".repeat(500_000)] }), store.write({ mode: "notify", dismissed: ["y".repeat(500_000)] })]);
@@ -41,7 +40,7 @@ test("a store's concurrent writes (updates.json) both land without ENOENT", asyn
 });
 
 test("a failed write removes its temp file", async () => {
-  const dir = await mkdtemp(join(tmpdir(), "follow-atomic-"));
+  const dir = fileTempDir("follow-atomic-");
   try {
     await mkdir(join(dir, "taken"));
     await assert.rejects(writeFileAtomic(join(dir, "taken"), "x"));

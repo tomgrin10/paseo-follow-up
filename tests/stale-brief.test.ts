@@ -1,4 +1,4 @@
-import { testStore, rm } from "./support/store-temp-dir";
+import { testStore, rm, fileTempDir } from "./support/store-temp-dir";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
@@ -159,10 +159,8 @@ test("resolved states compose with delivery: an answered brief whose delivery fa
 });
 
 test("store.onChanged never awaits a write to the store it runs in (it runs inside the write queue)", async () => {
-  const { mkdtemp } = await import("node:fs/promises");
-  const { tmpdir } = await import("node:os");
   const { Store } = await import("../server/store");
-  const dir = await mkdtemp(join(tmpdir(), "onchanged-"));
+  const dir = fileTempDir("onchanged-");
   const store = testStore(Store, dir);
   let release!: () => void;
   const released = new Promise<void>(resolve => { release = resolve; });

@@ -1,7 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { chmod, mkdtemp, readFile, writeFile } from "node:fs/promises";
-import { tmpdir } from "node:os";
+import { chmod, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { z } from "zod";
 import { baseProvider, guardedProvider, hasHooks, learnProviderBases, providerCaps, providerKinds, setProviderKinds } from "../shared/provider-support";
@@ -10,7 +9,7 @@ import { lockedConfig } from "../server/job-agent";
 import { TurnEnd } from "../server/turn-end";
 import { jobRow } from "../shared/job-rows";
 import { ROLE_DEFAULTS, roleSummary, type Catalog } from "../shared/agent-settings";
-import { rm } from "./support/store-temp-dir";
+import { rm, fileTempDir } from "./support/store-temp-dir";
 
 /**
  * provider-kind-from-extends (#688): a provider the developer adds in Paseo's config with `"extends": "claude"` is
@@ -75,7 +74,7 @@ test("#688: no second turn-end message for an agent on a provider that extends c
 });
 
 test("#688: a read-only job on a provider that extends claude runs that provider's own command and env, under the guard", async () => {
-  const dir = await mkdtemp(join(tmpdir(), "provider-extends-"));
+  const dir = fileTempDir("provider-extends-");
   try {
     const seen = join(dir, "seen.json");
     const command = join(dir, "claude-wrap");

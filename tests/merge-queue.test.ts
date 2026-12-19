@@ -1,9 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { mkdtemp } from "node:fs/promises";
-import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { testStore, rm } from "./support/store-temp-dir";
+import { testStore, rm, fileTempDir } from "./support/store-temp-dir";
 import { GRAPHITE_DEFAULT_LABEL, NO_QUEUE, graphiteLabelOf, ordinal, requeue, queueButton, queueEventsOf, queueLineShown, queueSettingsLine, queueState, queueWords, resolveQueue, REMOVED_SHOWN_MS, type RepoQueue } from "../shared/merge-queue";
 import { buildInbox, narrowWord, refuseWhy, type InboxPr } from "../shared/pr-inbox";
 import { prRowMenu } from "../shared/pr-menu";
@@ -198,7 +196,7 @@ test("829: Fast-track jumps GitHub's queue for one PR; Graphite says to use its 
 // ── The workspace's Merge: a pending earlier action is said, and settles from a fresh read ─────────────────
 
 async function workspaceFixture(o: { queued: boolean; headMoved: boolean }) {
-  const root = await mkdtemp(join(tmpdir(), "follow-merge-queue-")); const store = testStore(Store, root);
+  const root = fileTempDir("follow-merge-queue-"); const store = testStore(Store, root);
   const repoMerge = { methods: ["squash"] as ("squash" | "merge" | "rebase")[], preferred: "squash" as const, autoMerge: true, mergeQueue: true };
   const p = pr({ snapshot: snapshot({ prWorkflow: "github", mergeStateStatus: "CLEAN", reviewDecision: "APPROVED", repoMerge, queue: GH, head: "a1", headBranch: "feat-a", inMergeQueue: o.queued }) });
   const createdAt = new Date(Date.now() - 2 * 60_000).toISOString();
@@ -295,7 +293,7 @@ test("829: on GitHub's queue a stacked row's button names the base PR it adds; G
 
 // GitHub's queue takes a stack's base only, so an unconfirmed stack merge is confirmed by its base queued.
 async function stackFixture(queue: RepoQueue, queuedNumbers: number[]) {
-  const root = await mkdtemp(join(tmpdir(), "follow-merge-queue-")); const store = testStore(Store, root);
+  const root = fileTempDir("follow-merge-queue-"); const store = testStore(Store, root);
   const repoMerge = { methods: ["squash"] as ("squash" | "merge" | "rebase")[], preferred: "squash" as const, autoMerge: true, mergeQueue: queue.kind === "github" };
   const numbers = [4251, 4252, 4253];
   const prs = numbers.map((n, i) => pr({ key: `example/app#${n}`, number: n, parent: i ? `example/app#${numbers[i - 1]}` : null,

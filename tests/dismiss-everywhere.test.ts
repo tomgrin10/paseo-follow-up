@@ -7,8 +7,6 @@
 // stand-in.
 import test from "node:test";
 import assert from "node:assert/strict";
-import { mkdtemp } from "node:fs/promises";
-import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { QueryClientProvider } from "@tanstack/react-query";
 import { testQueryClient } from "./support/query-client";
@@ -24,7 +22,7 @@ import { RPC_TOOLS } from "../server/agent-parity";
 import type { Batch, Workspace } from "../shared/model";
 import { clock, pr, snapshot, workspace } from "./fixtures";
 import { testQueue } from "./support/queue";
-import { testStore, rm } from "./support/store-temp-dir";
+import { testStore, rm, fileTempDir } from "./support/store-temp-dir";
 import { act, create, createElement, theme } from "./support/render";
 
 const iso = (t = clock) => new Date(t).toISOString();
@@ -109,7 +107,7 @@ test("the agent row's Add reviewers flag drops with the dismissed reviewers ask 
 
 /** A workspace through the real engine and queue, with these keys dismissed first: what it sent and where it ended. */
 async function run(t: { after(f: () => Promise<void>): void }, keys: string[]) {
-  const root = await mkdtemp(join(tmpdir(), "follow-dismiss-all-"));
+  const root = fileTempDir("follow-dismiss-all-");
   const store = testStore(Store, root);
   await store.mutate(s => { s.workspaces.push(workspace({ prs: [approved()], batches: [batch()] })); });
   const runtime: Runtime = { busy: false, reason: null, archived: false };

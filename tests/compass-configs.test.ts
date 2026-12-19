@@ -4,13 +4,12 @@
 // C: a solo developer with no chat at all, a notes file on this machine, a calendar, Codex for Summaries.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { mkdtemp, readFile, writeFile } from "node:fs/promises";
-import { tmpdir } from "node:os";
+import { readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { AiJobs } from "../server/ai-jobs";
 import { CompassStore } from "../server/compass";
 import { MorningBriefStore } from "../server/morning-brief";
-import { rm, testStore } from "./support/store-temp-dir";
+import { rm, testStore, fileTempDir } from "./support/store-temp-dir";
 import { CHAT_TOOLS, DEV, fakeMcpproxy, fakeModel, testCompass, historyText, type Msg } from "./support/compass-fakes";
 import type { CompassNote, Place } from "../shared/compass";
 
@@ -39,7 +38,7 @@ function harness(opts: { dir: string; tools: unknown[]; answer: (tool: string, a
 const live = (notes: readonly CompassNote[], source: string) => notes.filter(n => n.state === "live" && n.source === source);
 
 test("developer B: a team channel read as everyone (capped), a GitHub label and milestone by rule, a customer's channel outside Needs you", async () => {
-  const dir = await mkdtemp(join(tmpdir(), "compass-b-"));
+  const dir = fileTempDir("compass-b-");
   try {
     // 45 messages in the team channel since last week, most from teammates; the lead's priority ask is the newest.
     const team: Msg[] = Array.from({ length: 44 }, (_, i) => ({ by: `U00000T${String(i).padStart(2, "0")}`, name: `Teammate ${i}`, at: new Date(NOW - (50 - i) * 3_600_000).toISOString(), text: `standup note ${i}` }));
@@ -102,7 +101,7 @@ test("developer B: a team channel read as everyone (capped), a GitHub label and 
 });
 
 test("developer C: no chat, a notes file read only when it changes, a calendar whose meetings date the work they match, on Codex", async () => {
-  const dir = await mkdtemp(join(tmpdir(), "compass-c-"));
+  const dir = fileTempDir("compass-c-");
   try {
     const notes = join(dir, "now.md");
     await writeFile(notes, "# This week\n\n- ! renewal deck for acme\n\n# Later\n\nclean up the backlog\n");
@@ -156,8 +155,8 @@ test("developer C: no chat, a notes file read only when it changes, a calendar w
 });
 
 test("a failed file read says why in one line, never the path, and keeps what was read", async () => {
-  const dir = await mkdtemp(join(tmpdir(), "compass-f-"));
-  const files = await mkdtemp(join(tmpdir(), "compass-notes-"));
+  const dir = fileTempDir("compass-f-");
+  const files = fileTempDir("compass-notes-");
   try {
     const path = join(files, "gone.md");
     await writeFile(path, "- ship the export\n");

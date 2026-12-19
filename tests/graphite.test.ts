@@ -2,10 +2,9 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { Graphite, graphiteAuthToken, mergeScheduling } from "../server/graphite";
 import { pr } from "./fixtures";
-import { mkdtemp, mkdir, writeFile } from "node:fs/promises";
+import { mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import { tmpdir } from "node:os";
-import { rm } from "./support/store-temp-dir";
+import { rm, fileTempDir } from "./support/store-temp-dir";
 
 test("Graphite scheduled merges differ from ready PRs and unknown statuses", () => {
   for (const status of ["QUEUED_TO_MERGE", "WAITING_TO_MERGE", "REBASING", "HANDED_OFF_TO_EXTERNAL_MERGE_QUEUE"]) assert.equal(mergeScheduling(status), "on");
@@ -38,7 +37,7 @@ test("missing and duplicate Graphite observations cannot be displayed as off", a
 
 for (const location of ["config/graphite/user_config", "config/graphite/auth", ".graphite_user_config"]) {
   test(`saved CLI authentication at ${location} is used for the read-only scheduling route`, async () => {
-    const directory = await mkdtemp(join(tmpdir(), "follow-graphite-"));
+    const directory = fileTempDir("follow-graphite-");
     const savedConfig = process.env.XDG_CONFIG_HOME; const savedHome = process.env.HOME; const savedFetch = globalThis.fetch;
     try {
       await mkdir(join(directory, "config", "graphite"), { recursive: true });
@@ -63,7 +62,7 @@ for (const location of ["config/graphite/user_config", "config/graphite/auth", "
 }
 
 test("Graphite authentication prefers modern config, then auth, then legacy", async () => {
-  const root = await mkdtemp(join(tmpdir(), "follow-graphite-"));
+  const root = fileTempDir("follow-graphite-");
   try {
     await mkdir(join(root, ".config", "graphite"), { recursive: true });
     const locations = [".config/graphite/user_config", ".config/graphite/auth", ".graphite_user_config"];
