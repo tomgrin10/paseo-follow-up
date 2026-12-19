@@ -116,6 +116,33 @@ merge request on GitLab (never Graphite, `viaGraphite`). Tests use `tests/fixtur
 logs each JSON body (`--input`) and upload (`--form`), answers raw bytes (`{"$file": path}`) and counts new ids
 (`{"$next": "id"}`), which `tests/pr-review-gitlab.test.ts` uses for draft notes, uploads and approvals.
 
+### Reading Forgejo pull requests
+
+A Forgejo repository is `owner/name`, the same shape as GitHub's, so a key can't say which forge it is on. Follow-up
+reads every `owner/name` PR on GitHub first; a PR GitHub couldn't read (an error and no complete status) is then asked
+about through the paseo-forgejo plugin, when it is installed (`server/forgejo.ts`, invariant 1004,
+`forgejo-reads-through-its-plugin`). The call is `callPlugin("paseo-forgejo", "forgejo.items.detail",
+{ owner, repo, number, kind: "pull", force })`, `force` only on a Refresh. Its answer becomes an ordinary snapshot:
+state, URL, head, branches, mergeability as `conflict`, reviews as `reviewDecision` and `changesRequested`, and the
+Forgejo Actions commit statuses as `failedChecks`, `checksPending`/`checksRunning`, `cancelledChecks` and
+`checksSeen`. A `checksError` leaves the snapshot incomplete (Status unavailable), never "passed".
+
+- **Zero effect without the plugin.** Whether it is there comes from Paseo's plugin list (`forgejoInstalled`, the
+  worker's one shared, cached read), read only when GitHub left a PR unread. Not listed, disabled or not running:
+  the plugin is never called and GitHub's observation stands unchanged (`tests/forgejo.test.ts`).
+- **A repository it answered for skips GitHub.** It is remembered in memory, so GitHub isn't asked (and doesn't 404)
+  on every pass; a restart or a removed plugin forgets it and GitHub is asked again first.
+- **GitHub off speaks only for GitHub PRs.** A workspace whose PRs are all in repositories paseo-forgejo answered for
+  shows no "GitHub not connected" line (`Github.onForgejo`, read by the engine); a workspace with any GitHub PR still
+  does.
+- **Pace.** An open PR is read at most every 30 s in the background (hot, fresh and Refresh reads every pass); a
+  merged or closed one isn't read again. A failed read keeps the last known status with one line saying Forgejo's
+  status is unavailable.
+- **Read-only.** Nothing writes to Forgejo; PR actions on these PRs stay as they were.
+- **The contract.** paseo-forgejo's RPC isn't published where Follow-up can read it, so `forgejoPullSchema` is the
+  shape this reader expects (from #981), lenient about extra fields and a few aliases; anything it can't read leaves
+  GitHub's observation as it was.
+
 ### Acting on GitLab merge requests
 
 Every surface writes a GitLab merge request as `!49` (on GitLab `#49` is an issue) and a GitHub PR as `#49`: the

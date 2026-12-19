@@ -14,6 +14,8 @@ import { githubSetup, type GithubSetup } from "./github-setup";
 import { githubOffText, type GithubOff } from "../shared/github-setup";
 import { splitReviewers, TEAM_SLUG, USER_LOGIN } from "../shared/reviewers";
 import { forgeOf, repoOfKey } from "../shared/forge";
+import type { Forgejo } from "./forgejo";
+import { realPrError } from "../shared/pr-error";
 import { RERUN_CONCLUSIONS } from "../shared/rerun-checks";
 import { queueEventsOf, requeue, resolveQueue, type MergeQueueSetting } from "../shared/merge-queue";
 import type { Gitlab } from "./gitlab";
@@ -531,11 +533,35 @@ export class Github {
     // GitLab merge requests go to their own reader (invariant 335), loaded on first use; GitHub's off state, budget,
     // Graphite and deploy checks never apply to them, and a host with none never loads that reader.
     const lab = prs.filter(p => forgeOf(p.repo) === "gitlab");
-    if (!lab.length) return this.withSettledQueues(await this.observeGithub(prs, o));
+    if (!lab.length) return this.withSettledQueues(await this.withForgejo(prs, o));
     const hub = prs.filter(p => forgeOf(p.repo) !== "gitlab");
-    const [result, gitlab] = await Promise.all([hub.length ? this.observeGithub(hub, o) : new Map<string, Observation>(), this.observeGitlab(lab, o)]);
+    const [result, gitlab] = await Promise.all([hub.length ? this.withForgejo(hub, o) : new Map<string, Observation>(), this.observeGitlab(lab, o)]);
     for (const [key, value] of gitlab) { this.remember(key, value); result.set(key, value); }
     return this.withSettledQueues(result);
+  }
+  /** The Forgejo reader (server/forgejo.ts, invariant 1004); null when the worker has none (tests, no daemon). */
+  forgejo: Pick<Forgejo, "known" | "available" | "observe" | "forget"> | null = null;
+  /** Whether an `owner/name` repository is read through paseo-forgejo, not GitHub (invariant 1004): GitHub off says nothing for it. */
+  onForgejo(repo: string): boolean { return !!this.forgejo?.known(repo); }
+  /**
+   * `owner/name` PRs: GitHub's read, then paseo-forgejo for what GitHub couldn't read (invariant 1004,
+   * `forgejo-reads-through-its-plugin`). A repository the plugin answered for skips GitHub. Without the plugin installed
+   * (or no reader) this is exactly observeGithub: nothing else is asked.
+   */
+  private async withForgejo(prs: Pr[], o: ObserveOptions): Promise<Map<string, Observation>> {
+    const forgejo = this.forgejo;
+    if (!forgejo) return this.observeGithub(prs, o);
+    let onForgejo = prs.filter(p => forgejo.known(p.repo));
+    // Known Forgejo repositories, but the plugin is gone: forget them and read them on GitHub again.
+    if (onForgejo.length && !(await forgejo.available())) { forgejo.forget(); onForgejo = []; }
+    const rest = onForgejo.length ? prs.filter(p => !forgejo.known(p.repo)) : prs;
+    const result = rest.length ? await this.observeGithub(rest, o) : new Map<string, Observation>();
+    const unread = rest.filter(p => { const seen = result.get(p.key); return !!realPrError(seen?.error) && !seen?.snapshot?.complete; });
+    const ask = [...onForgejo, ...(unread.length && (onForgejo.length || await forgejo.available()) ? unread : [])];
+    if (!ask.length) return result;
+    const answers = await forgejo.observe(ask, o, p => result.get(p.key) ?? { snapshot: null, error: null });
+    for (const [key, value] of answers) { this.remember(key, value); result.set(key, value); }
+    return result;
   }
   /**
    * Every observation leaves with the merge queue the developer's setting gives now (invariant 829), whatever path made

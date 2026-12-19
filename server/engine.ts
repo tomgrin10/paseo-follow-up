@@ -156,7 +156,7 @@ export class Engine {
   statusCheck: (w: Workspace, now: number, inputs?: string) => Promise<void> = async () => {};
   /** Background refreshes skipped while paused, for tests and the resource check. */
   skipped = 0;
-  constructor(readonly store: Store, private github: Pick<Github, "observe"> & Partial<Pick<Github, "waitUntil" | "off">>, private gateway: Gateway, private now = Date.now, private settleMs = 60_000, private nudgeMs = NUDGE_MS) {}
+  constructor(readonly store: Store, private github: Pick<Github, "observe"> & Partial<Pick<Github, "waitUntil" | "off" | "onForgejo">>, private gateway: Gateway, private now = Date.now, private settleMs = 60_000, private nudgeMs = NUDGE_MS) {}
   async recover(): Promise<void> {
     await this.store.mutate(state => {
       for (const w of state.workspaces) {
@@ -318,8 +318,9 @@ export class Engine {
       // rules, like the 120 s acknowledgement, run on that pass). The checks cost a ~200-byte JSON and a shallow compare per PR.
       const runtimeKey = JSON.stringify(runtime);
       const githubWait = this.githubWait(original);
-      // GitHub off speaks only for a workspace with a GitHub PR: GitLab merge requests are read without gh.
-      const githubOff = original.prs.some(p => forgeOf(p.repo) === "github") ? off : null;
+      // GitHub off speaks only for a workspace with a GitHub PR: GitLab merge requests are read without gh, and so are PRs
+      // in a repository paseo-forgejo answered for (invariant 1004; observe above has just learned which those are).
+      const githubOff = original.prs.some(p => forgeOf(p.repo) === "github" && !this.github.onForgejo?.(p.repo)) ? off : null;
       const last = this.observedPass.get(original.id);
       // A scheduled task due since the last pass makes it a full pass, so a trigger fires at its time, not up to a minute late.
       const routed = routes.get(original.id);
