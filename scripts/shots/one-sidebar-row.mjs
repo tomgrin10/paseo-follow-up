@@ -44,7 +44,7 @@ async function oneRowShots({ shoot: shootAny, call, seeded, out }) {
     }
   };
   // Paseo 0.21's phone drawer folds plugin rows under "Plugins": open it.
-  const plugins = async page => { const p = page.getByText("Plugins", { exact: true }).filter({ visible: true }); if (await p.count() && !await page.getByText("Follow-up", { exact: true }).filter({ visible: true }).count()) { await p.first().click({ timeout: 5000, force: true }).catch(() => {}); await page.waitForTimeout(1200); } };
+  const plugins = async page => { const p = page.getByText("Plugins", { exact: true }).filter({ visible: true }); if (await p.count() && !await page.getByText("Follow-up", { exact: true }).filter({ visible: true }).count()) { await p.first().click({ timeout: 5000, force: true }).catch(() => {}); await page.getByText("Follow-up", { exact: true }).filter({ visible: true }).first().waitFor({ timeout: 10_000 }); await page.waitForTimeout(1200); } };
   // The sidebar at its top, so Follow-up's entries show whole (a scroll kept from Settings → Sidebar cut the first row).
   const sidebarTop = async page => { await page.evaluate(() => { for (const el of document.querySelectorAll("*")) { const r = el.getBoundingClientRect(); if (el.scrollTop > 0 && r.left < 60) el.scrollTop = 0; } }); await page.waitForTimeout(300); };
   // The union of Follow-up's rows: each label's row (its widest ancestor still inside the sidebar), never Paseo's rows.

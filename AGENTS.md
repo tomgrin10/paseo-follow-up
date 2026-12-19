@@ -216,6 +216,8 @@ up-to-date image is always to hand. It stays out of the npm package; the README'
   change fails a test, not a render.
 - `npm run shots:gallery` (`scripts/gallery-shots.sh`, through the harness slot) re-shoots the whole gallery;
   `-- --shot '^gallery-(home|pill)-'` re-shoots some surfaces. Details in [docs/testing.md](docs/testing.md#screenshots).
+- A scene's forced click (`click({ force: true })`) is followed by a wait on what it changes, and a Paseo tab is clicked
+  as its own button, never by its title's text (invariant 1056, `tests/screenshot-forced-clicks.test.ts`).
 
 ## How releases work
 

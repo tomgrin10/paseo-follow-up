@@ -50,7 +50,7 @@ async function sidebarMarkShots({ shoot: shootAny, call, seeded }) {
   // Catch up from Home's button: the same screen and view the row opens, so the row lights.
   const catchUp = async page => { await openHome(page); await page.waitForTimeout(1500); await page.getByText(/^Catch up on \d+ that needs? you$/).filter({ visible: true }).first().click(); await page.waitForTimeout(2500); };
   // Paseo 0.21's phone drawer folds plugin rows under "Plugins": open it.
-  const plugins = async page => { const p = page.getByText("Plugins", { exact: true }).filter({ visible: true }); if (await p.count() && !await page.getByText("Pull requests", { exact: true }).filter({ visible: true }).count()) { await p.first().click({ timeout: 5000, force: true }).catch(() => {}); await page.waitForTimeout(1200); } };
+  const plugins = async page => { const p = page.getByText("Plugins", { exact: true }).filter({ visible: true }); if (await p.count() && !await page.getByText("Pull requests", { exact: true }).filter({ visible: true }).count()) { await p.first().click({ timeout: 5000, force: true }).catch(() => {}); await page.getByText("Pull requests", { exact: true }).filter({ visible: true }).first().waitFor({ timeout: 10_000 }); await page.waitForTimeout(1200); } };
   const SIZES = [["1024", { width: 1024, height: 800 }], ["1440", { width: 1440, height: 900 }], ["2560", { width: 2560, height: 1440 }]];
   // `--mark-tag notes`: the release notes' sidebar image (follow-up-notes-280-sidebar.png): Paseo's sidebar as a new
   // install draws it (Paseo's own rows left on), all four of Follow-up's rows, light, 2x, cropped to the sidebar's top.

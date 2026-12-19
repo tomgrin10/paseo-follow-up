@@ -6605,7 +6605,18 @@ async function agentCardShots({ shoot, call, seeded, restart }) {
   // `agentTab`: the agent tab to put the side panel beside (a contributor's), by its title.
   const panel = (s, agentTab = null) => async page => {
     await page.setViewportSize(TAB); await openWs(page, s);
-    if (agentTab) { await page.mouse.move(900, 600); await page.getByText(agentTab).last().click({ force: true }); await page.waitForTimeout(800); }
+    // The contributor's tab, then its chat on screen, so the panel opens beside the contributor's chat
+    // (invariant 1056, a-forced-click-is-confirmed). The tab is its button, never its title's text: while the strip lays out, Paseo shows
+    // an inert copy of the title (pointer-events: none) that a text locator finds first; a forced click on it switched
+    // nothing, an ordinary one waits on it until it times out. A tab already selected isn't clicked.
+    if (agentTab) {
+      const tabButton = page.locator(`[data-testid^="workspace-tab-"][aria-label=${JSON.stringify(agentTab)}]`).filter({ visible: true }).first();
+      await tabButton.waitFor({ timeout: 30_000 });
+      if (await tabButton.getAttribute("aria-selected") !== "true") await tabButton.click({ timeout: 30_000 });
+      const prompt = s.helpers?.find(h => h.title === agentTab)?.prompt;
+      if (prompt) await page.getByText(prompt).filter({ visible: true }).first().waitFor({ timeout: 30_000 })
+        .catch(() => { throw new Error(`the ${agentTab} tab didn't open its chat`); });
+    }
     await page.keyboard.press("Control+k"); await page.keyboard.type("Follow-up: open in the side panel");
     await page.getByText("Follow-up: open in the side panel").first().waitFor(); await page.keyboard.press("Enter");
     await page.locator('[data-testid="follow-up-view-panel"]').filter({ visible: true }).first().waitFor({ timeout: 60_000 });
