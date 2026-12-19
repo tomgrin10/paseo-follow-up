@@ -47,3 +47,39 @@ export function rerunResultText(repo: string, number: number, out: { reran: read
   return parts.join(" ") || `Nothing on ${ref} could be rerun: no failed ${forgeOf(repo) === "gitlab" ? "jobs in its latest pipeline" : "check runs on its latest commit"}.`;
 }
 const and = (xs: readonly string[]) => xs.length < 2 ? xs.join("") : `${xs.slice(0, -1).join(", ")} and ${xs.at(-1)}`;
+
+/** What the checks actions read of a tracked PR: its key, state and failing checks (a full workspace's PR or a list's). */
+export type ChecksPr = { key: string; snapshot?: { state?: string; failedChecks?: readonly string[]; otherFailedChecks?: readonly string[]; cancelledChecks?: readonly string[] } | null };
+
+/** A tracked PR's failing checks as Rerun failed checks reads them (invariant 476): required and optional alike, and required ones cancelled with nothing newer (invariant 855). */
+export function rerunFailed(pr: Pick<ChecksPr, "snapshot">): string[] {
+  return [...pr.snapshot?.failedChecks ?? [], ...pr.snapshot?.otherFailedChecks ?? [], ...pr.snapshot?.cancelledChecks ?? []];
+}
+
+/** The workspace's only open PR with failing checks, or null: what a repair (a batch's Send) offers Rerun for. */
+export function onlyFailingPr<P extends ChecksPr>(prs: readonly P[] | undefined): P | null {
+  const failing = (prs ?? []).filter(p => p.snapshot?.state === "OPEN" && rerunFailed(p).length > 0);
+  return failing.length === 1 ? failing[0] : null;
+}
+
+/** What a Needs-you card says about its subject: the PRs it names, and whether it states an ask at all. */
+export type ChecksCard = { kind: string; factsPr?: string | null; moves?: readonly { prKey?: string | null }[]; links?: readonly { pr?: string | null }[] };
+
+/** The PR a card names: its facts' PR, else a move's, else a link's; null when it names none. */
+export function cardPrKey(card: ChecksCard): string | null {
+  return card.factsPr ?? card.moves?.find(m => m.prKey)?.prKey ?? card.links?.find(l => l.pr)?.pr ?? null;
+}
+
+/**
+ * The PR a Needs-you card's checks actions (Rerun failed checks) speak for, or null for none
+ * (`a-checks-action-names-its-own-pr`). A card that names a PR speaks for that PR only. A card that names none speaks
+ * for the workspace's only failing PR only when it states no ask of its own (kind "unknown": Follow-up's own line, such
+ * as "1 repair ready"); an agent's ask, a permission, an error or a decision is about something else, so it gets no
+ * checks action from a PR it never named. 2026-12-17: an action card asking the developer to renew a login showed
+ * "Rerun failed checks" because its workspace had one failing PR.
+ */
+export function cardChecksPr<P extends ChecksPr>(card: ChecksCard, prs: readonly P[] | undefined): P | null {
+  const named = cardPrKey(card);
+  if (named) return (prs ?? []).find(p => p.key === named) ?? null;
+  return card.kind === "unknown" ? onlyFailingPr(prs) : null;
+}

@@ -6,7 +6,7 @@ import { useRoutedRpc as useRpc } from "./fleet";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import type { Pr } from "../shared/model";
 import { controlRpc, rerunChecksRpc } from "../shared/contracts";
-import { rerunBlock } from "../shared/rerun-checks";
+import { rerunBlock, rerunFailed } from "../shared/rerun-checks";
 import { refOf } from "../shared/forge";
 import { Button, errorText, text, type Theme } from "./kit";
 import { useText } from "./i18n";
@@ -14,16 +14,7 @@ import { useText } from "./i18n";
 /** What the button reads of a tracked PR: the full workspace's PR or a list's (Needs you reads the list form). */
 export type RerunPr = Pick<Pr, "key" | "repo" | "number"> & { snapshot?: { head?: string; state?: string; failedChecks?: readonly string[]; otherFailedChecks?: readonly string[]; cancelledChecks?: readonly string[] } | null };
 
-/** A tracked PR's failing checks as Rerun failed checks reads them (invariant 476): required and optional alike, and required ones cancelled with nothing newer (invariant 855). */
-export function rerunFailed(pr: Pick<RerunPr, "snapshot">): string[] {
-  return [...pr.snapshot?.failedChecks ?? [], ...pr.snapshot?.otherFailedChecks ?? [], ...pr.snapshot?.cancelledChecks ?? []];
-}
-
-/** The workspace's only open PR with failing checks, or null: what a card that names no PR offers Rerun for. */
-export function onlyFailingPr<P extends RerunPr>(prs: readonly P[] | undefined): P | null {
-  const failing = (prs ?? []).filter(p => p.snapshot?.state === "OPEN" && rerunFailed(p).length > 0);
-  return failing.length === 1 ? failing[0] : null;
-}
+export { onlyFailingPr, rerunFailed, cardChecksPr } from "../shared/rerun-checks";
 
 /**
  * Rerun failed checks on a tracked PR (invariant 476, `rerun-failed-checks-is-one-action`): the one client hook every

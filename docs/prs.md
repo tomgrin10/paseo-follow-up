@@ -514,9 +514,12 @@ Agents call `rerun_checks` (tracked PRs) or `pr_batch` `rerun_checks` (the page)
 - **Double clicks:** a click in flight is shared, and a second one at the same head within two minutes answers from
   the first without asking GitHub again. After a rerun, the button reads "Checks rerunning" until the PR's head or its
   failing checks change; the next read shows the checks running.
-- **On Needs you's cards:** a card that names a PR offers it for that PR; one that names none (a repair batch's "Send
-  1 repair", a brief like "1 repair ready") offers it beside Send only while exactly one open PR in the workspace has
-  failing checks (`onlyFailingPr`, `client/check-actions.tsx`), so it never guesses between two.
+- **On Needs you's cards:** a card that names a PR (its facts, a move or a link) offers it for that PR only. A
+  repair batch's "Send 1 repair", and a brief that states no ask of its own ("1 repair ready", kind `unknown`), offer
+  it beside Send only while exactly one open PR in the workspace has failing checks (`onlyFailingPr`). Any other card
+  that names no PR (an agent's action, decision or review ask, a permission, an error) never gets it: it is about
+  something else (`cardChecksPr`, `shared/rerun-checks.ts`, status invariant `a-checks-action-names-its-own-pr`;
+  2026-12-17, a card asking to renew a login showed Rerun failed checks).
 - **Not offered:** a closed PR, one whose checks pass, a head Follow-up hasn't read, a repository the developer can't
   write to (the page knows from its read).
 - **Add to repairs on the page:** the pane lists a tracked PR's failing optional checks (not required to merge) with

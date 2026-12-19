@@ -14,7 +14,7 @@ import { applyEntryPatch, diffEntry, listEntrySchema, sameJson, type ListWorkspa
 import { z } from "zod";
 import { decodeLastKnown, encodeLastKnown } from "./last-known";
 import { answerMessage, chatPick, duplicateOpenQuestions, findTaskCover, isOpen, isOther, pointedQuestions, TASK_DONE, taskCardsFor, taskNeed, turnQuestions, parseAnswerMessage, parseAnswersMessage } from "./questions";
-import { askExpired, briefAnswer, briefAnswers, briefAsks, briefStep, pickBrief, quietDone, reviewersBriefPr, shouldReopen, shownBrief, type Brief } from "./brief";
+import { BRIEF_KINDS, askExpired, briefAnswer, briefAnswers, briefAsks, briefStep, pickBrief, quietDone, reviewersBriefPr, shouldReopen, shownBrief, type Brief } from "./brief";
 import { workspaceHeadline, sayNew, repeatsRow, flagHeadline, HEADLINE_WORD, FYI_KEYS, isAsk } from "./headline";
 import { endedPrs, finishOutlived, flagFate, inboxRowSchema, newEntry, prEndEvent, REASONS, reduce, subagentsOf, type InboxRow } from "./inbox";
 import { blockedOnDeveloper, completionCheck, liveWorkingTask, summary, type Pr } from "./model";
@@ -57,6 +57,7 @@ import { questionText } from "./questions";
 import { estFormHeight, footPin, pinnedHeight, PIN_SHARE, questionLayout, questionColumns, MEASURE_PX, PANE_PX, WIDE_MIN, WIDE_READERS } from "./question-layout";
 import { refOf, prRef, refsIn } from "./forge";
 import { lazySchema } from "./lazy-schema";
+import { cardChecksPr } from "./rerun-checks";
 export { reopenViolations } from "./reopen";
 
 /** Invariants 313 and 314: two invented projects, app and web, one row labelled billing. */
@@ -847,6 +848,21 @@ export const INVARIANTS: Invariant[] = [
         const a = q.answer;
         if (!a?.words?.trim() || isOther(a.choice) || !q.options.some(o => o.letter === a.choice)) continue;
         if (parseAnswerMessage(answerMessage(q, a.choice, a.words))?.words !== a.words.trim()) return `${q.id}'s note on ${a.choice} doesn't reach the agent`;
+      }
+      return null;
+    },
+  },
+  {
+    id: "a-checks-action-names-its-own-pr",
+    why: "2026-12-17, the developer: an action card asking them to renew a login (a task with no PR) showed \"Rerun failed checks\", because the card fell back to its workspace's only failing PR. A card's checks actions speak only for the PR the card names; a card naming none gets them only when it states no ask of its own (cardChecksPr).",
+    check(w) {
+      for (const kind of BRIEF_KINDS) {
+        const own = cardChecksPr({ kind, factsPr: null, moves: [], links: [] }, w.prs);
+        if (own && kind !== "unknown") return `a ${kind} card naming no PR offers checks actions for ${own.key}`;
+        for (const named of w.prs) {
+          const got = cardChecksPr({ kind, factsPr: null, moves: [], links: [{ pr: named.key }] }, w.prs);
+          if (got && got.key !== named.key) return `a ${kind} card about ${named.key} offers checks actions for ${got.key}`;
+        }
       }
       return null;
     },

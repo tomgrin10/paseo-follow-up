@@ -1,0 +1,1 @@
+- A Needs-you card about something other than a PR, such as renewing a login, no longer shows "Rerun failed checks".
