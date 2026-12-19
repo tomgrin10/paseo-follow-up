@@ -441,7 +441,9 @@ Queued with when it retries, Retrying, Failed with **Retry**, Not sent) and clea
 - **Client:** `client/home.tsx`, `client/home-list.tsx`, `client/home-chrome.tsx`, `client/home-view.ts`,
   `client/home-data.ts` ([client.md](client.md)).
 - **The Assistant** is pinned on Home. Its own inbox row (`overseer`) stays out of every count
-  ([ai-roles.md](ai-roles.md)).
+  ([ai-roles.md](ai-roles.md)). Its open decision or action, flagged and not snoozed, is what its pinned row shows as
+  "Asks you" on Home, the sidebar view and phones (`overseerAsk`), and the panel draws the same card
+  (`overseerCard`): one list of asking kinds, `OVERSEER_ASK_KINDS` in `shared/overseer.ts`.
 - **Priority sort** reads `follow.priorities` ([ai-roles.md](ai-roles.md)).
 
 ## Filters

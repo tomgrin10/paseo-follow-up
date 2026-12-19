@@ -512,6 +512,29 @@ export function approvesNewWorkspace(message: string | null | undefined, proposa
  * surface and width (P3-19: three variants read as three features). Start lives in the pane the row opens.
  */
 export const OVERSEER_INVITE = "Ask about any workspace or agent";
+/**
+ * The Assistant's card kinds that ask the developer for something (invariant assistant-cards-pend-everywhere): a
+ * decision and an action. One list, so the panel's card and the pinned row's "Asks you" on Home, the sidebar view and
+ * phones never disagree about which cards wait on the developer (#999: an open action showed its card in the panel
+ * while the row stayed idle, because the row checked decisions only).
+ */
+export const OVERSEER_ASK_KINDS: readonly string[] = ["decision", "action"];
+/**
+ * The card the Assistant panel draws after the conversation: an open brief of an asking kind, with something to act
+ * on (a decision's options; an action's Done). A decision without options is answered in the chat, so it draws no card.
+ */
+export function overseerCard<B extends { state: string; kind: string; decisions?: readonly { options: readonly unknown[] }[] }>(brief: B | null | undefined): B | null {
+  if (!brief || brief.state !== "open" || !OVERSEER_ASK_KINDS.includes(brief.kind)) return null;
+  return brief.kind === "decision" && !brief.decisions?.some(d => d.options.length) ? null : brief;
+}
+/**
+ * The Assistant's open ask that the pinned row shows as pending: an open brief of an asking kind, still flagged
+ * (`needs`: Dismiss and Done clear it) and not snoozed. The one source for the row's "asks" state on every surface.
+ */
+export function overseerAsk(row: Pick<InboxRow, "needs" | "snooze" | "brief"> | null | undefined): NonNullable<InboxRow["brief"]> | null {
+  const b = row?.brief;
+  return b && b.state === "open" && OVERSEER_ASK_KINDS.includes(b.kind) && row!.needs && !row!.snooze ? b : null;
+}
 /** The pinned row's state and line, from the Overseer's status and its own inbox row. Null: the Overseer is off. */
 /**
  * The pinned Overseer row: its state, its line and the day's dot (invariant 323). While it's idle or not started yet
@@ -525,7 +548,8 @@ export function overseerRowState(status: { enabled: boolean; agentId: string | n
   if (!status.agentId) return { state: "start", line: day?.line ?? OVERSEER_INVITE, dot };
   if (status.error) return { state: "error", line: `Couldn't bring it back: ${status.error}`, dot };
   if (row && ["running", "initializing"].includes(row.status)) return { state: "running", line: "Working on your ask…", dot };
-  if (row?.brief?.state === "open" && row.brief.kind === "decision" && row.needs && !row.snooze) return { state: "asks", line: `Asks you · ${row.brief.ask}`, dot };
+  const ask = overseerAsk(row);
+  if (ask) return { state: "asks", line: `Asks you · ${ask.ask}`, dot };
   return { state: "idle", line: day?.line ?? OVERSEER_INVITE, dot };
 }
 

@@ -2,9 +2,10 @@ import { testStore, rm, tempDir } from "./support/store-temp-dir";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFile, writeFile } from "node:fs/promises";
+import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import {
-  approvesNewWorkspace, branchFor, digestFile, digestLine, forwardedSender, overseerRowState, OVERSEER_LABEL, pageRows, routeDecision, scoreCandidates,
+  approvesNewWorkspace, branchFor, digestFile, digestLine, forwardedSender, listOverseerRow, overseerAsk, overseerCard, overseerRowState, OVERSEER_LABEL, pageRows, routeDecision, scoreCandidates,
   workspaceTitleFor, workstreams, type WorkstreamRow,
 } from "../shared/overseer";
 import { buildHome } from "../shared/home";
@@ -709,4 +710,41 @@ test("the-assistant-is-never-the-overseer: an agent an older version titled Over
     assert.deepEqual(renamed, expect ? [[f.ov, "Assistant"]] : [], title);
   }
   assert.deepEqual(f.timelineReads, [], "naming reads no timeline");
+});
+
+test("assistant-cards-pend-everywhere: an open action asks on the pinned row like a decision, until dismissed, snoozed or done (#999)", () => {
+  const on = { enabled: true, agentId: "ov", error: null };
+  const needs = { reasons: [{ reason: "finished" as const, at: at(2), detail: "x", dedupeKey: "d" }], since: at(2) };
+  const card = (kind: string, patch: Record<string, unknown> = {}) => ({ kind, source: "agent", state: "open", ask: "Rotate the staging token for acme-billing", decisions: kind === "decision" ? [{ question: "Which region?", options: [{ letter: "A", label: "East" }] }] : [], ...patch });
+  for (const kind of ["action", "decision"]) {
+    const open = row("ov", { needs, brief: card(kind) as never });
+    assert.deepEqual(overseerRowState(on, open), { state: "asks", line: "Asks you · Rotate the staging token for acme-billing", dot: false }, `${kind}: Home's row asks`);
+    assert.equal(listOverseerRow(on, open, "")?.state, "asks", `${kind}: the sidebar view's row asks too`);
+    assert.ok(overseerCard(open.brief), `${kind}: the panel draws its card`);
+    assert.equal(overseerRowState(on, { ...open, needs: null })?.state, "idle", `${kind}: dismissed`);
+    assert.equal(overseerRowState(on, { ...open, snooze: { until: at(-30) } as never })?.state, "idle", `${kind}: snoozed`);
+    for (const state of ["answered", "closed"]) assert.equal(overseerRowState(on, { ...open, brief: card(kind, { state }) as never })?.state, "idle", `${kind}: ${state}`);
+    assert.equal(overseerRowState(on, { ...open, status: "running" })?.state, "running", `${kind}: working keeps its own line`);
+  }
+  // Kinds that don't ask the developer never pend, and draw no card.
+  for (const kind of ["done", "error", "paused", "unknown"]) {
+    assert.equal(overseerRowState(on, row("ov", { needs, brief: card(kind) as never }))?.state, "idle", kind);
+    assert.equal(overseerCard(card(kind)), null, kind);
+  }
+  // A decision without options is asked in the chat: it still pends on the row, with no card in the panel.
+  assert.equal(overseerAsk(row("ov", { needs, brief: card("decision", { decisions: [{ question: "Which?", options: [] }] }) as never }))?.kind, "decision");
+  assert.equal(overseerCard(card("decision", { decisions: [{ question: "Which?", options: [] }] })), null);
+});
+
+test("assistant-cards-pend-everywhere: every surface reads the Assistant's pending card from shared/overseer.ts, never its own kind check", () => {
+  const panel = readFileSync(new URL("../client/overseer-panel.tsx", import.meta.url), "utf8");
+  assert.match(panel, /overseerCard\(b\)/, "the panel's card comes from overseerCard");
+  for (const file of ["client/overseer-panel.tsx", "client/home.tsx", "client/home-list.tsx", "client/sidebar-view.tsx", "client/assistant-side.tsx"]) {
+    const src = readFileSync(new URL(`../${file}`, import.meta.url), "utf8");
+    assert.doesNotMatch(src, /state:\s*"asks"/, `${file} sets no "asks" state of its own (overseerRowState does)`);
+  }
+  for (const file of ["client/overseer-panel.tsx", "client/sidebar-view.tsx", "client/assistant-side.tsx"]) {
+    const src = readFileSync(new URL(`../${file}`, import.meta.url), "utf8");
+    assert.doesNotMatch(src, /kind === "(decision|action)"/, `${file} names no card kind of its own`);
+  }
 });
