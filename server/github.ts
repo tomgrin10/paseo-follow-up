@@ -13,7 +13,7 @@ import { githubUsage, withGithub } from "./github-usage";
 import { githubSetup, type GithubSetup } from "./github-setup";
 import { githubOffText, type GithubOff } from "../shared/github-setup";
 import { splitReviewers, TEAM_SLUG, USER_LOGIN } from "../shared/reviewers";
-import { forgeOf, repoOfKey } from "../shared/forge";
+import { forgeOf, gitlabMrApi, repoOfKey } from "../shared/forge";
 import { RERUN_CONCLUSIONS } from "../shared/rerun-checks";
 import { queueEventsOf, requeue, resolveQueue, type MergeQueueSetting } from "../shared/merge-queue";
 import type { Gitlab } from "./gitlab";
@@ -555,8 +555,37 @@ export class Github {
     }
     return result;
   }
+  /**
+   * Whether a PR register_pr is about to store exists (invariant 1059, `register-checks-the-pr-exists`): one read, cost 1,
+   * only for a PR not tracked yet. "no-repo": no signed-in account sees the repository (every account was asked, as
+   * reads do); "no-pr": it has no such number. Anything uncertain (GitHub off, out of budget, a failed read, glab
+   * missing) is "unknown", and register_pr stores the PR as before: a refusal needs the host's own answer.
+   */
+  async prExists(repo: string, number: number): Promise<"found" | "no-repo" | "no-pr" | "unknown"> {
+    if (forgeOf(repo) === "gitlab") {
+      try {
+        const lab = await this.gitlab();
+        if (!lab.readNow) return "unknown";
+        await lab.readNow(repo, gitlabMrApi(repo, number));
+        return "found";
+      } catch (error) { return (error as { status?: number })?.status === 404 ? "no-pr" : "unknown"; }
+    }
+    if (await this.off()) return "unknown";
+    const [owner, name] = repo.split("/");
+    if (budgetTier(this.budgetOf(owner), this.now()) === "critical") return "unknown";
+    try {
+      const payload = await withGithub({ path: "pr-check" }, () => this.api.graphql(repo, `query($owner:String!,$name:String!){repository(owner:$owner,name:$name){pullRequest(number:${Math.trunc(number)}){number}}}`, { owner, name }));
+      const errors = (payload?.errors ?? []) as Node[];
+      if (errors.some(e => e.type === "RATE_LIMITED" || e.type === "RATE_LIMIT")) return "unknown";
+      const notFound = (at: number) => errors.some(e => e.type === "NOT_FOUND" && Array.isArray(e.path) && e.path.length === at);
+      const repository = payload?.data?.repository;
+      if (repository === null && notFound(1)) return "no-repo";
+      if (repository && repository.pullRequest === null) return "no-pr";
+      return repository?.pullRequest ? "found" : "unknown";
+    } catch { return "unknown"; }
+  }
   /** The GitLab reader, imported the first time a GitLab PR is observed. Tests replace it. */
-  gitlab: () => Promise<Pick<Gitlab, "observe">> = () => this.gitlabLoad ??= import("./gitlab").then(m => new m.Gitlab(undefined, this.now, this.budgets));
+  gitlab: () => Promise<Pick<Gitlab, "observe"> & Partial<Pick<Gitlab, "readNow">>> = () => this.gitlabLoad ??= import("./gitlab").then(m => new m.Gitlab(undefined, this.now, this.budgets));
   private gitlabLoad: Promise<Gitlab> | null = null;
   private async observeGitlab(prs: Pr[], o: ObserveOptions): Promise<Map<string, Observation>> {
     try { return await (await this.gitlab()).observe(prs, o); }

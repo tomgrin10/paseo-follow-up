@@ -27,3 +27,13 @@ export function registerPr(w: Workspace, agentId: string, { repo, number, stack,
   else w.prs.push({ registeredAgentId: agentId, key, repo, number, stack, parent, disposition: disposition ?? null, snapshot: null, error: null, ...(agentMerges !== undefined ? { agentMerges } : {}), ...(recordedState ? { recordedState } : {}) });
   return { key, altered };
 }
+
+/**
+ * register_pr's refusal when the PR's host says it doesn't exist (`register-checks-the-pr-exists`), naming the slug and
+ * where to check it; null when it was found or the answer is uncertain (stored as before).
+ */
+export function missingPrError(seen: "found" | "no-repo" | "no-pr" | "unknown", repo: string, number: number): string | null {
+  if (seen === "no-repo") return `No repository ${repo} that Follow-up's accounts can see, so ${prKeyOf(repo, number)} wasn't registered. Check its owner and name (git remote get-url origin), then call again.`;
+  if (seen === "no-pr") return `${repo} has no PR ${number} that Follow-up's accounts can see, so it wasn't registered. Check the number and the repo, then call again.`;
+  return null;
+}

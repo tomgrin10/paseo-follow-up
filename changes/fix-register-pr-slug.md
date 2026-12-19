@@ -1,0 +1,2 @@
+- An agent can no longer register a PR in a repository that doesn't exist, such as a mistyped org; it's told the slug to check.
+- An agent can now take out one wrongly registered PR, with a reason, without editing files.
