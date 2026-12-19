@@ -9,7 +9,10 @@
    host only when a read paired it, and then only from a public address checked in the connection's own lookup
    (`fetchPublicImage`); a GitLab upload goes through glab (invariant 411). A private attachment's signature lasts 300 s,
    so a kept read holding one is read again after `SIGNED_FRESH_MS` (one request; a limit keeps the last read, invariant
-   438), and the bytes are kept in memory by the source as written (`PrImages`, `IMAGE_CACHE_BYTES`), so a re-signed
+   438), and only then: the kept read is stamped with the PR's own update time from either read, so the list's search
+   landing before or after the pane's first read never re-reads it sooner. Freshness is judged by the injected clock
+   (`now`) only; real time bounds network waits alone (2026-12-19: CI re-read a signed read at 2 min when the list
+   landed second), and the bytes are kept in memory by the source as written (`PrImages`, `IMAGE_CACHE_BYTES`), so a re-signed
    link isn't fetched again. The pane loads at most 40 images a PR, 4 at a time, none through GitHub's API. 2026-12-14,
    the developer: a private repository's PR showed its before/after screenshots, and the images in its comments, as link
    rows (the screenshots sat in a bucket GitHub draws through camo, which wasn't read; comments were never paired).
