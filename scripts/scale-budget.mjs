@@ -278,6 +278,21 @@ export const IDLE_EXTRA_WINDOWS = 2;
 /** A drop this large within SETTLE_DROP_SAMPLES samples (500 ms apart) is a settle: the smallest seen was 37 MB. */
 export const SETTLE_DROP_MB = 20;
 export const SETTLE_DROP_SAMPLES = 6;
+/**
+ * The idle window reads a settled worker (`idle-reads-after-a-settle`, 2026-12-18): #1027's eight test:scale readings
+ * had no HeapSettler settle anywhere, the worker short of its 48 MB growth trigger, so each idle median sat wherever V8's
+ * own collections left RSS in that band and the base alone read 213-230 MB on one runner. The worker now settles on its
+ * first quiet minute 8 MB over its floor (start-up counts as busy, server/memory.ts), and scale-check holds the window
+ * until heartbeat.json reports a settle, at most IDLE_SETTLE_WAIT_MS: "settled" once one is reported, "clear" when none
+ * is owed (RSS under the floor plus IDLE_SETTLE_OWED_MB), "owed" otherwise. A reading still owed one is out of phase.
+ */
+export const IDLE_SETTLE_OWED_MB = 8;
+export const IDLE_SETTLE_WAIT_MS = 180_000;
+export function idleSettleState(memory) {
+  if (!memory) return "owed";
+  if ((memory.settles ?? []).length) return "settled";
+  return Number.isFinite(memory.floorMb) && Number.isFinite(memory.rssMb) && memory.rssMb < memory.floorMb + IDLE_SETTLE_OWED_MB ? "clear" : "owed";
+}
 /** In phase: no settle (`s`, seconds from the window's start) from SETTLE_CLEAR_MS before it to its end; null unknown. */
 export function idleInPhase(settles, windowS) {
   if (!Array.isArray(settles)) return null;

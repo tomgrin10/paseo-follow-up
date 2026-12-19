@@ -217,7 +217,10 @@ test("burst-return-reads-a-return-without-a-settle: CI's no-settle runs pass, an
     const prior = r.settles.filter(x => x.s < lastGapS).at(-1)!.after;
     let fired = 0; let now = 0;
     const s = new HeapSettler({ growthMb: 48, minGapMs: 120_000, now: () => now, rssMb: () => prior, cpuMs: () => 0, compact: () => { fired++; return true; } });
-    s.observe(prior); const returnedAt = last.findIndex(x => x < prior + 48);
+    s.observe(prior);
+    // A settler past its start-up settle (idle-reads-after-a-settle), as this one was by the last gap.
+    for (let i = 0; i < 12; i++) { now += 5_000; s.observe(prior + 8, 0); } assert.equal(fired, 1, `${id}: start-up's settle`); fired = 0; now += 120_000;
+    const returnedAt = last.findIndex(x => x < prior + 48);
     for (const mb of last.slice(returnedAt)) { now += 5_000; s.observe(mb, 0); }
     assert.equal(fired, 0, `${id}: nothing left for the settler after V8's return`);
     const v = burstReturnVerdict(r.gapsMb, { baselineMb, settleMb });
@@ -888,6 +891,41 @@ test("idle phase: scale-readings leaves out-of-phase readings out of the idle nu
   assert.equal(out.status, 0, out.stderr + out.stdout);
   assert.match(out.stdout, /5 of 20 readings out of phase/);
   assert.match(out.stdout, new RegExp(`judged peaks \\(since [^)]*\\): median ${CI_PEAK_P50_MB} MB`));
+});
+
+// idle-reads-after-a-settle. 2026-12-18 #1027 (a client-only change) failed its same-runner idle check (+7 MB against
+// 5.6): all eight test:scale readings had no HeapSettler settle anywhere (idleSettles: []), the worker short of its
+// 48 MB growth trigger, so each idle median sat wherever V8's own collections left RSS and the base alone read
+// 213-230 MB on one runner. The shape below is invented in that run's form.
+test("idle-reads-after-a-settle: a worker that never reached its growth trigger settles once, and the window waits for it", async () => {
+  const { idleSettleState, IDLE_SETTLE_OWED_MB, IDLE_SETTLE_WAIT_MS, SETTLE_CLEAR_MS } = await import("../scripts/scale-budget.mjs");
+  const { HeapSettler } = await import("../server/memory");
+  // A worker after start-up's compaction (floor 205), quiet, never 48 MB over its floor.
+  let now = 0; let rss = 205; let fired = 0;
+  const s = new HeapSettler({ growthMb: 48, minGapMs: 120_000, now: () => now, rssMb: () => rss, cpuMs: () => 0, compact: () => { fired++; rss = 207; return true; } });
+  // V8's own collections dip under start-up's floor first (CI 2026-12-18: a capped young generation; that dip once
+  // cleared start-up's busy and the worker never settled), then it regrows through the band.
+  const idle = [...Array.from({ length: 8 }, (_, i) => 205 - 3 * (i % 3)), ...Array.from({ length: 72 }, (_, i) => 199 + Math.min(i, 30) + (i % 4))];
+  for (const mb of idle) { now += 5_000; rss = mb; s.observe(mb, 0.002); }
+  assert.ok(Math.max(...idle) < 199 + 48, "never at the growth trigger");
+  assert.equal(fired, 1, "settled once, on the first quiet minute 8 MB over the floor, the dip notwithstanding");
+  assert.ok(s.settles[0]!.beforeMb >= 199 + IDLE_SETTLE_OWED_MB && s.settles[0]!.beforeMb < 199 + 48 && s.settles[0]!.burst === true);
+  // What scale-check reads from heartbeat.json.
+  assert.equal(idleSettleState({ settles: s.settles, floorMb: s.floor(), rssMb: 230 }), "settled");
+  assert.equal(idleSettleState({ settles: [], floorMb: 205, rssMb: 230 }), "owed", "#1027's shape: no settle, 25 MB over the floor");
+  assert.equal(idleSettleState({ settles: [], floorMb: 205, rssMb: 205 + IDLE_SETTLE_OWED_MB - 1 }), "clear", "within the margin nothing is owed");
+  assert.equal(idleSettleState(null), "owed", "no heartbeat yet");
+  assert.equal(idleSettleState({ settles: [], rssMb: 230 }), "owed", "a worker that doesn't report its floor");
+  // The settle lands on the first quiet minute (the median opens ~35 s in) and the heartbeat reports it within a minute.
+  assert.ok(IDLE_SETTLE_WAIT_MS >= 60_000 + 60_000 && IDLE_SETTLE_WAIT_MS <= SETTLE_CLEAR_MS + 60_000, `${IDLE_SETTLE_WAIT_MS} ms`);
+  // scale-check holds the plain window while a settle is owed, and a reading still owed one is out of phase.
+  const src = await readFile("scripts/scale-check.mjs", "utf8");
+  assert.match(src, /settleState === "owed" && Date\.now\(\) < settleWaitUntil \? Math\.max\(from, Date\.now\(\)\) : from/);
+  assert.match(src, /worker\.idleInPhase = phased \? settleState !== "owed" && /);
+  assert.match(src, /idleSettle: worker\.idleSettle/);
+  // The worker's margin and the check's are the same number.
+  assert.match(await readFile("server/memory.ts", "utf8"), /this\.o\.burstMb \?\? 8\)/);
+  assert.equal(IDLE_SETTLE_OWED_MB, 8);
 });
 
 test("idle phase: scale-check waits out a settle in its plain idle window and says so on the scale-diag line", async () => {
