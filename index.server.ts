@@ -117,7 +117,7 @@ import { Deployments } from "./server/deployments";
 import { AgentHooks } from "./server/agent-hooks";
 import { CodexHooks } from "./server/codex-hooks";
 import { withSessionMcp } from "./server/session-mcp";
-import { attachableTools, nativeTools, nativeToolsAvailable, PREFIX, type Invoke, type Live } from "./server/native-tools";
+import { attachableTools, nativeTools, nativeToolsAvailable, PREFIX, toolDelivery, type Invoke, type Live } from "./server/native-tools";
 import { openFlags, sessionToolsPath, sessionToolsRecord, sweepSessionFiles } from "./server/session-tools";
 import { restartNoticeFor, sessionToolsFor, type SessionToolsRecord } from "./shared/turn-checks.mjs";
 import { compact, teach } from "./server/mcp.mjs";
@@ -183,7 +183,8 @@ import { baseProvider, blockedTools, isAcp, openCapabilities, providerKinds, pro
 import { SessionCapabilities, withoutCapabilities } from "./server/session-capabilities";
 import { noteOpen } from "./server/tools-off-open";
 import { ToolsOffCards } from "./server/tools-off-cards";
-import { TOOLS_OFF_KIND, TOOLS_OFF_VERSION } from "./shared/tools-off";
+import { TOOLS_OFF_KIND, TOOLS_OFF_VERSION, turnOnTargets } from "./shared/tools-off";
+import { turnOnTools, TurnOnRuns } from "./server/tools-turn-on";
 import { ReportWorkspaces, reportPlace } from "./server/report-send";
 type ServerInfoClient = { getLastServerInfoMessage?: () => ServerInfo };
 import { inboxAnswer } from "./server/etag";
@@ -1087,7 +1088,11 @@ export default function contribute(server: PluginServerContext) {
     // any provider that takes MCP servers. FOLLOW_UP_TOOL_PROVIDERS narrows it for the isolated harness only.
     const providers = process.env.FOLLOW_UP_TOOL_PROVIDERS ? process.env.FOLLOW_UP_TOOL_PROVIDERS.split(",") : null;
     if (request.purpose !== "interactive" || (providers && !providers.includes(request.provider)) || request.labels["plugin-tools/enabled"] === "false") return request;
-    if (process.env.FOLLOW_UP_FORCE_STDIO !== "1" && nativeToolsAvailable(request, await paseoConfig())) {
+    const delivery = toolDelivery(request, await paseoConfig());
+    // an-explicit-off-is-respected: the developer turned Paseo's tools off for this host or provider, so Follow-up offers
+    // none (no native tools, no stdio bridge); the agent's line and Settings say why (FOLLOW_UP_TOOLS=off).
+    if (delivery === "off") return { ...request, env: { ...request.env, FOLLOW_UP_TOOLS: "off", FOLLOW_UP_PROVIDER: baseProvider(request.provider) } };
+    if (process.env.FOLLOW_UP_FORCE_STDIO !== "1" && delivery === "native") {
       toolTransport = "native (Paseo's agent MCP)";
       const flags = { ...openFlags({ recovery, root, overseer, inbox: promotable, mainBrief: !!brief, off: agentText.featuresOff(await inboxSettings()) }), ...(linked ? { linked: true } : {}) };
       const env = { ...request.env, FOLLOW_UP_TOOLS: "native", FOLLOW_UP_PROVIDER: baseProvider(request.provider), ...(flags.root ? { FOLLOW_UP_ROOT: "1" } : {}), ...(flags.overseer ? { FOLLOW_UP_OVERSEER: "1" } : {}) };
@@ -2364,6 +2369,9 @@ export default function contribute(server: PluginServerContext) {
   const seenCapabilities = new SessionCapabilities(join(directory, "provider-capabilities.json"));
   /** A provider's name as Paseo's catalog shows it ("Pi"), from the last read; its id before one. */
   const providerLabel = (provider: string) => providerCatalog.peek()?.providers.find(p => p.id === provider)?.label ?? provider;
+  // Providers whose last session got none of Follow-up's tools, with which switches Turn on can still flip in Paseo's config
+  // (tools-turn-on-waits-for-a-person): one copy for Settings, Home's notice and agent_settings.
+  const toolsOffRows = async () => { const now = await paseoConfig(); return seenCapabilities.toolsOff(providerLabel).map(r => ({ ...r, turnOn: turnOnTargets(r.why, now, r.provider) })); };
   const agentSettingsView = async (catalog: boolean, fresh = false): Promise<AgentSettingsView> => {
     // The catalog first, so the roles show what runs (a default on a provider Paseo lacks moves: runnableRole).
     const cat = catalog ? await providerCatalog.read(fresh) : null;
@@ -2375,7 +2383,9 @@ export default function contribute(server: PluginServerContext) {
     // The same lines Settings draws under the rows, for the agent_settings tool (agent parity).
     const notes = shown ? providerNotes(shown.providers, roles.about.provider) : undefined;
     // Providers whose last session got none of Follow-up's tools, with why: Home's notice, and agents (agent parity).
-    return { notes, toolsOff: seenCapabilities.toolsOff(providerLabel), roles: Object.values(roles).map(r => ({ ...r, summary: roleSummary(r, labelsFor(r, cat)) })), invalid, catalog: shown, wait: await currentWait(), outsideRuns: await outsideRuns.status(), agentMessagesPerHour: await agentSettings.agentMessagesPerHour() };
+    // Turn on: which of each row's switches are still off in Paseo's config (tools-turn-on-waits-for-a-person).
+    const toolsOff = await toolsOffRows();
+    return { notes, toolsOff, roles: Object.values(roles).map(r => ({ ...r, summary: roleSummary(r, labelsFor(r, cat)) })), invalid, catalog: shown, wait: await currentWait(), outsideRuns: await outsideRuns.status(), agentMessagesPerHour: await agentSettings.agentMessagesPerHour() };
   };
   // What's new and Settings -> General. Follow-up's own install comes from Paseo's plugin list, read once per worker.
   const versions = new VersionsStore(directory);
@@ -2525,6 +2535,14 @@ export default function contribute(server: PluginServerContext) {
     feeds.home();
   });
   handle(rpc.setOutsideRunsRpc, async ({ progress }, { paseo }) => { await requireReady(); seen(paseo); await agentSettings.setOutsideRuns(progress); outsideRuns.enabled = progress; void engine.nudge(); return agentSettingsView(true); });
+  // Turn on Paseo's tools (tools-turn-on-waits-for-a-person): the person's button, through Paseo's own config API. An
+  // agent reaches it only by the developer's Approve (OUTSIDE_CODE); the RPC bridge refuses its direct call.
+  const turnOnRuns = new TurnOnRuns();
+  handle(rpc.turnOnToolsRpc, async (input, { paseo }) => {
+    await requireReady(); seen(paseo);
+    const config = (paseo as { config?: { patch?: (p: Record<string, unknown>) => Promise<{ config?: unknown }> } }).config;
+    return turnOnRuns.ask(input, () => turnOnTools(input, { config: () => paseoConfig(), patch: config?.patch ? p => config.patch!(p as never) : null, label: providerLabel }));
+  });
   handle(rpc.setWaitRpc, async ({ enable_wait }, { paseo }) => { await requireReady(); seen(paseo); await agentSettings.setWait(enable_wait); return agentSettingsView(true); });
   handle(rpc.overseerActRpc, async ({ agentId, tool, args }, { paseo }) => {
     await requireReady(); seen(paseo);
@@ -3315,7 +3333,7 @@ export default function contribute(server: PluginServerContext) {
     const asker = { workspaceId: w.id, agentId, askedBy: w.mainAgentId === agentId ? "main" as const : "contributor" as const, agentTitle: agent.title?.trim() || null };
     return { workspaceId: w.id, ...await secretRequests.ask(asker, input as { why: string; secrets: { name: string; kind?: "text" | "pem" | "json"; label?: string }[] }) };
   };
-  const agentActions = new AgentActions({ fleet: { record: () => fleet.record(), queueDispatch: (host, input, text) => fleet.queueDispatch(host, input, text) }, timeZone: () => clientTimeZone, autoSendsHeld: () => !governor.allowsBackground(), store, prActions: actions, engine, inbox, priorities: priorityStore, about, agentSettings, wait: { status: currentWait }, outsideRuns, prWorkflows: () => prWorkflowView(), rpc: rpcBridge, approvals: agentApprovals, display: displayBridge, questions: questionsBridge, filters: filtersNow, installKind: () => onboarding.init().then(f => f.install, () => null), report: { run: (caller, args) => reportKit.reporter.run(caller, args) }, secrets: { ask: askSecrets }, agentTitle: async id => (await api?.agents.ref(id).refresh().catch(() => null))?.agent?.title ?? null,
+  const agentActions = new AgentActions({ fleet: { record: () => fleet.record(), queueDispatch: (host, input, text) => fleet.queueDispatch(host, input, text) }, timeZone: () => clientTimeZone, autoSendsHeld: () => !governor.allowsBackground(), store, prActions: actions, engine, inbox, priorities: priorityStore, about, agentSettings, wait: { status: currentWait }, outsideRuns, toolsOff: toolsOffRows, prWorkflows: () => prWorkflowView(), rpc: rpcBridge, approvals: agentApprovals, display: displayBridge, questions: questionsBridge, filters: filtersNow, installKind: () => onboarding.init().then(f => f.install, () => null), report: { run: (caller, args) => reportKit.reporter.run(caller, args) }, secrets: { ask: askSecrets }, agentTitle: async id => (await api?.agents.ref(id).refresh().catch(() => null))?.agent?.title ?? null,
     pins: {
       async read(workspaceId) {
         const w = await api?.workspaces.ref(workspaceId).refresh().catch(() => null) as { name?: string; title?: string | null; pinnedAt?: string | null } | null | undefined;
@@ -3889,9 +3907,11 @@ export default function contribute(server: PluginServerContext) {
     const stdio = !!opened.mcpServers?.["follow-up"] && !input.request.mcpServers?.["follow-up"];
     if (!background && opened.purpose === "interactive") {
       const config = await paseoConfig();
+      // An explicit off (an-explicit-off-is-respected): Follow-up offered no tools, so the session has none of them.
+      const off = opened.env.FOLLOW_UP_TOOLS === "off";
       // None of Follow-up's tools: the provider's row and a card in this agent's chat, the first time
       // (tools-off-shows-where-you-look), once Paseo shows it's the developer's agent (tools-off-is-the-developers-agent).
-      void noteOpen(opened.provider, input.request, ours, config, stdio, {
+      void noteOpen(opened.provider, input.request, ours, config, { off, stdio }, {
         record: (...args) => seenCapabilities.record(...args),
         offer: (agentId, card) => void toolsOffCards.offer(agentId, card),
         label: providerLabel,

@@ -99,7 +99,7 @@ test("find_action finds by words, gives schemas by name and lists everything wit
   // 21,300 (2026-12-17): the Telegram line's two actions (telegram_status, telegram_act; one act for its four buttons)
   // took it to ~21,120.
   // 21,500 (2026-12-17): telegram_send, the Assistant's answer on Telegram, took it to ~21,300.
-  // 21,800 (2026-12-17, secret requests): request_secrets adds ~250; an action, so it costs no role's list.
+  // 21,800 (2026-12-17, secret requests): request_secrets adds ~250; an action, so it costs no role's list. turn_on_paseo_tools (tools-turn-on-waits-for-a-person, landed 2026-12-17) adds ~120.
   assert.ok(JSON.stringify(all).length < 21_800, "the whole list stays a few thousand tokens");
   assert.equal(findActions({}, callableTools(...ROLES.contributor)).actions.length, 4, "a contributor sees only its own four");
 });

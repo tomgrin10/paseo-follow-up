@@ -35,7 +35,7 @@ function harness(t: Parameters<typeof tempDir>[0], snapshots: Record<string, Age
 
 test("Paseo's own helper agent (internal) with tools off puts nothing on Home, in Settings or in a chat", async t => {
   const h = await harness(t, { helper: [{ internal: true }] });
-  await noteOpen("claude", request("helper", caps({ tools: false })), ["needs_you"], {}, false, h.deps);
+  await noteOpen("claude", request("helper", caps({ tools: false })), ["needs_you"], {}, {}, h.deps);
   assert.deepEqual(h.seen.toolsOff(p => p), []);
   assert.equal(h.seen.get("claude"), null);
   assert.deepEqual(h.cards, []);
@@ -43,10 +43,10 @@ test("Paseo's own helper agent (internal) with tools off puts nothing on Home, i
 
 test("an agent Paseo never shows says nothing; one it shows a moment later is the developer's", async t => {
   const h = await harness(t, { ghost: [], late: [null, { internal: false }] });
-  await noteOpen("codex", request("ghost", caps({ tools: false })), ["needs_you"], {}, false, h.deps);
+  await noteOpen("codex", request("ghost", caps({ tools: false })), ["needs_you"], {}, {}, h.deps);
   assert.deepEqual(h.seen.toolsOff(p => p), []);
   assert.equal(h.reads.filter(id => id === "ghost").length, 3);
-  await noteOpen("codex", request("late", caps({ tools: false })), ["needs_you"], {}, false, h.deps);
+  await noteOpen("codex", request("late", caps({ tools: false })), ["needs_you"], {}, {}, h.deps);
   const rows = h.seen.toolsOff(p => p);
   assert.equal(rows.length, 1);
   assert.equal(rows[0].agentId, "late");
@@ -56,7 +56,7 @@ test("an agent Paseo never shows says nothing; one it shows a moment later is th
 
 test("a session with its tools is recorded at once, without reading the agent", async t => {
   const h = await harness(t, {});
-  await noteOpen("codex", request("a1", caps()), ["needs_you"], {}, false, h.deps);
+  await noteOpen("codex", request("a1", caps()), ["needs_you"], {}, {}, h.deps);
   assert.deepEqual(h.reads, []);
   assert.deepEqual(h.seen.row("codex", null), { acp: false });
 });
@@ -65,8 +65,8 @@ test("a late record never overwrites what a newer session said", async t => {
   const h = await harness(t, {});
   const opened = 1000;
   h.tick(5000);
-  h.seen.record("codex", request("newer", caps()), ["needs_you"], {}, false);
-  h.seen.record("codex", request("older", caps({ tools: false })), ["needs_you"], {}, false, opened);
+  h.seen.record("codex", request("newer", caps()), ["needs_you"], {});
+  h.seen.record("codex", request("older", caps({ tools: false })), ["needs_you"], {}, { openedAt: opened });
   assert.deepEqual(h.seen.toolsOff(p => p), []);
 });
 
