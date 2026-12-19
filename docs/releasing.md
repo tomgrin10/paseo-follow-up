@@ -109,7 +109,7 @@ stop.
    - the tag is on `main`, or a stable `vX.Y.Z` is on its own `release/vX.Y.Z` branch (a
      [stable hotfix](#stable-hotfix); prereleases stay main-only), and it matches `package.json`;
    - trusted publishing (OIDC) authorization;
-   - then runs `npm run verify` and `npm run test:install` with pinned Paseo 0.15.2 and the Claude and Codex CLIs,
+   - then runs `npm run verify` and `npm run test:install` with the Paseo, Claude and Codex CLIs pinned in `scripts/agent-pins.json`,
      and `npm pack --dry-run`.
 
    Then it publishes:

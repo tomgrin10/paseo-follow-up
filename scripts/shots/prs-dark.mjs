@@ -13,7 +13,7 @@ export default {
 
 /**
  * prs-dark (invariant 487): the PR list in dark at 1440 and 2560 and on a phone, one PR open beside it, the list in
- * light (unchanged), and Home in dark, for the row dividers on Paseo 0.21's translucent border (HARNESS_PASEO=0.16).
+ * light (unchanged), and Home in dark, for the row dividers on Paseo 0.21's translucent border (HARNESS_PASEO=newest).
  */
 async function prsDarkShots({ shoot, call }) {
   const { PHONE, PRS_UNREAD, openHome } = kit;

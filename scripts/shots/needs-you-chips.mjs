@@ -44,7 +44,7 @@ async function needsYouChipShots({ shoot: shootAny, call, seeded }) {
     } },
   };
   const surfaces = Object.entries(SURFACES).filter(([name]) => name !== "sidebar" || paseo016);
-  if (!paseo016) log("needs-you-chips: the sidebar view needs Paseo 0.16+ (HARNESS_PASEO=0.16); skipped");
+  if (!paseo016) log("needs-you-chips: the sidebar view needs Paseo 0.16+ (HARNESS_PASEO=newest); skipped");
   // Every option's letter disc stays round, even when its label is cut ("C · Stream exports to o…").
   const discs = async (page, name) => { const d = await page.locator('[aria-label^="Answer Q1 with"]').filter({ visible: true }).evaluateAll(es => es.map(e => { const r = e.firstElementChild?.getBoundingClientRect(); return r ? { w: Math.round(r.width), h: Math.round(r.height) } : null; }).filter(Boolean)); checks.push({ name: `discs-${name}`, d, ok: d.length > 0 && d.every(x => Math.abs(x.w - x.h) <= 1) }); };
   const overflow = async (page, name, width) => { const w = await page.evaluate(() => document.documentElement.scrollWidth); checks.push({ name, scrollWidth: w, width, ok: w <= width }); if (w > width) log(`needs-you-chips: ${name} scrolls sideways: ${w} > ${width}`); };

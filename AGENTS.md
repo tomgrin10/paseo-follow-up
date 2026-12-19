@@ -336,9 +336,11 @@ Guarded by `npm run check:notes` and `release:notes` (`scripts/release-notes.mjs
   outside a live event must check `isLoaded()` first.
 - **CI doesn't run everything.** It runs no live-model check.
   - PR CI (`.github/workflows/ci.yml`) runs the publish workflow's gate: `verify`, `test:install` and
-    `npm pack --dry-run`, with Paseo 0.15.2 and the same Claude and Codex CLIs. `tests/publish-gate.test.ts`
+    `npm pack --dry-run`, with the Paseo, Claude and Codex CLIs pinned in `scripts/agent-pins.json`, the set
+    harness-slot runs too (invariant `agent-pins-one-source`). `tests/publish-gate.test.ts`
     (invariant `publish-gate-checks-run-on-every-pr`) fails when the publish workflow runs a check PR CI doesn't.
-  - Neither has model credentials, so `check-wait` skips there.
+  - Neither has model credentials, so `check-wait` skips there. `check-agent-tools` (in `test:install`) still runs a
+    real claude agent on the pins against a fake model API and fails unless it lists every Follow-up tool.
   - When you touch Wait, run `npm run test:wait-live` locally.
 
 README screenshot flows select questions by their stable reference, never their extracted title. Keep the dialog and Put in chat capture flows consistent when question wording changes.

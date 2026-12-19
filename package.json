@@ -32,7 +32,7 @@
     "verify:quick": "npm run typecheck && npm run check:notes && npm test && node --test button-visibility.test.mjs && npm run test:native && npm run test:trust",
     "test:trust": "node scripts/check-trust-bypass.mjs",
     "preview": "node scripts/check-install.mjs --keep",
-    "test:install": "node scripts/check-install.mjs && node scripts/check-wait.mjs && node scripts/check-archived-lookup.mjs && tsx scripts/check-voice-install.mjs",
+    "test:install": "node scripts/check-install.mjs && node scripts/check-agent-tools.mjs && node scripts/check-wait.mjs && node scripts/check-archived-lookup.mjs && tsx scripts/check-voice-install.mjs",
     "test:move": "tsx scripts/check-move.mjs",
     "test:move:registry": "tsx scripts/check-move.mjs --registry",
     "test:registry-updates": "tsx scripts/check-registry-updates.mjs",

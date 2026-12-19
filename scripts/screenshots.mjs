@@ -166,7 +166,7 @@ const PASEO_MARKS = paseoAtLeast(paseoVersion, 0, 18, 1);
 const sendAgentNote = (client, agentId, helper, body, messageId) => PASEO_MARKS
   ? client.sendMessage(agentId, body, { messageId, sourceAgentId: helper.agentId })
   : client.sendMessage(agentId, `<paseo-system kind="agent-message" source-agent-id="${helper.agentId}" source-agent-title="${helper.title}">\n${body}\n</paseo-system>`, { messageId });
-if (only.includes("sidebar") && only.some(n => n !== "sidebar")) fail("shoot --only sidebar on its own, with HARNESS_PASEO=0.16");
+if (only.includes("sidebar") && only.some(n => n !== "sidebar")) fail("shoot --only sidebar on its own, with HARNESS_PASEO=newest");
 if (only.includes("feeds") && only.length > 1) fail("run --only feeds on its own (npm run test:feeds)");
 // Every selection keeps its strongest lower bound; a new Paseo minor must not fail by its number alone.
 const needs016 = [
@@ -3665,7 +3665,7 @@ async function shootAll({ shoot, seeded, plugin, home, cli, call }) {
     await actPlanned(call, caller, "set_display", { values: { enable_ranker: false } });
     await fs.rm(rankerFile, { force: true });
   }
-  // Sidebar parity (--parity-review, Paseo 0.17 with pins: HARNESS_PASEO=0.16 runs the ~/.local CLI): the sidebar view
+  // Sidebar parity (--parity-review, Paseo 0.17 with pins: HARNESS_PASEO=newest runs agent-pins.json's newestPaseo): the sidebar view
   // as Paseo's sidebar plus Follow-up's line (invariant sidebar-view-is-paseo-s-sidebar-plus-follow-up-s-line). Two
   // workspaces pinned from Follow-up's own row menu (Paseo's pin), then: the view dark and light, the Display menu,
   // Grouping › Project, Home on a phone and on a desktop after Running became Working.
@@ -3732,7 +3732,7 @@ async function shootAll({ shoot, seeded, plugin, home, cli, call }) {
       log(`parity: Home shows Working ${await page.getByText("Working", { exact: true }).count()}, Running ${await page.getByText("Running", { exact: true }).count()}`);
     });
   }
-  // Display filters (--filter-review; pins need Paseo 0.17+, HARNESS_PASEO=0.19): the Project filter off and on, the Display menu, the row
+  // Display filters (--filter-review; pins need Paseo 0.17+, HARNESS_PASEO=newest): the Project filter off and on, the Display menu, the row
   // menu, a peek, Paseo's sidebar badge, Catch up's end and the phone, light and dark. Invented projects app and web.
   if (argv.includes("--filter-review")) {
     const caller = seeded.workspaces.find(w => w.key === "audit").agentId;
@@ -4105,7 +4105,7 @@ async function shootAll({ shoot, seeded, plugin, home, cli, call }) {
     }
     await fs.writeFile(join(out, "sidebar-filter-key.json"), JSON.stringify(results, null, 2));
   }
-  // Review evidence for the sidebar view's row menu (Paseo 0.16+, HARNESS_PASEO=0.16): Follow-up's view picked in
+  // Review evidence for the sidebar view's row menu (Paseo 0.16+, HARNESS_PASEO=newest): Follow-up's view picked in
   // Settings → Sidebar, then a row's menu from a right-click and from Shift+F10; dark and light. On a host without
   // sidebar views this fails at "Follow-up: Needs you" (the option doesn't exist).
   if (argv.includes("--sidebar-review")) {
@@ -4139,7 +4139,7 @@ async function shootAll({ shoot, seeded, plugin, home, cli, call }) {
       });
     }
   }
-  // Each surface keeps its own sort (--only own-sort, Paseo 0.16+: HARNESS_PASEO=0.16): the sidebar view's Sort set to
+  // Each surface keeps its own sort (--only own-sort, Paseo 0.16+: HARNESS_PASEO=newest): the sidebar view's Sort set to
   // Recent from its own Display menu while Home stays on Priority, one desktop frame with both, dark and light. Checks
   // both menus' labels, that Home's order didn't move, and that a reload keeps both (they are host settings).
   if (only.includes("own-sort")) {
@@ -4231,7 +4231,7 @@ async function shootAll({ shoot, seeded, plugin, home, cli, call }) {
     await call("follow.control", { workspaceId: (await call("follow.list", {})).workspaces.find(w => w.title === target)?.id ?? fail(`no workspace titled ${target}`), important: true });
     for (const theme of ["dark", "light"]) for (const d of shots) await frame("after")(theme, d);
     const esc = target.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-    // The sidebar view is Home's list (Paseo 0.16+, HARNESS_PASEO=0.16): its row wears the same star after the title.
+    // The sidebar view is Home's list (Paseo 0.16+, HARNESS_PASEO=newest): its row wears the same star after the title.
     if (paseoAtLeast(paseoVersion, 0, 16)) for (const theme of ["dark", "light"]) await shoot(`important-sidebar-${theme}`, SIDEBAR, theme, async page => {
       await page.goto(`${ORIGIN}/settings/sidebar`);
       await page.getByText("Default view", { exact: true }).first().click();
@@ -4243,7 +4243,7 @@ async function shootAll({ shoot, seeded, plugin, home, cli, call }) {
       if (!await row.getByTestId("follow-up-important").count()) throw new Error(`the sidebar view's ${target} row has no star`);
       await page.waitForTimeout(600);
     });
-    else log("important: the sidebar view needs Paseo 0.16+ (HARNESS_PASEO=0.16); its shots are skipped");
+    else log("important: the sidebar view needs Paseo 0.16+ (HARNESS_PASEO=newest); its shots are skipped");
     // Catch up deals the marked workspace's card in Home's order; its meta line says Important.
     for (const [device, viewport, theme] of [["desktop", DESKTOP, "light"], ["phone", PHONE, "dark"]]) await shoot(`important-catch-up-${device}-${theme}`, viewport, theme, async page => {
       await openHome(page); if (device === "phone") await page.setViewportSize(PHONE);
@@ -4265,7 +4265,7 @@ async function shootAll({ shoot, seeded, plugin, home, cli, call }) {
       await page.waitForTimeout(400);
     });
   }
-  // The sidebar view's status badges (--only badges, Paseo 0.17+ for pins: HARNESS_PASEO=0.16 runs the ~/.local CLI):
+  // The sidebar view's status badges (--only badges, Paseo 0.17+ for pins: HARNESS_PASEO=newest runs agent-pins.json's newestPaseo):
   // the row under the filter bar, above Pinned, at Paseo's narrowest and widest sidebar (its resize handle dragged to
   // each end), light and dark, then with Working filtered. Two workspaces are pinned so Pinned sits under the row.
   // Each count is checked against the rows the filter lists. On a build without the badges (`--before`) only the
@@ -4514,7 +4514,7 @@ async function shootAll({ shoot, seeded, plugin, home, cli, call }) {
     if (tag === "after" && bad.length) { failures.push("sidebar-overlap"); console.error(`[shots] sidebar-overlap: ${bad.map(([k, r]) => `${k}: ${r.violations.join("; ")}`).join(" | ")}`); }
   }
   // Spinners turn in step (--only spinner-phase, invariant 207 spinners-turn-in-step, Paseo 0.17+ for the status
-  // badges: HARNESS_PASEO=0.16 runs the ~/.local CLI). Home at 1440 with the sidebar view beside it: Home's Working rows
+  // badges: HARNESS_PASEO=newest runs agent-pins.json's newestPaseo). Home at 1440 with the sidebar view beside it: Home's Working rows
   // mount first; about half a turn later the sidebar's Working rows are filtered away and back, so they mount later, as
   // a row that turns Working later does. Every Follow-up spinner on the page (the sidebar view's and Home's rows) must
   // then show the same angle (within 4°), and a spinner's centre must hold still at two points of its turn (no wobble,
@@ -4597,7 +4597,7 @@ async function shootAll({ shoot, seeded, plugin, home, cli, call }) {
     }
     await fs.writeFile(join(out, `spinner-phase-${tag}.json`), JSON.stringify(report, null, 2) + "\n");
   }
-  // Review evidence for the Overseer row in the sidebar view (Paseo 0.16+, HARNESS_PASEO=0.16): real states, set up
+  // Review evidence for the Overseer row in the sidebar view (Paseo 0.16+, HARNESS_PASEO=newest): real states, set up
   // the way a developer gets them. Start is the fixture's own (on, never started); asks is the started Overseer asking a
   // decision (its fixture script calls needs_you); error is a restart that failed (overseer.json's error, as
   // server/overseer.ts saves it). Dense desktop, touch, and a filter that keeps the row and marks its match.

@@ -42,7 +42,7 @@ const exec = promisify(execFile);
 // The check drives a real Paseo daemon, so it needs the paseo CLI (CI installs @getpaseo/cli). Without it, local
 // runs skip with a message; in CI a missing CLI is a failure, so the resource budget is always enforced there.
 try { await exec("paseo", ["--version"], { timeout: 30_000 }); } catch {
-  const message = "scale check: the paseo CLI isn't on PATH (npm i -g @getpaseo/cli@0.15.2).";
+  const message = "scale check: the paseo CLI isn't on PATH (npm i -g $(node scripts/pins.mjs --npm @getpaseo/cli)).";
   if (process.env.CI) { console.error(`${message} Required in CI.`); process.exit(1); }
   console.warn(`${message} Skipping.`); process.exit(0);
 }

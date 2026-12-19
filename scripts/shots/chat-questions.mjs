@@ -93,7 +93,7 @@ async function chatQuestionsShots({ shoot, call, seeded, home, cli }) {
   // The first answer landed with no chat on screen: it stays unread (D3) until the developer writes in that chat again.
   if ((await row())?.readAt) throw new Error("chat-questions: the first answer, which landed with no chat on screen, was read");
   // Seen: the chat stays on screen while the second question's answer lands, so it is read at once. Paseo 0.15 has no
-  // composers, so its client can't tell which chat is on screen and skips this (HARNESS_PASEO=0.16 runs it).
+  // composers, so its client can't tell which chat is on screen and skips this (HARNESS_PASEO=newest runs it).
   if (!paseoAtLeast(paseoVersion, 0, 16)) { log(`chat-questions: seen check skipped on Paseo ${paseoVersion} (no composers)`); return; }
   await shoot("cq-seen-chat-desktop-light", DESKTOP, "light", async page => {
     await openChat(page, spec.title, spec.prompt);

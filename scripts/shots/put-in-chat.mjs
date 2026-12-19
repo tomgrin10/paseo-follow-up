@@ -12,7 +12,7 @@ export default {
 };
 
 /**
- * Put in chat (plan #9, Paseo 0.16 or later: run with HARNESS_PASEO=0.16): the question's actions row (Send · Put in
+ * Put in chat (plan #9, Paseo 0.16 or later: run with HARNESS_PASEO=newest): the question's actions row (Send · Put in
  * chat, Copy as an icon with the hover title "Copy answer") on the question dialog (desktop), Home's detail pane (phone)
  * and the dialog the pill's Answer opens, light and dark; then the chat's card right after Put in chat (still open, a
  * quiet "not sent yet" line) and after the message is sent (settled as the pick), invariant 292.
