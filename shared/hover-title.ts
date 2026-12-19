@@ -97,3 +97,14 @@ export function drawLabel(doc: LabelDoc, text: string, palette: LabelPalette = D
   el.style.opacity = "1";
   return el;
 }
+
+/**
+ * What a control with a hint says on hover and long-press (invariant 1009): its hint, after its label when the control
+ * is icon-only (the label then isn't drawn). Null when there is no hint.
+ */
+export function hintTitleText(label: string | null | undefined, hint: string | null | undefined): string | null {
+  const h = hint?.trim();
+  if (!h) return null;
+  const l = label?.trim().replace(/[.\s]+$/, "");
+  return l ? `${l}. ${h}` : h;
+}

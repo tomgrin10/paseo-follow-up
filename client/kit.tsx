@@ -266,7 +266,7 @@ export function PrLinkButton({ link, theme, compact = false }: { link: { url: st
   // Hover previews the PR, a press opens its page in Pull requests (invariants 461, 462); the title would cover the preview.
   const pr = usePrLinkSeam(link.url, tip, () => open(link.url));
   useEffect(() => { if (Platform.OS === "web" && !pr) (tip.current as unknown as { setAttribute?: (k: string, v: string) => void } | null)?.setAttribute?.("title", tr("app.kit.openPr", { reference: link.ref })); }, [link.number, !pr, tr]);
-  return <View ref={tip}><PressScale accessibilityRole="link" accessibilityLabel={link.label} accessibilityHint={pr ? tr("app.kit.opensItInPullRequestsHoverTo") : tr("app.kit.opensInYourBrowser")} hitSlop={compact ? 0 : 6}
+  return <View ref={tip}><PressScale hintTitle={false} accessibilityRole="link" accessibilityLabel={link.label} accessibilityHint={pr ? tr("app.kit.opensItInPullRequestsHoverTo") : tr("app.kit.opensInYourBrowser")} hitSlop={compact ? 0 : 6}
     {...(Platform.OS === "web" ? { href: link.url, hrefAttrs: { target: "_blank", rel: "noopener noreferrer" } } as object : {})}
     onLongPress={pr?.onLongPress}
     onPress={(e: { preventDefault?: () => void }) => { e?.preventDefault?.(); if (pr) pr.onPress(e); else open(link.url); }}

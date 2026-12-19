@@ -252,7 +252,7 @@ Project, Host (two hosts or more) and Labels (once there are any) filters ([need
 and Background (Hidden or Shown); **Arrange**: Group by (Status, Project, None) and Sort by; **Each row**: Title
 (title or branch name) and Details (branch, project, pull request, labels, last activity, its value naming what is on,
 `detailsValue`; each draws in every layout, wide Home rows put branch, project and labels on a line under the row,
-invariant `show-means-shown`). It is one Display field, `home_view` (`shared/home-arrange.ts`), shared with Home; a
+invariant `show-means-shown`; labels only on a workspace's own row, see [Workspace labels](#workspace-labels)). It is one Display field, `home_view` (`shared/home-arrange.ts`), shared with Home; a
 filter on puts a neutral dot on the icon and one "Project: acme/app · 2 need you elsewhere · Clear" line above the list. Paseo's pins (`pinnedAt`) are the Pinned section on top, the Assistant
 first; a host without pins draws none (invariant `sidebar-view-is-paseo-s-sidebar-plus-follow-up-s-line`). Under the
 filter bar, above Pinned, one wrapping row of status badges ("12 Needs you", "4 Working"; `StatusBadges` in
@@ -1073,7 +1073,7 @@ takes away can be under the pointer.
 Invariant 1009 (`an-icon-says-what-it-is`). A control whose face is only an icon (a ×, a gear, a source's mark in the
 Assistant's row, a status glyph) says what it is: `{...hoverTitle(label)}` (`client/hover-title.ts`, the DOM side pure
 in `shared/hover-title.ts`) sets the node's `title` on desktop and shows the same text on a long-press where there is
-no hover (`showLabel`, `client/label-tip.tsx`, standing against the pressed control: `labelPlace` puts it under it, or above it
+no hover (`showLabel`, `client/label-store.ts`; `client/label-tip.tsx` draws it on native, standing against the pressed control: `labelPlace` puts it under it, or above it
 with no room, inside the window, touching within 3 px; on the web one element at the end of the body, above every layer; on
 native the topmost `LabelHost`, which every `Layer` and `ToastHost` mounts; never a toast, so it can't push out an
 Undo); with no words it returns no `onLongPress`; the same words are its `accessibilityLabel`. React Native Web drops a `title` prop on a Pressable or
@@ -1083,7 +1083,9 @@ always carries it, and `SmallButton` and `Segmented` in their icon-only forms. T
 there and its state; a server no product or recipe names wears an icon from a word in its name or its first letter,
 so two of them never look alike. `tests/icon-hover-label.test.ts` parses every client file and fails on an icon-only
 pressable (no words always drawn: a word behind `&&` doesn't count) without `hoverTitle` or an accessibility label,
-with a short allow list (the hint ?, a PR link's preview) that says why.
+with a short allow list (the hint ?, a PR link's preview) that says why. A control with an `accessibilityHint` shows that hint the same way (`withHint` in
+Follow-up's own `Pressable` and `Text`, `client/text.tsx`), after the label when it is icon-only, unless it passes
+`hintTitle={false}` because it opens its own preview on hover; `FooterLink` in the pill popover requires a hint.
 
 ## Cut lines on hover
 
@@ -1277,3 +1279,17 @@ menu and Settings → Sidebar list one Follow-up item instead of four.
 - **Host API:** `addSidebarHeaderItem` with Follow-up's own `Component`, `SidebarRow`'s `trailing` slot and the
   item's `openScreen` and `currentScreen`, all in Paseo's plugin types since 0.15. Nothing here needs a newer Paseo,
   and nothing reaches into Paseo's own sidebar settings, which a plugin can't read or change.
+
+## Workspace labels
+
+Paseo's workspace labels (a dot and a name: one the developer set, or one another plugin set, such as a "Deferred"
+label while some agent in the workspace has messages scheduled) describe the whole workspace, never one ask
+(`an-item-row-never-shows-workspace-labels`). `shared/home-arrange.ts`'s `itemRow` says which rows are items: a
+Needs-you or Updates row, whose line is an ask or an update. `rowDetail` leaves labels off those rows in every layout,
+so a label never sits beside a question and its PR where it would read as their state. The workspace's own row (any
+other group) and its header (`client/header.tsx`, `client/view-r-header.tsx`, fed by `useWorkspaceLabels` from Paseo's
+workspace list, no read of its own) show them. Each label is `WorkspaceLabel` (`client/workspace-labels.tsx`): on hover
+it says what it is (`workspaceLabelTip`, `shared/workspace-labels.ts`, the same `hoverTitle` rule as invariant 1009),
+and a phone long-presses the header's label for the same words. Paseo's label catalog keeps only a name and a colour,
+so the tip says "Workspace label"; once Paseo records who set a label, the tip should name it.
+Guarded by `tests/workspace-labels-off-items.test.ts` and the status invariant of the same id.

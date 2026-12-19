@@ -407,7 +407,7 @@ function Ref({ value, ctx }: { value: string; ctx: BlockCtx }) {
   const shown = url ? shownAddress(url) : value;
   const node = useRef<unknown>(null);
   const pr = usePrLinkSeam(url, node, () => url && open(url, ctx));
-  return <><Pressable ref={node as never} accessibilityRole={url ? "link" : "button"} accessibilityLabel={url ? `Open ${shown}` : `Copy ${value}`} accessibilityHint={pr ? "Opens it in Pull requests; hover to preview" : url ? "Opens in your browser" : "Copies it, to open in your editor"} hitSlop={ctx.compact ? 6 : 3}
+  return <><Pressable ref={node as never} hintTitle={false} accessibilityRole={url ? "link" : "button"} accessibilityLabel={url ? `Open ${shown}` : `Copy ${value}`} accessibilityHint={pr ? "Opens it in Pull requests; hover to preview" : url ? "Opens in your browser" : "Copies it, to open in your editor"} hitSlop={ctx.compact ? 6 : 3}
     onLongPress={pr?.onLongPress}
     onPress={e => { if (pr) pr.onPress(e); else if (url) open(url, ctx); else void copyText(value).then(() => notice(`Copied ${value}`), () => undefined); }}
     style={s => ({ paddingHorizontal: 5, paddingVertical: ctx.compact ? 4 : 1, borderRadius: 4, backgroundColor: s.pressed ? c.surface2 : (s as { hovered?: boolean }).hovered ? withAlpha(c.foreground, 0.12) : c.surface2, maxWidth: "100%" })}>

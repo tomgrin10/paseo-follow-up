@@ -28,6 +28,8 @@ type PressState = { pressed: boolean; hovered: boolean };
 export function PressScale({ style, outerStyle, children, ...props }: Omit<PressableProps, "style" | "children"> & {
   style?: StyleProp<ViewStyle> | ((state: PressState) => StyleProp<ViewStyle>);
   outerStyle?: StyleProp<ViewStyle>;
+  /** false: the control opens its own preview on hover, so its hint stays off the hover title (client/text.tsx). */
+  hintTitle?: false;
   children: ReactNode | ((state: PressState) => ReactNode);
 }) {
   const reduced = useReducedMotion();
