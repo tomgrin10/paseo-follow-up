@@ -1,0 +1,1 @@
+- Agents can send you pictures on Telegram: one image, or an album of up to 10, with captions. A card's pictures can go too.

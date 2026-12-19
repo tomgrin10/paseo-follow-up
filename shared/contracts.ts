@@ -553,10 +553,21 @@ export const telegramStatusRpc = defineRpc({ name: "follow.telegram-status", inp
 export const telegramActRpc = defineRpc({ name: "follow.telegram-act", input: lazySchema(() => z.strictObject({ action: z.enum(["connect", "pair", "unpair", "disconnect", "redaction", "reactions"]), secret_file: z.string().trim().min(1).max(4096).optional(), who: z.string().trim().min(1).max(80).optional(), enable_redaction: z.boolean().optional(), enable_reactions: z.boolean().optional(), rules: z.array(redactionRuleSchema).max(REDACTION_RULES_MAX).optional() })), output: telegramStatusSchema });
 /**
  * An agent's message to the developer on Telegram (telegram_send, docs/channels.md#outbound): HTML, once per `key`,
+ * with up to 10 images (a path in the sender's folder or a card picture's hash, each with an optional caption),
  * to `to` (a paired person's name) or whoever wrote last. A reply to it comes back to the sender.
  */
-export const telegramSendRpc = defineRpc({ name: "follow.telegram-send", input: lazySchema(() => z.strictObject({ text: z.string().trim().min(1).max(4096), key: z.string().trim().min(1).max(120), to: z.string().trim().min(1).max(80).optional() })),
-  output: lazySchema(() => z.object({ sent: z.boolean(), messageId: z.number().int().nullable(), duplicate: z.literal(true).optional(), filtered: z.literal(true).optional(), plain: z.literal(true).optional() })) });
+/** Telegram's largest album (sendMediaGroup): one message's own pictures, never a list that grows with a workspace. */
+export const TELEGRAM_ALBUM_MAX = 10;
+/** telegram_send's input: text, images or both (invariant 1077). */
+export const telegramSendInputSchema = lazySchema(() => z.strictObject({
+  text: z.string().trim().max(4096).optional(),
+  key: z.string().trim().min(1).max(120),
+  to: z.string().trim().min(1).max(80).optional(),
+  images: z.array(z.strictObject({ path: z.string().trim().min(1).max(4096).optional(), hash: z.string().trim().min(1).max(128).optional(), caption: z.string().trim().max(4096).optional() })
+    .refine(i => !!i.path !== !!i.hash, "Each image is a path or a card picture's hash, not both.")).max(TELEGRAM_ALBUM_MAX, `${TELEGRAM_ALBUM_MAX} images is the most one album takes.`).optional(),
+}).refine(i => !!i.text || !!i.images?.length, "Send text, images or both."));
+export const telegramSendRpc = defineRpc({ name: "follow.telegram-send", input: telegramSendInputSchema,
+  output: lazySchema(() => z.object({ sent: z.boolean(), messageId: z.number().int().nullable(), duplicate: z.literal(true).optional(), filtered: z.literal(true).optional(), plain: z.literal(true).optional(), pictures: z.number().int().optional(), fallback: z.literal(true).optional(), notes: z.array(z.string()).optional() })) });
 export const setUpSendToPaseoRpc = defineRpc({ name: "follow.set-up-send-to-paseo", input: lazySchema(() => z.strictObject({ action: z.enum(["install", "turn-on"]) })), output: sendToPaseoViewSchema });
 /**
  * Works well with (shared/works-well.ts): which recommended plugins this Paseo has. Read while setup's last step or

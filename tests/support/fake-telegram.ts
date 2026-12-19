@@ -4,10 +4,13 @@ import type { TgMessage, TgUpdate, TgUser } from "../../server/telegram-api";
 
 /**
  * A local fake of the Telegram Bot API (docs/channels.md#tests): `/bot<token>/<method>` on 127.0.0.1, enough of
- * getMe, getUpdates (a real long poll that answers early when an update is pushed) and sendMessage. Tests never call
+ * getMe, getUpdates (a real long poll that answers early when an update is pushed), sendMessage, and sendPhoto /
+ * sendMediaGroup uploads (multipart). Tests never call
  * the real API. Every string here is invented.
  */
 export type FakeCall = { method: string; token: string; body: Record<string, unknown> };
+
+export type FakePicture = { name: string; type: string; bytes: Uint8Array; caption?: string; parse_mode?: string };
 
 export type FakeTelegram = {
   base: string;
@@ -15,6 +18,8 @@ export type FakeTelegram = {
   bot: TgUser;
   calls: FakeCall[];
   sent: (TgMessage & { text: string; options?: Record<string, unknown> })[];
+  /** Every sendPhoto and sendMediaGroup, in order: the uploaded files' bytes and their captions (multipart, as Telegram takes them). */
+  pictures: { method: "sendPhoto" | "sendMediaGroup"; chatId: number; items: FakePicture[]; options: Record<string, unknown>; messageIds: number[] }[];
   /** Every setMessageReaction, in order (`emoji` null when cleared). */
   reactions: { chatId: number; messageId: number; emoji: string | null }[];
   /** Queue an update; an open getUpdates answers at once. */
@@ -39,11 +44,26 @@ export async function fakeTelegram({ token = "4242:fake-token-for-the-tests-only
   let held = 0;
   const files = new Map<string, { bytes: Uint8Array; piece: number }>();
   const reactions: { chatId: number; messageId: number; emoji: string | null }[] = [];
+  const pictures: FakeTelegram["pictures"] = [];
 
+  /** JSON, or multipart/form-data (an upload): its text fields as strings, its files under `files`. */
   const body = async (req: IncomingMessage): Promise<Record<string, unknown>> => {
     const chunks: Buffer[] = [];
     for await (const chunk of req) chunks.push(chunk as Buffer);
-    const text = Buffer.concat(chunks).toString("utf8");
+    const raw = Buffer.concat(chunks);
+    const type = String(req.headers["content-type"] ?? "");
+    if (type.startsWith("multipart/form-data")) {
+      const form = await new Response(raw, { headers: { "content-type": type } }).formData();
+      const out: Record<string, unknown> = {};
+      const files: Record<string, { name: string; type: string; bytes: Uint8Array }> = {};
+      // Node's FormData is iterable; this repo's type for it (React Native's) doesn't say so.
+      for (const [k, v] of (form as unknown as { entries(): Iterable<[string, string | (Blob & { name: string })]> }).entries()) {
+        if (typeof v === "string") out[k] = v;
+        else files[k] = { name: v.name, type: v.type, bytes: new Uint8Array(await v.arrayBuffer()) };
+      }
+      return { ...out, files };
+    }
+    const text = raw.toString("utf8");
     try { return text ? JSON.parse(text) : {}; } catch { return {}; }
   };
 
@@ -96,6 +116,26 @@ export async function fakeTelegram({ token = "4242:fake-token-for-the-tests-only
         sent.push(message);
         return send(200, { ok: true, result: message });
       }
+      case "sendPhoto":
+      case "sendMediaGroup": {
+        // As strict as Telegram: a caption over 1024 characters (after entities) is refused, an album takes 2 to 10.
+        const files = (args.files ?? {}) as Record<string, { name: string; type: string; bytes: Uint8Array }>;
+        const listed = method === "sendPhoto"
+          ? [{ media: String(args.photo ?? ""), caption: args.caption as string | undefined, parse_mode: args.parse_mode as string | undefined }]
+          : (JSON.parse(String(args.media ?? "[]")) as { type: string; media: string; caption?: string; parse_mode?: string }[]);
+        if (method === "sendMediaGroup" && (listed.length < 2 || listed.length > 10)) return send(400, { ok: false, error_code: 400, description: "Bad Request: wrong number of media items" });
+        const items: FakePicture[] = [];
+        for (const l of listed) {
+          const file = files[l.media.replace(/^attach:\/\//, "")];
+          if (!file) return send(400, { ok: false, error_code: 400, description: "Bad Request: wrong file identifier" });
+          if (l.caption && l.caption.replace(/<[^>]*>/g, "").length > 1024) return send(400, { ok: false, error_code: 400, description: "Bad Request: message caption is too long" });
+          items.push({ name: file.name, type: file.type, bytes: file.bytes, ...(l.caption ? { caption: l.caption } : {}), ...(l.parse_mode ? { parse_mode: l.parse_mode } : {}) });
+        }
+        const { chat_id, files: _f, photo: _p, media: _m, caption: _c, parse_mode: _pm, ...options } = args;
+        const messages = items.map(i => ({ message_id: nextMessage++, date: 1_700_000_000, chat: { id: Number(chat_id), type: "private" as const }, from: bot, photo: [{ file_id: `photo-${i.name}`, file_unique_id: `u-${i.name}`, width: 1, height: 1 }], ...(i.caption ? { caption: i.caption } : {}) }));
+        pictures.push({ method, chatId: Number(chat_id), items, options, messageIds: messages.map(m => m.message_id) });
+        return send(200, { ok: true, result: method === "sendPhoto" ? messages[0] : messages });
+      }
       case "setMessageReaction": {
         reactions.push({ chatId: Number(args.chat_id), messageId: Number(args.message_id), emoji: (args.reaction as { emoji?: string }[] | undefined)?.[0]?.emoji ?? null });
         return send(200, { ok: true, result: true });
@@ -114,7 +154,7 @@ export async function fakeTelegram({ token = "4242:fake-token-for-the-tests-only
   const { port } = server.address() as AddressInfo;
 
   return {
-    base: `http://127.0.0.1:${port}`, token, bot, calls, sent, reactions,
+    base: `http://127.0.0.1:${port}`, token, bot, calls, sent, reactions, pictures,
     push(update) {
       const full = { ...update, update_id: update.update_id ?? nextUpdate++ } as TgUpdate;
       updates.push(full);

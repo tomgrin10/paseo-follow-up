@@ -165,6 +165,20 @@ until a message arrives and reaches whichever agent the developer routed to.
   it goes to that agent (the Assistant's to the Assistant).
 - **Audited and the same hook.** It's a `write` tool, so every send is in the agent's activity, and the text goes
   through the same `filter` hook as everything else the line sends.
+- **Pictures (invariant 1077).** `images` takes up to 10, each a `path` in the sender's own folder (resolved like
+  `show_card`'s, never outside it; the Assistant has no folder, so it passes card pictures only) or a `hash` of a
+  picture on a card (`workspace_cards` lists each card's `pictures`), with an optional HTML `caption`
+  (`server/telegram-pictures.ts`). PNG, JPEG, GIF or WebP by their first bytes, at most 10 MB (Telegram's photo
+  limit). One goes with `sendPhoto`, 2 to 10 as one album with `sendMediaGroup`, uploaded as multipart.
+  - **Captions are text.** Every caption passes the `filter` hook like the text; one it drops drops the send.
+  - **Where the text goes.** When no picture has its own caption and the text fits, it rides as the first picture's
+    caption (one message). Otherwise it goes on its own: before pictures that have captions, after bare ones.
+  - **Nothing cut, nothing silently dropped.** A caption over 1024 characters (as shown) leaves its picture bare and
+    follows as text. A picture Telegram refuses (a 4xx) or one that couldn't be read is named in a note after the
+    pictures, with the words that rode on it (`botText.picturesFailed`); the result says `fallback`, `pictures`
+    (how many went) and `notes`. A network failure throws; each part (text, pictures, the words after) is recorded
+    once sent, so the retry under the same key sends only what's missing.
+  - **Replies come back** from any picture of an album, like from the text.
 
 ### Redaction
 

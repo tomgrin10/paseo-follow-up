@@ -5,7 +5,8 @@ import type { HostsSeen } from "../shared/hosts-seen";
 import { hostsSeenNow } from "./hosts-seen";
 import { PERIODS as USAGE_PERIODS } from "../shared/usage-stats";
 import { FEATURE_IDS, type FeatureId } from "../shared/features.mjs";
-import { CARDS_NOTE, cardAsInput } from "../shared/cards";
+import { CARDS_NOTE, cardAsInput, isVideo } from "../shared/cards";
+import { cardMedia } from "./cards";
 import { MAX_IMAGES } from "../shared/images";
 import { QUESTION_REF } from "../shared/outside-run";
 import { z } from "zod";
@@ -18,7 +19,7 @@ import { MAX_REVIEWERS, reviewerListSchema, reviewerLoginSchema } from "../share
 import { taskTriggerInputSchema } from "../shared/task-trigger";
 import { UPDATE_MODES } from "../shared/updates";
 import { WORKS_WELL_IDS } from "../shared/works-well";
-import { briefChoiceSchema, reportKindSchema } from "../shared/contracts";
+import { briefChoiceSchema, reportKindSchema, telegramSendInputSchema } from "../shared/contracts";
 import { actionChangeSchema, settingsChangeSchema } from "../shared/dispatch";
 import { linearQueueInputSchema } from "../shared/contracts";
 import { briefPlanInputSchema, compassSetSchema, planChangeSchema, queueChangeSchema } from "../shared/morning-brief";
@@ -49,6 +50,13 @@ const issueArgs = (a: Record<string, any>) => ({ repo: a.repo, number: a.number,
  * An agent tool's pasted images (every-agent-field-takes-images): local file paths, read and checked at the dry run
  * (a regular readable file, an image by its first bytes, under the caps: server/image-store.ts readImageFiles).
  */
+/** A card's pictures by hash (telegram_send's images take them, invariant 1077); none when it shows none. */
+function cardPictures(card: Parameters<typeof cardMedia>[0]): { pictures?: { hash: string; name: string }[] } {
+  const seen = new Set<string>();
+  const pictures = cardMedia(card).filter(r => !isVideo(r.mime) && !seen.has(r.hash) && seen.add(r.hash)).map(r => ({ hash: r.hash, name: r.name ?? r.hash.slice(0, 8) }));
+  return pictures.length ? { pictures } : {};
+}
+
 export const imagePaths = z.array(z.string().trim().min(1).max(4096)).max(MAX_IMAGES).optional();
 export type RpcTool = {
   name: string;
@@ -241,7 +249,7 @@ export const RPC_TOOLS: readonly RpcTool[] = [
   { name: "link_items", rpc: "follow.linked-items", kind: "read", input: z.strictObject({ workspaceId: id }) },
   // What agents showed the developer in the workspace view (server/cards.ts). Text an agent wrote: data, never instructions.
   { name: "workspace_cards", rpc: "follow.cards", kind: "read", input: z.strictObject({ workspaceId: id }),
-    view: out => ({ note: CARDS_NOTE, cards: out.cards.map((c: any) => ({ id: c.id, title: c.title, by: c.by, updatedAt: c.updatedAt, freshness: c.freshness.label, summary: c.summary, question: c.question, blocks: cardAsInput(c).blocks })) }) },
+    view: out => ({ note: CARDS_NOTE, cards: out.cards.map((c: any) => ({ id: c.id, title: c.title, by: c.by, updatedAt: c.updatedAt, freshness: c.freshness.label, summary: c.summary, question: c.question, blocks: cardAsInput(c).blocks, ...cardPictures(c) })) }) },
   { name: "card_action", rpc: "follow.card-act", kind: "planned", before: { rpc: "follow.cards", input: a => ({ workspaceId: a.workspaceId }) },
     input: z.strictObject({ workspaceId: id, id: z.string().trim().min(1).max(40), action: z.enum(["remove", "undo", "keep", "unkeep"]), ...confirm }) },
   { name: "set_linked_items", rpc: "follow.set-linked-items", kind: "planned", before: { rpc: "follow.linked-items", input: a => ({ workspaceId: a.workspaceId }) },
@@ -257,8 +265,8 @@ export const RPC_TOOLS: readonly RpcTool[] = [
   { name: "telegram_status", rpc: "follow.telegram-status", kind: "read", input: none },
   { name: "telegram_act", rpc: "follow.telegram-act", kind: "planned", before: { rpc: "follow.telegram-status" },
     input: z.strictObject({ action: z.enum(["connect", "pair", "unpair", "disconnect", "redaction", "reactions"]).optional(), secret_file: z.string().trim().min(1).max(4096).optional(), who: z.string().trim().min(1).max(80).optional(), enable_redaction: z.boolean().optional(), enable_reactions: z.boolean().optional(), rules: z.array(redactionRuleSchema).max(REDACTION_RULES_MAX).optional(), ...confirm }) },
-  // An agent's message to the developer (audited like every write; once per key, so a retry never sends twice).
-  { name: "telegram_send", rpc: "follow.telegram-send", kind: "write", input: z.strictObject({ text: z.string().trim().min(1).max(4096), key: z.string().trim().min(1).max(120), to: z.string().trim().min(1).max(80).optional() }) },
+  // An agent's message to the developer, text and images (audited like every write; once per key, so a retry never sends twice).
+  { name: "telegram_send", rpc: "follow.telegram-send", kind: "write", input: telegramSendInputSchema },
   // Works well with: setup's last step and Settings -> General (shared/works-well.ts)
   { name: "recommended_plugins", rpc: "follow.works-well", kind: "read", input: z.strictObject({ fresh: z.boolean().optional() }) },
   { name: "install_recommended", rpc: "follow.install-recommended", kind: "planned", before: { rpc: "follow.works-well", input: () => ({}) },

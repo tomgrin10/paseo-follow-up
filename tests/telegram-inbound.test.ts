@@ -222,6 +222,99 @@ test("outbound: the filter is the channel's redaction setting, as the worker wir
   assert.equal(made.fake.sent.at(-1)?.text, "[issue] merged (<token>)");
 });
 
+// Pictures (1077, #1076): telegram_send's images, as the developer gets them. Bytes and words are invented.
+const PNG = (n: number) => new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, n, n, n, n]);
+const pic = (n: number, caption?: string) => ({ bytes: PNG(n), name: `option-${n}.png`, mime: "image/png", ...(caption ? { caption } : {}) });
+const SENDER: ChannelTarget = { kind: "agent", agentId: "agent-icons", label: "Pick the acme app icon" };
+
+test("pictures (1077, #1076): one image is one sendPhoto, the text its caption; an album is one sendMediaGroup; replies route back", async t => {
+  const { fake, inbound, delivered } = await line(t);
+  const texts = fake.sent.length;
+  const one = await inbound.reply(DANA, "<b>Icon</b> option A", "agent:agent-icons:one", SENDER, [pic(1)]);
+  assert.equal(one.sent, true);
+  assert.equal(one.pictures, 1);
+  assert.equal(fake.sent.length, texts, "no text message: the text rode as the caption");
+  assert.equal(fake.pictures.length, 1);
+  assert.equal(fake.pictures[0].method, "sendPhoto");
+  assert.deepEqual([...fake.pictures[0].items[0].bytes], [...PNG(1)]);
+  assert.equal(fake.pictures[0].items[0].type, "image/png");
+  assert.equal(fake.pictures[0].items[0].caption, "<b>Icon</b> option A");
+  assert.equal(fake.pictures[0].items[0].parse_mode, "HTML");
+  assert.equal(one.messageId, fake.pictures[0].messageIds[0]);
+
+  const album = await inbound.reply(DANA, "Three icon options. Which one?", "agent:agent-icons:album", SENDER, [pic(2, "A: round"), pic(3, "B: square"), pic(4, "C: outline")]);
+  assert.equal(album.pictures, 3);
+  assert.equal(fake.sent.at(-1)?.text, "Three icon options. Which one?", "pictures with their own captions: the text goes first, on its own");
+  assert.equal(fake.pictures[1].method, "sendMediaGroup");
+  assert.deepEqual(fake.pictures[1].items.map(i => i.caption), ["A: round", "B: square", "C: outline"]);
+  assert.deepEqual(fake.pictures[1].items.map(i => i.name), ["option-2.png", "option-3.png", "option-4.png"]);
+
+  const again = await inbound.reply(DANA, "Three icon options. Which one?", "agent:agent-icons:album", SENDER, [pic(2, "A: round"), pic(3, "B: square"), pic(4, "C: outline")]);
+  assert.equal(again.duplicate, true);
+  assert.equal(fake.pictures.length, 2, "a repeated key uploads nothing new");
+
+  // A reply to any picture of the album goes back to the agent that sent it.
+  fake.push(text("B, the square one", { reply_to_message: { message_id: fake.pictures[1].messageIds[1], date: 1_700_000_000, chat: { id: DANA, type: "private" } } }));
+  await until(() => delivered.length === 1, "the reply delivered");
+  assert.deepEqual(delivered[0].target, SENDER);
+});
+
+test("pictures (1077, #1076): a caption over 1024 characters never gets cut; the picture goes bare and the words follow as text", async t => {
+  const { fake, inbound } = await line(t);
+  const long = `Why these options: ${"the acme icon reads at small sizes. ".repeat(40)}`.trim();
+  assert.ok(long.length > 1024 && long.length < 4096);
+  const r = await inbound.reply(DANA, long, "k-long", SENDER, [pic(5)]);
+  assert.equal(r.sent, true);
+  assert.equal(fake.pictures[0].items[0].caption, undefined);
+  assert.equal(fake.sent.at(-1)?.text, long, "the whole text, as a message after the picture");
+
+  const own = `C: ${"x".repeat(1100)}`;
+  await inbound.reply(DANA, "", "k-long-own", SENDER, [pic(6, "A: round"), pic(7, own)]);
+  assert.deepEqual(fake.pictures[1].items.map(i => i.caption), ["A: round", undefined]);
+  assert.equal(fake.sent.at(-1)?.text, own);
+});
+
+test("pictures (1077, #1076): a refused upload falls back to the text with a note; a missing picture is named; a network failure retries once", async t => {
+  const { fake, inbound } = await line(t);
+  fake.fail("sendMediaGroup", 400, "Bad Request: IMAGE_PROCESS_FAILED");
+  const r = await inbound.reply(DANA, "Two layouts for the acme dashboard", "k-refused", SENDER, [pic(8, "Grid"), pic(9, "List")]);
+  assert.equal(r.sent, true);
+  assert.equal(r.fallback, true);
+  assert.equal(r.pictures, 0);
+  assert.equal(fake.sent.at(-2)!.text, "Two layouts for the acme dashboard", "the text went first, on its own");
+  const note = fake.sent.at(-1)!.text;
+  assert.match(note, /Grid/); assert.match(note, /List/);
+  assert.match(note, /2 pictures couldn't be sent/);
+  assert.match(note, /IMAGE_PROCESS_FAILED/);
+  fake.fail("sendPhoto", 400, "Bad Request: PHOTO_INVALID_DIMENSIONS");
+  const alone = await inbound.reply(DANA, "The acme banner", "k-refused-one", SENDER, [pic(15)]);
+  assert.equal(alone.fallback, true);
+  assert.match(fake.sent.at(-1)!.text, /^The acme banner\n\n.*1 picture couldn't be sent: Bad Request: PHOTO_INVALID_DIMENSIONS/s, "the caption that rode on it comes back as the text");
+
+  const missing = await inbound.reply(DANA, "The new acme logo", "k-missing", SENDER, [pic(10), { missing: "logo-old.png: no such file", name: "logo-old.png" }]);
+  assert.equal(missing.pictures, 1);
+  assert.equal(fake.pictures.at(-1)!.method, "sendPhoto");
+  assert.match(fake.sent.at(-1)!.text, /1 picture couldn't be sent: logo-old\.png: no such file/);
+
+  fake.fail("sendPhoto", 502, "Bad Gateway");
+  const sentBefore = fake.sent.length;
+  await assert.rejects(inbound.reply(DANA, "Retry me", "k-net", SENDER, [pic(11, "only one")]));
+  const r2 = await inbound.reply(DANA, "Retry me", "k-net", SENDER, [pic(11, "only one")]);
+  assert.equal(r2.pictures, 1);
+  assert.equal(fake.sent.length - sentBefore, 1, "the text went once, before the failed upload, and not again on the retry");
+  assert.equal(fake.pictures.at(-1)!.items[0].caption, "only one");
+});
+
+test("pictures (1077, #1076): captions pass the filter like text: rewritten, or the whole send dropped", async t => {
+  const { fake, inbound } = await line(t, { filter: body => body.includes("drop me") ? null : body.replace(/ACME-\d+/g, "[issue]") });
+  await inbound.reply(DANA, "Screens for ACME-12", "k-cap", SENDER, [pic(12, "ACME-12 before"), pic(13, "ACME-12 after")]);
+  assert.equal(fake.sent.at(-1)?.text, "Screens for [issue]");
+  assert.deepEqual(fake.pictures[0].items.map(i => i.caption), ["[issue] before", "[issue] after"]);
+  const dropped = await inbound.reply(DANA, "fine", "k-cap-drop", SENDER, [pic(14, "please drop me")]);
+  assert.deepEqual(dropped, { sent: false, messageId: null, filtered: true });
+  assert.equal(fake.pictures.length, 1);
+});
+
 // The worker's own calls, without Telegram (withApi answers null: not connected): what inbound.json keeps and when.
 function bare(t: { after(fn: () => unknown): void }, root: string, over: Partial<InboundOptions> = {}) {
   const delivered: { target: ChannelTarget; text: string; key: string }[] = [];

@@ -27,6 +27,7 @@ import { TICK_MS } from "./shared/poll";
 import { PluginMove } from "./server/plugin-move";
 import { recordDrop } from "./server/client-drops";
 import { TelegramChannel } from "./server/telegram";
+import type { OutPicture } from "./server/telegram-pictures";
 import type { ChannelTarget } from "./shared/channel";
 import { searchRows } from "./shared/search";
 import { moveData, dataDirs, writeLegacyHeartbeat, type DataMove } from "./server/data-move";
@@ -1783,7 +1784,7 @@ export default function contribute(server: PluginServerContext) {
   });
   // telegram_send (docs/channels.md#outbound): to a paired person (by name, else whoever wrote last, else the only
   // one), once per key. A reply to it goes back to the agent that sent it; the Assistant's to the Assistant.
-  handle(rpc.telegramSendRpc, async ({ text, key, to }, context) => {
+  handle(rpc.telegramSendRpc, async ({ text, key, to, images }, context) => {
     const paired = await telegram.chats();
     if (!paired.length) throw new Error("Nobody is paired on Telegram yet. telegram_act { action: \"pair\" } makes a code.");
     const named = to ? paired.find(u => u.name === to || String(u.userId) === to) : null;
@@ -1795,7 +1796,17 @@ export default function contribute(server: PluginServerContext) {
     const actor = actorOf(context);
     const assistantId = overseer ? (await overseer.state()).agentId : null;
     const target: ChannelTarget = actor.kind === "agent" && actor.agentId !== assistantId ? { kind: "agent", agentId: actor.agentId, label: actor.title || "Agent" } : { kind: "assistant" };
-    return inbound.reply(chatId, text, `${actorBy(actor)}:${key}`, target);
+    // Images (invariant 1077): a path in the sender's own folder (the Assistant has none: card pictures only), or a
+    // card picture by its hash. One that can't be read is named in the note, never thrown.
+    let pictures: OutPicture[] = [];
+    if (images?.length) {
+      const root = target.kind === "agent" ? (await context.paseo.agents.ref(target.agentId).refresh().catch(() => null))?.agent?.cwd ?? null : null;
+      const { loadPictures } = await import("./server/telegram-pictures");
+      pictures = await loadPictures(images, { root, cardFile: hash => cards.pictureFile(hash) });
+    }
+    const result = await inbound.reply(chatId, text ?? "", `${actorBy(actor)}:${key}`, target, pictures);
+    const notes = pictures.flatMap(p => "missing" in p ? [p.missing] : []);
+    return notes.length && !result.duplicate ? { ...result, notes } : result;
   });
   handle(rpc.sendToPaseoRpc, async ({ fresh }) => sendToPaseo.view(!!fresh));
   handle(rpc.setUpSendToPaseoRpc, async ({ action }) => action === "install" ? sendToPaseo.install() : sendToPaseo.enable());

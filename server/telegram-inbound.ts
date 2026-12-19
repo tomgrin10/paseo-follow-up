@@ -4,7 +4,8 @@ import { writeFileAtomic } from "./atomic-write";
 import { backoffMs, channelInput, type ChannelItem, type ChannelTarget } from "../shared/channel";
 import { UnreadableVoice, type VoiceResult } from "./telegram-voice";
 import type { InboundMessage, InboundPress } from "./telegram";
-import { TelegramError, withRetries, type SendOptions, type TelegramApi } from "./telegram-api";
+import { TelegramError, withRetries, worthRetry, type SendOptions, type TelegramApi, type TgPicture } from "./telegram-api";
+import type { OutPicture } from "./telegram-pictures";
 import { botText } from "./telegram-text";
 
 /**
@@ -73,7 +74,11 @@ type Thread = { chatId: number; messageId: number; target: ChannelTarget };
 type Sent = { key: string; chatId: number; messageId: number };
 type State = { version: 1; bot?: string | null; chats: Chat[]; seen: number[]; delivered: string[]; threads: Thread[]; sent: Sent[] };
 /** What an agent's send did (telegram_send): sent (or already sent under that key), or dropped by the filter. */
-export type ReplyResult = { sent: boolean; messageId: number | null; duplicate?: true; filtered?: true; plain?: true };
+export type ReplyResult = {
+  sent: boolean; messageId: number | null; duplicate?: true; filtered?: true; plain?: true;
+  /** With images: how many went, and `fallback` when one didn't (refused or unreadable; the note says which). */
+  pictures?: number; fallback?: true;
+};
 
 export const QUIET_MS = 30_000;
 export const FIRST_MS = 3_000;
@@ -88,6 +93,20 @@ const ACK = { received: "👀", transcribing: "✍", delivered: "👍" } as cons
 const ASSISTANT: ChannelTarget = { kind: "assistant" };
 const sameTarget = (a: ChannelTarget, b: ChannelTarget) => a.kind === b.kind && (a.kind === "assistant" || a.agentId === (b as { agentId: string }).agentId);
 const escape = (text: string) => text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+/** Telegram's limits as the developer reads them: a caption, and a message. */
+const CAPTION_MAX = 1024;
+const TEXT_MAX = 4096;
+/** Telegram refusing the HTML (a 400 "can't parse entities"): the same words go as plain text. */
+const parseRefusal = (error: unknown) => error instanceof TelegramError && error.status === 400 && /parse entities/i.test(error.description);
+/** Parts joined by a blank line into messages of at most `max` shown characters; a part is never split. */
+function chunk(parts: readonly string[], max: number): string[] {
+  const out: string[] = [];
+  for (const p of parts) {
+    const last = out.at(-1);
+    if (last !== undefined && untag(`${last}\n\n${p}`).length <= max) out[out.length - 1] = `${last}\n\n${p}`; else out.push(p);
+  }
+  return out;
+}
 
 export class TelegramInbound {
   private state: State | null = null;
@@ -188,26 +207,107 @@ export class TelegramInbound {
    * An agent's message to the developer (telegram_send, docs/channels.md#outbound): HTML, through the filter hook, at
    * most once per `key` (a repeated call returns the first send). A reply to it goes back to `target`. Telegram
    * refusing the HTML sends the same words as plain text instead. A failed send throws, so the caller can try again.
+   *
+   * Pictures (invariant 1077): one goes as a photo, 2 to 10 as one album. Their captions pass the same filter as the
+   * text (one it drops drops the send). The text rides as the caption when no picture has its own and it fits;
+   * otherwise it goes on its own, before pictures with their own captions or after bare ones. Nothing is cut: a
+   * caption over Telegram's 1024 characters leaves its picture bare and follows as text. A picture Telegram refuses,
+   * or one that couldn't be read, is named in a note after them, with the words that rode on it: never a silent drop.
+   * Each part is recorded once sent, so a retry after a network failure sends only what's missing.
    */
-  async reply(chatId: number, text: string, key: string, target: ChannelTarget): Promise<ReplyResult> {
+  async reply(chatId: number, text: string, key: string, target: ChannelTarget, pictures: readonly OutPicture[] = []): Promise<ReplyResult> {
     return this.locked(async () => {
       const s = await this.current();
       const done = s.sent.find(x => x.key === key);
       if (done) return { sent: true, messageId: done.messageId, duplicate: true as const };
-      const kept = this.o.filter ? await this.o.filter(text) : text;
-      if (kept === null) return { sent: false, messageId: null, filtered: true as const };
-      const once = (body: string, html: boolean) => this.o.withApi(api => api.sendMessage(chatId, body, { ...(html ? { parse_mode: "HTML" as const } : {}), link_preview_options: { is_disabled: true } }));
-      let plain = false;
-      let message;
-      try { message = await once(kept, true); } catch (error) {
-        if (!(error instanceof TelegramError) || error.status !== 400 || !/parse entities/i.test(error.description)) throw error;
-        plain = true; message = await once(untag(kept), false);
+      const filter = async (body: string) => this.o.filter ? await this.o.filter(body) : body;
+      const filtered = { sent: false, messageId: null, filtered: true as const };
+      const kept = text.trim() ? await filter(text) : "";
+      if (kept === null) return filtered;
+      const captions: (string | undefined)[] = [];
+      for (const p of pictures) {
+        const c = p.caption?.trim() ? await filter(p.caption) : undefined;
+        if (c === null) return filtered;
+        captions.push(c);
       }
-      if (!message) throw new Error("Telegram isn't connected.");
-      s.sent = [...s.sent, { key, chatId, messageId: message.message_id }].slice(-SENT_KEPT);
-      s.threads = [...s.threads.filter(t => !(t.chatId === chatId && t.messageId === message.message_id)), { chatId, messageId: message.message_id, target }].slice(-THREADS_KEPT);
+      const ids: number[] = [];
+      let plain = false;
+      /** One part, once: an id recorded under `key|part` is never sent again. */
+      const part = async (name: string, send: () => Promise<number[]>) => {
+        const at = s.sent.filter(x => x.key === `${key}|${name}`);
+        if (at.length) { ids.push(...at.map(x => x.messageId)); return; }
+        const got = await send();
+        s.sent = [...s.sent, ...got.map(messageId => ({ key: `${key}|${name}`, chatId, messageId }))].slice(-SENT_KEPT);
+        ids.push(...got);
+        await this.save();
+      };
+      const sendText = async (body: string): Promise<number[]> => {
+        const once = (b: string, html: boolean) => this.o.withApi(api => api.sendMessage(chatId, b, { ...(html ? { parse_mode: "HTML" as const } : {}), link_preview_options: { is_disabled: true } }));
+        let message;
+        try { message = await once(body, true); } catch (error) {
+          if (!parseRefusal(error)) throw error;
+          plain = true; message = await once(untag(body), false);
+        }
+        if (!message) throw new Error("Telegram isn't connected.");
+        return [message.message_id];
+      };
+
+      if (!pictures.length) {
+        if (!kept) throw new Error("A message needs text or images.");
+        await part("text", () => sendText(kept));
+      } else {
+        const ready = pictures.flatMap((p, i) => "bytes" in p ? [{ p, caption: captions[i] }] : []);
+        const missing = pictures.filter((p): p is Extract<OutPicture, { missing: string }> => "missing" in p);
+        const fits = (c?: string) => !!c && untag(c).length <= CAPTION_MAX;
+        const own = ready.some(r => r.caption);
+        const ride = !own && !!kept && fits(kept) && ready.length > 0;
+        const upload = ready.map((r, i) => ({ bytes: r.p.bytes, name: r.p.name, mime: r.p.mime, caption: ride && i === 0 ? kept : fits(r.caption) ? r.caption : undefined }));
+        const after: string[] = [];
+        if (kept && !ride && !own) after.push(kept);
+        after.push(...ready.flatMap(r => r.caption && !fits(r.caption) ? [r.caption] : []));
+        if (kept && !ride && own) await part("text", () => sendText(kept));
+        let refused: string | null = null;
+        let sent = 0;
+        if (upload.length) {
+          try {
+            await part("pictures", async () => {
+              const go = (list: TgPicture[]) => this.o.withApi(api => list.length === 1
+                ? api.sendPhoto(chatId, list[0]).then(m => [m.message_id])
+                : api.sendMediaGroup(chatId, list).then(ms => ms.map(m => m.message_id)));
+              let got;
+              try { got = await go(upload.map(u => u.caption ? { ...u, parse_mode: "HTML" as const } : u)); } catch (error) {
+                if (!parseRefusal(error)) throw error;
+                plain = true; got = await go(upload.map(u => u.caption ? { ...u, caption: untag(u.caption) } : u));
+              }
+              if (!got) throw new Error("Telegram isn't connected.");
+              return got;
+            });
+            sent = upload.length;
+          } catch (error) {
+            // Telegram said no (a 4xx): the words come as text with a note. A network failure throws, for a retry.
+            if (!(error instanceof TelegramError) || worthRetry(error)) throw error;
+            refused = error.description;
+            after.unshift(...upload.flatMap(u => u.caption ? [u.caption] : []));
+          }
+        }
+        const notes: string[] = [];
+        if (refused !== null) notes.push(botText.picturesFailed(upload.length, refused));
+        if (missing.length) notes.push(botText.picturesFailed(missing.length, missing.map(m => m.missing).join("; ")));
+        for (const n of notes) { const k = await filter(n); if (k !== null) after.push(escape(k)); }
+        const chunks = chunk(after.filter(Boolean), TEXT_MAX);
+        for (const [i, c] of chunks.entries()) await part(`after${i}`, () => sendText(c));
+        if (!ids.length) throw new Error("Nothing to send.");
+        s.sent = [...s.sent, { key, chatId, messageId: ids[0] }].slice(-SENT_KEPT);
+        for (const id of ids) s.threads = [...s.threads.filter(t => !(t.chatId === chatId && t.messageId === id)), { chatId, messageId: id, target }];
+        s.threads = s.threads.slice(-THREADS_KEPT);
+        await this.save();
+        return { sent: true, messageId: ids[0], pictures: sent, ...(refused !== null || missing.length ? { fallback: true as const } : {}), ...(plain ? { plain: true as const } : {}) };
+      }
+      const messageId = ids[0];
+      s.sent = [...s.sent, { key, chatId, messageId }].slice(-SENT_KEPT);
+      s.threads = [...s.threads.filter(t => !(t.chatId === chatId && t.messageId === messageId)), { chatId, messageId, target }].slice(-THREADS_KEPT);
       await this.save();
-      return { sent: true, messageId: message.message_id, ...(plain ? { plain: true as const } : {}) };
+      return { sent: true, messageId, ...(plain ? { plain: true as const } : {}) };
     });
   }
 

@@ -9,7 +9,7 @@ import { readFile } from "node:fs/promises";
 import { dirname, join, relative } from "node:path";
 
 const root = join(import.meta.dirname, "..");
-const LAZY = ["server/telegram-inbound.ts", "server/telegram-voice.ts", "server/ogg-demux.ts", "server/dictation-audio.ts"];
+const LAZY = ["server/telegram-inbound.ts", "server/telegram-pictures.ts", "server/telegram-voice.ts", "server/ogg-demux.ts", "server/dictation-audio.ts"];
 
 /** Value imports only: `import type`, all-`type` braces and dynamic import() are erased or lazy. */
 function valueImports(source: string): string[] {

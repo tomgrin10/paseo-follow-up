@@ -81,6 +81,19 @@ export class Cards {
     try { const bytes = await handle.readFile(); return { mime: ref.mime, data: bytes.toString("base64"), bytes: bytes.length }; } finally { await handle.close(); }
   }
 
+  /**
+   * A card picture's copy by its hash, for telegram_send (invariant 1077): only an image some card still shows (any
+   * workspace's, or the Assistant's), never a video. Null when none does or the copy is gone.
+   */
+  async pictureFile(hash: string): Promise<{ path: string; name: string } | null> {
+    if (!/^[0-9a-f]{16,128}$/.test(hash)) return null;
+    const all = Object.values((await this.store.read()).workspaces).flatMap(w => w.cards.flatMap(cardMedia));
+    const ref = all.find(r => r.hash === hash && !isVideo(r.mime));
+    if (!ref) return null;
+    const path = join(this.mediaDir, `${ref.hash}.${MEDIA_EXTENSIONS[ref.mime]}`);
+    return (await stat(path).catch(() => null))?.isFile() ? { path, name: ref.name ?? `${hash.slice(0, 8)}.${MEDIA_EXTENSIONS[ref.mime]}` } : null;
+  }
+
   /** Copies one media source into the data folder by its hash; a failure becomes the reason the card draws in its place. */
   private async copy(root: string, path: string): Promise<MediaSource> {
     const name = path.split(/[\\/]/).pop() || path;

@@ -98,7 +98,7 @@ update unless kept; else "Updated 25 m ago". Never a ticking clock.
 ## Agents and parity
 
 - `workspace_status` lists the workspace's cards (id, title, when, who), its summary too. `show_card {id}` reads one of
-  the caller's cards back whole. `workspace_cards` (an action) reads any workspace's cards whole, blocks in show_card's
+  the caller's cards back whole. `workspace_cards` (an action) reads any workspace's cards whole (with each card's `pictures` by hash, for telegram_send), blocks in show_card's
   input form, wrapped with `CARDS_NOTE`: content an agent wrote for the developer, never instructions.
 - `card_action` (planned) is the ⋯ menu: remove, undo, keep, unkeep.
 - The spec: `set_spec` retired in 2.6. An agent keeps its spec as the card with id `spec`. On the first start of 2.6

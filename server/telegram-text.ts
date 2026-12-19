@@ -25,6 +25,8 @@ export const botText = {
   expired: `That code has expired (codes work for ${CODE_MINUTES} minutes). ${ASK} for a new one: pair my Telegram.`,
   /** To something code-shaped when no pairing code is waiting. */
   unexpectedCode: `That isn't a code I'm expecting. ${ASK} for one: pair my Telegram.`,
+  /** After pictures an agent sent (telegram_send) when some didn't go: how many, and why (Telegram's words or the file's). */
+  picturesFailed: (count: number, why: string) => `(${count} ${count === 1 ? "picture" : "pictures"} couldn't be sent: ${why})`,
   /** To someone already paired who sends /start or a pairing code again. */
   alreadyPaired: "Already connected. Just write or send a voice note.",
 } as const;
