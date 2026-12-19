@@ -6,6 +6,7 @@ import type { QueueItem } from "../shared/queue";
 import type { State } from "../shared/model";
 import { emptyWakeBook, planWakes, wakeBookSchema, wakesView, type Wake, type WakeBook, type WakeHold, type WakeSettings } from "../shared/task-wakes";
 import { movable, taskBacking, type MoverAgent } from "../shared/task-movers";
+import { nothingMovingList, type ListWatch, type NothingMovingEntry } from "../shared/task-nudges";
 
 /** One pass a minute at most: the clocks are minutes long, and the engine ticks far more often. */
 export const WAKE_PASS_GAP_MS = 60_000;
@@ -31,6 +32,8 @@ export class TaskWakes {
   private readonly bookPath: string;
   private lastPass = -Infinity;
   private running: Promise<void> | null = null;
+  /** The main agents' nothing-moving lists by workspace, from the last pass (One list of tasks nothing moves). */
+  private lists = new Map<string, NothingMovingEntry[]>();
   readonly logPath: string;
   constructor(directory: string, private deps: {
     snapshot: () => Promise<State>;
@@ -38,6 +41,8 @@ export class TaskWakes {
     enabled: () => Promise<boolean>;
     settings: () => Promise<WakeSettings>;
     agent: (agentId: string) => Promise<WakeAgent>;
+    /** One list of tasks nothing moves (feature task-nudges): its switch, the open check watches, and a call when a list changed. */
+    nudges?: { enabled: () => Promise<boolean>; watches: () => Promise<ListWatch[]>; changed: () => void };
     now?: () => number;
   }) {
     this.bookPath = join(directory, WAKE_BOOK);
@@ -55,11 +60,21 @@ export class TaskWakes {
   }
 
   private async pass(now: number): Promise<void> {
-    if (!await this.deps.enabled().catch(() => true)) return;
+    const wakesOn = await this.deps.enabled().catch(() => true);
+    const listsOn = this.deps.nudges ? await this.deps.nudges.enabled().catch(() => true) : false;
+    if (!wakesOn && !listsOn) { this.setLists(new Map()); return; }
     const settings = await this.deps.settings();
     const state = await this.deps.snapshot();
-    const plan = planWakes(state.workspaces, await this.read(), settings, now);
+    // With the wakes off, the pass keeps only each task's stop clock, which the list reads.
+    const plan = planWakes(state.workspaces, await this.read(), settings, now, { clockOnly: !wakesOn });
     await this.write(plan.book);
+    if (listsOn) {
+      const watches = await this.deps.nudges!.watches().catch(() => []);
+      const lists = new Map<string, NothingMovingEntry[]>();
+      for (const w of state.workspaces) { const list = nothingMovingList(w, { book: plan.book, escalateMinutes: settings.escalateMinutes, watches }, now); if (list.length) lists.set(w.id, list); }
+      this.setLists(lists);
+    } else this.setLists(new Map());
+    if (!wakesOn) return;
     const dryRun = settings.dryRun;
     if (!plan.wakes.length && !plan.holds.length) return;
     const titles = (workspaceId: string) => state.workspaces.find(w => w.id === workspaceId)?.taskAgents ?? {};
@@ -70,6 +85,15 @@ export class TaskWakes {
       this.queue.enqueue({ id: `wake:${w.workspaceId}:${w.to}:${w.at}`, kind: "wake", key: w.workspaceId, ref: { workspaceId: w.workspaceId, agentId: w.to, tasks: w.tasks.map(t => t.taskId).join(",") }, messageId: w.messageId, text: w.text, priority: "now", state: "queued" });
     }
   }
+
+  /** Replaces the lists; tells the scope writer only when one changed. */
+  private setLists(next: Map<string, NothingMovingEntry[]>): void {
+    const same = next.size === this.lists.size && [...next].every(([k, v]) => JSON.stringify(v) === JSON.stringify(this.lists.get(k)));
+    this.lists = next;
+    if (!same) this.deps.nudges?.changed();
+  }
+  /** The main agent's nothing-moving list for a workspace (scopes.json, workspace_status), from the last pass. */
+  nothingMoving(workspaceId: string): NothingMovingEntry[] { return this.lists.get(workspaceId) ?? []; }
 
   /** The book, read once from task-wakes.json (an unreadable file starts a fresh one). */
   private async read(): Promise<WakeBook> {

@@ -193,6 +193,11 @@ export function movingView(w: Pick<Workspace, "obligations" | "prs" | "questions
   });
 }
 
+/** Every agent that may move a task (owner, linked agents and the agents below them), for checks outside the movers (a live check watch, shared/task-nudges.ts). */
+export function taskAgentIds(o: Obligation, w: Pick<Workspace, "obligations">, agents: Readonly<Record<string, MoverAgent>>): string[] {
+  return agentsOf(o, w, agents).map(c => c.id);
+}
+
 /** workspace_status `moving` is bounded: a few movers per task (each line clipped), a page of tasks. */
 export const MOVING_MOVERS_MAX = 3;
 export const MOVING_TEXT_MAX = 120;

@@ -427,6 +427,8 @@ waiting one, and a waiting one says what moves it ("Check alert emails in stagin
     one merges or closes, or `waiting` with a re-check date ahead until it passes. The entry's key is the task and its
     owner with a fixed revision, so a later write or idle turn only moves when it comes due, never re-arms a line
     already said; a new owner does.
+    This backstop is what the main agent hears only while One list of tasks nothing moves is off (or What moves a task
+    is off for the workspace); on, the list below replaces it.
   - **Tips** (invariant `coordination-tips-say-it-once`, the Coordination tips switch, `coordination:note`).
     `update_obligation`'s reply `note` carries one tip (`BAND_NOTES` in `shared/agent-text.mjs`) only on the write that
     moves the workspace's lanes into a bigger band (`bandNote`: Team from 3, Coordinators from 6, data in
@@ -531,6 +533,29 @@ waiting one, and a waiting one says what moves it ("Check alert emails in stagin
     send (owed work, as for a scheduled task). The thresholds and dry run are `set_agent_setting` `task_wakes` (agent
     parity; `agent_settings` shows them as `taskWakes` with the log's path), and `workspace_status` carries `wakes`:
     each such task's stop time, ladder step, last wake (with `dryRun`) and why a due one waits.
+  - **One list of tasks nothing moves** (invariants `a-nudge-checks-the-leaf-first`, `a-recheck-holds-a-nudge-once`;
+    switch `enable_task_nudges`, feature `task-nudges`, gate `task-nudges:list`, on by default). It replaces the
+    "Hand-off quiet" due line, which rode every `sync_workspace` and `needs_you` reply, checked only the owner, and was
+    re-armed or re-parked by any write. `shared/task-nudges.ts` `nothingMovingList` holds the rule; the wake pass
+    (`server/task-wakes.ts`, at most once a minute) builds each workspace's list and the scope writer puts it on the
+    main agent's `scopes.json` entry as `nothingMoving`. A handed-off working or waiting task is on it only when, at
+    the leaf first: What moves a task says nothing moves it (no agent at work at any depth below its owner or linked
+    agents, no running checks or merge queue, no open question, check-back, Guard hold or outside wait); no live check
+    watch (`wait_for_checks`) by one of those agents or on one of its PRs; its open `afterPrs` had news (merged,
+    closed, failing checks, a conflict, or green with nobody on it; a PR still running or not read yet is the wait);
+    a `waiting` task's first future re-check date in this stop has passed (the wake book's `recheckHold`, set once
+    per stop: a later re-check write never moves it; PR news ends it); the wake book's own stop clock (`stoppedAt`)
+    is `COORDINATION.handoffQuietMinutes` (30) old; and no live wake about this stop went out inside
+    `escalate_minutes` (the wake already told the agent nearest the task). The key is the task and `stoppedAt`, so
+    neither a write nor an idle turn re-arms it. The Stop hook says the list at most once an hour, each key once
+    (`pickNothingMoving`, receipt `hook-state/nothing-moving-<agent>.json`, at most 10 lines a list; the rest wait for
+    the next hour): "Follow-up: 2 open tasks have nothing moving them (you hear each one once):", one line per task
+    with its evidence ("nothing has moved it since 15:40 UTC; Builder Fen is idle; PR example/app#12 is green and
+    nobody is on it."), then one ask to pick it up, hand it on, record what it waits for or mark it done. The words
+    never tell an agent to halt. `workspace_status` carries the same lines as `nothingMoving` (agent parity), and the
+    quiet hand-offs leave the due list that `sync_workspace` and `needs_you` replies carry. With Wake a task's owner
+    off, the wake pass still keeps each task's stop clock (`planWakes` `clockOnly`), and plans no wake. Off: the
+    backstop above, as before.
   - **PR routing** (invariant `pr-events-go-to-the-pr-owner`, docs/coordination.md question 1 = A). A workspace's
     **coordinators** (`coordinatorsOf`) are the main agents of other active workspaces (tracked, not archived, not
     dormant, the last read found them neither gone nor `MAIN_UNAVAILABLE`) that own one of its open handed-off tasks,

@@ -4,3 +4,5 @@
    task whose owner isn't running and which nobody updated for 30 minutes. Both are capped like due tasks and read only
    metadata, so nothing wakes. 2026-12-15: one orchestrator ran about 30 agents in a day, and hand-offs went quiet until
    it looked. Guarded by `tests/coordination.test.ts` ([docs/workspaces.md](docs/workspaces.md#tasks-obligations)).
+   With One list of tasks nothing moves on (`a-nudge-checks-the-leaf-first`), the main agent's part comes through that list instead; the
+   owner's own Stop line stays.

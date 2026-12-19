@@ -7,7 +7,7 @@
  * Plain JS that imports only ./agent-text.mjs, so scripts/build.mjs can inline it into the hook (types:
  * turn-checks.d.mts). Internal helpers carry a `tc` prefix so the inlined copy can't collide with the file it lands in.
  */
-import { dueHeader, named, restartToolsLine, ownerDueHeader, nudgeReasonFor, stillOpenLine, stopReason, syncBookkeeping, syncCall, turnEndPrefix } from "./agent-text.mjs";
+import { dueHeader, named, nothingMovingAsk, nothingMovingHeader, restartToolsLine, ownerDueHeader, nudgeReasonFor, stillOpenLine, stopReason, syncBookkeeping, syncCall, turnEndPrefix } from "./agent-text.mjs";
 
 const tcRecord = v => typeof v === "object" && v !== null && !Array.isArray(v);
 const tcAsks = v => tcRecord(v) && typeof v.question === "string" && v.question.trim().length > 0 && Array.isArray(v.options) && v.options.length > 0;
@@ -144,6 +144,30 @@ export function pickNudges(entries, receipt, now) {
 }
 
 /**
+ * One nudge list (a-nudge-checks-the-leaf-first): at most one list an hour (NOTHING_MOVING_EVERY_MS), each entry once
+ * for its key (task + the moment nothing started moving it), at most NOTHING_MOVING_MAX lines; the rest wait for the
+ * next hour. `receipt` is `{ at, said: { key: at } }`; said keys are kept NOTHING_MOVING_KEEP_MS so a task that leaves
+ * the list and comes back with the same stop is never said twice. Pure.
+ */
+export const NOTHING_MOVING_EVERY_MS = 3_600_000;
+export const NOTHING_MOVING_KEEP_MS = 7 * 86_400_000;
+export const NOTHING_MOVING_MAX = 10;
+export function pickNothingMoving(entries, receipt, now) {
+  const said = tcRecord(receipt?.said) ? receipt.said : {};
+  const last = typeof receipt?.at === "string" ? Date.parse(receipt.at) : NaN;
+  if (!Array.isArray(entries) || !entries.length || Number.isFinite(last) && now - last < NOTHING_MOVING_EVERY_MS) return { lines: [], receipt: null };
+  const fresh = entries.filter(e => tcRecord(e) && typeof e.key === "string" && typeof e.line === "string" && !Object.hasOwn(said, e.key)).slice(0, NOTHING_MOVING_MAX);
+  if (!fresh.length) return { lines: [], receipt: null };
+  const at = new Date(now).toISOString();
+  const next = {};
+  for (const [k, v] of Object.entries(said)) if (typeof v === "string" && now - Date.parse(v) < NOTHING_MOVING_KEEP_MS) next[k] = v;
+  for (const e of fresh) next[e.key] = at;
+  return { lines: fresh.map(e => e.line), receipt: { at, said: next } };
+}
+/** The list's block, named for the agent's tools. */
+export const nothingMovingBlock = (lines, native) => `${nothingMovingHeader(lines.length)}\n${lines.map(l => `- ${l}`).join("\n")}\n${named(nothingMovingAsk, native)}`;
+
+/**
  * What a turn end says, from facts either trigger can give. Pure.
  * - sync: a tracked agent (main or contributor) whose turn changed something it didn't sync_workspace after.
  * - nudge: after a turn that changed something (the work, a question, an answer, a task or batch, or a card the
@@ -275,8 +299,10 @@ export function turnEndDecision(f) {
   // pr-events-go-to-the-pr-owner: the main agent hears its coordinators' PRs once per change of what's green or failing.
   const said = f.rollupSaid && typeof f.rollupSaid === "object" ? f.rollupSaid : {};
   const rollup = f.role === "main" && f.rollup?.line && Object.entries(f.rollup.prs ?? {}).some(([k, v]) => said[k] !== v) ? f.rollup.line : null;
+  // a-nudge-checks-the-leaf-first: the main agent's one list of tasks nothing moves, at most once an hour.
+  const moving = f.role === "main" && f.nothingMoving?.length ? pickNothingMoving(f.nothingMoving, f.nothingMovingSaid ?? {}, f.now) : { lines: [], receipt: null };
   // The nudge's update_obligation clause only for a session that has it (nudgeReasonFor).
-  return { sync, nudge, nudgeTasks: can("due"), due: picked.lines, receipt: picked.lines.length ? picked.receipt : null, stillOpen, owner, rollup, any: sync || nudge || picked.lines.length > 0 || stillOpen.length > 0 || ownerAny || !!rollup };
+  return { sync, nudge, nudgeTasks: can("due"), due: picked.lines, receipt: picked.lines.length ? picked.receipt : null, stillOpen, owner, rollup, moving, any: sync || nudge || picked.lines.length > 0 || stillOpen.length > 0 || ownerAny || !!rollup || moving.lines.length > 0 };
 }
 
 /**

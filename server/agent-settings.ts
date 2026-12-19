@@ -152,6 +152,19 @@ export class AgentSettingsStore {
     this.tail = next.catch(() => undefined);
     return next;
   }
+  /** One list of tasks nothing moves (shared/task-nudges.ts): on unless the developer turned it off. */
+  setTaskNudges(enabled: boolean): Promise<AgentSettingsFile> {
+    const next = this.tail.then(async () => {
+      const { file, invalid } = await this.load();
+      const copy: AgentSettingsFile = { ...structuredClone(file), enable_task_nudges: enabled };
+      if (enabled) delete copy.enable_task_nudges;
+      this.cached = { file: copy, invalid };
+      this.persist.set(copy);
+      return copy;
+    });
+    this.tail = next.catch(() => undefined);
+    return next;
+  }
   /** Its dry run and thresholds in use (defaults for what the file lacks). */
   async taskWakeSettings(): Promise<WakeSettings> { return wakeSettings((await this.load()).file.task_wakes); }
   /** A change merged onto the saved one; null goes back to every default (the key leaves the file). */

@@ -52,12 +52,22 @@ export type TurnEndFacts = {
   rollup?: { line: string; prs: Record<string, string> } | null;
   /** Each PR's state the agent last heard, by the roll-up or by its own watch. */
   rollupSaid?: Record<string, string> | null;
+  /** a-nudge-checks-the-leaf-first: the main agent's list of tasks nothing moves (scopes.json `nothingMoving`) and what it last heard. */
+  nothingMoving?: readonly NothingMovingEntry[] | null;
+  nothingMovingSaid?: NothingMovingReceipt | null;
 };
 export type OwnedLine = { workspaceId: string; id: string; updatedAt: string | null; line: string };
 export type OwnerLineReceipt = Record<string, { updatedAt: string | null; count: number; at: string }>;
 export type OwnerReceipt = { lines?: OwnerLineReceipt; due?: NudgeReceipt };
 export type OwnerDecision = { lines: string[]; due: string[]; receipt: { lines: OwnerLineReceipt; due: NudgeReceipt } | null };
-export type TurnEndDecision = { sync: boolean; nudge: boolean; /** Invariant 921: the nudge names update_obligation only when the session has it. */ nudgeTasks?: boolean; due: string[]; receipt: NudgeReceipt | null; stillOpen: readonly string[]; owner?: OwnerDecision; rollup?: string | null; any: boolean };
+export type NothingMovingEntry = { id: string; key: string; line: string };
+export type NothingMovingReceipt = { at?: string; said?: Record<string, string> };
+export const NOTHING_MOVING_EVERY_MS: number;
+export const NOTHING_MOVING_KEEP_MS: number;
+export const NOTHING_MOVING_MAX: number;
+export function pickNothingMoving(entries: readonly NothingMovingEntry[] | null | undefined, receipt: NothingMovingReceipt | null | undefined, now: number): { lines: string[]; receipt: { at: string; said: Record<string, string> } | null };
+export function nothingMovingBlock(lines: readonly string[], native: boolean): string;
+export type TurnEndDecision = { sync: boolean; nudge: boolean; /** Invariant 921: the nudge names update_obligation only when the session has it. */ nudgeTasks?: boolean; due: string[]; receipt: NudgeReceipt | null; stillOpen: readonly string[]; owner?: OwnerDecision; rollup?: string | null; moving?: { lines: string[]; receipt: { at: string; said: Record<string, string> } | null }; any: boolean };
 export function isAgentReport(tool: unknown, input: unknown): boolean;
 export function pickOwnerLines(tasks: readonly OwnedLine[], receipt: OwnerLineReceipt, startedAt: number, now: number): { lines: string[]; receipt: OwnerLineReceipt };
 export function ownerBlock(owner: OwnerDecision, native: boolean): string;

@@ -153,6 +153,15 @@ export const FEATURES = [
     ],
   },
   {
+    id: "task-nudges", label: "One list of tasks nothing moves", category: "agents", store: "agents", field: "enable_task_nudges", default: true,
+    does: "The main agent hears, at most once an hour, the handed-off tasks nothing moves (no agent at work below them, no checks running or watched, no PR news it waits for), each with its evidence and each once.",
+    off: "Off: the main agent hears quiet hand-offs as before, in its due tasks.",
+    tools: [],
+    gates: [
+      { id: "task-nudges:list", kind: "data", where: "index.server.ts", what: "the main agent's list in its Stop hook and workspace_status" },
+    ],
+  },
+  {
     id: "wait", label: "Wait for background jobs", category: "agents", store: "agents", field: "enable_wait", default: true,
     does: "Agents hand a long job to Follow-up and get one message when it ends, instead of polling.",
     off: "Off: no wait_* tools and no words about them.",

@@ -171,6 +171,13 @@ export const ownerLine = (id, title) => `Task ${id} "${title}" was handed to you
 /** The header over tasks handed to this agent from another workspace that came due: it reports, it doesn't close them. */
 export const ownerDueHeader = "Follow-up: these tasks were handed to you and are due. For each, tell the agent that handed it to you where it stands.";
 export const handoffLine = (id, title, who, state, minutes) => `Hand-off quiet: task ${id} "${title}": ${who} is ${state} and hasn't updated it in ${minutes} min. Ask it where the task stands, or take the task back.`;
+/**
+ * One nudge list (docs/coordination.md "One list of tasks nothing moves"; a-nudge-checks-the-leaf-first): the main
+ * agent's Stop-hook block and workspace_status `nothingMoving`, at most once an hour, each task once per stop. It names
+ * each task with its evidence and asks for a move; it never tells an agent to halt or wait.
+ */
+export const nothingMovingHeader = n => `Follow-up: ${n === 1 ? "1 open task has" : `${n} open tasks have`} nothing moving them (you hear each one once):`;
+export const nothingMovingAsk = "For each: pick it up yourself or with the agent that had it, hand it on, record what it waits for (update_obligation with waitsFor, a trigger or a recheck date), or mark it done with evidence if it is finished.";
 /** The main agent's load advice (docs/coordination.md section 3): in sync_workspace's reply, at most once an hour, Coordination tips on. */
 export const loadLine = (agents, total) => `${agents} of your ${total} turns this hour started from agent reports: give each area a coordinator so its reports stop there. The developer's own instructions win.`;
 /**

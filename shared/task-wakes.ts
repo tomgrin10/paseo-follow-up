@@ -20,6 +20,8 @@ import { movable, taskBacking, MOVER_DEPTH, type MoverAgent } from "./task-mover
  * nothing moves any of them, its main agent gets one list, at most once per `nothingMovesHours`.
  *
  * Pure: the worker (server/task-wakes.ts) keeps the book, sends (or, while `dryRun` is on, only logs) the result.
+ * `clockOnly` keeps only each task's stop clock (stoppedAt, recheckHold) and plans no wake: the nothing-moving list
+ * (shared/task-nudges.ts) reads that clock while the wakes' switch is off.
  */
 
 export type WakeSettings = { dryRun: boolean; stopMinutes: number; escalateMinutes: number; perHour: number; nothingMovesHours: number };
@@ -59,6 +61,11 @@ const taskWakeSchema = lazySchema(() => z.object({
   toldMain: z.string().optional(),
   /** Why the due wake waits, last logged (each reason is logged once). */
   held: z.string().optional(),
+  /**
+   * a-recheck-holds-a-nudge-once: the first future re-check date a waiting task carried during this stop. It holds the
+   * nothing-moving line (shared/task-nudges.ts) until then, once: a later re-check write never moves it.
+   */
+  recheckHold: z.string().optional(),
 }));
 export type TaskWake = z.infer<typeof taskWakeSchema>;
 export const wakeBookSchema = lazySchema(() => z.object({
@@ -135,7 +142,7 @@ type Due = { w: Workspace; o: Obligation; rec: TaskWake; task: WakeTask; to: str
  * (each reason once). `workspaces` are State.workspaces; tasks are read through taskBacking, so this is off whenever
  * What moves a task is (no `taskAgents`, or `taskMovers === false`).
  */
-export function planWakes(workspaces: readonly Workspace[], saved: WakeBook, settings: WakeSettings, now: number): WakePlan {
+export function planWakes(workspaces: readonly Workspace[], saved: WakeBook, settings: WakeSettings, now: number, opts: { clockOnly?: boolean } = {}): WakePlan {
   const mode = settings.dryRun ? "dry-run" : "live";
   const book: WakeBook = saved.mode === mode ? structuredClone(saved) as WakeBook : emptyWakeBook(settings.dryRun);
   const at = new Date(now).toISOString();
@@ -165,7 +172,10 @@ export function planWakes(workspaces: readonly Workspace[], saved: WakeBook, set
         continue;
       }
       if (!rec) rec = book.tasks[key] = { stoppedAt: at, level: 0 };
-      else if (rec.movedAt) { delete rec.movedAt; delete rec.toldMain; rec.stoppedAt = at; }
+      else if (rec.movedAt) { delete rec.movedAt; delete rec.toldMain; delete rec.recheckHold; rec.stoppedAt = at; }
+      if (rec.recheckHold === undefined && o.status === "waiting" && o.recheckAt && Date.parse(o.recheckAt) > now) rec.recheckHold = o.recheckAt;
+      // Clock only (the wakes' switch off, the nothing-moving list on): the stop clock and its hold, no ladder.
+      if (opts.clockOnly) { allQuiet = false; continue; }
       const leaf = b.stopped.agentId;
       const task: WakeTask = { workspaceId: w.id, taskId: o.id, title: o.title, agentId: leaf, agentTitle: leaf ? name(agents[leaf]) : null, agentState: leaf ? agents[leaf]?.state ?? null : null, jobEnded: !!(leaf && agents[leaf]?.jobEnded), stoppedAt: rec.stoppedAt, level: rec.level, from: null };
       if (now - Date.parse(rec.stoppedAt) < stopMs) { allQuiet = false; continue; }

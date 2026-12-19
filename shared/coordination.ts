@@ -1,5 +1,6 @@
 import { fullRefOf } from "./forge";
 import { finishedTask } from "./finished";
+import { mergeQueued } from "./pr-status";
 import type { Obligation, Workspace } from "./model";
 import { BAND_NOTES, handoffLine, ownerLine, rollupLine, routedVerdictLine } from "./agent-text.mjs";
 
@@ -67,11 +68,16 @@ export function ownedByAgent(workspaces: readonly Workspace[]): Record<string, O
  * ahead) is parked until a PR merges or closes, or the date passes. An owner idle meanwhile is the plan, not a stall.
  */
 export function parkedHandoff(w: Pick<Workspace, "prs">, o: Obligation, now: number): boolean {
+  // A PR queued to merge (a merge queue, or merge when ready) is the wait, past any re-check date.
+  if (o.afterPrs.some(key => { const p = w.prs.find(p => p.key === key); return !!p && p.snapshot?.state === "OPEN" && queuedToMerge(p); })) return true;
   const recheck = o.recheckAt ? Date.parse(o.recheckAt) : NaN;
   if (recheck <= now) return false;
   if (!o.afterPrs.length) return o.status === "waiting" && recheck > now;
   return !o.afterPrs.some(key => { const state = w.prs.find(p => p.key === key)?.snapshot?.state; return state === "MERGED" || state === "CLOSED"; });
 }
+
+/** Queued to merge: in a merge queue, or merge when ready is on (it merges by itself once it may). */
+export const queuedToMerge = (p: Workspace["prs"][number]): boolean => mergeQueued(p) || p.snapshot?.mergeWhenReady === "on";
 
 /**
  * The main agent's quiet hand-off entries, in the due list's shape (shared/task-due.ts DueEntry), so the Stop hook's

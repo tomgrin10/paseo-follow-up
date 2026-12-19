@@ -25,7 +25,7 @@ const NOW = Date.parse("2026-12-15T09:00:00.000Z");
 
 // ---------- every field has a kind ----------
 
-const FULL_AGENTS: Required<AgentSettingsFile> = { version: 1, roles: {}, enable_wait: false, enable_outside_runs: false, enable_coordination_tips: false, enable_task_links: false, enable_task_movers: false, enable_task_wakes: false, task_wakes: { dry_run: false }, agent_messages_per_hour: 40 };
+const FULL_AGENTS: Required<AgentSettingsFile> = { version: 1, roles: {}, enable_wait: false, enable_outside_runs: false, enable_coordination_tips: false, enable_task_links: false, enable_task_movers: false, enable_task_wakes: false, task_wakes: { dry_run: false }, enable_task_nudges: false, agent_messages_per_hour: 40 };
 test("481: every field of every settings store has a kind, so a new setting picks one once", () => {
   const shapes: [keyof typeof SETTING_SCOPE, Record<string, unknown>][] = [
     ["display", (displayPreferences.schema as unknown as { shape: Record<string, unknown> }).shape],
@@ -247,6 +247,7 @@ test("481: every agents.json switch and the load threshold travel between hosts 
     setWait: set("enable_wait"), setOutsideRuns: set("enable_outside_runs"), setCoordinationTips: set("enable_coordination_tips"),
     setTaskLinks: set("enable_task_links"), setTaskMovers: set("enable_task_movers"), setAgentMessagesPerHour: set("agent_messages_per_hour"),
     setTaskWakes: set("enable_task_wakes"),
+    setTaskNudges: set("enable_task_nudges"),
     setTaskWakeSettings: async (v: unknown) => { if (v === null) delete file.task_wakes; else file.task_wakes = { ...(file.task_wakes as object ?? {}), ...(v as object) }; },
   };
   const adapter = agentsAdapter(store);

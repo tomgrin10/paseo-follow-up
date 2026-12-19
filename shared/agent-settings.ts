@@ -67,7 +67,7 @@ export type SavedRole = z.infer<typeof savedRoleSchema>;
 /** `enable_task_movers`: What moves a task (shared/task-movers.ts); absent means on. */
 /** `task_wakes`: a stopped task wakes its owner (shared/task-wakes.ts): dry run and the thresholds, only what differs from the defaults. */
 /** `agent_messages_per_hour`: the load threshold (docs/coordination.md section 3); absent means LOAD.agentMessagesPerHour. */
-export type AgentSettingsFile = { version: 1; roles: Partial<Record<AgentRole, SavedRole>>; enable_wait?: boolean; enable_outside_runs?: boolean; enable_coordination_tips?: boolean; enable_task_links?: boolean; enable_task_movers?: boolean; enable_task_wakes?: boolean; task_wakes?: WakeSettingsFile; agent_messages_per_hour?: number };
+export type AgentSettingsFile = { version: 1; roles: Partial<Record<AgentRole, SavedRole>>; enable_wait?: boolean; enable_outside_runs?: boolean; enable_coordination_tips?: boolean; enable_task_links?: boolean; enable_task_movers?: boolean; enable_task_wakes?: boolean; enable_task_nudges?: boolean; task_wakes?: WakeSettingsFile; agent_messages_per_hour?: number };
 /** The load threshold's bounds: whole turns an hour. */
 export const agentMessagesPerHourSchema = lazySchema(() => z.number().int().min(1).max(200));
 export const EMPTY_AGENT_SETTINGS: AgentSettingsFile = { version: 1, roles: {} };
@@ -145,9 +145,10 @@ export function parseAgentSettings(raw: unknown): { file: AgentSettingsFile; inv
   const links = raw && typeof raw === "object" ? (raw as { enable_task_links?: unknown }).enable_task_links : undefined;
   const movers = raw && typeof raw === "object" ? (raw as { enable_task_movers?: unknown }).enable_task_movers : undefined;
   const taskWakes = raw && typeof raw === "object" ? (raw as { enable_task_wakes?: unknown }).enable_task_wakes : undefined;
+  const taskNudges = raw && typeof raw === "object" ? (raw as { enable_task_nudges?: unknown }).enable_task_nudges : undefined;
   const wakes = wakeSettingsSchema.safeParse(raw && typeof raw === "object" ? (raw as { task_wakes?: unknown }).task_wakes : undefined);
   const perHour = agentMessagesPerHourSchema.safeParse(raw && typeof raw === "object" ? (raw as { agent_messages_per_hour?: unknown }).agent_messages_per_hour : undefined);
-  return { file: { version: 1, roles, ...(typeof wait === "boolean" ? { enable_wait: wait } : {}), ...(typeof outside === "boolean" ? { enable_outside_runs: outside } : {}), ...(typeof tips === "boolean" ? { enable_coordination_tips: tips } : {}), ...(typeof links === "boolean" ? { enable_task_links: links } : {}), ...(typeof movers === "boolean" ? { enable_task_movers: movers } : {}), ...(typeof taskWakes === "boolean" ? { enable_task_wakes: taskWakes } : {}), ...(wakes.success && wakes.data && Object.keys(wakes.data).length ? { task_wakes: wakes.data } : {}), ...(perHour.success ? { agent_messages_per_hour: perHour.data } : {}) }, invalid };
+  return { file: { version: 1, roles, ...(typeof wait === "boolean" ? { enable_wait: wait } : {}), ...(typeof outside === "boolean" ? { enable_outside_runs: outside } : {}), ...(typeof tips === "boolean" ? { enable_coordination_tips: tips } : {}), ...(typeof links === "boolean" ? { enable_task_links: links } : {}), ...(typeof movers === "boolean" ? { enable_task_movers: movers } : {}), ...(typeof taskWakes === "boolean" ? { enable_task_wakes: taskWakes } : {}), ...(typeof taskNudges === "boolean" ? { enable_task_nudges: taskNudges } : {}), ...(wakes.success && wakes.data && Object.keys(wakes.data).length ? { task_wakes: wakes.data } : {}), ...(perHour.success ? { agent_messages_per_hour: perHour.data } : {}) }, invalid };
 }
 
 /** The role as used. A provider that changed without a model drops the old model, thinking and mode. */

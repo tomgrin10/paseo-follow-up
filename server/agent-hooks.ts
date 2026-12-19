@@ -116,10 +116,12 @@ export class AgentHooks {
    * Invariant 246 (a-turn-end-reminder-is-never-an-error): the caller's due tasks, for its turn-end call's reply
    * (sync_workspace, needs_you), counted in the receipt the Stop hook and the turn-end event read (`pickNudges`), so a
    * turn that made its turn-end calls leaves the hook nothing to say. Undefined when nothing is due or all were said.
+   * `handoffs` false (One list of tasks nothing moves on): quiet hand-offs never ride a sync reply; they come in that
+   * list, once an hour, at the Stop hook.
    */
-  async dueFor(w: Workspace, agentId: string, now = Date.now()): Promise<string | undefined> {
+  async dueFor(w: Workspace, agentId: string, now = Date.now(), handoffs = true): Promise<string | undefined> {
     if (!/^[\w-]+$/.test(w.id)) return undefined;
-    const due = dueByAgent(w, now)[agentId];
+    const due = dueByAgent(w, now, 5, { handoffs })[agentId];
     if (!due?.length) return undefined;
     const path = join(this.directory, "hook-state", `task-nudges-${w.id}.json`);
     const raw = await readFile(path, "utf8").then(t => JSON.parse(t) as unknown, () => null);

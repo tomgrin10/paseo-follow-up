@@ -155,9 +155,11 @@ export type DueEntry = { id: string; key: string; revision: number; dueAt: strin
  * Due entries per agent for scopes.json: each task goes to the main agent and to the agent recorded on it
  * (`workingAgentId`), wherever that agent works: a contributor here, or a coordinator in another workspace
  * (coordination, docs/coordination.md; server/scopes.ts files the second kind under `owners`). The main agent also gets
- * its quiet hand-offs (shared/coordination.ts quietHandoffs) for tasks with no due fact of their own.
+ * its quiet hand-offs (shared/coordination.ts quietHandoffs) for tasks with no due fact of their own, unless
+ * `handoffs` is false: with One list of tasks nothing moves on, those come once an hour in that list
+ * (shared/task-nudges.ts), never in the due list that every sync_workspace and needs_you reply carries.
  */
-export function dueByAgent(w: Workspace, now: number, limit = 5): Record<string, DueEntry[]> {
+export function dueByAgent(w: Workspace, now: number, limit = 5, opts: { handoffs?: boolean } = {}): Record<string, DueEntry[]> {
   const out: Record<string, DueEntry[]> = {};
   const due = new Set<string>();
   for (const o of w.obligations) {
@@ -169,7 +171,7 @@ export function dueByAgent(w: Workspace, now: number, limit = 5): Record<string,
     const owners = new Set([w.mainAgentId, ...(o.workingAgentId ? [o.workingAgentId] : [])]);
     for (const a of owners) (out[a] ??= []).push(entry);
   }
-  for (const h of quietHandoffs(w, now)) if (!due.has(h.id)) (out[w.mainAgentId] ??= []).push(h);
+  if (opts.handoffs !== false) for (const h of quietHandoffs(w, now)) if (!due.has(h.id)) (out[w.mainAgentId] ??= []).push(h);
   for (const a of Object.keys(out)) out[a] = out[a].sort((x, y) => x.dueAt.localeCompare(y.dueAt)).slice(0, limit);
   return out;
 }
