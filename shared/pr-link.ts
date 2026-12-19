@@ -59,44 +59,44 @@ export const PREVIEW_MAX_H = 640;
 /** Below this room under the link (and more above it), the preview opens above. */
 export const PREVIEW_MIN_ROOM = 320;
 const MARGIN = 8;
-const GAP = 6;
+/** How near the preview's box must be to its link's to count as touching it (invariant 1015). */
+export const TOUCH_PX = 3;
 
-export type PreviewSide = "right" | "left" | "below" | "above";
+export type PreviewSide = "below" | "above";
 type Box = { left: number; top: number; bottom: number; right?: number };
+export type Place = { left: number; top?: number; bottom?: number; width: number; maxHeight: number; above: boolean; side: PreviewSide };
 
 /**
- * Where the preview sits (viewport coordinates). The side with the most room for its full size wins (2026-12-15, the
- * developer: a link in a chat card opened it below, over the side panel, with room beside it):
- * - beside the column the link sits in (`column`, the card or block holding it) when the preview's whole width fits
- *   there, on the side with more room: the text being read stays clear;
- * - else beside the link itself, below it or above it, whichever shows most of it (beside the link: its full height;
- *   below or above: the room on that side), below first on a tie, as before.
- * Beside, its top is the link's, moved up to stay on screen. It never covers the link, its height is capped to the room,
- * and it scrolls inside. The pointer crosses the GAP to it inside the hover's grace, as it does below.
+ * Where the preview sits (viewport coordinates): against the link itself, so the pointer moves straight from the link
+ * into it (2026-12-17, the developer: "make it be next to the link, don't be afraid to block the card text"). Under the
+ * link with its top on the link's bottom, or above it with its bottom on the link's top when the room below is short
+ * and there is more above; its left edge on the link's, moved left only to stay inside the window (the window's margin gives way when a link sits
+ * at the very edge, so the two still touch). It may cover the
+ * card's text, never the link. Its height is capped to the room on its side, and it scrolls inside.
  */
-export function previewPlace(link: Box, view: { width: number; height: number }, column?: { left: number; right: number } | null): { left: number; top?: number; bottom?: number; width: number; maxHeight: number; above: boolean; side: PreviewSide } {
+export function previewPlace(link: Box, view: { width: number; height: number }): Place {
   const width = Math.max(0, Math.min(PREVIEW_W, view.width - 2 * MARGIN));
+  // The window margin yields to touching: a link in the window's last few pixels still meets its preview (invariant 1015).
   const right = link.right ?? link.left;
-  const tall = Math.max(0, Math.min(PREVIEW_MAX_H, view.height - 2 * MARGIN));
-  const beside = (side: "right" | "left", x: number) => ({ left: x, top: Math.max(MARGIN, Math.min(link.top, view.height - MARGIN - tall)), width, maxHeight: tall, above: false, side });
-  const fitsAt = (x: number) => x >= MARGIN && x + width <= view.width - MARGIN;
-  // Beside the column first: nothing of what is being read is covered.
-  // Of two sides that both fit, the one with more room (a chat column with the side panel on its right opens left).
-  const besideOf = (l: number, r: number) => {
-    const roomRight = view.width - MARGIN - (r + GAP), roomLeft = l - GAP - MARGIN;
-    const order: ["right" | "left", number, number][] = [["right", r + GAP, roomRight], ["left", l - GAP - width, roomLeft]];
-    if (roomLeft > roomRight) order.reverse();
-    const hit = order.find(([, x]) => fitsAt(x));
-    return hit ? beside(hit[0], hit[1]) : null;
-  };
-  if (column && column.right >= right && column.left <= link.left) { const b = besideOf(column.left, column.right); if (b) return b; }
-  const left = Math.max(MARGIN, Math.min(link.left, view.width - width - MARGIN));
-  const below = view.height - link.bottom - GAP - MARGIN;
-  const over = link.top - GAP - MARGIN;
-  const vertical = below < PREVIEW_MIN_ROOM && over > below
-    ? { left, bottom: view.height - link.top + GAP, width, maxHeight: Math.max(0, Math.min(PREVIEW_MAX_H, over)), above: true, side: "above" as const }
-    : { left, top: link.bottom + GAP, width, maxHeight: Math.max(0, Math.min(PREVIEW_MAX_H, below)), above: false, side: "below" as const };
-  // Beside the link, when that shows more of it than below or above.
-  if (tall > vertical.maxHeight) { const b = besideOf(link.left, right); if (b) return b; }
-  return vertical;
+  const kept = Math.max(MARGIN, Math.min(link.left, view.width - width - MARGIN));
+  const left = kept + width < link.left ? Math.min(view.width - width, link.left - width) : kept > right ? Math.max(0, right) : kept;
+  const below = view.height - link.bottom - MARGIN;
+  const over = link.top - MARGIN;
+  return below < PREVIEW_MIN_ROOM && over > below
+    ? { left, bottom: view.height - link.top, width, maxHeight: Math.max(0, Math.min(PREVIEW_MAX_H, over)), above: true, side: "above" }
+    : { left, top: link.bottom, width, maxHeight: Math.max(0, Math.min(PREVIEW_MAX_H, below)), above: false, side: "below" };
+}
+
+/** The preview's box at its tallest, in viewport coordinates. */
+export function previewBox(p: Place, view: { width: number; height: number }): { left: number; top: number; right: number; bottom: number } {
+  const top = p.above ? view.height - (p.bottom ?? 0) - p.maxHeight : p.top ?? 0;
+  return { left: p.left, top, right: p.left + p.width, bottom: top + p.maxHeight };
+}
+
+/** Whether two boxes touch or overlap, within TOUCH_PX (invariant 1015: no gap the pointer has to cross). */
+export function previewTouches(link: { left: number; top: number; bottom: number; right?: number }, box: { left: number; top: number; right: number; bottom: number }, slop = TOUCH_PX): boolean {
+  const right = link.right ?? link.left;
+  const dx = Math.max(box.left - right, link.left - box.right, 0);
+  const dy = Math.max(box.top - link.bottom, link.top - box.bottom, 0);
+  return dx <= slop && dy <= slop;
 }

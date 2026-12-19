@@ -7,11 +7,10 @@
    picker or Refresh: those are the page's). Text selects, the body scrolls inside it (`overscrollBehavior: contain`),
    and it stays while the pointer or focus is in the link or the popover, through DOM enter and leave (invariant 287)
    and the document's pointer (invariant 151's rule), with the peek's grace; leave, Esc or a click outside closes it,
-   one open app-wide. It opens on the side with the most room for its full size (`previewPlace`): beside the column the
-   link sits in (the card or block holding it, `columnOf`) when the whole width fits there, on the side with more room, so the text being read stays clear;
-   else beside the link, under it or above it, whichever shows most of it (under first on a tie); always inside the
-   window, never over the link, its height capped to the room (2026-12-15, the developer: a chat card's link opened it
-   below, over the side panel, with room beside it). It draws in a Follow-up Layer whose page-wide shield lets the pointer through,
+   one open app-wide. It opens against the link (`previewPlace`, invariant 1015): under it, or above it when the room
+   below is short, its left edge on the link's, inside the window, never over the link, its height capped to the room;
+   it may cover the card's text (2026-12-17, replacing 2026-12-15's beside-the-column rule, which opened it far from a
+   chat card's link). It draws in a Follow-up Layer whose page-wide shield lets the pointer through,
    and a hover gives focus back where it was. Open full page opens the PR in Pull requests; the forge's icon opens it on
    GitHub (or Graphite, GitLab). Touch: long-press opens the same body as a sheet. Its read is the page's
    (`useDescription`: one `follow.pr-detail`, its cache and budget, invariants 328, 329, 331), made only once the preview

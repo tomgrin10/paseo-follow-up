@@ -1,0 +1,1 @@
+- A PR link's hover preview now opens right under the link (above it near the bottom of the window), so the pointer reaches it without crossing a gap.
