@@ -488,10 +488,10 @@ test("scale budget: the peak is the median of several cold starts, so one start 
   const b = await import("../scripts/scale-budget.mjs");
   const budget = b.REALISTIC_PEAK_BUDGET_MB;
   assert.ok(b.PEAK_COLD_STARTS >= 5 && b.PEAK_COLD_STARTS % 2 === 1, "an odd count, at least five");
-  const steady = [246, 247, 243, 245, 244]; // one capped run's five starts, 2026-12-16 (tests/fixtures/ci-capped-runs.txt)
+  const steady = [231, 237, 234, 228, 234]; // one capped run's five starts, 2026-12-17 (scale-planted 50093868377, #1022's tree)
   assert.equal(b.peakVerdict(steady, budget).over, false);
-  assert.equal(b.peakVerdict([246, 247, 270, 245, 244], budget).over, false, "one outlier start passes (over ONE_START_PEAK_MB)");
-  assert.equal(b.peakVerdict([246, 262, 270, 245, 244], budget).over, false, "two outliers still pass");
+  assert.equal(b.peakVerdict([231, 237, 270, 228, 234], budget).over, false, "one outlier start passes (over ONE_START_PEAK_MB)");
+  assert.equal(b.peakVerdict([231, 262, 270, 228, 234], budget).over, false, "two outliers still pass");
   const step = steady.map(x => x + 15);
   assert.equal(b.peakVerdict(step, budget).over, true, "a +15 MB step moves every start and fails");
   assert.deepEqual(b.peakVerdict(step, budget).peaksMb, step, "every start is reported");
@@ -737,10 +737,10 @@ test("scale budget: the peak budget's median must describe main's latest judged 
 test("scale budget: the gates' budgets are repo constants, never read from CI at run time", async () => {
   const { readFile } = await import("node:fs/promises");
   const b = await import("../scripts/scale-budget.mjs");
-  assert.equal(b.REALISTIC_PEAK_BUDGET_MB, 247.6);
+  assert.equal(b.REALISTIC_PEAK_BUDGET_MB, 236.6);
   assert.equal(b.REALISTIC_CPU_BUDGET_PCT, 3.44);
   assert.equal(b.REALISTIC_IDLE_BUDGET_MB, 231);
-  assert.equal(b.peakBudgetMb("realistic"), 247.6); assert.equal(b.cpuBudgetPct("realistic"), 3.44);
+  assert.equal(b.peakBudgetMb("realistic"), 236.6); assert.equal(b.cpuBudgetPct("realistic"), 3.44);
   const src = await readFile("scripts/scale-budget.mjs", "utf8");
   assert.doesNotMatch(src, /^\s*import\b|\bimport\(|\brequire\(|readFile|execFile|fetch\(/m, "scale-budget.mjs is pure: no imports, no reads, no network");
   const check = await readFile("scripts/scale-check.mjs", "utf8");

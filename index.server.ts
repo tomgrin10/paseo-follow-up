@@ -1023,6 +1023,13 @@ export default function contribute(server: PluginServerContext) {
     await engine.adoptAnswers().catch(error => console.warn(`[follow-up] couldn't move answers onto the queue: ${error instanceof Error ? error.message : String(error)}`));
     await engine.adoptBatches().catch(error => console.warn(`[follow-up] couldn't move batches onto the queue: ${error instanceof Error ? error.message : String(error)}`));
     await inbox.adoptOutbox().catch(error => console.warn(`[follow-up] couldn't move the answer outbox onto the queue: ${error instanceof Error ? error.message : String(error)}`));
+    // start-up-collects-before-the-first-tick: the state is loaded and the one-time migrations are committed, so collect
+    // what loading them left before the first tick allocates on top. Without it, whether V8 began marking during the
+    // load was chance: in CI's capped young generation start-up's promotions land at V8's first old-space limit, and a
+    // start that marked peaked ~12 MB under one that didn't (two cold-start groups, 231-240 against 243-255, since
+    // 2026-12-16). After one collection the limit follows the live heap, so every start takes the same path; the users'
+    // uncapped start peaked ~60 MB lower too (325-337 to 264-274, scale-probe 50086757788). One ~40 ms pause, once.
+    compactHeap();
     queue.start();
     // An ask still open from before a restart is re-derived from the queue's record and the cached agent list: nothing
     // is woken, and nothing waits on it (context-never-blocks-the-deck).

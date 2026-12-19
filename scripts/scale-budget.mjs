@@ -316,8 +316,15 @@ export function idleBudgetMb(value) {
 }
 
 /**
- * test:scale's worker peak budget (realistic seed), derived from CI's own distribution the same way. 2026-12-16 later
- * (planted-steps-are-caught): the same 36 capped runs of 761939803 as the idle fixture: judged median 244 (SD 1.3, range
+ * test:scale's worker peak budget (realistic seed), derived from CI's own distribution the same way. 2026-12-17
+ * (start-up-collects-before-the-first-tick): start-up's one collection put every cold start on one path, ~12 MB under
+ * the old upper group, so the budget came down with it. 34 capped plain readings of #1022's tree on 10 runners
+ * (scale-probe runs 50126031806 and 50126036931, branch probe/early-gc-readings, three plain reads a job; scale-planted
+ * 50093868377's plain reads; tests/fixtures/ci-judged-peak.txt and ci-peak-rss.txt): judged median 232 (SD 2.2, range
+ * 228-236), starts median 232 (SD 3.6, highest 239); independent starts' median spread 2.1, so CI_PEAK_MEDIAN_SD_MB is
+ * the judged medians' 2.21, rounded up to 2.3. Budget 236.6. Left at 247.6 a +10 MB step read 236-245 and mostly never
+ * reached the round.
+ *   2026-12-16 later (planted-steps-are-caught): the same 36 capped runs of 761939803 as the idle fixture: judged median 244 (SD 1.3, range
  * 241-247), starts median 244 (SD 5.2, highest 250). CI_PEAK_MEDIAN_SD_MB is 1.8, the median of five independent starts'
  * spread (medianSpreadMb), not the judged medians' own 1.3: here starts in one run don't share a level (the same-runner
  * spread, 1.4, is as wide as the runners'), and at 1.3 the budget (246.6) would have sent 2 of the planted run's 8 plain
@@ -356,8 +363,8 @@ export function idleBudgetMb(value) {
  * #283's pre-fix head (f76a3d2d), the last large regression, read 412-413; 2026-11-28's #386 (+13 MB) is the small one.
  * tests/scale-budget.test.ts checks these constants against the fixture (drift over 1 MB fails).
  */
-export const CI_PEAK_P50_MB = 244;
-export const CI_PEAK_SD_MB = 5.2;
+export const CI_PEAK_P50_MB = 232;
+export const CI_PEAK_SD_MB = 3.6;
 /**
  * CI_PEAK_MEDIAN_SD_MB: the spread of the judged peak, the median of PEAK_COLD_STARTS starts, read from CI's judged
  * medians (2026-12-09: 3.0; below). The budget is SPREAD_SDS of it over the median (341), so noise never fails. What one
@@ -377,7 +384,7 @@ export const CI_PEAK_SD_MB = 5.2;
  * unnoticed until runs failed at 339: peakDriftVerdict now watches main's level, as idleDriftVerdict does.
  * Earlier (2026-12-06): 210 starts, median 328, SD 4.1, judged spread 2.1 (medianSpreadMb), budget 336.4.
  */
-export const CI_PEAK_MEDIAN_SD_MB = 1.8;
+export const CI_PEAK_MEDIAN_SD_MB = 2.3;
 /** How many judged-median SDs the peak budget absorbs since the cap (2; SPREAD_SDS, 4, before): see the 2026-12-16 note above. */
 export const PEAK_SPREAD_SDS = 2;
 export const REALISTIC_PEAK_BUDGET_MB = CI_PEAK_P50_MB + PEAK_SPREAD_SDS * CI_PEAK_MEDIAN_SD_MB;
@@ -467,6 +474,9 @@ export function peakDriftVerdict(readings, { p50Mb = CI_PEAK_P50_MB, limitMb = P
  * with capped.
  */
 // 2026-12-16 later: v2.9.0-beta.8, the release whose tree the re-derived budgets were read on (#919 changed scripts only).
+// 2026-12-17 (#1022, start-up-collects-before-the-first-tick): the peak budget now describes #1022's tree, ~12 MB under
+// beta.8's capped peak, and no release holds it yet. Until one does, a probe against beta.8 reads main lower (a `lower`
+// verdict: green, with the re-derive note; only a step up refuses). Move this to the first release cut after #1022.
 export const SCALE_PROBE_BASE = "v2.9.0-beta.8";
 export const PROBE_PAIRS = 4;
 /** At least this many complete pairs (both trees read on the runner) decide; fewer is inconclusive. */
@@ -546,8 +556,13 @@ export const PAIR_SDS = 3;
 // reads (2.49), df 28. The 1.43 came from runs whose cold starts read in one group; main's now read in two
 // (round-peak-is-the-cold-start-mean), and the median of five then had a same-runner SD of 3.66: 4.3 failed about one
 // over-budget round in eight on a tree that changed nothing (#965 twice, #1010).
+// 2026-12-17 later (start-up-collects-before-the-first-tick): the two groups were V8's start-up marking landing or not;
+// with one collection before the first tick every start takes one path, and the same-runner SD of the cold-start mean
+// is 2.02 (df 24, the fixture's fix-* rows: #1022's tree, 8 probe runners and 2 planted ones), limit 6.1.
+//   Idle is not that cause: its same-runner SD reads 4.63 (df 24) on the same reads with the fix as without it, against
+//   the 2.31 here. Not widened: its cause is still open.
 export const CI_SAME_RUNNER_IDLE_SD_MB = 2.31;
-export const CI_SAME_RUNNER_PEAK_SD_MB = 2.56;
+export const CI_SAME_RUNNER_PEAK_SD_MB = 2.02;
 export const PAIRED_IDLE_LIMIT_MB = Math.round(PAIR_SDS * CI_SAME_RUNNER_IDLE_SD_MB * 10) / 10;
 export const PAIRED_PEAK_LIMIT_MB = Math.round(PAIR_SDS * CI_SAME_RUNNER_PEAK_SD_MB * 10) / 10;
 /**

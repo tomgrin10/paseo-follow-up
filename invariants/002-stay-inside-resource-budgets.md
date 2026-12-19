@@ -96,6 +96,13 @@
      pays a whole commit per migration in the start-up peak. 2026-12-06/07: two new migrations (drop-unsent-answers,
      the pointer fold) moved CI's judged peak 328 → 333-334 MB; a seed that already recorded one read 5 MB lower on the
      same code. Guarded by `tests/start-up-commits-once.test.ts` and `test:scale`.
+   - **Start-up collects before the first tick** (`start-up-collects-before-the-first-tick`): once start-up's state is
+     loaded and its migrations are committed, the worker runs one full collection before the queue and the first tick
+     start. Whether V8 began marking during the load was otherwise chance: under CI's capped young generation start-up's
+     promotions land at V8's first old-space limit, so cold starts split into two groups ~12 MB apart (2026-12-16/17:
+     231-240 against 243-255 on one runner), and the same-runner round's peak pairs disagreed (#965, #1010). With it
+     every start takes one path (228-238), and the users' uncapped start peaks ~60 MB lower (325-337 to 264-274).
+     Guarded by `tests/start-up-collects.test.ts` and `test:scale`.
    - **A nudge costs its workspace** (`a-nudge-costs-its-workspace`): a nudge (turn end, action, tool) reads, observes
      and discovers only its workspaces. Discovery there rescans only their dirty agents, from the turn read already kept
      (`TurnTimeline.since`, no daemon request) or, without one, with the nudge's own read of that agent, so nothing is

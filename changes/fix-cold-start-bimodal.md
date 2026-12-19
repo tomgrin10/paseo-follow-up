@@ -1,0 +1,1 @@
+- Follow-up starts with less memory: its worker cleans up once after loading, so its start-up peak is about 60 MB lower.

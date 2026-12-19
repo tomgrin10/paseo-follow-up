@@ -26,7 +26,8 @@ const coldReads: ColdRead[] = (await readFile("tests/fixtures/ci-round-peaks.txt
 const groupKey = (r: ColdRead) => (r.source === "ci" ? `${r.job} ${r.tree}` : `${r.job} ${r.mb}`);
 const roundPeakSd = (() => {
   let ss = 0, df = 0;
-  const plain = coldReads.filter(r => r.mb === 0);
+  // start-up-collects-before-the-first-tick: the SD is read from #1022's tree (every start on one path) only.
+  const plain = coldReads.filter(r => r.mb === 0 && r.source.startsWith("fix-"));
   for (const k of new Set(plain.map(groupKey))) {
     const v = plain.filter(r => groupKey(r) === k).map(r => b.roundPeakMb({ coldPeaksMb: r.cold })!);
     if (v.length < 2) continue;
@@ -146,24 +147,44 @@ test("scale planted: the planted runs parse per job and the table reads over bud
   assert.equal(b.plantedTable([job], { idleBudgetMb: 260, peakBudgetMb: 280 })[0].caughtRate, 0, "under budget is not caught");
 });
 
-test("scale planted: with today's budgets the fixture's planted +10 MB fails the PR on most runs and no plain run fails it", () => {
+test("scale planted: with today's idle budget the 12-16 fixture's planted +10 MB fails the idle leg on most runs and no plain run reads over it", () => {
   // The fixture's +10 MB runs (scale-check --retain-mb 10), read as the planted workflow reads them: over the leg's budget
-  // AND over the paired limit against the job's own plain runs. A PR fails when either leg is both.
+  // AND over the paired limit against the job's own plain runs. Idle only: these runs' peaks are the two-group cold starts
+  // from before start-up-collects-before-the-first-tick; the peak leg is judged on #1022's planted run below.
   const planted = jobs.map(job => job.map(r => ({ mb: r.kind === "retain" ? 10 : 0, idleMb: r.idleMb, peakMb: r.peakMb, inPhase: r.inPhase })));
-  const rows = b.plantedTable(planted, { idleBudgetMb: b.REALISTIC_IDLE_BUDGET_MB, peakBudgetMb: b.REALISTIC_PEAK_BUDGET_MB }).filter(r => r.mb === 10);
-  for (const r of rows) assert.ok(r.runs >= 12 && r.caughtRate! >= 0.75, `${r.leg}: +10 MB caught in ${r.caughtRate} of ${r.runs}`);
-  let caught = 0, n = 0;
-  for (const job of planted) {
-    const plain = job.filter(r => r.mb === 0); const mean = (k: "idleMb" | "peakMb") => plain.reduce((t, r) => t + r[k], 0) / plain.length;
-    for (const r of job.filter(r => r.mb === 10)) {
-      n++;
-      if ((r.idleMb > b.REALISTIC_IDLE_BUDGET_MB && r.idleMb - mean("idleMb") > b.PAIRED_IDLE_LIMIT_MB) || (r.peakMb > b.REALISTIC_PEAK_BUDGET_MB && r.peakMb - mean("peakMb") > b.PAIRED_PEAK_LIMIT_MB)) caught++;
-    }
-  }
-  assert.ok(caught / n >= 0.9, `+10 MB fails the PR in ${caught} of ${n} runs`);
-  // Plain runs: at most 1 in 20 over a budget, and those go to the round, where noise passes (tests above).
+  const idle = b.plantedTable(planted, { idleBudgetMb: b.REALISTIC_IDLE_BUDGET_MB, peakBudgetMb: b.REALISTIC_PEAK_BUDGET_MB }).find(r => r.mb === 10 && r.leg === "idle")!;
+  assert.ok(idle.runs >= 12 && idle.caughtRate! >= 0.75, `idle: +10 MB caught in ${idle.caughtRate} of ${idle.runs}`);
   const plain = runs.filter(r => r.kind === "plain");
-  assert.ok(plain.filter(r => r.idleMb > b.REALISTIC_IDLE_BUDGET_MB || r.peakMb > b.REALISTIC_PEAK_BUDGET_MB).length / plain.length <= 0.05, "plain runs rarely read over");
+  assert.ok(plain.filter(r => r.idleMb > b.REALISTIC_IDLE_BUDGET_MB).length / plain.length <= 0.05, "plain runs rarely read over idle");
+});
+
+/**
+ * start-up-collects-before-the-first-tick (2026-12-17): scale-planted run 50093868377 on #1022's tree, every cold start on
+ * one path (tests/fixtures/ci-planted-fix.txt). A held +10 MB reads its real size on the peak now (round pairs +4 to +14,
+ * mean +8): before, it also moved every start into the upper group, so the 12-16 fixture's +10 judged 12.6 and up.
+ */
+type PlantedRead = { role: "verify" | "base" | "head"; mb: number; idleMb: number; inPhase: boolean; peakMb: number; roundPeakMb: number };
+const plantedFix: PlantedRead[][] = (() => {
+  const byJob = new Map<string, PlantedRead[]>();
+  for (const l of readFileSync("tests/fixtures/ci-planted-fix.txt", "utf8").split("\n")) {
+    if (!l.trim() || l.startsWith("#")) continue;
+    const [job, role, mb, idle, inPhase, judged, cold] = l.trim().split(/\s+/);
+    if (!byJob.has(job!)) byJob.set(job!, []);
+    byJob.get(job!)!.push({ role: role as PlantedRead["role"], mb: Number(mb), idleMb: Number(idle), inPhase: inPhase === "true", peakMb: Number(judged), roundPeakMb: b.roundPeakMb({ coldPeaksMb: cold!.split(",").map(Number) })! });
+  }
+  return [...byJob.values()];
+})();
+
+test("start-up-collects-before-the-first-tick: on #1022's planted run +10 MB fails the PR on 3 of 4 runners and plain on none", () => {
+  assert.equal(plantedFix.length, 4);
+  const budgets = { idleBudgetMb: b.REALISTIC_IDLE_BUDGET_MB, peakBudgetMb: b.REALISTIC_PEAK_BUDGET_MB };
+  // A PR fails when either leg is over its budget AND its round confirms the step (planted-steps-are-caught).
+  const fails = (job: PlantedRead[], mb: number) => b.plantedTable([job], budgets).filter(r => r.mb === mb && r.by === "round").some(r => r.caughtRate === 1);
+  assert.deepEqual(plantedFix.map(job => fails(job, 0)), [false, false, false, false], "no plain run fails the PR");
+  const caught = plantedFix.filter(job => fails(job, 10)).length;
+  assert.ok(caught >= 3, `+10 MB fails the PR on ${caught} of 4 runners`);
+  // The plain peaks sit under the re-derived budget: no plain verify read is over it.
+  assert.deepEqual(plantedFix.flatMap(job => job.filter(r => r.role === "verify" && r.mb === 0 && r.peakMb > b.REALISTIC_PEAK_BUDGET_MB)), []);
 });
 
 test("scale-probe.yml caps both trees, so a base older than --young-cap is read under the same cap", async () => {
