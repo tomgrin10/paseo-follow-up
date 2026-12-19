@@ -50,6 +50,7 @@ import { seedOrder, seedClock } from "./seed-order.mjs";
 import { launchBrowser } from "./harness-browser.mjs";
 import { isNodesRead, isPageSearch, nodesReply, rememberSearch } from "./split-search-stub.mjs";
 import { loadScenes, seedConflict, traitsFor } from "./shots/index.mjs";
+import { numberedLine } from "./numbered-line.mjs";
 
 import { linkRuntimeDeps } from "./plugin-deps.mjs";
 const exec = promisify(execFile);
@@ -5412,7 +5413,7 @@ async function shootAll({ shoot, seeded, plugin, home, cli, call }) {
     const pickAll = async page => { for (const name of ["A: UTF-8 (recommended)", "A: The reports bucket (recommended)"]) await page.getByRole("radio", { name, exact: true }).filter({ visible: true }).first().click(); };
     // needs_you decisions are tracked as questions, so Home and the panel ask them as question cards (their own note
     // field); the chat's decision card is where "Add note" lives: desktop and phone, light and dark.
-    for (const s of [{ state: "one", ...pick("pn-one"), wait: "Which encoding should the export use?" }, { state: "two", ...pick("pn-two"), wait: "2. Where should the export land?" }]) {
+    for (const s of [{ state: "one", ...pick("pn-one"), wait: "Which encoding should the export use?" }, { state: "two", ...pick("pn-two"), wait: numberedLine(2, "Where should the export land?") }]) {
       for (const theme of ["light", "dark"]) for (const [size, frame] of [["", TALL], ["-phone", PHONE]]) {
         const open = async page => { await page.setViewportSize(TALL); await openChat(page, s.title, s.prompt); if (frame === PHONE) await page.setViewportSize(PHONE); await page.getByText(s.wait).filter({ visible: true }).first().waitFor(); };
         await shoot(`pn-${s.state}-chat${size}-${theme}`, frame, theme, open);

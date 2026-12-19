@@ -2,6 +2,7 @@
 import * as fs from "node:fs/promises";
 import { join } from "node:path";
 import { openHomeRow } from "../ui-home.mjs";
+import { numberedLine } from "../numbered-line.mjs";
 
 /** The screenshot script's helpers and run state (scripts/screenshots.mjs `kit`), set before the scene runs. */
 let kit;
@@ -32,15 +33,17 @@ async function questionLinksShots({ shoot, call, seeded, home }) {
   const TALL = { width: DESKTOP.width, height: 1100 };
   const frames = [["desktop-light", "light", TALL], ["desktop-dark", "dark", TALL], ["phone-dark", "dark", PHONE], ["phone-light", "light", PHONE]];
   const visible = (page, text) => page.getByText(text).filter({ visible: true });
+  // The card numbers its questions as a list: "3." is drawn apart from the words (scripts/numbered-line.mjs).
+  const q3 = numberedLine(3, "Should archived workspaces stay in the sidebar, folded at the bottom?");
   for (const [name, theme, frame] of frames) {
     await shoot(`ql-timeline-${name}`, frame, theme, async page => {
       await page.setViewportSize(TALL); await openChat(page, spec("ql-sidebar").title, spec("ql-sidebar").prompt);
       if (frame === PHONE) await page.setViewportSize(PHONE);
-      await visible(page, "3. Should archived workspaces stay in the sidebar, folded at the bottom?").first().waitFor({ timeout: 60_000 });
+      await visible(page, q3).first().waitFor({ timeout: 60_000 });
       const links = await visible(page, QL_PAGE.label).count();
       if (links < 3) throw new Error(`the timeline card shows ${links} of 3 design page links`);
       if (!await visible(page, "Badge spec").count()) throw new Error("the timeline card drops Q2's own link");
-      await visible(page, "3. Should archived workspaces stay in the sidebar, folded at the bottom?").first().scrollIntoViewIfNeeded();
+      await visible(page, q3).first().scrollIntoViewIfNeeded();
       if (await page.evaluate(() => document.documentElement.scrollWidth > innerWidth)) throw new Error("the card overflows");
     });
     // a-source-line-says-something: the agent's own card has no source line, so no ⓘ on phones and no footer on desktop.
