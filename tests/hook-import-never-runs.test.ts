@@ -6,6 +6,7 @@ import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { shipped } from "./support/shipped";
 import { tempDir } from "./support/store-temp-dir";
+import { hookEnv } from "./support/hook-env";
 
 // hook-import-never-runs-main: importing the agent hook (server/agent-hook.mjs, or the copy the worker writes to the
 // data directory) only loads its functions. Its main() reads a hook event from stdin, so it runs only when the file is
@@ -20,7 +21,7 @@ function importInAgentShell(dir: string, hook: string): Promise<{ code: number |
   return new Promise(async resolve => {
     const importer = join(dir, `import-${Math.random().toString(36).slice(2)}.mjs`);
     await writeFile(importer, `const hook = await import(${JSON.stringify(pathToFileURL(hook).href)});\nconsole.log(typeof hook.stopDecision);\n`);
-    const env = { ...process.env, PASEO_AGENT_ID: "agent-a1", FOLLOW_UP_HOOK_IMPORT: "", FOLLOW_UP_RECOVERY: "", FOLLOW_UP_DATA_DIR: "" };
+    const env = hookEnv({ PASEO_AGENT_ID: "agent-a1" });
     const child = spawn(process.execPath, [importer], { env, stdio: ["pipe", "pipe", "pipe"] });
     let out = "";
     child.stdout.on("data", d => { out += d; });
@@ -52,7 +53,7 @@ test("run as the hook command (node <path>), the shipped copy still answers an e
   const copy = join(dir, "agent-hook.mjs");
   await writeFile(copy, shipped("agent-hook.mjs"));
   await writeFile(join(dir, "hooks-enabled.json"), JSON.stringify({ expiresAt: 0 }));
-  const env = { ...process.env, PASEO_AGENT_ID: "agent-a1", FOLLOW_UP_HOOK_IMPORT: "", FOLLOW_UP_RECOVERY: "", FOLLOW_UP_DATA_DIR: dir };
+  const env = hookEnv({ PASEO_AGENT_ID: "agent-a1", FOLLOW_UP_DATA_DIR: dir });
   const code = await new Promise<number | null>(resolve => {
     const child = spawn(process.execPath, [copy], { env, stdio: ["pipe", "ignore", "ignore"] });
     let read = false;

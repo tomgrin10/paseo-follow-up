@@ -252,6 +252,9 @@ export const reportCall = text => REPORT_CALL.test(String(text ?? ""));
 export const answerPrompt = text => /(?:^|\n)Follow-up answer\b/.test(String(text ?? ""));
 
 export function turnEndDecision(f) {
+  // an-explicit-off-is-respected: a session with Follow-up's tools off can't sync, file Needs you or record an answer,
+  // and its prompt says so; every continuation below asks for one of those, so none is sent.
+  if (f.toolsOff) return { sync: false, nudge: false, due: [], receipt: null, stillOpen: [], owner: { lines: [], due: [], receipt: null }, rollup: null, any: false };
   const tracked = f.role === "main" || f.role === "contributor";
   // checks-ask-only-for-tools-the-session-has (invariant 921): each part is said only to a session that can call its tool.
   const can = part => hasPartTool(f.tools, part);

@@ -37,7 +37,7 @@ const counting = <S extends z.ZodType>(full: S) => {
   return { spy, calls };
 };
 
-test("list-trust-needs-shape-and-fingerprint: the committed fingerprint is the one the list schemas give", () => {
+test("list-trust-needs-shape-and-fingerprint: the built fingerprint is the one the list schemas give", () => {
   assert.equal(readFileSync(FINGERPRINT_FILE, "utf8"), renderFingerprintModule(fingerprintOf(listSchemas())), "run node scripts/build.mjs");
   assert.match(LIST_FINGERPRINT, /^[0-9a-f]{16}$/);
 });

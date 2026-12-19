@@ -59,7 +59,10 @@ export const SETTING_SCOPE = {
     reportWorkspaceId: "machine",
   },
   /** `agents.json` (shared/agent-settings.ts): each role's provider, model, effort and mode; Wait; Progress runs. */
-  agents: { version: "record", roles: "yours", enable_wait: "yours", enable_outside_runs: "yours" },
+  agents: {
+    version: "record", roles: "yours", enable_wait: "yours", enable_outside_runs: "yours", enable_coordination_tips: "yours",
+    enable_task_links: "yours", enable_task_movers: "yours", agent_messages_per_hour: "yours",
+  },
   /** `pr-workflow.json` (shared/workflows.ts). */
   prWorkflow: { version: "record", workflows: "yours", rule: "yours", repos: "project", migratedAt: "record" },
   /** `reviewers.json` (shared/reviewers.ts). */

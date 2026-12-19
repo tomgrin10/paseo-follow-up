@@ -139,7 +139,7 @@ export function Setup({ theme, compact, view, deps, open = true }: { theme: Them
     // Only when it works: a setup that skipped it says nothing about it (never a nag).
     ...send.data?.state === "working" ? [{ icon: "Globe", tone: "success" as const, line: "Send to Paseo paired: your PRs show their workspace in Chrome" }] : [],
   ];
-  const whatsNewLink = deps.whatsNew && !firstInstall && <FooterLink theme={theme} compact={compact} icon="Gift" title={compact ? "What's new" : `What's new in ${deps.whatsNew.version}`} onPress={deps.whatsNew.open} />;
+  const whatsNewLink = deps.whatsNew && !firstInstall && <FooterLink theme={theme} compact={compact} icon="Gift" title={compact ? "What's new" : `What's new in ${deps.whatsNew.version}`} hint={tr("onboarding.footer.whatsNewHint")} onPress={deps.whatsNew.open} />;
   if (ui.done) return <SetupShell theme={theme} compact={compact} open={open} page={{ kind: "cover" }} onClose={closeDone} scrollRef={scroll}
     footer={<>{whatsNewLink}<View style={{ flex: 1 }} /><Button theme={theme} compact={compact} grow={compact} kind="primary" title={compact ? "Done" : "Go to Home"} onPress={closeDone} /></>}>
     <StepFade key="done" style={{}}><DoneBody theme={theme} compact={compact} facts={facts} following={followed > 0}>

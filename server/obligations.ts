@@ -36,6 +36,8 @@ type Update = {
   new?: boolean;
   /** The files it edits, paths or globs (coordination's lanes and hot files). [] clears them; left out keeps them. */
   touches?: string[];
+  /** An upstream issue or PR link it waits for (working-means-something-is-moving); null clears, left out keeps. */
+  waitsFor?: string | null;
 };
 /**
  * a-new-task-is-checked-once: a write without an id is checked against this workspace's open tasks, once, here. The
@@ -127,9 +129,11 @@ export function updateObligation(w: Workspace, input: Update): Obligation {
     if (pointed && ask) existing.coveredBy = pointed.id;
     if (input.note) existing.note = input.note;
     if (input.touches) { if (input.touches.length) existing.touches = [...new Set(input.touches)]; else delete existing.touches; }
+    if (input.waitsFor === null) delete existing.waitsFor;
+    else if (input.waitsFor && input.waitsFor !== existing.waitsFor?.url) existing.waitsFor = { url: input.waitsFor, at: new Date().toISOString() };
     return existing;
   }
-  const added = { ...record, ...(recheckAt ? { recheckAt } : {}), ...(finishedAt ? { finishedAt } : {}), ...(blockedAt ? { blockedAt } : {}), ...(ask ? { ask } : {}), ...(needWithCommand ? { need: needWithCommand } : {}), ...(command ? { command } : {}), ...(pointed && ask ? { coveredBy: pointed.id } : {}), ...(input.caller ? { createdBy: input.caller } : {}), ...(input.note ? { note: input.note } : {}), ...(input.touches?.length ? { touches: [...new Set(input.touches)] } : {}), id: randomUUID(), revision: 0 };
+  const added = { ...record, ...(recheckAt ? { recheckAt } : {}), ...(finishedAt ? { finishedAt } : {}), ...(blockedAt ? { blockedAt } : {}), ...(ask ? { ask } : {}), ...(needWithCommand ? { need: needWithCommand } : {}), ...(command ? { command } : {}), ...(pointed && ask ? { coveredBy: pointed.id } : {}), ...(input.caller ? { createdBy: input.caller } : {}), ...(input.note ? { note: input.note } : {}), ...(input.touches?.length ? { touches: [...new Set(input.touches)] } : {}), ...(input.waitsFor ? { waitsFor: { url: input.waitsFor, at: new Date().toISOString() } } : {}), id: randomUUID(), revision: 0 };
   w.obligations.push(added); return added;
 }
 

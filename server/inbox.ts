@@ -262,6 +262,8 @@ export interface Directory {
   status?(id: string): string | null;
   /** Recent timeline items, oldest first. */
   tail(id: string, limit: number): Promise<unknown[]>;
+  /** A tail read off a turn: re-checks the agent is loaded with a fresh fetch first (never wakes one). */
+  liveTail?(id: string, limit: number): Promise<unknown[]>;
   /** The ended turn's items, oldest first, read once per turn end and shared with the engine (inbox-directory.ts). */
   turnItems?(id: string, turnId: string | null): Promise<unknown[]>;
   /** A turn start's read: what's new since the agent's last read, normally the prompt (a-turn-s-timeline-is-read-once). */

@@ -23,6 +23,18 @@ test("invariants: ids are unique kebab-case and each says why", () => {
   for (const i of INVARIANTS) { assert.match(i.id, /^[a-z]+(-[a-z]+)*$/); assert.ok(i.why.length > 20, i.id); }
 });
 
+test("a-workspace-free-check-runs-once: a check with no parameters runs once per process, a workspace check on every call", () => {
+  let fixtureRuns = 0, workspaceRuns = 0;
+  const fixture = { id: "zz-fixture-probe", why: "a probe for this test only, removed at its end", check() { fixtureRuns++; return null; } };
+  const perWorkspace = { id: "zz-workspace-probe", why: "a probe for this test only, removed at its end", check(w: Workspace) { workspaceRuns++; return w.id === "never" ? "x" : null; } };
+  INVARIANTS.push(fixture, perWorkspace);
+  try {
+    for (let i = 0; i < 25; i++) violations(workspace({ id: `ws-${i}` }), clock + i * 60_000);
+  } finally { INVARIANTS.splice(INVARIANTS.indexOf(fixture), 1); INVARIANTS.splice(INVARIANTS.indexOf(perWorkspace), 1); }
+  assert.equal(fixtureRuns, 1);
+  assert.equal(workspaceRuns, 25);
+});
+
 test("grid: questions asked through every path never leave two open cards for one question", () => {
   const paths = ["ask", "needs_you", "ask-then-needs_you", "needs_you-every-turn", "reworded", "changed-options"] as const;
   for (const path of paths) {

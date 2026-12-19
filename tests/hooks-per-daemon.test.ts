@@ -8,6 +8,7 @@ import { AgentHooks, reconcileHooks } from "../server/agent-hooks";
 import { HOOK_MARKER, LEGACY_DATA_DIR, LEGACY_HOOK_MARKER } from "../shared/legacy";
 import { workspace } from "./fixtures";
 import { rm } from "./support/store-temp-dir";
+import { hookEnv } from "./support/hook-env";
 
 /**
  * a-user-level-file-is-shared-by-every-daemon (AGENTS.md). Two Paseo daemons under one OS user (two PASEO_HOMEs) each
@@ -80,7 +81,7 @@ test("a hook acts only for its own daemon's agents: another daemon's agent gets 
     const w = workspace({ enable_tracking: true, enable_auto_sends: false });
     await writeFile(join(directory, "state.json"), JSON.stringify({ version: 1, workspaces: [w] }));
     const run = (env: Record<string, string>) => new Promise<string>((resolve, reject) => {
-      const child = spawn(process.execPath, [join(directory, "agent-hook.mjs")], { env: { ...process.env, PASEO_AGENT_ID: w.mainAgentId, FOLLOW_UP_RECOVERY: "", ...env }, stdio: ["pipe", "pipe", "pipe"] });
+      const child = spawn(process.execPath, [join(directory, "agent-hook.mjs")], { env: hookEnv({ PASEO_AGENT_ID: w.mainAgentId, FOLLOW_UP_RECOVERY: "", ...env }), stdio: ["pipe", "pipe", "pipe"] });
       let out = ""; let err = "";
       child.stdout.on("data", c => { out += c; }); child.stderr.on("data", c => { err += c; });
       child.once("exit", code => code === 0 ? resolve(out) : reject(new Error(err)));

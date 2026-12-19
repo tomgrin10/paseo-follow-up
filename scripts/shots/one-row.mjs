@@ -16,7 +16,7 @@ export default {
  * Auto-send queues the conflict's repair behind that turn. Both workspaces are pinned (Paseo's pin, from Follow-up's row
  * menu), then the sidebar view's Pinned and Home's Pinned at 1440, light and dark, in the full Paseo window. Logs every
  * row of the pinned workspace and fails when it shows more than once, so the same shot on main records the bug.
- * Needs Paseo 0.17+ for pins (HARNESS_PASEO=0.16 runs the ~/.local CLI).
+ * Needs Paseo 0.17+ for pins (HARNESS_PASEO=newest runs agent-pins.json's newestPaseo).
  */
 async function oneRowShots({ shoot: shootAny, call, seeded }) {
   const { DESKTOP, ONE_ROW_STATES, inboxTicks, log, openHome, until } = kit;

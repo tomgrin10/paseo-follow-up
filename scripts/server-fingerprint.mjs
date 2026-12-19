@@ -25,7 +25,7 @@ export const INPUTS = [
   ["package fields", "package.json's name, version, type, repository, dependencies and files: the worker reads version and repository (server/release-notes.ts), Paseo installs dependencies, and files decides what npm pack ships into the plugin folder test:scale installs"],
   ["plugin manifest", "paseo-plugin.json whole: Paseo reads serverHeap (the worker's V8 flags) and requirements from it, the worker its name"],
   ["changelog", "CHANGELOG.md: the worker reads and parses it at runtime (readPackage, What's new)"],
-  ["scale jobs", "every workflow job that runs the scale check (verify, test:scale, scale-check.mjs, scale-paired.mjs): its runs-on, env, container, defaults, strategy, services and steps (the Paseo, agent CLI and Node versions it installs, every step's env such as NODE_OPTIONS, MALLOC_*, SCALE_* and CI_*, and the commands it runs), plus the workflow's own env; timeout-minutes and comments left out, since they move no memory. The daemon, host and runner that run the worker"],
+  ["scale jobs", "every workflow job that runs the scale check (verify, test:scale, scale-check.mjs, scale-paired.mjs): its runs-on, env, container, defaults, strategy, services and steps (the Paseo, agent CLI and Node versions it installs, every step's env such as NODE_OPTIONS, MALLOC_*, SCALE_* and CI_*, and the commands it runs), plus the workflow's own env; timeout-minutes and comments left out, since they move no memory. The daemon, host and runner that run the worker. The steps install the Paseo and agent CLI versions scripts/agent-pins.json names (agent-pins-one-source), so that file is hashed with them: a pin-only bump is a new daemon"],
   ["scale harness", "test:scale's and test:scale:live's arguments (the budgets and windows) and every file under scripts/ that scale-check.mjs and scale-paired.mjs import or start, followed to the end (scale-budget.mjs, the seed, the fake GitHub, the fixture provider, the harness env, this file)"],
 ];
 
@@ -158,7 +158,7 @@ export async function fingerprint(root, { externals } = {}) {
     "package fields": sha(packageFields(pkg)),
     "plugin manifest": sha(read("paseo-plugin.json")),
     "changelog": sha(existsSync(join(root, "CHANGELOG.md")) ? read("CHANGELOG.md") : ""),
-    "scale jobs": sha(JSON.stringify(scaleJobs(workflows))),
+    "scale jobs": sha(JSON.stringify({ jobs: scaleJobs(workflows), pins: existsSync(join(root, "scripts", "agent-pins.json")) ? read("scripts/agent-pins.json").toString("utf8") : null })),
     "scale harness": sha(harness),
   };
   return { inputs, files };

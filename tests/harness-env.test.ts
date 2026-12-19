@@ -132,8 +132,9 @@ test("harnessEnv resolves no external tool to a real binary outside the harness 
     // harness-only login).
     // check-progress-proof: the opt-in real-agent check of Follow-up reading a Progress run (Claude).
     // check-tool-text: the opt-in real-agent check that a main agent makes the right calls on Follow-up's tool text (invariant 208).
+    // check-agent-tools: a real claude CLI on the pins (test:install), its model calls answered by a local fake API; no login.
     // check-transfer: keeps Claude a real provider only so Paseo imports its written transcript; it never sends a turn.
-    assert.deepEqual(optOuts, ["agent-check-harness.mjs", "check-progress-proof.mjs", "check-tool-text.mjs", "check-transfer.mjs", "check-wait-for-checks.mjs", "check-wait.mjs"], "only the opt-in live-model checks keep a real tool");
+    assert.deepEqual(optOuts, ["agent-check-harness.mjs", "check-agent-tools.mjs", "check-progress-proof.mjs", "check-tool-text.mjs", "check-transfer.mjs", "check-wait-for-checks.mjs", "check-wait.mjs"], "only the opt-in live-model checks keep a real tool");
   } finally { await rm(root, { recursive: true, force: true }); }
 });
 

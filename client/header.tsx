@@ -1,4 +1,5 @@
 import { useText } from "./i18n";
+import { WorkspaceLabels } from "./workspace-labels";
 import type { ReactNode } from "react";
 import type { SettingsCategory } from "../shared/settings-nav";
 import { View } from "react-native";
@@ -60,7 +61,7 @@ function LiveGlyph({ icon, colors }: { icon: LiveIcon; colors: Colors }) {
   }
 }
 
-export function WorkspaceHeader({ workspace: w, theme, compact, now, onSettings, onRefresh, refreshing, onAuto, autoPending, notice, onOpenPr, resize, hideTitle = false, onHome, more, openAgent, agentLines = false, titleLead, titleTail, actions, forceTitle = false, moves }: {
+export function WorkspaceHeader({ workspace: w, theme, compact, now, onSettings, onRefresh, refreshing, onAuto, autoPending, notice, onOpenPr, resize, hideTitle = false, onHome, more, openAgent, agentLines = false, titleLead, titleTail, actions, forceTitle = false, moves, labels = [] }: {
   workspace: Workspace; theme: Theme; compact: boolean; now: number; onSettings: (category?: SettingsCategory) => void; onRefresh: () => void; refreshing: boolean; onAuto: (next: boolean) => void; autoPending: boolean; notice: string | null; onOpenPr?: (key: string) => void;
   /** The place's icon action: the side panel's "Open in a tab", the tab's "Open chat". */
   resize?: { icon: "Maximize2" | "Minimize2" | "MessageSquare"; label: string; onPress: () => void } | null;
@@ -80,6 +81,8 @@ export function WorkspaceHeader({ workspace: w, theme, compact, now, onSettings,
   forceTitle?: boolean;
   /** Home's moves on this item (Sign off, Sign off & next, Later), last in the head. */
   moves?: ReactNode;
+  /** Paseo's labels on this workspace (useWorkspaceLabels): they describe the workspace, so its header shows them, never an item's line. */
+  labels?: readonly string[];
 }) {
   const tr = useText();
   const c = theme.colors; const t = text(c, compact);
@@ -129,6 +132,7 @@ export function WorkspaceHeader({ workspace: w, theme, compact, now, onSettings,
     {/* Spec and Linked: their own line, as on desktop and Home. The 44px bar can't hold them beside Home, the version
         and settings at 390pt without pushing settings off-screen. */}
     <ReferencesLine workspace={w} theme={theme} compact />
+    <WorkspaceLabels labels={labels} c={c} size={13} />
     <WhyItMatters workspace={w} theme={theme} compact openAgent={openAgent} />
     <Text accessibilityLiveRegion="polite" style={[t.ask, { color: c.foregroundMuted }]}>
       {parts.map((part, i) => <Text key={part.text} style={toneOf(part.tone) ? { color: toneOf(part.tone) } : { color: c.foreground }}>{i ? <Text style={{ color: c.foregroundMuted, fontWeight: "400" }}>{" · "}</Text> : null}{part.text}</Text>)}
@@ -148,6 +152,7 @@ export function WorkspaceHeader({ workspace: w, theme, compact, now, onSettings,
     {(!compact || forceTitle) && !hideTitle && <SummaryLine workspace={w} theme={theme} compact={compact} />}
     {/* The references line: Spec and Linked, one line, only when there's a spec or anything linked. */}
     <ReferencesLine workspace={w} theme={theme} compact={compact} />
+    <WorkspaceLabels labels={labels} c={c} size={compact ? 13 : 12} />
     <WhyItMatters workspace={w} theme={theme} compact={compact} openAgent={openAgent} />
     <Text accessibilityLiveRegion="polite" style={[t.meta, { color: c.foregroundMuted, marginTop: 2 }]}>
       {parts.map((part, i) => <Text key={part.text} style={toneOf(part.tone) ? { color: toneOf(part.tone), fontWeight: "600" } : { color: c.foreground }}>{i ? <Text style={{ color: c.foregroundMuted, fontWeight: "400" }}>{" · "}</Text> : null}{part.text}</Text>)}

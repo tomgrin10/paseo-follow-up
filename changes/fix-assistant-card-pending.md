@@ -1,0 +1,1 @@
+- When the Assistant asks you to do something, its pinned row on Home, in the sidebar and on phones now says "Asks you", as it already did for a decision.

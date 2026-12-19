@@ -278,6 +278,21 @@ export const IDLE_EXTRA_WINDOWS = 2;
 /** A drop this large within SETTLE_DROP_SAMPLES samples (500 ms apart) is a settle: the smallest seen was 37 MB. */
 export const SETTLE_DROP_MB = 20;
 export const SETTLE_DROP_SAMPLES = 6;
+/**
+ * The idle window reads a settled worker (`idle-reads-after-a-settle`, 2026-12-18): #1027's eight test:scale readings
+ * had no HeapSettler settle anywhere, the worker short of its 48 MB growth trigger, so each idle median sat wherever V8's
+ * own collections left RSS in that band and the base alone read 213-230 MB on one runner. The worker now settles on its
+ * first quiet minute 8 MB over its floor (start-up counts as busy, server/memory.ts), and scale-check holds the window
+ * until heartbeat.json reports a settle, at most IDLE_SETTLE_WAIT_MS: "settled" once one is reported, "clear" when none
+ * is owed (RSS under the floor plus IDLE_SETTLE_OWED_MB), "owed" otherwise. A reading still owed one is out of phase.
+ */
+export const IDLE_SETTLE_OWED_MB = 8;
+export const IDLE_SETTLE_WAIT_MS = 180_000;
+export function idleSettleState(memory) {
+  if (!memory) return "owed";
+  if ((memory.settles ?? []).length) return "settled";
+  return Number.isFinite(memory.floorMb) && Number.isFinite(memory.rssMb) && memory.rssMb < memory.floorMb + IDLE_SETTLE_OWED_MB ? "clear" : "owed";
+}
 /** In phase: no settle (`s`, seconds from the window's start) from SETTLE_CLEAR_MS before it to its end; null unknown. */
 export function idleInPhase(settles, windowS) {
   if (!Array.isArray(settles)) return null;
@@ -505,22 +520,45 @@ export function probeVerdict(pairs, { minPairs = PROBE_MIN_PAIRS, peakLimitMb = 
   const peakStepMb = peaks.length ? median(peaks) : null; const idleStepMb = idles.length >= minPairs ? median(idles) : null;
   if (peaks.length < minPairs) return { state: "inconclusive", pairs: got.length, peakStepMb, idleStepMb, peakLimitMb, idleLimitMb };
   const over = peakStepMb > peakLimitMb || (idleStepMb !== null && idleStepMb > idleLimitMb);
-  return { state: over ? "confirmed" : "cleared", pairs: got.length, peakStepMb, idleStepMb, peakLimitMb, idleLimitMb };
+  // A step down is no regression, but the budget then sits loose over main and would hide the next step up.
+  const under = peakStepMb < -peakLimitMb || (idleStepMb !== null && idleStepMb < -idleLimitMb);
+  return { state: over ? "confirmed" : under ? "lower" : "cleared", pairs: got.length, peakStepMb, idleStepMb, peakLimitMb, idleLimitMb };
 }
 /**
- * What a release does with main's scale-drift and, when it is red, the probe. `drift`: the newest finished scale-drift's
- * conclusion on main ("success", "failure", or null for none). `probe`: probeVerdict's result, or { state: "unavailable",
- * why } when it could not start or finish within PROBE_WAIT_MIN. Red and unconfirmed refuses: a probe that can't run
- * never lets a release through on its own (the fallback is the stated override, SKIP_DRIFT_OK).
+ * drift-is-judged-by-its-probe: the one verdict on a finished probe of main against SCALE_PROBE_BASE, read by both the
+ * workflow_run judge (scale-drift-judge.yml, scale-probe.mjs --judge) and a release (releaseDriftDecision), so the two
+ * never disagree. `allow`: a release may go ahead, and the judge's run is green exactly then. `alert`: the drift alert
+ * issue opens or updates ("up": main stepped up, fix it; "down": main stepped down, re-derive the budget).
+ *   cleared: cross-runner level, not a step: allow, no alert.
+ *   lower: a confirmed step down: allow (an improvement never blocks a release), alert "down".
+ *   confirmed: a confirmed step up: refuse, alert "up".
+ *   inconclusive, unavailable (cancelled, never started, timed out): refuse, no alert; it is unconfirmed, never cleared.
  */
-export function releaseDriftDecision({ drift, probe }) {
-  if (drift !== "failure") return { allow: true, line: `scale-drift on main: ${drift ?? "no finished run"}` };
-  if (!probe) return { allow: false, probe: true, line: "scale-drift is red on main: suspect until a same-runner paired probe confirms it" };
+export function driftJudgement(probe) {
   const steps = `peak ${fmt(probe.peakStepMb)} (limit ${probe.peakLimitMb}), idle ${fmt(probe.idleStepMb)} (limit ${probe.idleLimitMb}) over ${probe.pairs} pairs`;
-  if (probe.state === "cleared") return { allow: true, line: `scale-drift red on main is cross-runner level, not a step: the paired probe read main against ${SCALE_PROBE_BASE} at ${steps}` };
-  if (probe.state === "confirmed") return { allow: false, line: `refused: the paired probe confirms main stepped up from ${SCALE_PROBE_BASE}: ${steps}. Find what grew and fix it.` };
+  if (probe.state === "cleared") return { state: "cleared", allow: true, alert: null, line: `cross-runner level, not a step: the paired probe read main against ${SCALE_PROBE_BASE} at ${steps}` };
+  if (probe.state === "lower") return { state: "lower", allow: true, alert: "down", line: `the paired probe confirms main stepped down from ${SCALE_PROBE_BASE}: ${steps}. Re-derive the budget from readings after the step.` };
+  if (probe.state === "confirmed") return { state: "confirmed", allow: false, alert: "up", line: `the paired probe confirms main stepped up from ${SCALE_PROBE_BASE}: ${steps}. Find what grew and fix it.` };
   const why = probe.state === "inconclusive" ? `the probe read too few pairs (${probe.pairs} of ${PROBE_MIN_PAIRS} needed)` : probe.why ?? "the probe could not run";
-  return { allow: false, line: `refused: scale-drift is red on main and ${why}, so it is unconfirmed. Rerun, or release anyway with SKIP_DRIFT_OK="<why>".` };
+  return { state: "unconfirmed", allow: false, alert: null, line: `unconfirmed: ${why}` };
+}
+/**
+ * What a release does with main's scale-drift and, when it saw a step, the probe. `drift`: the newest finished
+ * scale-drift's conclusion on main ("success", "failure", or null for none). `step`: that commit's scale-drift saw a
+ * step and its scale-drift-probe job ran (scale-drift itself stays green then, drift-is-judged-by-its-probe). `probe`:
+ * probeVerdict's result, or { state: "unavailable", why } when it could not start or finish within PROBE_WAIT_MIN. A
+ * step, or a red scale-drift, is decided by driftJudgement, the judge's own verdict: a probe that can't decide never
+ * lets a release through on its own (the fallback is the stated override, SKIP_DRIFT_OK).
+ */
+export function releaseDriftDecision({ drift, step = false, probe }) {
+  if (drift !== "failure" && !step) return { allow: true, line: `scale-drift on main: ${drift ?? "no finished run"}` };
+  const what = step ? "scale-drift saw a step on main" : "scale-drift is red on main";
+  if (!probe) return { allow: false, probe: true, line: `${what}: suspect until a same-runner paired probe confirms it` };
+  const j = driftJudgement(probe);
+  if (j.state === "cleared") return { allow: true, line: `${what}, and it is ${j.line}` };
+  if (j.state === "lower") return { allow: true, line: `${what}: ${j.line}` };
+  if (j.state === "confirmed") return { allow: false, line: `refused: ${j.line}` };
+  return { allow: false, line: `refused: ${what} and it is ${j.line}. Rerun, or release anyway with SKIP_DRIFT_OK="<why>".` };
 }
 const fmt = x => (x === null || x === undefined ? "-" : `${x >= 0 ? "+" : ""}${x} MB`);
 /**

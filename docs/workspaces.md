@@ -482,6 +482,28 @@ waiting one, and a waiting one says what moves it ("Check alert emails in stagin
     tasks handed to it) gets one hook line after the call (`unlinkedHandoff`, `unlinkedBriefLine`). Off: no new link,
     no timeline read, no tools for linked agents and no line; links already made stay listed. The stdio bridge
     serves no linked role.
+  - **What moves a task** (invariant `working-means-something-is-moving`, with `waiting-is-working-only-while-the-wait-is-alive`
+    and `a-queue-claim-is-a-fact`; switch `enable_task_movers`, feature `task-movers`, gate `task-movers:rows`, on by
+    default). A task's stored status is only what an agent last wrote, so a working task's row says what moves it now
+    (`shared/task-movers.ts` `taskBacking`, read by `taskStatus`'s `movingLine` and the panel's live line): the deepest
+    agent at work among its owner (`workingAgentId`), its linked agents and every agent below those by Paseo's
+    `parentAgentId` (an agent linked to another open task moves that one), "Builder working", with "· 2 of 5 PRs merged"
+    once one of several has; else an open `afterPrs` entry whose checks run ("PR #12 · checks running"), that sits in a
+    merge queue, or whose registered agent runs ("PR #12 · with Merge captain": only the agent that registered it); an open
+    question about the task ("Waits on you (Q3)"); a Session Guard pause of one of its agents; a check-back not sent yet;
+    an outside wait (`waitsFor`, an upstream issue or PR link set by update_obligation: "Waits for acme/engine#41", also
+    on a waiting task). Nothing moving: "Stopped 20m ago · Builder idle" (the age from the newest of the task's update
+    and its agents' activity; Paseo rewrites `updatedAt` in bulk, so it can only read younger), naming first an agent
+    whose job ended unheard, then a linked or lower agent, then the owner. The worker's pass (`server/daemon.ts`
+    `observe`) reads these agents from the directory snapshot it already holds (`AgentIndex.byParent`, at most
+    `MOVER_AGENTS_MAX` per workspace, `MOVER_DEPTH` deep) into `Workspace.taskAgents` (parent, activity, `paused`,
+    `jobEnded`); no new subscription. A background job counts only while it is alive (`server/task-movers.ts`
+    `EndedJobs`): an agent idle for `ENDED_JOB_IDLE_MS` with a background count and loaded gets its timeline tail read
+    once per activity stamp (8 items, at most 3 reads at a time, never awaited by the pass); when the newest item is a
+    `task_notification` (the job's end, with no turn answering it, as when Session Guard cancelled that turn) the agent
+    reads idle with `jobEnded` and its row "Stopped 20m ago · Render pass idle, its job ended". `workspace_status`
+    carries `moving`: each working or waiting task's row, its movers and `stoppedSince` (agent parity). Off: the rows
+    name only the recorded agent, as before, and nothing extra is read.
   - **PR routing** (invariant `pr-events-go-to-the-pr-owner`, docs/coordination.md question 1 = A). A workspace's
     **coordinators** (`coordinatorsOf`) are the main agents of other active workspaces (tracked, not archived, not
     dormant, the last read found them neither gone nor `MAIN_UNAVAILABLE`) that own one of its open handed-off tasks,

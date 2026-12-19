@@ -2,7 +2,7 @@
    gear, an arrow, a source's mark in the Assistant's row) names itself on hover and on a phone's long-press with the
    same words as its accessibility label: `{...hoverTitle(label)}` (`client/hover-title.ts`) sets the node's DOM
    `title` on desktop (React Native Web drops a `title` prop) and shows the text on a long-press where there
-   is no hover, standing against the pressed control (`labelPlace`, `shared/hover-title.ts`: under it, above it with no room, inside the window, touching within 3 px, after invariant 1015's rule), above any dialog and never in the toast list (`client/label-tip.tsx`: an Undo keeps its place); a control
+   is no hover, standing against the pressed control (`labelPlace`, `shared/hover-title.ts`: under it, above it with no room, inside the window, touching within 3 px, after invariant 1015's rule), above any dialog and never in the toast list (`client/label-store.ts`: an Undo keeps its place); a control
    with words gets no onLongPress, since even an empty one makes a held press skip onPress, and neither does any control where there is hover (a held click on Close still closes). The web label takes Interface size (`useScaledSize`), and a ToastHost inside a clipped card never hosts labels (`labels={false}`). It reveals nothing on hover, so a control never hides under the pointer (invariant 287). `IconButton`
    always carries it, and `SmallButton` and `Segmented` in their icon-only forms. The Assistant's source icons lead with the
    source's name as a title, in its own casing ("Warehouse: not read yet…"), its server's when they differ, what the Assistant reads there and its state (`sourceTip`,
@@ -12,3 +12,10 @@
    row of four identical database icons: "MAke sure that whne I hover on these it says what they are". Guarded by
    `tests/icon-hover-label.test.ts` (every icon-only pressable in client/, parsed, carries `hoverTitle` and an
    accessibility label, with a short allow list that says why) and `tests/source-tip.test.ts`.
+   **A hint shows too.** A control with an `accessibilityHint` (a Pressable, or a Text with onPress) says that hint on
+   hover and on a long-press, against the control, after its label when it is icon-only: Follow-up's own `Pressable`
+   and `Text` (`client/text.tsx`, `withHint`) do it for every control, keeping a control's own onLongPress;
+   `hintTitle={false}` only where the control opens its own preview on hover (a PR link, a peek row). A footer link's
+   few words never explain it alone, so `FooterLink` (`client/pill.tsx`) requires a hint. 2026-12-17, the developer on
+   the pill popover's "Don't flag finishes": "What does this mean? Explain on hover", then "also this" on "Read & mute
+   this turn", which had none. Guarded by `tests/hint-on-hover.test.ts`.

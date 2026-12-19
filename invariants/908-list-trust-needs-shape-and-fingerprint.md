@@ -14,7 +14,7 @@
    (schema build and, on Hermes, zod compiling its validators) cost ~150 ms on web at 4x CPU even for a small list, and
    about 0.6-1.8 s on a phone, before the first row could draw, on cold and returning opens. The ask: trust the
    plugin's own server reply, gated on a build-time schema fingerprint, with a shadow full parse in tests and dev builds.
-   Guarded by `tests/list-trust.test.ts` (the committed fingerprint is current; any schema change changes it; the
+   Guarded by `tests/list-trust.test.ts` (the built fingerprint is current, and it is built, never committed, so npm pack builds it fresh: `tests/generated-files.test.ts`; any schema change changes it; the
    worker stamps every answer; trusted equals the full parse on invented lists; another fingerprint, none, a bad shape
    or an older kept record gets the full parse; the shadow parse throws on a difference; the packed build alone turns
    it off; nothing behind the fingerprint changes data the worker didn't already change) and every client-store test, which runs the feed and the kept list through the trust path with the shadow

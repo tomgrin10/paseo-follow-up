@@ -177,3 +177,179 @@ test("scale-probe.yml: started by hand or by a release only, read-only, pinned, 
   assert.match(await readFile("scripts/scale-readings.mjs", "utf8"), /actions\/workflows\/ci\.yml\/runs/);
   assert.match(b.SCALE_PROBE_BASE, /^v\d+\.\d+\.\d+(-[a-z]+\.\d+)?$/, "the base is a release tag");
 });
+
+// A real step down (main got smaller): confirmed the other way, so the budget sits loose.
+const stepDown = RUNNERS.map((lvl, i) => jobLog(i + 1, [P50 + lvl, 240 + lvl], [P50 + lvl - 9 + [1, -1, 0, 0][i], 240 + lvl]));
+
+/**
+ * drift-is-judged-by-its-probe (2026-12-17): main's scale-drift went red on runner level alone (probe 49954926740
+ * cleared it: peak +1.5, idle -2.5 over 4 pairs). A step is now only suspect: scale-drift warns, a probe is started,
+ * and the workflow_run judge and a release read one verdict (driftJudgement), so they never disagree.
+ */
+test("drift judgement: the judge and a release read one verdict for every probe outcome", () => {
+  const outcomes = {
+    cleared: b.probeVerdict(noiseOnly.map(b.probePair)),
+    lower: b.probeVerdict(stepDown.map(b.probePair)),
+    confirmed: b.probeVerdict(realStep.map(b.probePair)),
+    inconclusive: b.probeVerdict([null, null, null, null]),
+    unavailable: { state: "unavailable" as const, why: "the probe was cancelled" },
+  };
+  assert.equal(outcomes.lower.state, "lower", JSON.stringify(outcomes.lower));
+  const expected = { cleared: [true, null], lower: [true, "down"], confirmed: [false, "up"], inconclusive: [false, null], unavailable: [false, null] } as const;
+  for (const [name, probe] of Object.entries(outcomes)) {
+    const j = b.driftJudgement(probe);
+    assert.deepEqual([j.allow, j.alert], expected[name as keyof typeof expected], name);
+    for (const input of [{ drift: "success", step: true }, { drift: "failure", step: false }, { drift: "failure", step: true }]) {
+      const d = b.releaseDriftDecision({ ...input, probe });
+      assert.equal(d.allow, j.allow, `${name} ${JSON.stringify(input)}: the release decides as the judge does (${d.line})`);
+    }
+  }
+  const suspect = b.releaseDriftDecision({ drift: "success", step: true });
+  assert.equal(suspect.allow, false); assert.equal(suspect.probe, true, "a green scale-drift that saw a step still asks for the probe");
+  assert.match(suspect.line, /scale-drift saw a step on main: suspect/);
+  assert.equal(b.releaseDriftDecision({ drift: "success", step: false }).allow, true);
+});
+
+/**
+ * A fake gh for --ensure, --judge and --release-check: `runs` are scale-probe.yml's dispatch runs, `logs` the pair jobs'
+ * logs of run 77; it records each write (workflow run, issue POST/PATCH) in `writes`.
+ */
+async function scenarioGh(dir: string, s: { runs?: readonly object[]; logs?: readonly string[]; mainSha?: string; ancestors?: string[]; openAlert?: object | null; drift?: string; probeCheck?: string | null; dispatchFails?: boolean; startedRun?: object }) {
+  const writes = join(dir, "writes"); const path = join(dir, "gh"); const spec = join(dir, "spec.json");
+  await writeFile(spec, JSON.stringify({ runs: [], logs: [], mainSha: "c0ffee0000000000000000000000000000000002", ancestors: [], openAlert: null, drift: "success", probeCheck: null, ...s }));
+  await writeFile(path, `#!/usr/bin/env node
+const fs = require("fs"); const a = process.argv.slice(2); const out = x => process.stdout.write(typeof x === "string" ? x : JSON.stringify(x));
+const s = JSON.parse(fs.readFileSync(${JSON.stringify(spec)}, "utf8")); const started = fs.existsSync(${JSON.stringify(writes)}) && /workflow run/.test(fs.readFileSync(${JSON.stringify(writes)}, "utf8"));
+const runs = started && s.startedRun ? [s.startedRun, ...s.runs] : s.runs;
+if (a[0] === "workflow" && a[1] === "run") { if (s.dispatchFails) { process.stderr.write("HTTP 403: Resource not accessible by integration"); process.exit(1); } fs.appendFileSync(${JSON.stringify(writes)}, a.join(" ") + "\\n"); process.exit(0); }
+if (a.includes("-X")) { fs.appendFileSync(${JSON.stringify(writes)}, a.join(" ") + "\\n"); out("{}"); process.exit(0); }
+const p = a[a.length - 1];
+if (/commits\\?sha=main/.test(p)) out([{ sha: s.mainSha }]);
+else if (/check-runs\\?check_name=scale-drift-probe$/.test(p)) out({ check_runs: s.probeCheck ? [{ status: "completed", conclusion: s.probeCheck }] : [] });
+else if (/check-runs\\?check_name=scale-drift$/.test(p)) out({ check_runs: [{ status: "completed", conclusion: s.drift }] });
+else if (/commits\\/main$/.test(p)) out({ sha: s.mainSha });
+else if (/compare\\/(\\w+)\\.\\.\\.(\\w+)$/.test(p)) { const [, x] = /compare\\/(\\w+)\\.\\.\\./.exec(p); out({ status: s.ancestors.includes(x) ? "ahead" : "diverged" }); }
+else if (/workflows\\/scale-probe.yml\\/runs/.test(p)) out({ workflow_runs: runs });
+else if (/issues\\?labels=/.test(p)) out(s.openAlert ? [s.openAlert] : []);
+else if (/runs\\/(\\d+)\\/jobs/.test(p)) out({ jobs: s.logs.map((_, i) => ({ id: 100 + i, name: "pair (" + (i + 1) + ")" })) });
+else if (/runs\\/(\\d+)$/.test(p)) { const id = Number(/runs\\/(\\d+)$/.exec(p)[1]); out([...runs, s.startedRun].find(r => r && r.id === id)); }
+else if (/jobs\\/(\\d+)\\/logs$/.test(p)) out(s.logs[Number(/jobs\\/(\\d+)/.exec(p)[1]) - 100]);
+else { process.stderr.write("fake gh: unexpected " + a.join(" ")); process.exit(1); }
+`);
+  await chmod(path, 0o755);
+  const run = (...args: string[]) => spawnSync(process.execPath, ["scripts/scale-probe.mjs", ...args], { encoding: "utf8", timeout: 30_000, env: { ...process.env, GH_TOKEN: "", GITHUB_REPOSITORY: "acme/app", SCALE_PROBE_GH: path, SCALE_PROBE_POLL_MS: "10" } });
+  const written = async () => { try { return (await readFile(writes, "utf8")).trim().split("\n").filter(Boolean); } catch { return []; } };
+  return { run, written };
+}
+const SHA1 = "c0ffee0000000000000000000000000000000001", SHA2 = "c0ffee0000000000000000000000000000000002";
+const probeRun = (id: number, head: string, status = "completed", conclusion: string | null = "success", base = b.SCALE_PROBE_BASE) =>
+  ({ id, status, conclusion, display_title: `scale probe ${base} vs ${head}`, html_url: `https://github.com/acme/app/actions/runs/${id}` });
+
+test("scale-probe --ensure: a step starts a probe and passes as suspect; a running probe of main is reused; no probe fails", async () => {
+  const fresh = await scenarioGh(await mkdtemp(join(tmpdir(), "ensure-")), { startedRun: probeRun(77, SHA2, "queued", null) });
+  const r = fresh.run("--ensure", "--head", SHA2);
+  assert.equal(r.status, 0, r.stdout + r.stderr);
+  assert.match(r.stdout, /::warning title=scale-drift suspect::.*probe https:\/\/github\.com\/acme\/app\/actions\/runs\/77/);
+  assert.match((await fresh.written()).join("\n"), new RegExp(`workflow run scale-probe.yml .*base=${b.SCALE_PROBE_BASE.replace(/\./g, "\\.")} -f head=${SHA2}`));
+
+  // A probe still running for an earlier commit of main decides for this push too; a finished one doesn't.
+  const running = await scenarioGh(await mkdtemp(join(tmpdir(), "ensure-reuse-")), { runs: [probeRun(70, SHA1, "in_progress", null)], ancestors: [SHA1] });
+  const reused = running.run("--ensure", "--head", SHA2);
+  assert.equal(reused.status, 0, reused.stdout + reused.stderr);
+  assert.match(reused.stdout, /reusing the probe .*runs\/70/);
+  assert.deepEqual(await running.written(), [], "no second probe while one runs");
+  const finished = await scenarioGh(await mkdtemp(join(tmpdir(), "ensure-old-")), { runs: [probeRun(70, SHA1)], ancestors: [SHA1], startedRun: probeRun(77, SHA2, "queued", null) });
+  assert.equal(finished.run("--ensure", "--head", SHA2).status, 0);
+  assert.equal((await finished.written()).length, 1, "a finished probe of an earlier commit is never reused: a step since would pass unprobed");
+  const otherBase = await scenarioGh(await mkdtemp(join(tmpdir(), "ensure-base-")), { runs: [probeRun(70, SHA1, "in_progress", null, "v0.0.1")], ancestors: [SHA1], startedRun: probeRun(77, SHA2, "queued", null) });
+  assert.equal(otherBase.run("--ensure", "--head", SHA2).status, 0);
+  assert.equal((await otherBase.written()).length, 1, "a probe of another base decides nothing about the budget's drift");
+
+  const denied = await scenarioGh(await mkdtemp(join(tmpdir(), "ensure-denied-")), { dispatchFails: true });
+  const fail = denied.run("--ensure", "--head", SHA2);
+  assert.equal(fail.status, 1, "it fails only when it can't get a probe");
+  assert.match(fail.stdout, /::error::scale-drift saw a step and couldn't get a paired probe .*403/);
+});
+
+test("scale-probe --judge: confirmed is red and opens the alert; cleared is green; others' probes are skipped", async () => {
+  const confirmed = await scenarioGh(await mkdtemp(join(tmpdir(), "judge-up-")), { runs: [probeRun(77, SHA2)], logs: [...realStep], ancestors: [] });
+  const up = confirmed.run("--judge", "--run", "77");
+  assert.equal(up.status, 1, up.stdout + up.stderr);
+  assert.match(up.stdout, /opened the drift alert: Scale drift: main stepped up/);
+  const post = (await confirmed.written()).join("\n");
+  assert.match(post, /-X POST repos\/acme\/app\/issues [\s\S]*labels\[\]=scale-drift/);
+  assert.match(post, new RegExp(`scale-drift-head: ${SHA2}`));
+
+  const update = await scenarioGh(await mkdtemp(join(tmpdir(), "judge-update-")), { runs: [probeRun(77, SHA2)], logs: [...realStep], openAlert: { number: 5, body: `<!-- scale-drift-head: ${SHA1} -->` } });
+  assert.equal(update.run("--judge", "--run", "77").status, 1);
+  assert.match((await update.written()).join("\n"), /-X PATCH repos\/acme\/app\/issues\/5 /, "an open alert is updated, not doubled");
+
+  const cleared = await scenarioGh(await mkdtemp(join(tmpdir(), "judge-clear-")), { runs: [probeRun(77, SHA2)], logs: [...noiseOnly], openAlert: { number: 5, body: `<!-- scale-drift-head: ${SHA1} -->` }, ancestors: [SHA1] });
+  const ok = cleared.run("--judge", "--run", "77");
+  assert.equal(ok.status, 0, ok.stdout + ok.stderr);
+  assert.match((await cleared.written()).join("\n"), /issues\/5\/comments[\s\S]*issues\/5 -f state=closed/, "a later commit of main that clears closes the alert");
+  const late = await scenarioGh(await mkdtemp(join(tmpdir(), "judge-late-")), { mainSha: SHA2, runs: [probeRun(77, SHA1)], logs: [...noiseOnly], openAlert: { number: 5, body: `<!-- scale-drift-head: ${SHA2} -->` }, ancestors: [SHA1] });
+  assert.equal(late.run("--judge", "--run", "77").status, 0);
+  assert.deepEqual(await late.written(), [], "an older probe finishing late never closes a newer alert");
+
+  const down = await scenarioGh(await mkdtemp(join(tmpdir(), "judge-down-")), { runs: [probeRun(77, SHA2)], logs: [...stepDown] });
+  const lower = down.run("--judge", "--run", "77");
+  assert.equal(lower.status, 0, "a step down never turns anything red");
+  assert.match(lower.stdout, /opened the drift alert: .*stepped down .*re-derive/);
+
+  const cancelled = await scenarioGh(await mkdtemp(join(tmpdir(), "judge-cancel-")), { runs: [probeRun(77, SHA2, "completed", "cancelled")] });
+  const c = cancelled.run("--judge", "--run", "77");
+  assert.equal(c.status, 1, "a cancelled probe is unconfirmed, never cleared");
+  assert.deepEqual(await cancelled.written(), [], "and raises no alert");
+
+  for (const [what, spec] of [["another base", { runs: [probeRun(77, SHA2, "completed", "success", "v0.0.1")], logs: [...realStep] }], ["a commit not on main", { mainSha: SHA2, runs: [probeRun(77, SHA1)], logs: [...realStep] }]] as const) {
+    const g = await scenarioGh(await mkdtemp(join(tmpdir(), "judge-skip-")), spec);
+    const r = g.run("--judge", "--run", "77");
+    assert.equal(r.status, 0, `${what}: ${r.stdout}${r.stderr}`); assert.match(r.stdout, /not a drift probe/);
+    assert.deepEqual(await g.written(), [], `${what}: no alert`);
+  }
+});
+
+test("scale-probe --release-check: a green scale-drift that saw a step waits for the judge's verdict on its exact head", async () => {
+  const g = await scenarioGh(await mkdtemp(join(tmpdir(), "release-step-")), { drift: "success", probeCheck: "success", runs: [probeRun(77, SHA2)], logs: [...realStep] });
+  const r = g.run("--release-check");
+  assert.equal(r.status, 3, r.stdout + r.stderr);
+  assert.match(r.stdout, /scale-drift saw a step on main: suspect[\s\S]*reusing the probe .*runs\/77[\s\S]*refused: the paired probe confirms/);
+  // A release judges its exact head: a probe still running for an earlier commit (which --ensure reuses) would pass a
+  // step that landed after that commit, and a release gets no next push to check again.
+  const earlier = await scenarioGh(await mkdtemp(join(tmpdir(), "release-earlier-")), { mainSha: SHA2, drift: "success", probeCheck: "success", runs: [probeRun(70, SHA1, "in_progress", null)], ancestors: [SHA1], startedRun: probeRun(77, SHA2), logs: [...realStep] });
+  const e = earlier.run("--release-check");
+  assert.equal(e.status, 3, e.stdout + e.stderr);
+  assert.doesNotMatch(e.stdout, /runs\/70/, "never an earlier commit's probe");
+  assert.match(e.stdout, /started the probe .*runs\/77[\s\S]*refused: the paired probe confirms/);
+  assert.match((await earlier.written()).join("\n"), new RegExp(`workflow run scale-probe.yml .*-f head=${SHA2}`), "it started a probe of the release head");
+  const quiet = await scenarioGh(await mkdtemp(join(tmpdir(), "release-quiet-")), { drift: "success", probeCheck: "skipped" });
+  const q = quiet.run("--release-check");
+  assert.equal(q.status, 0, q.stdout + q.stderr); assert.match(q.stdout, /scale-drift on main: success/);
+});
+
+test("drift-is-judged-by-its-probe: least privilege; scale-drift warns, scale-drift-probe starts, the judge decides", async () => {
+  const ci = await readFile(".github/workflows/ci.yml", "utf8");
+  const job = (id: string) => new RegExp(`^  ${id}:\\n((?: {4}.*\\n|\\n)*?)(?=^  \\S|(?![\\s\\S]))`, "m").exec(ci)![1]!;
+  const drift = job("scale-drift"), probe = job("scale-drift-probe");
+  assert.match(drift, /permissions:\n {6}contents: read\n {6}actions: read\n/);
+  assert.match(drift, /node scripts\/scale-readings\.mjs --drift --suspect/);
+  assert.match(drift, /step: \$\{\{ steps\.drift\.outputs\.step \}\}/);
+  assert.match(probe, /needs: scale-drift\n {4}if: needs\.scale-drift\.outputs\.step == 'true'/);
+  assert.match(probe, /permissions:\n {6}contents: read\n {6}actions: write\n/);
+  assert.match(probe, /scale-probe\.mjs --ensure --head "\$HEAD_SHA"/);
+  assert.doesNotMatch(probe, /issues: write/);
+  assert.equal(ci.match(/actions: write/g)?.length, 1, "only the dispatch may start workflows");
+  assert.doesNotMatch(ci, /issues: write/);
+  const judge = await readFile(".github/workflows/scale-drift-judge.yml", "utf8");
+  assert.match(judge, /^on:\n {2}workflow_run:\n {4}workflows: \["Scale probe"\]\n {4}types: \[completed\]\n/m);
+  assert.match(await readFile(".github/workflows/scale-probe.yml", "utf8"), /^name: Scale probe$/m, "the workflow the judge listens to");
+  assert.match(judge, /^permissions:\n {2}contents: read\n {2}actions: read\n {2}issues: write\n\n/m);
+  assert.doesNotMatch(judge, /actions: write|contents: write|secrets\./);
+  assert.match(judge, /scale-probe\.mjs --judge --run "\$RUN_ID"/);
+  assert.match(judge, /RUN_ID: \$\{\{ github\.event\.workflow_run\.id \}\}/, "its only input is the run id, passed through env");
+  assert.doesNotMatch(judge, /scale-readings|rerun/, "it never re-runs scale-drift");
+  for (const f of ["ci.yml", "scale-probe.yml", "scale-live.yml", "scale-planted.yml", "publish-npm.yml", "release-note.yml"]) {
+    assert.doesNotMatch(await readFile(`.github/workflows/${f}`, "utf8"), /issues: write/, `${f}: no issue writes`);
+  }
+});

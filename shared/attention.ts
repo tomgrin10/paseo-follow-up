@@ -10,7 +10,7 @@ import { finishedPr, prState } from "./finished";
 import type { ListBatch as Batch, ListPr as Pr, ListWorkspace as Workspace } from "./list";
 import { BASELINE_REASON, backlogOnly, MAIN_CLOSED_FINISH, MAIN_CLOSED_SEND, STALE_REASON, MAIN_WAIT, NO_PROGRESS_CAP, QUIET_WAIT, holdsQueue, mainWait, personPart, repairable, reviewAsks, stuckBatch } from "./send-decision";
 import { mainClosed } from "./main-closed";
-import { waitingOn, workingLine } from "./task-status";
+import { movingLine, waitingOn, workingLine } from "./task-status";
 import { owedTask } from "./task-view";
 import { taskDue } from "./task-due";
 import { clockLabel } from "./task-trigger";
@@ -667,7 +667,8 @@ export function liveLine(w: Workspace, now = Date.now()): { icon: LiveIcon; text
   if (owed) return { icon: "waiting", text: `${owed.stale ? "Stale" : "Due"}: ${owed.o.title}`, since: null };
   // A task moved to another host is finished here (finishedTask): never this line.
   const working = followUpObligations(w).find(o => o.status === "working" && !o.movedTo);
-  if (working) return { icon: "waiting", text: `${working.title} · ${workingLine(working, w.taskAgents ?? {}).text}`, since: null };
+  // The row's own words (working-means-something-is-moving: what moves it, or "Stopped 20m ago · <agent> idle").
+  if (working) return { icon: "waiting", text: `${working.title} · ${(movingLine(working, w, w.taskAgents ?? {}, now) ?? workingLine(working, w.taskAgents ?? {})).text}`, since: null };
   // A wait the agent declared (a waiting task: a release, a reload window, a detached job) says what it waits on. The
   // waiting icon, Home's Waiting group and the brief's "Waiting on others" already say it waits, so the line doesn't.
   // With what moves it ("· after #232 merges"), so the line never reads as if that task were happening now.

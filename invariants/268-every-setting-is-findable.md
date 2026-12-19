@@ -13,5 +13,5 @@
    it; the open category stays mounted but hidden while searching, so Escape or clearing returns to it as it was.
    Agents get the same answers: `find_action` with a query adds the settings it names (`settingsForAgent`). 2026-12-05,
    the developer: "We have a lot of settings now, add an option to search through all the settings easily". Guarded by
-   `tests/settings-search.test.ts` (the committed index is a fresh build, every static settings row in `client/` is in
+   `tests/settings-search.test.ts` (the built index is a fresh build, and it is never committed, every static settings row in `client/` is in
    it, every setting is found by its label, matching, picking, the row reveal and its mark on a fake page, find_action).

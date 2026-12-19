@@ -193,7 +193,7 @@ export function PrLinkText({ url, label, linkColor, open, children }: { url: str
   const link = usePrLink(url, node, () => open(url));
   return <>
     <Text ref={node as never} accessibilityRole="link" accessibilityLabel={label ?? `Open ${typeof children === "string" ? children : url}`}
-      accessibilityHint={link && featureOnNow("prs") ? "Opens it in Pull requests; hover to preview" : "Opens in your browser"}
+      accessibilityHint={link && featureOnNow("prs") ? "Opens it in Pull requests; hover to preview" : "Opens in your browser"} hintTitle={false}
       {...(Platform.OS === "web" ? { href: url, hrefAttrs: { target: "_blank", rel: "noopener noreferrer" } } : {})}
       onPress={(e: { preventDefault?: () => void; stopPropagation?: () => void }) => { e?.preventDefault?.(); e?.stopPropagation?.(); if (link) link.onPress(e); else open(url); }}
       onLongPress={link?.onLongPress}

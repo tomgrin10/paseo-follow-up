@@ -1,0 +1,3 @@
+- A task's line says what is moving it now: the agent at work under its owner, a PR's checks, your answer, or how long ago it stopped. Turn it off in Settings → Agents → What moves a task.
+- A background job that ended while nobody was listening no longer keeps its agent looking busy.
+- Coordination tips, hand-off links, What moves a task and the agent-messages threshold now stay the same on every host, like Wait for background jobs.

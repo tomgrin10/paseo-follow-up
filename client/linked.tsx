@@ -297,7 +297,7 @@ function LinkedRow({ item: i, mainAgentId, theme, compact, gutter, menuOpen, onM
   return <View {...({ onMouseEnter: () => setHover(true), onMouseLeave: () => setHover(false), onFocus: () => setFocus(true), onBlur: () => setFocus(false) } as object)}
     style={{ backgroundColor: menuOpen ? c.surface1 : "transparent" }}>
     <View style={{ flexDirection: "row", alignItems: "flex-start" }}>
-      <Pressable ref={rowRef as never} accessibilityRole="link" accessibilityLabel={`${r.lead ? `${r.lead} ` : ""}${r.title}${r.spec ? ", spec" : ""}. ${r.meta}`} accessibilityHint={pr ? "Opens it in Pull requests; hover to preview" : url ? "Opens in the browser" : undefined}
+      <Pressable ref={rowRef as never} hintTitle={false} accessibilityRole="link" accessibilityLabel={`${r.lead ? `${r.lead} ` : ""}${r.title}${r.spec ? ", spec" : ""}. ${r.meta}`} accessibilityHint={pr ? "Opens it in Pull requests; hover to preview" : url ? "Opens in the browser" : undefined}
         disabled={!url} onPress={e => { if (pr) pr.onPress(e); else if (url) openUrl(url); }} onLongPress={pr?.onLongPress}
         style={state => ({ flex: 1, minWidth: 0, flexDirection: "row", gap: 12, paddingLeft: gutter, paddingRight: 4, paddingVertical: compact ? 10 : 8,
           backgroundColor: state.pressed ? c.surface2 : hovered(state) && !menuOpen ? c.surface1 : "transparent" })}>

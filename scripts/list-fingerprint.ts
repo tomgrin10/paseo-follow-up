@@ -6,7 +6,8 @@
 //
 //   tsx scripts/list-fingerprint.ts          prints the fingerprint
 //   tsx scripts/list-fingerprint.ts --write  writes shared/list-fingerprint.ts (scripts/build.mjs runs this)
-// tests/list-trust.test.ts fails when the committed file is not what this computes.
+// The file is built, never committed (scripts/generated-files.mjs): npm install, typecheck, every test run and npm pack
+// build it. tests/list-trust.test.ts fails when it is not what this computes.
 import { createHash } from "node:crypto";
 import { realpathSync } from "node:fs";
 import { writeFileAtomicSync } from "./atomic-write.mjs";

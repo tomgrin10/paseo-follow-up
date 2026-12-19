@@ -8,6 +8,7 @@ import { pathToFileURL } from "node:url";
 import { SYSTEM_PROMPT_ENV, atLeast, changedInstructions, promptParts, withSystemPrompt, type PromptDeps } from "../server/session-prompt";
 import { shipped } from "./support/shipped";
 import { rm, tempDir } from "./support/store-temp-dir";
+import { hookEnv } from "./support/hook-env";
 
 // Paseo 0.17: the static session text moves from the SessionStart hook to appendSystemPrompt (server/session-prompt.ts).
 // Who gets which text must not change (invariant 9 included): for every role, the text the hook adds on an older host
@@ -35,7 +36,7 @@ async function home(t: { after: (f: () => Promise<void>) => void }, role: (typeo
   let session = 0;
   const fire = (env: Record<string, string>) => new Promise<string>((ok, bad) => {
     const blank = Object.fromEntries(["HOOK_IMPORT", "RECOVERY", "TOOLS", "PROVIDER", "ROOT", "BRIEF", "OVERSEER", "WAIT", "BACKGROUND_WORK", "SYSTEM_PROMPT"].map(k => [`FOLLOW_UP_${k}`, ""]));
-    const child = spawn(process.execPath, [join(directory, "agent-hook.mjs")], { env: { ...process.env, ...blank, PASEO_AGENT_ID: "a1", FOLLOW_UP_PROVIDER: "claude", ...env }, stdio: ["pipe", "pipe", "pipe"] });
+    const child = spawn(process.execPath, [join(directory, "agent-hook.mjs")], { env: hookEnv({ ...blank, PASEO_AGENT_ID: "a1", FOLLOW_UP_PROVIDER: "claude", ...env }), stdio: ["pipe", "pipe", "pipe"] });
     let out = ""; child.stdout.on("data", c => out += c); child.once("error", bad);
     child.once("exit", () => ok(out.trim() ? JSON.parse(out.trim()).hookSpecificOutput.additionalContext as string : ""));
     child.stdin.end(JSON.stringify({ session_id: `s${++session}`, hook_event_name: "SessionStart" }));
@@ -159,7 +160,7 @@ const deps0 = () => deps(true);
 function fireEvent(directory: string, env: Record<string, string>, event: object) {
   return new Promise<string>((ok, bad) => {
     const blank = Object.fromEntries(["HOOK_IMPORT", "RECOVERY", "TOOLS", "PROVIDER", "ROOT", "BRIEF", "OVERSEER", "WAIT", "BACKGROUND_WORK", "SYSTEM_PROMPT"].map(k => [`FOLLOW_UP_${k}`, ""]));
-    const child = spawn(process.execPath, [join(directory, "agent-hook.mjs")], { env: { ...process.env, ...blank, PASEO_AGENT_ID: "a1", ...env }, stdio: ["pipe", "pipe", "pipe"] });
+    const child = spawn(process.execPath, [join(directory, "agent-hook.mjs")], { env: hookEnv({ ...blank, PASEO_AGENT_ID: "a1", ...env }), stdio: ["pipe", "pipe", "pipe"] });
     let out = ""; child.stdout.on("data", c => out += c); child.once("error", bad);
     child.once("exit", () => ok(out.trim() ? JSON.parse(out.trim()).hookSpecificOutput?.additionalContext ?? "" : ""));
     child.stdin.end(JSON.stringify({ session_id: "s1", ...event }));

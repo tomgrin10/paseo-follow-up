@@ -65,7 +65,9 @@ export const LINK_LINE = 160;
 export const settledQuestionSchema = lazySchema(() => z.object({ id: z.string(), title: z.string(), options: z.array(z.object({ letter: z.string(), label: z.string() })),
   /** Who asked (the answer goes to them) and, for an answer on its way, when it went: the asker's flag clears with it (withSettledBrief). */
   askedBy: z.string().nullable().optional(),
-  answer: z.object({ choice: z.string(), by: z.enum(["developer", "agent"]), agentTitle: z.string().nullable().optional(), words: z.string().optional(), sentAt: z.string().optional() }).nullable(),
+  answer: z.object({ choice: z.string(), by: z.enum(["developer", "agent"]), agentTitle: z.string().nullable().optional(), words: z.string().optional(), sentAt: z.string().optional(),
+    /** When it was answered: a card that settled through it reads "Answered <time>" (shownBrief, invariant 292). */
+    at: z.string().optional() }).nullable(),
   closed: z.object({ reason: z.string(), dismissed: z.boolean().optional() }).nullable() }));
 export type SettledQuestion = z.infer<typeof settledQuestionSchema>;
 
@@ -184,7 +186,7 @@ export function liteHistory<X extends W>(w: X): X & Lite {
     // Only the chosen option: the card names it ("A · West").
     options: (q.options ?? []).filter(o => o.letter === q.answer?.choice).map(o => ({ letter: o.letter, label: o.label })),
     ...(q.askedBy !== undefined ? { askedBy: q.askedBy } : {}),
-    answer: q.answer ? { choice: q.answer.choice, by: q.answer.by, ...(q.answer.agentTitle !== undefined ? { agentTitle: q.answer.agentTitle } : {}), ...(q.answer.words ? { words: line(q.answer.words) } : {}),
+    answer: q.answer ? { choice: q.answer.choice, by: q.answer.by, ...(q.answer.at ? { at: q.answer.at } : {}), ...(q.answer.agentTitle !== undefined ? { agentTitle: q.answer.agentTitle } : {}), ...(q.answer.words ? { words: line(q.answer.words) } : {}),
       ...(ON_ITS_WAY.has(q.answer.delivery.state) ? { sentAt: q.answer.delivery.at ?? q.answer.at } : {}) } : null,
     closed: q.closed ? { reason: line(q.closed.reason), ...(q.closed.dismissed !== undefined ? { dismissed: q.closed.dismissed } : {}) } : null }))];
   return { ...w, prs, obligations, questions, batches, prActions, settled, settledPrs, ...(settledTasks.length ? { settledTasks } : {}), ...(settledQuestions.length ? { settledQuestions } : {}) };

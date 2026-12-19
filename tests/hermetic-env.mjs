@@ -72,16 +72,21 @@ if (process.env.NODE_TEST_CONTEXT?.startsWith("child")) {
     setTimeout(() => process.exit(1), 5_000).unref();
   }, 1_000).unref();
 }
-// server/*-source.ts are built, not committed (AGENTS.md, Hard rules): build them when one is missing or older than a
+// Generated files are built, not committed (AGENTS.md, Hard rules): build them when one is missing or older than a
 // source. Test files start in parallel, so the first takes a lock (a directory) and builds; the rest wait for it. A
 // worktree that links another checkout's node_modules never ran npm install's prepare, so this is where it gets them.
 {
   const { existsSync, mkdirSync, readdirSync, rmSync, statSync } = await import("node:fs");
   const root = new URL("../", import.meta.url);
   const mtime = path => statSync(new URL(path, root)).mtimeMs;
-  const outputs = ["server/mcp-source.ts", "server/hook-source.ts", "server/overseer-prompt-source.ts", "server/wait-runner-source.ts", "server/update-watchdog-source.ts"];
+  // shared/list-fingerprint.ts and shared/settings-index.mjs are built too (scripts/generated-files.mjs, invariant
+  // 1073): the fingerprint hashes the list schemas (shared/), the index reads the settings screens (client/), so any
+  // change there rebuilds them (build.mjs takes ~2 s).
+  const { BUILT_FILES } = await import("../scripts/generated-files.mjs");
+  const outputs = BUILT_FILES.filter(p => /\.(ts|mjs)$/.test(p));
+  const walk = dir => readdirSync(new URL(dir, root), { withFileTypes: true }).flatMap(e => e.isDirectory() ? walk(`${dir}${e.name}/`) : /\.(ts|tsx|mjs|mts)$/.test(e.name) ? [`${dir}${e.name}`] : []);
   const inputs = ["server/mcp.mjs", "server/agent-hook.mjs", "server/overseer-prompt.md", "server/wait-runner.sh", "server/update-watchdog.mjs", "scripts/build.mjs", "scripts/inline.mjs",
-    ...readdirSync(new URL("shared/", root)).filter(f => f.endsWith(".mjs")).map(f => `shared/${f}`)];
+    "scripts/list-fingerprint.ts", "scripts/settings-index.mjs", "package-lock.json", ...walk("shared/"), ...walk("client/")].filter(p => !outputs.includes(p));
   const stale = () => { const newest = Math.max(...inputs.filter(p => existsSync(new URL(p, root))).map(mtime)); return outputs.some(p => !existsSync(new URL(p, root)) || mtime(p) < newest); };
   const lock = new URL("server/.generated-build.lock", root);
   const sleep = ms => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
