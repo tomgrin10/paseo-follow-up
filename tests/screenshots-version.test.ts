@@ -100,3 +100,16 @@ test("openSettingsAt narrows a desktop-sized page to the phone size it's given",
     assert.ok(!calls.some(c => c.startsWith("size")), calls.join(", "));
   }
 });
+
+// 2026-12-17 (scene class 3): the PR settings moved to Pull requests (id "reviewers"); scenes name it "prs". A category
+// that doesn't exist fails at once, naming the ones that do, instead of loading .../undefined and timing out.
+test("openSettingsAt takes \"prs\" for the Pull requests page and refuses an unknown category", async () => {
+  const fn = source.slice(source.indexOf("async function openSettingsAt("), source.indexOf("/** The sidebar shot's window"));
+  const went: string[] = [];
+  const locator: any = { filter: () => locator, first: () => locator, waitFor: async () => undefined, click: async () => undefined };
+  const page = { viewportSize: () => ({ width: 1440, height: 2048 }), setViewportSize: async () => undefined, goto: async (url: string) => { went.push(url); }, locator: () => locator, getByRole: () => locator };
+  const open = runInNewContext(`${fn}; openSettingsAt`, { nativeSettingsTabs: true, ORIGIN: "http://x", SERVER_ID: "s", SETTINGS_SCREENS: { reviewers: "reviewers", following: "following" }, SETTINGS_TITLES: {} });
+  await open(page, "prs");
+  assert.deepEqual(went, ["http://x/settings/hosts/s/plugins/follow-up/reviewers"]);
+  await assert.rejects(open(page, "shipping"), /no settings category "shipping"; there are reviewers, following, prs/);
+});

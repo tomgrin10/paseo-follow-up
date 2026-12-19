@@ -46,17 +46,20 @@ async function configOptionShots({ shoot, call, seeded }) {
         await vis(page, "Summaries").evaluate(el => { el.scrollIntoView({ block: "start" }); for (let p = el.parentElement; p; p = p.parentElement) if (p.scrollHeight > p.clientHeight && getComputedStyle(p).overflowY !== "visible") { p.scrollTop -= 120; break; } });
         await page.waitForTimeout(600); await noSideways(page, "cfg-settings-agents");
       });
-      // Shipping PRs → Review comments, first: every choice (Fix and reply, Fix only, Off), once per device and theme.
+      // Pull requests → Shipping PRs → Team review → Review comments, first: every choice (Fix and reply, Fix only, Off), once per device and theme.
       // Fix with (the command) follows it, and hides under Off.
       if (state === "on") for (const choice of ["reply", "fix", "off"]) {
         await actPlanned(call, billing.agentId, "set_pr_workflow", { reviewComments: choice });
         const label = { reply: "Fix and reply", fix: "Fix only", off: "Off" }[choice];
         await shoot(`cfg-shipping-${choice}-${device}-${theme}`, size, theme, async page => {
-          await page.setViewportSize(size); await openSettingsAt(page, "following", size);
-          const ship = vis(page, "Ship PRs with");
-          await ship.waitFor({ timeout: 60_000 });
-          await ship.evaluate(el => el.scrollIntoView({ block: "center" }));
-          await vis(page, "Review comments").waitFor();
+          await page.setViewportSize(size); await openSettingsAt(page, "prs", size);
+          // Review comments belong to each workflow since e8232b0a0: the rule's Team review (no repository picks its own) holds it.
+          const fold = page.getByRole("button", { name: /^Team review, / }).filter({ visible: true }).first();
+          await fold.waitFor({ timeout: 60_000 });
+          if (await fold.getAttribute("aria-expanded") !== "true") await fold.click();
+          const comments = vis(page, "Review comments");
+          await comments.waitFor();
+          await comments.evaluate(el => el.scrollIntoView({ block: "center" }));
           await page.getByText(label, { exact: true }).filter({ visible: true }).first().waitFor();
           const fixWith = await vis(page, "Fix with").count();
           if (choice === "off" && fixWith) throw new Error("cfg-shipping-off: Fix with shows under Off");

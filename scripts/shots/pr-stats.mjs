@@ -21,9 +21,10 @@ async function prStatsShots({ shoot }) {
     if (vp.width === PHONE.width && await page.evaluate(() => document.documentElement.scrollWidth) > PHONE.width) throw new Error("pr-stats: the phone page scrolls sideways");
     return body;
   };
+  // PR stats is the Pull requests page's Stats tab (8082cce2d); Home's own PR stats icon shows only while that page is off.
+  const url = () => `${kit.ORIGIN.replace(/\/$/, "")}/h/${kit.SERVER_ID}/plugin/follow-up/surface/prs?${new URLSearchParams({ "param.view": "stats", "param.n": String(Date.now()) })}`;
   const open = async (page, vp) => {
-    await page.setViewportSize(vp); await openHome(page);
-    await page.getByRole("button", { name: "PR stats", exact: true }).filter({ visible: true }).first().click({ timeout: 30_000 });
+    await page.setViewportSize(vp); await openHome(page); await page.goto(url());
     await page.getByText("alice", { exact: true }).filter({ visible: true }).first().waitFor({ timeout: 30_000 });
     const body = await healthy(page, vp);
     // Africa/Cairo's week (Friday–Saturday weekend, nothing saved) starts on Sunday: invariant 75.

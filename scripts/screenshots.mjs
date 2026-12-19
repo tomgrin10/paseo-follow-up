@@ -1390,21 +1390,27 @@ const PROGRESS_STATES = [
 /** The one step's scroller at a fraction of its height (setup-popup's setup-mid-<n> frames: the whole step, page by page). */
 async function scrollStepTo(page, fraction, anchor = "Settings → Chats & display") {
   await page.evaluate(([fraction, anchor]) => {
-    const last = [...document.querySelectorAll("*")].filter(e => e.childElementCount === 0 && e.textContent.includes(anchor) && e.getClientRects().length).at(-1);
+    const last = anchor
+      ? [...document.querySelectorAll("*")].filter(e => e.childElementCount === 0 && e.textContent.includes(anchor) && e.getClientRects().length).at(-1)
+      : [...document.querySelectorAll('[role="heading"]')].find(e => e.getBoundingClientRect().height > 0 && getComputedStyle(e).fontSize === "20px");
     let el = last?.parentElement;
     while (el && !(el.scrollHeight > el.clientHeight + 4 && /auto|scroll/.test(getComputedStyle(el).overflowY))) el = el.parentElement;
     if (!el) throw new Error("scrollStepTo: setup's step has nothing to scroll");
     el.scrollTop = Math.round((el.scrollHeight - el.clientHeight) * fraction);
   }, [fraction, anchor]);
 }
-async function scrollStepToEnd(page, anchor = "Settings → Chats & display") {
-  // The scroller is the step's own: the nearest scrolling ancestor of its last line ("Settings → Chats & display"), so
-  // it is found the same way in the desktop dialog and in Paseo's phone sheet (which is no [role="dialog"]).
+async function scrollStepToEnd(page, anchor = null) {
+  // The scroller is the step's own: the nearest scrolling ancestor of `anchor` (a line in the step), or with none of the
+  // step's title (its 20 px heading), so it is found the same way in the desktop dialog and in Paseo's phone sheet
+  // (which is no [role="dialog"]). The default was the line "Settings → Chats & display", which setup's pages stopped
+  // ending on in e8232b0a0; every step's -end frame then failed.
   // scrollTop, never el.scrollTo(0, y): React Native Web replaces a ScrollView node's scrollTo with its own
   // scrollTo({ x, y }), so scrollTo(0, y) reads as no position and scrolls to the top. Every setup-end frame before
   // this was taken at the top for that reason.
   const scrollTo = end => page.evaluate(([end, anchor]) => {
-    const last = [...document.querySelectorAll("*")].filter(e => e.childElementCount === 0 && e.textContent.includes(anchor) && e.getClientRects().length).at(-1);
+    const last = anchor
+      ? [...document.querySelectorAll("*")].filter(e => e.childElementCount === 0 && e.textContent.includes(anchor) && e.getClientRects().length).at(-1)
+      : [...document.querySelectorAll('[role="heading"]')].find(e => e.getBoundingClientRect().height > 0 && getComputedStyle(e).fontSize === "20px");
     if (!last) throw new Error("scrollStepToEnd: the step's last line isn't showing");
     let el = last.parentElement;
     while (el && !(el.scrollHeight > el.clientHeight + 4 && /auto|scroll/.test(getComputedStyle(el).overflowY))) el = el.parentElement;
@@ -2933,10 +2939,30 @@ async function noRealHost(page) {
 }
 
 const failures = [];
-function makeShooter({ browser, port, out, scheme: forced, optimiser, results, crashed }) {
+/**
+ * The page choices kept per developer (invariant 500, b87c6c686): a repository, a tab, a period, a sort. They live in
+ * Display on the host, so a pick in one shot (a repository, a sort) opened the next shot, and every wide re-drive, on it.
+ * Each shot starts from the pages' defaults instead; a shot that wants a choice makes it in its own drive. Every key
+ * resets except NOT_PAGE_CHOICES (the agents tree's one-time offer, not a page's view), so a new page choice is covered.
+ */
+const NOT_PAGE_CHOICES = ["agents_pill_offer"];
+async function forgetPageChoices(call) {
+  for (let attempt = 0; attempt < 3; attempt++) {
+    const doc = await call("settings.display.read", {});
+    if (doc?.status !== "ready") return;
+    const saved = doc.values?.view_choices;
+    if (!saved || typeof saved !== "object" || Object.keys(saved).every(k => NOT_PAGE_CHOICES.includes(k))) return;
+    const view_choices = Object.fromEntries(Object.entries(saved).filter(([k]) => NOT_PAGE_CHOICES.includes(k)));
+    const res = await call("settings.display.write", { revision: doc.revision, values: { ...doc.values, view_choices } });
+    if (res?.status !== "conflict") return;
+  }
+}
+
+function makeShooter({ browser, port, out, scheme: forced, optimiser, results, crashed, call }) {
   /** Opens the web app in a fresh context, runs `drive`, and returns the PNG (optionally clipped to what drive returns). */
   async function capture(name, viewport, theme, drive, { seen = null, scale = null, init = null, ws = null, mobile = false, after = null } = {}) {
     const colorScheme = forced ?? theme;
+    if (call) await forgetPageChoices(call);
     // Always open at desktop width: on a phone Paseo's sidebar is a drawer, so phone frames open Home first, then narrow.
     // `mobile`: Chromium as a phone browser, where text-size-adjust (search-wrap's large font) takes effect.
     const context = await browser.newContext({ viewport: DESKTOP, colorScheme, deviceScaleFactor: scale ?? (viewport.width < 768 ? 2 : desktopScale), reducedMotion: "reduce", timezoneId: "UTC", locale: "en-US", ...(mobile ? { isMobile: true, hasTouch: true } : {}) });
@@ -3265,6 +3291,12 @@ async function activityLinkBox(page, key, testId) {
   await fs.writeFile(file, JSON.stringify(all, null, 2));
 }
 async function openSettingsAt(page, category, vp = page.viewportSize()) {
+  // Names a scene may use besides a category's id. "prs" is the Pull requests page (its id is still Reviewers' from
+  // before 2.9): the PR switch, Shipping PRs (workflows, deploy checks), reviewer lists and PR statistics moved there
+  // from Following and Reviewers in e8232b0a0, and scenes that kept opening Following waited forever.
+  const SETTINGS_ALIASES = { prs: "reviewers" };
+  category = SETTINGS_ALIASES[category] ?? category;
+  if (!(category in SETTINGS_SCREENS)) throw new Error(`openSettingsAt: no settings category "${category}"; there are ${[...Object.keys(SETTINGS_SCREENS), ...Object.keys(SETTINGS_ALIASES)].join(", ")}`);
   // A shot's page opens at desktop width (capture): a phone caller passes PHONE, so narrow to it here, or the "phone" shot
   // is a desktop frame (and on 0.15 the phone-only Sources button below is never drawn, so the click times out).
   const now = page.viewportSize();
@@ -8444,7 +8476,7 @@ try {
   // A font without a bold face drew every semibold regular on the phone (invariant 120): refuse to render on one.
   const fontProblem = await fontWeightProblem(browser);
   if (fontProblem) throw new Error(fontProblem);
-  const shoot = makeShooter({ browser, port, out, scheme, optimiser, results, crashed });
+  const shoot = makeShooter({ browser, port, out, scheme, optimiser, results, crashed, call });
 
   // setup: setup's popup on this fresh install (its welcome page), before anything is seeded.
   if (only.includes("setup")) await shoot("setup", { width: 1440, height: 900 }, "dark", async page => {
@@ -8814,7 +8846,7 @@ async function menuBoundsShots({ shoot }) {
       await bounded(page, page.getByRole("dialog", { name: "More context", exact: true }), "Catch up More context capture");
     });
     await shoot("menus-review-light", DESKTOP, "light", async page => {
-      await openSettingsAt(page, "following", DESKTOP);
+      await openSettingsAt(page, "prs", DESKTOP);
       const header = page.getByRole("button", { name: /^example\/app, / }).filter({ visible: true }).first();
       await header.waitFor();
       if (await header.getAttribute("aria-expanded") !== "true") await header.click();

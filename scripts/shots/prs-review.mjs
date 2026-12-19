@@ -272,7 +272,9 @@ async function prsReviewShots({ shoot, call }) {
       await visible(page.getByRole("button", { name: /Add to review/ })).click();
       await visible(page.getByLabel("Pending comment 1")).evaluate(el => el.scrollIntoView({ block: "center" })); await page.waitForTimeout(400);
       const s = await state(page);
-      results.push({ shot: `prs-review-phone-pending-${theme}`, overflow: s.overflow, ok: !s.overflow && s.text.includes("Submit review · 1") });
+      // The phone's dock keeps the count in short words, "Submit · 1"; a reader hears the whole "Submit review · 1" (2da75aedd).
+      const named = await page.getByRole("button", { name: "Submit review · 1", exact: true }).filter({ visible: true }).count();
+      results.push({ shot: `prs-review-phone-pending-${theme}`, overflow: s.overflow, ok: !s.overflow && s.text.includes("Submit · 1") && named > 0 });
     });
     await shoot(`prs-review-phone-sheet-${theme}`, PHONE, theme, async page => {
       await open(page, PHONE, true);

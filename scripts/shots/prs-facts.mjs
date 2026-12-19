@@ -31,9 +31,12 @@ async function prsFactsShots({ shoot, call }) {
     await page.setViewportSize(vp); await openHome(page);
     if (phone) await page.goto(url({ item: "example/web#334" }));
     else { await page.goto(url()); await visible(page.getByRole("button", { name: new RegExp(title) })).click(); }
-    await visible(page.getByText("Edit on GitHub")).waitFor({ timeout: 60_000 });
+    // Description's Edit is an icon button named by its label, no words drawn (200451d47).
+    await visible(page.getByRole("button", { name: "Edit on GitHub", exact: true })).waitFor({ timeout: 60_000 });
     await page.waitForTimeout(900);
   };
+  // The branch kai/acme-41-lazy-charts names no Linear item: since 200451d47 a branch word is a Linear key only when its
+  // team prefix is on a known Linear item, so Linked holds #290 and never a made-up ACME-41.
   const state = page => page.evaluate(() => {
     const pane = [...document.querySelectorAll('[data-testid="follow-up-pr-pane"]')].find(el => el.getBoundingClientRect().width > 0) ?? document.body;
     return { text: pane.innerText, overflow: document.documentElement.scrollWidth > window.innerWidth + 1 };
@@ -44,7 +47,7 @@ async function prsFactsShots({ shoot, call }) {
       await visible(page.getByRole("button", { name: "View all 3" })).click(); await page.waitForTimeout(400);
       const s = await state(page);
       results.push({ shot: `prs-facts-wide-2560-${theme}`, overflow: s.overflow, ok: !s.overflow && /ASSIGNEES/i.test(s.text) && s.text.includes("Omar Saleh") && s.text.includes("Charts load on every page")
-        && s.text.includes("ACME-41") && s.text.includes("Show fewer") && s.text.includes("build") && /LINKED/i.test(s.text) });
+        && !s.text.includes("ACME-41") && s.text.includes("Show fewer") && s.text.includes("build") && /LINKED/i.test(s.text) });
     });
     await shoot(`prs-facts-narrow-1440-${theme}`, { width: 1440, height: 900 }, theme, async page => {
       await open(page, { width: 1440, height: 900 }, false);
@@ -52,7 +55,7 @@ async function prsFactsShots({ shoot, call }) {
       const folded = await line.count() > 0;
       if (folded) { await line.click(); await page.waitForTimeout(400); }
       const s = await state(page);
-      results.push({ shot: `prs-facts-narrow-1440-${theme}`, folded, overflow: s.overflow, ok: !s.overflow && s.text.includes("Charts load on every page") && s.text.includes("ACME-41") });
+      results.push({ shot: `prs-facts-narrow-1440-${theme}`, folded, overflow: s.overflow, ok: !s.overflow && s.text.includes("Charts load on every page") && !s.text.includes("ACME-41") });
     });
     await shoot(`prs-facts-phone-${theme}`, PHONE, theme, async page => {
       await open(page, PHONE, true);

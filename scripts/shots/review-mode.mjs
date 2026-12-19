@@ -27,7 +27,7 @@ async function reviewModeShots({ shoot: shootAny, call }) {
   // Settings: example/app's workflow picker, moved to Agent merges by the link ("Picked here").
   const fold = async (page, vp) => {
     await page.setViewportSize(vp);
-    await openSettingsAt(page, "following", vp);
+    await openSettingsAt(page, "prs", vp);
     const row = page.getByText(/^Picked here · ships with/).filter({ visible: true }).first();
     await row.waitFor();
     await row.evaluate(el => el.scrollIntoView({ block: "center" }));

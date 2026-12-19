@@ -129,10 +129,10 @@ async function prsShots({ shoot, call }) {
       await page.waitForTimeout(500);
       await check(page, `prs-reply-${size}-${theme}`);
     });
-    // The pane's files (invariant 331): the anchor line's Files jumps there, and the first file opens its patch.
+    // The pane's files (invariant 331): the Files tab (invariant 447) jumps there, and the first file opens its patch.
     await shoot(`prs-files-${size}-${theme}`, vp, theme, async page => {
       await threadsOpen(page);
-      await visible(page.getByRole("link", { name: /^Files, 14/ })).click();
+      await visible(page.getByRole("tab", { name: /^Files, 14/ })).click();
       await page.waitForTimeout(700);
       await visible(page.getByRole("button", { name: /^src\/audit\/writer\.ts, modified/ })).click();
       await visible(page.getByTestId("follow-up-pr-patch")).waitFor({ timeout: 60_000 });
@@ -151,7 +151,7 @@ async function prsShots({ shoot, call }) {
     });
     await shoot(`prs-stats-${size}-${theme}`, vp, theme, async page => { await open(page, vp, { view: "stats" }, "alice"); if (size === "desktop") await statsHeaderAligned(page, `prs-stats-${size}-${theme}`); await check(page, `prs-stats-${size}-${theme}`); });
     await shoot(`prs-settings-${size}-${theme}`, vp, theme, async page => {
-      await page.setViewportSize(vp); await openSettingsAt(page, "following", vp);
+      await page.setViewportSize(vp); await openSettingsAt(page, "prs", vp);
       const sw = visible(page.getByRole("switch", { name: /Pull requests/ }));
       await sw.waitFor({ timeout: 30_000 }); await sw.evaluate(el => el.scrollIntoView({ block: "center" }));
       await page.waitForTimeout(500);

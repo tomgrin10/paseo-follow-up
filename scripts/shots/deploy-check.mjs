@@ -20,7 +20,7 @@ async function deployCheckShots({ shoot: shootAny, call }) {
   // Settings → Pull requests → Shipping PRs → Repositories, scrolled to example/app's row: its line names the deploy check when set.
   const fold = async (page, vp, set) => {
     await page.setViewportSize(vp);
-    await openSettingsAt(page, "following", vp);
+    await openSettingsAt(page, "prs", vp);
     const label = page.getByText("example/app", { exact: true }).filter({ visible: true }).first();
     await label.waitFor();
     await label.evaluate(el => el.scrollIntoView({ block: "center" }));

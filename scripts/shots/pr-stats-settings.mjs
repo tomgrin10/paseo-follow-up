@@ -19,7 +19,7 @@ async function prStatsSettingsShots({ shoot, call, home }) {
   const TALL = { width: DESKTOP.width, height: 1400 }, PHONE_TALL = { width: PHONE.width, height: 1800 };
   const section = async (page, vp) => {
     await page.setViewportSize(vp);
-    await openSettingsAt(page, "following", vp);
+    await openSettingsAt(page, "prs", vp);
     const heading = page.getByText("PR statistics", { exact: true }).filter({ visible: true }).first();
     await heading.waitFor({ timeout: 30_000 });
     await page.getByText("example/docs", { exact: true }).filter({ visible: true }).first().waitFor({ timeout: 30_000 });
@@ -30,6 +30,14 @@ async function prStatsSettingsShots({ shoot, call, home }) {
     // No saved schedule in a Friday–Saturday-weekend zone: the Clock row names the zone's own week.
     if (!body.includes("Sun–Thu 9–18, Africa/Cairo")) throw new Error("pr-stats-settings: the Clock row doesn't say the zone's week (Sun–Thu 9–18, Africa/Cairo)");
     if (vp.width === PHONE.width && await page.evaluate(() => document.documentElement.scrollWidth) > PHONE.width) throw new Error("pr-stats-settings: the phone page scrolls sideways");
+  };
+  // PR statistics shares the Pull requests page with Reviewer lists (e8232b0a0), which has its own Add: press the one in
+  // the field's own row (the innermost block holding both), never the page's first.
+  const addRepo = async (page, repo) => {
+    const field = page.getByLabel("Another repository, owner/repo").filter({ visible: true }).first();
+    await field.fill(repo);
+    const add = page.getByRole("button", { name: /^Add/ });
+    await page.locator("div").filter({ has: field }).filter({ has: add }).last().locator(add).filter({ visible: true }).first().click();
   };
   for (const theme of ["light", "dark"]) for (const [size, vp] of [["desktop", TALL], ["phone", PHONE_TALL]]) {
     await shoot(`pss-section-${size}-${theme}`, vp, theme, async page => { await section(page, vp); });
@@ -49,8 +57,7 @@ async function prStatsSettingsShots({ shoot, call, home }) {
     });
     await shoot(`pss-optin-${size}-${theme}`, size === "phone" ? PHONE : DESKTOP, theme, async page => {
       await section(page, vp);
-      await page.getByLabel("Another repository, owner/repo").filter({ visible: true }).first().fill("example/mobile");
-      await page.getByRole("button", { name: /^Add/ }).filter({ visible: true }).first().click();
+      await addRepo(page, "example/mobile");
       await page.getByText("Turn on PR stats for example/mobile?").filter({ visible: true }).first().waitFor();
       await page.getByText(/1,840/).filter({ visible: true }).first().waitFor({ timeout: 30_000 });
       await page.setViewportSize(size === "phone" ? PHONE : DESKTOP);
@@ -61,8 +68,7 @@ async function prStatsSettingsShots({ shoot, call, home }) {
     const name = `df-pr-stats-${size}-${theme}`;
     await shoot(name, vp, theme, async page => {
       await section(page, DESKTOP);
-      await page.getByLabel("Another repository, owner/repo").filter({ visible: true }).first().fill("example/mobile");
-      await page.getByRole("button", { name: /^Add/ }).filter({ visible: true }).first().click();
+      await addRepo(page, "example/mobile");
       await page.getByText(/1,840/).filter({ visible: true }).first().waitFor({ timeout: 30_000 });
       await page.setViewportSize(vp); await page.waitForTimeout(700);
       await footerInView(page, name, /^Turn on$/);
@@ -74,8 +80,7 @@ async function prStatsSettingsShots({ shoot, call, home }) {
   // Desktop light and 390×844 dark.
   const sheet = async (page, vp, repo, wait) => {
     await section(page, vp);
-    await page.getByLabel("Another repository, owner/repo").filter({ visible: true }).first().fill(repo);
-    await page.getByRole("button", { name: /^Add/ }).filter({ visible: true }).first().click();
+    await addRepo(page, repo);
     await page.getByText(`Turn on PR stats for ${repo}?`).filter({ visible: true }).first().waitFor();
     await page.getByText(wait).filter({ visible: true }).first().waitFor({ timeout: 30_000 });
     const body = await page.evaluate(() => document.body.innerText);

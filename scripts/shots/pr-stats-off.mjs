@@ -20,7 +20,10 @@ async function prStatsOffShots({ shoot }) {
       await page.setViewportSize(DESKTOP); await openHome(page);
       if (await page.getByRole("button", { name: "PR stats", exact: true }).filter({ visible: true }).count()) throw new Error("pr-stats-off: Home shows the PR stats icon with nothing on");
       await page.keyboard.press("Control+k"); await page.waitForTimeout(400);
-      await page.keyboard.type("Follow-up: PR stats"); await page.waitForTimeout(500); await page.keyboard.press("Enter");
+      // ⌘K finds PR stats on the Pull requests page while that page is on (8082cce2d); its Stats tab holds them.
+      await page.keyboard.type("PR stats"); await page.waitForTimeout(500); await page.keyboard.press("Enter");
+      const stats = page.getByRole("tab", { name: /^Stats\b/ }).filter({ visible: true }).first();
+      await stats.waitFor({ timeout: 30_000 }); await stats.click();
       await page.getByText(/See who opens, merges/).filter({ visible: true }).first().waitFor({ timeout: 30_000 });
     });
   }

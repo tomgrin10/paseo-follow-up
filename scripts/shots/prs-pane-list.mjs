@@ -21,7 +21,7 @@ export default {
  */
 /**
  * prs-pane-list (invariants 444, 445): the All card opened with Show all keeps every row when a PR's pane opens (it
- * folded back to five, and J stopped at the fold), and the pane's jump line counts what Conversation lists.
+ * folded back to five, and J stopped at the fold), and the pane's section tabs count what Conversation lists.
  */
 async function prsPaneListShots({ shoot, call }) {
   const { PHONE, openHome } = kit;
@@ -31,7 +31,9 @@ async function prsPaneListShots({ shoot, call }) {
   const view = await call("follow.pr-inbox", { fresh: true, wait: true });
   for (const p of view.prs ?? []) await call("follow.pr-seen", { key: `${p.repo}#${p.number}`, updatedAt: p.updatedAt });
   const drawn = page => page.evaluate(() => [...document.querySelectorAll("[data-pr-key]")].filter(el => el.getBoundingClientRect().width > 0).length);
-  const jumps = page => page.evaluate(() => [...document.querySelectorAll('[aria-label="Jump to"] [role="link"]')].filter(el => el.getBoundingClientRect().width > 0).map(el => el.getAttribute("aria-label")));
+  // The pane's sections (invariant 447): Description | Conversation | Files as tabs, each named "<label>, <count>".
+  const SECTIONS = '[data-testid="follow-up-pr-sections"]';
+  const jumps = page => page.evaluate(sel => [...document.querySelectorAll(`${sel} [role="tab"]`)].filter(el => el.getBoundingClientRect().width > 0).map(el => el.getAttribute("aria-label")), SECTIONS);
   const SIZES = [["1440", { width: 1440, height: 900 }], ["2560", { width: 2560, height: 1440 }], ["phone", PHONE]];
   for (const theme of ["light", "dark"]) for (const [size, vp] of SIZES) {
     const phone = size === "phone";
@@ -50,7 +52,7 @@ async function prsPaneListShots({ shoot, call }) {
     });
     await shoot(`prs-pane-jumps-${size}-${theme}`, vp, theme, async page => {
       await page.setViewportSize(vp); await openHome(page); await page.goto(url({ item: "example/app#2201" }));
-      await page.locator('[aria-label="Jump to"]').filter({ visible: true }).first().waitFor({ timeout: 60_000 }); await page.waitForTimeout(1500);
+      await page.locator(SECTIONS).filter({ visible: true }).first().waitFor({ timeout: 60_000 }); await page.waitForTimeout(1500);
       const j = await jumps(page);
       results.push({ shot: `prs-pane-jumps-${size}-${theme}`, jumps: j, ok: !j.some(l => /Conversation, 0$/.test(l ?? "")) });
     });

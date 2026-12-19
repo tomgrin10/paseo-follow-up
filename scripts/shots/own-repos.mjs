@@ -28,7 +28,7 @@ async function ownReposShots({ shoot: shootAny, call }) {
     const vp = { width: vp0.width, height: H[size] };
     await shoot(`or-settings-${size}-${theme}`, vp, theme, async page => {
       await page.setViewportSize(vp);
-      await openSettingsAt(page, "following", vp);
+      await openSettingsAt(page, "prs", vp);
       await visible(page.getByText("Workflows", { exact: true })).waitFor({ timeout: 60_000 });
       await visible(page.getByText(/^Your own repo, by the rule · ships with/)).waitFor();
       await visible(page.getByText(/Repositories under dana-dev\. A repository's own pick wins\./)).waitFor();

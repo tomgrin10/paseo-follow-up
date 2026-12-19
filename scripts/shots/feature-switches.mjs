@@ -13,9 +13,12 @@ export default {
   run: ({ shoot, call, seeded }) => featureSwitchShots({ shoot, call, seeded }),
 };
 
+/** enable_cards' switch in Settings → Chats & display ("Agent cards" before e8232b0a0). */
+const CARDS_SWITCH = "Screenshots and reports from agents";
+
 /**
- * The 2.6 feature switches (`--only feature-switches`, settings-turn-features-off-for-agents): Settings → Agents →
- * Questions' Agent cards and Questions you ask in chat, and Settings → Chats & display → Show Follow-up beside the chat, desktop 1440 and 390, light and dark;
+ * The 2.6 feature switches (`--only feature-switches`, settings-turn-features-off-for-agents): Settings → Chats & display →
+ * Screenshots and reports from agents (enable_cards) and Questions you ask in chat, and Settings → Chats & display → Show Follow-up beside the chat, desktop 1440 and 390, light and dark;
  * then each feature off: a workspace with cards shows none in Home's pane (desktop and phone), and with the chat setting
  * and Show Follow-up beside the chat off a sidebar row opens the chat alone (desktop: a phone never docks). Each shot
  * fails on what the switch should have removed, and on sideways scroll.
@@ -33,7 +36,7 @@ async function featureSwitchShots({ shoot, call, seeded }) {
     await set({ enable_cards: true, enable_chat_questions: true, enable_dock_beside_chat: true });
     await shoot(`fs-settings-agents-${device}-${theme}`, size, theme, async page => {
       await page.setViewportSize(size); await openSettingsAt(page, "display", size);
-      await vis(page, "Agent cards").waitFor({ timeout: 60_000 });
+      await vis(page, CARDS_SWITCH).waitFor({ timeout: 60_000 });
       await vis(page, "In your chats").evaluate(el => el.scrollIntoView({ block: "start" }));
       await page.waitForTimeout(600); await noSideways(page, "fs-settings-agents");
     });
@@ -60,7 +63,7 @@ async function featureSwitchShots({ shoot, call, seeded }) {
     await set({ enable_cards: false, enable_chat_questions: false });
     await shoot(`fs-cards-off-settings-${device}-${theme}`, size, theme, async page => {
       await page.setViewportSize(size); await openSettingsAt(page, "display", size);
-      await vis(page, "Agent cards").waitFor({ timeout: 60_000 });
+      await vis(page, CARDS_SWITCH).waitFor({ timeout: 60_000 });
       await vis(page, "In your chats").evaluate(el => el.scrollIntoView({ block: "start" }));
       await page.waitForTimeout(600);
     });
