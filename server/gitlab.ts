@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import type { Pr, Snapshot } from "../shared/model";
 import { cadence, dueForRead, GITLAB_RESERVE, paceKey, paceLimited, paceNow, paceRoom, paceTake, type ServerRate, PACE_PAUSE_MAX_MS, PACE_PAUSE_MS, type Budget } from "../shared/poll";
 import { cacheAge } from "../shared/cache-age";
-import { gitlabMrApi, gitlabParts, gitlabProjectApi, parsePrKey, repoUrl, prKeyOf, prOfUrl, prUrl } from "../shared/forge";
+import { gitlabMrApi, gitlabParts, gitlabProjectApi, NOT_ARCHIVED, parsePrKey, repoUrl, prKeyOf, prOfUrl, prUrl } from "../shared/forge";
 import type { InboxPr } from "../shared/pr-inbox";
 import { GITLAB_USER } from "../shared/reviewers";
 import { GITLAB_LIMITED, GITLAB_NO_PIPELINE, gitlabPipelineOnHead, realPrError } from "../shared/pr-actions";
@@ -696,7 +696,7 @@ export class Gitlab {
  * Loaded only when the page lists a GitLab host (index.server.ts imports this module on demand, invariant 335).
  */
 export function mineQueries(me: string, since: number) {
-  const u = encodeURIComponent(me); const open = "merge_requests?scope=all&state=opened";
+  const u = encodeURIComponent(me); const open = `merge_requests?scope=all&state=opened&${NOT_ARCHIVED.gitlab}`;
   return {
     author: `${open}&author_username=${u}&per_page=100`,
     reviewer: `${open}&reviewer_username=${u}&per_page=100`,
@@ -751,9 +751,12 @@ export function parseMrRow(mr: Node, host: string, me: string, approved: Readonl
     ...(Array.isArray(mr.assignees) && mr.assignees.length ? { assignees: mr.assignees.map((a: Node) => String(a?.username ?? "")).filter(Boolean) } : {}),
   };
 }
-/** Whether the developer can merge in a project (Developer access or more), kept an hour per repository. */
+/**
+ * What the list needs from a project, kept an hour per repository: whether the developer can merge there (Developer
+ * access or more) and whether it is archived (invariant 1058: read-only, so its open merge requests aren't listed).
+ */
 const ACCESS_MS = 3_600_000;
-const access = new Map<string, { can: boolean; at: number }>();
+const access = new Map<string, { can: boolean; archived: boolean; at: number }>();
 export type GitlabList = { login: string | null; prs: InboxPr[]; bodies: Record<string, string> };
 /**
  * One merge request's description (invariant 377): the workspace PR sheet's detail for a tracked merge request the
@@ -776,17 +779,23 @@ export async function listMine(api: GlabApi, host: string, since: number, now = 
   const repoOf = (mr: Node) => prOfUrl(String(mr?.web_url ?? ""))?.repo ?? null;
   const approved = new Set(approvedList.map(mr => { const r = repoOf(mr); return r ? prKeyOf(r, Number(mr.iid)) : ""; }).filter(Boolean));
   const repos = [...new Set(lists.flat().map(repoOf).filter((r): r is string => !!r))];
-  const can = new Map<string, boolean>();
+  const can = new Map<string, boolean>(); const archived = new Set<string>();
   await Promise.all(repos.map(async repo => {
-    const kept = access.get(repo);
-    if (kept && cacheAge(now, kept.at) < ACCESS_MS) { can.set(repo, kept.can); return; }
-    const project = await api(host, gitlabProjectApi(repo)).catch(() => null) as Node | null;
-    const level = Math.max(Number(project?.permissions?.project_access?.access_level) || 0, Number(project?.permissions?.group_access?.access_level) || 0);
-    if (project) { access.set(repo, { can: level >= 30, at: now }); can.set(repo, level >= 30); }
+    let kept = access.get(repo);
+    if (!kept || cacheAge(now, kept.at) >= ACCESS_MS) {
+      const project = await api(host, gitlabProjectApi(repo)).catch(() => null) as Node | null;
+      // A project that can't be read is unknown: no Merge button, and never taken for archived.
+      if (!project) return;
+      const level = Math.max(Number(project.permissions?.project_access?.access_level) || 0, Number(project.permissions?.group_access?.access_level) || 0);
+      kept = { can: level >= 30, archived: project.archived === true, at: now }; access.set(repo, kept);
+    }
+    can.set(repo, kept.can); if (kept.archived) archived.add(repo);
   }));
   const byKey = new Map<string, InboxPr>(); const bodies: Record<string, string> = {};
   for (const mr of lists.flat()) {
     const p = parseMrRow(mr, host, me, approved, can); if (!p) continue;
+    // GitLab may ignore `non_archived` (NOT_ARCHIVED): the project read decides. A merged one stays, as on GitHub.
+    if (p.state === "OPEN" && archived.has(p.repo)) continue;
     const key = prKeyOf(p.repo, p.number); if (byKey.has(key)) continue;
     byKey.set(key, p); if (typeof mr.description === "string") bodies[key] = mr.description;
   }

@@ -567,7 +567,8 @@ where every repository is GitLab's (`changeNoun`, `shared/forge.ts`).
 - **GitLab merge requests** (invariant 347). The GitLab merge requests the developer is on are listed beside them:
   authored, asked to review, assigned, merged in the last day, and the open ones they approved, read from each GitLab
   host of a repository Follow-up follows with a few `glab api` list reads (`listMine`, `server/gitlab.ts`, loaded on the
-  first list). With GitLab and no GitHub sign-in the page is still offered, as "Merge requests". A GitLab row has
+  first list). An archived project's open merge requests aren't listed, nor an archived GitHub repository's
+  open PRs: both are read-only (invariant 1058, `NOT_ARCHIVED`). With GitLab and no GitHub sign-in the page is still offered, as "Merge requests". A GitLab row has
   Merge, Auto-merge, Add reviewers and Approve with Undo (through glab, invariant 409); draft or ready aren't built for
   GitLab yet, so those buttons are absent (`FORGE_ACTIONS`). Its pane shows the description from the list with the
   review box (invariant 410) and its uploaded images (invariant 411), without Conversation or Files,

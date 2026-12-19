@@ -7520,7 +7520,7 @@ const GL_BODY_61 = `Retries a delivery up to three times on a 5xx.\n\n- backs of
 function prsGlFixture() {
   const host = "gitlab.acme.dev"; const at = new Date(BASE - 50 * 60_000).toISOString();
   const day = new Date(BASE - 24 * 3600_000).toISOString().slice(0, 10);
-  const u = "kai.d"; const open = "merge_requests?scope=all&state=opened";
+  const u = "kai.d"; const open = "merge_requests?scope=all&state=opened&non_archived=true";
   const mr = (iid, o) => ({ iid, title: o.title, web_url: `${GL_URL}/-/merge_requests/${iid}`, state: o.state ?? "opened", draft: !!o.draft, sha: `c0ffee${iid}`,
     source_branch: o.branch, target_branch: "main", author: o.mine ? { username: u, name: "Kai Doe" } : { username: "dana.dev", name: "Dana Dev" },
     updated_at: o.at ?? at, merged_at: o.state === "merged" ? at : null, reviewers: (o.reviewers ?? []).map(username => ({ username, name: username === u ? "Kai Doe" : username === "jane.doe" ? "Jane Doe" : "Rin Q" })),

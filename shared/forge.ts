@@ -127,6 +127,12 @@ export function gitlabParts(repo: string): { host: string; path: string } {
 export const gitlabProjectId = (repo: string) => encodeURIComponent(gitlabParts(repo).path);
 /** A GitLab REST path under a project, for `glab api` (`projects/<id>` then `rest`, e.g. `/approvals`). */
 export const gitlabProjectApi = (repo: string, rest = "") => `projects/${gitlabProjectId(repo)}${rest}`;
+/**
+ * How each forge's open-PR lists leave archived repositories out (invariant 1058, `archived-repos-not-listed`): an
+ * archived repository or project is read-only, so nothing could ever take its PR off a list. GitHub's search
+ * qualifier; GitLab's list parameter (an instance that ignores it is caught by the project read, `listMine`).
+ */
+export const NOT_ARCHIVED = { github: "archived:false", gitlab: "non_archived=true" } as const;
 /** A merge request's GitLab REST path, for `glab api` (`projects/<id>/merge_requests/<iid>` then `rest`). */
 export const gitlabMrApi = (repo: string, iid: number, rest = "") => gitlabProjectApi(repo, `/merge_requests/${iid}${rest}`);
 

@@ -2,7 +2,7 @@
    merge requests the developer is on beside GitHub's PRs (`LISTED_FORGES`, `shared/pr-inbox.ts`): authored, asked to
    review, assigned, merged in the last day and the open ones they approved, from each GitLab host of a repository
    Follow-up follows, in a few `glab api` list reads a host (`listMine`, `mineQueries`, `server/gitlab.ts`), never one
-   read per merge request. The reader loads on the first list, so a GitHub-only host never loads it (invariant 335); a
+   read per merge request. An archived project's open ones aren't listed (invariant 1058). The reader loads on the first list, so a GitHub-only host never loads it (invariant 335); a
    host with GitLab and no GitHub sign-in still gets the page, titled "Merge requests" (`pageNoun`). What GitLab can't
    do here is absent, never broken (`FORGE_ACTIONS`, `forgeActs`): a GitLab row has Merge, Auto-merge and Add reviewers
    through glab (invariant 336), Approve with Undo (invariant 409), no Ready for review or Back to draft (a batch's

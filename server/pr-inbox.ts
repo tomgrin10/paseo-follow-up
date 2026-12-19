@@ -9,7 +9,7 @@ import { cacheAge } from "../shared/cache-age";
 import { isGithubOff } from "../shared/github-setup";
 import { MAX_IMAGE_BYTES } from "../shared/images";
 import { GITHUB_IMAGE_HOSTS, PrImages, SIGNED_FRESH_MS, SIGNED_HOSTS, fetchPublicImage, imageDataUrl, pairImages } from "./pr-images";
-import { changeNoun, forgeOf, gitlabUpload, gitlabUploadOfUrl, isGithubRepo, parsePrKey, prKeyOf, refOf, prRef } from "../shared/forge";
+import { changeNoun, forgeOf, gitlabUpload, gitlabUploadOfUrl, isGithubRepo, NOT_ARCHIVED, parsePrKey, prKeyOf, refOf, prRef } from "../shared/forge";
 import type { Pr } from "../shared/model";
 import { checkSections, filtersChanged } from "../shared/pr-sections";
 import {
@@ -185,10 +185,10 @@ export function searchQuery(customs: readonly { id: string; filter: string }[]):
 export function searchVariables(customs: readonly { filter: string }[], since: number): Record<string, string> {
   const day = new Date(since).toISOString().slice(0, 10);
   return {
-    open: "is:pr is:open archived:false (author:@me OR review-requested:@me OR reviewed-by:@me OR assignee:@me)",
+    open: `is:pr is:open ${NOT_ARCHIVED.github} (author:@me OR review-requested:@me OR reviewed-by:@me OR assignee:@me)`,
     merged: `is:pr is:merged author:@me merged:>=${day}`,
-    requested: "is:pr is:open archived:false review-requested:@me",
-    ...Object.fromEntries(customs.map((c, i) => [`c${i}`, `is:pr is:open archived:false ${c.filter}`])),
+    requested: `is:pr is:open ${NOT_ARCHIVED.github} review-requested:@me`,
+    ...Object.fromEntries(customs.map((c, i) => [`c${i}`, `is:pr is:open ${NOT_ARCHIVED.github} ${c.filter}`])),
   };
 }
 
