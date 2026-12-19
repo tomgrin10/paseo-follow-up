@@ -547,6 +547,16 @@ Catch up deals Needs you one card at a time: act, next, act, next. Design and To
   place, with the answer on the card. The answer reaches the client on `follow.home-feed` (`context`), so nothing
   polls. A finished deck still counts the cards waiting for context, and Back reaches a waiting card at any time,
   which the card and the More context panel say.
+- **What was sent** (invariant 954, `catch-up-says-what-it-sent`): a card that isn't a question has a note box ("Tell the
+  agent something"). The note goes straight to the card's own agent, the one that owns the item, never through the
+  Assistant (`follow.catch-up-note`, `noteRecipient`): recorded in `context.json` (`notes`), then sent
+  through the message queue (invariant 36), whose settle marks it sent. The card's footer (beside the moves on desktop,
+  above the bar on phones) and the More context panel's top say the newest thing sent about the card, a note or a More
+  context ask, in the queue's words: "Queued", "Sent · 09:41", "Failed" (`sentOnCard`, `sentWords`, `SentMarkLine`);
+  the panel adds a note's first words. Notes ride the home feed beside the asks (`notes`), so nothing polls, and
+  `catch_up_deck` gives each card's `sent`, so an agent reads the same mark. 2026-11-17, the developer: show a "sent
+  to the agent" mark in the card's footer and its context panel, and send added context straight to the agent that
+  owns the item. Guarded by `tests/catch-up-sent.test.ts`.
 - **An ask always ends.** The ask records when it was delivered (`deliveredAt`: the queue's settle for the main
   agent), and the first turn end after that without a `context_reply` settles it as `chat`,
   so a prompt steered into a turn already running counts. After a worker restart, an ask still open is re-derived

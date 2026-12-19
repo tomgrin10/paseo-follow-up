@@ -28,7 +28,7 @@ import { prStatsInputSchema, prStatsOutputSchema, setPrStatsInputSchema, statsRe
 import { defineRpc, type PluginSubscriptionContract } from "@getpaseo/plugin";
 import { reviewActSchema, reviewPlanSchema, reviewResultSchema, reviewViewSchema } from "./pr-review";
 import { BATCH_ACTIONS, BATCH_KEYS_MAX, REPLY_MAX, THREAD_ACTIONS, prDetailSchema, prPatchSchema, prInboxViewSchema, prSectionsSchema, reviewThreadSchema, threadPlanSchema } from "./pr-inbox";
-import { CONTEXT_ANSWER_MAX, CONTEXT_TARGETS, contextRequestSchema } from "./catch-up";
+import { CONTEXT_ANSWER_MAX, CONTEXT_TARGETS, NOTE_STATES, contextRequestSchema, sentNoteSchema } from "./catch-up";
 import { HISTORY_FILTERS, QUESTION_ACTIONS } from "./your-questions";
 import { ONBOARDING_ACTIONS, stepSchema, checksSchema, onboardingViewSchema } from "./onboarding";
 import { sendToPaseoViewSchema } from "./send-to-paseo";
@@ -498,7 +498,15 @@ export const catchUpDeckRpc = defineRpc({ name: "follow.catch-up-deck", input: l
   filter: z.object({ hosts: z.array(z.string()), projects: z.array(z.string()), labels: z.array(z.string()), name: z.string() }).nullable().optional(),
   outsideFilter: z.number().int().nonnegative().optional(),
   cards: z.array(z.object({ key: z.string(), kind: z.string(), workspaceId: z.string().nullable(), agentId: z.string().nullable(), title: z.string(), line: z.string(),
-    questionId: z.string().nullable(), item: z.string().nullable(), context: contextRequestSchema.pick({ id: true, state: true, target: true }).nullable() })) })) });
+    questionId: z.string().nullable(), item: z.string().nullable(), context: contextRequestSchema.pick({ id: true, state: true, target: true }).nullable(),
+    /** catch-up-says-what-it-sent: the newest note or More context ask sent about this card, and where it stands (`sentOnCard`). */
+    sent: z.object({ what: z.enum(["note", "ask"]), state: z.enum(NOTE_STATES), at: z.string() }).nullable().optional() })) })) });
+/**
+ * catch-up-says-what-it-sent: the developer's note to a card's own agent from Catch up. Recorded, then sent through the
+ * message queue straight to `agentId` (never rerouted); the queue's settle marks it sent, and every surface reads it.
+ */
+export const catchUpNoteRpc = defineRpc({ name: "follow.catch-up-note", input: lazySchema(() => z.strictObject({ workspaceId: z.string().min(1).max(200).nullable().optional(), agentId: z.string().min(1).max(200),
+  cardKey: z.string().min(1).max(400), text: z.string().trim().min(1).max(20_000), images: imageUploadsSchema.optional() })), output: lazySchema(() => z.object({ note: sentNoteSchema })) });
 /**
  * Wait for checks (docs/wait-for-checks.md): the caller's PRs whose checks it waits on. `prs`: URLs, owner/repo#N or
  * numbers; none means every open PR of the caller's workspace. `cancel` stops waiting. One message comes after the turn.
@@ -802,6 +810,8 @@ export const homeFeed = subscription("follow.home-feed", lazySchema(() => z.obje
   usageLive: z.boolean(),
   /** Catch up's More context asks (pushed when one is asked or answered); absent from an older worker. */
   context: z.array(contextRequestSchema).optional(),
+  /** Catch up's sent notes (catch-up-says-what-it-sent): the footer and the More context panel read them. */
+  notes: z.array(sentNoteSchema).optional(),
   /** New's recent dispatches (Home's row: in progress, failed, Undo); absent from an older worker. */
   dispatches: z.array(dispatchRecordSchema).optional(),
   /** Whether any repository has PR statistics (on or paused): Home's PR stats icon shows only then. Absent from an older worker. */

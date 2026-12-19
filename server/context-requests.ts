@@ -3,7 +3,7 @@ import { join } from "node:path";
 import { randomBytes } from "node:crypto";
 import { WriteBehind } from "./write-behind";
 import { compactionOnly } from "./inbox-classifier";
-import { CONTEXT_ANSWER_MAX, CONTEXT_VERSION, contextFileSchema, plainAnswer, pruneContext, sameCard, type ContextFile, type ContextRequest, type ContextTarget, type ContextVia } from "../shared/catch-up";
+import { CONTEXT_ANSWER_MAX, CONTEXT_KEEP_MS, CONTEXT_MAX, CONTEXT_VERSION, contextFileSchema, plainAnswer, pruneContext, sameCard, type ContextFile, type ContextRequest, type ContextTarget, type ContextVia, type SentNote } from "../shared/catch-up";
 import { capturedAnswer, capturedChatAnswer, plainQuestion, developerWrote, migrateContext, newQuestionId } from "../shared/your-questions";
 
 export const CONTEXT_FILE = "context.json";
@@ -21,6 +21,26 @@ export function contextRecipient(workspace: { enable_tracking: boolean; mainAgen
   if (!workspace?.enable_tracking || !workspace.mainAgentId) return { error: "Follow-up doesn't track this card's workspace, so no agent can answer on the card. Open its chat to ask there." };
   if (caller && workspace.mainAgentId === caller) return { error: "ask_context asks another agent about its card for the developer; explain your own ask in your reply." };
   return { agentId: workspace.mainAgentId };
+}
+
+/**
+ * catch-up-says-what-it-sent: who a note from Catch up goes to. Always the card's own agent, the one that owns the item,
+ * as named: never rerouted to the Assistant, the Overseer or a main agent. An agent this host doesn't know is refused
+ * (`workspaceOf` returns undefined), and an agent never notes itself.
+ */
+export function noteRecipient(agentId: string, workspaceOf: (agentId: string) => string | null | undefined, caller: string | null): { agentId: string; workspaceId: string | null } | { error: string } {
+  const workspaceId = workspaceOf(agentId);
+  if (workspaceId === undefined) return { error: "This card's agent isn't on this host any more, so the note can't reach it. Open its chat instead." };
+  if (caller && caller === agentId) return { error: "You can't send a note to yourself." };
+  return { agentId, workspaceId };
+}
+
+/** Notes older than CONTEXT_KEEP_MS go, then each workspace's oldest past CONTEXT_MAX, as the asks do. */
+function pruneNotes(notes: readonly SentNote[], now: number): SentNote[] {
+  const young = notes.filter(n => now - Date.parse(n.at) < CONTEXT_KEEP_MS);
+  const left = new Map<string | null, number>();
+  for (const n of young) left.set(n.workspaceId, (left.get(n.workspaceId) ?? 0) + 1);
+  return young.filter(n => { const k = left.get(n.workspaceId)!; left.set(n.workspaceId, k - 1); return k <= CONTEXT_MAX; });
 }
 
 type TrackedLite = { id: string; enable_tracking: boolean; archived?: boolean; mainAgentId: string; contributorAgentIds?: string[] };
@@ -67,18 +87,18 @@ export class ContextRequests {
     let migrated = false;
     // v1 → v2 on load (shared/your-questions.ts migrateContext): old asks become history rows already read.
     try { ({ file: value, migrated } = migrateContext(JSON.parse(await readFile(join(this.directory, CONTEXT_FILE), "utf8")))); }
-    catch { value = { version: CONTEXT_VERSION, requests: [] }; } // Lost questions cost a re-ask, never a broken Home.
+    catch { value = { version: CONTEXT_VERSION, requests: [], notes: [] }; } // Lost questions cost a re-ask, never a broken Home.
     if (this.value) return this.value;
     // 2.2.0-beta.3 could ask the Overseer, which has no context_reply: an ask of it still open never ends on its own.
     // Its answer, if any, is in the Overseer's chat (an-ask-goes-only-to-an-agent-that-can-answer-it).
     const at = new Date(this.now()).toISOString();
     const stuck = value.requests.some(r => r.target === "overseer" && r.state === "asking");
-    this.value = stuck ? { version: CONTEXT_VERSION, requests: value.requests.map(r => r.target === "overseer" && r.state === "asking" ? { ...r, state: "chat" as const, settledAt: at } : r) } : value;
+    this.value = stuck ? { version: CONTEXT_VERSION, notes: value.notes, requests: value.requests.map(r => r.target === "overseer" && r.state === "asking" ? { ...r, state: "chat" as const, settledAt: at } : r) } : value;
     if (stuck || migrated) this.persist.set(this.value);
     return this.value;
   }
-  private save(requests: ContextRequest[]): void {
-    this.value = contextFileSchema.parse({ version: CONTEXT_VERSION, requests: pruneContext(requests, this.now()) });
+  private save(requests: ContextRequest[], notes: SentNote[] = this.value?.notes ?? []): void {
+    this.value = contextFileSchema.parse({ version: CONTEXT_VERSION, requests: pruneContext(requests, this.now()), notes: pruneNotes(notes, this.now()) });
     this.persist.set(this.value);
     this.onChange();
   }
@@ -87,6 +107,35 @@ export class ContextRequests {
     const { requests } = await this.load();
     const live = pruneContext(requests, this.now());
     return filter.workspaceId ? live.filter(r => r.workspaceId === filter.workspaceId) : live;
+  }
+
+  /** Catch up's sent notes (catch-up-says-what-it-sent), oldest first. */
+  async notes(): Promise<SentNote[]> { return pruneNotes((await this.load()).notes ?? [], this.now()); }
+
+  /** Records a note from Catch up as queued; the caller enqueues it under the note's id. */
+  async sendNote(input: { workspaceId: string | null; agentId: string; cardKey: string; words: string }, by: string): Promise<SentNote> {
+    const { requests, notes = [] } = await this.load();
+    let id: string;
+    do id = `note-${randomBytes(4).toString("hex")}`; while (notes.some(n => n.id === id));
+    const note: SentNote = { id, workspaceId: input.workspaceId, agentId: input.agentId, cardKey: input.cardKey, words: input.words.trim().slice(0, 200), by, state: "queued", at: new Date(this.now()).toISOString(), sentAt: null, error: null };
+    this.save(requests, [...notes, note]);
+    return note;
+  }
+  private async updateNote(id: string, change: (n: SentNote) => SentNote): Promise<SentNote | null> {
+    const { requests, notes = [] } = await this.load();
+    const i = notes.findIndex(n => n.id === id);
+    if (i < 0) return null;
+    const next = change(notes[i]);
+    if (next !== notes[i]) this.save(requests, notes.map((n, j) => j === i ? next : n));
+    return next;
+  }
+  /** The queue sent the note. The first delivery wins; a failed note stays failed. */
+  noteDelivered(id: string, at: string): Promise<SentNote | null> {
+    return this.updateNote(id, n => n.state !== "queued" ? n : { ...n, state: "sent", sentAt: at });
+  }
+  /** The send can't happen (the agent is gone, or the developer cancelled it in Needs you). */
+  noteFailed(id: string, error: string): Promise<SentNote | null> {
+    return this.updateNote(id, n => n.state !== "queued" ? n : { ...n, state: "failed", error: error.slice(0, 500) });
   }
 
   async get(id: string): Promise<ContextRequest | null> { return (await this.list()).find(r => r.id === id) ?? null; }

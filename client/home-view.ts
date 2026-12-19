@@ -3,7 +3,7 @@ import { reportInstalledVersion } from "./install-scope";
 import type { PluginClientContext } from "@getpaseo/plugin/client";
 import type { ImageUpload } from "../shared/images";
 import { withPendingReads } from "../shared/your-questions";
-import { dailyMessageRpc, dailyMessageSeenRpc, type daySignalSchema, agentTitlesRpc, contextAskRpc, contextListRpc, questionActionRpc, dispatchRecordsRpc, homeFeed, queueNeedsSchema, overseerAskRpc, overseerRestartRpc, overseerStartRpc, overseerStatusRpc, prioritiesRpc, prStatsSettingsRpc, rankNowRpc, rankStatusRpc, usageRpc } from "../shared/contracts";
+import { dailyMessageRpc, dailyMessageSeenRpc, type daySignalSchema, agentTitlesRpc, catchUpNoteRpc, contextAskRpc, contextListRpc, questionActionRpc, dispatchRecordsRpc, homeFeed, queueNeedsSchema, overseerAskRpc, overseerRestartRpc, overseerStartRpc, overseerStatusRpc, prioritiesRpc, prStatsSettingsRpc, rankNowRpc, rankStatusRpc, usageRpc } from "../shared/contracts";
 import { openFeed } from "./feeds";
 import { followDisplayDoc } from "./display-store";
 import { sharedRead, USAGE_SHARED_MS } from "./shared-read";
@@ -22,7 +22,7 @@ const NO_QUEUE: QueueNeeds = { needs: [], timeZone: "UTC", revision: "" };
 import { onVisible, whileVisible } from "./visibility";
 import { createWebSearchFocus } from "./search-focus";
 import { createFilterStep } from "../shared/search-focus";
-import type { ContextRequest } from "../shared/catch-up";
+import type { ContextRequest, SentNote } from "../shared/catch-up";
 import { pendingRemovals, settleRemovals, subscribePendingRemovals } from "./pending-removals";
 import { settledAlerts, settledIssues, withPendingAlerts, withPendingIssues } from "../shared/optimistic-removals";
 import type { Alert } from "../shared/alerts";
@@ -85,6 +85,8 @@ export function createHomeExtras(client: PluginClientContext) {
   let rank: RpcOutput<typeof rankStatusRpc> | null = null;
   /** Catch up's More context asks: pushed on the home feed; read when Catch up opens or moves, never on a timer of their own. */
   let context: ContextRequest[] = [];
+  /** Catch up's sent notes (catch-up-says-what-it-sent), pushed on the home feed beside the asks. */
+  let notes: SentNote[] = [];
   /** New's recent dispatches, pushed on the home feed (Home's row); nothing reads them on a timer. */
   let dispatches: DispatchRecord[] = [];
   /** Whether any repository has PR statistics: Home's PR stats icon. Pushed on the home feed; on 0.15, read once at start. */
@@ -152,7 +154,7 @@ export function createHomeExtras(client: PluginClientContext) {
   const keptHome = homeFeed.event.extend({ rank: homeFeed.event.shape.rank.nullable(), overseer: homeFeed.event.shape.overseer.nullable() });
   const seedKept = (kept: z.output<typeof keptHome>) => {
     priorities = kept.priorities; rank = kept.rank; overseer = kept.overseer;
-    context = kept.context ?? []; dispatches = kept.dispatches ?? []; prStatsOn = kept.prStats ?? false;
+    context = kept.context ?? []; notes = kept.notes ?? []; dispatches = kept.dispatches ?? []; prStatsOn = kept.prStats ?? false;
     queue = kept.queue ?? NO_QUEUE; alerts = kept.alerts ?? []; compass = kept.compass ?? {}; if (kept.usage) usage = kept.usage;
   };
   // On the phone the records arrive a moment later (invariant 873): drawn then, unless the feed answered first.
@@ -160,7 +162,7 @@ export function createHomeExtras(client: PluginClientContext) {
   let heard = !!recalled.value;
   if (recalled.value) seedKept(recalled.value);
   const offKeep = registerLastKnown("home", () => heard
-    ? { priorities, rank, overseer, usage, usageLive: true, context, dispatches, prStats: prStatsOn, queue, alerts: [...alerts], compass } : null);
+    ? { priorities, rank, overseer, usage, usageLive: true, context, notes, dispatches, prStats: prStatsOn, queue, alerts: [...alerts], compass } : null);
 
   // One pending timer per poll (it used to append one per run and never drop it: about 8 a minute for an open Home).
   const timers = new Set<ReturnType<typeof setTimeout>>();
@@ -235,6 +237,7 @@ export function createHomeExtras(client: PluginClientContext) {
       heard = true;
       priorities = event.priorities; rank = event.rank; overseer = event.overseer; day = event.day ?? null;
       if (event.context) setContext(event.context);
+      if (event.notes) notes = event.notes;
       if (event.dispatches) dispatches = event.dispatches;
       if (event.prStats !== undefined) prStatsOn = event.prStats;
       // A feed value is whole: no queue or Compass lines is none (Compass turned off, invariant 242), never "keep the last".
@@ -408,6 +411,14 @@ export function createHomeExtras(client: PluginClientContext) {
     async restartOverseer() { overseer = await client.rpc(overseerRestartRpc, {}); emit(); return overseer; },
     /** Catch up's More context asks and their answers. */
     context: contextView,
+    /** Catch up's sent notes: the card's footer and the More context panel say what was sent. */
+    notes: () => notes,
+    /** Sends a note from Catch up straight to the card's agent; the note shows as Queued at once, Sent on the feed. */
+    async sendNote(input: RpcInput<typeof catchUpNoteRpc>) {
+      const out = await client.rpc(catchUpNoteRpc, input);
+      notes = [...notes.filter(n => n.id !== out.note.id), out.note]; emit();
+      return out;
+    },
     /** New's recent dispatches (client/new.tsx's Home row). */
     dispatches: () => dispatches,
     /** New closed: without the feed, read the dispatches it may have started (the feed pushes them itself). */
