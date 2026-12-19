@@ -1,0 +1,1 @@
+- Catch up no longer shows an agent's ask again after you dismissed it, so the cards after it (like an answer to read) show up.

@@ -18,9 +18,9 @@ test("the deck deals Home's Needs-you order, one card per row (its lead ask), as
   ] } as never;
   const rows = [
     { agentId: "a", needs: { reasons: [{ reason: "permission" }] }, brief: null },
-    { agentId: "b", needs: { reasons: [{ reason: "finished" }] }, brief: { kind: "decision", questionIds: ["Q2"] } },
-    { agentId: "c", needs: { reasons: [{ reason: "finished" }] }, brief: { kind: "action" } },
-    { agentId: "d", needs: { reasons: [{ reason: "finished" }] }, brief: { kind: "done" } },
+    { agentId: "b", needs: { reasons: [{ reason: "finished" }] }, brief: { state: "open", source: "agent", kind: "decision", questionIds: ["Q2"] } },
+    { agentId: "c", needs: { reasons: [{ reason: "finished" }] }, brief: { state: "open", source: "agent", kind: "action" } },
+    { agentId: "d", needs: { reasons: [{ reason: "finished" }] }, brief: { state: "open", source: "agent", kind: "done" } },
   ] as never;
   const items = (id: string): NeedItem[] => id === "w-a" ? [q("Q1")] : id === "w-b" ? [q("Q2"), merge] : [];
   const deck = deckCards({ model, rows, items });

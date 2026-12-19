@@ -7,7 +7,7 @@ import type { HomeModel, Workstream } from "./home";
 import type { InboxRow } from "./inbox";
 import { workspaceNeeds, type NeedItem } from "./attention";
 import type { ListWorkspace as Workspace } from "./list";
-import { repairBriefPrs } from "./brief";
+import { briefAsks, repairBriefPrs } from "./brief";
 import { lazySchema } from "./lazy-schema";
 
 export type CardKind = "permission" | "question" | "item" | "brief" | "finished" | "answer";
@@ -21,7 +21,7 @@ export type DeckCard = { key: string; kind: CardKind; s: Workstream; questionId?
 
 type Source = {
   model: Pick<HomeModel, "groups">;
-  rows: readonly Pick<InboxRow, "agentId" | "needs" | "brief">[];
+  rows: readonly Pick<InboxRow, "agentId" | "needs" | "brief" | "snooze">[];
   /** The workspace's Needs-you items in block order (stopped questions first): `eligibleNeeds` (`needsSource`). */
   items: (workspaceId: string) => readonly NeedItem[];
   /**
@@ -75,7 +75,11 @@ export function rowCards(s: Workstream, { rows, items, answers, open, mainAgent,
     const owns = !!s.workspaceId && (s.key.startsWith("ws:") || !mainAgent || s.agentId === mainAgent(s.workspaceId));
     const asks = owns ? items(s.workspaceId!) : s.workspaceId && s.agentId && carried ? carried(s.workspaceId, s.agentId) : [];
     const linkable = s.workspaceId ? (open ?? items)(s.workspaceId) : [];
-    const brief = row?.brief as { kind?: string; source?: string; ask?: string; questionIds?: string[] } | null | undefined;
+    // The agent's ask is a card only while it asks (shared briefAsks, the check Home and the side panel draw it by):
+    // flagged and not in Later. A workspace's row names its main agent, so without it a dismissed ask (needs cleared,
+    // the brief still stored) was dealt again there, its x refused, and the row's other cards never came.
+    const asking = row && !row.snooze && briefAsks(row.brief, row) ? row.brief : null;
+    const brief = asking as { kind?: string; source?: string; ask?: string; questionIds?: string[] } | null;
     const pointsAtQuestion = !!brief?.questionIds?.some(id => linkable.some(i => i.kind === "question" && i.questionId === id));
     // Follow-up's own PR-event brief folds into the Send row that holds its repair (shared/needs-block.ts): no card of its own.
     const repair = brief ? repairBriefPrs(brief as never) : null;
