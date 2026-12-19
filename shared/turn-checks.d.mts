@@ -64,6 +64,7 @@ export function ownerBlock(owner: OwnerDecision, native: boolean): string;
 export const REPORT_CALL: RegExp;
 export function reportCall(text: unknown): boolean;
 export function answerPrompt(text: unknown): boolean;
+export function developerPrompt(text: unknown): boolean;
 export function turnEndDecision(f: TurnEndFacts): TurnEndDecision;
 export type TurnPart = "sync" | "nudge" | "due" | "stillOpen";
 export const PART_TOOLS: Readonly<Record<TurnPart, string>>;

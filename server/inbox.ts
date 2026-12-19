@@ -296,6 +296,12 @@ export type BriefHost = {
    */
   replied?(agentId: string, questionIds: string[]): Promise<void>;
   /**
+   * Issue #928 (invariant 995): the card's open asks (its linked questions, or "card" while a card without stored
+   * questions asks), written when a card opens and emptied when it settles. The worker keeps them in
+   * `hook-state/asks-<agent>.json`, which the UserPromptSubmit hook reads to name the open ask at the turn's start.
+   */
+  asks?(agentId: string, ids: string[]): Promise<void>;
+  /**
    * The developer's message that started this agent's turn (invariant 292): a question's pick it carries (Put in chat
    * or Copy, then sent) answers that question now, not at the turn's end.
    */
@@ -449,6 +455,7 @@ export class Inbox {
       await this.o.briefs?.sink(agentId, brief).catch(() => undefined);
       // Invariant 280: a settled card leaves the turn-end note (a no-op unless one is kept for this agent).
       if (brief.state !== "open") await this.o.briefs?.replied?.(agentId, []).catch(() => undefined);
+      await this.o.briefs?.asks?.(agentId, brief.state === "open" && cardHoldsRow(brief) ? brief.questionIds.length ? brief.questionIds : ["card"] : []).catch(() => undefined);
       if (brief.state !== "open" && brief.questionIds.length) await this.o.briefs?.settled?.(agentId, brief).catch(() => undefined);
     }
   }

@@ -7,6 +7,7 @@ export const quietInstruction: string;
 export const REPORT_LINE: string;
 export const stopReason: string;
 export function stillOpenLine(ids: readonly string[]): string;
+export function openAskLine(ids: readonly string[]): string;
 export function restartToolsLine(names: readonly string[]): string;
 export const nudgeReason: string;
 export const nudgeTaskClause: string;

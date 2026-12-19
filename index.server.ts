@@ -358,7 +358,9 @@ export default function contribute(server: PluginServerContext) {
   // (settled), which would wait on this very queue forever (harness 2026-11-11: follow.answer-question timed out).
   // Invariant 280: the developer's free text left a card's questions open; the note for the turn-end check (server/replied-open.ts).
   const repliedOpen = new RepliedOpen(directory);
-  store.onChanged = async state => { mergeAsked(lastAskedFromHistory(state)); await writeScopes(state); void inbox.questionsChanged(state.workspaces).catch(() => undefined); void repliedOpen.prune(state.workspaces).catch(() => undefined); feeds.workspaces(); };
+  // Issue #928: the card's open asks, for the UserPromptSubmit hook to name at the turn's start (server/replied-open.ts).
+  const openAsks = new RepliedOpen(directory, Date.now, "asks");
+  store.onChanged = async state => { mergeAsked(lastAskedFromHistory(state)); await writeScopes(state); void inbox.questionsChanged(state.workspaces).catch(() => undefined); void repliedOpen.prune(state.workspaces).catch(() => undefined); void openAsks.prune(state.workspaces).catch(() => undefined); feeds.workspaces(); };
   const agentHooks = new AgentHooks(directory, clientEntry());
   // Whether Codex runs Follow-up's hooks (it skips one the developer hasn't reviewed in its /hooks): asked when a Codex
   // agent's turn starts, never at start-up (a-hook-codex-doesnt-run-falls-back).
@@ -621,6 +623,9 @@ export default function contribute(server: PluginServerContext) {
       },
       async replied(agentId, ids) {
         await repliedOpen.note(agentId, ids, (await trackedMain(agentId))?.questions ?? []);
+      },
+      async asks(agentId, ids) {
+        await openAsks.note(agentId, ids, (await trackedMain(agentId))?.questions ?? []);
       },
       async settled(agentId, brief) {
         if (brief.state !== "answered" && brief.state !== "superseded") return;

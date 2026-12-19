@@ -156,7 +156,8 @@ test("class guard: every turn-end part that names a Follow-up tool is gated on t
     due: [{ id: "T1", key: "w1:T1", revision: 1, dueAt: "1970-01-01T00:00:00Z", line: "T1 the export" }], receipt: {}, stillOpen: ["Q1", "card"] };
   const names = [...coreTools, ...actionTools, ...lookupTools].map(t => t[0] as string);
   const named = (text: string) => names.filter(n => new RegExp(`\\b${n}\\b`).test(text));
-  const full = turnEndMessage(turnEndDecision(facts), false);
+  // The event path: with the hook an open ask is said at the turn's start, never at its end (invariant 995).
+  const full = turnEndMessage(turnEndDecision({ ...facts, trigger: "event", developerTurn: true }), false);
   const asked = named(full);
   assert.ok(asked.length >= 4, `every part is due in this fixture: ${asked.join(", ")}`);
   // A part that names a tool has its tool in PART_TOOLS: a new part can't name one without being gated.

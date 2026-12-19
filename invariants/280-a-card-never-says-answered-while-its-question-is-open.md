@@ -7,9 +7,9 @@
    surface; a card about a stored question takes words as that question's answer, so the two never disagree. The chat,
    Home, the panel and the phone read cards through `shownBrief`, which shows a card stored as "You replied" open while
    a question it links is open; `shouldReopen` treats that as wrong (`brief-follows-questions` and the one-time repair
-   `reopen-collapsed-briefs-2`). After free text leaves a card open, that turn's end check names it (`stillOpenLine`,
-   from `hook-state/replied-<agent>.json`, `server/replied-open.ts`), and only then (about 18 tokens on such a turn
-   end). Recording the developer's chat reply on its own card is the one thing an agent does to its own brief
+   `reopen-collapsed-briefs-2`). When the developer writes while a card asks, the turn's start names the open ask (`openAskLine`,
+   from `hook-state/asks-<agent>.json`, `server/replied-open.ts`; invariant 995), never the Stop hook; a provider
+   without hooks hears it at the turn's end (`stillOpenLine`, from `hook-state/replied-<agent>.json`). Recording the developer's chat reply on its own card is the one thing an agent does to its own brief
    (invariant 4); Done and Read stay the developer's. The row goes with the card: a developer message keeps an open
    asking card's Needs-you row on Home, the side panel, the sidebar and the badge (`cardHoldsRow`, read by the
    reducer's rule #11; only run-state flags go), shown with its running mark while the agent works, until Done, the

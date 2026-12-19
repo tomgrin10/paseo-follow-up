@@ -375,6 +375,18 @@ test("a developer message on a card with an open stored question leaves it open 
   assert.deepEqual(replied, [["main", ["Q20"]]]);
   await s.done();
 });
+// Issue #928 (invariant 995): the card's open asks are kept for the UserPromptSubmit hook from the moment the card opens,
+// so the turn's start names them and the Stop hook never has to continue the turn for them.
+test("issue #928: a card that opens notes its open asks; one that asks nothing notes none", async () => {
+  for (const [call, questionIds, want] of [[decision, ["Q20"], ["Q20"]], [{ ask: "Rotate the staging API key", kind: "action" as const }, [], ["card"]], [{ ask: "Nothing needed: the export runs nightly now", kind: "done" as const }, [], []]] as const) {
+    const asks: [string, string[]][] = [];
+    const s = await service([agent({ id: "main" })], { calls: { main: { at: Date.parse(at(1)), turnId: "t1", call, questionIds: [...questionIds] } } });
+    (s.inbox as unknown as { o: { briefs: { asks(a: string, ids: string[]): Promise<void> } } }).o.briefs.asks = async (a, ids) => { asks.push([a, ids]); };
+    await s.inbox.turnEnded(main, { kind: "completed" }, "t1");
+    assert.deepEqual(asks.at(-1), ["main", want], call.ask);
+    await s.done();
+  }
+});
 test("repair: a card wrongly collapsed while its questions are open comes back open, in the inbox and the chat", async () => {
   const s = await service([agent({ id: "main" })], { calls: { main: { at: Date.parse(at(1)), turnId: "t1", call: decision, questionIds: ["Q20"] } } });
   await s.inbox.turnEnded(main, { kind: "completed" }, "t1");

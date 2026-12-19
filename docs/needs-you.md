@@ -322,11 +322,13 @@ Queued with when it retries, Retrying, Failed with **Retry**, Not sent) and clea
   something and has no stored question behind it shows a quiet Reply beside its main button on every surface; a card
   about a question answers it with Something else (an action card's Reply instead), so the card and the question never
   disagree, and a Reply sent to such a card is refused with that way. A developer message on a failed or paused
-  turn's card retires it as any new turn does; Retry has its own event. After free text in chat that leaves a card
-  open, that turn's end check names it ("Q7 is still open: if their message answered it, call record_answer.", or
-  "Your card is still open: … record_answer with id "card"", `stillOpenLine`), only then, from the worker's note
-  `hook-state/replied-<agent>.json` (`server/replied-open.ts`), which drops an id the moment its question or card
-  settles. `card` means the card the developer wrote to, so it is noted and named only while that card asks
+  turn's card retires it as any new turn does; Retry has its own event. When the developer writes in chat while a card
+  asks, the turn's start names the open ask ("Q7 on your card is still open. If the developer's message answers it,
+  call record_answer; if not, just answer the message.", `openAskLine`, from the worker's
+  `hook-state/asks-<agent>.json`, invariant 995), so the agent decides in its reply and no turn-end check hides that
+  reply; a provider without hooks hears it at the turn's end instead (`stillOpenLine`, from
+  `hook-state/replied-<agent>.json`). Both notes drop an id the moment its question or card settles
+  (`server/replied-open.ts`). `card` means the card the developer wrote to, so it is noted and named only while that card asks
   (`cardHoldsRow`, never the fallback "It didn't say what it needs from you") and never after a turn that called
   `needs_you` (invariant 432), the one rule `record_answer` "card" also takes it by. The row goes with the card: a developer message keeps an open asking card's Needs-you row on Home, the
   side panel, the sidebar and the badge (`cardHoldsRow`), shown with its running mark while the agent works on that

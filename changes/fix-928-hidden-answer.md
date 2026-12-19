@@ -1,0 +1,1 @@
+- When a question is open and you ask the agent something else, its answer now shows in the chat instead of folding under the turn's details, and it no longer replies a second time about the open question.

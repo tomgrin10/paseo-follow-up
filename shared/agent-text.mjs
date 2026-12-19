@@ -74,6 +74,18 @@ export const stillOpenLine = ids => {
     ids.includes("card") ? "Your card is still open: if their message answered it, call record_answer with id \"card\"." : null,
   ].filter(Boolean).join(" ");
 };
+/**
+ * Issue #928 (invariant 995): the open ask on the agent's card, said at the turn's start when the developer writes
+ * (UserPromptSubmit, from the worker's `hook-state/asks-<agent>.json`). The agent decides in the same reply, so no
+ * turn-end check continues the turn and hides its answer under the continuation's reply.
+ */
+export const openAskLine = ids => {
+  const qs = ids.filter(id => id !== "card");
+  const list = qs.length > 1 ? `${qs.slice(0, -1).join(", ")} and ${qs.at(-1)}` : qs[0];
+  const tail = "; if not, just answer the message.";
+  if (qs.length) return `${list} on your card ${qs.length > 1 ? "are" : "is"} still open. If the developer's message answers ${qs.length > 1 ? "them" : "it"}, call record_answer${tail}`;
+  return `Your card is still open. If the developer's message answers it, call record_answer with id "card"${tail}`;
+};
 export const syncCall = "Call sync_workspace with a short summary; pass milestone when the milestone you're on changed.";
 /**
  * One Follow-up message can carry several parts (shared/queue.ts ENVELOPE_SEPARATOR, PART_HEADERS): an answer and the

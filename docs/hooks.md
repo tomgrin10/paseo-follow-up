@@ -84,17 +84,20 @@ this path the SessionStart hook adds nothing.
 - **The Stop hook's sync reminder** is one line naming `syncCall` on every path; it never re-sends the workspace text
   (the hook already gave it this session; the old path re-sent ~5.8k chars per continuation). A turn that settled its
   batch (`acknowledge_batch` completed or blocked, `AgentHooks.acknowledged`) counts as synced and as its `needs_you`, so it draws no reminder and no nudge (`settled-<agent>.json`).
-- **A question still open after the developer's free text** (invariant 280): when the developer wrote this turn while
-  the agent's card was open (its linked questions, or the card itself as `card`), the worker notes them
-  (`hook-state/replied-<agent>.json`, `server/replied-open.ts`, kept current as questions settle) and the turn end says
-  one line, `stillOpenLine` ("Q7 is still open: if their message answered it, call record_answer.", or for a card
-  without stored questions "Your card is still open: if their message answered it, call record_answer with id
-  "card"."): the Stop hook from
-  the note (skipped once the turn called `record_answer`, `answeredAt`), the turn-end event from the note and the
-  workspace's questions (`stillOpen` in `turnEndDecision`). `card` is named only while the card still takes
-  `record_answer` (`cardHoldsRow`, the rule the note and `Inbox.recordReply` share) and never after a turn that called
-  `needs_you`, which replaced it (`no-record-answer-loop`, invariant 432). Ordinary turns read one missing file and say nothing; an
-  affected turn end costs the line (about 18 tokens) plus the continuation it opens.
+- **A question still open when the developer writes** (invariants 280 and 995): with the hook, the open ask is said
+  at the turn's start, never at its end. The worker keeps the card's open asks (its linked questions, or the card
+  itself as `card` while it asks, `cardHoldsRow`) in `hook-state/asks-<agent>.json` (`server/replied-open.ts`, written
+  when the card opens, pruned as questions settle, removed when the card settles). On UserPromptSubmit, when the
+  prompt is the developer's own words (`developerPrompt`: not another agent's message, Paseo's prompt or Follow-up's
+  own message), the hook adds one line, `openAskLine` ("Q7 on your card is still open. If the developer's message
+  answers it, call record_answer; if not, just answer the message."), about 30 tokens. The agent decides in the same
+  reply. The Stop hook never names an open ask (`turnEndDecision` drops `stillOpen` for `trigger: "hook"`): it can't
+  tell "didn't answer" from "forgot", so it re-asked after every message, and its continuation's reply became the
+  turn's last message, which Paseo shows while folding the real answer under "View turn details" (issue #928). The
+  developer's reply to an asking card still counts as a changed report for the `needs_you` nudge (Q235), from the
+  worker's `hook-state/replied-<agent>.json`. A provider without hooks has no turn start to say it at, so its
+  turn-end message still names it (`stillOpenLine`, from the note and the workspace's questions, skipped after a
+  `record_answer` call and for `card` after `needs_you`, invariant 432).
 - **Who gets what doesn't change**: `tests/session-prompt.test.ts` runs every role (main native and stdio, contributor,
   untracked root, the Assistant, a subagent, recovery, a background helper) on both paths and checks that the system
   prompt plus the hook equal what the hook alone added, each part once. Recovery and background agents get nothing
