@@ -188,6 +188,11 @@ sidebar entry with the same title), and both throw with a screenshot instead of 
 "Catch up on 3 asks that need you, …" and the daily brief's plain "Catch up on what needs you, …", desktop's only
 entry), and fails within 15 s naming the Catch up buttons it found. No script opens Catch up with its own pattern
 (`tests/catch-up-entry.test.ts`; 2026-12-07 every desktop Catch up shot timed out on a numbered-only copy).
+`scripts/ui-question-card.mjs` is the one way scenes drive a question: `questionRow` finds a row by its reference as
+the row speaks it ("<title>, Q1. …", invariant 274), never by its title or a leading `Q1,`; `openQuestion` shows a question wherever the view draws it (pressing its row only while its card is hidden, since the row toggles it); `waitCard`, `answerCard`
+and `noteCard` drive the chat's one-decision card, which is the question block (pick a letter, its note opens, then
+Send; invariant 206). `tests/scene-fixtures.test.ts` pins them to the app's own labels and fails a scene that drives a
+question by a selector the app no longer draws (2026-12-17: seven scenes had rotted that way). Its types are in `scripts/ui-question-card.d.mts`. `scripts/ui-turns.mjs` (`openTurnsFor`) opens a finished turn that Paseo 0.17+ folds behind its summary row ("Collapse turns"), pressing each summary once, before a scene shoots a card inside it.
 
 `scripts/seed-order.mjs` keeps the screenshot seed's clock moving forward (`seed-clock-only-moves-forward`): the seed
 creates its workspaces in `minute` order (`seedOrder`) and sets the daemon clock through `seedClock`, which never moves

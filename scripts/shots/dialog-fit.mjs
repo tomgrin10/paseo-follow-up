@@ -1,4 +1,5 @@
 // --only dialog-fit: moved from scripts/screenshots.mjs (one file per scene, AGENTS.md "Screenshots and the gallery").
+import { openQuestion } from "../ui-question-card.mjs";
 import { homeRow } from "../ui-home.mjs";
 
 /** The screenshot script's helpers and run state (scripts/screenshots.mjs `kit`), set before the scene runs. */
@@ -39,9 +40,8 @@ async function dialogFitShots({ shoot, billing }) {
     }],
     ["question", null, async page => {
       await openPanel(page);
-      await page.getByRole("tab", { name: /^Questions/ }).first().click();
-      await page.getByRole("button", { name: /^Q1,/ }).first().click();
-      await page.getByText("Should charges that fail with card_declined retry").last().waitFor();
+      // Q1 opens wherever the view draws it (Needs you; there is no Questions tab), by its reference.
+      await openQuestion(page, "Q1", page.getByText("Should charges that fail with card_declined retry").last());
     }],
     ["dispatch", null, async page => {
       await openHome(page);

@@ -1,4 +1,5 @@
 // --only question-number: moved from scripts/screenshots.mjs (one file per scene, AGENTS.md "Screenshots and the gallery").
+import { openTurnsFor } from "../ui-turns.mjs";
 import * as fs from "node:fs/promises";
 import { homeRow } from "../ui-home.mjs";
 import { join } from "node:path";
@@ -96,7 +97,7 @@ async function qnShots({ shoot: shootAny, call, seeded, home, cli }) {
     await openChat(page, spec("qn-long").title, spec("qn-long").prompt); if (vp === PHONE) await page.setViewportSize(PHONE);
     const card = visible(page.getByText(longRe));
     // The card's header (its title) at the top of the view, and the mouse off the sidebar row's hover card.
-    await card.waitFor({ timeout: 60_000 }); await card.evaluate(el => el.scrollIntoView({ block: "start" })); await page.mouse.move(Math.round(page.viewportSize().width * 0.7), 8); await page.waitForTimeout(800);
+    await openTurnsFor(page, card); await card.evaluate(el => el.scrollIntoView({ block: "start" })); await page.mouse.move(Math.round(page.viewportSize().width * 0.7), 8); await page.waitForTimeout(800);
   };
   for (const theme of ["light", "dark"]) {
     await shoot(`qn-needs-you-sidebar-desktop-${theme}`, DESKTOP, theme, async page => {

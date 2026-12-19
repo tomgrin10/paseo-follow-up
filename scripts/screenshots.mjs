@@ -45,6 +45,7 @@ import { PROVIDER_TOOLS, daemonCrashes, harnessEnv, harnessConfig } from "./harn
 import { fakeGithub } from "./fake-github.mjs";
 // shared/onboarding.ts imports without extensions, which plain node can't load: read its step list as text.
 const ONBOARDING_STEPS = JSON.parse((await fs.readFile(new URL("../shared/onboarding.ts", import.meta.url), "utf8")).match(/ONBOARDING_STEPS = (\[[^\]]*\])/)[1]);
+import { cardNote, noteCard, openQuestion, questionRowName } from "./ui-question-card.mjs";
 import { openHome as openHomeAt, homeRow, openHomeRow, homeUrl, openCatchUp } from "./ui-home.mjs";
 import { seedOrder, seedClock } from "./seed-order.mjs";
 import { launchBrowser } from "./harness-browser.mjs";
@@ -3316,6 +3317,17 @@ async function openChat(page, title, prompt) {
   }
   await row.click({ timeout: 30000 });
   await page.getByText(prompt).first().waitFor();
+  await composerSettled(page);
+}
+
+// Paseo focuses an agent's composer on open and retries until it holds focus or 1.5 s pass by Date.now(); the scenes
+// pin the clock, so those 1.5 s never pass and the composer takes focus back from any field a scene clicks first (a
+// note's caret "lost on refresh" was this). A scene that opens a chat lets the composer take its focus first.
+async function composerSettled(page) {
+  for (let i = 0; i < 30; i++) {
+    if (await page.evaluate(() => { const a = document.activeElement; return a?.tagName === "TEXTAREA" && /^Message/.test(a.getAttribute("aria-label") ?? a.getAttribute("placeholder") ?? ""); }).catch(() => false)) return;
+    await page.waitForTimeout(100);
+  }
 }
 
 async function shootAll({ shoot, seeded, plugin, home, cli, call }) {
@@ -3330,8 +3342,9 @@ async function shootAll({ shoot, seeded, plugin, home, cli, call }) {
         await field.fill("דצשרא דקדדןםמ");
         await page.getByText(/Showing results for.*smart session/).waitFor();
         if (await field.inputValue() !== "דצשרא דקדדןםמ") throw new Error("search rewrote the query");
-        await page.getByText("Smart Session", { exact: true }).first().waitFor();
-        
+        // The visible result: on a phone the hidden sidebar's copy of the row comes first in the page.
+        await page.getByText("Smart Session", { exact: true }).filter({ visible: true }).first().waitFor();
+
       });
     }
     await shoot("layout-search-physical-desktop-dark", DESKTOP, "dark", async page => {
@@ -3899,7 +3912,7 @@ async function shootAll({ shoot, seeded, plugin, home, cli, call }) {
         await panel(page);
         await searchIn("Search activity", "declined", p => p.getByRole("tab", { name: /^Questions, 1/ }).last().waitFor())(page);
         await page.getByRole("tab", { name: /^Questions, 1/ }).last().click();
-        await page.getByRole("button", { name: /^Q1, Retry declined cards\?/ }).last().waitFor();
+        await page.getByRole("button", { name: questionRowName("Q1") }).last().waitFor();
       }],
       ["secsearch-nomatch", "dark", async page => { await panel(page); await searchIn("Search tasks", "zebra", p => p.getByText("No tasks match ‘zebra’").last().waitFor())(page); }],
     ];
@@ -4768,11 +4781,10 @@ async function shootAll({ shoot, seeded, plugin, home, cli, call }) {
     if (name === "questions") await shoot("questions", DESKTOP, "dark", async page => {
       await openChat(page, "Billing retries", billing.prompt);
       await page.getByRole("button", { name: "Follow-up", exact: true }).last().click();
-      await page.getByRole("tab", { name: /^Questions/ }).first().click();
-      await page.getByRole("button", { name: /^Q1,/ }).first().click();
+      await openQuestion(page, "Q1", page.getByText("Retry card_declined once after 24 hours"));
+      // A pick opens its note field at once (one question block, invariant 206): no "Add a note" step.
       await page.getByText("Retry card_declined once after 24 hours").last().click();
-      await page.getByRole("button", { name: "Add a note for the agent about Q1", exact: true }).last().click();
-      await page.getByPlaceholder(/note for the agent/i).last().fill("Only for soft declines. Hard declines still go straight to dunning.");
+      await cardNote(page).fill("Only for soft declines. Hard declines still go straight to dunning.");
       await page.getByText("Should charges that fail with card_declined retry").last().waitFor();
     });
     if (name === "pill") await shoot("pill", DESKTOP, "dark", async page => {
@@ -5410,15 +5422,16 @@ async function shootAll({ shoot, seeded, plugin, home, cli, call }) {
       if (!ok) failures.push(`${name}: the note or its focus didn't survive a refresh`); else log(`${name}: note and focus kept across a refresh`);
     };
     const pickAll = async page => { for (const name of ["A: UTF-8 (recommended)", "A: The reports bucket (recommended)"]) await page.getByRole("radio", { name, exact: true }).filter({ visible: true }).first().click(); };
-    // needs_you decisions are tracked as questions, so Home and the panel ask them as question cards (their own note
-    // field); the chat's decision card is where "Add note" lives: desktop and phone, light and dark.
-    for (const s of [{ state: "one", ...pick("pn-one"), wait: "Which encoding should the export use?" }, { state: "two", ...pick("pn-two"), wait: "2. Where should the export land?" }]) {
+    // needs_you decisions are tracked as questions: a one-decision card in the chat is the question block (a pick opens
+    // its note, scripts/ui-question-card.mjs); a card with several decisions keeps "Add note to decision N". The
+    // question line is agent Markdown, so "2. Where…" draws as a list item: wait for its words. Desktop and phone, light and dark.
+    for (const s of [{ state: "one", ...pick("pn-one"), wait: "Which encoding should the export use?" }, { state: "two", ...pick("pn-two"), wait: "Where should the export land?" }]) {
       for (const theme of ["light", "dark"]) for (const [size, frame] of [["", TALL], ["-phone", PHONE]]) {
         const open = async page => { await page.setViewportSize(TALL); await openChat(page, s.title, s.prompt); if (frame === PHONE) await page.setViewportSize(PHONE); await page.getByText(s.wait).filter({ visible: true }).first().waitFor(); };
         await shoot(`pn-${s.state}-chat${size}-${theme}`, frame, theme, open);
         await shoot(`pn-${s.state}-chat${size}-note-${theme}`, frame, theme, async page => {
           await open(page); if (s.state === "two") await pickAll(page);
-          const f = await write(page, s.state === "two" ? 1 : 0);
+          const f = s.state === "two" ? await write(page, 1) : await noteCard(page, "A", NOTE);
           if (theme === "light" && !size) await survives(page, f, `pn-${s.state}-chat`);
         });
       }

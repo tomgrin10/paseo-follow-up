@@ -1,4 +1,5 @@
 // --only question-layout: moved from scripts/screenshots.mjs (one file per scene, AGENTS.md "Screenshots and the gallery").
+import { questionRow } from "../ui-question-card.mjs";
 import { openHomeRow } from "../ui-home.mjs";
 
 /** The screenshot script's helpers and run state (scripts/screenshots.mjs `kit`), set before the scene runs. */
@@ -56,7 +57,7 @@ async function questionLayoutShots({ shoot: shootAny, call, seeded }) {
       await page.getByText(/^Q5 · How should the cache store expiry\?/).filter({ visible: true }).first().waitFor({ timeout: 30_000 }).catch(() => undefined);
       const tab = page.getByRole("tab", { name: /^Questions/ }).filter({ visible: true }).first();
       if (await tab.count()) await tab.click({ timeout: 5000 }).catch(() => undefined);
-      const row = page.getByRole("button", { name: /^Q5,/ }).filter({ visible: true }).first();
+      const row = questionRow(page, "Q5");
       if (await row.count()) await row.click(); else await page.getByText(/^Q5 · How should the cache store expiry\?/).filter({ visible: true }).last().click();
       await page.getByRole("radio", { name: /^A\. A column on entries/ }).last().waitFor({ timeout: 30_000 }); await page.waitForTimeout(800); await rowHeights(page, `q5-sheet-${theme}`);
     });

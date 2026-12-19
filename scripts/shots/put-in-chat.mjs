@@ -1,4 +1,6 @@
 // --only put-in-chat: moved from scripts/screenshots.mjs (one file per scene, AGENTS.md "Screenshots and the gallery").
+import { openTurnsFor } from "../ui-turns.mjs";
+import { answerButton, cardNote, openQuestion } from "../ui-question-card.mjs";
 import { openHomeRow } from "../ui-home.mjs";
 
 /** The screenshot script's helpers and run state (scripts/screenshots.mjs `kit`), set before the scene runs. */
@@ -21,15 +23,14 @@ async function putInChatShots({ shoot, seeded, call, billing }) {
   const { DESKTOP, PHONE, openChat, openHome } = kit;
   const pickAnswer = async page => {
     await page.getByText("Retry card_declined once after 24 hours").last().click();
-    const note = page.getByPlaceholder(/note for the agent/i).last();
-    if (await note.isVisible().catch(() => false)) await note.fill("Only for soft declines. Hard declines still go straight to dunning.");
+    // The pick opens its note field at once (one question block, invariant 206).
+    await cardNote(page).fill("Only for soft declines. Hard declines still go straight to dunning.");
   };
   const dialog = async page => {
     await openChat(page, "Billing retries", billing.prompt);
     await page.getByRole("button", { name: "Follow-up", exact: true }).last().click();
-    await page.getByRole("tab", { name: /^Questions/ }).first().click();
-    await page.getByRole("button", { name: /^Q1,/ }).first().click();
-    await page.getByText("Should charges that fail with card_declined retry").last().waitFor();
+    // The Follow-up tab shows Billing's Q1 in Needs you (expanded, or one press on its row away).
+    await openQuestion(page, "Q1", page.getByText("Should charges that fail with card_declined retry"));
   };
   const phone = async page => {
     await openHome(page); await page.setViewportSize(PHONE);
@@ -56,8 +57,8 @@ async function putInChatShots({ shoot, seeded, call, billing }) {
       if (await page.evaluate(() => document.documentElement.scrollWidth) > PHONE.width) throw new Error("scrolls sideways"); });
     await shoot(`pic-pill-${theme}`, DESKTOP, theme, async page => { await openChat(page, "Billing retries", billing.prompt);
       await page.getByRole("button", { name: /^Follow-up · / }).last().click();
-      // The pill's row has one action, Answer, which opens the same dialog: same buttons.
-      await page.getByRole("button", { name: /^Answer .*Retry declined cards\?/ }).last().click();
+      // The pill's row has one action, Answer ("Answer <title>, Q1"), which opens the same dialog: same buttons.
+      await answerButton(page, "Q1").click();
       await page.getByText("Should charges that fail with card_declined retry").last().waitFor(); await pickAnswer(page); await actionsRow(page); });
   }
   // Invariant 292 (a-draft-is-not-an-answer): Put in chat and Copy record nothing. The chat's own card over Billing's Q1
@@ -95,11 +96,13 @@ async function putInChatShots({ shoot, seeded, call, billing }) {
   // turn start and end both read it).
   await shoot("pic-card-sent-light", DESKTOP, "light", async page => { await putInBox(null)(page);
     await box(page).press("Enter");
+    await openTurnsFor(page, page.getByText(/^Ran \d+ commands?$|^Answered/).locator("visible=true").first(), { timeout: 90000 });
     await page.getByText(/^Ran \d+ commands?$/).locator("visible=true").first().click({ timeout: 20000 }).catch(() => undefined);
     const answered = page.getByText(/^Answered/).locator("visible=true").first();
     await answered.waitFor({ timeout: 90000 });
     await answered.evaluate(el => el.scrollIntoView({ block: "center" })); });
   const settled = size => async page => { await openChat(page, "Billing retries", billing.prompt); if (size) await page.setViewportSize(size);
+    await openTurnsFor(page, page.getByText(/^Ran \d+ commands?$|^Answered/).locator("visible=true").first(), { timeout: 60000 });
     await page.getByText(/^Ran \d+ commands?$/).locator("visible=true").first().click({ timeout: 10000 }).catch(() => undefined);
     const answered = page.getByText(/^Answered/).locator("visible=true").first();
     await answered.waitFor({ timeout: 60000 });
