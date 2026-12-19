@@ -1,9 +1,10 @@
 // A scrolling pane with a bar docked under it (`a-focused-field-and-its-send-stay-in-view`). Home's detail pane, the
 // Overseer's pane and setup draw through it, so none of them handles the keyboard or a focused field its own way.
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { Platform, View, type StyleProp, type ViewStyle } from "react-native";
 import { dockMaxHeight, dockState, isField, revealFocused, type DockNode, type DockState } from "./dock";
 import { KeyboardRoom, ScrollView, useKeyboard } from "./keyboard";
+import { DockListOut, DockOverlay, dockOverlayStore, type DockOverlayStore } from "./float-over";
 
 type Doc = { activeElement?: DockNode | null };
 type DomNode = DockNode & { contains(n: unknown): boolean; addEventListener(e: string, f: (e: { target: unknown }) => void): void; removeEventListener(e: string, f: (e: { target: unknown }) => void): void };
@@ -32,6 +33,10 @@ export function DockedPane({ compact, header, children, dock, dockFrameStyle, st
   const scroll = scrollRef ?? ownScroll;
   const [focus, setFocus] = useState({ field: false, inDock: false });
   const [paneHeight, setPaneHeight] = useState(0);
+  // A `/` list open in the dock draws past the dock's scroller (DockListOut): while it's open the scroller doesn't clip.
+  const [listOut, setListOut] = useState(false);
+  // Native: what floats out of the dock is drawn in the pane's overlay layer instead (DockOverlay).
+  const overlay = useMemo(dockOverlayStore, []);
   const keyboard = useKeyboard(compact);
   const state = dockState({ compact, fieldFocused: focus.field, fieldInDock: focus.inDock, keyboardUp: keyboard.up });
   const yields = state.yields;
@@ -71,10 +76,30 @@ export function DockedPane({ compact, header, children, dock, dockFrameStyle, st
     {typeof header === "function" ? header(state) : header}
     <ScrollView ref={scroll as never} style={{ flex: 1 }} contentContainerStyle={contentContainerStyle} keyboardShouldPersistTaps="handled" revealRoom={NATIVE_SEND_ROOM}>{children}</ScrollView>
     <View ref={dockRef} style={[docked ? dockFrameStyle : null, maxHeight ? { maxHeight, flexShrink: 0 } : null]}>
-      {docked ? <ScrollView {...({ dataSet: { dockScroll: "1" } } as object)} style={{ flexGrow: 0, flexShrink: 1, minHeight: 0 }} keyboardShouldPersistTaps="handled" bounces={false}>{docked}</ScrollView> : null}
+      {docked ? <DockListOut.Provider value={setListOut}><DockOverlay.Provider value={overlay}><ScrollView {...({ dataSet: { dockScroll: "1" } } as object)} style={[{ flexGrow: 0, flexShrink: 1, minHeight: 0 }, listOut ? LET_OUT : null]} keyboardShouldPersistTaps="handled" bounces={false}>{docked}</ScrollView></DockOverlay.Provider></DockListOut.Provider> : null}
     </View>
+    {Platform.OS !== "web" && <OverlayLayer store={overlay} pane={root} />}
   </View></KeyboardRoom>;
 }
+
+/**
+ * The pane's overlay layer (native): the dock's floating item, placed in pane coordinates from the window point it was
+ * measured at, outside the dock's scroller so nothing clips it. Empty, it draws nothing.
+ */
+function OverlayLayer({ store, pane }: { store: DockOverlayStore; pane: React.RefObject<View | null> }) {
+  const item = useSyncExternalStore(store.subscribe, store.get, store.get);
+  const [at, setAt] = useState<{ x: number; y: number; height: number } | null>(null);
+  const open = !!item;
+  useEffect(() => {
+    if (!open) return;
+    (pane.current as unknown as { measureInWindow?(f: (x: number, y: number, w: number, h: number) => void): void } | null)?.measureInWindow?.((x, y, _w, height) => setAt(old => old && old.x === x && old.y === y && old.height === height ? old : { x, y, height }));
+  }, [open, pane, item?.y]);
+  if (!item || !at) return null;
+  return <View testID="dock-overlay" pointerEvents="box-none" style={{ position: "absolute", left: item.x - at.x, width: item.width, bottom: at.height - (item.y - at.y), zIndex: 50 }}>{item.node}</View>;
+}
+
+/** The dock's scroller while a list in it is open: nothing clipped (web's longhands override the scroller's own). */
+const LET_OUT = { overflow: "visible", overflowX: "visible", overflowY: "visible" } as unknown as ViewStyle;
 
 /** Native: what is kept clear under the focused input, about one row of actions (Send) plus the gap above it. */
 const NATIVE_SEND_ROOM = 96;

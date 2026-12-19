@@ -411,3 +411,53 @@ test("the room below runs to the nearest clipping edge under the box, past the a
   assert.equal(roomBelow(dom(box) as never, { ...win, visualViewport: { offsetTop: 0, height: 500 } } as never), 500 - 280 - 16, "a phone keyboard's top");
   assert.equal(roomAbove(dom(box) as never, win as never), 220 - 100 - 16, "above still stops at the card's top");
 });
+
+test("the room above runs past a dock's own scroller: the list rises over the pane above the dock (invariant 307)", () => {
+  // Home's phone dock with the keyboard up (2026-12-17, slash-float-phone-kb): the reply box sits in the dock's own
+  // scroller (DockedPane, data-dock-scroll), a little under its top, and the visible viewport ends at the keyboard. Stopping
+  // at the scroller's top left no room above, so the list opened below the box, under the keyboard.
+  type El = { top: number; bottom: number; overflow: string; dock?: boolean; parent?: El };
+  const el = (top: number, bottom: number, overflow: string, parent?: El, dock = false): El => ({ top, bottom, overflow, parent, dock });
+  const root = el(0, 90, "hidden");
+  const frame = el(40, 64, "visible", root);
+  const dockScroll = el(42, 64, "auto", frame, true);
+  const box = el(46, 58, "visible", dockScroll);
+  type Dom = { getBoundingClientRect(): { top: number; bottom: number }; readonly parentElement: Dom | null; hasAttribute(n: string): boolean; __el: El };
+  const dom = (n: El): Dom => ({ getBoundingClientRect: () => ({ top: n.top, bottom: n.bottom }), get parentElement(): Dom | null { return n.parent ? dom(n.parent) : null; }, hasAttribute: (a: string) => a === "data-dock-scroll" && !!n.dock, __el: n });
+  const win = { getComputedStyle: (d: { __el: El }) => ({ overflow: d.__el.overflow, overflowY: d.__el.overflow }), visualViewport: { offsetTop: 0, height: 64 }, innerHeight: 90 };
+  assert.equal(roomAbove(dom(box) as never, win as never), 46 - 0 - 16, "up to the pane's edge, not the dock scroller's top");
+  assert.equal(roomBelow(dom(box) as never, win as never), 64 - 58 - 16, "below still ends at the keyboard");
+});
+
+test("native: the list open on a docked box is drawn in the pane's overlay layer, outside the dock's scroller (invariant 307)", async t => {
+  // A phone's ScrollView clips its children whatever `overflow` says (Android), so on native the open list leaves the
+  // dock's scroller for the pane's overlay layer, its bottom at the box's top. Rendered on the Android stand-in.
+  const saved = Platform.OS; Platform.OS = "android"; t.after(() => { Platform.OS = saved; });
+  const { DockedPane } = await import("../client/docked-pane");
+  const view: { set?: (v: string) => void } = {};
+  function Box() {
+    const [text, setText] = useState(""); view.set = setText;
+    const field = useRef<unknown>(null); const composer = useRef<unknown>(null);
+    const model = useSlashCommands({ agentId: "agent-1", text, setText, inputRef: field });
+    return createElement(View, { ref: composer, testID: "composer" }, createElement(SlashCommandList, { model, theme, compact: true, anchor: composer }));
+  }
+  // The window: the pane fills 390×60 (tens of px, invented), the composer's top 52 down, 4 in from the left, 30 wide.
+  const at: Record<string, [number, number, number, number]> = { "follow-up-docked-pane": [0, 0, 39, 60], composer: [4, 52, 30, 5] };
+  const createNodeMock = (el: { props: { testID?: string } }) => ({ measureInWindow: (f: (...a: number[]) => void) => f(...(at[el.props.testID ?? ""] ?? [0, 0, 0, 0])), addEventListener() {}, removeEventListener() {}, focus() {} });
+  type N = Node & { parent: N | null };
+  let r!: Root & { root: { findAll(f: (n: N) => boolean): N[] } };
+  await act(() => { r = create(createElement(DockedPane, { compact: true, dock: () => createElement(Box, null) }, createElement(View, null)), { createNodeMock }) as never; });
+  t.after(() => r.unmount());
+  const overlay = () => r.root.findAll(n => n.type === "View" && n.props.testID === "dock-overlay")[0];
+  assert.equal(overlay(), undefined, "closed: the overlay draws nothing");
+  await act(async () => { view.set!("/"); await new Promise(res => setTimeout(res, 0)); });
+  const layer = overlay();
+  assert.ok(layer, "open: the overlay layer holds the list");
+  const list = r.root.findAll(n => n.type === "View" && n.props.testID === "slash-list") as N[];
+  assert.equal(list.length, 1, "the list is drawn once, in the overlay");
+  for (let p = list[0]!.parent; p; p = p.parent) assert.ok(!(p.type === "ScrollView" && p.props.dataSet?.dockScroll), "no dock scroller above the list");
+  const style = Object.assign({}, ...[layer.props.style].flat(Infinity).filter(Boolean));
+  assert.deepEqual([style.left, style.width, style.bottom], [4, 30, 60 - 52], "hung from the box's top, as wide as the box");
+  await act(async () => { view.set!(""); await new Promise(res => setTimeout(res, 0)); });
+  assert.equal(overlay(), undefined, "closed again: the overlay is empty");
+});

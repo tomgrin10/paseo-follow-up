@@ -10,7 +10,7 @@ import { Pressable, Text } from "./text";
 import { type Theme } from "./kit";
 import { floating, isLight, withAlpha } from "./theme";
 import { Spinner } from "./motion";
-import { LetListOut } from "./float-over";
+import { DockListOut, DockOverlay, LetListOut } from "./float-over";
 
 /**
  * The reply box's `/` list (docs/client.md#slash-commands), like Paseo's composer: a `/` word at the caret (the start
@@ -61,6 +61,8 @@ type Win = { getComputedStyle?(el: El): { overflow: string; overflowY: string };
 export const LIST_GAP = 8;
 /** The agent card: it lets an open list out past its edges (below the box), but the list never rises past its top. */
 const CARD = "data-follow-agent-card";
+/** A docked pane's own dock scroller (client/docked-pane.tsx): it lets an open list out (DockListOut), up and down. */
+const DOCK = "data-dock-scroll";
 const clips = (el: El, win: Win) => {
   const s = win.getComputedStyle?.(el);
   return !!s && /hidden|auto|scroll|clip/.test(`${s.overflow} ${s.overflowY}`);
@@ -68,12 +70,14 @@ const clips = (el: El, win: Win) => {
 /**
  * The room above the box on the web: from its top edge up to the nearest edge that would clip a list floating over it,
  * the lowest top of every clipping ancestor (the agent card, a scroll view, a pane) and of the visible viewport (a phone
- * keyboard can scroll the page under it), less a gap on each side of the list.
+ * keyboard can scroll the page under it), less a gap on each side of the list. A dock's own scroller isn't an edge: it
+ * lets the open list out (DockListOut), so a box docked under a pane has the pane above it (invariant 307).
  */
 export function roomAbove(node: El, win: Win): number {
   const top = node.getBoundingClientRect().top;
   let edge = win.visualViewport?.offsetTop ?? 0;
   for (let el = node.parentElement; el; el = el.parentElement) {
+    if (el.hasAttribute?.(DOCK)) continue;
     if (el.hasAttribute?.(CARD) || clips(el, win)) edge = Math.max(edge, el.getBoundingClientRect().top);
   }
   // A gap below the list (above the box) and one above it, so its top edge and corners never meet the clipping edge.
@@ -268,14 +272,36 @@ export function SlashCommandList({ model, theme, compact, anchor }: { model: Sla
   const letOut = useContext(LetListOut);
   useEffect(() => { letOut?.(below); }, [letOut, below]);
   useEffect(() => () => letOut?.(false), [letOut]);
-  if (!model.open) return null;
-  const edge = below ? { top: "100%" as const, marginTop: LIST_GAP } : { bottom: "100%" as const, marginBottom: LIST_GAP };
-  const float = [{ position: "absolute" as const, left: 0, right: 0, ...edge, zIndex: 40, borderRadius: compact ? 12 : 10, backgroundColor: c.surface1, overflow: "hidden" as const }, floating(c)];
-  if (model.status) return <View testID="slash-list" style={[...float, { flexDirection: "row", alignItems: "center", gap: 8, minHeight: rowHeight, paddingHorizontal: 12 }]}>
+  // In a dock (DockedPane), its scroller lets the open list out, whichever side it opens on.
+  const dockOut = useContext(DockListOut);
+  useEffect(() => { dockOut?.(model.open); }, [dockOut, model.open]);
+  useEffect(() => () => dockOut?.(false), [dockOut]);
+  // Native, in a dock: a phone's ScrollView clips whatever `overflow` says, so the open list is drawn in the pane's
+  // overlay layer (DockOverlay), its bottom at the box's top as measured in the window.
+  const dockOverlay = useContext(DockOverlay);
+  const overlay = Platform.OS === "web" ? null : dockOverlay;
+  const at = useBoxInWindow(overlay ? anchor : undefined, model.open);
+  const edge = overlay ? { marginBottom: LIST_GAP } : below ? { top: "100%" as const, marginTop: LIST_GAP } : { bottom: "100%" as const, marginBottom: LIST_GAP };
+  const float = [{ ...(overlay ? {} : { position: "absolute" as const, left: 0, right: 0 }), ...edge, zIndex: 40, borderRadius: compact ? 12 : 10, backgroundColor: c.surface1, overflow: "hidden" as const }, floating(c)];
+  const list = !model.open ? null : model.status ? <View testID="slash-list" style={[...float, { flexDirection: "row", alignItems: "center", gap: 8, minHeight: rowHeight, paddingHorizontal: 12 }]}>
     {model.reading ? <Spinner color={c.foregroundMuted} size={12} label={model.status} /> : <Text style={{ flex: 1, color: c.foregroundMuted, fontSize: 12, lineHeight: 17 }}>{model.status}</Text>}
-  </View>;
-  // Best match against the words: last above the box, first below it; the list opens scrolled to it.
-  return <View testID="slash-list" style={float}><Rows model={model} theme={theme} compact={compact} rowHeight={rowHeight} viewport={place.height} below={below} /></View>;
+  </View>
+    // Best match against the words: last above the box, first below it; the list opens scrolled to it.
+    : <View testID="slash-list" style={float}><Rows model={model} theme={theme} compact={compact} rowHeight={rowHeight} viewport={place.height} below={below} /></View>;
+  // Every render hands the overlay the current list (only the overlay redraws); closed or unmeasured, nothing.
+  useEffect(() => { overlay?.set(list && at ? { node: list, ...at } : null); });
+  useEffect(() => () => overlay?.set(null), [overlay]);
+  return overlay ? null : list;
+}
+
+/** Native: the box's top-left and width in the window while the list is open (the overlay hangs the list from it). */
+function useBoxInWindow(anchor: RefObject<unknown> | undefined, open: boolean): { x: number; y: number; width: number } | null {
+  const [at, setAt] = useState<{ x: number; y: number; width: number } | null>(null);
+  useEffect(() => {
+    if (!open || !anchor) { setAt(null); return; }
+    (anchor.current as Measurable | null)?.measureInWindow?.((x, y, width) => setAt(old => old && old.x === x && old.y === y && old.width === width ? old : { x, y, width }));
+  }, [open, anchor]);
+  return at;
 }
 
 /** The highlighted row: Enter picks it, so it must read at a glance; surface2 alone barely shows on a light surface1. */

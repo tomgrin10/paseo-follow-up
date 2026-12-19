@@ -69,3 +69,24 @@ test("no dock caps its own height: DockedPane bounds it and scrolls it", async (
   assert.ok(dockDef.length > 0, "CardScreen still docks its question");
   assert.doesNotMatch(dockDef, /maxHeight/, "CardScreen's dock leaves its height to DockedPane");
 });
+
+test("a `/` list open in the dock is let out of the dock's scroller, and clipped again once it closes", async () => {
+  // 2026-12-17 (slash-float-phone-kb): Home's phone dock with the keyboard up. The list above the docked reply box was
+  // measured against, and clipped by, the dock's own scroller, so it opened below the box under the keyboard.
+  const { DockListOut } = await import("../client/float-over");
+  const { useContext } = await import("react");
+  let out: ((open: boolean) => void) | null = null;
+  function List() { out = useContext(DockListOut); return null; }
+  let r!: Rendered;
+  await act(async () => { r = create(createElement(DockedPane, { compact: true, dock: () => createElement(List, null) }, createElement(Text, null, "The card"))); });
+  assert.ok(out, "the dock hands its list the let-out call");
+  const scroller = () => r.root.findAll(n => n.type === "ScrollView" && n.props.dataSet?.dockScroll === "1")[0];
+  const flat = () => Object.assign({}, ...[scroller().props.style].flat(Infinity).filter(Boolean));
+  assert.notEqual(flat().overflowY, "visible", "closed: the dock scrolls (and clips) as usual");
+  await act(() => { out!(true); });
+  assert.equal(flat().overflowY, "visible", "open: nothing in the dock's scroller is clipped");
+  assert.equal(flat().overflow, "visible");
+  await act(() => { out!(false); });
+  assert.notEqual(flat().overflowY, "visible", "closed again: the dock scrolls on its own (invariant 307)");
+  r.unmount();
+});
