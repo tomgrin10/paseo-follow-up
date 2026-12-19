@@ -58,7 +58,7 @@ jobs:
       - run: npm ci
       # The same CLIs as verify: the scale check drives a real (isolated) Paseo daemon.
       - name: Install CLIs for isolated integration checks
-        run: npm install --global @getpaseo/cli@0.15.2 @anthropic-ai/claude-code@2.1.300 @openai/codex@0.162.1
+        run: scripts/global-install.sh @getpaseo/cli@0.15.2 @anthropic-ai/claude-code@2.1.300 @openai/codex@0.162.1
       # The live-sized busy window (live's outliers, 20 turns/min). It reports its RSS, CPU and request budgets without
       # failing until the derived budgets land (scripts/scale-check.mjs --budgets-report-only); wakes and sends still fail.
       # same-server-skips-memory-gates: as ci.yml's tests job, the memory budgets and burst-return print a note instead of

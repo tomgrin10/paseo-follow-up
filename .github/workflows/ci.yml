@@ -74,10 +74,10 @@ jobs:
       # (tests/publish-gate.test.ts). 2026-11-11: test:install ran only at publish, and v2.0.0-rc.3 failed there.
       # A draft installs only the Paseo CLI: npm test reads its client externals (tests/hermes-sees-what-v8-sees.test.ts).
       - name: Install the Paseo CLI
-        run: npm install --global @getpaseo/cli@0.15.2
+        run: scripts/global-install.sh @getpaseo/cli@0.15.2
       - name: Install CLIs for isolated integration checks
         if: env.QUICK != 'true'
-        run: npm install --global @anthropic-ai/claude-code@2.1.300 @openai/codex@0.162.1
+        run: scripts/global-install.sh @anthropic-ai/claude-code@2.1.300 @openai/codex@0.162.1
       # over-budget-is-paired: an idle or peak reading over its budget is written to this file instead of failing verify,
       # and the paired job judges it once on a runner of its own against the PR's base (the same-runner round). Any other verdict
       # fails here as before. The publish workflow sets no file, so a release's gate stays the plain budget.
@@ -190,7 +190,7 @@ jobs:
       - run: npm ci
       # The same CLIs as the tests job: the scale check drives a real (isolated) Paseo daemon.
       - name: Install CLIs for the scale check
-        run: npm install --global @getpaseo/cli@0.15.2 @anthropic-ai/claude-code@2.1.300 @openai/codex@0.162.1
+        run: scripts/global-install.sh @getpaseo/cli@0.15.2 @anthropic-ai/claude-code@2.1.300 @openai/codex@0.162.1
       - name: Over budget, judged once against the PR's base on this runner
         # Up to npm ci and eight reads of ~12.5 min (~101) when the round reads more; scale-paired's own deadlines
         # (28 a read, 105 the round) speak first.

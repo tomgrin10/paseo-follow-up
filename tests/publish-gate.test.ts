@@ -7,7 +7,7 @@ import { readFile } from "node:fs/promises";
 // installs for them, runs in PR CI too, in a job triggered by pull_request.
 const steps = (yaml: string) => [...yaml.matchAll(/^\s*(?:-\s+)?run:\s*(.+)$/gm)].map(m => m[1].trim());
 const checks = (yaml: string) => steps(yaml).filter(s => /^npm (run \S+|pack --dry-run|test)\b/.test(s)).map(s => s.split(/\s+#/)[0]);
-const clis = (yaml: string) => steps(yaml).filter(s => /^npm install (-g|--global)\b/.test(s)).flatMap(s => s.split(/\s+/).filter(w => /^@?[\w./-]+@[\w.-]+$/.test(w) && !w.startsWith("npm@")));
+const clis = (yaml: string) => steps(yaml).filter(s => /^(npm install (-g|--global)|(\S*\/)?scripts\/global-install\.sh)\b/.test(s)).flatMap(s => s.split(/\s+/).filter(w => /^@?[\w./-]+@[\w.-]+$/.test(w) && !w.startsWith("npm@")));
 
 test("publish-gate-checks-run-on-every-pr: PR CI runs every check and CLI the publish workflow gates on", async () => {
   const publish = await readFile(".github/workflows/publish-npm.yml", "utf8");
