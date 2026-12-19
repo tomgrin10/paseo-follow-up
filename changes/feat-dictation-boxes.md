@@ -1,1 +1,0 @@
-- With the Dictation plugin installed, Follow-up's text boxes get a mic: answers, notes, replies, Ask, Dispatch and more. It's local, shows your words as you speak, and keeps the recording if transcribing fails.

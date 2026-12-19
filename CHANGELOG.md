@@ -2,6 +2,251 @@
 
 What changed in each version of Follow-up, newest first. Follow-up shows "What's new" after an update that brings new release notes: the curated part of each stable release since you last looked (betas install quietly; Settings → General can turn it off), and every version's notes from Home's version line.
 
+## 2.9.0 (2026-12-19)
+
+Talk to the Assistant from Telegram, act on pull requests from anywhere, see what the Assistant's brief is built on, and run several hosts as one.
+
+### Talk to the Assistant from Telegram
+
+- Write to the Assistant from your phone through your own Telegram bot, by text or voice note. Voice notes become text on your machine.
+- The Assistant answers in the same chat. Agents can message you there too, and your reply goes back to the one that asked.
+- Connect a bot from a secret you attach, then pair with one tap on a link. The pairing code never reaches the Assistant.
+
+### Pull requests, faster to act on
+
+- Hover a PR link anywhere to preview it beside what you're reading: status, checks, reviews and description. Click opens it in Pull requests.
+- Merge uses your repository's merge queue, on GitHub and Graphite: each PR shows its place, and the menu has Remove and Fast-track.
+- Group the Pull requests page by stack: each stack is one card with its progress, what holds it and one Merge.
+- Rerun failed checks from Home, the side panel, Needs you or the Pull requests page, GitLab pipelines too.
+
+![A PR link in a workspace's chat with its preview open beside it: the PR's title, review status, checks, reviewers and description](https://raw.githubusercontent.com/tomgrin10/paseo-follow-up/35b14ea80f27071a4a597e4e22c28f2afe02775b/docs/screenshots/follow-up-notes-290-pr-preview.png#900x563)
+
+### The Assistant shows its work
+
+- Today's brief shows the sources it read as logos. One that failed or needs a sign-in shows red or amber, and a tap says how to fix it.
+- Every item in the brief shows what it's based on, and one click opens it.
+- The Assistant answers with live PR cards, and can read your sources through one MCP endpoint you set in Settings → Sources.
+
+![Today's brief beside the Assistant's chat: the logos of the sources it read, and each item with the Slack message or Linear issue it's based on](https://raw.githubusercontent.com/tomgrin10/paseo-follow-up/35b14ea80f27071a4a597e4e22c28f2afe02775b/docs/screenshots/follow-up-notes-290-brief.png#900x563)
+
+### Several hosts act as one
+
+- Your settings are the same on every host: change one anywhere and the others follow.
+- Settings → General starts with a Hosts card with each host's version, and Update all brings every host to the same one.
+- There's one Assistant, on one host, so nothing runs twice. The Pull requests page lists every host's PRs once, and Dispatch has a Host row.
+
+### Agents ask you properly
+
+- An agent can ask you for a secret, like an API key: paste it into Needs you, it's saved to a file, and the agent only gets the path.
+- A command an agent wants you to run has Copy and Open in terminal, which types it into a terminal tab for you to check.
+- Needs you shows each ask as its own item, and a question asked just before an agent stops shows as its question card.
+- Follow-up's pill shows every agent under a chat, at every depth, with a line on what each one is doing.
+- A turn stopped by a usage limit waits quietly with its reset time instead of asking for you.
+
+### Follow-up activity
+
+- One page for what Follow-up does on its own: whether it's healthy, what runs and when, what it did and what it cost. Activity on Home opens it.
+- It counts every GitHub request Follow-up makes. When a limit runs low your clicks go first, and a read whose answer didn't change costs nothing.
+
+![The Follow-up activity page: whether Follow-up is healthy, what runs and when, and what it did](https://raw.githubusercontent.com/tomgrin10/paseo-follow-up/35b14ea80f27071a4a597e4e22c28f2afe02775b/docs/screenshots/follow-up-notes-290-activity.png#900x563)
+
+### Works well with
+
+- Setup ends with an optional Works well with step, also in Settings → General: Navigator and Smart Session, what each adds, and Install.
+- With the Dictation plugin, Follow-up's text boxes get a mic. It's local, shows your words as you speak, and keeps the recording if anything fails.
+
+![Setup's Works well with step: Navigator and Smart Session, what each adds next to Follow-up, with Install](https://raw.githubusercontent.com/tomgrin10/paseo-follow-up/35b14ea80f27071a4a597e4e22c28f2afe02775b/docs/screenshots/follow-up-notes-290-works-well.png#900x563)
+
+![An answer box recording with the Dictation plugin, the words showing as they're spoken](https://raw.githubusercontent.com/tomgrin10/paseo-follow-up/35b14ea80f27071a4a597e4e22c28f2afe02775b/docs/screenshots/follow-up-notes-290-dictation.png#900x563)
+
+### Your sidebar, and faster on a phone
+
+- Follow-up can take one sidebar row instead of four, with buttons that keep their counts. Turn on One row in Settings → Chats & display.
+- On Paseo 0.21, Use Follow-up's view makes Follow-up the whole sidebar in one click, and its text follows Paseo's interface size.
+- The sidebar shows your last workspaces the moment Paseo opens, and Follow-up starts sooner, on a phone most of all.
+
+![Paseo's sidebar with Follow-up as one row on top, its Catch up, Dispatch, Pull requests and Settings buttons beside it, next to Home](https://raw.githubusercontent.com/tomgrin10/paseo-follow-up/35b14ea80f27071a4a597e4e22c28f2afe02775b/docs/screenshots/follow-up-notes-290-one-row.png#900x563)
+
+### Smaller changes and fixes
+
+- Pull requests: a PR opens at once, before the list loads; drafts sit in Drafts; the page remembers your repository, tab and sort on every device; a cancelled check no longer reads as failed.
+- Handing work between agents: a new agent is linked to the task it was handed, a quiet one is reminded to report, and a coordinator's PRs send their failures to it.
+- Updates: installed from Paseo's plugin list, Follow-up now updates itself there too, with the Beta channel and rollback.
+- Everywhere: every icon-only button says what it is on hover, and loading shows placeholders shaped like the content.
+
+Secret requests take their idea from the [Blind Secrets](https://paseo.sh/plugins/grigoreo-fox/blind-secrets) plugin.
+
+<details><summary>All 134 changes since 2.8.1</summary>
+
+### Home and Needs you
+
+- On a Paseo that allows it, Follow-up's agents pill can stand in for Paseo's subagents pill: pick it in Paseo's Settings → Chat.
+- A plugin's Needs-you button can open a link or take one input.
+- Follow-up can take one sidebar row instead of four: Follow-up's row, with buttons for Catch up, Dispatch, Pull requests and Settings that keep their counts. Turn on One row in Settings → Chats & display → In the sidebar.
+- Triage a repository's issues from the Pull requests page: an Issues tab with one key per decision (yours, duplicate, not planned, done, hand to an agent), each with Undo.
+- Loading states across Follow-up (Home, Catch up, Dispatch, Activity, Settings, the workspace panel) now show soft placeholders shaped like the content, or a spinner, instead of "Loading…" text.
+- Follow-up activity is one page for what Follow-up does on its own: whether it is healthy, what runs and when, what it did and what it cost. It replaces the usage page and the log. Open it from Activity on Home.
+- When something fails or waits, Home's Activity button shows a dot, and "Why", "See GitHub use", "History" and "Details" links lead to the cause.
+- When an agent asks you to run a command, Needs you shows the whole command with Copy and Open in terminal, which types it into a terminal tab named after the command in that workspace for you to check and run.
+- Rerun failed checks from Follow-up: on a pull request in Home and the side panel, on the Needs you card about it, and on the Pull requests page (one pull request or a selection). Agents can do it too.
+- Agents can ask you for a secret, like an API key, instead of asking in chat: paste it into its row in Needs you and it is saved to a file on the agent's machine. The agent only gets the path.
+- Dispatch's project choices and Catch up's cards show each project's own icon, the one Paseo's sidebar shows.
+- An agent can put Paseo's own sidebar back, as well as switch to Follow-up's view.
+- When an agent opens without Follow-up's tools, Home shows a notice and that agent's chat a card saying why and how to fix it, once.
+- Catch up has its own icon: a card with the next one tilted behind it, in the sidebar, on Home's Catch up button and in the command menu.
+- On a phone, a note you're dictating keeps its full height, Dispatch's buttons clear the home bar, and Report an issue keeps what you type in view.
+- Needs you shows each ask as its own item: a question's card shows only that question, never another ask's words beside it.
+- On a phone, a PR waiting on others offers Auto-merge in its row menu.
+- A turn stopped by a Claude or Codex usage limit now waits under Waiting on others with its reset time, instead of a Needs you and Catch up card. Without Smart Session's Pause at the limit, a single quiet line points to it.
+- On Paseo 0.21 and later, Follow-up asks Paseo how each new agent session takes its instructions, instead of guessing from the agent's provider.
+- Follow-up's text now follows Paseo's interface size (Settings → Appearance), so a larger size makes Follow-up larger too. Needs Paseo 0.21 or later.
+- The Pull requests page remembers what you set: its repository and List or Stats tab, PR stats' period and sort, and the activity page's period, across reloads, updates and your other devices.
+- With your list grouped by project, each project's header shows the project's icon from Paseo's sidebar. Needs Paseo 0.21 or later.
+- In dark mode on Paseo 0.21, the lines between pull requests and in Home, Catch up and chat lists are quiet again instead of near-white.
+- Past eight repositories, the Pull requests page's repository menu has a search field: type part of a name, then pick with the arrows and Enter. Dispatch's project and model lists search the same way.
+- On Paseo 0.21 and later, setup and Settings make Follow-up the whole sidebar in one click with Use Follow-up's view, and an agent can do it for you when you ask.
+- Follow-up opens faster on a phone: the workspace list it downloads leaves out finished history (merged PRs, settled repairs, answered questions), less than half what it was. The workspace view, Activity and search still read all of it.
+- The sidebar shows your last workspaces the moment Paseo opens, on your phone too, then updates them as fresh data arrives. Before, a phone or a new browser tab started with an empty sidebar until the host answered.
+- On a phone, the sidebar appears a little sooner after Paseo opens: the first frame draws only the rows that fit on screen.
+- Opening Paseo is lighter on a busy host: the Follow-up pill now sets itself up only for the chats on screen.
+
+### Questions and answers
+
+- The Assistant answers with live PR cards.
+- Today's brief shows the sources it was built from as logos on its date line. A source that failed or needs a sign-in shows in red or amber, and tapping it says why and how to fix it.
+- Every item in the brief shows what it is based on (the issue, pull request or message, and when), and one click opens it.
+- With the Dictation plugin installed, Follow-up's text boxes get a mic: answers, notes, replies, Ask, Dispatch and more. It's local, shows your words as you speak, and keeps the recording if transcribing fails.
+- Source discovery now finds your Pi MCP servers and only asks the coding agents you have turned on in Paseo. Pi's servers are listed with a note on why the brief can't read them yet.
+- With several hosts, Read, Reply, Make a task and Ask again on another host's answer, and every other action on its row, now act on that host instead of failing with "No question".
+
+### Repairs and PRs
+
+- Drafts show only in the Pull requests page's Drafts section and wear GitHub's draft icon and a muted "Draft" everywhere; hovering a row's status icon now says what it is, like "Checks: 11 passed".
+- Repeated GitHub reads ask whether anything changed, and an unchanged answer costs nothing.
+- The Pull requests page can add a failing optional check to a tracked pull request's repairs, like the workspace view.
+- The Pull requests page can group by stack: each stack is one card with its progress, what holds it and one Merge, the next PR to merge at the bottom and merged ones folded away.
+- Agents can say which files a task edits. Tasks touching the same files count as one when Follow-up suggests how to split work, and a file in several open PRs shows in Agent's tasks ("AGENTS.md is in 4 open PRs").
+- When the main agent hands a task to a coordinator, that coordinator's PRs send their failing checks and fixes to the coordinator, and the main agent gets one short line on which are green or failing.
+- With Follow-up on two hosts, the Pull requests page lists every host's PRs once, and Send fix, Add to repairs and Open workspace go to the host whose workspace tracks the PR.
+- Follow-up counts every GitHub request it makes, by what made it, and warns when one of its reads uses more than a fifth of an hourly limit. Agents' own gh commands are counted too, by name only.
+- When a GitHub limit runs low, your clicks go first, then agents' tools, and background reads wait.
+- Rerun failed checks works on GitLab merge requests too: it retries the merge request's latest pipeline.
+- A new agent whose first message names one of your open tasks is linked to it: the task lists the agent, and the agent can register its own PRs and update that task. Turn it off in Settings → Agents → Hand-offs link their task.
+- Merge uses your repository's merge queue: "Add to merge queue" on Graphite (its label) and GitHub, queue state on every PR ("Queued, 3rd", "Removed from queue"), Remove and Fast-track in the menu, and a per-repo override.
+- The Pull requests page's pane has the PR's ⋯ menu in its header, on a phone too, so Copy link, Mark as draft, the merge queue and the other row actions are there while the PR is open.
+- Picking reviewers starts with the people Follow-up suggests (the ones last asked on that repository) when nothing is saved, on the Pull requests page and in a workspace's PR sheet alike.
+- The pane's waiting line names the ask about that PR when its workspace has one.
+- Without grouping, every PR in a stack shows it at a glance: a rail joins it to the rest of its stack, and its place says which stack on hover.
+- Settings → General → Developer can send Follow-up's reports to one of your workspaces on this machine instead of GitHub: each becomes a private task for its agent, and a repeat of the same bug adds to it.
+- On a phone, a dictation bar's Done and Retry stay in view above a sheet's buttons, so you never scroll to stop a recording.
+- Settings → PR statistics, its Turn on sheet and the reviewer lists now show placeholders shaped like what is loading, instead of a spinner or a "Loading…" line.
+- A workspace with PRs in several repositories keeps each repository's own rules: the agent is told which ones it merges itself, and which workflow and review command each one uses.
+- Pull requests: review bots' badges and buttons in comments now show, SVG badges included, inline at text height and still opening their links; an image that can't load shows its alt text instead of a broken icon.
+- With Follow-up on two hosts or more there is one Assistant, on one host (its header names it); only that host writes today's message and runs Compass, AI priority and PR statistics, so nothing runs twice.
+- Hover a PR link anywhere in Follow-up to preview the PR: its status, checks, reviews, description, conversation and files. Click it to open the PR in Pull requests; Cmd-click still opens GitHub.
+- PR links in agent cards and linked items preview and open the PR too; the workspace's PR sheet has Open in Pull requests, and a PR's pane names its workspace's waiting item.
+- Pull requests opens the PR you clicked at once, before the list loads, and a PR you previewed draws instantly. Loading shows skeletons and spinners, never static text, and a failed read offers Retry.
+- A PR's Stack section on the Pull requests page folds its merged PRs into one "4 merged" row where they sit; press it to show them, press again to fold.
+- A PR link's hover preview now opens beside the chat or panel the link sits in when there's room, instead of covering what you're reading; it opens below or above as before when the side has less room.
+
+### The Assistant and AI priority
+
+- With an MCP endpoint set, the priority ranker, the Summary, Linked items and the Linear queue read through it too, and Settings counts their reads.
+- AI priority reads back to the start of your last workday, so on a Monday it sees what people asked for on Friday, and it reads more of your Linear queue.
+
+### Providers and helper agents
+
+- When an agent hands off a task and the agent doing it goes quiet, Follow-up reminds it to report and, after 30 minutes, tells the main agent; growing task lists get one tip on splitting the work (Settings → Agents → Coordination tips).
+- Settings → Agents sets how long secrets you gave agents stay on disk: 30 days by default, and never past the workspace's archive.
+- When an agent gets none of Follow-up's tools, it and Settings now say the real reason with its fix (Enable tools off, the provider's Paseo tools off, or a Pi without MCP) instead of always blaming your tool settings.
+- When your Paseo tool settings block some of Follow-up's tools for a provider, Settings → Agents says which ones and where to allow them, and the agent is told too, so it says so instead of trying a tool it can't use.
+
+### Agents and tools
+
+- When a chat has subagents, Follow-up's pill counts every agent under it, at every depth, and opens the whole tree with a line on what each one is doing. A permission prompt two levels down now shows above the message box.
+- Agents can read the tree of agents under a chat with a new tool.
+- When other agents' reports keep the main agent busy, its line in the workspace view says so ("20 messages in the last hour · 14 from agents") and the agent gets one tip to hand areas to coordinators.
+- Agents read the whole Follow-up activity page with one tool.
+- An agent made the main agent mid-session can now tell you what it needs, and Follow-up never asks an agent to use a tool its session doesn't have.
+- A background job stopped with Ctrl-C or a hang-up now always reports the exit its command returned. Before, it could report the stop signal's code instead when the command ended at the same moment.
+
+### Setup, Settings and updates
+
+- Installed from Paseo's plugin list? Follow-up now updates itself there too, with the Beta channel and rollback; the first update moves it to npm and keeps your settings. Copies that can't update say why and how to fix it.
+- With Follow-up on two hosts or more, your settings are the same on every host: change one anywhere and the others follow. If two hosts were set up differently, one card asks which host's settings to keep.
+- With Follow-up on two hosts or more, Settings → General starts with a Hosts card: each host's Follow-up version and what its update is doing. Update or Update all brings every host to the same version.
+- Setup ends with an optional Works well with page, also in Settings → General: install Navigator or Smart Session in one click, and a plugin you already have doesn't show.
+- Sources can come from one MCP endpoint you set in Settings → Sources → Connections, with its key in a file only you can read. It is tried first; when it can't be reached, Connections says why and sources are read the usual way.
+- Issue triage is off until you turn it on in Settings → Pull requests, where you also choose the repositories, which issues show and which buttons appear.
+- Updates never replace a copy of Follow-up you installed from a local folder or a Git checkout, even one you swap in while an update is being checked.
+
+### Performance
+
+- Follow-up uses about 4 MB less memory on the machine that runs it.
+- Follow-up gives back the memory a busy period used once things go quiet, instead of holding up to about 45 MB of it.
+- The app loads about 150 KB less code when Follow-up opens, so it starts a little faster, especially on phones.
+
+### Phone
+
+- Dictating in Follow-up's boxes on a phone: when the screen locks, a call comes or the mic is taken, what you said is kept and transcribed. A dropped connection or a reload never loses a recording.
+- Follow-up opens about 0.8 seconds sooner in the Paseo app on your phone, and a little sooner on a computer too.
+- Follow-up shows your workspaces sooner when it opens, especially on phones.
+
+### More
+
+- Write to the Assistant from your own Telegram bot, by text or voice note: it answers in the same chat, and agents can message you there too, with your reply going back to the one that asked.
+- Telegram pairing now guides you with a one-tap link and clear bot replies, the pairing code never reaches the Assistant, a lone message goes in about 3 s instead of 30, and a failed reaction is tried again.
+- Follow-up has a new icon, drawn to match the other plugins.
+- The Assistant's panel has a one-line row of the sources it can read now, with what isn't live and a Connect button.
+- Secret requests take their idea from the [Blind Secrets](https://paseo.sh/plugins/grigoreo-fox/blind-secrets) plugin.
+- When the Assistant passes your words to an agent, the agent's chat shows them as a message sent by the Assistant, not as if you had typed them there. The message still says the words are yours.
+- The Assistant's workspace header in Paseo now reads just "Assistant" instead of showing an old folder name beside it.
+- In a pull request's description, the Comment button over selected text now takes the click even where it overlaps the Conversation header.
+- Dictating in Follow-up's boxes: a crash or closed tab loses a few seconds at most, never a whole part. When your device can't store the recording, the bar says to keep the page open instead of "Saved on this device".
+- With Follow-up on two hosts or more, Dispatch has a Host row: pick the machine the new workspace starts on. It picks where you started work last, and the Assistant can start work on another host too.
+- With Follow-up on two hosts or more, Follow-up activity's AI usage adds up every host, says each host's part, and names any host it couldn't count.
+- After a dropped connection, Follow-up catches up with only what changed while you were away, instead of reloading every workspace.
+
+### Fixes
+
+- On a phone with Paseo 0.21.2 or later, the sidebar list no longer ends with an empty band above Paseo's buttons.
+- A question an agent asks just before it stops now shows as its question card in the chat, instead of a one-line "Waiting on your answer" with nothing to answer.
+- Today's headline now says how many things still need you ("Nothing new since yesterday · 3 need you"), so it never reads as nothing to do while work waits on you.
+- The Chat section shows each message another agent sends as its own row, and the agent's replies on either side no longer run together.
+- Adding reviewers to many pull requests at once no longer reads "timed out" on a slow machine when the reviewers were asked: each PR shows when it really finishes, and Undo still takes back exactly who was asked.
+- Fixed card images flickering between one and two columns several times a second when your scrollbars take space: scroll views now keep the scrollbar's room, and a card's width no longer ping-pongs.
+- A task set to follow a PR's merge or deploy no longer waits forever when that PR is closed without merging: it goes to the agent at once, saying the PR closed unmerged.
+- A closed pull request never shows as an open row on the Pull requests page.
+- With Follow-up on two hosts, reloading the app no longer starts Home and the sidebar empty: each host's last list and Needs you show at once.
+- The GitHub limit in Follow-up's activity page no longer jumps between two numbers, and Follow-up slows its own reads as soon as either of GitHub's counters for your account runs low.
+- A handed-off task waiting on open PRs or a re-check date no longer brings back "Hand-off quiet" every time its owner goes idle; it waits for the PR or the date, and is said once.
+- On a desktop, clicking the mic in Home's "Search, or ask the Assistant" box starts a recording again; the mic no longer slides away from the pointer mid-click.
+- Follow-up's agent hook acts only when an agent's turn runs it. Loading it from another program no longer leaves that program waiting for input that never comes.
+- Every icon-only button now says what it is when you hover it, or long-press it on a phone. The Assistant's row of sources names each one and what it reads there.
+- Sources that no known app matches get their own icon or first letter, so they no longer all look the same.
+- Recording into a setting of a feature that's off (like the Sources notes) no longer looks greyed out: the settings show at full strength while you dictate or type there.
+- Settings → Updates no longer says going back to the old plugin id failed when the old version is running again after a move from 1.x.
+- Agents no longer stop to file an end-of-turn report after a turn that only answered in words, which saves a model request each time. Their last Needs-you item stays as it was.
+- An agent ending its turn with a long "nothing needed" note no longer has it refused and retried. The note is shortened to fit on one line instead.
+- An agent can no longer bundle two asks into one Needs-you line; anything else you must do gets its own card with its own Done.
+- Home's sources line no longer keeps a failure after a later check or read of that source worked.
+- On a wide screen, a workspace's panel no longer draws one column for a moment before its columns, and a first click in it (such as More context on a question) is no longer lost.
+- Opening a workspace that tracks hundreds of pull requests no longer uses up your GitHub limit: merged pull requests aren't read again, closed ones are only checked for a reopen, and open ones still update at once.
+- Clicks on the Pull requests page's rows can no longer be refused for good after the computer's clock jumps: the "list just changed under the pointer" check now uses a clock that only moves forward.
+- Merging a stacked pull request after its parent merged no longer lands it in the parent's leftover branch. The Pull requests page says the parent merged and offers Retarget to main in one click, with Undo.
+- AI priority no longer skips a ranking when the model's answer comes back slightly malformed: it repairs the answer, keeps every usable item, and asks once more only when nothing could be used.
+- A restack goes to the agent a minute after its parent merges, even when Auto-send has used its hourly pace. A repair that waits longer now says since when and why on its pull request and in the sidebar.
+- PR stats: each column now reads as one. The number sits right after its bar, and the extra room goes between columns, so a short number no longer looks like it belongs to the next column.
+- When an agent gets none of Follow-up's tools while your Paseo settings are on, Follow-up no longer blames a setting or tells you to restart Paseo: it names the cause it can see, or says the settings are on.
+- Paseo's own helper agents (commit messages, branch names) no longer show "Agents on ... get none of Follow-up's tools" on Home.
+- Registering a PR in another team's repository no longer tells the agent that the developer merges everything: a repository set to Agent merges keeps it.
+- Cancelled checks no longer read as failed: Follow-up waits for the newer run that cancelled them, and a required check cancelled with nothing newer (a time limit, a manual cancel) reads "Check cancelled" with Rerun one click away.
+- Opening a PR from a link no longer makes the Pull requests page jump: the PR's pane is its full width from the first frame, and its waiting line already has its place.
+- A child agent that Session Guard paused while it sat idle no longer holds the whole workspace: repairs and messages to the main agent go out when the main agent is free.
+- Opening Paseo is lighter on a big install: Follow-up no longer downloads your whole workspace list on every open.
+
+</details>
+
 ## 2.8.1 (2026-12-15)
 
 One fix for 2.8.0.

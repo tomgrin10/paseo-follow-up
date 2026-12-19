@@ -1,1 +1,0 @@
-- On Paseo 0.21 and later, setup and Settings make Follow-up the whole sidebar in one click with Use Follow-up's view, and an agent can do it for you when you ask.

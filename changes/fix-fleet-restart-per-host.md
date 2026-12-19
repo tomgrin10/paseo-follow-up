@@ -1,1 +1,0 @@
-- With Follow-up on two hosts, reloading the app no longer starts Home and the sidebar empty: each host's last list and Needs you show at once.

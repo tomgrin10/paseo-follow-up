@@ -1,1 +1,0 @@
-- On a phone, the sidebar appears a little sooner after Paseo opens: the first frame draws only the rows that fit on screen.
