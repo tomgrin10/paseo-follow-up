@@ -377,7 +377,9 @@ Code's own file, and the job guard granting exactly ToolSearch and the planned t
 (`nothing-runs-unset`, invariant 322): on the agent reader a recipe starts off, a read uses only servers the developer
 turned on, and the morning's background check lists only those. Viewing never spends: Settings opening asks only the
 CLIs' lists, so a server no turn has looked at shows as found, with the CLI's health and a switch; turning it on lists
-it, and Check sources again lists the rest. Measured 2026-12-08 (Claude Code 2.1, Haiku): a listing turn of two servers (39 tools) ~40 s and ~2 cents; `claude
+it, and Check sources again lists the rest. A server kept with no tools is listed again only on the developer's
+explicit action (Check sources again, setup's Test), never in the background (invariant 997). User-scoped servers come from
+`claudeJsonPath()`: `$CLAUDE_CONFIG_DIR/.claude.json`, else `~/.claude.json`, from the first turn on. Measured 2026-12-08 (Claude Code 2.1, Haiku): a listing turn of two servers (39 tools) ~40 s and ~2 cents; `claude
 mcp list` ~8 s for 23 servers.
 
 ### The MCP endpoint

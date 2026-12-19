@@ -1,0 +1,1 @@
+- Sources from your own Claude Code MCP servers (not only claude.ai connectors) now show their tools on hosts without mcpproxy, and Test lists a server again when it came up empty.
