@@ -1,3 +1,4 @@
+import { isBotActor } from "../shared/bot";
 import { checkVerdict, latestChecks } from "../shared/latest-checks";
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
@@ -110,10 +111,11 @@ export function parsePr(pr: Node, trunk: string, observedAt: string, required: s
     changesRequested: changesRequested(pr.latestReviews?.nodes ?? []),
     reviewers: {
       author: pr.author?.login ?? null,
-      requested: (pr.reviewRequests?.nodes ?? []).flatMap((r: Node) => r.requestedReviewer?.__typename === "User" && r.requestedReviewer.login !== pr.author?.login && !r.requestedReviewer.login.endsWith("[bot]") ? [r.requestedReviewer.login] : []),
+      requested: (pr.reviewRequests?.nodes ?? []).flatMap((r: Node) => r.requestedReviewer?.__typename === "User" && r.requestedReviewer.login !== pr.author?.login && !isBotActor(r.requestedReviewer) ? [r.requestedReviewer.login] : []),
       teams: (pr.reviewRequests?.nodes ?? []).flatMap((r: Node) => r.requestedReviewer?.__typename === "Team" ? [r.requestedReviewer.slug] : []),
-      reviewed: [...new Set<string>((pr.latestReviews?.nodes ?? []).flatMap((r: Node) => r.author?.__typename === "User" && r.author.login !== pr.author?.login && !r.author.login.endsWith("[bot]") && ["APPROVED", "CHANGES_REQUESTED", "COMMENTED"].includes(r.state) ? [r.author.login] : []))],
-      complete: !!pr.author?.login && pr.reviewRequests?.pageInfo?.hasNextPage === false && pr.latestReviews?.pageInfo?.hasNextPage === false && pr.reviewRequests.nodes.every((r: Node) => ["User", "Team"].includes(r.requestedReviewer?.__typename)),
+      reviewed: [...new Set<string>((pr.latestReviews?.nodes ?? []).flatMap((r: Node) => r.author?.__typename === "User" && r.author.login !== pr.author?.login && !isBotActor(r.author) && ["APPROVED", "CHANGES_REQUESTED", "COMMENTED"].includes(r.state) ? [r.author.login] : []))],
+      complete: !!pr.author?.login && pr.reviewRequests?.pageInfo?.hasNextPage === false && pr.latestReviews?.pageInfo?.hasNextPage === false && // A requested bot is read and set aside, not an unknown (invariant 1067): the read stays complete.
+        pr.reviewRequests.nodes.every((r: Node) => ["User", "Team", "Bot"].includes(r.requestedReviewer?.__typename)),
     },
     mergeWhenReady: "unknown",
     threads: threads.nodes.filter((t: Node) => !t.isResolved).map((t: Node) => threadOf(t, observedAt)),

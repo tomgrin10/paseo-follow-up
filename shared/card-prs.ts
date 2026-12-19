@@ -1,6 +1,6 @@
 import type { PrsBlock } from "./cards";
 import { changeNoun, parsePrKey, refOf } from "./forge";
-import { reviewerLabel } from "./reviewers";
+import { countsAsReviewer, hasReviewers, reviewerLabel } from "./reviewers";
 import { sectionAsks, type Inbox, type Outcome, type Row } from "./pr-inbox";
 
 /**
@@ -88,7 +88,7 @@ export function prsRow(key: string, inbox: Inbox | null, outcome: Outcome | unde
     return { ...base, state: "failed", word: `Not requested: ${outcome.reason ?? "try again"}`, tone: "warning", button: ask ? { ...ask, label: "Retry", compact: "Retry" } : null, changed: false };
   }
   // Reviewers asked by someone else since (the page, GitHub, another agent): who, in place, and no button.
-  if (p.reviewers.length) return { ...base, state: "asked", word: `${full(p.reviewers.map(r => r.name ?? r.login).map(first))} asked`, tone: "muted", button: null, changed: true };
+  if (hasReviewers(p)) { const people = p.reviewers.filter(r => countsAsReviewer(r, p.author.login)); return { ...base, state: "asked", word: `${full(people.map(r => r.name ?? r.login).map(first))} asked`, tone: "muted", button: null, changed: true }; }
   const tail = `${checksLine(row)}`;
   // Why the page won't ask here: its own word, else the draft (a draft takes no reviewers until it's ready).
   if (row.section !== "noreviewers") return { ...base, state: "cant", word: row.word.text || (p.draft ? `Draft · ${tail}` : tail), tone: "muted", button: null, changed: true };
@@ -159,7 +159,7 @@ export function removedToast(keys: readonly string[], logins: readonly string[],
 
 /** `more` by what each waits on now: "+5 still running checks", "+5: 3 running checks, 2 ready". */
 export function moreLine(keys: readonly string[], inbox: Inbox): string | null {
-  const live = keys.map(k => inbox.rows.get(k)).filter((r): r is Row => !!r && r.pr.state === "OPEN" && !r.pr.reviewers.length);
+  const live = keys.map(k => inbox.rows.get(k)).filter((r): r is Row => !!r && r.pr.state === "OPEN" && !hasReviewers(r.pr));
   if (!live.length) return null;
   const running = live.filter(r => r.pr.checks.state === "running").length;
   const failed = live.filter(r => r.pr.checks.state === "failed").length;

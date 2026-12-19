@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { isBotActor } from "./bot";
 import { lazySchema } from "./lazy-schema";
 
 /**
@@ -68,11 +69,8 @@ export type StatsRecord = z.infer<typeof statsRecordSchema>;
 
 type Node = Record<string, any>;
 const seconds = (iso: unknown): number | null => { if (typeof iso !== "string") return null; const ms = Date.parse(iso); return Number.isFinite(ms) ? Math.floor(ms / 1000) : null; };
-/** A bot by GitHub's own type, or a login ending in `[bot]`. The ignore list is applied later (metrics). */
-export function isBotActor(actor: Node | null | undefined): boolean {
-  if (!actor) return false;
-  return actor.__typename === "Bot" || (typeof actor.login === "string" && /\[bot\]$/i.test(actor.login));
-}
+/** A bot by GitHub's own type, or a login ending in `[bot]` (shared/bot.ts). The ignore list is applied later (metrics). */
+export { isBotActor };
 const STATE = { OPEN: "O", MERGED: "M", CLOSED: "C" } as const;
 const REVIEW = { APPROVED: "A", CHANGES_REQUESTED: "C", COMMENTED: "M", DISMISSED: "D" } as const;
 

@@ -1,0 +1,1 @@
+- A pull request reviewed only by bots or by its own author now counts as having no reviewers, so Add reviewers works on it and it shows under No reviewers yet.

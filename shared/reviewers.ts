@@ -1,4 +1,5 @@
 import { realPrError } from "./pr-error";
+import { isBotActor } from "./bot";
 import { z } from "zod";
 import type { ListPr as Pr } from "./list";
 import { parsePrKey, refOf } from "./forge";
@@ -158,6 +159,19 @@ export function askedFor(repo: string, author: string | null | undefined, config
 export function pickerStart(saved: readonly ReviewerEntry[], suggested: readonly ReviewerEntry[] | undefined): ReviewerEntry[] {
   return saved.length ? [...saved] : [...suggested ?? []];
 }
+
+/**
+ * Who counts as a PR's reviewer (invariant 1067, `reviewers-are-people`): a requested team, or a person who is neither
+ * the PR's author nor a bot (shared/bot.ts). A bot's review or request and the author's own review never make a PR
+ * "have reviewers": Add reviewers' refusal, the "No reviewers yet" section, its preset, the Home card and list_prs all ask this.
+ */
+export function countsAsReviewer(r: { login: string; team?: boolean; bot?: boolean }, author: string | null | undefined): boolean {
+  if (r.team) return true;
+  if (r.bot || isBotActor(r)) return false;
+  return !author || r.login.replace(/^@/, "").toLowerCase() !== author.toLowerCase();
+}
+/** Whether any of a Pull requests page PR's reviewers counts (`countsAsReviewer`). */
+export const hasReviewers = (p: { reviewers: readonly { login: string; team?: boolean; bot?: boolean }[]; author: { login: string } }) => p.reviewers.some(r => countsAsReviewer(r, p.author.login));
 
 export function noReviewers(pr: Pr): boolean {
   const s = pr.snapshot;

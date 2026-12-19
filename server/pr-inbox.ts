@@ -1,3 +1,4 @@
+import { isBotActor } from "../shared/bot";
 import { randomUUID } from "node:crypto";
 import { checkVerdict, latestChecks } from "../shared/latest-checks";
 import { readFile } from "node:fs/promises";
@@ -217,7 +218,7 @@ export function parsePrNode(n: Node, logins: readonly string[], requested: Reado
   for (const r of n.reviewRequests?.nodes ?? []) {
     const who = r.requestedReviewer; if (!who) continue;
     if (who.__typename === "Team") reviewers.push({ login: `@${who.combinedSlug}`, team: true, state: "waiting" });
-    else if (who.login && who.login !== author) reviewers.push({ login: who.login, ...(who.name ? { name: who.name } : {}), ...(who.__typename === "Bot" ? { bot: true } : {}), state: "waiting" });
+    else if (who.login && who.login !== author) reviewers.push({ login: who.login, ...(who.name ? { name: who.name } : {}), ...(isBotActor(who) ? { bot: true } : {}), state: "waiting" });
   }
   let yourReview: InboxPr["yourReview"] = null;
   for (const r of n.latestReviews?.nodes ?? []) {
@@ -225,7 +226,7 @@ export function parsePrNode(n: Node, logins: readonly string[], requested: Reado
     const state = r.state === "APPROVED" ? "approved" : r.state === "CHANGES_REQUESTED" ? "changes" : r.state === "COMMENTED" ? "commented" : null;
     if (!state) continue;
     if (me(login)) yourReview = { state, at: ms(r.submittedAt) };
-    if (!reviewers.some(x => x.login === login)) reviewers.push({ login, ...(r.author?.name ? { name: r.author.name } : {}), ...(r.author?.__typename === "Bot" ? { bot: true } : {}), state });
+    if (!reviewers.some(x => x.login === login)) reviewers.push({ login, ...(r.author?.name ? { name: r.author.name } : {}), ...(isBotActor(r.author) ? { bot: true } : {}), state });
   }
   const threads = n.reviewThreads?.nodes ?? [];
   const resolved = threads.filter((t: Node) => t.isResolved).length;

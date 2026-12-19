@@ -15,7 +15,7 @@ import { PAGE } from "./paged";
 import { changeNoun, forgeOf, prKeyOf, type ChangeNoun, type Forge, refOf, prRef } from "./forge";
 import { baseMergedStatus } from "./pr-actions";
 import { waitingOnWords } from "./pr-ownership";
-import { reviewerConfig, reviewerConfigSchema, type ReviewerConfig } from "./reviewers";
+import { hasReviewers, reviewerConfig, reviewerConfigSchema, type ReviewerConfig } from "./reviewers";
 import { NO_PRESET, lastAskedSchema, presetWords, reviewerPreset, type LastAsked, type ReviewerPreset } from "./reviewer-preset";
 import { filterItems } from "./search";
 import { inQueue, queueButton, queueEntrySchema, queueEventSchema, queueState, queueWords, repoQueueSchema, type QueueState } from "./merge-queue";
@@ -414,7 +414,7 @@ function needOf(p: InboxPr, logins: readonly string[], now: number): SectionId |
   if (changesAsk(p) || p.threads.fromOthers && p.threads.total > p.threads.resolved) return "returned";
   if (p.inQueue || p.autoMerge || inQueue(inboxQueueState(p, now))) return "merging";
   if (p.mergeable === "clean" && p.canMerge && (p.decision === "approved" || p.decision === "none") && p.checks.state !== "failed" && p.checks.state !== "running") return "ready";
-  if (!p.reviewers.length && p.decision === "required") return "noreviewers";
+  if (!hasReviewers(p) && p.decision === "required") return "noreviewers";
   return "waiting";
 }
 
@@ -599,7 +599,7 @@ export function buildInbox({ prs, logins, now, seen = {}, repo = null, sections:
     const n = section === "ready" ? mergeCount(p, stacks) : 1;
     const key = prKey(p);
     // Only a PR Add reviewers can take gets whom it would ask (the developer's own, open, ready, with nobody on it).
-    const preset = mineOf(p, logins) && p.state === "OPEN" && !p.draft && !p.reviewers.length && canAsk(p) ? reviewerPreset({ pr: p, prs, logins, config: reviewers, lastAsked }) : null;
+    const preset = mineOf(p, logins) && p.state === "OPEN" && !p.draft && !hasReviewers(p) && canAsk(p) ? reviewerPreset({ pr: p, prs, logins, config: reviewers, lastAsked }) : null;
     const word = section === "noreviewers" && !parent ? { text: !canAsk(p) ? ONLY_MAINTAINERS_ASK : preset ? presetWords(preset) : NO_PRESET, tone: "muted" as const } : wordOf(p, section, parent, now, logins);
     const reviewing = p.state === "OPEN" ? reviews[key] ?? 0 : 0;
     // Ready for review is the author's: someone else's draft in Drafts has no primary.
@@ -912,7 +912,7 @@ export function refuseWhy(action: BatchKind, r: Row, picked?: readonly string[])
       // The pane's Add (invariant 376) asks the people picked beside those already there; only a pick of nobody new is refused.
       // GitHub lists a team as @org/team and the picker sends org/team, so both sides drop the @ before comparing.
       if (picked?.length) return picked.every(l => p.reviewers.some(x => x.state === "waiting" && bareLogin(x.login) === bareLogin(l))) ? "already asked" : null;
-      return p.reviewers.length ? "has reviewers" : null;
+      return hasReviewers(p) ? "has reviewers" : null;
     case "draft":
       if (!r.mine) return theirs;
       return p.draft ? "already a draft" : null;
