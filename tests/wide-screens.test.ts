@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { readFileSync, readdirSync } from "node:fs";
 import { BESIDE_MIN, CONTEXT_MAX, MEASURE_PX, PANE_PX, READER_TEXT_MAX, WIDE_FORM_MAX, WIDE_FORM_MIN, WIDE_MIN, WIDE_READERS, questionColumns, questionLayout } from "../shared/question-layout";
 import { indexDefaultFraction } from "../shared/view-r";
 import { INVARIANTS } from "../shared/status-invariants";
@@ -73,6 +73,19 @@ test("wide: the render harness shoots every desktop shot again at 2000x1050 by d
   const src = readFileSync(new URL("../scripts/screenshots.mjs", import.meta.url), "utf8");
   assert.match(src, /arg\("--wide", "2000x1050"\)/, "the default wide size");
   assert.match(src, /viewport\.width !== BASE_DESKTOP\.width/, "every desktop-width shot gets its wide copies");
+});
+
+test("wide: a wide copy starts from the shot's setup, and its mid-drive frames get their own names", () => {
+  // 2026-12-17 scan: 8 scenes' wide copies re-ran a drive on what the base shot left (a row it had dismissed, a switch it
+  // had turned off, a setting it had changed) and failed; their shoot.now frames saved over the base's 1440 ones.
+  const src = readFileSync(new URL("../scripts/screenshots.mjs", import.meta.url), "utf8");
+  const shoot = src.slice(src.indexOf("const shoot = guard("), src.indexOf("shoot.side = guard("));
+  assert.ok(shoot.length > 200, "found makeShooter's shoot");
+  assert.equal(shoot.match(/await options\.setup\(\)/g)?.length, 2, "setup runs before the base and before every wide copy");
+  assert.match(shoot, /shoot\.now = async \(name, page, theme\) => save\(widePass \? `\$\{name\}-w\$\{widePass\}` : name/, "a wide copy's shoot.now frame is named -w<width>");
+  const scenes = readdirSync(new URL("../scripts/shots/", import.meta.url)).filter(f => f.endsWith(".mjs"));
+  const doubled = scenes.filter(f => /\.now\([^)]*widePass/.test(readFileSync(new URL(`../scripts/shots/${f}`, import.meta.url), "utf8")));
+  assert.deepEqual(doubled, [], "shoot.now names the wide frame itself; a scene adding -w<width> again doubles it");
 });
 
 test("wide: a wide copy's sideways check measures the window it is drawn in, and its log names the width", () => {

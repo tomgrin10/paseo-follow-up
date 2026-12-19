@@ -10,7 +10,7 @@ export default {
   review: true,
   traits: ["needs-you-states"],
   init: k => { kit = k; },
-  run: ({ shoot, call, home, out }) => enterSendShots({ shoot, call, home, out }),
+  run: ({ shoot, call, home, out, seeded }) => enterSendShots({ shoot, call, home, out, seeded }),
 };
 
 /**
@@ -22,7 +22,7 @@ export default {
  * Enter never send; on a phone Enter adds a line. Renders the reply box with a two-line message, light and dark.
  * Writes `enter-send.json`; a failed check fails the run.
  */
-async function enterSendShots({ shoot, call, home, out }) {
+async function enterSendShots({ shoot, call, home, out, seeded }) {
   const { DESKTOP, PHONE, failures, log, openChat, openHome, pick } = kit;
   const checks = [];
   const check = (name, okay, detail = {}) => { checks.push({ name, ok: !!okay, ...detail }); if (!okay) failures.push(`enter-send: ${name}`); log(`enter-send check ${okay ? "ok" : "FAILED"}: ${name} ${JSON.stringify(detail)}`); };
@@ -54,6 +54,15 @@ async function enterSendShots({ shoot, call, home, out }) {
   // After a send, wait out SubmitScope's double-press guard (600 ms) so the next press is a new one.
   const sent = async (page, box) => { const ok = await settle(page, async () => await box.inputValue() === ""); await page.waitForTimeout(700); return ok; };
   const kept = async (page, box, want) => { await page.waitForTimeout(700); return await box.inputValue() === want; };
+  // The drive ends by answering ny-lone's Q1. Its setup asks it again once answered, so a wide copy (invariant 301)
+  // finds the question open, not the base's answer.
+  const lone = pick("ny-lone"); let answered = false;
+  const reopen = { setup: async () => {
+    if (!answered) return;
+    const agentId = seeded.workspaces.find(w => w.key === "ny-lone").agentId;
+    await call("follow.ask-question", { agentId, title: "Missing keys", question: "When a key is missing in both the regional and the base language, what should show?", options: [{ letter: "A", label: "The English text" }, { letter: "B", label: "The key itself" }] });
+    answered = false;
+  } };
   await shoot("enter-send-check", DESKTOP, "dark", async page => {
     const box = await overseer(page);
     // Paseo's default (nothing stored): Enter sends, Shift+Enter adds a line.
@@ -89,20 +98,19 @@ async function enterSendShots({ shoot, call, home, out }) {
     check("setting unreadable: falls back to Enter sends", await sent(page, box), { value: await box.inputValue() });
     await setting(page, undefined);
     // A question's Something else answer (questions.tsx): Enter sends the answer.
-    const lone = pick("ny-lone");
     await openChat(page, lone.title, lone.prompt);
     await page.getByRole("button", { name: "Follow-up", exact: true }).last().click();
     await visible(page.getByText("Missing keys")).waitFor();
     await visible(page.getByRole("radio", { name: /^Something else/ })).click();
-    const answer = visible(page.getByLabel("Your answer to Q1, required"));
+    const answer = visible(page.getByLabel(/^Your answer to Q\d+, required$/));
     await answer.fill("Show the key itself");
     await page.keyboard.press("Shift+Enter"); await page.keyboard.type("and log it.");
     check("Something else: Shift+Enter adds a line", await answer.inputValue() === "Show the key itself\nand log it.", { value: await answer.inputValue() });
-    await page.keyboard.press("Enter");
-    const gone = await settle(page, async () => await page.getByLabel("Your answer to Q1, required").filter({ visible: true }).count() === 0);
+    await page.keyboard.press("Enter"); answered = true;
+    const gone = await settle(page, async () => await page.getByLabel(/^Your answer to Q\d+, required$/).filter({ visible: true }).count() === 0);
     const q = gone ? null : await answer.inputValue().catch(() => null);
     check("Something else: Enter sends the answer", gone, { value: q });
-  });
+  }, reopen);
   // Phone: Enter is a new line whatever the setting.
   await shoot("enter-send-phone-check", PHONE, "light", async page => {
     const box = await overseer(page, PHONE);

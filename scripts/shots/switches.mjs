@@ -84,7 +84,7 @@ async function switchesShots({ shoot, call, seeded, home }) {
   const TWO = [["desktop", DESKTOP, "light"], ["phone", PHONE, "dark"]];
   for (const [id, category, label] of [["dispatch", "new", "Dispatch"], ["compass", "brief", "Compass"]]) {
     for (const [device, size, theme] of FOUR) {
-      await setFeature(id, true);
+      // Every drive below turns its switch off: its `setup` turns it back on, so a wide copy (invariant 301) starts on.
       await shoot(`sw-settings-${id}-off-${device}-${theme}`, size, theme, async page => {
         await page.setViewportSize(size); await openSettingsAt(page, category, size);
         const card = page.getByTestId(`feature-switch-${id}`).filter({ visible: true }).first();
@@ -100,7 +100,7 @@ async function switchesShots({ shoot, call, seeded, home }) {
         const state = (await call("follow.features", {})).features.find(f => f.id === id);
         if (state?.on !== false) throw new Error(`sw-settings-${id}: follow.features still reads ${label} on after the switch`);
         await page.waitForTimeout(600); await noSideways(page, `sw-settings-${id}-off`);
-      });
+      }, { setup: () => setFeature(id, true) });
     }
     await setFeature(id, true);
   }
@@ -118,7 +118,6 @@ async function switchesShots({ shoot, call, seeded, home }) {
   const dispatchButton = page => page.getByRole("button", { name: /^Dispatch( \(.+\))?$/ });
   const dispatchRow = page => page.getByText("Export the audit log as CSV", { exact: true });
   for (const [device, size, theme] of TWO) {
-    await setFeature("dispatch", true); await seed();
     await shoot(`sw-home-dispatch-off-${device}-${theme}`, size, theme, async page => {
       await openHome(page); await page.setViewportSize(size);
       await dispatchRow(page).filter({ visible: true }).first().waitFor({ timeout: 30_000 });
@@ -132,13 +131,13 @@ async function switchesShots({ shoot, call, seeded, home }) {
       // The sidebar's Dispatch row (and any other "Dispatch" on the page).
       await gone(page.getByText("Dispatch", { exact: true }), "the sidebar's Dispatch row");
       await page.waitForTimeout(600); await noSideways(page, "sw-home-dispatch-off");
-    });
+    }, { setup: async () => { await setFeature("dispatch", true); await seed(); } });
   }
   await setFeature("dispatch", true);
+  const compassOn = { setup: async () => { await setFeature("compass", true); await seed(); } };
   const nobody = page => page.getByLabel(/^Needs you: ACME-177, nobody's on it/);
   const reason = page => page.getByText("Dana: acme demo Thu, APP-142 first");
   for (const [device, size, theme] of TWO) {
-    await setFeature("compass", true); await seed();
     await shoot(`sw-home-compass-off-${device}-${theme}`, size, theme, async page => {
       await openHome(page); await page.setViewportSize(size);
       await nobody(page).filter({ visible: true }).first().waitFor({ timeout: 30_000 });
@@ -153,12 +152,11 @@ async function switchesShots({ shoot, call, seeded, home }) {
       await gone(reason(page), "AI priority's Compass reason line");
       await gone(page.getByText(/your Linear queue$/i), "the brief pane's Since block");
       await page.waitForTimeout(600); await noSideways(page, "sw-home-compass-off");
-    });
+    }, compassOn);
   }
   // Why it matters, in Home's detail pane on Billing retries (desktop and phone alike).
   const why = page => page.getByText("Why it matters", { exact: true });
   for (const [device, size, theme] of TWO) {
-    await setFeature("compass", true); await seed();
     await shoot(`sw-why-compass-off-${device}-${theme}`, size, theme, async page => {
       // Desktop: the panel beside Billing retries' chat (Home's rows move under a click); phone: Home's detail.
       if (device === "desktop") { await openChat(page, "Billing retries", WORKSPACES.find(w => w.key === "billing").prompt); await page.getByRole("button", { name: "Follow-up", exact: true }).last().click(); }
@@ -171,7 +169,7 @@ async function switchesShots({ shoot, call, seeded, home }) {
       await gone(why(page), "Why it matters");
       await gone(page.getByText("retries for the client call"), "Dana's note on Billing retries");
       await page.waitForTimeout(600); await noSideways(page, "sw-why-compass-off");
-    });
+    }, compassOn);
   }
   await setFeature("compass", true);
   if (!argv.includes("--no-switches-measure")) await switchesMeasure({ call, home, data, record, writeDispatch, setFeature });

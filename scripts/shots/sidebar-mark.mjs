@@ -1,4 +1,5 @@
 // --only sidebar-mark: moved from scripts/screenshots.mjs (one file per scene, AGENTS.md "Screenshots and the gallery").
+import { openCatchUp } from "../ui-home.mjs";
 
 /** The screenshot script's helpers and run state (scripts/screenshots.mjs `kit`), set before the scene runs. */
 let kit;
@@ -48,7 +49,7 @@ async function sidebarMarkShots({ shoot: shootAny, call, seeded }) {
     if (await page.evaluate(() => document.documentElement.scrollWidth) > page.viewportSize().width) failures.push(`sidebar-mark: ${name} scrolls sideways`);
   };
   // Catch up from Home's button: the same screen and view the row opens, so the row lights.
-  const catchUp = async page => { await openHome(page); await page.waitForTimeout(1500); await page.getByText(/^Catch up on \d+ that needs? you$/).filter({ visible: true }).first().click(); await page.waitForTimeout(2500); };
+  const catchUp = async page => { await openHome(page); await page.waitForTimeout(1500); await openCatchUp(page); await page.waitForTimeout(2500); };
   // Paseo 0.21's phone drawer folds plugin rows under "Plugins": open it.
   const plugins = async page => { const p = page.getByText("Plugins", { exact: true }).filter({ visible: true }); if (await p.count() && !await page.getByText("Pull requests", { exact: true }).filter({ visible: true }).count()) { await p.first().click({ timeout: 5000, force: true }).catch(() => {}); await page.waitForTimeout(1200); } };
   const SIZES = [["1024", { width: 1024, height: 800 }], ["1440", { width: 1440, height: 900 }], ["2560", { width: 2560, height: 1440 }]];

@@ -210,7 +210,10 @@ up-to-date image is always to hand. It stays out of the npm package; the README'
   checks the names, the traits and that every helper a scene uses is in `kit`. A scene that needs a newer Paseo than
   harness-slot's default 0.15.4 says so with `paseo: 16` in its export (e.g. it opens Paseo's sidebar view), so the
   preflight refuses an older CLI instead of its shots timing out; a phone shot narrows the page itself (`capture`
-  fails a phone shot drawn at desktop width). A hidden `<textarea>` on `<body>` never counts toward a page's width
+  fails a phone shot drawn at desktop width). Every desktop shot is shot again wide (invariant 301) by re-running its
+  drive, so a drive that changes server state (dismisses a row, turns a switch off) passes `setup` to `shoot` to
+  restore its starting state before each copy, or `noWide` with the reason when it can't be undone (a real archive).
+  A hidden `<textarea>` on `<body>` never counts toward a page's width
   (`scripts/harness-browser.mjs`, invariant 1025): a "scrolls sideways" check sees only what is drawn. A seeded
   `needs_you` call passes the tool's own rules (`tests/screenshot-seeds-valid.test.ts`, invariant 1023), so a rule
   change fails a test, not a render.

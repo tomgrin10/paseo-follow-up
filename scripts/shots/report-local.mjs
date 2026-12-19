@@ -168,8 +168,8 @@ async function reportLocalShots({ shoot: shootAny, call, seeded, cli }) {
       await delivered(); await openHome(page);
       await page.getByText(`Sent to ${WHERE}: ${TITLE}`).filter({ visible: true }).first().waitFor({ timeout: 60_000 });
       await mark(name, page, [[`Sent to ${WHERE}:`]]);
-      // Its own name per wide pass, so the 2000-wide copy never overwrites the 1440 one.
-      await shootAny.now(kit.widePass ? `${name}-w${kit.widePass}` : name, page, theme);
+      // shoot.now names a wide pass's frame `-w<width>` itself, so the 2000-wide copy never overwrites the 1440 one.
+      await shootAny.now(name, page, theme);
     });
     await fs.rm(join(out, `follow-up-${name}-settled.png`), { force: true });
   }

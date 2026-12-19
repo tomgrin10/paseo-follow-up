@@ -112,7 +112,7 @@ async function archiveShots({ shoot, call }) {
     }, opts());
   }
   // The real thing, last: Paseo archives Onboarding email, the toast says so, the row leaves Home and search shows it
-  // under Archived.
+  // under Archived. Paseo can't unarchive, so no wide copy (invariant 301): it would find no row to archive.
   await shoot("archive-done-desktop-dark", DESKTOP, "dark", async page => {
     await (await open(page, DESKTOP, real)).click(); await confirmButton(page).click();
     await page.getByText(`Archived ${real}`).filter({ visible: true }).first().waitFor({ timeout: 60000 });
@@ -122,5 +122,5 @@ async function archiveShots({ shoot, call }) {
     const field = page.getByRole("textbox", { name: /^(Search workspaces, branches, PRs|Search, or ask the Assistant|Search or ask the Assistant)$/ }).first();
     await field.fill("onboarding");
     await page.getByText("Archived", { exact: true }).filter({ visible: true }).first().waitFor({ timeout: 30000 });
-  }, opts());
+  }, opts({ noWide: true }));
 }

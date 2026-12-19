@@ -12,7 +12,7 @@ export default {
 
 async function approvalShots({ shoot: shootAny, call, seeded }) {
   const { DESKTOP, PHONE, actPlanned, failures, log, openHome } = kit;
-  const shoot = (name, vp, theme, drive) => shootAny(name, vp, theme, drive, { init: () => { try { localStorage.setItem("@paseo:plugin-execution-approval-bypass", "true"); } catch { /* none */ } } });
+  const shoot = (name, vp, theme, drive, extra = {}) => shootAny(name, vp, theme, drive, { init: () => { try { localStorage.setItem("@paseo:plugin-execution-approval-bypass", "true"); } catch { /* none */ } }, ...extra });
   const ws = seeded.workspaces.find(w => w.key === "ap-checkout");
   // The agent's own plan and confirm: it files the request and installs nothing.
   const reply = await actPlanned(call, ws.agentId, "set_up_send_to_paseo", { action: "install" });
@@ -37,16 +37,14 @@ async function approvalShots({ shoot: shootAny, call, seeded }) {
       await openHome(page); await page.setViewportSize(PHONE); await row(page).waitFor({ timeout: 60_000 }); await page.waitForTimeout(600); await report(page, `approval-phone-390-${theme}`);
     });
   }
-  // Decline drops it: the row goes and nothing was installed.
+  // Decline drops it: the row goes and nothing was installed. Its setup files the same request again (the same agent,
+  // RPC and input is the same request, server/approvals.ts), so a wide copy (invariant 301) has a row to decline too.
   await shoot("approval-declined-1440-light", size, "light", async page => {
-    await page.setViewportSize(size); await openHome(page);
-    // The wide copy re-runs this drive after the row is already gone: then it only shoots Needs you as it is.
-    if (await row(page).waitFor({ timeout: 20_000 }).then(() => true, () => false)) {
-      await page.getByRole("button", { name: /^Decline/ }).filter({ visible: true }).first().click();
-      await row(page).waitFor({ state: "detached", timeout: 30_000 }).catch(() => failures.push("approvals: the row stayed after Decline"));
-    } else await page.getByText("Nothing needs you", { exact: false }).first().waitFor({ timeout: 30_000 });
+    await page.setViewportSize(size); await openHome(page); await row(page).waitFor({ timeout: 60_000 });
+    await page.getByRole("button", { name: /^Decline/ }).filter({ visible: true }).first().click();
+    await row(page).waitFor({ state: "detached", timeout: 30_000 }).catch(() => failures.push("approvals: the row stayed after Decline"));
     page.keepPointer = true; await page.mouse.move(720, 6); await page.waitForTimeout(600); await report(page, "approval-declined-1440-light");
-  });
+  }, { setup: () => actPlanned(call, ws.agentId, "set_up_send_to_paseo", { action: "install" }) });
   const after = await call("follow.send-to-paseo", { fresh: true });
   if (after.state !== "absent") failures.push(`approvals: Send to Paseo reads ${after.state} after Decline`);
 }

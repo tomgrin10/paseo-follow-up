@@ -45,7 +45,7 @@ import { PROVIDER_TOOLS, daemonCrashes, harnessEnv, harnessConfig } from "./harn
 import { fakeGithub } from "./fake-github.mjs";
 // shared/onboarding.ts imports without extensions, which plain node can't load: read its step list as text.
 const ONBOARDING_STEPS = JSON.parse((await fs.readFile(new URL("../shared/onboarding.ts", import.meta.url), "utf8")).match(/ONBOARDING_STEPS = (\[[^\]]*\])/)[1]);
-import { openHome as openHomeAt, homeRow, openHomeRow, homeUrl, openCatchUp } from "./ui-home.mjs";
+import { openHome as openHomeAt, homeRow, openHomeRow, homeUrl, openCatchUp, clickTop } from "./ui-home.mjs";
 import { seedOrder, seedClock } from "./seed-order.mjs";
 import { launchBrowser } from "./harness-browser.mjs";
 import { isNodesRead, isPageSearch, nodesReply, rememberSearch } from "./split-search-stub.mjs";
@@ -2997,21 +2997,31 @@ function makeShooter({ browser, port, out, scheme: forced, optimiser, results, c
   // Wide screens (invariant 301): every desktop shot (one as wide as DESKTOP) is shot again at each WIDE size, named
   // `<shot>-w<width>`, with DESKTOP itself widened for the drive, so drives that size to DESKTOP follow. `--wide-themes
   // both` adds the other theme (`-<theme>` suffix) for an audit.
+  // A wide copy re-runs the drive on the state the base shot left (2026-12-17 scan: 8 scenes' wide copies failed on a
+  // row the base had dismissed, a switch it had turned off, a setting it had changed). So a drive that changes server
+  // state names its starting state as `setup` (run before the base and again before every wide copy), or, when it
+  // can't be undone (a real archive, a real plugin install), `noWide` with the reason.
   const shoot = guard(async (name, viewport, theme, drive, options) => {
+    const wanted = !shotFilter || shotFilter.test(name);
     let base = null;
-    try { await one(name, viewport, theme, drive, options); } catch (error) { base = error; }
+    try { if (wanted && options?.setup) await options.setup(); await one(name, viewport, theme, drive, options); } catch (error) { base = error; }
     if (viewport.width !== BASE_DESKTOP.width || options?.noWide) { if (base) throw base; return; }
     for (const size of WIDE) for (const t of WIDE_THEMES === "both" ? ["light", "dark"] : [theme]) {
+      const wide = `${name}-w${size.width}${WIDE_THEMES === "both" ? `-${t}` : ""}`;
       Object.assign(DESKTOP, size); widePass = size.width;
       try {
-        await one(`${name}-w${size.width}${WIDE_THEMES === "both" ? `-${t}` : ""}`, { width: size.width, height: Math.max(size.height, viewport.height === BASE_DESKTOP.height ? size.height : viewport.height) }, t, drive, options);
-      } catch (error) { failures.push(`${name}-w${size.width}`); console.error(`[shots] ${name}-w${size.width} FAILED: ${error.message.split("\n")[0]}`); }
+        if (options?.setup && (!shotFilter || shotFilter.test(wide))) await options.setup();
+        await one(wide, { width: size.width, height: Math.max(size.height, viewport.height === BASE_DESKTOP.height ? size.height : viewport.height) }, t, drive, options);
+      } catch (error) {
+        failures.push(`${name}-w${size.width}`); console.error(`[shots] ${name}-w${size.width} FAILED: ${error.message.split("\n")[0]}`);
+        if (!base && !options?.setup) console.error(`[shots] ${name}: the base passed and only the wide copy failed. If the drive changes server state, give the shot a \`setup\` that restores it (or \`noWide\` when it can't be undone).`);
+      }
       finally { Object.assign(DESKTOP, BASE_DESKTOP); widePass = null; }
     }
     if (base) throw base;
   });
-  /** A frame taken mid-drive (merge-click's "Merging…"), saved like a shot. */
-  shoot.now = async (name, page, theme) => save(name, await page.screenshot({ animations: "disabled" }), forced ?? theme);
+  /** A frame taken mid-drive (merge-click's "Merging…"), saved like a shot; in a wide copy under its `-w<width>` name, never over the base frame. */
+  shoot.now = async (name, page, theme) => save(widePass ? `${name}-w${widePass}` : name, await page.screenshot({ animations: "disabled" }), forced ?? theme);
   /** Several captures side by side on one canvas (the phone shot: the list and a detail). */
   shoot.side = guard(async (name, theme, frames) => {
     const shots = [];
@@ -3316,6 +3326,18 @@ async function openChat(page, title, prompt) {
   }
   await row.click({ timeout: 30000 });
   await page.getByText(prompt).first().waitFor();
+  // Paseo 0.21's sidebar row opens a hover card (name, host, path) on hover and on keyboard focus, over the chat column:
+  // left open, it took the drive's next click in the chat (2026-12-17 scan: question-links ql-original). Off the row.
+  await offSidebarRow(page, row);
+}
+
+/** Moves the pointer off a sidebar row and drops the row's focus, then waits (briefly) for its hover card to close. */
+async function offSidebarRow(page, row) {
+  const size = page.viewportSize() ?? DESKTOP;
+  await page.mouse.move(size.width - 20, Math.round(size.height / 2));
+  await row.evaluate(el => { const a = document.activeElement; if (a instanceof HTMLElement && (a === el || a.contains(el) || el.contains(a))) a.blur(); }).catch(() => {});
+  const card = page.getByText(/follow-up-shots-fixture/).filter({ visible: true });
+  for (let i = 0; i < 8 && await card.count(); i++) await page.waitForTimeout(250);
 }
 
 async function shootAll({ shoot, seeded, plugin, home, cli, call }) {
@@ -5475,8 +5497,9 @@ async function shootAll({ shoot, seeded, plugin, home, cli, call }) {
       // RO_BEFORE=1: the same seed on main, for before/after (main has no Reply to open).
       if (!process.env.RO_BEFORE) await shoot(`ra-reply-chat-${theme}`, TALL, theme, async page => { await raOpen(page); await page.getByRole("button", { name: "Reply to this card" }).filter({ visible: true }).first().click(); await page.keyboard.type("Done, but keep the old key valid until Friday"); await page.waitForTimeout(400); });
     }
-    // Last: sending the Reply settles the card for good (one seed).
-    if (!process.env.RO_BEFORE) await shoot("ra-replied-chat-light", TALL, "light", async page => { await raOpen(page); await page.getByRole("button", { name: "Reply to this card" }).filter({ visible: true }).first().click(); await page.keyboard.type("Done, but keep the old key valid until Friday"); await page.getByRole("button", { name: /Send reply/ }).filter({ visible: true }).first().click(); await page.getByText("You replied", { exact: false }).filter({ visible: true }).first().waitFor({ timeout: 30_000 }); await page.waitForTimeout(1200); await page.mouse.move(1200, 1050); });
+    // Last: sending the Reply settles the card for good (one seed), so no wide copy (invariant 301) re-sends it:
+    // ra-replied-chat-dark's wide copy shows the replied card at 2000.
+    if (!process.env.RO_BEFORE) await shoot("ra-replied-chat-light", TALL, "light", async page => { await raOpen(page); await page.getByRole("button", { name: "Reply to this card" }).filter({ visible: true }).first().click(); await page.keyboard.type("Done, but keep the old key valid until Friday"); await page.getByRole("button", { name: /Send reply/ }).filter({ visible: true }).first().click(); await page.getByText("You replied", { exact: false }).filter({ visible: true }).first().waitFor({ timeout: 30_000 }); await page.waitForTimeout(1200); await page.mouse.move(1200, 1050); }, { noWide: true });
     if (!process.env.RO_BEFORE) await shoot("ra-replied-chat-dark", TALL, "dark", async page => { await openChat(page, ra.title, ra.prompt); await page.getByText("You replied", { exact: false }).filter({ visible: true }).first().waitFor({ timeout: 30_000 }); await page.waitForTimeout(1200); await page.mouse.move(1200, 1050); });
   }
 
@@ -5799,7 +5822,7 @@ async function searchFocusChecks({ shoot, out, billing }) {
   // A chat opened inside the app (Paseo's stack keeps what was before it mounted), the caret in its composer.
   const composer = async (page, keep = false) => { await openChat(page, billing.title, billing.prompt); if (vp !== DESKTOP && !keep) { await page.setViewportSize(vp); await page.waitForTimeout(300); } const c = page.locator("textarea").filter({ visible: true }).last(); await c.click(); await c.fill("draft"); if (vp !== DESKTOP && !keep) await page.setViewportSize(DESKTOP); };
   // Home opened inside the app: the sidebar's Follow-up row, never a page load.
-  const appHome = async page => { await page.getByText("Follow-up", { exact: true }).filter({ visible: true }).first().click(); await page.getByRole("toolbar", { name: "Status", exact: true }).filter({ visible: true }).first().waitFor(); };
+  const appHome = async page => { await clickTop(page.getByText("Follow-up", { exact: true })); await page.getByRole("toolbar", { name: "Status", exact: true }).filter({ visible: true }).first().waitFor(); };
   for (const [device, size] of [["desktop", DESKTOP], ["phone", PHONE]]) {
     await shoot(`search-focus-${device}`, size, "dark", async page => {
       vp = size;
@@ -6713,7 +6736,7 @@ async function sidebarRowsShots({ shoot: shootAny, call, seeded, empty }) {
       await shoot(`sr-${tag}-390-${theme}`, PHONE, theme, async page => { await paseoRows(page); if (open) await open(page); else await openHome(page); await page.waitForTimeout(1000); await drawer(page, PHONE); await page.waitForTimeout(800); await report(page, `${tag}-390-${theme}`); });
     }
   };
-  const catchUp = async page => { await openHome(page); await page.waitForTimeout(1500); await visible(page.getByText("Catch up", { exact: true })).click(); await page.waitForTimeout(2500); };
+  const catchUp = async page => { await openHome(page); await page.waitForTimeout(1500); await clickTop(page.getByText("Catch up", { exact: true })); await page.waitForTimeout(2500); };
   const settingsCard = async (page, vp) => {
     await page.setViewportSize(vp); await openSettingsAt(page, "display", vp);
     const head = visible(page.getByText("In the sidebar", { exact: true })); await head.waitFor({ timeout: 60_000 });
@@ -8474,7 +8497,7 @@ try {
         if (step === "connect") await page.getByText("Checking…").first().waitFor({ state: "hidden", timeout: 30000 }).catch(() => {});
         if (frame === "choose-end") { await page.getByText("Tell me first").filter({ visible: true }).last().waitFor(); await scrollStepToEnd(page, "Tell me first"); }
         // Close: the popup goes away and Home keeps its one Finish setup line.
-        if (frame === "closed") { await page.getByLabel("Set up Follow-up").filter({ visible: true }).first().getByRole("button", { name: "Close", exact: true }).click(); await page.getByRole("button", { name: "Finish setup" }).filter({ visible: true }).first().waitFor(); }
+        if (frame === "closed") { await clickTop(page.getByLabel("Set up Follow-up").getByRole("button", { name: "Close", exact: true })); await page.getByRole("button", { name: "Finish setup" }).filter({ visible: true }).first().waitFor(); }
         if (frame.startsWith("done")) { await page.getByRole("button", { name: "Finish" }).filter({ visible: true }).click(); await page.getByText("You're set up").first().waitFor(); }
         if (frame === "sidebar") { await page.getByLabel("Preview of the sidebar").filter({ visible: true }).first().waitFor(); await page.waitForTimeout(600); }
         if (frame === "send") { await page.getByText("Not installed", { exact: false }).filter({ visible: true }).first().waitFor({ timeout: 30000 }); await page.waitForTimeout(1200); }
@@ -8603,14 +8626,15 @@ try {
     await fs.writeFile(stubFile, JSON.stringify({ state: "running", paired: false }));
     // Done names it only once it works (invariant 451): shot after the working stage below.
     await stage("absent");
-    // The one-click Install, clicked: Paseo installs the stub and the card reads it back on its own.
+    // The one-click Install, clicked: Paseo installs the stub and the card reads it back on its own. A real install
+    // can't be undone between copies, so no wide copy (invariant 301); the unpaired stage below shoots the card wide.
     await shoot("send-setup-installed-settings-desktop-light", DESKTOP, "light", async page => {
       await inSettings(page, DESKTOP);
       await page.getByRole("button", { name: "Install", exact: true }).filter({ visible: true }).first().click();
       await page.getByText(words.unpaired).filter({ visible: true }).first().waitFor({ timeout: 600000 });
       await page.getByText(words.unpaired).filter({ visible: true }).first().evaluate(el => el.scrollIntoView({ block: "center" }));
       await page.waitForTimeout(1500);
-    });
+    }, { noWide: true });
     const listed = await cli("plugin", "ls");
     if (!JSON.stringify(listed).includes("send-to-paseo")) throw new Error("send-setup: Install didn't install the stub");
     await stage("unpaired");
@@ -8637,7 +8661,7 @@ try {
       await openHome(page, { keepDialogs: true });
       // A finished setup reopened by Set up again (the setup-popup frames finished it), then closed on this device.
       await page.getByText("Welcome to Follow-up").first().waitFor();
-      await page.getByRole("button", { name: "Close" }).filter({ visible: true }).first().click();
+      await clickTop(page.getByRole("button", { name: "Close" }));
       await page.getByText("Welcome to Follow-up").first().waitFor({ state: "hidden" });
       await page.waitForTimeout(1500);
     });

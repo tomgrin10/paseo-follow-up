@@ -40,21 +40,22 @@ async function staleRowsShots({ shoot: shootAny, call, seeded }) {
   const size = { ...DESKTOP, height: 1000 };
   for (const theme of ["light", "dark"]) {
     for (const [vp, tag] of [[size, "1440"], [PHONE, "390"]]) {
+      // Each shot's rows are its `setup`: a wide copy (invariant 301) starts from them again, not from what the base left.
+      const two = { setup: async () => { await send([first, second]); await held(2); } };
+      const one = { setup: async () => { await send([second]); await held(1); } };
       // 1. Two rows that say which message each was and when it was due.
-      await send([first, second]); await held(2);
       await shoot(`sr-two-rows-${tag}-${theme}`, vp, theme, async page => {
         await open(page, vp); await visible(page.getByText(/Rerun the flaky/)).waitFor({ timeout: 30_000 }).catch(() => log(`sr-two-rows-${tag}-${theme}: no quoted line`));
         await page.waitForTimeout(800); await report(page, `sr-two-rows-${tag}-${theme}`);
-      });
+      }, two);
       // 2. Defer clears the first (its Dismiss ran defer.delete): the open view drops that row with no reload or click.
       await shoot(`sr-dismissed-one-${tag}-${theme}`, vp, theme, async page => {
         await open(page, vp); await visible(page.getByText(/Rerun the flaky/)).waitFor({ timeout: 30_000 });
         await send([second]);
         await until("the first row leaves the open view", async () => await page.getByText(/Rerun the flaky/).filter({ visible: true }).count() === 0, { tries: 40, every: 500 }).catch(() => failures.push(`stale-rows: sr-dismissed-one-${tag}-${theme} kept the cleared row`));
         await page.waitForTimeout(600); await report(page, `sr-dismissed-one-${tag}-${theme}`);
-      });
+      }, two);
       // 3. The row was already gone and the page missed the event: Dismiss says so and the list catches up.
-      await send([second]); await held(1);
       await shoot(`sr-already-gone-${tag}-${theme}`, vp, theme, async page => {
         await open(page, vp); await visible(page.getByText(/Check the staging deploy/)).waitFor({ timeout: 30_000 });
         drop = true; await send([]); await held(0); await page.waitForTimeout(2500); drop = false;
@@ -66,7 +67,7 @@ async function staleRowsShots({ shoot: shootAny, call, seeded }) {
         await visible(page.getByText(/already gone from Needs you/)).waitFor({ timeout: 15_000 }).catch(() => failures.push(`stale-rows: sr-already-gone-${tag}-${theme} said nothing`));
         await until("the gone row leaves", async () => await page.getByText(/Check the staging deploy/).filter({ visible: true }).count() === 0, { tries: 20, every: 500 }).catch(() => failures.push(`stale-rows: sr-already-gone-${tag}-${theme} kept the gone row`));
         page.keepPointer = true; await report(page, `sr-already-gone-${tag}-${theme}`);
-      }, { ws: proxy });
+      }, { ...one, ws: proxy });
     }
   }
 }
