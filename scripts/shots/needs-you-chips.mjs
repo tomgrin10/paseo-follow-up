@@ -123,9 +123,10 @@ async function needsYouChipShots({ shoot: shootAny, call, seeded }) {
   });
   // The short question's card too (two options: a short card, no scroll).
   if (!heldOnly) for (const [surface, { viewport, open }] of surfaces) await shoot(`nyc-${surface}-read-short-light`, viewport, "light", async page => { const scope = await open(page); await read(page, scope, surface, SHORT_READ); page.keepPointer = true; });
-  // The new workspace view (the beta, Paseo 0.16+): the same chip line on the index's Needs-you
-  // question rows, in the tab at 1440, the side panel and the phone; at rest and with a pick held (no toast over the
-  // list: the row's Undo is the only one). Read opens the row in the reader.
+  // The new workspace view (the beta, Paseo 0.16+): the same chip line on the index's Needs-you question rows, in the
+  // tab at 1440; at rest and with a pick held (no toast over the list: the row's Undo is the only one). The side panel
+  // and the phone draw no index rows for asks since 71b176da3 / 76f947db3 (the Overview's card steps through them,
+  // invariant 343), so the chip line is the tab's alone there (invariant 200: "each index Needs-you question row").
   if (paseo016) {
     const long = seeded.workspaces.find(w => w.key === "nyc-long");
     await actPlanned(call, long.agentId, "set_display", { values: { enable_workspace_view_beta: true } });
@@ -137,16 +138,6 @@ async function needsYouChipShots({ shoot: shootAny, call, seeded }) {
     const ready = async page => { await visible(index(page).getByRole("button", { name: LONG_PICK })).waitFor({ timeout: 60_000 }); await page.waitForTimeout(700); return index(page); };
     const OPEN = {
       tab: [TAB, async page => { await page.setViewportSize(TAB); await openWs(page); await page.getByRole("button", { name: "Follow-up", exact: true }).last().click(); await view(page, "tab").waitFor({ timeout: 60_000 }); return ready(page); }],
-      panel: [TAB, async page => {
-        await page.setViewportSize(TAB); await openWs(page);
-        await page.keyboard.press("Control+k"); await page.keyboard.type("Follow-up: open in the side panel");
-        await page.getByText("Follow-up: open in the side panel").first().waitFor(); await page.keyboard.press("Enter");
-        await view(page, "panel").waitFor({ timeout: 60_000 }); return ready(page);
-      }],
-      phone: [PHONE, async page => {
-        await openHome(page); await page.setViewportSize(PHONE); await openHomeRow(page, "Large CSV exports");
-        await view(page, "home").waitFor({ timeout: 60_000 }); return ready(page);
-      }],
     };
     for (const [place, [vp, open]] of Object.entries(OPEN)) for (const theme of ["light", "dark"]) {
       if (!heldOnly) await shoot(`nyc-view-${place}-rest-${theme}`, vp, theme, async page => { await open(page); await rest(page); if (place === "phone") await overflow(page, `view-rest-${place}-${theme}`, PHONE.width); await discs(page, `view-${place}-${theme}`); });
@@ -161,12 +152,6 @@ async function needsYouChipShots({ shoot: shootAny, call, seeded }) {
         await visible(scope.getByRole("button", { name: LONG_PICK })).waitFor({ timeout: 4000 });
       });
     }
-    // Read on the phone's index opens the row in the reader (the whole question there).
-    if (!heldOnly) for (const theme of ["light", "dark"]) await shoot(`nyc-view-phone-read-${theme}`, PHONE, theme, async page => {
-      const scope = await OPEN.phone[1](page);
-      await visible(scope.getByRole("button", { name: LONG_READ })).click();
-      await cardText(page, LONG_TEXT).waitFor({ timeout: 15_000 }); await page.waitForTimeout(500);
-    });
     await actPlanned(call, long.agentId, "set_display", { values: { enable_workspace_view_beta: false } });
   }
   await fs.writeFile(join(out, "needs-you-chips.json"), JSON.stringify(checks, null, 2));

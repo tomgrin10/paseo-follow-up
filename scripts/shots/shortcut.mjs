@@ -38,7 +38,7 @@ async function shortcutShots({ shoot, seeded, call, out, billing }) {
     await page.keyboard.press("Control+Shift+K");
     check("Ctrl+Shift+K from the composer opens Home with the cursor in its search", await settle(page, async () => onHome(page) && await searchFocused(page)), { url: page.url() });
     // Already on Home, with the cursor elsewhere: only the cursor moves.
-    await page.getByText("Morning brief", { exact: true }).first().click(); await page.waitForTimeout(300);
+    await page.evaluate(() => (document.activeElement instanceof HTMLElement) && document.activeElement.blur()); await page.waitForTimeout(300);
     const before = page.url();
     await page.keyboard.press("Control+Shift+K");
     check("on Home it only moves the cursor", await settle(page, () => searchFocused(page)) && page.url() === before, { before, after: page.url() });

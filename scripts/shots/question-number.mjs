@@ -2,6 +2,7 @@
 import * as fs from "node:fs/promises";
 import { homeRow } from "../ui-home.mjs";
 import { join } from "node:path";
+import { openAsk } from "../view-ask.mjs";
 
 /** The screenshot script's helpers and run state (scripts/screenshots.mjs `kit`), set before the scene runs. */
 let kit;
@@ -150,8 +151,9 @@ async function qnShots({ shoot: shootAny, call, seeded, home, cli }) {
     await shoot(`qn-view-r-phone-q1-${theme}`, PHONE, theme, async page => {
       await openHome(page); await page.setViewportSize(PHONE); await openRow(page, "qn-long");
       await visible(page.locator('[data-testid="follow-up-view-home"]')).waitFor({ timeout: 60_000 }); await page.waitForTimeout(1500);
-      await visible(index(page).getByText(longRe)).click(); await page.waitForTimeout(1200);
-      await reader(page).getByRole("radio", { name: /^A\. / }).first().waitFor({ timeout: 20_000 }); await sideways(page, "view-r-phone-q1");
+      // A phone draws the Overview's Needs-you card, not index rows (invariant 343): the ask is opened where it is drawn.
+      const holder = await openAsk(page, longRe); await page.waitForTimeout(1200);
+      await holder.getByRole("radio", { name: /^A\. / }).first().waitFor({ timeout: 20_000 }); await sideways(page, "view-r-phone-q1");
     });
   }
   await actPlanned(call, long.agentId, "set_display", { values: { enable_workspace_view_beta: false } });

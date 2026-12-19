@@ -4,6 +4,7 @@ import { homeRow } from "../ui-home.mjs";
 import { join } from "node:path";
 import { openHomeRow } from "../ui-home.mjs";
 import { tmpdir } from "node:os";
+import { askCard, askStep, openAsk } from "../view-ask.mjs";
 
 /** The screenshot script's helpers and run state (scripts/screenshots.mjs `kit`), set before the scene runs. */
 let kit;
@@ -464,7 +465,8 @@ async function viewRShots({ shoot: shootAny, call, seeded }) {
     await shoot(`r-default-panel-${theme}`, TAB, theme, async page => { await openPanel(page); await rest(page); await sideways(page, "r-default-panel"); });
     await shoot(`r-default-phone-${theme}`, PHONE, theme, async page => { await openPhone(page); await sideways(page, "r-default-phone"); });
     await shoot(`r-default-phone-q1-${theme}`, PHONE, theme, async page => {
-      await openPhone(page); await pickRow(page, questionRow(1)); await reader(page).getByRole("radio", { name: /^A\. / }).first().waitFor({ timeout: 20_000 }); await sideways(page, "r-default-phone-q1");
+      // A phone draws the Overview's Needs-you card, not index rows (invariant 343): Q1 is opened where it is drawn.
+      await openPhone(page); const card = await openAsk(page, questionRow(1)); await card.getByRole("radio", { name: /^A\. / }).first().waitFor({ timeout: 20_000 }); await sideways(page, "r-default-phone-q1");
     });
     // 2. Every section but Needs you folded, from its header: each keeps its count and its state in words.
     await shoot(`r-folded-tab-${theme}`, TAB, theme, async page => {
@@ -495,7 +497,7 @@ async function viewRShots({ shoot: shootAny, call, seeded }) {
     await shoot(`r-card-chart-${theme}`, TAB, theme, async page => { await openTab(page); await pickRow(page, /^Retries per hour/); await rest(page); await sideways(page, "r-card-chart"); });
     await shoot(`r-card-renders-${theme}`, TAB, theme, async page => { await openTab(page); await pickRow(page, /^Renders · #2143/); await rest(page); await sideways(page, "r-card-renders"); });
     // 6. The goal row's overview while asks still wait.
-    await shoot(`r-overview-${theme}`, TAB, theme, async page => { await openTab(page); await pickRow(page, /^Goal: /); await rest(page); });
+    await shoot(`r-overview-${theme}`, TAB, theme, async page => { await openTab(page); await pickRow(page, /^Overview(\.|$)/); await rest(page); });
     // 8. Keys: Enter on the index moves focus to the reader's first option (its focus ring); b picks B.
     const keys = async page => {
       await openTab(page); await index(page).getByRole("button", { name: questionRow(1) }).first().focus();
@@ -557,21 +559,20 @@ async function viewRShots({ shoot: shootAny, call, seeded }) {
       await reader(page).getByText(/Where retry state could live/).first().waitFor({ timeout: 10_000 });
     };
     await shoot(`rt-back-card-${theme}`, TAB, theme, async page => { await toCard(page); await oneBack(page, "rt-back-card"); await rest(page); });
+    // Q1's row on the Overview moves the Overview's card to Q1, no page and no step of the history (invariant 343,
+    // 71b176da3): so Back from the card lands on the Overview with Q1 still on its card, and no Back is left.
+    // (rt-back-overview, a second Back from Q1's own page, went with that page.)
     await shoot(`rt-back-question-${theme}`, TAB, theme, async page => {
       await toCard(page); await backs(page).first().click(); await page.waitForTimeout(1500);
       await reader(page).getByRole("radio", { name: /^A\. / }).first().waitFor({ timeout: 10_000 });
       await reader(page).getByText("Q1", { exact: true }).first().waitFor({ timeout: 5_000 });
-      await oneBack(page, "rt-back-question"); await rest(page);
-    });
-    await shoot(`rt-back-overview-${theme}`, TAB, theme, async page => {
-      await toCard(page); await backs(page).first().click(); await page.waitForTimeout(1200); await backs(page).first().click(); await page.waitForTimeout(1500);
-      log(`rt-back-overview-${theme}: ${await backs(page).count()} Back after two presses`); await rest(page);
+      const left = await backs(page).count(); if (left) miss(`rt-back-question: ${left} Back on the Overview, want none`); await rest(page);
     });
     // 5. The side panel at Paseo's default sidebar width: a row open in the reader, then the PRs tile's list.
     const tile = (page, label) => page.locator('[data-testid="follow-up-dock"]').filter({ visible: true }).first().getByRole("button", { name: new RegExp(`^${label}\\b.*the list here$`) }).first();
     const showAll = page => page.getByText(/^Show all \d+$/).filter({ visible: true });
     const narrow = (prefix, vp, open) => {
-      shoots.push([`${prefix}-back-row-${theme}`, vp, async page => { await open(page); await pickRow(page, questionRow(1)); await oneBack(page, `${prefix}-back-row`); await sideways(page, `${prefix}-back-row`); }]);
+      // (-back-row left in 76f947db3: a narrow view has no ask rows; its Overview card steps through the asks in place.)
       shoots.push([`${prefix}-back-tile-${theme}`, vp, async page => { await open(page); await tile(page, "PRs").click({ timeout: 15_000 }); await page.waitForTimeout(1200); await oneBack(page, `${prefix}-back-tile`); await sideways(page, `${prefix}-back-tile`); }]);
       // The PRs list: this seed has no settled top-level PR (the merged one is in a stack), so "Show all N" may not show.
       shoots.push([`${prefix}-unsettled-panel-${theme}`, vp, async page => {
@@ -663,10 +664,11 @@ async function viewRShots({ shoot: shootAny, call, seeded }) {
     // 3. The phone (390x844): the index's question rows with chips, a centre tap on one.
     await mcShoot(`mc-phone-${theme}`, PHONE, async page => {
       await openPhone(page);
-      const row = page.locator('[data-testid="follow-up-index"]').filter({ visible: true }).first().getByRole("button", { name: MC_Q }).first();
+      // A phone's asks are the Overview card's steps (invariant 343): the press is on a step, the ask shows on the card.
+      const row = askStep(page, MC_Q);
       await row.waitFor({ timeout: 20_000 }); await row.evaluate(el => el.scrollIntoView({ block: "center" })); await page.waitForTimeout(400);
       await centreCheck(page, `mc-phone-${theme}`, row, async () => {
-        const shown = await reader(page).getByText(MC_Q).first().isVisible().catch(() => false);
+        const shown = await askCard(page).getByText(MC_Q).first().isVisible().catch(() => false);
         if (!shown) miss(`mc-phone-${theme}: the tap didn't open the question`); else log(`mc-phone-${theme}: the reader shows the question`);
       });
       await sideways(page, "mc-phone");
@@ -675,10 +677,11 @@ async function viewRShots({ shoot: shootAny, call, seeded }) {
     const MC_SHORT = /Alert threshold for retry spikes\?/;
     await mcShoot(`mc-phone-short-${theme}`, PHONE, async page => {
       await openPhone(page);
-      const row = page.locator('[data-testid="follow-up-index"]').filter({ visible: true }).first().getByRole("button", { name: MC_SHORT }).first();
+      // A phone's asks are the Overview card's steps (invariant 343): the press is on a step, the ask shows on the card.
+      const row = askStep(page, MC_SHORT);
       await row.waitFor({ timeout: 20_000 }); await row.evaluate(el => el.scrollIntoView({ block: "center" })); await page.waitForTimeout(400);
       await centreCheck(page, `mc-phone-short-${theme}`, row, async () => {
-        const shown = await reader(page).getByText(MC_SHORT).first().isVisible().catch(() => false);
+        const shown = await askCard(page).getByText(MC_SHORT).first().isVisible().catch(() => false);
         if (!shown) miss(`mc-phone-short-${theme}: the tap didn't open the question`); else log(`mc-phone-short-${theme}: the reader shows the question`);
       });
       await sideways(page, "mc-phone-short");

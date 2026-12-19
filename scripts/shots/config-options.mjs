@@ -1,5 +1,6 @@
 // --only config-options: moved from scripts/screenshots.mjs (one file per scene, AGENTS.md "Screenshots and the gallery").
 import { homeRow } from "../ui-home.mjs";
+import { askPlace } from "../view-ask.mjs";
 
 /** The screenshot script's helpers and run state (scripts/screenshots.mjs `kit`), set before the scene runs. */
 let kit;
@@ -27,7 +28,29 @@ async function configOptionShots({ shoot, call, seeded }) {
   const ON = { enable_summaries: true, enable_chat_cards: true, enable_composer_pill: true, enable_workspace_view_beta: false };
   const OFF = { enable_summaries: false, enable_chat_cards: false, enable_composer_pill: false };
   const vis = (page, text) => page.getByText(text, { exact: true }).filter({ visible: true }).first();
-  const noSideways = async (page, name) => { if (await page.evaluate(() => document.documentElement.scrollWidth) > page.viewportSize().width) throw new Error(`${name} scrolls sideways`); };
+  // Follow-up's own layout must not widen the page. A failure names Follow-up's elements past the right edge (inside a
+  // follow-up-* testid, no ancestor inside the viewport clipping it). The host's own elements are logged, not failed:
+  // the phone shots open the chat at desktop width and then narrow, and Paseo's composer textarea keeps its desktop
+  // width under the view (2026-12-17: about twice the phone's width, no Follow-up ancestor, no Follow-up element
+  // past the edge).
+  const noSideways = async (page, name) => {
+    const width = page.viewportSize().width;
+    const scrollWidth = await page.evaluate(() => document.documentElement.scrollWidth);
+    if (scrollWidth <= width) return;
+    const { ours, host } = await page.evaluate(w => {
+      const say = el => { const r = el.getBoundingClientRect(); const id = el.closest("[data-testid]")?.getAttribute("data-testid") ?? "?"; return `${el.tagName.toLowerCase()} in ${id} x ${Math.round(r.left)}..${Math.round(r.right)} "${(el.textContent ?? "").trim().slice(0, 40)}"`; };
+      const past = [...document.querySelectorAll("body *")].filter(el => { const r = el.getBoundingClientRect(); return r.width > 0 && r.right > w + 1; });
+      const ours = past.filter(el => {
+        const root = el.closest('[data-testid^="follow-up"]'); if (!root) return false;
+        // A clipper counts only inside the viewport: one that is itself past the edge still lets the page scroll to it.
+        for (let a = el.parentElement; a && a !== document.documentElement; a = a.parentElement) if (getComputedStyle(a).overflowX !== "visible" && a.getBoundingClientRect().right <= w + 1) return false;
+        return true;
+      }).sort((a, b) => a.getBoundingClientRect().width - b.getBoundingClientRect().width);
+      return { ours: ours.slice(0, 5).map(say), host: past.filter(el => !el.closest('[data-testid^="follow-up"]')).sort((a, b) => a.getBoundingClientRect().width - b.getBoundingClientRect().width).slice(0, 3).map(say) };
+    }, width);
+    if (ours.length) throw new Error(`${name} scrolls sideways (${scrollWidth} > ${width}): ${ours.join("; ")}`);
+    console.log(`[shots] ${name}: the page is ${scrollWidth} px wide from the host's elements, not Follow-up's: ${host.join("; ") || "none named"}`);
+  };
   const pill = page => page.getByRole("button", { name: /^Follow-up · / }).filter({ visible: true });
   // The chat's Follow-up cards: the brief card's lines, and the repair and answer cards' headers.
   const cards = page => page.getByText(/^(Needs you: |Waiting on your answer to |It didn.t say what it needs|Finished|Decision|Follow-up sent |Your answer)/).filter({ visible: true });
@@ -96,7 +119,8 @@ async function configOptionShots({ shoot, call, seeded }) {
         await page.getByRole("button", { name: "Follow-up", exact: true }).last().click();
         if (device === "phone") await page.setViewportSize(PHONE);
         await page.waitForTimeout(2500);
-        await page.getByText(/^Needs you$/i).filter({ visible: true }).first().waitFor({ timeout: 30_000 });
+        // The view is drawn: its index rows, or on a phone the Overview's Needs-you card (invariant 343).
+        await askPlace(page);
         if (state === "off" && await pill(page).count()) throw new Error("cfg-newview-off: the pill shows with it off");
         if (state === "off" && await cards(page).count()) throw new Error("cfg-newview-off: a Follow-up card shows with Cards in chats off");
         if (await page.getByText(/^Summary$|Writing a summary/).filter({ visible: true }).count() && state === "off") throw new Error("cfg-newview-off: a Summary shows");

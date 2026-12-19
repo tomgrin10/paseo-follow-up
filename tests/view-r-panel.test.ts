@@ -4,8 +4,8 @@ import { capRows, dockTiles, dockRows, dockOneLine, DOCK_SLACK, indexSections, f
 
 /**
  * The new view's side panel and phone (invariant 225, the-panel-is-needs-you-and-a-dock): tiles under the header that
- * never move, Needs you filling what is left, a short list never a blank box, and a 5-row cap on every index section
- * of the tab view. Invented data only.
+ * never move, and a 5-row cap on every index section of the tab view. Under the dock the Overview's board draws the body
+ * (invariant 343); NeedsFill's rules below hold only where a panel is drawn without a board. Invented data only.
  */
 
 test("225: every tab section shows at most 5 rows; past that the 4 first and \"N more\"", () => {
@@ -44,14 +44,14 @@ test("272: with nothing pinned the Resources tile stays first and reads \"Resour
   assert.equal(dockTiles({ ...counts, resources: 1, found: 0 })[0]!.words, null, "pinned: the count, no found words");
 });
 
-test("225: Needs you shows every entry that fits its height, then \"N more\"", () => {
+test("NeedsFill (no board): Needs you shows every entry that fits its height, then \"N more\"", () => {
   assert.equal(fitCount([30, 30, 30], 200, 30), 3, "all fit: no more line");
   assert.equal(fitCount([60, 60, 60, 60], 200, 30), 2, "room is kept for the \"N more\" line");
   assert.equal(fitCount([60, 60, 60, 60], 0, 30), 4, "not measured yet: draw them all");
   assert.equal(fitCount([], 200, 30), 0);
 });
 
-test("225: nothing needs you is never a blank box: what is moving, at most 5 rows, else the last activity's age", () => {
+test("NeedsFill (no board) and the Overview's line: nothing needs you is never a blank box: what is moving, at most 5 rows, else the last activity's age", () => {
   const agents = ["a1", "a2"]; const prs = ["p1", "p2", "p3", "p4"];
   assert.deepEqual(quietRows(agents, prs), ["a1", "a2", "p1", "p2", "p3"], "running agents first, then PRs in checks or review");
   assert.equal(QUIET_CAP, 5);

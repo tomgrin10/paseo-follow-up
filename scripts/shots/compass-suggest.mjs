@@ -26,6 +26,7 @@ async function compassSuggestShots({ shoot, call, home, seeded }) {
   const iso = t => new Date(t).toISOString();
   const day = t => new Intl.DateTimeFormat("en-CA", { timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone, year: "numeric", month: "2-digit", day: "2-digit" }).format(t);
   await fs.writeFile(join(home, "sources-fixture.json"), JSON.stringify({ compass: true }));
+  await kit.sourcesOn(call, home);
   await call("follow.brief-sources", { check: true });
   const view = await call("follow.set-compass", { source: { label: "Dana · product", who: { kind: "person", person: { id: "UDANA00001", name: "Dana" } }, places: [{ kind: "conversation", sub: "dm", id: "UDANA00001", name: "Dana" }], roles: ["priorities"] } });
   const src = view.settings.sources[0].id;
@@ -68,14 +69,8 @@ async function compassSuggestShots({ shoot, call, home, seeded }) {
     await page.getByLabel(/^Needs you: ACME-142, nobody's on it/).filter({ visible: true }).first().waitFor();
     if (!phone) await row.hover();
   });
-  // The brief: one Since block, Compass's lines first.
-  await each("since", async (page, phone) => {
-    await openHome(page);
-    if (phone) await page.getByText("Morning brief", { exact: true }).filter({ visible: true }).first().click();
-    const head = page.getByText(/· Dana, your Linear queue$/).filter({ visible: true }).first();
-    await head.waitFor({ timeout: 30_000 });
-    await head.evaluate(e => e.scrollIntoView({ block: "start" }));
-  });
+  // cs-since (the brief pane's Since block, Compass's lines first) left with the pane in 2.8.0 (f4ada8132): those lines
+  // are today's message's Since yesterday now, which brief-design draws.
   // New: My issues with OPS-12 moved up with its reason, ACME-177 and ACME-40 joining with the compass glyph.
   const dialog = page => page.locator('[role="dialog"][aria-label="Dispatch"]').filter({ visible: true }).first();
   await each("new", async (page, phone) => {

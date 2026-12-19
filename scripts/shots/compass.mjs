@@ -37,6 +37,7 @@ export default {
 async function compassShots({ shoot, call, home, seeded }) {
   const { DESKTOP, PHONE, WORKSPACES, actPlanned, openChat, openHome, openSettingsAt } = kit;
   await fs.writeFile(join(home, "sources-fixture.json"), JSON.stringify({ compass: true }));
+  await kit.sourcesOn(call, home);
   await call("follow.brief-sources", { check: true });
   const states = async (name, drive, { phoneOnly = false } = {}) => {
     for (const theme of ["light", "dark"]) for (const [device, viewport] of [["desktop", DESKTOP], ["phone", PHONE]]) {
@@ -78,8 +79,8 @@ async function compassShots({ shoot, call, home, seeded }) {
   });
   await states("when", async page => { const h = page.getByText("When", { exact: true }).first(); await h.waitFor(); await h.evaluate(e => e.scrollIntoView({ block: "start" })); });
   await call("follow.set-agent-setting", { role: "about", entry: { provider: "gemini", model: null } });
-  await states("blocked", page => page.getByText(/Compass doesn't read on Gemini/).first().waitFor());
-  await call("follow.set-agent-setting", { role: "about", entry: null });
+  await states("blocked", page => page.getByText(/Reading your sources is paused on Gemini/).first().waitFor());
+  await call("follow.set-agent-setting", { role: "about", entry: kit.SUMMARIES_ON_CLAUDE });
   // Home's AI-priority reason line naming Compass (the ranker is off in the shots; the priorities write is its store's).
   const billing = seeded.workspaces.find(w => w.key === "billing");
   await actPlanned(call, billing.agentId, "set_display", { values: { home_sort: "priority" } });
@@ -119,7 +120,9 @@ async function compassShots({ shoot, call, home, seeded }) {
     await shoot(`compass-catchup-${device}-${theme}`, viewport, theme, async page => {
       await openHome(page); await page.setViewportSize(viewport);
       await openCatchUp(page);
-      const line = () => page.getByText(/^Compass · /).filter({ visible: true }).first();
+      // The line is "<who>: <note>" (shared/compass.ts noteLine) or the ranker's Compass reason, with no "Compass · "
+      // label since 880e38821 (no concept names on screen).
+      const line = () => page.getByText(/^[^:\n]{1,40}: (APP-142 retries before the acme demo|client call Tue: retries must be in)|^Dana: acme demo Thu/).filter({ visible: true }).first();
       for (let i = 0; !(await line().isVisible()); i++) {
         if (i > 30) throw new Error("compass: no Catch up card shows a Compass line");
         await page.getByRole("button", { name: /^Skip this (?!workspace)/ }).filter({ visible: true }).first().click();

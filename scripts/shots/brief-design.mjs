@@ -45,8 +45,7 @@ async function briefDesignShots({ shoot, call, home }) {
   if (!["started", "running"].includes(r.state)) throw new Error(`regenerate-day answered ${r.state}`);
   let first = null;
   await until("the day's first message", async () => { const d = await call("follow.daily-message", {}); first = d.message; return !d.running && !!first; }, { tries: 240, every: 250 });
-  await until("the fresh install's Sources default", async () => !!JSON.parse(await fs.readFile(join(home, "plugin-data", "follow-up", "source-setup.json"), "utf8").catch(() => "{}")).freshOffAt, { tries: 120, every: 250 });
-  await call("follow.set-feature", { id: "compass", on: true });
+  await kit.sourcesOn(call, home);
   const now = Date.parse(first.createdAt) + 60_000;
   const iso = ago => new Date(now - ago).toISOString();
   const { buildDailyMessage, validAsks } = await tsImport("../../shared/daily-message.ts", import.meta.url);

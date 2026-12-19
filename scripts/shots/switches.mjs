@@ -41,8 +41,9 @@ async function switchesShots({ shoot, call, seeded, home }) {
     while (await locator.filter({ visible: true }).count()) { if (Date.now() > end) throw new Error(`${what} is still drawn with the switch off`); await new Promise(r => setTimeout(r, 250)); }
   };
   // Compass: Dana's DM as a source, her notes (one on Billing retries for Why it matters), the Linear queue for
-  // Nobody's-on-it rows and the Since block (readDay today: no read replaces them), and a priorities write naming Compass.
+  // Nobody's-on-it rows (readDay today: no read replaces them), and a priorities write naming Compass.
   await fs.writeFile(join(home, "sources-fixture.json"), JSON.stringify({ compass: true }));
+  await kit.sourcesOn(call, home);
   await call("follow.brief-sources", { check: true });
   const view = await call("follow.set-compass", { source: { label: "Dana · product", who: { kind: "person", person: { id: "UDANA00001", name: "Dana" } }, places: [{ kind: "conversation", sub: "dm", id: "UDANA00001", name: "Dana" }], roles: ["priorities"] } });
   const src = view.settings.sources[0].id;
@@ -143,15 +144,14 @@ async function switchesShots({ shoot, call, seeded, home }) {
       await openHome(page); await page.setViewportSize(size);
       await nobody(page).filter({ visible: true }).first().waitFor({ timeout: 30_000 });
       await reason(page).filter({ visible: true }).first().waitFor({ timeout: 30_000 });
-      if (device === "desktop") await page.getByText(/your Linear queue$/i).filter({ visible: true }).first().waitFor({ timeout: 30_000 });
       await page.waitForTimeout(600);
       await shoot.now(`sw-home-compass-on-${device}-${theme}`, page, theme);
       await setFeature("compass", false);
       await gone(nobody(page), "a Nobody's-on-it row");
       await gone(page.getByText(/nobody's on it/i), "Nobody's on it");
-      // A saved priority's Compass reason and the brief pane's Since block go too (shownPriorities, invariant 242).
+      // A saved priority's Compass reason goes too (shownPriorities, invariant 242). Home has had no brief pane (its Since
+      // block) since 2.8.0 (f4ada8132).
       await gone(reason(page), "AI priority's Compass reason line");
-      await gone(page.getByText(/your Linear queue$/i), "the brief pane's Since block");
       await page.waitForTimeout(600); await noSideways(page, "sw-home-compass-off");
     });
   }

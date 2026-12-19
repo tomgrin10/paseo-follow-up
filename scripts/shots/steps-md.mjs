@@ -22,11 +22,12 @@ async function rawMarks(page, name) {
 }
 
 /**
- * The Chat section with Markdown (`--only steps-md`): Home's pane and the side panel, desktop and 390x844, light and
+ * The Chat section with Markdown (`--only steps-md`): Home's pane, desktop and 390x844 (the side panel draws no Chat,
+ * invariant 348), light and
  * dark; then the same workspace's Needs you question and Activity's task-done note (agent-text-renders-its-markdown).
  */
 async function stepsMarkdownShots({ shoot }) {
-  const { DESKTOP, PHONE, STEPS_MD_STATES, openChat, openHome } = kit;
+  const { DESKTOP, PHONE, STEPS_MD_STATES, openHome } = kit;
   const spec = STEPS_MD_STATES[0];
   const steps = page => page.getByRole("button", { name: /^Chat(,|$)/ }).filter({ visible: true }).first();
   const ready = name => async page => {
@@ -43,12 +44,8 @@ async function stepsMarkdownShots({ shoot }) {
   };
   for (const theme of ["light", "dark"]) {
     await shoot(`steps-md-home-${theme}`, { ...DESKTOP, height: 1000 }, theme, async page => { await openHome(page); await openHomeRow(page, spec.title); await ready("steps-md-home")(page); });
-    await shoot(`steps-md-panel-${theme}`, { ...DESKTOP, height: 1000 }, theme, async page => {
-      await openChat(page, spec.title, spec.prompt);
-      await page.keyboard.press("Control+k"); await page.keyboard.type("Follow-up: open in the side panel");
-      await page.getByText("Follow-up: open in the side panel").first().waitFor(); await page.keyboard.press("Enter");
-      await ready("steps-md-panel")(page);
-    });
+    // (steps-md-panel left with the side panel's Chat: the panel sits beside the agent's own chat and draws none,
+    // invariant 348, 2026-12-08.)
     await shoot(`steps-md-phone-${theme}`, PHONE, theme, async page => { await openHome(page); await page.setViewportSize(PHONE); await openHomeRow(page, spec.title); await ready("steps-md-phone")(page); });
     // Needs you's question, then Activity's task-done note, in Home's pane and on a phone.
     for (const [where, size] of [["home", { ...DESKTOP, height: 1000 }], ["phone", PHONE]]) {

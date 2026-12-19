@@ -449,15 +449,17 @@ same sheets and actions.
   page lists each found link with Pin. Edit resources opens the Linked sheet.
 - **One Back** (invariant 270): plain "Back", one step of the view's history (a card, the question that opened it,
   the overview); Esc and ← do the same, walking rows adds no step, and only one Back is ever drawn.
-- **The side panel and a phone** (invariant 225): Needs you and a dock. The header is two short lines (the status keeps
+- **The side panel and a phone** (invariant 225): a header and a dock over the Overview's board (invariant 343). The header is two short lines (the status keeps
   every number, what waits first). Under it the dock (`Dock`, `dockTiles`, `dockRows`): five tiles in two
   rows, in the index's order, Resources · Cards and Agents · PRs · Tasks, that never move with a count (a tile never
   cuts its words: a row whose one-line words don't fit puts each status under its name and count, `dockOneLine`); Resources counts
-  the pinned ones, reads "Resources · 2 found" (muted) with none pinned, and is left out with nothing pinned or found. A tile opens its list in Needs you's place under the one plain Back,
-  unsettled rows first and "Show all N" in place. Then the goal on one line and
-  Needs you filling the rest (`NeedsFill`, `fitCount`): every entry that fits, then "N more". A stack row opens its PRs
-  in place; an agent row has its own Open chat. With nothing waiting, "Nothing needs you" and what is moving (running
-  agents, then PRs in checks or review, at most 5; `quietRows`), else "Nothing needs you · last activity 2h ago".
+  the pinned ones, reads "Resources · 2 found" (muted) with none pinned, and is left out with nothing pinned or found. A tile opens its list in the board's place under the one plain Back,
+  unsettled rows first and "Show all N" in place. Under the dock the Overview's board, one column (invariant 343): Needs
+  you as one card when there are asks, else the Overview's line ("Nothing needs you · last activity 2h ago",
+  `lastActivityWords`) with the main agent on a phone (never in the side panel, invariant 348); the board scrolls like
+  a page. A stack row opens its PRs in place; an agent row has its
+  own Open chat. A panel drawn without a board falls back to `NeedsFill` (`fitCount`, "N more"; `quietRows` when nothing
+  waits).
 - **Agents** are a tree (invariant 221): an agent with unsettled subagents has a folded "N subagents" row (a closed
   subagent is settled; "Show all N" adds them) that reads
   `follow.agent-tree` when opened and shows them nested, each with its state; any of them opens in the reader. The

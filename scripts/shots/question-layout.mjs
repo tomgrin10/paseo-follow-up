@@ -1,5 +1,6 @@
 // --only question-layout: moved from scripts/screenshots.mjs (one file per scene, AGENTS.md "Screenshots and the gallery").
 import { openHomeRow } from "../ui-home.mjs";
+import { askPlace, openAsk } from "../view-ask.mjs";
 
 /** The screenshot script's helpers and run state (scripts/screenshots.mjs `kit`), set before the scene runs. */
 let kit;
@@ -85,6 +86,8 @@ async function questionLayoutShots({ shoot: shootAny, call, seeded }) {
   const pick = async (page, n) => {
     // By its title, not "Qn · title": how the number is drawn beside a title may change (question-number-quiet).
     const title = new RegExp(QL_TITLES[n - 1].replace(/[.*+?^${}()|[\]\\#]/g, "\\$&"));
+    // The side panel and the phone draw the Overview's Needs-you card in the index's place (invariant 343).
+    if (await askPlace(page) === "board") { const card = await openAsk(page, title); await page.waitForTimeout(1500); await card.getByRole("radio", { name: /^A\. / }).first().waitFor({ timeout: 20_000 }); return; }
     // Needs you folds past four rows: open the fold when the row is under it.
     if (!await index(page).getByRole("button", { name: title }).first().isVisible().catch(() => false)) {
       const more = index(page).getByText(/^\d+ more$/).filter({ visible: true }).first();

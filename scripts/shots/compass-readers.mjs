@@ -29,6 +29,7 @@ async function compassReadersShots({ shoot, call, home }) {
   const notesFile = join(home, "now.md");
   await fs.writeFile(notesFile, "# This week\n\n- ! renewal deck for acme\n\n# Later\n\nclean up the backlog\n");
   await fs.writeFile(join(home, "sources-fixture.json"), JSON.stringify({ compass: true, docs: true, calendar: true }));
+  await kit.sourcesOn(call, home);
   await call("follow.brief-sources", { check: true });
   const states = async (name, drive, { phoneOnly = false, at = "What sets your priorities" } = {}) => {
     for (const theme of ["light", "dark"]) for (const [device, viewport] of [["desktop", DESKTOP], ["phone", PHONE]]) {

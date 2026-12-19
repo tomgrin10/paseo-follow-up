@@ -56,7 +56,8 @@ async function iconShots({ shoot, billing }) {
       await openHome(page); await page.setViewportSize(PHONE);
       // On a phone Home is full screen: its back arrow (top left) leaves Home for a Paseo page whose menu button (same
       // spot) opens the sidebar drawer.
-      const home = page.getByText("Morning brief", { exact: true }).filter({ visible: true }).first();
+      // Home's status strip, drawn on a phone too (scripts/ui-home.mjs); its Morning brief row left in 2.8.0 (f4ada8132).
+      const home = page.getByRole("toolbar", { name: "Status", exact: true }).filter({ visible: true }).first();
       await home.waitFor();
       await page.mouse.click(28, 36);
       await home.waitFor({ state: "hidden" }); // Paseo's start page or new-workspace page, both with the menu button

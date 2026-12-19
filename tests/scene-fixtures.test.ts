@@ -7,6 +7,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { NARROWS_SEED, RIDES_ON_SEED, loadScenes, seedConflict } from "../scripts/shots/index.mjs";
 import { drawnHeadline } from "../scripts/shots/brief-design.mjs";
+import { askStepName } from "../scripts/view-ask.mjs";
 import { withNeeds } from "../shared/daily-message.ts";
 
 test("scene fixtures: every trait that empties the shared seed is in NARROWS_SEED", () => {
@@ -46,4 +47,43 @@ test("scene fixtures: brief-design waits for today's headline as the page draws 
   assert.doesNotMatch("Nothing new since yesterday", drawnHeadline(stored));
   assert.doesNotMatch(`Wed, Mar 4 · ${stored}`, drawnHeadline(stored));
   assert.match(withNeeds("A (b) [c] + d?", 3), drawnHeadline("A (b) [c] + d?"), "regex characters in a headline");
+});
+
+test("scene fixtures: a scene that connects a source turns Sources on through kit.sourcesOn", async () => {
+  // A fresh install's worker start turns Sources off once without waiting (server/source-setup.ts freshDefault). A scene
+  // that turned it on itself raced that write, and one that never did hit "Sources is turned off" (2026-12-17 scan,
+  // class 7: compass, compass-readers, compass-suggest, morning-brief). kit.sourcesOn waits for the default first.
+  const main = readFileSync("scripts/screenshots.mjs", "utf8");
+  assert.match(main, /async function sourcesOn\(call, home\) \{\n\s+await until\("the fresh install's Sources default"/, "sourcesOn waits for the fresh default");
+  for (const s of await loadScenes()) {
+    const text = readFileSync(`scripts/shots/${s.file}`, "utf8");
+    if (/sources-fixture\.json"\), JSON\.stringify\(\{ compass: true/.test(text)) assert.match(text, /kit\.sourcesOn\(call, home\)/, `${s.file} connects a source and must turn Sources on with kit.sourcesOn`);
+    assert.doesNotMatch(text, /freshOffAt/, `${s.file}: wait for the fresh default through kit.sourcesOn, not its own copy`);
+    // Summaries left on its default runs on the harness's fixture, where Compass never reads: put it back on the fake claude.
+    assert.doesNotMatch(text, /role: "about", entry: null/, `${s.file} resets Summaries to the fixture; use kit.SUMMARIES_ON_CLAUDE`);
+  }
+  assert.match(main, /if \(summariesOnClaude\) await call\("follow\.set-agent-setting", \{ role: "about", entry: SUMMARIES_ON_CLAUDE \}\)/, "a run with a model-answering fake claude pins Summaries to it");
+});
+
+test("scene fixtures: no scene waits for Home's removed brief pane", async () => {
+  // 2.8.0 (f4ada8132) folded Home's brief pane into the Assistant panel: no "Morning brief" row, no Since block
+  // ("… · your Linear queue"), no "Needs you today". Five scenes still waited for them (2026-12-17 scan, class 6).
+  for (const file of ["scripts/screenshots.mjs", ...(await loadScenes()).map(s => `scripts/shots/${s.file}`)]) {
+    const text = readFileSync(file, "utf8");
+    assert.doesNotMatch(text, /getByText\("Morning brief", \{ exact: true \}\)/, `${file} clicks the removed Morning brief row`);
+    assert.doesNotMatch(text, /your Linear queue\$\//, `${file} waits for the removed Since block`);
+    assert.doesNotMatch(text, /Needs you today · /, `${file} waits for the removed brief's Needs you today`);
+  }
+});
+
+test("scene fixtures: openAsk's step matcher reads the Overview card's step label", async () => {
+  // The side panel and a phone draw the Overview's Needs-you card, not ask rows (invariant 343); its steps speak as
+  // "Ask 2 of 6: <title>, Q2" (client/view-r.tsx). scripts/view-ask.mjs finds a step by that label (2026-12-17, class 5).
+  const view = readFileSync("client/view-r.tsx", "utf8");
+  assert.match(view, /accessibilityLabel=\{`Ask \$\{j \+ 1\} of \$\{asks\.length\}: \$\{r\.number \? questionSpoken\(\{ id: r\.number, title: r\.title \}\) : r\.title\}`\}/, "the card's step label");
+  assert.match(view, /testID="follow-up-board-needs"/, "the card's test id");
+  const { questionSpoken } = await import("../shared/question-title.ts");
+  const label = `Ask 2 of 6: ${questionSpoken({ id: "Q2", title: "Retry every failure?" })}`;
+  for (const re of [/, Q2(,|$)/, /Retry every failure\?/, /^Retry every/]) assert.match(label, askStepName(re));
+  assert.doesNotMatch(label, askStepName(/, Q1(,|$)/));
 });

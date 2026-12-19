@@ -110,9 +110,10 @@ const HEAD_MAX = MEASURE_PX + 28 + WIDE_FORM_MAX;
  *   Esc or ← goes back to the index.
  * - Selecting is view state, never an action: every action in the reader is the same RPC and tool as before.
  * - The tab's index shows at most 5 rows a section (the 4 first and "N more", which opens the whole list in the
- *   reader). The side panel and phone (invariant 225) are Needs you and a dock: five tiles under the header
- *   that never move (`Dock`; a row that can't fit its words on one line puts each status on a second line), the goal on one line, then Needs you filling what is left (`NeedsFill`); a tile opens its
- *   list in Needs you's place with Back. A stack row opens its PRs in place; an agent row has its own Open chat.
+ *   reader). The side panel and phone (invariant 225) are a header and a dock: five tiles under the header
+ *   that never move (`Dock`; a row that can't fit its words on one line puts each status on a second line), then the
+ *   Overview's board in one column (invariant 343; `NeedsFill` only where no board is passed); a tile opens its
+ *   list in the board's place with Back. A stack row opens its PRs in place; an agent row has its own Open chat.
  */
 
 type Open =

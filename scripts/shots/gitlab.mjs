@@ -2,6 +2,7 @@
 import * as fs from "node:fs/promises";
 import { join } from "node:path";
 import { openHomeRow } from "../ui-home.mjs";
+import { askCard, askPlace } from "../view-ask.mjs";
 
 /** The screenshot script's helpers and run state (scripts/screenshots.mjs `kit`), set before the scene runs. */
 let kit;
@@ -43,8 +44,13 @@ async function gitlabShots({ shoot: shootAny, call, seeded }) {
       });
       await shoot(`gl-stack-${tag}`, vp, theme, async page => {
         await open(page, vp, stack.title);
-        // The previous view lists the MRs; the new view counts them on its PRs tab and names !57's repairs.
-        await visible(view === "new" ? page.getByText(/Send 2 repairs · !57/) : page.getByRole("button", { name: /^(?:Pull|Merge) request !?57: / })).waitFor({ timeout: 90_000 });
+        // The previous view lists the MRs; the new view counts them on its PRs tab and names !57's repairs: on its index
+        // row ("Send 2 repairs · !57"), or where no index rows are drawn (Home's pane, a phone: invariant 343) on the
+        // Overview's Needs-you card, whose queued repairs each carry !57.
+        if (view === "new" && await askPlace(page, { timeout: 90_000 }) === "board") {
+          await askCard(page).getByText("Send 2 repairs", { exact: true }).first().waitFor({ timeout: 90_000 });
+          await askCard(page).getByText("!57", { exact: true }).first().waitFor({ timeout: 30_000 });
+        } else await visible(view === "new" ? page.getByText(/Send 2 repairs · !57/) : page.getByRole("button", { name: /^(?:Pull|Merge) request !?57: / })).waitFor({ timeout: 90_000 });
         // The new view: its PRs tab open on the stack, headed with GitLab's noun; the previous view's card says it too.
         if (view === "new") await visible(page.getByRole("button", { name: /^PRs\b/ })).click();
         const seen = (re) => visible(page.getByText(re)).waitFor({ timeout: 30_000 }).then(() => true, () => false);

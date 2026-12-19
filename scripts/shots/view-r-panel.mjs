@@ -15,9 +15,12 @@ export default {
 };
 
 /**
- * view-r-panel (invariant 225, the-panel-is-needs-you-and-a-dock): the new view's side panel (1440x1125 beside a chat,
- * and 1440x800), the phone (390) and the tab (1440) on the big, small, working and quiet workspaces (RP_STATES), light
- * and dark. Writes panel-fit.json: whether anything scrolls at rest, the blank space under Needs you, the dock's box.
+ * view-r-panel (invariants 225 and 343): the new view's side panel (1440x1125 beside a chat, and 1440x800), the phone
+ * (390) and the tab (1440) on the big, small, working and quiet workspaces (RP_STATES), light and dark. 225 owns the
+ * header and the dock (dock words cut); 343 owns the body under it, checked on every narrow shot (`board343`): the
+ * Overview's board in one column, Needs you one card when there are asks, an empty board that shows the Overview's
+ * line (and the main agent off the side panel, invariant 348), never a blank box, and the dock above the board. The
+ * board scrolls like a page (343), so a scroll at rest is recorded, not refused. Writes panel-fit.json.
  */
 async function viewRPanelShots({ shoot: shootAny, call, seeded, out }) {
   const { PHONE, actPlanned, arg, argv, log, openHome } = kit;
@@ -67,43 +70,69 @@ async function viewRPanelShots({ shoot: shootAny, call, seeded, out }) {
     await openHome(page); await page.setViewportSize(vp); await openHomeRow(page, title);
     await view(page, "home").waitFor({ timeout: 60_000 }); await page.waitForTimeout(2000);
   };
-  // At rest: no scroller inside the view has more than it shows, the dock sits inside the window, and how much of
-  // Needs you's box is blank under its last drawn row.
-  const measure = async (page, place, name) => {
+  // At rest: what scrolls (recorded: the board scrolls like a page, invariant 343), the dock's box and words, and the
+  // board's shape for 343's rules.
+  const measure = async (page, place, name, { asks } = {}) => {
     fit[name] = await view(page, place).evaluate(root => {
       const scrolls = [...root.querySelectorAll("*"), root].filter(el => /(auto|scroll)/.test(getComputedStyle(el).overflowY) && el.scrollHeight > el.clientHeight + 1).map(el => el.scrollHeight - el.clientHeight);
       const dock = root.querySelector('[data-testid="follow-up-dock"]')?.getBoundingClientRect();
-      const box = root.querySelector('[data-testid="follow-up-needs-fill"]'); let blank = null;
-      if (box) {
-        const b = box.getBoundingClientRect(); let bottom = b.top;
-        for (const el of box.querySelectorAll("*")) {
-          const r = el.getBoundingClientRect(); if (!r.height) continue;
-          let hid = false; for (let e = el; e && e !== box; e = e.parentElement) if (getComputedStyle(e).opacity === "0") { hid = true; break; }
-          if (hid || (!el.textContent?.trim() && el.tagName !== "svg")) continue;
-          bottom = Math.max(bottom, Math.min(r.bottom, b.bottom));
-        }
-        blank = { box: Math.round(b.height), blank: Math.round(b.bottom - bottom) };
-      }
       // A dock tile's words that don't fit it: clamped text (wider inside than out) or text past its tile's edge.
       const cut = [...(root.querySelector('[data-testid="follow-up-dock"]')?.querySelectorAll('[role="button"]') ?? [])].flatMap(tile => {
         const t = tile.getBoundingClientRect();
         return [...tile.querySelectorAll("div[dir], span")].filter(el => el.textContent?.trim() && (el.scrollWidth > el.clientWidth + 1 || el.getBoundingClientRect().right > t.right + 0.5 || el.getBoundingClientRect().left < t.left - 0.5)).map(el => el.textContent.trim());
       });
-      return { scrolls, dock: dock ? { top: Math.round(dock.top), bottom: Math.round(dock.bottom) } : null, needs: blank, cut: [...new Set(cut)],
+      // The Overview's board (invariant 343): its box, its tiles' boxes, Needs you's cards, the empty line, the main agent.
+      const box = el => { const r = el.getBoundingClientRect(); return { left: Math.round(r.left), right: Math.round(r.right), top: Math.round(r.top), width: Math.round(r.width), height: Math.round(r.height) }; };
+      const shown = el => !!el && el.getClientRects().length > 0 && getComputedStyle(el).visibility !== "hidden";
+      const ov = root.querySelector('[data-testid="follow-up-overview"]');
+      const TILES = ["needs", "agent", "prs", "tasks", "agents", "resources", "activity", "cards", "card"];
+      const board = shown(ov) ? {
+        box: box(ov),
+        tiles: TILES.flatMap(t => [...ov.querySelectorAll(`[data-testid="follow-up-board-${t}"]`)].filter(shown).map(el => ({ t, ...box(el) }))),
+        needsCards: [...ov.querySelectorAll('[data-testid="follow-up-board-needs"]')].filter(shown).length,
+        nothing: [...ov.querySelectorAll('[data-testid="follow-up-board-nothing"]')].filter(shown).map(el => el.textContent.trim())[0] ?? null,
+        agent: [...ov.querySelectorAll('[data-testid="follow-up-board-agent"]')].some(shown),
+        text: (ov.innerText || "").trim().length,
+      } : null;
+      return { scrolls, dock: dock ? { top: Math.round(dock.top), bottom: Math.round(dock.bottom) } : null, cut: [...new Set(cut)], board,
         tiles: [...(root.querySelector('[data-testid="follow-up-dock"]')?.querySelectorAll('[role="button"]') ?? [])].map(t => `${t.innerText.replace(/\s+/g, " ").trim()} ${Math.round(t.getBoundingClientRect().width)}x${Math.round(t.getBoundingClientRect().height)}`) };
     });
-    if (fit[name].scrolls.length) throw new Error(`${name}: scrolls at rest (${fit[name].scrolls.join(", ")} px)`);
+    if (fit[name].scrolls.length) log(`${name}: the board scrolls (${fit[name].scrolls.join(", ")} px), as a full board does (invariant 343)`);
     // Invariant 225: every tile shows its name, count and status whole, on a phone and in the side panel.
     if (fit[name].cut.length && !argv.includes("--before")) throw new Error(`${name}: dock words cut: ${fit[name].cut.join(" | ")}`);
+    if (asks !== undefined) board343(name, fit[name], { asks, panel: place === "panel" });
+  };
+  // Invariant 343 on a narrow surface (the side panel, a phone): one column, one Needs-you card when there are asks,
+  // the Overview's line and something more than a blank box when there are none, and the dock above the board.
+  const board343 = (name, f, { asks, panel }) => {
+    const b = f.board;
+    if (!b) throw new Error(`${name}: no Overview board under the dock (invariant 343)`);
+    if (!b.tiles.length && !b.nothing) throw new Error(`${name}: the board is a blank box`);
+    // One column: every tile stays inside the board, starts at its left edge and spans its width (a full-width card
+    // over two half-width tiles is the paired layout, client/view-r.tsx, not one column).
+    const out = b.tiles.filter(t => t.left < b.box.left - 1 || t.right > b.box.right + 1);
+    if (out.length) throw new Error(`${name}: tiles past the board's edges: ${out.map(t => t.t).join(", ")}`);
+    const side = b.tiles.filter(t => t.left > b.box.left + 4 || t.width < b.box.width - 4);
+    if (side.length) throw new Error(`${name}: the board isn't one column (${side.map(t => `${t.t} at ${t.left}, ${t.width} of ${b.box.width} px`).join("; ")})`);
+    if (asks) {
+      if (b.needsCards !== 1) throw new Error(`${name}: Needs you is ${b.needsCards} cards, want one (invariant 343)`);
+    } else {
+      if (b.needsCards) throw new Error(`${name}: a Needs-you card with nothing waiting`);
+      if (!/^Nothing needs you/.test(b.nothing ?? "")) throw new Error(`${name}: the empty board has no "Nothing needs you" line (got ${JSON.stringify(b.nothing)})`);
+      // The main agent leads an empty board, except in the side panel, which sits beside that chat (invariant 348).
+      if (!panel && !b.agent) throw new Error(`${name}: the empty board doesn't show the main agent`);
+      if (panel && b.agent) throw new Error(`${name}: the side panel draws the main agent's chat (invariant 348)`);
+    }
+    if (!f.dock) throw new Error(`${name}: no dock`);
+    if (f.dock.bottom > b.box.top + 1) throw new Error(`${name}: the dock isn't above the board (dock ends ${f.dock.bottom}, board starts ${b.box.top})`);
   };
   for (const theme of ["light", "dark"]) {
     for (const [state, w] of [["big-rest", big], ["small-rest", small], ["empty-working", working], ["empty-quiet", quiet]]) await shoot(`rp-panel-${state}-${theme}`, PANEL, theme, async page => {
       await openPanel(page, w.title); await rest(page); await sideways(page, state);
-      if (state.startsWith("empty")) await index(page).getByTestId("follow-up-nothing-needs-you").waitFor({ timeout: 20_000 });
-      // Working: the running agents' rows (each with Open chat) are drawn before the shot.
-      if (state === "empty-working") { await index(page).getByRole("button", { name: /^Open chat: / }).nth(1).waitFor({ timeout: 120_000 }); await page.waitForTimeout(500); }
-      if (state === "empty-quiet") await index(page).getByText(/last activity/).waitFor({ timeout: 20_000 });
-      await measure(page, "panel", `panel ${state} ${theme}`);
+      // Empty: the Overview's line (invariant 343), with the last activity's age on the quiet workspace.
+      if (state.startsWith("empty")) await index(page).getByTestId("follow-up-board-nothing").waitFor({ timeout: 20_000 });
+      if (state === "empty-quiet") await index(page).getByTestId("follow-up-board-nothing").getByText(/last activity/).waitFor({ timeout: 20_000 });
+      await measure(page, "panel", `panel ${state} ${theme}`, { asks: !state.startsWith("empty") });
     });
     // The side panel widened by Paseo's own resize handle (dragged 240 px left): a row that fits stays on one line.
     await shoot(`rp-panel-wide-big-rest-${theme}`, PANEL, theme, async page => {
@@ -121,10 +150,10 @@ async function viewRPanelShots({ shoot: shootAny, call, seeded, out }) {
       const wide = (await view(page, "panel").boundingBox()).width;
       log(`rp-panel-wide: the panel is ${Math.round(wide)} px (was ${Math.round(panel.width)})`);
       if (wide < panel.width + 100) throw new Error(`wide panel: the panel did not widen (${Math.round(panel.width)} -> ${Math.round(wide)})`);
-      await measure(page, "panel", `panel wide-big-rest ${theme}`);
+      await measure(page, "panel", `panel wide-big-rest ${theme}`, { asks: true });
     });
     await shoot(`rp-panel-short-rest-${theme}`, SHORT, theme, async page => {
-      await openPanel(page, big.title, SHORT); await rest(page); await measure(page, "panel", `panel short-rest ${theme}`);
+      await openPanel(page, big.title, SHORT); await rest(page); await measure(page, "panel", `panel short-rest ${theme}`, { asks: true });
       if (!fit[`panel short-rest ${theme}`].dock || fit[`panel short-rest ${theme}`].dock.bottom > SHORT.height) throw new Error("short: the dock is off screen");
     });
     // One click on the PRs tile: the list in Needs you's place, its Back bar naming Needs you's count.
@@ -142,8 +171,8 @@ async function viewRPanelShots({ shoot: shootAny, call, seeded, out }) {
     const widths = arg("--phone-widths") ? arg("--phone-widths").split(",").map(Number) : [PHONE.width];
     for (const width of widths) for (const [state, w] of [["big-rest", big], ["empty-working", working]]) await shoot(`rp-phone-${state}${widths.length > 1 ? `-${width}` : ""}-${theme}`, { ...PHONE, width }, theme, async page => {
       await openPhone(page, w.title, { ...PHONE, width }); await sideways(page, `phone-${state}`);
-      if (state === "empty-working") { await index(page).getByRole("button", { name: /^Open chat: / }).nth(1).waitFor({ timeout: 120_000 }); await page.waitForTimeout(500); }
-      await measure(page, "home", `phone ${state} ${theme}`);
+      if (state === "empty-working") { await index(page).getByTestId("follow-up-board-agent").waitFor({ timeout: 120_000 }); await page.waitForTimeout(500); }
+      await measure(page, "home", `phone ${state} ${theme}`, { asks: state !== "empty-working" });
     });
     // The tab: every section capped at 5 rows ("N more" opens the list in the reader).
     await shoot(`rp-tab-big-${theme}`, PANEL, theme, async page => {

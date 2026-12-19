@@ -143,10 +143,9 @@ async function runningNeedsShots({ shoot: shootAny, call, seeded, home }) {
       const stillNeeds = (await call("follow.inbox-list", {})).rows.filter(r => r.needs && !r.snooze).map(r => r.agentId);
       if (stillNeeds.length) throw new Error(`rn-brief-1440-${theme}: Needs you should be empty, still has ${stillNeeds.join(", ")}`);
       await page.waitForTimeout(1200); await park(page, size);
-      // The brief pane's headline (the right pane) and the Morning brief row's line, whatever they say.
+      // The right pane's headline, whatever it says (Home's Morning brief row left in 2.8.0, f4ada8132).
       const said = await page.evaluate(() => [...document.querySelectorAll('[role="heading"], h1, h2')].filter(el => el.getClientRects().length && el.getBoundingClientRect().left > innerWidth / 2).map(el => el.textContent.trim()).slice(0, 2));
-      const row = await page.getByText("Morning brief", { exact: true }).filter({ visible: true }).first().evaluate(el => el.parentElement?.parentElement?.textContent?.trim() ?? "").catch(() => "");
-      log(`rn-brief-1440-${theme}: brief pane "${said.join(" / ")}"; brief row "${row}"`); await report(page, `rn-brief-1440-${theme}`);
+      log(`rn-brief-1440-${theme}: right pane "${said.join(" / ")}"`); await report(page, `rn-brief-1440-${theme}`);
     });
   }
 }

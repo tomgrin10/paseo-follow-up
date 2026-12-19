@@ -78,13 +78,8 @@ async function attentionShots({ shoot: shootAny, call, seeded }) {
     await shoot(`at-phone-390-${theme}`, PHONE, theme, async page => {
       await openHome(page); await page.setViewportSize(PHONE); await ramRow(page).waitFor({ timeout: 60_000 }); await page.waitForTimeout(600); await report(page, `at-phone-390-${theme}`);
     });
-    // Invariant 311: the brief's Needs you today lists what Needs you lists, other plugins' asks first.
-    await shoot(`at-phone-brief-390-${theme}`, PHONE, theme, async page => {
-      await openHome(page); await page.setViewportSize(PHONE); await ramRow(page).waitFor({ timeout: 60_000 });
-      await page.getByText("Morning brief", { exact: true }).filter({ visible: true }).first().click();
-      await page.getByText(/^Needs you today · \d+$/).filter({ visible: true }).first().waitFor({ timeout: 30_000 });
-      await page.waitForTimeout(600); await report(page, `at-phone-brief-390-${theme}`);
-    });
+    // at-phone-brief (the phone's Morning brief row and its "Needs you today") left with the brief pane in 2.8.0
+    // (f4ada8132); invariant 311 holds for today's headline, which tests/brief-counts-raised.test.ts checks.
     await shoot(`at-phone-item-390-${theme}`, PHONE, theme, async page => {
       await openHome(page); await page.setViewportSize(PHONE); await ramRow(page).waitFor({ timeout: 60_000 });
       await openHomeRow(page, spec("at-images").title);
