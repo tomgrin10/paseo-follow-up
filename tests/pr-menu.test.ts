@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { buildInbox, FORGE_ACTIONS, refuseWhy, type BatchKind, type InboxPr, type Row } from "../shared/pr-inbox";
-import { PR_MENU_ACTIONS, prRowMenu, retryReviewers, sendWords, stackLines, type PrMenuInput } from "../shared/pr-menu";
+import { PR_MENU_ACTIONS, prRowMenu, retryReviewers, sendWords, stackCopy, type PrMenuInput, type StackPr } from "../shared/pr-menu";
 import { prBatchRpc } from "../shared/contracts";
 import { featuresOff } from "../shared/agent-text.mjs";
 import { ROW_ACTIONS } from "../shared/row-menu";
@@ -82,12 +82,56 @@ test("prs-row-menu: Send to an agent's words: Fix review comments on yours with 
   assert.equal(sendWords(rowOf(mr)), "Review this MR");
 });
 
-test("prs-copy-stack: the stack as one `#N title` line per PR, as the rail draws it (head on top), refOf's sigil", () => {
-  const a = pr({ number: 51, title: "Add the retry table", headRef: "a" });
-  const b = pr({ number: 52, title: "Retry failed deliveries", baseRef: "a", headRef: "b" });
-  assert.equal(stackLines([a, b]), "#52 Retry failed deliveries\n#51 Add the retry table");
-  const lab = (n: number, t: string) => pr({ number: n, title: t, repo: "gitlab.example.com/group/app" });
-  assert.equal(stackLines([lab(7, "One"), lab(8, "Two")]), "!8 Two\n!7 One");
+test("prs-copy-stack: Graphite's pasteable stack, one `[#N title](url) \`+a/-d\`` line per PR, head first, base last", () => {
+  const a = pr({ number: 51, title: "Add the retry table", headRef: "a", additions: 120, deletions: 8 });
+  const b = pr({ number: 52, title: "Retry failed deliveries", baseRef: "a", headRef: "b", additions: 4, deletions: 0 });
+  assert.equal(stackCopy([a, b]).text, [
+    "[#52 Retry failed deliveries](https://github.com/example/app/pull/52) `+4/-0`",
+    "[#51 Add the retry table](https://github.com/example/app/pull/51) `+120/-8`",
+  ].join("\n"));
+});
+
+test("prs-copy-stack: brackets, backticks and backslashes in a title are escaped, so the markdown stays one link", () => {
+  const p = pr({ number: 7, title: "Fix [WIP] `retry` \\ path", additions: 1, deletions: 1 });
+  assert.equal(stackCopy([p]).text, "[#7 Fix \\[WIP\\] \\`retry\\` \\\\ path](https://github.com/example/app/pull/7) `+1/-1`");
+});
+
+test("prs-copy-stack: missing counts leave the backtick part out", () => {
+  const p: StackPr = { repo: "acme/web", number: 9, title: "No counts yet" };
+  assert.equal(stackCopy([p]).text, "[#9 No counts yet](https://github.com/acme/web/pull/9)");
+  assert.equal(stackCopy([p]).html, '<a href="https://github.com/acme/web/pull/9">#9 No counts yet</a>');
+});
+
+test("prs-copy-stack: a GitLab stack links its merge request pages, with GitLab's !N", () => {
+  const lab = (n: number, t: string) => pr({ number: n, title: t, repo: "gitlab.example.com/group/app", additions: n, deletions: 1 });
+  assert.equal(stackCopy([lab(7, "One"), lab(8, "Two")]).text, [
+    "[!8 Two](https://gitlab.example.com/group/app/-/merge_requests/8) `+8/-1`",
+    "[!7 One](https://gitlab.example.com/group/app/-/merge_requests/7) `+7/-1`",
+  ].join("\n"));
+});
+
+test("prs-copy-stack: the text/html twin is the same list as links, head first, titles html-escaped", () => {
+  const a = pr({ number: 51, title: "Add <retry> & [table]", headRef: "a", additions: 120, deletions: 8 });
+  const b = pr({ number: 52, title: "Retry failed deliveries", baseRef: "a", headRef: "b", additions: 4, deletions: 0 });
+  assert.equal(stackCopy([a, b]).html, [
+    '<a href="https://github.com/example/app/pull/52">#52 Retry failed deliveries</a> <code>+4/-0</code><br>',
+    '<a href="https://github.com/example/app/pull/51">#51 Add &lt;retry&gt; &amp; [table]</a> <code>+120/-8</code>',
+  ].join("\n"));
+});
+
+test("prs-copy-link: the PR page's Copy link sits beside Open on (both heads) and reuses the menu's copy; one Copy stack path", async () => {
+  const src = await readFile("client/prs.tsx", "utf8");
+  assert.equal(src.match(/icon="ExternalLink" label=\{`Open on [^\n]*\n\s*<CopyLinkButton /g)?.length, 2, "PrPane's and LinkedPane's heads");
+  assert.match(src, /copyPrLink\(url, tr, \{ quiet: true \}\)\.then\(ok => \{ if \(!ok\) return; setCopied\(true\); AccessibilityInfo\.announceForAccessibility/, "Copied only after the copy worked, said to screen readers");
+  assert.match(src, /accessibilityLiveRegion="polite"[^\n]*\{copied \? done : ""\}/, "web screen readers hear it too");
+  const actions = await readFile("client/row-actions.ts", "utf8");
+  assert.match(actions, /runAction\(quiet \? \{ \.\.\.spec, success: null \} : spec\)/, "the page's button shows no success toast; the menu's still does");
+  assert.match(actions, /case "pr_copy_link": return runAction\(copyLinkSpec\(p\.url, t\)\);/, "the menu's copy is the same action");
+  assert.match(actions, /function copyPrLink\([^)]*\)[^{]*\{[^}]*const spec = copyLinkSpec\(url, t\);/, "the page's copy is the menu's spec");
+  for (const f of ["client/prs.tsx", "client/prs-stacks.tsx", "client/row-actions.ts"]) assert.doesNotMatch(await readFile(f, "utf8"), /stackLines|copyText\(stack/, `${f} copies a stack only through copyStack`);
+  assert.match(src, /label=\{tr\("prs\.stack\.copy"\)\} onPress=\{\(\) => void copyStack\(prs, tr\)\}/, "the pane's stack rail");
+  assert.match(await readFile("client/prs-stacks.tsx", "utf8"), /label=\{tr\("prs\.stack\.copy"\)\} onPress=\{\(\) => void copyStack\(card\.prs, tr\)\}/, "the stack card");
+  assert.match(actions, /text\/html/);
 });
 
 test("prs-row-menu parity: every menu action names an agent tool or why it needs none, and the tools exist", () => {

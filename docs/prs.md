@@ -927,8 +927,14 @@ where every repository is GitLab's (`changeNoun`, `shared/forge.ts`).
   stacked rows beside it in its card (`railLinks`), and its place ("2/3") says on hover which stack and where
   (`stackTip`: "2 of 3 open in a stack, counting from the base · on #N · under #M"). Stacks are base→head chains among
   the listed PRs (`stacksOf`), so Graphite and plain GitHub stacks read the same, each repository's on its own.
-- **Copy stack** (the stack rail's copy icon): the stack as one `#N title` line per PR, head first as the rail draws
-  it (`stackLines`, `refOf`, so GitLab reads `!N`). It only copies text; agents read the stack from `pr_inbox`.
+- **Copy stack** (the copy icon on a stack card and on the pane's stack rail): Graphite's pasteable stack, one `[#N title](url) \`+a/-d\`` line per
+  PR, head first as the rail draws it (`stackCopy`, `refOf`, so GitLab reads `!N`; `prUrl`; a title's `[`, `]`,
+  backticks and backslashes escaped; the counts left out when unknown), with the same list as links in `text/html`
+  for Slack and Linear (`copyStack`, `copyRich` in `client/row-actions.ts`, the one path every Copy stack takes, the stack card's and the rail's). It
+  only copies; agents read the stack from `pr_inbox`.
+- **Copy link** on the PR page (`CopyLinkButton`, in the head beside Open on GitHub, in `PrPane` and `LinkedPane`):
+  the row menu's own copy (`copyPrLink`, quiet: no success toast, which covered the list's header at 1440), then a
+  check and the label "Link copied" for a moment, announced to screen readers; a failed copy still toasts.
 - **Stats** is the page's header switch, List | Stats (the host bar and the heading already name the page): PR statistics ([pr-stats.md](pr-stats.md)) under the same header
   (`?view=stats`). Every way to PR stats opens it there while the page is on, including Home's older `?view=stats`.
 - **Reads** (invariants 328, 398): every 60 s while it is on screen, never while it is hidden. With the feature on, the

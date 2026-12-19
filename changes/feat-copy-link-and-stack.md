@@ -1,0 +1,2 @@
+- A pull request's page now copies its link in one press, beside the button that opens it in your browser.
+- Copy stack now copies a pasteable list: one linked line per PR with its line counts, which pastes as links in Slack and Linear.

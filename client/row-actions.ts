@@ -21,6 +21,7 @@ import { textNow, useText } from "./i18n";
 import { openNew } from "./new";
 import type { SectionOp } from "../shared/pr-sections";
 import type { SortKey } from "../shared/pr-inbox";
+import { stackCopy, type StackPr } from "../shared/pr-menu";
 
 /** What the surface showing the menu does for the moves that leave the list (open, answer, ask). */
 export type RowMenuHost = {
@@ -200,6 +201,35 @@ export function runResourceAction(item: Pick<RowMenuItem, "action">, r: Resource
   }
 }
 
+/**
+ * Copy link (the row menu's pr_copy_link and the PR page's button): the PR's web URL, a toast on how it went. `quiet`:
+ * no success toast, for a button that shows Copied itself (the PR page's; a toast there covered the list's header).
+ */
+export function copyPrLink(url: string, t: Tr = english, { quiet = false }: { quiet?: boolean } = {}): Promise<boolean> {
+  const spec = copyLinkSpec(url, t);
+  return runAction(quiet ? { ...spec, success: null } : spec);
+}
+const copyLinkSpec = (url: string, t: Tr) => ({ label: t("needsYou.rowActions.copyLink"), run: () => copyText(url), success: t("needsYou.rowActions.linkCopied"), failure: t("needsYou.rowActions.couldnTCopyTheLink") });
+
+/**
+ * Copies markdown as text/plain with an html twin as text/html, so a paste into Slack or Linear gets links. Where the
+ * client can't write html (no ClipboardItem: native), the markdown alone.
+ */
+export async function copyRich({ text, html }: { text: string; html: string }): Promise<void> {
+  const clip = (globalThis as { navigator?: { clipboard?: { write?: (items: unknown[]) => Promise<void> } } }).navigator?.clipboard;
+  const web = globalThis as unknown as { ClipboardItem?: new (parts: Record<string, unknown>) => unknown; Blob?: new (parts: string[], o: { type: string }) => unknown };
+  const Item = web.ClipboardItem, Part = web.Blob;
+  if (clip?.write && Item && Part) {
+    try { await clip.write([new Item({ "text/plain": new Part([text], { type: "text/plain" }), "text/html": new Part([html], { type: "text/html" }) })]); return; } catch { /* the plain copy below */ }
+  }
+  await copyText(text);
+}
+
+/** Copy stack, wherever a stack is copied: stackCopy's lines (shared/pr-menu.ts), head first. */
+export function copyStack(prs: readonly StackPr[], t: Tr = english): Promise<boolean> {
+  return runAction({ label: t("prs.stack.copy"), run: () => copyRich(stackCopy(prs)), success: t("prs.stack.copied"), failure: t("prs.stack.copyFailed") });
+}
+
 /** What a Pull requests row's menu acts on (client/prs.tsx): the page's own handlers, each its button's path. */
 export type PrMenuTarget = {
   url: string; title: string; openLink: (url: string) => void; openWorkspace?: () => void;
@@ -214,7 +244,7 @@ export type PrMenuTarget = {
 export function runPrAction(item: Pick<RowMenuItem, "action" | "arg">, p: PrMenuTarget, t: Tr = english): Promise<boolean> {
   switch (item.action) {
     case "pr_open": return runAction({ label: t("needsYou.rowActions.open"), run: async () => p.openLink(p.url), success: null });
-    case "pr_copy_link": return runAction({ label: t("needsYou.rowActions.copyLink"), run: () => copyText(p.url), success: t("needsYou.rowActions.linkCopied"), failure: t("needsYou.rowActions.couldnTCopyTheLink") });
+    case "pr_copy_link": return runAction(copyLinkSpec(p.url, t));
     case "pr_send_agent": return runAction({ label: t("needsYou.rowActions.sendToAnAgent"), run: async () => openNew({ source: p.url, note: item.arg }), success: null });
     case "pr_open_workspace": return runAction({ label: t("needsYou.rowActions.openWorkspace"), run: async () => p.openWorkspace?.(), success: null });
     case "pr_auto_merge": return runAction({ label: item.arg === "auto_merge_off" ? t("needsYou.rowActions.turnOffAutoMerge") : t("needsYou.rowActions.autoMerge"), run: async () => p.act(item.arg === "auto_merge_off" ? "auto_merge_off" : "auto_merge"), success: null });

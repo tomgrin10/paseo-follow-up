@@ -1,7 +1,7 @@
 import { changeNoun, refOf } from "./forge";
 import { RERUN_LABEL } from "./rerun-checks";
 import { english } from "./i18n";
-import { graphiteUrl } from "./forge";
+import { graphiteUrl, prUrl } from "./forge";
 import { changesAsk, forgeActs, refuseWhy, type InboxPr, type Row } from "./pr-inbox";
 import type { RowMenuItem } from "./row-menu";
 
@@ -36,9 +36,24 @@ export function sendWords(row: Row): string {
   return changesAsk(p) || p.threads.fromOthers && p.threads.total > p.threads.resolved ? "Fix review comments" : `Work on this ${short}`;
 }
 
-/** Copy stack: one `#N title` line per PR, head first as the rail draws it (refOf's sigil: GitLab reads `!N`). */
-export function stackLines(prs: readonly Pick<InboxPr, "repo" | "number" | "title">[]): string {
-  return [...prs].reverse().map(p => `${refOf(p.repo, p.number)} ${p.title}`).join("\n");
+/** A stack PR as Copy stack reads it: counts may be missing (a PR read before they were known). */
+export type StackPr = Pick<InboxPr, "repo" | "number" | "title"> & { additions?: number; deletions?: number };
+
+/** Markdown link text: `\`, `[`, `]` and backticks escaped, so a title never ends the link or opens code. */
+const mdText = (s: string) => s.replace(/[\\[\]`]/g, m => `\\${m}`);
+const htmlText = (s: string) => s.replace(/[&<>"']/g, m => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[m]!);
+const counts = (p: StackPr) => p.additions === undefined || p.deletions === undefined ? null : `+${p.additions}/-${p.deletions}`;
+
+/**
+ * Copy stack (every place that copies one): Graphite's pasteable stack, one line per PR, head first and base last as
+ * the rail draws it: `[#412 Title](web URL) \`+120/-8\``. The URL is the forge's (prUrl), the ref refOf's (`!N` on
+ * GitLab); the counts are left out when unknown. `html` is the same list as links, for Slack and Linear.
+ */
+export function stackCopy(prs: readonly StackPr[]): { text: string; html: string } {
+  const head = [...prs].reverse();
+  const text = head.map(p => { const n = counts(p); return `[${refOf(p.repo, p.number)} ${mdText(p.title)}](${prUrl(p.repo, p.number)})${n ? ` \`${n}\`` : ""}`; }).join("\n");
+  const html = head.map(p => { const n = counts(p); return `<a href="${htmlText(prUrl(p.repo, p.number))}">${htmlText(`${refOf(p.repo, p.number)} ${p.title}`)}</a>${n ? ` <code>${n}</code>` : ""}`; }).join("<br>\n");
+  return { text, html };
 }
 
 export function prRowMenu({ row, workspace, dispatch, noHover = false }: PrMenuInput): RowMenuItem[] {

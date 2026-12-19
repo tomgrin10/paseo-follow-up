@@ -5,7 +5,7 @@
  */
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Platform, View } from "react-native";
-import { Icon, copyText } from "@getpaseo/plugin/client/ui";
+import { Icon } from "@getpaseo/plugin/client/ui";
 import { Pressable, Text } from "./text";
 import { useText } from "./i18n";
 import { focusRing, type Theme } from "./kit";
@@ -13,11 +13,10 @@ import { isLight, segmentPaint, toneColor, withAlpha } from "./theme";
 import type { PrTone } from "../shared/pr-tone";
 import { SmallButton, MONO, toneInk } from "./pr-detail";
 import { IconButton } from "./kit";
-import { runAction } from "./toast-store";
+import { copyStack } from "./row-actions";
 import { barMarks } from "../shared/attention";
 import { refOf } from "../shared/forge";
 import { age, prKey, type InboxPr, type Row, type Section } from "../shared/pr-inbox";
-import { stackLines } from "../shared/pr-menu";
 import { cardLines, stackCounts, stackMergeLabel, stackProgress, stackSegments, stackTip, type CardLine, type StackCard } from "../shared/pr-stacks";
 
 const hovered = (s: unknown) => !!(s as { hovered?: boolean }).hovered;
@@ -131,7 +130,7 @@ export function StackCardView({ theme, compact, section, card, mixed, now, row, 
   const lines = cardLines(section, card, expanded);
   const merge = stackMergeLabel(card, tr);
   const blocker = card.blocker;
-  const copy = <IconButton theme={theme} compact={compact} icon="Copy" label={tr("prs.stack.copy")} onPress={() => void runAction({ label: tr("prs.stack.copy"), run: () => copyText(stackLines(card.prs)), success: tr("prs.stack.copied"), failure: tr("prs.stack.copyFailed") })} />;
+  const copy = <IconButton theme={theme} compact={compact} icon="Copy" label={tr("prs.stack.copy")} onPress={() => void copyStack(card.prs, tr)} />;
   const mergeButton = merge && card.merge ? <SmallButton theme={theme} compact={compact} title={merge} icon={compact ? undefined : "GitMerge"} spinning={mergeBusy} disabled={mergeBusy} onPress={() => onMerge(card.merge!.key)} /> : null;
   const words = new Map(section.rows.map(r => [r.key, r.word.text || tr("prs.stack.member")] as const));
   const name = <View style={{ flexDirection: "row", alignItems: "center", gap: 8, flexShrink: 1, minWidth: 0 }}>

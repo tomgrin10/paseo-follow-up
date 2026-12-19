@@ -8,5 +8,5 @@
    confirm) or why it needs none (opening, copying). Send to an agent only opens Dispatch's form with the PR and the
    words ("Fix review comments" on the developer's own with unresolved threads or changes requested, "Work on this PR"
    on the developer's own with nothing to fix, "Review this PR" on someone else's); it never starts anything
-   itself. Copy stack copies the rail's PRs as `#N title` lines through `refOf`. Guarded by `tests/pr-menu.test.ts`
+   itself. Copy stack copies the rail's PRs as Graphite's pasteable stack (`stackCopy`: `[#N title](url) \`+a/-d\`` lines, head first, with a `text/html` twin), and the PR page's Copy link runs the menu's own copy (`copyPrLink`). Guarded by `tests/pr-menu.test.ts`
    and `tests/row-menu.test.ts`.

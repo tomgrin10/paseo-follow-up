@@ -4,7 +4,7 @@ import { DraftMark } from "./draft-mark";
 import { statusTip } from "../shared/pr-status-tip";
 import { useText } from "./i18n";
 import { isOpenDraft, prGlyph } from "../shared/pr-glyph";
-import { Platform, View, type LayoutChangeEvent } from "react-native";
+import { AccessibilityInfo, Platform, View, type LayoutChangeEvent } from "react-native";
 import { useRoutedRpc as useRpc } from "./fleet";
 import { Icon, ScrollView, useToast } from "@getpaseo/plugin/client/ui";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -30,9 +30,8 @@ import { changeNoun, forgeOf, parsePrKey, refOf, prRef, prUrl, repoOfKey } from 
 import { prBatchRpc, prInboxRpc, prSeenRpc, setPrSectionsRpc } from "../shared/contracts";
 import { Field } from "./field";
 import { QueryField } from "./home-chrome";
-import { copyText } from "@getpaseo/plugin/client/ui";
 import { RowMenu, useRowMenuTrigger, type DomNode, type MenuAnchor, type RowMenuOpen } from "./row-menu";
-import { runPrAction, runSectionAction } from "./row-actions";
+import { copyPrLink, copyStack, runPrAction, runSectionAction } from "./row-actions";
 import { applySectionOp, checkSection, filtersChanged, SECTION_WORDS, sectionMenu, sectionTally, type SectionOp } from "../shared/pr-sections";
 import { Modal } from "@getpaseo/plugin/client/ui";
 import { DialogFrame } from "./dialog-frame";
@@ -42,7 +41,7 @@ import { UNDO_MS, UNDO_WAIT_MS, batchResults, queuedOutcomes, undoFlow, type Bat
 import { openNew } from "./new";
 import { reviewerSettingsKey } from "./reviewers";
 import { setReviewerConfig } from "../shared/reviewers";
-import { prRowMenu, retryReviewers, sendWords, stackLines } from "../shared/pr-menu";
+import { prRowMenu, retryReviewers, sendWords } from "../shared/pr-menu";
 import { saveReviewersRpc } from "../shared/contracts";
 import type { RowMenuItem } from "../shared/row-menu";
 import type { Workstream } from "../shared/home";
@@ -1399,6 +1398,7 @@ function PrPane({ ctx, row, width, phone = false, onSwitch, onClose, read, forge
       {isOpenDraft(p) && <DraftMark muted={c.foregroundMuted} fontSize={t.meta.fontSize} />}
       <View style={{ flex: 1 }} />
       <IconButton theme={theme} compact={compact} icon="ExternalLink" label={`Open on ${forge?.site ?? changeNoun([p.repo]).site}`} onPress={() => ctx.openLink(forge?.url ?? p.url)} />
+      <CopyLinkButton theme={theme} compact={compact} url={p.url} />
       {/* The row's ⋯ menu (invariant 371): the same items and handlers, here where a phone has no row beside the pane. */}
       {!read && <MoreButton ctx={ctx} row={row} shown always />}
       {onClose && <IconButton theme={theme} icon="X" label="Close the pane (Esc)" onPress={onClose} />}
@@ -1552,7 +1552,7 @@ function StackRail({ ctx, row, prs, compact, onSwitch }: { ctx: RowCtx; row: Row
       </Text>
       {stale?.primary && <SmallButton theme={theme} compact={compact} title={stale.primary.label} icon="GitBranch" kind="secondary" onPress={() => ctx.act("retarget", [stale.key])} />}
       {highest && <SmallButton theme={theme} compact={compact} title={count === open.length ? `Merge stack · ${count}` : `Merge ${count} of ${open.length}`} icon="GitMerge" kind="secondary" onPress={() => ctx.act("merge", [highest])} />}
-      <IconButton theme={theme} compact={compact} icon="Copy" label="Copy stack" onPress={() => void runAction({ label: "Copy stack", run: () => copyText(stackLines(prs)), success: "Stack copied", failure: "Couldn't copy the stack" })} />
+      <IconButton theme={theme} compact={compact} icon="Copy" label={tr("prs.stack.copy")} onPress={() => void copyStack(prs, tr)} />
     </View>
     {items.map((item, i) => {
       if (item.kind === "merged") return <Pressable key="merged" accessibilityRole="button" accessibilityState={{ expanded: item.expanded }}
@@ -1609,6 +1609,26 @@ function BackButton({ theme }: { theme: Theme }) {
   return <IconButton theme={theme} icon="ArrowLeft" label="Back" onPress={goBack} />;
 }
 
+/** How long Copy link shows Copied after a copy. */
+const COPIED_MS = 1600;
+
+/**
+ * The PR page's Copy link, beside Open on GitHub: the row menu's copy (copyPrLink), quiet, since the button is its own
+ * Copied state: a check and "Link copied" as its label for a moment, said to screen readers (native: announce; web: a
+ * polite live region, as client/dismiss.tsx). A failed copy still says so in a toast.
+ */
+function CopyLinkButton({ theme, compact, url }: { theme: Theme; compact: boolean; url: string }) {
+  const tr = useText();
+  const [copied, setCopied] = useState(false);
+  useEffect(() => { if (!copied) return; const id = setTimeout(() => setCopied(false), COPIED_MS); return () => clearTimeout(id); }, [copied]);
+  const done = tr("needsYou.rowActions.linkCopied");
+  return <View>
+    {Platform.OS === "web" && <Text accessibilityLiveRegion="polite" style={{ position: "absolute", width: 1, height: 1, overflow: "hidden", opacity: 0 }}>{copied ? done : ""}</Text>}
+    <IconButton theme={theme} compact={compact} icon={copied ? "Check" : "Link"} color={copied ? theme.colors.statusSuccess : undefined} label={copied ? done : tr("needsYou.rowActions.copyLink")}
+      onPress={() => void copyPrLink(url, tr, { quiet: true }).then(ok => { if (!ok) return; setCopied(true); AccessibilityInfo.announceForAccessibility?.(done); })} />
+  </View>;
+}
+
 /**
  * A PR opened from a link that the list doesn't hold (invariant 462): drawn at once from what Follow-up knows (its
  * repository and number, a title a hover's read already holds), Open on GitHub (or Graphite) in its head from the first
@@ -1640,6 +1660,7 @@ function LinkedPane({ ctx, target, via, logins, width, phone, onSwitch, onClose 
         <Text style={[t.meta, { flexShrink: 1 }]}>{`${target.repo} ${refOf(target.repo, target.number)}`}</Text>
         <View style={{ flex: 1 }} />
         <IconButton theme={theme} compact={phone} icon="ExternalLink" label={`Open on ${forge.site}`} onPress={() => ctx.openLink(forge.url)} />
+        <CopyLinkButton theme={theme} compact={phone} url={target.url} />
         {onClose && <IconButton theme={theme} icon="X" label="Close the pane (Esc)" onPress={onClose} />}
       </View>
       {d ? <>
