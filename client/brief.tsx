@@ -26,6 +26,7 @@ import { ImageField, useImageAttachments, type ImageAttachments } from "./image-
 import { errorText, mootNote } from "../shared/errors";
 import { PRIMARY_FORM } from "./dock";
 import { OptionList, OptionRow as SharedOptionRow } from "./option-list";
+import { optionWords } from "./option-label";
 import { QuestionContextBlock } from "./question-context";
 import { QuestionBody } from "./questions";
 import { OTHER, OTHER_LABEL, OWN_ANSWER_HINT, briefAnswerStatus, isDoneOnly, isOpen, isOther, TASK_DONE, type Question } from "../shared/questions";
@@ -146,7 +147,8 @@ function OptionRow({ option, recommended, sending, disabled, tight, open, onTogg
     <Icon name="Send" size={12} color={c.accent} />
     <Text numberOfLines={1} style={{ color: c.accent, fontSize: 12, lineHeight: 16, fontWeight: "600" }}>{`Send ${option.letter} with note`}</Text>
   </View> : null;
-  const label = noted ? `Send ${option.letter} with your note: ${option.label}${recommended ? " (recommended)" : ""}` : other ? `${option.label}${readonly ? `: ${option.consequence ?? ""}` : ", write your own answer"}` : mode === "select" ? `${option.letter}: ${option.label}${recommended ? " (recommended)" : ""}` : readonly ? `${option.letter}: ${option.label}${selected ? " (your answer)" : ""}` : `Answer ${option.letter}: ${option.label}${recommended ? " (recommended)" : ""}`;
+  const words = optionWords(option.label);
+  const label = noted ? `Send ${option.letter} with your note: ${words}${recommended ? " (recommended)" : ""}` : other ? `${words}${readonly ? `: ${optionWords(option.consequence)}` : ", write your own answer"}` : mode === "select" ? `${option.letter}: ${words}${recommended ? " (recommended)" : ""}` : readonly ? `${option.letter}: ${words}${selected ? " (your answer)" : ""}` : `Answer ${option.letter}: ${words}${recommended ? " (recommended)" : ""}`;
   const radio = mode === "select" || other && !readonly;
   return <SharedOptionRow c={c} letter={other ? undefined : option.letter} own={other} label={option.label} consequence={showDetail ? option.consequence : null}
     recommended={recommended && !readonly} selected={marked} check disabled={disabled} still={readonly} muted={muted} dim={dim} compact={compact}

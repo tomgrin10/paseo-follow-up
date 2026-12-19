@@ -8,6 +8,7 @@ import { z } from "zod";
 import { deliveryReceiptSchema, deliveryStatus } from "./queue";
 import { defineSettings } from "@getpaseo/plugin";
 import { lazySchema } from "./lazy-schema";
+import { optionWords } from "./option-label";
 
 export const QUESTION_MODES = ["stop", "work-around", "keep-building"] as const;
 export type QuestionMode = (typeof QUESTION_MODES)[number];
@@ -238,7 +239,7 @@ export function answerDraft(q: { id: string; options: readonly { letter?: string
 }
 /** "Note, sent with A · The English text": the option by name too, since it may have scrolled out of view. */
 function noteHeading(q: { options: readonly { letter?: string; label?: string }[] }, choice: string): string {
-  const label = q.options.find(o => o.letter === choice)?.label?.replace(/\s+/g, " ").trim();
+  const label = optionWords(q.options.find(o => o.letter === choice)?.label);
   return `Note, sent with ${choice}${label ? ` · ${label.length > 48 ? `${label.slice(0, 47)}…` : label}` : ""}`;
 }
 const quoted = (words: string | undefined | null) => `"${(words ?? "").trim()}"`;

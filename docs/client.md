@@ -476,7 +476,10 @@ same sheets and actions.
   answer foot sticks to the bottom (`footSticky`) with Later and Reply while it fits in a share of the screen
   (`footPin`); taller, it follows the question in the scroll and only its Send row sticks. Every surface draws a question's options
   through one piece, `OptionList` and `OptionRow` (`client/option-list.tsx`, sizes in `shared/option-rows.ts`): one
-  grouped list with hairline dividers, a boxed letter only with a fine pointer, 44 px rows on a phone. Cards open at full width with a reply box to
+  grouped list with hairline dividers, a boxed letter only with a fine pointer, 44 px rows on a phone. An option's label is drawn by
+  `OptionLabel` (`client/option-label.tsx`, RichText, so its Markdown shows as code and bold) on every surface, Home's answer
+  chips included, and put in words by `optionWords` (`shared/option-label.ts`) wherever marks can't be drawn: spoken
+  names, the Undo toast, a cut chip's hover card, the width a chip fits (invariant 1029, `option-labels-render-one-way`). Cards open at full width with a reply box to
   their agent; a question's card link opens it in the reader with "Back to Q1" (`CardOpenContext`). The goal row opens
   the overview (the goal, what the work waits on, the main agent's last messages) at any time; it is also what the
   reader shows when nothing waits. Its "Waiting on" rows come from `overviewWaits` (`shared/overview-waits.ts`,

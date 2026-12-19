@@ -19,6 +19,7 @@ import { english, type Tr } from "./i18n";
 import { isNewsOnly, type HeadlineKey } from "./headline";
 import { isDoneOnly, isOpen, TASK_DONE } from "./questions";
 import { sendButton } from "./send-words";
+import { optionWords } from "./option-label";
 
 export type RowChip =
   | { kind: "pick"; letter: string; label: string; recommended: boolean; /** What picking it means: the hover card of a cut chip reads it under the label. */ consequence?: string | null }
@@ -103,7 +104,8 @@ type Pick = Extract<RowChip, { kind: "pick" }>;
  * A label's width at the average glyph (charPx), plus what wide glyphs ("%", "@", "M", "W", about 0.9 em) add: the
  * average alone suits long labels, but a short one with a "%" ran past it ("4%" drew as "4..").
  */
-export const labelPx = (label: string, charPx: number): number => (label.length + 0.6 * (label.match(/[%@MW]/g)?.length ?? 0)) * charPx;
+// The words the chip shows, not its source: "`30_000` ms" draws as "30_000 ms" (OptionLabel), so its backticks take no room.
+export const labelPx = (label: string, charPx: number): number => { const words = optionWords(label); return (words.length + 0.6 * (words.match(/[%@MW]/g)?.length ?? 0)) * charPx; };
 /**
  * Each chip with its max width; brk marks the first chip of a wrapped second line; `whole` marks a pick given room for
  * its whole label (a-whole-label-is-never-capped): it draws at its own width, never at `max`, which is only the
@@ -204,7 +206,7 @@ export const CHIP_LABEL_MAX = { wide: 168, touch: 150, dense: 104 } as const;
 export function chipSpoken(c: RowChip, target: RowChips["target"], t: Tr = english): string {
   const q = target.kind === "question" ? `${target.questionId}` : "";
   switch (c.kind) {
-    case "pick": return t("needsYou.rowChips.answerWith", { q: q, letter: c.letter, label: c.label, value3: c.recommended ? t("needsYou.rowChips.recommended") : "" });
+    case "pick": return t("needsYou.rowChips.answerWith", { q: q, letter: c.letter, label: optionWords(c.label), value3: c.recommended ? t("needsYou.rowChips.recommended") : "" });
     case "read": return t("needsYou.rowChips.readInFull", { q: q, context: target.kind === "question" ? `: ${target.title}` : "", extra: c.hidden ? t("needsYou.rowChips.moreOptions", { count: c.hidden }) : "" });
     case "done": return target.kind === "question" ? t("needsYou.rowChips.doneAnswerWith", { question: q, answer: TASK_DONE.label }) : t("needsYou.rowChips.doneTellTheAgentItSDone");
     case "signoff": return t("needsYou.rowChips.markRead");
