@@ -2,9 +2,10 @@
 // Usage: node scripts/screenshots.mjs [--out <dir>] [--only home,panel,...] [--scheme dark|light] [--scale <n>]
 //                                     [--whats-new-changelog <CHANGELOG.md>] [--whats-new-all] [--notes-review]
 //                                     [--whats-new-review] [--keep]
-//                                     [--as-version <X.Y.Z>] [--ui-size <px>]
+//                                     [--as-version <X.Y.Z>] [--ui-size <px>] [--content-size <px>] [--code-size <px>]
 // `--ui-size` sets Paseo's Settings > Appearance > Interface size (0.21+, `theme.fontSize`; invariant 479) before the
 // app loads, so a shot shows Follow-up at a larger or smaller size. Without it Paseo draws its platform default.
+// `--content-size` and `--code-size` set Content size and Code size the same way (agent text and code, invariant 479).
 // `--as-version` installs the packed plugin under that version, so Home and the panel read "vX.Y.Z" (stable notes
 // and README images never show an rc). The notes shots set their own scale: notes-home 2x, notes-panel 3x.
 //
@@ -2864,10 +2865,16 @@ async function until(label, check, { tries = 120, every = 250 } = {}) {
 // ---------- shooting ----------
 const UI_SIZE = arg("--ui-size") ? Number(arg("--ui-size")) : null;
 if (UI_SIZE !== null && !(UI_SIZE >= 10 && UI_SIZE <= 21)) fail("--ui-size takes Paseo's Interface size, 10 to 21");
+const CONTENT_SIZE = arg("--content-size") ? Number(arg("--content-size")) : null;
+const CODE_SIZE = arg("--code-size") ? Number(arg("--code-size")) : null;
+for (const [flag, v] of [["--content-size", CONTENT_SIZE], ["--code-size", CODE_SIZE]]) if (v !== null && !(v >= 10 && v <= 28)) fail(`${flag} takes a size in px, 10 to 28`);
+/** The Appearance sizes a run sets (Interface, Content, Code), as Paseo stores them; null keys are left alone. */
+const SIZES = { uiBaseFontSize: UI_SIZE, contentFontSize: CONTENT_SIZE, codeFontSize: CODE_SIZE };
 const INIT = ({ seen, uiSize }) => {
   try {
     localStorage.setItem("@paseo:onboarding", JSON.stringify({ completedAt: "2026-03-04T09:00:00.000Z" }));
-    if (uiSize) { let s = {}; try { s = JSON.parse(localStorage.getItem("@paseo:app-settings") ?? "{}") ?? {}; } catch {} localStorage.setItem("@paseo:app-settings", JSON.stringify({ ...s, uiBaseFontSize: uiSize })); }
+    const set = Object.fromEntries(Object.entries(uiSize ?? {}).filter(([, v]) => v));
+    if (Object.keys(set).length) { let s = {}; try { s = JSON.parse(localStorage.getItem("@paseo:app-settings") ?? "{}") ?? {}; } catch {} localStorage.setItem("@paseo:app-settings", JSON.stringify({ ...s, ...set })); }
     if (seen) localStorage.setItem("follow-up.whats-new.seen", seen);
     // Paseo 0.19 asks "Allow plugin in this app?" before any plugin runs; the harness trusts it (older Paseo ignores it).
     localStorage.setItem("@paseo:plugin-execution-approval-bypass", "true");
@@ -2941,7 +2948,7 @@ function makeShooter({ browser, port, out, scheme: forced, optimiser, results, c
     // `mobile`: Chromium as a phone browser, where text-size-adjust (search-wrap's large font) takes effect.
     const context = await browser.newContext({ viewport: DESKTOP, colorScheme, deviceScaleFactor: scale ?? (viewport.width < 768 ? 2 : desktopScale), reducedMotion: "reduce", timezoneId: "UTC", locale: "en-US", ...(mobile ? { isMobile: true, hasTouch: true } : {}) });
     try {
-      await context.addInitScript(INIT, { seen, uiSize: UI_SIZE });
+      await context.addInitScript(INIT, { seen, uiSize: SIZES });
       if (init) await context.addInitScript(init);
       // A stand-in for one daemon reply or descriptor (the archive review), every other frame passed through as is.
       if (ws) await context.routeWebSocket(/.*/, ws);
@@ -3059,7 +3066,7 @@ async function checkFeeds({ seeded, call, cli, home }) {
   const rows = [];
   const fail = [];
   const context = await browser.newContext({ viewport: DESKTOP, colorScheme: "dark", reducedMotion: "reduce", timezoneId: "UTC", locale: "en-US" });
-  await context.addInitScript(INIT, { seen: null, uiSize: UI_SIZE });
+  await context.addInitScript(INIT, { seen: null, uiSize: SIZES });
   const open = async (label, drive) => {
     const page = await context.newPage();
     page.setDefaultTimeout(30_000);
@@ -8278,6 +8285,7 @@ const kit = {
   STEPS_MD_STATES,
   think,
   tool,
+  SIZES,
   UI_SIZE,
   until,
   UPDATES_SCENARIOS,

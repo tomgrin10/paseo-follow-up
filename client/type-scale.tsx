@@ -19,12 +19,34 @@ import type { PluginClientContext } from "@getpaseo/plugin/client";
  */
 export const paseoDefaultBase = (platform: string = Platform.OS): number => (platform === "ios" || platform === "android" ? 15 : 14);
 
-type FontSizes = { base?: unknown } | undefined | null;
+type FontSizes = { base?: unknown; content?: unknown; code?: unknown } | undefined | null;
 
 /** Interface size ÷ the platform's default: 1 at the default size, on hosts that send no `fontSize`, and on any odd value. */
 export function typeScaleOf(theme: { fontSize?: FontSizes } | undefined | null, platform?: string): number {
   const base = theme?.fontSize?.base;
   return typeof base === "number" && Number.isFinite(base) && base > 0 ? base / paseoDefaultBase(platform) : 1;
+}
+
+/**
+ * Paseo's `theme.fontSize.content` at the default Content size: 15 on web and desktop, 16 in the phone app
+ * (`initialContentFontSize`, Paseo constants/presentation.ts). `code` defaults to 12 everywhere (`FONT_SIZE.code`).
+ */
+export const paseoDefaultContent = (platform: string = Platform.OS): number => (platform === "ios" || platform === "android" ? 16 : 15);
+export const PASEO_DEFAULT_CODE = 12;
+
+/** Which of Paseo's three size settings a stretch of text follows: Interface (`ui`), Content (`content`) or Code (`code`). */
+export type TextRoleName = "ui" | "content" | "code";
+export type TypeScales = Readonly<Record<TextRoleName, number>>;
+
+/**
+ * The three ratios: Interface size for Follow-up's own UI text, Content size for what agents wrote, Code size for code
+ * (Paseo 0.21's `theme.fontSize.content` and `.code`, set in Settings > Appearance). A host without one of them
+ * gives that role the Interface ratio, as before; every ratio is exactly 1 at Paseo's defaults.
+ */
+export function typeScalesOf(theme: { fontSize?: FontSizes } | undefined | null, platform?: string): TypeScales {
+  const ui = typeScaleOf(theme, platform);
+  const of = (value: unknown, normal: number) => typeof value === "number" && Number.isFinite(value) && value > 0 ? value / normal : ui;
+  return { ui, content: of(theme?.fontSize?.content, paseoDefaultContent(platform)), code: of(theme?.fontSize?.code, PASEO_DEFAULT_CODE) };
 }
 
 /** One written size at this ratio: unchanged at 1, else rounded to a whole pixel as Paseo rounds its ramp. */
@@ -46,8 +68,10 @@ export function scaleTextStyle<S extends StyleProp<TextStyle>>(style: S, ratio: 
 }
 
 const Ratio = createContext<number | null>(null);
-/** The last ratio a surface drew with: text outside any wrapped surface (none today) still follows the setting. */
+const Scales = createContext<TypeScales | null>(null);
+/** The last ratios a surface drew with: text outside any wrapped surface (none today) still follows the settings. */
 let lastRatio = 1;
+let lastScales: TypeScales = { ui: 1, content: 1, code: 1 };
 
 /** The ratio for the text being drawn: the nearest surface's, else the last one any surface drew with. */
 export function useTypeScale(): number {
@@ -61,9 +85,18 @@ export function useScaledSize(size: number): number {
 
 /** Provides one surface's ratio from its own theme. */
 export function TypeScaleRoot({ theme, children }: { theme: { fontSize?: FontSizes } | undefined; children?: ReactNode }) {
-  const ratio = typeScaleOf(theme);
-  lastRatio = ratio;
-  return createElement(Ratio.Provider, { value: ratio }, children);
+  const scales = typeScalesOf(theme);
+  lastRatio = scales.ui; lastScales = scales;
+  return createElement(Scales.Provider, { value: scales }, createElement(Ratio.Provider, { value: scales.ui }, children));
+}
+
+/**
+ * Text inside follows one of Paseo's size settings: `content` for an agent's words (RichText's Markdown), `code` for a
+ * code block. Follow-up's Text and Field read the ratio as before, so nothing inside needs to know.
+ */
+export function TextRole({ role, children }: { role: TextRoleName; children?: ReactNode }) {
+  const scales = useContext(Scales) ?? lastScales;
+  return createElement(Ratio.Provider, { value: scales[role] }, children);
 }
 
 const wrapped = new WeakMap<ComponentType<never>, ComponentType<never>>();
