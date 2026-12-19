@@ -113,12 +113,16 @@ export function closedScopes(state: State, now = Date.now()): Record<string, Clo
   }
   return out;
 }
+/**
+ * `dispositions` (every-developer-turn-has-a-disposition): true only while the switch is on; the hook says the turn-end
+ * line only then.
+ */
 /** Writes scopes.json when it differs from the last write. */
 /**
  * `tasks` (a-hand-off-carries-its-task): each tracked workspace's open task ids (8 characters), only while Hand-offs link
  * their task is on (`taskLinks`), for the hook's line about a brief that names none of the caller's tasks.
  */
-export function scopeWriter(directory: string, workflow?: { agent(w: Workspace): AgentWorkflow; summary(state: State): AgentMode | "mixed" | null; runFile?(w: Workspace): string | null; taskLinks?(): boolean; nothingMoving?(w: Workspace): NothingMovingEntry[] | null }) {
+export function scopeWriter(directory: string, workflow?: { agent(w: Workspace): AgentWorkflow; summary(state: State): AgentMode | "mixed" | null; runFile?(w: Workspace): string | null; taskLinks?(): boolean; dispositions?(): boolean | "dry-run"; nothingMoving?(w: Workspace): NothingMovingEntry[] | null }) {
   let last: string | null = null;
   return async (state: State): Promise<void> => {
     const now = Date.now();
@@ -127,7 +131,7 @@ export function scopeWriter(directory: string, workflow?: { agent(w: Workspace):
     const owners = ownerScopes(state, agents, now, dues);
     const tasks = workflow?.taskLinks?.() ? openTaskIds(state.workspaces) : {};
     const closed = closedScopes(state, now);
-    const text = JSON.stringify({ version: 1, agents, ...(workflow ? { workflows: workflow.summary(state) } : {}), ...(Object.keys(owners).length ? { owners } : {}), ...(Object.keys(tasks).length ? { tasks } : {}), ...(Object.keys(closed).length ? { closed } : {}) });
+    const text = JSON.stringify({ version: 1, agents, ...(workflow ? { workflows: workflow.summary(state) } : {}), ...(Object.keys(owners).length ? { owners } : {}), ...(Object.keys(tasks).length ? { tasks } : {}), ...(Object.keys(closed).length ? { closed } : {}), ...(workflow?.dispositions?.() ? { dispositions: workflow.dispositions() } : {}) });
     if (text === last) return;
     if (last === null && await readFile(join(directory, "scopes.json"), "utf8").catch(() => null) === text) { last = text; return; }
     const temporary = join(directory, `scopes.${randomUUID()}.tmp`);

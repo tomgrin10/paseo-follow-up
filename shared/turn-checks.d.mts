@@ -58,6 +58,12 @@ export type TurnEndFacts = {
   /** 985.2: tasks Follow-up closed that this agent owns or is linked to (scopes.json `closed`), and what it already heard. */
   closed?: readonly ClosedEntry[] | null;
   closedSaid?: ClosedReceipt | null;
+  /** every-developer-turn-has-a-disposition: the developer's request that started this turn, whether a call disposed of it, and the turn last named. */
+  developerAsk?: { turn: string; at: number } | null;
+  disposed?: boolean;
+  dispositionSaid?: string | null;
+  /** The switch's dry run: the turn is logged for the shadow instead of said. */
+  dispositionDry?: boolean;
 };
 export type OwnedLine = { workspaceId: string; id: string; updatedAt: string | null; line: string };
 export type OwnerLineReceipt = Record<string, { updatedAt: string | null; count: number; at: string }>;
@@ -75,7 +81,7 @@ export type ClosedReceipt = { said?: Record<string, string> };
 export const CLOSED_KEEP_MS: number;
 export function pickClosed(entries: readonly ClosedEntry[] | null | undefined, receipt: ClosedReceipt | null | undefined, now: number): { lines: string[]; receipt: { said: Record<string, string> } | null };
 export function closedBlock(lines: readonly string[]): string;
-export type TurnEndDecision = { sync: boolean; nudge: boolean; /** Invariant 921: the nudge names update_obligation only when the session has it. */ nudgeTasks?: boolean; due: string[]; receipt: NudgeReceipt | null; stillOpen: readonly string[]; owner?: OwnerDecision; rollup?: string | null; moving?: { lines: string[]; receipt: { at: string; said: Record<string, string> } | null }; closed?: { lines: string[]; receipt: { said: Record<string, string> } | null }; any: boolean };
+export type TurnEndDecision = { sync: boolean; nudge: boolean; /** Invariant 921: the nudge names update_obligation only when the session has it. */ nudgeTasks?: boolean; due: string[]; receipt: NudgeReceipt | null; stillOpen: readonly string[]; owner?: OwnerDecision; rollup?: string | null; moving?: { lines: string[]; receipt: { at: string; said: Record<string, string> } | null }; closed?: { lines: string[]; receipt: { said: Record<string, string> } | null }; disposition?: { turn: string; at: number } | null; shadow?: { turn: string; at: number } | null; any: boolean };
 export function isAgentReport(tool: unknown, input: unknown): boolean;
 export function pickOwnerLines(tasks: readonly OwnedLine[], receipt: OwnerLineReceipt, startedAt: number, now: number): { lines: string[]; receipt: OwnerLineReceipt };
 export function ownerBlock(owner: OwnerDecision, native: boolean): string;
@@ -106,3 +112,14 @@ export const BRIEF_SCAN_CHARS: number;
 export function idWords(text: string): string[];
 export function namesAnyTask(text: string, ids: readonly string[] | undefined): boolean;
 export function unlinkedHandoff(tool: unknown, input: unknown, tasks: unknown, workspaceId: string | null, owned: readonly { id?: unknown }[]): boolean;
+export function developerText(raw: unknown): string | null;
+export function developerAsk(words: unknown): { ask: boolean; why: "" | "empty" | "done" | "ack" | "question" | "short" };
+export function turnId(agentId: string, startedAt: number): string;
+export function disposingCall(tool: unknown, input: unknown, tasks: readonly string[] | null | undefined): boolean;
+export function clearedTurn(tool: unknown, input: unknown): string | null;
+export type PendingDisposition = { turn: string; at: string; words: string };
+export const DISPOSITION_MAX: number;
+export const DISPOSITION_KEEP_MS: number;
+export function pickDisposition(file: { pending?: unknown } | null | undefined, change: { add?: PendingDisposition; clear?: string | null }, now: number): { pending: PendingDisposition[] };
+export function openWork(tool: unknown, input: unknown): "handoff" | "background" | "pr" | "scheduled" | "asked" | null;
+export function promisesLater(text: unknown): boolean;

@@ -1,0 +1,1 @@
+- Follow-up now logs requests to the main agent that end their turn with no task, to judge a reminder before agents ever hear it. Settings has a switch.

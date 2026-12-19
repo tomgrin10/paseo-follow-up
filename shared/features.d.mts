@@ -1,5 +1,5 @@
 // Types for shared/features.mjs (plain JS: scripts/build.mjs inlines it into the agent hook and the stdio bridge).
-export type FeatureId = "dispatch" | "prs" | "compass" | "overseer" | "ranker" | "summaries" | "progress" | "wait" | "coordination" | "task-links" | "task-movers" | "task-wakes" | "task-nudges" | "landed-closes" | "issues";
+export type FeatureId = "dispatch" | "prs" | "compass" | "overseer" | "ranker" | "summaries" | "progress" | "wait" | "coordination" | "task-links" | "task-movers" | "task-wakes" | "task-nudges" | "landed-closes" | "turn-dispositions" | "issues";
 /** Where each feature's switch lives in Settings; tests/features-contract.test.ts holds it to FEATURES. */
 export type FeatureCategory = "new" | "following" | "brief" | "agents" | "reviewers";
 export type FeatureGate = { id: string; kind: "background" | "data" | "surface"; where: string; guards?: string[]; what: string };

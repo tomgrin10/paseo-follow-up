@@ -3,8 +3,8 @@ import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { WriteBehind } from "./write-behind";
 import {
-  AGENT_ROLES, EMPTY_AGENT_SETTINGS, hasSame, isJobRole, parseAgentSettings, resolveRole,
-  type AgentRole, type AgentSettingsFile, type Catalog, type CatalogProvider, type RoleConfig, type SavedRole,
+  AGENT_ROLES, EMPTY_AGENT_SETTINGS, hasSame, isJobRole, parseAgentSettings, resolveRole, turnDispositionSettings,
+  type AgentRole, type AgentSettingsFile, type Catalog, type CatalogProvider, type RoleConfig, type SavedRole, type TurnDispositionSettingsFile,
 } from "../shared/agent-settings";
 import { mergeWakeSettings, wakeSettings, type WakeSettings, type WakeSettingsFile } from "../shared/task-wakes";
 import { landedSettings, mergeLandedSettings, type LandedSettings, type LandedSettingsFile } from "../shared/landed-closes";
@@ -172,6 +172,35 @@ export class AgentSettingsStore {
       const { file, invalid } = await this.load();
       const copy: AgentSettingsFile = { ...structuredClone(file), enable_landed_closes: enabled };
       if (enabled) delete copy.enable_landed_closes;
+      this.cached = { file: copy, invalid };
+      this.persist.set(copy);
+      return copy;
+    });
+    this.tail = next.catch(() => undefined);
+    return next;
+  }
+  /** A request with no task gets one turn-end line (every-developer-turn-has-a-disposition): on unless turned off. */
+  setTurnDispositions(enabled: boolean): Promise<AgentSettingsFile> {
+    const next = this.tail.then(async () => {
+      const { file, invalid } = await this.load();
+      const copy: AgentSettingsFile = { ...structuredClone(file), enable_turn_dispositions: enabled };
+      if (enabled) delete copy.enable_turn_dispositions;
+      this.cached = { file: copy, invalid };
+      this.persist.set(copy);
+      return copy;
+    });
+    this.tail = next.catch(() => undefined);
+    return next;
+  }
+  /** A request with no task: its dry run in use (on unless saved off). */
+  async turnDispositionSettings(): Promise<{ dryRun: boolean }> { return turnDispositionSettings((await this.load()).file.turn_dispositions); }
+  /** A change saved; dry_run back to its default (or null) leaves the file. */
+  setTurnDispositionSettings(change: TurnDispositionSettingsFile | null): Promise<AgentSettingsFile> {
+    const next = this.tail.then(async () => {
+      const { file, invalid } = await this.load();
+      const copy: AgentSettingsFile = { ...structuredClone(file) };
+      const dry = change === null ? undefined : change.dry_run ?? copy.turn_dispositions?.dry_run;
+      if (dry === false) copy.turn_dispositions = { dry_run: false }; else delete copy.turn_dispositions;
       this.cached = { file: copy, invalid };
       this.persist.set(copy);
       return copy;

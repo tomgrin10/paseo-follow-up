@@ -182,6 +182,14 @@ export const nothingMovingHeader = n => `Follow-up: ${n === 1 ? "1 open task has
  * reports a close; it never tells the agent to halt anything (tests/landed-closes.test.ts holds it to NOT_A_STOP).
  */
 export const closedHeader = n => `Follow-up: ${n === 1 ? "1 task you worked on was" : `${n} tasks you worked on were`} closed because their PRs landed:`;
+/**
+ * every-developer-turn-has-a-disposition: the Stop hook's one line on a developer's request that ended with no task, no
+ * question and no hand-off naming a task. Said once per turn; one call clears it. It asks for a record, never for the
+ * agent to halt anything (tests/turn-disposition.test.ts holds it to NOT_A_STOP).
+ */
+export const dispositionLine = (time, turn) => `Follow-up: the developer asked for something at ${time} (turn ${turn}) and it has no task yet. Record it: update_obligation with fromTurn "${turn}" (a new task, or the open one it belongs to). If this turn already answered it, call sync_workspace with answered "${turn}" instead.`;
+/** update_obligation's reply when a task already carries a different developer turn (one ask, one task). */
+export const secondAskLine = title => `This adds a second ask to "${title}": give it its own task unless it is the same work.`;
 export const nothingMovingAsk = "For each: pick it up yourself or with the agent that had it, hand it on, record what it waits for (update_obligation with waitsFor, a trigger or a recheck date), or mark it done with evidence if it is finished.";
 /** The main agent's load advice (docs/coordination.md section 3): in sync_workspace's reply, at most once an hour, Coordination tips on. */
 export const loadLine = (agents, total) => `${agents} of your ${total} turns this hour started from agent reports: give each area a coordinator so its reports stop there. The developer's own instructions win.`;

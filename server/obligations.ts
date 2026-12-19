@@ -38,6 +38,8 @@ type Update = {
   touches?: string[];
   /** An upstream issue or PR link it waits for (working-means-something-is-moving); null clears, left out keeps. */
   waitsFor?: string | null;
+  /** every-developer-turn-has-a-disposition: the developer turn this write records (one ask, one task). */
+  fromTurn?: string;
 };
 /**
  * a-new-task-is-checked-once: a write without an id is checked against this workspace's open tasks, once, here. The
@@ -53,7 +55,24 @@ function newTaskCheck(w: Workspace, input: Update): Obligation | undefined {
   return undefined;
 }
 
-export function updateObligation(w: Workspace, input: Update): Obligation {
+/**
+ * every-developer-turn-has-a-disposition: `fromTurn` records the developer turn the write is for on the task (`turns`).
+ * One ask, one task: when the task already holds a different turn, `out.secondAsk` names it for the reply.
+ */
+export function updateObligation(w: Workspace, input: Update, out?: { secondAsk?: string }): Obligation {
+  const prior = input.fromTurn ? new Map(w.obligations.map(o => [o.id, o.turns ?? []])) : null;
+  const task = applyUpdate(w, input);
+  if (out) delete out.secondAsk;
+  if (input.fromTurn && prior) {
+    const turns = prior.get(task.id) ?? [];
+    if (!turns.includes(input.fromTurn)) {
+      if (turns.length && out) out.secondAsk = task.title;
+      task.turns = [...turns, input.fromTurn].slice(-10);
+    }
+  }
+  return task;
+}
+function applyUpdate(w: Workspace, input: Update): Obligation {
   const { id, dependencyStage, enable_follow_up, communication } = input;
   let status = input.status;
   // An update by id keeps its title (title-kept-by-id): after a compaction agents know the id, not the exact words.

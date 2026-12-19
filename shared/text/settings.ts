@@ -122,6 +122,8 @@ export default texts(() => ({
           enable_task_nudges: ["One list of tasks nothing moves", "Name of the Agents setting, as listed on the settings-sync card's list of what differs."],
           enable_landed_closes: ["Close tasks whose PRs landed", "Name of the Agents setting, as listed on the settings-sync card's list of what differs."],
           landed_closes: ["Close tasks whose PRs landed: dry run, settle time and releases", "Name of the Agents setting, as listed on the settings-sync card's list of what differs."],
+          enable_turn_dispositions: ["Ask for a task when a request has none", "Name of the Agents setting, as listed on the settings-sync card's list of what differs."],
+          turn_dispositions: ["Ask for a task when a request has none: dry run", "Name of the Agents setting, as listed on the settings-sync card's list of what differs."],
           agent_messages_per_hour: ["Agent messages per hour", "Name of the Agents setting, as listed on the settings-sync card's list of what differs."],
         },
         prWorkflow: {

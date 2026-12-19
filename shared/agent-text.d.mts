@@ -68,3 +68,5 @@ export function hotFileLine(path: string, where: string): string;
 export function rollupLine(green: readonly string[], failing: number, who: string, running: number): string;
 export function routedVerdictLine(who: string, failing: boolean): string;
 export function routedWaitLine(refs: readonly string[]): string;
+export const dispositionLine: (time: string, turn: string) => string;
+export const secondAskLine: (title: string) => string;

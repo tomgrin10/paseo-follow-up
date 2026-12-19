@@ -213,6 +213,7 @@ const FIXED_CAPS: Record<string, string> = {
   "shared/model.ts:files:100": "one open PR's changed paths (GitHub's full read asks for its first 100, coordination's hot files): a PR's own list, it doesn't grow with a workspace",
   "shared/landed-closes.ts:release_sources:50": "the release sources the developer names in agents.json, one per repository and kind: settings, it doesn't grow with a workspace",
   "shared/model.ts:touches:50": "the paths or globs one task declares it edits (update_obligation touches): one task's own list, it doesn't grow with a workspace",
+  "shared/model.ts:turns:10": "the developer turns one task records (update_obligation fromTurn keeps the last 10): one task's own list, it doesn't grow with a workspace",
   "shared/contracts.ts:touches:50": "the same task's touches as update_obligation takes them, under the same bound",
   "shared/model.ts:queueEvents:10": "one PR's latest merge queue and label events (queueEventsOf keeps the last 10)",
   "shared/pr-inbox.ts:queueEvents:10": "one PR's latest merge queue and label events (queueEventsOf keeps the last 10)",
