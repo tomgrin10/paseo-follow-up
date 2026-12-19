@@ -4,6 +4,8 @@
  * bot replies as plain English the same way). The texts are fixed English, like the bot's errors in telegram.ts.
  */
 const TRIES = 5, CODE_MINUTES = 10;
+/** Telegram HTML: the developer's and an agent's words go as text, never as markup. */
+const esc = (t: string) => t.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 const ASK = "In Paseo, ask the Assistant";
 
 export const botText = {
@@ -27,4 +29,15 @@ export const botText = {
   unexpectedCode: `That isn't a code I'm expecting. ${ASK} for one: pair my Telegram.`,
   /** To someone already paired who sends /start or a pairing code again. */
   alreadyPaired: "Already connected. Just write or send a voice note.",
+  /** A question asked on Telegram, answered by the agent it went to (a-request-ends-where-it-started). */
+  relayAnswer: (name: string, answer: string) => `<b>${esc(name)}</b> answered:\n\n${esc(answer)}`,
+  /** It answered in its own chat, and that answer couldn't be read. */
+  relayInChat: (name: string) => `${esc(name)} answered in its own chat, and I couldn't read it from here. Open it in Paseo to see the answer.`,
+  /** The question couldn't reach the agent. */
+  relayFailed: (name: string, why: string) => `${esc(name)} couldn't take your question${why ? ` (${esc(why)})` : ""}. Ask again, or open it in Paseo.`,
+  /** A decision the agent opened while handling the question: the question and its options, and where to answer it. */
+  relayDecision: (name: string, q: { title: string; question: string; options: readonly { letter: string; label: string }[] }) =>
+    [`<b>${esc(name)}</b> needs a decision: <b>${esc(q.title)}</b>`, esc(q.question), ...q.options.map(o => `${o.letter}. ${esc(o.label)}`), "Answer it in Paseo, in Needs you."].join("\n"),
+  /** No answer yet after a while: once, never silence. */
+  relayStatus: (name: string) => `Still with ${esc(name)}. Its answer comes here as soon as it replies.`,
 } as const;

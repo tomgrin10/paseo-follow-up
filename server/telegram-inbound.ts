@@ -68,7 +68,7 @@ type Item = ChannelItem & {
 /** A batch as it was first tried: a retry sends the same items under the same key. */
 type Batch = { key: string; target: ChannelTarget; items: Item[]; name: string };
 /** `lastAt`: the latest message's arrival; `prevAt`: the one before it (a stream, when they're close). */
-type Chat = { chatId: number; name: string; items: Item[]; to: ChannelTarget | null; lastAt: number; prevAt?: number; batches?: Batch[] };
+type Chat = { chatId: number; name: string; items: Item[]; to: ChannelTarget | null; lastAt: number; prevAt?: number; batches?: Batch[]; /** The developer's newest message here: what an answer quotes. */ lastMessageId?: number };
 type Thread = { chatId: number; messageId: number; target: ChannelTarget };
 type Sent = { key: string; chatId: number; messageId: number };
 type State = { version: 1; bot?: string | null; chats: Chat[]; seen: number[]; delivered: string[]; threads: Thread[]; sent: Sent[] };
@@ -145,6 +145,7 @@ export class TelegramInbound {
         : { updateId: m.updateId, messageId: m.messageId, at: m.at, kind: "text", text, state: "ready", target });
       chat.prevAt = chat.lastAt;
       chat.lastAt = this.now();
+      chat.lastMessageId = m.messageId;
       await this.save();
       return { kind: "item" as const, voice: !!voice };
     });
@@ -189,14 +190,16 @@ export class TelegramInbound {
    * most once per `key` (a repeated call returns the first send). A reply to it goes back to `target`. Telegram
    * refusing the HTML sends the same words as plain text instead. A failed send throws, so the caller can try again.
    */
-  async reply(chatId: number, text: string, key: string, target: ChannelTarget): Promise<ReplyResult> {
+  async reply(chatId: number, text: string, key: string, target: ChannelTarget, replyTo: number | null = null): Promise<ReplyResult> {
     return this.locked(async () => {
       const s = await this.current();
       const done = s.sent.find(x => x.key === key);
       if (done) return { sent: true, messageId: done.messageId, duplicate: true as const };
       const kept = this.o.filter ? await this.o.filter(text) : text;
       if (kept === null) return { sent: false, messageId: null, filtered: true as const };
-      const once = (body: string, html: boolean) => this.o.withApi(api => api.sendMessage(chatId, body, { ...(html ? { parse_mode: "HTML" as const } : {}), link_preview_options: { is_disabled: true } }));
+      // Quoting the developer's message it answers; sent anyway if that message is gone.
+      const quote = replyTo !== null ? { reply_parameters: { message_id: replyTo, allow_sending_without_reply: true } } : {};
+      const once = (body: string, html: boolean) => this.o.withApi(api => api.sendMessage(chatId, body, { ...(html ? { parse_mode: "HTML" as const } : {}), link_preview_options: { is_disabled: true }, ...quote }));
       let plain = false;
       let message;
       try { message = await once(kept, true); } catch (error) {
@@ -209,6 +212,13 @@ export class TelegramInbound {
       await this.save();
       return { sent: true, messageId: message.message_id, ...(plain ? { plain: true as const } : {}) };
     });
+  }
+
+  /** The chat the developer wrote from last and their newest message there (what an answer quotes), or null. */
+  async lastMessage(): Promise<{ chatId: number; messageId: number | null } | null> {
+    const s = await this.read();
+    const c = [...s.chats].sort((a, b) => b.lastAt - a.lastAt)[0];
+    return c ? { chatId: c.chatId, messageId: c.lastMessageId ?? null } : null;
   }
 
   /** The chat the developer wrote from last (where a reply goes by default), or null before any message. */

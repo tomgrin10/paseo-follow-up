@@ -11,7 +11,7 @@ import { channelReplyInstruction } from "../shared/agent-text.mjs";
 import { fakeEngine } from "./support/fake-dictation";
 import { fakeTelegram, type FakeTelegram } from "./support/fake-telegram";
 import { oggOpus } from "./support/ogg";
-import { tempDir } from "./support/store-temp-dir";
+import { tempDir, trackPersistence } from "./support/store-temp-dir";
 import { until } from "./support/until";
 
 const DANA = 7001;
@@ -435,4 +435,50 @@ test("inbound: reactions turned off while a 👀 waits to retry: the retry never
   await until(() => delivered.length === 1, "delivered");
   await until(() => fake.calls.filter(c => c.method === "setMessageReaction").length >= 2, "a retry (none, once fixed)", 3_000).catch(() => {});
   assert.deepEqual(fake.reactions.filter(r => r.messageId === m.message!.message_id), [], "no reaction after the setting went off");
+});
+
+// ---------- a-request-ends-where-it-started: end to end, Telegram -> Assistant relay -> agent -> Telegram ----------
+
+import { ContextRequests } from "../server/context-requests";
+import { RelayReturn } from "../server/relay-return";
+import { channelOf } from "../shared/channel";
+import { parseRelay, relayPrompt } from "../shared/relay";
+
+test("inbound: a question asked on Telegram and relayed to an agent gets the agent's context_reply back in the same chat", async t => {
+  const { fake, channel, inbound, delivered, root } = await line(t);
+  // Wired as the worker wires it (index.server.ts): every change to the requests goes to the Telegram return.
+  const requests = trackPersistence(root, new ContextRequests(join(root, "requests")));
+  const relay = new RelayReturn({
+    directory: join(root, "telegram"),
+    route: async () => { const bot = await channel.botId(); const last = await inbound.lastMessage(); return bot && last ? { chatId: last.chatId, bot, replyTo: last.messageId } : null; },
+    send: async (route, body, key, agentId) => { const r = await inbound.reply(route.chatId, body, key, agentId ? { kind: "agent", agentId, label: "acme checkout" } : { kind: "assistant" }, route.replyTo ?? null); return r.sent || "filtered" in r; },
+    name: async () => "acme checkout",
+  });
+  t.after(() => relay.stop());
+  const swept: Promise<void>[] = [];
+  requests.onChange = () => { swept.push(requests.list().then(list => relay.changed(list))); };
+
+  const question = fake.push(text("ask the checkout agent if the rounding fix is ready"));
+  await until(() => delivered.length === 1, "the message reaches the Assistant");
+  assert.equal(delivered[0].target.kind, "assistant");
+
+  // The Assistant relays it (send_to_agent): the request's origin comes from the prompt it is answering.
+  const channelId = channelOf(delivered[0].text);
+  assert.equal(channelId, "telegram");
+  const { request } = await requests.ask({ workspaceId: "ws-checkout", agentId: "agent-checkout", cardKey: null, card: "", target: "agent", ask: "Is the rounding fix ready to ship?", via: "assistant", origin: { channel: channelId! } }, "developer", "agent-checkout");
+  const toAgent = relayPrompt({ id: request.id, ask: request.ask, origin: request.origin });
+  await requests.delivered(request.id, new Date().toISOString());
+
+  // The agent reads the id from its message and answers with context_reply.
+  const asked = parseRelay(toAgent)!;
+  await requests.reply(asked.requestId, "agent-checkout", "Yes: the last check passed a minute ago.");
+  await until(async () => { await Promise.all(swept); return fake.sent.some(m => m.text.includes("the last check passed")); }, "the answer on Telegram");
+  const answers = fake.sent.filter(m => m.text.includes("the last check passed"));
+  assert.equal(answers.length, 1, "once");
+  assert.equal(answers[0].chat.id, DANA, "in the chat that asked");
+  assert.equal(answers[0].text, "<b>acme checkout</b> answered:\n\nYes: the last check passed a minute ago.");
+  assert.equal((answers[0].options as { parse_mode?: string }).parse_mode, "HTML");
+  // It quotes the question it answers, and still goes if that message was deleted.
+  assert.deepEqual((answers[0].options as { reply_parameters?: unknown }).reply_parameters, { message_id: question.message!.message_id, allow_sending_without_reply: true });
+  await requests.flush();
 });

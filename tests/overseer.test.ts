@@ -1,4 +1,4 @@
-import { testStore, rm, tempDir } from "./support/store-temp-dir";
+import { testStore, rm, tempDir, trackPersistence } from "./support/store-temp-dir";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFile, writeFile } from "node:fs/promises";
@@ -14,7 +14,7 @@ import { Inbox, type AgentInfo, type Directory } from "../server/inbox";
 import { classify, type Ledger, type Sources } from "../server/inbox-classifier";
 import { PaseoGateway, type Agent, type Daemon, type withDaemon } from "../server/daemon";
 import { Overseer, assistantTitle, type OverseerPaseo } from "../server/overseer";
-import type { State } from "../shared/model";
+import type { Obligation, State } from "../shared/model";
 import { pr, snapshot, workspace } from "./fixtures";
 import { shipped } from "./support/shipped";
 
@@ -192,16 +192,16 @@ function fakePaseo(agents: Record<string, { workspaceId: string; title?: string;
   return { paseo, sent, created, agents, timelineReads };
 }
 
-async function overseerFixture(t: any, rows: InboxRow[], tails: Record<string, unknown[]> = {}, extra: { titles?: ConstructorParameters<typeof Overseer>[0]["titles"]; renameAgent?: ConstructorParameters<typeof Overseer>[0]["renameAgent"]; paseoHome?: string; tight?: () => Promise<boolean>; start?: boolean; enabled?: () => Promise<boolean> } = {}) {
+async function overseerFixture(t: any, rows: InboxRow[], tails: Record<string, unknown[]> = {}, extra: { w1?: Parameters<typeof workspace>[0]; relay?: ConstructorParameters<typeof Overseer>[0]["relay"]; titles?: ConstructorParameters<typeof Overseer>[0]["titles"]; renameAgent?: ConstructorParameters<typeof Overseer>[0]["renameAgent"]; paseoHome?: string; tight?: () => Promise<boolean>; start?: boolean; enabled?: () => Promise<boolean> } = {}) {
   const dir = await tempDir(t, "overseer-");
   const ledger: Ledger = [];
   const inbox = {
     async list() { return { rows }; }, async brief() { return null; },
     async noteDelivery(agentId: string, messageId: string | null, by?: "developer") { ledger.push({ agentId, messageId, at: new Date(NOW).toISOString(), ...(by ? { by } : {}) }); },
   };
-  const state: State = { version: 1, workspaces: [workspace({ id: "w1", title: "SCIM", mainAgentId: "a1", prs: [pr({ key: "acme/app#1402", repo: "acme/app", number: 1402, snapshot: snapshot({ title: "ACME-1282 SCIM sync" }) })] })] };
+  const state: State = { version: 1, workspaces: [workspace({ id: "w1", title: "SCIM", mainAgentId: "a1", prs: [pr({ key: "acme/app#1402", repo: "acme/app", number: 1402, snapshot: snapshot({ title: "ACME-1282 SCIM sync" }) })], ...extra.w1 })] };
   const overseer = new Overseer({ directory: dir, store: { snapshot: async () => state }, inbox, sources: sources(ledger), priorities: { read: async () => [] }, enabled: extra.enabled ?? (async () => true), provider: "demo/claude-opus-5-5", now: () => NOW,
-    tight: extra.tight ?? (async () => false), paseoHome: extra.paseoHome, titles: extra.titles, renameAgent: extra.renameAgent,
+    tight: extra.tight ?? (async () => false), paseoHome: extra.paseoHome, titles: extra.titles, renameAgent: extra.renameAgent, relay: extra.relay,
     workspaces: async () => [{ id: "w1", name: "SCIM", project: "acme-app", projectId: "p", activityAt: at(5), branch: "tom/acme-1282-scim" }, { id: "w2", name: "Export", project: "acme-app", projectId: "p", activityAt: at(9), branch: "tom/export" }] });
   const fake = fakePaseo({ a1: { workspaceId: "w1" }, a2: { workspaceId: "w2" } }, tails);
   if (extra.start !== false) await overseer.start(fake.paseo);
@@ -626,4 +626,97 @@ test("the-assistant-is-never-the-overseer: an agent an older version titled Over
     assert.deepEqual(renamed, expect ? [[f.ov, "Assistant"]] : [], title);
   }
   assert.deepEqual(f.timelineReads, [], "naming reads no timeline");
+});
+
+// ---------- the relay (shared/relay.ts, a-relay-carries-its-id-and-how-to-answer) ----------
+
+import { ContextRequests } from "../server/context-requests";
+import { channelInput } from "../shared/channel";
+import { parseRelay } from "../shared/relay";
+import { capturedAnswer } from "../shared/your-questions";
+
+async function relayFixture(t: any, rows: InboxRow[]) {
+  const relayDir = await tempDir(t, "relay-");
+  const requests = trackPersistence(relayDir, new ContextRequests(relayDir, () => NOW));
+  const tails: Record<string, unknown[]> = {};
+  const relay = async ({ agentId, ask, origin }: { agentId: string; ask: string; origin: { channel: "telegram" } | null }) => {
+    if (agentId !== "a1") return { refused: "Follow-up doesn't track this agent's workspace." };
+    return { id: (await requests.ask({ workspaceId: "w1", agentId, cardKey: null, card: "", target: "agent", ask, via: "assistant", origin }, "developer", agentId)).request.id };
+  };
+  const f = await overseerFixture(t, rows, tails, { relay });
+  return { ...f, requests, tails };
+}
+
+test("a relay from a Telegram turn carries its request id and reply call, and the request remembers Telegram", async t => {
+  const f = await relayFixture(t, [row("a1", { workspaceId: "w1" })]);
+  f.tails[f.ov] = [{ type: "user_message", text: channelInput({ channel: "telegram", name: "Dana", items: [{ kind: "voice", text: "ask the SCIM agent if the sync is ready to ship", at: 0, seconds: 9 }] }) }];
+  const out = await f.overseer.act(f.paseo, f.ov, "send_to_agent", { agentId: "a1", text: "Is the SCIM sync ready to ship?" }) as { requestId: string; origin: string; next: string };
+  const sent = f.sent.at(-1)!;
+  const parsed = parseRelay(sent.text);
+  assert.ok(parsed, "the relayed message names its request");
+  assert.deepEqual(parsed, { requestId: out.requestId, origin: { channel: "telegram" } });
+  assert.equal(sent.messageId, out.requestId, "the queue marks the request delivered by its id");
+  assert.equal(out.origin, "telegram");
+  assert.match(out.next, /back to them on Telegram/);
+  const r = (await f.requests.get(out.requestId))!;
+  assert.deepEqual([r.via, r.askedOf, r.by, r.origin], ["assistant", "a1", "developer", { channel: "telegram" }]);
+  // The asked agent answers with context_reply: the request settles with its answer, ready for the channel to send.
+  const answered = await f.requests.reply(out.requestId, "a1", "Not yet: one check is still failing.");
+  assert.equal(answered.state, "answered"); assert.deepEqual(answered.origin, { channel: "telegram" });
+  await f.requests.flush();
+});
+
+test("a relay that ends with an answer only in chat still settles its request with that answer", async t => {
+  const f = await relayFixture(t, [row("a1", { workspaceId: "w1" })]);
+  f.tails[f.ov] = [{ type: "user_message", text: channelInput({ channel: "telegram", name: "Dana", items: [{ kind: "text", text: "what's left on SCIM?", at: 0 }] }) }];
+  const out = await f.overseer.act(f.paseo, f.ov, "send_to_agent", { agentId: "a1", text: "What's left on SCIM?" }) as { requestId: string };
+  await f.requests.delivered(out.requestId, new Date(NOW).toISOString());
+  const items = [{ type: "user_message", text: f.sent.at(-1)!.text }, { type: "assistant_message", text: "Two review threads, then it's done." }];
+  assert.equal(capturedAnswer(items, out.requestId), "Two review threads, then it's done.");
+  await f.requests.turnEnded("a1", items);
+  const r = (await f.requests.get(out.requestId))!;
+  assert.deepEqual([r.state, r.answer, r.origin?.channel], ["chat", "Two review threads, then it's done.", "telegram"]);
+  await f.requests.flush();
+});
+
+test("a question typed to the Assistant in Paseo is a request with no channel; an answer to the agent's own ask stays a plain forward", async t => {
+  const flagged = row("a1", { workspaceId: "w1", needs: { reasons: [{ reason: "finished", at: at(9), detail: "Pick A or B", dedupeKey: "d" }], since: at(9) } });
+  const f = await relayFixture(t, [flagged]);
+  f.tails[f.ov] = [{ type: "user_message", text: "ask SCIM whether the retry is safe" }];
+  const asked = await f.overseer.act(f.paseo, f.ov, "send_to_agent", { agentId: "a1", text: "Is the retry safe?", question: true }) as { requestId: string; origin: string };
+  assert.deepEqual(parseRelay(f.sent.at(-1)!.text), { requestId: asked.requestId, origin: null });
+  assert.equal(asked.origin, "paseo");
+  const answer = await f.overseer.act(f.paseo, f.ov, "send_to_agent", { agentId: "a1", text: "use option B", reply_to_ask: true }) as { requestId?: string; clearsNeedsYou: boolean };
+  assert.equal(answer.requestId, undefined);
+  assert.equal(f.sent.at(-1)!.text, "From the developer via the Assistant: use option B");
+  assert.equal(answer.clearsNeedsYou, true);
+  assert.equal((await f.requests.list()).length, 1, "the answer made no request");
+  await f.requests.flush();
+});
+
+test("an agent that can't answer with context_reply gets a plain forward, and the Assistant is told so", async t => {
+  const f = await relayFixture(t, [row("a1", { workspaceId: "w1" }), row("a2", { workspaceId: "w2" })]);
+  f.tails[f.ov] = [{ type: "user_message", text: channelInput({ channel: "telegram", name: "Dana", items: [{ kind: "text", text: "ask export", at: 0 }] }) }];
+  const out = await f.overseer.act(f.paseo, f.ov, "send_to_agent", { agentId: "a2", text: "How is the export?" }) as { answersBack: boolean; next: string; requestId?: string };
+  assert.equal(out.answersBack, false); assert.equal(out.requestId, undefined);
+  assert.match(out.next, /can't answer with context_reply/);
+  assert.equal(parseRelay(f.sent.at(-1)!.text), null);
+});
+
+test("agent_digest lists the workspace's open tasks, so a status question is answered without asking the agent", async t => {
+  const task = (id: string, title: string, status: Obligation["status"]): Obligation => ({ id, title, status, afterPrs: [], evidence: "", enable_follow_up: true, revision: 0 });
+  const f = await overseerFixture(t, [row("a1", { workspaceId: "w1" })], {}, { w1: { obligations: [task("T1", "Write the release notes", "working"), task("T2", "Bump the SCIM page size", "done"), task("T3", "Wait for the staging deploy", "blocked")] } });
+  const d = await f.overseer.act(f.paseo, f.ov, "agent_digest", { agentId: "a1" }) as { tasks: { id: string; title: string; status: string }[] };
+  assert.deepEqual(d.tasks, [{ id: "T1", title: "Write the release notes", status: "working" }, { id: "T3", title: "Wait for the staging deploy", status: "blocked" }]);
+});
+
+test("the Assistant's own task forward from Paseo stays a plain forward: no request, no row, its message unchanged", async t => {
+  const f = await relayFixture(t, [row("a1", { workspaceId: "w1" })]);
+  f.tails[f.ov] = [{ type: "user_message", text: "tell SCIM to bump the page size to 500" }];
+  const out = await f.overseer.act(f.paseo, f.ov, "send_to_agent", { agentId: "a1", text: "Bump the page size to 500." }) as Record<string, unknown>;
+  assert.equal(f.sent.at(-1)!.text, "From the developer via the Assistant: Bump the page size to 500.");
+  assert.equal(parseRelay(f.sent.at(-1)!.text), null);
+  assert.equal(out.requestId, undefined); assert.equal(out.origin, undefined); assert.equal(out.answersBack, undefined);
+  assert.doesNotMatch(String(out.next), /Your questions|Telegram/);
+  assert.deepEqual(await f.requests.list(), [], "no Your-questions row, so no unread answer later");
 });

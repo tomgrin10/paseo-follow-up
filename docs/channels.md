@@ -166,6 +166,49 @@ until a message arrives and reaches whichever agent the developer routed to.
 - **Audited and the same hook.** It's a `write` tool, so every send is in the agent's activity, and the text goes
   through the same `filter` hook as everything else the line sends.
 
+### Answers come back
+
+A request that starts on a channel ends there. When the Assistant relays something the developer asked to an agent
+(`send_to_agent`: anything from a channel, or a question typed to the Assistant, `question`), the relay is a
+Your-questions request (`via: "assistant"`), and its message follows one contract,
+`shared/relay.ts` (invariant 1061, `a-relay-carries-its-id-and-how-to-answer`):
+
+- **The message.** `relayPrompt`: the developer's words under the forward prefix (so the sender rules still read a
+  forward), a blank line, then one line with the request id, where it was asked, and the call that answers it
+  (`context_reply {requestId, text}`). `parseRelay` reads the id and origin back from any message; the turn-end
+  capture finds the message by the same id.
+- **Where it was asked.** The worker reads it from the prompt the Assistant is answering (its tail, on the tool call
+  only): `channelOf` in `shared/channel.ts` recognises `channelInput`'s header. The request keeps it as `origin`
+  (`{ channel: "telegram" }`, or null for Paseo). The model never has to say where it was asked.
+- **How it settles.** Like any question: `context_reply`, `note_question` (it matches the open request), or the
+  turn's end (the agent's last message). The channel side sends the settled answer to `origin`; a Paseo request
+  lands in Your questions.
+- **Not a request.** The Assistant's own task forwards from Paseo and `reply_to_ask` (the developer answering that
+  agent's own ask) stay plain forwards: no request, no Your-questions row. An agent
+  that can't answer with `context_reply` (no tracked workspace's main agent or contributor) gets a plain forward,
+  and the tool result tells the Assistant so. A forward queued for another host stays plain too.
+- **Answered without asking.** Status questions ("are we ready for the release?") are the Assistant's own to
+  answer from what it can read: `workstreams` (PRs, checks, the current ask) and `agent_digest` (open asks, open
+  tasks, last steps). It relays only when an agent's judgement is needed.
+
+On Telegram, the channel side is `server/relay-return.ts` (`a-request-ends-where-it-started`). Whichever way the
+agent answers a request whose `origin` is Telegram, the answer goes back to the chat that asked:
+
+- **Bound when asked.** The first time an asking request with a Telegram origin is seen (the same save that made it),
+  it is bound to the chat that wrote last, the developer's newest message there, and the bot connected then, in
+  `telegram/relays.json`. Everything sent about it (the answer, the status, a decision) quotes that message
+  (`reply_parameters`, sent anyway if it was deleted). Nothing about the
+  chat goes into the request itself. A request first seen already settled (a restart in between) is never guessed a
+  chat.
+- **Once, through the one path.** A settled request sends one message through `TelegramInbound.reply` (the redaction
+  filter, once per key `relay:<id>`): the answer, or that it was answered in a chat that couldn't be read, or why the
+  ask failed. A withdrawn one sends nothing. A reply to that message goes to the agent that answered.
+- **Never silence.** A request still unanswered 10 minutes after it reached its agent gets one short status
+  (`relay-status:<id>`); the answer still follows when it comes.
+- **Only its own bot.** Another bot connected since the question means the answer stays in Paseo (Your questions).
+  A send Telegram refused for now is tried again a minute later.
+- **Off is zero work.** Without a request from Telegram nothing loads: no module, no read, no file, no timer.
+
 ### Redaction
 
 The developer chose (Q315, 2026-12-16): the Assistant's words go to Telegram everywhere, work workspaces included,

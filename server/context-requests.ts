@@ -8,7 +8,7 @@ import { capturedAnswer, capturedChatAnswer, plainQuestion, developerWrote, migr
 
 export const CONTEXT_FILE = "context.json";
 
-export type AskInput = { workspaceId: string | null; agentId: string | null; cardKey: string | null; card: string; target: ContextTarget; ask: string; via?: ContextVia; parentId?: string | null };
+export type AskInput = { workspaceId: string | null; agentId: string | null; cardKey: string | null; card: string; target: ContextTarget; ask: string; via?: ContextVia; parentId?: string | null; origin?: ContextRequest["origin"] };
 
 /**
  * an-ask-goes-only-to-an-agent-that-can-answer-it: who a More context ask goes to. Always the card's workspace's main
@@ -101,7 +101,7 @@ export class ContextRequests {
     const open = card ? requests.find(r => r.state === "asking" && sameCard(r, { workspaceId: input.workspaceId, cardKey: card })) : undefined;
     if (open) return { request: open, fresh: false };
     const request: ContextRequest = {
-      id: newQuestionId(id => requests.some(r => r.id === id), () => randomBytes(4).toString("hex")), ...input, via: input.via ?? "more", parentId: input.parentId ?? null, askedOf, state: "asking", answer: null, error: null,
+      id: newQuestionId(id => requests.some(r => r.id === id), () => randomBytes(4).toString("hex")), ...input, via: input.via ?? "more", parentId: input.parentId ?? null, origin: input.origin ?? null, askedOf, state: "asking", answer: null, error: null,
       askedAt: new Date(this.now()).toISOString(), settledAt: null, deliveredAt: null, by, readAt: null, done: null, task: null,
     };
     this.save([...requests, request]);
@@ -133,7 +133,7 @@ export class ContextRequests {
     const at = new Date(this.now()).toISOString();
     const request: ContextRequest = {
       id: newQuestionId(id => requests.some(r => r.id === id), () => randomBytes(4).toString("hex")), workspaceId: input.workspaceId, agentId: input.agentId, cardKey: null, card: "", target: "agent", ask,
-      via: "chat", parentId: null, askedOf: input.agentId, state: "asking", answer: null, error: null, askedAt: at, settledAt: null, deliveredAt: at, by: "developer", readAt: null, done: null, task: null,
+      via: "chat", parentId: null, askedOf: input.agentId, state: "asking", answer: null, error: null, askedAt: at, settledAt: null, deliveredAt: at, by: "developer", readAt: null, done: null, task: null, origin: null,
     };
     this.save([...requests, request]);
     return { request, already: false };

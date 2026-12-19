@@ -4,6 +4,7 @@
 import { filterWithLayouts, layoutHint } from "./layout-swap/index.mjs";
 import { messageSender, workItems } from "./message-sender";
 import { ago } from "./attention";
+import { CHANNEL_NAMES } from "./channel-id";
 import { CONTEXT_ANSWER_MAX, CONTEXT_VERSION, contextFileSchema, plainAnswer, type ContextFile, type ContextRequest } from "./catch-up";
 
 /** What the developer (or an agent, with `question_action`) can do with a question. */
@@ -238,8 +239,10 @@ export function searchQuestionHistory(requests: readonly ContextRequest[], o: Hi
 }
 
 /** Where a question came from, for its history row ("from Catch up on Q12", "with /ask"). Empty for the field. */
-export function questionSource(r: Pick<ContextRequest, "via" | "card" | "by" | "parentId">): string {
+export function questionSource(r: Pick<ContextRequest, "via" | "card" | "by" | "parentId"> & { origin?: ContextRequest["origin"] }): string {
   if (r.parentId) return "a reply";
+  // Relayed by the Assistant (shared/relay.ts): where the developer asked it.
+  if (r.via === "assistant") return r.origin ? `asked on ${CHANNEL_NAMES[r.origin.channel]}` : "through the Assistant";
   if (r.via === "more") return r.card ? `from Catch up on ${r.card.split(" · ")[0]}` : "from Catch up";
   if (r.via === "slash") return "with /ask";
   if (r.via === "chat") return "asked in chat";

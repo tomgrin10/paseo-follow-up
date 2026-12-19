@@ -18,7 +18,7 @@ export type TgFile = { file_id: string; file_unique_id: string; file_size?: numb
 export type TgCallbackQuery = { id: string; from: TgUser; message?: TgMessage; data?: string };
 export type TgUpdate = { update_id: number; message?: TgMessage; edited_message?: TgMessage; callback_query?: TgCallbackQuery };
 
-export type SendOptions = { parse_mode?: "HTML"; reply_to_message_id?: number; message_thread_id?: number; disable_notification?: boolean; link_preview_options?: { is_disabled?: boolean }; reply_markup?: unknown };
+export type SendOptions = { parse_mode?: "HTML"; reply_to_message_id?: number; reply_parameters?: { message_id: number; allow_sending_without_reply?: boolean }; message_thread_id?: number; disable_notification?: boolean; link_preview_options?: { is_disabled?: boolean }; reply_markup?: unknown };
 
 /** A refused or failed call. `status` 0 means no HTTP answer (network, timeout, abort). */
 export class TelegramError extends Error {

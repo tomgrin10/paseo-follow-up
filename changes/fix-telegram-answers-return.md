@@ -1,0 +1,2 @@
+- A question you ask on Telegram gets its answer on Telegram, however the agent answers it, and you can reply to that message to continue with the agent.
+- If an agent hasn't answered after 10 minutes, Telegram gets one short status, and the answer still follows.
