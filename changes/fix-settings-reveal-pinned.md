@@ -1,0 +1,1 @@
+- Opening settings from a page's gear or a settings search now stays on the setting while the rest of the page loads, instead of drifting off screen.

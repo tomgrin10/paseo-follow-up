@@ -180,7 +180,7 @@ export default texts(() => ({
         "Disabled hint for the Dispatch sidebar-row switch; points to where Dispatch can be enabled."],
       yourPullRequestsInOnePlaceWith: ["Your pull requests in one place, with how many wait for your review.",
         "Help for the Pull requests sidebar-row switch in Settings; explains its list and review count."],
-      isOffInSettingsFollowing: ["Pull requests is off in Settings → Following → Pull requests.",
+      isOffInSettingsFollowing: ["Pull requests is off in Settings → Pull requests.",
         "Disabled hint for the Pull requests sidebar-row switch; points to where Pull requests can be enabled."],
       previewOfTheSidebar: ["Preview of the sidebar",
         "Screen-reader name of the live sidebar preview in Settings and setup."],

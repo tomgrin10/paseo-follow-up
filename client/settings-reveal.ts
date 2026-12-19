@@ -38,8 +38,9 @@ export function pickSetting(entry: SettingEntry, open: (category: SettingsCatego
   open(entry.category as SettingsCategory);
 }
 
-export type Node = { textContent: string | null; children: ArrayLike<Node>; parentElement: Node | null; closest?(s: string): Node | null; scrollIntoView?(o: object): void; animate?(k: object[], o: object): unknown; querySelectorAll?(s: string): ArrayLike<Node> };
-export type Doc = { querySelector(s: string): Node | null; querySelectorAll?(s: string): ArrayLike<Node> };
+export type Node = { textContent: string | null; children: ArrayLike<Node>; parentElement: Node | null; closest?(s: string): Node | null; scrollIntoView?(o: object): void; animate?(k: object[], o: object): unknown; querySelectorAll?(s: string): ArrayLike<Node>; getBoundingClientRect?(): { top: number } };
+export type Doc = { querySelector(s: string): Node | null; querySelectorAll?(s: string): ArrayLike<Node>;
+  addEventListener?(type: string, f: () => void, o?: object): void; removeEventListener?(type: string, f: () => void, o?: object): void };
 
 /**
  * The element that draws a setting's row inside `root`: the deepest element whose text is exactly the label (or one
@@ -72,13 +73,18 @@ export function findSettingRow(root: Node, entry: Pick<SettingEntry, "label" | "
 
 /** Web: scroll the setting's row to the middle of the screen and mark it for a moment. True once it did. */
 export function revealSetting(entry: SettingEntry, doc: Doc | undefined, colors: Colors, orSection = false): boolean {
+  return !!revealRow(entry, doc, colors, orSection);
+}
+
+/** revealSetting's work, returning the row it revealed and the settings root it sits in (for `holdReveal`). */
+function revealRow(entry: SettingEntry, doc: Doc | undefined, colors: Colors, orSection: boolean): { row: Node; root: Node } | null {
   // Only a root on screen: Paseo can keep the previous category's screen mounted, hidden, with its own copy.
   const roots = Array.from(doc?.querySelectorAll?.(`[data-testid="${ROOT_ID}"]`) ?? []).filter(r => (r as { offsetParent?: unknown }).offsetParent != null);
-  let row: ReturnType<typeof findSettingRow> = null;
-  for (const root of roots) { row = findSettingRow(root, entry); if (row) break; }
+  let row: ReturnType<typeof findSettingRow> = null; let at: Node | null = null;
+  for (const root of roots) { row = findSettingRow(root, entry); if (row) { at = root; break; } }
   // Last try: the row never showed (a card still loading, a row inside a folded list), so its section instead.
-  if (!row && orSection && entry.section) for (const root of roots) { row = findSettingRow(root, { label: entry.section, hint: null }); if (row) break; }
-  if (!row) return false;
+  if (!row && orSection && entry.section) for (const root of roots) { row = findSettingRow(root, { label: entry.section, hint: null }); if (row) { at = root; break; } }
+  if (!row || !at) return null;
   row.scrollIntoView?.({ block: "center", behavior: "smooth" });
   const mark = withAlpha(colors.accent, isLight(colors) ? 0.16 : 0.26);
   row.animate?.([
@@ -86,23 +92,56 @@ export function revealSetting(entry: SettingEntry, doc: Doc | undefined, colors:
     { backgroundColor: mark, boxShadow: `inset 0 0 0 2px ${withAlpha(colors.accent, 0.7)}`, borderRadius: "8px", offset: 0.65 },
     { backgroundColor: "transparent", boxShadow: "inset 0 0 0 2px transparent", borderRadius: "8px" },
   ], { duration: 2800, easing: "ease-out" });
-  return true;
+  return { row, root: at };
+}
+
+/** How long a revealed row stays pinned, and how far it may drift (px) before it is centred again. */
+export const HOLD_MS = 10_000;
+const DRIFT_PX = 4;
+/** What the developer does that ends the pin: their own scroll, touch, click or key always wins. */
+const OWN_INPUT = ["wheel", "touchstart", "pointerdown", "keydown"] as const;
+type Clock = { schedule(fn: () => void, ms: number): unknown; cancel(t: unknown): void };
+const realClock: Clock = { schedule: (fn, ms) => setTimeout(fn, ms), cancel: t => clearTimeout(t as ReturnType<typeof setTimeout>) };
+
+/**
+ * Keep a revealed row on screen while the page above it is still drawing (invariant 427, `a-gear-lands-on-its-settings`).
+ * A category's cards load on their own (Shipping PRs, Reviewer lists, PR statistics on one Pull requests page): one
+ * that fills in above the row after the reveal pushes it out of view. So for HOLD_MS the row's offset inside the
+ * settings root is watched every 100 ms; scrolling never changes it, growth above does, and then the row is centred
+ * again at once. The developer's own wheel, touch, click or key ends the pin. Returns the stop.
+ */
+export function holdReveal(row: Node, root: Node, doc: Doc, clock: Clock = realClock): () => void {
+  const offset = () => (row.getBoundingClientRect?.().top ?? 0) - (root.getBoundingClientRect?.().top ?? 0);
+  let last = offset(), left = HOLD_MS / 100, timer: unknown;
+  const opts = { capture: true, passive: true };
+  const stop = () => { left = 0; clock.cancel(timer); for (const t of OWN_INPUT) doc.removeEventListener?.(t, stop, opts); };
+  for (const t of OWN_INPUT) doc.addEventListener?.(t, stop, opts);
+  const tick = () => {
+    const now = offset();
+    if (Math.abs(now - last) > DRIFT_PX) row.scrollIntoView?.({ block: "center", behavior: "auto" });
+    last = now;
+    if (--left > 0) timer = clock.schedule(tick, 100); else stop();
+  };
+  timer = clock.schedule(tick, 100);
+  return stop;
 }
 
 /**
  * The screen that shows a picked setting reveals it: tries every 100 ms while its rows load (up to 4 s), the section
- * instead on the last try, then forgets the pick. Returns the cleanup. No document (native): forgets the pick.
+ * instead on the last try, then forgets the pick and keeps the revealed row pinned (`holdReveal`). Returns the cleanup. No document (native): forgets the pick.
  */
 export function revealPending(category: string | null, doc: Doc | undefined, colors: Colors): (() => void) | undefined {
   const p = pendingFor(category);
   if (!p) return;
   if (!doc) { clearPending(p); return; }
-  let tries = 0; let timer: ReturnType<typeof setTimeout>;
+  let tries = 0; let timer: ReturnType<typeof setTimeout>; let release: (() => void) | undefined;
   const attempt = () => {
     if (!isPending(p)) return;
-    if (revealSetting(p.entry, doc, colors, tries >= 40) || ++tries > 40) { clearPending(p); return; }
+    const shown = revealRow(p.entry, doc, colors, tries >= 40);
+    if (shown) { clearPending(p); release = holdReveal(shown.row, shown.root, doc); return; }
+    if (++tries > 40) { clearPending(p); return; }
     timer = setTimeout(attempt, 100);
   };
   timer = setTimeout(attempt, 60);
-  return () => clearTimeout(timer);
+  return () => { clearTimeout(timer); release?.(); };
 }

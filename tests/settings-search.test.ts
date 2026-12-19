@@ -8,7 +8,7 @@ import { TABLES, buildSettingsIndex, renderSettingsIndex, OUT } from "../scripts
 import { SETTINGS_INDEX, SETTINGS_INDEX_CATEGORIES } from "../shared/settings-index.mjs";
 import { SYNONYMS, closestCategory, groupSettingHits, searchSettings, settingPath, settingsForAgent } from "../shared/settings-search.mjs";
 import { SETTINGS_CATEGORIES, readOpen, writeOpen } from "../shared/settings-nav";
-import { ROOT_ID, findSettingRow, pickSetting, revealPending } from "../client/settings-reveal";
+import { ROOT_ID, findSettingRow, holdReveal, pickSetting, revealPending } from "../client/settings-reveal";
 import { callableTools, findActions } from "../server/mcp.mjs";
 import { until } from "./support/until";
 
@@ -183,6 +183,38 @@ test("on web a pick is revealed on the screen that shows it: the row scrolls to 
   assert.ok(Number(shownRow.marked!.opts.duration) >= 2000, "long enough to see");
   // Done: a second reveal finds nothing pending.
   assert.equal(revealPending("following", doc as never, colors), undefined);
+});
+
+test("a revealed row stays pinned while cards above it load (invariant 427): any growth above re-centres it, until the developer scrolls", () => {
+  // A fake clock and page: the row sits 64 px into the settings root; cards above it load late and push it down.
+  let now = 0; const timers: { at: number; fn: () => void }[] = [];
+  const schedule = (fn: () => void, ms: number) => { const t = { at: now + ms, fn }; timers.push(t); return t; };
+  const cancel = (t: unknown) => { const i = timers.indexOf(t as never); if (i >= 0) timers.splice(i, 1); };
+  const run = (ms: number) => { const end = now + ms; for (;;) { timers.sort((a, b) => a.at - b.at); const t = timers[0]; if (!t || t.at > end) break; timers.shift(); now = t.at; t.fn(); } now = end; };
+  let rowTop = 64; let scrolled = 0; const scrolls: object[] = [];
+  // Scrolling moves the root and the row together; only growth above the row changes its offset in the root.
+  const root = { getBoundingClientRect: () => ({ top: -scrolled }) };
+  const row = { getBoundingClientRect: () => ({ top: rowTop - scrolled }), scrollIntoView(o: object) { scrolls.push(o); scrolled = rowTop - 400; } };
+  const listeners = new Map<string, () => void>();
+  const doc = { addEventListener: (t: string, f: () => void) => listeners.set(t, f), removeEventListener: (t: string) => listeners.delete(t) };
+  holdReveal(row as never, root as never, doc as never, { schedule, cancel });
+  run(300);
+  assert.equal(scrolls.length, 0, "nothing moved: no re-scroll");
+  rowTop += 320; run(300); // Shipping PRs' card loads above the row
+  assert.equal(scrolls.length, 1, "growth above the row re-centres it");
+  assert.deepEqual(scrolls[0], { block: "center", behavior: "auto" });
+  rowTop += 160; run(4000); // a later card, seconds on
+  assert.equal(scrolls.length, 2, "a late card is caught too");
+  listeners.get("wheel")?.(); // the developer scrolls on their own: the pin lets go
+  rowTop += 200; run(1000);
+  assert.equal(scrolls.length, 2, "after the developer's own scroll nothing pulls the page back");
+  assert.equal(listeners.size, 0, "its listeners are gone");
+  // Untouched, it lets go on its own after the hold window.
+  const quiet = new Map<string, () => void>(); scrolls.length = 0;
+  const stop = holdReveal(row as never, root as never, { addEventListener: (t: string, f: () => void) => quiet.set(t, f), removeEventListener: (t: string) => quiet.delete(t) } as never, { schedule, cancel });
+  run(60_000); rowTop += 500; run(1000);
+  assert.equal(scrolls.length, 0); assert.equal(quiet.size, 0); assert.equal(timers.length, 0);
+  stop();
 });
 
 test("find_action lists the settings a query names, from the same index", () => {
