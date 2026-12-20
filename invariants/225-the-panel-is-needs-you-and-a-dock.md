@@ -1,12 +1,12 @@
 225. **The panel is Needs you and a dock** (`the-panel-is-needs-you-and-a-dock`). In the new view on a narrow surface
-   (the side panel, a phone), the header is two short lines whose status keeps every number ("3/20 merged") and puts
-   what waits first, then the dock: five tiles in two rows in the index's order (Resources, Cards; Agents,
-   PRs, Tasks; `dockTiles`, `shared/view-r.ts`, invariant 272) that never move, appear or drop with a count; the count
-   and the most urgent state change in place. Resources is the one exception: with nothing pinned it reads "Resources ·
-   2 found", muted, still first; with nothing pinned or found there is no Resources tile. A tile never cuts its name, count or
-   status: a row whose one-line words (measured) don't fit its width puts each status on a second line under the
-   name and count, wrapping rather than cut (`dockOneLine`); a row that fits stays one line (a wide side panel, a
-   phone's Resources · Cards). Guarded on the phone (360, 390, 412 px) and the side panel (1440 and wider) by
+   (the side panel, a phone), the header is two short lines: the title with ↻, Auto and ⋯ (no line holds a lone
+   button), then the counts, whose status keeps every number ("3/20 merged") and puts what waits first. Then the dock:
+   one compact row in the index's order (Cards, Agents, PRs, Tasks; `dockTiles`, `shared/view-r.ts`, invariant 272),
+   each only when its section has something (no "Cards 0"; a section whose items are all settled keeps its button
+   without a count), never a Resources tile (the board's strip has them, invariant 651). A tile never cuts its name,
+   count or status: the statuses show only when the whole row holds every one (`dockOneLine`, measured words), else
+   none is drawn and the tinted count and the tile's label carry it (round 5, 2026-12-09: the two rows of tall
+   bordered boxes went). Guarded on the phone (360, 390, 412 px) and the side panel (1440 and wider) by
    `dock words cut` in the view-r-panel renders. Under them the goal on one line, then Needs you filling what is left:
    every entry that fits its height and "N more" (`fitCount`), so at rest the panel never scrolls. A tile opens its list
    in Needs you's place under the view's one plain Back (invariant 270); a stack row opens its PRs in place and an

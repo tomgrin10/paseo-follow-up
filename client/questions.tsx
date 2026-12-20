@@ -55,6 +55,9 @@ import { STABLE_GUTTER } from "./scroll-gutter";
 import { hoverTitle } from "./hover-title";
 
 const who = (w: Pick<ListWorkspace, "mainAgentId">, agentId: string | null) => !agentId || agentId === w.mainAgentId ? "the main agent" : "a root session";
+/** "Asked 58m ago by the main agent": the question's one asked line, wherever it is drawn. */
+export const askedWords = (w: Pick<ListWorkspace, "mainAgentId">, q: Pick<ListQuestion, "askedAt" | "askedBy" | "taskId" | "options">, now: number) =>
+  `Asked ${ago(q.askedAt, now)} by ${who(w, q.askedBy)}${q.taskId && !q.options.length ? " (blocked task)" : ""}`;
 
 /**
  * What the agent is doing while the question is open, in the developer's terms. `pending` is required, so every
@@ -173,7 +176,7 @@ const notSentId = (workspaceId: string, questionId: string) => `fu-not-sent-${wo
 export function QuestionBody(props: Parameters<typeof QuestionBodyBody>[0]) {
   return <LinkWorkspaceProvider workspaceId={props.workspace.id}><QuestionBodyBody {...props} /></LinkWorkspaceProvider>;
 }
-function QuestionBodyBody({ workspace: w, question: q, theme, compact, now = Date.now(), dense = false, bodyMaxHeight, openAgent, onAnswered, onDetails, onClose, inline = false, onSendReady, dictate = true, moreContext = true, dismissAt = inline ? "host" : "top", afterAsk, split = false, footSticky = false, footExtra }: {
+function QuestionBodyBody({ workspace: w, question: q, theme, compact, now = Date.now(), dense = false, bodyMaxHeight, openAgent, onAnswered, onDetails, onClose, inline = false, onSendReady, dictate = true, moreContext = true, dismissAt = inline ? "host" : "top", afterAsk, split = false, footSticky = false, footExtra, asked = true }: {
   /**
    * The new view's wide reader (client/view-r.tsx, invariant 223): two columns. The question, its context and More context on the left (they scroll
    * with the reader); the options, the field and Send on the right, sticky, so every option and Send are on the first
@@ -194,6 +197,8 @@ function QuestionBodyBody({ workspace: w, question: q, theme, compact, now = Dat
    * "foot", at the end of the "Asked … by" line, for the dialog, whose header's top right is its own close.
    */
   dismissAt?: "top" | "host" | "foot";
+  /** false: the host draws the "Asked … by" line itself (the new view's reader, in its title's meta line). */
+  asked?: boolean;
   /** The dialog's close: Send and Copy close it at once and report the outcome as a toast. */
   onClose?: () => void;
   /**
@@ -435,8 +440,8 @@ function QuestionBodyBody({ workspace: w, question: q, theme, compact, now = Dat
       {paper ? (paper.rest ? askText(paper.rest, false) : null) : askText(shown.text, true)}
       {/* Phones: who asked and when is meta under the question, not a footnote after the buttons. */}
       {/* The foot's x comes with it (every-dismiss-can-be-seen): left in the foot, a phone drew none. */}
-      {compact && !dense && !inline && <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
-        <Text style={[t.small, { flex: 1 }]}>Asked {ago(q.askedAt, now)} by {who(w, q.askedBy)}{q.taskId && !q.options.length ? " (blocked task)" : ""}</Text>
+      {asked && compact && !dense && !inline && <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
+        <Text style={[t.small, { flex: 1 }]}>{askedWords(w, q, now)}</Text>
         {dismissAt === "foot" && dismissX}
       </View>}
       {state && <StateLine state={state} theme={theme} />}
@@ -534,7 +539,7 @@ function QuestionBodyBody({ workspace: w, question: q, theme, compact, now = Dat
     </SubmitScope>;
   }
   const askedLine = <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
-    <Text style={[t.small, { flex: 1 }]}>Asked {ago(q.askedAt, now)} by {who(w, q.askedBy)}{q.taskId && !q.options.length ? " (blocked task)" : ""}</Text>
+    <Text style={[t.small, { flex: 1 }]}>{askedWords(w, q, now)}</Text>
     {dismissAt === "foot" && dismissX}
   </View>;
   // Split measures its width first; until then it draws the stacked form, unseen, so nothing jumps.
@@ -552,7 +557,7 @@ function QuestionBodyBody({ workspace: w, question: q, theme, compact, now = Dat
           {open && free && input}
           {after}
           {actions}
-          {askedLine}
+          {asked && askedLine}
         </View>
         {besideCol}
       </View>
@@ -573,7 +578,7 @@ function QuestionBodyBody({ workspace: w, question: q, theme, compact, now = Dat
       {pin === "send" ? <View style={pinnedFoot(c)}>{actions}</View> : actions}
       {open && footExtra}
     </View>
-    {!dense && !compact && !inline && askedLine}
+    {asked && !dense && !compact && !inline && askedLine}
   </SubmitScope>;
   // Measured uncapped (the reader's whole width picks the layout); drawn at the stacked measure (invariant 301).
   return measure ? <View testID="follow-up-question-stacked" {...measure} style={splitWidth ? null : { opacity: 0 }}><View style={{ maxWidth: READER_TEXT_MAX }}>{stacked}</View></View> : stacked;
