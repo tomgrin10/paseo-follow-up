@@ -151,8 +151,8 @@ stop.
    summary at least) for the new tarball, and point `review.reviewUrl` at the new PR once it is open (a second commit
    on the same branch). Compare the old and new npm tarballs and update the `review` block to match what the release
    does: a `changes` entry, plus every capability, note or dependency entry it widens
-   ([REVIEW.md](https://github.com/getpaseo/plugins/blob/main/REVIEW.md)). Never understate it. Run `npm run validate
-   -- --changed --online` there, open the PR, and never merge it or nudge the maintainers. If the icon, name,
+   ([REVIEW.md](https://github.com/getpaseo/plugins/blob/main/REVIEW.md)). Never understate it. Run that repo's `validate` script
+   there with `-- --changed --online`, open the PR, and never merge it or nudge the maintainers. If the icon, name,
    description or screenshots changed, check https://paseo.sh/plugins/tomgrin10/follow-up shows them.
 
 ## Stable hotfix
