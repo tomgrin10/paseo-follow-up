@@ -97,6 +97,8 @@ use plural keys, and keyboard controls that locate Home’s translated labels re
 
 The remaining client panels use shared/text/ui.ts, grouped by component file. Keep translations limited to UI labels. Workspace titles, conversations, commands and agent output stay as supplied.
 
+`client/read-status.ts` translates the generated read status on activity and question rows and in brief cards. It preserves the original answer and adjusts highlight offsets for matches returned by the worker.
+
 ## For translators
 
 `npm run i18n:export` (`scripts/i18n-export.ts`) writes `locales/en.json` (English in the resource shape a translation
