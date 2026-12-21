@@ -27,9 +27,12 @@ import { tempDir } from "./support/store-temp-dir";
  * 2026-12-17 (PR #900) raised for the lite list form, +8,651 / +2,894. 2026-12-18 (PR #1031) main 2,464,690 / 751,211,
  * set to main + CAP_HEADROOM. 2026-12-18 (translator notes stripped, PR #1027): measured there 2,461,256 / 750,132 before
  * and 2,309,677 / 721,605 after (-151,579 / -28,527); main after it 2,313,005 / 722,658. 2026-12-19: main d83a6e60 (after issue triage and other 12-18 merges) 2,378,427 /
- * 743,068, set to main + CAP_HEADROOM.
+ * 743,068, set to main + CAP_HEADROOM. 2026-12-21: gzip raised for the 2.10.0 cycle (raw unchanged): main 41bb4411
+ * 2,387,732 / 752,039; the PRs in flight then add about +13,747 / +4,251 (main + them ~2,401,479 / ~756,290, over the
+ * old gzip cap); gzip set to 764,000, about 1% over that and inside main + CAP_HEADROOM (764,327).
+ * Reason: tests/client-growth/cap-raise-210.md.
  */
-export const CLIENT_BUDGET = { raw: 2_427_579, gzip: 755_356 };
+export const CLIENT_BUDGET = { raw: 2_427_579, gzip: 764_000 };
 
 const root = fileURLToPath(new URL("..", import.meta.url));
 const shipped: string = await buildClientEntry();
