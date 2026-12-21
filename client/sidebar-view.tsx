@@ -118,7 +118,7 @@ export function inboxSidebarView(own: HomeSources, openOverseer: () => void, own
     const day = daySig?.line ? { ...daySig, line: withNeeds(localizedDailyLine(daySig.line, tr), pillNeeds, tr) } : null;
     // "Filter workspaces": while it holds a query, Home's search results for it (sidebar-filter-uses-home-search). The
     // Overseer row, when the query is about it, is drawn first and is the first stop of the arrows and Enter.
-    const filter = useListFilter(full, sources, q => !!listOverseerRow(overseerStatus, overseerInbox, q, day));
+    const filter = useListFilter(full, sources, q => !!listOverseerRow(overseerStatus, overseerInbox, q, day, tr));
     const model = full;
     const [filterFocused, setFilterFocused] = useState(false);
     // Display's Pinned (Paseo's own pins), grouping and filters, the same arrangement as Home (shared/home-arrange.ts).
@@ -137,7 +137,7 @@ export function inboxSidebarView(own: HomeSources, openOverseer: () => void, own
     const workspaces = refs.useWorkspaces(hostId ? { hosts: [hostId] } : {});
     const agentRef = useMemo(() => new Map(agents.map(r => [r.id, r])), [agents]);
     const workspaceRef = useMemo(() => new Map(workspaces.map(r => [r.id, r])), [workspaces]);
-    const overseer: OverseerRowState | null = listOverseerRow(overseerStatus, overseerInbox, filter.query, day);
+    const overseer: OverseerRowState | null = listOverseerRow(overseerStatus, overseerInbox, filter.query, day, tr);
     const overseerAgent = overseerStatus?.agentId ?? null;
     const touch = view.layout.compact;
     // The window under the view's frame (FrameGuard): whether Paseo already bounds the view above its controls (invariant 413).

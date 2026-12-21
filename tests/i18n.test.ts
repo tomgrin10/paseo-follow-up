@@ -237,6 +237,24 @@ test("populated Home translates group labels, generated status and catch-up with
   } finally { publishDisplay({} as never); }
 });
 
+test("only the built-in Assistant invitation follows the language when there is no daily message", async () => {
+  const { OVERSEER_INVITE, overseerRowState, listOverseerRow } = await import("../shared/overseer");
+  const tr = translator("zh-TW");
+  const invite = "可以問我任何工作區或代理的狀況";
+  for (const agentId of [null, "assistant"]) {
+    const status = { enabled: true, agentId, error: null };
+    assert.equal(overseerRowState(status, null, null, english)?.line, OVERSEER_INVITE);
+    assert.deepEqual(overseerRowState(status, null, null, tr), { state: agentId ? "idle" : "start", line: invite, dot: false });
+    const at = invite.indexOf("工作區");
+    assert.deepEqual(listOverseerRow(status, null, "工作區", null, tr)?.ranges, [[at, at + 3]]);
+    for (const line of [OVERSEER_INVITE, "Keep this summary in English"]) {
+      const day = { line, dot: true };
+      assert.equal(overseerRowState(status, null, day, tr)?.line, line);
+      assert.equal(listOverseerRow(status, null, "", day, tr)?.dot, true);
+    }
+  }
+});
+
 test("Taiwan settings cover both states of every feature, stay searchable and keep the worker's original text", async () => {
   const { featureLabel, settingLabel, settingSummary, sourceError } = await import("../client/setting-labels");
   const { settingsIndex } = await import("../client/settings-hints");
@@ -285,6 +303,7 @@ test("Taiwan settings cover both states of every feature, stay searchable and ke
       for (const field of ["does", "off"] as const) assert.doesNotMatch(featureLabel(lang, id, field), /⌘K|Ctrl K/);
     }
   }
+  assert.match(featureLabel(tr, "task-wakes", "does"), /預設只記錄原本要傳送的提醒，不會實際傳送/);
   assert.match(featureLabel(english, "task-wakes", "does"), /dry run.*without sending/);
   assert.match(featureLabel(english, "task-wakes", "off"), /What moves a task.*controls/);
   assert.equal(connectionsLine([], tr), "已啟用 0 個資料來源");

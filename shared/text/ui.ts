@@ -4,6 +4,7 @@ import { texts } from "./define";
 export default texts(() => ({
   ui: {
     liveHome: {
+      assistantInvite: ["Ask about any workspace or agent", "Assistant row when there is no daily message."],
       pinned: ["Pinned", "Home list or Assistant. Text for pinned."],
       archive: ["Ready to archive", "Home list or Assistant. Text for archive."],
       others: ["Waiting on others", "Home list or Assistant. Text for others."],

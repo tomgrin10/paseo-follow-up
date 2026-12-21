@@ -1,3 +1,4 @@
+import type { Tr } from "./i18n";
 import { clipText } from "./clip-text";
 import { prState } from "./finished";
 import { checksState } from "./pr-status";
@@ -542,16 +543,17 @@ export function overseerAsk(row: Pick<InboxRow, "needs" | "snooze" | "brief"> | 
  * the line is today's message title (`daySignal`, shared/daily-message.ts); running, an ask and an error keep their own
  * lines. The dot (ink) shows until the developer opens today's message on any device.
  */
-export function overseerRowState(status: { enabled: boolean; agentId: string | null; error: string | null } | null, row: Pick<InboxRow, "status" | "needs" | "snooze" | "brief"> | null, day: { line: string; dot: boolean } | null = null):
+export function overseerRowState(status: { enabled: boolean; agentId: string | null; error: string | null } | null, row: Pick<InboxRow, "status" | "needs" | "snooze" | "brief"> | null, day: { line: string; dot: boolean } | null = null, tr?: Tr):
   { state: "start" | "idle" | "running" | "asks" | "error"; line: string; dot: boolean } | null {
   if (!status?.enabled) return null;
   const dot = !!day?.dot;
-  if (!status.agentId) return { state: "start", line: day?.line ?? OVERSEER_INVITE, dot };
+  const line = day?.line ?? (tr ? tr("ui.liveHome.assistantInvite") : OVERSEER_INVITE);
+  if (!status.agentId) return { state: "start", line, dot };
   if (status.error) return { state: "error", line: `Couldn't bring it back: ${status.error}`, dot };
   if (row && ["running", "initializing"].includes(row.status)) return { state: "running", line: "Working on your ask…", dot };
   const ask = overseerAsk(row);
   if (ask) return { state: "asks", line: `Asks you · ${ask.ask}`, dot };
-  return { state: "idle", line: day?.line ?? OVERSEER_INVITE, dot };
+  return { state: "idle", line, dot };
 }
 
 /**
@@ -560,8 +562,8 @@ export function overseerRowState(status: { enabled: boolean; agentId: string | n
  * query is about it ("over", "asks", words of its line), the way Home's search keeps the Overseer reachable through
  * its Ask row; anything else hides it, so a filtered list shows only what matches.
  */
-export function listOverseerRow(status: Parameters<typeof overseerRowState>[0], row: Parameters<typeof overseerRowState>[1], query: string, day: Parameters<typeof overseerRowState>[2] = null): (NonNullable<ReturnType<typeof overseerRowState>> & { ranges?: [number, number][] }) | null {
-  const o = overseerRowState(status, row, day);
+export function listOverseerRow(status: Parameters<typeof overseerRowState>[0], row: Parameters<typeof overseerRowState>[1], query: string, day: Parameters<typeof overseerRowState>[2] = null, tr?: Tr): (NonNullable<ReturnType<typeof overseerRowState>> & { ranges?: [number, number][] }) | null {
+  const o = overseerRowState(status, row, day, tr);
   if (!o || !overseerMatches(o, query)) return null;
   const ranges = overseerLineRanges(o.line, query);
   return ranges.length ? { ...o, ranges } : o;

@@ -3993,6 +3993,7 @@
       "estimate": "約需 2 分鐘"
     },
     "liveHome": {
+      "assistantInvite": "可以問我任何工作區或代理的狀況",
       "pinned": "已釘選",
       "archive": "可封存",
       "others": "等待他人回覆",

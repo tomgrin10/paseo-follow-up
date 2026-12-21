@@ -292,7 +292,7 @@ function HomeBody(props: PluginScreenProps & { deps: HomeDeps; onboarding: Onboa
   // What waits on the developer, the pill's number (#884): the row's line and the message's headline carry it.
   const pillNeeds = useHomeCounts(deps.sources, model).needs;
   const homeTr = useText();
-  const overseer = overseerRowState(overseerStatus, overseerInbox, daySig?.line ? { ...daySig, line: withNeeds(localizedDailyLine(daySig.line, homeTr), pillNeeds, homeTr) } : null);
+  const overseer = overseerRowState(overseerStatus, overseerInbox, daySig?.line ? { ...daySig, line: withNeeds(localizedDailyLine(daySig.line, homeTr), pillNeeds, homeTr) } : null, homeTr);
   const toast = useToast();
   // A Sending row's Send now: the developer's Send (follow.send), the same path as the Tasks strip's.
   const send = useRpc(sendRpc);
