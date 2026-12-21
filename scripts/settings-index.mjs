@@ -309,7 +309,7 @@ export function buildSettingsIndex(root = ROOT) {
 
   let settingsFile = null;
   const entries = []; const unread = []; const seen = new Set(); const reached = new Set();
-  const where = (file, node) => `${relative(root, file.path)}:${file.sf.getLineAndCharacterOfPosition(node.getStart(file.sf)).line + 1}`;
+  const where = (file, node) => `${relative(root, file.path).replaceAll("\\", "/")}:${file.sf.getLineAndCharacterOfPosition(node.getStart(file.sf)).line + 1}`;
   const add = entry => {
     const key = `${entry.category}|${entry.section ?? ""}|${entry.label}|${entry.kind}`;
     if (seen.has(key)) return;
@@ -368,7 +368,7 @@ export function buildSettingsIndex(root = ROOT) {
     if (tag && SECTIONS.has(tag)) {
       const titles = strings(file, attr(el, "title"), ctx.env);
       const fold = tag === "Disclosure" ? strings(file, attr(el, "id"), ctx.env)?.[0] ?? null : null;
-      const okTitle = !titles && UNREAD_OK[`${relative(root, file.path)}:${attr(el, "title")?.getText(file.sf)}`];
+      const okTitle = !titles && UNREAD_OK[`${relative(root, file.path).replaceAll("\\", "/")}:${attr(el, "title")?.getText(file.sf)}`];
       if (!titles && okTitle && typeof okTitle === "object" && okTitle.section) {
         add({ kind: "section", category: ctx.category, label: okTitle.section, ...keyHint(okTitle.hintKey), section: ctx.section, folds: ctx.folds, options: [] });
         const inner = { ...ctx, section: okTitle.section };
@@ -391,7 +391,7 @@ export function buildSettingsIndex(root = ROOT) {
       const labels = labelExpr === undefined ? null : strings(file, labelExpr, ctx.env);
       if (!labels) {
         const what = `${tag} label={${labelExpr?.getText(file.sf) ?? ""}}`;
-        const ok = labelExpr === undefined ? "no label" : UNREAD_OK[`${relative(root, file.path)}:${labelExpr.getText(file.sf)}`];
+        const ok = labelExpr === undefined ? "no label" : UNREAD_OK[`${relative(root, file.path).replaceAll("\\", "/")}:${labelExpr.getText(file.sf)}`];
         if (!ok) unread.push({ at: where(file, el), what });
         else if (typeof ok === "object") add({ kind: ROWS[tag], category: ctx.category, label: ok.label, ...keyHint(ok.hintKey), section: ctx.section, folds: ctx.folds, options: [] });
       } else if (labels[0].trim() && !STATE_ROW.test(labels[0]) && (tag !== "Switch" || ctx.section)) {
@@ -424,7 +424,7 @@ export function buildSettingsIndex(root = ROOT) {
           add({ kind: "row", category: ctx.category, label, hint, hintRef: hint ? { table: t.table, row: p.name.getText(obj.file.sf).replace(/^["']|["']$/g, ""), field: t.hint } : null, section: t.section, folds: ctx.folds, options: t.options });
         }
       }
-      if (hit && /\/client\//.test(hit.file.path) && isFunction(hit.node)) walkComponent(hit.file, hit.node, ctx, stack, el, { file, env: ctx.env });
+      if (hit && /[\\/]client[\\/]/.test(hit.file.path) && isFunction(hit.node)) walkComponent(hit.file, hit.node, ctx, stack, el, { file, env: ctx.env });
     }
     walkAttrs(ctx);
     for (const c of children) walk(file, c, ctx, stack);
