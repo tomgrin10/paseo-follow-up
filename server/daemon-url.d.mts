@@ -7,3 +7,6 @@ export function daemonSocketFactory(WebSocket: WebSocketConstructor, home?: stri
 export function daemonFailure(url: string, error: unknown): string;
 export function localCredentialFor(home: string, url: string): string | null;
 export function daemonAuth(home: string | null | undefined, url: string | undefined, password?: string, fallback?: string): { password?: string; localCredential?: () => string | undefined };
+export function ownerEndpointFor(home: string, url: string): string | null;
+export function daemonPasswords(home: string | null | undefined, env?: NodeJS.ProcessEnv): { password?: string; fallback?: string };
+export function daemonAccess(WebSocket: WebSocketConstructor | null | undefined, home: string | null | undefined, url: string | undefined, passwords?: () => { password?: string; fallback?: string }): { url?: string; webSocketFactory?: WebSocketFactory; password?: string; localCredential?: () => string | undefined };

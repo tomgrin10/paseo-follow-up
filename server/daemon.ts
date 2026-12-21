@@ -2,7 +2,7 @@ import { agentNoteId, forwardUnderSender } from "../shared/message-sender";
 import type { OutsideRuns } from "./outside-runs";
 import { MAIN_UNAVAILABLE } from "../shared/coordination";
 import type { OutsideRun } from "../shared/outside-run";
-import { daemonAuth, daemonFailure, daemonSocketFactory, daemonUrl, socketBesideClient } from "./daemon-url.mjs";
+import { daemonAccess, daemonFailure, daemonPasswords, daemonUrl, socketBesideClient } from "./daemon-url.mjs";
 import { imageSupport, imagesLeftOff } from "./image-support";
 import { taskAgentStates, waitedAgent } from "../shared/task-status";
 import { moverAgentIds } from "../shared/task-movers";
@@ -128,23 +128,14 @@ let beforeSend: (agentId: string, messageId: string, by?: string) => Promise<voi
 export function onBeforeSend(note: typeof beforeSend): void { beforeSend = note; }
 let stopped = false;
 export function clientEntry(): string { return createRequire(process.argv[1]).resolve(["@getpaseo", "client", "internal", "daemon-client"].join("/")); }
-/** The daemon passwords: an explicit one from the environment, else the legacy file as a fallback behind the local credential. */
-export async function daemonPasswords(): Promise<{ password?: string; fallback?: string }> {
-  let password = process.env.PASEO_PASSWORD;
-  if (!password && process.env.PASEO_PASSWORD_FILE) password = (await readFile(process.env.PASEO_PASSWORD_FILE, "utf8")).trim();
-  if (password) return { password };
-  if (paseoHome !== join(homedir(), ".paseo")) return {};
-  const fallback = await readFile(join(homedir(), "paseo-hub/secrets/daemon-password"), "utf8").then(s => s.trim()).catch(() => undefined);
-  return fallback ? { fallback } : {};
-}
+/** Without auth: the watchdog's job carries these and rebuilds its own access. */
 export async function daemonOptions(): Promise<Record<string, unknown>> {
-  const { password, fallback } = await daemonPasswords();
   let url = process.env.PASEO_DAEMON_URL;
   if (!url) {
     const config = JSON.parse(await readFile(join(paseoHome, "config.json"), "utf8"));
     url = daemonUrl(config);
   }
-  return { url, clientId: "follow-up-worker", clientType: "cli", reconnect: { enabled: false }, connectTimeoutMs: 10_000, suppressSendErrors: true, ...daemonAuth(paseoHome, url, password, fallback) };
+  return { url, clientId: "follow-up-worker", clientType: "cli", reconnect: { enabled: false }, connectTimeoutMs: 10_000, suppressSendErrors: true };
 }
 /**
  * Every daemon call the worker makes, on the worker's one shared connection (a-running-worker-holds-one-daemon-connection).
@@ -242,9 +233,9 @@ export function sharedDaemon(open: () => Promise<Daemon> = openDaemon, o: { maxM
 export function socketModule(entry: string = clientEntry()): (new (...args: any[]) => unknown) | null {
   return socketBesideClient(entry);
 }
-/** DaemonClient's options for the worker: daemonOptions plus the WebSocket that reaches every listener. */
 export async function workerClientOptions(ws = socketModule()): Promise<Record<string, unknown>> {
-  return { ...await daemonOptions(), ...(ws ? { webSocketFactory: daemonSocketFactory(ws, homedir()) } : {}) };
+  const options = await daemonOptions();
+  return { ...options, ...daemonAccess(ws, paseoHome, String(options.url), () => daemonPasswords(paseoHome)) };
 }
 async function openDaemon(): Promise<Daemon> {
   const module = require(["@getpaseo", "client", "internal", "daemon-client"].join("/")) as Module;

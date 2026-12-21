@@ -1,6 +1,7 @@
 191. **Daemon clients reach every listener** (`daemon-clients-reach-every-listener`). Every `DaemonClient` Follow-up
    builds (the worker's `openDaemon`, the standalone bridge, the update watchdog's install and move) opens its socket
-   through `daemonSocketFactory` (`server/daemon-url.mjs`): the `ws` package resolved beside Paseo's own client, given
+   through `daemonAccess` (`server/daemon-url.mjs`): `daemonSocketFactory` for the configured listener, or the owner
+   socket's literal-path factory (invariant 312), both on the `ws` package resolved beside Paseo's own client, given
    the path for a socket or pipe, as Paseo's CLI connects. However Paseo listens (host:port, a bare port, IPv6, a
    listener list, a socket or pipe path) reaches the same delivery path; no client is left on DaemonClient's default,
    Node's built-in WebSocket, which refuses `ws+unix://` ("expected a ws: or wss: url"). A connection that fails logs

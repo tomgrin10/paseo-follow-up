@@ -11,8 +11,7 @@ import { join } from "node:path";
 import { createRequire } from "node:module";
 import { realpathSync } from "node:fs";
 import { fileURLToPath } from "node:url";
-import { homedir } from "node:os";
-import { daemonAuth, daemonSocketFactory, socketBesideClient } from "./daemon-url.mjs";
+import { daemonAccess, daemonPasswords, socketBesideClient } from "./daemon-url.mjs";
 
 /** How long after an update a new version must run cleanly before it counts as good (shared/update-policy.ts too). */
 export const PROBATION_MS = 10 * 60_000;
@@ -55,14 +54,9 @@ const installedFrom = row => {
 export const leftAlone = row => `Follow-up is now installed from ${installedFrom(row)}, so the installer left it alone.`;
 
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
-// The `ws` package beside Paseo's client, so a socket listener is reached too (daemon-clients-reach-every-listener).
-function socketOptions(clientEntry) {
-  const ws = socketBesideClient(clientEntry);
-  return ws ? { webSocketFactory: daemonSocketFactory(ws, homedir()) } : {};
-}
-/** A watchdog DaemonClient's options; auth is rebuilt here because the job's JSON can't carry the credential callback. */
+/** A watchdog DaemonClient's options, rebuilt at each connect; passwords come from the env it inherits. */
 export function jobClientOptions(job, clientId) {
-  return { ...job.daemon, ...socketOptions(job.clientEntry), ...daemonAuth(job.auth?.home, job.daemon?.url, job.auth?.password, job.auth?.fallback), clientId };
+  return { ...job.daemon, ...daemonAccess(socketBesideClient(job.clientEntry), job.auth?.home, job.daemon?.url, () => daemonPasswords(job.auth?.home)), clientId };
 }
 const clip = (text, n = 300) => String(text ?? "").replace(/\s+/g, " ").trim().slice(0, n);
 
@@ -345,7 +339,7 @@ export async function runMove(job, io = {}) {
   }
 }
 
-// Run as a script: the job comes in the environment (it carries the daemon password, so never on the command line).
+// Run as a script: the job comes in the environment, never on the command line.
 // Resolved on both sides: import.meta.url is the real path, argv[1] the path as typed. Under a symlinked Paseo home
 // they differed and the watchdog never ran.
 if ((() => { try { return !!process.argv[1] && realpathSync(process.argv[1]) === fileURLToPath(import.meta.url); } catch { return false; } })()) void (async () => {

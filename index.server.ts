@@ -107,7 +107,7 @@ import { SendToPaseoSetup, installSource, serverIdFrom, CACHE_MS as SEND_CACHE_M
 import { WorksWell, CACHE_MS as WORKS_CACHE_MS } from "./server/works-well";
 import { PluginList, type DaemonPluginRow } from "./server/plugin-list";
 import type { PluginRow } from "./shared/send-to-paseo";
-import { PaseoGateway, paseoHome, clientEntry, daemonOptions, daemonPasswords, closeConnections, sessionGuardOwnsInterruption, compactionJustDelivered } from "./server/daemon";
+import { PaseoGateway, paseoHome, clientEntry, daemonOptions, closeConnections, sessionGuardOwnsInterruption, compactionJustDelivered } from "./server/daemon";
 import { mcpSource } from "./server/mcp-source";
 import * as agentText from "./shared/agent-text.mjs";
 import { excludeStack } from "./server/exclusions";
@@ -2492,11 +2492,11 @@ export default function contribute(server: PluginServerContext) {
     return busy;
   };
   const watchdogTiming = fastUpdates ? { timing: { probationMs: 60_000, loadTimeoutMs: 45_000, watchEveryMs: 5_000 } } : {};
-  /** Writes the installer and starts it detached, with its job in the environment (it carries the daemon password). */
+  /** Writes the installer and starts it detached, with its job in the environment, never on the command line. */
   const startWatchdog = async (job: Record<string, unknown>, to: string) => {
     const script = join(directory, "update-watchdog.mjs");
     await writeFile(script, watchdogSource, { mode: 0o600 });
-    const env = { ...process.env, FOLLOW_UP_UPDATE_JOB: JSON.stringify({ ...job, directory, clientEntry: clientEntry(), daemon: await daemonOptions(), auth: { home: paseoHome, ...await daemonPasswords() }, ...watchdogTiming }) };
+    const env = { ...process.env, FOLLOW_UP_UPDATE_JOB: JSON.stringify({ ...job, directory, clientEntry: clientEntry(), daemon: await daemonOptions(), auth: { home: paseoHome }, ...watchdogTiming }) };
     const child = spawn(process.execPath, [script], { detached: true, stdio: "ignore", env });
     child.unref();
     await writeFile(watchdogLock, JSON.stringify({ pid: child.pid, to }), { mode: 0o600 });

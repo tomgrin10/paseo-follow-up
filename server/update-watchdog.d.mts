@@ -1,4 +1,4 @@
-export type DaemonAuthInput = { home?: string | null; password?: string; fallback?: string };
+export type DaemonAuthInput = { home?: string | null };
 export declare const PROBATION_MS: number;
 export declare const LOAD_TIMEOUT_MS: number;
 export declare const WATCH_EVERY_MS: number;

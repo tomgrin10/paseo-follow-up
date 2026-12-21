@@ -189,12 +189,21 @@ path: inside a plugin process the kit's own lookup doesn't find the host's clien
 callers such as `deliverTo` still turn it into the queue's "Paseo unreachable". `tests/daemon-clients.test.ts` runs
 the real client against a server on every listener form.
 
-Each client also authenticates the way Paseo's CLI does (`daemon-clients-use-the-local-credential`): `daemonAuth`
-sends an explicit password when one is set, else a `localCredential` that reads `$PASEO_HOME/local-credential` at
-each connect, with the legacy password file behind it. A daemon with `daemon.auth.password` set accepts the token in
-place of the password. `localCredentialFor` withholds it unless the home's `paseo.pid` names the listener being
-dialled. The watchdog rebuilds the same auth from its job's `auth` (`jobClientOptions`), since a callback can't
-travel in JSON.
+Each client also authenticates the way Paseo's CLI does (`daemon-clients-use-the-local-credential`), through
+`daemonAccess`. When the home's `paseo.pid` names the listener being dialled, is live (its pid running, stamped
+during this boot) and records an `ownerEndpoint` (Paseo 0.22+), the client dials that owner socket instead and sends
+no credential: Paseo admits the user's own connection there, and over TCP it now takes only a password. A lock
+written by a supervisor up to 0.21.6 that survived an in-place upgrade has no `ownerEndpoint`; its 0.22 worker
+publishes one in `worker-owner-endpoint.json`, used only while it names that supervisor and server and its own pid
+runs (Paseo's `withWorkerOwnerEndpoint`). The socket
+or pipe is dialled by its literal path (`ws://localhost/ws` over `net.connect`), as Paseo's own client does, since
+`ws` would re-parse a `ws+unix` URL. Passwords (`daemonPasswords`) are read only when the owner socket doesn't apply. Without one, `daemonAuth` sends an explicit password when one is
+set, else a `localCredential` that reads `$PASEO_HOME/local-credential` at each connect (Paseo before 0.22 accepts
+the token in place of the password), with the legacy password file behind it. `localCredentialFor` and
+`ownerEndpointFor` share the rule that the lock must name the listener being dialled (`lockFor`). `daemonOptions`
+carries no auth; the worker adds it in `workerClientOptions`, and the watchdog rebuilds it in `jobClientOptions` from
+its job's home and the environment it inherits, so the job carries no password field (a `PASEO_DAEMON_URL` travels
+as set, userinfo included).
 
 
 Timeline reads parse every entry they fetch, and live entries carry tool output (8 KB is common), so each entry is

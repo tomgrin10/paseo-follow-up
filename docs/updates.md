@@ -83,8 +83,10 @@ the reviewed registry pin"), and `paseo plugin install` refuses an id that is al
    turn starts and ends call `Updater.activity()`, one timer covers the rest, and timers exist only while an update
    waits. Agent status comes from the directory's agent list (one fresh agent list right before installing),
    never from timelines.
-3. `spawn` writes `update-watchdog.mjs` to plugin-data and starts it with `detached: true`. The job, including the
-   daemon password, goes in `FOLLOW_UP_UPDATE_JOB` in its environment, never on the command line.
+3. `spawn` writes `update-watchdog.mjs` to plugin-data and starts it with `detached: true`. The job goes in
+   `FOLLOW_UP_UPDATE_JOB` in its environment, never on the command line. It carries the Paseo home, not a password field
+   (a `PASEO_DAEMON_URL` travels as set, so any userinfo in it goes too):
+   the installer reads `PASEO_PASSWORD`, `PASEO_PASSWORD_FILE` and the legacy file from the environment it inherits.
    `update-watchdog.lock` holds its pid.
 4. The watchdog applies the update. The new worker writes `heartbeat.json` once it is ready. For 10 minutes, every
    15 s, the watchdog reads the plugin list and the heartbeat, and rolls back when:
