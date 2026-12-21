@@ -1,0 +1,1 @@
+- Stop following now clears the workspace from Needs you: Follow-up's own PR flags on its agent (a merge conflict, red checks) leave with the following instead of staying for good.

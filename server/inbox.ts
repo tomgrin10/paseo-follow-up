@@ -1510,6 +1510,10 @@ export function liveFacts(follow: FollowState, events: { agentId: string; event:
     if (!pr.snapshot?.complete || realPrError(pr.error)) out.set(agentId, null);
     else if (!out.has(agentId)) out.set(agentId, []);
   }
+  // A workspace the developer stopped following holds no live PR fact: its agents' Follow-up flags end with the
+  // following (invariant 1142, stop-following-ends-follow-ups-flags). An agent still on a followed workspace keeps its facts.
+  for (const w of follow.workspaces.filter(w => !w.enable_tracking && !w.archived))
+    for (const id of [w.mainAgentId, ...w.prs.map(p => p.registeredAgentId)]) if (id && !out.has(id)) out.set(id, []);
   for (const { agentId, event } of events) {
     const live = out.get(agentId);
     if (live && FACT_REASONS.includes(event.type as Reason) && !("suppressed" in event && event.suppressed) && !live.includes(event.type as Reason)) live.push(event.type as Reason);
