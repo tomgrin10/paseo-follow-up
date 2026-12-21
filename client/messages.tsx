@@ -1,3 +1,4 @@
+import { useText } from "./i18n";
 import { useState } from "react";
 import { View } from "react-native";
 import { Pressable, Text } from "./text";
@@ -39,6 +40,7 @@ export function stripLine(s: MessageStrip): { lead: string; rest: string } {
 
 /** Always the first row of Tasks while a message is queued or out. Preview and Send now are quiet; the normal case needs no click. */
 function StripRow({ strip, w, theme, compact, onPreview, openAgent }: { strip: MessageStrip; w: Workspace; theme: Theme; compact: boolean; onPreview: () => void; openAgent?: (agentId: string) => void }) {
+  const uiText = useText();
   const c = theme.colors; const t = text(c, compact);
   const send = useRpc(sendRpc); const cache = useQueryClient(); const toast = useToast();
   const [busy, setBusy] = useState(false);
@@ -57,26 +59,28 @@ function StripRow({ strip, w, theme, compact, onPreview, openAgent }: { strip: M
   return <View accessibilityRole="summary" style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 8, rowGap: 8, paddingHorizontal: compact ? 14 : 12, paddingVertical: compact ? 12 : 8, borderTopWidth: 1, borderTopColor: c.border, backgroundColor: c.surface1 }}>
     <Text style={[t.meta, { flexGrow: 1, flexShrink: 1, flexBasis: compact ? "80%" : 240, minWidth: 0 }]}><Text style={{ color: c.foreground, fontWeight: "500" }}>{line.lead}</Text>{line.rest}</Text>
     <View style={{ flexDirection: "row", gap: 8, marginLeft: "auto" }}>
-      {strip.phase === "queued" && <Button theme={theme} compact={compact} title="Preview" accessibilityLabel={`Preview the next message to ${strip.to}`} onPress={onPreview} />}
-      {strip.phase === "queued" && strip.sendNow && <Button theme={theme} compact={compact} title="Send now" accessibilityLabel={`Send ${strip.what} to ${strip.to} now`} loading={busy} disabled={busy} onPress={() => void sendNow()} />}
-      {strip.phase === "sent" && openAgent && <Button theme={theme} compact={compact} title="Open agent" accessibilityLabel={`Open ${strip.to}`} onPress={() => openAgent(strip.recipientId)} />}
+      {strip.phase === "queued" && <Button theme={theme} compact={compact} title={uiText("ui.messages.preview")} accessibilityLabel={uiText("ui.messages.previewTheNextMessageTo", { value1: String(strip.to) })} onPress={onPreview} />}
+      {strip.phase === "queued" && strip.sendNow && <Button theme={theme} compact={compact} title={uiText("ui.messages.sendNow")} accessibilityLabel={uiText("ui.messages.sendToNow", { value1: String(strip.what), value2: String(strip.to) })} loading={busy} disabled={busy} onPress={() => void sendNow()} />}
+      {strip.phase === "sent" && openAgent && <Button theme={theme} compact={compact} title={uiText("ui.messages.openAgent")} accessibilityLabel={uiText("ui.messages.open", { value1: String(strip.to) })} onPress={() => openAgent(strip.recipientId)} />}
     </View>
   </View>;
 }
 
 /** The message's exact text, with this task's line marked when there is one. */
 function MessageText({ text: body, highlight, theme }: { text: string; highlight?: string; theme: Theme }) {
+  const uiText = useText();
   const c = theme.colors;
   // The list copy leaves the message's text out: its lines read in place when the full read lands.
   const reading = useDetailPending() && !body;
   return <View style={{ borderRadius: 8, borderWidth: 1, borderColor: c.border, backgroundColor: c.surface1, paddingHorizontal: 12, paddingVertical: 10, gap: 2 }}>
-    {reading ? <SkeletonText lines={4} lineHeight={17} color={skeletonColor(c)} widths={["48%", "86%", "78%", "60%"]} label="Loading the message" /> : body.split("\n").map((line, i) => <Text key={i} selectable style={{ fontFamily: "monospace", fontSize: 12, lineHeight: 17, color: c.foreground, borderRadius: 3, ...(highlight && line.endsWith(highlight) ? { backgroundColor: tint(c.accent, c) } : {}) }}>{line}</Text>)}
+    {reading ? <SkeletonText lines={4} lineHeight={17} color={skeletonColor(c)} widths={["48%", "86%", "78%", "60%"]} label={uiText("ui.messages.loadingTheMessage")} /> : body.split("\n").map((line, i) => <Text key={i} selectable style={{ fontFamily: "monospace", fontSize: 12, lineHeight: 17, color: c.foreground, borderRadius: 3, ...(highlight && line.endsWith(highlight) ? { backgroundColor: tint(c.accent, c) } : {}) }}>{line}</Text>)}
   </View>;
 }
 
 function PreviewSheet({ open, w, strip, theme, compact, onClose }: { open: boolean; w: Workspace; strip: MessageStrip | null; theme: Theme; compact: boolean; onClose: () => void }) {
+  const uiText = useText();
   const t = text(theme.colors, compact);
-  return <Modal title="Next message" icon={<Icon name="Send" size={18} color={theme.colors.foreground} />} open={open} onOpenChange={next => { if (!next) onClose(); }}>
+  return <Modal title={uiText("ui.messages.nextMessage")} icon={<Icon name="Send" size={18} color={theme.colors.foreground} />} open={open} onOpenChange={next => { if (!next) onClose(); }}>
     <Modal.Content contentContainerStyle={{ padding: compact ? 16 : 20, gap: 12 }}>
       {strip && <Text style={t.meta}>{stripLine(strip).lead}{stripLine(strip).rest}</Text>}
       <MessageText text={w.nextMessage ?? ""} theme={theme} />
@@ -96,9 +100,10 @@ function RepairGlyph({ row, w, colors }: { row: RepairRow; w: Workspace; colors:
 
 /** A repair Follow-up found on a PR: status glyph, title, PR chip and one state. */
 function RepairTaskRow({ row, w, theme, compact, onOpen }: { row: RepairRow; w: Workspace; theme: Theme; compact: boolean; onOpen: () => void }) {
+  const uiText = useText();
   const c = theme.colors; const t = text(c);
   const label = row.state === "done" && row.at ? `${row.text} ${clock(row.at)}` : row.text;
-  return <Pressable accessibilityRole="button" accessibilityLabel={`Repair: ${row.task.title}. ${label}. Open details`} onPress={onOpen}
+  return <Pressable accessibilityRole="button" accessibilityLabel={uiText("ui.messages.repairOpenDetails", { value1: String(row.task.title), value2: String(label) })} onPress={onOpen}
     style={state => ({ flexDirection: "row", gap: 10, paddingHorizontal: 12, paddingVertical: 9, minHeight: compact ? 52 : 44, borderTopWidth: 1, borderTopColor: c.border, backgroundColor: state.pressed ? c.surface2 : (state as { hovered?: boolean }).hovered ? c.surface1 : "transparent" })}>
     <View style={{ width: 16, paddingTop: 2, alignItems: "center" }}><RepairGlyph row={row} w={w} colors={c} /></View>
     <View style={{ flex: 1, minWidth: 0, gap: 3 }}>
@@ -116,6 +121,7 @@ function RepairTaskRow({ row, w, theme, compact, onOpen }: { row: RepairRow; w: 
 const repairTitle = (row: RepairRow) => shortTitle(row.task);
 
 function RepairSheet({ row, w, strip, theme, compact, onClose }: { row: RepairRow | null; w: Workspace; strip: MessageStrip | null; theme: Theme; compact: boolean; onClose: () => void }) {
+  const uiText = useText();
   const c = theme.colors; const t = text(c, compact);
   const control = useRpc(controlRpc); const cache = useQueryClient(); const toast = useToast();
   const [saving, setSaving] = useState(false);
@@ -128,7 +134,7 @@ function RepairSheet({ row, w, strip, theme, compact, onClose }: { row: RepairRo
     finally { setSaving(false); void cache.invalidateQueries(); }
   };
   const where = row?.state === "queued" && strip?.phase === "queued" ? ` · in the next message to ${strip.to}${strip.reason === SETTLE_REASON && strip.at ? `, at ${clock(strip.at)}` : ""}` : row?.state === "sent" && strip?.phase === "sent" ? ` · ${stripLine(strip).lead.toLowerCase()}${strip.at ? ` at ${clock(strip.at)}` : ""}` : "";
-  return <Modal title="Repair" icon={<Icon name="Wrench" size={18} color={c.foreground} />} open={!!row} onOpenChange={next => { if (!next) onClose(); }}>
+  return <Modal title={uiText("ui.messages.repair")} icon={<Icon name="Wrench" size={18} color={c.foreground} />} open={!!row} onOpenChange={next => { if (!next) onClose(); }}>
     <Modal.Content contentContainerStyle={{ padding: compact ? 16 : 20, gap: 14 }}>
       {row && <>
         <View style={{ gap: 6 }}>
@@ -139,12 +145,12 @@ function RepairSheet({ row, w, strip, theme, compact, onClose }: { row: RepairRo
           </View>
         </View>
         {row.state !== "done" && row.state !== "sent" && <View style={{ paddingTop: 12, gap: 4, borderTopWidth: 1, borderTopColor: c.border }}>
-          <Switch theme={theme} compact={compact} label="Auto-send" value={!manual} disabled={saving} accessibilityLabel={`Auto-send ${row.task.title}`}
-            hint={`Follow-up sends this to ${strip?.to ?? w.mainAgentTitle ?? "the main agent"}. ${AUTO_OFF_HINT}.`} onChange={next => void setAuto(next)} />
+          <Switch theme={theme} compact={compact} label={uiText("ui.messages.autoSend")} value={!manual} disabled={saving} accessibilityLabel={uiText("ui.messages.autoSend2", { value1: String(row.task.title) })}
+            hint={uiText("ui.messages.followUpSendsThisTo", { value1: String(strip?.to ?? w.mainAgentTitle ?? "the main agent"), value2: String(AUTO_OFF_HINT) })} onChange={next => void setAuto(next)} />
           <Text style={t.meta}>{AUTO_OFF_HINT}</Text>
         </View>}
         {row.state === "queued" && !!w.nextMessage && <View style={{ gap: 6 }}>
-          <Text style={t.label}>Next message</Text>
+          <Text style={t.label}>{uiText("ui.messages.nextMessage")}</Text>
           <MessageText text={w.nextMessage} highlight={row.task.title} theme={theme} />
         </View>}
       </>}
@@ -154,6 +160,7 @@ function RepairSheet({ row, w, strip, theme, compact, onClose }: { row: RepairRo
 
 /** The Messages to the agent card: the strip (who, how many, when and why; Preview, Send now, Open agent) and the open repairs. */
 export function MessagesCard({ workspace: w, theme, compact, openAgent, now = Date.now() }: { workspace: Workspace; theme: Theme; compact: boolean; openAgent?: (agentId: string) => void; now?: number }) {
+  const uiText = useText();
   const [repair, setRepair] = useState<string | null>(null);
   const [preview, setPreview] = useState(false);
   const strip = messageStrip(w, now);
@@ -167,7 +174,7 @@ export function MessagesCard({ workspace: w, theme, compact, openAgent, now = Da
   // The card's title and icon say what it is; the strip under it says to whom, how many, when and why.
   // Folded, the header says what is in the next message and where it stands ("2 repairs queued").
   const folded = strip ? `${strip.what} ${strip.phase}` : `${repairs.open.length} repair${repairs.open.length === 1 ? "" : "s"} open`;
-  return <Card theme={theme} compact={compact} icon="Send" title="Messages to the agent" fold={{ id: "messages", summary: folded, label: folded }}>
+  return <Card theme={theme} compact={compact} icon="Send" title={uiText("ui.messages.messagesToTheAgent")} fold={{ id: "messages", summary: folded, label: folded }}>
     {strip && <StripRow strip={strip} w={w} theme={theme} compact={compact} onPreview={() => setPreview(true)} openAgent={openAgent} />}
     {held && <StripRow strip={held} w={w} theme={theme} compact={compact} onPreview={() => setPreview(true)} openAgent={openAgent} />}
     {page.shown.map(r => <RepairTaskRow key={r.task.key} row={r} w={w} theme={theme} compact={compact} onOpen={() => setRepair(r.task.key)} />)}

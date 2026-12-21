@@ -1,3 +1,4 @@
+import { useText } from "./i18n";
 import { useEffect, useRef, useState } from "react";
 import { Platform, View } from "react-native";
 import { moveFocus } from "../shared/row-menu";
@@ -27,6 +28,7 @@ export function RepoMenu({ theme, compact, value, all, choices, onPick, icon = "
   theme: Theme; compact: boolean; value: string | null; all?: string; choices: readonly RepoChoice[];
   onPick: (value: string | null) => void; icon?: string;
 }) {
+  const uiText = useText();
   const c = theme.colors; const t = text(c, compact);
   const [open, setOpen] = useState(false);
   const shown = value ?? all ?? "";
@@ -87,7 +89,7 @@ export function RepoMenu({ theme, compact, value, all, choices, onPick, icon = "
     {!!note && <Text style={t.meta}>{note}</Text>}
   </View>;
   return <View style={{ position: "relative", alignSelf: "flex-start", flexShrink: 1, minWidth: 0 }}>
-    <Pressable ref={(n: unknown) => { button.current = n as Focusable; }} accessibilityRole="button" accessibilityLabel={`Repository: ${shown}${note ? `, ${note}` : ""}`} accessibilityHint="Opens the list of repositories"
+    <Pressable ref={(n: unknown) => { button.current = n as Focusable; }} accessibilityRole="button" accessibilityLabel={`Repository: ${shown}${note ? `, ${note}` : ""}`} accessibilityHint={uiText("ui.repoMenu.opensTheListOfRepositories")}
       aria-expanded={open} accessibilityState={{ expanded: open }} onPress={() => setOpen(o => !o)}
       style={state => ({ ...focusRing(focused(state), c), flexDirection: "row", alignItems: "center", gap: 6, minHeight: compact ? 44 : 30, paddingHorizontal: 10, borderRadius: 6, borderWidth: 1, borderColor: c.border, backgroundColor: open || hovered(state) ? c.surface1 : "transparent" })}>
       <Icon name={icon as never} size={13} color={c.foregroundMuted} />
@@ -95,7 +97,7 @@ export function RepoMenu({ theme, compact, value, all, choices, onPick, icon = "
       {!!note && <Text style={t.meta}>{note}</Text>}
       <Icon name="ChevronDown" size={12} color={c.foregroundMuted} />
     </Pressable>
-    {open && <FloatingSurface role="menu" label="Repository" width={compact ? 300 : 260} onClose={() => close()} dismissOnEscape={false}
+    {open && <FloatingSurface role="menu" label={uiText("ui.repoMenu.repository")} width={compact ? 300 : 260} onClose={() => close()} dismissOnEscape={false}
       header={list.searchable ? <PickSearch c={c} compact={compact} value={list.query} onChange={list.setQuery} onKey={list.onKey} count={shownRows.filter(r => !r.pinned).length} /> : undefined}
       style={{ padding: 4, maxHeight: 420, borderRadius: 8, borderWidth: 1, borderColor: c.border, backgroundColor: c.surface1, shadowColor: "#000", shadowOpacity: 0.25, shadowRadius: 12, shadowOffset: { width: 0, height: 4 }, elevation: 8 }}>
       {shownRows.map((r, i) => [item(r, i), r.pinned && i < shownRows.length - 1 ? <View key="rule" style={{ height: 1, backgroundColor: c.border, marginVertical: 4 }} /> : null])}

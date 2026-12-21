@@ -1,4 +1,4 @@
-import { textNow } from "./client/i18n";
+import { textNow, currentLanguage, subscribeAppLocale } from "./client/i18n";
 import { afterFirstPaint } from "./shared/first-paint";
 import { setOpenActivity } from "./client/activity-link";
 import { featureOnNow, followFeature } from "./client/features";
@@ -62,6 +62,7 @@ import "./client/last-known-device";
 import { registerKeptSidebar } from "./client/kept-sidebar";
 import { contributeInboxCommands, installSidebarViewChoice, markSidebarViewOffered } from "./client/inbox";
 import { setAppLocaleSource } from "./client/i18n";
+import { subscribeDisplay } from "./client/display-store";
 import type { BriefDeps } from "./client/brief";
 import { inboxSidebarView, registerSidebarSection, sidebarViewHost } from "./client/sidebar-view";
 import { OWN_VERSION } from "./shared/own-version";
@@ -169,8 +170,20 @@ export default function contribute(host: PluginClientContext) {
   const reportHost = (props: PluginSurfaceProps | PluginWorkspacePanelProps) => <><KeptHost id={props.host?.id} paseo={paseoWorkspaces} /><LinkBrowser navigation={props.navigation} serverId={props.host?.id} /><ReportSheetHost theme={props.theme} layout={props.layout} openAgent={props.navigation ? agentId => props.navigation!.openAgent({ agentId }) : undefined} /><RenameHost theme={props.theme} compact={props.layout.compact} /></>;
   const Settings = (props: PluginSurfaceProps & { category?: SettingsCategory }) => <KeyboardRoom compact={props.layout.compact} theme={props.theme}><FollowSettings {...props} openUsage={() => openUsage()} openSetup={openSetup} openReport={() => openReportSheet()} openSettings={category => openSettings(category)} settingsCopy={settingsCopy.key} />{reportHost(props)}</KeyboardRoom>;
   // Paseo 0.16: one settings screen per category (its own tabs); 0.15: one screen with Follow-up's tabs (client/settings-screens.ts).
-  const settings = createSettings(client, Settings);
-  const openSettings = settings.open;
+  // Paseo snapshots native tab titles at registration, before Display finishes loading.
+  let settings = createSettings(client, Settings, undefined, textNow());
+  let tabLanguage = currentLanguage();
+  const refreshTabs = () => {
+    const tr = textNow();
+    const next = currentLanguage();
+    if (next === tabLanguage) return;
+    tabLanguage = next;
+    settings.remove();
+    settings = createSettings(client, Settings, undefined, tr);
+  };
+  const offDisplay = subscribeDisplay(refreshTabs);
+  const offLocale = subscribeAppLocale(refreshTabs);
+  const openSettings = (category?: unknown) => settings.open(category);
   const store = createLiveStore(client);
   const inbox = createInboxStore(host);
   // A brief's x (client/dismiss.tsx) updates the inbox rows at once, like Sign off.
@@ -311,7 +324,7 @@ export default function contribute(host: PluginClientContext) {
     () => bindOpenLarge(null),
     () => bindOpenPrPage(null),
     ...LEGACY_SETTINGS_SCREENS.map(id => client.addScreen({ id, title: textNow()("app.index.followUpSettings"), Component: Settings })),
-    settings.remove, settingsCopy.remove,
+    offDisplay, offLocale, () => settings.remove(), settingsCopy.remove,
     client.addWorkspacePanel({ id: PANEL, title: textNow()("app.index.followUpSidePanel"), icon: FOLLOW_UP_ICON, locations: ["explorer", "workspace"], Component: Panel }),
     client.addWorkspacePanel({ id: VIEW, title: textNow()("app.index.followUp"), icon: FOLLOW_UP_ICON, locations: ["workspace"], Component: ViewTab }),
     client.addWorkspacePanel({ id: ASSISTANT_PANEL, title: textNow()("app.index.assistantPanel"), icon: FOLLOW_UP_ICON, locations: ["workspace", "explorer"], Component: AssistantPanel }),

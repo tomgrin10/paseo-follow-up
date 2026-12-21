@@ -435,7 +435,7 @@ test("Connect shows the agent tools row only when the tools fail; the working fa
   const flow = await readFile(new URL("../client/onboarding.tsx", import.meta.url), "utf8");
   assert.match(flow, /const rows = checks\.data \? setupChecks\(checks\.data\.checks\) : null;/);
   // Done says the same as Connect: without GitHub, pull requests aren't followed.
-  assert.match(flow, /"GitHub not signed in: pull requests aren't followed until you sign in"/);
+  assert.match(flow, /"ui\.onboarding\.githubNotSignedInPullRequestsAren"/);
   assert.doesNotMatch(flow, /Follow-up works without it/);
 });
 

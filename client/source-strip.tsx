@@ -86,7 +86,7 @@ export function SourceStrip({ theme, compact, assistantOn, live, reads, selected
       </Pressable>}
       {onConnect && <Pressable {...hoverTitle(fit.names ? null : tr("compass.sourceTip.connect"))} accessibilityRole="button" accessibilityLabel={tr("compass.sourceTip.connect")} onPress={onConnect}
         style={(s: Hover) => ({ flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 4, height: size, minWidth: size, paddingHorizontal: fit.names ? 8 : 0, borderRadius: size / 2, borderWidth: 1, borderStyle: "dashed", borderColor: c.border, flexShrink: 0, backgroundColor: s.hovered ? c.surface1 : "transparent" })}>
-        <Icon name="Plus" size={compact ? 14 : 12} color={c.foregroundMuted} />{fit.names && <Text style={t.small}>Connect</Text>}
+        <Icon name="Plus" size={compact ? 14 : 12} color={c.foregroundMuted} />{fit.names && <Text style={t.small}>{tr("ui.sourceStrip.connect")}</Text>}
       </Pressable>}
     </View>
     <Text numberOfLines={1} style={[t.small, { color: lineColor }]}>{compact ? `${label} · ${line.text}` : line.text}</Text>
@@ -117,6 +117,7 @@ function SourceChip({ theme, compact, named, live, selected, inBrief, onPress }:
 
 /** One source, both answers: what today's brief did with it, and whether the Assistant can read it now, and the fix. */
 function SourceDetail({ theme, compact, live, read, timeZone, onClose, onFix, onSettings }: { theme: Theme; compact: boolean; live: LiveSource; read: BriefRead | null; timeZone: string; onClose: () => void; onFix?: () => void; onSettings?: () => void }) {
+  const uiText = useText();
   const c = theme.colors; const t = text(c, compact);
   const clock = (iso: string | null) => iso ? new Date(iso).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit", timeZone }) : null;
   const briefWords = !read ? "Not in today's brief" : read.state === "read" ? `Read at ${clock(read.at)}${read.detail ? ` · ${read.detail}` : ""}`
@@ -134,28 +135,29 @@ function SourceDetail({ theme, compact, live, read, timeZone, onClose, onFix, on
     <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
       <SourceMark theme={theme} face={live.face} size={16} />
       <Text style={[t.label, { flex: 1 }]}>{live.face.name}</Text>
-      <Pressable {...hoverTitle("Close")} accessibilityRole="button" accessibilityLabel="Close" onPress={onClose} hitSlop={8}><Icon name="X" size={14} color={c.foregroundMuted} /></Pressable>
+      <Pressable {...hoverTitle("Close")} accessibilityRole="button" accessibilityLabel={uiText("ui.sourceStrip.close")} onPress={onClose} hitSlop={8}><Icon name="X" size={14} color={c.foregroundMuted} /></Pressable>
     </View>
     {row("Today's brief", briefWords, read ? readState(read) : "off")}
     {row("Now", nowWords, live.state)}
-    {live.row.adds && <Text style={t.meta}>{`Adds: ${live.row.adds}`}</Text>}
+    {live.row.adds && <Text style={t.meta}>{uiText("ui.sourceStrip.adds", { value1: String(live.row.adds) })}</Text>}
     <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8, paddingTop: 2 }}>
-      {bad && onFix && <Button theme={theme} compact={compact} icon={live.state === "sign-in" ? "LogIn" : "RotateCcw"} title={live.state === "sign-in" ? "Sign in with the Assistant" : "Retry"} onPress={onFix} />}
-      {onSettings && <Button theme={theme} compact={compact} kind="ghost" icon="Settings2" title="Sources settings" onPress={onSettings} />}
+      {bad && onFix && <Button theme={theme} compact={compact} icon={live.state === "sign-in" ? "LogIn" : "RotateCcw"} title={live.state === "sign-in" ? uiText("ui.sourceStrip.signInWithTheAssistant") : uiText("ui.sourceStrip.retry")} onPress={onFix} />}
+      {onSettings && <Button theme={theme} compact={compact} kind="ghost" icon="Settings2" title={uiText("ui.sourceStrip.sourcesSettings")} onPress={onSettings} />}
     </View>
   </View>;
 }
 
 /** Today's brief's own line: the marks of what it was built from, each in the state its read ended in. */
 export function BuiltFrom({ theme, compact, reads, onSelect }: { theme: Theme; compact: boolean; reads: BriefRead[]; onSelect: (id: string) => void }) {
+  const uiText = useText();
   const c = theme.colors; const t = text(c, compact);
   const shown = reads.filter(r => r.state !== "skipped");
   return <View style={{ flexDirection: "row", alignItems: "center", gap: compact ? 4 : 2, flexWrap: "wrap" }}>
-    <Text style={t.meta}>from</Text>
+    <Text style={t.meta}>{uiText("ui.sourceStrip.from")}</Text>
     {shown.map(r => {
       const face = sourceFace(r);
       const s = readState(r);
-      return <Pressable key={r.id} accessibilityRole="button" accessibilityLabel={`${face.name}: ${r.state === "read" ? "read" : r.state === "sign-in" ? "needed a sign-in" : "failed"}`} onPress={() => onSelect(r.id)} hitSlop={4}
+      return <Pressable key={r.id} accessibilityRole="button" accessibilityLabel={`${face.name}: ${r.state === "read" ? "read" : r.state === "sign-in" ? uiText("ui.sourceStrip.neededASignIn") : "failed"}`} onPress={() => onSelect(r.id)} hitSlop={4}
         style={(h: Hover) => ({ flexDirection: "row", alignItems: "center", gap: 4, paddingHorizontal: 5, height: compact ? 32 : 22, borderRadius: 6, backgroundColor: h.hovered ? c.surface1 : "transparent" })}>
         <SourceMark theme={theme} face={face} state={s} size={12} color={c.foregroundMuted} />
         <Text style={[t.meta, s !== "ok" ? { color: stateColor(c, s)! } : null]}>{face.name}</Text>

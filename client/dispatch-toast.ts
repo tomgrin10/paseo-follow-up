@@ -1,3 +1,4 @@
+import { textNow } from "./i18n";
 import type { DispatchRecord } from "../shared/dispatch";
 import { dispatchToast, shortTitle, type DispatchToast } from "../shared/new-view";
 import { errorText } from "../shared/errors";
@@ -41,9 +42,9 @@ export const isFollowed = (dispatchId: string) => followed.has(dispatchId);
 function buttons(r: DispatchRecord, v: DispatchToast, deps: FollowDeps): ToastAction[] {
   const name = shortTitle(r);
   return v.actions.flatMap((a): ToastAction[] => {
-    if (a === "open") return r.workspaceId && deps.openWorkspace ? [{ label: "Open workspace", onPress: () => deps.openWorkspace!(r.workspaceId!) }] : [];
-    if (a === "undo") return [{ label: "Undo", onPress: () => { deps.undo(r.id).then(() => pushToast("success", `Undone: ${name}`), e => pushToast("error", errorText(e))); } }];
-    return [{ label: v.retry?.label ?? "Try again", onPress: () => deps.retry(r, v.retry?.field ?? null) }];
+    if (a === "open") return r.workspaceId && deps.openWorkspace ? [{ label: textNow()("ui.dispatchToast.openWorkspace"), onPress: () => deps.openWorkspace!(r.workspaceId!) }] : [];
+    if (a === "undo") return [{ label: textNow()("ui.dispatchToast.undo"), onPress: () => { deps.undo(r.id).then(() => pushToast("success", `Undone: ${name}`), e => pushToast("error", errorText(e))); } }];
+    return [{ label: v.retry?.label ?? textNow()("ui.dispatchToast.tryAgain"), onPress: () => deps.retry(r, v.retry?.field ?? null) }];
   });
 }
 

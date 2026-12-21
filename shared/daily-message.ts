@@ -358,3 +358,20 @@ export function regenerateGate(last: string | null, running: boolean, now: numbe
   if (last && now - Date.parse(last) < REGENERATE_MIN_MS && now >= Date.parse(last)) return { ok: false, reason: "recent", at: last };
   return { ok: true };
 }
+
+/** The system date and empty headline are saved in English. Keep user and agent prose untouched. */
+export function localizedDailyLine(line: string, tr: Tr): string {
+  const empty = english("ui.dailyMessage.noUpdates");
+  const date = /^((?:Mon|Tue|Wed|Thu|Fri|Sat|Sun)), (Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec) (\d{1,2})(?= · |$)/;
+  const match = date.exec(line);
+  const suffix = match ? line.slice(match[0].length) : line;
+  const translated = suffix === empty ? tr("ui.dailyMessage.noUpdates")
+    : suffix === " · " + empty ? " · " + tr("ui.dailyMessage.noUpdates") : suffix;
+  if (!match) return translated;
+  const [, day, month, number] = match;
+  const weekday = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"].indexOf(day);
+  const monthNumber = "Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec".split(" ").indexOf(month) + 1;
+  return (tr("ui.dailyMessage.dateStyle") === "zh-TW"
+    ? String(monthNumber) + "月" + number + "日（週" + "日一二三四五六"[weekday] + "）"
+    : match[0]) + translated;
+}

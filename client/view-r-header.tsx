@@ -1,3 +1,4 @@
+import { useText, textNow } from "./i18n";
 import { useRef, useState, useEffect, type ReactNode } from "react";
 import { Platform, View } from "react-native";
 import { Icon } from "@getpaseo/plugin/client/ui";
@@ -51,6 +52,7 @@ export function ViewRHeader({ workspace: w, theme, compact, now, wide, width, on
   /** Paseo's labels on this workspace (useWorkspaceLabels): the workspace's own, so the header shows them, never an item's line. */
   labels?: readonly string[];
 }) {
+  const uiText = useText();
   const c = theme.colors; const t = text(c, compact);
   // A queued fix and why it waits (invariant 295): Home's Sending words, the governor's hold included, under the status.
   const hold = useAutoSendHold(!!queuedFix(w, now, null));
@@ -63,7 +65,7 @@ export function ViewRHeader({ workspace: w, theme, compact, now, wide, width, on
   const stale = !!checked && w.prs.some(p => p.snapshot?.state === "OPEN") && now - Date.parse(checked) > STALE_MS;
   const checkedText = w.githubOff ? "Not checking GitHub" : checked ? `Checked ${ago(checked, now)}${stale ? " · may be out of date" : ""}` : "Checks GitHub every 15s";
   const jumpOf = (tone?: string) => !onPart ? null : tone === "warning" ? "needs" as const : tone === "danger" ? "fix" as const : null;
-  const press = (tone?: string, text?: string) => { const to = jumpOf(tone); return to ? { onPress: () => onPart!(to), accessibilityRole: "link" as const, accessibilityLabel: `${text}, show in the list` } : {}; };
+  const press = (tone?: string, text?: string) => { const to = jumpOf(tone); return to ? { onPress: () => onPart!(to), accessibilityRole: "link" as const, accessibilityLabel: uiText("ui.viewRHeader.showInTheList", { value1: String(text) }) } : {}; };
   const toneOf = (tone?: string) => tone === "warning" ? c.statusWarning : tone === "danger" ? c.statusDanger : tone === "success" ? c.statusSuccess : undefined;
   const status = (shrink: number, lines = 1) => <Text accessibilityLiveRegion="polite" numberOfLines={lines} style={[t.meta, { flexShrink: shrink, minWidth: 0, color: c.foregroundMuted }]}>
     {parts.map((part, i) => <Text key={part.text} {...press(part.tone, part.text)} style={toneOf(part.tone) ? { color: toneOf(part.tone), fontWeight: "600" } : { color: c.foreground }}>{i ? <Text style={{ color: c.foregroundMuted, fontWeight: "400" }}>{" · "}</Text> : null}{part.text}</Text>)}
@@ -75,14 +77,14 @@ export function ViewRHeader({ workspace: w, theme, compact, now, wide, width, on
     {parts.map((part, i) => <Text key={part.text} numberOfLines={1} {...press(part.tone, part.text)} style={[t.meta, toneOf(part.tone) ? { color: toneOf(part.tone), fontWeight: "600" } : { color: c.foreground }]}>
       {part.text}{i < parts.length - 1 ? <Text style={{ color: c.foregroundMuted, fontWeight: "400" }}>{" ·"}</Text> : null}</Text>)}
   </View>;
-  const home = onHome ? <IconButton icon="House" label="Home" onPress={onHome} theme={theme} compact={compact} /> : null;
+  const home = onHome ? <IconButton icon="House" label={uiText("ui.viewRHeader.home")} onPress={onHome} theme={theme} compact={compact} /> : null;
   // Wide: one line with an ellipsis. Narrow (below 760): up to two lines, since the status has its own row there.
   // Important (invariant 319): the same quiet star Home's row wears, and "Important" in the header's label.
   const star = w.important ? <Text testID="follow-up-important" style={[t.meta, { color: c.foregroundMuted, fontWeight: "400" }]}>{IMPORTANT_STAR}</Text> : null;
-  const titleText = (lines: number) => <Text accessibilityRole="header" {...(w.important ? { accessibilityLabel: `${w.title}, Important` } : {})} numberOfLines={lines} style={[t.title, { flexShrink: 1, minWidth: 0 }]}>{w.title}{star}{titleTail}</Text>;
+  const titleText = (lines: number) => <Text accessibilityRole="header" {...(w.important ? { accessibilityLabel: uiText("ui.viewRHeader.important", { value1: String(w.title) }) } : {})} numberOfLines={lines} style={[t.title, { flexShrink: 1, minWidth: 0 }]}>{w.title}{star}{titleTail}</Text>;
   const title = titleText(1);
-  const refresh = <IconButton icon="RefreshCw" label={`${checkedText}. ${w.githubOff ? "Check GitHub again" : "Refresh PR status"}`} onPress={onRefresh} theme={theme} compact={compact} disabled={refreshing} spinning={refreshing} />;
-  const auto = <Switch theme={theme} compact={compact} label="Auto-send" accessibilityLabel="Auto-send repairs" hint="Send repairs to the main agent on its own when the agent is idle. Off means each message waits for your click."
+  const refresh = <IconButton icon="RefreshCw" label={`${checkedText}. ${w.githubOff ? uiText("ui.viewRHeader.checkGitHubAgain") : uiText("ui.viewRHeader.refreshPRStatus")}`} onPress={onRefresh} theme={theme} compact={compact} disabled={refreshing} spinning={refreshing} />;
+  const auto = <Switch theme={theme} compact={compact} label={uiText("ui.viewRHeader.autoSend")} accessibilityLabel={uiText("ui.viewRHeader.autoSendRepairs")} hint={uiText("ui.viewRHeader.sendRepairsToTheMainAgentOn")}
     value={w.enable_auto_sends} disabled={autoPending} onChange={onAuto} />;
   const tools = <>
     {actions}
@@ -139,7 +141,7 @@ export function ViewRHeader({ workspace: w, theme, compact, now, wide, width, on
       <Text accessibilityLiveRegion="polite" style={[t.meta, { flexShrink: 0, maxWidth: "100%", color: c.foregroundMuted }]}>
         {urgent.map((part, i) => <Text key={part.text} {...press(part.tone, part.text)} style={toneOf(part.tone) ? { color: toneOf(part.tone), fontWeight: "600" } : { color: c.foreground }}>{i ? <Text style={{ color: c.foregroundMuted, fontWeight: "400" }}>{" · "}</Text> : null}{part.text}</Text>)}
       </Text>
-      <View style={{ flexDirection: "row", alignItems: "center", gap: 2, marginLeft: "auto" }}>{refresh}{compact ? auto : <Switch theme={theme} compact={compact} label="Auto" accessibilityLabel="Auto-send repairs" hint="Send repairs to the main agent on its own when the agent is idle. Off means each message waits for your click."
+      <View style={{ flexDirection: "row", alignItems: "center", gap: 2, marginLeft: "auto" }}>{refresh}{compact ? auto : <Switch theme={theme} compact={compact} label={uiText("ui.viewRHeader.auto")} accessibilityLabel={uiText("ui.viewRHeader.autoSendRepairs")} hint={uiText("ui.viewRHeader.sendRepairsToTheMainAgentOn")}
         value={w.enable_auto_sends} disabled={autoPending} onChange={onAuto} />}</View>
     </View>
     {after}
@@ -160,7 +162,7 @@ function UpdatePill({ theme, compact }: { theme: Theme; compact: boolean }) {
 export function useVersionItem(): { key: string; action: "settings"; label: string; icon: string } | null {
   const q = useUpdates();
   if (!q.data) return null;
-  return { key: "version", action: "settings", label: `Follow-up ${versionMark(q.data).version}`, icon: "Info" };
+  return { key: "version", action: "settings", label: textNow()("ui.viewRHeader.followUp", { value1: String(versionMark(q.data).version) }), icon: "Info" };
 }
 
 /**
@@ -168,6 +170,7 @@ export function useVersionItem(): { key: string; action: "settings"; label: stri
  * under the button on desktop, the sheet on phones.
  */
 export function HeadMore({ theme, compact, openSettings, showMenu }: { theme: Theme; compact: boolean; openSettings: (category?: SettingsCategory) => void; showMenu: (menu: ReactNode) => void }) {
+  const uiText = useText();
   const [open, setOpen] = useState<RowMenuOpen | null>(null);
   const anchor = useRef<View>(null);
   const version = useVersionItem();
@@ -176,10 +179,10 @@ export function HeadMore({ theme, compact, openSettings, showMenu }: { theme: Th
     const r = !compact && Platform.OS === "web" ? node?.getBoundingClientRect?.() as { right?: number; left: number; bottom: number } | undefined : null;
     const s = { key: "head" } as unknown as Workstream;
     setOpen({ s, anchor: r ? { x: r.right ?? r.left, y: r.bottom + 4 } : null, returnTo: node,
-      sections: [{ key: "settings", items: [{ key: "settings", action: "settings", label: "Settings", icon: "Settings" }] }, ...(version ? [{ key: "version", items: [version] }] : [])] });
+      sections: [{ key: "settings", items: [{ key: "settings", action: "settings", label: uiText("ui.viewRHeader.settings"), icon: "Settings" }] }, ...(version ? [{ key: "version", items: [version] }] : [])] });
   };
   useEffect(() => { showMenu(open ? <RowMenu menu={open} theme={theme} onClose={() => setOpen(null)} onPick={item => openSettings(item.key === "version" ? "general" : undefined)} /> : null); }, [open, theme]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => () => showMenu(null), []); // eslint-disable-line react-hooks/exhaustive-deps
-  return <View ref={anchor} collapsable={false}><IconButton icon="Ellipsis" label="More: settings and version" onPress={show} theme={theme} compact={compact} /></View>;
+  return <View ref={anchor} collapsable={false}><IconButton icon="Ellipsis" label={uiText("ui.viewRHeader.moreSettingsAndVersion")} onPress={show} theme={theme} compact={compact} /></View>;
 }
 

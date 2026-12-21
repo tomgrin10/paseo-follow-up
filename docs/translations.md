@@ -2,7 +2,7 @@
 
 Follow-up's UI text goes through one layer, `shared/i18n.ts`, in the language of its own Language setting
 (invariant 199). Phase 1 converted the moves (Sign off, Sign off & next, Later and its times) and the setting itself;
-step 3 (issue #461) moves the rest of the UI to keys, one area at a time. Only English ships today.
+step 3 (issue #461) moves the rest of the UI to keys, one area at a time. English and Traditional Chinese (Taiwan) ship today.
 
 ## Why Follow-up has its own setting
 
@@ -15,10 +15,9 @@ app's language, so a language Paseo doesn't offer would never show. Follow-up's 
 that hook used to be called inside try/catch, and a throw from it shifted every later hook's slot (invariant 303).
 Paseo 0.15 has no `i18n`, and a read that throws reads as no language, so Same as Paseo reads English there.
 
-Settings → General shows the Language row only once a second language ships (`languageRowShown`): with English alone
-it would be a picker with one real choice. The setting, `display_settings`/`set_display` and the lookup exist either
-way. `scripts/screenshots.mjs --only i18n` renders the row by handing the page a bracketed pseudo-locale
-(`__FOLLOW_UP_RENDER_LOCALES__`, read by `localesNow`); nothing in the product sets it.
+Settings → General → Language offers Same as Paseo, English and 繁體中文（台灣）. Traditional script tags
+and TW, HK or MO without a script use zh-TW. Hans, CN, SG and bare zh do not select Traditional Chinese.
+A manual choice wins over the host's language. The picker hides when only one language ships.
 
 ## The layer
 
@@ -43,9 +42,8 @@ way. `scripts/screenshots.mjs --only i18n` renders the row by handing the page a
   a lookup over the keys it can spell; a key built with `+`, or a template that starts with an area's name and spells
   no key, fails the build. So in client code: write each key as one literal or one template, and read text through
   `t()` by key, never through `englishText()`'s nesting (`englishText().settings.x`), which the packed client
-  flattens. Source, the worker and `npm run i18n:export` keep full keys. A shipped translation (`LOCALES`) must go
-  through the same rewrite when one is added; today only English ships, and a render run's extra locale
-  (`__FOLLOW_UP_RENDER_LOCALES__`) works only in a directory install, where nothing is shortened.
+  flattens. Source, the worker and `npm run i18n:export` keep full keys. The packed client flattens each imported locale JSON file with the same ids as English
+  (packLocales in scripts/build-client.mjs). The worker reads the original file, so keep it under shared/locales/ alongside the shared code.
 - `LOCALES` holds every shipped language in the SDK's `defineTranslations` resource shape (nested strings, `{{name}}`
   placeholders, `_one`/`_other` plurals); `tests/i18n.test.ts` loads them through the SDK to keep them compatible.
 - `translator(locale)` looks a key up in `pt-BR`, then `pt`, then English, key by key, and never shows a raw key.
@@ -92,10 +90,12 @@ Home’s chrome, workspace list, brief cards, Linear queue, daily message, Catch
 agent-facing card references and persisted outcome markers keep their English meaning. Count-sensitive summaries
 use plural keys, and keyboard controls that locate Home’s translated labels read the same keys as their buttons.
 
+The remaining client panels use shared/text/ui.ts, grouped by component file. Keep translations limited to UI labels. Workspace titles, conversations, commands and agent output stay as supplied.
+
 ## For translators
 
 `npm run i18n:export` (`scripts/i18n-export.ts`) writes `locales/en.json` (English in the resource shape a translation
-copies) and `locales/en.context.json` (every string with its note), then checks every `locales/<code>.json` has only
+copies) and `locales/en.context.json` (every string with its note), then checks every `shared/locales/<code>.json` has only
 keys English has, with the same placeholders. Both English files are generated and gitignored: run the export to get
 them; `shared/text/` is the only committed English (two PRs adding strings used to conflict in both files). A missing key is fine: it shows in English. Shipping a language means
 adding its file to `LOCALES` and its own name to `LANGUAGE_NAMES`.

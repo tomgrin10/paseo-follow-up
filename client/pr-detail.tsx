@@ -87,15 +87,15 @@ export function PrDetailBody({ ctx, s, description, facts, rail, anchors, edit, 
   // clicks over the sections after it.
   const reading = description.enabled ? <PrImagesContext.Provider value={description.shown ?? {}}><Raisable style={{ flex: 1, minWidth: 0, gap: 18 }}>
     {description.detail?.limitedUntil && description.detail.limitedUntil > ctx.now ? <Text testID="follow-up-pr-limit" style={[t.body, { color: c.foregroundMuted, maxWidth: READING_MAX }]}>{limitLine(description.detail.limitedUntil)}</Text> : null}
-    <Raisable viewRef={anchors?.description} style={{ maxWidth: READING_MAX }}><Block theme={theme} label="Description" action={edit ? <IconButton theme={theme} compact={compact} icon="Pencil" label={edit.label} onPress={() => ctx.openLink(edit.url)} /> : undefined}>
+    <Raisable viewRef={anchors?.description} style={{ maxWidth: READING_MAX }}><Block theme={theme} label={tr("ui.prDetail.description")} action={edit ? <IconButton theme={theme} compact={compact} icon="Pencil" label={edit.label} onPress={() => ctx.openLink(edit.url)} /> : undefined}>
       {description.body ? reviewable && description.detail ? <ReviewDescription ctx={ctx} s={s} body={description.body} raw={description.detail.body} shown={description.shown ?? {}} style={t.reading}
         threads={description.detail.threads} files={github ? description.detail.filesTotal || description.detail.files.length : undefined} thread={(th, o) => <ThreadCard ctx={ctx} s={s} thread={th} onAct={threadAct} about={o} />} /> : <RichText markdown={c} style={t.reading}>{bodyMarkdown(description.body)}</RichText>
-        : description.loading ? <AfterDelay><SkeletonText lines={4} lineHeight={readingLine} color={skeletonColor(c)} widths={["94%", "86%", "90%", "58%"]} label="Reading the description" /></AfterDelay>
+        : description.loading ? <AfterDelay><SkeletonText lines={4} lineHeight={readingLine} color={skeletonColor(c)} widths={["94%", "86%", "90%", "58%"]} label={tr("ui.prDetail.readingTheDescription")} /></AfterDelay>
         : description.error ? <View style={{ gap: 8, alignItems: "flex-start" }}>
-          <Text style={[t.body, { color: c.statusDanger }]}>{`Couldn't read the description: ${errorText(description.error)}`}</Text>
+          <Text style={[t.body, { color: c.statusDanger }]}>{tr("ui.prDetail.couldnTReadTheDescription", { value1: String(errorText(description.error)) })}</Text>
           {description.retry && <SmallButton theme={theme} compact={compact} icon="RotateCw" title={tr("common.retry")} onPress={description.retry} />}
         </View>
-        : <Text style={[t.body, { color: c.foregroundMuted }]}>No description.</Text>}
+        : <Text style={[t.body, { color: c.foregroundMuted }]}>{tr("ui.prDetail.noDescription")}</Text>}
     </Block></Raisable>
     {/* Threads and files are GitHub's only for now: a merge request's detail has its description (absent, not empty). */}
     {description.detail && github && <Raisable viewRef={anchors?.conversation} style={{ maxWidth: READING_MAX }}><Conversation ctx={ctx} s={s} detail={description.detail} queryKey={description.queryKey} shown={description.shown} /></Raisable>}
@@ -209,6 +209,7 @@ function useThreadAct(s: PrSubject, queryKey: readonly unknown[]) {
 }
 
 export function Conversation({ ctx, s, detail, queryKey, shown = {} }: { ctx: DetailCtx; s: PrSubject; detail: PrDetail; queryKey: readonly unknown[]; shown?: Record<string, string> }) {
+  const uiText = useText();
   const { theme, compact } = ctx; const c = theme.colors;
   const queryClient = useQueryClient(); const toast = useToast();
   const read = usePrRpc(prDetailRpc); const act = useThreadAct(s, queryKey);
@@ -227,9 +228,9 @@ export function Conversation({ ctx, s, detail, queryKey, shown = {} }: { ctx: De
   };
   const reviews = detail.reviews ?? [];
   if (!threads.length && !reviews.length) return null;
-  return <View accessibilityLabel="Conversation" testID="follow-up-pr-conversation" style={{ gap: 8 }}>
+  return <View accessibilityLabel={uiText("ui.prDetail.conversation")} testID="follow-up-pr-conversation" style={{ gap: 8 }}>
     <View style={{ flexDirection: "row", alignItems: "baseline", gap: 8 }}>
-      <Text accessibilityRole="header" style={{ color: c.foregroundMuted, fontSize: 11, lineHeight: 15, fontWeight: "600", letterSpacing: 0.5, textTransform: "uppercase" }}>Conversation</Text>
+      <Text accessibilityRole="header" style={{ color: c.foregroundMuted, fontSize: 11, lineHeight: 15, fontWeight: "600", letterSpacing: 0.5, textTransform: "uppercase" }}>{uiText("ui.prDetail.conversation")}</Text>
       <Text style={{ color: c.foregroundMuted, fontSize: 12 }}>{conversationCount(threads, detail.threadsTotal - (detail.threads.length - threads.length), reviews.length)}</Text>
     </View>
     {reviews.map(r => <SentReviewCard key={r.id} ctx={ctx} s={s} review={r} description={detail.body} shown={shown} />)}
@@ -238,11 +239,11 @@ export function Conversation({ ctx, s, detail, queryKey, shown = {} }: { ctx: De
       style={state => ({ ...focusRing(focused(state), c, true), flexDirection: "row", alignItems: "center", gap: 6, alignSelf: "flex-start", minHeight: compact ? 44 : 28, paddingHorizontal: 4, borderRadius: 6, backgroundColor: hovered(state) ? c.surface1 : "transparent" })}>
       <Icon name={showResolved ? "ChevronDown" : "ChevronRight"} size={13} color={c.foregroundMuted} />
       <Icon name="CircleCheck" size={13} color={c.foregroundMuted} />
-      <Text style={{ color: c.foregroundMuted, fontSize: 13 }}>{`${resolved.length} resolved`}</Text>
+      <Text style={{ color: c.foregroundMuted, fontSize: 13 }}>{uiText("ui.prDetail.resolved", { value1: String(resolved.length) })}</Text>
     </Pressable>}
     {showResolved && resolved.map(t => <ThreadCard key={t.id} ctx={ctx} s={s} thread={t} onAct={act} />)}
     {detail.threadsCursor && <View style={{ alignSelf: "flex-start" }}>
-      <Button theme={theme} compact={compact} kind="ghost" icon="ChevronsDown" title={`Show more · ${detail.threadsTotal - detail.threads.length}`} loading={paging} onPress={() => void more()} />
+      <Button theme={theme} compact={compact} kind="ghost" icon="ChevronsDown" title={uiText("ui.prDetail.showMore", { value1: String(detail.threadsTotal - detail.threads.length) })} loading={paging} onPress={() => void more()} />
     </View>}
   </View>;
 }
@@ -264,6 +265,7 @@ export const scrollToView = (root: Measured & { scrollTo(o: { y: number; animate
  * its section. 2026-12-14, Tom: "They just don't look like buttons / tabs" (plain dim words between dots).
  */
 export function AnchorLine({ ctx, detail, active = "description", onJump, onHeight }: { ctx: DetailCtx; detail: PrDetail; active?: Anchor; onJump: (to: Anchor) => void; onHeight?: (h: number) => void }) {
+  const uiText = useText();
   const { theme, compact } = ctx; const c = theme.colors;
   // Each count is what its section holds (invariant 444): Conversation's reviews and every thread, open or resolved,
   // with the ones not loaded yet, as its heading counts them; never "Conversation 0" over a section that lists a review.
@@ -271,12 +273,12 @@ export function AnchorLine({ ctx, detail, active = "description", onJump, onHeig
   const mine = detail.threads.filter(aboutDescription).length;
   const talk = (detail.reviews?.length ?? 0) + Math.max(detail.threadsTotal, detail.threads.length) - mine;
   const items: Segment<Anchor>[] = [
-    { value: "description", label: "Description" },
-    ...(talk > 0 ? [{ value: "conversation" as const, label: "Conversation", count: talk }] : []),
-    ...(detail.files.length ? [{ value: "files" as const, label: "Files", count: detail.filesTotal || detail.files.length }] : []),
+    { value: "description", label: uiText("ui.prDetail.description") },
+    ...(talk > 0 ? [{ value: "conversation" as const, label: uiText("ui.prDetail.conversation"), count: talk }] : []),
+    ...(detail.files.length ? [{ value: "files" as const, label: uiText("ui.prDetail.files"), count: detail.filesTotal || detail.files.length }] : []),
   ];
   return <View onLayout={e => onHeight?.(e.nativeEvent.layout.height)} style={{ minHeight: ANCHOR_H, justifyContent: "center", paddingHorizontal: compact ? 12 : 16, paddingVertical: 8, backgroundColor: c.surface0, borderBottomWidth: 1, borderBottomColor: c.border }}>
-    <Segmented theme={theme} compact={compact} value={items.some(i => i.value === active) ? active : "description"} options={items} onChange={onJump} label="Sections" fill={compact} testID="follow-up-pr-sections" />
+    <Segmented theme={theme} compact={compact} value={items.some(i => i.value === active) ? active : "description"} options={items} onChange={onJump} label={uiText("ui.prDetail.sections")} fill={compact} testID="follow-up-pr-sections" />
   </View>;
 }
 
@@ -309,6 +311,7 @@ function useFilesView(): [FilesView, (v: FilesView) => void] {
  * next 99 files). Past the first 100, Show more reads the next page on ask. No line comments yet.
  */
 export function Files({ ctx, s, detail, queryKey }: { ctx: DetailCtx; s: PrSubject; detail: PrDetail; queryKey: readonly unknown[] }) {
+  const uiText = useText();
   const { theme, compact } = ctx; const c = theme.colors;
   const queryClient = useQueryClient(); const toast = useToast();
   const read = usePrRpc(prDetailRpc);
@@ -334,36 +337,37 @@ export function Files({ ctx, s, detail, queryKey }: { ctx: DetailCtx; s: PrSubje
   const total = totals.files;
   const toggleFolder = (path: string) => setClosed(was => was.includes(path) ? was.filter(p => p !== path) : [...was, path]);
   const typed = !!query.trim();
-  return <View accessibilityLabel="Files" testID="follow-up-pr-files" style={{ gap: 8 }}>
+  return <View accessibilityLabel={uiText("ui.prDetail.files")} testID="follow-up-pr-files" style={{ gap: 8 }}>
     <View style={{ flexDirection: "row", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
       <View style={{ flex: 1, minWidth: 120, flexDirection: "row", alignItems: "baseline", gap: 8 }}>
-        <Text accessibilityRole="header" style={{ color: c.foregroundMuted, fontSize: 11, lineHeight: 15, fontWeight: "600", letterSpacing: 0.5, textTransform: "uppercase" }}>Files</Text>
+        <Text accessibilityRole="header" style={{ color: c.foregroundMuted, fontSize: 11, lineHeight: 15, fontWeight: "600", letterSpacing: 0.5, textTransform: "uppercase" }}>{uiText("ui.prDetail.files")}</Text>
         <Text style={{ color: c.foregroundMuted, fontSize: 12 }}>{`${total}`}{totals.additions !== undefined && <>{" · "}<Text style={{ color: c.statusSuccess }}>{`+${totals.additions}`}</Text>{" "}<Text style={{ color: c.statusDanger }}>{`−${totals.deletions}`}</Text></>}</Text>
       </View>
       <ViewSwitch theme={theme} compact={compact} value={view} onChange={setView} />
     </View>
     {detail.files.length >= FILTER_FROM && <View style={{ flexDirection: "row" }}>
       <QueryField theme={theme} inputRef={inputRef} slashHint={false} value={query} onChange={setQuery} icon="Search" dense={compact}
-        placeholder={["Filter files", "Filter"]} count={typed ? `${shown.length} of ${detail.files.length}` : undefined} onEscape={() => setQuery("")} />
+        placeholder={[uiText("ui.prDetail.filterFiles"), uiText("ui.prDetail.filter")]} count={typed ? uiText("ui.prDetail.of", { value1: String(shown.length), value2: String(detail.files.length) }) : undefined} onEscape={() => setQuery("")} />
     </View>}
     <View testID={view === "tree" ? "follow-up-pr-files-tree" : "follow-up-pr-files-list"} style={{ borderWidth: 1, borderColor: c.border, borderRadius: 8, overflow: "hidden" }}>
       {rows ? rows.map((r, i) => r.kind === "folder"
         ? <FolderRow key={`d:${r.path}`} ctx={ctx} row={r} open={typed || !closedSet.has(r.path)} first={i === 0} onToggle={() => toggleFolder(r.path)} />
         : <FileRow key={r.path} ctx={ctx} s={s} file={r.file} first={i === 0} depth={r.depth} label={r.label} />)
         : shown.map((f, i) => <FileRow key={f.path} ctx={ctx} s={s} file={f} first={i === 0} />)}
-      {typed && !shown.length && <Text style={{ paddingHorizontal: 10, paddingVertical: 10, color: c.foregroundMuted, fontSize: 12.5 }}>{`No file matches “${query.trim()}”${detail.filesCursor ? " in the files read so far" : ""}.`}</Text>}
+      {typed && !shown.length && <Text style={{ paddingHorizontal: 10, paddingVertical: 10, color: c.foregroundMuted, fontSize: 12.5 }}>{`No file matches “${query.trim()}”${detail.filesCursor ? uiText("ui.prDetail.inTheFilesReadSoFar") : ""}.`}</Text>}
     </View>
     {detail.filesCursor && <View style={{ alignSelf: "flex-start" }}>
-      <Button theme={theme} compact={compact} kind="ghost" icon="ChevronsDown" title={`Show more files · ${total - detail.files.length}`} loading={paging} onPress={() => void more()} />
+      <Button theme={theme} compact={compact} kind="ghost" icon="ChevronsDown" title={uiText("ui.prDetail.showMoreFiles", { value1: String(total - detail.files.length) })} loading={paging} onPress={() => void more()} />
     </View>}
-    {!compact && <Text style={{ color: c.foregroundMuted, fontSize: 12 }}>{`Line comments are on ${changeNoun([s.repo]).site} for now.`}</Text>}
+    {!compact && <Text style={{ color: c.foregroundMuted, fontSize: 12 }}>{uiText("ui.prDetail.lineCommentsAreOnForNow", { value1: String(changeNoun([s.repo]).site) })}</Text>}
   </View>;
 }
 
 /** List | Tree: two choices, one picked (radio semantics); icons and words on desktop, icons on a phone. */
 function ViewSwitch({ theme, compact, value, onChange }: { theme: Theme; compact: boolean; value: FilesView; onChange: (v: FilesView) => void }) {
-  return <Segmented theme={theme} compact={compact} value={value} onChange={onChange} role="radiogroup" label="Show files as" testID="follow-up-pr-files-view"
-    options={[{ value: "list", label: "List", icon: "List", iconOnlyCompact: true }, { value: "tree", label: "Tree", icon: "ListTree", iconOnlyCompact: true }]} />;
+  const uiText = useText();
+  return <Segmented theme={theme} compact={compact} value={value} onChange={onChange} role="radiogroup" label={uiText("ui.prDetail.showFilesAs")} testID="follow-up-pr-files-view"
+    options={[{ value: "list", label: uiText("ui.prDetail.list"), icon: "List", iconOnlyCompact: true }, { value: "tree", label: uiText("ui.prDetail.tree"), icon: "ListTree", iconOnlyCompact: true }]} />;
 }
 
 /** Each depth's indent in the tree; a phone indents less, so deep paths keep room for their names. */
@@ -399,13 +403,14 @@ export function FolderRow({ ctx, row, open, first, onToggle }: { ctx: DetailCtx;
 
 /** A file row: in the list its folder muted before its name, in the tree its name at its depth; +N −N; opens its patch. */
 export function FileRow({ ctx, s, file: f, first, depth, label }: { ctx: DetailCtx; s: PrSubject; file: PrFile; first: boolean; depth?: number; label?: string }) {
+  const uiText = useText();
   const { theme, compact } = ctx; const c = theme.colors;
   const [open, setOpen] = useKept(`prs:${s.key}:file:${f.path}`, false);
   const { dir, name } = fileName(f.path);
   const words = f.additions === 0 && f.deletions === 0 ? `${f.change}, no line changes` : `${f.change}, ${f.additions} added, ${f.deletions} removed`;
   const inTree = depth !== undefined;
   return <View style={first ? undefined : { borderTopWidth: 1, borderTopColor: c.border }}>
-    <Pressable accessibilityRole="button" aria-expanded={open} accessibilityLabel={`${f.path}, ${words}, ${open ? "patch shown" : "open the patch"}`} onPress={() => setOpen(v => !v)}
+    <Pressable accessibilityRole="button" aria-expanded={open} accessibilityLabel={`${f.path}, ${words}, ${open ? uiText("ui.prDetail.patchShown") : uiText("ui.prDetail.openThePatch")}`} onPress={() => setOpen(v => !v)}
       style={state => ({ ...focusRing(focused(state), c, true), flexDirection: "row", alignItems: "center", gap: 7, minHeight: compact ? 44 : inTree ? ROW_TREE : ROW_LIST, paddingLeft: inTree ? indentOf(depth, compact) : 10, paddingRight: 10, paddingVertical: compact ? 4 : 2,
         backgroundColor: open ? withAlpha(c.accent, 0.1) : hovered(state) ? c.surface1 : "transparent" })}>
       {open && <View style={{ position: "absolute", left: 0, top: 0, bottom: 0, width: 2, backgroundColor: c.accent }} />}
@@ -470,6 +475,7 @@ export function linePainter(text: string, marks: string | undefined, changed: st
  * nothing scrolls sideways (invariant 155).
  */
 function Patch({ ctx, s, file: f }: { ctx: DetailCtx; s: PrSubject; file: PrFile }) {
+  const uiText = useText();
   const { theme, compact } = ctx; const c = theme.colors;
   const read = usePrRpc(prPatchRpc);
   const q = useQuery({ queryKey: ["follow-up", "pr-patch", s.key, s.headSha, f.path], queryFn: () => read({ key: s.key, path: f.path }), staleTime: 30 * 60_000 });
@@ -479,9 +485,9 @@ function Patch({ ctx, s, file: f }: { ctx: DetailCtx; s: PrSubject; file: PrFile
   const palette = light ? SYNTAX.light : SYNTAX.dark;
   const pad = { paddingHorizontal: 10, paddingVertical: 8 };
   // Invariant 819: the patch's lines in skeleton at its line height, never a static line.
-  if (q.isPending) return <View style={pad}><AfterDelay><SkeletonText lines={6} lineHeight={18} color={skeletonColor(c)} widths={["72%", "58%", "84%", "40%", "66%", "52%"]} label="Reading the patch" /></AfterDelay></View>;
-  if (q.error) return <Text style={[pad, { color: c.statusDanger, fontSize: 12.5 }]}>{`Couldn't read the patch: ${errorText(q.error)}`}</Text>;
-  if (!q.data?.patch) return <Text style={[pad, { color: c.foregroundMuted, fontSize: 12.5 }]}>{q.data?.why ?? "No patch."}</Text>;
+  if (q.isPending) return <View style={pad}><AfterDelay><SkeletonText lines={6} lineHeight={18} color={skeletonColor(c)} widths={["72%", "58%", "84%", "40%", "66%", "52%"]} label={uiText("ui.prDetail.readingThePatch")} /></AfterDelay></View>;
+  if (q.error) return <Text style={[pad, { color: c.statusDanger, fontSize: 12.5 }]}>{uiText("ui.prDetail.couldnTReadThePatch", { value1: String(errorText(q.error)) })}</Text>;
+  if (!q.data?.patch) return <Text style={[pad, { color: c.foregroundMuted, fontSize: 12.5 }]}>{q.data?.why ?? uiText("ui.prDetail.noPatch")}</Text>;
   // Desktop: old | new, as a unified diff reads. A phone: one column of new numbers, a removed line's old one dimmed.
   const layout = compact ? "one" as const : "two" as const;
   const colPx = (digits: number) => digits * 7 + 12;
@@ -501,7 +507,7 @@ function Patch({ ctx, s, file: f }: { ctx: DetailCtx; s: PrSubject; file: PrFile
       </View>;
     })}
     {all > PATCH_LINES && <Pressable accessibilityRole="link" onPress={() => ctx.openLink(`${s.url}/files`)} style={state => ({ ...focusRing(focused(state), c, true), ...pad, minHeight: compact ? 44 : undefined })}>
-      <Text style={{ color: c.foregroundMuted, fontSize: 12.5 }}>{`${all - PATCH_LINES} more lines · `}<Text style={{ color: c.accent }}>{`Open on ${changeNoun([s.repo]).site}`}</Text></Text>
+      <Text style={{ color: c.foregroundMuted, fontSize: 12.5 }}>{uiText("ui.prDetail.moreLines", { value1: String(all - PATCH_LINES) })}<Text style={{ color: c.accent }}>{uiText("ui.prDetail.openOn", { value1: String(changeNoun([s.repo]).site) })}</Text></Text>
     </Pressable>}
   </View>;
 }
@@ -533,17 +539,18 @@ export function CodeText({ text, code, cap, color, paint }: { text: string; code
  * sections drawn back (ReviewBodyView). Open on GitHub for the rest (replies to a review live there).
  */
 function SentReviewCard({ ctx, s, review: r, description, shown }: { ctx: DetailCtx; s: PrSubject; review: SubmittedReview; description: string; shown: Record<string, string> }) {
+  const uiText = useText();
   const { theme, compact, now } = ctx; const c = theme.colors; const tx = text(c, compact);
   const who = reviewerName({ login: r.author, name: r.name }, s.me ?? []);
   const tone = r.state === "approved" ? c.statusSuccess : r.state === "changes_requested" ? c.statusDanger : c.foregroundMuted;
   const glyph = r.state === "approved" ? "CircleCheck" : r.state === "changes_requested" ? "FileDiff" : "MessageSquare";
-  return <View accessibilityLabel={`Review by ${who}, ${REVIEW_STATE_WORDS[r.state]}`} style={{ borderWidth: 1, borderColor: c.border, borderRadius: 8, overflow: "hidden" }}>
+  return <View accessibilityLabel={uiText("ui.prDetail.reviewBy", { value1: String(who), value2: String(REVIEW_STATE_WORDS[r.state]) })} style={{ borderWidth: 1, borderColor: c.border, borderRadius: 8, overflow: "hidden" }}>
     <View style={{ flexDirection: "row", alignItems: "center", gap: 8, paddingHorizontal: 12, paddingVertical: 6, backgroundColor: c.surface1, borderBottomWidth: 1, borderBottomColor: c.border }}>
       <Disc theme={theme} name={r.name ?? r.author} login={r.author} repo={s.repo} size={20} />
       <Text numberOfLines={1} style={{ flex: 1, minWidth: 0, color: c.foreground, fontSize: 13, fontWeight: "600" }}>{who}<Text style={{ color: c.foregroundMuted, fontWeight: "400" }}>{` · ${ago(now - r.at)}`}</Text></Text>
       <Icon name={glyph} size={13} color={tone} />
       <Text style={{ color: tone, fontSize: 12, fontWeight: "600" }}>{REVIEW_STATE_WORDS[r.state].replace(/^./, m => m.toUpperCase())}</Text>
-      {r.url ? <IconButton theme={theme} compact={compact} icon="ExternalLink" label={`Open on ${changeNoun([s.repo]).site}`} onPress={() => ctx.openLink(r.url)} /> : null}
+      {r.url ? <IconButton theme={theme} compact={compact} icon="ExternalLink" label={uiText("ui.prDetail.openOn", { value1: String(changeNoun([s.repo]).site) })} onPress={() => ctx.openLink(r.url)} /> : null}
     </View>
     <View style={{ paddingHorizontal: 12, paddingVertical: 10 }}>
       <ReviewBodyView c={c} style={tx.reading} body={r.body} description={description} shown={shown} k={s.key} />
@@ -572,11 +579,11 @@ function ThreadCard({ ctx, s, thread: t, onAct, about }: { ctx: DetailCtx; s: Pr
   const flipWhy = threadRefusal(t, flip);
   const first = t.comments[0];
   const where = d ? tr("prs.review.onDescription") : threadWhere(t);
-  return <View nativeID={`follow-up-review-${t.id}`} accessibilityLabel={`Thread on ${where}${t.resolved ? ", resolved" : ""}`} style={{ borderWidth: 1, borderColor: about?.on ? c.accent : c.border, borderRadius: 8, overflow: "hidden", opacity: t.resolved ? 0.85 : 1 }}>
+  return <View nativeID={`follow-up-review-${t.id}`} accessibilityLabel={`Thread on ${where}${t.resolved ? tr("ui.prDetail.resolved2") : ""}`} style={{ borderWidth: 1, borderColor: about?.on ? c.accent : c.border, borderRadius: 8, overflow: "hidden", opacity: t.resolved ? 0.85 : 1 }}>
     <View style={{ flexDirection: "row", alignItems: "center", gap: 6, paddingHorizontal: 12, paddingVertical: 6, backgroundColor: c.surface1, borderBottomWidth: 1, borderBottomColor: c.border }}>
       <Icon name={d ? "FileText" : "FileCode"} size={13} color={c.foregroundMuted} />
       <Text numberOfLines={1} style={{ flex: 1, minWidth: 0, color: c.foregroundMuted, fontSize: 12, fontFamily: d ? undefined : MONO }}>{where}</Text>
-      {t.resolved && <Text style={{ color: c.statusSuccess, fontSize: 12, fontWeight: "600" }}>Resolved</Text>}
+      {t.resolved && <Text style={{ color: c.statusSuccess, fontSize: 12, fontWeight: "600" }}>{tr("ui.prDetail.resolved3")}</Text>}
     </View>
     <View style={{ paddingHorizontal: 12, paddingVertical: 10, gap: 12 }}>
       {d && (d.quote || d.image) && <QuoteLink c={c} k={s.key} id={t.id} quote={d.quote} image={d.image} muted={about?.gone} />}
@@ -587,22 +594,22 @@ function ThreadCard({ ctx, s, thread: t, onAct, about }: { ctx: DetailCtx; s: Pr
           <Text numberOfLines={1} style={{ color: c.foreground, fontSize: 13, fontWeight: "600" }}>{reviewerName({ login: m.author, name: m.name }, s.me ?? [])}<Text style={{ color: c.foregroundMuted, fontWeight: "400" }}>{` · ${ago(now - m.at)}`}</Text></Text>
           <RichText markdown={c} style={tx.reading}>{i === 0 && d ? d.words : bodyMarkdown(m.body)}</RichText>
           {i === 0 && t.more > 0 && <Pressable accessibilityRole="link" onPress={() => ctx.openLink(first!.url || s.url)} style={{ alignSelf: "flex-start", minHeight: compact ? 44 : 24, justifyContent: "center" }}>
-            <Text style={{ color: c.foregroundMuted, fontSize: 12, textDecorationLine: "underline" }}>{`${t.more} more on ${site}`}</Text>
+            <Text style={{ color: c.foregroundMuted, fontSize: 12, textDecorationLine: "underline" }}>{tr("ui.prDetail.moreOn", { value1: String(t.more), value2: String(site) })}</Text>
           </Pressable>}
         </View>
       </View>)}
       {replying && <SubmitScope enabled={!!words.trim() && !sending} onSubmit={() => void send()} compact={compact} style={{ gap: 8 }}>
-        <DictatedField theme={theme} compact={compact} multiline autoFocus value={words} onChangeText={setWords} placeholder={["Reply…"]} accessibilityLabel={`Reply on ${threadWhere(t)}`} editable={!sending}
+        <DictatedField theme={theme} compact={compact} multiline autoFocus value={words} onChangeText={setWords} placeholder={[tr("ui.prDetail.reply")]} accessibilityLabel={tr("ui.prDetail.replyOn", { value1: String(threadWhere(t)) })} editable={!sending}
           onKeyPress={e => { if (e.nativeEvent.key === "Escape") setReplying(false); }}
           style={{ minHeight: compact ? 88 : 72, borderWidth: 1, borderColor: c.border, borderRadius: 6, paddingHorizontal: 10, paddingVertical: 8, color: c.foreground, backgroundColor: c.surface0, fontSize: compact ? 15 : 13, lineHeight: compact ? 20 : 18, textAlignVertical: "top" }} />
         <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
-          <Button theme={theme} compact={compact} kind="primary" icon="Send" title="Reply" shortcut loading={sending} disabled={!words.trim() || sending} onPress={() => void send()} />
-          <Button theme={theme} compact={compact} kind="ghost" title="Cancel" disabled={sending} onPress={() => setReplying(false)} />
+          <Button theme={theme} compact={compact} kind="primary" icon="Send" title={tr("ui.prDetail.reply2")} shortcut loading={sending} disabled={!words.trim() || sending} onPress={() => void send()} />
+          <Button theme={theme} compact={compact} kind="ghost" title={tr("ui.prDetail.cancel")} disabled={sending} onPress={() => setReplying(false)} />
         </View>
       </SubmitScope>}
       {!replying && <View style={{ flexDirection: "row", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
-        {!replyWhy && <Button theme={theme} compact={compact} kind="secondary" icon="Reply" title={words.trim() ? "Reply · draft" : "Reply"} onPress={() => setReplying(true)} />}
-        {!flipWhy && <Button theme={theme} compact={compact} kind="ghost" icon={t.resolved ? "RotateCcw" : "Check"} title={t.resolved ? "Unresolve" : "Resolve"} onPress={() => void onAct(t, flip)} />}
+        {!replyWhy && <Button theme={theme} compact={compact} kind="secondary" icon="Reply" title={words.trim() ? tr("ui.prDetail.replyDraft") : tr("ui.prDetail.reply2")} onPress={() => setReplying(true)} />}
+        {!flipWhy && <Button theme={theme} compact={compact} kind="ghost" icon={t.resolved ? "RotateCcw" : "Check"} title={t.resolved ? tr("ui.prDetail.unresolve") : tr("ui.prDetail.resolve")} onPress={() => void onAct(t, flip)} />}
         {replyWhy && flipWhy && <Text style={tx.meta}>{replyWhy}</Text>}
       </View>}
     </View>
@@ -660,10 +667,11 @@ export type FactsCtx = DetailCtx & {
  * the checks and reviewers (one place per fact, invariant 377).
  */
 export function DetailFacts({ ctx, detail }: { ctx: DetailCtx; detail: PrDetail | undefined }) {
+  const uiText = useText();
   const { theme, compact } = ctx; const t = text(theme.colors, compact);
   return <>
-    {!!detail?.linked.length && <Block theme={theme} label="Linked"><LinkedFacts ctx={ctx} detail={detail} compact={compact} /></Block>}
-    {!!detail?.assignees.length && <Block theme={theme} label="Assignees"><People theme={theme} repo={parsePrKey(detail.key)?.repo ?? null} people={detail.assignees} t={t} /></Block>}
+    {!!detail?.linked.length && <Block theme={theme} label={uiText("ui.prDetail.linked")}><LinkedFacts ctx={ctx} detail={detail} compact={compact} /></Block>}
+    {!!detail?.assignees.length && <Block theme={theme} label={uiText("ui.prDetail.assignees")}><People theme={theme} repo={parsePrKey(detail.key)?.repo ?? null} people={detail.assignees} t={t} /></Block>}
   </>;
 }
 
@@ -709,15 +717,17 @@ export function SmallButton({ theme, compact, title, onPress, kind = "secondary"
  * hover preview's (invariant 461), one component. `p` absent (a closed PR, which has no list row): its title alone.
  */
 export function PrHeadline({ theme, compact, p, title, now }: { theme: Theme; compact: boolean; p: InboxPr | null; title: string; now: number }) {
+  const uiText = useText();
   const c = theme.colors; const t = text(c, compact);
   return <>
     <Text selectable accessibilityRole="header" style={compact ? t.title : t.headline}>{p?.title ?? title}</Text>
-    {p && <Text selectable numberOfLines={2} style={t.meta}>{`${p.author.name} · ${p.headRef} → ${p.baseRef} · `}{p.files + p.additions + p.deletions > 0 && <>{`${p.files} files · `}<Text style={{ color: c.statusSuccess }}>{`+${p.additions}`}</Text>{" "}<Text style={{ color: c.statusDanger }}>{`−${p.deletions}`}</Text>{" · "}</>}{age(p, now)}</Text>}
+    {p && <Text selectable numberOfLines={2} style={t.meta}>{`${p.author.name} · ${p.headRef} → ${p.baseRef} · `}{p.files + p.additions + p.deletions > 0 && <>{uiText("ui.prDetail.files2", { value1: String(p.files) })}<Text style={{ color: c.statusSuccess }}>{`+${p.additions}`}</Text>{" "}<Text style={{ color: c.statusDanger }}>{`−${p.deletions}`}</Text>{" · "}</>}{age(p, now)}</Text>}
   </>;
 }
 
 /** The pane's facts (invariant 376). Status reads the row's three glyphs in the same words as their hover tips (paneFacts). */
 export function Facts({ ctx, row, state, compact, folded, detail }: { ctx: FactsCtx; row: Row; state: { text: string; tone: Tone }; compact: boolean; folded: boolean; detail: PrDetail | undefined }) {
+  const uiText = useText();
   const { theme } = ctx; const c = theme.colors; const t = text(c, compact);
   const p = row.pr; const ck = p.checks;
   const glyphs = paneFacts(row);
@@ -756,17 +766,17 @@ export function Facts({ ctx, row, state, compact, folded, detail }: { ctx: Facts
         </View>;
       })}
     </View>
-    {canAuto && <View style={{ alignSelf: "flex-start" }}><Switch theme={theme} compact={compact} label="Merge when ready" value={p.autoMerge} onChange={on => ctx.act(on ? "auto_merge" : "auto_merge_off", [row.key])} /></View>}
+    {canAuto && <View style={{ alignSelf: "flex-start" }}><Switch theme={theme} compact={compact} label={uiText("ui.prDetail.mergeWhenReady")} value={p.autoMerge} onChange={on => ctx.act(on ? "auto_merge" : "auto_merge_off", [row.key])} /></View>}
   </View>;
   return <View style={{ gap: 18 }}>
-    <Block theme={theme} label="Status">
+    <Block theme={theme} label={uiText("ui.prDetail.status")}>
       {statusLines}
-      {canAuto && <View style={{ alignSelf: "flex-start" }}><Switch theme={theme} label="Merge when ready" value={p.autoMerge} onChange={on => ctx.act(on ? "auto_merge" : "auto_merge_off", [row.key])} hint={`${changeNoun([p.repo]).site} merges it once checks and reviews pass.`} /></View>}
+      {canAuto && <View style={{ alignSelf: "flex-start" }}><Switch theme={theme} label={uiText("ui.prDetail.mergeWhenReady")} value={p.autoMerge} onChange={on => ctx.act(on ? "auto_merge" : "auto_merge_off", [row.key])} hint={uiText("ui.prDetail.mergesItOnceChecksAndReviewsPass", { value1: String(changeNoun([p.repo]).site) })} /></View>}
     </Block>
-    {blocks.checks && <Block theme={theme} label="Checks">{blocks.checks}</Block>}
-    <Block theme={theme} label="Reviewers" action={ctx.readOnly ? undefined : <IconButton theme={theme} compact={compact} icon="RefreshCw" label={`Read ${changeNoun([p.repo]).site} again`} spinning={ctx.refreshing} disabled={ctx.refreshing} onPress={ctx.refresh} />}>{blocks.reviewers}</Block>
+    {blocks.checks && <Block theme={theme} label={uiText("ui.prDetail.checks")}>{blocks.checks}</Block>}
+    <Block theme={theme} label={uiText("ui.prDetail.reviewers")} action={ctx.readOnly ? undefined : <IconButton theme={theme} compact={compact} icon="RefreshCw" label={uiText("ui.prDetail.readAgain", { value1: String(changeNoun([p.repo]).site) })} spinning={ctx.refreshing} disabled={ctx.refreshing} onPress={ctx.refresh} />}>{blocks.reviewers}</Block>
     <DetailFacts ctx={ctx} detail={detail} />
-    {!!p.labels?.length && <Block theme={theme} label="Labels">
+    {!!p.labels?.length && <Block theme={theme} label={uiText("ui.prDetail.labels")}>
       <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 6 }}>{p.labels.map(l => <View key={l} style={{ paddingHorizontal: 8, paddingVertical: 2, borderRadius: 10, borderWidth: 1, borderColor: c.border }}><Text style={{ color: c.foreground, fontSize: 12 }}>{l}</Text></View>)}</View>
     </Block>}
   </View>;
@@ -803,7 +813,7 @@ function ChecksFacts({ ctx, row, detail, compact }: { ctx: FactsCtx; row: Row; d
       <Text style={[t.meta, { flex: 1, minWidth: 140, color: c.foreground }]}>{check}<Text style={{ color: c.foregroundMuted }}>{tr("prs.checks.optionalTag")}</Text></Text>
       <AddCheckToRepairs workspaceId={p.workspace!} prKey={row.key} prRef={refOf(p.repo, p.number)} check={check} added={p.optionalChecks!.added.includes(check)} theme={theme} compact={compact} />
     </View>)}
-    {all && listed && <View accessibilityLabel="Every check" style={{ gap: 2 }}>
+    {all && listed && <View accessibilityLabel={tr("ui.prDetail.everyCheck")} style={{ gap: 2 }}>
       {paged.shown.map((k, i) => <Pressable key={`${k.name}-${(paged.info?.from ?? 0) + i}`} accessibilityRole={k.url ? "link" : undefined} disabled={!k.url} onPress={() => k.url && ctx.openLink(k.url)}
         accessibilityLabel={`${k.name}, ${k.state}`}
         style={state => ({ ...focusRing(focused(state), c, true), flexDirection: "row", alignItems: "center", gap: 6, minHeight: compact ? 40 : 24, borderRadius: 4, backgroundColor: hovered(state) && k.url ? c.surface1 : "transparent" })}>
@@ -814,43 +824,45 @@ function ChecksFacts({ ctx, row, detail, compact }: { ctx: FactsCtx; row: Row; d
       {paged.footer}
       {more > 0 && <Pressable accessibilityRole="link" onPress={() => ctx.openLink(checksUrl(p))}
         style={state => ({ ...focusRing(focused(state), c, true), alignSelf: "flex-start", minHeight: compact ? 44 : 22, justifyContent: "center" })}>
-        <Text style={{ color: c.accent, fontSize: 12.5 }}>{`${more} more on ${site}`}</Text>
+        <Text style={{ color: c.accent, fontSize: 12.5 }}>{tr("ui.prDetail.moreOn", { value1: String(more), value2: String(site) })}</Text>
       </Pressable>}
     </View>}
     <Pressable accessibilityRole={listed ? "button" : "link"} aria-expanded={listed ? all : undefined}
       onPress={() => listed ? setAll(!all) : ctx.openLink(checksUrl(p))}
       style={state => ({ ...focusRing(focused(state), c, true), alignSelf: "flex-start", minHeight: compact ? 44 : 22, justifyContent: "center" })}>
-      <Text style={{ color: c.accent, fontSize: 12.5 }}>{listed ? all ? "Show fewer" : `View all ${detail!.checksTotal}` : `View all on ${site}`}</Text>
+      <Text style={{ color: c.accent, fontSize: 12.5 }}>{listed ? all ? tr("ui.prDetail.showFewer") : tr("ui.prDetail.viewAll", { value1: String(detail!.checksTotal) }) : tr("ui.prDetail.viewAllOn", { value1: String(site) })}</Text>
     </Pressable>
   </View>;
 }
 
 /** Reviewers: people and bots with their state, Add (the picker in place) on the developer's own PR. */
 function ReviewersFacts({ ctx, row, detail, compact, folded }: { ctx: FactsCtx; row: Row; detail: PrDetail | undefined; compact: boolean; folded: boolean }) {
+  const uiText = useText();
   const { theme } = ctx; const c = theme.colors; const t = text(c, compact);
   const p = row.pr;
   const picking = ctx.picking === row.key;
   return <View style={{ gap: 6 }}>
     {p.reviewers.length ? p.reviewers.map(r => <View key={r.login} style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
       <Disc theme={theme} name={r.name ?? r.login} login={r.login} repo={p.repo} size={20} mark={r.state} team={r.team} />
-      <Text numberOfLines={1} style={[t.body, { flex: 1 }]}>{reviewerName(r, row.me ?? [])}{r.bot ? <Text style={{ color: c.foregroundMuted }}> · bot</Text> : null}</Text>
+      <Text numberOfLines={1} style={[t.body, { flex: 1 }]}>{reviewerName(r, row.me ?? [])}{r.bot ? <Text style={{ color: c.foregroundMuted }}> {uiText("ui.prDetail.bot")}</Text> : null}</Text>
       {/* The decision's own reviewers show no state word: Status already says it with who (reviewWords). */}
       {reviewerStateWord(r, p) && <Text style={{ flexShrink: 0, color: r.state === "approved" ? c.statusSuccess : r.state === "changes" ? warnInk(c) : c.foregroundMuted, fontSize: 12 }}>{reviewerStateWord(r, p)}</Text>}
-    </View>) : folded ? null : <Text style={t.meta}>Nobody asked yet</Text>}
+    </View>) : folded ? null : <Text style={t.meta}>{uiText("ui.prDetail.nobodyAskedYet")}</Text>}
     {picking && <ReviewerPicker key={row.key} repo={p.repo} author={p.author.login} suggested={row.preset?.reviewers} theme={theme} compact={compact} busy={ctx.outcomes[row.key]?.phase === "running"}
       onCancel={() => ctx.setPicking(null)} onRequest={(picked, remember) => ctx.pickReviewers(row.key, picked, remember)} />}
     {!picking && <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
-      {!ctx.readOnly && canAddReviewers(row) && <SmallButton theme={theme} compact={compact} title="Add" icon="UserPlus" kind="secondary" disabled={ctx.outcomes[row.key]?.phase === "running"} onPress={() => ctx.setPicking(row.key)} />}
-      {folded && !ctx.readOnly && <SmallButton theme={theme} compact={compact} title="Refresh" icon="RefreshCw" kind="secondary" spinning={ctx.refreshing} disabled={ctx.refreshing} onPress={ctx.refresh} />}
+      {!ctx.readOnly && canAddReviewers(row) && <SmallButton theme={theme} compact={compact} title={uiText("ui.prDetail.add")} icon="UserPlus" kind="secondary" disabled={ctx.outcomes[row.key]?.phase === "running"} onPress={() => ctx.setPicking(row.key)} />}
+      {folded && !ctx.readOnly && <SmallButton theme={theme} compact={compact} title={uiText("ui.prDetail.refresh")} icon="RefreshCw" kind="secondary" spinning={ctx.refreshing} disabled={ctx.refreshing} onPress={ctx.refresh} />}
     </View>}
   </View>;
 }
 
 /** Linked: the issues the PR is about (invariant 376), each opening where it lives; one nobody located is plain words. */
 function LinkedFacts({ ctx, detail, compact }: { ctx: DetailCtx; detail: PrDetail | undefined; compact: boolean }) {
+  const uiText = useText();
   const { theme } = ctx; const c = theme.colors; const t = text(c, compact);
   const items = detail?.linked ?? [];
-  if (!items.length) return <Text style={t.meta}>Nothing linked</Text>;
+  if (!items.length) return <Text style={t.meta}>{uiText("ui.prDetail.nothingLinked")}</Text>;
   // Colour carries meaning (DESIGN.md): done is green, anything else pending; never the merged purple.
   const tone = (x: PrIssue["tone"]) => toneInk(c, issueTone(x));
   return <View style={{ gap: 4 }}>{items.map(issue => <Pressable key={issue.key} accessibilityRole={issue.url ? "link" : undefined} disabled={!issue.url} onPress={() => issue.url && ctx.openLink(issue.url)}

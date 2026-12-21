@@ -24,7 +24,6 @@ import { Button, text, type Theme } from "./kit";
 import { AfterDelay, Skeleton, SkeletonText, skeletonColor } from "./motion";
 import { openNew } from "./new";
 import { withAlpha, type Colors } from "./theme";
-import { NEW_NAME } from "../shared/new-name";
 import { STABLE_GUTTER } from "./scroll-gutter";
 import { hoverTitle } from "./hover-title";
 
@@ -105,7 +104,7 @@ function LineActions({ source, actions, c, compact, onStarted }: { source: strin
     {shown.slice(0, -1).map(button)}
     <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
       {shown.slice(-1).map(button)}
-      <Pressable {...hoverTitle(tr("home.iconLabel.moreWays", { source, new: NEW_NAME }))} accessibilityRole="button" accessibilityLabel={tr("home.iconLabel.moreWays", { source, new: NEW_NAME })} onPress={() => openNew({ source })}
+      <Pressable {...hoverTitle(tr("home.iconLabel.moreWays", { source, new: tr("ui.welcome.dispatchLabel") }))} accessibilityRole="button" accessibilityLabel={tr("home.iconLabel.moreWays", { source, new: tr("ui.welcome.dispatchLabel") })} onPress={() => openNew({ source })}
         style={(s: Hover) => ({ minHeight: compact ? 44 : 32, minWidth: compact ? 44 : 32, alignItems: "center", justifyContent: "center", borderRadius: 8, backgroundColor: s.pressed ? c.surface2 : s.hovered ? c.surface1 : "transparent", ...focusRing(c, s.focused) })}>
         <Icon name="Ellipsis" size={16} color={c.foreground} />
       </Pressable>
@@ -229,7 +228,7 @@ function QueueRow({ i, change, c, compact, timeZone, navigation }: { i: QueueIss
     </View>
   </View>;
   // Phones: the row is the target (44px+), opening the workspace or New on the issue; no column of identical buttons.
-  if (compact) return <Pressable accessibilityRole="button" accessibilityLabel={label} accessibilityHint={ws ? tr("home.queueRow.opens", { title: ws.title }) : dispatchOn ? tr("home.queueRow.opensOnThisIssue", { dispatch: NEW_NAME }) : undefined} disabled={ws ? !navigation : !dispatchOn} onPress={open}
+  if (compact) return <Pressable accessibilityRole="button" accessibilityLabel={label} accessibilityHint={ws ? tr("home.queueRow.opens", { title: ws.title }) : dispatchOn ? tr("home.queueRow.opensOnThisIssue", { dispatch: tr("ui.welcome.dispatchLabel") }) : undefined} disabled={ws ? !navigation : !dispatchOn} onPress={open}
     style={(s: Hover) => ({ flexDirection: "row", alignItems: "center", gap: 8, minHeight: 56, paddingVertical: 10, borderBottomWidth: 1, borderBottomColor: withAlpha(c.border, 0.6), backgroundColor: s.pressed ? c.surface2 : "transparent", ...focusRing(c, s.focused) })}>
     {body}
     {(ws || dispatchOn) && <Icon name={ws ? "ChevronRight" : "Play"} size={15} color={c.foregroundMuted} />}
@@ -243,7 +242,7 @@ function QueueRow({ i, change, c, compact, timeZone, navigation }: { i: QueueIss
       <RichText plain numberOfLines={1} style={[t.small, { fontSize: 12, color: c.foreground, flexShrink: 1 }]}>{ws.title}</RichText>
       <Icon name="ChevronRight" size={14} color={c.foregroundMuted} />
     </Pressable>
-    : !dispatchOn ? null : <Pressable accessibilityRole="button" accessibilityLabel={tr("home.queueRow.startIn", { key: i.key, dispatch: NEW_NAME })} onPress={open}
+    : !dispatchOn ? null : <Pressable accessibilityRole="button" accessibilityLabel={tr("home.queueRow.startIn", { key: i.key, dispatch: tr("ui.welcome.dispatchLabel") })} onPress={open}
       style={(s: Hover) => ({ flexDirection: "row", alignItems: "center", gap: 6, minHeight: 32, paddingHorizontal: 10, borderRadius: 8, backgroundColor: s.pressed ? c.surface2 : s.hovered ? c.surface1 : "transparent", ...focusRing(c, s.focused) })}>
       <Icon name="Play" size={13} color={c.foregroundMuted} />
       <Text style={[t.small, { fontSize: 12, color: c.foreground, fontWeight: "500" }]}>{tr("home.queueRow.start")}</Text>

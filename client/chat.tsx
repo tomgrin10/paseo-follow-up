@@ -1,3 +1,4 @@
+import { useText } from "./i18n";
 import { useState } from "react";
 import { chatCardsOn } from "./display-store";
 import { Platform, View } from "react-native";
@@ -60,18 +61,19 @@ function ToolRowView({ item, theme }: PluginTimelineItemProps<ToolRow>) {
 
 /** The agent declared the workspace done: the one row in the chat that is allowed to be a little proud. */
 function DoneCard({ summary, unconfirmed, theme }: { summary: string; unconfirmed: string[]; theme: PluginTimelineItemProps["theme"] }) {
+  const uiText = useText();
   const c = theme.colors;
   return <Reveal>
-    <View accessibilityRole="summary" accessibilityLabel={`Workspace done${unconfirmed.length ? `, deploy not confirmed for ${unconfirmedRefs(unconfirmed)}` : ""}`} style={{ flexDirection: "row", gap: 12, padding: 12, borderRadius: 10, backgroundColor: tint(c.statusSuccess, c), borderWidth: 1, borderColor: withAlpha(c.statusSuccess, 0.35), marginVertical: 4 }}>
+    <View accessibilityRole="summary" accessibilityLabel={`Workspace done${unconfirmed.length ? uiText("ui.chat.deployNotConfirmedFor", { value1: String(unconfirmedRefs(unconfirmed)) }) : ""}`} style={{ flexDirection: "row", gap: 12, padding: 12, borderRadius: 10, backgroundColor: tint(c.statusSuccess, c), borderWidth: 1, borderColor: withAlpha(c.statusSuccess, 0.35), marginVertical: 4 }}>
       <View accessibilityElementsHidden importantForAccessibility="no-hide-descendants" style={{ width: 28, height: 28, borderRadius: 14, alignItems: "center", justifyContent: "center", backgroundColor: c.statusSuccess }}><Icon name="Check" size={16} color={c.surface0} /></View>
       <View style={{ flex: 1, gap: 3 }}>
-        <Text style={{ color: c.foreground, fontSize: 14, lineHeight: 19, fontWeight: "600" }}>Workspace done</Text>
+        <Text style={{ color: c.foreground, fontSize: 14, lineHeight: 19, fontWeight: "600" }}>{uiText("ui.chat.workspaceDone")}</Text>
         {!!summary && <Text selectable style={{ color: c.foreground, fontSize: 13, lineHeight: 19 }}>{summary}</Text>}
         {unconfirmed.length > 0 && <View style={{ flexDirection: "row", gap: 6, alignItems: "flex-start" }}>
           <View style={{ paddingTop: 2 }}><Icon name="CircleAlert" size={13} color={c.statusWarning} /></View>
           <Text style={{ flex: 1, color: c.foreground, fontSize: 12, lineHeight: 17 }}>{unconfirmedNote(unconfirmed)}</Text>
         </View>}
-        <Text style={{ color: c.foregroundMuted, fontSize: 12, lineHeight: 17 }}>{unconfirmed.length ? "Archive the workspace when you're ready." : "Follow-up checked every PR and task. Archive the workspace when you're ready."}</Text>
+        <Text style={{ color: c.foregroundMuted, fontSize: 12, lineHeight: 17 }}>{unconfirmed.length ? uiText("ui.chat.archiveTheWorkspaceWhenYouReReady") : uiText("ui.chat.followUpCheckedEveryPRAndTask")}</Text>
       </View>
     </View>
   </Reveal>;
@@ -79,6 +81,7 @@ function DoneCard({ summary, unconfirmed, theme }: { summary: string; unconfirme
 
 /** A repair batch Follow-up sent, as a card instead of a raw prompt bubble. */
 function BatchCardView({ item, theme }: PluginTimelineItemProps<BatchCard>) {
+  const uiText = useText();
   const c = theme.colors;
   const card = item.data;
   const [expanded, setExpanded] = useState(false);
@@ -87,10 +90,10 @@ function BatchCardView({ item, theme }: PluginTimelineItemProps<BatchCard>) {
     <View style={{ borderRadius: 10, borderWidth: 1, borderColor: c.border, backgroundColor: c.surface1, overflow: "hidden" }}>
       <View style={{ flexDirection: "row", alignItems: "center", gap: 8, paddingHorizontal: 12, paddingTop: 10, paddingBottom: recovery ? 10 : 6 }}>
         <Icon name={recovery ? "History" : "Send"} size={14} color={c.foregroundMuted} />
-        <Text style={{ flex: 1, color: c.foreground, fontSize: 13, lineHeight: 18, fontWeight: "600" }}>{recovery ? "Follow-up recovery brief" : "Follow-up sent a message"}</Text>
-        <Pressable accessibilityRole="button" aria-expanded={expanded} accessibilityLabel={expanded ? "Hide the full message" : "Show the full message"} onPress={() => setExpanded(v => !v)} hitSlop={6}
+        <Text style={{ flex: 1, color: c.foreground, fontSize: 13, lineHeight: 18, fontWeight: "600" }}>{recovery ? uiText("ui.chat.followUpRecoveryBrief") : uiText("ui.chat.followUpSentAMessage")}</Text>
+        <Pressable accessibilityRole="button" aria-expanded={expanded} accessibilityLabel={expanded ? uiText("ui.chat.hideTheFullMessage") : uiText("ui.chat.showTheFullMessage")} onPress={() => setExpanded(v => !v)} hitSlop={6}
           style={state => ({ paddingHorizontal: 6, paddingVertical: 2, borderRadius: 4, backgroundColor: state.pressed ? c.surface2 : "transparent" })}>
-          <Text style={{ color: c.foregroundMuted, fontSize: 12 }}>{expanded ? "Hide" : "Full message"}</Text>
+          <Text style={{ color: c.foregroundMuted, fontSize: 12 }}>{expanded ? uiText("ui.chat.hide") : uiText("ui.chat.fullMessage")}</Text>
         </Pressable>
       </View>
       {!recovery && <View style={{ paddingHorizontal: 12, paddingBottom: 10, gap: 3 }}>
@@ -110,6 +113,7 @@ function BatchCardView({ item, theme }: PluginTimelineItemProps<BatchCard>) {
 
 /** The developer's answer, sent from Follow-up: the question, the choice and their note. */
 function AnswerCardView({ item, theme }: PluginTimelineItemProps<AnswerCard>) {
+  const uiText = useText();
   const c = theme.colors;
   const card = item.data;
   const whose = answerCardWhose(card);
@@ -118,17 +122,17 @@ function AnswerCardView({ item, theme }: PluginTimelineItemProps<AnswerCard>) {
     <View style={{ borderRadius: 10, borderWidth: 1, borderColor: c.border, backgroundColor: c.surface1, overflow: "hidden" }}>
       <View style={{ flexDirection: "row", alignItems: "center", gap: 8, paddingHorizontal: 12, paddingTop: 10, paddingBottom: 6 }}>
         <Icon name="MessageCircleReply" size={14} color={c.statusSuccess} />
-        <Text numberOfLines={card.answers ? 2 : 1} style={{ flex: 1, color: c.foreground, fontSize: 13, lineHeight: 18, fontWeight: "600" }}>{card.answers ? <>{whose} · <RichText plain>{card.title}</RichText></> : <>{whose}{/^D\d+$/.test(card.id) ? "" : ` to ${card.id}`} · <RichText plain>{card.title}</RichText></>}</Text>
-        <Pressable accessibilityRole="button" aria-expanded={expanded} accessibilityLabel={expanded ? "Hide the full message" : "Show the full message"} onPress={() => setExpanded(v => !v)} hitSlop={6}
+        <Text numberOfLines={card.answers ? 2 : 1} style={{ flex: 1, color: c.foreground, fontSize: 13, lineHeight: 18, fontWeight: "600" }}>{card.answers ? <>{whose} · <RichText plain>{card.title}</RichText></> : <>{whose}{/^D\d+$/.test(card.id) ? "" : uiText("ui.chat.to", { value1: String(card.id) })} · <RichText plain>{card.title}</RichText></>}</Text>
+        <Pressable accessibilityRole="button" aria-expanded={expanded} accessibilityLabel={expanded ? uiText("ui.chat.hideTheFullMessage") : uiText("ui.chat.showTheFullMessage")} onPress={() => setExpanded(v => !v)} hitSlop={6}
           style={state => ({ paddingHorizontal: 6, paddingVertical: 2, borderRadius: 4, backgroundColor: state.pressed ? c.surface2 : "transparent" })}>
-          <Text style={{ color: c.foregroundMuted, fontSize: 12 }}>{expanded ? "Hide" : "Full message"}</Text>
+          <Text style={{ color: c.foregroundMuted, fontSize: 12 }}>{expanded ? uiText("ui.chat.hide") : uiText("ui.chat.fullMessage")}</Text>
         </Pressable>
       </View>
       {card.answers ? <View style={{ paddingHorizontal: 12, paddingBottom: 10, gap: 8 }}>
         {/* Each answer sits under the question it answers, so the chat says what was decided without scrolling back. */}
         {card.answers.map((a, i) => <View key={a.id} style={{ gap: 1 }}>
           {!!a.question && <RichText linkColor={c.foreground} style={{ color: c.foregroundMuted, fontSize: 12, lineHeight: 16 }}>{`${i + 1}. ${a.question}`}</RichText>}
-          <Text selectable style={{ color: a.choice ? c.foreground : c.foregroundMuted, fontSize: 13, lineHeight: 19 }}>{a.choice ? <><Text style={{ fontWeight: "600" }}>{a.choice}</Text>{a.label ? ` · ${a.label}` : ""}</> : "Skipped · still open"}</Text>
+          <Text selectable style={{ color: a.choice ? c.foreground : c.foregroundMuted, fontSize: 13, lineHeight: 19 }}>{a.choice ? <><Text style={{ fontWeight: "600" }}>{a.choice}</Text>{a.label ? ` · ${a.label}` : ""}</> : uiText("ui.chat.skippedStillOpen")}</Text>
           {!!a.words && <RichText selectable linkColor={c.foreground} style={{ color: c.foregroundMuted, fontSize: 13, lineHeight: 19 }}>{a.words}</RichText>}
         </View>)}
       </View> : <View style={{ paddingHorizontal: 12, paddingBottom: 10, gap: 3 }}>

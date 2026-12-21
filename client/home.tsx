@@ -51,7 +51,7 @@ import { DismissReveal } from "./dismiss";
 import { panelRowOpener, resolveRow } from "./panel-row";
 import { Age, BadgeView, glyphColor, HomeList, OVERSEER_KEY, PrChipView, PrSummaryText, type OverseerRowState } from "./home-list";
 import { overseerRowState } from "../shared/overseer";
-import { withNeeds } from "../shared/daily-message";
+import { withNeeds, localizedDailyLine } from "../shared/daily-message";
 import type { OmniboxItem } from "../shared/search";
 import { DisplayMenu, FilterLine, ListTop, SearchField, StatusStrip, UsageMeters, useOmnibox, useSlashToFocus } from "./home-chrome";
 import { SettingsMeetingCard } from "./settings-meeting";
@@ -96,7 +96,7 @@ import { PrLinksProvider, RichText } from "./rich-text";
 import { TOAST_ANCHOR, ToastHost, useQuestionOpener } from "./toasts";
 import { openRowCopy, useDetailGate, useWorkspace } from "./workspace-data";
 import type { ListWorkspace } from "../shared/list";
-import { NEW_ICON, NEW_NAME } from "../shared/new-name";
+import { NEW_ICON } from "../shared/new-name";
 import { onDispatchSettled } from "./dispatch-toast";
 import { type Permission, useAgentLive, PermissionBlock } from "./agent-live";
 import { ReplyBox } from "./reply-box";
@@ -292,7 +292,7 @@ function HomeBody(props: PluginScreenProps & { deps: HomeDeps; onboarding: Onboa
   // What waits on the developer, the pill's number (#884): the row's line and the message's headline carry it.
   const pillNeeds = useHomeCounts(deps.sources, model).needs;
   const homeTr = useText();
-  const overseer = overseerRowState(overseerStatus, overseerInbox, daySig?.line ? { ...daySig, line: withNeeds(daySig.line, pillNeeds, homeTr) } : null);
+  const overseer = overseerRowState(overseerStatus, overseerInbox, daySig?.line ? { ...daySig, line: withNeeds(localizedDailyLine(daySig.line, homeTr), pillNeeds, homeTr) } : null);
   const toast = useToast();
   // A Sending row's Send now: the developer's Send (follow.send), the same path as the Tasks strip's.
   const send = useRpc(sendRpc);
@@ -467,7 +467,7 @@ function HomeBody(props: PluginScreenProps & { deps: HomeDeps; onboarding: Onboa
     // The sources invite: a suggestion, last in Needs you and counted nowhere (shared/source-setup.ts countedAlerts).
     suggested={alerts.some(isInvite) ? <AlertRows theme={theme} compact={compact} alerts={alerts.filter(isInvite)} titleOf={titleOf} onDismissed={deps.sources.extras.refreshQueue} /> : undefined}
     afterNeeds={compact && model.needs > 0 && setupRow ? <><SetupOffer theme={theme} compact view={props.onboarding} /><FinishSetupLine theme={theme} compact /></> : undefined}
-    emptyAction={dispatchOn ? <Button theme={theme} compact={compact} kind="primary" icon={NEW_ICON} title={NEW_NAME} onPress={() => openNew()} /> : undefined}
+    emptyAction={dispatchOn ? <Button theme={theme} compact={compact} kind="primary" icon={NEW_ICON} title={tr("ui.welcome.dispatchLabel")} onPress={() => openNew()} /> : undefined}
     top={<ListTop theme={theme} dense={compact} title={compact ? undefined : <ListHeader theme={theme} compact={compact} onSettings={deps.openSettings} onKeys={() => setKeysOpen(v => !v)} onStats={openStats} onPrs={openPrs} onNew={dispatchOn ? () => openNew() : undefined} newLabel={newLabel} newBadge={newBadge} activity={activityButton} />}>
       {/* zIndex: on web every View is its own stacking context, so the sort menu only paints and hit-tests above the
           strip and meters below if this row sits above them. */}
@@ -476,7 +476,7 @@ function HomeBody(props: PluginScreenProps & { deps: HomeDeps; onboarding: Onboa
         <SearchField theme={theme} omnibox={omnibox} dense={compact} onEnter={item => void pick(item)} anywhereKey={anywhereKey} sidebarView={sidebarView} onWide={setSearchWide} />
         {/* A phone's ask in use takes the row: its words, mic and Add image need it (ask-keeps-room-for-its-words). */}
         {!(compact && searchWide) && <>
-        {compact && dispatchOn && <IconButton theme={theme} compact icon={NEW_ICON} label={NEW_NAME} onPress={() => openNew()} />}
+        {compact && dispatchOn && <IconButton theme={theme} compact icon={NEW_ICON} label={tr("ui.welcome.dispatchLabel")} onPress={() => openNew()} />}
         {!(compact && nothing) && <DisplayMenu theme={theme} mode={model.sort} onSort={deps.sources.extras.setSort} view={view} onView={deps.sources.extras.setView} projects={arranged.projects} labels={arranged.labels} hosts={arranged.hosts} rankedAt={model.rankedAt} touch={compact} rank={rank} onRerank={deps.sources.extras.rankNow} active={within} onActive={setActive} />}
         {compact && openPrs && <IconButton theme={theme} compact icon="GitPullRequest" label={tr("home.homeBody.pullRequests")} onPress={openPrs} />}
         {compact && openStats && <IconButton theme={theme} compact icon="ChartNoAxesColumn" label={tr("home.homeBody.pRStats")} onPress={openStats} />}
@@ -560,7 +560,7 @@ function ListHeader({ theme, compact, onSettings, onKeys, onStats, onPrs, onNew,
     <Text accessibilityRole="header" numberOfLines={1} style={{ color: c.foreground, fontSize: compact ? 17 : 15, fontWeight: "600", flexShrink: 0 }}>{tr("home.listHeader.home")}</Text>
     <WholeOrNone grow={1} style={{ marginLeft: -4 }}><VersionMark theme={theme} touch={compact} openSettings={onSettings} /></WholeOrNone>
     {/* New first, then the other header controls. */}
-    {onNew && <Button theme={theme} compact={compact} kind="secondary" icon={NEW_ICON} title={NEW_NAME} iconAlign="end" keyHint={newLabel ?? undefined} keyBadge={newBadge} accessibilityLabel={newLabel ? `${NEW_NAME} (${newLabel})` : `${NEW_NAME}`} onPress={onNew} />}
+    {onNew && <Button theme={theme} compact={compact} kind="secondary" icon={NEW_ICON} title={tr("ui.welcome.dispatchLabel")} iconAlign="end" keyHint={newLabel ?? undefined} keyBadge={newBadge} accessibilityLabel={newLabel ? `${tr("ui.welcome.dispatchLabel")} (${newLabel})` : `${tr("ui.welcome.dispatchLabel")}`} onPress={onNew} />}
     {/* The keys sheet's way in for the mouse (S from the keyboard); desktop web, where the keys are. */}
     {onKeys && Platform.OS === "web" && <IconButton theme={theme} compact={compact} icon="Keyboard" label={tr("home.listHeader.keysS")} onPress={onKeys} />}
     {/* Shown once a repository has PR statistics (docs/pr-stats.md#where-it-opens-from). */}

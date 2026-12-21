@@ -11,6 +11,7 @@
  * text) stays English and never comes here.
  */
 
+import zhTW from "./locales/zh-TW.json";
 import { notesOf, textOf, type TextOf } from "./text/define";
 import app from "./text/app";
 import cards from "./text/cards";
@@ -25,16 +26,17 @@ import onboarding from "./text/onboarding";
 import prs from "./text/prs";
 import settings from "./text/settings";
 import slack from "./text/slack";
+import ui from "./text/ui";
 import workspace from "./text/workspace";
 
 /**
  * Every area's text, one file each in shared/text/ (each key `[English, note]`), as a function that builds it on first
  * use. An area's top-level keys are its own namespaces; `tests/i18n.test.ts` fails when two areas claim the same one.
  */
-export const AREAS = { app, cards, common, compass, dispatch, home, issues, moves, needsYou, onboarding, prs, settings, slack, workspace };
+export const AREAS = { app, cards, common, compass, dispatch, home, issues, moves, needsYou, onboarding, prs, settings, slack, ui, workspace };
 type Defs = ReturnType<typeof app> & ReturnType<typeof cards> & ReturnType<typeof common> & ReturnType<typeof compass>
   & ReturnType<typeof dispatch> & ReturnType<typeof home> & ReturnType<typeof issues> & ReturnType<typeof moves> & ReturnType<typeof needsYou>
-  & ReturnType<typeof onboarding> & ReturnType<typeof prs> & ReturnType<typeof settings> & ReturnType<typeof slack> & ReturnType<typeof workspace>;
+  & ReturnType<typeof onboarding> & ReturnType<typeof prs> & ReturnType<typeof settings> & ReturnType<typeof slack> & ReturnType<typeof ui> & ReturnType<typeof workspace>;
 /** English's shape: every area's keys, nested. */
 export type EnglishText = TextOf<Defs>;
 
@@ -60,15 +62,16 @@ export type TextVars = { count?: number; [name: string]: string | number | undef
 export type Tr = (key: TextKey, vars?: TextVars) => string;
 
 /**
- * The languages Follow-up ships, in the SDK's `resources` shape. English only for now; a translation adds its file
- * here (and to LANGUAGE_NAMES). Tests add a test-only locale to prove the switch.
+ * The languages Follow-up ships, in the SDK's `resources` shape. Keep English lazy for the worker.
  */
-export const LOCALES: Record<string, TextResource> = Object.defineProperty({}, "en", { get: englishText, enumerable: true });
+export const LOCALES: Record<string, TextResource> = {
+  get en() { return englishText(); },
+  "zh-TW": zhTW,
+};
 
 /**
  * The languages on offer now: LOCALES, plus any a render run hands the page (`scripts/screenshots.mjs --only i18n`
- * sets `__FOLLOW_UP_RENDER_LOCALES__` before the app loads, so the Language row can be rendered while only English
- * ships). Nothing in the product sets it.
+ * sets `__FOLLOW_UP_RENDER_LOCALES__` before the app loads, to preview an additional language). Nothing in the product sets it.
  */
 export function localesNow(): Record<string, TextResource> {
   const extra = (globalThis as { __FOLLOW_UP_RENDER_LOCALES__?: Record<string, TextResource> }).__FOLLOW_UP_RENDER_LOCALES__;
@@ -86,7 +89,7 @@ export const SAME_AS_PASEO = "app";
 /** Each language in its own name, for the picker. */
 export const LANGUAGE_NAMES: Record<string, string> = {
   ar: "العربية", en: "English", es: "Español", fr: "Français", ja: "日本語", ko: "한국어", "pt-BR": "Português (Brasil)",
-  ru: "Русский", tr: "Türkçe", "zh-CN": "简体中文",
+  ru: "Русский", tr: "Türkçe", "zh-CN": "简体中文", "zh-TW": "繁體中文（台灣）",
 };
 
 /** A language's name in itself from Intl, capitalised ("eo" → "Esperanto"); the code when Intl can't say. */
@@ -112,8 +115,11 @@ export function isLanguageChoice(value: unknown, locales: Record<string, TextRes
 
 /** The locale Follow-up shows: the setting's language, or (Same as Paseo, unset) the app's, else English. */
 export function resolveLocale(setting: string | null | undefined, appLocale: string | null | undefined): string {
-  if (setting && setting !== SAME_AS_PASEO) return setting;
-  return appLocale || SOURCE_LOCALE;
+  const tag = setting && setting !== SAME_AS_PASEO ? setting : appLocale || SOURCE_LOCALE;
+  if (Object.hasOwn(LOCALES, tag)) return tag;
+  // Script takes precedence over the region. Never infer Traditional Chinese from bare zh or Hans.
+  const [language, scriptOrRegion] = tag.toLowerCase().split(/[-_]/);
+  return language === "zh" && ["hant", "tw", "hk", "mo"].includes(scriptOrRegion) ? "zh-TW" : tag;
 }
 
 /** "pt-BR" → ["pt-BR", "pt", "en"]: the locales a key is looked up in, in order. */

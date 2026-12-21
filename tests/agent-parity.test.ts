@@ -303,8 +303,8 @@ test("language round-trips through set_display: Same as Paseo or a shipped langu
   const f = rpcFixture();
   const read = await f.agent.run("a", "display_settings", {}) as { values: { language: string }; languages: string[] };
   assert.equal(read.values.language, "app");
-  assert.deepEqual(read.languages, ["app", "en"]);
-  await assert.rejects(f.agent.run("a", "set_display", { values: { language: "tr" } }), /language must be app, en/);
+  assert.deepEqual(read.languages, ["app", "en", "zh-TW"]);
+  await assert.rejects(f.agent.run("a", "set_display", { values: { language: "tr" } }), /language must be app, en, zh-TW/);
   assert.equal((await f.agent.run("a", "set_display", { values: { language: "app" } }) as { planId: string | null }).planId, null);
   const plan = await f.agent.run("a", "set_display", { values: { language: "en" } }) as { planId: string; changes: unknown };
   assert.deepEqual(plan.changes, [{ key: "language", from: "app", to: "en" }]);

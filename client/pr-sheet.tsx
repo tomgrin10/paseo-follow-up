@@ -1,3 +1,4 @@
+import { useText } from "./i18n";
 import { checksState } from "../shared/pr-status";
 import { prGlyph } from "../shared/pr-glyph";
 import { openLinkQuietly } from "./open-link";
@@ -39,6 +40,7 @@ function Fact({ icon, color, children, theme }: { icon: string; color?: string; 
  * threads, reviewers, the deploy and how fresh the read is, then the controls.
  */
 function WorkspacePrFacts({ workspace: w, pr, intent, theme, compact, browserReady, detail }: { workspace: Workspace; pr: Pr; intent: "merge" | "reviewers" | null; theme: Theme; compact: boolean; browserReady: boolean; detail?: PrDetailRead }) {
+  const uiText = useText();
   const c = theme.colors;
   const s = pr.snapshot;
   const parent = pr.parent ? w.prs.find(p => p.key === pr.parent) : null;
@@ -48,41 +50,41 @@ function WorkspacePrFacts({ workspace: w, pr, intent, theme, compact, browserRea
     <View style={{ gap: 8 }}>
       {/* A known status stays; a failed read after it only makes the Checked line say how old it is. */}
       {pr.error && !s?.complete && <Fact theme={theme} icon="TriangleAlert" color={c.statusWarning}>{pr.error}</Fact>}
-      {parent && <Fact theme={theme} icon="CornerLeftDown">Stacked on {refOf(parent.repo, parent.number)} · {parent.snapshot?.title ?? parent.stack}</Fact>}
-      {s?.conflict && <Fact theme={theme} icon="TriangleAlert" color={c.statusDanger}>Conflicts with its base branch</Fact>}
+      {parent && <Fact theme={theme} icon="CornerLeftDown">{uiText("ui.prSheet.stackedOn")} {refOf(parent.repo, parent.number)} · {parent.snapshot?.title ?? parent.stack}</Fact>}
+      {s?.conflict && <Fact theme={theme} icon="TriangleAlert" color={c.statusDanger}>{uiText("ui.prSheet.conflictsWithItsBaseBranch")}</Fact>}
       {/* Rerun failed checks (invariant 476) sits beside the red line it reruns: the required one, else under the optional
           ones, its icon on the facts' icon column (a ghost button's own padding pulled back). */}
       {!!s?.failedChecks.length && <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
-        <View style={{ flex: 1, minWidth: 0 }}><Fact theme={theme} icon="CircleX" color={c.statusDanger}>Required checks failed: {s.failedChecks.join(", ")}</Fact></View>
+        <View style={{ flex: 1, minWidth: 0 }}><Fact theme={theme} icon="CircleX" color={c.statusDanger}>{uiText("ui.prSheet.requiredChecksFailed")} {s.failedChecks.join(", ")}</Fact></View>
         <View style={{ flexShrink: 0 }}><RerunChecksButton workspaceId={w.id} pr={pr} theme={theme} compact={compact} /></View>
       </View>}
       {/* Each failing optional check with Add to repairs (invariant 222): a required one is repaired already. */}
       {s?.state === "OPEN" && (s.otherFailedChecks ?? []).map(check => <View key={check} style={{ flexDirection: "row", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
-        <View style={{ flex: 1, minWidth: 180 }}><Fact theme={theme} icon="CircleX" color={c.statusWarning}>Optional check failed (not required to merge): {check}</Fact></View>
+        <View style={{ flex: 1, minWidth: 180 }}><Fact theme={theme} icon="CircleX" color={c.statusWarning}>{uiText("ui.prSheet.optionalCheckFailedNotRequiredToMerge")} {check}</Fact></View>
         <AddToRepairs workspace={w} pr={pr} check={check} theme={theme} compact={compact} />
       </View>)}
       {s?.state === "OPEN" && !s.failedChecks.length && !!s.otherFailedChecks?.length && <View style={{ alignSelf: "flex-start", marginLeft: compact ? -14 : -11 }}><RerunChecksButton workspaceId={w.id} pr={pr} theme={theme} compact={compact} /></View>}
-      {s?.state === "OPEN" && checksState(s) === "running" && <Fact theme={theme} icon="LoaderCircle">Required checks are still running</Fact>}
-      {s?.state === "OPEN" && checksState(s) === "not-started" && <Fact theme={theme} icon="CircleDashed">Required checks haven't started on this PR</Fact>}
+      {s?.state === "OPEN" && checksState(s) === "running" && <Fact theme={theme} icon="LoaderCircle">{uiText("ui.prSheet.requiredChecksAreStillRunning")}</Fact>}
+      {s?.state === "OPEN" && checksState(s) === "not-started" && <Fact theme={theme} icon="CircleDashed">{uiText("ui.prSheet.requiredChecksHavenTStartedOnThis")}</Fact>}
       {/* A required check cancelled with nothing newer (invariant 855): not failed, Rerun beside it. */}
       {s?.state === "OPEN" && !s.failedChecks.length && !s.otherFailedChecks?.length && !!s.cancelledChecks?.length && <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
-        <View style={{ flex: 1, minWidth: 0 }}><Fact theme={theme} icon="CircleSlash" color={c.statusWarning}>Required check{s.cancelledChecks.length === 1 ? "" : "s"} cancelled: {s.cancelledChecks.join(", ")}</Fact></View>
+        <View style={{ flex: 1, minWidth: 0 }}><Fact theme={theme} icon="CircleSlash" color={c.statusWarning}>{uiText("ui.prSheet.requiredCheck")}{s.cancelledChecks.length === 1 ? "" : "s"} {uiText("ui.prSheet.cancelled")} {s.cancelledChecks.join(", ")}</Fact></View>
         <View style={{ flexShrink: 0 }}><RerunChecksButton workspaceId={w.id} pr={pr} theme={theme} compact={compact} /></View>
       </View>}
-      {!!s?.threads.length && <Fact theme={theme} icon="MessageSquare" color={c.statusWarning}>{s.threads.length} unresolved review thread{s.threads.length === 1 ? "" : "s"}</Fact>}
-      {s?.reviewDecision === "CHANGES_REQUESTED" && <Fact theme={theme} icon="MessageSquareWarning" color={c.statusWarning}>Changes requested</Fact>}
-      {reviewers.length > 0 && <View accessibilityLabel={`Reviewers: ${reviewers.map(r => `${r.name} ${r.state}`).join(", ")}`} style={{ flexDirection: "row", gap: 9 }}>
+      {!!s?.threads.length && <Fact theme={theme} icon="MessageSquare" color={c.statusWarning}>{s.threads.length} {uiText("ui.prSheet.unresolvedReviewThread")}{s.threads.length === 1 ? "" : "s"}</Fact>}
+      {s?.reviewDecision === "CHANGES_REQUESTED" && <Fact theme={theme} icon="MessageSquareWarning" color={c.statusWarning}>{uiText("ui.prSheet.changesRequested")}</Fact>}
+      {reviewers.length > 0 && <View accessibilityLabel={uiText("ui.prSheet.reviewers", { value1: String(reviewers.map(r => `${r.name} ${r.state}`).join(", ")) })} style={{ flexDirection: "row", gap: 9 }}>
         <View style={{ paddingTop: 3 }}><Icon name="Users" size={14} color={c.foregroundMuted} /></View>
         <View style={{ flex: 1, flexDirection: "row", flexWrap: "wrap", columnGap: 12, rowGap: 6 }}>
           {reviewers.map(r => <View key={`${r.team ? "team/" : ""}${r.login}`} style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
             <Disc theme={theme} name={r.name} login={r.login} repo={pr.repo} size={18} team={r.team} />
             <Text style={[text(c).meta, { color: c.foreground }]}>{r.name}</Text>
-            <Text style={text(c).meta}>{r.state === "reviewed" ? "Reviewed" : "Requested"}</Text>
+            <Text style={text(c).meta}>{r.state === "reviewed" ? uiText("ui.prSheet.reviewed") : uiText("ui.prSheet.requested")}</Text>
           </View>)}
         </View>
       </View>}
       {s?.deployment?.environment && <Fact theme={theme} icon="Rocket">{s.deployment.evidence}</Fact>}
-      {s?.observedAt && <Fact theme={theme} icon="Clock">{staleHint(pr, ago) ?? `Checked ${ago(s.observedAt)}`}</Fact>}
+      {s?.observedAt && <Fact theme={theme} icon="Clock">{staleHint(pr, ago) ?? uiText("ui.prSheet.checked", { value1: String(ago(s.observedAt)) })}</Fact>}
     </View>
     {s?.state === "OPEN" && <View style={{ paddingTop: 12, borderTopWidth: 1, borderTopColor: c.border }}>
       <PrControls key={`${pr.key}:${intent ?? ""}`} pr={pr} workspace={w} theme={theme} compact={compact} browserReady={browserReady} intent={intent} />
@@ -92,6 +94,7 @@ function WorkspacePrFacts({ workspace: w, pr, intent, theme, compact, browserRea
 
 /** The PR's title, its status chip and where it sits: the sheet's and the reader's first lines. */
 function PrTitle({ workspace: w, pr, theme, compact }: { workspace: Workspace; pr: Pr; theme: Theme; compact: boolean }) {
+  const uiText = useText();
   const c = theme.colors; const t = text(c, compact);
   const s = pr.snapshot;
   const status = compactPrStatus(pr);
@@ -99,27 +102,28 @@ function PrTitle({ workspace: w, pr, theme, compact }: { workspace: Workspace; p
   const stack = stackOrder(w.prs.filter(p => p.stack === pr.stack));
   const branch = s?.headBranch && s.base ? ` · ${s.headBranch} → ${s.base}` : "";
   return <View style={{ gap: 6 }}>
-    <Text selectable style={compact ? t.title : [t.title, { fontSize: 16, lineHeight: 22 }]}>{s?.title ?? `${pr.repo} pull request`}</Text>
+    <Text selectable style={compact ? t.title : [t.title, { fontSize: 16, lineHeight: 22 }]}>{s?.title ?? uiText("ui.prSheet.pullRequest", { value1: String(pr.repo) })}</Text>
     <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 8 }}>
       {status && <Chip theme={theme} label={status.label} color={toneColor(c, tone === "pending" || tone === "draft" ? "unknown" : tone)} />}
-      <Text style={[t.meta, { flexShrink: 1 }]}>{pr.repo} · {pr.stack}{stack.length > 1 ? ` · ${stack.indexOf(pr) + 1} of ${stack.length}` : ""}{branch}</Text>
+      <Text style={[t.meta, { flexShrink: 1 }]}>{pr.repo} · {pr.stack}{stack.length > 1 ? uiText("ui.prSheet.of", { value1: String(stack.indexOf(pr) + 1), value2: String(stack.length) }) : ""}{branch}</Text>
     </View>
   </View>;
 }
 
 /** The links to the PR on its forge (and Graphite when it ships there). */
 function PrLinks({ workspace: w, pr, theme, compact, onLeave }: { workspace: Workspace; pr: Pr; theme: Theme; compact: boolean; onLeave?: () => void }) {
+  const uiText = useText();
   const s = pr.snapshot;
   const open = (url: string) => openLinkQuietly(url, { workspaceId: w.id });
   // The same PR on the Pull requests tab (invariant 462): its whole page, Back returns here.
   const prsOn = useFeatureOn("prs");
   const page = prLink(pr).url;
   return <>
-    {prsOn && <View style={compact ? { flex: 1 } : undefined}><Button theme={theme} compact={compact} grow={compact} icon="PanelRightOpen" title="Open in Pull requests" accessibilityLabel={`Open ${pr.repo} ${refOf(pr.repo, pr.number)} in Pull requests`} onPress={() => { if (openPrPage(page)) onLeave?.(); else open(page); }} /></View>}
-    {viaGraphite(pr) && <View style={compact ? { flex: 1 } : undefined}><Button theme={theme} compact={compact} grow={compact} icon="ExternalLink" title="Open in Graphite" accessibilityLabel={`Open ${pr.repo} pull request ${pr.number} in Graphite`} onPress={() => open(graphitePrUrl(pr))} /></View>}
-    {s?.url && s.prWorkflow === "github" && <View style={compact ? { flex: 1 } : undefined}><Button theme={theme} compact={compact} grow={compact} icon="ExternalLink" title="Open on GitHub" accessibilityLabel={`Open ${pr.repo} pull request ${pr.number} on GitHub`} onPress={() => open(s.url)} /></View>}
-    {forgeOf(pr.repo) === "gitlab" && <View style={compact ? { flex: 1 } : undefined}><Button theme={theme} compact={compact} grow={compact} icon="ExternalLink" title="Open on GitLab" accessibilityLabel={`Open ${pr.repo} merge request ${pr.number} on GitLab`} onPress={() => open(prLink(pr).url)} /></View>}
-    {s?.url && viaGraphite(pr) && <View style={compact ? { flex: 1 } : undefined}><Button theme={theme} compact={compact} grow={compact} kind={compact ? "secondary" : "ghost"} icon="Github" title="GitHub" accessibilityLabel={`Open ${pr.repo} pull request ${pr.number} on GitHub`} onPress={() => open(s.url)} /></View>}
+    {prsOn && <View style={compact ? { flex: 1 } : undefined}><Button theme={theme} compact={compact} grow={compact} icon="PanelRightOpen" title={uiText("ui.prSheet.openInPullRequests")} accessibilityLabel={uiText("ui.prSheet.openInPullRequests2", { value1: String(pr.repo), value2: String(refOf(pr.repo, pr.number)) })} onPress={() => { if (openPrPage(page)) onLeave?.(); else open(page); }} /></View>}
+    {viaGraphite(pr) && <View style={compact ? { flex: 1 } : undefined}><Button theme={theme} compact={compact} grow={compact} icon="ExternalLink" title={uiText("ui.prSheet.openInGraphite")} accessibilityLabel={uiText("ui.prSheet.openPullRequestInGraphite", { value1: String(pr.repo), value2: String(pr.number) })} onPress={() => open(graphitePrUrl(pr))} /></View>}
+    {s?.url && s.prWorkflow === "github" && <View style={compact ? { flex: 1 } : undefined}><Button theme={theme} compact={compact} grow={compact} icon="ExternalLink" title={uiText("ui.prSheet.openOnGitHub")} accessibilityLabel={uiText("ui.prSheet.openPullRequestOnGitHub", { value1: String(pr.repo), value2: String(pr.number) })} onPress={() => open(s.url)} /></View>}
+    {forgeOf(pr.repo) === "gitlab" && <View style={compact ? { flex: 1 } : undefined}><Button theme={theme} compact={compact} grow={compact} icon="ExternalLink" title={uiText("ui.prSheet.openOnGitLab")} accessibilityLabel={uiText("ui.prSheet.openMergeRequestOnGitLab", { value1: String(pr.repo), value2: String(pr.number) })} onPress={() => open(prLink(pr).url)} /></View>}
+    {s?.url && viaGraphite(pr) && <View style={compact ? { flex: 1 } : undefined}><Button theme={theme} compact={compact} grow={compact} kind={compact ? "secondary" : "ghost"} icon="Github" title="GitHub" accessibilityLabel={uiText("ui.prSheet.openPullRequestOnGitHub", { value1: String(pr.repo), value2: String(pr.number) })} onPress={() => open(s.url)} /></View>}
   </>;
 }
 
@@ -129,10 +133,11 @@ function PrLinks({ workspace: w, pr, theme, compact, onLeave }: { workspace: Wor
  * then the description, conversation and files, read only while the sheet is open and the Pull requests feature is on.
  */
 export function PrSheet({ workspace: w, prKey, intent, theme, compact, browserReady, onClose }: { workspace: Workspace; prKey: string | null; intent: "merge" | "reviewers" | null; theme: Theme; compact: boolean; browserReady: boolean; onClose: () => void }) {
+  const uiText = useText();
   const c = theme.colors;
   const pr = w.prs.find(p => p.key === prKey) ?? null;
   const tone = pr ? prTone(pr) : "unknown";
-  const title = pr ? `${changeNoun([pr.repo]).One} ${refOf(pr.repo, pr.number)}` : "Pull request";
+  const title = pr ? `${changeNoun([pr.repo]).One} ${refOf(pr.repo, pr.number)}` : uiText("ui.prSheet.pullRequest2");
   const icon = <Icon name={prGlyph(pr?.snapshot)} size={18} color={toneColor(c, tone)} />;
   // A large screen draws the sheet wider than the host's dialog, so its facts stand beside the reading (prSheetWidth).
   const win = useWindowDimensions();

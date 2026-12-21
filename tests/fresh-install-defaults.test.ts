@@ -39,7 +39,7 @@ test("Ask agents to state what they need stays on by default, and both surfaces 
   // Settings gives the whole hint (settings.hints.briefNudge, shared/text/settings.ts); setup one sentence with its cost (BRIEF_NUDGE_SETUP_HINT).
   for (const [f, hint] of [["client/display.tsx", String.raw`tr\("settings\.hints\.briefNudge"\)`], ["client/onboarding.tsx", "BRIEF_NUDGE_SETUP_HINT"]]) {
     const ui = await src(f);
-    const label = f === "client/display.tsx" ? String.raw`label=\{tr\("settings\.agents\.askAgentsToSayWhatTheyNeed"\)\}` : 'label="Ask agents to say what they need"';
+    const label = f === "client/display.tsx" ? String.raw`label=\{tr\("settings\.agents\.askAgentsToSayWhatTheyNeed"\)\}` : String.raw`label=\{uiText\("ui\.onboarding\.askAgentsToSayWhatTheyNeed"\)\}`;
     assert.match(ui, new RegExp(`${label}[^\\n]*\\n?[^\\n]*hint=\\{${hint}\\}`), `${f}: the one copy`);
     assert.doesNotMatch(ui, /only get the instruction/);
   }

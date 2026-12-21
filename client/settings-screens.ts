@@ -56,7 +56,7 @@ function TabReveal({ screen: Screen, tab, ...props }: PluginSurfaceProps & { cat
 export function createSettings(client: Pick<PluginClientContext, "addSettingsScreen" | "openSettings">, Screen: SettingsScreenComponent, store: KeyValue = deviceStorage, tr: Tr = english) {
   const native = hasNativeSettingsTabs(client);
   const removers = native
-    ? SETTINGS_CATEGORIES.map(cat => client.addSettingsScreen({ id: screenId(cat.id), title: cat.title, icon: cat.icon,
+    ? SETTINGS_CATEGORIES.map(cat => client.addSettingsScreen({ id: screenId(cat.id), title: tr(`ui.preferences.${cat.id}`), icon: cat.icon,
       Component: (props: PluginSurfaceProps) => createElement(TabReveal, { ...props, category: cat.id, screen: Screen, tab: screenId(cat.id) }) }))
     : [client.addSettingsScreen({ id: SETTINGS_SCREEN, title: tr("settings.navigation.followUp"), icon: FOLLOW_UP_ICON, Component: (props: PluginSurfaceProps) => createElement(Screen, props) })];
   /** `category` may be anything a caller passes (a press event too): only a known category counts. */

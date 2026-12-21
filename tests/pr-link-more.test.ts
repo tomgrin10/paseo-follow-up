@@ -20,7 +20,7 @@ test("a linked item that is a PR previews and opens it", () => {
 test("the workspace PR sheet offers the PR's page in Pull requests while the feature is on", () => {
   const s = src("client/pr-sheet.tsx");
   assert.match(s, /useFeatureOn\("prs"\)/);
-  assert.match(s, /title="Open in Pull requests"[\s\S]{0,300}openPrPage\(/);
+  assert.match(s, /title=\{uiText\("ui\.prSheet\.openInPullRequests"\)\}[\s\S]{0,300}openPrPage\(/);
 });
 
 import { waitingFor, type HomeModel, type Workstream } from "../shared/home.ts";

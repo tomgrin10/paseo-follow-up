@@ -16,7 +16,7 @@ import { build } from "esbuild";
 import { buildClientEntry, CLIENT_EXTERNALS, stripTranslatorNotes, textKeyIds, shortenTextKeys } from "../scripts/build-client.mjs";
 import { paseoCompile, sizeOf, growthBase, baseSizeAt, assertNotMissingGenerated, addedReasons, judgeClientSize, parseReason, parseCap, capAt, GROWTH_ALLOWANCE, CAP_HEADROOM } from "../scripts/client-size.mjs";
 import * as babel from "@babel/core";
-import { english, englishText, flatKeys, textNotes } from "../shared/i18n";
+import { english, englishText, flatKeys, textNotes, translator } from "../shared/i18n";
 import { readFileSync, readdirSync } from "node:fs";
 import { tempDir } from "./support/store-temp-dir";
 
@@ -29,8 +29,9 @@ import { tempDir } from "./support/store-temp-dir";
  * and 2,309,677 / 721,605 after (-151,579 / -28,527); main after it 2,313,005 / 722,658. 2026-12-19: main d83a6e60 (after issue triage and other 12-18 merges) 2,378,427 /
  * 743,068, set to main + CAP_HEADROOM. 2026-12-21: main cae4b6d5 (after train w5: Telegram images and others) 2,390,226 /
  * 752,933, set to main + CAP_HEADROOM (PR #1113, the Slack section).
+ * Traditional Chinese (Taiwan), packed: 2,654,546 / 812,540 including additional UI, within CAP_HEADROOM.
  */
-export const CLIENT_BUDGET = { raw: 2_439_378, gzip: 765_221 };
+export const CLIENT_BUDGET = { raw: 2_698_024, gzip: 822_998 };
 
 const root = fileURLToPath(new URL("..", import.meta.url));
 const shipped: string = await buildClientEntry();
@@ -216,6 +217,17 @@ test("no full text key reaches the compiled client: call sites and tables carry 
   assert.ok(leafKeys.length === Object.keys(textNotes()).length && pluralBases.length > 10, "the source still has its full keys");
   const left = [...leafKeys, ...pluralBases].filter(key => [`"${key}"`, `'${key}'`, `\`${key}\``].some(q => compiled.includes(q)));
   assert.deepEqual(left, [], "full keys in the compiled client: scripts/build-client.mjs (shortenTextKeys) missed them");
+});
+
+test("the packed Taiwan Chinese resource agrees with every source lookup", { timeout: 120_000 }, async () => {
+  const keys = [...leafKeys, ...pluralBases];
+  const vars = { count: 2, time: "09:00" };
+  const contents = 'import { translator } from "./shared/i18n"; const t = translator("zh-TW"); export const read = (v) => [' +
+    keys.map(key => 't(' + JSON.stringify(key) + ', v)').join(",") + '];';
+  const text: string = await buildClientEntry({ stdin: { contents, resolveDir: root, loader: "ts" } });
+  const mod = await import("data:text/javascript;base64," + Buffer.from(text).toString("base64"));
+  const t = translator("zh-TW");
+  assert.deepEqual(mod.read(vars), keys.map(key => t(key as never, vars)));
 });
 
 test("every key, plural forms too, reads the same English through the packed client's short ids (invariant 1092)", { timeout: 120_000 }, async () => {

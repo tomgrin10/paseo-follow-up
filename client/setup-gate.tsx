@@ -1,3 +1,4 @@
+import { useText } from "./i18n";
 import { useEffect, useRef, useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useRoutedRpc as useRpc } from "./fleet";
@@ -65,15 +66,16 @@ export function FinishSetupLine({ theme, compact }: { theme: Theme; compact: boo
   const view = useOnboarding().data;
   const reopen = useReopenSetup();
   useViewVersion();
+  const tr = useText();
   const line = finishSetupLine(view, setupClosed());
   if (!line) return null;
   // Where setup stopped, by the step's own title, so the line says what is left.
-  const meta = line.step === "intro" ? "Setup hasn't started yet." : `Next: ${TITLES[line.step]}`;
-  if (compact) return <Pressable accessibilityRole="button" accessibilityLabel={line.label} accessibilityHint={meta} onPress={reopen}
+  const meta = line.step === "intro" ? tr("ui.welcome.setupNotStarted") : tr("ui.welcome.nextStep", { step: TITLES[line.step] });
+  if (compact) return <Pressable accessibilityRole="button" accessibilityLabel={tr("ui.welcome.finishSetup")} accessibilityHint={meta} onPress={reopen}
     style={state => ({ flexDirection: "row", alignItems: "center", gap: 10, minHeight: 56, marginHorizontal: 16, paddingHorizontal: 14, paddingVertical: 10, borderRadius: 10, borderWidth: 1, borderColor: c.border, backgroundColor: state.pressed ? c.surface2 : c.surface1 })}>
     <Icon name="ListChecks" size={16} color={c.foregroundMuted} />
     <View style={{ flex: 1, minWidth: 0, gap: 1 }}>
-      <Text numberOfLines={1} style={t.label}>{line.label}</Text>
+      <Text numberOfLines={1} style={t.label}>{tr("ui.welcome.finishSetup")}</Text>
       <Text numberOfLines={1} style={t.meta}>{meta}</Text>
     </View>
     <Icon name="ChevronRight" size={16} color={c.foregroundMuted} />
@@ -81,7 +83,7 @@ export function FinishSetupLine({ theme, compact }: { theme: Theme; compact: boo
   return <View style={{ flexDirection: "row", alignItems: "center", gap: 10, marginHorizontal: 16, paddingLeft: 12, paddingRight: 4, paddingVertical: 4, borderRadius: 8, backgroundColor: c.surface1 }}>
     <Icon name="ListChecks" size={14} color={c.foregroundMuted} />
     <Text style={[t.meta, { flex: 1 }]}>{meta}</Text>
-    <Button theme={theme} kind="ghost" title={line.label} onPress={reopen} />
+    <Button theme={theme} kind="ghost" title={tr("ui.welcome.finishSetup")} onPress={reopen} />
   </View>;
 }
 

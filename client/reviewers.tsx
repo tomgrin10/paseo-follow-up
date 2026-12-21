@@ -69,6 +69,7 @@ function ReviewerChip({ r, theme, compact, onRemove }: { r: ReviewerEntry; theme
  * Suggestions load when the field is focused, once per repository (cached on the server too).
  */
 function AddReviewer({ repo, theme, compact, taken, onAdd }: { repo: string | null; theme: Theme; compact: boolean; taken: string[]; onAdd: (r: ReviewerEntry) => void }) {
+  const uiText = useText();
   const c = theme.colors; const t = text(c);
   const suggestRead = useRpc(reviewerSuggestionsRpc);
   const gitlab = !!repo && forgeOf(repo) === "gitlab";
@@ -83,23 +84,23 @@ function AddReviewer({ repo, theme, compact, taken, onAdd }: { repo: string | nu
   const typed = !!q && valid(q, repo) && !taken.some(l => sameLogin(l, q));
   return <View style={{ gap: 6 }}>
     <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
-      <Field accessibilityLabel={repo ? `Add a reviewer for ${repo}` : "Add a default reviewer"} value={value} placeholder="Login or org/team" placeholderTextColor={c.foregroundMuted}
+      <Field accessibilityLabel={repo ? uiText("ui.reviewers.addAReviewerFor", { value1: String(repo) }) : uiText("ui.reviewers.addADefaultReviewer")} value={value} placeholder={uiText("ui.reviewers.loginOrOrgTeam")} placeholderTextColor={c.foregroundMuted}
         autoCapitalize="none" autoCorrect={false} onFocus={() => { setFocused(true); setOpen(true); }} onBlur={() => setTimeout(() => setOpen(false), 150)}
         onKeyPress={e => { if (e.nativeEvent.key === "Escape") setOpen(false); }} onChangeText={v => { setValue(v); setOpen(true); }} onSubmitEditing={() => { if (typed) add({ login: q, name: null }); }}
         style={{ flex: 1, minWidth: 0, minHeight: compact ? 44 : 32, paddingHorizontal: 10, borderRadius: 6, borderWidth: 1, borderColor: c.border, color: c.foreground, fontSize: 13, backgroundColor: c.surface0 }} />
-      <Button theme={theme} compact={compact} icon="Plus" title="Add" disabled={!typed} accessibilityLabel={typed ? `Add ${q}` : "Add reviewer"} onPress={() => add({ login: q, name: null })} />
+      <Button theme={theme} compact={compact} icon="Plus" title={uiText("ui.reviewers.add")} disabled={!typed} accessibilityLabel={typed ? uiText("ui.reviewers.add2", { value1: String(q) }) : uiText("ui.reviewers.addReviewer")} onPress={() => add({ login: q, name: null })} />
     </View>
-    {!!q && !valid(q, repo) && <Text style={[t.small, { color: c.statusWarning }]}>{gitlab ? "Use a GitLab username like jane.doe." : "Use a GitHub login like octocat, or a team as org/team."}</Text>}
-    {gitlab && focused && !q && <Text style={t.small}>Suggestions aren't on GitLab yet. Type a username.</Text>}
+    {!!q && !valid(q, repo) && <Text style={[t.small, { color: c.statusWarning }]}>{gitlab ? uiText("ui.reviewers.useAGitLabUsernameLikeJaneDoe") : uiText("ui.reviewers.useAGitHubLoginLikeOctocatOr")}</Text>}
+    {gitlab && focused && !q && <Text style={t.small}>{uiText("ui.reviewers.suggestionsArenTOnGitLabYetType")}</Text>}
     {/* Invariant 819: the suggestions' rows in skeleton while they're read, never a static line. */}
-    {open && suggestions.isFetching && !suggestions.data && <AfterDelay><View accessible accessibilityLabel="Reading collaborators" style={{ borderRadius: 6, borderWidth: 1, borderColor: c.border, overflow: "hidden" }}>
+    {open && suggestions.isFetching && !suggestions.data && <AfterDelay><View accessible accessibilityLabel={uiText("ui.reviewers.readingCollaborators")} style={{ borderRadius: 6, borderWidth: 1, borderColor: c.border, overflow: "hidden" }}>
       {(["38%", "52%", "30%"] as const).map((w, i) => <View key={i} style={{ flexDirection: "row", alignItems: "center", gap: 8, minHeight: compact ? 44 : 30, paddingHorizontal: 10, borderTopWidth: i ? 1 : 0, borderTopColor: c.border }}>
         <Skeleton width={12} height={12} radius={6} color={skeletonColor(c)} /><Skeleton width={w} height={9} color={skeletonColor(c)} />
       </View>)}
     </View></AfterDelay>}
     {open && suggestions.data?.error && <Text style={t.small}>{suggestions.data.error}</Text>}
     {open && matches.length > 0 && <View style={{ borderRadius: 6, borderWidth: 1, borderColor: c.border, overflow: "hidden" }}>
-      {matches.map((s, i) => <Pressable key={s.login} accessibilityRole="button" accessibilityLabel={`Add ${s.name ?? s.login}`} onPress={() => add({ login: s.login, name: s.kind === "team" ? s.name : null })}
+      {matches.map((s, i) => <Pressable key={s.login} accessibilityRole="button" accessibilityLabel={uiText("ui.reviewers.add2", { value1: String(s.name ?? s.login) })} onPress={() => add({ login: s.login, name: s.kind === "team" ? s.name : null })}
         style={({ pressed, hovered }: { pressed: boolean; hovered?: boolean }) => ({ flexDirection: "row", alignItems: "center", gap: 8, minHeight: compact ? 44 : 30, paddingHorizontal: 10, borderTopWidth: i ? 1 : 0, borderTopColor: c.border, backgroundColor: pressed ? c.surface2 : hovered ? c.surface1 : "transparent" })}>
         <Icon name={s.kind === "team" ? "Users" : "User"} size={12} color={c.foregroundMuted} />
         <Text numberOfLines={1} style={[t.body, { flexShrink: 1 }]}>{s.login}</Text>
@@ -111,14 +112,15 @@ function AddReviewer({ repo, theme, compact, taken, onAdd }: { repo: string | nu
 
 /** One list (a repository, or the default for all repos) with its chips and Add reviewer. Saves on every change. */
 function ReviewerList({ repo, list, theme, compact, fallback, first, titled = true, startAdding = false }: { repo: string | null; list: ReviewerEntry[]; theme: Theme; compact: boolean; fallback?: string | null; first?: boolean; titled?: boolean; startAdding?: boolean }) {
+  const uiText = useText();
   const c = theme.colors; const t = text(c);
   const save = useRpc(saveReviewersRpc); const cache = useQueryClient(); const toast = useToast();
   const [adding, setAdding] = useState(startAdding);
   const change = useMutation({ mutationFn: (next: ReviewerEntry[]) => save({ repo, reviewers: next }), onSuccess: data => { cache.setQueryData(reviewerSettingsKey, data); setReviewerConfig(data.config); }, onError: error => toast.error(errorText(error)) });
-  const action = adding ? <Button theme={theme} compact={compact} kind="ghost" icon="Check" title="Done" accessibilityLabel={`Done adding to ${repo ?? "the default list"}`} onPress={() => setAdding(false)} />
-    : list.length < MAX_REVIEWERS ? <Button theme={theme} compact={compact} kind="ghost" icon="UserPlus" title="Add reviewer" accessibilityLabel={`Add reviewer to ${repo ?? "the default list"}`} onPress={() => setAdding(true)} /> : null;
+  const action = adding ? <Button theme={theme} compact={compact} kind="ghost" icon="Check" title={uiText("ui.reviewers.done")} accessibilityLabel={uiText("ui.reviewers.doneAddingTo", { value1: String(repo ?? "the default list") })} onPress={() => setAdding(false)} />
+    : list.length < MAX_REVIEWERS ? <Button theme={theme} compact={compact} kind="ghost" icon="UserPlus" title={uiText("ui.reviewers.addReviewer")} accessibilityLabel={uiText("ui.reviewers.addReviewerTo", { value1: String(repo ?? "the default list") })} onPress={() => setAdding(true)} /> : null;
   const chips = list.length > 0 ? list.map((r, i) => <ReviewerChip key={r.login} r={r} theme={theme} compact={compact} onRemove={change.isPending ? undefined : () => change.mutate(list.filter((_, j) => j !== i))} />)
-    : <Text style={[t.meta, titled ? null : { flex: 1, minWidth: 0 }]}>{fallback ?? "Nobody yet. Add reviewers opens a picker."}</Text>;
+    : <Text style={[t.meta, titled ? null : { flex: 1, minWidth: 0 }]}>{fallback ?? uiText("ui.reviewers.nobodyYetAddReviewersOpensAPicker")}</Text>;
   return <View style={{ gap: 8, paddingHorizontal: 14, paddingVertical: titled ? 12 : 8, paddingLeft: titled ? 14 : 58, borderTopWidth: first ? 0 : 1, borderTopColor: c.border }}>
     {titled ? <>
       <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
@@ -143,7 +145,7 @@ export function ReviewerSettings({ theme, compact = false }: { theme: Theme; com
   const query = useReviewerSettings();
   const data = query.data; const tr = useText();
   if (query.isPending) return <ReviewersSkeleton c={c} label={tr("settings.reviewers.loadingReviewers")} />;
-  if (query.error || !data) return <SettingsCard><SettingsAction label="Couldn't load reviewers" hint={query.error ? errorText(query.error) : undefined} actionLabel="Retry" onPress={() => void query.refetch()} /></SettingsCard>;
+  if (query.error || !data) return <SettingsCard><SettingsAction label={tr("ui.reviewers.couldnTLoadReviewers")} hint={query.error ? errorText(query.error) : undefined} actionLabel={tr("ui.reviewers.retry")} onPress={() => void query.refetch()} /></SettingsCard>;
   const own = data.repos.filter(r => (data.config.repos[r] ?? []).length > 0).sort((a, b) => a.localeCompare(b));
   const rest = data.repos.filter(r => !own.includes(r));
   const fallback = data.config.defaults.length ? `Uses the default: ${data.config.defaults.map(reviewerLabel).join(", ")}` : null;
@@ -151,7 +153,7 @@ export function ReviewerSettings({ theme, compact = false }: { theme: Theme; com
     <View style={{ borderRadius: 10, borderWidth: 1, borderColor: c.border, backgroundColor: c.surface1, overflow: "hidden" }}>
       <ReviewerList first repo={null} list={data.config.defaults} theme={theme} compact={compact} fallback="Nobody yet. Without a list, Add reviewers asks you who each time." />
     </View>
-    {data.repos.length > 0 ? <Disclosure id="reviewers.repos" title="Repositories" summary={reposSummary(data.repos, data.config)}
+    {data.repos.length > 0 ? <Disclosure id="reviewers.repos" title={tr("ui.reviewers.repositories")} summary={reposSummary(data.repos, data.config)}
       defaultOpen={!reviewersConfigured(data.config)} theme={theme} compact={compact}>
       <PagedRows items={own} theme={theme} compact={compact} noun="repositories" row={(repo, i) => <View key={repo} style={{ borderTopWidth: i ? 1 : 0, borderTopColor: c.border }}>
         <Disclosure framed={false} id={`reviewers.repo.${repo}`} title={repo} summary={repoSummary(data.config.repos[repo] ?? [], data.config.defaults)} defaultOpen={false} theme={theme} compact={compact}>
@@ -159,7 +161,7 @@ export function ReviewerSettings({ theme, compact = false }: { theme: Theme; com
         </Disclosure>
       </View>} />
       {rest.length > 0 && <DefaultRepos repos={rest} defaults={data.config.defaults} theme={theme} compact={compact} first={!own.length} />}
-    </Disclosure> : <Text style={t.meta}>Repositories show here once Follow-up has seen a PR in them.</Text>}
+    </Disclosure> : <Text style={t.meta}>{tr("ui.reviewers.repositoriesShowHereOnceFollowUpHas")}</Text>}
   </View>;
 }
 
@@ -190,6 +192,7 @@ function ReviewersSkeleton({ c, label }: { c: Theme["colors"]; label: string }) 
  * with the others). No third level, and the default's names aren't repeated per repository.
  */
 function DefaultRepos({ repos, defaults, theme, compact, first }: { repos: string[]; defaults: ReviewerEntry[]; theme: Theme; compact: boolean; first: boolean }) {
+  const uiText = useText();
   const c = theme.colors; const t = text(c);
   const [editing, setEditing] = useState<string | null>(null);
   // Chips wrap, so a page holds more of them than of rows.
@@ -198,7 +201,7 @@ function DefaultRepos({ repos, defaults, theme, compact, first }: { repos: strin
     <View style={{ paddingLeft: 36, paddingRight: 14, paddingVertical: 10, gap: 6 }}>
       <Text style={t.meta}>{`On the default${defaults.length ? ` (${defaults.map(reviewerLabel).join(", ")})` : ""}. Give one its own list:`}</Text>
       <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 6 }}>
-        {pageRepos.shown.map(repo => <Pressable key={repo} accessibilityRole="button" accessibilityLabel={`Give ${repo} its own list`} accessibilityState={{ selected: editing === repo }} onPress={() => setEditing(editing === repo ? null : repo)}
+        {pageRepos.shown.map(repo => <Pressable key={repo} accessibilityRole="button" accessibilityLabel={uiText("ui.reviewers.giveItsOwnList", { value1: String(repo) })} accessibilityState={{ selected: editing === repo }} onPress={() => setEditing(editing === repo ? null : repo)}
           style={state => ({ flexDirection: "row", alignItems: "center", gap: 5, minHeight: compact ? 44 : 28, paddingHorizontal: 8, borderRadius: 6, borderWidth: 1, borderColor: editing === repo ? c.foregroundMuted : c.border, backgroundColor: state.pressed ? c.surface2 : "transparent" })}>
           <Icon name="GitPullRequest" size={12} color={c.foregroundMuted} />
           <Text numberOfLines={1} style={{ color: c.foreground, fontSize: 12, lineHeight: 16 }}>{repo}</Text>
@@ -221,6 +224,7 @@ export function ReviewerPicker({ repo, author, theme, compact, busy, onCancel, o
   suggested?: readonly ReviewerEntry[];
   onCancel: () => void; onRequest: (reviewers: ReviewerEntry[], remember: boolean) => void;
 }) {
+  const uiText = useText();
   const c = theme.colors; const t = text(c);
   const settings = useReviewerSettings();
   const config = settings.data?.config;
@@ -234,12 +238,12 @@ export function ReviewerPicker({ repo, author, theme, compact, busy, onCancel, o
   const picked = options.filter(r => checked.includes(r.login.toLowerCase()) && !isAuthor(r));
   const toggle = (r: ReviewerEntry) => setChecked(v => v.includes(r.login.toLowerCase()) ? v.filter(x => x !== r.login.toLowerCase()) : [...v, r.login.toLowerCase()]);
   const sameAsSaved = picked.length === saved.length && picked.every((r, i) => sameLogin(r.login, saved[i].login));
-  return <SubmitScope enabled={picked.length > 0 && !busy} onSubmit={() => onRequest(picked, remember && !sameAsSaved)} accessibilityRole="summary" accessibilityLabel="Pick reviewers for this PR" style={{ gap: 8 }}>
-    {!options.length && <Text style={t.meta}>{`No reviewers set for ${repo}. Add who to ask on this PR.`}</Text>}
+  return <SubmitScope enabled={picked.length > 0 && !busy} onSubmit={() => onRequest(picked, remember && !sameAsSaved)} accessibilityRole="summary" accessibilityLabel={uiText("ui.reviewers.pickReviewersForThisPR")} style={{ gap: 8 }}>
+    {!options.length && <Text style={t.meta}>{uiText("ui.reviewers.noReviewersSetForAddWhoTo", { value1: String(repo) })}</Text>}
     {options.map(r => {
       const on = checked.includes(r.login.toLowerCase()) && !isAuthor(r);
       return <Pressable key={r.login} accessibilityRole="checkbox" accessibilityState={{ checked: on, disabled: isAuthor(r) }} aria-checked={on} disabled={isAuthor(r)}
-        accessibilityLabel={`${reviewerLabel(r)}${isAuthor(r) ? ", the PR author" : ""}`} onPress={() => toggle(r)}
+        accessibilityLabel={`${reviewerLabel(r)}${isAuthor(r) ? uiText("ui.reviewers.thePRAuthor") : ""}`} onPress={() => toggle(r)}
         style={({ pressed }) => ({ flexDirection: "row", alignItems: "center", gap: 10, minHeight: compact ? 44 : 30, paddingHorizontal: 4, borderRadius: 6, backgroundColor: pressed ? c.surface2 : "transparent", opacity: isAuthor(r) ? 0.5 : 1 })}>
         <View style={{ width: 16, height: 16, borderRadius: 4, borderWidth: 1, borderColor: on ? c.accent : c.border, backgroundColor: on ? c.accent : "transparent", alignItems: "center", justifyContent: "center" }}>
           {on && <Icon name="Check" size={11} color={c.accentForeground} />}
@@ -247,18 +251,18 @@ export function ReviewerPicker({ repo, author, theme, compact, busy, onCancel, o
         <Icon name={isTeam(r.login) ? "Users" : "User"} size={12} color={c.foregroundMuted} />
         <Text numberOfLines={1} style={[t.body, { flexShrink: 1 }]}>{reviewerLabel(r)}</Text>
         {reviewerLabel(r) !== r.login && <Text numberOfLines={1} style={[t.small, { flexShrink: 1 }]}>{r.login}</Text>}
-        {isAuthor(r) && <Text style={t.small}>author</Text>}
+        {isAuthor(r) && <Text style={t.small}>{uiText("ui.reviewers.author")}</Text>}
       </Pressable>;
     })}
     {options.length < MAX_REVIEWERS && <AddReviewer repo={repo} theme={theme} compact={compact} taken={[...options.map(r => r.login), ...(author ? [author] : [])]}
       onAdd={r => { setOptions(v => [...v, r]); setChecked(v => [...v, r.login.toLowerCase()]); }} />}
-    {picked.length > 0 && !sameAsSaved && <Switch theme={theme} compact={compact} label={`Remember these reviewers for ${repo}`} value={remember} onChange={setRemember}
-      hint="Saves the checked reviewers as this repository's list." />}
+    {picked.length > 0 && !sameAsSaved && <Switch theme={theme} compact={compact} label={uiText("ui.reviewers.rememberTheseReviewersFor", { value1: String(repo) })} value={remember} onChange={setRemember}
+      hint={uiText("ui.reviewers.savesTheCheckedReviewersAsThisRepository")} />}
     <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}>
       <Button shortcut theme={theme} compact={compact} kind="primary" icon="UserPlus" loading={busy} disabled={!picked.length || busy}
-        title={picked.length ? `Request ${picked.length === 1 ? reviewerLabel(picked[0]) : `${picked.length} reviewers`}` : "Request reviewers"}
-        accessibilityLabel={`Request ${picked.map(reviewerLabel).join(", ") || "nobody"}`} onPress={() => onRequest(picked, remember && !sameAsSaved)} />
-      <Button theme={theme} compact={compact} kind="ghost" title="Cancel" disabled={busy} onPress={onCancel} />
+        title={picked.length ? uiText("ui.reviewers.request", { value1: String(picked.length === 1 ? reviewerLabel(picked[0]) : `${picked.length} reviewers`) }) : uiText("ui.reviewers.requestReviewers")}
+        accessibilityLabel={uiText("ui.reviewers.request", { value1: String(picked.map(reviewerLabel).join(", ") || "nobody") })} onPress={() => onRequest(picked, remember && !sameAsSaved)} />
+      <Button theme={theme} compact={compact} kind="ghost" title={uiText("ui.reviewers.cancel")} disabled={busy} onPress={onCancel} />
     </View>
   </SubmitScope>;
 }

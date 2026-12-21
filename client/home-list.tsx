@@ -3,7 +3,6 @@ import { memo, useCallback, useEffect, useMemo, useRef, useState, type ReactNode
 import { useText } from "./i18n";
 import { WorkspaceLabel } from "./workspace-labels";
 import { useLineHover } from "./line-hover";
-import { NEW_NAME } from "../shared/new-name";
 import { Dimensions, Platform, View, type FlatList as NativeFlatList } from "react-native";
 import { fitLatch, foldsMore, settleFit } from "../shared/steady-fit";
 import { Pressable, Text } from "./text";
@@ -198,7 +197,7 @@ export function HomeList({ model, theme, dense = false, touch, selectedKey, onSe
         letterSpacing: item.key === "l:archived" && !touch ? 0.6 : 0, textTransform: item.key === "l:archived" && !touch ? "uppercase" : "none", paddingHorizontal: dense ? 8 : 16, ...(item.key === "l:older" && touch ? { paddingLeft: TOUCH_ROW_TEXT } : null), paddingTop: 12, paddingBottom: 4 }}>{item.text}</Text>;
       case "empty": return <View accessibilityRole="summary" style={{ marginHorizontal: 16, marginTop: 20, gap: 6 }}>
         <Text accessibilityRole="header" style={{ color: c.foreground, fontSize: 17, lineHeight: 23, fontWeight: "600" }}>{tr("home.homeList.nothingFollowedYet")}</Text>
-        <Text style={{ color: c.foregroundMuted, fontSize: 14, lineHeight: 20 }}>{tr("home.homeList.workspacesShowUpHereOnceTheirAgentsWork", { dispatch: NEW_NAME })}</Text>
+        <Text style={{ color: c.foregroundMuted, fontSize: 14, lineHeight: 20 }}>{tr("home.homeList.workspacesShowUpHereOnceTheirAgentsWork", { dispatch: tr("ui.welcome.dispatchLabel") })}</Text>
         {emptyAction ? <View style={{ flexDirection: "row", marginTop: 6 }}>{emptyAction}</View> : null}
       </View>;
       case "slot": return <View style={{ paddingVertical: 10 }}>{afterNeeds}</View>;

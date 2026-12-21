@@ -31,7 +31,7 @@ function changed() { for (const l of [...appListeners]) l(); }
 function hostSubscribe(listener: () => void): () => void {
   try { const off = appLocale.subscribe(listener); return typeof off === "function" ? off : () => {}; } catch { return () => {}; }
 }
-function subscribeAppLocale(listener: () => void): () => void {
+export function subscribeAppLocale(listener: () => void): () => void {
   appListeners.add(listener);
   if (appListeners.size === 1) unsubscribeHost = hostSubscribe(changed);
   return () => {
@@ -65,6 +65,9 @@ export function useText(): Tr {
 }
 
 /** Outside React (⌘K items, the row menu's builder): the setting's language, or the app's from the host. */
+export function currentLanguage(): string {
+  return resolveLocale(displayValues()?.language, appLocaleNow());
+}
 export function textNow(): Tr {
-  return translator(resolveLocale(displayValues()?.language, appLocaleNow()));
+  return translator(currentLanguage());
 }

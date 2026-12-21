@@ -1,5 +1,6 @@
 // The reply box under an agent's question: words, pasted images and the agent's / commands, sent through Paseo.
 // Its own module so the cards, the peek and the Assistant's panel use it without importing Home (invariant 357).
+import { useText } from "./i18n";
 import { useEffect, useRef, useState } from "react";
 import { Platform, View, type TextInput } from "react-native";
 import { AttachImageButton, ImageAttachmentsRow, ImageField, useImageAttachments } from "./image-attach";
@@ -27,6 +28,7 @@ export function ReplyBox({ theme, compact, agentName, onSend, placeholder = "Ans
   /** An agent whose draft this box keeps (client/reply-draft.ts): its words shared with the agent's composer where
    * Paseo allows, its images kept here, both surviving a fold, leaving and a reload, cleared on Send. */
   draft?: string }) {
+  const uiText = useText();
   const c = theme.colors;
   // A send under way keeps its words and images under the recipient's key until Paseo takes it (client/unsent-images.ts):
   // after a failure the box shows them again, even if it was closed and opened again, and Send sends them again.
@@ -84,12 +86,12 @@ export function ReplyBox({ theme, compact, agentName, onSend, placeholder = "Ans
     <SlashCommandList model={slash} theme={theme} compact={compact} anchor={composerRef} />
     {(!!img.images.length || !!img.refusal) && <View style={{ paddingHorizontal: 12, paddingTop: 10 }}><ImageAttachmentsRow model={img} theme={theme} compact={compact} /></View>}
     <View style={{ flexDirection: "row", alignItems: "flex-end", gap: 8, paddingLeft: 12, paddingRight: compact ? 1 : 6, paddingVertical: compact ? 0 : 6 }}>
-      <Field ref={r => { inputRef.current = r; grow.ref.current = r; }} onContentSizeChange={grow.onContentSizeChange} onSelectionChange={e => { caret.onSelectionChange(e); slash.onSelectionChange(e); }} accessibilityLabel={`Reply to ${agentName}`} accessibilityHint={compact && hint ? hint : undefined} onFocus={() => onFocusChange?.(true)} onBlur={() => onFocusChange?.(false)} value={value} onChangeText={setValue} placeholder={placeholder} placeholderTextColor={c.foregroundMuted} multiline
+      <Field ref={r => { inputRef.current = r; grow.ref.current = r; }} onContentSizeChange={grow.onContentSizeChange} onSelectionChange={e => { caret.onSelectionChange(e); slash.onSelectionChange(e); }} accessibilityLabel={uiText("ui.replyBox.replyTo", { value1: String(agentName) })} accessibilityHint={compact && hint ? hint : undefined} onFocus={() => onFocusChange?.(true)} onBlur={() => onFocusChange?.(false)} value={value} onChangeText={setValue} placeholder={placeholder} placeholderTextColor={c.foregroundMuted} multiline
         numberOfLines={compact ? 1 : undefined}
         style={{ flex: 1, height: grow.height, color: c.foreground, fontSize: 14, lineHeight: 20, paddingVertical: compact ? 13 : 6, textAlignVertical: "top", ...grow.resizeStyle, ...(Platform.OS === "web" ? { outlineStyle: "none" } as object : {}) }} />
       {mic.button}
       <AttachImageButton model={img} theme={theme} compact={compact} />
-      <IconButton theme={theme} compact={compact} icon="ArrowUp" label="Send" disabled={!value.trim() || sending || !!img.blocked} spinning={sending} onPress={() => void send()} color={value.trim() && !img.blocked ? c.foreground : undefined} />
+      <IconButton theme={theme} compact={compact} icon="ArrowUp" label={uiText("ui.replyBox.send")} disabled={!value.trim() || sending || !!img.blocked} spinning={sending} onPress={() => void send()} color={value.trim() && !img.blocked ? c.foreground : undefined} />
     </View>
     </View>
     </ImageField>

@@ -33,7 +33,7 @@ test("options: every surface draws them through the one shared row", async () =>
   assert.match(questions, /<OptionList c=\{c\} radio/, "the question's options are one grouped list");
   assert.match(brief, /<SharedOptionRow /, "the brief card's rows are the shared row");
   assert.match(brief, /<OptionList c=\{c\}>/, "the brief card's options are one grouped list");
-  assert.match(updates, /<OptionList c=\{c\} radio label="Updates">/);
+  assert.match(updates, /<OptionList c=\{c\} radio label=\{uiText\("ui\.updates\.updates"\)\}>/);
   // No surface keeps its own bordered option card.
   for (const [name, src] of [["questions", questions], ["brief", brief]] as const) assert.doesNotMatch(src, /borderRadius: 8, borderWidth: 1, borderColor: (selected|noted)/, name);
 });

@@ -1,3 +1,4 @@
+import { textNow } from "./i18n";
 import { useState, type ReactNode } from "react";
 import { PagedRows } from "./paged-list";
 import { useRoutedRpc as useRpc } from "./fleet";
@@ -66,7 +67,7 @@ export function useMergeButtons(w: Workspace | undefined): MergeButtons {
     const c = theme.colors; const t = text(c, compact);
     const scope = w ? mergeScope(w, prKey) : null;
     const pr = w?.prs.find(p => p.key === prKey);
-    if (!scope) return { label: null, notice: null, button: fallback ? <Button theme={theme} compact={compact} kind={kind} grow={grow} icon="GitMerge" title={`Merge ${pr ? refOf(pr.repo, pr.number) : ""}…`} accessibilityLabel={`Review and merge pull request ${pr?.number ?? ""}`} disabled={disabled} onPress={fallback} /> : null };
+    if (!scope) return { label: null, notice: null, button: fallback ? <Button theme={theme} compact={compact} kind={kind} grow={grow} icon="GitMerge" title={`Merge ${pr ? refOf(pr.repo, pr.number) : ""}…`} accessibilityLabel={textNow()("ui.mergeButton.reviewAndMergePullRequest", { value1: String(pr?.number ?? "") })} disabled={disabled} onPress={fallback} /> : null };
     const running = merge.isPending && merge.variables?.prKey === prKey;
     const outcome = outcomes[prKey];
     const submitted = outcome?.state === "submitted" || outcome?.state === "uncertain";

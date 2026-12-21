@@ -92,8 +92,8 @@ test("332: Dispatch has one plain icon, on every Dispatch surface and on no othe
   // Every Dispatch surface draws it: the row, Home's three buttons, ⌘K and its Settings tab.
   assert.match(await read("client/new-entry.tsx"), /icon=\{ROW_ICONS\.dispatch\}/);
   const home = await read("client/home.tsx");
-  assert.equal((home.match(/icon=\{NEW_ICON\} (title|label)=\{NEW_NAME\}/g) ?? []).length, 3, "Home's Dispatch buttons");
-  assert.ok(!/icon="Plus" (title|label)=\{NEW_NAME\}/.test(home), "no Dispatch button on Plus");
+  assert.equal((home.match(/icon=\{NEW_ICON\} (title|label)=\{tr\("ui\.welcome\.dispatchLabel"\)\}/g) ?? []).length, 3, "Home's Dispatch buttons");
+  assert.ok(!/icon="Plus" (title|label)=\{tr\("ui\.welcome\.dispatchLabel"\)\}/.test(home), "no Dispatch button on Plus");
   assert.match(await read("index.client.tsx"), /id: "follow-up-new"[^\n]*icon: NEW_ICON/, "⌘K");
   assert.match(await read("shared/settings-nav.ts"), /id: "new", title: NEW_WORK, icon: NEW_ICON/, "its Settings tab");
 });

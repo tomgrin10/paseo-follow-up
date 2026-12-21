@@ -1,3 +1,4 @@
+import { useText } from "./i18n";
 import { createContext, useContext, useEffect, useRef, useState } from "react";
 import { Image, Platform, View, type StyleProp, type TextStyle } from "react-native";
 import { useRoutedRpc as useRpc } from "./fleet";
@@ -139,6 +140,7 @@ export function chipReason(source: ImageSource): string {
  * and says why on hover.
  */
 export function ImageChip({ alt, src, colors: c, linkColor, open, style }: { alt: string; src: string; colors?: Colors; linkColor?: string; open?: (url: string) => void; style?: StyleProp<TextStyle> }) {
+  const uiText = useText();
   const label = chipLabel(alt);
   const source = imageSource(src);
   const remote = source.kind === "remote" && !!open;
@@ -151,19 +153,20 @@ export function ImageChip({ alt, src, colors: c, linkColor, open, style }: { alt
   const fill = remote ? null : { backgroundColor: c ? withAlpha(c.foregroundMuted, isLight(c) ? 0.08 : 0.14) : neutral, borderRadius: 4, ...(Platform.OS === "web" ? { paddingHorizontal: 5 } : null) };
   const look: StyleProp<TextStyle> = [style, fill, ink ? { color: ink } : null];
   if (remote) {
-    return <Text accessibilityRole="link" accessibilityLabel={`Open image: ${label}`} accessibilityHint="Opens in your browser"
-      {...(Platform.OS === "web" ? { href: source.src, hrefAttrs: { target: "_blank", rel: "noopener noreferrer" }, title: "Open the image in your browser" } : {})}
+    return <Text accessibilityRole="link" accessibilityLabel={uiText("ui.textImage.openImage", { value1: String(label) })} accessibilityHint={uiText("ui.textImage.opensInYourBrowser")}
+      {...(Platform.OS === "web" ? { href: source.src, hrefAttrs: { target: "_blank", rel: "noopener noreferrer" }, title: uiText("ui.textImage.openTheImageInYourBrowser") } : {})}
       onPress={(e: { preventDefault?: () => void; stopPropagation?: () => void }) => { e?.preventDefault?.(); e?.stopPropagation?.(); open!(source.src); }}
       style={look}>{pane ? null : glyph("Image")}{pane ? `${label} ` : ` ${label} `}{glyph("ExternalLink")}</Text>;
   }
   const reason = chipReason(source);
-  return <Text accessibilityLabel={`${label === "Image" ? "Image" : `Image: ${label}`}. ${reason}`} {...(Platform.OS === "web" ? { title: reason } : {})} style={look}>{glyph("Image")}{` ${label}`}</Text>;
+  return <Text accessibilityLabel={`${label === "Image" ? uiText("ui.textImage.image") : uiText("ui.textImage.image2", { value1: String(label) })}. ${reason}`} {...(Platform.OS === "web" ? { title: reason } : {})} style={look}>{glyph("Image")}{` ${label}`}</Text>;
 }
 
 /**
  * A thumbnail on its own line, or the chip when the source can't load here. `style` is the text's, for the chip's size.
  */
 export function TextImage({ alt, src: written, colors, linkColor, open, style }: { alt: string; src: string; colors?: Colors; linkColor?: string; open?: (url: string) => void; style?: StyleProp<TextStyle> }) {
+  const uiText = useText();
   const prImages = useContext(PrImagesContext);
   const fit = !!prImages;
   const src = prImages?.[written.trim()] ?? written;
@@ -212,12 +215,12 @@ export function TextImage({ alt, src: written, colors, linkColor, open, style }:
   const size = fitted ? { width, maxWidth: "100%" as const, aspectRatio: width / height } : { width, height };
   const frame = { ...size, borderRadius: 6, borderWidth: 1, borderColor: c ? withAlpha(c.border, 0.9) : neutral, backgroundColor: c ? withAlpha(c.foregroundMuted, 0.08) : neutral, overflow: "hidden" as const };
   // Still reading: the frame alone, at the thumbnail's size, so nothing below moves when it lands.
-  if (shown === undefined) return <View accessibilityLabel={label === "Image" ? "An image, loading" : `An image, loading: ${label}`} style={[frame, { alignSelf: "flex-start" }]} />;
-  const image: ViewedImage = { url: shown, label: label === "Image" ? "Image" : label, width: natural?.width ?? null, aspect: aspect ?? 4 / 3 };
+  if (shown === undefined) return <View accessibilityLabel={label === "Image" ? uiText("ui.textImage.anImageLoading") : uiText("ui.textImage.anImageLoading2", { value1: String(label) })} style={[frame, { alignSelf: "flex-start" }]} />;
+  const image: ViewedImage = { url: shown, label: label === "Image" ? uiText("ui.textImage.image") : label, width: natural?.width ?? null, aspect: aspect ?? 4 / 3 };
   const show = () => { if (comments) comments.open(image, self.current); else if (viewer) viewer(image, self.current); else setViewed(image); };
   return <View style={fit ? { width: "100%", alignItems: "flex-start" } : { alignSelf: "flex-start" }}>
-    <Pressable ref={self} accessibilityRole="button" accessibilityLabel={label === "Image" ? "View image" : `View image: ${label}`} accessibilityHint="Shows the image larger"
-      onPress={show} {...(Platform.OS === "web" ? { title: label === "Image" ? "View image" : label } as object : {})}
+    <Pressable ref={self} accessibilityRole="button" accessibilityLabel={label === "Image" ? uiText("ui.textImage.viewImage") : uiText("ui.textImage.viewImage2", { value1: String(label) })} accessibilityHint={uiText("ui.textImage.showsTheImageLarger")}
+      onPress={show} {...(Platform.OS === "web" ? { title: label === "Image" ? uiText("ui.textImage.viewImage") : label } as object : {})}
       style={state => ({ alignSelf: "flex-start", ...(fitted ? { maxWidth: "100%" } : null), borderRadius: 6, opacity: state.pressed ? 0.85 : 1, ...(Platform.OS === "web" ? { cursor: "zoom-in" } : null),
         ...((state as { focused?: boolean }).focused && c ? { outlineStyle: "solid", outlineWidth: 2, outlineColor: c.accent } : null) } as object)}>
       {state => <View style={[frame, (state as { hovered?: boolean }).hovered && c ? { borderColor: c.foregroundMuted } : null,

@@ -105,6 +105,7 @@ export function FollowPanel(props: PanelProps) {
 }
 
 export function PanelBody(props: PanelProps) {
+  const uiText = useText();
   // Paints from the client's live store; one small read of this workspace on open, no poll (1.4.0).
   const query = useWorkspace(props.live, props.workspaceId);
   const tabShowing = useTabShowing(props.workspaceId);
@@ -113,10 +114,10 @@ export function PanelBody(props: PanelProps) {
   const base = { flex: 1, backgroundColor: c.surface0 };
   if (query.pending) return <PanelSkeleton theme={props.theme} compact={props.layout.compact} />;
   if (query.error && !query.shown) return <View style={[base, { padding: props.layout.compact ? 16 : 12 }]}>
-    <Card theme={props.theme} compact={props.layout.compact} icon="CloudOff" title="Can't reach Follow-up" style={{ marginHorizontal: 0, marginTop: 0 }}>
+    <Card theme={props.theme} compact={props.layout.compact} icon="CloudOff" title={uiText("ui.panel.canTReachFollowUp")} style={{ marginHorizontal: 0, marginTop: 0 }}>
       <CardRow theme={props.theme} compact={props.layout.compact}>
-        <Text accessibilityRole="alert" style={[text(c).meta, { marginBottom: 10 }]}>The plugin didn't answer: {errorText(query.error)}. It may still be starting; your work is saved on the host.</Text>
-        <Button title="Try again" icon="RefreshCw" theme={props.theme} compact={props.layout.compact} loading={query.refetching} onPress={() => void query.refetch()} />
+        <Text accessibilityRole="alert" style={[text(c).meta, { marginBottom: 10 }]}>{uiText("ui.panel.thePluginDidnTAnswer")} {errorText(query.error)}{uiText("ui.panel.itMayStillBeStartingYourWork")}</Text>
+        <Button title={uiText("ui.panel.tryAgain")} icon="RefreshCw" theme={props.theme} compact={props.layout.compact} loading={query.refetching} onPress={() => void query.refetch()} />
       </CardRow>
     </Card>
   </View>;
@@ -135,11 +136,12 @@ export function PanelBody(props: PanelProps) {
 
 /** The old view's side panel while the workspace's Follow-up tab is on screen (invariant 278): its title and where the view is. */
 function ShowingInTab({ theme, title }: { theme: Theme; title: string }) {
+  const uiText = useText();
   const c = theme.colors;
   return <View testID="follow-up-view-panel-in-tab" style={{ flex: 1, backgroundColor: c.surface0 }}>
-    <View accessible accessibilityLabel={`${title}, showing in the Follow-up tab`} style={{ flexDirection: "row", alignItems: "baseline", gap: 6, paddingHorizontal: 12, paddingVertical: 10, borderBottomWidth: 1, borderBottomColor: c.border }}>
+    <View accessible accessibilityLabel={uiText("ui.panel.showingInTheFollowUpTab", { value1: String(title) })} style={{ flexDirection: "row", alignItems: "baseline", gap: 6, paddingHorizontal: 12, paddingVertical: 10, borderBottomWidth: 1, borderBottomColor: c.border }}>
       <Text numberOfLines={1} style={{ flexShrink: 1, color: c.foreground, fontSize: 13, fontWeight: "600" }}>{title}</Text>
-      <Text numberOfLines={1} style={{ flexShrink: 0, color: c.foregroundMuted, fontSize: 12 }}>Showing in the tab</Text>
+      <Text numberOfLines={1} style={{ flexShrink: 0, color: c.foregroundMuted, fontSize: 12 }}>{uiText("ui.panel.showingInTheTab")}</Text>
     </View>
   </View>;
 }
@@ -150,6 +152,7 @@ function ShowingInTab({ theme, title }: { theme: Theme; title: string }) {
  * frame reads as this view. With a list copy the view draws at once instead (the-view-draws-before-its-read).
  */
 function PanelSkeleton({ theme, compact }: { theme: Theme; compact: boolean }) {
+  const uiText = useText();
   const c = theme.colors; const pad = compact ? 16 : 12; const rowPad = compact ? 14 : 12; const bar = skeletonColor(c);
   const card = (title: `${number}%`, rows: [`${number}%`, `${number}%`][]) => <View style={{ marginHorizontal: pad, marginTop: 12, borderRadius: 8, borderWidth: 1, borderColor: c.border, overflow: "hidden" }}>
     <View style={{ flexDirection: "row", alignItems: "center", gap: 8, paddingHorizontal: rowPad, paddingTop: 10, paddingBottom: 8, minHeight: compact ? 44 : undefined }}>
@@ -160,7 +163,7 @@ function PanelSkeleton({ theme, compact }: { theme: Theme; compact: boolean }) {
       <View style={{ flex: 1, gap: 7, paddingTop: 3 }}><Skeleton width={a} height={10} color={bar} /><Skeleton width={b} height={8} color={bar} /></View>
     </View>)}
   </View>;
-  return <View accessible accessibilityLabel="Loading this workspace" style={{ flex: 1, backgroundColor: c.surface0 }}>
+  return <View accessible accessibilityLabel={uiText("ui.panel.loadingThisWorkspace")} style={{ flex: 1, backgroundColor: c.surface0 }}>
     <View style={{ padding: pad, gap: 10, borderBottomWidth: 1, borderBottomColor: c.border }}>
       <Skeleton width="55%" height={14} color={bar} />
       <Skeleton width="80%" height={9} color={bar} />
@@ -173,12 +176,13 @@ function PanelSkeleton({ theme, compact }: { theme: Theme; compact: boolean }) {
 
 /** A workspace Follow-up has nothing on yet (no agent, or opted out in Settings). Never a "Track" prompt. */
 function NothingYet({ theme, layout, loadError, openOverview, openSettings }: PanelProps & { loadError?: string | null }) {
+  const uiText = useText();
   const c = theme.colors; const t = text(c);
   const compact = layout.compact;
   if (!compact) return <View style={{ flex: 1, backgroundColor: c.surface0 }}>
     <PanelTop theme={theme} compact={compact} openOverview={openOverview} openSettings={openSettings} />
     <View style={{ padding: 12, gap: 8 }}>
-      <Text style={t.meta}>Nothing to follow here yet. Once an agent opens a PR or records a task in this workspace, its stack and tasks show up here.</Text>
+      <Text style={t.meta}>{uiText("ui.panel.nothingToFollowHereYetOnceAn")}</Text>
       {loadError && <Text accessibilityRole="alert" style={[t.meta, { color: c.statusDanger }]}>{loadError}</Text>}
     </View>
   </View>;
@@ -193,8 +197,8 @@ function NothingYet({ theme, layout, loadError, openOverview, openSettings }: Pa
     <PanelTop theme={theme} compact={compact} openOverview={openOverview} openSettings={openSettings} />
     <ScrollView style={STABLE_GUTTER} contentContainerStyle={{ padding: 16, paddingTop: 24, gap: 16 }}>
       <View style={{ gap: 6 }}>
-        <Text accessibilityRole="header" style={tp.title}>Nothing to follow here yet</Text>
-        <Text style={[tp.body, { color: c.foregroundMuted }]}>Once an agent opens a PR or records a task in this workspace, Follow-up tracks it here.</Text>
+        <Text accessibilityRole="header" style={tp.title}>{uiText("ui.panel.nothingToFollowHereYet")}</Text>
+        <Text style={[tp.body, { color: c.foregroundMuted }]}>{uiText("ui.panel.onceAnAgentOpensAPROr")}</Text>
       </View>
       <View>
         {steps.map(([icon, color, title, line], i) => <View key={title} style={{ flexDirection: "row", gap: 12 }}>
@@ -209,19 +213,20 @@ function NothingYet({ theme, layout, loadError, openOverview, openSettings }: Pa
         </View>)}
       </View>
       {loadError && <Text accessibilityRole="alert" style={[tp.meta, { color: c.statusDanger }]}>{loadError}</Text>}
-      <View style={{ flexDirection: "row" }}><Button theme={theme} compact kind="secondary" icon="Settings" title="Project settings" accessibilityHint="Choose which projects Follow-up tracks" onPress={() => openSettings("following")} /></View>
+      <View style={{ flexDirection: "row" }}><Button theme={theme} compact kind="secondary" icon="Settings" title={uiText("ui.panel.projectSettings")} accessibilityHint={uiText("ui.panel.chooseWhichProjectsFollowUpTracks")} onPress={() => openSettings("following")} /></View>
     </ScrollView>
   </View>;
 }
 
 /** The panel's top bar: back to Home, and settings. No other workspace's counts. */
 export function PanelTop({ theme, compact, openOverview, openSettings }: { theme: Theme; compact: boolean; openOverview: () => void; openSettings?: (category?: SettingsCategory) => void }) {
+  const uiText = useText();
   const c = theme.colors;
   return <View style={{ flexDirection: "row", alignItems: "center", gap: 6, paddingHorizontal: compact ? 12 : 8, paddingVertical: 6, borderBottomWidth: 1, borderBottomColor: c.border }}>
-    <Button theme={theme} compact={compact} kind="ghost" icon="House" title="Home" accessibilityHint="Opens Follow-up Home with every workspace" onPress={openOverview} />
+    <Button theme={theme} compact={compact} kind="ghost" icon="House" title={uiText("ui.panel.home")} accessibilityHint={uiText("ui.panel.opensFollowUpHomeWithEveryWorkspace")} onPress={openOverview} />
     <View style={{ flex: 1 }} />
     {openSettings && <VersionMark theme={theme} touch={compact} openSettings={openSettings} />}
-    {openSettings && <IconButton icon="Settings" label="Follow-up settings" onPress={() => openSettings()} theme={theme} compact={compact} />}
+    {openSettings && <IconButton icon="Settings" label={uiText("ui.panel.followUpSettings")} onPress={() => openSettings()} theme={theme} compact={compact} />}
   </View>;
 }
 
@@ -241,6 +246,7 @@ function useMainBrief(w: Workspace, inbox: InboxStore | undefined): Brief | null
 }
 
 export function PanelWorkspace(props: PanelProps & { workspace: Workspace; partial?: boolean; loadError?: string | null; /** The side panel beside this workspace's tab: the new view draws only its column (invariant 278). */ column?: boolean }) {
+  const uiText = useText();
   const [state, setState] = useTabState(props.tab, folds, { open: sessionFolds.get(props.workspaceId) ?? [] });
   const isOpen = (key: string) => state.open.includes(key);
   const toggle = (key: string) => { const next = isOpen(key) ? state.open.filter(k => k !== key) : [...state.open, key]; sessionFolds.set(props.workspaceId, next); setState({ open: next }); };
@@ -250,8 +256,8 @@ export function PanelWorkspace(props: PanelProps & { workspace: Workspace; parti
   const brief = useMainBrief(props.workspace, props.briefDeps ? props.inbox : undefined);
   const ask = brief && props.briefDeps ? { brief, card: <BriefCard {...({ item: { data: brief }, theme: props.theme, layout: { compact }, agentId: props.workspace.mainAgentId, deps: props.briefDeps, bare: true } as unknown as Parameters<typeof BriefCard>[0])} /> } : null;
   // The side panel opens the full view as a tab; the tab opens the main agent's chat.
-  const resize = place === "panel" ? (openView ? { icon: "Maximize2" as const, label: "Open in a tab", onPress: () => openView(props.workspaceId) } : null)
-    : navigation ? { icon: "MessageSquare" as const, label: "Open chat", onPress: () => openRowChat({ agentId: props.workspace.mainAgentId, workspaceId: props.workspace.id }, compact, chatOpeners(navigation, props)) } : null;
+  const resize = place === "panel" ? (openView ? { icon: "Maximize2" as const, label: uiText("ui.panel.openInATab"), onPress: () => openView(props.workspaceId) } : null)
+    : navigation ? { icon: "MessageSquare" as const, label: uiText("ui.panel.openChat"), onPress: () => openRowChat({ agentId: props.workspace.mainAgentId, workspaceId: props.workspace.id }, compact, chatOpeners(navigation, props)) } : null;
   return <WorkspaceView {...props} top={top} ask={ask} folds={{ isOpen, toggle }} resize={resize} />;
 }
 
@@ -259,6 +265,7 @@ export function PanelWorkspace(props: PanelProps & { workspace: Workspace; parti
 
 /** The moment the loop closes: the agent declared Done and every requirement settled. */
 function ShippedCard({ workspace: w, theme, compact, now }: { workspace: Workspace; theme: Theme; compact: boolean; now: number }) {
+  const uiText = useText();
   const c = theme.colors; const t = text(c);
   if (summary(w, now).status !== "done" || !w.completion) return null;
   const merged = w.prs.filter(p => p.snapshot?.state === "MERGED").length;
@@ -267,8 +274,8 @@ function ShippedCard({ workspace: w, theme, compact, now }: { workspace: Workspa
       <View style={{ flexDirection: "row", alignItems: "center", gap: 10 }}>
         <View accessibilityElementsHidden importantForAccessibility="no-hide-descendants" style={{ width: 30, height: 30, borderRadius: 15, alignItems: "center", justifyContent: "center", backgroundColor: c.statusSuccess }}><Icon name="Check" size={17} color={c.surface0} /></View>
         <View style={{ flex: 1 }}>
-          <Text accessibilityRole="header" style={[t.label, { fontSize: 14, color: c.foreground }]}>Shipped</Text>
-          <Text style={t.meta}>{merged ? `${merged} PR${merged === 1 ? "" : "s"} merged · ` : ""}declared {ago(w.completion.declaredAt, now)}</Text>
+          <Text accessibilityRole="header" style={[t.label, { fontSize: 14, color: c.foreground }]}>{uiText("ui.panel.shipped")}</Text>
+          <Text style={t.meta}>{merged ? `${merged} PR${merged === 1 ? "" : "s"} merged · ` : ""}{uiText("ui.panel.declared")} {ago(w.completion.declaredAt, now)}</Text>
         </View>
       </View>
       <RichText selectable style={[t.body, { color: c.foreground }]}>{w.completion.summary}</RichText>
@@ -276,7 +283,7 @@ function ShippedCard({ workspace: w, theme, compact, now }: { workspace: Workspa
         <View style={{ paddingTop: 2 }}><Icon name="CircleAlert" size={13} color={c.statusWarning} /></View>
         <Text style={[t.meta, { flex: 1, color: c.foreground }]}>{unconfirmedNote(w.completion.unconfirmed)}</Text>
       </View>}
-      <Text style={t.meta}>Archive the workspace from its menu when you're finished with it.</Text>
+      <Text style={t.meta}>{uiText("ui.panel.archiveTheWorkspaceFromItsMenuWhen")}</Text>
     </View>
   </Reveal>;
 }
@@ -298,7 +305,7 @@ function WorkspaceCard({ workspace: w, theme, compact, openAgent, browserReady, 
   const openUrl = (url: string) => openLinkQuietly(url, { workspaceId: w.id });
   const summariesOn = useSummariesOn();
   // Quiet and folded by default; open or closed is remembered per device, like every panel section.
-  return <Card theme={theme} compact={compact} icon="SlidersHorizontal" title="Spec, agent and recovery" fold={{ id: "workspace", defaultOpen: false }}>
+  return <Card theme={theme} compact={compact} icon="SlidersHorizontal" title={tr("ui.panel.specAgentAndRecovery")} fold={{ id: "workspace", defaultOpen: false }}>
     <>
       <SpecRow workspace={w} theme={theme} compact={compact} onEdit={editSpec} />
       <LinkedItemsRow workspace={w} theme={theme} compact={compact} />
@@ -306,11 +313,11 @@ function WorkspaceCard({ workspace: w, theme, compact, openAgent, browserReady, 
       <CardRow theme={theme} compact={compact}>
         <View style={{ flexDirection: "row", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
           <View style={{ flex: 1, minWidth: 160, gap: 2 }}>
-            <Text style={t.label}>Main agent</Text>
+            <Text style={t.label}>{tr("ui.panel.mainAgent")}</Text>
             <MainAgentName agentId={w.mainAgentId} theme={theme} />
-            <Text style={t.meta}>Owns the PRs, tasks and the Done call. Repairs are sent here.</Text>
+            <Text style={t.meta}>{tr("ui.panel.ownsThePRsTasksAndTheDone")}</Text>
           </View>
-          {openAgent && <Button theme={theme} compact={compact} icon="MessageSquare" title="Open" accessibilityLabel="Open main agent" onPress={() => openAgent(w.mainAgentId)} />}
+          {openAgent && <Button theme={theme} compact={compact} icon="MessageSquare" title={tr("ui.panel.open")} accessibilityLabel={tr("ui.panel.openMainAgent")} onPress={() => openAgent(w.mainAgentId)} />}
         </View>
         <MainChangeNotice workspace={w} theme={theme} compact={compact} />
         <PagedRows items={w.contributorAgentIds ?? []} theme={theme} compact={compact} noun="agents" row={id => <OtherRootAgent key={id} agentId={id} workspace={w} theme={theme} compact={compact} openAgent={openAgent} mainAgentId={w.mainAgentId} />} />
@@ -318,8 +325,8 @@ function WorkspaceCard({ workspace: w, theme, compact, openAgent, browserReady, 
       <CardRow theme={theme} compact={compact}>
         <View style={{ gap: 8 }}>
           <View style={{ gap: 2 }}>
-            <Text style={t.label}>Recovery</Text>
-            <Text style={t.meta}>A separate agent reads this workspace's history to find PRs and tasks Follow-up missed. It never edits code or messages the main agent.</Text>
+            <Text style={t.label}>{tr("ui.panel.recovery")}</Text>
+            <Text style={t.meta}>{tr("ui.panel.aSeparateAgentReadsThisWorkspaceS")}</Text>
           </View>
           {recoveryState && <Text style={[t.meta, { color: c.foreground }]}>{recoveryState}{last?.settledAt ? ` · ${ago(last.settledAt)}` : ""}</Text>}
           {!!last?.result && <RichText linkColor={c.foreground} numberOfLines={4} selectable style={t.meta}>{last.result}</RichText>}
@@ -327,7 +334,7 @@ function WorkspaceCard({ workspace: w, theme, compact, openAgent, browserReady, 
             {actions.primary.kind === "run-queued" ? <Button title={actions.primary.title} theme={theme} compact={compact} loading={runQueued.isPending} onPress={() => runQueued.mutate(last!.id)} />
               : actions.primary.kind === "retry" ? <Button title={actions.primary.title} icon="RefreshCw" theme={theme} compact={compact} loading={retry.isPending} onPress={() => retry.mutate(last!.id)} />
               : <Button title={actions.primary.title} icon="History" theme={theme} compact={compact} loading={actions.primary.loading} disabled={actions.primary.disabled} onPress={() => recovery.mutate()} />}
-            {actions.openAgent && openAgent && <Button title="Open recovery agent" kind="ghost" theme={theme} compact={compact} onPress={() => openAgent(last!.recipientAgentId!)} />}
+            {actions.openAgent && openAgent && <Button title={tr("ui.panel.openRecoveryAgent")} kind="ghost" theme={theme} compact={compact} onPress={() => openAgent(last!.recipientAgentId!)} />}
           </View>
         </View>
       </CardRow>
@@ -335,10 +342,10 @@ function WorkspaceCard({ workspace: w, theme, compact, openAgent, browserReady, 
       {active && browserReady === false && w.prs.some(p => !settledForDisplay(p) && p.snapshot && viaGraphite(p)) && <CardRow theme={theme} compact={compact}>
         <View style={{ gap: 8 }}>
           <View style={{ gap: 2 }}>
-            <Text style={t.label}>Merge when ready</Text>
-            <Text style={t.meta}>Optional. With Send to Paseo paired and Graphite open in Chrome, each open PR gets a When ready switch. Chrome asks before each change unless you allowed it for the repository.</Text>
+            <Text style={t.label}>{tr("ui.panel.mergeWhenReady")}</Text>
+            <Text style={t.meta}>{tr("ui.panel.optionalWithSendToPaseoPairedAnd")}</Text>
           </View>
-          <Button title="Open Graphite" icon="ExternalLink" theme={theme} compact={compact} accessibilityLabel="Connect Graphite" onPress={() => openUrl("https://app.graphite.com")} />
+          <Button title={tr("ui.panel.openGraphite")} icon="ExternalLink" theme={theme} compact={compact} accessibilityLabel={tr("ui.panel.connectGraphite")} onPress={() => openUrl("https://app.graphite.com")} />
         </View>
       </CardRow>}
     </>
@@ -365,6 +372,7 @@ function useAgentTitle(agentId: string): string {
  * through the same developer action as Make main agent, which no cooldown blocks.
  */
 function MainChangeNotice({ workspace: w, theme, compact }: { workspace: Workspace; theme: Theme; compact: boolean }) {
+  const uiText = useText();
   const c = theme.colors; const t = text(c);
   const now = useNow(60_000);
   const change = recentMainChange(w, now);
@@ -380,9 +388,9 @@ function MainChangeNotice({ workspace: w, theme, compact }: { workspace: Workspa
   return <View style={{ flexDirection: "row", alignItems: "center", gap: 8, flexWrap: "wrap", marginTop: 10 }}>
     {/* The new main's name is the card's title right above, so the line names only who it took over from. */}
     <Text numberOfLines={3} accessibilityLabel={`${to} took over from ${from} ${ago(change.at, now)}${change.reason ? `. ${change.reason}` : ""}`} style={[t.meta, { flex: 1, minWidth: 200 }]}>
-      <Text style={{ color: c.foreground }}>Took over from {from}</Text> · {ago(change.at, now)}{change.reason ? ` · ${change.reason}` : ""}
+      <Text style={{ color: c.foreground }}>{uiText("ui.panel.tookOverFrom")} {from}</Text> · {ago(change.at, now)}{change.reason ? ` · ${change.reason}` : ""}
     </Text>
-    {canUndo && <Button theme={theme} compact={compact} kind="ghost" title="Undo" accessibilityLabel={`Undo: make ${from} the main agent again`} accessibilityHint={`Tasks, questions and Done move back to ${from}.`} loading={undo.isPending} disabled={undo.isPending} onPress={() => undo.mutate()} />}
+    {canUndo && <Button theme={theme} compact={compact} kind="ghost" title={uiText("ui.panel.undo")} accessibilityLabel={uiText("ui.panel.undoMakeTheMainAgentAgain", { value1: String(from) })} accessibilityHint={uiText("ui.panel.tasksQuestionsAndDoneMoveBackTo", { value1: String(from) })} loading={undo.isPending} disabled={undo.isPending} onPress={() => undo.mutate()} />}
   </View>;
 }
 
@@ -397,6 +405,7 @@ function MainAgentName({ agentId, theme }: { agentId: string; theme: Theme }) {
  * its own Make main agent: that is the undo, and the toast says so instead of a confirmation step.
  */
 function OtherRootAgent({ agentId, mainAgentId, workspace: w, theme, compact, openAgent }: { agentId: string; mainAgentId: string; workspace: Workspace; theme: Theme; compact: boolean; openAgent?: (id: string) => void }) {
+  const uiText = useText();
   const c = theme.colors; const t = text(c, compact);
   const title = useAgentTitle(agentId); const formerTitle = useAgentTitle(mainAgentId);
   const control = useRpc(controlRpc); const cache = useQueryClient(); const toast = useToast();
@@ -409,12 +418,12 @@ function OtherRootAgent({ agentId, mainAgentId, workspace: w, theme, compact, op
   return <View style={{ gap: 8, marginTop: 10, paddingTop: 10, borderTopWidth: 1, borderTopColor: c.border }}>
     <View style={{ gap: 2 }}>
       <Text numberOfLines={1} style={compact ? t.label : [t.meta, { color: c.foreground }]}>{title}</Text>
-      <Text style={t.meta}>Can add PRs here. Can't ask you questions or call Done.</Text>
+      <Text style={t.meta}>{uiText("ui.panel.canAddPRsHereCanTAsk")}</Text>
     </View>
     {/* Phones: the two actions split one row (no wrap into a second row). */}
     {(openAgent || canPromote) && <View style={{ flexDirection: "row", flexWrap: compact ? "nowrap" : "wrap", gap: 8 }}>
-      {canPromote && <Button theme={theme} compact={compact} grow={compact} title="Make main agent" accessibilityLabel={`Make ${title} the main agent`} accessibilityHint={`Tasks, questions and Done move from ${formerTitle} to ${title}.`} loading={promote.isPending} disabled={promote.isPending} onPress={() => promote.mutate()} />}
-      {openAgent && <Button theme={theme} compact={compact} kind={compact ? "secondary" : "ghost"} icon="MessageSquare" title="Open" accessibilityLabel={`Open ${title}`} onPress={() => openAgent(agentId)} />}
+      {canPromote && <Button theme={theme} compact={compact} grow={compact} title={uiText("ui.panel.makeMainAgent")} accessibilityLabel={uiText("ui.panel.makeTheMainAgent", { value1: String(title) })} accessibilityHint={uiText("ui.panel.tasksQuestionsAndDoneMoveFromTo", { value1: String(formerTitle), value2: String(title) })} loading={promote.isPending} disabled={promote.isPending} onPress={() => promote.mutate()} />}
+      {openAgent && <Button theme={theme} compact={compact} kind={compact ? "secondary" : "ghost"} icon="MessageSquare" title={uiText("ui.panel.open")} accessibilityLabel={uiText("ui.panel.open2", { value1: String(title) })} onPress={() => openAgent(agentId)} />}
     </View>}
   </View>;
 }
@@ -498,6 +507,7 @@ function Columns({ cards, columns, keep }: { cards: readonly PanelCard[]; column
 
 /** A pending permission of one agent in the workspace, with Allow and Deny, in Needs you (`permissions`). */
 function AgentPermissions({ agentId, theme, compact }: { agentId: string; theme: Theme; compact: boolean }) {
+  const uiText = useText();
   const agent = useAgentLive(agentId);
   const toast = useToast();
   const [busy, setBusy] = useState<string | null>(null);
@@ -507,7 +517,7 @@ function AgentPermissions({ agentId, theme, compact }: { agentId: string; theme:
     catch (e) { toast.error(errorText(e)); } finally { setBusy(null); }
   };
   return <>{agent.permissions.map(p => <View key={p.id} style={{ padding: compact ? 14 : 12, borderTopWidth: 1, borderTopColor: theme.colors.border }}>
-    <PermissionBlock p={p} theme={theme} compact={compact} busy={busy === p.id} primary note="Allow runs it once. Deny stops it." onRespond={r => void respond(p.id, r)} />
+    <PermissionBlock p={p} theme={theme} compact={compact} busy={busy === p.id} primary note={uiText("ui.panel.allowRunsItOnceDenyStopsIt")} onRespond={r => void respond(p.id, r)} />
   </View>)}</>;
 }
 
@@ -544,6 +554,7 @@ function WorkspaceViewBody({ theme, layout, workspace: w, navigation, loadError,
   dock?: (s: DockState) => ReactNode;
   onSent?: () => void;
 }) {
+  const uiText = useText();
   const control = useRpc(controlRpc); const refresh = useRpc(refreshRpc); const browserRead = useRpc(browserStatusRpc);
   // The new workspace view (invariant 220): only while Display enable_workspace_view_beta is on.
   const newView = useNewView();
@@ -673,7 +684,7 @@ function WorkspaceViewBody({ theme, layout, workspace: w, navigation, loadError,
         {guard("view", <ViewR inbox={inbox} workspace={w} theme={theme} compact={compact} now={now} place={place} wide={wideR} width={width} column={column} header={guard("header", rHead)} top={place === "home" ? top : undefined} jump={jump} rows={rows} subagents={subagents} openAgent={openAgent}
           browserReady={browser.data?.ready ?? false}
           parts={{ messages: guard("messages", <MessagesCard workspace={w} theme={theme} compact={compact} openAgent={openAgent} now={now} />), permissions: permissions?.node ?? null, permissionCount: permissions?.count ?? 0,
-            brief: ask?.card ? { title: mainBrief?.ask || "The main agent asks", card: guard("brief", ask.card), ask: ask.brief } : null, editLinks: linkSheets.open, asked }} />)}
+            brief: ask?.card ? { title: mainBrief?.ask || uiText("ui.panel.theMainAgentAsks"), card: guard("brief", ask.card), ask: ask.brief } : null, editLinks: linkSheets.open, asked }} />)}
       </PeekHost>
       {guard("pr-sheet", <PrSheet workspace={w} prKey={detailPending ? null : sheet?.key ?? null} intent={sheet?.intent ?? null} theme={theme} compact={compact} browserReady={browser.data?.ready ?? false} onClose={() => setSheet(null)} />)}
       {guard("question-sheet", <QuestionSheet workspace={w} questionId={detailPending ? null : question} fallback={oldQuestion} theme={theme} compact={compact} openAgent={openAgent} onClose={() => setQuestion(null)} />)}

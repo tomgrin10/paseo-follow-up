@@ -39,13 +39,14 @@ const MODE_LABEL: Record<PlanMode, string> = { compass: "From a source", link: "
  * (set_compass, and set_brief_settings for the brief's own When).
  */
 export function MorningBriefCategory({ theme, compact }: { theme: Theme; compact: boolean }) {
+  const uiText = useText();
   const c = theme.colors;
   const read = useRoutedRpc(briefSettingsRpc);
   const query = useQuery({ queryKey: briefSettingsKey, queryFn: async () => await read({}) as BriefSettingsView, refetchInterval: 15_000 });
   const sources = useSourcesView();
   const overseerOn = useFeatureOn("overseer");
-  if (query.isPending) return <SettingsSkeleton rows={2} c={c} label="Loading Sources settings" />;
-  if (query.error || !query.data) return <SettingsCard><SettingsAction label="Couldn't load Sources settings" hint={query.error ? errorText(query.error) : undefined} actionLabel="Retry" onPress={() => void query.refetch()} /></SettingsCard>;
+  if (query.isPending) return <SettingsSkeleton rows={2} c={c} label={uiText("ui.morningBriefSettings.loadingSourcesSettings")} />;
+  if (query.error || !query.data) return <SettingsCard><SettingsAction label={uiText("ui.morningBriefSettings.couldnTLoadSourcesSettings")} hint={query.error ? errorText(query.error) : undefined} actionLabel={uiText("ui.morningBriefSettings.retry")} onPress={() => void query.refetch()} /></SettingsCard>;
   // Compass's one switch leads the tab (invariant 242); everything under it is muted while it's off, and kept.
   return <>
     {/* Setup by conversation leads the tab: the Overseer finds, tests and connects what's missing. */}
@@ -106,25 +107,25 @@ function InputRows({ view, sources, theme, compact }: { view: BriefSettingsView;
   const toastCopy = (command: string) => { void copyText(command).then(() => toast.show("Copied", { variant: "success" }), () => toast.error("Couldn't copy here")); };
   const q = view.queue;
   const detail = (row: BriefSource): { line: string; body: ReactNode } | null => {
-    if (row.recipe === "linear") return { line: q.states.map(queueStateLabel).join(", "), body: <ChipGroup label="Counts as the queue" hint="Issues assigned to you in these states. At least one."
+    if (row.recipe === "linear") return { line: q.states.map(queueStateLabel).join(", "), body: <ChipGroup label={tr("ui.morningBriefSettings.countsAsTheQueue")} hint={tr("ui.morningBriefSettings.issuesAssignedToYouInTheseStates")}
       options={QUEUE_STATE_TYPES.map(st => ({ value: st, label: queueStateLabel(st) }))} value={q.states} disabled={windows.isPending}
       onChange={states => windows.mutate({ states: states as typeof q.states })} theme={theme} compact={compact} /> };
-    if (row.recipe === "chat") return { line: `last ${q.chatHours} h`, body: <SettingsCard><SettingsSelect label="AI priority reads chat from" hint={tr("settings.hints.chatWindow")} value={String(q.chatHours)} disabled={windows.isPending}
-      options={[24, 48, 72].map(h => ({ value: String(h), label: `Last ${h} h` }))} onValueChange={v => windows.mutate({ chatHours: Number(v) as 24 | 48 | 72 })} /></SettingsCard> };
-    if (row.recipe === "calendar") return { line: q.calendarDays === 2 ? "today and tomorrow" : "today", body: <SettingsCard><SettingsSelect label="AI priority reads meetings for" hint={tr("settings.hints.meetingsWindow")} value={String(q.calendarDays)} disabled={windows.isPending}
-      options={[{ value: "1", label: "Today" }, { value: "2", label: "Today and tomorrow" }]} onValueChange={v => windows.mutate({ calendarDays: Number(v) as 1 | 2 })} /></SettingsCard> };
+    if (row.recipe === "chat") return { line: tr("ui.morningBriefSettings.lastH", { value1: String(q.chatHours) }), body: <SettingsCard><SettingsSelect label={tr("ui.morningBriefSettings.aiPriorityReadsChatFrom")} hint={tr("settings.hints.chatWindow")} value={String(q.chatHours)} disabled={windows.isPending}
+      options={[24, 48, 72].map(h => ({ value: String(h), label: tr("ui.morningBriefSettings.lastH2", { value1: String(h) }) }))} onValueChange={v => windows.mutate({ chatHours: Number(v) as 24 | 48 | 72 })} /></SettingsCard> };
+    if (row.recipe === "calendar") return { line: q.calendarDays === 2 ? tr("ui.morningBriefSettings.todayAndTomorrow") : tr("ui.morningBriefSettings.today"), body: <SettingsCard><SettingsSelect label={tr("ui.morningBriefSettings.aiPriorityReadsMeetingsFor")} hint={tr("settings.hints.meetingsWindow")} value={String(q.calendarDays)} disabled={windows.isPending}
+      options={[{ value: "1", label: tr("ui.morningBriefSettings.today2") }, { value: "2", label: tr("ui.morningBriefSettings.todayAndTomorrow2") }]} onValueChange={v => windows.mutate({ calendarDays: Number(v) as 1 | 2 })} /></SettingsCard> };
     return null;
   };
   return <>
-    {query.isPending && <View style={{ borderTopWidth: 1, borderTopColor: c.border }}><AfterDelay><SkeletonRows rows={3} rowHeight={compact ? 56 : 44} inset={compact ? 14 : 12} color={skeletonColor(c)} label="Checking sources" /></AfterDelay></View>}
-    {query.error && <View style={{ padding: compact ? 14 : 12, borderTopWidth: 1, borderTopColor: c.border }}><Warning text={`Couldn't read the built-in sources: ${errorText(query.error)}`} action={<Button title="Retry" kind="ghost" theme={theme} compact={compact} onPress={() => void query.refetch()} />} theme={theme} compact={compact} /></View>}
+    {query.isPending && <View style={{ borderTopWidth: 1, borderTopColor: c.border }}><AfterDelay><SkeletonRows rows={3} rowHeight={compact ? 56 : 44} inset={compact ? 14 : 12} color={skeletonColor(c)} label={tr("ui.morningBriefSettings.checkingSources")} /></AfterDelay></View>}
+    {query.error && <View style={{ padding: compact ? 14 : 12, borderTopWidth: 1, borderTopColor: c.border }}><Warning text={tr("ui.morningBriefSettings.couldnTReadTheBuiltInSources", { value1: String(errorText(query.error)) })} action={<Button title={tr("ui.morningBriefSettings.retry")} kind="ghost" theme={theme} compact={compact} onPress={() => void query.refetch()} />} theme={theme} compact={compact} /></View>}
     {used.length > 0 && <View style={{ paddingHorizontal: compact ? 14 : 12, paddingTop: 12, paddingBottom: 2, borderTopWidth: 1, borderTopColor: c.border }}>
-      <Text style={[t.meta, { color: c.foreground, fontWeight: "600" }]}>Built in</Text>
+      <Text style={[t.meta, { color: c.foreground, fontWeight: "600" }]}>{tr("ui.morningBriefSettings.builtIn")}</Text>
     </View>}
     <PagedRows items={[...used, ...askable]} theme={theme} compact={compact} noun="sources" row={(row, i) => <View key={row.id}>
       {i === used.length && <View style={{ paddingHorizontal: compact ? 14 : 12, paddingTop: 12, paddingBottom: 2, borderTopWidth: 1, borderTopColor: c.border, gap: 2 }}>
-        <Text style={[t.meta, { color: c.foreground, fontWeight: "600" }]}>Other servers</Text>
-        <Text style={t.meta}>No recipe fits these. Preview one to see what a fast model would pick out for you.</Text>
+        <Text style={[t.meta, { color: c.foreground, fontWeight: "600" }]}>{tr("ui.morningBriefSettings.otherServers")}</Text>
+        <Text style={t.meta}>{tr("ui.morningBriefSettings.noRecipeFitsThesePreviewOneTo")}</Text>
       </View>}
       <SourceRow row={row} first={false} theme={theme} compact={compact} checking={checking} sweepAt={q.sweepAt} detail={detail(row)}
         busy={data!.retrying.includes(row.id) || (!!pending && (pending.retry === row.id || (pending.on ? row.id in pending.on : false)))}
@@ -148,28 +149,28 @@ function ConnectionsSection({ sources, theme, compact }: { sources: SourcesState
   if (!data) return null;
   const notRead = data.sources.filter(r => r.kind === "skipped");
   const checking = !!data.checking || !!(change.isPending && change.variables?.check);
-  return <SettingsSection title="Connections" info={tr("settings.hints.connections")}>
+  return <SettingsSection title={tr("ui.morningBriefSettings.connections")} info={tr("settings.hints.connections")}>
     {/* Each input's own failure is on its row above; Connections says only what no row can: the host itself failing. */}
     {data.error ? <Warning text={data.error} theme={theme} compact={compact} /> : <Text style={t.meta}>{connectionsLine(data.sources)}</Text>}
     {notRead.length > 0 && <View style={{ gap: 6 }}>
       <Pressable accessibilityRole="button" aria-expanded={showNotRead} accessibilityState={{ expanded: showNotRead }} onPress={() => setShowNotRead(v => !v)}
         style={{ flexDirection: "row", alignItems: "center", gap: 4, alignSelf: "flex-start", minHeight: compact ? 44 : 24 }}>
-        <Text style={t.meta}>{notRead.some(r => r.canToggle) ? `${notRead.length} more not read` : `${notRead.length} more Follow-up can't read`}</Text>
+        <Text style={t.meta}>{notRead.some(r => r.canToggle) ? tr("ui.morningBriefSettings.moreNotRead", { value1: String(notRead.length) }) : tr("ui.morningBriefSettings.moreFollowUpCanTRead", { value1: String(notRead.length) })}</Text>
         <Icon name={showNotRead ? "ChevronUp" : "ChevronDown"} size={13} color={c.foregroundMuted} />
       </Pressable>
       {showNotRead && <PagedRows items={notRead} theme={theme} compact={compact} noun="servers" row={row => <View key={row.id} style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "baseline", columnGap: 6 }}>
         <Text style={[t.meta, MONO, { color: c.foreground }]}>{row.label}</Text>
         <Text style={[t.meta, { flexShrink: 1 }]}>{row.detail ?? row.adds}</Text>
         {/* Found, not listed yet: turning it on looks at its tools (one fast-model turn); viewing never does. */}
-        {row.canToggle && <Switch theme={theme} compact={compact} label={compact ? "" : row.on ? "On" : "Off"} accessibilityLabel={`Read ${row.label}`} value={row.on} disabled={change.isPending} onChange={on => change.mutate({ on: { [row.id]: on } })} />}
+        {row.canToggle && <Switch theme={theme} compact={compact} label={compact ? "" : row.on ? tr("ui.morningBriefSettings.on") : tr("ui.morningBriefSettings.off")} accessibilityLabel={tr("ui.morningBriefSettings.read", { value1: String(row.label) })} value={row.on} disabled={change.isPending} onChange={on => change.mutate({ on: { [row.id]: on } })} />}
       </View>} />}
     </View>}
     <EndpointFold data={data} busy={change.isPending && change.variables?.endpoint !== undefined} onChange={input => change.mutate(input)}
       warn={line => <Warning text={line} theme={theme} compact={compact} />} theme={theme} compact={compact} />
     <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 8 }}>
-      <Button title="Check sources again" icon="RotateCcw" theme={theme} compact={compact} loading={checking} onPress={() => change.mutate({ check: true })} />
+      <Button title={tr("ui.morningBriefSettings.checkSourcesAgain")} icon="RotateCcw" theme={theme} compact={compact} loading={checking} onPress={() => change.mutate({ check: true })} />
       {/* While it checks, the button spins (invariant 819); the time comes back once it's done. */}
-      {!data.checking && data.checkedAt && <Text style={t.meta}>{`Checked ${clock(data.checkedAt)}`}</Text>}
+      {!data.checking && data.checkedAt && <Text style={t.meta}>{tr("ui.morningBriefSettings.checked", { value1: String(clock(data.checkedAt)) })}</Text>}
     </View>
   </SettingsSection>;
 }
@@ -206,6 +207,7 @@ function Warning({ text: line, action, theme, compact }: { text: string; action?
 function SourceRow({ row, first, busy, checking, previewing, sweepAt, detail, onToggle, onRetry, onCheck, onCopy, onPreview, theme, compact }: {
   row: BriefSource; first: boolean; busy: boolean; checking: boolean; previewing: boolean; sweepAt: string; detail: { line: string; body: ReactNode } | null; onToggle: (on: boolean) => void; onRetry: () => void; onCheck: () => void; onCopy: (command: string) => void; onPreview: () => void; theme: Theme; compact: boolean;
 }) {
+  const uiText = useText();
   const c = theme.colors; const t = text(c, compact);
   const bad = row.on && (row.health === "failed" || row.health === "sign-in");
   const [open, setOpen] = useState(false);
@@ -233,29 +235,29 @@ function SourceRow({ row, first, busy, checking, previewing, sweepAt, detail, on
         {row.server && row.server.toLowerCase() !== label.toLowerCase() && <Text style={[t.meta, MONO]}>{row.server}</Text>}
       </View>
       <Text style={t.meta}>{meta}</Text>
-      {bad && <Warning text={row.detail ?? (row.health === "sign-in" ? "Needs a sign-in." : "The last read failed.")} theme={theme} compact={compact}
+      {bad && <Warning text={row.detail ?? (row.health === "sign-in" ? uiText("ui.morningBriefSettings.needsASignIn") : uiText("ui.morningBriefSettings.theLastReadFailed"))} theme={theme} compact={compact}
         action={<>{row.health === "failed" ? action("Retry", onRetry, busy) : action("Check again", onCheck, checking)}
           {/* History → : the job that reads it (Compass or the morning round), with its last runs and next try. */}
-          {row.health === "failed" && <ActivityLink theme={theme} touch={compact} title="History →" section="jobs" testID="follow-up-source-history" />}</>} />}
+          {row.health === "failed" && <ActivityLink theme={theme} touch={compact} title={uiText("ui.morningBriefSettings.history")} section="jobs" testID="follow-up-source-history" />}</>} />}
       {bad && row.command && <View style={{ flexDirection: "row", alignItems: "center", gap: 6, alignSelf: "flex-start", maxWidth: "100%", marginLeft: 18, paddingLeft: 10, borderRadius: 6, backgroundColor: c.surface2 }}>
         <Text selectable numberOfLines={1} style={{ flexShrink: 1, color: c.foreground, fontSize: 12, lineHeight: 17, fontFamily: MONO.fontFamily }}>{row.command}</Text>
-        <IconButton theme={theme} compact={compact} icon="Copy" label={`Copy ${row.command}`} onPress={() => onCopy(row.command!)} />
+        <IconButton theme={theme} compact={compact} icon="Copy" label={uiText("ui.morningBriefSettings.copy", { value1: String(row.command) })} onPress={() => onCopy(row.command!)} />
       </View>}
       {!row.on && row.detail && <Text style={t.meta}>{row.detail}</Text>}
       {/* Phones: the 44 pt target stays, but its slack overlaps the row's padding instead of adding a gap under it. */}
       {needsPreview && <View style={compact ? { marginTop: -6, marginBottom: -12 } : null}>{action("Preview", onPreview, false, "Eye", `Preview what Ask would read from ${row.label}`)}</View>}
       {ask && !row.on && (previewing || row.asked) && <AskPreview row={row} previewing={previewing} fresh={fresh} sweepAt={sweepAt} onPreview={onPreview} onToggle={onToggle} busy={busy} theme={theme} compact={compact} />}
-      {ask && row.on && row.asked && !row.asked.preview && !row.asked.error && <Text style={t.meta}>{row.asked.items.length ? `Found ${row.asked.items.length} for you at ${clock(row.asked.at)}` : `Nothing for you at ${clock(row.asked.at)}`}</Text>}
+      {ask && row.on && row.asked && !row.asked.preview && !row.asked.error && <Text style={t.meta}>{row.asked.items.length ? uiText("ui.morningBriefSettings.foundForYouAt", { value1: String(row.asked.items.length), value2: String(clock(row.asked.at)) }) : uiText("ui.morningBriefSettings.nothingForYouAt", { value1: String(clock(row.asked.at)) })}</Text>}
       {open && detail && <View style={{ paddingTop: 8 }}>{detail.body}</View>}
     </View>
     {/* A row with nothing to open keeps the chevron's slot, so every row's switch lines up (P3-21: Review requests). */}
-    {detail ? <IconButton theme={theme} compact={compact} icon={open ? "ChevronUp" : "ChevronDown"} label={`${open ? "Hide" : "Show"} ${label}'s setting`} onPress={() => setOpen(o => !o)} />
+    {detail ? <IconButton theme={theme} compact={compact} icon={open ? "ChevronUp" : "ChevronDown"} label={`${open ? uiText("ui.morningBriefSettings.hide") : uiText("ui.morningBriefSettings.show")} ${label}'s setting`} onPress={() => setOpen(o => !o)} />
       : <View style={{ width: compact ? 44 : 28 }} />}
     {ask && !row.on
-      ? <Text style={[t.meta, { minHeight: compact ? 44 : 28, lineHeight: compact ? 44 : 28 }]}>Off</Text>
+      ? <Text style={[t.meta, { minHeight: compact ? 44 : 28, lineHeight: compact ? 44 : 28 }]}>{uiText("ui.morningBriefSettings.off")}</Text>
       : row.canToggle
-      ? <Switch theme={theme} compact={compact} label={compact ? "" : row.on ? "On" : "Off"} accessibilityLabel={`Read ${label}`} value={row.on} disabled={busy} onChange={onToggle} />
-      : <Text style={[t.meta, { minHeight: compact ? 44 : 28, lineHeight: compact ? 44 : 28 }]}>Always</Text>}
+      ? <Switch theme={theme} compact={compact} label={compact ? "" : row.on ? uiText("ui.morningBriefSettings.on") : uiText("ui.morningBriefSettings.off")} accessibilityLabel={uiText("ui.morningBriefSettings.read", { value1: String(label) })} value={row.on} disabled={busy} onChange={onToggle} />
+      : <Text style={[t.meta, { minHeight: compact ? 44 : 28, lineHeight: compact ? 44 : 28 }]}>{uiText("ui.morningBriefSettings.always")}</Text>}
   </View>;
 }
 
@@ -273,17 +275,18 @@ function dueText(due: string): string {
  * the developer turns it on here. A preview over a day old says so and asks for a new one.
  */
 function AskPreview({ row, previewing, fresh, sweepAt, onPreview, onToggle, busy, theme, compact }: { row: BriefSource; previewing: boolean; fresh: boolean; sweepAt: string; onPreview: () => void; onToggle: (on: boolean) => void; busy: boolean; theme: Theme; compact: boolean }) {
+  const uiText = useText();
   const c = theme.colors; const t = text(c, compact);
   const a = row.asked;
   const stale = !!a && !a.error && !fresh;
   const n = a?.items.length ?? 0;
   return <View style={{ marginTop: 8, gap: 8, padding: compact ? 12 : 10, borderRadius: 6, backgroundColor: c.surface2 }}>
     {previewing
-      ? <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}><Spinner size={14} color={c.foregroundMuted} /><Text style={[t.meta, { flexShrink: 1 }]}>{`Asking ${row.label}… a fast model picks up to ${ASK.calls} read-only lookups.`}</Text></View>
+      ? <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}><Spinner size={14} color={c.foregroundMuted} /><Text style={[t.meta, { flexShrink: 1 }]}>{uiText("ui.morningBriefSettings.askingAFastModelPicksUpTo", { value1: String(row.label), value2: String(ASK.calls) })}</Text></View>
       : a?.error
-        ? <Warning text={`The preview failed: ${a.error}`} theme={theme} compact={compact} />
+        ? <Warning text={uiText("ui.morningBriefSettings.thePreviewFailed", { value1: String(a.error) })} theme={theme} compact={compact} />
         : a && <>
-          <Text style={t.label}>{n ? `${row.label} would add ${n === 1 ? "this" : `these ${n}`} to today's brief` : `Nothing from ${row.label} for you today`}</Text>
+          <Text style={t.label}>{n ? `${row.label} would add ${n === 1 ? "this" : uiText("ui.morningBriefSettings.these", { value1: String(n) })} to today's brief` : uiText("ui.morningBriefSettings.nothingFromForYouToday", { value1: String(row.label) })}</Text>
           {a.items.map((it, i) => {
             const due = it.due && !/\bdue\b/i.test(it.why) ? `Due ${dueText(it.due)}` : null;
             const second = [due, it.why].filter(Boolean).join(" · ");
@@ -292,18 +295,18 @@ function AskPreview({ row, previewing, fresh, sweepAt, onPreview, onToggle, busy
               {!!second && <Text style={t.meta} numberOfLines={2}>{second}</Text>}
             </>;
             return it.url
-              ? <Pressable key={i} accessibilityRole="link" accessibilityLabel={`Open ${it.title} in ${row.label}`} onPress={() => openLinkQuietly(it.url!)} style={{ gap: 1, minHeight: compact ? 44 : undefined, justifyContent: "center" }}>{body}</Pressable>
+              ? <Pressable key={i} accessibilityRole="link" accessibilityLabel={uiText("ui.morningBriefSettings.openIn", { value1: String(it.title), value2: String(row.label) })} onPress={() => openLinkQuietly(it.url!)} style={{ gap: 1, minHeight: compact ? 44 : undefined, justifyContent: "center" }}>{body}</Pressable>
               : <View key={i} style={{ gap: 1 }}>{body}</View>;
           })}
-          <Text style={t.meta}>{a.tools.length ? <>Read with <Text style={[t.meta, MONO]}>{a.tools.slice(0, 3).join(", ")}</Text>{` · read-only · previewed ${clock(a.at)}`}</> : `No lookups fit · previewed ${clock(a.at)}`}</Text>
-          {stale && <Text style={t.meta}>{`This preview is over a day old. Preview again to turn ${row.label} on.`}</Text>}
+          <Text style={t.meta}>{a.tools.length ? <>{uiText("ui.morningBriefSettings.readWith")} <Text style={[t.meta, MONO]}>{a.tools.slice(0, 3).join(", ")}</Text>{uiText("ui.morningBriefSettings.readOnlyPreviewed", { value1: String(clock(a.at)) })}</> : uiText("ui.morningBriefSettings.noLookupsFitPreviewed", { value1: String(clock(a.at)) })}</Text>
+          {stale && <Text style={t.meta}>{uiText("ui.morningBriefSettings.thisPreviewIsOverADayOld", { value1: String(row.label) })}</Text>}
         </>}
     {!previewing && <View style={{ gap: 6 }}>
       <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8, alignItems: "center" }}>
-        {a && !a.error && fresh && <Button title="Turn on" kind="primary" theme={theme} compact={compact} loading={busy} onPress={() => onToggle(true)} accessibilityLabel={`Turn on Ask for ${row.label}`} />}
-        <Button title={a ? "Preview again" : "Preview"} kind={stale ? "primary" : "ghost"} icon={a?.error ? "RotateCcw" : "Eye"} theme={theme} compact={compact} onPress={onPreview} />
+        {a && !a.error && fresh && <Button title={uiText("ui.morningBriefSettings.turnOn")} kind="primary" theme={theme} compact={compact} loading={busy} onPress={() => onToggle(true)} accessibilityLabel={uiText("ui.morningBriefSettings.turnOnAskFor", { value1: String(row.label) })} />}
+        <Button title={a ? uiText("ui.morningBriefSettings.previewAgain") : uiText("ui.morningBriefSettings.preview")} kind={stale ? "primary" : "ghost"} icon={a?.error ? "RotateCcw" : "Eye"} theme={theme} compact={compact} onPress={onPreview} />
       </View>
-      {a && !a.error && fresh && <Text style={t.meta}>{`Then asked once each workday morning, after the ${sweepAt} sweep, with ${ASK_COST}.`}</Text>}
+      {a && !a.error && fresh && <Text style={t.meta}>{uiText("ui.morningBriefSettings.thenAskedOnceEachWorkdayMorningAfter", { value1: String(sweepAt), value2: String(ASK_COST) })}</Text>}
     </View>}
   </View>;
 }
@@ -338,15 +341,15 @@ function PlanSection({ view, theme, compact }: { view: BriefSettingsView; theme:
   };
   const reading = !!plan.url && !plan.read && change.isSuccess;
   const card = planCard({ ...plan, mode }, Date.now(), view.clock.timeZone, reading);
-  return <SettingsSection title="This week's plan" info={tr("settings.hints.weekPlan")}>
+  return <SettingsSection title={tr("ui.morningBriefSettings.thisWeekSPlan")} info={tr("settings.hints.weekPlan")}>
     {env
-      ? <Text style={t.meta}>Set by the environment (FOLLOW_UP_PLAN_URL), which wins over these settings. Unset it to choose here.</Text>
-      : <Segmented<PlanMode> label="Where the plan comes from" value={mode} options={PLAN_MODES.map(m => ({ value: m, label: MODE_LABEL[m] }))} onChange={choose} disabled={change.isPending} theme={theme} compact={compact} />}
+      ? <Text style={t.meta}>{tr("ui.morningBriefSettings.setByTheEnvironmentFOLLOWUPPLAN")}</Text>
+      : <Segmented<PlanMode> label={tr("ui.morningBriefSettings.whereThePlanComesFrom")} value={mode} options={PLAN_MODES.map(m => ({ value: m, label: MODE_LABEL[m] }))} onChange={choose} disabled={change.isPending} theme={theme} compact={compact} />}
     {!env && mode === "link" && <LinkField initial={plan.link ?? ""} busy={change.isPending} onUse={link => change.mutate({ link, mode: "link" })} theme={theme} compact={compact} />}
     {card && <PlanCardView card={card} busy={change.isPending} theme={theme} compact={compact} onAnother={() => setPicked("link")} onPaste={link => change.mutate({ link, mode: "link" })} />}
-    {!env && plan.unmoved.length > 0 && <Warning text={`Who posts the plan moved into your sources, but chat search couldn't find ${plan.unmoved.join(", ")}. Add them to a source with Posts the plan.`} theme={theme} compact={compact} />}
+    {!env && plan.unmoved.length > 0 && <Warning text={tr("ui.morningBriefSettings.whoPostsThePlanMovedIntoYour", { value1: String(plan.unmoved.join(", ")) })} theme={theme} compact={compact} />}
     {!env && mode === "link" && plan.sources.length > 0 && <SettingsCard>
-      <SettingsSwitch label="Replace when a newer one arrives" hint={`A plan that ${plan.sources.map(x => `“${x.label}”`).join(" or ")} shares after you pasted this one takes over.`} value={plan.replaceWhenNewer} disabled={change.isPending}
+      <SettingsSwitch label={tr("ui.morningBriefSettings.replaceWhenANewerOneArrives")} hint={tr("ui.morningBriefSettings.aPlanThatSharesAfterYouPasted", { value1: String(plan.sources.map(x => `“${x.label}”`).join(" or ")) })} value={plan.replaceWhenNewer} disabled={change.isPending}
         onValueChange={value => change.mutate({ replaceWhenNewer: value })} />
     </SettingsCard>}
   </SettingsSection>;
@@ -374,19 +377,21 @@ function field(theme: Theme, compact: boolean, mono = false) {
 }
 
 function LinkField({ initial, busy, onUse, theme, compact, placeholder = "https://claude.ai/artifact/…" }: { initial: string; busy: boolean; onUse: (link: string) => void; theme: Theme; compact: boolean; placeholder?: string }) {
+  const uiText = useText();
   const c = theme.colors;
   const [value, setValue] = useState(initial);
   useEffect(() => setValue(initial), [initial]);
   const dirty = value.trim() !== initial && value.trim().length > 0;
   return <View style={{ flexDirection: "row", gap: 8, alignItems: "center" }}>
-    <Field accessibilityLabel="The plan's link" value={value} onChangeText={setValue} placeholder={placeholder} placeholderTextColor={c.foregroundMuted} autoCapitalize="none" autoCorrect={false}
+    <Field accessibilityLabel={uiText("ui.morningBriefSettings.thePlanSLink")} value={value} onChangeText={setValue} placeholder={placeholder} placeholderTextColor={c.foregroundMuted} autoCapitalize="none" autoCorrect={false}
       onSubmitEditing={() => dirty && onUse(value.trim())} style={field(theme, compact, value.length > 0)} />
     {/* Shown once there's something new to use: then it's the screen's one primary action. */}
-    {dirty && <Button title="Use it" kind="primary" theme={theme} compact={compact} loading={busy} onPress={() => onUse(value.trim())} />}
+    {dirty && <Button title={uiText("ui.morningBriefSettings.useIt")} kind="primary" theme={theme} compact={compact} loading={busy} onPress={() => onUse(value.trim())} />}
   </View>;
 }
 
 function PlanCardView({ card, busy, onAnother, onPaste, theme, compact }: { card: NonNullable<ReturnType<typeof planCard>>; busy: boolean; onAnother: () => void; onPaste: (link: string) => void; theme: Theme; compact: boolean }) {
+  const uiText = useText();
   const c = theme.colors; const t = text(c, compact);
   const warn = card.tone === "warn";
   const icon = card.tone === "ok" ? "Check" : warn ? "TriangleAlert" : "Info";
@@ -398,13 +403,13 @@ function PlanCardView({ card, busy, onAnother, onPaste, theme, compact }: { card
       <Text style={t.meta}>{card.line}</Text>
       {warn && card.inUse && <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", columnGap: 4 }}>
         <Text style={t.meta}>{card.inUse.line}</Text>
-        <Button title="Open" kind="ghost" icon="ExternalLink" theme={theme} compact={compact} onPress={() => openLinkQuietly(card.inUse!.url)} />
+        <Button title={uiText("ui.morningBriefSettings.open")} kind="ghost" icon="ExternalLink" theme={theme} compact={compact} onPress={() => openLinkQuietly(card.inUse!.url)} />
       </View>}
       {card.tone === "ok" && <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}>
-        {card.actions.includes("open") && <Button title="Open" icon="ExternalLink" grow={compact} theme={theme} compact={compact} onPress={() => openLinkQuietly(card.url)} />}
-        {card.actions.includes("another") && <Button title="Use another link" grow={compact} theme={theme} compact={compact} onPress={onAnother} />}
+        {card.actions.includes("open") && <Button title={uiText("ui.morningBriefSettings.open")} icon="ExternalLink" grow={compact} theme={theme} compact={compact} onPress={() => openLinkQuietly(card.url)} />}
+        {card.actions.includes("another") && <Button title={uiText("ui.morningBriefSettings.useAnotherLink")} grow={compact} theme={theme} compact={compact} onPress={onAnother} />}
       </View>}
-      {warn && card.paste && <LinkField initial="" busy={busy} onUse={onPaste} theme={theme} compact={compact} placeholder="Paste this week's link" />}
+      {warn && card.paste && <LinkField initial="" busy={busy} onUse={onPaste} theme={theme} compact={compact} placeholder={uiText("ui.morningBriefSettings.pasteThisWeekSLink")} />}
     </View>
   </View>;
 }
@@ -428,17 +433,17 @@ function WhenSection({ view, theme, compact }: { view: BriefSettingsView; theme:
   const times = [...new Set([...SWEEP_TIMES, q.sweepAt])].sort();
   const zoneFrom = view.clock.zoneFrom === "setting" ? "set here" : view.clock.zoneFrom === "device" ? "this device's" : "the host's";
   const usual = defaultWorkdays(view.clock.timeZone);
-  return <SettingsSection title="When" info={tr("settings.hints.when")}>
+  return <SettingsSection title={tr("ui.morningBriefSettings.when")} info={tr("settings.hints.when")}>
     <SettingsCard>
-      <SettingsSelect label="Morning read at" hint={`On workdays, in ${view.clock.timeZone}.`} value={q.sweepAt} disabled={change.isPending}
+      <SettingsSelect label={tr("ui.morningBriefSettings.morningReadAt")} hint={tr("ui.morningBriefSettings.onWorkdaysIn", { value1: String(view.clock.timeZone) })} value={q.sweepAt} disabled={change.isPending}
         options={times.map(v => ({ value: v, label: v }))} onValueChange={sweepAt => change.mutate({ sweepAt })} />
       <CompassWhen theme={theme} compact={compact} part="cadence" />
       <CompassWhen theme={theme} compact={compact} part="routing" />
-      <SettingsSelect label="Changes since" hint={q.since === "read" ? tr("settings.hints.sinceRead") : tr("settings.hints.sinceWorkday")}
-        value={q.since} disabled={change.isPending} options={[{ value: "read", label: "Your last read" }, { value: "workday", label: "Your last workday" }]} onValueChange={since => change.mutate({ since })} />
+      <SettingsSelect label={tr("ui.morningBriefSettings.changesSince")} hint={q.since === "read" ? tr("settings.hints.sinceRead") : tr("settings.hints.sinceWorkday")}
+        value={q.since} disabled={change.isPending} options={[{ value: "read", label: tr("ui.morningBriefSettings.yourLastRead") }, { value: "workday", label: tr("ui.morningBriefSettings.yourLastWorkday") }]} onValueChange={since => change.mutate({ since })} />
     </SettingsCard>
     <ZoneField view={view} zoneFrom={zoneFrom} busy={change.isPending} onChange={timeZone => change.mutate({ timeZone })} theme={theme} compact={compact} />
-    <ChipGroup label="Workdays" hint={q.workdays ? "Set here." : "The zone's usual week."} options={WEEKDAYS.map(d => ({ value: d, label: d }))} value={q.workdays ?? usual} disabled={change.isPending}
+    <ChipGroup label={tr("ui.morningBriefSettings.workdays")} hint={q.workdays ? tr("ui.morningBriefSettings.setHere") : tr("ui.morningBriefSettings.theZoneSUsualWeek")} options={WEEKDAYS.map(d => ({ value: d, label: d }))} value={q.workdays ?? usual} disabled={change.isPending}
       onChange={days => change.mutate({ workdays: sameDays(days, usual) ? null : days as Weekday[] })} theme={theme} compact={compact} />
   </SettingsSection>;
 }
@@ -467,6 +472,7 @@ function ChipGroup({ label, hint, options, value, onChange, disabled, theme, com
 }
 
 function ZoneField({ view, zoneFrom, busy, onChange, theme, compact }: { view: BriefSettingsView; zoneFrom: string; busy: boolean; onChange: (z: string | null) => void; theme: Theme; compact: boolean }) {
+  const uiText = useText();
   const c = theme.colors; const t = text(c, compact);
   const [value, setValue] = useState(view.queue.timeZone ?? "");
   useEffect(() => setValue(view.queue.timeZone ?? ""), [view.queue.timeZone]);
@@ -474,12 +480,12 @@ function ZoneField({ view, zoneFrom, busy, onChange, theme, compact }: { view: B
   const valid = !v || isZone(v);
   const dirty = v !== (view.queue.timeZone ?? "");
   return <View style={{ gap: 6 }}>
-    <Text style={t.meta}>{`Time zone: ${view.clock.timeZone} (${zoneFrom})`}</Text>
+    <Text style={t.meta}>{uiText("ui.morningBriefSettings.timeZone", { value1: String(view.clock.timeZone), value2: String(zoneFrom) })}</Text>
     <View style={{ flexDirection: "row", gap: 8, alignItems: "center" }}>
-      <Field accessibilityLabel="Time zone" value={value} onChangeText={setValue} placeholder="Automatic: this device's zone" placeholderTextColor={c.foregroundMuted} autoCapitalize="none" autoCorrect={false}
+      <Field accessibilityLabel={uiText("ui.morningBriefSettings.timeZone2")} value={value} onChangeText={setValue} placeholder={uiText("ui.morningBriefSettings.automaticThisDeviceSZone")} placeholderTextColor={c.foregroundMuted} autoCapitalize="none" autoCorrect={false}
         onSubmitEditing={() => valid && dirty && onChange(v || null)} style={field(theme, compact)} />
-      {dirty && <Button title={v ? "Save" : "Use automatic"} theme={theme} compact={compact} disabled={!valid} loading={busy} onPress={() => onChange(v || null)} />}
+      {dirty && <Button title={v ? uiText("ui.morningBriefSettings.save") : uiText("ui.morningBriefSettings.useAutomatic")} theme={theme} compact={compact} disabled={!valid} loading={busy} onPress={() => onChange(v || null)} />}
     </View>
-    {!valid && <Text accessibilityRole="alert" style={[t.meta, { color: c.statusDanger }]}>Use an IANA time zone, like Europe/Paris.</Text>}
+    {!valid && <Text accessibilityRole="alert" style={[t.meta, { color: c.statusDanger }]}>{uiText("ui.morningBriefSettings.useAnIANATimeZoneLikeEurope")}</Text>}
   </View>;
 }

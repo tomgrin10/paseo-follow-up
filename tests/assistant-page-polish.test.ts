@@ -53,5 +53,6 @@ test("390: a stale sidebar row opens what its key names, else says it's gone", a
 test("the Assistant's intro says where its workspace is hidden: Follow-up's lists, not Paseo's sidebar", () => {
   const s = src("client/overseer-panel.tsx");
   assert.doesNotMatch(s, /stays off your lists/);
-  assert.match(s, /stays off Follow-up's lists; Paseo's sidebar still shows it/);
+  assert.match(s, /ui\.overseerPanel\.itRunsOnInItsOwnWorkspace/);
+  assert.match(src("shared/text/ui.ts"), /stays off Follow-up's lists; Paseo's sidebar still shows it/);
 });

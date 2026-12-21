@@ -279,8 +279,8 @@ test("every surface that describes a question says when its answer wasn't sent",
 
 test("the question card shows Not sent · Retry and the pill steps past an answer on its way", async () => {
   const source = await readFile(join(import.meta.dirname, "..", "client", "questions.tsx"), "utf8");
-  assert.match(source, /Not sent · \{unsent\.error\}/);
-  assert.match(source, /accessibilityLabel=\{`Retry sending your \$\{q\.id\} answer`\}/);
+  assert.match(source, /\{uiText\("ui\.questions\.notSent3"\)\} \{unsent\.error\}/);
+  assert.match(source, /accessibilityLabel=\{uiText\("ui\.questions\.retrySendingYourAnswer", \{ value1: String\(q\.id\) \}\)\}/);
   // The pill reads the overlaid workspace (answering-is-optimistic): an answer on its way is not open, a failed one is.
   assert.match(source, /const open = allQuestions\(w\)\.filter\(q => isOpen\(q\) && !q\.outside\?\.answeredThere\)/);
 });

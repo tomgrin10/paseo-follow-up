@@ -121,7 +121,7 @@ test("prs-copy-stack: the text/html twin is the same list as links, head first, 
 
 test("prs-copy-link: the PR page's Copy link sits beside Open on (both heads) and reuses the menu's copy; one Copy stack path", async () => {
   const src = await readFile("client/prs.tsx", "utf8");
-  assert.equal(src.match(/icon="ExternalLink" label=\{`Open on [^\n]*\n\s*<PaneCopyLink /g)?.length, 2, "PrPane's and LinkedPane's heads");
+  assert.equal(src.match(/icon="ExternalLink" label=\{(?:uiText|tr)\("ui\.prs\.openOn", [^\n]*\n\s*<PaneCopyLink /g)?.length, 2, "PrPane's and LinkedPane's heads");
   assert.match(src, /const shown = \(ok: boolean\) => \{ if \(!ok\) return; setCopied\(true\); AccessibilityInfo\.announceForAccessibility/, "Copied only after the copy worked, said to screen readers");
   assert.match(src, /copyPrLink\(url, tr, \{ quiet: true \}\)\.then\(shown\)/, "a click: the Copied state, no toast");
   assert.match(src, /accessibilityLiveRegion="polite"[^\n]*\{copied \? done : ""\}/, "web screen readers hear it too");
@@ -176,7 +176,7 @@ test("prs-row-menu: Retry on a picked Add reviewers asks the picked logins again
   assert.equal(retryReviewers("add_reviewers", undefined), undefined, "the row's own Add reviewers asks the saved list");
   assert.equal(retryReviewers("merge", ["rin-q"]), undefined);
   const src = await readFile("client/prs.tsx", "utf8");
-  assert.match(src, /title="Retry"[^\n]*ctx\.retry\(row, o\.action\)/, "Retry goes through ctx.retry");
+  assert.match(src, /title=\{tr\("ui\.prs\.retry"\)\}[^\n]*ctx\.retry\(row, o\.action\)/, "Retry goes through ctx.retry");
   assert.match(src, /retryReviewers\(action, pickedLogins\.current\[row\.key\]\)/);
   // The picker sits in the pane's Reviewers fact, part of the one PR detail (invariant 377).
   assert.match(await readFile("client/pr-detail.tsx", "utf8"), /<ReviewerPicker key=\{row\.key\}/, "each PR's picker starts from its own choices");

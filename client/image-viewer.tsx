@@ -60,7 +60,7 @@ export function ImageViewer({ image, onClose, draw }: { image: ViewedImage; onCl
       <Icon name="X" size={phone ? 22 : 18} color="#ffffff" />
     </Pressable>
     {draw && <View style={{ position: "absolute", left: 0, right: 0, bottom: 24, alignItems: "center" }}>
-      <DarkButton icon="MessageSquarePlus" label="Comment" onPress={() => setDrawing(true)} big />
+      <DarkButton icon="MessageSquarePlus" label={tr("ui.imageViewer.comment")} onPress={() => setDrawing(true)} big />
     </View>}
   </View></FullWindow>;
 }
@@ -157,15 +157,15 @@ function DrawLayer({ image, draw, size, phone, onClose, onStop, closeRef }: { im
   const spot = target?.box && !phone ? composerSpot(target.box, picture, win2, COMPOSER) : null;
   const editing = target?.id ? draw.boxes.find(b => b.id === target.id) : undefined;
   const composer = target && draw.composer({ ...target, docked: phone, done });
-  const hint = phone ? ["Drag to draw a box", "Cancel to zoom"] : ["Drag to draw a box", "B draws one with the keyboard · Esc closes"];
-  return <View role="dialog" aria-modal aria-label={`${image.label}: draw a box to comment`} accessibilityViewIsModal style={{ ...FILL }}>
+  const hint = phone ? [tr("ui.imageViewer.dragToDrawABox"), tr("ui.imageViewer.cancelToZoom")] : [tr("ui.imageViewer.dragToDrawABox"), tr("ui.imageViewer.bDrawsOneWithTheKeyboardEsc")];
+  return <View role="dialog" aria-modal aria-label={tr("ui.imageViewer.drawABoxToComment", { value1: String(image.label) })} accessibilityViewIsModal style={{ ...FILL }}>
     <Pressable accessible={false} focusable={false} importantForAccessibility="no" onPress={onClose} style={{ ...FILL, backgroundColor: "rgba(0,0,0,0.9)" }} />
     <View pointerEvents="none" style={{ position: "absolute", top: phone ? 22 : 16, left: 56, right: 56, alignItems: "center" }}>
       <Text style={{ color: "#ffffff", fontSize: phone ? 15 : 14, textAlign: "center" }}><Text style={{ color: "#ffffff", fontWeight: "700" }}>{hint[0]}</Text>{` · ${hint[1]}`}</Text>
     </View>
     <View style={{ position: "absolute", left: picture.left, top: picture.top, width: size.width, height: size.height }}>
       <Image source={{ uri: image.url }} accessibilityLabel={image.label} accessibilityIgnoresInvertColors resizeMode="contain" style={{ width: size.width, height: size.height, borderRadius: phone ? 0 : 6 }} />
-      <View accessibilityLabel="Draw a box on the image" {...({ style: { ...FILL, cursor: "crosshair", userSelect: "none" } } as object)}
+      <View accessibilityLabel={tr("ui.imageViewer.drawABoxOnTheImage")} {...({ style: { ...FILL, cursor: "crosshair", userSelect: "none" } } as object)}
         onStartShouldSetResponder={() => !live.current.target} onMoveShouldSetResponder={() => !live.current.target}
         onResponderGrant={e => { grant.current = { x: e.nativeEvent.locationX, y: e.nativeEvent.locationY, px: e.nativeEvent.pageX, py: e.nativeEvent.pageY }; setDraft(null); }}
         onResponderMove={e => { if (grant.current) { last.current = at(e); setDraft(boxFromDrag(grant.current, last.current, size)); } }}
@@ -177,11 +177,11 @@ function DrawLayer({ image, draw, size, phone, onClose, onStop, closeRef }: { im
         {draft && <Frame box={draft} size={size} color={draw.color} />}
       </View>
     </View>
-    <Text accessibilityLiveRegion="polite" {...({ "aria-live": "polite" } as object)} style={{ position: "absolute", width: 1, height: 1, overflow: "hidden", opacity: 0 }}>{draft && !target ? `Box at ${boxWhere(draft)}` : ""}</Text>
+    <Text accessibilityLiveRegion="polite" {...({ "aria-live": "polite" } as object)} style={{ position: "absolute", width: 1, height: 1, overflow: "hidden", opacity: 0 }}>{draft && !target ? tr("ui.imageViewer.boxAt", { value1: String(boxWhere(draft)) }) : ""}</Text>
     {!target && <View style={{ position: "absolute", left: 0, right: 0, bottom: phone ? 24 : 32, flexDirection: "row", justifyContent: "center", gap: 10 }}>
-      {draft && !phone ? <DarkButton icon="MessageSquare" label="Comment on this box" onPress={() => setTarget({ box: draft, id: null })} /> : null}
-      <DarkButton icon="MessageSquare" label={phone ? "Whole image" : "Comment on the whole image"} onPress={() => open({ box: null, id: null })} big={phone} />
-      {onStop ? <DarkButton label="Cancel" onPress={() => { done(); onStop(); }} big /> : null}
+      {draft && !phone ? <DarkButton icon="MessageSquare" label={tr("ui.imageViewer.commentOnThisBox")} onPress={() => setTarget({ box: draft, id: null })} /> : null}
+      <DarkButton icon="MessageSquare" label={phone ? tr("ui.imageViewer.wholeImage") : tr("ui.imageViewer.commentOnTheWholeImage")} onPress={() => open({ box: null, id: null })} big={phone} />
+      {onStop ? <DarkButton label={tr("ui.imageViewer.cancel")} onPress={() => { done(); onStop(); }} big /> : null}
     </View>}
     {composer && (phone
       ? <View style={{ position: "absolute", left: 0, right: 0, bottom: kb.up && kb.top !== null ? Math.max(0, win2.height - kb.top) : 0 }}>{composer}</View>

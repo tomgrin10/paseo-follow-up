@@ -49,11 +49,11 @@ export function AgentSettings({ theme, compact }: Pick<PluginSurfaceProps, "them
     render: (r, save, busy) => <RoleMore r={r} save={save} busy={busy} theme={theme} compact={compact} invalid={!!data?.invalid.includes(r.role)} />,
   };
   const info = tr("settings.hints.ownAgents");
-  return <SettingsSection title="Follow-up's own agents" info={info}>
+  return <SettingsSection title={tr("ui.agents.followUpSOwnAgents")} info={info}>
     {/* One quiet link to what each job used (the usage page); no measured numbers here (decided: not now). */}
-    {openUsagePage && <Pressable accessibilityRole="link" accessibilityLabel="What each one used: open Follow-up's usage" hitSlop={6} onPress={() => openUsagePage?.()}
+    {openUsagePage && <Pressable accessibilityRole="link" accessibilityLabel={tr("ui.agents.whatEachOneUsedOpenFollowUp")} hitSlop={6} onPress={() => openUsagePage?.()}
       style={{ alignSelf: "flex-start", minHeight: compact ? 44 : 28, justifyContent: "center", paddingHorizontal: 4 }}>
-      <Text style={[t.small, { color: c.accent }]}>What each one used →</Text>
+      <Text style={[t.small, { color: c.accent }]}>{tr("ui.agents.whatEachOneUsed")}</Text>
     </Pressable>}
     <SettingsCard>
       <JobRows theme={theme} compact={compact} order={SETTINGS_ORDER} extra={more} />
@@ -76,6 +76,7 @@ export function AgentSettings({ theme, compact }: Pick<PluginSurfaceProps, "them
  * `host`) the card leads with "Paseo runs background jobs itself" and the switch only adds that guidance to sessions.
  */
 export function WaitSettings({ theme }: Pick<PluginSurfaceProps, "theme">) {
+  const uiText = useText();
   const c = theme.colors; const t = text(c);
   const read = useRpc(agentSettingsRpc); const write = useRpc(setFeatureRpc); const cache = useQueryClient(); const toast = useToast();
   const query = useQuery({ queryKey: key, queryFn: () => read({ catalog: true }), staleTime: 5 * 60_000 });
@@ -91,8 +92,8 @@ export function WaitSettings({ theme }: Pick<PluginSurfaceProps, "theme">) {
   // Drawn inside Settings → Agents → With your agents (2.9), so no section of its own.
   return <>
     {/* The card's place is kept while loading, so the Models section below doesn't jump. */}
-    {query.isPending && <SettingsSkeleton rows={1} c={c} label="Loading the background jobs setting" />}
-    {query.error && <SettingsCard><SettingsAction label="Couldn't load the background jobs setting" hint={errorText(query.error)} actionLabel="Retry" onPress={() => void query.refetch()} /></SettingsCard>}
+    {query.isPending && <SettingsSkeleton rows={1} c={c} label={uiText("ui.agents.loadingTheBackgroundJobsSetting")} />}
+    {query.error && <SettingsCard><SettingsAction label={uiText("ui.agents.couldnTLoadTheBackgroundJobsSetting")} hint={errorText(query.error)} actionLabel={uiText("ui.agents.retry")} onPress={() => void query.refetch()} /></SettingsCard>}
     {wait && <SettingsCard>
       {/* Paseo 0.16 (reason "host"): what the host does comes first and stays whether the switch is on or off; it's
           information, not a problem, so no alert. */}
@@ -111,6 +112,7 @@ export function WaitSettings({ theme }: Pick<PluginSurfaceProps, "theme">) {
  * link opens the guide page. Every word comes from the owner's name (runsSettingsCopy).
  */
 export function OutsideRunsSettings({ theme }: Pick<PluginSurfaceProps, "theme">) {
+  const uiText = useText();
   const c = theme.colors; const t = text(c);
   const read = useRpc(agentSettingsRpc); const write = useRpc(setFeatureRpc); const cache = useQueryClient(); const toast = useToast();
   const query = useQuery({ queryKey: key, queryFn: () => read({ catalog: true }), staleTime: 5 * 60_000 });
@@ -126,10 +128,10 @@ export function OutsideRunsSettings({ theme }: Pick<PluginSurfaceProps, "theme">
   const status = query.data?.outsideRuns;
   if (!status?.seen) return null;
   const copy = runsSettingsCopy(status);
-  return <SettingsSection title="Other plugins">
+  return <SettingsSection title={uiText("ui.agents.otherPlugins")}>
     <SettingsCard>
       <SettingsSwitch label={copy.label} hint={copy.hint} value={status.enabled && !status.unknownFormat} disabled={change.isPending || !!status.unknownFormat} onValueChange={value => change.mutate(value)} />
-      <Pressable accessibilityRole="link" accessibilityLabel={`${copy.guide} (opens the guide)`} hitSlop={6} onPress={() => void openLink(OUTSIDE_RUNS_GUIDE).catch(() => toast.error("Couldn't open the link here"))}
+      <Pressable accessibilityRole="link" accessibilityLabel={uiText("ui.agents.opensTheGuide", { value1: String(copy.guide) })} hitSlop={6} onPress={() => void openLink(OUTSIDE_RUNS_GUIDE).catch(() => toast.error("Couldn't open the link here"))}
         style={{ alignSelf: "flex-start", minHeight: 44, justifyContent: "center", paddingHorizontal: 16, paddingBottom: 4 }}>
         <Text style={[t.small, { color: c.accent }]}>{copy.guide}</Text>
       </Pressable>
@@ -168,29 +170,29 @@ function RoleMore({ r, save, busy, theme, compact, invalid }: { r: Role; save: (
   const schedule = role === "ranker" ? "limits and schedule" : jobs ? "limits" : "permissions";
   const resetText = reset.entry ? `Back to the recommended ${reset.label}, with the default ${schedule}.` : `Everything back to ${roleDefaultText(role)}, ${schedule} too.`;
   return <>
-    {invalid && <Text style={[t.meta, { paddingHorizontal: 16, paddingTop: 10 }]}>Part of the saved setting wasn't valid, so its default is used.</Text>}
-    {!jobs && !r.same && modes.length > 0 && <SettingsSelect label="Permissions" hint={tr("settings.hints.permissions")} value={r.mode ?? DEFAULT}
-      options={[{ value: DEFAULT, label: modeDefault ? `Default (${modeLabel(modeDefault)})` : "Default" }, ...modes.map(m => ({ value: m.id, label: modeLabel(m) }))]} disabled={busy}
+    {invalid && <Text style={[t.meta, { paddingHorizontal: 16, paddingTop: 10 }]}>{tr("ui.agents.partOfTheSavedSettingWasnT")}</Text>}
+    {!jobs && !r.same && modes.length > 0 && <SettingsSelect label={tr("ui.agents.permissions")} hint={tr("settings.hints.permissions")} value={r.mode ?? DEFAULT}
+      options={[{ value: DEFAULT, label: modeDefault ? tr("ui.agents.default", { value1: String(modeLabel(modeDefault)) }) : tr("ui.agents.default2") }, ...modes.map(m => ({ value: m.id, label: modeLabel(m) }))]} disabled={busy}
       onValueChange={value => set({ mode: value === DEFAULT ? null : value })} />}
-    {role === "about" && <SettingsSelect label="Written ahead per day" hint={tr("settings.hints.summariesPerDay")}
-      value={String(r.dailyCap ?? 60)} options={withCurrent([0, 20, 60, 120, 200], r.dailyCap ?? 60).map(n => ({ value: String(n), label: n === 0 ? "None" : String(n) }))} disabled={busy}
+    {role === "about" && <SettingsSelect label={tr("ui.agents.writtenAheadPerDay")} hint={tr("settings.hints.summariesPerDay")}
+      value={String(r.dailyCap ?? 60)} options={withCurrent([0, 20, 60, 120, 200], r.dailyCap ?? 60).map(n => ({ value: String(n), label: n === 0 ? tr("ui.agents.none") : String(n) }))} disabled={busy}
       onValueChange={value => set({ dailyCap: Number(value) })} />}
-    {role === "about" && <SettingsSelect label="Rename title with AI: words" hint={tr("settings.hints.renameWords")}
+    {role === "about" && <SettingsSelect label={tr("ui.agents.renameTitleWithAIWords")} hint={tr("settings.hints.renameWords")}
       value={String(r.renameWords ?? NAME_WORDS.default)} disabled={busy}
-      options={range(NAME_WORDS.min, NAME_WORDS.max).map(n => ({ value: String(n), label: `Up to ${n} words` }))}
+      options={range(NAME_WORDS.min, NAME_WORDS.max).map(n => ({ value: String(n), label: tr("ui.agents.upToWords", { value1: String(n) }) }))}
       onValueChange={value => set({ renameWords: Number(value) })} />}
-    {role === "about" && <SettingsSelect label="Rename title with AI: characters" value={String(r.renameChars ?? NAME_CHARS.default)} disabled={busy}
-      options={withCurrent([NAME_CHARS.min, 30, 40, 50, 60, 80, 100, NAME_CHARS.max], r.renameChars ?? NAME_CHARS.default).map(n => ({ value: String(n), label: `Up to ${n} characters` }))}
+    {role === "about" && <SettingsSelect label={tr("ui.agents.renameTitleWithAICharacters")} value={String(r.renameChars ?? NAME_CHARS.default)} disabled={busy}
+      options={withCurrent([NAME_CHARS.min, 30, 40, 50, 60, 80, 100, NAME_CHARS.max], r.renameChars ?? NAME_CHARS.default).map(n => ({ value: String(n), label: tr("ui.agents.upToCharacters", { value1: String(n) }) }))}
       onValueChange={value => set({ renameChars: Number(value) })} />}
-    {role === "ranker" && <SettingsSelect label="Ranks every" value={String(r.cadenceMinutes ?? 60)} disabled={busy}
-      options={withCurrent([15, 30, 60, 120, 240], r.cadenceMinutes ?? 60).map(n => ({ value: String(n), label: n < 60 ? `${n} minutes` : n === 60 ? "Hour" : `${n / 60} hours` }))}
+    {role === "ranker" && <SettingsSelect label={tr("ui.agents.ranksEvery")} value={String(r.cadenceMinutes ?? 60)} disabled={busy}
+      options={withCurrent([15, 30, 60, 120, 240], r.cadenceMinutes ?? 60).map(n => ({ value: String(n), label: n < 60 ? tr("ui.agents.minutes", { value1: String(n) }) : n === 60 ? tr("ui.agents.hour") : tr("ui.agents.hours", { value1: String(n / 60) }) }))}
       onValueChange={value => set({ cadenceMinutes: Number(value) })} />}
-    {role === "ranker" && <SettingsSelect label="At most per day" value={String(r.dailyCap ?? 24)} disabled={busy}
+    {role === "ranker" && <SettingsSelect label={tr("ui.agents.atMostPerDay")} value={String(r.dailyCap ?? 24)} disabled={busy}
       options={withCurrent([6, 12, 24, 48, 96], r.dailyCap ?? 24).map(n => ({ value: String(n), label: String(n) }))}
       onValueChange={value => set({ dailyCap: Number(value) })} />}
     <View style={{ flexDirection: "row", alignItems: "center", gap: 8, paddingHorizontal: compact ? 14 : 16, paddingVertical: 8, borderTopWidth: 1, borderTopColor: c.border }}>
       <Text style={[t.meta, { flex: 1 }]}>{resetText}</Text>
-      <Button theme={theme} compact={compact} kind="ghost" title="Reset to defaults" disabled={busy || (resetDone && !invalid)} onPress={() => save(reset.entry)} />
+      <Button theme={theme} compact={compact} kind="ghost" title={tr("ui.agents.resetToDefaults")} disabled={busy || (resetDone && !invalid)} onPress={() => save(reset.entry)} />
     </View>
   </>;
 }

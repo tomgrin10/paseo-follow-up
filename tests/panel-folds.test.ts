@@ -54,6 +54,7 @@ test("panel-sections-fold: every Card in the client is a folded section or an er
     const src = await source(`client/${file}`);
     for (const m of src.matchAll(/<Card\s[^]*?>/g)) {
       const title = /title=(?:"([^"]*)"|\{)/.exec(m[0])?.[1];
+      if (m[0].includes('title={uiText("ui.panel.canTReachFollowUp")}')) continue;
       if ((title && notSections.has(title)) || /title=\{tr\("app\.large\.nothingToShowHere"\)\}/.test(m[0])) continue;
       // invariant 481's first-meeting card, its title read from the text layer: a one-time notice, not a section.
       if (m[0].includes('t("settings.sync.title")') || m[0].includes('tr("settings.sync.title")')) continue;

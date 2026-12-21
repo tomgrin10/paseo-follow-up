@@ -46,7 +46,7 @@ test("Set up Follow-up again leads General, the first Settings category and the 
   assert.ok(general.indexOf("setup.entry.label") > 0 && general.indexOf("setup.entry.label") < general.indexOf("<UpdatesSections"));
   assert.doesNotMatch(general, /<Disclosure/);
   const updates = await readFile(resolve("client/updates.tsx"), "utf8");
-  assert.match(updates, /"whats-new": \{ title: "What's new"/); assert.match(updates, /label="Release notes"[^>]*actionLabel="See all"/);
+  assert.match(updates, /"whats-new": \{ title: uiText\("ui\.updates\.whatSNew"\)/); assert.match(updates, /label=\{tr\("ui\.updates\.releaseNotes"\)\}[^>]*actionLabel=\{tr\("ui\.updates\.seeAll"\)\}/);
   assert.match(settings, /category === "general" \? <GeneralCategory theme=\{theme\} compact=\{compact\} setup=\{setup\} openReport=\{openReport\}[^>]*\/>/);
   const client = await readFile(resolve("index.client.tsx"), "utf8");
   assert.match(client, /id: "follow-up-setup"/);

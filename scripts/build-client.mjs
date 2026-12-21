@@ -87,6 +87,29 @@ export function stripTranslatorNotes(babel, ids) {
   };
 }
 
+/** Use the exact same ids as English and the calls to t(), including plural suffixes. */
+function packLocales(ids) {
+  return {
+    name: "pack-locales",
+    setup(build) {
+      build.onLoad({ filter: /[\\/]locales[\\/][^\\/]+\.json$/ }, ({ path }) => {
+        const flat = Object.create(null);
+        const walk = (obj, prefix) => {
+          for (const [name, value] of Object.entries(obj)) {
+            const key = prefix + name;
+            if (typeof value !== "string") { walk(value, key + "."); continue; }
+            const id = ids.get(key);
+            if (!id) throw new Error('Unknown translation key in ' + path + ': ' + key);
+            flat[id] = value;
+          }
+        };
+        walk(JSON.parse(readFileSync(path, "utf8")), "");
+        return { contents: JSON.stringify(flat), loader: "json" };
+      });
+    },
+  };
+}
+
 /** One area file read through the table walk: its code with notes cut (and, with `ids`, the table flattened), and its full keys in order. */
 async function loadTextArea(babel, file, ids) {
   const { transform } = await import("esbuild");
@@ -232,7 +255,7 @@ export async function buildClientEntry({ stdin } = {}) {
     // The packed client trusts its own worker's list without the shadow parse (shared/list-trust.ts, invariant 908);
     // tests and directory installs (dev) keep it.
     define: { FOLLOW_UP_SHADOW_PARSE: "false" },
-    plugins: [stripTranslatorNotes(babel, ids)],
+    plugins: [stripTranslatorNotes(babel, ids), packLocales(ids)],
   });
   const lowered = await babel.transformAsync(bundled.outputFiles[0].text, {
     babelrc: false, configFile: false, sourceType: "module", compact: false, comments: false,

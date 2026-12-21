@@ -112,9 +112,9 @@ test("the sidebar's Assistant row and the chat card open the real chat with the 
 
 test("the panel: Open full, What's moving in Home's small caps, the reply box docked on narrow panes", async () => {
   const panel = await src("client/overseer-panel.tsx");
-  assert.match(panel, /title="Open full"/);
+  assert.match(panel, /title=\{tr\("ui\.overseerPanel\.openFull"\)\}/);
   assert.match(panel, /sectionHead\(/, "section headers in Home's small caps");
-  assert.match(panel, /"What's moving"/);
+  assert.match(panel, /"ui\.overseerPanel\.whatSMoving"/);
   assert.match(panel, /<DockedPane\b[\s\S]*dock=/, "stacked: the reply box is the pane's dock, pinned under the scroll");
   assert.match(panel, /whatsMoving\(/);
   assert.doesNotMatch(panel, /Morning brief|Compass|mcpproxy/, "no concept names on screen");

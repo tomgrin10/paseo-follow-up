@@ -1,3 +1,4 @@
+import { useText, textNow } from "./i18n";
 import { canOpenActivity, openActivity } from "./activity-link";
 // The question dialog and its answer form. The layout of options with a recommendation, the
 import { LinkWorkspaceProvider } from "./open-link";
@@ -65,17 +66,17 @@ const who = (w: Pick<ListWorkspace, "mainAgentId">, agentId: string | null) => !
  * pass null only where the surface shows that itself (QuestionBody's Not sent · Retry line).
  */
 export function meanwhile(w: ListWorkspace, q: ListQuestion, pending: PendingAnswer | null | undefined): { icon: string; color: (c: Colors) => string; text: string } {
-  if (pending?.error) return { icon: "CircleAlert", color: c => c.statusDanger, text: `Your answer wasn't sent: ${sentence(pending.error)} Open it to retry; your words are kept.` };
+  if (pending?.error) return { icon: "CircleAlert", color: c => c.statusDanger, text: textNow()("ui.questions.yourAnswerWasnTSentOpenIt", { value1: String(sentence(pending.error)) }) };
   // On its way: "LoaderCircle" draws as the shared Spinner (invariant 819), never a still icon beside "Sending…".
-  if (pending) return { icon: "LoaderCircle", color: c => c.foregroundMuted, text: "Sending your answer…" };
-  if (q.taskId && q.need === "action") return { icon: "Clock", color: c => c.foregroundMuted, text: "A task waits on this. The agent works on the rest meanwhile." };
-  if (q.taskId && !q.options.length) return { icon: "Clock", color: c => c.foregroundMuted, text: "A task is blocked on this. The agent works on the rest." };
+  if (pending) return { icon: "LoaderCircle", color: c => c.foregroundMuted, text: textNow()("ui.questions.sendingYourAnswer") };
+  if (q.taskId && q.need === "action") return { icon: "Clock", color: c => c.foregroundMuted, text: textNow()("ui.questions.aTaskWaitsOnThisTheAgent") };
+  if (q.taskId && !q.options.length) return { icon: "Clock", color: c => c.foregroundMuted, text: textNow()("ui.questions.aTaskIsBlockedOnThisThe") };
   switch (questionState(q)) {
-    case "stopped": return { icon: "CirclePause", color: c => c.statusWarning, text: q.big ? `The agent stopped and waits for your answer. Big question: ${q.big}.` : "The agent stopped and waits for your answer." };
-    case "building": return { icon: "Hammer", color: c => c.foregroundMuted, text: `The agent is building ${q.recommend} while you decide. Pick another option and it undoes that first.` };
+    case "stopped": return { icon: "CirclePause", color: c => c.statusWarning, text: q.big ? textNow()("ui.questions.theAgentStoppedAndWaitsForYour", { value1: String(q.big) }) : textNow()("ui.questions.theAgentStoppedAndWaitsForYour2") };
+    case "building": return { icon: "Hammer", color: c => c.foregroundMuted, text: textNow()("ui.questions.theAgentIsBuildingWhileYouDecide", { value1: String(q.recommend) }) };
     default: return q.big
-      ? { icon: "Hand", color: c => c.statusWarning, text: `Big question: ${q.big}. The agent builds nothing this affects until you answer.` }
-      : { icon: "Clock", color: c => c.foregroundMuted, text: "The agent holds what this affects and keeps working on the rest." };
+      ? { icon: "Hand", color: c => c.statusWarning, text: textNow()("ui.questions.bigQuestionTheAgentBuildsNothingThis", { value1: String(q.big) }) }
+      : { icon: "Clock", color: c => c.foregroundMuted, text: textNow()("ui.questions.theAgentHoldsWhatThisAffectsAnd") };
   }
 }
 
@@ -95,10 +96,10 @@ function deliveryLine(w: ListWorkspace, q: ListQuestion, now: number): { icon: s
       return { icon: s.tone === "spinner" ? "" : d.state === "queued" ? "Clock" : d.state === "retrying" ? "RotateCcw" : d.state === "cancelled" ? "CircleSlash" : "TriangleAlert", tone: s.tone === "danger" ? "warning" : s.tone, text: s.detail };
     }
     case "unconfirmed": return { icon: "RotateCcw", tone: "muted", text: RETRYING_DETAIL };
-    case "signed-off": return { icon: "Check", tone: "muted", text: `You signed it off ${ago(d.at, now)}; Follow-up didn't see it in the chat.` };
+    case "signed-off": return { icon: "Check", tone: "muted", text: textNow()("ui.questions.youSignedItOffFollowUpDidn", { value1: String(ago(d.at, now)) }) };
     // Stored before 2.7 only; the one-time repair drops them (invariant 292).
-    case "copied": case "in-chat": return { icon: "MessageSquareText", tone: "muted", text: "Not sent." };
-    case "recorded": return { icon: "MessageSquare", tone: "muted", text: `You answered in chat; the agent recorded it ${ago(d.at, now)}.` };
+    case "copied": case "in-chat": return { icon: "MessageSquareText", tone: "muted", text: textNow()("ui.questions.notSent") };
+    case "recorded": return { icon: "MessageSquare", tone: "muted", text: textNow()("ui.questions.youAnsweredInChatTheAgentRecorded", { value1: String(ago(d.at, now)) }) };
   }
 }
 
@@ -149,10 +150,10 @@ export type SendReady = { send: () => void; busy: boolean };
  */
 export function blockState(q: ListQuestion, { stoppedSaid = false } = {}): { icon: string; color: (c: Colors) => string; text: string } | null {
   switch (questionState(q)) {
-    case "stopped": if (stoppedSaid) return q.big ? { icon: "Hand", color: c => c.statusWarning, text: `Big question: ${q.big}.` } : null;
-      return { icon: "CirclePause", color: c => c.statusWarning, text: q.big ? `The agent stopped until you answer. Big question: ${q.big}.` : "The agent stopped until you answer." };
-    case "building": return { icon: "Hammer", color: c => c.foregroundMuted, text: `The agent builds ${q.recommend} meanwhile; another pick undoes it.` };
-    default: return q.big ? { icon: "Hand", color: c => c.statusWarning, text: `Big question: ${q.big}. The agent builds nothing this affects until you answer.` } : null;
+    case "stopped": if (stoppedSaid) return q.big ? { icon: "Hand", color: c => c.statusWarning, text: textNow()("ui.questions.bigQuestion", { value1: String(q.big) }) } : null;
+      return { icon: "CirclePause", color: c => c.statusWarning, text: q.big ? textNow()("ui.questions.theAgentStoppedUntilYouAnswerBig", { value1: String(q.big) }) : textNow()("ui.questions.theAgentStoppedUntilYouAnswer") };
+    case "building": return { icon: "Hammer", color: c => c.foregroundMuted, text: textNow()("ui.questions.theAgentBuildsMeanwhileAnotherPickUndoes", { value1: String(q.recommend) }) };
+    default: return q.big ? { icon: "Hand", color: c => c.statusWarning, text: textNow()("ui.questions.bigQuestionTheAgentBuildsNothingThis", { value1: String(q.big) }) } : null;
   }
 }
 export function StateLine({ state, theme }: { state: NonNullable<ReturnType<typeof blockState>>; theme: Theme }) {
@@ -213,6 +214,7 @@ function QuestionBodyBody({ workspace: w, question: q, theme, compact, now = Dat
    */
   moreContext?: boolean;
 }) {
+  const uiText = useText();
   const c = theme.colors; const t = text(c);
   const toast = useToast(); const cache = useQueryClient();
   const answerRpc = useRpc(answerQuestionRpc);
@@ -332,7 +334,7 @@ function QuestionBodyBody({ workspace: w, question: q, theme, compact, now = Dat
     markSentHere(w.id, q.id);
     const agent = who(w, q.askedBy);
     void runAction({
-      label: `Answer to ${q.id}`, toast,
+      label: uiText("ui.questions.answerTo", { value1: String(q.id) }), toast,
       // The toast's Retry runs this again: the answer is in flight (hidden) again until the server replies.
       // a-failed-send-reconciles-with-the-server: a send that throws is checked against the server's copy first, so a
       // lost reply over an answer the worker recorded reads as sent, never "not sent" (Retry included).
@@ -341,10 +343,10 @@ function QuestionBodyBody({ workspace: w, question: q, theme, compact, now = Dat
         recorded => ({ question: recorded }) as unknown as Awaited<ReturnType<typeof answerRpc>>); },
       success: result => {
         const d = result.question.answer?.delivery;
-        if (d?.state === "sent") return { message: `Sent to ${agent}` };
+        if (d?.state === "sent") return { message: uiText("ui.questions.sentTo", { value1: String(agent) }) };
         if (d?.state === "failed" || d?.state === "cancelled") return { tone: "warning", message: deliveryStatus({ state: d.state, reason: d.reason }).detail };
         // Recorded and queued: Follow-up sends it within seconds and retries on its own.
-        return { message: `Sending to ${agent}` };
+        return { message: uiText("ui.questions.sendingTo", { value1: String(agent) }) };
       },
       // Confirmed: kept overlaid until this client's copy shows the recorded answer, so the card never flickers back.
       onSuccess: () => { confirmPendingAnswer(w.id, q.id); img.clear(); refresh(); },
@@ -352,7 +354,7 @@ function QuestionBodyBody({ workspace: w, question: q, theme, compact, now = Dat
       // Answered or withdrawn elsewhere first: nothing to retry. Drop the unsent copy; the card shows the recorded answer.
       reconcile: e => { clearPendingAnswer(w.id, q.id); refresh(); notice(mootNote(e, free || isOther(answer)), toast); },
       // Short, so a phone's toast shows it whole beside Retry and Open; the card says why.
-      failure: `${q.id} not sent`, open: () => openQuestion(w.id, q.id),
+      failure: uiText("ui.questions.notSent2", { value1: String(q.id) }), open: () => openQuestion(w.id, q.id),
       // The card that says it (Not sent · Retry) is on screen: no toast over it repeating the same thing.
       shownBy: notSentId(w.id, q.id),
       // The toast goes (or never shows) once the server's copy settles this answer (settledAnswers clears the entry).
@@ -424,7 +426,7 @@ function QuestionBodyBody({ workspace: w, question: q, theme, compact, now = Dat
   const paper = layout?.kind === "newspaper" ? layout : null;
   // Split (the new view's wide reader): the form stands beside the text only in the newspaper (see its return below).
   const twoCols = !!paper;
-  const options = !!q.options.length && !doneOnly && <OptionList c={c} radio label={`Options for ${q.id}`}>
+  const options = !!q.options.length && !doneOnly && <OptionList c={c} radio label={uiText("ui.questions.optionsFor", { value1: String(q.id) })}>
     {q.options.map(o => <OptionCard key={o.letter} theme={theme} compact={compact} dense={dense || twoCols} reader={split || footSticky} letter={o.letter} label={o.label} consequence={o.consequence} recommended={q.recommend === o.letter}
       selected={(open ? choice : q.answer?.choice) === o.letter} disabled={!open || run.isPending} onPress={() => setChoice(o.letter)}>{open && draft.field === "note" ? input : null}</OptionCard>)}
     {/* Built in on every question with options, after the agent's own: the developer's own answer, written in place. */}
@@ -447,7 +449,7 @@ function QuestionBodyBody({ workspace: w, question: q, theme, compact, now = Dat
       {/* Phones: who asked and when is meta under the question, not a footnote after the buttons. */}
       {/* The foot's x comes with it (every-dismiss-can-be-seen): left in the foot, a phone drew none. */}
       {compact && !dense && !inline && <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
-        <Text style={[t.small, { flex: 1 }]}>Asked {ago(q.askedAt, now)} by {who(w, q.askedBy)}{q.taskId && !q.options.length ? " (blocked task)" : ""}</Text>
+        <Text style={[t.small, { flex: 1 }]}>{uiText("ui.questions.asked")} {ago(q.askedAt, now)} {uiText("ui.questions.by")} {who(w, q.askedBy)}{q.taskId && !q.options.length ? uiText("ui.questions.blockedTask") : ""}</Text>
         {dismissAt === "foot" && dismissX}
       </View>}
       {state && <StateLine state={state} theme={theme} />}
@@ -457,7 +459,7 @@ function QuestionBodyBody({ workspace: w, question: q, theme, compact, now = Dat
     {open && <CardAlert workspace={w} questionId={q.id} theme={theme} compact={compact} now={now} part={carriedRow ? "notes" : "all"} />}
     {q.closed && <View style={{ flexDirection: "row", gap: 6 }}>
       <View style={{ paddingTop: 2 }}><Icon name={isDismissed(q) ? "X" : "MessageCircleOff"} size={12} color={c.foregroundMuted} /></View>
-      <Text style={[t.meta, { flex: 1 }]}>{isDismissed(q) ? `${closedLine(q)} ${ago(q.closed.at, now)}. The agent wasn't messaged.` : `Withdrawn ${ago(q.closed.at, now)}: ${q.closed.reason}`}</Text>
+      <Text style={[t.meta, { flex: 1 }]}>{isDismissed(q) ? uiText("ui.questions.theAgentWasnTMessaged", { value1: String(closedLine(q)), value2: String(ago(q.closed.at, now)) }) : uiText("ui.questions.withdrawn", { value1: String(ago(q.closed.at, now)), value2: String(q.closed.reason) })}</Text>
     </View>}
     {/* The question's own context (its note, links, PR, task), then More context: one block on every surface that
         shows a question, the brief card in the chat included (one-answer-flow-for-every-question). */}
@@ -478,7 +480,7 @@ function QuestionBodyBody({ workspace: w, question: q, theme, compact, now = Dat
   const after = <>
     {inBox && <View style={{ flexDirection: "row", gap: 6 }}>
       <View style={{ paddingTop: 2 }}><Icon name="MessageSquareText" size={11} color={c.foregroundMuted} /></View>
-      <Text style={[t.meta, { flex: 1, color: c.foregroundMuted }]}>In {who(w, asker)}'s message box, not sent yet</Text>
+      <Text style={[t.meta, { flex: 1, color: c.foregroundMuted }]}>{uiText("ui.questions.in")} {who(w, asker)}{uiText("ui.questions.sMessageBoxNotSentYet")}</Text>
     </View>}
     {/* Only a delivered answer is green; queued, retrying or failed keeps the check but stays neutral (answerHeading). */}
     {heading && <View style={{ gap: 6, padding: 10, borderRadius: 8, backgroundColor: heading.delivered ? tint(c.statusSuccess, c) : c.surface1 }}>
@@ -496,32 +498,32 @@ function QuestionBodyBody({ workspace: w, question: q, theme, compact, now = Dat
     </View>}
     {unsent && <View nativeID={notSentId(w.id, q.id)} accessibilityRole="alert" style={{ flexDirection: "row", gap: 6 }}>
       <View style={{ paddingTop: 2 }}><Icon name="CircleAlert" size={12} color={c.statusDanger} /></View>
-      <Text style={[t.meta, { flex: 1, color: c.statusDanger }]}>Not sent · {unsent.error}</Text>
-      <Pressable accessibilityRole="button" accessibilityLabel={`Retry sending your ${q.id} answer`} hitSlop={6} disabled={!answer} onPress={() => quick("send")}>
-        <Text style={[t.meta, { color: c.foreground, fontWeight: "600", textDecorationLine: "underline" }]}>Retry</Text>
+      <Text style={[t.meta, { flex: 1, color: c.statusDanger }]}>{uiText("ui.questions.notSent3")} {unsent.error}</Text>
+      <Pressable accessibilityRole="button" accessibilityLabel={uiText("ui.questions.retrySendingYourAnswer", { value1: String(q.id) })} hitSlop={6} disabled={!answer} onPress={() => quick("send")}>
+        <Text style={[t.meta, { color: c.foreground, fontWeight: "600", textDecorationLine: "underline" }]}>{uiText("ui.questions.retry")}</Text>
       </Pressable>
     </View>}
   </>;
   const actions = (open || q.answer && answerHasActions(q.answer.delivery)) && <View style={{ gap: 6 }}>
     <View onLayout={doneOnly ? e => setRowWidth(e.nativeEvent.layout.width) : undefined} style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 8 }}>
       {carriedRow && <View onLayout={e => setCarriedWidth(e.nativeEvent.layout.width)}><CardAlert workspace={w} questionId={q.id} theme={theme} compact={compact} now={now} part="buttons" /></View>}
-      {doneOnly && <Button shortcut={rowWidth >= DONE_HINT_MIN_WIDTH + (carriedRow ? carriedWidth + 8 : 0)} theme={theme} compact={compact} grow={compact && !carriedRow} kind={carriedRow ? "secondary" : "primary"} icon="Check" title="Done" accessibilityLabel={`Done: tell the agent you did ${q.id}`} accessibilityHint="Sends Done to the agent at once" disabled={run.isPending || !!img.blocked} onPress={done} />}
-      {doneOnly && choice !== TASK_DONE.letter && <NoteLink icon="MessageSquarePlus" label="Add note" a11y={`Add a note for the agent, sent with Done on ${q.id}`} disabled={run.isPending} c={c} compact={compact}
+      {doneOnly && <Button shortcut={rowWidth >= DONE_HINT_MIN_WIDTH + (carriedRow ? carriedWidth + 8 : 0)} theme={theme} compact={compact} grow={compact && !carriedRow} kind={carriedRow ? "secondary" : "primary"} icon="Check" title={uiText("ui.questions.done")} accessibilityLabel={uiText("ui.questions.doneTellTheAgentYouDid", { value1: String(q.id) })} accessibilityHint={uiText("ui.questions.sendsDoneToTheAgentAtOnce")} disabled={run.isPending || !!img.blocked} onPress={done} />}
+      {doneOnly && choice !== TASK_DONE.letter && <NoteLink icon="MessageSquarePlus" label={uiText("ui.questions.addNote")} a11y={uiText("ui.questions.addANoteForTheAgentSent", { value1: String(q.id) })} disabled={run.isPending} c={c} compact={compact}
         onPress={() => setKept({ ...base, choice: TASK_DONE.letter, noteOpen: true })} />}
-      {doneOnly && <NoteLink icon="Reply" label="Reply instead" a11y={`Write a reply to ${q.id} instead of Done`} disabled={run.isPending} c={c} compact={compact} onPress={() => { setKept({ ...base, choice: OTHER, noteOpen: false }); }} />}
-      {open && !doneOnly && <WhyDisabled why={sendWhy} onWhy={() => sendWhy && toast.show(sendWhy, { variant: "info" })} grow={compact}><Button shortcut theme={theme} compact={compact} grow={compact} kind="primary" icon="Send" title="Send to agent" accessibilityLabel={`Send your ${q.id} answer to the agent`} accessibilityHint={sendWhy ?? (compact ? `Puts your answer straight into the asking agent's chat, even mid-turn. Follow-up keeps it under ${q.id}.` : undefined)} disabled={!answer || run.isPending || !!img.blocked} onPress={() => quick("send")} /></WhyDisabled>}
+      {doneOnly && <NoteLink icon="Reply" label={uiText("ui.questions.replyInstead")} a11y={uiText("ui.questions.writeAReplyToInsteadOfDone", { value1: String(q.id) })} disabled={run.isPending} c={c} compact={compact} onPress={() => { setKept({ ...base, choice: OTHER, noteOpen: false }); }} />}
+      {open && !doneOnly && <WhyDisabled why={sendWhy} onWhy={() => sendWhy && toast.show(sendWhy, { variant: "info" })} grow={compact}><Button shortcut theme={theme} compact={compact} grow={compact} kind="primary" icon="Send" title={uiText("ui.questions.sendToAgent")} accessibilityLabel={uiText("ui.questions.sendYourAnswerToTheAgent", { value1: String(q.id) })} accessibilityHint={sendWhy ?? (compact ? uiText("ui.questions.putsYourAnswerStraightIntoTheAsking", { value1: String(q.id) }) : undefined)} disabled={!answer || run.isPending || !!img.blocked} onPress={() => quick("send")} /></WhyDisabled>}
       {/* More context and the quiet ways out (Put in chat, Copy) are icons at the row's end, never rows of their own. */}
       {open && !doneOnly && <View style={{ flex: 1 }} />}
       {open && !doneOnly && moreContext && <MoreContextButton workspace={w} question={q} theme={theme} compact={compact} open={asking} onOpen={() => setAsking(true)} />}
-      {open && !doneOnly && <IconButton theme={theme} compact={compact} icon="Ellipsis" label={more2 ? "Fewer ways to answer" : "More ways to answer"} onPress={() => setMore2(v => !v)} />}
-      {q.answer && resendTitle(q.answer.delivery) && <Button theme={theme} compact={compact} kind={q.answer.delivery.state === "failed" ? "primary" : undefined} icon="RotateCcw" title={resendTitle(q.answer.delivery)!} accessibilityLabel={q.answer.delivery.state === "failed" ? `Send the ${q.id} answer again` : `Try sending the ${q.id} answer now`} loading={run.isPending} onPress={() => run.mutate("resend")} />}
-      {q.answer && (q.answer.delivery.state === "failed" || q.answer.delivery.state === "cancelled") && <Button theme={theme} compact={compact} kind="ghost" icon="Copy" title="Copy" accessibilityLabel={`Copy the ${q.id} answer`} onPress={() => { void copyText(answerTextOf(q, q.answer!.choice, q.answer!.words) ?? "").then(() => toast.show("Copied", { variant: "success" }), () => toast.error("Couldn't copy here")); }} />}
-      {(q.answer?.delivery.state === "failed" || q.answer?.delivery.state === "unconfirmed") && openAgent && <Button theme={theme} compact={compact} kind="ghost" icon="MessageSquare" title="Open agent" onPress={() => openAgent(q.askedBy ?? w.mainAgentId)} />}
-      {dense && onDetails && <IconButton theme={theme} compact={compact} icon="Maximize2" label={`Open ${q.id} with its links and full context`} onPress={onDetails} />}
+      {open && !doneOnly && <IconButton theme={theme} compact={compact} icon="Ellipsis" label={more2 ? uiText("ui.questions.fewerWaysToAnswer") : uiText("ui.questions.moreWaysToAnswer")} onPress={() => setMore2(v => !v)} />}
+      {q.answer && resendTitle(q.answer.delivery) && <Button theme={theme} compact={compact} kind={q.answer.delivery.state === "failed" ? "primary" : undefined} icon="RotateCcw" title={resendTitle(q.answer.delivery)!} accessibilityLabel={q.answer.delivery.state === "failed" ? uiText("ui.questions.sendTheAnswerAgain", { value1: String(q.id) }) : uiText("ui.questions.trySendingTheAnswerNow", { value1: String(q.id) })} loading={run.isPending} onPress={() => run.mutate("resend")} />}
+      {q.answer && (q.answer.delivery.state === "failed" || q.answer.delivery.state === "cancelled") && <Button theme={theme} compact={compact} kind="ghost" icon="Copy" title={uiText("ui.questions.copy")} accessibilityLabel={uiText("ui.questions.copyTheAnswer", { value1: String(q.id) })} onPress={() => { void copyText(answerTextOf(q, q.answer!.choice, q.answer!.words) ?? "").then(() => toast.show("Copied", { variant: "success" }), () => toast.error("Couldn't copy here")); }} />}
+      {(q.answer?.delivery.state === "failed" || q.answer?.delivery.state === "unconfirmed") && openAgent && <Button theme={theme} compact={compact} kind="ghost" icon="MessageSquare" title={uiText("ui.questions.openAgent")} onPress={() => openAgent(q.askedBy ?? w.mainAgentId)} />}
+      {dense && onDetails && <IconButton theme={theme} compact={compact} icon="Maximize2" label={uiText("ui.questions.openWithItsLinksAndFullContext", { value1: String(q.id) })} onPress={onDetails} />}
     </View>
     {open && !doneOnly && more2 && <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}>
-      {composer && <Button theme={theme} compact={compact} kind="ghost" icon="MessageSquareText" title="Put in chat" accessibilityLabel={`Put your ${q.id} answer in the agent's chat, to read over and send there`} disabled={!answer || run.isPending} onPress={putIn} />}
-      <Button theme={theme} compact={compact} kind="ghost" icon="Copy" title="Copy" accessibilityLabel={`Copy your ${q.id} answer instead of sending it`} disabled={!answer || run.isPending} onPress={copyOut} />
+      {composer && <Button theme={theme} compact={compact} kind="ghost" icon="MessageSquareText" title={uiText("ui.questions.putInChat")} accessibilityLabel={uiText("ui.questions.putYourAnswerInTheAgentS", { value1: String(q.id) })} disabled={!answer || run.isPending} onPress={putIn} />}
+      <Button theme={theme} compact={compact} kind="ghost" icon="Copy" title={uiText("ui.questions.copy")} accessibilityLabel={uiText("ui.questions.copyYourAnswerInsteadOfSendingIt", { value1: String(q.id) })} disabled={!answer || run.isPending} onPress={copyOut} />
     </View>}
   </View>;
   // In the pill popover the question scrolls and the answer field and actions stay put, so Send is never cut off.
@@ -537,7 +539,7 @@ function QuestionBodyBody({ workspace: w, question: q, theme, compact, now = Dat
           onScroll={e => { const offset = e.nativeEvent.contentOffset.y; setScroll(s => ({ ...s, offset })); }}>{body}</ScrollView>
         {more && <View accessibilityElementsHidden importantForAccessibility="no-hide-descendants" style={{ flexDirection: "row", alignItems: "center", gap: 4, paddingTop: 6 }}>
           <Icon name="ChevronDown" size={12} color={c.foregroundMuted} />
-          <Text style={t.small}>More below</Text>
+          <Text style={t.small}>{uiText("ui.questions.moreBelow")}</Text>
         </View>}
       </View>
       {/* The field with its Send: kept on screen together while typing (a-focused-field-and-its-send-stay-in-view). */}
@@ -550,7 +552,7 @@ function QuestionBodyBody({ workspace: w, question: q, theme, compact, now = Dat
     </SubmitScope>;
   }
   const askedLine = <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
-    <Text style={[t.small, { flex: 1 }]}>Asked {ago(q.askedAt, now)} by {who(w, q.askedBy)}{q.taskId && !q.options.length ? " (blocked task)" : ""}</Text>
+    <Text style={[t.small, { flex: 1 }]}>{uiText("ui.questions.asked")} {ago(q.askedAt, now)} {uiText("ui.questions.by")} {who(w, q.askedBy)}{q.taskId && !q.options.length ? uiText("ui.questions.blockedTask") : ""}</Text>
     {dismissAt === "foot" && dismissX}
   </View>;
   // Split measures its width first; until then it draws the stacked form, unseen, so nothing jumps.
@@ -597,19 +599,21 @@ function QuestionBodyBody({ workspace: w, question: q, theme, compact, now = Dat
 
 /** A question's x: closes it as dismissed (follow.dismiss with "question:Qn"), sends the agent nothing, Undo in the toast. */
 export function QuestionDismissX({ workspaceId, questionId, theme, compact, disabled, onDismissed, dismiss }: { workspaceId: string; questionId: string; theme: Theme; compact: boolean; disabled?: boolean; onDismissed?: () => void; dismiss: ReturnType<typeof useDismiss> }) {
-  return <DismissX theme={theme} compact={compact} label={`Remove ${questionId}`} disabled={disabled} onPress={() => dismiss({ workspaceId, key: `question:${questionId}` }, { onDismissed })} />;
+  const uiText = useText();
+  return <DismissX theme={theme} compact={compact} label={uiText("ui.questions.remove", { value1: String(questionId) })} disabled={disabled} onPress={() => dismiss({ workspaceId, key: `question:${questionId}` }, { onDismissed })} />;
 }
 
 /** The question dialog: a sheet on phones, a dialog on desktop. */
 export function QuestionSheet({ workspace: w, questionId, theme, compact, onClose, openAgent, fallback }: { workspace: Workspace; questionId: string | null; theme: Theme; compact: boolean; onClose: () => void; openAgent?: (agentId: string) => void;
   /** The question as an Activity page carried it: an old settled one follow.get no longer sends (shared/history.ts). */
   fallback?: Question | null }) {
+  const uiText = useText();
   const c = theme.colors;
   const q = questionId ? allQuestions(w).find(x => x.id === questionId) ?? (fallback?.id === questionId ? fallback : null) : null;
   const color = !q ? c.foregroundMuted : q.answer ? c.statusSuccess : q.closed ? c.foregroundMuted : c.statusWarning;
   // The sheet's title bar takes only a string and cuts a long title to one line, so the body opens with the whole title
   // and its number muted after it (invariant 274).
-  return <Modal title={q ? q.title : "Question"} icon={<Icon name={q?.answer ? "MessageCircleReply" : "MessageCircleQuestion"} size={18} color={color} />} open={!!q} onOpenChange={next => { if (!next) onClose(); }}>
+  return <Modal title={q ? q.title : uiText("ui.questions.question")} icon={<Icon name={q?.answer ? "MessageCircleReply" : "MessageCircleQuestion"} size={18} color={color} />} open={!!q} onOpenChange={next => { if (!next) onClose(); }}>
     <Modal.Content contentContainerStyle={{ padding: compact ? 16 : 20 }}>
       {q && <QuestionTitle accessibilityRole="header" question={q} colors={c} style={text(c, compact).label} />}
       {q && <QuestionBody key={q.id} workspace={w} question={q} theme={theme} compact={compact} openAgent={openAgent} onClose={onClose} dismissAt={compact ? "top" : "foot"} />}
@@ -619,6 +623,7 @@ export function QuestionSheet({ workspace: w, questionId, theme, compact, onClos
 
 /** The pill steps through open questions ("1 of 3") and answers them without leaving the chat. */
 export function QuestionStepper({ workspace: w, theme, compact, openAgent, onAnswered, onDetails, bodyMaxHeight }: { workspace: ListWorkspace; theme: Theme; compact: boolean; openAgent?: (agentId: string) => void; onAnswered?: () => void; onDetails?: (id: string) => void; bodyMaxHeight?: number }) {
+  const uiText = useText();
   const c = theme.colors; const t = text(c);
   // An answer on its way reads as answered (the overlaid workspace, answering-is-optimistic), so the pill steps on at
   // once; one that failed is open again and comes back as Not sent.
@@ -639,7 +644,7 @@ export function QuestionStepper({ workspace: w, theme, compact, openAgent, onAns
       <Icon name={questionState(q) === "stopped" ? "CirclePause" : "MessageCircleQuestion"} size={14} color={c.statusWarning} />
       <QuestionTitle accessibilityRole="header" numberOfLines={2} question={q} colors={c} style={[t.label, { flex: 1 }]} />
       {open.length > 1 && <>
-        <Text accessibilityLabel={`Question ${at + 1} of ${open.length}`} style={[t.small, { marginLeft: 4 }]}>{at + 1} of {open.length}</Text>
+        <Text accessibilityLabel={uiText("ui.questions.questionOf", { value1: String(at + 1), value2: String(open.length) })} style={[t.small, { marginLeft: 4 }]}>{at + 1} {uiText("ui.questions.of")} {open.length}</Text>
         {arrow("ChevronLeft", "Previous question", -1)}{arrow("ChevronRight", "Next question", 1)}
       </>}
       <QuestionDismissX workspaceId={w.id} questionId={q.id} theme={theme} compact={compact} onDismissed={onAnswered} dismiss={dismiss} />
@@ -657,6 +662,7 @@ const toneColor = (c: Colors, tone: ActivityTone) => tone === "merged" ? mergedC
  * shared/history.ts), with the panel's own copy drawn until the first page answers.
  */
 export function ActivityCard({ workspace: w, theme, compact, now, open, toggle, onOpenQuestion }: { workspace: Workspace; theme: Theme; compact: boolean; now: number; open: (key: string) => boolean; toggle: (key: string) => void; onOpenQuestion: (id: string, question?: Question) => void }) {
+  const uiText = useText();
   const c = theme.colors; const t = text(c);
   const [tab, setTab] = useState<ActivityTab>("timeline");
   const [page, setPage] = useState({ key: "", at: 0 });
@@ -701,17 +707,17 @@ export function ActivityCard({ workspace: w, theme, compact, now, open, toggle, 
   const rows = d.timeline, questions = d.questions;
   const empty = tab === "timeline" ? !rows.length : !questions.length;
   const footer = !paged
-    ? d.total > PAGE.preview && <FoldRow theme={theme} compact={compact} open={false} onPress={() => toggle("activity")} icon="History" iconColor={c.foregroundMuted} label={`Show all ${d.total}`} />
+    ? d.total > PAGE.preview && <FoldRow theme={theme} compact={compact} open={false} onPress={() => toggle("activity")} icon="History" iconColor={c.foregroundMuted} label={uiText("ui.questions.showAll", { value1: String(d.total) })} />
     : (info.pages > 1 || !searching) && <Pager theme={theme} compact={compact} info={info} busy={reply.isFetching && reply.isPlaceholderData} noun={tab === "timeline" ? "events" : "questions"}
       onPage={p => setPage({ key, at: p })} onLess={searching ? undefined : () => { setPage({ key, at: 0 }); toggle("activity"); }} />;
-  return <Card theme={theme} compact={compact} icon="Activity" title="Activity" search={search.header}
+  return <Card theme={theme} compact={compact} icon="Activity" title={uiText("ui.questions.activity")} search={search.header}
     fold={{ id: "activity", summary: info.page === 0 ? d.timeline[0]?.row.text ?? null : null }}
     right={<View style={{ flexDirection: "row", alignItems: "center", gap: 2 }}>{hasQuestions ? tabs(false) : null}{search.button}</View>}>
     {/* Searching: the tabs move under the field and count their matches, so a hit in the other tab is never hidden. */}
     {search.header && <View style={{ flexDirection: "row", paddingHorizontal: compact ? 14 : 12, paddingTop: 6, paddingBottom: 10 }}>{tabs(searching)}</View>}
     {searching && !counts.timeline && !counts.questions && <NoMatchRow section="activity" query={query} theme={theme} compact={compact} />}
     {searching && (counts.timeline > 0 || counts.questions > 0) && empty && <View style={{ paddingHorizontal: compact ? 14 : 12, paddingVertical: 10, borderTopWidth: 1, borderTopColor: c.border }}>
-      <Text style={t.meta}>{`Nothing in ${tab === "timeline" ? "Timeline" : "Questions"} matches. ${tab === "timeline" ? counts.questions : counts.timeline} in ${tab === "timeline" ? "Questions" : "Timeline"}.`}</Text>
+      <Text style={t.meta}>{`Nothing in ${tab === "timeline" ? uiText("ui.questions.timeline") : uiText("ui.questions.questions")} matches. ${tab === "timeline" ? counts.questions : counts.timeline} in ${tab === "timeline" ? uiText("ui.questions.questions") : uiText("ui.questions.timeline")}.`}</Text>
     </View>}
     {/* The timeline is drawn on the same rail as the stacks: a 2px line through 16px state nodes. */}
     {empty ? null : tab === "timeline" ? <View style={{ paddingHorizontal: 12, paddingTop: 4, paddingBottom: 6, borderTopWidth: 1, borderTopColor: c.border }}>
@@ -743,7 +749,7 @@ export function ActivityCard({ workspace: w, theme, compact, now, open, toggle, 
       const status = questionStatus(q);
       const icon = q.answer ? "MessageCircleReply" : q.closed ? "MessageCircleOff" : "MessageCircleQuestion";
       const color = s?.delivered ? c.statusSuccess : q.answer || q.closed ? c.foregroundMuted : c.statusWarning;
-      return <CardRow key={q.id} theme={theme} onPress={() => onOpenQuestion(q.id, q as Question)} accessibilityLabel={`${questionSpoken(q)}. ${status}. Open`}>
+      return <CardRow key={q.id} theme={theme} onPress={() => onOpenQuestion(q.id, q as Question)} accessibilityLabel={uiText("ui.questions.open", { value1: String(questionSpoken(q)), value2: String(status) })}>
         <View style={{ flexDirection: "row", gap: 9 }}>
           <View style={{ paddingTop: 2 }}><Icon name={icon} size={13} color={color} /></View>
           <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
@@ -760,7 +766,7 @@ export function ActivityCard({ workspace: w, theme, compact, now, open, toggle, 
     {footer || null}
     {canOpenActivity() && <Pressable accessibilityRole="link" onPress={() => openActivity("did")} style={(st: { pressed: boolean; hovered?: boolean }) => ({ flexDirection: "row", alignItems: "center", gap: 6, paddingTop: 10, opacity: st.hovered ? 0.8 : 1 })}>
       <Icon name="Activity" size={13} color={c.foregroundMuted} />
-      <Text style={[t.meta, { textDecorationLine: "underline", textDecorationColor: withAlpha(c.foreground, 0.25) } as never]}>All of Follow-up's activity →</Text>
+      <Text style={[t.meta, { textDecorationLine: "underline", textDecorationColor: withAlpha(c.foreground, 0.25) } as never]}>{uiText("ui.questions.allOfFollowUpSActivity")}</Text>
     </Pressable>}
   </Card>;
 }

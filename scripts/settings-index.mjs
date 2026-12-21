@@ -178,7 +178,7 @@ export function buildSettingsIndex(root = ROOT) {
       }
       return [...new Set(out)];
     }
-    if (ts.isCallExpression(expr) && ts.isIdentifier(expr.expression) && (expr.expression.text === "t" || expr.expression.text === "tr" || expr.expression.text === "english") && expr.arguments[0] && ts.isStringLiteralLike(expr.arguments[0])) {
+    if (ts.isCallExpression(expr) && ts.isIdentifier(expr.expression) && (expr.expression.text === "t" || expr.expression.text === "tr" || expr.expression.text === "uiText" || expr.expression.text === "english") && expr.arguments[0] && ts.isStringLiteralLike(expr.arguments[0])) {
       const v = enText(expr.arguments[0].text);
       if (v == null) return null;
       // The same static values as a literal template: each placeholder must resolve to exactly one string.
@@ -228,7 +228,7 @@ export function buildSettingsIndex(root = ROOT) {
       const prop = obj && propOf(obj, expr.name.text);
       return prop ? refOf(obj.file, prop, obj.env ?? EMPTY, depth + 1) : null;
     }
-    if (ts.isCallExpression(expr) && ts.isIdentifier(expr.expression) && ["t", "tr", "english"].includes(expr.expression.text) && expr.arguments[0] && ts.isStringLiteralLike(expr.arguments[0])) {
+    if (ts.isCallExpression(expr) && ts.isIdentifier(expr.expression) && ["t", "tr", "uiText", "english"].includes(expr.expression.text) && expr.arguments[0] && ts.isStringLiteralLike(expr.arguments[0])) {
       const key = expr.arguments[0].text;
       const v = enText(key);
       if (v == null) return null;

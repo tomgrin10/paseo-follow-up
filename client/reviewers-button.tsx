@@ -1,3 +1,4 @@
+import { textNow } from "./i18n";
 import { useRef, useSyncExternalStore, type ReactNode } from "react";
 import { useRoutedRpc as useRpc } from "./fleet";
 import { useQueryClient } from "@tanstack/react-query";
@@ -95,11 +96,11 @@ export function useReviewerButtons(w: Pick<Workspace, "id" | "prs"> | undefined)
   const control = (prKey: string, { theme, compact, kind = "secondary", fallback, after }: Parameters<ReviewerButtons>[1]): Control | null => {
     const c = theme.colors; const t = text(c, compact);
     const s = stateOf(prKey, compact);
-    if (!s) return fallback ? { done: false, notice: null, button: <Button theme={theme} compact={compact} kind={kind} icon="UserPlus" title="Add reviewers…" accessibilityLabel="Pick reviewers for this PR" onPress={fallback} /> } : null;
+    if (!s) return fallback ? { done: false, notice: null, button: <Button theme={theme} compact={compact} kind={kind} icon="UserPlus" title={textNow()("ui.reviewersButton.addReviewers")} accessibilityLabel={textNow()("ui.reviewersButton.pickReviewersForThisPR")} onPress={fallback} /> } : null;
     const { scope, words } = s;
     // As wide as its widest word, so the PR link beside it never moves under the next click.
     const button = <View style={{ minWidth: compact ? 118 : 146 }}><Button theme={theme} compact={compact} kind={kind} icon={words.done ? "Check" : "UserPlus"} title={words.button}
-      accessibilityLabel={words.done && words.button !== "Unconfirmed" ? scope.doneA11y : words.done ? `Unconfirmed: ${scope.a11y}` : scope.a11y}
+      accessibilityLabel={words.done && words.button !== "Unconfirmed" ? scope.doneA11y : words.done ? textNow()("ui.reviewersButton.unconfirmed", { value1: String(scope.a11y) }) : scope.a11y}
       loading={s.running} disabled={s.running || words.done} onPress={() => run(prKey, after)} /></View>;
     const notice = words.line ? <Text accessibilityRole={words.tone === "warning" ? "alert" : undefined} style={[t.meta, words.tone === "warning" ? { color: c.statusWarning } : null]}>{words.line}</Text> : null;
     return { button, notice, done: words.done };

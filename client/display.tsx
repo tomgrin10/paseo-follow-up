@@ -20,7 +20,6 @@ import { sidebarVisibility } from "./sidebar-visibility";
 import { SidebarSetup } from "./sidebar-rows";
 import { AgentsPillSetup } from "./agent-tree";
 import { appVisible, onVisible } from "./visibility";
-import { NEW_NAME } from "../shared/new-name";
 import { useOnboarding } from "./onboarding-read";
 import { isLanguageChoice, languageOptions, languageRowShown, localesNow, SAME_AS_PASEO } from "../shared/i18n";
 import { useAppLocale, useText } from "./i18n";
@@ -201,8 +200,8 @@ export function DisplaySections({ theme, compact = false }: Pick<PluginSurfacePr
           : <SettingsSelect label={tr("settings.display.searchFromAnywhere")} hint={!paseoKeys ? tr("settings.hints.searchShortcut") : `${tr("settings.hints.searchShortcut")} ${tr("settings.display.pickAKeyHereThenChangeIt")}`}
           value={searchShortcutOf(settings.values.search_shortcut)} options={searchShortcutOptions(isMac())} disabled={settings.saving}
           onValueChange={(search_shortcut: SearchShortcut) => save({ search_shortcut })} />}
-        {newOwned ? <PaseoKeyRow label={tr("settings.display.fromAnywhere", { dispatch: NEW_NAME })} hint={tr("settings.display.opensFromAnyScreenEvenMidMessage", { dispatch: NEW_NAME, shortcutHint: tr("settings.display.changeTheKeyInPaseoSSettings") })} badge={newBadge} />
-          : <SettingsSelect label={tr("settings.display.fromAnywhere", { dispatch: NEW_NAME })} hint={!paseoKeys ? newShortcutHint(isDesktopApp(), isMac()) : `${newShortcutHint(isDesktopApp(), isMac())} ${tr("settings.display.pickAKeyHereThenChangeIt")}`}
+        {newOwned ? <PaseoKeyRow label={tr("settings.display.fromAnywhere", { dispatch: tr("ui.welcome.dispatchLabel") })} hint={tr("settings.display.opensFromAnyScreenEvenMidMessage", { dispatch: tr("ui.welcome.dispatchLabel"), shortcutHint: tr("settings.display.changeTheKeyInPaseoSSettings") })} badge={newBadge} />
+          : <SettingsSelect label={tr("settings.display.fromAnywhere", { dispatch: tr("ui.welcome.dispatchLabel") })} hint={!paseoKeys ? newShortcutHint(isDesktopApp(), isMac()) : `${newShortcutHint(isDesktopApp(), isMac())} ${tr("settings.display.pickAKeyHereThenChangeIt")}`}
           value={newShortcutPreset(settings.values.new_shortcut, isDesktopApp())} options={newShortcutOptions(isMac())} disabled={settings.saving}
           onValueChange={(new_shortcut: NewShortcut) => save({ new_shortcut })} />}
       </SettingsCard>

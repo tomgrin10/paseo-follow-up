@@ -93,7 +93,7 @@ test("the narrow-pane surfaces use the rule: Catch up's short label, Home's whol
   assert.match(await read("catch-up.tsx"), /shortTitle=\{plain \? undefined : MODE\.buttonShort\(count\)\}/);
   const home = await read("home.tsx");
   assert.match(home, /<WholeOrNone[^>]*><VersionMark/, "Home's version is drawn whole or not at all");
-  assert.match(home, /title=\{NEW_NAME\} iconAlign="end"/, "Dispatch's icon sits at the end of its room");
+  assert.match(home, /title=\{tr\("ui\.welcome\.dispatchLabel"\)\} iconAlign="end"/, "Dispatch's icon sits at the end of its room");
   assert.match(home, /title=\{tr\("home\.detailPane\.openFull"\)\} iconAlign="end"/);
-  assert.match(await read("overseer-panel.tsx"), /iconAlign="end" title="Open full"/);
+  assert.match(await read("overseer-panel.tsx"), /iconAlign="end" title=\{tr\("ui\.overseerPanel\.openFull"\)\}/);
 });

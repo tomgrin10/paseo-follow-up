@@ -1,3 +1,4 @@
+import { useText } from "./i18n";
 import { createContext, useCallback, useContext, useEffect, useMemo, useReducer, useRef, useState, type ReactNode } from "react";
 import { hoverWithinProps } from "./hover-within";
 import { Platform, View } from "react-native";
@@ -146,9 +147,10 @@ const size = { verb: 13, mono: 12, icon: 14, slot: 18, row: 24 };
  * place (no dead "…"); the peek stays clamped.
  */
 export function TurnView({ turn, theme, maxRows, compact = false, full = false }: { turn: Turn; theme: Theme; maxRows?: number; compact?: boolean; full?: boolean }) {
+  const uiText = useText();
   const c = theme.colors;
   const shown = maxRows && !full ? fitTurn(turn, maxRows) : turn;
-  if (shown.empty) return <Text style={{ color: c.foregroundMuted, fontSize: 12, lineHeight: 17 }}>Nothing here yet. Its first steps show up as they happen.</Text>;
+  if (shown.empty) return <Text style={{ color: c.foregroundMuted, fontSize: 12, lineHeight: 17 }}>{uiText("ui.turnView.nothingHereYetItsFirstStepsShow")}</Text>;
   return <View style={{ gap: 6 }}>
     {rowKeys(shown.rows).map(([r, key]) => <RowView key={key} r={r} c={c} compact={compact} full={full} />)}
   </View>;
@@ -171,29 +173,32 @@ export function rowKeys(rows: readonly TurnRow[]): [TurnRow, string][] {
 
 /** Text clamped to `lines`, with Show more / Show less under it when it runs longer. */
 function Clamped({ text, lines, c, style, align = "flex-start" }: { text: string; lines: number; c: Colors; style: object; align?: "flex-start" | "flex-end" }) {
+  const uiText = useText();
   const [open, setOpen] = useState(false);
   const long = overflows(text, lines);
   return <View style={{ gap: 2, alignItems: align }}>
     <RichText markdown={c} numberOfLines={open || !long ? undefined : lines} style={style} selectable>{text}</RichText>
-    {long && <Pressable accessibilityRole="button" accessibilityState={{ expanded: open }} accessibilityLabel={open ? "Show less" : "Show the whole message"} onPress={() => setOpen(!open)}
+    {long && <Pressable accessibilityRole="button" accessibilityState={{ expanded: open }} accessibilityLabel={open ? uiText("ui.turnView.showLess") : uiText("ui.turnView.showTheWholeMessage")} onPress={() => setOpen(!open)}
       hitSlop={8} style={state => ({ ...focusRing((state as { focused?: boolean }).focused, c), borderRadius: 4 })}>
-      <Text style={{ color: c.foregroundMuted, fontSize: 12, lineHeight: 17, fontWeight: "500", textDecorationLine: "underline" }}>{open ? "Show less" : "Show more"}</Text>
+      <Text style={{ color: c.foregroundMuted, fontSize: 12, lineHeight: 17, fontWeight: "500", textDecorationLine: "underline" }}>{open ? uiText("ui.turnView.showLess") : uiText("ui.turnView.showMore")}</Text>
     </Pressable>}
   </View>;
 }
 
 function EnvelopeToggle({ full, hasRaw, compact, c, children }: { full: boolean; hasRaw: boolean; compact: boolean; c: Colors; children: (showRaw: boolean) => ReactNode }) {
+  const uiText = useText();
   const [showRaw, setShowRaw] = useState(false);
   return <>
     {children(showRaw)}
-    {full && hasRaw && <Pressable accessibilityRole="button" accessibilityState={{ expanded: showRaw }} accessibilityLabel={showRaw ? "Hide the original message" : "Show the original message"}
+    {full && hasRaw && <Pressable accessibilityRole="button" accessibilityState={{ expanded: showRaw }} accessibilityLabel={showRaw ? uiText("ui.turnView.hideTheOriginalMessage") : uiText("ui.turnView.showTheOriginalMessage")}
       onPress={() => setShowRaw(!showRaw)} hitSlop={8} style={state => ({ ...focusRing((state as { focused?: boolean }).focused, c), minHeight: compact ? 32 : undefined, justifyContent: "center", paddingHorizontal: 4, borderRadius: 4 })}>
-      <Text style={{ color: c.foregroundMuted, fontSize: 11, lineHeight: 15, fontWeight: "500" }}>{showRaw ? "Hide original" : "Show original"}</Text>
+      <Text style={{ color: c.foregroundMuted, fontSize: 11, lineHeight: 15, fontWeight: "500" }}>{showRaw ? uiText("ui.turnView.hideOriginal") : uiText("ui.turnView.showOriginal")}</Text>
     </Pressable>}
   </>;
 }
 
 function RowView({ r, c, compact, full = false }: { r: TurnRow; c: Colors; compact: boolean; full?: boolean }) {
+  const uiText = useText();
   const bubble = { color: c.foreground, fontSize: 13, lineHeight: 18 };
   switch (r.kind) {
     case "you": return <View style={{ alignSelf: "flex-end", maxWidth: "88%", backgroundColor: c.surface2, borderRadius: 14, borderTopRightRadius: 4, paddingHorizontal: 10, paddingVertical: 6 }}>
@@ -220,7 +225,7 @@ function RowView({ r, c, compact, full = false }: { r: TurnRow; c: Colors; compa
     case "tasks": return <View style={{ gap: 2 }}>
       <View style={{ flexDirection: "row", alignItems: "center", gap: 8, minHeight: size.row }}>
         <View style={{ width: size.slot, alignItems: "center" }}><Icon name="ListChecks" size={size.icon} color={c.foregroundMuted} /></View>
-        <Text style={{ color: c.foreground, fontSize: size.verb, fontWeight: "500" }}>Tasks</Text>
+        <Text style={{ color: c.foreground, fontSize: size.verb, fontWeight: "500" }}>{uiText("ui.turnView.tasks")}</Text>
         <Text style={{ color: c.foregroundMuted, fontSize: size.mono, fontFamily: mono }}>{`${r.done} / ${r.total}`}</Text>
         <View style={{ width: 56, height: 3, borderRadius: 2, backgroundColor: withAlpha(c.foregroundMuted, 0.25), overflow: "hidden" }}>
           <View style={{ width: `${r.total ? Math.round(100 * r.done / r.total) : 0}%`, height: 3, backgroundColor: c.foregroundMuted }} />
@@ -245,6 +250,7 @@ function RowView({ r, c, compact, full = false }: { r: TurnRow; c: Colors; compa
 
 /** A run of steps: Chat Polish's merged row (ListTree, the verb, "N steps", a chevron) over a ruled column. The live run starts open. */
 function RunView({ r, c, compact }: { r: Extract<TurnRow, { kind: "run" }>; c: Colors; compact: boolean }) {
+  const uiText = useText();
   const [open, setOpen] = useState<boolean | null>(null);
   const shown = open ?? r.live;
   const n = runSteps(r);
@@ -255,7 +261,7 @@ function RunView({ r, c, compact }: { r: Extract<TurnRow, { kind: "run" }>; c: C
       <View style={{ width: size.slot, alignItems: "center" }}><Icon name="ListTree" size={size.icon} color={r.failed > 0 ? c.statusDanger : c.foregroundMuted} /></View>
       <Text numberOfLines={1} style={{ flex: 1, minWidth: 0, color: c.foreground, fontSize: size.verb, fontWeight: "500" }}>{label}</Text>
       {/* One meta slot, Chat Polish's rule: failures first, else the step count. */}
-      <Text style={{ flexShrink: 0, color: r.failed > 0 ? c.statusDanger : c.foregroundMuted, fontSize: 12, fontVariant: ["tabular-nums"] }}>{r.failed > 0 ? `${r.failed} failed` : `${n} ${n === 1 ? "step" : "steps"}`}</Text>
+      <Text style={{ flexShrink: 0, color: r.failed > 0 ? c.statusDanger : c.foregroundMuted, fontSize: 12, fontVariant: ["tabular-nums"] }}>{r.failed > 0 ? uiText("ui.turnView.failed", { value1: String(r.failed) }) : `${n} ${n === 1 ? "step" : "steps"}`}</Text>
       <Icon name={shown ? "ChevronDown" : "ChevronRight"} size={13} color={c.foregroundMuted} />
     </Pressable>
     {shown && <View style={{ marginLeft: 8, paddingLeft: 13, borderLeftWidth: 1, borderLeftColor: withAlpha(c.border, 0.6) }}>
@@ -266,6 +272,7 @@ function RunView({ r, c, compact }: { r: Extract<TurnRow, { kind: "run" }>; c: C
 }
 
 function StepView({ s, c }: { s: TurnStep; c: Colors }) {
+  const uiText = useText();
   const color = s.status === "failed" ? c.statusDanger : c.foregroundMuted;
   const running = s.status === "running";
   return <View style={{ flexDirection: "row", alignItems: "center", gap: 8, minHeight: size.row }}>
@@ -273,7 +280,7 @@ function StepView({ s, c }: { s: TurnStep; c: Colors }) {
       <Icon name={s.icon} size={size.icon} color={running ? runningColor(c) : color} />
     </View>
     {/* The running step keeps its icon; its label carries Chat Polish's sweep (its CSS keys on data-cp-running-label). */}
-    <View {...(running ? { dataSet: { cpRunningLabel: "" } } as object : {})} accessibilityLabel={running ? `${s.verb} ${s.target ?? ""}, running` : undefined} style={{ flex: 1, minWidth: 0, flexDirection: "row", alignItems: "center", gap: 8 }}>
+    <View {...(running ? { dataSet: { cpRunningLabel: "" } } as object : {})} accessibilityLabel={running ? uiText("ui.turnView.running", { value1: String(s.verb), value2: String(s.target ?? "") }) : undefined} style={{ flex: 1, minWidth: 0, flexDirection: "row", alignItems: "center", gap: 8 }}>
       <Text style={{ flexShrink: 0, color: s.status === "failed" ? c.statusDanger : c.foreground, fontSize: size.verb, fontWeight: "500" }}>{s.verb}</Text>
       {!!s.target && <Text numberOfLines={1} ellipsizeMode="middle" style={{ flex: 1, minWidth: 0, color: running ? c.foreground : c.foregroundMuted, fontSize: s.mono ? size.mono : size.verb, fontFamily: s.mono ? mono : undefined }}>{s.target}</Text>}
     </View>
@@ -289,6 +296,7 @@ type Permission = Parameters<typeof PermissionBlock>[0]["p"];
 
 /** What a peek shows: the turn, a waiting permission (Allow / Deny at equal weight), and the footer the caller asks for. */
 function PeekBody({ agentId, theme, compact, onAsking, footer }: { agentId: string; theme: Theme; compact: boolean; onAsking?: (asking: boolean) => void; footer: (s: TurnState, startedAt: string | null, asking: boolean) => ReactNode }) {
+  const uiText = useText();
   const c = theme.colors;
   // The agent's own handle, refreshed and followed (Home's), for its waiting permissions and its turn's start.
   const { handle: live, permissions } = useAgentLive(agentId);
@@ -303,9 +311,9 @@ function PeekBody({ agentId, theme, compact, onAsking, footer }: { agentId: stri
   const startedAt = (handle.activeTurn as { startedAt?: string | null } | null)?.startedAt ?? null;
   return <View style={{ gap: 10 }}>
     {s.turn ? <TurnView turn={s.turn} theme={theme} maxRows={PEEK_ROWS} compact={compact} />
-      : s.error ? <Text style={{ color: c.foregroundMuted, fontSize: 12 }}>{"Couldn't load this turn. Open chat to see it."}</Text>
+      : s.error ? <Text style={{ color: c.foregroundMuted, fontSize: 12 }}>{uiText("ui.turnView.couldnTLoadThisTurnOpenChat")}</Text>
       : turnPhase(s) === "none" ? <Text style={{ color: c.foregroundMuted, fontSize: 12 }}>{NO_SAVED_TURN}</Text>
-      : <Spinner color={c.foregroundMuted} size={12} label="Reading the agent's turn" />}
+      : <Spinner color={c.foregroundMuted} size={12} label={uiText("ui.turnView.readingTheAgentSTurn")} />}
     {permissions.map(p => <PermissionBlock key={p.id} p={p} theme={theme} compact={compact} busy={busy === p.id} primary={false} note={null} flat onRespond={r => void respond(p, r)} />)}
     {footer(s, startedAt, permissions.length > 0)}
   </View>;
@@ -320,16 +328,17 @@ function peekCaption(s: TurnState, startedAt: string | null, asking: boolean): s
 }
 
 function DesktopFooter({ s, startedAt, asking, theme, onOpen }: { s: TurnState; startedAt: string | null; asking: boolean; theme: Theme; onOpen?: () => void }) {
+  const uiText = useText();
   const c = theme.colors;
   return <View style={{ flexDirection: "row", alignItems: "center", gap: 8, minHeight: size.row, paddingTop: 6, borderTopWidth: 1, borderTopColor: withAlpha(c.border, 0.6) }}>
-    {s.running && !asking && <Spinner color={runningColor(c)} size={12} label="Working" />}
+    {s.running && !asking && <Spinner color={runningColor(c)} size={12} label={uiText("ui.turnView.working")} />}
     {asking && <Icon name="ShieldQuestion" size={12} color={c.statusWarning} />}
     <Text numberOfLines={1} style={{ flex: 1, minWidth: 0, color: asking ? c.statusWarning : c.foregroundMuted, fontSize: 12, fontVariant: ["tabular-nums"] }}>{peekCaption(s, startedAt, asking)}</Text>
     {/* A quiet exit: the eye should end on the live step, not the button. */}
-    {onOpen && <Pressable accessibilityRole="button" accessibilityLabel="Open chat" onPress={onOpen}
+    {onOpen && <Pressable accessibilityRole="button" accessibilityLabel={uiText("ui.turnView.openChat")} onPress={onOpen}
       style={state => ({ ...focusRing((state as { focused?: boolean }).focused, c), flexDirection: "row", alignItems: "center", gap: 4, paddingHorizontal: 4, paddingVertical: 2, borderRadius: 4 })}>
       {state => { const hot = (state as { hovered?: boolean; focused?: boolean }).hovered || (state as { focused?: boolean }).focused;
-        return <><Text style={{ color: hot ? c.foreground : c.foregroundMuted, fontSize: 12, fontWeight: "500" }}>Open chat</Text><Icon name="ArrowUpRight" size={12} color={hot ? c.foreground : c.foregroundMuted} /></>; }}
+        return <><Text style={{ color: hot ? c.foreground : c.foregroundMuted, fontSize: 12, fontWeight: "500" }}>{uiText("ui.turnView.openChat")}</Text><Icon name="ArrowUpRight" size={12} color={hot ? c.foreground : c.foregroundMuted} /></>; }}
     </Pressable>}
   </View>;
 }
@@ -424,6 +433,7 @@ export function PeekHost({ where, theme, compact, openAgent, names, chatBeside =
   /** false: only Read opens anything here (the sidebar view, Home on a phone): a row's own tap keeps opening the row. */
   lines?: boolean; children: ReactNode;
 }) {
+  const uiText = useText();
   const c = theme.colors;
   const [state, dispatch] = useReducer(peekStep, PEEK_CLOSED);
   const nodes = useRef(new Map<string, () => unknown>());
@@ -571,7 +581,7 @@ export function PeekHost({ where, theme, compact, openAgent, names, chatBeside =
   return <PeekContext.Provider value={value}>
     <View ref={hostRef} style={{ flex: 1, minHeight: 0 }}>
       {children}
-      {open && anchor && !covers && <FloatingSurface modal={false} anchor={{ x: anchor.x, y: anchor.y }} width={anchor.width} onClose={closeAndReturn} role="region" label={asked ? "Question" : `${names?.(open) ?? "Agent"}: current turn`} contentRef={peekRef} onSize={sz => setHeight(h => Math.abs(h - sz.height) > 1 ? sz.height : h)}
+      {open && anchor && !covers && <FloatingSurface modal={false} anchor={{ x: anchor.x, y: anchor.y }} width={anchor.width} onClose={closeAndReturn} role="region" label={asked ? uiText("ui.turnView.question") : uiText("ui.turnView.currentTurn", { value1: String(names?.(open) ?? "Agent") })} contentRef={peekRef} onSize={sz => setHeight(h => Math.abs(h - sz.height) > 1 ? sz.height : h)}
         dataSet={{ followPeek: open }}
         style={{ backgroundColor: isLight(c) ? c.surface0 : c.surface1, borderRadius: 10, maxHeight: asked ? sideRoom ?? Math.max(320, vh - 32) : 520, ...raised(c), ...(Platform.OS === "web" ? { boxShadow: `${(raised(c) as { boxShadow: string }).boxShadow}, 0px 8px 24px rgba(0, 0, 0, ${isLight(c) ? 0.12 : 0.4})` } as object : {}) }}>
         {/* The peek's DOM hover (invariant 287): a Pressable's hover here ended as the pointer reached a button inside
@@ -587,11 +597,11 @@ export function PeekHost({ where, theme, compact, openAgent, names, chatBeside =
           <QuestionPeek key={sheet} id={sheet} theme={theme} compact questions={questions} onGone={closeSheet} />
         </Modal.Content>
       </Modal>}
-      {compact && sheet && !questionOfPeek(sheet) && <Modal title={names?.(sheet) ?? "Agent"} open onOpenChange={o => { if (!o) setSheet(null); }}>
+      {compact && sheet && !questionOfPeek(sheet) && <Modal title={names?.(sheet) ?? uiText("ui.turnView.agent")} open onOpenChange={o => { if (!o) setSheet(null); }}>
         <Modal.Content>
           <PeekBody key={sheet} agentId={sheet} theme={theme} compact footer={(s, startedAt, asking) => <>
             {!!peekCaption(s, startedAt, asking) && <Text style={{ color: asking ? c.statusWarning : c.foregroundMuted, fontSize: 13 }}>{peekCaption(s, startedAt, asking)}</Text>}
-            {openChat(sheet) && <Button theme={theme} compact grow kind="primary" icon="ArrowUpRight" title="Open chat" onPress={openChat(sheet)!} />}
+            {openChat(sheet) && <Button theme={theme} compact grow kind="primary" icon="ArrowUpRight" title={uiText("ui.turnView.openChat")} onPress={openChat(sheet)!} />}
           </>} />
         </Modal.Content>
       </Modal>}

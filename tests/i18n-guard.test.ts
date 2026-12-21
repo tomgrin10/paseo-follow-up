@@ -3,6 +3,7 @@
  * client file to its count of hardcoded UI text in tests/i18n-baseline.json (scripts/i18n-scan.ts finds it): a file
  * at 0 (converted, or new) must stay at 0, and no file may grow. Converting a file lowers its count; never raise one.
  */
+import { fileURLToPath } from "node:url";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { existsSync, readFileSync, readdirSync } from "node:fs";
@@ -30,7 +31,7 @@ function scanned(): string[] {
 test("no client file has more hardcoded UI text than its baseline (new files: none)", () => {
   const over: string[] = [];
   for (const file of scanned()) {
-    const hits = scanFile(new URL(file, root).pathname);
+    const hits = scanFile(fileURLToPath(new URL(file, root)));
     const allowed = baseline[file] ?? 0;
     if (hits.length > allowed) over.push(`${file}: ${hits.length} hardcoded UI strings, ${allowed} allowed\n${hits.map(h => `    ${file}:${h.line} ${JSON.stringify(h.text)}`).join("\n")}`);
   }
@@ -49,7 +50,7 @@ test("every word the copied recorder can show has a text key where it's shown (e
     "Couldn't send: {} The text is in Settings → Dictation.",
   ]);
   const files = readdirSync(new URL(VENDORED, root)).filter(f => f.endsWith(".ts")).map(f => `${VENDORED}${f}`);
-  const words = files.flatMap(f => scanFile(new URL(f, root).pathname).map(h => h.text));
+  const words = files.flatMap(f => scanFile(fileURLToPath(new URL(f, root))).map(h => h.text));
   assert.ok(words.length > 0, "the scanner reads the copied recorder");
   const untranslated = words.filter(w => !NEVER_SHOWN.has(w) && !engineWordKey(w));
   assert.deepEqual(untranslated, [], "add these to engineWords' table and shared/text/app.ts");

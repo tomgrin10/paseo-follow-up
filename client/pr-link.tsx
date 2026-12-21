@@ -1,3 +1,4 @@
+import { useText } from "./i18n";
 import { createContext, useCallback, useContext, useEffect, useMemo, useReducer, useRef, useState, type ReactNode } from "react";
 import { DraftMark } from "./draft-mark";
 import { isOpenDraft, prGlyph } from "../shared/pr-glyph";
@@ -188,11 +189,12 @@ export function usePrLink(url: string | null | undefined, node: { current: unkno
  * browser natively), the press and the preview from `usePrLink`.
  */
 export function PrLinkText({ url, label, linkColor, open, children }: { url: string; label?: string; linkColor?: string; open: (url: string) => void; children: ReactNode }) {
+  const uiText = useText();
   const node = useRef<unknown>(null);
   const link = usePrLink(url, node, () => open(url));
   return <>
     <Text ref={node as never} accessibilityRole="link" accessibilityLabel={label ?? `Open ${typeof children === "string" ? children : url}`}
-      accessibilityHint={link && featureOnNow("prs") ? "Opens it in Pull requests; hover to preview" : "Opens in your browser"} hintTitle={false}
+      accessibilityHint={link && featureOnNow("prs") ? uiText("ui.prLink.opensItInPullRequestsHoverTo") : uiText("ui.prLink.opensInYourBrowser")} hintTitle={false}
       {...(Platform.OS === "web" ? { href: url, hrefAttrs: { target: "_blank", rel: "noopener noreferrer" } } : {})}
       onPress={(e: { preventDefault?: () => void; stopPropagation?: () => void }) => { e?.preventDefault?.(); e?.stopPropagation?.(); if (link) link.onPress(e); else open(url); }}
       onLongPress={link?.onLongPress}
@@ -240,6 +242,7 @@ function resetButtons() {
 }
 
 function PreviewPopover({ theme, target, link, font, popRef, keepFocus, onClose, onPointer }: { theme: Theme; target: PrLinkTarget; link: Rect; font: string; popRef: { current: El | null }; keepFocus: boolean; onClose: () => void; onPointer: (inside: boolean) => void }) {
+  const uiText = useText();
   const c = theme.colors;
   const win = useWindowDimensions();
   const place = previewPlace(link, win);
@@ -258,7 +261,7 @@ function PreviewPopover({ theme, target, link, font, popRef, keepFocus, onClose,
     }
   }, [popRef, keepFocus, font]);
   return <Layer animationType="none">
-    <View ref={set as never} role="dialog" aria-label={`${refOf(target.repo, target.number)} preview`} {...({ dataSet: { followPrPreview: target.key } } as object)}
+    <View ref={set as never} role="dialog" aria-label={uiText("ui.prLink.preview", { value1: String(refOf(target.repo, target.number)) })} {...({ dataSet: { followPrPreview: target.key } } as object)}
       style={{ position: "absolute", left: place.left, ...(place.above ? { bottom: place.bottom } : { top: place.top }), width: place.width, maxHeight: place.maxHeight,
         backgroundColor: isLight(c) ? c.surface0 : c.surface1, borderRadius: 10, overflow: "hidden", ...raised(c),
         ...(Platform.OS === "web" ? { boxShadow: `${(raised(c) as { boxShadow?: string }).boxShadow ?? "none"}, 0px 12px 32px rgba(0, 0, 0, ${isLight(c) ? 0.14 : 0.45})` } as object : {}) }}>
@@ -290,6 +293,7 @@ function useKnown(target: PrLinkTarget) {
  * then the Pull requests page's PR detail (invariant 377: the same `PrDetailBody` and facts, read-only here).
  */
 function PreviewBody({ theme, compact, target, onLeave }: { theme: Theme; compact: boolean; target: PrLinkTarget; onLeave: () => void }) {
+  const uiText = useText();
   const c = theme.colors; const t = text(c, compact);
   const now = useNow(30_000);
   const known = useKnown(target);
@@ -297,7 +301,7 @@ function PreviewBody({ theme, compact, target, onLeave }: { theme: Theme; compac
   const description = useDescription(subject);
   const p = known.pr ?? description.detail?.pr ?? null;
   const row = p ? linkedRow(p, known.logins, now) : null;
-  const state = row ? mergeState(row) : description.detail?.state === "CLOSED" ? { text: "Closed", tone: "muted" as const } : null;
+  const state = row ? mergeState(row) : description.detail?.state === "CLOSED" ? { text: uiText("ui.prLink.closed"), tone: "muted" as const } : null;
   const site = browserTarget(target, null);
   // The header's draft mark says it; the state line would only say Draft again.
   const draftSaid = isOpenDraft(p) && state?.text === "Draft";
@@ -309,12 +313,12 @@ function PreviewBody({ theme, compact, target, onLeave }: { theme: Theme; compac
       <Text selectable numberOfLines={1} style={[t.meta, { flexShrink: 1, minWidth: 0 }]}>{`${target.repo} ${refOf(target.repo, target.number)}`}</Text>
       {isOpenDraft(p) && <DraftMark muted={c.foregroundMuted} fontSize={t.meta.fontSize} />}
       <View style={{ flex: 1 }} />
-      {openPage && <View style={{ flexShrink: 0 }}><Button theme={theme} compact={compact} kind="ghost" icon="PanelRightOpen" title="Open full page" onPress={() => { onLeave(); noteLinkPush(); openPage?.(target); }} /></View>}
-      <IconButton theme={theme} compact={compact} icon="ExternalLink" label={`Open on ${site.site}`} onPress={() => { onLeave(); openLink(site.url); }} />
+      {openPage && <View style={{ flexShrink: 0 }}><Button theme={theme} compact={compact} kind="ghost" icon="PanelRightOpen" title={uiText("ui.prLink.openFullPage")} onPress={() => { onLeave(); noteLinkPush(); openPage?.(target); }} /></View>}
+      <IconButton theme={theme} compact={compact} icon="ExternalLink" label={uiText("ui.prLink.openOn", { value1: String(site.site) })} onPress={() => { onLeave(); openLink(site.url); }} />
     </View>
     {/* Invariant 819: an unread title is its line in skeleton (the headline's height), never "Reading #N…". */}
     {p || description.detail?.title || !description.loading ? <PrHeadline theme={theme} compact={compact} p={p} title={description.detail?.title ?? refOf(target.repo, target.number)} now={now} />
-      : <View accessible accessibilityLabel={`Reading ${refOf(target.repo, target.number)}`} style={{ height: compact ? 23 : 29, justifyContent: "center" }}><AfterDelay><Skeleton width="62%" height={compact ? 14 : 16} color={skeletonColor(c)} /></AfterDelay></View>}
+      : <View accessible accessibilityLabel={uiText("ui.prLink.reading", { value1: String(refOf(target.repo, target.number)) })} style={{ height: compact ? 23 : 29, justifyContent: "center" }}><AfterDelay><Skeleton width="62%" height={compact ? 14 : 16} color={skeletonColor(c)} /></AfterDelay></View>}
     {state && !draftSaid && <View style={{ flexDirection: "row", alignItems: "center", gap: 5 }}>
       <View style={{ width: 7, height: 7, borderRadius: 4, backgroundColor: toneInk(c, state.tone) }} />
       <Text style={{ color: toneInk(c, state.tone), fontSize: compact ? 13 : 12, fontWeight: "600" }}>{state.text}</Text>

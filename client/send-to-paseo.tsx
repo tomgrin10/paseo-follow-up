@@ -1,3 +1,4 @@
+import { useText } from "./i18n";
 import { Image, Platform, View } from "react-native";
 import { useRoutedRpc as useRpc } from "./fleet";
 import { Icon, copyText, useToast } from "@getpaseo/plugin/client/ui";
@@ -36,6 +37,7 @@ const mono = Platform.OS === "ios" ? "Menlo" : "ui-monospace, SFMono-Regular, Me
 
 /** The status line: a dot, or a spinner while something is under way, and the words. */
 export function SendToPaseoStatus({ theme, view, busy }: { theme: Theme; view: SendToPaseoView | undefined; busy?: boolean }) {
+  const uiText = useText();
   const c = theme.colors; const t = text(c);
   const line = view ? sendToPaseoLine(view) : null;
   const spinning = busy || !view || view.state === "installing" || view.state === "checking";
@@ -43,7 +45,7 @@ export function SendToPaseoStatus({ theme, view, busy }: { theme: Theme; view: S
   return <View accessibilityLiveRegion="polite" style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
     {spinning ? <Spinner color={c.foregroundMuted} size={14} /> : <Icon name={line?.tone === "success" ? "CircleCheck" : line?.tone === "warning" ? "CircleAlert" : "CircleDashed"} size={14} color={color} />}
     {/* Not read yet: the line's shape beside the spinner, never "Checking…" (invariant 819). */}
-    {line ? <Text style={[t.meta, { flex: 1, color: line.tone === "success" ? c.foreground : t.meta.color }]}>{line.text}</Text> : <View style={{ flex: 1 }}><SkeletonText lines={1} lineHeight={t.meta.lineHeight} color={skeletonColor(c)} widths={["40%"]} label="Checking what is installed" /></View>}
+    {line ? <Text style={[t.meta, { flex: 1, color: line.tone === "success" ? c.foreground : t.meta.color }]}>{line.text}</Text> : <View style={{ flex: 1 }}><SkeletonText lines={1} lineHeight={t.meta.lineHeight} color={skeletonColor(c)} widths={["40%"]} label={uiText("ui.sendToPaseo.checkingWhatIsInstalled")} /></View>}
   </View>;
 }
 
@@ -70,10 +72,11 @@ function Step({ theme, compact, n, mark, title, line, first, children }: { theme
 
 /** A command to run, with Copy: the fallback when this Paseo can't install a plugin for Follow-up. */
 function Command({ theme, compact, command }: { theme: Theme; compact: boolean; command: string }) {
+  const uiText = useText();
   const c = theme.colors; const toast = useToast();
   return <View style={{ flexDirection: "row", alignItems: "center", gap: 6, alignSelf: "flex-start", maxWidth: "100%", paddingLeft: 10, borderRadius: 6, backgroundColor: c.surface2 }}>
     <Text selectable numberOfLines={1} style={{ flexShrink: 1, color: c.foreground, fontSize: 12, lineHeight: 17, fontFamily: mono }}>{command}</Text>
-    <IconButton theme={theme} compact={compact} icon="Copy" label={`Copy ${command}`} onPress={() => { void copyText(command).then(() => toast.show("Copied", { variant: "success" }), () => toast.error("Couldn't copy here")); }} />
+    <IconButton theme={theme} compact={compact} icon="Copy" label={uiText("ui.sendToPaseo.copy", { value1: String(command) })} onPress={() => { void copyText(command).then(() => toast.show("Copied", { variant: "success" }), () => toast.error("Couldn't copy here")); }} />
   </View>;
 }
 
@@ -91,6 +94,7 @@ function Picture({ c, compact }: { c: Colors; compact: boolean }) {
  * draws the panel's own background (setup); Settings passes false and sits in its own card.
  */
 export function SendToPaseoCard({ theme, compact, quiet = false, picture = true, pitch = true }: { theme: Theme; compact: boolean; quiet?: boolean; picture?: boolean; pitch?: boolean }) {
+  const uiText = useText();
   const c = theme.colors; const t = text(c, compact); const toast = useToast();
   const state = useSendToPaseo(); const cache = useQueryClient();
   const act = useRpc(setUpSendToPaseoRpc); const read = useRpc(sendToPaseoRpc);
@@ -110,22 +114,22 @@ export function SendToPaseoCard({ theme, compact, quiet = false, picture = true,
     {pitch && <Text style={[t.body, { color: c.foreground }]}>{SEND_TO_PASEO_PITCH}</Text>}
     <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
       <View style={{ flex: 1 }}><SendToPaseoStatus theme={theme} view={view} busy={again.isPending} /></View>
-      {view?.state !== "working" && <Button theme={theme} compact={compact} kind="ghost" icon="RefreshCw" title="Check again" disabled={again.isPending || run.isPending} onPress={() => again.mutate()} />}
+      {view?.state !== "working" && <Button theme={theme} compact={compact} kind="ghost" icon="RefreshCw" title={uiText("ui.sendToPaseo.checkAgain")} disabled={again.isPending || run.isPending} onPress={() => again.mutate()} />}
     </View>
     {view && <Text style={[t.meta, { color: c.foreground }]}>{sendToPaseoNext(view)}</Text>}
     {state.error && <Text accessibilityRole="alert" style={[t.meta, { color: c.statusDanger }]}>{errorText(state.error)}</Text>}
     <View style={{ ...raised(c), borderRadius: 10, backgroundColor: c.surface1, overflow: "hidden" }}>
-      <Step first theme={theme} compact={compact} n={1} mark={steps.plugin} title="Paseo plugin" line={pluginLine}>
+      <Step first theme={theme} compact={compact} n={1} mark={steps.plugin} title={uiText("ui.sendToPaseo.paseoPlugin")} line={pluginLine}>
         {view?.state === "absent" && (view.canInstall
           ? <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 8 }}>
-            <Button theme={theme} compact={compact} kind="primary" icon="Download" title="Install" loading={run.isPending} accessibilityHint="Paseo installs send-to-paseo from npm and starts it. No restart." onPress={() => run.mutate("install")} />
-            <Button theme={theme} compact={compact} kind="ghost" icon="ExternalLink" title="Source" accessibilityLabel="Send to Paseo's source on GitHub" onPress={() => open(SEND_TO_PASEO_REPO_URL)} />
+            <Button theme={theme} compact={compact} kind="primary" icon="Download" title={uiText("ui.sendToPaseo.install")} loading={run.isPending} accessibilityHint={uiText("ui.sendToPaseo.paseoInstallsSendToPaseoFromNpm")} onPress={() => run.mutate("install")} />
+            <Button theme={theme} compact={compact} kind="ghost" icon="ExternalLink" title={uiText("ui.sendToPaseo.source")} accessibilityLabel={uiText("ui.sendToPaseo.sendToPaseoSSourceOnGitHub")} onPress={() => open(SEND_TO_PASEO_REPO_URL)} />
           </View>
           : <Command theme={theme} compact={compact} command={SEND_TO_PASEO_COMMAND} />)}
-        {view?.state === "absent" && view.canInstall && <Text style={t.meta}>Or run <Text style={{ fontFamily: mono, color: c.foreground }}>{SEND_TO_PASEO_COMMAND}</Text> on the computer running Paseo.</Text>}
-        {view?.state === "off" && view.disabled && <View style={{ flexDirection: "row" }}><Button theme={theme} compact={compact} kind="primary" icon="Power" title="Turn on" loading={run.isPending} onPress={() => run.mutate("turn-on")} /></View>}
+        {view?.state === "absent" && view.canInstall && <Text style={t.meta}>{uiText("ui.sendToPaseo.orRun")} <Text style={{ fontFamily: mono, color: c.foreground }}>{SEND_TO_PASEO_COMMAND}</Text> {uiText("ui.sendToPaseo.onTheComputerRunningPaseo")}</Text>}
+        {view?.state === "off" && view.disabled && <View style={{ flexDirection: "row" }}><Button theme={theme} compact={compact} kind="primary" icon="Power" title={uiText("ui.sendToPaseo.turnOn")} loading={run.isPending} onPress={() => run.mutate("turn-on")} /></View>}
       </Step>
-      <Step theme={theme} compact={compact} n={2} mark={steps.extension} title="Chrome extension, paired" line={steps.extension === "done" ? "Paired. Open a pull request on GitHub or Graphite and press Send to Paseo." : "Then pair it with this Paseo:"}>
+      <Step theme={theme} compact={compact} n={2} mark={steps.extension} title={uiText("ui.sendToPaseo.chromeExtensionPaired")} line={steps.extension === "done" ? uiText("ui.sendToPaseo.pairedOpenAPullRequestOnGitHub") : uiText("ui.sendToPaseo.thenPairItWithThisPaseo")}>
         {steps.extension !== "done" && <View style={{ gap: 2 }}>
           {PAIRING_STEPS.map((s, i) => <View key={s} style={{ flexDirection: "row", gap: 6 }}>
             <Text style={[t.meta, { fontVariant: ["tabular-nums"] }]}>{`${i + 1}.`}</Text>
@@ -133,7 +137,7 @@ export function SendToPaseoCard({ theme, compact, quiet = false, picture = true,
           </View>)}
         </View>}
         {steps.extension !== "done" && <View style={{ flexDirection: "row" }}>
-          <Button theme={theme} compact={compact} kind={steps.extension === "now" ? "primary" : "secondary"} icon="ExternalLink" title="Get the Chrome extension" accessibilityLabel="Get the Send to Paseo extension in the Chrome Web Store" onPress={() => open(SEND_TO_PASEO_EXTENSION_URL)} />
+          <Button theme={theme} compact={compact} kind={steps.extension === "now" ? "primary" : "secondary"} icon="ExternalLink" title={uiText("ui.sendToPaseo.getTheChromeExtension")} accessibilityLabel={uiText("ui.sendToPaseo.getTheSendToPaseoExtensionIn")} onPress={() => open(SEND_TO_PASEO_EXTENSION_URL)} />
         </View>}
       </Step>
     </View>

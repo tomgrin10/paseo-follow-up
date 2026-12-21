@@ -1,3 +1,4 @@
+import { useText, textNow } from "./i18n";
 import { useContext, useEffect, useReducer, useRef, useState, type ReactNode } from "react";
 import { View, type NativeScrollEvent, type NativeSyntheticEvent, type ScrollView as NativeScrollView } from "react-native";
 import { Icon, ScrollView } from "@getpaseo/plugin/client/ui";
@@ -119,7 +120,7 @@ function useChat(agentId: string | null, place: ViewPlace, shown = true, onHint?
   const stale = !!turn.error && !!turn.turn;
   // Once Paseo's chat draws the body Follow-up stops reading, so its last running reading would freeze: no caption, no dot.
   const running = !paseoDraws && turn.running;
-  const caption = paseoDraws ? null : stale ? "couldn't refresh" : running ? "live" : turnSource(turn);
+  const caption = paseoDraws ? null : stale ? textNow()("ui.agentCard.couldnTRefresh") : running ? textNow()("ui.agentCard.live") : turnSource(turn);
   return { fold, open, turn, turns, earlier, help, hintOpen, stale, caption, place, paseoDraws, running };
 }
 type ChatState = ReturnType<typeof useChat>;
@@ -138,19 +139,20 @@ function ChatControls({ chat, agentId, name, theme, compact, openAgent, reply = 
   /** The fold names its section ("Chat · live"): on an agent's row, where nothing else says what it folds. */
   named?: boolean;
 }) {
+  const uiText = useText();
   const c = theme.colors;
   const hint = chatHint(chat, reply);
   return <>
     <View style={{ flexShrink: 1, minWidth: 0, flexDirection: "row", alignItems: "center", gap: compact ? 0 : 2, paddingLeft: 8, paddingRight: compact ? 4 : 6, marginTop: offset }}>
-      <HintIcon hint={chat.help} text={hint} theme={theme} compact={compact} label="About Chat" />
-      <FoldButton open={chat.open} onToggle={chat.fold.toggle} label={chat.caption ? `Chat, ${chat.caption}` : "Chat"} theme={theme} chevron="end"
+      <HintIcon hint={chat.help} text={hint} theme={theme} compact={compact} label={uiText("ui.agentCard.aboutChat")} />
+      <FoldButton open={chat.open} onToggle={chat.fold.toggle} label={chat.caption ? uiText("ui.agentCard.chat", { value1: String(chat.caption) }) : uiText("ui.agentCard.chat2")} theme={theme} chevron="end"
         style={(hovered, pressed) => ({ flexShrink: 1, minWidth: compact ? 44 : 28, flexDirection: "row", alignItems: "center", justifyContent: "flex-end", gap: 5, paddingHorizontal: compact ? 10 : 6, minHeight: compact ? 44 : 28, borderRadius: 6, backgroundColor: pressed ? c.surface2 : hovered ? c.surface1 : "transparent" })}>
-        {named && <Text numberOfLines={1} style={{ flexShrink: 0, color: c.foregroundMuted, fontSize: 12, fontWeight: "500" }}>Chat</Text>}
+        {named && <Text numberOfLines={1} style={{ flexShrink: 0, color: c.foregroundMuted, fontSize: 12, fontWeight: "500" }}>{uiText("ui.agentCard.chat2")}</Text>}
         {named && !!chat.caption && <Text style={{ flexShrink: 0, color: c.foregroundMuted, fontSize: 12 }}>·</Text>}
         {chat.running && !chat.stale && <View style={{ width: 6, height: 6, borderRadius: 3, backgroundColor: runningColor(c) }} />}
         {!!chat.caption && <Text numberOfLines={1} style={{ flexShrink: 1, color: c.foregroundMuted, fontSize: 12 }}>{chat.caption}</Text>}
       </FoldButton>
-      {openAgent && agentId && <IconButton icon="Maximize2" label={`Open ${name}'s chat`} theme={theme} compact={compact} onPress={() => openAgent(agentId)} />}
+      {openAgent && agentId && <IconButton icon="Maximize2" label={uiText("ui.agentCard.openSChat", { value1: String(name) })} theme={theme} compact={compact} onPress={() => openAgent(agentId)} />}
     </View>
     <HintBubble hint={chat.help} text={hint} theme={theme} align="end" />
   </>;
@@ -158,9 +160,10 @@ function ChatControls({ chat, agentId, name, theme, compact, openAgent, reply = 
 
 /** A header line titled "Chat", for where no agent row carries the controls (Home's pane without a workspace, the Overseer). */
 function ChatHeader({ chat, theme, compact, children }: { chat: ChatState; theme: Theme; compact: boolean; children: ReactNode }) {
+  const uiText = useText();
   const c = theme.colors;
   return <View style={{ zIndex: chat.hintOpen ? 30 : undefined, flexDirection: "row", alignItems: "center", minHeight: compact ? 56 : 40 }}>
-    <Text numberOfLines={1} style={{ flex: 1, minWidth: 0, paddingLeft: compact ? 14 : 12, color: c.foreground, fontSize: compact ? 13 : 12, fontWeight: "600" }}>Chat</Text>
+    <Text numberOfLines={1} style={{ flex: 1, minWidth: 0, paddingLeft: compact ? 14 : 12, color: c.foreground, fontSize: compact ? 13 : 12, fontWeight: "600" }}>{uiText("ui.agentCard.chat2")}</Text>
     {children}
   </View>;
 }
@@ -169,6 +172,7 @@ function ChatHeader({ chat, theme, compact, children }: { chat: ChatState; theme
 function ChatBody({ chat, agentId, name, theme, compact, steps, height, reply, prs = [], onSent, empty }: {
   chat: ChatState; agentId: string | null; name: string; theme: Theme; compact: boolean; steps: number; height?: number; reply: boolean; prs?: Workspace["prs"]; onSent?: () => void; empty?: string;
 }) {
+  const uiText = useText();
   const paseo = usePaseo();
   // a-read-with-nothing-saved-says-so: a finished read with no saved transcript says so, never a spinner.
   const phase = turnPhase(chat.turn);
@@ -176,10 +180,10 @@ function ChatBody({ chat, agentId, name, theme, compact, steps, height, reply, p
   return <>
     <View style={{ paddingHorizontal: compact ? 14 : 12, paddingBottom: reply ? 0 : 12 }}>
       {Paseo ? <PaseoChatBody Chat={Paseo} agentId={agentId!} height={height ?? stepsHeight(steps, compact)} /> : <StepsBody key={agentId ?? ""} height={height ?? stepsHeight(steps, compact)} theme={theme} compact={compact} turn={chat.turn.turn} error={chat.turn.turn ? null : chat.turn.error} waiting={!!agentId && phase === "reading"} none={phase === "none"}
-        empty={empty ?? (reply ? "No messages yet. Write to the agent below, or open its chat." : "No messages yet. Open its chat to write to it.")}
+        empty={empty ?? (reply ? uiText("ui.agentCard.noMessagesYetWriteToTheAgent") : uiText("ui.agentCard.noMessagesYetOpenItsChatTo"))}
         prs={prs} turns={chat.turns} onEarlier={chat.earlier} />}
     </View>
-    {reply && agentId && <ReplyBox theme={theme} compact={compact} agentName={name} hint={null} placeholder={`Reply to ${name}`} target={{ kind: "agent", agentId }} draft={agentId}
+    {reply && agentId && <ReplyBox theme={theme} compact={compact} agentName={name} hint={null} placeholder={uiText("ui.agentCard.replyTo", { value1: String(name) })} target={{ kind: "agent", agentId }} draft={agentId}
       onSend={async (text, images) => { await paseo.agents.ref(agentId).send(text, images?.length ? { images } : undefined); onSent?.(); }} />}
   </>;
 }
@@ -268,6 +272,7 @@ function StepsBody({ height, theme, compact, turn, error, waiting, none = false,
   none?: boolean;
   prs: Workspace["prs"]; turns: number; onEarlier: () => void;
 }) {
+  const uiText = useText();
   const c = theme.colors;
   const ref = useRef<NativeScrollView | null>(null);
   const m = useRef({ y: 0, view: 0, content: 0, pinned: true, anchor: null as null | { content: number; y: number } });
@@ -299,7 +304,7 @@ function StepsBody({ height, theme, compact, turn, error, waiting, none = false,
   const note = (text: string) => <View style={{ height, justifyContent: "center" }}><Text style={{ color: c.foregroundMuted, fontSize: 12, lineHeight: 17 }}>{text}</Text></View>;
   if (error) return note(`Couldn't read the steps: ${error}`);
   if (!turn && none) return note(NO_SAVED_TURN);
-  if (!turn) return <View style={{ height, justifyContent: "center", alignItems: "flex-start" }}>{spin && <Spinner color={c.foregroundMuted} size={12} label="Reading the agent's steps" />}</View>;
+  if (!turn) return <View style={{ height, justifyContent: "center", alignItems: "flex-start" }}>{spin && <Spinner color={c.foregroundMuted} size={12} label={uiText("ui.agentCard.readingTheAgentSSteps")} />}</View>;
   if (turn.empty) return note(empty);
   const more = !!turn.older && turns < MAX_TURNS;
   return <View style={{ height }}>
@@ -311,21 +316,22 @@ function StepsBody({ height, theme, compact, turn, error, waiting, none = false,
     </ScrollView>
     {under && <View pointerEvents="none" style={{ position: "absolute", left: 0, right: 0, top: 0, height: 1, backgroundColor: c.border }} />}
     {fresh && <View pointerEvents="box-none" style={{ position: "absolute", left: 0, right: 0, bottom: 10, alignItems: "center" }}>
-      <Pressable accessibilityRole="button" accessibilityLabel="Go to the latest steps" onPress={toEnd}
+      <Pressable accessibilityRole="button" accessibilityLabel={uiText("ui.agentCard.goToTheLatestSteps")} onPress={toEnd}
         style={state => ({ flexDirection: "row", alignItems: "center", gap: 5, minHeight: compact ? 36 : 28, paddingHorizontal: 12, borderRadius: 999, borderWidth: 1, borderColor: c.border,
           backgroundColor: (state as { hovered?: boolean }).hovered || state.pressed ? c.surface2 : c.surface1, ...raised(c) })}>
         <Icon name="ArrowDown" size={13} color={c.foreground} />
-        <Text style={{ color: c.foreground, fontSize: 12, fontWeight: "500" }}>Latest</Text>
+        <Text style={{ color: c.foreground, fontSize: 12, fontWeight: "500" }}>{uiText("ui.agentCard.latest")}</Text>
       </Pressable>
     </View>}
   </View>;
 }
 
 function EarlierButton({ c, compact, loading, onPress }: { c: Colors; compact: boolean; loading: boolean; onPress: () => void }) {
-  return <Pressable accessibilityRole="button" accessibilityLabel="Show earlier messages" disabled={loading} onPress={onPress}
+  const uiText = useText();
+  return <Pressable accessibilityRole="button" accessibilityLabel={uiText("ui.agentCard.showEarlierMessages")} disabled={loading} onPress={onPress}
     style={state => ({ flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 6, minHeight: compact ? 40 : 30, borderRadius: 6,
       backgroundColor: (state as { hovered?: boolean }).hovered || state.pressed ? c.surface1 : "transparent" })}>
-    {loading ? <Spinner color={c.foregroundMuted} size={12} label="Reading earlier messages" /> : <Icon name="ChevronUp" size={13} color={c.foregroundMuted} />}
-    <Text style={{ color: c.foregroundMuted, fontSize: 12, fontWeight: "500" }}>{loading ? "Reading earlier messages" : "Show earlier messages"}</Text>
+    {loading ? <Spinner color={c.foregroundMuted} size={12} label={uiText("ui.agentCard.readingEarlierMessages")} /> : <Icon name="ChevronUp" size={13} color={c.foregroundMuted} />}
+    <Text style={{ color: c.foregroundMuted, fontSize: 12, fontWeight: "500" }}>{loading ? uiText("ui.agentCard.readingEarlierMessages") : uiText("ui.agentCard.showEarlierMessages")}</Text>
   </Pressable>;
 }

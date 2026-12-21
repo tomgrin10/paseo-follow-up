@@ -32,7 +32,7 @@ test("the tasks footer's \"in Activity\" is a link to the Activity card", async 
   assert.deepEqual(finishedParts(summary), { count: "2 finished this week", place: "in Activity", text: "2 finished this week · in Activity" });
   assert.equal(finishedParts({ ...summary, finished: 0, finishedThisWeek: 0 }), null);
   const tasks = await src("client/tasks.tsx");
-  assert.match(tasks, /<Pressable accessibilityRole="link" accessibilityLabel=\{`\$\{footer\.count\}\. Show finished tasks in Activity`\} onPress=\{onShowActivity\}/, "the whole row is the link, named for a screen reader");
+  assert.match(tasks, /<Pressable accessibilityRole="link" accessibilityLabel=\{uiText\("ui\.tasks\.showFinishedTasksInActivity", \{ value1: String\(footer\.count\) \}\)\} onPress=\{onShowActivity\}/, "the whole row is the link, named for a screen reader");
   assert.match(tasks, /minHeight: compact \? 44 : undefined/, "a 44pt target on touch");
   const panel = await src("client/panel.tsx");
   assert.match(panel, /onShowActivity=\{showActivity\}/);

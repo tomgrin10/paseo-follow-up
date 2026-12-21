@@ -4,6 +4,7 @@
 //
 // Invariant 340 setup-changes-config-only-after-confirm: Apply is the developer's click on the exact command shown.
 // Invariant 341 sign-in-callback-is-local-and-single-use: the pasted address goes to the server, which checks it.
+import { useText } from "./i18n";
 import { createContext, useContext, useEffect, useState, type ReactNode } from "react";
 import { useRoutedRpc } from "./fleet";
 import { Platform, View, type TextStyle } from "react-native";
@@ -98,11 +99,12 @@ function Toggle({ c, open, label, openLabel, onPress }: { c: Colors; open: boole
 
 /** A value that wraps (long tokens break), clamped to VALUE_LINES lines with More once it is long. */
 function LongText({ c, style, children }: { c: Colors; style: TextStyle | TextStyle[]; children: string }) {
+  const uiText = useText();
   const [open, setOpen] = useState(false);
   const long = children.length > VALUE_MORE_FROM;
   return <View style={{ gap: 2, minWidth: 0 }}>
     <Text selectable numberOfLines={long && !open ? VALUE_LINES : undefined} style={[...(Array.isArray(style) ? style : [style]), breaks]}>{children}</Text>
-    {long && <Toggle c={c} open={open} label="More" openLabel="Less" onPress={() => setOpen(v => !v)} />}
+    {long && <Toggle c={c} open={open} label={uiText("ui.sourceSetup.more")} openLabel={uiText("ui.sourceSetup.less")} onPress={() => setOpen(v => !v)} />}
   </View>;
 }
 
@@ -111,6 +113,7 @@ function LongText({ c, style, children }: { c: Colors; style: TextStyle | TextSt
  * goes under the name, wrapped and clamped (stateInline). `more` is a failure's whole message, behind Details.
  */
 function Line({ c, compact, name, via, state, tone, detail, more }: { c: Colors; compact: boolean; name: string; via?: string | null; state: string; tone: "ok" | "warn" | "off"; detail?: string | null; more?: string | null }) {
+  const uiText = useText();
   const t = text(c, compact);
   const [details, setDetails] = useState(false);
   const col = tone === "ok" ? c.statusSuccess : tone === "warn" ? c.statusWarning : c.foregroundMuted;
@@ -124,7 +127,7 @@ function Line({ c, compact, name, via, state, tone, detail, more }: { c: Colors;
       </View>
       {!!detail && <LongText c={c} style={t.meta}>{detail}</LongText>}
       {!inline && <LongText c={c} style={[t.meta, { color: col }]}>{state}</LongText>}
-      {!!more && <Toggle c={c} open={details} label="Details" openLabel="Hide details" onPress={() => setDetails(v => !v)} />}
+      {!!more && <Toggle c={c} open={details} label={uiText("ui.sourceSetup.details")} openLabel={uiText("ui.sourceSetup.hideDetails")} onPress={() => setDetails(v => !v)} />}
       {!!more && details && <View style={{ padding: 8, borderRadius: 6, backgroundColor: c.surface2 }}>
         <Text selectable style={[t.small, { fontFamily: mono }, breaksAll]}>{more}</Text>
       </View>}
@@ -134,25 +137,26 @@ function Line({ c, compact, name, via, state, tone, detail, more }: { c: Colors;
 
 /** One setup tool call as its card. */
 export function SetupCardView({ card, c, compact }: { card: SetupCard; c: Colors; compact: boolean }) {
+  const uiText = useText();
   const t = text(c, compact);
   switch (card.kind) {
     case "found": return <View style={{ gap: 12 }}>
-      {card.explain && <Frame c={c} compact={compact} icon="Sparkles" title="What connecting gives you">
+      {card.explain && <Frame c={c} compact={compact} icon="Sparkles" title={uiText("ui.sourceSetup.whatConnectingGivesYou")}>
         {card.explain.map(e => <View key={e.kind} style={{ gap: 1 }}><Text style={t.label}>{e.kind}</Text><Text style={t.meta}>{e.gives}</Text></View>)}
         <Text style={t.meta}>{EXPLAIN_FOOT}</Text>
       </Frame>}
-      <Frame c={c} compact={compact} icon="Search" title="What I found on this machine">
+      <Frame c={c} compact={compact} icon="Search" title={uiText("ui.sourceSetup.whatIFoundOnThisMachine")}>
         {card.found.length ? card.found.map(f => <Line key={f.server} c={c} compact={compact} name={f.label} via={f.via} detail={f.tested ?? f.kind ?? null} state={f.state} tone={f.tone} />)
-          : <Text style={t.meta}>No servers yet. Tell me which tools you use and I'll connect them.</Text>}
+          : <Text style={t.meta}>{uiText("ui.sourceSetup.noServersYetTellMeWhichTools")}</Text>}
         {!!card.github && (() => { const [state, ...rest] = card.github.split(": "); return <Line c={c} compact={compact} name="GitHub" state={rest.length ? state : ""} detail={rest.length ? rest.join(": ") : card.github} tone={/^Already on/.test(card.github) ? "ok" : "off"} />; })()}
       </Frame>
     </View>;
-    case "test": return <Frame c={c} compact={compact} icon="FlaskConical" title={`Tested ${card.label} with one read`}>
+    case "test": return <Frame c={c} compact={compact} icon="FlaskConical" title={uiText("ui.sourceSetup.testedWithOneRead", { value1: String(card.label) })}>
       <Line c={c} compact={compact} name={card.label} state={card.line} tone={card.ok ? "ok" : "warn"} more={card.ok ? null : card.detail} />
     </Frame>;
     case "connect": return <ConnectCard card={card} c={c} compact={compact} />;
     case "applied": return <Frame c={c} compact={compact} icon="CircleCheck" title={`${card.name} added${card.line ? ` · ${card.line}` : ""}`}>
-      <Text selectable style={t.meta}>{`Applied ${clock(card.at)} · ${card.command}`}</Text>
+      <Text selectable style={t.meta}>{uiText("ui.sourceSetup.applied", { value1: String(clock(card.at)), value2: String(card.command) })}</Text>
     </Frame>;
     case "sign-in": return <SignInCard card={card} c={c} compact={compact} />;
     case "ready": return <ReadyCard card={card} c={c} compact={compact} />;
@@ -160,6 +164,7 @@ export function SetupCardView({ card, c, compact }: { card: SetupCard; c: Colors
 }
 
 function ConnectCard({ card, c, compact }: { card: Extract<SetupCard, { kind: "connect" }>; c: Colors; compact: boolean }) {
+  const uiText = useText();
   const t = text(c, compact);
   const ctx = useContext(Ctx);
   const state = useSetupState(!!ctx);
@@ -180,21 +185,22 @@ function ConnectCard({ card, c, compact }: { card: Extract<SetupCard, { kind: "c
     if (!ctx || busy) return; setBusy("cancel");
     try { await ctx.send(`Cancel that: don't add ${card.name}.`); setCancelled(true); } catch (e) { toast.error(errorText(e)); } finally { setBusy(null); }
   };
-  return <Frame c={c} compact={compact} icon="FilePen" title={`Connect ${card.name}`}>
+  return <Frame c={c} compact={compact} icon="FilePen" title={uiText("ui.sourceSetup.connect", { value1: String(card.name) })}>
     <View style={{ backgroundColor: c.surface0, borderRadius: 6, borderWidth: 1, borderColor: c.border, padding: 10 }}>
       <Text selectable style={{ fontFamily: mono, fontSize: 12, lineHeight: 18, color: c.foreground }}>{card.command}</Text>
     </View>
-    <Text style={t.meta}>{`Changes your Claude Code settings: ${card.scope}. Nothing is read until you turn it on.`}</Text>
+    <Text style={t.meta}>{uiText("ui.sourceSetup.changesYourClaudeCodeSettingsNothingIs", { value1: String(card.scope) })}</Text>
     {added ? <Line c={c} compact={compact} name="Added" state={clock(added)} tone="ok" />
-      : cancelled ? <Text style={t.meta}>Cancelled. Nothing changed.</Text>
+      : cancelled ? <Text style={t.meta}>{uiText("ui.sourceSetup.cancelledNothingChanged")}</Text>
       : ctx ? <View style={{ flexDirection: "row", gap: 8 }}>
-        <Button theme={ctx.theme} compact={compact} kind="primary" icon="Check" title="Apply" accessibilityHint={`Runs ${card.command}`} loading={busy === "apply"} disabled={!!busy} onPress={() => void onApply()} />
-        <Button theme={ctx.theme} compact={compact} title="Cancel" loading={busy === "cancel"} disabled={!!busy} onPress={() => void onCancel()} />
+        <Button theme={ctx.theme} compact={compact} kind="primary" icon="Check" title={uiText("ui.sourceSetup.apply")} accessibilityHint={uiText("ui.sourceSetup.runs", { value1: String(card.command) })} loading={busy === "apply"} disabled={!!busy} onPress={() => void onApply()} />
+        <Button theme={ctx.theme} compact={compact} title={uiText("ui.sourceSetup.cancel")} loading={busy === "cancel"} disabled={!!busy} onPress={() => void onCancel()} />
       </View> : null}
   </Frame>;
 }
 
 function SignInCard({ card, c, compact }: { card: Extract<SetupCard, { kind: "sign-in" }>; c: Colors; compact: boolean }) {
+  const uiText = useText();
   const t = text(c, compact);
   const ctx = useContext(Ctx);
   const finish = useRoutedRpc(sourceSignInRpc);
@@ -202,7 +208,7 @@ function SignInCard({ card, c, compact }: { card: Extract<SetupCard, { kind: "si
   const [typed, setTyped] = useState("");
   const [busy, setBusy] = useState(false);
   const [signed, setSigned] = useState(card.done);
-  if (signed) return <Frame c={c} compact={compact} icon="KeyRound" title={`${card.label} is signed in`}>
+  if (signed) return <Frame c={c} compact={compact} icon="KeyRound" title={uiText("ui.sourceSetup.isSignedIn", { value1: String(card.label) })}>
     <Line c={c} compact={compact} name={card.label} state={card.line ?? "Signed in"} tone="ok" />
   </Frame>;
   const url = card.connector ? CONNECTORS_URL : card.url;
@@ -221,35 +227,36 @@ function SignInCard({ card, c, compact }: { card: Extract<SetupCard, { kind: "si
       await ctx.send(`I signed in to ${card.label}.`);
     } catch (e) { toast.error(errorText(e)); } finally { setBusy(false); }
   };
-  return <Frame c={c} compact={compact} icon="KeyRound" title={`${card.label} needs a sign-in`} tone={withAlpha(c.statusWarning, 0.55)}>
+  return <Frame c={c} compact={compact} icon="KeyRound" title={uiText("ui.sourceSetup.needsASignIn", { value1: String(card.label) })} tone={withAlpha(c.statusWarning, 0.55)}>
     <Text style={t.body}>{card.connector
-      ? `Sign in on claude.ai from any browser: open Connectors, find ${card.label} and connect it.`
-      : `This machine has no browser. Open this link on your laptop or phone and sign in to ${card.label} there:`}</Text>
+      ? uiText("ui.sourceSetup.signInOnClaudeAiFromAny", { value1: String(card.label) })
+      : uiText("ui.sourceSetup.thisMachineHasNoBrowserOpenThis", { value1: String(card.label) })}</Text>
     {compact ? <View style={{ gap: 6 }}>
       {ctx && <View style={{ flexDirection: "row", gap: 8 }}>
-        <Button theme={ctx.theme} compact icon="ExternalLink" title="Open sign-in page" onPress={() => openLinkQuietly(url)} />
-        <Button theme={ctx.theme} compact icon="Copy" title="Copy link" onPress={() => void copyText(url).then(() => toast.show("Link copied"), () => undefined)} />
+        <Button theme={ctx.theme} compact icon="ExternalLink" title={uiText("ui.sourceSetup.openSignInPage")} onPress={() => openLinkQuietly(url)} />
+        <Button theme={ctx.theme} compact icon="Copy" title={uiText("ui.sourceSetup.copyLink")} onPress={() => void copyText(url).then(() => toast.show("Link copied"), () => undefined)} />
       </View>}
       <Text selectable numberOfLines={1} style={t.meta}>{shownUrl}</Text>
     </View> : <View style={{ flexDirection: "row", gap: 8, alignItems: "center" }}>
       <Text accessibilityRole="link" numberOfLines={1} onPress={() => openLinkQuietly(url)} style={[t.body, { color: c.accent, textDecorationLine: "underline", flexShrink: 1 }]}>{shownUrl}</Text>
-      {ctx && <IconButton theme={ctx.theme} compact={compact} icon="Copy" label="Copy link" onPress={() => void copyText(url).then(() => toast.show("Link copied"), () => undefined)} />}
+      {ctx && <IconButton theme={ctx.theme} compact={compact} icon="Copy" label={uiText("ui.sourceSetup.copyLink")} onPress={() => void copyText(url).then(() => toast.show("Link copied"), () => undefined)} />}
     </View>}
     {card.paste && ctx && <View style={{ gap: 6 }}>
-      <Text style={t.meta}>Sign-in ended on a page that didn't load? Paste its address here:</Text>
-      <Field accessibilityLabel="The address the sign-in ended on" value={typed} onChangeText={setTyped} autoCapitalize="none" autoCorrect={false}
+      <Text style={t.meta}>{uiText("ui.sourceSetup.signInEndedOnAPageThat")}</Text>
+      <Field accessibilityLabel={uiText("ui.sourceSetup.theAddressTheSignInEndedOn")} value={typed} onChangeText={setTyped} autoCapitalize="none" autoCorrect={false}
         placeholder="http://localhost:…/callback?code=…" placeholderTextColor={c.foregroundMuted}
         style={{ minHeight: compact ? 44 : 32, borderWidth: 1, borderColor: c.border, borderRadius: 6, paddingHorizontal: 10, backgroundColor: c.surface0, color: c.foreground, fontSize: compact ? 14 : 13 }} />
     </View>}
     {ctx && <View style={{ flexDirection: "row" }}>
       {buttons.includes("finish")
-        ? <Button theme={ctx.theme} compact={compact} kind="primary" icon="Check" title="Finish sign-in" loading={busy} onPress={() => void onFinish()} />
-        : <Button theme={ctx.theme} compact={compact} icon="RefreshCw" title="I signed in" accessibilityHint="Tells the Assistant, which tests the source again" loading={busy} onPress={() => void onSigned()} />}
+        ? <Button theme={ctx.theme} compact={compact} kind="primary" icon="Check" title={uiText("ui.sourceSetup.finishSignIn")} loading={busy} onPress={() => void onFinish()} />
+        : <Button theme={ctx.theme} compact={compact} icon="RefreshCw" title={uiText("ui.sourceSetup.iSignedIn")} accessibilityHint={uiText("ui.sourceSetup.tellsTheAssistantWhichTestsTheSource")} loading={busy} onPress={() => void onSigned()} />}
     </View>}
   </Frame>;
 }
 
 function ReadyCard({ card, c, compact }: { card: Extract<SetupCard, { kind: "ready" }>; c: Colors; compact: boolean }) {
+  const uiText = useText();
   const t = text(c, compact);
   const ctx = useContext(Ctx);
   const state = useSetupState(!!ctx);
@@ -273,27 +280,28 @@ function ReadyCard({ card, c, compact }: { card: Extract<SetupCard, { kind: "rea
       toast.show("Building today's message", { variant: "success" });
     } catch (e) { toast.error(errorText(e)); } finally { setBusy(false); }
   };
-  return <Frame c={c} compact={compact} icon="ToggleRight" title="Ready: what your day reads">
+  return <Frame c={c} compact={compact} icon="ToggleRight" title={uiText("ui.sourceSetup.readyWhatYourDayReads")}>
     {card.rows.map(r => {
       const tested = r.id.startsWith("mcp:") ? state?.tested[r.id.slice(4)] ?? null : null;
       return <View key={r.id} style={{ flexDirection: "row", alignItems: "center", gap: 10 }}>
         <View style={{ flex: 1, minWidth: 0 }}><Text style={t.label}>{r.label}</Text>{!!tested && <Text style={t.meta}>{tested}</Text>}</View>
         {ctx && !built ? <Switch theme={ctx.theme} compact={compact} label="" accessibilityLabel={r.label} value={!!on[r.id]} onChange={v => setOnState(s => ({ ...s, [r.id]: v }))} />
-          : <Text style={t.meta}>{on[r.id] ? "On" : "Off"}</Text>}
+          : <Text style={t.meta}>{on[r.id] ? uiText("ui.sourceSetup.on") : uiText("ui.sourceSetup.off")}</Text>}
       </View>;
     })}
     {ctx && (built ? <Line c={c} compact={compact} name="Today's message" state="Building" tone="ok" />
-      : <View style={{ flexDirection: "row" }}><Button theme={ctx.theme} compact={compact} kind="primary" icon="Sparkles" title="Build today's message" loading={busy} onPress={() => void onBuild()} /></View>)}
+      : <View style={{ flexDirection: "row" }}><Button theme={ctx.theme} compact={compact} kind="primary" icon="Sparkles" title={uiText("ui.sourceSetup.buildTodaySMessage")} loading={busy} onPress={() => void onBuild()} /></View>)}
   </Frame>;
 }
 
 /** Settings → Sources' top card: setup's entry point there. */
 export function SetupEntryCard({ theme, compact, open = openOverseerPanel }: { theme: Theme; compact: boolean; open?: () => void }) {
+  const uiText = useText();
   const c = theme.colors; const t = text(c, compact);
   const { start, starting } = useStartSetup(open);
   return <View style={{ borderWidth: 1, borderColor: withAlpha(c.accent, 0.5), backgroundColor: withAlpha(c.accent, 0.07), borderRadius: 10, padding: 14, gap: 8 }}>
-    <Text accessibilityRole="header" style={t.label}>Let the Assistant connect your tools</Text>
-    <Text style={t.meta}>It finds what your agents can already reach, tests each with one read, and connects what's missing after you OK each change.</Text>
-    <View style={{ flexDirection: "row" }}><Button theme={theme} compact={compact} kind="primary" icon="MessagesSquare" title="Start setup" loading={starting} onPress={() => void start()} /></View>
+    <Text accessibilityRole="header" style={t.label}>{uiText("ui.sourceSetup.letTheAssistantConnectYourTools")}</Text>
+    <Text style={t.meta}>{uiText("ui.sourceSetup.itFindsWhatYourAgentsCanAlready")}</Text>
+    <View style={{ flexDirection: "row" }}><Button theme={theme} compact={compact} kind="primary" icon="MessagesSquare" title={uiText("ui.sourceSetup.startSetup")} loading={starting} onPress={() => void start()} /></View>
   </View>;
 }

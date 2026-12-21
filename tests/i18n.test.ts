@@ -22,7 +22,7 @@ const { create, act } = await import("react-test-renderer" as string) as {
 const root = new URL("../", import.meta.url);
 const source = (path: string) => readFile(new URL(path, root), "utf8");
 
-/** A test-only locale: only English ships, so the switch is proven with this. */
+/** A test-only locale: prove partial translations fall back to English. */
 const ZZ: TextResource = { moves: { signOff: "ZZ sign off", signOffNext: "ZZ sign off & next", laterOpen: "ZZ later…", laterUntil: "ZZ until {{time}}" }, laterChoices: { hour: "ZZ hour" } };
 
 test("the resources load through the SDK's defineTranslations, unchanged", async () => {
@@ -62,12 +62,26 @@ test("the setting picks the language; Same as Paseo, or unset, follows the app",
   assert.equal(resolveLocale(undefined, undefined), "en", "a host that reports no language reads English");
   assert.ok(isLanguageChoice("app") && isLanguageChoice("en"));
   assert.ok(!isLanguageChoice("tr") && !isLanguageChoice(""), "only shipped languages are choices");
-  assert.deepEqual(languageOptions(english, { ...LOCALES, zz: ZZ }).map(o => o.label), ["Same as Paseo", "English", "zz"]);
+  assert.deepEqual(languageOptions(english, { ...LOCALES, zz: ZZ }).map(o => o.label), ["Same as Paseo", "English", "繁體中文（台灣）", "zz"]);
   assert.equal(languageOptions(english, LOCALES, "fr")[0].label, "Same as Paseo (Français)", "Same as Paseo says what it resolves to");
 });
 
+test("Taiwan Chinese follows Traditional script, allows manual override and preserves Simplified fallback", () => {
+  for (const tag of ["zh-TW", "zh-Hant", "zh-Hant-TW", "ZH_hant_hk", "zh_TW", "zh-MO", "zh-HK"]) {
+    assert.equal(resolveLocale("app", tag), "zh-TW", tag);
+    assert.equal(resolveLocale("en", tag), "en");
+  }
+  for (const tag of ["zh", "zh-CN", "zh-Hans-TW", "zh-SG", "en-TW"]) {
+    assert.equal(translator(resolveLocale("app", tag))("moves.signOff"), "Read");
+    assert.equal(resolveLocale("zh-TW", tag), "zh-TW");
+  }
+  assert.ok(isLanguageChoice("zh-TW"));
+  assert.equal(translator("zh-TW")("moves.signOff"), "標為已讀");
+  assert.equal(translator("zh-TW")("settings.following.days", { count: 3 }), "3 天");
+});
+
 test("the Language row shows only once a second language ships, or a render run adds one", () => {
-  assert.equal(languageRowShown(LOCALES), false, "English alone: no row, a picker with one real choice is clutter");
+  assert.equal(languageRowShown({ en: EN }), false, "English alone: no row, a picker with one real choice is clutter");
   assert.equal(languageRowShown({ ...LOCALES, zz: ZZ }), true);
   const g = globalThis as { __FOLLOW_UP_RENDER_LOCALES__?: unknown };
   g.__FOLLOW_UP_RENDER_LOCALES__ = { zz: ZZ };
@@ -76,7 +90,7 @@ test("the Language row shows only once a second language ships, or a render run 
     assert.equal(translator("zz")("moves.signOff"), "ZZ sign off");
     assert.equal(LOCALES.en, localesNow().en, "a render locale never replaces a shipped one");
   } finally { delete g.__FOLLOW_UP_RENDER_LOCALES__; }
-  assert.equal(languageRowShown(), false);
+  assert.equal(languageRowShown(), true);
 });
 
 test("every key has a context note, and every locale file has only known keys", async () => {

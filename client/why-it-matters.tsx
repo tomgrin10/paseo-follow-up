@@ -1,3 +1,4 @@
+import { useText, textNow } from "./i18n";
 import { useFeatureOn } from "./features";
 import { useRoutedRpc } from "./fleet";
 import { useState } from "react";
@@ -35,7 +36,7 @@ function dateChoices(now = new Date()): { label: string; day: string | null }[] 
   const iso = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
   const plus = (n: number) => { const d = new Date(now); d.setDate(d.getDate() + n); return d; };
   const friday = plus((5 - now.getDay() + 7) % 7 || 7);
-  return [{ label: "Today", day: iso(now) }, { label: "Tomorrow", day: iso(plus(1)) }, { label: "Friday", day: iso(friday) }, { label: "In a week", day: iso(plus(7)) }, { label: "No date", day: null }];
+  return [{ label: textNow()("ui.whyItMatters.today"), day: iso(now) }, { label: textNow()("ui.whyItMatters.tomorrow"), day: iso(plus(1)) }, { label: textNow()("ui.whyItMatters.friday"), day: iso(friday) }, { label: textNow()("ui.whyItMatters.inAWeek"), day: iso(plus(7)) }, { label: textNow()("ui.whyItMatters.noDate"), day: null }];
 }
 
 /**
@@ -45,6 +46,7 @@ function dateChoices(now = new Date()): { label: string; day: string | null }[] 
  * Move, Unpin). Nothing here reaches an agent without a click (compass-reaches-an-agent-only-by-a-click).
  */
 export function WhyItMatters({ workspace, theme, compact, openAgent }: { workspace: { id: string; title: string }; theme: Theme; compact: boolean; openAgent?: (agentId: string) => void }) {
+  const uiText = useText();
   const c = theme.colors; const t = text(c, compact);
   const read = useRoutedRpc(compassRpc);
   // Compass off (invariant 242): nothing is asked for and nothing is drawn.
@@ -56,29 +58,30 @@ export function WhyItMatters({ workspace, theme, compact, openAgent }: { workspa
   if (!v || (!v.priority && !notes.length)) return null;
   const shown = more ? notes : notes.slice(0, 1);
   const echo = v.priority?.source?.kind === "compass" && notes.length > 0;
-  return <View accessibilityRole="summary" accessibilityLabel="Why it matters" style={{ gap: 8, paddingVertical: 8, paddingHorizontal: compact ? 12 : 10, borderRadius: 8, backgroundColor: c.surface1, borderWidth: 1, borderColor: c.border }}>
+  return <View accessibilityRole="summary" accessibilityLabel={uiText("ui.whyItMatters.whyItMatters")} style={{ gap: 8, paddingVertical: 8, paddingHorizontal: compact ? 12 : 10, borderRadius: 8, backgroundColor: c.surface1, borderWidth: 1, borderColor: c.border }}>
     <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
       <Icon name="Info" size={12} color={c.foregroundMuted} />
-      <Text style={[t.small, { color: c.foregroundMuted, fontWeight: "600" }]}>Why it matters</Text>
+      <Text style={[t.small, { color: c.foregroundMuted, fontWeight: "600" }]}>{uiText("ui.whyItMatters.whyItMatters")}</Text>
     </View>
     {v.priority && <Text style={[t.meta, { color: c.foreground }]}>
       {/* "1st of 1" says nothing: with one workspace ranked, it is simply the top. */}
-      <Text style={{ fontWeight: "600", fontVariant: ["tabular-nums"] }}>{v.priority.of > 1 ? `${ordinal(v.priority.rank)} of ${v.priority.of}` : "Top"}</Text>
+      <Text style={{ fontWeight: "600", fontVariant: ["tabular-nums"] }}>{v.priority.of > 1 ? uiText("ui.whyItMatters.of", { value1: String(ordinal(v.priority.rank)), value2: String(v.priority.of) }) : uiText("ui.whyItMatters.top")}</Text>
       {/* A Compass reason restates the notes right below it, so the line keeps only the rank; another source's reason
           is news here and stays. */}
-      <Text style={{ color: c.foregroundMuted }}>{echo ? " in AI priority" : " in AI priority · "}</Text>
+      <Text style={{ color: c.foregroundMuted }}>{echo ? uiText("ui.whyItMatters.inAIPriority") : uiText("ui.whyItMatters.inAIPriority2")}</Text>
       {!echo && <Text style={{ fontStyle: "italic" }}>{v.priority.reason}</Text>}
       {v.priority.source && v.priority.source.kind !== "compass" ? <Text style={{ color: c.foregroundMuted }}>{` · ${PRIORITY_SOURCE_LABEL[v.priority.source.kind]}`}</Text> : null}
     </Text>}
     {shown.map(n => <NoteCard key={n.id} note={n} view={v} workspace={workspace} theme={theme} compact={compact} openAgent={openAgent} />)}
     {notes.length > 1 && <Pressable accessibilityRole="button" accessibilityState={{ expanded: more }} onPress={() => setMore(m => !m)} hitSlop={compact ? 0 : 6}
       style={{ alignSelf: "flex-start", minHeight: compact ? 44 : 20, justifyContent: "center" }}>
-      <Text style={[t.meta, { color: c.foreground, fontWeight: "600" }]}>{more ? "Show less" : `+${notes.length - 1} more`}</Text>
+      <Text style={[t.meta, { color: c.foreground, fontWeight: "600" }]}>{more ? uiText("ui.whyItMatters.showLess") : uiText("ui.whyItMatters.more", { value1: String(notes.length - 1) })}</Text>
     </Pressable>}
   </View>;
 }
 
 function NoteCard({ note: n, view: v, workspace, theme, compact, openAgent }: { note: CompassNote; view: View_; workspace: { id: string; title: string }; theme: Theme; compact: boolean; openAgent?: (agentId: string) => void }) {
+  const uiText = useText();
   const c = theme.colors; const t = text(c, compact);
   const toast = useToast(); const cache = useQueryClient();
   const act = useRoutedRpc(compassNoteRpc);
@@ -87,7 +90,7 @@ function NoteCard({ note: n, view: v, workspace, theme, compact, openAgent }: { 
   const composer = useChatComposer(v.overseer ?? null);
   const source = v.settings.sources.find(s => s.id === n.source);
   const place = source?.places.find(p => `${p.kind}:${p.id}` === n.place);
-  const label = n.source === HAND_SOURCE ? HAND_LABEL : source?.label ?? "A removed source";
+  const label = n.source === HAND_SOURCE ? HAND_LABEL : source?.label ?? uiText("ui.whyItMatters.aRemovedSource");
   const meta = [label, when(n.at), where(place), n.until ? `until ${dayOf(n.until)}` : null].filter(Boolean).join(" · ");
   const change = useMutation({
     mutationFn: async (a: NoteAction) => await act(a) as { told: { agentId: string } | null },
@@ -121,10 +124,10 @@ function NoteCard({ note: n, view: v, workspace, theme, compact, openAgent }: { 
     <View style={{ flexDirection: "row", alignItems: "flex-start", gap: 4 }}>
       <View style={{ flex: 1, minWidth: 0 }}><RichText plain style={[t.body, { color: c.foreground }]}>{n.what}</RichText></View>
       <View style={{ marginVertical: compact ? -10 : -4, marginRight: compact ? -10 : -4 }}>
-        <IconButton icon="Ellipsis" label={open === "menu" ? "Hide note actions" : "More actions for this note"} onPress={() => setOpen(o => o ? null : "menu")} theme={theme} compact={compact} />
+        <IconButton icon="Ellipsis" label={open === "menu" ? uiText("ui.whyItMatters.hideNoteActions") : uiText("ui.whyItMatters.moreActionsForThisNote")} onPress={() => setOpen(o => o ? null : "menu")} theme={theme} compact={compact} />
       </View>
     </View>
-    {n.quote && <Pressable accessibilityRole="button" accessibilityLabel={full ? "Show less of the quote" : "Show the whole quote"} onPress={() => setFull(f => !f)}>
+    {n.quote && <Pressable accessibilityRole="button" accessibilityLabel={full ? uiText("ui.whyItMatters.showLessOfTheQuote") : uiText("ui.whyItMatters.showTheWholeQuote")} onPress={() => setFull(f => !f)}>
       <RichText plain numberOfLines={full ? undefined : 2} style={[t.meta, { fontStyle: "italic" }]}>{`“${n.quote}”`}</RichText>
     </Pressable>}
     <Text style={[t.meta, { fontVariant: ["tabular-nums"] }]}>{meta}</Text>
@@ -141,10 +144,10 @@ function NoteCard({ note: n, view: v, workspace, theme, compact, openAgent }: { 
     {open === "edit" && <NoteEditor note={n} busy={busy} theme={theme} compact={compact} onCancel={() => setOpen(null)} onSave={a => change.mutate({ action: "edit", id: n.id, ...a })} />}
     {open === "move" && <MovePicker current={workspace.id} busy={busy} theme={theme} compact={compact} onCancel={() => setOpen(null)} onPick={id => change.mutate({ action: "edit", id: n.id, workspace: id })} />}
     {open === "unpin" && <View style={{ gap: 6 }}>
-      <Text style={t.meta}>Unpin this note? It leaves AI priority now. A later message about it brings a new note.</Text>
+      <Text style={t.meta}>{uiText("ui.whyItMatters.unpinThisNoteItLeavesAIPriority")}</Text>
       <View style={{ flexDirection: "row", gap: 8 }}>
-        <Button title="Unpin" kind="primary" theme={theme} compact={compact} loading={busy} onPress={() => change.mutate({ action: "unpin", id: n.id })} />
-        <Button title="Cancel" kind="ghost" theme={theme} compact={compact} onPress={() => setOpen(null)} />
+        <Button title={uiText("ui.whyItMatters.unpin")} kind="primary" theme={theme} compact={compact} loading={busy} onPress={() => change.mutate({ action: "unpin", id: n.id })} />
+        <Button title={uiText("ui.whyItMatters.cancel")} kind="ghost" theme={theme} compact={compact} onPress={() => setOpen(null)} />
       </View>
     </View>}
   </View>;
@@ -152,6 +155,7 @@ function NoteCard({ note: n, view: v, workspace, theme, compact, openAgent }: { 
 
 /** Edit a note's date and strength. A date is the words a person would use; the note keeps its quote. */
 function NoteEditor({ note: n, busy, onSave, onCancel, theme, compact }: { note: CompassNote; busy: boolean; onSave: (a: { until?: string | null; strength?: CompassNote["strength"] }) => void; onCancel: () => void; theme: Theme; compact: boolean }) {
+  const uiText = useText();
   const c = theme.colors; const t = text(c, compact);
   const [until, setUntil] = useState<string | null>(n.until);
   const [strength, setStrength] = useState(n.strength);
@@ -163,22 +167,23 @@ function NoteEditor({ note: n, busy, onSave, onCancel, theme, compact }: { note:
   const dirty = until !== n.until || strength !== n.strength;
   const save = () => onSave({ ...(until !== n.until ? { until } : {}), ...(strength !== n.strength ? { strength } : {}) });
   return <SubmitScope enabled={dirty && !busy} onSubmit={save} style={{ gap: 8, paddingTop: 4 }}>
-    <Text style={[t.meta, { color: c.foreground, fontWeight: "600" }]}>Until</Text>
+    <Text style={[t.meta, { color: c.foreground, fontWeight: "600" }]}>{uiText("ui.whyItMatters.until")}</Text>
     <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 6 }}>
       {dates.map(d => chip(d.label, until === d.day, () => setUntil(d.day)))}
       {until && !dates.some(d => d.day === until) && chip(dayOf(until), true, () => undefined)}
     </View>
-    <Text style={[t.meta, { color: c.foreground, fontWeight: "600" }]}>How much it matters</Text>
+    <Text style={[t.meta, { color: c.foreground, fontWeight: "600" }]}>{uiText("ui.whyItMatters.howMuchItMatters")}</Text>
     <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 6 }}>{STRENGTHS.map(s => chip(STRENGTH_LABEL[s], strength === s, () => setStrength(s)))}</View>
     <View style={{ flexDirection: "row", gap: 8 }}>
-      <Button title="Save" kind="primary" shortcut theme={theme} compact={compact} loading={busy} disabled={!dirty} onPress={save} />
-      <Button title="Cancel" kind="ghost" theme={theme} compact={compact} onPress={onCancel} />
+      <Button title={uiText("ui.whyItMatters.save")} kind="primary" shortcut theme={theme} compact={compact} loading={busy} disabled={!dirty} onPress={save} />
+      <Button title={uiText("ui.whyItMatters.cancel")} kind="ghost" theme={theme} compact={compact} onPress={onCancel} />
     </View>
   </SubmitScope>;
 }
 
 /** Pick the workspace a note is about: the workspaces Follow-up tracks, by title. */
 function MovePicker({ current, busy, onPick, onCancel, theme, compact }: { current: string; busy: boolean; onPick: (id: string) => void; onCancel: () => void; theme: Theme; compact: boolean }) {
+  const uiText = useText();
   const c = theme.colors; const t = text(c, compact);
   const list = useRoutedRpc(listRead);
   const [q, setQ] = useState("");
@@ -186,16 +191,16 @@ function MovePicker({ current, busy, onPick, onCancel, theme, compact }: { curre
   const found = (all.data ?? []).filter(w => w.title.toLowerCase().includes(q.trim().toLowerCase())).slice(0, 6);
   return <View style={{ gap: 6, paddingTop: 4 }}>
     <View style={{ flexDirection: "row", gap: 8, alignItems: "center" }}>
-      <Field autoFocus accessibilityLabel="Search workspaces" value={q} onChangeText={setQ} placeholder="Move to which workspace?" placeholderTextColor={c.foregroundMuted}
+      <Field autoFocus accessibilityLabel={uiText("ui.whyItMatters.searchWorkspaces")} value={q} onChangeText={setQ} placeholder={uiText("ui.whyItMatters.moveToWhichWorkspace")} placeholderTextColor={c.foregroundMuted}
         style={{ flex: 1, minWidth: 0, minHeight: compact ? 44 : 32, paddingHorizontal: 10, borderRadius: 6, borderWidth: 1, borderColor: c.border, color: c.foreground, fontSize: 13, backgroundColor: c.surface0 }} />
-      <Button title="Cancel" kind="ghost" theme={theme} compact={compact} onPress={onCancel} />
+      <Button title={uiText("ui.whyItMatters.cancel")} kind="ghost" theme={theme} compact={compact} onPress={onCancel} />
     </View>
-    {all.isPending && <AfterDelay><SkeletonRows rows={3} rowHeight={compact ? 44 : 32} inset={10} color={skeletonColor(c)} label="Loading workspaces" /></AfterDelay>}
-    {all.error && <Text style={[t.meta, { color: c.statusWarning }]}>{`Couldn't list workspaces: ${errorText(all.error)}`}</Text>}
+    {all.isPending && <AfterDelay><SkeletonRows rows={3} rowHeight={compact ? 44 : 32} inset={10} color={skeletonColor(c)} label={uiText("ui.whyItMatters.loadingWorkspaces")} /></AfterDelay>}
+    {all.error && <Text style={[t.meta, { color: c.statusWarning }]}>{uiText("ui.whyItMatters.couldnTListWorkspaces", { value1: String(errorText(all.error)) })}</Text>}
     {found.map(w => <Pressable key={w.id} accessibilityRole="button" disabled={busy} onPress={() => onPick(w.id)}
       style={state => ({ minHeight: compact ? 44 : 32, paddingHorizontal: 10, justifyContent: "center", borderRadius: 6, backgroundColor: (state as { hovered?: boolean }).hovered ? c.surface2 : "transparent" })}>
       <RichText plain style={t.body}>{w.title}</RichText>
     </Pressable>)}
-    {all.data && !found.length && <Text style={t.meta}>{q.trim() ? `No workspace matches "${q.trim()}".` : "No other workspace to move it to."}</Text>}
+    {all.data && !found.length && <Text style={t.meta}>{q.trim() ? uiText("ui.whyItMatters.noWorkspaceMatches", { value1: String(q.trim()) }) : uiText("ui.whyItMatters.noOtherWorkspaceToMoveItTo")}</Text>}
   </View>;
 }

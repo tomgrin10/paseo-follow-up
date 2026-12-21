@@ -130,7 +130,7 @@ test("every surface that opens a row runs rowOpenSteps, and a chat open never op
   }
   const panel = await src("client/panel.tsx");
   assert.match(panel, /<PanelMore [^>]*openChat=\{navigation \? row => openRowChat\(/, "the workspace view's More opens chats through openRowChat");
-  assert.match(panel, /label: "Open chat", onPress: \(\) => openRowChat\(/, "the tab's Open chat runs the chat plan");
+  assert.match(panel, /label: uiText\("ui\.panel\.openChat"\), onPress: \(\) => openRowChat\(/, "the tab's Open chat runs the chat plan");
   assert.match(await src("client/home.tsx"), /<WorkspaceView [^\n]*\n[^\n]*dockSide=\{deps\.dockSide\}/, "Home's pane gets the dock");
   assert.equal((index.match(/dockSide=\{dockSide\}/g) ?? []).length, 2, "the side panel and the tab get the dock");
 });

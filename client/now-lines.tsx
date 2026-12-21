@@ -1,3 +1,4 @@
+import { useText } from "./i18n";
 import { useRef, type ReactNode } from "react";
 import { View } from "react-native";
 import { Pressable, Text } from "./text";
@@ -40,6 +41,7 @@ export function AgentLines({ workspace: w, inbox, theme, compact, now, openAgent
   raised?: boolean;
   /** Drawn instead of the rows when no agent has one (the agent card's plain Chat header, so its controls stay). */
   fallback?: ReactNode }) {
+  const uiText = useText();
   const c = theme.colors;
   const rows = useInbox(inbox ?? NO_INBOX, () => inbox?.rows() ?? NO_ROWS);
   // A contributor that has closed has nothing to say here; the main agent always has its row.
@@ -50,13 +52,14 @@ export function AgentLines({ workspace: w, inbox, theme, compact, now, openAgent
   const many = lines.length > 1;
   // The controls go on the selected agent's row; when that agent has no row (nothing known), on the first.
   const host = lines.some(n => n.agentId === selected) ? selected : lines[0].agentId;
-  const drawn = lines.map((n, i) => <AgentLine key={n.agentId} n={n} who={n.role === "main" ? "Main agent" : names.get(n.agentId)?.trim() || w.taskAgents?.[n.agentId]?.title?.trim() || "Another agent"} first={i === 0} theme={theme} compact={compact} openAgent={openAgent} peek={peek}
+  const drawn = lines.map((n, i) => <AgentLine key={n.agentId} n={n} who={n.role === "main" ? uiText("ui.nowLines.mainAgent") : names.get(n.agentId)?.trim() || w.taskAgents?.[n.agentId]?.title?.trim() || uiText("ui.nowLines.anotherAgent")} first={i === 0} theme={theme} compact={compact} openAgent={openAgent} peek={peek}
     selected={many && selected === n.agentId} onSelect={onSelect} controls={n.agentId === host ? controls : undefined} raised={n.agentId === host && raised} />);
   if (bare) return <View>{drawn}</View>;
   return <View style={{ marginHorizontal: compact ? 16 : 12, marginTop: 12, borderRadius: 8, borderWidth: 1, borderColor: c.border, backgroundColor: c.surface1, overflow: "hidden" }}>{drawn}</View>;
 }
 
 function AgentLine({ n, who, first, theme, compact, openAgent, peek, selected = false, onSelect, controls, raised = false }: { n: Now; who: string; first: boolean; theme: Theme; compact: boolean; openAgent?: (agentId: string) => void; peek: boolean; selected?: boolean; onSelect?: (agentId: string, chat: boolean) => void; controls?: (offset: number) => ReactNode; raised?: boolean }) {
+  const uiText = useText();
   const c = theme.colors; const t = text(c, compact);
   const ref = useRef<View>(null);
   // Desktop: hover or focus shows the agent's turn; a phone's tap opens it in a sheet with Open chat. Click still opens the chat.
@@ -77,12 +80,12 @@ function AgentLine({ n, who, first, theme, compact, openAgent, peek, selected = 
   // (linePress): select stays for click and keys on desktop.
   const select = onSelect ? (e: { nativeEvent?: unknown }) => { const k = (e?.nativeEvent ?? {}) as { metaKey?: boolean; ctrlKey?: boolean }; onSelect(n.agentId, !!(k.metaKey || k.ctrlKey)); } : null;
   const line = <Pressable ref={ref} hintTitle={peeks ? false : undefined} accessibilityRole={openAgent || tap || select ? "button" : undefined} accessibilityLabel={label} accessibilityState={onSelect ? { selected } : undefined}
-    accessibilityHint={tap ? "Shows what this agent is doing" : select ? "Shows this agent's Chat section here. Cmd or Ctrl opens its chat" : openAgent ? "Opens this agent's chat" : undefined} disabled={!openAgent && !tap && !select}
+    accessibilityHint={tap ? uiText("ui.nowLines.showsWhatThisAgentIsDoing") : select ? uiText("ui.nowLines.showsThisAgentSChatSectionHere") : openAgent ? uiText("ui.nowLines.opensThisAgentSChat") : undefined} disabled={!openAgent && !tap && !select}
     {...peeks} onPress={linePress(peeks?.onPress, select ?? (() => openAgent?.(n.agentId)))}
     style={state => ({ ...focusRing((state as { focused?: boolean }).focused, c, true), flex: 1, minWidth: 0, flexDirection: "row", alignItems: meta ? "flex-start" : "center", gap: 10, paddingLeft: compact ? 14 : 12, paddingRight: controls ? 4 : compact ? 14 : 12, paddingVertical: compact ? 12 : 9, minHeight: compact ? 56 : 0,
       backgroundColor: (state as { hovered?: boolean }).hovered || state.pressed ? c.surface2 : "transparent" })}>
     <View style={{ width: 12, height: compact ? 20 : 18, alignItems: "center", justifyContent: "center" }}>
-      {running ? <Spinner color={runningColor(c)} size={12} label="Running" /> : <View style={{ width: 8, height: 8, borderRadius: 4, backgroundColor: tone }} />}
+      {running ? <Spinner color={runningColor(c)} size={12} label={uiText("ui.nowLines.running")} /> : <View style={{ width: 8, height: 8, borderRadius: 4, backgroundColor: tone }} />}
     </View>
     <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
       <View style={{ flexDirection: "row", alignItems: "flex-start", gap: 8 }}>

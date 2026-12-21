@@ -18,7 +18,7 @@ import { dispatchActionsRpc, dispatchSettingsRpc, setDispatchActionsRpc, setDisp
 import type { z } from "zod";
 import type { DispatchAction, actionChangeSchema, settingsChangeSchema } from "../shared/dispatch";
 import { actionRows, learnedTeams, teamKey, type ActionRowModel, type SettingsView } from "../shared/new-settings";
-import { NEW_NAME, NEW_OF, NEW_WORK } from "../shared/new-name";
+import { NEW_OF } from "../shared/new-name";
 import { Field } from "./field";
 
 export const newActionsKey = ["follow-up", "dispatch-actions"];
@@ -47,7 +47,7 @@ export function NewWorkCategory({ theme, compact, openAgents }: { theme: Theme; 
     <SidebarSection theme={theme} compact={compact} />
     </FeatureBody>
     <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", columnGap: 8, rowGap: 4, paddingHorizontal: 4 }}>
-      <Text style={t.meta}>{tr("settings.dispatch.agentIsSetInAgents", { dispatchPossessive: NEW_OF, dispatch: NEW_WORK })}</Text>
+      <Text style={t.meta}>{tr("settings.dispatch.agentIsSetInAgents", { dispatchPossessive: NEW_OF, dispatch: tr("ui.welcome.dispatchLabel") })}</Text>
       {openAgents && <Button theme={theme} compact={compact} kind="ghost" icon="ArrowRight" title={tr("settings.dispatch.openAgents")} accessibilityLabel={tr("settings.dispatch.openSettingsAgents")} onPress={openAgents} />}
     </View>
   </>;
@@ -86,7 +86,7 @@ function ActionsSection({ theme, compact }: { theme: Theme; compact: boolean }) 
     onSuccess: (value, change) => cache.setQueryData<ActionsView>(newActionsKey, { actions: value.actions as DispatchAction[], edited: change.op !== "reset-all" }),
     onError: error => toast.error(errorText(error)),
   });
-  const info = tr("settings.actions.whatOffersForAnIssueALink", { dispatch: NEW_NAME });
+  const info = tr("settings.actions.whatOffersForAnIssueALink", { dispatch: tr("ui.welcome.dispatchLabel") });
   const rows = query.data ? actionRows(query.data.actions) : [];
   const [confirm, setConfirm] = useState<string | null>(null);
   const added = query.data?.actions.filter(a => !a.builtin).length ?? 0;
@@ -98,7 +98,7 @@ function ActionsSection({ theme, compact }: { theme: Theme; compact: boolean }) 
         confirming={confirm === row.id} onConfirm={v => setConfirm(v ? row.id : null)}
         onChange={op => { setConfirm(null); change.mutate(op); }} index={i} />)}
     </View>}
-    {query.data && <Text style={[t.meta, { paddingHorizontal: 4 }]}>{tr("settings.actions.inTheFirstTwoShownGetAnd", { dispatch: NEW_NAME })}</Text>}
+    {query.data && <Text style={[t.meta, { paddingHorizontal: 4 }]}>{tr("settings.actions.inTheFirstTwoShownGetAnd", { dispatch: tr("ui.welcome.dispatchLabel") })}</Text>}
     {/* Reset all removes added actions, so it asks in place first, like Delete. */}
     {query.data?.edited && <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 8 }}>
       {confirm === RESET_ALL
@@ -120,7 +120,7 @@ function ActionRowView({ row, first, index, theme, compact, busy, confirming, on
   const c = theme.colors; const t = text(c, compact);
   const tags = [row.key, row.scope, row.origin, row.hidden ? tr("settings.actions.hidden") : null].filter((x): x is string => !!x);
   const alt = isMac() ? tr("settings.actions.option") : tr("settings.actions.alt");
-  const spoken = (tag: string) => tag === "⌘↵" ? tr("settings.actions.enterIn", { modifier: isMac() ? tr("settings.actions.command") : tr("settings.actions.control"), dispatch: NEW_NAME }) : tag === "⌥↵" ? tr("settings.actions.enterIn", { modifier: alt, dispatch: NEW_NAME }) : tag === "⌥⇧↵" ? tr("settings.actions.shiftEnterIn", { modifier: alt, dispatch: NEW_NAME }) : tag;
+  const spoken = (tag: string) => tag === "⌘↵" ? tr("settings.actions.enterIn", { modifier: isMac() ? tr("settings.actions.command") : tr("settings.actions.control"), dispatch: tr("ui.welcome.dispatchLabel") }) : tag === "⌥↵" ? tr("settings.actions.enterIn", { modifier: alt, dispatch: tr("ui.welcome.dispatchLabel") }) : tag === "⌥⇧↵" ? tr("settings.actions.shiftEnterIn", { modifier: alt, dispatch: tr("ui.welcome.dispatchLabel") }) : tag;
   const fg = row.hidden ? c.foregroundMuted : c.foreground;
   return <View style={{ borderTopWidth: first ? 0 : 1, borderTopColor: c.border, paddingHorizontal: compact ? 12 : 16, paddingVertical: compact ? 10 : 12, gap: 8 }}>
     <View style={{ flexDirection: "row", alignItems: "center", gap: 10 }}>
@@ -136,7 +136,7 @@ function ActionRowView({ row, first, index, theme, compact, busy, confirming, on
       </View>
       <IconButton theme={theme} compact={compact} icon="ArrowUp" label={tr("settings.actions.moveUp", { action: row.name })} disabled={busy || row.first} onPress={() => onChange({ op: "move", id: row.id, to: index - 1 })} />
       <IconButton theme={theme} compact={compact} icon="ArrowDown" label={tr("settings.actions.moveDown", { action: row.name })} disabled={busy || row.last} onPress={() => onChange({ op: "move", id: row.id, to: index + 1 })} />
-      <Switch theme={theme} compact={compact} label="" accessibilityLabel={tr("settings.actions.showIn", { action: row.name, dispatch: NEW_NAME })} value={!row.hidden} disabled={busy} onChange={on => onChange({ op: "hide", id: row.id, hidden: !on })} />
+      <Switch theme={theme} compact={compact} label="" accessibilityLabel={tr("settings.actions.showIn", { action: row.name, dispatch: tr("ui.welcome.dispatchLabel") })} value={!row.hidden} disabled={busy} onChange={on => onChange({ op: "hide", id: row.id, hidden: !on })} />
     </View>
     {(row.canReset || row.canDelete) && <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 8, paddingLeft: 16 }}>
       {row.canReset && <Button theme={theme} compact={compact} kind="ghost" icon="RotateCcw" title={tr("settings.actions.resetToBuiltIn")} disabled={busy} onPress={() => onChange({ op: "reset", id: row.id })} />}
@@ -167,13 +167,13 @@ function WhereSection({ theme, compact }: { theme: Theme; compact: boolean }) {
   const [team, setTeam] = useState(""); const [project, setProject] = useState(PICK);
   const [removing, setRemoving] = useState<string | null>(null);
   const view = query.data;
-  const info = tr("settings.routing.whichProjectStartsAnIssueSWork", { dispatch: NEW_NAME });
+  const info = tr("settings.routing.whichProjectStartsAnIssueSWork", { dispatch: tr("ui.welcome.dispatchLabel") });
   const projectOptions = (view?.projects ?? []).map(p => ({ value: p.id, label: p.name }));
   const key = teamKey(team);
   // The fields clear only once the rule is saved: a failed save keeps what was typed.
   const add = () => change.mutate({ rules: { [key]: project } }, { onSuccess: () => { setTeam(""); setProject(PICK); } });
   return <SettingsSection title={tr("settings.routing.whereWorkGoes")} info={info}>
-    {query.isPending && <SettingsSkeleton rows={2} control="select" c={c} label={tr("settings.routing.loadingWhereStartsWork", { dispatch: NEW_NAME })} />}
+    {query.isPending && <SettingsSkeleton rows={2} control="select" c={c} label={tr("settings.routing.loadingWhereStartsWork", { dispatch: tr("ui.welcome.dispatchLabel") })} />}
     {query.error && <SettingsCard><SettingsAction label={tr("settings.routing.couldnTLoadRules", { dispatchPossessive: NEW_OF })} hint={errorText(query.error)} actionLabel={tr("settings.routing.retry")} onPress={() => void query.refetch()} /></SettingsCard>}
     {view && <>
       <SettingsCard>
@@ -196,7 +196,7 @@ function WhereSection({ theme, compact }: { theme: Theme; compact: boolean }) {
               : <Button theme={theme} compact={compact} kind="ghost" title={tr("settings.routing.remove")} accessibilityLabel={tr("settings.routing.removeSRule", { team: rule.team })} disabled={change.isPending} onPress={() => setRemoving(rule.team)} />}
           </View>
         </View>} />
-        {!view.rules.length && <View style={{ paddingHorizontal: 16, paddingVertical: 12 }}><Text style={t.meta}>{tr("settings.routing.noTeamRulesYet")}{NEW_NAME}{tr("settings.routing.learnsFromWhereEachTeamSWork")}</Text></View>}
+        {!view.rules.length && <View style={{ paddingHorizontal: 16, paddingVertical: 12 }}><Text style={t.meta}>{tr("settings.routing.noTeamRulesYet")}{tr("ui.welcome.dispatchLabel")}{tr("settings.routing.learnsFromWhereEachTeamSWork")}</Text></View>}
         {/* Three native rows, never one row of nested fields: a select squeezed beside an input cuts "Pick a project". */}
         <SettingsRow label={tr("settings.routing.addARule")} hint={tr("settings.routing.aLinearTeamSKeyLikeACME")}>
           <TeamInput theme={theme} compact={compact} value={team} onChange={setTeam} />
@@ -233,7 +233,7 @@ function BasesSection({ theme, compact }: { theme: Theme; compact: boolean }) {
     <SettingsCard>
       <PagedRows items={worktrees} theme={theme} compact={compact} noun="projects" row={p => <BaseRow key={p.id} theme={theme} compact={compact} name={p.name} saved={view.bases.find(b => b.projectId === p.id)?.base ?? ""} busy={change.isPending}
         onSave={(base, done) => change.mutate({ bases: { [p.id]: base || null } }, { onSuccess: done })} />} />
-      {!worktrees.length && <View style={{ paddingHorizontal: 16, paddingVertical: 12 }}><Text style={t.meta}>{tr("settings.bases.noProjectHereIsAGitRepository", { dispatch: NEW_NAME })}</Text></View>}
+      {!worktrees.length && <View style={{ paddingHorizontal: 16, paddingVertical: 12 }}><Text style={t.meta}>{tr("settings.bases.noProjectHereIsAGitRepository", { dispatch: tr("ui.welcome.dispatchLabel") })}</Text></View>}
     </SettingsCard>
   </SettingsSection>;
 }

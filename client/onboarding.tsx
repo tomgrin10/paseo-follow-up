@@ -132,29 +132,29 @@ export function Setup({ theme, compact, view, deps, open = true }: { theme: Them
   const followed = follow.data?.workspaces.filter(w => w.enable_tracking && !w.optedOut).length ?? 0;
   const mode = updates.data?.mode;
   const facts: DoneFact[] = [
-    { icon: "Radar", tone: "success", line: followed ? `Following ${followed} workspace${followed === 1 ? "" : "s"}` : "Following the next workspace you create" },
-    { icon: "Send", line: follow.data?.enable_auto_sends_default ? "Fixes go to the agent on their own, once it's idle" : "Fixes wait for your click" },
-    { icon: "GitPullRequest", tone: gh0?.state === "ok" ? "success" : "muted", line: gh0?.state === "ok" ? "GitHub connected: Follow-up follows your PRs" : "GitHub not signed in: pull requests aren't followed until you sign in" },
-    ...mode ? [{ icon: "CircleArrowUp", line: mode === "auto" ? "Updates install on their own when no agent is busy" : mode === "notify" ? "Follow-up tells you when an update is out" : "Updates are off" }] : [],
+    { icon: "Radar", tone: "success", line: followed ? `Following ${followed} workspace${followed === 1 ? "" : "s"}` : tr("ui.onboarding.followingTheNextWorkspaceYouCreate") },
+    { icon: "Send", line: follow.data?.enable_auto_sends_default ? tr("ui.onboarding.fixesGoToTheAgentOnTheir") : tr("ui.onboarding.fixesWaitForYourClick") },
+    { icon: "GitPullRequest", tone: gh0?.state === "ok" ? "success" : "muted", line: gh0?.state === "ok" ? tr("ui.onboarding.githubConnectedFollowUpFollowsYourPRs") : tr("ui.onboarding.githubNotSignedInPullRequestsAren") },
+    ...mode ? [{ icon: "CircleArrowUp", line: mode === "auto" ? tr("ui.onboarding.updatesInstallOnTheirOwnWhenNo") : mode === "notify" ? tr("ui.onboarding.followUpTellsYouWhenAnUpdate") : tr("ui.onboarding.updatesAreOff") }] : [],
     // Only when it works: a setup that skipped it says nothing about it (never a nag).
-    ...send.data?.state === "working" ? [{ icon: "Globe", tone: "success" as const, line: "Send to Paseo paired: your PRs show their workspace in Chrome" }] : [],
+    ...send.data?.state === "working" ? [{ icon: "Globe", tone: "success" as const, line: tr("ui.onboarding.sendToPaseoPairedYourPRsShow") }] : [],
   ];
-  const whatsNewLink = deps.whatsNew && !firstInstall && <FooterLink theme={theme} compact={compact} icon="Gift" title={compact ? "What's new" : `What's new in ${deps.whatsNew.version}`} hint={tr("onboarding.footer.whatsNewHint")} onPress={deps.whatsNew.open} />;
+  const whatsNewLink = deps.whatsNew && !firstInstall && <FooterLink theme={theme} compact={compact} icon="Gift" title={compact ? tr("ui.onboarding.whatSNew") : tr("ui.onboarding.whatSNewIn", { value1: String(deps.whatsNew.version) })} hint={tr("onboarding.footer.whatsNewHint")} onPress={deps.whatsNew.open} />;
   if (ui.done) return <SetupShell theme={theme} compact={compact} open={open} page={{ kind: "cover" }} onClose={closeDone} scrollRef={scroll}
-    footer={<>{whatsNewLink}<View style={{ flex: 1 }} /><Button theme={theme} compact={compact} grow={compact} kind="primary" title={compact ? "Done" : "Go to Home"} onPress={closeDone} /></>}>
+    footer={<>{whatsNewLink}<View style={{ flex: 1 }} /><Button theme={theme} compact={compact} grow={compact} kind="primary" title={compact ? tr("ui.onboarding.done") : tr("ui.onboarding.goToHome")} onPress={closeDone} /></>}>
     <StepFade key="done" style={{}}><DoneBody theme={theme} compact={compact} facts={facts} following={followed > 0}>
       <TryNext theme={theme} compact={compact} />
       <MoreToTurnOn theme={theme} compact={compact} open={leaveTo} />
     </DoneBody></StepFade>
   </SetupShell>;
-  const skipLink = <FooterLink theme={theme} compact={compact} title={compact ? "Skip" : "Skip setup"} hint="Leaves setup with the defaults. Every setting keeps its current value." onPress={skip} />;
+  const skipLink = <FooterLink theme={theme} compact={compact} title={compact ? tr("ui.onboarding.skip") : tr("ui.onboarding.skipSetup")} hint={tr("ui.onboarding.leavesSetupWithTheDefaultsEverySetting")} onPress={skip} />;
   if (step === "intro") return <SetupShell theme={theme} compact={compact} open={open} page={{ kind: "cover" }} onClose={closeUi} scrollRef={scroll}
     footer={<>{whatsNewLink || skipLink}<View style={{ flex: 1 }} />
-      {!compact && <Text style={[t.meta, { marginRight: 4 }]}>{view.holdsAutoSends ? "About two minutes. Fixes don't go to agents until you finish." : "About two minutes."}</Text>}
-      <Button theme={theme} compact={compact} grow={compact} kind="primary" title="Start" accessibilityHint={view.holdsAutoSends ? "About two minutes. Fixes don't go to agents until you finish." : "About two minutes."} onPress={() => go(steps[1])} /></>}>
+      {!compact && <Text style={[t.meta, { marginRight: 4 }]}>{view.holdsAutoSends ? tr("ui.onboarding.aboutTwoMinutesFixesDonTGo") : tr("ui.onboarding.aboutTwoMinutes")}</Text>}
+      <Button theme={theme} compact={compact} grow={compact} kind="primary" title={tr("ui.onboarding.start")} accessibilityHint={view.holdsAutoSends ? tr("ui.onboarding.aboutTwoMinutesFixesDonTGo") : tr("ui.onboarding.aboutTwoMinutes")} onPress={() => go(steps[1])} /></>}>
     <StepFade key="intro" style={{}}>
       <WelcomeBody theme={theme} compact={compact} name={deps.name ?? "Follow-up"} />
-      {compact && <Text style={[t.meta, { marginTop: 16, paddingHorizontal: 2 }]}>{view.holdsAutoSends ? "About two minutes. Fixes don't go to agents until you finish." : "About two minutes."}</Text>}
+      {compact && <Text style={[t.meta, { marginTop: 16, paddingHorizontal: 2 }]}>{view.holdsAutoSends ? tr("ui.onboarding.aboutTwoMinutesFixesDonTGo") : tr("ui.onboarding.aboutTwoMinutes")}</Text>}
     </StepFade>
   </SetupShell>;
   return <SetupShell theme={theme} compact={compact} open={open} page={{ kind: "step", index: index - 1, count: steps.length - 1 }} onClose={closeUi} scrollRef={scroll}
@@ -163,10 +163,10 @@ export function Setup({ theme, compact, view, deps, open = true }: { theme: Them
       {!last && skipLink}
       <View style={{ flex: 1 }} />
       {step === "send" && !compact && send.data?.state !== "working" && <Text style={[t.meta, { flexShrink: 1, textAlign: "right", marginRight: 4 }]}>{SEND_SKIP_LINE}</Text>}
-      {compact ? <IconButton theme={theme} compact icon="ChevronLeft" label="Back" onPress={() => go(steps[index - 1])} />
-        : <Button theme={theme} kind="ghost" icon="ChevronLeft" title="Back" onPress={() => go(steps[index - 1])} />}
+      {compact ? <IconButton theme={theme} compact icon="ChevronLeft" label={tr("ui.onboarding.back")} onPress={() => go(steps[index - 1])} />
+        : <Button theme={theme} kind="ghost" icon="ChevronLeft" title={tr("ui.onboarding.back")} onPress={() => go(steps[index - 1])} />}
       <Button theme={theme} compact={compact} grow={compact} kind="primary" icon={last ? "Check" : undefined}
-        title={last ? "Finish" : failing ? "Continue anyway" : "Continue"} loading={last && move.isPending}
+        title={last ? tr("ui.onboarding.finish") : failing ? tr("ui.onboarding.continueAnyway") : tr("ui.onboarding.continue")} loading={last && move.isPending}
         onPress={() => last ? void finish() : go(steps[index + 1])} />
     </>}>
     <StepFade key={step} style={{ gap: compact ? 14 : 16 }}>
@@ -223,6 +223,7 @@ const Panel = ({ c, children }: { c: Colors; children: ReactNode }) =>
 // ---------- 2. checks ----------
 
 function ChecksStep({ theme, compact, checks, deps }: { theme: Theme; compact: boolean; checks: ReturnType<typeof useChecks>; deps: SetupDeps }) {
+  const uiText = useText();
   const c = theme.colors; const t = text(c);
   const read = useRpc(onboardingChecksRpc); const cache = useQueryClient();
   const again = useMutation({ mutationFn: () => read({ fresh: true }), onSuccess: data => cache.setQueryData(checksKey, data) });
@@ -232,20 +233,21 @@ function ChecksStep({ theme, compact, checks, deps }: { theme: Theme; compact: b
   return <View style={{ gap: 10 }}>
     <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
       {/* First read: the line's shape; a re-check keeps the last line while Check again spins (invariant 819). */}
-      {summary ? <Text style={[t.meta, { flex: 1 }]}>{summary.line}</Text> : <View style={{ flex: 1 }}>{busy && <AfterDelay><SkeletonText lines={1} lineHeight={t.meta.lineHeight} color={skeletonColor(c)} widths={["42%"]} label="Checking your setup" /></AfterDelay>}</View>}
-      <Button theme={theme} compact={compact} kind="secondary" icon="RefreshCw" title="Check again" loading={again.isPending} disabled={busy} onPress={() => again.mutate()} />
+      {summary ? <Text style={[t.meta, { flex: 1 }]}>{summary.line}</Text> : <View style={{ flex: 1 }}>{busy && <AfterDelay><SkeletonText lines={1} lineHeight={t.meta.lineHeight} color={skeletonColor(c)} widths={["42%"]} label={uiText("ui.onboarding.checkingYourSetup")} /></AfterDelay>}</View>}
+      <Button theme={theme} compact={compact} kind="secondary" icon="RefreshCw" title={uiText("ui.onboarding.checkAgain")} loading={again.isPending} disabled={busy} onPress={() => again.mutate()} />
     </View>
     {(checks.error || again.error) && <Text accessibilityRole="alert" style={[t.meta, { color: c.statusDanger }]}>{errorText(checks.error ?? again.error)}</Text>}
     <Panel c={c}>
       {rows ? rows.map((row, i) => <CheckRow key={row.id} theme={theme} compact={compact} row={row} first={i === 0} checking={again.isPending} deps={deps} />)
         : ["GitHub", "Claude", "Codex", "Agent tools"].map((label, i) => <CheckRow key={label} theme={theme} compact={compact} first={i === 0} checking deps={deps} row={{ id: label, label, state: "pending", detail: "", fix: null }} />)}
     </Panel>
-    {summary?.state === "fail" && <Text style={t.meta}>You can continue anyway. Following and Needs you work without what's missing; each row says what it affects.</Text>}
+    {summary?.state === "fail" && <Text style={t.meta}>{uiText("ui.onboarding.youCanContinueAnywayFollowingAndNeeds")}</Text>}
   </View>;
 }
 
 const GLYPH: Record<Check["state"], string> = { ok: "CircleCheck", warn: "CircleAlert", fail: "CircleX", pending: "CircleDashed", off: "CircleMinus" };
 function CheckRow({ theme, compact, row, first, checking, deps }: { theme: Theme; compact: boolean; row: Check; first: boolean; checking: boolean; deps: SetupDeps }) {
+  const uiText = useText();
   const c = theme.colors; const t = text(c); const toast = useToast();
   // The row that blocks everything (no provider at all) opens with its fix; optional and note rows fold theirs.
   const [open, setOpen] = useState(row.id === "providers");
@@ -257,16 +259,16 @@ function CheckRow({ theme, compact, row, first, checking, deps }: { theme: Theme
       <Text style={t.label}>{row.label}</Text>
       {row.detail ? <Text style={t.meta}>{row.detail}</Text> : <SkeletonText lines={1} lineHeight={t.meta.lineHeight} color={skeletonColor(c)} widths={[(["56%", "64%", "48%", "60%"] as const)[row.label.length % 4]]} label="" />}
       {row.fix && folds && !open && <Pressable accessibilityRole="button" accessibilityState={{ expanded: false }} onPress={() => setOpen(true)} style={{ minHeight: compact ? 44 : 28, justifyContent: "center", alignSelf: "flex-start" }}>
-        <Text style={[t.meta, { color: c.foreground, textDecorationLine: "underline" }]}>{row.state === "off" ? "How to turn it on" : "How to fix"}</Text>
+        <Text style={[t.meta, { color: c.foreground, textDecorationLine: "underline" }]}>{row.state === "off" ? uiText("ui.onboarding.howToTurnItOn") : uiText("ui.onboarding.howToFix")}</Text>
       </Pressable>}
       {row.fix && (!folds || open) && <View style={{ gap: 6, marginTop: 4 }}>
         <Text style={[t.meta, { color: c.foreground }]}>{row.fix.text}</Text>
-        {row.fix.url && <Button theme={theme} compact={compact} kind="ghost" icon="ExternalLink" title="Get the GitHub CLI" accessibilityLabel={`Get the GitHub CLI at ${row.fix.url}`} onPress={() => { void openLink(row.fix!.url!).catch(() => toast.error("Couldn't open the link here")); }} />}
+        {row.fix.url && <Button theme={theme} compact={compact} kind="ghost" icon="ExternalLink" title={uiText("ui.onboarding.getTheGitHubCLI")} accessibilityLabel={uiText("ui.onboarding.getTheGitHubCLIAt", { value1: String(row.fix.url) })} onPress={() => { void openLink(row.fix!.url!).catch(() => toast.error("Couldn't open the link here")); }} />}
         {row.fix.command && <View style={{ flexDirection: "row", alignItems: "center", gap: 6, alignSelf: "flex-start", maxWidth: "100%", paddingLeft: 10, borderRadius: 6, backgroundColor: c.surface2 }}>
           <Text selectable numberOfLines={1} style={{ flexShrink: 1, color: c.foreground, fontSize: 12, lineHeight: 17, fontFamily: Platform.OS === "ios" ? "Menlo" : "ui-monospace, SFMono-Regular, Menlo, monospace" }}>{row.fix.command}</Text>
-          <IconButton theme={theme} compact={compact} icon="Copy" label={`Copy ${row.fix.command}`} onPress={() => { void copyText(row.fix!.command!).then(() => toast.show("Copied", { variant: "success" }), () => toast.error("Couldn't copy here")); }} />
+          <IconButton theme={theme} compact={compact} icon="Copy" label={uiText("ui.onboarding.copy", { value1: String(row.fix.command) })} onPress={() => { void copyText(row.fix!.command!).then(() => toast.show("Copied", { variant: "success" }), () => toast.error("Couldn't copy here")); }} />
         </View>}
-        {row.fix.settings && <Button theme={theme} compact={compact} kind="ghost" icon="Settings" title="Open Settings → Agents" onPress={() => deps.openSettings(row.fix!.settings!)} />}
+        {row.fix.settings && <Button theme={theme} compact={compact} kind="ghost" icon="Settings" title={uiText("ui.onboarding.openSettingsAgents")} onPress={() => deps.openSettings(row.fix!.settings!)} />}
       </View>}
     </View>
   </View>;
@@ -339,6 +341,7 @@ const UPDATE_CHOICES = [{ value: "auto", label: "Install automatically" }, { val
  * and runs without a click, and updates. Every row writes what Settings writes (CHOICE_WRITES).
  */
 function ChooseStep({ theme, compact, held, install, updates }: { theme: Theme; compact: boolean; held: boolean; install: OnboardingView["install"]; updates: ReturnType<typeof useUpdatesView> }) {
+  const uiText = useText();
   const c = theme.colors; const t = text(c);
   const follow = useFollowSettings(); const write = useRpc(setFollowSettingsRpc); const cache = useQueryClient(); const toast = useToast();
   const display = useSettings(displayPreferences);
@@ -360,39 +363,39 @@ function ChooseStep({ theme, compact, held, install, updates }: { theme: Theme; 
     void display.save({ ...display.values, ...patch }, display.revision).catch(e => toast.error(errorText(e)));
   };
   const mode = updates.data?.mode ?? null;
-  const updateOptions = mode === "off" ? [...UPDATE_CHOICES, { value: "off", label: "Off" } as const] : UPDATE_CHOICES;
+  const updateOptions = mode === "off" ? [...UPDATE_CHOICES, { value: "off", label: uiText("ui.onboarding.off") } as const] : UPDATE_CHOICES;
   return <View style={{ gap: compact ? 14 : 18 }}>
     <View style={{ gap: 8 }}>
-      <GroupTitle c={c} title="With your agents" line="What Follow-up sends to your agents, or answers for them." />
+      <GroupTitle c={c} title={uiText("ui.onboarding.withYourAgents")} line={uiText("ui.onboarding.whatFollowUpSendsToYourAgents")} />
       {follow.error && <Text accessibilityRole="alert" style={[t.meta, { color: c.statusDanger }]}>{errorText(follow.error)}</Text>}
       <Panel c={c}>
-        <SwitchRow first theme={theme} compact={compact} label="Send fixes to agents on their own" value={data?.enable_auto_sends_default ?? null} disabled={change.isPending}
-          hint={`Review comments and failed checks that arrive go to the agent that made the PR once it's idle. Each fix is one turn of that agent.${held ? " Nothing goes until you finish setup." : ""}`}
+        <SwitchRow first theme={theme} compact={compact} label={uiText("ui.onboarding.sendFixesToAgentsOnTheirOwn")} value={data?.enable_auto_sends_default ?? null} disabled={change.isPending}
+          hint={`Review comments and failed checks that arrive go to the agent that made the PR once it's idle. Each fix is one turn of that agent.${held ? uiText("ui.onboarding.nothingGoesUntilYouFinishSetup") : ""}`}
           onChange={v => change.mutate(autoSendWrites(v, list))} />
-        <SwitchRow theme={theme} compact={compact} label="Ask agents to say what they need" value={values ? values.enable_brief_nudge !== false : null}
+        <SwitchRow theme={theme} compact={compact} label={uiText("ui.onboarding.askAgentsToSayWhatTheyNeed")} value={values ? values.enable_brief_nudge !== false : null}
           hint={BRIEF_NUDGE_SETUP_HINT}
           onChange={v => saveDisplay({ enable_brief_nudge: v })} />
-        <SwitchRow theme={theme} compact={compact} label="Approve prompts for agents in Bypass or Full access" value={values ? trustBypassEnabled(values, install) : null}
-          hint="Agents you started in Bypass (Claude Code) or Full access (Codex) still stop on some tool prompts. Follow-up approves those and logs each one. Questions and plan approvals still come to you."
+        <SwitchRow theme={theme} compact={compact} label={uiText("ui.onboarding.approvePromptsForAgentsInBypassOr")} value={values ? trustBypassEnabled(values, install) : null}
+          hint={uiText("ui.onboarding.agentsYouStartedInBypassClaudeCode")}
           onChange={v => saveDisplay({ enable_trust_bypass: v })} />
-        <ChoiceRow<QuestionMode> theme={theme} compact={compact} label="While a question is open"
-          hint={questions.status === "ready" ? QUESTION_MODE_RULES[questions.values.mode].hint : "What agents do after they ask you something, until you answer."}
+        <ChoiceRow<QuestionMode> theme={theme} compact={compact} label={uiText("ui.onboarding.whileAQuestionIsOpen")}
+          hint={questions.status === "ready" ? QUESTION_MODE_RULES[questions.values.mode].hint : uiText("ui.onboarding.whatAgentsDoAfterTheyAskYou")}
           value={questions.status === "ready" ? questions.values.mode : null} disabled={questions.status === "ready" && questions.saving}
           options={QUESTION_MODES.map(m => ({ value: m, label: QUESTION_MODE_RULES[m].label }))}
           onChange={mode => { if (questions.status === "ready") void questions.save({ ...questions.values, mode }, questions.revision).catch(e => toast.error(errorText(e))); }} />
       </Panel>
     </View>
     <View style={{ gap: 8 }}>
-      <GroupTitle c={c} title="In the background" line="What it reads and runs without a click." />
+      <GroupTitle c={c} title={uiText("ui.onboarding.inTheBackground")} line={uiText("ui.onboarding.whatItReadsAndRunsWithoutA")} />
       <Panel c={c}>
-        <SwitchRow first theme={theme} compact={compact} label="Follow every workspace" value={data?.enable_follow_every ?? null} disabled={change.isPending}
-          hint={list.length ? `New and existing workspaces: ${followed} followed now. Reading pull requests costs no model usage.` : "Every workspace, from the first one you create. Reading pull requests costs no model usage."}
+        <SwitchRow first theme={theme} compact={compact} label={uiText("ui.onboarding.followEveryWorkspace")} value={data?.enable_follow_every ?? null} disabled={change.isPending}
+          hint={list.length ? uiText("ui.onboarding.newAndExistingWorkspacesFollowedNowReading", { value1: String(followed) }) : uiText("ui.onboarding.everyWorkspaceFromTheFirstOneYou")}
           onChange={v => change.mutate([{ enable_follow_every: v }])} />
-        <SwitchRow theme={theme} compact={compact} label="Summaries" value={summaries.on} disabled={summaries.busy}
+        <SwitchRow theme={theme} compact={compact} label={uiText("ui.onboarding.summaries")} value={summaries.on} disabled={summaries.busy}
           hint={`${ROLE_INFO.about.does} ${ROLE_COST.about}`}
           onChange={v => summaries.set(v)} />
-        <ChoiceRow theme={theme} compact={compact} label="Updates" value={mode}
-          hint={mode === "auto" ? "New versions install on their own when no agent is busy. Checked about every 6 hours." : mode === "off" ? "Follow-up doesn't check for new versions." : "Follow-up says when a new version is out, and you install it."}
+        <ChoiceRow theme={theme} compact={compact} label={uiText("ui.onboarding.updates")} value={mode}
+          hint={mode === "auto" ? uiText("ui.onboarding.newVersionsInstallOnTheirOwnWhen") : mode === "off" ? uiText("ui.onboarding.followUpDoesnTCheckForNew") : uiText("ui.onboarding.followUpSaysWhenANewVersion")}
           options={updateOptions} disabled={updateMode.isPending} onChange={m => { if (m !== "off") updateMode.mutate(m); }} />
       </Panel>
     </View>
@@ -404,11 +407,12 @@ function ChooseStep({ theme, compact, held, install, updates }: { theme: Theme; 
  * real setup with Settings' own card (each state says what's next). Moving on without it installs nothing.
  */
 function SendStep({ theme, compact }: { theme: Theme; compact: boolean }) {
+  const uiText = useText();
   const c = theme.colors; const t = text(c);
   const lines = [
-    { icon: "GitPullRequest", line: "On a pull request's GitHub page in Chrome, it shows which workspace and agent own it, and what they need." },
-    { icon: "ArrowUpRight", line: "One button takes you back to that agent in Paseo, or sends it an instruction from the page." },
-    { icon: "Package", line: "It adds a small Paseo plugin and a Chrome extension you pair with this Paseo." },
+    { icon: "GitPullRequest", line: uiText("ui.onboarding.onAPullRequestSGitHubPage") },
+    { icon: "ArrowUpRight", line: uiText("ui.onboarding.oneButtonTakesYouBackToThat") },
+    { icon: "Package", line: uiText("ui.onboarding.itAddsASmallPaseoPluginAnd") },
   ];
   return <View style={{ gap: compact ? 14 : 16 }}>
     <View style={{ gap: 8, paddingHorizontal: 2 }}>
@@ -423,16 +427,17 @@ function SendStep({ theme, compact }: { theme: Theme; compact: boolean }) {
 
 /** The done page's first things to try: Home, the pill and search. Words only: the footer's Go to Home is the action. */
 function TryNext({ theme, compact }: { theme: Theme; compact: boolean }) {
+  const uiText = useText();
   const c = theme.colors; const t = text(c, compact);
   const display = useSettings(displayPreferences);
   const key = !compact && display.status === "ready" ? shortcutLabel(searchShortcutOf(display.values.search_shortcut), isMac()) : null;
   const rows = [
-    { icon: "House", line: "Home lists every workspace, what needs you first." },
-    { icon: "MessageSquare", line: "In a chat, the pill above the message box says when that agent needs you." },
-    { icon: "Search", line: key ? `Search every workspace from anywhere with ${key}.` : "Search every workspace from Home's search field." },
+    { icon: "House", line: uiText("ui.onboarding.homeListsEveryWorkspaceWhatNeedsYou") },
+    { icon: "MessageSquare", line: uiText("ui.onboarding.inAChatThePillAboveThe") },
+    { icon: "Search", line: key ? uiText("ui.onboarding.searchEveryWorkspaceFromAnywhereWith", { value1: String(key) }) : uiText("ui.onboarding.searchEveryWorkspaceFromHomeSSearch") },
   ];
   return <View style={{ gap: 8 }}>
-    <Text accessibilityRole="header" style={[t.label, { color: c.foreground, paddingHorizontal: 2 }]}>Try next</Text>
+    <Text accessibilityRole="header" style={[t.label, { color: c.foreground, paddingHorizontal: 2 }]}>{uiText("ui.onboarding.tryNext")}</Text>
     <View style={{ gap: 8, paddingHorizontal: 2 }}>
       {rows.map(r => <View key={r.icon} style={{ flexDirection: "row", gap: 10, alignItems: "flex-start" }}>
         <View style={{ paddingTop: 2 }}><Icon name={r.icon} size={14} color={c.foregroundMuted} /></View>
@@ -450,11 +455,12 @@ function TryNext({ theme, compact }: { theme: Theme; compact: boolean }) {
 const categoryIcon = (id: string) => SETTINGS_CATEGORIES.find(c => c.id === id)?.icon ?? "Settings2";
 
 function MoreToTurnOn({ theme, compact, open }: { theme: Theme; compact: boolean; open: (category: string) => void }) {
+  const uiText = useText();
   const c = theme.colors; const t = text(c, compact);
   const rows: { icon: string; title: string; line: string; category: string }[] = [
-    { icon: NEW_ICON, title: NEW_NAME, line: "Start an agent on an issue, a pull request or your own words. It costs only the turns of the agent it starts.", category: "new" },
-    { icon: "Sparkles", title: "Assistant", line: "One agent you ask about all your workspaces. It starts only when you click Start on Home.", category: "agents" },
-    { icon: categoryIcon("brief"), title: "Sources", line: "Connect Slack, Linear or your calendar so Follow-up can rank what matters. A few small model calls a day.", category: "brief" },
+    { icon: NEW_ICON, title: NEW_NAME, line: uiText("ui.onboarding.startAnAgentOnAnIssueA"), category: "new" },
+    { icon: "Sparkles", title: uiText("ui.onboarding.assistant"), line: uiText("ui.onboarding.oneAgentYouAskAboutAllYour"), category: "agents" },
+    { icon: categoryIcon("brief"), title: uiText("ui.onboarding.sources"), line: uiText("ui.onboarding.connectSlackLinearOrYourCalendarSo"), category: "brief" },
   ];
   const row = (key: string, icon: string, title: string, line: string, onPress: () => void, first: boolean, hint: string) =>
     <Pressable key={key} accessibilityRole="button" accessibilityLabel={title} accessibilityHint={hint} onPress={onPress}
@@ -468,7 +474,7 @@ function MoreToTurnOn({ theme, compact, open }: { theme: Theme; compact: boolean
       <Icon name="ChevronRight" size={16} color={c.foregroundMuted} />
     </Pressable>;
   return <View style={{ gap: 8 }}>
-    <Text accessibilityRole="header" style={[t.label, { color: c.foreground, paddingHorizontal: 2 }]}>More you can turn on</Text>
+    <Text accessibilityRole="header" style={[t.label, { color: c.foreground, paddingHorizontal: 2 }]}>{uiText("ui.onboarding.moreYouCanTurnOn")}</Text>
     <Panel c={c}>
       {rows.map((r, i) => row(r.category + r.title, r.icon, r.title, r.line, () => open(r.category), i === 0, "Opens its place in Follow-up settings"))}
     </Panel>
@@ -479,6 +485,7 @@ function MoreToTurnOn({ theme, compact, open }: { theme: Theme; compact: boolean
 
 /** The one quiet line an existing install sees on Home, for a day at most. */
 export function SetupOffer({ theme, compact, view }: { theme: Theme; compact: boolean; view: OnboardingView | undefined }) {
+  const uiText = useText();
   const c = theme.colors; const t = text(c);
   const act = useRpc(setOnboardingRpc); const cache = useQueryClient(); const toast = useToast();
   const run = useMutation({ mutationFn: (action: "restart" | "dismiss-offer") => act({ action }), onSuccess: next => cache.setQueryData(onboardingKey, next), onError: e => toast.error(errorText(e)) });
@@ -486,25 +493,25 @@ export function SetupOffer({ theme, compact, view }: { theme: Theme; compact: bo
   // Phones: one row in the list's gutter. A title and one meta line that never wrap; the row opens setup, the ✕ beside
   // it dismisses. No second row of buttons under the text.
   if (compact) return <View style={{ flexDirection: "row", alignItems: "center", marginHorizontal: 16, borderRadius: 10, borderWidth: 1, borderColor: c.border, backgroundColor: c.surface1 }}>
-    <Pressable accessibilityRole="button" accessibilityLabel="Open setup" accessibilityHint="A two-minute setup that checks GitHub and shows what Follow-up does on its own" disabled={run.isPending}
+    <Pressable accessibilityRole="button" accessibilityLabel={uiText("ui.onboarding.openSetup")} accessibilityHint={uiText("ui.onboarding.aTwoMinuteSetupThatChecksGitHub")} disabled={run.isPending}
       onPress={() => run.mutate("restart")}
       style={state => ({ flex: 1, minWidth: 0, flexDirection: "row", alignItems: "center", gap: 10, minHeight: 56, paddingLeft: 14, paddingRight: 4, paddingVertical: 10, borderTopLeftRadius: 10, borderBottomLeftRadius: 10, backgroundColor: state.pressed ? c.surface2 : "transparent" })}>
-      {run.isPending && run.variables === "restart" ? <Spinner color={c.foregroundMuted} size={14} label="Opening setup" /> : <Icon name="ListChecks" size={16} color={c.foregroundMuted} />}
+      {run.isPending && run.variables === "restart" ? <Spinner color={c.foregroundMuted} size={14} label={uiText("ui.onboarding.openingSetup")} /> : <Icon name="ListChecks" size={16} color={c.foregroundMuted} />}
       <View style={{ flex: 1, minWidth: 0, gap: 1 }}>
-        <Text numberOfLines={1} style={text(c, true).label}>Two-minute setup</Text>
-        <Text numberOfLines={1} style={text(c, true).meta}>Checks GitHub, shows what runs on its own</Text>
+        <Text numberOfLines={1} style={text(c, true).label}>{uiText("ui.onboarding.twoMinuteSetup")}</Text>
+        <Text numberOfLines={1} style={text(c, true).meta}>{uiText("ui.onboarding.checksGitHubShowsWhatRunsOnIts")}</Text>
       </View>
     </Pressable>
-    <IconButton theme={theme} compact icon="X" label="Dismiss the setup offer" onPress={() => run.mutate("dismiss-offer")} />
+    <IconButton theme={theme} compact icon="X" label={uiText("ui.onboarding.dismissTheSetupOffer")} onPress={() => run.mutate("dismiss-offer")} />
   </View>;
   return <View style={{ flexDirection: compact ? "column" : "row", alignItems: compact ? "stretch" : "center", gap: compact ? 6 : 10, marginHorizontal: compact ? 12 : 16, paddingLeft: 12, paddingRight: 4, paddingVertical: 4, borderRadius: 8, backgroundColor: c.surface1 }}>
     <View style={{ flex: compact ? undefined : 1, flexDirection: "row", alignItems: "center", gap: 8, paddingTop: compact ? 8 : 0 }}>
       <Icon name="ListChecks" size={14} color={c.foregroundMuted} />
-      <Text style={[t.meta, { flex: 1 }]}>Follow-up has a two-minute setup that checks GitHub and shows what it does on its own.</Text>
+      <Text style={[t.meta, { flex: 1 }]}>{uiText("ui.onboarding.followUpHasATwoMinuteSetup")}</Text>
     </View>
     <View style={{ flexDirection: "row", alignItems: "center", gap: 2, justifyContent: compact ? "flex-end" : undefined }}>
-      <Button theme={theme} compact={compact} kind="ghost" title="Open setup" loading={run.isPending && run.variables === "restart"} onPress={() => run.mutate("restart")} />
-      <IconButton theme={theme} compact={compact} icon="X" label="Dismiss the setup offer" onPress={() => run.mutate("dismiss-offer")} />
+      <Button theme={theme} compact={compact} kind="ghost" title={uiText("ui.onboarding.openSetup")} loading={run.isPending && run.variables === "restart"} onPress={() => run.mutate("restart")} />
+      <IconButton theme={theme} compact={compact} icon="X" label={uiText("ui.onboarding.dismissTheSetupOffer")} onPress={() => run.mutate("dismiss-offer")} />
     </View>
   </View>;
 }

@@ -1,0 +1,1 @@
+- Choose Traditional Chinese (Taiwan) in Settings → General, or follow Paseo’s language. Text without a translation stays in English.

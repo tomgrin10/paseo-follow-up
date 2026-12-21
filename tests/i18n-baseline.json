@@ -1,17 +1,17 @@
 {
   "client/about.tsx": 0,
 
-  "client/action-row.tsx": 3,
+  "client/action-row.tsx": 0,
 
-  "client/activity-link.tsx": 1,
+  "client/activity-link.tsx": 0,
 
-  "client/activity.tsx": 28,
+  "client/activity.tsx": 2,
 
-  "client/agent-card.tsx": 18,
+  "client/agent-card.tsx": 0,
 
-  "client/agent-live.tsx": 7,
+  "client/agent-live.tsx": 0,
 
-  "client/agents.tsx": 27,
+  "client/agents.tsx": 0,
 
   "client/alert-rows.tsx": 0,
 
@@ -23,21 +23,21 @@
 
   "client/brief.tsx": 0,
 
-  "client/card-blocks.tsx": 43,
+  "client/card-blocks.tsx": 3,
 
-  "client/card-boundary.tsx": 2,
+  "client/card-boundary.tsx": 0,
 
   "client/card-link.tsx": 0,
 
-  "client/card-viewer.tsx": 13,
+  "client/card-viewer.tsx": 5,
 
   "client/catch-up.tsx": 0,
 
-  "client/chat.tsx": 17,
+  "client/chat.tsx": 1,
 
-  "client/compass-settings.tsx": 95,
+  "client/compass-settings.tsx": 21,
 
-  "client/created.tsx": 5,
+  "client/created.tsx": 0,
 
   "client/daily-message.tsx": 0,
 
@@ -45,7 +45,7 @@
 
   "client/dismiss.tsx": 0,
 
-  "client/dispatch-toast.ts": 3,
+  "client/dispatch-toast.ts": 0,
 
   "client/display.tsx": 0,
 
@@ -61,13 +61,13 @@
 
   "client/home.tsx": 0,
 
-  "client/image-attach.tsx": 4,
+  "client/image-attach.tsx": 1,
 
-  "client/image-viewer.tsx": 12,
+  "client/image-viewer.tsx": 0,
 
   "client/inbox.tsx": 0,
 
-  "client/job-rows.tsx": 29,
+  "client/job-rows.tsx": 0,
 
   "client/kit.tsx": 0,
 
@@ -75,83 +75,83 @@
 
   "client/layout-notice.tsx": 0,
 
-  "client/linked.tsx": 42,
+  "client/linked.tsx": 0,
 
   "client/live.tsx": 0,
 
-  "client/merge-button.tsx": 2,
+  "client/merge-button.tsx": 1,
 
-  "client/messages.tsx": 18,
+  "client/messages.tsx": 2,
 
   "client/moments.tsx": 0,
 
   "client/more-context.tsx": 0,
 
-  "client/morning-brief-settings.tsx": 93,
+  "client/morning-brief-settings.tsx": 4,
 
   "client/needs-you.tsx": 0,
 
   "client/new-settings.tsx": 0,
 
-  "client/new.tsx": 103,
+  "client/new.tsx": 4,
 
-  "client/now-lines.tsx": 6,
+  "client/now-lines.tsx": 0,
 
-  "client/onboarding.tsx": 88,
+  "client/onboarding.tsx": 7,
 
   "client/option-list.tsx": 0,
 
-  "client/overseer-panel.tsx": 32,
+  "client/overseer-panel.tsx": 0,
 
   "client/paged-list.tsx": 0,
 
   "client/panel-menu.tsx": 0,
 
-  "client/panel.tsx": 46,
+  "client/panel.tsx": 2,
 
   "client/pill.tsx": 0,
 
-  "client/pr-controls.tsx": 60,
+  "client/pr-controls.tsx": 6,
 
-  "client/pr-detail.tsx": 71,
+  "client/pr-detail.tsx": 4,
 
-  "client/pr-link.tsx": 9,
+  "client/pr-link.tsx": 2,
 
-  "client/pr-review.tsx": 54,
+  "client/pr-review.tsx": 2,
 
-  "client/pr-sheet.tsx": 28,
+  "client/pr-sheet.tsx": 1,
 
   "client/pr-stats-settings.tsx": 0,
 
-  "client/pr-stats.tsx": 45,
+  "client/pr-stats.tsx": 9,
 
-  "client/prs-entry.tsx": 2,
+  "client/prs-entry.tsx": 0,
 
-  "client/prs.tsx": 95,
+  "client/prs.tsx": 8,
 
   "client/question-context.tsx": 0,
 
-  "client/questions.tsx": 72,
+  "client/questions.tsx": 2,
 
   "client/recovery-actions.ts": 0,
 
-  "client/release-notes.tsx": 9,
+  "client/release-notes.tsx": 0,
 
-  "client/rename.tsx": 21,
+  "client/rename.tsx": 0,
 
-  "client/reply-box.tsx": 2,
+  "client/reply-box.tsx": 0,
 
-  "client/repo-menu.tsx": 5,
+  "client/repo-menu.tsx": 3,
 
   "client/report-issue.tsx": 0,
 
-  "client/review-mode.tsx": 6,
+  "client/review-mode.tsx": 0,
 
-  "client/reviewers-button.tsx": 3,
+  "client/reviewers-button.tsx": 0,
 
-  "client/reviewers.tsx": 37,
+  "client/reviewers.tsx": 3,
 
-  "client/rich-text.tsx": 17,
+  "client/rich-text.tsx": 3,
 
   "client/row-actions.ts": 0,
 
@@ -163,7 +163,7 @@
 
   "client/send-control.tsx": 0,
 
-  "client/send-to-paseo.tsx": 16,
+  "client/send-to-paseo.tsx": 0,
   "client/works-well.tsx": 0,
 
   "client/settings-screens.ts": 0,
@@ -174,11 +174,11 @@
 
   "client/settings.tsx": 0,
 
-  "client/setup-dialog.tsx": 17,
+  "client/setup-dialog.tsx": 6,
 
-  "client/shipping.tsx": 55,
+  "client/shipping.tsx": 3,
 
-  "client/shown-cards.tsx": 15,
+  "client/shown-cards.tsx": 0,
 
   "client/sidebar-rows.tsx": 0,
 
@@ -186,37 +186,37 @@
 
   "client/slash-commands.tsx": 0,
 
-  "client/source-setup.tsx": 38,
+  "client/source-setup.tsx": 4,
 
-  "client/source-strip.tsx": 12,
+  "client/source-strip.tsx": 1,
 
-  "client/spec-card-chip.tsx": 2,
+  "client/spec-card-chip.tsx": 0,
 
-  "client/spec.tsx": 41,
+  "client/spec.tsx": 3,
 
   "client/split.tsx": 0,
 
-  "client/stacks.tsx": 18,
+  "client/stacks.tsx": 4,
 
-  "client/tasks.tsx": 49,
+  "client/tasks.tsx": 2,
 
-  "client/text-image.tsx": 12,
+  "client/text-image.tsx": 0,
 
   "client/toast-store.ts": 0,
 
   "client/toasts.tsx": 0,
 
-  "client/turn-view.tsx": 24,
+  "client/turn-view.tsx": 2,
 
-  "client/updates.tsx": 54,
+  "client/updates.tsx": 5,
 
   "client/usage-stats.tsx": 0,
 
-  "client/view-r-header.tsx": 14,
+  "client/view-r-header.tsx": 0,
 
-  "client/view-r.tsx": 111,
+  "client/view-r.tsx": 14,
 
-  "client/why-it-matters.tsx": 32,
+  "client/why-it-matters.tsx": 0,
 
   "client/your-questions.tsx": 0,
 

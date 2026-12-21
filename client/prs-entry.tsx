@@ -114,8 +114,9 @@ export function contributePrsRow(client: Pick<PluginClientContext, "addSidebarHe
  * every other Follow-up row in Settings → Chats & display → In the sidebar (invariant 332); this tab points there.
  */
 export function PrsSettings({ theme, compact }: { theme: Theme; compact: boolean }) {
+  const uiText = useText();
   const t = text(theme.colors, compact);
-  return <SettingsSection title="Pull requests">
+  return <SettingsSection title={uiText("ui.prsEntry.pullRequests")}>
     <FeatureSwitch id="prs" />
     <FeatureBody id="prs">
       <Text style={[t.meta, { paddingHorizontal: 4 }]}>{PRS_ROW_POINTER}</Text>

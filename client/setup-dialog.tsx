@@ -54,14 +54,14 @@ export function SetupShell({ theme, compact, open, page, onClose, footer, scroll
   const close = useRef<View>(null);
   useEffect(() => { if (open && !compact) (close.current as unknown as { focus?: () => void } | null)?.focus?.(); }, [open, compact]);
   const progress = page.kind === "step" ? (page.index + 1) / page.count : 0;
-  const rule = page.kind === "step" && <View accessibilityRole="progressbar" accessibilityLabel={`Step ${page.index + 1} of ${page.count}`}
+  const rule = page.kind === "step" && <View accessibilityRole="progressbar" accessibilityLabel={tr("ui.setupDialog.stepOf", { value1: String(page.index + 1), value2: String(page.count) })}
     accessibilityValue={{ min: 1, max: page.count, now: page.index + 1 }} style={{ height: 2, backgroundColor: c.surface2 }}>
     <View style={{ width: `${progress * 100}%`, height: 2, backgroundColor: withAlpha(c.foreground, 0.7) }} />
   </View>;
   const foot = <View style={[{ borderTopWidth: 1, borderTopColor: c.border, backgroundColor: compact ? c.surface1 : c.surface0, flexDirection: "row", alignItems: "center", gap: 8,
     paddingHorizontal: compact ? 16 : INSET - 8, paddingTop: compact ? 8 : 12, paddingBottom: compact ? 0 : 12 }, compact ? bottomInset(true) : null]}>{footer}</View>;
 
-  if (compact) return <Modal title={page.kind === "step" ? `${SETUP_TITLE} · ${page.index + 1} of ${page.count}` : SETUP_TITLE} open={open} onOpenChange={next => { if (!next) onClose(); }}>
+  if (compact) return <Modal title={page.kind === "step" ? tr("ui.setupDialog.of", { value1: String(SETUP_TITLE), value2: String(page.index + 1), value3: String(page.count) }) : SETUP_TITLE} open={open} onOpenChange={next => { if (!next) onClose(); }}>
     <Modal.Content scrollable={false} contentContainerStyle={{ padding: 0, gap: 0 }} style={{ flex: 1 }}>
       <View {...LAYER_PROPS} />
       {rule}
@@ -72,7 +72,7 @@ export function SetupShell({ theme, compact, open, page, onClose, footer, scroll
   </Modal>;
 
   const headerButton = (state: { hovered?: boolean }) => ({ padding: 8, borderRadius: 8, backgroundColor: state.hovered ? c.surface1 : "transparent" });
-  const closeButton = <Pressable {...hoverTitle(tr("common.close"), close)} accessibilityRole="button" accessibilityLabel={tr("common.close")} accessibilityHint="Setup stays where you left it. Finish setup on Follow-up's Home opens it again."
+  const closeButton = <Pressable {...hoverTitle(tr("common.close"), close)} accessibilityRole="button" accessibilityLabel={tr("common.close")} accessibilityHint={tr("ui.setupDialog.setupStaysWhereYouLeftItFinish")}
     onPress={onClose} style={state => headerButton(state as { hovered?: boolean })}>
     {state => <Icon name="X" size={16} color={state.pressed ? c.foreground : c.foregroundMuted} />}
   </Pressable>;
@@ -85,7 +85,7 @@ export function SetupShell({ theme, compact, open, page, onClose, footer, scroll
             <View style={{ flexDirection: "row", alignItems: "center", gap: 10, paddingLeft: INSET, paddingRight: INSET - 16, paddingVertical: 12 }}>
               <Icon icon={FOLLOW_UP_ICON} size={16} color={c.foregroundMuted} />
               <Text role="heading" numberOfLines={1} style={{ flex: 1, minWidth: 0, color: c.foreground, fontSize: 14, fontWeight: "500" }}>{SETUP_TITLE}</Text>
-              <Text style={[t.meta, { fontVariant: ["tabular-nums"] }]}>{`${page.index + 1} of ${page.count}`}</Text>
+              <Text style={[t.meta, { fontVariant: ["tabular-nums"] }]}>{tr("ui.setupDialog.of2", { value1: String(page.index + 1), value2: String(page.count) })}</Text>
               {closeButton}
             </View>
             {rule}
@@ -104,9 +104,9 @@ export function SetupShell({ theme, compact, open, page, onClose, footer, scroll
  * the cards and the pill are on from the start); what it may do on its own is the Choose page's.
  */
 export const ADDS = [
-  { icon: "Bot", title: "To your agents", line: "Its tools and a few lines of instructions in every agent, and hooks in Claude Code's and Codex's settings so it sees each turn end." },
-  { icon: "MessageSquare", title: "To your chats", line: "A card at the end of a turn saying what the agent needs from you, and a pill above the message box while something does." },
-  { icon: "GitPullRequest", title: "To your pull requests", line: "It reads them and passes review comments and failed checks to the agent that made them, on its own or when you send them. It never merges, asks for reviewers or archives without your click." },
+  { icon: "Bot", title: "ui.welcome.agentsTitle", line: "ui.welcome.agentsInfo" },
+  { icon: "MessageSquare", title: "ui.welcome.chatsTitle", line: "ui.welcome.chatsInfo" },
+  { icon: "GitPullRequest", title: "ui.welcome.prsTitle", line: "ui.welcome.prsInfo" },
 ] as const;
 /**
  * How to undo it, said only as far as it is true: Paseo's uninstall stops the plugin, and stopping takes Follow-up's
@@ -123,22 +123,22 @@ export function WelcomeBody({ theme, compact, name }: { theme: Theme; compact: b
         <FollowUpTile size={compact ? 56 : 60} />
       </View>
       <View style={{ alignItems: "center", gap: 6 }}>
-        <Text role="heading" style={{ color: c.foreground, fontSize: compact ? 24 : 26, lineHeight: compact ? 30 : 32, fontWeight: "600", letterSpacing: -0.4 }}>{`Welcome to ${name}`}</Text>
+        <Text role="heading" style={{ color: c.foreground, fontSize: compact ? 24 : 26, lineHeight: compact ? 30 : 32, fontWeight: "600", letterSpacing: -0.4 }}>{tr("ui.setupDialog.welcomeTo", { value1: String(name) })}</Text>
         <Text style={{ color: c.foregroundMuted, fontSize: compact ? 15 : 14, lineHeight: compact ? 22 : 21, textAlign: "center", maxWidth: 460 }}>
-          A Paseo plugin that watches every workspace's agents and pull requests, and puts what needs you in one list.
+          {tr("ui.setupDialog.aPaseoPluginThatWatchesEveryWorkspace")}
         </Text>
       </View>
     </View>
     <View style={{ gap: 8 }}>
-      <Text accessibilityRole="header" style={[t.label, { color: c.foreground, paddingHorizontal: 2 }]}>What it adds</Text>
+      <Text accessibilityRole="header" style={[t.label, { color: c.foreground, paddingHorizontal: 2 }]}>{tr("ui.setupDialog.whatItAdds")}</Text>
       <View style={{ ...raised(c), borderRadius: 10, backgroundColor: c.surface1, overflow: "hidden" }}>
         {ADDS.map((f, i) => <View key={f.title} style={{ flexDirection: "row", gap: 12, paddingHorizontal: compact ? 14 : 16, paddingVertical: 12, borderTopWidth: i ? 1 : 0, borderTopColor: c.border }}>
           <View style={{ width: 28, height: 28, borderRadius: 7, alignItems: "center", justifyContent: "center", backgroundColor: c.surface2 }}>
             <Icon name={f.icon} size={15} color={c.foreground} />
           </View>
           <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
-            <Text style={t.label}>{f.title}</Text>
-            <Text style={t.meta}>{f.line}</Text>
+            <Text style={t.label}>{tr(f.title)}</Text>
+            <Text style={t.meta}>{tr(f.line)}</Text>
           </View>
         </View>)}
       </View>
@@ -151,6 +151,7 @@ export type DoneFact = { icon: string; tone?: "success" | "muted"; line: string 
 
 /** The done page: a quiet green check, what is now true, the facts setup settled, then what to try and turn on next. */
 export function DoneBody({ theme, compact, facts, following = true, children }: { theme: Theme; compact: boolean; facts: readonly DoneFact[]; following?: boolean; children?: ReactNode }) {
+  const uiText = useText();
   const c = theme.colors; const t = text(c, compact);
   return <View style={{ gap: compact ? 20 : 24 }}>
     <View style={{ alignItems: "center", gap: 12 }}>
@@ -158,9 +159,9 @@ export function DoneBody({ theme, compact, facts, following = true, children }: 
         <Icon name="Check" size={26} color={c.statusSuccess} />
       </View>
       <View style={{ alignItems: "center", gap: 6 }}>
-        <Text role="heading" style={{ color: c.foreground, fontSize: compact ? 24 : 26, lineHeight: compact ? 30 : 32, fontWeight: "600", letterSpacing: -0.4 }}>You're set up</Text>
+        <Text role="heading" style={{ color: c.foreground, fontSize: compact ? 24 : 26, lineHeight: compact ? 30 : 32, fontWeight: "600", letterSpacing: -0.4 }}>{uiText("ui.setupDialog.youReSetUp")}</Text>
         <Text style={{ color: c.foregroundMuted, fontSize: compact ? 15 : 14, lineHeight: compact ? 22 : 21, textAlign: "center", maxWidth: 440 }}>
-          {following ? "Follow-up is watching your workspaces now." : "Follow-up starts with your next workspace."}
+          {following ? uiText("ui.setupDialog.followUpIsWatchingYourWorkspacesNow") : uiText("ui.setupDialog.followUpStartsWithYourNextWorkspace")}
         </Text>
       </View>
     </View>
@@ -171,7 +172,7 @@ export function DoneBody({ theme, compact, facts, following = true, children }: 
       </View>)}
     </View>
     {children}
-    <Text style={[t.meta, { textAlign: "center" }]}>Everything here is in Follow-up settings. Setup is there too, under General.</Text>
+    <Text style={[t.meta, { textAlign: "center" }]}>{uiText("ui.setupDialog.everythingHereIsInFollowUpSettings")}</Text>
   </View>;
 }
 

@@ -1,3 +1,4 @@
+import { english, type Tr } from "./i18n";
 import { moveViewSchema } from "./plugin-move";
 import { hostsSeenSchema } from "./hosts-seen";
 import { z } from "zod";
@@ -70,12 +71,6 @@ export type UpdatesView = z.infer<typeof updatesViewSchema>;
 
 export const setUpdatesInputSchema = lazySchema(() => z.strictObject({ mode: z.enum(UPDATE_MODES).optional(), channel: z.enum(["stable", "beta"]).optional(), enable_whats_new: z.boolean().optional() }));
 export type UpdatesChange = z.infer<typeof setUpdatesInputSchema>;
-/** Settings → General's What's new switch: its label and the hint for each state. */
-export const WHATS_NEW_LABEL = "Show What's new after updates";
-export const whatsNewHint = (on: boolean) => on
-  ? "Opens once after an update that brings new release notes. Betas stay quiet."
-  : "Updates install quietly. Release notes below still show every version.";
-
 const ago = (ms: number) => {
   const m = Math.round(ms / 60_000);
   if (m < 1) return "just now";
@@ -122,16 +117,17 @@ export function sourceLine(view: Pick<UpdatesView, "installKind">): string | nul
     : null;
 }
 /** The hint on the disabled mode and channel controls. */
-export const updatesDisabledHint = (view: Pick<UpdatesView, "installKind">) =>
+export const updatesDisabledHint = (view: Pick<UpdatesView, "installKind">, tr: Tr = english) =>
+  view.installKind === "directory" ? tr("ui.updates.localHint") :
   `Works when Follow-up is installed from npm or from Paseo's plugin list. This copy came from ${INSTALLED_FROM[view.installKind]}; see Updates above.`;
 export type StatusCopy = { icon: string; tone: Tone; title: string; detail: string; primary: StatusAction | null; secondary: StatusAction[]; spinning?: boolean };
 
 /** The status card: one glyph, one sentence, one line of why, and the actions that fit. */
-export function statusCopy(view: UpdatesView, now: number): StatusCopy {
+export function statusCopy(view: UpdatesView, now: number, tr: Tr = english): StatusCopy {
   const p = view.phase;
   if (!selfUpdates(view.installKind)) {
-    return { icon: "Lock", tone: "muted", title: `Can't update itself: ${view.version}`,
-      detail: `Installed from ${INSTALLED_FROM[view.installKind]}, which Follow-up can't update. To get updates and the beta channel, install it from npm: ${REINSTALL_COMMAND}. Your tracked work stays; display settings go back to their defaults.`,
+    return { icon: "Lock", tone: "muted", title: tr("ui.updates.manualTitle", { version: view.version }),
+      detail: view.installKind === "directory" ? tr("ui.updates.localInstall", { command: REINSTALL_COMMAND }) : `Installed from ${INSTALLED_FROM[view.installKind]}, which Follow-up can't update. To get updates and the beta channel, install it from npm: ${REINSTALL_COMMAND}. Your tracked work stays; display settings go back to their defaults.`,
       primary: null, secondary: ["copy-reinstall"] };
   }
   switch (p.kind) {

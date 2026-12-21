@@ -12,7 +12,8 @@ await mkdir(dir, { recursive: true });
 await writeFile(new URL("en.context.json", dir), `${JSON.stringify(exportEnglish(), null, 2)}\n`);
 await writeFile(new URL("en.json", dir), `${JSON.stringify(englishText(), null, 2)}\n`);
 const problems: string[] = [];
-for (const file of (await readdir(dir)).filter(f => f.endsWith(".json") && f !== "en.context.json"))
-  problems.push(...localeProblems(file.replace(/\.json$/, ""), JSON.parse(await readFile(new URL(file, dir), "utf8"))));
+for (const folder of [dir, new URL("../shared/locales/", import.meta.url)])
+for (const file of (await readdir(folder)).filter(f => f.endsWith(".json") && f !== "en.context.json"))
+  problems.push(...localeProblems(file.replace(/\.json$/, ""), JSON.parse(await readFile(new URL(file, folder), "utf8"))));
 if (problems.length) { console.error(problems.join("\n")); process.exitCode = 1; }
 else console.log(`Wrote locales/en.json and locales/en.context.json (${Object.keys(exportEnglish().strings).length} strings); every locale file checks out.`);

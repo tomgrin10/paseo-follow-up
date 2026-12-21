@@ -13,17 +13,17 @@ test("Settings renders the shared JobRows and nothing row-like of its own; setup
   const setup = await source("client/onboarding.tsx");
   const settings = await source("client/agents.tsx");
   const shared = await source("client/job-rows.tsx");
-  assert.doesNotMatch(setup, /<JobRows\b|label="Model"|label="Provider"/, "setup's Summaries row is a switch; models stay in Settings");
+  assert.doesNotMatch(setup, /<JobRows\b|ui.jobRows.model|ui.jobRows.provider/, "setup's Summaries row is a switch; models stay in Settings");
   for (const [name, s] of [["settings", settings]] as const) {
     const uses = [...s.matchAll(/<JobRows\b([^>]*)\/>/g)];
     assert.equal(uses.length, 1, `${name} renders JobRows once`);
     // Only placement props may differ: which order, Settings' More, setup's preselect and one-line rows (Q161).
     const props = [...uses[0][1].matchAll(/(\w+)=/g)].map(m => m[1]).filter(p => !["theme", "compact", "order", "extra", "preselect", "brief"].includes(p));
     assert.deepEqual(props, [], `${name} passes no row content of its own`);
-    assert.doesNotMatch(s, /label="Provider"|label="Model"|label="Effort"|"Recommended"|ROLE_NEED|function RoleCard|function JobRow\b/, `${name} builds no pickers, chip or need line itself`);
+    assert.doesNotMatch(s, /ui.jobRows.provider|ui.jobRows.model|ui.jobRows.effort|ui.jobRows.recommended|ROLE_NEED|function RoleCard|function JobRow\b/, `${name} builds no pickers, chip or need line itself`);
   }
   assert.match(settings, /order=\{SETTINGS_ORDER\}/);
-  for (const piece of ['label="Provider"', 'label="Model"', 'label="Effort"', '"Recommended"', "Use recommended", "row.need", "row.notice"]) assert.ok(shared.includes(piece), piece);
+  for (const piece of ['ui.jobRows.provider', 'ui.jobRows.model', 'ui.jobRows.effort', 'ui.jobRows.recommended', "ui.jobRows.useRecommended", "row.need", "row.notice"]) assert.ok(shared.includes(piece), piece);
 });
 
 const p = (id: string, models: { id: string; label?: string; description?: string; isDefault?: boolean; thinking?: string[] }[], available = true): CatalogProvider =>
@@ -65,12 +65,12 @@ test("Codex only: unsaved jobs are filled in quietly; a saved Claude choice is f
   assert.equal(row.notice?.tone, "warning");
   assert.equal(row.notice?.text, "Claude isn't available here, so this won't run. Recommended: Codex · GPT-6-Luna-Mini · Minimal.");
   assert.equal(jobsHeader([row], cat, false).text, "1 job differs from the recommendation.");
-  assert.equal(jobsHeader([row], cat, false).action, null, "one job: the row's own Use recommended, no second button in the header");
+  assert.equal(jobsHeader([row], cat, false).action, null, "one job: the row's own ui.jobRows.useRecommended, no second button in the header");
   const other = jobRow(view("ranker", { provider: "claude" }), cat);
   assert.deepEqual([jobsHeader([row, other], cat, false).text, jobsHeader([row, other], cat, false).action], ["2 jobs differ from the recommendation.", "use"]);
 });
 
-test("Use recommended changes provider, model and effort only; limits stay; the Assistant's mode follows a new provider", () => {
+test("ui.jobRows.useRecommended changes provider, model and effort only; limits stay; the Assistant's mode follows a new provider", () => {
   const cat = catalog(p("claude", [], false), CODEX);
   const about = view("about", { provider: "claude", model: "haiku", dailyCap: 20 });
   assert.deepEqual(recommendedEntry(about, jobRow(about, cat).rec!), { dailyCap: 20, maxPromptChars: 40_000, renameWords: 8, renameChars: 60, provider: "codex", model: "gpt-6-luna-mini", thinking: "minimal" });

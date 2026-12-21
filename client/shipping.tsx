@@ -66,11 +66,11 @@ export function ShippingSettings({ theme, compact }: { theme: Theme; compact: bo
   const data = query.data;
   const checked = query.dataUpdatedAt ? ago(query.dataUpdatedAt) : null;
   const busy = change.isPending;
-  return <SettingsSection title="Shipping PRs" info={shippingInfo(data)}>
-    {query.isPending && <SettingsSkeleton rows={1} control="select" c={c} label="Loading how PRs ship" />}
-    {query.error && <SettingsCard><SettingsAction label="Couldn't load how PRs ship" hint={errorText(query.error)} actionLabel="Retry" onPress={() => void query.refetch()} /></SettingsCard>}
+  return <SettingsSection title={tr("ui.shipping.shippingPRs")} info={shippingInfo(data)}>
+    {query.isPending && <SettingsSkeleton rows={1} control="select" c={c} label={tr("ui.shipping.loadingHowPRsShip")} />}
+    {query.error && <SettingsCard><SettingsAction label={tr("ui.shipping.couldnTLoadHowPRsShip")} hint={errorText(query.error)} actionLabel={tr("ui.shipping.retry")} onPress={() => void query.refetch()} /></SettingsCard>}
     {data && <>
-      <Text style={[t.label, { marginTop: 4 }]}>Workflows</Text>
+      <Text style={[t.label, { marginTop: 4 }]}>{tr("ui.shipping.workflows")}</Text>
       <SettingsCard>
         {data.workflows.map((w, i) => <View key={w.id} style={{ borderTopWidth: i ? 1 : 0, borderTopColor: c.border }}>
           <Disclosure framed={false} id={`shipping.workflow.${w.id}`} title={w.name} summary={workflowSummary(w)} defaultOpen={false} theme={theme} compact={compact}>
@@ -78,25 +78,25 @@ export function ShippingSettings({ theme, compact }: { theme: Theme; compact: bo
           </Disclosure>
         </View>)}
       </SettingsCard>
-      <Text style={[t.label, { marginTop: 8 }]}>Repositories with no pick</Text>
+      <Text style={[t.label, { marginTop: 8 }]}>{tr("ui.shipping.repositoriesWithNoPick")}</Text>
       <SettingsCard>
-        <SettingsSelect<string> label="Your own repositories" hint={ruleHint(data.logins)} value={data.rule.own} disabled={busy}
+        <SettingsSelect<string> label={tr("ui.shipping.yourOwnRepositories")} hint={ruleHint(data.logins)} value={data.rule.own} disabled={busy}
           options={data.workflows.map(w => ({ value: w.id, label: w.name }))}
-          onValueChange={id => change.mutate({ rule: { own: id }, toast: `Your own repositories: ${nameOf(data, id)}` })} />
-        <SettingsSelect<string> label="Other repositories" hint={tr("settings.hints.otherRepositories")} value={data.rule.other} disabled={busy}
+          onValueChange={id => change.mutate({ rule: { own: id }, toast: tr("ui.shipping.yourOwnRepositories2", { value1: String(nameOf(data, id)) }) })} />
+        <SettingsSelect<string> label={tr("ui.shipping.otherRepositories")} hint={tr("settings.hints.otherRepositories")} value={data.rule.other} disabled={busy}
           options={data.workflows.map(w => ({ value: w.id, label: w.name }))}
-          onValueChange={id => change.mutate({ rule: { other: id }, toast: `Other repositories: ${nameOf(data, id)}` })} />
+          onValueChange={id => change.mutate({ rule: { other: id }, toast: tr("ui.shipping.otherRepositories2", { value1: String(nameOf(data, id)) }) })} />
       </SettingsCard>
       {signInWarning(data) && <Text accessibilityRole="alert" style={[t.meta, { color: c.statusWarning }]}>{signInWarning(data)}</Text>}
-      {data.repos.length ? <Disclosure id="shipping.repos" title="Repositories" summary={reposShippingSummary(data.repos)}
+      {data.repos.length ? <Disclosure id="shipping.repos" title={tr("ui.shipping.repositories")} summary={reposShippingSummary(data.repos)}
         defaultOpen={data.repos.length <= 6} theme={theme} compact={compact}>
         <PagedRows items={data.repos} theme={theme} compact={compact} noun="repositories" row={(row, i) => <RepoRow key={row.repo} row={row} first={!i} view={data} theme={theme} compact={compact} busy={busy}
           change={(input, label) => change.mutate({ ...input, repo: row.repo, toast: `${row.repo}: ${label}` })} />} />
         <View style={{ flexDirection: "row", alignItems: "center", gap: 12, borderTopWidth: 1, borderTopColor: c.border, paddingHorizontal: compact ? 16 : 14, paddingVertical: 8 }}>
-          <Text style={[t.meta, { flex: 1 }]}>{`${checked ? `Checked ${checked}` : "Not checked yet"} · looks at what's installed and how each repository is set up.`}</Text>
-          <Button theme={theme} compact={compact} title="Check again" disabled={recheck.isPending} loading={recheck.isPending} onPress={() => recheck.mutate()} />
+          <Text style={[t.meta, { flex: 1 }]}>{`${checked ? tr("ui.shipping.checked", { value1: String(checked) }) : tr("ui.shipping.notCheckedYet")} · looks at what's installed and how each repository is set up.`}</Text>
+          <Button theme={theme} compact={compact} title={tr("ui.shipping.checkAgain")} disabled={recheck.isPending} loading={recheck.isPending} onPress={() => recheck.mutate()} />
         </View>
-      </Disclosure> : <Text style={t.meta}>Repositories show here once Follow-up sees a PR in them or a project with a GitHub remote.</Text>}
+      </Disclosure> : <Text style={t.meta}>{tr("ui.shipping.repositoriesShowHereOnceFollowUpSees")}</Text>}
     </>}
   </SettingsSection>;
 }
@@ -116,7 +116,7 @@ function RepoRow({ row, first, view, theme, compact, busy, change }: { row: Repo
   const queueShown = github && (opened || queueLineShown(row));
   return <View style={{ borderTopWidth: first ? 0 : 1, borderTopColor: c.border }}>
     <SettingsSelect<string> label={row.repo} hint={repoHint(row)} value={row.workflowFrom === "repo" ? row.workflow : RULE} disabled={busy}
-      options={[{ value: RULE, label: `By the rule · ${nameOf(view, row.workflowFrom === "own" ? view.rule.own : row.workflowFrom === "other" ? view.rule.other : ruleFor(view, row))}` }, ...view.workflows.map(w => ({ value: w.id, label: w.name })),
+      options={[{ value: RULE, label: tr("ui.shipping.byTheRule", { value1: String(nameOf(view, row.workflowFrom === "own" ? view.rule.own : row.workflowFrom === "other" ? view.rule.other : ruleFor(view, row))) }) }, ...view.workflows.map(w => ({ value: w.id, label: w.name })),
         ...(github && !queueShown ? [{ value: SET_QUEUE, label: tr("prs.queue.settings.open") }] : [])]}
       onValueChange={id => { if (id === SET_QUEUE) { setOpened(true); return; } change({ workflow: id === RULE ? null : id }, id === RULE ? "back to the rule" : nameOf(view, id)); }} />
     {queueShown && <QueueSelect row={row} theme={theme} compact={compact} busy={busy} onSave={(mergeQueue, label) => change({ mergeQueue }, label)} />}
@@ -145,37 +145,37 @@ function WorkflowFields({ w, view, theme, compact, busy, change }: { w: Workflow
   const cantDelete = view.workflows.length === 1 ? "The last workflow stays: every repository needs one." : ruled.length ? `The rule uses it for ${ruled.join(" and ")}. Pick another there first.` : null;
   const rule = <View style={{ height: 1, backgroundColor: c.border, marginLeft: 16 }} />;
   return <View style={{ paddingLeft: REPO_INSET, paddingBottom: 4 }}>
-    <SettingsSelect<PrWorkflowSetting> label="Ship with" hint={PR_WORKFLOW_LABELS[w.ship].hint} value={w.ship} disabled={busy}
+    <SettingsSelect<PrWorkflowSetting> label={tr("ui.shipping.shipWith")} hint={PR_WORKFLOW_LABELS[w.ship].hint} value={w.ship} disabled={busy}
       options={PR_WORKFLOWS.map(s => ({ value: s, label: PR_WORKFLOW_LABELS[s].label }))}
       onValueChange={v => edit({ ship: v }, `ship with ${PR_WORKFLOW_LABELS[v].label}`)} />
-    {w.ship !== "graphite" && <View>{rule}<SettingsSelect<"default" | MergeMethod> label="Merge method" disabled={busy}
+    {w.ship !== "graphite" && <View>{rule}<SettingsSelect<"default" | MergeMethod> label={tr("ui.shipping.mergeMethod")} disabled={busy}
       hint={tr("settings.hints.mergeMethod")}
       value={w.mergeMethod ?? "default"}
-      options={[{ value: "default", label: "Repository default" }, ...MERGE_METHODS.map(m => ({ value: m, label: MERGE_METHOD_LABELS[m] }))]}
+      options={[{ value: "default", label: tr("ui.shipping.repositoryDefault") }, ...MERGE_METHODS.map(m => ({ value: m, label: MERGE_METHOD_LABELS[m] }))]}
       onValueChange={v => edit({ mergeMethod: v === "default" ? null : v }, v === "default" ? "each repository's default merge method" : MERGE_METHOD_LABELS[v])} /></View>}
-    <View>{rule}<SettingsSelect<ReviewMode> label="Review" hint={REVIEW_MODE_LABELS[w.review].hint} value={w.review} disabled={busy}
+    <View>{rule}<SettingsSelect<ReviewMode> label={tr("ui.shipping.review")} hint={REVIEW_MODE_LABELS[w.review].hint} value={w.review} disabled={busy}
       options={REVIEW_MODES.map(m => ({ value: m, label: REVIEW_MODE_LABELS[m].label }))}
       onValueChange={v => edit({ review: v }, REVIEW_MODE_LABELS[v].label.toLowerCase())} /></View>
     <View>{rule}<ReviewCommentsSelect value={w.reviewComments} busy={busy}
         onChange={v => { if (v) edit({ reviewComments: v }, `review comments: ${REVIEW_COMMENTS_LABELS[v].label}`); }} />
-      {w.reviewComments !== "off" && <ReviewFixSelect label="Fix with" value={w.reviewFix} theme={theme} compact={compact} busy={busy}
+      {w.reviewComments !== "off" && <ReviewFixSelect label={tr("ui.shipping.fixWith")} value={w.reviewFix} theme={theme} compact={compact} busy={busy}
         onSave={fix => { if (fix) edit({ reviewFix: fix }, `fix review comments with ${reviewFixLabel(fix)}`); }} />}</View>
     {rule}
     {naming ? <SubmitScope enabled={nameOk && !busy} onSubmit={() => { edit({ name: name.trim() }, `renamed to ${name.trim()}`); setNaming(false); }}
       style={compact ? { gap: 8, paddingHorizontal: 16, paddingVertical: 12 } : { flexDirection: "row", alignItems: "center", gap: 8, paddingHorizontal: 14, paddingVertical: 10 }}>
-      <Field accessibilityLabel={`Name for ${w.name}`} value={name} onChangeText={setName} maxLength={40} autoFocus placeholderTextColor={c.foregroundMuted}
+      <Field accessibilityLabel={tr("ui.shipping.nameFor", { value1: String(w.name) })} value={name} onChangeText={setName} maxLength={40} autoFocus placeholderTextColor={c.foregroundMuted}
         style={{ flex: compact ? undefined : 1, minWidth: 0, minHeight: compact ? 44 : 32, paddingHorizontal: 10, borderRadius: 6, borderWidth: 1, borderColor: name && !nameOk ? c.statusDanger : c.border, color: c.foreground, fontSize: compact ? 15 : 13, backgroundColor: c.surface0 }} />
       <View style={{ flexDirection: "row", gap: 8 }}>
-        <Button shortcut theme={theme} compact={compact} grow={compact} kind="primary" title="Save" disabled={!nameOk || busy} onPress={() => { edit({ name: name.trim() }, `renamed to ${name.trim()}`); setNaming(false); }} />
-        <Button theme={theme} compact={compact} grow={compact} kind={compact ? "secondary" : "ghost"} title="Cancel" onPress={() => { setName(w.name); setNaming(false); }} />
+        <Button shortcut theme={theme} compact={compact} grow={compact} kind="primary" title={tr("ui.shipping.save")} disabled={!nameOk || busy} onPress={() => { edit({ name: name.trim() }, `renamed to ${name.trim()}`); setNaming(false); }} />
+        <Button theme={theme} compact={compact} grow={compact} kind={compact ? "secondary" : "ghost"} title={tr("ui.shipping.cancel")} onPress={() => { setName(w.name); setNaming(false); }} />
       </View>
     </SubmitScope> : <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8, paddingHorizontal: compact ? 16 : 14, paddingVertical: 10 }}>
-      <Button theme={theme} compact={compact} grow={compact} title="Rename" disabled={busy} onPress={() => { setName(w.name); setNaming(true); }} />
-      <Button theme={theme} compact={compact} grow={compact} title="Duplicate" disabled={busy} onPress={() => change({ define: { from: w.id, name: `${w.name} copy` } }, `Added ${w.name} copy`)} />
-      <Button theme={theme} compact={compact} grow={compact} kind="ghost" title="Delete" disabled={busy || !!cantDelete}
+      <Button theme={theme} compact={compact} grow={compact} title={tr("ui.shipping.rename")} disabled={busy} onPress={() => { setName(w.name); setNaming(true); }} />
+      <Button theme={theme} compact={compact} grow={compact} title={tr("ui.shipping.duplicate")} disabled={busy} onPress={() => change({ define: { from: w.id, name: `${w.name} copy` } }, `Added ${w.name} copy`)} />
+      <Button theme={theme} compact={compact} grow={compact} kind="ghost" title={tr("ui.shipping.delete")} disabled={busy || !!cantDelete}
         onPress={() => change({ delete: { workflow: w.id } }, w.repos ? `Deleted ${w.name}. Its repositories went back to the rule.` : `Deleted ${w.name}`)} />
     </View>}
-    {naming && taken && <Text style={[t.meta, { color: c.statusDanger, paddingHorizontal: compact ? 16 : 14, paddingBottom: 10 }]}>There is already a workflow with that name.</Text>}
+    {naming && taken && <Text style={[t.meta, { color: c.statusDanger, paddingHorizontal: compact ? 16 : 14, paddingBottom: 10 }]}>{tr("ui.shipping.thereIsAlreadyAWorkflowWithThat")}</Text>}
     {!naming && cantDelete && view.workflows.length > 1 && <Text style={[t.meta, { paddingHorizontal: compact ? 16 : 14, paddingBottom: 10 }]}>{cantDelete}</Text>}
   </View>;
 }
@@ -191,10 +191,11 @@ function signInWarning(view: PrWorkflowView): string | null {
  * `inherited`: a repository's row.
  */
 function ReviewCommentsSelect({ value, inherited, busy, onChange }: { value: ReviewComments | null; inherited?: ReviewComments; busy: boolean; onChange: (v: ReviewComments | null) => void }) {
+  const uiText = useText();
   const shown = value ?? (inherited ? "inherit" : "reply");
-  const hint = shown === "inherit" ? `Uses the default: ${REVIEW_COMMENTS_LABELS[inherited!].label}. ${REVIEW_COMMENTS_LABELS[inherited!].hint}` : REVIEW_COMMENTS_LABELS[shown].hint;
-  return <SettingsSelect<"inherit" | ReviewComments> label="Review comments" hint={hint} value={shown} disabled={busy}
-    options={[...(inherited ? [{ value: "inherit" as const, label: `Default · ${REVIEW_COMMENTS_LABELS[inherited].label}` }] : []), ...REVIEW_COMMENTS.map(v => ({ value: v, label: REVIEW_COMMENTS_LABELS[v].label }))]}
+  const hint = shown === "inherit" ? uiText("ui.shipping.usesTheDefault", { value1: String(REVIEW_COMMENTS_LABELS[inherited!].label), value2: String(REVIEW_COMMENTS_LABELS[inherited!].hint) }) : REVIEW_COMMENTS_LABELS[shown].hint;
+  return <SettingsSelect<"inherit" | ReviewComments> label={uiText("ui.shipping.reviewComments")} hint={hint} value={shown} disabled={busy}
+    options={[...(inherited ? [{ value: "inherit" as const, label: uiText("ui.shipping.default", { value1: String(REVIEW_COMMENTS_LABELS[inherited].label) }) }] : []), ...REVIEW_COMMENTS.map(v => ({ value: v, label: REVIEW_COMMENTS_LABELS[v].label }))]}
     onValueChange={next => onChange(next === "inherit" ? null : next)} />;
 }
 
@@ -210,21 +211,21 @@ function ReviewFixSelect({ label, value, inherited, theme, compact, busy, onSave
   const [draft, setDraft] = useState(value && commandName(value) || "");
   const valid = /^\/?[\w:.-]{1,80}$/.test(draft.trim());
   const shown = editing ? "command" : current;
-  const hint = shown === "inherit" ? `Uses the default: ${reviewFixLabel(inherited!)}.` : shown === "builtin" ? tr("settings.hints.reviewFixBuiltin") : value?.kind === "command" && !editing ? `Agents run ${commandName(value)} for review comments.` : "The skill or slash command agents run for review comments, such as /fix-pr.";
+  const hint = shown === "inherit" ? tr("ui.shipping.usesTheDefault2", { value1: String(reviewFixLabel(inherited!)) }) : shown === "builtin" ? tr("settings.hints.reviewFixBuiltin") : value?.kind === "command" && !editing ? tr("ui.shipping.agentsRunForReviewComments", { value1: String(commandName(value)) }) : tr("ui.shipping.theSkillOrSlashCommandAgentsRun");
   return <View>
     <SettingsSelect<"inherit" | "builtin" | "command"> label={label} hint={hint} value={shown} disabled={busy}
-      options={[...(inherited ? [{ value: "inherit" as const, label: `Default · ${reviewFixLabel(inherited)}` }] : []), { value: "builtin" as const, label: "Built-in steps" }, { value: "command" as const, label: value?.kind === "command" ? commandName(value)! : "A skill or command…" }]}
+      options={[...(inherited ? [{ value: "inherit" as const, label: tr("ui.shipping.default", { value1: String(reviewFixLabel(inherited)) }) }] : []), { value: "builtin" as const, label: tr("ui.shipping.builtInSteps") }, { value: "command" as const, label: value?.kind === "command" ? commandName(value)! : tr("ui.shipping.aSkillOrCommand") }]}
       onValueChange={next => { if (next === "command") { setEditing(true); return; } setEditing(false); onSave(next === "inherit" ? null : { kind: "builtin" }); }} />
     {/* Phones: the field gets the full width and Save / Cancel split the row under it. */}
     {editing && <SubmitScope enabled={valid && !busy} onSubmit={() => { onSave({ kind: "command", command: draft.trim() }); setEditing(false); }} style={compact ? { gap: 8, paddingHorizontal: 16, paddingBottom: 12 } : { flexDirection: "row", alignItems: "center", gap: 8, paddingHorizontal: 14, paddingBottom: 12 }}>
-      <Field accessibilityLabel="Skill or command for review comments" value={draft} onChangeText={setDraft} placeholder="/fix-pr" placeholderTextColor={c.foregroundMuted} autoCapitalize="none" autoCorrect={false} autoFocus
+      <Field accessibilityLabel={tr("ui.shipping.skillOrCommandForReviewComments")} value={draft} onChangeText={setDraft} placeholder="/fix-pr" placeholderTextColor={c.foregroundMuted} autoCapitalize="none" autoCorrect={false} autoFocus
         style={{ flex: 1, minWidth: 0, minHeight: compact ? 44 : 32, paddingHorizontal: 10, borderRadius: 6, borderWidth: 1, borderColor: draft && !valid ? c.statusDanger : c.border, color: c.foreground, fontSize: compact ? 15 : 13, backgroundColor: c.surface0, fontFamily: "monospace", ...(compact ? { flex: undefined } : {}) }} />
       <View style={{ flexDirection: "row", gap: 8 }}>
-        <Button shortcut theme={theme} compact={compact} grow={compact} kind="primary" title="Save" disabled={!valid || busy} onPress={() => { onSave({ kind: "command", command: draft.trim() }); setEditing(false); }} />
-        <Button theme={theme} compact={compact} grow={compact} kind={compact ? "secondary" : "ghost"} title="Cancel" onPress={() => setEditing(false)} />
+        <Button shortcut theme={theme} compact={compact} grow={compact} kind="primary" title={tr("ui.shipping.save")} disabled={!valid || busy} onPress={() => { onSave({ kind: "command", command: draft.trim() }); setEditing(false); }} />
+        <Button theme={theme} compact={compact} grow={compact} kind={compact ? "secondary" : "ghost"} title={tr("ui.shipping.cancel")} onPress={() => setEditing(false)} />
       </View>
     </SubmitScope>}
-    {editing && draft !== "" && !valid && <Text style={[t.meta, { color: c.statusDanger, paddingHorizontal: compact ? 16 : 14, paddingBottom: 10 }]}>Use a name like /fix-pr: letters, digits, dashes, dots or colons.</Text>}
+    {editing && draft !== "" && !valid && <Text style={[t.meta, { color: c.statusDanger, paddingHorizontal: compact ? 16 : 14, paddingBottom: 10 }]}>{tr("ui.shipping.useANameLikeFixPrLetters")}</Text>}
   </View>;
 }
 
@@ -269,6 +270,7 @@ function QueueSelect({ row, theme, compact, busy, onSave }: { row: RepoWorkflowV
  * the same setting as Settings. Graphite is named only as an option, or on a repository that already ships with it.
  */
 export function ShippingStep({ theme, compact }: { theme: Theme; compact: boolean }) {
+  const uiText = useText();
   const c = theme.colors; const t = text(c, compact);
   const read = useRpc(prWorkflowRpc); const write = useRpc(setPrWorkflowRpc); const cache = useQueryClient(); const toast = useToast();
   const query = useQuery({ queryKey: shippingKey, queryFn: () => read({}), staleTime: 60_000 });
@@ -277,26 +279,26 @@ export function ShippingStep({ theme, compact }: { theme: Theme; compact: boolea
     onSuccess: v => cache.setQueryData(shippingKey, v),
     onError: e => toast.error(errorText(e)),
   });
-  const later = <Text style={t.meta}>Change this later in Settings → Pull requests → Shipping PRs.</Text>;
-  if (query.isPending) return <SettingsSkeleton rows={2} control="none" c={c} label="Checking how your repositories ship PRs" />;
+  const later = <Text style={t.meta}>{uiText("ui.shipping.changeThisLaterInSettingsPullRequests")}</Text>;
+  if (query.isPending) return <SettingsSkeleton rows={2} control="none" c={c} label={uiText("ui.shipping.checkingHowYourRepositoriesShipPRs")} />;
   if (query.error) return <Text accessibilityRole="alert" style={[t.meta, { color: c.statusDanger }]}>{errorText(query.error)}</Text>;
   const data = query.data!;
-  if (!data.repos.length) return <View style={{ gap: 10 }}><Text style={t.body}>Follow-up works this out per repository when it sees the first PR.</Text>{later}</View>;
+  if (!data.repos.length) return <View style={{ gap: 10 }}><Text style={t.body}>{uiText("ui.shipping.followUpWorksThisOutPerRepository")}</Text>{later}</View>;
   const warning = signInWarning(data);
   // Graphite repositories first: they're the ones worth a look.
   const rows = [...data.repos].sort((a, b) => Number(b.effective === "graphite") - Number(a.effective === "graphite"));
   const uniform = rows.every(r => r.effective === "github" && r.inherits);
   const row = (r: RepoWorkflowView) => <SettingsSelect<PrWorkflowSetting> key={r.repo} label={r.repo} hint={r.reason} value={setupValue(data, r)} disabled={change.isPending}
-    options={PR_WORKFLOWS.map(w => ({ value: w, label: w === "auto" ? `Auto (${workflowName(r.detected)})` : PR_WORKFLOW_LABELS[w].label }))}
+    options={PR_WORKFLOWS.map(w => ({ value: w, label: w === "auto" ? uiText("ui.shipping.auto", { value1: String(workflowName(r.detected)) }) : PR_WORKFLOW_LABELS[w].label }))}
     onValueChange={choice => change.mutate(setupWrite(data, r.repo, choice))} />;
   // Nothing to decide (every repository on GitHub by Auto): one row for the default, the repositories folded.
   if (uniform) return <View style={{ gap: 10 }}>
     <SettingsCard>
-      <SettingsSelect<PrWorkflowSetting> label={`All ${rows.length} repositor${rows.length === 1 ? "y ships" : "ies ship"} with GitHub`} hint={rows[0].reason} value={data.default} disabled={change.isPending}
+      <SettingsSelect<PrWorkflowSetting> label={`All ${rows.length} repositor${rows.length === 1 ? uiText("ui.shipping.yShips") : uiText("ui.shipping.iesShip")} with GitHub`} hint={rows[0].reason} value={data.default} disabled={change.isPending}
         options={PR_WORKFLOWS.map(w => ({ value: w, label: PR_WORKFLOW_LABELS[w].label }))}
         onValueChange={value => change.mutate({ default: value })} />
     </SettingsCard>
-    <Disclosure id="setup.shipping.repos" title="Show repositories" summary={`${rows.length} on GitHub`} defaultOpen={false} theme={theme} compact={compact}>
+    <Disclosure id="setup.shipping.repos" title={uiText("ui.shipping.showRepositories")} summary={uiText("ui.shipping.onGitHub", { value1: String(rows.length) })} defaultOpen={false} theme={theme} compact={compact}>
       <PagedRows items={rows} theme={theme} compact={compact} noun="repositories" row={(r, i) => <View key={r.repo} style={{ borderTopWidth: i ? 1 : 0, borderTopColor: c.border }}>{row(r)}</View>} />
     </Disclosure>
     {later}

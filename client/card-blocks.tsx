@@ -1,3 +1,4 @@
+import { useText } from "./i18n";
 import { createElement as h, useEffect, useRef, useState } from "react";
 import { prLinkText, usePrLinkSeam } from "./pr-link-seam";
 import { prLinkOf } from "../shared/pr-link";
@@ -67,17 +68,19 @@ const open = (url: string, ctx: BlockCtx) => { void openLink(url, { workspaceId:
 
 /** A "Show all N" / "Show less" row under a long list, table or code. */
 function ShowAll({ ctx, open: on, total, noun, onPress }: { ctx: BlockCtx; open: boolean; total: number; noun: string; onPress: () => void }) {
+  const uiText = useText();
   const c = ctx.theme.colors;
   return <Pressable accessibilityRole="button" aria-expanded={on} accessibilityState={{ expanded: on }} onPress={onPress} hitSlop={ctx.compact ? 0 : 4}
     style={s => ({ flexDirection: "row", alignItems: "center", gap: 4, alignSelf: "flex-start", minHeight: ctx.compact ? 44 : 24, paddingVertical: 2, borderRadius: 4, opacity: s.pressed ? 0.7 : 1 })}>
     <Icon name={on ? "ChevronUp" : "ChevronDown"} size={12} color={c.foregroundMuted} />
-    <Text style={[text(c).meta, { fontWeight: "600" }]}>{on ? "Show less" : `Show all ${total} ${noun}`}</Text>
+    <Text style={[text(c).meta, { fontWeight: "600" }]}>{on ? uiText("ui.cardBlocks.showLess") : uiText("ui.cardBlocks.showAll", { value1: String(total), value2: String(noun) })}</Text>
   </Pressable>;
 }
 
 // ---------- text ----------
 
 function Runs({ runs, ctx, style }: { runs: Run[]; ctx: BlockCtx; style: object }) {
+  const uiText = useText();
   const c = ctx.theme.colors;
   return <Text selectable style={[style, wrapAnywhere]}>{runs.map((r, i) => {
     const s = { fontWeight: r.bold ? "600" as const : undefined, fontStyle: r.italic ? "italic" as const : undefined };
@@ -87,7 +90,7 @@ function Runs({ runs, ctx, style }: { runs: Run[]; ctx: BlockCtx; style: object 
     const PrText = r.url && prLinkOf(r.url) ? prLinkText() : null;
     if (r.url && PrText) return <PrText key={i} url={r.url} linkColor={c.foreground} open={u => open(u, ctx)}>{r.text}</PrText>;
     // A link shows where it goes: its own words, then the address in muted text, before anyone taps it.
-    if (r.url) return <Text key={i} accessibilityRole="link" accessibilityHint={`Opens ${shownAddress(r.url)} in your browser`} onPress={() => open(r.url!, ctx)}
+    if (r.url) return <Text key={i} accessibilityRole="link" accessibilityHint={uiText("ui.cardBlocks.opensInYourBrowser", { value1: String(shownAddress(r.url)) })} onPress={() => open(r.url!, ctx)}
       style={[s, { color: c.foreground, textDecorationLine: "underline" }]}>{r.text}{r.text !== r.url ? <Text style={{ color: c.foregroundMuted, textDecorationLine: "none" }}>{` (${shownAddress(r.url)})`}</Text> : null}</Text>;
     return <Text key={i} style={s}>{r.text}</Text>;
   })}</Text>;
@@ -110,11 +113,12 @@ export function TextBlock({ md, ctx }: { md: string; ctx: BlockCtx }) {
   </View>;
 }
 function ShowAllWords({ ctx, open: on, words, onPress }: { ctx: BlockCtx; open: boolean; words: number; onPress: () => void }) {
+  const uiText = useText();
   const c = ctx.theme.colors;
   return <Pressable accessibilityRole="button" aria-expanded={on} accessibilityState={{ expanded: on }} onPress={onPress} hitSlop={ctx.compact ? 0 : 4}
     style={s => ({ flexDirection: "row", alignItems: "center", gap: 4, alignSelf: "flex-start", minHeight: ctx.compact ? 44 : 24, opacity: s.pressed ? 0.7 : 1 })}>
     <Icon name={on ? "ChevronUp" : "ChevronDown"} size={12} color={c.foregroundMuted} />
-    <Text style={[text(c).meta, { fontWeight: "600" }]}>{on ? "Show less" : `Read all · ${words.toLocaleString("en-US")} words`}</Text>
+    <Text style={[text(c).meta, { fontWeight: "600" }]}>{on ? uiText("ui.cardBlocks.showLess") : uiText("ui.cardBlocks.readAllWords", { value1: String(words.toLocaleString("en-US")) })}</Text>
   </Pressable>;
 }
 
@@ -127,26 +131,28 @@ const videoOf = (s: MediaSource | undefined) => !!s && "mime" in s && isVideo(s.
 
 /** A missing image or video, drawn in its place with what to do: the card around it still shows. */
 export function MediaGap({ name, why, ctx, box }: { name: string; why: string; ctx: BlockCtx; box?: { width: number; height: number } }) {
+  const uiText = useText();
   const c = ctx.theme.colors;
   return <View accessibilityRole="text" accessibilityLabel={`${why}: ${name}`} style={{ ...(box ? { width: box.width, minHeight: box.height } : {}), flexDirection: "row", gap: 8, alignItems: "flex-start", padding: 10, borderRadius: 6, backgroundColor: c.surface2 }}>
     <Icon name="ImageOff" size={14} color={c.foregroundMuted} />
-    <Text style={[text(c).meta, { flex: 1, minWidth: 0 }, wrapAnywhere]}>{why}: <Text style={{ color: c.foreground, fontFamily: mono, fontSize: 11 }}>{name}</Text>{"\n"}Ask the agent to show it again.</Text>
+    <Text style={[text(c).meta, { flex: 1, minWidth: 0 }, wrapAnywhere]}>{why}: <Text style={{ color: c.foreground, fontFamily: mono, fontSize: 11 }}>{name}</Text>{"\n"}{uiText("ui.cardBlocks.askTheAgentToShowItAgain")}</Text>
   </View>;
 }
 
 /** One image fitted into a box (never cropped, never blown up past 2x), on the surface tint; a tap opens the viewer. */
 function Thumb({ src, box, ctx, label, onPress, fitTo = "box" }: { src: MediaSource; box: { width: number; height: number }; ctx: BlockCtx; label: string; onPress?: () => void; fitTo?: "box" | "natural" }) {
+  const uiText = useText();
   const c = ctx.theme.colors;
   const hash = hashOf(src);
   const m = useMediaData(ctx.workspaceId, hash);
-  if (!hash) return <MediaGap name={nameOf(src)} why={(src as { missing?: string }).missing ?? "Missing"} ctx={ctx} box={box} />;
-  if (m.error) return <MediaGap name={nameOf(src)} why="Couldn't load" ctx={ctx} box={box} />;
+  if (!hash) return <MediaGap name={nameOf(src)} why={(src as { missing?: string }).missing ?? uiText("ui.cardBlocks.missing")} ctx={ctx} box={box} />;
+  if (m.error) return <MediaGap name={nameOf(src)} why={uiText("ui.cardBlocks.couldnTLoad")} ctx={ctx} box={box} />;
   const drawn = m.size ? fitInto(m.size, box) : box;
   const frame: ViewStyle = { width: box.width, height: fitTo === "natural" && m.size ? drawn.height : box.height, borderRadius: 6, overflow: "hidden", backgroundColor: c.surface2, alignItems: "center", justifyContent: "center", borderWidth: 1, borderColor: c.border };
-  const img = m.uri ? <Image source={{ uri: m.uri }} accessibilityIgnoresInvertColors resizeMode="contain" style={{ width: drawn.width, height: drawn.height }} /> : <Spinner color={c.foregroundMuted} size={12} label={`Loading ${label}`} />;
+  const img = m.uri ? <Image source={{ uri: m.uri }} accessibilityIgnoresInvertColors resizeMode="contain" style={{ width: drawn.width, height: drawn.height }} /> : <Spinner color={c.foregroundMuted} size={12} label={uiText("ui.cardBlocks.loading", { value1: String(label) })} />;
   const inside = img;
   if (!onPress) return <View accessibilityRole="image" accessibilityLabel={label} style={frame}>{inside}</View>;
-  return <Pressable accessibilityRole="button" accessibilityLabel={label} accessibilityHint="Opens it larger" onPress={onPress}
+  return <Pressable accessibilityRole="button" accessibilityLabel={label} accessibilityHint={uiText("ui.cardBlocks.opensItLarger")} onPress={onPress}
     style={s => [frame, { opacity: s.pressed ? 0.85 : 1 }, (s as { hovered?: boolean }).hovered ? { borderColor: withAlpha(c.foreground, 0.3) } : null]}>{inside}</Pressable>;
 }
 
@@ -155,11 +161,12 @@ const tagOf = (caption?: string) => caption && caption.length <= 12 ? caption : 
 /** Narrow grids show this many before "N more". */
 const GRID_SHOWN = 6;
 function MoreToggle({ ctx, open, rest, noun, onPress }: { ctx: BlockCtx; open: boolean; rest: number; noun: string; onPress: () => void }) {
+  const uiText = useText();
   const c = ctx.theme.colors;
   return <Pressable accessibilityRole="button" aria-expanded={open} accessibilityState={{ expanded: open }} onPress={onPress}
     style={s => ({ flexDirection: "row", alignItems: "center", gap: 4, alignSelf: "flex-start", minHeight: ctx.compact ? 44 : 24, opacity: s.pressed ? 0.7 : 1 })}>
     <Icon name={open ? "ChevronUp" : "ChevronDown"} size={12} color={c.foregroundMuted} />
-    <Text style={[text(c, ctx.compact).meta, { fontWeight: "600" }]}>{open ? "Show less" : `${rest} more ${noun}${rest === 1 ? "" : "s"}`}</Text>
+    <Text style={[text(c, ctx.compact).meta, { fontWeight: "600" }]}>{open ? uiText("ui.cardBlocks.showLess") : `${rest} more ${noun}${rest === 1 ? "" : "s"}`}</Text>
   </Pressable>;
 }
 function Caption({ ctx, label, caption, lines = 1 }: { ctx: BlockCtx; label?: string; caption?: string; lines?: number }) {
@@ -220,6 +227,7 @@ function Grid({ items, ctx, onOpen }: { items: MediaItem[]; ctx: BlockCtx; onOpe
 }
 
 function Pairs({ items, ctx, onOpen }: { items: MediaItem[]; ctx: BlockCtx; onOpen: (i: number) => void }) {
+  const uiText = useText();
   const c = ctx.theme.colors; const t = text(c, ctx.compact);
   const { inner, sideBySide } = cardMode(ctx.width, ctx.compact);
   const [more, setMore] = useState(false);
@@ -232,7 +240,7 @@ function Pairs({ items, ctx, onOpen }: { items: MediaItem[]; ctx: BlockCtx; onOp
       <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
         <BeforeAfter value={side} onChange={setSide} theme={ctx.theme} compact={ctx.compact} />
         <View style={{ flex: 1 }} />
-        <Text numberOfLines={1} style={[t.meta, { flexShrink: 1 }]}>{ctx.compact ? "Tap one to compare" : "Click one to compare"}</Text>
+        <Text numberOfLines={1} style={[t.meta, { flexShrink: 1 }]}>{ctx.compact ? uiText("ui.cardBlocks.tapOneToCompare") : uiText("ui.cardBlocks.clickOneToCompare")}</Text>
       </View>
       <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}>
         {shown.map((it, i) => <View key={i} style={{ width: w }}>
@@ -247,19 +255,19 @@ function Pairs({ items, ctx, onOpen }: { items: MediaItem[]; ctx: BlockCtx; onOp
   const shown = more ? items : items.slice(0, CARD_VIEW.pairsShown);
   return <View style={{ gap: 12 }}>
     <View accessibilityElementsHidden importantForAccessibility="no-hide-descendants" style={{ flexDirection: "row", gap: 6, marginBottom: -6 }}>
-      <Text style={[t.small, { width: w, fontWeight: "600" }]}>Before</Text><Text style={[t.small, { width: w, fontWeight: "600" }]}>After</Text>
+      <Text style={[t.small, { width: w, fontWeight: "600" }]}>{uiText("ui.cardBlocks.before")}</Text><Text style={[t.small, { width: w, fontWeight: "600" }]}>{uiText("ui.cardBlocks.after")}</Text>
     </View>
     {shown.map((it, i) => <View key={i} style={{ gap: 4 }}>
       <View style={{ flexDirection: "row", gap: 6 }}>
-        <Thumb src={it.before!} box={thumbBox(w)} ctx={ctx} label={`${it.label ?? `Pair ${i + 1}`}, before`} onPress={() => onOpen(i)} />
-        <Thumb src={it.src} box={thumbBox(w)} ctx={ctx} label={`${it.label ?? `Pair ${i + 1}`}, after`} onPress={() => onOpen(i)} />
+        <Thumb src={it.before!} box={thumbBox(w)} ctx={ctx} label={uiText("ui.cardBlocks.before2", { value1: String(it.label ?? `Pair ${i + 1}`) })} onPress={() => onOpen(i)} />
+        <Thumb src={it.src} box={thumbBox(w)} ctx={ctx} label={uiText("ui.cardBlocks.after2", { value1: String(it.label ?? `Pair ${i + 1}`) })} onPress={() => onOpen(i)} />
       </View>
       <Caption ctx={ctx} label={it.label} caption={it.caption} lines={2} />
     </View>)}
     {items.length > CARD_VIEW.pairsShown && <Pressable accessibilityRole="button" aria-expanded={more} accessibilityState={{ expanded: more }} onPress={() => setMore(!more)}
       style={s => ({ flexDirection: "row", alignItems: "center", gap: 4, alignSelf: "flex-start", minHeight: ctx.compact ? 44 : 24, opacity: s.pressed ? 0.7 : 1 })}>
       <Icon name={more ? "ChevronUp" : "ChevronDown"} size={12} color={c.foregroundMuted} />
-      <Text style={[t.meta, { fontWeight: "600" }]}>{more ? "Show less" : `${items.length - CARD_VIEW.pairsShown} more pair${items.length - CARD_VIEW.pairsShown === 1 ? "" : "s"}`}</Text>
+      <Text style={[t.meta, { fontWeight: "600" }]}>{more ? uiText("ui.cardBlocks.showLess") : `${items.length - CARD_VIEW.pairsShown} more pair${items.length - CARD_VIEW.pairsShown === 1 ? "" : "s"}`}</Text>
     </Pressable>}
   </View>;
 }
@@ -269,6 +277,7 @@ function Pairs({ items, ctx, onOpen }: { items: MediaItem[]; ctx: BlockCtx; onOp
  * Paseo's phone app gives plugins no video player (checked against 0.17), so a phone says "Play on your computer".
  */
 function VideoView({ item, ctx }: { item: MediaItem; ctx: BlockCtx }) {
+  const uiText = useText();
   const c = ctx.theme.colors; const t = text(c, ctx.compact);
   const read = useRpc(cardMediaRpc);
   const { inner } = cardMode(ctx.width, ctx.compact);
@@ -276,22 +285,22 @@ function VideoView({ item, ctx }: { item: MediaItem; ctx: BlockCtx }) {
   const [url, setUrl] = useState<string | null>(null);
   const [state, setState] = useState<"poster" | "loading" | "error">("poster");
   useEffect(() => () => { if (url?.startsWith("blob:")) (globalThis as { URL?: { revokeObjectURL(u: string): void } }).URL?.revokeObjectURL(url); }, [url]);
-  if (!hash) return <MediaGap name={nameOf(item.src)} why={(item.src as { missing?: string }).missing ?? "Missing"} ctx={ctx} />;
+  if (!hash) return <MediaGap name={nameOf(item.src)} why={(item.src as { missing?: string }).missing ?? uiText("ui.cardBlocks.missing")} ctx={ctx} />;
   const playable = Platform.OS === "web" && !ctx.compact;
   const box = { width: inner, height: Math.round(inner * 9 / 16) };
   const bytes = "bytes" in item.src ? item.src.bytes : undefined;
   const name = item.label ?? nameOf(item.src);
   const play = () => { setState("loading"); readVideo(read, ctx.workspaceId, hash).then(u => { setUrl(u); setState("poster"); }, () => setState("error")); };
   const poster = <View style={{ width: box.width, height: box.height, borderRadius: 8, overflow: "hidden", backgroundColor: isLight(c) ? "#1d1f24" : c.surface2, alignItems: "center", justifyContent: "center", borderWidth: 1, borderColor: c.border }}>
-    {state === "loading" ? <Spinner color="#ffffff" size={18} label="Loading the video" />
+    {state === "loading" ? <Spinner color="#ffffff" size={18} label={uiText("ui.cardBlocks.loadingTheVideo")} />
       : playable ? <View style={{ width: 48, height: 48, borderRadius: 24, backgroundColor: "rgba(0,0,0,0.6)", alignItems: "center", justifyContent: "center" }}><Icon name="Play" size={20} color="#ffffff" /></View>
-      : <View style={{ alignItems: "center", gap: 6, paddingHorizontal: 16 }}><Icon name="MonitorPlay" size={22} color="#ffffff" /><Text style={{ color: "#ffffff", fontSize: 13, lineHeight: 18, fontWeight: "600", textAlign: "center" }}>Play on your computer</Text><Text style={{ color: "rgba(255,255,255,0.75)", fontSize: 12, lineHeight: 16, textAlign: "center" }}>Paseo's phone app can't play videos here yet</Text></View>}
+      : <View style={{ alignItems: "center", gap: 6, paddingHorizontal: 16 }}><Icon name="MonitorPlay" size={22} color="#ffffff" /><Text style={{ color: "#ffffff", fontSize: 13, lineHeight: 18, fontWeight: "600", textAlign: "center" }}>{uiText("ui.cardBlocks.playOnYourComputer")}</Text><Text style={{ color: "rgba(255,255,255,0.75)", fontSize: 12, lineHeight: 16, textAlign: "center" }}>{uiText("ui.cardBlocks.paseoSPhoneAppCanTPlay")}</Text></View>}
   </View>;
   return <View>
     {url && playable ? h("video", { src: url, controls: true, autoPlay: true, style: { width: box.width, maxHeight: CARD_VIEW.singleMaxHeight, borderRadius: 8, background: "#000", display: "block" } })
-      : playable ? <Pressable accessibilityRole="button" accessibilityLabel={`Play ${name}`} onPress={play} style={s => ({ opacity: s.pressed ? 0.85 : 1 })}>{poster}</Pressable>
-      : <View accessibilityRole="image" accessibilityLabel={`${name}, a video: play it on your computer`}>{poster}</View>}
-    {state === "error" && <Text accessibilityRole="alert" style={[t.meta, { color: readable(c.statusDanger, c), marginTop: 4 }]}>Couldn't load the video. Ask the agent to show it again.</Text>}
+      : playable ? <Pressable accessibilityRole="button" accessibilityLabel={uiText("ui.cardBlocks.play", { value1: String(name) })} onPress={play} style={s => ({ opacity: s.pressed ? 0.85 : 1 })}>{poster}</Pressable>
+      : <View accessibilityRole="image" accessibilityLabel={uiText("ui.cardBlocks.aVideoPlayItOnYourComputer", { value1: String(name) })}>{poster}</View>}
+    {state === "error" && <Text accessibilityRole="alert" style={[t.meta, { color: readable(c.statusDanger, c), marginTop: 4 }]}>{uiText("ui.cardBlocks.couldnTLoadTheVideoAskThe")}</Text>}
     <View style={{ flexDirection: "row", gap: 8, marginTop: 4 }}>
       <Text numberOfLines={2} style={[t.meta, { flex: 1, minWidth: 0 }, wrapAnywhere]}>{item.caption ? <><Text style={{ color: c.foreground }}>{name}</Text>{` · ${item.caption}`}</> : name}</Text>
       {bytes !== undefined && <Text style={t.meta}>{bytesLabel(bytes)}</Text>}
@@ -329,6 +338,7 @@ function Legend({ states, ctx }: { states: ItemState[]; ctx: BlockCtx }) {
 type TableBlockData = Extract<Block, { type: "table" }> & { columns: string[]; rows: Cell[][]; highlight?: number; recommend?: number };
 
 export function TableBlock({ block, ctx }: { block: TableBlockData; ctx: BlockCtx }) {
+  const uiText = useText();
   const c = ctx.theme.colors; const t = text(c, ctx.compact);
   const pad = cardMode(ctx.width, ctx.compact).pad;
   const rec = block.recommend !== undefined && block.recommend > 0 && block.recommend < block.columns.length ? block.recommend : undefined;
@@ -345,7 +355,7 @@ export function TableBlock({ block, ctx }: { block: TableBlockData; ctx: BlockCt
       j === 0 ? { paddingLeft: pad } : null, j === block.columns.length - 1 ? { paddingRight: pad } : null,
       rec === j ? { backgroundColor: tint(c.statusSuccess, c), borderLeftWidth: 2, borderLeftColor: green } : null]}>
     <Text style={[t.small, { fontWeight: "600", color: rec === j ? green : c.foregroundMuted, textAlign: lay.numeric[j] ? "right" : lay.states[j] ? "center" : "left" }, Platform.OS === "web" ? { wordBreak: "normal", overflowWrap: "break-word" } as object : null]}>{block.columns[j]}</Text>
-    {rec === j && <Text style={{ color: green, fontSize: 10, lineHeight: 14, fontWeight: "600" }}>Recommended</Text>}
+    {rec === j && <Text style={{ color: green, fontSize: 10, lineHeight: 14, fontWeight: "600" }}>{uiText("ui.cardBlocks.recommended")}</Text>}
   </View>;
   const bodyCell = (row: Cell[], i: number, j: number) => {
     const cell = row[j];
@@ -373,8 +383,8 @@ export function TableBlock({ block, ctx }: { block: TableBlockData; ctx: BlockCt
   </>;
   const legend = lay.legend.length > 0 && <View style={{ paddingHorizontal: pad, paddingTop: 8 }}><Legend states={lay.legend} ctx={ctx} /></View>;
   const more = block.rows.length > CARD_VIEW.tableRows && <View style={{ paddingHorizontal: pad, paddingTop: 4 }}><ShowAll ctx={ctx} open={all} total={block.rows.length} noun="rows" onPress={() => setAll(!all)} /></View>;
-  if (!lay.scroll) return <View accessibilityRole="summary" accessibilityLabel={`Table: ${block.columns.filter(Boolean).join(", ")}`}>{tableRows(cols)}{more}{legend}</View>;
-  return <View accessibilityLabel={`Table: ${block.columns.filter(Boolean).join(", ")}; scrolls sideways`}>
+  if (!lay.scroll) return <View accessibilityRole="summary" accessibilityLabel={uiText("ui.cardBlocks.table", { value1: String(block.columns.filter(Boolean).join(", ")) })}>{tableRows(cols)}{more}{legend}</View>;
+  return <View accessibilityLabel={uiText("ui.cardBlocks.tableScrollsSideways", { value1: String(block.columns.filter(Boolean).join(", ")) })}>
     <View style={{ flexDirection: "row" }}>
       <View style={{ zIndex: 1, backgroundColor: c.surface0, borderRightWidth: 1, borderRightColor: c.border }}>{tableRows([0])}</View>
       <View style={{ flex: 1, minWidth: 0 }}>
@@ -407,12 +417,13 @@ type ListItem = { text: string; detail?: string; state?: ItemState; tag?: string
 
 /** A ref: a URL opens outside Paseo (its address shown); a file:line is copied, since Paseo gives plugins no file panel to open. */
 function Ref({ value, ctx }: { value: string; ctx: BlockCtx }) {
+  const uiText = useText();
   const c = ctx.theme.colors;
   const url = /^https?:\/\//.test(value) ? value : null;
   const shown = url ? shownAddress(url) : value;
   const node = useRef<unknown>(null);
   const pr = usePrLinkSeam(url, node, () => url && open(url, ctx));
-  return <><Pressable ref={node as never} hintTitle={false} accessibilityRole={url ? "link" : "button"} accessibilityLabel={url ? `Open ${shown}` : `Copy ${value}`} accessibilityHint={pr ? "Opens it in Pull requests; hover to preview" : url ? "Opens in your browser" : "Copies it, to open in your editor"} hitSlop={ctx.compact ? 6 : 3}
+  return <><Pressable ref={node as never} hintTitle={false} accessibilityRole={url ? "link" : "button"} accessibilityLabel={url ? uiText("ui.cardBlocks.open", { value1: String(shown) }) : uiText("ui.cardBlocks.copy", { value1: String(value) })} accessibilityHint={pr ? uiText("ui.cardBlocks.opensItInPullRequestsHoverTo") : url ? uiText("ui.cardBlocks.opensInYourBrowser2") : uiText("ui.cardBlocks.copiesItToOpenInYourEditor")} hitSlop={ctx.compact ? 6 : 3}
     onLongPress={pr?.onLongPress}
     onPress={e => { if (pr) pr.onPress(e); else if (url) open(url, ctx); else void copyText(value).then(() => notice(`Copied ${value}`), () => undefined); }}
     style={s => ({ paddingHorizontal: 5, paddingVertical: ctx.compact ? 4 : 1, borderRadius: 4, backgroundColor: s.pressed ? c.surface2 : (s as { hovered?: boolean }).hovered ? withAlpha(c.foreground, 0.12) : c.surface2, maxWidth: "100%" })}>
@@ -500,6 +511,7 @@ function BarChart({ block, ctx }: { block: ChartData; ctx: BlockCtx }) {
 
 /** A line of one series: drawn as short rotated segments (no SVG in a plugin), the last point marked, first and last x labels. A tap shows a point's value. */
 function LineChart({ block, ctx }: { block: ChartData; ctx: BlockCtx }) {
+  const uiText = useText();
   const c = ctx.theme.colors; const t = text(c, ctx.compact);
   const { inner } = cardMode(ctx.width, ctx.compact);
   const s = block.series[0];
@@ -511,7 +523,7 @@ function LineChart({ block, ctx }: { block: ChartData; ctx: BlockCtx }) {
   const step = pts.length > 1 ? pts[1].x - pts[0].x : box.width;
   return <View>
     <ChartLegend block={block} ctx={ctx} right={`${block.labels[shown]} · ${fmt(s.values[shown], block.unit)}`} />
-    <View accessibilityRole="image" accessibilityLabel={`${s.name}: from ${fmt(s.values[0], block.unit)} at ${block.labels[0]} to ${fmt(s.values.at(-1)!, block.unit)} at ${block.labels.at(-1)}`} style={{ width: box.width, height: box.height }}>
+    <View accessibilityRole="image" accessibilityLabel={uiText("ui.cardBlocks.fromAtToAt", { value1: String(s.name), value2: String(fmt(s.values[0], block.unit)), value3: String(block.labels[0]), value4: String(fmt(s.values.at(-1)!, block.unit)), value5: String(block.labels.at(-1)) })} style={{ width: box.width, height: box.height }}>
       {[0, 0.5, 1].map(f => <View key={f} style={{ position: "absolute", left: 0, right: 0, top: 10 + f * (box.height - 20), height: 1, backgroundColor: c.border }} />)}
       {pts.slice(1).map((p, i) => {
         const a = pts[i]; const dx = p.x - a.x, dy = p.y - a.y; const len = Math.hypot(dx, dy);
@@ -532,6 +544,7 @@ const FILE_ICONS: Record<FileKind, string> = { image: "Image", video: "Film", ma
 
 type FileItem = { path?: string; url?: string; label?: string; note?: string; bytes?: number; gone?: boolean; media?: Extract<MediaSource, { hash: string }> };
 function FilesBlock({ block, ctx }: { block: Extract<Block, { type: "files" }>; ctx: BlockCtx }) {
+  const uiText = useText();
   const c = ctx.theme.colors; const t = text(c, ctx.compact);
   const [viewing, setViewing] = useState<Viewed | null>(null);
   const [playing, setPlaying] = useState<FileItem | null>(null);
@@ -547,7 +560,7 @@ function FilesBlock({ block, ctx }: { block: Extract<Block, { type: "files" }>; 
         : f.media && kind === "image" ? () => setViewing({ items: [{ src: f.media!, label: name, caption: f.note }], index: 0 })
         : f.media && kind === "video" ? () => setPlaying(playing === f ? null : f)
         : () => { void copyText(f.path!).then(() => notice(`Copied ${f.path}`), () => undefined); };
-      const hint = f.url ? `Opens ${shownAddress(f.url)} in your browser` : f.media ? "Opens it here" : "Copies its path, to open in your editor";
+      const hint = f.url ? uiText("ui.cardBlocks.opensInYourBrowser", { value1: String(shownAddress(f.url)) }) : f.media ? uiText("ui.cardBlocks.opensItHere") : uiText("ui.cardBlocks.copiesItsPathToOpenInYour");
       const row = <View style={{ flexDirection: "row", alignItems: "center", gap: 10, paddingVertical: ctx.compact ? 10 : 7 }}>
         <View style={{ width: 28, height: 28, borderRadius: 7, backgroundColor: c.surface2, alignItems: "center", justifyContent: "center" }}><Icon name={f.gone ? "FileX" : FILE_ICONS[kind]} size={14} color={f.gone ? readable(c.statusWarning, c) : c.foregroundMuted} /></View>
         <View style={{ flex: 1, minWidth: 0 }}>
@@ -570,6 +583,7 @@ function FilesBlock({ block, ctx }: { block: Extract<Block, { type: "files" }>; 
 // ---------- code ----------
 
 function CodeBlock({ block, ctx }: { block: { text: string; ref?: string; lang?: string; diff?: boolean; mark?: number[] }; ctx: BlockCtx }) {
+  const uiText = useText();
   const c = ctx.theme.colors; const t = text(c, ctx.compact);
   const lines = codeLines(block.text, block.ref);
   const [all, setAll] = useState(false);
@@ -581,7 +595,7 @@ function CodeBlock({ block, ctx }: { block: { text: string; ref?: string; lang?:
     <View style={{ borderRadius: 7, borderWidth: 1, borderColor: c.border, overflow: "hidden", backgroundColor: c.surface0 }}>
       {(block.ref || block.lang) && <View style={{ flexDirection: "row", alignItems: "center", gap: 6, paddingHorizontal: 8, paddingVertical: 5, borderBottomWidth: 1, borderBottomColor: c.border }}>
         <Icon name="FileCode" size={11} color={c.foregroundMuted} />
-        {block.ref ? <Pressable accessibilityRole="button" accessibilityLabel={`Copy ${block.ref}`} onPress={() => { void copyText(block.ref!).then(() => notice(`Copied ${block.ref}`), () => undefined); }} style={{ flex: 1, minWidth: 0 }}>
+        {block.ref ? <Pressable accessibilityRole="button" accessibilityLabel={uiText("ui.cardBlocks.copy", { value1: String(block.ref) })} onPress={() => { void copyText(block.ref!).then(() => notice(`Copied ${block.ref}`), () => undefined); }} style={{ flex: 1, minWidth: 0 }}>
           <Text numberOfLines={1} style={[font, { color: c.foregroundMuted, fontSize: 11 }]}>{block.ref}</Text></Pressable> : <View style={{ flex: 1 }} />}
         {!!block.lang && <Text style={[font, { color: c.foregroundMuted, fontSize: 11 }]}>{block.lang}</Text>}
       </View>}

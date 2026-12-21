@@ -1,3 +1,4 @@
+import { useText } from "./i18n";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { View, type TextInput as NativeTextInput } from "react-native";
 import { Pressable, Text } from "./text";
@@ -40,6 +41,7 @@ export const RENAME_UNDO_MS = 10_000;
 type Phase = "suggesting" | "ready" | "error";
 
 export function RenameDialog({ request, theme, compact, onClose }: { request: RenameRequest; theme: Theme; compact: boolean; onClose: () => void }) {
+  const uiText = useText();
   const c = theme.colors; const t = text(c, compact);
   const status = useRpc(renameStatusRpc); const rename = useRpc(renameWorkspaceRpc);
   const toast = useToast(); const cache = useQueryClient();
@@ -82,17 +84,17 @@ export function RenameDialog({ request, theme, compact, onClose }: { request: Re
   const canRename = check.ok && (phase !== "suggesting" || edited);
   const refresh = () => { void cache.invalidateQueries({ queryKey: overviewKey }); void cache.invalidateQueries({ queryKey: ["follow-up"] }); };
 
-  const undo = (workspaceId: string) => void runAction({ label: "Undo rename", toast, run: () => rename({ workspaceId, undo: true }),
-    success: r => `Name back to ${r.title}`, onSuccess: refresh, failure: "Couldn't undo the rename" }, `rename:${workspaceId}`);
+  const undo = (workspaceId: string) => void runAction({ label: uiText("ui.rename.undoRename"), toast, run: () => rename({ workspaceId, undo: true }),
+    success: r => `Name back to ${r.title}`, onSuccess: refresh, failure: uiText("ui.rename.couldnTUndoTheRename") }, `rename:${workspaceId}`);
 
   const apply = () => {
     if (!check.ok) return;
     const title = check.name; const workspaceId = request.workspaceId;
     onClose();
-    void runAction({ label: "Rename", toast, run: () => rename({ workspaceId, title }), onSuccess: refresh, failure: "Couldn't rename the workspace",
+    void runAction({ label: uiText("ui.rename.rename"), toast, run: () => rename({ workspaceId, title }), onSuccess: refresh, failure: uiText("ui.rename.couldnTRenameTheWorkspace"),
       success: r => {
         if (!hasToastHost()) return `Renamed to ${r.title}`;
-        pushToast("success", `Renamed to ${r.title}`, [{ label: "Undo", onPress: () => undo(workspaceId) }], { durationMs: RENAME_UNDO_MS, keep: true });
+        pushToast("success", `Renamed to ${r.title}`, [{ label: uiText("ui.rename.undo"), onPress: () => undo(workspaceId) }], { durationMs: RENAME_UNDO_MS, keep: true });
         return null;
       } }, `rename:${workspaceId}`);
   };
@@ -103,7 +105,7 @@ export function RenameDialog({ request, theme, compact, onClose }: { request: Re
   // Only near the limit: the reason text covers the rest (words, keys, branch names).
   const showCounter = counter > limits.chars - 15;
   const waiting = phase === "suggesting" && !name;
-  return <Modal title="Rename title with AI" icon={<Icon name="Sparkles" size={18} color={c.foregroundMuted} />} open onOpenChange={next => { if (!next) onClose(); }}>
+  return <Modal title={uiText("ui.rename.renameTitleWithAI")} icon={<Icon name="Sparkles" size={18} color={c.foregroundMuted} />} open onOpenChange={next => { if (!next) onClose(); }}>
     {/* Rename and Undo stay under the body in a short window (invariant 43, DialogFrame). */}
     <DialogFrame compact={compact} edge={c.border} scope={inner => <SubmitScope enabled={canRename} onSubmit={apply}>{inner}</SubmitScope>}
       contentContainerStyle={{ padding: compact ? 16 : 20, gap: compact ? 16 : 14, maxWidth: 520 }}
@@ -111,42 +113,42 @@ export function RenameDialog({ request, theme, compact, onClose }: { request: Re
         <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8, alignItems: "center" }}>
           {/* After a failed suggestion with nothing typed, Try again is the likely next step, so it leads. */}
           {phase === "error" && !canRename
-            ? <Button theme={theme} compact={compact} kind="primary" icon="RefreshCw" title="Try again" onPress={() => void suggest()} />
+            ? <Button theme={theme} compact={compact} kind="primary" icon="RefreshCw" title={uiText("ui.rename.tryAgain")} onPress={() => void suggest()} />
             : <>
-              <Button shortcut={canRename} theme={theme} compact={compact} kind="primary" icon="Check" title="Rename" disabled={!canRename} onPress={apply} />
-              <Button theme={theme} compact={compact} kind="ghost" icon="RefreshCw" title={phase === "error" ? "Try again" : "Suggest another"} disabled={phase === "suggesting"} onPress={() => void suggest()} />
+              <Button shortcut={canRename} theme={theme} compact={compact} kind="primary" icon="Check" title={uiText("ui.rename.rename")} disabled={!canRename} onPress={apply} />
+              <Button theme={theme} compact={compact} kind="ghost" icon="RefreshCw" title={phase === "error" ? uiText("ui.rename.tryAgain") : uiText("ui.rename.suggestAnother")} disabled={phase === "suggesting"} onPress={() => void suggest()} />
             </>}
         </View>
         {info?.last && <View style={{ borderTopWidth: 1, borderTopColor: c.border, paddingTop: compact ? 12 : 10, flexDirection: "row", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
-          <Text style={[t.small, { flex: 1, minWidth: 160 }]} numberOfLines={2}>Renamed from {info.last.from} {ago(info.last.at)}</Text>
-          <Button theme={theme} compact={compact} kind="ghost" icon="Undo2" title="Undo last rename" onPress={() => { onClose(); undo(request.workspaceId); }} />
+          <Text style={[t.small, { flex: 1, minWidth: 160 }]} numberOfLines={2}>{uiText("ui.rename.renamedFrom")} {info.last.from} {ago(info.last.at)}</Text>
+          <Button theme={theme} compact={compact} kind="ghost" icon="Undo2" title={uiText("ui.rename.undoLastRename")} onPress={() => { onClose(); undo(request.workspaceId); }} />
         </View>}
       </View>}>
         <View style={{ gap: 2 }}>
-          <Text style={t.small}>Now</Text>
+          <Text style={t.small}>{uiText("ui.rename.now")}</Text>
           <Text numberOfLines={2} style={t.body}>{now || "…"}</Text>
         </View>
         <View style={{ gap: 6 }}>
           <View style={{ flexDirection: "row", alignItems: "baseline", justifyContent: "space-between", gap: 8 }}>
-            <Text style={t.label}>New name</Text>
+            <Text style={t.label}>{uiText("ui.rename.newName")}</Text>
             {showCounter && <Text style={[t.small, { fontVariant: ["tabular-nums"] }, counter > limits.chars ? { color: c.statusDanger } : null]}>{counter}/{limits.chars}</Text>}
           </View>
           <View>
-            <Field ref={input} accessibilityLabel="New name" accessibilityHint="Suggested from the Summary, PRs and linked items" value={name} autoFocus={!compact} selectTextOnFocus
-              placeholder={waiting ? "" : "Type a name"} placeholderTextColor={c.foregroundMuted}
+            <Field ref={input} accessibilityLabel={uiText("ui.rename.newName")} accessibilityHint={uiText("ui.rename.suggestedFromTheSummaryPRsAndLinked")} value={name} autoFocus={!compact} selectTextOnFocus
+              placeholder={waiting ? "" : uiText("ui.rename.typeAName")} placeholderTextColor={c.foregroundMuted}
               onChangeText={v => { typed.current = true; setName(v); setEdited(true); }} autoCapitalize="sentences" maxLength={limits.chars + 20} style={field} />
             {waiting && <View pointerEvents="none" accessibilityLiveRegion="polite" style={{ position: "absolute", left: 10, top: 0, bottom: 0, flexDirection: "row", alignItems: "center", gap: 8 }}>
               <Spinner color={c.foregroundMuted} size={12} />
-              <Text style={[t.meta, { color: c.foregroundMuted }]}>Suggesting a name…</Text>
+              <Text style={[t.meta, { color: c.foregroundMuted }]}>{uiText("ui.rename.suggestingAName")}</Text>
             </View>}
           </View>
           {phase === "error" && !edited && <View accessibilityRole="alert" style={{ flexDirection: "row", gap: 6 }}>
             <View style={{ paddingTop: 2 }}><Icon name="TriangleAlert" size={13} color={c.statusWarning} /></View>
             <View style={{ flex: 1, gap: 2 }}>
-              <Text style={[t.meta, { color: c.statusWarning }]}>{jobFailed ? "Couldn't suggest a name. Type one, or try again." : error || "Couldn't load this workspace. Type a name, or try again."}</Text>
+              <Text style={[t.meta, { color: c.statusWarning }]}>{jobFailed ? uiText("ui.rename.couldnTSuggestANameTypeOne") : error || uiText("ui.rename.couldnTLoadThisWorkspaceTypeA")}</Text>
               {jobFailed && !!error && (details
                 ? <Text selectable style={t.small}>{error}</Text>
-                : <Pressable accessibilityRole="button" onPress={() => setDetails(true)} style={{ alignSelf: "flex-start" }}><Text style={[t.small, { textDecorationLine: "underline" }]}>Details</Text></Pressable>)}
+                : <Pressable accessibilityRole="button" onPress={() => setDetails(true)} style={{ alignSelf: "flex-start" }}><Text style={[t.small, { textDecorationLine: "underline" }]}>{uiText("ui.rename.details")}</Text></Pressable>)}
             </View>
           </View>}
           {invalidHint && !check.ok && <View accessibilityLiveRegion="polite" style={{ flexDirection: "row", gap: 6 }}>

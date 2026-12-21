@@ -79,7 +79,7 @@ test("every settings link names its category; nobody writes the category and the
     assert.doesNotMatch(source, /\bwriteCategory\(/, `${file} opens settings with openSettings(category)`);
   }
   const panel = await readFile("client/panel.tsx", "utf8");
-  assert.match(panel, /title="Project settings"[^\n]*onPress=\{\(\) => openSettings\("following"\)\}/, "the panel's Project settings opens Following");
+  assert.match(panel, /title=\{uiText\("ui\.panel\.projectSettings"\)\}[^\n]*onPress=\{\(\) => openSettings\("following"\)\}/, "the panel's Project settings opens Following");
 });
 
 test("P2-12: the selected category's tab in Paseo's strip is brought into view (a phone clipped it to \"Ag…\")", () => {

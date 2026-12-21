@@ -228,21 +228,21 @@ export function ReviewDescription({ ctx, s, body, raw = body, shown = {}, style,
   return <ImageCommentsContext.Provider value={imageComments}><View ref={root} collapsable={false} style={{ gap: 10, position: "relative" }}>
     {blocks.map((b, i) => <View key={i} ref={v => { views.current[i] = v; }} collapsable={false} {...({ dataSet: { reviewBlock: String(i) } } as object)} style={{ gap: 8 }}>
       {compact
-        ? <Pressable accessibilityHint="Long-press to comment on it" delayLongPress={450} onLongPress={() => setOffer(i)}><RichText markdown={c} style={style} selectable={Platform.OS === "web"}>{swap(b.source)}</RichText></Pressable>
+        ? <Pressable accessibilityHint={tr("ui.prReview.longPressToCommentOnIt")} delayLongPress={450} onLongPress={() => setOffer(i)}><RichText markdown={c} style={style} selectable={Platform.OS === "web"}>{swap(b.source)}</RichText></Pressable>
         : <RichText markdown={c} style={style} selectable>{swap(b.source)}</RichText>}
       {offer === i && !composing && <View style={{ flexDirection: "row", gap: 8 }}>
-        <Button theme={theme} compact kind="secondary" icon="MessageSquarePlus" title="Comment on this" onPress={() => compose({ quote: { exact: b.plain.slice(0, QUOTE_MAX), prefix: "", suffix: "" }, block: i })} />
-        <Button theme={theme} compact kind="ghost" title="Cancel" onPress={() => setOffer(null)} />
+        <Button theme={theme} compact kind="secondary" icon="MessageSquarePlus" title={tr("ui.prReview.commentOnThis")} onPress={() => compose({ quote: { exact: b.plain.slice(0, QUOTE_MAX), prefix: "", suffix: "" }, block: i })} />
+        <Button theme={theme} compact kind="ghost" title={tr("ui.prReview.cancel")} onPress={() => setOffer(null)} />
       </View>}
       {cards(i)}
       {composing && composing.block === i && !compact && <Composer ctx={ctx} keep={s.key} quote={composing.quote} files={files} onAdd={add} onCancel={() => setComposing(null)} />}
     </View>)}
     {(placed.some(p => p.block < 0) || sent.some(x => x.block < 0)) && <View ref={v => { views.current[-1] = v; }} collapsable={false} style={{ gap: 8 }}>{cards(-1)}</View>}
     {selection && !composing && <View style={{ position: "absolute", left: selection.x, top: selection.y, zIndex: 20 }}>
-      <Button theme={theme} kind="primary" icon="MessageSquarePlus" title="Comment" keyHint="C" onPress={() => compose(selection)} />
+      <Button theme={theme} kind="primary" icon="MessageSquarePlus" title={tr("ui.prReview.comment")} keyHint="C" onPress={() => compose(selection)} />
     </View>}
     {/* Phone: the composer docks at the bottom over the keyboard (Paseo's sheet), the quote trimmable. */}
-    {composing && compact && <Modal title="Comment" open onOpenChange={o => { if (!o) setComposing(null); }}>
+    {composing && compact && <Modal title={tr("ui.prReview.comment")} open onOpenChange={o => { if (!o) setComposing(null); }}>
       <Composer ctx={ctx} keep={s.key} quote={composing.quote} files={files} trimmable onAdd={add} onCancel={() => setComposing(null)} />
     </Modal>}
     {viewing && draw && <ImageViewer image={viewing.image} draw={draw} onClose={() => { const from = viewing.from; setViewing(null); refocus(from); }} />}
@@ -256,6 +256,7 @@ export function ReviewDescription({ ctx, s, body, raw = body, shown = {}, style,
  */
 function ImageComposer({ ctx, keep, index, alt, target, docked, comment, act, onDone }: { ctx: Ctx; keep: string; index: number; alt: string; target: DrawTarget; docked: boolean;
   comment: ReviewView["comments"][number] | undefined; act: ReturnType<typeof useReview>["act"]; onDone: () => void }) {
+  const uiText = useText();
   const { theme } = ctx; const c = theme.colors;
   const [words, setWords] = useKept(comment ? `pr-review:edit:${comment.id}` : `pr-review:${keep}:image`, comment?.body ?? ""); const [busy, setBusy] = useState(false);
   const run = async (a: Omit<ReviewAct, "key">, failed: string) => {
@@ -275,13 +276,13 @@ function ImageComposer({ ctx, keep, index, alt, target, docked, comment, act, on
       <Icon name="Image" size={14} color={c.foregroundMuted} />
       <Text numberOfLines={1} style={{ flex: 1, color: c.foregroundMuted, fontSize: docked ? 14 : 13 }}>{`${name} · ${where}`}</Text>
     </View>
-    <DictatedField theme={theme} compact={docked} multiline autoFocus value={words} onChangeText={setWords} placeholder={[comment ? "Your comment" : "Comment on this…"]} accessibilityLabel="Your comment" editable={!busy}
+    <DictatedField theme={theme} compact={docked} multiline autoFocus value={words} onChangeText={setWords} placeholder={[comment ? uiText("ui.prReview.yourComment") : uiText("ui.prReview.commentOnThis2")]} accessibilityLabel={uiText("ui.prReview.yourComment")} editable={!busy}
       onKeyPress={e => { if (e.nativeEvent.key === "Escape") cancel(); }} style={FIELD(c, docked)} />
     <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
-      {comment ? <Button theme={theme} compact={docked} kind="ghost" icon="Trash2" title="Delete" disabled={busy} onPress={() => void run({ op: "remove", id: comment.id }, "Not deleted")} /> : null}
+      {comment ? <Button theme={theme} compact={docked} kind="ghost" icon="Trash2" title={uiText("ui.prReview.delete")} disabled={busy} onPress={() => void run({ op: "remove", id: comment.id }, "Not deleted")} /> : null}
       <View style={{ flex: 1 }} />
-      <Button theme={theme} compact={docked} kind="ghost" title="Cancel" disabled={busy} onPress={cancel} />
-      <Button theme={theme} compact={docked} kind="primary" icon={comment ? undefined : "Plus"} title={comment ? "Save" : "Add to review"} loading={busy} shortcut disabled={!words.trim() || busy} onPress={go} />
+      <Button theme={theme} compact={docked} kind="ghost" title={uiText("ui.prReview.cancel")} disabled={busy} onPress={cancel} />
+      <Button theme={theme} compact={docked} kind="primary" icon={comment ? undefined : "Plus"} title={comment ? uiText("ui.prReview.save") : uiText("ui.prReview.addToReview")} loading={busy} shortcut disabled={!words.trim() || busy} onPress={go} />
     </View>
   </SubmitScope>;
 }
@@ -315,15 +316,15 @@ function Composer({ ctx, keep, quote, files, onAdd, onCancel, trimmable = false 
   const go = async () => { if (!words.trim() || busy) return; setBusy(true); if (await onAdd({ ...quote, exact: exact.trim() || quote.exact }, words.trim())) setWords(""); setBusy(false); };
   const cancel = () => { setWords(""); onCancel(); };
   const actions = <View style={{ flexDirection: "row", alignItems: "center", gap: 8, ...(compact ? { padding: 16, paddingTop: 8 } : {}) }}>
-    <Button theme={theme} compact={compact} kind="primary" icon="Plus" title="Add to review" loading={busy} shortcut disabled={!words.trim() || busy} onPress={() => void go()} />
-    <Button theme={theme} compact={compact} kind="ghost" title="Cancel" disabled={busy} onPress={cancel} />
+    <Button theme={theme} compact={compact} kind="primary" icon="Plus" title={tr("ui.prReview.addToReview")} loading={busy} shortcut disabled={!words.trim() || busy} onPress={() => void go()} />
+    <Button theme={theme} compact={compact} kind="ghost" title={tr("ui.prReview.cancel")} disabled={busy} onPress={cancel} />
   </View>;
   const body = <>
     {trimming
-      ? <Field multiline value={exact} onChangeText={setExact} accessibilityLabel="The quoted text" placeholder={["The quoted text"]} style={FIELD(c, compact)} />
-      : trimmable ? <Pressable accessibilityRole="button" accessibilityLabel="Trim the quote" onPress={() => setTrimming(true)}><QuoteBlock c={c}>{exact}</QuoteBlock></Pressable>
+      ? <Field multiline value={exact} onChangeText={setExact} accessibilityLabel={tr("ui.prReview.theQuotedText")} placeholder={[tr("ui.prReview.theQuotedText")]} style={FIELD(c, compact)} />
+      : trimmable ? <Pressable accessibilityRole="button" accessibilityLabel={tr("ui.prReview.trimTheQuote")} onPress={() => setTrimming(true)}><QuoteBlock c={c}>{exact}</QuoteBlock></Pressable>
       : <QuoteBlock c={c}>{exact}</QuoteBlock>}
-    <DictatedField theme={theme} compact={compact} multiline autoFocus value={words} onChangeText={setWords} placeholder={["Comment on this…"]} accessibilityLabel="Your comment" editable={!busy}
+    <DictatedField theme={theme} compact={compact} multiline autoFocus value={words} onChangeText={setWords} placeholder={[tr("ui.prReview.commentOnThis2")]} accessibilityLabel={tr("ui.prReview.yourComment")} editable={!busy}
       onKeyPress={e => { if (e.nativeEvent.key === "Escape") onCancel(); }} style={FIELD(c, compact)} />
     {files === 0 && <Text style={text(c, compact).meta}>{tr("prs.review.noFiles")}</Text>}
   </>;
@@ -341,32 +342,32 @@ function PendingCard({ ctx, k, n, comment: cm, act, on }: { ctx: Ctx; k: string;
   const { theme, compact } = ctx; const c = theme.colors; const t = text(c, compact); const tr = useText();
   const [editing, setEditing] = useState(false); const [words, setWords] = useKept(`pr-review:edit:${cm.id}`, cm.body); const [busy, setBusy] = useState(false);
   const run = async (a: Omit<ReviewAct, "key">, failed: string) => { setBusy(true); try { await act(a); setEditing(false); if (a.op === "remove") undoable(act, cm, tr); } catch (e) { pushToast("error", `${failed}: ${errorText(e)}`); } finally { setBusy(false); } };
-  return <View nativeID={`follow-up-review-${cm.id}`} accessibilityLabel={`Pending comment ${n}`} style={{ flexDirection: "row", gap: 10, padding: 10, borderWidth: 1, borderColor: on ? c.accent : withAlpha(c.statusWarning, 0.45), borderRadius: 8, backgroundColor: withAlpha(c.statusWarning, 0.06) }}>
+  return <View nativeID={`follow-up-review-${cm.id}`} accessibilityLabel={tr("ui.prReview.pendingComment", { value1: String(n) })} style={{ flexDirection: "row", gap: 10, padding: 10, borderWidth: 1, borderColor: on ? c.accent : withAlpha(c.statusWarning, 0.45), borderRadius: 8, backgroundColor: withAlpha(c.statusWarning, 0.06) }}>
     <View style={{ width: 20, height: 20, borderRadius: 10, alignItems: "center", justifyContent: "center", backgroundColor: withAlpha(c.statusWarning, 0.25) }}>
       <Text style={{ color: c.foreground, fontSize: 11, fontWeight: "700" }}>{String(n)}</Text>
     </View>
     <View style={{ flex: 1, minWidth: 0, gap: 6 }}>
       <View style={{ flexDirection: "row", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
-        <Text style={{ color: c.statusWarning, fontSize: 11, fontWeight: "700", letterSpacing: 0.4, textTransform: "uppercase" }}>Pending</Text>
-        {cm.byName ? <Text style={t.meta}>{`Added by ${cm.byName}`}</Text> : null}
+        <Text style={{ color: c.statusWarning, fontSize: 11, fontWeight: "700", letterSpacing: 0.4, textTransform: "uppercase" }}>{tr("ui.prReview.pending")}</Text>
+        {cm.byName ? <Text style={t.meta}>{tr("ui.prReview.addedBy", { value1: String(cm.byName) })}</Text> : null}
       </View>
       <QuoteLink c={c} k={k} id={cm.id} quote={cm.quote?.exact} image={cm.image} muted={!cm.found} />
       {!cm.found && (cm.image
-        ? <Text style={[t.meta, { color: c.statusWarning }]}>This image isn't in the description anymore. It still sends with its image.</Text>
-        : <Text style={[t.meta, { color: c.statusWarning }]}>This text isn't in the description anymore. It still sends with its quote.</Text>)}
+        ? <Text style={[t.meta, { color: c.statusWarning }]}>{tr("ui.prReview.thisImageIsnTInTheDescription")}</Text>
+        : <Text style={[t.meta, { color: c.statusWarning }]}>{tr("ui.prReview.thisTextIsnTInTheDescription")}</Text>)}
       {editing
         ? <SubmitScope enabled={!!words.trim() && !busy} onSubmit={() => void run({ op: "edit", id: cm.id, body: words.trim() }, "Not saved")} compact={compact} style={{ gap: 8 }}>
-          <DictatedField theme={theme} compact={compact} multiline autoFocus value={words} onChangeText={setWords} accessibilityLabel="Edit your comment" placeholder={["Your comment"]} onKeyPress={e => { if (e.nativeEvent.key === "Escape") setEditing(false); }} style={FIELD(c, compact)} />
+          <DictatedField theme={theme} compact={compact} multiline autoFocus value={words} onChangeText={setWords} accessibilityLabel={tr("ui.prReview.editYourComment")} placeholder={[tr("ui.prReview.yourComment")]} onKeyPress={e => { if (e.nativeEvent.key === "Escape") setEditing(false); }} style={FIELD(c, compact)} />
           <View style={{ flexDirection: "row", gap: 8 }}>
-            <Button theme={theme} compact={compact} kind="primary" title="Save" shortcut disabled={!words.trim() || busy} onPress={() => void run({ op: "edit", id: cm.id, body: words.trim() }, "Not saved")} />
-            <Button theme={theme} compact={compact} kind="ghost" title="Cancel" onPress={() => { setWords(cm.body); setEditing(false); }} />
+            <Button theme={theme} compact={compact} kind="primary" title={tr("ui.prReview.save")} shortcut disabled={!words.trim() || busy} onPress={() => void run({ op: "edit", id: cm.id, body: words.trim() }, "Not saved")} />
+            <Button theme={theme} compact={compact} kind="ghost" title={tr("ui.prReview.cancel")} onPress={() => { setWords(cm.body); setEditing(false); }} />
           </View>
         </SubmitScope>
         : <RichText markdown={c} style={t.reading}>{cm.body}</RichText>}
     </View>
     {!editing && <View style={{ flexDirection: "row", alignItems: "flex-start" }}>
-      <IconButton theme={theme} compact={compact} icon="Pencil" label="Edit comment" disabled={busy} onPress={() => setEditing(true)} />
-      <IconButton theme={theme} compact={compact} icon="Trash2" label="Delete comment" disabled={busy} onPress={() => void run({ op: "remove", id: cm.id }, "Not deleted")} />
+      <IconButton theme={theme} compact={compact} icon="Pencil" label={tr("ui.prReview.editComment")} disabled={busy} onPress={() => setEditing(true)} />
+      <IconButton theme={theme} compact={compact} icon="Trash2" label={tr("ui.prReview.deleteComment")} disabled={busy} onPress={() => void run({ op: "remove", id: cm.id }, "Not deleted")} />
     </View>}
   </View>;
 }
@@ -381,20 +382,21 @@ export type ReviewTarget = { key: string; repo: string; headSha: string; url: st
  */
 export function ReviewButton({ ctx, pr, approve, dock = false, open, setOpen, busy = false }: { ctx: Ctx; pr: ReviewTarget; approve: (() => void) | null; dock?: boolean;
   open: ReviewEvent | null; setOpen: (e: ReviewEvent | null) => void; busy?: boolean }) {
+  const uiText = useText();
   const { theme } = ctx; const c = theme.colors;
   const { on, review, act } = useReview(pr);
   const [menu, setMenu] = useState(false);
-  if (!on) return approve ? <Button theme={theme} compact={dock} kind="primary" icon="Check" title="Approve" grow={dock} disabled={busy} onPress={approve} /> : null;
+  if (!on) return approve ? <Button theme={theme} compact={dock} kind="primary" icon="Check" title={uiText("ui.prReview.approve")} grow={dock} disabled={busy} onPress={approve} /> : null;
   const n = (review?.comments.length ?? 0);
   const written = n > 0 || !!review?.summary.trim();
   const main = written || !approve
-    ? <Button theme={theme} compact={dock} kind="primary" icon={written ? "Send" : "MessageSquare"} title={written ? (dock ? submitShort(n) : submitLabel(n)) : "Comment…"} accessibilityLabel={written ? submitLabel(n) : undefined} grow={dock} onPress={() => setOpen(startEvent(pr))} />
-    : <Button theme={theme} compact={dock} kind="primary" icon="Check" title="Approve" grow={dock} disabled={busy} onPress={approve} />;
+    ? <Button theme={theme} compact={dock} kind="primary" icon={written ? "Send" : "MessageSquare"} title={written ? (dock ? submitShort(n) : submitLabel(n)) : uiText("ui.prReview.comment2")} accessibilityLabel={written ? submitLabel(n) : undefined} grow={dock} onPress={() => setOpen(startEvent(pr))} />
+    : <Button theme={theme} compact={dock} kind="primary" icon="Check" title={uiText("ui.prReview.approve")} grow={dock} disabled={busy} onPress={approve} />;
   return <View style={{ flexDirection: "row", alignItems: "center", gap: 2, ...(dock ? { flex: 1 } : {}) }}>
     <View style={dock ? { flex: 1 } : undefined}>{main}</View>
     <View style={{ position: "relative" }}>
-      <IconButton theme={theme} compact={dock} icon="ChevronDown" label="More ways to review" onPress={() => setMenu(true)} />
-      {menu && <FloatingSurface width={220} onClose={() => setMenu(false)} role="menu" label="Review" style={{ backgroundColor: c.surface0, borderWidth: 1, borderColor: c.border, borderRadius: 8, padding: 4 }}>
+      <IconButton theme={theme} compact={dock} icon="ChevronDown" label={uiText("ui.prReview.moreWaysToReview")} onPress={() => setMenu(true)} />
+      {menu && <FloatingSurface width={220} onClose={() => setMenu(false)} role="menu" label={uiText("ui.prReview.review")} style={{ backgroundColor: c.surface0, borderWidth: 1, borderColor: c.border, borderRadius: 8, padding: 4 }}>
         {(["request_changes", "comment", ...(written && approve ? ["approve" as const] : [])] as ReviewEvent[]).map(e => <Pressable key={e} accessibilityRole="menuitem" onPress={() => { setMenu(false); setOpen(e); }}
           style={st => ({ ...focusRing(focused(st), c, true), ...menuItemRow(dock), paddingHorizontal: 10, minHeight: dock ? 44 : 32, borderRadius: 6, backgroundColor: hovered(st) ? c.surface1 : "transparent" })}>
           <MenuItemContent theme={theme} touch={dock} glyph={e === "approve" ? "Check" : e === "comment" ? "MessageSquare" : "FileDiff"} label={`${EVENT_LABEL[e]}…`} />
@@ -402,8 +404,8 @@ export function ReviewButton({ ctx, pr, approve, dock = false, open, setOpen, bu
       </FloatingSurface>}
     </View>
     {open && (dock
-      ? <Modal title="Submit review" open onOpenChange={o => { if (!o) setOpen(null); }}><Modal.Content contentContainerStyle={{ padding: 16, gap: 12 }}><ReviewBox ctx={{ ...ctx, compact: true }} pr={pr} review={review} act={act} start={open} onClose={() => setOpen(null)} /></Modal.Content></Modal>
-      : <FloatingSurface width={440} onClose={() => setOpen(null)} label="Submit review" style={{ backgroundColor: c.surface0, borderWidth: 1, borderColor: c.border, borderRadius: 10, padding: 14, gap: 12, maxHeight: 640 }}>
+      ? <Modal title={uiText("ui.prReview.submitReview")} open onOpenChange={o => { if (!o) setOpen(null); }}><Modal.Content contentContainerStyle={{ padding: 16, gap: 12 }}><ReviewBox ctx={{ ...ctx, compact: true }} pr={pr} review={review} act={act} start={open} onClose={() => setOpen(null)} /></Modal.Content></Modal>
+      : <FloatingSurface width={440} onClose={() => setOpen(null)} label={uiText("ui.prReview.submitReview")} style={{ backgroundColor: c.surface0, borderWidth: 1, borderColor: c.border, borderRadius: 10, padding: 14, gap: 12, maxHeight: 640 }}>
         <ReviewBox ctx={ctx} pr={pr} review={review} act={act} start={open} onClose={() => setOpen(null)} />
       </FloatingSurface>)}
   </View>;
@@ -411,6 +413,7 @@ export function ReviewButton({ ctx, pr, approve, dock = false, open, setOpen, bu
 
 /** The review box: each pending comment (a click goes to it), the Summary, the three verdicts, Submit, Discard review. */
 export function ReviewBox({ ctx, pr, review, act, start, onClose }: { ctx: Ctx; pr: ReviewTarget; review: ReviewView | undefined; act: ReturnType<typeof useReview>["act"]; start: ReviewEvent; onClose: () => void }) {
+  const uiText = useText();
   const { theme, compact } = ctx; const c = theme.colors; const t = text(c, compact);
   const [event, setEvent] = useState<ReviewEvent>(start);
   const [summary, setSummary] = useState(review?.summary ?? "");
@@ -424,7 +427,7 @@ export function ReviewBox({ ctx, pr, review, act, start, onClose }: { ctx: Ctx; 
     try {
       const out = await act({ op: "submit", event, summary });
       onClose();
-      const open = [{ label: `Open on ${changeNoun([pr.repo]).site}`, onPress: () => ctx.openLink(out.sent?.url ?? pr.url) }];
+      const open = [{ label: uiText("ui.prReview.openOn", { value1: String(changeNoun([pr.repo]).site) }), onPress: () => ctx.openLink(out.sent?.url ?? pr.url) }];
       // GitLab: the comments went but the approval didn't (a push since): say both, never "Approved" (invariant 410).
       if (out.sent?.warning) pushToast("error", out.sent.warning, open);
       else pushToast("success", sentWords(pr.key, out.sent?.event ?? event, out.sent?.comments ?? comments.length), open);
@@ -434,7 +437,7 @@ export function ReviewBox({ ctx, pr, review, act, start, onClose }: { ctx: Ctx; 
   const jump = (id: string) => { onClose(); landOn({ key: pr.key, id }); };
   return <SubmitScope enabled={!busy && !why(event)} onSubmit={() => void submit()} compact={compact} style={{ gap: 12 }}>
     {comments.length > 0 && <View style={{ gap: 6 }}>
-      {comments.map((cm, i) => <Pressable key={cm.id} accessibilityRole="button" accessibilityLabel={`Comment ${i + 1}: ${cm.body}`} onPress={() => jump(cm.id)}
+      {comments.map((cm, i) => <Pressable key={cm.id} accessibilityRole="button" accessibilityLabel={uiText("ui.prReview.comment3", { value1: String(i + 1), value2: String(cm.body) })} onPress={() => jump(cm.id)}
         style={st => ({ ...focusRing(focused(st), c, true), flexDirection: "row", gap: 8, padding: 8, borderRadius: 6, backgroundColor: hovered(st) ? c.surface1 : "transparent" })}>
         <Text style={{ color: c.foregroundMuted, fontSize: 12, fontWeight: "700", width: 14 }}>{String(i + 1)}</Text>
         <View style={{ flex: 1, minWidth: 0, gap: 3 }}>
@@ -444,7 +447,7 @@ export function ReviewBox({ ctx, pr, review, act, start, onClose }: { ctx: Ctx; 
       </Pressable>)}
     </View>}
     {onGithub > 0 && <Text style={t.meta}>{startedOn(pr.repo, onGithub)}</Text>}
-    <DictatedField theme={theme} compact={compact} multiline value={summary} onChangeText={setSummary} onBlur={saveSummary} placeholder={["Summary (optional)"]} accessibilityLabel="Summary" style={FIELD(c, compact)} />
+    <DictatedField theme={theme} compact={compact} multiline value={summary} onChangeText={setSummary} onBlur={saveSummary} placeholder={[uiText("ui.prReview.summaryOptional")]} accessibilityLabel={uiText("ui.prReview.summary")} style={FIELD(c, compact)} />
     <View accessibilityRole="radiogroup" style={{ gap: 4 }}>
       {REVIEW_EVENTS.map(e => { const no = e === "comment" ? null : why(e); const on = event === e;
         return <Pressable key={e} accessibilityRole="radio" aria-checked={on} disabled={!!no} onPress={() => setEvent(e)}
@@ -458,12 +461,12 @@ export function ReviewBox({ ctx, pr, review, act, start, onClose }: { ctx: Ctx; 
     </View>
     {event !== "approve" && why(event) && <Text style={[t.meta, { color: c.statusWarning }]}>{why(event)}</Text>}
     <View style={{ flexDirection: "row", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
-      <Button theme={theme} compact={compact} kind="primary" icon="Send" title="Submit" loading={busy} shortcut disabled={busy || !!why(event)} onPress={() => void submit()} />
+      <Button theme={theme} compact={compact} kind="primary" icon="Send" title={uiText("ui.prReview.submit")} loading={busy} shortcut disabled={busy || !!why(event)} onPress={() => void submit()} />
       <View style={{ flex: 1 }} />
       {(comments.length > 0 || !!review?.summary) && (discarding
-        ? <><Button theme={theme} compact={compact} kind="ghost" title="Keep" onPress={() => setDiscarding(false)} />
+        ? <><Button theme={theme} compact={compact} kind="ghost" title={uiText("ui.prReview.keep")} onPress={() => setDiscarding(false)} />
           <Button theme={theme} compact={compact} kind="danger" title={`Discard ${comments.length} ${comments.length === 1 ? "comment" : "comments"}`} onPress={() => { void act({ op: "discard" }).then(onClose, e => pushToast("error", errorText(e))); }} /></>
-        : <Button theme={theme} compact={compact} kind="ghost" title="Discard review" onPress={() => setDiscarding(true)} />)}
+        : <Button theme={theme} compact={compact} kind="ghost" title={uiText("ui.prReview.discardReview")} onPress={() => setDiscarding(true)} />)}
     </View>
   </SubmitScope>;
 }
@@ -475,12 +478,13 @@ export function ReviewBox({ ctx, pr, review, act, start, onClose }: { ctx: Ctx; 
  * marker says, then the words. An image that didn't load is its name.
  */
 export function BoxedImage({ c, src, alt, box, n }: { c: Colors; src: string | null; alt: string; box?: { x: number; y: number; w: number; h: number }; n?: number }) {
+  const uiText = useText();
   const [aspect, setAspect] = useState(16 / 9);
   const [w, setW] = useState(0);
   const width = Math.min(360, w || 360); const height = width / aspect;
-  if (!src) return <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}><Icon name="Image" size={13} color={c.foregroundMuted} /><Text style={{ color: c.foregroundMuted, fontSize: 13 }}>{alt || "Image"}</Text></View>;
+  if (!src) return <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}><Icon name="Image" size={13} color={c.foregroundMuted} /><Text style={{ color: c.foregroundMuted, fontSize: 13 }}>{alt || uiText("ui.prReview.image")}</Text></View>;
   return <View onLayout={e => setW(e.nativeEvent.layout.width)} style={{ alignSelf: "stretch" }}>
-    <View accessibilityLabel={box ? `${alt || "Image"}, a box at ${boxWhere(box)}` : alt || "Image"} style={{ width, height, borderRadius: 6, overflow: "hidden", borderWidth: 1, borderColor: c.border }}>
+    <View accessibilityLabel={box ? uiText("ui.prReview.aBoxAt", { value1: String(alt || "Image"), value2: String(boxWhere(box)) }) : alt || uiText("ui.prReview.image")} style={{ width, height, borderRadius: 6, overflow: "hidden", borderWidth: 1, borderColor: c.border }}>
       <Image source={{ uri: src }} accessibilityIgnoresInvertColors resizeMode="contain" style={{ width: "100%", height: "100%" }}
         onLoad={e => { const s = (e?.nativeEvent as { source?: { width?: number; height?: number } } | undefined)?.source; if (s?.width && s?.height) setAspect(s.width / s.height); }} />
       {box && <View pointerEvents="none" style={{ position: "absolute", left: box.x * width, top: box.y * height, width: box.w * width, height: box.h * height, borderWidth: 2, borderColor: c.statusWarning, borderRadius: 2 }}>

@@ -1,3 +1,4 @@
+import { useText } from "./i18n";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { RichText } from "./rich-text";
 import { Platform, View } from "react-native";
@@ -45,6 +46,7 @@ export function ShownCard({ card, workspace: w, theme, compact, now, place = "vi
   pointed?: boolean;
   openQuestion?: (id: string) => void;
 }) {
+  const uiText = useText();
   const c = theme.colors; const t = text(c, compact);
   // The card's width, never ping-ponging through a scrollbar (invariant 834): its image grid and tables pick their shape by it.
   const [width, setWidth] = useSteadyWidth(0);
@@ -75,10 +77,10 @@ export function ShownCard({ card, workspace: w, theme, compact, now, place = "vi
   const hint = cardHint(by);
   const act = useCardAct(w.id);
   const items: RowMenuItem[] = [
-    ...(place !== "large" && canOpenLarge() ? [{ key: "open", action: "card_open" as const, label: "Open large", icon: "Maximize2" }] : []),
-    card.keep ? { key: "unkeep", action: "card_keep" as const, label: "Let it fold when old", icon: "PinOff", hint: "Folds once it's a week old" }
-      : { key: "keep", action: "card_keep" as const, label: "Keep", icon: "Pin", hint: "Never folds as old" },
-    { key: "remove", action: "card_remove" as const, label: "Remove", icon: "Trash2", hint: "The agent isn't told; Undo brings it back" },
+    ...(place !== "large" && canOpenLarge() ? [{ key: "open", action: "card_open" as const, label: uiText("ui.shownCards.openLarge"), icon: "Maximize2" }] : []),
+    card.keep ? { key: "unkeep", action: "card_keep" as const, label: uiText("ui.shownCards.letItFoldWhenOld"), icon: "PinOff", hint: uiText("ui.shownCards.foldsOnceItSAWeekOld") }
+      : { key: "keep", action: "card_keep" as const, label: uiText("ui.shownCards.keep"), icon: "Pin", hint: uiText("ui.shownCards.neverFoldsAsOld") },
+    { key: "remove", action: "card_remove" as const, label: uiText("ui.shownCards.remove"), icon: "Trash2", hint: uiText("ui.shownCards.theAgentIsnTToldUndoBrings") },
   ];
   const pick = (item: RowMenuItem) => { void runCardAction(item, { workspaceId: w.id, id: card.id, title: card.title, keep: !!card.keep, act, shown: w.shownCards, openLarge: () => openCardLarge(w.id, card.id) }); };
   const anchor = useRef<View>(null);
@@ -99,9 +101,9 @@ export function ShownCard({ card, workspace: w, theme, compact, now, place = "vi
         </FoldButton>}
     </View>
     <View style={{ flexDirection: "row", paddingTop: compact ? 0 : 6, paddingRight: compact ? 4 : 6 }}>
-      <HintIcon hint={help} text={hint} theme={theme} compact={compact} beside label={`About ${card.title}`} />
+      <HintIcon hint={help} text={hint} theme={theme} compact={compact} beside label={uiText("ui.shownCards.about", { value1: String(card.title) })} />
       <View ref={anchor} collapsable={false}>
-        <IconButton icon="Ellipsis" label={`More actions for ${card.title}`} onPress={showMenu} theme={theme} compact={compact} />
+        <IconButton icon="Ellipsis" label={uiText("ui.shownCards.moreActionsFor", { value1: String(card.title) })} onPress={showMenu} theme={theme} compact={compact} />
       </View>
     </View>
     <HintBubble hint={help} text={hint} theme={theme} align="end" />
@@ -134,8 +136,9 @@ export function ShownCard({ card, workspace: w, theme, compact, now, place = "vi
 
 /** A card the view knows about (`shownCards`) whose content is still loading: its title, folded, never a jump. */
 function CardLoading({ title, theme, compact }: { title: string; theme: Theme; compact: boolean }) {
+  const uiText = useText();
   const c = theme.colors;
-  return <View accessibilityLabel={`Loading ${title}`} style={{ marginHorizontal: compact ? 16 : 12, marginTop: 12, borderRadius: 8, borderWidth: 1, borderColor: c.border, padding: 12, gap: 8 }}>
+  return <View accessibilityLabel={uiText("ui.shownCards.loading", { value1: String(title) })} style={{ marginHorizontal: compact ? 16 : 12, marginTop: 12, borderRadius: 8, borderWidth: 1, borderColor: c.border, padding: 12, gap: 8 }}>
     <Text numberOfLines={2} style={text(c, compact).label}>{title}</Text>
     <Skeleton width="60%" height={9} color={skeletonColor(c)} />
   </View>;
@@ -177,6 +180,7 @@ export function useShownCards(w: Workspace, { theme, compact, now, openQuestion 
  * else a reply box to the agent that wrote it.
  */
 export function CardScreen({ params, theme, layout, live, navigation }: PluginScreenProps & { live?: LiveStore }) {
+  const uiText = useText();
   const c = theme.colors; const compact = layout.compact;
   const workspaceId = params.workspaceId ?? ""; const cardId = params.card ?? "";
   const query = useWorkspace(live, workspaceId);
@@ -193,15 +197,15 @@ export function CardScreen({ params, theme, layout, live, navigation }: PluginSc
   const dock = (card && w) ? () => <View style={{ paddingHorizontal: pad, paddingTop: 10, paddingBottom: 12 }}>
     {/* Docked under its own card: no row pointing back at it, no More context (the card is the context). */}
     {question ? <CardHere.Provider value={card.id}><QuestionBody workspace={w as never} question={question as never} theme={theme} compact={compact} now={now} moreContext={false} /></CardHere.Provider>
-      : <ReplyBox theme={theme} compact={compact} agentName={card.byTitle?.trim() || "the agent"} hint={null} placeholder="Message the agent about this" target={{ kind: "agent", agentId: card.by }}
+      : <ReplyBox theme={theme} compact={compact} agentName={card.byTitle?.trim() || uiText("ui.shownCards.theAgent")} hint={null} placeholder={uiText("ui.shownCards.messageTheAgentAboutThis")} target={{ kind: "agent", agentId: card.by }}
         onSend={async (words, images) => { await paseo.agents.ref(card.by).send(`About "${card.title}": ${words}`, images?.length ? { images } : undefined); }} />}
   </View> : undefined;
   return <View style={{ flex: 1, backgroundColor: c.surface0 }}>
     <DockedPane compact={compact} dock={dock} dockFrameStyle={{ borderTopWidth: 1, borderTopColor: c.border, backgroundColor: c.surface0 }} style={{ flex: 1 }} contentContainerStyle={{ padding: pad, paddingBottom: 24 }}>
       {missing ? <View style={{ gap: 8, maxWidth: 520 }}>
-        <Text accessibilityRole="header" style={t.title}>This is no longer shown</Text>
-        <Text style={t.meta}>The agent removed it, or it was removed from the view. Open the workspace to see what it shows now.</Text>
-        {w && navigation && <Button theme={theme} compact={compact} title="Open the workspace" icon="ArrowLeft" onPress={() => navigation.openWorkspace({ workspaceId })} />}
+        <Text accessibilityRole="header" style={t.title}>{uiText("ui.shownCards.thisIsNoLongerShown")}</Text>
+        <Text style={t.meta}>{uiText("ui.shownCards.theAgentRemovedItOrItWas")}</Text>
+        {w && navigation && <Button theme={theme} compact={compact} title={uiText("ui.shownCards.openTheWorkspace")} icon="ArrowLeft" onPress={() => navigation.openWorkspace({ workspaceId })} />}
       </View>
         : !card || !w ? <CardLoading title={w?.shownCards?.find(s => s.id === cardId)?.title ?? ""} theme={theme} compact={compact} />
         : <ShownCard card={card} workspace={w} theme={theme} compact={compact} now={now} place="large" pointed={!!question} />}

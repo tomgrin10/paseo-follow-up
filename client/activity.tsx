@@ -88,6 +88,7 @@ function useHandOver(fleet: FleetSources | null | undefined, period: UsagePeriod
 }
 
 export function ActivityPage({ theme, compact, period: initial, section, deps }: { theme: Theme; compact: boolean; period?: string; section?: string; deps: ActivityDeps }) {
+  const uiText = useText();
   const c = theme.colors; const t = text(c, compact); const sp = space(compact);
   const read = useRpc(pluginActivityRpc);
   // Saved per developer (invariant 500); a link's own period applies to its visit only.
@@ -116,20 +117,20 @@ export function ActivityPage({ theme, compact, period: initial, section, deps }:
   const p = query.data;
   const cols = compact || width < 760 ? 1 : width < 1500 ? 2 : width < 2100 ? 3 : 4;
   const header = <View style={{ gap: 10 }}>
-    {!compact && <View style={{ alignSelf: "flex-start", marginLeft: -12 }}><Button theme={theme} kind="ghost" icon="House" title="Home" onPress={deps.onHome} /></View>}
+    {!compact && <View style={{ alignSelf: "flex-start", marginLeft: -12 }}><Button theme={theme} kind="ghost" icon="House" title={uiText("ui.activity.home")} onPress={deps.onHome} /></View>}
     <View style={{ flexDirection: compact ? "column" : "row", alignItems: compact ? "stretch" : "center", gap: 10 }}>
       <View style={{ flexDirection: "row", alignItems: "center", gap: 4, flex: compact ? undefined : 1, minWidth: 0 }}>
-        <Text accessibilityRole="header" numberOfLines={1} style={[t.headline, { flex: 1, minWidth: 0 }]}>Follow-up activity</Text>
-        {compact && <IconButton theme={theme} compact icon="Settings" label="Follow-up settings" onPress={() => deps.openSettings()} />}
+        <Text accessibilityRole="header" numberOfLines={1} style={[t.headline, { flex: 1, minWidth: 0 }]}>{uiText("ui.activity.followUpActivity")}</Text>
+        {compact && <IconButton theme={theme} compact icon="Settings" label={uiText("ui.activity.followUpSettings")} onPress={() => deps.openSettings()} />}
       </View>
-      <Segmented theme={theme} compact={compact} label="Period" value={period} options={PERIODS.map(v => ({ value: v, text: PERIOD_LABEL[v] }))} onChange={setPeriod} />
-      {!compact && <IconButton theme={theme} icon="Settings" label="Follow-up settings" onPress={() => deps.openSettings()} />}
+      <Segmented theme={theme} compact={compact} label={uiText("ui.activity.period")} value={period} options={PERIODS.map(v => ({ value: v, text: PERIOD_LABEL[v] }))} onChange={setPeriod} />
+      {!compact && <IconButton theme={theme} icon="Settings" label={uiText("ui.activity.followUpSettings")} onPress={() => deps.openSettings()} />}
     </View>
   </View>;
-  const body = query.isPending ? <StatsSkeleton c={c} compact={compact} label="Loading Follow-up activity" />
+  const body = query.isPending ? <StatsSkeleton c={c} compact={compact} label={uiText("ui.activity.loadingFollowUpActivity")} />
     : query.error && !p ? <View style={{ gap: 10 }}>
-      <Text accessibilityRole="alert" style={[t.body, { color: c.statusDanger }]}>{`Couldn't read Follow-up's activity: ${errorText(query.error)}`}</Text>
-      <Button theme={theme} compact={compact} title="Try again" onPress={() => void query.refetch()} />
+      <Text accessibilityRole="alert" style={[t.body, { color: c.statusDanger }]}>{uiText("ui.activity.couldnTReadFollowUpSActivity", { value1: String(errorText(query.error)) })}</Text>
+      <Button theme={theme} compact={compact} title={uiText("ui.activity.tryAgain")} onPress={() => void query.refetch()} />
     </View>
     : p ? <Body theme={theme} compact={compact} p={p} cols={cols} width={width} deps={deps} jump={jump} anchor={anchor} /> : null;
   return <View style={{ flex: 1, backgroundColor: c.surface0 }} onLayout={(e: LayoutChangeEvent) => setWidth(e.nativeEvent.layout.width)}>
@@ -153,15 +154,15 @@ function Body({ theme, compact, p, cols, width, deps, jump, anchor }: { theme: T
   const c = theme.colors; const t = text(c, compact); const tr = useText();
   const since = Date.parse(p.cost.ai.from);
   const log = deps.log(since, compact);
-  const now = p.attention.length ? <Block id="now" key="now" anchor={anchor("now")} title="Right now" theme={theme} compact={compact}><RightNow theme={theme} compact={compact} p={p} jump={jump} openSources={() => deps.openSettings("brief")} /></Block> : null;
-  const jobs = <Block id="jobs" key="jobs" title="Running and coming up" theme={theme} compact={compact} anchor={r => { anchor("jobs")(r); if (!p.attention.length) anchor("now")(r); }}><Jobs theme={theme} compact={compact} p={p} deps={deps} /></Block>;
+  const now = p.attention.length ? <Block id="now" key="now" anchor={anchor("now")} title={tr("ui.activity.rightNow")} theme={theme} compact={compact}><RightNow theme={theme} compact={compact} p={p} jump={jump} openSources={() => deps.openSettings("brief")} /></Block> : null;
+  const jobs = <Block id="jobs" key="jobs" title={tr("ui.activity.runningAndComingUp")} theme={theme} compact={compact} anchor={r => { anchor("jobs")(r); if (!p.attention.length) anchor("now")(r); }}><Jobs theme={theme} compact={compact} p={p} deps={deps} /></Block>;
   // Shown even when empty: a fresh install's page says nothing happened yet rather than dropping the section.
-  const did = <Block id="did" key="did" anchor={anchor("did")} title="What it did" theme={theme} compact={compact}>
+  const did = <Block id="did" key="did" anchor={anchor("did")} title={tr("ui.activity.whatItDid")} theme={theme} compact={compact}>
     <Text style={[t.body, { color: c.foreground }]}>{p.did.line}</Text>
     {log.rows}
   </Block>;
-  const when = p.when.buckets.some(b => b.tokens || b.requests) ? <Block id="when" key="when" anchor={anchor("cost")} title="What it cost · When" theme={theme} compact={compact}><When theme={theme} compact={compact} p={p} /></Block> : null;
-  const ai = <Block id="ai" key="ai" anchor={anchor("ai")} title="AI" theme={theme} compact={compact}><AiUsage theme={theme} compact={compact} fold={narrow ? NARROW_FOLD : undefined} s={p.cost.ai} deps={{ onHome: deps.onHome, openAgents: () => deps.openSettings("agents") }} /></Block>;
+  const when = p.when.buckets.some(b => b.tokens || b.requests) ? <Block id="when" key="when" anchor={anchor("cost")} title={tr("ui.activity.whatItCostWhen")} theme={theme} compact={compact}><When theme={theme} compact={compact} p={p} /></Block> : null;
+  const ai = <Block id="ai" key="ai" anchor={anchor("ai")} title={tr("ui.activity.ai")} theme={theme} compact={compact}><AiUsage theme={theme} compact={compact} fold={narrow ? NARROW_FOLD : undefined} s={p.cost.ai} deps={{ onHome: deps.onHome, openAgents: () => deps.openSettings("agents") }} /></Block>;
   // With several hosts only AI sums them (invariant 508); GitHub and the machine are the mounted host's, and say so.
   const here = p.cost.ai.hosts?.find(h => h.here)?.label || null;
   const hereTitle = (title: string) => here ? tr("app.usageHosts.thisHost", { title, host: here }) : title;
@@ -181,7 +182,7 @@ function Body({ theme, compact, p, cols, width, deps, jump, anchor }: { theme: T
     <Headline theme={theme} compact={compact} p={p} />
     <Tiles theme={theme} compact={compact} p={p} jump={jump} />
     {layout}
-    <Text style={[t.small, { maxWidth: 760 }]}>Counts what Follow-up does on its own: its background jobs, the model calls it makes or starts in your agents, its GitHub requests and its own process. Work you ask your agents for yourself isn't here. Your agents can read everything on this page (agent tool <Text style={{ fontFamily: monoFamily }}>activity</Text>).</Text>
+    <Text style={[t.small, { maxWidth: 760 }]}>{tr("ui.activity.countsWhatFollowUpDoesOnIts")} <Text style={{ fontFamily: monoFamily }}>{tr("ui.activity.activity")}</Text>).</Text>
   </>;
 }
 
@@ -260,6 +261,7 @@ function AttentionRow({ theme, compact, a, now, jump, openSources }: { theme: Th
 }
 
 function Jobs({ theme, compact, p, deps }: { theme: Theme; compact: boolean; p: Page; deps: ActivityDeps }) {
+  const uiText = useText();
   const c = theme.colors; const t = text(c, compact);
   const [all, setAll] = useState(false);
   return <View>
@@ -267,12 +269,13 @@ function Jobs({ theme, compact, p, deps }: { theme: Theme; compact: boolean; p: 
     <PagedRows items={p.jobs} open={all} onToggle={() => setAll(v => !v)} preview={6} theme={theme} compact={compact} icon="ListChecks" noun="jobs" row={(j, i) => <JobLine key={j.id} theme={theme} compact={compact} j={j} first={i === 0} />} />
     {p.off.length > 0 && <Pressable accessibilityRole="link" onPress={() => deps.openSettings("agents")} style={{ flexDirection: "row", alignItems: "center", gap: 8, minHeight: compact ? 44 : 34, borderTopWidth: 1, borderTopColor: c.border }}>
       <Icon name="CircleOff" size={13} color={c.foregroundMuted} />
-      <Text style={[t.meta, { flex: 1 }]}>{`Off: ${p.off.join(", ")}`}</Text>
-      <Text style={[t.meta, { textDecorationLine: "underline" } as never]}>Settings</Text>
+      <Text style={[t.meta, { flex: 1 }]}>{uiText("ui.activity.off", { value1: String(p.off.join(", ")) })}</Text>
+      <Text style={[t.meta, { textDecorationLine: "underline" } as never]}>{uiText("ui.activity.settings")}</Text>
     </Pressable>}
   </View>;
 }
 function JobLine({ theme, compact, j, first }: { theme: Theme; compact: boolean; j: JobRow; first: boolean }) {
+  const uiText = useText();
   const c = theme.colors; const t = text(c, compact);
   const setFeature = useRpc(setFeatureRpc); const cache = useQueryClient(); const toast = useToast();
   const lastColor = j.lastTone === "failing" ? c.statusDanger : c.foregroundMuted;
@@ -286,7 +289,7 @@ function JobLine({ theme, compact, j, first }: { theme: Theme; compact: boolean;
       </View>
       <Text numberOfLines={1} style={[t.meta, { color: lastColor }]}>{when}</Text>
     </View>
-    {j.feature && <Switch theme={theme} compact={compact} label="" accessibilityLabel={`${j.label} on`} value
+    {j.feature && <Switch theme={theme} compact={compact} label="" accessibilityLabel={uiText("ui.activity.on", { value1: String(j.label) })} value
       onChange={v => { void setFeature({ id: j.feature! as never, on: v }).then(() => cache.invalidateQueries({ queryKey: ["follow-up", "plugin-activity"] }), e => toast.error(errorText(e))); }} />}
   </View>;
 }
@@ -325,6 +328,7 @@ function Bar({ theme, used, color }: { theme: Theme; used: number; color?: strin
 }
 
 function GithubCost({ theme, compact, g, now, preview }: { theme: Theme; compact: boolean; g: GithubUsageView; now: number; preview: number }) {
+  const uiText = useText();
   const c = theme.colors; const t = text(c, compact);
   const [all, setAll] = useState(false);
   const many = g.accounts.length > 1;
@@ -337,12 +341,12 @@ function GithubCost({ theme, compact, g, now, preview }: { theme: Theme; compact
         <View style={{ flexDirection: "row", alignItems: "baseline", gap: 8 }}>
           <Text style={[t.label, { width: 70 }]}>{BUCKET_LABEL[b.bucket]}</Text>
           <Text style={[t.body, { flex: 1, fontVariant: ["tabular-nums"], color: b.hold ? amber(theme) : c.foreground }]}>{leftWords(b)}</Text>
-          <Text style={t.meta}>{b.resetAt > now ? `resets ${new Date(b.resetAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", hour12: false })}` : ""}</Text>
+          <Text style={t.meta}>{b.resetAt > now ? uiText("ui.activity.resets", { value1: String(new Date(b.resetAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", hour12: false })) }) : ""}</Text>
         </View>
         <Bar theme={theme} used={1 - b.remaining / Math.max(1, b.limit)} color={b.hold ? amber(theme) : undefined} />
         {b.hold && <View style={{ flexDirection: "row", gap: 6, alignItems: "flex-start" }}>
           <Icon name="CirclePause" size={13} color={amber(theme)} />
-          <Text style={[t.meta, { flex: 1 }]}>{`${b.hold.words} · ${sinceWords(b.hold.since, now)}, until ${new Date(b.hold.until).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", hour12: false })}`}</Text>
+          <Text style={[t.meta, { flex: 1 }]}>{uiText("ui.activity.until", { value1: String(b.hold.words), value2: String(sinceWords(b.hold.since, now)), value3: String(new Date(b.hold.until).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", hour12: false })) })}</Text>
         </View>}
       </View>)}
     </View>)}
@@ -351,7 +355,7 @@ function GithubCost({ theme, compact, g, now, preview }: { theme: Theme; compact
       <Text style={[t.meta, { flex: 1, color: c.foreground }]}>{w}</Text>
     </View>)}
     {g.paths.length > 0 && <View>
-      <Text style={[t.small, { marginBottom: 2 }]}>Last hour, by what it read</Text>
+      <Text style={[t.small, { marginBottom: 2 }]}>{uiText("ui.activity.lastHourByWhatItRead")}</Text>
       <PagedRows items={g.paths} open={all} onToggle={() => setAll(v => !v)} preview={preview} theme={theme} compact={compact} icon="Github" noun="paths" row={(x, i) => {
         const failingSince = x.lastFailedAt !== null && (x.lastOkAt === null || x.lastFailedAt > x.lastOkAt) ? `failing ${sinceWords(x.lastFailedAt, now)}` : null;
         const detail = [pathDetail(x), failingSince].filter(Boolean).join(" · ");
@@ -365,7 +369,7 @@ function GithubCost({ theme, compact, g, now, preview }: { theme: Theme; compact
       }} />
     </View>}
     {agentCalls > 0 && <Text style={t.meta}>{`Agents ran ${countWords(agentCalls)} gh commands in the last hour: ${top}${g.commands.length > 4 ? "…" : ""}`}</Text>}
-    <Text style={t.meta}>{`Last 24 hours: ${countWords(g.day.calls)} requests${g.day.notModified ? ` · ${countWords(g.day.notModified)} unchanged (free)` : ""}${g.day.failed ? ` · ${countWords(g.day.failed)} failed` : ""}${g.day.held ? ` · ${countWords(g.day.held)} waited` : ""}`}</Text>
+    <Text style={t.meta}>{`Last 24 hours: ${countWords(g.day.calls)} requests${g.day.notModified ? uiText("ui.activity.unchangedFree", { value1: String(countWords(g.day.notModified)) }) : ""}${g.day.failed ? uiText("ui.activity.failed", { value1: String(countWords(g.day.failed)) }) : ""}${g.day.held ? uiText("ui.activity.waited", { value1: String(countWords(g.day.held)) }) : ""}`}</Text>
   </View>;
 }
 

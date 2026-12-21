@@ -1,3 +1,4 @@
+import { useText, textNow } from "./i18n";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { usePrLinkSeam } from "./pr-link-seam";
 import { useOpenLink } from "./open-link";
@@ -131,19 +132,20 @@ export function ReferencesLine({ workspace: w, theme, compact }: { workspace: Wo
 
 /** The way in when nothing is linked: a row in "Spec, agent and recovery", under the spec row. */
 export function LinkedItemsRow({ workspace: w, theme, compact }: { workspace: Workspace; theme: Theme; compact: boolean }) {
+  const uiText = useText();
   const t = text(theme.colors, compact);
   const query = useLinked(w.id);
   const sheets = useLinkedSheets(w, theme, compact);
   const model = linkedChip(query.data?.counts as LinkedView["counts"] | undefined, 6);
-  const line = query.error ? `Couldn't load: ${errorText(query.error)}` : query.isPending ? null : model ? model.tooltip : "None yet. Agents link the issues and threads they start from.";
+  const line = query.error ? uiText("ui.linked.couldnTLoad", { value1: String(errorText(query.error)) }) : query.isPending ? null : model ? model.tooltip : uiText("ui.linked.noneYetAgentsLinkTheIssuesAnd");
   return <CardRow theme={theme} compact={compact}>
     <View style={{ flexDirection: "row", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
       <View style={{ flex: 1, minWidth: 160, gap: 2 }}>
-        <Text style={t.label}>Linked items</Text>
-        {line === null ? <AfterDelay><SkeletonText lines={1} lineHeight={t.meta.lineHeight} color={skeletonColor(theme.colors)} widths={["70%"]} label="Loading linked items" /></AfterDelay> : <Text numberOfLines={2} style={t.meta}>{line}</Text>}
+        <Text style={t.label}>{uiText("ui.linked.linkedItems")}</Text>
+        {line === null ? <AfterDelay><SkeletonText lines={1} lineHeight={t.meta.lineHeight} color={skeletonColor(theme.colors)} widths={["70%"]} label={uiText("ui.linked.loadingLinkedItems")} /></AfterDelay> : <Text numberOfLines={2} style={t.meta}>{line}</Text>}
       </View>
-      <Button theme={theme} compact={compact} icon={model ? "List" : "Plus"} title={model ? "Open" : "Add"}
-        accessibilityLabel={model ? "Open linked items" : "Add a linked item"} onPress={sheets.open} />
+      <Button theme={theme} compact={compact} icon={model ? "List" : "Plus"} title={model ? uiText("ui.linked.open") : uiText("ui.linked.add")}
+        accessibilityLabel={model ? uiText("ui.linked.openLinkedItems") : uiText("ui.linked.addALinkedItem")} onPress={sheets.open} />
     </View>
     {sheets.element}
   </CardRow>;
@@ -153,6 +155,7 @@ type Removed = { key: string; label: string };
 
 /** The list: one field (filter, or paste a link or key to add), groups by kind, row menus, and Undo for a removal. */
 export function LinkedSheet({ workspace: w, theme, compact, open, onClose, onEditSpec }: { workspace: Workspace; theme: Theme; compact: boolean; open: boolean; onClose: () => void; onEditSpec: () => void }) {
+  const uiText = useText();
   const c = theme.colors; const t = text(c, compact); const sp = space(compact);
   const query = useLinked(w.id);
   const cache = useQueryClient(); const toast = useToast();
@@ -199,16 +202,16 @@ export function LinkedSheet({ workspace: w, theme, compact, open, onClose, onEdi
   const gutter = sp.gutter + (compact ? 0 : 8);
   const quiet = { color: c.foregroundMuted, fontSize: 12, lineHeight: 17, fontWeight: "600" as const, fontVariant: ["tabular-nums" as const] };
 
-  return <Modal title="Linked" icon={<Icon name="Link" size={18} color={c.foregroundMuted} />} open={open} onOpenChange={next => { if (!next) onClose(); }}>
+  return <Modal title={uiText("ui.linked.linked")} icon={<Icon name="Link" size={18} color={c.foregroundMuted} />} open={open} onOpenChange={next => { if (!next) onClose(); }}>
     <Modal.Content contentContainerStyle={{ paddingHorizontal: 0, paddingTop: compact ? 4 : 8, paddingBottom: compact ? 16 : 20, gap: 0 }}>
       <View style={{ paddingHorizontal: gutter, paddingBottom: 10, gap: 6 }}>
         <View style={{ flexDirection: "row", alignItems: "center", gap: 8, minHeight: compact ? 44 : 34, paddingHorizontal: 10, borderRadius: 8, borderWidth: 1,
           borderColor: error ? c.statusDanger : focused ? c.foregroundMuted : c.border, backgroundColor: c.surface1 }}>
           <Icon name="Search" size={compact ? 16 : 14} color={c.foregroundMuted} />
-          <Field ref={field} accessibilityLabel="Filter, or paste a link or key" placeholder="Filter, or paste a link or key" placeholderTextColor={c.foregroundMuted}
+          <Field ref={field} accessibilityLabel={uiText("ui.linked.filterOrPasteALinkOrKey")} placeholder={uiText("ui.linked.filterOrPasteALinkOrKey")} placeholderTextColor={c.foregroundMuted}
             value={filter} onLayoutQuery={onLayoutQuery} onChangeText={v => { setFilter(v); setError(null); setNote(null); }} onSubmitEditing={add} blurOnSubmit={false} onFocus={() => setFocused(true)} onBlur={() => setFocused(false)} autoCapitalize="none" autoCorrect={false} returnKeyType={paste?.action === "add" ? "done" : "search"}
             style={[t.body, { flex: 1, minWidth: 0, paddingVertical: 6, ...(Platform.OS === "web" ? { outlineStyle: "none" } as object : null) }]} />
-          {!!filter && <IconButton theme={theme} compact={compact} icon="X" label="Clear" onPress={() => { setFilter(""); setError(null); field.current?.focus(); }} />}
+          {!!filter && <IconButton theme={theme} compact={compact} icon="X" label={uiText("ui.linked.clear")} onPress={() => { setFilter(""); setError(null); field.current?.focus(); }} />}
         </View>
         {!error && <LayoutNotice theme={theme} query={layoutHint} dense={compact} />}
         {error && <Text accessibilityRole="alert" style={[t.meta, { color: c.statusDanger }]}>{error}</Text>}
@@ -219,30 +222,30 @@ export function LinkedSheet({ workspace: w, theme, compact, open, onClose, onEdi
           right under the field so it's on screen however far the list scrolled. */}
       {removed && <View accessibilityLiveRegion="polite" {...({ onMouseEnter: () => setHoldUndo(true), onMouseLeave: () => setHoldUndo(false), onFocus: () => setHoldUndo(true), onBlur: () => setHoldUndo(false) } as object)} style={{ flexDirection: "row", alignItems: "center", gap: 8, marginHorizontal: gutter, marginBottom: 10, paddingLeft: 12, paddingRight: 4, paddingVertical: 4,
         borderRadius: 8, backgroundColor: c.surface2 }}>
-        <Text numberOfLines={1} style={[t.meta, { flex: 1, color: c.foreground }]}>Removed <RichText plain markdown={c} style={[t.meta, { color: c.foreground }]}>{removed.label}</RichText></Text>
-        <Button theme={theme} compact={compact} kind="ghost" icon="Undo2" title="Undo" accessibilityLabel={`Undo: link ${removed.label} again`} disabled={run.isPending}
+        <Text numberOfLines={1} style={[t.meta, { flex: 1, color: c.foreground }]}>{uiText("ui.linked.removed")} <RichText plain markdown={c} style={[t.meta, { color: c.foreground }]}>{removed.label}</RichText></Text>
+        <Button theme={theme} compact={compact} kind="ghost" icon="Undo2" title={uiText("ui.linked.undo")} accessibilityLabel={uiText("ui.linked.undoLinkAgain", { value1: String(removed.label) })} disabled={run.isPending}
           onPress={() => run.mutate({ action: "undo", ref: removed.key, label: removed.label })} />
       </View>}
-      {paste?.action === "add" && <Pressable accessibilityRole="button" accessibilityLabel={`Add ${paste.label}`} accessibilityHint="Adds it to this workspace's linked items" disabled={run.isPending} onPress={add}
+      {paste?.action === "add" && <Pressable accessibilityRole="button" accessibilityLabel={uiText("ui.linked.add2", { value1: String(paste.label) })} accessibilityHint={uiText("ui.linked.addsItToThisWorkspaceSLinked")} disabled={run.isPending} onPress={add}
         style={state => ({ flexDirection: "row", alignItems: "center", gap: 12, paddingHorizontal: gutter, paddingVertical: sp.rowV, minHeight: sp.row, borderTopWidth: 1, borderBottomWidth: 1, borderColor: c.border,
           backgroundColor: state.pressed ? c.surface2 : hovered(state) ? c.surface2 : c.surface1 })}>
         <View style={{ width: 16, alignItems: "center" }}><LinkedGlyph glyph={{ type: "kind", kind: paste.kind }} colors={c} size={14} /></View>
         <View style={{ flex: 1, minWidth: 0, gap: 1 }}>
-          <Text numberOfLines={1} style={[t.body, { fontWeight: "600" }]}>+ Add {paste.label}</Text>
-          <Text numberOfLines={1} style={t.meta}>{run.isPending ? "Adding…" : `${paste.hint}${compact ? "" : " · Enter to add"}`}</Text>
+          <Text numberOfLines={1} style={[t.body, { fontWeight: "600" }]}>{uiText("ui.linked.add3")} {paste.label}</Text>
+          <Text numberOfLines={1} style={t.meta}>{run.isPending ? uiText("ui.linked.adding") : `${paste.hint}${compact ? "" : uiText("ui.linked.enterToAdd")}`}</Text>
         </View>
       </Pressable>}
       {paste?.action === "refuse" && <Text accessibilityRole="alert" style={[t.meta, { paddingHorizontal: gutter, paddingBottom: 8 }]}>{paste.message}</Text>}
 
-      {query.isPending ? <View accessibilityLabel="Loading linked items" style={{ paddingHorizontal: gutter, paddingTop: 12, gap: 18 }}>
+      {query.isPending ? <View accessibilityLabel={uiText("ui.linked.loadingLinkedItems")} style={{ paddingHorizontal: gutter, paddingTop: 12, gap: 18 }}>
         {[0, 1, 2].map(i => <View key={i} style={{ flexDirection: "row", gap: 12 }}>
           <Skeleton width={14} height={14} radius={7} color={skeletonColor(c)} />
           <View style={{ flex: 1, gap: 7 }}><Skeleton width={i === 1 ? "62%" : "78%"} height={10} color={skeletonColor(c)} /><Skeleton width="44%" height={8} color={skeletonColor(c)} /></View>
         </View>)}
       </View>
-      : query.error ? <Text accessibilityRole="alert" style={[t.meta, { paddingHorizontal: gutter, paddingTop: 8, color: c.statusDanger }]}>Couldn't load the list: {errorText(query.error)}</Text>
+      : query.error ? <Text accessibilityRole="alert" style={[t.meta, { paddingHorizontal: gutter, paddingTop: 8, color: c.statusDanger }]}>{uiText("ui.linked.couldnTLoadTheList")} {errorText(query.error)}</Text>
       : !items.length ? <Text style={[t.meta, { paddingHorizontal: gutter, paddingTop: 8, fontSize: compact ? 14 : 13, lineHeight: compact ? 20 : 18 }]}>{LINKED_EMPTY}</Text>
-      : !groups.length && !spec && !paste ? <Text style={[t.meta, { paddingHorizontal: gutter, paddingTop: 8 }]}>Nothing linked matches “{filter.trim()}”.</Text>
+      : !groups.length && !spec && !paste ? <Text style={[t.meta, { paddingHorizontal: gutter, paddingTop: 8 }]}>{uiText("ui.linked.nothingLinkedMatches")}{filter.trim()}”.</Text>
       : <>{spec && <View style={{ paddingTop: compact ? 10 : 8 }}>
         <LinkedRow item={spec} mainAgentId={w.mainAgentId} theme={theme} compact={compact} gutter={gutter} menuOpen={menu === spec.key}
           onMenu={() => setMenu(m => m === spec.key ? null : spec.key)} onEditSpec={() => { setMenu(null); onEditSpec(); }} onRemove={() => undefined} />
@@ -252,9 +255,9 @@ export function LinkedSheet({ workspace: w, theme, compact, open, onClose, onEdi
         {g.rows.map(i => <LinkedRow key={i.key} item={i} mainAgentId={w.mainAgentId} theme={theme} compact={compact} gutter={gutter} menuOpen={menu === i.key}
           onMenu={() => setMenu(m => m === i.key ? null : i.key)} onEditSpec={() => { setMenu(null); onEditSpec(); }}
           onRemove={label => { setMenu(null); run.mutate({ action: "remove", ref: i.key, label }); }} />)}
-        {g.moreOpen > 0 && <FoldLine theme={theme} compact={compact} gutter={gutter} open={false} label={`Show ${g.moreOpen} more`} onPress={() => setExpanded(s => toggle(s, g.kind))} />}
+        {g.moreOpen > 0 && <FoldLine theme={theme} compact={compact} gutter={gutter} open={false} label={uiText("ui.linked.showMore", { value1: String(g.moreOpen) })} onPress={() => setExpanded(s => toggle(s, g.kind))} />}
         {g.done.length > 0 && <>
-          <FoldLine theme={theme} compact={compact} gutter={gutter} open={doneOpen.has(g.kind)} label={`${g.done.length} done`} onPress={() => setDoneOpen(s => toggle(s, g.kind))} />
+          <FoldLine theme={theme} compact={compact} gutter={gutter} open={doneOpen.has(g.kind)} label={uiText("ui.linked.done", { value1: String(g.done.length) })} onPress={() => setDoneOpen(s => toggle(s, g.kind))} />
           {doneOpen.has(g.kind) && g.done.map(i => <LinkedRow key={i.key} item={i} mainAgentId={w.mainAgentId} theme={theme} compact={compact} gutter={gutter} menuOpen={menu === i.key}
             onMenu={() => setMenu(m => m === i.key ? null : i.key)} onEditSpec={() => { setMenu(null); onEditSpec(); }}
             onRemove={label => { setMenu(null); run.mutate({ action: "remove", ref: i.key, label }); }} />)}
@@ -266,8 +269,9 @@ export function LinkedSheet({ workspace: w, theme, compact, open, onClose, onEdi
 }
 
 function FoldLine({ theme, compact, gutter, open, label, onPress }: { theme: Theme; compact: boolean; gutter: number; open: boolean; label: string; onPress: () => void }) {
+  const uiText = useText();
   const c = theme.colors;
-  return <Pressable accessibilityRole="button" aria-expanded={open} accessibilityState={{ expanded: open }} accessibilityLabel={open ? `Hide ${label}` : label} onPress={onPress}
+  return <Pressable accessibilityRole="button" aria-expanded={open} accessibilityState={{ expanded: open }} accessibilityLabel={open ? uiText("ui.linked.hide", { value1: String(label) }) : label} onPress={onPress}
     style={state => ({ flexDirection: "row", alignItems: "center", gap: 6, paddingLeft: gutter + 28, paddingRight: gutter, minHeight: compact ? 44 : 30,
       backgroundColor: state.pressed ? c.surface2 : hovered(state) ? c.surface1 : "transparent" })}>
     <Icon name={open ? "ChevronDown" : "ChevronRight"} size={13} color={c.foregroundMuted} />
@@ -282,6 +286,7 @@ function FoldLine({ theme, compact, gutter, open, label, onPress }: { theme: The
 function LinkedRow({ item: i, mainAgentId, theme, compact, gutter, menuOpen, onMenu, onRemove, onEditSpec }: {
   item: LinkedViewItem; mainAgentId: string | null; theme: Theme; compact: boolean; gutter: number; menuOpen: boolean; onMenu: () => void; onRemove: (label: string) => void; onEditSpec: () => void;
 }) {
+  const uiText = useText();
   const c = theme.colors; const t = text(c, compact);
   const r = linkedRow(i, mainAgentId);
   const openUrl = useOpenLink();
@@ -298,7 +303,7 @@ function LinkedRow({ item: i, mainAgentId, theme, compact, gutter, menuOpen, onM
   return <View {...({ onMouseEnter: () => setHover(true), onMouseLeave: () => setHover(false), onFocus: () => setFocus(true), onBlur: () => setFocus(false) } as object)}
     style={{ backgroundColor: menuOpen ? c.surface1 : "transparent" }}>
     <View style={{ flexDirection: "row", alignItems: "flex-start" }}>
-      <Pressable ref={rowRef as never} hintTitle={false} accessibilityRole="link" accessibilityLabel={`${r.lead ? `${r.lead} ` : ""}${r.title}${r.spec ? ", spec" : ""}. ${r.meta}`} accessibilityHint={pr ? "Opens it in Pull requests; hover to preview" : url ? "Opens in the browser" : undefined}
+      <Pressable ref={rowRef as never} hintTitle={false} accessibilityRole="link" accessibilityLabel={`${r.lead ? `${r.lead} ` : ""}${r.title}${r.spec ? uiText("ui.linked.spec") : ""}. ${r.meta}`} accessibilityHint={pr ? uiText("ui.linked.opensItInPullRequestsHoverTo") : url ? uiText("ui.linked.opensInTheBrowser") : undefined}
         disabled={!url} onPress={e => { if (pr) pr.onPress(e); else if (url) openUrl(url); }} onLongPress={pr?.onLongPress}
         style={state => ({ flex: 1, minWidth: 0, flexDirection: "row", gap: 12, paddingLeft: gutter, paddingRight: 4, paddingVertical: compact ? 10 : 8,
           backgroundColor: state.pressed ? c.surface2 : hovered(state) && !menuOpen ? c.surface1 : "transparent" })}>
@@ -314,14 +319,14 @@ function LinkedRow({ item: i, mainAgentId, theme, compact, gutter, menuOpen, onM
         </View>
       </Pressable>
       <View style={{ paddingRight: gutter - (compact ? 10 : 4), paddingTop: compact ? 2 : 6, opacity: showMenu ? 1 : 0 }}>
-        <IconButton theme={theme} compact={compact} icon="Ellipsis" label={`Actions for ${r.label}`} onPress={onMenu} />
+        <IconButton theme={theme} compact={compact} icon="Ellipsis" label={uiText("ui.linked.actionsFor", { value1: String(r.label) })} onPress={onMenu} />
       </View>
     </View>
     {pr?.preview}
     {menuOpen && <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8, paddingLeft: gutter + 28, paddingRight: gutter, paddingBottom: 10 }}>
-      {url && <Button theme={theme} compact={compact} icon="Copy" title="Copy link" onPress={() => { void copyText(url).then(() => toast.show("Link copied"), () => toast.error("Couldn't copy the link")); onMenu(); }} />}
-      {r.spec ? <Button theme={theme} compact={compact} icon="Pencil" title="Edit spec link…" onPress={onEditSpec} />
-        : <Button theme={theme} compact={compact} kind="danger" icon="Trash2" title="Remove" accessibilityLabel={`Remove ${r.label}`} onPress={() => onRemove(r.label)} />}
+      {url && <Button theme={theme} compact={compact} icon="Copy" title={uiText("ui.linked.copyLink")} onPress={() => { void copyText(url).then(() => toast.show("Link copied"), () => toast.error("Couldn't copy the link")); onMenu(); }} />}
+      {r.spec ? <Button theme={theme} compact={compact} icon="Pencil" title={uiText("ui.linked.editSpecLink")} onPress={onEditSpec} />
+        : <Button theme={theme} compact={compact} kind="danger" icon="Trash2" title={uiText("ui.linked.remove")} accessibilityLabel={uiText("ui.linked.remove2", { value1: String(r.label) })} onPress={() => onRemove(r.label)} />}
     </View>}
   </View>;
 }
@@ -341,13 +346,13 @@ export function usePinResource(workspaceId: string): { pin: (i: Pick<LinkedViewI
     void cache.invalidateQueries({ queryKey: linkedIndexKey });
   };
   return {
-    pin: i => void runAction({ label: "Pin", toast, run: () => write({ workspaceId, action: "add", ref: i.url ?? i.key, ...(i.title ? { title: i.title } : {}) }),
-      success: r => r.message ?? `Pinned ${label(i)}`, onSuccess: ({ message: _m, ...view }) => settle(view as LinkedView), failure: `${label(i)} not pinned` }, `pin:${i.key}`),
+    pin: i => void runAction({ label: textNow()("ui.linked.pin"), toast, run: () => write({ workspaceId, action: "add", ref: i.url ?? i.key, ...(i.title ? { title: i.title } : {}) }),
+      success: r => r.message ?? `Pinned ${label(i)}`, onSuccess: ({ message: _m, ...view }) => settle(view as LinkedView), failure: textNow()("ui.linked.notPinned", { value1: String(label(i)) }) }, `pin:${i.key}`),
     unpin: i => {
-      if (i.origin === "spec") void runAction({ label: "Unpin", toast, run: () => spec({ workspaceId, action: "remove" }), success: `Unpinned ${label(i)}`,
-        onSuccess: () => { settle(); void cache.invalidateQueries({ queryKey: workspaceKey(workspaceId) }); }, failure: `${label(i)} not unpinned` }, `pin:${i.key}`);
-      else void runAction({ label: "Unpin", toast, run: () => write({ workspaceId, action: "remove", ref: i.key }), success: `Unpinned ${label(i)}`,
-        onSuccess: ({ message: _m, ...view }) => settle(view as LinkedView), failure: `${label(i)} not unpinned` }, `pin:${i.key}`);
+      if (i.origin === "spec") void runAction({ label: textNow()("ui.linked.unpin"), toast, run: () => spec({ workspaceId, action: "remove" }), success: textNow()("ui.linked.unpinned", { value1: String(label(i)) }),
+        onSuccess: () => { settle(); void cache.invalidateQueries({ queryKey: workspaceKey(workspaceId) }); }, failure: textNow()("ui.linked.notUnpinned", { value1: String(label(i)) }) }, `pin:${i.key}`);
+      else void runAction({ label: textNow()("ui.linked.unpin"), toast, run: () => write({ workspaceId, action: "remove", ref: i.key }), success: textNow()("ui.linked.unpinned", { value1: String(label(i)) }),
+        onSuccess: ({ message: _m, ...view }) => settle(view as LinkedView), failure: textNow()("ui.linked.notUnpinned", { value1: String(label(i)) }) }, `pin:${i.key}`);
     },
   };
 }

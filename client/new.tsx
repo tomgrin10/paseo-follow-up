@@ -33,7 +33,7 @@ import { pushToast } from "./toast-store";
 import { tint, withAlpha, type Colors, type Theme } from "./theme";
 import { createHostSlot } from "./host-slot";
 import { FILL, FullWindow } from "./full-window";
-import { NEW_NAME, NEW_OF, NEW_WORK } from "../shared/new-name";
+import { NEW_OF, NEW_WORK } from "../shared/new-name";
 import { useText } from "./i18n";
 import type { Tr } from "../shared/i18n";
 import type { FleetCopy, FleetSources } from "./fleet";
@@ -124,9 +124,10 @@ export function ProjectLead({ projectId, name, hostId, c, size = 14 }: { project
 
 /** The ambiguous project's chips: the first CHOICES_SHOWN candidates, then "Other…" when there are more. */
 function ProjectChips({ plan, c, compact, onPick, other, hostId }: { plan: DispatchPlan; c: Colors; compact: boolean; onPick: (projectId: string) => void; other: { open: boolean; onPress: () => void }; hostId: string | null }) {
+  const uiText = useText();
   return <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}>
-    {plan.where.candidates.slice(0, CHOICES_SHOWN).map(p => <Chip key={p.id} c={c} compact={compact} lead={<ProjectLead projectId={p.id} name={p.name} hostId={hostId} c={c} />} choice label={p.name} tag={p.named ? "in your words" : p.lastUsed ? "last used" : undefined} accessibilityLabel={`Start in ${p.name}`} onPress={() => onPick(p.id)} />)}
-    {plan.where.candidates.length > CHOICES_SHOWN && <Chip c={c} compact={compact} label="Other…" open={other.open} accessibilityLabel="Another project" onPress={other.onPress} />}
+    {plan.where.candidates.slice(0, CHOICES_SHOWN).map(p => <Chip key={p.id} c={c} compact={compact} lead={<ProjectLead projectId={p.id} name={p.name} hostId={hostId} c={c} />} choice label={p.name} tag={p.named ? "in your words" : p.lastUsed ? "last used" : undefined} accessibilityLabel={uiText("ui.new.startIn", { value1: String(p.name) })} onPress={() => onPick(p.id)} />)}
+    {plan.where.candidates.length > CHOICES_SHOWN && <Chip c={c} compact={compact} label={uiText("ui.new.other")} open={other.open} accessibilityLabel={uiText("ui.new.anotherProject")} onPress={other.onPress} />}
   </View>;
 }
 
@@ -175,6 +176,7 @@ type Open = null | "project" | "base" | "workspace" | "branch" | "title" | "agen
 
 /** `images`: how many pasted images go with the words, so what is sent is on screen before the click. */
 function SourceCard({ plan, c, compact, images = 0 }: { plan: DispatchPlan; c: Colors; compact: boolean; images?: number }) {
+  const uiText = useText();
   const s = plan.source;
   const body = s.kind === "text" ? "" : s.body.replace(/\s+/g, " ").trim();
   return <View style={{ borderWidth: 1, borderColor: c.border, borderRadius: 10, padding: compact ? 14 : 14, gap: 6, backgroundColor: c.surface1 }}>
@@ -183,11 +185,11 @@ function SourceCard({ plan, c, compact, images = 0 }: { plan: DispatchPlan; c: C
       <Text style={{ color: c.foregroundMuted, fontSize: 12 }}>{sourceLine(s)}{images ? ` · ${imagesWord(images)}` : ""}</Text>
       {/* Linear's state is a fact, not an ask: neutral like the team tag (amber is the project card's alone). */}
       {s.state && <View style={{ paddingHorizontal: 6, borderRadius: 4, backgroundColor: c.surface2 }}><Text style={{ color: c.foreground, fontSize: 12 }}>{s.state}</Text></View>}
-      {s.team && <View style={{ paddingHorizontal: 6, borderRadius: 4, backgroundColor: c.surface2 }}><Text style={{ color: c.foregroundMuted, fontSize: 12 }}>Team {s.team}</Text></View>}
+      {s.team && <View style={{ paddingHorizontal: 6, borderRadius: 4, backgroundColor: c.surface2 }}><Text style={{ color: c.foregroundMuted, fontSize: 12 }}>{uiText("ui.new.team")} {s.team}</Text></View>}
     </View>
     <RichText plain accessibilityRole="header" numberOfLines={3} style={{ color: c.foreground, fontSize: compact ? 16 : 15, lineHeight: compact ? 22 : 21, fontWeight: "600" }}>{s.kind === "text" ? s.body || s.title : s.title}</RichText>
     {!!body && <Text numberOfLines={2} style={{ color: c.foregroundMuted, fontSize: 13, lineHeight: 18 }}>{body}</Text>}
-    {!s.read && s.kind === "linear" && <Text style={{ color: c.foregroundMuted, fontSize: 12 }}>Linear couldn't be read: the agent gets the key and link and reads it itself.</Text>}
+    {!s.read && s.kind === "linear" && <Text style={{ color: c.foregroundMuted, fontSize: 12 }}>{uiText("ui.new.linearCouldnTBeReadTheAgent")}</Text>}
   </View>;
 }
 
@@ -209,6 +211,7 @@ function Preview({ plan, overrides, setOverrides, c, compact, busy, catalog, loa
   catalog: Catalog | null; loadCatalog: () => void; projects: { id: string; name: string; hint?: string; hostId?: string; projectId?: string }[] | null; loadProjects: () => void; saveBase: (projectId: string, base: string) => void;
   instructions: boolean; setInstructions: (v: boolean) => void; reopen?: "agent" | "base" | null;
 }) {
+  const uiText = useText();
   const [open, setOpen] = useState<Open>(reopen ?? null);
   useEffect(() => { if (reopen === "agent") loadCatalog(); }, []); // eslint-disable-line react-hooks/exhaustive-deps
   const toggle = (o: Open) => setOpen(v => v === o ? null : o);
@@ -216,7 +219,7 @@ function Preview({ plan, overrides, setOverrides, c, compact, busy, catalog, loa
   const pr = plan.source.kind === "pr";
   const ambiguous = plan.where.how === "ambiguous";
   const { ask: askLine, note: noteLine } = ambiguousNote(plan.source.team, plan.where.reason);
-  const candidates = (projects ?? plan.where.candidates.map(x => ({ id: x.id, name: x.name }))).map(p => ({ id: p.id, label: p.name, on: p.id === plan.where.projectId, hint: (p as { hint?: string }).hint ?? (plan.where.candidates.find(x => x.id === p.id)?.lastUsed ? "last used" : undefined),
+  const candidates = (projects ?? plan.where.candidates.map(x => ({ id: x.id, name: x.name }))).map(p => ({ id: p.id, label: p.name, on: p.id === plan.where.projectId, hint: (p as { hint?: string }).hint ?? (plan.where.candidates.find(x => x.id === p.id)?.lastUsed ? uiText("ui.new.lastUsed") : undefined),
     // Another host's project (a Host row's "other:N") wears that host's icon.
     lead: <ProjectLead projectId={(p as { projectId?: string }).projectId ?? p.id} name={p.name} hostId={(p as { hostId?: string }).hostId ?? projectHost} c={c} /> }));
   const provider = catalog?.providers.find(p => p.id === (overrides.agent?.provider ?? plan.agentPick.picked?.provider));
@@ -226,8 +229,8 @@ function Preview({ plan, overrides, setOverrides, c, compact, busy, catalog, loa
     {plan.existing && <View accessibilityRole="alert" style={{ flexDirection: "row", gap: 10, padding: 12, borderRadius: 8, backgroundColor: c.surface2 }}>
       <Icon name="ExternalLink" size={16} color={c.foreground} />
       <View style={{ flex: 1 }}>
-        <Text style={{ color: c.foreground, fontSize: 13, fontWeight: "600" }}>{plan.source.key ?? "This"} already has a workspace: {plan.existing.title}</Text>
-        <Text style={{ color: c.foregroundMuted, fontSize: 12 }}>Open it to carry on there, or start another workspace below.</Text>
+        <Text style={{ color: c.foreground, fontSize: 13, fontWeight: "600" }}>{plan.source.key ?? uiText("ui.new.this")} {uiText("ui.new.alreadyHasAWorkspace")} {plan.existing.title}</Text>
+        <Text style={{ color: c.foregroundMuted, fontSize: 12 }}>{uiText("ui.new.openItToCarryOnThereOr")}</Text>
       </View>
     </View>}
     {ambiguous ? <View style={{ gap: 8, padding: 12, borderRadius: 8, borderWidth: 1, borderColor: withAlpha(c.statusWarning, 0.5), backgroundColor: tint(c.statusWarning, c) }}>
@@ -235,59 +238,59 @@ function Preview({ plan, overrides, setOverrides, c, compact, busy, catalog, loa
       {!!noteLine && <Text style={{ color: c.foreground, fontSize: 12 }}>{noteLine}</Text>}
       <ProjectChips plan={plan} c={c} compact={compact} onPick={projectId => set({ projectId })} other={{ open: open === "project", onPress: () => { loadProjects(); toggle("project"); } }} hostId={projectHost} />
     </View>
-      : <Field c={c} compact={compact} label="Project" reason={<Text style={{ color: c.foregroundMuted, fontSize: 12 }}>{plan.where.how === "words" ? plan.where.reason : plan.where.guess ? "Guess: last used project" : plan.where.how === "picked" && plan.source.team ? `Saved for ${plan.source.team} · change it in Settings → ${NEW_WORK}` : plan.where.reason}</Text>}>
-        <Chip c={c} compact={compact} lead={<ProjectLead projectId={plan.where.projectId} name={plan.where.projectName ?? ""} hostId={projectHost} c={c} />} label={plan.where.projectName ?? "Pick"} dashed={plan.where.guess} open={open === "project"} accessibilityLabel={`Project: ${plan.where.projectName}. Change`} onPress={() => { loadProjects(); toggle("project"); }} />
+      : <Field c={c} compact={compact} label={uiText("ui.new.project")} reason={<Text style={{ color: c.foregroundMuted, fontSize: 12 }}>{plan.where.how === "words" ? plan.where.reason : plan.where.guess ? uiText("ui.new.guessLastUsedProject") : plan.where.how === "picked" && plan.source.team ? uiText("ui.new.savedForChangeItInSettings", { value1: String(plan.source.team), value2: String(NEW_WORK) }) : plan.where.reason}</Text>}>
+        <Chip c={c} compact={compact} lead={<ProjectLead projectId={plan.where.projectId} name={plan.where.projectName ?? ""} hostId={projectHost} c={c} />} label={plan.where.projectName ?? uiText("ui.new.pick")} dashed={plan.where.guess} open={open === "project"} accessibilityLabel={uiText("ui.new.projectChange", { value1: String(plan.where.projectName) })} onPress={() => { loadProjects(); toggle("project"); }} />
       </Field>}
     {open === "project" && <Choices c={c} compact={compact} items={candidates} onPick={id => { if (pickProject) pickProject(id); else set({ projectId: id }); setOpen(null); }} onClose={() => setOpen(null)} />}
-    {ambiguous ? <Text style={{ color: c.foregroundMuted, fontSize: 13 }}>From, branch and agent fill in once you pick a project.</Text> : <View style={{ gap: compact ? 16 : 14 }}>
-      {plan.base && <Field c={c} compact={compact} label="From" reason={<Text style={{ color: c.foregroundMuted, fontSize: 12 }}>{plan.base.reason}</Text>}>
-        {open === "base" ? <EditLine c={c} compact={compact} label="Base branch" value={plan.base.name} onDone={v => { setOpen(null); if (v && v !== plan.base?.name) { set({ base: v }); if (plan.where.projectId) saveBase(plan.where.projectId, v); } }} />
-          : <Chip c={c} compact={compact} label={plan.base.name} icon="GitBranch" accessibilityLabel={`Base branch ${plan.base.name}. Change`} onPress={() => toggle("base")} />}
+    {ambiguous ? <Text style={{ color: c.foregroundMuted, fontSize: 13 }}>{uiText("ui.new.fromBranchAndAgentFillInOnce")}</Text> : <View style={{ gap: compact ? 16 : 14 }}>
+      {plan.base && <Field c={c} compact={compact} label={uiText("ui.new.from")} reason={<Text style={{ color: c.foregroundMuted, fontSize: 12 }}>{plan.base.reason}</Text>}>
+        {open === "base" ? <EditLine c={c} compact={compact} label={uiText("ui.new.baseBranch")} value={plan.base.name} onDone={v => { setOpen(null); if (v && v !== plan.base?.name) { set({ base: v }); if (plan.where.projectId) saveBase(plan.where.projectId, v); } }} />
+          : <Chip c={c} compact={compact} label={plan.base.name} icon="GitBranch" accessibilityLabel={uiText("ui.new.baseBranchChange", { value1: String(plan.base.name) })} onPress={() => toggle("base")} />}
       </Field>}
-      {!pr && <Field c={c} compact={compact} label="Workspace">
-        <Chip c={c} compact={compact} icon={plan.workspace === "local" ? "Folder" : "GitFork"} label={plan.workspace === "local" ? "Project directory" : "New worktree"} open={open === "workspace"} accessibilityLabel="Workspace. Change" onPress={() => toggle("workspace")} />
+      {!pr && <Field c={c} compact={compact} label={uiText("ui.new.workspace")}>
+        <Chip c={c} compact={compact} icon={plan.workspace === "local" ? "Folder" : "GitFork"} label={plan.workspace === "local" ? uiText("ui.new.projectDirectory") : uiText("ui.new.newWorktree")} open={open === "workspace"} accessibilityLabel={uiText("ui.new.workspaceChange")} onPress={() => toggle("workspace")} />
       </Field>}
-      {open === "workspace" && <Choices c={c} compact={compact} items={[...(plan.takesWorktree !== false || plan.workspace === "worktree" ? [{ id: "worktree" as const, label: "New worktree", hint: "its own branch and folder", on: plan.workspace === "worktree" }] : []), { id: "local" as const, label: "Project directory", hint: "work in the checkout itself", on: plan.workspace === "local" }]} onPick={id => { set({ workspace: id }); setOpen(null); }} />}
-      {plan.branch && <Field c={c} compact={compact} label="Branch">
-        {open === "branch" ? <EditLine c={c} compact={compact} mono label="Branch" value={plan.branch} onDone={v => { setOpen(null); if (v && v !== plan.branch) set({ branch: v }); }} />
-          : <Pressable accessibilityRole="button" accessibilityLabel={`Branch ${plan.branch}. Edit`} onPress={() => toggle("branch")} style={{ flexDirection: "row", alignItems: "center", gap: 8, minHeight: compact ? 44 : 30, flexShrink: 1 }}>
+      {open === "workspace" && <Choices c={c} compact={compact} items={[...(plan.takesWorktree !== false || plan.workspace === "worktree" ? [{ id: "worktree" as const, label: uiText("ui.new.newWorktree"), hint: uiText("ui.new.itsOwnBranchAndFolder"), on: plan.workspace === "worktree" }] : []), { id: "local" as const, label: uiText("ui.new.projectDirectory"), hint: uiText("ui.new.workInTheCheckoutItself"), on: plan.workspace === "local" }]} onPick={id => { set({ workspace: id }); setOpen(null); }} />}
+      {plan.branch && <Field c={c} compact={compact} label={uiText("ui.new.branch")}>
+        {open === "branch" ? <EditLine c={c} compact={compact} mono label={uiText("ui.new.branch")} value={plan.branch} onDone={v => { setOpen(null); if (v && v !== plan.branch) set({ branch: v }); }} />
+          : <Pressable accessibilityRole="button" accessibilityLabel={uiText("ui.new.branchEdit", { value1: String(plan.branch) })} onPress={() => toggle("branch")} style={{ flexDirection: "row", alignItems: "center", gap: 8, minHeight: compact ? 44 : 30, flexShrink: 1 }}>
             <Text numberOfLines={1} style={{ color: c.foreground, fontFamily: MONO, fontSize: 12, flexShrink: 1 }}>{plan.branch}</Text><Icon name="Pencil" size={13} color={c.foregroundMuted} />
           </Pressable>}
       </Field>}
-      <Field c={c} compact={compact} label="Title">
-        {open === "title" ? <EditLine c={c} compact={compact} label="Title" value={plan.title} onDone={v => { setOpen(null); if (v && v !== plan.title) set({ title: v }); }} />
-          : <Pressable accessibilityRole="button" accessibilityLabel={`Title ${plan.title}. Edit`} onPress={() => toggle("title")} style={{ flexDirection: "row", alignItems: "center", gap: 8, minHeight: compact ? 44 : 30, flexShrink: 1 }}>
+      <Field c={c} compact={compact} label={uiText("ui.new.title")}>
+        {open === "title" ? <EditLine c={c} compact={compact} label={uiText("ui.new.title")} value={plan.title} onDone={v => { setOpen(null); if (v && v !== plan.title) set({ title: v }); }} />
+          : <Pressable accessibilityRole="button" accessibilityLabel={uiText("ui.new.titleEdit", { value1: String(plan.title) })} onPress={() => toggle("title")} style={{ flexDirection: "row", alignItems: "center", gap: 8, minHeight: compact ? 44 : 30, flexShrink: 1 }}>
             <Text numberOfLines={1} style={{ color: c.foreground, fontSize: compact ? 14 : 13, flexShrink: 1 }}>{plan.title}</Text><Icon name="Pencil" size={13} color={c.foregroundMuted} />
           </Pressable>}
       </Field>
-      <Field c={c} compact={compact} label="Agent" reason={<Text style={{ color: c.foregroundMuted, fontSize: 12 }}>{plan.agentPick.isDefault ? "Follow-up's default" : "For this one"}</Text>}>
-        <Chip c={c} compact={compact} icon="Bot" label={agentText(plan)} open={open === "agent"} accessibilityLabel={`Agent ${agentText(plan)}. Change`} onPress={() => { loadCatalog(); toggle("agent"); }} />
+      <Field c={c} compact={compact} label={uiText("ui.new.agent")} reason={<Text style={{ color: c.foregroundMuted, fontSize: 12 }}>{plan.agentPick.isDefault ? uiText("ui.new.followUpSDefault") : uiText("ui.new.forThisOne")}</Text>}>
+        <Chip c={c} compact={compact} icon="Bot" label={agentText(plan)} open={open === "agent"} accessibilityLabel={uiText("ui.new.agentChange", { value1: String(agentText(plan)) })} onPress={() => { loadCatalog(); toggle("agent"); }} />
       </Field>
-      {open === "agent" && (!catalog ? <AfterDelay><View accessible accessibilityLabel="Loading agents" style={{ flexDirection: "row", flexWrap: "wrap", gap: 6 }}>{[88, 72, 96].map(w => <Skeleton key={w} width={w} height={compact ? 44 : 32} radius={8} color={skeletonColor(c)} />)}</View></AfterDelay> : <View style={{ gap: 6 }}>
+      {open === "agent" && (!catalog ? <AfterDelay><View accessible accessibilityLabel={uiText("ui.new.loadingAgents")} style={{ flexDirection: "row", flexWrap: "wrap", gap: 6 }}>{[88, 72, 96].map(w => <Skeleton key={w} width={w} height={compact ? 44 : 32} radius={8} color={skeletonColor(c)} />)}</View></AfterDelay> : <View style={{ gap: 6 }}>
         <Choices c={c} compact={compact} items={catalog.providers.filter(p => p.available).map(p => ({ id: p.id, label: p.label, on: p.id === provider?.id }))} onPick={id => set({ agent: { provider: id } })} />
         {provider && provider.models.length > 0 && <Choices c={c} compact={compact} items={provider.models.map(m => ({ id: m.id, label: m.label, on: m.id === (overrides.agent?.model ?? plan.agentPick.picked?.model) }))} onPick={id => set({ agent: { ...overrides.agent, provider: provider.id, model: id } })} onClose={() => setOpen(null)} />}
         {provider && provider.modes.length > 0 && <Choices c={c} compact={compact} items={provider.modes.map(m => ({ id: m.id, label: m.label, on: m.id === (overrides.agent?.mode ?? plan.agentPick.picked?.mode) }))} onPick={id => { set({ agent: { ...overrides.agent, provider: provider.id, mode: id } }); setOpen(null); }} />}
       </View>)}
-      <Pressable accessibilityRole="button" accessibilityState={{ expanded: instructions }} accessibilityLabel={instructions ? "Hide instructions" : "Show instructions"} onPress={() => setInstructions(!instructions)}
+      <Pressable accessibilityRole="button" accessibilityState={{ expanded: instructions }} accessibilityLabel={instructions ? uiText("ui.new.hideInstructions") : uiText("ui.new.showInstructions")} onPress={() => setInstructions(!instructions)}
         style={{ flexDirection: "row", alignItems: "center", gap: 8, minHeight: 44 }}>
         <Icon name={instructions ? "ChevronDown" : "ChevronRight"} size={15} color={c.foreground} />
-        <Text style={{ color: c.foreground, fontSize: compact ? 14 : 13, fontWeight: "500" }}>{instructions ? "Hide instructions" : "Show instructions"}</Text>
-        {!compact && <Text style={{ color: c.foregroundMuted, fontSize: 12, flex: 1 }}>what the agent gets as its first message</Text>}
-        {!compact && <Kbd c={c} label={isMac() ? "⌘I" : "Ctrl I"} />}
+        <Text style={{ color: c.foreground, fontSize: compact ? 14 : 13, fontWeight: "500" }}>{instructions ? uiText("ui.new.hideInstructions") : uiText("ui.new.showInstructions")}</Text>
+        {!compact && <Text style={{ color: c.foregroundMuted, fontSize: 12, flex: 1 }}>{uiText("ui.new.whatTheAgentGetsAsItsFirst")}</Text>}
+        {!compact && <Kbd c={c} label={isMac() ? uiText("ui.new.i") : uiText("ui.new.ctrlI")} />}
       </Pressable>
       {instructions && <View style={{ borderRadius: 8, backgroundColor: c.surface1, borderWidth: 1, borderColor: c.border, padding: 12, gap: 8 }}>
         {/* Its own scroll past ~16 lines, so opening it always shows the start and the pane scrolls to it (NewDialog). */}
         <ScrollView style={{ maxHeight: compact ? 320 : 280 }} nestedScrollEnabled>
           <Text selectable style={{ color: c.foreground, fontSize: 12, lineHeight: 18, fontFamily: MONO }}>{plan.instructions}</Text>
         </ScrollView>
-        <Text style={{ color: c.foregroundMuted, fontSize: 12 }}>Follow-up then adds its usual workspace instructions.</Text>
+        <Text style={{ color: c.foregroundMuted, fontSize: 12 }}>{uiText("ui.new.followUpThenAddsItsUsualWorkspace")}</Text>
       </View>}
-      {open === "note" || overrides.note ? <ImageField model={img} theme={{ colors: c }} compact={compact} row={compact}><DictatedField theme={{ colors: c } as Theme} compact={compact} multiline autoFocus={open === "note"} value={overrides.note ?? ""} onChangeText={note => set({ note })} placeholder="A note for the agent" placeholderTextColor={c.foregroundMuted} accessibilityLabel="Note for the agent"
+      {open === "note" || overrides.note ? <ImageField model={img} theme={{ colors: c }} compact={compact} row={compact}><DictatedField theme={{ colors: c } as Theme} compact={compact} multiline autoFocus={open === "note"} value={overrides.note ?? ""} onChangeText={note => set({ note })} placeholder={uiText("ui.new.aNoteForTheAgent")} placeholderTextColor={c.foregroundMuted} accessibilityLabel={uiText("ui.new.noteForTheAgent")}
         style={{ minHeight: 64, borderWidth: 1, borderColor: c.border, borderRadius: 8, padding: 10, color: c.foreground, backgroundColor: c.surface0, fontSize: 13, textAlignVertical: "top" }} /></ImageField>
-        : <Pressable accessibilityRole="button" accessibilityLabel="Add a note for the agent" onPress={() => setOpen("note")} style={{ flexDirection: "row", alignItems: "center", gap: 8, minHeight: 44 }}>
+        : <Pressable accessibilityRole="button" accessibilityLabel={uiText("ui.new.addANoteForTheAgent")} onPress={() => setOpen("note")} style={{ flexDirection: "row", alignItems: "center", gap: 8, minHeight: 44 }}>
           <Icon name="Plus" size={15} color={c.foregroundMuted} />
-          <Text style={{ color: c.foreground, fontSize: compact ? 14 : 13 }}>Add a note for the agent</Text>
-          {!compact && <Text style={{ color: c.foregroundMuted, fontSize: 12 }}>goes after the action's instructions</Text>}
+          <Text style={{ color: c.foreground, fontSize: compact ? 14 : 13 }}>{uiText("ui.new.addANoteForTheAgent")}</Text>
+          {!compact && <Text style={{ color: c.foregroundMuted, fontSize: 12 }}>{uiText("ui.new.goesAfterTheActionSInstructions")}</Text>}
         </Pressable>}
     </View>}
   </View>;
@@ -323,30 +326,31 @@ function HostRow({ options, chosen, why, moved, onPick, c, compact, tr }: { opti
 
 /** `picked`: the project picked for the selected row in this dialog ("→ web"), which its route line shows at once. */
 function ListRow({ row, selected, c, compact, onPress, chevron, picked }: { row: NewRow; selected: boolean; c: Colors; compact: boolean; onPress: () => void; chevron: boolean; picked?: string | null }) {
+  const uiText = useText();
   const base = (s: Hover): ViewStyle => ({ flexDirection: "row", alignItems: "flex-start", gap: 10, paddingVertical: compact ? 12 : 9, paddingHorizontal: compact ? 16 : 12, borderLeftWidth: 2,
     borderLeftColor: selected ? c.foreground : "transparent", backgroundColor: selected ? c.surface2 : s.hovered ? c.surface1 : "transparent", borderRadius: compact ? 0 : 6, minHeight: compact ? 56 : 0 });
-  if (row.kind === "search") return <Pressable accessibilityRole="button" accessibilityLabel={`Search all of Linear for ${row.query}`} onPress={onPress} style={base}>
+  if (row.kind === "search") return <Pressable accessibilityRole="button" accessibilityLabel={uiText("ui.new.searchAllOfLinearFor", { value1: String(row.query) })} onPress={onPress} style={base}>
     <Icon name="Search" size={15} color={c.foregroundMuted} />
-    <Text numberOfLines={1} style={{ color: c.foreground, fontSize: compact ? 14 : 13, flex: 1 }}>Search all of Linear for “{row.query}”</Text>
+    <Text numberOfLines={1} style={{ color: c.foreground, fontSize: compact ? 14 : 13, flex: 1 }}>{uiText("ui.new.searchAllOfLinearFor2")}{row.query}”</Text>
   </Pressable>;
-  if (row.kind === "words") return <Pressable accessibilityRole="button" accessibilityState={{ selected }} accessibilityLabel={`Start from your words: ${row.title}`} onPress={onPress} style={base}>
+  if (row.kind === "words") return <Pressable accessibilityRole="button" accessibilityState={{ selected }} accessibilityLabel={uiText("ui.new.startFromYourWords", { value1: String(row.title) })} onPress={onPress} style={base}>
     <Icon name="Type" size={15} color={c.foregroundMuted} />
     <View style={{ flex: 1, minWidth: 0 }}>
-      <Text numberOfLines={1} style={{ color: c.foreground, fontSize: compact ? 15 : 13 }}>Start from your words</Text>
+      <Text numberOfLines={1} style={{ color: c.foreground, fontSize: compact ? 15 : 13 }}>{uiText("ui.new.startFromYourWords2")}</Text>
       <Text numberOfLines={1} style={{ color: c.foregroundMuted, fontSize: 12 }}>{row.title}</Text>
     </View>
     {chevron && <Icon name="ChevronRight" size={16} color={c.foregroundMuted} />}
   </Pressable>;
-  if (row.kind === "pasted") return <Pressable accessibilityRole="button" accessibilityState={{ selected }} accessibilityLabel={`Pasted: ${row.title}`} onPress={onPress} style={base}>
+  if (row.kind === "pasted") return <Pressable accessibilityRole="button" accessibilityState={{ selected }} accessibilityLabel={uiText("ui.new.pasted", { value1: String(row.title) })} onPress={onPress} style={base}>
     <KindGlyph kind={row.sourceKind} size={15} color={c.foregroundMuted} />
     <View style={{ flex: 1, minWidth: 0 }}>
       <Text numberOfLines={1} style={{ color: c.foreground, fontSize: compact ? 15 : 13 }}>{row.title}</Text>
-      <Text numberOfLines={1} style={{ color: c.foregroundMuted, fontSize: 12 }}>Pasted</Text>
+      <Text numberOfLines={1} style={{ color: c.foregroundMuted, fontSize: 12 }}>{uiText("ui.new.pasted2")}</Text>
     </View>
     {chevron && <Icon name="ChevronRight" size={16} color={c.foregroundMuted} />}
   </Pressable>;
   // a-taken-issue-is-not-a-suggestion: the issues a live workspace already has, folded into one quiet last row.
-  if (row.kind === "fold") return <Pressable accessibilityRole="button" accessibilityState={{ expanded: row.open, selected }} accessibilityLabel={`${row.title}. ${row.open ? "Hide them" : "Show them"}`} onPress={onPress}
+  if (row.kind === "fold") return <Pressable accessibilityRole="button" accessibilityState={{ expanded: row.open, selected }} accessibilityLabel={`${row.title}. ${row.open ? uiText("ui.new.hideThem") : uiText("ui.new.showThem")}`} onPress={onPress}
     style={(s: Hover) => ({ ...base(s), alignItems: "center", marginTop: compact ? 0 : 6 })}>
     <Icon name={row.open ? "ChevronDown" : "ChevronRight"} size={15} color={c.foregroundMuted} />
     <Text numberOfLines={1} style={{ color: c.foregroundMuted, fontSize: compact ? 14 : 12, flex: 1 }}>{row.title}</Text>
@@ -357,12 +361,12 @@ function ListRow({ row, selected, c, compact, onPress, chevron, picked }: { row:
   // A taken issue (inside the open fold) is muted: it's somebody's work already, and ↵ opens its workspace.
   const ink = row.taken && !selected ? c.foregroundMuted : c.foreground;
   const meta = [row.state, row.age].filter(Boolean).join(" · ");
-  return <Pressable accessibilityRole="button" accessibilityState={{ selected }} accessibilityLabel={`${row.key} ${row.title}, ${row.reason ? `${row.reason}, ` : ""}${row.state ? `${row.state}, ` : ""}${row.taken ? `already in ${route.text}` : route.text}`} onPress={onPress} style={base}>
+  return <Pressable accessibilityRole="button" accessibilityState={{ selected }} accessibilityLabel={`${row.key} ${row.title}, ${row.reason ? `${row.reason}, ` : ""}${row.state ? `${row.state}, ` : ""}${row.taken ? uiText("ui.new.alreadyIn", { value1: String(route.text) }) : route.text}`} onPress={onPress} style={base}>
     <View style={{ paddingTop: 2 }}><Icon name={row.icon} size={15} color={c.foregroundMuted} /></View>
     <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
       <Text numberOfLines={compact ? 2 : 1} style={{ color: ink, fontSize: compact ? 15 : 13 }}><Text style={{ color: c.foregroundMuted }}>{row.key}  </Text>{row.title}</Text>
       {/* A Compass suggestion says why it's on top, as Home's rows do (the reason line with its source). */}
-      {!!row.reason && <PriorityLine reason={row.reason} source={{ kind: "compass", label: "Sources" }} c={c} size={12} lines={compact ? 2 : 1} />}
+      {!!row.reason && <PriorityLine reason={row.reason} source={{ kind: "compass", label: uiText("ui.new.sources") }} c={c} size={12} lines={compact ? 2 : 1} />}
       <View style={{ flexDirection: "row", alignItems: "center", gap: 4, flexWrap: "wrap" }}>
         {!!meta && <Text style={{ color: c.foregroundMuted, fontSize: 12 }}>{meta} · </Text>}
         {route.tone === "open" && <Icon name="ExternalLink" size={12} color={routeColor} />}
@@ -394,14 +398,14 @@ function TaskField({ query, setQuery, img, c, compact }: { query: string; setQue
   const input = grow.ref;
   return <ImageField model={img} theme={{ colors: c }} compact={compact} attach="inline">
     <View style={{ borderWidth: focused ? 2 : 1, borderColor: focused ? c.accent : c.border, borderRadius: 10, padding: focused ? 0 : 1, backgroundColor: c.surface0 }}>
-      <DictatedField theme={{ colors: c } as Theme} compact={compact} ref={input as never} nativeID={NEW_FIELD_ID} value={query} onChangeText={setQuery} autoFocus={!compact} multiline placeholder="Describe the task, or paste a link" placeholderTextColor={c.foregroundMuted}
-        accessibilityLabel="Task" accessibilityHint={FIELD_HINT.desktop} autoCorrect={false} autoCapitalize="none" blurOnSubmit={false} onFocus={() => setFocused(true)} onBlur={() => setFocused(false)}
+      <DictatedField theme={{ colors: c } as Theme} compact={compact} ref={input as never} nativeID={NEW_FIELD_ID} value={query} onChangeText={setQuery} autoFocus={!compact} multiline placeholder={tr("ui.new.describeTheTaskOrPasteALink")} placeholderTextColor={c.foregroundMuted}
+        accessibilityLabel={tr("ui.new.task")} accessibilityHint={FIELD_HINT.desktop} autoCorrect={false} autoCapitalize="none" blurOnSubmit={false} onFocus={() => setFocused(true)} onBlur={() => setFocused(false)}
         onContentSizeChange={grow.onContentSizeChange}
         style={{ height: grow.height, color: c.foreground, fontSize: compact ? 16 : 15, lineHeight: 22, paddingHorizontal: 14, paddingTop: 12, paddingBottom: 4, textAlignVertical: "top", ...(Platform.OS === "web" ? { outlineStyle: "none", ...grow.resizeStyle } as object : {}) }} />
       <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "flex-end", gap: 4, paddingHorizontal: 6, paddingBottom: 6, minHeight: compact ? 44 : 32 }}>
-        <Text numberOfLines={1} style={{ flex: 1, color: c.foregroundMuted, fontSize: 12, paddingLeft: 8 }}>{query ? (compact ? "" : "⇧↵ new line") : FIELD_HINT[compact ? "phone" : "desktop"]}</Text>
+        <Text numberOfLines={1} style={{ flex: 1, color: c.foregroundMuted, fontSize: 12, paddingLeft: 8 }}>{query ? (compact ? "" : tr("ui.new.newLine")) : FIELD_HINT[compact ? "phone" : "desktop"]}</Text>
         {/* After ⌘V, the field's own paste hint, so the chip never reads as this button's key. */}
-        {!compact && !query && <Kbd c={c} label={isMac() ? "⌘V" : "Ctrl V"} />}
+        {!compact && !query && <Kbd c={c} label={isMac() ? tr("ui.new.v") : tr("ui.new.ctrlV")} />}
         <AttachImageButton model={img} theme={{ colors: c }} compact={compact} />
         {!!query && <Pressable {...hoverTitle(tr("common.clear"))} accessibilityRole="button" accessibilityLabel={tr("common.clear")} onPress={() => setQuery("")} style={{ width: compact ? 44 : 32, height: compact ? 44 : 32, alignItems: "center", justifyContent: "center" }}><Icon name="X" size={14} color={c.foregroundMuted} /></Pressable>}
       </View>
@@ -426,32 +430,32 @@ function SourcesPane({ sources, rows, selected, query, setQuery, onRow, onRefres
   return <View style={{ flex: 1, minHeight: 0 }}>
     {field && <View style={{ paddingHorizontal: 16, paddingTop: 12, paddingBottom: 8 }}><TaskField query={query} setQuery={setQuery} img={img} c={c} compact={compact} /></View>}
     <View style={{ flexDirection: "row", alignItems: "center", paddingHorizontal: compact ? 16 : 16, paddingVertical: 6, gap: 6 }}>
-      <Text style={{ color: c.foregroundMuted, fontSize: compact ? 13 : 11, fontWeight: "600", letterSpacing: compact ? 0 : 0.5, textTransform: compact ? "none" : "uppercase" }}>{searching ? "Linear" : status === "missing" ? "Start from" : "My issues"}</Text>
-      <Text numberOfLines={1} style={{ color: c.foregroundMuted, fontSize: 12, flex: 1 }}>{searching ? `· “${searching}”` : status === "missing" ? "· a link or your words" : "· Linear · in progress and todo"}</Text>
+      <Text style={{ color: c.foregroundMuted, fontSize: compact ? 13 : 11, fontWeight: "600", letterSpacing: compact ? 0 : 0.5, textTransform: compact ? "none" : "uppercase" }}>{searching ? "Linear" : status === "missing" ? tr("ui.new.startFrom") : tr("ui.new.myIssues")}</Text>
+      <Text numberOfLines={1} style={{ color: c.foregroundMuted, fontSize: 12, flex: 1 }}>{searching ? `· “${searching}”` : status === "missing" ? tr("ui.new.aLinkOrYourWords") : tr("ui.new.linearInProgressAndTodo")}</Text>
       {status === "ok" && <Pressable {...hoverTitle(tr("dispatch.iconLabel.readAgain"))} accessibilityRole="button" accessibilityLabel={tr("dispatch.iconLabel.readAgain")} hitSlop={8} onPress={onRefresh} style={{ width: compact ? 44 : 28, height: compact ? 44 : 28, alignItems: "center", justifyContent: "center" }}><Icon name="RefreshCw" size={14} color={c.foregroundMuted} /></Pressable>}
     </View>
-    {!sources && !error ? <View style={{ padding: 16 }}><Spinner color={c.foregroundMuted} size={14} label="Reading your Linear issues" /></View>
+    {!sources && !error ? <View style={{ padding: 16 }}><Spinner color={c.foregroundMuted} size={14} label={tr("ui.new.readingYourLinearIssues")} /></View>
       : <ScrollView style={{ flex: 1 }} contentContainerStyle={{ paddingHorizontal: compact ? 0 : 8, paddingBottom: 12, gap: compact ? 0 : 2 }} keyboardShouldPersistTaps="handled">
         {(status === "error" || error) && <View accessibilityRole="alert" style={{ margin: compact ? 16 : 8, padding: 12, borderRadius: 8, backgroundColor: tint(c.statusWarning, c), gap: 8 }}>
-          <Text style={{ color: c.foreground, fontSize: 13, fontWeight: "600" }}>Couldn't read Linear</Text>
-          <Text style={{ color: c.foreground, fontSize: 12 }}>{error ?? (sources?.linear.status === "error" ? sources.linear.error : "")} Paste a key or link to start from it anyway.</Text>
+          <Text style={{ color: c.foreground, fontSize: 13, fontWeight: "600" }}>{tr("ui.new.couldnTReadLinear")}</Text>
+          <Text style={{ color: c.foreground, fontSize: 12 }}>{error ?? (sources?.linear.status === "error" ? sources.linear.error : "")} {tr("ui.new.pasteAKeyOrLinkToStart")}</Text>
           <Pressable accessibilityRole="button" accessibilityLabel={tr("dispatch.iconLabel.readAgain")} onPress={onRefresh} style={(s: Hover & { focused?: boolean }) => ({ alignSelf: "flex-start", flexDirection: "row", alignItems: "center", gap: 6, minHeight: compact ? 44 : 32, minWidth: 44, paddingHorizontal: 12, borderRadius: 8, borderWidth: 1, borderColor: c.border, backgroundColor: s.hovered ? c.surface1 : c.surface0, ...focusRing(c, s.focused) })}>
-            <Icon name="RefreshCw" size={14} color={c.foreground} /><Text style={{ color: c.foreground, fontSize: 13, fontWeight: "600" }}>Retry</Text>
+            <Icon name="RefreshCw" size={14} color={c.foreground} /><Text style={{ color: c.foreground, fontSize: 13, fontWeight: "600" }}>{tr("ui.new.retry")}</Text>
           </Pressable>
         </View>}
         {status === "missing" && !query && <View style={{ paddingHorizontal: 16, paddingVertical: 8, gap: 6 }}>
-          <Text style={{ color: c.foreground, fontSize: 13 }}>Start from a link or your words: paste a GitHub issue or PR link, or describe the task.</Text>
+          <Text style={{ color: c.foreground, fontSize: 13 }}>{tr("ui.new.startFromALinkOrYourWords")}</Text>
           {/* New's Linear line opens setup: the Overseer connects Linear (setup by conversation). */}
-          {onSetup ? <Text style={{ color: c.foregroundMuted, fontSize: 12 }}>Connect Linear to see your issues here. <Text accessibilityRole="link" onPress={onSetup} style={{ color: c.foreground, textDecorationLine: "underline" }}>Set it up with the Assistant</Text></Text>
-            : <Text style={{ color: c.foregroundMuted, fontSize: 12 }}>Connect Linear to see your issues here: add it in Claude Code (or claude.ai's connectors), then turn it on in Settings → Sources.</Text>}
+          {onSetup ? <Text style={{ color: c.foregroundMuted, fontSize: 12 }}>{tr("ui.new.connectLinearToSeeYourIssuesHere")} <Text accessibilityRole="link" onPress={onSetup} style={{ color: c.foreground, textDecorationLine: "underline" }}>{tr("ui.new.setItUpWithTheAssistant")}</Text></Text>
+            : <Text style={{ color: c.foregroundMuted, fontSize: 12 }}>{tr("ui.new.connectLinearToSeeYourIssuesHere2")}</Text>}
         </View>}
         {!!empty && <Text style={{ color: c.foreground, fontSize: 13, paddingHorizontal: compact ? 16 : 12, paddingTop: 4, paddingBottom: 8 }}>{empty}</Text>}
         {rows.map((row, i) => <View key={row.id} style={compact && i ? { borderTopWidth: 1, borderTopColor: c.border, marginHorizontal: 16 } : undefined}>
           <View style={compact && i ? { marginHorizontal: -16 } : undefined}><ListRow row={row} selected={row.id === selected} c={c} compact={compact} chevron={chevrons} picked={picked} onPress={() => onRow(row)} /></View>
         </View>)}
-        {status === "ok" && !rows.length && !query && <Text style={{ color: c.foregroundMuted, fontSize: 12, paddingHorizontal: 16, paddingVertical: 8 }}>No issues in progress or todo. Describe the task, or paste a link.</Text>}
+        {status === "ok" && !rows.length && !query && <Text style={{ color: c.foregroundMuted, fontSize: 12, paddingHorizontal: 16, paddingVertical: 8 }}>{tr("ui.new.noIssuesInProgressOrTodoDescribe")}</Text>}
         {!!sources?.recent.length && !query && <View style={{ paddingHorizontal: compact ? 16 : 8, paddingTop: 14, gap: 4 }}>
-          <Text style={{ color: c.foregroundMuted, fontSize: compact ? 13 : 11, fontWeight: "600", letterSpacing: compact ? 0 : 0.5, textTransform: compact ? "none" : "uppercase" }}>Started from here</Text>
+          <Text style={{ color: c.foregroundMuted, fontSize: compact ? 13 : 11, fontWeight: "600", letterSpacing: compact ? 0 : 0.5, textTransform: compact ? "none" : "uppercase" }}>{tr("ui.new.startedFromHere")}</Text>
           {sources.recent.map(r => <Text key={r.id} numberOfLines={1} style={{ color: c.foregroundMuted, fontSize: 12 }}>{r.title} · {r.actionName} · {r.state === "created" ? "started" : r.state}</Text>)}
         </View>}
       </ScrollView>}
@@ -463,12 +467,13 @@ function SourcesPane({ sources, rows, selected, query, setQuery, onRow, onRefres
  * issue names the workspace that has it; picking one there shows Open it.
  */
 function TakenPane({ row, rows, c }: { row: Extract<NewRow, { kind: "fold" }>; rows: NewRow[]; c: Colors }) {
+  const uiText = useText();
   return <View style={{ padding: 24, gap: 10 }}>
     <Text style={{ color: c.foreground, fontSize: 14, fontWeight: "600" }}>{row.title}</Text>
-    <Text style={{ color: c.foregroundMuted, fontSize: 13 }}>They're already being worked on, so {NEW_NAME} doesn't suggest them. Pick one to open its workspace.</Text>
+    <Text style={{ color: c.foregroundMuted, fontSize: 13 }}>{uiText("ui.new.theyReAlreadyBeingWorkedOnSo")} {uiText("ui.welcome.dispatchLabel")} {uiText("ui.new.doesnTSuggestThemPickOneTo")}</Text>
     {row.open && <View style={{ gap: 4 }}>{rows.filter((r): r is Extract<NewRow, { kind: "issue" }> => r.kind === "issue" && r.taken).map(r =>
       <Text key={r.id} numberOfLines={1} style={{ color: c.foregroundMuted, fontSize: 12 }}><Text style={{ color: c.foreground }}>{r.key}</Text>  {r.route.text}</Text>)}</View>}
-    {Platform.OS === "web" && <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}><Kbd c={c} label="↵" /><Text style={{ color: c.foregroundMuted, fontSize: 12 }}>{row.open ? "hides them" : "shows them"}</Text></View>}
+    {Platform.OS === "web" && <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}><Kbd c={c} label="↵" /><Text style={{ color: c.foregroundMuted, fontSize: 12 }}>{row.open ? uiText("ui.new.hidesThem") : uiText("ui.new.showsThem")}</Text></View>}
   </View>;
 }
 
@@ -717,10 +722,10 @@ export function NewDialog({ request, theme, layout, navigation, onClose, openSet
   };
 
   const right = planNow ? <Preview plan={planNow} overrides={overrides} setOverrides={setOverrides} c={c} compact={compact} busy={busy} catalog={catalog} loadCatalog={loadCatalog} projects={shownProjects} loadProjects={loadProjects} saveBase={saveBase} instructions={instructions} setInstructions={setInstructions} reopen={reopen} img={img} hostRow={hostRow} pickProject={pickProject} projectHost={projectHost} />
-    : source ? <View style={{ padding: 16 }}><Spinner color={c.foregroundMuted} size={14} label="Reading the source" /></View>
+    : source ? <View style={{ padding: 16 }}><Spinner color={c.foregroundMuted} size={14} label={tr("ui.new.readingTheSource")} /></View>
     : row?.kind === "fold" ? <TakenPane row={row} rows={rows} c={c} />
     : <View style={{ padding: 24, gap: 6 }}>
-      <Text style={{ color: c.foregroundMuted, fontSize: 13 }}>Pick an issue or write the task above. What will start shows here first: the project, branch, agent and the agent's first message.</Text>
+      <Text style={{ color: c.foregroundMuted, fontSize: 13 }}>{tr("ui.new.pickAnIssueOrWriteTheTask")}</Text>
     </View>;
   const errorLine = planError && <Text accessibilityRole="alert" style={{ color: c.statusDanger, fontSize: 12 }}>{planError}</Text>;
 
@@ -734,12 +739,12 @@ export function NewDialog({ request, theme, layout, navigation, onClose, openSet
         {onPreview && <Pressable {...hoverTitle(tr("dispatch.iconLabel.backToList"))} accessibilityRole="button" accessibilityLabel={tr("dispatch.iconLabel.backToList")} onPress={() => setScreen("list")} style={{ width: 44, height: 44, alignItems: "center", justifyContent: "center" }}>
           <Icon name="ChevronLeft" size={22} color={c.foreground} />
         </Pressable>}
-        <Text accessibilityRole="header" numberOfLines={1} style={{ color: c.foreground, fontSize: 16, fontWeight: "600", flex: 1 }}>{onPreview && planNow?.source.key ? planNow.source.key : NEW_NAME}</Text>
+        <Text accessibilityRole="header" numberOfLines={1} style={{ color: c.foreground, fontSize: 16, fontWeight: "600", flex: 1 }}>{onPreview && planNow?.source.key ? planNow.source.key : tr("ui.welcome.dispatchLabel")}</Text>
         {/* D-P3-6: named as on desktop ("Actions"), never a bare gear. */}
-        {openSettings && <Pressable accessibilityRole="button" accessibilityLabel={`${NEW_OF} actions in Settings`} onPress={openSettings} style={{ flexDirection: "row", alignItems: "center", gap: 6, height: 44, paddingHorizontal: 10 }}>
-          <Icon name="Settings" size={18} color={c.foregroundMuted} /><Text style={{ color: c.foregroundMuted, fontSize: 14 }}>Actions</Text>
+        {openSettings && <Pressable accessibilityRole="button" accessibilityLabel={tr("ui.new.actionsInSettings", { value1: String(NEW_OF) })} onPress={openSettings} style={{ flexDirection: "row", alignItems: "center", gap: 6, height: 44, paddingHorizontal: 10 }}>
+          <Icon name="Settings" size={18} color={c.foregroundMuted} /><Text style={{ color: c.foregroundMuted, fontSize: 14 }}>{tr("ui.new.actions")}</Text>
         </Pressable>}
-        <Pressable {...hoverTitle(tr("dispatch.iconLabel.close", { name: NEW_NAME }))} accessibilityRole="button" accessibilityLabel={tr("dispatch.iconLabel.close", { name: NEW_NAME })} onPress={onClose} style={{ width: 44, height: 44, alignItems: "center", justifyContent: "center" }}><Icon name="X" size={20} color={c.foreground} /></Pressable>
+        <Pressable {...hoverTitle(tr("dispatch.iconLabel.close", { name: tr("ui.welcome.dispatchLabel") }))} accessibilityRole="button" accessibilityLabel={tr("dispatch.iconLabel.close", { name: tr("ui.welcome.dispatchLabel") })} onPress={onClose} style={{ width: 44, height: 44, alignItems: "center", justifyContent: "center" }}><Icon name="X" size={20} color={c.foreground} /></Pressable>
       </View>
       {onPreview ? <ScrollView ref={pane as never} style={{ flex: 1 }} contentContainerStyle={{ padding: 16, gap: 12 }} keyboardShouldPersistTaps="handled">{right}{errorLine}</ScrollView>
         : <SourcesPane onSetup={setupLinear} sources={shown} rows={rows} selected={selected} query={query} setQuery={setQuery} onRow={onRow} onRefresh={() => load(true)} c={c} compact error={listError} searching={searched && searched.query === query.trim() ? searched.query : null} chevrons empty={empty} img={img} picked={pickedRoute} />}
@@ -761,11 +766,11 @@ export function NewDialog({ request, theme, layout, navigation, onClose, openSet
 
   return <View style={{ flex: 1, minHeight: 0 }}>
     <View style={{ flexDirection: "row", alignItems: "center", gap: 8, paddingLeft: 20, paddingRight: 10, height: 52, borderBottomWidth: 1, borderBottomColor: c.border }}>
-      <Text accessibilityRole="header" style={{ color: c.foreground, fontSize: 16, fontWeight: "600", flex: 1 }}>{NEW_NAME}</Text>
-      {openSettings && <Pressable accessibilityRole="button" accessibilityLabel={`${NEW_OF} actions in Settings`} onPress={openSettings} style={(s: Hover) => ({ flexDirection: "row", alignItems: "center", gap: 6, paddingHorizontal: 8, height: 32, borderRadius: 6, backgroundColor: s.hovered ? c.surface1 : "transparent" })}>
-        <Icon name="Settings" size={15} color={c.foregroundMuted} /><Text style={{ color: c.foregroundMuted, fontSize: 13 }}>Actions</Text>
+      <Text accessibilityRole="header" style={{ color: c.foreground, fontSize: 16, fontWeight: "600", flex: 1 }}>{tr("ui.welcome.dispatchLabel")}</Text>
+      {openSettings && <Pressable accessibilityRole="button" accessibilityLabel={tr("ui.new.actionsInSettings", { value1: String(NEW_OF) })} onPress={openSettings} style={(s: Hover) => ({ flexDirection: "row", alignItems: "center", gap: 6, paddingHorizontal: 8, height: 32, borderRadius: 6, backgroundColor: s.hovered ? c.surface1 : "transparent" })}>
+        <Icon name="Settings" size={15} color={c.foregroundMuted} /><Text style={{ color: c.foregroundMuted, fontSize: 13 }}>{tr("ui.new.actions")}</Text>
       </Pressable>}
-      <Pressable {...hoverTitle(tr("dispatch.iconLabel.close", { name: NEW_NAME }))} accessibilityRole="button" accessibilityLabel={tr("dispatch.iconLabel.close", { name: NEW_NAME })} onPress={onClose} style={(s: Hover) => ({ width: 32, height: 32, borderRadius: 6, alignItems: "center", justifyContent: "center", backgroundColor: s.hovered ? c.surface1 : "transparent" })}>
+      <Pressable {...hoverTitle(tr("dispatch.iconLabel.close", { name: tr("ui.welcome.dispatchLabel") }))} accessibilityRole="button" accessibilityLabel={tr("dispatch.iconLabel.close", { name: tr("ui.welcome.dispatchLabel") })} onPress={onClose} style={(s: Hover) => ({ width: 32, height: 32, borderRadius: 6, alignItems: "center", justifyContent: "center", backgroundColor: s.hovered ? c.surface1 : "transparent" })}>
         <Icon name="X" size={17} color={c.foregroundMuted} />
       </Pressable>
     </View>
@@ -782,8 +787,8 @@ export function NewDialog({ request, theme, layout, navigation, onClose, openSet
     <View style={{ flexDirection: "row", alignItems: "flex-end", gap: 12, paddingHorizontal: 16, paddingVertical: 12, borderTopWidth: 1, borderTopColor: c.border }}>
       <View style={{ flex: 1 }}>{planNow ? <ActionRow bar={bar} c={c} compact={false} reason={!asking} onAction={id => void start(id)} onOpen={openWorkspace} more={more} setMore={setMore} /> : null}</View>
       {Platform.OS === "web" && <View style={{ flexDirection: "row", alignItems: "center", gap: 4, paddingBottom: 8 }}>
-        <Kbd c={c} label="↑" /><Kbd c={c} label="↓" /><Text style={{ color: c.foregroundMuted, fontSize: 12, marginRight: 8 }}>move</Text>
-        <Kbd c={c} label="esc" /><Text style={{ color: c.foregroundMuted, fontSize: 12 }}>close</Text>
+        <Kbd c={c} label="↑" /><Kbd c={c} label="↓" /><Text style={{ color: c.foregroundMuted, fontSize: 12, marginRight: 8 }}>{tr("ui.new.move")}</Text>
+        <Kbd c={c} label={tr("ui.new.esc")} /><Text style={{ color: c.foregroundMuted, fontSize: 12 }}>{tr("ui.new.close")}</Text>
       </View>}
     </View>
   </View>;
@@ -794,14 +799,15 @@ export function NewDialog({ request, theme, layout, navigation, onClose, openSet
  * scrim across Paseo's sidebar too). Phones: a full screen over Home.
  */
 export function NewHost({ theme, layout, navigation, openSettings, fleet = null }: { theme: Theme; layout: PluginHostProps["layout"]; navigation?: { openWorkspace(i: { workspaceId: string; serverId?: string }): void }; openSettings?: () => void; fleet?: FleetSources | null }) {
+  const tr = useText();
   const { request, probe: anchor } = slot.useHost();
   const win = useWindowDimensions();
   if (!request) return anchor;
   const c = theme.colors;
   const dialog = <NewDialog key={request.token} request={request} theme={theme} layout={layout} navigation={navigation} fleet={fleet} onClose={closeNew} openSettings={openSettings && (() => { closeNew(); openSettings(); })} />;
-  if (layout.compact) return <>{anchor}<View role="dialog" aria-modal aria-label={NEW_NAME} style={{ position: "absolute", top: 0, left: 0, right: 0, bottom: 0, zIndex: 50, backgroundColor: c.surface0 }}>{dialog}</View></>;
+  if (layout.compact) return <>{anchor}<View role="dialog" aria-modal aria-label={tr("ui.welcome.dispatchLabel")} style={{ position: "absolute", top: 0, left: 0, right: 0, bottom: 0, zIndex: 50, backgroundColor: c.surface0 }}>{dialog}</View></>;
   const width = Math.min(1060, win.width - 64), height = Math.min(796, win.height - 64);
-  return <>{anchor}<FullWindow onClose={closeNew}><View role="dialog" aria-modal aria-label={NEW_NAME} style={{ ...FILL, alignItems: "center", justifyContent: "center" }}>
+  return <>{anchor}<FullWindow onClose={closeNew}><View role="dialog" aria-modal aria-label={tr("ui.welcome.dispatchLabel")} style={{ ...FILL, alignItems: "center", justifyContent: "center" }}>
     <Pressable accessible={false} focusable={false} importantForAccessibility="no" onPress={closeNew} style={{ position: "absolute", top: 0, left: 0, right: 0, bottom: 0, backgroundColor: "rgba(0,0,0,0.42)" }} />
     <View style={{ width, height, borderRadius: 12, overflow: "hidden", backgroundColor: c.surface0, borderWidth: 1, borderColor: c.border, boxShadow: "0px 24px 64px rgba(0,0,0,0.28)" } as ViewStyle}>{dialog}</View>
   </View></FullWindow></>;
@@ -814,6 +820,7 @@ export function NewHost({ theme, layout, navigation, openSettings, fleet = null 
  * still undoable. A dispatch that finishes while New is closed says so in a toast with Undo.
  */
 export function DispatchRows({ records, theme, compact, navigation }: { records: DispatchRecord[]; theme: Theme; compact: boolean; navigation?: { openWorkspace(i: { workspaceId: string }): void } }) {
+  const uiText = useText();
   const c = theme.colors;
   const now = useNow(15_000);
   const undoCall = useRpc(dispatchUndoRpc);
@@ -829,7 +836,7 @@ export function DispatchRows({ records, theme, compact, navigation }: { records:
       seen.current.set(r.id, r.state);
       // A dispatch its own toast follows (client/dispatch-toast.ts) is said there once, not here again.
       if (isFollowed(r.id)) continue;
-      if (before && before !== r.state && r.state === "created" && !newIsOpen()) pushToast("success", `Started ${r.title}`, recordLine(r, Date.now()).undo ? [{ label: "Undo", onPress: () => void undo(r) }] : [], { durationMs: 10_000 });
+      if (before && before !== r.state && r.state === "created" && !newIsOpen()) pushToast("success", `Started ${r.title}`, recordLine(r, Date.now()).undo ? [{ label: uiText("ui.new.undo"), onPress: () => void undo(r) }] : [], { durationMs: 10_000 });
       if (before && before !== r.state && r.state === "failed" && !newIsOpen()) pushToast("warning", `${r.title} didn't start: ${r.error ?? ""}`);
     }
   }, [records, undo]);
@@ -842,17 +849,17 @@ export function DispatchRows({ records, theme, compact, navigation }: { records:
       const again = l.tone === "failed" ? r.source.key ?? r.source.url ?? r.source.title : null;
       const onRow = again ? () => openNew({ source: again }) : r.workspaceId && navigation ? () => navigation.openWorkspace({ workspaceId: r.workspaceId! }) : undefined;
       return <View key={r.id} style={{ flexDirection: "row", alignItems: "center", gap: 8, minHeight: compact ? 56 : 40 }}>
-        {l.tone === "busy" ? <Spinner color={c.foregroundMuted} size={13} label="Starting" /> : <Icon name={l.tone === "failed" ? "TriangleAlert" : "CircleCheck"} size={15} color={color} />}
-        <Pressable accessibilityRole="button" accessibilityLabel={`${l.title}. ${l.line}${again ? ". Try again" : ""}`} disabled={!onRow} onPress={onRow}
+        {l.tone === "busy" ? <Spinner color={c.foregroundMuted} size={13} label={uiText("ui.new.starting")} /> : <Icon name={l.tone === "failed" ? "TriangleAlert" : "CircleCheck"} size={15} color={color} />}
+        <Pressable accessibilityRole="button" accessibilityLabel={`${l.title}. ${l.line}${again ? uiText("ui.new.tryAgain") : ""}`} disabled={!onRow} onPress={onRow}
           style={(s: Hover & { focused?: boolean }) => ({ flex: 1, minWidth: 0, minHeight: compact ? 44 : 32, justifyContent: "center", paddingVertical: 4, borderRadius: 6, backgroundColor: s.hovered && onRow ? c.surface1 : "transparent", ...focusRing(c, s.focused) })}>
           <Text numberOfLines={1} style={{ color: c.foreground, fontSize: 13 }}>{l.title}</Text>
           <Text numberOfLines={2} style={{ color: c.foregroundMuted, fontSize: 12 }}>{l.line}</Text>
         </Pressable>
-        {again && <Pressable accessibilityRole="button" accessibilityLabel={`Try ${r.title} again`} onPress={() => openNew({ source: again })} style={(s: Hover & { focused?: boolean }) => ({ paddingHorizontal: 10, minHeight: compact ? 44 : 28, minWidth: 44, borderRadius: 6, justifyContent: "center", backgroundColor: s.hovered ? c.surface1 : "transparent", ...focusRing(c, s.focused) })}>
-          <Text style={{ color: c.foreground, fontSize: 12, fontWeight: "600" }}>Try again</Text>
+        {again && <Pressable accessibilityRole="button" accessibilityLabel={uiText("ui.new.tryAgain2", { value1: String(r.title) })} onPress={() => openNew({ source: again })} style={(s: Hover & { focused?: boolean }) => ({ paddingHorizontal: 10, minHeight: compact ? 44 : 28, minWidth: 44, borderRadius: 6, justifyContent: "center", backgroundColor: s.hovered ? c.surface1 : "transparent", ...focusRing(c, s.focused) })}>
+          <Text style={{ color: c.foreground, fontSize: 12, fontWeight: "600" }}>{uiText("ui.new.tryAgain3")}</Text>
         </Pressable>}
-        {l.undo && <Pressable accessibilityRole="button" accessibilityLabel={`Undo ${r.title}`} onPress={() => void undo(r)} style={(s: Hover & { focused?: boolean }) => ({ paddingHorizontal: 10, minHeight: compact ? 44 : 28, minWidth: 44, borderRadius: 6, justifyContent: "center", backgroundColor: s.hovered ? c.surface1 : "transparent", ...focusRing(c, s.focused) })}>
-          <Text style={{ color: c.foreground, fontSize: 12, fontWeight: "600" }}>Undo</Text>
+        {l.undo && <Pressable accessibilityRole="button" accessibilityLabel={uiText("ui.new.undo2", { value1: String(r.title) })} onPress={() => void undo(r)} style={(s: Hover & { focused?: boolean }) => ({ paddingHorizontal: 10, minHeight: compact ? 44 : 28, minWidth: 44, borderRadius: 6, justifyContent: "center", backgroundColor: s.hovered ? c.surface1 : "transparent", ...focusRing(c, s.focused) })}>
+          <Text style={{ color: c.foreground, fontSize: 12, fontWeight: "600" }}>{uiText("ui.new.undo")}</Text>
         </Pressable>}
       </View>;
     })}

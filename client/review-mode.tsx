@@ -1,3 +1,4 @@
+import { useText, textNow } from "./i18n";
 import { Pressable, Text } from "./text";
 import { useRoutedRpc as useRpc } from "./fleet";
 import { useToast } from "@getpaseo/plugin/client/ui";
@@ -38,13 +39,13 @@ export function useSetReviewMode() {
     // Undo puts back the workflow the repository had picked, or the rule: never a copy of what it showed.
     const before = { mode: reviewRules().repos[key] ?? null, workflow: reviewRules().assigned?.[key] ?? null };
     local(repo, mode); refresh();
-    return runAction({ label: "Review", toast, run: () => write(input), onSuccess: refresh,
-      failure: `Couldn't change review for ${repo}`,
+    return runAction({ label: textNow()("ui.reviewMode.review"), toast, run: () => write(input), onSuccess: refresh,
+      failure: textNow()("ui.reviewMode.couldnTChangeReviewFor", { value1: String(repo) }),
       success: () => {
-        const message = mode === "none" ? noReviewNotice(repo) : mode === "team" ? `${repo}: team review. ${REVIEW_MODE_LABELS.team.hint}` : `${repo}: back to the rule's workflow`;
+        const message = mode === "none" ? noReviewNotice(repo) : mode === "team" ? textNow()("ui.reviewMode.teamReview", { value1: String(repo), value2: String(REVIEW_MODE_LABELS.team.hint) }) : textNow()("ui.reviewMode.backToTheRuleSWorkflow", { value1: String(repo) });
         if (undoable === "undo") return null;
         if (!undoable || !hasToastHost()) return message;
-        pushToast("success", message, [{ label: "Undo", onPress: () => void run(repo, before.mode, { repo, workflow: before.workflow }, "undo") }], { durationMs: REVIEW_UNDO_MS, keep: true });
+        pushToast("success", message, [{ label: textNow()("ui.reviewMode.undo"), onPress: () => void run(repo, before.mode, { repo, workflow: before.workflow }, "undo") }], { durationMs: REVIEW_UNDO_MS, keep: true });
         return null;
       } }, `review:${key}`).then(ok => { if (!ok) { local(repo, before.mode); refresh(); } return ok; });
   };
@@ -56,9 +57,10 @@ export function useSetReviewMode() {
  * button (Add reviewers, Merge). It sets the PR's repository to No review, with Undo. 44 px tall on touch. Invariant a-no-review-repo-never-asks-for-review-or-merge.
  */
 export function NoReviewLink({ repo, theme, compact }: { repo: string; theme: Theme; compact: boolean }) {
+  const uiText = useText();
   const c = theme.colors; const t = text(c, compact);
   const set = useSetReviewMode();
-  const label = `Let the agent merge in ${repo}`;
+  const label = uiText("ui.reviewMode.letTheAgentMergeIn", { value1: String(repo) });
   return <Pressable accessibilityRole="button" accessibilityLabel={label} accessibilityHint={REVIEW_MODE_LABELS.none.hint} onPress={() => void set(repo, "none", true)}
     hitSlop={compact ? 0 : 4} style={{ alignSelf: "flex-start", minHeight: compact ? 44 : 24, justifyContent: "center" }}>
     {state => <Text numberOfLines={1} style={[t.meta, { color: (state as { hovered?: boolean }).hovered ? c.foreground : c.foregroundMuted, textDecorationLine: "underline" }]}>{label}</Text>}

@@ -90,14 +90,14 @@ export function CompassSection({ theme, compact, after }: { theme: Theme; compac
   const [editing, setEditing] = useState<string | "new" | null>(null);
   const data = query.data;
   const full = !!data && data.settings.sources.length >= COMPASS.sources;
-  return <SettingsSection title="What sets your priorities" info={tr("settings.hints.compassSources")}>
-    {query.isPending && <SettingsSkeleton rows={2} c={c} label="Loading your sources" />}
-    {query.error && <Text style={[t.meta, { color: c.statusWarning }]}>{`Couldn't load your sources: ${errorText(query.error)}`}</Text>}
+  return <SettingsSection title={tr("ui.compassSettings.whatSetsYourPriorities")} info={tr("settings.hints.compassSources")}>
+    {query.isPending && <SettingsSkeleton rows={2} c={c} label={tr("ui.compassSettings.loadingYourSources")} />}
+    {query.error && <Text style={[t.meta, { color: c.statusWarning }]}>{tr("ui.compassSettings.couldnTLoadYourSources", { value1: String(errorText(query.error)) })}</Text>}
     {data?.blocked && <Line icon="TriangleAlert" tone={c.statusWarning} text={data.blocked} theme={theme} compact={compact} />}
     {data && <View style={{ ...raised(c), borderRadius: 10, backgroundColor: c.surface1, overflow: "hidden" }}>
       {data.settings.sources.length === 0 && editing !== "new" && <View style={{ padding: compact ? 14 : 12, paddingBottom: 2, gap: 4 }}>
-        <Text style={[t.label, { color: c.foreground }]}>Nobody sets your priorities here yet</Text>
-        <Text style={t.meta}>Add the person, channel, doc, tracker or calendar that decides what you work on first, like your product lead's DM. Or ask the Assistant to set it up for you.</Text>
+        <Text style={[t.label, { color: c.foreground }]}>{tr("ui.compassSettings.nobodySetsYourPrioritiesHereYet")}</Text>
+        <Text style={t.meta}>{tr("ui.compassSettings.addThePersonChannelDocTrackerOr")}</Text>
       </View>}
       {data.settings.sources.map((s, i) => editing === s.id
         ? <SourceEditor key={s.id} view={data} source={s} first={i === 0} busy={change.isPending} theme={theme} compact={compact} onCancel={() => setEditing(null)}
@@ -109,9 +109,9 @@ export function CompassSection({ theme, compact, after }: { theme: Theme; compac
       {/* Right under the sources it adds to, before the built-in inputs: on a phone it never sits a screen below them. */}
       {editing !== "new" && <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 8, paddingHorizontal: compact ? 14 : 12, paddingVertical: compact ? 10 : 10, borderTopWidth: data.settings.sources.length || editing ? 1 : 0, borderTopColor: c.border }}>
         {full
-          ? <Text style={t.meta}>{`You can have ${COMPASS.sources} sources. Remove one to add another.`}</Text>
-          : <Button title="Add a source" icon="Plus" theme={theme} compact={compact} disabled={!!editing} onPress={() => setEditing("new")} />}
-        {data.settings.sources.length > 0 && <Button title="Read now" icon="RotateCcw" kind="ghost" theme={theme} compact={compact} loading={reading.isPending || data.running} disabled={!!data.blocked} onPress={() => reading.mutate()} />}
+          ? <Text style={t.meta}>{tr("ui.compassSettings.youCanHaveSourcesRemoveOneTo", { value1: String(COMPASS.sources) })}</Text>
+          : <Button title={tr("ui.compassSettings.addASource")} icon="Plus" theme={theme} compact={compact} disabled={!!editing} onPress={() => setEditing("new")} />}
+        {data.settings.sources.length > 0 && <Button title={tr("ui.compassSettings.readNow")} icon="RotateCcw" kind="ghost" theme={theme} compact={compact} loading={reading.isPending || data.running} disabled={!!data.blocked} onPress={() => reading.mutate()} />}
         {data.settings.sources.length > 0 && <Text style={[t.meta, { flexShrink: 1 }]}>{statusLine(data)}</Text>}
       </View>}
       {after}
@@ -125,7 +125,7 @@ export function CompassReading({ theme, compact }: { theme: Theme; compact: bool
   const query = useCompassView(); const change = useCompassChange();
   const data = query.data;
   if (!data) return null;
-  return <SettingsSection title="How to read your sources" info={tr("settings.hints.compassReading")}>
+  return <SettingsSection title={tr("ui.compassSettings.howToReadYourSources")} info={tr("settings.hints.compassReading")}>
     <ReadingNotes value={data.settings.instructions} busy={change.isPending} theme={theme} compact={compact} onSave={v => change.mutate({ instructions: v })} />
     <Glossary entries={data.settings.glossary} busy={change.isPending} theme={theme} compact={compact} onSave={g => change.mutate({ glossary: g })} />
   </SettingsSection>;
@@ -147,9 +147,9 @@ export function CompassWhen({ theme, compact, part }: { theme: Theme; compact: b
   if (!data || !data.settings.sources.length) return null;
   const s = data.settings;
   // One row each, so the settings card draws its divider between them.
-  if (part === "cadence") return <SettingsSelect label="During the day" hint={s.cadence === "off" ? tr("settings.hints.cadenceOff") : tr("settings.hints.cadenceOn")}
+  if (part === "cadence") return <SettingsSelect label={tr("ui.compassSettings.duringTheDay")} hint={s.cadence === "off" ? tr("settings.hints.cadenceOff") : tr("settings.hints.cadenceOn")}
     value={s.cadence} disabled={change.isPending} options={CADENCES.map(v => ({ value: v, label: CADENCE_LABEL[v] }))} onValueChange={cadence => change.mutate({ cadence: cadence as CompassSettings["cadence"] })} />;
-  return <SettingsSelect label="Issues nobody's on" hint={s.routing.suggestions === "off" ? tr("settings.hints.routingOff") : s.routing.suggestions === "new-only" ? `Listed first in ${NEW_OF} My issues, with why.` : `A strong ask due within ${s.routing.urgentWithinWorkdays} workdays goes to Needs you, from a source with Needs you on. The rest are first in ${NEW_NAME}.`}
+  return <SettingsSelect label={tr("ui.compassSettings.issuesNobodySOn")} hint={s.routing.suggestions === "off" ? tr("settings.hints.routingOff") : s.routing.suggestions === "new-only" ? tr("ui.compassSettings.listedFirstInMyIssuesWithWhy", { value1: String(NEW_OF) }) : tr("ui.compassSettings.aStrongAskDueWithinWorkdaysGoes", { value1: String(s.routing.urgentWithinWorkdays), value2: String(NEW_NAME) })}
     value={s.routing.suggestions} disabled={change.isPending} options={(Object.keys(ROUTING_LABEL) as CompassSettings["routing"]["suggestions"][]).map(v => ({ value: v, label: ROUTING_LABEL[v] }))}
     onValueChange={suggestions => change.mutate({ routing: { suggestions: suggestions as CompassSettings["routing"]["suggestions"] } })} />;
 }
@@ -178,6 +178,7 @@ function Line({ icon, tone, text: line, theme, compact }: { icon: string; tone: 
  * its reading notes, its live notes, Edit) and its switch.
  */
 function SourceRow({ view, source, first, busy, onEdit, onToggle, theme, compact }: { view: View_; source: CompassSource; first: boolean; busy: boolean; onEdit: () => void; onToggle: (on: boolean) => void; theme: Theme; compact: boolean }) {
+  const uiText = useText();
   const c = theme.colors; const t = text(c, compact);
   const notes = view.notes.filter(n => n.source === source.id); const live = notes.length;
   const [open, setOpen] = useState(false);
@@ -195,13 +196,13 @@ function SourceRow({ view, source, first, busy, onEdit, onToggle, theme, compact
       {source.enabled && !bad && info && <Text style={t.meta}>{info}</Text>}
       {open && <View style={{ gap: 8, paddingTop: 8 }}>
         {source.enabled && source.roles.includes("plan") && <PlanLine source={source} plan={view.plan} theme={theme} compact={compact} />}
-        {source.instructions ? <RichText plain style={[t.meta, { fontStyle: "italic" }]}>{`“${source.instructions}”`}</RichText> : source.places.every(p => p.kind === "tracker" || p.kind === "calendar") ? <Text style={t.meta}>Read by rule, with no model.</Text> : <Text style={t.meta}>No reading notes: read with its roles' notes and yours.</Text>}
+        {source.instructions ? <RichText plain style={[t.meta, { fontStyle: "italic" }]}>{`“${source.instructions}”`}</RichText> : source.places.every(p => p.kind === "tracker" || p.kind === "calendar") ? <Text style={t.meta}>{uiText("ui.compassSettings.readByRuleWithNoModel")}</Text> : <Text style={t.meta}>{uiText("ui.compassSettings.noReadingNotesReadWithItsRoles")}</Text>}
         {source.enabled && live > 0 && <NoteList notes={notes} view={view} theme={theme} compact={compact} />}
-        <View style={{ flexDirection: "row" }}><Button title="Edit source" icon="Pencil" theme={theme} compact={compact} disabled={busy} onPress={onEdit} accessibilityLabel={`Edit ${source.label}`} /></View>
+        <View style={{ flexDirection: "row" }}><Button title={uiText("ui.compassSettings.editSource")} icon="Pencil" theme={theme} compact={compact} disabled={busy} onPress={onEdit} accessibilityLabel={uiText("ui.compassSettings.edit", { value1: String(source.label) })} /></View>
       </View>}
     </View>
-    <IconButton theme={theme} compact={compact} icon={open ? "ChevronUp" : "ChevronDown"} label={`${open ? "Hide" : "Show"} ${source.label}'s notes and settings`} onPress={() => setOpen(o => !o)} />
-    <Switch theme={theme} compact={compact} label={compact ? "" : source.enabled ? "On" : "Off"} accessibilityLabel={`Read ${source.label}`} value={source.enabled} disabled={busy} onChange={onToggle} />
+    <IconButton theme={theme} compact={compact} icon={open ? "ChevronUp" : "ChevronDown"} label={`${open ? uiText("ui.compassSettings.hide") : uiText("ui.compassSettings.show")} ${source.label}'s notes and settings`} onPress={() => setOpen(o => !o)} />
+    <Switch theme={theme} compact={compact} label={compact ? "" : source.enabled ? uiText("ui.compassSettings.on") : uiText("ui.compassSettings.off")} accessibilityLabel={uiText("ui.compassSettings.read", { value1: String(source.label) })} value={source.enabled} disabled={busy} onChange={onToggle} />
   </View>;
 }
 
@@ -210,6 +211,7 @@ function SourceRow({ view, source, first, busy, onEdit, onToggle, theme, compact
  * without an issue", with Open), or that none has come from it yet. Plans come from Compass on arrival.
  */
 function PlanLine({ source, plan, theme, compact }: { source: CompassSource; plan?: PlanView; theme: Theme; compact: boolean }) {
+  const uiText = useText();
   const c = theme.colors; const t = text(c, compact);
   if (!plan || plan.mode === "off" || plan.source === "env") return null;
   const mine = plan.found?.source === source.id ? plan.found : plan.previous?.source === source.id && !plan.found ? plan.previous : null;
@@ -217,13 +219,13 @@ function PlanLine({ source, plan, theme, compact }: { source: CompassSource; pla
   const posted = mine?.postedAt ? new Date(mine.postedAt).toLocaleString([], { weekday: "short", hour: "2-digit", minute: "2-digit", hourCycle: "h23" }) : null;
   const last = inUse && plan.previous?.url === mine?.url && !plan.found;
   const line = inUse ? `Shared ${last ? "last week's plan" : "this week's plan"}${plan.read?.title ? `, ${plan.read.title}` : ""}${posted ? ` · ${posted}` : ""}`
-    : mine ? "Shared a plan; a pasted link is in use instead" : "No plan shared yet: the newest claude.ai artifact becomes the plan";
+    : mine ? uiText("ui.compassSettings.sharedAPlanAPastedLinkIs") : uiText("ui.compassSettings.noPlanSharedYetTheNewestClaude");
   return <View style={{ flexDirection: "row", alignItems: "flex-start", gap: 6 }}>
     <View style={{ paddingTop: compact ? 4 : 3 }}><Icon name={inUse ? "Check" : "Map"} size={12} color={inUse ? c.statusSuccess : c.foregroundMuted} /></View>
     <RichText plain style={[t.meta, { flexShrink: 1, minWidth: 0 }]}>{line}</RichText>
-    {inUse && <Pressable accessibilityRole="link" accessibilityLabel={`Open this week's plan from ${source.label}`} onPress={() => openLinkQuietly(mine!.url)} hitSlop={compact ? 0 : 6}
+    {inUse && <Pressable accessibilityRole="link" accessibilityLabel={uiText("ui.compassSettings.openThisWeekSPlanFrom", { value1: String(source.label) })} onPress={() => openLinkQuietly(mine!.url)} hitSlop={compact ? 0 : 6}
       style={{ minHeight: compact ? 44 : 20, marginTop: compact ? -12 : 0, justifyContent: compact ? "center" : "flex-start" }}>
-      <Text style={[t.meta, { color: c.accent, fontWeight: "600" }]}>Open</Text>
+      <Text style={[t.meta, { color: c.accent, fontWeight: "600" }]}>{uiText("ui.compassSettings.open")}</Text>
     </Pressable>}
   </View>;
 }
@@ -313,9 +315,9 @@ function SourceEditor({ view, source, first, busy, onSave, onCancel, onRemove, t
   const picks = PICKS[kind].kinds.filter(k => k !== "docs" || view.readers.doc);
   const missing = view.presets.filter(p => !p.offered);
   return <SubmitScope enabled={ready && !busy} onSubmit={save} style={{ padding: compact ? 14 : 12, gap: 12, borderTopWidth: first ? 0 : 1, borderTopColor: c.border, backgroundColor: c.surface1 }}>
-    {!source && <Text accessibilityRole="header" style={[t.body, { color: c.foreground, fontWeight: "600" }]}>New source</Text>}
+    {!source && <Text accessibilityRole="header" style={[t.body, { color: c.foreground, fontWeight: "600" }]}>{tr("ui.compassSettings.newSource")}</Text>}
     {!source && <View style={{ gap: 6 }}>
-      <Text style={[t.meta, { color: c.foreground, fontWeight: "600" }]}>Start from</Text>
+      <Text style={[t.meta, { color: c.foreground, fontWeight: "600" }]}>{tr("ui.compassSettings.startFrom")}</Text>
       <View style={row}>
         {view.presets.filter(p => p.offered).map(p => <Pressable key={p.id} accessibilityRole="radio" accessibilityState={{ checked: preset?.id === p.id }} onPress={() => usePreset(p)}
           style={state => ({ minHeight: compact ? 44 : 30, paddingHorizontal: 12, borderRadius: 6, justifyContent: "center", borderWidth: 1, borderColor: preset?.id === p.id ? c.accent : c.border,
@@ -335,17 +337,17 @@ function SourceEditor({ view, source, first, busy, onSave, onCancel, onRemove, t
       {mode === "people" && <View style={row}>
         {dmOnly ? labelCol("Whose words") : !compact && labelCol("")}
         {people.map(p => chip(p.name, () => { setPeople(ps => ps.filter(x => x.id !== p.id)); if (dmOnly) setPlaces(ps => ps.filter(x => x.id !== p.id)); }, p.id))}
-        {people.length < COMPASS.people && <Button title={people.length ? "Add a person" : "Pick a person"} icon="Plus" kind={people.length ? "ghost" : "secondary"} theme={theme} compact={compact} onPress={() => setPicking(picking === "people" ? null : "people")} />}
+        {people.length < COMPASS.people && <Button title={people.length ? tr("ui.compassSettings.addAPerson") : tr("ui.compassSettings.pickAPerson")} icon="Plus" kind={people.length ? "ghost" : "secondary"} theme={theme} compact={compact} onPress={() => setPicking(picking === "people" ? null : "people")} />}
       </View>}
-      {mode === "anyone" && <Text style={t.meta}>{`Everyone's messages there, the newest ${COMPASS.items} a read. Your reading notes can narrow it ("only the leads").`}</Text>}
+      {mode === "anyone" && <Text style={t.meta}>{tr("ui.compassSettings.everyoneSMessagesThereTheNewestA", { value1: String(COMPASS.items) })}</Text>}
     </View>}
     {picking === "people" && <FindPicker kind="people" theme={theme} compact={compact} onCancel={() => setPicking(null)} onPick={addPerson} />}
     <View style={row}>
       {labelCol("Where")}
       {places.map(p => chip(placeName(p), () => setPlaces(ps => ps.filter(x => x !== p)), `${p.kind}:${p.id}`))}
-      {places.length < COMPASS.places && !dmOnly && picks.map((k, i) => <Button key={k} title={k === "file" ? "A file on this machine" : places.length ? PICKS[kind].more : PICKS[kind].first} icon={k === "file" ? "FileText" : "Plus"}
+      {places.length < COMPASS.places && !dmOnly && picks.map((k, i) => <Button key={k} title={k === "file" ? tr("ui.compassSettings.aFileOnThisMachine") : places.length ? PICKS[kind].more : PICKS[kind].first} icon={k === "file" ? "FileText" : "Plus"}
         kind={places.length || i > 0 ? "ghost" : "secondary"} theme={theme} compact={compact} onPress={() => setPicking(picking === k ? null : k)} />)}
-      {dmOnly && !places.length && <Text style={t.meta}>Their DM with you, once you pick them.</Text>}
+      {dmOnly && !places.length && <Text style={t.meta}>{tr("ui.compassSettings.theirDMWithYouOnceYouPick")}</Text>}
     </View>
     {picking && picking !== "people" && <FindPicker kind={picking} theme={theme} compact={compact} onCancel={() => setPicking(null)} onPick={addPlace} />}
     {kind === "calendar" && places.length > 0 && <View style={row}>
@@ -354,33 +356,33 @@ function SourceEditor({ view, source, first, busy, onSave, onCancel, onRemove, t
         () => setPlaces(ps => ps.map(p => p.kind === "calendar" ? { ...p, filter: f } : p)), "radio", f))}
     </View>}
     {ruled && <Text style={t.meta}>{kind === "tracker"
-      ? "Read by rule, with no model: each open issue in it is a note quoting its own fields, and one that leaves it ends its note."
-      : "Read by rule, with no model: a meeting in the next two weeks lends its date to the work it matches; one about nothing here isn't kept."}</Text>}
+      ? tr("ui.compassSettings.readByRuleWithNoModelEach")
+      : tr("ui.compassSettings.readByRuleWithNoModelA")}</Text>}
     <View style={{ gap: 6 }}>
-      <Text style={[t.meta, { color: c.foreground, fontWeight: "600" }]}>What it tells you</Text>
+      <Text style={[t.meta, { color: c.foreground, fontWeight: "600" }]}>{tr("ui.compassSettings.whatItTellsYou")}</Text>
       <View style={row}>
         {ROLES.map(r => { const on = roles.includes(r); return pill(on, ROLE_INFO[r].label, () => setRoles(rs => on ? rs.filter(x => x !== r) : [...rs, r]), "checkbox", r); })}
       </View>
     </View>
     {!ruled && <View style={{ gap: 6 }}>
-      <Text style={[t.meta, { color: c.foreground, fontWeight: "600" }]}>How to read this</Text>
-      <DictatedField theme={theme} compact={compact} accessibilityLabel="How to read this source" multiline value={notes} onChangeText={v => setNotes(v.slice(0, COMPASS.sourceInstructions))} placeholder={kind === "doc" ? "Lines under 'This week' are the plan. A line starting with ! is urgent." : "P0 means today, P1 this week. Ignore hiring talk."}
+      <Text style={[t.meta, { color: c.foreground, fontWeight: "600" }]}>{tr("ui.compassSettings.howToReadThis")}</Text>
+      <DictatedField theme={theme} compact={compact} accessibilityLabel={tr("ui.compassSettings.howToReadThisSource")} multiline value={notes} onChangeText={v => setNotes(v.slice(0, COMPASS.sourceInstructions))} placeholder={kind === "doc" ? tr("ui.compassSettings.linesUnderThisWeekAreThePlan") : tr("ui.compassSettings.p0MeansTodayP1ThisWeekIgnore")}
         placeholderTextColor={c.foregroundMuted} style={{ minHeight: 64, padding: 10, borderRadius: 6, borderWidth: 1, borderColor: c.border, color: c.foreground, fontSize: 13, backgroundColor: c.surface0, textAlignVertical: "top" }} />
-      <Text style={t.meta}>{`Your words for the model that reads it. They change how it is read, never what is read. ${notes.length}/${COMPASS.sourceInstructions}`}</Text>
+      <Text style={t.meta}>{tr("ui.compassSettings.yourWordsForTheModelThatReads", { value1: String(notes.length), value2: String(COMPASS.sourceInstructions) })}</Text>
     </View>}
     <View style={row}>
       {labelCol("Name")}
-      <Field accessibilityLabel="Source name" value={label} onChangeText={setLabel} placeholder={kind === "tracker" ? "priority/high" : kind === "doc" ? "Now" : kind === "calendar" ? "Calendar deadlines" : "Dana · product"} placeholderTextColor={c.foregroundMuted}
+      <Field accessibilityLabel={tr("ui.compassSettings.sourceName")} value={label} onChangeText={setLabel} placeholder={kind === "tracker" ? "priority/high" : kind === "doc" ? tr("ui.compassSettings.now") : kind === "calendar" ? tr("ui.compassSettings.calendarDeadlines") : tr("ui.compassSettings.danaProduct")} placeholderTextColor={c.foregroundMuted}
         style={{ flex: 1, minWidth: 160, minHeight: compact ? 44 : 32, paddingHorizontal: 10, borderRadius: 6, borderWidth: 1, borderColor: c.border, color: c.foreground, fontSize: 13, backgroundColor: c.surface0 }} />
     </View>
     <View style={[row, { justifyContent: "space-between" }]}>
       <View style={row}>
-        <Button title={source ? "Save" : "Add source"} kind="primary" shortcut theme={theme} compact={compact} loading={busy} disabled={!ready} onPress={save} />
-        <Button title="Cancel" kind="ghost" theme={theme} compact={compact} onPress={onCancel} />
+        <Button title={source ? tr("ui.compassSettings.save") : tr("ui.compassSettings.addSource")} kind="primary" shortcut theme={theme} compact={compact} loading={busy} disabled={!ready} onPress={save} />
+        <Button title={tr("ui.compassSettings.cancel")} kind="ghost" theme={theme} compact={compact} onPress={onCancel} />
       </View>
-      {onRemove && <Button title="Remove source" kind="ghost" icon="Trash2" theme={theme} compact={compact} disabled={busy} onPress={onRemove} />}
+      {onRemove && <Button title={tr("ui.compassSettings.removeSource")} kind="ghost" icon="Trash2" theme={theme} compact={compact} disabled={busy} onPress={onRemove} />}
     </View>
-    {!ready && <Text style={t.meta}>{!who ? "Pick whose words count." : !places.length ? "Pick where to read." : "Give it at least one role."}</Text>}
+    {!ready && <Text style={t.meta}>{!who ? tr("ui.compassSettings.pickWhoseWordsCount") : !places.length ? tr("ui.compassSettings.pickWhereToRead") : tr("ui.compassSettings.giveItAtLeastOneRole")}</Text>}
   </SubmitScope>;
 }
 
@@ -399,6 +401,7 @@ const FIND_COPY: Record<FindKind, { label: string; placeholder: string }> = {
  * Check; calendars list at once.
  */
 function FindPicker({ kind, onPick, onCancel, theme, compact }: { kind: FindKind; onPick: (f: Found) => void; onCancel: () => void; theme: Theme; compact: boolean }) {
+  const uiText = useText();
   const c = theme.colors; const t = text(c, compact);
   const find = useRoutedRpc(compassFindRpc);
   const file = kind === "file"; const auto = kind === "calendars";
@@ -410,37 +413,38 @@ function FindPicker({ kind, onPick, onCancel, theme, compact }: { kind: FindKind
   // Its own scope: Enter checks a file here, and never reaches the editor's scope around it (which would swallow it).
   return <SubmitScope enabled={file && q.trim().length >= 2} onSubmit={() => setDebounced(q.trim())} style={{ borderWidth: 1, borderColor: c.border, borderRadius: 8, backgroundColor: c.surface0, overflow: "hidden" }}>
     <View style={{ flexDirection: "row", gap: 8, padding: 8, alignItems: "center" }}>
-      {auto ? <View style={{ flex: 1, flexDirection: "row", alignItems: "center", gap: 8 }}>{results.isFetching && <Spinner size={12} color={c.foregroundMuted} />}<Text style={[t.meta, { flex: 1 }]}>{"The calendars your calendar tool lists"}</Text></View>
+      {auto ? <View style={{ flex: 1, flexDirection: "row", alignItems: "center", gap: 8 }}>{results.isFetching && <Spinner size={12} color={c.foregroundMuted} />}<Text style={[t.meta, { flex: 1 }]}>{uiText("ui.compassSettings.theCalendarsYourCalendarToolLists")}</Text></View>
         : <Field autoFocus accessibilityLabel={copy.label} value={q} onChangeText={setQ} placeholder={copy.placeholder}
           placeholderTextColor={c.foregroundMuted} autoCapitalize="none" autoCorrect={false}
           style={{ flex: 1, minWidth: 0, minHeight: compact ? 44 : 32, paddingHorizontal: 10, borderRadius: 6, borderWidth: 1, borderColor: c.border, color: c.foreground, fontSize: 13, backgroundColor: c.surface1, ...(file && q ? { fontFamily: "ui-monospace, Menlo, monospace" } : {}) }} />}
-      {file && <Button title="Check" theme={theme} compact={compact} disabled={q.trim().length < 2} loading={results.isFetching} onPress={() => setDebounced(q.trim())} />}
-      <Button title="Cancel" kind="ghost" theme={theme} compact={compact} onPress={onCancel} />
+      {file && <Button title={uiText("ui.compassSettings.check")} theme={theme} compact={compact} disabled={q.trim().length < 2} loading={results.isFetching} onPress={() => setDebounced(q.trim())} />}
+      <Button title={uiText("ui.compassSettings.cancel")} kind="ghost" theme={theme} compact={compact} onPress={onCancel} />
     </View>
-    {file && !debounced && <Text style={[t.meta, { paddingHorizontal: 12, paddingBottom: 8 }]}>A Markdown or text file, up to 64 KB. Follow-up reads it only when it changes, and its path never leaves this machine.</Text>}
-    {!file && !auto && results.isFetching && <AfterDelay><SkeletonRows rows={3} rowHeight={compact ? 44 : 34} inset={12} color={skeletonColor(c)} label="Searching" /></AfterDelay>}
+    {file && !debounced && <Text style={[t.meta, { paddingHorizontal: 12, paddingBottom: 8 }]}>{uiText("ui.compassSettings.aMarkdownOrTextFileUpTo")}</Text>}
+    {!file && !auto && results.isFetching && <AfterDelay><SkeletonRows rows={3} rowHeight={compact ? 44 : 34} inset={12} color={skeletonColor(c)} label={uiText("ui.compassSettings.searching")} /></AfterDelay>}
     {results.data?.error && <Text style={[t.meta, { paddingHorizontal: 12, paddingBottom: 8, color: c.statusWarning }]}>{results.data.error}</Text>}
     {(results.data?.results ?? []).map(r => <Pressable key={r.id} accessibilityRole="button" onPress={() => onPick(r)}
       style={state => ({ minHeight: compact ? 44 : 34, paddingHorizontal: 12, paddingVertical: 6, justifyContent: "center", borderTopWidth: 1, borderTopColor: c.border, backgroundColor: state.pressed || (state as { hovered?: boolean }).hovered ? c.surface2 : "transparent" })}>
       <Text style={t.body}>{kind === "channels" ? `#${r.name}` : r.name}</Text>
       {r.detail && <RichText plain style={t.meta}>{r.detail}</RichText>}
     </Pressable>)}
-    {debounced.length >= 2 && !results.isFetching && !results.data?.results.length && !results.data?.error && <Text style={[t.meta, { paddingHorizontal: 12, paddingBottom: 8 }]}>{`Nothing matches "${debounced}".`}</Text>}
+    {debounced.length >= 2 && !results.isFetching && !results.data?.results.length && !results.data?.error && <Text style={[t.meta, { paddingHorizontal: 12, paddingBottom: 8 }]}>{uiText("ui.compassSettings.nothingMatches", { value1: String(debounced) })}</Text>}
   </SubmitScope>;
 }
 
 /** "How to read your Compass": the developer's words for every source, saved on Save. */
 function ReadingNotes({ value, busy, onSave, theme, compact }: { value: string; busy: boolean; onSave: (v: string) => void; theme: Theme; compact: boolean }) {
+  const uiText = useText();
   const c = theme.colors; const t = text(c, compact);
   const [draft, setDraft] = useState(value);
   useEffect(() => setDraft(value), [value]);
   const dirty = draft.trim() !== value.trim();
   return <SubmitScope enabled={dirty && !busy} onSubmit={() => onSave(draft)} style={{ gap: 6 }}>
-    <DictatedField theme={theme} compact={compact} accessibilityLabel="How to read your sources" multiline value={draft} onChangeText={v => setDraft(v.slice(0, COMPASS.instructions))} placeholder="P0 means today. 'The renewal' is the acme renewal. Customer asks wait for the plan unless they name a date."
+    <DictatedField theme={theme} compact={compact} accessibilityLabel={uiText("ui.compassSettings.howToReadYourSources")} multiline value={draft} onChangeText={v => setDraft(v.slice(0, COMPASS.instructions))} placeholder={uiText("ui.compassSettings.p0MeansTodayTheRenewalIsThe")}
       placeholderTextColor={c.foregroundMuted} style={{ minHeight: 72, padding: 10, borderRadius: 6, borderWidth: 1, borderColor: c.border, color: c.foreground, fontSize: 13, backgroundColor: c.surface0, textAlignVertical: "top" }} />
     <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 8 }}>
-      <Text style={[t.meta, { flex: 1, minWidth: 180 }]}>{`For every source. ${draft.length}/${COMPASS.instructions}`}</Text>
-      {dirty && <Button title="Save" kind="primary" shortcut theme={theme} compact={compact} loading={busy} onPress={() => onSave(draft)} />}
+      <Text style={[t.meta, { flex: 1, minWidth: 180 }]}>{uiText("ui.compassSettings.forEverySource", { value1: String(draft.length), value2: String(COMPASS.instructions) })}</Text>
+      {dirty && <Button title={uiText("ui.compassSettings.save")} kind="primary" shortcut theme={theme} compact={compact} loading={busy} onPress={() => onSave(draft)} />}
     </View>
   </SubmitScope>;
 }
@@ -454,8 +458,8 @@ function Glossary({ entries, busy, onSave, theme, compact }: { entries: Glossary
   const field = { minHeight: compact ? 44 : 32, paddingHorizontal: 10, borderRadius: 6, borderWidth: 1, borderColor: c.border, color: c.foreground, fontSize: 13, backgroundColor: c.surface0 } as const;
   const add = () => { onSave([...entries, { words: words.trim(), means: { issue: key.trim().toUpperCase() } }]); setWords(""); setKey(""); };
   return <View style={{ gap: 6 }}>
-    <Text style={[t.label, { color: c.foreground }]}>Glossary</Text>
-    <Text style={t.meta}>Your own words for your work. When a note says one, it goes to that issue's workspace.</Text>
+    <Text style={[t.label, { color: c.foreground }]}>{tr("ui.compassSettings.glossary")}</Text>
+    <Text style={t.meta}>{tr("ui.compassSettings.yourOwnWordsForYourWorkWhen")}</Text>
     {entries.map(g => <View key={g.words} style={{ flexDirection: "row", alignItems: "center", gap: 8, minHeight: compact ? 44 : 28 }}>
       <RichText plain style={[t.body, { color: c.foreground }]}>{`“${g.words}”`}</RichText>
       <Icon name="ArrowRight" size={12} color={c.foregroundMuted} />
@@ -466,10 +470,10 @@ function Glossary({ entries, busy, onSave, theme, compact }: { entries: Glossary
       </Pressable>
     </View>)}
     {entries.length < COMPASS.glossary && <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 8 }}>
-      <Field accessibilityLabel="Word" value={words} onChangeText={setWords} placeholder="Phoenix" placeholderTextColor={c.foregroundMuted} style={[field, { flexGrow: 1, flexBasis: 120, minWidth: 0 }]} />
+      <Field accessibilityLabel={tr("ui.compassSettings.word")} value={words} onChangeText={setWords} placeholder={tr("ui.compassSettings.phoenix")} placeholderTextColor={c.foregroundMuted} style={[field, { flexGrow: 1, flexBasis: 120, minWidth: 0 }]} />
       <Icon name="ArrowRight" size={12} color={c.foregroundMuted} />
-      <Field accessibilityLabel="Issue key" value={key} onChangeText={setKey} placeholder="ACME-40" autoCapitalize="characters" placeholderTextColor={c.foregroundMuted} style={[field, { flexGrow: 1, flexBasis: 100, minWidth: 0, fontFamily: "ui-monospace, Menlo, monospace" }]} />
-      <Button title="Add" icon="Plus" theme={theme} compact={compact} loading={busy} disabled={words.trim().length < 2 || key.trim().length < 3} onPress={add} />
+      <Field accessibilityLabel={tr("ui.compassSettings.issueKey")} value={key} onChangeText={setKey} placeholder={tr("ui.compassSettings.acme40")} autoCapitalize="characters" placeholderTextColor={c.foregroundMuted} style={[field, { flexGrow: 1, flexBasis: 100, minWidth: 0, fontFamily: "ui-monospace, Menlo, monospace" }]} />
+      <Button title={tr("ui.compassSettings.add")} icon="Plus" theme={theme} compact={compact} loading={busy} disabled={words.trim().length < 2 || key.trim().length < 3} onPress={add} />
     </View>}
   </View>;
 }

@@ -1,6 +1,6 @@
 // a-failure-links-to-its-story (AGENTS.md invariant 440): a failure shown outside Follow-up activity links to its
-// story there. Home's hold line "Why →", the Pull requests page's limit or failed-read line "See GitHub use →", a
-// failed source in Settings → Sources "History →" and a rolled-back install's "Details →". 2026-12-13: each of those
+// story there. Home's hold line "Why →", the Pull requests page's limit or failed-read line "ui.prs.seeGitHubUse", a
+// failed source in Settings → Sources "ui.morningBriefSettings.history" and a rolled-back install's "ui.updates.details". 2026-12-13: each of those
 // lines said what failed and stopped there. Rendered under the phone's rules (tests/support/native, invariant 51).
 import test from "node:test";
 import assert from "node:assert/strict";
@@ -44,16 +44,16 @@ test("a-failure-links-to-its-story: the link opens Follow-up activity at its sec
 test("a-failure-links-to-its-story: each failure line links to a section the page has", () => {
   const links = [
     ["client/home-list.tsx", "home.holdLine.why", "now", "follow-up-hold-why"],
-    ["client/prs.tsx", "See GitHub use →", "github", "follow-up-prs-github-use"],
-    ["client/morning-brief-settings.tsx", "History →", "jobs", "follow-up-source-history"],
-    ["client/updates.tsx", "Details →", "jobs", "follow-up-update-details"],
+    ["client/prs.tsx", "ui.prs.seeGitHubUse", "github", "follow-up-prs-github-use"],
+    ["client/morning-brief-settings.tsx", "ui.morningBriefSettings.history", "jobs", "follow-up-source-history"],
+    ["client/updates.tsx", "ui.updates.details", "jobs", "follow-up-update-details"],
   ] as const;
   for (const [file, title, section, id] of links) {
     const src = readFileSync(new URL(`../${file}`, import.meta.url), "utf8");
     const tag = src.match(new RegExp(`<ActivityLink[^>]*testID="${id}"[^>]*/>`))?.[0];
     assert.ok(tag, `${file} draws ${title}`);
-    if (file === "client/home-list.tsx") assert.ok(tag!.includes(`title={tr("${title}")}`));
-    else assert.match(tag!, new RegExp(`title="${title}"`));
+    if (file === "client/home-list.tsx" || file === "client/prs.tsx") assert.ok(tag!.includes(`title={tr("${title}")}`));
+    else assert.ok(tag!.includes(`title={uiText("${title}")}`));
     assert.match(tag!, new RegExp(`section="${section}"`));
     assert.ok((SECTIONS as readonly string[]).includes(section), `${section} is one of the page's sections`);
   }

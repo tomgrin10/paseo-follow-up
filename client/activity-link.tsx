@@ -1,3 +1,4 @@
+import { useText } from "./i18n";
 import { Platform } from "react-native";
 import { Pressable, Text } from "./text";
 import type { Theme } from "./kit";
@@ -17,9 +18,10 @@ export const canOpenActivity = () => !!open;
  * underlined link at the end of the line that says what failed, drawn only when the page can open. 44 pt on touch.
  */
 export function ActivityLink({ theme, touch = false, title, section, testID }: { theme: Theme; touch?: boolean; title: string; section: string; testID?: string }) {
+  const uiText = useText();
   if (!canOpenActivity()) return null;
   const c = theme.colors;
-  return <Pressable testID={testID} accessibilityRole="link" accessibilityLabel={`${title.replace(/ →$/, "")}: open Follow-up activity`} onPress={() => openActivity(section)} hitSlop={touch ? 0 : 6}
+  return <Pressable testID={testID} accessibilityRole="link" accessibilityLabel={uiText("ui.activityLink.openFollowUpActivity", { value1: String(title.replace(/ →$/, "")) })} onPress={() => openActivity(section)} hitSlop={touch ? 0 : 6}
     style={{ alignSelf: "flex-start", minHeight: touch ? 44 : undefined, justifyContent: "center", ...(Platform.OS === "web" ? { cursor: "pointer" } as object : {}) }}>
     <Text style={{ color: c.foregroundMuted, fontSize: touch ? 13 : 12, lineHeight: touch ? 18 : 17, textDecorationLine: "underline" }}>{title}</Text>
   </Pressable>;

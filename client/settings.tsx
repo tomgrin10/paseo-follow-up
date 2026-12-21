@@ -12,7 +12,6 @@ import type { PluginSurfaceProps } from "@getpaseo/plugin/client";
 import { useSettings } from "@getpaseo/plugin/client";
 import { useRoutedRpc as useRpc } from "./fleet";
 import { Icon, SettingsAction, SettingsCard, SettingsRow, SettingsSection, SettingsSelect, SettingsSwitch, useToast } from "@getpaseo/plugin/client/ui";
-import { ADDS } from "./setup-dialog";
 import { openLink } from "./open-link";
 import { DATA_ACCESS_URL } from "../shared/github-setup";
 import { ScrollView } from "./keyboard";
@@ -303,9 +302,9 @@ function GeneralCategory({ theme, compact, setup, openReport, hostLabel }: { the
     {/* What it changes and how to undo it (setup-says-what-it-changes, invariant 436): the welcome page's words, here for good. */}
     <SettingsSection title={tr("settings.general.whatFollowUpChanges")} info={tr("settings.hints.undoLine")}>
       <SettingsCard>
-        <SettingsRow label={tr("settings.general.toYourAgents")} hint={ADDS[0].line} />
-        <SettingsRow label={tr("settings.general.toYourChats")} hint={ADDS[1].line} />
-        <SettingsRow label={tr("settings.general.toYourPullRequests")} hint={ADDS[2].line} />
+        <SettingsRow label={tr("settings.general.toYourAgents")} hint={tr("ui.welcome.agentsInfo")} />
+        <SettingsRow label={tr("settings.general.toYourChats")} hint={tr("ui.welcome.chatsInfo")} />
+        <SettingsRow label={tr("settings.general.toYourPullRequests")} hint={tr("ui.welcome.prsInfo")} />
         <SettingsAction label={tr("settings.general.dataAndAccess")} hint={tr("settings.general.exactlyWhatItReadsAndWritesAnd")} actionLabel={tr("settings.general.open")} onPress={() => void openLink(DATA_ACCESS_URL).catch(() => undefined)} />
       </SettingsCard>
     </SettingsSection>
@@ -424,7 +423,8 @@ export function FollowSettings({ theme, layout, host, openSetup, openReport, ope
   const pick = (id: SettingsCategory) => writeCategory(id);
   // "Set up Follow-up again" leads General, the first category: what it says depends on where setup stands.
   const onboarding = useOnboarding();
-  const entry = setupEntry(onboarding.data);
+  const tr = useText();
+  const entry = setupEntry(onboarding.data, tr);
   const setup = openSetup ? { entry, open: () => openSetup(entry.resume) } : undefined;
   const content = category === "general" ? <GeneralCategory theme={theme} compact={compact} setup={setup} openReport={openReport} hostLabel={host ? host.label.trim() || host.id : undefined} />
     : category === "following" ? <FollowingCategory theme={theme} compact={compact} />

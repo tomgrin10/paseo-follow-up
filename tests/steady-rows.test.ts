@@ -76,7 +76,7 @@ test("every row button on the Pull requests page goes through the guard, and the
   const src = await readFile(join(import.meta.dirname, "..", "client", "prs.tsx"), "utf8");
   const body = (fn: string) => src.slice(src.indexOf(`function ${fn}(`), src.indexOf("\n}\n", src.indexOf(`function ${fn}(`)));
   assert.match(body("ActionCell"), /onPress=\{\(\) => ctx\.guard\(row\.key, \(\) => runPrimary\(/, "the row's primary (Merge, Approve, Add reviewers, Send fix…)");
-  assert.match(body("ActionCell"), /title="Retry"[^\n]*ctx\.guard\(row\.key/, "Retry");
+  assert.match(body("ActionCell"), /title=\{tr\("ui\.prs\.retry"\)\}[^\n]*ctx\.guard\(row\.key/, "Retry");
   assert.match(body("MoreButton"), /ctx\.guard\(row\.key, \(\) => ctx\.openMenu/, "the row menu");
   assert.match(body("Lead"), /ctx\.guard\(row\.key, \(\) => toggle\(row\.key\)\)/, "the checkbox a batch acts on");
   assert.match(body("ListColumn"), /\{\.\.\.hold\.props\}/, "the list's hold and pointerdown handlers");

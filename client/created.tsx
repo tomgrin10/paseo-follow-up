@@ -1,3 +1,4 @@
+import { useText } from "./i18n";
 import { View } from "react-native";
 import { useEffect } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -50,6 +51,7 @@ export type CreatedDeps = {
 };
 
 function CreatedCardView({ item, theme, layout, deps }: PluginTimelineItemProps<CreatedCard> & { deps: CreatedDeps }) {
+  const uiText = useText();
   const c = theme.colors;
   const card = item.data;
   const compact = layout.compact;
@@ -88,7 +90,7 @@ function CreatedCardView({ item, theme, layout, deps }: PluginTimelineItemProps<
   const dot = presence.tone === "working" ? c.statusSuccess : presence.tone === "closed" || presence.tone === "archived" ? "closed" : null;
   const wordColor = presence.tone === "working" ? c.statusSuccess : c.foregroundMuted;
   const chipColor = (tone: "success" | "danger" | "warning" | "merged" | "muted") => tone === "success" ? c.statusSuccess : tone === "danger" ? c.statusDanger : tone === "warning" ? c.statusWarning : tone === "merged" ? mergedColor(c) : c.foregroundMuted;
-  const glyph = card.phase === "starting" ? <Spinner color={c.foregroundMuted} size={13} label={card.kind === "agent" ? "Starting" : "Creating"} />
+  const glyph = card.phase === "starting" ? <Spinner color={c.foregroundMuted} size={13} label={card.kind === "agent" ? uiText("ui.created.starting") : uiText("ui.created.creating")} />
     : failed ? <Icon name="CircleAlert" size={15} color={c.statusDanger} />
     : card.kind === "workspace" ? <Icon name="GitBranch" size={15} color={c.foregroundMuted} />
     : card.provider === "claude" ? <Icon icon={BRAND_ICONS.claude} size={15} color={c.foregroundMuted} />
@@ -97,7 +99,7 @@ function CreatedCardView({ item, theme, layout, deps }: PluginTimelineItemProps<
   const open = () => { if (!opens || !card.id) return; if (card.kind === "agent") deps.openAgent(card.id); else deps.openWorkspace(card.id); };
   return <TimelineCard theme={theme} compact={compact} glyph={glyph} dot={dot} title={title} strong={card.phase === "created" && opens} word={presence.word} wordColor={wordColor} link={presence.link}
     meta={meta} metaLines={failed ? 2 : 1} onPress={opens ? open : null} label={label}
-    hint={card.kind === "agent" ? presence.link === "Open chat" ? "Opens the agent's chat" : "Opens the agent" : "Opens the workspace"}>
+    hint={card.kind === "agent" ? presence.link === "Open chat" ? uiText("ui.created.opensTheAgentSChat") : uiText("ui.created.opensTheAgent") : uiText("ui.created.opensTheWorkspace")}>
     {follow && <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 6, marginTop: 6 }}>
       {follow.question && <View style={{ flexDirection: "row", alignItems: "center", gap: 4, borderRadius: 5, paddingHorizontal: 6, paddingVertical: 1, backgroundColor: tint(c.statusWarning, c) }}>
         <Icon name="CircleHelp" size={12} color={c.statusWarning} /><RichText plain style={{ color: c.statusWarning, fontSize: 12, lineHeight: 17, fontVariant: ["tabular-nums"] }}>{follow.question.id}</RichText>

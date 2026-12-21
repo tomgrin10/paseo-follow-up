@@ -152,23 +152,23 @@ export function OverseerPanel(props: OverseerPanelProps) {
   // Its chat, with this panel beside it where Paseo can (openAssistantChat); never offered beside the chat itself.
   const openFull = chat && agentId && navigation ? () => { if (!openAssistantChat()) navigation.openAgent({ agentId }); } : null;
   const restartRow = agentId && restartWith ? <View style={{ flexDirection: "row", alignItems: "center", gap: 8, flexWrap: compact ? "nowrap" : "wrap" }}>
-    <Text numberOfLines={2} style={[t.meta, { flex: 1, minWidth: compact ? 0 : 180 }]}>{compact ? `Settings say ${short(restartWith)}` : `Running ${agentModel ?? "its first model"} · Settings say ${restartWith}`}</Text>
-    <Button theme={theme} compact={compact} icon="RefreshCw" title={compact ? "Restart" : `Restart with ${short(restartWith)}`} accessibilityLabel={`Restart with ${short(restartWith)}`}
-      accessibilityHint={`Starts a new Assistant on ${restartWith} and hands it the recent conversation`} loading={restarting} onPress={() => void restart()} />
+    <Text numberOfLines={2} style={[t.meta, { flex: 1, minWidth: compact ? 0 : 180 }]}>{compact ? tr("ui.overseerPanel.settingsSay", { value1: String(short(restartWith)) }) : tr("ui.overseerPanel.runningSettingsSay", { value1: String(agentModel ?? "its first model"), value2: String(restartWith) })}</Text>
+    <Button theme={theme} compact={compact} icon="RefreshCw" title={compact ? tr("ui.overseerPanel.restart") : tr("ui.overseerPanel.restartWith", { value1: String(short(restartWith)) })} accessibilityLabel={tr("ui.overseerPanel.restartWith", { value1: String(short(restartWith)) })}
+      accessibilityHint={tr("ui.overseerPanel.startsANewAssistantOnAndHands", { value1: String(restartWith) })} loading={restarting} onPress={() => void restart()} />
   </View> : null;
   // Beside the real chat (chat false) Paseo's tab says "Today" and the chat's own header names the Assistant and its
   // model, so the identity line goes; what only this panel says (Restart, the sources row) stays, and with neither
   // there is no header at all.
   const header = !chat && !restartRow && !rowShown ? null : <View style={{ paddingHorizontal: compact ? 16 : 20, paddingVertical: compact ? 8 : 12, gap: 6, borderBottomWidth: 1, borderBottomColor: c.border }}>
     {chat && <View style={{ flexDirection: "row", alignItems: "center", gap: 8, minHeight: compact ? 44 : undefined }}>
-      {onBack && <IconButton theme={theme} compact={compact} icon="ChevronLeft" label="Back to Home" onPress={onBack} />}
+      {onBack && <IconButton theme={theme} compact={compact} icon="ChevronLeft" label={tr("ui.overseerPanel.backToHome")} onPress={onBack} />}
       <Icon name="MessagesSquare" size={16} color={c.foreground} />
-      <Text accessibilityRole="header" style={[t.title, { fontSize: compact ? 17 : 16 }]}>Assistant</Text>
+      <Text accessibilityRole="header" style={[t.title, { fontSize: compact ? 17 : 16 }]}>{tr("ui.overseerPanel.assistant")}</Text>
       {/* one-assistant-on-one-host (invariant 478): with two hosts or more, the host it lives on ("on dev-box"). */}
       <Text testID="follow-up-assistant-host" numberOfLines={1} style={[t.meta, { flex: 1, minWidth: 0 }]}>{assistantMeta(hostLabel, agentModel ?? configured ?? null, tr)}</Text>
       {openFull && (compact
-        ? <IconButton theme={theme} compact icon="PanelRightOpen" label="Open full" onPress={openFull} />
-        : <Button theme={theme} icon="PanelRightOpen" iconAlign="end" title="Open full" accessibilityHint="Opens the Assistant's whole chat" onPress={openFull} />)}
+        ? <IconButton theme={theme} compact icon="PanelRightOpen" label={tr("ui.overseerPanel.openFull")} onPress={openFull} />
+        : <Button theme={theme} icon="PanelRightOpen" iconAlign="end" title={tr("ui.overseerPanel.openFull")} accessibilityHint={tr("ui.overseerPanel.opensTheAssistantSWholeChat")} onPress={openFull} />)}
     </View>}
     {/* Settings → Agents changed: offered, never done mid-conversation on its own. */}
     {restartRow}
@@ -181,29 +181,29 @@ export function OverseerPanel(props: OverseerPanelProps) {
 
   const started = !!o && o.state !== "start";
   const conversation = !o ? null : !started ? <View style={{ gap: 12 }}>
-    <Text style={compact ? t.body : [t.body, { fontSize: 15, lineHeight: 22 }]}>One agent that knows every workspace's state. Tell it "the PRs look good, assign reviewers on all" or "tell the SCIM agent to use option B", and it finds the right agent and passes it on.</Text>
-    <Text style={t.meta}>It never merges, posts to people or archives. It starts a new workspace only when you say so.{compact ? " It works in its own workspace, which stays off Follow-up's lists; Paseo's sidebar still shows it." : ` It runs on ${configured ?? "Claude · Newest Opus"} in its own workspace, which stays off Follow-up's lists; Paseo's sidebar still shows it.`} Change the model in Follow-up settings → Agents.</Text>
-    <View style={{ flexDirection: "row" }}><Button theme={theme} compact={compact} grow={compact} kind="primary" icon="Play" title="Start the Assistant" loading={starting} onPress={() => void start()} /></View>
+    <Text style={compact ? t.body : [t.body, { fontSize: 15, lineHeight: 22 }]}>{tr("ui.overseerPanel.oneAgentThatKnowsEveryWorkspaceS")}</Text>
+    <Text style={t.meta}>{tr("ui.overseerPanel.itNeverMergesPostsToPeopleOr")}{compact ? tr("ui.overseerPanel.itWorksInItsOwnWorkspaceWhich") : tr("ui.overseerPanel.itRunsOnInItsOwnWorkspace", { value1: String(configured ?? "Claude · Newest Opus") })} {tr("ui.overseerPanel.changeTheModelInFollowUpSettings")}</Text>
+    <View style={{ flexDirection: "row" }}><Button theme={theme} compact={compact} grow={compact} kind="primary" icon="Play" title={tr("ui.overseerPanel.startTheAssistant")} loading={starting} onPress={() => void start()} /></View>
   </View> : <View style={{ gap: 12 }}>
     {o?.state === "error" && <Text accessibilityRole="alert" style={[t.body, { color: c.statusDanger }]}>{o.line}</Text>}
     {!!saved && <Text style={t.meta}>{saved}</Text>}
     {turn.error && !shown ? <View style={{ gap: 8, alignItems: "flex-start" }}>
-      <Text style={t.meta} accessibilityLabel={`Couldn't read the conversation: ${turn.error}`}>Couldn't read the conversation.</Text>
-      <Button theme={theme} compact={compact} icon="RefreshCw" title="Try again" onPress={() => setRetry(n => n + 1)} />
+      <Text style={t.meta} accessibilityLabel={tr("ui.overseerPanel.couldnTReadTheConversation", { value1: String(turn.error) })}>{tr("ui.overseerPanel.couldnTReadTheConversation2")}</Text>
+      <Button theme={theme} compact={compact} icon="RefreshCw" title={tr("ui.overseerPanel.tryAgain")} onPress={() => setRetry(n => n + 1)} />
     </View>
       // a-read-with-nothing-saved-says-so: a finished read with no saved transcript says so, never a spinner.
       : !shown && turnPhase(turn) === "none" ? <Text style={t.meta}>{NO_SAVED_TURN}</Text>
-      : !shown ? <Spinner color={c.foregroundMuted} size={12} label="Reading the conversation" />
-      : shown.empty ? <Text style={t.meta}>Nothing yet. Ask it what needs you, or give it a task for one of your agents.</Text>
+      : !shown ? <Spinner color={c.foregroundMuted} size={12} label={tr("ui.overseerPanel.readingTheConversation")} />
+      : shown.empty ? <Text style={t.meta}>{tr("ui.overseerPanel.nothingYetAskItWhatNeedsYou")}</Text>
       // An ask just sent from the omnibox shows as the last "You" row until the conversation has it.
       : <SetupProvider theme={theme} send={sendToOverseer}><TurnView turn={shown} theme={theme} compact={compact} full /></SetupProvider>}
-    {(o?.state === "running" || echo) && !turn.running && <Spinner color={c.foregroundMuted} size={12} label="The Assistant is working" />}
+    {(o?.state === "running" || echo) && !turn.running && <Spinner color={c.foregroundMuted} size={12} label={tr("ui.overseerPanel.theAssistantIsWorking")} />}
     {/* Its open ask, after the conversation that led to it. Only something the developer can act on; never "No ask stated". */}
     {b && agentId && overseerCard(b) ? <BriefCard {...({ embedded: true, item: { data: b }, theme, layout: { compact }, agentId, deps: deps.briefDeps } as unknown as Parameters<typeof BriefCard>[0])} /> : null}
   </View>;
-  const convoTitle = !o ? null : <Text accessibilityRole="header" style={sectionHead(c)}>{setup ? "Setting up your sources" : "Conversation"}</Text>;
+  const convoTitle = !o ? null : <Text accessibilityRole="header" style={sectionHead(c)}>{setup ? tr("ui.overseerPanel.settingUpYourSources") : tr("ui.overseerPanel.conversation")}</Text>;
   // The reply box, drawn as DockedPane's dock (a-focused-field-and-its-send-stay-in-view).
-  const reply = chat && started && agentId ? <ReplyBox theme={theme} compact={compact} agentName="the Assistant" placeholder="Ask, or give a task" hint={null} focus={focus} target={{ kind: "overseer" }}
+  const reply = chat && started && agentId ? <ReplyBox theme={theme} compact={compact} agentName={tr("ui.overseerPanel.theAssistant")} placeholder={tr("ui.overseerPanel.askOrGiveATask")} hint={null} focus={focus} target={{ kind: "overseer" }}
     onSend={async (words, images) => { await agent.handle!.send(words, images?.length ? { images } : undefined); inbox.refresh(); }} /> : null;
   const pad = compact ? 16 : 20;
 
@@ -225,7 +225,7 @@ export function OverseerPanel(props: OverseerPanelProps) {
       {setup && chat ? <>
         {/* Setup stacked: the conversation first, today's message folded under it. */}
         <View style={{ gap: 12 }}>{convoTitle}{conversation}</View>
-        {message && <Section theme={theme} compact={compact} title="Today so far" open={false}>{message}</Section>}
+        {message && <Section theme={theme} compact={compact} title={tr("ui.overseerPanel.todaySoFar")} open={false}>{message}</Section>}
       </> : <>
         {message}
         {moving}
@@ -240,15 +240,16 @@ export function OverseerPanel(props: OverseerPanelProps) {
  * the workspace. Nothing here that Needs you or the message already shows (invariant 339). Folded on phones.
  */
 function MovingSection({ theme, compact, model, view, onRow }: { theme: Theme; compact: boolean; model: HomeModel; view: DayView | null; onRow: (key: string) => void }) {
+  const uiText = useText();
   const c = theme.colors;
   const timeZone = view?.timeZone ?? Intl.DateTimeFormat().resolvedOptions().timeZone;
   const m = view?.message ?? null;
   const moving = useMemo(() => whatsMoving({ model, tasks: m?.tasks ?? [], actions: m?.actions ?? null, now: Date.now(), timeZone }), [model, m, timeZone]);
   const count = moving.running.length + moving.more + moving.finished.length;
   if (!count) return null;
-  return <Section theme={theme} compact={compact} title="What's moving" count={count} open={!compact}>
+  return <Section theme={theme} compact={compact} title={uiText("ui.overseerPanel.whatSMoving")} count={count} open={!compact}>
     {moving.running.map(x => <LineRow key={x.key} theme={theme} compact={compact} icon={x.icon} iconColor={c.accent} title={x.title} meta={x.line} onPress={() => onRow(x.key)} />)}
-    {moving.more > 0 && <Text style={[text(c, compact).meta, { paddingLeft: 26 }]}>{`+${moving.more} more working`}</Text>}
+    {moving.more > 0 && <Text style={[text(c, compact).meta, { paddingLeft: 26 }]}>{uiText("ui.overseerPanel.moreWorking", { value1: String(moving.more) })}</Text>}
     {moving.finished.map(x => <LineRow key={x.key} theme={theme} compact={compact} icon={x.icon} iconColor={c.statusSuccess} title={x.title} meta={x.line} onPress={() => onRow(x.key)} />)}
   </Section>;
 }

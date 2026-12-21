@@ -1,3 +1,4 @@
+import { useText } from "./i18n";
 import { checksState, inFlightLine, prReference, prRowStatus } from "../shared/pr-status";
 import { openLinkQuietly } from "./open-link";
 import { View } from "react-native";
@@ -25,12 +26,13 @@ const NODE = 16;
 
 /** The rail node: the same state colour as the PR's stack-bar segment. */
 function Node({ pr, colors }: { pr: Pr; colors: Colors }) {
+  const uiText = useText();
   const tone = prTone(pr);
   const s = pr.snapshot;
   const color = toneColor(colors, tone);
   const ring = { width: NODE, height: NODE, borderRadius: NODE / 2, alignItems: "center" as const, justifyContent: "center" as const };
   if (tone === "pending") {
-    if (s && checksState(s) === "running") return <View style={[ring, { borderWidth: 1.5, borderColor: colors.border, backgroundColor: colors.surface0 }]}><Spinner color={colors.foregroundMuted} size={9} label="Checks running" /></View>;
+    if (s && checksState(s) === "running") return <View style={[ring, { borderWidth: 1.5, borderColor: colors.border, backgroundColor: colors.surface0 }]}><Spinner color={colors.foregroundMuted} size={9} label={uiText("ui.stacks.checksRunning")} /></View>;
     return <View style={[ring, { borderWidth: 1.5, borderColor: colors.foregroundMuted, backgroundColor: colors.surface0 }]} />;
   }
   if (tone === "draft") return <View style={[ring, { borderWidth: 1.5, borderStyle: "dashed", borderColor: colors.foregroundMuted, backgroundColor: colors.surface0 }]} />;
@@ -92,6 +94,7 @@ export function PrRow({ pr, theme, first, last, workspaceRepo, onOpen, compact, 
 function StackRows({ name, prs, theme, open, toggle, onOpen, compact, workspaceRepo, settled, wide, hits }: { name: string; prs: Pr[]; theme: Theme; open: (key: string) => boolean; toggle: (key: string) => void; onOpen: (key: string) => void; compact: boolean; workspaceRepo?: string | null; settled: boolean; wide: boolean;
   /** While searching: only these PRs show, merged ones in place (the fold is ignored). */
   hits: Map<Pr, ItemHit> | null }) {
+  const uiText = useText();
   const c = theme.colors; const t = text(c);
   // Graphite's orientation: the top of the stack first, its base (merged first) at the bottom.
   const ordered = stackOrder(prs).reverse();
@@ -117,7 +120,7 @@ function StackRows({ name, prs, theme, open, toggle, onOpen, compact, workspaceR
       if (item.kind === "pr") return <PrRow key={item.pr.key} pr={item.pr} theme={theme} first={first} last={last} workspaceRepo={workspaceRepo} onOpen={onOpen} compact={compact} wide={wide} hit={hits?.get(item.pr)} />;
       const expanded = open(item.key), n = item.prs.length;
       const range = `${refOf(item.prs[0]!.repo, item.prs[0]!.number)} to ${refOf(item.prs.at(-1)!.repo, item.prs.at(-1)!.number)}`;
-      return <Pressable key={item.key} accessibilityRole="button" aria-expanded={expanded} accessibilityState={{ expanded }} accessibilityLabel={`${expanded ? "Hide" : "Show"} ${n} PRs in review, ${range}, in ${name}`} onPress={() => toggle(item.key)}
+      return <Pressable key={item.key} accessibilityRole="button" aria-expanded={expanded} accessibilityState={{ expanded }} accessibilityLabel={`${expanded ? uiText("ui.stacks.hide") : uiText("ui.stacks.show")} ${n} PRs in review, ${range}, in ${name}`} onPress={() => toggle(item.key)}
         style={state => ({ flexDirection: "row", gap: 10, paddingHorizontal: 12, minHeight: compact ? 44 : 32, backgroundColor: state.pressed ? c.surface2 : (state as { hovered?: boolean }).hovered ? c.surface1 : "transparent" })}>
         {/* The node and the words sit on the row's middle (the rail runs through both ends), and the ring and chevron
             take the in-review nodes' muted ink, not the border's, so the fold reads as a row you can open. */}
@@ -129,11 +132,11 @@ function StackRows({ name, prs, theme, open, toggle, onOpen, compact, workspaceR
           <View style={{ width: 2, flex: 1, minHeight: 4, backgroundColor: last ? "transparent" : c.border }} />
         </View>
         <View style={{ flex: 1, justifyContent: "center", paddingVertical: 4 }}>
-          <Text style={[t.meta, { color: c.foreground, fontVariant: ["tabular-nums"] }]}>{expanded ? `Hide ${n} in review` : `+${n} in review`}<Text style={{ color: c.foregroundMuted }}>{` · ${refOf(item.prs[0]!.repo, item.prs[0]!.number)}–${refOf(item.prs.at(-1)!.repo, item.prs.at(-1)!.number)}`}</Text></Text>
+          <Text style={[t.meta, { color: c.foreground, fontVariant: ["tabular-nums"] }]}>{expanded ? uiText("ui.stacks.hideInReview", { value1: String(n) }) : uiText("ui.stacks.inReview", { value1: String(n) })}<Text style={{ color: c.foregroundMuted }}>{` · ${refOf(item.prs[0]!.repo, item.prs[0]!.number)}–${refOf(item.prs.at(-1)!.repo, item.prs.at(-1)!.number)}`}</Text></Text>
         </View>
       </Pressable>;
     }} />
-    {fold && <Pressable accessibilityRole="button" aria-expanded={showDone} accessibilityState={{ expanded: showDone }} accessibilityLabel={`${showDone ? "Hide" : "Show"} ${foldWords.spoken} in ${name}`} onPress={() => toggle(foldKey)}
+    {fold && <Pressable accessibilityRole="button" aria-expanded={showDone} accessibilityState={{ expanded: showDone }} accessibilityLabel={`${showDone ? uiText("ui.stacks.hide") : uiText("ui.stacks.show")} ${foldWords.spoken} in ${name}`} onPress={() => toggle(foldKey)}
       style={state => ({ flexDirection: "row", gap: 10, paddingHorizontal: 12, minHeight: compact ? 44 : 30, backgroundColor: state.pressed ? c.surface2 : (state as { hovered?: boolean }).hovered ? c.surface1 : "transparent" })}>
       <View style={{ width: NODE, alignItems: "center" }}>
         <View style={{ width: 2, height: 7, backgroundColor: c.border }} />
@@ -158,6 +161,7 @@ function prsFolded(stacks: number, prs: number, open: number): string | null {
 }
 
 export function StacksCard({ workspace: w, theme, compact, open, toggle, onOpen, wide = false }: { workspace: Workspace; theme: Theme; compact: boolean; open: (key: string) => boolean; toggle: (key: string) => void; onOpen: (key: string) => void; wide?: boolean }) {
+  const uiText = useText();
   const c = theme.colors; const t = text(c);
   const stacks = orderedStacks(w.prs);
   const active = stacks.filter(s => !s.prs.every(settledForDisplay));
@@ -177,7 +181,7 @@ export function StacksCard({ workspace: w, theme, compact, open, toggle, onOpen,
   const stackRows = (list: typeof stacks, isSettled: boolean) => <PagedRows items={hits ? list.filter(s => s.prs.some(p => hits.has(p))) : list} size={STACKS_PER_PAGE} resetKey={search.query ?? ""} theme={theme} compact={compact} noun="stacks"
     row={s => <StackRows key={s.name} name={s.name} prs={s.prs} theme={theme} open={open} toggle={toggle} onOpen={onOpen} compact={compact} workspaceRepo={w.repo} settled={isSettled} wide={wide} hits={hits} />} />;
   const heading = changeNoun(w.prs.map(p => p.repo)).Many;
-  return <Card theme={theme} compact={compact} icon="GitPullRequest" title={heading} count={openCount ? `${openCount} open` : undefined} right={search.button} search={search.header}
+  return <Card theme={theme} compact={compact} icon="GitPullRequest" title={heading} count={openCount ? uiText("ui.stacks.open", { value1: String(openCount) }) : undefined} right={search.button} search={search.header}
     fold={{ id: "prs", summary: prsFolded(stacks.length, w.prs.length, openCount) }}>
     {hits && !hits.size && <NoMatchRow section="prs" query={search.query!} theme={theme} compact={compact} />}
     {!hits && inFlight.map(a => <View key={a.id} style={{ flexDirection: "row", gap: 8, paddingHorizontal: 12, paddingVertical: 8, borderTopWidth: 1, borderTopColor: c.border }}>
@@ -189,15 +193,15 @@ export function StacksCard({ workspace: w, theme, compact, open, toggle, onOpen,
       <View style={{ flex: 1, gap: 2 }}>
         <Text style={[t.meta, { color: c.foreground, fontVariant: ["tabular-nums"] }]}>{wait.title}</Text>
         <Text style={t.meta}>{wait.detail}</Text>
-        {off?.url && <Pressable accessibilityRole="link" accessibilityLabel="Get the GitHub CLI (opens cli.github.com)" onPress={() => openLinkQuietly(off.url!)} hitSlop={compact ? 10 : 6} style={{ alignSelf: "flex-start", minHeight: compact ? 44 : undefined, justifyContent: "center" }}>
-          <Text style={[t.meta, { color: c.accent }]}>Get the GitHub CLI</Text>
+        {off?.url && <Pressable accessibilityRole="link" accessibilityLabel={uiText("ui.stacks.getTheGitHubCLIOpensCliGithub")} onPress={() => openLinkQuietly(off.url!)} hitSlop={compact ? 10 : 6} style={{ alignSelf: "flex-start", minHeight: compact ? 44 : undefined, justifyContent: "center" }}>
+          <Text style={[t.meta, { color: c.accent }]}>{uiText("ui.stacks.getTheGitHubCLI")}</Text>
         </Pressable>}
       </View>
     </View>}
     {!hits && <HeldMerges workspace={w} theme={theme} compact={compact} framed />}
     {!hits && !w.prs.length && <View style={{ paddingHorizontal: 12, paddingVertical: 10, borderTopWidth: 1, borderTopColor: c.border, gap: 4 }}>
-      <Text style={t.body}>No PRs yet</Text>
-      <Text style={t.meta}>The main agent registers each PR it opens, and Follow-up also picks up PRs submitted from this workspace's sessions.</Text>
+      <Text style={t.body}>{uiText("ui.stacks.noPRsYet")}</Text>
+      <Text style={t.meta}>{uiText("ui.stacks.theMainAgentRegistersEachPRIt")}</Text>
     </View>}
     {stackRows(active, false)}
     {hits && stackRows(settled, true)}

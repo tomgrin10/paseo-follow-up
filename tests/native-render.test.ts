@@ -497,5 +497,29 @@ test("the Assistant panel on a phone renders under the phone's rules: header, to
         else assert.ok(!all.includes("Conversation"), "no conversation with the Assistant off");
       } finally { await act(async () => { (out.r as unknown as { unmount(): void } | undefined)?.unmount(); }); }
     }
+    // The locale belongs to Follow-up, independent of the provider or the language of a transcript.
+    const { publishDisplay, displayValues } = await import("../client/display-store");
+    const original = displayValues();
+    try {
+      publishDisplay({ ...original, language: "zh-TW" } as never);
+      message.headline = "Nothing new since yesterday";
+      for (const compact of [false, true]) {
+        const out = await render(createElement(QueryClientProvider, { client: testQueryClient() },
+          createElement(OverseerPanel, { theme, compact, o: { state: "start" }, model, onRow: noop, agentId: null,
+            agentModel: "Fixture · fast", restartWith: null, configured: null, deps, navigation: { openAgent: noop } })));
+        try {
+          assert.equal(out.error, null);
+          const visible = () => out.r!.root.findAll(n => typeof n.type === "string").flatMap(n => n.children)
+            .filter((x): x is string => typeof x === "string").join("|");
+          for (const label of ["助理", "對話", "啟動助理", "昨天至今沒有新動態", "Take the retry bug"]) {
+            assert.ok(visible().includes(label), label);
+          }
+          await act(async () => publishDisplay({ ...original, language: "en" } as never));
+          assert.ok(visible().includes("Start the Assistant"));
+          await act(async () => publishDisplay({ ...original, language: "zh-TW" } as never));
+          assert.ok(visible().includes("啟動助理"));
+        } finally { await act(async () => out.r?.unmount()); }
+      }
+    } finally { publishDisplay(original as never); }
   } finally { client.rpc.reply = before; client.paseoHost.set({}); }
 });

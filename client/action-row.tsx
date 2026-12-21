@@ -94,11 +94,11 @@ export function ActionRow({ bar, c, compact, onAction, onOpen, more: moreProp, s
       {more && !off && <Choices c={c} compact={compact} items={moreItems(bar.more, compact)} onPick={id => { setMore(false); onAction(id); }} />}
       {compact ? <>
         {open}
-        <Text style={{ color: c.foregroundMuted, fontSize: 12 }}>{off ? `Or start another workspace: ${bar.disabled}` : "Or start another workspace:"}</Text>
+        <Text style={{ color: c.foregroundMuted, fontSize: 12 }}>{off ? tr("ui.actionRow.orStartAnotherWorkspace", { value1: String(bar.disabled) }) : tr("ui.actionRow.orStartAnotherWorkspace2")}</Text>
         <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}>{others}{moreOthers}</View>
       </> : <View style={{ flexDirection: "row", alignItems: "center", flexWrap: "wrap", gap: 8 }}>
         {open}
-        <Text style={{ color: c.foregroundMuted, fontSize: 12, marginLeft: 8 }}>{off ? bar.disabled : "or start another:"}</Text>
+        <Text style={{ color: c.foregroundMuted, fontSize: 12, marginLeft: 8 }}>{off ? bar.disabled : tr("ui.actionRow.orStartAnother")}</Text>
         {others}{moreOthers}
       </View>}
     </View>;

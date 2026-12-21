@@ -55,7 +55,7 @@ export function MediaViewer({ viewed, workspaceId, theme, onClose }: { viewed: V
   const phone = win.width < 768;
   const top = phone ? 56 : 60; const bottom = pair && !wide ? (phone ? 112 : 96) : count > 1 ? 72 : 32; const sideGap = phone ? 12 : 56;
   const box = wide ? { width: Math.floor((win.width - 2 * sideGap - 16) / 2), height: win.height - top - bottom } : { width: win.width - 2 * sideGap, height: win.height - top - bottom };
-  const label = item.label ?? (item.src as { name?: string }).name ?? "Image";
+  const label = item.label ?? (item.src as { name?: string }).name ?? tr("ui.cardViewer.image");
   const layer = <View role="dialog" aria-modal aria-label={label} accessibilityViewIsModal style={FILL}>
     {/* The dimmed app behind: a click or tap outside the image and the controls closes it, as the X and Esc do. */}
     <Pressable accessible={false} focusable={false} importantForAccessibility="no" onPress={onClose} style={{ ...FILL, backgroundColor: "rgba(0,0,0,0.92)" }} />
@@ -72,8 +72,8 @@ export function MediaViewer({ viewed, workspaceId, theme, onClose }: { viewed: V
     </View>
     <View pointerEvents="box-none" style={{ flex: 1, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 16, paddingHorizontal: sideGap }}>
       {wide ? <>
-        <Big src={item.before!} box={box} workspaceId={workspaceId} label={`${label}, before`} tag="Before" />
-        <Big src={item.src} box={box} workspaceId={workspaceId} label={`${label}, after`} tag="After" />
+        <Big src={item.before!} box={box} workspaceId={workspaceId} label={tr("ui.cardViewer.before", { value1: String(label) })} tag="Before" />
+        <Big src={item.src} box={box} workspaceId={workspaceId} label={tr("ui.cardViewer.after", { value1: String(label) })} tag="After" />
       </> : <Pressable accessible={pair} accessibilityRole={pair ? "button" : undefined} accessibilityLabel={pair ? `Hold to see ${side === "after" ? "before" : "after"}` : undefined}
         onPressIn={pair ? () => setHolding(true) : undefined} onPressOut={pair ? () => setHolding(false) : undefined} delayLongPress={10_000}>
         <Big src={pair && shownSide === "before" ? item.before! : item.src} box={box} workspaceId={workspaceId} label={pair ? `${label}, ${shownSide}` : label} tag={pair ? (shownSide === "before" ? "Before" : "After") : undefined} />
@@ -81,11 +81,11 @@ export function MediaViewer({ viewed, workspaceId, theme, onClose }: { viewed: V
     </View>
     <View pointerEvents="box-none" style={{ height: bottom, alignItems: "center", justifyContent: "center", gap: 8, paddingHorizontal: 12 }}>
       <View pointerEvents="box-none" style={{ flexDirection: "row", alignItems: "center", gap: 12 }}>
-        {count > 1 && <Nav icon="ChevronLeft" label="Previous" onPress={() => go(-1)} />}
+        {count > 1 && <Nav icon="ChevronLeft" label={tr("ui.cardViewer.previous")} onPress={() => go(-1)} />}
         {pair && !wide && <BeforeAfter value={side} onChange={v => { setSide(v); setHolding(false); }} theme={{ ...theme, colors: { ...theme.colors, surface0: "#2b2d31", surface2: "rgba(255,255,255,0.12)", foreground: "#ffffff", foregroundMuted: "rgba(255,255,255,0.72)", border: "rgba(255,255,255,0.25)" } }} compact big />}
-        {count > 1 && <Nav icon="ChevronRight" label="Next" onPress={() => go(1)} />}
+        {count > 1 && <Nav icon="ChevronRight" label={tr("ui.cardViewer.next")} onPress={() => go(1)} />}
       </View>
-      {pair && !wide && <Text style={{ color: "rgba(255,255,255,0.7)", fontSize: 12, lineHeight: 16 }}>Press and hold the image to see the other one</Text>}
+      {pair && !wide && <Text style={{ color: "rgba(255,255,255,0.7)", fontSize: 12, lineHeight: 16 }}>{tr("ui.cardViewer.pressAndHoldTheImageToSee")}</Text>}
     </View>
   </View>;
   // Always at the top of the page (a-full-window-layer-covers-the-window): drawn in its card, the next column's cards
@@ -101,14 +101,15 @@ function Nav({ icon, label, onPress }: { icon: string; label: string; onPress: (
 }
 
 function Big({ src, box, workspaceId, label, tag }: { src: MediaSource; box: { width: number; height: number }; workspaceId: string; label: string; tag?: string }) {
+  const uiText = useText();
   const m = useMediaData(workspaceId, hashOf(src));
   const drawn = m.size ? fitInto(m.size, box, 3) : { width: Math.min(box.width, 320), height: Math.min(box.height, 200) };
   return <View style={{ alignItems: "center", gap: 6 }}>
     {tag && <View style={{ paddingHorizontal: 8, borderRadius: 4, backgroundColor: "rgba(255,255,255,0.14)" }}><Text style={{ color: "#ffffff", fontSize: 12, lineHeight: 18, fontWeight: "600" }}>{tag}</Text></View>}
     <View style={{ width: drawn.width, height: drawn.height, alignItems: "center", justifyContent: "center" }}>
       {m.uri ? <Image source={{ uri: m.uri }} accessibilityLabel={label} accessibilityIgnoresInvertColors resizeMode="contain" style={{ width: drawn.width, height: drawn.height, borderWidth: 1, borderColor: "rgba(255,255,255,0.12)" }} />
-        : m.error || !hashOf(src) ? <Text style={{ color: "rgba(255,255,255,0.8)", fontSize: 13 }}>{(src as { missing?: string }).missing ?? "Couldn't load this image"}</Text>
-        : <Spinner color="#ffffff" size={16} label={`Loading ${label}`} />}
+        : m.error || !hashOf(src) ? <Text style={{ color: "rgba(255,255,255,0.8)", fontSize: 13 }}>{(src as { missing?: string }).missing ?? uiText("ui.cardViewer.couldnTLoadThisImage")}</Text>
+        : <Spinner color="#ffffff" size={16} label={uiText("ui.cardViewer.loading", { value1: String(label) })} />}
     </View>
   </View>;
 }

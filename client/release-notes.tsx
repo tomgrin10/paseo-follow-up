@@ -1,3 +1,4 @@
+import { textNow } from "./i18n";
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { openLinkQuietly } from "./open-link";
 import { PagedRows, usePagedList } from "./paged-list";
@@ -48,7 +49,7 @@ const openReleases = (url: string) => openLinkQuietly(url);
  */
 const inline = (line: string, runs: InlineRun[] | undefined, theme: Theme, openUrl: (url: string) => void): ReactNode =>
   runs ? runs.map((r, i) => r.url
-    ? <Text key={i} accessibilityRole="link" accessibilityHint="Opens in your browser" onPress={() => openUrl(r.url!)}
+    ? <Text key={i} accessibilityRole="link" accessibilityHint={textNow()("ui.releaseNotes.opensInYourBrowser")} onPress={() => openUrl(r.url!)}
       style={{ color: theme.colors.foreground, textDecorationLine: "underline", ...(r.bold ? { fontWeight: "600" } : {}) }}>{r.text}</Text>
     : r.bold ? <Text key={i} style={{ fontWeight: "600" }}>{r.text}</Text> : r.text) : line;
 
@@ -68,6 +69,7 @@ function Bullet({ text: line, runs, theme, compact, openUrl }: { text: string; r
  * no empty frame. It is a button (react-native-web maps no role from "imagebutton"). A tap shows it larger in Follow-up's image viewer, over the notes; it never opens a browser tab.
  */
 function NoteImage({ block, theme, compact }: { block: Extract<NoteBlock, { kind: "image" }>; theme: Theme; compact: boolean }) {
+  const uiText = useText();
   const c = theme.colors;
   const [failed, setFailed] = useState(false);
   const [aspect, setAspect] = useState(block.aspect ?? 16 / 10);
@@ -78,7 +80,7 @@ function NoteImage({ block, theme, compact }: { block: Extract<NoteBlock, { kind
   if (failed) return null;
   const image: ViewedImage = { url: block.url, label: block.text, width: block.width, aspect };
   return <>
-  <Pressable ref={self} role="button" accessibilityLabel={block.text} accessibilityHint="Shows the image larger"
+  <Pressable ref={self} role="button" accessibilityLabel={block.text} accessibilityHint={uiText("ui.releaseNotes.showsTheImageLarger")}
     onPress={() => { if (viewer) viewer(image, self.current); else setOwn(true); }}
     style={state => ({ alignSelf: "stretch", maxWidth: block.width ?? undefined, marginVertical: 6, borderRadius: 8, borderWidth: 1, borderColor: (state as { hovered?: boolean }).hovered ? c.foregroundMuted : c.border, overflow: "hidden", backgroundColor: c.surface1, opacity: state.pressed ? 0.85 : 1, cursor: "zoom-in" } as object)}>
     <Image source={{ uri: block.url }} accessibilityIgnoresInvertColors resizeMode="cover" style={{ width: "100%", aspectRatio: aspect }}
@@ -159,13 +161,14 @@ export function VersionNotes({ note, theme, compact = false, max = Infinity, ope
  * November 25, 2026"), so they can jump version to version.
  */
 function VersionHeader({ note, theme, compact }: { note: FeedNote; theme: Theme; compact: boolean }) {
+  const uiText = useText();
   const c = theme.colors; const t = text(c, compact);
   const date = fmtDate(note.date);
   return <View accessibilityRole="header" accessibilityLabel={[note.version, note.installed ? "installed" : null, date].filter(Boolean).join(", ")}
     style={{ flexDirection: "row", alignItems: "center", gap: 10, paddingBottom: compact ? 10 : 12, borderBottomWidth: 1, borderBottomColor: c.border }}>
     <Text style={{ color: c.foreground, fontSize: compact ? 19 : 18, lineHeight: compact ? 25 : 24, fontWeight: "500", fontVariant: ["tabular-nums"] }}>{note.version}</Text>
     {note.installed && <View style={{ paddingHorizontal: 8, paddingVertical: 1, borderRadius: 999, borderWidth: 1, borderColor: c.border, backgroundColor: c.surface2 }}>
-      <Text style={[t.meta, { color: c.foregroundMuted }]}>Installed</Text>
+      <Text style={[t.meta, { color: c.foregroundMuted }]}>{uiText("ui.releaseNotes.installed")}</Text>
     </View>}
     <View style={{ flex: 1 }} />
     {date && <Text numberOfLines={1} style={[t.meta, { flexShrink: 1 }]}>{date}</Text>}
@@ -180,8 +183,9 @@ export const FULL_CHANGELOG = "Full changelog";
  * A quiet link in the notes' meta style with the open-in-browser glyph, so it reads as a way out, not as a change.
  */
 function FullChangelogLink({ note, url, theme, compact, openUrl }: { note: FeedNote; url: string; theme: Theme; compact: boolean; openUrl: (url: string) => void }) {
+  const uiText = useText();
   const c = theme.colors; const t = text(c, compact);
-  return <Pressable accessibilityRole="link" accessibilityLabel={`${note.tag} full changelog on GitHub`} accessibilityHint="Opens in your browser"
+  return <Pressable accessibilityRole="link" accessibilityLabel={uiText("ui.releaseNotes.fullChangelogOnGitHub", { value1: String(note.tag) })} accessibilityHint={uiText("ui.releaseNotes.opensInYourBrowser")}
     hitSlop={compact ? 10 : 4} onPress={() => openUrl(url)} style={{ alignSelf: "flex-start", marginTop: 2 }}>
     {state => <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
       <Text style={[t.meta, { color: state.pressed || (state as { hovered?: boolean }).hovered ? c.foreground : c.foregroundMuted, textDecorationLine: "underline" }]}>{FULL_CHANGELOG}</Text>
@@ -264,7 +268,7 @@ function NotesDialog({ title, open, onDismiss, theme, width, releases, openUrl, 
         <View style={{ flexDirection: "row", alignItems: "center", gap: 10, paddingLeft: DIALOG_INSET, paddingRight: DIALOG_INSET - 8, paddingVertical: 14, borderBottomWidth: 1, borderBottomColor: c.surface2 }}>
           <Icon name="Gift" size={16} color={c.foregroundMuted} />
           <Text role="heading" numberOfLines={1} style={{ flex: 1, minWidth: 0, color: c.foreground, fontSize: 14, fontWeight: "500" }}>{title}</Text>
-          {releases && <Pressable {...hoverTitle(tr("app.iconLabel.notesOnGitHub"))} accessibilityRole="link" accessibilityLabel={tr("app.iconLabel.notesOnGitHub")} accessibilityHint="Every version's full changelog, in your browser" onPress={() => openUrl(releases)} style={state => headerButton(state as { hovered?: boolean })}>
+          {releases && <Pressable {...hoverTitle(tr("app.iconLabel.notesOnGitHub"))} accessibilityRole="link" accessibilityLabel={tr("app.iconLabel.notesOnGitHub")} accessibilityHint={tr("ui.releaseNotes.everyVersionSFullChangelogInYour")} onPress={() => openUrl(releases)} style={state => headerButton(state as { hovered?: boolean })}>
             {state => <Icon name="ExternalLink" size={16} color={state.pressed ? c.foreground : c.foregroundMuted} />}
           </Pressable>}
           <Pressable {...hoverTitle(tr("common.close"), close)} accessibilityRole="button" accessibilityLabel={tr("common.close")} onPress={onDismiss} style={state => headerButton(state as { hovered?: boolean })}>
@@ -307,8 +311,8 @@ export function WhatsNewSheet({ open, name, feed, releases, theme, compact, onCl
       <View {...LAYER_PROPS} />
       <NotesScroll theme={theme} style={{ flex: 1 }} contentContainerStyle={{ paddingHorizontal: SHEET_INSET, paddingTop: 16, paddingBottom: 24 }}>{body}</NotesScroll>
       <View style={{ borderTopWidth: 1, borderTopColor: c.border, flexDirection: "row", alignItems: "center", gap: 8, backgroundColor: c.surface1, paddingHorizontal: SHEET_INSET - 8, paddingTop: 8, paddingBottom: 12 }}>
-        {releases && <Button title="On GitHub" icon="ExternalLink" kind="ghost" theme={theme} compact accessibilityLabel={tr("app.iconLabel.notesOnGitHub")} accessibilityHint="Every version's full changelog, in your browser" onPress={() => openUrl(releases)} />}
-        <Button title="Close" kind="secondary" theme={theme} compact grow onPress={onClose} />
+        {releases && <Button title={tr("ui.releaseNotes.onGitHub")} icon="ExternalLink" kind="ghost" theme={theme} compact accessibilityLabel={tr("app.iconLabel.notesOnGitHub")} accessibilityHint={tr("ui.releaseNotes.everyVersionSFullChangelogInYour")} onPress={() => openUrl(releases)} />}
+        <Button title={tr("ui.releaseNotes.close")} kind="secondary" theme={theme} compact grow onPress={onClose} />
       </View>
       {viewer}
     </Modal.Content>

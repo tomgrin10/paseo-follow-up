@@ -39,9 +39,9 @@ test("setup-does-it-in-place: Send to Paseo has its own page with Settings' card
   assert.match(read("client/display.tsx"), /<SendToPaseoCard [^>]*quiet/);
   const page = between(onboarding, "function SendStep", "\n}\n");
   // What it is, why, and what it installs, in plain words before the setup itself.
-  assert.match(page, /GitHub page/);
-  assert.match(page, /Chrome extension/);
-  assert.match(page, /a small Paseo plugin and a Chrome extension/);
+  assert.match(page, /ui\.onboarding\.onAPullRequestSGitHubPage/);
+  assert.match(page, /ui\.onboarding\.itAddsASmallPaseoPluginAnd/);
+  assert.match(read("shared/text/ui.ts"), /itAddsASmallPaseoPluginAnd: .*a small Paseo plugin and a Chrome extension/);
   assert.doesNotMatch(page + read("client/send-to-paseo.tsx"), /bridge/, "no term a newcomer doesn't know (ruling 9)");
   assert.match(onboarding, /\{!last && skipLink\}/, "the last step has one way out: Finish, with its plain line");
   assert.match(onboarding, /SEND_SKIP_LINE/);
@@ -63,7 +63,7 @@ test("setup-does-it-in-place: every Send to Paseo state says plainly what's next
 
 test("setup-does-it-in-place: Done keeps Dispatch, Assistant and Sources, and no longer sends you out for the sidebar or Send to Paseo", () => {
   const more = between(onboarding, "function MoreToTurnOn", "\n}\n");
-  for (const kept of ["NEW_NAME", '"Assistant"', '"Sources"']) assert.match(more, new RegExp(kept));
+  for (const kept of ["NEW_NAME", '"ui.onboarding.assistant"', '"ui.onboarding.sources"']) assert.match(more, new RegExp(kept));
   assert.doesNotMatch(more, /Send to Paseo|as your sidebar|SidebarPicture/);
   // Done names Send to Paseo only as a fact, once it works.
   assert.match(onboarding, /send\.data\?\.state === "working" \? \[\{ icon: "Globe"/);

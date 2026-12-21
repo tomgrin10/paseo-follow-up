@@ -1,5 +1,6 @@
 // An agent's live state (pending permissions, status) and the block that answers a permission. Shared by Home's
 // detail pane, Catch up, the workspace view and the peek, so none of them imports Home for it (invariant 357).
+import { useText } from "./i18n";
 import { useEffect, useMemo, useState } from "react";
 import { Platform, View } from "react-native";
 import { Text } from "./text";
@@ -39,6 +40,7 @@ function permissionText(p: Permission): string {
 
 /** `note`: the line under the command; null drops it (the peek has no reply box to point at). `flat`: no card of its own (inside the peek). */
 export function PermissionBlock({ p, theme, compact, busy, primary, onRespond, note, flat }: { p: Permission; theme: Theme; compact: boolean; busy: boolean; primary: boolean; note?: string | null; flat?: boolean; onRespond: (r: { behavior: "allow" | "deny"; selectedActionId?: string; message?: string }) => void }) {
+  const uiText = useText();
   const c = theme.colors; const t = text(c, compact);
   const command = permissionText(p);
   // Provider-defined choices ("Always for this session") show as extra secondaries; Allow and Deny always exist.
@@ -48,21 +50,21 @@ export function PermissionBlock({ p, theme, compact, busy, primary, onRespond, n
   return <View accessibilityRole="alert" style={flat ? { gap: 8 } : { padding: 14, gap: 10, borderRadius: 10, borderWidth: 1, borderColor: withAlpha(c.statusWarning, 0.5), backgroundColor: withAlpha(c.statusWarning, isLight(c) ? 0.06 : 0.08) }}>
     <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
       <Icon name="ShieldQuestion" size={15} color={c.statusWarning} />
-      <Text style={[t.label, { color: c.statusWarning, flex: 1 }]}>{p.title || `Wants to use ${p.name}`}</Text>
+      <Text style={[t.label, { color: c.statusWarning, flex: 1 }]}>{p.title || uiText("ui.agentLive.wantsToUse", { value1: String(p.name) })}</Text>
     </View>
     {!!command && <View style={{ padding: 10, borderRadius: 7, backgroundColor: flat ? c.surface2 : c.surface0 }}><Text selectable style={[t.body, { fontFamily: mono }, Platform.OS === "web" ? { whiteSpace: "pre-wrap", overflowWrap: "anywhere", wordBreak: "break-all" } as object : null]}>{command}</Text></View>}
     {compact ? <>
-      {note !== null && <Text style={t.meta}>{note ?? "Allow runs it once. Deny stops it; reply below with what to do instead."}</Text>}
+      {note !== null && <Text style={t.meta}>{note ?? uiText("ui.agentLive.allowRunsItOnceDenyStopsIt")}</Text>}
       {extra.map(a => <Button key={a.id} theme={theme} compact grow title={a.label} disabled={busy} onPress={() => onRespond({ behavior: a.behavior, selectedActionId: a.id })} />)}
       <View style={{ flexDirection: "row", gap: 8 }}>
-        <View style={{ flex: 1 }}><Button theme={theme} compact grow title="Deny" disabled={busy} onPress={() => onRespond({ behavior: "deny" })} /></View>
-        <View style={{ flex: 1 }}><Button theme={theme} compact grow kind={primary ? "primary" : "secondary"} icon={primary ? "Check" : undefined} title="Allow" loading={busy} onPress={() => onRespond({ behavior: "allow" })} /></View>
+        <View style={{ flex: 1 }}><Button theme={theme} compact grow title={uiText("ui.agentLive.deny")} disabled={busy} onPress={() => onRespond({ behavior: "deny" })} /></View>
+        <View style={{ flex: 1 }}><Button theme={theme} compact grow kind={primary ? "primary" : "secondary"} icon={primary ? "Check" : undefined} title={uiText("ui.agentLive.allow")} loading={busy} onPress={() => onRespond({ behavior: "allow" })} /></View>
       </View>
     </> : <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 8 }}>
-      {note === null ? <View style={{ flex: 1 }} /> : <Text style={[t.meta, { flex: 1, minWidth: 180 }]}>{note ?? "Allow runs it once. Deny stops it; write below what to do instead."}</Text>}
-      <Button theme={theme} compact={compact} title="Deny" disabled={busy} onPress={() => onRespond({ behavior: "deny" })} />
+      {note === null ? <View style={{ flex: 1 }} /> : <Text style={[t.meta, { flex: 1, minWidth: 180 }]}>{note ?? uiText("ui.agentLive.allowRunsItOnceDenyStopsIt2")}</Text>}
+      <Button theme={theme} compact={compact} title={uiText("ui.agentLive.deny")} disabled={busy} onPress={() => onRespond({ behavior: "deny" })} />
       {extra.map(a => <Button key={a.id} theme={theme} compact={compact} title={a.label} disabled={busy} onPress={() => onRespond({ behavior: a.behavior, selectedActionId: a.id })} />)}
-      <Button theme={theme} compact={compact} kind={primary ? "primary" : "secondary"} icon={primary ? "Check" : undefined} title="Allow" loading={busy} onPress={() => onRespond({ behavior: "allow" })} />
+      <Button theme={theme} compact={compact} kind={primary ? "primary" : "secondary"} icon={primary ? "Check" : undefined} title={uiText("ui.agentLive.allow")} loading={busy} onPress={() => onRespond({ behavior: "allow" })} />
     </View>}
   </View>;
 }

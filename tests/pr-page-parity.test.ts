@@ -48,7 +48,7 @@ test("the pane's waiting line is this PR's own ask when its workspace has one", 
 
 test("a phone's dock reads whole: what the ⋯ menu has (Pick others… is its Pick reviewers…) stays out of the dock", () => {
   const prs = src("client/prs.tsx");
-  assert.match(prs, /title: "Pick others…", inMenu: true/);
+  assert.match(prs, /title: textNow\(\)\("ui\.prs\.pickOthers"\), inMenu: true/);
   const dock = prs.slice(prs.indexOf("if (dock) return"), prs.indexOf("return <View", prs.indexOf("if (dock) return") + 20));
   assert.match(dock, /docked\.slice\(0, 2\)/);
   assert.doesNotMatch(dock, /buttons\.(slice|length)/);
@@ -56,11 +56,11 @@ test("a phone's dock reads whole: what the ⋯ menu has (Pick others… is its P
 });
 
 test("Reviewers folded says Nobody asked yet once: the line says it, the opened block doesn't repeat it", () => {
-  assert.match(src("client/pr-detail.tsx"), /: folded \? null : <Text style=\{t\.meta\}>Nobody asked yet<\/Text>/);
+  assert.match(src("client/pr-detail.tsx"), /: folded \? null : <Text style=\{t\.meta\}>\{uiText\("ui\.prDetail\.nobodyAskedYet"\)\}<\/Text>/);
 });
 
 test("the picker's save switch reads one way in every state: Remember these reviewers for <repo>, no '(no list yet)'", () => {
   const picker = src("client/reviewers.tsx");
-  assert.match(picker, /label=\{`Remember these reviewers for \$\{repo\}`\}/);
+  assert.match(picker, /label=\{uiText\("ui\.reviewers\.rememberTheseReviewersFor", \{ value1: String\(repo\) \}\)\}/);
   assert.doesNotMatch(picker, /no list yet/);
 });

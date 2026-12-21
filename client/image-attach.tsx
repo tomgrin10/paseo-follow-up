@@ -231,6 +231,7 @@ export function ImageField({ model, theme, compact = false, children, style, row
 export function AttachImageButton({ model, theme, compact = false, labelled = false, label = "Add image" }: { model: ImageAttachments; theme: Pick<Theme, "colors">; compact?: boolean; labelled?: boolean;
   /** Its name where the field doesn't say who gets the image (Home's search: "Add image for the Overseer"). */
   label?: string }) {
+  const uiText = useText();
   const [picking, setPicking] = useState(false);
   if (!PICKER_ON) return null;
   const c = theme.colors; const t = text(c, compact);
@@ -246,7 +247,7 @@ export function AttachImageButton({ model, theme, compact = false, labelled = fa
   // Idle it is a step stronger than a disabled Send beside it, so the two never read as twins.
   const idle = withAlpha(c.foreground, 0.62);
   return <Pressable accessibilityRole="button" accessibilityLabel={label} accessibilityHint={full ? why : undefined} accessibilityState={{ busy: picking }} onPress={() => void pick()} hitSlop={labelled ? 6 : 2}
-    {...({ title: full ? why : `${label} (or paste or drop one)` } as object)}
+    {...({ title: full ? why : uiText("ui.imageAttach.orPasteOrDropOne", { value1: String(label) }) } as object)}
     style={(state) => { const { hovered, focused, pressed } = state as { hovered?: boolean; focused?: boolean; pressed?: boolean }; return {
       flexDirection: "row", alignItems: "center", gap: 6, borderRadius: 6, opacity: full ? 0.5 : 1,
       ...(labelled ? { paddingVertical: compact ? 10 : 3, paddingHorizontal: 4, marginLeft: -4 } : { width: compact ? 44 : 28, height: compact ? 44 : 28, justifyContent: "center" }),
@@ -279,7 +280,7 @@ export function ImageAttachmentsRow({ model, theme, compact = false }: { model: 
   return <View style={{ gap: 6 }}>
     {!!images.length && <View role="list" aria-live="polite" accessibilityLabel={`${images.length} image${images.length === 1 ? "" : "s"} attached`} style={{ flexDirection: "row", flexWrap: "wrap", gap: 10, paddingTop: 6, paddingRight: 6 }}>
       {images.map(i => <View key={i.id} role="listitem" style={{ width: size, height: size }}>
-        <Pressable accessibilityRole="button" accessibilityLabel={`View ${i.name}, ${mb(i.bytes)}`} onPress={e => view(i, e?.currentTarget)} {...({ title: `${i.name} · ${mb(i.bytes)}` } as object)}>
+        <Pressable accessibilityRole="button" accessibilityLabel={tr("ui.imageAttach.view", { value1: String(i.name), value2: String(mb(i.bytes)) })} onPress={e => view(i, e?.currentTarget)} {...({ title: `${i.name} · ${mb(i.bytes)}` } as object)}>
           <Image source={{ uri: i.uri }} accessibilityIgnoresInvertColors resizeMode="cover"
             style={{ width: size, height: size, borderRadius: 6, borderWidth: 1, borderColor: c.border, backgroundColor: c.surface2 }} />
         </Pressable>
@@ -291,7 +292,7 @@ export function ImageAttachmentsRow({ model, theme, compact = false }: { model: 
       </View>)}
     </View>}
     {/* A refusal adds nothing of what was pasted (the whole paste is refused), so it says so. */}
-    {!!(refusal || blocked) && <Text accessibilityRole="alert" style={[t.meta, { color: blocked ? c.statusDanger : c.statusWarning }]}>{refusal ? `${refusal} Nothing was added.` : blocked}</Text>}
+    {!!(refusal || blocked) && <Text accessibilityRole="alert" style={[t.meta, { color: blocked ? c.statusDanger : c.statusWarning }]}>{refusal ? tr("ui.imageAttach.nothingWasAdded", { value1: String(refusal) }) : blocked}</Text>}
     {viewed && <ImageViewer image={viewed.image} onClose={() => { const from = viewed.from; setViewed(null); refocus(from); }} />}
   </View>;
 }

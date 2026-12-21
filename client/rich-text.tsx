@@ -1,3 +1,4 @@
+import { textNow } from "./i18n";
 import { Fragment, createContext, useContext, useState, type ReactNode, type Ref } from "react";
 import { useOpenLink } from "./open-link";
 import { Platform, StyleSheet, View, type DimensionValue, type StyleProp, type TextStyle, type ViewStyle } from "react-native";
@@ -57,10 +58,11 @@ const textOf = (style: StyleProp<TextStyle>) => splitStyle(style).text;
 
 /** One link: underlined, an anchor on web (Tab reaches it, Enter opens it), opened through Paseo's one link opener. */
 function LinkRun({ url, label, linkColor, open, children }: { url: string; label?: string; linkColor?: string; open: (url: string) => void; children: ReactNode }) {
+  const uiText = useText();
   // A PR's link previews it on hover and opens its page (invariants 461, 462): the one PR link wrapper.
   const PrLinkText = prLinkOf(url) ? prLinkText() : null;
   if (PrLinkText) return <PrLinkText url={url} label={label} linkColor={linkColor} open={open}>{children}</PrLinkText>;
-  return <Text accessibilityRole="link" accessibilityLabel={label ?? `Open ${typeof children === "string" ? children : url}`} accessibilityHint="Opens in your browser"
+  return <Text accessibilityRole="link" accessibilityLabel={label ?? `Open ${typeof children === "string" ? children : url}`} accessibilityHint={uiText("ui.richText.opensInYourBrowser")}
     // Web: an anchor, so Tab reaches it and Enter opens it; the click opens it through Paseo, not this page.
     {...(Platform.OS === "web" ? { href: url, hrefAttrs: { target: "_blank", rel: "noopener noreferrer" } } : {})}
     onPress={(e: { preventDefault?: () => void; stopPropagation?: () => void }) => { e?.preventDefault?.(); e?.stopPropagation?.(); open(url); }}
@@ -85,6 +87,7 @@ function CopyCode({ text, c }: { text: string; c?: Colors }) {
  * file chip: RichText and agent cards (client/card-blocks.tsx) both draw it.
  */
 export function FileRun({ file, colors: c, codeSize, style, children }: { file: string; colors?: Colors; codeSize: number; style?: TextStyle; children: ReactNode }) {
+  const uiText = useText();
   const copy = (e?: { preventDefault?: () => void; stopPropagation?: () => void }) => {
     e?.preventDefault?.(); e?.stopPropagation?.();
     void copyText(file).then(() => notice(`Copied ${file}`), () => undefined);
@@ -98,7 +101,7 @@ export function FileRun({ file, colors: c, codeSize, style, children }: { file: 
         },
       } as object
     : {};
-  return <Text accessibilityRole="button" accessibilityLabel={`Copy path ${file}`} accessibilityHint="Copies the file path"
+  return <Text accessibilityRole="button" accessibilityLabel={uiText("ui.richText.copyPath", { value1: String(file) })} accessibilityHint={uiText("ui.richText.copiesTheFilePath")}
     {...webProps}
     onPress={copy}
     style={[style, { fontFamily: monoFamily, fontSize: codeSize, backgroundColor: tintOf(c, 0.16), borderRadius: 3, ...(Platform.OS === "web" ? { paddingHorizontal: 3, cursor: "pointer" } as TextStyle : null) }]}>
@@ -152,6 +155,7 @@ type RichTextProps = {
 };
 
 function RichTextBody({ children, style, linkColor, numberOfLines, selectable, plain = false, accessibilityRole, tooltip, marks, markdown, trail, textRef }: RichTextProps) {
+  const uiText = useText();
   const prs = useContext(PrLinks);
   const open = useOpenLink();
   // An image (`![alt](src)`) is a thumbnail where the text has room for one, else an inline chip: never its raw link.
@@ -173,7 +177,7 @@ function RichTextBody({ children, style, linkColor, numberOfLines, selectable, p
     }
     return <Text ref={textRef as never} style={[style, wrap]} numberOfLines={numberOfLines} selectable={selectable} accessibilityRole={accessibilityRole} {...(tooltip && Platform.OS === "web" ? { title: tooltip } as object : {})}>
       {parts.map((part, i) => typeof part === "string"
-        ? (plain ? part : linkify(part, prs).map((r, j) => r.url ? <LinkRun key={`${i}.${j}`} url={r.url} label={r.label ?? `Open ${r.text}`} linkColor={linkColor} open={open}>{r.text}</LinkRun> : r.text))
+        ? (plain ? part : linkify(part, prs).map((r, j) => r.url ? <LinkRun key={`${i}.${j}`} url={r.url} label={r.label ?? uiText("ui.richText.open", { value1: String(r.text) })} linkColor={linkColor} open={open}>{r.text}</LinkRun> : r.text))
         : <ImageChip key={i} alt={part.alt} src={part.src} colors={markdown} linkColor={linkColor} open={plain ? undefined : open} style={textOf(style)} />)}{trail ? trail : null}
     </Text>;
   }
@@ -185,7 +189,7 @@ function RichTextBody({ children, style, linkColor, numberOfLines, selectable, p
   const offsets = runs.map(r => { const o = at; at += r.text.length; return o; });
   const linked = !plain && runs.some(r => r.url);
   const body = linked ? runs.map((r, i) => r.url
-      ? <LinkRun key={i} url={r.url} label={r.label ?? `Open ${r.text}`} linkColor={linkColor} open={open}>{mark ? marked(r.text, offsets[i], mark.ranges, mark.colors) : r.text}</LinkRun>
+      ? <LinkRun key={i} url={r.url} label={r.label ?? uiText("ui.richText.open", { value1: String(r.text) })} linkColor={linkColor} open={open}>{mark ? marked(r.text, offsets[i], mark.ranges, mark.colors) : r.text}</LinkRun>
       : mark ? <Text key={i}>{marked(r.text, offsets[i], mark.ranges, mark.colors)}</Text> : r.text) : mark ? marked(children ?? "", 0, mark.ranges, mark.colors) : children ?? "";
   return <Text ref={textRef as never} style={[style, linked ? wrap : null]} numberOfLines={numberOfLines} selectable={selectable} accessibilityRole={accessibilityRole} {...(tooltip && Platform.OS === "web" ? { title: tooltip } as object : {})}>
     {trail ? <>{body}{trail}</> : body}
@@ -257,6 +261,7 @@ const lineOf = (c: Colors | undefined) => withAlpha(c?.border ?? NEUTRAL, c ? 0.
 
 /** Spans inside one <Text>: styled runs, Markdown links, and bare URLs or PR refs linked by shared/links.ts (`plain`: no links, the words only). */
 function Spans({ spans, colors: c, linkColor, prs, open, style, plain, mark }: { spans: MdSpan[]; mark?: (text: string, i: number) => ReactNode } & MdProps) {
+  const uiText = useText();
   // Inline code a step smaller than the words around it (a 17 px title, 13 px meta), never a fixed 12 beside them.
   const words = textOf(style);
   const around = words.fontSize;
@@ -287,7 +292,7 @@ function Spans({ spans, colors: c, linkColor, prs, open, style, plain, mark }: {
     const group = spans.slice(i, k);
     if (group.some(x => x.image)) {
       const said = group.filter(x => !x.image).map(x => x.text).join("").replace(/\s+/g, " ").trim();
-      drawn.push(<LinkRun key={i} url={s.url!} label={`Open ${said || group.find(x => x.image)!.text}`} linkColor={linkColor} open={open}>
+      drawn.push(<LinkRun key={i} url={s.url!} label={uiText("ui.richText.open", { value1: String(said || group.find(x => x.image)!.text) })} linkColor={linkColor} open={open}>
         {group.map((x, j) => x.image ? <Fragment key={j}>{linked(x, said)}</Fragment> : <Text key={j} style={lookOf(x)}>{x.text}</Text>)}
       </LinkRun>);
       i = k; continue;
@@ -312,10 +317,10 @@ function Spans({ spans, colors: c, linkColor, prs, open, style, plain, mark }: {
       ? <Text key={i} style={[look, { fontFamily: monoFamily, fontSize: codeSize }]}>{shown}</Text>
       : <FileRun key={i} file={s.file} colors={c} codeSize={codeSize} style={look}>{shown}</FileRun>;
     if (plain) return Object.keys(look).length || mark ? <Text key={i} style={look}>{shown}</Text> : s.text;
-    if (s.url) { const all = spans.filter(x => x.url === s.url && !x.image).map(x => x.text).join("").trim(); return <Text key={i} style={look}><LinkRun url={s.url} label={spans.some(x => x.url === s.url && x.image) ? `Open ${all}` : undefined} linkColor={linkColor} open={open}>{s.text}</LinkRun></Text>; }
+    if (s.url) { const all = spans.filter(x => x.url === s.url && !x.image).map(x => x.text).join("").trim(); return <Text key={i} style={look}><LinkRun url={s.url} label={spans.some(x => x.url === s.url && x.image) ? uiText("ui.richText.open", { value1: String(all) }) : undefined} linkColor={linkColor} open={open}>{s.text}</LinkRun></Text>; }
     const runs = s.code ? [{ text: s.text } as { text: string; url?: string; label?: string }] : linkify(s.text, prs);
     if (!runs.some(r => r.url)) return Object.keys(look).length || mark ? <Text key={i} style={look}>{shown}</Text> : s.text;
-    return <Text key={i} style={look}>{runs.map((r, j) => r.url ? <LinkRun key={j} url={r.url} label={r.label ?? `Open ${r.text}`} linkColor={linkColor} open={open}>{r.text}</LinkRun> : r.text)}</Text>;
+    return <Text key={i} style={look}>{runs.map((r, j) => r.url ? <LinkRun key={j} url={r.url} label={r.label ?? uiText("ui.richText.open", { value1: String(r.text) })} linkColor={linkColor} open={open}>{r.text}</LinkRun> : r.text)}</Text>;
   }
 }
 
@@ -491,7 +496,7 @@ function renderBlocks(blocks: MdBlock[], budget: number, p: MdProps, muted = fal
     }
   }
   // Cut between blocks (or a block cut short): one muted "…" so the reply doesn't look complete.
-  if (cut && !muted) out.push(<Text key="more" accessibilityLabel="More below" style={[base, c ? { color: c.foregroundMuted } : { opacity: 0.75 }]}>…</Text>);
+  if (cut && !muted) out.push(<Text key="more" accessibilityLabel={textNow()("ui.richText.moreBelow")} style={[base, c ? { color: c.foregroundMuted } : { opacity: 0.75 }]}>…</Text>);
   return { nodes: out, used: budget - Math.max(0, left), cut };
 }
 
@@ -502,11 +507,12 @@ const boxSize = (style: StyleProp<TextStyle>) => { const f = textOf(style).fontS
 
 /** A task list item's box, read-only: a checkbox to assistive tech (checked or not, disabled), never pressable. */
 function TaskBox({ done, colors: c, size }: { done: boolean; colors: Colors | undefined; size: number }) {
+  const uiText = useText();
   // A box beside the words, drawn as a View: it takes the role's ratio itself, as the words do (invariant 479).
   size = scaleSize(size, useTypeScale());
   const on = c?.accent ?? NEUTRAL;
   // Line-height-ish top margin so the box sits on the first line of the item's words, not above them.
-  return <View accessibilityRole="checkbox" accessibilityLabel={done ? "Done" : "Not done"} accessibilityState={{ checked: done, disabled: true }} aria-checked={done} aria-disabled
+  return <View accessibilityRole="checkbox" accessibilityLabel={done ? uiText("ui.richText.done") : uiText("ui.richText.notDone")} accessibilityState={{ checked: done, disabled: true }} aria-checked={done} aria-disabled
     style={{ width: size, height: size, marginTop: Math.round(size * 0.22), flexShrink: 0, borderRadius: 3, borderWidth: 1.5,
       borderColor: done ? on : withAlpha(c?.foregroundMuted ?? NEUTRAL, 0.7), backgroundColor: done ? on : "transparent", alignItems: "center", justifyContent: "center" }}>
     {done ? <Icon name="Check" size={size - 4} color={c?.surface0 ?? "#ffffff"} /> : null}
@@ -550,6 +556,7 @@ export function columnWidths(inner: number, head: MdSpan[][], rows: MdSpan[][][]
  * each row stacked as "head  cell" lines. Never wider than its box, so the page never scrolls sideways (invariant 155).
  */
 function MdTable({ block: b, total, ...p }: { block: Extract<MdBlock, { kind: "table" }>; total: number } & MdProps) {
+  const uiText = useText();
   const [width, setWidth] = useState(0);
   const c = p.colors;
   const words = textOf(p.style);
@@ -567,7 +574,7 @@ function MdTable({ block: b, total, ...p }: { block: Extract<MdBlock, { kind: "t
   const widths = width > 0 ? columnWidths(width - 2, b.head, b.rows, drawnSize) : null;
   if (!tableFits(width, cols) || (width > 0 && !widths)) {
     return <View accessibilityLabel={label} onLayout={onLayout} style={{ minWidth: 0, alignSelf: "stretch", gap: 6 }}>
-      {b.rows.map((r, i) => <View key={i} accessibilityLabel={`Row ${i + 1}`} style={[frame, { paddingHorizontal: 10, paddingVertical: 6, gap: 3 }]}>
+      {b.rows.map((r, i) => <View key={i} accessibilityLabel={uiText("ui.richText.row", { value1: String(i + 1) })} style={[frame, { paddingHorizontal: 10, paddingVertical: 6, gap: 3 }]}>
         {r.map((cell, j) => cellText(cell).trim() || cellText(b.head[j]!).trim() ? <Text key={j} style={base} selectable={p.selectable}>
           <Text style={[muted, { fontWeight: "600" }]}><Spans spans={b.head[j]!} {...p} /></Text>{"  "}<Spans spans={cell} {...p} />
         </Text> : null)}
@@ -594,6 +601,7 @@ function MdTable({ block: b, total, ...p }: { block: Extract<MdBlock, { kind: "t
 
 /** `<details>`: its summary as a button with a chevron, closed unless the tag says open; opening shows its blocks. */
 function Fold({ block: b, ...p }: { block: Extract<MdBlock, { kind: "details" }> } & MdProps) {
+  const uiText = useText();
   const [open, setOpen] = useState(b.open);
   const c = p.colors;
   const words = textOf(p.style);
@@ -601,7 +609,7 @@ function Fold({ block: b, ...p }: { block: Extract<MdBlock, { kind: "details" }>
   const size = scaleSize(typeof words.fontSize === "number" ? Math.max(12, Math.round(words.fontSize)) : 14, useTypeScale());
   const summary = b.summary.map(s => s.text).join("");
   return <View style={{ minWidth: 0, alignSelf: "stretch", gap: 6 }}>
-    <Pressable accessibilityRole="button" accessibilityLabel={summary} accessibilityHint={open ? "Hides what it holds" : "Shows what it holds"} accessibilityState={{ expanded: open }}
+    <Pressable accessibilityRole="button" accessibilityLabel={summary} accessibilityHint={open ? uiText("ui.richText.hidesWhatItHolds") : uiText("ui.richText.showsWhatItHolds")} accessibilityState={{ expanded: open }}
       onPress={() => setOpen(!open)} style={{ flexDirection: "row", alignItems: "flex-start", gap: 4, alignSelf: "flex-start", maxWidth: "100%", minWidth: 0 }}>
       <View style={{ marginTop: Math.round(size * 0.2) }}><Icon name={open ? "ChevronDown" : "ChevronRight"} size={size} color={c?.foregroundMuted ?? NEUTRAL} /></View>
       <Text style={[words, wrap, { fontWeight: "600", flexShrink: 1, minWidth: 0 }]}><Spans spans={b.summary} {...p} plain /></Text>
