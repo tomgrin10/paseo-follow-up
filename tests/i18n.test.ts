@@ -184,3 +184,46 @@ test("app count labels preserve their distinct English agreement", () => {
   assert.equal(english("app.usageStats.featureCalls", { count: 2, requested: ", all you asked for" }), "2 calls, all you asked for");
   assert.equal(english("app.usageStats.workspaceUsage", { count: 1, tokens: "not reported" }), "1 repair · not reported");
 });
+
+test("populated Home translates group labels, generated status and catch-up without changing the developer's text", async () => {
+  const { publishDisplay } = await import("../client/display-store");
+  const { HomeList } = await import("../client/home-list");
+  const { CatchUpButton } = await import("../client/catch-up");
+  const { buildHome } = await import("../shared/home");
+  const { DEFAULT_HOME_VIEW, arrangeHome } = await import("../shared/home-arrange");
+  const { homeState, homeDisplay } = await import("../shared/home-labels");
+  const theme = { colors: new Proxy({}, { get: () => "#888888" }) } as never;
+  const model = buildHome({ rows: [], tracked: [], paseo: [], now: 0 });
+  const row = (id: string, group: "needs" | "running" | "quiet", word: string | null, line: string) =>
+    ({ key: "ws:" + id, agentId: null, workspaceId: id, title: id, agent: null, project: null, group, tier: null, icon: "Circle", tone: "muted", line, word, badges: [], pr: null, at: null, readyToArchive: false, sig: id }) as import("../shared/home").Workstream;
+  const decision = row("Pinned", "needs", "Decision", "Keep this message in English");
+  const action = row("Sample", "needs", "Action", "Working 1h");
+  const running = row("Task", "running", null, "Working 9h 24m");
+  const quiet = row("History", "quiet", null, "Waiting for the main agent to declare Done");
+  model.groups = [{ id: "needs", title: "Needs you", items: [decision, action] }, { id: "running", title: "Working", items: [running] }, { id: "quiet", title: "Quiet", items: [quiet] }];
+  model.needs = 2;
+  model.byKey = new Map([decision, action, running, quiet].map(r => [r.key, r]));
+  const arranged = arrangeHome(model, DEFAULT_HOME_VIEW, id => ({ pinnedAt: id === "Pinned" ? "2026-01-01T00:00:00Z" : null }) as never);
+  const tr = translator("zh-TW");
+  assert.equal(homeDisplay(decision, tr).title, "Pinned");
+  assert.equal(homeDisplay(action, tr).line, "Working 1h");
+  assert.equal(homeDisplay(quiet, tr).line, "等待主要代理回報完成");
+  assert.equal(homeState("Working 9h 24m", english), "Working 9h 24m");
+  const shown = async (language: string) => {
+    publishDisplay({ language } as never);
+    let tree!: ReturnType<typeof create>;
+    function Panel() {
+      return createElement("View", null,
+        createElement(HomeList, { theme, model, arranged, touch: false, selectedKey: null, onSelect() {}, menu: { build: () => [], pick() {} } }),
+        createElement(CatchUpButton, { theme, compact: false, count: 2, rows: true, onPress() {} }));
+    }
+    await act(() => { tree = create(createElement(Panel)); });
+    try { return tree.root.findAll(n => typeof n.type === "string" && typeof n.children?.[0] === "string").map(n => n.children[0]).join("|"); }
+    finally { await act(() => tree.unmount()); }
+  };
+  try {
+    const tw = await shown("zh-TW");
+    for (const label of ["已釘選", "待你處理", "待決定", "待處理", "執行中", "閒置中", "處理 2 個待辦事項"]) assert.ok(tw.includes(label), label + " missing from " + tw);
+    assert.match(await shown("en"), /Catch up on 2 that need you/);
+  } finally { publishDisplay({} as never); }
+});

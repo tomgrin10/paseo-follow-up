@@ -29,7 +29,7 @@ import { tempDir } from "./support/store-temp-dir";
  * and 2,309,677 / 721,605 after (-151,579 / -28,527); main after it 2,313,005 / 722,658. 2026-12-19: main d83a6e60 (after issue triage and other 12-18 merges) 2,378,427 /
  * 743,068, set to main + CAP_HEADROOM. 2026-12-21: main cae4b6d5 (after train w5: Telegram images and others) 2,390,226 /
  * 752,933, set to main + CAP_HEADROOM (PR #1113, the Slack section).
- * Traditional Chinese (Taiwan), packed: 2,654,546 / 812,540 including additional UI, within CAP_HEADROOM.
+ * Traditional Chinese (Taiwan), packed: 2,659,392 / 813,944 including additional UI, within CAP_HEADROOM.
  */
 export const CLIENT_BUDGET = { raw: 2_698_024, gzip: 822_998 };
 

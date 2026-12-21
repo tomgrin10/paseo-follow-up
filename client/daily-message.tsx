@@ -28,6 +28,7 @@ import { pushToast } from "./toast-store";
 import { BuiltFrom, EvidenceLinks, SourceTile } from "./source-strip";
 import { connectInFooter, sourceFace, type Evidence } from "../shared/source-display";
 import type { LayoutChangeEvent } from "react-native";
+import { homeState } from "../shared/home-labels";
 import { useText } from "./i18n";
 import { FleetNeeds } from "./fleet-view";
 import type { HomeSources } from "./home-data";
@@ -215,7 +216,7 @@ export function DailyMessageView({ theme, compact, view, regenerate, navigation,
     <View>{m.actions.map((a, i) => <ActionRow key={a.id} theme={theme} compact={compact} a={a} first={i === 0} navigation={navigation} onRow={onRow} evidence={ev(a.evidence)} />)}</View>
   </Section>;
   const tasks = m.tasks.length > 0 && <Section theme={theme} compact={compact} title={tr("home.dailyMessageView.yourMainTasks")} count={m.tasks.length}>
-    {m.tasks.map((k, i) => <LineRow key={k.id} theme={theme} compact={compact} title={k.title} meta={k.why || null} onPress={opener(k.open, onRow, dispatchOn)} evidence={ev(k.evidence)}
+    {m.tasks.map((k, i) => <LineRow key={k.id} theme={theme} compact={compact} title={k.title} meta={(k.open.kind === "row" ? homeState(k.why, tr) : k.why) || null} onPress={opener(k.open, onRow, dispatchOn)} evidence={ev(k.evidence)}
       lead={<SourceTile theme={theme} compact={compact} face={null}><Text style={[t.label, { fontVariant: ["tabular-nums"] }]}>{String(i + 1)}</Text></SourceTile>} />)}
   </Section>;
   const since = m.since.length > 0 && <Section theme={theme} compact={compact} title={tr("home.dailyMessageView.sinceYesterday")} count={m.since.length}>

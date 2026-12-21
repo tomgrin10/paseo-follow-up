@@ -90,7 +90,7 @@ test("WholeOrNone draws its content whole or hides it, never cut", async () => {
 
 test("the narrow-pane surfaces use the rule: Catch up's short label, Home's whole-or-none version, trailing controls at the end", async () => {
   const read = (f: string) => readFile(join(import.meta.dirname, "..", "client", f), "utf8");
-  assert.match(await read("catch-up.tsx"), /shortTitle=\{plain \? undefined : MODE\.buttonShort\(count\)\}/);
+  assert.match(await read("catch-up.tsx"), /shortTitle=\{plain \? undefined : tr\("ui\.liveHome\.catchShort", \{ count \}\)\}/);
   const home = await read("home.tsx");
   assert.match(home, /<WholeOrNone[^>]*><VersionMark/, "Home's version is drawn whole or not at all");
   assert.match(home, /title=\{tr\("ui\.welcome\.dispatchLabel"\)\} iconAlign="end"/, "Dispatch's icon sits at the end of its room");

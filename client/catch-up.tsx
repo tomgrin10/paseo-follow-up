@@ -709,10 +709,15 @@ function DockMove({ theme, icon, caption, label, disabled = false, onPress }: { 
 }
 
 export function CatchUpButton({ theme, compact, count, onPress, plain = false, rows = false }: { theme: Theme; compact: boolean; count: number; onPress: () => void; plain?: boolean; /** Today's message: names the Needs-you rows it covers. */ rows?: boolean }): ReactNode {
+  const tr = useText();
   if (!count) return null;
-  // plain: the morning brief's, beside a list that counts something else (MODE.buttonPlain).
-  const label = plain ? MODE.buttonPlainLabel : rows ? MODE.buttonNeedsLabel(count) : MODE.buttonLabel(count);
-  const button = <Button theme={theme} compact={compact} grow={compact} kind="primary" icon={ROW_ICONS.catchUp} title={plain ? MODE.buttonPlain : rows ? MODE.buttonNeeds(count) : MODE.button(count)} shortTitle={plain ? undefined : MODE.buttonShort(count)} accessibilityLabel={label} onPress={onPress} />;
+  const title = plain ? tr("ui.liveHome.catchPlain") : rows
+    ? tr(count === 1 ? "ui.liveHome.catchOne" : "ui.liveHome.catchMany", { count })
+    : tr(count === 1 ? "ui.liveHome.catchAsk" : "ui.liveHome.catchAsks", { count });
+  const label = plain ? tr("ui.liveHome.catchHint") : rows
+    ? tr(count === 1 ? "ui.liveHome.catchOneHint" : "ui.liveHome.catchManyHint", { count })
+    : tr(count === 1 ? "ui.liveHome.askHint" : "ui.liveHome.asksHint", { count });
+  const button = <Button theme={theme} compact={compact} grow={compact} kind="primary" icon={ROW_ICONS.catchUp} title={title} shortTitle={plain ? undefined : tr("ui.liveHome.catchShort", { count })} accessibilityLabel={label} onPress={onPress} />;
   return Platform.OS === "web" && !compact ? <View {...({ dataSet: { tooltip: label }, title: label } as object)} style={{ maxWidth: "100%", flexShrink: 1 }}>{button}</View> : button;
 }
 

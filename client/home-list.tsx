@@ -1,3 +1,4 @@
+import { homeDisplay, homeHeading } from "../shared/home-labels";
 import { english, type Tr } from "../shared/i18n";
 import { memo, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useText } from "./i18n";
@@ -217,7 +218,7 @@ export function HomeList({ model, theme, dense = false, touch, selectedKey, onSe
       case "overseer": return overseer ? <View><OverseerRow theme={theme} o={overseer} pinned={!!item.pinned} selected={selectedKey === OVERSEER_KEY || (overseerActive && !touch)} touch={touch} stacked={stackOverseer} onSelect={onSelect} selectedBg={selectedKey === OVERSEER_KEY ? selectedBg : activeBg} />
         {selectedKey === OVERSEER_KEY && <CurrentMark c={c} store={here.store} inset={touch ? 8 : 4} />}</View> : null;
       case "header": {
-        const head = <GroupHeader theme={theme} title={item.title} count={item.holds ? null : item.count} open={item.open} tone={item.group === "needs" && item.count ? c.statusWarning : undefined} dense={dense} touch={touch} folds={!!item.fold || item.group === "older" || item.group === "quiet"} onPress={() => toggle(item.fold ?? item.group)} />;
+        const head = <GroupHeader theme={theme} title={item.fold === ARCHIVABLE_FOLD ? tr("ui.liveHome.archive") : homeHeading(item.group, tr)} count={item.holds ? null : item.count} open={item.open} tone={item.group === "needs" && item.count ? c.statusWarning : undefined} dense={dense} touch={touch} folds={!!item.fold || item.group === "older" || item.group === "quiet"} onPress={() => toggle(item.fold ?? item.group)} />;
         const news = item.group === "updates" && onChip ? readAllChips(item.rows ?? []) : [];
         if (news.length < 2) return head;
         // invariant 281: one Read all clears the day's news (each row's own Read, held and undoable).
@@ -251,7 +252,7 @@ export function HomeList({ model, theme, dense = false, touch, selectedKey, onSe
         style={{ minHeight: touch ? 44 : 30, justifyContent: "center", paddingHorizontal: dense ? 30 : 42 }}>
         <Text style={{ color: c.foregroundMuted, fontSize: 12 }}>{item.project === UPDATES_MORE ? tr("home.homeList.moreUpdates", { count: item.left }) : tr("home.homeList.moreWorkspaces", { shown: Math.min(QUIET_PAGE, item.left), count: item.left })}</Text>
       </Pressable>;
-      case "section": return <SectionHeader theme={theme} title={item.title} count={item.count} open={item.open} project={item.project} dense={dense} touch={touch}
+      case "section": return <SectionHeader theme={theme} title={item.key === "h:pinned" ? tr("ui.liveHome.pinned") : item.title} count={item.count} open={item.open} project={item.project} dense={dense} touch={touch}
         projectRef={item.project ? sectionProject(arranged?.sections.find(x => `h:${x.key}` === item.key)?.items ?? [], facts, notedHost()) : null} onPress={item.project ? () => toggle(item.key.slice(2)) : undefined} />;
       case "row": {
         const selected = selectedKey === item.key;
@@ -266,7 +267,7 @@ export function HomeList({ model, theme, dense = false, touch, selectedKey, onSe
         </View>;
       }
     }
-  }, [here.store, theme, c, dense, touch, selectedKey, onSelect, renderExpanded, toggle, toggleProject, activeResult, onResult, pickResult, model, overseer?.state, overseer?.line, overseer?.dot, overseer?.ranges, stackOverseer, asking, afterNeeds, raised, suggested, emptyAction, onMenu, menuKey, onSendNow, selectedBg, onOpen, view, facts, overseerActive, activeBg, onChip]);
+  }, [tr, here.store, theme, c, dense, touch, selectedKey, onSelect, renderExpanded, toggle, toggleProject, activeResult, onResult, pickResult, model, overseer?.state, overseer?.line, overseer?.dot, overseer?.ranges, stackOverseer, asking, afterNeeds, raised, suggested, emptyAction, onMenu, menuKey, onSendNow, selectedBg, onOpen, view, facts, overseerActive, activeBg, onChip]);
 
   // The keyboard walk: the rows as drawn, the Overseer first (they're rows too). A search walks its
   // results through the omnibox instead.
@@ -546,7 +547,7 @@ const Row = memo(function Row({ s: raw, theme, dense, touch, selected, onSelect,
   const tr = useText();
   rowDraws++;
   // Title › Branch name swaps the row's title; everything else reads the workstream as built.
-  const s = detail && detail.title !== raw.title ? { ...raw, title: detail.title } : raw;
+  const s = homeDisplay(detail && detail.title !== raw.title ? { ...raw, title: detail.title } : raw, tr);
   const showTime = detail?.time ?? true;
   // Show › Pull request off takes the PR chip off the wide row's rail too.
   const railed = detail && !detail.pr ? { ...s, pr: null } : s;

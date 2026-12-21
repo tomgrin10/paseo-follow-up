@@ -53,12 +53,12 @@ export function AlertRows({ theme, compact, stacked = compact, alerts, titleOf, 
   if (!items.length) return null;
   return <PagedRows items={items} theme={theme} compact={compact} noun={tr("app.alertRows.items")} row={a => {
     const id = alertId(a);
-    const words = alertRowWords(a, a.workspaceId ? titleOf?.(a.workspaceId) ?? null : null);
+    const invite = a.source === "follow-up" && a.key === INVITE_KEY;
+    const words = alertRowWords(invite ? { ...a, title: tr("ui.liveHome.invite"), detail: tr("ui.liveHome.inviteDetail") } : a, a.workspaceId ? titleOf?.(a.workspaceId) ?? null : null);
     const critical = a.severity === "critical";
     const tone = critical ? c.statusDanger : c.statusWarning;
     const when = age(a.since, now);
     // A row already gone (its plugin cleared it; this screen was behind): every list reads whole and the toast says so (invariant 290).
-    const invite = a.source === "follow-up" && a.key === INVITE_KEY;
     // A secret an agent asked for (shared/secret-requests.ts): the masked field and Write, with a key glyph.
     const secret = a.source === "follow-up" && isSecretRowKey(a.key);
     const run = () => void startSetup();
@@ -74,14 +74,14 @@ export function AlertRows({ theme, compact, stacked = compact, alerts, titleOf, 
         </View>
       : invite && inviteArmed ? null
       : a.action && invite
-      ? <BarBtn c={c} compact={compact} small primary disabled={false} b={{ name: a.action.label, icon: "Plug", key: null }} onPress={run} />
+      ? <BarBtn c={c} compact={compact} small primary disabled={false} b={{ name: tr("ui.liveHome.setup"), icon: "Plug", key: null }} onPress={run} />
       // Another plugin's button: a link it opens, one input before it (client/alert-press.tsx).
       : a.action
       ? <AlertAction theme={theme} compact={compact} id={id} action={a.action} workspaceId={a.workspaceId}
           after={r => onDismissed(!!r.gone)}
           button={(press, busy, shape) => <BarBtn c={c} compact={compact} small primary={critical} disabled={busy} b={{ name: shape.label, icon: secret ? "KeyRound" : shape.link ? "ExternalLink" : shape.submits ? "Check" : critical ? "Zap" : "Wrench", key: null }} onPress={press} />} />
       : a.agentId && openAgent ? <BarBtn c={c} compact={compact} small primary={false} disabled={false} b={{ name: tr("app.alertRows.openChat"), icon: "MessageSquare", key: null }} onPress={() => openAgent(a.agentId!)} /> : null;
-    const x = approval ? null : <DismissX theme={theme} compact={compact} label={tr("app.alertRows.remove", { alert: a.title })} onArmed={invite ? setInviteArmed : undefined} onPress={() => dismiss({ alert: id }, { restore: { need: a as unknown as { key: string }, index: items.indexOf(a) } })} />;
+    const x = approval ? null : <DismissX theme={theme} compact={compact} label={tr("app.alertRows.remove", { alert: words.title })} onArmed={invite ? setInviteArmed : undefined} onPress={() => dismiss({ alert: id }, { restore: { need: a as unknown as { key: string }, index: items.indexOf(a) } })} />;
     const glyph = <View style={{ width: compact ? 18 : 16, alignItems: "center", paddingTop: compact ? 2 : 0 }}><Icon name={approval ? "ShieldQuestion" : invite ? "Plug" : secret ? "KeyRound" : critical ? "OctagonAlert" : "TriangleAlert"} size={compact ? 17 : 15} color={tone} /></View>;
     const failed = words.failed ? <Text numberOfLines={2} style={{ color: c.statusDanger, fontSize: compact ? 13 : 12, lineHeight: compact ? 18 : 16 }}>{words.failed}</Text> : null;
     return <RevealScope key={id} accessibilityLabel={tr("app.alertRows.needsYou", { alert: words.label })}
