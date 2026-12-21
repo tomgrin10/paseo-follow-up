@@ -1,3 +1,4 @@
+import { readStatus } from "./read-status";
 import { linkablePrs } from "../shared/lite-list";
 import { useText } from "./i18n";
 import { english, type Tr } from "../shared/i18n";
@@ -361,10 +362,10 @@ function Past({ b, c, now, compact, height, pending = false, onResend, resending
   const cancelled = b.delivery?.state === "cancelled";
   // Pending reads as in progress (a dashed circle), and becomes the solid check when the send lands.
   const icon = b.state === "superseded" ? "History" : failed ? "CircleAlert" : sending ? "CircleDashed" : "CircleCheck";
-  const spoken = pending ? tr("home.past.doneSendingUndoAvailable", { ask: ask }) : unsent ? `${status!.label}: ${ask}` : failed ? tr("home.past.answerNotDelivered", { ask: ask }) : sending ? tr("home.past.answeredSendingToTheAgent", { ask: ask }) : undefined;
+  const spoken = pending ? tr("home.past.doneSendingUndoAvailable", { ask: ask }) : unsent ? `${readStatus(tr, status!.label).text}: ${ask}` : failed ? tr("home.past.answerNotDelivered", { ask: ask }) : sending ? tr("home.past.answeredSendingToTheAgent", { ask: ask }) : undefined;
   const color = failed ? c.statusWarning : pastTone(b.state, sending) === "success" ? c.statusSuccess : c.foregroundMuted;
   // A Done card already says "Done" as its outcome; its time stands alone rather than repeating it.
-  const right = delivery && !pending ? delivery.label : unsent ? status!.label : answered && b.outcomeAt ? (b.outcome === "Done" ? clock(b.outcomeAt) : tr("home.past.answered", { time: clock(b.outcomeAt) })) : age(b.outcomeAt ?? b.at, now);
+  const right = delivery && !pending ? delivery.label : unsent ? readStatus(tr, status!.label).text : answered && b.outcomeAt ? (b.outcome === "Done" ? clock(b.outcomeAt) : tr("home.past.answered", { time: clock(b.outcomeAt) })) : age(b.outcomeAt ?? b.at, now);
   // Failed (the rare loud case) says so with Retry; a timer's wait (Queued, Retrying) offers Try now; Cancelled says why.
   const undelivered = (indent: number) => delivery && !pending && (failed || cancelled || delivery.action === "try-now") && <View style={{ paddingLeft: indent, gap: 8, alignItems: "flex-start" }}>
     <Text accessibilityRole={failed ? "alert" : undefined} style={{ color: failed ? c.statusWarning : c.foregroundMuted, fontSize: 13, lineHeight: 18 }}>{failed ? tr("home.past.yourAnswerIsKept", { detail: delivery.detail }) : delivery.detail}</Text>

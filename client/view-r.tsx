@@ -1,3 +1,4 @@
+import { activityDetail } from "./read-status";
 import { useText, textNow } from "./i18n";
 import { usePrLink } from "./pr-link";
 import { carriesBriefWords } from "../shared/one-ask";
@@ -1783,7 +1784,7 @@ function ActivityTile({ p, rows: all, fit: reset }: { p: BoardProps; rows: Activ
         <View style={{ flex: 1, minWidth: 0 }}>
           {r.number ? <QuestionTitle plain numberOfLines={1} question={{ id: r.number, title: r.text }} colors={c} style={[t.label, { fontWeight: "400" }]} />
             : <RichText plain numberOfLines={1} style={[t.label, { fontWeight: "400", color: c.foreground }]}>{r.text}</RichText>}
-          {!!r.detail && <RichText plain numberOfLines={1} style={t.small}>{r.detail}</RichText>}
+          {!!r.detail && <RichText plain numberOfLines={1} style={t.small}>{activityDetail(uiText, r).text}</RichText>}
         </View>
         <Text style={t.small}>{ago(r.at, now)}</Text>
       </View>)}

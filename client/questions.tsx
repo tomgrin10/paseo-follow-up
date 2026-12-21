@@ -1,3 +1,5 @@
+import { displayDuration } from "../shared/home-labels";
+import { activityDetail, readStatus } from "./read-status";
 import { useText, textNow } from "./i18n";
 import { canOpenActivity, openActivity } from "./activity-link";
 // The question dialog and its answer form. The layout of options with a recommendation, the
@@ -703,7 +705,7 @@ export function ActivityCard({ workspace: w, theme, compact, now, open, toggle, 
       {count !== undefined && <Text style={{ color: c.foregroundMuted, fontSize: 12, fontVariant: ["tabular-nums"] }}>{count}</Text>}
     </Pressable>;
   };
-  const tabs = (withCounts: boolean) => <View accessibilityRole="tablist" style={{ flexDirection: "row", gap: 0, marginVertical: -4 }}>{tabButton("timeline", "Timeline", withCounts ? counts.timeline : undefined)}{tabButton("questions", "Questions", counts.questions)}</View>;
+  const tabs = (withCounts: boolean) => <View accessibilityRole="tablist" style={{ flexDirection: "row", gap: 0, marginVertical: -4 }}>{tabButton("timeline", uiText("ui.questions.timeline"), withCounts ? counts.timeline : undefined)}{tabButton("questions", uiText("ui.questions.questions"), counts.questions)}</View>;
   const rows = d.timeline, questions = d.questions;
   const empty = tab === "timeline" ? !rows.length : !questions.length;
   const footer = !paged
@@ -717,14 +719,19 @@ export function ActivityCard({ workspace: w, theme, compact, now, open, toggle, 
     {search.header && <View style={{ flexDirection: "row", paddingHorizontal: compact ? 14 : 12, paddingTop: 6, paddingBottom: 10 }}>{tabs(searching)}</View>}
     {searching && !counts.timeline && !counts.questions && <NoMatchRow section="activity" query={query} theme={theme} compact={compact} />}
     {searching && (counts.timeline > 0 || counts.questions > 0) && empty && <View style={{ paddingHorizontal: compact ? 14 : 12, paddingVertical: 10, borderTopWidth: 1, borderTopColor: c.border }}>
-      <Text style={t.meta}>{`Nothing in ${tab === "timeline" ? uiText("ui.questions.timeline") : uiText("ui.questions.questions")} matches. ${tab === "timeline" ? counts.questions : counts.timeline} in ${tab === "timeline" ? uiText("ui.questions.questions") : uiText("ui.questions.timeline")}.`}</Text>
+      <Text style={t.meta}>{uiText("ui.questions.otherTabMatches", {
+        current: tab === "timeline" ? uiText("ui.questions.timeline") : uiText("ui.questions.questions"),
+        matches: tab === "timeline" ? counts.questions : counts.timeline,
+        other: tab === "timeline" ? uiText("ui.questions.questions") : uiText("ui.questions.timeline"),
+      })}</Text>
     </View>}
     {/* The timeline is drawn on the same rail as the stacks: a 2px line through 16px state nodes. */}
     {empty ? null : tab === "timeline" ? <View style={{ paddingHorizontal: 12, paddingTop: 4, paddingBottom: 6, borderTopWidth: 1, borderTopColor: c.border }}>
       {rows.map(({ row: r, hit }, i) => {
         const color = toneColor(c, r.tone);
+        const detail = activityDetail(uiText, r, hit?.ranges[1]);
         // "took 3m" is Follow-up's, drawn after the detail at Interface size even when the detail is the agent's words.
-        const took = [r.detail ? "" : null, r.took ? `took ${r.took}` : null].filter(x => x !== null).join(" · ");
+        const took = [r.detail ? "" : null, r.took ? uiText("ui.questions.took", { duration: displayDuration(r.took, uiText) }) : null].filter(x => x !== null).join(" · ");
         return <View key={r.key} style={{ flexDirection: "row", gap: 10 }}>
           <View style={{ width: 16, alignItems: "center" }}>
             <View style={{ width: 2, height: 8, backgroundColor: i === 0 && info.page === 0 ? "transparent" : c.border }} />
@@ -738,15 +745,17 @@ export function ActivityCard({ workspace: w, theme, compact, now, open, toggle, 
               <Text style={t.small}>{ago(r.at, now)}</Text>
             </View>
             {/* The detail is Follow-up's line, or the agent's words (detailBy, Content size); "took 3m" is always Follow-up's. */}
-            {(r.detail || r.took) && <RichText textRole={r.detailBy === "agent" ? "content" : "ui"} marks={hit && r.detail ? { ranges: hit.ranges[1], colors: c } : undefined} linkColor={c.foreground} numberOfLines={2} style={t.meta}
-              trail={r.took ? <TextRole role="ui"><Text style={t.meta}>{took}</Text></TextRole> : undefined}>{r.detail ?? ""}</RichText>}
+            {(r.detail || r.took) && <RichText textRole={r.detailBy === "agent" ? "content" : "ui"} marks={hit && r.detail ? { ranges: detail.ranges, colors: c } : undefined} linkColor={c.foreground} numberOfLines={2} style={t.meta}
+              trail={r.took ? <TextRole role="ui"><Text style={t.meta}>{took}</Text></TextRole> : undefined}>{detail.text}</RichText>}
           </View>
         </View>;
       })}
     </View> : questions.map(({ question: q, hit }) => {
       // Until it reached the agent the row says where it is, in muted, like every other surface (answerStatus).
       const s = answerStatus(q);
-      const status = questionStatus(q);
+      const raw = questionStatus(q);
+      const { text: status, ranges } = q.answer?.delivery.state === "signed-off"
+        ? readStatus(uiText, raw, hit?.ranges[2]) : { text: raw, ranges: hit?.ranges[2] ?? [] };
       const icon = q.answer ? "MessageCircleReply" : q.closed ? "MessageCircleOff" : "MessageCircleQuestion";
       const color = s?.delivered ? c.statusSuccess : q.answer || q.closed ? c.foregroundMuted : c.statusWarning;
       return <CardRow key={q.id} theme={theme} onPress={() => onOpenQuestion(q.id, q as Question)} accessibilityLabel={uiText("ui.questions.open", { value1: String(questionSpoken(q)), value2: String(status) })}>
@@ -757,7 +766,7 @@ export function ActivityCard({ workspace: w, theme, compact, now, open, toggle, 
               <QuestionTitle plain numberOfLines={1} question={q} colors={c} style={[t.body, { flex: 1 }]} marks={hit ? { title: hit.ranges[0], number: hit.ranges[1] } : undefined} />
               <Text style={t.small}>{ago(q.answer?.at ?? q.closed?.at ?? q.askedAt, now)}</Text>
             </View>
-            {hit ? <Marked numberOfLines={2} text={status} ranges={hit.ranges[2]} theme={theme} style={[t.meta, !q.answer && !q.closed ? { color: c.statusWarning } : null]} />
+            {hit ? <Marked numberOfLines={2} text={status} ranges={ranges} theme={theme} style={[t.meta, !q.answer && !q.closed ? { color: c.statusWarning } : null]} />
               : <RichText plain numberOfLines={2} style={[t.meta, !q.answer && !q.closed ? { color: c.statusWarning } : null]}>{status}</RichText>}
           </View>
         </View>

@@ -181,7 +181,7 @@ export function connectionsLine(rows: readonly BriefSource[], tr: ReturnType<typ
   const used = rows.filter(r => r.on && r.kind !== "skipped");
   const enabled = tr(used.length === 1 ? "ui.morningBriefSettings.inputEnabled" : "ui.morningBriefSettings.inputsEnabled", { value1: used.length });
   const bad = used.filter(r => r.health === "failed" || r.health === "sign-in")
-    .map(r => r.kind === "ask" ? inputLabel(r) : settingLabel(tr, inputLabel(r)));
+    .map(r => r.kind === "ask" ? r.label : settingLabel(tr, inputLabel(r)));
   if (!bad.length) return enabled;
   if (bad.length === 1) return enabled + " · " + tr("ui.morningBriefSettings.needsAttention", { name: bad[0] });
   const names = bad.length === 2
@@ -219,7 +219,7 @@ function SourceRow({ row, first, busy, checking, previewing, sweepAt, detail, on
   const [open, setOpen] = useState(false);
   // Its role first (one-place-for-priority-inputs), then its own setting's value, then the last read.
   const meta = [row.kind === "ask" && !row.on ? null : inputRole(row), detail?.line ?? row.adds, row.on && row.health === "ok" && row.readAt ? `read ${clock(row.readAt)}` : null].filter(Boolean).join(" · ");
-  const label = row.kind === "ask" ? inputLabel(row) : settingLabel(uiText, inputLabel(row));
+  const label = row.kind === "ask" ? row.label : settingLabel(uiText, inputLabel(row));
   // An Ask source that's off turns on only after a fresh preview that didn't fail (the server refuses otherwise).
   const ask = row.kind === "ask";
   const fresh = !!row.asked?.canTurnOn;

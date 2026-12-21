@@ -17,8 +17,8 @@
 export const FEATURES = [
   {
     id: "dispatch", label: "Dispatch", category: "new", store: "display", field: "enable_dispatch", default: true,
-    does: "Start work from an issue, a PR, a link or your words: the dialog, + Dispatch on Home, the sidebar row, ⌘K and its key.",
-    off: "Off: no dialog, button, sidebar row, ⌘K item or key, no Start… on suggestions, and a queued dispatch waits. Actions, rules and bases are kept.",
+    does: "Start work from an issue, a PR, a link or your own words. Open Dispatch from Home or the sidebar.",
+    off: "Off: all ways to open Dispatch are disabled, including Start… on suggestions. Queued work waits. Actions, rules and bases are kept.",
     tools: ["dispatch", "dispatch_sources", "pr_send_to_agent"],
     gates: [
       { id: "dispatch:run", kind: "background", where: "server/dispatch.ts", guards: ["this.kick(r.id, null, null)"], what: "starting, previewing and retrying dispatches" },
@@ -35,8 +35,8 @@ export const FEATURES = [
   },
   {
     id: "prs", label: "Pull requests", category: "following", store: "display", field: "enable_prs", default: true,
-    does: "One page of every open pull request you're on, by what each needs from you, with one-click Approve, Merge and Auto-merge: its sidebar row, Home's icon, ⌘K and the badge.",
-    off: "Off: no page, sidebar row, icon, ⌘K item or badge, and nothing is searched on GitHub. Sections and read marks are kept; PR stats stays in Settings.",
+    does: "See your open pull requests by what each needs from you, with one-click Approve, Merge and Auto-merge. Open the page from Home or the sidebar.",
+    off: "Off: the page, its entry points and badge are hidden. Follow-up stops searching GitHub for PRs. Sections, read marks and PR stats in Settings are kept.",
     tools: ["pr_inbox", "pr_detail", "pr_patch", "pr_batch", "pr_send_to_agent", "pr_reply", "pr_resolve", "pr_review", "set_pr_sections"],
     gates: [
       { id: "prs:read", kind: "background", where: "index.server.ts", what: "the page's search, the badge's read and the worker's warm read every 10 minutes (PrInbox asks it before every read)" },
@@ -156,8 +156,8 @@ export const FEATURES = [
   },
   {
     id: "task-wakes", label: "Wake a task's owner when nothing moves it", category: "agents", store: "agents", field: "enable_task_wakes", default: true,
-    does: "When nothing has moved a task for a while, the agent nearest above it hears it once, with the task, then one level up if nothing moves; at most a few such messages an agent an hour.",
-    off: "Off: no such messages and nothing planned. Tasks still say what moves them.",
+    does: "By default, a dry run logs reminders without sending them. With delivery on, a stalled task alerts its nearest owner first, then the next agent up if it stays stalled, up to the main agent. Each agent has an hourly limit.",
+    off: "Off: no reminders are scheduled or sent. The “What moves a task” setting controls whether the task shows progress sources.",
     tools: [],
     gates: [
       { id: "task-wakes:send", kind: "background", where: "index.server.ts", what: "planning the wakes after each pass, and sending them once dry run is off" },

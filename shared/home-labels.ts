@@ -49,10 +49,15 @@ export function homeState(line: string, tr: Tr): string {
   if (line === "Working") return tr("home.badgeLabels.working");
   const match = /^(Working|Idle) (\d+[dhms](?: \d+[dhms])*)$/.exec(line);
   if (!match) return line;
-  const duration = match[2].replace(/(\d+)([dhms])/g, (_, n: string, unit: string) =>
+  const duration = displayDuration(match[2], tr);
+  return match[1] === "Working" ? tr("ui.liveHome.workingFor", { duration }) : tr("ui.liveHome.idleFor", { duration });
+}
+
+export function displayDuration(value: string, tr: Tr): string {
+  if (value === "under a minute") return tr("ui.questions.underMinute");
+  return value.replace(/(\d+)([dhms])/g, (_, n: string, unit: string) =>
     unit === "d" ? tr("ui.liveHome.day", { n }) : unit === "h" ? tr("ui.liveHome.hour", { n })
       : unit === "m" ? tr("ui.liveHome.minute", { n }) : tr("ui.liveHome.second", { n }));
-  return match[1] === "Working" ? tr("ui.liveHome.workingFor", { duration }) : tr("ui.liveHome.idleFor", { duration });
 }
 
 export function homeDisplay(row: Workstream, tr: Tr): Workstream {

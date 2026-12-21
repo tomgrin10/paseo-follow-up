@@ -243,6 +243,20 @@ test("Taiwan settings cover both states of every feature, stay searchable and ke
   const { searchSettings } = await import("../shared/settings-search.mjs");
   const { FEATURES } = await import("../shared/features.mjs");
   const tr = translator("zh-TW");
+  const { displayDuration } = await import("../shared/home-labels");
+  assert.equal(tr("ui.questions.took", { duration: displayDuration("1h 12m", tr) }), "耗時 1 小時 12 分鐘");
+  assert.equal(displayDuration("under a minute", tr), "不到 1 分鐘");
+  assert.equal(displayDuration("1h 12m", english), "1h 12m");
+  const { readStatus, activityDetail } = await import("../client/read-status");
+  const { answerStatus } = await import("../shared/questions");
+  const signed = answerStatus({ answer: { delivery: { state: "signed-off" } } } as never)!;
+  assert.equal(readStatus(tr, signed.label).text, "已標為已讀");
+  const sample = { key: "answered:Q1", detail: signed.label + " · Marked read" };
+  const marks: [number, number][] = [[0, 6], [7, 11], [14, 25]];
+  assert.deepEqual(activityDetail(tr, sample, marks), { text: "已標為已讀 · Marked read", ranges: [[0, 5], [8, 19]] });
+  assert.equal(activityDetail(tr, { ...sample, detailBy: "agent" }).text, sample.detail);
+  assert.equal(activityDetail(tr, { ...sample, key: "task:Q1" }).text, sample.detail);
+  assert.deepEqual(activityDetail(english, sample, marks), { text: sample.detail, ranges: marks });
   const { NEW_ROW } = await import("../shared/new-name");
   assert.equal(settingLabel(tr, NEW_ROW.hint("⌘⇧N")), "在側邊欄頂端顯示「派工」。關閉後仍可從首頁或使用「⌘⇧N」或「⌘K」開啟。");
   assert.equal(settingLabel(tr, NEW_ROW.hint(null, null)), "在側邊欄頂端顯示「派工」。關閉後仍可從首頁開啟。");
@@ -265,6 +279,14 @@ test("Taiwan settings cover both states of every feature, stay searchable and ke
     ({ on: true, kind: recipe ? "recipe" : "ask", label, recipe, health: "failed" }) as import("../shared/brief-sources").BriefSource;
   const chat = source("Chat", "chat");
   const custom = source("Your mail");
+  assert.equal(connectionsLine([{ ...chat, kind: "ask" }], tr), "已啟用 1 個資料來源 · 請查看上方的「Chat」");
+  for (const lang of [tr, english]) {
+    for (const id of ["dispatch", "prs"]) {
+      for (const field of ["does", "off"] as const) assert.doesNotMatch(featureLabel(lang, id, field), /⌘K|Ctrl K/);
+    }
+  }
+  assert.match(featureLabel(english, "task-wakes", "does"), /dry run.*without sending/);
+  assert.match(featureLabel(english, "task-wakes", "off"), /What moves a task.*controls/);
   assert.equal(connectionsLine([], tr), "已啟用 0 個資料來源");
   assert.equal(connectionsLine([chat], english), "1 input enabled · Check the input above (Your DMs and mentions)");
   assert.equal(connectionsLine([chat, custom], tr), "已啟用 2 個資料來源 · 請查看上方的「你的私訊和提及你的訊息」和「Your mail」");
