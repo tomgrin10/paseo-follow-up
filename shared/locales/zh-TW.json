@@ -2745,6 +2745,12 @@
       "messagesToTheAgent": "傳給代理的訊息"
     },
     "morningBriefSettings": {
+      "inputRead": "已讀取 {{value1}} 個資料來源",
+      "inputsRead": "已讀取 {{value1}} 個資料來源",
+      "needsAttention": "請查看上方的「{{name}}」",
+      "needAttention": "請查看上方的{{names}}",
+      "bothNames": "「{{first}}」和「{{second}}」",
+      "moreNames": "「{{first}}」、「{{second}}」和其他 {{more}} 個來源",
       "loadingSourcesSettings": "正在載入「來源」設定",
       "couldnTLoadSourcesSettings": "無法載入「來源」設定",
       "retry": "重試",
@@ -3575,7 +3581,7 @@
       "checkingHowYourRepositoriesShipPRs": "正在檢查各儲存庫的 PR 交付方式",
       "followUpWorksThisOutPerRepository": "Follow-up 在各儲存庫中首次偵測到 PR 時，會自動判斷該儲存庫的交付方式。",
       "auto": "自動（{{value1}}）",
-      "oneGitHub": "這 {{count}} 個儲存庫都透過 GitHub 交付 PR",
+      "oneGitHub": "這 {{count}} 個儲存庫透過 GitHub 交付 PR",
       "manyGitHub": "這 {{count}} 個儲存庫都透過 GitHub 交付 PR",
       "showRepositories": "顯示儲存庫",
       "onGitHub": "GitHub 上的 {{value1}}"

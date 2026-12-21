@@ -373,6 +373,12 @@ export default texts(() => ({
       messagesToTheAgent: ["Messages to the agent","client/messages.tsx · MessagesCard · title. User-facing label or message."],
     },
     morningBriefSettings: {
+      inputRead: ["{{value1}} input read", "Settings. Read sources and sources requiring attention."],
+      inputsRead: ["{{value1}} inputs read", "Settings. Read sources and sources requiring attention."],
+      needsAttention: ["{{name}} needs attention above", "Settings. Read sources and sources requiring attention."],
+      needAttention: ["{{names}} need attention above", "Settings. Read sources and sources requiring attention."],
+      bothNames: ["{{first}} and {{second}}", "Settings. Read sources and sources requiring attention."],
+      moreNames: ["{{first}}, {{second}} and {{more}} more", "Settings. Read sources and sources requiring attention."],
       loadingSourcesSettings: ["Loading Sources settings","client/morning-brief-settings.tsx · MorningBriefCategory · label. User-facing label or message."],
       couldnTLoadSourcesSettings: ["Couldn't load Sources settings","client/morning-brief-settings.tsx · MorningBriefCategory · label. User-facing label or message."],
       retry: ["Retry","client/morning-brief-settings.tsx · InputRows · title. User-facing label or message."],

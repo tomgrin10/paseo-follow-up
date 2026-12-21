@@ -25,8 +25,9 @@ export function settingLabel(tr: Tr, text: string): string {
   }
   const unavailable = /^(.+) isn't available here, so (this won't run|the Assistant can't start)\.$/.exec(text);
   if (unavailable) return unavailable[1] + (unavailable[2] === "this won't run" ? " 目前無法使用，因此這項工作無法執行。" : " 目前無法使用，因此無法啟動助理。");
-  const failed = " couldn't list its servers: ";
-  if (text.includes(failed)) return "無法列出已連接的伺服器。原始錯誤訊息：" + text.slice(text.indexOf(failed) + failed.length);
+  for (const prefix of ["mcpproxy couldn't list its servers: ", "Couldn't list your MCP servers: "]) {
+    if (text.startsWith(prefix)) return (prefix.startsWith("mcpproxy") ? "mcpproxy " : "") + "無法列出 MCP 伺服器。原始錯誤訊息：" + text.slice(prefix.length);
+  }
   if (text.startsWith("A row at the top of the sidebar that opens " + NEW_NAME + ".")) {
     const suffix = text.match(/Home(?:, under (.+?))? and in (.+)\.$/);
     return "在側邊欄頂端顯示「派工」。關閉後仍可從首頁" + (suffix ? "或使用「" + [suffix[1], suffix[2]].filter(Boolean).join("」或「") + "」" : "") + "開啟。";

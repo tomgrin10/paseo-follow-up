@@ -256,8 +256,22 @@ test("Taiwan settings cover both states of every feature, stay searchable and ke
   assert.ok(settingsIndex(english).some(row => row.label === "Issue triage"));
   assert.equal(settingSummary(tr, "Auto · Team review · 2 repositories"), "自動 · 團隊審查 · 2 個儲存庫");
   assert.equal(settingLabel(tr, "Example user project"), "Example user project");
+  const { connectionsLine } = await import("../client/morning-brief-settings");
+  const source = (label: string, recipe?: string) =>
+    ({ on: true, kind: recipe ? "recipe" : "ask", label, recipe, health: "failed" }) as import("../shared/brief-sources").BriefSource;
+  const chat = source("Chat", "chat");
+  const custom = source("Your mail");
+  assert.equal(connectionsLine([], tr), "已讀取 0 個資料來源");
+  assert.equal(connectionsLine([chat], english), "1 input read · Your DMs and mentions needs attention above");
+  assert.equal(connectionsLine([chat, custom], tr), "已讀取 2 個資料來源 · 請查看上方的「你的私訊和提及你的訊息」和「Your mail」");
+  assert.match(connectionsLine([chat, custom, source("Inbox")], tr), /其他 1 個來源/);
+  assert.equal(settingLabel(tr, "mcpproxy couldn't list its servers: raw"), "mcpproxy 無法列出 MCP 伺服器。原始錯誤訊息：raw");
+  assert.equal(settingLabel(tr, "Couldn't list your MCP servers: raw"), "無法列出 MCP 伺服器。原始錯誤訊息：raw");
   assert.match(tr("ui.questions.youSignedItOffFollowUpDidn", { value1: "09:00" }), /09:00.*標為已讀/);
   assert.match(tr("home.cardViewBody.nothingToDecideSignItOffOnceYou"), /標為已讀/);
-  assert.match(tr("ui.shipping.oneGitHub", { count: 1 }), /1 個儲存庫/);
-  assert.match(tr("ui.shipping.manyGitHub", { count: 2 }), /2 個儲存庫/);
+  assert.equal(tr("ui.shipping.oneGitHub", { count: 1 }), "這 1 個儲存庫透過 GitHub 交付 PR");
+  assert.equal(tr("ui.shipping.manyGitHub", { count: 2 }), "這 2 個儲存庫都透過 GitHub 交付 PR");
+  assert.equal(featureLabel(tr, "issues", "label"), "議題分流");
+  const { FINISH_ASK } = await import("../shared/status");
+  assert.equal(tr("needsYou.needsYou.askToFinish2", { FINISH_ASK: settingLabel(tr, FINISH_ASK) }), "請主要代理檢查工作並回報完成");
 });
