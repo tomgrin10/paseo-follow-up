@@ -1,3 +1,4 @@
+import { AsyncLocalStorage } from "node:async_hooks";
 import { settleWithin, stopDeadline, type Deadline } from "./teardown";
 import { mkdir, open, readFile, rename, stat, unlink } from "node:fs/promises";
 import { readFileSync, unlinkSync } from "node:fs";
@@ -80,6 +81,16 @@ export function processStart(pid: number): number | null {
 }
 const existsProc = () => { try { readFileSync("/proc/self/cmdline"); return true; } catch { return false; } };
 const stopping = () => new Error("Follow-up is stopping; nothing was saved.");
+
+/**
+ * a-developer-write-never-waits-on-a-tick: the developer's own requests (client RPCs, `asked` in index.server.ts) run
+ * their store writes in this lane. Such a write commits even while an engine tick's batch holds changes, and its
+ * caller gets the value as soon as the write is applied (scheduled for disk), without waiting for onChanged's fan-out
+ * (scopes.json, the feeds); the fan-out still runs next in the queue, before any later write. 2026-12-21 audit: a
+ * click's write during a tick waited for the whole tick (MAX_HOLD_MS, 10 s) before any surface saw it.
+ */
+const developerLane = new AsyncLocalStorage<true>();
+export function developerWrite<T>(fn: () => T): T { return developerLane.run(true, fn); }
 
 export class Store {
   private tail: Promise<unknown> = Promise.resolve();
@@ -179,6 +190,11 @@ export class Store {
   /** Runs a mutation in order. A null `next` means nothing changed: the state, the pending write and derived files stay as they are. */
   private apply<T>(work: (current: State) => Promise<{ value: T; next: State | null; volatile?: boolean }>): Promise<T> {
     if (this.closing) return Promise.reject(stopping());
+    // a-developer-write-never-waits-on-a-tick: a click's write commits even inside a tick's batch, and its caller has
+    // the value once the write is applied; onChanged still runs next in the queue, before any later write.
+    const lane = developerLane.getStore() === true;
+    let early: ((value: T) => void) | null = null;
+    const replied = lane ? new Promise<T>(resolve => { early = resolve; }) : null;
     const next = this.tail.then(async () => {
       if (this.sealed) throw stopping();
       const { value, next: draft, volatile } = await work(await this.load());
@@ -186,7 +202,7 @@ export class Store {
       // Accepted before the worker stopped: it commits if it finished before the stop's deadline, and is dropped if
       // it finished after (its work awaited a daemon that answered late).
       if (this.sealed) throw stopping();
-      if (next && this.holds) {
+      if (next && this.holds && !lane) {
         this.state = next;
         this.held = { volatile: (this.held?.volatile ?? true) && !!volatile };
         // A batch stuck on the daemon doesn't hold changes for good: they commit at most MAX_HOLD_MS later.
@@ -197,12 +213,13 @@ export class Store {
         // already the store's own frozen copies (own, above); a workspace that fails validation rejects the commit.
         if (this.writeMs <= 0) this.state = await this.write(next);
         else { this.state = next; this.schedule(!!volatile); }
+        if (early) { const out = detach(value); (early as (value: T) => void)(out); await this.onChanged(this.state).catch(() => undefined); return out; }
         await this.onChanged(this.state).catch(() => undefined);
       }
       return detach(value);
     });
     this.tail = next.catch(() => undefined);
-    return next;
+    return replied ? Promise.race([replied, next]) : next;
   }
   /**
    * Runs `work` (the engine's tick) with its mutations committed together: each still applies in order and is seen by
@@ -211,7 +228,8 @@ export class Store {
    */
   async batch<T>(work: () => Promise<T>): Promise<T> {
     this.holds++;
-    try { return await work(); }
+    // A tick a click starts (engine.nudge in a handler) is still a tick: its writes are held, not the click's.
+    try { return await developerLane.exit(work); }
     finally { if (--this.holds === 0) await this.commitHeld(); }
   }
   /** Commits what a batch held, in the write queue (after every mutation the batch started). */

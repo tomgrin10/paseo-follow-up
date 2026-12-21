@@ -81,7 +81,7 @@ import { loadLine } from "./shared/agent-text.mjs";
 import { isWorkspaceRoot, type WorkspaceAgent } from "./server/workspace-agent";
 import { BackgroundAgents, backgroundAgentsFile } from "./server/background-agents";
 import { mayEnroll, recordedRecoveryAgent } from "./server/tasks";
-import { Store } from "./server/store";
+import { Store, developerWrite } from "./server/store";
 import { PriorityStore } from "./server/priorities";
 import { freshPriorities } from "./shared/priorities";
 import { UsageReader } from "./server/usage";
@@ -333,7 +333,10 @@ export default function contribute(server: PluginServerContext) {
     const plain = async (input: unknown, context: PluginHandlerContext) => { try { return await (run as (i: unknown, c: PluginHandlerContext) => unknown)(input, context); } catch (error) { throw plainError(error); } };
     // Invariant 439: a client RPC is the developer's click, one with an agentId (the stdio bridge) an agent's tool;
     // GitHub's budget serves clicks first, then agents, then Follow-up's own background reads.
-    const asked = (input: unknown, context: PluginHandlerContext) => withGithub({ priority: (input as { agentId?: unknown } | null)?.agentId ? "agent" : "click" }, () => plain(input, context));
+    // a-developer-write-never-waits-on-a-tick: a click's store writes take the developer lane (server/store.ts).
+    const asked = (input: unknown, context: PluginHandlerContext) => (input as { agentId?: unknown } | null)?.agentId
+      ? withGithub({ priority: "agent" }, () => plain(input, context))
+      : developerWrite(() => withGithub({ priority: "click" }, () => plain(input, context)));
     handlers.set(contract.name, { input: contract.input, run: plain as never }); server.handle(contract, rpcTiming.timed(contract.name, asked) as never);
   };
   // What each subscription feed is made of may have changed (wired to the feeds below, server/feeds.ts). Cheap: a feed

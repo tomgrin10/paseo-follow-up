@@ -469,6 +469,12 @@ PLAYWRIGHT_CORE=<playwright-core dir> CHROMIUM=<chromium binary> ~/paseo-harness
   on the global Paseo CLI. Files are named `<surface>-<desktop|phone>-<light|dark>.png`, and
   `scripts/gallery-index.mjs` rewrites `INDEX.md` (what each shows, its size and the commit it was shot at). The
   gallery stays out of the npm package (`package.json` `files` ships only the slides). AGENTS.md has the rule for keeping it current.
+- **Click timing (`--only snappy`).** Times every step in `scripts/snappy/steps.mjs`, from the pointer or key event to the
+  first change in the page's text or aria state, and to the step's final state (`scripts/snappy/probe.mjs`). Each pass
+  delays every WebSocket frame by `SNAPPY_LATENCY` ms each way (default `0,150`: local, and a remote client over the
+  relay at about 300 ms round trip). `SNAPPY_ONLY=<regex>` runs some steps. It writes `snappy.json` to `--out`. The
+  `tick` steps click while a tick reads a slow GitHub (`gh-fixture.json.delay`: every fake `gh` call waits that many ms).
+  A review tool for now; the 2026-12-21 audit's numbers came from it.
 - **Compression.** Both scripts source `scripts/shots-optimiser.sh`: with no `pngquant` or `oxipng` on PATH and uv's
   `uvx` available, a shim runs PyPI's `pngquant-cli`, so shots are taken at 2× and compressed.
 - **Demo video v2.** A take recorded and edited from one shot list, in Remotion (`video/`, its own package: never in

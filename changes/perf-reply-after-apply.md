@@ -1,0 +1,1 @@
+- Clicks that change a workspace (Mark important, Stop following, a switch) show up at once even while Follow-up is checking your PRs, instead of a few seconds later.

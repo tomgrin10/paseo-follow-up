@@ -69,6 +69,16 @@ serves the last directory snapshot (only a first list, with none yet, waits up t
 loading), the usage meters serve their last reading, and a Summary's open waits up to 300 ms for its inputs, then says
 pending and the client asks again after 500 ms, backing off to 3 s. Both caches are primed when the worker starts. `tests/rpc-cached.test.ts` hangs each slow side.
 
+**A developer write never waits on a tick** (`a-developer-write-never-waits-on-a-tick`). A client RPC (the developer's
+click, `asked` in `index.server.ts`) runs its store writes in the developer lane (`developerWrite`, `server/store.ts`).
+Such a write commits even while an engine tick's `batch` holds its changes, so `onChanged` (scopes.json and the feeds
+every surface draws from) runs for it at once, not when the tick ends (up to `MAX_HOLD_MS`, 10 s). And its caller gets
+the value as soon as the write is applied: the reply doesn't wait for the fan-out, which still runs next in the queue,
+before any later write. A tick a handler starts (`engine.nudge`) leaves the lane (`batch` runs outside it), so its own
+writes still commit once; agents' calls and the engine keep the old order (the reply after `onChanged`). 2026-12-21
+audit: a click's write during a slow GitHub read showed on Home only once the tick ended.
+`tests/store-developer-lane.test.ts`.
+
 **An ack never waits on the disk** (`an-ack-never-waits-on-the-disk`). No client RPC's reply waits on an fsync, and no
 read queues behind a write in flight. The settings files the developer saves (`reviewers.json`, `agents.json`,
 `pr-workflow.json`) and `inbox.json` keep their value in memory, validated and authoritative (a validation error still

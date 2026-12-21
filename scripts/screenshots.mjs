@@ -423,6 +423,8 @@ function prScalePulls() {
 function fakeGh(file) {
   return `#!/usr/bin/env node
 const d = JSON.parse(require("fs").readFileSync(${JSON.stringify(file)}, "utf8"));
+// <file>.delay (ms): every call waits that long first, as a slow GitHub does (the snappy scene's tick during a click).
+try { const ms = Number(require("fs").readFileSync(${JSON.stringify(file + ".delay")}, "utf8")); if (ms > 0) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms); } catch {}
 // gh pr merge: succeed after a beat, so the merge-click shots can catch "Merging…", and leave the PR merged, as GitHub does.
 if (process.argv[2] === "pr" && process.argv[3] === "merge") setTimeout(() => {
   const n = Number(process.argv[4]);
