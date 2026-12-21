@@ -2,6 +2,25 @@
 
 What changed in each version of Follow-up, newest first. Follow-up shows "What's new" after an update that brings new release notes: the curated part of each stable release since you last looked (betas install quietly; Settings → General can turn it off), and every version's notes from Home's version line.
 
+## 2.9.2 (2026-12-21)
+
+Two fixes for 2.9.1.
+
+- Follow-up connects again to a Paseo on this machine that has a password set (Paseo 0.22 and later). There's nothing to configure.
+- A Home row no longer flickers between its PR chip and "+1" when the chip only just fits.
+
+<details><summary>All 2 changes since 2.9.1</summary>
+
+### Home and Needs you
+
+- Follow-up connects again to a local Paseo that has a password set, on Paseo 0.22 and later, with nothing to configure. A Paseo it reaches through `PASEO_DAEMON_URL` on another machine still needs `PASEO_PASSWORD`.
+
+### Fixes
+
+- A Home row no longer flickers between its PR chip and "+1" when the chip only just fits.
+
+</details>
+
 ## 2.9.1 (2026-12-20)
 
 Five fixes for 2.9.0.
