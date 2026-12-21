@@ -1,3 +1,4 @@
+import { settingLabel } from "./setting-labels";
 import { useText } from "./i18n";
 import { Image, Platform, View } from "react-native";
 import { useRoutedRpc as useRpc } from "./fleet";
@@ -45,7 +46,7 @@ export function SendToPaseoStatus({ theme, view, busy }: { theme: Theme; view: S
   return <View accessibilityLiveRegion="polite" style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
     {spinning ? <Spinner color={c.foregroundMuted} size={14} /> : <Icon name={line?.tone === "success" ? "CircleCheck" : line?.tone === "warning" ? "CircleAlert" : "CircleDashed"} size={14} color={color} />}
     {/* Not read yet: the line's shape beside the spinner, never "Checking…" (invariant 819). */}
-    {line ? <Text style={[t.meta, { flex: 1, color: line.tone === "success" ? c.foreground : t.meta.color }]}>{line.text}</Text> : <View style={{ flex: 1 }}><SkeletonText lines={1} lineHeight={t.meta.lineHeight} color={skeletonColor(c)} widths={["40%"]} label={uiText("ui.sendToPaseo.checkingWhatIsInstalled")} /></View>}
+    {line ? <Text style={[t.meta, { flex: 1, color: line.tone === "success" ? c.foreground : t.meta.color }]}>{settingLabel(uiText, line.text)}</Text> : <View style={{ flex: 1 }}><SkeletonText lines={1} lineHeight={t.meta.lineHeight} color={skeletonColor(c)} widths={["40%"]} label={uiText("ui.sendToPaseo.checkingWhatIsInstalled")} /></View>}
   </View>;
 }
 
@@ -104,22 +105,22 @@ export function SendToPaseoCard({ theme, compact, quiet = false, picture = true,
   const open = (url: string) => { void openLink(url).catch(() => toast.error("Couldn't open the link here")); };
   if (quiet && view?.state === "working") return <View style={{ gap: 8 }}>
     <SendToPaseoStatus theme={theme} view={view} />
-    <Text style={t.meta}>{SEND_TO_PASEO_PITCH}</Text>
+    <Text style={t.meta}>{settingLabel(uiText, SEND_TO_PASEO_PITCH)}</Text>
   </View>;
   const steps = view ? sendToPaseoSteps(view) : { plugin: "later" as StepMark, extension: "later" as StepMark };
   const pluginLine = view?.state === "off" ? (view.disabled ? "Installed, turned off in Paseo." : view.detail ?? "Installed, not running.")
     : steps.plugin === "done" ? "Installed and running." : "A small Paseo plugin the Chrome extension talks to.";
   return <View style={{ gap: 12 }}>
     {picture && <Picture c={c} compact={compact} />}
-    {pitch && <Text style={[t.body, { color: c.foreground }]}>{SEND_TO_PASEO_PITCH}</Text>}
+    {pitch && <Text style={[t.body, { color: c.foreground }]}>{settingLabel(uiText, SEND_TO_PASEO_PITCH)}</Text>}
     <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
       <View style={{ flex: 1 }}><SendToPaseoStatus theme={theme} view={view} busy={again.isPending} /></View>
       {view?.state !== "working" && <Button theme={theme} compact={compact} kind="ghost" icon="RefreshCw" title={uiText("ui.sendToPaseo.checkAgain")} disabled={again.isPending || run.isPending} onPress={() => again.mutate()} />}
     </View>
-    {view && <Text style={[t.meta, { color: c.foreground }]}>{sendToPaseoNext(view)}</Text>}
+    {view && <Text style={[t.meta, { color: c.foreground }]}>{settingLabel(uiText, sendToPaseoNext(view))}</Text>}
     {state.error && <Text accessibilityRole="alert" style={[t.meta, { color: c.statusDanger }]}>{errorText(state.error)}</Text>}
     <View style={{ ...raised(c), borderRadius: 10, backgroundColor: c.surface1, overflow: "hidden" }}>
-      <Step first theme={theme} compact={compact} n={1} mark={steps.plugin} title={uiText("ui.sendToPaseo.paseoPlugin")} line={pluginLine}>
+      <Step first theme={theme} compact={compact} n={1} mark={steps.plugin} title={uiText("ui.sendToPaseo.paseoPlugin")} line={settingLabel(uiText, pluginLine)}>
         {view?.state === "absent" && (view.canInstall
           ? <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 8 }}>
             <Button theme={theme} compact={compact} kind="primary" icon="Download" title={uiText("ui.sendToPaseo.install")} loading={run.isPending} accessibilityHint={uiText("ui.sendToPaseo.paseoInstallsSendToPaseoFromNpm")} onPress={() => run.mutate("install")} />
@@ -133,7 +134,7 @@ export function SendToPaseoCard({ theme, compact, quiet = false, picture = true,
         {steps.extension !== "done" && <View style={{ gap: 2 }}>
           {PAIRING_STEPS.map((s, i) => <View key={s} style={{ flexDirection: "row", gap: 6 }}>
             <Text style={[t.meta, { fontVariant: ["tabular-nums"] }]}>{`${i + 1}.`}</Text>
-            <Text style={[t.meta, { flex: 1 }]}>{s}</Text>
+            <Text style={[t.meta, { flex: 1 }]}>{settingLabel(uiText, s)}</Text>
           </View>)}
         </View>}
         {steps.extension !== "done" && <View style={{ flexDirection: "row" }}>

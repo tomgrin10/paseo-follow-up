@@ -51,7 +51,7 @@ export const UNREAD_OK = {
   "client/shipping.tsx:row.repo": "a repository's own PR workflow; the section above it is the setting",
   // Each workflow is a fold named by the developer under the "Workflows" heading: its rows are indexed in a section of
   // that name (a pick can't open a fold whose id is data, so it lands on the heading).
-  "client/shipping.tsx:w.name": { section: "Workflows", hintKey: "settings.hints.workflows" },
+  "client/shipping.tsx:workflowTitle(tr, w)": { section: "Workflows", hintKey: "settings.hints.workflows" },
   "client/pr-stats-settings.tsx:row.repo": "a repository's PR statistics switch; PR statistics is the setting",
   "client/settings.tsx:project.name": "a project's switch; Projects is the setting",
   "client/reviewers.tsx:repo": "a repository's reviewer list; Repositories is the setting",
@@ -106,6 +106,8 @@ export function buildSettingsIndex(root = ROOT) {
     return path ? lookup(load(path), imp.name, depth + 1) : null;
   };
   const strip = node => {
+    // The registry adapter keeps its source label as the second argument for the English search index.
+    if (node && ts.isCallExpression(node) && ts.isIdentifier(node.expression) && node.expression.text === "settingLabel" && node.arguments.length === 2) node = node.arguments[1];
     while (node && (ts.isParenthesizedExpression(node) || ts.isAsExpression(node) || ts.isSatisfiesExpression?.(node) || ts.isTypeAssertionExpression?.(node))) node = node.expression;
     return node;
   };
@@ -368,14 +370,14 @@ export function buildSettingsIndex(root = ROOT) {
     if (tag && SECTIONS.has(tag)) {
       const titles = strings(file, attr(el, "title"), ctx.env);
       const fold = tag === "Disclosure" ? strings(file, attr(el, "id"), ctx.env)?.[0] ?? null : null;
-      const okTitle = !titles && UNREAD_OK[`${relative(root, file.path).replaceAll("\\", "/")}:${attr(el, "title")?.getText(file.sf)}`];
+      const okTitle = !titles && UNREAD_OK[`${relative(root, file.path).replaceAll("\\", "/")}:${strip(attr(el, "title"))?.getText(file.sf)}`];
       if (!titles && okTitle && typeof okTitle === "object" && okTitle.section) {
         add({ kind: "section", category: ctx.category, label: okTitle.section, ...keyHint(okTitle.hintKey), section: ctx.section, folds: ctx.folds, options: [] });
         const inner = { ...ctx, section: okTitle.section };
         walkAttrs(inner); for (const c of children) walk(file, c, inner, stack); return;
       }
       if (!titles && okTitle) { walkAttrs(ctx); for (const c of children) walk(file, c, ctx, stack); return; }
-      if (!titles) { unread.push({ at: where(file, el), what: `${tag} title={${attr(el, "title")?.getText(file.sf)}}` }); walkAttrs(ctx); for (const c of children) walk(file, c, ctx, stack); return; }
+      if (!titles) { unread.push({ at: where(file, el), what: `${tag} title={${strip(attr(el, "title"))?.getText(file.sf)}}` }); walkAttrs(ctx); for (const c of children) walk(file, c, ctx, stack); return; }
       const infoAttr = strings(file, attr(el, "info"), ctx.env) ? attr(el, "info") : attr(el, "summary");
       const info = hintOf(file, infoAttr, ctx.env);
       const own = ctx.sectionEl && ctx.sectionEl.pos === el.pos && ctx.sectionEl.getSourceFile() === el.getSourceFile();
@@ -391,7 +393,7 @@ export function buildSettingsIndex(root = ROOT) {
       const labels = labelExpr === undefined ? null : strings(file, labelExpr, ctx.env);
       if (!labels) {
         const what = `${tag} label={${labelExpr?.getText(file.sf) ?? ""}}`;
-        const ok = labelExpr === undefined ? "no label" : UNREAD_OK[`${relative(root, file.path).replaceAll("\\", "/")}:${labelExpr.getText(file.sf)}`];
+        const ok = labelExpr === undefined ? "no label" : UNREAD_OK[`${relative(root, file.path).replaceAll("\\", "/")}:${strip(labelExpr).getText(file.sf)}`];
         if (!ok) unread.push({ at: where(file, el), what });
         else if (typeof ok === "object") add({ kind: ROWS[tag], category: ctx.category, label: ok.label, ...keyHint(ok.hintKey), section: ctx.section, folds: ctx.folds, options: [] });
       } else if (labels[0].trim() && !STATE_ROW.test(labels[0]) && (tag !== "Switch" || ctx.section)) {

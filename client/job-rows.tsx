@@ -1,3 +1,4 @@
+import { roleDescription, settingLabel } from "./setting-labels";
 import { useText } from "./i18n";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { View } from "react-native";
@@ -109,8 +110,8 @@ export function JobRows({ theme, compact, order, extra, preselect = false, brief
     <View style={{ flexDirection: compact ? "column" : "row", alignItems: compact ? "flex-start" : "center", gap: compact ? 8 : 12, paddingHorizontal: compact ? 14 : 16, paddingVertical: 12, borderBottomWidth: 1, borderBottomColor: c.border }}>
       <View style={{ flex: compact ? undefined : 1, flexDirection: "row", alignItems: "center", gap: 8 }}>
         {/* Still reading the catalog: the line's shape, never the words "Reading…" (invariant 819); a reader hears them. */}
-        {loadingHeader(header) ? <View style={{ flex: 1 }}><AfterDelay><SkeletonText lines={1} lineHeight={t.meta.lineHeight} color={skeletonColor(c)} widths={["38%"]} label={header.text} /></AfterDelay></View>
-          : <Text accessibilityRole={header.tone === "warning" ? "alert" : undefined} style={[t.meta, header.tone === "warning" ? { color: c.statusWarning } : null]}>{header.text}</Text>}
+        {loadingHeader(header) ? <View style={{ flex: 1 }}><AfterDelay><SkeletonText lines={1} lineHeight={t.meta.lineHeight} color={skeletonColor(c)} widths={["38%"]} label={settingLabel(uiText, header.text)} /></AfterDelay></View>
+          : <Text accessibilityRole={header.tone === "warning" ? "alert" : undefined} style={[t.meta, header.tone === "warning" ? { color: c.statusWarning } : null]}>{settingLabel(uiText, header.text)}</Text>}
       </View>
       {action}
     </View>
@@ -141,34 +142,34 @@ export function JobRow({ row, r, catalog, loading, theme, compact, busy, open, o
   const use = row.rec && !row.recommended ? () => save(recommendedEntry(r, row.rec!)) : null;
   return <View style={{ borderTopWidth: first ? 0 : 1, borderTopColor: c.border, paddingHorizontal: pad, paddingVertical: 14, gap: 2 }}>
     <View style={{ flexDirection: "row", alignItems: "center", gap: 10 }}>
-      <Text accessibilityRole="header" style={[t.label, { flex: 1 }]}>{row.title}</Text>
-      {enabled !== undefined && <Switch theme={theme} compact={compact} label={row.blocked ? uiText("ui.jobRows.unavailable") : enabled ? uiText("ui.jobRows.on") : uiText("ui.jobRows.off")} accessibilityLabel={row.title} hint={row.blocked ? row.notice?.text : undefined} value={enabled} disabled={!onEnable} onChange={v => onEnable?.(v)} />}
+      <Text accessibilityRole="header" style={[t.label, { flex: 1 }]}>{settingLabel(uiText, row.title)}</Text>
+      {enabled !== undefined && <Switch theme={theme} compact={compact} label={row.blocked ? uiText("ui.jobRows.unavailable") : enabled ? uiText("ui.jobRows.on") : uiText("ui.jobRows.off")} accessibilityLabel={settingLabel(uiText, row.title)} hint={row.blocked ? row.notice?.text : undefined} value={enabled} disabled={!onEnable} onChange={v => onEnable?.(v)} />}
     </View>
-    <Text style={[t.meta, off && { opacity: 0.6 }]}>{row.does}</Text>
-    {row.cost && <Text style={[t.meta, { fontSize: 12, lineHeight: 16 }, off && { opacity: 0.6 }]}>{row.cost}</Text>}
+    <Text style={[t.meta, off && { opacity: 0.6 }]}>{roleDescription(uiText, r.role, row.does)}</Text>
+    {row.cost && <Text style={[t.meta, { fontSize: 12, lineHeight: 16 }, off && { opacity: 0.6 }]}>{settingLabel(uiText, row.cost)}</Text>}
     {/* An off row dims, but never its warning: the one line that says why must stay readable. */}
     <View style={{ opacity: off && row.notice?.tone !== "warning" ? 0.6 : 1, gap: 6, marginTop: 8 }}>
       <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 8 }}>
         {row.blocked && !loading
           // Nothing here can run it: the state as plain text, not a picker that opens onto choices that can't run it.
-          ? <Text style={[t.body, { color: c.foregroundMuted, minHeight: compact ? 44 : 32, textAlignVertical: "center", paddingVertical: compact ? 12 : 6 }]}>{row.pick}</Text>
+          ? <Text style={[t.body, { color: c.foregroundMuted, minHeight: compact ? 44 : 32, textAlignVertical: "center", paddingVertical: compact ? 12 : 6 }]}>{settingLabel(uiText, row.pick)}</Text>
           : loading
           ? <View accessible accessibilityLabel={READING} style={{ minHeight: compact ? 44 : 32, justifyContent: "center" }}><AfterDelay><Skeleton width={compact ? 200 : 220} height={compact ? 44 : 32} radius={8} color={skeletonColor(c)} /></AfterDelay></View>
-          : <Pressable accessibilityRole="button" accessibilityLabel={uiText("ui.jobRows.modelChange", { value1: String(row.title), value2: String(row.pick) })} accessibilityState={{ expanded: open, disabled: busy }} aria-expanded={open}
+          : <Pressable accessibilityRole="button" accessibilityLabel={uiText("ui.jobRows.modelChange", { value1: settingLabel(uiText, row.title), value2: settingLabel(uiText, row.pick) })} accessibilityState={{ expanded: open, disabled: busy }} aria-expanded={open}
               disabled={busy && !open} onPress={onToggle}
               style={({ pressed }) => ({ flexDirection: "row", alignItems: "center", gap: 8, minHeight: compact ? 44 : 32, maxWidth: "100%", paddingHorizontal: 10, borderRadius: 8, borderWidth: 1, borderColor: c.border, backgroundColor: pressed ? c.surface2 : c.surface0 })}>
-              <Text numberOfLines={1} style={[t.body, { color: c.foreground, flexShrink: 1 }]}>{row.pick}</Text>
+              <Text numberOfLines={1} style={[t.body, { color: c.foreground, flexShrink: 1 }]}>{settingLabel(uiText, row.pick)}</Text>
               <Icon name={open ? "ChevronUp" : "ChevronDown"} size={14} color={c.foregroundMuted} />
             </Pressable>}
         {row.recommended && <Chip theme={theme} label={uiText("ui.jobRows.recommended")} color={c.foregroundMuted} />}
       </View>
-      {!row.blocked && <Text style={[t.meta, { fontSize: 12, lineHeight: 16 }]}>{row.hint ? `${row.need} ${row.hint}` : row.need}</Text>}
+      {!row.blocked && <Text style={[t.meta, { fontSize: 12, lineHeight: 16 }]}>{row.hint ? `${row.need} ${row.hint}` : settingLabel(uiText, row.need)}</Text>}
       {row.notice && <View style={{ gap: 6, alignItems: "flex-start" }}>
-        <Text accessibilityRole={row.notice.tone === "warning" ? "alert" : undefined} style={[t.meta, { fontSize: 12, lineHeight: 16, color: row.notice.tone === "warning" ? c.statusWarning : c.foregroundMuted }]}>{row.notice.text}</Text>
+        <Text accessibilityRole={row.notice.tone === "warning" ? "alert" : undefined} style={[t.meta, { fontSize: 12, lineHeight: 16, color: row.notice.tone === "warning" ? c.statusWarning : c.foregroundMuted }]}>{settingLabel(uiText, row.notice.text)}</Text>
         {/* Can't run: a real button, the row's one way back. Only differs: the developer chose it, so a quiet link. */}
         {use && (row.notice.tone === "warning"
-          ? <Button theme={theme} compact={compact} kind="secondary" title={uiText("ui.jobRows.useRecommended")} accessibilityLabel={uiText("ui.jobRows.useFor", { value1: String(row.recPick), value2: String(row.title) })} disabled={busy} onPress={use} />
-          : <Pressable accessibilityRole="button" accessibilityLabel={uiText("ui.jobRows.useFor", { value1: String(row.recPick), value2: String(row.title) })} disabled={busy} onPress={use} hitSlop={8} style={{ minHeight: compact ? 44 : 24, justifyContent: "center" }}>
+          ? <Button theme={theme} compact={compact} kind="secondary" title={uiText("ui.jobRows.useRecommended")} accessibilityLabel={uiText("ui.jobRows.useFor", { value1: String(row.recPick), value2: settingLabel(uiText, row.title) })} disabled={busy} onPress={use} />
+          : <Pressable accessibilityRole="button" accessibilityLabel={uiText("ui.jobRows.useFor", { value1: String(row.recPick), value2: settingLabel(uiText, row.title) })} disabled={busy} onPress={use} hitSlop={8} style={{ minHeight: compact ? 44 : 24, justifyContent: "center" }}>
               <Text style={[t.label, { fontSize: 12, textDecorationLine: "underline" }]}>{uiText("ui.jobRows.useRecommended")}</Text>
             </Pressable>)}
       </View>}
@@ -177,9 +178,9 @@ export function JobRow({ row, r, catalog, loading, theme, compact, busy, open, o
       </View>}
       {/* No label: nothing Settings-only for this row (Recovery on the main agent's setup is already its default). */}
       {extra && extra.label(r) && <>
-        <Pressable accessibilityRole="button" accessibilityState={{ expanded: more }} aria-expanded={more} accessibilityLabel={`${row.title}: ${extra.label(r)}`} onPress={() => setMore(!more)} hitSlop={6}
+        <Pressable accessibilityRole="button" accessibilityState={{ expanded: more }} aria-expanded={more} accessibilityLabel={`${settingLabel(uiText, row.title)}: ${settingLabel(uiText, extra.label(r) ?? "")}`} onPress={() => setMore(!more)} hitSlop={6}
           style={{ flexDirection: "row", alignItems: "center", gap: 4, alignSelf: "flex-start", minHeight: compact ? 44 : 24 }}>
-          <Text style={[t.meta, { color: c.foreground }]}>{extra.label(r)}</Text>
+          <Text style={[t.meta, { color: c.foreground }]}>{settingLabel(uiText, extra.label(r) ?? "")}</Text>
           <Icon name={more ? "ChevronUp" : "ChevronDown"} size={12} color={c.foregroundMuted} />
         </Pressable>
         {more && <View style={{ borderWidth: 1, borderColor: c.border, borderRadius: 10, overflow: "hidden" }}>{extra.render(r, save, busy)}</View>}
@@ -199,9 +200,9 @@ export function JobLine({ row, r, catalog, loading, theme, compact, busy, open, 
   const off = enabled === false;
   const use = row.rec && !row.recommended ? () => save(recommendedEntry(r, row.rec!)) : null;
   const warning = row.notice?.tone === "warning" ? row.notice : null;
-  const pick = loading ? "" : row.blocked ? row.pick : `${row.pick}${row.recommended ? " · Recommended" : ""}`;
-  const toggle = enabled !== undefined && <Switch theme={theme} compact={compact} label={row.blocked ? uiText("ui.jobRows.unavailable") : enabled ? uiText("ui.jobRows.on") : uiText("ui.jobRows.off")} accessibilityLabel={row.title} hint={row.blocked ? row.notice?.text : undefined} value={enabled} disabled={!onEnable} onChange={v => onEnable?.(v)} />;
-  const change = !loading && !row.blocked && <Pressable accessibilityRole="button" accessibilityLabel={uiText("ui.jobRows.modelChange", { value1: String(row.title), value2: String(row.pick) })} accessibilityState={{ expanded: open, disabled: busy }} aria-expanded={open}
+  const pick = loading ? "" : row.blocked ? row.pick : `${settingLabel(uiText, row.pick)}${row.recommended ? " · Recommended" : ""}`;
+  const toggle = enabled !== undefined && <Switch theme={theme} compact={compact} label={row.blocked ? uiText("ui.jobRows.unavailable") : enabled ? uiText("ui.jobRows.on") : uiText("ui.jobRows.off")} accessibilityLabel={settingLabel(uiText, row.title)} hint={row.blocked ? row.notice?.text : undefined} value={enabled} disabled={!onEnable} onChange={v => onEnable?.(v)} />;
+  const change = !loading && !row.blocked && <Pressable accessibilityRole="button" accessibilityLabel={uiText("ui.jobRows.modelChange", { value1: settingLabel(uiText, row.title), value2: settingLabel(uiText, row.pick) })} accessibilityState={{ expanded: open, disabled: busy }} aria-expanded={open}
     disabled={busy && !open} onPress={onToggle} hitSlop={compact ? 12 : 8} style={{ minHeight: compact ? 32 : 24, justifyContent: "center" }}>
     <Text style={[t.label, { fontSize: 13, textDecorationLine: "underline" }]}>{open ? uiText("ui.jobRows.done") : uiText("ui.jobRows.change")}</Text>
   </Pressable>;
@@ -213,18 +214,18 @@ export function JobLine({ row, r, catalog, loading, theme, compact, busy, open, 
   </View>;
   return <View style={{ borderTopWidth: first ? 0 : 1, borderTopColor: c.border, paddingHorizontal: compact ? 14 : 16, paddingVertical: compact ? 6 : 12, gap: compact ? 0 : 6 }}>
     {compact
-      ? <><View style={{ flexDirection: "row", alignItems: "center", gap: 10, minHeight: 40 }}><Text accessibilityRole="header" style={[t.label, { flex: 1 }]}>{row.title}</Text>{toggle}</View>{model}</>
+      ? <><View style={{ flexDirection: "row", alignItems: "center", gap: 10, minHeight: 40 }}><Text accessibilityRole="header" style={[t.label, { flex: 1 }]}>{settingLabel(uiText, row.title)}</Text>{toggle}</View>{model}</>
       : <View style={{ flexDirection: "row", alignItems: "center", gap: 12, minHeight: 32 }}>
-          <Text accessibilityRole="header" style={[t.label, { width: 104 }]}>{row.title}</Text>
+          <Text accessibilityRole="header" style={[t.label, { width: 104 }]}>{settingLabel(uiText, row.title)}</Text>
           {model}
           {/* A fixed switch column, so every row's Change lines up whether or not it has a switch. */}
           <View style={{ minWidth: 84, alignItems: "flex-end" }}>{toggle}</View>
         </View>}
     {/* The cost in plain words (ROLE_COST), the one line setup adds to a job: it decides the switch. */}
-    {row.cost && <Text style={[t.meta, { fontSize: 12, lineHeight: 16, paddingLeft: compact ? 0 : 116, paddingBottom: compact ? 6 : 0 }, off && { opacity: 0.6 }]}>{row.cost}</Text>}
+    {row.cost && <Text style={[t.meta, { fontSize: 12, lineHeight: 16, paddingLeft: compact ? 0 : 116, paddingBottom: compact ? 6 : 0 }, off && { opacity: 0.6 }]}>{settingLabel(uiText, row.cost)}</Text>}
     {warning && <View style={{ gap: 6, alignItems: "flex-start", paddingLeft: compact ? 0 : 116, paddingBottom: compact ? 8 : 0 }}>
       <Text accessibilityRole="alert" style={[t.meta, { fontSize: 12, lineHeight: 16, color: c.statusWarning }]}>{warning.text}</Text>
-      {use && <Button theme={theme} compact={compact} kind="secondary" title={uiText("ui.jobRows.useRecommended")} accessibilityLabel={uiText("ui.jobRows.useFor", { value1: String(row.recPick), value2: String(row.title) })} disabled={busy} onPress={use} />}
+      {use && <Button theme={theme} compact={compact} kind="secondary" title={uiText("ui.jobRows.useRecommended")} accessibilityLabel={uiText("ui.jobRows.useFor", { value1: String(row.recPick), value2: settingLabel(uiText, row.title) })} disabled={busy} onPress={use} />}
     </View>}
     {open && !loading && <View style={{ marginTop: 4, marginLeft: compact ? 0 : 116, borderWidth: 1, borderColor: c.border, borderRadius: 10, overflow: "hidden" }}>
       <RolePickers r={r} catalog={catalog} busy={busy} save={save} />

@@ -1,3 +1,4 @@
+import { settingLabel } from "./setting-labels";
 import { useText } from "./i18n";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Platform, View } from "react-native";
@@ -120,7 +121,7 @@ export function SettingsSearch({ theme, compact, category, open, children }: {
       {hits.length ? groups.map(g => <View key={g.category} style={{ gap: 4 }}>
         <View style={{ flexDirection: "row", alignItems: "center", gap: 6, paddingHorizontal: 4 }}>
           <Icon name={iconOf.get(g.category) ?? "Settings2"} size={13} color={c.foregroundMuted} />
-          <Text accessibilityRole="header" style={t.section}>{g.title}</Text>
+          <Text accessibilityRole="header" style={t.section}>{settingLabel(tr, g.title)}</Text>
         </View>
         <View style={{ borderRadius: 10, borderWidth: 1, borderColor: c.border, backgroundColor: c.surface1, overflow: "hidden" }}>
           {g.hits.map((hit, i) => <SettingHitRow key={hit.entry.id} hit={hit} first={i === 0} active={!compact && flat[active] === hit} theme={theme} compact={compact}
@@ -158,7 +159,7 @@ function SettingHitRow({ hit, first, active, theme, compact, onPress, onHover }:
         <Marked text={e.label} ranges={hit.labelRanges} theme={theme} numberOfLines={1} style={[e.kind === "section" ? t.label : t.body, { flexShrink: 1 }]} />
         {where && <Text numberOfLines={1} style={[t.small, { flexShrink: 2 }]}>{where}</Text>}
       </View>
-      {via ? <Text numberOfLines={1} style={t.meta}><Text style={t.meta}>{`${hit.via!.label} · `}</Text><Marked text={via.text} ranges={via.ranges} theme={theme} style={t.meta} /></Text>
+      {via ? <Text numberOfLines={1} style={t.meta}><Text style={t.meta}>{`${settingLabel(tr, hit.via!.label)} · `}</Text><Marked text={via.text} ranges={via.ranges} theme={theme} style={t.meta} /></Text>
         : line ? <Text numberOfLines={1} style={t.meta}>{line}</Text> : null}
     </View>
     <Icon name="ChevronRight" size={14} color={active ? c.foreground : c.foregroundMuted} />

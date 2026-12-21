@@ -88,7 +88,7 @@
     "sidebarRows": {
       "followUpSettings": "Follow-up 設定",
       "needYourReview": "有 {{count}} 個 PR 待你審查",
-      "oneRow": "合併為一列",
+      "oneRow": "排成一列",
       "oneRowHint": "將下方各項目和「設定」分別以按鈕顯示在 Follow-up 這一列。",
       "toCatchUpOn": "有 {{count}} 項待你掌握進度",
       "opensHomeNeedsYouFirstThenYour": "開啟首頁，先顯示「待你處理」，再顯示你的工作區。按一下齒輪即可開啟「設定」。",
@@ -804,7 +804,7 @@
     "briefCardBody": {
       "fromTheAgent": "來自代理",
       "answer": "回答",
-      "yourAnswerWasnTSentAgain": "無法重新傳送你的回答",
+      "yourAnswerWasnTSentAgain": "你的回答沒有再次送出。",
       "removeTheAgentSAsk": "移除代理的請求",
       "yourAnswerWasnTSent": "你的回答未送出",
       "brief": "摘要",
@@ -989,7 +989,7 @@
       "skip": "略過{{noun}}",
       "yourQuestion": "你的問題",
       "theAgentFinishedItsTurn": "代理已完成這個回合。",
-      "nothingToDecideSignItOffOnceYou": "無須做決定。看完後即可確認完成，也可以回覆。",
+      "nothingToDecideSignItOffOnceYou": "無須做決定。看完後可以標為已讀，也可以回覆。",
       "send": "傳送",
       "sendToAgent": "傳送給代理",
       "back": "返回",
@@ -1116,7 +1116,7 @@
     "back": "議題",
     "backLabel": "返回議題清單",
     "reading": "正在讀取議題",
-    "empty": "所有議題都已處理完畢。",
+    "empty": "議題收件匣已清空。",
     "emptyHint": "新議題建立後就會顯示在這裡。",
     "signedOut": "登入 GitHub 即可分流議題",
     "signedOutHint": "Follow-up 會透過 GitHub CLI 讀取議題。請在這台電腦上執行 `gh auth login`，再回到這裡。",
@@ -1261,8 +1261,8 @@
       "answer2": "回答 {{detail}}",
       "sendYourAnswerAgain": "重新傳送你對 {{questionId}} 的回答",
       "openTheAgentSChatToCheck": "開啟代理的對話，確認是否有你對 {{questionId}} 的回答",
-      "askToFinish": "請代理確認是否完成",
-      "askToFinish2": "請代理確認是否完成：{{FINISH_ASK}}",
+      "askToFinish": "請主要代理檢查並回報完成",
+      "askToFinish2": "{{FINISH_ASK}}",
       "addToPRs": "新增至 {{length}} 個 PR",
       "asked": "已詢問",
       "handBack": "交回",
@@ -2098,7 +2098,7 @@
       "opensFromAnyScreenEvenMidMessage": "在任何畫面都能開啟 {{dispatch}}，即使正在輸入訊息也可以。{{shortcutHint}}"
     },
     "dispatch": {
-      "agentIsSetInAgents": "請到「代理 → {{dispatch}}」設定 {{dispatchPossessive}} 代理。",
+      "agentIsSetInAgents": "請到「代理 → {{dispatch}}」設定{{dispatchPossessive}}代理。",
       "openAgents": "開啟「代理」",
       "openSettingsAgents": "開啟「設定 → 代理」",
       "sidebar": "側邊欄",
@@ -2110,7 +2110,7 @@
       "loadingActions": "正在載入 {{dispatchPossessive}} 動作",
       "couldnTLoadActions": "無法載入 {{dispatchPossessive}} 動作",
       "retry": "重試",
-      "inTheFirstTwoShownGetAnd": "在 {{dispatch}} 中，前兩個顯示的動作分別使用 ↵ 和 ⌥↵，其餘則列在「更多」中。",
+      "inTheFirstTwoShownGetAnd": "在「{{dispatch}}」中，前兩個顯示的動作分別使用 ↵ 和 ⌥↵，其餘則列在「更多」中。",
       "resetAndRemoveAdded": "重設並移除 {{added}} 個新增的動作",
       "resetAll": "全部重設",
       "keepThem": "保留現有動作",
@@ -2165,7 +2165,7 @@
     "bases": {
       "bases": "基準分支",
       "theBranchANewWorktreeStartsFrom": "建立新工作樹時使用的起始分支。留空時會使用儲存庫的預設分支。你可以在對話框中變更這次使用的分支，變更也會儲存到這裡。",
-      "noProjectHereIsAGitRepository": "這裡的專案都不是 git 儲存庫，因此 {{dispatch}} 會直接在原專案中開啟工作。",
+      "noProjectHereIsAGitRepository": "這裡的專案都不是 git 儲存庫，因此「{{dispatch}}」會直接在原專案中開啟工作。",
       "repositoryDefault": "儲存庫的預設分支",
       "baseFor": "{{name}} 的基準分支",
       "save": "儲存"
@@ -2720,10 +2720,10 @@
       "remove": "移除",
       "remove2": "移除 {{value1}}",
       "pin": "釘選",
-      "notPinned": "無法釘選 {{value1}}",
+      "notPinned": "未能釘選 {{value1}}",
       "unpin": "取消釘選",
       "unpinned": "已取消釘選 {{value1}}",
-      "notUnpinned": "無法取消釘選 {{value1}}"
+      "notUnpinned": "未能取消釘選 {{value1}}"
     },
     "mergeButton": {
       "reviewAndMergePullRequest": "審查並合併 PR {{value1}}"
@@ -3354,7 +3354,7 @@
       "theAgentIsBuildingWhileYouDecide": "在你決定之前，代理會先著手建置 {{value1}}。如果你選擇其他選項，代理會先復原這些變更。",
       "bigQuestionTheAgentBuildsNothingThis": "關鍵問題：{{value1}}。在你回答之前，代理不會建置任何受此問題影響的部分。",
       "theAgentHoldsWhatThisAffectsAnd": "代理會暫停受此問題影響的工作，並繼續處理其他工作。",
-      "youSignedItOffFollowUpDidn": "你已於 {{value1}} 核准，Follow-up 未在聊天中看到這項核准。",
+      "youSignedItOffFollowUpDidn": "你已於 {{value1}} 標為已讀。Follow-up 未在對話中看到這次操作。",
       "notSent": "未送出。",
       "youAnsweredInChatTheAgentRecorded": "你已在聊天中回答，代理已於 {{value1}} 記錄你的回答。",
       "bigQuestion": "關鍵問題：{{value1}}。",
@@ -3575,8 +3575,8 @@
       "checkingHowYourRepositoriesShipPRs": "正在檢查各儲存庫的 PR 交付方式",
       "followUpWorksThisOutPerRepository": "Follow-up 在各儲存庫中首次偵測到 PR 時，會自動判斷該儲存庫的交付方式。",
       "auto": "自動（{{value1}}）",
-      "yShips": "個儲存庫採用的交付方式",
-      "iesShip": "個儲存庫採用的交付方式",
+      "oneGitHub": "這 {{count}} 個儲存庫都透過 GitHub 交付 PR",
+      "manyGitHub": "這 {{count}} 個儲存庫都透過 GitHub 交付 PR",
       "showRepositories": "顯示儲存庫",
       "onGitHub": "GitHub 上的 {{value1}}"
     },
@@ -3952,7 +3952,6 @@
       "noOtherWorkspaceToMoveItTo": "沒有其他可移入的工作區。"
     },
     "dailyMessage": {
-      "dateStyle": "zh-TW",
       "noUpdates": "昨天至今沒有新動態"
     },
     "welcome": {
@@ -3991,13 +3990,13 @@
       "invite": "連結 Slack、Linear 或行事曆",
       "inviteDetail": "助理每天早上會整理交辦事項、重要議題與會議。",
       "setup": "設定",
-      "catchOne": "處理 {{count}} 個待辦事項",
-      "catchMany": "處理 {{count}} 個待辦事項",
+      "catchOne": "查看 {{count}} 件待你處理的事",
+      "catchMany": "查看 {{count}} 件待你處理的事",
       "catchShort": "逐項處理 · {{count}}",
       "catchPlain": "逐項處理",
       "catchHint": "逐一處理待辦事項",
-      "catchOneHint": "逐一處理 {{count}} 個待辦事項",
-      "catchManyHint": "逐一處理 {{count}} 個待辦事項",
+      "catchOneHint": "逐一查看 {{count}} 件待你處理的事",
+      "catchManyHint": "逐一查看 {{count}} 件待你處理的事",
       "catchAsk": "逐項處理 · {{count}} 個請求",
       "catchAsks": "逐項處理 · {{count}} 個請求",
       "askHint": "逐一處理 {{count}} 個請求",

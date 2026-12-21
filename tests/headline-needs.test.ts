@@ -61,7 +61,7 @@ test("the daily_message tool's clause matches the app's for the same rows, read 
 test("the stored message never bakes the count in; the app and the server add it where they draw or return it", async () => {
   const src = (p: string) => readFile(new URL(`../${p}`, import.meta.url), "utf8");
   assert.doesNotMatch(await src("server/daily-message.ts"), /withNeeds|liveDay/, "the build stores the news-only headline");
-  assert.match(await src("client/daily-message.tsx"), /withNeeds\(localizedDailyLine\(m\.headline, tr\)/, "the Today panel's headline");
+  assert.match(await src("client/daily-message.tsx"), /withNeeds\(localizedDailyHeadline\(m\.headline, tr\)/, "the Today panel's headline");
   assert.match(await src("client/daily-message.tsx"), /withNeeds\(card\.title/, "today's chat card");
   for (const f of ["client/home.tsx", "client/sidebar-view.tsx", "client/assistant-side.tsx"]) assert.match(await src(f), /withNeeds\(/, `${f}: the Assistant row's line`);
   assert.match(await src("index.server.ts"), /liveDay\(/, "daily_message adds it at read time");

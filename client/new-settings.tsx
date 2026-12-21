@@ -1,3 +1,4 @@
+import { settingLabel } from "./setting-labels";
 import { SettingsSkeleton } from "./settings-skeleton";
 import { useText } from "./i18n";
 import { FeatureBody, FeatureSwitch } from "./features";
@@ -47,7 +48,7 @@ export function NewWorkCategory({ theme, compact, openAgents }: { theme: Theme; 
     <SidebarSection theme={theme} compact={compact} />
     </FeatureBody>
     <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", columnGap: 8, rowGap: 4, paddingHorizontal: 4 }}>
-      <Text style={t.meta}>{tr("settings.dispatch.agentIsSetInAgents", { dispatchPossessive: NEW_OF, dispatch: tr("ui.welcome.dispatchLabel") })}</Text>
+      <Text style={t.meta}>{tr("settings.dispatch.agentIsSetInAgents", { dispatchPossessive: settingLabel(tr, NEW_OF), dispatch: tr("ui.welcome.dispatchLabel") })}</Text>
       {openAgents && <Button theme={theme} compact={compact} kind="ghost" icon="ArrowRight" title={tr("settings.dispatch.openAgents")} accessibilityLabel={tr("settings.dispatch.openSettingsAgents")} onPress={openAgents} />}
     </View>
   </>;
@@ -60,10 +61,10 @@ function SidebarSection({ theme, compact }: { theme: Theme; compact: boolean }) 
   const row = useNewRowSetting();
   return <SettingsSection title={tr("settings.dispatch.sidebar")}>
     <SettingsCard>
-      <SettingsSwitch label={NEW_ROW.label} hint={compact ? NEW_ROW.hint(null, null) : NEW_ROW.hint(row.key, isMac() ? "⌘K" : tr("settings.dispatch.ctrlK"))} value={row.value ?? true} disabled={row.value === null || row.saving} onValueChange={row.set} />
+      <SettingsSwitch label={settingLabel(tr, NEW_ROW.label)} hint={settingLabel(tr, compact ? NEW_ROW.hint(null, null) : NEW_ROW.hint(row.key, isMac() ? "⌘K" : tr("settings.dispatch.ctrlK")))} value={row.value ?? true} disabled={row.value === null || row.saving} onValueChange={row.set} />
     </SettingsCard>
-    {row.value !== false && <Text style={[t.meta, { paddingHorizontal: 4 }]}>{NEW_ROW.paseo}</Text>}
-    <Text style={[t.meta, { paddingHorizontal: 4 }]}>{NEW_ROW.allRows}</Text>
+    {row.value !== false && <Text style={[t.meta, { paddingHorizontal: 4 }]}>{settingLabel(tr, NEW_ROW.paseo)}</Text>}
+    <Text style={[t.meta, { paddingHorizontal: 4 }]}>{settingLabel(tr, NEW_ROW.allRows)}</Text>
   </SettingsSection>;
 }
 
@@ -91,8 +92,8 @@ function ActionsSection({ theme, compact }: { theme: Theme; compact: boolean }) 
   const [confirm, setConfirm] = useState<string | null>(null);
   const added = query.data?.actions.filter(a => !a.builtin).length ?? 0;
   return <SettingsSection title={tr("settings.actions.actions")} info={info}>
-    {query.isPending && <SettingsSkeleton rows={2} control="none" c={c} label={tr("settings.actions.loadingActions", { dispatchPossessive: NEW_OF })} />}
-    {query.error && <SettingsCard><SettingsAction label={tr("settings.actions.couldnTLoadActions", { dispatchPossessive: NEW_OF })} hint={errorText(query.error)} actionLabel={tr("settings.actions.retry")} onPress={() => void query.refetch()} /></SettingsCard>}
+    {query.isPending && <SettingsSkeleton rows={2} control="none" c={c} label={tr("settings.actions.loadingActions", { dispatchPossessive: settingLabel(tr, NEW_OF) })} />}
+    {query.error && <SettingsCard><SettingsAction label={tr("settings.actions.couldnTLoadActions", { dispatchPossessive: settingLabel(tr, NEW_OF) })} hint={errorText(query.error)} actionLabel={tr("settings.actions.retry")} onPress={() => void query.refetch()} /></SettingsCard>}
     {query.data && <View style={{ ...raised(c), borderRadius: 10, backgroundColor: c.surface1, overflow: "hidden" }}>
       {rows.map((row, i) => <ActionRowView key={row.id} row={row} first={i === 0} theme={theme} compact={compact} busy={change.isPending}
         confirming={confirm === row.id} onConfirm={v => setConfirm(v ? row.id : null)}
@@ -118,7 +119,7 @@ function ActionRowView({ row, first, index, theme, compact, busy, confirming, on
 }) {
   const tr = useText();
   const c = theme.colors; const t = text(c, compact);
-  const tags = [row.key, row.scope, row.origin, row.hidden ? tr("settings.actions.hidden") : null].filter((x): x is string => !!x);
+  const tags = [row.key, row.scope && settingLabel(tr, row.scope), row.origin && settingLabel(tr, row.origin), row.hidden ? tr("settings.actions.hidden") : null].filter((x): x is string => !!x);
   const alt = isMac() ? tr("settings.actions.option") : tr("settings.actions.alt");
   const spoken = (tag: string) => tag === "⌘↵" ? tr("settings.actions.enterIn", { modifier: isMac() ? tr("settings.actions.command") : tr("settings.actions.control"), dispatch: tr("ui.welcome.dispatchLabel") }) : tag === "⌥↵" ? tr("settings.actions.enterIn", { modifier: alt, dispatch: tr("ui.welcome.dispatchLabel") }) : tag === "⌥⇧↵" ? tr("settings.actions.shiftEnterIn", { modifier: alt, dispatch: tr("ui.welcome.dispatchLabel") }) : tag;
   const fg = row.hidden ? c.foregroundMuted : c.foreground;
@@ -127,12 +128,12 @@ function ActionRowView({ row, first, index, theme, compact, busy, confirming, on
       <Icon name={row.icon} size={16} color={fg} />
       <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
         <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", columnGap: 6, rowGap: 2 }}>
-          <Text style={{ color: fg, fontSize: compact ? 15 : 13, fontWeight: "600" }}>{row.name}</Text>
+          <Text style={{ color: fg, fontSize: compact ? 15 : 13, fontWeight: "600" }}>{row.origin ? row.name : settingLabel(tr, row.name)}</Text>
           {tags.map(tag => <View key={tag} accessible accessibilityLabel={spoken(tag)} style={{ borderRadius: 4, borderWidth: 1, borderColor: c.border, paddingHorizontal: 5, paddingVertical: 1 }}>
             <Text style={{ color: c.foregroundMuted, fontSize: 11 }}>{tag}</Text>
           </View>)}
         </View>
-        {!!row.description && <Text style={[t.meta, { color: c.foregroundMuted }]}>{row.description}</Text>}
+        {!!row.description && <Text style={[t.meta, { color: c.foregroundMuted }]}>{row.origin ? row.description : settingLabel(tr, row.description)}</Text>}
       </View>
       <IconButton theme={theme} compact={compact} icon="ArrowUp" label={tr("settings.actions.moveUp", { action: row.name })} disabled={busy || row.first} onPress={() => onChange({ op: "move", id: row.id, to: index - 1 })} />
       <IconButton theme={theme} compact={compact} icon="ArrowDown" label={tr("settings.actions.moveDown", { action: row.name })} disabled={busy || row.last} onPress={() => onChange({ op: "move", id: row.id, to: index + 1 })} />
@@ -174,7 +175,7 @@ function WhereSection({ theme, compact }: { theme: Theme; compact: boolean }) {
   const add = () => change.mutate({ rules: { [key]: project } }, { onSuccess: () => { setTeam(""); setProject(PICK); } });
   return <SettingsSection title={tr("settings.routing.whereWorkGoes")} info={info}>
     {query.isPending && <SettingsSkeleton rows={2} control="select" c={c} label={tr("settings.routing.loadingWhereStartsWork", { dispatch: tr("ui.welcome.dispatchLabel") })} />}
-    {query.error && <SettingsCard><SettingsAction label={tr("settings.routing.couldnTLoadRules", { dispatchPossessive: NEW_OF })} hint={errorText(query.error)} actionLabel={tr("settings.routing.retry")} onPress={() => void query.refetch()} /></SettingsCard>}
+    {query.error && <SettingsCard><SettingsAction label={tr("settings.routing.couldnTLoadRules", { dispatchPossessive: settingLabel(tr, NEW_OF) })} hint={errorText(query.error)} actionLabel={tr("settings.routing.retry")} onPress={() => void query.refetch()} /></SettingsCard>}
     {view && <>
       <SettingsCard>
         <SettingsSelect label={tr("settings.routing.everythingElse")} hint={tr("settings.routing.issuesFromATeamWithoutARule")} value={view.noTeam} disabled={change.isPending}

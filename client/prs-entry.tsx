@@ -1,3 +1,4 @@
+import { settingLabel } from "./setting-labels";
 import { useSyncExternalStore } from "react";
 import { type PluginClientContext, type PluginSidebarItemProps } from "@getpaseo/plugin/client";
 import { useRoutedRpc as useRpc } from "./fleet";
@@ -119,7 +120,7 @@ export function PrsSettings({ theme, compact }: { theme: Theme; compact: boolean
   return <SettingsSection title={uiText("ui.prsEntry.pullRequests")}>
     <FeatureSwitch id="prs" />
     <FeatureBody id="prs">
-      <Text style={[t.meta, { paddingHorizontal: 4 }]}>{PRS_ROW_POINTER}</Text>
+      <Text style={[t.meta, { paddingHorizontal: 4 }]}>{settingLabel(uiText, PRS_ROW_POINTER)}</Text>
     </FeatureBody>
   </SettingsSection>;
 }

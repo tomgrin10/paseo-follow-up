@@ -1,3 +1,4 @@
+import { settingLabel } from "./setting-labels";
 import { TurnOn } from "./tools-off";
 import { turnOnWords } from "../shared/tools-off";
 import { View } from "react-native";
@@ -98,8 +99,8 @@ export function WaitSettings({ theme }: Pick<PluginSurfaceProps, "theme">) {
       {/* Paseo 0.16 (reason "host"): what the host does comes first and stays whether the switch is on or off; it's
           information, not a problem, so no alert. */}
       {/* A note, not a setting (P3-21): muted meta text, the card's switch below is the setting. */}
-      {wait.host && <Text style={[t.meta, { paddingHorizontal: 16, paddingTop: 12, paddingBottom: 4 }]}>{WAIT_HOST_NOTE}</Text>}
-      <SettingsSwitch label={copy.title} hint={copy.hint} value={wait.enable_wait} disabled={change.isPending} onValueChange={value => change.mutate(value)} />
+      {wait.host && <Text style={[t.meta, { paddingHorizontal: 16, paddingTop: 12, paddingBottom: 4 }]}>{settingLabel(uiText, WAIT_HOST_NOTE)}</Text>}
+      <SettingsSwitch label={settingLabel(uiText, copy.title)} hint={wait.host ? uiText("settings.hints.waitHost") : settingLabel(uiText, copy.hint)} value={wait.enable_wait} disabled={change.isPending} onValueChange={value => change.mutate(value)} />
       {note && wait.enable_wait && wait.reason !== "host" && <Text accessibilityRole="alert" style={[t.meta, { color: c.statusWarning, paddingHorizontal: 16, paddingBottom: 12 }]}>{`${WAIT_NOT_ATTACHED} ${note}`}</Text>}
     </SettingsCard>}
   </>;
@@ -191,7 +192,7 @@ function RoleMore({ r, save, busy, theme, compact, invalid }: { r: Role; save: (
       options={withCurrent([6, 12, 24, 48, 96], r.dailyCap ?? 24).map(n => ({ value: String(n), label: String(n) }))}
       onValueChange={value => set({ dailyCap: Number(value) })} />}
     <View style={{ flexDirection: "row", alignItems: "center", gap: 8, paddingHorizontal: compact ? 14 : 16, paddingVertical: 8, borderTopWidth: 1, borderTopColor: c.border }}>
-      <Text style={[t.meta, { flex: 1 }]}>{resetText}</Text>
+      <Text style={[t.meta, { flex: 1 }]}>{settingLabel(tr, resetText)}</Text>
       <Button theme={theme} compact={compact} kind="ghost" title={tr("ui.agents.resetToDefaults")} disabled={busy || (resetDone && !invalid)} onPress={() => save(reset.entry)} />
     </View>
   </>;

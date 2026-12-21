@@ -15,7 +15,7 @@ import type { Workstream } from "./home";
 import type { NobodyNeed } from "./nobody";
 import type { BriefRead, Evidence } from "./source-display";
 import { lazySchema } from "./lazy-schema";
-import { english, type Tr } from "./i18n";
+import { english, translatorLocale, type Tr } from "./i18n";
 
 /** Where a line goes when tapped: a Home row, an issue (Dispatch, Start…), or a link. */
 export type MessageOpen = { kind: "row"; key: string } | { kind: "issue"; key: string; url: string | null } | { kind: "url"; url: string };
@@ -359,6 +359,11 @@ export function regenerateGate(last: string | null, running: boolean, now: numbe
   return { ok: true };
 }
 
+/** Only the generated empty state is translated in the headline slot. Dates in prose stay verbatim. */
+export function localizedDailyHeadline(headline: string, tr: Tr): string {
+  return headline === english("ui.dailyMessage.noUpdates") ? tr("ui.dailyMessage.noUpdates") : headline;
+}
+
 /** The system date and empty headline are saved in English. Keep user and agent prose untouched. */
 export function localizedDailyLine(line: string, tr: Tr): string {
   const empty = english("ui.dailyMessage.noUpdates");
@@ -371,7 +376,7 @@ export function localizedDailyLine(line: string, tr: Tr): string {
   const [, day, month, number] = match;
   const weekday = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"].indexOf(day);
   const monthNumber = "Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec".split(" ").indexOf(month) + 1;
-  return (tr("ui.dailyMessage.dateStyle") === "zh-TW"
+  return (translatorLocale(tr) === "zh-TW"
     ? String(monthNumber) + "月" + number + "日（週" + "日一二三四五六"[weekday] + "）"
     : match[0]) + translated;
 }

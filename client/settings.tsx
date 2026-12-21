@@ -1,3 +1,4 @@
+import { settingLabel, settingSummary } from "./setting-labels";
 import { english, type Tr } from "../shared/i18n";
 import { SettingsSkeleton } from "./settings-skeleton";
 import { useText } from "./i18n";
@@ -69,8 +70,8 @@ function QuestionSettings({ theme }: Pick<PluginSurfaceProps, "theme">) {
       {settings.status === "invalid" && <SettingsAction label={tr("settings.questions.useTheDefaultWorkAround")} actionLabel={tr("settings.questions.reset")} disabled={settings.saving} onPress={() => void settings.reset()} />}
     </SettingsCard>}
     {settings.status === "ready" && <SettingsCard>
-      <SettingsSelect<QuestionMode> label={tr("settings.questions.whileAQuestionIsOpen")} hint={QUESTION_MODE_RULES[settings.values.mode].hint} value={settings.values.mode} disabled={settings.saving}
-        options={QUESTION_MODES.map(mode => ({ value: mode, label: QUESTION_MODE_RULES[mode].label }))}
+      <SettingsSelect<QuestionMode> label={tr("settings.questions.whileAQuestionIsOpen")} hint={settingLabel(tr, QUESTION_MODE_RULES[settings.values.mode].hint)} value={settings.values.mode} disabled={settings.saving}
+        options={QUESTION_MODES.map(mode => ({ value: mode, label: settingLabel(tr, QUESTION_MODE_RULES[mode].label) }))}
         onValueChange={mode => { void settings.save({ ...settings.values, mode }, settings.revision).then(saved => { if (saved) toast.show(tr("settings.questions.questions", { mode: QUESTION_MODE_RULES[mode].label }), { variant: "success" }); }, () => undefined); }} />
       {/* How long a secret pasted into an agent's request stays on disk (shared/secret-requests.ts). */}
       <SettingsSelect<SecretLifetime> label={tr("settings.questions.secretFiles")} hint={tr("settings.questions.secretFilesHint")} value={secretLifetimeOf(settings.values.secret_lifetime)} disabled={settings.saving}
@@ -384,13 +385,13 @@ function useSummaries(): Partial<Record<SettingsCategory, string | null>> {
   const newSettings = useQuery({ queryKey: newSettingsKey, queryFn: skipToken }).data as NewSettingsView | undefined;
   return {
     general: updates ? generalSummary(updates) : null,
-    following: follow ? followingSummary(follow) : null,
+    following: follow ? settingSummary(tr, followingSummary(follow)) : null,
     // Pull requests (the reviewers id): the tab's blurb says what's there; reviewer lists alone would mislead.
     reviewers: null,
     agents: agents ? agentsSummary(agents, changed, tr) : null,
     // Compass off: the line says so, not when it would sweep.
     brief: !compassOn ? tr("settings.categories.off") : brief ? briefSummary(brief, Date.now(), sources?.line) : null,
-    new: newWorkSummary(newActions?.actions ?? null, newSettings ?? null),
+    new: settingSummary(tr, newWorkSummary(newActions?.actions ?? null, newSettings ?? null) ?? "") || null,
   };
 }
 

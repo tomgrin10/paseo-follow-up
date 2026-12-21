@@ -1,3 +1,4 @@
+import { settingLabel } from "./setting-labels";
 import { english, type Tr } from "../shared/i18n";
 import type { PluginClientContext, PluginSidebarItemContribution, PluginSurfaceProps } from "@getpaseo/plugin/client";
 import { useSettings } from "@getpaseo/plugin/client";
@@ -176,9 +177,9 @@ export function DisplaySections({ theme, compact = false }: Pick<PluginSurfacePr
       <SettingsCard>
         {/* Display → Active on each list (invariant 294): the same two settings, here so Settings search finds them. */}
         <SettingsSelect label={tr("settings.display.homeShowsWorkspacesActive")} hint={tr("settings.display.alsoInHomeSDisplayMenuWorkspaces")} value={activeWindows(settings.values).home}
-          options={ACTIVE_WINDOWS.map(w => ({ value: w, label: ACTIVE_LABEL[w] }))} disabled={settings.saving} onValueChange={(home_active: ActiveWindow) => save({ home_active })} />
+          options={ACTIVE_WINDOWS.map(w => ({ value: w, label: settingLabel(tr, ACTIVE_LABEL[w]) }))} disabled={settings.saving} onValueChange={(home_active: ActiveWindow) => save({ home_active })} />
         <SettingsSelect label={tr("settings.display.sidebarListShowsWorkspacesActive")} hint={tr("settings.display.alsoInTheSidebarSDisplayMenu")} value={activeWindows(settings.values).sidebar}
-          options={ACTIVE_WINDOWS.map(w => ({ value: w, label: ACTIVE_LABEL[w] }))} disabled={settings.saving} onValueChange={(sidebar_active: ActiveWindow) => save({ sidebar_active })} />
+          options={ACTIVE_WINDOWS.map(w => ({ value: w, label: settingLabel(tr, ACTIVE_LABEL[w]) }))} disabled={settings.saving} onValueChange={(sidebar_active: ActiveWindow) => save({ sidebar_active })} />
       </SettingsCard>
     </SettingsSection>
     <SettingsSection title={tr("settings.display.tryNewThings")} info={tr("settings.display.featuresStillBeingShapedEachIsOff")}>

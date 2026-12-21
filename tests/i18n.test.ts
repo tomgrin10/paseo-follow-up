@@ -67,7 +67,7 @@ test("the setting picks the language; Same as Paseo, or unset, follows the app",
 });
 
 test("Taiwan Chinese follows Traditional script, allows manual override and preserves Simplified fallback", () => {
-  for (const tag of ["zh-TW", "zh-Hant", "zh-Hant-TW", "ZH_hant_hk", "zh_TW", "zh-MO", "zh-HK"]) {
+  for (const tag of ["zh-TW", "zh-Hant", "zh-Hant-TW", "ZH_hant_hk", "zh_TW", "zh-MO", "zh-HK", "zh-yue-Hant-HK"]) {
     assert.equal(resolveLocale("app", tag), "zh-TW", tag);
     assert.equal(resolveLocale("en", tag), "en");
   }
@@ -75,6 +75,7 @@ test("Taiwan Chinese follows Traditional script, allows manual override and pres
     assert.equal(translator(resolveLocale("app", tag))("moves.signOff"), "Read");
     assert.equal(resolveLocale("zh-TW", tag), "zh-TW");
   }
+  assert.equal(resolveLocale("app", "zh-yue-Hans-TW"), "zh-yue-Hans-TW");
   assert.ok(isLanguageChoice("zh-TW"));
   assert.equal(translator("zh-TW")("moves.signOff"), "標為已讀");
   assert.equal(translator("zh-TW")("settings.following.days", { count: 3 }), "3 天");
@@ -208,6 +209,14 @@ test("populated Home translates group labels, generated status and catch-up with
   assert.equal(homeDisplay(decision, tr).title, "Pinned");
   assert.equal(homeDisplay(action, tr).line, "Working 1h");
   assert.equal(homeDisplay(quiet, tr).line, "等待主要代理回報完成");
+  const { localizedDailyHeadline, localizedDailyLine } = await import("../shared/daily-message");
+  const note = "Mon, Jan 5 · Keep this in English";
+  assert.equal(localizedDailyHeadline(note, tr), note);
+  assert.equal(localizedDailyHeadline(note, english), note);
+  assert.equal(localizedDailyHeadline("Nothing new since yesterday", tr), "昨天至今沒有新動態");
+  assert.equal(localizedDailyLine("Mon, Jan 5", tr), "1月5日（週一）");
+  assert.equal(localizedDailyLine("Mon, Jan 5", english), "Mon, Jan 5");
+  assert.equal(tr("ui.liveHome.catchOne", { count: 1 }), "查看 1 件待你處理的事");
   assert.equal(homeState("Working 9h 24m", english), "Working 9h 24m");
   const shown = async (language: string) => {
     publishDisplay({ language } as never);
@@ -218,12 +227,37 @@ test("populated Home translates group labels, generated status and catch-up with
         createElement(CatchUpButton, { theme, compact: false, count: 2, rows: true, onPress() {} }));
     }
     await act(() => { tree = create(createElement(Panel)); });
-    try { return tree.root.findAll(n => typeof n.type === "string" && typeof n.children?.[0] === "string").map(n => n.children[0]).join("|"); }
+    try { return tree.root.findAll(n => typeof n.type === "string").flatMap(n => n.children.filter(c => typeof c === "string")).join("|"); }
     finally { await act(() => tree.unmount()); }
   };
   try {
     const tw = await shown("zh-TW");
-    for (const label of ["已釘選", "待你處理", "待決定", "待處理", "執行中", "閒置中", "處理 2 個待辦事項"]) assert.ok(tw.includes(label), label + " missing from " + tw);
+    for (const label of ["已釘選", "待你處理", "待決定", "待處理", "執行中", "閒置中", "查看 2 件待你處理的事", "Pinned", "Keep this message in English", "已執行 9 小時 24 分鐘"]) assert.ok(tw.includes(label), label + " missing from " + tw);
     assert.match(await shown("en"), /Catch up on 2 that need you/);
   } finally { publishDisplay({} as never); }
+});
+
+test("Taiwan settings cover both states of every feature, stay searchable and keep the worker's original text", async () => {
+  const { featureLabel, settingLabel, settingSummary } = await import("../client/setting-labels");
+  const { settingsIndex } = await import("../client/settings-hints");
+  const { searchSettings } = await import("../shared/settings-search.mjs");
+  const { FEATURES } = await import("../shared/features.mjs");
+  const tr = translator("zh-TW");
+  for (const item of FEATURES) {
+    for (const field of ["label", "does", "off"] as const) {
+      assert.equal(featureLabel(english, item.id, field), item[field]);
+      assert.match(featureLabel(tr, item.id, field), /[\u3400-\u9fff]/u, item.id + " " + field);
+    }
+  }
+  const tw = settingsIndex(tr);
+  for (const query of ["議題分流", "Issue triage"]) {
+    assert.ok(searchSettings(query, tw).some(hit => hit.entry.label === "議題分流"), query);
+  }
+  assert.ok(settingsIndex(english).some(row => row.label === "Issue triage"));
+  assert.equal(settingSummary(tr, "Auto · Team review · 2 repositories"), "自動 · 團隊審查 · 2 個儲存庫");
+  assert.equal(settingLabel(tr, "Example user project"), "Example user project");
+  assert.match(tr("ui.questions.youSignedItOffFollowUpDidn", { value1: "09:00" }), /09:00.*標為已讀/);
+  assert.match(tr("home.cardViewBody.nothingToDecideSignItOffOnceYou"), /標為已讀/);
+  assert.match(tr("ui.shipping.oneGitHub", { count: 1 }), /1 個儲存庫/);
+  assert.match(tr("ui.shipping.manyGitHub", { count: 2 }), /2 個儲存庫/);
 });

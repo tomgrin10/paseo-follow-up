@@ -10,7 +10,7 @@ import { type PluginClientContext, type PluginTimelineItemProps } from "@getpase
 import { Icon } from "@getpaseo/plugin/client/ui";
 import { dailyMessageRpc, dailyMessageSeenRpc, dispatchActionsRpc, dispatchRecordsRpc, dispatchRpc, dispatchUndoRpc, regenerateDayRpc } from "../shared/contracts";
 import { clock, type DayLine } from "../shared/daily-brief";
-import { localizedDailyLine, DAY_CARD_KIND, DAY_CARD_VERSION, dayCardSchema, dispatchFor, META_LINES, quoteSaysMore, withNeeds, type ActionItem, type DailyMessage, type DayCard, type MessageLine, type MessageOpen } from "../shared/daily-message";
+import { localizedDailyHeadline, localizedDailyLine, DAY_CARD_KIND, DAY_CARD_VERSION, dayCardSchema, dispatchFor, META_LINES, quoteSaysMore, withNeeds, type ActionItem, type DailyMessage, type DayCard, type MessageLine, type MessageOpen } from "../shared/daily-message";
 import type { DispatchRecord } from "../shared/dispatch";
 import { errorText } from "../shared/errors";
 import { Button, IconButton, text, type Theme } from "./kit";
@@ -210,7 +210,7 @@ export function DailyMessageView({ theme, compact, view, regenerate, navigation,
       <Text style={t.meta}>{[localizedDailyLine(m.date, tr), clockWords].filter(Boolean).join(" · ")}</Text>
       <BuiltFrom theme={theme} compact={compact} reads={m.reads} onSelect={id => onSource?.(id)} />
     </> : <Text style={t.meta}>{[localizedDailyLine(m.date, tr), clockWords, zero ? tr("home.dailyMessageView.fromGitHubAndYourWorkspaces") : m.sources.length ? m.sources.join(", ") : null].filter(Boolean).join(" · ")}</Text>}
-    <Text accessibilityRole="header" style={[t.headline, !compact && { fontSize: 24, lineHeight: 31 }]}>{withNeeds(localizedDailyLine(m.headline, tr), needs, tr)}</Text>
+    <Text accessibilityRole="header" style={[t.headline, !compact && { fontSize: 24, lineHeight: 31 }]}>{withNeeds(localizedDailyHeadline(m.headline, tr), needs, tr)}</Text>
   </View>;
   const actions = !!m.actions?.length && <Section theme={theme} compact={compact} title={tr("home.dailyMessageView.actionItems")} count={m.actions.length}>
     <View>{m.actions.map((a, i) => <ActionRow key={a.id} theme={theme} compact={compact} a={a} first={i === 0} navigation={navigation} onRow={onRow} evidence={ev(a.evidence)} />)}</View>

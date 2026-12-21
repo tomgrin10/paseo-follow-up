@@ -21,6 +21,8 @@ A manual choice wins over the host's language. The picker hides when only one la
 
 ## The layer
 
+`client/setting-labels.ts` reads `shared/setting-labels.zh-TW.json` for labels owned by the feature and job registries. The original metadata stays in those registries for the worker and English fallback. This companion file is separate from the text-key export.
+
 `shared/home-labels.ts` translates Home group labels, status words and generated elapsed times at display time.
 Project names, workspace titles and the text of requests stay in their original language.
 

@@ -118,8 +118,11 @@ export function resolveLocale(setting: string | null | undefined, appLocale: str
   const tag = setting && setting !== SAME_AS_PASEO ? setting : appLocale || SOURCE_LOCALE;
   if (Object.hasOwn(LOCALES, tag)) return tag;
   // Script takes precedence over the region. Never infer Traditional Chinese from bare zh or Hans.
-  const [language, scriptOrRegion] = tag.toLowerCase().split(/[-_]/);
-  return language === "zh" && ["hant", "tw", "hk", "mo"].includes(scriptOrRegion) ? "zh-TW" : tag;
+  const [language, ...parts] = tag.toLowerCase().split(/[-_]/);
+  if (language !== "zh") return tag;
+  const start = parts[0]?.length === 3 && /^[a-z]+$/.test(parts[0]) ? 1 : 0;
+  const scriptOrRegion = parts[start];
+  return ["hant", "tw", "hk", "mo"].includes(scriptOrRegion) ? "zh-TW" : tag;
 }
 
 /** "pt-BR" → ["pt-BR", "pt", "en"]: the locales a key is looked up in, in order. */
@@ -153,7 +156,7 @@ const fill = (text: string, vars: TextVars | undefined) =>
  */
 export function translator(locale: string, locales: Record<string, TextResource> = localesNow()): Tr {
   const chain = localeChain(locale);
-  return (key, vars) => {
+  const result: Tr = (key, vars) => {
     for (const code of chain) {
       const resource = locales[code];
       const count = vars?.count;
@@ -162,7 +165,13 @@ export function translator(locale: string, locales: Record<string, TextResource>
     }
     return "";
   };
+  translatorLocales.set(result, locale);
+  return result;
 }
+
+const translatorLocales = new WeakMap<Tr, string>();
+/** Locale of a live translator, also used for registry-backed settings metadata. */
+export const translatorLocale = (tr: Tr): string => translatorLocales.get(tr) ?? SOURCE_LOCALE;
 
 /** English, for pure code with no locale in reach and for tests. */
 export const english: Tr = translator(SOURCE_LOCALE);

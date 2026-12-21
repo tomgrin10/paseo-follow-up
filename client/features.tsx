@@ -1,3 +1,4 @@
+import { featureLabel } from "./setting-labels";
 import { useText } from "./i18n";
 import { useSyncExternalStore, useState, type ReactNode } from "react";
 import { View } from "react-native";
@@ -53,7 +54,7 @@ export function useFeatures() {
       cache.setQueryData([...featuresKey, version], value);
       void cache.invalidateQueries({ queryKey: featuresKey });
       const f = value.features.find(x => x.id === input.id);
-      if (f) toast.show(tr(input.on ? "app.features.enabled" : "app.features.disabled", { feature: f.label }), { variant: "success" });
+      if (f) toast.show(tr(input.on ? "app.features.enabled" : "app.features.disabled", { feature: featureLabel(tr, f.id, "label") }), { variant: "success" });
     },
     onError: error => toast.error(errorText(error)),
   });
@@ -75,9 +76,9 @@ export function useFeature(id: FeatureId): { state: FeatureState | null; on: boo
  */
 export function FeatureSwitch({ id, label }: { id: FeatureId; label?: string }) {
   const f = useFeature(id);
-  const def = featureById(id)!;
+  const tr = useText();
   return <SettingsCard testID={`feature-switch-${id}`}>
-    <SettingsSwitch label={label ?? def.label} hint={f.on ? def.does : def.off} value={f.on} disabled={f.busy} onValueChange={on => f.set(on)} />
+    <SettingsSwitch label={label ?? featureLabel(tr, id, "label")} hint={featureLabel(tr, id, f.on ? "does" : "off")} value={f.on} disabled={f.busy} onValueChange={on => f.set(on)} />
   </SettingsCard>;
 }
 
@@ -93,6 +94,6 @@ export function FeatureBody({ id, children }: { id: FeatureId; children: ReactNo
   const [focused, setFocused] = useState(false);
   const { onFocus, onBlur } = hoverWithinHandlers(() => undefined, setFocused);
   const muted = !on && !inside.live && !focused;
-  return <View testID={`feature-body-${id}`} accessibilityHint={on ? undefined : tr("app.features.isOffTheseSettingsApplyWhenIt", { feature: featureById(id)!.label })}
+  return <View testID={`feature-body-${id}`} accessibilityHint={on ? undefined : tr("app.features.isOffTheseSettingsApplyWhenIt", { feature: featureLabel(tr, id, "label") })}
     {...({ onFocus, onBlur } as object)} style={muted ? { gap: 18, opacity: 0.5 } : { gap: 18 }}><LiveInside.Provider value={inside.raise}>{children}</LiveInside.Provider></View>;
 }

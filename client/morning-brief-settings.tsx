@@ -1,3 +1,4 @@
+import { settingLabel } from "./setting-labels";
 import { SettingsSkeleton } from "./settings-skeleton";
 import { AfterDelay, SkeletonRows, Spinner, skeletonColor } from "./motion";
 import { FeatureBody, FeatureSwitch, useFeatureOn } from "./features";
@@ -151,7 +152,7 @@ function ConnectionsSection({ sources, theme, compact }: { sources: SourcesState
   const checking = !!data.checking || !!(change.isPending && change.variables?.check);
   return <SettingsSection title={tr("ui.morningBriefSettings.connections")} info={tr("settings.hints.connections")}>
     {/* Each input's own failure is on its row above; Connections says only what no row can: the host itself failing. */}
-    {data.error ? <Warning text={data.error} theme={theme} compact={compact} /> : <Text style={t.meta}>{connectionsLine(data.sources)}</Text>}
+    {data.error ? <Warning text={settingLabel(tr, data.error)} theme={theme} compact={compact} /> : <Text style={t.meta}>{connectionsLine(data.sources)}</Text>}
     {notRead.length > 0 && <View style={{ gap: 6 }}>
       <Pressable accessibilityRole="button" aria-expanded={showNotRead} accessibilityState={{ expanded: showNotRead }} onPress={() => setShowNotRead(v => !v)}
         style={{ flexDirection: "row", alignItems: "center", gap: 4, alignSelf: "flex-start", minHeight: compact ? 44 : 24 }}>
@@ -213,7 +214,7 @@ function SourceRow({ row, first, busy, checking, previewing, sweepAt, detail, on
   const [open, setOpen] = useState(false);
   // Its role first (one-place-for-priority-inputs), then its own setting's value, then the last read.
   const meta = [row.kind === "ask" && !row.on ? null : inputRole(row), detail?.line ?? row.adds, row.on && row.health === "ok" && row.readAt ? `read ${clock(row.readAt)}` : null].filter(Boolean).join(" · ");
-  const label = inputLabel(row);
+  const label = row.kind === "ask" ? inputLabel(row) : settingLabel(uiText, inputLabel(row));
   // An Ask source that's off turns on only after a fresh preview that didn't fail (the server refuses otherwise).
   const ask = row.kind === "ask";
   const fresh = !!row.asked?.canTurnOn;
@@ -222,7 +223,7 @@ function SourceRow({ row, first, busy, checking, previewing, sweepAt, detail, on
   const action = (title: string, onPress: () => void, loading: boolean, icon = "RotateCcw", label?: string) => <Pressable accessibilityRole="button" accessibilityLabel={label} onPress={onPress} disabled={loading} hitSlop={compact ? 0 : 6}
     style={{ flexDirection: "row", alignItems: "center", gap: 4, alignSelf: "flex-start", minHeight: compact ? 44 : 18, opacity: loading ? 0.6 : 1 }}>
     {loading ? <Spinner size={12} color={c.accent} /> : <Icon name={icon} size={12} color={c.accent} />}
-    <Text style={[t.meta, { color: c.accent, fontWeight: "600" }]}>{title}</Text>
+    <Text style={[t.meta, { color: c.accent, fontWeight: "600" }]}>{settingLabel(uiText, title)}</Text>
   </Pressable>;
   return <View style={{ flexDirection: "row", gap: 10, alignItems: "flex-start", padding: compact ? 14 : 12, borderTopWidth: first ? 0 : 1, borderTopColor: c.border }}>
     {/* The source's mark, the same face the Assistant's header row and the brief draw (invariant 472). */}
@@ -234,8 +235,8 @@ function SourceRow({ row, first, busy, checking, previewing, sweepAt, detail, on
         {/* The server it reads, unless it says the same as the label. How the host reaches it (a proxy or the agents' own) isn't shown. */}
         {row.server && row.server.toLowerCase() !== label.toLowerCase() && <Text style={[t.meta, MONO]}>{row.server}</Text>}
       </View>
-      <Text style={t.meta}>{meta}</Text>
-      {bad && <Warning text={row.detail ?? (row.health === "sign-in" ? uiText("ui.morningBriefSettings.needsASignIn") : uiText("ui.morningBriefSettings.theLastReadFailed"))} theme={theme} compact={compact}
+      <Text style={t.meta}>{settingLabel(uiText, meta)}</Text>
+      {bad && <Warning text={(row.detail && settingLabel(uiText, row.detail)) ?? (row.health === "sign-in" ? uiText("ui.morningBriefSettings.needsASignIn") : uiText("ui.morningBriefSettings.theLastReadFailed"))} theme={theme} compact={compact}
         action={<>{row.health === "failed" ? action("Retry", onRetry, busy) : action("Check again", onCheck, checking)}
           {/* History → : the job that reads it (Compass or the morning round), with its last runs and next try. */}
           {row.health === "failed" && <ActivityLink theme={theme} touch={compact} title={uiText("ui.morningBriefSettings.history")} section="jobs" testID="follow-up-source-history" />}</>} />}
@@ -344,7 +345,7 @@ function PlanSection({ view, theme, compact }: { view: BriefSettingsView; theme:
   return <SettingsSection title={tr("ui.morningBriefSettings.thisWeekSPlan")} info={tr("settings.hints.weekPlan")}>
     {env
       ? <Text style={t.meta}>{tr("ui.morningBriefSettings.setByTheEnvironmentFOLLOWUPPLAN")}</Text>
-      : <Segmented<PlanMode> label={tr("ui.morningBriefSettings.whereThePlanComesFrom")} value={mode} options={PLAN_MODES.map(m => ({ value: m, label: MODE_LABEL[m] }))} onChange={choose} disabled={change.isPending} theme={theme} compact={compact} />}
+      : <Segmented<PlanMode> label={tr("ui.morningBriefSettings.whereThePlanComesFrom")} value={mode} options={PLAN_MODES.map(m => ({ value: m, label: settingLabel(tr, MODE_LABEL[m]) }))} onChange={choose} disabled={change.isPending} theme={theme} compact={compact} />}
     {!env && mode === "link" && <LinkField initial={plan.link ?? ""} busy={change.isPending} onUse={link => change.mutate({ link, mode: "link" })} theme={theme} compact={compact} />}
     {card && <PlanCardView card={card} busy={change.isPending} theme={theme} compact={compact} onAnother={() => setPicked("link")} onPaste={link => change.mutate({ link, mode: "link" })} />}
     {!env && plan.unmoved.length > 0 && <Warning text={tr("ui.morningBriefSettings.whoPostsThePlanMovedIntoYour", { value1: String(plan.unmoved.join(", ")) })} theme={theme} compact={compact} />}
@@ -399,8 +400,8 @@ function PlanCardView({ card, busy, onAnother, onPaste, theme, compact }: { card
   return <View accessibilityRole={warn ? "alert" : undefined} style={{ flexDirection: "row", gap: 10, padding: compact ? 14 : 12, borderRadius: 8, borderWidth: 1, borderColor: warn ? withAlpha(c.statusWarning, 0.4) : c.border, backgroundColor: warn ? withAlpha(c.statusWarning, 0.14) : c.surface1 }}>
     <View style={{ paddingTop: 2 }}><Icon name={icon} size={14} color={iconColor} /></View>
     <View style={{ flex: 1, minWidth: 0, gap: 6 }}>
-      <Text style={t.label}>{card.title}</Text>
-      <Text style={t.meta}>{card.line}</Text>
+      <Text style={t.label}>{settingLabel(uiText, card.title)}</Text>
+      <Text style={t.meta}>{settingLabel(uiText, card.line)}</Text>
       {warn && card.inUse && <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", columnGap: 4 }}>
         <Text style={t.meta}>{card.inUse.line}</Text>
         <Button title={uiText("ui.morningBriefSettings.open")} kind="ghost" icon="ExternalLink" theme={theme} compact={compact} onPress={() => openLinkQuietly(card.inUse!.url)} />
@@ -443,7 +444,7 @@ function WhenSection({ view, theme, compact }: { view: BriefSettingsView; theme:
         value={q.since} disabled={change.isPending} options={[{ value: "read", label: tr("ui.morningBriefSettings.yourLastRead") }, { value: "workday", label: tr("ui.morningBriefSettings.yourLastWorkday") }]} onValueChange={since => change.mutate({ since })} />
     </SettingsCard>
     <ZoneField view={view} zoneFrom={zoneFrom} busy={change.isPending} onChange={timeZone => change.mutate({ timeZone })} theme={theme} compact={compact} />
-    <ChipGroup label={tr("ui.morningBriefSettings.workdays")} hint={q.workdays ? tr("ui.morningBriefSettings.setHere") : tr("ui.morningBriefSettings.theZoneSUsualWeek")} options={WEEKDAYS.map(d => ({ value: d, label: d }))} value={q.workdays ?? usual} disabled={change.isPending}
+    <ChipGroup label={tr("ui.morningBriefSettings.workdays")} hint={q.workdays ? tr("ui.morningBriefSettings.setHere") : tr("ui.morningBriefSettings.theZoneSUsualWeek")} options={WEEKDAYS.map(d => ({ value: d, label: settingLabel(tr, d) }))} value={q.workdays ?? usual} disabled={change.isPending}
       onChange={days => change.mutate({ workdays: sameDays(days, usual) ? null : days as Weekday[] })} theme={theme} compact={compact} />
   </SettingsSection>;
 }
@@ -480,7 +481,7 @@ function ZoneField({ view, zoneFrom, busy, onChange, theme, compact }: { view: B
   const valid = !v || isZone(v);
   const dirty = v !== (view.queue.timeZone ?? "");
   return <View style={{ gap: 6 }}>
-    <Text style={t.meta}>{uiText("ui.morningBriefSettings.timeZone", { value1: String(view.clock.timeZone), value2: String(zoneFrom) })}</Text>
+    <Text style={t.meta}>{uiText("ui.morningBriefSettings.timeZone", { value1: String(view.clock.timeZone), value2: settingLabel(uiText, zoneFrom) })}</Text>
     <View style={{ flexDirection: "row", gap: 8, alignItems: "center" }}>
       <Field accessibilityLabel={uiText("ui.morningBriefSettings.timeZone2")} value={value} onChangeText={setValue} placeholder={uiText("ui.morningBriefSettings.automaticThisDeviceSZone")} placeholderTextColor={c.foregroundMuted} autoCapitalize="none" autoCorrect={false}
         onSubmitEditing={() => valid && dirty && onChange(v || null)} style={field(theme, compact)} />

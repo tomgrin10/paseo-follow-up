@@ -1,3 +1,4 @@
+import { settingLabel } from "./setting-labels";
 import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import { PagedRows, usePagedList } from "./paged-list";
 import { PAGE } from "../shared/paged";
@@ -125,7 +126,7 @@ function ReviewerList({ repo, list, theme, compact, fallback, first, titled = tr
     {titled ? <>
       <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
         <Icon name={repo ? "GitPullRequest" : "Globe"} size={13} color={c.foregroundMuted} />
-        <Text numberOfLines={1} style={[t.label, { flex: 1, minWidth: 0 }]}>{repo ?? DEFAULT_LIST}</Text>
+        <Text numberOfLines={1} style={[t.label, { flex: 1, minWidth: 0 }]}>{repo ?? settingLabel(uiText, DEFAULT_LIST)}</Text>
         {action}
       </View>
       {list.length > 0 ? <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 6 }}>{chips}</View> : chips}
@@ -151,7 +152,7 @@ export function ReviewerSettings({ theme, compact = false }: { theme: Theme; com
   const fallback = data.config.defaults.length ? `Uses the default: ${data.config.defaults.map(reviewerLabel).join(", ")}` : null;
   return <View style={{ gap: 8 }}>
     <View style={{ borderRadius: 10, borderWidth: 1, borderColor: c.border, backgroundColor: c.surface1, overflow: "hidden" }}>
-      <ReviewerList first repo={null} list={data.config.defaults} theme={theme} compact={compact} fallback="Nobody yet. Without a list, Add reviewers asks you who each time." />
+      <ReviewerList first repo={null} list={data.config.defaults} theme={theme} compact={compact} fallback={settingLabel(tr, "Nobody yet. Without a list, Add reviewers asks you who each time.")} />
     </View>
     {data.repos.length > 0 ? <Disclosure id="reviewers.repos" title={tr("ui.reviewers.repositories")} summary={reposSummary(data.repos, data.config)}
       defaultOpen={!reviewersConfigured(data.config)} theme={theme} compact={compact}>
