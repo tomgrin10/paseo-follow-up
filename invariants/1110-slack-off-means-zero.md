@@ -6,6 +6,8 @@
    or calls Slack: the line is built only behind `gate("slack:run")`. Turning it on (Settings, `set_feature slack`, or a
    Display write from another device) starts the Socket Mode connection when the tokens are there; turning it off closes
    it. The kept tokens, the member and the counts stay while off.
+   A gate that throws answers the feature's own default (`FeatureSwitches.gateOrDefault`), never "on": the Slack line
+   stays off and loads nothing when its switch can't be read (2026-12-21; the worker's gate was `.catch(() => true)`).
    2026-12-20, Tom: "is it possible to have the telegram assistant experience in slack instead?" (Q341 = A, build it in
    2.10.0); niche features are configurable and off by default. Guarded by `tests/slack-off.test.ts`,
    `tests/off-means-fully-off.test.ts` and `tests/feature-switches.test.ts`.

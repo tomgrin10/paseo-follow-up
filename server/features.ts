@@ -38,6 +38,19 @@ export class FeatureSwitches {
     return this.on(f.id);
   }
 
+  /**
+   * The worker's gate (index.server.ts `gate`): `gate`, and when it throws, the feature's own default, never "on". A
+   * store that can't be read already answers through `on` (invariant 7); this covers a throw past it, so an
+   * off-by-default feature (the Slack line, issue triage) stays off and loads nothing (invariant 1110), and an
+   * unregistered gate is off.
+   */
+  async gateOrDefault(gate: string): Promise<boolean> {
+    try { return await this.gate(gate); } catch {
+      const f = featureOfGate(gate);
+      return f ? featureOn(f.id, null) : false;
+    }
+  }
+
   async states(): Promise<FeatureState[]> {
     const [display, agents, install] = await Promise.all([this.values("display"), this.values("agents"), this.install()]);
     return featureStates({ display, agents, install });
