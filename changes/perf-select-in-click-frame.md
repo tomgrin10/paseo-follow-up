@@ -1,0 +1,1 @@
+- Opening a workspace on Home, or tapping one on a phone, responds at once: the row and the pane's title show in the click's own frame, and the rest of the pane follows right after.

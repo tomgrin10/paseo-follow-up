@@ -39,6 +39,7 @@ import { NobodyRows, QueueScreen } from "./brief-since";
 import { AlertRows } from "./alert-rows";
 import type { NewKey } from "./search-key";
 import { DockedPane } from "./docked-pane";
+import { InItsFrame } from "./in-its-frame";
 import type { DockState } from "./dock";
 import { NeedsYouBlock } from "./needs-you";
 import { YourQuestionsCard, useWorkspaceRunning } from "./your-questions";
@@ -427,7 +428,7 @@ function HomeBody(props: PluginScreenProps & { deps: HomeDeps; onboarding: Onboa
     agentId={overseerStatus?.agentId ?? null} agentModel={overseerStatus?.model ?? null} restartWith={overseerStatus?.restartWith ?? null} configured={overseerStatus?.configured ?? null} deps={deps} navigation={navigation} onBack={compact && !route ? () => setSelected(null) : undefined}
     opened={params.view === "overseer" || selected === OVERSEER_KEY} />;
   const detail = current
-    ? <DetailPane key={current.key} s={current} model={model} theme={theme} compact={compact} deps={deps} openFull={openFull} signOffNext={signOffNext} ask={ask?.key === current.key ? ask : null} onBack={compact && !route ? () => setSelected(null) : undefined} openAgent={navigation ? agentId => navigation.openAgent({ agentId }) : undefined} navigation={navigation} />
+    ? <PaneInItsFrame key={current.key} s={current} model={model} theme={theme} compact={compact} deps={deps} openFull={openFull} signOffNext={signOffNext} ask={ask?.key === current.key ? ask : null} onBack={compact && !route ? () => setSelected(null) : undefined} openAgent={navigation ? agentId => navigation.openAgent({ agentId }) : undefined} navigation={navigation} />
     : panel;
   // The sidebar's Overseer row and the chat's day card (`view=overseer`): the panel alone, full width.
   if (params.view === "overseer") return <View style={{ flex: 1, backgroundColor: c.surface0 }}>
@@ -623,6 +624,13 @@ function DetailSendNow({ s, theme, compact, deps }: { s: Workstream; theme: Them
   return <View style={{ flexDirection: "row" }}>
     <Button theme={theme} compact={compact} kind="secondary" title={tr("home.detailSendNow.sendNow")} accessibilityLabel={tr("home.detailSendNow.sendToNow", { repairs: s.sendNow!.what, workspaceTitle: s.title })} loading={busy} disabled={busy} onPress={() => void press()} />
   </View>;
+}
+
+// a-click-draws-in-its-frame (invariant 1143): a select's own frame draws the row's highlight and the pane's bare surface;
+// the pane mounts right after. The first frame draws no header of its own, so nothing in the pane shifts when the real
+// one lands (Home's agent header and the workspace view's head differ in layout).
+function PaneInItsFrame(props: Parameters<typeof DetailPane>[0]) {
+  return <InItsFrame first={<View style={{ flex: 1, backgroundColor: props.theme.colors.surface0 }} />}>{() => <DetailPane {...props} />}</InItsFrame>;
 }
 
 function DetailPane({ s, model, theme, compact, deps, openFull, signOffNext, ask, onBack, openAgent, navigation }: {
