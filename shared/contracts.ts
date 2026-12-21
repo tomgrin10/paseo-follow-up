@@ -41,7 +41,7 @@ import { batchGlanceSchema, prGlanceSchema, questionGlanceSchema, taskGlanceSche
 import { actionChangeSchema, dispatchActionSchema, dispatchInputSchema, dispatchRecordSchema, settingsChangeSchema } from "./dispatch";
 import { agentTreeNodeSchema, inboxRowSchema, subagentCountsSchema } from "./inbox";
 import { briefSchema } from "./brief";
-import { batchSchema, idSchema, prSchema, textSchema, workspaceSchema } from "./model";
+import { batchSchema, excludedStackSchema, idSchema, prSchema, textSchema, workspaceSchema } from "./model";
 import { entryPatchSchema, listEntrySchema, readStampsSchema } from "./list";
 import { communicationSchema } from "./communication";
 import { taskTriggerInputSchema } from "./task-trigger";
@@ -169,7 +169,7 @@ export const activateRpc = defineRpc({ name: "follow.activate", input: lazySchem
 export const sendRpc = defineRpc({ name: "follow.send", input: lazySchema(() => z.object({ workspaceId: idSchema, batchId: idSchema })), output: workspaceSchema });
 export const recoverRpc = defineRpc({ name: "follow.recover", input: lazySchema(() => z.object({ workspaceId: idSchema })), output: workspaceSchema });
 
-export const excludeStackRpc = defineRpc({ name: "follow.exclude-stack", input: lazySchema(() => z.strictObject({ agentId: idSchema, stack: textSchema, reason: textSchema, obligationIds: z.array(idSchema).default([]), prs: z.array(idSchema).max(20).optional() })), output: workspaceSchema });
+export const excludeStackRpc = defineRpc({ name: "follow.exclude-stack", input: lazySchema(() => z.strictObject({ agentId: idSchema, stack: textSchema, reason: textSchema, obligationIds: z.array(idSchema).default([]), prs: z.array(idSchema).max(20).optional() })), output: lazySchema(() => workspaceSchema.extend({ excluded: excludedStackSchema })) });
 
 export const browserExchangeRpc = defineRpc({ name: "follow.browser-exchange", input: browserExchangeSchema, output: lazySchema(() => z.object({ jobs: z.array(browserCommandSchema), accepted: z.array(idSchema), repositories: z.array(browserPrSchema.shape.repo).max(100).optional() })) });
 export const browserStatusRpc = defineRpc({ name: "follow.browser-status", input: lazySchema(() => z.object({})), output: browserStatusSchema });

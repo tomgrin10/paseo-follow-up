@@ -91,6 +91,18 @@ export const CHANGE_SAMPLE = 3;
 
 export const INVARIANTS: Invariant[] = [
   {
+    id: "no-task-waits-on-an-excluded-pr",
+    why: "2026-12-21, exclude_stack: a waived task that waited only on two PRs refused their exclusion, and a retry wrote the exclusion then crashed building its reply. An excluded PR never comes back, so a task still naming one waits forever: every task, open or finished, leaves an excluded PR's ref behind with it.",
+    check(w) {
+      // The list copy leaves the audit out (shared/list.ts); a whole workspace carries it.
+      const audit = (w as { excludedStacks?: { prs: { key: string }[] }[] }).excludedStacks ?? [];
+      const out = new Set(audit.flatMap(s => s.prs.map(p => p.key)));
+      if (!out.size) return null;
+      const stuck = w.obligations.find(o => o.afterPrs.some(key => out.has(key)));
+      return stuck ? `task ${stuck.id} still waits on an excluded PR` : null;
+    },
+  },
+  {
     id: "filter-hides-nothing-silently",
     why: "Display's filters (2026-12-06, the developer: hide everything outside the project you're on) hide rows from Home, the sidebar view, the badge and Catch up; a hidden ask must still count, in \"N need you elsewhere\", or work outside the focus could wait unseen.",
     check() {

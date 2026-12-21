@@ -1617,12 +1617,14 @@ export default function contribute(server: PluginServerContext) {
   handle(rpc.excludeStackRpc, async ({ agentId, stack, reason, obligationIds, prs }, { paseo }) => {
     await requireReady();
     const workspaceId = await callerWorkspaceId(agentId, paseo);
+    // a-reply-never-re-reads-its-own-write: the record comes back from the write itself, never found again afterwards.
+    let excluded!: ReturnType<typeof excludeStack>;
     const result = await store.mutate(state => {
       const w = agentWorkspace(state, agentId, "write", workspaceId);
-      excludeStack(w, stack, reason, obligationIds, new Date().toISOString(), prs);
+      excluded = excludeStack(w, stack, reason, obligationIds, new Date().toISOString(), prs);
       return w;
     });
-    void engine.nudge(result.id); return result;
+    void engine.nudge(result.id); return { ...result, excluded };
   });
   handle(rpc.obligationRpc, async ({ agentId, workingAgentId, ...input }, { paseo }) => {
     await requireReady();

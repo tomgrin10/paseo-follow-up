@@ -9,7 +9,7 @@ export type RegisterPrInput = { repo: string; number: number; stack: string; par
 export function registerPr(w: Workspace, agentId: string, { repo, number, stack, parentNumber, disposition, state, agentMerges }: RegisterPrInput): { key: string; altered: boolean } {
   const existing = findPr(w.prs, prKeyOf(repo, number));
   const key = existing?.key ?? prKeyOf(repo, number);
-  const excluded = w.excludedStacks.find(s => s.name === stack || s.prs.some(p => samePrKey(p.key, key)));
+  const excluded = w.excludedStacks.find(s => s.name === stack && !s.prsOnly || s.prs.some(p => samePrKey(p.key, key)));
   if (excluded) throw new Error(`This PR or stack was excluded from workspace scope: ${excluded.reason}. Read workspace_status and preserve the exclusion.`);
   const parentKey = parentNumber === undefined || parentNumber === null ? null : prKeyOf(repo, parentNumber);
   const parent = parentNumber === undefined ? existing?.parent ?? null : parentKey && (findPr(w.prs, parentKey)?.key ?? parentKey);

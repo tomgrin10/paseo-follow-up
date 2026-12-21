@@ -1,0 +1,1 @@
+- Taking PRs out of a workspace no longer refuses because of a task that's already done or not needed, and no longer reports an error after it worked. The exclusion keeps the stack name you gave.

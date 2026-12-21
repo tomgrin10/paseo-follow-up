@@ -332,6 +332,13 @@ export const batchSchema = lazySchema(() => z.object({
    */
   movedOn: z.object({ at: z.string(), why: z.enum(["changed", "gone", "retried", "duplicate"]), reason: z.string() }).optional(),
 }));
+/**
+ * One exclude_stack record (the audit). `name` is the stack's slug as the agent gave it; `prsOnly`: only these PRs of
+ * it were taken out (exclude_stack `prs`), so the stack itself stays registrable. Records from before 2.10 named a
+ * PR-only exclusion after its PR keys and have no `prsOnly`; a key list never equals a slug, so they read the same.
+ */
+export const excludedStackSchema = lazySchema(() => z.object({ name: textSchema, reason: textSchema, excludedAt: z.string(), prsOnly: z.boolean().optional(), prs: z.array(prSchema), obligations: z.array(obligationSchema) }));
+export type ExcludedStack = z.infer<typeof excludedStackSchema>;
 export const workspaceSchema = lazySchema(() => z.object({
   id: idSchema, title: textSchema, goal: textSchema, mainAgentId: idSchema,
   /** Workspace project repository from discovery, independent of its PRs (shared/now.ts). */
@@ -367,7 +374,7 @@ export const workspaceSchema = lazySchema(() => z.object({
    */
   dismissed: z.array(z.object({ key: z.string().max(400), print: z.string().max(2000), title: z.string().max(400), at: z.string(), by: z.string() })).max(100).optional(),
   prs: z.array(prSchema), obligations: z.array(obligationSchema), batches: z.array(batchSchema),
-  excludedStacks: z.array(z.object({ name: textSchema, reason: textSchema, excludedAt: z.string(), prs: z.array(prSchema), obligations: z.array(obligationSchema) })).default([]),
+  excludedStacks: z.array(excludedStackSchema).default([]),
   prActions: z.array(z.object({ id: idSchema, kind: z.enum(["merge", "enable_mwr", "disable_mwr", "request_reviewers"]), reviewers: z.array(z.string()).optional(), prs: z.array(idSchema), heads: z.record(z.string(), z.string()), createdAt: z.string(), state: z.enum(["sending", "submitted", "failed", "uncertain"]), result: z.string(), /** A submitted merge: how far it got (mergeStageSchema). */ merge: z.enum(["merged", "queued", "requested"]).optional() })).default([]),
   completion: z.object({ summary: textSchema, declaredAt: z.string(),
     /** PRs whose deploy Follow-up could not confirm when Done was accepted ("Deploy not confirmed by Follow-up"). */
