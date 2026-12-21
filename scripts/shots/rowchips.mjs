@@ -52,6 +52,78 @@ async function rowChipShots({ shoot, out }) {
       check(`list ${list} px: a squeezed line shows words or nothing, and "N running" is whole or gone`, words.length === 0, { bad: words });
       if (list === 320) await shoot.now("rowchips-list320-dark", page, "dark");
     }
+    // a-fit-never-flips: at every list width, each row's rail settles. A fit whose result changed the width it measured
+    // (the "+N" count's room) flipped a red PR chip in and out several times a second (2026-12-20). Sweep the list a
+    // pixel at a time and watch each rail's state (hidden chips, "+N") for 24 frames after the first two: one change
+    // at most, then still.
+    // Is the page painting? Over 2 s: frames drawn, setTimeout(0) turns (a free main thread) and DOM mutations inside
+    // the rails (a render loop shows as thousands). A page that paints nothing can't be swept: the check fails at once.
+    const probe = async tag => { const p = await page.evaluate(() => new Promise(done => {
+      let frames = 0, turns = 0, mutations = 0, live = true;
+      const mo = new MutationObserver(list => { mutations += list.length; });
+      document.querySelectorAll('[data-testid="follow-up-row-chips"]').forEach(el => mo.observe(el, { subtree: true, childList: true, attributes: true, characterData: true }));
+      const raf = () => { if (!live) return; frames++; requestAnimationFrame(raf); }; requestAnimationFrame(raf);
+      const spin = () => { if (!live) return; turns++; setTimeout(spin, 0); }; setTimeout(spin, 0);
+      setTimeout(() => { live = false; mo.disconnect(); done({ frames, turns, mutations, hidden: document.hidden, visibility: document.visibilityState }); }, 2000);
+    })); log(`rowchips probe ${tag}: ${JSON.stringify(p)}`); return p; };
+    const before = await probe("before the sweep");
+    await narrowTo(page, 305); const edgeProbe = await probe("at list 305");
+    check("the page paints while it is swept (frames in 2 s)", before.frames >= 10 && edgeProbe.frames >= 10, { before, edge: edgeProbe });
+    const flips = [], unmeasured = [], moved = [], perWidth = [], framesSeen = [], sweepStart = Date.now();
+    for (let list = 460; list >= 300 && before.frames >= 10 && edgeProbe.frames >= 10; list -= 1) {
+      await page.locator('[data-testid="follow-up-home-split-side"]').evaluate((el, w) => el.style.setProperty("width", `${w}px`, "important"), Math.round((await page.locator('[data-testid="follow-up-home-split"]').boundingBox()).width - list));
+      const seen = await page.evaluate(frames => new Promise(done => {
+        const snap = () => Object.fromEntries([...document.querySelectorAll('[id^="follow-up-row-"]')].flatMap(row => {
+          const rail = row.querySelector('[data-testid="follow-up-row-chips"]');
+          // Each chip's drawn width too: the fit latch keys on it, so a folded chip must measure as it does shown.
+          if (!rail) return [];
+          const widths = [...(rail.firstElementChild?.children ?? [])].map(ch => Math.round(ch.getBoundingClientRect().width)).join(",");
+          return [[row.id, `${rail.querySelectorAll('[data-testid="follow-up-row-chip-hidden"]').length}/${rail.querySelector('[data-testid="follow-up-row-chips-more"]')?.textContent ?? ""}#${widths}`]];
+        }));
+        const out = []; let n = 0, over = false;
+        // A page that stops painting never hangs the sweep: after 15 s it returns what it sampled (a short sample fails
+        // the "measured" check below rather than passing).
+        setTimeout(() => { over = true; done(out); }, 15000);
+        const tick = () => { if (over) return; if (n++ >= 2) out.push(snap()); if (out.length < frames) requestAnimationFrame(tick); else done(out); };
+        requestAnimationFrame(tick);
+      }), 24);
+      // A width where no rail was sampled measured nothing: it fails rather than passing empty.
+      // Fewer than 8 painted frames in 15 s (a starved page) or a frame with no rail is too little to judge.
+      if (seen.length < 8 || seen.some(frame => !Object.keys(frame).length)) unmeasured.push(list);
+      framesSeen.push(seen.length);
+      let most = 0;
+      for (const id of Object.keys(seen[0] ?? {})) {
+        const states = seen.map(s => (s[id] ?? "").split("#")[0]); const changes = states.filter((x, i) => i && x !== states[i - 1]).length;
+        const widths = new Set(seen.map(s => (s[id] ?? "").split("#")[1]));
+        most = Math.max(most, changes);
+        if (changes > 1) flips.push({ list, row: id.slice(0, 40), changes, states: [...new Set(states)] });
+        if (widths.size > 1) moved.push({ list, row: id.slice(0, 40), widths: [...widths] });
+      }
+      perWidth.push([list, most]);
+      if (list % 20 === 0) log(`rowchips sweep: list ${list} px, ${Math.round((Date.now() - sweepStart) / 1e3)} s in; peak=${Math.max(0, ...perWidth.map(w => w[1]))} frames=${framesSeen[framesSeen.length - 1]}`);
+    }
+    check("every swept width measured the rails (no width passes with nothing sampled)", unmeasured.length === 0, { unmeasured: unmeasured.slice(0, 12), count: unmeasured.length });
+    check("every rail settles: a row's chips change at most once at a width, then hold", flips.length === 0, { flips: flips.slice(0, 12), count: flips.length });
+    check("a folded chip measures as it does shown: each chip's drawn width holds across a width's frames", moved.length === 0, { moved: moved.slice(0, 12), count: moved.length });
+    await fs.writeFile(join(out, "rowchips-sweep.json"), JSON.stringify({ widths: perWidth.length, maxChanges: Math.max(0, ...perWidth.map(w => w[1])), minFrames: Math.min(...framesSeen), perWidth: perWidth.map((w, i) => [...w, framesSeen[i]]) }, null, 1));
+    // The edge width as frames (2026-12-20 before/after): the list at 305 px, where main flipped a red PR chip and "+1",
+    // six frames apart, with each row's label, box and rail state (hidden chips / "+N") for the red boxes.
+    await narrowTo(page, 305);
+    const edge = [];
+    for (let f = 0; f < 6; f++) {
+      await page.evaluate(() => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r))));
+      const list = await page.locator('[data-testid="follow-up-home-split"]').boundingBox();
+      const rows = await page.evaluate(() => [...document.querySelectorAll('[id^="follow-up-row-"]')].flatMap(row => {
+        const rail = row.querySelector('[data-testid="follow-up-row-chips"]'); const b = row.getBoundingClientRect();
+        return rail ? [{ label: (row.getAttribute("aria-label") ?? "").slice(0, 60), x: b.left, y: b.top, width: b.width, height: b.height,
+          state: `${rail.querySelectorAll('[data-testid="follow-up-row-chip-hidden"]').length}/${rail.querySelector('[data-testid="follow-up-row-chips-more"]')?.textContent ?? ""}` }] : [];
+      }));
+      const clip = { x: list.x, y: list.y, width: 305, height: Math.min(list.height, 700) };
+      const file = `rowchips-edge-f${f}.png`;
+      await page.screenshot({ path: join(out, file), clip });
+      edge.push({ file, clip, rows: rows.map(r => ({ ...r, x: r.x - clip.x, y: r.y - clip.y })) });
+    }
+    await fs.writeFile(join(out, "rowchips-edge.json"), JSON.stringify(edge, null, 2));
   });
   // The renders: a 1024 window as it opens, and a wide window with the list at its minimum (480).
   await shoot("rowchips-1024-dark", NARROW, "dark", async page => { await openHome(page); await page.setViewportSize(NARROW); await page.waitForTimeout(600); });

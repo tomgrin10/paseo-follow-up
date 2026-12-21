@@ -3,7 +3,8 @@ import { useText } from "./i18n";
 import { WorkspaceLabel } from "./workspace-labels";
 import { useLineHover } from "./line-hover";
 import { NEW_NAME } from "../shared/new-name";
-import { Platform, View, type FlatList as NativeFlatList } from "react-native";
+import { Dimensions, Platform, View, type FlatList as NativeFlatList } from "react-native";
+import { fitLatch, foldsMore, settleFit } from "../shared/steady-fit";
 import { Pressable, Text } from "./text";
 import { scaleSize, useTypeScale } from "./type-scale";
 import { OVERSEER_TITLE } from "../shared/overseer";
@@ -452,7 +453,7 @@ const RowTime = memo(function RowTime({ s, c, size, top = 0 }: { s: Workstream; 
  */
 /** The rail's least width once it says "+N": the gap and the count whole, so it never runs onto the time. */
 const morePx = (n: number): number => 6 + 8 * (1 + String(n).length) + 2;
-const ChipRail = memo(function ChipRail({ s, c, dim = false, reserve = 0 }: { s: Workstream; c: Colors; /** An Older row: chips at 60 %, like its glyph. */ dim?: boolean; /** The row's reserve beside the rail (`rowReserve`, no hold): the hold never takes it. */ reserve?: number }) {
+const ChipRail = memo(function ChipRail({ s, c, dim = false, reserve = 0, words = "" }: { s: Workstream; c: Colors; /** An Older row: chips at 60 %, like its glyph. */ dim?: boolean; /** The row's reserve beside the rail (`rowReserve`, no hold): the hold never takes it. */ reserve?: number; /** What the row draws beside the rail (title, line, word, mark): a change re-measures and resets the fit latch (a-fit-never-flips). */ words?: string }) {
   chipRails++;
   const chips = railChips(s);
   // Laid-out sizes live in refs: a rail re-renders only when the set of chips it hides changes (invariant 200's cost).
@@ -462,13 +463,26 @@ const ChipRail = memo(function ChipRail({ s, c, dim = false, reserve = 0 }: { s:
   // On the web, refit reads where the chips are now (boxesWithin): a chip's onLayout fires only on a size change, so its
   // x goes stale when the rail widens and it would stay in "+N" beside free room.
   const wrapEl = useRef<unknown>(null);
+  const railEl = useRef<unknown>(null);
   const chipEls = useRef<unknown[]>([]);
+  // a-fit-never-flips: folding a chip widens the rail by the count's room ("+N", `least`), so the next measure can ask
+  // for the chip back, which narrows the rail again. The latch keeps the folded side of such a pair until the row's
+  // own width (the rail's parent, which no fit changes), what it draws beside the rail (`words`, which a search hit or a
+  // shown title changes without the sig) or the chips' own widths (they keep their layout when folded, so only the
+  // Interface size or the font moves them) change.
+  const latch = useRef(fitLatch());
   const refit = useCallback(() => {
     const rect = (el: unknown) => (el as { getBoundingClientRect?: () => { left: number; top: number; width: number } } | null)?.getBoundingClientRect?.() ?? null;
     const wrap = Platform.OS === "web" ? rect(wrapEl.current) : null;
     const live = wrap ? boxesWithin(wrap, chips.map((_, i) => rect(chipEls.current[i]))) : null;
-    setHiddenKey([...hiddenChips(chips.map((_, i) => live?.[i] ?? boxes.current[i] ?? null), wrap ? wrap.width : width.current)].join(","));
-  }, [chips.length]);
+    const asked = [...hiddenChips(chips.map((_, i) => live?.[i] ?? boxes.current[i] ?? null), wrap ? wrap.width : width.current)].join(",");
+    const row = Platform.OS === "web" ? rect((railEl.current as { parentElement?: unknown } | null)?.parentElement) : null;
+    // Only numbers reach the key: a stand-in layout or Dimensions (a test renderer's, an older host's) never throws here.
+    const px = (v: unknown): number => typeof v === "number" && Number.isFinite(v) ? Math.round(v) : 0;
+    const own = chips.map((_, i) => px(live?.[i]?.width ?? boxes.current[i]?.width)).join(",");
+    const at = `${s.sig}|${!!s.pr}|${words}|${own}|${px(row ? row.width : (Dimensions as { get?: (k: string) => { width?: unknown } } | undefined)?.get?.("window")?.width)}`;
+    setHiddenKey(drawn => settleFit(latch.current, at, drawn, asked, foldsMore));
+  }, [chips.length, s.sig, !!s.pr, words]);
   const box = useCallback((i: number, b: { x: number; y: number; width: number }) => { boxes.current[i] = { x: b.x, y: b.y, width: b.width }; refit(); }, [refit]);
   if (chips.length === 0) return null;
   const hidden = new Set(hiddenKey ? hiddenKey.split(",").map(Number) : []);
@@ -479,7 +493,7 @@ const ChipRail = memo(function ChipRail({ s, c, dim = false, reserve = 0 }: { s:
   const held = holds && Platform.OS === "web" ? holdsCss(holds, reserve) : holds;
   const least = (holds && Platform.OS === "web" ? (more ? `max(${more}px, ${held} + ${6 + more}px)` : held) : holds + (more ? (holds ? 6 : 0) + more : 0)) as unknown as number;
   // the-rail-starts-at-its-first-chip: its basis is its first chip, whole; spare room goes to the line first.
-  return <View testID="follow-up-row-chips" style={{ ...(dim ? { opacity: 0.6 } : {}), flexGrow: 1, flexShrink: 10000, flexBasis: railKeeps(s), minWidth: least, flexDirection: "row", alignItems: "center", justifyContent: "flex-end", columnGap: 6 }}>
+  return <View ref={railEl as never} testID="follow-up-row-chips" style={{ ...(dim ? { opacity: 0.6 } : {}), flexGrow: 1, flexShrink: 10000, flexBasis: railKeeps(s), minWidth: least, flexDirection: "row", alignItems: "center", justifyContent: "flex-end", columnGap: 6 }}>
     <View ref={wrapEl as never} onLayout={e => { width.current = e.nativeEvent.layout.width; refit(); }} style={{ flexShrink: 1, minWidth: (held && Platform.OS === "web" ? `min(${holds}px, 100%)` : held) as unknown as number, height: 20, overflow: "hidden", flexDirection: "row", flexWrap: "wrap", justifyContent: "flex-end", columnGap: 10, rowGap: 4 }}>
       {chips.map((ch, i) => <View key={ch.kind === "badge" ? ch.badge.text : "pr"} ref={(el: unknown) => { chipEls.current[i] = el; }} testID={hidden.has(i) ? "follow-up-row-chip-hidden" : undefined} onLayout={e => box(i, e.nativeEvent.layout)}
         style={{ opacity: hidden.has(i) ? 0 : 1 }} aria-hidden={hidden.has(i) || undefined}>
@@ -488,8 +502,9 @@ const ChipRail = memo(function ChipRail({ s, c, dim = false, reserve = 0 }: { s:
     </View>
     {hidden.size > 0 && <Text testID="follow-up-row-chips-more" style={{ flexShrink: 0, color: c.foregroundMuted, fontSize: 11 }}>+{hidden.size}</Text>}
   </View>;
-  // Show › Pull request off hands the rail a copy without the PR and the same sig, so the PR's presence counts too.
-}, (a, b) => a.s.sig === b.s.sig && !!a.s.pr === !!b.s.pr && a.c === b.c && a.dim === b.dim);
+  // Show › Pull request off hands the rail a copy without the PR and the same sig, so the PR's presence counts too. A new
+  // reserve (Interface size) re-renders it: the hold's cap (holdsCss) reads it.
+}, (a, b) => a.s.sig === b.s.sig && !!a.s.pr === !!b.s.pr && a.c === b.c && a.dim === b.dim && a.words === b.words && a.reserve === b.reserve);
 
 /** The age on the right. It re-renders on the shared minute clock without touching its row. */
 export function Age({ iso, c, size = 12 }: { iso: string | null; c: Colors; size?: number }) {
@@ -659,7 +674,7 @@ const Row = memo(function Row({ s: raw, theme, dense, touch, selected, onSelect,
         </Text>
       </View>
       {!via && <RunningMark s={s} c={c} size={12} lineHeight={16} tight reserve={rowReserve({ title: titleText, word: leads(s.group) ? s.word : null, mark: null, rail: railChips(rail).length > 0, holds: railHolds(rail), sendNow: !!sendNow, read: !!readChip }, scale)} />}
-      <ChipRail s={rail} c={c} dim={older} reserve={rowReserve({ title: titleText, word: !via && leads(s.group) ? s.word : null, mark: via ? null : runningMark(s), rail: true, sendNow: !!sendNow, read: !!readChip }, scale)} />
+      <ChipRail s={rail} c={c} dim={older} words={[titleText, lineText(s, hit), !via && leads(s.group) ? s.word : "", via ? "" : runningMark(s) ?? ""].join("\u0000")} reserve={rowReserve({ title: titleText, word: !via && leads(s.group) ? s.word : null, mark: via ? null : runningMark(s), rail: true, sendNow: !!sendNow, read: !!readChip }, scale)} />
       {sendNow}
       {readChip && <ReadPill c={c} label={`Mark read: ${titleText}`} onPress={() => onChip!(s, readChip)} />}
     </View>{detail?.meta && <View style={{ paddingRight: 40 }}><MetaLine d={detail} chips={[]} c={c} touch={false} dim={older} /></View>}

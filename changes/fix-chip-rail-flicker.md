@@ -1,0 +1,1 @@
+- A Home row no longer flickers between its PR chip and "+1" when the chip only just fits.

@@ -59,6 +59,7 @@ import { questionText } from "./questions";
 import { estFormHeight, footPin, pinnedHeight, PIN_SHARE, questionLayout, questionColumns, MEASURE_PX, PANE_PX, WIDE_MIN, WIDE_READERS } from "./question-layout";
 import { refOf, prRef, refsIn } from "./forge";
 import { lazySchema } from "./lazy-schema";
+import { fitLatch, foldsMore, settleFit } from "./steady-fit";
 export { reopenViolations } from "./reopen";
 
 /** Invariants 313 and 314: two invented projects, app and web, one row labelled billing. */
@@ -201,6 +202,23 @@ export const INVARIANTS: Invariant[] = [
         if (above + gap - centre < CHIP_CENTRE_MARGIN) return `${layout} row with ${above} px above: the chip line at ${above + gap} px reaches the centre ${centre}`;
       }
       if (CHIP_HEIGHT.touch + CHIP_SLOP_DOWN.touch < TOUCH_TARGET) return `a phone chip's target is ${CHIP_HEIGHT.touch + CHIP_SLOP_DOWN.touch} px, under ${TOUCH_TARGET}`;
+      return null;
+    },
+  },
+  {
+    id: "a-fit-never-flips",
+    why: "2026-12-20: a pinned Home row flipped between its red PR chip and \"+1\" several times a second with no input. Folding the chip widened the rail by the count's room, so the next measure fit the chip, the count went and the rail narrowed again. A fit whose result changes the room it measured settles (settleFit): after at most one change it holds, the folded side when the two feed each other, until the row's own width changes.",
+    check() {
+      for (let room = 40; room <= 160; room += 4) for (const grows of [0, 6, 12, 30]) for (let chip = room - 16; chip <= room + 40; chip += 2) {
+        const latch = fitLatch(); let drawn = "", changes = 0;
+        for (let i = 0; i < 12; i++) {
+          const next = settleFit(latch, `at:${room}`, drawn, chip > room + (drawn ? grows : 0) ? "0" : "", foldsMore);
+          if (next !== drawn && i >= 2) changes++;
+          drawn = next;
+        }
+        if (changes) return `room ${room}, +N grows it ${grows}, chip ${chip}: still changing after two frames`;
+        if (drawn === "" && chip > room) return `room ${room}, chip ${chip}: the chip is drawn in a rail narrower than it`;
+      }
       return null;
     },
   },
