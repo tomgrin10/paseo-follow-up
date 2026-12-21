@@ -21,6 +21,9 @@ A manual choice wins over the host's language. The picker hides when only one la
 
 ## The layer
 
+`shared/home-labels.ts` translates Home group labels, status words and generated elapsed times at display time.
+Project names, workspace titles and the text of requests stay in their original language.
+
 - Text lives in one file per area, `shared/text/<area>.ts` (Home, Needs you, the workspace view, Pull requests,
   Settings, cards, Dispatch, Compass, onboarding, the rest of the app, and `common` for words with one meaning
   everywhere). Each key is `[English, note]`: the note tells a translator where the text shows and what it does.
