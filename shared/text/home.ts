@@ -835,7 +835,7 @@ export default texts(() => ({
         "Catch up, current card and bottom action bar. Card kind or fallback title for the developer’s own question."],
       "theAgentFinishedItsTurn": ["The agent finished its turn.",
         "Catch up, current card and bottom action bar. Fallback message on a finished-agent card."],
-      "nothingToDecideSignItOffOnceYou": ["Nothing to decide. Sign it off once you've read it, or reply.",
+      "nothingToDecideSignItOffOnceYou": ["Nothing to decide. Mark it as read or reply.",
         "Catch up, current card and bottom action bar. Instruction on a finished-agent card with no decision."],
       "send": ["Send",
         "Catch up, bottom action bar when the question card has a prepared answer. Send button label or accessible name; pressing submits that answer through the question’s own Send control."],

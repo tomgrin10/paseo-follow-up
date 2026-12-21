@@ -1,4 +1,4 @@
-import { settingLabel } from "./setting-labels";
+import { settingLabel, sourceError } from "./setting-labels";
 import { SettingsSkeleton } from "./settings-skeleton";
 import { AfterDelay, SkeletonRows, Spinner, skeletonColor } from "./motion";
 import { FeatureBody, FeatureSwitch, useFeatureOn } from "./features";
@@ -152,7 +152,7 @@ function ConnectionsSection({ sources, theme, compact }: { sources: SourcesState
   const checking = !!data.checking || !!(change.isPending && change.variables?.check);
   return <SettingsSection title={tr("ui.morningBriefSettings.connections")} info={tr("settings.hints.connections")}>
     {/* Each input's own failure is on its row above; Connections says only what no row can: the host itself failing. */}
-    {data.error ? <Warning text={settingLabel(tr, data.error)} theme={theme} compact={compact} /> : <Text style={t.meta}>{connectionsLine(data.sources, tr)}</Text>}
+    {data.error ? <Warning text={sourceError(tr, data.error)} theme={theme} compact={compact} /> : <Text style={t.meta}>{connectionsLine(data.sources, tr)}</Text>}
     {notRead.length > 0 && <View style={{ gap: 6 }}>
       <Pressable accessibilityRole="button" aria-expanded={showNotRead} accessibilityState={{ expanded: showNotRead }} onPress={() => setShowNotRead(v => !v)}
         style={{ flexDirection: "row", alignItems: "center", gap: 4, alignSelf: "flex-start", minHeight: compact ? 44 : 24 }}>
@@ -176,18 +176,18 @@ function ConnectionsSection({ sources, theme, compact }: { sources: SourcesState
   </SettingsSection>;
 }
 
-/** "6 inputs read", or "6 inputs read · 2 need attention above": the count, never each row's failure again. */
+/** Count enabled inputs, including those that failed. An enabled input may not yet have been read. */
 export function connectionsLine(rows: readonly BriefSource[], tr: ReturnType<typeof useText>): string {
   const used = rows.filter(r => r.on && r.kind !== "skipped");
-  const read = tr(used.length === 1 ? "ui.morningBriefSettings.inputRead" : "ui.morningBriefSettings.inputsRead", { value1: used.length });
+  const enabled = tr(used.length === 1 ? "ui.morningBriefSettings.inputEnabled" : "ui.morningBriefSettings.inputsEnabled", { value1: used.length });
   const bad = used.filter(r => r.health === "failed" || r.health === "sign-in")
     .map(r => r.kind === "ask" ? inputLabel(r) : settingLabel(tr, inputLabel(r)));
-  if (!bad.length) return read;
-  if (bad.length === 1) return read + " · " + tr("ui.morningBriefSettings.needsAttention", { name: bad[0] });
+  if (!bad.length) return enabled;
+  if (bad.length === 1) return enabled + " · " + tr("ui.morningBriefSettings.needsAttention", { name: bad[0] });
   const names = bad.length === 2
     ? tr("ui.morningBriefSettings.bothNames", { first: bad[0], second: bad[1] })
     : tr("ui.morningBriefSettings.moreNames", { first: bad[0], second: bad[1], more: bad.length - 2 });
-  return read + " · " + tr("ui.morningBriefSettings.needAttention", { names });
+  return enabled + " · " + tr("ui.morningBriefSettings.needAttention", { names });
 }
 
 const MONO = { fontFamily: "ui-monospace, Menlo, monospace", fontSize: 11 } as const;

@@ -14,6 +14,12 @@ export function roleDescription(tr: Tr, role: string, fallback: string): string 
   const table = registry(tr)?.roles;
   return table && Object.hasOwn(table, role) ? table[role as keyof typeof table] : fallback;
 }
+/** Only the discovery error supplied by the host. Keep the diagnostic suffix verbatim. */
+export function sourceError(tr: Tr, text: string): string {
+  if (!registry(tr)) return text;
+  const prefix = /^(?:mcpproxy couldn't list its servers|Couldn't list your MCP servers): /.exec(text);
+  return prefix ? "無法列出 MCP 伺服器。原始錯誤訊息：" + text.slice(prefix[0].length) : text;
+}
 export function settingLabel(tr: Tr, text: string): string {
   const labels = registry(tr)?.labels;
   if (!labels) return text;
@@ -25,9 +31,6 @@ export function settingLabel(tr: Tr, text: string): string {
   }
   const unavailable = /^(.+) isn't available here, so (this won't run|the Assistant can't start)\.$/.exec(text);
   if (unavailable) return unavailable[1] + (unavailable[2] === "this won't run" ? " 目前無法使用，因此這項工作無法執行。" : " 目前無法使用，因此無法啟動助理。");
-  for (const prefix of ["mcpproxy couldn't list its servers: ", "Couldn't list your MCP servers: "]) {
-    if (text.startsWith(prefix)) return (prefix.startsWith("mcpproxy") ? "mcpproxy " : "") + "無法列出 MCP 伺服器。原始錯誤訊息：" + text.slice(prefix.length);
-  }
   if (text.startsWith("A row at the top of the sidebar that opens " + NEW_NAME + ".")) {
     const suffix = text.match(/Home(?:, under (.+?))? and in (.+)\.$/);
     return "在側邊欄頂端顯示「派工」。關閉後仍可從首頁" + (suffix ? "或使用「" + [suffix[1], suffix[2]].filter(Boolean).join("」或「") + "」" : "") + "開啟。";

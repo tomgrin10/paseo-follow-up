@@ -41,7 +41,7 @@
       "off": "關閉後不會產生、讀取或顯示摘要。"
     },
     "progress": {
-      "label": "Progress 執行紀錄",
+      "label": "顯示 Progress 執行紀錄",
       "does": "以唯讀方式顯示 Progress 的執行狀態、通知，以及「待你處理」中的請求。",
       "off": "關閉後不會讀取或顯示執行紀錄。"
     },
@@ -61,9 +61,9 @@
       "off": "關閉後只會顯示任務原先登記的代理。"
     },
     "task-wakes": {
-      "label": "任務停滯時提醒負責人",
-      "does": "任務一段時間沒有進展時，先通知最近一層的上級代理。若仍無進展，再往上通知一層。每位代理每小時最多收到幾則通知。",
-      "off": "關閉後不會安排或傳送提醒，任務仍會顯示進度來源。"
+      "label": "任務停滯時喚醒負責的代理",
+      "does": "任務一段時間沒有進展時，先提醒直接負責的代理。若仍無進展，再逐層往上通知，最多到主要代理。每位代理每小時收到的提醒次數有上限。預設只模擬執行，不傳送提醒。",
+      "off": "關閉後不會安排或傳送提醒。是否顯示進度來源，取決於「顯示任務進度來源」設定。"
     },
     "task-nudges": {
       "label": "彙整停滯的任務",
@@ -148,6 +148,8 @@
     "Your mail": "你的電子郵件",
     "Your docs": "你的文件",
     "Your workspaces": "你的工作區",
+    "Progress runs": "顯示 Progress 執行紀錄",
+    "Wait for background jobs": "等待背景工作完成",
     "Review requests": "審查請求",
     "Check again": "重新檢查",
     "Not installed": "尚未安裝",
@@ -283,14 +285,14 @@
     "Secrets agents ask for": "代理索取的機密資訊保留時間",
     "Ask agents to say what they need": "請代理說明需要什麼",
     "Approve prompts for agents in Bypass or Full access": "自動核准處於 Bypass 或 Full access 模式的代理所提出的工具請求",
-    "Coordination tips": "協調提示",
-    "Hand-offs link their task": "交接時附上任務連結",
-    "What moves a task": "移動任務的條件",
+    "Coordination tips": "分工建議",
+    "Hand-offs link their task": "交接時連結任務",
+    "What moves a task": "顯示任務進度來源",
     "Wake a task's owner when nothing moves it": "任務停滯時喚醒負責的代理",
-    "One list of tasks nothing moves": "將停滯的任務集中列出",
-    "Close tasks whose PRs landed": "關閉 PR 已合併的任務",
-    "Ask for a task when a request has none": "請求未關聯任務時，詢問對應的任務",
-    "Name what wakes a waiting task": "指定喚醒等待中任務的條件",
+    "One list of tasks nothing moves": "彙整停滯的任務",
+    "Close tasks whose PRs landed": "PR 全部合併後關閉任務",
+    "Ask for a task when a request has none": "請求未建立任務時提醒代理",
+    "Name what wakes a waiting task": "說明等待中的任務如何恢復",
     "Other plugins": "其他外掛程式",
     "Show Progress runs": "顯示 Progress 執行紀錄",
     "Follow-up's own agents": "Follow-up 專屬代理",

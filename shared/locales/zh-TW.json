@@ -1828,17 +1828,17 @@
         "agents": {
           "enable_wait": "等待背景工作完成",
           "enable_outside_runs": "顯示 Progress 執行紀錄",
-          "enable_coordination_tips": "協調提示",
-          "enable_task_links": "交接時附上任務連結",
-          "enable_task_movers": "移動任務的條件",
+          "enable_coordination_tips": "分工建議",
+          "enable_task_links": "交接時連結任務",
+          "enable_task_movers": "顯示任務進度來源",
           "enable_task_wakes": "任務停滯時喚醒負責的代理",
           "task_wakes": "喚醒任務負責代理：模擬執行與時機",
-          "enable_task_nudges": "將停滯的任務集中列出",
-          "enable_landed_closes": "關閉 PR 已合併的任務",
-          "landed_closes": "關閉 PR 已合併的任務：模擬執行、等待時間與版本發布",
-          "enable_turn_dispositions": "請求未關聯任務時，詢問對應的任務",
-          "turn_dispositions": "請求未關聯任務時，詢問對應的任務：模擬執行",
-          "enable_parked_wakes": "指定喚醒等待中任務的條件",
+          "enable_task_nudges": "彙整停滯的任務",
+          "enable_landed_closes": "PR 全部合併後關閉任務",
+          "landed_closes": "PR 全部合併後關閉任務：模擬執行、等待時間與版本發布",
+          "enable_turn_dispositions": "請求未建立任務時提醒代理",
+          "turn_dispositions": "請求未建立任務時提醒代理：模擬執行",
+          "enable_parked_wakes": "說明等待中的任務如何恢復",
           "agent_messages_per_hour": "代理每小時的訊息數"
         },
         "prWorkflow": {
@@ -2745,8 +2745,8 @@
       "messagesToTheAgent": "傳給代理的訊息"
     },
     "morningBriefSettings": {
-      "inputRead": "已讀取 {{value1}} 個資料來源",
-      "inputsRead": "已讀取 {{value1}} 個資料來源",
+      "inputEnabled": "已啟用 {{value1}} 個資料來源",
+      "inputsEnabled": "已啟用 {{value1}} 個資料來源",
       "needsAttention": "請查看上方的「{{name}}」",
       "needAttention": "請查看上方的{{names}}",
       "bothNames": "「{{first}}」和「{{second}}」",

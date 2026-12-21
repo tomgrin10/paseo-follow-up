@@ -238,12 +238,16 @@ test("populated Home translates group labels, generated status and catch-up with
 });
 
 test("Taiwan settings cover both states of every feature, stay searchable and keep the worker's original text", async () => {
-  const { featureLabel, settingLabel, settingSummary } = await import("../client/setting-labels");
+  const { featureLabel, settingLabel, settingSummary, sourceError } = await import("../client/setting-labels");
   const { settingsIndex } = await import("../client/settings-hints");
   const { searchSettings } = await import("../shared/settings-search.mjs");
   const { FEATURES } = await import("../shared/features.mjs");
   const tr = translator("zh-TW");
+  const { NEW_ROW } = await import("../shared/new-name");
+  assert.equal(settingLabel(tr, NEW_ROW.hint("⌘⇧N")), "在側邊欄頂端顯示「派工」。關閉後仍可從首頁或使用「⌘⇧N」或「⌘K」開啟。");
+  assert.equal(settingLabel(tr, NEW_ROW.hint(null, null)), "在側邊欄頂端顯示「派工」。關閉後仍可從首頁開啟。");
   for (const item of FEATURES) {
+    assert.equal(settingLabel(tr, item.label), featureLabel(tr, item.id, "label"));
     for (const field of ["label", "does", "off"] as const) {
       assert.equal(featureLabel(english, item.id, field), item[field]);
       assert.match(featureLabel(tr, item.id, field), /[\u3400-\u9fff]/u, item.id + " " + field);
@@ -261,12 +265,17 @@ test("Taiwan settings cover both states of every feature, stay searchable and ke
     ({ on: true, kind: recipe ? "recipe" : "ask", label, recipe, health: "failed" }) as import("../shared/brief-sources").BriefSource;
   const chat = source("Chat", "chat");
   const custom = source("Your mail");
-  assert.equal(connectionsLine([], tr), "已讀取 0 個資料來源");
-  assert.equal(connectionsLine([chat], english), "1 input read · Your DMs and mentions needs attention above");
-  assert.equal(connectionsLine([chat, custom], tr), "已讀取 2 個資料來源 · 請查看上方的「你的私訊和提及你的訊息」和「Your mail」");
+  assert.equal(connectionsLine([], tr), "已啟用 0 個資料來源");
+  assert.equal(connectionsLine([chat], english), "1 input enabled · Check the input above (Your DMs and mentions)");
+  assert.equal(connectionsLine([chat, custom], tr), "已啟用 2 個資料來源 · 請查看上方的「你的私訊和提及你的訊息」和「Your mail」");
   assert.match(connectionsLine([chat, custom, source("Inbox")], tr), /其他 1 個來源/);
-  assert.equal(settingLabel(tr, "mcpproxy couldn't list its servers: raw"), "mcpproxy 無法列出 MCP 伺服器。原始錯誤訊息：raw");
-  assert.equal(settingLabel(tr, "Couldn't list your MCP servers: raw"), "無法列出 MCP 伺服器。原始錯誤訊息：raw");
+  const raw = "X isn't available here, so this won't run.";
+  assert.equal(sourceError(tr, "Couldn't list your MCP servers: " + raw), "無法列出 MCP 伺服器。原始錯誤訊息：" + raw);
+  assert.equal(connectionsLine([chat, { ...chat, on: false }, { ...chat, kind: "skipped" }], tr), "已啟用 1 個資料來源 · 請查看上方的「你的私訊和提及你的訊息」");
+  assert.equal(connectionsLine([{ ...chat, health: "ok" }], tr), "已啟用 1 個資料來源");
+  assert.match(featureLabel(tr, "task-wakes", "off"), /取決於「顯示任務進度來源」/);
+  assert.equal(sourceError(tr, "mcpproxy couldn't list its servers: raw"), "無法列出 MCP 伺服器。原始錯誤訊息：raw");
+  assert.equal(sourceError(tr, "Couldn't list your MCP servers: raw"), "無法列出 MCP 伺服器。原始錯誤訊息：raw");
   assert.match(tr("ui.questions.youSignedItOffFollowUpDidn", { value1: "09:00" }), /09:00.*標為已讀/);
   assert.match(tr("home.cardViewBody.nothingToDecideSignItOffOnceYou"), /標為已讀/);
   assert.equal(tr("ui.shipping.oneGitHub", { count: 1 }), "這 1 個儲存庫透過 GitHub 交付 PR");
