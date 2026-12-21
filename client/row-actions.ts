@@ -15,7 +15,7 @@ import { openRename } from "./rename";
 import { openReportSheet } from "./report-issue";
 import { bindToast, pushToast, runAction } from "./toast-store";
 import { confirmRemoval, dropRemoval, hideNow, restoreNow } from "./pending-removals";
-import { cardRemoval, type ShownCard } from "../shared/optimistic-removals";
+import { ARCHIVED, cardRemoval, type ShownCard } from "../shared/optimistic-removals";
 import type { HomeSources } from "./home-data";
 import { textNow, useText } from "./i18n";
 import { openNew } from "./new";
@@ -130,12 +130,17 @@ export function useRowMenu(host: RowMenuHost) {
         case "make_main": return runAction({ label: tr("needsYou.rowActions.makeMainAgent"), run: async () => { await control({ workspaceId, mainAgentId: arg }); after(); }, success: tr("needsYou.rowActions.isNowTheMainAgent", { detail: s.agent ?? textNow()("needsYou.rowActions.thatAgent") }) }, `main:${workspaceId}`);
         case "stop_following": return runAction({ label: tr("needsYou.rowActions.stopFollowing"), run: async () => { await setFollow({ workspace: { workspaceId, follow: false } }); after(); }, success: tr("needsYou.rowActions.stoppedFollowing", { title: s.title }) }, `follow:${workspaceId}`);
         // Only from the confirm step's button (RowMenu's choose). Paseo's reply carries its reason when it refuses.
-        case "archive": return runAction({ label: tr("needsYou.rowActions.archive"), failure: tr("needsYou.rowActions.couldnTArchive", { title: s.title }), run: async () => {
+        // an-archive-hides-the-row-at-once (invariant 1139): the workspace leaves every list on the click, before Paseo's
+        // request (Retry hides it again); a refusal or Paseo's Undo brings it back, and a success keeps it hidden until
+        // both copies drop it (shared/optimistic-removals.ts withoutArchiving).
+        case "archive": return runAction({ label: tr("needsYou.rowActions.archive"), failure: tr("needsYou.rowActions.couldnTArchive", { title: s.title }), onError: () => dropRemoval(workspaceId, ARCHIVED), run: async () => {
           if (!archiveWorkspace) throw new Error(textNow()("needsYou.rowActions.thisPaseoCanTArchiveFromAPlugin"));
+          hideNow(workspaceId, ARCHIVED);
           const r = await archiveWorkspace(workspaceId);
           // An Undo from Paseo's own app cancels the archive mid-way: the workspace stays, which is no failure.
-          if (r.canceled) { after(); return "undone" as const; }
+          if (r.canceled) { dropRemoval(workspaceId, ARCHIVED); after(); return "undone" as const; }
           if (r.error) throw new Error(r.error);
+          confirmRemoval(workspaceId, ARCHIVED);
           after();
           return "archived" as const;
         }, success: r => r === "undone" ? textNow()("needsYou.rowActions.staysItsArchiveWasUndone", { subject: s.title }) : textNow()("needsYou.rowActions.archivedItSUnderArchivedInSearch", { subject: s.title }) }, textNow()("needsYou.rowActions.archive2", { subject: workspaceId }));

@@ -54,7 +54,7 @@ import { taskSchedule } from "./task-trigger";
 import { taskDue } from "./task-due";
 import { taskViewRows } from "./task-view";
 import { askRefusal } from "./reopen";
-import { ISSUES, cardRemoval, withPendingIssues, withPendingRemovals } from "./optimistic-removals";
+import { ARCHIVED, ISSUES, archivingIds, cardRemoval, withPendingIssues, withPendingRemovals, withoutArchiving } from "./optimistic-removals";
 import { cardReplyKey, decisionDraftKey, draftsToDrop, emptyDraft, patchDraft, questionDraftKey, readDraft, seedDraft } from "./question-draft";
 import { fieldNotes, workspaceText } from "./agent-text.mjs";
 import { spinAngle, spinStart } from "./spin";
@@ -402,6 +402,22 @@ export const INVARIANTS: Invariant[] = [
       if (decisionDraftKey(w.id, d) === decisionDraftKey(w.id, { ...d, options: [...d.options].reverse().map((o, i) => ({ ...o, letter: d.options[i].letter })) })) return "a kept pick could change meaning when the options are reordered";
       if (cardReplyKey(w.id, { kind: "review", ask: w.title, questionIds: [] }) !== cardReplyKey(w.id, { kind: "review", ask: w.title, questionIds: [] })) return "the same ask re-sent gets another Reply key";
       if (draftsToDrop({ state: "superseded", questionIds: [], decisions: [d] }, () => true).decisions.length) return "a superseded brief drops a brief-only decision's draft";
+      return null;
+    },
+  },
+  {
+    id: "an-archive-hides-the-row-at-once",
+    why: "2026-12-21, the developer: \"When archiving a workspace, it takes a while to disappear from the workspace list, make it instant and optimistic\". Follow-up's Archive waited for Paseo's whole archive, and Paseo's own Archive (hidden in Paseo on the click) waited for Follow-up's worker to see it. An archive in flight hides the whole workspace from Home's model inputs (withoutArchiving), and never reads as a removed item inside it.",
+    check(w, now) {
+      const pending = { [`${w.id}/${ARCHIVED}`]: { at: now } };
+      if (!archivingIds(pending).has(w.id)) return "an archive entry doesn't name its workspace";
+      if (withPendingRemovals(w, pending, now) !== w) return "an archive entry changed the workspace's own items";
+      const other = { id: `${w.id}-other` };
+      const lists = { rows: [{ workspaceId: w.id }, { workspaceId: other.id }, { workspaceId: null }], tracked: [w, other], paseo: [{ id: w.id }, other] };
+      const out = withoutArchiving(lists, archivingIds(pending));
+      if (out.rows.some(r => r.workspaceId === w.id) || out.tracked.some(x => x.id === w.id) || out.paseo.some(x => x.id === w.id)) return "a workspace being archived still feeds Home";
+      if (out.rows.length !== 2 || out.tracked.length !== 1 || out.paseo.length !== 1) return "an archive hid another workspace's rows";
+      if (withoutArchiving(lists, new Set()) !== lists) return "no archive must keep the lists object";
       return null;
     },
   },

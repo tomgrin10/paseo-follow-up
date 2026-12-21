@@ -37,7 +37,8 @@ type Pending = Readonly<Record<string, PendingRemoval>>;
 function entriesFor(id: string, pending: Pending): [string, PendingRemoval][] {
   const prefix = `${id}/`;
   const out: [string, PendingRemoval][] = [];
-  for (const k in pending) if (k.startsWith(prefix)) out.push([k.slice(prefix.length), pending[k]!]);
+  // A workspace's archive hides the whole workspace (withoutArchiving), never an item in it.
+  for (const k in pending) if (k.startsWith(prefix) && k.slice(prefix.length) !== ARCHIVED) out.push([k.slice(prefix.length), pending[k]!]);
   return out;
 }
 const isDismissedQ = (q: Q) => !!q.closed && !!(q.closed as { dismissed?: boolean }).dismissed;
@@ -175,4 +176,53 @@ export function withPendingAlerts<A extends Keyed>(alerts: readonly A[], pending
 export function settledAlerts(alerts: readonly Keyed[], pending: Pending): string[] {
   const has = (id: string) => alerts.some(a => alertRef(a) === id);
   return entriesFor(ALERTS, pending).filter(([id, p]) => p.restore ? !!p.confirmed && has(id) : !has(id)).map(([id]) => `${ALERTS}/${id}`);
+}
+
+// ---------- Archived workspaces (an-archive-hides-the-row-at-once, invariant 1139) ----------
+
+/**
+ * What an archive removes: the whole workspace (`<workspaceId>/archive` in client/pending-removals.ts). 2026-12-21,
+ * the developer: "When archiving a workspace, it takes a while to disappear from the workspace list, make it instant
+ * and optimistic". Follow-up's own Archive (the row menu) puts the entry on the click, before Paseo's request; Paseo's
+ * own Archive puts it when Paseo's client state drops the row (it hides the row on the click) or Paseo's descriptor
+ * says `archivingAt`, whichever comes first (client/home-data.ts). Home's model reads its inputs through
+ * `withoutArchiving`, so Home, the sidebar view, Catch up and every count lose the workspace in the same frame.
+ */
+export const ARCHIVED = "archive";
+const ARCHIVE_SUFFIX = `/${ARCHIVED}`;
+let idsMemo: { from: Pending; ids: ReadonlySet<string> } | null = null;
+/** The workspaces an archive in flight hides. The same set for the same entries, so memoised selectors keep it. */
+export function archivingIds(pending: Pending): ReadonlySet<string> {
+  if (idsMemo?.from === pending) return idsMemo.ids;
+  const ids = new Set<string>();
+  for (const k in pending) if (k.endsWith(ARCHIVE_SUFFIX) && !pending[k]!.restore) ids.add(k.slice(0, -ARCHIVE_SUFFIX.length));
+  idsMemo = { from: pending, ids };
+  return ids;
+}
+
+type HomeLists = { rows: readonly { workspaceId: string | null }[]; tracked: readonly { id: string }[]; paseo: readonly { id: string }[] };
+/**
+ * Home's three inputs without the workspaces being archived: their agents' rows, Follow-up's record and Paseo's row.
+ * The same object when nothing applies. Pure.
+ */
+export function withoutArchiving<I extends HomeLists>(input: I, ids: ReadonlySet<string>): I {
+  if (!ids.size) return input;
+  const rows = input.rows.some(r => !!r.workspaceId && ids.has(r.workspaceId)) ? input.rows.filter(r => !r.workspaceId || !ids.has(r.workspaceId)) : input.rows;
+  const tracked = input.tracked.some(w => ids.has(w.id)) ? input.tracked.filter(w => !ids.has(w.id)) : input.tracked;
+  const paseo = input.paseo.some(w => ids.has(w.id)) ? input.paseo.filter(w => !ids.has(w.id)) : input.paseo;
+  return rows === input.rows && tracked === input.tracked && paseo === input.paseo ? input : { ...input, rows, tracked, paseo };
+}
+
+/**
+ * Archives the client's copies have settled: Paseo confirmed the archive and neither Follow-up's list (an active
+ * record) nor Paseo's list still has the workspace. Until then the entry keeps hiding it, so nothing flickers back.
+ */
+export function settledArchives(pending: Pending, tracked: readonly { id: string; archived?: boolean }[], paseo: { get(id: string): unknown }): string[] {
+  const out: string[] = [];
+  for (const id of archivingIds(pending)) {
+    const k = `${id}${ARCHIVE_SUFFIX}`;
+    if (!pending[k]?.confirmed || paseo.get(id) || tracked.some(w => w.id === id && !w.archived)) continue;
+    out.push(k);
+  }
+  return out;
 }

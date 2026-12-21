@@ -15,6 +15,8 @@ import { countedAlerts } from "../shared/source-setup";
 import { workspaceBusy } from "../shared/agent-load";
 import { useText } from "./i18n";
 import { lazySchema } from "../shared/lazy-schema";
+import { confirmRemoval, dropRemoval, hideNow, pendingRemovals, removalStoreKey, settleRemovals, subscribePendingRemovals } from "./pending-removals";
+import { ARCHIVED, archivingIds, settledArchives, withoutArchiving } from "../shared/optimistic-removals";
 
 /** What a kept Paseo row must have to draw; the rest is the row as it was kept (shared/home.ts PaseoWorkspaceLite). */
 const keptLite = lazySchema(() => z.array(z.object({ id: z.string(), name: z.string() }).passthrough()));
@@ -73,7 +75,17 @@ export function createPaseoWorkspaces(client: PluginClientContext, hooks: { onAd
   const emit = () => { if (pending) return; pending = setTimeout(() => { pending = null; version++; for (const l of listeners) l(); }, 50); };
   // Rows whose details (PR, git facts) haven't come from Paseo yet: drawn from the host's state alone.
   const bare = new Set<string>();
-  const put = (w: Descriptor) => { bare.delete(w.id); if (w.archivingAt) { remove(w.id); return; } map.set(w.id, lite(w)); hooks.onAdd?.(w.id); emit(); };
+  // an-archive-hides-the-row-at-once (invariant 1139): Paseo's word that an archive started hides the workspace from
+  // every list now (not only Paseo's row), wherever the archive came from; a later descriptor without it (Undo, or a
+  // refusal) brings it back. Only an archive this list saw start is brought back this way: a descriptor sent before
+  // the developer's own Archive reached Paseo never shows the row again.
+  const archiving = new Set<string>();
+  const put = (w: Descriptor) => {
+    bare.delete(w.id);
+    if (w.archivingAt) { archiving.add(w.id); hideArchived(w.id); remove(w.id); return; }
+    if (archiving.delete(w.id)) dropRemoval(w.id, ARCHIVED);
+    map.set(w.id, lite(w)); hooks.onAdd?.(w.id); emit();
+  };
   const remove = (id: string) => { bare.delete(id); if (map.delete(id)) emit(); hooks.onRemove?.(id); };
   // a-client-restart-never-blanks-follow-up (invariant 213): the last client's rows draw the first frame and register
   // their header buttons at once; a kept row the host's state (or the first whole listing) doesn't name is removed then.
@@ -85,7 +97,8 @@ export function createPaseoWorkspaces(client: PluginClientContext, hooks: { onAd
   if (recalled.value) { seed(recalled.value as PaseoWorkspaceLite[]); if (seeded.size) version++; }
   const offKeep = registerLastKnown("paseo", () => map.size ? [...map.values()] : null);
   const unsubscribe = client.paseo.workspaces.subscribe(update => {
-    if (update.kind === "remove") remove(update.id);
+    // Paseo removes a workspace once its archive is done: the hiding entry now waits only for Follow-up's own list.
+    if (update.kind === "remove") { archiving.delete(update.id); confirmRemoval(update.id, ARCHIVED); remove(update.id); }
     else { seeded.delete(update.workspace.id); put(update.workspace as Descriptor); }
   });
   void (async () => {
@@ -164,9 +177,27 @@ export function createPaseoWorkspaces(client: PluginClientContext, hooks: { onAd
     return () => { off?.(); off = null; };
   };
 
+  /**
+   * an-archive-hides-the-row-at-once: Paseo's own Archive hides the row from its client state on the click, long
+   * before the host says `archivingAt`. Every change of the state's list is read here (`adopt` reads it only once): a
+   * workspace this list has that leaves the state is being archived (hidden now), and one that comes back (Undo, or
+   * a refused archive) shows again. An empty list is a reconnect, never an archive.
+   */
+  let hostIds: ReadonlySet<string> | null = null;
+  const hostGone = new Set<string>();
+  const watchHost = (ids: readonly string[]) => {
+    if (stopped) return;
+    const now = new Set(ids);
+    if (!now.size) return;
+    if (hostIds) for (const id of hostIds) if (!now.has(id) && map.has(id)) { hostGone.add(id); hideArchived(id); }
+    for (const id of [...hostGone]) if (now.has(id)) { hostGone.delete(id); if (!archiving.has(id)) dropRemoval(id, ARCHIVED); }
+    hostIds = now;
+  };
+
   return {
     subscribe(listener: () => void) { listeners.add(listener); return () => { listeners.delete(listener); }; },
     version: () => version,
+    watchHost,
     all: () => [...map.values()],
     listed: () => listedAll,
     get: (id: string) => map.get(id),
@@ -180,6 +211,9 @@ export function createPaseoWorkspaces(client: PluginClientContext, hooks: { onAd
 }
 export type PaseoWorkspaces = ReturnType<typeof createPaseoWorkspaces>;
 
+/** Hides a workspace being archived, unless an entry already does (a confirmed one stays confirmed). */
+function hideArchived(id: string) { if (!(removalStoreKey(id, ARCHIVED) in pendingRemovals())) hideNow(id, ARCHIVED); }
+
 /** Paseo 0.21+'s public `useWorkspaces`, or undefined on a host without client state (then the list reads every workspace once). */
 const hostWorkspacesHook = () => (pluginClient as { useWorkspaces?: unknown }).useWorkspaces;
 type UseWorkspaces = (query: { hosts?: readonly string[]; where: (w: HostWorkspace) => boolean }) => readonly unknown[];
@@ -190,13 +224,14 @@ type UseWorkspaces = (query: { hosts?: readonly string[]; where: (w: HostWorkspa
  * refs change. The hook throws outside the host's state provider: the boundary around this draws nothing then, and
  * another surface hands the state over.
  */
-function HostWorkspacesProbe({ paseo, hostId }: { paseo: Pick<PaseoWorkspaces, "adopt">; hostId: string | null }): null {
+function HostWorkspacesProbe({ paseo, hostId }: { paseo: Pick<PaseoWorkspaces, "adopt"> & Partial<Pick<PaseoWorkspaces, "watchHost">>; hostId: string | null }): null {
   // The newest snapshot seen per id (`where` runs only when the host's list changes); the refs say which exist now.
   const seen = useRef(new Map<string, HostWorkspace>());
   const query = useMemo(() => ({ ...(hostId ? { hosts: [hostId] } : {}), where: (w: HostWorkspace) => { seen.current.set(w.id, w); return true; } }), [hostId]);
   const refs = (hostWorkspacesHook() as UseWorkspaces)(query);
   useEffect(() => {
     const workspaces = refs.map(r => seen.current.get((r as { id: string }).id)).filter((w): w is HostWorkspace => !!w);
+    paseo.watchHost?.(workspaces.filter(w => !w.archivingAt).map(w => w.id));
     return paseo.adopt({ subscribe: () => () => undefined, getSnapshot: () => ({ workspaces }) }, hostId);
   }, [paseo, refs, hostId]);
   return null;
@@ -213,7 +248,7 @@ function OlderHost({ paseo }: { paseo: Pick<PaseoWorkspaces, "adopt"> }): null {
  * and the header button render it; the first one inside the host's state provider wins, the rest do nothing. A host
  * without `useWorkspaces` predates client state and lists once instead.
  */
-export function HostWorkspaces({ paseo, hostId }: { paseo: Pick<PaseoWorkspaces, "adopt"> | undefined; hostId?: string | null }): ReactNode {
+export function HostWorkspaces({ paseo, hostId }: { paseo: (Pick<PaseoWorkspaces, "adopt"> & Partial<Pick<PaseoWorkspaces, "watchHost">>) | undefined; hostId?: string | null }): ReactNode {
   if (!paseo) return null;
   if (typeof hostWorkspacesHook() !== "function") return createElement(OlderHost, { paseo });
   return createElement(ProbeBoundary, null, createElement(HostWorkspacesProbe, { paseo, hostId: hostId ?? notedHost() }));
@@ -255,8 +290,15 @@ export function useHomeModel(sources: HomeSources): HomeModel {
   const agentActivity = useSyncExternalStore(extras.subscribe, () => extras.agentActivity?.() ?? null, () => null);
   // Follow-up's language (invariant 199): the rows' converted text (the provider-quota line, invariant 494).
   const t = useText();
-  const deps = [inbox, live, paseo, extras, a, b, c, now, sort, priorities, overseer, hold, raised, compass, questions, agentActivity, t];
-  return useMemo(() => sharedHome(deps, () => buildHome({ rows: inbox.rows(), tracked: live.all(), paseo: paseo.all(), now: Date.now(), sort, priorities, hidden: overseer ? [overseer] : [], hold, compass, raised, questions, agentActivity, t })), deps);
+  // an-archive-hides-the-row-at-once (invariant 1139): a workspace being archived is gone from the model's inputs.
+  const archived = archivingIds(useSyncExternalStore(subscribePendingRemovals, pendingRemovals, pendingRemovals));
+  // Settled once Paseo confirmed and both copies dropped it (read from the stores, never the filtered inputs).
+  useEffect(() => { if (archived.size) { const gone = settledArchives(pendingRemovals(), live.all(), paseo); if (gone.length) settleRemovals(gone); } }, [archived, live, paseo, b, c]);
+  const deps = [inbox, live, paseo, extras, a, b, c, now, sort, priorities, overseer, hold, raised, compass, questions, agentActivity, t, archived];
+  return useMemo(() => sharedHome(deps, () => {
+    const { rows, tracked, paseo: workspaces } = withoutArchiving({ rows: inbox.rows(), tracked: live.all(), paseo: paseo.all() }, archived);
+    return buildHome({ rows, tracked, paseo: workspaces, now: Date.now(), sort, priorities, hidden: overseer ? [overseer] : [], hold, compass, raised, questions, agentActivity, t });
+  }), deps);
 }
 
 /**

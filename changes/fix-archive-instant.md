@@ -1,0 +1,1 @@
+- Archiving a workspace takes it off Home and the sidebar at once, whether you archive from Follow-up or from Paseo. It comes back if the archive fails or you undo it.

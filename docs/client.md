@@ -241,9 +241,17 @@ commits stay and Paseo can restore it. The confirm step says so for this workspa
 Paseo's workspace list already streams (`ArchiveFacts`: kind, `isPaseoOwnedWorktree`, `isDirty`, `diffStat`,
 `aheadOfOrigin`, a running status), never a new git read. Paseo's list streams `isDirty` only once something read the
 worktree's status, so while it's unknown (and no diff) the line says uncommitted changes, if any, are lost; it says
-the folder is clean only when Paseo says so. An Undo from Paseo's own app cancels the archive: the row stays and the
-toast says so. A refusal shows the error toast with Paseo's reason and the
-row stays. Agents archive with Paseo's own `archive_workspace` tool (the `ROW_ACTIONS` exemption). Follow-up never
+the folder is clean only when Paseo says so. The workspace leaves every Follow-up list on the click
+(`an-archive-hides-the-row-at-once`, invariant 1139): the confirm puts `<workspaceId>/archive` in
+`client/pending-removals.ts` before Paseo's request, and Home's one model (Home, the sidebar view, Catch up, every
+count) reads its inputs through `withoutArchiving` (`shared/optimistic-removals.ts`). An Undo from Paseo's own app
+cancels the archive: the row is back and the toast says so. A refusal brings the row back with the error toast and
+Paseo's reason. Paseo's own Archive hides the row the same way: Paseo drops it from its client state on the click, and
+the list (`watchHost` in `client/home-data.ts`, which reads every change of that state, not only the first) hides a
+workspace that leaves it and shows it again when it comes back (Undo, a refusal); Paseo's descriptor saying
+`archivingAt` does the same for an archive started anywhere else (an agent, another client). The entry settles once
+Paseo confirmed and both copies dropped the workspace (`settledArchives`), at most `CONFIRMED_KEEP_MS` after the
+confirm. Agents archive with Paseo's own `archive_workspace` tool (the `ROW_ACTIONS` exemption). Follow-up never
 archives by itself (invariants 6 and 87, `tests/archive-on-click.test.ts`).
 
 The same menu opens from the workspace panel header's More button (`client/panel-menu.tsx`, the workspace's own
