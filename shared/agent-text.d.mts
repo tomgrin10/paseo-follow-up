@@ -47,6 +47,8 @@ export function demotedNotice(demoted: { at?: string; to?: string; by?: string; 
 export const backgroundWorkInstruction: string;
 export const waitInstruction: string;
 export const needsYouInstruction: string;
+export const assistantSubagentNudge: string;
+export function startsSubagent(toolName: unknown, input: unknown): boolean;
 export const overseerInstruction: string;
 export const channelReplyInstruction: string;
 export const channelReplyInstructions: { telegram: string; slack: string };

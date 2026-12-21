@@ -328,6 +328,18 @@ export const channelReplyInstructions = {
   telegram: channelReplyInstruction,
   slack: "Answer on Slack with slack_send (short, Slack mrkdwn: *bold*, _italic_, `code`; a new key per answer); a reply in this chat doesn't reach their phone.",
 };
+/**
+ * assistant-hands-big-work-to-a-workspace: the one nudge the Assistant gets when it starts a subagent anyway (PostToolUse
+ * in server/agent-hook.mjs). No block: the subagent runs; the next big job goes to a workspace.
+ */
+export const assistantSubagentNudge = "You started a subagent. Work that needs subagents goes to its own workspace instead: start_workspace with pr=false, the goal and a short brief, so it gets a sidebar, tasks and cards and the developer can follow it. Let this one finish.";
+/** Whether a tool call starts a subagent: Claude Code's Agent (Task before it), Paseo's create_agent, or `paseo run` in a shell. */
+export function startsSubagent(toolName, input) {
+  const name = String(toolName ?? "");
+  if (name === "Agent" || name === "Task" || /(?:^|__)create_agent$/.test(name)) return true;
+  const command = input && typeof input === "object" ? input.command : null;
+  return /^(?:Bash|shell|exec_command)$/.test(name) && typeof command === "string" && /(?:^|[\s;&|(])paseo\s+(?:run|agent\s+(?:create|run))\b/.test(command);
+}
 export const overseerInstruction = "You are Follow-up's Assistant. Answer status questions yourself; route the rest with route_candidates and send_to_agent; ask with needs_you kind=decision when unsure; start_workspace only when the developer asked or approved, passing the keys, never your summary of an issue (the new agent reads it itself). Never merge, post to people or archive.";
 /** The action tools' role text (agent parity): every root agent. */
 export const actionInstruction = "Follow-up's actions do anything the developer can click, in any tracked workspace or Settings tab: find one with find_action, run it with run_action. Read freely; act only when the developer asks (\"assign reviewers on all\": list_prs {needs_reviewers: true}, then add_reviewers with those keys, then confirm the plan), including for other agents. Never sign yourself off or answer your own brief.";

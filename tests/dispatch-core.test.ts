@@ -66,7 +66,7 @@ test("every built-in is valid data and uses only known placeholders", () => {
 
 test("a saved list keeps its order, and a built-in it lacks is appended", () => {
   const saved = [builtinAction("plan"), { ...builtinAction("pr"), hidden: true }];
-  assert.deepEqual(effectiveActions(saved).map(a => a.id), ["plan", "pr", "investigate", "open", "checkout"]);
+  assert.deepEqual(effectiveActions(saved).map(a => a.id), ["plan", "pr", "investigate", "open", "checkout", "task"]);
   assert.deepEqual(actionsFor(effectiveActions(saved), "text").map(a => a.id), ["plan", "investigate"]);
 });
 

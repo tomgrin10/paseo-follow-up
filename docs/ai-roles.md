@@ -167,7 +167,8 @@ filters rather than inventing server behaviour. Rename tests share it.
 
 ## The Assistant (beta)
 
-One long-lived agent the developer talks to about all workspaces. It routes asks and never does the work.
+One long-lived agent the developer talks to about all workspaces. It routes asks and never does the work: quick things
+it answers itself, bigger work goes to a new workspace.
 
 - **Files:**
   - `shared/overseer.ts`: the label `OVERSEER_LABEL`, the digest, routing scores.
@@ -183,7 +184,7 @@ One long-lived agent the developer talks to about all workspaces. It routes asks
   while background work is paused. The hook injects it at each UserPromptSubmit.
 - **Its tools** come through `follow.overseer-act`: `workstreams`, `agent_digest` (the transcript on disk for an
   unloaded agent, never its timeline), `route_candidates`, `send_to_agent`, `start_workspace` (dry run, then
-  confirm; it runs as Dispatch's Create PR, [dispatch.md](dispatch.md); `provider`, `model` and `thinking` pick the new
+  confirm; it runs as Dispatch's Create PR, or with `pr: false` as Do the work, [dispatch.md](dispatch.md); `provider`, `model` and `thinking` pick the new
   agent, as Dispatch's Agent chip does) and `rerank`.
 - **A forward comes from the Assistant.** `send_to_agent` queues the developer's words with the Assistant's own agent
   as the sender (`from` on the queue item, Paseo's `sourceAgentId`), so the agent's chat shows Paseo's "Sent by
@@ -199,6 +200,23 @@ One long-lived agent the developer talks to about all workspaces. It routes asks
   carries a request id and how to answer, and the answer goes back to where the developer asked
   ([channels.md](channels.md#answers-come-back)). `agent_digest` lists the workspace's open tasks, so status
   questions are answered without asking the agent.
+- **Big work goes to a workspace** (invariant 1137, `assistant-hands-big-work-to-a-workspace`; `shared/handoff.ts`,
+  `server/handoffs.ts`). Quick things are the Assistant's own: answers, lookups, a single action, a short read-only
+  check. A job that needs subagents, code changes or a PR, or a long run goes to a new top-level workspace with
+  `start_workspace` and `pr: false`: New's hidden Do the work action (`HANDOFF_ACTION`, its line `HANDOFF_LINE`: the
+  whole job there, subagents when they help, a PR only if it changes code, Done when finished). `task` is the goal plus
+  a short brief pointing at what the Assistant found. Its own main agent runs it, never parented to the Assistant, so
+  the work has a sidebar, tasks, PR tracking, cards and Needs you like any other. The developer's request is the
+  go-ahead for a job with no issue key (`asksForWork`: an instruction, not a question or a "don't", read from their
+  words without a channel's envelope, `channelWords`); a key still needs its own approval (invariant 105). The start
+  is kept in `handoffs.json` with where it was asked (this chat, Telegram, Slack); once the workspace exists, each new
+  question its agent opens (`ask_question`, `needs_you` decisions) and each Done that holds, Follow-up queues the
+  Assistant one message (once per key, to the live Assistant only, never one it starts for this) with the workspace's
+  name and link (`workspaceLink`: `https://app.paseo.sh/h/<server id>/workspace/<id>`, Paseo's own route), and the
+  Assistant says it there in one line. The ask stays the workspace's card in Needs you; nothing is copied. A handoff
+  queued for another host isn't reported back. If the Assistant starts a subagent anyway (Claude Code's Agent, Paseo's
+  `create_agent`, `paseo run`), the hook's PostToolUse adds one plain line pointing at `start_workspace` pr=false, at
+  most once in 10 minutes (`assistantSubagentNudge`); nothing is blocked.
 - **What it can't do:** merge, archive or post anywhere.
 - **Overrides.** `FOLLOW_UP_OVERSEER_PROVIDER` overrides the model, for isolated test daemons only.
 - **UI.** Home's Assistant card (`client/home.tsx`) and the Command Center item "Ask the Assistant"

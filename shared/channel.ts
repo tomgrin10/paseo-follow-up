@@ -163,6 +163,17 @@ export function channelOf(text: string): ChannelId | null {
   return m ? CHANNELS.find(c => CHANNEL_NAMES[c] === m[1]) ?? null : null;
 }
 
+/**
+ * The developer's own words in a message: a channel message (`channelInput`) without its header line and its reply
+ * line, anything else as it is. The Assistant's checks of what the developer asked (shared/overseer.ts `asksForWork`)
+ * read these, never the envelope Follow-up wrapped them in.
+ */
+export function channelWords(text: string): string {
+  if (!channelOf(text)) return text;
+  const replies = new Set(Object.values(channelReplyInstructions).map(r => r.trim()));
+  return text.trimStart().split("\n").slice(1).filter(line => !replies.has(line.trim())).join("\n").trim();
+}
+
 /** Exponential backoff with full jitter: `min * 2^(failures-1)`, capped at `max`, then a random part of it (at least `min`). */
 export function backoffMs(failures: number, { min = 1_000, max = 60_000, random = Math.random } = {}): number {
   const ceiling = Math.min(max, min * 2 ** Math.max(0, failures - 1));

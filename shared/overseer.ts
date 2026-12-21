@@ -13,6 +13,7 @@ import type { Priority } from "./priorities";
 import { githubRefsIn, prRef } from "./forge";
 import { keysFromBranch, linearKeyMatches, linearKeysIn } from "./about";
 import { lazySchema } from "./lazy-schema";
+import { channelWords } from "./channel";
 
 /**
  * The Overseer (1.4.0-beta.0): one long-lived agent the developer talks to about the work and the other agents.
@@ -454,6 +455,22 @@ export function startApproval(message: string | null | undefined, proposal?: str
     return { keys: named.length ? named : proposed.length ? proposed : null, declined, via: "yes" };
   }
   return null;
+}
+
+/**
+ * Whether the developer's latest message asks for work to be done (assistant-hands-big-work-to-a-workspace): some
+ * clause, past polite openers, is an instruction of two words or more that isn't a question about the state of things
+ * or a "don't". The Assistant's handoff of work with no issue (start_workspace pr=false) needs only this: the
+ * developer asked for the job, and the Assistant moves it to a workspace instead of doing it in its own chat. A
+ * handoff that names a key still needs that key approved, as any start does.
+ */
+export function asksForWork(message: string | null | undefined): boolean {
+  const m = channelWords((message ?? "").trim());
+  if (!m || m.startsWith(ANSWER_PREFIX)) return false;
+  return clauses(m).some(clause => {
+    const c = clause.replace(OPENER, "").trim();
+    return c.split(/\s+/).length >= 2 && !WH_QUESTION.test(c) && !NEGATION.test(c);
+  });
 }
 
 /**

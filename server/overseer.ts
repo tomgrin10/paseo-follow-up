@@ -20,10 +20,12 @@ import { classify, latestPrompt, ledgerSender, type Sources } from "./inbox-clas
 import { relayPrompt, type RelayOrigin } from "../shared/relay";
 import { channelOf, CHANNEL_NAMES } from "../shared/channel";
 import {
-  EMPTY_OVERSEER, OVERSEER_LABEL, OVERSEER_TITLE, LEGACY_OVERSEER_TITLE, approvalCovers, developerNote, startApproval, workRefs, startRefusal, branchFor, digestFile, forwardText, forwardedSender, linearKeys,
+  EMPTY_OVERSEER, OVERSEER_LABEL, OVERSEER_TITLE, LEGACY_OVERSEER_TITLE, approvalCovers, asksForWork, developerNote, startApproval, workRefs, startRefusal, branchFor, digestFile, forwardText, forwardedSender, linearKeys,
   overseerStateSchema, pageRows, type DigestFile, routeDecision, scoreCandidates, workspaceTitleFor, workstreams, type OverseerState, type WorkstreamRow,
 } from "../shared/overseer";
 import { overseerPrompt } from "./overseer-prompt-source";
+import { HANDOFF_ACTION, HANDOFF_LINE } from "../shared/dispatch";
+import { HANDOFF_REFUSAL, handoffNote, type HandoffOrigin } from "../shared/handoff";
 import { isLoaded, type LoadSignals } from "../shared/agent-load";
 import { conversationGone } from "./agent-load";
 import { transcriptTail } from "./transcript";
@@ -52,7 +54,7 @@ export type OverseerPaseo = {
 /** The backstop: while an Overseer exists, its digest is built at least this often, so the hook's fallback is bounded. */
 export const DIGEST_BACKSTOP_MS = 10 * 60_000;
 
-type StartArgs = { task?: string; title?: string; project?: string; linear_key?: string; base?: string; provider?: string; model?: string; thinking?: string; host?: string };
+type StartArgs = { task?: string; title?: string; project?: string; linear_key?: string; base?: string; provider?: string; model?: string; thinking?: string; host?: string; pr?: boolean };
 /** start_workspace's own agent pick, or null when it names none (New's default agent). */
 const agentPickOf = (a: StartArgs): AgentPick | null => a.provider || a.model || a.thinking ? { ...(a.provider ? { provider: a.provider } : {}), ...(a.model ? { model: a.model } : {}), ...(a.thinking ? { thinking: a.thinking } : {}) } : null;
 
@@ -66,6 +68,11 @@ export type OverseerDispatch = {
 
 export type OverseerDeps = {
   directory: string;
+  /**
+   * The Assistant's handoffs (server/handoffs.ts, assistant-hands-big-work-to-a-workspace): a start with pr=false is
+   * recorded with where it was asked, so the workspace's start, Done and asks come back there. Absent (tests): not kept.
+   */
+  handoffs?: { started(input: { dispatchId?: string; workspaceId?: string; agentId?: string; title: string; origin: HandoffOrigin }): Promise<void> };
   store: { snapshot(): Promise<State> };
   inbox: { list(): Promise<{ rows: InboxRow[] }>; brief(agentId: string): Promise<Brief | null>; noteDelivery(agentId: string, messageId: string | null, by?: "developer"): Promise<void> };
   priorities: { read(): Promise<Priority[]> };
@@ -179,6 +186,9 @@ export const OVERSEER_INPUT: Record<OverseerTool, z.ZodType> = {
     provider: z.string().trim().min(1).max(60).optional(), model: z.string().trim().min(1).max(120).optional(), thinking: z.string().trim().min(1).max(60).optional(),
     // Where it starts (invariant 505): a host's label or id; another host's start is queued and goes through the app.
     host: z.string().trim().min(1).max(200).optional(),
+    // false: the Assistant's handoff of a job that needs no PR (assistant-hands-big-work-to-a-workspace), New's hidden
+    // "task" action; absent or true, Create PR.
+    pr: z.boolean().optional(),
     planId: id.optional(), confirm: z.boolean().optional() }),
 };
 
@@ -649,12 +659,16 @@ export class Overseer {
    * The new-workspace gate for the Overseer's own dispatch (the-overseer-starts-what-the-developer-asked): a blocker,
    * or null when the developer's latest message asked for or approved a workspace for this key (null: no key).
    */
-  async newWorkspaceGate(paseo: OverseerPaseo, key: string | null): Promise<string | null> {
+  async newWorkspaceGate(paseo: OverseerPaseo, key: string | null, handoff = false): Promise<string | null> {
     const s = await this.state();
     if (!s.agentId) return null;
     const [turn, teams] = await Promise.all([this.developerTurn(paseo, s.agentId), this.teams()]);
     const approval = startApproval(turn.message, turn.proposal, teams);
-    return approval && approvalCovers(approval, key) ? null : startRefusal(approval, key);
+    if (approval && approvalCovers(approval, key)) return null;
+    // assistant-hands-big-work-to-a-workspace: a job the developer just asked for (no issue key) moves to a workspace
+    // on that request alone; the Assistant doesn't ask "start a workspace?" for work it was told to do.
+    if (handoff && !key && asksForWork(turn.message)) return null;
+    return handoff && !key ? HANDOFF_REFUSAL : startRefusal(approval, key);
   }
 
   /**
@@ -673,19 +687,22 @@ export class Overseer {
     // has no other home, so its task text is the source.
     const note = developerNote(await this.lastDeveloperMessage(paseo, s.agentId!), key, teams);
     const source = key ?? args.task!;
-    const input = { source, ...(note && note !== source.trim() ? { note } : {}), actionId: "pr", ...(project ? { projectId: project.id } : {}), ...(args.base ? { base: args.base } : {}), ...(args.title ? { title: args.title } : {}), ...(agentPickOf(args) ? { agent: agentPickOf(args) } : {}) };
+    const input = { source, ...(note && note !== source.trim() ? { note } : {}), actionId: args.pr === false ? HANDOFF_ACTION : "pr", ...(project ? { projectId: project.id } : {}), ...(args.base ? { base: args.base } : {}), ...(args.title ? { title: args.title } : {}), ...(agentPickOf(args) ? { agent: agentPickOf(args) } : {}) };
     const actor = agentActor(s.agentId!, OVERSEER_TITLE);
     const where = resolveDispatchHost(args.host, this.d.fleet?.record?.() ?? null, "start_workspace");
     if (where.kind === "refused") throw new Error(where.message);
     if (where.kind === "other") { const { agent, ...rest } = input; return this.planRemote(paseo, where, { ...rest, ...(agent ? { agent } : {}), ...(args.project ? { projectId: project?.name ?? args.project } : {}) }, key); }
     const p = await dispatcher.preview(input, actor);
     const blockers = [...p.blockers];
+    const origin = args.pr === false ? await this.relayOrigin(paseo, s.agentId!) : null;
     if (wanted && !project) blockers.unshift(`No project "${args.project}".`);
     const plan = { title: p.title, branch: p.branch, base: p.base?.name ?? null, project: p.where.projectName, ...(p.agent ? { agent: p.agent } : {}), firstMessage: p.instructions };
     const planId = blockers.length ? null : randomUUID();
     if (planId) this.plans.set(planId, { expiresAt: this.now() + 10 * 60_000, run: async () => {
       const out = await dispatcher.dispatch({ ...input, expectHash: p.hash }, actor);
-      return { started: true, dispatchId: out.dispatchId, title: out.record.title, branch: out.record.branch, project: out.record.projectName, note: "Starting in the background; the developer sees it in New's recent list and can Undo for 10 minutes." };
+      // A handoff is remembered with where the request came from, so the workspace's Done and asks come back there.
+      if (args.pr === false) await this.d.handoffs?.started({ dispatchId: out.dispatchId, title: out.record.title, origin }).catch(() => undefined);
+      return { started: true, dispatchId: out.dispatchId, title: out.record.title, branch: out.record.branch, project: out.record.projectName, note: args.pr === false ? handoffNote(out.record.title, origin) : "Starting in the background; the developer sees it in New's recent list and can Undo for 10 minutes." };
     } });
     return { dryRun: true, planId, plan, blockers, next: planId ? `Call start_workspace with confirm=true and planId=${planId}. Then tell the developer in one line.` : "Blocked; resolve the blockers first." };
   }
@@ -726,14 +743,14 @@ export class Overseer {
     const base = args.base ?? "main";
     const blockers: string[] = [];
     if (!project) blockers.push(projects.length ? `Pick a project: ${projects.slice(0, 8).map(p => p.name).join(", ")}.` : "No Paseo project is available.");
-    const gate = await this.newWorkspaceGate(paseo, key ?? workRefs([task])[0] ?? null);
+    const gate = await this.newWorkspaceGate(paseo, key ?? workRefs([task])[0] ?? null, args.pr === false);
     if (gate) blockers.push(gate);
     const pickArgs = agentPickOf(args);
     // A partial pick keeps the rest of the agent this path starts without one (the provider below, in bypass on Claude).
     const fallback = this.d.provider?.split("/")[0] ?? "claude";
     const own = pickArgs ? resolveAgentPick(pickArgs, await this.d.catalog?.().catch(() => null), { provider: fallback }) : null;
     if (own?.refusal) blockers.push(own.refusal);
-    const plan = { title, branch, base, project: project?.name ?? null, ...(own ? { agent: [own.pick.provider, own.pick.model, own.pick.thinking].filter(Boolean).join(" ") } : {}), firstMessage: await this.firstMessage(paseo, s, task, key) };
+    const plan = { title, branch, base, project: project?.name ?? null, ...(own ? { agent: [own.pick.provider, own.pick.model, own.pick.thinking].filter(Boolean).join(" ") } : {}), firstMessage: await this.firstMessage(paseo, s, task, key, args.pr === false) };
     const planId = blockers.length ? null : randomUUID();
     if (planId) this.plans.set(planId, { expiresAt: this.now() + 10 * 60_000, run: async () => {
       // Work with no issue and no asked-for title gets Paseo's own AI name from the task (invariant 458).
@@ -743,15 +760,19 @@ export class Overseer {
       const providerId = own?.pick.provider ?? fallback;
       const selection = own?.pick.model ? `${providerId}/${own.pick.model}` : await providerModel(paseo, providerId);
       const agent = await w.agents.create({ config: { provider: selection, ...(providerId === "claude" ? { modeId: "bypassPermissions" } : {}), ...(own?.pick.thinking ? { thinkingOptionId: own.pick.thinking } : {}) }, title, prompt: plan.firstMessage });
-      return { started: true, workspaceId: w.id, agentId: agent.id, title, branch };
+      const origin = args.pr === false ? await this.relayOrigin(paseo, s.agentId!) : null;
+      if (args.pr === false) await this.d.handoffs?.started({ workspaceId: w.id, agentId: agent.id, title, origin }).catch(() => undefined);
+      return { started: true, workspaceId: w.id, agentId: agent.id, title, branch, ...(args.pr === false ? { note: handoffNote(title, origin) } : {}) };
     } });
     return { dryRun: true, planId, plan, blockers, next: planId ? `Call start_workspace with confirm=true and planId=${planId}. Then tell the developer in one line.` : "Blocked; resolve the blockers first." };
   }
   /** The fallback's first message: an issue by its key plus the developer's own words; work with no issue, its task. */
-  private async firstMessage(paseo: OverseerPaseo, s: OverseerState, task: string, key: string | null): Promise<string> {
+  private async firstMessage(paseo: OverseerPaseo, s: OverseerState, task: string, key: string | null, handoff = false): Promise<string> {
     const note = developerNote(await this.lastDeveloperMessage(paseo, s.agentId!), key, await this.teams());
-    if (!key) return forwardText(note && note !== task.trim() ? `${task}\n\n${note}` : task);
-    return forwardText(`Work on ${key}. Read the issue and its comments yourself.${note ? `\n\n${note}` : ""}`);
+    // The handoff's line is New's "task" action's (one wording for both paths).
+    const how = handoff ? `\n\n${HANDOFF_LINE}` : "";
+    if (!key) return forwardText(`${note && note !== task.trim() ? `${task}\n\n${note}` : task}${how}`);
+    return forwardText(`Work on ${key}. Read the issue and its comments yourself.${how}${note ? `\n\n${note}` : ""}`);
   }
   private async confirm(planId: string | undefined) {
     if (!planId) throw new Error("start_workspace: confirm needs the planId from the dry run.");

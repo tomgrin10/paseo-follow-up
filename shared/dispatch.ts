@@ -52,7 +52,7 @@ export const ACTION_ICONS = ["git-pull-request", "file-text", "search", "folder-
  */
 export const PLACEHOLDERS = ["title", "url", "key", "body", "words", "kind", "team", "repo", "base", "branch", "why"] as const;
 export type Placeholder = typeof PLACEHOLDERS[number];
-export const BUILTIN_IDS = ["pr", "plan", "investigate", "open", "checkout"] as const;
+export const BUILTIN_IDS = ["pr", "plan", "investigate", "open", "checkout", "task"] as const;
 export type BuiltinId = typeof BUILTIN_IDS[number];
 /** "issue": anything that isn't a pull request (a Linear issue, a GitHub issue, a link, typed text). */
 export const APPLIES = ["issue", "pr"] as const;
@@ -91,6 +91,9 @@ const builtin = (a: Omit<DispatchAction, "builtin" | "by" | "agent" | "hidden" |
   branch: a.branch ?? "source-or-title", follow: a.follow, appliesTo: a.appliesTo ?? ["issue"], hidden: a.hidden ?? false, builtin: a.id as DispatchAction["builtin"],
 });
 
+/** What a handed-over job's agent is told about how to run it: New's "task" action and the Assistant's own start say it. */
+export const HANDOFF_LINE = "Do the whole job in this workspace, with subagents when they help. Open a PR only if it changes code; declare Done when it's finished.";
+
 /** The built-in set, in order. The first visible one is Enter, the second Option+Enter. Nothing here names a team, repo or person. */
 export const BUILTIN_ACTIONS: readonly DispatchAction[] = [
   builtin({ id: "pr", name: "Create PR", icon: "git-pull-request", description: "Build it and open a PR",
@@ -108,7 +111,14 @@ export const BUILTIN_ACTIONS: readonly DispatchAction[] = [
   builtin({ id: "checkout", name: "Check out PR", icon: "git-branch", description: "A worktree on the PR's branch", appliesTo: ["pr"],
     instructions: "You're on {branch}, checked out from {key} “{title}” ({url}) in {repo}.\nRead {key} yourself, all of it: description, review threads, linked docs.\nThen wait for the developer.",
     workspace: "worktree", follow: { goalFromSource: false, specFromArtifact: false, askWhenPlanReady: false } }),
+  // The Assistant's handoff (assistant-hands-big-work-to-a-workspace): work that needs subagents or a long run but not
+  // necessarily a PR. Hidden: start_workspace with pr=false (and dispatch's actionId "task") picks it.
+  builtin({ id: "task", name: "Do the work", icon: "play", description: "Any job; a PR only if it changes code", hidden: true,
+    instructions: `Work on {key} “{title}” ({url}).\nRead {key} yourself, all of it: comments, attachments, linked docs and threads.\n${HANDOFF_LINE}\n\n{why}\n\n{words}`,
+    workspace: "worktree", follow: { goalFromSource: true, specFromArtifact: false, askWhenPlanReady: false } }),
 ];
+/** The hidden action the Assistant hands big work over with (start_workspace pr=false): no PR unless it changes code. */
+export const HANDOFF_ACTION = "task" satisfies BuiltinId;
 export const builtinAction = (id: BuiltinId) => BUILTIN_ACTIONS.find(a => a.id === id)!;
 /**
  * Instructions a built-in shipped with before (up to 2.4.0-beta.4: coaching plus the pasted issue `{body}`; up to

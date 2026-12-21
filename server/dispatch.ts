@@ -88,9 +88,10 @@ export type DispatchDeps = {
   paseo(): Promise<DispatchPaseo | null>;
   /**
    * A blocker for this caller and source (the Overseer's new-workspace gate: the developer approved this key), or
-   * null. `key`: the source's Linear key, null for any other source.
+   * null. `key`: the source's Linear key, null for any other source. `actionId`: the action it would run ("task" is
+   * the Assistant's handoff, which the developer's own request covers).
    */
-  gate?(actor: Actor, key: string | null): Promise<string | null>;
+  gate?(actor: Actor, key: string | null, actionId?: string | null): Promise<string | null>;
   /** After the agent starts: link the source, set the goal. Best effort. */
   afterCreate?(record: DispatchRecord, source: DispatchSource, action: DispatchAction): Promise<void>;
   /** Pasted images on disk (server/image-store.ts). Absent (tests): images are refused. */
@@ -237,7 +238,7 @@ export class DispatchService {
       team: source.team, repo, base: base?.name ?? "", branch: branch ?? (pr ? `the PR's branch` : ""), why,
     }, input.note) : "";
     // The source's key of either kind: a Linear key, or a GitHub issue's or PR's owner/repo#N (invariant 417).
-    const gate = await this.d.gate?.(actor, source.kind === "linear" || source.kind === "issue" || source.kind === "pr" ? source.key ?? null : null).catch(() => null);
+    const gate = await this.d.gate?.(actor, source.kind === "linear" || source.kind === "issue" || source.kind === "pr" ? source.key ?? null : null, action?.id ?? null).catch(() => null);
     if (gate) blockers.push(gate);
     // This dispatch's own agent (the Agent chip, dispatch's `agent`, start_workspace's provider/model/thinking): ids or
     // labels, checked against Paseo's catalog by the one check (invariant 369).

@@ -1,0 +1,1 @@
+- When you give the Assistant a bigger job, it starts a new workspace for it instead of running helper agents in its own chat, so the work gets its own sidebar, tasks and cards. It tells you where the work went, and tells you again, with a link, when it finishes or needs you, in the same place you asked: the Assistant's chat, Telegram or Slack.

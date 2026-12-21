@@ -7,7 +7,7 @@ import { realpathSync } from "node:fs";
 import { createHash, randomUUID } from "node:crypto";
 // One place for Follow-up's words and the one turn-end decision (shared/agent-text.mjs, shared/turn-checks.mjs).
 // scripts/build.mjs inlines both into hook-source.ts, so the copy in the data directory still imports nothing else.
-import { featuresOff, named, detachedNotice, quietInstruction, stopReason, nudgeReasonFor, syncBookkeeping, syncCall, checksLineFor, pollNudge, pollNudgeGitlab, workspaceText, demotedNotice, needsYouInstruction, actionInstruction, overseerInstruction, waitInstruction, backgroundWorkInstruction, runLineChange, stillOpenLine, openAskLine, unlinkedBriefLine, dispositionLine } from "../shared/agent-text.mjs";
+import { assistantSubagentNudge, startsSubagent, featuresOff, named, detachedNotice, quietInstruction, stopReason, nudgeReasonFor, syncBookkeeping, syncCall, checksLineFor, pollNudge, pollNudgeGitlab, workspaceText, demotedNotice, needsYouInstruction, actionInstruction, overseerInstruction, waitInstruction, backgroundWorkInstruction, runLineChange, stillOpenLine, openAskLine, unlinkedBriefLine, dispositionLine } from "../shared/agent-text.mjs";
 import { unlinkedHandoff, isAskInput, isAgentReport, ownerBlock, readOnlyCall, pickNudges, nothingMovingBlock, closedBlock, turnEndDecision, reportCall, answerPrompt, developerPrompt, hasPartTool, sessionToolsFor, restartNoticeFor, dueBlock, bookkeepingTurn, treeFingerprint, runStat, TREE_GIT_TIMEOUT_MS, developerText, developerAsk, turnId, disposingCall, clearedTurn, pickDisposition, openWork, promisesLater, promptDone } from "../shared/turn-checks.mjs";
 import { ProgressLog, progressLines, reduceProgressRun } from "../shared/progress-run.mjs";
 
@@ -311,6 +311,16 @@ async function main() {
     if (event.hook_event_name === "SessionStart") {
       const extras = [...await nativeExtras(await json(join(directory, "brief.json")).catch(() => null)), ...await waitExtras()];
       if (extras.length) process.stdout.write(JSON.stringify({ hookSpecificOutput: { hookEventName: "SessionStart", additionalContext: extras.join("\n\n") } }) + "\n");
+      return;
+    }
+    // assistant-hands-big-work-to-a-workspace: one plain nudge when it starts a subagent anyway, at most once in 10 minutes.
+    if (event.hook_event_name === "PostToolUse") {
+      if (!startsSubagent(event.tool_name, event.tool_input) || !/^[\w-]+$/.test(agentId)) return;
+      const nudgedPath = join(directory, "hook-state", `overseer-nudged-${agentId}.json`);
+      const last = (await json(nudgedPath).catch(() => null))?.at;
+      if (typeof last === "number" && Date.now() - last < 10 * 60_000) return;
+      await save(nudgedPath, { at: Date.now() }).catch(() => undefined);
+      process.stdout.write(JSON.stringify({ hookSpecificOutput: { hookEventName: "PostToolUse", additionalContext: assistantSubagentNudge } }) + "\n");
       return;
     }
     if (event.hook_event_name !== "UserPromptSubmit") return;

@@ -123,7 +123,8 @@ answerable right there.
 ### An Assistant that knows all of it
 
 One agent with every workspace's context. Ask it anything from Home's search box, like "what's blocked on review?",
-and it answers or passes your words to the agent doing the work. It can re-rank the inbox too. Each morning it has a
+and it answers or passes your words to the agent doing the work. A bigger job it moves to a new workspace of its own,
+tells you where it went, and tells you again when that work finishes or needs you. It can re-rank the inbox too. Each morning it has a
 message for your day: what changed since yesterday and your main tasks, each a click from its workspace. It also connects your tools
 for you: Set up has it find what your agents can already reach (Slack, Linear, your calendar), test each with one read,
 and add what's missing after you OK the exact change. Today's message shows the sources it read as logos, red or amber
