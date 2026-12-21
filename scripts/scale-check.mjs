@@ -104,9 +104,10 @@ const LEAK_MB = Number(arg("leak-mb-per-min", "0"));
 // (scale-budget.mjs CI_YOUNG_CAP_MB has the why). test:scale passes it; test:scale:live doesn't, so the uncapped path,
 // which users run until Paseo can cap a plugin worker, is still measured on every PR.
 const YOUNG_CAP_MB = Number(arg("young-cap", "0"));
-const preloads = [(RETAIN_MB > 0 || LEAK_MB > 0) && `--require ${join(dirname(fileURLToPath(import.meta.url)), "scale-retain.cjs")}`, YOUNG_CAP_MB > 0 && `--max-semi-space-size=${YOUNG_CAP_MB}`];
+const preloads = [(RETAIN_MB > 0 || LEAK_MB > 0) && `--require ${join(dirname(fileURLToPath(import.meta.url)), "scale-retain.cjs")}`, YOUNG_CAP_MB > 0 && `--max-semi-space-size=${YOUNG_CAP_MB}`, `--require ${join(dirname(fileURLToPath(import.meta.url)), "idle-drop-trace.cjs")}`];
+const idleTraceDir = join(root, "idle-trace");
 // The live host's allocator env (LIVE_MALLOC_ENV), whatever the caller's shell has: CI and a local run measure alike.
-const env = harnessEnv(root, { home, strip: github?.strip ?? [], set: { ...LIVE_MALLOC_ENV, ...(RETAIN_MB > 0 ? { SCALE_RETAIN_MB: String(RETAIN_MB) } : {}), ...(LEAK_MB > 0 ? { SCALE_LEAK_MB_PER_MIN: String(LEAK_MB) } : {}), ...(traceFile ? { FOLLOW_UP_REQUEST_TRACE: traceFile } : {}), ...(heapDir || cpuDir || allocDir || RETAIN_MB > 0 || LEAK_MB > 0 || YOUNG_CAP_MB > 0 ? { NODE_OPTIONS: [...preloads, heapDir && `--heapsnapshot-signal=SIGUSR2 --diagnostic-dir=${heapDir}`, cpuDir && `--cpu-prof --cpu-prof-dir=${cpuDir}`, allocDir && `--require ${join(dirname(fileURLToPath(import.meta.url)), "alloc-prof.cjs")}`].filter(Boolean).join(" ") } : {}), ...(allocDir ? { FOLLOW_UP_ALLOC_PROF: allocDir, ...(process.env.FOLLOW_UP_ALLOC_PROF_WINDOWS ? { FOLLOW_UP_ALLOC_PROF_WINDOWS: process.env.FOLLOW_UP_ALLOC_PROF_WINDOWS } : {}) } : {}), ...(arg("cycles", null) ? { SCALE_GH_EPOCH: join(root, "gh-epoch") } : {}), ...(titleIndexCheck ? { CLAUDE_CONFIG_DIR: join(root, "claude") } : {}), PASEO_DAEMON_URL: counted, PASEO_RELAY_ENABLED: "false", ...(github?.env ?? {}) } });
+const env = harnessEnv(root, { home, strip: github?.strip ?? [], set: { ...LIVE_MALLOC_ENV, ...(RETAIN_MB > 0 ? { SCALE_RETAIN_MB: String(RETAIN_MB) } : {}), ...(LEAK_MB > 0 ? { SCALE_LEAK_MB_PER_MIN: String(LEAK_MB) } : {}), ...(traceFile ? { FOLLOW_UP_REQUEST_TRACE: traceFile } : {}), ...(heapDir || cpuDir || allocDir || RETAIN_MB > 0 || LEAK_MB > 0 || YOUNG_CAP_MB > 0 ? { NODE_OPTIONS: [...preloads, heapDir && `--heapsnapshot-signal=SIGUSR2 --diagnostic-dir=${heapDir}`, cpuDir && `--cpu-prof --cpu-prof-dir=${cpuDir}`, allocDir && `--require ${join(dirname(fileURLToPath(import.meta.url)), "alloc-prof.cjs")}`].filter(Boolean).join(" ") } : {}), ...(allocDir ? { FOLLOW_UP_ALLOC_PROF: allocDir, ...(process.env.FOLLOW_UP_ALLOC_PROF_WINDOWS ? { FOLLOW_UP_ALLOC_PROF_WINDOWS: process.env.FOLLOW_UP_ALLOC_PROF_WINDOWS } : {}) } : {}), ...(arg("cycles", null) ? { SCALE_GH_EPOCH: join(root, "gh-epoch") } : {}), ...(titleIndexCheck ? { CLAUDE_CONFIG_DIR: join(root, "claude") } : {}), SCALE_IDLE_TRACE: idleTraceDir, PASEO_DAEMON_URL: counted, PASEO_RELAY_ENABLED: "false", ...(github?.env ?? {}) } });
 const cli = async (...args) => JSON.parse((await exec("paseo", ["--home", home, "--json", ...args], { env, timeout: 120_000, maxBuffer: 8 << 20 })).stdout);
 let daemon = null; let client = null;
 // measurement-steps-say-where-they-stuck (scripts/deadline.mjs): the run ends at its deadline with a line naming the
@@ -420,6 +421,7 @@ try {
     phase = "the idle window";
     const t0 = await ticks(); const started = Date.now(); const requestsBefore = counter.snapshot();
     const idleSamples = [await rss()];
+    const dropAts = new Set(); const anonFile = [[Date.now(), await rss("RssAnon"), await rss("RssFile")]];
     // --live-mix <turns/min>,<rpcs/min>: the idle window carries live's load instead of none: awake agents end turns
     // with live-sized timelines (turn hooks read their tails) and an app reads the usual RPCs. Compare with a plain run.
     const mix = arg("live-mix", null)?.split(",").map(Number) ?? null; let nextTurn = Date.now(), nextRpc = Date.now(), turnN = 0, rpcN = 0;
@@ -448,11 +450,11 @@ try {
     let windowFrom = phased ? placeWindow() : started;
     const capAt = started + IDLE_SETTLE_WAIT_MS + IDLE_MS + IDLE_EXTRA_WINDOWS * (SETTLE_CLEAR_MS + IDLE_MS);
     while (Date.now() - windowFrom < IDLE_MS && !(phased && Date.now() >= capAt)) {
-      await sleep(500); idleSamples.push(await rss()); sampleAts.push(Date.now());
+      await sleep(500); idleSamples.push(await rss()); sampleAts.push(Date.now()); anonFile.push([Date.now(), await rss("RssAnon"), await rss("RssFile")]);
       if (phased) {
         if (Date.now() >= nextBeat) { nextBeat = Date.now() + 5_000; for (const at of await beatSettles()) settleAts.add(at); }
         const tail = idleSamples.slice(-SETTLE_DROP_SAMPLES - 1).map((mb, i, all) => ({ at: sampleAts[sampleAts.length - all.length + i], mb }));
-        for (const at of settleDrops(tail)) settleAts.add(at);
+        for (const at of settleDrops(tail)) { settleAts.add(at); dropAts.add(at); }
         windowFrom = placeWindow();
       }
       pollList();
@@ -471,6 +473,18 @@ try {
     const ended = Date.now(); const full = ended - windowFrom >= IDLE_MS / 2;
     const judgedFrom = !phased ? started : full ? windowFrom : Math.max(started, ended - IDLE_MS);
     const judged = idleSamples.filter((_, i) => sampleAts[i] >= judgedFrom);
+    // diag/idle-drops (not for merge): every idle sample, each settleDrops trigger, the heartbeat's settles and the
+    // worker's own GC and memoryUsage trace, in ms from the idle phase's start.
+    {
+      const TRACE_LEAD_MS = 60 * 1e3; const rel = at => at - started; const beat = await beatMemory();
+      const trace = (await readFile(join(idleTraceDir, `${pid}.jsonl`), "utf8").catch(() => "")).split("\n").filter(Boolean).map(l => { try { return JSON.parse(l); } catch { return null; } }).filter(x => x && x.at >= started - TRACE_LEAD_MS && x.at <= ended + TRACE_LEAD_MS);
+      console.log(`scale-diag-idle ${JSON.stringify({ pid, startedAt: started, windowFromMs: rel(judgedFrom), endedMs: rel(ended),
+        samples: idleSamples.map((mb, i) => [rel(sampleAts[i]), Math.round(mb * 10) / 10]),
+        anonFile: anonFile.map(([at, a, f]) => [rel(at), Math.round(a * 10) / 10, Math.round(f * 10) / 10]),
+        drops: [...dropAts].map(rel), beatSettles: (beat?.settles ?? []).map(x => ({ ms: rel(x.at), before: x.beforeMb, after: x.afterMb, forced: x.forced, burst: x.burst ?? false })),
+        gc: trace.filter(x => x.t === "gc").map(x => [rel(x.at), x.ms, x.kind, x.flags]),
+        mem: trace.filter(x => x.t === "mem").map(x => [rel(x.at), x.rss, x.heapTotal, x.heapUsed, x.external, x.ab]) })}`);
+    }
     const idleRestarts = phased ? distinctSettles([...settleAts]).filter(at => at + SETTLE_CLEAR_MS > started && at <= ended).length : 0;
     const requests = ratePerMinute(requestsBefore, counter.snapshot(), "follow-up-worker", Date.now() - started);
     feedAbort.abort(); if (typeof offFeed === "function") offFeed();
