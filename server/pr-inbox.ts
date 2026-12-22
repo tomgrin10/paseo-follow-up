@@ -20,7 +20,7 @@ import {
   needsYourReview, patchLines,
 } from "../shared/pr-inbox";
 import { AGENTS_ASK, type ReviewComments } from "../shared/pr-workflow";
-import { blockedByDesign, coveredBelow, hasLabel, inQueue, labelQueue, NO_QUEUE, queueCheckOf, queueEventsOf, queueStuck, resolveQueue, splitQueueCheck, type RepoQueue } from "../shared/merge-queue";
+import { blockedByDesign, coveredBelow, hasLabel, inQueue, labelQueue, NO_QUEUE, queueCheckOf, queueEventsOf, queueStuck, resolveQueue, splitQueueCheck, statusOnly, type RepoQueue } from "../shared/merge-queue";
 import type { QueueNext } from "./queue-next";
 import { withQueueRead, type QueuedPr, type QueueReads } from "./queue-reads";
 import { inboxQueueState, mergesStack } from "../shared/pr-inbox";
@@ -517,9 +517,9 @@ export class PrInbox {
   /** The open page's queued rows, read by the narrow read (invariant 1239) before the page answers; nothing queued: no read. */
   private async lookAtQueues(): Promise<void> {
     const c = this.cache; const reads = this.d.queueReads;
-    if (!c || !reads || !c.prs.some(p => labelQueue(this.d.labelQueues?.known(p.repo) ?? p.queue))) return;
+    if (!c || !reads || !c.prs.some(p => { const q = this.d.labelQueues?.known(p.repo) ?? p.queue; return labelQueue(q) || statusOnly(q); })) return;
     const rows = await this.queuesOf(c.prs);
-    await reads.looked(rows.map((p): QueuedPr => ({ repo: p.repo, number: p.number, head: p.headSha, base: p.baseRef, labels: p.labels ?? null, queue: p.queue ?? null, state: inboxQueueState(p, this.now()) })));
+    await reads.looked(rows.map((p): QueuedPr => ({ repo: p.repo, number: p.number, head: p.headSha, base: p.baseRef, labels: p.labels ?? null, queue: p.queue ?? null, state: inboxQueueState(p, this.now()), check: p.state === "OPEN" ? p.queueCheck ?? null : null })));
   }
   /** The badge's read: the cache only (the saved copy after a restart), refreshed every BADGE_MS while the feature is on. */
   async badge(): Promise<PrInboxView> {
@@ -767,7 +767,7 @@ export class PrInbox {
   private async queuesOf(prs: InboxPr[]): Promise<InboxPr[]> {
     const queueFor = this.d.queueFor; if (!queueFor) return prs;
     const at = this.cache?.at ?? 0;
-    const settled = (await this.settledQueues(prs, queueFor)).map(p => labelQueue(p.queue) && p.state === "OPEN" ? withQueueRead(p, { head: p.headSha, base: p.baseRef }, this.d.queueReads?.of(p.repo, p.number, at) ?? null) : p);
+    const settled = (await this.settledQueues(prs, queueFor)).map(p => (labelQueue(p.queue) || statusOnly(p.queue)) && p.state === "OPEN" ? withQueueRead(p, { head: p.headSha, base: p.baseRef }, this.d.queueReads?.of(p.repo, p.number, at) ?? null) : p);
     // The PRs in a label queue through one above them. A pane's lone PR takes its stack from the list.
     const others = settled.some(p => labelQueue(p.queue)) ? (this.cache?.prs ?? []).filter(x => !settled.some(p => p.number === x.number && p.repo === x.repo)).map(x => ({ ...x, queue: this.d.labelQueues?.known(x.repo) ?? x.queue })) : [];
     const above = coveredBelow([...settled, ...others].map(p => ({ key: prKey(p), repo: p.repo, number: p.number, open: p.state === "OPEN", head: p.headRef, base: p.baseRef, labels: p.labels, queue: p.queue })));
@@ -1025,7 +1025,8 @@ export class PrInbox {
         continue;
       }
       const stack = inbox.stacks.get(run.key)?.id ?? run.key;
-      if (failedStacks.has(stack)) {
+      // A merge needs the PRs below it. Leaving a queue needs nothing: each PR is tried, and says its own result.
+      if (action !== "dequeue" && failedStacks.has(stack)) {
         const result = "Skipped: a PR below it failed.";
         this.put(run.key, batch, { batch, action, state: "failed", result, at: this.now() });
         results.push({ key: run.key, state: "failed", result });

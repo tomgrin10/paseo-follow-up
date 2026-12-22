@@ -1,4 +1,4 @@
-import { inQueue, labelQueue, queueCheckOf, type QueueCheck, type QueueState, type RepoQueue } from "../shared/merge-queue";
+import { inQueue, labelQueue, lineMoves, queueCheckOf, statusOnly, type QueueCheck, type QueueState, type RepoQueue } from "../shared/merge-queue";
 import { cacheAge } from "../shared/cache-age";
 import { latestChecks } from "../shared/latest-checks";
 import { prKeyOf } from "../shared/forge";
@@ -11,6 +11,9 @@ import { ReadBackoff } from "./read-backoff";
  * check, asked for by name. The probe (shared/poll.ts) counts checks by state, so it never sees a new title on the same
  * check ("Queued" to "Testing"), and the page's search runs once a minute. One query for every queued PR of an account,
  * the tracked ones and the page's together, so the page and the engine never pay for it twice.
+ *
+ * A queue Follow-up only shows (invariant 1243.2) rides along while its check runs on the PR: only its line is taken, never
+ * the labels, and it is never queued by it.
  */
 /** The page is open: its own reads, POLL-spaced by the client (`QUEUED_POLL_MS`), ask again past this age. */
 export const LOOKED_AGE_MS = 12_000;
@@ -25,8 +28,8 @@ export const LOOK_WAIT_MS = 2_500;
 /** PRs per query: about 3 points. */
 const CHUNK = 50;
 
-/** One PR in a label queue, as its last read has it. */
-export type QueuedPr = { repo: string; number: number; head: string; base: string; labels?: readonly string[] | null; queue?: RepoQueue | null; state: QueueState | null };
+/** One PR in a label queue, or whose queue Follow-up only shows, as its last read has it. `check`: its queue's line then. */
+export type QueuedPr = { repo: string; number: number; head: string; base: string; labels?: readonly string[] | null; queue?: RepoQueue | null; state: QueueState | null; check?: QueueCheck | null };
 /** What this read said, and when it was asked. `check`: the queue's line, null when the head has no check from it. */
 export type QueueRead = { at: number; open: boolean; head: string; base: string; labels: string[]; check: QueueCheck | null };
 
@@ -56,7 +59,7 @@ export class QueueReads {
   /** Queries made, for tests and the cost harness. */
   readonly stats = { queries: 0 };
   constructor(private api: Pick<GithubApi, "graphql">, private d: {
-    /** The tracked PRs in a label queue. */
+    /** The tracked PRs whose repository has a label queue, or one Follow-up only shows. */
     tracked: () => Promise<QueuedPr[]>;
     /** The PRs an agent waits on. */
     waited: () => ReadonlyMap<string, number>;
@@ -76,13 +79,13 @@ export class QueueReads {
   looking(): boolean { return !!this.page && cacheAge(this.now(), this.page.at) < LOOKING_MS; }
   /** The page's read: its queued rows, read now unless that was just done. Bounded: past LOOK_WAIT_MS the page answers. */
   async looked(rows: QueuedPr[]): Promise<void> {
-    this.page = { rows: rows.filter(inLabelQueue), at: this.now() };
+    this.page = { rows: rows.filter(moves), at: this.now() };
     if (!this.page.rows.length) return;
     await soon(this.read(LOOKED_AGE_MS));
   }
   /** The engine's, before each pass. While the page is open its reads come first, so this one finds nothing old enough. Bounded like the page's: a later answer is there for the next pass. */
   async tick(): Promise<void> {
-    const tracked = (await this.d.tracked()).filter(inLabelQueue);
+    const tracked = (await this.d.tracked()).filter(moves);
     if (!tracked.length) return;
     const waited = this.d.waited();
     const waits = waited.size > 0 && tracked.some(p => waited.has(prKeyOf(p.repo, p.number)));
@@ -93,7 +96,7 @@ export class QueueReads {
   }
   private async run(age: number, tracked?: QueuedPr[]): Promise<void> {
     const rows = new Map<string, QueuedPr>();
-    const own = tracked ?? (await this.d.tracked()).filter(inLabelQueue);
+    const own = tracked ?? (await this.d.tracked()).filter(moves);
     for (const p of [...this.looking() ? this.page!.rows : [], ...own]) rows.set(prKeyOf(p.repo, p.number).toLowerCase(), p);
     const now = this.now();
     // One PR old enough takes the rest along: they share the query, and the next one stays a whole interval away.
@@ -125,10 +128,13 @@ export class QueueReads {
             this.reads.set(key.toLowerCase(), read);
             const out = !read.open || !!p.queue?.label && has(p.labels, p.queue.label) && !has(read.labels, p.queue.label);
             if (out) search = true;
-            const row = shown.get(key.toLowerCase()); const stand = `${read.head} ${read.base}`;
-            const older = !!row && (row.head !== read.head || row.base !== read.base) && this.searched.get(key.toLowerCase()) !== stand;
+            const plain = statusOnly(p.queue);
+            // A line that finished is read no more, so the full read has to have it.
+            const ended = plain && !!read.check?.done;
+            const row = shown.get(key.toLowerCase()); const stand = `${read.head} ${read.base}${ended ? " done" : ""}`;
+            const older = !!row && (row.head !== read.head || row.base !== read.base || ended) && this.searched.get(key.toLowerCase()) !== stand;
             if (older) { search = true; this.searched.set(key.toLowerCase(), stand); }
-            if (out || older || read.head !== p.head || read.base !== p.base || !same(p.labels, read.labels)) moved.push(key);
+            if (out || older || ended || read.head !== p.head || read.base !== p.base || !plain && !same(p.labels, read.labels)) moved.push(key);
           }
         }
         this.backoff.succeeded(owner);
@@ -143,7 +149,7 @@ async function soon(read: Promise<void>): Promise<void> {
   await Promise.race([read, new Promise<void>(done => { timer = setTimeout(done, LOOK_WAIT_MS); timer.unref?.(); })]);
   clearTimeout(timer);
 }
-const inLabelQueue = (p: QueuedPr) => labelQueue(p.queue) && inQueue(p.state);
+const moves = (p: QueuedPr) => labelQueue(p.queue) ? inQueue(p.state) : lineMoves(p.queue, p.check);
 const has = (labels: readonly string[] | null | undefined, label: string) => (labels ?? []).some(l => l.trim().toLowerCase() === label.trim().toLowerCase());
 function readOf(pr: Node, at: number): QueueRead {
   const commit = pr.commits?.nodes?.[0]?.commit;
@@ -153,12 +159,13 @@ function readOf(pr: Node, at: number): QueueRead {
   return { at, open: pr.state === "OPEN", head: String(pr.headRefOid ?? ""), base: String(pr.baseRefName ?? ""), labels: pr.labels.nodes.map((l: Node) => String(l?.name ?? "")).filter(Boolean), check: queueCheckOf(latestChecks<Node>(runs).at(-1)) };
 }
 /**
- * A read corrected by a newer narrow one of the same head and base: its labels, and the queue's line. Any other change
- * is the full read's to say.
+ * A read corrected by a newer narrow one of the same head and base: its labels, and the queue's line (the line alone
+ * where Follow-up only shows the queue). Any other change is the full read's to say.
  */
-export function withQueueRead<T extends { labels?: string[]; queueCheck?: QueueCheck }>(row: T, at: { head: string; base: string }, r: QueueRead | null): T {
+export function withQueueRead<T extends { labels?: string[]; queueCheck?: QueueCheck; queue?: RepoQueue | null }>(row: T, at: { head: string; base: string }, r: QueueRead | null): T {
   if (!r || !r.open || r.head !== at.head || r.base !== at.base) return row;
   const check = r.check ?? row.queueCheck;
-  if (same(row.labels, r.labels) && check?.title === row.queueCheck?.title && check?.url === row.queueCheck?.url) return row;
-  return { ...row, labels: r.labels, ...(check ? { queueCheck: check } : {}) };
+  const plain = statusOnly(row.queue);
+  if ((plain || same(row.labels, r.labels)) && check?.title === row.queueCheck?.title && check?.url === row.queueCheck?.url && check?.done === row.queueCheck?.done) return row;
+  return { ...row, ...(plain ? {} : { labels: r.labels }), ...(check ? { queueCheck: check } : {}) };
 }

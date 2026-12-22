@@ -584,11 +584,12 @@ setting; Settings suggests labels whose words say so (`likelyOthers`).
   (Settings: Label goes on, Every PR) a join puts the label on each PR the click names, the lowest first, one request each;
   if one fails, the result says which got it. A PR is in the queue only by its own label (`coveredBelow` is empty), so each
   row has its own Remove, which takes the labelled PRs stacked on it along and counts them (`leavesWith`), and the join's
-  Undo takes all of them out. It is never detected: where the lower PRs of landed stacks had the label too, the answer is `other`.
+  Undo takes all of them out. Both go top first and try each PR once: one GitHub refuses stops none of the others. It is never detected: where the lower PRs of landed stacks had the label too, the answer is `other`.
 - **Only its status** (invariant 1243.2). A queue joined by a comment or by the repository's own conditions is set as
   `{ kind: "other", check }`. A ready PR's row, its pane and the workspace show what that check says, with its link
   (`otherWords`), the check is never one of the PR's, and Merge, Auto-merge and Fast-track aren't offered. Follow-up never
-  says such a PR is in the queue: only the queue's own words do.
+  says such a PR is in the queue: only the queue's own words do. While that check runs (`lineMoves`), the PR rides the same
+  narrow read as a label queue's, at the same ages, for its line alone; once the check ends, the PR is read in full once more.
 - **Fast-track** puts `fast` on with the queue's label in one request, on the same PR, on a stack ready to merge or already
   queued. Undo and Remove take both off (`joinLabels`).
 - **Agents** add either label only in a No review repository (`mayLabel`): it is the merge. `merge`, `enable_merge_when_ready`

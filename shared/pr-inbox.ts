@@ -19,7 +19,7 @@ import { waitingOnWords } from "./pr-ownership";
 import { hasReviewers, reviewerConfig, reviewerConfigSchema, type ReviewerConfig } from "./reviewers";
 import { NO_PRESET, lastAskedSchema, presetWords, reviewerPreset, type LastAsked, type ReviewerPreset } from "./reviewer-preset";
 import { filterItems } from "./search";
-import { blockedByDesign, hasLabel, inQueue, labelQueue, otherWords, queueButton, queueStuck, queueCheckSchema, queueEntrySchema, queueEventSchema, queueState, queueWords, removeButton, repoQueueSchema, statusOnly, type QueueState } from "./merge-queue";
+import { blockedByDesign, hasLabel, inQueue, labelQueue, lineMoves, otherWords, queueButton, queueStuck, queueCheckSchema, queueEntrySchema, queueEventSchema, queueState, queueWords, removeButton, repoQueueSchema, statusOnly, type QueueState } from "./merge-queue";
 import { lazySchema } from "./lazy-schema";
 
 /** The page's name before any read, and in Settings (the feature's own name; the settings index reads static labels). */
@@ -332,8 +332,8 @@ export const FORGE_ACTIONS: Record<Forge, readonly BatchKind[]> = {
 export function inboxQueueState(p: InboxPr, now: number): QueueState | null {
   return queueState({ open: p.state === "OPEN", inMergeQueue: p.inQueue, entry: p.queueEntry, labels: p.labels, events: p.queueEvents, check: p.queueCheck, above: p.queueAbove, next: p.queueNext }, p.queue, now);
 }
-/** Whether a PR waits in a label queue, whose line moves with nothing else on the PR (invariant 1239). */
-export const queueMoving = (prs: readonly InboxPr[], now: number): boolean => prs.some(p => labelQueue(p.queue) && inQueue(inboxQueueState(p, now)));
+/** Whether a queue's line on a PR moves with nothing else on it: in a label queue (invariant 1239), or one only shown (1243.2). */
+export const queueMoving = (prs: readonly InboxPr[], now: number): boolean => prs.some(p => labelQueue(p.queue) ? inQueue(inboxQueueState(p, now)) : p.state === "OPEN" && lineMoves(p.queue, p.queueCheck));
 /** Whether the page can take this action on a change in `repo`. */
 export const forgeActs = (repo: string, action: BatchKind) => FORGE_ACTIONS[forgeOf(repo)].includes(action);
 /**
@@ -1063,7 +1063,9 @@ export function batchPlan(action: BatchKind, keys: readonly string[], inbox: Pic
   }
   if (action === "dequeue") {
     const chosen = new Set(take.flatMap(r => leavesWith(r.pr, inbox.stacks).map(prKey)));
-    return { action, runs: [...chosen].map(key => ({ key, head: inbox.rows.get(key)?.pr.headSha ?? "" })), refused, first };
+    // The top of each stack first, whatever order they were asked for in (the Undo of a join names the lowest first).
+    const height = (key: string) => inbox.stacks.get(key)?.prs.findIndex(p => prKey(p) === key) ?? 0;
+    return { action, runs: [...chosen].sort((a, b) => height(b) - height(a)).map(key => ({ key, head: inbox.rows.get(key)?.pr.headSha ?? "" })), refused, first };
   }
   if (action === "add_reviewers") return { action, runs: take.map(r => ({ key: r.key, head: r.pr.headSha, reviewers: picked?.length ? [...picked] : r.preset!.reviewers.map(x => x.login) })), refused, first };
   return { action, runs: take.map(r => ({ key: r.key, head: r.pr.headSha })), refused, first };

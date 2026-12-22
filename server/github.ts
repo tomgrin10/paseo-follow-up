@@ -18,7 +18,7 @@ import { prKeyOf, forgeOf, gitlabMrApi, numberOfKey, repoOfKey } from "../shared
 import type { Forgejo } from "./forgejo";
 import { realPrError } from "../shared/pr-error";
 import { RERUN_CONCLUSIONS } from "../shared/rerun-checks";
-import { coveredBelow, inQueue, labelQueue, landing, needsCheck, prQueueState, queueCheckOf, queueEventsOf, requeue, resolveQueue, splitQueueCheck, type MergeQueueSetting, type RepoQueue } from "../shared/merge-queue";
+import { coveredBelow, inQueue, labelQueue, landing, needsCheck, prQueueState, queueCheckOf, queueEventsOf, requeue, resolveQueue, splitQueueCheck, statusOnly, type MergeQueueSetting, type RepoQueue } from "../shared/merge-queue";
 import { pushRestricted, type LabelQueues } from "./label-queues";
 import type { QueueNext } from "./queue-next";
 import { withQueueRead, type QueueReads } from "./queue-reads";
@@ -644,7 +644,7 @@ export class Github {
     const now = this.now();
     // The narrow read's labels and line, where it is newer than this read (invariant 1239).
     if (this.queueReads) for (const [key, value] of result) {
-      const s = value.snapshot; if (!s || s.state !== "OPEN" || !labelQueue(s.queue)) continue;
+      const s = value.snapshot; if (!s || s.state !== "OPEN" || !labelQueue(s.queue) && !statusOnly(s.queue)) continue;
       const read = withQueueRead(s, s, this.queueReads.of(repoOfKey(key), Number(numberOfKey(key)), Date.parse(s.observedAt)));
       if (read !== s) result.set(key, { ...value, snapshot: read });
     }

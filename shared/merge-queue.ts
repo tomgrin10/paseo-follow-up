@@ -137,8 +137,8 @@ export const joinLabels = (q: RepoQueue & { label: string }, fast = false): stri
 /** GitHub calls a PR blocked there whatever its state (only the app may push to main), so blocked says nothing about the PR. */
 export const blockedByDesign = (q: RepoQueue | null | undefined): boolean => q?.kind === "label" || q?.kind === "other";
 
-/** The queue's own check on a PR's head: its title as the queue wrote it, and its page. */
-export const queueCheckSchema = lazySchema(() => z.object({ title: z.string().max(200), url: z.string().max(2000).nullable() }));
+/** The queue's own check on a PR's head: its title as the queue wrote it, its page, and whether it has finished. */
+export const queueCheckSchema = lazySchema(() => z.object({ title: z.string().max(200), url: z.string().max(2000).nullable(), done: z.literal(true).optional() }));
 export type QueueCheck = z.infer<typeof queueCheckSchema>;
 const sameName = (a: unknown, b: string) => typeof a === "string" && a.trim().toLowerCase() === b.trim().toLowerCase();
 /**
@@ -154,12 +154,17 @@ export function splitQueueCheck<C extends { name?: unknown; context?: unknown }>
   return { checks: rest, queue: own };
 }
 /** What the queue's check says, from the run a read kept; null when it says nothing. */
-export function queueCheckOf(run: { title?: unknown; detailsUrl?: unknown; description?: unknown; targetUrl?: unknown } | null | undefined): QueueCheck | null {
+export function queueCheckOf(run: { title?: unknown; detailsUrl?: unknown; description?: unknown; targetUrl?: unknown; status?: unknown; state?: unknown } | null | undefined): QueueCheck | null {
   const said = [run?.title, run?.description].find((t): t is string => typeof t === "string" && !!t.trim());
   if (!said) return null;
   const url = run!.detailsUrl ?? run!.targetUrl;
-  return { title: clipText(said.replace(/\s+/g, " ").trim(), 200), url: typeof url === "string" && /^https:\/\//.test(url) && url.length <= 2000 ? url : null };
+  return { title: clipText(said.replace(/\s+/g, " ").trim(), 200), url: typeof url === "string" && /^https:\/\//.test(url) && url.length <= 2000 ? url : null, ...(run!.status === "COMPLETED" || typeof run!.state === "string" && !["PENDING", "EXPECTED"].includes(run!.state) ? { done: true as const } : {}) };
 }
+/**
+ * A queue Follow-up only shows, whose check still runs on this PR (invariant 1243.2): its line moves with nothing else on
+ * the PR, so the narrow read (server/queue-reads.ts) asks for it. It says nothing about the PR being in a queue.
+ */
+export const lineMoves = (q: RepoQueue | null | undefined, check: QueueCheck | null | undefined): boolean => statusOnly(q) && !!q!.check && !!check && !check.done;
 
 /** GitHub's merge queue entry for a PR (`PullRequest.mergeQueueEntry`). */
 export const queueEntrySchema = lazySchema(() => z.object({ position: z.number().int().nonnegative(), state: z.string() }));

@@ -926,6 +926,23 @@ test("1243: Remove takes the labelled PRs above along and says how many; Undo ta
   assert.deepEqual(acts.slice(1), [252, 251, 250].map(n => ({ action: "dequeue", chain: [n] })), "each once, the top first");
 });
 
+test("1243: a Remove GitHub refuses on one PR still takes the others out, top first, each with its own result", async t => {
+  const on = { labels: { nodes: [{ name: "merge" }] } };
+  const run3 = async (refused: number, keys: string[]) => {
+    const tried: number[] = [];
+    const { box: page } = await pageBox(t, () => threeNodes([on, on, on]), { labelQueues: { known: () => EACH, want: () => undefined }, queueFor: () => EACH,
+      act: async (_a, chain) => { const n = chain[0]!.number; tried.push(n); return n === refused ? { state: "failed", result: "HTTP 502" } : { state: "submitted", result: `Removed #${n}` }; } });
+    await page.read({ wait: true }); const out = await page.batch("dequeue", keys);
+    return { tried, results: out.results.map(r => [r.key.split("#")[1], r.state, r.result]) };
+  };
+  const top = await run3(252, ["example/app#250"]);
+  assert.deepEqual(top.tried, [252, 251, 250], "the PR that was clicked leaves whatever happened above it");
+  assert.deepEqual(top.results, [["252", "failed", "HTTP 502"], ["251", "submitted", "Removed #251"], ["250", "submitted", "Removed #250"]]);
+  // The Undo of a join names every PR it added, the lowest first.
+  const undo = await run3(251, [250, 251, 252].map(n => `example/app#${n}`));
+  assert.deepEqual(undo.tried, [252, 251, 250]); assert.deepEqual(undo.results.map(r => r[1]), ["submitted", "failed", "submitted"]);
+});
+
 test("1243: fast-track puts both labels on each PR, the ones already queued too", async t => {
   const q: RepoQueue = { ...EACH, fast: "merge-first" };
   const { box: page, acts } = await pageBox(t, () => threeNodes([{ labels: { nodes: [{ name: "merge" }] } }]), { labelQueues: { known: () => q, want: () => undefined }, queueFor: () => q });
@@ -950,4 +967,54 @@ test("1243.2: a queue set by its check alone shows its line, and nothing merges 
     const f = fake(prs); const out = await new PrActions(null as never, f.github as never, f.graphite as never, { close() {} } as never).inboxAct(action, prs, {});
     assert.deepEqual([out.state, f.calls], ["failed", []], action);
   }
+});
+
+test("1243.2: a line only shown rides the narrow read while its check runs, and is never queued by it", async () => {
+  const line = { title: "Queued, 3rd in line", url: "https://queue.example.com/3" };
+  const shown = (o: Partial<QueuedPr> = {}) => queuedRow(1, { queue: SHOWN, labels: ["docs"], state: null, check: line, ...o });
+  for (const [why, row] of [["finished", shown({ check: { ...line, done: true } })], ["no check on it", shown({ check: null })], ["no check named", shown({ queue: OTHER })]] as const) {
+    const none = reads(() => [row], n => narrow(n, "Queued")); await none.q.tick(); await none.q.looked([row]);
+    assert.equal(none.queries.length, 0, why);
+  }
+  const count = async (o: { waited?: string[]; page?: boolean }) => {
+    const r = reads(() => [shown()], n => narrow(n, "Queued"), o);
+    for (let i = 0; i < 16; i++) { await r.q.tick(); r.step(7_000); if (o.page) await r.q.looked([shown()]); r.step(8_000); }
+    return r.queries.length;
+  };
+  assert.equal(await count({}), 8, "every 30 s"); assert.equal(await count({ waited: ["example/app#1"] }), 16); assert.ok(await count({ page: true }) <= 17);
+  const both = reads(() => [shown(), queuedRow(2)], n => narrow(n, "Queued")); await both.q.tick(); assert.equal(both.queries.length, 1, "it shares a label queue's query");
+  // No label of the queue's on it: it hasn't left anything, and its other labels are the full read's.
+  let answer = (n: number): Node => narrow(n, "Queued, 1st in line", { labels: { nodes: [] } });
+  const r = reads(() => [shown()], n => answer(n));
+  await r.q.tick(); assert.deepEqual(r.moved, []);
+  const row = { queue: SHOWN, labels: ["docs"], queueCheck: line };
+  const next = withQueueRead(row, { head: "h1", base: "main" }, r.q.of("example/app", 1, NOW - 1));
+  assert.deepEqual([next.queueCheck.title, next.labels], ["Queued, 1st in line", ["docs"]]);
+  // Finished: read in full, and the open page searches once for it.
+  answer = n => narrow(n, null, { commits: { nodes: [{ commit: { oid: `h${n}`, checkSuites: { nodes: [] }, status: { context: { context: "acme-queue", state: "SUCCESS", description: "Merged", targetUrl: null } } } }] } });
+  r.step(30_000); await r.q.tick(); assert.deepEqual(r.moved.pop(), [["example/app#1"], false]);
+  r.step(30_000); await r.q.looked([shown()]); assert.deepEqual(r.moved.pop(), [["example/app#1"], true]);
+  r.step(30_000); await r.q.looked([shown()]); assert.deepEqual(r.moved.pop(), [["example/app#1"], false], "not in a loop");
+});
+
+test("1243.2: the workspace and the page show a new line only shown, without a full read", async t => {
+  const nodes: Record<number, Node> = { 1: full([MINE]) }; const github = new Github(undefined, undefined, undefined, readBack(nodes) as never, () => NOW); github.workflow = async () => "github";
+  github.queueSetting = () => ({ kind: "other", check: "acme-queue" });
+  const p = pr({ key: "example/app#1", number: 1, snapshot: null }); let read: ReturnType<QueueReads["of"]> = null;
+  github.queueReads = { of: () => read, forget() {} };
+  p.snapshot = (await github.observe([p])).get(p.key)!.snapshot; assert.deepEqual([p.snapshot!.queue, p.snapshot!.queueCheck?.title], [SHOWN, "Queued, 3rd in line"]);
+  const full0 = github.stats.graphql; const labels = p.snapshot!.labels;
+  read = { at: NOW + 1, open: true, head: "h1", base: "main", labels: ["other"], check: { title: "Queued, 1st in line", url: null } };
+  const next = (await github.observe([p], { background: true })).get(p.key)!.snapshot!;
+  assert.deepEqual([next.queueCheck?.title, next.labels], ["Queued, 1st in line", labels]); assert.equal(github.stats.graphql, full0);
+  assert.equal(prQueueState({ snapshot: next }, NOW), null);
+
+  const looked: QueuedPr[][] = [];
+  const { box: page } = await pageBox(t, () => [pageNode(250, checksOn([MINE]))], { labelQueues: { known: () => SHOWN, want: () => undefined }, queueFor: () => SHOWN,
+    queueReads: { looked: async rows => { looked.push(rows); }, of: () => ({ ...read!, head: "h250" }) } });
+  await page.read({ wait: true }); const v = await page.read();
+  assert.deepEqual(looked.map(rows => rows.map(x => [x.state, x.check?.title])), [[[null, "Queued, 1st in line"]]]);
+  assert.equal(v.prs[0]!.queueCheck?.title, "Queued, 1st in line");
+  assert.equal(queueMoving(v.prs, NOW), true, "the page asks every 15 s"); assert.equal(at(box(v.prs), 250).section, "ready");
+  assert.equal(queueMoving([{ ...v.prs[0]!, queueCheck: { title: "Merged", url: null, done: true } }], NOW), false);
 });
