@@ -31,6 +31,7 @@ let n = 0; const waiting = new Map();
 readline.createInterface({ input: server.stdout }).on("line", l => { const m = JSON.parse(l); waiting.get(m.id)?.(m); });
 const mcp = (method, params) => new Promise(r => { const id = ++n; waiting.set(id, r); server.stdin.write(JSON.stringify({ jsonrpc: "2.0", id, method, params }) + "\n"); });
 await mcp("initialize", { protocolVersion: "2025-06-18", capabilities: {} });
+let replaced = false;
 const send = m => process.stdout.write(JSON.stringify(m) + "\n");
 readline.createInterface({ input: process.stdin }).on("line", async l => {
   const m = JSON.parse(l); const p = m.params ?? {};
@@ -41,9 +42,12 @@ readline.createInterface({ input: process.stdin }).on("line", async l => {
   if (m.method === "mcpServerStatus/list" && extra[p.serverName]) return send({ id: m.id, result: { data: [{ name: p.serverName, serverInfo: null, tools: {}, toolsError: "MCP startup failed: handshaking with MCP server failed" }], nextCursor: null } });
   if (m.method === "mcpServerStatus/list") { const t = (await mcp("tools/list", {})).result.tools; return send({ id: m.id, result: { data: [{ name, tools: Object.fromEntries(t.map(x => [x.name, x])), authStatus: "unsupported" }], nextCursor: null } }); }
   if (m.method === "thread/start" && process.env.LAUNCH) appendFileSync(process.env.LAUNCH, JSON.stringify({ thread: p }) + "\n");
-  const entry = (p.config?.mcp_servers ?? {})[process.env.PLUGIN];
-  if (m.method === "thread/start" && (Object.keys(p.config ?? {}).some(k => k.includes(".")) || process.env.REFUSE_OFF && Object.keys(p.config?.mcp_servers ?? {}).length || entry && !entry.command && !entry.url)) return send({ id: m.id, error: { code: -32600, message: `failed to load configuration: invalid transport\nin \`mcp_servers.${process.env.PLUGIN}\`` } });
+  const keys = Object.keys(p.config ?? {}), entry = p.config?.[`mcp_servers.${process.env.PLUGIN}`];
+  // A nested table replaces the servers given on Codex's command line; a dot in a server's name splits its key.
+  if (m.method === "thread/start" && p.config?.mcp_servers) replaced = true;
+  if (m.method === "thread/start" && (keys.some(k => k.split(".").length > 2) || process.env.REFUSE_OFF && keys.length || entry && !entry.command && !entry.url)) return send({ id: m.id, error: { code: -32600, message: `failed to load configuration: invalid transport\nin \`mcp_servers.${process.env.PLUGIN}\`` } });
   if (m.method === "thread/start") return send({ id: m.id, result: { thread: { id: "thread-1" } } });
+  if (m.method === "mcpServer/tool/call" && replaced) return send({ id: m.id, error: { code: -32603, message: `unknown MCP server '${p.server}'` } });
   if (m.method === "mcpServer/tool/call" && extra[p.server] === "hang") return;
   if (m.method === "mcpServer/tool/call" && extra[p.server] === "variant") return send({ id: m.id, error: { code: -32601, message: "unknown variant `x`, expected `y`" } });
   if (m.method === "mcpServer/tool/call") return send({ id: m.id, result: (await mcp("tools/call", { name: p.tool, arguments: p.arguments })).result });

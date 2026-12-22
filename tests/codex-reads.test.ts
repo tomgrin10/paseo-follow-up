@@ -65,7 +65,7 @@ test("a source on a Codex-only host: viewing lists its tools, the id is looked u
   assert.ok(launches.filter(l => l.argv).every(l => l.argv.join(" ") === "app-server --disable hooks"));
   const threads = launches.flatMap(l => l.thread ? [l.thread] : []);
   assert.equal(threads.length, 3);
-  for (const x of threads) assert.deepEqual([x.ephemeral, x.sandbox, x.approvalPolicy, x.config], [true, "read-only", "never", { mcp_servers: { [OTHER]: { enabled: false, command: "true" } } }]);
+  for (const x of threads) assert.deepEqual([x.ephemeral, x.sandbox, x.approvalPolicy, x.config], [true, "read-only", "never", { [`mcp_servers.${OTHER}`]: { enabled: false, command: "true" } }]);
 });
 
 /** Every text a server's reply could use to steer the model: a write, another server, an id that isn't its own. */
@@ -139,14 +139,14 @@ test("Codex signed out, too old, or not answering: the row says what to do, and 
 
 const spaces = (server: string, timeoutMs?: number): CliCall => ({ server, tool: "list_spaces", args: {}, timeoutMs });
 
-test("a server from a Codex plugin, one with a dot in its name and one reached by address are switched off, and the read runs", async t => {
+test("a server from a Codex plugin and one reached by address are switched off, one with a dot in its name is left on, and the read runs", async t => {
   const dir = await tempDir(t, "codex-reads-");
   const env: NodeJS.ProcessEnv = { ...process.env, PLUGIN: "acme-notes", LAUNCH: join(dir, "launch") };
   const others = [{ name: SERVER }, { name: "acme-notes" }, { name: "dot.ted" }, { name: "acme-web", http: true }];
   assert.equal((await codexReads([spaces(SERVER)], { command: CODEX, env, others }))[0].ok, true);
   const off = { enabled: false, command: "true" };
   const threads = async () => (await readFile(env.LAUNCH!, "utf8")).trim().split("\n").map(l => JSON.parse(l)).flatMap(l => l.thread ? [l.thread.config] : []);
-  assert.deepEqual(await threads(), [{ mcp_servers: { "acme-notes": off, "dot.ted": off, "acme-web": { enabled: false, url: "http://127.0.0.1:9" } } }]);
+  assert.deepEqual(await threads(), [{ "mcp_servers.acme-notes": off, "mcp_servers.acme-web": { enabled: false, url: "http://127.0.0.1:9" } }]);
   // A Codex that refuses to switch them off still reads.
   await writeFile(env.LAUNCH!, "");
   assert.equal((await codexReads([spaces(SERVER)], { command: CODEX, env: { ...env, REFUSE_OFF: "1" }, others }))[0].ok, true);

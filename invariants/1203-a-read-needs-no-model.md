@@ -2,8 +2,8 @@
    Follow-up's reads itself: no turn starts and no model runs. Codex does (`codex app-server`, `server/cli-reads.ts`),
    so a server connected only to Codex is listed, previewed, turned on and read on a machine without Claude Code or
    mcpproxy. The sign-in stays inside the CLI: Follow-up never reads or copies its tokens. The other servers are
-   switched off for the run, whether they come from Codex's config or a plugin; only a Codex that refuses that starts
-   them too, because a read is worth more. The developer's hooks are off, and an approval or form Codex sends back is
+   switched off for the run, whether they come from Codex's config or a plugin; one with a dot in its name
+   can't be, and a Codex that refuses starts them all, because a read is worth more. The developer's hooks are off, and an approval or form Codex sends back is
    refused. One server never costs another its read: each call has its own time, and a tool's own error is that call's
    alone, never taken for an old Codex. A server that didn't start is not one with nothing to read: nothing is saved for
    it, and its row says why. When the read is done Codex gets to end its servers before it is killed, so none is left. A

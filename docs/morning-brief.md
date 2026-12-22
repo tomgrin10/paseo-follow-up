@@ -447,8 +447,8 @@ from the chat tool's description at run time.
 
 **A read through Codex needs no model** (`a-read-needs-no-model`, `server/cli-reads.ts`): `codex app-server` lists its
 servers' tools and makes each read itself, with the sign-in it already has; Follow-up never reads its tokens. No turn
-starts. The developer's Codex hooks and the servers not being read are off for the run (a plugin's too: `offEntry`; a
-Codex that refuses that reads with them on). A round's reads share one run (`runCodex`), each call with its own time, so
+starts. The developer's Codex hooks and the servers not being read are off for the run (a plugin's too:
+`switchedOff`; one with a dot in its name stays on, and a Codex that refuses reads with all of them on). A round's reads share one run (`runCodex`), each call with its own time, so
 one that hangs or fails costs only itself; then Codex's input is closed and it ends its servers before it is killed. A
 check lists Codex's servers again each time, and opening Settings lists a new one once, for `VIEW_LIST_MS` (10 s) at
 most, since neither takes a model. A server that didn't start keeps its last listing and its row says why.
