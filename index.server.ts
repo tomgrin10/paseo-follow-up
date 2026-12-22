@@ -133,7 +133,7 @@ import { Wait, waitStatus, type WaitPaseoConfig } from "./server/wait";
 import { removeGlobalRegistrations } from "./server/mcp-registrations";
 import { TrustBypass } from "./server/trust-bypass";
 import { scopes } from "./server/scopes";
-import { TASK_LINK_KEY, auditTask, briefTask, firstPrompt, linkPossible, linkTask, linkedUpdate, openLink, ownerChain, ownsOpenTask, writerRefusal, writerTask, type ChainLookup, type TaskRef, type WriteVia } from "./shared/task-links";
+import { TASK_LINK_KEY, auditTask, briefTask, firstPrompt, linkPossible, linkTask, linkedUpdate, openLink, ownerChain, ownsOpenTask, prRefusal, registerTasks, writerRefusal, writerTask, type ChainLookup, type TaskRef, type WriteVia } from "./shared/task-links";
 import { resolveTask } from "./shared/task-dup";
 import { TaskLinker } from "./server/task-links";
 import { EndedJobs } from "./server/task-movers";
@@ -1234,8 +1234,9 @@ export default function contribute(host: PluginServerContext) {
     };
     return ownerChain(agentId, lookup);
   };
-  // a-task-s-agent-updates-its-task: linked, or an agent of its owner chain works on an open task.
-  const live = async (agentId: string): Promise<Live> => { const display = await inboxSettings(); const state = await store.snapshot(); const roles = scopes(state); return { role: roles[agentId]?.role ?? null, inbox: display.enable_inbox, off: agentText.featuresOff(display), linked: (!!openLink(state, agentId) || (!roles[agentId] && ownsOpenTask(state, await cachedChain(agentId, roles)))) && await gate("task-links:tools") }; };
+  // a-task-s-agent-updates-its-task: linked, or an agent of its owner chain works on an open task. A new agent whose
+  // brief wasn't readable at its turn's start is linked here (nothing is read once it is known).
+  const live = async (agentId: string): Promise<Live> => { await taskLinks.firstTurn(agentId).catch(() => undefined); const display = await inboxSettings(); const state = await store.snapshot(); const roles = scopes(state); return { role: roles[agentId]?.role ?? null, inbox: display.enable_inbox, off: agentText.featuresOff(display), linked: (!!openLink(state, agentId) || (!roles[agentId] && ownsOpenTask(state, await cachedChain(agentId, roles)))) && await gate("task-links:tools") }; };
   const invoke: Invoke = async (method, input, context) => {
     const handler = handlers.get(method); if (!handler) throw new Error(`Unknown Follow-up method ${method}.`);
     // Native agent tools run as an agent's request (invariant 439).
@@ -1347,29 +1348,11 @@ export default function contribute(host: PluginServerContext) {
   };
 
   /**
-   * a-hand-off-carries-its-task: the task of a caller that isn't one of a workspace's root agents (main, contributor,
-   * recovery) and is linked to an open task, while Hand-offs link their task is on; null takes the usual path. Its
-   * register_pr and update_obligation write that task's workspace, never another.
+   * The caller of register_pr or update_obligation when it isn't one of a workspace's root agents (main, contributor,
+   * recovery), while Hand-offs link their task is on: the state and its owner chain (`ownerChain`, cut below the first
+   * root agent). Null takes the usual path, where the root guard applies.
    */
-  const linkedCaller = async (agentId: string, paseo: PluginHandlerContext["paseo"]): Promise<TaskRef | null> => {
-    const state = await store.snapshot();
-    if (scopes(state)[agentId]) return null;
-    const link = openLink(state, agentId);
-    if (!link || !await gate("task-links:tools")) return null;
-    const agent = (await paseo.agents.ref(agentId).refresh())?.agent;
-    if (!agent || agent.archivedAt) return null;
-    if (agent.workspaceId && await isWorkspaceRoot(agent, async id => (await paseo.agents.ref(id).refresh())?.agent)) return null;
-    return link;
-  };
-  /**
-   * a-task-s-agent-updates-its-task: update_obligation's caller when it writes a task as a non-root agent, through its
-   * link or as the task's working agent or one of that agent's descendants (`ownerChain` cut below the first root
-   * agent, `writerTask`); null takes the usual path, where the root guard applies. A root agent always takes the usual
-   * path. A non-root agent whose id names an open task it may not write (a root agent's) is refused with the call that
-   * works (`writerRefusal`). Re-checked inside the write (`taskWorkspace`).
-   */
-  type TaskCall = TaskRef & { via: WriteVia; owners: string[] };
-  const taskCaller = async (agentId: string, id: string | undefined, paseo: PluginHandlerContext["paseo"]): Promise<TaskCall | null> => {
+  const nonRootCaller = async (agentId: string, paseo: PluginHandlerContext["paseo"]): Promise<{ state: State; owners: string[]; workspaceId: string | null } | null> => {
     const state = await store.snapshot();
     const roles = scopes(state);
     if (roles[agentId] || !await gate("task-links:tools")) return null;
@@ -1382,7 +1365,20 @@ export default function contribute(host: PluginServerContext) {
       if (!a) return null;
       return { parent: a.labels?.["paseo.parent-agent-id"] ?? null, root: id !== agentId && (!!roles[id] || await isWorkspaceRoot(a, find)) };
     };
-    const owners = await ownerChain(agentId, lookup);
+    return { state, owners: await ownerChain(agentId, lookup), workspaceId: agent.workspaceId ?? null };
+  };
+  /**
+   * a-task-s-agent-updates-its-task: update_obligation's caller when it writes a task as a non-root agent, through its
+   * link or as the task's working agent or one of that agent's descendants (`ownerChain` cut below the first root
+   * agent, `writerTask`); null takes the usual path, where the root guard applies. A root agent always takes the usual
+   * path. A non-root agent whose id names an open task it may not write (a root agent's) is refused with the call that
+   * works (`writerRefusal`). Re-checked inside the write (`taskWorkspace`).
+   */
+  type TaskCall = TaskRef & { via: WriteVia; owners: string[] };
+  const taskCaller = async (agentId: string, id: string | undefined, paseo: PluginHandlerContext["paseo"]): Promise<TaskCall | null> => {
+    const caller = await nonRootCaller(agentId, paseo);
+    if (!caller) return null;
+    const { state, owners } = caller;
     const ref = writerTask(state, agentId, owners, id);
     if (ref) return { ...ref, owners };
     const refusal = id ? writerRefusal(state, agentId, owners, id) : null;
@@ -1395,11 +1391,16 @@ export default function contribute(host: PluginServerContext) {
     if (!now || now.taskId !== call.taskId) throw new Error("The task you were updating is no longer open or no longer yours; report to the agent that started you.");
     return findWorkspace(state, call.workspaceId);
   };
-  /** register_pr's linked caller (#977) re-checks only its link. */
-  const linkedWorkspace = (state: State, agentId: string, link: TaskRef): Workspace => {
-    const now = openLink(state, agentId);
-    if (!now || now.taskId !== link.taskId) throw new Error("The task your brief named is no longer open; report to the agent that started you.");
-    return findWorkspace(state, link.workspaceId);
+  /**
+   * a-task-s-agent-updates-its-task: register_pr writes the workspace of the caller's own task (`registerTasks`), never
+   * a PR another task has (`prRefusal`); asked again inside the write, since either may have changed.
+   */
+  const registerWorkspace = (state: State, agentId: string, caller: { owners: string[]; workspaceId: string | null }, key: string): Workspace => {
+    const call = registerTasks(state, agentId, caller.owners, key, caller.workspaceId);
+    if (!call) throw new Error("The task you were registering a PR for is no longer open or no longer yours; report to the agent that started you.");
+    const refused = prRefusal(state, agentId, caller.owners, call, key);
+    if (refused) throw new Error(refused);
+    return findWorkspace(state, call.workspaceId);
   };
   handle(rpc.projectSettingsRpc, async () => { await requireReady(); return { projects: await gateway.projects(await store.snapshot()) }; });
   handle(rpc.setProjectTrackingRpc, async ({ projectId, enable_default_tracking }) => {
@@ -1628,10 +1629,11 @@ export default function contribute(host: PluginServerContext) {
     const number = linked?.number ?? givenNumber;
     if (!repo || !number) throw new Error("Give the PR's url, or its repo and number.");
     await requireReady();
-    // a-hand-off-carries-its-task: a linked builder registers its PR in its task's workspace, as its owner.
-    const link = await linkedCaller(agentId, paseo);
-    const workspaceId = link ? link.workspaceId : await callerWorkspaceId(agentId, paseo);
     let registered = prKeyOf(repo, number);
+    // a-task-s-agent-updates-its-task: a task's agent registers its PR in its task's workspace, as the PR's owner.
+    const caller = await nonRootCaller(agentId, paseo);
+    const link = caller && registerTasks(caller.state, agentId, caller.owners, registered, caller.workspaceId);
+    const workspaceId = link ? link.workspaceId : await callerWorkspaceId(agentId, paseo);
     // register-checks-the-pr-exists (invariant 1059): a PR not tracked yet is checked with its host once (cost 1) before it is stored, so a
     // mistyped slug is refused with the host's answer instead of showing as a dead, Closed PR. Uncertain: stored as before.
     const tracked = (await store.snapshot()).workspaces.some(w => w.id === workspaceId && !!findPr(w.prs, registered));
@@ -1640,7 +1642,7 @@ export default function contribute(host: PluginServerContext) {
       if (refused) throw new Error(refused);
     }
     const result = await store.mutate(state => {
-      const w = link ? linkedWorkspace(state, agentId, link) : agentWorkspace(state, agentId, "write", workspaceId, "pr");
+      const w = link ? registerWorkspace(state, agentId, caller!, registered) : agentWorkspace(state, agentId, "write", workspaceId, "pr");
       const { altered, key } = registerPr(w, agentId, { repo, number, stack, parentNumber, disposition, state: recorded, agentMerges });
       registered = key;
       if (altered) changed(w); return w;
@@ -4661,9 +4663,10 @@ export default function contribute(host: PluginServerContext) {
     server.on("agent.archived", async event => gateway.directory.agentArchived(event.agent.id, event.archivedAt)),
     server.on("agent.closed", async event => gateway.directory.agentClosed(event.agent.id)),
     // 0.16: the background flag first shows up here (it isn't in session_open yet), so the hook learns it now.
-    server.on("agent.created", async (event, { paseo }) => { await ready; const background = await isBackground(event.agent.id, paseo); await gateway.directory.agentCreated(event.agent); if (!background) taskLinks.created({ id: event.agent.id, parentAgentId: event.agent.parentAgentId, workspaceId: event.agent.workspaceId, title: event.agent.title }); }),
+    server.on("agent.created", async (event, { paseo }) => { const background = ready.then(() => isBackground(event.agent.id, paseo)); taskLinks.created({ id: event.agent.id, parentAgentId: event.agent.parentAgentId, workspaceId: event.agent.workspaceId, title: event.agent.title, background }); await background; await gateway.directory.agentCreated(event.agent); }),
     // a-hand-off-carries-its-task: a new agent's first turn reads its first prompt once and links the task it names.
     server.on("agent.turn_started", async (event, { paseo }) => { await ready; if (stopped || loadError) return; linkApi = paseo; await taskLinks.firstTurn(event.agent.id).catch(() => undefined); }),
+    server.on("agent.turn_ended", async event => { if (!stopped && !loadError) await taskLinks.firstTurn(event.agent.id).catch(() => undefined); }),
     server.on("workspace.created", async event => gateway.directory.workspaceCreated(event.workspace)),
     server.on("workspace.archived", async event => gateway.directory.workspaceArchived(event.workspace.id)),
     server.on("agent.turn_started", async () => updater.activity()),

@@ -2,12 +2,12 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { updateObligation } from "../server/obligations";
-import { TaskLinker, PENDING_MS } from "../server/task-links";
+import { ATTEMPTS_MAX, RETRY_ITEMS, TaskLinker, PENDING_MS } from "../server/task-links";
 import { attachableTools, availableTools } from "../server/native-tools";
 import { compact, ROLE_TOOLS } from "../server/mcp.mjs";
 import { featureById, featureOn } from "../shared/features.mjs";
 import { parseAgentSettings } from "../shared/agent-settings";
-import { briefTask, linkOf, linkPossible, linkTask, linkedUpdate, openLink, openTaskIds, TASK_LINK_KEY, type TaskRef } from "../shared/task-links";
+import { briefTask, firstPrompt, linkOf, linkPossible, linkTask, linkedUpdate, openLink, openTaskIds, TASK_LINK_KEY, type TaskRef } from "../shared/task-links";
 import { handoffBrief, namesAnyTask, unlinkedHandoff } from "../shared/turn-checks.mjs";
 import { unlinkedBriefLine } from "../shared/agent-text.mjs";
 import type { Workspace } from "../shared/model";
@@ -31,13 +31,13 @@ const tracked = () => {
 };
 const short = (id: string) => id.slice(0, 8);
 
-function linker(workspaces: Workspace[], prompt: string | null, on = true, parents: Record<string, string> = {}) {
+function linker(workspaces: Workspace[], prompt: string | null | unknown[], on = true, parents: Record<string, string> = {}) {
   const reads: string[] = []; const tags: Array<[string, TaskRef]> = [];
   let now = clock;
   const l = new TaskLinker({
     enabled: async () => on,
     state: async () => ({ workspaces }),
-    tail: async id => { reads.push(id); return prompt === null ? [] : [{ type: "assistant_message", text: "earlier" }, { type: "user_message", text: prompt }]; },
+    tail: async (id, limit) => { reads.push(id); if (Array.isArray(prompt)) return prompt.slice(-limit); return prompt === null ? [] : [{ type: "assistant_message", text: "earlier" }, { type: "user_message", text: prompt }]; },
     workspaceOf: id => parents[id] ?? null,
     link: async (ref, agent) => linkTask(workspaces.find(w => w.id === ref.workspaceId)!, ref.taskId, agent, at),
     tag: async (id, ref) => { tags.push([id, ref]); },
@@ -59,6 +59,42 @@ test("a-hand-off-carries-its-task: a child whose first prompt names an open task
   // Only the first turn reads, once.
   assert.equal(await f.l.firstTurn("child-1"), null);
   assert.deepEqual(f.reads, ["child-1"]);
+});
+
+const note = (text: string, event = "message") => ({ type: "tool_call", name: "agent_message", callId: "paseo-agent-message:m1", status: "completed", agentMessage: { event, sender: { id: "main-agent", title: "Main" }, text } });
+
+test("a-hand-off-carries-its-task: a brief written by another agent links like a typed one", async () => {
+  // Paseo keeps create_agent's prompt as an agent note, not a user message: no such agent was ever linked (2026-12-22).
+  assert.equal(firstPrompt([note("helper-2 finished", "finished"), note("Build it"), { type: "user_message", text: "later" }]), "Build it");
+  assert.equal(firstPrompt([{ type: "user_message", text: "Typed" }, note("later")]), "Typed");
+  assert.equal(firstPrompt([{ type: "tool_call", name: "shell", detail: { text: "no brief" } }]), null);
+  const { w, a } = tracked();
+  const f = linker([w], [note(`Task ${short(a.id)}: build the export button.`)]);
+  f.l.created({ id: "child-1", parentAgentId: "main-agent", workspaceId: "ws-main", title: "Export builder" });
+  assert.deepEqual(await f.l.firstTurn("child-1"), { workspaceId: "ws-main", taskId: a.id });
+});
+
+test("a-hand-off-carries-its-task: a brief that isn't in the timeline at the turn's start links later, and a helper agent never does", async () => {
+  const { w, a } = tracked();
+  const items: unknown[] = [];
+  const f = linker([w], items);
+  const child = { id: "child-1", parentAgentId: "main-agent", workspaceId: "ws-main", title: null };
+  f.l.created(child);
+  assert.equal(await f.l.firstTurn("child-1"), null, "nothing to read yet");
+  items.push(note(`Task ${short(a.id)}`), ...Array.from({ length: 20 }, () => ({ type: "tool_call", name: "shell" })));
+  assert.equal((await f.l.firstTurn("child-1"))?.taskId, a.id);
+  assert.equal(await f.l.firstTurn("child-1"), null); assert.equal(f.reads.length, 2, "known: read no more");
+  // A turn too long to reach back to its brief, and one that never shows it, are left unlinked after a bounded number of reads.
+  const long = linker([w], Array.from({ length: RETRY_ITEMS }, () => ({ type: "tool_call", name: "shell" })));
+  long.l.created({ ...child, id: "child-2" }); await long.l.firstTurn("child-2"); await long.l.firstTurn("child-2"); await long.l.firstTurn("child-2");
+  assert.equal(long.reads.length, 2);
+  const mute = linker([w], []); mute.l.created({ ...child, id: "child-3" });
+  for (let i = 0; i < ATTEMPTS_MAX + 3; i++) await mute.l.firstTurn("child-3");
+  assert.equal(mute.reads.length, ATTEMPTS_MAX); assert.equal(mute.l.waiting, 0);
+  // The turn can start before Paseo says whether the agent is a helper: the answer is waited for.
+  const helper = linker([w], [note(`Task ${short(a.id)}`)]);
+  helper.l.created({ ...child, id: "child-4", background: Promise.resolve(true) });
+  assert.equal(await helper.l.firstTurn("child-4"), null); assert.deepEqual(helper.reads, []);
 });
 
 test("a-hand-off-carries-its-task: full ids, a coordinator's own task elsewhere, and independent hand-offs", () => {
@@ -173,13 +209,15 @@ test("a-hand-off-carries-its-task: the worker wires the link, the tools and the 
   const source = await readFile(new URL("../index.server.ts", import.meta.url), "utf8");
   const handler = (rpcName: string) => source.slice(source.indexOf(`handle(rpc.${rpcName},`), source.indexOf("handle(rpc.", source.indexOf(`handle(rpc.${rpcName},`) + 10));
   // update_obligation goes through taskCaller (a-task-s-agent-updates-its-task, tests/task-owner-writes.test.ts).
-  for (const [name, caller, recheck] of [["registerPrRpc", /const link = await linkedCaller\(agentId, paseo\);/, /link \? linkedWorkspace\(state, agentId, link\)/], ["obligationRpc", /const link = await taskCaller\(agentId, input\.id, paseo\);/, /link \? taskWorkspace\(state, agentId, link\)/]] as const) {
+  for (const [name, caller, recheck] of [["registerPrRpc", /const link = caller && registerTasks\([^\n]*\);/, /link \? registerWorkspace\(state, agentId, caller!, registered\)/], ["obligationRpc", /const link = await taskCaller\(agentId, input\.id, paseo\);/, /link \? taskWorkspace\(state, agentId, link\)/]] as const) {
     const body = handler(name);
     assert.match(body, new RegExp(`${caller.source}\\s*const workspaceId = link \\? link\\.workspaceId : await callerWorkspaceId\\(agentId, paseo\\);`), `${name}: a linked caller never takes the root path (no recovery hand-off, no contributor claim)`);
     assert.match(body, recheck, `${name}: the write re-checks the link inside the mutation`);
   }
   assert.match(handler("obligationRpc"), /linkedUpdate\(/);
-  assert.match(source, /server\.on\("agent\.created"[^\n]*taskLinks\.created\(/);
+  assert.match(source, /server\.on\("agent\.created", async \(event, \{ paseo \}\) => \{ const background = [^;\n]*; taskLinks\.created\(/, "remembered before anything is awaited");
+  assert.match(source, /server\.on\("agent\.turn_ended"[^\n]*taskLinks\.firstTurn\(/);
+  assert.match(source, /const live = async [^\n]*\{ await taskLinks\.firstTurn\(agentId\)/, "an agent's first tool call links it when the start couldn't");
   assert.match(source, /server\.on\("agent\.turn_started"[^\n]*taskLinks\.firstTurn\(/);
   assert.match(source, /if \(!root\) return [^\n]*linkPossible\([^\n]*withTools\(request, false, null, false, false, true\)/);
 });

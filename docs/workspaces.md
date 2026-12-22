@@ -502,15 +502,17 @@ waiting one, and a waiting one says what moves it ("Check alert emails in stagin
     `enable_task_links`, feature `task-links`, on by default). `shared/task-links.ts` holds the rules, `server/task-links.ts`
     the worker's side. Paseo's `agent.created` carries no prompt and the session opens before the first one, so a
     created agent (not a background one) is remembered for up to 10 minutes and its first turn's start reads its
-    timeline tail once (6 items; the agent is live) for the first user message (`firstPrompt`). `briefTask` finds the
+    timeline tail once (6 items; the agent is live) for the first prompt (`firstPrompt`): a user message, or the agent
+    note Paseo keeps for a brief another agent wrote. A turn can be announced before its prompt is in the timeline, so
+    the agent's first tool call and its turn's end ask again (100 items, at most 4 reads in all). `briefTask` finds the
     first id in it (a full task id or its 8-character head, as a whole word) that names exactly one open task of the
     agent's or its parent's workspace, or one its parent owns (`workingAgentId`) anywhere; an agent with no parent
     (another workspace's main agent made on purpose, `paseo run` with no caller) may name any tracked workspace's open
     task. The link goes on the task (`Obligation.linked`: agent id, title, time; at most 20, linked once), which
     `workspace_status` lists with the task, and on the agent's Paseo metadata (`follow-up.task` = workspace and task
     ids; a host without entity metadata keeps only the task's). A linked agent that isn't a root agent gets the linked
-    role's tools ([rpcs-and-tools.md](rpcs-and-tools.md)); its calls take their own path (`linkedCaller`, never the
-    root path's recovery hand-off or contributor claim) and re-check the link inside the write (`linkedWorkspace`).
+    role's tools ([rpcs-and-tools.md](rpcs-and-tools.md)); its calls take their own path (`nonRootCaller`, never the
+    root path's recovery hand-off or contributor claim) and re-check the link inside the write.
     Root agents keep their own roles. A brief in Paseo's `create_agent` or a shell `paseo run` that names none of the
     caller's open tasks (its workspace's, from `scopes.json` `tasks`, written only while the switch is on, and the
     tasks handed to it) gets one hook line after the call (`unlinkedHandoff`, `unlinkedBriefLine`). Off: no new link,
@@ -529,7 +531,13 @@ waiting one, and a waiting one says what moves it ("Check alert emails in stagin
     evidence, the decision sent to the agent that started it), and each write is audited on the task (`Obligation.audit`: caller, `via`, the
     status it set, time; at most 20, `auditTask`). A root agent always keeps its usual path. The session gets the
     linked role's tools when an agent of its owner chain works on an open task (`linkPossible`, `ownsOpenTask`, the
-    chain read from the directory the worker holds, so nothing wakes); a root agent's tasks alone give none. register_pr stays link-only, and every other tool keeps the root guard.
+    chain read from the directory the worker holds, so nothing wakes); a root agent's tasks alone give none.
+    register_pr takes the same agents: `registerTasks` finds the caller's own task (its link, or the one it is the
+    working agent of), else the nearest agent's above it, and the PR goes in that task's workspace with the caller as
+    its owner. A PR Follow-up already follows is refused (`prRefusal`) unless the caller or an agent of its task
+    registered it, or its task lists it in afterPrs and no other task has it; a task has a PR when it lists it or one of
+    its agents registered it. So an agent never moves or takes over another task's PR. Every other tool keeps the root
+    guard.
   - **What moves a task** (invariant `working-means-something-is-moving`, with `waiting-is-working-only-while-the-wait-is-alive`
     and `a-queue-claim-is-a-fact`; switch `enable_task_movers`, feature `task-movers`, gate `task-movers:rows`, on by
     default). A task's stored status is only what an agent last wrote, so a working task's row says what moves it now

@@ -152,3 +152,56 @@ test("a-task-s-agent-updates-its-task: a non-root writer never blocks a task (on
     assert.throws(() => linkedUpdate({ id: short(task.id), status: "waived" as const, evidence: "Not needed" }, task, match, via), (e: Error) => /status "waiting"/.test(e.message) && !/blocked/.test(e.message), via);
   }
 });
+
+/**
+ * 2026-12-22: agents kept asking a main agent to register their PRs, because register_pr took only a linked
+ * agent while update_obligation took the task's agent and those below it. Both now take the same agents; a PR another
+ * task has stays that task's.
+ */
+const pr = (key: string, registeredAgentId?: string) => { const [repo, n] = key.split("#"); return { key, repo: repo!, number: Number(n), stack: "s", parent: null, disposition: null, snapshot: null, error: null, ...(registeredAgentId ? { registeredAgentId } : {}) }; };
+test("a-task-s-agent-updates-its-task: a task's agent and those below it register its PRs, in the task's workspace", () => {
+  const { w, owned, other } = tracked();
+  const elsewhere = workspace({ id: "ws-beta", mainAgentId: "main-beta", obligations: [], prs: [] });
+  const state = { workspaces: [elsewhere, w] };
+  const at = { workspaceId: "ws-alpha", taskIds: [owned.id] };
+  assert.deepEqual(links.registerTasks(state, "builder-9", ["builder-9"], "acme/app#7"), at);
+  assert.deepEqual(links.registerTasks(state, "helper-3", ["helper-3", "sub-2", "builder-9"], "acme/app#7"), at, "a grandchild");
+  assert.equal(links.registerTasks(state, "stranger-1", ["stranger-1"], "acme/app#7"), null);
+  // Its own task before the coordinator's above it.
+  linkTask(w, other.id, { id: "helper-3", title: null }, new Date(clock).toISOString());
+  assert.deepEqual(links.registerTasks(state, "helper-3", ["helper-3", "builder-9"], "acme/app#7"), { workspaceId: "ws-alpha", taskIds: [other.id] });
+  // Tasks in two workspaces: where the PR is, else the agent's own.
+  const second = updateObligation(elsewhere, { title: "Ship the import button", status: "working", workingAgentId: "builder-9", now: clock });
+  assert.equal(links.registerTasks(state, "builder-9", ["builder-9"], "acme/app#7", "ws-alpha")?.workspaceId, "ws-alpha");
+  elsewhere.prs.push(pr("acme/app#7", "builder-9"));
+  assert.deepEqual(links.registerTasks(state, "builder-9", ["builder-9"], "Acme/App#7", "ws-alpha"), { workspaceId: "ws-beta", taskIds: [second.id] });
+  updateObligation(w, { id: owned.id, status: "done", evidence: "Merged", now: clock });
+  updateObligation(elsewhere, { id: second.id, status: "done", evidence: "Merged", now: clock });
+  assert.equal(links.registerTasks(state, "builder-9", ["builder-9"], "acme/app#7"), null, "a finished task registers nothing");
+});
+
+test("a-task-s-agent-updates-its-task: a task's agent never registers a PR another task has", () => {
+  const { w, owned, other } = tracked();
+  other.workingAgentId = "builder-4";
+  w.prs = [];
+  const state = { workspaces: [w] };
+  const refusal = (key: string, agent = "builder-9", owners = [agent]) => links.prRefusal(state, agent, owners, { workspaceId: "ws-alpha", taskIds: [owned.id] }, key);
+  assert.equal(refusal("acme/app#1"), null, "a PR nobody follows yet");
+  w.prs.push(pr("acme/app#1", "builder-9"), pr("acme/app#2", "builder-4"), pr("acme/app#3"), pr("acme/app#4"), pr("acme/app#5", "helper-1"), pr("acme/app#6", "gone-1"));
+  assert.equal(refusal("Acme/app#1"), null, "its own, again after a restack");
+  assert.match(refusal("acme/app#2") ?? "", new RegExp(`belongs to task ${short(other.id)} "Check the import limits".*tell the agent that started you`), "registered by the other task's agent");
+  // The main agent registered it: the task that lists it decides.
+  owned.afterPrs = ["acme/app#3"]; other.afterPrs = ["acme/app#4"];
+  assert.equal(refusal("acme/app#3"), null);
+  assert.match(refusal("acme/app#4") ?? "", new RegExp(`belongs to task ${short(other.id)}`));
+  owned.afterPrs = ["acme/app#2", "acme/app#4"];
+  assert.match(refusal("acme/app#2") ?? "", /belongs to task/, "waiting on another task's PR doesn't make it yours");
+  assert.match(refusal("acme/app#4") ?? "", /belongs to task/, "two tasks list it: the main agent's call");
+  // An agent of the same task registered it: a replacement carries on.
+  linkTask(w, owned.id, { id: "helper-1", title: null }, new Date(clock).toISOString());
+  assert.equal(refusal("acme/app#5"), null);
+  assert.match(refusal("acme/app#6", "builder-9", ["builder-9", "sub-2"]) ?? "", /registered by another agent \(gone-1\).*started you \(sub-2\)/);
+  // The same PR in another followed workspace is still somebody's.
+  const elsewhere = workspace({ id: "ws-beta", mainAgentId: "main-beta", obligations: [], prs: [pr("acme/app#9")] });
+  assert.match(links.prRefusal({ workspaces: [w, elsewhere] }, "builder-9", ["builder-9"], { workspaceId: "ws-alpha", taskIds: [owned.id] }, "acme/app#9") ?? "", /another agent \(main-beta\)/);
+});
