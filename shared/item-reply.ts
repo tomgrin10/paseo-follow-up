@@ -79,12 +79,12 @@ export const repliesSchema = lazySchema(() => z.record(z.string(), z.object({ at
 export type Replies = z.infer<typeof repliesSchema>;
 export function withReply(held: Replies | undefined, key: string, title: string, at: string): Replies {
   const rest = Object.entries(held ?? {}).filter(([k]) => k !== key).sort((a, b) => a[1].at.localeCompare(b[1].at)).slice(-(REPLIES_KEPT - 1));
-  return Object.fromEntries([...rest, [key, { at, title: title.slice(0, 400) }]]);
+  return Object.fromEntries([...rest, [key, { at, title: clipText(title, 400) }]]);
 }
 /** When the developer replied to this item, or null. */
 export const repliedAt = (held: Replies | undefined, key: string, title: string): string | null => {
   const r = held?.[key];
-  return r && r.title === title.slice(0, 400) ? r.at : null;
+  return r && r.title === clipText(title, 400) ? r.at : null;
 };
 
 export type ReplyWorld = {
@@ -119,49 +119,49 @@ export const homeReplies = (a: Pick<Alert, "agentId" | "tasks">, x: Pick<ReplyWo
 const alertWhat = (a: { source: string; key: string }) => a.source !== SECRET_SOURCE ? `a request from the ${a.source} plugin`
   : isSecretRowKey(a.key) ? "your secret request" : a.key.startsWith("approval/") ? "your request to install or start something" : "a suggestion from Follow-up";
 
-/** Who gets the words about `target`, and what they're told it is about; `{ error }` when it is gone or nobody can answer. */
-export function replyRecipient(target: ReplyTarget, x: ReplyWorld): ReplyTo | { error: string } {
+/** Who gets the words about `target`, and what they're told it is about; `{ refusal }` when it is gone or nobody can answer. */
+export function replyRecipient(target: ReplyTarget, x: ReplyWorld): ReplyTo | { refusal: string } {
   if ("alert" in target) {
     const a = x.home.find(a => `${a.source}/${a.key}` === target.alert);
-    if (!a) return { error: GONE };
-    if (a.tasks) return { error: "Reply to one of its tasks." };
+    if (!a) return { refusal: GONE };
+    if (a.tasks) return { refusal: "Reply to one of its tasks." };
     const agentId = homeAgent(a, x);
-    if (!agentId) return { error: NOBODY };
+    if (!agentId) return { refusal: NOBODY };
     return { agentId, workspaceId: null, title: a.title, what: alertWhat(a), says: a.detail, secret: a.action?.field?.secret ? { name: a.action.field.label } : null };
   }
   if ("issue" in target) {
     const i = x.issues.find(i => i.key === target.issue);
-    if (!i) return { error: GONE };
-    if (!x.assistant) return { error: NOBODY };
+    if (!i) return { refusal: GONE };
+    if (!x.assistant) return { refusal: NOBODY };
     return { agentId: x.assistant, workspaceId: null, title: i.title, what: `issue ${i.key}, which nobody is working on`, says: i.reasons.map(r => `${r.line} (${r.source})`).join("; "), secret: null };
   }
   if ("permission" in target) return x.alive(target.agentId)
     ? { agentId: target.agentId, workspaceId: null, title: target.permission, what: "a permission you asked for, which I denied", says: null, secret: null }
-    : { error: "That agent is gone, so nothing was sent." };
+    : { refusal: "That agent is gone, so nothing was sent." };
   // The Assistant's own cards live beside the workspaces (docs/assistant-cards.md).
   if ("card" in target && target.workspaceId === "assistant") {
     const card = x.card(target.workspaceId, target.card);
-    return !card ? { error: "This card is no longer shown." } : !x.assistant ? { error: NOBODY }
+    return !card ? { refusal: "This card is no longer shown." } : !x.assistant ? { refusal: NOBODY }
       : { agentId: x.assistant, workspaceId: null, title: card.title, what: "your card", says: null, secret: null };
   }
   const w = x.workspaces.find(w => w.id === target.workspaceId && w.enable_tracking && !w.archived);
-  if (!w) return { error: GONE };
+  if (!w) return { refusal: GONE };
   const first = (...ids: (string | null | undefined)[]) => ids.find((i): i is string => !!i && x.alive(i)) ?? w.mainAgentId;
   if ("card" in target) {
     const card = x.card(w.id, target.card);
-    if (!card) return { error: "This card is no longer shown." };
+    if (!card) return { refusal: "This card is no longer shown." };
     const agentId = first(card.by);
     return { agentId, workspaceId: w.id, title: card.title, what: agentId === card.by ? "your card" : "a card in this workspace", says: null, secret: null };
   }
   if ("task" in target) {
     const o = w.obligations.find(o => o.id === target.task);
-    return o ? { agentId: first(), workspaceId: w.id, title: o.title, what: "an old task: is it still needed", says: null, secret: null } : { error: GONE };
+    return o ? { agentId: first(), workspaceId: w.id, title: o.title, what: "an old task: is it still needed", says: null, secret: null } : { refusal: GONE };
   }
   const live = x.items(w);
   const item = live.find(i => i.key === target.key) ?? groupNeeds(live).find(i => i.key === target.key);
-  if (!item) return { error: GONE };
+  if (!item) return { refusal: GONE };
   const route = REPLY_ROUTES[item.kind];
-  if (route.to === "answer") return { error: `${item.title} is a question: answer it with Something else and your words.` };
+  if (route.to === "answer") return { refusal: `${item.title} is a question: answer it with Something else and your words.` };
   const agentId = item.kind === "alert" ? first(item.agentId)
     : item.kind === "stuck" ? first(w.outsideRun?.agentId)
     : item.kind === "answer" ? first((w.questions ?? []).find(q => q.id === item.questionId)?.askedBy)

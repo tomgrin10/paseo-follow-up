@@ -21,7 +21,7 @@ export type ItemReplyDeps = {
 export async function planReply(d: Pick<ItemReplyDeps, "world">, target: ReplyTarget, words: string, actor: Actor): Promise<ReplyTo> {
   if (actor.kind === "agent" && "permission" in target) throw new Error("Answer a permission with Paseo's respond_to_permission.");
   const to = replyRecipient(target, await d.world(target));
-  if ("error" in to) throw new Error(to.error);
+  if ("refusal" in to) throw new Error(to.refusal);
   if (actor.kind === "agent" && actor.agentId === to.agentId) throw new Error("That reply would go to you: this item is your own.");
   if (to.secret && keyIn(words, to.secret.name)) throw new Error(KEY_IN_REPLY);
   return to;

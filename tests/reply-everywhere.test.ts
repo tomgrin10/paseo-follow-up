@@ -204,7 +204,7 @@ test("only what is clearly a key is refused", () => {
 });
 
 const world = (over: Partial<ReplyWorld> & { w?: Workspace; items?: any } = {}): ReplyWorld => ({ workspaces: [over.w ?? workspace({ prs: [] })], home: [], issues: [], items: () => Object.values(ROWS), assistant: "assistant-agent", alive: () => true, card: () => null, ...over });
-const to = (t: ReplyTarget, x: ReplyWorld) => { const r = replyRecipient(t, x); return "error" in r ? r.error : r.agentId; };
+const to = (t: ReplyTarget, x: ReplyWorld) => { const r = replyRecipient(t, x); return "refusal" in r ? r.refusal : r.agentId; };
 
 test("who gets the words: the agent that asked, else the main agent, else the Assistant", () => {
   const w = workspace({ prs: [], outsideRun: { agentId: "runner" }, questions: [{ id: "Q1", askedBy: "asker" }] } as never);
@@ -232,7 +232,7 @@ test("who gets the words: the agent that asked, else the main agent, else the As
 
 test("the agent reads what the words are about, and that it still waits", () => {
   const x = world(); const target = { workspaceId: "workspace", key: ROWS.alert.key };
-  const r = replyRecipient(target, x); assert.ok(!("error" in r));
+  const r = replyRecipient(target, x); assert.ok(!("refusal" in r));
   const m = replyMessage(target, r, " Why do you need this? ");
   assert.match(m, /^Reply about "ACME_TOKEN wanted" \(your secret request; alert:follow-up\/secret:r1abcdef\)\. It's still open\./);
   assert.match(m, /\nWhy do you need this\?$/);

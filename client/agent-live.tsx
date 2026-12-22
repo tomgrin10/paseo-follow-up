@@ -6,6 +6,7 @@ import { Text } from "./text";
 import { usePaseo } from "@getpaseo/plugin/client";
 import { ownerPaseoForAgent } from "./fleet";
 import { Icon } from "@getpaseo/plugin/client/ui";
+import { clipText } from "../shared/clip-text";
 import { refreshQuietly } from "../shared/agent-load";
 import { Button, text, type Theme } from "./kit";
 import { withAlpha, isLight } from "./theme";
@@ -43,7 +44,7 @@ export function PermissionBlock({ p, theme, compact, busy, primary, onRespond, n
   const c = theme.colors; const t = text(c, compact);
   const command = permissionText(p);
   const title = p.title || `Wants to use ${p.name}`;
-  const reply = useDenyReply(agentId, { id: p.id, title: title.slice(0, 400) });
+  const reply = useDenyReply(agentId, { id: p.id, title: clipText(title, 400) });
   const say = reply && <ItemReplyLink reply={reply} theme={theme} compact={compact} disabled={busy} />;
   // Provider-defined choices ("Always for this session") show as extra secondaries; Allow and Deny always exist.
   // Paseo's agent data reaches the client unvalidated (no RPC contract parses it): an action without a label is skipped,
