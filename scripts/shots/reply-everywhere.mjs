@@ -25,7 +25,7 @@ const FAKE_KEY = ["sk", "_test_", "exampleexample0123"].join("");
 export default {
   names: ["reply-everywhere"],
   review: true,
-  traits: ["needs-you-states"],
+  traits: ["needs-you-states", "overseer-provider"],
   init: k => { kit = k; },
   states: () => [TESTS, PERM, DOCS, kit.MERGE_CLICK_STATES.find(w => w.key === "mc-receipts")],
   run: ({ shoot, call, seeded, home }) => shots({ shoot, call, seeded, dataHome: home }),
@@ -93,6 +93,8 @@ async function shots({ shoot: shootAny, call, seeded, dataHome }) {
   // Home's other rows: a raised issue nobody is on, and old tasks ("Still needed?"), whose clock moves on last.
   // A fresh install starts with Sources off, and off draws no Nobody's-on-it row.
   await call("follow.set-feature", { id: "compass", on: true });
+  // The Assistant reads a reply to an issue nobody is on; with it off that row has no Reply.
+  await call("follow.overseer-start", {});
   await fs.writeFile(join(dataHome, "plugin-data", "follow-up", "linear-queue.json"), JSON.stringify(briefSinceQueue()));
   await call("follow.priorities", {}).catch(() => undefined);
   const NOBODY = /^Needs you: ACME-142, nobody's on it/;
