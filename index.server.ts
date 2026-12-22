@@ -52,7 +52,7 @@ import { buildHome, followUpLog, lastWorkdayEnd, raisedLeads, type Workstream } 
 import { arrangeHome, needsNow, parseHomeView } from "./shared/home-arrange";
 import { filterOf } from "./shared/filters";
 import { workspaceNow } from "./shared/now";
-import { needsYou } from "./shared/attention";
+import { needsYou, queueFixing } from "./shared/attention";
 import type { SortMode } from "./shared/sort";
 import type { ZodType, output as zOutput } from "zod";
 import { mkdir, writeFile } from "node:fs/promises";
@@ -171,6 +171,7 @@ import { turnPrint } from "./server/outside-runs/turn-print";
 import { maintainTasks, type NudgeReceipt } from "./shared/task-due";
 import { PrWorkflowStore } from "./server/pr-workflow";
 import { LabelQueues } from "./server/label-queues";
+import { QueueNext } from "./server/queue-next";
 import { anyNoReview, commandName, handsMergeBack, mayLabel, reviewRules } from "./shared/pr-workflow";
 import { applyChange, configReviewRules, emptyPrWorkflowConfig, mergeMethodFor, noReviewRepos } from "./shared/workflows";
 import { gitProjectRepo } from "./server/daemon";
@@ -470,6 +471,9 @@ export default function contribute(host: PluginServerContext) {
   void labelQueues.load();
   labelQueues.onChanged = repo => { github.fullReadNext(repoKey(repo)); prInboxKept?.queueChanged(); };
   github.labelQueues = labelQueues;
+  const queueNext = new QueueNext(githubApi());
+  queueNext.onChanged = () => prInboxKept?.queueChanged();
+  github.queueNext = queueNext;
   workspaceRepos = gateway.workspaceRepos;
   prWorkflow.paths = async () => {
     const paths = new Map<string, string[]>();
@@ -2451,8 +2455,8 @@ export default function contribute(host: PluginServerContext) {
   };
   const prWorkflowView = async (fresh = false) => {
     // Check again asks the repositories whose main takes pushes from an app only what merges there (invariant 1234).
-    if (fresh) await settleWithin(Promise.allSettled([...await prWorkflowRepos()].filter(r => labelQueues.asked(r)).map(r => labelQueues.detect(r, true))), 5_000);
-    const [merges, access, queues] = await Promise.all([repoMerges(), repoAccess(), repoQueues()]); return prWorkflow.view(await prWorkflowRepos(), fresh, repo => merges.get(repo)?.value ?? null, repo => access.get(repo)?.canMerge ?? null, repo => { const read = queues.get(repo)?.value; return read && read.from !== "setting" ? read : labelQueues.known(repo); }, repo => labelQueues.likely(repo)); };
+    if (fresh) await settleWithin(Promise.allSettled([...await prWorkflowRepos()].filter(r => labelQueues.asked(r) || prWorkflow.queueSetting(r)?.kind === "label").map(r => labelQueues.detect(r, true))), 5_000);
+    const [merges, access, queues] = await Promise.all([repoMerges(), repoAccess(), repoQueues()]); return prWorkflow.view(await prWorkflowRepos(), fresh, repo => merges.get(repo)?.value ?? null, repo => access.get(repo)?.canMerge ?? null, repo => { const read = queues.get(repo)?.value; return read && read.from !== "setting" ? read : labelQueues.known(repo); }, repo => labelQueues.likely(repo), repo => labelQueues.others(repo)); };
   handle(rpc.prWorkflowRpc, async ({ refresh }) => {
     await requireReady();
     const view = await prWorkflowView(!!refresh);
@@ -2570,6 +2574,7 @@ export default function contribute(host: PluginServerContext) {
       known: repo => { const setting = prWorkflow.queueSetting(repo); return setting ? resolveQueue({ setting, graphite: false, found: labelQueues.known(repo) }) : labelQueues.known(repo); },
       want: repo => { const setting = prWorkflow.queueSetting(repo); if (!setting || needsCheck(setting)) labelQueues.want(repo); },
     },
+    queueNext, queueFixingOf: async (workspaceId, key) => { const w = (await store.snapshot()).workspaces.find(x => x.id === workspaceId); return !!w && queueFixing(w, key); },
     // Invariant 1234.3: only in a No review repository, and never a PR handed back.
     agentMayMerge: async key => { const p = (await store.snapshot()).workspaces.filter(w => !w.archived).flatMap(w => w.prs).find(x => samePrKey(x.key, key)); return mayLabel(p ?? { repo: repoOfKey(key) }); },
     queueFor: async (repo, found) => {

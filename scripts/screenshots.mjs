@@ -7109,9 +7109,9 @@ function briefSinceQueue() {
 /** `stacks` (prs-group-by-stack, invariants 1003, 1101): the seats stack gets a second open PR, example/web a stack of two, and the roles stack splits over two sections. */
 /** `staleBase` (prs-stale-base, invariant 1014): #2236 merged into main, its branch kept; #2237 still based on it. */
 /** `queue` (prs-queue, invariant 829): example/app on a Graphite merge queue (label merge-queue), example/web on GitHub's. */
-/** `edit` (a scene's own open PRs, prs-label-queue): changes the list before it is answered. `detect`: a repository's rule and landed PRs, for server/label-queues.ts's read. */
+/** `edit` (a scene's own open PRs, prs-label-queue): changes the list before it is answered. `detect`: a repository's rule and landed PRs, for server/label-queues.ts's read. `next`: the queue check's summary, for server/queue-next.ts. */
 /** `assistant` (assistant-cards, docs/assistant-cards.md): eight ready PRs nobody was asked on and five still running checks; `later` adds the live changes (one asked elsewhere, one merged). */
-const PRS_FIXTURE = { empty: false, reviewers: false, drafts: false, stackMerged: only.includes("prs-stack-merged") || only.includes("prs-group-by-stack"), stacks: only.includes("prs-group-by-stack"), staleBase: only.includes("prs-stale-base"), assistant: only.includes("assistant-cards"), later: false, queue: false, edit: null, detect: null, steady: { resort: false, gate: null } };
+const PRS_FIXTURE = { empty: false, reviewers: false, drafts: false, stackMerged: only.includes("prs-stack-merged") || only.includes("prs-group-by-stack"), stacks: only.includes("prs-group-by-stack"), staleBase: only.includes("prs-stale-base"), assistant: only.includes("assistant-cards"), later: false, queue: false, edit: null, detect: null, next: null, steady: { resort: false, gate: null } };
 /** The fake glab's fixture file when a GitLab flow (gitlab, prs-gitlab) shares the run, so the empty page can empty it too. */
 let GL_FIXTURE_FILE = null;
 /** prs only: the PRs left unread (the rest are marked read before the shots), so each section mixes read and unread rows. */
@@ -7668,6 +7668,7 @@ function prsHandle({ path, body }) {
   if (PRS_SEARCH_LIMITED && isPageSearch(body.query)) return { status: 200, headers: { "x-ratelimit-remaining": "0", "x-ratelimit-reset": String(Math.floor(PRS_SEARCH_LIMITED / 1000)), "x-ratelimit-resource": "graphql" }, body: { errors: [{ type: "RATE_LIMITED", message: "API rate limit already exceeded for user ID 1." }] } };
   if (isPageSearch(body.query)) return { status: 200, body: rememberSearch(prsSearchReply(body.variables), PRS_KNOWN) };
   if (isNodesRead(body.query)) return { status: 200, body: nodesReply(body.variables?.ids, PRS_KNOWN) };
+  if (PRS_FIXTURE.next && /checkSuites\(first:5,filterBy/.test(body.query)) return { status: 200, body: { data: { repository: { pullRequest: { commits: { nodes: [{ commit: { checkSuites: { nodes: [{ checkRuns: { nodes: [{ summary: PRS_FIXTURE.next, startedAt: "2026-03-01T00:00:00Z" }] } }] } } }] } } } } } };
   if (PRS_FIXTURE.detect && /\blanded:pullRequests\(/.test(body.query)) return { status: 200, body: { data: { repository: PRS_FIXTURE.detect } } };
   // prs-limit (invariant 438): GitHub's GraphQL limit, as it answers it (HTTP 200, RATE_LIMITED, x-ratelimit-reset).
   if (PRS_LIMIT_RESET && /\bbodyHTML\b/.test(body.query)) return { status: 200, headers: { "x-ratelimit-remaining": "0", "x-ratelimit-reset": String(Math.floor(PRS_LIMIT_RESET / 1000)), "x-ratelimit-resource": "graphql" }, body: { errors: [{ type: "RATE_LIMITED", message: "API rate limit already exceeded for user ID 1." }] } };

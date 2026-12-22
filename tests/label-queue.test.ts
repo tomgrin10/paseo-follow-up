@@ -3,22 +3,25 @@ import assert from "node:assert/strict";
 import { rm, tempDir, testStore, fileTempDir, trackPersistence } from "./support/store-temp-dir";
 import { checkedApi, checkedGraphql } from "./support/checked-graphql";
 import { until } from "./support/until";
-import { NO_QUEUE, QUEUE_LANDING_MS, coveredBelow, landing, prQueueState, queueCheckOf, queueSettingsLine, queueState, queueWords, requeue, resolveQueue, splitQueueCheck, type RepoQueue } from "../shared/merge-queue";
-import { buildInbox, mergeState, mergeWhenReadyShown, narrowWord, outcomeOver, railPill, refuseWhy, type InboxPr } from "../shared/pr-inbox";
+import { NO_QUEUE, QUEUE_LANDING_MS, coveredBelow, landing, nextStepOf, prQueueState, queueCheckOf, queueSettingsLine, queueState, queueWords, requeue, resolveQueue, splitQueueCheck, type RepoQueue } from "../shared/merge-queue";
+import { buildInbox, mergeState, mergeWhenReadyShown, narrowWord, outcomeOver, railPill, refuseWhy, statusGlyphs, type InboxPr } from "../shared/pr-inbox";
 import { mergeBlockers } from "../shared/pr-actions";
 import { mergeScope, mergeWords } from "../shared/merge-click";
-import { heldMerges, needsYou } from "../shared/attention";
+import { heldMerges, needsYou, queueFixing } from "../shared/attention";
 import { undoToast } from "../shared/pr-undo";
 import { setReviewRules } from "../shared/pr-workflow";
-import { mergedParent, repairable } from "../shared/send-decision";
+import { mergedParent, QUEUE_RETRY_MS, repairable } from "../shared/send-decision";
 import { watchVerdict, type WatchedPr } from "../shared/check-watch";
-import { detectQueue, LabelQueues, likelyLabels, SURE_MS, SURE_STACKS, UNSURE_MS } from "../server/label-queues";
+import { detectQueue, LabelQueues, likelyLabels, likelyOthers, SURE_MS, SURE_STACKS, UNSURE_MS } from "../server/label-queues";
 import { Github, parsePr } from "../server/github";
 import { PrActions, mergeRoute } from "../server/pr-actions";
 import { PrInbox, factsOf, parsePrNode, type PrInboxDeps } from "../server/pr-inbox";
 import { AgentActions } from "../server/agent-actions";
 import { BrowserBridge } from "../server/browser-bridge";
 import { Store } from "../server/store";
+import { Engine } from "../server/engine";
+import { QueueNext } from "../server/queue-next";
+import { sendWords } from "../shared/pr-menu";
 import { tasksFor } from "../server/tasks";
 import type { Pr, Snapshot } from "../shared/model";
 import { pr, snapshot, workspace } from "./fixtures";
@@ -469,6 +472,9 @@ test("1234.3: held at the write too, where the page's row didn't know the queue 
   const plan = await w.actions.prepare("ws-1", "example/app#252", "merge").catch(async () => w.actions.prepare((await w.store.snapshot()).workspaces[0]!.id, "example/app#252", "merge"));
   const held = await w.actions.confirm(plan.id, "downstack", "agent"); assert.equal(held.state, "failed"); assert.match(held.result, /the developer merges here/); assert.deepEqual(f.calls, []);
   assert.equal((await b.batch("merge", ["example/app#252"])).results.at(-1)!.state, "submitted"); assert.deepEqual(f.calls, ["+merge #252"]);
+  const q2 = { queue: { ...LQ, fast: "merge-first" } }; const jump = three([q2, q2, q2]); const g = fake(jump);
+  const first = await new PrActions(w.store, g.github as never, g.graphite as never, { close() {} } as never).inboxAct("fast_track", jump, {}, undefined, undefined, "agent");
+  assert.equal(first.state, "failed"); assert.match(first.result, /the developer merges here/); assert.deepEqual(g.calls, [], "its fast-track is the same merge");
 });
 
 test("1234: Undo clears what the join said on the PRs under it; a queued row shows the queue's line", async t => {
@@ -548,4 +554,125 @@ test("1234: a repository people push to costs no detection, and a queue known fr
   assert.equal((await github.observe([p])).get(p.key)!.snapshot!.queue?.kind, "none");
   assert.deepEqual(asked, ["forget"]);
   await until(() => true, "nothing left");
+});
+
+// ── When the queue needs a person, and its fast-track (part 2) ───────────────
+
+const LQ2: RepoQueue = { kind: "label", label: "merge", check: "acme-queue", needsYou: "merge-blocked", fast: "merge-first", from: "setting" };
+const STUCK_ON = { queue: LQ2, labels: ["merge", "merge-blocked"], queueCheck: { title: "Tests failed in batch 12", url: "https://queue.example.com/12" } };
+const NEXT = "Fix the failing test and push; it is tried again.";
+
+test("STUCK: the other two labels come only from the setting, and are each their own", () => {
+  assert.deepEqual(resolveQueue({ setting: { kind: "label", label: "merge", check: "acme-queue", needsYou: "merge-blocked", fast: "merge-first" }, graphite: false }), LQ2);
+  const said = [{ name: "merge", description: "Merges the PR" }, { name: "merge-blocked", description: "The merge queue needs a person" }, { name: "merge-first", description: "Jumps to the front of the merge queue" }, { name: "docs" }];
+  assert.deepEqual(likelyOthers(said), { needsYou: ["merge-blocked"], fast: ["merge-first"] });
+  const found = detectQueue(repo({ landed: singles(SURE_STACKS), labels: said }));
+  assert.deepEqual(found.queue, LQ, "found: suggested in Settings, never used");
+  assert.deepEqual(found.others, { needsYou: ["merge-blocked"], fast: ["merge-first"] });
+});
+
+test("STUCK: a PR its queue can't land comes back to the developer, in red, with the queue's next step", () => {
+  const p = inboxPr(280, { ...STUCK_ON, queueNext: NEXT }); const r = at(box([p]), 280);
+  assert.equal(r.section, "returned");
+  assert.deepEqual(r.word, { text: "Tests failed in batch 12", tone: "danger", queue: true, url: "https://queue.example.com/12" });
+  assert.equal(r.next, NEXT);
+  assert.deepEqual(mergeState(r), { text: "Tests failed in batch 12", tone: "danger" });
+  assert.ok(!statusGlyphs(p).some(g => g.words === "Can merge"), "never Can merge beside it");
+  assert.match(sendWords(r), /Tests failed in batch 12\. Fix the failing test/);
+  assert.equal(at(box([{ ...p, queueFixing: true }]), 280).section, "merging", "its agent is on it");
+  assert.equal(at(box([{ ...p, labels: ["merge-blocked"] }]), 280).section, "ready", "out of the queue: the label alone asks nothing");
+  assert.equal(at(box([{ ...p, labels: ["merge"] }]), 280).section, "merging", "gone when the label comes off");
+  assert.equal(at(box([{ ...p, queue: LQ }]), 280).section, "merging", "a label the developer didn't name means nothing");
+  const waits = at(box([inboxPr(281, { queue: LQ2, labels: ["merge"], decision: "required", queueCheck: { title: "Waiting: needs approval", url: null } })]), 281);
+  assert.equal(waits.section, "merging", "waiting for an approval never asks");
+});
+
+test("STUCK: the next step is the summary's first plain line", () => {
+  assert.equal(nextStepOf("## Next\n\n**Fix** the [failing test](https://x.example.com) and push.\n\nMore."), "Fix the failing test and push.");
+  assert.equal(nextStepOf("| a | b |\n|---|---|\n- Rebase onto `main`"), "Rebase onto main");
+  assert.equal(nextStepOf(""), null); assert.equal(nextStepOf(null), null);
+  assert.ok(nextStepOf("word ".repeat(200))!.length <= 300);
+});
+
+test("STUCK: the next step is read once per line, for a stuck PR only", async () => {
+  let calls = 0; const seen: string[] = [];
+  const q = new QueueNext(checkedApi({ graphql: async () => { calls++; return { data: { repository: { pullRequest: { commits: { nodes: [{ commit: { checkSuites: { nodes: [{ checkRuns: { nodes: [{ summary: NEXT, startedAt: "2026-03-01T00:00:00Z" }] } }] } } }] } } } } }; } }) as never);
+  q.onChanged = r => { seen.push(r); };
+  const ask = (labels: string[]) => { const s = tracked(280, { ...STUCK_ON, labels }).snapshot!; return q.of({ repo: "example/app", number: 280, head: s.head, queue: s.queue, state: prQueueState({ snapshot: s }) }); };
+  assert.equal(ask(["merge"]), null); assert.equal(calls, 0, "not stuck: no read");
+  assert.equal(ask(STUCK_ON.labels), null); assert.equal(ask(STUCK_ON.labels), null);
+  await until(() => seen.length === 1);
+  assert.equal(ask(STUCK_ON.labels), NEXT); assert.equal(calls, 1);
+});
+
+test("STUCK: its agent gets one fix, in the queue's words; the same problem after it is the developer's", () => {
+  let now = NOW; const engine = new Engine(null as never, null as never, null as never, () => now);
+  const on = (o: Partial<Snapshot> = {}) => tracked(280, { ...STUCK_ON, queueNext: NEXT, observedAt: new Date(now).toISOString(), ...o });
+  const w = workspace({ enable_auto_sends: true, prs: [on()] });
+  engine.settleTasks(w);
+  const first = w.batches[0]!; const t = first.tasks[0]!;
+  assert.deepEqual([first.tasks.length, t.key, t.kind], [1, "queue:example/app#280", "checks"]);
+  assert.match(t.title, /its merge queue says "Tests failed in batch 12" and "Fix the failing test/);
+  assert.equal(queueFixing(w, "example/app#280", now), true);
+  // Sent and answered; the push moved the head and the label is still on: the queue gets its time.
+  Object.assign(first, { state: "completed", sentAt: new Date(now).toISOString(), settledAt: new Date(now + 2_000).toISOString(), result: "Pushed a fix" });
+  now += 60_000; w.prs = [on({ head: "h281" })]; engine.settleTasks(w);
+  assert.equal(w.batches.length, 1, "nothing sent again"); assert.deepEqual(w.heldTasks ?? [], []);
+  assert.equal(queueFixing(w, "example/app#280", now), true);
+  // The queue tried again and put its label on once more, in another batch: the same problem.
+  now += 60_000; w.prs = [on({ head: "h281", queueCheck: { title: "Tests failed in batch 15", url: null }, queueEvents: [{ kind: "labeled", at: new Date(now - 2_000).toISOString(), label: "merge-blocked", bot: true }] })];
+  engine.settleTasks(w);
+  assert.deepEqual(w.heldTasks?.map(h => [h.task.key, h.held]), [["queue:example/app#280", "capped"]]);
+  assert.equal(queueFixing(w, "example/app#280", now), false);
+  const asks = needsYou(w, now).filter(i => i.kind === "capped");
+  assert.equal(asks.length, 1); assert.equal(asks[0]!.title, "The merge queue still can't merge #280");
+  assert.match(asks[0]!.detail, /^Tests failed in batch 15\. Fix the failing test and push; it is tried again\. .* tried once\.$/);
+  // Another problem is new work for the agent; the label off ends all of it.
+  w.prs = [on({ head: "h281", queueCheck: { title: "Conflicts with main", url: null } })]; engine.settleTasks(w);
+  assert.equal(w.batches.at(-1)!.state, "pending"); assert.equal(needsYou(w, now).filter(i => i.kind === "capped").length, 0);
+  w.prs = [on({ labels: ["merge"] })]; engine.settleTasks(w);
+  assert.equal(w.batches.at(-1)!.state, "cancelled"); assert.deepEqual(w.heldTasks, []);
+  // The queue never tried again: after its time, the developer's too.
+  w.prs = [on({ head: "h281" })]; now = NOW + 2_000 + QUEUE_RETRY_MS; engine.settleTasks(w);
+  assert.equal((w.heldTasks as { held: string }[] | undefined)?.[0]?.held, "capped");
+});
+
+test("STUCK: waiting for an approval, or with no second label set, sends nothing", () => {
+  assert.deepEqual(tasksFor(workspace({ prs: [tracked(281, { queue: LQ2, labels: ["merge"], reviewDecision: "REVIEW_REQUIRED", queueCheck: { title: "Waiting: needs approval", url: null } })] }), NOW), []);
+  assert.deepEqual(tasksFor(workspace({ prs: [tracked(281, { ...STUCK_ON, queue: LQ })] }), NOW), []);
+});
+
+test("STUCK.2: Fast-track adds both labels to the top PR at once, and leaving takes both off", async () => {
+  const q2 = { queue: LQ2 }; const prs = three([q2, q2, q2]); const calls: string[] = []; const f = fake(prs);
+  f.github.queueLabel = async (p: Pr, l: string, add: boolean, also: readonly string[] = []) => { calls.push(`${add ? "+" : "-"}${[l, ...also].join("+")} #${p.number}`); };
+  const actions = (g = f) => new PrActions(null as never, g.github as never, g.graphite as never, { close() {} } as never);
+  const out = await actions().inboxAct("fast_track", prs, {});
+  assert.deepEqual([out.state, out.merge], ["submitted", "queued"], out.result); assert.deepEqual(calls, ["+merge+merge-first #252"]);
+  const queued = three([{ ...q2, queueAbove: 252 }, { ...q2, queueAbove: 252 }, { ...q2, labels: ["merge", "merge-first"] }]); const g = fake(queued); g.github.queueLabel = f.github.queueLabel;
+  assert.equal((await actions(g).inboxAct("dequeue", [queued[2]!], {})).state, "submitted");
+  assert.deepEqual(calls.slice(1), ["-merge #252", "-merge-first #252"]);
+  const low = await actions(g).inboxAct("fast_track", [queued[0]!], {});
+  assert.equal(low.state, "failed"); assert.match(low.result, /Fast-track #252 instead/);
+  const none = three(); const h = fake(none); h.github.queueLabel = f.github.queueLabel;
+  assert.equal((await actions(h).inboxAct("fast_track", none, {})).state, "failed", "no fast-track label set"); assert.equal(calls.length, 3);
+});
+
+test("STUCK.2: the row offers Fast-track only where the setting names its label, ready or already queued", () => {
+  const q2 = { queue: LQ2 }; const why = (prs: InboxPr[], n: number) => refuseWhy("fast_track", at(box(prs), n));
+  assert.equal(why(stackOf3([q2, q2, q2]), 252), null);
+  assert.equal(why(stackOf3(), 252), "its merge queue has no fast-track");
+  assert.equal(why([inboxPr(282, { ...q2, labels: ["merge"] })], 282), null, "already queued");
+  assert.equal(why([inboxPr(282, { ...q2, labels: ["merge", "merge-first"] })], 282), "already fast-tracked");
+  assert.equal(why([inboxPr(282, { ...q2, decision: "required" })], 282), "not ready");
+  assert.equal(why(stackOf3([{ ...q2, queueAbove: 252 }, { ...q2, queueAbove: 252 }, { ...q2, labels: ["merge"] }]), 250), "in the queue with #252");
+});
+
+test("STUCK.2: Fast-track from the page takes the whole stack, and one Undo takes it out; an agent can't where a person merges", async t => {
+  const { box: b, acts } = await pageBox(t, () => threeNodes(), { labelQueues: { known: () => LQ2, want: () => undefined }, queueFor: () => LQ2, agentMayMerge: () => false,
+    act: async (action, chain) => { acts.push({ action, chain: chain.map(p => p.number) }); return { state: "submitted", result: "ok", merge: "queued" }; } });
+  assert.deepEqual((await b.batch("fast_track", ["example/app#252"], undefined, { by: "agent" })).results, []); assert.deepEqual(acts, []);
+  const out = await b.batch("fast_track", ["example/app#252"]);
+  assert.deepEqual(acts, [{ action: "fast_track", chain: [250, 251, 252] }]);
+  assert.deepEqual(undoToast("fast_track", out.results), { message: "Fast-tracked 3 PRs", runs: [{ action: "dequeue", keys: ["example/app#252"] }] });
+  assert.deepEqual((await b.batch("dequeue", ["example/app#252"])).refused, []);
 });

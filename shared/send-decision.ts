@@ -4,7 +4,7 @@ import type { ListBatch as Batch, ListPr, ListWorkspace as Workspace } from "./l
 import { finishedPr, finishedTask, prState } from "./finished";
 import { recoveryBatch } from "./follow-up";
 import { refOf } from "./forge";
-import { inQueue, landing, prQueueState } from "./merge-queue";
+import { hasLabel, inQueue, landing, prQueue, prQueueState, queueStuck } from "./merge-queue";
 import { developersPr, reviewAsks } from "./pr-ownership";
 
 /** How long a new batch waits before it goes out on its own, so tasks that land together go in one message. */
@@ -219,8 +219,24 @@ export const readSince = (w: Pick<Workspace, "prs">, t: Pick<Task, "target">, at
   const seen = w.prs.find(p => p.key === t.target)?.snapshot?.observedAt;
   return !!at && !!seen && Date.parse(seen) > Date.parse(at);
 };
-/** The condition went out NO_PROGRESS_CAP times unchanged: it stops going out on its own, and only it (Q49). */
-export const isCapped = (w: Pick<Workspace, "batches" | "taskRetries">, t: Pick<Task, "key" | "fingerprint">) => noProgressSends(w, t) >= NO_PROGRESS_CAP;
+/** The task of a PR its merge queue can't land (invariant STUCK): a checks repair under a key of its own, so it stands beside the PR's failed checks. */
+export const QUEUE_TASK = "queue:";
+export const queueTask = (t: Pick<Task, "key">) => t.key.startsWith(QUEUE_TASK);
+/** How many sends without progress a condition gets: a stuck queue one, since the developer is asked once a fix didn't help. */
+export const sendCap = (t: Pick<Task, "key">) => queueTask(t) ? 1 : NO_PROGRESS_CAP;
+/** How long the queue gets to try again after its PR's fix, before the same label counts as the same problem. */
+export const QUEUE_RETRY_MS = 10 * 60_000;
+/** The agent answered and the queue hasn't had its time to try again, nor put its label on once more. */
+export function queueRetrying(w: Pick<Workspace, "batches" | "prs">, t: Pick<Task, "key" | "fingerprint" | "target">, now: number): boolean {
+  if (!queueTask(t)) return false;
+  const sent = w.batches.findLast(b => b.state === "completed" && !!b.sentAt && b.tasks.some(x => conditionId(x) === conditionId(t)));
+  const at = Date.parse(sent?.settledAt ?? ""); if (!(now - at < QUEUE_RETRY_MS)) return false;
+  const s = w.prs.find(p => p.key === t.target)?.snapshot; const label = prQueue(s).needsYou;
+  const again = (s?.queueEvents ?? []).findLast(e => e.kind === "labeled" && !!label && hasLabel([e.label ?? ""], label));
+  return !again || Date.parse(again.at) <= at;
+}
+/** The condition went out as often as it may unchanged (`sendCap`): it stops going out on its own, and only it (Q49). */
+export const isCapped = (w: Pick<Workspace, "batches" | "taskRetries">, t: Pick<Task, "key" | "fingerprint">) => noProgressSends(w, t) >= sendCap(t);
 /**
  * A sent batch whose turn ended without an acknowledgment (Q50: no routine retry). `open` is what GitHub and the
  * tasks show now (server/tasks.ts tasksFor). The batch always settles completed + unacknowledged, so it never holds
@@ -231,12 +247,12 @@ export const isCapped = (w: Pick<Workspace, "batches" | "taskRetries">, t: Pick<
 export function settleUnacknowledged(w: Workspace, b: Batch, open: readonly Task[], now: number): void {
   const openIds = new Set(open.map(conditionId));
   const still = b.tasks.filter(t => openIds.has(conditionId(t)));
-  const capped = still.filter(t => noProgressSends(w, t, b) >= NO_PROGRESS_CAP);
+  const capped = still.filter(t => noProgressSends(w, t, b) >= sendCap(t));
   b.unacknowledged = true; b.settledAt = new Date(now).toISOString(); b.state = "completed";
   if (completionCheck(b)) { b.result = "The turn ended without an acknowledgment."; return; }
   const done = b.tasks.length - still.length, again = still.length - capped.length;
   b.result = !still.length ? "The turn ended without an acknowledgment; GitHub no longer shows these, so they're done."
-    : `The turn ended without an acknowledgment.${done ? ` ${done} done on GitHub.` : ""}${again ? ` ${again} still open ${again === 1 ? "goes" : "go"} in the next message.` : ""}${capped.length ? ` ${capped.length} sent ${NO_PROGRESS_CAP} times with no change ${capped.length === 1 ? "waits" : "wait"} for you.` : ""}`;
+    : `The turn ended without an acknowledgment.${done ? ` ${done} done on GitHub.` : ""}${again ? ` ${again} still open ${again === 1 ? "goes" : "go"} in the next message.` : ""}${capped.length ? ` ${capped.length} sent ${capped.every(queueTask) ? "once" : `${NO_PROGRESS_CAP} times`} with no change ${capped.length === 1 ? "waits" : "wait"} for you.` : ""}`;
 }
 
 /**
@@ -330,12 +346,13 @@ export const mergedParent = <P extends Pick<ListPr, "key" | "snapshot">>(w: { pr
  * no open thread or requested change, the checks passing, the parent not merged, the task done, waived or removed.
  * While GitHub's answer for its PR is unknown it isn't gone. A setting (Review comments Off) never makes it gone.
  */
-export function taskGone(w: Pick<Workspace, "prs" | "obligations">, t: Pick<Task, "kind" | "target">): boolean {
+export function taskGone(w: Pick<Workspace, "prs" | "obligations">, t: Pick<Task, "kind" | "target"> & Partial<Pick<Task, "key">>): boolean {
   if (t.kind === "inventory" || t.kind === "completion" || !conditionKnown(w, t)) return false;
   if (t.kind === "obligation") { const o = w.obligations.find(o => o.id === t.target); return !o || finishedTask(o); }
   const pr = w.prs.find(p => p.key === t.target);
   if (!pr || !repairable(pr)) return true;
   const s = pr.snapshot!;
+  if (t.key && queueTask({ key: t.key })) return !queueStuck(prQueueState(pr));
   switch (t.kind) {
     case "conflict": return !s.conflict;
     case "review": return !reviewAsks(s);

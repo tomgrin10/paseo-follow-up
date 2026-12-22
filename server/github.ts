@@ -20,6 +20,7 @@ import { realPrError } from "../shared/pr-error";
 import { RERUN_CONCLUSIONS } from "../shared/rerun-checks";
 import { coveredBelow, inQueue, labelQueue, landing, needsCheck, prQueueState, queueCheckOf, queueEventsOf, requeue, resolveQueue, splitQueueCheck, type MergeQueueSetting, type RepoQueue } from "../shared/merge-queue";
 import { pushRestricted, type LabelQueues } from "./label-queues";
+import type { QueueNext } from "./queue-next";
 import type { Gitlab } from "./gitlab";
 import { MERGED_BASE_FIELDS, mergedBase } from "../shared/pr-actions";
 const exec = promisify(execFile);
@@ -324,6 +325,8 @@ export class Github {
   queueSetting: ((repo: string) => MergeQueueSetting | null) | null = null;
   /** What a repository's own rule and landed PRs say about its queue (invariant 1234). Null in tests that don't set it. */
   labelQueues: Pick<LabelQueues, "known" | "detect" | "forget"> | null = null;
+  /** What the queue says to do about a PR it can't land (invariant STUCK). */
+  queueNext: Pick<QueueNext, "of"> | null = null;
   /**
    * The queue the repository itself shows. Its rules ride this read, so a repository people push to costs nothing; one
    * whose main takes pushes from an app only is read once (server/label-queues.ts).
@@ -402,12 +405,12 @@ export class Github {
   /**
    * A queue joined by a label (invariant 829): Graphite's, or a label queue's. Adding it to the top PR queues the PR
    * and the ones below it (Graphite labels those too); taking it off removes them from the queue. The label is always
-   * the resolved queue's (`resolveQueue`), never one only guessed.
+   * the resolved queue's (`resolveQueue`), never one only guessed. `also`: a second label added in the same request (fast-track).
    */
-  async queueLabel(pr: Pick<Pr, "repo" | "number">, label: string, add: boolean): Promise<void> {
+  async queueLabel(pr: Pick<Pr, "repo" | "number">, label: string, add: boolean, also: readonly string[] = []): Promise<void> {
     if (forgeOf(pr.repo) !== "github") throw new Error("Merge queues are on GitHub repositories only.");
-    if (add) await this.needLabel(pr.repo, label);
-    const args = add ? ["api", "--method", "POST", `repos/${pr.repo}/issues/${pr.number}/labels`, "-f", `labels[]=${label}`]
+    if (add) for (const l of [label, ...also]) await this.needLabel(pr.repo, l);
+    const args = add ? ["api", "--method", "POST", `repos/${pr.repo}/issues/${pr.number}/labels`, ...[label, ...also].flatMap(l => ["-f", `labels[]=${l}`])]
       : ["api", "--method", "DELETE", `repos/${pr.repo}/issues/${pr.number}/labels/${encodeURIComponent(label)}`];
     return this.write(args, pr.repo, add ? "GitHub did not confirm the merge queue label. Check the PR before trying again." : "GitHub did not confirm removing the merge queue label. Check the PR before trying again.");
   }
@@ -644,6 +647,12 @@ export class Github {
         if (!s.queueCheck && before.queueCheck && inQueue(prQueueState({ snapshot: s }, now))) add.queueCheck = before.queueCheck;
       } else if (landing(before, now) && !s.queueMovedAt) add.queueMovedAt = before.queueMovedAt;
       if (Object.keys(add).length) result.set(p.key, { ...value!, snapshot: { ...s, ...add } });
+    }
+    for (const [key, value] of result) {
+      const s = value.snapshot; if (!s) continue;
+      const next = this.queueNext?.of({ repo: repoOfKey(key), number: Number(numberOfKey(key)), head: s.head, queue: s.queue, state: prQueueState({ snapshot: s }, now) }) ?? undefined;
+      if (next === s.queueNext) continue;
+      const { queueNext: _, ...rest } = s; result.set(key, { ...value, snapshot: next ? { ...rest, queueNext: next } : rest });
     }
   }
   private withSettings(result: Map<string, Observation>): Map<string, Observation> {

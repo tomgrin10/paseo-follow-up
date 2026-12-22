@@ -505,7 +505,7 @@ every snapshot and Pull requests page row as `queue` {kind `none` | `github` | `
   label off is a removal). A removal shows for `REMOVED_SHOWN_MS` (3 days) as "Removed from queue: <reason>".
   The row status, the pane head, the hover preview and Needs you cards all read it (`queueWords`).
 - **Leaving.** Remove from merge queue (`pr_dequeue`, `pr_batch` `dequeue`): Graphite's label taken off, or GitHub's
-  `dequeuePullRequest`. Fast-track (`pr_fast_track`, `pr_batch` `fast_track`) on GitHub; on Graphite the menu item opens
+  `dequeuePullRequest`. Fast-track (`pr_fast_track`, `pr_batch` `fast_track`) on GitHub and on a label queue whose fast label is set; on Graphite the menu item opens
   the PR on Graphite (`pr_fast_track_graphite`), whose queue dialog is the only place it fast-tracks.
 - **One route** (`mergeRoute`, `server/pr-actions.ts`): the queue's label (Graphite's, or a label queue's), else the forge, which is also how GitHub's
   queue is entered whatever the shipping workflow, else Graphite's merge. The button, the plan, the dispatch, the
@@ -543,8 +543,10 @@ the reply, for an approved PR GitHub blocks without saying why. `detectQueue` an
 
 A sure answer is kept (`label-queues.json`) for a week (`SURE_MS`), an unsure one for a day, either until Settings' Check
 again or until main's rule is gone. Read again, a sure one stays while its label is there and on most of the five newest
-stacks. A label is looked up before it is added (`needLabel`, one REST read): GitHub makes one that is missing. The developer's setting always wins: `{ kind: "label", label, check? }`, `check` being the name of the
-queue's own check; left out, the check the repository itself shows is used (`needsCheck`).
+stacks. A label is looked up before it is added (`needLabel`, one REST read): GitHub makes one that is missing. The developer's setting always wins: `{ kind: "label", label, check?, needsYou?, fast? }`:
+`check` is the name of the queue's own check (left out, the check the repository itself shows is used, `needsCheck`),
+`needsYou` the label it puts on a PR it can't land, `fast` the one that jumps its line. The last two come only from the
+setting; Settings suggests labels whose words say so (`likelyOthers`).
 
 - **Joining.** Add to merge queue puts the label on the top PR. Only a draft, a conflict, a failed check, requested changes
   or a merged base hold it (`joinBlockers`, `joinable`): the queue itself waits for running checks and a missing approval, so
@@ -562,7 +564,17 @@ queue's own check; left out, the check the repository itself shows is used (`nee
 - **Landing starts nothing** (`landing`, `QUEUE_LANDING_MS`). The queue moves a PR's base onto main and rewrites its head
   seconds before GitHub shows it merged. For any PR in a queue, a new head or base stamps `queueMovedAt`: until it reads
   merged, or two minutes pass, no repair, restack or check verdict comes from it. A PR in a queue is never asked to restack.
-- **Agents** add the label only in a No review repository (`mayLabel`): it is the merge. `merge`, `enable_merge_when_ready`
+- **When it needs a person** (invariant STUCK). With `needsYou` set, that label on a queued PR (`queueStuck`) is the only sign
+  Follow-up acts on: a title's words are shown, never understood, and waiting for an approval never sets it. The PR's agent
+  gets one repair (`queue:<PR>` in `tasksFor`), in the queue's words with its next step, and is told to leave the labels
+  alone. Until then, and for `QUEUE_RETRY_MS` (10 minutes) after its answer unless the label is put on again, the row stays
+  in Merging (`queueFixing`). The same problem after that (its line without its numbers, `queueProblem`) is one Needs-you
+  item with Retry, and the row is in Returned to you, in red. With no agent on it the row is there at once.
+- **The next step** (`server/queue-next.ts`) is the first plain line of the check's summary: one read per stuck PR and line
+  (1 point, path PR status, quick checks), since a summary is too long to ask for with every check.
+- **Fast-track** puts `fast` on with the queue's label in one request, on the same PR, on a stack ready to merge or already
+  queued. Undo and Remove take both off (`joinLabels`).
+- **Agents** add either label only in a No review repository (`mayLabel`): it is the merge. `merge`, `enable_merge_when_ready`
   and `pr_batch` refuse it anywhere else, whatever `register_pr` said, on the plan and again where the label is added (`labelEnqueue`); the developer's own click is never held.
 
 ### Rerun failed checks

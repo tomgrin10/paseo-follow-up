@@ -19,7 +19,7 @@ import { waitingOnWords } from "./pr-ownership";
 import { hasReviewers, reviewerConfig, reviewerConfigSchema, type ReviewerConfig } from "./reviewers";
 import { NO_PRESET, lastAskedSchema, presetWords, reviewerPreset, type LastAsked, type ReviewerPreset } from "./reviewer-preset";
 import { filterItems } from "./search";
-import { blockedByDesign, hasLabel, inQueue, labelQueue, queueButton, queueCheckSchema, queueEntrySchema, queueEventSchema, queueState, queueWords, repoQueueSchema, type QueueState } from "./merge-queue";
+import { blockedByDesign, hasLabel, inQueue, labelQueue, queueButton, queueStuck, queueCheckSchema, queueEntrySchema, queueEventSchema, queueState, queueWords, repoQueueSchema, type QueueState } from "./merge-queue";
 import { lazySchema } from "./lazy-schema";
 
 /** The page's name before any read, and in Settings (the feature's own name; the settings index reads static labels). */
@@ -104,6 +104,9 @@ export const inboxPrSchema = lazySchema(() => z.object({
   /** A label queue (invariant 1234): what its own check says on this PR, and the PR above whose label covers this one. */
   queueCheck: queueCheckSchema.optional(),
   queueAbove: z.number().int().positive().optional(),
+  /** Why its queue can't land it, as the queue says it (`nextStepOf`), and whether its workspace's agent is on it (invariant STUCK). */
+  queueNext: z.string().max(300).optional(),
+  queueFixing: z.boolean().optional(),
   /** Its repository ships through Graphite (Shipping PRs): Copy link copies its Graphite page (`copyLinks`). */
   graphite: z.boolean().optional(),
 }));
@@ -327,7 +330,7 @@ export const FORGE_ACTIONS: Record<Forge, readonly BatchKind[]> = {
 };
 /** Where a row's PR stands in its repository's merge queue (invariant 829), from the page's read. */
 export function inboxQueueState(p: InboxPr, now: number): QueueState | null {
-  return queueState({ open: p.state === "OPEN", inMergeQueue: p.inQueue, entry: p.queueEntry, labels: p.labels, events: p.queueEvents, check: p.queueCheck, above: p.queueAbove }, p.queue, now);
+  return queueState({ open: p.state === "OPEN", inMergeQueue: p.inQueue, entry: p.queueEntry, labels: p.labels, events: p.queueEvents, check: p.queueCheck, above: p.queueAbove, next: p.queueNext }, p.queue, now);
 }
 /** Whether the page can take this action on a change in `repo`. */
 export const forgeActs = (repo: string, action: BatchKind) => FORGE_ACTIONS[forgeOf(repo)].includes(action);
@@ -426,6 +429,8 @@ function needOf(p: InboxPr, logins: readonly string[], now: number): SectionId |
     return null;
   }
   if (changesAsk(p) || p.threads.fromOthers && p.threads.total > p.threads.resolved) return "returned";
+  // Its queue can't land it (invariant STUCK): back with the developer, unless its workspace's agent is fixing it now.
+  if (!p.queueFixing && queueStuck(inboxQueueState(p, now))) return "returned";
   if (p.inQueue || p.autoMerge || inQueue(inboxQueueState(p, now))) return "merging";
   // An unknown app merges here (invariant 1234): ready as any other, with its merge queue to set in place of Merge.
   if (p.mergeable === "clean" && p.canMerge && (p.decision === "approved" || p.decision === "none") && p.checks.state !== "failed" && p.checks.state !== "running") return "ready";
@@ -440,6 +445,8 @@ export type Row = {
   parent: InboxPr | null;
   /** `queue`: a merge queue word (invariant 829), which says more than its section, so narrow rows keep it. */
   word: { text: string; tone: Tone; queue?: true; /** The queue's own page about this PR: the word is its link. */ url?: string };
+  /** What to do about it, in its merge queue's words, on a line of its own (invariant STUCK). */
+  next?: string;
   primary: { action: Action; label: string } | null;
   /** The primary shows at rest (else on hover). Send fix always does: it is the one thing to do there (invariant 397). */
   restful: boolean;
@@ -494,6 +501,7 @@ export function wordOf(p: InboxPr, section: SectionId, parent: InboxPr | null, n
   // Let go by its queue (invariant 829): said in red until it's queued again or the removal is old.
   if (queue?.state === "removed" && (section === "ready" || section === "waiting")) return queueWords(queue);
   if (section === "review") return p.checks.state === "failed" ? { text: "Checks failed", tone: "danger" } : { text: p.requested && p.requested !== "you" ? `via ${p.requested}` : "", tone: "warning" };
+  if (section === "returned" && queueStuck(queue) && !changesAsk(p) && !(p.threads.fromOthers && p.threads.total > p.threads.resolved)) return { ...queueWords(queue), queue: true, ...(queue.url ? { url: queue.url } : {}) };
   if (section === "returned") {
     const open = p.threads.total - p.threads.resolved;
     const who = reviewerOf(p, "changes");
@@ -646,7 +654,7 @@ export function buildInbox({ prs, logins, now, seen = {}, repo = null, sections:
     const primary = first?.action === "approve" && reviewing ? { action: "approve" as const, label: submitLabel(reviewing) } : first;
     rows.set(key, {
       key, pr: p, section, mine: mineOf(p, logins), stack, parent, me: logins, preset, ...(reviewing ? { reviewing } : {}),
-      word, primary, restful: RESTFUL.includes(section) || primary?.action === "send_fix" || primary?.action === "retarget",
+      word, ...(section === "returned" && word.queue && p.queueNext ? { next: p.queueNext } : {}), primary, restful: RESTFUL.includes(section) || primary?.action === "send_fix" || primary?.action === "retarget",
       unread: p.state === "OPEN" && (seen[key] ?? 0) < p.updatedAt,
     });
   }
@@ -815,6 +823,9 @@ export function checksGlyph(p: InboxPr): Glyph {
 export function mergeGlyph(p: InboxPr): Glyph {
   const what = "merge" as const;
   if (p.state === "MERGED") return { what, kind: "merged", tone: "merged", words: "Merged" };
+  // Never "Can merge" beside a queue that says it can't (invariant STUCK).
+  const queue = inboxQueueState(p, Date.now());
+  if (queueStuck(queue) && p.mergeable !== "conflicts") return { what, kind: "blocked", tone: "danger", words: queueWords(queue).text };
   // A draft never reads "Can merge" (invariant 446): GitHub's merge state for one can still be CLEAN or UNSTABLE, but
   // it can't merge until it is marked ready. Conflicts still say so: the author has that work either way.
   if (p.draft && p.mergeable !== "conflicts") return { what, kind: "blocked", tone: "muted", words: "Draft" };
@@ -987,7 +998,13 @@ export function refuseWhy(action: BatchKind, r: Row, picked?: readonly string[])
       // GitHub's queue only: Graphite fast-tracks from its own queue dialog (the menu opens it there instead).
       if (!r.mine) return theirs;
       if (p.queue?.kind === "graphite") return "Graphite fast-tracks from its queue dialog";
-      if (labelQueue(p.queue)) return "its merge queue has no fast-track";
+      // A label queue jumps the line by a second label, only where the developer named it (invariant STUCK).
+      if (labelQueue(p.queue)) {
+        if (!p.queue.fast) return "its merge queue has no fast-track";
+        if (hasLabel(p.labels, p.queue.fast)) return "already fast-tracked";
+        if (p.queueAbove && !hasLabel(p.labels, p.queue.label)) return `in the queue with ${refOf(p.repo, p.queueAbove)}`;
+        return inQueue(inboxQueueState(p, Date.now())) ? null : r.section === "ready" && r.primary?.action === "merge" ? null : "not ready";
+      }
       if (p.queue?.kind !== "github") return "no merge queue";
       if (r.parent) return "waits on the PRs below it";
       return r.section === "ready" ? null : inQueue(inboxQueueState(p, Date.now())) ? "already in the merge queue" : "not ready";
@@ -1006,6 +1023,8 @@ export function refuseWhy(action: BatchKind, r: Row, picked?: readonly string[])
   }
 }
 
+/** Whether a batch acts once per stack, on the top PR it reaches: a merge, and a label queue's fast-track. */
+export const mergesStack = (action: BatchKind, prs: readonly (InboxPr | undefined)[]): boolean => action === "merge" || action === "fast_track" && prs.some(p => labelQueue(p?.queue));
 /** The plan for one batch action on these keys (unknown keys are refused). */
 export function batchPlan(action: BatchKind, keys: readonly string[], inbox: Pick<Inbox, "rows" | "stacks">, picked?: readonly string[]): BatchPlan {
   const refused: Refusal[] = []; const take: Row[] = []; const first: string[] = [];
@@ -1015,7 +1034,8 @@ export function batchPlan(action: BatchKind, keys: readonly string[], inbox: Pic
     const why = refuseWhy(action, r, action === "add_reviewers" ? picked : undefined) ?? (action === "add_reviewers" && !picked?.length && !r.preset ? NOBODY_TO_ASK : null);
     if (why) refused.push({ key, why }); else take.push(r);
   }
-  if (action === "merge") {
+  // Fast-track in a label queue is that merge with a second label, so it takes the same PRs (invariant STUCK.2).
+  if (mergesStack(action, take.map(r => r.pr))) {
     // Each stack merges from its base: a taken PR brings its open parents along, in order.
     const chosen = new Set(take.map(r => r.key));
     for (const r of take) {
