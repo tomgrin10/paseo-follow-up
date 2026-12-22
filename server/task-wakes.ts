@@ -6,12 +6,15 @@ import type { QueueItem } from "../shared/queue";
 import type { State } from "../shared/model";
 import { emptyWakeBook, planWakes, wakeBookSchema, wakesView, type Wake, type WakeBook, type WakeHold, type WakeSettings } from "../shared/task-wakes";
 import { movable, taskBacking, type MoverAgent } from "../shared/task-movers";
+import { heardOf, planQuiet, quietView, readTurn, type AgentRow, type QuietAnswer, type QuietPlan, type QuietRead, type TimelineEntry } from "../shared/quiet-agents";
 import { nothingMovingList, type ListWatch, type NothingMovingEntry } from "../shared/task-nudges";
 
 /** One pass a minute at most: the clocks are minutes long, and the engine ticks far more often. */
 export const WAKE_PASS_GAP_MS = 60_000;
 /** The log rolls to `.1` past this size, so a long shadow never grows the data folder without bound. */
 export const WAKE_LOG_MAX_BYTES = 4 * 1024 * 1024;
+/** Timelines read at once for agents that went quiet; the rest wait for the next pass. */
+export const QUIET_READS_AT_ONCE = 3;
 export const WAKE_LOG = "task-wakes.jsonl";
 export const WAKE_BOOK = "task-wakes.json";
 /** What the channel needs to know about the agent when the wake goes: nothing here loads it. */
@@ -34,6 +37,10 @@ export class TaskWakes {
   private running: Promise<void> | null = null;
   /** The main agents' nothing-moving lists by workspace, from the last pass (One list of tasks nothing moves). */
   private lists = new Map<string, NothingMovingEntry[]>();
+  /** Agents that started a turn since the last pass, and the finished and running reads of quiet agents' timelines. */
+  private started = new Set<string>();
+  private answers = new Map<string, QuietAnswer>();
+  private reading = new Set<string>();
   readonly logPath: string;
   constructor(directory: string, private deps: {
     snapshot: () => Promise<State>;
@@ -43,12 +50,17 @@ export class TaskWakes {
     agent: (agentId: string) => Promise<WakeAgent>;
     /** One list of tasks nothing moves (feature task-nudges): its switch, the open check watches, and a call when a list changed. */
     nudges?: { enabled: () => Promise<boolean>; watches: () => Promise<ListWatch[]>; changed: () => void };
+    /** Agents that go quiet (shared/quiet-agents.ts): the directory's agents (null: not read yet), and a loaded agent's timeline, back to `since` (null: its last page). Null for one that isn't loaded: never wake an agent to read it. */
+    quiet?: { agents: () => Promise<AgentRow[] | null>; entries: (agentId: string, since: string | null) => Promise<TimelineEntry[] | null> };
     now?: () => number;
   }) {
     this.bookPath = join(directory, WAKE_BOOK);
     this.logPath = join(directory, WAKE_LOG);
   }
   private now(): number { return (this.deps.now ?? Date.now)(); }
+
+  /** Paseo's turn start: a turn can start and end between two passes. */
+  turnStarted(agentId: string): void { this.started.add(agentId); }
 
   /** After an engine pass. Never throws; a pass already running is not started twice. */
   evaluate(): Promise<void> {
@@ -66,7 +78,10 @@ export class TaskWakes {
     const settings = await this.deps.settings();
     const state = await this.deps.snapshot();
     // With the wakes off, the pass keeps only each task's stop clock, which the list reads.
-    const plan = planWakes(state.workspaces, await this.read(), settings, now, { clockOnly: !wakesOn });
+    const plan = planWakes(state.workspaces, await this.loadBook(), settings, now, { clockOnly: !wakesOn });
+    const started = this.started; this.started = new Set();
+    const quiet = wakesOn ? await this.quietPass(plan.book, state, settings, started, now) : null;
+    if (!wakesOn) { plan.book.agents = {}; plan.book.jobs = {}; }
     await this.write(plan.book);
     if (listsOn) {
       const watches = await this.deps.nudges!.watches().catch(() => []);
@@ -76,6 +91,11 @@ export class TaskWakes {
     } else this.setLists(new Map());
     if (!wakesOn) return;
     const dryRun = settings.dryRun;
+    if (quiet) {
+      const at = new Date(now).toISOString();
+      await this.log([...quiet.wakes.map(w => JSON.stringify({ at, event: "wake", dryRun, kind: w.kind, workspaceId: w.workspaceId, to: w.to, toTitle: w.toTitle, agents: w.agents, text: w.text })), ...quiet.settled.map(s => JSON.stringify({ at, event: "quiet-settled", dryRun, agentId: s.id, why: s.why }))]);
+      if (!dryRun) for (const w of quiet.wakes) this.queue?.enqueue({ id: `wake:${w.kind}:${w.to}:${at}`, kind: "wake", key: w.workspaceId, ref: { workspaceId: w.workspaceId, agentId: w.to, ...(w.agents.length ? { about: w.agents.map(a => a.id).join(",") } : {}) }, messageId: `wake-${w.kind}-${w.to.slice(0, 8)}-${now.toString(36)}`, text: w.text, priority: "now", state: "queued" });
+    }
     if (!plan.wakes.length && !plan.holds.length) return;
     const titles = (workspaceId: string) => state.workspaces.find(w => w.id === workspaceId)?.taskAgents ?? {};
     const lines = [...plan.wakes.map(w => wakeLine(w, dryRun)), ...plan.holds.map(h => holdLine(h, now, dryRun, titles(h.workspaceId)))];
@@ -85,6 +105,30 @@ export class TaskWakes {
       this.queue.enqueue({ id: `wake:${w.workspaceId}:${w.to}:${w.at}`, kind: "wake", key: w.workspaceId, ref: { workspaceId: w.workspaceId, agentId: w.to, tasks: w.tasks.map(t => t.taskId).join(",") }, messageId: w.messageId, text: w.text, priority: "now", state: "queued" });
     }
   }
+
+  /** The agents that went quiet or lost a job: plans them on the same book, and starts the reads the plan asks for. */
+  private async quietPass(book: WakeBook, state: State, settings: WakeSettings, started: ReadonlySet<string>, now: number): Promise<QuietPlan | null> {
+    const rows = await this.deps.quiet?.agents().catch(() => null);
+    // Not answered yet: the turns seen still count at the next pass.
+    if (!rows) { for (const id of started) this.started.add(id); return null; }
+    const plan = planQuiet(rows, state.workspaces, book, { stopMs: settings.stopMinutes * 60_000, escalateMs: settings.escalateMinutes * 60_000, perHour: settings.perHour, started, answers: this.answers }, now);
+    // An answer the plan used, or whose agent moved on, is done with.
+    this.answers.clear();
+    for (const r of plan.reads) if (!this.reading.has(r.key) && this.reading.size < QUIET_READS_AT_ONCE) this.read(r);
+    return plan;
+  }
+  /** Reads off the pass (the engine waits for it): the answer lands at the next one. A failed read is asked for again then. */
+  private read(r: QuietRead): void {
+    this.reading.add(r.key);
+    void (async () => {
+      const own = r.first ? await this.deps.quiet!.entries(r.id, null) : null;
+      const endedAt = own?.at(-1)?.timestamp ?? r.since;
+      const parent = await this.deps.quiet!.entries(r.parentId, endedAt);
+      this.answers.set(r.key, { ...(own ? { turn: readTurn(own.map(e => e.item), r.parentId), endedAt } : {}), heard: !!parent && heardOf(parent, r.id, endedAt) });
+    })().catch(() => undefined).finally(() => this.reading.delete(r.key));
+  }
+  /** workspace_status `quietAgents` (agent parity). */
+  async quiet(workspaceId: string) { const book = await this.loadBook(); return quietView(book, workspaceId, book.mode === "dry-run"); }
 
   /** Replaces the lists; tells the scope writer only when one changed. */
   private setLists(next: Map<string, NothingMovingEntry[]>): void {
@@ -96,7 +140,7 @@ export class TaskWakes {
   nothingMoving(workspaceId: string): NothingMovingEntry[] { return this.lists.get(workspaceId) ?? []; }
 
   /** The book, read once from task-wakes.json (an unreadable file starts a fresh one). */
-  private async read(): Promise<WakeBook> {
+  private async loadBook(): Promise<WakeBook> {
     if (this.book) return this.book;
     let book: WakeBook;
     try { book = wakeBookSchema.parse(JSON.parse(await readFile(this.bookPath, "utf8"))); this.saved = JSON.stringify(book); }
@@ -121,7 +165,7 @@ export class TaskWakes {
 
   /** workspace_status `wakes` (agent parity): this workspace's open wake records. */
   async view(workspaceId: string, agents: Readonly<Record<string, MoverAgent>> | undefined) {
-    return wakesView(await this.read(), workspaceId, agents);
+    return wakesView(await this.loadBook(), workspaceId, agents);
   }
 
   /** The queue's `wake` channel: the agent resolved when it goes; archived cancels; a running turn ends first. */
@@ -136,13 +180,18 @@ export class TaskWakes {
         // a-wake-never-reaches-an-archived-or-held-agent, at send time too.
         if (!agent || agent.archived) return { cancel: "The agent was archived, so the wake wasn't sent." };
         if (item.state === "queued" && ["running", "initializing"].includes(agent.status)) return { defer: "waits for the agent's turn to end" };
-        if (item.state === "queued" && await this.allMoved(item)) return { cancel: "Its tasks moved again or closed before it went." };
+        if (item.state === "queued" && item.ref.about && await this.allBack(item.ref.about.split(","))) return { cancel: "The agents it names are at work again or archived." };
+        if (item.state === "queued" && item.ref.tasks && await this.allMoved(item)) return { cancel: "Its tasks moved again or closed before it went." };
         return { target: { workspaceId: workspaceId ?? null, recipients: [agentId!] } };
       },
       project: async () => undefined,
     });
   }
 
+  private async allBack(ids: readonly string[]): Promise<boolean> {
+    const rows = await this.deps.quiet?.agents().catch(() => null);
+    return !!rows && ids.every(id => { const r = rows.find(x => x.id === id); return !r || r.archived || r.live; });
+  }
   /** Whether every task the wake names is closed or has something moving it now. */
   private async allMoved(item: QueueItem): Promise<boolean> {
     const w = (await this.deps.snapshot()).workspaces.find(x => x.id === item.ref.workspaceId);
@@ -158,7 +207,7 @@ export class TaskWakes {
 
 /** One log line per wake: whom, which tasks, the words. Read for the 24 h shadow. */
 export function wakeLine(w: Wake, dryRun: boolean): string {
-  return JSON.stringify({ at: w.at, event: "wake", dryRun, kind: w.kind, workspaceId: w.workspaceId, to: w.to, toTitle: w.toTitle, tasks: w.tasks.map(t => ({ id: t.taskId, title: t.title, level: t.level, agentId: t.agentId, agentState: t.agentState, stoppedAt: t.stoppedAt })), text: w.text });
+  return JSON.stringify({ at: w.at, event: "wake", dryRun, kind: w.kind, workspaceId: w.workspaceId, to: w.to, toTitle: w.toTitle, tasks: w.tasks.map(t => ({ id: t.taskId, title: t.title, level: t.level, agentId: t.agentId, agentState: t.agentState, stoppedAt: t.stoppedAt, status: t.status, prs: t.prs })), text: w.text });
 }
 export function holdLine(h: WakeHold, now: number, dryRun: boolean, agents: Readonly<Record<string, { title: string | null }>>): string {
   return JSON.stringify({ at: new Date(now).toISOString(), event: "waits", dryRun, why: h.why, workspaceId: h.workspaceId, taskId: h.taskId, to: h.to, toTitle: h.to ? agents[h.to]?.title ?? null : null });

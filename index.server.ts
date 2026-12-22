@@ -539,6 +539,13 @@ export default function contribute(host: PluginServerContext) {
       watches: async () => (await checkWatches.list()).map(x => ({ agentId: x.agentId, prKey: x.prKey, until: x.until })),
       changed: () => { scopesSoon ??= setTimeout(() => { scopesSoon = null; void store.snapshot().then(writeScopes).catch(() => undefined); }, 50); },
     },
+    quiet: {
+      agents: async () => {
+        const open = (await store.snapshot()).workspaces.flatMap(w => w.questions).flatMap(q => q.askedBy && !q.answer && !q.closed ? [q.askedBy] : []);
+        return gateway.agentRows(new Set([...open, ...(await checkWatches.list()).filter(x => Date.parse(x.until) > Date.now()).map(x => x.agentId)]));
+      },
+      entries: async (id, since) => inboxDirectory.liveEntries!(id, since),
+    },
   });
   // The task is the report (server/task-updates.ts): the main agent's one message while it stays idle, and dropping the
   // marks of updates it heard. In its dry run (it ships on) every text only goes to task-updates.jsonl.
@@ -1584,7 +1591,8 @@ export default function contribute(host: PluginServerContext) {
   const wakesOf = async (w: Workspace) => {
     if (w.taskMovers === false || !await gate("task-wakes:send")) return {};
     const wakes = await taskWakes.view(w.id, w.taskAgents as never);
-    return wakes.length ? { wakes } : {};
+    const quietAgents = await taskWakes.quiet(w.id);
+    return { ...(wakes.length ? { wakes } : {}), ...(quietAgents.length ? { quietAgents } : {}) };
   };
   handle(rpc.syncWorkspaceRpc, async ({ agentId, summary, milestone, answered }, { paseo }) => {
     await requireReady();
@@ -4658,7 +4666,7 @@ export default function contribute(host: PluginServerContext) {
     displaySettings.subscribe(() => { void writeBriefState().catch(() => undefined); void dispatcher.retryDue().catch(() => undefined); feeds.home(); settingsTouched(); }),
     // The shared directory learns from events instead of polling Paseo (see DaemonDirectory). Registered first so the
     // handlers below read the patched rows.
-    server.on("agent.turn_started", async event => gateway.directory.turnStarted(event.agent, event.turnId)),
+    server.on("agent.turn_started", async event => { gateway.directory.turnStarted(event.agent, event.turnId); taskWakes.turnStarted(event.agent.id); }),
     server.on("agent.turn_started", async event => { turnEnd.turnStarted(event.agent.id, event.agent.provider); if (baseProvider(event.agent.provider) === "codex") void codexHomeFor().then(home => codexHooks.refresh(home, codexUserHome)).catch(() => undefined); }),
     server.on("agent.turn_ended", async event => gateway.directory.turnEnded(event.agent, event.outcome)),
     // A report workspace whose report ended is archived once its agent's turn ends (server/report-send.ts).

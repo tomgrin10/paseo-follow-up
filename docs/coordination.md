@@ -294,6 +294,23 @@ together, in its next turn or in one message once it has been idle for ten minut
 
 How it works: [workspaces.md](workspaces.md#tasks-obligations), The task is the report.
 
+## What stopped, and what only waits
+
+Added 2026-12-22, from reading the first planned wakes for stopped tasks one by one. About one in ten was right, a few
+came minutes before the agent went on by itself, and the rest were false: over half of those repeated the same list, a
+third were about an open PR somebody else had to merge, and the others waited for a date or for another task named only
+in the evidence.
+
+- **So a task that waits isn't stopped,** and a list is said once per stop. Against the same log this keeps every right
+  wake and drops nearly nine in ten false ones.
+- **Agents without a task are covered.** Every check started from a task, so an agent on none could die unheard. The
+  agent that started it hears once. In a replay of three days of real timings, that was about 13 messages a day over
+  all agents.
+- **What brings an agent back is never guessed.** Paseo says whether it waits on a job, an agent or a watched PR.
+- **It stays a dry run** until a day of the new log has been read the same way.
+
+How it works: [workspaces.md](workspaces.md#tasks-obligations), When nothing moves a task, its owner hears it.
+
 ## Questions for the developer
 
 **Q1. Where should a PR's check results and repairs go when a coordinator owns the PR?** Decided 2026-12-15: A.
