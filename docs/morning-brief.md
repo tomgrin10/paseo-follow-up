@@ -454,7 +454,7 @@ input is closed and it ends its servers before it is killed.
 
 | CLI | How | Kept off for the run | Too old |
 | --- | --- | --- | --- |
-| Codex | `codex app-server`: `mcpServerStatus/list` for the tools, `mcpServer/tool/call` for a read | hooks (`--disable hooks`); the other servers, by the thread's config (a plugin's too: `offEntry`; a Codex that refuses that reads with them on) | the row says to update it |
+| Codex | `codex app-server`: `mcpServerStatus/list` for the tools, `mcpServer/tool/call` for a read | hooks (`--disable hooks`); the other servers, by the thread's config (a plugin's too: `switchedOff`; one with a dot in its name stays on, and a Codex that refuses reads with all of them on) | the row says to update it |
 | Claude Code | `mcp_call` on the stream-json control channel, the reply marked as not for the model; a new server's tools still take one listing turn | settings, hooks, skills, its own tools; user-scoped servers not being read | the guarded turn reads, and it's asked again after a day (`CLAUDE_AGAIN_MS`) |
 | Pi 1.0.4+ | an extension of ours whose model is a script (`PI_EXTENSION`): it calls our one tool, which makes the planned calls | extensions, skills, prompts, context files; the other servers, by a project entry in the run's own folder | the row says to update it |
 

@@ -119,10 +119,12 @@ const NO_METHOD = -32601;
 const unknownMethod = (method: string, e: { code?: number; message?: string }) =>
   (e.code === NO_METHOD && method !== "mcpServer/tool/call") || (/unknown (variant|method)/i.test(e.message ?? "") && (e.message ?? "").includes(`\`${method}\``));
 /**
- * What switches a server off for one thread. The entry is whole (a command or an address that is never used), because
- * a plugin's server isn't in Codex's own config, and there a bare `enabled` is half an entry that Codex refuses.
+ * What switches servers off for one thread. Each entry is whole (a command or an address that is never used), because a
+ * plugin's server isn't in Codex's own config, and there a bare `enabled` is half an entry that Codex refuses. Each is a
+ * dotted key: a nested `mcp_servers` table would replace the servers given on Codex's command line (`-c`), the read one
+ * included. A name with a dot in it can't be such a key, so that server stays on.
  */
-const offEntry = (s: CliServer) => ({ enabled: false, ...(s.http ? { url: "http://127.0.0.1:9" } : { command: "true" }) });
+const switchedOff = (servers: readonly CliServer[]) => Object.fromEntries(servers.filter(s => /^[\w-]+$/.test(s.name)).map(s => [`mcp_servers.${s.name}`, { enabled: false, ...(s.http ? { url: "http://127.0.0.1:9" } : { command: "true" }) }]));
 const codexSession = <T>(o: { command?: string; env?: NodeJS.ProcessEnv; timeoutMs?: number }, use: (rpc: CodexRpc, cwd: string) => Promise<T>): Promise<T> =>
   lines(o.command ?? "codex", () => ["app-server", "--disable", "hooks"], o.env ?? process.env, o.timeoutMs ?? TIMEOUT_MS, async io => {
     let id = 0; const waiting = new Map<number, (m: Record<string, unknown>) => void>();
@@ -165,9 +167,9 @@ export async function codexReads(calls: readonly CliCall[], o: CliOptions = {}):
   return codexSession({ ...o, timeoutMs: runTime(calls, o) }, async (rpc, cwd) => {
     // A thread is what Codex hangs its connections on; no turn is ever started in it, so no model runs.
     const start = async (config: object) => await rpc("thread/start", { ephemeral: true, cwd, sandbox: "read-only", approvalPolicy: "never", config }) as { thread?: { id?: string } };
-    const off = Object.fromEntries((o.others ?? []).filter(s => !calls.some(c => c.server === s.name)).map(s => [s.name, offEntry(s)]));
+    const off = switchedOff((o.others ?? []).filter(s => !calls.some(c => c.server === s.name)));
     // A Codex that refuses to switch them off still reads: its other servers then start too, for this run.
-    const t = await start({ mcp_servers: off }).catch(e => { if (e instanceof NoDirectReads || !Object.keys(off).length) throw e; return start({}); });
+    const t = await start(off).catch(e => { if (e instanceof NoDirectReads || !Object.keys(off).length) throw e; return start({}); });
     const threadId = t?.thread?.id;
     if (!threadId) throw new Error("Codex started no session to read through.");
     return Promise.all(calls.map(c => within(rpc("mcpServer/tool/call", { threadId, server: c.server, tool: c.tool, arguments: c.args }), timeOf(c, o)).then(resultOf, (e: Error): CliResult => { if (e instanceof NoDirectReads) throw e; return { ok: false, error: firstLine(e.message) }; })));

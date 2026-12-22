@@ -3,8 +3,8 @@
    `mcp_call` on its control channel; Pi 1.0.4 and later by an extension of ours whose model is a script. So a server
    connected to any one of them is listed, previewed, turned on and read on a machine without the others or mcpproxy.
    The sign-in stays inside the CLI: Follow-up never reads or copies its tokens. The other servers are
-   switched off for the run, whether they come from the CLI's config or a Codex plugin; only a Codex that refuses that
-   starts them too, because a read is worth more. The developer's hooks and extensions are off, and an approval or form
+   switched off for the run, whether they come from the CLI's config or a Codex plugin; a Codex
+   server with a dot in its name can't be, and a Codex that refuses starts them all, because a read is worth more. The developer's hooks and extensions are off, and an approval or form
    Codex sends back is refused. One server never costs another its read: each call has its own time, and a tool's own
    error is that call's alone, never taken for an old CLI. A server that didn't start is not one with nothing to read:
    nothing is saved for it, and its row says why. When the read is done the CLI gets to end its servers before it is
