@@ -226,13 +226,17 @@ test("a server from a Codex plugin and one reached by address are switched off, 
 
 for (const on of HOSTS) test(`a server that hangs, one that never starts and one whose tool fails in words an old CLI would use cost only their own reads (${on})`, async () => {
   const env = { ...process.env, EXTRA: JSON.stringify({ stuck: "hang", vari: "variant", broken: "broken" }) };
-  const calls = [spaces(SERVER), spaces("stuck", 50), spaces("vari"), ...(on === "pi" ? [spaces("broken", 5_000)] : [])];
+  const calls = [spaces(SERVER, 5_000), spaces("stuck", 50), spaces("vari", 5_000), ...(on === "pi" ? [spaces("broken", 5_000)] : [])];
   const o = { env, startMs: 3_000 };
   const [a, stuck, vari, broken] = on === "codex" ? await codexReads(calls, { ...o, command: CODEX }) : on === "pi" ? await piReads(calls, { ...o, command: PI }) : await claudeReads(calls, { ...o, command: CLAUDE, mcp: null });
   assert.equal(a.ok, true);
   assert.match((stuck as { error: string }).error, /didn't answer within 3 s/);
   assert.match((vari as { error: string }).error, /unknown variant `x`/);
   if (broken) assert.match((broken as { error: string }).error, /Pi couldn't connect to it/);
+});
+
+test("a Pi read ends when its calls have answered, not when their time is up", { timeout: 30_000 }, async () => {
+  assert.equal((await piReads([spaces(SERVER, 90_000)], { command: PI }))[0].ok, true);
 });
 
 test("Pi's list: a server that never connects is named with why, and the others are listed", async () => {

@@ -232,12 +232,15 @@ export default function (pi) {
       });
       return s;
     } });
-  pi.registerTool({ name: "follow_up_read", label: "Read", description: "Follow-up's planned reads", parameters: { type: "object", properties: {} }, reachesTools: () => "all",
+  pi.registerTool({ name: "follow_up_read", label: "Read", description: "Follow-up's planned reads", parameters: { type: "object", properties: {} }, reachesTools: () => [],
     async execute(_id, _params, _signal, _update, ctx) {
       const of = p => pi.getAllTools().filter(t => t.name.startsWith(p)).map(t => ({ name: t.name, description: t.description, inputSchema: t.parameters, annotations: t.annotations }));
       const until = Date.now() + job.waitMs;
+      // Cleared once the call answers: Pi doesn't end while a timer is left.
+      const within = (c, p) => { let timer; return Promise.race([p, new Promise(r => { timer = setTimeout(r, c.ms, fail(c.late)); })]).finally(() => clearTimeout(timer)); };
       const fail = text => ({ isError: true, content: [{ type: "text", text }] });
-      // Each server is waited for on its own, so one that never connects holds only its own calls.
+      // Each server is waited for on its own, so one that never connects holds only its own calls
+      // (reachesTools is empty for that: with "all", Pi waits for every server before it runs this).
       const ready = async p => { while (Date.now() < until && !of(p).length) await new Promise(r => setTimeout(r, 50)); return of(p); };
       const lists = new Map(job.prefixes.map(p => [p, ready(p)]));
       const run = async c => {
@@ -248,7 +251,7 @@ export default function (pi) {
         const r = await ctx.executeTool(c.name, c.args);
         return { isError: r.isError === true, content: r.result && r.result.content };
       };
-      const results = await Promise.all(job.calls.map(c => Promise.race([run(c).catch(e => fail(String(e && e.message || e))), new Promise(r => setTimeout(r, c.ms, fail(c.late)))])));
+      const results = await Promise.all(job.calls.map(c => within(c, run(c).catch(e => fail(String(e && e.message || e))))));
       const tools = (await Promise.all(lists.values())).flat();
       writeFileSync(job.out, JSON.stringify({ tools, results }), { mode: 0o600 });
       return { content: [{ type: "text", text: "ok" }] };
