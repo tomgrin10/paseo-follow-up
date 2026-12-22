@@ -130,6 +130,8 @@ async function fakeClaude(dir: string, calendar = false): Promise<{ command: str
   const script = `#!${process.execPath}
 const fs = require("node:fs");
 const argv = process.argv.slice(2);
+// An older Claude Code: it has no control channel, so every read here is the guarded turn (tests/cli-reads.test.ts reads without one).
+if (argv.includes("--input-format")) process.exit(1);
 let input = ""; process.stdin.on("data", d => input += d); process.stdin.on("end", () => {
   fs.appendFileSync(${JSON.stringify(log)}, JSON.stringify({ argv, grant: process.env.${GRANT_ENV} || "", cwd: process.cwd() }) + "\\n");
   const tools = ${JSON.stringify(tools)};
@@ -235,7 +237,7 @@ test("mcpproxy installed: its host wins and the agent reader never runs (nothing
   assert.ok(!h.cli.some(c => c[0] === h.fake.command), "no agent CLI asked");
 });
 
-test("a Codex-only server is found with its health, and turned on like any other (tests/codex-reads.test.ts reads one)", async t => {
+test("a Codex-only server is found with its health, and turned on like any other (tests/cli-reads.test.ts reads one)", async t => {
   const h = await agentHost(t, { codexOnly: true, on: ["acme-cx"] });
   const ups = await h.reader.upstreams(true);
   assert.deepEqual(ups.map(u => [u.name, u.host]), [["acme-cx", "codex"]]);

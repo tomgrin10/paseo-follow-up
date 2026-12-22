@@ -68,6 +68,7 @@ const COPY_ON_ACCESS: Record<string, Collected> = {
  * not listed here or above fails the walk.
  */
 const EXEMPT: Record<string, string> = {
+  "server/cli-reads.ts": "one Pi read run's files (its calls, its results, our extension) in a folder of its own, removed when the run ends; not a store",
   "server/secret-requests.ts": "secret-requests.json (invariant 930): a few hundred small rows, no secret values, written whole on each ask, Write or Remove; no mutation copies a collection",
   "server/secret-core/store.ts": "the vendored secret store (paseo-plugin-kit): one 0600 file per secret plus its small index, written atomically; no collection in memory to copy",
   "server/secret-core/guard-service.ts": "the vendored secrets guard (paseo-plugin-kit): the hook script and the list of folders it went into, rewritten whole when the hook goes in or out",

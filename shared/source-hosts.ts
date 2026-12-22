@@ -80,13 +80,18 @@ export function parsePiMcpConfig(text: string): FoundServer[] {
 
 /** `pi mcp` came in Pi 0.99.0. An older Pi would take "mcp list" as a prompt, so only this version text gets asked. */
 export function piHasMcpList(versionText: string): boolean {
+  return atLeast(versionText, [0, 99, 0]);
+}
+/** Pi makes Follow-up's reads itself, with no model, from 1.0.4 (server/cli-reads.ts). */
+export const piReadsItself = (versionText: string): boolean => atLeast(versionText, [1, 0, 4]);
+function atLeast(versionText: string, min: readonly number[]): boolean {
   const m = /(\d+)\.(\d+)\.(\d+)/.exec(versionText);
   if (!m) return false;
-  const [major, minor] = [Number(m[1]), Number(m[2])];
-  return major > 0 || minor >= 99;
+  const i = min.findIndex((n, k) => Number(m[k + 1]) !== n);
+  return i < 0 || Number(m[i + 1]) > min[i];
 }
 
-/** Every CLI's servers, Claude Code's first, then Codex's, then Pi's: a name two list is the first one's (Claude Code is the one that can read). */
+/** Every CLI's servers, Claude Code's first, then Codex's, then Pi's: a name two list is the first one's. */
 export function mergeFound(...lists: readonly (readonly FoundServer[])[]): FoundServer[] {
   const names = new Set<string>();
   const out: FoundServer[] = [];
