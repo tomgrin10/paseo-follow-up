@@ -7,7 +7,7 @@
    workspace, archived agent or gone agent cancels, and the task row says why, in amber ("Didn't go out · the agent
    was archived"). This is invariant 1's requested-message exception, shared with `wait_for_checks` (invariant 71).
    A worker down at the time sends it once on its first pass, saying it is late. So does one the resource governor
-   held: at constrained a reminder still goes on time to a loaded agent, one at a time, and waits when its agent is
+   held: at constrained a reminder still goes on time to an agent Paseo says is loaded now, one agent at a time, and waits when its agent is
    unloaded; at critical all wait (invariant 2). A held pass looks for due times and does nothing else. A late message names its reason only when that accounts for the delay, never from the lateness
    alone. 2026-12-22: one held by a busy machine said Follow-up had been down while it was up.
    The developer reads times on their own clock; an agent reads ISO with an offset. 2026-11-26, the developer: agents

@@ -518,7 +518,7 @@ export default function contribute(host: PluginServerContext) {
     toOwner: () => gate("parked-wakes:owner"),
     running: () => ({ startedAt, held: governor.heldSpans() }),
     hold: () => { const level = governor.level(); return level === "ok" ? null : level; },
-    loaded: async id => { const a = gateway.directory.cached(id); return !!a && isLoaded(a) && withDaemon(async client => !!await gateway.directory.confirmLoaded(client, a)); },
+    loaded: id => gateway.directory.loadedNow(id),
   });
   // The job register (Follow-up activity) times each pass of the scheduled tasks; the engine calls it after every tick.
   engine.scheduledTasks = { evaluate: ids => jobRuns().track("scheduled-tasks", () => scheduledTasks.evaluate(ids), () => Date.now() + TICK_MS) };

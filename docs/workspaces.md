@@ -727,7 +727,7 @@ waiting one, and a waiting one says what moves it ("Check alert emails in stagin
   (`nextDue`), so it fires within a tick and never before; a worker down at the time fires it once on its first pass,
   and the message says it is late. While the governor holds background work the pass does nothing but look for due times
   (`mayStart`): at `constrained` a reminder goes out on time to an agent Paseo has loaded, one at a time (the next
-  waits until that agent's turn is over), and one for an unloaded agent waits for the first pass after the hold, since
+  waits until that agent's turn is over or the agent is gone; another for the same agent goes with it), and one for an unloaded agent waits for the first pass after the hold, since
   reopening it takes the memory the hold protects. At `critical` they all wait. A message more than 5 min late says why (`lateReason`): Follow-up
   only started after the time, or the machine was short on memory or CPU. When those leave more than 5 min unexplained
   it gives no reason. Developer lines (row "Sends 12:15", then "Sent 12:15"; the live line and Home's Waiting row "<title> · checks back 12:15")

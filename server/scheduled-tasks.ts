@@ -32,8 +32,8 @@ export const NOT_SENT = { archived: "the agent was archived", workspace: "the wo
  */
 export class ScheduledTasks {
   private queue: MessageQueue | null = null;
-  /** The reminder a constrained machine is starting: the next waits until its agent's turn is over. */
-  private starting: { id: string; agentId: string; at: number } | null = null;
+  /** The agent a constrained machine is starting, and the reminders it gets: another agent's wait until its turn is over. */
+  private starting: { agentId: string; ids: string[]; at: number } | null = null;
   /** Fired triggers (tests). */
   readonly fired: { workspaceId: string; obligationId: string; at: string; sent: boolean; why: string }[] = [];
   constructor(private deps: {
@@ -50,7 +50,10 @@ export class ScheduledTasks {
     running?: () => WorkerRunning;
     /** The governor's hold on background work; null when there is none. */
     hold?: () => "constrained" | "critical" | null;
-    /** Whether Paseo has the agent loaded right now, without loading it. Asked only during a hold, for a due reminder. */
+    /**
+     * Whether Paseo has the agent loaded right now, without loading it: asked of Paseo itself, since a hold stops the
+     * re-listing `agent` relies on. What it learns shows in `agent` afterwards. Asked only during a hold, for a due reminder.
+     */
     loaded?: (agentId: string) => Promise<boolean>;
     now?: () => number;
   }) {}
@@ -59,7 +62,8 @@ export class ScheduledTasks {
   /**
    * Whether a reminder may start its agent while the governor holds background work: never at critical; at constrained
    * only an agent Paseo already has loaded (reopening one takes the memory the hold protects), and one at a time. An
-   * agent mid-turn starts nothing yet, so queueing for it takes no place. Asked before a reminder is queued and again
+   * agent mid-turn starts nothing yet, so queueing for it takes no place; another reminder for the agent being started
+   * goes with the first, so both take one turn. Asked before a reminder is queued and again
    * when it goes: the machine or the agent may have changed while it waited for a turn.
    */
   private async mayStart(id: string, agentId: string, running: boolean): Promise<boolean> {
@@ -68,16 +72,32 @@ export class ScheduledTasks {
     if (hold === "critical") return false;
     if (running) return true;
     if (!await (this.deps.loaded?.(agentId) ?? Promise.resolve(false)).catch(() => false)) return false;
-    const other = this.starting;
-    if (other && other.id !== id && await this.stillStarting(other)) return false;
-    // Another reminder took the place while this one was reading.
-    if (this.starting !== other) return false;
-    this.starting = { id, agentId, at: this.now() };
+    const before = this.starting;
+    const taken = !!before && await this.stillStarting(before);
+    if (taken && before.agentId !== agentId) return false;
+    // Another agent's reminder took the place while this one was reading.
+    const now = this.starting;
+    if (now && now !== before && now.agentId !== agentId) return false;
+    const together = now && now.agentId === agentId && (taken || now !== before) ? now.ids.filter(x => x !== id) : [];
+    this.starting = { agentId, ids: [...together, id], at: this.now() };
     return true;
   }
-  private async stillStarting(s: { id: string; agentId: string; at: number }): Promise<boolean> {
-    if (this.now() - s.at < STARTING_MS || this.queue?.get(s.id)?.state === "sending") return true;
-    try { return RUNNING.includes((await this.deps.agent(s.agentId))?.status ?? ""); } catch { return true; }
+  private async stillStarting(s: { agentId: string; ids: string[]; at: number }): Promise<boolean> {
+    if (this.now() - s.at < STARTING_MS || s.ids.some(id => this.queue?.get(id)?.state === "sending")) return true;
+    const running = async () => RUNNING.includes((await this.deps.agent(s.agentId))?.status ?? "");
+    // An agent the directory no longer has (archived during the hold) has no turn to wait for.
+    if (!await running().catch(() => false)) return false;
+    // Listed as running: a failed turn, or an agent gone since, reads so until Paseo is asked again. A Paseo that doesn't
+    // answer keeps the place.
+    try { if (!await this.deps.loaded?.(s.agentId)) return false; } catch { return true; }
+    return running().catch(() => false);
+  }
+  /** A queued reminder that found its agent mid-turn gives up its place; one already sent to that agent keeps it. */
+  private leave(id: string): void {
+    const s = this.starting;
+    if (!s?.ids.includes(id)) return;
+    const ids = s.ids.filter(x => x !== id);
+    this.starting = ids.length ? { ...s, ids } : null;
   }
 
   /**
@@ -167,7 +187,7 @@ export class ScheduledTasks {
         // a-wake-never-reaches-an-archived-or-held-agent: an agent inside a Session Guard hold gets it once the hold ends.
         if (item.state === "queued" && w.taskAgents?.[to]?.paused) return { defer: "waits for the Session Guard hold to end" };
         if (item.state === "queued" && RUNNING.includes(agent.status)) {
-          if (this.starting?.id === item.id) this.starting = null;
+          this.leave(item.id);
           return { defer: "waits for the agent's turn to end" };
         }
         if (item.state === "queued" && !await this.mayStart(item.id, to, false)) return { defer: NO_ROOM };
