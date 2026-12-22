@@ -15,6 +15,10 @@ export const WAKE_PASS_GAP_MS = 60_000;
 export const WAKE_LOG_MAX_BYTES = 4 * 1024 * 1024;
 /** Timelines read at once for agents that went quiet; the rest wait for the next pass. */
 export const QUIET_READS_AT_ONCE = 3;
+/** Tries at one agent's timelines, a pass apart, before it is given up on. */
+export const QUIET_READ_TRIES = 3;
+/** How long a turn start is remembered for a lost-job message still waiting to go. */
+const RAN_KEPT_MS = 24 * 3_600_000;
 export const WAKE_LOG = "task-wakes.jsonl";
 export const WAKE_BOOK = "task-wakes.json";
 /** What the channel needs to know about the agent when the wake goes: nothing here loads it. */
@@ -41,6 +45,10 @@ export class TaskWakes {
   private started = new Set<string>();
   private answers = new Map<string, QuietAnswer>();
   private reading = new Set<string>();
+  /** Reads that failed, by key: they go after the others, and end after QUIET_READ_TRIES. */
+  private failed = new Map<string, number>();
+  /** When each agent last started a turn. */
+  private ranAt = new Map<string, number>();
   readonly logPath: string;
   constructor(directory: string, private deps: {
     snapshot: () => Promise<State>;
@@ -60,7 +68,7 @@ export class TaskWakes {
   private now(): number { return (this.deps.now ?? Date.now)(); }
 
   /** Paseo's turn start: a turn can start and end between two passes. */
-  turnStarted(agentId: string): void { this.started.add(agentId); }
+  turnStarted(agentId: string): void { this.started.add(agentId); this.ranAt.set(agentId, this.now()); }
 
   /** After an engine pass. Never throws; a pass already running is not started twice. */
   evaluate(): Promise<void> {
@@ -94,7 +102,7 @@ export class TaskWakes {
     if (quiet) {
       const at = new Date(now).toISOString();
       await this.log([...quiet.wakes.map(w => JSON.stringify({ at, event: "wake", dryRun, kind: w.kind, workspaceId: w.workspaceId, to: w.to, toTitle: w.toTitle, agents: w.agents, text: w.text })), ...quiet.settled.map(s => JSON.stringify({ at, event: "quiet-settled", dryRun, agentId: s.id, why: s.why }))]);
-      if (!dryRun) for (const w of quiet.wakes) this.queue?.enqueue({ id: `wake:${w.kind}:${w.to}:${at}`, kind: "wake", key: w.workspaceId, ref: { workspaceId: w.workspaceId, agentId: w.to, ...(w.agents.length ? { about: w.agents.map(a => a.id).join(",") } : {}) }, messageId: `wake-${w.kind}-${w.to.slice(0, 8)}-${now.toString(36)}`, text: w.text, priority: "now", state: "queued" });
+      if (!dryRun) for (const w of quiet.wakes) this.queue?.enqueue({ id: `wake:${w.kind}:${w.workspaceId}:${w.to}:${at}`, kind: "wake", key: w.workspaceId, ref: { workspaceId: w.workspaceId, agentId: w.to, ...(w.agents.length ? { about: w.agents.map(a => a.id).join(",") } : { jobSince: at }) }, messageId: `wake-${w.kind}-${w.to.slice(0, 8)}-${w.workspaceId}-${now.toString(36)}`, text: w.text, priority: "now", state: "queued" });
     }
     if (!plan.wakes.length && !plan.holds.length) return;
     const titles = (workspaceId: string) => state.workspaces.find(w => w.id === workspaceId)?.taskAgents ?? {};
@@ -114,10 +122,14 @@ export class TaskWakes {
     const plan = planQuiet(rows, state.workspaces, book, { stopMs: settings.stopMinutes * 60_000, escalateMs: settings.escalateMinutes * 60_000, perHour: settings.perHour, started, answers: this.answers }, now);
     // An answer the plan used, or whose agent moved on, is done with.
     this.answers.clear();
-    for (const r of plan.reads) if (!this.reading.has(r.key) && this.reading.size < QUIET_READS_AT_ONCE) this.read(r);
+    // One that failed goes after the others: a few timelines that can't be read never take every place.
+    const tries = (r: QuietRead) => this.failed.get(r.key) ?? 0;
+    for (const key of this.failed.keys()) if (!plan.reads.some(r => r.key === key)) this.failed.delete(key);
+    for (const [id, at] of this.ranAt) if (now - at > RAN_KEPT_MS) this.ranAt.delete(id);
+    for (const r of [...plan.reads].sort((a, b) => tries(a) - tries(b))) if (!this.reading.has(r.key) && this.reading.size < QUIET_READS_AT_ONCE) this.read(r);
     return plan;
   }
-  /** Reads off the pass (the engine waits for it): the answer lands at the next one. A failed read is asked for again then. */
+  /** Reads off the pass (the engine waits for it): the answer lands at the next one. A failed read is asked for again then, QUIET_READ_TRIES times. */
   private read(r: QuietRead): void {
     this.reading.add(r.key);
     void (async () => {
@@ -125,7 +137,11 @@ export class TaskWakes {
       const endedAt = own?.at(-1)?.timestamp ?? r.since;
       const parent = await this.deps.quiet!.entries(r.parentId, endedAt);
       this.answers.set(r.key, { ...(own ? { turn: readTurn(own.map(e => e.item), r.parentId), endedAt } : {}), heard: !!parent && heardOf(parent, r.id, endedAt) });
-    })().catch(() => undefined).finally(() => this.reading.delete(r.key));
+    })().catch(() => {
+      const tries = (this.failed.get(r.key) ?? 0) + 1;
+      this.failed.set(r.key, tries);
+      if (tries >= QUIET_READ_TRIES) this.answers.set(r.key, { heard: false, unread: true });
+    }).finally(() => this.reading.delete(r.key));
   }
   /** workspace_status `quietAgents` (agent parity). */
   async quiet(workspaceId: string) { const book = await this.loadBook(); return quietView(book, workspaceId, book.mode === "dry-run"); }
@@ -179,6 +195,8 @@ export class TaskWakes {
         catch { return { defer: "Paseo unreachable" }; }
         // a-wake-never-reaches-an-archived-or-held-agent, at send time too.
         if (!agent || agent.archived) return { cancel: "The agent was archived, so the wake wasn't sent." };
+        // The lost job was news while the agent was idle: a turn since then went on without it (running, or over already).
+        if (item.state === "queued" && item.ref.jobSince && (["running", "initializing"].includes(agent.status) || (this.ranAt.get(agentId!) ?? 0) >= Date.parse(item.ref.jobSince))) return { cancel: "The agent ran a turn before it went." };
         if (item.state === "queued" && ["running", "initializing"].includes(agent.status)) return { defer: "waits for the agent's turn to end" };
         if (item.state === "queued" && item.ref.about && await this.allBack(item.ref.about.split(","))) return { cancel: "The agents it names are at work again or archived." };
         if (item.state === "queued" && item.ref.tasks && await this.allMoved(item)) return { cancel: "Its tasks moved again or closed before it went." };

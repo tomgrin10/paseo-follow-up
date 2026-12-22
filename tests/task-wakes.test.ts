@@ -162,6 +162,32 @@ test("a-waiting-task-is-not-stopped: an open PR that needs nothing from its auth
   assert.deepEqual([failing.status, failing.prs.map(p => [p.checks, p.draft, p.conflict, p.asks])], ["working", [["failed", false, false, false]]], "the log keeps what the PR looked like");
 });
 
+test("a-waiting-task-is-not-stopped: a PR its agent merges itself needs that agent once it can merge", () => {
+  const seen = (snapshot: object, record: object = { agentMerges: true }, parent?: object) => {
+    const p = pr(record); Object.assign(p.snapshot!, { state: "OPEN", complete: true, reviewDecision: "APPROVED" }, snapshot);
+    const under = parent ? pr({ key: "example/app#2", number: 2, agentMerges: true }) : null;
+    if (under) { p.parent = under.key; Object.assign(under.snapshot!, { state: "OPEN", complete: true, reviewDecision: "APPROVED" }, parent); }
+    const w = shape({}, [{ ...shape().obligations[0]!, afterPrs: [p.key] }]); w.prs = under ? [p, under] : [p];
+    return owner(run([w], 20).wakes)[0]?.to ?? null;
+  };
+  assert.equal(seen({}), "coord-1", "nobody else will merge it");
+  assert.equal(seen({ reviewDecision: "" }), "coord-1", "a repository that asks for no review");
+  assert.equal(seen({}, {}, { }), null, "the developer merges");
+  assert.equal(seen({ maintainersMerge: true }), null, "the repository's maintainers merge");
+  assert.equal(seen({ checksPending: true }), null, "its checks still run");
+  assert.equal(seen({ reviewDecision: "REVIEW_REQUIRED" }), null, "a reviewer first");
+  assert.equal(seen({ mergeWhenReady: "on" }), null, "it merges by itself");
+  assert.equal(seen({}, undefined, { checksPending: true }), null, "the PR under it can't merge yet");
+  assert.equal(seen({}, undefined, {}), "coord-1", "the whole stack can");
+});
+
+test("a-stopped-task-wakes-its-owner: one agent woken for two workspaces in one pass gets two messages", () => {
+  const { wakes } = run([shape(), shape({}, undefined, "ws-moss")], 20);
+  const same = owner(wakes);
+  assert.deepEqual(same.map(x => x.to), ["coord-1", "coord-1"]);
+  assert.equal(new Set(same.map(x => x.messageId)).size, 2);
+});
+
 test("a-waiting-task-is-not-stopped: a date its agent chose holds the wake; the one every task gets doesn't", () => {
   const w = shape({}, []); w.taskAgents = shape().taskAgents;
   const write = (input: object) => { w.obligations = []; const o = updateObligation(w, { title: "Read the kiln log", status: "waiting", workingAgentId: "coord-1", caller: "coord-1", now: t0, ...input } as never); return o; };

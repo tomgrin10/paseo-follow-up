@@ -58,10 +58,11 @@ export type QuietBook = { agents: Record<string, QuietAgent>; jobs: Record<strin
 export type QuietLine = { id: string; title: string; idleSince: string; failed: boolean; startedBy: string | null; heardBy: string | null };
 export type QuietWake = { kind: "agents" | "job"; workspaceId: string; to: string; toTitle: string | null; agents: QuietLine[]; text: string };
 /** Why a quiet agent is not news after all. */
-export type QuietWhy = "told" | "asked-by-another" | "no-work" | "heard" | "on-a-task" | "acted" | "top";
+export type QuietWhy = "unread" | "told" | "asked-by-another" | "no-work" | "heard" | "on-a-task" | "acted" | "top";
 /** A timeline read the worker owes: the stopped agent's last turn (first), and whether its starter heard since. */
 export type QuietRead = { key: string; id: string; parentId: string; first: boolean; since: string };
-export type QuietAnswer = { turn?: TurnRead; heard: boolean; endedAt?: string };
+/** `unread`: a timeline that failed too often to say (server/task-wakes.ts gives up on it). */
+export type QuietAnswer = { turn?: TurnRead; heard: boolean; endedAt?: string; unread?: boolean };
 export type QuietPlan = { wakes: QuietWake[]; reads: QuietRead[]; settled: { id: string; why: QuietWhy }[] };
 
 type Item = { type?: unknown; name?: unknown; callId?: unknown; text?: unknown; agentMessage?: { event?: unknown; sender?: { id?: unknown } }; detail?: Record<string, unknown> };
@@ -146,6 +147,7 @@ export function planQuiet(rows: readonly AgentRow[], workspaces: readonly Worksp
 
   // A job that is gone, with no turn since: its agent hears it.
   let lost = 0;
+  for (const id of Object.keys(book.jobs)) if (!byId.has(id)) delete book.jobs[id];
   for (const r of rows) {
     const job = book.jobs[r.id];
     const home = r.archived ? null : homeOf(r);
@@ -182,6 +184,7 @@ export function planQuiet(rows: readonly AgentRow[], workspaces: readonly Worksp
     if (!rec.endedAt) {
       const a = read(true);
       if (!a) continue;
+      if (a.unread) { settle(id, "unread"); continue; }
       if (a.turn && a.turn !== "quiet") { settle(id, a.turn); continue; }
       if (a.heard) { settle(id, "heard"); continue; }
       rec.endedAt = a.endedAt ?? rec.stoppedAt;
@@ -197,7 +200,7 @@ export function planQuiet(rows: readonly AgentRow[], workspaces: readonly Worksp
     if (step >= ladder.length || rec.heard >= HEARERS_MAX) { settle(id, "top"); continue; }
     const to = ladder[step]!;
     if (byId.get(to)!.held || capped(to)) continue;
-    if (!rec.heard) { const a = read(false); if (!a) continue; if (a.heard) { settle(id, "heard"); continue; } }
+    if (!rec.heard) { const a = read(false); if (!a) continue; if (a.unread) { settle(id, "unread"); continue; } if (a.heard) { settle(id, "heard"); continue; } }
     const name = (a: string | undefined) => a ? byId.get(a)?.title?.trim() || "its agent" : null;
     const key = `${to}\n${rec.workspaceId}`;
     const group = groups.get(key) ?? { to, home: rec.workspaceId ?? homeOf(r)!, lines: [] };

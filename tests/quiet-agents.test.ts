@@ -219,3 +219,59 @@ test("an-agent-that-goes-quiet-is-heard: only a loaded agent's timeline is read,
   const back = (await directory.liveEntries!(FEN, iso(t0 - 150_000)))!;
   assert.equal(back.length, 200); assert.equal((back[0]!.item as { text: string }).text, "300", "oldest first");
 });
+
+/** A live worker with invented agents, one pass a minute; `entries` answers a timeline read. */
+async function worker(t: import("node:test").TestContext, rows: (minute: number) => AgentRow[], entries: (id: string) => { item: unknown; timestamp?: string }[], homes: string[] = ["kiln"]) {
+  const { tempDir } = await import("./support/store-temp-dir");
+  const { TaskWakes } = await import("../server/task-wakes");
+  let minute = 0, status = "idle";
+  const queued: { id: string; messageId: string; ref: Record<string, string>; state: string }[] = [], reads: string[] = [];
+  let channel: { resolve(i: unknown): Promise<object> };
+  const wakes = new TaskWakes(await tempDir(t, "follow-quiet-"), {
+    snapshot: async () => ({ workspaces: homes.map(id => ({ ...kiln(), id, mainAgentId: `main-${id}` })) }) as never, enabled: async () => true,
+    settings: async () => ({ ...WAKE_DEFAULTS, dryRun: false }), agent: async () => ({ status, archived: false }), now: () => t0 + minute * MIN,
+    quiet: { agents: async () => rows(minute), entries: async id => { reads.push(id); return entries(id); } },
+  });
+  // The real queue's rule: an id it holds is not taken twice.
+  wakes.attachQueue({ enqueue: (i: never) => { if (!queued.some(q => q.id === (i as { id: string }).id)) queued.push(i); return i; }, register: (_k: string, c: never) => { channel = c; } } as never);
+  const reading = (wakes as unknown as { reading: Set<string> }).reading;
+  return {
+    wakes, queued, reads, set: (s: string) => { status = s; }, resolve: (n = 0) => channel.resolve(queued[n]),
+    to: async (end: number) => { for (; minute <= end; minute++) { await wakes.evaluate(); await until(() => reading.size === 0); } },
+  };
+}
+const did = [{ item: shell("make"), timestamp: iso(t0 + 4 * MIN) }];
+const heardAbout = (w: { queued: { ref: Record<string, string> }[] }) => w.queued.flatMap(q => (q.ref.about ?? "").split(",")).filter(Boolean).sort();
+
+test("an-agent-that-goes-quiet-is-heard: timelines that can't be read go last and are given up on; the others are heard", async t => {
+  const bad = ["bad00001-ash", "bad00002-elm", "bad00003-oak"];
+  const w = await worker(t, m => [row(LEAD, MAIN), ...[...bad, FEN].map(id => row(id, LEAD, { live: m < 5 }))], id => { if (bad.includes(id)) throw new Error("timeline timed out"); return id === LEAD ? [] : did; });
+  await w.to(6);
+  assert.ok(w.reads.includes(FEN), "read in the second pass, ahead of the three that failed in the first");
+  await w.to(60);
+  assert.deepEqual(heardAbout(w), [FEN]);
+  for (const id of bad) assert.equal(w.reads.filter(r => r === id).length, 3, "three tries each, then no more");
+});
+
+test("an-agent-that-goes-quiet-is-heard: one agent hears about two workspaces in one pass, each in its own message", async t => {
+  const moss = "dddd4444-moss";
+  const w = await worker(t, m => [row(LEAD, null, { workspaceId: "elsewhere" }), row(FEN, LEAD, { live: m < 5 }), row(moss, LEAD, { live: m < 5, workspaceId: "glaze" })], id => id === LEAD ? [] : did, ["kiln", "glaze"]);
+  await w.to(40);
+  assert.deepEqual(heardAbout(w), [FEN, moss]);
+  assert.equal(new Set(w.queued.map(q => q.messageId)).size, 2);
+});
+
+test("a-lost-job-is-heard-by-its-agent: a turn since then makes it no news, running or already over", async t => {
+  const rows = (m: number) => [row(LEAD, null, { jobs: m < 5 ? 1 : 0, waits: m < 5 })];
+  const w = await worker(t, rows, () => []);
+  await w.to(20);
+  assert.ok("target" in await w.resolve());
+  w.set("running"); assert.ok("cancel" in await w.resolve(), "not after that turn either: it isn't put off");
+  w.set("idle"); assert.ok("target" in await w.resolve());
+  w.wakes.turnStarted(LEAD); assert.ok("cancel" in await w.resolve(), "it ran one meanwhile");
+});
+
+test("a-lost-job-is-heard-by-its-agent: an agent that left Paseo's list leaves the book", () => {
+  const { book } = run(m => m < 5 ? team({}, {}, { jobs: 1, waits: true }) : [], 6);
+  assert.deepEqual(book.jobs, {});
+});

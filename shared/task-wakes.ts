@@ -6,6 +6,10 @@ import { agentJobSchema, quietAgentSchema } from "./quiet-agents";
 import { movable, taskBacking, MOVER_DEPTH, type MoverAgent } from "./task-movers";
 import { checksState, type ChecksState } from "./pr-status";
 import { reviewAsks, someoneElses } from "./pr-ownership";
+import { forgeMerges, mergeBlockers } from "./pr-actions";
+import { whoMerges } from "./pr-workflow";
+import { findPr } from "./forge";
+import { queuedToMerge } from "./coordination";
 
 /**
  * A stopped task wakes its owner (docs/coordination.md "When nothing moves a task"; invariants
@@ -96,7 +100,7 @@ export const emptyWakeBook = (dryRun = WAKE_DEFAULTS.dryRun): WakeBook => ({ ver
 
 export type WakeTask = { workspaceId: string; taskId: string; title: string; agentId: string | null; agentTitle: string | null; agentState: MoverAgent["state"] | null; jobEnded: boolean; stoppedAt: string; level: number; from: string | null; status: Obligation["status"]; prs: WakePr[] };
 /** A task's open PR as the wake saw it, for reading the log later. */
-export type WakePr = { key: string; draft: boolean; checks: ChecksState | "unread"; conflict: boolean; asks: boolean };
+export type WakePr = { key: string; draft: boolean; checks: ChecksState | "unread"; conflict: boolean; asks: boolean; /** Its agent merges it itself, and could now. */ merge: boolean };
 export type Wake = { workspaceId: string; to: string; toTitle: string | null; kind: "owner" | "nothing-moves"; tasks: WakeTask[]; text: string; messageId: string; at: string };
 export type WakeHold = { workspaceId: string; taskId: string; to: string | null; why: "archived" | "held" | "capped" | "unknown" | "top" | "pr" | "date" };
 export type WakePlan = { book: WakeBook; wakes: Wake[]; holds: WakeHold[] };
@@ -152,16 +156,28 @@ export function wakeText(kind: Wake["kind"], tasks: readonly WakeTask[], now: nu
 
 type Pr = Workspace["prs"][number];
 const prSettled = (p: Pr) => p.snapshot?.state === "MERGED" || p.snapshot?.state === "CLOSED" ? p.snapshot.state : p.recordedState === "MERGED" || p.recordedState === "CLOSED" ? p.recordedState : null;
-const prFacts = (p: Pr): WakePr => {
+/**
+ * A PR its agent merges itself (`whoMerges`: a No review repository, or register_pr's agentMerges) that could merge now:
+ * nobody else will. Under an open parent only when that could too. The developer's and the maintainers' merges are theirs.
+ */
+function agentCanMerge(p: Pr, prs: readonly Pr[], depth = 0): boolean {
   const s = p.snapshot;
-  return { key: p.key, draft: !!s?.draft, checks: s?.complete ? checksState(s) : "unread", conflict: !!s?.conflict, asks: !!s && reviewAsks(s) };
+  if (!s?.complete || s.state !== "OPEN" || s.draft || whoMerges(p) !== "agent" || queuedToMerge(p)) return false;
+  if (forgeMerges(s) ? mergeBlockers(p).length : s.conflict || s.baseMerged || checksState(s) !== "passed" || ["REVIEW_REQUIRED", "CHANGES_REQUESTED"].includes(s.reviewDecision ?? "")) return false;
+  const parent = p.parent ? findPr(prs, p.parent) : null;
+  return !parent || !!prSettled(parent) || depth < 100 && agentCanMerge(parent, prs, depth + 1);
+}
+const prFacts = (p: Pr, prs: readonly Pr[]): WakePr => {
+  const s = p.snapshot;
+  return { key: p.key, draft: !!s?.draft, checks: s?.complete ? checksState(s) : "unread", conflict: !!s?.conflict, asks: !!s && reviewAsks(s), merge: agentCanMerge(p, prs) };
 };
 /**
  * What a task nothing moves waits for, or null when it only stopped:
  * - "date": a waiting task whose agent chose the date to look again, still ahead (the default one, RECHECK_DAYS after
  *   any update, is on nearly every task and says nothing);
  * - "pr": at least one open PR, and none that needs its author: no failed or cancelled checks, no conflict, no review
- *   that asks for a fix, and no draft under a task its agent still calls "working". An unread PR counts as waiting.
+ *   that asks for a fix, no draft under a task its agent still calls "working", and none its agent could merge itself now.
+ *   An unread PR counts as waiting.
  */
 export function waitsNow(o: Obligation, w: Pick<Workspace, "prs">, now: number): "pr" | "date" | null {
   if (o.status === "waiting" && o.recheckChosen && o.recheckChosen === o.recheckAt && Date.parse(o.recheckAt) > now) return "date";
@@ -170,8 +186,8 @@ export function waitsNow(o: Obligation, w: Pick<Workspace, "prs">, now: number):
   const open = prs.filter(p => !prSettled(p));
   const needsAuthor = (p: Pr) => {
     if (someoneElses(p.snapshot)) return false;
-    const f = prFacts(p);
-    return f.checks === "failed" || f.checks === "cancelled" || f.conflict || f.asks || f.draft && o.status === "working";
+    const f = prFacts(p, w.prs);
+    return f.checks === "failed" || f.checks === "cancelled" || f.conflict || f.asks || f.merge || f.draft && o.status === "working";
   };
   return open.length && !open.some(needsAuthor) ? "pr" : null;
 }
@@ -228,7 +244,7 @@ export function planWakes(workspaces: readonly Workspace[], saved: WakeBook, set
       }
       if (rec.waitsSince) { delete rec.waitsSince; delete rec.held; rec.wakeFrom = at; }
       const leaf = b.stopped.agentId;
-      const task: WakeTask = { workspaceId: w.id, taskId: o.id, title: o.title, agentId: leaf, agentTitle: leaf ? name(agents[leaf]) : null, agentState: leaf ? agents[leaf]?.state ?? null : null, jobEnded: !!(leaf && agents[leaf]?.jobEnded), stoppedAt: rec.stoppedAt, level: rec.level, from: null, status: o.status, prs: o.afterPrs.flatMap(k => w.prs.find(p => p.key === k) ?? []).filter(p => !prSettled(p)).map(prFacts) };
+      const task: WakeTask = { workspaceId: w.id, taskId: o.id, title: o.title, agentId: leaf, agentTitle: leaf ? name(agents[leaf]) : null, agentState: leaf ? agents[leaf]?.state ?? null : null, jobEnded: !!(leaf && agents[leaf]?.jobEnded), stoppedAt: rec.stoppedAt, level: rec.level, from: null, status: o.status, prs: o.afterPrs.flatMap(k => w.prs.find(p => p.key === k) ?? []).filter(p => !prSettled(p)).map(p => prFacts(p, w.prs)) };
       if (now - Math.max(Date.parse(rec.stoppedAt), rec.wakeFrom ? Date.parse(rec.wakeFrom) : 0) < stopMs) { allQuiet = false; continue; }
       quietTasks.push({ rec, task });
       if (rec.lastAt && now - Date.parse(rec.lastAt) < escalateMs) continue;
@@ -263,7 +279,7 @@ export function planWakes(workspaces: readonly Workspace[], saved: WakeBook, set
   const send = (kind: Wake["kind"], w: Workspace, to: string, tasks: WakeTask[], open?: number) => {
     const agents = w.taskAgents as Readonly<Record<string, MoverAgent>>;
     (book.sent[to] ??= []).push(at);
-    wakes.push({ workspaceId: w.id, to, toTitle: agents[to]?.title?.trim() || null, kind, tasks, text: wakeText(kind, tasks, now, open), messageId: `wake-${id8(to)}-${now.toString(36)}`, at });
+    wakes.push({ workspaceId: w.id, to, toTitle: agents[to]?.title?.trim() || null, kind, tasks, text: wakeText(kind, tasks, now, open), messageId: `wake-${id8(to)}-${w.id}-${now.toString(36)}`, at });
   };
   const mark = (d: Pick<Due, "rec" | "to" | "step">) => { d.rec.level = d.step + 1; d.rec.lastAt = at; d.rec.lastTo = d.to; delete d.rec.held; };
 

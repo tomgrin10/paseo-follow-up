@@ -578,7 +578,7 @@ waiting one, and a waiting one says what moves it ("Check alert emails in stagin
     hasn't heard of in their current stop, at most once per `nothing_moves_hours` (2); the tasks it names count as the
     main agent's step. **A task that waits isn't stopped** (`waitsNow`, `a-waiting-task-is-not-stopped`): no wake while
     its open PRs need nothing from their author (no failed or cancelled checks, no conflict, no review that asks for a
-    fix, no draft under a task still "working"), or until the re-check date its agent chose (`recheckChosen`; the
+    fix, no draft under a task still "working", none its agent merges itself and could now), or until the re-check date its agent chose (`recheckChosen`; the
     default one, on nearly every task, doesn't count). Its row and the list below still read it as before. The words name each task, how
     long nothing moved it and its idle agent, and ask to pick it back up (continue it, hand it on, record `waitsFor`
     or a trigger, or mark it done); they never tell an agent to halt. The worker reads the agents above each owner and
@@ -591,7 +591,7 @@ waiting one, and a waiting one says what moves it ("Check alert emails in stagin
     send (owed work, as for a scheduled task). The thresholds and dry run are `set_agent_setting` `task_wakes` (agent
     parity; `agent_settings` shows them as `taskWakes` with the log's path), and `workspace_status` carries `wakes`:
     each such task's stop time, ladder step, last wake (with `dryRun`) and why a due one waits. A logged wake keeps its
-    task's status and each open PR's draft state, checks, conflict and whether its review asks for something.
+    task's status and each open PR's draft state, checks, conflict, whether its review asks for something and whether its agent could merge it.
   - **An agent on no task that goes quiet is heard about** (invariants 1222.2 `an-agent-that-goes-quiet-is-heard`,
     1222.3 `a-lost-job-is-heard-by-its-agent`; `shared/quiet-agents.ts` `planQuiet` the rules, `server/task-wakes.ts` the
     worker's side). Planned in the same pass as the wakes above, with their switch, dry run, minutes and hourly cap.
@@ -603,11 +603,12 @@ waiting one, and a waiting one says what moves it ("Check alert emails in stagin
       heartbeat, a permission, its own open question, a check watch, a Session Guard pause. Nor is one an open task
       covers (its own, or of an agent above it below the main agent), or a workspace's main agent.
     - *Lost job:* any agent of a followed workspace that was idle on background jobs, whose jobs are gone for five
-      minutes with no turn after them, gets one message itself. Paseo keeps the count in memory, so a restart ends them
+      minutes with no turn after them, gets one message itself; a turn before that message goes cancels it. Paseo keeps the count in memory, so a restart ends them
       without a word. At most five such messages a pass, because each opens an agent.
     - *Reads:* agents come from the directory's rows. Only an agent that just went quiet, and its starter (then, and
       once more when it is due), have their timelines read: loaded ones only, three at a time, never waited for by the
-      pass. One that can't be read counts as quiet.
+      pass. One that isn't loaded counts as quiet; one whose read fails goes behind the others and is given up on after
+      three tries (`unread` in the log).
     - The log gets each message and, for every quiet agent that wasn't news, why (`quiet-settled`). `workspace_status`
       shows them as `quietAgents`.
   - **One list of tasks nothing moves** (invariants `a-nudge-checks-the-leaf-first`, `a-recheck-holds-a-nudge-once`;
