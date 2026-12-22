@@ -560,7 +560,7 @@ waiting one, and a waiting one says what moves it ("Check alert emails in stagin
     reads idle with `jobEnded` and its row "Stopped 20m ago · Render pass idle, its job ended". `workspace_status`
     carries `moving`: each working or waiting task's row, its movers and `stoppedSince` (agent parity). Off: the rows
     name only the recorded agent, as before, and nothing extra is read.
-  - **When nothing moves a task, its owner hears it** (invariants 982 `a-stopped-task-wakes-its-owner`,
+  - **When nothing moves a task, its owner hears it** (invariants 982 `a-stopped-task-wakes-its-owner`, 1222,
     `a-wake-never-reaches-an-archived-or-held-agent`, `wakes-are-capped-per-agent`; switch `enable_task_wakes`, feature
     `task-wakes`, gates `task-wakes:send` and `task-wakes:ladder`, on by default, and dry run on by default).
     `shared/task-wakes.ts` `planWakes` holds the rules, `server/task-wakes.ts` the worker's side; it reads What moves a
@@ -592,8 +592,8 @@ waiting one, and a waiting one says what moves it ("Check alert emails in stagin
     parity; `agent_settings` shows them as `taskWakes` with the log's path), and `workspace_status` carries `wakes`:
     each such task's stop time, ladder step, last wake (with `dryRun`) and why a due one waits. A logged wake keeps its
     task's status and each open PR's draft state, checks, conflict and whether its review asks for something.
-  - **An agent on no task that goes quiet is heard about** (`an-agent-that-goes-quiet-is-heard`,
-    `a-lost-job-is-heard-by-its-agent`; `shared/quiet-agents.ts` `planQuiet` the rules, `server/task-wakes.ts` the
+  - **An agent on no task that goes quiet is heard about** (invariants 1222.2 `an-agent-that-goes-quiet-is-heard`,
+    1222.3 `a-lost-job-is-heard-by-its-agent`; `shared/quiet-agents.ts` `planQuiet` the rules, `server/task-wakes.ts` the
     worker's side). Planned in the same pass as the wakes above, with their switch, dry run, minutes and hourly cap.
     - *Quiet:* an agent another agent started, seen at work, then without a turn for `stop_minutes`. It counts only when
       its starter asked for the work last, and got no message and no task update (or when it was cut off mid-work), and
