@@ -480,9 +480,9 @@ export default function contribute(host: PluginServerContext) {
     tracked: async () => (await store.snapshot()).workspaces.filter(w => w.enable_tracking && !w.archived).flatMap(w => w.prs).flatMap(p => p.snapshot && labelQueue(p.snapshot.queue) ? [{ repo: p.repo, number: p.number, head: p.snapshot.head, base: p.snapshot.base, labels: p.snapshot.labels ?? null, queue: p.snapshot.queue, state: prQueueState(p) }] : []),
     waited: () => checkWatches.watched(), resting: owner => github.resting(owner), spent: (owner, rate) => github.noteBudget(owner, rate),
   });
-  queueReads.onMoved = (keys, left) => {
+  queueReads.onMoved = (keys, search) => {
     github.readNext(keys);
-    if (left) prInboxKept?.queueChanged();
+    if (search) prInboxKept?.queueChanged();
     // The engine's own read runs right before its pass; the page's asks for one.
     if (queueReads.looking()) void engine.nudge().catch(() => undefined);
   };

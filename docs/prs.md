@@ -562,7 +562,9 @@ setting; Settings suggests labels whose words say so (`likelyOthers`).
   label queue at once, the tracked ones and the open page's together: state, head, base, labels and that one check by name
   (about 1 point per 30 PRs). It runs every 15 s while the page is open or an agent waits on one of them, every 30 s
   otherwise, never with nothing queued, and not while the account is under its reserve. A new line or label is laid over the
-  last read (`withQueueRead`); a PR that landed, left or moved is read in full at once.
+  last read (`withQueueRead`); a PR that landed, left or moved is read in full at once,
+  and the open page searches again when its row has an older head or base. An engine pass waits on this read as little as the
+  page does (`LOOK_WAIT_MS`), and a read asked before Follow-up's own label write ended is dropped.
 - **Leaving.** Undo in the toast after a join, then Remove from merge queue on the row that has the label. A PR under it says
   which one that is. What the join said on those PRs goes with it, and a row that reads as queued shows the queue's line, not
   "Added to merge queue" (`outcomeOver`).

@@ -19,7 +19,7 @@ export const WAITED_AGE_MS = 12_000;
 export const UNSEEN_AGE_MS = 27_000;
 /** The page was read this recently, so it is open and its reads carry the engine's. */
 export const LOOKING_MS = 25_000;
-/** The longest the page's answer waits on this read. */
+/** The longest the page's answer, or an engine pass with its sends, waits on this read. */
 export const LOOK_WAIT_MS = 2_500;
 /** PRs per query: about 3 points. */
 const CHUNK = 50;
@@ -45,8 +45,13 @@ export class QueueReads {
   private page: { rows: QueuedPr[]; at: number } | null = null;
   private running: Promise<void> | null = null;
   private backoff: ReadBackoff;
-  /** A queued PR left the queue, landed, or its head, base or labels moved: what this read can't settle needs its full read. */
-  onMoved: (keys: string[], left: boolean) => void = () => undefined;
+  /** The head and base a page row was last searched again for, so a search that still has the old one isn't asked in a loop. */
+  private searched = new Map<string, string>();
+  /**
+   * A queued PR left the queue, landed, or its head, base or labels moved: what this read can't settle needs its full read.
+   * `search`: the page's rows need theirs too, since one left or an open page's row is of an older head or base.
+   */
+  onMoved: (keys: string[], search: boolean) => void = () => undefined;
   /** Queries made, for tests and the cost harness. */
   readonly stats = { queries: 0 };
   constructor(private api: Pick<GithubApi, "graphql">, private d: {
@@ -64,7 +69,7 @@ export class QueueReads {
     const r = this.reads.get(prKeyOf(repo, number).toLowerCase());
     return r && r.at > since ? r : null;
   }
-  /** Follow-up changed a PR's labels: an answer asked for before that says nothing any more. */
+  /** Follow-up changes a PR's labels (called before the write and once it ended): an answer asked for before that says nothing any more. */
   forget(key: string): void { this.reads.delete(key.toLowerCase()); this.written.set(key.toLowerCase(), this.now()); }
   /** Whether the Pull requests page is open now. */
   looking(): boolean { return !!this.page && this.now() - this.page.at < LOOKING_MS; }
@@ -72,17 +77,15 @@ export class QueueReads {
   async looked(rows: QueuedPr[]): Promise<void> {
     this.page = { rows: rows.filter(inLabelQueue), at: this.now() };
     if (!this.page.rows.length) return;
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    await Promise.race([this.read(LOOKED_AGE_MS), new Promise<void>(done => { timer = setTimeout(done, LOOK_WAIT_MS); timer.unref?.(); })]);
-    clearTimeout(timer);
+    await soon(this.read(LOOKED_AGE_MS));
   }
-  /** The engine's, before each pass. While the page is open its reads come first, so this one finds nothing old enough. */
+  /** The engine's, before each pass. While the page is open its reads come first, so this one finds nothing old enough. Bounded like the page's: a later answer is there for the next pass. */
   async tick(): Promise<void> {
     const tracked = (await this.d.tracked()).filter(inLabelQueue);
     if (!tracked.length) return;
     const waited = this.d.waited();
     const waits = waited.size > 0 && tracked.some(p => waited.has(prKeyOf(p.repo, p.number)));
-    await this.read(this.looking() ? LOOKING_MS - 5_000 : waits ? WAITED_AGE_MS : UNSEEN_AGE_MS, tracked);
+    await soon(this.read(this.looking() ? LOOKING_MS - 5_000 : waits ? WAITED_AGE_MS : UNSEEN_AGE_MS, tracked));
   }
   private read(age: number, tracked?: QueuedPr[]): Promise<void> {
     return this.running ??= this.run(age, tracked).catch(() => undefined).finally(() => { this.running = null; });
@@ -97,7 +100,9 @@ export class QueueReads {
     for (const key of this.reads.keys()) if (!rows.has(key)) this.reads.delete(key);
     const byOwner = new Map<string, QueuedPr[]>();
     for (const p of rows.values()) { const owner = p.repo.split("/")[0]!; byOwner.set(owner, [...byOwner.get(owner) ?? [], p]); }
-    const moved: string[] = []; let left = false;
+    const moved: string[] = []; let search = false;
+    const shown = new Map((this.looking() ? this.page!.rows : []).map(p => [prKeyOf(p.repo, p.number).toLowerCase(), p]));
+    for (const key of this.searched.keys()) if (!shown.has(key)) this.searched.delete(key);
     await Promise.all([...byOwner].map(async ([owner, prs]) => {
       if (this.d.resting(owner) || this.backoff.resting(owner)) return;
       try {
@@ -118,15 +123,24 @@ export class QueueReads {
             this.written.delete(key.toLowerCase());
             this.reads.set(key.toLowerCase(), read);
             const out = !read.open || !!p.queue?.label && has(p.labels, p.queue.label) && !has(read.labels, p.queue.label);
-            if (out) left = true;
-            if (out || read.head !== p.head || read.base !== p.base || !same(p.labels, read.labels)) moved.push(key);
+            if (out) search = true;
+            const row = shown.get(key.toLowerCase()); const stand = `${read.head} ${read.base}`;
+            const older = !!row && (row.head !== read.head || row.base !== read.base) && this.searched.get(key.toLowerCase()) !== stand;
+            if (older) { search = true; this.searched.set(key.toLowerCase(), stand); }
+            if (out || older || read.head !== p.head || read.base !== p.base || !same(p.labels, read.labels)) moved.push(key);
           }
         }
         this.backoff.succeeded(owner);
       } catch (error) { this.backoff.failed(owner, error); }
     }));
-    if (moved.length) this.onMoved(moved, left);
+    if (moved.length) this.onMoved(moved, search);
   }
+}
+/** `read`, or LOOK_WAIT_MS if that comes first: the read goes on, whoever waited doesn't. */
+async function soon(read: Promise<void>): Promise<void> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  await Promise.race([read, new Promise<void>(done => { timer = setTimeout(done, LOOK_WAIT_MS); timer.unref?.(); })]);
+  clearTimeout(timer);
 }
 const inLabelQueue = (p: QueuedPr) => labelQueue(p.queue) && inQueue(p.state);
 const has = (labels: readonly string[] | null | undefined, label: string) => (labels ?? []).some(l => l.trim().toLowerCase() === label.trim().toLowerCase());

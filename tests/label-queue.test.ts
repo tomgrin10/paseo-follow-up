@@ -12,7 +12,7 @@ import { undoToast } from "../shared/pr-undo";
 import { setReviewRules } from "../shared/pr-workflow";
 import { mergedParent, QUEUE_RETRY_MS, repairable } from "../shared/send-decision";
 import { watchVerdict, type CheckWatch, type WatchedPr } from "../shared/check-watch";
-import { QueueReads, withQueueRead, type QueuedPr } from "../server/queue-reads";
+import { LOOK_WAIT_MS, QueueReads, withQueueRead, type QueuedPr } from "../server/queue-reads";
 import { detectQueue, LabelQueues, likelyLabels, likelyOthers, SURE_MS, SURE_STACKS, UNSURE_MS } from "../server/label-queues";
 import { Github, parsePr } from "../server/github";
 import { PrActions, mergeRoute } from "../server/pr-actions";
@@ -783,6 +783,40 @@ test("1239: a PR that lands, leaves or moves is read in full; one Follow-up just
   // The label went on while a read was on its way: that answer is from before.
   answer = n => { r.q.forget(`example/app#${n}`); return narrow(n, "Queued", { labels: { nodes: [] } }); }; r.step(30_000);
   await r.q.tick(); assert.equal(r.q.of("example/app", 1, 0), null); assert.equal(r.moved.length, 0);
+});
+
+test("1239: a read asked while Follow-up's own label write runs is dropped, whichever way the label goes", async () => {
+  for (const add of [false, true]) {
+    let now = NOW; let release!: () => void; const gate = new Promise<void>(r => { release = r; }); let onHub = add ? [] : ["merge"];
+    const q = new QueueReads({ graphql: async () => { const l = [...onHub]; return { data: { r0: { p1: narrow(1, "Queued", { labels: { nodes: l.map(name => ({ name })) } }) } } }; } } as never,
+      { tracked: async () => [queuedRow(1)], waited: () => new Map(), resting: () => false, spent: () => undefined }, () => now);
+    const gh = new Github(async () => { await gate; onHub = add ? ["merge"] : []; return ""; }, undefined, undefined, { async graphql() { return {}; }, async rest() { return {}; } } as never, () => now); gh.queueReads = q;
+    let writing!: () => void; const begun = new Promise<void>(r => { writing = r; }); const forget = q.forget.bind(q); q.forget = key => { forget(key); writing(); };
+    const write = gh.queueLabel(tracked(1), "merge", add); await begun;
+    now += 300; await q.tick(); now += 300; release(); await write; now += 1_000;
+    assert.equal(q.of("example/app", 1, NOW), null, `add ${add}: the answer from during the write is gone`);
+    await q.tick(); assert.deepEqual(q.of("example/app", 1, NOW)?.labels, onHub);
+  }
+});
+
+test("1239: an engine pass never waits long on a GitHub that doesn't answer", async t => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const q = new QueueReads({ graphql: () => new Promise(() => undefined) } as never, { tracked: async () => [queuedRow(1)], waited: () => new Map(), resting: () => false, spent: () => undefined });
+  let done = false; const pass = q.tick().then(() => { done = true; });
+  for (let i = 0; i < 5; i++) await new Promise(r => setImmediate(r));
+  t.mock.timers.tick(LOOK_WAIT_MS - 1); await new Promise(r => setImmediate(r)); assert.equal(done, false);
+  t.mock.timers.tick(1); await pass; assert.equal(done, true);
+});
+
+test("1239: an open page's row of an older head is searched again, once per head", async () => {
+  let head = "h5"; const r = reads(() => [], n => narrow(n, "Testing", { headRefOid: head }));
+  await r.q.looked([queuedRow(5)]); assert.deepEqual(r.moved, []);
+  head = "h6"; r.step(15_000); await r.q.looked([queuedRow(5)]); assert.deepEqual(r.moved.pop(), [["example/app#5"], true]);
+  r.step(15_000); await r.q.looked([queuedRow(5)]); assert.deepEqual(r.moved.pop(), [["example/app#5"], false], "the search still has the old head: not asked in a loop");
+  r.step(15_000); await r.q.looked([queuedRow(5, { head: "h6" })]); assert.deepEqual(r.moved, []);
+  // The tracked read already has the new head; the page's row doesn't.
+  const both = reads(() => [queuedRow(5, { head: "h6" })], n => narrow(n, "Testing", { headRefOid: "h6" }));
+  await both.q.looked([queuedRow(5)]); assert.deepEqual(both.moved, [[["example/app#5"], true]]);
 });
 
 test("1239: its answer is laid over the older read, only for the same head and base", () => {
