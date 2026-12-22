@@ -447,9 +447,11 @@ from the chat tool's description at run time.
 
 **A read through Codex needs no model** (`a-read-needs-no-model`, `server/cli-reads.ts`): `codex app-server` lists its
 servers' tools and makes each read itself, with the sign-in it already has; Follow-up never reads its tokens. No turn
-starts. Only the servers being read are started, and the developer's Codex hooks are off for the run. A round's reads
-share one run (`runCodex`). A check lists Codex's servers again each time, and opening Settings lists a new one, since
-neither takes a model.
+starts. The developer's Codex hooks and the servers not being read are off for the run (a plugin's too: `offEntry`; a
+Codex that refuses that reads with them on). A round's reads share one run (`runCodex`), each call with its own time, so
+one that hangs or fails costs only itself; then Codex's input is closed and it ends its servers before it is killed. A
+check lists Codex's servers again each time, and opening Settings lists a new one once, for `VIEW_LIST_MS` (10 s) at
+most, since neither takes a model. A server that didn't start keeps its last listing and its row says why.
 
 **Only reads** (`sources-are-read-only`): `SourceDirectory` is the one place that reads: `mcpproxy call` is always
 `tool-read`, and the agent reader's grant is the one planned tool; never a tool whose name has a write shape

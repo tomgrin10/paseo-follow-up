@@ -1,5 +1,7 @@
 #!/usr/bin/env node
 // A stand-in for `codex app-server`'s reads: its one MCP server is fake-notes-mcp.mjs, spoken to over stdio as Codex does.
+// More servers in $EXTRA ({name: "broken" | "hang" | "variant" | "linger"}) act as a real Codex shows them. $PLUGIN: one that
+// comes from a plugin, so it isn't in Codex's config and half an entry for it is refused, as 0.162 and 0.174 do.
 // Any request to start a turn is recorded in $CALLS as ["TURN"], so a test sees a model would have run.
 import { spawn } from "node:child_process";
 import { appendFileSync } from "node:fs";
@@ -20,6 +22,10 @@ if (process.argv[2] === "exec") {
 }
 if (process.env.LAUNCH) appendFileSync(process.env.LAUNCH, JSON.stringify({ argv: process.argv.slice(2) }) + "\n");
 if (process.argv[2] !== "app-server") { console.error("stand-in: only app-server"); process.exit(2); }
+const extra = JSON.parse(process.env.EXTRA ?? "{}");
+// A server that ignores its input closing, in a process group of its own: only Codex ending it stops it.
+const lingering = Object.values(extra).includes("linger") ? spawn(process.execPath, ["-e", "process.stdin.on('close', () => {}); setInterval(() => {}, 1e6)"], { detached: true, stdio: ["pipe", "ignore", "ignore"] }) : null;
+if (lingering && process.env.LAUNCH) appendFileSync(process.env.LAUNCH, JSON.stringify({ pid: lingering.pid }) + "\n");
 const server = spawn(process.execPath, [new URL("./fake-notes-mcp.mjs", import.meta.url).pathname], { stdio: ["pipe", "pipe", "inherit"] });
 let n = 0; const waiting = new Map();
 readline.createInterface({ input: server.stdout }).on("line", l => { const m = JSON.parse(l); waiting.get(m.id)?.(m); });
@@ -31,10 +37,16 @@ readline.createInterface({ input: process.stdin }).on("line", async l => {
   if (m.id === undefined) return;
   if (m.method === "initialize") return send({ id: m.id, result: { userAgent: "stand-in" } });
   if (process.env.OLD_CODEX && m.method.startsWith("mcpServer")) return send({ id: m.id, error: { code: -32600, message: `unknown variant \`${m.method}\`` } });
+  if (m.method === "mcpServerStatus/list" && extra[p.serverName] === "hang") return;
+  if (m.method === "mcpServerStatus/list" && extra[p.serverName]) return send({ id: m.id, result: { data: [{ name: p.serverName, serverInfo: null, tools: {}, toolsError: "MCP startup failed: handshaking with MCP server failed" }], nextCursor: null } });
   if (m.method === "mcpServerStatus/list") { const t = (await mcp("tools/list", {})).result.tools; return send({ id: m.id, result: { data: [{ name, tools: Object.fromEntries(t.map(x => [x.name, x])), authStatus: "unsupported" }], nextCursor: null } }); }
   if (m.method === "thread/start" && process.env.LAUNCH) appendFileSync(process.env.LAUNCH, JSON.stringify({ thread: p }) + "\n");
+  const entry = (p.config?.mcp_servers ?? {})[process.env.PLUGIN];
+  if (m.method === "thread/start" && (Object.keys(p.config ?? {}).some(k => k.includes(".")) || process.env.REFUSE_OFF && Object.keys(p.config?.mcp_servers ?? {}).length || entry && !entry.command && !entry.url)) return send({ id: m.id, error: { code: -32600, message: `failed to load configuration: invalid transport\nin \`mcp_servers.${process.env.PLUGIN}\`` } });
   if (m.method === "thread/start") return send({ id: m.id, result: { thread: { id: "thread-1" } } });
+  if (m.method === "mcpServer/tool/call" && extra[p.server] === "hang") return;
+  if (m.method === "mcpServer/tool/call" && extra[p.server] === "variant") return send({ id: m.id, error: { code: -32601, message: "unknown variant `x`, expected `y`" } });
   if (m.method === "mcpServer/tool/call") return send({ id: m.id, result: (await mcp("tools/call", { name: p.tool, arguments: p.arguments })).result });
   if (m.method === "turn/start" && process.env.CALLS) appendFileSync(process.env.CALLS, '["TURN"]\n');
   send({ id: m.id, error: { code: -32601, message: "method not found" } });
-}).on("close", () => { server.kill(); process.exit(0); });
+}).on("close", () => { server.kill(); if (lingering) lingering.kill(); process.exit(0); });
