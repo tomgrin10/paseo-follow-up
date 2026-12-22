@@ -671,7 +671,7 @@ type RowCtx = {
   selecting: boolean; toggle: (key: string) => void; openRow: (key: string) => void; act: (action: BatchKind, keys: string[]) => void;
   /** Invariant 489: a row's own button runs through this, refused when its row just moved or another row took the press. */
   guard: (key: string, run: () => void) => void;
-  /** Settings at a repository's Merge queue line (Set merge queue…, invariant 829.2). */ setQueue?: () => void;
+  /** Settings at a repository's Merge queue line (Set merge queue…, invariant 1234). */ setQueue?: () => void;
   /** Why a press was just refused, above the phone's dock: its PR page has no list to say it under. */ notice: ReactNode;
   savePref: (id: string, patch: SectionPref) => void; openLink: (url: string) => void; openWorkspace?: (workspaceId: string) => void; waitingFor?: (workspaceId: string, prKey?: string) => Waiting | null; waitingForPr?: (key: string) => boolean;
   /** The keyboard's row (desktop web). */ cursor?: string | null;
@@ -1112,7 +1112,7 @@ function buttonAtRest(ctx: RowCtx, row: Row): boolean {
   return o ? o.phase !== "done" : !!row.primary && (row.restful || row.primary.action === "merge");
 }
 /**
- * The row's word. A PR in a queue with a page of its own (invariant 829.2): the queue's line, a link to that page.
+ * The row's word. A PR in a queue with a page of its own (invariant 1234): the queue's line, a link to that page.
  */
 function WordText({ ctx, row, word, style }: { ctx: RowCtx; row: Row; word: Row["word"]; style: TextStyle }) {
   const url = word.url;
@@ -1591,7 +1591,7 @@ function paneButtons(ctx: RowCtx, row: Row): PaneButton[] {
   // Approve is the review button's (ReviewButton), split with its other verdicts, on GitHub and GitLab (invariants 384, 410).
   // Auto-merge is the Status block's "Merge when ready" switch, never a second button here.
   if (row.primary?.action === "merge") add("merge", { title: row.primary.label, icon: "GitMerge", primary: true, run: () => ctx.act("merge", [row.key]) });
-  // A PR in a label queue (invariant 829.2), and one whose queue Follow-up doesn't know yet.
+  // A PR in a label queue (invariant 1234), and one whose queue Follow-up doesn't know yet.
   if (row.primary?.action === "dequeue") add("dequeue", { title: row.primary.label, icon: "ListX", run: () => ctx.act("dequeue", [row.key]) });
   if (row.primary?.action === "set_queue" && ctx.setQueue) b.push({ title: row.primary.label, icon: "Settings", run: ctx.setQueue });
   if (row.section === "noreviewers" && row.primary?.action === "add_reviewers") {

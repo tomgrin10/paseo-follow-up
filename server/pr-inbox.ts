@@ -202,7 +202,7 @@ const keyOf = (n: Node) => n?.repository?.nameWithOwner && n?.number ? prKeyOf(n
 const ms = (s: unknown) => typeof s === "string" ? Date.parse(s) || 0 : 0;
 
 /**
- * One search node as the page's PR. `queue`: what is known of its repository's label queue (invariant 829.2), whose own
+ * One search node as the page's PR. `queue`: what is known of its repository's label queue (invariant 1234), whose own
  * check is its line, never one of the PR's checks. Logins are the developer's own (every gh account); `requested` the keys asked of them.
  */
 export function parsePrNode(n: Node, logins: readonly string[], requested: ReadonlySet<string>, queue: RepoQueue | null = null): InboxPr | null {
@@ -339,11 +339,11 @@ export type PrInboxDeps = {
   /** The merge queue a repository uses (invariant 829): the developer's setting, else `found` where it applies. */
   queueFor?: (repo: string, found: RepoQueue) => RepoQueue | Promise<RepoQueue>;
   /**
-   * What is known of a repository's label queue without a read (invariant 829.2): the developer's setting or an earlier
+   * What is known of a repository's label queue without a read (invariant 1234): the developer's setting or an earlier
    * detection; and `want`, which reads a repository behind the page when a PR there is blocked and nothing says why.
    */
   labelQueues?: { known(repo: string): RepoQueue | null; want(repo: string): void };
-  /** Whether an agent may add a label queue's label to this PR (`mayLabel`, invariant 829.4). */
+  /** Whether an agent may add a label queue's label to this PR (`mayLabel`, invariant 1234.3). */
   agentMayMerge?: (key: string) => boolean | Promise<boolean>;
   /** Whether a GitHub repository ships through Graphite (Shipping PRs): its rows carry `graphite`, so Copy link copies Graphite's page. */
   shipsViaGraphite?: (repo: string) => boolean | Promise<boolean>;
@@ -895,7 +895,7 @@ export class PrInbox {
     return this.agentsPlan(batchPlan(action, keys, inbox, reviewers), inbox, by);
   }
   /**
-   * An agent's plan without what only a person may do (invariant 829.4): in a repository whose queue merges by a label,
+   * An agent's plan without what only a person may do (invariant 1234.3): in a repository whose queue merges by a label,
    * that label is the merge, so an agent adds it only to PRs agents merge (`mayLabel`: a No review repository), the ones under
    * them included. The developer's own click is never held.
    */

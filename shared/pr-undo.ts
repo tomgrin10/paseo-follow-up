@@ -3,7 +3,7 @@
  * Ready for review, Mark as draft, Add reviewers or Pick reviewers…, one toast for the whole batch offers Undo for
  * UNDO_MS; Undo runs the inverse through `follow.pr-batch`, the path `pr_batch` takes too, so an agent undoes the same
  * way with the same plan → confirm. A merge has no inverse unless it only joined a label queue (out of the queue again,
- * invariant 829.2), nor does Approve on GitHub, which can't take one back; on
+ * invariant 1234), nor does Approve on GitHub, which can't take one back; on
  * GitLab Approve's inverse is `unapprove` (invariant 409), so its toast offers Undo there.
  *
  * A batch's plan also reads the page's own writes (`afterWrite`, kept for WRITE_KEEP_MS): GitHub's search lags a write
@@ -31,7 +31,7 @@ export const UNDO_OF: Partial<Record<BatchKind, BatchKind>> = {
   // Back to the branch it left (invariant 1014): the worker kept that branch with its own write.
   retarget: "unretarget",
 };
-/** An action's inverse; a merge's counts only where it put a label queue's label on a PR (`BatchResult.undo`, invariant 829.2). */
+/** An action's inverse; a merge's counts only where it put a label queue's label on a PR (`BatchResult.undo`, invariant 1234). */
 const inverseOf = (action: BatchKind): BatchKind | undefined => action === "merge" ? "dequeue" : UNDO_OF[action];
 
 /** One batch's outcome, as `follow.pr-batch` answers it. `reviewers`: who an add_reviewers run asked. */

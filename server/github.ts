@@ -70,7 +70,7 @@ const runOf = (c: Node): { workflow: number; run: number } | null => {
   const r = c.checkSuite?.workflowRun;
   return typeof r?.databaseId === "number" && typeof r.workflow?.databaseId === "number" ? { workflow: r.workflow.databaseId, run: r.databaseId } : null;
 };
-/** `queue`: the repository's merge queue, whose own check is taken out of the PR's (invariant 829.2) and read as its line. */
+/** `queue`: the repository's merge queue, whose own check is taken out of the PR's (invariant 1234) and read as its line. */
 export function parsePr(pr: Node, trunk: string, observedAt: string, required: string[], queue: RepoQueue | null = null): Snapshot {
   const threads = pr.reviewThreads;
   // The head comes from headRefOid, the checks from the PR's last listed commit: two fields GitHub updates apart. After
@@ -322,7 +322,7 @@ export class Github {
   workflow: ((repo: string) => Promise<PrWorkflow>) | null = null;
   /** The developer's merge queue setting per repository (invariant 829); null: detect. */
   queueSetting: ((repo: string) => MergeQueueSetting | null) | null = null;
-  /** What a repository's own rule and landed PRs say about its queue (invariant 829.2). Null in tests that don't set it. */
+  /** What a repository's own rule and landed PRs say about its queue (invariant 1234). Null in tests that don't set it. */
   labelQueues: Pick<LabelQueues, "known" | "detect" | "forget"> | null = null;
   /**
    * The queue the repository itself shows. Its rules ride this read, so a repository people push to costs nothing; one
@@ -610,7 +610,7 @@ export class Github {
     return result;
   }
   /**
-   * What one PR's own read can't say about its merge queue (invariants 829.2, 829.3): that a PR above it in the stack
+   * What one PR's own read can't say about its merge queue (invariants 1234, 1234.2): that a PR above it in the stack
    * carries the queue's label (`queueAbove`), that the queue moved its head or base since the stored read
    * (`queueMovedAt`: it is landing), and the queue's last line while the new head has no check from it yet.
    */

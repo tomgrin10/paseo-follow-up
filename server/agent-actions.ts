@@ -722,7 +722,7 @@ export class AgentActions {
     const { w, p } = this.findPr(await this.d.store.snapshot(), args.pr);
     const plan = await this.d.prActions.prepare(w.id, p.key, kind);
     const scope = args.scope ?? (plan.prs.length > 1 ? "downstack" : "target");
-    // A label queue's label is the merge (invariant 829.4): an agent adds it only in a No review repository.
+    // A label queue's label is the merge (invariant 1234.3): an agent adds it only in a No review repository.
     if (kind !== "disable_mwr" && blockedByDesign(p.snapshot?.queue) && plan.prs.some(x => !mayLabel(w.prs.find(y => y.key === x.key) ?? { repo: x.repo }))) plan.blockers.push(`Can't: ${AGENTS_ASK}`);
     const blocked = plan.blockers.length > 0 || (kind === "merge" ? (scope === "target" ? plan.prs.slice(-1) : plan.prs) : plan.prs.slice(-1)).some(p => p.blockers.length > 0);
     const planId = blocked ? null : this.plan(caller, tool, async () => {

@@ -87,7 +87,7 @@ export function PrControls({ pr, workspace, theme, compact, browserReady: compan
   const scopeLine = canMerge ? mergeScope(workspace, pr.key)?.detail ?? null : null;
   const waitingFor = mergeBlockers(pr).filter(b => !b.startsWith("Graphite ")).map(lowerFirst);
   // GitHub refuses auto-merge on a PR it can already merge, so the switch shows only while Merge is waiting, or to turn it off.
-  // Nor where only a merge queue may push to main: the queue is what waits there (invariant 829.2).
+  // Nor where only a merge queue may push to main: the queue is what waits there (invariant 1234).
   const byQueue = blockedByDesign(prQueue(pr.snapshot));
   const showSwitch = browserReady && (!byQueue || !!enabled) && (!github || !canMerge || !!enabled);
   const autoMergeOff = github && !byQueue && !!pr.snapshot?.repoMerge && !pr.snapshot.repoMerge.autoMerge && !canMerge && !queued;

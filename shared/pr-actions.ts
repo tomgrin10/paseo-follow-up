@@ -224,7 +224,7 @@ export function stackRoot<P extends Pick<Pr, "key" | "parent">>(prs: readonly P[
 export const stackLanding = (prs: readonly { key: string; parent: string | null; snapshot?: Parameters<typeof landingBranch>[0] }[], key: string): string | null => landingBranch(stackRoot(prs, key)?.snapshot);
 
 /**
- * What keeps a PR out of a label queue (invariant 829.2): only what the queue itself can't wait for. GitHub calls every
+ * What keeps a PR out of a label queue (invariant 1234): only what the queue itself can't wait for. GitHub calls every
  * PR there blocked, so its verdict says nothing; a missing approval and running checks are the queue's to wait for (the
  * developer's choice, 2026-12-22: a PR may be queued before it is approved). Main an unknown app merges takes no merge.
  */

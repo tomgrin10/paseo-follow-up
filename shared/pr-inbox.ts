@@ -101,7 +101,7 @@ export const inboxPrSchema = lazySchema(() => z.object({
   queue: repoQueueSchema.optional(),
   queueEntry: queueEntrySchema.optional(),
   queueEvents: z.array(queueEventSchema).max(10).optional(),
-  /** A label queue (invariant 829.2): what its own check says on this PR, and the PR above whose label covers this one. */
+  /** A label queue (invariant 1234): what its own check says on this PR, and the PR above whose label covers this one. */
   queueCheck: queueCheckSchema.optional(),
   queueAbove: z.number().int().positive().optional(),
   /** Its repository ships through Graphite (Shipping PRs): Copy link copies its Graphite page (`copyLinks`). */
@@ -427,7 +427,7 @@ function needOf(p: InboxPr, logins: readonly string[], now: number): SectionId |
   }
   if (changesAsk(p) || p.threads.fromOthers && p.threads.total > p.threads.resolved) return "returned";
   if (p.inQueue || p.autoMerge || inQueue(inboxQueueState(p, now))) return "merging";
-  // An unknown app merges here (invariant 829.2): ready as any other, with its merge queue to set in place of Merge.
+  // An unknown app merges here (invariant 1234): ready as any other, with its merge queue to set in place of Merge.
   if (p.mergeable === "clean" && p.canMerge && (p.decision === "approved" || p.decision === "none") && p.checks.state !== "failed" && p.checks.state !== "running") return "ready";
   if (!hasReviewers(p) && p.decision === "required") return "noreviewers";
   return "waiting";
@@ -533,7 +533,7 @@ export function stackReady(p: InboxPr): boolean {
 }
 
 /**
- * A PR its repository's label queue would take now (invariant 829.2): nothing but what the queue can't wait for keeps it
+ * A PR its repository's label queue would take now (invariant 1234): nothing but what the queue can't wait for keeps it
  * out, so checks still running or an approval still missing don't (`joinBlockers` is the tracked PRs' same rule).
  */
 export function joinable(p: InboxPr): boolean {
@@ -583,7 +583,7 @@ function primaryOf(section: SectionId, p: InboxPr, n: number, asks = true, botto
     // Nobody to suggest: the same button opens the picker (invariant 395), never a click that fails.
     case "noreviewers": return canAsk(p) ? { action: "add_reviewers", label: asks ? "Add reviewers" : "Pick reviewers…" } : null;
     case "waiting": if (p.workspace && p.repair && p.checks.state === "failed") return SEND_FIX;
-      // Only the queue may push to main there, so auto-merge does nothing; the queue itself waits (invariant 829.2).
+      // Only the queue may push to main there, so auto-merge does nothing; the queue itself waits (invariant 1234).
       if (blockedByDesign(p.queue)) return labelQueue(p.queue) && n > 0 ? { action: "merge", label: queueButton(n) } : null;
       return p.draft ? null : { action: "auto_merge", label: p.autoMerge ? "Auto-merge on" : "Auto-merge" };
     case "drafts": return { action: "ready", label: "Ready for review" };
@@ -1400,7 +1400,7 @@ export function editLink(r: { mine: boolean; pr: Pick<InboxPr, "state" | "url" |
 /**
  * The pane's Merge when ready switch: the developer's own open, ready PR they may merge, or someone else's only while
  * it is on, so it can be turned off. Never on a PR in a merge queue, nor where only the queue may push to main (the
- * queue is what waits there, invariant 829.2). A reviewer never sees a switch to auto-merge the author's PR.
+ * queue is what waits there, invariant 1234). A reviewer never sees a switch to auto-merge the author's PR.
  */
 export const mergeWhenReadyShown = (r: Pick<Row, "mine" | "pr">, now = Date.now()) => r.pr.state === "OPEN" && !inQueue(inboxQueueState(r.pr, now)) && (!blockedByDesign(r.pr.queue) || r.pr.autoMerge) && !r.pr.draft && r.pr.canMerge && (r.mine || r.pr.autoMerge);
 /** A row's second line on a wide row: who (left out on the developer's own PR), the repository on a mixed page, #N. */

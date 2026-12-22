@@ -581,7 +581,7 @@ function computeAllNeeds(w: Workspace, now: number): NeedItem[] {
   return items.filter(i => i.kind !== "merge" || !covered.has(i.prKey));
 }
 
-/** Already in a label queue: the PRs above it join on their own, so it never holds their merge (invariant 829.2). */
+/** Already in a label queue: the PRs above it join on their own, so it never holds their merge (invariant 1234). */
 const queuedBelow = (p: Pr): boolean => labelQueue(prQueue(p.snapshot)) && inQueue(prQueueState(p));
 /** Why a downstack PR holds a merge, in a few words, in the rows' words ("checks failed"). */
 function holdReason(p: Pr): string {

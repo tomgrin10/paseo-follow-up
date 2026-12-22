@@ -50,7 +50,7 @@ const repo = (o: { bypass?: Node[] | null; landed: Node[]; open?: Node[]; labels
 });
 const singles = (n: number, o: Parameters<typeof landed>[1] = {}) => Array.from({ length: n }, (_, i) => landed(i + 1, o));
 
-test("829.2: a label is sure only when every landed stack carries the same one label, put on by a person", () => {
+test("1234: a label is sure only when every landed stack carries the same one label, put on by a person", () => {
   assert.deepEqual(detectQueue(repo({ landed: singles(SURE_STACKS) })).queue, LQ);
   assert.equal(detectQueue(repo({ landed: singles(SURE_STACKS - 1) })).queue?.kind, "other", "too few landings to be sure");
   const one = singles(SURE_STACKS); one[2] = landed(3, { events: [] });
@@ -61,7 +61,7 @@ test("829.2: a label is sure only when every landed stack carries the same one l
   assert.equal(detectQueue(repo({ landed: singles(6), labels: [{ name: "bug" }] })).queue?.kind, "other", "a label the repository no longer has");
 });
 
-test("829.2: the label on a stack's top PR covers the ones under it, landed or not", () => {
+test("1234: the label on a stack's top PR covers the ones under it, landed or not", () => {
   // b1 is the top; b11 and b12 landed under it. GitHub shows those as merged by nobody and moved their base onto main.
   const stack = [landed(1, { events: [label("merge"), moved("b11")] }), landed(11, { by: null, events: [moved("b12")] }), landed(12, { by: null, events: [] })];
   assert.deepEqual(detectQueue(repo({ landed: [...stack, ...singles(6).slice(1)] })).queue, LQ);
@@ -73,7 +73,7 @@ test("829.2: the label on a stack's top PR covers the ones under it, landed or n
   assert.equal(detectQueue(repo({ landed: part })).queue?.kind, "other");
 });
 
-test("829.2: a repository that just switched reads as merging another way, never as its old queue's label", () => {
+test("1234: a repository that just switched reads as merging another way, never as its old queue's label", () => {
   // The rule names the new app; every landing is still the old way (Graphite merges as the person).
   const switched = detectQueue(repo({ landed: singles(20, { user: "mo-dev", events: [label("merge-queue")] }) }));
   assert.equal(switched.queue?.kind, "other");
@@ -82,7 +82,7 @@ test("829.2: a repository that just switched reads as merging another way, never
   assert.deepEqual(resolveQueue({ graphite: true, labels: [{ name: "merge-queue" }], found: switched.queue }), switched.queue, "found comes before the label Graphite's old queue left behind");
 });
 
-test("829.2: people or Graphite merging, or no rule on main, changes nothing", () => {
+test("1234: people or Graphite merging, or no rule on main, changes nothing", () => {
   const people = singles(20, { user: "mo-dev" });
   assert.equal(detectQueue(repo({ landed: singles(20), norules: true })).queue, null);
   assert.equal(detectQueue(repo({ landed: singles(20), enforcement: "EVALUATE" })).queue, null, "a rule that isn't enforced");
@@ -93,11 +93,11 @@ test("829.2: people or Graphite merging, or no rule on main, changes nothing", (
   assert.equal(detectQueue(null).queue, null);
 });
 
-test("829.2: likely labels never suggest one that stops a merge or asks for a person", () => {
+test("1234: likely labels never suggest one that stops a merge or asks for a person", () => {
   assert.deepEqual(likelyLabels([{ name: "do-not-merge" }, { name: "merge-blocked", description: "The queue needs a person" }, { name: "docs" }, { name: "merge" }]), ["merge"]);
 });
 
-test("829.2: an answer is kept on disk: a sure one until Check again, an unsure one for a day, a failure rests", async () => {
+test("1234: an answer is kept on disk: a sure one until Check again, an unsure one for a day, a failure rests", async () => {
   const dir = await fileTempDir("label-queues-"); let now = NOW; let reply: unknown = repo({ landed: singles(1) }); let fail = false;
   const api = checkedApi({ graphql: async () => { if (fail) throw new Error("HTTP 502"); return { data: { repository: reply } }; } });
   const a = new LabelQueues(dir, api as never, () => now); const changed: string[] = []; a.onChanged = r => { changed.push(r); };
@@ -118,7 +118,7 @@ test("829.2: an answer is kept on disk: a sure one until Check again, an unsure 
 
 // ── The setting, the words ───────────────────────────────────────────────────
 
-test("829.2: the developer's setting wins, and survives a cleared override", () => {
+test("1234: the developer's setting wins, and survives a cleared override", () => {
   const set = resolveQueue({ setting: { kind: "label", label: "ship", check: "acme-queue" }, graphite: true, labels: [{ name: "merge-queue" }], found: LQ });
   assert.deepEqual(set, { kind: "label", label: "ship", check: "acme-queue", from: "setting" });
   assert.deepEqual(resolveQueue({ setting: { kind: "none" }, graphite: false, found: OTHER }), { kind: "none", label: null, from: "setting" });
@@ -130,7 +130,7 @@ test("829.2: the developer's setting wins, and survives a cleared override", () 
   assert.equal(queueSettingsLine(OTHER).text, "Merges another way here");
 });
 
-test("829.2: a queued PR says the queue's own line, as written, with its page", () => {
+test("1234: a queued PR says the queue's own line, as written, with its page", () => {
   const check = queueCheckOf({ title: "Testing in batch 12", detailsUrl: "https://queue.example.com/12" })!;
   const s = queueState({ open: true, labels: ["merge"], check }, LQ, NOW)!;
   assert.deepEqual(s, { state: "queued", position: null, line: "Testing in batch 12", url: "https://queue.example.com/12" });
@@ -141,7 +141,7 @@ test("829.2: a queued PR says the queue's own line, as written, with its page", 
   assert.equal(queueCheckOf({ title: "x", detailsUrl: "javascript:alert(1)" })?.url, null);
 });
 
-test("829.2: the PRs under a labelled one are covered, those above it aren't", () => {
+test("1234: the PRs under a labelled one are covered, those above it aren't", () => {
   const row = (number: number, base: string, labels: string[] = [], open = true) => ({ repo: "example/app", number, open, head: `b${number}`, base, labels, queue: LQ });
   const rows = [row(1, "main"), row(2, "b1"), row(3, "b2", ["merge"]), row(4, "b3")];
   assert.deepEqual([...coveredBelow(rows)].map(([r, n]) => [r.number, n]), [[2, 3], [1, 3]]);
@@ -159,7 +159,7 @@ const full = (checks: Node[], o: Node = {}): Node => ({
   labels: { nodes: [{ name: "merge" }] }, commits: { nodes: [{ commit: { oid: o.headRefOid ?? "h1", statusCheckRollup: { contexts: { pageInfo: { hasNextPage: false }, nodes: checks } } } }] }, ...o,
 });
 
-test("829.2: whatever state it is in, the queue's check never counts: a PR's CI finishes while it is queued", () => {
+test("1234: whatever state it is in, the queue's check never counts: a PR's CI finishes while it is queued", () => {
   for (const mine of [MINE, run("acme-queue", "COMPLETED", "FAILURE"), run("acme-queue", "COMPLETED", "CANCELLED"), run("Acme-Queue", "QUEUED", null)]) {
     const s = parsePr(full([run("test", "COMPLETED", "SUCCESS"), mine]), "main", new Date(NOW).toISOString(), ["test", "acme-queue"], LQ);
     assert.deepEqual([s.checksPending, s.checksRunning, s.failedChecks, s.otherFailedChecks, s.cancelledChecks, s.missingChecks, s.checksSeen], [false, false, [], [], undefined, undefined, 1]);
@@ -183,7 +183,7 @@ const pageNode = (n: number, o: Node = {}): Node => ({
 });
 const checksOn = (nodes: Node[]) => ({ commits: { nodes: [{ commit: { committedDate: "2026-03-10T08:00:00Z", statusCheckRollup: { contexts: { nodes } } } }] } });
 
-test("829.2: the page's row and the pane's list leave the queue's check out too", () => {
+test("1234: the page's row and the pane's list leave the queue's check out too", () => {
   const p = parsePrNode(pageNode(1, checksOn([run("test", "COMPLETED", "SUCCESS"), MINE])), ["kai-dev"], new Set(), LQ)!;
   assert.deepEqual([p.checks.state, p.checks.passed, p.checks.running], ["passed", 1, 0]);
   assert.equal(p.queueCheck?.title, "Queued, 3rd in line");
@@ -197,7 +197,7 @@ const box = (prs: InboxPr[]) => buildInbox({ prs, logins: ["kai-dev"], now: NOW 
 const at = (b: ReturnType<typeof box>, n: number) => b.rows.get(`example/app#${n}`)!;
 const stackOf3 = (o: Partial<InboxPr>[] = []) => [inboxPr(250, o[0]), inboxPr(251, { baseRef: "b250", ...o[1] }), inboxPr(252, { baseRef: "b251", ...o[2] })];
 
-test("829.2: each row of a stack says how many PRs its click lands; one not approved yet may join too", () => {
+test("1234: each row of a stack says how many PRs its click lands; one not approved yet may join too", () => {
   const b = box(stackOf3());
   assert.deepEqual([250, 251, 252].map(n => at(b, n).primary?.label), ["Add to merge queue", "Add 2 to merge queue", "Add 3 to merge queue"]);
   const waiting = box([inboxPr(260, { decision: "required", reviewers: [{ login: "ana-r", state: "waiting" }], checks: { state: "running", passed: 0, failed: 0, running: 1, failedNames: [] } })]);
@@ -211,7 +211,7 @@ test("829.2: each row of a stack says how many PRs its click lands; one not appr
   }
 });
 
-test("829.2: queued PRs sit in Merging, unfolded, with the queue's line; the one above the label keeps its own section", () => {
+test("1234: queued PRs sit in Merging, unfolded, with the queue's line; the one above the label keeps its own section", () => {
   const line = { queueCheck: { title: "Testing in batch 12", url: "https://queue.example.com/12" } };
   const b = box(stackOf3([{ queueAbove: 251, ...line }, { labels: ["merge"], ...line }]));
   assert.deepEqual([250, 251, 252].map(n => at(b, n).section), ["merging", "merging", "ready"]);
@@ -228,7 +228,7 @@ test("829.2: queued PRs sit in Merging, unfolded, with the queue's line; the one
   assert.equal(box([inboxPr(1, { state: "MERGED", mergedAt: NOW - H })]).sections.find(s => s.id === "merging")!.folded, true, "nothing in the queue: folded as before");
 });
 
-test("829.2: where the label isn't known the row says so and offers the setting, never a merge", () => {
+test("1234: where the label isn't known the row says so and offers the setting, never a merge", () => {
   const r = at(box([inboxPr(270, { queue: OTHER })]), 270);
   assert.equal(r.section, "ready");
   assert.equal(r.word.text, "Merges another way here");
@@ -242,7 +242,7 @@ const tracked = (n: number, o: Partial<Snapshot> = {}, parent: number | null = n
   snapshot: snapshot({ prWorkflow: "graphite", state: "OPEN", complete: true, mergeStateStatus: "BLOCKED", reviewDecision: "APPROVED", queue: LQ, head: `h${n}`, headBranch: `b${n}`, base: parent ? `b${parent}` : "main", trunk: "main", labels: [], ...o }) });
 const three = (o: Partial<Snapshot>[] = []) => [tracked(250, o[0]), tracked(251, o[1], 250), tracked(252, o[2], 251)];
 
-test("829.2: GitHub's blocked and a missing approval don't hold a join; a conflict, a failed check and a draft do", () => {
+test("1234: GitHub's blocked and a missing approval don't hold a join; a conflict, a failed check and a draft do", () => {
   assert.deepEqual(mergeBlockers(tracked(1)), []);
   assert.deepEqual(mergeBlockers(tracked(1, { reviewDecision: "REVIEW_REQUIRED", checksPending: true })), []);
   assert.deepEqual(mergeBlockers(tracked(1, { conflict: true })), ["Merge conflicts"]);
@@ -261,7 +261,7 @@ function fake(prs: Pr[]) {
   return { calls, github, graphite: { merge: async () => { calls.push("graphite"); }, invalidate() {} } };
 }
 
-test("829.2: a stack joins with one label on its top PR, and nothing else is written", async () => {
+test("1234: a stack joins with one label on its top PR, and nothing else is written", async () => {
   const prs = three(); const f = fake(prs);
   const actions = new PrActions(null as never, f.github as never, f.graphite as never, { close() {} } as never);
   const out = await actions.inboxAct("merge", prs, {});
@@ -274,7 +274,7 @@ test("829.2: a stack joins with one label on its top PR, and nothing else is wri
   assert.deepEqual(g.calls, ["+merge #252"]);
 });
 
-test("829.2: a guessed label is never added: with the queue unknown every way to merge is refused before a write", async () => {
+test("1234: a guessed label is never added: with the queue unknown every way to merge is refused before a write", async () => {
   const prs = [tracked(270, { queue: OTHER })];
   for (const action of ["merge", "auto_merge", "fast_track", "dequeue"] as const) {
     const f = fake(prs);
@@ -284,7 +284,7 @@ test("829.2: a guessed label is never added: with the queue unknown every way to
   }
 });
 
-test("829.2: Remove takes the label off the PR that has it; a PR under it says which one that is", async () => {
+test("1234: Remove takes the label off the PR that has it; a PR under it says which one that is", async () => {
   const prs = three([{ queueAbove: 252 }, { queueAbove: 252 }, { labels: ["merge"] }]); const f = fake(prs);
   const actions = new PrActions(null as never, f.github as never, f.graphite as never, { close() {} } as never);
   const low = await actions.inboxAct("dequeue", [prs[0]!], {});
@@ -301,7 +301,7 @@ async function tracking(t: { after(f: () => unknown): void }, prs: Pr[], f = fak
   return { store, actions, calls: f.calls };
 }
 
-test("829.2: the workspace's Merge plans the whole stack, adds one label, and reads as queued", async t => {
+test("1234: the workspace's Merge plans the whole stack, adds one label, and reads as queued", async t => {
   const w = await tracking(t, three());
   const plan = await w.actions.prepare("workspace", "example/app#252", "merge");
   assert.deepEqual(plan.prs.flatMap(p => p.blockers), []);
@@ -312,7 +312,7 @@ test("829.2: the workspace's Merge plans the whole stack, adds one label, and re
   assert.match(auto.prs.at(-1)!.blockers.join(), /through a queue/);
 });
 
-test("829.2: the ask names its scope, comes only once everything under it would land, and goes once it is queued", () => {
+test("1234: the ask names its scope, comes only once everything under it would land, and goes once it is queued", () => {
   const scope = mergeScope({ prs: three() }, "example/app#252")!;
   assert.equal(scope.label, "Add 3 to merge queue");
   assert.equal(scope.detail, "Adds the label to #252. #250 and #251 land with it");
@@ -329,7 +329,7 @@ test("829.2: the ask names its scope, comes only once everything under it would 
   assert.deepEqual(asks([tracked(270, { queue: OTHER })]), []);
 });
 
-test("829.2: Undo after joining takes the label off the top PR; any other merge has none", () => {
+test("1234: Undo after joining takes the label off the top PR; any other merge has none", () => {
   const r = (n: number, undo = false) => ({ key: `example/app#${n}`, state: "submitted", result: "ok", ...(undo ? { undo: true } : {}) });
   assert.deepEqual(undoToast("merge", [r(250), r(251), r(252, true)]), { message: "Added 3 PRs to the merge queue", runs: [{ action: "dequeue", keys: ["example/app#252"] }] });
   assert.equal(undoToast("merge", [r(252, true)])!.message, "Added #252 to the merge queue");
@@ -348,7 +348,7 @@ async function pageBox(t: { after(f: () => unknown): void }, nodes: () => Node[]
 }
 const threeNodes = (o: Node[] = []) => [pageNode(250, o[0]), pageNode(251, { baseRefName: "b250", ...o[1] }), pageNode(252, { baseRefName: "b251", ...o[2] })];
 
-test("829.2: read whole, a blocked stack is ready to merge, joins by one label and can be undone at once", async t => {
+test("1234: read whole, a blocked stack is ready to merge, joins by one label and can be undone at once", async t => {
   const { box: b, acts } = await pageBox(t, () => threeNodes());
   const v = await b.read({ wait: true });
   const inbox = buildInbox({ ...v, now: NOW } as never);
@@ -363,7 +363,7 @@ test("829.2: read whole, a blocked stack is ready to merge, joins by one label a
   assert.deepEqual((await b.plan("merge", ["example/app#252"])).runs.length, 3, "and it can join again");
 });
 
-test("829.2: with the label on, the PRs under it read as queued too, and the line outlives a rewritten head", async t => {
+test("1234: with the label on, the PRs under it read as queued too, and the line outlives a rewritten head", async t => {
   let nodes = threeNodes([checksOn([MINE]), checksOn([MINE]), { ...checksOn([MINE]), labels: { nodes: [{ name: "merge" }] } }]);
   const { box: b } = await pageBox(t, () => nodes);
   const first = buildInbox({ ...await b.read({ wait: true }), now: NOW } as never);
@@ -375,14 +375,14 @@ test("829.2: with the label on, the PRs under it read as queued too, and the lin
   assert.equal(at(next, 250).word.text, "Queued, 3rd in line");
 });
 
-test("829.2: a blocked, approved PR with nothing to say why asks about its repository once, behind the page", async t => {
+test("1234: a blocked, approved PR with nothing to say why asks about its repository once, behind the page", async t => {
   const { box: b, wanted } = await pageBox(t, () => [pageNode(280)], { labelQueues: { known: () => null, want: r => { wanted2.push(r); } } }); const wanted2: string[] = [];
   const v = await b.read({ wait: true });
   assert.deepEqual([...new Set(wanted2)], ["example/app"]); assert.deepEqual(wanted, []);
   assert.equal(v.prs[0]!.mergeable, "blocked", "until it is known, the row is as GitHub says");
 });
 
-test("829.4: an agent never adds the merge label where a person merges; it may in a No review repository; a person always may", async t => {
+test("1234.3: an agent never adds the merge label where a person merges; it may in a No review repository; a person always may", async t => {
   let may = false;
   const { box: b, acts } = await pageBox(t, () => threeNodes(), { agentMayMerge: () => may });
   for (const action of ["merge", "auto_merge", "fast_track"] as const) {
@@ -396,7 +396,7 @@ test("829.4: an agent never adds the merge label where a person merges; it may i
   may = false; await b.batch("merge", ["example/app#252"]); assert.deepEqual((acts as { action: string }[]).map(a => a.action), ["merge", "dequeue", "merge"]);
 });
 
-test("829.4: only the repository's No review setting lets an agent add it, never the agent's own word", async () => {
+test("1234.3: only the repository's No review setting lets an agent add it, never the agent's own word", async () => {
   const { mayLabel } = await import("../shared/pr-workflow");
   const { reviewRules } = await import("../shared/pr-workflow"); const saved = { ...reviewRules() };
   try {
@@ -408,7 +408,7 @@ test("829.4: only the repository's No review setting lets an agent add it, never
   } finally { setReviewRules(saved); }
 });
 
-test("829.4: the merge tool plans a label queue's PR as blocked for an agent, and the panel's own plan as it is", async t => {
+test("1234.3: the merge tool plans a label queue's PR as blocked for an agent, and the panel's own plan as it is", async t => {
   const w = await tracking(t, three());
   const agent = new AgentActions({ store: w.store, prActions: w.actions, engine: {}, inbox: { list: async () => ({ enabled: true, rows: [] }), act: async () => ({ results: [] }), noteAction: async () => {} }, now: () => Date.now() } as never);
   const plan = await agent.run("some-agent", "merge", { pr: "example/app#252" }) as { planId: string | null; blockers: string[] };
@@ -425,7 +425,7 @@ const readBack = (nodes: Record<number, Node>) => checkedApi({ async graphql(_r:
 }, async rest() { return []; } });
 const known = (q: RepoQueue | null) => ({ known: () => q, detect: async () => q, forget() {} });
 
-test("829.3: a landing's new base and head start nothing: no restack, no conflict, no verdict, until it reads merged", async () => {
+test("1234.2: a landing's new base and head start nothing: no restack, no conflict, no verdict, until it reads merged", async () => {
   const nodes: Record<number, Node> = { 250: full([MINE], { number: 250, headRefName: "b250", headRefOid: "h250", labels: { nodes: [] } }), 251: full([MINE], { number: 251, headRefName: "b251", headRefOid: "h251", baseRefName: "b250", labels: { nodes: [{ name: "merge" }] } }) };
   let now = NOW;
   const github = new Github(undefined, undefined, undefined, readBack(nodes) as never, () => now); github.labelQueues = known(LQ); github.workflow = async () => "github";
@@ -452,7 +452,7 @@ test("829.3: a landing's new base and head start nothing: no restack, no conflic
   assert.equal(watchVerdict(watch, prs[1] as never, now, null).fire?.kind, "merged");
 });
 
-test("829.3: after two minutes without landing it is an ordinary PR again, and a queued one is never restacked", async () => {
+test("1234.2: after two minutes without landing it is an ordinary PR again, and a queued one is never restacked", async () => {
   const at0 = new Date(NOW).toISOString();
   const stuck = tracked(251, { conflict: true, queueMovedAt: at0 }, 250);
   assert.equal(repairable(stuck, NOW + QUEUE_LANDING_MS - 1), false);
@@ -464,14 +464,14 @@ test("829.3: after two minutes without landing it is an ordinary PR again, and a
   assert.equal(mergedParent({ prs: [merged] }, tracked(251, {}, 250))?.number, 250, "out of the queue: restacked as before");
 });
 
-test("829.3: a push to a PR in no queue is never taken for a landing", async () => {
+test("1234.2: a push to a PR in no queue is never taken for a landing", async () => {
   const nodes: Record<number, Node> = { 1: full([run("test", "COMPLETED", "SUCCESS")], { labels: { nodes: [] } }) };
   const github = new Github(undefined, undefined, undefined, readBack(nodes) as never, () => NOW); github.labelQueues = known(LQ); github.workflow = async () => "github";
   const before = tracked(1, { head: "old" });
   assert.equal((await github.observe([before])).get(before.key)!.snapshot!.queueMovedAt, undefined);
 });
 
-test("829.2: a repository people push to costs no detection, and a queue known from before is forgotten", async () => {
+test("1234: a repository people push to costs no detection, and a queue known from before is forgotten", async () => {
   const api = readBack({ 1: full([]) }) as { graphql: (r: string, q: string, v: never) => Promise<Node> }; const inner = api.graphql;
   api.graphql = async (r, q, v) => { const out = await inner(r, q, v); out.data.repository.defaultBranchRef.rules.nodes = []; return out; };
   const github = new Github(undefined, undefined, undefined, api as never, () => NOW); github.workflow = async () => "github"; const asked: string[] = [];

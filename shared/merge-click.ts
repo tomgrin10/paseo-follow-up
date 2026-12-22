@@ -16,7 +16,7 @@ import { refOf, prRef, changeNoun } from "./forge";
 export type MergeScope = {
   /** The PRs the click merges, bottom of the stack first; the button's PR last. */
   prs: { key: string; number: number; head: string }[];
-  /** A label queue (invariant 829.2): the click puts the label on the top PR, and the ones under it land with it. */
+  /** A label queue (invariant 1234): the click puts the label on the top PR, and the ones under it land with it. */
   byLabel?: true;
   /** Graphite's queue (invariant 829): the click queues the whole stack at once. */
   graphite?: true;

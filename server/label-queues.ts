@@ -13,7 +13,7 @@ import { ReadBackoff } from "./read-backoff";
 import { WriteBehind } from "./write-behind";
 
 /**
- * How a repository that merges by a label is recognised (invariant 829.2, docs/prs.md#label-queues): from the rule on
+ * How a repository that merges by a label is recognised (invariant 1234, docs/prs.md#label-queues): from the rule on
  * its main branch and from the PRs that landed there, never from a label's name alone. One read per repository, made
  * only for one whose main takes pushes from an app only, kept in label-queues.json.
  *

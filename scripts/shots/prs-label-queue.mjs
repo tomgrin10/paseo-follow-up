@@ -1,4 +1,4 @@
-// --only prs-label-queue: a repository that merges by a label (invariant 829.2), one file per scene (AGENTS.md
+// --only prs-label-queue: a repository that merges by a label (invariant 1234), one file per scene (AGENTS.md
 // "Screenshots and the gallery"). Every name is invented: example/app, the label `merge`, the queue app `acme-queue`.
 import * as fs from "node:fs/promises";
 import { join } from "node:path";

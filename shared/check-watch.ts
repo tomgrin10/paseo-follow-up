@@ -123,7 +123,7 @@ export function watchVerdict(watch: CheckWatch, pr: WatchedPr | undefined, now: 
   if (Date.parse(s.observedAt) < Date.parse(watch.createdAt)) return keep();
   if (s.state === "MERGED") return end("merged", pr);
   if (s.state === "CLOSED") return end("closed", pr);
-  // Its merge queue is landing it: the head is the queue's, and the next reads say merged (invariant 829.3).
+  // Its merge queue is landing it: the head is the queue's, and the next reads say merged (invariant 1234.2).
   if (landing(s, now)) return keep();
   if (s.conflict) return end("conflict", pr);
   // checks-belong-to-the-current-head: results read for another commit say nothing about this head; keep waiting.

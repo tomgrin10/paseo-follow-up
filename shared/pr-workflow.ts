@@ -168,7 +168,7 @@ export function agentMerges(pr: { repo: string; agentMerges?: boolean }): boolea
   return pr.agentMerges ?? isNoReview(pr.repo);
 }
 /**
- * Whether an agent may put a label queue's label on this PR (invariant 829.4, `agents-never-add-the-merge-label`): that
+ * Whether an agent may put a label queue's label on this PR (invariant 1234.3, `agents-never-add-the-merge-label`): that
  * label is the merge, so only in a No review repository, and never on a PR handed back (register_pr agentMerges false).
  * Stricter than `agentMerges`: an agent's own word that it merges a PR doesn't unlock the label where a person merges.
  */

@@ -465,7 +465,7 @@ export default function contribute(host: PluginServerContext) {
   github.workflow = repo => prWorkflow.workflow(repo);
   // The developer's merge queue setting per repository (invariant 829); Settings and set_pr_workflow write it.
   github.queueSetting = repo => prWorkflow.queueSetting(repo);
-  // A queue a repository shows by itself, where only an app may push to main (invariant 829.2): read once, kept on disk.
+  // A queue a repository shows by itself, where only an app may push to main (invariant 1234): read once, kept on disk.
   const labelQueues = new LabelQueues(directory, githubApi());
   void labelQueues.load();
   labelQueues.onChanged = repo => { github.fullReadNext(repoKey(repo)); prInboxKept?.queueChanged(); };
@@ -2450,7 +2450,7 @@ export default function contribute(host: PluginServerContext) {
     return newest;
   };
   const prWorkflowView = async (fresh = false) => {
-    // Check again asks the repositories whose main takes pushes from an app only what merges there (invariant 829.2).
+    // Check again asks the repositories whose main takes pushes from an app only what merges there (invariant 1234).
     if (fresh) await settleWithin(Promise.allSettled([...await prWorkflowRepos()].filter(r => labelQueues.known(r)).map(r => labelQueues.detect(r, true))), 5_000);
     const [merges, access, queues] = await Promise.all([repoMerges(), repoAccess(), repoQueues()]); return prWorkflow.view(await prWorkflowRepos(), fresh, repo => merges.get(repo)?.value ?? null, repo => access.get(repo)?.canMerge ?? null, repo => queues.get(repo)?.value ?? labelQueues.known(repo), repo => labelQueues.likely(repo)); };
   handle(rpc.prWorkflowRpc, async ({ refresh }) => {
@@ -2569,7 +2569,7 @@ export default function contribute(host: PluginServerContext) {
       known: repo => { const setting = prWorkflow.queueSetting(repo); return setting ? resolveQueue({ setting, graphite: false }) : labelQueues.known(repo); },
       want: repo => { if (!prWorkflow.queueSetting(repo)) labelQueues.want(repo); },
     },
-    // Invariant 829.4: only in a No review repository, and never a PR handed back.
+    // Invariant 1234.3: only in a No review repository, and never a PR handed back.
     agentMayMerge: async key => { const p = (await store.snapshot()).workspaces.filter(w => !w.archived).flatMap(w => w.prs).find(x => samePrKey(x.key, key)); return mayLabel(p ?? { repo: repoOfKey(key) }); },
     queueFor: async (repo, found) => {
       const setting = prWorkflow.queueSetting(repo);

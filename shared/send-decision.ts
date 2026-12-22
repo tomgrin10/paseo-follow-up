@@ -302,7 +302,7 @@ function conditionKnown(w: Pick<Workspace, "prs">, t: Pick<Task, "kind" | "targe
  * (invariant 381, `developersPr`): someone else's PR is never repair work for an agent, whoever can push to it.
  * server/tasks.ts tasksFor and taskGone both read this one check.
  */
-/** Not while its merge queue lands it (invariant 829.3): the new head and base are the queue's, seconds from merged. */
+/** Not while its merge queue lands it (invariant 1234.2): the new head and base are the queue's, seconds from merged. */
 export const repairable = (pr: Pick<ListPr, "snapshot" | "error">, now = Date.now()) => !landing(pr.snapshot, now) && !!pr.snapshot?.complete && !realPrError(pr.error) && pr.snapshot.state === "OPEN" && !pr.snapshot.draft && developersPr(pr.snapshot);
 /**
  * The review asks for something (shared/pr-ownership.ts): an open thread that is the agent's to fix, or a change
@@ -320,7 +320,7 @@ export const changeRequestOnly = (t: Pick<Task, "kind" | "parts">) => t.kind ===
 export const addedChecks = (pr: Pick<ListPr, "snapshot" | "repairChecks">) => (pr.snapshot?.otherFailedChecks ?? []).filter(c => pr.repairChecks?.includes(c));
 /**
  * The PR's stack parent once it merged (the restack task), else undefined. Never for a PR in a merge queue (invariant
- * 829.3): the queue lands a stack one PR at a time and moves the rest itself, so a restack would push over it.
+ * 1234.2): the queue lands a stack one PR at a time and moves the rest itself, so a restack would push over it.
  */
 export const mergedParent = <P extends Pick<ListPr, "key" | "snapshot">>(w: { prs: readonly P[] }, pr: Pick<ListPr, "parent" | "snapshot">): P | undefined => { if (inQueue(prQueueState(pr))) return undefined; const p = w.prs.find(p => p.key === pr.parent); return p?.snapshot?.state === "MERGED" ? p : undefined; };
 

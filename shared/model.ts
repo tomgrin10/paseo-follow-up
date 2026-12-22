@@ -120,7 +120,7 @@ export const snapshotSchema = lazySchema(() => z.object({
   queueEntry: queueEntrySchema.nullable().optional(),
   labels: z.array(z.string().max(100)).max(100).optional(),
   queueEvents: z.array(queueEventSchema).max(10).optional(),
-  /** A label queue (invariant 829.2): what its own check says on this PR (never one of the PR's checks). */
+  /** A label queue (invariant 1234): what its own check says on this PR (never one of the PR's checks). */
   queueCheck: queueCheckSchema.optional(),
   /** In a label queue through the label on a PR above it in the stack: that PR's number. */
   queueAbove: z.number().int().positive().optional(),

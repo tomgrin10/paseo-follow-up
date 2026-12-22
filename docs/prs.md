@@ -524,7 +524,7 @@ every snapshot and Pull requests page row as `queue` {kind `none` | `github` | `
 
 Some repositories merge by a label: a person puts it on the top PR of a stack, an app tests the stack, lands it, and says
 how it goes in one check. Main takes pushes from that app only, so GitHub calls every PR there blocked and any other merge
-is refused. Invariants 829.2 to 829.4.
+is refused. Invariants 1234 to 1234.3.
 
 **How Follow-up knows** (`server/label-queues.ts`). The full PR read already carries the rules on main. When one of them
 lets only named bypassers push (`UPDATE`), `LabelQueues.detect` makes one GraphQL read of the repository: who may bypass

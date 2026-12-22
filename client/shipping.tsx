@@ -276,7 +276,7 @@ function QueueSelect({ row, theme, compact, onSave }: { row: RepoWorkflowView; t
       </View>
     </SubmitScope>}
     {editing === "graphite" && <Text style={[t.meta, { paddingHorizontal: compact ? 16 : 14, paddingBottom: 10 }]}>{tr("prs.queue.settings.labelHint")}</Text>}
-    {/* What GitHub says of the repository's labels, best first: a press fills the field; only Save sets it (invariant 829.2). */}
+    {/* What GitHub says of the repository's labels, best first: a press fills the field; only Save sets it (invariant 1234). */}
     {likely.length > 0 && <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 8, paddingHorizontal: compact ? 16 : 14, paddingBottom: 12 }}>
       <Text style={t.meta}>{tr("prs.queue.settings.likely")}</Text>
       {likely.map(l => <Button key={l} theme={theme} compact={compact} kind="secondary" title={l} onPress={() => setDraft(l)} />)}

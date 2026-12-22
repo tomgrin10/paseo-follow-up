@@ -115,7 +115,7 @@ export const queueCheckSchema = lazySchema(() => z.object({ title: z.string().ma
 export type QueueCheck = z.infer<typeof queueCheckSchema>;
 const sameName = (a: unknown, b: string) => typeof a === "string" && a.trim().toLowerCase() === b.trim().toLowerCase();
 /**
- * A PR's checks without its queue's own (invariant 829.2): the queue's check says where the PR stands in the queue, and
+ * A PR's checks without its queue's own (invariant 1234): the queue's check says where the PR stands in the queue, and
  * may run the whole time it is queued, so counted as a check the PR's CI would never look finished. Every read that
  * counts checks splits them here.
  */
@@ -272,7 +272,7 @@ export function prQueue(s: Pick<ListSnapshot, "queue" | "repoMerge"> | null | un
 export const QUEUE_LANDING_MS = 2 * 60_000;
 /**
  * A queue is landing this PR: it moves the base onto main and rewrites the head seconds before GitHub shows it merged,
- * which reads exactly like a push onto a new base (invariant 829.3, `a-landing-starts-nothing`).
+ * which reads exactly like a push onto a new base (invariant 1234.2, `a-landing-starts-nothing`).
  */
 export const landing = (s: { state: string; queueMovedAt?: string } | null | undefined, now = Date.now()): boolean =>
   s?.state === "OPEN" && !!s.queueMovedAt && now - Date.parse(s.queueMovedAt) < QUEUE_LANDING_MS && now >= Date.parse(s.queueMovedAt) - 60_000;
