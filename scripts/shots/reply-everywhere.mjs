@@ -36,7 +36,7 @@ async function shots({ shoot: shootAny, call, seeded }) {
   const ws = key => seeded.workspaces.find(w => w.key === key);
   const tests = ws("re-tests");
   await call("follow.agent-act", { agentId: tests.agentId, tool: "request_secrets", args: { why: WHY, secrets: [{ name: "ACME_TEST_KEY", label: "Test-mode key" }] } });
-  await call("follow.show", { agentId: tests.agentId, id: "plan", title: "Invoice test plan", blocks: [{ type: "list", items: [{ state: "done", text: "Create and refund twelve invoices" }, { state: "running", text: "Check each webhook" }, { state: "queued", text: "Delete the test data" }] }] });
+  await call("follow.show", { agentId: tests.agentId, id: "plan", title: "Invoice test plan", blocks: [{ type: "list", items: [{ state: "done", text: "Create and refund twelve invoices" }, { state: "running", text: "Check each webhook" }, { state: "todo", text: "Delete the test data" }] }] });
   await actPlanned(call, tests.agentId, "set_up_send_to_paseo", { action: "install" }).catch(e => failures.push(`reply-everywhere: the install request: ${e.message}`));
   const merge = pick("mc-receipts");
   const wide = { ...DESKTOP, width: 1440, height: 1000 };
