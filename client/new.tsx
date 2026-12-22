@@ -169,6 +169,8 @@ function Field({ label, children, c, compact, reason }: { label: string; childre
 function KindGlyph({ kind, size = 14, color }: { kind: DispatchPlan["source"]["kind"]; size?: number; color: string }) {
   return kind === "linear" ? <Icon icon={BRAND_ICONS.linear} size={size - 2} color={color} /> : <Icon name={kindIcon(kind)} size={size} color={color} />;
 }
+/** A source's own icon: work that is only images shows an image, not the text mark. */
+const SourceGlyph = ({ source, color }: { source: DispatchPlan["source"]; color: string }) => isImageTask(source.title) ? <Icon name="Image" size={14} color={color} /> : <KindGlyph kind={source.kind} color={color} />;
 
 type Overrides = { projectId?: string; base?: string; branch?: string; title?: string; workspace?: "worktree" | "local"; agent?: ActionAgent; note?: string };
 type Open = null | "project" | "base" | "workspace" | "branch" | "title" | "agent" | "note";
@@ -179,7 +181,7 @@ function SourceCard({ plan, c, compact, images = 0 }: { plan: DispatchPlan; c: C
   const body = s.kind === "text" ? "" : s.body.replace(/\s+/g, " ").trim();
   return <View style={{ borderWidth: 1, borderColor: c.border, borderRadius: 10, padding: compact ? 14 : 14, gap: 6, backgroundColor: c.surface1 }}>
     <View style={{ flexDirection: "row", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
-      <KindGlyph kind={s.kind} color={c.foregroundMuted} />
+      <SourceGlyph source={s} color={c.foregroundMuted} />
       <Text style={{ color: c.foregroundMuted, fontSize: 12 }}>{sourceLine(s, images)}</Text>
       {/* Linear's state is a fact, not an ask: neutral like the team tag (amber is the project card's alone). */}
       {s.state && <View style={{ paddingHorizontal: 6, borderRadius: 4, backgroundColor: c.surface2 }}><Text style={{ color: c.foreground, fontSize: 12 }}>{s.state}</Text></View>}
@@ -762,8 +764,8 @@ export function NewDialog({ request, theme, layout, navigation, onClose, openSet
               project chips aren't on screen, so the dock asks itself: the question, then the same chips. */}
           {planNow && askInDock ? <ProjectAsk plan={planNow} c={c} compact onPick={projectId => setOverrides({ ...overrides, projectId })} onOther={() => setScreen("preview")} hostId={projectHost} />
             : planNow && <View style={{ flexDirection: "row", alignItems: "flex-start", gap: 6 }}>
-            <KindGlyph kind={planNow.source.kind} color={c.foregroundMuted} />
-            <Text numberOfLines={2} style={{ color: c.foregroundMuted, fontSize: 13, flex: 1 }}>{[targetLine(planNow, host && multi ? tr("dispatch.host.on", { host: hostLabel(host.hostId) }) : null), img.images.length ? imagesWord(img.images.length) : ""].filter(Boolean).join(" · ")}</Text>
+            <SourceGlyph source={planNow.source} color={c.foregroundMuted} />
+            <Text numberOfLines={2} style={{ color: c.foregroundMuted, fontSize: 13, flex: 1 }}>{[targetLine(planNow, host && multi ? tr("dispatch.host.on", { host: hostLabel(host.hostId) }) : null), img.images.length && !isImageTask(planNow.source.title) ? imagesWord(img.images.length) : ""].filter(Boolean).join(" · ")}</Text>
           </View>}
           {!onPreview && errorLine}
           {planNow ? <ActionRow bar={bar} c={c} compact reason={!asking} onAction={id => void start(id)} onOpen={openWorkspace} more={more} setMore={setMore} /> : null}
