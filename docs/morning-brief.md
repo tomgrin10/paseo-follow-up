@@ -445,6 +445,10 @@ aren't listed yet is folded there too ("more not read"), with a switch: turning 
 turn), and an Ask source found that way stays off until previewed. The developer's own chat id is read
 from the chat tool's description at run time.
 
+**A read needs no model** (`server/cli-reads.ts`): on the agent reader each CLI makes the call itself, with the sign-in it
+already has: Codex through `codex app-server`, Claude Code through its `mcp_call` control request, Pi through a small
+extension. Follow-up never reads their tokens. A Claude Code too old for it reads through the guarded turn.
+
 **Only reads** (`sources-are-read-only`): `SourceDirectory` is the one place that reads: `mcpproxy call` is always
 `tool-read`, and the agent reader's grant is the one planned tool; never a tool whose name has a write shape
 (`WRITE_SHAPE`), on either host, even when a recipe's pattern would take it. Every read uses a tool from the read list, carrying only the inputs that tool's schema takes (a calendar's
@@ -471,7 +475,7 @@ that was down when the worker first asked is found once it's back. A failed disc
 **Health per source:** `ok`; `sign-in` (the server waits for an OAuth sign-in, in its host's words: a claude.ai
 connector is connected in claude.ai's Connectors settings, a Claude Code server with /mcp, an mcpproxy one through
 mcpproxy, since a headless host can't open a browser); `failed` (not connected, quarantined, or the last read's one
-line, with Retry; a sign-in row has Check again and the command to copy); `off` (turned off here, in mcpproxy, or a Codex-only server: "Reads need Claude Code or mcpproxy."). The last read is the newest of the ranker's run (chat,
+line, with Retry; a sign-in row has Check again and the command to copy); `off` (turned off here or in mcpproxy). The last read is the newest of the ranker's run (chat,
 calendar, mail, GitHub; `ranker.json` keeps each failed source's line), the sweep (Linear) and a Retry. A source turned
 off is skipped by the ranker (shown as off, not failed) and by Compass.
 
@@ -484,15 +488,20 @@ A server no recipe fits can still feed the brief (`shared/ask.ts`, `server/ask.t
 per source (Q5). Each ask, on a workday morning after the sweep time (`BriefSources.tick`, the brief's one timer), on a
 preview and on Retry:
 
-1. **Plan.** A fast model (the Summaries role in Settings → Agents, Claude Haiku by default: simple AI jobs run on fast
-   models) sees that server's read-only tools, names, descriptions and inputs with their types, trimmed
-   (`askPlanPrompt`), and proposes at most `ASK.calls` (3) reads for what needs the developer today. The plan is kept in
-   `morning-brief.json` (`sources.plans`) and reused for `ASK.planMs` (a week) while the server's tools hash the same,
-   so most mornings are reads plus one model call.
-2. **Check.** Every call is validated (`validateCall`): the tool is one of that server's read tools (a write it proposes
-   is refused), each argument is one its schema takes, of its type, strings capped, and every required one is there. A
-   cached plan is checked again against the tools as they are now.
-3. **Read.** Valid calls run through `SourceDirectory.callTool` (`tool-read`, 20 s each).
+1. **Learn, once.** A fast model (the Summaries role in Settings → Agents) sees that server's read-only tools (names,
+   descriptions, inputs with their types and allowed values; `askPlanPrompt`). It has no tools itself: it either asks to
+   see up to `ASK.lookups` (2) replies first, when a tool needs an id it hasn't seen, or names at most `ASK.calls` (3)
+   reads and says in one plain line what they read (the row shows it). Follow-up makes each call and shows it the reply,
+   for at most `ASK.rounds` (3) rounds (`learnSteps`). So any provider that can run a guarded job can learn a source.
+   Code, never the model, finds where each value came from (`toStep`): an id that no reply holds and the tool itself
+   doesn't name is refused. The steps are kept in `morning-brief.json` (`sources.plans`) only after they ran.
+2. **Replay.** The next mornings run the saved steps with today's times and no planning (`runSteps`). The lookups run
+   again, by code, once a week (`ASK.planMs`) or when a read fails. If that doesn't help and the server's tools changed,
+   the steps are worked out again once, starting from what still works, and the row says so. If its tools didn't change,
+   the server is the trouble: the row says why, and no model runs.
+3. **Check.** Every call, a lookup's too, is validated (`validateCall`) against the tools as they are now: one of that
+   server's read tools (a write is refused), arguments its schema takes, strings capped, every required one there. Valid
+   calls run through `SourceDirectory.callTool` (`tool-read`, 20 s each).
 4. **Items.** A second short call turns the replies into at most `ASK.items` (5) items `{title, why, url, due}`,
    validated (`validateItems`): a link is kept only when a reply carries it verbatim, a due date only when it reads as one.
 
@@ -518,6 +527,6 @@ the model does with them, a call still has to pass validation and a link still h
 | Chat, calendar, mail (in the ranker's run) | 2 chat, 1 calendar, 1 mail (off by default) | 0 |
 | Discovery | 2 calls: on Settings open, Check sources again and once a workday morning | 0 |
 | The daily message | none of its own: the round's reads (on the agent reader, one turn for the round) | 1 fast call a day for the asks, only when the chat read found messages; one more per Regenerate |
-| An Ask source (each one turned on) | at most 3, once a workday morning | 1 (the items), plus 1 when its plan is made (weekly, or when its tools change); about 3 k tokens |
+| An Ask source (each one turned on) | at most 3, once a workday morning | 1 (the items); 2 to 4 more the first time, 1 or 2 when its tools change |
 
 Idle, the queue costs one file stat per 15 s tick. Tests: `tests/linear-queue.test.ts`, `tests/ranker.test.ts`, `tests/morning-brief.test.ts`, `tests/brief-sources.test.ts`, `tests/ask.test.ts`.

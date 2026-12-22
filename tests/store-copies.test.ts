@@ -92,6 +92,7 @@ const EXEMPT: Record<string, string> = {
   "server/gitlab-review.ts": "one temporary SVG per boxed image, written for glab's upload and removed right after; not a store",
   "server/history-cache.ts": "one write per discovery pass that found new history (tens of KB), not per mutation",
   "server/job-agent.ts": "an AI job's prompt file, once per job",
+  "server/cli-reads.ts": "one Pi read's extension and job in a private temp dir, removed after it; no store",
   "server/memory.ts": "heartbeat.json's memory field (under 1 KB), once a minute",
   "server/onboarding.ts": "onboarding flags (bytes), on the developer's click",
   "server/overseer.ts": "overseer.json (bytes) on lifecycle changes; the digest is derived output written on change",

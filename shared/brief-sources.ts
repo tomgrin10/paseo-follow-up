@@ -359,12 +359,14 @@ export const briefSourceSchema = lazySchema(() => z.object({
   readAt: z.string().nullable(),
   readTools: z.number().int(),
   /** An Ask source's last ask (a preview or a morning's): what it found, how many reads it ran, or why it failed. */
-  asked: z.object({ at: z.string(), preview: z.boolean(), items: z.array(askItemSchema), tools: z.array(z.string()), error: z.string().nullable(), canTurnOn: z.boolean() }).nullable().optional(),
+  asked: z.object({ at: z.string(), preview: z.boolean(), items: z.array(askItemSchema), tools: z.array(z.string()), error: z.string().nullable(), canTurnOn: z.boolean(),
+    /** What it reads, in plain words (`says`), and when Follow-up last worked it out again after its tools changed. */
+    says: z.string().nullable().default(null), fixedAt: z.string().nullable().default(null) }).nullable().optional(),
 }));
 export type BriefSource = z.infer<typeof briefSourceSchema>;
 /** What the store keeps of an Ask: the morning-brief file's `sources.asked[id]`. */
-export type AskedEntry = { at: string; preview: boolean; items: AskItem[]; calls: AskCall[]; error: string | null };
-export const ASK_COST = "up to 3 lookups and one or two quick model calls a morning";
+export type AskedEntry = { at: string; preview: boolean; items: AskItem[]; calls: AskCall[]; error: string | null; says?: string | null; fixedAt?: string | null };
+export const ASK_COST = "up to 3 lookups and one quick model call a morning";
 
 /** What the last read of a source said, kept by the reader (the ranker, the sweep, a Retry). */
 export type SourceRead = { at: string; ok: boolean; error: string | null };
@@ -372,7 +374,11 @@ export type SourceRead = { at: string; ok: boolean; error: string | null };
 /** A server's own health: turned off, quarantined, waiting for a sign-in, not connected, or fine. Its words name its host. */
 export function upstreamHealth(u: Upstream | undefined): { health: SourceHealthState; detail: string | null; command?: string } {
   if (!u) return { health: "failed", detail: "Your MCP servers no longer list it." };
-  if (u.host === "codex" || u.host === "pi") return { health: "off", detail: u.summary ?? "Reads need Claude Code or mcpproxy." };
+  if (u.host === "codex" || u.host === "pi") {
+    const app = u.host === "codex" ? "Codex" : "Pi";
+    if (u.action === "login") return { health: "sign-in", detail: `Needs a sign-in in ${app}.`, command: `${u.host} mcp login ${u.name}` };
+    return u.connected || u.action === "pending" ? { health: "ok", detail: null } : { health: "failed", detail: `${app} couldn't connect to it.` };
+  }
   // The MCP endpoint lists only what it can reach: a listed server is connected.
   if (u.host === "http") return { health: "ok", detail: null };
   if (u.host === "claude") {
@@ -437,15 +443,15 @@ export function briefSources(input: {
       const detail = !on ? null : up.health !== "ok" ? up.detail : asked?.error && !asked.preview ? asked.error : null;
       rows.push({
         id, kind: "ask", recipe: null, label: server, server, via,
-        adds: on ? "Asked each workday morning · a fast model picks the reads" : asked ? "Off · previewed, not on yet" : "Not read yet. Preview to see what it would add.",
+        adds: on ? asked?.says ?? "Read each workday morning" : asked ? "Off · previewed, not on yet" : "Not read yet. Preview to see what it would add.",
         cost: on ? ASK_COST : null, on, canToggle: true, health, live: up.health, detail, command: on && up.health === "sign-in" ? up.command ?? null : null, readAt: asked && !asked.preview ? asked.at : null, readTools: m.readTools,
-        asked: asked ? { at: asked.at, preview: asked.preview, items: asked.items, tools: [...new Set(asked.calls.map(c => c.tool))], error: asked.error, canTurnOn: !asked.error && (input.now ?? Date.now()) - Date.parse(asked.at) <= ASK.previewMs } : null,
+        asked: asked ? { at: asked.at, preview: asked.preview, items: asked.items, tools: [...new Set(asked.calls.map(c => c.tool))], error: asked.error, canTurnOn: !asked.error && (input.now ?? Date.now()) - Date.parse(asked.at) <= ASK.previewMs, says: asked.says ?? null, fixedAt: asked.fixedAt ?? null } : null,
       });
     } else {
       // On the agent reader a server with no match may not be listed yet: its host's note says which. A found server
       // that isn't listed can be turned on (that lists it); its health is the CLI's own.
       const agent = u?.host === "claude" || u?.host === "codex" || u?.host === "pi";
-      const found = u?.host === "claude" && u.listed === false;
+      const found = agent && u!.listed === false;
       const on = found && (input.on[id] ?? false);
       rows.push({
         id, kind: "skipped", recipe: null, label: server, server, via, adds: agent && u?.summary ? u.summary : "Only has tools that change things, so the brief stays away.",
