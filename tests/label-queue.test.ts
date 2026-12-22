@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { rm, tempDir, testStore, fileTempDir, trackPersistence } from "./support/store-temp-dir";
-import { checkedApi } from "./support/checked-graphql";
+import { checkedApi, checkedGraphql } from "./support/checked-graphql";
 import { until } from "./support/until";
 import { NO_QUEUE, QUEUE_LANDING_MS, coveredBelow, landing, prQueueState, queueCheckOf, queueSettingsLine, queueState, queueWords, requeue, resolveQueue, splitQueueCheck, type RepoQueue } from "../shared/merge-queue";
 import { buildInbox, mergeState, mergeWhenReadyShown, narrowWord, outcomeOver, railPill, refuseWhy, type InboxPr } from "../shared/pr-inbox";
@@ -123,7 +123,7 @@ test("1234: a sure answer read again follows a renamed or replaced label, and ou
 
 test("1234: a label the repository no longer has is never added, since GitHub would make it", async () => {
   const ran: string[][] = []; let status: number | null = null; const again: string[] = [];
-  const github = new Github(async args => { ran.push(args); return ""; }, undefined, undefined, { async graphql() { return {}; }, async rest(_r: string, path: string) { assert.equal(path, "repos/example/app/labels/merge%20it"); if (status) throw Object.assign(new Error(`HTTP ${status}`), { status }); return {}; } } as never);
+  const github = new Github(async args => { ran.push(args); return ""; }, undefined, undefined, checkedApi({ async graphql() { return {}; }, async rest(_r: string, path: string) { assert.equal(path, "repos/example/app/labels/merge%20it"); if (status) throw Object.assign(new Error(`HTTP ${status}`), { status }); return {}; } }) as never);
   github.labelQueues = { ...known(LQ), detect: async (r: string) => { again.push(r); return LQ; } };
   await github.queueLabel(tracked(1), "merge it", true); assert.equal(ran.length, 1);
   status = 404; await assert.rejects(github.queueLabel(tracked(1), "merge it", true), /has no label merge it any more, so nothing was added/); assert.deepEqual(again, ["example/app"]);
@@ -141,7 +141,7 @@ test("1234: a setting without a check takes the one the repository shows", () =>
 test("1234: an answer is kept on disk: a sure one for a week, an unsure one for a day, a failure rests", async () => {
   const dir = await fileTempDir("label-queues-"); let now = NOW; let reply: unknown = repo({ landed: singles(1) }); let fail = false;
   const api = checkedApi({ graphql: async () => { if (fail) throw new Error("HTTP 502"); return { data: { repository: reply } }; } });
-  const a = new LabelQueues(dir, api as never, () => now); const changed: string[] = []; a.onChanged = r => { changed.push(r); };
+  const a = testStore(LabelQueues, dir, api as never, () => now); const changed: string[] = []; a.onChanged = r => { changed.push(r); };
   assert.equal(a.known("example/app"), null);
   assert.equal((await a.detect("example/app"))?.kind, "other");
   assert.deepEqual(changed, ["example/app"]);
@@ -151,7 +151,7 @@ test("1234: an answer is kept on disk: a sure one for a week, an unsure one for 
   now += SURE_MS - 1; await a.detect("example/app"); assert.equal(a.reads, 2, "sure stays a week");
   now += 2; await a.detect("example/app"); assert.equal(a.reads, 3, "then it is read again"); assert.equal(a.asked("example/app"), true); assert.equal(a.asked("example/web"), false);
   await a.flush();
-  const b = new LabelQueues(dir, api as never, () => now); await b.load();
+  const b = testStore(LabelQueues, dir, api as never, () => now); await b.load();
   assert.deepEqual(b.known("example/app"), LQ, "after a restart");
   fail = true; assert.deepEqual(await b.detect("example/app", true), LQ, "a failed Check again keeps what is known");
   await b.detect("example/web"); await b.detect("example/web"); assert.equal(b.reads, 2, "a failing read rests");
@@ -540,8 +540,8 @@ test("1234.2: a push to a PR in no queue is never taken for a landing", async ()
 });
 
 test("1234: a repository people push to costs no detection, and a queue known from before is forgotten", async () => {
-  const api = readBack({ 1: full([]) }) as { graphql: (r: string, q: string, v: never) => Promise<Node> }; const inner = api.graphql;
-  api.graphql = async (r, q, v) => { const out = await inner(r, q, v); out.data.repository.defaultBranchRef.rules.nodes = []; return out; };
+  const api: Node = readBack({ 1: full([]) }); const inner = api.graphql;
+  api.graphql = checkedGraphql(async (r: string, q: string, v: Record<string, unknown>) => { const out = await inner(r, q, v); out.data.repository.defaultBranchRef.rules.nodes = []; return out; });
   const github = new Github(undefined, undefined, undefined, api as never, () => NOW); github.workflow = async () => "github"; const asked: string[] = [];
   github.labelQueues = { known: () => LQ, detect: async () => { asked.push("detect"); return LQ; }, forget: () => { asked.push("forget"); } };
   const p = pr({ snapshot: null });
