@@ -293,7 +293,7 @@ export const repoWorkflowViewSchema = lazySchema(() => z.object({
   queueSetting: mergeQueueSettingSchema.nullable().default(null),
   /** Labels that may be its queue's, by what GitHub says of them, for the developer to pick from (never added by Follow-up). */
   queueLabels: z.array(z.string()).max(LIKELY_LABELS_MAX).optional(),
-  /** Labels that may be the queue's needs-a-person and fast-track ones (invariant STUCK). */
+  /** Labels that may be the queue's needs-a-person and fast-track ones (invariant 1235). */
   queueOthers: queueOthersSchema.optional(),
 }));
 export type RepoWorkflowView = z.infer<typeof repoWorkflowViewSchema>;

@@ -397,7 +397,7 @@ export class PrActions {
           if (joinsByLabel(queue)) {
             if (!gh.queueLabel) throw new Error("Removing from the merge queue isn't available here.");
             await gh.queueLabel(target, queue.label, false);
-            // Its fast-track goes too, or a later merge would jump the line by a leftover label (invariant STUCK.2).
+            // Its fast-track goes too, or a later merge would jump the line by a leftover label (invariant 1235.2).
             if (labelQueue(queue) && queue.fast && hasLabel(target.snapshot!.labels, queue.fast)) await gh.queueLabel(target, queue.fast, false);
           } else if (queue.kind === "github") {
             if (!gh.dequeue) throw new Error("Removing from the merge queue isn't available here.");

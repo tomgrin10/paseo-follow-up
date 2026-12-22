@@ -104,7 +104,7 @@ export const inboxPrSchema = lazySchema(() => z.object({
   /** A label queue (invariant 1234): what its own check says on this PR, and the PR above whose label covers this one. */
   queueCheck: queueCheckSchema.optional(),
   queueAbove: z.number().int().positive().optional(),
-  /** Why its queue can't land it, as the queue says it (`nextStepOf`), and whether its workspace's agent is on it (invariant STUCK). */
+  /** Why its queue can't land it, as the queue says it (`nextStepOf`), and whether its workspace's agent is on it (invariant 1235). */
   queueNext: z.string().max(300).optional(),
   queueFixing: z.boolean().optional(),
   /** Its repository ships through Graphite (Shipping PRs): Copy link copies its Graphite page (`copyLinks`). */
@@ -429,7 +429,7 @@ function needOf(p: InboxPr, logins: readonly string[], now: number): SectionId |
     return null;
   }
   if (changesAsk(p) || p.threads.fromOthers && p.threads.total > p.threads.resolved) return "returned";
-  // Its queue can't land it (invariant STUCK): back with the developer, unless its workspace's agent is fixing it now.
+  // Its queue can't land it (invariant 1235): back with the developer, unless its workspace's agent is fixing it now.
   if (!p.queueFixing && queueStuck(inboxQueueState(p, now))) return "returned";
   if (p.inQueue || p.autoMerge || inQueue(inboxQueueState(p, now))) return "merging";
   // An unknown app merges here (invariant 1234): ready as any other, with its merge queue to set in place of Merge.
@@ -445,7 +445,7 @@ export type Row = {
   parent: InboxPr | null;
   /** `queue`: a merge queue word (invariant 829), which says more than its section, so narrow rows keep it. */
   word: { text: string; tone: Tone; queue?: true; /** The queue's own page about this PR: the word is its link. */ url?: string };
-  /** What to do about it, in its merge queue's words, on a line of its own (invariant STUCK). */
+  /** What to do about it, in its merge queue's words, on a line of its own (invariant 1235). */
   next?: string;
   primary: { action: Action; label: string } | null;
   /** The primary shows at rest (else on hover). Send fix always does: it is the one thing to do there (invariant 397). */
@@ -823,7 +823,7 @@ export function checksGlyph(p: InboxPr): Glyph {
 export function mergeGlyph(p: InboxPr): Glyph {
   const what = "merge" as const;
   if (p.state === "MERGED") return { what, kind: "merged", tone: "merged", words: "Merged" };
-  // Never "Can merge" beside a queue that says it can't (invariant STUCK).
+  // Never "Can merge" beside a queue that says it can't (invariant 1235).
   const queue = inboxQueueState(p, Date.now());
   if (queueStuck(queue) && p.mergeable !== "conflicts") return { what, kind: "blocked", tone: "danger", words: queueWords(queue).text };
   // A draft never reads "Can merge" (invariant 446): GitHub's merge state for one can still be CLEAN or UNSTABLE, but
@@ -998,7 +998,7 @@ export function refuseWhy(action: BatchKind, r: Row, picked?: readonly string[])
       // GitHub's queue only: Graphite fast-tracks from its own queue dialog (the menu opens it there instead).
       if (!r.mine) return theirs;
       if (p.queue?.kind === "graphite") return "Graphite fast-tracks from its queue dialog";
-      // A label queue jumps the line by a second label, only where the developer named it (invariant STUCK).
+      // A label queue jumps the line by a second label, only where the developer named it (invariant 1235).
       if (labelQueue(p.queue)) {
         if (!p.queue.fast) return "its merge queue has no fast-track";
         if (hasLabel(p.labels, p.queue.fast)) return "already fast-tracked";
@@ -1034,7 +1034,7 @@ export function batchPlan(action: BatchKind, keys: readonly string[], inbox: Pic
     const why = refuseWhy(action, r, action === "add_reviewers" ? picked : undefined) ?? (action === "add_reviewers" && !picked?.length && !r.preset ? NOBODY_TO_ASK : null);
     if (why) refused.push({ key, why }); else take.push(r);
   }
-  // Fast-track in a label queue is that merge with a second label, so it takes the same PRs (invariant STUCK.2).
+  // Fast-track in a label queue is that merge with a second label, so it takes the same PRs (invariant 1235.2).
   if (mergesStack(action, take.map(r => r.pr))) {
     // Each stack merges from its base: a taken PR brings its open parents along, in order.
     const chosen = new Set(take.map(r => r.key));

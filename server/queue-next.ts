@@ -6,7 +6,7 @@ import { withGithub } from "./github-usage";
 import { ReadBackoff } from "./read-backoff";
 
 /**
- * What a merge queue says to do about a PR it can't land (invariant STUCK): the first line of its check's summary. A
+ * What a merge queue says to do about a PR it can't land (invariant 1235): the first line of its check's summary. A
  * summary can be long, so the reads that list every check never ask for it; this one asks for that one check on that
  * one PR, once per line it shows on a head. Behind the caller: the row and the message have the line at once and the
  * next step from the read after.

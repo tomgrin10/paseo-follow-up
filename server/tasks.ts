@@ -59,7 +59,7 @@ export function tasksFor(w: Workspace, now = Date.now(), wording: TaskWording = 
     const added = addedChecks(pr);
     if (s.failedChecks.length && !added.length) add("checks", pr.key, `Fix required checks on ${fullRefOf(pr.repo, pr.number)}: ${s.failedChecks.join(", ")}`, [s.head, s.failedChecks.slice().sort()]);
     else if (added.length) add("checks", pr.key, `Fix ${s.failedChecks.length ? "checks" : "optional checks"} on ${fullRefOf(pr.repo, pr.number)}: ${[...s.failedChecks, ...added].join(", ")}${s.failedChecks.length ? ` (${added.join(", ")} optional, added by the developer)` : " (added by the developer)"}`, [s.head, s.failedChecks.slice().sort(), added.slice().sort()]);
-    // Its merge queue can't land it (invariant STUCK): the queue's own words and next step, whatever is wrong. The same
+    // Its merge queue can't land it (invariant 1235): the queue's own words and next step, whatever is wrong. The same
     // problem keeps its fingerprint through a push, so a fix that didn't help is known as one.
     const stuck = prQueueState(pr, now);
     if (queueStuck(stuck)) add("checks", pr.key, `Fix what keeps ${fullRefOf(pr.repo, pr.number)} from merging: ${stuck.line ? `its merge queue says "${stuck.line}"` : "its merge queue says it needs someone"}${stuck.next ? ` and "${stuck.next}"` : ""}. Push the fix; the queue tries again by itself, so leave its labels alone`, [queueProblem(stuck)], undefined, `${QUEUE_TASK}${pr.key}`);

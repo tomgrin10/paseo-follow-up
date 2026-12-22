@@ -344,7 +344,7 @@ export type PrInboxDeps = {
    * detection; and `want`, which reads a repository behind the page when a PR there is blocked and nothing says why.
    */
   labelQueues?: { known(repo: string): RepoQueue | null; want(repo: string): void };
-  /** What a label queue says to do about a PR it can't land, once read (invariant STUCK). */
+  /** What a label queue says to do about a PR it can't land, once read (invariant 1235). */
   queueNext?: Pick<QueueNext, "of">;
   /** Whether the PR's workspace has its agent on what the queue says (`queueFixing`). */
   queueFixingOf?: (workspace: string, key: string) => boolean | Promise<boolean>;

@@ -219,7 +219,7 @@ export const readSince = (w: Pick<Workspace, "prs">, t: Pick<Task, "target">, at
   const seen = w.prs.find(p => p.key === t.target)?.snapshot?.observedAt;
   return !!at && !!seen && Date.parse(seen) > Date.parse(at);
 };
-/** The task of a PR its merge queue can't land (invariant STUCK): a checks repair under a key of its own, so it stands beside the PR's failed checks. */
+/** The task of a PR its merge queue can't land (invariant 1235): a checks repair under a key of its own, so it stands beside the PR's failed checks. */
 export const QUEUE_TASK = "queue:";
 export const queueTask = (t: Pick<Task, "key">) => t.key.startsWith(QUEUE_TASK);
 /** How many sends without progress a condition gets: a stuck queue one, since the developer is asked once a fix didn't help. */

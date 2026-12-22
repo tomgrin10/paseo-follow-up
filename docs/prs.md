@@ -564,7 +564,7 @@ setting; Settings suggests labels whose words say so (`likelyOthers`).
 - **Landing starts nothing** (`landing`, `QUEUE_LANDING_MS`). The queue moves a PR's base onto main and rewrites its head
   seconds before GitHub shows it merged. For any PR in a queue, a new head or base stamps `queueMovedAt`: until it reads
   merged, or two minutes pass, no repair, restack or check verdict comes from it. A PR in a queue is never asked to restack.
-- **When it needs a person** (invariant STUCK). With `needsYou` set, that label on a queued PR (`queueStuck`) is the only sign
+- **When it needs a person** (invariant 1235). With `needsYou` set, that label on a queued PR (`queueStuck`) is the only sign
   Follow-up acts on: a title's words are shown, never understood, and waiting for an approval never sets it. The PR's agent
   gets one repair (`queue:<PR>` in `tasksFor`), in the queue's words with its next step, and is told to leave the labels
   alone. Until then, and for `QUEUE_RETRY_MS` (10 minutes) after its answer unless the label is put on again, the row stays

@@ -179,7 +179,7 @@ export type QueueFacts = {
 };
 /**
  * `line`, `url`: the queue's own words and page (a label queue). `above`: in the queue through the label on that PR.
- * `stuck` (invariant STUCK): the queue put its needs-a-person label on this PR; `next`: what it says to do.
+ * `stuck` (invariant 1235): the queue put its needs-a-person label on this PR; `next`: what it says to do.
  */
 export type QueueState = { state: "queued"; position: number | null; line?: string; url?: string; above?: number; stuck?: true; next?: string } | { state: "merging" } | { state: "removed"; reason: string | null; at: string };
 
@@ -240,7 +240,7 @@ export function coveredBelow<P extends { repo: string; number: number; open: boo
   return out;
 }
 
-/** The queue can't land this PR until someone acts on it (invariant STUCK). */
+/** The queue can't land this PR until someone acts on it (invariant 1235). */
 export const queueStuck = (s: QueueState | null | undefined): s is QueueState & { state: "queued"; stuck: true } => s?.state === "queued" && !!s.stuck;
 /** What is wrong, without what changes between two tries of the same thing ("Tests failed in batch 12"): one problem, one fingerprint. */
 export const queueProblem = (s: Pick<QueueState & { state: "queued" }, "line">): string => (s.line ?? "").toLowerCase().replace(/\d+/g, "#").replace(/\s+/g, " ").trim();

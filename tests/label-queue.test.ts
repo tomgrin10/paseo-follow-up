@@ -562,7 +562,7 @@ const LQ2: RepoQueue = { kind: "label", label: "merge", check: "acme-queue", nee
 const STUCK_ON = { queue: LQ2, labels: ["merge", "merge-blocked"], queueCheck: { title: "Tests failed in batch 12", url: "https://queue.example.com/12" } };
 const NEXT = "Fix the failing test and push; it is tried again.";
 
-test("STUCK: the other two labels come only from the setting, and are each their own", () => {
+test("1235: the other two labels come only from the setting, and are each their own", () => {
   assert.deepEqual(resolveQueue({ setting: { kind: "label", label: "merge", check: "acme-queue", needsYou: "merge-blocked", fast: "merge-first" }, graphite: false }), LQ2);
   const said = [{ name: "merge", description: "Merges the PR" }, { name: "merge-blocked", description: "The merge queue needs a person" }, { name: "merge-first", description: "Jumps to the front of the merge queue" }, { name: "docs" }];
   assert.deepEqual(likelyOthers(said), { needsYou: ["merge-blocked"], fast: ["merge-first"] });
@@ -571,7 +571,7 @@ test("STUCK: the other two labels come only from the setting, and are each their
   assert.deepEqual(found.others, { needsYou: ["merge-blocked"], fast: ["merge-first"] });
 });
 
-test("STUCK: a PR its queue can't land comes back to the developer, in red, with the queue's next step", () => {
+test("1235: a PR its queue can't land comes back to the developer, in red, with the queue's next step", () => {
   const p = inboxPr(280, { ...STUCK_ON, queueNext: NEXT }); const r = at(box([p]), 280);
   assert.equal(r.section, "returned");
   assert.deepEqual(r.word, { text: "Tests failed in batch 12", tone: "danger", queue: true, url: "https://queue.example.com/12" });
@@ -587,14 +587,14 @@ test("STUCK: a PR its queue can't land comes back to the developer, in red, with
   assert.equal(waits.section, "merging", "waiting for an approval never asks");
 });
 
-test("STUCK: the next step is the summary's first plain line", () => {
+test("1235: the next step is the summary's first plain line", () => {
   assert.equal(nextStepOf("## Next\n\n**Fix** the [failing test](https://x.example.com) and push.\n\nMore."), "Fix the failing test and push.");
   assert.equal(nextStepOf("| a | b |\n|---|---|\n- Rebase onto `main`"), "Rebase onto main");
   assert.equal(nextStepOf(""), null); assert.equal(nextStepOf(null), null);
   assert.ok(nextStepOf("word ".repeat(200))!.length <= 300);
 });
 
-test("STUCK: the next step is read once per line, for a stuck PR only", async () => {
+test("1235: the next step is read once per line, for a stuck PR only", async () => {
   let calls = 0; const seen: string[] = [];
   const q = new QueueNext(checkedApi({ graphql: async () => { calls++; return { data: { repository: { pullRequest: { commits: { nodes: [{ commit: { checkSuites: { nodes: [{ checkRuns: { nodes: [{ summary: NEXT, startedAt: "2026-03-01T00:00:00Z" }] } }] } } }] } } } } }; } }) as never);
   q.onChanged = r => { seen.push(r); };
@@ -605,7 +605,7 @@ test("STUCK: the next step is read once per line, for a stuck PR only", async ()
   assert.equal(ask(STUCK_ON.labels), NEXT); assert.equal(calls, 1);
 });
 
-test("STUCK: its agent gets one fix, in the queue's words; the same problem after it is the developer's", () => {
+test("1235: its agent gets one fix, in the queue's words; the same problem after it is the developer's", () => {
   let now = NOW; const engine = new Engine(null as never, null as never, null as never, () => now);
   const on = (o: Partial<Snapshot> = {}) => tracked(280, { ...STUCK_ON, queueNext: NEXT, observedAt: new Date(now).toISOString(), ...o });
   const w = workspace({ enable_auto_sends: true, prs: [on()] });
@@ -637,12 +637,12 @@ test("STUCK: its agent gets one fix, in the queue's words; the same problem afte
   assert.equal((w.heldTasks as { held: string }[] | undefined)?.[0]?.held, "capped");
 });
 
-test("STUCK: waiting for an approval, or with no second label set, sends nothing", () => {
+test("1235: waiting for an approval, or with no second label set, sends nothing", () => {
   assert.deepEqual(tasksFor(workspace({ prs: [tracked(281, { queue: LQ2, labels: ["merge"], reviewDecision: "REVIEW_REQUIRED", queueCheck: { title: "Waiting: needs approval", url: null } })] }), NOW), []);
   assert.deepEqual(tasksFor(workspace({ prs: [tracked(281, { ...STUCK_ON, queue: LQ })] }), NOW), []);
 });
 
-test("STUCK.2: Fast-track adds both labels to the top PR at once, and leaving takes both off", async () => {
+test("1235.2: Fast-track adds both labels to the top PR at once, and leaving takes both off", async () => {
   const q2 = { queue: LQ2 }; const prs = three([q2, q2, q2]); const calls: string[] = []; const f = fake(prs);
   f.github.queueLabel = async (p: Pr, l: string, add: boolean, also: readonly string[] = []) => { calls.push(`${add ? "+" : "-"}${[l, ...also].join("+")} #${p.number}`); };
   const actions = (g = f) => new PrActions(null as never, g.github as never, g.graphite as never, { close() {} } as never);
@@ -657,7 +657,7 @@ test("STUCK.2: Fast-track adds both labels to the top PR at once, and leaving ta
   assert.equal((await actions(h).inboxAct("fast_track", none, {})).state, "failed", "no fast-track label set"); assert.equal(calls.length, 3);
 });
 
-test("STUCK.2: the row offers Fast-track only where the setting names its label, ready or already queued", () => {
+test("1235.2: the row offers Fast-track only where the setting names its label, ready or already queued", () => {
   const q2 = { queue: LQ2 }; const why = (prs: InboxPr[], n: number) => refuseWhy("fast_track", at(box(prs), n));
   assert.equal(why(stackOf3([q2, q2, q2]), 252), null);
   assert.equal(why(stackOf3(), 252), "its merge queue has no fast-track");
@@ -667,7 +667,7 @@ test("STUCK.2: the row offers Fast-track only where the setting names its label,
   assert.equal(why(stackOf3([{ ...q2, queueAbove: 252 }, { ...q2, queueAbove: 252 }, { ...q2, labels: ["merge"] }]), 250), "in the queue with #252");
 });
 
-test("STUCK.2: Fast-track from the page takes the whole stack, and one Undo takes it out; an agent can't where a person merges", async t => {
+test("1235.2: Fast-track from the page takes the whole stack, and one Undo takes it out; an agent can't where a person merges", async t => {
   const { box: b, acts } = await pageBox(t, () => threeNodes(), { labelQueues: { known: () => LQ2, want: () => undefined }, queueFor: () => LQ2, agentMayMerge: () => false,
     act: async (action, chain) => { acts.push({ action, chain: chain.map(p => p.number) }); return { state: "submitted", result: "ok", merge: "queued" }; } });
   assert.deepEqual((await b.batch("fast_track", ["example/app#252"], undefined, { by: "agent" })).results, []); assert.deepEqual(acts, []);

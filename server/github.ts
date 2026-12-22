@@ -325,7 +325,7 @@ export class Github {
   queueSetting: ((repo: string) => MergeQueueSetting | null) | null = null;
   /** What a repository's own rule and landed PRs say about its queue (invariant 1234). Null in tests that don't set it. */
   labelQueues: Pick<LabelQueues, "known" | "detect" | "forget"> | null = null;
-  /** What the queue says to do about a PR it can't land (invariant STUCK). */
+  /** What the queue says to do about a PR it can't land (invariant 1235). */
   queueNext: Pick<QueueNext, "of"> | null = null;
   /**
    * The queue the repository itself shows. Its rules ride this read, so a repository people push to costs nothing; one

@@ -1212,7 +1212,7 @@ function SortLabel({ ctx, section }: { ctx: RowCtx; section: Section }) {
   </View>;
 }
 
-/** What the merge queue says to do about a PR it can't land (invariant STUCK), whole: a row is where it's acted on. */
+/** What the merge queue says to do about a PR it can't land (invariant 1235), whole: a row is where it's acted on. */
 function NextLine({ theme, compact, text }: { theme: Theme; compact: boolean; text: string }) {
   return <Text numberOfLines={3} style={{ color: theme.colors.foreground, fontSize: compact ? 13 : 12, lineHeight: compact ? 18 : 16 }}>{text}</Text>;
 }
@@ -1640,7 +1640,7 @@ function ActionsRow({ ctx, row, state, dock = false }: { ctx: RowCtx; row: Row; 
     {rerun}
     {!!row.word.url && <Text accessibilityRole="link" onPress={() => ctx.openLink(row.word.url!)} style={{ color: c.foregroundMuted, fontSize: compact ? 13 : 12, textDecorationLine: "underline" }}>{tr("prs.queue.openQueue")}</Text>}
   </View>;
-  // The queue's next step right under its line, on a PR it can't land (invariant STUCK).
+  // The queue's next step right under its line, on a PR it can't land (invariant 1235).
   const nextLine = row.next ? <NextLine theme={theme} compact={dock || compact} text={row.next} /> : null;
   // The review button (invariant 384): Approve split with Request changes… and Comment…, Submit review · N once written.
   const reviewTarget = { key: row.key, repo: p.repo, headSha: p.headSha, url: p.url, mine: row.mine, review: row.section === "review", open: p.state === "OPEN" };

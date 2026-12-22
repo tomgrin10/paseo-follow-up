@@ -589,7 +589,7 @@ function computeAllNeeds(w: Workspace, now: number): NeedItem[] {
 }
 
 /**
- * The workspace's agent is on what the merge queue says about this PR (invariant STUCK): its message is on the way or
+ * The workspace's agent is on what the merge queue says about this PR (invariant 1235): its message is on the way or
  * with the agent, or the queue still has its time to try the fix. Not while the message waits for the developer, nor
  * once a fix didn't help: then the PR is the developer's.
  */
