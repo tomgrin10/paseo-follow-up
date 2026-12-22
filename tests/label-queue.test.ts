@@ -4,7 +4,7 @@ import { rm, tempDir, testStore, fileTempDir, trackPersistence } from "./support
 import { checkedApi } from "./support/checked-graphql";
 import { until } from "./support/until";
 import { NO_QUEUE, QUEUE_LANDING_MS, coveredBelow, landing, prQueueState, queueCheckOf, queueSettingsLine, queueState, queueWords, requeue, resolveQueue, splitQueueCheck, type RepoQueue } from "../shared/merge-queue";
-import { buildInbox, mergeState, mergeWhenReadyShown, railPill, refuseWhy, type InboxPr } from "../shared/pr-inbox";
+import { buildInbox, mergeState, mergeWhenReadyShown, narrowWord, railPill, refuseWhy, type InboxPr } from "../shared/pr-inbox";
 import { mergeBlockers } from "../shared/pr-actions";
 import { mergeScope, mergeWords } from "../shared/merge-click";
 import { heldMerges, needsYou } from "../shared/attention";
@@ -231,7 +231,7 @@ test("1234: queued PRs sit in Merging, unfolded, with the queue's line; the one 
 test("1234: where the label isn't known the row says so and offers the setting, never a merge", () => {
   const r = at(box([inboxPr(270, { queue: OTHER })]), 270);
   assert.equal(r.section, "ready");
-  assert.equal(r.word.text, "Merges another way here");
+  assert.equal(r.word.text, "Merges another way here"); assert.equal(narrowWord(r, false)?.text, r.word.text, "a phone row says it too");
   assert.deepEqual(r.primary, { action: "set_queue", label: "Set merge queue…" });
   assert.equal(refuseWhy("merge", r), "merges another way here");
   assert.equal(mergeWhenReadyShown(r), false);

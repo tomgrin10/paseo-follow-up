@@ -1302,9 +1302,10 @@ function MetaLine({ ctx, row, section }: { ctx: RowCtx; row: Row; section: strin
     <Text style={[num, { color: c.foregroundMuted }]}>{compactRef(p, ctx.inbox.oneRepo)}</Text>,
     !!ctx.inbox.matchedBy?.get(row.key) && <Text numberOfLines={1} style={{ maxWidth: compact ? 190 : 180, color: c.foregroundMuted, fontSize: fs, lineHeight: lh }}>{ctx.inbox.matchedBy.get(row.key)}</Text>,
     !!word.text && (o || narrowWord(row, false)) && <>{o?.phase === "running" && <Spinner color={toneInk(c, word.tone)} size={ic} />}<WordText ctx={ctx} row={row} word={word} style={{ maxWidth: compact ? 240 : 190, color: toneInk(c, word.tone), fontSize: fs, lineHeight: lh, fontWeight: o ? "600" : "400" }} /></>,
-    row.stack && <StackPlace theme={theme} row={row} stack={ctx.inbox.stacks.get(row.key)?.prs} elsewhere={elsewhereOf(ctx, row, section)} size={ic} fontSize={fs} lineHeight={lh} />,
     p.threads.total > 0 && <><Icon name="MessageSquare" size={ic} color={toneInk(c, threadsTone(p))} /><Text style={[num, { color: toneInk(c, threadsTone(p)) }]}>{threadsShort(p)}</Text></>,
     <View style={{ flexDirection: "row", marginHorizontal: -4 }}>{statusGlyphs(p, row.me).filter(g => !g.unknown).map(g => <GlyphIcon key={g.what} theme={theme} g={g} p={p} me={row.me} touch={compact} size={ic} />)}</View>,
+    // After the icons: the rail beside the row already shows the stack, and the approval must not be what is dropped.
+    row.stack && <StackPlace theme={theme} row={row} stack={ctx.inbox.stacks.get(row.key)?.prs} elsewhere={elsewhereOf(ctx, row, section)} size={ic} fontSize={fs} lineHeight={lh} />,
     <Text style={[num, { color: c.foregroundMuted }]}>{age(p, now)}</Text>,
     p.additions + p.deletions > 0 && <Text style={num}><Text style={{ color: c.statusSuccess }}>{`+${p.additions}`}</Text> <Text style={{ color: c.statusDanger }}>{`−${p.deletions}`}</Text></Text>,
   ].filter(Boolean);
@@ -1640,13 +1641,15 @@ function ActionsRow({ ctx, row, state, dock = false }: { ctx: RowCtx; row: Row; 
     open={ctx.reviewing?.key === row.key ? ctx.reviewing.event : null} setOpen={e => ctx.openReview(row.key, e)} /> : null;
   // The dock (a phone) draws what the ⋯ menu doesn't have, so each button reads whole (pr-page-offers-what-the-panels-offer).
   const docked = buttons.filter(b => !b.inMenu);
+  // A merge queue's buttons ("Remove from merge queue") are too long to share a phone's row: each on its own.
+  const stacked = !review && !!workspace && docked.some(b => b.title.length > 16);
   if (dock) return <View style={{ gap: 8 }}>
     {stateWord}
     {waiting && <WaitingLine theme={theme} compact waiting={waiting} />}
-    {(docked.length > 0 || workspace || review) && <View style={{ flexDirection: "row", gap: 8 }}>
+    {(docked.length > 0 || workspace || review) && <View style={{ flexDirection: stacked ? "column" : "row", gap: 8 }}>
       {review}
-      {docked.slice(0, 2).map(b => <View key={b.title} style={{ flex: 1 }}><Button theme={theme} compact kind={b.primary ? "primary" : "secondary"} icon={b.icon} title={b.title} grow loading={spins(b)} disabled={busy} onPress={b.run} /></View>)}
-      {workspace && <View style={{ flex: docked.length || review ? undefined : 1 }}><Button theme={theme} compact kind="secondary" icon={workspace.icon} title={docked.length || review ? (p.workspace ? "Workspace" : "Send to agent") : workspace.title} accessibilityLabel={workspace.title} grow={!docked.length && !review} onPress={workspace.run} /></View>}
+      {docked.slice(0, 2).map(b => <View key={b.title} style={stacked ? undefined : { flex: 1 }}><Button theme={theme} compact kind={b.primary ? "primary" : "secondary"} icon={b.icon} title={b.title} grow loading={spins(b)} disabled={busy} onPress={b.run} /></View>)}
+      {workspace && <View style={{ flex: stacked || docked.length || review ? undefined : 1 }}><Button theme={theme} compact kind="secondary" icon={workspace.icon} title={!stacked && (docked.length || review) ? (p.workspace ? "Workspace" : "Send to agent") : workspace.title} accessibilityLabel={workspace.title} grow={stacked || !docked.length && !review} onPress={workspace.run} /></View>}
     </View>}
   </View>;
   return <View style={{ flexDirection: "row", alignItems: "center", flexWrap: "wrap", gap: 8, paddingTop: 2 }}>

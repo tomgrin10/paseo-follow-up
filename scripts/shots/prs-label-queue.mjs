@@ -84,8 +84,9 @@ async function labelQueueShots({ shoot: shootAny, call }) {
     await shoot(name("stack"), vp, theme, async page => { await open(page, vp); await centre(page, visible(page.getByText("Add 3 to merge queue", { exact: true }))); await note(page, name("stack"), ["Add 2 to merge queue", "Add to merge queue"]); });
     await shoot(name("queued"), vp, theme, async page => { await open(page, vp); await centre(page, visible(page.getByText("Save filters from the search bar"))); await note(page, name("queued"), ["Testing in batch 12", "Waiting: needs approval"]); });
     await shoot(name("waiting"), vp, theme, async page => {
-      await open(page, vp); const row = visible(page.getByText("Rename the billing contact field")); await centre(page, row); if (size === "1440") await row.hover(); await page.waitForTimeout(300);
-      await note(page, name("waiting"), ["Add to merge queue"]);
+      await open(page, vp); const row = visible(page.locator("[data-pr-key]").filter({ hasText: "Rename the billing contact field" })); await centre(page, row); if (size === "1440") { page.keepPointer = true; await row.hover(); } await page.waitForTimeout(500);
+      const button = await row.getByRole("button", { name: "Add to merge queue" }).filter({ visible: true }).count();
+      await note(page, name("waiting"), ["Add to merge queue"]); if (!button) results.push({ shot: name("waiting"), error: "the waiting row has no button" });
     });
     await shoot(name("pane"), vp, theme, async page => { await open(page, vp, { item: "example/app#2602" }, "Save filters from the search bar"); await page.waitForTimeout(1200); await note(page, name("pane"), ["Testing in batch 12", "Open queue", "Remove from merge queue"]);
       const text = await page.evaluate(() => document.body.innerText); if (/Merge when ready/.test(text)) results.push({ shot: name("pane"), error: "a queued PR shows Merge when ready" }); });

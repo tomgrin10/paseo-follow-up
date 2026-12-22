@@ -499,7 +499,7 @@ export function wordOf(p: InboxPr, section: SectionId, parent: InboxPr | null, n
     const who = reviewerOf(p, "changes");
     return changesAsk(p) ? { text: `Changes requested${who ? ` · ${who}` : ""}`, tone: "warning" } : { text: `${open} unresolved`, tone: "warning" };
   }
-  if (section === "ready" && p.queue?.kind === "other") return { text: english("prs.queue.other"), tone: "muted" };
+  if (section === "ready" && p.queue?.kind === "other") return { text: english("prs.queue.other"), tone: "muted", queue: true };
   if (section === "ready") return parent ? stackedWord(p, parent) : { text: p.decision === "none" ? "" : "Approved", tone: "approved" };
   if (section === "noreviewers") return parent ? { text: `No reviewers · after ${refOf(parent.repo, parent.number)}`, tone: "muted" } : { text: "", tone: "muted" };
   if (section === "author") {
