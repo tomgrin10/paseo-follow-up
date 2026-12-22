@@ -65,7 +65,7 @@ import { startEvent, type ReviewEvent } from "../shared/pr-review";
 /** Kept here too for tests that import it from the page (tests/pr-copy-line.test.ts). */
 export { CodeText } from "./pr-detail";
 import {
-  ago, age, batchOf, forgeActs, buildInbox, inboxInputOf, drawnSections, searchInbox, sectionAsks, countLine, mergeState, narrowWord, isUndoAction, outcomeButton, outcomeOver, outcomeWord, pageColumns, pageOffered, prKey, readFailedEmpty, PREVIEW, railItems, railPill, refusedLine,
+  queueMoving, ago, age, batchOf, forgeActs, buildInbox, inboxInputOf, drawnSections, searchInbox, sectionAsks, countLine, mergeState, narrowWord, isUndoAction, outcomeButton, outcomeOver, outcomeWord, pageColumns, pageOffered, prKey, readFailedEmpty, PREVIEW, railItems, railPill, refusedLine,
   editLink,
   rowLabel, CUSTOM_MAX, SORTS, statusGlyphs, threadsTone, threadsWords, type Action, type BatchKind, type Column, type Glyph, type Inbox, type InboxPr,
   type Outcome, type PageNoun, type PrInboxView, type PrSections, type Row, type Section, type SectionPref, type Tone,
@@ -113,8 +113,11 @@ const COLUMN_W = 200;
 const POLL_MS = 60_000;
 /** How soon the page reads again while the worker's search runs. */
 const READING_MS = 1_500;
+/** While a PR waits in a label queue, whose line moves with nothing else (invariant FASTREAD). */
+export const QUEUED_POLL_MS = 15_000;
 /** How soon the page reads again: shortly while a search or a queued batch runs (a-page-batch-replies-once-queued). */
-export const prsRefetchMs = (v: PrInboxView | undefined) => v?.reading || Object.values(v?.outcomes ?? {}).some(o => o.state === "running") ? READING_MS : POLL_MS;
+export const prsRefetchMs = (v: PrInboxView | undefined, now = Date.now()) => v?.reading || Object.values(v?.outcomes ?? {}).some(o => o.state === "running") ? READING_MS
+  : queueMoving(v?.prs ?? [], now) ? QUEUED_POLL_MS : POLL_MS;
 
 const hovered = (s: unknown) => !!(s as { hovered?: boolean }).hovered;
 const focused = (s: unknown) => (s as { focused?: boolean }).focused;

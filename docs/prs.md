@@ -556,8 +556,13 @@ setting; Settings suggests labels whose words say so (`likelyOthers`).
   stack and the pane print the check's title as the queue wrote it (`queueCheck`), linked to its page; nothing is read out of
   the words.
 - **The queue's check is never one of the PR's checks** (`splitQueueCheck`): it may run for as long as the PR is queued.
-  Checks counts, required checks, Ready to merge and `wait_for_checks` all leave it out. A PR with more than 50 checks on the
-  page (100 in a tracked read) whose queue check is past them still counts it in GitHub's own totals.
+  Checks counts, required checks, Ready to merge and `wait_for_checks` all leave it out.
+- **Its line stays current** (invariant FASTREAD, `server/queue-reads.ts`). The cheap change check counts checks by state, so it
+  never sees a new title on the queue's check, and the page's search runs once a minute. One more query reads every PR in a
+  label queue at once, the tracked ones and the open page's together: state, head, base, labels and that one check by name
+  (about 1 point per 30 PRs). It runs every 15 s while the page is open or an agent waits on one of them, every 30 s
+  otherwise, never with nothing queued, and not while the account is under its reserve. A new line or label is laid over the
+  last read (`withQueueRead`); a PR that landed, left or moved is read in full at once.
 - **Leaving.** Undo in the toast after a join, then Remove from merge queue on the row that has the label. A PR under it says
   which one that is. What the join said on those PRs goes with it, and a row that reads as queued shows the queue's line, not
   "Added to merge queue" (`outcomeOver`).

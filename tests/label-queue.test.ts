@@ -4,14 +4,15 @@ import { rm, tempDir, testStore, fileTempDir, trackPersistence } from "./support
 import { checkedApi, checkedGraphql } from "./support/checked-graphql";
 import { until } from "./support/until";
 import { labelClashes, mergeQueueSettingSchema, NO_QUEUE, QUEUE_LANDING_MS, coveredBelow, landing, nextStepOf, prQueueState, queueCheckOf, queueSettingsLine, queueState, queueWords, requeue, resolveQueue, splitQueueCheck, type RepoQueue } from "../shared/merge-queue";
-import { buildInbox, mergeState, mergeWhenReadyShown, narrowWord, outcomeOver, railPill, refuseWhy, statusGlyphs, type InboxPr } from "../shared/pr-inbox";
+import { buildInbox, mergeState, mergeWhenReadyShown, narrowWord, outcomeOver, queueMoving, railPill, refuseWhy, statusGlyphs, type InboxPr } from "../shared/pr-inbox";
 import { mergeBlockers } from "../shared/pr-actions";
 import { mergeScope, mergeWords } from "../shared/merge-click";
 import { heldMerges, needsYou, queueFixing } from "../shared/attention";
 import { undoToast } from "../shared/pr-undo";
 import { setReviewRules } from "../shared/pr-workflow";
 import { mergedParent, QUEUE_RETRY_MS, repairable } from "../shared/send-decision";
-import { watchVerdict, type WatchedPr } from "../shared/check-watch";
+import { watchVerdict, type CheckWatch, type WatchedPr } from "../shared/check-watch";
+import { QueueReads, withQueueRead, type QueuedPr } from "../server/queue-reads";
 import { detectQueue, LabelQueues, likelyLabels, likelyOthers, SURE_MS, SURE_STACKS, UNSURE_MS } from "../server/label-queues";
 import { Github, parsePr } from "../server/github";
 import { PrActions, mergeRoute } from "../server/pr-actions";
@@ -210,9 +211,9 @@ test("1234: whatever state it is in, the queue's check never counts: a PR's CI f
   for (const mine of [MINE, run("acme-queue", "COMPLETED", "FAILURE"), run("acme-queue", "COMPLETED", "CANCELLED"), run("Acme-Queue", "QUEUED", null)]) {
     const s = parsePr(full([run("test", "COMPLETED", "SUCCESS"), mine]), "main", new Date(NOW).toISOString(), ["test", "acme-queue"], LQ);
     assert.deepEqual([s.checksPending, s.checksRunning, s.failedChecks, s.otherFailedChecks, s.cancelledChecks, s.missingChecks, s.checksSeen], [false, false, [], [], undefined, undefined, 1]);
-    // wait_for_checks reads the same snapshot: it ends when the PR's own checks do, not when the PR lands.
+    // wait_for_checks reads the same snapshot: out of the queue it ends when the PR's own checks do.
     const watch = { id: "w", agentId: "a", workspaceId: "ws", prKey: "example/app#1", url: "", createdAt: new Date(NOW - 5e3).toISOString(), until: new Date(NOW + H).toISOString(), answering: false, runningHead: "h1" };
-    assert.equal(watchVerdict(watch, { key: "example/app#1", repo: "example/app", number: 1, error: null, snapshot: s } as WatchedPr, NOW, null).fire?.kind, "passed");
+    assert.equal(watchVerdict(watch, { key: "example/app#1", repo: "example/app", number: 1, error: null, snapshot: { ...s, labels: [] } } as WatchedPr, NOW, null).fire?.kind, "passed");
   }
   assert.deepEqual(parsePr(full([MINE]), "main", "", [], LQ).queueCheck, { title: "Queued, 3rd in line", url: "https://queue.example.com/3" });
   assert.equal(parsePr(full([MINE]), "main", "", [], null).checksRunning, true, "another repository's check of that name is a check");
@@ -720,4 +721,123 @@ test("1235.2: Fast-track from the page takes the whole stack, and one Undo takes
   assert.deepEqual(acts, [{ action: "fast_track", chain: [250, 251, 252] }]);
   assert.deepEqual(undoToast("fast_track", out.results), { message: "Fast-tracked 3 PRs", runs: [{ action: "dequeue", keys: ["example/app#252"] }] });
   assert.deepEqual((await b.batch("dequeue", ["example/app#252"])).refused, []);
+});
+
+test("1234: the queue's check past the pane's page of checks is still not one of the PR's", () => {
+  const node = (labels: string[]) => ({ labels: { nodes: labels.map(name => ({ name })) }, commits: { nodes: [{ commit: { statusCheckRollup: { contexts: { totalCount: 61, nodes: [run("test", "COMPLETED", "SUCCESS")] } } } }] } });
+  assert.equal(factsOf(node(["merge"]), LQ).checksTotal, 60); assert.equal(factsOf(node([]), LQ).checksTotal, 61);
+});
+
+// ── The narrow read, and the agents' waits ───────────────────────────────────
+
+const queuedRow = (n: number, o: Partial<QueuedPr> = {}): QueuedPr => ({ repo: "example/app", number: n, head: `h${n}`, base: "main", labels: ["merge"], queue: LQ, state: { state: "queued", position: null }, ...o });
+const narrow = (n: number, title: string | null, o: Node = {}): Node => ({ state: "OPEN", headRefOid: `h${n}`, baseRefName: "main", labels: { nodes: [{ name: "merge" }] },
+  commits: { nodes: [{ commit: { oid: `h${n}`, checkSuites: { nodes: title ? [{ checkRuns: { nodes: [run("acme-queue", "IN_PROGRESS", null, { title, detailsUrl: "https://queue.example.com/3" })] } }] : [] }, status: null } }] }, ...o });
+function reads(rows: () => QueuedPr[], answer: (n: number) => Node, o: { waited?: string[]; resting?: boolean } = {}) {
+  let now = NOW; const queries: string[] = []; const moved: [string[], boolean][] = [];
+  const api = checkedApi({ graphql: async (_r: string, query: string) => {
+    queries.push(query); const repository: Node = {};
+    for (const [, alias, n] of query.matchAll(/(p\d+):pullRequest\(number:(\d+)\)/g)) repository[alias!] = answer(Number(n));
+    return { data: { rateLimit: { cost: 1, remaining: 4000, limit: 5000, resetAt: "2030-01-01T00:00:00Z" }, r0: repository } };
+  } });
+  const q = new QueueReads(api as never, { tracked: async () => rows(), waited: () => new Map((o.waited ?? []).map(k => [k, NOW])), resting: () => !!o.resting, spent: () => undefined }, () => now);
+  q.onMoved = (keys, left) => { moved.push([keys, left]); };
+  return { q, queries, moved, step: (ms: number) => { now += ms; } };
+}
+
+test("FASTREAD: one read for every queued PR; none for an empty queue or a low budget", async () => {
+  const none = reads(() => [queuedRow(1, { state: null }), queuedRow(2, { queue: OTHER })], n => narrow(n, null));
+  await none.q.tick(); await none.q.looked([]); assert.equal(none.queries.length, 0, "nothing queued: no read");
+  const low = reads(() => [queuedRow(1)], n => narrow(n, null), { resting: true });
+  await low.q.tick(); assert.equal(low.queries.length, 0);
+  const r = reads(() => [queuedRow(1), queuedRow(2)], n => narrow(n, "Testing in batch 12"));
+  await r.q.tick(); assert.equal(r.queries.length, 1, "two PRs, one query");
+  assert.equal(r.q.of("example/app", 2, NOW - 1)?.check?.title, "Testing in batch 12");
+  assert.equal(r.q.of("example/app", 2, NOW), null, "a full read as new says more");
+  assert.deepEqual(r.moved, [], "a new line alone reads nothing in full");
+});
+
+test("FASTREAD: every 30 s when nobody looks, 15 s when an agent waits or the page is open, never both", async () => {
+  const count = async (o: { waited?: string[]; page?: boolean }) => {
+    const r = reads(() => [queuedRow(1)], n => narrow(n, "Queued"), o);
+    // Four minutes of engine ticks, the page's own reads 7 s after each.
+    for (let i = 0; i < 16; i++) { await r.q.tick(); r.step(7_000); if (o.page) await r.q.looked([queuedRow(1), queuedRow(5)]); r.step(8_000); }
+    return r.queries.length;
+  };
+  assert.equal(await count({}), 8);
+  assert.equal(await count({ waited: ["example/app#1"] }), 16);
+  assert.equal(await count({ waited: ["example/app#9"] }), 8, "a wait on a PR in no queue changes nothing");
+  const page = await count({ page: true });
+  assert.ok(page <= 17, `the page's reads carry the engine's: ${page}`);
+  assert.equal(await count({ page: true, waited: ["example/app#1"] }), page);
+});
+
+test("FASTREAD: a PR that lands, leaves or moves is read in full; one Follow-up just labelled keeps its own state", async () => {
+  let answer = (n: number): Node => narrow(n, "Merged", { state: "MERGED" });
+  const r = reads(() => [queuedRow(1)], n => answer(n));
+  await r.q.tick(); assert.deepEqual(r.moved.pop(), [["example/app#1"], true]);
+  answer = n => narrow(n, "Queued", { labels: { nodes: [] } }); r.step(30_000);
+  await r.q.tick(); assert.deepEqual(r.moved.pop(), [["example/app#1"], true]);
+  answer = n => narrow(n, "Merging", { headRefOid: "h9" }); r.step(30_000);
+  await r.q.tick(); assert.deepEqual(r.moved.pop(), [["example/app#1"], false]);
+  // The label went on while a read was on its way: that answer is from before.
+  answer = n => { r.q.forget(`example/app#${n}`); return narrow(n, "Queued", { labels: { nodes: [] } }); }; r.step(30_000);
+  await r.q.tick(); assert.equal(r.q.of("example/app", 1, 0), null); assert.equal(r.moved.length, 0);
+});
+
+test("FASTREAD: its answer is laid over the older read, only for the same head and base", () => {
+  const read = { at: NOW, open: true, head: "h1", base: "main", labels: ["merge", "merge-blocked"], check: { title: "Tests failed in batch 12", url: null } };
+  const row = { labels: ["merge"], queueCheck: { title: "Testing in batch 12", url: null } };
+  assert.deepEqual(withQueueRead(row, { head: "h1", base: "main" }, read), { labels: ["merge", "merge-blocked"], queueCheck: { title: "Tests failed in batch 12", url: null } });
+  assert.equal(withQueueRead(row, { head: "h0", base: "main" }, read), row);
+  assert.deepEqual(withQueueRead(row, { head: "h1", base: "main" }, { ...read, check: null }).queueCheck, row.queueCheck, "no check yet: its last line stays");
+  assert.equal(withQueueRead(row, { head: "h1", base: "main" }, null), row);
+});
+
+test("FASTREAD: the tracked PR's next observation shows the new line without a full read, and a landing reads in full", async () => {
+  const nodes: Record<number, Node> = { 1: full([MINE]) }; const github = new Github(undefined, undefined, undefined, readBack(nodes) as never, () => NOW); github.labelQueues = known(LQ); github.workflow = async () => "github";
+  const p = pr({ key: "example/app#1", number: 1, snapshot: null }); let read: ReturnType<QueueReads["of"]> = null;
+  github.queueReads = { of: () => read, forget() {} };
+  p.snapshot = (await github.observe([p])).get(p.key)!.snapshot; assert.equal(p.snapshot!.queueCheck?.title, "Queued, 3rd in line");
+  const full0 = github.stats.graphql;
+  read = { at: NOW + 1, open: true, head: "h1", base: "main", labels: ["merge"], check: { title: "Testing in batch 12", url: null } };
+  const next = (await github.observe([p], { background: true })).get(p.key)!.snapshot!;
+  assert.equal(next.queueCheck?.title, "Testing in batch 12"); assert.equal(github.stats.graphql, full0, "no read of its own");
+  nodes[1] = full([MINE], { state: "MERGED" }); github.readNext([p.key]);
+  assert.equal((await github.observe([p], { background: true })).get(p.key)!.snapshot!.state, "MERGED");
+});
+
+test("FASTREAD: the page reads again every 15 s while something is queued, and shows the new line", async t => {
+  const looked: number[] = []; let line = "Queued, 3rd in line";
+  const { box: page } = await pageBox(t, () => [pageNode(250, { labels: { nodes: [{ name: "merge" }] }, ...checksOn([MINE]) })], {
+    queueReads: { looked: async rows => { looked.push(rows.filter(r => r.state).length); }, of: (_r, n) => ({ at: NOW + 1, open: true, head: `h${n}`, base: "main", labels: ["merge"], check: { title: line, url: null } }) } });
+  await page.read({ wait: true }); line = "Testing in batch 12";
+  const v = await page.read(); assert.deepEqual(looked, [1]);
+  assert.equal(v.prs[0]!.queueCheck?.title, "Testing in batch 12");
+  assert.equal(queueMoving(v.prs, NOW), true); assert.equal(queueMoving([{ ...v.prs[0]!, labels: [] }], NOW), false);
+});
+
+const wait = (o: Partial<CheckWatch> = {}): CheckWatch => ({ id: "w", agentId: "a", workspaceId: "ws", prKey: "example/app#1", url: "", createdAt: new Date(NOW - 5e3).toISOString(), until: new Date(NOW + H).toISOString(), answering: false, runningHead: "h1", ...o });
+const waited = (o: Partial<Snapshot> = {}): WatchedPr => ({ key: "example/app#1", repo: "example/app", number: 1, error: null, snapshot: { ...parsePr(full([run("test", "COMPLETED", "SUCCESS"), MINE]), "main", new Date(NOW).toISOString(), ["test"], LQ2), queue: LQ2, ...o } }) as WatchedPr;
+
+test("FASTREAD.2: a wait in the queue ends once, with what the queue did", () => {
+  const first = watchVerdict(wait(), waited(), NOW); assert.equal(first.fire, null, "its checks passed: the queue has it now"); assert.equal(first.next.queued, "in");
+  assert.equal(watchVerdict(first.next, waited({ state: "MERGED" }), NOW).fire?.kind, "merged");
+  // Out of the queue: only once it stays out, since a landing takes the label off first.
+  const off = watchVerdict(first.next, waited({ labels: [] }), NOW); assert.equal(off.fire, null);
+  assert.equal(watchVerdict(off.next, waited({ state: "MERGED", labels: [] }), NOW + 30_000).fire?.kind, "merged");
+  assert.equal(watchVerdict(off.next, waited(), NOW + 30_000).next.outAt, undefined, "back in");
+  const out = watchVerdict(off.next, waited({ labels: [] }), NOW + 61_000).fire!; assert.equal(out.kind, "queue-out"); assert.match(out.text, /left the merge queue without merging.*Queued, 3rd in line/);
+  // Only an approval is missing: nothing for the agent to wait on.
+  const needs = watchVerdict(wait(), waited({ reviewDecision: "REVIEW_REQUIRED" }), NOW).fire!; assert.equal(needs.kind, "queue-waits"); assert.match(needs.text, /still needs an approval/);
+  // Its own failed check still ends the wait at once.
+  assert.equal(watchVerdict(first.next, waited({ failedChecks: ["test"] }), NOW).fire?.kind, "failed");
+});
+
+test("FASTREAD.2: a queue that can't merge it ends the wait at once, unless it couldn't already when the wait began", () => {
+  const stuck = waited({ labels: ["merge", "merge-blocked"], queueCheck: { title: "Tests failed in batch 12", url: null }, queueNext: NEXT });
+  const fired = watchVerdict(wait({ queued: "in" }), stuck, NOW).fire!; assert.equal(fired.kind, "queue-stuck"); assert.match(fired.text, /Tests failed in batch 12/); assert.ok(fired.text.includes(NEXT));
+  const just = watchVerdict(wait(), stuck, NOW); assert.equal(just.fire, null, "the agent may have just pushed the fix"); assert.equal(just.next.queued, "stuck");
+  assert.equal(watchVerdict(just.next, waited(), NOW).next.queued, "in");
+  assert.equal(watchVerdict(just.next, { ...stuck, snapshot: { ...stuck.snapshot!, observedAt: new Date(NOW + 11 * 60_000).toISOString() } }, NOW + 11 * 60_000).fire?.kind, "queue-stuck");
 });

@@ -14,13 +14,14 @@ import { githubUsage, withGithub } from "./github-usage";
 import { githubSetup, type GithubSetup } from "./github-setup";
 import { githubOffText, type GithubOff } from "../shared/github-setup";
 import { splitReviewers, TEAM_SLUG, USER_LOGIN } from "../shared/reviewers";
-import { forgeOf, gitlabMrApi, numberOfKey, repoOfKey } from "../shared/forge";
+import { prKeyOf, forgeOf, gitlabMrApi, numberOfKey, repoOfKey } from "../shared/forge";
 import type { Forgejo } from "./forgejo";
 import { realPrError } from "../shared/pr-error";
 import { RERUN_CONCLUSIONS } from "../shared/rerun-checks";
 import { coveredBelow, inQueue, labelQueue, landing, needsCheck, prQueueState, queueCheckOf, queueEventsOf, requeue, resolveQueue, splitQueueCheck, type MergeQueueSetting, type RepoQueue } from "../shared/merge-queue";
 import { pushRestricted, type LabelQueues } from "./label-queues";
 import type { QueueNext } from "./queue-next";
+import { withQueueRead, type QueueReads } from "./queue-reads";
 import type { Gitlab } from "./gitlab";
 import { MERGED_BASE_FIELDS, mergedBase } from "../shared/pr-actions";
 const exec = promisify(execFile);
@@ -327,6 +328,8 @@ export class Github {
   labelQueues: Pick<LabelQueues, "known" | "detect" | "forget"> | null = null;
   /** What the queue says to do about a PR it can't land (invariant 1235). */
   queueNext: Pick<QueueNext, "of"> | null = null;
+  /** The narrow read of PRs in a label queue (invariant FASTREAD). */
+  queueReads: Pick<QueueReads, "of" | "forget"> | null = null;
   /**
    * The queue the repository itself shows. Its rules ride this read, so a repository people push to costs nothing; one
    * whose main takes pushes from an app only is read once (server/label-queues.ts).
@@ -412,6 +415,7 @@ export class Github {
     if (add) for (const l of [label, ...also]) await this.needLabel(pr.repo, l);
     const args = add ? ["api", "--method", "POST", `repos/${pr.repo}/issues/${pr.number}/labels`, ...[label, ...also].flatMap(l => ["-f", `labels[]=${l}`])]
       : ["api", "--method", "DELETE", `repos/${pr.repo}/issues/${pr.number}/labels/${encodeURIComponent(label)}`];
+    this.queueReads?.forget(prKeyOf(pr.repo, pr.number));
     try { await this.write(args, pr.repo, add ? "GitHub did not confirm the merge queue label. Check the PR before trying again." : "GitHub did not confirm removing the merge queue label. Check the PR before trying again."); } catch (error) {
       // Already off the PR (a try before this one, or the queue): what was asked for holds.
       if (add || !/label does not exist/i.test(error instanceof Error ? error.message : "")) throw error;
@@ -546,7 +550,12 @@ export class Github {
     const want = repo.trim().toLowerCase();
     for (const key of [...this.fullAt.keys()]) if (repoOfKey(key).toLowerCase() === want) this.fullAt.delete(key);
   }
-  private noteBudget(owner: string, rate: Node | undefined): void {
+  /** These PRs' next background read is a full one, now: the narrow read saw one land, leave its queue or move (invariant FASTREAD). */
+  readNext(keys: readonly string[]): void { for (const key of keys) if (this.last.has(key)) this.owed.set(key, this.now()); }
+  /** Background reads on this account wait for its reset (`budgetTier`). */
+  resting(owner: string): boolean { const tier = budgetTier(this.budgetOf(owner), this.now()); return tier === "reserve" || tier === "critical"; }
+  /** What a read outside `observe` cost, from its own answer. */
+  noteBudget(owner: string, rate: Node | undefined): void {
     if (!rate || typeof rate.remaining !== "number") return;
     this.keepCounter(owner, { remaining: rate.remaining, resetAt: Date.parse(rate.resetAt) || this.now() + 3_600_000, ...(typeof rate.limit === "number" ? { limit: rate.limit } : {}) });
     this.stats.points += Number(rate.cost) || 0;
@@ -632,6 +641,12 @@ export class Github {
    */
   private withStandings(result: Map<string, Observation>, prs: readonly Pr[]): void {
     const now = this.now();
+    // The narrow read's labels and line, where it is newer than this read (invariant FASTREAD).
+    if (this.queueReads) for (const [key, value] of result) {
+      const s = value.snapshot; if (!s || s.state !== "OPEN" || !labelQueue(s.queue)) continue;
+      const read = withQueueRead(s, s, this.queueReads.of(repoOfKey(key), Number(numberOfKey(key)), Date.parse(s.observedAt)));
+      if (read !== s) result.set(key, { ...value, snapshot: read });
+    }
     if ([...result.values()].some(v => labelQueue(v.snapshot?.queue))) {
       const rows = [...new Map([...this.last, ...result])].flatMap(([key, { snapshot: s }]) => s ? [{ key, repo: repoOfKey(key), number: Number(numberOfKey(key)), open: s.state === "OPEN", head: s.headBranch ?? "", base: s.base, labels: s.labels, queue: s.queue }] : []);
       const above = new Map([...coveredBelow(rows)].map(([row, number]) => [row.key, number]));

@@ -22,6 +22,7 @@ import {
 import { AGENTS_ASK, type ReviewComments } from "../shared/pr-workflow";
 import { blockedByDesign, coveredBelow, hasLabel, inQueue, labelQueue, NO_QUEUE, queueCheckOf, queueEventsOf, queueStuck, resolveQueue, splitQueueCheck, type RepoQueue } from "../shared/merge-queue";
 import type { QueueNext } from "./queue-next";
+import { withQueueRead, type QueuedPr, type QueueReads } from "./queue-reads";
 import { inboxQueueState, mergesStack } from "../shared/pr-inbox";
 import type { Actor } from "../shared/actor";
 import { WriteBehind } from "./write-behind";
@@ -162,8 +163,11 @@ export function factsOf(pr: Node, queue: RepoQueue | null = null): Pick<PrDetail
   }));
   const rollup = pr.commits?.nodes?.[0]?.commit?.statusCheckRollup?.contexts;
   // The newest run of each check only (invariant 497); the total drops the superseded runs too.
-  const nodes = latestChecks<Node>(splitQueueCheck<Node>(rollup?.nodes ?? [], queue).checks);
-  const dropped = (rollup?.nodes?.length ?? 0) - nodes.length;
+  const split = splitQueueCheck<Node>(rollup?.nodes ?? [], queue);
+  const nodes = latestChecks<Node>(split.checks);
+  // A queued PR's head has its queue's check, listed or not: past this page it still isn't one of the PR's.
+  const past = labelQueue(queue) && queue.check && !split.queue.length && (Number(rollup?.totalCount) || 0) > (rollup?.nodes?.length ?? 0) && hasLabel((pr.labels?.nodes ?? []).map((l: Node) => String(l?.name ?? "")), queue.label) ? 1 : 0;
+  const dropped = (rollup?.nodes?.length ?? 0) - nodes.length + past;
   const checks: PrCheck[] = nodes.map((c: Node) => {
     // A cancelled run shows with the skipped ones: never failed (invariant 855).
     const verdict = checkVerdict(c);
@@ -346,6 +350,8 @@ export type PrInboxDeps = {
   labelQueues?: { known(repo: string): RepoQueue | null; want(repo: string): void };
   /** What a label queue says to do about a PR it can't land, once read (invariant 1235). */
   queueNext?: Pick<QueueNext, "of">;
+  /** The narrow read of PRs in a label queue (invariant FASTREAD), shared with the engine. */
+  queueReads?: Pick<QueueReads, "of" | "looked">;
   /** Whether the PR's workspace has its agent on what the queue says (`queueFixing`). */
   queueFixingOf?: (workspace: string, key: string) => boolean | Promise<boolean>;
   /** Whether an agent may add a label queue's label to this PR (`mayLabel`, invariant 1234.3). */
@@ -499,6 +505,7 @@ export class PrInbox {
     if (o.settle) await Promise.race([this.batches, new Promise<void>(r => { const t = setTimeout(r, SETTLE_MAX_MS); t.unref?.(); })]);
     if (!await this.listable()) return { ...await this.view(null), listable: false };
     await this.load();
+    await this.lookAtQueues();
     const c = this.cache;
     const due = !c || o.fresh || c.partial || c.stale || cacheAge(this.now(), c.at) >= OPEN_MS;
     if (!due) return this.view(c);
@@ -506,6 +513,13 @@ export class PrInbox {
     if (o.wait) return this.view(await search);
     search.catch(() => undefined);
     return this.view(c);
+  }
+  /** The open page's queued rows, read by the narrow read (invariant FASTREAD) before the page answers; nothing queued: no read. */
+  private async lookAtQueues(): Promise<void> {
+    const c = this.cache; const reads = this.d.queueReads;
+    if (!c || !reads || !c.prs.some(p => labelQueue(this.d.labelQueues?.known(p.repo) ?? p.queue))) return;
+    const rows = await this.queuesOf(c.prs);
+    await reads.looked(rows.map((p): QueuedPr => ({ repo: p.repo, number: p.number, head: p.headSha, base: p.baseRef, labels: p.labels ?? null, queue: p.queue ?? null, state: inboxQueueState(p, this.now()) })));
   }
   /** The badge's read: the cache only (the saved copy after a restart), refreshed every BADGE_MS while the feature is on. */
   async badge(): Promise<PrInboxView> {
@@ -752,7 +766,8 @@ export class PrInbox {
   }
   private async queuesOf(prs: InboxPr[]): Promise<InboxPr[]> {
     const queueFor = this.d.queueFor; if (!queueFor) return prs;
-    const settled = await this.settledQueues(prs, queueFor);
+    const at = this.cache?.at ?? 0;
+    const settled = (await this.settledQueues(prs, queueFor)).map(p => labelQueue(p.queue) && p.state === "OPEN" ? withQueueRead(p, { head: p.headSha, base: p.baseRef }, this.d.queueReads?.of(p.repo, p.number, at) ?? null) : p);
     // The PRs in a label queue through one above them. A pane's lone PR takes its stack from the list.
     const others = settled.some(p => labelQueue(p.queue)) ? (this.cache?.prs ?? []).filter(x => !settled.some(p => p.number === x.number && p.repo === x.repo)).map(x => ({ ...x, queue: this.d.labelQueues?.known(x.repo) ?? x.queue })) : [];
     const above = coveredBelow([...settled, ...others].map(p => ({ key: prKey(p), repo: p.repo, number: p.number, open: p.state === "OPEN", head: p.headRef, base: p.baseRef, labels: p.labels, queue: p.queue })));

@@ -31,6 +31,10 @@ caller's own workspace (the caller is `context.agent.id`; there is no `agentId` 
      failures once nothing runs;
    - merged, closed, or a merge conflict, whichever comes first;
    - a check cancelled with nothing newer, a required one or one that kept a required check from reporting, once nothing runs and the head has been quiet 3 minutes;
+   - in a queue joined by a label (invariant FASTREAD.2), checks passing isn't the end: the wait goes on until the PR merges,
+     has been out of the queue for a minute (`WATCH_OUT_MS`; a landing takes the label off seconds before it reads
+     merged), the queue can't merge it, or only an approval is missing. One the queue already couldn't merge when the wait
+     began is said after 10 minutes (`WATCH_RETRY_MS`): the agent may have just pushed the fix;
    - the time limit ran out (3 h by default, at most 12 h, like Wait's jobs).
 5. One-shot: a verdict, the PR leaving the workspace, or `cancel: true` ends the watch. Asking again for the same PR
    restarts its clock.
@@ -51,7 +55,8 @@ and the developer decides when those go out.
   itself: it judges the observations the engine's passes already made. A watched PR counts as due at the running-checks
   cadence (`watchedSince` in `dueForRead`, `shared/poll.ts`): once after its wait began, then at most every 30 s (2 min
   once checks run past 10 min), as a probe unless the probe sees a change, and never past the reserve or for a merged
-  or closed PR. Guarded by `tests/wait-for-checks.test.ts`.
+  or closed PR. Guarded by `tests/wait-for-checks.test.ts`. A wait on a PR in a label queue makes that queue's own narrow
+  read run every 15 s instead of 30 s (invariant FASTREAD, [prs.md](prs.md#label-queues)).
 - **A requested verdict reopens an unloaded agent** (`a-requested-verdict-reopens-an-unloaded-agent`, renamed from
   `a-watch-never-wakes-a-closed-agent`). Paseo's `closed` means the runtime was unloaded (idle cleanup, shutdown or
   provider retirement). The requested verdict still arrives once: sending reopens it. A running agent waits for its
