@@ -158,11 +158,13 @@ try {
       const at = Object.values(config.mcpServers ?? {}).find(s => s?.type === "http"); const session = {}; let id = 1;
       await mcp(at, session, { id: id++, method: "initialize", params: { protocolVersion: "2025-03-26", capabilities: {}, clientInfo: { name: "follow-native-check", version: "1" } } });
       await mcp(at, session, { method: "notifications/initialized" });
-      return async (name, args) => {
+      const raw = async (name, args) => {
         const reply = await mcp(at, session, { id: id++, method: "tools/call", params: { name, arguments: args } });
         if (reply.isError) throw new Error(`${name}: ${reply.content?.map(p => p.text).join(" ")}`);
-        return reply.structuredContent ?? replyJson(reply);
+        return reply;
       };
+      const call = async (name, args) => { const reply = await raw(name, args); return reply.structuredContent ?? replyJson(reply); };
+      return Object.assign(call, { text: async (name, args) => (await raw(name, args)).content?.map(p => p.text ?? "").join("\n") ?? "" });
     };
     const main = await asAgent(trackedAgent.id);
     const made = await main("follow_update_obligation", { title: "Tidy the copy", status: "working" });
@@ -172,10 +174,23 @@ try {
     const task = async () => (await client.invokePluginRpc("follow-up", "follow.get", { workspaceId: trackedWorkspace.id })).workspace.obligations.find(o => o.id === taskId);
     for (let i = 0; i < 60 && !(await task())?.linked?.length; i++) await sleep(250);
     assert.deepEqual((await task()).linked?.map(l => l.agentId), [childId], "the agent another agent started is linked to the task its brief names");
-    await (await asAgent(childId))("follow_register_pr", { repo: "example/app", number: 7, stack: "tidy-copy" });
+    const worker = await asAgent(childId);
+    await worker("follow_register_pr", { repo: "example/app", number: 7, stack: "tidy-copy" });
     const pr = (await client.invokePluginRpc("follow-up", "follow.get", { workspaceId: trackedWorkspace.id })).workspace.prs.find(p => p.number === 7);
     assert.equal(pr?.registeredAgentId, childId, "and registers its task's PR as its owner");
-    result.handOff = { linked: true, registered: true };
+    // the-task-is-the-report: the main agent (no hook runs in this provider) hears the update in its next Follow-up reply,
+    // once; in the dry run it hears nothing and task-updates.jsonl has the words.
+    const report = (status, evidence) => worker.text("follow_update_obligation", { id: taskId, status, evidence });
+    const look = () => main.text("follow_workspace_status", {});
+    assert.doesNotMatch(await report("working", "Half the copy tidied"), /will hear this/, "a dry run promises nothing");
+    assert.doesNotMatch(await look(), /since you last heard/, "a dry run says nothing");
+    const updateLog = async () => (await readFile(join(home, "plugin-data/follow-up/task-updates.jsonl"), "utf8")).trim().split("\n").map(l => JSON.parse(l));
+    assert.deepEqual((await updateLog()).map(l => [l.how, l.dryRun]), [["reply", true]], "and logs it");
+    await client.invokePluginRpc("follow-up", "follow.set-agent-setting", { task_updates: { dry_run: false } });
+    assert.match(await report("done", "Copy tidied and checked"), /will hear this/, "live: the agent is told no message is needed");
+    assert.match(await look(), /1 task was updated since you last heard:\n- Done: .*Copy tidied and checked/, "the main agent hears it");
+    assert.doesNotMatch(await look(), /since you last heard/, "once");
+    result.handOff = { linked: true, registered: true, heard: true };
   }
   const pid = Number((await readFile(join(home, "plugin-data/follow-up/worker.lock"), "utf8").catch(() => "")).split(":")[0]);
   if (pid > 0) result.workerRssMb = Math.round(Number(/VmRSS:\s+(\d+)/.exec(await readFile(`/proc/${pid}/status`, "utf8"))[1]) / 1024);

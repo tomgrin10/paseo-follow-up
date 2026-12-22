@@ -703,7 +703,7 @@ waiting one, and a waiting one says what moves it ("Check alert emails in stagin
     once, while One list of tasks nothing moves is on (invariant 876.2). The count never continues a turn by itself:
     it rides on a turn end that continues anyway, else on the next prompt's hook text (invariant 876.3).
     Providers without the hook don't hear the roll-up yet.
-  - **The task is the report** (`the-task-is-the-report`; `shared/task-updates.ts` the rule, `server/task-updates.ts`
+  - **The task is the report** (invariant 1217, `the-task-is-the-report`; `shared/task-updates.ts` the rule, `server/task-updates.ts`
     the worker's side; feature `task-updates`, gate `task-updates:say`, on by default, and in a dry run by default). An
     `update_obligation` by anyone but the main agent that changes the task's status, evidence or ask marks it
     (`Obligation.unheard`: when, by whom, and `wakeAt` when it leaves something to do), as does Follow-up's own close of
