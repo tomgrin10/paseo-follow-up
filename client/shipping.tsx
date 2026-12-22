@@ -26,7 +26,7 @@ import { overviewKey } from "./keys";
 import { Field } from "./field";
 import { useText } from "./i18n";
 import { forgeOf } from "../shared/forge";
-import { GRAPHITE_DEFAULT_LABEL, queueLineShown, queueSettingsLine, type MergeQueueSetting } from "../shared/merge-queue";
+import { GRAPHITE_DEFAULT_LABEL, labelClashes, queueLineShown, queueSettingsLine, type MergeQueueSetting } from "../shared/merge-queue";
 
 export const shippingKey = ["follow-up", "pr-workflow"];
 type Write = z.input<typeof setPrWorkflowInputSchema>;
@@ -246,8 +246,9 @@ function QueueSelect({ row, theme, compact, onSave }: { row: RepoWorkflowView; t
   const [check, setCheck] = useState((setting?.kind === "label" ? setting.check : undefined) ?? row.queue?.check ?? "");
   const named = (v: string) => /^\S(.{0,48}\S)?$/.test(v.trim());
   // One label can't mean two things: the queue would be joined, or asked for help, by the wrong one.
-  const names = [draft, needsYou, fast].map(v => v.trim().toLowerCase()).filter(Boolean);
-  const valid = named(draft) && (editing !== "label" || new Set(names).size === names.length);
+  const clashes = editing === "label" ? labelClashes([draft, needsYou, fast]) : [];
+  const twice = (v: string) => clashes.includes(v.trim().toLowerCase());
+  const valid = named(draft) && !clashes.length;
   const line = row.queue ? queueSettingsLine(row.queue, tr) : null;
   const hint = line ? `${line.text} · ${line.from}` : tr("prs.queue.settings.fromNone");
   const shown = editing ?? (setting ? setting.kind : "auto");
@@ -289,14 +290,15 @@ function QueueSelect({ row, theme, compact, onSave }: { row: RepoWorkflowView; t
       }} />
     {editing && <SubmitScope enabled={valid} onSubmit={save} style={{ gap: 8, paddingHorizontal: compact ? 16 : 14, paddingBottom: 12 }}>
       <View style={pair}>
-        {field(tr("prs.queue.settings.label"), draft, setDraft, editing === "label" ? tr("prs.queue.settings.mergeLabel") : tr("prs.queue.settings.labelHint"), { max: 50, focus: true, bad: !!draft && !valid })}
+        {field(tr("prs.queue.settings.label"), draft, setDraft, editing === "label" ? tr("prs.queue.settings.mergeLabel") : tr("prs.queue.settings.labelHint"), { max: 50, focus: true, bad: !!draft && (!named(draft) || twice(draft)) })}
         {editing === "label" && field(tr("prs.queue.settings.check"), check, setCheck, tr("prs.queue.settings.checkHint"), { max: 100 })}
         {editing === "graphite" && buttons}
       </View>
       {editing === "label" && <View style={pair}>
-        {field(tr("prs.queue.settings.needsYou"), needsYou, setNeedsYou, tr("prs.queue.settings.needsYouHint"), { max: 50 })}
-        {field(tr("prs.queue.settings.fast"), fast, setFast, tr("prs.queue.settings.fastHint"), { max: 50 })}
+        {field(tr("prs.queue.settings.needsYou"), needsYou, setNeedsYou, tr("prs.queue.settings.needsYouHint"), { max: 50, bad: twice(needsYou) })}
+        {field(tr("prs.queue.settings.fast"), fast, setFast, tr("prs.queue.settings.fastHint"), { max: 50, bad: twice(fast) })}
       </View>}
+      {!!clashes.length && <Text accessibilityLiveRegion="polite" style={[t.meta, { color: c.statusDanger }]}>{tr("prs.queue.settings.clash")}</Text>}
       {editing === "label" && buttons}
     </SubmitScope>}
     {editing === "graphite" && <Text style={[t.meta, { paddingHorizontal: compact ? 16 : 14, paddingBottom: 10 }]}>{tr("prs.queue.settings.labelHint")}</Text>}

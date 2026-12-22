@@ -29,11 +29,17 @@ const labelSchema = lazySchema(() => z.string().trim().min(1).max(50));
 /** A queue's own check, by the name GitHub lists it under. */
 const checkSchema = lazySchema(() => z.string().trim().min(1).max(100));
 /** The developer's setting for one repository (Settings → Pull requests, `set_pr_workflow` `mergeQueue`); absent: detect. */
+/** The labels named more than once, lowercased (GitHub's label names ignore case); empty ones don't count. */
+export function labelClashes(names: readonly (string | undefined)[]): string[] {
+  const all = names.map(n => (n ?? "").trim().toLowerCase()).filter(Boolean);
+  return [...new Set(all.filter((n, i) => all.indexOf(n) !== i))];
+}
 export const mergeQueueSettingSchema = lazySchema(() => z.discriminatedUnion("kind", [
   z.strictObject({ kind: z.literal("none") }),
   z.strictObject({ kind: z.literal("github") }),
   z.strictObject({ kind: z.literal("graphite"), label: labelSchema }),
-  z.strictObject({ kind: z.literal("label"), label: labelSchema, check: checkSchema.optional(), needsYou: labelSchema.optional(), fast: labelSchema.optional() }),
+  z.strictObject({ kind: z.literal("label"), label: labelSchema, check: checkSchema.optional(), needsYou: labelSchema.optional(), fast: labelSchema.optional() })
+    .refine(s => !labelClashes([s.label, s.needsYou, s.fast]).length, "One label can't mean two things: label, needsYou and fast each need their own."),
 ]));
 export type MergeQueueSetting = z.infer<typeof mergeQueueSettingSchema>;
 /** What a repository merges through, as resolved: `from` says how it's known (Settings shows it). */

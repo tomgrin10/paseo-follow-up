@@ -9,7 +9,7 @@ import { completionCheck, liveWorkingTask, quotaHold, statusKnown, summary, type
 import { finishedPr, prState } from "./finished";
 import { finished } from "./finish";
 import type { ListBatch as Batch, ListPr as Pr, ListWorkspace as Workspace } from "./list";
-import { BASELINE_REASON, backlogOnly, MAIN_CLOSED_FINISH, MAIN_CLOSED_SEND, STALE_REASON, MAIN_WAIT, NO_PROGRESS_CAP, QUIET_WAIT, holdsQueue, mainWait, personPart, repairable, QUEUE_TASK, queueRetrying, queueTask, reviewAsks, stuckBatch } from "./send-decision";
+import { BASELINE_REASON, backlogOnly, MAIN_CLOSED_FINISH, MAIN_CLOSED_SEND, STALE_REASON, MAIN_WAIT, NO_PROGRESS_CAP, QUIET_WAIT, holdsQueue, mainWait, personPart, repairable, QUEUE_TASK, queueAskedAgain, queueRetrying, queueTask, reviewAsks, stuckBatch } from "./send-decision";
 import { mainClosed } from "./main-closed";
 import { movingLine, waitingOn, workingLine } from "./task-status";
 import { owedTask } from "./task-view";
@@ -247,11 +247,14 @@ export function partTitle(t: Pick<Task, "kind" | "title">, ref?: string): string
   if (ref === undefined) return `Part of ${t.title} waits on a person`;
   return t.kind === "review" ? `Part of ${ref} waits on its reviewer` : `Part of ${ref} waits on a person`;
 }
-/** What the queue says about a PR it can't land, for the developer's item: its line, then its next step. */
+/**
+ * What the queue says about a PR it can't land, for the developer's item: its line and its next step. A label that never
+ * came off is named too: the line may say no failure by then ("Testing in batch 14"), or nothing.
+ */
 function queueAsk(w: Workspace, key: string, now: number): string {
   const s = w.prs.find(p => p.key === key); const q = s ? prQueueState(s, now) : null;
   const said = queueStuck(q) ? [q.line, q.next].filter(Boolean).map(x => /[.!?\u2026]$/.test(x!) ? x! : `${x}.`).join(" ") : "";
-  return `${said ? `${said} ` : ""}${capitalize(agentName(w))} tried once.`;
+  return `${said ? `${said} ` : ""}The agent tried once${queueAskedAgain(w, key) ? "" : `, and the queue's label ${prQueue(s?.snapshot).needsYou ?? ""} is still on`}.`;
 }
 /** A capped task's Needs-you title: what is still wrong, in plain words. */
 export function cappedTitle(t: Pick<Task, "kind" | "target" | "title"> & Partial<Pick<Task, "key">>): string {

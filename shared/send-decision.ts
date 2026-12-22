@@ -226,14 +226,25 @@ export const queueTask = (t: Pick<Task, "key">) => t.key.startsWith(QUEUE_TASK);
 export const sendCap = (t: Pick<Task, "key">) => queueTask(t) ? 1 : NO_PROGRESS_CAP;
 /** How long the queue gets to try again after its PR's fix, before the same label counts as the same problem. */
 export const QUEUE_RETRY_MS = 10 * 60_000;
+/** The newest repair that went out for what this PR's queue says. */
+const queueSent = (w: { batches: readonly Batch[] }, key: string) => w.batches.findLast(b => (b.state === "sending" || !!b.sentAt && b.state !== "cancelled") && b.tasks.some(t => t.key === `${QUEUE_TASK}${key}`));
+/** The queue put its needs-a-person label on this PR once more after that repair was answered. */
+export function queueAskedAgain(w: { batches: readonly Batch[]; prs: readonly ListPr[] }, key: string): boolean {
+  const at = Date.parse(queueSent(w, key)?.settledAt ?? ""); const s = w.prs.find(p => p.key === key)?.snapshot; const label = prQueue(s).needsYou;
+  return !!label && (s?.queueEvents ?? []).some(e => e.kind === "labeled" && hasLabel([e.label ?? ""], label) && Date.parse(e.at) > at);
+}
+/**
+ * The problem a queue repair stands for (invariant 1235): the one its last repair went out for, whatever the queue's line
+ * says since (it moves by itself: no check on the new head, "Testing", "Queued"). Null once the queue put its label on
+ * again after the answer, or before any repair: then the line says which problem it is.
+ */
+export const queueSameProblem = (w: { batches: readonly Batch[]; prs: readonly ListPr[] }, key: string): string | null =>
+  queueAskedAgain(w, key) ? null : queueSent(w, key)?.tasks.find(t => t.key === `${QUEUE_TASK}${key}`)?.fingerprint ?? null;
 /** The agent answered and the queue hasn't had its time to try again, nor put its label on once more. */
-export function queueRetrying(w: Pick<Workspace, "batches" | "prs">, t: Pick<Task, "key" | "fingerprint" | "target">, now: number): boolean {
+export function queueRetrying(w: Pick<Workspace, "batches" | "prs">, t: Pick<Task, "key" | "target">, now: number): boolean {
   if (!queueTask(t)) return false;
-  const sent = w.batches.findLast(b => b.state === "completed" && !!b.sentAt && b.tasks.some(x => conditionId(x) === conditionId(t)));
-  const at = Date.parse(sent?.settledAt ?? ""); if (!(now - at < QUEUE_RETRY_MS)) return false;
-  const s = w.prs.find(p => p.key === t.target)?.snapshot; const label = prQueue(s).needsYou;
-  const again = (s?.queueEvents ?? []).findLast(e => e.kind === "labeled" && !!label && hasLabel([e.label ?? ""], label));
-  return !again || Date.parse(again.at) <= at;
+  const sent = queueSent(w, t.target);
+  return sent?.state === "completed" && now - Date.parse(sent.settledAt ?? "") < QUEUE_RETRY_MS && !queueAskedAgain(w, t.target);
 }
 /** The condition went out as often as it may unchanged (`sendCap`): it stops going out on its own, and only it (Q49). */
 export const isCapped = (w: Pick<Workspace, "batches" | "taskRetries">, t: Pick<Task, "key" | "fingerprint">) => noProgressSends(w, t) >= sendCap(t);

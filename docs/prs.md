@@ -568,7 +568,8 @@ setting; Settings suggests labels whose words say so (`likelyOthers`).
   Follow-up acts on: a title's words are shown, never understood, and waiting for an approval never sets it. The PR's agent
   gets one repair (`queue:<PR>` in `tasksFor`), in the queue's words with its next step, and is told to leave the labels
   alone. Until then, and for `QUEUE_RETRY_MS` (10 minutes) after its answer unless the label is put on again, the row stays
-  in Merging (`queueFixing`). The same problem after that (its line without its numbers, `queueProblem`) is one Needs-you
+  in Merging (`queueFixing`). The queue's line moves by itself meanwhile, so it stays the same problem until the queue puts its label on again
+  after the answer (`queueSameProblem`). The label still on after that, or back with the same line without its numbers (`queueProblem`), is one Needs-you
   item with Retry, and the row is in Returned to you, in red. With no agent on it the row is there at once.
 - **The next step** (`server/queue-next.ts`) is the first plain line of the check's summary: one read per stuck PR and line
   (1 point, path PR status, quick checks), since a summary is too long to ask for with every check.

@@ -274,6 +274,8 @@ export default texts(() => ({
           "Field, and above suggested labels: the label that puts a PR at the front of the merge queue."],
         fastHint: ["Label that fast-tracks (optional)",
           "Placeholder of that field."],
+        clash: ["Each of these needs its own label",
+          "Under the label fields, in red, while two of them name the same label; Save is off until they differ."],
         mergeLabel: ["Label that merges a PR",
           "Placeholder of the label field when the merge queue is \"A label\"."],
         label: ["Label",

@@ -58,12 +58,14 @@ async function personShots({ shoot: shootAny, call }) {
       if (size === "1440") await r.click({ button: "right" }); else { const b = await r.boundingBox(); await page.mouse.move(b.x + 200, b.y + 16); await page.mouse.down(); await page.waitForTimeout(700); await page.mouse.up(); }
       await visible(page.getByText("Fast-track", { exact: true })).waitFor({ timeout: 10_000 }); await page.waitForTimeout(400); await note(page, name("fast"), ["Fast-track"]);
     });
-    await shoot(name("setting"), vp, theme, async page => {
+    // "clash": one label in two fields; both are red, and a line says why Save is off.
+    for (const clash of [false, true]) await shoot(name(clash ? "clash" : "setting"), vp, theme, async page => {
       await page.setViewportSize(vp); await openSettingsAt(page, "reviewers", vp); const line = visible(page.getByText(/Adds the label merge/));
       if (!await line.waitFor({ timeout: 8_000 }).then(() => true, () => false)) { const fold = visible(page.getByText("Repositories", { exact: true })); await fold.scrollIntoViewIfNeeded(); await fold.click(); }
       await centre(page, line); await page.getByText("A label · merge", { exact: true }).filter({ visible: true }).last().click();
       await visible(page.getByText("A label · merge", { exact: true })).waitFor(); await page.getByText("A label · merge", { exact: true }).filter({ visible: true }).last().click();
       const field = visible(page.getByLabel("Needs a person")); await centre(page, field); results.push({ shot: name("setting"), overflow: await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth + 1), ...(await field.inputValue() === "merge-blocked" ? {} : { error: "the saved label isn't in its field" }) }); await note(page, `${name("setting")} names`, ["Label", "Status check", "Needs a person", "Fast-track"]);
+      if (clash) { await visible(page.getByLabel("Fast-track", { exact: true })).fill("Merge-Blocked"); await page.waitForTimeout(400); await note(page, name("clash"), ["Each of these needs its own label"]); }
       return vp.width >= 768 ? { x: 400, y: 0, width: vp.width - 400, height: vp.height } : undefined;
     });
   }

@@ -396,9 +396,10 @@ export class PrActions {
           if (above) throw new Error(english("prs.queue.removeAbove", { pr: refOf(target.repo, target.number), top: refOf(target.repo, above) }));
           if (joinsByLabel(queue)) {
             if (!gh.queueLabel) throw new Error("Removing from the merge queue isn't available here.");
-            await gh.queueLabel(target, queue.label, false);
-            // Its fast-track goes too, or a later merge would jump the line by a leftover label (invariant 1235.2).
+            // Its fast-track goes first: if that fails the PR is still in the queue, so Remove can finish the job. Left
+            // behind, it would make a later merge jump the line (invariant 1235.2).
             if (labelQueue(queue) && queue.fast && hasLabel(target.snapshot!.labels, queue.fast)) await gh.queueLabel(target, queue.fast, false);
+            await gh.queueLabel(target, queue.label, false);
           } else if (queue.kind === "github") {
             if (!gh.dequeue) throw new Error("Removing from the merge queue isn't available here.");
             await gh.dequeue(target);

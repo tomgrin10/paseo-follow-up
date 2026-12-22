@@ -412,7 +412,10 @@ export class Github {
     if (add) for (const l of [label, ...also]) await this.needLabel(pr.repo, l);
     const args = add ? ["api", "--method", "POST", `repos/${pr.repo}/issues/${pr.number}/labels`, ...[label, ...also].flatMap(l => ["-f", `labels[]=${l}`])]
       : ["api", "--method", "DELETE", `repos/${pr.repo}/issues/${pr.number}/labels/${encodeURIComponent(label)}`];
-    return this.write(args, pr.repo, add ? "GitHub did not confirm the merge queue label. Check the PR before trying again." : "GitHub did not confirm removing the merge queue label. Check the PR before trying again.");
+    try { await this.write(args, pr.repo, add ? "GitHub did not confirm the merge queue label. Check the PR before trying again." : "GitHub did not confirm removing the merge queue label. Check the PR before trying again."); } catch (error) {
+      // Already off the PR (a try before this one, or the queue): what was asked for holds.
+      if (add || !/label does not exist/i.test(error instanceof Error ? error.message : "")) throw error;
+    }
   }
   /** GitHub makes a label it doesn't have, on the PR too: one renamed or deleted is refused, and what is known of the queue read again. */
   private async needLabel(repo: string, label: string): Promise<void> {

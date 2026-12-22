@@ -311,6 +311,8 @@ function pulls() {
       280: { title: "Add the ledger migration", state: "OPEN", author: "dana", conflict: true, checks: [ok("test"), ok("lint")] },
       281: { title: "Backfill ledger rows", state: "OPEN", author: "dana", conflict: true, checks: [ok("test"), ok("lint")] },
     } : {}),
+    // queue-needs-you only (invariant 1235): a PR its merge queue can't land; the scene moves its queue's line and label.
+    ...(only.includes("queue-needs-you") ? { 286: { title: "Round invoice totals to the cent", state: "OPEN", author: "dana", approved: true, reviewed: ["ravi"], checks: [ok("test"), ok("lint")] } } : {}),
     // closed-settled only (closed-prs-are-settled): an all-closed workspace and one with merged, closed and open PRs.
     ...(only.includes("closed-settled") ? {
       301: { title: "Parse the legacy CSV importer format", state: "CLOSED", author: "dana", checks: [ok("test"), ok("lint")] },
@@ -498,8 +500,12 @@ for (const m of query.matchAll(/(p\\d+):pullRequest\\(number:(\\d+)\\)/g)) {
     baseRef: { branchProtectionRule: base === "main" ? { requiredStatusCheckContexts: ["test", "lint"] } : null, associatedPullRequests: { nodes: base === "main" ? [] : [{ number: Number(base.slice(7)), headRefName: base, state: d[Number(base.slice(7))]?.state ?? "OPEN", headRepository: { nameWithOwner: p.repo ?? "example/app" } }] } },
     reviewThreads: { pageInfo: { hasNextPage: false }, nodes: Array.from({ length: p.threads ?? 0 }, (_, i) => ({ id: "thread-" + n + "-" + i, isResolved: false, comments: { nodes: [{ updatedAt: (p.replies && p.replies[i]) || "2026-03-04T08:30:00Z" }] } })) },
     commits: { nodes: [{ commit: { statusCheckRollup: { contexts: { pageInfo: { hasNextPage: false }, nodes: p.checks ?? [] } } } }] },
+    ...(p.labels ? { labels: { nodes: p.labels.map(name => ({ name })) }, queueEvents: { nodes: (p.labelled ?? []).map(e => ({ __typename: "LabeledEvent", createdAt: e.at, label: { name: e.label }, actor: { __typename: "Bot" } })) } } : {}),
     ...(p.files ? { files: { nodes: p.files.map(path => ({ path })) } } : {}) };
 }
+// A label queue's next step, read for the one PR it can't land (server/queue-next.ts).
+const asked = /[^:]pullRequest\\(number:(\\d+)\\)/.exec(query);
+if (asked && query.includes("checkSuites(first:5")) repository.pullRequest = { commits: { nodes: [{ commit: { checkSuites: { nodes: [{ checkRuns: { nodes: [{ summary: d[asked[1]]?.next ?? "", startedAt: "2026-03-04T08:00:00Z" }] } }] } } }] } };
 // pr-stats-settings: the opt-in sheet's estimate (search issueCount + repository id, with GitHub's rateLimit).
 const stats = query.includes("search(") ? { search: { issueCount: d._statsSearch ?? 0 }, rateLimit: d._rate ?? { cost: 1, remaining: 4800, resetAt: new Date(Date.now() + 3600000).toISOString(), limit: 5000 } } : {};
 if (stats.search) repository.id = "R_kgDOexample";
