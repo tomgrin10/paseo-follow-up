@@ -3,7 +3,7 @@
  * only about a Reply on a row with a secret field: it goes to the agent's chat, and pasting just the key there is the
  * likeliest mistake. So it is strict: a known key shape, a private key, a Bearer token, a URL with a password, a value
  * given to a secret's name, a random-looking run of characters, or a reply that is nothing but one long unbroken token.
- * A 40-character commit hash, a UUID, a plain URL, a path, a variable and ordinary words go through.
+ * A 40-character commit hash, an image digest, a UUID, an email address, a plain URL, a path, a variable and ordinary words go through.
  *
  * Returns the value itself (what "Put it in the field" moves; the whole reply when that is all it is), or null. Never log
  * or quote what it returns.
@@ -30,7 +30,9 @@ const KEYS: readonly RegExp[] = [
   /\b[a-z][a-z0-9+.-]*:\/\/[^\s/@:]*:(?!\d+(?:[/?#]|$))[^\s@]+@[^\s"'`]+/i,
 ];
 
-const HASH_OR_UUID = /\b(?:[0-9a-f]{40}|[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})\b/gi;
+const HASH_OR_UUID = /\b(?:sha256:[0-9a-f]{64}|[0-9a-f]{40}|[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})\b/gi;
+/** An email address, a service account's too, unless its name is random characters. */
+const isEmail = (s: string) => { const name = /^([\w.+-]+)@[a-z0-9-]+(?:\.[a-z0-9-]+)*\.[a-z]{2,}$/i.exec(s)?.[1]; return !!name && !name.split(/[-_.+]/).some(p => p.length >= 16 && random(p)); };
 const URL_ALONE = /^[a-z][a-z0-9+.-]*:\/\/\S+$/i;
 const unquote = (s: string) => /^(["'`])([\s\S]*)\1[,;]?$/.exec(s)?.[2]?.trim() ?? s;
 /** How long its runs of one kind are ("UserCard2" is User, Card, 2): words run long, random characters switch kind every one or two. */
@@ -45,7 +47,7 @@ const isPath = (s: string) => {
 };
 /** A variable, a placeholder, a word for nothing: not a value. */
 const NO_VALUE = /^(?:\$|%\w+%$|<|\{|\.{3}|\u2026|\*+$|x+$|(?:true|false|null|none|empty|missing|unset|undefined|expired|invalid)[.,;!?]?$)/i;
-const plain = (s: string) => NO_VALUE.test(s) || isPath(s) || URL_ALONE.test(s) || (rest => rest !== s && !random(rest))(s.replace(HASH_OR_UUID, ""));
+const plain = (s: string) => NO_VALUE.test(s) || isEmail(s) || isPath(s) || URL_ALONE.test(s) || (rest => rest !== s && !random(rest))(s.replace(HASH_OR_UUID, ""));
 
 /** The value a secret's name is given: `NAME=value`, `NAME: value`. The asked name, or any NAME that says it is one. */
 function named(text: string, name?: string | null): string | null {

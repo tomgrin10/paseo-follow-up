@@ -250,7 +250,7 @@ test("an ordinary reply on a secret's row goes through", () => {
     "https://example.com/acme/app/actions/runs/1234567890123?check_suite_focus=true&token_kind=short", "https://example.com:8443/acme/app@v2", "see https://example.com/a and https://example.com/b",
     "/srv/acme/config/production/tokens-2026-12.json", "read /srv/acme/config/production/tokens-2026-12.json", "~/acme/config/staging.env", "src/components/UserCard2/getUserByIdAndName.tsx",
     "use ACME_TOKEN from the vault", "ACME_STAGING_API_TOKEN", "ACME_TOKEN=$OTHER_TOKEN", "ACME_TOKEN=${OTHER_TOKEN}", "set ACME_TOKEN=/etc/acme/token", "ACME_TOKEN=<your token>", "ACME_TOKEN: why do you need it?", "ACME_TOKEN: expired",
-    "sk-learn is fine", "npm_config_registry is wrong", "bearer authentication is off", "use acme-export-api-7d9f8b6c5d-x2k9p for it", "call getUserByIdAndNameFromCache2 first", "it's v2.10.0-beta.9, see #12 and EX-1234"]) assert.equal(keyIn(ok, "ACME_TOKEN"), null, ok);
+    "acme-exporter@example-project.iam.gserviceaccount.com", `sha256:${"0f3a9c1e".repeat(8)}`, `example/app@sha256:${"0f3a9c1e".repeat(8)}`, "sk-learn is fine", "npm_config_registry is wrong", "bearer authentication is off", "use acme-export-api-7d9f8b6c5d-x2k9p for it", "call getUserByIdAndNameFromCache2 first", "it's v2.10.0-beta.9, see #12 and EX-1234"]) assert.equal(keyIn(ok, "ACME_TOKEN"), null, ok);
 });
 
 const world = (over: Partial<ReplyWorld> & { w?: Workspace; items?: any } = {}): ReplyWorld => ({ workspaces: [over.w ?? workspace({ prs: [] })], home: [], issues: [], items: () => Object.values(ROWS), assistant: "assistant-agent", alive: () => true, card: () => null, ...over });
