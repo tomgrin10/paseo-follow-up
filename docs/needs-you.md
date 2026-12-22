@@ -954,9 +954,13 @@ fields. Code: `shared/item-reply.ts` (who gets the words and what they read), `s
 - **What the agent reads.** One message, "Reply about "<title>" (<kind>; <id>). It's still open." and the words, so
   "why do you need this?" is clear without a lookup. It goes through the message queue, once per press and its retries.
 - **A reply settles only what words can answer.** Everything else stays where it is, keeps its own button and says
-  "You replied · 5m" (`Workspace.replies`; Home's rows in `attention.json`). A new item under the same key starts clean.
+  "You replied · 5m" (`Workspace.replies`; Home's rows in `attention.json`). A new item under the same key starts clean:
+  the mark holds the title it was about, in the app too, and a permission goes by its request, since many share a title.
 - **Who gets it** is one function, `replyRecipient`. The agent that asked, when it can still take a message; else the
-  workspace's main agent; for a Home row with no workspace, the Assistant.
+  workspace's main agent; for a Home row with no workspace, the Assistant. An agent Follow-up's kept list lacks is
+  looked up in Paseo before anything goes out (`recipient`, server/item-reply.ts), so the words never go to another
+  agent because that list was empty or left it out; when Paseo can't say, the agent counts as there and the message waits
+  for it in the queue.
 
 | Kind | Who gets the words | Does a reply settle it? |
 | --- | --- | --- |
@@ -975,11 +979,16 @@ fields. Code: `shared/item-reply.ts` (who gets the words and what they read), `s
 | A shown card | The agent that made it, else the main agent; the Assistant's own cards, the Assistant | Nothing to settle |
 
 - **Nobody to read it.** A Home row that names no live agent has no Reply while the Assistant is off (`canReply`):
-  nobody would read it. That is the only gap.
+  nobody would read it.
+- **The Assistant on another host.** With several hosts there is one Assistant (invariant 478). A Home row with no agent
+  of its own has a Reply only on the Assistant's host: the other hosts' workers can't put a message in its queue.
 - **A secret never goes in a reply** (invariant `a-reply-never-carries-a-secret`). On a row with a secret field the
-  words are checked for a key as they are typed and again by the worker (`shared/secret-shape.ts`: known key shapes, a
-  private key, a JWT, or `NAME=` with a long value; a commit hash, a UUID, a URL and a path are ordinary words). A key
-  can't be sent; **Put it in the field** moves it to the row's own masked field (`client/field-handoff.ts`). That row's
+  words are checked for the secret as they are typed and again by the worker (`shared/secret-shape.ts`). The check runs
+  on those rows only, so it is strict: known key shapes, a PEM or PGP private key (to the end of the text when its END
+  line is missing), a JWT, a Bearer token, a URL with a password, a value after `NAME=` or `NAME:`, a random-looking run
+  among words, and a reply that is one long unbroken token. A 40-character commit hash, a UUID, a plain URL, a path, a
+  variable (`NAME=$OTHER`) and ordinary words go through. A secret can't be sent; **Put it in the field** moves it to
+  the row's own masked field (`client/field-handoff.ts`), all of the reply when that is all it is. That row's
   draft is held in memory only, never on the device, and the refusal never quotes what it found.
 - **Agents.** `reply_item` (planned) replies for the developer to all the same things; its replies don't mark the row
   as yours. An agent answers a permission with Paseo's `respond_to_permission`.

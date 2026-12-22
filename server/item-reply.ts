@@ -11,6 +11,8 @@ import type { Workspace } from "../shared/model";
  */
 export type ItemReplyDeps = {
   world: (target: ReplyTarget) => Promise<ReplyWorld>;
+  /** Asks Paseo about one agent the kept list doesn't have: whether it can take a message. Throws when Paseo can't say. */
+  look: (agentId: string) => Promise<boolean>;
   /** Queues the message once per `replyId` (the message queue's enqueueOnce). */
   send: (agentId: string, text: string, replyId: string, by: string, images: ImageRef[]) => Promise<void>;
   mutate: (workspaceId: string, work: (w: Workspace) => void) => Promise<unknown>;
@@ -18,9 +20,24 @@ export type ItemReplyDeps = {
   markHome: (alert: string, title: string, at: string) => Promise<void>;
   now?: () => number;
 };
-export async function planReply(d: Pick<ItemReplyDeps, "world">, target: ReplyTarget, words: string, actor: Actor): Promise<ReplyTo> {
+/**
+ * Who gets it, with every agent the item names looked up when the kept list lacks it: that list is empty until its first
+ * read and leaves some agents out, and the words must never go to someone else because of it. Paseo can't say: the agent
+ * counts as there (unknown-is-not-off), and the queue holds the message until it can be delivered.
+ */
+async function recipient(d: Pick<ItemReplyDeps, "world" | "look">, target: ReplyTarget): Promise<ReplyTo | { refusal: string }> {
+  const world = await d.world(target);
+  const looked = new Map<string, boolean>();
+  for (;;) {
+    const missing = new Set<string>();
+    const to = replyRecipient(target, { ...world, alive: id => world.alive(id) || (looked.get(id) ?? (missing.add(id), false)) });
+    if (!missing.size) return to;
+    for (const id of missing) looked.set(id, await d.look(id).catch(() => true));
+  }
+}
+export async function planReply(d: Pick<ItemReplyDeps, "world" | "look">, target: ReplyTarget, words: string, actor: Actor): Promise<ReplyTo> {
   if (actor.kind === "agent" && "permission" in target) throw new Error("Answer a permission with Paseo's respond_to_permission.");
-  const to = replyRecipient(target, await d.world(target));
+  const to = await recipient(d, target);
   if ("refusal" in to) throw new Error(to.refusal);
   if (actor.kind === "agent" && actor.agentId === to.agentId) throw new Error("That reply would go to you: this item is your own.");
   if (to.secret && keyIn(words, to.secret.name)) throw new Error(KEY_IN_REPLY);

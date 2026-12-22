@@ -38,28 +38,31 @@ export type ItemReplyOf = {
   deny?: () => Promise<unknown>;
 };
 
-/** Replies this app sent, drawn at the click, before the server's mark comes back. */
-const sent = new Map<string, number>();
+/**
+ * Replies this app sent, drawn at the click, before the server's mark comes back. With the title they were about, as the
+ * server keeps them (`repliedAt`): a key's next item is a new one, and nobody has replied to it.
+ */
+const sent = new Map<string, { at: number; title: string }>();
 const watchers = new Set<() => void>();
-const mark = (key: string, at: number | null) => { if (at === null) sent.delete(key); else sent.set(key, at); for (const f of watchers) f(); };
+const mark = (key: string, title: string, at: number) => { sent.set(key, { at, title }); for (const f of watchers) f(); };
 const watch = (f: () => void) => { watchers.add(f); return () => { watchers.delete(f); }; };
-const useSent = (key: string) => useSyncExternalStore(watch, () => sent.get(key) ?? null, () => null);
+const useSent = (key: string, title: string) => useSyncExternalStore(watch, () => { const s = sent.get(key); return s?.title === title ? s.at : null; }, () => null);
 /** Tests: forget what this app sent. */
 export const forgetSentReplies = () => { sent.clear(); once.clear(); for (const f of watchers) f(); };
 
-/** One id per Send, kept for its retry (same item, same words), so a reply whose answer got lost isn't sent twice. */
-const once = new Map<string, { words: string; id: string }>();
+/** One id per Send, kept for its retry (same item and title, same words), so a reply whose answer got lost isn't sent twice. */
+const once = new Map<string, { title: string; words: string; id: string }>();
 /** Sends a Reply about an item through follow.reply-item and marks it here; the boxes already beside a card use it too. */
 export function useSendItemReply() {
   const send = useRpc(replyItemRpc);
-  return useMemo(() => async (target: ReplyTarget, words: string, images?: { data: string; mimeType: string }[], secret = false) => {
-    const key = replyDraftKey(target, secret);
+  return useMemo(() => async ({ target, title, secret }: Pick<ItemReplyOf, "target" | "title" | "secret">, words: string, images?: { data: string; mimeType: string }[]) => {
+    const key = replyDraftKey(target, !!secret);
     const held = once.get(key);
-    const id = held?.words === words ? held.id : `r${Date.now().toString(36)}${Math.random().toString(36).slice(2, 12)}`;
-    once.set(key, { words, id });
+    const id = held?.words === words && held.title === title ? held.id : `r${Date.now().toString(36)}${Math.random().toString(36).slice(2, 12)}`;
+    once.set(key, { title, words, id });
     const at = Date.now();
     const to = await send({ target, words: words.trim(), replyId: id, ...(images?.length ? { images: images as ImageUpload[] } : {}) });
-    once.delete(key); mark(key, at);
+    once.delete(key); mark(key, title, at);
     return to;
   }, [send]);
 }
@@ -71,7 +74,7 @@ export function ItemReplyLink({ reply, theme, compact, disabled = false }: { rep
   const tr = useText();
   const key = keyOf(reply);
   const [draft, setDraft] = useDraft(key);
-  const mine = useSent(key);
+  const mine = useSent(key, reply.title);
   const at = Math.max(mine ?? 0, reply.repliedAt ? Date.parse(reply.repliedAt) : 0);
   const label = tr(reply.deny ? "needsYou.itemReply.denyAndReply" : "needsYou.itemReply.reply");
   return <View style={{ flexDirection: "row", alignItems: "center", gap: 8, flexShrink: 0 }}>
@@ -94,7 +97,7 @@ function deniedNotSent(e: unknown, go: () => Promise<void>, tr: ReturnType<typeo
 export function useDenyReply(agentId: string | null | undefined, request: { id: string; title: string }): ItemReplyOf | null {
   const mounted = usePaseo();
   if (!agentId) return null;
-  return { target: { agentId, permission: request.title }, title: request.title, agentId,
+  return { target: { agentId, permission: request.title, request: request.id }, title: request.title, agentId,
     deny: () => (ownerPaseoForAgent(agentId) ?? mounted).agents.ref(agentId).respondToPermission({ requestId: request.id, response: { behavior: "deny" } as never }) };
 }
 
@@ -120,7 +123,7 @@ function OpenForm({ reply, theme, compact, style }: { reply: ItemReplyOf; theme:
     let gone = denied;
     const images = img.uploads();
     const go = async () => {
-      const to = await send(reply.target, words, images, !!reply.secret);
+      const to = await send(reply, words, images);
       img.clear(); clearDraft(key);
       toast.show(to.agentTitle ? tr("needsYou.itemReply.sentTo", { agent: to.agentTitle }) : tr("needsYou.itemReply.sent"), { variant: "success" });
     };

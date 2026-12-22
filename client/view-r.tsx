@@ -778,7 +778,7 @@ function Reader(props: ReaderProps) {
   const bigTitle = compact ? t.title : { color: c.foreground, fontSize: 18, lineHeight: 25, fontWeight: "600" as const };
   // The reply box under agent, PR and card items; never under a question (one text box at a time), never beside the chat.
   // About a row or a card (`item`), the words go through follow.reply-item: the worker names it, finds who can answer and marks it.
-  const reply = (agentId: string, about: string | null, name = "the main agent", inRow = false, item: ReplyTarget | null = null) => beside ? null : <View style={{ marginTop: inRow ? 0 : 20, marginHorizontal: -14 }}>
+  const reply = (agentId: string, about: string | null, name = "the main agent", inRow = false, item: { target: ReplyTarget; title: string } | null = null) => beside ? null : <View style={{ marginTop: inRow ? 0 : 20, marginHorizontal: -14 }}>
     <ReplyBox theme={theme} compact={compact} agentName={name} hint={null} placeholder={`Reply to ${name}`} target={{ kind: "agent", agentId }} docked={inRow}
       onSend={async (words, images) => { if (item) await sendReply(item, words, images); else await paseo.agents.ref(agentId).send(about ? `About ${about}: ${words}` : words, images?.length ? { images } : undefined); }} />
   </View>;
@@ -829,7 +829,7 @@ function Reader(props: ReaderProps) {
       } else if (n.kind === "merge" || n.kind === "reviewers") {
         body = <>{head(n.kind === "merge" ? "GitMerge" : "Users", n.kind === "merge" ? readable(c.statusSuccess, c) : c.statusWarning, n.title, n.detail)}{briefWords}
           <PrDetail workspace={w} prKey={n.prKey} intent={n.kind === "merge" ? "merge" : "reviewers"} theme={theme} compact={compact} browserReady={browserReady} />
-          {beside ? itemReply(n) : reply(w.mainAgentId, null, "the main agent", false, { workspaceId: w.id, key: n.key })}</>;
+          {beside ? itemReply(n) : reply(w.mainAgentId, null, "the main agent", false, { target: { workspaceId: w.id, key: n.key }, title: n.title })}</>;
       } else if (n.kind === "send") {
         // The index row's glyph and colour (needLook): one ask wears one icon in the row and the reader.
         const l = needLook({ kind: "item", item: n });
@@ -902,7 +902,7 @@ function Reader(props: ReaderProps) {
         break;
       }
       const card = cards.byId.get(open.id);
-      const cardReply = (inRow: boolean) => card && reply(card.by, null, card.by === w.mainAgentId ? "the main agent" : card.byTitle?.trim() || "the agent", inRow, { workspaceId: w.id, card: card.id });
+      const cardReply = (inRow: boolean) => card && reply(card.by, null, card.by === w.mainAgentId ? "the main agent" : card.byTitle?.trim() || "the agent", inRow, { target: { workspaceId: w.id, card: card.id }, title: card.title });
       // Wide (invariant 301): the card up to READER_CARD_MAX, its reply box beside it once the reader holds both, else
       // under it at the card's width.
       body = card ? wide && readerW >= READER_CARD_MAX + 28 + CONTEXT_MIN ? <View testID="follow-up-card-row" style={{ flexDirection: "row", alignItems: "flex-start", gap: 28 }}>

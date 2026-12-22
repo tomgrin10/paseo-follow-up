@@ -209,7 +209,7 @@ export function CardScreen({ params, theme, layout, live, navigation }: PluginSc
     {/* Docked under its own card: no row pointing back at it, no More context (the card is the context). */}
     {question ? <CardHere.Provider value={card.id}><QuestionBody workspace={w as never} question={question as never} theme={theme} compact={compact} now={now} moreContext={false} titled={false} /></CardHere.Provider>
       : <ReplyBox theme={theme} compact={compact} agentName={card.byTitle?.trim() || "the agent"} hint={null} placeholder="Message the agent about this" target={{ kind: "agent", agentId: card.by }}
-        onSend={async (words, images) => { await sendReply({ workspaceId: w.id, card: card.id }, words, images); }} />}
+        onSend={async (words, images) => { await sendReply({ target: { workspaceId: w.id, card: card.id }, title: card.title }, words, images); }} />}
   </View> : undefined;
   return <View style={{ flex: 1, backgroundColor: c.surface0 }}>
     <DockedPane compact={compact} dock={dock} dockFrameStyle={{ borderTopWidth: 1, borderTopColor: c.border, backgroundColor: c.surface0 }} style={{ flex: 1 }} contentContainerStyle={{ padding: pad, paddingBottom: 24 }}>

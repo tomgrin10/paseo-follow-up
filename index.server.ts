@@ -3794,11 +3794,18 @@ export default function contribute(host: PluginServerContext) {
   // The invite goes last: a suggestion, after every row that needs the developer, and no count includes it (countedAlerts).
   const homeRows = async () => [...agentApprovals.rows(), ...await stillNeededRows().catch(() => []), ...await alerts.homeRows(), ...await sourcesInvite().catch(() => [])];
   // everything-in-needs-you-takes-a-reply: who a Reply can reach, and each Home row stamped with whether somebody can answer it.
-  const replyReach = async () => ({ assistant: overseer && await overseerOn() ? (await overseer.state().catch(() => null))?.agentId ?? null : null, alive: (id: string) => { const a = gateway.directory.cached(id); return !!a && !a.archivedAt; } });
+  const replyAssistant = async () => overseer && await overseerOn() ? (await overseer.state().catch(() => null))?.agentId ?? null : null;
+  const replyAlive = (id: string) => { const a = gateway.directory.cached(id); return !!a && !a.archivedAt; };
+  // Drawing a Home row's Reply asks nothing: an agent the list lacks counts as there until Paseo said otherwise (it is
+  // asked once, for the next read), and the send looks it up before anything goes out.
+  const replyDrawn = async (named: string[]) => {
+    gateway.directory.lookup(named);
+    return { assistant: await replyAssistant(), alive: (id: string) => { const a = gateway.directory.cached(id) ?? gateway.directory.withArchived([id], [])[0]; return !a || !(a as { archivedAt?: string | null }).archivedAt; } };
+  };
   const homeAlerts = async (): Promise<Alert[]> => {
     const rows = await homeRows();
     if (!rows.length) return rows;
-    const reach = await replyReach();
+    const reach = await replyDrawn(rows.flatMap(a => a.agentId ? [a.agentId] : []));
     const byId = rows.some(a => a.tasks) ? new Map((await store.snapshot()).workspaces.map(w => [w.id, w])) : null;
     return Promise.all(rows.map(async a => {
       const at = await alerts.repliedAt(alertId(a), a.title);
@@ -3812,10 +3819,11 @@ export default function contribute(host: PluginServerContext) {
     return withImages(images, async refs => {
       const { agentId, at } = await sendReply({
         world: async t => {
-          const [snapshot, reach] = await Promise.all([store.snapshot(), replyReach()]);
+          const [snapshot, assistant] = await Promise.all([store.snapshot(), replyAssistant()]);
           const shown = "card" in t ? (await cards.list(t.workspaceId)).cards.find(x => x.id === t.card) : undefined;
-          return { workspaces: snapshot.workspaces, home: "alert" in t ? await homeRows() : [], issues: "issue" in t ? (await nobodyOnIt())?.needs ?? [] : [], items: w => liveNeedItems(w, Date.now()), ...reach, card: () => shown ? { title: shown.title, by: shown.by } : null };
+          return { workspaces: snapshot.workspaces, home: "alert" in t ? await homeRows() : [], issues: "issue" in t ? (await nobodyOnIt())?.needs ?? [] : [], items: w => liveNeedItems(w, Date.now()), assistant, alive: replyAlive, card: () => shown ? { title: shown.title, by: shown.by } : null };
         },
+        look: id => withDaemon(async client => { const a = await gateway.directory.live(client, id); return !!a && !a.archivedAt; }),
         send: async (to, text, key, by, kept) => queue.enqueueOnce(`reply:${key}`, messageItem(to, text, stableMessageId(`reply:${key}`), by, kept)),
         mutate: (id, work) => store.mutateWorkspace(id, work),
         markHome: (id, title, when) => alerts.markReplied(id, title, when),
@@ -4313,7 +4321,7 @@ export default function contribute(host: PluginServerContext) {
     const heard = compass ? heardWords(await compass.since(q?.since ?? null, list).catch(() => ({ from: [], lines: [], heard: 0 }))) : null;
     // Its Reply goes to the Assistant (everything-in-needs-you-takes-a-reply).
     const rows = nobodyNeeds(q?.raised ?? [], list);
-    const canReply = !!rows.length && !!(await replyReach()).assistant;
+    const canReply = !!rows.length && !!await replyAssistant();
     const needs = await Promise.all(rows.map(async n => { const at = await alerts.repliedAt(`issue:${n.key}`, n.title); return { ...n, canReply, ...(at ? { repliedAt: at } : {}) }; }));
     return { needs, timeZone: q?.timeZone ?? (await briefClock()).timeZone, heard,
       revision: `${q?.revision ?? ""}|${list.map(x => `${x.note}${x.urgent ? "!" : ""}`).join(",")}` };

@@ -163,8 +163,33 @@ test("a permission ask: Deny and reply says so on both presses, denies first, th
   await press(r, /^Deny and send$/);
   await until(() => order.length === 2, "the denial and the words");
   assert.deepEqual(order, ["a1:p1:deny", "words"]);
-  assert.deepEqual(sentReplies()[0].target, { agentId: "a1", permission: "Run the migration" });
+  assert.deepEqual(sentReplies()[0].target, { agentId: "a1", permission: "Run the migration", request: "p1" });
   await act(async () => { r.unmount(); }); host.paseoHost.set({});
+});
+
+test("the app's own mark is about one item: a new item under its key, or the next permission of the same title, starts clean", async () => {
+  answers();
+  const w = workspace({ prs: [] });
+  const row = (title: string) => draw(createElement(NeedsYouList, { workspace: w, theme, compact: false, now: clock, rows: [{ ...ROWS.hold, title }], actions: {} }));
+  const a = await row(ROWS.hold.title);
+  await press(a, /^Reply about /); await type(a, "Go on"); await press(a, /^Send reply$/);
+  assert.match(said(a), /You replied/); await act(async () => { a.unmount(); });
+  const b = await row("Follow-up is paused again, for something else");
+  assert.doesNotMatch(said(b), /You replied/, "nobody replied to this one"); await act(async () => { b.unmount(); });
+
+  answers(); host.paseoHost.set({ agents: { ref: () => ({ respondToPermission: async () => {} }) } });
+  const ask = (id: string) => draw(createElement(PermissionBlock, { p: { id, name: "Bash" }, agentId: "a1", theme, compact: true, busy: false, primary: true, onRespond: () => {} }));
+  const one = await ask("p1");
+  await press(one, /and reply$/); await type(one, "Try a copy first"); await press(one, /^Deny and send$/);
+  await until(() => sentReplies().length === 1, "the words"); await act(async () => { one.unmount(); });
+  const two = await ask("p2");
+  assert.doesNotMatch(said(two), /You replied/);
+  await press(two, /and reply$/); await type(two, "half a thought"); await act(async () => { two.unmount(); });
+  const three = await ask("p3");
+  assert.equal(field(three, /^Your reply about/), undefined, "another ask's words never open here"); await act(async () => { three.unmount(); });
+  const again = await ask("p2");
+  assert.equal(field(again, /^Your reply about/)?.props.value, "half a thought", "its own draft is kept"); await act(async () => { again.unmount(); });
+  host.paseoHost.set({});
 });
 
 test("a key typed in a secret row's Reply is never sent; one press puts it in the row's own field", async () => {
@@ -196,11 +221,36 @@ test("a secret row's draft stays in memory", async () => {
   } finally { g.localStorage = before; }
 });
 
-test("only what is clearly a key is refused", () => {
-  for (const k of [KEY, ["sk", "_live_", "4eC39HqLyjWDarjtT1zd"].join(""), ["AKI", "AIOSFODNN7EXAMPLE"].join(""), "-----BEGIN PRIVATE KEY-----\nabc\n-----END PRIVATE KEY-----"]) assert.equal(keyIn(`it is ${k}`), k);
-  assert.equal(keyIn("ACME_TOKEN=9f8e7d6c5b4a39281706", "ACME_TOKEN"), "9f8e7d6c5b4a39281706");
-  for (const ok of ["why do you need this?", "it broke at 3f2b8c1d9e0a7b6c5d4e3f2a1b0c9d8e7f6a5b4c", "run 550e8400-e29b-41d4-a716-446655440000", "https://example.com/acme/app/actions/runs/1234567890123?check_suite_focus=true&token_kind=short",
-    "read /srv/acme/config/production/tokens-2026-12.json", "use ACME_TOKEN from the vault", "ACME_TOKEN=$OTHER_TOKEN", "set ACME_TOKEN=/etc/acme/token", "sk-learn is fine", "npm_config_registry is wrong"]) assert.equal(keyIn(ok, "ACME_TOKEN"), null, ok);
+// Assembled in parts, as KEY is.
+const j = (...parts: string[]) => parts.join("");
+const AWS = j("wJalrXUtnFEMI/K7MDENG", "/bPxRfiCYEXAMPLEKEY"), B62 = j("Zx81Kq02Lm93Np74", "Rt65Vw56Yb47Cd38"), HEX = j("9f8e7d6c5b4a3928", "1706f5e4d3c2b1a0");
+const PEM = "-----BEGIN PRIVATE KEY-----\nMIIEvQIBADANBgkqhkiG9w0BAQEF\nAASCBKcwggSjAgEAAoIBAQC7";
+test("on a secret's row the secret is refused whatever its shape, and all of it moves to the field", () => {
+  // Each: what is pasted, and what moves.
+  const cases: [string, string][] = [
+    ...[KEY, j("sk", "_live_", "4eC39HqLyjWDarjtT1zd"), j("AKI", "AIOSFODNN7EXAMPLE"), B62, HEX, AWS].flatMap((k): [string, string][] => [[k, k], [`"${k}"`, k], [` ${k}\n`, k], [`it is ${k}`, k]]),
+    [`ACME_TOKEN: ${B62}`, B62], [`ACME_TOKEN=${AWS}`, AWS], [`ACME_TOKEN="${B62}"`, B62], ["ACME_TOKEN=abcdefghijklmnopqrstuv", "abcdefghijklmnopqrstuv"], ["ACME_TOKEN=9f8e7d6c5b4a39281706", "9f8e7d6c5b4a39281706"],
+    ['ACME_TOKEN="correct horse battery"', "correct horse battery"], ["export STAGING_PASSWORD=hunter2horse", "hunter2horse"], ["ACME_TOKEN: hunter2", "hunter2"],
+    [`Bearer ${B62}`, B62], [`Authorization: Bearer ${HEX}`, HEX],
+    ["abcdefghijklmnopqrstuv", "abcdefghijklmnopqrstuv"],
+    [j("postgres://app:Zx81Kq02", "Lm93@db.example.com/app"), j("postgres://app:Zx81Kq02", "Lm93@db.example.com/app")],
+    [PEM, PEM], [`here: ${PEM}`, PEM], [`${PEM}\n-----END PRIVATE KEY-----`, `${PEM}\n-----END PRIVATE KEY-----`], [`${PEM}\n-----END PRIVATE KEY-----\nthanks`, `${PEM}\n-----END PRIVATE KEY-----`],
+    ["-----BEGIN PGP PRIVATE KEY BLOCK-----\nabc\n-----END PGP PRIVATE KEY BLOCK-----", "-----BEGIN PGP PRIVATE KEY BLOCK-----\nabc\n-----END PGP PRIVATE KEY BLOCK-----"],
+    [`{"type":"account","private_key":"${PEM.replaceAll("\n", "\\n")}\\n-----END PRIVATE KEY-----\\n"}`, `{"type":"account","private_key":"${PEM.replaceAll("\n", "\\n")}\\n-----END PRIVATE KEY-----\\n"}`],
+  ];
+  for (const [text, moves] of cases) {
+    assert.equal(keyIn(text, "ACME_TOKEN"), moves, text);
+    const rest = text.split(moves).join("").trim();
+    assert.equal(keyIn(rest, "ACME_TOKEN"), null, `nothing of it is left: ${rest}`);
+  }
+});
+test("an ordinary reply on a secret's row goes through", () => {
+  const hash = "3f2b8c1d9e0a7b6c5d4e3f2a1b0c9d8e7f6a5b4c", uuid = "550e8400-e29b-41d4-a716-446655440000";
+  for (const ok of ["why do you need this?", "tomorrow", hash, `it broke at ${hash}`, `acme/app@${hash}`, uuid, `run ${uuid}`,
+    "https://example.com/acme/app/actions/runs/1234567890123?check_suite_focus=true&token_kind=short", "https://example.com:8443/acme/app@v2", "see https://example.com/a and https://example.com/b",
+    "/srv/acme/config/production/tokens-2026-12.json", "read /srv/acme/config/production/tokens-2026-12.json", "~/acme/config/staging.env", "src/components/UserCard2/getUserByIdAndName.tsx",
+    "use ACME_TOKEN from the vault", "ACME_STAGING_API_TOKEN", "ACME_TOKEN=$OTHER_TOKEN", "ACME_TOKEN=${OTHER_TOKEN}", "set ACME_TOKEN=/etc/acme/token", "ACME_TOKEN=<your token>", "ACME_TOKEN: why do you need it?", "ACME_TOKEN: expired",
+    "sk-learn is fine", "npm_config_registry is wrong", "bearer authentication is off", "use acme-export-api-7d9f8b6c5d-x2k9p for it", "call getUserByIdAndNameFromCache2 first", "it's v2.10.0-beta.9, see #12 and EX-1234"]) assert.equal(keyIn(ok, "ACME_TOKEN"), null, ok);
 });
 
 const world = (over: Partial<ReplyWorld> & { w?: Workspace; items?: any } = {}): ReplyWorld => ({ workspaces: [over.w ?? workspace({ prs: [] })], home: [], issues: [], items: () => Object.values(ROWS), assistant: "assistant-agent", alive: () => true, card: () => null, ...over });
@@ -240,7 +290,7 @@ test("the agent reads what the words are about, and that it still waits", () => 
 
 const deps = (x: ReplyWorld) => {
   const sent: string[][] = []; const marks: string[] = [];
-  const d: ItemReplyDeps = { world: async () => x, send: async (a, t, id, by) => { sent.push([a, t, id, by]); }, mutate: async (id, work) => { const w = x.workspaces.find(w => w.id === id)!; work(w); marks.push(...Object.keys(w.replies ?? {})); }, markHome: async id => { marks.push(id); }, now: () => clock };
+  const d: ItemReplyDeps = { world: async () => x, look: async () => false, send: async (a, t, id, by) => { sent.push([a, t, id, by]); }, mutate: async (id, work) => { const w = x.workspaces.find(w => w.id === id)!; work(w); marks.push(...Object.keys(w.replies ?? {})); }, markHome: async id => { marks.push(id); }, now: () => clock };
   return { d, sent, marks };
 };
 test("a reply is marked and settles nothing; an agent's isn't marked; a key is refused without quoting it", async () => {
@@ -258,6 +308,21 @@ test("a reply is marked and settles nothing; an agent's isn't marked; a key is r
   await assert.rejects(sendReply(d, { target: { workspaceId: w.id, key }, words: "me", replyId: "r4" }, agentActor("main-agent")), /would go to you/);
   await assert.rejects(sendReply(d, { target: { agentId: "a1", permission: "Run it" }, words: "no", replyId: "r5" }, agentActor("other")), /respond_to_permission/);
   assert.equal(sent.length, 2);
+});
+
+test("the agent an item names is looked up when the kept list lacks it, and nobody else gets its words", async () => {
+  const w = workspace({ prs: [] });
+  const target = { workspaceId: w.id, key: ROWS.alert.key };
+  const permission = { agentId: "a1", permission: "Run it", request: "p1" };
+  // The list as it is before its first read: it knows nobody.
+  const run = async (t: ReplyTarget, look: ItemReplyDeps["look"], x = world({ w, alive: () => false })) => { const { d, sent } = deps(x); const asked: string[] = []; await sendReply({ ...d, look: id => { asked.push(id); return look(id); } }, { target: t, words: "Why?", replyId: "r9" }, DEVELOPER); return { to: sent[0]![0], asked }; };
+  assert.deepEqual(await run(target, async id => id === "helper"), { to: "helper", asked: ["helper"] }, "the agent that asked, not the main agent");
+  assert.deepEqual(await run(permission, async () => true), { to: "a1", asked: ["a1"] }, "a denial's words go out after the denial did");
+  assert.equal((await run(target, async () => false)).to, "main-agent", "gone for certain: the main agent");
+  assert.equal((await run(target, async () => { throw new Error("no daemon"); })).to, "helper", "not knowing is not gone");
+  assert.deepEqual(await run(target, async () => assert.fail("a known agent is never asked about"), world({ w })), { to: "helper", asked: [] });
+  await assert.rejects(run(permission, async () => false), /gone/);
+  assert.equal((await run({ alert: "acme-sync/mail" }, async () => true, world({ alive: () => false, home: [homeAlert({ agentId: "helper" })] }))).to, "helper", "a Home row's agent before the Assistant");
 });
 
 test("marks are bounded, and a new item under an old key starts clean", () => {

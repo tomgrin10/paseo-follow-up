@@ -60,14 +60,14 @@ export const replyTargetSchema = lazySchema(() => { const id = z.string().min(1)
   z.strictObject({ workspaceId: id, task: id }),
   /** A card an agent shows (show_card). */
   z.strictObject({ workspaceId: id, card: id }),
-  /** A permission ask just denied: what it wanted to do. The developer's only. */
-  z.strictObject({ agentId: id, permission: z.string().trim().min(1).max(400) }),
+  /** A permission ask just denied: what it wanted to do, and its request (many asks share one title). The developer's only. */
+  z.strictObject({ agentId: id, permission: z.string().trim().min(1).max(400), request: id.optional() }),
 ]); });
 export type ReplyTarget = z.infer<typeof replyTargetSchema>;
 
 /** One key per item, for its mark and its draft. */
 export const replyKey = (t: ReplyTarget): string =>
-  "alert" in t ? t.alert : "issue" in t ? `issue:${t.issue}` : "permission" in t ? `permission:${t.permission}` : "key" in t ? t.key : "task" in t ? `task:${t.task}` : `card:${t.card}`;
+  "alert" in t ? t.alert : "issue" in t ? `issue:${t.issue}` : "permission" in t ? `permission:${t.request ?? t.permission}` : "key" in t ? t.key : "task" in t ? `task:${t.task}` : `card:${t.card}`;
 /** Drafts under this prefix stay in memory (client/question-draft.ts): a row with a secret field may get a key typed in its Reply. */
 export const MEMORY_DRAFT = "secret-reply:";
 export const replyDraftKey = (t: ReplyTarget, secret = false) =>
