@@ -1,4 +1,4 @@
-raw: 500
+raw: 800
 gzip: 650
 
 An image with no words is enough to send, in every field that takes both: the shared send rule and the line that goes

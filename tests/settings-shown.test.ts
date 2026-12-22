@@ -127,8 +127,10 @@ test("a-click-draws-in-its-frame: an older Shipping reply never puts back the re
   const client = testQueryClient({ defaultOptions: { queries: { retry: false } } });
   let r!: ReturnType<typeof create>;
   await act(async () => { r = create(createElement(QueryClientProvider, { client }, createElement(ShippingSettings, { theme, compact: false }))); });
-  await act(async () => { await new Promise(res => setImmediate(res)); });
-  const pick = async (id: string) => { const [s] = r.root.findAll(n => n.props.value === config.rule.other && typeof n.props.onValueChange === "function" && /other/i.test(String(n.props.label))); assert.ok(s, "the rule's select"); await act(async () => { s!.props.onValueChange(id); }); };
+  const select = () => r.root.findAll(n => n.props.value === config.rule.other && typeof n.props.onValueChange === "function" && /other/i.test(String(n.props.label)));
+  const { until } = await import("./support/until");
+  await act(async () => { await until(() => select().length > 0, "the rule's select, once its read lands"); });
+  const pick = async (id: string) => { const [s] = select(); assert.ok(s, "the rule's select"); await act(async () => { s!.props.onValueChange(id); }); };
   const first = config.rule.other;
   await pick("agent-merges"); await pick(first);
   assert.equal(replies.length, 2);
