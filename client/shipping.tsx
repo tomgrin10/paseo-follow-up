@@ -257,9 +257,13 @@ function QueueSelect({ row, theme, compact, onSave }: { row: RepoWorkflowView; t
     else onSave({ kind: "graphite", label }, tr("prs.queue.settings.graphite", { label }));
     setEditing(null);
   };
-  const field = (label: string, value: string, change: (v: string) => void, placeholder: string, o: { max: number; focus?: boolean; bad?: boolean }) =>
-    <Field accessibilityLabel={label} value={value} onChangeText={change} placeholder={placeholder} placeholderTextColor={c.foregroundMuted} autoCapitalize="none" autoCorrect={false} autoFocus={o.focus} maxLength={o.max}
-      style={{ flex: compact ? undefined : 1, minWidth: 0, minHeight: compact ? 44 : 32, paddingHorizontal: 10, borderRadius: 6, borderWidth: 1, borderColor: o.bad ? c.statusDanger : c.border, color: c.foreground, fontSize: compact ? 15 : 13, backgroundColor: c.surface0 }} />;
+  // A label queue has four fields, so each says what it is: filled in, its placeholder is gone.
+  const field = (label: string, value: string, change: (v: string) => void, placeholder: string, o: { max: number; focus?: boolean; bad?: boolean }) => {
+    const named = editing === "label";
+    const input = <Field accessibilityLabel={label} value={value} onChangeText={change} placeholder={placeholder} placeholderTextColor={c.foregroundMuted} autoCapitalize="none" autoCorrect={false} autoFocus={o.focus} maxLength={o.max}
+      style={{ flex: compact || named ? undefined : 1, minWidth: 0, minHeight: compact ? 44 : 32, paddingHorizontal: 10, borderRadius: 6, borderWidth: 1, borderColor: o.bad ? c.statusDanger : c.border, color: c.foreground, fontSize: compact ? 15 : 13, backgroundColor: c.surface0 }} />;
+    return named ? <View style={{ flex: compact ? undefined : 1, minWidth: 0, gap: 4 }}><Text style={t.meta}>{label}</Text>{input}</View> : input;
+  };
   const buttons = <View style={{ flexDirection: "row", gap: 8 }}>
     <Button shortcut theme={theme} compact={compact} grow={compact} kind="primary" title={tr("prs.queue.settings.save")} disabled={!valid} onPress={save} />
     <Button theme={theme} compact={compact} grow={compact} kind={compact ? "secondary" : "ghost"} title={tr("prs.queue.settings.cancel")} onPress={() => setEditing(null)} />
