@@ -720,13 +720,19 @@ waiting one, and a waiting one says what moves it ("Check alert emails in stagin
     `server/owner-repairs.ts` the queue kind `pr-repair`). A PR's own agent (`prAgents`) is the `workingAgentId` of the
     one open handed-off task whose agents, it or one linked to the task, registered the PR; a task that only lists the
     PR in `afterPrs` may just wait for it. What Auto-send would send the main agent about that PR goes to that agent
-    instead, in whatever workspace it runs, once its turn and jobs are over: `planOwnerRepairs` keeps it on
+    instead, in whatever workspace it runs, once it is free by the main agent's own rule (Q96 = A: its turn, its own job
+    while Wait for background jobs is on, a permission prompt, a Guard pause; never agents it awaits): `planOwnerRepairs` keeps it on
     `Workspace.ownerRepairs` (queued, sending, sent, then done or returned), and `tasksFor` leaves those conditions out
     of the main agent's message. The agent acknowledges nothing: two minutes after its turn the next GitHub read says
     what is fixed. Each condition gets one try. What stays open, and everything Auto-send wouldn't send by itself
     (Auto-send off, a hold, the backlog, a repair set to stay with the developer), is the main agent's as before; so is
     any repair of an agent that is archived, gone, failed or not in use lately, and of a PR the main agent already has
-    a message about. It counts in Auto-send's turns at once and hourly pace. The Messages to the agent card shows a line
+    a message about. **One agent per PR**: while a condition either agent already tried on a PR is still open, new ones
+    there are the main agent's too, and while the PR's agent has a repair the main agent's message carries nothing about
+    that PR. A wait that never clears ends after `IN_PROGRESS_MAX_MS` (2 h), unless the agent's own turn runs: the turn
+    is freed and what is open is the main agent's. It counts in Auto-send's turns at once and hourly pace. Every status
+    surface reads it like a repair with the main agent (`shared/owner-line.ts`: "1 repair queued for Docs", "Docs is
+    working on 1 repair", Home's Sending, a calm stack bar). The Messages to the agent card shows a line
     per agent, `workspace_status` lists them as `repairsWithTheirAgents`, and the main agent's own wait for that PR's
     checks says who has it.
   - **PR routing** (invariant `pr-events-go-to-the-pr-owner`, docs/coordination.md question 1 = A). A workspace's

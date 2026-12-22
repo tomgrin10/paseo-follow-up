@@ -6,6 +6,7 @@ import { taskSchedule } from "./task-trigger";
 import { finishedPr, finishedTask } from "./finished";
 import { lowerLead } from "./now";
 import { HELD_REASON, sendingOf, sinceWords } from "./sending";
+import { ownerName, ownerRepairFor, ownerSent } from "./owner-line";
 import { reviewAsks } from "./send-decision";
 import { someoneElses, waitingOnWords, waitsOnReviewer } from "./pr-ownership";
 import { refIn } from "./forge";
@@ -14,7 +15,7 @@ import { refIn } from "./forge";
  * an-overview-row-says-what-it-waits-on (invariant 295): the Overview's "Waiting on" rows, the one source of their words
  * on every surface (the tab, the side panel, a phone). Each open PR that isn't approved says what it waits on and who
  * moves it, from what Follow-up already holds, first match wins:
- *   a repair the agent has (sent, or queued: why it waits, from Home's Sending answer, the governor's hold included) › an open task that names it (its timing: a re-check date,
+ *   a repair the agent, or the PR's own agent, has (sent, or queued: why it waits, from Home's Sending answer, the governor's hold included) › an open task that names it (its timing: a re-check date,
  *   a time, the PRs it waits for) › its repository's maintainers (they start checks or merge) › running checks ›
  *   an unhandled conflict or failed check (the only red) › review threads › a draft › reviewers › checks not started.
  * Rows that wait on the same thing in the same repository collapse to one row with a count once there are GROUP_MIN.
@@ -48,6 +49,8 @@ function why(p: Pr, w: Workspace, now: number, hold: string | null): Why {
   const s = p.snapshot!;
   const batch = (w.batches ?? []).find(b => LIVE.has(b.state) && b.tasks.some(x => x.target === p.key));
   if (batch?.state === "sent") return { code: "agent", words: "the agent is fixing it" };
+  const own = ownerRepairFor(w, p.key);
+  if (own) return ownerSent(own) ? { code: "agent", words: `${ownerName(own)} is fixing it` } : { code: "queued", words: `repair queued for ${ownerName(own)}` };
   if (batch) {
     const fix = queuedFix(w, now, hold);
     return { code: "queued", words: fix?.batchId === batch.id ? `repair ${fix.since ? sinceWords(fix.since, now) : "queued"}, ${fix.why}` : "queued, goes with your Send" };

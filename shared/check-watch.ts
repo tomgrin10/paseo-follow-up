@@ -147,9 +147,10 @@ export function watchVerdict(watch: CheckWatch, pr: WatchedPr | undefined, now: 
  * out) ends the watch quietly: the repair is the one message. Anything else (Auto-send off, a contributor waiting) gets
  * the watch's message.
  */
-export function coveredByRepair(w: { mainAgentId: string; enable_auto_sends: boolean; batches: readonly { state: string; tasks: readonly { kind: string; target: string }[] }[]; ownerRepairs?: readonly { agentId: string; state: string; tasks: readonly { kind: string; target: string }[] }[] }, agentId: string, prKey: string): boolean {
-  // The PR's own agent hears the failure as its repair (shared/owner-repairs.ts).
-  if (w.ownerRepairs?.some(r => r.agentId === agentId && ["queued", "sending", "sent"].includes(r.state) && r.tasks.some(t => t.kind === "checks" && t.target === prKey))) return true;
+export function coveredByRepair(w: { mainAgentId: string; enable_auto_sends: boolean; batches: readonly { state: string; tasks: readonly { kind: string; target: string }[] }[]; ownerRepairs?: readonly { agentId: string; state: string; sentAt?: string | null; tasks: readonly { kind: string; target: string }[] }[] }, agentId: string, prKey: string, since?: string): boolean {
+  // The PR's own agent hears the failure as its repair (shared/owner-repairs.ts). Once that is out, only a wait from before
+  // it (`since`, when the watch began) is answered by it: a later one asks about a rerun, and the agent hears that result.
+  if (w.ownerRepairs?.some(r => r.agentId === agentId && (["queued", "sending"].includes(r.state) || r.state === "sent" && !!since && !!r.sentAt && Date.parse(since) <= Date.parse(r.sentAt)) && r.tasks.some(t => t.kind === "checks" && t.target === prKey))) return true;
   if (w.mainAgentId !== agentId || !w.enable_auto_sends) return false;
   return w.batches.some(b => ["pending", "sending", "sent", "uncertain"].includes(b.state) && !b.tasks.every(t => t.kind === "inventory") && b.tasks.some(t => t.kind === "checks" && t.target === prKey));
 }

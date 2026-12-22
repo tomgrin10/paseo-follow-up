@@ -10,7 +10,7 @@ import { Store } from "./store";
 import { Github } from "./github";
 import { forgeOf, sameRepo } from "../shared/forge";
 import { prRoutes } from "../shared/coordination";
-import { dueOwnerRepairs, planOwnerRepairs, repairAgentIds, withOwner, type RepairAgent, type RepairAgents } from "../shared/owner-repairs";
+import { dueOwnerRepairs, ownerPrs, planOwnerRepairs, repairAgentIds, withOwner, type RepairAgent, type RepairAgents } from "../shared/owner-repairs";
 import { OwnerRepairs } from "./owner-repairs";
 import { batchPrompt, messageText, openTasks, tasksFor, isRecovery, needsPrObservations, type TaskWording } from "./tasks";
 import { answerRecipients, developerAnswer, dismissQuestion, undoDismiss, syncTaskQuestions, type AnswerAction } from "./questions";
@@ -896,7 +896,8 @@ export class Engine {
     if (item.state === "queued" && snapshot.state === "pending" && (!item.reason || snapshot.refusal?.reason === item.reason)) return;
     await this.store.mutateWorkspace(item.ref.workspaceId, w => {
       const b = w.batches.find(b => b.id === item.ref.batchId);
-      if (!b) return;
+      // Again inside the write: a pass may have settled it since the read above, and what settled never comes back.
+      if (!b || ["sent", "completed", "cancelled"].includes(b.state) && item.state !== "sent") return;
       switch (item.state) {
         case "queued":
           if (b.state !== "pending") { b.state = "pending"; b.result = ""; }
@@ -995,7 +996,7 @@ export class Engine {
       }
     }
     // a-repair-goes-to-the-prs-agent: only a pass that read the agents plans; any other keeps what they have.
-    if (repairAgents) planOwnerRepairs(w, tasks, repairAgents, { now: this.now(), held: this.autoSendsHeld(), onQueue: id => this.ownerRepairs.onQueue(w.id, id), mainQueued: id => ["queued", "sending", "uncertain"].includes(this.queue?.get(repairItemId(w.id, id))?.state ?? ""), id: randomUUID });
+    if (repairAgents) planOwnerRepairs(w, tasks, repairAgents, { now: this.now(), held: this.autoSendsHeld(), onQueue: id => this.ownerRepairs.onQueue(w.id, id), unsent: id => this.ownerRepairs.unsent(w.id, id), mainQueued: id => ["queued", "sending", "uncertain"].includes(this.queue?.get(repairItemId(w.id, id))?.state ?? ""), id: randomUUID });
     if (w.ownerRepairs) { const theirs = withOwner(w); tasks = tasks.filter(t => !theirs.has(conditionId(t))); }
     // Hysteresis: a queued Done check survives the agent's own turns; only a real change (new work, Done) ends it.
     const queuedCheck = w.batches.find(b => b.state === "pending" && completionCheck(b));
@@ -1041,7 +1042,9 @@ export class Engine {
       const why = manual.has(t.key) ? "manual" : personHeld(w, t) ? "person" : isCapped(w, t) ? "capped" : null;
       if (why) held.push({ task: t, held: why });
     }
-    const fresh = open.filter(t => !held.some(h => h.task === t));
+    // One agent per PR: while its own agent has a repair, the main agent's message carries nothing else about that PR.
+    const busyPrs = ownerPrs(w);
+    const fresh = open.filter(t => !held.some(h => h.task === t) && !(isRepair(t) && busyPrs.has(t.target)));
     if (held.length || w.heldTasks?.length) w.heldTasks = held;
     let pending = w.batches.find(b => b.state === "pending" && !isRecovery(b));
     if (!fresh.length) {

@@ -66,7 +66,8 @@ and the developer decides when those go out.
 - **A waited-for failure is sent once** (`a-waited-for-failure-is-sent-once`). When the agent waiting is the main agent,
   Auto-send is on and a repair batch carrying this PR's checks task is queued or out, the repair is the one message and
   the watch ends quietly (`coveredByRepair`). The same goes for a PR's own agent that has its repair
-  (`a-repair-goes-to-the-prs-agent`). With Auto-send off, or a contributor waiting, the watch sends it.
+  (`a-repair-goes-to-the-prs-agent`), until that repair is out: a wait it starts after that is about a rerun, so it
+  hears the result. With Auto-send off, or a contributor waiting, the watch sends it.
 - **Checks belong to the current head** (`checks-belong-to-the-current-head`, invariant 152). A pass, a failure or a
   conflict is reported only for results read for the PR's head at a read asked after the wait began. The full read and
   the probe ask for the rollup's commit (`commits(last:1){commit{oid}}`) beside `headRefOid`; when they differ (after

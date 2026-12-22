@@ -1,6 +1,7 @@
 import { realPrError } from "./pr-error";
 import { finishedPr, finishedTask, recordedSettled } from "./finished";
 import { sendItems } from "./send-words";
+import { ownerLine } from "./owner-line";
 import { GITHUB_OFF } from "./github-setup";
 import { z } from "zod";
 import { ALERT_ITEMS_MAX, ALERT_SOURCES_MAX, alertSchema } from "./alerts";
@@ -656,6 +657,9 @@ export function summary(w: ListWorkspace, now = Date.now()): { status: Status; l
   if (w.completion && completionBlockers(w, now).length === 0) return { status: "done", label: "Done", reason: w.completion.summary };
   if (w.runtimeReason) return { status: "waiting", label: "Waiting", reason: w.runtimeReason };
   const batch = w.batches.find(b => !recoveryBatch(b) && ["pending", "sending", "sent"].includes(b.state) && !(b.state === "pending" && completionCheck(b)));
+  // A PR's own agent has its repair (shared/owner-line.ts): the same words, its name. What is out comes before what waits.
+  const own = ownerLine(w);
+  if (own && (!batch || batch.state === "pending" && own.phase === "sent")) return { status: own.phase === "queued" ? "active" : "handling", label: own.phase === "queued" ? "Auto queued" : "Agent handling", reason: `${own.what} ${own.phase === "queued" ? "queued for" : "sent to"} ${own.to}` };
   if (batch) return { status: batch.state === "pending" ? "active" : "handling", label: batch.state === "pending" ? w.enable_auto_sends ? "Auto queued" : "Ready to send" : "Agent handling", reason: `${sendItems(batch.tasks)} ${batch.state === "pending" ? "queued" : batch.recipientAgentId && batch.recipientAgentId !== w.mainAgentId ? "sent to the recovery agent" : "sent to the main agent"}` };
   const live = liveWorkingTask(w);
   if (w.runtimeBusy || live) return { status: "handling", label: "Agent handling", reason: live?.title ?? (w.mainBusy === null ? "Agents in this workspace are working" : "The main agent is working") };

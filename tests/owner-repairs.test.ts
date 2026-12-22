@@ -7,6 +7,7 @@ import { ConversationGone } from "../server/delivery";
 import { Store } from "../server/store";
 import { tasksFor } from "../server/tasks";
 import { ACTIVE_SCOPE_MIGRATION } from "../shared/settings";
+import { IN_PROGRESS_MAX_MS } from "../shared/send-decision";
 import { OWNER_READ_MAX_MS, prAgents, type RepairAgent } from "../shared/owner-repairs";
 import { messageStrip, ownerStrips } from "../shared/task-rows";
 import { coveredByRepair } from "../shared/check-watch";
@@ -29,12 +30,12 @@ async function fixture(t: { after: (f: () => Promise<void>) => void }, ws: Works
   const root = await tempDir(t, "follow-owner-repairs-");
   const store = testStore(Store, root);
   await store.mutate(s => { s.workspaces.push(...ws); s.migrations = [ACTIVE_SCOPE_MIGRATION]; if (max) s.maxAutoSends = max; });
-  let now = clock, reads = true;
+  let now = clock, reads = true, mainBusy = false;
   const main: string[] = [], sent: { to: string; workspaceId: string | null; text: string }[] = [];
   const agents = new Map<string, RepairAgent | null | Error>([["docs-agent", { title: "Docs agent", busy: false }], ["api-agent", { title: "API agent", busy: false }]]);
   const gateway: Gateway = {
     prepareRecovery: async () => ({ agentId: "r", contextPath: "/r.json" }),
-    observe: async (): Promise<Runtime> => ({ busy: false, mainBusy: null, reason: null, archived: false, mainRecent: true }),
+    observe: async (): Promise<Runtime> => ({ busy: mainBusy, mainBusy: mainBusy ? "turn" : null, reason: null, archived: false, mainRecent: true }),
     send: async (_w, _b, text) => { main.push(text); },
     label: async () => {},
     repairAgent: async id => { const a = agents.get(id) ?? null; if (a instanceof Error) throw a; return a; },
@@ -44,7 +45,7 @@ async function fixture(t: { after: (f: () => Promise<void>) => void }, ws: Works
   const q = await queueEngine(engine, gateway, root, { deliver: async (target, text) => { deliver?.(); sent.push({ to: target.recipients[0]!, workspaceId: target.workspaceId, text }); return target.recipients[0]!; } });
   const get = async (id = "lead") => (await store.snapshot()).workspaces.find(w => w.id === id)!;
   const tick = async (ms = 61_000) => { now += ms; await engine.tick(); await engine.idle(); await engine.idle(); };
-  return { engine, q, main, sent, agents, get, tick, reading: (on: boolean) => { reads = on; }, edit: (work: (w: Workspace) => void, id = "lead") => store.mutateWorkspace(id, w => { work(w); }),
+  return { engine, q, main, sent, agents, get, tick, reading: (on: boolean) => { reads = on; }, mainWorks: (on: boolean) => { mainBusy = on; }, edit: (work: (w: Workspace) => void, id = "lead") => store.mutateWorkspace(id, w => { work(w); }),
     show: (patch: Partial<Snapshot>, key = KEY) => store.mutateWorkspace("lead", w => { const p = w.prs.find(p => p.key === key)!; p.snapshot = { ...p.snapshot!, ...patch }; }) };
 }
 
@@ -199,4 +200,100 @@ test("it counts like every Auto-send: turns at once", async t => {
   await f.edit(w => { w.ownerRepairs![0]!.state = "done"; }, "one");
   await f.tick();
   assert.deepEqual(f.sent.map(s => s.to), ["docs-agent", "api-agent"]);
+});
+
+test("one agent per PR: what its try left open, and all that comes after it there, is the main agent's", async t => {
+  const f = await fixture(t, [lead()]);
+  await f.tick(); await f.tick();
+  f.mainWorks(true); await f.tick(130_000);
+  assert.equal((await f.get()).ownerRepairs![0]!.state, "returned");
+  await f.show({ conflict: true });
+  for (let i = 0; i < 3; i++) await f.tick();
+  let w = await f.get();
+  assert.deepEqual([f.sent.length, w.ownerRepairs!.length, w.batches[0]!.tasks.map(x => x.kind).sort()], [1, 1, ["checks", "conflict"]], "the main agent is busy, and it still isn't the PR agent's");
+  f.mainWorks(false); await f.tick(); await f.tick();
+  assert.deepEqual([f.sent.length, f.main.length], [1, 1]);
+  // Both fixed, then something new: its own agent's again.
+  await f.show({ conflict: false, failedChecks: [], head: "fixed" }); await f.tick(130_000); await f.tick(130_000);
+  await f.show({ failedChecks: ["types"], head: "later" }); await f.tick(); await f.tick();
+  assert.equal(f.sent.length, 2);
+  // The main agent said it is on that PR: a new condition there is its too, while that work runs.
+  w = await f.get();
+  const main = await fixture(t, [lead({ prs: [pr({ key: KEY, number: 40, registeredAgentId: "docs-agent", snapshot: snapshot({ conflict: true }) })], batches: [{ ...w.batches[0]!, state: "completed", inProgress: true, sentAt: iso(clock - 60_000), settledAt: iso(clock), tasks: [{ ...w.batches[0]!.tasks[0]!, fingerprint: "older" }] }] })]);
+  main.mainWorks(true); await main.tick(1000);
+  assert.equal((await main.get()).ownerRepairs, undefined);
+});
+
+test("one agent per PR: the main agent's message leaves out a PR its own agent is on, and another agent waits too", async t => {
+  const f = await fixture(t, [lead()]);
+  await f.tick(); await f.tick();
+  f.agents.set("docs-agent", { title: "Docs agent", busy: true, turn: true });
+  // A backlog conflict is the main agent's (the developer's Send): not while the agent is on that PR.
+  await f.show({ conflict: true });
+  const conflict = tasksFor(await f.get(), clock).find(x => x.kind === "conflict")!;
+  await f.edit(w => { w.autoSendsBaseline = { at: iso(clock - 9e6), keys: [`${conflict.key}:${conflict.fingerprint}`] }; });
+  await f.tick();
+  assert.equal((await f.get()).batches.filter(b => b.state === "pending").length, 0);
+  // The PR's task moves to another agent meanwhile: that one gets nothing about it yet.
+  await f.edit(w => { delete w.autoSendsBaseline; w.obligations[0]!.workingAgentId = "api-agent"; w.prs[0]!.registeredAgentId = "api-agent"; });
+  await f.tick(); await f.tick();
+  assert.deepEqual([f.sent.length, (await f.get()).ownerRepairs!.map(r => r.agentId)], [1, ["docs-agent"]]);
+  // A repair the developer keeps stays listed as theirs.
+  await f.edit(w => { w.manualTasks = [conflict.key]; }); await f.tick(1000);
+  assert.deepEqual((await f.get()).heldTasks!.map(h => h.held), ["manual"]);
+});
+
+test("a wait that never clears ends: the turn is freed and the main agent gets it, unless the agent's own turn runs", async t => {
+  const other = workspace({ id: "two", mainAgentId: "two-main", enable_auto_sends: true, prs: [pr({ key: "example/two#1", repo: "example/two", number: 1, snapshot: failing() })] });
+  const f = await fixture(t, [lead(), other], 1);
+  for (let i = 0; i < 4 && !f.sent.length; i++) await f.tick();
+  assert.deepEqual([f.sent.length, f.main.length], [1, 0]);
+  f.agents.set("docs-agent", { title: null, busy: true, turn: true });
+  await f.tick(IN_PROGRESS_MAX_MS + 1_000); await f.tick();
+  assert.deepEqual([(await f.get()).ownerRepairs![0]!.state, f.main.length], ["sent", 0], "its own turn still runs");
+  f.agents.set("docs-agent", { title: null, busy: true });
+  await f.tick(); assert.equal((await f.get()).ownerRepairs![0]!.state, "returned");
+  for (let i = 0; i < 6; i++) await f.tick(130_000);
+  assert.equal((await f.get("two")).batches.some(b => !!b.sentAt), true, "the other workspace's repair went");
+  assert.equal((await f.get()).batches.some(b => !!b.sentAt), true, "and the main agent has this one");
+
+  for (const [name, a] of [["a permission prompt", { title: null, busy: true }], ["Paseo can't say", new Error("unreachable")]] as const) {
+    const q = await fixture(t, [lead()]);
+    await q.tick(); await q.tick(1000);
+    q.agents.set("docs-agent", { title: null, busy: true }); await q.tick(1000);
+    if (a instanceof Error) { await q.edit(w => { w.ownerRepairs![0]!.state = "sent"; w.ownerRepairs![0]!.sentAt = iso(clock); }); q.agents.set("docs-agent", a); }
+    await q.tick(IN_PROGRESS_MAX_MS - 200_000); assert.notEqual((await q.get()).ownerRepairs![0]!.state, "returned", name);
+    await q.tick(400_000); await q.tick(); await q.tick();
+    assert.deepEqual([(await q.get()).ownerRepairs![0]!.state, q.sent.length, q.main.length], ["returned", 0, 1], name);
+  }
+});
+
+test("a message still waiting on the queue is taken back at that end, and never goes later", async t => {
+  const f = await fixture(t, [lead()]);
+  await f.tick();
+  // Free on the pass, busy when the message goes: it waits on the queue.
+  let reads = 0; const get = f.agents.get.bind(f.agents);
+  f.agents.get = ((id: string) => id === "docs-agent" && ++reads === 1 ? { title: null, busy: false } : { title: null, busy: true }) as never;
+  await f.tick();
+  assert.deepEqual([(await f.get()).ownerRepairs![0]!.state, f.sent.length], ["sending", 0]);
+  await f.tick(IN_PROGRESS_MAX_MS + 1_000);
+  assert.equal((await f.get()).ownerRepairs![0]!.state, "returned");
+  f.agents.get = get;
+  const { queue } = f.q, id = `pr-repair:lead:${(await f.get()).ownerRepairs![0]!.id}`;
+  assert.equal(queue.get(id)!.state, "queued");
+  await queue.retry(id);
+  for (let i = 0; i < 4; i++) await f.tick(400_000);
+  assert.equal(queue.get(id)!.state, "cancelled");
+  assert.deepEqual([f.sent.length, (await f.get()).ownerRepairs![0]!.state], [0, "returned"]);
+  assert.ok(f.main.length >= 1);
+});
+
+test("once its repair is out, an agent that waits for a rerun hears that it failed again", async t => {
+  const f = await fixture(t, [lead()]);
+  await f.tick(); const before = iso(clock + 1_000); await f.tick();
+  const w = await f.get();
+  assert.equal(w.ownerRepairs![0]!.state, "sent");
+  assert.equal(coveredByRepair(w, "docs-agent", KEY, before), true, "it waited before the repair told it");
+  assert.equal(coveredByRepair(w, "docs-agent", KEY, iso(Date.parse(w.ownerRepairs![0]!.sentAt!) + 1_000)), false);
+  assert.match(f.sent[0]!.text, /fails again on a rerun, goes to the main agent/);
 });

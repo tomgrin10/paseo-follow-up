@@ -29,6 +29,9 @@ export class OwnerRepairs {
     return !!item && ["queued", "sending", "uncertain", "sent"].includes(item.state);
   }
 
+  /** Its message waits on the queue: nothing went out yet. */
+  unsent(workspaceId: string, id: string): boolean { return this.queue?.get(itemId(workspaceId, id))?.state === "queued"; }
+
   /** Puts a queued repair on the queue. It is `sending` from here: the plan no longer edits it. */
   async send(workspaceId: string, id: string): Promise<void> {
     if (!this.queue) return;
@@ -51,6 +54,7 @@ export class OwnerRepairs {
   private async moved(item: QueueItem): Promise<string | null> {
     const w = await this.workspace(item.ref.workspaceId!), r = w?.ownerRepairs?.find(r => r.id === item.ref.repairId);
     if (!w || !r) return "The repair is gone.";
+    if (r.state === "returned" || r.state === "done") return "The main agent has it now.";
     if (!w.enable_tracking || w.archived || w.hold || !w.enable_auto_sends || this.deps.held()) return "Auto-send is off or paused here.";
     const owners = prAgents(w);
     if (r.tasks.some(t => owners.get(t.target) !== r.agentId)) return "The PR has another agent now.";

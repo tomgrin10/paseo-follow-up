@@ -3,8 +3,10 @@ import type { ListWorkspace } from "./list";
 import { handedOff } from "./coordination";
 import { finishedPr } from "./finished";
 import { ownerRepairText } from "./agent-text.mjs";
-import { backlogOnly, conditionId, holdsQueue, readSince, SETTLE_MS, UNACKNOWLEDGED_MS } from "./send-decision";
+import { openOwnerRepair, ownerRepairFor } from "./owner-line";
+import { backlogOnly, conditionId, holdsQueue, IN_PROGRESS_MAX_MS, inProgressHolds, readSince, SETTLE_MS, UNACKNOWLEDGED_MS } from "./send-decision";
 import { isRepair, sendItems } from "./send-words";
+export { openOwnerRepair };
 
 /**
  * A repair goes to the PR's own agent (invariant a-repair-goes-to-the-prs-agent). An open handed-off task's agent that
@@ -13,12 +15,17 @@ import { isRepair, sendItems } from "./send-words";
  * Auto-send off, a hold, the backlog, a PR no single task's agent registered, an agent that is archived, gone or unused,
  * and a condition its try left open.
  *
- * The main agent's messages (batches) know nothing of this: while an entry here is open, `tasksFor` leaves its
- * conditions out of them. The agent has no batch to acknowledge; GitHub says what its turn fixed.
+ * One agent per PR: while an entry here is open the main agent's messages (batches) carry no repair of its PRs, and
+ * while a condition either of them already tried on a PR is still open, everything new on that PR is the main agent's.
+ * The agent has no batch to acknowledge; GitHub says what its turn fixed.
  */
 
-/** What the pass read about an agent (no timeline read, so nothing wakes). Null: archived, gone, failed or unused. */
-export type RepairAgent = { title: string | null; busy: boolean };
+/**
+ * What the pass read about an agent (no timeline read, so nothing wakes). Null: archived, gone, failed or unused.
+ * `busy` is what holds a repair for the main agent too (MAIN_WAIT, Q96 = A): its own turn, its own background job while
+ * Wait for background jobs is on, a permission prompt, a Guard pause, a compaction. `turn`: its own turn runs now.
+ */
+export type RepairAgent = { title: string | null; busy: boolean; turn?: boolean };
 /** An agent Paseo couldn't be asked about has no entry: an open repair waits for the next read, a new one stays with the main agent. */
 export type RepairAgents = Readonly<Record<string, RepairAgent | null>>;
 
@@ -26,8 +33,6 @@ export type RepairAgents = Readonly<Record<string, RepairAgent | null>>;
 export const OWNER_REPAIRS_KEPT = 40;
 /** How long a finished try waits for GitHub to be read again before it is judged on the last read. */
 export const OWNER_READ_MAX_MS = 15 * 60_000;
-const OPEN: readonly OwnerRepair["state"][] = ["queued", "sending", "sent"];
-export const openOwnerRepair = (r: Pick<OwnerRepair, "state">) => OPEN.includes(r.state);
 
 /**
  * Each open PR's own agent: the working agent of the one open handed-off task whose agents (it, or one linked to the
@@ -48,6 +53,8 @@ export function prAgents(w: Pick<Workspace, "mainAgentId" | "prs" | "obligations
 /** The agents a pass has to read for this workspace: its PRs' own, and those with an open repair. */
 export const repairAgentIds = (w: Workspace): string[] => [...new Set([...prAgents(w).values(), ...(w.ownerRepairs ?? []).filter(openOwnerRepair).map(r => r.agentId)])];
 
+/** The PRs whose own agent has a repair now: no other agent gets one about them meanwhile. */
+export const ownerPrs = (w: Pick<Workspace, "ownerRepairs">): Set<string> => new Set((w.ownerRepairs ?? []).filter(openOwnerRepair).flatMap(r => r.tasks.map(t => t.target)));
 /** The conditions an agent has now, so the main agent's messages leave them out. */
 export const withOwner = (w: Pick<Workspace, "ownerRepairs">): Set<string> => new Set((w.ownerRepairs ?? []).filter(openOwnerRepair).flatMap(r => r.tasks.map(conditionId)));
 
@@ -55,7 +62,7 @@ export const withOwner = (w: Pick<Workspace, "ownerRepairs">): Set<string> => ne
  * Brings the workspace's owner repairs up to date. `tasks`: everything open now, those an agent has included. `held`:
  * Auto-send is held everywhere (setup). `onQueue`: that repair's message is still on the queue.
  */
-export function planOwnerRepairs(w: Workspace, tasks: readonly Task[], agents: RepairAgents, o: { now: number; held: boolean; onQueue: (id: string) => boolean; /** The main agent's message (a batch id) is on the queue: the developer sent it, or Auto-send did. */ mainQueued: (batchId: string) => boolean; id: () => string }): void {
+export function planOwnerRepairs(w: Workspace, tasks: readonly Task[], agents: RepairAgents, o: { now: number; held: boolean; onQueue: (id: string) => boolean; /** Its message still waits on the queue, so taking it back means it never went. */ unsent: (id: string) => boolean; /** The main agent's message (a batch id) is on the queue: the developer sent it, or Auto-send did. */ mainQueued: (batchId: string) => boolean; id: () => string }): void {
   const at = new Date(o.now).toISOString();
   const openNow = new Set(tasks.map(conditionId));
   const list = w.ownerRepairs ?? [];
@@ -64,6 +71,11 @@ export function planOwnerRepairs(w: Workspace, tasks: readonly Task[], agents: R
     const a = agents[r.agentId];
     // Its message left the queue without a word (a lost queue file): never sent, so the main agent gets it.
     if (r.state === "sending" && !o.onQueue(r.id)) settle(r);
+    // A signal that can't clear never holds it (IN_PROGRESS_MAX_MS, as for a message to the main agent): a job, a permission
+    // prompt nobody answers, an agent Paseo can't be asked about. Only its own running turn goes on. A queued one the
+    // agent is free for waits for Auto-send's pace, which the main agent would wait for too.
+    const over = o.now - Date.parse(r.sentAt ?? r.createdAt) > IN_PROGRESS_MAX_MS && (a === undefined || !!a?.busy && !a.turn);
+    if (over && (r.state === "sent" || r.state === "queued" || r.state === "sending" && o.unsent(r.id))) settle(r);
     if (r.state !== "sent" || a === undefined) continue;
     if (a === null) settle(r);
     else if (a.busy) r.activityAt = at;
@@ -79,12 +91,16 @@ export function planOwnerRepairs(w: Workspace, tasks: readonly Task[], agents: R
   const manual = new Set(w.manualTasks ?? []);
   // One try each: a condition any message carried before, to either agent, is the main agent's from then on.
   const tried = new Set([...w.batches.filter(b => b.sentAt).flatMap(b => b.tasks), ...list.filter(r => r.state !== "queued").flatMap(r => r.tasks)].map(conditionId));
-  // The main agent is on this PR now: a second agent never joins it.
-  const withMain = new Set(w.batches.filter(b => holdsQueue(b) || b.state === "pending" && o.mainQueued(b.id)).flatMap(b => b.tasks.map(t => t.target)));
+  const theirs = withOwner({ ownerRepairs: list.filter(r => r.state !== "queued") });
+  // The PR is the main agent's: it is on it now, or a condition someone already tried there is still open.
+  const withMain = new Set([...w.batches.filter(b => holdsQueue(b) || b.state === "pending" && o.mainQueued(b.id) || inProgressHolds(w, b, o.now)).flatMap(b => b.tasks),
+    ...tasks.filter(t => isRepair(t) && tried.has(conditionId(t)) && !theirs.has(conditionId(t)))].map(t => t.target));
   const fresh = new Map<string, Task[]>();
   for (const t of tasks) {
     const agentId = isRepair(t) ? owners.get(t.target) : undefined;
     if (!agentId || !agents[agentId] || manual.has(t.key) || tried.has(conditionId(t)) || withMain.has(t.target) || backlogOnly(w, { tasks: [t] })) continue;
+    // Another agent had the PR first and is still on it.
+    if (list.some(r => r.agentId !== agentId && ["sending", "sent"].includes(r.state) && r.tasks.some(x => x.target === t.target))) continue;
     fresh.set(agentId, [...(fresh.get(agentId) ?? []), t]);
   }
   const next = list.filter(r => r.state !== "queued" || fresh.has(r.agentId));
@@ -108,7 +124,7 @@ export function dueOwnerRepairs(w: Workspace, agents: RepairAgents, now: number,
 
 /** The PR's repair is with its own agent now, for the words that tell another agent so. */
 export const repairAgentOf = (w: Pick<Workspace, "ownerRepairs">, prKey: string): { agentId: string; title: string | null } | null =>
-  (w.ownerRepairs ?? []).find(r => openOwnerRepair(r) && r.tasks.some(t => t.target.toLowerCase() === prKey.toLowerCase())) ?? null;
+  ownerRepairFor(w, prKey) ?? null;
 
 /** The message: the task it belongs to, what the PRs need, and what to do when it can't. `lines`: each repair's own line. */
 export function ownerRepairMessage(w: Pick<Workspace, "mainAgentId" | "obligations">, r: Pick<OwnerRepair, "agentId">, lines: string): string {

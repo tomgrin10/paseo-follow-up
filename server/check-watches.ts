@@ -128,7 +128,7 @@ export class CheckWatches {
     if (next) this.save(next);
   }
   private async deliver(watch: CheckWatch, verdict: Verdict, w: Workspace | undefined): Promise<void> {
-    if (verdict.kind === "failed" && w && coveredByRepair(w, watch.agentId, watch.prKey)) { this.fired.push({ watch, verdict, sent: false, why: "repair" }); return; }
+    if (verdict.kind === "failed" && w && coveredByRepair(w, watch.agentId, watch.prKey, watch.createdAt)) { this.fired.push({ watch, verdict, sent: false, why: "repair" }); return; }
     if (!w || w.archived) { this.fired.push({ watch, verdict, sent: false, why: "workspace archived" }); return; }
     // Archived: the watch ends with nothing sent. Unknown keeps the message; the channel checks again when it goes.
     const agent = await this.deps.agent(watch.agentId).catch(() => null);

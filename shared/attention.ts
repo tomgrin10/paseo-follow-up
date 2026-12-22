@@ -2,6 +2,7 @@ import { MERGE_QUEUED_STATUSES as QUEUED, checksState } from "./pr-status";
 export { mergeQueued } from "./pr-status";
 import { sendItems } from "./send-words";
 import { githubOffLine } from "./github-setup";
+import { ownerLine } from "./owner-line";
 import { batchView, doneCheckLine, FINISH_LINE, perSnapshot, stuckLine, unconfirmedRefs } from "./status";
 import { deliveryStatus } from "./queue";
 import { sentence } from "./errors";
@@ -686,9 +687,13 @@ export function liveLine(w: Workspace, now = Date.now()): { icon: LiveIcon; text
   if (stopped) return { icon: "paused", text: `Main agent stopped until you answer ${stopped.id}`, since: stopped.askedAt };
   const view = batchView(w, now);
   if (view?.phase === "sent" && view.kind !== "recovery") return { icon: "sent", text: view.line, since: view.batch.activityAt ?? view.batch.sentAt };
+  // A repair with the PR's own agent (shared/owner-line.ts), said like the main agent's.
+  const own = ownerLine(w);
+  if (own?.phase === "sent") return { icon: "sent", text: own.line, since: own.since };
   if (w.runtimeReason) return { icon: "waiting", text: w.runtimeReason, since: null };
   // Queued work, in the same words as the agent card and Home (shared/status.ts). Repairs you send by hand live in Needs you.
   if (view?.phase === "queued" && (view.kind === "finish" || w.enable_auto_sends)) return { icon: "waiting", text: view.line, since: view.batch.createdAt };
+  if (own) return { icon: "waiting", text: own.line, since: null };
   // Say who: the main agent only when it is its own turn (Q96 = A), never for a subagent at work beside an idle main.
   if (w.runtimeBusy) return { icon: "spinner", text: mainWait(w) === "turn" ? "Main agent is working" : "Agents in this workspace are working", since: null };
   // A working task spins only while its recorded agent is running (invariant `a-task-only-says-working-when-its-agent-is`).

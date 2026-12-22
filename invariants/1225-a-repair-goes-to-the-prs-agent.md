@@ -2,11 +2,15 @@
    agent about a PR goes to that PR's own agent, wherever it runs: the working agent of the one open handed-off task
    whose agents (it, or one linked to the task) registered the PR. A task that only lists the PR may just wait for it,
    so that is never enough, and two tasks with different agents leave it with the main agent. One try per condition:
-   what is still open on a GitHub read newer than the agent's turn is the main agent's from then on, and no condition is
-   ever with both. An agent that is archived, gone, failed, not in use lately or unreadable gets none, and one that
-   becomes so hands it back at once. Everything Auto-send wouldn't send by itself (off, a hold, the backlog, a repair
-   set to stay with the developer, a developer's Send) is the main agent's as before. It waits for the agent's own turn
-   and jobs, and counts in Auto-send's turns at once and hourly pace. 2026-12-22: "Repairs to the agent that owns the
-   PR … an archived or missing agent always falls back to the main agent" (the approved design); before, only for a
-   coordinator with a workspace of its own, which most agents don't have. Guarded by `tests/owner-repairs.test.ts`
+   what is still open on a GitHub read newer than the agent's turn is the main agent's from then on, and no condition
+   is ever with both. One agent per PR (`one-agent-per-pr`): while a tried condition of a PR is open, new ones there
+   are the main agent's, and its message leaves out a PR whose own agent has a repair. An agent that is archived,
+   gone, failed, not in use lately or unreadable gets none, and one that becomes so hands it back at once. Everything
+   Auto-send wouldn't send by itself (off, a hold, the backlog, a repair set to stay with the developer, a developer's
+   Send) is the main agent's as before. It waits for what holds a repair to the main agent (invariant 56), at most two
+   hours past the send unless the agent's own turn runs, and reads on every surface as the main agent's does
+   (`a-repair-with-the-prs-agent-reads-as-handled`). It counts in Auto-send's turns at once and hourly pace.
+   2026-12-22: "Repairs to the agent that owns the PR … an archived or missing agent always falls back to the main
+   agent" (the approved design); before, only for a coordinator with a workspace of its own, which most agents don't
+   have. Guarded by `tests/owner-repairs.test.ts`, `tests/send-to-idle-main.test.ts` and `INVARIANTS`
    ([docs/workspaces.md](docs/workspaces.md#tasks-obligations)).

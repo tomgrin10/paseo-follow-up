@@ -732,11 +732,17 @@ export class PaseoGateway implements Gateway {
     });
     return { taskAgents, taskMovers, parkedWakes, ...context, busy, reason: null, archived: false, backgroundBusy, mainBusy, mainLoaded, mainRecent };
   }
-  /** A PR's own agent for its repairs (Gateway.repairAgent). Busy: its turn, its jobs, a permission prompt or a Guard pause. */
+  /**
+   * A PR's own agent for its repairs (Gateway.repairAgent). Busy is what `mainBusy` is for the main agent (Q96 = A): its own
+   * turn, its own job while Wait for background jobs is on, a permission prompt, a Guard pause, a compaction. Agents it
+   * awaits never hold a repair.
+   */
   async repairAgent(id: string): Promise<RepairAgent | null> {
     const a = this.directory.cached(id) ?? await this.connect(client => this.directory.live(client, id));
     if (!a || a.archivedAt || a.status === "error" || conversationGone(a.lastError) || !isLive(a) && !recentlyUsed(a, this.windowMs, this.now())) return null;
-    return { title: a.title?.trim() || null, busy: isLive(a) || waitingCount(a) > 0 || !!a.pendingPermissions.length || !!this.guard.waiting(await this.guard.read(), { agentIds: [id] }) };
+    const turn = ["running", "initializing"].includes(a.status);
+    const busy = turn || !!a.pendingPermissions.length || backgroundCount(a) > 0 && await this.waitsForJobs() || !!this.guard.waiting(await this.guard.read(), { agentIds: [id] }) || await this.compacting(id);
+    return { title: a.title?.trim() || null, busy, ...(turn ? { turn } : {}) };
   }
   async recoveryRuntime(w: Workspace, batch: Batch): Promise<{ busy: boolean; reason: string | null }> {
     return this.connect(async client => {
