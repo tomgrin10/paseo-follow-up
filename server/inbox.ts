@@ -560,7 +560,7 @@ export class Inbox {
     const sender = prompt.from ?? await classify(prompt.message, agent.id, at, this.o.sources);
     // The messages of the turn before (a stopped one is read only now) come first: one may be that turn's own prompt.
     await this.countJoined(agent.id, at);
-    this.o.load?.record(agent.id, sender, at, true);
+    this.o.load?.record(agent.id, sender, at, true, prompt.by);
     // Only the developer's own message answers the open brief. Another agent's message, Follow-up's prompts, a
     // continuation after compaction or a schedule start a turn but leave the card open: its questions still are.
     // A developer's /compact asks for a compaction, not an answer: the ask stays open (a-compaction-is-not-a-finish).
@@ -590,12 +590,12 @@ export class Inbox {
   private async countJoined(agentId: string, now: number): Promise<void> {
     if (!this.o.load) return;
     for (const { item, at, started } of this.o.directory.joined?.(agentId) ?? []) {
-      const { message, from } = turnPrompt([item]);
-      if (started && this.o.load.startedBy(agentId, from ?? await classify(message, agentId, at ?? now, this.o.sources))) continue;
+      const { message, from, by } = turnPrompt([item]);
+      if (started && this.o.load.startedBy(agentId, from ?? await classify(message, agentId, at ?? now, this.o.sources), by)) continue;
       const text = message ? messageSender(message.text) : null;
       if (text?.kind === "system" && text.source === "harness" || text?.kind === "follow-up" && text.what === "hook") continue;
       const when = Math.min(at ?? now, now);
-      this.o.load.record(agentId, from ?? await classify(message, agentId, when, this.o.sources), when);
+      this.o.load.record(agentId, from ?? await classify(message, agentId, when, this.o.sources), when, false, by);
     }
   }
 

@@ -336,7 +336,7 @@ async function main() {
   }
   // scopes.json is a few KB; this hook runs on every tool call. Older workers don't write it: read state.json.
   const scopes = await json(join(directory, "scopes.json")).catch(() => null);
-  let workspace = null; let contributor = false; let workflow; let demoted = null; let due = []; let run = null; let runFile = null; let rollup = null; let nothingMoving = null; let updates = [];
+  let workspace = null; let contributor = false; let workflow; let demoted = null; let due = []; let run = null; let runFile = null; let rollup = null; let nothingMoving = null; let updates = []; let howTo = null;
   // coordination: tasks handed to this agent in a workspace it isn't main or contributor of (server/scopes.ts ownerScopes).
   const ownerEntry = scopes?.owners?.[agentId];
   const owner = ownerEntry && typeof ownerEntry === "object" ? { tasks: Array.isArray(ownerEntry.tasks) ? ownerEntry.tasks : [], due: Array.isArray(ownerEntry.due) ? ownerEntry.due : [] } : null;
@@ -348,7 +348,7 @@ async function main() {
   const dispositionDry = scopes?.dispositions === "dry-run";
   const pendingPath = /^[\w-]+$/.test(agentId) ? join(directory, "hook-state", `dispositions-${agentId}.json`) : null;
   const pendingChange = async change => { if (pendingPath) await save(pendingPath, pickDisposition(await json(pendingPath).catch(() => null), change, Date.now())).catch(() => undefined); };
-  if (scopes?.agents) { const entry = scopes.agents[agentId]; if (entry && entry.role !== "recovery") { workspace = { id: entry.workspaceId }; contributor = entry.role === "contributor"; workflow = entry.workflow; demoted = contributor ? demotedNotice(entry.demoted) : null; due = Array.isArray(entry.due) ? entry.due : []; run = entry.run && typeof entry.run === "object" ? entry.run : null; runFile = typeof entry.runFile === "string" && entry.runFile ? entry.runFile : null; rollup = entry.role === "main" && entry.rollup && typeof entry.rollup.line === "string" && entry.rollup.prs && typeof entry.rollup.prs === "object" ? entry.rollup : null; nothingMoving = entry.role === "main" && Array.isArray(entry.nothingMoving) && entry.nothingMoving.length ? entry.nothingMoving : null; updates = entry.role === "main" && Array.isArray(entry.updates) ? entry.updates : []; } }
+  if (scopes?.agents) { const entry = scopes.agents[agentId]; if (entry && entry.role !== "recovery") { workspace = { id: entry.workspaceId }; contributor = entry.role === "contributor"; workflow = entry.workflow; demoted = contributor ? demotedNotice(entry.demoted) : null; due = Array.isArray(entry.due) ? entry.due : []; run = entry.run && typeof entry.run === "object" ? entry.run : null; runFile = typeof entry.runFile === "string" && entry.runFile ? entry.runFile : null; rollup = entry.role === "main" && entry.rollup && typeof entry.rollup.line === "string" && entry.rollup.prs && typeof entry.rollup.prs === "object" ? entry.rollup : null; nothingMoving = entry.role === "main" && Array.isArray(entry.nothingMoving) && entry.nothingMoving.length ? entry.nothingMoving : null; updates = entry.role === "main" && Array.isArray(entry.updates) ? entry.updates : []; howTo = entry.role === "main" && typeof entry.howTo === "string" && entry.howTo ? entry.howTo : null; } }
   else {
     const state = await json(join(directory, "state.json")).catch(() => ({ workspaces: [] }));
     workspace = state.workspaces.find(w => (w.mainAgentId === agentId || w.contributorAgentIds?.includes(agentId)) && w.enable_tracking && !w.archived) ?? null;
@@ -365,6 +365,9 @@ async function main() {
     await appendFile(join(directory, "task-updates.jsonl"), JSON.stringify({ at: new Date(now).toISOString(), dryRun: !live, how, workspaceId: workspace.id, agentId, keys: heard.map(u => u.key), text }) + "\n").catch(() => undefined);
     return live ? text : null;
   };
+  // the-how-to-comes-once: scopes.json carries it only while a second agent this main agent started made it due; the
+  // receipt is made first and only once (`wx`), so two tool calls that end together say it once.
+  const sayHowTo = async () => howTo && /^[\w-]+$/.test(agentId) && await writeFile(join(directory, "hook-state", `how-to-${agentId}.json`), JSON.stringify({ at: new Date().toISOString(), by: "hook" }), { flag: "wx", mode: 0o600 }).then(() => true, () => false) ? howTo : null;
   // The brief nudge applies to root agents launched with FOLLOW_UP_BRIEF, tracked or not.
   const provider = env("BRIEF") || null;
   const brief = provider ? await json(join(directory, "brief.json")).catch(() => null) : null;
@@ -440,7 +443,7 @@ async function main() {
     // Issue #928 (invariant 995): the card's open ask, named here at the turn's start, never by a Stop continuation;
     // only to a session that can call record_answer (invariant 921).
     const ask = !contributor && provider && hasPartTool(sessionToolsFor(toolsRecord, workspace ? "main" : null), "stillOpen") ? await openAsk(agentId, event.prompt) : null;
-    const out = [text && shouldRepeat(env("PROVIDER"), turn, hash) ? text : null, tellDemoted ? demoted.text : null, restart?.text, line, done.line ? say(done.line) : null, await sayUpdates(await unheard(), "prompt"), ask].filter(Boolean);
+    const out = [text && shouldRepeat(env("PROVIDER"), turn, hash) ? text : null, tellDemoted ? demoted.text : null, restart?.text, line, done.line ? say(done.line) : null, await sayUpdates(await unheard(), "prompt"), await sayHowTo(), ask].filter(Boolean);
     if (out.length) { emit(out.join("\n\n")); await recordSaid(out.join("\n\n")); }
     if (done.receipt) await save(donePath, done.receipt).catch(() => undefined);
     return;
@@ -494,7 +497,7 @@ async function main() {
     const now = Date.now();
     const callStart = turn?.lastToolAt || turn?.startedAt || now;
     await save(path, { ...turn, ...asked, startedAt: turn?.startedAt ?? (dirty ? callStart : 0), stopped: turn?.stopped ?? false, ...(dirty ? { dirtyAt: callStart } : {}), ...(!trackedTool && !asked.askedAt && !readOnlyCall(tool, event.tool_input) ? { workAt: now } : {}), ...(trackedTool ? { followAt: now } : {}), ...(disposing ? { disposedAt: now } : {}), ...(opened && !(turn?.open ?? []).includes(opened) ? { open: [...(turn?.open ?? []), opened] } : {}), ...(trackedTool && /record_answer/.test(`${tool} ${args}`) ? { answeredAt: now } : {}), ...(reportChange ? { reportAt: now } : {}), quietRevision, lastToolAt: now, ...(reported ? { reportedAt: now } : {}), ...(notice ? { detachedNotice: instance.instance } : {}), ...(polling ? { pollNudged: turnId } : {}) });
-    const text = [upgrade ? quietInstruction : null, notice ? detachedNotice : null, polling ? say(nudge) : null, unlinked].filter(Boolean).join("\n\n");
+    const text = [upgrade ? quietInstruction : null, notice ? detachedNotice : null, polling ? say(nudge) : null, unlinked, await sayHowTo()].filter(Boolean).join("\n\n");
     if (text) emit(text);
     return;
   }

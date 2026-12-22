@@ -73,10 +73,11 @@ import { GithubOffError, githubOffText } from "./shared/github-setup";
 import { browserRepositories, browserWorkspaces, prClaims, prOwner } from "./server/pr-owner";
 import { bundleCounts, exportBundle, importLinks, importWorkspace, markMoved, parseBundle } from "./shared/workspace-transfer";
 import { ASSISTANT_KEY, assistantAsks, assistantRecord, holderOf, questionHolders, type State, type Workspace } from "./shared/model";
-import { bandNote, hotNote, hotWhere, lanesOf } from "./shared/coordination";
+import { hotNote, hotWhere, lanesOf, shortTitle } from "./shared/coordination";
 import { createdItems } from "./server/created-items";
 import { missingPrError, registerPr } from "./server/register-pr";
 import { TurnLoad } from "./server/turn-load";
+import { HowTo } from "./server/how-to";
 import { handoffsWaiting } from "./shared/coordination";
 import { loadLine } from "./shared/agent-text.mjs";
 import { isWorkspaceRoot, type WorkspaceAgent } from "./server/workspace-agent";
@@ -396,7 +397,12 @@ export default function contribute(host: PluginServerContext) {
   const listOf = (w: Workspace) => taskNudgesOn && nothingMovingOf && w.taskMovers !== false && w.taskAgents ? nothingMovingOf(w) : null;
   // 876.2: the finished-task count starts when it first runs with its switch on (no backlog at install).
   const doneStamp = firstRunStamp(join(directory, "rollup-done-since.json"));
-  const writeScopes = scopeWriter(directory, { agent: w => prWorkflow.agentWorkflow(workspaceRepo(w), touchedRepos(w)), summary: state => workflowSummary([...knownRepos(state)].map(r => prWorkflow.agentMode(r))), runFile: w => gateway.outsideRuns?.file(w.id) ?? null, taskLinks: () => taskLinksOn, doneSince: async () => taskNudgesOn && updateMode() !== "live" ? doneStamp() : null, taskUpdates: updateMode, dispositions: () => dispositionsOn ? (dispositionsDry ? "dry-run" : true) : false, nothingMoving: listOf });
+  // the-how-to-comes-once: a main agent whose second agent starts work hears how to run agents, once (Coordination tips).
+  const howTo = new HowTo(directory, {
+    snapshot: () => store.snapshot(), rows: () => gateway.agentRows(new Set()), on: () => gate("coordination:how-to"),
+    facts: () => ({ updates: updateMode() === "live", links: taskLinksOn }), changed: () => { void store.snapshot().then(writeScopes).catch(() => undefined); },
+  });
+  const writeScopes = scopeWriter(directory, { agent: w => prWorkflow.agentWorkflow(workspaceRepo(w), touchedRepos(w)), summary: state => workflowSummary([...knownRepos(state)].map(r => prWorkflow.agentMode(r))), runFile: w => gateway.outsideRuns?.file(w.id) ?? null, taskLinks: () => taskLinksOn, doneSince: async () => taskNudgesOn && updateMode() !== "live" ? doneStamp() : null, taskUpdates: updateMode, howTo: w => howTo.text(w), dispositions: () => dispositionsOn ? (dispositionsDry ? "dry-run" : true) : false, nothingMoving: listOf });
   // Every write: scopes for the hooks, then any open brief whose questions are now all settled resolves (every answer
   // path writes here, so one check covers them all; tests/stale-brief.test.ts).
   // Not awaited: onChanged runs inside the store's write queue, and resolving a brief can write the store again
@@ -1554,6 +1560,11 @@ export default function contribute(host: PluginServerContext) {
    * hand-offs waiting. Facts, so Coordination tips off keeps them. `lastHour` is null while the Needs-you inbox is off:
    * the messages are counted where it classifies them, and unknown is not none.
    */
+  /** Who wrote most of it, for the advice: at most two agents by title, only when they wrote more than once each. */
+  const loadWriters = (agentId: string) => {
+    const top = turnLoad.writers(agentId).flatMap(x => { const title = x.count > 1 ? gateway.directory.cached(x.id)?.title?.trim() : null; return title ? [{ title: shortTitle(title), count: x.count }] : []; });
+    return top.length ? { count: top.reduce((n, x) => n + x.count, 0), titles: top.map(x => x.title) } : null;
+  };
   const mainLoad = async (w: Workspace) => ({
     lastHour: (await inboxSettings().catch(() => null))?.enable_inbox ? turnLoad.counts(w.mainAgentId) : null,
     handoffsWaiting: handoffsWaiting(w), agentMessagesPerHour: await agentSettings.agentMessagesPerHour(),
@@ -1613,7 +1624,7 @@ export default function contribute(host: PluginServerContext) {
     // The load advice (coordination section 3): the main agent's messages from agents this hour at or above the
     // threshold, at most once an hour, and only while Coordination tips is on (the counts stay in workspace_status).
     const load = w.mainAgentId === agentId ? turnLoad.counts(agentId) : null;
-    const advice = load && load.agents >= await agentSettings.agentMessagesPerHour() && await gate("coordination:load") && turnLoad.advise(agentId) ? loadLine(load.agents, load.total) : null;
+    const advice = load && load.agents >= await agentSettings.agentMessagesPerHour() && await gate("coordination:load") && turnLoad.advise(agentId) ? loadLine(load.agents, load.total, loadWriters(agentId), updateMode() === "live" && taskLinksOn) : null;
     // every-developer-turn-has-a-disposition: `answered` is the turn's disposition; the hook clears its pending line
     // (PostToolUse sees the call), so the worker only says it back.
     return { workspaceId: w.id, synced: true as const, ...(answered ? { answered: `Turn ${answered} recorded as answered in its turn.` } : {}), ...(due ? { due } : {}), ...(advice ? { coordination: advice } : {}) };
@@ -1723,12 +1734,10 @@ export default function contribute(host: PluginServerContext) {
       const heard = updatesOn && noteUpdate(w, obligation, words.get(obligation.id) ?? null, agentId, Date.now());
       // one-decision-one-card: say so when the blocked task is already asked (or answered) as a question.
       // The rules of the fields this call set (trigger, communication) come with its reply (agent-text-has-one-home).
-      // A write that moves the lanes into a bigger band carries one coordination tip, once (coordination-tips-say-it-once),
-      // and names a file it made hot (or, with the band tip, the hottest one).
+      // A write that makes a file hot names it, once (coordination-lanes-follow-files).
       const after = before ? lanesOf(w) : null;
-      const band = before && after ? bandNote(before.lanes.length, after.lanes.length) : null;
-      const hot = before && after ? hotNote(before.hot, after.hot, !!band) : null;
-      const note = [coverNote(w, obligation.id), ...agentText.fieldNotes(input), asks.secondAsk ? agentText.secondAskLine(asks.secondAsk) : null, parkedNote && obligation.status === "waiting" && !namedWake(obligation, w, Date.now(), { recheck: false }) ? agentText.NOTHING_NAMED_NOTE : null, band, hot ? agentText.hotFileLine(hot.path, hotWhere(hot)) : null, heard && !updatesDry ? agentText.UPDATE_HEARD_NOTE : null].filter(Boolean).join(" ");
+      const hot = before && after ? hotNote(before.hot, after.hot) : null;
+      const note = [coverNote(w, obligation.id), ...agentText.fieldNotes(input), asks.secondAsk ? agentText.secondAskLine(asks.secondAsk) : null, parkedNote && obligation.status === "waiting" && !namedWake(obligation, w, Date.now(), { recheck: false }) ? agentText.NOTHING_NAMED_NOTE : null, hot ? agentText.hotFileLine(hot.path, hotWhere(hot)) : null, heard && !updatesDry ? agentText.UPDATE_HEARD_NOTE : null].filter(Boolean).join(" ");
       changed(w); return { ...w, updatedObligationId: obligation.id, ...(note ? { note } : {}) };
     });
     void engine.nudge(result.id); return result;
@@ -3176,6 +3185,7 @@ export default function contribute(host: PluginServerContext) {
     if (id === "compass") void sourceSetup?.switchSet().catch(() => undefined);
     if (id === "slack") void slackSync();
     if (id === "task-links") { taskLinksOn = on; void store.snapshot().then(writeScopes).catch(() => undefined); }
+    if (id === "coordination" && !on) { howTo.clear(); void store.snapshot().then(writeScopes).catch(() => undefined); }
     if (id === "task-nudges") { taskNudgesOn = on; void store.snapshot().then(writeScopes).catch(() => undefined); }
     if (id === "task-updates") { updatesOn = on; void store.snapshot().then(writeScopes).catch(() => undefined); }
     if (id === "turn-dispositions") { dispositionsOn = on; void store.snapshot().then(writeScopes).catch(() => undefined); }
@@ -4622,8 +4632,11 @@ export default function contribute(host: PluginServerContext) {
     const missing = /^[\w-]+$/.test(agentId) ? await restartNotice(agentId, true) : null;
     // the-task-is-the-report: where no hook runs, the task updates it hasn't heard come with this result.
     const provider = gateway.directory.cached(agentId)?.provider;
-    const updates = provider && providerCaps(provider, { hooksRun: baseProvider(provider) === "codex" ? codexHooks.hooksRun(codexHomeNow) : null }).turnEnd === "event" ? await taskUpdates.forReply(agentId, turnStartedAt.get(agentId) ?? null).catch(() => null) : null;
-    return [text ? `${CHANGED_INSTRUCTIONS_HEADER}\n\n${text}` : null, missing, run, updates].filter(Boolean).join("\n\n") || null;
+    const hookless = !!provider && providerCaps(provider, { hooksRun: baseProvider(provider) === "codex" ? codexHooks.hooksRun(codexHomeNow) : null }).turnEnd === "event";
+    const updates = hookless ? await taskUpdates.forReply(agentId, turnStartedAt.get(agentId) ?? null).catch(() => null) : null;
+    // the-how-to-comes-once, on the same seam.
+    const runs = hookless ? await howTo.forReply(agentId).catch(() => null) : null;
+    return [text ? `${CHANGED_INSTRUCTIONS_HEADER}\n\n${text}` : null, missing, run, updates, runs].filter(Boolean).join("\n\n") || null;
   };
   const opensBackground = (request: Parameters<BackgroundAgents["checkOpen"]>[0], paseo: PluginHandlerContext["paseo"]) =>
     background.checkOpen(request, async id => (await paseo.agents.ref(id).refresh())?.agent as { background?: unknown } | undefined);
@@ -4666,7 +4679,8 @@ export default function contribute(host: PluginServerContext) {
     displaySettings.subscribe(() => { void writeBriefState().catch(() => undefined); void dispatcher.retryDue().catch(() => undefined); feeds.home(); settingsTouched(); }),
     // The shared directory learns from events instead of polling Paseo (see DaemonDirectory). Registered first so the
     // handlers below read the patched rows.
-    server.on("agent.turn_started", async event => { gateway.directory.turnStarted(event.agent, event.turnId); taskWakes.turnStarted(event.agent.id); }),
+    server.on("agent.turn_started", async event => { gateway.directory.turnStarted(event.agent, event.turnId); taskWakes.turnStarted(event.agent.id); await ready; if (!stopped && !loadError) await howTo.turnStarted(event.agent.id).catch(() => undefined); }),
+    server.on("agent.turn_ended", async event => { if (!stopped && !loadError) await howTo.turnEnded(event.agent.id).catch(() => undefined); }),
     server.on("agent.turn_started", async event => { turnEnd.turnStarted(event.agent.id, event.agent.provider); if (baseProvider(event.agent.provider) === "codex") void codexHomeFor().then(home => codexHooks.refresh(home, codexUserHome)).catch(() => undefined); }),
     server.on("agent.turn_ended", async event => gateway.directory.turnEnded(event.agent, event.outcome)),
     // A report workspace whose report ended is archived once its agent's turn ends (server/report-send.ts).

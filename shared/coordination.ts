@@ -3,14 +3,17 @@ import { fullRefOf } from "./forge";
 import { finishedTask } from "./finished";
 import { mergeQueued } from "./pr-status";
 import type { Obligation, Workspace } from "./model";
-import { BAND_NOTES, handoffLine, ownerLine, ownerUpdateLine, rollupLine, routedVerdictLine } from "./agent-text.mjs";
+import { handoffLine, ownerLine, ownerUpdateLine, rollupLine, routedVerdictLine } from "./agent-text.mjs";
 
 /**
- * Coordination (docs/coordination.md): sizing advice for a main agent's open tasks, and quiet hand-offs. Pure; the
+ * Coordination (docs/coordination.md): a main agent's open tasks by the files they touch, quiet hand-offs and its load. Pure; the
  * worker, scopes.json and the agent hook read it. The sizes are data here, never a screen (no new terms in the UI).
  */
+/** Agents a main agent started that are at work together from which it gets the how-to (the-how-to-comes-once). */
+export const HOW_TO_AGENTS = 2;
+
 export const COORDINATION = {
-  /** Open tasks from which a band starts. Solo (1-2) says nothing: doing the work yourself is the default. */
+  /** Open tasks from which workspace_status calls it a team's or coordinators' work. A fact: no advice hangs on it. */
   bands: { team: 3, coordinators: 6 },
   /** How long a handed-off task may sit unchanged with its owner not running before the main agent hears of it. */
   handoffQuietMinutes: 30,
@@ -27,16 +30,6 @@ export const openTasks = (w: Pick<Workspace, "obligations">): Obligation[] => w.
 /** `bandOf` counts lanes (lanesOf below); a lane is at least one open task, so the open-task count caps it. */
 export function bandOf(open: number): Band {
   return open >= COORDINATION.bands.coordinators ? "coordinators" : open >= COORDINATION.bands.team ? "team" : "solo";
-}
-
-/**
- * The note for a write that moved the lane count from `before` to `after`: only a move up into Team or
- * Coordinators says anything, once (coordination-tips-say-it-once). A move down, or within a band, says nothing.
- */
-export function bandNote(before: number, after: number): string | null {
-  const from = bandOf(before), to = bandOf(after);
-  if (RANK[to] <= RANK[from] || to === "solo") return null;
-  return BAND_NOTES[to];
 }
 
 /** A title of at most 60 characters, cut at a word (the due line's rule). */
@@ -131,7 +124,7 @@ export function loadSource(sender: string): LoadSource {
   return sender === "tom" ? "developer" : sender === "agent" ? "agents" : sender === "follow-up" || sender === "schedule" ? "followUp" : "other";
 }
 /** Counts of messages (`[at, source]`) within the window ending `now`. */
-export function loadCounts(turns: readonly (readonly [number, LoadSource])[], now: number): LoadCounts {
+export function loadCounts(turns: readonly (readonly [number, LoadSource, ...unknown[]])[], now: number): LoadCounts {
   const out: LoadCounts = { developer: 0, agents: 0, followUp: 0, other: 0, total: 0 };
   for (const [at, source] of turns) if (now - at < LOAD.windowMs && at <= now) { out[source]++; out.total++; }
   return out;
@@ -364,9 +357,6 @@ export function lanesOf(w: Pick<Workspace, "obligations" | "prs" | "mainAgentId"
   hot.sort((a, b) => (b.prs + b.tasks) - (a.prs + a.tasks) || a.path.localeCompare(b.path));
   return { band: bandOf(lanes.length), lanes, hot };
 }
-/** Lanes counted for the band note: each open task's lane, so lanes never outnumber open tasks. */
-export const laneCount = (w: Pick<Workspace, "obligations" | "prs" | "mainAgentId">): number => lanesOf(w).lanes.length;
-
 /** Where a hot file is, in plain words: "4 open PRs", "2 tasks", "4 open PRs and 2 tasks". */
 export function hotWhere(h: Pick<HotFile, "prs" | "tasks">): string {
   const prs = h.prs ? `${h.prs} open PR${h.prs === 1 ? "" : "s"}` : "", tasks = h.tasks ? `${h.tasks} task${h.tasks === 1 ? "" : "s"}` : "";
@@ -376,11 +366,8 @@ export function hotWhere(h: Pick<HotFile, "prs" | "tasks">): string {
 export function hotFilesLine(hot: readonly HotFile[]): string | null {
   return hot.length ? hot.map(h => `${h.path} is in ${hotWhere(h)}`).join(" · ") : null;
 }
-/**
- * The hot file for a write's note (advice, Coordination tips on): the first one this write made hot, else, when the
- * band note speaks, the hottest. Said once: a file that was already hot says nothing on its own.
- */
-export function hotNote(before: readonly HotFile[], after: readonly HotFile[], banded: boolean): HotFile | null {
+/** The hot file for a write's note (advice, Coordination tips on): the first one this write made hot. One that already was says nothing again. */
+export function hotNote(before: readonly HotFile[], after: readonly HotFile[]): HotFile | null {
   const was = new Set(before.map(h => h.path));
-  return after.find(h => !was.has(h.path)) ?? (banded ? after[0] ?? null : null);
+  return after.find(h => !was.has(h.path)) ?? null;
 }

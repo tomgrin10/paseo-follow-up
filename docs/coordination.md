@@ -311,6 +311,20 @@ in the evidence.
 
 How it works: [workspaces.md](workspaces.md#tasks-obligations), When nothing moves a task, its owner hears it.
 
+## How to run agents
+
+Added 2026-12-22. The two size tips of section 1 are gone. They counted lanes, and since almost no task names its files,
+a lane was just a task: they told a main agent with many small tasks to start coordinators. Now a main agent hears one
+short how-to when a second agent it started is at work, which is when the advice can be used, and the load line names who
+writes most.
+
+- **Coordinators aren't the main fix.** They add a hand-off where detail is lost. What reports go through matters more
+  than how deep the tree is, so the how-to leads with tasks and evidence, and one lead per area only when it needs several.
+- **It never asks for silence nobody would notice.** A worker is told to skip its message only while its task updates
+  really reach the main agent.
+
+How it works: [workspaces.md](workspaces.md#tasks-obligations), How to run agents.
+
 ## Questions for the developer
 
 **Q1. Where should a PR's check results and repairs go when a coordinator owns the PR?** Decided 2026-12-15: A.

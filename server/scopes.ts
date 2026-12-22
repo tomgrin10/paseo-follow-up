@@ -36,7 +36,7 @@ export type RunEntry = { plugin: string; open: boolean; asks: string[]; sameIds:
  * hook says at most once an hour, each task once. Present only while One list of tasks nothing moves is on; then the
  * quiet hand-offs leave `due`. `updates` (the-task-is-the-report): a main agent's task updates it hasn't heard.
  */
-type Entry = { role: Role; workspaceId: string; workflow?: AgentWorkflow; demoted?: { to: string; at: string; reason: string | null; by: string }; due?: DueEntry[]; run?: RunEntry; runFile?: string; rollup?: Rollup; nothingMoving?: NothingMovingEntry[]; updates?: TaskUpdate[] };
+type Entry = { role: Role; workspaceId: string; workflow?: AgentWorkflow; demoted?: { to: string; at: string; reason: string | null; by: string }; due?: DueEntry[]; run?: RunEntry; runFile?: string; rollup?: Rollup; nothingMoving?: NothingMovingEntry[]; updates?: TaskUpdate[]; /** The how-to (the-how-to-comes-once), while this main agent hasn't had it. */ howTo?: string };
 /**
  * `workflow` (1.4.0-beta.14) is the workspace's PR workflow and review-fix command, so the hook and bridge give
  * GitHub-only workspaces GitHub instructions. Absent: Graphite with /fix-pr, as every earlier version said.
@@ -143,7 +143,7 @@ export function firstRunStamp(path: string, now = () => Date.now()): () => Promi
  * `tasks` (a-hand-off-carries-its-task): each tracked workspace's open task ids (8 characters), only while Hand-offs link
  * their task is on (`taskLinks`), for the hook's line about a brief that names none of the caller's tasks.
  */
-export function scopeWriter(directory: string, workflow?: { agent(w: Workspace): AgentWorkflow; summary(state: State): AgentMode | "mixed" | null; runFile?(w: Workspace): string | null; taskLinks?(): boolean; dispositions?(): boolean | "dry-run"; nothingMoving?(w: Workspace): NothingMovingEntry[] | null; doneSince?(): Promise<string | null>; taskUpdates?(): UpdateMode }) {
+export function scopeWriter(directory: string, workflow?: { agent(w: Workspace): AgentWorkflow; summary(state: State): AgentMode | "mixed" | null; runFile?(w: Workspace): string | null; taskLinks?(): boolean; dispositions?(): boolean | "dry-run"; nothingMoving?(w: Workspace): NothingMovingEntry[] | null; doneSince?(): Promise<string | null>; taskUpdates?(): UpdateMode; howTo?(w: Workspace): string | null }) {
   let last: string | null = null;
   return async (state: State): Promise<void> => {
     const now = Date.now();
@@ -151,6 +151,7 @@ export function scopeWriter(directory: string, workflow?: { agent(w: Workspace):
     const updates = workflow?.taskUpdates?.() ?? "off";
     const since = await workflow?.doneSince?.().catch(() => null) ?? null;
     const agents = workflow ? scopes(state, w => workflow.agent(w), now, workflow.runFile ? w => workflow.runFile!(w) : undefined, dues, workflow.nothingMoving ? w => workflow.nothingMoving!(w) : undefined, since, updates !== "off") : scopes(state, undefined, now, undefined, dues);
+    if (workflow?.howTo) for (const w of state.workspaces) { const e = agents[w.mainAgentId], text = e?.role === "main" && e.workspaceId === w.id ? workflow.howTo(w) : null; if (text) e!.howTo = text; }
     // Its words to the owners follow only once the main agent really hears the updates, and only where they can update.
     const owners = ownerScopes(state, agents, now, dues, updates === "live" && !!workflow?.taskLinks?.());
     const tasks = workflow?.taskLinks?.() ? openTaskIds(state.workspaces) : {};

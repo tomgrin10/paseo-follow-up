@@ -461,11 +461,16 @@ waiting one, and a waiting one says what moves it ("Check alert emails in stagin
     already said; a new owner does.
     This backstop is what the main agent hears only while One list of tasks nothing moves is off (or What moves a task
     is off for the workspace); on, the list below replaces it.
-  - **Tips** (invariant `coordination-tips-say-it-once`, the Coordination tips switch, `coordination:note`).
-    `update_obligation`'s reply `note` carries one tip (`BAND_NOTES` in `shared/agent-text.mjs`) only on the write that
-    moves the workspace's lanes into a bigger band (`bandNote`: Team from 3, Coordinators from 6, data in
-    `COORDINATION.bands`); Solo, a move down and a move within a band say nothing. Each tip ends "The developer's own
-    instructions win." Off drops the tip only.
+  - **How to run agents** (invariant `the-how-to-comes-once`, the Coordination tips switch, `coordination:how-to`;
+    `server/how-to.ts`, `howToText` in `shared/agent-text.mjs`). When a second agent a main agent started
+    (`parentAgentId`) is at work, that main agent gets one short text, once in its life: split by files, a task per
+    agent with its id in the brief, brief the goal, how results come back, check the evidence, one lead per area, what
+    to do with one that went idle. Checked only when an agent another agent started begins a turn, on the directory's
+    rows. The scope writer puts the text on the main agent's `scopes.json` entry (`howTo`); the hook says it after the
+    next tool call or with the next prompt, and where no hook runs the next Follow-up tool result carries it. Both make
+    one receipt, `hook-state/how-to-<agent>.json`. It starts no turn, and isn't repeated after a compaction. It says
+    only what is true now: "messages you only when it needs an answer" needs task updates live and Hand-offs link their
+    task on; else it asks for one message per finished job. The hottest file is named when there is one.
   - **Lanes and hot files** (invariant `coordination-lanes-follow-files`, docs/coordination.md section 2). A task's
     files are `touches` (`update_obligation`: paths or globs, a trailing `/` covers a folder; left out keeps them, `[]`
     clears them; its rule is `touchesNote` in the reply) plus the files its open `afterPrs` change: an open PR's
@@ -473,13 +478,13 @@ waiting one, and a waiting one says what moves it ("Check alert emails in stagin
     head move (`needsFiles`; a head that moves unseen drops them, `keptFiles`, and the next read asks); merged, closed
     and GitLab PRs carry none, and the lists leave them out. `lanesOf` joins open tasks whose
     files overlap (`overlaps`: equal, a glob that covers the other, a `**` over a narrower glob) into one **lane**; a task
-    with no files is a lane of its own, so lanes never outnumber open tasks. The band counts lanes. A **hot file** is a
+    with no files is a lane of its own, so lanes never outnumber open tasks. `band` counts lanes (no advice hangs on it). A **hot file** is a
     path in `COORDINATION.hotFile` (3) or more pieces of work: open PRs that change it and open tasks that declare it,
     a task counted once when it already counts through one of those PRs. Facts, kept with Coordination tips off:
     `workspace_status` `coordination` = `band`, `lanes` (task short ids, owners, `shared`: the files that joined them;
     two owners in one lane is two agents on the same files) and `hotFiles` (`path`, `prs`, `tasks`, hottest first), and
     one line at the top of the opened Agent's tasks card: "AGENTS.md is in 4 open PRs and 2 tasks" (`hotFilesLine`).
-    Advice, `coordination:note`: the write that makes a file hot (or, with a band tip, the hottest file) adds
+    Advice, `coordination:note`: the write that makes a file hot adds
     `hotFileLine` to the reply: "AGENTS.md is in 4 open PRs and 2 tasks: give its edits to one owner, or land them in
     one PR after the rest." Computed on demand (the write, the status read, the panel), nothing kept between calls.
   - **The main agent's load** (invariant 886, `the-main-agents-load-is-counted`, `server/turn-load.ts`). The inbox's
@@ -495,8 +500,10 @@ waiting one, and a waiting one says what moves it ("Check alert emails in stagin
     classifies), `handoffsWaiting` (open tasks handed to another agent) and `agentMessagesPerHour` (the threshold,
     agents.json `agent_messages_per_hour`, default 12, set with `set_agent_setting`). Advice, gated by
     `coordination:load`: when the main agent's messages from agents reach the threshold, its next `sync_workspace` reply
-    carries `coordination` (`loadLine`): "14 of the 20 messages you got this hour came from other agents: give each area a
-    coordinator so its reports stop there. The developer's own instructions win.", at most once an hour. The
+    carries `coordination` (`loadLine`): "14 of the 20 messages you got this hour came from other agents, 9 of them
+    from Docs and Billing. Ask for one message per finished piece of work, or give that work one lead. The developer's
+    own instructions win." (the two that wrote most, by title, each more than once; "Ask for results in their tasks
+    instead" while task updates are live), at most once an hour. The
     developer's phrase: above the threshold only, the main agent's line in the workspace view adds "20 messages in the
     last hour · 14 from agents" (the inbox row carries the turn times, `load`, and the client counts them on its own
     clock, so the phrase leaves when the hour passes with no new read; a time ahead of that clock, from a device behind

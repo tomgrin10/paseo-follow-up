@@ -1,7 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { bandNote, bandOf, COORDINATION, ownedByAgent, quietHandoffs } from "../shared/coordination";
-import { BAND_NOTES } from "../shared/agent-text.mjs";
+import { bandOf, COORDINATION, ownedByAgent, quietHandoffs } from "../shared/coordination";
 import { dueByAgent } from "../shared/task-due";
 import { isAgentReport, pickOwnerLines, turnEndDecision } from "../shared/turn-checks.mjs";
 import { updateObligation } from "../server/obligations";
@@ -19,26 +18,14 @@ import { pickNudges } from "../shared/turn-checks.mjs";
  * - `quiet-hand-offs-are-said-at-the-source`: an agent that owns a handed-off task and ends a turn that did work
  *   without updating it or messaging another agent hears one line; the main agent hears of a hand-off whose owner
  *   isn't running and which nobody updated for COORDINATION.handoffQuietMinutes. Capped like due tasks; nothing wakes.
- * - `coordination-tips-say-it-once`: update_obligation's reply carries one tip only on the write that moves the open
- *   tasks into a bigger band, and never while Coordination tips is off.
  */
 const NOW = clock;
 const MIN = 60_000;
 const iso = (ms: number) => new Date(ms).toISOString();
 const task = (patch: Partial<Obligation> = {}): Obligation => ({ id: "t1-handed", title: "Port the export to the new API", status: "waiting", afterPrs: [], evidence: "", enable_follow_up: false, revision: 0, recheckAt: iso(NOW + 2 * 86_400_000), ...patch });
 
-test("coordination-tips-say-it-once: a tip only on the move into a bigger band", () => {
+test("coordination: workspace_status still says how big the work is", () => {
   assert.equal(bandOf(2), "solo"); assert.equal(bandOf(COORDINATION.bands.team), "team"); assert.equal(bandOf(COORDINATION.bands.coordinators), "coordinators");
-  assert.equal(bandNote(0, 1), null, "doing it yourself is the default: Solo says nothing");
-  assert.equal(bandNote(2, 3), BAND_NOTES.team);
-  assert.equal(bandNote(3, 4), null, "within a band: nothing again");
-  assert.equal(bandNote(5, 6), BAND_NOTES.coordinators);
-  assert.equal(bandNote(2, 7), BAND_NOTES.coordinators, "a jump says the band it lands in");
-  assert.equal(bandNote(6, 5), null, "a move down says nothing");
-  for (const note of Object.values(BAND_NOTES)) {
-    assert.match(note, /The developer's own instructions win\.$/, "the developer's rules come first");
-    assert.ok(note.length < 420, `about 60-80 tokens: ${note.length}`);
-  }
 });
 
 test("coordination: the switch is one registry row, on by default, kept in agents.json", () => {

@@ -170,14 +170,27 @@ export function fieldNotes(input) {
   return [input?.trigger ? triggerNote : null, input?.communication ? communicationNote : null, input?.touches ? touchesNote : null].filter(Boolean);
 }
 /**
- * Coordination tips (docs/coordination.md, the "coordination" switch in shared/features.mjs): one note in
- * update_obligation's reply when a write moves the workspace's open tasks into a bigger band. Said once at the move,
- * never in the session text (agent-text-has-one-home). The bands' sizes are data in shared/coordination.ts.
+ * How to run agents (docs/coordination.md, the "coordination" switch in shared/features.mjs; the-how-to-comes-once): what a
+ * main agent hears once, when a second agent it started is at work. It says only what is true now: `links`: an agent whose
+ * brief names a task can write that task and register its PRs; `updates`: the main agent hears task updates by itself.
+ * Without both, an agent that sent no message would never be heard. `file`: the file most open work changes, or null.
  */
-export const BAND_NOTES = {
-  team: "Coordination: this workspace's open tasks now split into several groups that touch different files. Start one agent per group (up to 3), each owning its tasks (workingAgentId, touches); keep edits to shared files with yourself or one agent. Brief each with the goal, its boundaries and what to send back. The developer's own instructions win.",
-  coordinators: "Coordination: this workspace's open tasks now split into many groups that touch different files. Give each area a coordinator in its own workspace that owns that area's tasks and PRs and runs its own agents, at most one level below it; their reports stop there; record each task's files with touches. You keep the goal, the developer's questions, merges and Done. The developer's own instructions win.",
-};
+export function howToText({ updates, links, file = null }) {
+  return [
+    "You now run more than one agent. What works:",
+    "- Split only work that doesn't touch the same files. Otherwise do it yourself, one piece after another.",
+    file ? `- ${file}` : null,
+    `- Record a task for each agent and put its id in the brief.${links ? " It then updates that task and registers its own PRs." : ""}`,
+    "- Brief the goal, the limits and what to hand back. Leave the method to the agent.",
+    updates && links
+      ? "- Ask for results in the task, with evidence. You hear them from there; it messages you only when it needs an answer."
+      : "- Ask for one message when it is done or needs an answer, with the evidence, not for progress reports.",
+    "- Check the evidence (the diff, the test output), not the summary.",
+    "- If an area needs several agents, give it one lead that starts them and checks their work.",
+    "- An agent that went idle without finishing: read its last turn, then resume it or take the task back.",
+    "The developer's own instructions win.",
+  ].filter(Boolean).join("\n");
+}
 /** A hot file in update_obligation's reply (coordination-lanes-follow-files): `where` is "4 open PRs and 2 tasks". Coordination tips on. */
 export const hotFileLine = (path, where) => `${path} is in ${where}: give its edits to one owner, or land them in one PR after the rest.`;
 /**
@@ -219,8 +232,11 @@ export const dispositionLine = (time, turn) => `Follow-up: the developer asked f
 export const NOTHING_NAMED_NOTE = "Saved as waiting, but nothing named wakes it: no open PR, question, trigger or waitsFor. Add waitsFor (the issue or PR link) or a trigger (a time, or merge/deploy of its PRs); otherwise Follow-up counts it as idle and checks back with its owner.";
 export const secondAskLine = title => `This adds a second ask to "${title}": give it its own task unless it is the same work.`;
 export const nothingMovingAsk = "For each: pick it up yourself or with the agent that had it, hand it on, record what it waits for (update_obligation with waitsFor, a trigger or a recheck date), or mark it done with evidence if it is finished.";
-/** The main agent's load advice (docs/coordination.md section 3): in sync_workspace's reply, at most once an hour, Coordination tips on. */
-export const loadLine = (agents, total) => `${agents} of the ${total} messages you got this hour came from other agents: give each area a coordinator so its reports stop there. The developer's own instructions win.`;
+/**
+ * The main agent's load advice (docs/coordination.md section 3): in sync_workspace's reply, at most once an hour,
+ * Coordination tips on. `who`: the agents that wrote most of it (at most two titles) and how many are theirs, or null.
+ */
+export const loadLine = (agents, total, who = null, updates = false) => `${agents} of the ${total} messages you got this hour came from other agents${who ? `, ${who.count} of them from ${who.titles.join(" and ")}` : ""}. ${updates ? "Ask for results in their tasks instead" : "Ask for one message per finished piece of work"}, or give that work one lead. The developer's own instructions win.`;
 /**
  * PR routing (docs/coordination.md, pr-events-go-to-the-pr-owner): the main agent's one roll-up line at a turn end for
  * its coordinators' open PRs; their checks and repairs go to the coordinators. Facts, so Coordination tips doesn't hide it.
