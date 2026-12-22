@@ -2,7 +2,7 @@ import type { CompassPick } from "./dispatch";
 import { UNDO_WINDOW_MS, parseSource, undoable, type DispatchPlan, type DispatchRecord, type DispatchSources, type SourceKind, type SourceRoute } from "./dispatch";
 import type { LinearIssue } from "./linear-issues";
 import { NEW_WORK } from "./new-name";
-import { imageLine } from "./images";
+import { imageLine, imagesNamed, imagesWord } from "./images";
 
 /**
  * New's dialog, as pure data (client/new.tsx draws it; tests/new-view.test.ts pins it): the left list (My issues, a
@@ -20,7 +20,7 @@ export type NewRow =
   /** The last row while some listed issues already have a workspace: "N issues already have a workspace", opens in place. */
   | { kind: "fold"; id: "taken"; count: number; open: boolean; title: string }
   | { kind: "pasted"; id: "pasted"; key: string; title: string; icon: string; sourceKind: SourceKind; raw: string }
-  | { kind: "words"; id: "words"; title: string; raw: string }
+  | { kind: "words"; id: "words"; title: string; raw: string; /** Only images on the task field: how many. */ images?: number }
   | { kind: "search"; id: "search"; query: string };
 
 /** Lucide names for Linear's state types: in progress is the half circle (Contrast). */
@@ -121,7 +121,7 @@ export function newRows(sources: Pick<DispatchSources, "linear" | "routes" | "co
   if (!q) {
     const { free: mine, taken } = split(issues);
     const free = withSuggestions(mine, sources?.compass ?? [], routes);
-    if (images) { const raw = imageLine("task", images); return { rows: [{ kind: "words", id: "words", title: raw, raw }, ...withFold(free, taken, foldOpen)], selected: "words", empty: null }; }
+    if (images) { const raw = imageLine("task", images); return { rows: [{ kind: "words", id: "words", title: "The agent reads the task from it.", raw, images }, ...withFold(free, taken, foldOpen)], selected: "words", empty: null }; }
     // All taken: the fold is selected, so ↵ opens it.
     return { rows: withFold(free, taken, foldOpen), selected: free[0]?.id ?? (taken.length ? "taken" : null), empty: !free.length && taken.length ? "Nothing new to start." : null };
   }
@@ -212,7 +212,12 @@ export function targetLine(plan: Pick<DispatchPlan, "source" | "where" | "base" 
 }
 
 /** The source card's first line: "Linear · ACME-142", "GitHub issue · example/app#77", "Your words". */
-export function sourceLine(source: Pick<DispatchPlan["source"], "kind" | "key">): string {
+export function sourceLine(source: Pick<DispatchPlan["source"], "kind" | "key" | "body">, images = 0): string {
+  const n = images ? imagesWord(images) : "";
+  if (source.kind === "text" && imagesNamed(source.body)) return images > 1 ? n : "Your image";
+  return [sourceKind(source), n].filter(Boolean).join(" · ");
+}
+function sourceKind(source: Pick<DispatchPlan["source"], "kind" | "key">): string {
   if (source.kind === "text") return "Your words";
   if (source.kind === "linear") return `Linear · ${source.key}`;
   if (source.kind === "link") return "Link";

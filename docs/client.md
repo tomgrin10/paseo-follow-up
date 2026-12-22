@@ -1018,7 +1018,9 @@ agent. Catch up's question and More context fields are `QuestionBody` and `MoreP
   so the agent, the chat card and every channel read a sentence. The answer field's placeholder turns from "Your answer
   (required)" to "Add words (optional)". After a failed send the image is back and the field is empty: `seedDraft`
   never types that line. On Home's search, Enter or the button under the thumbnails sends the images alone; Dispatch
-  puts "The task is the attached image." on top of its rows, selected, for an image on the task field.
+  puts "Start from your image" on top of its rows, selected, for an image on the task field, and calls that work
+  "From an image" and the time (`imageTitle`). A card with several questions gives the image to one of them, the one
+  whose field it was added to; the others still need words.
 - **A recorded answer shows its pictures** (`client/answer-images.tsx`): under the words of an answered question and an
   answered brief card, read once by id through `follow.answer-image`; a press opens the viewer. One that is no longer
   kept (`server/image-store.ts` `keep`: the newest 200, 100 MB in all) is a quiet "Image" chip.
@@ -1030,7 +1032,7 @@ agent. Catch up's question and More context fields are `QuestionBody` and `MoreP
   Send button while nothing is typed.
 - **Dispatch** keeps one set for the task field and the note; the thumbnails sit under the task field on desktop, and under
   the note on a phone-width web window, where the note's screen is the one showing.
-  The source card ("Your words · 2 images") and the phone bar's line count them, so what goes is on screen before the click.
+  The source card ("Your words · 2 images", or "2 images" with nothing typed) and the phone bar's line count them, so what goes is on screen before the click.
 - **A failed send keeps them** (`client/unsent-images.ts`): a field that sends puts its images (and a reply box its
   words) under its key before the call, and only a confirmed send takes them out. The model (`useImageAttachments`
   `keep`) starts with what is kept, so a reply box or Home's search opened again after a failure shows them, and a

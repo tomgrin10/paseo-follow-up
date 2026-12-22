@@ -14,7 +14,7 @@ import { BRAND_ICONS } from "./brand-icons";
 import { ScrollView } from "./keyboard";
 import { Field as TextField } from "./field";
 import { AttachImageButton, ImageField, STILL_READING, useImageAttachments, type ImageAttachments } from "./image-attach";
-import { imagesWord } from "../shared/images";
+import { imagesWord, imageTitle, isImageTask } from "../shared/images";
 import { agentSettingsRpc, dispatchPreviewRpc, dispatchRecordsRpc, dispatchRpc, dispatchSettingsRpc, dispatchSourcesRpc, dispatchUndoRpc, setDispatchSettingsRpc } from "../shared/contracts";
 import type { ActionAgent, DispatchPlan, DispatchRecord, DispatchSources } from "../shared/dispatch";
 import type { Catalog } from "../shared/agent-settings";
@@ -180,7 +180,7 @@ function SourceCard({ plan, c, compact, images = 0 }: { plan: DispatchPlan; c: C
   return <View style={{ borderWidth: 1, borderColor: c.border, borderRadius: 10, padding: compact ? 14 : 14, gap: 6, backgroundColor: c.surface1 }}>
     <View style={{ flexDirection: "row", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
       <KindGlyph kind={s.kind} color={c.foregroundMuted} />
-      <Text style={{ color: c.foregroundMuted, fontSize: 12 }}>{sourceLine(s)}{images ? ` · ${imagesWord(images)}` : ""}</Text>
+      <Text style={{ color: c.foregroundMuted, fontSize: 12 }}>{sourceLine(s, images)}</Text>
       {/* Linear's state is a fact, not an ask: neutral like the team tag (amber is the project card's alone). */}
       {s.state && <View style={{ paddingHorizontal: 6, borderRadius: 4, backgroundColor: c.surface2 }}><Text style={{ color: c.foreground, fontSize: 12 }}>{s.state}</Text></View>}
       {s.team && <View style={{ paddingHorizontal: 6, borderRadius: 4, backgroundColor: c.surface2 }}><Text style={{ color: c.foregroundMuted, fontSize: 12 }}>Team {s.team}</Text></View>}
@@ -322,6 +322,9 @@ function HostRow({ options, chosen, why, moved, onPick, c, compact, tr }: { opti
 // ---------- the list ----------
 
 /** `picked`: the project picked for the selected row in this dialog ("→ web"), which its route line shows at once. */
+/** What Try again puts in the task field: nothing for work that was only images (they are not kept), never our own title. */
+const retryOf = (r: DispatchRecord) => r.source.key ?? r.source.url ?? (isImageTask(r.source.title) ? "" : r.source.title);
+const wordsRow = (row: { images?: number }) => !row.images ? "Start from your words" : row.images === 1 ? "Start from your image" : "Start from your images";
 function ListRow({ row, selected, c, compact, onPress, chevron, picked }: { row: NewRow; selected: boolean; c: Colors; compact: boolean; onPress: () => void; chevron: boolean; picked?: string | null }) {
   const base = (s: Hover): ViewStyle => ({ flexDirection: "row", alignItems: "flex-start", gap: 10, paddingVertical: compact ? 12 : 9, paddingHorizontal: compact ? 16 : 12, borderLeftWidth: 2,
     borderLeftColor: selected ? c.foreground : "transparent", backgroundColor: selected ? c.surface2 : s.hovered ? c.surface1 : "transparent", borderRadius: compact ? 0 : 6, minHeight: compact ? 56 : 0 });
@@ -329,10 +332,10 @@ function ListRow({ row, selected, c, compact, onPress, chevron, picked }: { row:
     <Icon name="Search" size={15} color={c.foregroundMuted} />
     <Text numberOfLines={1} style={{ color: c.foreground, fontSize: compact ? 14 : 13, flex: 1 }}>Search all of Linear for “{row.query}”</Text>
   </Pressable>;
-  if (row.kind === "words") return <Pressable accessibilityRole="button" accessibilityState={{ selected }} accessibilityLabel={`Start from your words: ${row.title}`} onPress={onPress} style={base}>
-    <Icon name="Type" size={15} color={c.foregroundMuted} />
+  if (row.kind === "words") return <Pressable accessibilityRole="button" accessibilityState={{ selected }} accessibilityLabel={`${wordsRow(row)}: ${row.title}`} onPress={onPress} style={base}>
+    <Icon name={row.images ? "Image" : "Type"} size={15} color={c.foregroundMuted} />
     <View style={{ flex: 1, minWidth: 0 }}>
-      <Text numberOfLines={1} style={{ color: c.foreground, fontSize: compact ? 15 : 13 }}>Start from your words</Text>
+      <Text numberOfLines={1} style={{ color: c.foreground, fontSize: compact ? 15 : 13 }}>{wordsRow(row)}</Text>
       <Text numberOfLines={1} style={{ color: c.foregroundMuted, fontSize: 12 }}>{row.title}</Text>
     </View>
     {chevron && <Icon name="ChevronRight" size={16} color={c.foregroundMuted} />}
@@ -580,6 +583,9 @@ export function NewDialog({ request, theme, layout, navigation, onClose, openSet
   const selected = picked && rows.some(r => r.id === picked) ? picked : preselected;
   const row = rows.find(r => r.id === selected) ?? null;
   const source = rowSource(row);
+  // Work that is only images is titled by when they were added; a title typed here wins.
+  const [imagesAt, setImagesAt] = useState(0);
+  const imageNames = row?.kind === "words" && row.images && imagesAt ? { title: imageTitle(row.images, imagesAt) } : {};
   // A new row starts from its own defaults: the overrides belonged to the last one. Typing more words is the same row
   // (the preview stays steady), so a picked project, agent or note survives the next keystroke.
   const rowId = row?.id ?? null;
@@ -598,12 +604,12 @@ export function NewDialog({ request, theme, layout, navigation, onClose, openSet
     if (!source || !hostSettled) return;
     const n = ++seq.current;
     const t = setTimeout(() => {
-      readPreview({ source, ...overrides, note: overrides.note || undefined }).then(p => { if (n === seq.current) { setPlanFor(prev => samePlan(prev, source, rowId, p as DispatchPlan)); setPlanError(null); } })
+      readPreview({ source, ...imageNames, ...overrides, note: overrides.note || undefined }).then(p => { if (n === seq.current) { setPlanFor(prev => samePlan(prev, source, rowId, p as DispatchPlan)); setPlanError(null); } })
         .catch(e => { if (n === seq.current) setPlanError(errorText(e)); });
     }, planFor?.source === source || planFor?.rowId === rowId ? 150 : 0);
     return () => clearTimeout(t);
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [source, JSON.stringify(overrides), host?.hostId, hostSettled]);
+  }, [source, imageNames.title, JSON.stringify(overrides), host?.hostId, hostSettled]);
   // The preview on screen is the selected row's: another row's shows nothing until its own arrives, and the same row
   // keeps its last preview while the next one loads (typing never blanks it, preview-stays-while-typing).
   const planNow = steadyPlan(planFor, source, rowId);
@@ -615,7 +621,7 @@ export function NewDialog({ request, theme, layout, navigation, onClose, openSet
   const img = useImageAttachments({ target: imageProvider ? { kind: "provider", provider: imageProvider } : null });
 
   const onTask = useRef(false);
-  const taskImg = useMemo<ImageAttachments>(() => ({ ...img, add: incoming => { onTask.current = true; return img.add(incoming); } }), [img]);
+  const taskImg = useMemo<ImageAttachments>(() => ({ ...img, add: incoming => { onTask.current = true; setImagesAt(Date.now()); return img.add(incoming); } }), [img]);
   useEffect(() => { if (!img.images.length) onTask.current = false; setTaskImages(onTask.current ? img.images.length : 0); }, [img.images.length]);
 
   const search = () => {
@@ -632,14 +638,14 @@ export function NewDialog({ request, theme, layout, navigation, onClose, openSet
       const shownGuess = planNow?.where.how === "words" && !overrides.projectId && planNow.where.projectId ? { projectId: planNow.where.projectId } : {};
       // The toast reads and undoes on the host the dispatch went to, whatever the dialog shows after it closes.
       const sentVia = viaRef.current; const sentHost = target && target !== fleet?.lead ? target.hostId : null;
-      const out = await send({ source, actionId, ...shownGuess, ...overrides, note: overrides.note || undefined, ...(images ? { images } : {}) }) as { dispatchId: string; record: DispatchRecord };
+      const out = await send({ source, actionId, ...shownGuess, ...imageNames, ...overrides, note: overrides.note || undefined, ...(images ? { images } : {}) }) as { dispatchId: string; record: DispatchRecord };
       // dispatch-is-quick: accepted is enough. The sheet closes now and a toast follows the dispatch to the end.
       img.clear(); setQuery(request.source ?? "");
       followDispatch(out.record, {
         read: () => via(dispatchRecordsRpc, rpcs.current.readRecords, sentVia)({}) as Promise<{ records: DispatchRecord[] }>,
         undo: dispatchId => via(dispatchUndoRpc, rpcs.current.undoRpc, sentVia)({ dispatchId }) as Promise<DispatchRecord>,
         openWorkspace: navigation ? workspaceId => navigation.openWorkspace({ workspaceId, ...(sentHost ? { serverId: sentHost } : {}) }) : undefined,
-        retry: (r, field) => openNew({ source: r.source.key ?? r.source.url ?? r.source.title, reopen: field, ...(host ? { hostId: host.hostId } : {}) }),
+        retry: (r, field) => openNew({ source: retryOf(r), reopen: field, ...(host ? { hostId: host.hostId } : {}) }),
       });
       onClose();
     } catch (e) { setPhase({ kind: "edit" }); setPlanError(errorText(e)); }
@@ -846,16 +852,16 @@ export function DispatchRows({ records, theme, compact, navigation }: { records:
       const l = recordLine(r, now);
       const color = l.tone === "failed" ? c.statusWarning : l.tone === "done" ? c.statusSuccess : c.foregroundMuted;
       // A failed one reopens New on its source (the reason is the second line); a started one opens its workspace.
-      const again = l.tone === "failed" ? r.source.key ?? r.source.url ?? r.source.title : null;
-      const onRow = again ? () => openNew({ source: again }) : r.workspaceId && navigation ? () => navigation.openWorkspace({ workspaceId: r.workspaceId! }) : undefined;
+      const again = l.tone === "failed" ? retryOf(r) : null;
+      const onRow = again !== null ? () => openNew({ source: again }) : r.workspaceId && navigation ? () => navigation.openWorkspace({ workspaceId: r.workspaceId! }) : undefined;
       return <View key={r.id} style={{ flexDirection: "row", alignItems: "center", gap: 8, minHeight: compact ? 56 : 40 }}>
         {l.tone === "busy" ? <Spinner color={c.foregroundMuted} size={13} label="Starting" /> : <Icon name={l.tone === "failed" ? "TriangleAlert" : "CircleCheck"} size={15} color={color} />}
-        <Pressable accessibilityRole="button" accessibilityLabel={`${l.title}. ${l.line}${again ? ". Try again" : ""}`} disabled={!onRow} onPress={onRow}
+        <Pressable accessibilityRole="button" accessibilityLabel={`${l.title}. ${l.line}${again !== null ? ". Try again" : ""}`} disabled={!onRow} onPress={onRow}
           style={(s: Hover & { focused?: boolean }) => ({ flex: 1, minWidth: 0, minHeight: compact ? 44 : 32, justifyContent: "center", paddingVertical: 4, borderRadius: 6, backgroundColor: s.hovered && onRow ? c.surface1 : "transparent", ...focusRing(c, s.focused) })}>
           <Text numberOfLines={1} style={{ color: c.foreground, fontSize: 13 }}>{l.title}</Text>
           <Text numberOfLines={2} style={{ color: c.foregroundMuted, fontSize: 12 }}>{l.line}</Text>
         </Pressable>
-        {again && <Pressable accessibilityRole="button" accessibilityLabel={`Try ${r.title} again`} onPress={() => openNew({ source: again })} style={(s: Hover & { focused?: boolean }) => ({ paddingHorizontal: 10, minHeight: compact ? 44 : 28, minWidth: 44, borderRadius: 6, justifyContent: "center", backgroundColor: s.hovered ? c.surface1 : "transparent", ...focusRing(c, s.focused) })}>
+        {again !== null && <Pressable accessibilityRole="button" accessibilityLabel={`Try ${r.title} again`} onPress={() => openNew({ source: again })} style={(s: Hover & { focused?: boolean }) => ({ paddingHorizontal: 10, minHeight: compact ? 44 : 28, minWidth: 44, borderRadius: 6, justifyContent: "center", backgroundColor: s.hovered ? c.surface1 : "transparent", ...focusRing(c, s.focused) })}>
           <Text style={{ color: c.foreground, fontSize: 12, fontWeight: "600" }}>Try again</Text>
         </Pressable>}
         {l.undo && <Pressable accessibilityRole="button" accessibilityLabel={`Undo ${r.title}`} onPress={() => void undo(r)} style={(s: Hover & { focused?: boolean }) => ({ paddingHorizontal: 10, minHeight: compact ? 44 : 28, minWidth: 44, borderRadius: 6, justifyContent: "center", backgroundColor: s.hovered ? c.surface1 : "transparent", ...focusRing(c, s.focused) })}>

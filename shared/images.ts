@@ -56,6 +56,14 @@ export const imageLine = (kind: ImageLineKind, n: number) => n === 1 ? `The ${ki
 const IMAGE_LINE = /^The (?:answer|note|message|question|task) is (?:the attached image|in the \d+ attached images)\.$/;
 /** Whether these words are that line, not something the developer typed: a failed send never types it into the field. */
 export const isImageLine = (words: string | null | undefined) => IMAGE_LINE.test((words ?? "").trim());
+/** What work that is only images is called: its title, and its branch. Never the line above, which is for the agent. */
+export const imageTask = (n: number) => n === 1 ? "From an image" : `From ${n} images`;
+const IMAGE_TASK = /^From (?:an image|\d+ images)$/;
+export const isImageTask = (title: string | null | undefined) => IMAGE_TASK.test(title ?? "");
+/** The same with the time it was added, on the developer's clock, so two of them read apart in the sidebar. */
+export const imageTitle = (n: number, at: number) => `${imageTask(n)}, ${new Date(at).toLocaleString(undefined, { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" })}`;
+/** How many images that line names, or 0 when it is something else. */
+export const imagesNamed = (words: string | null | undefined) => isImageLine(words) ? Number(/\d+/.exec(words!)?.[0] ?? 1) : 0;
 /** What a field sends: its words, else the line for its images, else nothing. */
 export const wordsOrImages = (words: string | null | undefined, images: number, kind: ImageLineKind) => words?.trim() || (images ? imageLine(kind, images) : "");
 

@@ -817,7 +817,9 @@ export class Inbox {
     }
     // an-image-alone-is-enough: an image with no words is the answer (or the reply), said in a plain line.
     const pictures = input.images?.length ?? 0;
-    const said = (choice: string | undefined, words: string | undefined) => choice && isOther(choice) ? wordsOrImages(words, pictures, "answer") || undefined : words;
+    // It answers one decision: with several left without words nothing says which, so each is asked for its own.
+    const wordless = (input.choices ?? []).filter(p => isOther(p.choice) && !p.words?.trim()).length;
+    const said = (choice: string | undefined, words: string | undefined) => choice && isOther(choice) ? wordsOrImages(words, wordless > 1 ? 0 : pictures, "answer") || undefined : words;
     if (input.reply !== undefined) input = { ...input, reply: wordsOrImages(input.reply, pictures, "message") };
     if (input.choices) input = { ...input, choices: input.choices.map(p => ({ ...p, words: said(p.choice, p.words) })) };
     else if (input.choice) input = { ...input, words: said(input.choice, input.words) };

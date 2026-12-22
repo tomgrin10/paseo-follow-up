@@ -4,7 +4,9 @@
    sends. One rule decides it (`sendable`, `client/image-attach.tsx`): words or an image, no image still being read, a
    recipient that takes them. The words are then a plain line naming the images (`imageLine`, `shared/images.ts`:
    "The answer is the attached image."), filled by the client and again by the worker (agent tools), so no recorded
-   answer, chat row or channel holds empty text. The answer field stops saying "required" once an image is there. A
+   answer, chat row or channel holds empty text. On a card with several questions an image answers one at most, the one
+   whose field it was added to: the others still need their own words, the picture is drawn in that field, and it rides
+   that answer's message. New work that is only an image is called "From an image" and the time, never our line. The answer field stops saying "required" once an image is there. A
    failed send keeps the image, says so and leaves the field empty: our line is never typed for the developer. Put in
    chat and Copy carry words only, so an image alone is nothing to them. The answered question or card shows the
    picture: a second copy under `plugin-data/follow-up/answer-images/` (0600, the newest 200 and 100 MB in all), read

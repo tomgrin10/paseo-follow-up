@@ -57,7 +57,7 @@ async function shots({ shoot: shootAny, call }) {
       const dialog = one(page.locator('[role="dialog"][aria-label="Dispatch"]')); await dialog.waitFor();
       await paste(one(dialog.getByRole("textbox", { name: "Task" })), "staging-keys.png");
       await one(dialog.getByRole("button", { name: "Remove staging-keys.png" })).waitFor();
-      if (!before) await one(dialog.getByText("The task is the attached image.")).waitFor({ timeout: 10_000 });
+      if (!before) await one(dialog.getByText("The agent reads the task from it.")).waitFor({ timeout: 10_000 });
       await one(dialog.getByRole("button", { name: "Start in app" })).click();
       check(`${name("new")}: Create PR is on`, before || await on(one(dialog.getByRole("button", { name: /^Create PR/ }))));
       await settle(page, name("new"));

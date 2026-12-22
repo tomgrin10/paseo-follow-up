@@ -13,11 +13,14 @@ import { testQueryClient } from "./support/query-client";
 import { testQueue } from "./support/queue";
 import { clock, workspace } from "./fixtures";
 import { act, colors, create, createElement, theme } from "./support/render";
+import { until } from "./support/until";
 import { answerDraft, answerMessage, isOther, OTHER, parseAnswerMessage, questionSchema, type Question } from "../shared/questions";
 import { briefSchema, briefStep, type BriefContent } from "../shared/brief";
-import { imageLine, isImageLine, type ImageRef } from "../shared/images";
+import { imageLine, imageTitle, isImageLine, isImageTask, type ImageRef } from "../shared/images";
 import { seedDraft } from "../shared/question-draft";
-import { newRows, rowSource } from "../shared/new-view";
+import { newRows, rowSource, sourceLine } from "../shared/new-view";
+import { branchFor, parseSource, titleFor } from "../shared/dispatch";
+import { paseoNamesFrom } from "../shared/workspace-name";
 import { Inbox, type AgentInfo, type Directory } from "../server/inbox";
 import { Engine } from "../server/engine";
 import { Store } from "../server/store";
@@ -29,7 +32,8 @@ const { QuestionBody } = await import("../client/questions");
 const { ReplyBox } = await import("../client/reply-box");
 const { ReplyForm } = await import("../client/your-questions");
 const { MorePanel } = await import("../client/more-context");
-const { BriefBody } = await import("../client/brief");
+const { BriefBody, BriefCard } = await import("../client/brief");
+const { forgetDrafts } = await import("../client/question-draft");
 const { imageAsk } = await import("../client/home-chrome");
 const { ImageField, useImageAttachments } = await import("../client/image-attach");
 const { setContextSource } = await import("../client/context-source");
@@ -141,6 +145,42 @@ test("a brief card's Something else can send with an image alone", async () => {
   await card.unmount();
 });
 
+// In review of #1221: one image on the card made every empty Something else count as answered by it.
+for (const stored of [true, false]) test(`on a card with several ${stored ? "questions" : "decisions"} an image answers only the one it was added to`, async () => {
+  const at = new Date(clock).toISOString();
+  const ids = ["Q1", "Q2"], options = [{ letter: "A", label: "First" }, { letter: "B", label: "Second" }];
+  const questions = stored ? ids.map(id => questionSchema.parse({ id, title: `Choice ${id}`, question: `Which one for ${id}?`, askedBy: "main-agent", askedAt: at, mode: "stop", options })) : [];
+  const w = workspace({ questions });
+  const b = briefSchema.parse({ id: `brief:two-${stored}`, source: "agent", kind: "decision", ask: "Two choices", at, workspaceId: w.id, questionIds: stored ? ids : [], decisions: ids.map(id => ({ id, question: `Which one for ${id}?`, options })) });
+  /** Something else on both, words per question, an image in one field; what was sent, and what the bar said. */
+  const run = async (words: Record<string, string>, imageOn: string, sends: RegExp) => {
+    forgetDrafts({ device: true }); rpcCalls.length = 0;
+    rpc.reply = (name, input) => name === "follow.inbox-brief" ? { brief: b } : name === "follow.answer-question" ? { question: { answer: { delivery: { state: "sent" } } } } : ok(name, input);
+    const card = await mount(createElement(BriefCard, { item: { data: b }, theme: { colors }, layout: { compact: false }, agentId: "main-agent", deps: { signOff() {}, openNext() {}, openAgent() {}, openPanel() {}, workspace: () => w } } as never));
+    const all = (f: (n: Node) => boolean) => card.r.root.findAll(f);
+    const other = () => all(n => typeof n.props.onPress === "function" && !n.props.disabled && /^Something else/.test(String(n.props.accessibilityLabel ?? "")) && typeof n.type !== "string").filter((n, i, a) => a.findIndex(x => x.props.onPress === n.props.onPress) === i);
+    await act(async () => { await until(() => other().length === 2, "both answers open"); });
+    for (const i of [0, 1]) await act(async () => { other()[i]!.props.onPress(); });
+    const fields = () => all(n => n.type === ImageField);
+    assert.equal(fields().length, 2);
+    const typed = () => all(n => typeof n.props.onChangeText === "function" && /^Your answer/.test(String(n.props.accessibilityLabel ?? ""))).filter((n, i, a) => a.findIndex(x => x.props.accessibilityLabel === n.props.accessibilityLabel) === i);
+    for (const [i, id] of ids.entries()) if (words[id]) await act(async () => { typed()[i]!.props.onChangeText(words[id]); });
+    await act(async () => { await fields()[ids.indexOf(imageOn)]!.props.model.add([shot()]); });
+    assert.deepEqual(fields().map(f => f.props.row), ids.map(id => id === imageOn), "the picture sits in the field it was added to");
+    assert.deepEqual(typed().map(f => /required/.test(f.props.placeholder)), ids.map(id => id !== imageOn), "the other one still asks for an answer");
+    await card.press(sends);
+    const sent = () => rpcCalls.filter(c => c.name === "follow.answer-question" || c.name === "follow.brief-action");
+    await act(async () => { await until(() => sent().length === (stored ? Object.keys({ ...words, [imageOn]: 1 }).length : 1), "the send"); });
+    const out = sent().flatMap(({ input: s }) => (s.choices ?? [s]).map((x: any) => [x.questionId ?? x.decisionId, x.words, stored ? s.images?.length ?? 0 : null]));
+    await card.unmount(); rpc.reply = sentReply;
+    return out;
+  };
+  const line = "The answer is the attached image.", n = (k: number) => stored ? k : null;
+  assert.deepEqual(await run({ Q1: "Like this" }, "Q1", /^Send 1 of 2/), [["Q1", "Like this", n(1)]], "Q2 has no answer yet");
+  assert.deepEqual(await run({}, "Q2", /^Send 1 of 2/), [["Q2", line, n(1)]]);
+  assert.deepEqual(await run({ Q1: "Neither" }, "Q2", /^Send answers/), [["Q1", "Neither", n(0)], ["Q2", line, n(1)]], "the image rides the answer it is");
+});
+
 test("Home's search and New take an image with nothing typed", () => {
   const images = { images: [{}], blocked: null, reading: false } as never;
   assert.equal(imageAsk({ query: "", images, askOn: true })?.ask, "The message is the attached image.");
@@ -151,6 +191,15 @@ test("Home's search and New take an image with nothing typed", () => {
   const { rows, selected } = newRows(sources, "", clock, false, 2);
   assert.equal(selected, "words");
   assert.equal(rowSource(rows[0]), "The task is in the 2 attached images.");
+  // Our line is for the agent: the row, the card, the title and the branch say it's an image.
+  assert.equal(sourceLine(parseSource(rowSource(rows[0])!), 2), "2 images");
+  const one = parseSource(imageLine("task", 1));
+  assert.equal(one.title, "From an image"); assert.equal(one.body, "The task is the attached image.");
+  assert.equal(sourceLine(one, 1), "Your image"); assert.equal(sourceLine(parseSource("Fix the export"), 1), "Your words · 1 image");
+  assert.equal(titleFor(one), "From an image"); assert.equal(branchFor(one, "title"), "from-an-image");
+  assert.equal(paseoNamesFrom({ kind: "text", words: one.body }), null, "Paseo never names a workspace from our line");
+  assert.match(imageTitle(1, clock), /^From an image, .*\d/); assert.notEqual(imageTitle(1, clock), imageTitle(1, clock + 60_000));
+  assert.ok(isImageTask("From an image") && isImageTask("From 3 images")); assert.ok(!isImageTask("From an image, make a logo"), "typed words are never lost on Try again"); assert.ok(!isImageTask("From images to text"));
 });
 
 test("every way an answer is read copes with an image alone", () => {
@@ -188,6 +237,8 @@ test("the worker fills the line for a brief answered or replied to with an image
   assert.equal(b.decisions[0]!.words, "The answer is the attached image."); assert.deepEqual(b.answerImages, [ref]);
   await one.inbox.idle();
   assert.match(one.texts.join(), /The answer is the attached image\./);
+  const pair = await box(t, { decisions: ["D1", "D2"].map(id => ({ ...(decisions as any)[0], id })) as never });
+  await assert.rejects(pair.inbox.briefAction("main", { briefId: "brief:t1", choices: ["D1", "D2"].map(decisionId => ({ decisionId, choice: OTHER })), answerId: "answer-0003", images: [ref] } as never), "nothing says which of the two it answers");
   const two = await box(t, { kind: "review" });
   const r = await two.inbox.briefAction("main", { briefId: "brief:t1", reply: "", answerId: "answer-0002", images: [ref] });
   assert.equal(r.state, "answered"); assert.deepEqual(r.answerImages, [ref]);

@@ -1,4 +1,5 @@
 import { NAME_FROM_MAX } from "./workspace-name";
+import { imagesNamed, imageTask } from "./images";
 import { z } from "zod";
 import { imageRefSchema, imageUploadsSchema, MAX_IMAGES } from "./images";
 import { classifyLink, linearKey, teamOf } from "./linked";
@@ -317,7 +318,7 @@ export function parseSource(raw: string): DispatchSource {
   // github.com link names its repository like an issue does.
   const link = c ?? (/^https?:\/\/\S+$/i.test(text) ? classifyLink(text, true) ?? { kind: "link" as const, key: text, url: text } : null);
   if (link) return { ...base, kind: "link", key: link.key, title: link.url ?? link.key, url: link.url, repo: githubRepoOf(link.url ?? "") };
-  return { ...base, kind: "text", key: null, title: firstSentence(text) || "New work", body: text, read: true };
+  return { ...base, kind: "text", key: null, title: imagesNamed(text) ? imageTask(imagesNamed(text)) : firstSentence(text) || "New work", body: text, read: true };
 }
 /** A Linear issue read as a source. */
 export function linearSource(issue: LinearIssue): DispatchSource {

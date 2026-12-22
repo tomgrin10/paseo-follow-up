@@ -3,7 +3,7 @@ import { useText } from "./i18n";
 import { english, type Tr } from "../shared/i18n";
 import { PrHover, pressLink } from "./pr-link";
 import { cardChecksPr, useRerun } from "./check-actions";
-import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { useChatCardsOn } from "./display-store";
 import { useInChatSection } from "./host-chat";
 import { useKept } from "./kept";
@@ -29,7 +29,6 @@ const word = (kind: Brief["kind"]) => HEADLINE_WORD[briefKey(kind)];
 import { answerQuestionRpc, briefActionRpc, browserStatusRpc, inboxBriefRpc } from "../shared/contracts";
 import { ImageField, sendable, wordsToSend, STILL_READING, useImageAttachments, type ImageAttachments } from "./image-attach";
 import { AnswerImages } from "./answer-images";
-import { isImageLine } from "../shared/images";
 import { errorText, mootNote } from "../shared/errors";
 import { PRIMARY_FORM } from "./dock";
 import { OptionList, OptionRow as SharedOptionRow } from "./option-list";
@@ -142,7 +141,7 @@ function cardDrafts(b: Pick<Brief, "id" | "questionIds" | "decisions">, where: W
  */
 const clearCard = (b: Pick<Brief, "id" | "questionIds" | "decisions">, where: Where, sentAt: number) => { for (const d of b.decisions) clearDraft(draftKeyOf(b, where, d.id), { before: sentAt }); };
 /** Picks that can be sent: Something else counts only once it has words or the card an image. */
-const ready = (picks: Record<string, string>, words: Record<string, string>, images: number) => Object.fromEntries(Object.entries(picks).filter(([id, c]) => !isOther(c) || !!words[id]?.trim() || !!images));
+const ready = (picks: Record<string, string>, words: Record<string, string>, pictured: string | null) => Object.fromEntries(Object.entries(picks).filter(([id, c]) => !isOther(c) || !!words[id]?.trim() || id === pictured));
 
 /**
  * One option. `send` answers on tap (a single-decision card); `select` marks it as this decision's pick (a card with
@@ -194,7 +193,7 @@ function WithImages({ img, c, compact, row, children }: { img?: ImageAttachments
  * The card's body: decisions, error text, details, context, facts and links, and the agent's extra ask. Shared by the
  * open card and by a past card's read-only "Show full question", so a past question reads exactly as it was asked.
  */
-export function BriefBody({ b, c, compact, tight, embedded, height, mode, picks, onPick, busy, onSend, words = {}, onWords, onSendOther, notes = {}, notesOpen = {}, onNote, onNoteOpen, doneIds = [], img, workspace, openAgent }: {
+export function BriefBody({ b, c, compact, tight, embedded, height, mode, picks, onPick, busy, onSend, words = {}, onWords, onSendOther, notes = {}, notesOpen = {}, onNote, onNoteOpen, doneIds = [], img, pictured = b.decisions.length === 1 ? b.decisions[0].id : null, onPicture, workspace, openAgent }: {
   /**
    * The brief's workspace (list form): a decision that is a tracked question draws that question's context under it,
    * as QuestionBody does (one-answer-flow-for-every-question). Absent: the card has only its own snapshot.
@@ -202,6 +201,8 @@ export function BriefBody({ b, c, compact, tight, embedded, height, mode, picks,
   workspace?: ListWorkspace; openAgent?: (agentId: string) => void;
   /** The card's pasted images (one model for its answer and note fields). Absent: read-only copies. */
   img?: ImageAttachments;
+  /** The decision its images answer (an-image-alone-is-enough): one at most, the one whose field they were added to. */
+  pictured?: string | null; onPicture?: (decisionId: string) => void;
   /** one-done-button: decisions answered by the card's Done button (an action card), drawn without option rows. */
   doneIds?: readonly string[];
   b: Brief; c: Colors; compact: boolean; tight: boolean; embedded: boolean; height: number;
@@ -228,7 +229,10 @@ export function BriefBody({ b, c, compact, tight, embedded, height, mode, picks,
   const numbered = b.decisions.length > 1;
   // The card has one image set (its answer and note fields share it), so its thumbnails are drawn once: under the
   // last decision whose answer or note field is open. Several open fields each drew them before.
-  const rowAt = readonly ? null : [...b.decisions].reverse().find(d => isOther(picks[d.id]) || !!notesOpen[d.id])?.id ?? null;
+  // The field they were added to, while it is open: the picture sits with the answer it is.
+  const drawsField = (d: { id: string }) => isOther(picks[d.id]) || !!notesOpen[d.id];
+  const rowAt = readonly ? null : (b.decisions.find(d => d.id === pictured && drawsField(d)) ?? [...b.decisions].reverse().find(drawsField))?.id ?? null;
+  const imgOn = useMemo(() => Object.fromEntries(b.decisions.map(d => [d.id, img && { ...img, add: (incoming: Parameters<ImageAttachments["add"]>[0]) => { onPicture?.(d.id); return img.add(incoming); } }])), [img, b.decisions, onPicture]);
   return <>
     {b.decisions.map((d, i) => { const done = !readonly && doneIds.includes(d.id); return <View key={d.id} accessibilityRole={mode === "select" ? "radiogroup" : undefined} accessibilityLabel={mode === "select" ? d.question : undefined} style={{ gap: 8 }}>
       {(line => !!line && <RichText style={{ color: c.foreground, fontSize: 14, lineHeight: 20, fontWeight: numbered ? "600" : "400" }}>{line}</RichText>)(decisionLine(b, d, numbered ? i + 1 : null))}
@@ -246,18 +250,18 @@ export function BriefBody({ b, c, compact, tight, embedded, height, mode, picks,
         </OptionList>
         {/* Something else's field with its Send answer, kept on screen together while typing (DockedPane). */}
         {!readonly && isOther(picks[d.id]) && <View {...PRIMARY_FORM} style={{ gap: 8 }}>
-          <WithImages img={img} c={c} compact={compact} row={rowAt === d.id}><DictatedField theme={{ colors: c } as Theme} compact={compact} accessibilityLabel={tr("home.briefBody.yourAnswerRequired", { question: numbered ? tr("home.briefBody.toQuestion", { number: i + 1 }) : "" })} placeholder={img?.images.length ? ADD_WORDS : tr("home.briefBody.yourAnswerRequired2")} placeholderTextColor={c.foregroundMuted} autoFocus multiline maxLength={2000}
+          <WithImages img={imgOn[d.id]} c={c} compact={compact} row={rowAt === d.id}><DictatedField theme={{ colors: c } as Theme} compact={compact} accessibilityLabel={tr("home.briefBody.yourAnswerRequired", { question: numbered ? tr("home.briefBody.toQuestion", { number: i + 1 }) : "" })} placeholder={img?.images.length && pictured === d.id ? ADD_WORDS : tr("home.briefBody.yourAnswerRequired2")} placeholderTextColor={c.foregroundMuted} autoFocus multiline maxLength={2000}
             value={words[d.id] ?? ""} editable={!busy} onChangeText={t => onWords?.(d.id, t)}
             style={{ minHeight: compact ? 66 : 58, paddingHorizontal: 10, paddingVertical: 8, borderRadius: 8, borderWidth: 1, borderColor: words[d.id]?.trim() ? c.border : withAlpha(c.accent, 0.7), color: c.foreground, backgroundColor: c.surface0, fontSize: 14, lineHeight: 20, textAlignVertical: "top" }} /></WithImages>
           {mode === "send" && <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 10 }}>
             <Btn shortcut label={tr("home.briefBody.sendAnswer")} loading={busy === `${d.id}:${OTHER}`} icon="Send" primary disabled={!sendable(words[d.id], img) || !!busy} onPress={() => onSendOther?.(d.id)} c={c} compact={compact} />
-            {!words[d.id]?.trim() && !img?.images.length && <Text style={{ flexShrink: 1, color: c.foregroundMuted, fontSize: 12, lineHeight: 16 }}>{OWN_ANSWER_HINT}</Text>}
+            {!words[d.id]?.trim() && !(img?.images.length && pictured === d.id) && <Text style={{ flexShrink: 1, color: c.foregroundMuted, fontSize: 12, lineHeight: 16 }}>{OWN_ANSWER_HINT}</Text>}
           </View>}
         </View>}
         {/* A note on a lettered pick ("A, but…"): quiet until asked for, never in the way of the one-tap answer. */}
         {!readonly && !isOther(picks[d.id]) && (notesOpen[d.id] ? <View {...PRIMARY_FORM} style={{ gap: 6, marginTop: 2 }}>
           <Text style={{ color: c.foregroundMuted, fontSize: 12, lineHeight: 16, fontWeight: "600" }}>{tr("home.briefBody.note")}</Text>
-          <WithImages img={img} c={c} compact={compact} row={rowAt === d.id}><DictatedField theme={{ colors: c } as Theme} compact={compact} accessibilityLabel={tr("home.briefBody.noteForTheAgentOptional", { decision: numbered ? tr("home.briefBody.onDecision", { number: i + 1 }) : "" })} placeholder={mode === "select" ? tr("home.briefBody.sentWithYourPickForThisDecision") : tr("home.briefBody.sentWithTheOptionYouTap")}
+          <WithImages img={imgOn[d.id]} c={c} compact={compact} row={rowAt === d.id}><DictatedField theme={{ colors: c } as Theme} compact={compact} accessibilityLabel={tr("home.briefBody.noteForTheAgentOptional", { decision: numbered ? tr("home.briefBody.onDecision", { number: i + 1 }) : "" })} placeholder={mode === "select" ? tr("home.briefBody.sentWithYourPickForThisDecision") : tr("home.briefBody.sentWithTheOptionYouTap")}
             placeholderTextColor={c.foregroundMuted} autoFocus={focusNote === d.id} multiline maxLength={2000} value={notes[d.id] ?? ""} editable={!busy} onChangeText={t => onNote?.(d.id, t)}
             style={{ minHeight: compact ? 66 : 58, paddingHorizontal: 10, paddingVertical: 8, borderRadius: 8, borderWidth: 1, borderColor: c.border, color: c.foreground, backgroundColor: c.surface0, fontSize: 14, lineHeight: 20, textAlignVertical: "top" }} /></WithImages>
           <NoteLink icon="X" label={tr("home.briefBody.removeNote")} a11y={tr("home.briefBody.removeTheNote", { decision: numbered ? tr("home.briefBody.onDecision", { number: i + 1 }) : "" })} disabled={!!busy} onPress={() => { onNote?.(d.id, ""); onNoteOpen?.(d.id, false); setFocusNote(null); }} c={c} compact={compact} />
@@ -507,6 +511,11 @@ function BriefCardBody({ item, theme, layout, agentId, deps, embedded = false, s
   // Pasted images on the answer, the note or the Reply (every-agent-field-takes-images): they ride the answer to the
   // brief's agent, kept under the same key as the words they go with, so a re-sent ask keeps both.
   const img = useImageAttachments({ target: { kind: "agent", agentId }, draft: b.decisions.length === 1 ? draftKeyOf(b, { workspaceId: row.workspaceId, agentId }, b.decisions[0].id) : !b.decisions.length ? replyKey : `brief:${row.workspaceId ?? agentId}:${b.id}` });
+  // An image answers one Something else at most (an-image-alone-is-enough): the one whose field it was added to. On a card
+  // with several decisions the others still need their own words, and an image from an earlier visit answers none.
+  const [pictureOf, setPictureOf] = useKept<string | null>(`brief:${b.id}:picture`, null);
+  const onPicture = useCallback((decisionId: string) => { if (!img.images.length) setPictureOf(decisionId); }, [img.images.length, setPictureOf]);
+  const pictured = open.decisions.length === 1 ? open.decisions[0].id : pictureOf;
   const withImages = () => { const images = img.uploads(); return images ? { images } : {}; };
   // an-answered-question-leaves-the-card: a card reduced to its last question draws the question block, which keeps its
   // images under that question's draft. What was pasted on the whole card goes with it (once, when that draft has none),
@@ -732,8 +741,8 @@ function BriefCardBody({ item, theme, layout, agentId, deps, embedded = false, s
     const wid = workspace!.id;
     for (const x of list) { setPendingAnswer(wid, x.decisionId, { choice: x.choice, words: x.words }); markSentHere(wid, x.decisionId); }
     try {
-      // The images ride one message only: the first answer whose words name them, else the first.
-      const carries = Math.max(0, list.findIndex(x => isImageLine(x.words)));
+      // The images ride one message only: the answer they were added to, else the first.
+      const carries = Math.max(0, list.findIndex(x => x.decisionId === pictured));
       for (const [i, x] of list.entries()) { await answerQuestion({ workspaceId: wid, questionId: x.decisionId, choice: x.choice, ...(x.words ? { words: x.words } : {}), ...(i === carries ? images : {}), action: "send" }); confirmPendingAnswer(wid, x.decisionId); }
     } catch (e) {
       // The questions are open again on every surface, each with what was picked and "Not sent · Retry"; this card
@@ -747,9 +756,9 @@ function BriefCardBody({ item, theme, layout, agentId, deps, embedded = false, s
   // A tap sends the letter, with the note when one is typed; a sent answer clears the card (clearCard).
   const sendOne = (key: string) => { const [decisionId, choice] = key.split(":"); void run(key, async answerId => { const sentAt = Date.now(); await answer(cardPicks({ [decisionId]: choice }, {}, notesOpen[decisionId] ? notes : {}), answerId); clearCard(b, where, sentAt); }); };
   // A pick left on a decision that was answered elsewhere never goes out again (it would answer the whole brief).
-  const sendablePicks = Object.fromEntries(Object.entries(ready(picks, words, img.images.length)).filter(([id]) => open.decisions.some(d => d.id === id)));
+  const sendablePicks = Object.fromEntries(Object.entries(ready(picks, words, img.images.length ? pictured : null)).filter(([id]) => open.decisions.some(d => d.id === id)));
   const openNotes = Object.fromEntries(Object.entries(notes).filter(([id]) => notesOpen[id]));
-  const sentWords = Object.fromEntries(Object.entries(words).concat(Object.keys(sendablePicks).filter(id => isOther(sendablePicks[id])).map(id => [id, wordsToSend(words[id], img, "answer")])));
+  const sentWords = Object.fromEntries(Object.entries(words).concat(Object.keys(sendablePicks).filter(id => id === pictured && isOther(sendablePicks[id])).map(id => [id, wordsToSend(words[id], img, "answer")])));
   const sendAll = () => void run("answers", async answerId => { const sentAt = Date.now(); await answer(cardPicks(sendablePicks, sentWords, openNotes), answerId); clearCard(b, where, sentAt); });
   // The keyboard's Send: every pick on a multi-decision card, or a single card's Something else once it has words.
   const otherId = !multi ? askedDecisions(open).find(d => isOther(picks[d.id]))?.id : undefined;
@@ -802,7 +811,7 @@ function BriefCardBody({ item, theme, layout, agentId, deps, embedded = false, s
         : <BriefBody b={open} c={c} compact={compact} tight={tight} embedded={embedded} height={height} mode={multi ? "select" : "send"} picks={picks}
         onPick={(decisionId, letter) => { if (!busy) pick(decisionId, letter); }} busy={busy} onSend={sendOne}
         words={words} onWords={(decisionId, t) => setCardDraft(decisionId, { words: t })} onSendOther={sendOther}
-        notes={notes} notesOpen={notesOpen} onNote={(decisionId, t) => setCardDraft(decisionId, { words: t })} onNoteOpen={(decisionId, open) => setCardDraft(decisionId, open ? { noteOpen: true } : { noteOpen: false, words: "" })} doneIds={doneQ ? [doneQ.id] : []} img={img} workspace={workspace} openAgent={deps.openAgent} />}
+        notes={notes} notesOpen={notesOpen} onNote={(decisionId, t) => setCardDraft(decisionId, { words: t })} onNoteOpen={(decisionId, open) => setCardDraft(decisionId, open ? { noteOpen: true } : { noteOpen: false, words: "" })} doneIds={doneQ ? [doneQ.id] : []} img={img} pictured={pictured} onPicture={onPicture} workspace={workspace} openAgent={deps.openAgent} />}
 
       {multi && <SendBar b={open} picks={sendablePicks} noted={notedCount(sendablePicks, openNotes)} busy={busy} error={error} onSend={sendAll} c={c} compact={compact} />}
 
