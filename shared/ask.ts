@@ -38,7 +38,8 @@ export type AskCall = { tool: string; args: Record<string, unknown> };
 export type AskItem = { title: string; why: string; url: string | null; due: string | null };
 
 /** The planner's reply: `look` (reads it wants to see first) or `reads` (the morning's), and what they read in plain words. */
-const proposed = () => z.array(z.object({ tool: z.string().min(1).max(160), args: z.record(z.string(), z.unknown()).default({}) })).max(10);
+const PROPOSED_MAX = 10;
+const proposed = () => z.array(z.object({ tool: z.string().min(1).max(160), args: z.record(z.string(), z.unknown()).default({}) })).max(PROPOSED_MAX);
 export const askPlanReplySchema = lazySchema(() => z.object({ look: proposed().default([]), reads: proposed().default([]), says: z.string().max(400).nullable().optional() }));
 /** The summary's reply: items, at most ASK.items kept. */
 export const askItemsReplySchema = lazySchema(() => z.object({

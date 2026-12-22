@@ -21,13 +21,15 @@ export type SourcePlan = { v: 2; at: string; hash: string; says: string | null; 
 
 /** Steps kept per source, and references per step. */
 export const PLAN_STEPS_MAX = 9;
-const path = z.array(z.union([z.string().max(200), z.number().int().nonnegative()])).max(12);
+/** How deep a value may sit in a reply, and values one call takes from earlier ones. */
+const PATH_MAX = 12, REFS_MAX = 20;
+const path = lazySchema(() => z.array(z.union([z.string().max(200), z.number().int().nonnegative()])).max(PATH_MAX));
 export const planStepSchema = lazySchema(() => z.object({
   use: z.enum(["lookup", "read"]), tool: z.string().max(200), args: z.record(z.string(), z.unknown()),
   from: z.array(z.union([
     z.object({ at: path, was: z.string().max(200).optional(), step: z.number().int().nonnegative(), path }),
     z.object({ at: path, was: z.string().max(200).optional(), time: z.enum(["since", "now"]), as: z.enum(["date-time", "date", "seconds", "milliseconds"]) }),
-  ])).max(20).optional(),
+  ])).max(REFS_MAX).optional(),
 }));
 
 /** A reply as JSON, or undefined when it isn't (a text reply gives no value to a later step). */
