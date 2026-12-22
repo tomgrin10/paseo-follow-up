@@ -28,6 +28,7 @@ async function anySourceShots({ shoot, call, home }) {
   const states = async (name, ready, server = "orchard-notes") => {
     for (const [device, vp, theme] of [["desktop", DESKTOP, "light"], ["desktop", DESKTOP, "dark"], ["phone", PHONE, "light"], ["phone", PHONE, "dark"]]) await shoot(`any-source-${name}-${device}-${theme}`, vp, theme, async page => {
       await openSettingsAt(page, "brief", vp);
+      if (name === "pi-old") await page.getByText(/more Follow-up can't read$/).filter({ visible: true }).first().click();
       const label = page.getByText(server, { exact: true }).filter({ visible: true }).first();
       await label.waitFor({ timeout: 60_000 });
       await page.getByText(ready).filter({ visible: true }).first().waitFor({ timeout: 60_000 });

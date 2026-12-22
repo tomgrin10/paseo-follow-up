@@ -16,7 +16,8 @@ export const SOURCE_HOSTS = ["http", "mcpproxy", "claude", "codex", "pi"] as con
 export type SourceHost = typeof SOURCE_HOSTS[number];
 
 /** A server the agent CLI lists, with the CLI's own health. `connector`: a claude.ai connector (its sign-in is on claude.ai). */
-export type FoundServer = { name: string; host: "claude" | "codex" | "pi"; state: "connected" | "sign-in" | "failed" | "pending"; connector: boolean };
+/** `http`: Codex reaches it by address, not a command (its reads switch the others off by kind). */
+export type FoundServer = { name: string; host: "claude" | "codex" | "pi"; state: "connected" | "sign-in" | "failed" | "pending"; connector: boolean; http?: true };
 
 const CONNECTOR = /^claude\.ai /;
 
@@ -42,9 +43,9 @@ export function parseCodexMcpList(text: string): FoundServer[] {
   try { list = JSON.parse(text.slice(Math.max(0, text.indexOf("[")))); } catch { return []; }
   if (!Array.isArray(list)) return [];
   return list.flatMap(s => {
-    const o = s as { name?: unknown; enabled?: unknown; auth_status?: unknown } | null;
+    const o = s as { name?: unknown; enabled?: unknown; auth_status?: unknown; transport?: { type?: unknown } | null } | null;
     if (!o || typeof o.name !== "string" || !o.name.trim() || o.enabled === false) return [];
-    return [{ name: o.name.trim(), host: "codex" as const, state: o.auth_status === "not_logged_in" ? "sign-in" as const : "connected" as const, connector: false }];
+    return [{ name: o.name.trim(), host: "codex" as const, state: o.auth_status === "not_logged_in" ? "sign-in" as const : "connected" as const, connector: false, ...(typeof o.transport?.type === "string" && o.transport.type !== "stdio" ? { http: true as const } : {}) }];
   });
 }
 

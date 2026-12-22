@@ -449,16 +449,18 @@ from the chat tool's description at run time.
 
 (`a-read-needs-no-model`, invariant 1203; `server/cli-reads.ts`.) Each agent CLI is already connected and signed in to
 its servers, and makes the read itself. Follow-up never reads its tokens. A round's reads share one run of each CLI
-(`runHost`), and only the servers being read are started.
+(`runHost`), each call with its own time, so one that hangs or fails costs only itself. When the read is done the CLI's
+input is closed and it ends its servers before it is killed.
 
 | CLI | How | Kept off for the run | Too old |
 | --- | --- | --- | --- |
-| Codex | `codex app-server`: `mcpServerStatus/list` for the tools, `mcpServer/tool/call` for a read | hooks (`--disable hooks`); the other servers, by the thread's config | the row says to update it |
+| Codex | `codex app-server`: `mcpServerStatus/list` for the tools, `mcpServer/tool/call` for a read | hooks (`--disable hooks`); the other servers, by the thread's config (a plugin's too: `offEntry`; a Codex that refuses that reads with them on) | the row says to update it |
 | Claude Code | `mcp_call` on the stream-json control channel, the reply marked as not for the model; a new server's tools still take one listing turn | settings, hooks, skills, its own tools; user-scoped servers not being read | the guarded turn reads, and it's asked again after a day (`CLAUDE_AGAIN_MS`) |
 | Pi 1.0.4+ | an extension of ours whose model is a script (`PI_EXTENSION`): it calls our one tool, which makes the planned calls | extensions, skills, prompts, context files; the other servers, by a project entry in the run's own folder | the row says to update it |
 
-A check lists Codex's and Pi's servers again each time, and opening Settings lists a new one, since neither takes a
-model. Text in a reply leads only to reads on that same server (`a-reply-leads-only-to-its-own-server`, invariant
+A check lists Codex's and Pi's servers again each time, and opening Settings lists a new one once, for
+`VIEW_LIST_MS` (10 s) at most, since neither takes a model. A server that didn't start keeps its last listing and its row
+says why. Text in a reply leads only to reads on that same server (`a-reply-leads-only-to-its-own-server`, invariant
 1203.2).
 
 **Only reads** (`sources-are-read-only`): `SourceDirectory` is the one place that reads: `mcpproxy call` is always

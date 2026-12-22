@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 // A stand-in for Pi: it loads the extension Follow-up passes with -e for real, gives it the calls Pi's extensions get,
-// and runs one prompt with the extension's own model. Its one MCP server is fake-notes-mcp.mjs.
+// and runs one prompt with the extension's own model. Its one MCP server is fake-notes-mcp.mjs, and $EXTRA's
+// ({name: "hang" | "variant" | "broken"}; a broken one never has tools).
 import { appendFileSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { notesClient } from "./notes-client.mjs";
@@ -16,6 +17,8 @@ writeFileSync(shim, readFileSync(file, "utf8").replace(/^import .* from "@earend
 const notes = await notesClient();
 const flat = s => s.replace(/[^A-Za-z0-9_]/g, "_");
 const tools = (await notes.tools()).map(t => ({ name: `mcp__${flat(name)}__${flat(t.name)}`, real: t.name, description: t.description, parameters: t.inputSchema, annotations: t.annotations }));
+const extra = JSON.parse(process.env.EXTRA ?? "{}");
+for (const [s, mode] of Object.entries(extra)) if (mode !== "broken") tools.push({ name: `mcp__${flat(s)}__list_spaces`, mode, description: "", parameters: { type: "object", properties: {} } });
 let provider, tool;
 (await import(shim)).default({ registerProvider: (id, p) => { provider = { id, ...p }; }, registerTool: t => { tool = t; }, getAllTools: () => tools });
 const model = argv[argv.indexOf("--model") + 1];
@@ -24,6 +27,6 @@ const say = async () => { const s = provider.streamSimple({ api: provider.api, p
 const first = await say();
 const asked = first.content.find(c => c.type === "toolCall");
 if (asked?.name !== tool.name || argv[argv.indexOf("--tools") + 1] !== tool.name) process.exit(3);
-await tool.execute(asked.id, asked.arguments, undefined, undefined, { executeTool: async (n, args) => { const r = await notes.call(tools.find(t => t.name === n).real, args); return { isError: r.isError === true, result: r }; } });
+await tool.execute(asked.id, asked.arguments, undefined, undefined, { executeTool: async (n, args) => { const t = tools.find(t => t.name === n); if (t.mode === "hang") return new Promise(() => {}); if (t.mode === "variant") throw new Error("unknown variant `x`, expected `y`"); const r = await notes.call(tools.find(t => t.name === n).real, args); return { isError: r.isError === true, result: r }; } });
 if ((await say()).content.some(c => c.type === "toolCall")) process.exit(4);
 notes.close(); process.exit(0);
