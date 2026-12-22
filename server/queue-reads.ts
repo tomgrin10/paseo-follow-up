@@ -6,7 +6,7 @@ import { withGithub } from "./github-usage";
 import { ReadBackoff } from "./read-backoff";
 
 /**
- * What moves while a PR waits in a label queue (invariant FASTREAD): its state, head, base, labels and the queue's own
+ * What moves while a PR waits in a label queue (invariant 1239): its state, head, base, labels and the queue's own
  * check, asked for by name. The probe (shared/poll.ts) counts checks by state, so it never sees a new title on the same
  * check ("Queued" to "Testing"), and the page's search runs once a minute. One query for every queued PR of an account,
  * the tracked ones and the page's together, so the page and the engine never pay for it twice.

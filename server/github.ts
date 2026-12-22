@@ -328,7 +328,7 @@ export class Github {
   labelQueues: Pick<LabelQueues, "known" | "detect" | "forget"> | null = null;
   /** What the queue says to do about a PR it can't land (invariant 1235). */
   queueNext: Pick<QueueNext, "of"> | null = null;
-  /** The narrow read of PRs in a label queue (invariant FASTREAD). */
+  /** The narrow read of PRs in a label queue (invariant 1239). */
   queueReads: Pick<QueueReads, "of" | "forget"> | null = null;
   /**
    * The queue the repository itself shows. Its rules ride this read, so a repository people push to costs nothing; one
@@ -550,7 +550,7 @@ export class Github {
     const want = repo.trim().toLowerCase();
     for (const key of [...this.fullAt.keys()]) if (repoOfKey(key).toLowerCase() === want) this.fullAt.delete(key);
   }
-  /** These PRs' next background read is a full one, now: the narrow read saw one land, leave its queue or move (invariant FASTREAD). */
+  /** These PRs' next background read is a full one, now: the narrow read saw one land, leave its queue or move (invariant 1239). */
   readNext(keys: readonly string[]): void { for (const key of keys) if (this.last.has(key)) this.owed.set(key, this.now()); }
   /** Background reads on this account wait for its reset (`budgetTier`). */
   resting(owner: string): boolean { const tier = budgetTier(this.budgetOf(owner), this.now()); return tier === "reserve" || tier === "critical"; }
@@ -641,7 +641,7 @@ export class Github {
    */
   private withStandings(result: Map<string, Observation>, prs: readonly Pr[]): void {
     const now = this.now();
-    // The narrow read's labels and line, where it is newer than this read (invariant FASTREAD).
+    // The narrow read's labels and line, where it is newer than this read (invariant 1239).
     if (this.queueReads) for (const [key, value] of result) {
       const s = value.snapshot; if (!s || s.state !== "OPEN" || !labelQueue(s.queue)) continue;
       const read = withQueueRead(s, s, this.queueReads.of(repoOfKey(key), Number(numberOfKey(key)), Date.parse(s.observedAt)));

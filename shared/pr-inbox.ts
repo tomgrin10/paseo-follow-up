@@ -332,7 +332,7 @@ export const FORGE_ACTIONS: Record<Forge, readonly BatchKind[]> = {
 export function inboxQueueState(p: InboxPr, now: number): QueueState | null {
   return queueState({ open: p.state === "OPEN", inMergeQueue: p.inQueue, entry: p.queueEntry, labels: p.labels, events: p.queueEvents, check: p.queueCheck, above: p.queueAbove, next: p.queueNext }, p.queue, now);
 }
-/** Whether a PR waits in a label queue, whose line moves with nothing else on the PR (invariant FASTREAD). */
+/** Whether a PR waits in a label queue, whose line moves with nothing else on the PR (invariant 1239). */
 export const queueMoving = (prs: readonly InboxPr[], now: number): boolean => prs.some(p => labelQueue(p.queue) && inQueue(inboxQueueState(p, now)));
 /** Whether the page can take this action on a change in `repo`. */
 export const forgeActs = (repo: string, action: BatchKind) => FORGE_ACTIONS[forgeOf(repo)].includes(action);

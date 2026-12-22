@@ -350,7 +350,7 @@ export type PrInboxDeps = {
   labelQueues?: { known(repo: string): RepoQueue | null; want(repo: string): void };
   /** What a label queue says to do about a PR it can't land, once read (invariant 1235). */
   queueNext?: Pick<QueueNext, "of">;
-  /** The narrow read of PRs in a label queue (invariant FASTREAD), shared with the engine. */
+  /** The narrow read of PRs in a label queue (invariant 1239), shared with the engine. */
   queueReads?: Pick<QueueReads, "of" | "looked">;
   /** Whether the PR's workspace has its agent on what the queue says (`queueFixing`). */
   queueFixingOf?: (workspace: string, key: string) => boolean | Promise<boolean>;
@@ -514,7 +514,7 @@ export class PrInbox {
     search.catch(() => undefined);
     return this.view(c);
   }
-  /** The open page's queued rows, read by the narrow read (invariant FASTREAD) before the page answers; nothing queued: no read. */
+  /** The open page's queued rows, read by the narrow read (invariant 1239) before the page answers; nothing queued: no read. */
   private async lookAtQueues(): Promise<void> {
     const c = this.cache; const reads = this.d.queueReads;
     if (!c || !reads || !c.prs.some(p => labelQueue(this.d.labelQueues?.known(p.repo) ?? p.queue))) return;

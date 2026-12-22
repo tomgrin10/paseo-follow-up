@@ -557,7 +557,7 @@ setting; Settings suggests labels whose words say so (`likelyOthers`).
   the words.
 - **The queue's check is never one of the PR's checks** (`splitQueueCheck`): it may run for as long as the PR is queued.
   Checks counts, required checks, Ready to merge and `wait_for_checks` all leave it out.
-- **Its line stays current** (invariant FASTREAD, `server/queue-reads.ts`). The cheap change check counts checks by state, so it
+- **Its line stays current** (invariant 1239, `server/queue-reads.ts`). The cheap change check counts checks by state, so it
   never sees a new title on the queue's check, and the page's search runs once a minute. One more query reads every PR in a
   label queue at once, the tracked ones and the open page's together: state, head, base, labels and that one check by name
   (about 1 point per 30 PRs). It runs every 15 s while the page is open or an agent waits on one of them, every 30 s

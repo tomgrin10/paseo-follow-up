@@ -475,7 +475,7 @@ export default function contribute(host: PluginServerContext) {
   const queueNext = new QueueNext(githubApi());
   queueNext.onChanged = () => prInboxKept?.queueChanged();
   github.queueNext = queueNext;
-  // What moves while a PR waits in a label queue (invariant FASTREAD): one read for the engine and the page.
+  // What moves while a PR waits in a label queue (invariant 1239): one read for the engine and the page.
   const queueReads = new QueueReads(githubApi(), {
     tracked: async () => (await store.snapshot()).workspaces.filter(w => w.enable_tracking && !w.archived).flatMap(w => w.prs).flatMap(p => p.snapshot && labelQueue(p.snapshot.queue) ? [{ repo: p.repo, number: p.number, head: p.snapshot.head, base: p.snapshot.base, labels: p.snapshot.labels ?? null, queue: p.snapshot.queue, state: prQueueState(p) }] : []),
     waited: () => checkWatches.watched(), resting: owner => github.resting(owner), spent: (owner, rate) => github.noteBudget(owner, rate),

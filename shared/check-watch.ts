@@ -54,7 +54,7 @@ export const checkWatchSchema = lazySchema(() => z.object({
   answering: z.boolean().default(false),
   /** A head on which checks were seen running: they finished on that head, so "all passed" needs no settle wait. */
   runningHead: z.string().nullable().default(null),
-  /** The PR was seen in its merge queue (invariant FASTREAD.2): leaving it without merging ends the wait. */
+  /** The PR was seen in its merge queue (invariant 1239.2): leaving it without merging ends the wait. */
   queued: z.enum(["in", "stuck"]).optional(),
   /** When it was first seen out of that queue again: a landing takes the label off before GitHub says merged. */
   outAt: z.string().optional(),
@@ -115,7 +115,7 @@ export function verdictText(kind: VerdictKind, pr: WatchedPr, extra: { failed?: 
  *
  * - merged, closed, a merge conflict: at once.
  * - its merge queue moved its head or base (landing it): keep waiting, it merges seconds later.
- * - in a queue joined by a label (invariant FASTREAD.2, `a-wait-in-the-queue-ends-with-the-queue`), checks passing isn't the
+ * - in a queue joined by a label (invariant 1239.2, `a-wait-in-the-queue-ends-with-the-queue`), checks passing isn't the
  *   end: the wait goes on until it merges, leaves the queue, the queue can't merge it, or only an approval is missing.
  * - check results read for a commit other than the head (`checksHead`): nothing yet, keep waiting.
  * - a required check failed: at once (the agent has to fix it whatever else runs); other failures once nothing runs.

@@ -113,7 +113,7 @@ const COLUMN_W = 200;
 const POLL_MS = 60_000;
 /** How soon the page reads again while the worker's search runs. */
 const READING_MS = 1_500;
-/** While a PR waits in a label queue, whose line moves with nothing else (invariant FASTREAD). */
+/** While a PR waits in a label queue, whose line moves with nothing else (invariant 1239). */
 export const QUEUED_POLL_MS = 15_000;
 /** How soon the page reads again: shortly while a search or a queued batch runs (a-page-batch-replies-once-queued). */
 export const prsRefetchMs = (v: PrInboxView | undefined, now = Date.now()) => v?.reading || Object.values(v?.outcomes ?? {}).some(o => o.state === "running") ? READING_MS
