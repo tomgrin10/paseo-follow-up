@@ -98,7 +98,7 @@ test("one-answer-flow-for-every-question: every question surface draws QuestionB
   // Inside QuestionBody the field's role, label, placeholder and visibility come from answerDraft, the same in every
   // mode (dense, inline, pinned): no surface decides on its own that the field is a note.
   const body = questions.slice(questions.indexOf("export function QuestionBody("), questions.indexOf("function hostOf("));
-  assert.match(body, /const draft = answerDraft\(q, \{ choice, words, noteOpen: noteShown \}\);/);
+  assert.match(body, /const draft = answerDraft\(q, \{ choice, words, noteOpen: noteShown, images: open \? img\.images\.length : 0 \}\);/);
   assert.match(body, /const input = draft\.field && /, "the field exists only once its role is known");
   assert.match(body, /accessibilityLabel=\{draft\.label\} placeholder=\{draft\.placeholder\}/);
   assert.match(body, /const showInput = open && !!draft\.field;/, "the pill's pinned field follows the same rule");

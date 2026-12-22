@@ -249,5 +249,7 @@ test("every field whose words reach an agent asks the one rule, never its words 
     assert.doesNotMatch(s, /!\w+(?:\[[^\]]+\])?\??\.trim\(\)[^\n]{0,40}img\??\.blocked/, `${file}: a Send gated on its words`);
   }
   assert.match(readFileSync("client/questions.tsx", "utf8"), /answerDraft\(q, \{[^}]*images:/);
+  const q = readFileSync("client/questions.tsx", "utf8");
+  for (const act of ["putIn", "copyOut"]) assert.match(q, new RegExp(`disabled=\\{!plain\\.answer \\|\\| run\\.isPending\\} onPress=\\{${act}\\}`), `${act} carries words only, so an image alone is nothing to it`);
   assert.match(readFileSync("client/new.tsx", "utf8"), /newRows\([^)]*taskImages\)/);
 });

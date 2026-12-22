@@ -264,6 +264,8 @@ function QuestionBodyBody({ workspace: w, question: q, theme, compact, now = Dat
   // one-question-block: a picked letter's note field opens inside its card at once (optional, one field on screen).
   const noteShown = noteOpen || open && !!choice && !isOther(choice) && !isDoneOnly(q);
   const draft = answerDraft(q, { choice, words, noteOpen: noteShown, images: open ? img.images.length : 0 });
+  // Put in chat and Copy carry words only, so an image alone (or the line that names it) is nothing to them.
+  const plain = answerDraft(q, { choice, words, noteOpen: noteShown });
   const caret = useCaret();
   const other = draft.own;
   const answer = draft.answer;
@@ -309,8 +311,8 @@ function QuestionBodyBody({ workspace: w, question: q, theme, compact, now = Dat
     () => toast.show(`${lead ?? "Copied."} It counts as your ${q.id} answer once you send it to the agent.`, { variant: "success" }),
     () => toast.error("Couldn't copy here"));
   const putIn = () => {
-    if (!answer || !composer) return;
-    const message = answerTextOf(q, answer, sentWords);
+    if (!plain.answer || !composer) return;
+    const message = answerTextOf(q, plain.answer, plain.words);
     if (!message) return;
     onClose?.();
     void putInChatOrCopy(composer, message, {
@@ -320,7 +322,7 @@ function QuestionBodyBody({ workspace: w, question: q, theme, compact, now = Dat
       copy: () => copyAnswer(message, "Couldn't open the agent's chat, so your answer was copied instead."),
     });
   };
-  const copyOut = () => { const text = answer ? answerTextOf(q, answer, sentWords) : null; if (text) copyAnswer(text); };
+  const copyOut = () => { const text = plain.answer ? answerTextOf(q, plain.answer, plain.words) : null; if (text) copyAnswer(text); };
   const quick = (action: "send", pick?: { choice: string; words?: string }) => {
     const chosen = pick?.choice ?? answer; const said = pick ? pick.words : sentWords;
     if (!chosen) return;
@@ -529,8 +531,8 @@ function QuestionBodyBody({ workspace: w, question: q, theme, compact, now = Dat
       {dense && onDetails && <IconButton theme={theme} compact={compact} icon="Maximize2" label={`Open ${q.id} with its links and full context`} onPress={onDetails} />}
     </View>
     {open && !doneOnly && more2 && <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}>
-      {composer && <Button theme={theme} compact={compact} kind="ghost" icon="MessageSquareText" title="Put in chat" accessibilityLabel={`Put your ${q.id} answer in the agent's chat, to read over and send there`} disabled={!answer || run.isPending} onPress={putIn} />}
-      <Button theme={theme} compact={compact} kind="ghost" icon="Copy" title="Copy" accessibilityLabel={`Copy your ${q.id} answer instead of sending it`} disabled={!answer || run.isPending} onPress={copyOut} />
+      {composer && <Button theme={theme} compact={compact} kind="ghost" icon="MessageSquareText" title="Put in chat" accessibilityLabel={`Put your ${q.id} answer in the agent's chat, to read over and send there`} disabled={!plain.answer || run.isPending} onPress={putIn} />}
+      <Button theme={theme} compact={compact} kind="ghost" icon="Copy" title="Copy" accessibilityLabel={`Copy your ${q.id} answer instead of sending it`} disabled={!plain.answer || run.isPending} onPress={copyOut} />
     </View>}
   </View>;
   // In the pill popover the question scrolls and the answer field and actions stay put, so Send is never cut off.
