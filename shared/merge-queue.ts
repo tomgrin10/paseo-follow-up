@@ -14,34 +14,48 @@ import type { ListSnapshot } from "./list";
  * - Graphite's queue: Graphite publishes no API for its queue settings (the CLI's token reaches only merge and
  *   mergeability). Its documented way in is a GitHub label the repository's queue watches. Follow-up looks for that
  *   label on GitHub (`graphiteLabelOf`): a heuristic, said as one in Settings, and the developer's setting overrides it.
+ * - A label queue (kind "label"): an app merges a PR a person puts a label on, and says how it goes in one check. Known
+ *   from the developer's setting, or from the repository's own landed PRs (server/label-queues.ts) when nothing is left
+ *   to guess. In a stack only the top PR has the label; the ones under it are in the queue through it (`above`).
+ * - Main takes pushes from an app only and the rest isn't clear (kind "other"): Merge can't work, so it isn't offered.
  * - Nothing found: Merge merges as before.
  *
  * 2026-12-15, the developer: "make sure that if I have a graphite merge queue turned on, it uses that, maybe even
  * displays it somehow ... just figure out how to read these settings for the user".
  */
-export const QUEUE_KINDS = ["none", "github", "graphite"] as const;
+export const QUEUE_KINDS = ["none", "github", "graphite", "label", "other"] as const;
 export type QueueKind = typeof QUEUE_KINDS[number];
 const labelSchema = lazySchema(() => z.string().trim().min(1).max(50));
+/** A queue's own check, by the name GitHub lists it under. */
+const checkSchema = lazySchema(() => z.string().trim().min(1).max(100));
 /** The developer's setting for one repository (Settings → Pull requests, `set_pr_workflow` `mergeQueue`); absent: detect. */
 export const mergeQueueSettingSchema = lazySchema(() => z.discriminatedUnion("kind", [
   z.strictObject({ kind: z.literal("none") }),
   z.strictObject({ kind: z.literal("github") }),
   z.strictObject({ kind: z.literal("graphite"), label: labelSchema }),
+  z.strictObject({ kind: z.literal("label"), label: labelSchema, check: checkSchema.optional() }),
 ]));
 export type MergeQueueSetting = z.infer<typeof mergeQueueSettingSchema>;
 /** What a repository merges through, as resolved: `from` says how it's known (Settings shows it). */
 export const repoQueueSchema = lazySchema(() => z.object({
   kind: z.enum(QUEUE_KINDS),
-  /** Graphite's queue label (the way in). */
+  /** Graphite's or a label queue's label (the way in). */
   label: z.string().nullable().default(null),
-  /** setting: the developer's; github: GitHub reports its queue; label: a label found on GitHub (heuristic); none: nothing found. */
-  from: z.enum(["setting", "github", "label", "none"]),
+  /** The queue's own check ("label", "other"): its title says where the PR stands, and it is never one of the PR's checks. */
+  check: z.string().optional(),
+  /**
+   * setting: the developer's; github: GitHub reports its queue; label: a label found on GitHub (heuristic); history: the
+   * repository's own landed PRs; rules: main takes pushes from an app only; none: nothing found.
+   */
+  from: z.enum(["setting", "github", "label", "history", "rules", "none"]),
 }));
 export type RepoQueue = z.infer<typeof repoQueueSchema>;
 export const NO_QUEUE: RepoQueue = { kind: "none", label: null, from: "none" };
 /** Graphite's default label, and what its settings page suggests. */
 export const GRAPHITE_DEFAULT_LABEL = "merge-queue";
 
+/** Labels Settings suggests at most for a queue Follow-up couldn't read. */
+export const LIKELY_LABELS_MAX = 5;
 /** One label as GitHub lists it (the repository's labels matching "queue"). */
 export type RepoLabel = { name: string; description?: string | null };
 const QUEUE_NAME = /^(graphite[\s_:/-]*)?merge[\s_-]*queue$/i;
@@ -55,31 +69,69 @@ export function graphiteLabelOf(labels: readonly RepoLabel[] | null | undefined)
   return (described ?? list.find(l => QUEUE_NAME.test(l.name.trim())))?.name ?? null;
 }
 
+/** Whether a read of the repository itself resolved this queue (server/label-queues.ts), so it outlives a setting. */
+export const queueDetected = (q: RepoQueue | null | undefined): q is RepoQueue => q?.from === "history" || q?.from === "rules";
+
 /**
- * The queue a repository uses: the developer's setting first, then GitHub's own queue (reliable), then, where the
- * repository ships through Graphite, its queue label found on GitHub. GitHub's and Graphite's queues don't run
- * together (Graphite's docs), so one repository has at most one.
+ * The queue a repository uses: the developer's setting first, then GitHub's own queue (reliable), then what the
+ * repository's rules and landed PRs show (`found`), then, where the repository ships through Graphite, its queue label
+ * found on GitHub. `found` comes before Graphite's label: a repository that moved off Graphite's queue keeps the old
+ * label, and adding it does nothing. One repository has at most one queue.
  */
-export function resolveQueue(o: { setting?: MergeQueueSetting | null; githubQueue?: boolean; labels?: readonly RepoLabel[] | null; graphite: boolean }): RepoQueue {
+export function resolveQueue(o: { setting?: MergeQueueSetting | null; githubQueue?: boolean; labels?: readonly RepoLabel[] | null; graphite: boolean; found?: RepoQueue | null }): RepoQueue {
   // GitHub enforces its own queue: a merge into that repository goes through it whatever is saved here (`gh pr merge`
   // enqueues; only an admin bypass skips it), so "No queue" can't turn it off, and a merge is never recorded as done
   // when GitHub only queued it.
   if (o.githubQueue && o.setting?.kind === "none") return { kind: "github", label: null, from: "github" };
-  if (o.setting) return o.setting.kind === "graphite" ? { kind: "graphite", label: o.setting.label, from: "setting" } : { kind: o.setting.kind, label: null, from: "setting" };
+  if (o.setting?.kind === "graphite") return { kind: "graphite", label: o.setting.label, from: "setting" };
+  if (o.setting?.kind === "label") return { kind: "label", label: o.setting.label, ...(o.setting.check ? { check: o.setting.check } : {}), from: "setting" };
+  if (o.setting) return { kind: o.setting.kind, label: null, from: "setting" };
   if (o.githubQueue) return { kind: "github", label: null, from: "github" };
+  if (queueDetected(o.found)) return o.found;
   const label = o.graphite ? graphiteLabelOf(o.labels) : null;
   return label ? { kind: "graphite", label, from: "label" } : NO_QUEUE;
 }
 
 /**
  * A stored snapshot's queue under a changed setting, from what its last read found (invariant 829): GitHub's queue
- * (its merge settings, or a read that found it) and a Graphite label the read guessed. A label guessed before an
- * override was saved isn't kept, so clearing that override waits for the next full read to guess it again.
+ * (its merge settings, or a read that found it), a queue the repository itself showed, and a Graphite label the read
+ * guessed. One guessed before an override was saved isn't kept, so clearing that override waits for the next full read.
  */
-export function requeue(s: { queue?: RepoQueue | null; repoMerge?: { mergeQueue?: boolean } | null; prWorkflow?: string | null }, setting: MergeQueueSetting | null): RepoQueue {
+export function requeue(s: { queue?: RepoQueue | null; repoMerge?: { mergeQueue?: boolean } | null; prWorkflow?: string | null }, setting: MergeQueueSetting | null, found: RepoQueue | null = null): RepoQueue {
   const githubQueue = !!s.repoMerge?.mergeQueue || s.queue?.kind === "github" && s.queue.from === "github";
   const label = s.queue?.from === "label" ? s.queue.label : null;
-  return resolveQueue({ setting, githubQueue, labels: label ? [{ name: label, description: "Graphite merge queue" }] : null, graphite: s.prWorkflow === "graphite" });
+  return resolveQueue({ setting, githubQueue, found: found ?? s.queue, labels: label ? [{ name: label, description: "Graphite merge queue" }] : null, graphite: s.prWorkflow === "graphite" });
+}
+
+/** A label queue: its label on a PR merges it and every PR under it. */
+export const labelQueue = (q: RepoQueue | null | undefined): q is RepoQueue & { label: string } => q?.kind === "label" && !!q.label;
+/** The queue is joined by a label (Graphite's own queue, or a label queue). */
+export const joinsByLabel = (q: RepoQueue | null | undefined): q is RepoQueue & { label: string } => (q?.kind === "label" || q?.kind === "graphite") && !!q.label;
+/** GitHub calls a PR blocked there whatever its state (only the app may push to main), so blocked says nothing about the PR. */
+export const blockedByDesign = (q: RepoQueue | null | undefined): boolean => q?.kind === "label" || q?.kind === "other";
+
+/** The queue's own check on a PR's head: its title as the queue wrote it, and its page. */
+export const queueCheckSchema = lazySchema(() => z.object({ title: z.string().max(200), url: z.string().max(2000).nullable() }));
+export type QueueCheck = z.infer<typeof queueCheckSchema>;
+const sameName = (a: unknown, b: string) => typeof a === "string" && a.trim().toLowerCase() === b.trim().toLowerCase();
+/**
+ * A PR's checks without its queue's own (invariant 829.2): the queue's check says where the PR stands in the queue, and
+ * may run the whole time it is queued, so counted as a check the PR's CI would never look finished. Every read that
+ * counts checks splits them here.
+ */
+export function splitQueueCheck<C extends { name?: unknown; context?: unknown }>(checks: readonly C[], queue: RepoQueue | null | undefined): { checks: C[]; queue: C[] } {
+  const name = queue?.check;
+  if (!name) return { checks: [...checks], queue: [] };
+  const own: C[] = [], rest: C[] = [];
+  for (const c of checks) (sameName(c.name, name) || sameName(c.context, name) ? own : rest).push(c);
+  return { checks: rest, queue: own };
+}
+/** What the queue's check says, from the run a read kept; null when it says nothing. */
+export function queueCheckOf(run: { title?: unknown; detailsUrl?: unknown; description?: unknown; targetUrl?: unknown } | null | undefined): QueueCheck | null {
+  const said = [run?.title, run?.description].find((t): t is string => typeof t === "string" && !!t.trim());
+  if (!said) return null;
+  const url = run!.detailsUrl ?? run!.targetUrl;
+  return { title: clipText(said.replace(/\s+/g, " ").trim(), 200), url: typeof url === "string" && /^https:\/\//.test(url) && url.length <= 2000 ? url : null };
 }
 
 /** GitHub's merge queue entry for a PR (`PullRequest.mergeQueueEntry`). */
@@ -109,12 +161,17 @@ export function queueEventsOf(nodes: readonly any[]): QueueEvent[] {
 export type QueueFacts = {
   open: boolean; inMergeQueue?: boolean; entry?: { position: number; state: string } | null;
   labels?: readonly string[] | null; events?: readonly QueueEvent[] | null; graphiteStatus?: string | null;
+  /** A label queue: what its check says on this PR, and the PR above in the stack whose label covers this one. */
+  check?: QueueCheck | null; above?: number | null;
 };
-export type QueueState = { state: "queued"; position: number | null } | { state: "merging" } | { state: "removed"; reason: string | null; at: string };
+/** `line`, `url`: the queue's own words and page (a label queue). `above`: in the queue through the label on that PR. */
+export type QueueState = { state: "queued"; position: number | null; line?: string; url?: string; above?: number } | { state: "merging" } | { state: "removed"; reason: string | null; at: string };
 
 /** A removal older than this stops showing (the PR reads as it is). */
 export const REMOVED_SHOWN_MS = 3 * 24 * 3600_000;
 const sameLabel = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase();
+/** Whether a PR carries this label. */
+export const hasLabel = (labels: readonly string[] | null | undefined, label: string): boolean => (labels ?? []).some(l => sameLabel(l, label));
 /** Graphite's mergeability states that say why its queue let a PR go (the CLI's own list). */
 const GRAPHITE_REASON: Record<string, "checks" | "conflicts" | "required" | "changes"> = {
   FAILED_MQ_ENTRY_AT_CURRENT_HEAD: "checks", FAILURE_HANDLING: "checks", MERGE_CONFLICTS: "conflicts", FAILING_REQUIRED: "required", CHANGES_REQUESTED: "changes",
@@ -124,10 +181,11 @@ const GRAPHITE_REASON: Record<string, "checks" | "conflicts" | "required" | "cha
  * Where one PR stands in its repository's queue, from the last read; null when it isn't in one and wasn't just
  * removed. GitHub: `isInMergeQueue` and its entry (position 1 being merged reads Merging); a removal from the queue's
  * own event, with GitHub's reason. Graphite: the queue label on the PR (Graphite takes it off when the PR leaves its
- * queue), Merging while Graphite rebases it; a removal is the label taken off by a bot, with Graphite's reason.
+ * queue), Merging while Graphite rebases it; a removal is the label taken off by a bot, with Graphite's reason. A label
+ * queue: its label on the PR or on one above it, with the line its check shows, printed as the queue wrote it.
  */
 export function queueState(f: QueueFacts, q: RepoQueue | null | undefined, now = Date.now()): QueueState | null {
-  if (!f.open || !q || q.kind === "none") return null;
+  if (!f.open || !q || q.kind === "none" || q.kind === "other") return null;
   const recent = (e: QueueEvent | undefined) => !!e && now - Date.parse(e.at) <= REMOVED_SHOWN_MS;
   if (q.kind === "github") {
     const e = f.entry ?? null;
@@ -136,11 +194,35 @@ export function queueState(f: QueueFacts, q: RepoQueue | null | undefined, now =
     return last?.kind === "removed" && recent(last) ? { state: "removed", reason: last.reason?.trim() || null, at: last.at } : null;
   }
   const label = q.label;
+  if (q.kind === "label" && (f.above || label && hasLabel(f.labels, label)))
+    return { state: "queued", position: null, ...(f.check ? { line: f.check.title, ...(f.check.url ? { url: f.check.url } : {}) } : {}), ...(f.above && !hasLabel(f.labels, label!) ? { above: f.above } : {}) };
   if (label && (f.labels ?? []).some(l => sameLabel(l, label))) return f.graphiteStatus === "REBASING" ? { state: "merging" } : { state: "queued", position: null };
   const last = label ? [...f.events ?? []].reverse().find(x => (x.kind === "labeled" || x.kind === "unlabeled") && !!x.label && sameLabel(x.label, label)) : undefined;
-  if (last?.kind === "unlabeled" && last.bot && recent(last)) return { state: "removed", reason: GRAPHITE_REASON[f.graphiteStatus ?? ""] ?? null, at: last.at };
+  if (last?.kind === "unlabeled" && last.bot && recent(last)) return { state: "removed", reason: q.kind === "label" ? f.check?.title ?? null : GRAPHITE_REASON[f.graphiteStatus ?? ""] ?? null, at: last.at };
   return null;
 }
+/**
+ * The PRs in a label queue through a PR above them (`QueueFacts.above`): the label goes on the top PR of a stack and
+ * covers every open PR under it, so each of those reads as queued. Per covered PR, the number of the nearest labelled
+ * one. One pass: a base named by a head branch of the same repository, never past a merged or closed PR.
+ */
+export function coveredBelow<P extends { repo: string; number: number; open: boolean; head: string; base: string; labels?: readonly string[] | null; queue?: RepoQueue | null }>(prs: readonly P[]): Map<P, number> {
+  const at = (repo: string, branch: string) => `${repo.toLowerCase()}:${branch}`;
+  const byHead = new Map<string, P>();
+  for (const p of prs) if (p.open && p.head) byHead.set(at(p.repo, p.head), p);
+  const out = new Map<P, number>();
+  for (const top of prs) {
+    if (!top.open || !labelQueue(top.queue) || !hasLabel(top.labels, top.queue.label)) continue;
+    const seen = new Set<P>([top]);
+    for (let p = byHead.get(at(top.repo, top.base)); p && !seen.has(p); p = byHead.get(at(p.repo, p.base))) {
+      // Another labelled PR covers the rest itself.
+      if (hasLabel(p.labels, top.queue.label)) break;
+      seen.add(p); out.set(p, top.number);
+    }
+  }
+  return out;
+}
+
 /** In the queue now (queued or merging). */
 export const inQueue = (s: QueueState | null): boolean => s?.state === "queued" || s?.state === "merging";
 
@@ -154,6 +236,7 @@ export function ordinal(n: number, t: Tr = english, locale = "en"): string {
 /** A PR's queue state in words, with its tone: "Queued, 3rd", "Merging", "Removed from queue: merge conflicts". */
 export function queueWords(s: QueueState, t: Tr = english): { text: string; tone: "muted" | "danger" } {
   if (s.state === "merging") return { text: t("prs.queue.merging"), tone: "muted" };
+  if (s.state === "queued" && s.line) return { text: s.line, tone: "muted" };
   if (s.state === "queued") return { text: s.position ? t("prs.queue.queuedAt", { position: ordinal(s.position, t) }) : t("prs.queue.queued"), tone: "muted" };
   const reason = s.reason ? (["checks", "conflicts", "required", "changes"].includes(s.reason) ? t(`prs.queue.reason.${s.reason as "checks" | "conflicts" | "required" | "changes"}`) : s.reason) : null;
   return { text: reason ? t("prs.queue.removedBecause", { reason }) : t("prs.queue.removed"), tone: "danger" };
@@ -173,8 +256,8 @@ export const queueLineShown = (row: { queue: RepoQueue | null; queueSetting: Mer
 
 /** The Settings line for a repository: "Merge queue: Graphite, label merge-queue", with how it's known. */
 export function queueSettingsLine(q: RepoQueue, t: Tr = english): { text: string; from: string } {
-  const text = q.kind === "graphite" ? t("prs.queue.settings.graphite", { label: q.label ?? GRAPHITE_DEFAULT_LABEL }) : q.kind === "github" ? t("prs.queue.settings.github") : t("prs.queue.settings.none");
-  const from = q.from === "setting" ? t("prs.queue.settings.fromSetting") : q.from === "github" ? t("prs.queue.settings.fromGithub") : q.from === "label" ? t("prs.queue.settings.fromLabel") : t("prs.queue.settings.fromNone");
+  const text = q.kind === "label" ? t("prs.queue.settings.byLabel", { label: q.label ?? "" }) : q.kind === "other" ? t("prs.queue.settings.other") : q.kind === "graphite" ? t("prs.queue.settings.graphite", { label: q.label ?? GRAPHITE_DEFAULT_LABEL }) : q.kind === "github" ? t("prs.queue.settings.github") : t("prs.queue.settings.none");
+  const from = q.from === "setting" ? t("prs.queue.settings.fromSetting") : q.from === "github" ? t("prs.queue.settings.fromGithub") : q.from === "label" ? t("prs.queue.settings.fromLabel") : q.from === "history" ? t("prs.queue.settings.fromHistory") : q.from === "rules" ? t("prs.queue.settings.fromRules") : t("prs.queue.settings.fromNone");
   return { text, from };
 }
 
@@ -185,9 +268,17 @@ export function queueSettingsLine(q: RepoQueue, t: Tr = english): { text: string
 export function prQueue(s: Pick<ListSnapshot, "queue" | "repoMerge"> | null | undefined): RepoQueue {
   return s?.queue ?? (s?.repoMerge?.mergeQueue ? { kind: "github", label: null, from: "github" } : NO_QUEUE);
 }
+/** How long after a queue moved a PR's head or base nothing starts for it: a landing shows as merged seconds later. */
+export const QUEUE_LANDING_MS = 2 * 60_000;
+/**
+ * A queue is landing this PR: it moves the base onto main and rewrites the head seconds before GitHub shows it merged,
+ * which reads exactly like a push onto a new base (invariant 829.3, `a-landing-starts-nothing`).
+ */
+export const landing = (s: { state: string; queueMovedAt?: string } | null | undefined, now = Date.now()): boolean =>
+  s?.state === "OPEN" && !!s.queueMovedAt && now - Date.parse(s.queueMovedAt) < QUEUE_LANDING_MS && now >= Date.parse(s.queueMovedAt) - 60_000;
 /** Where a PR stands in its repository's queue, from its last read. */
 export function prQueueState(pr: { snapshot: ListSnapshot | null }, now = Date.now()): QueueState | null {
   const s = pr.snapshot;
   if (!s) return null;
-  return queueState({ open: s.state === "OPEN", inMergeQueue: s.inMergeQueue, entry: s.queueEntry, labels: s.labels, events: s.queueEvents, graphiteStatus: s.graphiteMergeStatus }, prQueue(s), now);
+  return queueState({ open: s.state === "OPEN", inMergeQueue: s.inMergeQueue, entry: s.queueEntry, labels: s.labels, events: s.queueEvents, graphiteStatus: s.graphiteMergeStatus, check: s.queueCheck, above: s.queueAbove }, prQueue(s), now);
 }

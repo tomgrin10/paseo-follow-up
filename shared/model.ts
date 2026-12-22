@@ -10,7 +10,7 @@ import { OBSERVATION_FRESH_MS } from "./poll";
 import { followUpObligations, deployState, recoveryBatch } from "./follow-up";
 import { communicationSchema, replyRecorded } from "./communication";
 import { taskTriggerSchema } from "./task-trigger";
-import { queueEntrySchema, queueEventSchema, repoQueueSchema } from "./merge-queue";
+import { queueCheckSchema, queueEntrySchema, queueEventSchema, repoQueueSchema } from "./merge-queue";
 import { blockedOnDeveloper, deferredNow, isOpen as questionOpen, questionSchema, waitsOnDeveloper, type Question } from "./questions";
 /** The most conditions an Auto-send baseline keeps (invariant 203); past it, the rest count as new. */
 export const AUTO_BASELINE_MAX = 2000;
@@ -120,6 +120,12 @@ export const snapshotSchema = lazySchema(() => z.object({
   queueEntry: queueEntrySchema.nullable().optional(),
   labels: z.array(z.string().max(100)).max(100).optional(),
   queueEvents: z.array(queueEventSchema).max(10).optional(),
+  /** A label queue (invariant 829.2): what its own check says on this PR (never one of the PR's checks). */
+  queueCheck: queueCheckSchema.optional(),
+  /** In a label queue through the label on a PR above it in the stack: that PR's number. */
+  queueAbove: z.number().int().positive().optional(),
+  /** When a read saw the head or base of a PR in a queue move: the queue is landing it, so nothing starts (`landing`). */
+  queueMovedAt: z.string().optional(),
   /**
    * An open PR's changed files (paths, the first 100), asked on GitHub's full read only when none are stored or a
    * probe saw the head move (server/github.ts needsFiles; a push is what changes them). Coordination's lanes and hot

@@ -484,12 +484,13 @@ the cold start's spawns and compares).
 ### Merge queues
 
 Invariant 829 (`shared/merge-queue.ts`). A repository's queue is resolved once per read (`resolveQueue`) and carried on
-every snapshot and Pull requests page row as `queue` {kind `none` | `github` | `graphite`, label, from}:
+every snapshot and Pull requests page row as `queue` {kind `none` | `github` | `graphite` | `label` | `other`, label, check, from}:
 
 | Source | How it's read | Reliability |
 | --- | --- | --- |
 | The developer's override | `pr-workflow.json` `repos[key].mergeQueue`, Settings → Shipping PRs → Repositories, `set_pr_workflow` `mergeQueue` | decides |
 | GitHub's merge queue | `repository.mergeQueue { id }` in the PR read (no extra request) | reliable |
+| A label queue | the rule on main and the PRs that landed there ([label queues](#label-queues)) | certain, or `other`: Merge isn't offered |
 | Graphite's queue | a label among `repository.labels(query: "queue")` that Graphite's description names, else one named like `merge-queue`; only for a repository that ships through Graphite | heuristic: Graphite has no public API for its queue settings |
 | Nothing found | today's Merge | fallback |
 
@@ -506,7 +507,7 @@ every snapshot and Pull requests page row as `queue` {kind `none` | `github` | `
 - **Leaving.** Remove from merge queue (`pr_dequeue`, `pr_batch` `dequeue`): Graphite's label taken off, or GitHub's
   `dequeuePullRequest`. Fast-track (`pr_fast_track`, `pr_batch` `fast_track`) on GitHub; on Graphite the menu item opens
   the PR on Graphite (`pr_fast_track_graphite`), whose queue dialog is the only place it fast-tracks.
-- **One route** (`mergeRoute`, `server/pr-actions.ts`): Graphite's label, else the forge, which is also how GitHub's
+- **One route** (`mergeRoute`, `server/pr-actions.ts`): the queue's label (Graphite's, or a label queue's), else the forge, which is also how GitHub's
   queue is entered whatever the shipping workflow, else Graphite's merge. The button, the plan, the dispatch, the
   pending line and the check that settles an unconfirmed merge all read it. A queued read settles one in either
   workflow and says "Added to merge queue". GitHub's queue takes a stack's base first, so its button names that PR.
@@ -518,6 +519,47 @@ every snapshot and Pull requests page row as `queue` {kind `none` | `github` | `
 - **Settings.** A repository's Merge queue line (what was found and from where, and the override) shows only where a
   queue was found or the developer set one (`RepoRow`, `client/shipping.tsx`). Elsewhere the repository's workflow
   menu ends with "Set merge queue…", which opens the line, so many repositories without a queue stay one row each.
+
+### Label queues
+
+Some repositories merge by a label: a person puts it on the top PR of a stack, an app tests the stack, lands it, and says
+how it goes in one check. Main takes pushes from that app only, so GitHub calls every PR there blocked and any other merge
+is refused. Invariants 829.2 to 829.4.
+
+**How Follow-up knows** (`server/label-queues.ts`). The full PR read already carries the rules on main. When one of them
+lets only named bypassers push (`UPDATE`), `LabelQueues.detect` makes one GraphQL read of the repository: who may bypass
+the rule, its labels, its last 20 merged PRs and 20 open ones (2 points, path Branch rules). The page asks for it too, behind
+the reply, for an approved PR GitHub blocks without saying why. `detectQueue` answers:
+
+- **`label`** when nothing is left to guess: the app that owns main is known (the only one its rule lets push, or the bot
+  that merged the newest PRs), it keeps one check on what it landed, it landed at least `SURE_STACKS` (5) stacks, and
+  exactly one label, put on by people, covers every one of them, on the PR or on one above it in its stack.
+- **`other`** when an app owns main but the label isn't certain, which is what a repository that just switched reads as. The
+  row says "Merges another way here" with **Set merge queue…**, and Settings lists the likely labels by what GitHub says of
+  them. Follow-up never adds one of those by itself.
+- **nothing new** when people or Graphite's app merge there.
+
+A sure answer is kept (`label-queues.json`) until Settings' Check again or until main's rule is gone; an unsure one is read
+again after a day. The developer's setting always wins: `{ kind: "label", label, check? }`, `check` being the name of the
+queue's own check.
+
+- **Joining.** Add to merge queue puts the label on the top PR. Only a draft, a conflict, a failed check, requested changes
+  or a merged base hold it (`joinBlockers`, `joinable`): the queue itself waits for running checks and a missing approval, so
+  the button is on a waiting PR too, in Auto-merge's place, which does nothing there. The Needs-you ask still comes only
+  when everything under the PR is approved and its required checks are done (`workflowReady`).
+- **In the queue.** The label on the PR, or on one above it (`queueAbove`, from `coveredBelow`), is what counts. The row, the
+  stack and the pane print the check's title as the queue wrote it (`queueCheck`), linked to its page; nothing is read out of
+  the words.
+- **The queue's check is never one of the PR's checks** (`splitQueueCheck`): it may run for as long as the PR is queued.
+  Checks counts, required checks, Ready to merge and `wait_for_checks` all leave it out. A PR with more than 50 checks on the
+  page (100 in a tracked read) whose queue check is past them still counts it in GitHub's own totals.
+- **Leaving.** Undo in the toast after a join, then Remove from merge queue on the row that has the label. A PR under it says
+  which one that is.
+- **Landing starts nothing** (`landing`, `QUEUE_LANDING_MS`). The queue moves a PR's base onto main and rewrites its head
+  seconds before GitHub shows it merged. For any PR in a queue, a new head or base stamps `queueMovedAt`: until it reads
+  merged, or two minutes pass, no repair, restack or check verdict comes from it. A PR in a queue is never asked to restack.
+- **Agents** add the label only in a No review repository (`mayLabel`): it is the merge. `merge`, `enable_merge_when_ready`
+  and `pr_batch` refuse it anywhere else, whatever `register_pr` said; the developer's own click is never held.
 
 ### Rerun failed checks
 

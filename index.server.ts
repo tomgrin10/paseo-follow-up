@@ -170,7 +170,8 @@ import { firstRunStamp, scopeWriter, workflowSummary } from "./server/scopes";
 import { turnPrint } from "./server/outside-runs/turn-print";
 import { maintainTasks, type NudgeReceipt } from "./shared/task-due";
 import { PrWorkflowStore } from "./server/pr-workflow";
-import { anyNoReview, commandName, handsMergeBack, reviewRules } from "./shared/pr-workflow";
+import { LabelQueues } from "./server/label-queues";
+import { anyNoReview, commandName, handsMergeBack, mayLabel, reviewRules } from "./shared/pr-workflow";
 import { applyChange, configReviewRules, emptyPrWorkflowConfig, mergeMethodFor, noReviewRepos } from "./shared/workflows";
 import { gitProjectRepo } from "./server/daemon";
 import { cacheAge } from "./shared/cache-age";
@@ -464,6 +465,11 @@ export default function contribute(host: PluginServerContext) {
   github.workflow = repo => prWorkflow.workflow(repo);
   // The developer's merge queue setting per repository (invariant 829); Settings and set_pr_workflow write it.
   github.queueSetting = repo => prWorkflow.queueSetting(repo);
+  // A queue a repository shows by itself, where only an app may push to main (invariant 829.2): read once, kept on disk.
+  const labelQueues = new LabelQueues(directory, githubApi());
+  void labelQueues.load();
+  labelQueues.onChanged = repo => { github.fullReadNext(repoKey(repo)); prInboxKept?.queueChanged(); };
+  github.labelQueues = labelQueues;
   workspaceRepos = gateway.workspaceRepos;
   prWorkflow.paths = async () => {
     const paths = new Map<string, string[]>();
@@ -2443,7 +2449,10 @@ export default function contribute(host: PluginServerContext) {
     for (const p of prInboxKept?.lastPrs() ?? []) if (p.queue && !newest.has(repoKey(p.repo))) newest.set(repoKey(p.repo), { at: "", value: p.queue });
     return newest;
   };
-  const prWorkflowView = async (fresh = false) => { const [merges, access, queues] = await Promise.all([repoMerges(), repoAccess(), repoQueues()]); return prWorkflow.view(await prWorkflowRepos(), fresh, repo => merges.get(repo)?.value ?? null, repo => access.get(repo)?.canMerge ?? null, repo => queues.get(repo)?.value ?? null); };
+  const prWorkflowView = async (fresh = false) => {
+    // Check again asks the repositories whose main takes pushes from an app only what merges there (invariant 829.2).
+    if (fresh) await settleWithin(Promise.allSettled([...await prWorkflowRepos()].filter(r => labelQueues.known(r)).map(r => labelQueues.detect(r, true))), 5_000);
+    const [merges, access, queues] = await Promise.all([repoMerges(), repoAccess(), repoQueues()]); return prWorkflow.view(await prWorkflowRepos(), fresh, repo => merges.get(repo)?.value ?? null, repo => access.get(repo)?.canMerge ?? null, repo => queues.get(repo)?.value ?? labelQueues.known(repo), repo => labelQueues.likely(repo)); };
   handle(rpc.prWorkflowRpc, async ({ refresh }) => {
     await requireReady();
     const view = await prWorkflowView(!!refresh);
@@ -2466,10 +2475,11 @@ export default function contribute(host: PluginServerContext) {
       await store.mutate(state => {
         for (const w of state.workspaces) for (const p of w.prs) {
           const snap = p.snapshot; if (!snap || repoKey(p.repo) !== key) continue;
-          const queue = requeue(snap, setting);
+          const queue = requeue(snap, setting, labelQueues.known(p.repo));
           if (JSON.stringify(queue) !== JSON.stringify(snap.queue)) p.snapshot = { ...snap, queue };
         }
       });
+      prInboxKept?.queueChanged();
     }
     return prWorkflowView();
   });
@@ -2555,9 +2565,18 @@ export default function contribute(host: PluginServerContext) {
     // Graphite label only where the repository ships through Graphite.
     // Copy link copies Graphite's page where the repository ships through Graphite (Shipping PRs' workflow).
     shipsViaGraphite: async repo => await prWorkflow.workflow(repo).catch(() => "github") === "graphite",
+    labelQueues: {
+      known: repo => { const setting = prWorkflow.queueSetting(repo); return setting ? resolveQueue({ setting, graphite: false }) : labelQueues.known(repo); },
+      want: repo => { if (!prWorkflow.queueSetting(repo)) labelQueues.want(repo); },
+    },
+    // Invariant 829.4: only in a No review repository, and never a PR handed back.
+    agentMayMerge: async key => { const p = (await store.snapshot()).workspaces.filter(w => !w.archived).flatMap(w => w.prs).find(x => samePrKey(x.key, key)); return mayLabel(p ?? { repo: repoOfKey(key) }); },
     queueFor: async (repo, found) => {
       const setting = prWorkflow.queueSetting(repo);
       if (setting) return resolveQueue({ setting, githubQueue: found.kind === "github", graphite: false });
+      const shown = labelQueues.known(repo);
+      if (shown && found.kind !== "github") return shown;
+      if (found.from === "history" || found.from === "rules") return NO_QUEUE;
       if (found.kind !== "graphite") return found;
       return await prWorkflow.workflow(repo).catch(() => "github") === "graphite" ? found : NO_QUEUE;
     },
@@ -2664,8 +2683,8 @@ export default function contribute(host: PluginServerContext) {
   });
   handle(rpc.prSectionsRpc, async () => (await prInbox()).sections());
   handle(rpc.setPrSectionsRpc, async input => (await prInbox()).setSections(input));
-  handle(rpc.prBatchPlanRpc, async ({ action, keys, reviewers }) => { await requireReady(); return (await prInbox()).plan(action, keys, reviewers); });
-  handle(rpc.prBatchRpc, async ({ action, keys, reviewers, card, ack }) => {
+  handle(rpc.prBatchPlanRpc, async ({ action, keys, reviewers, by }) => { await requireReady(); return (await prInbox()).plan(action, keys, reviewers, by); });
+  handle(rpc.prBatchRpc, async ({ action, keys, reviewers, card, ack, by }) => {
     await requireReady();
     // A press on one of the Assistant's cards: kept for its next turn with GitHub's answers (docs/assistant-cards.md).
     // Queued (ack), it is recorded once its writes ran, so the line never says "running"; refused PRs go with it.
@@ -2673,7 +2692,7 @@ export default function contribute(host: PluginServerContext) {
       if (card && overseer) void overseer.recordCardClick({ card, at: new Date().toISOString(), action, keys, ...(reviewers?.length ? { reviewers } : {}), results: [...results.map(r => ({ key: r.key, state: r.state, result: r.result })), ...refused.map(r => ({ key: r.key, state: "refused", result: r.why }))] }).catch(() => undefined);
     };
     let refused: { key: string; why: string }[] = [];
-    const out = await (await prInbox()).batch(action, keys, reviewers, { ack, ...(ack && card ? { onSettled: results => record(results, refused) } : {}) });
+    const out = await (await prInbox()).batch(action, keys, reviewers, { ack, ...(by ? { by } : {}), ...(ack && card ? { onSettled: results => record(results, refused) } : {}) });
     refused = out.refused;
     if (!ack) record(out.results, out.refused);
     else if (!out.results.length) record([], out.refused);
@@ -4817,7 +4836,7 @@ export default function contribute(host: PluginServerContext) {
     engineLink.close();
     // The secrets guard's socket and lease, after its start (bounded: a stuck start never holds the stop).
     await settleWithin(secretsStarted.then(() => secretGuard.stop()).catch(() => undefined));
-    await stopWorker({ prs: prInboxKept ?? undefined, files: [contextRequests, checkWatches, reviewerStore, agentSettings, prWorkflow, queue, prStats, alerts, prInboxFile, githubUsage(), jobRuns()], ready, hooks: hooksStarted ? () => agentHooks.stop() : undefined, actions, closeConnections, engine, store, inbox: inbox.store, unlock: async () => store.releaseLock() });
+    await stopWorker({ prs: prInboxKept ?? undefined, files: [contextRequests, checkWatches, reviewerStore, agentSettings, prWorkflow, labelQueues, queue, prStats, alerts, prInboxFile, githubUsage(), jobRuns()], ready, hooks: hooksStarted ? () => agentHooks.stop() : undefined, actions, closeConnections, engine, store, inbox: inbox.store, unlock: async () => store.releaseLock() });
   })();
   return stop;
 }

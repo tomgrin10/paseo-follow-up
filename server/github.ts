@@ -14,11 +14,12 @@ import { githubUsage, withGithub } from "./github-usage";
 import { githubSetup, type GithubSetup } from "./github-setup";
 import { githubOffText, type GithubOff } from "../shared/github-setup";
 import { splitReviewers, TEAM_SLUG, USER_LOGIN } from "../shared/reviewers";
-import { forgeOf, gitlabMrApi, repoOfKey } from "../shared/forge";
+import { forgeOf, gitlabMrApi, numberOfKey, repoOfKey } from "../shared/forge";
 import type { Forgejo } from "./forgejo";
 import { realPrError } from "../shared/pr-error";
 import { RERUN_CONCLUSIONS } from "../shared/rerun-checks";
-import { queueEventsOf, requeue, resolveQueue, type MergeQueueSetting } from "../shared/merge-queue";
+import { coveredBelow, inQueue, labelQueue, landing, prQueueState, queueCheckOf, queueEventsOf, requeue, resolveQueue, splitQueueCheck, type MergeQueueSetting, type RepoQueue } from "../shared/merge-queue";
+import { pushRestricted, type LabelQueues } from "./label-queues";
 import type { Gitlab } from "./gitlab";
 import { MERGED_BASE_FIELDS, mergedBase } from "../shared/pr-actions";
 const exec = promisify(execFile);
@@ -69,7 +70,8 @@ const runOf = (c: Node): { workflow: number; run: number } | null => {
   const r = c.checkSuite?.workflowRun;
   return typeof r?.databaseId === "number" && typeof r.workflow?.databaseId === "number" ? { workflow: r.workflow.databaseId, run: r.databaseId } : null;
 };
-export function parsePr(pr: Node, trunk: string, observedAt: string, required: string[]): Snapshot {
+/** `queue`: the repository's merge queue, whose own check is taken out of the PR's (invariant 829.2) and read as its line. */
+export function parsePr(pr: Node, trunk: string, observedAt: string, required: string[], queue: RepoQueue | null = null): Snapshot {
   const threads = pr.reviewThreads;
   // The head comes from headRefOid, the checks from the PR's last listed commit: two fields GitHub updates apart. After
   // a push the commit list can still end at the old head, whose results then read as the new head's
@@ -77,10 +79,12 @@ export function parsePr(pr: Node, trunk: string, observedAt: string, required: s
   const checksHead: string | null = pr.commits.nodes[0]?.commit.oid ?? null;
   const foreign = !!checksHead && checksHead !== pr.headRefOid;
   const contexts = foreign ? undefined : pr.commits.nodes[0]?.commit.statusCheckRollup?.contexts;
-  const requiredSet = new Set(required);
+  const own = splitQueueCheck<Node>(contexts?.nodes ?? [], queue);
+  const queueCheck = pr.state === "OPEN" ? queueCheckOf(latestChecks<Node>(own.queue).at(-1)) : null;
+  const requiredSet = new Set(splitQueueCheck(required.map(name => ({ name })), queue).checks.map(c => c.name));
   // Only the newest run of each check decides it (invariant 497): a stale or superseded run on the same head is dropped.
   // Each one is then judged by the one rule (`checkVerdict`, invariant 855): a cancelled run is never a failure.
-  const checks = latestChecks<Node>(contexts?.nodes ?? []);
+  const checks = latestChecks<Node>(own.checks);
   const seen = new Set<string>();
   // Cancellations dedupe on their own: a passing status context of the same name never hides a cancelled check run.
   const cancelledSet = new Set<string>();
@@ -144,7 +148,7 @@ export function parsePr(pr: Node, trunk: string, observedAt: string, required: s
     complete: !threads.pageInfo.hasNextPage && !contexts?.pageInfo.hasNextPage && (pr.state !== "OPEN" || pr.mergeable !== "UNKNOWN"), observedAt,
     ...(typeof pr.mergeStateStatus === "string" ? { mergeStateStatus: pr.mergeStateStatus } : {}),
     ...(typeof pr.isInMergeQueue === "boolean" ? { inMergeQueue: pr.isInMergeQueue } : {}),
-    ...queueFactsOf(pr),
+    ...queueFactsOf(pr), ...(queueCheck ? { queueCheck } : {}),
   };
 }
 
@@ -211,7 +215,7 @@ latestReviews(first:100){pageInfo{hasNextPage} nodes{state submittedAt commit{oi
 baseRef{branchProtectionRule{requiredStatusCheckContexts} ${RULES} associatedPullRequests(first:100,states:[OPEN]){nodes{number headRefName state headRepository{nameWithOwner}}} ${MERGED_BASE_FIELDS}}
 reviewThreads(first:100){pageInfo{hasNextPage} nodes{id isResolved first:comments(first:1){nodes{author{login} viewerDidAuthor}} comments(last:1){nodes{updatedAt viewerDidAuthor}}}}
 commits(last:1){nodes{commit{oid statusCheckRollup{contexts(first:100){${COUNTS} pageInfo{hasNextPage} nodes{
-...on CheckRun{name status conclusion databaseId startedAt checkSuite{workflowRun{databaseId workflow{databaseId}}}} ...on StatusContext{context state}
+...on CheckRun{name status conclusion title detailsUrl databaseId startedAt checkSuite{workflowRun{databaseId workflow{databaseId}}}} ...on StatusContext{context state description targetUrl}
 }}}}}}`;
 
 /**
@@ -318,6 +322,18 @@ export class Github {
   workflow: ((repo: string) => Promise<PrWorkflow>) | null = null;
   /** The developer's merge queue setting per repository (invariant 829); null: detect. */
   queueSetting: ((repo: string) => MergeQueueSetting | null) | null = null;
+  /** What a repository's own rule and landed PRs say about its queue (invariant 829.2). Null in tests that don't set it. */
+  labelQueues: Pick<LabelQueues, "known" | "detect" | "forget"> | null = null;
+  /**
+   * The queue the repository itself shows. Its rules ride this read, so a repository people push to costs nothing; one
+   * whose main takes pushes from an app only is read once (server/label-queues.ts).
+   */
+  private async foundQueue(repo: string, rulesRead: boolean, trunk: Node): Promise<RepoQueue | null> {
+    const queues = this.labelQueues; if (!queues) return null;
+    if (!rulesRead || !Array.isArray(trunk?.rules?.nodes)) return queues.known(repo);
+    if (!pushRestricted(trunk)) { queues.forget(repo); return null; }
+    return this.queueSetting?.(repo) ? queues.known(repo) : queues.detect(repo);
+  }
   private run: (args: string[], repo: string) => Promise<string>;
   /**
    * `run` is the gh CLI, kept for writes. Reads go through `api`: in-process HTTPS by default, or `run` itself when
@@ -383,9 +399,9 @@ export class Github {
     return this.write(autoMergeArgs(pr.number, o.enable ? { ...o, method: o.method ?? "squash" } : o), pr.repo, "GitHub did not confirm the auto-merge change. Check state before trying again.");
   }
   /**
-   * Graphite's queue (invariant 829): its documented way in is the repository's queue label. Adding it to the top
-   * PR queues the PR (Graphite labels the PRs below it too, and turns on merge when ready while it can't merge yet);
-   * taking it off removes the PR from the queue.
+   * A queue joined by a label (invariant 829): Graphite's, or a label queue's. Adding it to the top PR queues the PR
+   * and the ones below it (Graphite labels those too); taking it off removes them from the queue. The label is always
+   * the resolved queue's (`resolveQueue`), never one only guessed.
    */
   async queueLabel(pr: Pick<Pr, "repo" | "number">, label: string, add: boolean): Promise<void> {
     if (forgeOf(pr.repo) !== "github") throw new Error("Merge queues are on GitHub repositories only.");
@@ -551,11 +567,11 @@ export class Github {
     // GitLab merge requests go to their own reader (invariant 335), loaded on first use; GitHub's off state, budget,
     // Graphite and deploy checks never apply to them, and a host with none never loads that reader.
     const lab = prs.filter(p => forgeOf(p.repo) === "gitlab");
-    if (!lab.length) return this.withSettledQueues(await this.withForgejo(prs, o));
+    if (!lab.length) return this.withSettledQueues(await this.withForgejo(prs, o), prs);
     const hub = prs.filter(p => forgeOf(p.repo) !== "gitlab");
     const [result, gitlab] = await Promise.all([hub.length ? this.withForgejo(hub, o) : new Map<string, Observation>(), this.observeGitlab(lab, o)]);
     for (const [key, value] of gitlab) { this.remember(key, value); result.set(key, value); }
-    return this.withSettledQueues(result);
+    return this.withSettledQueues(result, prs);
   }
   /** The Forgejo reader (server/forgejo.ts, invariant 1004); null when the worker has none (tests, no daemon). */
   forgejo: Pick<Forgejo, "known" | "available" | "observe" | "forget"> | null = null;
@@ -585,9 +601,42 @@ export class Github {
    * Every observation leaves with the merge queue the developer's setting gives now (invariant 829), whatever path made
    * it: a full read resolved it then, but a backed-off tick, a stand-in or a read that began before the setting changed
    * carries the queue of its time, and writing it would undo the re-resolve a saved setting just did. Unchanged setting:
-   * the same queue (`requeue` keeps what the read found), so this only ever applies a change.
+   * the same queue (`requeue` keeps what the read found), so this only ever applies a change. Where a PR stands in a
+   * label queue is settled here too, since it takes the whole stack (`withStandings`).
    */
-  private withSettledQueues(result: Map<string, Observation>): Map<string, Observation> {
+  private withSettledQueues(result: Map<string, Observation>, prs: readonly Pr[]): Map<string, Observation> {
+    this.withSettings(result);
+    this.withStandings(result, prs);
+    return result;
+  }
+  /**
+   * What one PR's own read can't say about its merge queue (invariants 829.2, 829.3): that a PR above it in the stack
+   * carries the queue's label (`queueAbove`), that the queue moved its head or base since the stored read
+   * (`queueMovedAt`: it is landing), and the queue's last line while the new head has no check from it yet.
+   */
+  private withStandings(result: Map<string, Observation>, prs: readonly Pr[]): void {
+    const now = this.now();
+    if ([...result.values()].some(v => labelQueue(v.snapshot?.queue))) {
+      const rows = [...new Map([...this.last, ...result])].flatMap(([key, { snapshot: s }]) => s ? [{ key, repo: repoOfKey(key), number: Number(numberOfKey(key)), open: s.state === "OPEN", head: s.headBranch ?? "", base: s.base, labels: s.labels, queue: s.queue }] : []);
+      const above = new Map([...coveredBelow(rows)].map(([row, number]) => [row.key, number]));
+      for (const [key, value] of result) {
+        const s = value.snapshot; const number = above.get(key);
+        if (s && s.queueAbove !== number) { const { queueAbove: _, ...rest } = s; result.set(key, { ...value, snapshot: number ? { ...rest, queueAbove: number } : rest }); }
+      }
+    }
+    for (const p of prs) {
+      const value = result.get(p.key); const s = value?.snapshot; const before = p.snapshot;
+      if (!s || !before || s.state !== "OPEN" || before.state !== "OPEN") continue;
+      const moved = s.head !== before.head || s.base !== before.base;
+      const add: Partial<Snapshot> = {};
+      if (moved && inQueue(prQueueState({ snapshot: before }, now))) {
+        add.queueMovedAt = new Date(now).toISOString();
+        if (!s.queueCheck && before.queueCheck && inQueue(prQueueState({ snapshot: s }, now))) add.queueCheck = before.queueCheck;
+      } else if (landing(before, now) && !s.queueMovedAt) add.queueMovedAt = before.queueMovedAt;
+      if (Object.keys(add).length) result.set(p.key, { ...value!, snapshot: { ...s, ...add } });
+    }
+  }
+  private withSettings(result: Map<string, Observation>): Map<string, Observation> {
     if (!this.queueSetting) return result;
     for (const [key, value] of result) {
       const snap = value.snapshot;
@@ -771,6 +820,8 @@ export class Github {
             if (!rules.has(branch)) { this.stats.rest++; rules.set(branch, withGithub({ path: "branch-rules" }, () => this.ruleContexts(repo, branch))); }
             return rules.get(branch)!;
           };
+          const setting = this.queueSetting?.(repo) ?? null;
+          const found = await this.foundQueue(repo, !rulesBroken.has("defaultBranchRef"), repository.defaultBranchRef);
           const observed = await Promise.all(group.map(async (p, i) => {
             const alias = `p${i}`; const data = repository[alias];
             if (!data) return [p, { snapshot: null, error: "PR unavailable; check access and its number" }] as const;
@@ -781,7 +832,11 @@ export class Github {
             // branch must not erase the required checks that apply to the stack.
             const trunkChecks = open && stacked(data) ? [...(repository.defaultBranchRef.branchProtectionRule?.requiredStatusCheckContexts ?? []), ...await rulesFor(trunk, trunkRules)] : [];
             const required = [...new Set([...(data.baseRef?.branchProtectionRule?.requiredStatusCheckContexts ?? []), ...base, ...trunkChecks])];
-            const snapshot = parsePr(data, trunk, askedAt, required);
+            // The merge queue the repository uses (invariant 829): the developer's setting, GitHub's queue, what the
+            // repository itself shows, or Graphite's label. Known before the checks are, since its own check isn't one.
+            const queue = resolveQueue({ setting, githubQueue: !!repository.mergeQueue?.id, labels: repository.queueLabels?.nodes ?? null, graphite: !!this.workflow && modes.get(repo) !== "github", found });
+            const snapshot = parsePr(data, trunk, askedAt, required, queue);
+            snapshot.queue = queue;
             if (!data.files) { const kept = keptFiles(p.snapshot, data); if (kept) snapshot.files = kept; }
             // Whether the base is another open PR's branch: a stack may land on a base no PR owns (invariant 419).
             if (data.baseRefName !== trunk && data.baseRef?.associatedPullRequests) snapshot.baseIsPr = !!stacked(data);
@@ -797,8 +852,6 @@ export class Github {
               snapshot.prWorkflow = "github"; snapshot.repoMerge = repoMerge(repository);
               if (open) snapshot.mergeWhenReady = data.autoMergeRequest ? "on" : "off";
             } else if (this.workflow) snapshot.prWorkflow = "graphite";
-            // The merge queue the repository uses (invariant 829): the developer's setting, GitHub's queue, or Graphite's label.
-            snapshot.queue = resolveQueue({ setting: this.queueSetting?.(repo) ?? null, githubQueue: !!repository.mergeQueue?.id, labels: repository.queueLabels?.nodes ?? null, graphite: snapshot.prWorkflow === "graphite" });
             return [p, { snapshot, error: null }] as const;
           }));
           for (const [p, value] of observed) result.set(p.key, value);

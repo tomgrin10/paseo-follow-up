@@ -3,7 +3,7 @@ import { z } from "zod";
 import { idSchema, textSchema } from "./model";
 import type { ListPr as Pr, ListSnapshot as Snapshot, ListWorkspace as Workspace } from "./list";
 import { findPr, forgeOf, githubRepoSchema, prRef, refOf, sameRepo } from "./forge";
-import { inQueue, prQueueState, repoQueueSchema } from "./merge-queue";
+import { blockedByDesign, inQueue, labelQueue, prQueue, prQueueState, repoQueueSchema } from "./merge-queue";
 export { prQueue, prQueueState } from "./merge-queue";
 import { lazySchema } from "./lazy-schema";
 import { english } from "./i18n";
@@ -223,10 +223,34 @@ export function stackRoot<P extends Pick<Pr, "key" | "parent">>(prs: readonly P[
  */
 export const stackLanding = (prs: readonly { key: string; parent: string | null; snapshot?: Parameters<typeof landingBranch>[0] }[], key: string): string | null => landingBranch(stackRoot(prs, key)?.snapshot);
 
+/**
+ * What keeps a PR out of a label queue (invariant 829.2): only what the queue itself can't wait for. GitHub calls every
+ * PR there blocked, so its verdict says nothing; a missing approval and running checks are the queue's to wait for (the
+ * developer's choice, 2026-12-22: a PR may be queued before it is approved). Main an unknown app merges takes no merge.
+ */
+function joinBlockers(pr: Pr, s: Snapshot): string[] {
+  if (!labelQueue(prQueue(s))) return [english("prs.queue.otherBlocker")];
+  const blockers: string[] = [];
+  if (s.baseMerged) blockers.push(baseMergedLine(s.baseMerged, pr.repo));
+  if (s.draft) blockers.push("Draft status");
+  if (s.reviewDecision === "CHANGES_REQUESTED") blockers.push("Requested changes");
+  if (s.conflict) blockers.push("Merge conflicts");
+  if (s.failedChecks?.length) blockers.push("Failed required checks");
+  if (inQueue(prQueueState(pr))) blockers.push(IN_QUEUE);
+  return blockers;
+}
+const IN_QUEUE = "Already in the merge queue";
+/**
+ * Each PR's blockers for one merge of `prs` (a stack, base first). In a label queue a PR under the target that is
+ * already queued holds nothing: the label on the target lands both.
+ */
+export const stackBlockers = (prs: readonly Pr[]): string[][] =>
+  prs.map((p, i) => mergeBlockers(p).filter(b => !(b === IN_QUEUE && i < prs.length - 1 && labelQueue(prQueue(p.snapshot)))));
 export function mergeBlockers(pr: Pr): string[] {
   const s = pr.snapshot;
   if (realPrError(pr.error) || !s?.complete) return ["An unread PR status (refresh it)"];
   if (s.state !== "OPEN") return [s.state === "MERGED" ? "Already merged" : "PR is closed"];
+  if (blockedByDesign(prQueue(s))) return joinBlockers(pr, s);
   const blockers: string[] = [];
   const github = forgeMerges(s);
   // First: no other blocker matters while a merge would land in a dead branch (invariant 1014).
@@ -238,8 +262,8 @@ export function mergeBlockers(pr: Pr): string[] {
   // Not failed, but GitHub still blocks the merge until it runs again (invariant 855).
   if (s.cancelledChecks?.length) blockers.push("Cancelled required checks");
   if (s.checksPending) blockers.push(checksState(s) === "not-started" ? "Required checks yet to start" : "Pending required checks");
-  if (!github && inQueue(prQueueState(pr))) blockers.push("Already in the merge queue");
-  if (github) { if (s.inMergeQueue) blockers.push("Already in the merge queue"); const g = githubBlocker(s); if (g) blockers.push(g); }
+  if (!github && inQueue(prQueueState(pr))) blockers.push(IN_QUEUE);
+  if (github) { if (s.inMergeQueue) blockers.push(IN_QUEUE); const g = githubBlocker(s); if (g) blockers.push(g); }
   else if (!graphiteReady(s.graphiteMergeStatus)) blockers.push(graphiteBlocker(s.graphiteMergeStatus));
   return blockers;
 }

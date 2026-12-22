@@ -19,8 +19,8 @@ import {
   type BatchKind, type BatchPlan, type InboxPr, type PrSections, type Reviewer, type PrInboxView, type PrDetail, type PrFile, type PrPatch, type PrCheck, type ReviewThread, type SubmittedReview, type ThreadAction, type ThreadPlan,
   needsYourReview, patchLines,
 } from "../shared/pr-inbox";
-import type { ReviewComments } from "../shared/pr-workflow";
-import { inQueue, NO_QUEUE, queueEventsOf, resolveQueue, type RepoQueue } from "../shared/merge-queue";
+import { AGENTS_ASK, type ReviewComments } from "../shared/pr-workflow";
+import { blockedByDesign, coveredBelow, inQueue, labelQueue, NO_QUEUE, queueCheckOf, queueEventsOf, resolveQueue, splitQueueCheck, type RepoQueue } from "../shared/merge-queue";
 import { inboxQueueState } from "../shared/pr-inbox";
 import type { Actor } from "../shared/actor";
 import { WriteBehind } from "./write-behind";
@@ -90,7 +90,7 @@ const PR_FIELDS = `
   mergeQueueEntry { position state }
   queueEvents: timelineItems(last: 6, itemTypes: [ADDED_TO_MERGE_QUEUE_EVENT, REMOVED_FROM_MERGE_QUEUE_EVENT, LABELED_EVENT, UNLABELED_EVENT]) { nodes { __typename ... on AddedToMergeQueueEvent { createdAt } ... on RemovedFromMergeQueueEvent { createdAt reason } ... on LabeledEvent { createdAt label { name } actor { __typename } } ... on UnlabeledEvent { createdAt label { name } actor { __typename } } } }
   commits(last: 1) { nodes { commit { committedDate statusCheckRollup { contexts(first: 50) { nodes {
-    __typename ... on CheckRun { name status conclusion databaseId startedAt } ... on StatusContext { context state } } } } } } }
+    __typename ... on CheckRun { name status conclusion title detailsUrl databaseId startedAt } ... on StatusContext { context state description targetUrl } } } } } } }
   reviewRequests(first: 20) { nodes { requestedReviewer { __typename ... on User { login name } ... on Team { combinedSlug } ... on Bot { login } } } }
   latestReviews(first: 20) { nodes { state submittedAt commit { oid } author { __typename login ... on User { name } } } }
   reviewThreads(first: 50) { totalCount nodes { isResolved first: comments(first: 1) { nodes { author { login } } } comments(last: 1) { nodes { author { login } } } } }
@@ -153,7 +153,7 @@ const FACT_FIELDS = `assignees(first: 10) { nodes { login name } }
     __typename ... on CheckRun { name status conclusion detailsUrl databaseId startedAt } ... on StatusContext { context state targetUrl } } } } } } }`;
 
 /** The facts the pane's read carries (invariant 376), in the shapes PrDetail keeps. */
-export function factsOf(pr: Node): Pick<PrDetail, "assignees" | "checks" | "checksTotal"> & { closing: PrIssueLink[] } {
+export function factsOf(pr: Node, queue: RepoQueue | null = null): Pick<PrDetail, "assignees" | "checks" | "checksTotal"> & { closing: PrIssueLink[] } {
   const assignees = (pr.assignees?.nodes ?? []).filter((a: Node) => a?.login).map((a: Node) => ({ login: String(a.login), ...(a.name ? { name: String(a.name) } : {}) }));
   const closing: PrIssueLink[] = (pr.closingIssuesReferences?.nodes ?? []).filter((i: Node) => i?.repository?.nameWithOwner && i.number).map((i: Node) => ({
     kind: "issue" as const, key: prKeyOf(String(i.repository.nameWithOwner), Number(i.number)), title: i.title ? String(i.title) : null, url: i.url ? String(i.url) : null,
@@ -161,7 +161,7 @@ export function factsOf(pr: Node): Pick<PrDetail, "assignees" | "checks" | "chec
   }));
   const rollup = pr.commits?.nodes?.[0]?.commit?.statusCheckRollup?.contexts;
   // The newest run of each check only (invariant 497); the total drops the superseded runs too.
-  const nodes = latestChecks<Node>(rollup?.nodes ?? []);
+  const nodes = latestChecks<Node>(splitQueueCheck<Node>(rollup?.nodes ?? [], queue).checks);
   const dropped = (rollup?.nodes?.length ?? 0) - nodes.length;
   const checks: PrCheck[] = nodes.map((c: Node) => {
     // A cancelled run shows with the skipped ones: never failed (invariant 855).
@@ -196,17 +196,24 @@ export function searchVariables(customs: readonly { filter: string }[], since: n
   };
 }
 
+/** What a row says when GitHub blocks it and neither review nor conflict is why. */
+const RULES_BLOCK = "Required checks or rules";
 const keyOf = (n: Node) => n?.repository?.nameWithOwner && n?.number ? prKeyOf(n.repository.nameWithOwner, n.number) : null;
 const ms = (s: unknown) => typeof s === "string" ? Date.parse(s) || 0 : 0;
 
-/** One search node as the page's PR. Logins are the developer's own (every gh account); `requested` the keys asked of them. */
-export function parsePrNode(n: Node, logins: readonly string[], requested: ReadonlySet<string>): InboxPr | null {
+/**
+ * One search node as the page's PR. `queue`: what is known of its repository's label queue (invariant 829.2), whose own
+ * check is its line, never one of the PR's checks. Logins are the developer's own (every gh account); `requested` the keys asked of them.
+ */
+export function parsePrNode(n: Node, logins: readonly string[], requested: ReadonlySet<string>, queue: RepoQueue | null = null): InboxPr | null {
   const key = keyOf(n); if (!key) return null;
   // A closed PR has no row (closed-prs-are-settled): the page lists open and merged PRs, and a closed one never reads as open.
   if (n.state === "CLOSED") return null;
   const me = (login: unknown) => typeof login === "string" && logins.some(l => l.toLowerCase() === login.toLowerCase());
   const commit = n.commits?.nodes?.[0]?.commit;
-  const contexts: Node[] = latestChecks<Node>(commit?.statusCheckRollup?.contexts?.nodes ?? []);
+  const split = splitQueueCheck<Node>(commit?.statusCheckRollup?.contexts?.nodes ?? [], queue);
+  const queueCheck = n.state === "OPEN" ? queueCheckOf(latestChecks<Node>(split.queue).at(-1)) : null;
+  const contexts: Node[] = latestChecks<Node>(split.checks);
   let passed = 0, failed = 0, running = 0; const failedNames: string[] = []; const cancelledRuns: string[] = [];
   // One rule for every reader (`checkVerdict`, invariant 855): a cancelled run counts as nothing, never as failed.
   for (const c of contexts) {
@@ -250,7 +257,7 @@ export function parsePrNode(n: Node, logins: readonly string[], requested: Reado
     }),
   }) : null;
   const decision = n.reviewDecision === "APPROVED" ? "approved" : n.reviewDecision === "CHANGES_REQUESTED" ? "changes" : n.reviewDecision === "REVIEW_REQUIRED" ? "required" : "none";
-  const blockedBy = merge === "BLOCKED" ? decision === "required" ? "Needs review" : decision === "changes" ? "Changes requested" : "Required checks or rules" : undefined;
+  const blockedBy = merge === "BLOCKED" ? decision === "required" ? "Needs review" : decision === "changes" ? "Changes requested" : RULES_BLOCK : undefined;
   const pushedAt = ms(commit?.committedDate) || ms(n.updatedAt);
   return {
     repo: n.repository.nameWithOwner, number: n.number, title: String(n.title ?? ""), url: String(n.url ?? ""),
@@ -274,7 +281,8 @@ export function parsePrNode(n: Node, logins: readonly string[], requested: Reado
     autoMerge: !!n.autoMergeRequest, inQueue: !!n.isInMergeQueue,
     labels: (n.labels?.nodes ?? []).map((l: Node) => String(l.name)),
     // The merge queue (invariant 829): GitHub's, or a Graphite label candidate that `withQueues` confirms per repository.
-    queue: resolveQueue({ githubQueue: !!n.repository?.mergeQueue?.id, labels: n.repository?.queueLabels?.nodes ?? null, graphite: true }),
+    queue: resolveQueue({ githubQueue: !!n.repository?.mergeQueue?.id, labels: n.repository?.queueLabels?.nodes ?? null, graphite: true, found: queue }),
+    ...(queueCheck ? { queueCheck } : {}),
     ...(n.mergeQueueEntry && typeof n.mergeQueueEntry.position === "number" ? { queueEntry: { position: n.mergeQueueEntry.position, state: String(n.mergeQueueEntry.state ?? "") } } : {}),
     ...(Array.isArray(n.queueEvents?.nodes) && n.queueEvents.nodes.length ? { queueEvents: queueEventsOf(n.queueEvents.nodes) } : {}),
   };
@@ -330,6 +338,13 @@ export type PrInboxDeps = {
   /** Rerun failed checks (invariant 476): `PrActions.rerunChecks`, the one path every surface reaches. */
   /** The merge queue a repository uses (invariant 829): the developer's setting, else `found` where it applies. */
   queueFor?: (repo: string, found: RepoQueue) => RepoQueue | Promise<RepoQueue>;
+  /**
+   * What is known of a repository's label queue without a read (invariant 829.2): the developer's setting or an earlier
+   * detection; and `want`, which reads a repository behind the page when a PR there is blocked and nothing says why.
+   */
+  labelQueues?: { known(repo: string): RepoQueue | null; want(repo: string): void };
+  /** Whether an agent may add a label queue's label to this PR (`mayLabel`, invariant 829.4). */
+  agentMayMerge?: (key: string) => boolean | Promise<boolean>;
   /** Whether a GitHub repository ships through Graphite (Shipping PRs): its rows carry `graphite`, so Copy link copies Graphite's page. */
   shipsViaGraphite?: (repo: string) => boolean | Promise<boolean>;
   rerunChecks?: (t: RerunTarget) => Promise<{ state: "submitted" | "failed" | "uncertain"; result: string }>;
@@ -613,7 +628,10 @@ export class PrInbox {
       const requested = new Set(replies.flatMap(r => (r?.data?.requested?.nodes ?? []).map(keyOf)).filter((k): k is string => !!k));
       const byKey = new Map<string, InboxPr>();
       for (const r of replies) for (const n of [...r?.data?.open?.nodes ?? [], ...r?.data?.merged?.nodes ?? []]) {
-        const p = parsePrNode(n, logins, requested);
+        const p = parsePrNode(n, logins, requested, this.d.labelQueues?.known(String(n?.repository?.nameWithOwner ?? "")) ?? null);
+        // Landing rewrites the head, and the new one has no check from the queue for a few seconds: its last line stays.
+        const before = p && !p.queueCheck && labelQueue(p.queue) ? this.cache?.prs.find(x => x.number === p.number && x.repo === p.repo) : undefined;
+        if (p && before?.queueCheck && before.headSha !== p.headSha) p.queueCheck = before.queueCheck;
         if (p && isGithubRepo(p.repo) && !byKey.has(prKeyOf(p.repo, p.number))) byKey.set(prKeyOf(p.repo, p.number), p);
       }
       const prs = [...byKey.values()];
@@ -729,6 +747,28 @@ export class PrInbox {
   }
   private async queuesOf(prs: InboxPr[]): Promise<InboxPr[]> {
     const queueFor = this.d.queueFor; if (!queueFor) return prs;
+    const settled = await this.settledQueues(prs, queueFor);
+    // The PRs in a label queue through one above them. A pane's lone PR takes its stack from the list.
+    const others = settled.some(p => labelQueue(p.queue)) ? (this.cache?.prs ?? []).filter(x => !settled.some(p => p.number === x.number && p.repo === x.repo)).map(x => ({ ...x, queue: this.d.labelQueues?.known(x.repo) ?? x.queue })) : [];
+    const above = coveredBelow([...settled, ...others].map(p => ({ key: prKey(p), repo: p.repo, number: p.number, open: p.state === "OPEN", head: p.headRef, base: p.baseRef, labels: p.labels, queue: p.queue })));
+    const byKey = new Map([...above].map(([row, number]) => [row.key, number]));
+    return settled.map(p => {
+      const number = byKey.get(prKey(p));
+      if (number) p = { ...p, queueAbove: number };
+      if (!blockedByDesign(p.queue)) {
+        // Blocked with nothing on the PR to say why: its repository may merge through an app of its own.
+        if (p.queue?.kind !== "github" && p.state === "OPEN" && !p.draft && p.canMerge && p.blockedBy === RULES_BLOCK && (p.decision === "approved" || p.decision === "none")) this.d.labelQueues?.want(p.repo);
+        return p;
+      }
+      // GitHub calls every PR there blocked, since only the queue's app may push to main: not the PR's doing.
+      if (p.mergeable !== "blocked" || p.blockedBy !== RULES_BLOCK) return p;
+      const { blockedBy: _, ...rest } = p;
+      return { ...rest, mergeable: "clean" as const };
+    });
+  }
+  /** The repository's queue changed (a setting, or a detection): the rows were read with the old one's check. */
+  queueChanged(): void { this.details.clear(); this.markStale(); }
+  private settledQueues(prs: InboxPr[], queueFor: NonNullable<PrInboxDeps["queueFor"]>): Promise<InboxPr[]> {
     const byRepo = new Map<string, Promise<RepoQueue>>();
     return Promise.all(prs.map(async p => {
       const found = p.queue ?? NO_QUEUE;
@@ -849,9 +889,23 @@ export class PrInbox {
     return this.cache && !this.cache.partial ? this.read() : this.read({ wait: true });
   }
   /** What one batch action would do with these keys, from the last read. */
-  async plan(action: BatchKind, keys: readonly string[], reviewers?: readonly string[]): Promise<BatchPlan> {
+  async plan(action: BatchKind, keys: readonly string[], reviewers?: readonly string[], by?: "agent"): Promise<BatchPlan> {
     const v = await this.actingCopy();
-    return batchPlan(action, keys, buildInbox({ ...inboxInputOf(v, this.now()), prs: this.withWrites(v.prs) }), reviewers);
+    const inbox = buildInbox({ ...inboxInputOf(v, this.now()), prs: this.withWrites(v.prs) });
+    return this.agentsPlan(batchPlan(action, keys, inbox, reviewers), inbox, by);
+  }
+  /**
+   * An agent's plan without what only a person may do (invariant 829.4): in a repository whose queue merges by a label,
+   * that label is the merge, so an agent adds it only to PRs agents merge (`mayLabel`: a No review repository), the ones under
+   * them included. The developer's own click is never held.
+   */
+  private async agentsPlan(plan: BatchPlan, inbox: ReturnType<typeof buildInbox>, by?: "agent"): Promise<BatchPlan> {
+    if (by !== "agent" || !["merge", "auto_merge", "fast_track"].includes(plan.action)) return plan;
+    const held = new Set<string>();
+    for (const r of plan.runs) if (blockedByDesign(inbox.rows.get(r.key)?.pr.queue) && !await this.d.agentMayMerge?.(r.key)) held.add(inbox.stacks.get(r.key)?.id ?? r.key);
+    if (!held.size) return plan;
+    const isHeld = (key: string) => held.has(inbox.stacks.get(key)?.id ?? key);
+    return { ...plan, runs: plan.runs.filter(r => !isHeld(r.key)), first: plan.first.filter(k => !isHeld(k)), refused: [...plan.refused, ...plan.runs.filter(r => isHeld(r.key)).map(r => ({ key: r.key, why: AGENTS_ASK }))] };
   }
   /**
    * Runs a batch: each run in order (a merge's stack base first), one stack after another; a failure stops only its
@@ -862,13 +916,13 @@ export class PrInbox {
    * "running" with the batch's id, the writes run after the reply, one batch after another, and the rows and the Undo
    * follow the outcomes (a-page-batch-replies-once-queued). Without it (an agent's pr_batch) it waits for the answers.
    */
-  async batch(action: BatchKind, keys: readonly string[], reviewers?: string[], o: { ack?: boolean; onSettled?: (results: { key: string; state: string; result: string }[]) => void } = {}): Promise<{ results: { key: string; state: string; result: string; reviewers?: string[] }[]; refused: BatchPlan["refused"]; batch: string; boot: string }> {
+  async batch(action: BatchKind, keys: readonly string[], reviewers?: string[], o: { ack?: boolean; by?: "agent"; onSettled?: (results: { key: string; state: string; result: string }[]) => void } = {}): Promise<{ results: { key: string; state: string; result: string; reviewers?: string[]; undo?: boolean }[]; refused: BatchPlan["refused"]; batch: string; boot: string }> {
     if (!BATCH_ACTIONS.includes(action)) throw new Error(`Unknown action ${action}.`);
     if (reviewers?.length && action !== "add_reviewers" && action !== "remove_reviewers") throw new Error("Reviewers go only with add_reviewers or remove_reviewers.");
     if (action === "remove_reviewers" && !reviewers?.length) throw new Error("remove_reviewers takes reviewers: the logins whose review request to take back.");
     const v = await this.actingCopy();
     const inbox = buildInbox({ ...inboxInputOf(v, this.now()), prs: this.withWrites(v.prs) });
-    const plan = batchPlan(action, keys, inbox, reviewers);
+    const plan = await this.agentsPlan(batchPlan(action, keys, inbox, reviewers), inbox, o.by);
     const batch = `b${++this.batchSeq}-${this.now()}`;
     for (const r of plan.runs) this.claims.set(r.key, batch);
     if (!o.ack) return { ...(await this.runBatch(action, plan, inbox, reviewers, batch)), batch, boot: this.boot };
@@ -896,8 +950,8 @@ export class PrInbox {
   private put(key: string, batch: string, o: Outcome) { if (this.claims.get(key) === batch) this.outcomes.set(key, o); }
   private batchSeq = 0;
 
-  private async runBatch(action: BatchKind, plan: BatchPlan, inbox: ReturnType<typeof buildInbox>, reviewers: string[] | undefined, batch: string): Promise<{ results: { key: string; state: string; result: string; reviewers?: string[] }[]; refused: BatchPlan["refused"] }> {
-    const results: { key: string; state: string; result: string; reviewers?: string[] }[] = [];
+  private async runBatch(action: BatchKind, plan: BatchPlan, inbox: ReturnType<typeof buildInbox>, reviewers: string[] | undefined, batch: string): Promise<{ results: { key: string; state: string; result: string; reviewers?: string[]; undo?: boolean }[]; refused: BatchPlan["refused"] }> {
+    const results: { key: string; state: string; result: string; reviewers?: string[]; undo?: boolean }[] = [];
     const failedStacks = new Set<string>();
     // A merge acts once per stack, on the top PR it reaches: the chain base→top merges in one githubExecute.
     const targets = action === "merge" ? plan.runs.filter((r, i) => { const next = plan.runs[i + 1]; return !next || inbox.stacks.get(next.key)?.id !== inbox.stacks.get(r.key)?.id; }) : plan.runs;
@@ -962,10 +1016,12 @@ export class PrInbox {
         mergeAsked({ [repoKey(parsePrKey(run.key)?.repo ?? "")]: record });
       }
       for (const r of chain) {
-        this.put(r.key, batch, { batch, action, state: out.state, result: out.result, at: this.now(), ...(out.state === "submitted" && out.merge === "queued" ? { queued: true } : {}), ...(action === "add_reviewers" && out.state === "submitted" && who.length ? { reviewers: who } : {}) });
-        results.push({ key: r.key, state: out.state, result: out.result, ...(action === "add_reviewers" && out.state === "submitted" && who.length ? { reviewers: who } : {}) });
+        // A label queue's label went on the top PR alone, so that one row's Undo takes the whole stack out again.
+        const undo = action === "merge" && out.state === "submitted" && out.merge === "queued" && r === chain.at(-1) && labelQueue(inbox.rows.get(r.key)?.pr.queue);
+        this.put(r.key, batch, { batch, action, state: out.state, result: out.result, at: this.now(), ...(out.state === "submitted" && out.merge === "queued" ? { queued: true } : {}), ...(undo ? { undo: true } : {}), ...(action === "add_reviewers" && out.state === "submitted" && who.length ? { reviewers: who } : {}) });
+        results.push({ key: r.key, state: out.state, result: out.result, ...(action === "add_reviewers" && out.state === "submitted" && who.length ? { reviewers: who } : {}), ...(undo ? { undo: true } : {}) });
         const slot = writeSlot(action);
-        if (slot && out.state === "submitted") this.writes.set(`${r.key}|${slot}`, { key: r.key, action, reviewers: who, at: this.now(), ...(out.from ? { from: out.from } : {}) });
+        if (slot && (action !== "merge" || undo) && out.state === "submitted") this.writes.set(`${r.key}|${slot}`, { key: r.key, action, reviewers: who, at: this.now(), ...(out.from ? { from: out.from } : {}) });
       }
       if (out.state !== "submitted") failedStacks.add(stack);
     }
@@ -1042,7 +1098,8 @@ export class PrInbox {
     if (!pr) throw new Error(`${changeNoun([ref.repo]).site} didn't return ${refOf(ref.repo, ref.number)}.`);
     const threads = threadsOf(pr.reviewThreads);
     const reviews = reviewsOf(pr.submitted);
-    const { closing, ...facts } = factsOf(pr);
+    const labels = this.d.labelQueues?.known(ref.repo) ?? null;
+    const { closing, ...facts } = factsOf(pr, labels);
     const branch = String(pr.headRefName ?? known?.headRef ?? "");
     // The description's first, so the pane's cap (IMAGES_MAX) never drops one of its images for a comment's.
     const images = { ...signedImages(String(pr.body ?? ""), String(pr.bodyHTML ?? "")), ...reviewImages(pr.submitted), ...threadImages(pr.reviewThreads) };
@@ -1051,7 +1108,7 @@ export class PrInbox {
     const state = stateOf(pr.state);
     // Before the list's first read, the host's gh accounts stand in for its logins (local, no GitHub request).
     const logins = this.cache?.logins ?? await this.d.api.accounts().catch(() => [] as string[]);
-    const row = state && state !== "CLOSED" && pr.repository?.nameWithOwner ? parsePrNode(rowNode(pr), logins, new Set(known?.requested ? [key] : [])) : null;
+    const row = state && state !== "CLOSED" && pr.repository?.nameWithOwner ? parsePrNode(rowNode(pr), logins, new Set(known?.requested ? [key] : []), labels) : null;
     // Its tracked workspace too, as the list's rows have (a local lookup): the pane's Open workspace and the workspace's
     // waiting line draw from the first frame instead of arriving with the list and moving the pane (invariant 807).
     if (row) await this.owner(row);
