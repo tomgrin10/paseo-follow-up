@@ -461,7 +461,7 @@ waiting one, and a waiting one says what moves it ("Check alert emails in stagin
     already said; a new owner does.
     This backstop is what the main agent hears only while One list of tasks nothing moves is off (or What moves a task
     is off for the workspace); on, the list below replaces it.
-  - **How to run agents** (invariant `the-how-to-comes-once`, the Coordination tips switch, `coordination:how-to`;
+  - **How to run agents** (invariant 1224 `the-how-to-comes-once`, the Coordination tips switch, `coordination:how-to`;
     `server/how-to.ts`, `howToText` in `shared/agent-text.mjs`). When a second agent a main agent started
     (`parentAgentId`) is at work, that main agent gets one short text, once in its life: split by files, a task per
     agent with its id in the brief, brief the goal, how results come back, check the evidence, one lead per area, what
