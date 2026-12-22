@@ -10,7 +10,9 @@ import { Store } from "./store";
 import { Github } from "./github";
 import { forgeOf, sameRepo } from "../shared/forge";
 import { prRoutes } from "../shared/coordination";
-import { batchPrompt, messageText, tasksFor, isRecovery, needsPrObservations, type TaskWording } from "./tasks";
+import { dueOwnerRepairs, planOwnerRepairs, repairAgentIds, withOwner, type RepairAgent, type RepairAgents } from "../shared/owner-repairs";
+import { OwnerRepairs } from "./owner-repairs";
+import { batchPrompt, messageText, openTasks, tasksFor, isRecovery, needsPrObservations, type TaskWording } from "./tasks";
 import { answerRecipients, developerAnswer, dismissQuestion, undoDismiss, syncTaskQuestions, type AnswerAction } from "./questions";
 import { answerMessage, isOpen as isOpenQuestion, type Question } from "../shared/questions";
 import { reconcileSubmittedStacks } from "./submissions";
@@ -93,6 +95,11 @@ export interface Gateway {
   outsideRun?(w: Workspace): Promise<OutsideRun | null | undefined>;
   /** Drops what the outside-run readers hold for workspaces no longer active (called after a full pass). */
   outsideKeep?(workspaceIds: ReadonlySet<string>): void;
+  /**
+   * A PR's own agent, read for its repairs (shared/owner-repairs.ts) from the agent list, never its timeline. Null: it
+   * can't take one (archived, gone, failed, or not in use lately). Throws when Paseo couldn't say. Absent: none are sent.
+   */
+  repairAgent?(agentId: string): Promise<RepairAgent | null>;
 }
 
 /**
@@ -326,7 +333,8 @@ export class Engine {
       // An untouched workspace isn't copied (a-tick-copies-the-state-at-most-once): same state object as the last pass
       // left, same runtime, no PR read or error it hasn't recorded, and a full pass under OBSERVE_FULL_MS ago (time-based
       // rules, like the 120 s acknowledgement, run on that pass). The checks cost a ~200-byte JSON and a shallow compare per PR.
-      const runtimeKey = JSON.stringify(runtime);
+      const repairAgents = await this.repairAgents(original);
+      const runtimeKey = JSON.stringify(repairAgents ? [runtime, repairAgents] : runtime);
       const githubWait = this.githubWait(original);
       // GitHub off speaks only for a workspace with a GitHub PR: GitLab merge requests are read without gh, and so are PRs
       // in a repository paseo-forgejo answered for (invariant 1004; observe above has just learned which those are).
@@ -364,7 +372,7 @@ export class Engine {
         reconcileSubmittedStacks(w);
         inferBaseChains(w);
         if (w.archived) return;
-        this.reconcile(w);
+        this.reconcile(w, repairAgents ?? undefined);
         pruned.push(...pruneUnsent(w));
         syncTaskQuestions(w, this.now());
         const unacknowledged = w.batches.find(b => b.state === "sent" && !isRecovery(b));
@@ -434,6 +442,7 @@ export class Engine {
             if (b?.state === "pending") b.refusal = { reason, at: new Date(this.now()).toISOString() };
           });
         });
+      if (repairAgents) await this.sendOwnerRepairs(findWorkspace(await this.store.snapshot(), original.id), repairAgents);
       // A repair the queue holds for its agent (a running turn, Session Guard, a permission prompt) goes as soon as this
       // tick sees the agent free, never on the retry ladder's next step (up to 5 min later; 2026-11-16 harness: a repair
       // held by Session Guard, and once one held by a turn, waited out the ladder after the agent was idle). The holds
@@ -530,7 +539,7 @@ export class Engine {
     const state = await this.store.snapshot();
     return autoSentLastHour(state.workspaces, this.now()) >= autoTurnsPerHour(state.maxAutoSends ?? DEFAULT_MAX_AUTO_SENDS);
   }
-  private async turnFree(workspaceId: string, batch: Batch): Promise<boolean> {
+  private async turnFree(workspaceId: string, batch: Pick<Batch, "createdAt">): Promise<boolean> {
     const state = await this.store.snapshot();
     const limit = state.maxAutoSends ?? DEFAULT_MAX_AUTO_SENDS;
     const now = this.now();
@@ -544,6 +553,27 @@ export class Engine {
       return !!item && ["queued", "sending", "uncertain"].includes(item.state);
     };
     return runningAutoTurns(live, now, inFlight) + ahead < limit;
+  }
+  /** The agents this workspace's owner repairs need, as Paseo's list has them now. Null: none to plan for. */
+  private async repairAgents(w: Workspace): Promise<RepairAgents | null> {
+    if (!this.gateway.repairAgent) return null;
+    const ids = repairAgentIds(w);
+    if (!ids.length) return w.ownerRepairs ? {} : null;
+    const out: Record<string, RepairAgent | null> = {};
+    for (const id of ids) { const a = await this.gateway.repairAgent(id).catch(() => undefined); if (a !== undefined) out[id] = a; }
+    return out;
+  }
+  /** Repairs to PRs' own agents: the queue's `pr-repair` channel. */
+  private ownerRepairs = new OwnerRepairs({
+    snapshot: () => this.store.snapshot(), mutate: (id, work) => this.store.mutateWorkspace(id, work),
+    agent: id => this.gateway.repairAgent!(id), held: () => this.stopped || this.autoSendsHeld(), wording: () => this.wording, now: () => this.now(),
+  });
+  /** Those that are due, under the same hourly pace and turns at once as every Auto-send; a restack waits for neither (paceExempt). */
+  private async sendOwnerRepairs(w: Workspace, agents: RepairAgents): Promise<void> {
+    for (const r of dueOwnerRepairs(w, agents, this.now(), this.settleMs)) {
+      if (!paceExempt(r) && (await this.pacedOut() || !await this.turnFree(w.id, r))) return;
+      await this.ownerRepairs.send(w.id, r.id);
+    }
   }
   /** The newest Follow choice per workspace (server/follow-choices.ts): taken inside the write's commit, so commit order decides. */
   private followChoices = new Map<string, number>();
@@ -685,6 +715,7 @@ export class Engine {
     this.queue = queue;
     queue.register("answer", { resolve: item => this.resolveAnswer(item), project: item => this.projectAnswer(item) });
     queue.register("repair", { resolve: item => this.resolveRepair(item), project: item => this.projectRepair(item), companions: (key, target) => this.rideAlong(key, target), beforeResend: item => this.repairTasksClosed(item) });
+    this.ownerRepairs.attachQueue(queue);
     queue.register("recovery", { resolve: item => this.resolveRecovery(item), project: item => this.projectRepair(item) });
   }
   private answerItem(workspaceId: string, q: Question, now = false): NewQueueItem {
@@ -942,8 +973,8 @@ export class Engine {
    * a PR it just merged ("Restack #3 after #2 merged") stayed in Tasks and Needs you until the nudged tick.
    */
   settleTasks(w: Workspace): void { if (w.enable_tracking && !w.archived) this.reconcile(w); }
-  private reconcile(w: Workspace): void {
-    const tasks = tasksFor(w, this.now(), this.wording);
+  private reconcile(w: Workspace, repairAgents?: RepairAgents): void {
+    let tasks = openTasks(w, this.now(), this.wording);
     // Invariant 203: Auto-send's baseline. Turned on (an install, or the switch), it takes the conditions its first
     // complete PR read finds; those wait for the developer's Send. Off, the baseline goes, so on again takes a new one.
     if (!w.enable_auto_sends) { if (w.autoSendsBaseline) delete w.autoSendsBaseline; }
@@ -963,6 +994,9 @@ export class Engine {
         }
       }
     }
+    // a-repair-goes-to-the-prs-agent: only a pass that read the agents plans; any other keeps what they have.
+    if (repairAgents) planOwnerRepairs(w, tasks, repairAgents, { now: this.now(), held: this.autoSendsHeld(), onQueue: id => this.ownerRepairs.onQueue(w.id, id), mainQueued: id => ["queued", "sending", "uncertain"].includes(this.queue?.get(repairItemId(w.id, id))?.state ?? ""), id: randomUUID });
+    if (w.ownerRepairs) { const theirs = withOwner(w); tasks = tasks.filter(t => !theirs.has(conditionId(t))); }
     // Hysteresis: a queued Done check survives the agent's own turns; only a real change (new work, Done) ends it.
     const queuedCheck = w.batches.find(b => b.state === "pending" && completionCheck(b));
     if (queuedCheck && w.runtimeBusy && !tasks.some(t => t.kind === "completion")) tasks.push(...tasksFor({ ...w, runtimeBusy: false }, this.now(), this.wording).filter(t => t.kind === "completion"));

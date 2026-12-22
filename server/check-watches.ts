@@ -5,6 +5,7 @@ import { WriteBehind } from "./write-behind";
 import type { MessageQueue, Resolution } from "./message-queue";
 import type { State, Workspace } from "../shared/model";
 import { routedVerdictText, toldState } from "../shared/coordination";
+import { repairAgentOf } from "../shared/owner-repairs";
 import { writeFileAtomic } from "./atomic-write";
 import { WATCHES_PER_AGENT, checkWatchFileSchema, coveredByRepair, watchVerdict, type CheckWatch, type Verdict } from "../shared/check-watch";
 
@@ -136,11 +137,11 @@ export class CheckWatches {
     // A verdict about a head (HEAD_VERDICTS) names it, so the send can tell when the PR moved on (resolve).
     const head: Record<string, string> = HEAD_VERDICTS.has(verdict.kind) && verdict.head ? { head: verdict.head, until: watch.until } : {};
     // pr-events-go-to-the-pr-owner: a coordinator's PR says who has it, so the agent that asked doesn't fix it too.
-    const route = w.prRoutes?.[watch.prKey];
+    const route = w.prRoutes?.[watch.prKey] ?? repairAgentOf(w, watch.prKey) ?? undefined;
     this.queue.enqueue({ id: checksItemId(watch), kind: "checks", key: watch.workspaceId, ref: { agentId: watch.agentId, workspaceId: watch.workspaceId, prKey: watch.prKey, ...head },
       messageId: `checks-${watch.id}-${Date.parse(watch.createdAt).toString(36)}`, text: routedVerdictText(verdict.text, verdict.kind, route, watch.agentId), priority: "now", state: "queued" });
     this.fired.push({ watch, verdict, sent: true, why: "queued" });
-    if (route && watch.agentId === w.mainAgentId) await this.told(watch.agentId, watch.prKey, verdict.kind);
+    if (w.prRoutes?.[watch.prKey] && watch.agentId === w.mainAgentId) await this.told(watch.agentId, watch.prKey, verdict.kind);
   }
   /** The main agent heard this routed PR's state from its own watch: its roll-up doesn't say it again (hook-state/rollup-<agent>.json). */
   private async told(agentId: string, prKey: string, kind: string): Promise<void> {

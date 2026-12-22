@@ -716,6 +716,19 @@ waiting one, and a waiting one says what moves it ("Check alert emails in stagin
     list until `until` (tomorrow 09:00 in the developer's zone when no time is named), then returns by itself. A
     picked option is always an answer. Agents do the same through `answer_question` (agent parity). Off: everything
     reads and routes as before, and "later" is sent as an answer.
+  - **A repair goes to the PR's own agent** (`a-repair-goes-to-the-prs-agent`; `shared/owner-repairs.ts` the rule,
+    `server/owner-repairs.ts` the queue kind `pr-repair`). A PR's own agent (`prAgents`) is the `workingAgentId` of the
+    one open handed-off task whose agents, it or one linked to the task, registered the PR; a task that only lists the
+    PR in `afterPrs` may just wait for it. What Auto-send would send the main agent about that PR goes to that agent
+    instead, in whatever workspace it runs, once its turn and jobs are over: `planOwnerRepairs` keeps it on
+    `Workspace.ownerRepairs` (queued, sending, sent, then done or returned), and `tasksFor` leaves those conditions out
+    of the main agent's message. The agent acknowledges nothing: two minutes after its turn the next GitHub read says
+    what is fixed. Each condition gets one try. What stays open, and everything Auto-send wouldn't send by itself
+    (Auto-send off, a hold, the backlog, a repair set to stay with the developer), is the main agent's as before; so is
+    any repair of an agent that is archived, gone, failed or not in use lately, and of a PR the main agent already has
+    a message about. It counts in Auto-send's turns at once and hourly pace. The Messages to the agent card shows a line
+    per agent, `workspace_status` lists them as `repairsWithTheirAgents`, and the main agent's own wait for that PR's
+    checks says who has it.
   - **PR routing** (invariant `pr-events-go-to-the-pr-owner`, docs/coordination.md question 1 = A). A workspace's
     **coordinators** (`coordinatorsOf`) are the main agents of other active workspaces (tracked, not archived, not
     dormant, the last read found them neither gone nor `MAIN_UNAVAILABLE`) that own one of its open handed-off tasks,
@@ -765,7 +778,7 @@ waiting one, and a waiting one says what moves it ("Check alert emails in stagin
     no message is needed (`UPDATE_HEARD_NOTE`), and an owner's turn-end line asks it to update the task
     (`ownerUpdateLine`) instead of messaging the agent that handed it over, unless it is a root agent of another
     workspace, which can't write the task (invariant 1041), or Hand-offs link their task is off.
-  Guarded by `tests/coordination.test.ts`, `tests/task-updates.test.ts` (`the-task-is-the-report`), `tests/pr-routing.test.ts` (invariant 876), `tests/rollup-done-tasks.test.ts` (invariants 876.2, 876.3), `tests/coordination-load.test.ts` (invariant 886) and `tests/coordination-lanes.test.ts` (invariant 934).
+  Guarded by `tests/coordination.test.ts`, `tests/task-updates.test.ts` (`the-task-is-the-report`), `tests/pr-routing.test.ts` (invariant 876), `tests/owner-repairs.test.ts` (`a-repair-goes-to-the-prs-agent`), `tests/rollup-done-tasks.test.ts` (invariants 876.2, 876.3), `tests/coordination-load.test.ts` (invariant 886) and `tests/coordination-lanes.test.ts` (invariant 934).
 - **Writing tasks.** `update_obligation` writes tasks (`server/obligations.ts`). `afterPrs` uses `owner/repo#number`
   keys. `title` is for a new task; an update by id keeps the stored title unless it passes a new one (invariant 256,
   `title-kept-by-id`). A refusal ends with one valid call, unless it already names the tasks by id (`tasksListed`).

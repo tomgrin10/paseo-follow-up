@@ -1,3 +1,4 @@
+import { openOwnerRepair, withOwner } from "../shared/owner-repairs";
 import { finishedTask, recordedSettled } from "../shared/finished";
 import { BATCH_PREFIX, RECOVERY_TITLE } from "../shared/legacy";
 import { createHash } from "node:crypto";
@@ -12,7 +13,7 @@ import { reportLine } from "./report-local";
 import { stackRoot } from "../shared/pr-actions";
 import { reachedDependency } from "../shared/task-due";
 import { isWorkspaceRoot, type WorkspaceAgent } from "./workspace-agent";
-import { addedChecks, mergedParent, personPart, repairable, reviewAsks, taskUpdate, threadsToFix } from "../shared/send-decision";
+import { addedChecks, conditionId, mergedParent, personPart, repairable, reviewAsks, taskUpdate, threadsToFix } from "../shared/send-decision";
 import { FIX_ONLY_LINE, type ReviewComments } from "../shared/pr-workflow";
 import { fullRefOf } from "../shared/forge";
 
@@ -24,7 +25,15 @@ function fingerprint(value: unknown): string { return createHash("sha256").updat
 export type TaskWording = { reviewFix?: (repo: string) => string | null; github?: (repo: string) => boolean;
   /** The repository's Review comments setting (shared/pr-workflow.ts REVIEW_COMMENTS). Undefined: "reply". */
   reviewComments?: (repo: string) => ReviewComments };
+/** What the main agent's messages may carry: every open task but the repairs a PR's own agent has (shared/owner-repairs.ts). */
 export function tasksFor(w: Workspace, now = Date.now(), wording: TaskWording = {}): Task[] {
+  const tasks = openTasks(w, now, wording);
+  if (!w.ownerRepairs?.some(openOwnerRepair)) return tasks;
+  const theirs = withOwner(w);
+  return tasks.filter(t => !theirs.has(conditionId(t)));
+}
+/** Every open task of the workspace, whoever has it. */
+export function openTasks(w: Workspace, now = Date.now(), wording: TaskWording = {}): Task[] {
   const tasks: Task[] = [];
   const add = (kind: Task["kind"], target: string, title: string, value: unknown, parts?: string[]) => tasks.push({ key: `${kind}:${target}`, kind, target, title, fingerprint: fingerprint(value), ...(parts ? { parts } : {}) });
   for (const pr of w.prs) {

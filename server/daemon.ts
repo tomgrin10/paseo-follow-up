@@ -49,6 +49,7 @@ import type { TurnTimeline } from "./turn-timeline";
 import { PASEO_UNREACHABLE, PROBE_MS, deliveryReceipt } from "../shared/queue";
 import type { Delivered } from "./message-queue";
 import { paseoShowsLive } from "../shared/reopen";
+import type { RepairAgent } from "../shared/owner-repairs";
 import { cacheAge } from "../shared/cache-age";
 type RecoveryAgentOptions = Partial<PluginBeforeRequests["agent.create"]["config"]> & { workspaceId: string; labels: Record<string, string>; idempotencyKey: string; env: Record<string, string>; /** Paseo 0.16 (features.backgroundAgents): no tab, no notification, no sidebar row. */ background?: boolean };
 
@@ -730,6 +731,12 @@ export class PaseoGateway implements Gateway {
       }
     });
     return { taskAgents, taskMovers, parkedWakes, ...context, busy, reason: null, archived: false, backgroundBusy, mainBusy, mainLoaded, mainRecent };
+  }
+  /** A PR's own agent for its repairs (Gateway.repairAgent). Busy: its turn, its jobs, a permission prompt or a Guard pause. */
+  async repairAgent(id: string): Promise<RepairAgent | null> {
+    const a = this.directory.cached(id) ?? await this.connect(client => this.directory.live(client, id));
+    if (!a || a.archivedAt || a.status === "error" || conversationGone(a.lastError) || !isLive(a) && !recentlyUsed(a, this.windowMs, this.now())) return null;
+    return { title: a.title?.trim() || null, busy: isLive(a) || waitingCount(a) > 0 || !!a.pendingPermissions.length || !!this.guard.waiting(await this.guard.read(), { agentIds: [id] }) };
   }
   async recoveryRuntime(w: Workspace, batch: Batch): Promise<{ busy: boolean; reason: string | null }> {
     return this.connect(async client => {

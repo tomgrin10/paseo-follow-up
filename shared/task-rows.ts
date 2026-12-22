@@ -19,6 +19,7 @@ import { inProgressHolds, sendDecision } from "./send-decision";
 export { REPAIR_KINDS, isRepair } from "./send-words";
 import { isRepair, sendItems } from "./send-words";
 import { shortenKeys, prRef } from "./forge";
+import { openOwnerRepairs, ownerRepairItems } from "./owner-repairs";
 
 export type RepairState = "queued" | "sent" | "capped" | "manual" | "person" | "done";
 export type RepairRow = {
@@ -89,6 +90,20 @@ export function messageStrip(w: Workspace, now: number): MessageStrip | null {
   // Say it once: when the send waits on the developer, Needs you carries the reason and the Send.
   return { phase: "queued", to: agent(w), recipientId: w.mainAgentId, count: pending.tasks.length, what: sendItems(pending.tasks), reason: d.waitingOn === "you" ? WAITS_ON_YOU : d.reason, at: d.eta, sendNow: d.canSendNow && d.waitingOn !== "you", batchId: pending.id };
 }
+
+/**
+ * A line per PR's own agent that has repairs (a-repair-goes-to-the-prs-agent), queued or sent: they are in no message
+ * to the main agent. `what` names the PRs, since these repairs have no rows of their own.
+ */
+export function ownerStrips(w: Workspace): MessageStrip[] {
+  return openOwnerRepairs(w).map(r => {
+    const queued = r.state === "queued";
+    return { phase: queued ? "queued" : "sent", to: r.title?.trim() || "the PR's own agent", recipientId: r.agentId, count: r.tasks.length,
+      what: `${ownerRepairItems(r)} on ${[...new Set(r.tasks.map(prOf))].join(", ")}`, reason: queued ? OWNER_QUEUED : OWNER_SENT, at: r.sentAt, sendNow: false, batchId: r.id };
+  });
+}
+export const OWNER_QUEUED = "goes when it is free; it opened the PR";
+export const OWNER_SENT = "what stays open goes to the main agent";
 
 /** Where an agent's or the developer's own task stands in the message, if it rides one (Auto tasks). */
 export function obligationDelivery(w: Workspace, o: Pick<Obligation, "id">): "queued" | "sent" | null {

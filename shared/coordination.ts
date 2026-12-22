@@ -248,9 +248,9 @@ export function coordinatorsDone(w: Pick<Workspace, "mainAgentId" | "obligations
 /** What a watch verdict tells the roll-up: passed is green, a failure or a conflict failing; anything else nothing. */
 export const toldState = (kind: string): RollupState | null => kind === "passed" ? "green" : kind === "failed" || kind === "conflict" ? "failing" : null;
 /** A routed PR's watch message to an agent other than its owner names who has it (pr-events-go-to-the-pr-owner). */
-export function routedVerdictText(text: string, kind: string, route: PrRoute | undefined, agentId: string): string {
+export function routedVerdictText(text: string, kind: string, route: Pick<PrRoute, "agentId" | "title"> | undefined, agentId: string): string {
   if (!route || route.agentId === agentId) return text;
-  return `${text} ${routedVerdictLine(route.title ?? "its coordinator", toldState(kind) === "failing")}`;
+  return `${text} ${routedVerdictLine(route.title ?? "its own agent", toldState(kind) === "failing")}`;
 }
 
 /**

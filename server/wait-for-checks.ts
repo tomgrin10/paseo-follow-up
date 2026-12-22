@@ -1,3 +1,4 @@
+import { repairAgentOf } from "../shared/owner-repairs";
 import { routedVerdictText } from "../shared/coordination";
 import { routedWaitLine } from "../shared/agent-text.mjs";
 import { WATCH_DEFAULT_MS, parsePrRef } from "../shared/check-watch";
@@ -120,7 +121,7 @@ export async function waitForChecksAnswer(input: Input, deps: Deps): Promise<Ans
   for (const watch of watches) {
     const { fire } = await deps.watches.check(watch).catch(() => ({ fire: null }));
     await deps.watches.answered(watch.id, !!fire);
-    if (fire) done.push({ pr: watch.prKey, result: fire.kind, text: routedVerdictText(fire.text, fire.kind, routes[watch.prKey], input.agentId) });
+    if (fire) done.push({ pr: watch.prKey, result: fire.kind, text: routedVerdictText(fire.text, fire.kind, routes[watch.prKey] ?? repairAgentOf(w, watch.prKey) ?? undefined, input.agentId) });
     else waiting.push(watch.prKey);
   }
   const lines = [

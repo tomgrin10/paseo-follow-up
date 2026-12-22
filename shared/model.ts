@@ -349,6 +349,17 @@ export const batchSchema = lazySchema(() => z.object({
   movedOn: z.object({ at: z.string(), why: z.enum(["changed", "gone", "retried", "duplicate"]), reason: z.string() }).optional(),
 }));
 /**
+ * a-repair-goes-to-the-prs-agent (shared/owner-repairs.ts): repairs the PR's own agent has instead of the main agent.
+ * queued (goes once that agent is free), sending (on the queue), sent, then done (GitHub shows them fixed) or returned
+ * (still open after its try, or never sent: the main agent's from then on).
+ */
+export const ownerRepairSchema = lazySchema(() => z.object({
+  id: idSchema, agentId: idSchema, title: z.string().nullable(), tasks: z.array(taskSchema),
+  state: z.enum(["queued", "sending", "sent", "done", "returned"]),
+  createdAt: z.string(), sentAt: z.string().nullable(), activityAt: z.string().nullable(), settledAt: z.string().nullable(),
+}));
+export type OwnerRepair = z.infer<typeof ownerRepairSchema>;
+/**
  * One exclude_stack record (the audit). `name` is the stack's slug as the agent gave it; `prsOnly`: only these PRs of
  * it were taken out (exclude_stack `prs`), so the stack itself stays registrable. Records from before 2.10 named a
  * PR-only exclusion after its PR keys and have no `prsOnly`; a key list never equals a slug, so they read the same.
@@ -432,6 +443,8 @@ export const workspaceSchema = lazySchema(() => z.object({
   /** pr-events-go-to-the-pr-owner (shared/coordination.ts prRoutes): open PRs a coordinator owns in its own workspace, by
    * PR key, written by the engine's pass. Their repairs and check results go there; this workspace sends none. */
   prRoutes: z.record(z.string(), z.object({ agentId: idSchema, workspaceId: idSchema, title: z.string().nullable() })).optional(),
+  /** Repairs a PR's own agent has (shared/owner-repairs.ts). Absent: none, ever or lately. */
+  ownerRepairs: z.array(ownerRepairSchema).optional(),
   interruption: z.object({ turnId: z.string().nullable(), at: z.string(), kind: z.enum(["canceled", "failed"]), /** Why a canceled turn stopped (shared/status.ts cancelCause); only "stop" holds. */ cause: z.enum(CANCEL_CAUSES).optional(), guardPauseId: z.string().optional(), /** The agent whose turn stopped (since 1.4.0-beta.16). */ agentId: idSchema.optional(), /** Invariant 494: its provider's usage limit stopped it; the hold waits with the quota row, never a Needs-you item. */ quota: z.boolean().optional() }).optional(),
   // Added with questions; older saved states parse with none.
   questions: z.array(questionSchema).default([]),
