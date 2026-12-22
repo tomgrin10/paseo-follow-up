@@ -8,6 +8,7 @@ import {
   READ_SYSTEM, readPrompt, toolPrefix, type FoundServer,
 } from "../shared/source-hosts";
 import { childEnv, parseJsonReply, spawnJob, type AiJobs, type Runner } from "./ai-jobs";
+import { codexReads, codexTools, type CliCall, type CliResult } from "./cli-reads";
 import { guardFor, refusedCalls, type ToolGrant } from "./job-guard";
 import { JsonFileStore } from "./json-file-store";
 import { cacheAge } from "../shared/cache-age";
@@ -38,7 +39,7 @@ export type CliRun = (command: string, args: string[], timeoutMs: number) => Pro
 export const READ_REUSE_MS = 3 * 60 * 60_000;
 /** Reads asked within this of the first one gather into one reader turn (a-morning-is-one-read). */
 export const ROUND_GATHER_MS = 300;
-type GatheredRead = { key: string; server: string; name: string; args: Record<string, unknown>; timeoutMs: number; trigger: UsageTrigger; result: Promise<string>;
+type GatheredRead = { key: string; host: FoundServer["host"]; server: string; tool: string; name: string; args: Record<string, unknown>; timeoutMs: number; trigger: UsageTrigger; result: Promise<string>;
   resolve: (text: string) => void; reject: (e: Error) => void };
 /** Which servers not listed yet get a listing turn: none (viewing), the ones turned on, or all (Check sources again). */
 export type ListScope = "none" | "wanted" | "all";
@@ -50,8 +51,8 @@ export const SERVERS_TTL_MS = 60_000;
 export const LIST_MAX_AGE_MS = 24 * 60 * 60_000;
 /** Servers per listing turn: each tool's shape is in the reply, so a turn's reply stays small. */
 export const LIST_BATCH = 4;
-/** A Codex-only server: Codex has no per-call guard Follow-up can put on a read yet. */
-export const CODEX_ONLY = "Reads need Claude Code or mcpproxy.";
+/** What a Codex read may add to the slowest call: Codex starting and connecting to the servers. */
+export const CODEX_START_MS = 15_000;
 /** A Pi-only server: Pi has no per-call guard Follow-up can put on a read yet. */
 export const piOnly = (): string => englishText().settings.sourceHosts.piOnly;
 /** The harnesses (Paseo provider ids) whose MCP servers the reader can list. */
@@ -93,6 +94,9 @@ export type AgentReaderDeps = {
    * while Paseo's providers aren't read yet: then every harness Follow-up knows is asked. Absent: every harness.
    */
   harnesses?: () => Promise<ReadonlySet<string> | null>;
+  /** Codex's own reads, with no model (server/cli-reads.ts); tests pass fakes. */
+  codexTools?: typeof codexTools;
+  codexReads?: typeof codexReads;
   /** Pi's agent folder, where pi-mcp-adapter keeps its config (PI_CODING_AGENT_DIR, else ~/.pi/agent). */
   piAgentDir?: string;
   /** Where Claude Code keeps user-scoped servers (`~/.claude.json`), so a read can load them under `--setting-sources ""`. */
@@ -152,6 +156,7 @@ export class AgentReader {
         asked("codex") ? ask("codex", ["mcp", "list", "--json"], parseCodexMcpList).catch(() => null) : null,
         asked("pi") ? this.piServers().catch(() => null) : null,
       ]);
+      this.codexNames = (codex ?? []).map(s => s.name);
       const servers = mergeFound(claude ?? [], codex ?? [], pi ?? []);
       this.found = { at: this.now(), servers };
       return servers;
@@ -183,25 +188,27 @@ export class AgentReader {
     const [servers, file] = await Promise.all([this.servers(fresh), this.d.store.read()]);
     return servers.map(s => {
       const listed = file.servers[s.name];
-      const note = s.host === "codex" ? CODEX_ONLY : s.host === "pi" ? piOnly() : this.listErrors.get(s.name) ?? (listed ? (listed.tools.length ? null : "Only has tools that change things, so the brief stays away.") : FOUND_NOT_LISTED);
+      const note = s.host === "pi" ? piOnly() : this.listErrors.get(s.name) ?? (listed ? (listed.tools.length ? null : "Only has tools that change things, so the brief stays away.") : FOUND_NOT_LISTED);
       return { name: s.name, host: s.host, connector: s.connector, enabled: true, connected: s.state === "connected", authenticated: s.state !== "sign-in", oauth: s.state === "sign-in", quarantined: false,
-        action: s.state === "sign-in" ? "login" : s.state === "pending" ? "pending" : null, summary: note, tools: listed?.tools.length ?? 0, listed: s.host !== "claude" || !!listed };
+        action: s.state === "sign-in" ? "login" : s.state === "pending" ? "pending" : null, summary: note, tools: listed?.tools.length ?? 0, listed: s.host === "pi" || !!listed };
     });
   }
 
   /**
-   * The read tools of every connected Claude Code server. A server not listed yet is listed (one turn per
+   * The read tools of every connected Claude Code and Codex server. A server not listed yet is listed (one turn per
    * LIST_BATCH servers) when `list` is "all" (Check sources again), or when it's one they turned on ("wanted").
-   * "none" (viewing: Settings opening) lists nothing, so viewing never spends.
+   * "none" (viewing: Settings opening) takes no turn, so viewing never spends. Codex lists its own servers with no turn:
+   * a check asks those again each time, so a changed tool is seen the same day, and viewing asks a new one once.
    */
   async tools(opts: { fresh?: boolean; list: ListScope; trigger?: UsageTrigger }): Promise<ReadTool[]> {
-    const servers = (await this.servers(opts.fresh)).filter(s => s.host === "claude" && s.state === "connected");
+    const servers = (await this.servers(opts.fresh)).filter(s => s.host !== "pi" && s.state === "connected");
     const file = await this.d.store.read();
     const wanted = opts.list === "wanted" ? await this.d.wanted() : null;
     // The developer's Check sources again also lists again a server kept with no tools: an empty listing may be a turn
     // that never loaded the server, not a server with only write tools, and only an explicit action spends on it.
     const stale = (name: string) => { const l = file.servers[name]; return !l || (opts.list === "all" && opts.fresh && (!l.tools.length || cacheAge(this.now(), Date.parse(l.at)) > LIST_MAX_AGE_MS)); };
-    const due = opts.list === "none" ? [] : servers.filter(s => stale(s.name) && (!wanted || wanted.has(s.name)));
+    const free = (s: FoundServer) => s.host === "codex" && !!opts.fresh;
+    const due = opts.list === "none" ? servers.filter(s => free(s) && !file.servers[s.name]) : servers.filter(s => (stale(s.name) || free(s)) && (!wanted || wanted.has(s.name)));
     if (due.length) await (this.listing ??= this.list(due.map(s => s.name), opts.trigger ?? (opts.list === "all" ? "developer" : "background")).finally(() => { this.listing = null; }));
     const now = await this.d.store.read();
     return servers.flatMap(s => now.servers[s.name]?.tools ?? []);
@@ -217,7 +224,20 @@ export class AgentReader {
     if (due.length) await this.list(due, trigger);
   }
 
-  private async list(names: string[], trigger: UsageTrigger): Promise<void> {
+  /** Codex says its servers' tools itself: no turn. */
+  private async listCodex(names: string[]): Promise<void> {
+    try {
+      const tools = await (this.d.codexTools ?? codexTools)(names);
+      const at = new Date(this.now()).toISOString();
+      await this.d.store.mutate(f => { for (const s of names) f.servers[s] = { at, tools: tools.filter(t => t.server === s) }; });
+      for (const s of names) this.listErrors.delete(s);
+    } catch (e) { for (const s of names) this.listErrors.set(s, `Couldn't list its tools: ${oneLine(e)}`); }
+  }
+
+  private async list(all: string[], trigger: UsageTrigger): Promise<void> {
+    const codex = new Set((await this.servers()).filter(s => s.host === "codex").map(s => s.name));
+    const [mine, names] = [all.filter(n => codex.has(n)), all.filter(n => !codex.has(n))];
+    if (mine.length) await this.listCodex(mine);
     for (let i = 0; i < names.length; i += LIST_BATCH) {
       const batch = names.slice(i, i + LIST_BATCH);
       try {
@@ -244,7 +264,6 @@ export class AgentReader {
     if (isWriteShaped(tool)) throw new Error(`${tool} changes things, so Follow-up never calls it.`);
     const s = (await this.servers()).find(x => x.name === server);
     if (!s) throw new Error(`${server} isn't listed by your agent CLI any more.`);
-    if (s.host === "codex") throw new Error(CODEX_ONLY);
     if (s.host === "pi") throw new Error(piOnly());
     const name = toolPrefix(server) + tool;
     const key = JSON.stringify([name, args]);
@@ -256,17 +275,41 @@ export class AgentReader {
     const round = this.round ??= this.openRound();
     let settle!: { resolve: (t: string) => void; reject: (e: Error) => void };
     const result = new Promise<string>((resolve, reject) => { settle = { resolve, reject }; });
-    round.calls.push({ key, server, name, args, timeoutMs: opts.timeoutMs, trigger: opts.trigger, result, ...settle });
+    round.calls.push({ key, host: s.host, server, tool, name, args, timeoutMs: opts.timeoutMs, trigger: opts.trigger, result, ...settle });
     return result;
   }
 
   private round: { calls: GatheredRead[] } | null = null;
   private openRound(): { calls: GatheredRead[] } {
     const round = { calls: [] as GatheredRead[] };
-    setTimeout(() => { if (this.round === round) this.round = null; void this.runRound(round.calls); }, this.d.gatherMs ?? ROUND_GATHER_MS);
+    setTimeout(() => { if (this.round === round) this.round = null; void this.runCodex(round.calls.filter(c => c.host === "codex")); void this.runRound(round.calls.filter(c => c.host !== "codex")); }, this.d.gatherMs ?? ROUND_GATHER_MS);
     return round;
   }
+  /** The names Codex itself listed last, a server Claude Code lists too included: a read starts only the ones it reads. */
+  private codexNames: readonly string[] = [];
+  /** A round's reads of Codex's servers, made by Codex in one run with no model (a-read-needs-no-model). */
+  private async runCodex(calls: GatheredRead[]): Promise<void> {
+    if (!calls.length) return;
+    try {
+      this.settle(calls, await (this.d.codexReads ?? codexReads)(calls.map((c): CliCall => ({ server: c.server, tool: c.tool, args: c.args })), { others: this.codexNames, timeoutMs: Math.max(...calls.map(c => c.timeoutMs)) + CODEX_START_MS }));
+    } catch (e) {
+      const error = e instanceof Error ? e : new Error(String(e));
+      for (const c of calls) c.reject(error);
+    }
+  }
+  /** Each caller gets its own call's result, kept for READ_REUSE_MS. */
+  private settle(calls: GatheredRead[], results: readonly CliResult[]): void {
+    const at = this.now();
+    calls.forEach((c, i) => {
+      const res = results[i];
+      if (!res?.ok) return c.reject(new Error(res?.error ?? "The read returned nothing."));
+      this.reads.set(c.key, { at, text: res.text });
+      c.resolve(res.text);
+    });
+    for (const [k, v] of this.reads) if (cacheAge(this.now(), v.at) >= READ_REUSE_MS) this.reads.delete(k);
+  }
   private async runRound(calls: GatheredRead[]): Promise<void> {
+    if (!calls.length) return;
     const planned = calls.map(c => ({ name: c.name, args: c.args }));
     // The developer's own read in the round makes the turn theirs in the usage record.
     const trigger = calls.find(c => c.trigger !== "background")?.trigger ?? "background";
@@ -275,15 +318,7 @@ export class AgentReader {
         servers: [...new Set(calls.map(c => c.server))], maxTurns: calls.length + 3,
         // The longest read's own bound plus the CLI's start and the tool search; each further call adds a little.
         timeoutMs: Math.max(...calls.map(c => c.timeoutMs)) + 60_000 + (calls.length - 1) * 10_000, trigger, maxOutputChars: Math.min(32, 8 * calls.length) * 1024 * 1024 });
-      const results = plannedResults(r, planned);
-      const at = this.now();
-      calls.forEach((c, i) => {
-        const res = results[i];
-        if (!res.ok) return c.reject(new Error(res.error));
-        this.reads.set(c.key, { at, text: res.text });
-        c.resolve(res.text);
-      });
-      for (const [k, v] of this.reads) if (cacheAge(this.now(), v.at) >= READ_REUSE_MS) this.reads.delete(k);
+      this.settle(calls, plannedResults(r, planned));
     } catch (e) {
       const error = e instanceof Error ? e : new Error(String(e));
       for (const c of calls) c.reject(error);

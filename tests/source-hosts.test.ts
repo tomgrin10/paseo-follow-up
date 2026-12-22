@@ -7,7 +7,7 @@ import {
   isWriteShaped, listedTools, mergeFound, parseClaudeMcpList, parseCodexMcpList, parseReaderStream, plannedResults, readPrompt, toolPrefix,
 } from "../shared/source-hosts";
 import { briefSources, matchRecipe, matchServers, RECIPES, sourceId, upstreamHealth, type ReadTool } from "../shared/brief-sources";
-import { AgentReader, CODEX_ONLY, readerArgs, SourceToolsStore } from "../server/source-hosts";
+import { AgentReader, readerArgs, SourceToolsStore } from "../server/source-hosts";
 import { NoSourceError, SourceDirectory } from "../server/source-tools";
 import { AiJobs } from "../server/ai-jobs";
 import { askSource, toolsHash } from "../server/ask";
@@ -235,12 +235,11 @@ test("mcpproxy installed: its host wins and the agent reader never runs (nothing
   assert.ok(!h.cli.some(c => c[0] === h.fake.command), "no agent CLI asked");
 });
 
-test("a Codex-only server is listed but not read: it says reads need Claude Code or mcpproxy", async t => {
+test("a Codex-only server is found with its health, and turned on like any other (tests/codex-reads.test.ts reads one)", async t => {
   const h = await agentHost(t, { codexOnly: true, on: ["acme-cx"] });
   const ups = await h.reader.upstreams(true);
   assert.deepEqual(ups.map(u => [u.name, u.host]), [["acme-cx", "codex"]]);
-  assert.deepEqual(upstreamHealth(ups[0]), { health: "off", detail: CODEX_ONLY });
-  await assert.rejects(h.reader.read("acme-cx", "list_issues", {}, { reason: "test", timeoutMs: 1000, trigger: "background" }), new RegExp(CODEX_ONLY));
+  assert.deepEqual(upstreamHealth(ups[0]), { health: "ok", detail: null });
   assert.equal(h.reader.turns, 0);
 });
 

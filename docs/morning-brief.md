@@ -276,8 +276,8 @@ it as "Today so far".
 | Turn on | Ready: what your day reads: a switch per source (on for what passed a test, with its tested line), Build today's message (sets the switches, regenerates today's message, finishes setup) | `set_compass` dry run of `inputs.on` only |
 
 Apply and Cancel, I signed in and Finish sign-in tell the Assistant what happened in one line, so it carries on (tests
-again after a sign-in or a connect). Connect targets Claude Code only: reads go through Claude Code
-([Sources](#sources)), so a server added to Codex alone wouldn't be read.
+again after a sign-in or a connect). Connect targets Claude Code only: that is where a new server is
+added, whichever CLI reads the ones already there ([Sources](#sources)).
 
 **setup-changes-config-only-after-confirm** (invariant 340): nothing changes the developer's agent config without their
 Apply on the exact command shown, or an agent's confirmed `source_connect` (a stdio command also needs their Approve,
@@ -445,6 +445,12 @@ aren't listed yet is folded there too ("more not read"), with a switch: turning 
 turn), and an Ask source found that way stays off until previewed. The developer's own chat id is read
 from the chat tool's description at run time.
 
+**A read through Codex needs no model** (`a-read-needs-no-model`, `server/cli-reads.ts`): `codex app-server` lists its
+servers' tools and makes each read itself, with the sign-in it already has; Follow-up never reads its tokens. No turn
+starts. Only the servers being read are started, and the developer's Codex hooks are off for the run. A round's reads
+share one run (`runCodex`). A check lists Codex's servers again each time, and opening Settings lists a new one, since
+neither takes a model.
+
 **Only reads** (`sources-are-read-only`): `SourceDirectory` is the one place that reads: `mcpproxy call` is always
 `tool-read`, and the agent reader's grant is the one planned tool; never a tool whose name has a write shape
 (`WRITE_SHAPE`), on either host, even when a recipe's pattern would take it. Every read uses a tool from the read list, carrying only the inputs that tool's schema takes (a calendar's
@@ -471,7 +477,7 @@ that was down when the worker first asked is found once it's back. A failed disc
 **Health per source:** `ok`; `sign-in` (the server waits for an OAuth sign-in, in its host's words: a claude.ai
 connector is connected in claude.ai's Connectors settings, a Claude Code server with /mcp, an mcpproxy one through
 mcpproxy, since a headless host can't open a browser); `failed` (not connected, quarantined, or the last read's one
-line, with Retry; a sign-in row has Check again and the command to copy); `off` (turned off here, in mcpproxy, or a Codex-only server: "Reads need Claude Code or mcpproxy."). The last read is the newest of the ranker's run (chat,
+line, with Retry; a sign-in row has Check again and the command to copy); `off` (turned off here, in mcpproxy, or a Pi-only server: Follow-up can't read through Pi yet). The last read is the newest of the ranker's run (chat,
 calendar, mail, GitHub; `ranker.json` keeps each failed source's line), the sweep (Linear) and a Retry. A source turned
 off is skipped by the ranker (shown as off, not failed) and by Compass.
 
