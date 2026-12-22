@@ -17,7 +17,7 @@ import { UPDATE_IDLE_MS, clearHeard, idleDueAt, noteUpdate, taskWords, unheardUp
 import { freshUpdates, namedUpdates, turnEndDecision, updatesReceipt } from "../shared/turn-checks.mjs";
 import { clock, pr, workspace } from "./fixtures";
 import { hookEnv } from "./support/hook-env";
-import { tempDir } from "./support/store-temp-dir";
+import { tempDir, trackPersistence } from "./support/store-temp-dir";
 
 /**
  * the-task-is-the-report: the main agent hears each task update by another agent exactly once: at its next turn, at a
@@ -136,7 +136,7 @@ async function day(t: { after(fn: () => unknown): void }, seed: number, { faults
   let turns = 0, cut = 0;
   const boot = async () => {
     timers = [];
-    const queue = new MessageQueue(dir, {
+    const queue = trackPersistence(dir, new MessageQueue(dir, {
       deliverTo: async (target, text, messageId) => {
         const roll = faults ? r() : 1;
         if (roll < 0.1) throw new DeliveryDeferred("Paseo unreachable");
@@ -151,7 +151,7 @@ async function day(t: { after(fn: () => unknown): void }, seed: number, { faults
         return to;
       },
       arrived: async (to, id) => chat.some(c => c.to === to && c.id === id),
-    }, { writeMs: 1 });
+    }, { writeMs: 1 }));
     queue.now = () => now;
     queue.timers = { set: (fn: () => void, ms: number) => { const h = { fn, at: now + ms }; timers.push(h); return h; }, clear: (h: unknown) => { timers = timers.filter(x => x !== h); } } as never;
     const updates = new TaskUpdates(dir, {
@@ -311,7 +311,7 @@ async function sending(t: { after(fn: () => unknown): void }, n: number, deliver
   let now = clock, timers: { fn: () => void; at: number }[] = [];
   const w = kiln(Array.from({ length: n }, (_, i) => task(`task${String(i).padStart(4, "0")}-x`)));
   const agents: Record<string, { status: string; archived: boolean }> = { lead: { status: "idle", archived: false }, lead2: { status: "idle", archived: false } };
-  const queue = new MessageQueue(dir, { deliverTo: async (target, text) => { deliver(target.recipients[0]!, text); return target.recipients[0]!; }, arrived: async () => false }, { writeMs: 1 });
+  const queue = trackPersistence(dir, new MessageQueue(dir, { deliverTo: async (target, text) => { deliver(target.recipients[0]!, text); return target.recipients[0]!; }, arrived: async () => false }, { writeMs: 1 }));
   queue.now = () => now;
   queue.timers = { set: (fn: () => void, ms: number) => { const h = { fn, at: now + ms }; timers.push(h); return h; }, clear: (h: unknown) => { timers = timers.filter(x => x !== h); } } as never;
   const updates = new TaskUpdates(dir, { snapshot: async () => ({ workspaces: [w] }) as never, mode: async () => "live", now: () => now, agent: async id => agents[id] ?? null, clear: async (_i, heard) => { clearHeard(w, heard!); } });
