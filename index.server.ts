@@ -52,7 +52,11 @@ import { buildHome, followUpLog, lastWorkdayEnd, raisedLeads, type Workstream } 
 import { arrangeHome, needsNow, parseHomeView } from "./shared/home-arrange";
 import { filterOf } from "./shared/filters";
 import { workspaceNow } from "./shared/now";
-import { needsYou } from "./shared/attention";
+import { liveNeedItems, needsYou } from "./shared/attention";
+import { homeReplies, repliedAt } from "./shared/item-reply";
+import { sendReply } from "./server/item-reply";
+import { stableMessageId } from "./server/delivery";
+import { alertId, type Alert } from "./shared/alerts";
 import type { SortMode } from "./shared/sort";
 import type { ZodType, output as zOutput } from "zod";
 import { mkdir, writeFile } from "node:fs/promises";
@@ -3787,7 +3791,37 @@ export default function contribute(host: PluginServerContext) {
   });
   const stillNeededRows = async () => { const now = Date.now(); const { days, tasks } = await stillNeededNow(now); const row = days === null ? null : stillNeededAlert(tasks, { days, now }); return row ? [row] : []; };
   // The invite goes last: a suggestion, after every row that needs the developer, and no count includes it (countedAlerts).
-  const homeAlerts = async () => [...agentApprovals.rows(), ...await stillNeededRows().catch(() => []), ...await alerts.homeRows(), ...await sourcesInvite().catch(() => [])];
+  const homeRows = async () => [...agentApprovals.rows(), ...await stillNeededRows().catch(() => []), ...await alerts.homeRows(), ...await sourcesInvite().catch(() => [])];
+  // everything-in-needs-you-takes-a-reply: who a Reply can reach, and each Home row stamped with whether somebody can answer it.
+  const replyReach = async () => ({ assistant: overseer && await overseerOn() ? (await overseer.state().catch(() => null))?.agentId ?? null : null, alive: (id: string) => { const a = gateway.directory.cached(id); return !!a && !a.archivedAt; } });
+  const homeAlerts = async (): Promise<Alert[]> => {
+    const rows = await homeRows();
+    if (!rows.length) return rows;
+    const reach = await replyReach();
+    const byId = rows.some(a => a.tasks) ? new Map((await store.snapshot()).workspaces.map(w => [w.id, w])) : null;
+    return Promise.all(rows.map(async a => {
+      const at = await alerts.repliedAt(alertId(a), a.title);
+      const tasks = a.tasks?.map(t => { const r = repliedAt(byId?.get(t.workspaceId)?.replies, `task:${t.obligationId}`, t.title); return r ? { ...t, repliedAt: r } : t; });
+      return { ...a, canReply: homeReplies(a, reach), ...(at ? { repliedAt: at } : {}), ...(tasks ? { tasks } : {}) };
+    }));
+  };
+  handle(rpc.replyItemRpc, async ({ target, words, replyId, images }, context) => {
+    await requireReady(); seen(context.paseo);
+    const actor = actorOf(context);
+    return withImages(images, async refs => {
+      const { agentId, at } = await sendReply({
+        world: async t => {
+          const [snapshot, reach] = await Promise.all([store.snapshot(), replyReach()]);
+          const shown = "card" in t ? (await cards.list(t.workspaceId)).cards.find(x => x.id === t.card) : undefined;
+          return { workspaces: snapshot.workspaces, home: "alert" in t ? await homeRows() : [], issues: "issue" in t ? (await nobodyOnIt())?.needs ?? [] : [], items: w => liveNeedItems(w, Date.now()), ...reach, card: () => shown ? { title: shown.title, by: shown.by } : null };
+        },
+        send: async (to, text, key, by, kept) => queue.enqueueOnce(`reply:${key}`, messageItem(to, text, stableMessageId(`reply:${key}`), by, kept)),
+        mutate: (id, work) => store.mutateWorkspace(id, work),
+        markHome: (id, title, when) => alerts.markReplied(id, title, when),
+      }, { target, words, replyId, images: refs }, actor);
+      return { agentId, agentTitle: gateway.directory.cached(agentId)?.title?.trim() || null, at };
+    });
+  });
   handle(rpc.stillNeededRpc, async () => { await requireReady(); return stillNeededNow(); });
   // The row's Keep and Drop, and keep_or_drop_task: the only way a quiet task is dropped (tasks-are-never-dropped-silently).
   handle(rpc.answerStillNeededRpc, async ({ workspaceId, obligationId, expectedRevision, answer, note }, context) => {
@@ -4266,7 +4300,11 @@ export default function contribute(host: PluginServerContext) {
     const list = compass ? await compass.suggestions(q?.issues).catch(() => []) : [];
     if (!q && !list.length) return undefined;
     const heard = compass ? heardWords(await compass.since(q?.since ?? null, list).catch(() => ({ from: [], lines: [], heard: 0 }))) : null;
-    return { needs: nobodyNeeds(q?.raised ?? [], list), timeZone: q?.timeZone ?? (await briefClock()).timeZone, heard,
+    // Its Reply goes to the Assistant (everything-in-needs-you-takes-a-reply).
+    const rows = nobodyNeeds(q?.raised ?? [], list);
+    const canReply = !!rows.length && !!(await replyReach()).assistant;
+    const needs = await Promise.all(rows.map(async n => { const at = await alerts.repliedAt(`issue:${n.key}`, n.title); return { ...n, canReply, ...(at ? { repliedAt: at } : {}) }; }));
+    return { needs, timeZone: q?.timeZone ?? (await briefClock()).timeZone, heard,
       revision: `${q?.revision ?? ""}|${list.map(x => `${x.note}${x.urgent ? "!" : ""}`).join(",")}` };
   };
   // New's dispatches for Home's row: the last hour's (the client drops what its clock says is over), at most 5.

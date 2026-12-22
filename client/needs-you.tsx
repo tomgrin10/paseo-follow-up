@@ -15,6 +15,8 @@ import { useRoutedRpc as useRpc } from "./fleet";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { resyncLists } from "./live-copies";
 import { AlertAction } from "./alert-press";
+import { ItemReplyForm, ItemReplyLink, type ItemReplyOf } from "./item-reply";
+import { takesReply } from "../shared/item-reply";
 import { CardAlert } from "./card-alert";
 import { alertFailed } from "../shared/alerts";
 import { answerQuestionRpc, checkPrActionRpc, controlRpc, queueActionRpc, sendRpc } from "../shared/contracts";
@@ -210,6 +212,9 @@ export function NeedsYouList({ workspace: w, theme, compact, actions, now = Date
       // The action and its link are one group, so the link never wraps under the button (a long "Add reviewers").
       const pair = act && link ? <View style={{ flexDirection: "row", alignItems: "center", gap: 4, flexShrink: 0 }}>{act}{link}</View> : null;
       const more = secondary(item);
+      // everything-in-needs-you-takes-a-reply: every kind but a question, whose own answer takes words.
+      const reply = replyOf(w, item);
+      const say = reply && <ItemReplyLink reply={reply} theme={theme} compact={compact} disabled={busy} />;
       const button = act || link || more ? <>{pair ?? <>{act}{link}</>}{more}</> : null;
       const said = !!untitled?.has(item.key);
       // A reviewers row whose request went out reads as a receipt: muted title, nothing left to remove.
@@ -234,12 +239,14 @@ export function NeedsYouList({ workspace: w, theme, compact, actions, now = Date
           <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
             {!said && (item.kind === "question" ? <QuestionTitle question={{ id: item.questionId, title: item.title }} colors={c} numberOfLines={2} style={titleStyle(t.label)} /> : <RichText textRole="ui" numberOfLines={2} style={titleStyle(t.label)}>{item.title}</RichText>)}
             {"detail" in item && !!item.detail && !sameText(item.detail, item.title) && <RichText linkColor={c.foreground} numberOfLines={1} style={t.meta}>{item.detail}</RichText>}
+            {say}
           </View>
           <View>{pair ?? button}</View>
           {/* Top right, a step away from the action so a thumb aimed at it doesn't land here. */}
           {/* Flush (Catch up's bordered card): no pull to the edge, so the armed Dismiss pill keeps clear of the border. */}
           <View style={{ alignSelf: "flex-start", marginTop: -4, marginRight: flush ? 0 : -6, marginLeft: 2 }}>{x}</View>
         </RevealScope>
+        {reply && <ItemReplyForm reply={reply} theme={theme} compact={compact} />}
       </CardRow>;
       return <CardRow key={item.key} theme={theme} compact={compact} first={index === 0 && flush} style={flush ? { paddingHorizontal: 0 } : undefined}>
         <RevealScope style={{ flexDirection: "row", gap: 9 }}>
@@ -252,11 +259,13 @@ export function NeedsYouList({ workspace: w, theme, compact, actions, now = Date
             {item.kind === "question" && item.alerts?.map(a => a.failed && <Text key={`failed:${a.key}`} style={[t.small, { color: c.statusDanger }]}>{alertFailed(a)}</Text>)}
             {item.kind === "question" && <QuestionState workspace={w} questionId={item.questionId} theme={theme} />}
             {(item.kind === "reviewers" || item.kind === "merge") && <NoReviewLink repo={repoOfKey(item.prKey)} theme={theme} compact={compact} />}
-            {(button || ((item.kind === "send" || item.kind === "finish") && item.blocker)) && <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 8, marginTop: 5 }}>
+            {(button || say || ((item.kind === "send" || item.kind === "finish") && item.blocker)) && <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 8, marginTop: 5 }}>
               {button}
+              {say}
               {(item.kind === "send" || item.kind === "finish") && item.blocker && <Text style={[t.small, { flexShrink: 1 }]}>{item.blocker}</Text>}
             </View>}
             {notice ?? asked}
+            {reply && <ItemReplyForm reply={reply} theme={theme} compact={compact} />}
             {/* The group's one action stays under its title; the expand lists each PR below it, each still its own row. */}
             {item.kind === "group" && <Fold theme={theme} compact={compact} show={tr("needsYou.needsYou.showThePRs", { length: item.members.length })} hide={tr("needsYou.needsYou.hideThePRs")}>
               <NeedsYouList workspace={w} theme={theme} compact={compact} actions={actions} now={now} rows={item.members} />
@@ -267,6 +276,13 @@ export function NeedsYouList({ workspace: w, theme, compact, actions, now = Date
       </CardRow>;
     }} />
   </View></PrLinksProvider></LinkWorkspaceProvider>;
+}
+
+/** What the shared Reply needs to know about a workspace's row; null for a question, which its own answer replies to. */
+export function replyOf(w: Pick<Workspace, "id" | "mainAgentId">, item: NeedItem): ItemReplyOf | null {
+  if (!takesReply(item.kind)) return null;
+  return { target: { workspaceId: w.id, key: item.key }, title: item.title, agentId: item.kind === "alert" && item.agentId ? item.agentId : null, repliedAt: item.replied ?? null,
+    secret: item.kind === "alert" && item.field?.secret ? { id: item.key.slice("alert:".length), name: item.field.label } : null };
 }
 
 function QuestionState({ workspace: w, questionId, theme }: { workspace: Workspace; questionId: string; theme: Theme }) {

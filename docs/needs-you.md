@@ -942,6 +942,48 @@ Follow-up holds:
 | `message` (an undelivered forward or report) | Hides the ask; the queue item keeps retrying, Retry and Cancel stay in the queue | Its state changing (queued to failed) | `dismissedItems` |
 | Nobody's on it: a raised Linear issue (decision Q8) or an urgent Compass ask, no workspace | Hides the row (`follow.dismiss` with `issue`; `linear-queue.json` `dismissed` and `compass.json` `removed`) | A later raise, or a later Compass note on the issue | Nothing: no agent owns it ([morning-brief.md](morning-brief.md#in-the-brief)) |
 
+## Reply to anything
+
+Every Needs-you row, every old task in Still needed? and every card an agent shows has a **Reply** in the same place with
+the same look (invariant `everything-in-needs-you-takes-a-reply`). It is a quiet link in the row's own button line; it
+opens one field under the row, with the same dictation, pasted images, kept draft and send key as the other reply
+fields. Code: `shared/item-reply.ts` (who gets the words and what they read), `server/item-reply.ts` (the send),
+`client/item-reply.tsx` (`ItemReplyLink`, `ItemReplyForm`, `useSendItemReply`), `follow.reply-item` and the
+`reply_item` agent tool.
+
+- **What the agent reads.** One message, "Reply about "<title>" (<kind>; <id>). It's still open." and the words, so
+  "why do you need this?" is clear without a lookup. It goes through the message queue, once per press and its retries.
+- **A reply settles only what words can answer.** Everything else stays where it is, keeps its own button and says
+  "You replied · 5m" (`Workspace.replies`; Home's rows in `attention.json`). A new item under the same key starts clean.
+- **Who gets it** is one function, `replyRecipient`. The agent that asked, when it can still take a message; else the
+  workspace's main agent; for a Home row with no workspace, the Assistant.
+
+| Kind | Who gets the words | Does a reply settle it? |
+| --- | --- | --- |
+| Question | The agent that asked | Yes: Something else and Reply instead are its answer, on its own card |
+| An agent's turn-end card | That agent | Yes: its own Reply ("You replied") |
+| Permission | The agent that asked | Yes. The agent is blocked until Allow or Deny, so the link reads **Deny and reply** and its button **Deny and send**: the denial, then the words as a message (only some providers pass a denial's own words on) |
+| Secret request | The agent that asked, else the main agent | No: it waits for the value |
+| Another plugin's row | The agent it names, else the main agent (Home: the Assistant) | No: its plugin clears it |
+| Install or start request | The agent that asked | No: Approve or Decline |
+| Stuck item of an outside run | The run's agent | No |
+| An answer that may not have arrived | The agent that asked the question | No: Send again |
+| Merge, reviewers, send, finish, retry, capped, paused, check, message, waiting on others | The main agent | No: each keeps its own button |
+| Alike rows in one | The main agent, about all of them; each row inside has its own | No |
+| Still needed? | Per task: that workspace's main agent | No: Keep or Drop |
+| Nobody's on it, the sources invite | The Assistant | No |
+| A shown card | The agent that made it, else the main agent; the Assistant's own cards, the Assistant | Nothing to settle |
+
+- **Nobody to read it.** A Home row that names no live agent has no Reply while the Assistant is off (`canReply`):
+  nobody would read it. That is the only gap.
+- **A secret never goes in a reply** (invariant `a-reply-never-carries-a-secret`). On a row with a secret field the
+  words are checked for a key as they are typed and again by the worker (`shared/secret-shape.ts`: known key shapes, a
+  private key, a JWT, or `NAME=` with a long value; a commit hash, a UUID, a URL and a path are ordinary words). A key
+  can't be sent; **Put it in the field** moves it to the row's own masked field (`client/field-handoff.ts`). That row's
+  draft is held in memory only, never on the device, and the refusal never quotes what it found.
+- **Agents.** `reply_item` (planned) replies for the developer to all the same things; its replies don't mark the row
+  as yours. An agent answers a permission with Paseo's `respond_to_permission`.
+
 ## Opening the PR a row names
 
 `a-row-that-names-a-pr-opens-it-in-one-click`: a row about one PR opens that PR in one click, without the PR sheet.
@@ -1068,7 +1110,7 @@ An agent that needs a secret the developer has (an API key, a token, a password,
 
 - **One row per secret.** Each secret in the ask is one Follow-up row in the agent's workspace's Needs you, so it shows
   wherever Needs you does (Home, the pill above the composer, the side panel, the phone and the PR page): the name (and
-  its label), why, who asked ("the main agent", or a contributor by title), and where the value goes, whole (never cut): "Saved to
+  its label), why (whole on every width, never cut), who asked ("the main agent", or a contributor by title), and where the value goes: "Saved to
   ~/.paseo/secrets/…/STRIPE_SECRET_KEY on dev-box. The agent never sees the value." The folder is the store's (the same
   as Attach Secrets), `…` is the new folder Write makes for it, and the host is always named (Paseo's label, else the
   machine's name), so a fleet's rows say which host gets the file. The row is the same field another plugin's row can carry

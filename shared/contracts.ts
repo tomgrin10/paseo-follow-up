@@ -57,6 +57,7 @@ import { hostsSeenSchema } from "./hosts-seen";
 import { usageHostsSchema, usageSeenSchema } from "./usage-fleet";
 import { releaseNotesViewSchema } from "./changelog";
 import { SCALE } from "./scale";
+import { REPLY_MAX as ITEM_REPLY_MAX, replyTargetSchema } from "./item-reply";
 import { IMAGE_TYPES, imageSupportSchema, imageTargetSchema, imageUploadsSchema } from "./images";
 import { actionPlanSchema, actionResultSchema, browserCommandSchema, browserExchangeSchema, browserPrSchema, browserStatusSchema, prActionKind } from "./pr-actions";
 import { agentCommandSchema, COMMAND_SOURCES } from "./agent-commands";
@@ -233,7 +234,8 @@ export const setFollowSettingsRpc = defineRpc({ name: "follow.set-follow-setting
  */
 export const queueNeedsSchema = lazySchema(() => z.object({
   needs: z.array(z.object({ key: z.string(), title: z.string(), url: z.string().nullable(), due: z.string().nullable(), raisedTo: z.number().nullable(), at: z.string(),
-    reasons: z.array(z.object({ from: z.enum(["queue", "compass"]), line: z.string(), source: z.string(), note: z.string().nullable() })).min(1) })),
+    reasons: z.array(z.object({ from: z.enum(["queue", "compass"]), line: z.string(), source: z.string(), note: z.string().nullable() })).min(1),
+    /** Its Reply (shared/item-reply.ts): the Assistant can answer it, and when the developer last wrote about it. */ canReply: z.boolean().optional(), repliedAt: z.string().optional() })),
   timeZone: z.string(),
   revision: z.string(),
   /** "1 from Dana": what Compass heard since the brief's point, for Home's brief row; null: nothing new. */
@@ -857,6 +859,12 @@ export const alertsRpc = defineRpc({ name: "follow.alerts", input: lazySchema(()
 /** The row's one button: runs the item's action on the plugin that sent it. `id` is `<source>/<key>`. */
 /** `value`: what the row's field holds (`action.field`), sent to the plugin for this one press and never kept. `url`: a link button's https link. */
 export const alertActRpc = defineRpc({ name: "follow.alert-act", input: lazySchema(() => z.strictObject({ id: z.string().min(3).max(200), value: z.string().max(FIELD_VALUE_MAX).optional() })), output: lazySchema(() => z.object({ ok: z.boolean(), gone: z.boolean().optional(), text: z.string(), url: z.string().optional() })) });
+/**
+ * A Reply on any Needs-you row or shown card (shared/item-reply.ts): the words go to the agent that can answer, with what they're about.
+ * `replyId`: one per Send, reused on a retry, so the agent gets it once. The item stays open; it says "You replied".
+ */
+export const replyItemRpc = defineRpc({ name: "follow.reply-item", input: lazySchema(() => z.strictObject({ target: replyTargetSchema, words: z.string().trim().min(1).max(ITEM_REPLY_MAX), replyId: z.string().regex(/^[\w-]{8,80}$/), images: imageUploadsSchema.optional() })),
+  output: lazySchema(() => z.object({ agentId: z.string(), agentTitle: z.string().nullable(), at: z.string() })) });
 // Approve or Decline on an agent's request to install or start outside code (shared/approvals.ts, invariant 310). The
 // developer's only: an agent's call is refused, so no agent tool runs it.
 export const approvalActRpc = defineRpc({ name: "follow.approval-act", input: approvalActInput, output: approvalActOutput });

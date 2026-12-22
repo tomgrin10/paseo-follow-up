@@ -29,6 +29,7 @@ import { repoSchema, fullRefOf } from "./forge";
 import { lazySchema } from "./lazy-schema";
 import { SCALE } from "./scale";
 import { finishGitSchema } from "./finish";
+import { repliesSchema } from "./item-reply";
 
 /** Why a main-agent turn ended canceled (shared/status.ts cancelCause). */
 export const CANCEL_CAUSES = ["stop", "replaced", "compaction", "reload", "closed"] as const;
@@ -438,6 +439,8 @@ export const workspaceSchema = lazySchema(() => z.object({
    * worker's Alerts (server/alerts.ts): each source's live set, expired ones read as gone (`liveAlerts`).
    */
   alerts: z.array(alertSchema).max(ALERT_SOURCES_MAX * ALERT_ITEMS_MAX).optional(),
+  /** The developer's Replies about this workspace's Needs-you rows, cards and old tasks (shared/item-reply.ts), by item. */
+  replies: repliesSchema.optional(),
   /** The developer's answers to the run's asks sent from Follow-up, until the owner's file stops showing the ask open. */
   outsideAnswers: z.array(outsideAnswerSchema).max(OUTSIDE_ASKS_MAX).optional(),
   // Added with spec links; older saved states parse with none.

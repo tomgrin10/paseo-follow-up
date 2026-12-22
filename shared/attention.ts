@@ -20,6 +20,7 @@ import { followUpObligations, recoveryBatch } from "./follow-up";
 import { orderedStacks, prLink, settledForDisplay, type PrLink } from "./presentation";
 import { downstackScan, forgeName, graphiteReady, forgeMerges, mergeBlockers, prActionBlocks, realPrError } from "./pr-actions";
 import { groupNeeds, waitingItems, waitsOnOthers } from "./needs-group";
+import { repliedAt } from "./item-reply";
 import { askedFor, askedFrom, noReviewers, reviewerLabel, reviewersAsk } from "./reviewers";
 import { developerMerges, maintainersWait, whoMerges } from "./pr-workflow";
 import { isOpen as questionOpen, questionState, type QuestionState, deferredNow } from "./questions";
@@ -221,7 +222,7 @@ type NeedItemBase =
  * Every Needs-you item that is about one PR carries `pr`: the row's one-click open of it, and what an agent hands the
  * developer (invariant a-row-that-names-a-pr-opens-it-in-one-click).
  */
-export type NeedItem = NeedItemBase & { pr?: PrLink };
+export type NeedItem = NeedItemBase & { pr?: PrLink; /** When the developer replied about it (shared/item-reply.ts); it still waits on its own action. */ replied?: string };
 
 const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 /** The main agent as the developer knows it: its Paseo title, else "the main agent". */
@@ -401,7 +402,10 @@ export function reviewersAskStands(pr: Pr, w: Pick<Workspace, "prActions" | "dis
  * Every Needs-you item, dismissed ones included: what Dismiss looks an item up in (server/dismiss.ts) and what
  * workspace_status reads to say what the developer dismissed. Every count and surface reads needsYou.
  */
-const allNeedsOnce = perSnapshot(computeAllNeeds);
+const allNeedsOnce = perSnapshot((w: Workspace, now: number): NeedItem[] => {
+  const items = computeAllNeeds(w, now);
+  return !w.replies ? items : items.map(i => { const at = repliedAt(w.replies, i.key, i.title); return at ? { ...i, replied: at } : i; });
+});
 export const allNeeds = (w: Workspace, now = Date.now()): NeedItem[] => [...allNeedsOnce(w, now)];
 /** What needs the developer, most urgent first, without what they dismissed. Answered once per store snapshot and clock reading (perSnapshot); each caller gets its own array. */
 const needsYouOnce = perSnapshot((w: Workspace, now: number) => {

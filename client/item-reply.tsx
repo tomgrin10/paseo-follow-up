@@ -1,0 +1,161 @@
+// The one Reply on every Needs-you row and shown card (everything-in-needs-you-takes-a-reply, docs/needs-you.md#reply-to-anything):
+// a quiet link in the row's own button line, and the field it opens under the row. The two are separate so a one-line
+// row keeps its line; they share the item's draft, which says whether the field is open.
+import { useMemo, useState, useSyncExternalStore } from "react";
+import { View } from "react-native";
+import { usePaseo } from "@getpaseo/plugin/client";
+import { useToast } from "@getpaseo/plugin/client/ui";
+import { ownerPaseoForAgent, useRoutedRpc as useRpc } from "./fleet";
+import { replyItemRpc } from "../shared/contracts";
+import { REPLY_MAX, replyDraftKey, type ReplyTarget } from "../shared/item-reply";
+import { keyIn } from "../shared/secret-shape";
+import type { ImageUpload } from "../shared/images";
+import { errorText } from "../shared/errors";
+import { age } from "../shared/inbox";
+import { useText } from "./i18n";
+import { Text } from "./text";
+import { Button, SubmitScope, text, type Theme } from "./kit";
+import { withAlpha } from "./theme";
+import { NoteLink } from "./note-link";
+import { clearDraft, useDraft } from "./question-draft";
+import { ImageField, useImageAttachments } from "./image-attach";
+import { DictatedField } from "./dictation";
+import { PRIMARY_FORM } from "./dock";
+import { putInField } from "./field-handoff";
+import { pushToast } from "./toast-store";
+
+export type ItemReplyOf = {
+  target: ReplyTarget;
+  /** The item's title, for screen readers. */
+  title: string;
+  /** Who reads it, so images it can't take are refused before Send. Null: the worker picks (a workspace's agent, the Assistant). */
+  agentId?: string | null;
+  /** When the developer last replied (the server's mark). */
+  repliedAt?: string | null;
+  /** The row's own secret field: `id` is its item, `name` what it asks for. A key typed in the Reply is never sent. */
+  secret?: { id: string; name: string } | null;
+  /** A permission ask: denies it first, and every control says so. */
+  deny?: () => Promise<unknown>;
+};
+
+/** Replies this app sent, drawn at the click, before the server's mark comes back. */
+const sent = new Map<string, number>();
+const watchers = new Set<() => void>();
+const mark = (key: string, at: number | null) => { if (at === null) sent.delete(key); else sent.set(key, at); for (const f of watchers) f(); };
+const watch = (f: () => void) => { watchers.add(f); return () => { watchers.delete(f); }; };
+const useSent = (key: string) => useSyncExternalStore(watch, () => sent.get(key) ?? null, () => null);
+/** Tests: forget what this app sent. */
+export const forgetSentReplies = () => { sent.clear(); once.clear(); for (const f of watchers) f(); };
+
+/** One id per Send, kept for its retry (same item, same words), so a reply whose answer got lost isn't sent twice. */
+const once = new Map<string, { words: string; id: string }>();
+/** Sends a Reply about an item through follow.reply-item and marks it here; the boxes already beside a card use it too. */
+export function useSendItemReply() {
+  const send = useRpc(replyItemRpc);
+  return useMemo(() => async (target: ReplyTarget, words: string, images?: { data: string; mimeType: string }[], secret = false) => {
+    const key = replyDraftKey(target, secret);
+    const held = once.get(key);
+    const id = held?.words === words ? held.id : `r${Date.now().toString(36)}${Math.random().toString(36).slice(2, 12)}`;
+    once.set(key, { words, id });
+    const at = Date.now();
+    const to = await send({ target, words: words.trim(), replyId: id, ...(images?.length ? { images: images as ImageUpload[] } : {}) });
+    once.delete(key); mark(key, at);
+    return to;
+  }, [send]);
+}
+
+const keyOf = (r: ItemReplyOf) => replyDraftKey(r.target, !!r.secret);
+
+/** The quiet Reply, and "You replied · 5m" once it went. `disabled` while the row's own action runs. */
+export function ItemReplyLink({ reply, theme, compact, disabled = false }: { reply: ItemReplyOf; theme: Theme; compact: boolean; disabled?: boolean }) {
+  const tr = useText();
+  const key = keyOf(reply);
+  const [draft, setDraft] = useDraft(key);
+  const mine = useSent(key);
+  const at = Math.max(mine ?? 0, reply.repliedAt ? Date.parse(reply.repliedAt) : 0);
+  const label = tr(reply.deny ? "needsYou.itemReply.denyAndReply" : "needsYou.itemReply.reply");
+  return <View style={{ flexDirection: "row", alignItems: "center", gap: 8, flexShrink: 0 }}>
+    {!draft?.noteOpen && <NoteLink icon="Reply" label={label} a11y={tr(reply.deny ? "needsYou.itemReply.denyAndReplyTo" : "needsYou.itemReply.replyTo", { title: reply.title })} disabled={disabled} onPress={() => setDraft({ noteOpen: true })} c={theme.colors} compact={compact} />}
+    {at > 0 && <Text style={{ color: theme.colors.foregroundMuted, fontSize: compact ? 13 : 12, lineHeight: 18 }}>{tr("needsYou.itemReply.youReplied", { age: age(new Date(at).toISOString(), Date.now()) })}</Text>}
+  </View>;
+}
+
+/** The field Reply opens; nothing while it is closed. */
+export function ItemReplyForm({ reply, theme, compact }: { reply: ItemReplyOf; theme: Theme; compact: boolean }) {
+  const [draft] = useDraft(keyOf(reply));
+  return draft?.noteOpen ? <OpenForm reply={reply} theme={theme} compact={compact} /> : null;
+}
+
+function deniedNotSent(e: unknown, go: () => Promise<void>, tr: ReturnType<typeof useText>) {
+  pushToast("error", tr("needsYou.itemReply.deniedNotSent", { reason: errorText(e) }), [{ label: tr("common.retry"), onPress: () => { void go().catch(again => deniedNotSent(again, go, tr)); } }], { keep: true });
+}
+
+/** A permission ask's Reply: Deny, then the words. Its label and its Send both say so (the agent waits until it is answered). */
+export function useDenyReply(agentId: string | null | undefined, request: { id: string; title: string }): ItemReplyOf | null {
+  const mounted = usePaseo();
+  if (!agentId) return null;
+  return { target: { agentId, permission: request.title }, title: request.title, agentId,
+    deny: () => (ownerPaseoForAgent(agentId) ?? mounted).agents.ref(agentId).respondToPermission({ requestId: request.id, response: { behavior: "deny" } as never }) };
+}
+
+function OpenForm({ reply, theme, compact }: { reply: ItemReplyOf; theme: Theme; compact: boolean }) {
+  const tr = useText();
+  const c = theme.colors; const t = text(c, compact);
+  const toast = useToast();
+  const send = useSendItemReply();
+  const key = keyOf(reply);
+  const [draft, setDraft] = useDraft(key);
+  const words = draft?.words ?? "";
+  const target = reply.agentId ? { kind: "agent" as const, agentId: reply.agentId } : "workspaceId" in reply.target ? { kind: "workspace" as const, workspaceId: reply.target.workspaceId } : null;
+  // A secret row's pasted images stay with the open field, like its words (never on the device).
+  const img = useImageAttachments({ target, ...(reply.secret ? {} : { draft: key }) });
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [denied, setDenied] = useState(false);
+  const found = reply.secret ? keyIn(words, reply.secret.name) : null;
+  const ready = !!words.trim() && !busy && !img.blocked && !found;
+  const press = async () => {
+    if (!ready) return;
+    setBusy(true); setError(null);
+    let gone = denied;
+    const images = img.uploads();
+    const go = async () => {
+      const to = await send(reply.target, words, images, !!reply.secret);
+      img.clear(); clearDraft(key);
+      toast.show(to.agentTitle ? tr("needsYou.itemReply.sentTo", { agent: to.agentTitle }) : tr("needsYou.itemReply.sent"), { variant: "success" });
+    };
+    try {
+      // The denial goes first: the agent is blocked on it, and would read nothing before it.
+      if (reply.deny && !denied) { await reply.deny(); gone = true; setDenied(true); }
+      await go();
+    } catch (e) {
+      setError(errorText(e)); setBusy(false);
+      // The denial took the block (and this field) off the screen: the words stay sendable from the toast.
+      if (reply.deny && gone) deniedNotSent(e, go, tr);
+    }
+  };
+  const move = () => {
+    if (!found || !reply.secret || !putInField(reply.secret.id, found)) return;
+    const rest = words.split(found).join("").trim();
+    // What is left of "KEY=" or a pair of quotes says nothing on its own.
+    if (/[A-Za-z]{2,}\s+\S/.test(rest)) setDraft({ words: rest }); else clearDraft(key);
+  };
+  return <SubmitScope message compact={compact} enabled={ready} onSubmit={() => void press()} style={{ gap: 8, width: "100%" }}>
+    <View {...PRIMARY_FORM} style={{ gap: 8 }}>
+      <ImageField model={img} theme={theme} compact={compact}>
+        <DictatedField theme={theme} compact={compact} accessibilityLabel={tr("needsYou.itemReply.yourReplyTo", { title: reply.title })} placeholder={tr(reply.deny ? "needsYou.itemReply.sayWhatToDoInstead" : "needsYou.itemReply.yourReply")} placeholderTextColor={c.foregroundMuted}
+          autoFocus multiline maxLength={REPLY_MAX} value={words} editable={!busy} onChangeText={(v: string) => setDraft({ words: v })}
+          style={{ minHeight: compact ? 66 : 58, paddingHorizontal: 10, paddingVertical: 8, borderRadius: 8, borderWidth: 1, borderColor: words.trim() ? c.border : withAlpha(c.accent, 0.7), color: c.foreground, backgroundColor: c.surface0, fontSize: 14, lineHeight: 20, textAlignVertical: "top" }} />
+      </ImageField>
+      {!!found && <View accessibilityRole="alert" style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 8 }}>
+        <Text style={[t.meta, { flexShrink: 1, color: c.foreground }]}>{tr("needsYou.itemReply.looksLikeTheSecret")}</Text>
+        <Button theme={theme} compact={compact} icon="KeyRound" title={tr("needsYou.itemReply.putItInTheField")} onPress={move} />
+      </View>}
+      <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 14 }}>
+        <Button theme={theme} compact={compact} kind="primary" icon="Send" shortcut title={tr(reply.deny ? "needsYou.itemReply.denyAndSend" : "needsYou.itemReply.sendReply")} loading={busy} disabled={!ready} onPress={() => void press()} />
+        <NoteLink icon="X" label={tr("needsYou.itemReply.cancel")} a11y={tr("needsYou.itemReply.closeWithoutSending")} disabled={busy} onPress={() => { clearDraft(key); img.clear(); }} c={c} compact={compact} />
+      </View>
+      {!!error && <Text accessibilityRole="alert" style={{ color: c.statusDanger, fontSize: 13, lineHeight: 18 }}>{error}</Text>}
+    </View>
+  </SubmitScope>;
+}

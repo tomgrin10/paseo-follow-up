@@ -13,6 +13,7 @@ import { RevealScope } from "./dismiss";
 import { runAction } from "./toast-store";
 import type { Theme } from "./kit";
 import { withAlpha } from "./theme";
+import { ItemReplyForm, ItemReplyLink, type ItemReplyOf } from "./item-reply";
 
 /**
  * The Still needed? row (shared/still-needed.ts, one-row-for-old-tasks): every task nobody touched for the setting's
@@ -80,18 +81,24 @@ export function StillNeededRow({ theme, compact, stacked, alert, onAnswered }: {
       {head}
     </View>
     {open && <View accessibilityRole="list" style={{ paddingLeft: compact ? 42 : stacked ? 38 : 42, paddingRight: stacked && !compact ? 12 : 16, paddingBottom: compact ? 10 : 8, gap: compact ? 0 : 2 }}>
-      {tasks.map((t, i) => <View key={`${t.workspaceId}:${t.obligationId}`} accessibilityLabel={tr("app.stillNeeded.taskLabel", { title: t.title, workspace: t.workspaceTitle, age: quietAge(t.quietDays) })}
-        style={{ flexDirection: stacked ? "column" : "row", alignItems: stacked ? "stretch" : "center", gap: stacked ? 6 : 10, paddingVertical: compact ? 10 : 6,
-          ...(i ? { borderTopWidth: 1, borderTopColor: withAlpha(c.border, 0.5) } : {}) }}>
+      {tasks.map((t, i) => {
+        const reply: ItemReplyOf = { target: { workspaceId: t.workspaceId, task: t.obligationId }, title: t.title, repliedAt: t.repliedAt };
+        return <View key={`${t.workspaceId}:${t.obligationId}`} accessibilityLabel={tr("app.stillNeeded.taskLabel", { title: t.title, workspace: t.workspaceTitle, age: quietAge(t.quietDays) })}
+        style={{ paddingVertical: compact ? 10 : 6, ...(i ? { borderTopWidth: 1, borderTopColor: withAlpha(c.border, 0.5) } : {}) }}>
+        <View style={{ flexDirection: stacked ? "column" : "row", alignItems: stacked ? "stretch" : "center", gap: stacked ? 6 : 10 }}>
         <View style={{ flex: stacked ? undefined : 1, minWidth: 0, gap: 1 }}>
           <Text numberOfLines={2} style={{ color: c.foreground, fontSize: compact ? 14 : 13, lineHeight: compact ? 19 : 17 }}>{t.title}</Text>
           <Text numberOfLines={1} style={{ color: c.foregroundMuted, fontSize: 12, lineHeight: 16 }}>{tr("app.stillNeeded.whereAndAge", { workspace: t.workspaceTitle, age: quietAge(t.quietDays) })}</Text>
         </View>
-        <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
+        <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", columnGap: 6, rowGap: 4 }}>
+          {!stacked && <ItemReplyLink reply={reply} theme={theme} compact={compact} />}
           <BarBtn c={c} compact={compact} small primary={false} disabled={false} b={{ name: tr("app.stillNeeded.keep"), icon: "Check", key: null }} onPress={() => press(t, "keep")} />
           <BarBtn c={c} compact={compact} small primary={false} disabled={false} b={{ name: tr("app.stillNeeded.drop"), icon: "X", key: null }} onPress={() => press(t, "drop")} />
+          {stacked && <View style={{ marginLeft: 6 }}><ItemReplyLink reply={reply} theme={theme} compact={compact} /></View>}
         </View>
-      </View>)}
+        </View>
+        <ItemReplyForm reply={reply} theme={theme} compact={compact} />
+      </View>; })}
     </View>}
   </RevealScope>;
 }

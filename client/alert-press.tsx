@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { View } from "react-native";
 import { useRoutedRpc as useRpc } from "./fleet";
 import { useToast } from "@getpaseo/plugin/client/ui";
@@ -6,6 +6,7 @@ import { alertActRpc } from "../shared/contracts";
 import { pressShape, type AlertField } from "../shared/alerts";
 import { Field } from "./field";
 import { openLinkSoon } from "./open-link";
+import { onFieldValue } from "./field-handoff";
 import { resyncLists } from "./live-copies";
 import { runAction } from "./toast-store";
 import { useText } from "./i18n";
@@ -37,6 +38,9 @@ export function AlertAction({ theme, compact, id, action, workspaceId, button, a
   const toast = useToast();
   const [value, setValue] = useState("");
   const [busy, setBusy] = useState(false);
+  // A key typed in the row's Reply lands here (client/item-reply.tsx).
+  const takes = !!action.field;
+  useEffect(() => takes ? onFieldValue(id, setValue) : undefined, [id, takes]);
   // Empty, the button is the action (and opens its link); with text, it submits the field.
   const shape = pressShape(action, value, tr("app.alertRows.submit"));
   const press = () => {

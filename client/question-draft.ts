@@ -1,4 +1,5 @@
 import { useCallback, useSyncExternalStore } from "react";
+import { MEMORY_DRAFT } from "../shared/item-reply";
 import { DRAFTS_KEPT, draftExpired, emptyDraft, patchDraft, readDraft, type QuestionDraft } from "../shared/question-draft";
 
 /**
@@ -57,7 +58,8 @@ function save(key: string, d: QuestionDraft | undefined): void {
     mem.delete(old);
     revs.set(old, (revs.get(old) ?? 0) + 1);
   }
-  const s = storage(); if (!s) return;
+  // A secret row's Reply is never written to the device (a-reply-never-carries-a-secret).
+  const s = key.startsWith(MEMORY_DRAFT) ? null : storage(); if (!s) return;
   try {
     if (!d) { s.removeItem(PREFIX + key); return; }
     s.setItem(PREFIX + key, JSON.stringify(d));

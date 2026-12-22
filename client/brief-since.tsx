@@ -11,6 +11,7 @@ import { Pressable, Text } from "./text";
 import { Icon, ScrollView, useToast } from "@getpaseo/plugin/client/ui";
 import { dispatchActionsRpc, dispatchRpc, linearQueueRpc, sweepQueueRpc } from "../shared/contracts";
 import { changeChip, openedLine, queueRowMeta, sinceBlock, type SinceChange, type SinceLine } from "../shared/brief-since";
+import { ItemReplyForm, ItemReplyLink, type ItemReplyOf } from "./item-reply";
 import { nobodyRow, type CompassSince } from "../shared/nobody";
 import { PriorityLine } from "./priority-line";
 import { actionIcon, stateIcon } from "../shared/new-view";
@@ -328,12 +329,15 @@ export function NobodyRows({ theme, compact, data, onDismissed }: { theme: Theme
     const first = r.reasons[0]!;
     const reason = <PriorityLine reason={first.line} source={first.from === "compass" ? { kind: "compass", label: first.source } : { kind: "linear", label: first.source }} c={c} size={compact ? 12 : 11} lines={compact ? 2 : 1} />;
     const when = age(r.at, now);
+    const reply: ItemReplyOf | null = r.canReply ? { target: { issue: r.key }, title: r.title, repliedAt: r.repliedAt } : null;
+    const say = reply && <ItemReplyLink reply={reply} theme={theme} compact={compact} />;
     const start = dispatchOn ? <BarBtn c={c} compact={compact} small primary={false} disabled={false} b={{ name: "Start…", icon: "Play", key: null }} onPress={() => openNew({ source: r.key })} /> : null;
     const x = <DismissX theme={theme} compact={compact} label={tr("home.nobodyRows.remove", { key: r.key })} onPress={() => dismiss({ issue: r.key }, { restore: { need: r, index: data.needs.indexOf(r) } })} />;
     const glyph = <View style={{ width: compact ? 18 : 16, alignItems: "center", paddingTop: compact ? 2 : 0 }}><Icon name={row.compass ? "MessagesSquare" : "ArrowUp"} size={compact ? 17 : 15} color={c.statusWarning} /></View>;
     return <RevealScope key={r.key} accessibilityLabel={tr("home.nobodyRows.needsYou", { label: row.label })}
-      style={{ flexDirection: "row", alignItems: compact ? "flex-start" : "center", gap: 10, minHeight: compact ? 56 : 46, paddingLeft: compact ? 14 : 16, paddingRight: compact ? 16 : 16, paddingVertical: compact ? 12 : 5,
+      style={{ paddingLeft: compact ? 14 : 16, paddingRight: 16, paddingVertical: compact ? 12 : 5,
         borderLeftWidth: 2, borderLeftColor: withAlpha(c.statusWarning, 0.9), ...(compact ? { borderBottomWidth: 1, borderBottomColor: withAlpha(c.border, 0.6) } : {}) }}>
+     <View style={{ flexDirection: "row", alignItems: compact ? "flex-start" : "center", gap: 10, minHeight: compact ? 32 : 36 }}>
       {glyph}
       {compact ? <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
         <View style={{ flexDirection: "row", alignItems: "flex-start", gap: 8 }}>
@@ -342,7 +346,10 @@ export function NobodyRows({ theme, compact, data, onDismissed }: { theme: Theme
         </View>
         <Text numberOfLines={2} style={{ color: c.foregroundMuted, fontSize: 13, lineHeight: 18 }}><Text style={{ color: c.statusWarning, fontWeight: "600" }}>{row.word}</Text> · {row.line}</Text>
         {reason}
-        <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", marginTop: 6 }}>{start}{x}</View>
+        <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 8, marginTop: 6 }}>
+          <View style={{ flex: 1, minWidth: 0, flexDirection: "row", flexWrap: "wrap", alignItems: "center", columnGap: 12, rowGap: 6 }}>{start}{say}</View>
+          {x}
+        </View>
       </View> : <>
         <View style={{ flex: 1, minWidth: 0, gap: 1 }}>
           <View style={{ flexDirection: "row", alignItems: "center", gap: 10, minWidth: 0 }}>
@@ -352,12 +359,15 @@ export function NobodyRows({ theme, compact, data, onDismissed }: { theme: Theme
           </View>
           <View style={{ paddingRight: 40 }}>{reason}</View>
         </View>
+        {say}
         {start}
         <View style={{ flexDirection: "row", alignItems: "center", gap: 4 }}>
           <Text style={{ color: c.foregroundMuted, fontSize: 12, fontVariant: ["tabular-nums"] }}>{when}</Text>
           {x}
         </View>
       </>}
+     </View>
+     {reply && <View style={{ paddingLeft: compact ? 28 : 26 }}><ItemReplyForm reply={reply} theme={theme} compact={compact} /></View>}
     </RevealScope>;
   }} />;
 }
