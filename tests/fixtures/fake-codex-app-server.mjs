@@ -7,6 +7,17 @@ import readline from "node:readline";
 if (process.argv.includes("--version")) { console.log("codex-cli 0.174.0 (stand-in)"); process.exit(0); }
 const name = process.env.FAKE_SERVER ?? "orchard-notes";
 if (process.argv.slice(2).join(" ") === "mcp list --json") { console.log(JSON.stringify([{ name, enabled: true, auth_status: "unsupported" }])); process.exit(0); }
+// `codex exec`: the model, scripted. It knows only the prompt: it asks for the spaces, then names the notes read.
+if (process.argv[2] === "exec") {
+  let prompt = ""; for await (const c of process.stdin) prompt += c;
+  const id = /"id":"(sp-[a-z]+-\d+)"/.exec(prompt)?.[1], since = /Changes since: (\S+)/.exec(prompt)?.[1];
+  const input = { spaceId: id, changedAfter: since };
+  const reply = !/work out how to read/.test(prompt) ? { items: [{ title: "Confirm the pear delivery slot", why: "It waits on you", url: "https://notes.example.com/n/pear-slot", due: /"due":"([\d-]+)"/.exec(prompt)?.[1] ?? null }] }
+    : !id ? { look: [{ tool: "list_spaces", args: {} }] }
+    : { reads: [prompt.includes("- search_notes:") ? { tool: "search_notes", args: { filter: input, order: "newest" } } : { tool: "find_notes", args: input }], says: "Notes in your Orchard space that changed" };
+  console.log(JSON.stringify({ type: "item.completed", item: { type: "agent_message", text: JSON.stringify(reply) } }));
+  process.exit(0);
+}
 if (process.argv[2] !== "app-server") { console.error("stand-in: only app-server"); process.exit(2); }
 const server = spawn(process.execPath, [new URL("./fake-notes-mcp.mjs", import.meta.url).pathname], { stdio: ["pipe", "pipe", "inherit"] });
 let n = 0; const waiting = new Map();
