@@ -91,6 +91,8 @@ async function shots({ shoot: shootAny, call, seeded, dataHome }) {
   log(`reply-everywhere: queue ${JSON.stringify(sent)?.slice(0, 600)}`);
   }
   // Home's other rows: a raised issue nobody is on, and old tasks ("Still needed?"), whose clock moves on last.
+  // A fresh install starts with Sources off, and off draws no Nobody's-on-it row.
+  await call("follow.set-feature", { id: "compass", on: true });
   await fs.writeFile(join(dataHome, "plugin-data", "follow-up", "linear-queue.json"), JSON.stringify(briefSinceQueue()));
   await call("follow.priorities", {}).catch(() => undefined);
   const NOBODY = /^Needs you: ACME-142, nobody's on it/;
