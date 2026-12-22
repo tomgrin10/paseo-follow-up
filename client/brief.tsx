@@ -839,7 +839,7 @@ function BriefCardBody({ item, theme, layout, agentId, deps, embedded = false, s
           style={{ minHeight: compact ? 66 : 58, paddingHorizontal: 10, paddingVertical: 8, borderRadius: 8, borderWidth: 1, borderColor: canReply ? c.border : withAlpha(c.accent, 0.7), color: c.foreground, backgroundColor: c.surface0, fontSize: 14, lineHeight: 20, textAlignVertical: "top" }} /></WithImages>
         <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 14 }}>
           <Btn shortcut label={tr("home.briefCardBody.sendReply")} loading={busy === "reply"} icon="Send" primary disabled={!canReply || !!busy} onPress={sendReply} c={c} compact={compact} />
-          <NoteLink icon="X" label={tr("home.briefCardBody.cancel")} a11y={tr("home.briefCardBody.closeTheReplyWithoutSending")} disabled={!!busy} onPress={() => setReply(null)} c={c} compact={compact} />
+          <NoteLink icon="X" label={tr("home.briefCardBody.cancel")} a11y={tr("home.briefCardBody.closeTheReplyWithoutSending")} disabled={!!busy} onPress={() => { setReply(null); img.clear(); }} c={c} compact={compact} />
         </View>
       </View>}
 

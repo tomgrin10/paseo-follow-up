@@ -92,9 +92,14 @@ export function useImageAttachments({ target, keep, draft }: { target: ImageTarg
   const initial = () => { const u = keep ? unsentImages(keep) : []; return (u.length ? u : draft ? keptImages(draft) ?? [] : []).map(attached); };
   const [images, setImages] = useState<AttachedImage[]>(initial);
   const keptKey = useRef(`${keep}|${draft}`);
+  // Which filling of the field a read belongs to: one still under way when the field is cleared (Cancel) or turns to
+  // another key is dropped when it ends, so its picture never lands in the next answer and never holds its Send.
+  const filling = useRef(0);
+  const [reads, setReads] = useState(0);
+  const dropReads = () => { filling.current++; setReads(0); };
   useEffect(() => {
     if (keptKey.current === `${keep}|${draft}`) return;
-    keptKey.current = `${keep}|${draft}`; setImages(initial());
+    keptKey.current = `${keep}|${draft}`; dropReads(); setImages(initial());
   }, [keep, draft]); // eslint-disable-line react-hooks/exhaustive-deps
   // A draft not read this session yet comes from the device (IndexedDB) once; anything pasted meanwhile wins.
   const touched = useRef(false);
@@ -127,18 +132,19 @@ export function useImageAttachments({ target, keep, draft }: { target: ImageTarg
     return () => { live = false; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [key, images.length > 0]);
-  const [reads, setReads] = useState(0);
   const add = useCallback(async (incoming: IncomingImage[]) => {
     if (!incoming.length) return;
     const why = imageRefusal(current.current, incoming);
     if (why) { setRefusal(why); return; }
     setRefusal(null);
     const read: AttachedImage[] = [];
+    const mine = filling.current;
     setReads(n => n + 1);
     try { for (const i of incoming) {
       try { const data = await i.read(); read.push({ id: `img${++seq}`, name: i.name, mimeType: i.mimeType, bytes: i.bytes, data, uri: `data:${i.mimeType};base64,${data}` }); }
-      catch { setRefusal(`${i.name} couldn't be read.`); return; }
-    } } finally { setReads(n => n - 1); }
+      catch { if (mine === filling.current) setRefusal(`${i.name} couldn't be read.`); return; }
+    } } finally { if (mine === filling.current) setReads(n => n - 1); }
+    if (mine !== filling.current) return;
     // Checked again against what's there now (two pastes in a row).
     const again = imageRefusal(current.current, read);
     if (again) { setRefusal(again); return; }
@@ -146,7 +152,7 @@ export function useImageAttachments({ target, keep, draft }: { target: ImageTarg
   }, []);
   const refuse = useCallback((why: string) => setRefusal(why), []);
   const remove = useCallback((id: string) => { setRefusal(null); setImages(list => list.filter(i => i.id !== id)); }, []);
-  const clear = useCallback(() => { setRefusal(null); setImages([]); }, []);
+  const clear = useCallback(() => { dropReads(); setRefusal(null); setImages([]); }, []); // eslint-disable-line react-hooks/exhaustive-deps
   const ready = support && support.key === key ? support.s : null;
   const blocked = images.length && ready && !ready.ok ? ready.reason : null;
   return useMemo(() => ({

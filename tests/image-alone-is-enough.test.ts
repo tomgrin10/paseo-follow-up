@@ -304,6 +304,31 @@ test("an agent tool with images and no words sends the same line", async t => {
   }
 });
 
+test("Cancel while an image is still being read drops it: it never lands in the next Reply", async () => {
+  forgetDrafts({ device: true }); rpcCalls.length = 0;
+  const b = briefSchema.parse({ id: "brief:cancel", source: "agent", kind: "action", ask: "Rotate the staging key", at: new Date(clock).toISOString(), workspaceId: workspace().id, questionIds: [], decisions: [], moves: [{ kind: "done", label: "Done" }] });
+  rpc.reply = (name, input) => name === "follow.inbox-brief" ? { brief: b } : ok(name, input);
+  const card = await mount(createElement(BriefCard, { item: { data: b }, theme: { colors }, layout: { compact: false }, agentId: "main-agent", deps: { signOff() {}, openNext() {}, openAgent() {}, openPanel() {}, workspace: () => workspace() } } as never));
+  try {
+    await card.settle();
+    for (const end of ["read", "failed"] as const) {
+      await card.press(/^Reply/);
+      let land!: (data: string) => void, fail!: (e: Error) => void, added!: Promise<void>;
+      await act(async () => { added = card.model().add([shot(() => new Promise((res, rej) => { land = res; fail = rej; }))]); });
+      assert.equal((card.model() as { reading?: boolean }).reading, true, "the read is under way");
+      await card.press(/^Close the reply without sending/);
+      await card.press(/^Reply/);
+      assert.equal((card.model() as { reading?: boolean }).reading, false, "the new Reply doesn't wait for a picture it won't get");
+      await act(async () => { if (end === "read") land(PNG); else fail(new Error("gone")); await added; });
+      const now = card.model() as { images: unknown[]; reading?: boolean; refusal?: string | null };
+      assert.deepEqual([now.images.length, now.reading, now.refusal], [0, false, null], `a cancelled image that was ${end} leaves nothing behind`);
+      // The next one is taken as usual.
+      await card.paste(); assert.equal(card.model().images.length, 1);
+      await card.press(/^Close the reply without sending/);
+    }
+  } finally { rpc.reply = sentReply; await card.unmount(); }
+});
+
 test("every field whose words reach an agent asks the one rule, never its words alone", () => {
   for (const file of ["brief", "catch-up", "more-context", "your-questions", "reply-box", "home-chrome"]) {
     const s = readFileSync(`client/${file}.tsx`, "utf8");
