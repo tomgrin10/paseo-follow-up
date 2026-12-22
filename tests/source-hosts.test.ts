@@ -7,7 +7,8 @@ import {
   isWriteShaped, listedTools, mergeFound, parseClaudeMcpList, parseCodexMcpList, parseReaderStream, plannedResults, readPrompt, toolPrefix,
 } from "../shared/source-hosts";
 import { briefSources, matchRecipe, matchServers, RECIPES, sourceId, upstreamHealth, type ReadTool } from "../shared/brief-sources";
-import { AgentReader, CODEX_ONLY, readerArgs, SourceToolsStore } from "../server/source-hosts";
+import { NoDirectReads } from "../server/cli-reads";
+import { AgentReader,  readerArgs, SourceToolsStore } from "../server/source-hosts";
 import { NoSourceError, SourceDirectory } from "../server/source-tools";
 import { AiJobs } from "../server/ai-jobs";
 import { askSource, toolsHash } from "../server/ask";
@@ -177,7 +178,9 @@ async function agentHost(t: test.TestContext, o: { on?: string[]; mcpproxy?: boo
   const on = new Set(o.on ?? []);
   const store = testStore(SourceToolsStore, dir);
   const reader = new AgentReader({ jobs: o.jobs ?? new AiJobs(), store, run, claude: fake.command, claudeConfigDir: join(dir, "claude-config"), claudeJson: join(dir, "none.json"),
-    role: async () => ({ provider: "codex", model: "gpt-x" }), wanted: o.wanted ?? (async () => on), gatherMs: 5 });
+    role: async () => ({ provider: "codex", model: "gpt-x" }), wanted: o.wanted ?? (async () => on), gatherMs: 5,
+    // This Claude Code is one too old to read by itself, so its reads go through the guarded turn these tests are about.
+    direct: { claudeReads: async () => { throw new NoDirectReads("too old"); } } });
   const tools = new SourceDirectory(run);
   tools.useAgent(reader);
   return { dir, fake, reader, tools, on, cli, store };
@@ -235,12 +238,11 @@ test("mcpproxy installed: its host wins and the agent reader never runs (nothing
   assert.ok(!h.cli.some(c => c[0] === h.fake.command), "no agent CLI asked");
 });
 
-test("a Codex-only server is listed but not read: it says reads need Claude Code or mcpproxy", async t => {
+test("a Codex-only server is found with its health, and Codex reads it (tests/any-source.test.ts)", async t => {
   const h = await agentHost(t, { codexOnly: true, on: ["acme-cx"] });
   const ups = await h.reader.upstreams(true);
   assert.deepEqual(ups.map(u => [u.name, u.host]), [["acme-cx", "codex"]]);
-  assert.deepEqual(upstreamHealth(ups[0]), { health: "off", detail: CODEX_ONLY });
-  await assert.rejects(h.reader.read("acme-cx", "list_issues", {}, { reason: "test", timeoutMs: 1000, trigger: "background" }), new RegExp(CODEX_ONLY));
+  assert.deepEqual(upstreamHealth(ups[0]), { health: "ok", detail: null });
   assert.equal(h.reader.turns, 0);
 });
 
@@ -357,7 +359,7 @@ test("a source read says whose it is: a developer's Ask preview on the agent rea
   const tools = await h.tools.serverTools(ISSUES);
   assert.ok(tools.some(x => x.name === "list_issues"));
   const now = Date.parse("2026-11-24T07:30:00Z");
-  const plan = { at: new Date(now).toISOString(), hash: toolsHash(tools), calls: [{ tool: "list_issues", args: { assignee: "me" } }] };
+  const plan = { v: 2 as const, says: null, at: new Date(now).toISOString(), hash: toolsHash(tools), steps: [{ use: "read" as const, tool: "list_issues", args: { assignee: "me" } }] };
   const items = new AiJobs({ runner: async () => ({ text: JSON.stringify({ items: [] }), costUsd: null, inputTokens: null, outputTokens: null }) });
   const deps = { tools: h.tools, jobs: items, role: async () => ({ provider: "claude", model: "haiku", thinking: null }) };
   const background = await askSource(deps, ISSUES, { since: now - 86_400_000, now, timeZone: "UTC", plan, trigger: "background" });

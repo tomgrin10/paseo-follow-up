@@ -6,7 +6,7 @@ import { tempDir, testStore } from "./support/store-temp-dir";
 import { mergeFound, parseClaudeMcpList, parsePiMcpConfig, parsePiMcpList, piHasMcpList } from "../shared/source-hosts";
 import { briefSources, upstreamHealth } from "../shared/brief-sources";
 import { scanCard } from "../shared/source-setup";
-import { AgentReader, CODEX_ONLY, piOnly, SourceToolsStore } from "../server/source-hosts";
+import { AgentReader, FOUND_NOT_LISTED, SourceToolsStore } from "../server/source-hosts";
 import { AiJobs } from "../server/ai-jobs";
 import { enabledHarnesses } from "../server/agent-settings";
 
@@ -73,15 +73,12 @@ async function piHost(t: test.TestContext, o: { version?: string | null; harness
   return { reader, cli };
 }
 
-test("Pi's servers are listed with their health and a line saying why the brief can't read them; a read is refused", async t => {
+test("Pi's servers are listed with their health and can be turned on like any other", async t => {
   const h = await piHost(t, { harnesses: ["claude", "codex", "pi"] });
   const ups = await h.reader.upstreams(true);
   assert.deepEqual(ups.map(u => [u.host, u.name]), [["claude", "acme-cc"], ["codex", "acme-cx"], ["pi", "acme-notes"], ["pi", "acme-tracker"], ["pi", "acme-broken"]]);
   const notes = ups.find(u => u.name === "acme-notes")!;
-  assert.equal(notes.summary, piOnly());
-  assert.notEqual(piOnly(), CODEX_ONLY);
-  assert.deepEqual(upstreamHealth(notes), { health: "off", detail: piOnly() });
-  await assert.rejects(h.reader.read("acme-notes", "list_notes", {}, { reason: "test", timeoutMs: 1000, trigger: "background" }), new RegExp(piOnly().replace(/[.*+?^${}()|[\]\\]/g, "\\$&")));
+  assert.deepEqual(upstreamHealth(notes), { health: "ok", detail: null });
   assert.equal(h.reader.turns, 0, "no model turn for a Pi server");
   // The version is asked before `pi mcp list`, and nothing but the two read-only commands runs.
   assert.deepEqual(h.cli.filter(c => c[0] === "pi").map(c => c.slice(1).join(" ")), ["--version", "mcp list --json"]);
@@ -89,10 +86,9 @@ test("Pi's servers are listed with their health and a line saying why the brief 
   const rows = briefSources({ upstreams: ups, matched: [], on: { "mcp:acme-notes": true }, reads: {}, github: { accounts: 1 }, defaultsOff: true });
   const row = rows.find(r => r.server === "acme-notes")!;
   assert.equal(row.via, "pi");
-  assert.equal(row.canToggle, false);
-  assert.equal(row.adds, piOnly());
+  assert.deepEqual([row.canToggle, row.on, row.adds], [true, true, FOUND_NOT_LISTED]);
   const found = scanCard({ sources: rows, connectors: new Set(), tested: {} }).found.find(f => f.server === "acme-notes")!;
-  assert.deepEqual([found.via, found.tone], ["Pi", "off"]);
+  assert.deepEqual([found.via, found.tone], ["Pi", "ok"]);
 });
 
 test("only the harnesses on in Paseo are asked: Pi off asks no `pi`, Claude Code off asks no `claude`", async t => {
@@ -110,6 +106,6 @@ test("only the harnesses on in Paseo are asked: Pi off asks no `pi`, Claude Code
 test("a Pi older than 0.99 is never asked `pi mcp list`: pi-mcp-adapter's config lists its servers", async t => {
   const h = await piHost(t, { harnesses: ["pi"], version: "0.98.2", adapter: JSON.stringify({ mcpServers: { "acme-wiki": { command: "acme-wiki" } } }) });
   const ups = await h.reader.upstreams(true);
-  assert.deepEqual(ups.map(u => [u.host, u.name, u.summary]), [["pi", "acme-wiki", piOnly()]]);
+  assert.deepEqual(ups.map(u => [u.host, u.name, u.summary]), [["pi", "acme-wiki", FOUND_NOT_LISTED]]);
   assert.deepEqual(h.cli.filter(c => c[0] === "pi").map(c => c.slice(1).join(" ")), ["--version"]);
 });

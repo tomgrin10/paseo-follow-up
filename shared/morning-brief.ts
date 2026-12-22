@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { type Clock, BRIEF_SETTINGS_DEFAULT, QUEUE_STATE_TYPES, SINCE_MODES, WEEKDAYS, briefSettingsSchema, isZone, type BriefSettings } from "./linear-queue";
 import { ASK, askCallSchema, askItemSchema } from "./ask";
+import { PLAN_STEPS_MAX, planStepSchema } from "./source-plan";
 import { COMPASS, compassChangeSchema, compassSettingsSchema, emptyCompass, type CompassSettings, type CompassSource, type Place } from "./compass";
 import { sourcesChangeSchema } from "./brief-sources";
 import { mcpEndpointSchema } from "./http-mcp";
@@ -60,6 +61,12 @@ export const foundPlanSchema = lazySchema(() => z.object({
 }));
 export type FoundPlan = z.infer<typeof foundPlanSchema>;
 
+/** A source's saved steps (shared/source-plan.ts). A plan an older version saved ({at, hash, calls}) is its reads. */
+export const savedPlanSchema = lazySchema(() => z.union([
+  z.object({ v: z.literal(2), at: z.string(), hash: z.string(), says: z.string().nullable().default(null), steps: z.array(planStepSchema).max(PLAN_STEPS_MAX) }),
+  z.object({ at: z.string(), hash: z.string(), calls: z.array(askCallSchema).max(ASK.calls) }).transform(p => ({ v: 2 as const, at: p.at, hash: p.hash, says: null, steps: p.calls.map(c => ({ use: "read" as const, ...c })) })),
+]));
+
 export const morningBriefFileSchema = lazySchema(() => z.object({
   version: z.literal(1),
   queue: briefSettingsSchema,
@@ -78,9 +85,9 @@ export const morningBriefFileSchema = lazySchema(() => z.object({
     checkedAt: z.string().nullable().default(null),
     reads: z.record(z.string(), z.object({ at: z.string(), ok: z.boolean(), error: z.string().max(300).nullable() })).default({}),
     /** Ask (shared/ask.ts): each server's plan of reads, reused for a week while its tools are the same. */
-    plans: z.record(z.string(), z.object({ at: z.string(), hash: z.string(), calls: z.array(askCallSchema).max(ASK.calls) })).default({}),
+    plans: z.record(z.string(), savedPlanSchema).default({}),
     /** Ask: each source's last ask, a preview or a morning's: its items, the reads it ran, or why it failed. */
-    asked: z.record(z.string(), z.object({ at: z.string(), preview: z.boolean(), items: z.array(askItemSchema).max(ASK.items), calls: z.array(askCallSchema).max(ASK.calls), error: z.string().max(300).nullable() })).default({}),
+    asked: z.record(z.string(), z.object({ at: z.string(), preview: z.boolean(), items: z.array(askItemSchema).max(ASK.items), calls: z.array(askCallSchema).max(ASK.calls), error: z.string().max(300).nullable(), says: z.string().nullable().optional(), fixedAt: z.string().nullable().optional() })).default({}),
     /** The MCP endpoint sources are read from first (shared/http-mcp.ts): a URL, a key file path (never the key) and the key's header. */
     endpoint: mcpEndpointSchema.nullable().default(null),
   }).default({ on: {}, checkedAt: null, reads: {}, plans: {}, asked: {}, endpoint: null }),

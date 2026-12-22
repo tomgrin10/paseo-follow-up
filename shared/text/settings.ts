@@ -979,8 +979,6 @@ export default texts(() => ({
         "The same choice when the app's language is known. {{language}} is that language in its own name, e.g. \"Français\"."],
     },
     sourceHosts: {
-      piOnly: ["Found in Pi. The brief reads it only through Claude Code or mcpproxy: Follow-up can't keep a Pi read to read-only tools yet.",
-        "Settings → Sources line on an MCP server that only Pi (the coding agent) lists. Claude Code, Pi and mcpproxy are names, keep them."],
       viaPi: ["Pi",
         "Setup's found-servers card: how a server is reached, when Pi (the coding agent) lists it. A name, keep it."],
     },

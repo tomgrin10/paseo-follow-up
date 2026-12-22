@@ -246,6 +246,7 @@ function SourceRow({ row, first, busy, checking, previewing, sweepAt, detail, on
       {needsPreview && <View style={compact ? { marginTop: -6, marginBottom: -12 } : null}>{action("Preview", onPreview, false, "Eye", `Preview what Ask would read from ${row.label}`)}</View>}
       {ask && !row.on && (previewing || row.asked) && <AskPreview row={row} previewing={previewing} fresh={fresh} sweepAt={sweepAt} onPreview={onPreview} onToggle={onToggle} busy={busy} theme={theme} compact={compact} />}
       {ask && row.on && row.asked && !row.asked.preview && !row.asked.error && <Text style={t.meta}>{row.asked.items.length ? `Found ${row.asked.items.length} for you at ${clock(row.asked.at)}` : `Nothing for you at ${clock(row.asked.at)}`}</Text>}
+      {ask && row.on && row.asked?.fixedAt && !row.asked.error && <Text style={t.meta}>{`Its tools changed, so Follow-up worked out how to read it again (${dayOf(row.asked.fixedAt)}).`}</Text>}
       {open && detail && <View style={{ paddingTop: 8 }}>{detail.body}</View>}
     </View>
     {/* A row with nothing to open keeps the chevron's slot, so every row's switch lines up (P3-21: Review requests). */}
@@ -259,6 +260,7 @@ function SourceRow({ row, first, busy, checking, previewing, sweepAt, detail, on
   </View>;
 }
 
+const dayOf = (iso: string) => new Date(iso).toLocaleDateString([], { day: "numeric", month: "short" });
 /** A due date in the screen's voice: today, tomorrow, else "Tue 3 Mar". */
 function dueText(due: string): string {
   const d = new Date(due.length <= 10 ? `${due}T12:00:00` : due);
@@ -279,11 +281,12 @@ function AskPreview({ row, previewing, fresh, sweepAt, onPreview, onToggle, busy
   const n = a?.items.length ?? 0;
   return <View style={{ marginTop: 8, gap: 8, padding: compact ? 12 : 10, borderRadius: 6, backgroundColor: c.surface2 }}>
     {previewing
-      ? <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}><Spinner size={14} color={c.foregroundMuted} /><Text style={[t.meta, { flexShrink: 1 }]}>{`Asking ${row.label}… a fast model picks up to ${ASK.calls} read-only lookups.`}</Text></View>
+      ? <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}><Spinner size={14} color={c.foregroundMuted} /><Text style={[t.meta, { flexShrink: 1 }]}>{`Asking ${row.label}… a fast model works out what to read. Nothing can be changed.`}</Text></View>
       : a?.error
         ? <Warning text={`The preview failed: ${a.error}`} theme={theme} compact={compact} />
         : a && <>
           <Text style={t.label}>{n ? `${row.label} would add ${n === 1 ? "this" : `these ${n}`} to today's brief` : `Nothing from ${row.label} for you today`}</Text>
+          {a.says && <Text style={t.meta}>{a.says}</Text>}
           {a.items.map((it, i) => {
             const due = it.due && !/\bdue\b/i.test(it.why) ? `Due ${dueText(it.due)}` : null;
             const second = [due, it.why].filter(Boolean).join(" · ");

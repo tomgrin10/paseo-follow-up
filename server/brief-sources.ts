@@ -190,7 +190,7 @@ export class BriefSources {
     const timeZone = clockFor(file.queue, this.d.deviceZone()).timeZone;
     const r = await this.d.ask(row.server, { since, plan: file.sources.plans[row.server] ?? null, timeZone, trigger });
     await this.d.store.mutate(f => {
-      f.sources.asked[row.id] = { at: r.at, preview, items: r.items, calls: r.calls, error: r.error ? r.error.slice(0, 300) : null };
+      f.sources.asked[row.id] = { at: r.at, preview, items: r.items, calls: r.calls, error: r.error ? r.error.slice(0, 300) : null, says: r.says, fixedAt: r.fixed ? r.at : preview ? null : last?.fixedAt ?? null };
       if (r.plan) f.sources.plans[row.server!] = r.plan;
     });
   }
