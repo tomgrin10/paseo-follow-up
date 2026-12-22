@@ -6,10 +6,15 @@ import { followUpObligations } from "../shared/follow-up";
 import { scheduledText, type WorkerRunning } from "../shared/task-trigger";
 import { pendingAt } from "../shared/task-due";
 
+const RUNNING = ["running", "initializing"];
 /** What the channel needs to know about the agent when the message goes: nothing here loads it. */
 export type ScheduledAgent = { status: string; archived: boolean; workspaceId: string | null; parentAgentId?: string | null } | null;
 /** How far up an owner's parents a time trigger looks for one that isn't archived, before the main agent. */
 const OWNER_DEPTH = 6;
+/** How long a reminder counts as starting its agent on a constrained machine before the agent's own status says so. */
+export const STARTING_MS = 30_000;
+/** Why a queued reminder waits while the governor holds background work. */
+export const NO_ROOM = "waits for the machine to have room";
 export const scheduledItemId = (workspaceId: string, obligationId: string, at: string) => `scheduled:${workspaceId}:${obligationId}:${at}`;
 /** Why a time trigger didn't go out, as the task row says it ("Not sent · the agent was archived"). */
 export const NOT_SENT = { archived: "the agent was archived", workspace: "the workspace was archived", none: "the workspace has no main agent" } as const;
@@ -23,10 +28,12 @@ export const NOT_SENT = { archived: "the agent was archived", workspace: "the wo
  * task, so a crash between the two re-enqueues the same id, which the queue returns as it is. An archived workspace, an archived agent or a gone
  * agent gets nothing, and the task row says why (`notSent`); a worker down at the time fires once, late, on its first
  * pass, and the message names the reason only when it accounts for the delay (lateReason). The channel resolves the agent when it goes, waits for a running turn to end, and sends even
- * when Paseo unloaded the agent (status `closed`): it asked for this message, as with wait_for_checks (the one exception to invariant 1).
+ * when Paseo unloaded the agent (status `closed`), except on a constrained machine (`mayStart`): it asked for this message, as with wait_for_checks (the one exception to invariant 1).
  */
 export class ScheduledTasks {
   private queue: MessageQueue | null = null;
+  /** The reminder a constrained machine is starting: the next waits until its agent's turn is over. */
+  private starting: { id: string; agentId: string; at: number } | null = null;
   /** Fired triggers (tests). */
   readonly fired: { workspaceId: string; obligationId: string; at: string; sent: boolean; why: string }[] = [];
   constructor(private deps: {
@@ -41,12 +48,44 @@ export class ScheduledTasks {
     toOwner?: () => Promise<boolean>;
     /** Why a message is late (lateReason): this worker's start and the governor's holds. Unset: it gives no reason. */
     running?: () => WorkerRunning;
+    /** The governor's hold on background work; null when there is none. */
+    hold?: () => "constrained" | "critical" | null;
+    /** Whether Paseo has the agent loaded right now, without loading it. Asked only during a hold, for a due reminder. */
+    loaded?: (agentId: string) => Promise<boolean>;
     now?: () => number;
   }) {}
   private now(): number { return (this.deps.now ?? Date.now)(); }
 
-  /** After an engine pass: every due time trigger in those workspaces (all when `ids` is absent). */
+  /**
+   * Whether a reminder may start its agent while the governor holds background work: never at critical; at constrained
+   * only an agent Paseo already has loaded (reopening one takes the memory the hold protects), and one at a time. An
+   * agent mid-turn starts nothing yet, so queueing for it takes no place. Asked before a reminder is queued and again
+   * when it goes: the machine or the agent may have changed while it waited for a turn.
+   */
+  private async mayStart(id: string, agentId: string, running: boolean): Promise<boolean> {
+    const hold = this.deps.hold?.() ?? null;
+    if (!hold) { this.starting = null; return true; }
+    if (hold === "critical") return false;
+    if (running) return true;
+    if (!await (this.deps.loaded?.(agentId) ?? Promise.resolve(false)).catch(() => false)) return false;
+    const other = this.starting;
+    if (other && other.id !== id && await this.stillStarting(other)) return false;
+    // Another reminder took the place while this one was reading.
+    if (this.starting !== other) return false;
+    this.starting = { id, agentId, at: this.now() };
+    return true;
+  }
+  private async stillStarting(s: { id: string; agentId: string; at: number }): Promise<boolean> {
+    if (this.now() - s.at < STARTING_MS || this.queue?.get(s.id)?.state === "sending") return true;
+    try { return RUNNING.includes((await this.deps.agent(s.agentId))?.status ?? ""); } catch { return true; }
+  }
+
+  /**
+   * After an engine pass, or instead of one the governor holds: every due time trigger in those workspaces (all when
+   * `ids` is absent).
+   */
   async evaluate(ids?: ReadonlySet<string>): Promise<void> {
+    if (this.deps.hold?.() === "critical") return;
     const state = await this.deps.snapshot();
     const now = this.now();
     for (const w of state.workspaces) {
@@ -62,11 +101,17 @@ export class ScheduledTasks {
     // Unknown (Paseo unreachable): try on the next pass; never a guess either way.
     if (owner === undefined) return;
     const to = owner ?? w.mainAgentId;
+    const id = scheduledItemId(w.id, o.id, at);
     const agent = w.archived || owner ? null : await this.deps.agent(w.mainAgentId).catch(() => undefined);
     if (agent === undefined) return;
     const why = w.archived ? NOT_SENT.workspace : owner ? null : !w.mainAgentId ? NOT_SENT.none : !agent || agent.archived ? NOT_SENT.archived : null;
+    if (!why && this.queue && this.deps.hold?.()) {
+      const status = agent?.status ?? (await this.deps.agent(to).catch(() => null))?.status ?? "";
+      // Not now: nothing is queued or written, and the next pass asks again.
+      if (!await this.mayStart(id, to, RUNNING.includes(status))) return;
+    }
     if (!why && this.queue) {
-      this.queue.enqueue({ id: scheduledItemId(w.id, o.id, at), kind: "scheduled", key: w.id, ref: { workspaceId: w.id, obligationId: o.id, agentId: to, at },
+      this.queue.enqueue({ id, kind: "scheduled", key: w.id, ref: { workspaceId: w.id, obligationId: o.id, agentId: to, at },
         messageId: `scheduled-${o.id}-${Date.parse(at).toString(36)}`, text: scheduledText(o, at, now, this.deps.running?.() ?? null), priority: "now", state: "queued" });
     }
     if (!why && !this.queue) return;
@@ -121,7 +166,11 @@ export class ScheduledTasks {
         if (!agent || agent.archived) return { cancel: NOT_SENT.archived };
         // a-wake-never-reaches-an-archived-or-held-agent: an agent inside a Session Guard hold gets it once the hold ends.
         if (item.state === "queued" && w.taskAgents?.[to]?.paused) return { defer: "waits for the Session Guard hold to end" };
-        if (item.state === "queued" && ["running", "initializing"].includes(agent.status)) return { defer: "waits for the agent's turn to end" };
+        if (item.state === "queued" && RUNNING.includes(agent.status)) {
+          if (this.starting?.id === item.id) this.starting = null;
+          return { defer: "waits for the agent's turn to end" };
+        }
+        if (item.state === "queued" && !await this.mayStart(item.id, to, false)) return { defer: NO_ROOM };
         // Read the task after the last wait: one marked Not needed or done meanwhile never goes (invariant 349).
         if (item.state === "queued" && item.ref.obligationId) {
           const fresh = (await this.deps.snapshot()).workspaces.find(x => x.id === item.ref.workspaceId);

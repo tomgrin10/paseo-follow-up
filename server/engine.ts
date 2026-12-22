@@ -280,6 +280,9 @@ export class Engine {
       // while the machine was busy.
       const asked = !o.background && !o.affected && o.workspaceId ? (await this.store.snapshot()).workspaces.find(w => w.id === o.workspaceId && w.enable_tracking && !w.archived) : undefined;
       if (asked) await this.refreshPrs(asked); else this.skipped++;
+      // A reminder has its time (invariant 121): the held pass still looks for due ones, which reads nothing but the
+      // agent a due one is for, and ScheduledTasks says which may go on a busy machine. Nothing else runs here.
+      if (this.scheduledTasks && !this.stopped) await this.scheduledTasks.evaluate(o.affected).catch(error => console.warn(`[follow-up] couldn't send the scheduled tasks: ${error instanceof Error ? error.message : String(error)}`));
       return;
     }
     this.gateway.tickStarted?.();
