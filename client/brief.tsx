@@ -749,7 +749,8 @@ function BriefCardBody({ item, theme, layout, agentId, deps, embedded = false, s
   // A pick left on a decision that was answered elsewhere never goes out again (it would answer the whole brief).
   const sendablePicks = Object.fromEntries(Object.entries(ready(picks, words, img.images.length)).filter(([id]) => open.decisions.some(d => d.id === id)));
   const openNotes = Object.fromEntries(Object.entries(notes).filter(([id]) => notesOpen[id]));
-  const sendAll = () => void run("answers", async answerId => { const sentAt = Date.now(); await answer(cardPicks(sendablePicks, Object.fromEntries(Object.entries(words).concat(Object.keys(sendablePicks).filter(id => isOther(sendablePicks[id])).map(id => [id, wordsToSend(words[id], img, "answer")]))), openNotes), answerId); clearCard(b, where, sentAt); });
+  const sentWords = Object.fromEntries(Object.entries(words).concat(Object.keys(sendablePicks).filter(id => isOther(sendablePicks[id])).map(id => [id, wordsToSend(words[id], img, "answer")])));
+  const sendAll = () => void run("answers", async answerId => { const sentAt = Date.now(); await answer(cardPicks(sendablePicks, sentWords, openNotes), answerId); clearCard(b, where, sentAt); });
   // The keyboard's Send: every pick on a multi-decision card, or a single card's Something else once it has words.
   const otherId = !multi ? askedDecisions(open).find(d => isOther(picks[d.id]))?.id : undefined;
   // one-done-button: on an action card the keyboard sends Done (with its note), as the panel's card does.
