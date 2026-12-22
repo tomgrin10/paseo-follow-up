@@ -7,7 +7,7 @@
  * Plain JS that imports only ./agent-text.mjs, so scripts/build.mjs can inline it into the hook (types:
  * turn-checks.d.mts). Internal helpers carry a `tc` prefix so the inlined copy can't collide with the file it lands in.
  */
-import { closedHeader, doneRollupLine, dueHeader, named, nothingMovingAsk, nothingMovingHeader, restartToolsLine, ownerDueHeader, ownerDueUpdateHeader, nudgeReasonFor, stillOpenLine, stopReason, syncBookkeeping, syncCall, turnEndPrefix } from "./agent-text.mjs";
+import { UPDATES_SHOWN, closedHeader, doneRollupLine, dueHeader, named, nothingMovingAsk, nothingMovingHeader, restartToolsLine, ownerDueHeader, ownerDueUpdateHeader, nudgeReasonFor, stillOpenLine, stopReason, syncBookkeeping, syncCall, turnEndPrefix } from "./agent-text.mjs";
 
 const tcRecord = v => typeof v === "object" && v !== null && !Array.isArray(v);
 const tcAsks = v => tcRecord(v) && typeof v.question === "string" && v.question.trim().length > 0 && Array.isArray(v.options) && v.options.length > 0;
@@ -385,6 +385,8 @@ export function freshUpdates(list, said, sent) {
   const heard = [said?.said, sent?.keys].filter(k => k && typeof k === "object");
   return (Array.isArray(list) ? list : []).filter(u => u && typeof u.key === "string" && typeof u.line === "string" && !heard.some(k => Object.hasOwn(k, u.key)));
 }
+/** The updates one text names. Only these are heard: the rest stay unheard and come next time. */
+export const namedUpdates = fresh => fresh.slice(0, UPDATES_SHOWN);
 /** The hook's receipt with these updates said. A key that left scopes.json was heard and cleared, so it leaves here too. */
 export function updatesReceipt(list, said, fresh, now) {
   const listed = new Set((list ?? []).map(u => u.key)), at = new Date(now).toISOString();

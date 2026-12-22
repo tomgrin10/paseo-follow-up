@@ -235,8 +235,8 @@ const UPDATE_STATE = { done: "Done", waived: "Dropped", stuck: "Stuck", waiting:
 const oneLine = (text, max) => { const t = String(text ?? "").replace(/\s+/g, " ").trim(); return t.length > max ? `${t.slice(0, max - 1).trimEnd()}…` : t; };
 /** One updated task: its state, title, who updated it and its evidence, cut to one line. */
 export const taskUpdateLine = ({ id, title, state, by, evidence }) => `${UPDATE_STATE[state] ?? state}: ${id} "${oneLine(title, 100)}"${by ? ` (${oneLine(by, 60)})` : ""}${oneLine(evidence, 1) ? `: ${oneLine(evidence, UPDATE_EVIDENCE)}` : ""}`;
-/** The main agent's task updates as one text (hook text, tool reply or message). */
-export const taskUpdatesText = lines => [`Follow-up: ${lines.length === 1 ? "1 task was updated" : `${lines.length} tasks were updated`} since you last heard:`, ...lines.slice(0, UPDATES_SHOWN).map(l => `- ${l}`), ...(lines.length > UPDATES_SHOWN ? [`- and ${lines.length - UPDATES_SHOWN} more.`] : [])].join("\n");
+/** The main agent's task updates as one text (hook text, tool reply or message). Those past the first UPDATES_SHOWN aren't heard yet (namedUpdates). */
+export const taskUpdatesText = lines => [`Follow-up: ${lines.length === 1 ? "1 task was updated" : `${lines.length} tasks were updated`} since you last heard:`, ...lines.slice(0, UPDATES_SHOWN).map(l => `- ${l}`), ...(lines.length > UPDATES_SHOWN ? [`- and ${lines.length - UPDATES_SHOWN} more, which you'll hear next.`] : [])].join("\n");
 /** A routed PR's watch message to the agent that asked (pr-events-go-to-the-pr-owner): who has it, so it doesn't fix it too. */
 export const routedVerdictLine = (who, failing) => `With ${who}${failing ? ", who gets the repair" : ""}; merges are yours.`;
 /** wait_for_checks' reply line for routed PRs: the coordinator hears too; the caller ends its turn as usual. */

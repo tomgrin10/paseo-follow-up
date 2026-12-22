@@ -8,7 +8,7 @@ import { createHash, randomUUID } from "node:crypto";
 // One place for Follow-up's words and the one turn-end decision (shared/agent-text.mjs, shared/turn-checks.mjs).
 // scripts/build.mjs inlines both into hook-source.ts, so the copy in the data directory still imports nothing else.
 import { assistantSubagentNudge, startsSubagent, featuresOff, named, detachedNotice, quietInstruction, stopReason, nudgeReasonFor, syncBookkeeping, syncCall, checksLineFor, pollNudge, pollNudgeGitlab, workspaceText, demotedNotice, needsYouInstruction, actionInstruction, overseerInstruction, waitInstruction, backgroundWorkInstruction, runLineChange, stillOpenLine, openAskLine, unlinkedBriefLine, dispositionLine, taskUpdatesText } from "../shared/agent-text.mjs";
-import { unlinkedHandoff, isAskInput, isAgentReport, ownerBlock, readOnlyCall, pickNudges, nothingMovingBlock, closedBlock, turnEndDecision, reportCall, answerPrompt, developerPrompt, hasPartTool, sessionToolsFor, restartNoticeFor, dueBlock, bookkeepingTurn, treeFingerprint, runStat, TREE_GIT_TIMEOUT_MS, developerText, developerAsk, turnId, disposingCall, clearedTurn, pickDisposition, openWork, promisesLater, promptDone, freshUpdates, updatesReceipt } from "../shared/turn-checks.mjs";
+import { namedUpdates, unlinkedHandoff, isAskInput, isAgentReport, ownerBlock, readOnlyCall, pickNudges, nothingMovingBlock, closedBlock, turnEndDecision, reportCall, answerPrompt, developerPrompt, hasPartTool, sessionToolsFor, restartNoticeFor, dueBlock, bookkeepingTurn, treeFingerprint, runStat, TREE_GIT_TIMEOUT_MS, developerText, developerAsk, turnId, disposingCall, clearedTurn, pickDisposition, openWork, promisesLater, promptDone, freshUpdates, updatesReceipt } from "../shared/turn-checks.mjs";
 import { ProgressLog, progressLines, reduceProgressRun } from "../shared/progress-run.mjs";
 
 /** Set by the worker's prelude (shared/legacy.ts withRuntimePrelude); absent when a test imports this file. */
@@ -360,9 +360,9 @@ async function main() {
   const unheard = async () => updatesPath ? freshUpdates(updates, await json(updatesPath).catch(() => null), await json(join(directory, "hook-state", `updates-sent-${workspace.id}.json`)).catch(() => null)) : [];
   const sayUpdates = async (fresh, how) => {
     if (!fresh.length) return null;
-    const text = taskUpdatesText(fresh.map(u => u.line)), live = scopes.updates === true, now = Date.now();
-    await save(updatesPath, updatesReceipt(updates, await json(updatesPath).catch(() => null), fresh, now)).catch(() => undefined);
-    await appendFile(join(directory, "task-updates.jsonl"), JSON.stringify({ at: new Date(now).toISOString(), dryRun: !live, how, workspaceId: workspace.id, agentId, keys: fresh.map(u => u.key), text }) + "\n").catch(() => undefined);
+    const text = taskUpdatesText(fresh.map(u => u.line)), heard = namedUpdates(fresh), live = scopes.updates === true, now = Date.now();
+    await save(updatesPath, updatesReceipt(updates, await json(updatesPath).catch(() => null), heard, now)).catch(() => undefined);
+    await appendFile(join(directory, "task-updates.jsonl"), JSON.stringify({ at: new Date(now).toISOString(), dryRun: !live, how, workspaceId: workspace.id, agentId, keys: heard.map(u => u.key), text }) + "\n").catch(() => undefined);
     return live ? text : null;
   };
   // The brief nudge applies to root agents launched with FOLLOW_UP_BRIEF, tracked or not.

@@ -709,7 +709,7 @@ waiting one, and a waiting one says what moves it ("Check alert emails in stagin
     (`Obligation.unheard`: when, by whom, and `wakeAt` when it leaves something to do), as does Follow-up's own close of
     another agent's task; the main agent's own write clears the mark. `scopes.json` carries the marks on the main
     agent's entry (`updates`, a key `<id8>@<when>` and a line each: state, id, title, who, the evidence cut to one line;
-    a text names ten, then "and N more"), and it hears each once, at the first of:
+    a text names ten; the rest count as unheard and come next), and it hears each once, at the first of:
     - its next prompt (the hook's text), whatever started the turn;
     - a turn end that already continues for something else (the Stop hook);
     - where no hook runs, its next Follow-up tool result, except updates newer than the running turn;

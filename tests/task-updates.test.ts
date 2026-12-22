@@ -4,7 +4,7 @@ import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { spawn } from "node:child_process";
 import { join } from "node:path";
 import { AgentHooks } from "../server/agent-hooks";
-import { DeliveryDeferred } from "../server/delivery";
+import { ConversationGone, DeliveryDeferred } from "../server/delivery";
 import { MessageQueue } from "../server/message-queue";
 import { ownerScopes, scopes } from "../server/scopes";
 import { TaskUpdates, UPDATE_LOG } from "../server/task-updates";
@@ -14,7 +14,7 @@ import { ownedByAgent } from "../shared/coordination";
 import { NOT_A_STOP } from "../shared/landed-closes";
 import type { Obligation, State, Workspace } from "../shared/model";
 import { UPDATE_IDLE_MS, clearHeard, idleDueAt, noteUpdate, taskWords, unheardUpdates, type UpdateMode } from "../shared/task-updates";
-import { freshUpdates, turnEndDecision, updatesReceipt } from "../shared/turn-checks.mjs";
+import { freshUpdates, namedUpdates, turnEndDecision, updatesReceipt } from "../shared/turn-checks.mjs";
 import { clock, pr, workspace } from "./fixtures";
 import { hookEnv } from "./support/hook-env";
 import { tempDir } from "./support/store-temp-dir";
@@ -75,7 +75,7 @@ test("the-task-is-the-report: one line per task, at most ten, the evidence cut t
   const line = taskUpdateLine({ id: "aaaaaaaa", title: "Glaze\nbatch", state: "done", by: "Potter Fen", evidence: `First\n\nline ${"x".repeat(400)}` });
   assert.doesNotMatch(line, /\n/); assert.ok(line.length < 330); assert.match(line, /^Done: aaaaaaaa "Glaze batch" \(Potter Fen\): First line x+…$/);
   const text = taskUpdatesText(Array.from({ length: UPDATES_SHOWN + 3 }, (_, i) => `Done: job ${i}`));
-  assert.equal(text.split("\n").length, UPDATES_SHOWN + 2); assert.match(text, /13 tasks were updated/); assert.match(text, /- and 3 more\.$/);
+  assert.equal(text.split("\n").length, UPDATES_SHOWN + 2); assert.match(text, /13 tasks were updated/); assert.match(text, /- and 3 more, which you'll hear next\.$/);
   assert.doesNotMatch(text, NOT_A_STOP);
 });
 
@@ -104,8 +104,8 @@ async function hookSays(dir: string, list: ReturnType<typeof unheardUpdates>, no
   const json = (name: string) => readFile(join(dir, "hook-state", name), "utf8").then(JSON.parse, () => null);
   const said = await json("updates-kiln.json");
   const fresh = freshUpdates(list, said, await json("updates-sent-kiln.json"));
-  if (fresh.length) await writeFile(join(dir, "hook-state", "updates-kiln.json"), JSON.stringify(updatesReceipt(list, said, fresh, now)));
-  return fresh.map(u => u.line);
+  if (fresh.length) await writeFile(join(dir, "hook-state", "updates-kiln.json"), JSON.stringify(updatesReceipt(list, said, namedUpdates(fresh), now)));
+  return fresh.length ? taskUpdatesText(fresh.map(u => u.line)).split("\n") : [];
 }
 
 /** A seeded generator, so a failing day can be run again. */
@@ -115,25 +115,25 @@ const random = (seed: number) => () => { seed = (seed + 0x6d2b79f5) | 0; let t =
  * One invented day in half-minute steps: agents update tasks at random, the developer starts turns, turns end, are
  * stopped or continue, the worker restarts (mid-send too), sends fail or go unconfirmed, and the main agent is replaced.
  */
-async function day(t: { after(fn: () => unknown): void }, seed: number, faults = true) {
+async function day(t: { after(fn: () => unknown): void }, seed: number, { faults = true, tasks = 6, updates: rate = 0.12 } = {}) {
   const dir = await tempDir(t, "task-updates-");
   await mkdir(join(dir, "hook-state"), { recursive: true });
   const r = random(seed);
   let now = clock;
-  const w = kiln(Array.from({ length: 6 }, (_, i) => task(`task000${i}-x`)));
+  const w = kiln(Array.from({ length: tasks }, (_, i) => task(`task${String(i).padStart(4, "0")}-x`)));
   const state = { version: 1, workspaces: [w] } as unknown as State;
   let written = unheardUpdates(w);
   /** What each update said, whether a later one replaced it unheard, when it was heard and by which way. */
   const log = new Map<number, { at: number; wakes: boolean; id: string; replaced?: number; heard: { at: number; how: string; idle: number }[] }>();
   const agent = { id: "lead", status: "idle", archived: false, idleSince: clock, until: 0 };
   const chat: { to: string; id: string }[] = [];
-  const hear = (lines: readonly string[], how: string) => { for (const l of lines) for (const m of l.matchAll(/step (\d+)/g)) log.get(Number(m[1]))!.heard.push({ at: now, how, idle: agent.status === "idle" ? now - Math.max(agent.idleSince, log.get(Number(m[1]))!.at) : 0 }); };
+  const hear = (lines: readonly string[], how: string) => { if (/^- and \d+ more/.test(lines.at(-1) ?? "")) cut++; for (const l of lines) for (const m of l.matchAll(/step (\d+)/g)) log.get(Number(m[1]))!.heard.push({ at: now, how, idle: agent.status === "idle" ? now - Math.max(agent.idleSince, log.get(Number(m[1]))!.at) : 0 }); };
   const startTurn = async (how: string) => {
     hear(await hookSays(dir, written, now), how);
     Object.assign(agent, { status: "running", until: now + (1 + Math.floor(r() * 25)) * MIN });
   };
   let timers: { fn: () => void; at: number }[] = [];
-  let turns = 0;
+  let turns = 0, cut = 0;
   const boot = async () => {
     timers = [];
     const queue = new MessageQueue(dir, {
@@ -168,7 +168,7 @@ async function day(t: { after(fn: () => unknown): void }, seed: number, faults =
   let n = 0;
   const step = async (events: boolean) => {
     now += MIN / 2;
-    if (events && r() < 0.12) {
+    if (events && r() < rate) {
       const o = w.obligations[Math.floor(r() * w.obligations.length)]!;
       const old = o.unheard ? Number(/step (\d+)/.exec(o.evidence)?.[1] ?? 0) : 0;
       const status = (["working", "working", "done", "waiting"] as const)[Math.floor(r() * 4)]!;
@@ -196,11 +196,14 @@ async function day(t: { after(fn: () => unknown): void }, seed: number, faults =
   for (let i = 0; i < 120; i++) await step(false);
   while (agent.status === "running") await step(false);
   await startTurn("prompt");
-  return { log, turns };
+  // More than one text names: the turns after it hear the rest.
+  while (unheardUpdates(w).length) { await step(false); if (agent.status === "idle") await startTurn("prompt"); }
+  return { log, turns, cut };
 }
 
-for (const seed of [1, 2, 3, 4]) test(`the-task-is-the-report: over an invented day every update is heard exactly once (${seed})`, async t => {
-  const { log, turns } = await day(t, seed);
+for (const [seed, tasks, updates] of [[1, 6, 0.12], [2, 6, 0.12], [3, 6, 0.12], [4, 6, 0.12], [5, 30, 0.6]] as const) test(`the-task-is-the-report: over an invented day every update is heard exactly once (${seed}, ${tasks} tasks)`, async t => {
+  const { log, turns, cut } = await day(t, seed, { tasks, updates });
+  if (tasks > UPDATES_SHOWN) assert.ok(cut > 5, `texts that couldn't name every task: ${cut}`);
   const all = [...log.entries()];
   assert.ok(all.length > 200 && turns > 10, `a real day: ${all.length} updates, ${turns} messages`);
   // A replaced update may still be heard in the moment it was replaced: scopes.json is written after the store.
@@ -209,7 +212,7 @@ for (const seed of [1, 2, 3, 4]) test(`the-task-is-the-report: over an invented 
 });
 
 test("the-task-is-the-report: over an invented day no finished or stuck work waits past ten idle minutes and a pass", async t => {
-  const { log } = await day(t, 7, false);
+  const { log } = await day(t, 7, { faults: false });
   const waits = [...log.values()].filter(u => u.wakes && u.heard.length).map(u => u.heard[0]!.idle);
   assert.ok(waits.length > 50);
   assert.ok(Math.max(...waits) <= UPDATE_IDLE_MS + 2 * MIN, `${Math.max(...waits) / MIN} min`);
@@ -245,7 +248,7 @@ test("the-task-is-the-report: an idle main agent hears finished work in ten minu
   assert.ok("target" in await channel!.resolve({ ...queued[0], state: "queued" }));
   // It didn't go after all: the next turn says it.
   await channel!.project({ ...queued[0], state: "cancelled" });
-  assert.equal((await hookSays(dir, unheardUpdates(w), now)).length, 2);
+  assert.equal((await hookSays(dir, unheardUpdates(w), now)).length, 3, "a header and both tasks");
   await pass(1); assert.ok(w.obligations.every(o => !o.unheard), "heard, so the marks are gone");
   // Turned off: no marks are kept for a later switch-on.
   update(w, "aaaaaaaa-1", "agent-1", { status: "done", evidence: "Cooled" }, now); mode = "off"; await pass(1);
@@ -292,4 +295,84 @@ test("the-task-is-the-report: through the real hook, the prompt says it once; in
   assert.match(await prompt(), /1 task was updated since you last heard:\\n- Done: aaaaaaaa \\"Kiln job aaaaaaaa-1\\": Fired and cooled/);
   assert.doesNotMatch(await prompt(), /cooled/, "once");
   assert.equal((await rows()).length, 2);
+  // More than one text names: the next prompt has the rest.
+  w.obligations = Array.from({ length: 13 }, (_, i) => task(`task${String(i).padStart(4, "0")}-x`));
+  for (const o of w.obligations) update(w, o.id, o.workingAgentId!, { status: "done", evidence: "Fired" }, Date.now() + 2 * MIN);
+  await publish(true);
+  const named = async () => [...(await prompt()).matchAll(/Done: (task\d+)/g)].map(m => m[1]);
+  const first = await named(), second = await named();
+  assert.deepEqual([first.length, second.length], [10, 3]); assert.equal(new Set([...first, ...second]).size, 13);
+});
+
+/** The real queue and worker over a kiln of `n` tasks; `deliver` is Paseo (it throws what a send throws). */
+async function sending(t: { after(fn: () => unknown): void }, n: number, deliver: (to: string, text: string) => void) {
+  const dir = await tempDir(t, "task-updates-send-");
+  await mkdir(join(dir, "hook-state"), { recursive: true });
+  let now = clock, timers: { fn: () => void; at: number }[] = [];
+  const w = kiln(Array.from({ length: n }, (_, i) => task(`task${String(i).padStart(4, "0")}-x`)));
+  const agents: Record<string, { status: string; archived: boolean }> = { lead: { status: "idle", archived: false }, lead2: { status: "idle", archived: false } };
+  const queue = new MessageQueue(dir, { deliverTo: async (target, text) => { deliver(target.recipients[0]!, text); return target.recipients[0]!; }, arrived: async () => false }, { writeMs: 1 });
+  queue.now = () => now;
+  queue.timers = { set: (fn: () => void, ms: number) => { const h = { fn, at: now + ms }; timers.push(h); return h; }, clear: (h: unknown) => { timers = timers.filter(x => x !== h); } } as never;
+  const updates = new TaskUpdates(dir, { snapshot: async () => ({ workspaces: [w] }) as never, mode: async () => "live", now: () => now, agent: async id => agents[id] ?? null, clear: async (_i, heard) => { clearHeard(w, heard!); } });
+  updates.attachQueue(queue); await queue.load(); queue.start();
+  t.after(async () => { queue.stop(); await queue.writer.flush(); });
+  const run = async (minutes: number) => { for (let i = 0; i < minutes * 2; i++) { now += MIN / 2; await updates.evaluate(); for (const x of timers.filter(x => x.at <= now)) { timers = timers.filter(y => y !== x); x.fn(); } await queue.idle(); } };
+  const done = (i: number) => update(w, w.obligations[i]!.id, w.obligations[i]!.workingAgentId!, { status: "done", evidence: `Fired ${i}` }, now);
+  return { w, agents, queue, run, done, dir, now: () => now };
+}
+const failed = (q: MessageQueue) => q.list({}).items.filter(i => i.kind === "updates" && i.state === "failed").length;
+
+test("the-task-is-the-report: a main agent whose conversation is gone gets one try, and the next one hears it all", async t => {
+  const got: string[] = []; let text = "";
+  const r = await sending(t, 2, (to, words) => { got.push(to); if (to === "lead") throw new ConversationGone("lead", "gone"); text += words; });
+  r.done(0); await r.run(240);
+  assert.deepEqual(got, ["lead"], "the same agent isn't tried over and over"); assert.equal(failed(r.queue), 1, "and nothing piles up");
+  r.w.mainAgentId = "lead2"; r.done(1); await r.run(15);
+  assert.deepEqual(got, ["lead", "lead2"]); assert.match(text, /Fired 0/); assert.match(text, /Fired 1/);
+  assert.equal(failed(r.queue), 0); assert.equal(unheardUpdates(r.w).length, 0);
+});
+
+test("the-task-is-the-report: a gone main agent that hears updates again gets idle messages again", async t => {
+  const got: string[] = []; let gone = true;
+  const r = await sending(t, 2, to => { got.push(to); if (gone) throw new ConversationGone("lead", "gone"); });
+  r.done(0); await r.run(15); gone = false;
+  assert.ok((await hookSays(r.dir, unheardUpdates(r.w), r.now())).length, "its own turn says it");
+  r.done(1); await r.run(15);
+  assert.deepEqual(got, ["lead", "lead"]); assert.equal(failed(r.queue), 0);
+});
+
+test("the-task-is-the-report: past ten tasks, the ones a message didn't name come in the next", async t => {
+  const texts: string[] = [];
+  const r = await sending(t, 13, (_to, text) => { texts.push(text); });
+  for (let i = 0; i < 13; i++) r.done(i);
+  await r.run(12); assert.equal(texts.length, 1); assert.equal(unheardUpdates(r.w).length, 3, "only the ten it named are heard");
+  await r.run(20); assert.equal(texts.length, 2);
+  for (const o of r.w.obligations) assert.equal(texts.join("\n").split(`Done: ${o.id.slice(0, 8)}`).length - 1, 1, `${o.id} is named once`);
+  assert.equal(unheardUpdates(r.w).length, 0);
+});
+
+test("the-task-is-the-report: past ten tasks, a tool reply and a dry run mark only what they named", async t => {
+  const r = await sending(t, 13, () => undefined);
+  for (let i = 0; i < 13; i++) r.done(i);
+  let mode: UpdateMode = "live";
+  const updates = new TaskUpdates(r.dir, { snapshot: async () => ({ workspaces: [r.w] }) as never, mode: async () => mode, agent: async () => r.agents.lead!, clear: async () => undefined, now: () => r.now() + UPDATE_IDLE_MS });
+  assert.match((await updates.forReply("lead", null))!, /and 3 more/);
+  mode = "dry-run"; await updates.forReply("lead", null);
+  const log = (await readFile(join(r.dir, UPDATE_LOG), "utf8")).trim().split("\n").map(l => JSON.parse(l));
+  assert.deepEqual(log.map(l => l.keys.length), [10, 3]);
+});
+
+for (const how of ["replaced", "busy", "archived"] as const) test(`the-task-is-the-report: a send that never arrived doesn't go again to a main agent that is ${how}`, async t => {
+  const got: string[] = [];
+  const r = await sending(t, 1, to => {
+    got.push(to);
+    if (got.length > 1) return;
+    if (how === "replaced") r.w.mainAgentId = "lead2"; else if (how === "busy") r.agents.lead!.status = "running"; else r.agents.lead!.archived = true;
+    throw new Error("socket closed");
+  });
+  r.done(0); await r.run(60);
+  assert.deepEqual(got, how === "replaced" ? ["lead", "lead2"] : ["lead"]);
+  // The claims came back: its next turn, or the next main agent, hears it.
+  if (how !== "replaced") assert.match((await hookSays(r.dir, unheardUpdates(r.w), r.now())).join(), /Fired 0/);
 });

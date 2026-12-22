@@ -132,6 +132,7 @@ export function openWork(tool: unknown, input: unknown): "handoff" | "background
 export function promisesLater(text: unknown): boolean;
 /** 876.2: the finished-task keys in the roll-up the agent hasn't heard counted. */
 export function freshUpdates<U extends { key: string; line: string }>(list: readonly U[] | null | undefined, said: { said?: Record<string, unknown> } | null | undefined, sent: { keys?: Record<string, unknown> } | null | undefined): U[];
+export function namedUpdates<U extends { key: string; line: string }>(fresh: readonly U[]): U[];
 export function updatesReceipt(list: readonly { key: string }[] | null | undefined, said: { said?: Record<string, string> } | null | undefined, fresh: readonly { key: string }[], now: number): { said: Record<string, string>; at: string };
 export function freshDone(rollup: { done?: Record<string, string> } | null | undefined, heard: Record<string, unknown> | null | undefined): number;
 /** a-count-never-costs-a-turn (876.2): the count for the next prompt's hook text, and the receipt to save with it. */

@@ -5,7 +5,9 @@
    else, or, while it is idle, in one message ten minutes after the first unheard update that leaves something to do. A
    later update of the same task replaces the earlier line and keeps that clock. Only work another agent handed over
    that is done or stuck (nothing named moves it) may send the message: never work still going, an agent's own task or
-   Follow-up's own close. It never goes into a running turn, and never to an archived or replaced main agent. The
+   Follow-up's own close. It never goes into a running turn, and never to an archived or replaced main agent, a resend included. One that failed
+   because the main agent's conversation is gone never keeps the next main agent's back. A text names at most ten tasks,
+   and only those it names are heard; the rest come next. The
    receipts are the workspace's (the hook's and the worker's, one writer each), so a new main agent hears what the last
    one didn't. A direct message between agents is never held or rewritten. An agent is told that no message is needed
    only while this is live, and only where it can write the task. Ships as a dry run (`task_updates.dry_run`, on): the

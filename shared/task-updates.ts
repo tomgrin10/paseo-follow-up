@@ -47,10 +47,10 @@ function stuck(o: Obligation, w: Workspace, now: number): boolean {
   return (o.status === "waiting" || o.status === "pending") && !namedWake(o as never, w as never, now, { recheck: false });
 }
 
-/** The workspace's updates its main agent hasn't heard: what leaves something to do first, then the newest. */
+/** The workspace's updates its main agent hasn't heard: what leaves something to do first, longest waiting first, then the newest. */
 export function unheardUpdates(w: Pick<Workspace, "obligations" | "taskAgents">): TaskUpdate[] {
   return w.obligations.flatMap(o => o.unheard && !o.movedTo ? [{ o, report: o.unheard }] : [])
-    .sort((a, b) => Number(!!b.report.wakeAt) - Number(!!a.report.wakeAt) || b.report.at.localeCompare(a.report.at))
+    .sort((a, b) => Number(!!b.report.wakeAt) - Number(!!a.report.wakeAt) || (a.report.wakeAt ?? "").localeCompare(b.report.wakeAt ?? "") || b.report.at.localeCompare(a.report.at))
     .map(({ o, report }) => ({
       key: updateKey({ id: o.id, unheard: report }),
       line: taskUpdateLine({ id: id8(o.id), title: o.title, state: report.wakeAt && o.status !== "done" ? "stuck" : o.status, by: report.by ? w.taskAgents?.[report.by]?.title ?? null : null, evidence: o.evidence }),

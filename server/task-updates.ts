@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { appendFile, readFile, rename, stat } from "node:fs/promises";
 import { join } from "node:path";
 import { taskUpdatesText } from "../shared/agent-text.mjs";
-import { freshUpdates } from "../shared/turn-checks.mjs";
+import { freshUpdates, namedUpdates } from "../shared/turn-checks.mjs";
 import type { State, Workspace } from "../shared/model";
 import type { QueueItem } from "../shared/queue";
 import { idleDueAt, unheardUpdates, type TaskUpdate, type UpdateMode } from "../shared/task-updates";
@@ -75,21 +75,37 @@ export class TaskUpdates {
       const heard = new Set(all.map(u => u.key).filter(k => hook?.said && Object.hasOwn(hook.said, k) || claims.keys[k]?.item === null));
       if (heard.size) await this.deps.clear(w.id, heard);
       const fresh = freshUpdates(all, hook, claims);
-      const dueAt = idleDueAt(fresh, Math.max(...[hook?.at, claims.at].map(t => t ? Date.parse(t) : 0)));
+      const heardAt = Math.max(...[hook?.at, claims.at].map(t => t ? Date.parse(t) : 0));
+      const dueAt = idleDueAt(fresh, heardAt);
       if (dueAt === null || this.now() < dueAt) continue;
-      await this.wake(w, fresh, mode);
+      await this.wake(w, fresh, mode, heardAt);
     }
   }
 
   /** The one message to a main agent that stayed idle. A running, archived or held one gets none: the next pass looks again. */
-  private async wake(w: Workspace, fresh: TaskUpdate[], mode: UpdateMode): Promise<void> {
-    if (w.taskAgents?.[w.mainAgentId]?.paused || this.queue?.list({ key: w.id }).items.some(i => i.kind === "updates")) return;
+  private async wake(w: Workspace, fresh: TaskUpdate[], mode: UpdateMode, heardAt: number): Promise<void> {
+    if (w.taskAgents?.[w.mainAgentId]?.paused || await this.holds(w, heardAt)) return;
     const agent = await this.deps.agent(w.mainAgentId).catch(() => null);
     if (!agent || agent.archived || busy(agent)) return;
     const text = taskUpdatesText(fresh.map(u => u.line));
     if (mode === "dry-run") { await this.said(w.id, w.mainAgentId, fresh, "idle", mode, text); return; }
     const messageId = randomUUID();
-    this.queue?.enqueue({ id: `updates:${w.id}:${messageId}`, kind: "updates", key: w.id, ref: { workspaceId: w.id, agentId: w.mainAgentId, keys: fresh.map(u => u.key).join(",") }, messageId, text, priority: "now", state: "queued" });
+    this.queue?.enqueue({ id: `updates:${w.id}:${messageId}`, kind: "updates", key: w.id, ref: { workspaceId: w.id, agentId: w.mainAgentId, keys: namedUpdates(fresh).map(u => u.key).join(",") }, messageId, text, priority: "now", state: "queued" });
+  }
+
+  /**
+   * Whether an earlier message keeps a new one back: one still on its way, or one that failed because this main agent's
+   * conversation is gone (trying again fails the same way). A failed one is dropped once it says nothing any more: the
+   * workspace has another main agent, or this one heard updates since.
+   */
+  private async holds(w: Workspace, heardAt: number): Promise<boolean> {
+    let held = false;
+    for (const i of this.queue?.list({ key: w.id }).items ?? []) {
+      if (i.kind !== "updates") continue;
+      const over = i.state === "failed" && (i.ref.agentId !== w.mainAgentId || heardAt > Date.parse(i.envelope?.at ?? i.createdAt));
+      if (over) await this.queue!.cancel(i.id, "The agent's conversation was gone; its updates go to the main agent the workspace has now."); else held = true;
+    }
+    return held;
   }
 
   /**
@@ -122,22 +138,33 @@ export class TaskUpdates {
         if (!agent || agent.archived) return { cancel: "The agent was archived, so the task updates weren't sent." };
         // Sent already, maybe: only the arrival check decides (a-message-is-saved-before-sent-and-arrives-once).
         if (item.state !== "queued") return { target: { workspaceId, recipients: [agentId] } };
-        if (!w || w.mainAgentId !== agentId) return { cancel: "The workspace has another main agent, which hears them." };
-        if (await this.deps.mode() !== "live") return { cancel: "Task updates were turned off." };
-        // It works again: that turn's own start or end says what is new, or the next pass once it is idle.
-        if (busy(agent)) return { cancel: "The agent started a turn before it went." };
-        const keys = item.ref.keys!.split(",");
-        const hook = await this.hookReceipt(workspaceId);
-        let ours = true;
-        await this.change(workspaceId, c => {
-          const open = freshUpdates(unheardUpdates(w), hook, { keys: Object.fromEntries(Object.entries(c.keys).filter(([, v]) => v.item !== item.id)) });
-          ours = keys.every(k => open.some(u => u.key === k));
-          for (const k of keys) if (ours) c.keys[k] = { at: this.iso(), item: item.id };
-        });
-        return ours ? { target: { workspaceId, recipients: [agentId] } } : { cancel: "Its updates were heard or changed before it went." };
+        const why = await this.claim(item, w, agent);
+        return why ? { cancel: why } : { target: { workspaceId, recipients: [agentId] } };
+      },
+      // The chat shows it never arrived, so it is about to go again: only if it would still go the first time.
+      beforeResend: async item => {
+        const w = (await this.deps.snapshot()).workspaces.find(x => x.id === item.ref.workspaceId);
+        return this.claim(item, w, await this.deps.agent(item.ref.agentId!));
       },
       project: item => this.project(item),
     });
+  }
+  /** Claims a message's updates just before it goes, or says why it doesn't go any more. */
+  private async claim(item: QueueItem, w: Workspace | undefined, agent: WakeAgent): Promise<string | null> {
+    if (!agent || agent.archived) return "The agent was archived, so the task updates weren't sent.";
+    if (!w || w.archived || w.mainAgentId !== item.ref.agentId) return "The workspace was archived or has another main agent, which hears them.";
+    if (await this.deps.mode() !== "live") return "Task updates were turned off.";
+    // It works again: that turn's own start or end says what is new, or the next pass once it is idle.
+    if (busy(agent)) return "The agent started a turn before it went.";
+    const keys = item.ref.keys!.split(",");
+    const hook = await this.hookReceipt(w.id);
+    let ours = true;
+    await this.change(w.id, c => {
+      const open = freshUpdates(unheardUpdates(w), hook, { keys: Object.fromEntries(Object.entries(c.keys).filter(([, v]) => v.item !== item.id)) });
+      ours = keys.every(k => open.some(u => u.key === k));
+      for (const k of keys) if (ours) c.keys[k] = { at: this.iso(), item: item.id };
+    });
+    return ours ? null : "Its updates were heard or changed before it went.";
   }
   private async project(item: QueueItem): Promise<void> {
     const sent = item.state === "sent";
@@ -151,8 +178,9 @@ export class TaskUpdates {
     if (sent && mine.length) await this.log({ dryRun: false, how: "idle", workspaceId: item.ref.workspaceId!, agentId: item.ref.agentId!, keys: mine, text: item.text });
   }
 
-  /** Receipts these updates as heard, and logs them. */
-  private async said(workspaceId: string, agentId: string, updates: readonly TaskUpdate[], how: string, mode: UpdateMode, text: string): Promise<void> {
+  /** Receipts the updates this text named as heard, and logs them. */
+  private async said(workspaceId: string, agentId: string, fresh: readonly TaskUpdate[], how: string, mode: UpdateMode, text: string): Promise<void> {
+    const updates = namedUpdates(fresh);
     await this.change(workspaceId, c => { const at = this.iso(); c.at = at; for (const u of updates) c.keys[u.key] = { at, item: null }; });
     await this.log({ dryRun: mode === "dry-run", how, workspaceId, agentId, keys: updates.map(u => u.key), text });
   }
