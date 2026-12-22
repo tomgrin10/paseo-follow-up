@@ -9,6 +9,7 @@ import { mergeBlockers } from "../shared/pr-actions";
 import { mergeScope, mergeWords } from "../shared/merge-click";
 import { heldMerges, needsYou, queueFixing } from "../shared/attention";
 import { undoToast } from "../shared/pr-undo";
+import { prRowStatus } from "../shared/pr-status";
 import { setReviewRules } from "../shared/pr-workflow";
 import { mergedParent, QUEUE_RETRY_MS, repairable } from "../shared/send-decision";
 import { watchVerdict, type CheckWatch, type WatchedPr } from "../shared/check-watch";
@@ -874,4 +875,79 @@ test("1239.2: a queue that can't merge it ends the wait at once, unless it could
   const just = watchVerdict(wait(), stuck, NOW); assert.equal(just.fire, null, "the agent may have just pushed the fix"); assert.equal(just.next.queued, "stuck");
   assert.equal(watchVerdict(just.next, waited(), NOW).next.queued, "in");
   assert.equal(watchVerdict(just.next, { ...stuck, snapshot: { ...stuck.snapshot!, observedAt: new Date(NOW + 11 * 60_000).toISOString() } }, NOW + 11 * 60_000).fire?.kind, "queue-stuck");
+});
+
+// ── Queues that work otherwise: every PR gets the label, or only a status ────
+
+const EACH: RepoQueue = { kind: "label", label: "merge", check: "acme-queue", from: "setting", every: true };
+const SHOWN: RepoQueue = { kind: "other", label: null, check: "acme-queue", from: "setting" };
+
+test("OTHERQ: only the setting says every PR needs the label; landed stacks labelled throughout are left to the developer", () => {
+  assert.deepEqual(resolveQueue({ setting: { kind: "label", label: "merge", check: "acme-queue", every: true }, graphite: false }), EACH);
+  assert.equal("every" in resolveQueue({ setting: { kind: "label", label: "merge", every: false }, graphite: false }), false);
+  assert.equal(queueSettingsLine(EACH).text, "Adds the label merge to every PR of a stack");
+  const stack = (lower: Node[]) => [landed(1, { events: [label("merge"), moved("b2")] }), landed(2, { by: null, events: lower }), ...singles(SURE_STACKS + 1).slice(2)];
+  assert.equal(detectQueue(repo({ landed: stack([label("merge")]) })).queue?.kind, "other");
+  assert.deepEqual(detectQueue(repo({ landed: stack([]) })).queue, LQ, "one landed under the label without its own: the top one is enough");
+});
+
+test("OTHERQ: a PR is queued by its own label only", () => {
+  const rows = [250, 251, 252].map((n, i) => ({ repo: "example/app", number: n, open: true, head: `b${n}`, base: i ? `b${n - 1}` : "main", labels: n === 252 ? ["merge"] : [], queue: EACH }));
+  assert.equal(coveredBelow(rows).size, 0);
+  assert.equal(coveredBelow(rows.map(r => ({ ...r, queue: LQ }))).size, 2);
+});
+
+test("OTHERQ: a stack joins with the label on each PR, lowest first; a failed write says which got it", async () => {
+  const q = { queue: EACH }; const act = (f: ReturnType<typeof fake>, prs: Pr[], a: "merge" | "dequeue" = "merge") => new PrActions(null as never, f.github as never, f.graphite as never, { close() {} } as never).inboxAct(a, prs, {});
+  const prs = three([q, q, q]); const f = fake(prs); const out = await act(f, prs);
+  assert.deepEqual([out.state, out.merge], ["submitted", "queued"], out.result);
+  assert.deepEqual(f.calls, ["+merge #250", "+merge #251", "+merge #252"]);
+  const part = three([{ ...q, labels: ["merge"] }, q, q]); const g = fake(part); const rest = await act(g, part);
+  assert.deepEqual(g.calls, ["+merge #251", "+merge #252"], "one already in keeps its label");
+  assert.match(rest.result, /^Added #251, #252 to the merge queue/);
+  const h = fake(prs); h.github.queueLabel = async p => { if (p.number === 251) throw new Error("GitHub said no"); h.calls.push(`+ #${p.number}`); };
+  const failed = await act(h, prs);
+  assert.notEqual(failed.state, "submitted"); assert.deepEqual(h.calls, ["+ #250"]);
+  assert.match(failed.result, /^Added #250 to the merge queue\. Then #251: GitHub said no/);
+  assert.equal(mergeScope({ prs }, "example/app#252")?.detail, "Adds the label to #250, #251 and #252, lowest first");
+});
+
+test("OTHERQ: Remove takes the labelled PRs above along and says how many; Undo takes the whole join back", async t => {
+  const on = { queue: EACH, labels: ["merge"] }; const b = box(stackOf3([on, on, on]));
+  assert.deepEqual([250, 251, 252].map(n => at(b, n).primary?.label), ["Remove 3 from merge queue", "Remove 2 from merge queue", "Remove from merge queue"]);
+  assert.equal(at(box(stackOf3([on, on, { queue: EACH }])), 250).primary?.label, "Remove 2 from merge queue", "the one with no label isn't in it");
+  const { box: page, acts } = await pageBox(t, () => threeNodes(), { labelQueues: { known: () => EACH, want: () => undefined }, queueFor: () => EACH });
+  const out = await page.batch("merge", ["example/app#252"]);
+  assert.deepEqual(acts, [{ action: "merge", chain: [250, 251, 252] }]);
+  const undo = undoToast("merge", out.results)!;
+  assert.deepEqual([undo.message, undo.runs[0]!.keys.length], ["Added 3 PRs to the merge queue", 3]);
+  const back = await page.batch("dequeue", undo.runs[0]!.keys);
+  assert.deepEqual(back.refused, []);
+  assert.deepEqual(acts.slice(1), [252, 251, 250].map(n => ({ action: "dequeue", chain: [n] })), "each once, the top first");
+});
+
+test("OTHERQ: fast-track puts both labels on each PR, the ones already queued too", async t => {
+  const q: RepoQueue = { ...EACH, fast: "merge-first" };
+  const { box: page, acts } = await pageBox(t, () => threeNodes([{ labels: { nodes: [{ name: "merge" }] } }]), { labelQueues: { known: () => q, want: () => undefined }, queueFor: () => q });
+  await page.batch("fast_track", ["example/app#252"]);
+  assert.deepEqual(acts, [{ action: "fast_track", chain: [250, 251, 252] }]);
+});
+
+test("OTHERQ.2: a queue set by its check alone shows its line, and nothing merges there", async () => {
+  assert.deepEqual(resolveQueue({ setting: { kind: "other", check: "acme-queue" }, graphite: false }), SHOWN);
+  assert.equal(queueSettingsLine(SHOWN).text, "Shows the status check acme-queue");
+  const line = { title: "Queued, 3rd in line", url: "https://queue.example.com/3" };
+  const r = at(box([inboxPr(270, { queue: SHOWN, queueCheck: line })]), 270);
+  assert.equal(r.section, "ready", "never called queued by Follow-up"); assert.deepEqual([r.word.text, r.word.url], [line.title, line.url]);
+  assert.equal(r.primary, null); assert.equal(mergeState(r).text, line.title); assert.equal(refuseWhy("merge", r), "merges another way here");
+  assert.equal(at(box([inboxPr(270, { queue: SHOWN })]), 270).word.text, "Merges another way here");
+  const node = pageNode(270, checksOn([run("test", "COMPLETED", "SUCCESS"), MINE]));
+  assert.deepEqual([parsePrNode(node, ["kai-dev"], new Set(), SHOWN)!.checks.state, parsePrNode(node, ["kai-dev"], new Set(), SHOWN)!.queueCheck?.title], ["passed", line.title]);
+  const prs = [tracked(270, { queue: SHOWN, queueCheck: line })];
+  assert.match(mergeBlockers(prs[0]!)[0]!, /only shows its status/); assert.equal(prRowStatus(prs[0]!).label, line.title);
+  assert.equal(prQueueState(prs[0]!), null);
+  for (const action of ["merge", "auto_merge", "fast_track", "dequeue"] as const) {
+    const f = fake(prs); const out = await new PrActions(null as never, f.github as never, f.graphite as never, { close() {} } as never).inboxAct(action, prs, {});
+    assert.deepEqual([out.state, f.calls], ["failed", []], action);
+  }
 });

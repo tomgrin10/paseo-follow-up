@@ -1052,8 +1052,10 @@ export class PrInbox {
         mergeAsked({ [repoKey(parsePrKey(run.key)?.repo ?? "")]: record });
       }
       for (const r of chain) {
-        // A label queue's label went on the top PR alone, so that one row's Undo takes the whole stack out again.
-        const undo = stacked && out.state === "submitted" && out.merge === "queued" && r === chain.at(-1) && labelQueue(inbox.rows.get(r.key)?.pr.queue);
+        // A label queue's label went on the top PR alone, so that one row's Undo takes the whole stack out again; on each
+        // PR where every one needs it (invariant OTHERQ), so each has its own.
+        const joined = inbox.rows.get(r.key)?.pr.queue;
+        const undo = stacked && out.state === "submitted" && out.merge === "queued" && labelQueue(joined) && (r === chain.at(-1) || !!joined.every);
         this.put(r.key, batch, { batch, action, state: out.state, result: out.result, at: this.now(), ...(out.state === "submitted" && out.merge === "queued" ? { queued: true } : {}), ...(undo ? { undo: true } : {}), ...(action === "add_reviewers" && out.state === "submitted" && who.length ? { reviewers: who } : {}) });
         results.push({ key: r.key, state: out.state, result: out.result, ...(action === "add_reviewers" && out.state === "submitted" && who.length ? { reviewers: who } : {}), ...(undo ? { undo: true } : {}) });
         const slot = writeSlot(action);

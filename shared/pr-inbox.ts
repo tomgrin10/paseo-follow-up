@@ -19,7 +19,7 @@ import { waitingOnWords } from "./pr-ownership";
 import { hasReviewers, reviewerConfig, reviewerConfigSchema, type ReviewerConfig } from "./reviewers";
 import { NO_PRESET, lastAskedSchema, presetWords, reviewerPreset, type LastAsked, type ReviewerPreset } from "./reviewer-preset";
 import { filterItems } from "./search";
-import { blockedByDesign, hasLabel, inQueue, labelQueue, queueButton, queueStuck, queueCheckSchema, queueEntrySchema, queueEventSchema, queueState, queueWords, repoQueueSchema, type QueueState } from "./merge-queue";
+import { blockedByDesign, hasLabel, inQueue, labelQueue, otherWords, queueButton, queueStuck, queueCheckSchema, queueEntrySchema, queueEventSchema, queueState, queueWords, removeButton, repoQueueSchema, statusOnly, type QueueState } from "./merge-queue";
 import { lazySchema } from "./lazy-schema";
 
 /** The page's name before any read, and in Settings (the feature's own name; the settings index reads static labels). */
@@ -509,7 +509,7 @@ export function wordOf(p: InboxPr, section: SectionId, parent: InboxPr | null, n
     const who = reviewerOf(p, "changes");
     return changesAsk(p) ? { text: `Changes requested${who ? ` · ${who}` : ""}`, tone: "warning" } : { text: `${open} unresolved`, tone: "warning" };
   }
-  if (section === "ready" && p.queue?.kind === "other") return { text: english("prs.queue.other"), tone: "muted", queue: true };
+  if (section === "ready" && p.queue?.kind === "other") return { ...otherWords(p.queue, p.queueCheck), tone: "muted", queue: true };
   if (section === "ready") return parent ? stackedWord(p, parent) : { text: p.decision === "none" ? "" : "Approved", tone: "approved" };
   if (section === "noreviewers") return parent ? { text: `No reviewers · after ${refOf(parent.repo, parent.number)}`, tone: "muted" } : { text: "", tone: "muted" };
   if (section === "author") {
@@ -570,6 +570,17 @@ export function mergeCount(p: InboxPr, stacks: Map<string, Stack>, now = Date.no
   return open.slice(0, i + 1).every(stackReady) ? i + 1 : 0;
 }
 
+/**
+ * The PRs Remove from merge queue takes out, top first: this one, and where every PR has the label itself (invariant
+ * OTHERQ), the labelled ones stacked on it. Left in, they would merge on their own once this one lands some other way.
+ */
+export function leavesWith(p: InboxPr, stacks: Map<string, Stack>): InboxPr[] {
+  const q = p.queue;
+  if (!labelQueue(q) || !q.every) return [p];
+  const open = stacks.get(prKey(p))?.prs.filter(x => x.state === "OPEN") ?? [p];
+  return open.slice(open.findIndex(x => prKey(x) === prKey(p))).filter(x => prKey(x) === prKey(p) || x.author.login === p.author.login && hasLabel(x.labels, q.label)).reverse();
+}
+
 /** Whether the developer may request reviews on it (Triage and up; canMerge on an older read). */
 export const canAsk = (p: Pick<InboxPr, "canMerge" | "canRequest">) => p.canRequest ?? p.canMerge;
 /** A row the developer can't request reviews on says who can, instead of a button GitHub would refuse. */
@@ -589,7 +600,7 @@ function primaryOf(section: SectionId, p: InboxPr, n: number, asks = true, botto
     // A queued repository's Merge adds to its queue and says so (invariant 829), the scope still in the label.
     // GitHub's queue takes the stack's base only, the rest after it lands, so the label names that PR; Graphite's takes
     // the whole stack at once.
-    case "ready": return p.queue?.kind === "other" ? { action: "set_queue", label: english("prs.queue.settings.open") } : n === 0 ? null : { action: "merge", label: p.queue?.kind === "github" && n > 1 ? english("prs.queue.addPr", { pr: refOf(bottom.repo, bottom.number) }) : p.queue && p.queue.kind !== "none" ? queueButton(n) : n > 1 ? `Merge ${n}` : "Merge" };
+    case "ready": return statusOnly(p.queue) ? null : p.queue?.kind === "other" ? { action: "set_queue", label: english("prs.queue.settings.open") } : n === 0 ? null : { action: "merge", label: p.queue?.kind === "github" && n > 1 ? english("prs.queue.addPr", { pr: refOf(bottom.repo, bottom.number) }) : p.queue && p.queue.kind !== "none" ? queueButton(n) : n > 1 ? `Merge ${n}` : "Merge" };
     // Nobody to suggest: the same button opens the picker (invariant 395), never a click that fails.
     case "noreviewers": return canAsk(p) ? { action: "add_reviewers", label: asks ? "Add reviewers" : "Pick reviewers…" } : null;
     case "waiting": if (p.workspace && p.repair && p.checks.state === "failed") return SEND_FIX;
@@ -597,7 +608,7 @@ function primaryOf(section: SectionId, p: InboxPr, n: number, asks = true, botto
       if (blockedByDesign(p.queue)) return labelQueue(p.queue) && n > 0 ? { action: "merge", label: queueButton(n) } : null;
       return p.draft ? null : { action: "auto_merge", label: p.autoMerge ? "Auto-merge on" : "Auto-merge" };
     case "drafts": return { action: "ready", label: "Ready for review" };
-    case "merging": return labelQueue(p.queue) && p.state === "OPEN" && !p.queueAbove && hasLabel(p.labels, p.queue.label) ? { action: "dequeue", label: english("prs.queue.remove") } : null;
+    case "merging": return labelQueue(p.queue) && p.state === "OPEN" && !p.queueAbove && hasLabel(p.labels, p.queue.label) ? { action: "dequeue", label: removeButton(n) } : null;
     default: return null;
   }
 }
@@ -644,7 +655,7 @@ export function buildInbox({ prs, logins, now, seen = {}, repo = null, sections:
     const i = open.indexOf(p);
     const parent = i > 0 ? open[i - 1]! : null;
     const stack = open.length > 1 && p.state === "OPEN" ? { at: i + 1, of: open.length, id: s.id } : null;
-    const n = section === "ready" || section === "waiting" && labelQueue(p.queue) ? mergeCount(p, stacks, now) : 1;
+    const n = section === "ready" || section === "waiting" && labelQueue(p.queue) ? mergeCount(p, stacks, now) : section === "merging" ? leavesWith(p, stacks).length : 1;
     const key = prKey(p);
     // Only a PR Add reviewers can take gets whom it would ask (the developer's own, open, ready, with nobody on it).
     const preset = mineOf(p, logins) && p.state === "OPEN" && !p.draft && !hasReviewers(p) && canAsk(p) ? reviewerPreset({ pr: p, prs, logins, config: reviewers, lastAsked }) : null;
@@ -1043,12 +1054,16 @@ export function batchPlan(action: BatchKind, keys: readonly string[], inbox: Pic
     for (const r of take) {
       const s = inbox.stacks.get(r.key); if (!s) continue;
       const open = s.prs.filter(p => p.state === "OPEN");
-      // In a label queue a parent already queued stays as it is: the label on the top PR lands it too.
-      for (const p of open.slice(0, open.findIndex(p => prKey(p) === r.key))) if (!(labelQueue(p.queue) && inQueue(inboxQueueState(p, Date.now()))) && !chosen.has(prKey(p))) { chosen.add(prKey(p)); first.push(prKey(p)); }
+      // In a label queue a parent already queued stays as it is, unless each PR needs the fast-track label itself.
+      for (const p of open.slice(0, open.findIndex(p => prKey(p) === r.key))) if (!(labelQueue(p.queue) && inQueue(inboxQueueState(p, Date.now())) && !(action === "fast_track" && p.queue.every && p.queue.fast && !hasLabel(p.labels, p.queue.fast))) && !chosen.has(prKey(p))) { chosen.add(prKey(p)); first.push(prKey(p)); }
     }
     const order = (key: string) => { const s = inbox.stacks.get(key); return [s?.id ?? key, s ? s.prs.findIndex(p => prKey(p) === key) : 0] as const; };
     const runs = [...chosen].sort((a, b) => { const [sa, ia] = order(a); const [sb, ib] = order(b); return sa === sb ? ia - ib : sa.localeCompare(sb); });
     return { action, runs: runs.map(key => ({ key, head: inbox.rows.get(key)?.pr.headSha ?? "" })), refused, first };
+  }
+  if (action === "dequeue") {
+    const chosen = new Set(take.flatMap(r => leavesWith(r.pr, inbox.stacks).map(prKey)));
+    return { action, runs: [...chosen].map(key => ({ key, head: inbox.rows.get(key)?.pr.headSha ?? "" })), refused, first };
   }
   if (action === "add_reviewers") return { action, runs: take.map(r => ({ key: r.key, head: r.pr.headSha, reviewers: picked?.length ? [...picked] : r.preset!.reviewers.map(x => x.login) })), refused, first };
   return { action, runs: take.map(r => ({ key: r.key, head: r.pr.headSha })), refused, first };
@@ -1106,7 +1121,7 @@ export function mergeState(r: Row, now = Date.now()): { text: string; tone: Tone
   // The pane head says what the row says: a merge would land in a dead branch (invariant 1014).
   if (p.baseMerged) return { text: baseMergedStatus(p.baseMerged, p.repo), tone: "warning" };
   // Merge N's scope takes the PRs below it, so a ready row's word says what its button does, not that it's blocked.
-  if (r.section === "ready" && p.queue?.kind === "other") return { text: english("prs.queue.other"), tone: "muted" };
+  if (r.section === "ready" && p.queue?.kind === "other") return { text: otherWords(p.queue, p.queueCheck).text, tone: "muted" };
   if (r.parent && r.section === "ready" && r.primary?.action === "merge" && !inQueue(inboxQueueState(r.parent, now))) return { text: `Merges ${refOf(r.parent.repo, r.parent.number)} first`, tone: "approved" };
   // Its own blocker first (a review it still needs), then the PR below it.
   if (r.parent && stackReady(p)) return { text: `Waits on ${refOf(r.parent.repo, r.parent.number)} below it`, tone: "muted" };
@@ -1173,7 +1188,7 @@ export function railPill(p: InboxPr, parent: InboxPr | null, now = Date.now()): 
   if (p.checks.state === "failed") return { text: "Checks failed", tone: "danger" };
   if (!p.reviewers.length && p.decision === "required") return { text: "No reviewers", tone: "muted" };
   if (parent && parent.state === "OPEN") return p.decision === "approved" || p.decision === "none" ? { text: `Ready · after ${refOf(parent.repo, parent.number)}`, tone: "approved" } : { text: `Waits on ${refOf(parent.repo, parent.number)}`, tone: "muted" };
-  if ((p.decision === "approved" || p.decision === "none") && p.mergeable === "clean") return p.queue?.kind === "other" ? { text: english("prs.queue.other"), tone: "muted" } : { text: "Ready to merge", tone: "approved" };
+  if ((p.decision === "approved" || p.decision === "none") && p.mergeable === "clean") return p.queue?.kind === "other" ? { text: otherWords(p.queue, p.queueCheck).text, tone: "muted" } : { text: "Ready to merge", tone: "approved" };
   return { text: "In review", tone: "muted" };
 }
 
