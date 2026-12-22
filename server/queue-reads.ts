@@ -1,4 +1,5 @@
 import { inQueue, labelQueue, queueCheckOf, type QueueCheck, type QueueState, type RepoQueue } from "../shared/merge-queue";
+import { cacheAge } from "../shared/cache-age";
 import { latestChecks } from "../shared/latest-checks";
 import { prKeyOf } from "../shared/forge";
 import type { GithubApi } from "./github-api";
@@ -72,7 +73,7 @@ export class QueueReads {
   /** Follow-up changes a PR's labels (called before the write and once it ended): an answer asked for before that says nothing any more. */
   forget(key: string): void { this.reads.delete(key.toLowerCase()); this.written.set(key.toLowerCase(), this.now()); }
   /** Whether the Pull requests page is open now. */
-  looking(): boolean { return !!this.page && this.now() - this.page.at < LOOKING_MS; }
+  looking(): boolean { return !!this.page && cacheAge(this.now(), this.page.at) < LOOKING_MS; }
   /** The page's read: its queued rows, read now unless that was just done. Bounded: past LOOK_WAIT_MS the page answers. */
   async looked(rows: QueuedPr[]): Promise<void> {
     this.page = { rows: rows.filter(inLabelQueue), at: this.now() };
