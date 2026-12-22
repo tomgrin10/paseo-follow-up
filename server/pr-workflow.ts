@@ -261,7 +261,7 @@ export class PrWorkflowStore {
 export function settingsQueue(setting: MergeQueueSetting | null, found: RepoQueue | null, githubSays: boolean, graphite: boolean): RepoQueue | null {
   const detected = found && found.from !== "setting" ? found : null;
   const githubQueue = githubSays || detected?.kind === "github";
-  if (setting) return resolveQueue({ setting, githubQueue, graphite: false });
+  if (setting) return resolveQueue({ setting, githubQueue, graphite: false, found: detected });
   if (githubQueue) return resolveQueue({ githubQueue, graphite: false });
   if (detected?.kind === "graphite" && !graphite) return NO_QUEUE;
   return detected;

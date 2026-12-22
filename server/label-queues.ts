@@ -14,7 +14,7 @@ import { WriteBehind } from "./write-behind";
 
 /**
  * How a repository that merges by a label is recognised (invariant 1234, docs/prs.md#label-queues): from the rule on
- * its main branch and from the PRs that landed there, never from a label's name alone. One read per repository, made
+ * its main branch and from the PRs that landed there, never from a label's name alone, and never against it. One read per repository, made
  * only for one whose main takes pushes from an app only, kept in label-queues.json.
  *
  * A label is used without asking only when nothing is left to guess (`detectQueue`); otherwise the repository reads as
@@ -25,8 +25,9 @@ type Node = Record<string, any>;
 
 /** Landed stacks a label must cover, every one of them, before it is used without the developer's word. */
 export const SURE_STACKS = 5;
-/** An unsure answer is read again after this long; a sure one stays until Settings' Check again. */
+/** An unsure answer is read again after this long, a sure one after `SURE_MS`: a repository may rename or replace its label. */
 export const UNSURE_MS = 24 * 3600_000;
+export const SURE_MS = 7 * 24 * 3600_000;
 /** Graphite merges through its own app: a main only it may push to works as Follow-up already merges there. */
 const GRAPHITE_APPS = new Set(["graphite-app", "graphite-app-dev"]);
 
@@ -51,15 +52,20 @@ export const detectionSchema = lazySchema(() => z.object({
 }));
 export type Detection = z.infer<typeof detectionSchema>;
 
-const ENTERS = /\b(merge|merges|merged|merging|queue|queued|land|lands|landing|ship)\b/i;
+const ENTERS = /\b(auto)?(merge|merges|merged|merging|queue|queues|queued|land|lands|landing|ship|ships)\b|\bmergequeue\b/i;
 const NOT_ENTERS = /\b(do not|don'?t|never|block|blocked|blocks|conflicts?|hold|wip|failed|failing|needs?|must act)\b/i;
+/** A label's words as they are read: "merge_when-green" and "readyToMerge" are words too. */
+const wordsOf = (s: string | null | undefined) => (s ?? "").replace(/([a-z])([A-Z])/g, "$1 $2").replace(/[_:/-]+/g, " ");
+/** How plainly a label says it merges the PR: 0 when it doesn't, or says it stops one. */
+function saysMerges(l: RepoLabel): number {
+  const name = wordsOf(l.name), description = wordsOf(l.description);
+  if (!name.trim() || NOT_ENTERS.test(name) || NOT_ENTERS.test(description)) return 0;
+  return (ENTERS.test(description) ? 2 : 0) + (ENTERS.test(name) ? 1 : 0);
+}
 /** The labels a person would try first, by what they say they do: a description outranks a name. */
 export function likelyLabels(labels: readonly RepoLabel[]): string[] {
-  const words = (s: string) => s.replace(/[_:/-]+/g, " ");
   return labels.flatMap((l, at) => {
-    const name = words(l.name ?? ""), description = words(l.description ?? "");
-    if (!name.trim() || NOT_ENTERS.test(name) || NOT_ENTERS.test(description)) return [];
-    const score = (ENTERS.test(description) ? 2 : 0) + (ENTERS.test(name) ? 1 : 0);
+    const score = saysMerges(l);
     return score ? [{ name: l.name, score, at }] : [];
   }).sort((a, b) => b.score - a.score || a.at - b.at).slice(0, LIKELY_LABELS_MAX).map(l => clipText(l.name, 100));
 }
@@ -80,8 +86,10 @@ function owningApp(rules: readonly Node[], landed: readonly Node[], trunk: strin
   const actors = rules.flatMap(r => r.repositoryRuleset?.bypassActors?.nodes ?? []);
   const apps = [...new Set<string>(actors.flatMap((a: Node) => a?.actor?.__typename === "App" && typeof a.actor.slug === "string" ? [a.actor.slug] : []))];
   const people = actors.some((a: Node) => a && a.actor?.__typename !== "App" && a.bypassMode !== "PULL_REQUEST");
-  if (apps.length === 1 && !people) return GRAPHITE_APPS.has(apps[0]!) ? null : apps[0]!;
   const newest = landed.filter(p => p.baseRefName === trunk && p.mergedBy).slice(0, 3).map(botOf);
+  // People who may bypass the rule on a PR merge there themselves when the newest merges are theirs.
+  const onPrs = actors.some((a: Node) => a && a.actor?.__typename !== "App" && a.bypassMode === "PULL_REQUEST") && newest.length === 3 && newest.every(b => !b);
+  if (apps.length === 1 && !people && !onPrs) return GRAPHITE_APPS.has(apps[0]!) ? null : apps[0]!;
   const app = newest[0];
   if (newest.length < 3 || !app || newest.some(b => b !== app) || GRAPHITE_APPS.has(app)) return null;
   return !apps.length || apps.includes(app) ? app : null;
@@ -91,9 +99,12 @@ function owningApp(rules: readonly Node[], landed: readonly Node[], trunk: strin
  * The queue a repository's own rule and history show. Null: nothing new (as before). Kind "other": main takes pushes from
  * an app only, and how to ask it isn't certain. Kind "label" only when all of it holds: the app that owns main is known,
  * it landed at least SURE_STACKS stacks, it keeps one check on them, and exactly one label, put on by people, is on every
- * one of them (on the PR, or on a PR above it in its stack, which may still be open).
+ * one of them (on the PR, or on a PR above it in its stack, which may still be open), and its name or description says
+ * it merges: one that is only always there ("reviewed") may have nothing to do with it, and is listed first instead.
+ * `before`: a sure answer read again. It outlives a PR that landed otherwise while the label is still there and on
+ * most of the newest stacks.
  */
-export function detectQueue(repository: Node | null | undefined): Omit<Detection, "at"> {
+export function detectQueue(repository: Node | null | undefined, before: RepoQueue | null = null): Omit<Detection, "at"> {
   const none = { queue: null, likely: [] };
   const trunk = repository?.defaultBranchRef?.name;
   const rules = (repository?.defaultBranchRef?.rules?.nodes ?? []).filter((r: Node) => r?.type === "UPDATE" && active(r));
@@ -115,16 +126,21 @@ export function detectQueue(repository: Node | null | undefined): Omit<Detection
   const since = Math.min(...byApp.map(p => Date.parse(p.mergedAt)));
   const mine = landed.filter(p => botOf(p) === app || !p.mergedBy && Date.parse(p.mergedAt) >= since);
   let shared: string[] | null = null;
-  const tops = new Set<Node>(); // a stack is named by its top PR
+  const stacks = new Map<Node, Set<string>>(); // a stack is named by its top PR
   for (const p of mine) {
     const on = new Set(personLabels(p)); const seen = new Set<Node>([p]);
     let top = p;
     for (let q = above(p); q && !seen.has(q); q = above(q)) { seen.add(q); top = q; for (const l of personLabels(q)) on.add(l); }
-    tops.add(top);
+    stacks.set(top, new Set([...stacks.get(top) ?? [], ...on]));
     shared = (shared ?? [...on]).filter(l => on.has(l));
   }
   const exists = ((shared ?? []) as string[]).filter(l => labels.some(x => x.name === l));
-  if (tops.size < SURE_STACKS || exists.length !== 1 || !("check" in check) || !mine.filter(p => botOf(p) === app).every(p => checksOf(p, app).length)) return other;
+  if (before?.kind === "label" && before.label && !!before.check && names.includes(before.check) && labels.some(l => l.name === before.label)) {
+    const newest = [...stacks.values()].slice(0, SURE_STACKS);
+    if (newest.length && newest.filter(on => on.has(before.label!)).length * 2 > newest.length) return { queue: before, likely: [] };
+  }
+  if (stacks.size < SURE_STACKS || exists.length !== 1 || !("check" in check) || !mine.filter(p => botOf(p) === app).every(p => checksOf(p, app).length)) return other;
+  if (!saysMerges(labels.find(l => l.name === exists[0])!)) return { ...other, likely: [...new Set([clipText(exists[0]!, 100), ...other.likely])].slice(0, LIKELY_LABELS_MAX) };
   return { queue: { kind: "label", label: exists[0]!, ...check, from: "history" }, likely: [] };
 }
 
@@ -153,9 +169,11 @@ export class LabelQueues {
   /** What is known without a read; null when nothing is. */
   known(repo: string): RepoQueue | null { return this.repos.get(repoKey(repo))?.queue ?? null; }
   likely(repo: string): string[] { return this.repos.get(repoKey(repo))?.likely ?? []; }
+  /** Whether this repository was ever read, whatever the answer was (Check again reads those anew). */
+  asked(repo: string): boolean { return this.repos.has(repoKey(repo)); }
   private fresh(repo: string): boolean {
     const d = this.repos.get(repoKey(repo));
-    return !!d && (d.queue?.kind === "label" || cacheAge(this.now(), d.at) < UNSURE_MS);
+    return !!d && cacheAge(this.now(), d.at) < (d.queue?.kind === "label" ? SURE_MS : UNSURE_MS);
   }
   /** Its rules no longer name an app: what was known is over. */
   forget(repo: string): void {
@@ -187,7 +205,7 @@ export class LabelQueues {
       const repository = payload?.data?.repository;
       // Who may bypass a rule is the admins' to see: an error there alone still leaves the merges to read.
       if (!repository?.defaultBranchRef || !repository.landed) throw new Error("Repository unavailable");
-      const found = detectQueue(repository);
+      const found = detectQueue(repository, this.known(repo));
       const before = JSON.stringify(this.known(repo));
       this.repos.set(key, { at: this.now(), ...found });
       this.backoff.succeeded(key);

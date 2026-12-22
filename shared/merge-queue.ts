@@ -69,6 +69,8 @@ export function graphiteLabelOf(labels: readonly RepoLabel[] | null | undefined)
   return (described ?? list.find(l => QUEUE_NAME.test(l.name.trim())))?.name ?? null;
 }
 
+/** A label setting that names no check: the one the repository itself shows stands in, or the queue's would count as the PR's. */
+export const needsCheck = (s: MergeQueueSetting | null | undefined): boolean => s?.kind === "label" && !s.check;
 /** Whether a read of the repository itself resolved this queue (server/label-queues.ts), so it outlives a setting. */
 export const queueDetected = (q: RepoQueue | null | undefined): q is RepoQueue => q?.from === "history" || q?.from === "rules";
 
@@ -84,7 +86,10 @@ export function resolveQueue(o: { setting?: MergeQueueSetting | null; githubQueu
   // when GitHub only queued it.
   if (o.githubQueue && o.setting?.kind === "none") return { kind: "github", label: null, from: "github" };
   if (o.setting?.kind === "graphite") return { kind: "graphite", label: o.setting.label, from: "setting" };
-  if (o.setting?.kind === "label") return { kind: "label", label: o.setting.label, ...(o.setting.check ? { check: o.setting.check } : {}), from: "setting" };
+  if (o.setting?.kind === "label") {
+    const check = o.setting.check ?? (queueDetected(o.found) ? o.found.check : undefined);
+    return { kind: "label", label: o.setting.label, ...(check ? { check } : {}), from: "setting" };
+  }
   if (o.setting) return { kind: o.setting.kind, label: null, from: "setting" };
   if (o.githubQueue) return { kind: "github", label: null, from: "github" };
   if (queueDetected(o.found)) return o.found;

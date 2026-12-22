@@ -7,7 +7,7 @@ import { blockedByDesign, inQueue, joinsByLabel, labelQueue } from "../shared/me
 import { prQueue, prQueueState } from "../shared/pr-actions";
 import { autoMergeAllowed, landingBranch, stackLanding, GITLAB_NO_PIPELINE, gitlabPipelineOnHead, realPrError, downstack, forgeMerges, forgeName, prRefs, mergeBlockers, stackBlockers, prActionBlocks, readinessChanged, type ActionPlan, type BrowserPr, type MergeStage, type PrActionKind } from "../shared/pr-actions";
 import type { MergeMethod } from "../shared/pr-workflow";
-import { maintainersLine, whoMerges } from "../shared/pr-workflow";
+import { AGENTS_ASK, maintainersLine, mayLabel, whoMerges } from "../shared/pr-workflow";
 import type { Workspace, Pr } from "../shared/model";
 import { findWorkspace } from "./engine";
 import { Store } from "./store";
@@ -17,7 +17,7 @@ import { BrowserBridge } from "./browser-bridge";
 import { allAssigned, alreadyAsked, askedFor, noteAsked, noReviewers, reviewerLabel, sameLogin, withoutAuthor, type ReviewerEntry } from "../shared/reviewers";
 import { chooseMethod, GithubWriteError, ReviewRequestError } from "./github";
 import { errorText, plainError } from "../shared/errors";
-import { forgeOf, repoOfKey, refOf, sameRepo } from "../shared/forge";
+import { forgeOf, repoOfKey, refOf, samePrKey, sameRepo } from "../shared/forge";
 import { cacheAge } from "../shared/cache-age";
 import { RERUN_HOLD_MS, rerunBlock, rerunResultText, type RerunSubject } from "../shared/rerun-checks";
 
@@ -174,8 +174,9 @@ export class PrActions {
   }
   /** The repository a pending plan acts on (its target's), or null once it's gone. */
   planRepo(planId: string): string | null { const saved = this.plans.get(planId); return saved ? repoOfKey(saved.plan.target) : null; }
-  confirm(planId: string, scope: "target" | "downstack") {
-    const work = this.execute(planId, scope); this.running.add(work);
+  /** `by`: an agent asks, so a label only the developer may add is refused at the write (invariant 1234.3). */
+  confirm(planId: string, scope: "target" | "downstack", by?: "agent") {
+    const work = this.execute(planId, scope, by); this.running.add(work);
     void work.finally(() => this.running.delete(work)).catch(() => undefined);
     return work;
   }
@@ -293,12 +294,12 @@ export class PrActions {
    * mergeBlockers, the maintainers' refusal, the stack's bases, githubExecute's bottom-up merge, Graphite for Graphite
    * repositories. Approve is pinned to the head the row showed (`heads`), so a push since is refused, never approved.
    */
-  inboxAct(action: InboxAction, chain: Pr[], heads: Record<string, string>, logins?: string[], base?: string): Promise<{ state: "submitted" | "failed" | "uncertain"; result: string; merge?: MergeStage; asked?: string[]; from?: string }> {
-    const work = this.executeInbox(action, chain, heads, logins, base); this.running.add(work);
+  inboxAct(action: InboxAction, chain: Pr[], heads: Record<string, string>, logins?: string[], base?: string, by?: "agent"): Promise<{ state: "submitted" | "failed" | "uncertain"; result: string; merge?: MergeStage; asked?: string[]; from?: string }> {
+    const work = this.executeInbox(action, chain, heads, logins, base, by); this.running.add(work);
     void work.finally(() => this.running.delete(work)).catch(() => undefined);
     return work;
   }
-  private async executeInbox(action: InboxAction, chain: Pr[], heads: Record<string, string>, logins?: string[], base?: string) {
+  private async executeInbox(action: InboxAction, chain: Pr[], heads: Record<string, string>, logins?: string[], base?: string, by?: "agent") {
     if (!chain.length) throw new Error("Nothing to act on.");
     // A GitLab merge request is never gated by GitHub's off state (invariant 336).
     await this.needGithub(INBOX_WORDS[action], true, chain.at(-1)!.repo);
@@ -414,7 +415,7 @@ export class PrActions {
           for (let i = 1; i < prs.length; i++) if (prs[i].snapshot!.base !== prs[i - 1].snapshot!.headBranch) blockers.push(`${refOf(prs[i].repo, prs[i].number)}: Refresh the stack's parent relationships`);
           if (blockers.length) throw new Error(blockers[0]);
           const route = mergeRoute(s);
-          if (route === "label") return this.labelEnqueue(prs, prQueue(s).label!);
+          if (route === "label") return this.labelEnqueue(prs, prQueue(s).label!, by);
           if (route === "forge") return this.githubExecute("merge", prs);
           await this.graphite.merge(target.repo, prs.map(p => p.number), landingBranch(prs[0].snapshot) ?? s.trunk);
           return { state: "submitted" as const, result: `Merge submitted to Graphite for ${prRefs(prs.map(p => refOf(p.repo, p.number)))}.`, merge: "requested" as const };
@@ -425,7 +426,7 @@ export class PrActions {
       return { state, result: error instanceof Error ? errorText(plainError(error)) : "GitHub action failed." };
     }
   }
-  private async execute(planId: string, scope: "target" | "downstack") {
+  private async execute(planId: string, scope: "target" | "downstack", by?: "agent") {
     const saved = this.plans.get(planId);
     await this.needGithub("Merging", false, saved ? repoOfKey(saved.plan.target) : undefined);
     if (!saved || Date.parse(saved.plan.expiresAt) <= this.now()) throw new Error("The confirmation expired. Check readiness again.");
@@ -467,7 +468,7 @@ export class PrActions {
     const landing = stackLanding(w.prs, full[0].key) ?? prs[0].snapshot!.trunk;
     const route = plan.kind === "merge" ? mergeRoute(prs.at(-1)!.snapshot) : null;
     try {
-      if (route === "label") ({ state, result, merge } = await this.labelEnqueue(prs, prQueue(prs.at(-1)!.snapshot).label!));
+      if (route === "label") ({ state, result, merge } = await this.labelEnqueue(prs, prQueue(prs.at(-1)!.snapshot).label!, by));
       else if (route === "forge" || route === null && forgeMerges(prs[0].snapshot)) ({ state, result, merge } = await this.githubExecute(plan.kind, prs, landing));
       else if (plan.kind === "merge") {
         await this.graphite.merge(prs[0].repo, prs.map(p => p.number), landing);
@@ -507,8 +508,11 @@ export class PrActions {
    * queues the stack as one, in order; a label queue lands them through that one label. A PR not ready yet waits. GitHub's answer to the label
    * write is the confirmation (a write it refused says so; one that timed out is uncertain, never a Retry).
    */
-  private async labelEnqueue(prs: Pr[], label: string): Promise<{ state: "submitted" | "failed" | "uncertain"; result: string; merge?: MergeStage }> {
+  private async labelEnqueue(prs: Pr[], label: string, by?: "agent"): Promise<{ state: "submitted" | "failed" | "uncertain"; result: string; merge?: MergeStage }> {
     const top = prs.at(-1)!;
+    // A label queue's label is the merge (invariant 1234.3). Held here, on the queue the write itself goes by: what an
+    // earlier plan read may not have known the queue yet.
+    if (by === "agent" && labelQueue(prQueue(top.snapshot)) && !await this.agentMayLabel(prs)) return { state: "failed", result: `Can't: ${AGENTS_ASK}` };
     await this.needGithub("Adding to the merge queue", true, top.repo);
     if (!this.github.queueLabel) throw new Error("Adding to the merge queue isn't available here.");
     try {
@@ -517,6 +521,11 @@ export class PrActions {
     } catch (error) {
       return { state: error instanceof GithubWriteError && !error.uncertain ? "failed" : "uncertain", result: error instanceof Error ? errorText(plainError(error)) : "GitHub did not confirm the merge queue label." };
     }
+  }
+  /** Whether agents merge every one of these PRs (`mayLabel`), a tracked one by what its workspace says of it. */
+  private async agentMayLabel(prs: readonly Pr[]): Promise<boolean> {
+    const tracked = (await this.store.snapshot()).workspaces.filter(w => !w.archived).flatMap(w => w.prs);
+    return prs.every(p => tracked.filter(t => samePrKey(t.key, p.key)).every(mayLabel) && mayLabel(p));
   }
   /**
    * Plain GitHub, and GitLab (the same steps through `glab api PUT .../merge` with `sha` / `glab mr update --target-branch`, routed by

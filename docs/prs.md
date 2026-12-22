@@ -533,15 +533,18 @@ the reply, for an approved PR GitHub blocks without saying why. `detectQueue` an
 
 - **`label`** when nothing is left to guess: the app that owns main is known (the only one its rule lets push, or the bot
   that merged the newest PRs), it keeps one check on what it landed, it landed at least `SURE_STACKS` (5) stacks, and
-  exactly one label, put on by people, covers every one of them, on the PR or on one above it in its stack.
+  exactly one label, put on by people, covers every one of them, on the PR or on one above it in its stack. Its name or
+  description must say it merges (`saysMerges`): one that is only always there ("reviewed") makes the answer `other`, with
+  that label first in the list.
 - **`other`** when an app owns main but the label isn't certain, which is what a repository that just switched reads as. The
   row says "Merges another way here" with **Set merge queue…**, and Settings lists the likely labels by what GitHub says of
   them. Follow-up never adds one of those by itself.
-- **nothing new** when people or Graphite's app merge there.
+- **nothing new** when people or Graphite's app merge there, people who may bypass the rule on a PR included.
 
-A sure answer is kept (`label-queues.json`) until Settings' Check again or until main's rule is gone; an unsure one is read
-again after a day. The developer's setting always wins: `{ kind: "label", label, check? }`, `check` being the name of the
-queue's own check.
+A sure answer is kept (`label-queues.json`) for a week (`SURE_MS`), an unsure one for a day, either until Settings' Check
+again or until main's rule is gone. Read again, a sure one stays while its label is there and on most of the five newest
+stacks. A label is looked up before it is added (`needLabel`, one REST read): GitHub makes one that is missing. The developer's setting always wins: `{ kind: "label", label, check? }`, `check` being the name of the
+queue's own check; left out, the check the repository itself shows is used (`needsCheck`).
 
 - **Joining.** Add to merge queue puts the label on the top PR. Only a draft, a conflict, a failed check, requested changes
   or a merged base hold it (`joinBlockers`, `joinable`): the queue itself waits for running checks and a missing approval, so
@@ -554,12 +557,13 @@ queue's own check.
   Checks counts, required checks, Ready to merge and `wait_for_checks` all leave it out. A PR with more than 50 checks on the
   page (100 in a tracked read) whose queue check is past them still counts it in GitHub's own totals.
 - **Leaving.** Undo in the toast after a join, then Remove from merge queue on the row that has the label. A PR under it says
-  which one that is.
+  which one that is. What the join said on those PRs goes with it, and a row that reads as queued shows the queue's line, not
+  "Added to merge queue" (`outcomeOver`).
 - **Landing starts nothing** (`landing`, `QUEUE_LANDING_MS`). The queue moves a PR's base onto main and rewrites its head
   seconds before GitHub shows it merged. For any PR in a queue, a new head or base stamps `queueMovedAt`: until it reads
   merged, or two minutes pass, no repair, restack or check verdict comes from it. A PR in a queue is never asked to restack.
 - **Agents** add the label only in a No review repository (`mayLabel`): it is the merge. `merge`, `enable_merge_when_ready`
-  and `pr_batch` refuse it anywhere else, whatever `register_pr` said; the developer's own click is never held.
+  and `pr_batch` refuse it anywhere else, whatever `register_pr` said, on the plan and again where the label is added (`labelEnqueue`); the developer's own click is never held.
 
 ### Rerun failed checks
 

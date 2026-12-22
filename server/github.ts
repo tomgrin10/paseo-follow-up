@@ -18,7 +18,7 @@ import { forgeOf, gitlabMrApi, numberOfKey, repoOfKey } from "../shared/forge";
 import type { Forgejo } from "./forgejo";
 import { realPrError } from "../shared/pr-error";
 import { RERUN_CONCLUSIONS } from "../shared/rerun-checks";
-import { coveredBelow, inQueue, labelQueue, landing, prQueueState, queueCheckOf, queueEventsOf, requeue, resolveQueue, splitQueueCheck, type MergeQueueSetting, type RepoQueue } from "../shared/merge-queue";
+import { coveredBelow, inQueue, labelQueue, landing, needsCheck, prQueueState, queueCheckOf, queueEventsOf, requeue, resolveQueue, splitQueueCheck, type MergeQueueSetting, type RepoQueue } from "../shared/merge-queue";
 import { pushRestricted, type LabelQueues } from "./label-queues";
 import type { Gitlab } from "./gitlab";
 import { MERGED_BASE_FIELDS, mergedBase } from "../shared/pr-actions";
@@ -332,7 +332,8 @@ export class Github {
     const queues = this.labelQueues; if (!queues) return null;
     if (!rulesRead || !Array.isArray(trunk?.rules?.nodes)) return queues.known(repo);
     if (!pushRestricted(trunk)) { queues.forget(repo); return null; }
-    return this.queueSetting?.(repo) ? queues.known(repo) : queues.detect(repo);
+    const setting = this.queueSetting?.(repo);
+    return setting && !needsCheck(setting) ? queues.known(repo) : queues.detect(repo);
   }
   private run: (args: string[], repo: string) => Promise<string>;
   /**
@@ -405,9 +406,18 @@ export class Github {
    */
   async queueLabel(pr: Pick<Pr, "repo" | "number">, label: string, add: boolean): Promise<void> {
     if (forgeOf(pr.repo) !== "github") throw new Error("Merge queues are on GitHub repositories only.");
+    if (add) await this.needLabel(pr.repo, label);
     const args = add ? ["api", "--method", "POST", `repos/${pr.repo}/issues/${pr.number}/labels`, "-f", `labels[]=${label}`]
       : ["api", "--method", "DELETE", `repos/${pr.repo}/issues/${pr.number}/labels/${encodeURIComponent(label)}`];
     return this.write(args, pr.repo, add ? "GitHub did not confirm the merge queue label. Check the PR before trying again." : "GitHub did not confirm removing the merge queue label. Check the PR before trying again.");
+  }
+  /** GitHub makes a label it doesn't have, on the PR too: one renamed or deleted is refused, and what is known of the queue read again. */
+  private async needLabel(repo: string, label: string): Promise<void> {
+    try { await this.api.rest(repo, `repos/${repo}/labels/${encodeURIComponent(label)}`); } catch (error) {
+      if ((error as { status?: number } | null)?.status !== 404) throw new GithubWriteError("GitHub didn't say whether the merge queue's label is still there, so nothing was added. Try again.", false);
+      void this.labelQueues?.detect(repo, true).catch(() => undefined);
+      throw new GithubWriteError(`${repo} has no label ${label} any more, so nothing was added. Set its merge queue in Settings → Pull requests.`, false);
+    }
   }
   /**
    * GitHub's merge queue: add a PR pinned to the head the developer saw (`expectedHeadOid`); `jump` puts it at the front
@@ -643,7 +653,7 @@ export class Github {
       if (!snap || forgeOf(repoOfKey(key)) === "gitlab") continue;
       const setting = this.queueSetting(repoOfKey(key));
       if (snap.queue === undefined && !setting) continue;
-      const queue = requeue(snap, setting);
+      const queue = requeue(snap, setting, this.labelQueues?.known(repoOfKey(key)) ?? null);
       if (JSON.stringify(queue) !== JSON.stringify(snap.queue)) result.set(key, { ...value, snapshot: { ...snap, queue } });
     }
     return result;

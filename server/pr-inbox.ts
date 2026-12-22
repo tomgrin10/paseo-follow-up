@@ -20,7 +20,7 @@ import {
   needsYourReview, patchLines,
 } from "../shared/pr-inbox";
 import { AGENTS_ASK, type ReviewComments } from "../shared/pr-workflow";
-import { blockedByDesign, coveredBelow, inQueue, labelQueue, NO_QUEUE, queueCheckOf, queueEventsOf, resolveQueue, splitQueueCheck, type RepoQueue } from "../shared/merge-queue";
+import { blockedByDesign, coveredBelow, hasLabel, inQueue, labelQueue, NO_QUEUE, queueCheckOf, queueEventsOf, resolveQueue, splitQueueCheck, type RepoQueue } from "../shared/merge-queue";
 import { inboxQueueState } from "../shared/pr-inbox";
 import type { Actor } from "../shared/actor";
 import { WriteBehind } from "./write-behind";
@@ -315,7 +315,7 @@ export type PrInboxDeps = {
   /** The feature's switch: off reads nothing (invariant 242, 328). */
   on: () => boolean | Promise<boolean>;
   /** Runs one action on a chain (base first): the workspace's own path for a tracked PR, else PrActions.inboxAct. */
-  act: (action: InboxAction, chain: Pr[], heads: Record<string, string>, workspace: string | null, reviewers?: string[], base?: string) => Promise<{ state: "submitted" | "failed" | "uncertain"; result: string; asked?: string[]; merge?: string; from?: string }>;
+  act: (action: InboxAction, chain: Pr[], heads: Record<string, string>, workspace: string | null, reviewers?: string[], base?: string, by?: "agent") => Promise<{ state: "submitted" | "failed" | "uncertain"; result: string; asked?: string[]; merge?: string; from?: string }>;
   fetchImage?: typeof fetch;
   /**
    * Send fix (invariant 397): how many of a tracked PR's workspace's queued repairs are about it (`repairOf`,
@@ -752,6 +752,8 @@ export class PrInbox {
     const others = settled.some(p => labelQueue(p.queue)) ? (this.cache?.prs ?? []).filter(x => !settled.some(p => p.number === x.number && p.repo === x.repo)).map(x => ({ ...x, queue: this.d.labelQueues?.known(x.repo) ?? x.queue })) : [];
     const above = coveredBelow([...settled, ...others].map(p => ({ key: prKey(p), repo: p.repo, number: p.number, open: p.state === "OPEN", head: p.headRef, base: p.baseRef, labels: p.labels, queue: p.queue })));
     const byKey = new Map([...above].map(([row, number]) => [row.key, number]));
+    // A queue known from its history, or only from the setting's label, is read again when it's due (the worker decides).
+    for (const repo of new Set(settled.filter(p => p.state === "OPEN" && blockedByDesign(p.queue)).map(p => p.repo))) this.d.labelQueues?.want(repo);
     return settled.map(p => {
       const number = byKey.get(prKey(p));
       if (number) p = { ...p, queueAbove: number };
@@ -925,10 +927,10 @@ export class PrInbox {
     const plan = await this.agentsPlan(batchPlan(action, keys, inbox, reviewers), inbox, o.by);
     const batch = `b${++this.batchSeq}-${this.now()}`;
     for (const r of plan.runs) this.claims.set(r.key, batch);
-    if (!o.ack) return { ...(await this.runBatch(action, plan, inbox, reviewers, batch)), batch, boot: this.boot };
+    if (!o.ack) return { ...(await this.runBatch(action, plan, inbox, reviewers, batch, o.by)), batch, boot: this.boot };
     for (const r of plan.runs) this.outcomes.set(r.key, { batch, action, state: "running", result: "", at: this.now() });
     // `onSettled`: the batch's own answers once its writes ran (an Assistant card's press is recorded with them).
-    const run = this.batches.then(() => this.runBatch(action, plan, inbox, reviewers, batch)).then(r => { o.onSettled?.(r.results); }, (e: unknown) => {
+    const run = this.batches.then(() => this.runBatch(action, plan, inbox, reviewers, batch, o.by)).then(r => { o.onSettled?.(r.results); }, (e: unknown) => {
       // A batch that throws as a whole: each PR still running says why, so no row spins for good.
       const why = e instanceof Error ? e.message : String(e);
       for (const r of plan.runs) if (this.outcomes.get(r.key)?.batch === batch && this.outcomes.get(r.key)?.state === "running") this.outcomes.set(r.key, { batch, action, state: "failed", result: why, at: this.now() });
@@ -947,10 +949,19 @@ export class PrInbox {
   readonly boot = randomUUID().slice(0, 8);
   /** The batch each PR's outcome belongs to: the latest that claimed it. An earlier batch never writes over a later one's. */
   private claims = new Map<string, string>();
+  /** A PR left its label queue, so the ones under it did too: their "Added to merge queue" goes with it (invariant 1234). */
+  private clearJoined(key: string, inbox: ReturnType<typeof buildInbox>) {
+    const top = inbox.rows.get(key)?.pr; if (!labelQueue(top?.queue)) return;
+    const open = inbox.stacks.get(key)?.prs.filter(p => p.state === "OPEN") ?? [];
+    for (const p of open.slice(0, Math.max(0, open.findIndex(p => prKey(p) === key)))) {
+      const o = this.outcomes.get(prKey(p));
+      if (o?.queued && o.state === "submitted" && !hasLabel(p.labels, top.queue.label)) this.outcomes.delete(prKey(p));
+    }
+  }
   private put(key: string, batch: string, o: Outcome) { if (this.claims.get(key) === batch) this.outcomes.set(key, o); }
   private batchSeq = 0;
 
-  private async runBatch(action: BatchKind, plan: BatchPlan, inbox: ReturnType<typeof buildInbox>, reviewers: string[] | undefined, batch: string): Promise<{ results: { key: string; state: string; result: string; reviewers?: string[]; undo?: boolean }[]; refused: BatchPlan["refused"] }> {
+  private async runBatch(action: BatchKind, plan: BatchPlan, inbox: ReturnType<typeof buildInbox>, reviewers: string[] | undefined, batch: string, by?: "agent"): Promise<{ results: { key: string; state: string; result: string; reviewers?: string[]; undo?: boolean }[]; refused: BatchPlan["refused"] }> {
     const results: { key: string; state: string; result: string; reviewers?: string[]; undo?: boolean }[] = [];
     const failedStacks = new Set<string>();
     // A merge acts once per stack, on the top PR it reaches: the chain base→top merges in one githubExecute.
@@ -1007,7 +1018,7 @@ export class PrInbox {
       const back = action === "unretarget" ? (() => { const w = this.writes.get(`${run.key}|base`); return w?.action === "retarget" ? w.from : undefined; })() : undefined;
       const out: { state: "submitted" | "failed" | "uncertain"; result: string; asked?: string[]; merge?: string; from?: string } = action === "unretarget" && !back
         ? { state: "failed", result: "Nothing to undo: Follow-up has no Retarget of this PR from the last few minutes." }
-        : await (back ? this.d.act(action, prs, heads, workspace, undefined, back) : this.d.act(action, prs, heads, workspace, ...picked)).catch((e: unknown) => ({ state: "failed" as const, result: e instanceof Error ? e.message : String(e) }));
+        : await (by ? this.d.act(action, prs, heads, workspace, picked[0], back, by) : back ? this.d.act(action, prs, heads, workspace, undefined, back) : this.d.act(action, prs, heads, workspace, ...picked)).catch((e: unknown) => ({ state: "failed" as const, result: e instanceof Error ? e.message : String(e) }));
       // Who was asked: what the write says it asked, else the pick (remove_reviewers takes back exactly its list).
       const who = out.asked ?? logins ?? [];
       if (action === "add_reviewers" && out.state === "submitted" && who.length) {
@@ -1023,6 +1034,7 @@ export class PrInbox {
         const slot = writeSlot(action);
         if (slot && (action !== "merge" || undo) && out.state === "submitted") this.writes.set(`${r.key}|${slot}`, { key: r.key, action, reviewers: who, at: this.now(), ...(out.from ? { from: out.from } : {}) });
       }
+      if (action === "dequeue" && out.state === "submitted") this.clearJoined(run.key, inbox);
       if (out.state !== "submitted") failedStacks.add(stack);
     }
     // Every PR this batch marked running ends settled (a-page-batch-replies-once-queued): a path that answered without

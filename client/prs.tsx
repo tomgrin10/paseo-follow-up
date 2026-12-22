@@ -65,7 +65,7 @@ import { startEvent, type ReviewEvent } from "../shared/pr-review";
 /** Kept here too for tests that import it from the page (tests/pr-copy-line.test.ts). */
 export { CodeText } from "./pr-detail";
 import {
-  ago, age, batchOf, forgeActs, buildInbox, inboxInputOf, drawnSections, searchInbox, sectionAsks, countLine, mergeState, narrowWord, isUndoAction, outcomeButton, outcomeWord, pageColumns, pageOffered, prKey, readFailedEmpty, PREVIEW, railItems, railPill, refusedLine,
+  ago, age, batchOf, forgeActs, buildInbox, inboxInputOf, drawnSections, searchInbox, sectionAsks, countLine, mergeState, narrowWord, isUndoAction, outcomeButton, outcomeOver, outcomeWord, pageColumns, pageOffered, prKey, readFailedEmpty, PREVIEW, railItems, railPill, refusedLine,
   editLink,
   rowLabel, CUSTOM_MAX, SORTS, statusGlyphs, threadsTone, threadsWords, type Action, type BatchKind, type Column, type Glyph, type Inbox, type InboxPr,
   type Outcome, type PageNoun, type PrInboxView, type PrSections, type Row, type Section, type SectionPref, type Tone,
@@ -244,9 +244,9 @@ function PrsPageBody({ theme, compact, params, deps, stats, fleet }: PrsPageProp
   useEffect(() => { if (v) notePrsNoun(inbox.noun); }, [v === undefined, inbox.noun.Many]);
   const outcomes = useMemo(() => {
     const out: Record<string, Outcome> = {};
-    for (const [k, o] of Object.entries(v?.outcomes ?? {})) { const x = toOutcome(k, o); if (x) out[k] = x; }
+    for (const [k, o] of Object.entries(v?.outcomes ?? {})) { const x = toOutcome(k, o); if (x && !outcomeOver(x, inbox.rows.get(k))) out[k] = x; }
     return { ...out, ...pending };
-  }, [v, pending]);
+  }, [v, pending, inbox]);
 
   // Invariant 489: rows never move under the pointer, and a press lands only on the PR it was aimed at. The layout is
   // held while the pointer is over the list (a quiet "N updates" applies it); a choice of the developer's own (focus,

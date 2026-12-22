@@ -895,6 +895,12 @@ export function outcomeWord(o: Outcome): { text: string; tone: Tone; running: bo
   if (o.action === "merge" && o.queued) return { text: "Added to merge queue", tone: "muted", running: false };
   return { ...DONE[o.action], running: false };
 }
+/**
+ * Whether a done outcome has nothing left to say (invariant 1234): the PR joined its queue, and the row now reads as
+ * queued, so the queue's own line, its link and the row's button show instead of "Added to merge queue".
+ */
+export const outcomeOver = (o: Outcome, row: Pick<Row, "section" | "word"> | undefined): boolean =>
+  o.phase === "done" && (o.action === "merge" && !!o.queued || o.action === "fast_track") && row?.section === "merging" && !!row.word.queue;
 /** What the row's own action is called on its button (the section's primary words). */
 const ACTION_LABEL: Record<Action, string> = { approve: "Approve", open: "Open", merge: "Merge", add_reviewers: "Add reviewers", auto_merge: "Auto-merge", ready: "Ready for review", send_fix: "Send fix", rerun_checks: RERUN_SHORT, set_queue: "Set merge queue…", dequeue: "Remove from merge queue", fast_track: "Fast-track", retarget: "Retarget", draft: "Draft", auto_merge_off: "Auto-merge off", remove_reviewers: "Remove reviewers", unretarget: "Restore base", unapprove: "Take back approval" };
 /**

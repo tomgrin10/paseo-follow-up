@@ -2,8 +2,9 @@
    label: a person puts it on a stack's top PR, and an app, the only one main takes pushes from, lands the stack. Follow-up
    joins such a queue ("Add 3 to merge queue": one label, on the top PR) only with the developer's own setting, or when the
    repository shows the label beyond doubt: the app that owns main is known, it keeps one check on what it landed, and
-   exactly one label, put on by people, covers every one of at least five landed stacks (`detectQueue`,
-   `server/label-queues.ts`). Anything less reads as "Merges another way here" with Set merge queue…, where the likely
+   exactly one label, put on by people and saying in its name or description that it merges, covers every one of at least
+   five landed stacks (`detectQueue`, `server/label-queues.ts`). That is read again every week, and a label the repository
+   no longer has is never added. Anything less reads as "Merges another way here" with Set merge queue…, where the likely
    labels are listed; Merge, Auto-merge and Fast-track are refused there before any write. GitHub calls every PR in such a
    repository blocked, so its verdict holds nothing; only a draft, a conflict, a failed check, requested changes or a merged
    base do. A PR not approved yet may join (the queue waits), in Auto-merge's place; the Needs-you ask still comes only when
