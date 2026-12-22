@@ -87,7 +87,7 @@ export class AgentSettingsStore {
     this.tail = next.catch(() => undefined);
     return next;
   }
-  /** The load threshold (docs/coordination.md section 3): agent-started turns an hour. */
+  /** The load threshold (docs/coordination.md section 3): messages from agents an hour. */
   async agentMessagesPerHour(): Promise<number> { return (await this.load()).file.agent_messages_per_hour ?? LOAD.agentMessagesPerHour; }
   /** null goes back to the default (the key leaves the file). */
   setAgentMessagesPerHour(value: number | null): Promise<AgentSettingsFile> {

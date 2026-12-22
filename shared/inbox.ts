@@ -671,7 +671,7 @@ export const inboxRowSchema = lazySchema(() => z.object({
    */
   quota: z.object({ provider: z.enum(["claude", "codex"]), resetsAt: z.string().nullable(), hint: z.enum(["none", "settings", "readme"]) }).nullable().optional(),
   /**
-   * The main agent's load (docs/coordination.md section 3), only while its agent-started turns in the last hour are at
+   * The main agent's load (docs/coordination.md section 3), only while its messages from agents in the last hour are at
    * or above `threshold`: those turns' start times and the rest's (ms). The line counts them on its own clock, so the
    * phrase leaves on time with no new read.
    */
