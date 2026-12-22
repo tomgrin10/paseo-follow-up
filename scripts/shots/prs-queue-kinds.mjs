@@ -1,4 +1,4 @@
-// --only prs-queue-kinds: merge queues that work otherwise (invariants OTHERQ, OTHERQ.2): one where every PR of a stack
+// --only prs-queue-kinds: merge queues that work otherwise (invariants 1243, 1243.2): one where every PR of a stack
 // needs the label, and one Follow-up only shows. One file per scene (AGENTS.md "Screenshots and the gallery"). Every name
 // is invented: example/app, the label `merge`, the queue app `acme-queue`.
 import * as fs from "node:fs/promises";

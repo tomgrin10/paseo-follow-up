@@ -580,12 +580,12 @@ setting; Settings suggests labels whose words say so (`likelyOthers`).
   item with Retry, and the row is in Returned to you, in red. With no agent on it the row is there at once.
 - **The next step** (`server/queue-next.ts`) is the first plain line of the check's summary: one read per stuck PR and line
   (1 point, path PR status, quick checks), since a summary is too long to ask for with every check.
-- **Every PR gets the label** (invariant OTHERQ). Some queues take one PR at a time and know nothing of stacks. With `every`
+- **Every PR gets the label** (invariant 1243). Some queues take one PR at a time and know nothing of stacks. With `every`
   (Settings: Label goes on, Every PR) a join puts the label on each PR the click names, the lowest first, one request each;
   if one fails, the result says which got it. A PR is in the queue only by its own label (`coveredBelow` is empty), so each
   row has its own Remove, which takes the labelled PRs stacked on it along and counts them (`leavesWith`), and the join's
   Undo takes all of them out. It is never detected: where the lower PRs of landed stacks had the label too, the answer is `other`.
-- **Only its status** (invariant OTHERQ.2). A queue joined by a comment or by the repository's own conditions is set as
+- **Only its status** (invariant 1243.2). A queue joined by a comment or by the repository's own conditions is set as
   `{ kind: "other", check }`. A ready PR's row, its pane and the workspace show what that check says, with its link
   (`otherWords`), the check is never one of the PR's, and Merge, Auto-merge and Fast-track aren't offered. Follow-up never
   says such a PR is in the queue: only the queue's own words do.

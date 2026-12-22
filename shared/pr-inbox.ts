@@ -572,7 +572,7 @@ export function mergeCount(p: InboxPr, stacks: Map<string, Stack>, now = Date.no
 
 /**
  * The PRs Remove from merge queue takes out, top first: this one, and where every PR has the label itself (invariant
- * OTHERQ), the labelled ones stacked on it. Left in, they would merge on their own once this one lands some other way.
+ * 1243), the labelled ones stacked on it. Left in, they would merge on their own once this one lands some other way.
  */
 export function leavesWith(p: InboxPr, stacks: Map<string, Stack>): InboxPr[] {
   const q = p.queue;

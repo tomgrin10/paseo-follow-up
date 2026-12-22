@@ -55,7 +55,7 @@ export const repoQueueSchema = lazySchema(() => z.object({
   /** A label queue's two other labels, only ever from the developer's setting: the one it puts on a PR it can't land, and the one that jumps the line. */
   needsYou: z.string().optional(),
   fast: z.string().optional(),
-  /** A label queue without stacks, only from the setting: every PR of a stack gets the label, not the top one alone (invariant OTHERQ). */
+  /** A label queue without stacks, only from the setting: every PR of a stack gets the label, not the top one alone (invariant 1243). */
   every: z.literal(true).optional(),
   /**
    * setting: the developer's; github: GitHub reports its queue; label: a label found on GitHub (heuristic); history: the
@@ -128,7 +128,7 @@ export function requeue(s: { queue?: RepoQueue | null; repoMerge?: { mergeQueue?
 
 /** A label queue: its label on a PR merges it and every PR under it (with `every`, that PR alone). */
 export const labelQueue = (q: RepoQueue | null | undefined): q is RepoQueue & { label: string } => q?.kind === "label" && !!q.label;
-/** A queue Follow-up only shows (invariant OTHERQ.2): the developer named its check, and joins it another way. */
+/** A queue Follow-up only shows (invariant 1243.2): the developer named its check, and joins it another way. */
 export const statusOnly = (q: RepoQueue | null | undefined): boolean => q?.kind === "other" && q.from === "setting";
 /** The queue is joined by a label (Graphite's own queue, or a label queue). */
 export const joinsByLabel = (q: RepoQueue | null | undefined): q is RepoQueue & { label: string } => (q?.kind === "label" || q?.kind === "graphite") && !!q.label;

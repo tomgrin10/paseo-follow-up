@@ -882,7 +882,7 @@ test("1239.2: a queue that can't merge it ends the wait at once, unless it could
 const EACH: RepoQueue = { kind: "label", label: "merge", check: "acme-queue", from: "setting", every: true };
 const SHOWN: RepoQueue = { kind: "other", label: null, check: "acme-queue", from: "setting" };
 
-test("OTHERQ: only the setting says every PR needs the label; landed stacks labelled throughout are left to the developer", () => {
+test("1243: only the setting says every PR needs the label; landed stacks labelled throughout are left to the developer", () => {
   assert.deepEqual(resolveQueue({ setting: { kind: "label", label: "merge", check: "acme-queue", every: true }, graphite: false }), EACH);
   assert.equal("every" in resolveQueue({ setting: { kind: "label", label: "merge", every: false }, graphite: false }), false);
   assert.equal(queueSettingsLine(EACH).text, "Adds the label merge to every PR of a stack");
@@ -891,13 +891,13 @@ test("OTHERQ: only the setting says every PR needs the label; landed stacks labe
   assert.deepEqual(detectQueue(repo({ landed: stack([]) })).queue, LQ, "one landed under the label without its own: the top one is enough");
 });
 
-test("OTHERQ: a PR is queued by its own label only", () => {
+test("1243: a PR is queued by its own label only", () => {
   const rows = [250, 251, 252].map((n, i) => ({ repo: "example/app", number: n, open: true, head: `b${n}`, base: i ? `b${n - 1}` : "main", labels: n === 252 ? ["merge"] : [], queue: EACH }));
   assert.equal(coveredBelow(rows).size, 0);
   assert.equal(coveredBelow(rows.map(r => ({ ...r, queue: LQ }))).size, 2);
 });
 
-test("OTHERQ: a stack joins with the label on each PR, lowest first; a failed write says which got it", async () => {
+test("1243: a stack joins with the label on each PR, lowest first; a failed write says which got it", async () => {
   const q = { queue: EACH }; const act = (f: ReturnType<typeof fake>, prs: Pr[], a: "merge" | "dequeue" = "merge") => new PrActions(null as never, f.github as never, f.graphite as never, { close() {} } as never).inboxAct(a, prs, {});
   const prs = three([q, q, q]); const f = fake(prs); const out = await act(f, prs);
   assert.deepEqual([out.state, out.merge], ["submitted", "queued"], out.result);
@@ -912,7 +912,7 @@ test("OTHERQ: a stack joins with the label on each PR, lowest first; a failed wr
   assert.equal(mergeScope({ prs }, "example/app#252")?.detail, "Adds the label to #250, #251 and #252, lowest first");
 });
 
-test("OTHERQ: Remove takes the labelled PRs above along and says how many; Undo takes the whole join back", async t => {
+test("1243: Remove takes the labelled PRs above along and says how many; Undo takes the whole join back", async t => {
   const on = { queue: EACH, labels: ["merge"] }; const b = box(stackOf3([on, on, on]));
   assert.deepEqual([250, 251, 252].map(n => at(b, n).primary?.label), ["Remove 3 from merge queue", "Remove 2 from merge queue", "Remove from merge queue"]);
   assert.equal(at(box(stackOf3([on, on, { queue: EACH }])), 250).primary?.label, "Remove 2 from merge queue", "the one with no label isn't in it");
@@ -926,14 +926,14 @@ test("OTHERQ: Remove takes the labelled PRs above along and says how many; Undo 
   assert.deepEqual(acts.slice(1), [252, 251, 250].map(n => ({ action: "dequeue", chain: [n] })), "each once, the top first");
 });
 
-test("OTHERQ: fast-track puts both labels on each PR, the ones already queued too", async t => {
+test("1243: fast-track puts both labels on each PR, the ones already queued too", async t => {
   const q: RepoQueue = { ...EACH, fast: "merge-first" };
   const { box: page, acts } = await pageBox(t, () => threeNodes([{ labels: { nodes: [{ name: "merge" }] } }]), { labelQueues: { known: () => q, want: () => undefined }, queueFor: () => q });
   await page.batch("fast_track", ["example/app#252"]);
   assert.deepEqual(acts, [{ action: "fast_track", chain: [250, 251, 252] }]);
 });
 
-test("OTHERQ.2: a queue set by its check alone shows its line, and nothing merges there", async () => {
+test("1243.2: a queue set by its check alone shows its line, and nothing merges there", async () => {
   assert.deepEqual(resolveQueue({ setting: { kind: "other", check: "acme-queue" }, graphite: false }), SHOWN);
   assert.equal(queueSettingsLine(SHOWN).text, "Shows the status check acme-queue");
   const line = { title: "Queued, 3rd in line", url: "https://queue.example.com/3" };

@@ -1053,7 +1053,7 @@ export class PrInbox {
       }
       for (const r of chain) {
         // A label queue's label went on the top PR alone, so that one row's Undo takes the whole stack out again; on each
-        // PR where every one needs it (invariant OTHERQ), so each has its own.
+        // PR where every one needs it (invariant 1243), so each has its own.
         const joined = inbox.rows.get(r.key)?.pr.queue;
         const undo = stacked && out.state === "submitted" && out.merge === "queued" && labelQueue(joined) && (r === chain.at(-1) || !!joined.every);
         this.put(r.key, batch, { batch, action, state: out.state, result: out.result, at: this.now(), ...(out.state === "submitted" && out.merge === "queued" ? { queued: true } : {}), ...(undo ? { undo: true } : {}), ...(action === "add_reviewers" && out.state === "submitted" && who.length ? { reviewers: who } : {}) });

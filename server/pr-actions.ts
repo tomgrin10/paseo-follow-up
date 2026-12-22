@@ -521,7 +521,7 @@ export class PrActions {
    * A queue joined by a label (invariant 829): the label on the stack's top PR. Graphite labels the PRs below it and
    * queues the stack as one, in order; a label queue lands them through that one label. A PR not ready yet waits. GitHub's answer to the label
    * write is the confirmation (a write it refused says so; one that timed out is uncertain, never a Retry). Where every PR
-   * needs the label (invariant OTHERQ) each gets it, the lowest first, so a write that fails leaves none queued over one that isn't.
+   * needs the label (invariant 1243) each gets it, the lowest first, so a write that fails leaves none queued over one that isn't.
    */
   private async labelEnqueue(prs: Pr[], [label, ...also]: string[], by?: "agent"): Promise<{ state: "submitted" | "failed" | "uncertain"; result: string; merge?: MergeStage }> {
     const top = prs.at(-1)!;
