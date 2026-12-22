@@ -8526,9 +8526,10 @@ try {
   // A stranger's Paseo has its defaults: the agent MCP on, and Claude and Codex on, found on PATH or not. Each points at
   // this run's own path (the stand-in, or nothing), so the host's real CLI is never found.
   // Claude and Codex stay on (`real`) because their command is this run's own, never the host's.
-  const onboardingProviders = variant ? Object.keys(PROVIDER_TOOLS) : [];
+  // codex-host: Codex is on in this Paseo (Follow-up asks only the agent CLIs that are).
+  const onboardingProviders = variant ? Object.keys(PROVIDER_TOOLS) : wants("codex-host") ? ["codex"] : [];
   await fs.writeFile(join(home, "config.json"), JSON.stringify(harnessConfig({ port, webUi: true, mcp: !!variant, real: onboardingProviders,
-    providers: Object.fromEntries(onboardingProviders.map(id => [id, { command: { mode: "replace", argv: [join(variant.providers.includes(id) ? bin : join(root, "not-installed"), id)] } }])) })));
+    providers: Object.fromEntries(onboardingProviders.map(id => [id, { command: { mode: "replace", argv: [join(!variant || variant.providers.includes(id) ? bin : join(root, "not-installed"), id)] } }])) })));
   // One pack at a time per checkout: prepack writes the shipped client entry (index.client.ts) into the checkout and
   // postpack deletes it, so a run packing beside another lost it to the other's postpack. Its tarball then had only the
   // source entry, and Paseo 0.21.5's build refused shared/own-version.ts's package.json import (outside-runs, 2026-12-18).

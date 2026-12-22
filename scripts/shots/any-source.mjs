@@ -8,7 +8,7 @@ let kit;
 export default {
   names: ["any-source"],
   review: true,
-  traits: ["codex-host"],
+  traits: ["codex-host", "seed-audit-billing-email"],
   init: k => { kit = k; },
   run: ({ shoot, call, home }) => anySourceShots({ shoot, call, home }),
 };
@@ -59,7 +59,7 @@ async function anySourceShots({ shoot, call, home }) {
   await fs.writeFile(join(home, "notes-shape"), "renamed");
   await setDaemonClock(BASE + VIEW + 2 * 86_400_000);
   const before = (await row()).asked.at;
-  await call("follow.brief-sources", { check: true });
+  await call("follow.set-brief-sources", { check: true });
   await until("the fresh list", async () => !(await call("follow.brief-sources", {})).checking, WAIT);
   await call("follow.set-brief-sources", { retry: ID });
   await until("the read worked out again", async () => { const r = await row(); if (r?.asked?.error && r.asked.at !== before) throw new Error(`repair: ${r.asked.error}`); return !!r?.asked?.fixedAt; }, WAIT);

@@ -197,7 +197,7 @@ export class AgentReader {
   /**
    * The read tools of every connected Claude Code server. A server not listed yet is listed (one turn per
    * LIST_BATCH servers) when `list` is "all" (Check sources again), or when it's one they turned on ("wanted").
-   * "none" (viewing: Settings opening) lists nothing, so viewing never spends.
+   * "none" (viewing: Settings opening) takes no turn, so viewing never spends: only Codex's and Pi's new servers.
    */
   async tools(opts: { fresh?: boolean; list: ListScope; trigger?: UsageTrigger }): Promise<ReadTool[]> {
     const servers = (await this.servers(opts.fresh)).filter(s => s.state === "connected" || (s.host === "pi" && s.state === "pending"));
@@ -208,7 +208,8 @@ export class AgentReader {
     const stale = (name: string) => { const l = file.servers[name]; return !l || (opts.list === "all" && opts.fresh && (!l.tools.length || cacheAge(this.now(), Date.parse(l.at)) > LIST_MAX_AGE_MS)); };
     // Codex and Pi list their own servers with no turn, so a check asks them again: a changed tool is seen the same day.
     const free = (s: FoundServer) => s.host !== "claude" && !!opts.fresh;
-    const due = opts.list === "none" ? [] : servers.filter(s => (stale(s.name) || free(s)) && (!wanted || wanted.has(s.name)));
+    // Viewing lists only those, once: it costs nothing, so a found server can be previewed at once.
+    const due = opts.list === "none" ? servers.filter(s => free(s) && !file.servers[s.name]) : servers.filter(s => (stale(s.name) || free(s)) && (!wanted || wanted.has(s.name)));
     if (due.length) await (this.listing ??= this.list(due.map(s => s.name), opts.trigger ?? (opts.list === "all" ? "developer" : "background")).finally(() => { this.listing = null; }));
     const now = await this.d.store.read();
     return servers.flatMap(s => now.servers[s.name]?.tools ?? []);

@@ -8,6 +8,7 @@ import { AiJobs, type Runner } from "../server/ai-jobs";
 import { claudeReads, codexReads, codexTools } from "../server/cli-reads";
 import { AgentReader, SourceToolsStore } from "../server/source-hosts";
 import { SourceDirectory } from "../server/source-tools";
+import { plainSays } from "../shared/ask";
 import { parseReadTools } from "../shared/brief-sources";
 import { runSteps, toStep, withValues, type PlanStep } from "../shared/source-plan";
 
@@ -120,4 +121,10 @@ test("saved steps: a day and an id inside a query move with today; a reordered l
   assert.equal(withValues(s.step, new Map([[0, { spaces: [] }]]), tomorrow), null);
   const ran = await runSteps(steps, { clock: tomorrow, lookups: true, call: async tool => tool === "spaces" ? '{"spaces":[]}' : "{}" });
   assert.match(ran.broken!.error!, /isn't there any more/);
+});
+
+test("the plain line on the row carries no date, link or full stop", () => {
+  assert.equal(plainSays("Notes changed in Orchard since 2026-12-24T07:16:35.683Z."), "Notes changed in Orchard");
+  assert.equal(plainSays("Read https://notes.example.com/a notes"), "Read notes");
+  assert.equal(plainSays(" . "), null);
 });
