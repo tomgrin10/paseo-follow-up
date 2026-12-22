@@ -3,7 +3,7 @@ import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { WriteBehind } from "./write-behind";
 import {
-  AGENT_ROLES, EMPTY_AGENT_SETTINGS, hasSame, isJobRole, parseAgentSettings, resolveRole, turnDispositionSettings,
+  AGENT_ROLES, EMPTY_AGENT_SETTINGS, hasSame, isJobRole, parseAgentSettings, resolveRole, turnDispositionSettings, taskUpdateSettings, type TaskUpdateSettingsFile,
   type AgentRole, type AgentSettingsFile, type Catalog, type CatalogProvider, type RoleConfig, type SavedRole, type TurnDispositionSettingsFile,
 } from "../shared/agent-settings";
 import { mergeWakeSettings, wakeSettings, type WakeSettings, type WakeSettingsFile } from "../shared/task-wakes";
@@ -200,6 +200,35 @@ export class AgentSettingsStore {
       const { file, invalid } = await this.load();
       const copy: AgentSettingsFile = { ...structuredClone(file), enable_parked_wakes: enabled };
       if (enabled) delete copy.enable_parked_wakes;
+      this.cached = { file: copy, invalid };
+      this.persist.set(copy);
+      return copy;
+    });
+    this.tail = next.catch(() => undefined);
+    return next;
+  }
+  /** Task updates heard together (shared/task-updates.ts): on unless turned off. */
+  setTaskUpdates(enabled: boolean): Promise<AgentSettingsFile> {
+    const next = this.tail.then(async () => {
+      const { file, invalid } = await this.load();
+      const copy: AgentSettingsFile = { ...structuredClone(file), enable_task_updates: enabled };
+      if (enabled) delete copy.enable_task_updates;
+      this.cached = { file: copy, invalid };
+      this.persist.set(copy);
+      return copy;
+    });
+    this.tail = next.catch(() => undefined);
+    return next;
+  }
+  /** Its dry run in use (on unless saved off). */
+  async taskUpdateSettings(): Promise<{ dryRun: boolean }> { return taskUpdateSettings((await this.load()).file.task_updates); }
+  /** A change saved; dry_run back to its default (or null) leaves the file. */
+  setTaskUpdateSettings(change: TaskUpdateSettingsFile | null): Promise<AgentSettingsFile> {
+    const next = this.tail.then(async () => {
+      const { file, invalid } = await this.load();
+      const copy: AgentSettingsFile = { ...structuredClone(file) };
+      const dry = change === null ? undefined : change.dry_run ?? copy.task_updates?.dry_run;
+      if (dry === false) copy.task_updates = { dry_run: false }; else delete copy.task_updates;
       this.cached = { file: copy, invalid };
       this.persist.set(copy);
       return copy;

@@ -174,6 +174,15 @@ export const FEATURES = [
     ],
   },
   {
+    id: "task-updates", label: "Tell the main agent about task updates together", category: "agents", store: "agents", field: "enable_task_updates", default: true,
+    does: "When another agent updates a task, the main agent hears it in its next turn, one line per task. If it is idle, finished or stuck work reaches it in one message after 10 minutes. Starts in a dry run that only logs what it would say.",
+    off: "Off: agents report by message as before, and the main agent hears only how many tasks were finished.",
+    tools: [],
+    gates: [
+      { id: "task-updates:say", kind: "background", where: "index.server.ts", what: "the main agent's task updates in its hooks and tool replies, and the message while it is idle, once dry run is off" },
+    ],
+  },
+  {
     id: "landed-closes", label: "Close tasks whose PRs landed", category: "agents", store: "agents", field: "enable_landed_closes", default: true,
     does: "A task whose PRs all merged (or, where you named a release, were released) closes itself after a settle time, unless an agent on it is still at work or it waits on a question; a new PR or question reopens it. Starts in a dry run that only logs what it would close.",
     off: "Off: nothing is planned or closed; tasks stay open until an agent closes them.",

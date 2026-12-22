@@ -703,7 +703,35 @@ waiting one, and a waiting one says what moves it ("Check alert emails in stagin
     once, while One list of tasks nothing moves is on (invariant 876.2). The count never continues a turn by itself:
     it rides on a turn end that continues anyway, else on the next prompt's hook text (invariant 876.3).
     Providers without the hook don't hear the roll-up yet.
-  Guarded by `tests/coordination.test.ts`, `tests/pr-routing.test.ts` (invariant 876), `tests/rollup-done-tasks.test.ts` (invariants 876.2, 876.3), `tests/coordination-load.test.ts` (invariant 886) and `tests/coordination-lanes.test.ts` (invariant 934).
+  - **The task is the report** (`the-task-is-the-report`; `shared/task-updates.ts` the rule, `server/task-updates.ts`
+    the worker's side; feature `task-updates`, gate `task-updates:say`, on by default, and in a dry run by default). An
+    `update_obligation` by anyone but the main agent that changes the task's status, evidence or ask marks it
+    (`Obligation.unheard`: when, by whom, and `wakeAt` when it leaves something to do), as does Follow-up's own close of
+    another agent's task; the main agent's own write clears the mark. `scopes.json` carries the marks on the main
+    agent's entry (`updates`, a key `<id8>@<when>` and a line each: state, id, title, who, the evidence cut to one line;
+    a text names ten, then "and N more"), and it hears each once, at the first of:
+    - its next prompt (the hook's text), whatever started the turn;
+    - a turn end that already continues for something else (the Stop hook);
+    - where no hook runs, its next Follow-up tool result, except updates newer than the running turn;
+    - one message (queue kind `updates`), 10 minutes after the first unheard update with `wakeAt`, while it is idle. It
+      carries every unheard update. `wakeAt` is set only for work another agent handed over that is done, or stuck
+      (waiting or not started, with nothing named that moves it, `namedWake`); never for work still going, an agent's
+      own task or Follow-up's close.
+
+    An update during a turn the developer started waits for that turn's end like any other. Two receipts, each with one
+    writer, say what was heard: the hook's `hook-state/updates-<workspace>.json` and the worker's
+    `hook-state/updates-sent-<workspace>.json`. The worker's also claims what a queued message is about to say, before
+    it goes, so the turn that message starts doesn't repeat it; a message cancelled or lost gives its claims back. They
+    belong to the workspace, so a new main agent hears what the last one didn't and nothing twice. The worker drops the
+    marks both have said on its next pass (at most once a minute).
+
+    **Dry run** (`task_updates.dry_run`, `set_agent_setting` `task_updates`, on by default): the same path runs, hook
+    included, and every text goes to `task-updates.jsonl` (`how`: `prompt`, `turn-end`, `reply` or `idle`) instead of the
+    agent. Live, the finished-task count above is off (the lines say more), `update_obligation` tells another agent that
+    no message is needed (`UPDATE_HEARD_NOTE`), and an owner's turn-end line asks it to update the task
+    (`ownerUpdateLine`) instead of messaging the agent that handed it over, unless it is a root agent of another
+    workspace, which can't write the task (invariant 1041), or Hand-offs link their task is off.
+  Guarded by `tests/coordination.test.ts`, `tests/task-updates.test.ts` (`the-task-is-the-report`), `tests/pr-routing.test.ts` (invariant 876), `tests/rollup-done-tasks.test.ts` (invariants 876.2, 876.3), `tests/coordination-load.test.ts` (invariant 886) and `tests/coordination-lanes.test.ts` (invariant 934).
 - **Writing tasks.** `update_obligation` writes tasks (`server/obligations.ts`). `afterPrs` uses `owner/repo#number`
   keys. `title` is for a new task; an update by id keeps the stored title unless it passes a new one (invariant 256,
   `title-kept-by-id`). A refusal ends with one valid call, unless it already names the tasks by id (`tasksListed`).

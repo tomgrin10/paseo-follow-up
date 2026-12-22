@@ -3,7 +3,7 @@ import { fullRefOf } from "./forge";
 import { finishedTask } from "./finished";
 import { mergeQueued } from "./pr-status";
 import type { Obligation, Workspace } from "./model";
-import { BAND_NOTES, handoffLine, ownerLine, rollupLine, routedVerdictLine } from "./agent-text.mjs";
+import { BAND_NOTES, handoffLine, ownerLine, ownerUpdateLine, rollupLine, routedVerdictLine } from "./agent-text.mjs";
 
 /**
  * Coordination (docs/coordination.md): sizing advice for a main agent's open tasks, and quiet hand-offs. Pure; the
@@ -50,19 +50,24 @@ export function handedOff(w: Pick<Workspace, "mainAgentId">, o: Obligation): o i
 export type OwnedTask = { workspaceId: string; id: string; updatedAt: string | null; line: string };
 /**
  * Every handed-off task by its owner, for scopes.json's `owners` (any agent, in any workspace): the hook says
- * `ownerLine` to an owner that ends a turn which did work without updating the task or messaging another agent.
+ * `ownerLine` to an owner that ends a turn which did work without updating the task or messaging another agent. `updatesHeard`
+ * (the-task-is-the-report): the main agent hears task updates by itself, so an owner that can update the task is asked
+ * for that instead of a message.
  */
-export function ownedByAgent(workspaces: readonly Workspace[]): Record<string, OwnedTask[]> {
+export function ownedByAgent(workspaces: readonly Workspace[], updatesHeard = false): Record<string, OwnedTask[]> {
   const out: Record<string, OwnedTask[]> = {};
   for (const w of workspaces) {
     if (!w.enable_tracking || w.archived) continue;
     for (const o of w.obligations) {
       if (!handedOff(w, o)) continue;
-      (out[o.workingAgentId] ??= []).push({ workspaceId: w.id, id: o.id, updatedAt: o.updatedAt ?? null, line: ownerLine(o.id.slice(0, 8), shortTitle(o.title)) });
+      (out[o.workingAgentId] ??= []).push({ workspaceId: w.id, id: o.id, updatedAt: o.updatedAt ?? null, line: (updatesHeard && canUpdate(w, o.workingAgentId) ? ownerUpdateLine : ownerLine)(o.id.slice(0, 8), shortTitle(o.title)) });
     }
   }
   return out;
 }
+
+/** Whether this owner may write the workspace's tasks (invariant 1041): a contributor, or an agent another agent started. */
+const canUpdate = (w: Pick<Workspace, "contributorAgentIds" | "taskAgents">, id: string) => !!w.contributorAgentIds?.includes(id) || !!w.taskAgents?.[id]?.parentAgentId;
 
 /**
  * a-parked-hand-off-waits-for-its-wake (invariant 964): a task that names its wake (open `afterPrs`, or `waiting` with a re-check date

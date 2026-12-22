@@ -138,6 +138,8 @@ import { resolveTask } from "./shared/task-dup";
 import { TaskLinker } from "./server/task-links";
 import { EndedJobs } from "./server/task-movers";
 import { TaskWakes } from "./server/task-wakes";
+import { TaskUpdates } from "./server/task-updates";
+import { clearHeard, noteUpdate, taskWords, type UpdateMode } from "./shared/task-updates";
 import type { NothingMovingEntry } from "./shared/task-nudges";
 import { movingPage, movingView } from "./shared/task-movers";
 import { namedWake } from "./shared/parked";
@@ -199,7 +201,7 @@ import { hostAtLeast, hostFeature, ROW_BADGES_SINCE, type ServerInfo } from "./s
 import { WorkspaceStatePublisher } from "./server/workspace-state";
 import { workspaceStates as statesOf, WORKSPACE_STATE_KEY } from "./shared/workspace-state";
 import { CHANGED_INSTRUCTIONS_HEADER, CODEX_PROMPT_MIN, atLeast, changedInstructions, codexVersion, promptRecordPath, withSystemPrompt, type BridgeTexts, type PromptDeps, type PromptRecord } from "./server/session-prompt";
-import { baseProvider, blockedTools, isAcp, openCapabilities, providerKinds, providerNotes, setProviderKinds } from "./shared/provider-support";
+import { baseProvider, blockedTools, isAcp, openCapabilities, providerCaps, providerKinds, providerNotes, setProviderKinds } from "./shared/provider-support";
 import { SessionCapabilities, withoutCapabilities } from "./server/session-capabilities";
 import { noteOpen } from "./server/tools-off-open";
 import { ToolsOffCards } from "./server/tools-off-cards";
@@ -386,11 +388,15 @@ export default function contribute(host: PluginServerContext) {
   let dispositionsOn = true;
   // Its dry run (on by default): scopes.json says "dry-run" and the hook logs the line instead of saying it.
   let dispositionsDry = true;
+  // the-task-is-the-report: on and out of its dry run, the main agent hears task updates and the count of 876.2 is off.
+  let updatesOn = true;
+  let updatesDry = true;
+  const updateMode = (): UpdateMode => updatesOn ? updatesDry ? "dry-run" : "live" : "off";
   let nothingMovingOf: ((w: Workspace) => NothingMovingEntry[]) | null = null;
   const listOf = (w: Workspace) => taskNudgesOn && nothingMovingOf && w.taskMovers !== false && w.taskAgents ? nothingMovingOf(w) : null;
   // 876.2: the finished-task count starts when it first runs with its switch on (no backlog at install).
   const doneStamp = firstRunStamp(join(directory, "rollup-done-since.json"));
-  const writeScopes = scopeWriter(directory, { agent: w => prWorkflow.agentWorkflow(workspaceRepo(w), touchedRepos(w)), summary: state => workflowSummary([...knownRepos(state)].map(r => prWorkflow.agentMode(r))), runFile: w => gateway.outsideRuns?.file(w.id) ?? null, taskLinks: () => taskLinksOn, doneSince: async () => taskNudgesOn ? doneStamp() : null, dispositions: () => dispositionsOn ? (dispositionsDry ? "dry-run" : true) : false, nothingMoving: listOf });
+  const writeScopes = scopeWriter(directory, { agent: w => prWorkflow.agentWorkflow(workspaceRepo(w), touchedRepos(w)), summary: state => workflowSummary([...knownRepos(state)].map(r => prWorkflow.agentMode(r))), runFile: w => gateway.outsideRuns?.file(w.id) ?? null, taskLinks: () => taskLinksOn, doneSince: async () => taskNudgesOn && updateMode() !== "live" ? doneStamp() : null, taskUpdates: updateMode, dispositions: () => dispositionsOn ? (dispositionsDry ? "dry-run" : true) : false, nothingMoving: listOf });
   // Every write: scopes for the hooks, then any open brief whose questions are now all settled resolves (every answer
   // path writes here, so one check covers them all; tests/stale-brief.test.ts).
   // Not awaited: onChanged runs inside the store's write queue, and resolving a brief can write the store again
@@ -437,6 +443,7 @@ export default function contribute(host: PluginServerContext) {
   // Settings -> Agents: which agent each special role uses, in agents.json (defaults when absent).
   const agentSettings = new AgentSettingsStore(directory);
   void agentSettings.turnDispositionSettings().then(s => { if (s.dryRun !== dispositionsDry) { dispositionsDry = s.dryRun; void store.snapshot().then(writeScopes).catch(() => undefined); } }).catch(() => undefined);
+  void agentSettings.taskUpdateSettings().then(s => { if (s.dryRun !== updatesDry) { updatesDry = s.dryRun; void store.snapshot().then(writeScopes).catch(() => undefined); } }).catch(() => undefined);
   // Outside runs (docs/outside-runs.md): another plugin's run per workspace, read on the engine's own tick, behind the
   // one switch Settings -> Agents -> "Show Progress runs" (agents.json enable_outside_runs; absent means on).
   // Paseo's plugin list: one cached read every reader shares (idle-daemon-reads-are-shared, server/plugin-list.ts).
@@ -533,6 +540,18 @@ export default function contribute(host: PluginServerContext) {
       changed: () => { scopesSoon ??= setTimeout(() => { scopesSoon = null; void store.snapshot().then(writeScopes).catch(() => undefined); }, 50); },
     },
   });
+  // The task is the report (server/task-updates.ts): the main agent's one message while it stays idle, and dropping the
+  // marks of updates it heard. In its dry run (it ships on) every text only goes to task-updates.jsonl.
+  const taskUpdates = new TaskUpdates(directory, {
+    snapshot: () => store.snapshot(),
+    mode: async () => { updatesOn = await gate("task-updates:say"); return updateMode(); },
+    agent: async id => {
+      const a = gateway.directory.cached(id) ?? (await gateway.directory.read({ fresh: "agents" })).agents.find(r => r.agent.id === id)?.agent;
+      return a ? { status: a.status, archived: !!a.archivedAt } : null;
+    },
+    clear: (id, heard) => store.mutateWorkspace(id, w => { if (heard) clearHeard(w, heard); else for (const o of w.obligations) delete o.unheard; }),
+  });
+  engine.taskUpdates = taskUpdates;
   nothingMovingOf = w => taskWakes.nothingMoving(w.id);
   // Landed work closes itself (server/landed-closes.ts, landed-work-closes-itself): planned after each pass, at most
   // every 5 min, behind its switch; while dry run is on (it ships on) every close is only logged to landed-closes.jsonl.
@@ -555,6 +574,8 @@ export default function contribute(host: PluginServerContext) {
           o.status = "done"; o.evidence = c.evidence; o.finishedAt = at; o.revision++;
           o.closedBy = { at, landedAt: c.landedAt, notice: c.notice };
           delete o.recheckAt; delete o.ask; delete o.need; delete o.blockedAt;
+          // The main agent hears it with its next turn, unless the task was its own (its close notice says it then).
+          if (updatesOn && o.workingAgentId && o.workingAgentId !== w.mainAgentId) noteUpdate(w, o, null, null, now);
           made.push(c);
           changed(w);
         }
@@ -608,13 +629,14 @@ export default function contribute(host: PluginServerContext) {
     agents: async () => (await agentSettings.load()).file as unknown as Record<string, unknown>,
     install: () => onboarding.init().then(f => f.install, () => null),
     writeDisplay: async (field, value) => { const now = await displayBridge.read(); await displayBridge.write(now.revision, { ...now.values, [field]: value }); },
-    writeAgents: async (field, value) => { if (field === "enable_wait") await agentSettings.setWait(value); else if (field === "enable_outside_runs") await agentSettings.setOutsideRuns(value); else if (field === "enable_coordination_tips") await agentSettings.setCoordinationTips(value); else if (field === "enable_task_links") await agentSettings.setTaskLinks(value); else if (field === "enable_task_movers") await agentSettings.setTaskMovers(value); else if (field === "enable_task_wakes") await agentSettings.setTaskWakes(value); else if (field === "enable_task_nudges") await agentSettings.setTaskNudges(value); else if (field === "enable_landed_closes") await agentSettings.setLandedCloses(value); else if (field === "enable_turn_dispositions") await agentSettings.setTurnDispositions(value); else if (field === "enable_parked_wakes") await agentSettings.setParkedWakes(value); else throw new Error(`No agents.json switch ${field}.`); },
+    writeAgents: async (field, value) => { if (field === "enable_wait") await agentSettings.setWait(value); else if (field === "enable_outside_runs") await agentSettings.setOutsideRuns(value); else if (field === "enable_coordination_tips") await agentSettings.setCoordinationTips(value); else if (field === "enable_task_links") await agentSettings.setTaskLinks(value); else if (field === "enable_task_movers") await agentSettings.setTaskMovers(value); else if (field === "enable_task_wakes") await agentSettings.setTaskWakes(value); else if (field === "enable_task_nudges") await agentSettings.setTaskNudges(value); else if (field === "enable_task_updates") await agentSettings.setTaskUpdates(value); else if (field === "enable_landed_closes") await agentSettings.setLandedCloses(value); else if (field === "enable_turn_dispositions") await agentSettings.setTurnDispositions(value); else if (field === "enable_parked_wakes") await agentSettings.setParkedWakes(value); else throw new Error(`No agents.json switch ${field}.`); },
   });
   const gate = (id: string) => features.gateOrDefault(id);
   // Progress runs: the engine's reader keeps its own copy of the switch, set here and on every set-feature.
   void gate("progress:read").then(v => { outsideRuns.enabled = v; });
   // a-hand-off-carries-its-task: the hook's open task ids in scopes.json follow the switch (rewritten when it moves).
   void gate("task-links:line").then(v => { taskLinksOn = v; });
+  void gate("task-updates:say").then(v => { if (v !== updatesOn) { updatesOn = v; void store.snapshot().then(writeScopes).catch(() => undefined); } });
   void gate("task-nudges:list").then(v => { taskNudgesOn = v; });
   // every-developer-turn-has-a-disposition: the hook asks scopes.json `dispositions` (rewritten when the switch moves).
   void gate("turn-dispositions:line").then(v => { if (v !== dispositionsOn) { dispositionsOn = v; void store.snapshot().then(writeScopes).catch(() => undefined); } });
@@ -845,6 +867,7 @@ export default function contribute(host: PluginServerContext) {
   checkWatches.attachQueue(queue);
   scheduledTasks.attachQueue(queue);
   taskWakes.attachQueue(queue);
+  taskUpdates.attachQueue(queue);
   inbox.attachQueue(queue);
   // Overseer forwards and reports handed to an agent: no record of their own, so the queue item is their status
   // (follow_queue_list). Archived agents cancel, with the reason on the item.
@@ -1683,10 +1706,13 @@ export default function contribute(host: PluginServerContext) {
       const before = tips ? lanesOf(w) : null;
       // One ask, one task (every-developer-turn-has-a-disposition): a second developer turn on a task says so.
       const asks: { secondAsk?: string } = {};
+      const words = new Map(updatesOn ? w.obligations.map(o => [o.id, taskWords(o)]) : []);
       try { obligation = updateObligation(w, { ...asked, caller: agentId }, asks); }
       catch (error) { throw listsTasks(error) ? error : new Error(teach("update_obligation", (error as Error).message)); }
       if (link) auditTask(obligation, { agentId, via: link.via, at: new Date().toISOString() });
       syncTaskQuestions(w, Date.now());
+      // the-task-is-the-report: the main agent hears another agent's update by itself; that agent needs no message for it.
+      const heard = updatesOn && noteUpdate(w, obligation, words.get(obligation.id) ?? null, agentId, Date.now());
       // one-decision-one-card: say so when the blocked task is already asked (or answered) as a question.
       // The rules of the fields this call set (trigger, communication) come with its reply (agent-text-has-one-home).
       // A write that moves the lanes into a bigger band carries one coordination tip, once (coordination-tips-say-it-once),
@@ -1694,7 +1720,7 @@ export default function contribute(host: PluginServerContext) {
       const after = before ? lanesOf(w) : null;
       const band = before && after ? bandNote(before.lanes.length, after.lanes.length) : null;
       const hot = before && after ? hotNote(before.hot, after.hot, !!band) : null;
-      const note = [coverNote(w, obligation.id), ...agentText.fieldNotes(input), asks.secondAsk ? agentText.secondAskLine(asks.secondAsk) : null, parkedNote && obligation.status === "waiting" && !namedWake(obligation, w, Date.now(), { recheck: false }) ? agentText.NOTHING_NAMED_NOTE : null, band, hot ? agentText.hotFileLine(hot.path, hotWhere(hot)) : null].filter(Boolean).join(" ");
+      const note = [coverNote(w, obligation.id), ...agentText.fieldNotes(input), asks.secondAsk ? agentText.secondAskLine(asks.secondAsk) : null, parkedNote && obligation.status === "waiting" && !namedWake(obligation, w, Date.now(), { recheck: false }) ? agentText.NOTHING_NAMED_NOTE : null, band, hot ? agentText.hotFileLine(hot.path, hotWhere(hot)) : null, heard && !updatesDry ? agentText.UPDATE_HEARD_NOTE : null].filter(Boolean).join(" ");
       changed(w); return { ...w, updatedObligationId: obligation.id, ...(note ? { note } : {}) };
     });
     void engine.nudge(result.id); return result;
@@ -2991,7 +3017,7 @@ export default function contribute(host: PluginServerContext) {
     // Providers whose last session got none of Follow-up's tools, with why: Home's notice, and agents (agent parity).
     // Turn on: which of each row's switches are still off in Paseo's config (tools-turn-on-waits-for-a-person).
     const toolsOff = await toolsOffRows();
-    return { notes, toolsOff, roles: Object.values(roles).map(r => ({ ...r, summary: roleSummary(r, labelsFor(r, cat)) })), invalid, catalog: shown, wait: await currentWait(), outsideRuns: await outsideRuns.status(), agentMessagesPerHour: await agentSettings.agentMessagesPerHour(), taskWakes: { ...await agentSettings.taskWakeSettings(), log: taskWakes.logPath }, landedCloses: { ...await agentSettings.landedCloseSettings(), log: landedCloses.logPath }, turnDispositions: { ...await agentSettings.turnDispositionSettings(), log: join(directory, "turn-dispositions.jsonl") } };
+    return { notes, toolsOff, roles: Object.values(roles).map(r => ({ ...r, summary: roleSummary(r, labelsFor(r, cat)) })), invalid, catalog: shown, wait: await currentWait(), outsideRuns: await outsideRuns.status(), agentMessagesPerHour: await agentSettings.agentMessagesPerHour(), taskWakes: { ...await agentSettings.taskWakeSettings(), log: taskWakes.logPath }, landedCloses: { ...await agentSettings.landedCloseSettings(), log: landedCloses.logPath }, turnDispositions: { ...await agentSettings.turnDispositionSettings(), log: join(directory, "turn-dispositions.jsonl") }, taskUpdates: { ...await agentSettings.taskUpdateSettings(), log: taskUpdates.logPath } };
   };
   // What's new and Settings -> General. Follow-up's own install comes from Paseo's plugin list, read once per worker.
   const versions = new VersionsStore(directory);
@@ -3109,13 +3135,14 @@ export default function contribute(host: PluginServerContext) {
   handle(rpc.retryMoveRpc, async () => { await pluginMove.retry(); return updatesView(); });
   handle(rpc.dismissUpdateNoticeRpc, async ({ id }) => { await updater.dismiss(id); return updatesView(); });
   handle(rpc.agentSettingsRpc, async ({ catalog, fresh }, { paseo }) => { await requireReady(); seen(paseo); return agentSettingsView(!!catalog, !!fresh); });
-  handle(rpc.setAgentSettingRpc, async ({ role, entry, agent_messages_per_hour: perHour, task_wakes: wakeChange, landed_closes: landedChange, turn_dispositions: dispositionChange }, { paseo }) => {
+  handle(rpc.setAgentSettingRpc, async ({ role, entry, agent_messages_per_hour: perHour, task_wakes: wakeChange, landed_closes: landedChange, turn_dispositions: dispositionChange, task_updates: updateChange }, { paseo }) => {
     await requireReady(); seen(paseo);
     if (role && entry !== undefined) await agentSettings.save(role, entry);
     if (perHour !== undefined) await agentSettings.setAgentMessagesPerHour(perHour);
     if (wakeChange !== undefined) await agentSettings.setTaskWakeSettings(wakeChange);
     if (landedChange !== undefined) await agentSettings.setLandedCloseSettings(landedChange);
     if (dispositionChange !== undefined) { await agentSettings.setTurnDispositionSettings(dispositionChange); dispositionsDry = (await agentSettings.turnDispositionSettings()).dryRun; void store.snapshot().then(writeScopes).catch(() => undefined); }
+    if (updateChange !== undefined) { await agentSettings.setTaskUpdateSettings(updateChange); updatesDry = (await agentSettings.taskUpdateSettings()).dryRun; void store.snapshot().then(writeScopes).catch(() => undefined); }
     return agentSettingsView(true);
   });
   // The developer's timezone, reported by their Follow-up client: an agent's "tonight"/"tomorrow" snooze resolves in it,
@@ -3142,6 +3169,7 @@ export default function contribute(host: PluginServerContext) {
     if (id === "slack") void slackSync();
     if (id === "task-links") { taskLinksOn = on; void store.snapshot().then(writeScopes).catch(() => undefined); }
     if (id === "task-nudges") { taskNudgesOn = on; void store.snapshot().then(writeScopes).catch(() => undefined); }
+    if (id === "task-updates") { updatesOn = on; void store.snapshot().then(writeScopes).catch(() => undefined); }
     if (id === "turn-dispositions") { dispositionsOn = on; void store.snapshot().then(writeScopes).catch(() => undefined); }
     void writeBriefState().catch(() => undefined);
     feeds.home();
@@ -4584,7 +4612,10 @@ export default function contribute(host: PluginServerContext) {
     // Invariant 921: a role that lists tools this session wasn't opened with is said plainly, once per role, whichever
     // path comes first (this result, the bridge's, the hook's prompt); not tied to the changed text, which the hook may have said.
     const missing = /^[\w-]+$/.test(agentId) ? await restartNotice(agentId, true) : null;
-    return [text ? `${CHANGED_INSTRUCTIONS_HEADER}\n\n${text}` : null, missing, run].filter(Boolean).join("\n\n") || null;
+    // the-task-is-the-report: where no hook runs, the task updates it hasn't heard come with this result.
+    const provider = gateway.directory.cached(agentId)?.provider;
+    const updates = provider && providerCaps(provider, { hooksRun: baseProvider(provider) === "codex" ? codexHooks.hooksRun(codexHomeNow) : null }).turnEnd === "event" ? await taskUpdates.forReply(agentId, turnStartedAt.get(agentId) ?? null).catch(() => null) : null;
+    return [text ? `${CHANGED_INSTRUCTIONS_HEADER}\n\n${text}` : null, missing, run, updates].filter(Boolean).join("\n\n") || null;
   };
   const opensBackground = (request: Parameters<BackgroundAgents["checkOpen"]>[0], paseo: PluginHandlerContext["paseo"]) =>
     background.checkOpen(request, async id => (await paseo.agents.ref(id).refresh())?.agent as { background?: unknown } | undefined);

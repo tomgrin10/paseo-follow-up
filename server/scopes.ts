@@ -8,6 +8,7 @@ import { coordinatorsDone, coordinatorsOf, ownedByAgent, rollupOf, type OwnedTas
 import { askAgent, runOpen } from "../shared/outside-run";
 import { openTaskIds } from "../shared/task-links";
 import type { NothingMovingEntry } from "../shared/task-nudges";
+import { unheardUpdates, type TaskUpdate, type UpdateMode } from "../shared/task-updates";
 import { closedNotices, type ClosedNotice } from "../shared/landed-closes";
 
 export type Role = "main" | "contributor" | "recovery";
@@ -33,14 +34,14 @@ export type RunEntry = { plugin: string; open: boolean; asks: string[]; sameIds:
 /**
  * `nothingMoving` (a-nudge-checks-the-leaf-first): a main agent's list of handed-off tasks nothing moves, which its Stop
  * hook says at most once an hour, each task once. Present only while One list of tasks nothing moves is on; then the
- * quiet hand-offs leave `due`.
+ * quiet hand-offs leave `due`. `updates` (the-task-is-the-report): a main agent's task updates it hasn't heard.
  */
-type Entry = { role: Role; workspaceId: string; workflow?: AgentWorkflow; demoted?: { to: string; at: string; reason: string | null; by: string }; due?: DueEntry[]; run?: RunEntry; runFile?: string; rollup?: Rollup; nothingMoving?: NothingMovingEntry[] };
+type Entry = { role: Role; workspaceId: string; workflow?: AgentWorkflow; demoted?: { to: string; at: string; reason: string | null; by: string }; due?: DueEntry[]; run?: RunEntry; runFile?: string; rollup?: Rollup; nothingMoving?: NothingMovingEntry[]; updates?: TaskUpdate[] };
 /**
  * `workflow` (1.4.0-beta.14) is the workspace's PR workflow and review-fix command, so the hook and bridge give
  * GitHub-only workspaces GitHub instructions. Absent: Graphite with /fix-pr, as every earlier version said.
  */
-export function scopes(state: State, workflow?: (w: Workspace) => AgentWorkflow, now = Date.now(), runFile?: (w: Workspace) => string | null, dues?: Map<string, Record<string, DueEntry[]>>, nothingMoving?: (w: Workspace) => NothingMovingEntry[] | null, doneSince: string | null = null): Record<string, Entry> {
+export function scopes(state: State, workflow?: (w: Workspace) => AgentWorkflow, now = Date.now(), runFile?: (w: Workspace) => string | null, dues?: Map<string, Record<string, DueEntry[]>>, nothingMoving?: (w: Workspace) => NothingMovingEntry[] | null, doneSince: string | null = null, taskUpdates = false): Record<string, Entry> {
   const agents: Record<string, Entry> = {};
   const coordinators = coordinatorsOf(state.workspaces);
   for (const w of state.workspaces) {
@@ -57,7 +58,8 @@ export function scopes(state: State, workflow?: (w: Workspace) => AgentWorkflow,
     const done = doneSince ? coordinatorsDone(w, now, doneSince) : {};
     const rollup = Object.keys(done).length ? { line: prRollup?.line ?? "", prs: prRollup?.prs ?? {}, done } : prRollup;
     const list = nothingMoving?.(w) ?? null;
-    agents[w.mainAgentId] = { role: "main", workspaceId: w.id, ...flow, ...(rollup ? { rollup } : {}), ...(list?.length ? { nothingMoving: list } : {}) };
+    const updates = taskUpdates ? unheardUpdates(w) : [];
+    agents[w.mainAgentId] = { role: "main", workspaceId: w.id, ...flow, ...(rollup ? { rollup } : {}), ...(list?.length ? { nothingMoving: list } : {}), ...(updates.length ? { updates } : {}) };
     const byAgent = dueByAgent(w, now, 5, { handoffs: list === null }); dues?.set(w.id, byAgent);
     for (const [id, due] of Object.entries(byAgent)) { const e = agents[id]; if (e && e.workspaceId === w.id && e.role !== "recovery") e.due = due; }
     // Where the workspace's run file is (or would be, before a run starts), so a turn that starts the run is
@@ -85,7 +87,7 @@ export function scopes(state: State, workflow?: (w: Workspace) => AgentWorkflow,
  * dueByAgent from the scopes() pass of the same commit, so a commit builds the due lists once (scope-writer cost).
  */
 export type OwnerEntry = { due: DueEntry[]; tasks: OwnedTask[] };
-export function ownerScopes(state: State, agents: Record<string, Entry>, now = Date.now(), dues?: Map<string, Record<string, DueEntry[]>>): Record<string, OwnerEntry> {
+export function ownerScopes(state: State, agents: Record<string, Entry>, now = Date.now(), dues?: Map<string, Record<string, DueEntry[]>>, updatesHeard = false): Record<string, OwnerEntry> {
   const out: Record<string, OwnerEntry> = {};
   const live = state.workspaces.filter(w => w.enable_tracking && !w.archived);
   const here = (id: string, w: Workspace) => agents[id]?.workspaceId === w.id && agents[id]?.role !== "recovery";
@@ -95,7 +97,7 @@ export function ownerScopes(state: State, agents: Record<string, Entry>, now = D
       (out[id] ??= { due: [], tasks: [] }).due.push(...due);
     }
   }
-  for (const [id, tasks] of Object.entries(ownedByAgent(live))) (out[id] ??= { due: [], tasks: [] }).tasks.push(...tasks);
+  for (const [id, tasks] of Object.entries(ownedByAgent(live, updatesHeard))) (out[id] ??= { due: [], tasks: [] }).tasks.push(...tasks);
   for (const e of Object.values(out)) e.due = e.due.sort((x, y) => x.dueAt.localeCompare(y.dueAt)).slice(0, 5);
   return out;
 }
@@ -141,17 +143,19 @@ export function firstRunStamp(path: string, now = () => Date.now()): () => Promi
  * `tasks` (a-hand-off-carries-its-task): each tracked workspace's open task ids (8 characters), only while Hand-offs link
  * their task is on (`taskLinks`), for the hook's line about a brief that names none of the caller's tasks.
  */
-export function scopeWriter(directory: string, workflow?: { agent(w: Workspace): AgentWorkflow; summary(state: State): AgentMode | "mixed" | null; runFile?(w: Workspace): string | null; taskLinks?(): boolean; dispositions?(): boolean | "dry-run"; nothingMoving?(w: Workspace): NothingMovingEntry[] | null; doneSince?(): Promise<string | null> }) {
+export function scopeWriter(directory: string, workflow?: { agent(w: Workspace): AgentWorkflow; summary(state: State): AgentMode | "mixed" | null; runFile?(w: Workspace): string | null; taskLinks?(): boolean; dispositions?(): boolean | "dry-run"; nothingMoving?(w: Workspace): NothingMovingEntry[] | null; doneSince?(): Promise<string | null>; taskUpdates?(): UpdateMode }) {
   let last: string | null = null;
   return async (state: State): Promise<void> => {
     const now = Date.now();
     const dues = new Map<string, Record<string, DueEntry[]>>();
+    const updates = workflow?.taskUpdates?.() ?? "off";
     const since = await workflow?.doneSince?.().catch(() => null) ?? null;
-    const agents = workflow ? scopes(state, w => workflow.agent(w), now, workflow.runFile ? w => workflow.runFile!(w) : undefined, dues, workflow.nothingMoving ? w => workflow.nothingMoving!(w) : undefined, since) : scopes(state, undefined, now, undefined, dues);
-    const owners = ownerScopes(state, agents, now, dues);
+    const agents = workflow ? scopes(state, w => workflow.agent(w), now, workflow.runFile ? w => workflow.runFile!(w) : undefined, dues, workflow.nothingMoving ? w => workflow.nothingMoving!(w) : undefined, since, updates !== "off") : scopes(state, undefined, now, undefined, dues);
+    // Its words to the owners follow only once the main agent really hears the updates, and only where they can update.
+    const owners = ownerScopes(state, agents, now, dues, updates === "live" && !!workflow?.taskLinks?.());
     const tasks = workflow?.taskLinks?.() ? openTaskIds(state.workspaces) : {};
     const closed = closedScopes(state, now);
-    const text = JSON.stringify({ version: 1, agents, ...(workflow ? { workflows: workflow.summary(state) } : {}), ...(Object.keys(owners).length ? { owners } : {}), ...(Object.keys(tasks).length ? { tasks } : {}), ...(Object.keys(closed).length ? { closed } : {}), ...(workflow?.dispositions?.() ? { dispositions: workflow.dispositions() } : {}) });
+    const text = JSON.stringify({ version: 1, agents, ...(workflow ? { workflows: workflow.summary(state) } : {}), ...(Object.keys(owners).length ? { owners } : {}), ...(Object.keys(tasks).length ? { tasks } : {}), ...(Object.keys(closed).length ? { closed } : {}), ...(workflow?.dispositions?.() ? { dispositions: workflow.dispositions() } : {}), ...(updates !== "off" ? { updates: updates === "live" ? true : "dry-run" } : {}) });
     if (text === last) return;
     if (last === null && await readFile(join(directory, "scopes.json"), "utf8").catch(() => null) === text) { last = text; return; }
     const temporary = join(directory, `scopes.${randomUUID()}.tmp`);

@@ -185,8 +185,17 @@ export const hotFileLine = (path, where) => `${path} is in ${where}: give its ed
  * turn that did work without updating it or messaging anyone, and the main agent's line when the owner went quiet.
  */
 export const ownerLine = (id, title) => `Task ${id} "${title}" was handed to you and is still open: before you stop, tell the agent that handed it to you where it stands (done with evidence, or what it waits on).`;
+/**
+ * the-task-is-the-report: the same line while the main agent hears task updates by itself. Only for an owner that can
+ * update the task; a root agent of another workspace can't (invariant 1041) and keeps ownerLine.
+ */
+export const ownerUpdateLine = (id, title) => `Task ${id} "${title}" was handed to you and is still open: before you stop, update it with update_obligation (done with evidence, or what it waits on). The workspace's main agent hears it from there; message an agent only when you need an answer.`;
+/** update_obligation's reply to an agent that isn't the main agent, while the main agent hears task updates by itself. */
+export const UPDATE_HEARD_NOTE = "Saved. The workspace's main agent will hear this; no message needed unless you need an answer.";
 /** The header over tasks handed to this agent from another workspace that came due: it reports, it doesn't close them. */
 export const ownerDueHeader = "Follow-up: these tasks were handed to you and are due. For each, tell the agent that handed it to you where it stands.";
+/** The same header while the main agent hears task updates by itself (the-task-is-the-report). */
+export const ownerDueUpdateHeader = "Follow-up: these tasks were handed to you and are due. For each, update it with update_obligation: done with evidence, or what it waits on. If you can't update one, tell the agent that handed it to you where it stands.";
 export const handoffLine = (id, title, who, state, minutes) => `Hand-off quiet: task ${id} "${title}": ${who} is ${state} and hasn't updated it in ${minutes} min. Ask it where the task stands, or take the task back.`;
 /**
  * One nudge list (docs/coordination.md "One list of tasks nothing moves"; a-nudge-checks-the-leaf-first): the main
@@ -219,6 +228,15 @@ export const loadLine = (agents, total) => `${agents} of your ${total} turns thi
 export const rollupLine = (green, failing, who, running) => `Coordinators' PRs: ${[green.length ? `${green.length} green (${green.slice(0, 5).join(", ")}${green.length > 5 ? ", …" : ""})` : null, failing ? `${failing} failing (with ${who})` : null, running ? `${running} running` : null].filter(Boolean).join(", ")}. Merges are yours.`;
 /** 876.2: the roll-up's count of tasks the main agent's coordinators finished that it hasn't heard of. */
 export const doneRollupLine = n => `${n} task${n === 1 ? "" : "s"} done by coordinators since your last turn.`;
+/** the-task-is-the-report: how many updated tasks one text names, and how much of the evidence each line keeps. */
+export const UPDATES_SHOWN = 10;
+const UPDATE_EVIDENCE = 200;
+const UPDATE_STATE = { done: "Done", waived: "Dropped", stuck: "Stuck", waiting: "Waiting", working: "Working", pending: "Not started", blocked: "Waits on the developer" };
+const oneLine = (text, max) => { const t = String(text ?? "").replace(/\s+/g, " ").trim(); return t.length > max ? `${t.slice(0, max - 1).trimEnd()}…` : t; };
+/** One updated task: its state, title, who updated it and its evidence, cut to one line. */
+export const taskUpdateLine = ({ id, title, state, by, evidence }) => `${UPDATE_STATE[state] ?? state}: ${id} "${oneLine(title, 100)}"${by ? ` (${oneLine(by, 60)})` : ""}${oneLine(evidence, 1) ? `: ${oneLine(evidence, UPDATE_EVIDENCE)}` : ""}`;
+/** The main agent's task updates as one text (hook text, tool reply or message). */
+export const taskUpdatesText = lines => [`Follow-up: ${lines.length === 1 ? "1 task was updated" : `${lines.length} tasks were updated`} since you last heard:`, ...lines.slice(0, UPDATES_SHOWN).map(l => `- ${l}`), ...(lines.length > UPDATES_SHOWN ? [`- and ${lines.length - UPDATES_SHOWN} more.`] : [])].join("\n");
 /** A routed PR's watch message to the agent that asked (pr-events-go-to-the-pr-owner): who has it, so it doesn't fix it too. */
 export const routedVerdictLine = (who, failing) => `With ${who}${failing ? ", who gets the repair" : ""}; merges are yours.`;
 /** wait_for_checks' reply line for routed PRs: the coordinator hears too; the caller ends its turn as usual. */

@@ -65,6 +65,12 @@ export function runLineChange(run: RunEntry | null | undefined, said: { line?: s
 export const BAND_NOTES: { team: string; coordinators: string };
 export function ownerLine(id: string, title: string): string;
 export function handoffLine(id: string, title: string, who: string, state: string, minutes: number): string;
+export const ownerDueUpdateHeader: string;
+export function ownerUpdateLine(id: string, title: string): string;
+export const UPDATE_HEARD_NOTE: string;
+export const UPDATES_SHOWN: number;
+export function taskUpdateLine(u: { id: string; title: string; state: string; by: string | null; evidence: string }): string;
+export function taskUpdatesText(lines: readonly string[]): string;
 export function closedHeader(n: number): string;
 export const unlinkedBriefLine: string;
 export const ownerDueHeader: string;

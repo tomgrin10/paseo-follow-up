@@ -20,6 +20,7 @@ import { replyRecorded } from "../shared/communication";
 import type { CheckWatches } from "./check-watches";
 import type { ScheduledTasks } from "./scheduled-tasks";
 import type { TaskWakes } from "./task-wakes";
+import type { TaskUpdates } from "./task-updates";
 import type { LandedCloses } from "./landed-closes";
 import type { MessageQueue, Resolution, Target } from "./message-queue";
 import type { ImageRef } from "../shared/images";
@@ -472,6 +473,8 @@ export class Engine {
   scheduledTasks: Pick<ScheduledTasks, "evaluate"> | null = null;
   /** A stopped task wakes its owner (server/task-wakes.ts): planned after every pass, at most once a minute. */
   taskWakes: Pick<TaskWakes, "evaluate"> | null = null;
+  /** The task is the report (server/task-updates.ts): looked at after every pass, at most once a minute. */
+  taskUpdates: Pick<TaskUpdates, "evaluate"> | null = null;
   /** Landed work closes itself (server/landed-closes.ts): planned after every pass, at most every 5 min. */
   landedCloses: Pick<LandedCloses, "evaluate"> | null = null;
   /** The git part of `finished` (server/finish-git.ts): a few checkouts read after every pass, each at most every 10 min. */
@@ -481,6 +484,7 @@ export class Engine {
     if (this.checkWatches) await this.checkWatches.evaluate(affected).catch(error => console.warn(`[follow-up] couldn't check the waits for checks: ${error instanceof Error ? error.message : String(error)}`));
     if (this.scheduledTasks && !this.stopped) await this.scheduledTasks.evaluate(affected).catch(error => console.warn(`[follow-up] couldn't send the scheduled tasks: ${error instanceof Error ? error.message : String(error)}`));
     if (this.taskWakes && !this.stopped) await this.taskWakes.evaluate();
+    if (this.taskUpdates && !this.stopped) await this.taskUpdates.evaluate();
     if (this.landedCloses && !this.stopped) await this.landedCloses.evaluate();
     if (this.finishGit && !this.stopped) await this.finishGit.evaluate().catch(error => console.warn(`[follow-up] couldn't read git for finished workspaces: ${error instanceof Error ? error.message : String(error)}`));
   }

@@ -7,7 +7,7 @@
  * Plain JS that imports only ./agent-text.mjs, so scripts/build.mjs can inline it into the hook (types:
  * turn-checks.d.mts). Internal helpers carry a `tc` prefix so the inlined copy can't collide with the file it lands in.
  */
-import { closedHeader, doneRollupLine, dueHeader, named, nothingMovingAsk, nothingMovingHeader, restartToolsLine, ownerDueHeader, nudgeReasonFor, stillOpenLine, stopReason, syncBookkeeping, syncCall, turnEndPrefix } from "./agent-text.mjs";
+import { closedHeader, doneRollupLine, dueHeader, named, nothingMovingAsk, nothingMovingHeader, restartToolsLine, ownerDueHeader, ownerDueUpdateHeader, nudgeReasonFor, stillOpenLine, stopReason, syncBookkeeping, syncCall, turnEndPrefix } from "./agent-text.mjs";
 
 const tcRecord = v => typeof v === "object" && v !== null && !Array.isArray(v);
 const tcAsks = v => tcRecord(v) && typeof v.question === "string" && v.question.trim().length > 0 && Array.isArray(v.options) && v.options.length > 0;
@@ -308,7 +308,7 @@ export const developerPrompt = text => {
 export function turnEndDecision(f) {
   // an-explicit-off-is-respected: a session with Follow-up's tools off can't sync, file Needs you or record an answer,
   // and its prompt says so; every continuation below asks for one of those, so none is sent.
-  if (f.toolsOff) return { sync: false, nudge: false, due: [], receipt: null, stillOpen: [], owner: { lines: [], due: [], receipt: null }, rollup: null, any: false };
+  if (f.toolsOff) return { sync: false, nudge: false, due: [], receipt: null, stillOpen: [], owner: { lines: [], due: [], receipt: null }, rollup: null, updates: [], any: false };
   const tracked = f.role === "main" || f.role === "contributor";
   // checks-ask-only-for-tools-the-session-has (invariant 921): each part is said only to a session that can call its tool.
   const can = part => hasPartTool(f.tools, part);
@@ -352,8 +352,10 @@ export function turnEndDecision(f) {
   // prompt's hook text says it (`promptDone`), so it never makes a turn of its own.
   const fresh = f.role === "main" && others ? freshDone(f.rollup, f.rollupDoneSaid) : 0;
   const rollup = [prNews ? f.rollup.line : null, fresh ? doneRollupLine(fresh) : null].filter(Boolean).join(" ") || null;
+  // the-task-is-the-report: the task updates it hasn't heard ride on a turn end that continues for something else.
+  const updates = f.role === "main" && others && f.updates?.length ? f.updates : [];
   // The nudge's update_obligation clause only for a session that has it (nudgeReasonFor).
-  return { sync, nudge, nudgeTasks: can("due"), due: picked.lines, receipt: picked.lines.length ? picked.receipt : null, stillOpen, owner, rollup, moving, closed, disposition, shadow, any: others };
+  return { sync, nudge, nudgeTasks: can("due"), due: picked.lines, receipt: picked.lines.length ? picked.receipt : null, stillOpen, owner, rollup, updates, moving, closed, disposition, shadow, any: others };
 }
 
 /** 876.2: the finished-task keys in the roll-up (`rollup.done`) the agent hasn't heard counted (`heard`, the receipt's `done`). */
@@ -371,6 +373,23 @@ export function promptDone(role, rollup, heard) {
   if (role !== "main") return { line: null, receipt: null };
   const n = freshDone(rollup, heard?.done);
   return n ? { line: doneRollupLine(n), receipt: { prs: heard?.prs && typeof heard.prs === "object" ? heard.prs : {}, done: rollup.done, at: Date.now() } } : { line: null, receipt: null };
+}
+
+/**
+ * the-task-is-the-report: the updates in scopes.json (`list`) this workspace's main agent hasn't heard. Two receipts,
+ * one writer each: the hook's (`said`, hook-state/updates-<workspace>.json) and the worker's (`sent`,
+ * hook-state/updates-sent-<workspace>.json: a message or a tool reply). Both are the workspace's, not the agent's, so a
+ * new main agent hears what the last one didn't and nothing twice.
+ */
+export function freshUpdates(list, said, sent) {
+  const heard = [said?.said, sent?.keys].filter(k => k && typeof k === "object");
+  return (Array.isArray(list) ? list : []).filter(u => u && typeof u.key === "string" && typeof u.line === "string" && !heard.some(k => Object.hasOwn(k, u.key)));
+}
+/** The hook's receipt with these updates said. A key that left scopes.json was heard and cleared, so it leaves here too. */
+export function updatesReceipt(list, said, fresh, now) {
+  const listed = new Set((list ?? []).map(u => u.key)), at = new Date(now).toISOString();
+  const kept = Object.entries(said?.said && typeof said.said === "object" ? said.said : {}).filter(([k]) => listed.has(k));
+  return { said: { ...Object.fromEntries(kept), ...Object.fromEntries(fresh.map(u => [u.key, at])) }, at };
 }
 
 /**
@@ -406,8 +425,8 @@ export function sessionToolsFor(record, role) {
   return Array.isArray(list) ? list.filter(n => typeof n === "string") : null;
 }
 
-/** The owner lines and the owned tasks that came due, as one block (coordination). */
-export const ownerBlock = (owner, native) => [owner.lines.join("\n"), owner.due.length ? named(ownerDueHeader, native) + "\n" + owner.due.map(l => `- ${l}`).join("\n") : ""].filter(Boolean).join("\n");
+/** The owner lines and the owned tasks that came due, as one block (coordination). `updatesHeard`: the main agent hears task updates by itself. */
+export const ownerBlock = (owner, native, updatesHeard = false) => [owner.lines.join("\n"), owner.due.length ? named(updatesHeard ? ownerDueUpdateHeader : ownerDueHeader, native) + "\n" + owner.due.map(l => `- ${l}`).join("\n") : ""].filter(Boolean).join("\n");
 
 /** The due tasks' block, named for the agent's tools. */
 export const dueBlock = (lines, native) => named(dueHeader, native) + "\n" + lines.map(l => `- ${l}`).join("\n");

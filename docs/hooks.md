@@ -347,6 +347,14 @@ print is taken at UserPromptSubmit (`print` in the turn marker) and at Stop, and
 (`followAt`). Providers without the hook get the same decision from the turn-end event (`TurnEnd`'s `print` and `runLine`
 deps) and the run line in their next Follow-up tool result or turn-end message.
 
+## Task updates the main agent hasn't heard
+
+`scopes.json` `updates` (`true`, or `"dry-run"`; absent while the feature `task-updates` is off) and the main agent's own
+`updates` list: UserPromptSubmit says the ones neither receipt has (`freshUpdates`), and Stop says them only when that turn
+end already continues for something else (`turnEndDecision` `updates`). The hook writes only its own receipt,
+`hook-state/updates-<workspace>.json` (`updatesReceipt`); in the dry run it appends the text to `task-updates.jsonl` and says
+nothing. The rule and the worker's side: [workspaces.md](workspaces.md#tasks-obligations), The task is the report.
+
 ## A request with no task
 
 `every-developer-turn-has-a-disposition` (invariant 987; `a-disposition-is-asked-once`, 987.2): asks died when the agent acknowledged them in chat and never

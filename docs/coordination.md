@@ -278,6 +278,22 @@ change.
 
 Separately, and not in Follow-up: this repository's own hotspots (see question 2).
 
+## Task updates are heard together
+
+Added 2026-12-22. More than half of a busy main agent's turns were started by another agent's report, and most of those
+reports asked for nothing. So the task is the report: an agent updates its task, and the main agent hears the updates
+together, in its next turn or in one message once it has been idle for ten minutes.
+
+- **Why ten minutes, and not only at the turn's end.** Most reports arrive while the main agent is idle, so holding them
+  to the turn's end saved nothing in a replay of real timings (4% more turns). Ten minutes cut up to 35%; an hour only a
+  little more.
+- **Why finished work may start a turn now.** The count of 876.2 never did (876.3), because each worker also sent a
+  message, which did. Once workers stop sending those, finished work would wait for whatever woke the main agent next.
+  Work still going never starts a turn.
+- **Direct messages stay as they are.** Follow-up never holds or rewrites one: a worker that needs an answer writes.
+
+How it works: [workspaces.md](workspaces.md#tasks-obligations), The task is the report.
+
 ## Questions for the developer
 
 **Q1. Where should a PR's check results and repairs go when a coordinator owns the PR?** Decided 2026-12-15: A.
