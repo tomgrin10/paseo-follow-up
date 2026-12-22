@@ -29,9 +29,9 @@ function inTheQueue(open, { node, green, people: { dana, rin } }) {
   set("Add a roles table", { hours: 8, head: "kai/roles-1", ...ok, add: 88, del: 0, files: 3 });
   set("Backfill roles for existing members", { hours: 7, base: "kai/roles-1", head: "kai/roles-2", ...ok, add: 140, del: 12, files: 4 });
   set("Check roles in the admin routes", { hours: 3, base: "kai/roles-2", head: "kai/roles-3", ...ok, add: 96, del: 40, files: 7 });
-  set("Add a table for saved filters", { number: 2601, hours: 0.5, head: "kai/filters-1", ...ok, checks: [...green, said("Testing in batch 12")], add: 74, del: 2, files: 3 });
-  set("Save filters from the search bar", { number: 2602, hours: 0.4, base: "kai/filters-1", head: "kai/filters-2", ...ok, checks: [...green, said("Testing in batch 12")], ...on, add: 118, del: 20, files: 6 });
-  set("Show the renewal date on invoices", { number: 2604, hours: 0.6, asked: [rin], checks: [...green, said("Waiting: needs approval")], ...on, add: 31, del: 4, files: 2 });
+  set("Add a table for saved filters", { number: 281, hours: 0.5, head: "kai/filters-1", ...ok, checks: [...green, said("Testing in batch 12")], add: 74, del: 2, files: 3 });
+  set("Save filters from the search bar", { number: 282, hours: 0.4, base: "kai/filters-1", head: "kai/filters-2", ...ok, checks: [...green, said("Testing in batch 12")], ...on, add: 118, del: 20, files: 6 });
+  set("Show the renewal date on invoices", { number: 284, hours: 0.6, asked: [rin], checks: [...green, said("Waiting: needs approval")], ...on, add: 31, del: 4, files: 2 });
   set("Rename the billing contact field", { hours: 30, asked: [rin], add: 22, del: 22, files: 5 });
 }
 /** example/app just switched: its rule names the new app, and nothing it landed says which label asks for a merge. */
@@ -88,7 +88,7 @@ async function labelQueueShots({ shoot: shootAny, call }) {
       const button = await row.getByRole("button", { name: "Add to merge queue" }).filter({ visible: true }).count();
       await note(page, name("waiting"), ["Add to merge queue"]); if (!button) results.push({ shot: name("waiting"), error: "the waiting row has no button" });
     });
-    await shoot(name("pane"), vp, theme, async page => { await open(page, vp, { item: "example/app#2602" }, "Save filters from the search bar"); await page.waitForTimeout(1200); await note(page, name("pane"), ["Testing in batch 12", "Open queue", "Remove from merge queue"]);
+    await shoot(name("pane"), vp, theme, async page => { await open(page, vp, { item: "example/app#282" }, "Save filters from the search bar"); await page.waitForTimeout(1200); await note(page, name("pane"), ["Testing in batch 12", "Open queue", "Remove from merge queue"]);
       const text = await page.evaluate(() => document.body.innerText); if (/Merge when ready/.test(text)) results.push({ shot: name("pane"), error: "a queued PR shows Merge when ready" }); });
     await shoot(name("settings"), vp, theme, async page => { await settingsRow(page, vp, /Adds the label merge/); await note(page, name("settings"), ["set by you"]); return half(vp); });
   }
