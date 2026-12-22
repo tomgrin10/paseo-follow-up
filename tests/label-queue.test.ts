@@ -788,9 +788,9 @@ test("1239: a PR that lands, leaves or moves is read in full; one Follow-up just
 test("1239: a read asked while Follow-up's own label write runs is dropped, whichever way the label goes", async () => {
   for (const add of [false, true]) {
     let now = NOW; let release!: () => void; const gate = new Promise<void>(r => { release = r; }); let onHub = add ? [] : ["merge"];
-    const q = new QueueReads({ graphql: async () => { const l = [...onHub]; return { data: { r0: { p1: narrow(1, "Queued", { labels: { nodes: l.map(name => ({ name })) } }) } } }; } } as never,
+    const q = new QueueReads(checkedApi({ graphql: async () => { const l = [...onHub]; return { data: { r0: { p1: narrow(1, "Queued", { labels: { nodes: l.map(name => ({ name })) } }) } } }; } }) as never,
       { tracked: async () => [queuedRow(1)], waited: () => new Map(), resting: () => false, spent: () => undefined }, () => now);
-    const gh = new Github(async () => { await gate; onHub = add ? ["merge"] : []; return ""; }, undefined, undefined, { async graphql() { return {}; }, async rest() { return {}; } } as never, () => now); gh.queueReads = q;
+    const gh = new Github(async () => { await gate; onHub = add ? ["merge"] : []; return ""; }, undefined, undefined, checkedApi({ async graphql() { return {}; }, async rest() { return {}; } }) as never, () => now); gh.queueReads = q;
     let writing!: () => void; const begun = new Promise<void>(r => { writing = r; }); const forget = q.forget.bind(q); q.forget = key => { forget(key); writing(); };
     const write = gh.queueLabel(tracked(1), "merge", add); await begun;
     now += 300; await q.tick(); now += 300; release(); await write; now += 1_000;
@@ -801,7 +801,7 @@ test("1239: a read asked while Follow-up's own label write runs is dropped, whic
 
 test("1239: an engine pass never waits long on a GitHub that doesn't answer", async t => {
   t.mock.timers.enable({ apis: ["setTimeout"] });
-  const q = new QueueReads({ graphql: () => new Promise(() => undefined) } as never, { tracked: async () => [queuedRow(1)], waited: () => new Map(), resting: () => false, spent: () => undefined });
+  const q = new QueueReads(checkedApi({ graphql: () => new Promise(() => undefined) }) as never, { tracked: async () => [queuedRow(1)], waited: () => new Map(), resting: () => false, spent: () => undefined });
   let done = false; const pass = q.tick().then(() => { done = true; });
   for (let i = 0; i < 5; i++) await new Promise(r => setImmediate(r));
   t.mock.timers.tick(LOOK_WAIT_MS - 1); await new Promise(r => setImmediate(r)); assert.equal(done, false);
