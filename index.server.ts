@@ -17,7 +17,7 @@ import { fillLinkedTitles, fillWorkspaceTitles, localTitles, workspaceNeedsTitle
 import { settleWithin, stopWorker } from "./server/teardown";
 import { Alerts } from "./server/alerts";
 import { AgentApprovals } from "./server/approvals";
-import { stillNeededAlert, stillNeededDays, stillNeededList, stillNeededOf } from "./shared/still-needed";
+import { hideStillNeeded, stillNeededDays, stillNeededList, stillNeededRow, stillNeededValues } from "./shared/still-needed";
 import { rpcBridge as makeRpcBridge } from "./server/rpc-bridge";
 import { realpathNearest } from "./server/write-through";
 import { pluginCaller } from "./server/call-plugin/index";
@@ -3347,10 +3347,9 @@ export default function contribute(host: PluginServerContext) {
   handle(rpc.briefPlanRpc, async ({ link }) => { await requireReady(); return link ? { ...await morningBrief!.planView(), preview: await morningBrief!.preview(link) } : morningBrief!.planView(); });
   handle(rpc.setBriefPlanRpc, async input => {
     await requireReady();
-    const before = await morningBrief!.planUrl();
-    const view = await morningBrief!.setPlan(input);
+    const { plan: view, newUrl } = await morningBrief!.changePlan(input);
     // A new link: read it now in the background, so Settings shows its title and the next ranking has it.
-    if (view.url && view.url !== before) void ranker!.readPlan(view.url).then(() => feeds.home(), () => undefined);
+    if (newUrl) void ranker!.readPlan(newUrl).then(() => feeds.home(), () => undefined);
     return view;
   });
   // An alias of compass_find for one minor release (the plan's pickers moved into Compass's source editor).
@@ -3632,9 +3631,8 @@ export default function contribute(host: PluginServerContext) {
     if (queue) await morningBrief!.setQueue(queue);
     if (inputs) await setInputs(inputs);
     if (plan) {
-      const before = await morningBrief!.planUrl();
-      const view = await morningBrief!.setPlan(plan);
-      if (view.url && view.url !== before) void ranker!.readPlan(view.url).then(() => feeds.home(), () => undefined);
+      const { newUrl } = await morningBrief!.changePlan(plan);
+      if (newUrl) void ranker!.readPlan(newUrl).then(() => feeds.home(), () => undefined);
     }
     return compassAll();
   });
@@ -3783,13 +3781,16 @@ export default function contribute(host: PluginServerContext) {
   // one-row-for-old-tasks (shared/still-needed.ts): every quiet open task on this host in one row, built on each read
   // from the tasks and Settings -> Agents -> Ask about tasks untouched for. Landed work closes itself's tasks are left
   // to it while it writes (not its dry run).
-  const stillNeededSetting = async () => { try { const s = await questionSettings.read(); return stillNeededDays(stillNeededOf(s.status === "ready" ? (s.values as { still_needed_after?: unknown }).still_needed_after : undefined)); } catch { return stillNeededDays(stillNeededOf(undefined)); } };
+  const stillNeededSaved = async (now = Date.now()) => { try { const s = await questionSettings.read(); return stillNeededValues(s.status === "ready" ? s.values as Record<string, unknown> : null, now); } catch { return stillNeededValues(null, now); } };
+  const stillNeededSetting = async () => stillNeededDays((await stillNeededSaved()).still_needed_after);
   // "Never" reads no task at all (stillNeededList): no row, and tasks are left alone as before the setting.
-  const stillNeededNow = async (now = Date.now()) => stillNeededList(await stillNeededSetting(), now, async () => {
+  const stillNeededTasks = async () => {
     const [snapshot, landed, landedOn] = await Promise.all([store.snapshot(), agentSettings.landedCloseSettings().catch(() => null), gate("landed-closes:close").catch(() => false)]);
     return { workspaces: snapshot.workspaces, landedLive: !!landedOn && !!landed && !landed.dryRun };
-  });
-  const stillNeededRows = async () => { const now = Date.now(); const { days, tasks } = await stillNeededNow(now); const row = days === null ? null : stillNeededAlert(tasks, { days, now }); return row ? [row] : []; };
+  };
+  const stillNeededNow = async (now = Date.now()) => { const v = await stillNeededSaved(now); return { hiddenUntil: v.still_needed_hidden_until, ...await stillNeededList(stillNeededDays(v.still_needed_after), now, stillNeededTasks) }; };
+  // Its x hides it for two weeks (the-still-needed-row-can-be-hidden); still_needed keeps listing the tasks meanwhile.
+  const stillNeededRows = async () => { const now = Date.now(); const row = await stillNeededRow(await stillNeededSaved(now), now, stillNeededTasks); return row ? [row] : []; };
   // The invite goes last: a suggestion, after every row that needs the developer, and no count includes it (countedAlerts).
   const homeRows = async () => [...agentApprovals.rows(), ...await stillNeededRows().catch(() => []), ...await alerts.homeRows(), ...await sourcesInvite().catch(() => [])];
   // everything-in-needs-you-takes-a-reply: who a Reply can reach, and each Home row stamped with whether somebody can answer it.
@@ -3823,6 +3824,16 @@ export default function contribute(host: PluginServerContext) {
     });
   });
   handle(rpc.stillNeededRpc, async () => { await requireReady(); return stillNeededNow(); });
+  handle(rpc.hideStillNeededRpc, async ({ hide, after }) => {
+    await requireReady();
+    // Another setting in the same document saved between the read and the write: once more on the newer copy.
+    for (let again = true; ; again = false) {
+      const now = Date.now(), doc = await questionsBridge.read(), was = stillNeededValues(doc.values, now), next = hideStillNeeded(was, hide, now, after);
+      try { await questionsBridge.write(doc.revision, { ...doc.values, ...next }); } catch (error) { if (again) continue; throw error; }
+      feeds.home();
+      return { after: next.still_needed_after, hiddenUntil: next.still_needed_hidden_until, was: was.still_needed_after };
+    }
+  });
   // The row's Keep and Drop, and keep_or_drop_task: the only way a quiet task is dropped (tasks-are-never-dropped-silently).
   handle(rpc.answerStillNeededRpc, async ({ workspaceId, obligationId, expectedRevision, answer, note }, context) => {
     await requireReady();

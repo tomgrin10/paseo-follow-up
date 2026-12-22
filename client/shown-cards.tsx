@@ -135,7 +135,7 @@ export function ShownCard({ card, workspace: w, theme, compact, now, place = "vi
     </View>)}
     {open && reply && <View style={{ borderTopWidth: 1, borderTopColor: c.border, paddingHorizontal: mode.pad, paddingVertical: compact ? 4 : 6, gap: 8 }}>
       <ItemReplyLink reply={say} theme={theme} compact={compact} />
-      <ItemReplyForm reply={say} theme={theme} compact={compact} />
+      <ItemReplyForm reply={say} theme={theme} compact={compact} style={{ marginTop: 4, marginBottom: compact ? 10 : 8 }} />
     </View>}
     {menu && <RowMenu menu={menu} theme={theme} onClose={() => setMenu(null)} onPick={pick} />}
   </View>;

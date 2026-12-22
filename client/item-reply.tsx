@@ -2,7 +2,7 @@
 // a quiet link in the row's own button line, and the field it opens under the row. The two are separate so a one-line
 // row keeps its line; they share the item's draft, which says whether the field is open.
 import { useMemo, useState, useSyncExternalStore } from "react";
-import { View } from "react-native";
+import { View, type ViewStyle } from "react-native";
 import { usePaseo } from "@getpaseo/plugin/client";
 import { useToast } from "@getpaseo/plugin/client/ui";
 import { ownerPaseoForAgent, useRoutedRpc as useRpc } from "./fleet";
@@ -80,10 +80,10 @@ export function ItemReplyLink({ reply, theme, compact, disabled = false }: { rep
   </View>;
 }
 
-/** The field Reply opens; nothing while it is closed. */
-export function ItemReplyForm({ reply, theme, compact }: { reply: ItemReplyOf; theme: Theme; compact: boolean }) {
+/** The field Reply opens; nothing while it is closed. `style`: its room from the row above or the edge below. */
+export function ItemReplyForm({ reply, theme, compact, style }: { reply: ItemReplyOf; theme: Theme; compact: boolean; style?: ViewStyle }) {
   const [draft] = useDraft(keyOf(reply));
-  return draft?.noteOpen ? <OpenForm reply={reply} theme={theme} compact={compact} /> : null;
+  return draft?.noteOpen ? <OpenForm reply={reply} theme={theme} compact={compact} style={style} /> : null;
 }
 
 function deniedNotSent(e: unknown, go: () => Promise<void>, tr: ReturnType<typeof useText>) {
@@ -98,7 +98,7 @@ export function useDenyReply(agentId: string | null | undefined, request: { id: 
     deny: () => (ownerPaseoForAgent(agentId) ?? mounted).agents.ref(agentId).respondToPermission({ requestId: request.id, response: { behavior: "deny" } as never }) };
 }
 
-function OpenForm({ reply, theme, compact }: { reply: ItemReplyOf; theme: Theme; compact: boolean }) {
+function OpenForm({ reply, theme, compact, style }: { reply: ItemReplyOf; theme: Theme; compact: boolean; style?: ViewStyle }) {
   const tr = useText();
   const c = theme.colors; const t = text(c, compact);
   const toast = useToast();
@@ -140,7 +140,7 @@ function OpenForm({ reply, theme, compact }: { reply: ItemReplyOf; theme: Theme;
     // What is left of "KEY=" or a pair of quotes says nothing on its own.
     if (/[A-Za-z]{2,}\s+\S/.test(rest)) setDraft({ words: rest }); else clearDraft(key);
   };
-  return <SubmitScope message compact={compact} enabled={ready} onSubmit={() => void press()} style={{ gap: 8, width: "100%" }}>
+  return <SubmitScope message compact={compact} enabled={ready} onSubmit={() => void press()} style={{ gap: 8, width: "100%", ...style }}>
     <View {...PRIMARY_FORM} style={{ gap: 8 }}>
       <ImageField model={img} theme={theme} compact={compact}>
         <DictatedField theme={theme} compact={compact} accessibilityLabel={tr("needsYou.itemReply.yourReplyTo", { title: reply.title })} placeholder={tr(reply.deny ? "needsYou.itemReply.sayWhatToDoInstead" : "needsYou.itemReply.yourReply")} placeholderTextColor={c.foregroundMuted}

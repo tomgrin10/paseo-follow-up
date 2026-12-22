@@ -1160,11 +1160,18 @@ default; Never turns the row off, reads no task and leaves tasks alone) joins on
 still needed?", a line saying how long and in how many workspaces, and **Review**. Review opens the list: each task's
 title, its workspace and "no change for 3 weeks", with **Keep** (it stays open and asks again after another period)
 and **Drop** (waived with a note, kept in Activity). An answered task leaves the list at once; the row goes with the
-last one. The row counts once in every Needs-you count however many tasks it holds, and it has no Remove: a task
-leaves it only by an answer or a change of its own. Each press goes to the host that owns the task's workspace. What
-counts as a change and which tasks are left out: [workspaces.md](workspaces.md#tasks-obligations). Agents read the same
+last one. The row counts once in every Needs-you count however many tasks it holds. A task leaves it only by an answer
+or a change of its own.
+
+The row's **x** hides the row, never a task (invariant `the-still-needed-row-can-be-hidden`, 1165.3). It opens a line
+under the row with two choices: **Hide for 2 weeks**, and **Don't ask again**, which is the setting's Never. Either takes the row away
+on the click, with Undo in the toast. The tasks stay open in their workspaces, and tasks that go quiet meanwhile don't
+bring the row back early. While it is hidden, Settings → Agents says until when, with Show now; picking a period there
+shows it again too.
+
+Each Keep or Drop goes to the host that owns the task's workspace. What counts as a change and which tasks are left out: [workspaces.md](workspaces.md#tasks-obligations). Agents read the same
 list with `still_needed` and answer with `keep_or_drop_task` (planned); the setting is `set_question_mode`
-`still_needed_after`.
+`still_needed_after`, and hiding is its `still_needed_hide` (`2w`, or `show` to bring the row back).
 
 ## An agent's request to install or start code
 

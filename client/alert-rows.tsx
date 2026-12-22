@@ -57,7 +57,7 @@ export function AlertRows({ theme, compact, stacked = compact, alerts, titleOf, 
   return <PagedRows items={items} theme={theme} compact={compact} noun={tr("app.alertRows.items")} row={a => {
     const id = alertId(a);
     // Old tasks (shared/still-needed.ts, one-row-for-old-tasks): one row, opened to Keep or Drop each task.
-    if (isStillNeeded(a)) return <StillNeededRow key={id} theme={theme} compact={compact} stacked={stacked} alert={a} onAnswered={() => onDismissed(true)} />;
+    if (isStillNeeded(a)) return <StillNeededRow key={id} theme={theme} compact={compact} stacked={stacked} alert={a} index={items.indexOf(a)} onAnswered={() => onDismissed(true)} />;
     const words = alertRowWords(a, a.workspaceId ? titleOf?.(a.workspaceId) ?? null : null);
     const critical = a.severity === "critical";
     const tone = critical ? c.statusDanger : c.statusWarning;
@@ -113,7 +113,7 @@ export function AlertRows({ theme, compact, stacked = compact, alerts, titleOf, 
         {/* A row with a field keeps room for its title before the field takes the rest. */}
         <View style={{ flex: 1, minWidth: a.action?.field ? 200 : 0, gap: 1 }}>
           <View style={{ flexDirection: "row", alignItems: "center", gap: 8, minWidth: 0 }}>
-            <Text numberOfLines={1} style={{ flexShrink: 0, maxWidth: "60%", color: c.foreground, fontSize: 13, fontWeight: "500" }}>{words.title}</Text>
+            <Text numberOfLines={1} style={{ flexShrink: 0, maxWidth: replyLink ? "85%" : "60%", color: c.foreground, fontSize: 13, fontWeight: "500" }}>{words.title}</Text>
             {!secret && words.line && <Text numberOfLines={1} style={{ flex: 1, minWidth: 0, color: c.foregroundMuted, fontSize: 12 }}>{words.line}</Text>}
           </View>
           {/* Why an agent wants a secret reads whole: the developer decides on it (never cut, wide or narrow). */}
@@ -128,7 +128,7 @@ export function AlertRows({ theme, compact, stacked = compact, alerts, titleOf, 
         </View>
       </>}
      </View>
-     {reply && <View style={{ paddingLeft: compact ? 28 : 26 }}><ItemReplyForm reply={reply} theme={theme} compact={compact} /></View>}
+     {reply && <View style={{ paddingLeft: compact ? 28 : 26 }}><ItemReplyForm reply={reply} theme={theme} compact={compact} style={{ marginTop: 10, marginBottom: 4 }} /></View>}
     </RevealScope>;
   }} />;
 }

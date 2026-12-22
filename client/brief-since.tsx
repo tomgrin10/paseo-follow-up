@@ -367,7 +367,7 @@ export function NobodyRows({ theme, compact, data, onDismissed }: { theme: Theme
         </View>
       </>}
      </View>
-     {reply && <View style={{ paddingLeft: compact ? 28 : 26 }}><ItemReplyForm reply={reply} theme={theme} compact={compact} /></View>}
+     {reply && <View style={{ paddingLeft: compact ? 28 : 26 }}><ItemReplyForm reply={reply} theme={theme} compact={compact} style={{ marginTop: 10, marginBottom: 4 }} /></View>}
     </RevealScope>;
   }} />;
 }

@@ -3,6 +3,8 @@
 // request; wide (Home's pane), the side panel and a 390x844 phone, light and dark: at rest, open with words, a pasted
 // key, and after the send. `--re-before` shoots the same rows on main (names start before-re-), where no Reply opens.
 // Every name and value is invented.
+import * as fs from "node:fs/promises";
+import { join } from "node:path";
 import { openHomeRow } from "../ui-home.mjs";
 
 let kit;
@@ -13,6 +15,8 @@ const TESTS = { key: "re-tests", project: "app", title: "acme-invoice-tests", mi
 const PERM = { key: "re-perm", project: "web", title: "acme-report-backfill", minute: 93, prompt: "EX-612: backfill last month's reports.", waitFor: "permission",
   steps: [rpc("follow.enroll", { goal: "EX-612 Backfill reports" }), msg("The dry run is clean. Running it on staging needs your permission."),
     { permission: { name: "Bash", title: "Run the report backfill on staging", input: { command: "pnpm reports:backfill --env staging --month 2026-11" } } }] };
+const DOCS = { key: "re-docs", project: "web", title: "acme-api-guide", minute: 12, prompt: "EX-613: update the API guide for the export endpoint.",
+  steps: [rpc("follow.enroll", { goal: "EX-613 API guide" }), ...["Ask Ravi to link the guide from the dashboard", "Remove the old export page once customers moved"].map(title => rpc("follow.obligation", { title, status: "waiting", evidence: "", enable_follow_up: false })), msg("Guide updated. Two follow-ups recorded.")] };
 const WHY = "Run the invoice tests against the provider's test mode. The suite creates and refunds twelve test invoices, checks the webhook for each one, and deletes them at the end, so nothing is left behind in the account";
 const WORDS = "Why do you need this one? The sandbox key should be enough.";
 // Assembled here so no scanner reads a key in this file.
@@ -23,12 +27,12 @@ export default {
   review: true,
   traits: ["needs-you-states"],
   init: k => { kit = k; },
-  states: () => [TESTS, PERM],
-  run: ({ shoot, call, seeded }) => shots({ shoot, call, seeded }),
+  states: () => [TESTS, PERM, DOCS, kit.MERGE_CLICK_STATES.find(w => w.key === "mc-receipts")],
+  run: ({ shoot, call, seeded, home }) => shots({ shoot, call, seeded, dataHome: home }),
 };
 
-async function shots({ shoot: shootAny, call, seeded }) {
-  const { DESKTOP, PHONE, actPlanned, failures, log, openHome, openChat, pick } = kit;
+async function shots({ shoot: shootAny, call, seeded, dataHome }) {
+  const { DESKTOP, PHONE, actPlanned, failures, log, openHome, openChat, pick, briefSinceQueue, clockFile, setDaemonClock, until } = kit;
   const before = process.argv.includes("--re-before");
   const tag = before ? "before-re" : "re";
   const shoot = (name, vp, theme, drive, extra = {}) => shootAny(`${tag}-${name}-${theme}`, vp, theme, drive, { noWide: "a reply sent or typed on the first copy would show on the second",
@@ -56,7 +60,7 @@ async function shots({ shoot: shootAny, call, seeded }) {
     if (words) await field(page).fill(words);
   };
   const cancel = async page => { const x = one(page.getByRole("button", { name: "Close the reply without sending" })); if (await x.count()) await x.click(); };
-  const panel = async (page, w) => { await page.setViewportSize(wide); await openHome(page); await openChat(page, w.title, w.prompt); await page.keyboard.press("Control+k"); await page.keyboard.type("Follow-up: open in the side panel");
+  const panel = async (page, w) => { await page.setViewportSize(wide); await openChat(page, w.title, w.prompt); await page.keyboard.press("Control+k"); await page.keyboard.type("Follow-up: open in the side panel");
     await one(page.getByText("Follow-up: open in the side panel")).waitFor(); await page.keyboard.press("Enter"); };
   const home = async (page, w, vp) => { await openHome(page); await page.setViewportSize(vp); await openHomeRow(page, w.title); };
   for (const theme of ["light", "dark"]) {
@@ -75,7 +79,7 @@ async function shots({ shoot: shootAny, call, seeded }) {
     await shoot("phone-permission", PHONE, theme, async page => { await home(page, ws("re-perm"), PHONE); await one(page.getByText(/Run the report backfill on staging/)).waitFor({ timeout: 60_000 }); await open(page, PERMIT); await settle(page, "phone-permission"); });
     await shoot("phone-card", PHONE, theme, async page => { await home(page, tests, PHONE); const t = one(page.getByText("Invoice test plan")); await t.waitFor({ timeout: 60_000 }); await open(page, CARD); await settle(page, "phone-card"); });
   }
-  if (before) return;
+  if (!before) {
   // The send: both rows stay, each says "You replied".
   for (const target of [{ workspaceId: tests.workspaceId, card: "plan" }]) await call("follow.reply-item", { target, words: "Looks right.", replyId: "shots-reply-card" });
   for (const theme of ["light", "dark"]) await shoot("panel-replied", wide, theme, async page => {
@@ -85,4 +89,18 @@ async function shots({ shoot: shootAny, call, seeded }) {
   });
   const sent = await call("follow.queue-list", { workspaceId: tests.workspaceId }).catch(() => null);
   log(`reply-everywhere: queue ${JSON.stringify(sent)?.slice(0, 600)}`);
+  }
+  // Home's other rows: a raised issue nobody is on, and old tasks ("Still needed?"), whose clock moves on last.
+  await fs.writeFile(join(dataHome, "plugin-data", "follow-up", "linear-queue.json"), JSON.stringify(briefSinceQueue()));
+  await call("follow.priorities", {}).catch(() => undefined);
+  const NOBODY = /^Needs you: ACME-142, nobody's on it/;
+  const ASK = /^Reply about Retry failed charges/;
+  for (const [name, vp] of [["home-nobody", wide], ["phone-nobody", PHONE]]) for (const theme of ["light", "dark"]) await shoot(name, vp, theme, async page => {
+    await openHome(page); await page.setViewportSize(vp); const r = one(page.getByLabel(NOBODY)); await r.waitFor({ timeout: 60_000 }); await r.scrollIntoViewIfNeeded();
+    if (theme === "light") await open(page, ASK, "Give this to the billing agent."); await settle(page, name); });
+  const c = JSON.parse(await fs.readFile(clockFile, "utf8")); await setDaemonClock(Math.round(c.fake + (Date.now() - c.real) * c.rate) + 25 * 86_400_000);
+  await until("the old tasks", async () => (await call("follow.still-needed", {})).tasks.length >= 2, { tries: 120, every: 500 });
+  for (const [name, vp] of [["home-still", wide], ["phone-still", PHONE]]) for (const theme of ["light", "dark"]) await shoot(name, vp, theme, async page => {
+    await openHome(page); await page.setViewportSize(vp); const b = one(page.getByRole("button", { name: /^Show the \d+ tasks/ })); await b.waitFor({ timeout: 60_000 }); await b.click();
+    await one(page.getByRole("button", { name: "Keep" })).waitFor({ timeout: 10_000 }); if (theme === "light") await open(page, /^Reply about Ask Ravi/, "Ask Dana instead, Ravi is away."); await settle(page, name); });
 }

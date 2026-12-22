@@ -648,7 +648,8 @@ waiting one, and a waiting one says what moves it ("Check alert emails in stagin
     (or "Dropped: not needed any more (no change for 14+ days).") and `waivedBy`. Both are
     `follow.answer-still-needed` (`answerStillNeeded` in `server/obligations.ts`), the row's buttons and the agent's
     `keep_or_drop_task` alike; `still_needed` reads the list (`follow.still-needed`). No answer leaves the task open and
-    in the row; nothing here archives a workspace.
+    in the row; nothing here archives a workspace. The row's x (`follow.hide-still-needed`, 1165.3) hides the row for two
+    weeks (`still_needed_hidden_until`, beside the setting) or sets Never; `stillNeededRow` then reads no task.
   - **A request becomes a task** (`every-developer-turn-has-a-disposition`, [hooks.md](hooks.md#a-request-with-no-task)). The line starts as a dry run (`turn_dispositions.dry_run`, on by default): logged to `turn-dispositions.jsonl`, never said; `agent_settings` shows it as `turnDispositions`.
     A main agent's turn that started with the developer's request and recorded nothing hears one line at its Stop hook;
     `update_obligation` `fromTurn` records the turn on the task (`turns`, at most 10), and `sync_workspace` `answered`
