@@ -14,7 +14,7 @@ import { text, type Theme } from "./kit";
 import { withAlpha } from "./theme";
 import { imageSupportRpc } from "../shared/contracts";
 import { ImageViewer, refocus, type ViewedImage } from "./image-viewer";
-import { base64Bytes, IMAGE_TYPES, imageRefusal, MAX_IMAGES, imageTargetKey, mb, type ImageSupport, type ImageTarget, type ImageUpload } from "../shared/images";
+import { base64Bytes, IMAGE_TYPES, imageRefusal, MAX_IMAGES, imageTargetKey, mb, wordsOrImages, type ImageLineKind, type ImageSupport, type ImageTarget, type ImageUpload } from "../shared/images";
 import { unsentImages, updateUnsentImages } from "./unsent-images";
 import { keptImages, loadImages, setImages as saveDraftImages } from "./reply-draft";
 import { hoverTitle } from "./hover-title";
@@ -60,6 +60,8 @@ export type ImageAttachments = {
   refusal: string | null;
   /** Set while images are attached and the recipient can't take them: the field shows it and Send is disabled. */
   blocked: string | null;
+  /** An added image is still being read: Send waits for it (an-image-alone-is-enough). */
+  reading: boolean;
   add(incoming: IncomingImage[]): Promise<void>;
   /** Shows a refusal on the field's line (Add image pressed at the cap), as a refused paste does. */
   refuse(why: string): void;
@@ -125,16 +127,18 @@ export function useImageAttachments({ target, keep, draft }: { target: ImageTarg
     return () => { live = false; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [key, images.length > 0]);
+  const [reads, setReads] = useState(0);
   const add = useCallback(async (incoming: IncomingImage[]) => {
     if (!incoming.length) return;
     const why = imageRefusal(current.current, incoming);
     if (why) { setRefusal(why); return; }
     setRefusal(null);
     const read: AttachedImage[] = [];
-    for (const i of incoming) {
+    setReads(n => n + 1);
+    try { for (const i of incoming) {
       try { const data = await i.read(); read.push({ id: `img${++seq}`, name: i.name, mimeType: i.mimeType, bytes: i.bytes, data, uri: `data:${i.mimeType};base64,${data}` }); }
       catch { setRefusal(`${i.name} couldn't be read.`); return; }
-    }
+    } } finally { setReads(n => n - 1); }
     // Checked again against what's there now (two pastes in a row).
     const again = imageRefusal(current.current, read);
     if (again) { setRefusal(again); return; }
@@ -146,10 +150,21 @@ export function useImageAttachments({ target, keep, draft }: { target: ImageTarg
   const ready = support && support.key === key ? support.s : null;
   const blocked = images.length && ready && !ready.ok ? ready.reason : null;
   return useMemo(() => ({
-    images, refusal, blocked, add, refuse, remove, clear, target,
+    images, refusal, blocked, reading: reads > 0, add, refuse, remove, clear, target,
     uploads: () => images.length ? uploadsOf(images) : undefined,
-  }), [images, refusal, blocked, add, refuse, remove, clear, target]);
+  }), [images, refusal, blocked, reads > 0, add, refuse, remove, clear, target]);
 }
+
+type SendModel = Pick<ImageAttachments, "images" | "blocked" | "reading">;
+/**
+ * The one rule for whether a field can send (an-image-alone-is-enough): words or an image, no image still being read,
+ * and a recipient that takes them. Every field whose words reach an agent asks this, never its words alone.
+ */
+export const sendable = (words: string | null | undefined, img: SendModel | null | undefined) => !img?.blocked && !img?.reading && (!!words?.trim() || !!img?.images.length);
+/** What that field sends: its words, else the plain line naming the attached images. */
+export const wordsToSend = (words: string | null | undefined, img: Pick<ImageAttachments, "images"> | null | undefined, kind: ImageLineKind) => wordsOrImages(words, img?.images.length ?? 0, kind);
+/** Why a send pressed while an image is still being read did not go. */
+export const STILL_READING = "The image is still being added. Send again in a moment.";
 
 /** Image items of a paste's clipboardData or a drop's dataTransfer, as the model takes them. */
 export function incomingFrom(data: { items?: ArrayLike<{ kind: string; type: string; getAsFile(): File | null }>; files?: ArrayLike<File> } | null | undefined): IncomingImage[] {

@@ -13,7 +13,7 @@ import { Icon } from "@getpaseo/plugin/client/ui";
 import { BRAND_ICONS } from "./brand-icons";
 import { ScrollView } from "./keyboard";
 import { Field as TextField } from "./field";
-import { AttachImageButton, ImageField, useImageAttachments, type ImageAttachments } from "./image-attach";
+import { AttachImageButton, ImageField, STILL_READING, useImageAttachments, type ImageAttachments } from "./image-attach";
 import { imagesWord } from "../shared/images";
 import { agentSettingsRpc, dispatchPreviewRpc, dispatchRecordsRpc, dispatchRpc, dispatchSettingsRpc, dispatchSourcesRpc, dispatchUndoRpc, setDispatchSettingsRpc } from "../shared/contracts";
 import type { ActionAgent, DispatchPlan, DispatchRecord, DispatchSources } from "../shared/dispatch";
@@ -574,7 +574,9 @@ export function NewDialog({ request, theme, layout, navigation, onClose, openSet
 
   const shown = searched && searched.query === query.trim() ? searched.sources : sources;
   const [foldOpen, setFoldOpen] = useState(false);
-  const { rows, selected: preselected, empty } = useMemo(() => newRows(shown, query, now, foldOpen), [shown, query, now, foldOpen]);
+  // Images on the task field, not the note's: those go with whatever row is picked.
+  const [taskImages, setTaskImages] = useState(0);
+  const { rows, selected: preselected, empty } = useMemo(() => newRows(shown, query, now, foldOpen, taskImages), [shown, query, now, foldOpen, taskImages]);
   const selected = picked && rows.some(r => r.id === picked) ? picked : preselected;
   const row = rows.find(r => r.id === selected) ?? null;
   const source = rowSource(row);
@@ -612,6 +614,10 @@ export function NewDialog({ request, theme, layout, navigation, onClose, openSet
   const imageProvider = overrides.agent?.provider ?? planNow?.agentPick.picked?.provider ?? null;
   const img = useImageAttachments({ target: imageProvider ? { kind: "provider", provider: imageProvider } : null });
 
+  const onTask = useRef(false);
+  const taskImg = useMemo<ImageAttachments>(() => ({ ...img, add: incoming => { onTask.current = true; return img.add(incoming); } }), [img]);
+  useEffect(() => { if (!img.images.length) onTask.current = false; setTaskImages(onTask.current ? img.images.length : 0); }, [img.images.length]);
+
   const search = () => {
     const q = query.trim(); if (!q) return;
     readSources({ query: q }).then(s => { setSearched({ query: q, sources: s as DispatchSources }); }).catch(e => setListError(errorText(e)));
@@ -644,7 +650,8 @@ export function NewDialog({ request, theme, layout, navigation, onClose, openSet
   const setupLinear = overseerOn ? () => { onClose(); void startSetup(); } : undefined;
   // An agent that can't take the pasted images: the actions wait, and the field says why (before Start, never after).
   const plainBar = actionBar(planNow);
-  const bar = img.blocked && plainBar.kind === "actions" ? { ...plainBar, disabled: img.blocked } : plainBar;
+  const held = img.blocked ?? (img.reading ? STILL_READING : null);
+  const bar = held && plainBar.kind === "actions" ? { ...plainBar, disabled: held } : plainBar;
   const busy = phase.kind !== "edit";
   // Say it once: while the project is asked (the preview's card, or the phone's dock), the bar adds no "Pick a project first".
   const asking = planNow?.where.how === "ambiguous";
@@ -742,7 +749,7 @@ export function NewDialog({ request, theme, layout, navigation, onClose, openSet
         <Pressable {...hoverTitle(tr("dispatch.iconLabel.close", { name: NEW_NAME }))} accessibilityRole="button" accessibilityLabel={tr("dispatch.iconLabel.close", { name: NEW_NAME })} onPress={onClose} style={{ width: 44, height: 44, alignItems: "center", justifyContent: "center" }}><Icon name="X" size={20} color={c.foreground} /></Pressable>
       </View>
       {onPreview ? <ScrollView ref={pane as never} style={{ flex: 1 }} contentContainerStyle={{ padding: 16, gap: 12 }} keyboardShouldPersistTaps="handled">{right}{errorLine}</ScrollView>
-        : <SourcesPane onSetup={setupLinear} sources={shown} rows={rows} selected={selected} query={query} setQuery={setQuery} onRow={onRow} onRefresh={() => load(true)} c={c} compact error={listError} searching={searched && searched.query === query.trim() ? searched.query : null} chevrons empty={empty} img={img} picked={pickedRoute} />}
+        : <SourcesPane onSetup={setupLinear} sources={shown} rows={rows} selected={selected} query={query} setQuery={setQuery} onRow={onRow} onRefresh={() => load(true)} c={c} compact error={listError} searching={searched && searched.query === query.trim() ? searched.query : null} chevrons empty={empty} img={taskImg} picked={pickedRoute} />}
       {(planNow || planError) && <View style={{ borderTopWidth: 1, borderTopColor: c.border, backgroundColor: c.surface1, padding: 16, ...bottomInset(true, 4), gap: 8 }}>
         <>
           {/* D-P2-1: "Pick a project first" never shows without a way to pick one. On the list screen the preview's
@@ -771,11 +778,11 @@ export function NewDialog({ request, theme, layout, navigation, onClose, openSet
     </View>
     {/* D-P3-8: the field spans the dialog on the list's and the bar's 16px edge, not a centred island over them. */}
     <View style={{ paddingHorizontal: 16, paddingTop: 16, paddingBottom: 16, borderBottomWidth: 1, borderBottomColor: c.border, opacity: busy ? 0.55 : 1 }} pointerEvents={busy ? "none" : "auto"}>
-      <TaskField query={query} setQuery={setQuery} img={img} c={c} compact={false} />
+      <TaskField query={query} setQuery={setQuery} img={taskImg} c={c} compact={false} />
     </View>
     <View style={{ flex: 1, minHeight: 0, flexDirection: "row" }}>
       <View style={{ width: 360, borderRightWidth: 1, borderRightColor: c.border, opacity: busy ? 0.55 : 1 }} pointerEvents={busy ? "none" : "auto"}>
-        <SourcesPane onSetup={setupLinear} field={false} sources={shown} rows={rows} selected={selected} query={query} setQuery={setQuery} onRow={onRow} onRefresh={() => load(true)} c={c} compact={false} error={listError} searching={searched && searched.query === query.trim() ? searched.query : null} chevrons={false} empty={empty} img={img} picked={pickedRoute} />
+        <SourcesPane onSetup={setupLinear} field={false} sources={shown} rows={rows} selected={selected} query={query} setQuery={setQuery} onRow={onRow} onRefresh={() => load(true)} c={c} compact={false} error={listError} searching={searched && searched.query === query.trim() ? searched.query : null} chevrons={false} empty={empty} img={taskImg} picked={pickedRoute} />
       </View>
       <ScrollView ref={pane as never} style={{ flex: 1 }} contentContainerStyle={{ padding: 20, gap: 12 }} keyboardShouldPersistTaps="handled">{right}{errorLine}</ScrollView>
     </View>

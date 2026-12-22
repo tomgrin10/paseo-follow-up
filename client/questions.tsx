@@ -14,7 +14,8 @@ import { useRoutedRpc as useRpc } from "./fleet";
 import { Icon, Modal, ScrollView, copyText, useToast } from "@getpaseo/plugin/client/ui";
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { activityRpc, answerQuestionRpc } from "../shared/contracts";
-import { AttachImageButton, ImageField, PICKER_ON, useImageAttachments } from "./image-attach";
+import { AttachImageButton, ImageField, PICKER_ON, STILL_READING, useImageAttachments } from "./image-attach";
+import { AnswerImages } from "./answer-images";
 import type { Workspace } from "../shared/model";
 import type { ListQuestion, ListWorkspace } from "../shared/list";
 import { CommandRow } from "./command-row";
@@ -262,7 +263,7 @@ function QuestionBodyBody({ workspace: w, question: q, theme, compact, now = Dat
   // on a lettered pick. One rule for every surface (shared/questions.ts answerDraft).
   // one-question-block: a picked letter's note field opens inside its card at once (optional, one field on screen).
   const noteShown = noteOpen || open && !!choice && !isOther(choice) && !isDoneOnly(q);
-  const draft = answerDraft(q, { choice, words, noteOpen: noteShown });
+  const draft = answerDraft(q, { choice, words, noteOpen: noteShown, images: open ? img.images.length : 0 });
   const caret = useCaret();
   const other = draft.own;
   const answer = draft.answer;
@@ -371,8 +372,8 @@ function QuestionBodyBody({ workspace: w, question: q, theme, compact, now = Dat
   // The footer's Send calls the latest quick through a ref, so it never sends a stale choice or words.
   // On an action card the form's Send is Done (one-done-button), wherever it is pressed from.
   const quickRef = useRef(quick); quickRef.current = doneOnly ? () => done() : quick;
-  const sendable = open && (!!answer || doneOnly) && !img.blocked;
-  useEffect(() => { onSendReady?.(sendable ? { send: () => quickRef.current("send"), busy: run.isPending } : null); }, [sendable, run.isPending]);
+  const canSend = open && (!!answer || doneOnly) && !img.blocked && !img.reading;
+  useEffect(() => { onSendReady?.(canSend ? { send: () => quickRef.current("send"), busy: run.isPending } : null); }, [canSend, run.isPending]);
   useEffect(() => () => onSendReady?.(null), []);
   // What the agent does meanwhile, only when it isn't the usual "keeps working on the rest" (one-question-block).
   const state = open && !inline ? blockState(q) : null;
@@ -386,12 +387,12 @@ function QuestionBodyBody({ workspace: w, question: q, theme, compact, now = Dat
   const [more2, setMore2] = useState(false);
   const shown = useMemo(() => questionText(q.question, q.links ?? [], titled && repeatsTitle(q.question, q.title)), [q.question, q.links, q.title, titled]);
   // A disabled Send says why when hovered (desktop) or pressed (one-question-block): no hint line under the buttons.
-  const sendWhy = !open || doneOnly ? null : img.blocked ? img.blocked : !answer ? other ? "Write your answer first, then Send." : "Pick an option first, then Send." : null;
+  const sendWhy = !open || doneOnly ? null : img.blocked ? img.blocked : img.reading ? STILL_READING : !answer ? other ? "Write your answer first, then Send." : "Pick an option first, then Send." : null;
   const delivery = deliveryLine(w, q, now);
   const heading = answerHeading(q);
   const deliveryColor = delivery?.tone === "success" ? c.statusSuccess : delivery?.tone === "warning" ? c.statusWarning : c.foregroundMuted;
   // Cmd+Enter (and Enter outside the answer field) does what Send does, only when Send is enabled.
-  const submittable = !run.isPending && !img.blocked && open && (!!answer || doneOnly);
+  const submittable = !run.isPending && !img.blocked && !img.reading && open && (!!answer || doneOnly);
   // In the pill popover the answer field and actions stay pinned below a scrolling body.
   const pinned = dense && !!bodyMaxHeight;
   // The one text field (what-you-typed-is-what-gets-sent): inside Something else's card, inside the picked letter's card
@@ -496,6 +497,7 @@ function QuestionBodyBody({ workspace: w, question: q, theme, compact, now = Dat
           trail={heading.agentWords ? <TextRole role="content"><Text style={t.label}>{heading.label}</Text></TextRole> : undefined}>{heading.agentWords ? heading.lead : heading.text}</RichText>
       </View>
       {!!q.answer?.words && <RichText selectable style={[t.meta, { color: c.foreground, paddingLeft: 19 }]}>{q.answer.words}</RichText>}
+      <AnswerImages images={q.answer?.images} of={{ workspaceId: w.id }} colors={c} style={{ paddingLeft: 19 }} />
       {delivery && <View style={{ flexDirection: "row", gap: 6, paddingLeft: 19 }}>
         {delivery.tone === "spinner" ? <View style={{ paddingTop: 2 }}><Spinner color={c.foregroundMuted} size={11} /></View> : <View style={{ paddingTop: 2 }}><Icon name={delivery.icon} size={11} color={deliveryColor} /></View>}
         <Text style={[t.meta, { flex: 1, color: deliveryColor }]}>{delivery.text}</Text>

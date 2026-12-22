@@ -2,7 +2,7 @@
 // Its own module so the cards, the peek and the Assistant's panel use it without importing Home (invariant 357).
 import { useEffect, useRef, useState } from "react";
 import { Platform, View, type TextInput } from "react-native";
-import { AttachImageButton, ImageAttachmentsRow, ImageField, useImageAttachments } from "./image-attach";
+import { AttachImageButton, ImageAttachmentsRow, ImageField, sendable, wordsToSend, useImageAttachments } from "./image-attach";
 import { imageTargetKey, type ImageTarget } from "../shared/images";
 import { dropUnsent, keepUnsent, unsent } from "./unsent-images";
 import { useDraftText } from "./draft-text";
@@ -62,8 +62,8 @@ export function ReplyBox({ theme, compact, agentName, onSend, placeholder = "Ans
   // The `/` list of the agent's commands (client/slash-commands.tsx); it takes its keys on the field itself.
   const slash = useSlashCommands({ agentId: target?.kind === "agent" ? target.agentId : null, text: value, setText: setValue, inputRef });
   const send = async () => {
-    const text = value.trim();
-    if (!text || sending || img.blocked) return;
+    if (!sendable(value, img) || sending) return;
+    const text = wordsToSend(value, img, "message");
     setSending(true);
     const uploads = img.uploads();
     if (keep) keepUnsent(keep, uploads, value);
@@ -75,7 +75,7 @@ export function ReplyBox({ theme, compact, agentName, onSend, placeholder = "Ans
   // In a dock (the detail pane), the dock draws the hairline; on its own it draws one. Phones keep the hint as the
   // input's accessibility hint instead of small print under it, where it collided with the gesture bar.
   // Enter follows Paseo's composer (SubmitScope `message`): on desktop web it sends unless Paseo's "Send with" is ⌘↵.
-  return <SubmitScope message compact={compact} enabled={!!value.trim() && !sending && !img.blocked} onSubmit={() => void send()} style={{ padding: compact ? 12 : 14, gap: 6, ...(docked ? {} : { borderTopWidth: 1, borderTopColor: c.border }) }}>
+  return <SubmitScope message compact={compact} enabled={sendable(value, img) && !sending} onSubmit={() => void send()} style={{ padding: compact ? 12 : 14, gap: 6, ...(docked ? {} : { borderTopWidth: 1, borderTopColor: c.border }) }}>
     {/* The images sit inside the composer, above the words, so they read as part of the message Send sends. */}
     <ImageField model={img} theme={theme} compact={compact} row={false} attach="inline">
     {/* The `/` list floats over the chat above this box (the-slash-list-floats): drawn out of the flow, so the card
@@ -89,7 +89,7 @@ export function ReplyBox({ theme, compact, agentName, onSend, placeholder = "Ans
         style={{ flex: 1, height: grow.height, color: c.foreground, fontSize: 14, lineHeight: 20, paddingVertical: compact ? 13 : 6, textAlignVertical: "top", ...grow.resizeStyle, ...(Platform.OS === "web" ? { outlineStyle: "none" } as object : {}) }} />
       {mic.button}
       <AttachImageButton model={img} theme={theme} compact={compact} />
-      <IconButton theme={theme} compact={compact} icon="ArrowUp" label="Send" disabled={!value.trim() || sending || !!img.blocked} spinning={sending} onPress={() => void send()} color={value.trim() && !img.blocked ? c.foreground : undefined} />
+      <IconButton theme={theme} compact={compact} icon="ArrowUp" label="Send" disabled={!sendable(value, img) || sending} spinning={sending} onPress={() => void send()} color={sendable(value, img) ? c.foreground : undefined} />
     </View>
     </View>
     </ImageField>

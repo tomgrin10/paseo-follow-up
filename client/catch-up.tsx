@@ -18,7 +18,7 @@ import { Animated, PanResponder, Platform, View } from "react-native";
 import { Pressable, Text } from "./text";
 import { useRoutedRpc as useRpc } from "./fleet";
 import { Icon, ScrollView } from "@getpaseo/plugin/client/ui";
-import { ImageField, useImageAttachments } from "./image-attach";
+import { ImageField, sendable, wordsToSend, useImageAttachments } from "./image-attach";
 import type { ImageUpload } from "../shared/images";
 import { useQuery } from "@tanstack/react-query";
 import { inboxBriefRpc } from "../shared/contracts";
@@ -726,17 +726,19 @@ function NoteRow({ theme, compact, agentId, workspaceId, cardKey, sendNote }: { 
   // Pasted images go with the words (every-agent-field-takes-images).
   const img = useImageAttachments({ target: { kind: "agent", agentId } });
   const send = () => {
+    if (!sendable(words, img)) return;
+    const said = wordsToSend(words, img, "message");
     const uploads = img.uploads();
     const images = uploads?.map(i => ({ data: i.data, mimeType: i.mimeType }));
     // Straight to the card's own agent, recorded so the footer can say Sent (catch-up-says-what-it-sent); a worker
     // without the note RPC gets Paseo's own send, as before. The words stay unless the note is recorded.
-    if (sendNote) { setError(null); void sendNote({ agentId, workspaceId, cardKey, text: words.trim(), ...(uploads?.length ? { images: uploads } : {}) }).then(() => { setWords(""); img.clear(); }, (e: unknown) => setError(errorText(e))); return; }
-    void agent.handle?.send(words.trim(), images ? { images } : undefined);
+    if (sendNote) { setError(null); void sendNote({ agentId, workspaceId, cardKey, text: said, ...(uploads?.length ? { images: uploads } : {}) }).then(() => { setWords(""); img.clear(); }, (e: unknown) => setError(errorText(e))); return; }
+    void agent.handle?.send(said, images ? { images } : undefined);
     setWords(""); img.clear();
   };
   return <ImageField model={img} theme={theme} compact={compact}><View {...PRIMARY_FORM} style={{ flexDirection: "row", alignItems: "flex-end", gap: 8 }}>
     <DictatedField theme={theme} compact={compact} accessibilityLabel={tr("home.noteRow.tellTheAgentSomething")} placeholder={tr("home.noteRow.tellTheAgentSomething")} placeholderTextColor={c.foregroundMuted} value={words} onChangeText={setWords} multiline
       style={{ flex: 1, minHeight: compact ? 44 : 36, paddingHorizontal: 10, paddingVertical: 8, borderRadius: 6, borderWidth: 1, borderColor: c.border, color: c.foreground, backgroundColor: c.surface0 }} />
-    <IconButton theme={theme} compact={compact} icon="Send" label={tr("home.noteRow.sendToTheAgent")} disabled={!words.trim() || !!img.blocked} onPress={send} />
+    <IconButton theme={theme} compact={compact} icon="Send" label={tr("home.noteRow.sendToTheAgent")} disabled={!sendable(words, img)} onPress={send} />
   </View>{error ? <Text style={{ color: c.statusDanger, fontSize: 13, marginTop: 6 }}>{error}</Text> : null}</ImageField>;
 }

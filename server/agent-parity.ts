@@ -461,6 +461,7 @@ export const PARITY: Record<string, { tools: readonly string[]; note?: string } 
   "follow.inbox-list": { tools: ["inbox_list"] },
   "follow.context-ask": { tools: ["ask_context"] },
   "follow.catch-up-note": { exempt: "The developer's own note to a card's agent; an agent messages another agent with Paseo's send_agent_prompt, and reads what was sent with catch_up_deck (each card's `sent`)." },
+  "follow.answer-image": { exempt: "Draws the picture on an answered card, read-only; the agent the answer went to got the image itself with the message." },
   "follow.attachment-image": { exempt: "Draws the thumbnail of an image Paseo attached to a message, read-only; an agent reads that file with its own tools, and nothing changes." },
   "follow.image-support": { exempt: "The field's warning before Send. An agent's tool passes image paths to the same RPCs, and the server leaves images off for a recipient that can't take them and says so in the message (imageSupport), so a tool never has to ask first." },
   "follow.context-list": { tools: ["context_requests"] },

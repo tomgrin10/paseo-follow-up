@@ -8,6 +8,7 @@ import type { ListPr as Pr, ListWorkspace as Workspace } from "./list";
 import { agentMergesKey } from "./pr-workflow";
 import { reviewersAsk } from "./reviewers";
 import { ANSWER_PREFIX, CONTINUE_LINES, NOT_AN_OPTION, OTHER_LABEL, answerLabel, answerTitle, isOther, repeatsTitle, type Question } from "./questions";
+import { imageRefSchema } from "./images";
 import { numberOfKey, prRef, refsIn } from "./forge";
 import { lazySchema } from "./lazy-schema";
 import { checkedCommand, commandFromContext } from "./terminal-command";
@@ -99,6 +100,8 @@ export const briefSchema = lazySchema(() => z.object({
   answeredBy: z.string().optional(),
   /** The answering agent's title, for "Release captain's answer" on the collapsed card. */
   answeredByTitle: z.string().nullable().optional(),
+  /** The images the answer was sent with (server/image-store.ts `keep`): the answered card shows them. */
+  answerImages: z.array(imageRefSchema).optional(),
   /** For the card's PR moves: the tracked workspace, when there is one. */
   workspaceId: z.string().nullable().default(null),
   /**

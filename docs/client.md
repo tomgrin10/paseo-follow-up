@@ -1012,11 +1012,22 @@ agent. Catch up's question and More context fields are `QuestionBody` and `MoreP
 - **Caps** (`shared/images.ts`): PNG, JPEG, GIF and WebP; 6 per message, 5 MB each (Claude's API limit), 20 MB in all.
   A paste past a cap is refused at once with the reason under the field ("6 images is the most one message takes.",
   "That image is 7.2 MB; the most is 5 MB." then "Nothing was added."), and nothing is added.
+- **An image alone sends** (invariant `an-image-alone-is-enough`): `sendable(words, img)` is the one rule for whether a
+  field can send: words or an image, no image still being read, and a recipient that takes them. `wordsToSend` fills the
+  words with a plain line when there are none ("The answer is the attached image.", `imageLine` in `shared/images.ts`),
+  so the agent, the chat card and every channel read a sentence. The answer field's placeholder turns from "Your answer
+  (required)" to "Add words (optional)". After a failed send the image is back and the field is empty: `seedDraft`
+  never types that line. On Home's search, Enter or the button under the thumbnails sends the images alone; Dispatch
+  puts "The task is the attached image." on top of its rows, selected, for an image on the task field.
+- **A recorded answer shows its pictures** (`client/answer-images.tsx`): under the words of an answered question and an
+  answered brief card, read once by id through `follow.answer-image`; a press opens the viewer. One that is no longer
+  kept (`server/image-store.ts` `keep`: the newest 200, 100 MB in all) is a quiet "Image" chip.
 - **Before Send**: when the first image is added, the field asks `follow.image-support` once for its recipient (cached
   per recipient for the session). A recipient that can't take images says so on the field ("Acme Agent can't take
   images; remove them to send.") and Send waits until they are removed. Never after Send.
 - **Home's search** stays one line: a paste or drop on it while the Assistant is on adds images, drawn on their own line
-  under the search row with "Sent with your ask to the Assistant."
+  under the search row with "Sent with your ask to the Assistant.", or "Send as is, or type your ask first." and a
+  Send button while nothing is typed.
 - **Dispatch** keeps one set for the task field and the note; the thumbnails sit under the task field on desktop, and under
   the note on a phone-width web window, where the note's screen is the one showing.
   The source card ("Your words · 2 images") and the phone bar's line count them, so what goes is on screen before the click.

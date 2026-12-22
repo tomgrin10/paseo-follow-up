@@ -946,15 +946,19 @@ export default function contribute(host: PluginServerContext) {
     runLine: (agentId, say) => runLineFor(agentId, say),
     hooksRun: provider => baseProvider(provider) === "codex" ? codexHooks.hooksRun(codexHomeNow) : null,
   });
+  /** Whether a reply's recorded answer carries this image (a question's answer, or a brief's). */
+  const recordedIn = (out: unknown, id: string) => { const o = out as { question?: Question; answerImages?: ImageRef[] } | null; return [...o?.question?.answer?.images ?? [], ...o?.answerImages ?? []].some(r => r.id === id); };
   /**
    * Stores a field's pasted images, runs the action with their refs, and removes any the action didn't queue (a
    * repeated answer, an ask already open, a refusal): only a queue item keeps an image file.
    */
-  const withImages = async <T>(uploads: ImageUpload[] | undefined, run: (refs: ImageRef[]) => Promise<T>): Promise<T> => {
+  const withImages = async <T>(uploads: ImageUpload[] | undefined, run: (refs: ImageRef[]) => Promise<T>, recorded = false): Promise<T> => {
     const refs = await imageStore.save(uploads);
+    // An answer's pictures stay for its card once the queue has sent its own copy.
+    if (recorded) await imageStore.keep(refs);
     const unqueued = () => { const live = new Set(queue.imageIds()); return refs.filter(r => !live.has(r.id)); };
-    try { const out = await run(refs); if (refs.length) await imageStore.remove(unqueued()); return out; }
-    catch (error) { await imageStore.remove(unqueued()); throw error; }
+    try { const out = await run(refs); if (refs.length) { const gone = unqueued(); await imageStore.remove(gone); if (recorded) await imageStore.drop(gone.filter(r => !recordedIn(out, r.id))); } return out; }
+    catch (error) { await imageStore.remove(unqueued()); if (recorded) await imageStore.drop(refs); throw error; }
   };
   /**
    * What the bridge and the Stop hook read: is the inbox on, may agents be nudged, who has a prompt showing, and the
@@ -1900,7 +1904,7 @@ export default function contribute(host: PluginServerContext) {
   handle(rpc.answerQuestionRpc, async ({ workspaceId, questionId, choice, words, action, images, asked }, context) => {
     await requireReady();
     // Images go only with a send (Copy and Put in chat send nothing).
-    return withImages(action === "send" || action === "resend" ? images : undefined, refs => engine.answer(workspaceId, questionId, choice, words, action, actorOf(context), refs, asked));
+    return withImages(action === "send" || action === "resend" ? images : undefined, refs => engine.answer(workspaceId, questionId, choice, words, action, actorOf(context), refs, asked), true);
   });
   handle(rpc.declareDoneRpc, async ({ agentId, summary }, { paseo }) => {
     await requireReady();
@@ -2767,6 +2771,7 @@ export default function contribute(host: PluginServerContext) {
   // The Overseer's ask goes straight to it (Overseer.ask, not the queue): its images are sent from memory, never stored.
   handle(rpc.overseerAskRpc, async ({ text, images }, { paseo }) => { await requireReady(); seen(paseo); await overseer!.ask(paseo as unknown as OverseerPaseo, text, images?.map(i => ({ data: i.data, mimeType: i.mimeType }))); return overseerStatus(); });
   // An attached image's thumbnail in agent text: a Paseo attachment path only, read-only (readAttachmentImage).
+  handle(rpc.answerImageRpc, async ({ id, mimeType }) => imageStore.answerImage({ id, mimeType }));
   handle(rpc.attachmentImageRpc, async ({ src }) => readAttachmentImage(src));
   handle(rpc.imageSupportRpc, async ({ target }) => {
     await requireReady();
@@ -4457,7 +4462,7 @@ export default function contribute(host: PluginServerContext) {
   handle(rpc.briefActionRpc, async ({ agentId, briefId, decisionId, choice, words, choices, move, answerId, images, reply }, context) => {
     const { paseo } = context;
     await requireReady(); seen(paseo);
-    const brief = await withImages(move ? undefined : images, refs => inbox.briefAction(agentId, { briefId, decisionId, choice, words, choices, move, answerId, images: refs, ...(reply !== undefined ? { reply } : {}) }, actorOf(context)));
+    const brief = await withImages(move ? undefined : images, refs => inbox.briefAction(agentId, { briefId, decisionId, choice, words, choices, move, answerId, images: refs, ...(reply !== undefined ? { reply } : {}) }, actorOf(context)), true);
     return { brief };
   });
 

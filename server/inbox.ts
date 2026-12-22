@@ -9,7 +9,7 @@ import { randomUUID } from "node:crypto";
 import { WriteBehind } from "./write-behind";
 import { stableMessageId, withDeadline } from "./delivery";
 import type { MessageQueue, Resolution } from "./message-queue";
-import type { ImageRef } from "../shared/images";
+import { wordsOrImages, type ImageRef } from "../shared/images";
 import { deliveryOf, type QueueItem, type QueueItemInput } from "../shared/queue";
 import { BackgroundAgents } from "./background-agents";
 import { deepFreeze } from "./store";
@@ -815,6 +815,12 @@ export class Inbox {
       const [id, how] = [...settled][0] ?? [];
       if (id) throw new Error(`${id} was already ${how}, so nothing was sent. Reload to see the card as it is now.`);
     }
+    // an-image-alone-is-enough: an image with no words is the answer (or the reply), said in a plain line.
+    const pictures = input.images?.length ?? 0;
+    const said = (choice: string | undefined, words: string | undefined) => choice && isOther(choice) ? wordsOrImages(words, pictures, "answer") || undefined : words;
+    if (input.reply !== undefined) input = { ...input, reply: wordsOrImages(input.reply, pictures, "message") };
+    if (input.choices) input = { ...input, choices: input.choices.map(p => ({ ...p, words: said(p.choice, p.words) })) };
+    else if (input.choice) input = { ...input, words: said(input.choice, input.words) };
     let text: string; let event: BriefEvent;
     if (input.move === "retry") {
       if (b.kind !== "error") throw new Error("Only a failed turn can be retried from its brief.");
@@ -824,7 +830,7 @@ export class Inbox {
       // stored question takes its words as that question's answer (Something else), so the two never disagree.
       if (b.kind === "done") throw new Error("This card asks nothing to reply to.");
       if (b.questionIds.length) throw new Error(`This card asks ${b.questionIds.join(", ")}: answer it with Something else and your words.`);
-      if (!input.reply.trim()) throw new Error("Write your reply first.");
+      if (!input.reply?.trim()) throw new Error("Write your reply first.");
       text = briefReply(b.ask, input.reply); event = { type: "reply" };
     } else if (input.move === "done") {
       if (b.kind !== "action") throw new Error("Only an Action brief can be marked done. Answer a decision with its options.");
@@ -866,13 +872,14 @@ export class Inbox {
       const brief = s.entries[agentId]?.brief;
       if (brief?.id === b.id) {
         brief.answerId = answerId;
+        if (input.images?.length) brief.answerImages = input.images;
         brief.delivery = { state: "sending", error: null };
         if (brief.state !== "open") {
           brief.answeredBy = ledgerBy(actor);
           if (actor.kind === "agent") brief.answeredByTitle = actor.title;
           if (actor.kind === "agent" && brief.outcome) brief.outcome = brief.outcome.replace(/^You /, `${actor.title ?? "Another agent"} `);
         }
-        for (const a of appends) if (a.brief.id === b.id) Object.assign(a.brief, { answeredBy: brief.answeredBy, answeredByTitle: brief.answeredByTitle, outcome: brief.outcome, answerId, delivery: brief.delivery });
+        for (const a of appends) if (a.brief.id === b.id) Object.assign(a.brief, { answeredBy: brief.answeredBy, answeredByTitle: brief.answeredByTitle, outcome: brief.outcome, answerId, delivery: brief.delivery, ...(brief.answerImages ? { answerImages: brief.answerImages } : {}) });
       }
       return s.entries[agentId]?.brief ?? b;
     });

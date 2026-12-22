@@ -1,0 +1,253 @@
+// an-image-alone-is-enough: anywhere Follow-up takes the developer's words and an image, an image alone sends.
+// 2026-12-22, the developer, on a question's Something else holding a screenshot under "Your answer (required)" that
+// couldn't be sent: "make it so I can send a message only with image". These render the real fields, read what reached
+// the send, and check the worker records the picture and never holds empty words.
+import test from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { readdir, writeFile } from "node:fs/promises";
+import { join } from "node:path";
+import { QueryClientProvider } from "@tanstack/react-query";
+import { fileTempDir, rm, testStore } from "./support/store-temp-dir";
+import { testQueryClient } from "./support/query-client";
+import { testQueue } from "./support/queue";
+import { clock, workspace } from "./fixtures";
+import { act, colors, create, createElement, theme } from "./support/render";
+import { answerDraft, answerMessage, isOther, OTHER, parseAnswerMessage, questionSchema, type Question } from "../shared/questions";
+import { briefSchema, briefStep, type BriefContent } from "../shared/brief";
+import { imageLine, isImageLine, type ImageRef } from "../shared/images";
+import { seedDraft } from "../shared/question-draft";
+import { newRows, rowSource } from "../shared/new-view";
+import { Inbox, type AgentInfo, type Directory } from "../server/inbox";
+import { Engine } from "../server/engine";
+import { Store } from "../server/store";
+import { ANSWER_IMAGES_MAX, ImageStore } from "../server/image-store";
+
+type Node = { type: unknown; props: Record<string, any> };
+type Rendered = { root: { findAll(f: (n: Node) => boolean): Node[] }; unmount(): void };
+const { QuestionBody } = await import("../client/questions");
+const { ReplyBox } = await import("../client/reply-box");
+const { ReplyForm } = await import("../client/your-questions");
+const { MorePanel } = await import("../client/more-context");
+const { BriefBody } = await import("../client/brief");
+const { imageAsk } = await import("../client/home-chrome");
+const { ImageField, useImageAttachments } = await import("../client/image-attach");
+const { setContextSource } = await import("../client/context-source");
+const pending = await import("../client/pending-answers");
+const { rpcCalls, rpc } = await import("./support/native/plugin-client.mjs" as string) as { rpcCalls: { name: string; input: Record<string, any> }[]; rpc: { reply: (name: string, input: unknown) => unknown } };
+
+const PNG = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==";
+const shot = (read: () => Promise<string> = async () => PNG) => ({ name: "acme-checkout.png", mimeType: "image/png", bytes: 70, read });
+const upload = { name: "acme-checkout.png", mimeType: "image/png" as const, data: PNG };
+const sentReply = rpc.reply;
+const ok = (name: string, input: unknown) => name === "follow.image-support" ? { ok: true, provider: "Claude", reason: null } : sentReply(name, input);
+
+async function mount(el: unknown) {
+  let r!: Rendered;
+  const orig = console.error; console.error = () => {};
+  try { await act(() => { r = create(createElement(QueryClientProvider, { client: testQueryClient() }, el)); }); } finally { console.error = orig; }
+  const find = (f: (n: Node) => boolean) => r.root.findAll(n => typeof n.type !== "string" && f(n))[0];
+  const control = (label: RegExp) => { const n = find(x => typeof x.props.onPress === "function" && label.test(String(x.props.accessibilityLabel ?? x.props.label ?? x.props.title ?? ""))); assert.ok(n, `a control labelled ${label}`); return n; };
+  const press = async (label: RegExp) => { await act(async () => { await control(label).props.onPress(); }); };
+  const model = () => { const f = r.root.findAll(n => n.type === ImageField)[0]; assert.ok(f, "an ImageField"); return f.props.model as { images: unknown[]; add(i: unknown[]): Promise<void> }; };
+  const paste = async (i = shot()) => { await act(async () => { await model().add([i]); }); };
+  const settle = () => act(async () => { await new Promise(res => setTimeout(res, 20)); });
+  const field = () => find(x => typeof x.props.onChangeText === "function")!;
+  return { r, press, control, paste, model, settle, field, unmount: () => act(() => r.unmount()) };
+}
+const question: Question = questionSchema.parse({ id: "Q6", title: "Which empty state?", question: "What should the empty list show?", askedBy: "main-agent", askedAt: new Date(clock).toISOString(), mode: "stop",
+  options: [{ letter: "A", label: "A blank list" }, { letter: "B", label: "A hint" }] });
+
+test("a question's Something else sends with an image and no words, and the field stops saying required", async () => {
+  rpcCalls.length = 0; rpc.reply = ok;
+  const w = workspace({ questions: [question] });
+  const card = await mount(createElement(QuestionBody, { workspace: w, question, theme, now: clock }));
+  try {
+    await card.press(/Something else/);
+    assert.match(card.field().props.placeholder, /required/);
+    await card.paste();
+    assert.doesNotMatch(card.field().props.placeholder, /required/);
+    await card.press(/^Send your Q6 answer/); await card.settle();
+    const sent = rpcCalls.filter(c => c.name === "follow.answer-question");
+    assert.equal(sent.length, 1, "it was sent");
+    assert.equal(sent[0]!.input.choice, OTHER);
+    assert.equal(sent[0]!.input.words, "The answer is the attached image.");
+    assert.equal(sent[0]!.input.images.length, 1);
+  } finally { await card.unmount(); rpc.reply = sentReply; pending.clearPendingAnswer(w.id, "Q6"); }
+});
+
+test("while the image is still being read Send waits; a failed send keeps the image, says so, and types nothing into the field", async () => {
+  rpcCalls.length = 0;
+  rpc.reply = (name, input) => { if (name === "follow.answer-question") throw new Error("Paseo isn't reachable"); return ok(name, input); };
+  const q = { ...question, id: "Q7" };
+  const w = workspace({ questions: [q] });
+  const el = () => createElement(QuestionBody, { workspace: w, question: q, theme, now: clock });
+  let card = await mount(el());
+  try {
+    await card.press(/Something else/);
+    let done!: (v: string) => void;
+    const slow = new Promise<string>(res => { done = res; });
+    let added!: Promise<void>;
+    await act(async () => { added = card.model().add([shot(() => slow)]); });
+    await card.press(/^Send your Q7 answer/); await card.settle();
+    assert.equal(rpcCalls.filter(c => c.name === "follow.answer-question").length, 0, "nothing goes while the image is being read");
+    await act(async () => { done(PNG); await added; });
+    await card.press(/^Send your Q7 answer/); await card.settle();
+    assert.equal(rpcCalls.filter(c => c.name === "follow.answer-question").length, 1);
+    await card.unmount(); card = await mount(el());
+    assert.equal(card.model().images.length, 1, "the image is kept");
+    assert.match(JSON.stringify((card.r as unknown as { toJSON(): unknown }).toJSON()), /Not sent/);
+    assert.equal(card.field().props.value, "", "the line is ours, never typed for the developer");
+    rpc.reply = ok;
+    await card.press(/^Retry sending your Q7 answer/); await card.settle();
+    const again = rpcCalls.filter(c => c.name === "follow.answer-question").at(-1)!.input;
+    assert.equal(again.words, imageLine("answer", 1)); assert.equal(again.images.length, 1);
+  } finally { await card.unmount(); rpc.reply = sentReply; pending.clearPendingAnswer(w.id, "Q7"); }
+});
+
+test("the reply box, a follow-up question and More context send an image alone", async () => {
+  rpcCalls.length = 0; rpc.reply = ok;
+  try {
+    const sends: { text: string; images?: unknown[] }[] = [];
+    const box = await mount(createElement(ReplyBox, { theme, compact: false, agentName: "the Assistant", target: { kind: "overseer" }, onSend: async (text: string, images?: unknown[]) => { sends.push({ text, images }); } }));
+    assert.equal(box.control(/^Send$/).props.disabled, true, "nothing to send yet");
+    await box.paste(); await box.press(/^Send$/); await box.settle();
+    assert.deepEqual(sends.map(s => [s.text, s.images?.length]), [["The message is the attached image.", 1]]);
+    await box.unmount();
+    const asks: [string, unknown[] | undefined][] = [];
+    const more = await mount(createElement(MorePanel, { theme, compact: false, blank: true, onClose: () => {}, target: { kind: "agent", agentId: "main-agent" }, onAsk: async (ask: string, images?: unknown[]) => { asks.push([ask, images]); } } as never));
+    await more.paste(); await more.press(/Ask the agent/i); await more.settle();
+    assert.equal(asks[0]?.[0], "The question is the attached image."); assert.equal(asks[0]?.[1]?.length, 1);
+    await more.unmount();
+    const none: never[] = [];
+    const replies: { action: string; text?: string; images?: unknown[] }[] = [];
+    setContextSource({ subscribe: () => () => undefined, version: () => 0, context: () => none, agentActivity: () => null, questionAction: async (i: never) => { replies.push(i); return { request: {} }; } } as never);
+    const form = await mount(createElement(ReplyForm, { r: { id: "C1", workspaceId: "w", agentId: "a", ask: "Why?" }, theme, compact: false, onSent: () => {}, onCancel: () => {} } as never));
+    await form.paste(); await form.press(/Send reply/i); await form.settle();
+    assert.deepEqual(replies.map(r => [r.action, r.text, r.images?.length]), [["reply", "The message is the attached image.", 1]]);
+    await form.unmount();
+  } finally { rpc.reply = sentReply; setContextSource(null); }
+});
+
+test("a brief card's Something else can send with an image alone", async () => {
+  const b = briefSchema.parse({ id: "brief:t1", source: "agent", kind: "decision", ask: "Which format?", at: new Date(clock).toISOString(), sourceLine: "main agent",
+    decisions: [{ id: "D1", question: "Which format?", options: [{ letter: "A", label: "CSV" }, { letter: "B", label: "JSON" }] }] });
+  function Card() { const img = useImageAttachments({ target: null }); return createElement(BriefBody, { b, c: colors, compact: false, tight: false, embedded: false, height: 800, mode: "send", picks: { D1: OTHER }, onPick: () => {}, busy: null, words: {}, notes: {}, notesOpen: {}, img } as never); }
+  const card = await mount(createElement(Card, {}));
+  assert.equal(card.control(/Send answer/).props.disabled, true);
+  await card.paste();
+  assert.equal(card.control(/Send answer/).props.disabled, false);
+  assert.doesNotMatch(card.field().props.placeholder, /required/);
+  await card.unmount();
+});
+
+test("Home's search and New take an image with nothing typed", () => {
+  const images = { images: [{}], blocked: null, reading: false } as never;
+  assert.equal(imageAsk({ query: "", images, askOn: true })?.ask, "The message is the attached image.");
+  assert.equal(imageAsk({ query: "acme", images, askOn: true }), null, "typed words keep their own Ask row");
+  assert.equal(imageAsk({ query: "", images, askOn: false }), null);
+  const sources = { linear: { issues: [] }, routes: {}, compass: [] } as never;
+  assert.equal(newRows(sources, "", clock).selected, null);
+  const { rows, selected } = newRows(sources, "", clock, false, 2);
+  assert.equal(selected, "words");
+  assert.equal(rowSource(rows[0]), "The task is in the 2 attached images.");
+});
+
+test("every way an answer is read copes with an image alone", () => {
+  const line = imageLine("answer", 1);
+  const d = answerDraft(question, { choice: OTHER, words: " ", noteOpen: false, images: 1 });
+  assert.ok(d.answer && isOther(d.answer)); assert.equal(d.words, line); assert.equal(d.hint, null);
+  const note = answerDraft(question, { choice: "A", words: "", noteOpen: false, images: 1 });
+  assert.equal(note.answer, "A"); assert.equal(note.words, "The note is the attached image.");
+  assert.equal(answerDraft(question, { choice: OTHER, words: "", noteOpen: false }).answer, null, "no words and no image still can't send");
+  assert.equal(parseAnswerMessage(answerMessage(question, OTHER, line))?.words, line, "the chat card reads the answer back");
+  assert.equal(seedDraft({ choice: OTHER, words: line }).words, "");
+  assert.ok(!isImageLine("The answer is the attached image, but blue."));
+});
+
+async function box(t: { after(fn: () => unknown): void }, content: Partial<BriefContent>) {
+  const dir = fileTempDir("follow-image-alone-");
+  const agent: AgentInfo = { id: "main", workspaceId: "w", parentAgentId: null, title: "Main", status: "idle", archivedAt: null, updatedAt: null, lastUserMessageAt: null, requiresAttention: false, attentionReason: null };
+  const directory = { agents: async () => [agent], workspaces: async () => [{ id: "w", name: "W" }], agent: async () => agent, tail: async () => [], clearAttention: async () => {} } as unknown as Directory;
+  const inbox = testStore(Inbox, dir, { enabled: async () => ({ enable_inbox: true, enable_inbox_pr_closed: true }), directory, sources: { ledger: async () => [], defer: async () => false, session: async () => false, schedule: async () => false } as never,
+    guard: async () => null, graceMs: 5, now: () => clock, briefs: { sink: async () => {}, call: async () => null, pr: async () => null } } as never);
+  const texts: string[] = [];
+  const q = await testQueue(dir, { deliver: async (target: { recipients: string[] }, text: string) => { texts.push(text); return target.recipients[0]!; } } as never);
+  inbox.attachQueue(q.queue);
+  const base = { source: "agent", kind: "decision", ask: "Which format?", sourceLine: "From the agent", decisions: [], ...content } as never;
+  await inbox.store.mutate(s => { s.entries.main = { agentId: "main", brief: briefStep(null, { type: "create", id: "brief:t1", turnId: "t1", content: base, flagged: true, seq: 1, questionIds: [] }, new Date(clock).toISOString()).brief } as never; });
+  t.after(async () => { inbox.stop(); q.queue.stop(); await q.queue.writer.flush().catch(() => undefined); await inbox.store.flush?.().catch(() => undefined); await rm(dir, { recursive: true, force: true }); });
+  return { inbox, texts, dir };
+}
+const ref: ImageRef = { id: "3f0c1f5e-1111-4222-8333-444455556666", mimeType: "image/png", bytes: 70, name: "acme-checkout.png" };
+
+test("the worker fills the line for a brief answered or replied to with an image, and records the picture", async t => {
+  const decisions = [{ id: "D1", question: "Which format?", options: [{ letter: "A", label: "CSV", consequence: null }, { letter: "B", label: "JSON", consequence: null }], recommend: null }] as never;
+  const one = await box(t, { decisions });
+  const b = await one.inbox.briefAction("main", { briefId: "brief:t1", decisionId: "D1", choice: OTHER, answerId: "answer-0001", images: [ref] });
+  assert.equal(b.decisions[0]!.words, "The answer is the attached image."); assert.deepEqual(b.answerImages, [ref]);
+  await one.inbox.idle();
+  assert.match(one.texts.join(), /The answer is the attached image\./);
+  const two = await box(t, { kind: "review" });
+  const r = await two.inbox.briefAction("main", { briefId: "brief:t1", reply: "", answerId: "answer-0002", images: [ref] });
+  assert.equal(r.state, "answered"); assert.deepEqual(r.answerImages, [ref]);
+  await two.inbox.idle();
+  assert.match(two.texts.join(), /The message is the attached image\./);
+});
+
+test("the worker records a question answered with an image alone, words and picture", async t => {
+  const root = fileTempDir("follow-image-engine-"); t.after(() => rm(root, { recursive: true, force: true }));
+  const store = testStore(Store, root);
+  const w = workspace({ questions: [question] });
+  await store.mutate(s => { s.workspaces.push(w); });
+  const engine = new Engine(store, { observe: async () => new Map() } as never, { observe: async () => ({ busy: false, reason: null, archived: false }), send: async () => undefined, label: async () => undefined } as never, () => clock);
+  const { question: q } = await engine.answer(w.id, "Q6", OTHER, undefined, "send", undefined, [ref]);
+  assert.equal(q.answer!.words, "The answer is the attached image."); assert.deepEqual(q.answer!.images, [ref]);
+  assert.deepEqual(questionSchema.parse(JSON.parse(JSON.stringify(q))).answer!.images, [ref], "kept in state.json");
+  await store.flush();
+});
+
+test("a recorded answer's picture outlives its delivery, is read by id only, and the store stays bounded", async t => {
+  const dir = fileTempDir("follow-answer-images-"); t.after(() => rm(dir, { recursive: true, force: true }));
+  const store = new ImageStore(dir);
+  const [kept] = await store.save([upload]);
+  await store.keep([kept!]); await store.remove([kept!]);
+  assert.deepEqual(await readdir(store.dir), [], "the queue's copy is gone");
+  assert.equal((await store.answerImage(kept!)).data, PNG);
+  await store.sweep([]);
+  assert.equal((await store.answerImage(kept!)).data, PNG, "a worker start keeps it");
+  await store.drop([kept!]);
+  await assert.rejects(store.answerImage(kept!), /no longer kept/);
+  for (let i = 0; i < ANSWER_IMAGES_MAX + 5; i++) await writeFile(join(store.answers, `${i}.png`), "x");
+  await store.keep(await store.save([upload]));
+  assert.ok((await readdir(store.answers)).length <= ANSWER_IMAGES_MAX);
+});
+
+test("an agent tool with images and no words sends the same line", async t => {
+  const { AgentActions } = await import("../server/agent-actions");
+  const root = fileTempDir("follow-image-tool-"); t.after(() => rm(root, { recursive: true, force: true }));
+  const path = join(root, "acme-chart.png"); await writeFile(path, Buffer.from(PNG, "base64"));
+  const calls: { method: string; input: any }[] = [];
+  const rpcs = { validate: async (_m: string, i: unknown) => i, call: async (method: string, input: any) => { calls.push({ method, input }); return { ok: true }; } };
+  const agent = new AgentActions({ store: { snapshot: async () => ({ version: 1, workspaces: [] }), mutate: async () => undefined }, inbox: { noteAction: async () => undefined }, rpc: rpcs } as never);
+  for (const [tool, args, field, line] of [
+    ["overseer_ask", {}, "text", "The message is the attached image."],
+    ["ask_context", { workspaceId: "w1" }, "ask", "The question is the attached image."],
+    ["question_action", { id: "C1", action: "reply" }, "text", "The message is the attached image."],
+  ] as const) {
+    const plan = await agent.run("a1", tool, { ...args, images: [path] }) as { planId: string };
+    await agent.run("a1", tool, { confirm: true, planId: plan.planId });
+    assert.equal(calls.at(-1)!.input[field], line, tool);
+  }
+});
+
+test("every field whose words reach an agent asks the one rule, never its words alone", () => {
+  for (const file of ["brief", "catch-up", "more-context", "your-questions", "reply-box", "home-chrome"]) {
+    const s = readFileSync(`client/${file}.tsx`, "utf8");
+    assert.match(s, /\bsendable\(/, `${file}: whether it can send comes from sendable()`);
+    assert.match(s, /\bwordsToSend\(/, `${file}: what it sends comes from wordsToSend()`);
+    assert.doesNotMatch(s, /!\w+(?:\[[^\]]+\])?\??\.trim\(\)[^\n]{0,40}img\??\.blocked/, `${file}: a Send gated on its words`);
+  }
+  assert.match(readFileSync("client/questions.tsx", "utf8"), /answerDraft\(q, \{[^}]*images:/);
+  assert.match(readFileSync("client/new.tsx", "utf8"), /newRows\([^)]*taskImages\)/);
+});

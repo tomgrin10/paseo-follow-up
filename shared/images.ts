@@ -46,6 +46,19 @@ export const imageRefSchema = lazySchema(() => z.object({
 }));
 export type ImageRef = z.infer<typeof imageRefSchema>;
 
+/** What a field's words are to the agent that reads them, for the line sent when the developer sent only images. */
+export type ImageLineKind = "answer" | "note" | "message" | "question" | "task";
+/**
+ * The words of a send that carries only images (an-image-alone-is-enough): a plain line the agent can act on, so no
+ * recorded answer, chat row or channel ever holds empty text. The images ride the same message.
+ */
+export const imageLine = (kind: ImageLineKind, n: number) => n === 1 ? `The ${kind} is the attached image.` : `The ${kind} is in the ${n} attached images.`;
+const IMAGE_LINE = /^The (?:answer|note|message|question|task) is (?:the attached image|in the \d+ attached images)\.$/;
+/** Whether these words are that line, not something the developer typed: a failed send never types it into the field. */
+export const isImageLine = (words: string | null | undefined) => IMAGE_LINE.test((words ?? "").trim());
+/** What a field sends: its words, else the line for its images, else nothing. */
+export const wordsOrImages = (words: string | null | undefined, images: number, kind: ImageLineKind) => words?.trim() || (images ? imageLine(kind, images) : "");
+
 /** "1 image", "2 images": the count a summary line shows. */
 export const imagesWord = (n: number) => `${n} image${n === 1 ? "" : "s"}`;
 export const mb = (bytes: number) => `${(bytes / 1024 / 1024).toFixed(bytes >= 10 * 1024 * 1024 ? 0 : 1).replace(/\.0$/, "")} MB`;

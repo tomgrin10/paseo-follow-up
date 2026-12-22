@@ -12,7 +12,7 @@ import { forgeOf, sameRepo } from "../shared/forge";
 import { prRoutes } from "../shared/coordination";
 import { batchPrompt, messageText, tasksFor, isRecovery, needsPrObservations, type TaskWording } from "./tasks";
 import { answerRecipients, developerAnswer, dismissQuestion, undoDismiss, syncTaskQuestions, type AnswerAction } from "./questions";
-import { answerMessage, isOpen as isOpenQuestion, type Question } from "../shared/questions";
+import { answerMessage, isOther, isOpen as isOpenQuestion, type Question } from "../shared/questions";
 import { reconcileSubmittedStacks } from "./submissions";
 import { applyDiscovery, interruptionHold, startsWithAutoSend, type DiscoveredWorkspace } from "./discovery";
 import { ACTIVE_SCOPE_MIGRATION, followsByDefault, migrateActiveScope, turnAutoSendOn } from "../shared/settings";
@@ -22,7 +22,7 @@ import type { ScheduledTasks } from "./scheduled-tasks";
 import type { TaskWakes } from "./task-wakes";
 import type { LandedCloses } from "./landed-closes";
 import type { MessageQueue, Resolution, Target } from "./message-queue";
-import type { ImageRef } from "../shared/images";
+import { wordsOrImages, type ImageRef } from "../shared/images";
 import { PASEO_UNREACHABLE, deliveryOf, type NewQueueItem, type QueueItem, type QueueItemInput } from "../shared/queue";
 import { recordSnapshot } from "./deployment-anchor";
 import { askRefusal } from "../shared/reopen";
@@ -583,12 +583,16 @@ export class Engine {
   timeZone?: () => string | null | undefined;
   /** Records the developer's answer, then queues it unless they chose to copy it or put it in chat. */
   async answer(workspaceId: string, questionId: string, choice: string, words: string | undefined, action: AnswerAction, actor: Actor = DEVELOPER, images: ImageRef[] = [], asked?: string): Promise<{ workspace: Workspace; question: Question }> {
+    // an-image-alone-is-enough: Something else with only an image is answered by the image, said in words.
+    if (isOther(choice)) words = wordsOrImages(words, images.length, "answer") || undefined;
     if (parseOutsideId(questionId)) return this.answerOutside(workspaceId, questionId, choice, words, action, actor, images);
     // parked-names-its-wake: a "later" answer keeps its question for later (Parked work names its wake, gate parked-wakes:later).
     const later = action === "send" && await (this.laterAnswers?.() ?? Promise.resolve(false)).catch(() => false);
     await this.store.mutateWorkspace(workspaceId, w => {
       if (!w.enable_tracking || w.archived) throw new Error("Follow-up isn't following this workspace. Turn it back on in Follow-up settings, under Workspace exceptions.");
       developerAnswer(w, questionId, choice, words, action, this.now(), actor, { later, timeZone: this.timeZone?.() ?? null, asked });
+      const answered = w.questions.find(q => q.id === questionId)?.answer;
+      if (answered && images.length) answered.images = images;
       if (!w.questions.some(isOpenQuestion)) w.updatedAt = new Date(this.now()).toISOString();
     });
     // Recorded: the reply goes back now. The message goes through the queue (server/message-queue.ts), which saves it

@@ -33,7 +33,10 @@ import type { AboutView } from "../shared/about";
 import { ROLE_INFO, roleSummary, type RoleConfig } from "../shared/agent-settings";
 import { DISPLAY_TOOLS, RPC_TOOLS, imagePaths, type RpcTool } from "./agent-parity";
 import { readImageFiles } from "./image-store";
-import { base64Bytes, imagesPlanLine } from "../shared/images";
+import { base64Bytes, imageLine, imagesPlanLine, wordsOrImages, type ImageLineKind } from "../shared/images";
+
+/** The words field of each one-RPC tool that sends the developer's words, and what those words are. */
+const IMAGE_WORDS: Record<string, [field: string, kind: ImageLineKind]> = { overseer_ask: ["text", "message"], ask_context: ["ask", "question"], question_action: ["text", "message"] };
 import { confirmedResult, touchedBefore } from "../shared/plan-change";
 import { waitNote, type WaitStatus } from "../shared/wait";
 import { reportInputSchema } from "./report-issue";
@@ -455,8 +458,11 @@ export class AgentActions {
     // Image paths become the uploads the RPC takes, checked now (the whole call is refused on a bad file). Only for a
     // tool whose images are the shared path list: one with its own image shape (telegram_send) loads them itself.
     const paths = (t.input as unknown as { shape?: Record<string, unknown> }).shape?.images === imagePaths;
-    const images = paths && await readImageFiles(given.images).catch((error: unknown) => { throw new Error(`${t.name}: ${error instanceof Error ? error.message : String(error)}`); });
+    const images = paths ? await readImageFiles(given.images).catch((error: unknown) => { throw new Error(`${t.name}: ${error instanceof Error ? error.message : String(error)}`); }) : undefined;
     if (images) given.images = images;
+    // an-image-alone-is-enough: a tool's images with no words say so in the words the RPC takes.
+    const field = images?.length ? IMAGE_WORDS[t.name] : undefined;
+    if (field && (t.name !== "question_action" || given.action === "reply")) given[field[0]] = wordsOrImages(given[field[0]], images!.length, field[1]);
     const input = t.toRpc ? t.toRpc(given, caller) : given;
     // Every RPC an agent tool runs carries the acting agent, so its handler never records the developer.
     const actor = agentActor(caller, await this.d.agentTitle?.(caller).catch(() => null));
@@ -826,6 +832,7 @@ export class AgentActions {
 
   private async planDispatch(caller: string, args: DispatchToolInput, tool: "dispatch" | "pr_send_to_agent" = "dispatch") {
     if (!this.d.rpc) throw new Error("dispatch isn't available in this Follow-up.");
+    if (!args.source?.trim() && args.images?.length) args = { ...args, source: imageLine("task", args.images.length) };
     if (!args.source?.trim()) throw new Error("dispatch: give source (a Linear key or link, a GitHub issue or PR link, another link, or the developer's words for the work).");
     const actor = agentActor(caller, await this.d.agentTitle?.(caller).catch(() => null));
     const { dry_run: _dry, planId: _p, confirm: _c, images: paths, host, ...input } = args;

@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { lstat, mkdir, open, readdir, readFile, realpath, rm, writeFile } from "node:fs/promises";
+import { copyFile, link, lstat, mkdir, open, readdir, readFile, realpath, rm, stat, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { attachmentImagePath, base64Bytes, IMAGE_EXTENSIONS, NOT_AN_ATTACHMENT, imageUploadsSchema, MAX_IMAGE_BYTES, sniffImageType, WRONG_TYPE, type ImageRef, type ImageUpload } from "../shared/images";
@@ -11,10 +11,20 @@ import { attachmentImagePath, base64Bytes, IMAGE_EXTENSIONS, NOT_AN_ATTACHMENT, 
  * removes every file no item references (sweep). Nothing leaves the host except to the agent.
  */
 export const IMAGES_DIR = "images";
+/**
+ * The pictures of recorded answers (an-image-alone-is-enough): a second link to the same file, so the queue still
+ * clears its own after delivery and the answered card can show what was sent. Bounded: the oldest go past either cap,
+ * and the card then says the picture is no longer kept.
+ */
+export const ANSWER_IMAGES_DIR = "answer-images";
+export const ANSWER_IMAGES_MAX = 200;
+export const ANSWER_IMAGES_BYTES = 100 * 1024 * 1024;
+export const ANSWER_IMAGE_GONE = "That picture is no longer kept.";
 
 export class ImageStore {
   readonly dir: string;
-  constructor(directory: string) { this.dir = join(directory, IMAGES_DIR); }
+  readonly answers: string;
+  constructor(directory: string) { this.dir = join(directory, IMAGES_DIR); this.answers = join(directory, ANSWER_IMAGES_DIR); }
 
   private path(ref: Pick<ImageRef, "id" | "mimeType">): string { return join(this.dir, `${ref.id}.${IMAGE_EXTENSIONS[ref.mimeType]}`); }
 
@@ -51,6 +61,28 @@ export class ImageStore {
 
   async remove(refs: readonly Pick<ImageRef, "id" | "mimeType">[] | undefined): Promise<void> {
     for (const ref of refs ?? []) await rm(this.path(ref), { force: true }).catch(() => undefined);
+  }
+
+  private answerPath(ref: Pick<ImageRef, "id" | "mimeType">): string { return join(this.answers, `${ref.id}.${IMAGE_EXTENSIONS[ref.mimeType]}`); }
+  /** Keeps these images for the recorded answer that carries them. Best effort: an answer never fails over its picture. */
+  async keep(refs: readonly ImageRef[]): Promise<void> {
+    if (!refs.length) return;
+    try {
+      await mkdir(this.answers, { recursive: true, mode: 0o700 });
+      for (const ref of refs) await link(this.path(ref), this.answerPath(ref)).catch(() => copyFile(this.path(ref), this.answerPath(ref)));
+      await this.pruneAnswers();
+    } catch (error) { console.warn(`[follow-up] an answer's picture wasn't kept: ${(error as NodeJS.ErrnoException).code ?? "unknown error"}`); }
+  }
+  async drop(refs: readonly ImageRef[]): Promise<void> { for (const ref of refs) await rm(this.answerPath(ref), { force: true }).catch(() => undefined); }
+  private async pruneAnswers(): Promise<void> {
+    const files = (await Promise.all((await readdir(this.answers)).map(async name => { const s = await stat(join(this.answers, name)).catch(() => null); return s ? { name, at: s.mtimeMs, bytes: s.size } : null; }))).filter(f => f !== null).sort((a, b) => b.at - a.at);
+    let bytes = 0;
+    for (const [i, f] of files.entries()) { bytes += f.bytes; if (i >= ANSWER_IMAGES_MAX || bytes > ANSWER_IMAGES_BYTES) await rm(join(this.answers, f.name), { force: true }).catch(() => undefined); }
+  }
+  /** A recorded answer's picture (follow.answer-image). `ref` is an id and type the contract checked, never a path. */
+  async answerImage(ref: Pick<ImageRef, "id" | "mimeType">): Promise<{ mimeType: ImageRef["mimeType"]; data: string }> {
+    try { return { mimeType: ref.mimeType, data: (await readFile(this.answerPath(ref))).toString("base64") }; }
+    catch { throw new Error(ANSWER_IMAGE_GONE); }
   }
 
   /** Worker start: removes every file whose id no live item references. Returns how many went. */

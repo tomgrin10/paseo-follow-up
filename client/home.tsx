@@ -55,7 +55,7 @@ import { Age, BadgeView, glyphColor, HomeList, OVERSEER_KEY, PrChipView, PrSumma
 import { overseerRowState } from "../shared/overseer";
 import { withNeeds } from "../shared/daily-message";
 import type { OmniboxItem } from "../shared/search";
-import { DisplayMenu, FilterLine, ListTop, SearchField, StatusStrip, UsageMeters, useOmnibox, useSlashToFocus } from "./home-chrome";
+import { DisplayMenu, FilterLine, ListTop, imageAsk, SearchField, StatusStrip, UsageMeters, useOmnibox, useSlashToFocus } from "./home-chrome";
 import { SettingsMeetingCard } from "./settings-meeting";
 import { LayoutNotice } from "./layout-notice";
 import { homeViewFiltered, type ActiveWindow } from "../shared/home-arrange";
@@ -502,6 +502,7 @@ function HomeBody(props: PluginScreenProps & { deps: HomeDeps; onboarding: Onboa
       {(!!omnibox.images.images.length || !!omnibox.images.refusal) && <View style={{ paddingHorizontal: 16, gap: 4 }}>
         <ImageAttachmentsRow model={omnibox.images} theme={theme} compact={compact} />
         {!!omnibox.images.images.length && !omnibox.images.blocked && <Text style={text(theme.colors, compact).small}>{omnibox.query.trim() ? tr("home.homeBody.sentWithYourAskToTheAssistant") : tr("home.homeBody.typeYourAskTheseGoWithItTo")}</Text>}
+        {!!imageAsk(omnibox) && <View style={{ flexDirection: "row" }}><Button theme={theme} compact={compact} kind="primary" icon="Send" title={tr("home.homeBody.sendToTheAssistant")} loading={asking} disabled={asking} onPress={() => { const item = imageAsk(omnibox); if (item) void pick(item); }} /></View>}
       </View>}
       <View style={{ paddingHorizontal: 16 }}><LayoutNotice theme={theme} query={omnibox.layoutHint} dense={compact} /></View>
       {!omnibox.results && dispatchRows}
