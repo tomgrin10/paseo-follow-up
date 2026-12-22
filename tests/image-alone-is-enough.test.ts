@@ -153,7 +153,7 @@ for (const stored of [true, false]) test(`on a card with several ${stored ? "que
   const w = workspace({ questions });
   const b = briefSchema.parse({ id: `brief:two-${stored}`, source: "agent", kind: "decision", ask: "Two choices", at, workspaceId: w.id, questionIds: stored ? ids : [], decisions: ids.map(id => ({ id, question: `Which one for ${id}?`, options })) });
   /** Something else on both, words per question, an image in one field; what was sent, and what the bar said. */
-  const run = async (words: Record<string, string>, imageOn: string, sends: RegExp) => {
+  const run = async (words: Record<string, string>, imageOn: string, sends: RegExp, change?: { pickA: string; drawn: string | null }) => {
     forgetDrafts({ device: true }); rpcCalls.length = 0;
     rpc.reply = (name, input) => name === "follow.inbox-brief" ? { brief: b } : name === "follow.answer-question" ? { question: { answer: { delivery: { state: "sent" } } } } : ok(name, input);
     const card = await mount(createElement(BriefCard, { item: { data: b }, theme: { colors }, layout: { compact: false }, agentId: "main-agent", deps: { signOff() {}, openNext() {}, openAgent() {}, openPanel() {}, workspace: () => w } } as never));
@@ -168,9 +168,18 @@ for (const stored of [true, false]) test(`on a card with several ${stored ? "que
     await act(async () => { await fields()[ids.indexOf(imageOn)]!.props.model.add([shot()]); });
     assert.deepEqual(fields().map(f => f.props.row), ids.map(id => id === imageOn), "the picture sits in the field it was added to");
     assert.deepEqual(typed().map(f => /required/.test(f.props.placeholder)), ids.map(id => id !== imageOn), "the other one still asks for an answer");
+    if (change) {
+      // That question changes to option A: its field closes, and the picture goes where it is drawn now.
+      const a = all(n => typeof n.props.onPress === "function" && !n.props.disabled && /^A[:. ]/.test(String(n.props.accessibilityLabel ?? "")));
+      const own = a.filter((n, i) => a.findIndex(x => x.props.onPress === n.props.onPress) === i);
+      await act(async () => { own[ids.indexOf(change.pickA)]!.props.onPress(); });
+      const left = ids.filter(id => id !== change.pickA);
+      assert.deepEqual(fields().map(f => f.props.row), left.map(id => id === change.drawn), "drawn in the field still open");
+      assert.deepEqual(typed().map(f => /required/.test(f.props.placeholder)), left.map(id => id !== change.drawn), "and it counts as that answer");
+    }
     await card.press(sends);
     const sent = () => rpcCalls.filter(c => c.name === "follow.answer-question" || c.name === "follow.brief-action");
-    await act(async () => { await until(() => sent().length === (stored ? Object.keys({ ...words, [imageOn]: 1 }).length : 1), "the send"); });
+    await act(async () => { await until(() => sent().length === (stored ? Object.keys({ ...words, [imageOn]: 1, ...(change ? { Q1: 1, Q2: 1 } : {}) }).length : 1), "the send"); });
     const out = sent().flatMap(({ input: s }) => (s.choices ?? [s]).map((x: any) => [x.questionId ?? x.decisionId, x.words, stored ? s.images?.length ?? 0 : null]));
     await card.unmount(); rpc.reply = sentReply;
     return out;
@@ -179,6 +188,9 @@ for (const stored of [true, false]) test(`on a card with several ${stored ? "que
   assert.deepEqual(await run({ Q1: "Like this" }, "Q1", /^Send 1 of 2/), [["Q1", "Like this", n(1)]], "Q2 has no answer yet");
   assert.deepEqual(await run({}, "Q2", /^Send 1 of 2/), [["Q2", line, n(1)]]);
   assert.deepEqual(await run({ Q1: "Neither" }, "Q2", /^Send answers/), [["Q1", "Neither", n(0)], ["Q2", line, n(1)]], "the image rides the answer it is");
+  const toQ2 = { pickA: "Q1", drawn: "Q2" };
+  assert.deepEqual(await run({ Q2: "Like this" }, "Q1", /^Send answers/, toQ2), [["Q1", undefined, n(0)], ["Q2", "Like this", n(1)]], "the picture goes with the answer it is drawn in");
+  assert.deepEqual(await run({}, "Q1", /^Send answers/, toQ2), [["Q1", undefined, n(0)], ["Q2", line, n(1)]], "and is that answer");
 });
 
 test("Home's search and New take an image with nothing typed", () => {

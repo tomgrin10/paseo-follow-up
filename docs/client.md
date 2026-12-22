@@ -1020,7 +1020,7 @@ agent. Catch up's question and More context fields are `QuestionBody` and `MoreP
   never types that line. On Home's search, Enter or the button under the thumbnails sends the images alone; Dispatch
   puts "Start from your image" on top of its rows, selected, for an image on the task field, and calls that work
   "From an image" and the time (`imageTitle`). A card with several questions gives the image to one of them, the one
-  whose field it was added to; the others still need words.
+  whose field it is drawn in: where it was added, or the last open field once that one closes; the others still need words.
 - **A recorded answer shows its pictures** (`client/answer-images.tsx`): under the words of an answered question and an
   answered brief card, read once by id through `follow.answer-image`; a press opens the viewer. One that is no longer
   kept (`server/image-store.ts` `keep`: the newest 200, 100 MB in all) is a quiet "Image" chip.

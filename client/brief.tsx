@@ -140,6 +140,15 @@ function cardDrafts(b: Pick<Brief, "id" | "questionIds" | "decisions">, where: W
  * started (`sentAt`), so words another copy of the card typed while it was in flight stay.
  */
 const clearCard = (b: Pick<Brief, "id" | "questionIds" | "decisions">, where: Where, sentAt: number) => { for (const d of b.decisions) clearDraft(draftKeyOf(b, where, d.id), { before: sentAt }); };
+/**
+ * Which decision a card's pasted images are drawn in, and so answer (an-image-alone-is-enough): the one they were added
+ * to while its field is open, else the last with an open field, else none. One value for both, so the picture never goes
+ * with another answer than the one it sits in.
+ */
+const picturedIn = (decisions: readonly { id: string }[], picks: Record<string, string>, notesOpen: Record<string, string>, addedTo: string | null) => {
+  const drawn = decisions.filter(d => isOther(picks[d.id]) || !!notesOpen[d.id]).map(d => d.id);
+  return addedTo && drawn.includes(addedTo) ? addedTo : drawn.at(-1) ?? null;
+};
 /** Picks that can be sent: Something else counts only once it has words or the card an image. */
 const ready = (picks: Record<string, string>, words: Record<string, string>, pictured: string | null) => Object.fromEntries(Object.entries(picks).filter(([id, c]) => !isOther(c) || !!words[id]?.trim() || id === pictured));
 
@@ -193,7 +202,7 @@ function WithImages({ img, c, compact, row, children }: { img?: ImageAttachments
  * The card's body: decisions, error text, details, context, facts and links, and the agent's extra ask. Shared by the
  * open card and by a past card's read-only "Show full question", so a past question reads exactly as it was asked.
  */
-export function BriefBody({ b, c, compact, tight, embedded, height, mode, picks, onPick, busy, onSend, words = {}, onWords, onSendOther, notes = {}, notesOpen = {}, onNote, onNoteOpen, doneIds = [], img, pictured = b.decisions.length === 1 ? b.decisions[0].id : null, onPicture, workspace, openAgent }: {
+export function BriefBody({ b, c, compact, tight, embedded, height, mode, picks, onPick, busy, onSend, words = {}, onWords, onSendOther, notes = {}, notesOpen = {}, onNote, onNoteOpen, doneIds = [], img, pictured = picturedIn(b.decisions, picks, notesOpen, null), onPicture, workspace, openAgent }: {
   /**
    * The brief's workspace (list form): a decision that is a tracked question draws that question's context under it,
    * as QuestionBody does (one-answer-flow-for-every-question). Absent: the card has only its own snapshot.
@@ -201,7 +210,7 @@ export function BriefBody({ b, c, compact, tight, embedded, height, mode, picks,
   workspace?: ListWorkspace; openAgent?: (agentId: string) => void;
   /** The card's pasted images (one model for its answer and note fields). Absent: read-only copies. */
   img?: ImageAttachments;
-  /** The decision its images answer (an-image-alone-is-enough): one at most, the one whose field they were added to. */
+  /** The decision its images are drawn in and answer (`picturedIn`). */
   pictured?: string | null; onPicture?: (decisionId: string) => void;
   /** one-done-button: decisions answered by the card's Done button (an action card), drawn without option rows. */
   doneIds?: readonly string[];
@@ -227,11 +236,9 @@ export function BriefBody({ b, c, compact, tight, embedded, height, mode, picks,
   const extra = !!b.context || b.facts.length > 0 || b.links.length > 0;
   const showExtra = readonly || !tight || details || extrasFit(b, height);
   const numbered = b.decisions.length > 1;
-  // The card has one image set (its answer and note fields share it), so its thumbnails are drawn once: under the
-  // last decision whose answer or note field is open. Several open fields each drew them before.
-  // The field they were added to, while it is open: the picture sits with the answer it is.
-  const drawsField = (d: { id: string }) => isOther(picks[d.id]) || !!notesOpen[d.id];
-  const rowAt = readonly ? null : (b.decisions.find(d => d.id === pictured && drawsField(d)) ?? [...b.decisions].reverse().find(drawsField))?.id ?? null;
+  // The card has one image set (its answer and note fields share it), so its thumbnails are drawn once, in the field of
+  // the answer they go with. Several open fields each drew them before.
+  const rowAt = readonly ? null : pictured;
   const imgOn = useMemo(() => Object.fromEntries(b.decisions.map(d => [d.id, img && { ...img, add: (incoming: Parameters<ImageAttachments["add"]>[0]) => { onPicture?.(d.id); return img.add(incoming); } }])), [img, b.decisions, onPicture]);
   return <>
     {b.decisions.map((d, i) => { const done = !readonly && doneIds.includes(d.id); return <View key={d.id} accessibilityRole={mode === "select" ? "radiogroup" : undefined} accessibilityLabel={mode === "select" ? d.question : undefined} style={{ gap: 8 }}>
@@ -511,11 +518,10 @@ function BriefCardBody({ item, theme, layout, agentId, deps, embedded = false, s
   // Pasted images on the answer, the note or the Reply (every-agent-field-takes-images): they ride the answer to the
   // brief's agent, kept under the same key as the words they go with, so a re-sent ask keeps both.
   const img = useImageAttachments({ target: { kind: "agent", agentId }, draft: b.decisions.length === 1 ? draftKeyOf(b, { workspaceId: row.workspaceId, agentId }, b.decisions[0].id) : !b.decisions.length ? replyKey : `brief:${row.workspaceId ?? agentId}:${b.id}` });
-  // An image answers one Something else at most (an-image-alone-is-enough): the one whose field it was added to. On a card
-  // with several decisions the others still need their own words, and an image from an earlier visit answers none.
+  // An image answers one Something else at most (an-image-alone-is-enough): the one whose field it is drawn in (`picturedIn`).
+  // On a card with several decisions the others still need their own words.
   const [pictureOf, setPictureOf] = useKept<string | null>(`brief:${b.id}:picture`, null);
   const onPicture = useCallback((decisionId: string) => { if (!img.images.length) setPictureOf(decisionId); }, [img.images.length, setPictureOf]);
-  const pictured = open.decisions.length === 1 ? open.decisions[0].id : pictureOf;
   const withImages = () => { const images = img.uploads(); return images ? { images } : {}; };
   // an-answered-question-leaves-the-card: a card reduced to its last question draws the question block, which keeps its
   // images under that question's draft. What was pasted on the whole card goes with it (once, when that draft has none),
@@ -558,6 +564,7 @@ function BriefCardBody({ item, theme, layout, agentId, deps, embedded = false, s
   const setReply = (next: string | null) => next === null ? clearDraft(replyKey) : setReplyDraft({ words: next, noteOpen: true, ...on });
   useDrafts(b.decisions.map(d => draftKeyOf(b, where, d.id)));
   const { picks, words, notes, notesOpen } = cardDrafts(b, where);
+  const pictured = picturedIn(open.decisions, picks, notesOpen, pictureOf);
   // a-re-sent-ask-keeps-its-draft: a draft goes only when what it answers is over (draftsToDrop). A question's when that
   // question was answered, withdrawn or removed, whatever this brief's state: a brief that is only no longer the open
   // one (the agent re-stated the ask, kept going) shares the question with the newer card, the view and Home, and
@@ -728,8 +735,9 @@ function BriefCardBody({ item, theme, layout, agentId, deps, embedded = false, s
    */
   const answer = async (list: DecisionPick[], answerId: string) => {
     // The field already says why (before Send); a key or a bar's Send can't get past it either.
-    if (img.blocked || img.reading) throw new Error(img.blocked ?? STILL_READING);
-    const images = withImages();
+    if (pictured !== null && (img.blocked || img.reading)) throw new Error(img.blocked ?? STILL_READING);
+    // An image whose field was closed again is on screen nowhere, so it goes nowhere.
+    const images = pictured !== null ? withImages() : {};
     if (!asQuestions(list)) {
       const chosen = new Map(list.map(x => [x.decisionId, x]));
       const decisions = b.decisions.map(d => chosen.has(d.id) ? { ...d, chosen: chosen.get(d.id)!.choice, words: chosen.get(d.id)!.words ?? null } : d);
@@ -741,16 +749,16 @@ function BriefCardBody({ item, theme, layout, agentId, deps, embedded = false, s
     const wid = workspace!.id;
     for (const x of list) { setPendingAnswer(wid, x.decisionId, { choice: x.choice, words: x.words }); markSentHere(wid, x.decisionId); }
     try {
-      // The images ride one message only: the answer they were added to, else the first.
-      const carries = Math.max(0, list.findIndex(x => x.decisionId === pictured));
-      for (const [i, x] of list.entries()) { await answerQuestion({ workspaceId: wid, questionId: x.decisionId, choice: x.choice, ...(x.words ? { words: x.words } : {}), ...(i === carries ? images : {}), action: "send" }); confirmPendingAnswer(wid, x.decisionId); }
+      // The images ride one message only: the answer they are drawn in.
+      for (const x of list) { await answerQuestion({ workspaceId: wid, questionId: x.decisionId, choice: x.choice, ...(x.words ? { words: x.words } : {}), ...(x.decisionId === pictured ? images : {}), action: "send" }); confirmPendingAnswer(wid, x.decisionId); }
     } catch (e) {
       // The questions are open again on every surface, each with what was picked and "Not sent · Retry"; this card
       // carries the reason too, with its picks and words (cleared only on success).
       for (const x of list) failPendingAnswer(wid, x.decisionId, errorText(e));
       throw e;
     }
-    img.clear();
+    // Drawn in an answer that did not go (a note with no pick): they stay on the card with it.
+    if (pictured === null || list.some(x => x.decisionId === pictured)) img.clear();
     void cache.invalidateQueries({ queryKey: liveBriefKey(agentId) }); void cache.invalidateQueries({ queryKey: workspaceKey(wid) });
   };
   // A tap sends the letter, with the note when one is typed; a sent answer clears the card (clearCard).
