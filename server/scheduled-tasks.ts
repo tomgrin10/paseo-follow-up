@@ -5,6 +5,7 @@ import type { State, Workspace } from "../shared/model";
 import { followUpObligations } from "../shared/follow-up";
 import { scheduledText, type WorkerRunning } from "../shared/task-trigger";
 import { pendingAt } from "../shared/task-due";
+import { cacheAge } from "../shared/cache-age";
 
 const RUNNING = ["running", "initializing"];
 /** What the channel needs to know about the agent when the message goes: nothing here loads it. */
@@ -83,7 +84,7 @@ export class ScheduledTasks {
     return true;
   }
   private async stillStarting(s: { agentId: string; ids: string[]; at: number }): Promise<boolean> {
-    if (this.now() - s.at < STARTING_MS || s.ids.some(id => this.queue?.get(id)?.state === "sending")) return true;
+    if (cacheAge(this.now(), s.at) < STARTING_MS || s.ids.some(id => this.queue?.get(id)?.state === "sending")) return true;
     const running = async () => RUNNING.includes((await this.deps.agent(s.agentId))?.status ?? "");
     // An agent the directory no longer has (archived during the hold) has no turn to wait for.
     if (!await running().catch(() => false)) return false;
