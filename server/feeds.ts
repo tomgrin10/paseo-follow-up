@@ -84,7 +84,7 @@ export type WorkspacesEvent = { revision: number; since?: number; full: boolean;
  * of the workspace (invariant 150).
  */
 export class WorkspacesFeed {
-  private subs = new Set<{ push: Push<WorkspacesEvent>; revision: number | undefined; error: string | null; readsAt: number; patch: boolean; first: boolean }>();
+  private subs = new Set<{ push: Push<WorkspacesEvent>; revision: number | undefined; error: string | null; readsAt: number; patch: boolean; maps: boolean; first: boolean }>();
   private reading: Promise<void> | null = null;
   private again = false;
   /** The next pass sends held read stamps at once: a read the developer asked for (follow.refresh) shows when it lands. */
@@ -97,8 +97,8 @@ export class WorkspacesFeed {
    * answer goes out through the one pass, like every change (a-delta-feed-heals-itself, invariant 290), so it never
    * lands after a newer one. Served until the returned cleanup runs.
    */
-  serve(since: number | undefined, push: Push<WorkspacesEvent>, opts: { patch?: boolean } = {}): () => void {
-    const sub = { push, revision: since, error: null as string | null, readsAt: this.now(), patch: !!opts.patch, first: true };
+  serve(since: number | undefined, push: Push<WorkspacesEvent>, opts: { patch?: boolean; maps?: boolean } = {}): () => void {
+    const sub = { push, revision: since, error: null as string | null, readsAt: this.now(), patch: !!opts.patch, maps: !!opts.maps, first: true };
     this.subs.add(sub);
     void this.changed();
     return () => { this.subs.delete(sub); };
@@ -116,9 +116,9 @@ export class WorkspacesFeed {
         const error = this.error();
         const answers = new Map<string, ReturnType<ListCache["answer"]>>();
         await Promise.all([...this.subs].map(sub => {
-          const key = `${sub.revision}:${sub.patch}`;
+          const key = `${sub.revision}:${sub.patch}:${sub.maps}`;
           let answer = answers.get(key);
-          if (!answer) { answer = this.cache.answer(state, sub.revision, { patch: sub.patch }); answers.set(key, answer); }
+          if (!answer) { answer = this.cache.answer(state, sub.revision, { patch: sub.patch, maps: sub.maps }); answers.set(key, answer); }
           const first = sub.first; sub.first = false;
           const empty = !answer.full && !answer.workspaces.length && !answer.patches?.length && !answer.removed.length && !Object.keys(answer.reads).length;
           if (!first && empty && sub.error === error) { sub.revision = answer.revision; return undefined; }
