@@ -3880,7 +3880,7 @@ export default function contribute(host: PluginServerContext) {
         world: async t => {
           const [snapshot, assistant] = await Promise.all([store.snapshot(), replyAssistant()]);
           const shown = "card" in t ? (await cards.list(t.workspaceId)).cards.find(x => x.id === t.card) : undefined;
-          return { workspaces: snapshot.workspaces, home: "alert" in t ? await homeRows() : [], issues: "issue" in t ? (await nobodyOnIt())?.needs ?? [] : [], items: w => liveNeedItems(w, Date.now()), assistant, alive: replyAlive, card: () => shown ? { title: shown.title, by: shown.by } : null };
+          return { workspaces: questionHolders(snapshot), home: "alert" in t ? await homeRows() : [], issues: "issue" in t ? (await nobodyOnIt())?.needs ?? [] : [], items: w => liveNeedItems(w, Date.now()), assistant, alive: replyAlive, card: () => shown ? { title: shown.title, by: shown.by } : null };
         },
         look: id => withDaemon(async client => { const a = await gateway.directory.live(client, id); return !!a && !a.archivedAt; }),
         send: async (to, text, key, by, kept) => queue.enqueueOnce(`reply:${key}`, messageItem(to, text, stableMessageId(`reply:${key}`), by, kept)),

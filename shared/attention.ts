@@ -462,10 +462,12 @@ export function alertsOnCards(w: Pick<Workspace, "alerts" | "questions" | "oblig
 export const liveAlerts = (w: Pick<Workspace, "alerts">, now: number): Alert[] => (w.alerts ?? []).filter(a => alertLive(a, now)).sort(alertOrder);
 /** The Assistant's own open rows (a secret it asked for): live and not removed. Its questions are `assistantAsks`. */
 export const assistantAlerts = (state: Pick<State, "assistant">, now: number): Alert[] => !state.assistant ? []
-  : liveAlerts(state.assistant, now).filter(a => !isDismissedNeed(state.assistant!, alertNeedKey(a), dismissPrint(alertItem(a), state.assistant!))).slice(0, SCALE.perWorkspace);
+  : liveAlerts(state.assistant, now).filter(a => !isDismissedNeed(state.assistant!, alertNeedKey(a), dismissPrint(alertItem(a), state.assistant!))).slice(0, SCALE.perWorkspace)
+    // The app gets these rows without the record, so the developer's Reply travels on them.
+    .map(a => { const at = repliedAt(state.assistant!.replies, alertNeedKey(a), a.title); return at ? { ...a, repliedAt: at } : a; });
 const alertItem = (a: Alert): NeedItem => ({ kind: "alert", key: alertNeedKey(a), source: a.source, alertKey: a.key, severity: a.severity, label: a.action?.label ?? null,
   failed: alertFailed(a), agentId: a.agentId, title: a.title, detail: a.detail ?? "",
-  ...(a.action?.opens ? { opens: a.action.opens } : {}), ...(a.action?.field ? { field: a.action.field } : {}) });
+  ...(a.action?.opens ? { opens: a.action.opens } : {}), ...(a.action?.field ? { field: a.action.field } : {}), ...(a.repliedAt ? { replied: a.repliedAt } : {}) });
 /** A workspace whose Needs you is shown: tracked and not archived. Every other one lists nothing, on purpose. */
 export const needsYouShown = (w: Pick<Workspace, "enable_tracking" | "archived">): boolean => !!w.enable_tracking && !w.archived;
 function computeAllNeeds(w: Workspace, now: number): NeedItem[] {

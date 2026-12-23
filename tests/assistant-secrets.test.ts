@@ -15,6 +15,9 @@ import { Store } from "../server/store";
 import { assistantAsksWorkspace } from "../client/assistant-asks";
 import { ALERT_TTL } from "../shared/alerts";
 import { assistantAlerts, needsYou } from "../shared/attention";
+import { sendReply } from "../server/item-reply";
+import { DEVELOPER } from "../shared/actor";
+import { liveNeedItems } from "../shared/attention";
 import { ASSISTANT_KEY, questionHolders, assistantAsks } from "../shared/model";
 import { needsYouBlock } from "../shared/needs-block";
 import { OVERSEER_LABEL, assistantOpen, overseerRowState } from "../shared/overseer";
@@ -151,4 +154,25 @@ test("every tool the Assistant lists that acts on the caller's own workspace ask
   for (const from of ["handle(rpc.needsYouRpc,", "handle(rpc.showRpc,", "const askSecrets = "]) assert.match(part(from), /assistant(?:Caller|Holder)\(\w+, currentAssistant/, from);
   assert.match(part("const tidySecrets = "), /new Set\(questionHolders\(/, "the housekeeping counts its record as live");
   assert.ok(!/isOverseerAgent\(/.test(source), "never by label alone: an earlier Assistant keeps its label");
+});
+
+test("a Reply on the Assistant's own secret goes to the Assistant that runs now, and the row says so", async t => {
+  const s = await setup(t);
+  await s.ask({ id: NOW_ID, labels: LABELS });
+  const [item] = needsYou(assistantAsksWorkspace(await s.status()) as never);
+  assert.ok(item?.kind === "alert" && !item.replied, "nobody replied yet");
+  const sent: string[] = [];
+  const reply = (running: string | null, words = "Why do you need it?") => sendReply({
+    world: async () => ({ workspaces: questionHolders(await s.store.snapshot()), home: [], issues: [], items: w => liveNeedItems(w, Date.now()), assistant: running, alive: id => id === running, card: () => null }),
+    look: async () => false, send: async to => { sent.push(to); }, mutate: (id, work) => s.store.mutateWorkspace(id, work), markHome: async () => assert.fail("not a Home row"),
+  }, { target: { workspaceId: ASSISTANT_KEY, key: item.key }, words, replyId: "r1" }, DEVELOPER);
+  await assert.rejects(reply(null), /Assistant is off/);
+  await assert.rejects(reply(NOW_ID, `SLACK_BOT_TOKEN=${CANARY}`), e => !String(e).includes(CANARY));
+  assert.deepEqual(sent, []);
+  // Restarted since it asked: the words go to the one that runs, not the one the record was made for.
+  await reply("assistant-next");
+  assert.deepEqual(sent, ["assistant-next"]);
+  const [after, ...more] = needsYou(assistantAsksWorkspace(await s.status()) as never);
+  assert.ok(after?.kind === "alert" && after.replied, "the row the app draws says You replied, and still waits");
+  assert.equal(more.length, 0);
 });

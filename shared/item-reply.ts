@@ -2,7 +2,7 @@ import { z } from "zod";
 import { lazySchema } from "./lazy-schema";
 import type { Alert } from "./alerts";
 import type { NeedItem } from "./attention";
-import type { Workspace } from "./model";
+import { ASSISTANT_KEY, type Workspace } from "./model";
 import { clipText } from "./clip-text";
 import { isSecretRowKey, SECRET_SOURCE } from "./secret-requests";
 import { groupNeeds } from "./needs-group";
@@ -88,12 +88,13 @@ export const repliedAt = (held: Replies | undefined, key: string, title: string)
 };
 
 export type ReplyWorld = {
+  /** Every record that holds asks: the followed workspaces and the Assistant's own (questionHolders). */
   workspaces: readonly Workspace[];
   /** The Home rows as shown (approvals, still needed, other plugins', the sources invite). */
   home: readonly Alert[];
   /** The "Nobody's on it" rows as shown. */
   issues: readonly { key: string; title: string; reasons: readonly { line: string; source: string }[] }[];
-  /** A workspace's rows, dismissed ones left out (shared/attention.ts liveNeedItems). */
+  /** The rows of a workspace or of the Assistant's record, dismissed ones left out (shared/attention.ts liveNeedItems). */
   items: (w: Workspace) => readonly NeedItem[];
   /** The Assistant's agent, when it runs. */
   assistant: string | null;
@@ -146,7 +147,10 @@ export function replyRecipient(target: ReplyTarget, x: ReplyWorld): ReplyTo | { 
   }
   const w = x.workspaces.find(w => w.id === target.workspaceId && w.enable_tracking && !w.archived);
   if (!w) return { refusal: GONE };
-  const first = (...ids: (string | null | undefined)[]) => ids.find((i): i is string => !!i && x.alive(i)) ?? w.mainAgentId;
+  // The Assistant's record (its own asks, invariant 1153) is answered by the Assistant that runs now, not the one that made it.
+  const main = w.id === ASSISTANT_KEY ? x.assistant : w.mainAgentId;
+  if (!main) return { refusal: NOBODY };
+  const first = (...ids: (string | null | undefined)[]) => ids.find((i): i is string => !!i && x.alive(i)) ?? main;
   if ("card" in target) {
     const card = x.card(w.id, target.card);
     if (!card) return { refusal: "This card is no longer shown." };

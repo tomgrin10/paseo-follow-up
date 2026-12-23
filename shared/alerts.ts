@@ -105,7 +105,7 @@ export const alertSchema = lazySchema(() => z.object({
     dismissRpc: z.string().max(120).optional() }).nullable(),
   since: z.string(), expiresAt: z.string(),
   failed: z.object({ at: z.string(), text: z.string().max(300) }).nullable().default(null),
-  /** A Home row's Reply (shared/item-reply.ts), stamped by the worker: somebody can answer it, and when the developer last did. */
+  /** A Home row's or the Assistant's own row's Reply (shared/item-reply.ts), stamped by the worker: somebody can answer it, and when the developer last did. */
   canReply: z.boolean().optional(), repliedAt: z.string().optional(),
   /**
    * Follow-up's own Still needed? row only (shared/still-needed.ts, one-row-for-old-tasks): the quiet tasks its expand

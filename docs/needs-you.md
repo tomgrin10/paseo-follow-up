@@ -1087,6 +1087,8 @@ fields. Code: `shared/item-reply.ts` (who gets the words and what they read), `s
   nobody would read it.
 - **The Assistant on another host.** With several hosts there is one Assistant (invariant 478). A Home row with no agent
   of its own has a Reply only on the Assistant's host: the other hosts' workers can't put a message in its queue.
+- **The Assistant's own asks.** A secret the Assistant asked for (invariant 1246) is a row on its own record, not a
+  workspace's: its Reply goes to the Assistant that runs now, and "You replied" comes with the row (`assistantAlerts`).
 - **A secret never goes in a reply** (invariant `a-reply-never-carries-a-secret`). On a row with a secret field the
   words are checked for the secret as they are typed and again by the worker (`shared/secret-shape.ts`). The check runs
   on those rows only, so it is strict: known key shapes, a PEM or PGP private key (to the end of the text when its END
