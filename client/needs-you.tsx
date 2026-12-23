@@ -147,7 +147,8 @@ export function NeedsYouList({ workspace: w, theme, compact, actions, now = Date
       case "check": return <Button theme={theme} compact={compact} icon="RefreshCw" title={tr("needsYou.needsYou.checkState")} loading={inspect.isPending} disabled={busy} onPress={() => inspect.mutate(item.actionId)} />;
       case "message": return <>
         <Button theme={theme} compact={compact} kind="primary" icon="RotateCcw" title={tr(item.stopped ? "needsYou.needsYou.resend" : "needsYou.needsYou.retry")} accessibilityLabel={tr("needsYou.needsYou.sendItAgain", { title: item.title })} loading={queueAct.isPending && queueAct.variables?.action === "retry"} disabled={busy} onPress={() => queueAct.mutate({ itemId: item.itemId, action: "retry" })} />
-        <Button theme={theme} compact={compact} kind="ghost" icon="X" title={tr("needsYou.needsYou.cancel")} accessibilityLabel={tr("needsYou.needsYou.donTSendIt", { title: item.title })} loading={queueAct.isPending && queueAct.variables?.action === "cancel"} disabled={busy} onPress={() => queueAct.mutate({ itemId: item.itemId, action: "cancel" })} />
+        {/* Nothing sends a stopped message by itself, so the x is its one way to close; Cancel ends the others' retries. */}
+        {!item.stopped && <Button theme={theme} compact={compact} kind="ghost" icon="X" title={tr("needsYou.needsYou.cancel")} accessibilityLabel={tr("needsYou.needsYou.donTSendIt", { title: item.title })} loading={queueAct.isPending && queueAct.variables?.action === "cancel"} disabled={busy} onPress={() => queueAct.mutate({ itemId: item.itemId, action: "cancel" })} />}
       </>;
       // The run's own agent (who keeps it moving), named for screen readers when several rows are stuck.
       case "stuck": { const to = w.outsideRun?.agentId ?? w.mainAgentId;

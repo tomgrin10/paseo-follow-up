@@ -3,7 +3,7 @@
    on. That turn is no failure (`endsOnStoppedPrompt`, `shared/stopped-prompt.ts`): no flag, card, "Earlier ask" line,
    hold or stopped recovery, for a main agent or a subagent; the shared agent list reads it as idle, and a card an older
    version saved is dropped on start and never drawn. The message that never ran shows as "Stopped before it ran" with
-   its words, Resend and Cancel (`server/stopped-prompts.ts`, `MessageQueue.park`), only when it is known which one it
+   its words, Resend and the x (no Cancel: nothing sends it anyway) (`server/stopped-prompts.ts`, `MessageQueue.park`), only when it is known which one it
    was: the canceled turn's prompt in the timeline with nothing after it, or Follow-up's own send that started that
    turn. The replaced turn's cancel holds nothing in any order of events: whether a newer turn started is asked as the
    hold is written and once after (`server/turn-events.ts`). The developer's Stop, a `/compact`, a repair, a message sent again since and one nobody recorded show nothing.

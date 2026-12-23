@@ -1,0 +1,62 @@
+// a-send-never-replaces-a-turn, the reply line on a Catch up card: a send first reads the agent, so it takes a moment.
+// Send waits meanwhile, and only the words that went are cleared. The "Stopped before it ran" row has one way to close.
+import test, { beforeEach } from "node:test";
+import assert from "node:assert/strict";
+import { QueryClientProvider } from "@tanstack/react-query";
+import { testQueryClient } from "./support/query-client";
+import { act, create, createElement, theme, type TestNode } from "./support/render";
+import { unsentWords } from "../shared/send-behavior";
+import { needsYou } from "../shared/attention";
+import { clock, workspace } from "./fixtures";
+
+const { NoteRow } = await import("../client/catch-up");
+const { NeedsYouList } = await import("../client/needs-you");
+const { forgetKept } = await import("../client/kept");
+const { paseoHost } = await import("./support/native/plugin-client.mjs" as string) as { paseoHost: { set(api: unknown): void } };
+beforeEach(() => forgetKept());
+
+async function mount(el: unknown) {
+  let r!: ReturnType<typeof create>;
+  const orig = console.error; console.error = () => {};
+  try { await act(() => { r = create(createElement(QueryClientProvider, { client: testQueryClient() }, el)); }); } finally { console.error = orig; }
+  return r;
+}
+
+test("two presses send once; words typed while it goes stay, and Send comes back", async () => {
+  const sent: string[] = []; let land!: () => void;
+  const going = new Promise<void>(resolve => { land = resolve; });
+  const handle = { pendingPermissions: [], status: "idle", subscribe: () => () => {}, refresh: async () => ({ agent: { status: "idle" } }),
+    timeline: { refetch: async () => ({ entries: [] }) }, send: async (text: string) => { sent.push(text); await going; } };
+  paseoHost.set({ agents: { ref: () => handle } });
+  const r = await mount(createElement(NoteRow, { theme, compact: false, agentId: "main", workspaceId: "w1", cardKey: "card" }));
+  const field = () => r.root.findAll((n: TestNode) => typeof n.type !== "string" && typeof n.props.onChangeText === "function")[0]!;
+  const button = () => r.root.findAll((n: TestNode) => typeof n.type !== "string" && typeof n.props.onPress === "function" && n.props.label === "Send to the agent")[0]!;
+  await act(() => { field().props.onChangeText("Check the winter fares"); });
+  // Both presses in one frame, before the button could draw as disabled.
+  const press = button().props.onPress;
+  await act(async () => { press(); press(); });
+  assert.deepEqual(sent, ["Check the winter fares"]);
+  assert.equal(button().props.disabled, true, "Send waits while it goes");
+  await act(() => { field().props.onChangeText("Check the winter fares and the piers"); });
+  await act(async () => { land(); await going; });
+  assert.equal(field().props.value, "and the piers", "only what was sent is cleared");
+  assert.equal(button().props.disabled, false);
+  await act(() => r.unmount());
+});
+
+test("unsentWords: what was typed after the send stays; an edit in the middle keeps everything", () => {
+  assert.equal(unsentWords("Hello", "Hello"), "");
+  assert.equal(unsentWords("Hello\nand more", "Hello"), "and more");
+  assert.equal(unsentWords("Hallo there", "Hello"), "Hallo there");
+  assert.equal(unsentWords("", "Hello"), "");
+});
+
+for (const stopped of [true, false]) test(`the ${stopped ? "stopped" : "undelivered"} message's row: ${stopped ? "Resend and the x, no second way to close it" : "Retry, and Cancel, which stops the retries the x leaves on"}`, async () => {
+  const w = workspace({ undelivered: [{ id: "m1", agentId: "main", agentTitle: "Harbour map", state: "failed", reason: stopped ? "Stopped before it ran" : "The host is offline", since: new Date(clock).toISOString(), ...(stopped ? { text: "Add the night boat" } : {}) }] });
+  assert.equal(needsYou(w, clock).filter(i => i.kind === "message").length, 1);
+  const r = await mount(createElement(NeedsYouList, { workspace: w, theme, compact: true, now: clock, actions: { after: () => {} } }));
+  const titles = new Set(r.root.findAll((n: TestNode) => typeof n.props.onPress === "function" && typeof n.props.title === "string").map(n => n.props.title));
+  assert.equal(titles.has(stopped ? "Resend" : "Retry"), true); assert.equal(titles.has("Cancel"), !stopped);
+  assert.ok(r.root.findAll((n: TestNode) => /^Remove .*: it no longer needs you/.test(String(n.props.accessibilityLabel ?? ""))).length, "the x");
+  await act(() => r.unmount());
+});

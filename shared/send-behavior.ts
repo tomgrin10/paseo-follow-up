@@ -63,3 +63,5 @@ export async function sendToAgent(handle: SendHandle, text: string, options: Rec
   } catch { /* queue */ }
   await sendWith(behavior, running, activeTurnBehavior => handle.send(text, { ...options, activeTurnBehavior } as never));
 }
+/** What stays in a box once `sent` went: the words typed after it. Words changed since stay whole, never cut. */
+export const unsentWords = (now: string, sent: string) => now.startsWith(sent) ? now.slice(sent.length).trimStart() : now;

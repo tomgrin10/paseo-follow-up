@@ -1005,7 +1005,7 @@ queue: the message steers only while nothing runs; otherwise it isn't sent (`Tur
 When Paseo says so ("prompt_check: the turn was stopped before its prompt was checked"), it is about an earlier message
 and lands on the turn that goes on, so that turn is no failure: no flag, card, hold or stopped recovery. The message
 that never ran becomes a parked item (`MessageQueue.park`, `stopped`), shown in Needs you as "Stopped before it ran" with
-its words, Resend and Cancel; nothing sends it by itself, and Resend uses a new messageId. It is known only from the
+its words, Resend and the x; nothing sends it by itself, and Resend uses a new messageId. It is known only from the
 canceled turn's prompt in the timeline with nothing after it, or from Follow-up's own send that started that turn (kept in
 memory until the turn ends). It shows nothing for the developer's Stop, a `/compact`, a repair or turn-end check, a message
 sent again since, or one nobody recorded.

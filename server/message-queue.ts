@@ -195,7 +195,7 @@ export class MessageQueue {
   }
   /**
    * A message that got to its agent and was stopped before it ran (server/stopped-prompts.ts): kept as Failed, so its
-   * row offers Resend and Cancel. Nothing sends it by itself. The same one again changes nothing.
+   * row offers Resend, and the x hides it. Nothing sends it by itself. The same one again changes nothing.
    */
   async park(input: NewQueueItem): Promise<QueueItem> {
     const known = this.get(input.id);

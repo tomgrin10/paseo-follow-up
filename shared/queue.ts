@@ -87,7 +87,7 @@ export const queueItemSchema = lazySchema(() => z.object({
   envelope: z.object({ messageId: z.string(), to: z.string().nullable(), at: z.string() }).nullable().default(null),
   /** The agent whose provider conversation is gone (a send's ConversationGone), so its channel can say so. */
   gone: z.string().nullable().default(null),
-  /** It got to the agent, and was stopped before it ran (a-stopped-prompt-is-not-a-failed-turn): Failed until Resend or Cancel. */
+  /** It got to the agent, and was stopped before it ran (a-stopped-prompt-is-not-a-failed-turn): Failed until Resend, or a queue cancel. */
   stopped: z.boolean().optional(),
   /** Who got it, once sent. */
   to: z.string().nullable().default(null),

@@ -1,4 +1,4 @@
-import { sendToAgent } from "../shared/send-behavior";
+import { sendToAgent, unsentWords } from "../shared/send-behavior";
 import { english, type Tr } from "../shared/i18n";
 import { FINISH_WORD } from "../shared/status";
 import { IMPORTANT_STAR } from "../shared/home";
@@ -722,7 +722,7 @@ export function CatchUpButton({ theme, compact, count, onPress, plain = false, r
 }
 
 /** Tell the agent something with or without acting: a plain message, the detail pane's reply box in a line. */
-function NoteRow({ theme, compact, agentId, workspaceId, cardKey, sendNote }: { theme: Theme; compact: boolean; agentId: string; workspaceId: string | null; cardKey: string; sendNote?: HomeSources["extras"]["sendNote"] }) {
+export function NoteRow({ theme, compact, agentId, workspaceId, cardKey, sendNote }: { theme: Theme; compact: boolean; agentId: string; workspaceId: string | null; cardKey: string; sendNote?: HomeSources["extras"]["sendNote"] }) {
   const tr = useText();
   const c = theme.colors;
   const agent = useAgentLive(agentId);
@@ -730,18 +730,29 @@ function NoteRow({ theme, compact, agentId, workspaceId, cardKey, sendNote }: { 
   const [error, setError] = useState<string | null>(null);
   // Pasted images go with the words (every-agent-field-takes-images).
   const img = useImageAttachments({ target: { kind: "agent", agentId } });
-  const send = () => {
-    const uploads = img.uploads();
+  // Reading the agent first takes a moment, so Send waits for it: the ref stops a second press in the same frame.
+  const [sending, setSending] = useState(false), going = useRef(false);
+  const send = async () => {
+    if (going.current) return;
+    const uploads = img.uploads(), attached = img.images.map(i => i.id), text = words.trim();
     const images = uploads?.map(i => ({ data: i.data, mimeType: i.mimeType }));
-    // Straight to the card's own agent, recorded so the footer can say Sent (catch-up-says-what-it-sent); a worker
-    // without the note RPC gets Paseo's own send, as before. The words stay unless the note is recorded.
-    if (sendNote) { setError(null); void sendNote({ agentId, workspaceId, cardKey, text: words.trim(), ...(uploads?.length ? { images: uploads } : {}) }).then(() => { setWords(""); img.clear(); }, (e: unknown) => setError(errorText(e))); return; }
+    if (!sendNote && !agent.handle) return;
+    going.current = true; setSending(true); setError(null);
+    try {
+      // Straight to the card's own agent, recorded so the footer can say Sent (catch-up-says-what-it-sent); a worker
+      // without the note RPC gets Paseo's own send, as before.
+      if (sendNote) await sendNote({ agentId, workspaceId, cardKey, text, ...(uploads?.length ? { images: uploads } : {}) });
+      else await sendToAgent(agent.handle!, text, images ? { images } : undefined);
+      // Only what went is cleared; what was typed or attached meanwhile stays.
+      setWords(now => unsentWords(now, words)); for (const id of attached) img.remove(id);
+    }
     // A message that couldn't go keeps its words, with why.
-    if (agent.handle) { setError(null); void sendToAgent(agent.handle, words.trim(), images ? { images } : undefined).then(() => { setWords(""); img.clear(); }, (e: unknown) => setError(errorText(e))); }
+    catch (e) { setError(errorText(e)); }
+    finally { going.current = false; setSending(false); }
   };
   return <ImageField model={img} theme={theme} compact={compact}><View {...PRIMARY_FORM} style={{ flexDirection: "row", alignItems: "flex-end", gap: 8 }}>
     <DictatedField theme={theme} compact={compact} accessibilityLabel={tr("home.noteRow.tellTheAgentSomething")} placeholder={tr("home.noteRow.tellTheAgentSomething")} placeholderTextColor={c.foregroundMuted} value={words} onChangeText={setWords} multiline
       style={{ flex: 1, minHeight: compact ? 44 : 36, paddingHorizontal: 10, paddingVertical: 8, borderRadius: 6, borderWidth: 1, borderColor: c.border, color: c.foreground, backgroundColor: c.surface0 }} />
-    <IconButton theme={theme} compact={compact} icon="Send" label={tr("home.noteRow.sendToTheAgent")} disabled={!words.trim() || !!img.blocked} onPress={send} />
+    <IconButton theme={theme} compact={compact} icon="Send" label={tr("home.noteRow.sendToTheAgent")} disabled={!words.trim() || sending || !!img.blocked} spinning={sending} onPress={() => void send()} />
   </View>{error ? <Text style={{ color: c.statusDanger, fontSize: 13, marginTop: 6 }}>{error}</Text> : null}</ImageField>;
 }
