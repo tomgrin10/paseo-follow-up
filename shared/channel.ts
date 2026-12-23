@@ -80,6 +80,20 @@ export type TelegramCode = { state: "open" | "used-up" | "gone"; left: number | 
 /** What became of a token pasted into Settings' box, in plain words and never the text. `retry`: Telegram couldn't be reached. */
 export const telegramPasteSchema = lazySchema(() => z.object({ ok: z.boolean(), retry: z.boolean(), problem: z.string().nullable(), fix: z.string().nullable() }));
 export type TelegramPaste = { ok: boolean; retry: boolean; problem: string | null; fix: string | null };
+/** What the channel tells Settings and agents. Never the token. */
+export type TelegramStatus = {
+  connected: boolean;
+  bot: string | null;
+  paired: { name: string; at: number }[];
+  pairing: { code: string; link: string; expiresAt: number; say: string } | null;
+  code: TelegramCode | null;
+  dropped: number;
+  transport: TransportStatus;
+  redaction: Redaction;
+  reactions: boolean;
+  questions: boolean;
+  privacy: string;
+};
 export const telegramStatusSchema = lazySchema(() => z.object({
   connected: z.boolean(),
   /** The bot's @username while connected. */

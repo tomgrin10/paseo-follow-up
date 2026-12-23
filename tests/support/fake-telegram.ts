@@ -28,6 +28,8 @@ export type FakeTelegram = {
   push(update: Omit<TgUpdate, "update_id"> & { update_id?: number }): TgUpdate;
   /** The next `count` calls to `method` answer with this status and description. */
   fail(method: string, status: number, description: string, count?: number, extra?: Record<string, unknown>): void;
+  /** Forget the failures still queued for `method`. */
+  clear(method: string): void;
   /** Serve a file through getFile and /file/bot<token>/<path>, sent in `piece`-byte writes. Returns its file_id. */
   addFile(bytes: Uint8Array, piece?: number): string;
   /** Requests currently held open by getUpdates. */
@@ -92,7 +94,8 @@ export async function fakeTelegram({ token = "4242:fake-token-for-the-tests-only
     const failure = failures.find(f => f.method === method && f.count > 0);
     if (failure) { failure.count--; return send(failure.status, { ok: false, error_code: failure.status, description: failure.description, ...(failure.extra ?? {}) }); }
     switch (method) {
-      case "getMe": return send(200, { ok: true, result: bot });
+      // A bot's id is its token's first half, as on Telegram: two tokens with one id are the same bot (a renewed token).
+      case "getMe": return send(200, { ok: true, result: given === token ? bot : { ...bot, id: Number(given.split(":")[0]) } });
       case "getUpdates": {
         const offset = typeof args.offset === "number" ? args.offset : 0;
         // Telegram forgets updates below the offset once a request confirms them.
@@ -174,6 +177,7 @@ export async function fakeTelegram({ token = "4242:fake-token-for-the-tests-only
       return full;
     },
     fail(method, status, description, count = 1, extra) { failures.push({ method, status, description, count, extra }); },
+    clear(method) { for (const f of failures) if (f.method === method) f.count = 0; },
     addFile(bytes, piece = 4096) { const id = `file${files.size + 1}`; files.set(`voice/${id}.oga`, { bytes, piece }); return id; },
     open: () => held,
     async close() { for (const wake of [...waiters]) wake(); server.closeAllConnections(); await new Promise<void>(resolve => server.close(() => resolve())); },

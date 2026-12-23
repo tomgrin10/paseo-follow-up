@@ -60,7 +60,7 @@ Their messages and voice notes reach the Assistant, or the agent they pick; a vo
 by the dictation engine. Telegram bot chats are cloud chats, not end-to-end encrypted: what the Assistant sends you
 there sits on Telegram's servers. It goes as written, from every workspace, with no per-host or per-workspace
 exclusions. The bot token is always cut out of outgoing text, and Follow-up reads no secret except that token.
-Redaction rules (`telegram_act` action `redaction`; there's no Settings screen for Telegram yet) rewrite outgoing text
+Redaction rules (`telegram_act` action `redaction`; Settings has no field for them) rewrite outgoing text
 while they're on; they're off by default. With them off, anything an agent writes, a secret included, goes as written.
 
 Reviewer lists live in `plugin-data/follow-up/reviewers.json` (owner-only), apart from `state.json`. Each list is per repository, plus a default for repositories without one, and each user keeps their own. Collaborator and team suggestions are read with `gh api` only when you open Add reviewer. They are cached for ten minutes, and never polled.

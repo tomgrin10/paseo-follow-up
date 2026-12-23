@@ -6,7 +6,7 @@ import { join, resolve, sep } from "node:path";
 import { writeFileAtomic } from "./atomic-write";
 import { botKey, TelegramPoller } from "./telegram-poller";
 import { redact, telegramApi, TELEGRAM_API, withRetries, worthRetry, type TelegramApi, type TgMessage, type TgUpdate, type TgUser } from "./telegram-api";
-import { REDACTION_OFF, redactionSchema, type Redaction, type TelegramCode, type TelegramPaste, type TransportStatus } from "../shared/channel";
+import { REDACTION_OFF, redactionSchema, type Redaction, type TelegramCode, type TelegramPaste, type TelegramStatus } from "../shared/channel";
 import { cacheAge } from "../shared/cache-age";
 import { botText, tokenText } from "./telegram-text";
 import { applyHtml, applyPlain, substitute, type Find } from "./telegram-html";
@@ -104,21 +104,6 @@ type CodeOutcome = { kind: "paired" } | { kind: "wrong"; left: number } | { kind
  * question goes to Telegram while the developer is on it (`questions`, off by default; telegram-decisions).
  */
 type TelegramSettings = { redaction: Redaction; reactions: boolean; questions: boolean };
-
-/** What the channel tells Settings and agents. Never the token. */
-export type TelegramStatus = {
-  connected: boolean;
-  bot: string | null;
-  paired: { name: string; at: number }[];
-  pairing: { code: string; link: string; expiresAt: number; say: string } | null;
-  code: TelegramCode | null;
-  dropped: number;
-  transport: TransportStatus;
-  redaction: Redaction;
-  reactions: boolean;
-  questions: boolean;
-  privacy: string;
-};
 
 /** A message from a paired developer, as the rest of Follow-up sees it. */
 export type InboundMessage = { channel: "telegram"; updateId: number; chatId: number; messageId: number; userId: number; name: string; at: number; message: TgMessage };

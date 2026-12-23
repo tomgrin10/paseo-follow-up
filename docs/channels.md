@@ -31,7 +31,12 @@ transport files and nothing else, so another channel fits later without new conc
 
 ### The token
 
-The developer attaches the bot token with Attach Secrets (`TELEGRAM_BOT_TOKEN`), and Connect (`follow.telegram-act` `connect`) gets that file's path. Attach Secrets deletes its file after a day, so the worker reads it once:
+In Settings the developer pastes it into one masked box (`follow.telegram-token`, `TelegramChannel.paste`): the token
+alone or BotFather's whole message with it. It is checked with Telegram as it is pasted and kept only when it works; the
+box is emptied with the answer, which is plain words and never the text. No agent tool reaches that call. A refused token
+changes nothing, so a working line stays up. With nobody paired, the one-time code is made at once.
+
+An agent takes the file way: the developer attaches the token with Attach Secrets (`TELEGRAM_BOT_TOKEN`), and Connect (`follow.telegram-act` `connect`) gets that file's path. Attach Secrets deletes its file after a day, so the worker reads it once:
 only a regular, token-shaped file under `$PASEO_HOME/secrets`, never a link out of that folder. It checks the token
 with Telegram (`getMe`, which must be a bot) and keeps its own copy at `telegram/token`, mode 0600
 (`server/telegram.ts`, `TelegramChannel`).
@@ -41,7 +46,8 @@ with Telegram (`getMe`, which must be a bot) and keeps its own copy at `telegram
 - The copy stays out of settings sync, workspace transfer bundles and Report an issue's diagnostics. None of them
   reads `telegram/` (tests/telegram-pairing.test.ts guards it).
 - Disconnect (`follow.telegram-act` `disconnect`) deletes the copy, the offset, the journal and pairing. Connecting another
-  bot replaces the copy and resets pairing (the same bot again keeps it).
+  bot replaces the copy and resets pairing. The same bot keeps it, also with a new token (BotFather's /revoke): the bot's id
+  decides, not the token.
 
 ### Pairing
 
@@ -68,6 +74,21 @@ nothing. The code that just paired someone stays known for an hour: the link pai
 after it is consumed too (beta.9 forwarded it to the Assistant).
 
 ### Settings and tools
+
+Settings → Agents → Telegram (`client/telegram-settings.tsx`, text in `shared/text/telegram.ts`) sets the line up on one
+card, without a chat or a Save button. Until then it is one row, **Set up**: nothing runs before a bot is connected, so
+there is no switch. Its steps:
+
+1. **Make your bot:** a button that opens BotFather's chat with `/newbot` already written.
+2. **Paste its token:** the masked box ([The token](#the-token)).
+3. **Say hello:** a button that opens the bot's chat with the one-time code in the link, so Start is all there is to press.
+   The code is under it for another device, with the tries left after a wrong one (`code` in the status), and **Get a new
+   code** once it is used up or ran out.
+
+Then it is one line, which bot it is and whom it answers, and **Open the chat**. **Details** has the people (Remove, Add
+someone), the reactions and questions switches, replacing the token, what a bot chat is, and Disconnect. A revoked token
+opens its box again; a bot another program reads says so. The status is read on open and on focus, every 1.5 s while a code
+waits, and every 5 s while the line is in trouble. Redaction rules are set by an agent only.
 
 `follow.telegram-status` (`telegram_status`) reads the channel. `follow.telegram-act` (`telegram_act`, planned) runs the
 same handler as each button: `connect` (it takes the secret's path, and the agent never reads the file), `pair`,

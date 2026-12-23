@@ -38,6 +38,7 @@ import { briefSummary, type BriefSettingsView } from "../shared/morning-brief";
 import { PrStatsSettings } from "./pr-stats-settings";
 import { IssueTriageSettings } from "./issue-triage-settings";
 import { SlackSettings } from "./slack-settings";
+import { TelegramSettings } from "./telegram-settings";
 import { PrsSettings } from "./prs-entry";
 import { NewWorkCategory, newActionsKey, newSettingsKey } from "./new-settings";
 import { newWorkSummary, type SettingsView as NewSettingsView } from "../shared/new-settings";
@@ -276,6 +277,7 @@ function AgentsCategory({ theme, compact, openUsage }: { theme: Theme; compact: 
     <OutsideRunsSettings theme={theme} />
     <AgentSettings theme={theme} compact={compact} />
     <SlackSettings theme={theme} compact={compact} />
+    <TelegramSettings theme={theme} compact={compact} />
     {openUsage && <SettingsSection title={tr("settings.agents.usage")}>
       <SettingsCard><SettingsAction label={tr("settings.agents.whatFollowUpUsed")} hint={tr("settings.agents.theModelUsageFollowUpSOwn")} actionLabel={tr("settings.agents.open")} onPress={openUsage} /></SettingsCard>
     </SettingsSection>}
