@@ -154,6 +154,7 @@ still controls focus. `tests/move-testids.test.ts` pins the strings, every rende
 | `client/fold.tsx` | The one fold (panel-sections-fold): `useFold` (open or closed per device, per section) and `FoldButton` (the header button with its expanded state), used by every panel section (`Card`'s `fold`, Your questions) and settings' `Disclosure`. Section ids are `PANEL_FOLDS` (`shared/settings-nav.ts`). |
 | `client/recovery-actions.ts` | The Recovery block's one primary action per state (`recovery-offers-one-primary-action`): Retry recovery after a failure, Run recovery (or Run queued recovery) otherwise, plus Open recovery agent when an agent exists. |
 | `client/large.tsx` | The retired larger view's screen id, redirecting to the workspace and its view tab. |
+| `client/item-reply.tsx`, `client/field-handoff.ts` | The one Reply on every Needs-you row and shown card ([needs-you.md](needs-you.md#reply-to-anything)): the link in the row, the field under it, the sender the boxes beside a card use, and a pasted key's move to the row's own field. |
 | `client/agent-card.tsx` | The workspace view's agent card: each agent's row, then the Chat section (`RecentSteps`, the peek's `TurnView` rows) and the reply box. |
 | `shared/workspace-layout.ts` | The workspace view's tiers from width (`layoutFor`) and its card placement into the shorter column (`placeCards`). |
 | `client/hint.tsx` | A section's help behind a ? after its title (`useHint`, `HintIcon`, `HintBubble`). |

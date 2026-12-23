@@ -1,3 +1,4 @@
+import { ItemReplyForm, ItemReplyLink, type ItemReplyOf } from "./item-reply";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { View } from "react-native";
 import { useRoutedRpc as useRpc } from "./fleet";
@@ -39,7 +40,7 @@ function toOutcome(o: PrInboxView["outcomes"][string]): Outcome | null {
 }
 
 /** `card`: the Assistant's card id, sent with each press so its next turn reads what was pressed (docs/assistant-cards.md). */
-export function PrsCard({ title: prsTitle, blocks, theme, compact, deps, card }: { title: string; blocks: PrsBlock[]; theme: Theme; compact: boolean; deps: PrsCardDeps; card?: string }) {
+export function PrsCard({ title: prsTitle, blocks, theme, compact, deps, card, about }: { title: string; blocks: PrsBlock[]; theme: Theme; compact: boolean; deps: PrsCardDeps; card?: string; /** Its Reply, where the card itself is on screen (a chat). */ about?: ItemReplyOf }) {
   const c = theme.colors;
   const tr = useText();
   const read = useRpc(prInboxRpc);
@@ -158,6 +159,11 @@ export function PrsCard({ title: prsTitle, blocks, theme, compact, deps, card }:
     </View>)}
     {/* Phones: the same secondary button as the desktop head's, at the card's foot (44 px tall, the phone hit area). */}
     {compact && <View style={{ paddingHorizontal: 14, paddingTop: 12, alignItems: "flex-start" }}><SmallButton theme={theme} compact icon="ArrowUpRight" title={tr("cards.prs.openAll")} onPress={openAll} /></View>}
+    {/* Its Reply (everything-in-needs-you-takes-a-reply): about this list, to the Assistant or the agent that showed it. */}
+    {!!about && <View style={{ paddingHorizontal: compact ? 14 : 12, paddingTop: compact ? 4 : 10, gap: 8 }}>
+      <ItemReplyLink reply={about} theme={theme} compact={compact} />
+      <ItemReplyForm reply={about} theme={theme} compact={compact} />
+    </View>}
     <View style={{ height: compact ? 8 : 12 }} />
   </View>;
 }
