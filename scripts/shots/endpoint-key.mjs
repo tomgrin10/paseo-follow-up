@@ -25,8 +25,10 @@ async function endpoint() {
       res.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify({ jsonrpc: "2.0", id: msg.id, result }));
     });
   });
+  const close = () => new Promise(r => { server.closeAllConnections(); server.close(r); });
+  // Open for the whole scene, so its port is never up for grabs.
   await new Promise(r => server.listen(0, "127.0.0.1", r));
-  return { url: `http://127.0.0.1:${server.address().port}/mcp`, close: () => new Promise(r => { server.closeAllConnections(); server.close(r); }) };
+  return { url: `http://127.0.0.1:${server.address().port}/mcp`, close };
 }
 
 async function endpointKeyShots({ shoot, call, out }) {
