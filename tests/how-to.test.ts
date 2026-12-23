@@ -51,6 +51,19 @@ test("the-how-to-comes-once: due when a second agent it started is at work, not 
   const unread = await rig(t); unread.s.rows = null; await unread.howTo.turnStarted("ash"); assert.equal(await unread.entry(), undefined);
 });
 
+test("the-how-to-comes-once: agents that are gone leave its lists, and one that comes back isn't told again", async t => {
+  const r = await rig(t); const two = [row("lead", null), row("fen", "lead"), row("ash", "lead")];
+  const held = () => { const h = r.howTo as unknown as { due: Set<string>; said: Set<string> }; return [[...h.due], [...h.said]]; };
+  r.s.rows = two; await r.howTo.turnStarted("ash");
+  assert.deepEqual(held(), [["lead"], []]);
+  assert.ok(await r.howTo.forReply("lead")); await r.howTo.turnStarted("ash");
+  assert.deepEqual(held(), [[], ["lead"]], "it stays while the agent is here");
+  r.s.rows = [row("lead", null, false, { archived: true }), row("new", null), row("elm", "new")]; await r.howTo.turnStarted("elm");
+  assert.deepEqual(held(), [[], []]);
+  r.s.rows = two; await r.howTo.turnStarted("ash");
+  assert.equal(await r.howTo.forReply("lead"), null, "the receipt on disk still says it got it");
+});
+
 test("the-how-to-comes-once: through the real hook, after the next tool call or with the next prompt, once, across a restart", async t => {
   for (const name of ["PostToolUse", "UserPromptSubmit"]) {
     const r = await rig(t);
