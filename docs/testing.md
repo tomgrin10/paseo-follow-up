@@ -278,6 +278,9 @@ helper ([resources.md](resources.md)).
   into the isolated PATH) records invocations and rejects app-server JSON-RPC requests while keeping stdin open;
   a stray probe fails the check without racing a write to a closed pipe. Other Codex commands still exit 127.
   `tests/harness-env.test.ts` covers the provider allowlist, both in-process call sites, and repeated stub requests.
+- `--only any-source` draws a source with no built-in reads on a host whose only agent CLI is Codex
+  (`scripts/codex-host.mjs`): a stand-in by default, the real Codex on the harness login with
+  `FOLLOW_SHOTS_REAL_CODEX=1`.
 - **Real agents run on harness-only logins** (`harness-never-uses-a-live-login`). The real-agent checks
   (`measure-tokens`, `check-progress-proof`, `check-tool-text`, `check-wait`, `check-wait-for-checks`) take their
   login from `scripts/harness-agents.mjs`: `~/paseo-harness/logins/claude` as the Claude agent's `CLAUDE_CONFIG_DIR`

@@ -88,6 +88,33 @@ test("WholeOrNone draws its content whole or hides it, never cut", async () => {
   assert.equal(flat(after.props.style).opacity, 1, "room for all of it: drawn");
 });
 
+test("a-hidden-read-is-no-size: Home's version stays level with its title, and shown, after a read while hidden", async () => {
+  let r: ReturnType<typeof create> | undefined;
+  await act(async () => { r = create(createElement(WholeOrNone, { grow: 1, children: createElement("version-mark") } as never)); });
+  const find = () => { const all = r!.root.findAll(n => typeof n.type !== "string" && typeof n.props.onLayout === "function"); return { outer: all.find(n => n.props.testID === "kit-whole-or-none")!, inner: all.find(n => n.props.testID !== "kit-whole-or-none")! }; };
+  const read = (outer: unknown, inner: unknown) => act(() => { (find().inner.props.onLayout as (e: unknown) => void)(inner); (find().outer.props.onLayout as (e: unknown) => void)(outer); });
+  const level = (when: string) => {
+    const slot = flat(find().outer.props.style), held = flat(find().inner.props.style);
+    assert.equal(slot.height, undefined, `${when}: the slot takes its row's height, never a measured one`);
+    assert.equal(slot.alignSelf, "stretch", when);
+    assert.deepEqual([held.top, held.bottom, held.alignItems], [0, 0, "center"], `${when}: centred in the row`);
+    assert.equal(held.opacity, 1, `${when}: drawn`);
+  };
+  await read(layout(0, 0), layout(0, 0)); level("first read while hidden");
+  await read(layout(200, 32), layout(80, 32)); level("laid out");
+  await read(layout(0, 0), layout(0, 0)); level("read while hidden again");
+  assert.equal(flat(find().outer.props.style).width, 81, "its measured width stays");
+});
+
+test("a-hidden-read-is-no-size: a Button keeps its whole label after a read while hidden", async () => {
+  const r = await button({});
+  await laidOut(r, [90, 60], 95);
+  const slot = () => r.root.findAll(n => n.props.testID === "kit-button-slot" && typeof n.type !== "string")[0]!;
+  await act(() => { for (const n of [...forms(r), slot()]) (n.props.onLayout as (e: unknown) => void)(layout(0, 0)); });
+  assert.deepEqual(drawn(r), ["Catch up on 2 that need you"]);
+  assert.equal(flat(slot().props.style).width, 91);
+});
+
 test("the narrow-pane surfaces use the rule: Catch up's short label, Home's whole-or-none version, trailing controls at the end", async () => {
   const read = (f: string) => readFile(join(import.meta.dirname, "..", "client", f), "utf8");
   assert.match(await read("catch-up.tsx"), /shortTitle=\{plain \? undefined : MODE\.buttonShort\(count\)\}/);

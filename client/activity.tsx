@@ -23,6 +23,7 @@ import { Pressable, Text } from "./text";
 import { withAlpha } from "./theme";
 import { AiUsage, amber } from "./usage-stats";
 import { STABLE_GUTTER } from "./scroll-gutter";
+import { dateText } from "../shared/kept-intl";
 
 /**
  * Follow-up activity (docs/usage.md#activity), Home's view `activity`: what Follow-up is doing behind the scenes. One
@@ -295,7 +296,7 @@ function JobLine({ theme, compact, j, first }: { theme: Theme; compact: boolean;
 function When({ theme, compact, p }: { theme: Theme; compact: boolean; p: Page }) {
   const c = theme.colors; const t = text(c, compact);
   const b = p.when.buckets; const n = b.length;
-  const label = (ms: number) => { const d = new Date(ms); return p.period === "week" ? d.toLocaleDateString([], { weekday: "short" }) : d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", hour12: false }); };
+  const label = (ms: number) => { const d = new Date(ms); return p.period === "week" ? dateText(d, [], { weekday: "short" }) : dateText(d, [], { hour: "2-digit", minute: "2-digit", hour12: false }); };
   const ticks = p.period === "week" ? b.map((_, i) => i) : compact ? [0, Math.floor(n / 2), n - 1] : [0, Math.floor(n / 4), Math.floor(n / 2), Math.floor(3 * n / 4), n - 1];
   const lane = (name: string, values: number[], words: (v: number) => string) => {
     const max = Math.max(1, ...values); const h = compact ? 40 : 46;
@@ -337,12 +338,12 @@ function GithubCost({ theme, compact, g, now, preview }: { theme: Theme; compact
         <View style={{ flexDirection: "row", alignItems: "baseline", gap: 8 }}>
           <Text style={[t.label, { width: 70 }]}>{BUCKET_LABEL[b.bucket]}</Text>
           <Text style={[t.body, { flex: 1, fontVariant: ["tabular-nums"], color: b.hold ? amber(theme) : c.foreground }]}>{leftWords(b)}</Text>
-          <Text style={t.meta}>{b.resetAt > now ? `resets ${new Date(b.resetAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", hour12: false })}` : ""}</Text>
+          <Text style={t.meta}>{b.resetAt > now ? `resets ${dateText(new Date(b.resetAt), [], { hour: "2-digit", minute: "2-digit", hour12: false })}` : ""}</Text>
         </View>
         <Bar theme={theme} used={1 - b.remaining / Math.max(1, b.limit)} color={b.hold ? amber(theme) : undefined} />
         {b.hold && <View style={{ flexDirection: "row", gap: 6, alignItems: "flex-start" }}>
           <Icon name="CirclePause" size={13} color={amber(theme)} />
-          <Text style={[t.meta, { flex: 1 }]}>{`${b.hold.words} · ${sinceWords(b.hold.since, now)}, until ${new Date(b.hold.until).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", hour12: false })}`}</Text>
+          <Text style={[t.meta, { flex: 1 }]}>{`${b.hold.words} · ${sinceWords(b.hold.since, now)}, until ${dateText(new Date(b.hold.until), [], { hour: "2-digit", minute: "2-digit", hour12: false })}`}</Text>
         </View>}
       </View>)}
     </View>)}
@@ -385,6 +386,6 @@ function MachineCost({ theme, compact, p }: { theme: Theme; compact: boolean; p:
     {line("Follow-up's CPU", m.cpuPct !== null ? `${m.cpuPct}%` : "measuring", "Over the last minute, as a share of one core")}
     {m.paseoMemoryPct !== null && line("Paseo's memory", `${m.paseoMemoryPct}%`, "All of Paseo, of its limit. Background work pauses at 75%", m.paseoMemoryPct / 100, m.level !== "ok" ? amber(theme) : undefined)}
     {m.hostCpuPct !== null && line("Machine CPU", `${m.hostCpuPct}%`, "Every process on this machine")}
-    {line("Background work held today", open && m.heldTodayMs < 60_000 ? "just started" : heldWords(m.heldTodayMs), open ? `Held now, since ${new Date(open.from).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", hour12: false })}` : undefined, undefined, open ? amber(theme) : undefined)}
+    {line("Background work held today", open && m.heldTodayMs < 60_000 ? "just started" : heldWords(m.heldTodayMs), open ? `Held now, since ${dateText(new Date(open.from), [], { hour: "2-digit", minute: "2-digit", hour12: false })}` : undefined, undefined, open ? amber(theme) : undefined)}
   </View>;
 }

@@ -81,7 +81,8 @@
   when absent) or `tree`. The pane's List / Tree switch writes it; `set_display` sets it with
   `{ values: { prs_files_view: "tree" } }` ([prs](prs.md#the-pull-requests-page)).
 - **Choices kept on Follow-up's pages** are the Display field `view_choices` (invariant 500, `shared/view-choices.ts`,
-  `client/view-choice.ts`): the Pull requests page's repository (`prs_repo`) and its List / Stats tab (`prs_view`), PR
+  `client/view-choice.ts`): the Pull requests page's repository (`prs_repo`) and its List / Stats tab (`prs_view`), whether it hides
+  Paseo's own sidebar (`prs_sidebar`), PR
   stats' period (`stats_period`) and sort (`stats_sort`), and Follow-up activity's period (`usage_period`). Each is
   absent until the developer picks one, saved on the host so a reload, an update or another device opens the page the
   way it was left. A link's own params (a repository, a period, a sort) apply to that visit only and never write here,
@@ -399,13 +400,13 @@ First, pick where it lives:
   Models, AI priority, shipping, reviewer lists, cards and the pill are Settings only.
 - **Works well with** (`works-well-with-is-optional`, invariant 917): setup's last step (`works`) and Settings →
   General show one list, `WorksWellList` (`client/works-well.tsx`), of the Paseo plugins Follow-up recommends:
-  Navigator (`paseo-switcher`) and Smart Session (`smart-session`), `WORKS_WELL` in `shared/works-well.ts`. One card per
+  Navigator (`paseo-switcher`), Smart Session (`smart-session`) and MCP Proxy (`paseo-mcp-proxy`, by lerenn, not offered before Paseo 0.17, nor while the version in Paseo's list can't be installed: `server/listed-plugin.ts`), `WORKS_WELL` in `shared/works-well.ts`. One card per
   plugin that isn't installed: its icon and name, what it adds with Follow-up (worded from its own README), its state
   (`absent`, `installing`, `installed`, `unknown`: an unreadable plugin list is never absent) and Install, which is
-  Paseo's own plugin install of its npm package (`installPluginSource`, the path Send to Paseo's Install takes), or, only
-  where this Paseo can't, the `paseo plugin install npm:<package>` command. No state line for a plain absent card. A plugin already installed when the list opened never shows;
+  Paseo's own plugin install of its npm package, or of its reviewed copy in Paseo's plugin list (`installPluginSource`, the path Send to Paseo's Install takes), or, only
+  where this Paseo can't, the `paseo plugin install <source>` command. No state line for a plain absent card. A plugin already installed when the list opened never shows;
   one installed from it reads Installed until the page closes (`worksWellCards`). The step is in the list only while
-  one plugin isn't installed (`setupSteps`), so setup counts 1 of 5, or 1 of 4 when both are there; a saved `works`
+  one plugin isn't installed (`setupSteps`), so setup counts 1 of 5, or 1 of 4 when all are there; a saved `works`
   step whose page left resumes on Send to Paseo (`stepOn`). Settings' section goes the same way. The worker reads
   Paseo's shared plugin list (`server/works-well.ts`, 10 s cache, answers within 300 ms) only when the list is on
   screen, every 2 s only while an install it started runs; nothing is in Needs you, Home or a notice. Agents:

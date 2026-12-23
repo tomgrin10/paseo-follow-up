@@ -2,6 +2,7 @@ import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { z } from "zod";
 import { ALERT_SOURCES_MAX, actionFailure, alertId, alertLive, alertOrder, alertSchema, applySet, linkReply, pressInput, withoutValue, type Alert, type AttentionSetInput } from "../shared/alerts";
+import { repliedAt, repliesSchema, withReply, type Replies } from "../shared/item-reply";
 import { questionHolders, type State, type Workspace } from "../shared/model";
 import type { PluginCallResult } from "./call-plugin/index";
 import { WriteBehind, type WriteHealth } from "./write-behind";
@@ -23,7 +24,8 @@ import { WriteBehind, type WriteHealth } from "./write-behind";
  */
 
 const FILE = "attention.json";
-const fileSchema = z.object({ version: z.literal(1), alerts: z.array(alertSchema).default([]), dismissed: z.array(z.string().max(600)).max(200).default([]) });
+const fileSchema = z.object({ version: z.literal(1), alerts: z.array(alertSchema).default([]), dismissed: z.array(z.string().max(600)).max(200).default([]),
+  /** The developer's Replies about Home rows (shared/item-reply.ts), by `<source>/<key>`. */ replies: repliesSchema.default({}) });
 type FileShape = z.infer<typeof fileSchema>;
 
 export type AlertsStore = {
@@ -44,6 +46,7 @@ export const homePrint = (a: Pick<Alert, "source" | "key" | "title" | "severity"
 export class Alerts {
   private home: Alert[] = [];
   private dismissed = new Set<string>();
+  private replies: Replies = {};
   private loaded: Promise<void> | null = null;
   private writer: WriteBehind<FileShape>;
   /** When each source last sent: past ALERT_SOURCES_MAX, the one heard from longest ago goes. */
@@ -68,11 +71,19 @@ export class Alerts {
       if (!parsed.success) return;
       this.home = parsed.data.alerts.filter(a => alertLive(a, this.now()));
       this.dismissed = new Set(parsed.data.dismissed);
+      this.replies = parsed.data.replies;
       for (const a of this.home) this.heard.set(a.source, Math.max(this.heard.get(a.source) ?? 0, Date.parse(a.since) || 0));
     }).catch(() => undefined);
     return this.loaded;
   }
-  private save(): void { this.writer.set({ version: 1, alerts: this.home, dismissed: [...this.dismissed].slice(-200) }); }
+  private save(): void { this.writer.set({ version: 1, alerts: this.home, dismissed: [...this.dismissed].slice(-200), replies: this.replies }); }
+
+  /** The developer replied about a Home row: it says so from now on, whichever store the row comes from. */
+  markReplied(id: string, title: string, at: string): Promise<void> {
+    return this.serial(async () => { await this.load(); this.replies = withReply(this.replies, id, title, at); this.save(); this.onHomeChanged(); });
+  }
+  /** When the developer last replied about this Home row. */
+  async repliedAt(id: string, title: string): Promise<string | null> { await this.load(); return repliedAt(this.replies, id, title); }
 
   /** Whether the workspace takes alerts on its own rows: tracked and not archived. */
   private static holds(w: Workspace | undefined): w is Workspace { return !!w && w.enable_tracking && !w.archived; }

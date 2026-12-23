@@ -9,6 +9,7 @@ import { readFileSync, readdirSync } from "node:fs";
 const AGENT_BOUND: Record<string, string> = {
   "new.tsx|\"Task\"": "New's task: the new agent's first message",
   "new.tsx|\"Note for the agent\"": "New's note: added to the first message",
+  "item-reply.tsx|{tr(\"needsYou.itemReply.yourReplyTo\", { title: reply.title }": "Reply on any Needs-you row or shown card",
   "questions.tsx|{draft.label}": "QuestionBody's answer or note (every question surface and Catch up)",
   "brief.tsx|{tr(\"home.briefBody.yourAnswerRequired\", { question: numbered ? tr(\"home.briefBody.toQuestion\", { number: i + 1 }": "the brief card's own answer",
   "brief.tsx|{tr(\"home.briefBody.noteForTheAgentOptional\", { decision: numbered ? tr(\"home.briefBody.onDecision\", { number: i + 1 }": "the brief card's note",
