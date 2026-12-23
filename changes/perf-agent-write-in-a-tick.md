@@ -1,0 +1,1 @@
+- What an agent changes, such as a task's status or a new question, shows right away while Follow-up is busy refreshing. It could take up to 10 seconds.
