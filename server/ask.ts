@@ -82,7 +82,7 @@ export async function askSource(d: AskDeps, server: string, opts: AskOpts): Prom
     if (!ok.length) return fail(`Its reads didn't run: ${reads[0].error}`, plan, calls);
     const since = new Date(opts.since).toISOString();
     const r = await d.jobs.run({ name: "ask-items", outside: true, prompt: askItemsPrompt(server, ok.map(x => ({ call: { tool: x.tool, args: x.args }, reply: x.reply })), since, at), system: ASK_ITEMS_SYSTEM, schema: askItemsReplySchema, ...job, maxPromptChars: 24_000, maxOutputChars: 6_000, timeoutMs: 90_000 });
-    if (!r.ok) return fail(`The model couldn't read the replies (${r.reason}).`, plan, calls);
+    if (!r.ok) return fail(r.reason === "model" ? r.error : `The model couldn't read the replies (${r.reason}).`, plan, calls);
     return { at, items: validateItems(r.value, ok.map(x => x.reply)), calls, error: null, plan };
   } catch (e) { return fail(oneLine(e)); }
 }
@@ -119,7 +119,7 @@ async function planSteps(d: AskDeps, server: string, tools: readonly ReadTool[],
   };
   for (let turn = 1; turn <= ASK.turns; turn++) {
     const r = await d.jobs.run({ name: "ask-plan", outside: true, prompt: base + askSeenPrompt(seen, note, turn === ASK.turns), system: ASK_PLAN_SYSTEM, schema: askPlanReplySchema, ...o.job, maxPromptChars: 48_000, maxOutputChars: 4_000, timeoutMs: 90_000 });
-    if (!r.ok) return { ok: false, error: `The model couldn't plan the reads (${r.reason}).` };
+    if (!r.ok) return { ok: false, error: r.reason === "model" ? r.error : `The model couldn't plan the reads (${r.reason}).` };
     const { look, says, missing } = r.value;
     const before: string | null = lacks; note = null; lacks = null;
     if (look.length && !looked && turn < ASK.turns) {
@@ -142,11 +142,13 @@ async function planSteps(d: AskDeps, server: string, tools: readonly ReadTool[],
     const named = missing ? tools.find(t => t.name === missing.tool && t.props.includes(missing.input)) : undefined;
     if (named) { lacks = `${named.name} needs ${missing!.input}`; break; }
     // Nothing to read and nothing refused: no tool could answer. After a refusal it means the input is still missing.
-    if (!note && !before) return { ok: true, steps: [], says: null };
+    // A lookup that failed is why, though: that is the row's error, never an empty morning.
+    if (!note && !before && !seen.some(s => s.error)) return { ok: true, steps: [], says: null };
     if (!note) { lacks = before; break; }
   }
   const failed = seen.find(s => s.error);
   if (lacks) return { ok: false, error: failed ? `${lacks}, and ${failed.tool}, which should give it, failed: ${failed.error}` : `${lacks}, and none of its other tools gave it.` };
+  if (failed) return { ok: false, error: `${failed.tool} failed: ${failed.error}` };
   return { ok: false, error: `The model's reads were refused: ${note ?? "it named none"}.` };
 }
 

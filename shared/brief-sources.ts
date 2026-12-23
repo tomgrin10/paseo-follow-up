@@ -301,7 +301,7 @@ export function parseEvents(text: string): BriefEvent[] {
   }
   if (!out.length) {
     // Text form: "- 10:00-10:30 Standup" or "10:00 Standup".
-    for (const m of text.matchAll(/^\s*(?:[-*]\s*)?(?:\*\*)?(\d{1,2}:\d{2})(?:\s*[-\u2013]\s*(\d{1,2}:\d{2}))?(?:\*\*)?\s*[:·-]?\s*(.{2,160})$/gm)) out.push({ title: m[3].trim(), start: m[1], url: null, ...(m[2] ? { end: m[2] } : {}) });
+    for (const m of text.matchAll(/^\s*(?:[-*]\s*)?(?:\*\*)?(\d{1,2}:\d{2})(?:\s*[-\u2013]\s*(\d{1,2}:\d{2}))?(?:\*\*)?\s*[:\u00b7-]?\s*(.{2,160})$/gm)) out.push({ title: m[3].trim(), start: m[1], url: null, ...(m[2] ? { end: m[2] } : {}) });
   }
   return out.sort((a, b) => (a.start ?? "").localeCompare(b.start ?? "")).slice(0, 20);
 }

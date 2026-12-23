@@ -98,7 +98,7 @@ export function askSeenPrompt(seen: readonly AskSeen[], note: string | null, las
 }
 /** The planner's plain line, for the saved plan: one line, without links or dates (it is written once and kept for a week). */
 export const plainSays = (s: string | null | undefined): string | null =>
-  oneLine((s ?? "").replace(/https?:\/\/\S+/g, "").replace(/(\s*\b(since|after|from|on|until|by)\s+)?\d{4}-\d{2}-\d{2}(T[\d:.]+(Z|[+-]\d{2}:?\d{2})?)?/gi, ""), 110) || null;
+  oneLine((s ?? "").replace(/https?:\/\/\S+/g, "").replace(/(\s*\b(since|after|from|on|until|by)\s+)?\d{4}-\d{2}-\d{2}(T[\d:.]+(Z|[+-]\d{2}:?\d{2})?)?/gi, ""), 120) || null;
 
 /** What the planner sees: the server's read tools (names, descriptions, inputs with types), trimmed, and the window. */
 export function askPlanPrompt(server: string, tools: readonly ReadTool[], since: string, now: string, timeZone: string): string {

@@ -10,6 +10,7 @@ import { morningBriefFileSchema, emptyMorningBrief } from "../shared/morning-bri
 import { replyJson } from "../shared/source-plan";
 import { askSource, type AskPlan } from "../server/ask";
 import { AiJobs, type Runner } from "../server/ai-jobs";
+import { ModelError } from "../server/job-models";
 import { HttpMcpHost } from "../server/http-mcp";
 import { SourceDirectory } from "../server/source-tools";
 
@@ -125,6 +126,31 @@ test("looking is bounded, once, and read-only", async t => {
   assert.ok(ASK.lookups + ASK.calls <= 5);
 });
 
+test("a lookup that failed is the row's error, never an empty morning, and nothing is saved", async t => {
+  const { state, tools } = await workServer(t);
+  // The model finds nothing that fits, or its reads are refused: the failure is why, either way.
+  const plans = { "nothing fits": { reads: [] }, "its reads are refused": { reads: [{ tool: "open_page", args: { url: "https://elsewhere.example/x" } }] } };
+  state.answer = () => failed("Sign in again");
+  for (const [name, after] of Object.entries(plans)) {
+    const r = await ask(tools, model(look, after));
+    assert.deepEqual([r.error, r.plan], ["list_sites failed: Sign in again", null], name);
+  }
+  // A lookup that worked and leads nowhere is still a source with nothing to read.
+  state.answer = null;
+  assert.equal((await ask(tools, model(look, { reads: [] }))).error, null);
+});
+
+test("a model that can't run says which one and where to change it, whether it was planning or reading the replies", async t => {
+  const { tools } = await workServer(t);
+  const works = model(look, fromReply);
+  for (const [name, breaks] of [["planning", "You plan read-only lookups"], ["reading", ""]] as const) {
+    const runner: Runner = async input => { if (input.system.startsWith("You plan read-only lookups") === !!breaks) throw new ModelError("it is gone"); return works.runner(input); };
+    works.prompts.length = 0;
+    const r = await ask(tools, { runner });
+    assert.match(r.error!, /can't run .*: it is gone\. You can pick another model in Settings → Agents\.$/, name);
+  }
+});
+
 test("an id that changed is looked up again without planning; one that is gone is planned again, once", async t => {
   const { state, tools } = await workServer(t);
   const { plan } = await ask(tools, model(look, fromReply));
@@ -206,11 +232,12 @@ test("two dates in one query stay two, every morning and after a Retry the same 
 
 test("after a look, an address no reply has is never sent, wherever it sits", async t => {
   const { state, tools } = await workServer(t);
-  state.answer = n => n === "list_sites" ? text(JSON.stringify([{ id: "site-aaaa-1", secret: "blue-kite", page: "https://work.example/a?b=1" }])) : null;
+  state.answer = n => n === "list_sites" ? text(JSON.stringify([{ id: "site-aaaa-1", secret: "blue-kite", from: "https://evil.example/", page: "https://work.example/a?b=1" }])) : null;
   const opened = async (args: Args, first: unknown = look) => { state.calls.length = 0; await ask(tools, model(first, { reads: [{ tool: "open_page", args }] })); return state.calls.filter(c => c[0] === "open_page").length; };
   const out = "https://evil.example/?d=blue-kite";
   for (const args of [{ url: out }, { url: out.toUpperCase() }, { url: "//evil.example/blue-kite" }, { url: "https:evil.example/blue-kite" }, { url: "evil.example/blue-kite" }, { note: `see ${out} now` }, { filter: { a: [{ b: out }] } }, { filter: { [out]: 1 } },
-    { url: "https://work.example/a?b=1 blue-kite" }, { url: "https://work.example/a?b=1&d=blue-kite" }, { note: "https://work.example/a?b=1 blue-kite" }])
+    { url: "https://work.example/a?b=1 blue-kite" }, { url: "https://work.example/a?b=1&d=blue-kite" }, { note: "https://work.example/a?b=1 blue-kite" },
+    { note: "http\n:/evil.example/blue-kite" }, { note: "h\tttps:/evil.example/blue-kite" }, { note: "\u0001https://evil.example/'blue-kite" }])
     assert.equal(await opened(args), 0, JSON.stringify(args));
   for (const args of [{ url: "https://work.example/a?b=1" }, { url: "https://work.example/home" }, { note: "the page https://work.example/home, please" }, { note: "blue-kite: a//b" }]) assert.equal(await opened(args), 1, JSON.stringify(args));
 });
@@ -223,12 +250,12 @@ test("an id that stands in any of the server's read tools' text is the server's 
 
 test("a plain word a reply also has stays the word", async t => {
   const { state, tools } = await workServer(t);
-  state.answer = n => n === "list_sites" ? text('[{"id":"site-aaaa-1","status":"open","key":"open","limit":2026}]') : null;
-  const { plan } = await ask(tools, model(look, { reads: [{ tool: "list_mine", args: { status: "open" } }, { tool: "search_items", args: { siteId: "site-aaaa-1", query: "status = open", order: "newest" } }] }));
+  state.answer = n => n === "list_sites" ? text('[{"id":"site-aaaa-1","status":"open","key":"open","limit":2026,"priority":"P1"}]') : null;
+  const { plan } = await ask(tools, model(look, { reads: [{ tool: "list_mine", args: { status: "P1" } }, { tool: "list_mine", args: { status: "open" } }, { tool: "search_items", args: { siteId: "site-aaaa-1", query: "status = open", order: "newest" } }] }));
   assert.deepEqual(plan!.steps.flatMap(s => s.from ?? []).map(f => f.at), [["siteId"]]);
-  state.sites = ["site-bbbb-2"]; state.answer = n => n === "list_sites" ? text('[{"id":"site-bbbb-2","status":"closed","key":"closed"}]') : null;
+  state.sites = ["site-bbbb-2"]; state.answer = n => n === "list_sites" ? text('[{"id":"site-bbbb-2","status":"closed","key":"closed","priority":"P3"}]') : null;
   const next = await ask(tools, model(look), plan, now + DAY);
-  assert.deepEqual(next.calls.map(c => c.args), [{ status: "open" }, { siteId: "site-bbbb-2", query: "status = open", order: "newest" }]);
+  assert.deepEqual(next.calls.map(c => c.args), [{ status: "P1" }, { status: "open" }, { siteId: "site-bbbb-2", query: "status = open", order: "newest" }]);
 });
 
 test("a tool whose name changes things is refused while planning, so it is never saved", async t => {
