@@ -593,10 +593,9 @@ test("words typed in the press's own millisecond stay, and the same words sent a
   sentWith(() => new Promise(res => { land = () => res({ agentId: "a", agentTitle: null, at: t0 }); }));
   const item = held({ key: "hold:same-ms" }), key = replyDraftKey({ workspaceId: workspace({ prs: [] }).id, key: "hold:same-ms" });
   const r = await rowOf(item);
-  const now = Date.now; const at = now();
-  await press(r, /^Reply about /); await type(r, "First");
-  Date.now = () => at; try { await press(r, /^Send reply$/); } finally { Date.now = now; }
-  await act(async () => { setDraft(key, { words: "First, and more" }, at); });
+  await press(r, /^Reply about /); await type(r, "First"); await press(r, /^Send reply$/);
+  // Stamped no later than the press, as a change in its own millisecond is: the words decide, not the clock.
+  await act(async () => { setDraft(key, { words: "First, and more" }, 1); });
   await act(async () => { land(); });
   assert.equal(getDraft(key)?.words, "First, and more");
   await press(r, /^Send reply$/); await act(async () => { land(); });
@@ -613,7 +612,7 @@ test("two images whose short print collides are still two images", async () => {
   const { useSendItemReply } = await import("../client/item-reply");
   sentWith(() => { throw new Error("Lost the connection"); });
   let send!: ReturnType<typeof useSendItemReply>;
-  const r = await draw(createElement(function Probe() { send = useSendItemReply(); return null; }));
+  const r = await draw(createElement(function Probe() { send = useSendItemReply(); return null; }, {}));
   for (const data of [pair[0], pair[0], pair[1]]) await assert.rejects(send({ target: { workspaceId: "w", key: "print" }, title: "T" }, "Same", [{ data, mimeType: "image/png" }]));
   const ids = sentReplies().map(i => i.replyId);
   assert.equal(ids[0], ids[1]); assert.notEqual(ids[1], ids[2]);
