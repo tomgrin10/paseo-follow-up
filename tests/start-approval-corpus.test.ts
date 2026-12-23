@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { workAsked, approvalCovers, developerNote, startApproval, startAsk, startRefusal } from "../shared/overseer";
 import { briefAnswer, briefAnswers } from "../shared/brief";
+import { ENVELOPE_SEPARATOR } from "../shared/queue";
 
 // One corpus of how the developer asks the Overseer for new work, and how they don't
 // (the-overseer-starts-what-the-developer-asked). Each row: the developer's message, what the Overseer said before it
@@ -280,4 +281,17 @@ test("a request put off in the same message takes back an earlier one too", () =
   const asked = { message: "Start a new workspace for the parser", proposal: "" };
   assert.equal(startAsk([{ message: "Start a separate workspace for this but not yet", proposal: "" }, asked]), null);
   assert.equal(startAsk([{ message: "Fix the pill that overflows in a new workspace", proposal: "" }, asked])?.index, 1, "a later detail leaves it");
+});
+
+test("a card answer starts a workspace only through the decision that is about one", () => {
+  const pick = (question: string, label: string) => briefAnswer("D1", question, "A", label);
+  const asks = (...parts: string[]) => !!startAsk([{ message: parts.join(ENVELOPE_SEPARATOR), proposal: "" }]);
+  const tests = pick("Start the export tests?", "Yes"), yes = pick("Start a new workspace for the parser?", "Yes"), skip = pick("Start a new workspace for the parser?", "Skip");
+  assert.equal(asks(yes), true);
+  assert.equal(asks(pick("Where should the parser work go?", "New workspace")), true);
+  assert.equal(asks(tests, yes), true, "two picks in one message");
+  assert.equal(asks(skip), false);
+  assert.equal(asks(tests), false);
+  assert.equal(asks(skip, tests), false, "the workspace was skipped; the yes is about the tests");
+  assert.equal(asks(tests, "The export agent says: the workspace list is slow"), false, "a report after the answer");
 });

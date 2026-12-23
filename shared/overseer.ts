@@ -480,7 +480,7 @@ export function startAsk(turns: readonly AskTurn[], teams?: Teams): { index: num
     const message = ownWords(t.message.trim());
     const approval = startApproval(message, t.proposal, teams);
     const named = !approval ? false
-      : approval.via === "card" ? SAYS_WORKSPACE.test(message.toLowerCase())
+      : approval.via === "card" ? cardStartsWorkspace(message, teams)
       : plainlyAsks(message) || (offersWorkspace(t.proposal) && YES.test(clauses(message)[0] ?? ""));
     if (approval && named) return { index, approval };
     if (putOff(message)) return null;
@@ -531,6 +531,10 @@ function decisionStart(d: AnsweredDecision, teams?: Teams): string[] | null {
   if (!own && (d.choice === OTHER_LABEL || !startsWork(d.label, d.question))) return null;
   return own?.keys ?? startKeys([d.question], teams);
 }
+
+/** Whether a decision answered with a start is about a workspace: never another decision in the message, or a report after it. */
+const cardStartsWorkspace = (text: string, teams?: Teams) => !!answeredDecisions(text)?.some(d =>
+  decisionStart(d, teams) && SAYS_WORKSPACE.test([d.question, d.label, d.words].join(" ").toLowerCase()));
 
 /** A Follow-up answer from the Overseer's own card: exactly the decisions answered with a start pick. */
 function cardApproval(text: string, teams?: Teams): StartApproval | null | undefined {
