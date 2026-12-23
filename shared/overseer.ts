@@ -403,6 +403,8 @@ const WORK_IN_PLACE = new RegExp(String.raw`^((?:do|look|fix|investigate|run|han
 const WORK_TO_PLACE = new RegExp(String.raw`^((?:move|hand|take|send|split|put|pull|break|spin|pass|give|push|delegate)\b.*?) (?:in)?to ${PLACE}`);
 /** A clause about where something shows or how it behaves, and work that says it isn't to be done. */
 const ABOUT = /\b(?:whether|why|how|what|that|when|where|which|who|if|is|are|was|were)\b|\b(?:ends? up|lands?|happens?|appears?|shows?|opens?|runs|lives|goes)$/;
+/** "do that", "look into that", "hand that off": "that" is the whole object, so it opens no clause. */
+const DOES_THAT = /^[a-z]+(?: into| on)? that(?: off| out| up| over)?$/;
 /** "start one later", "once it lands": asked for, not for now. */
 const LATER = /\bworkspaces?(?: for (?:this|that|it|these|those|them))?,? (?:later|tomorrow|next|when|once|after|if|unless|until|soon|at some point)\b/;
 const PLAIN_CLAUSE = /[.!?;]+(?=\s|$)|\n+|,?\s+but\s+|,\s+(?=not\b)|,?\s+and\s+(?=(?:don'?t|do not|never)\b)/i;
@@ -412,7 +414,7 @@ function asksForNewWorkspace(c: string): boolean {
   if (LATER.test(c)) return false;
   if (STARTS_WORKSPACE.test(c)) return true;
   const work = (WORK_IN_PLACE.exec(c) ?? WORK_TO_PLACE.exec(c))?.[1];
-  return !!work && !ABOUT.test(work) && !NEGATION.test(work);
+  return !!work && (DOES_THAT.test(work) || !ABOUT.test(work)) && !NEGATION.test(work);
 }
 /** A message that plainly asks for a new workspace. A list's items are often steps to reproduce, so they never do. */
 const plainlyAsks = (message: string) => message.toLowerCase().replace(/^\s*(?:\d+[.)]|[-*\u2022])\s.*$/gm, "").split(PLAIN_CLAUSE).some(c => asksForNewWorkspace(c.trim().replace(OPENER, "").trim()));

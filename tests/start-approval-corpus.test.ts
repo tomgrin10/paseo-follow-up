@@ -172,6 +172,11 @@ const PLAIN: [message: string, proposal: string][] = [
   ["yes", "Should I start a new workspace for the parser comparison?"],
   ["go ahead", "This needs more room. Want me to do this in a new workspace?"],
   ["yes please", "Do you want me to open a separate workspace for it?"],
+  ["do that in a separate workspace", ""],
+  ["Now do this in a separate workspace", ""],
+  ["ok, do it in its own workspace", ""],
+  ["Can you look into that in a separate workspace?", ""],
+  ["hand that off to its own workspace", ""],
 ];
 /** Nothing starts, from an ordinary agent or from the Assistant. */
 const NOT_ASKED: [message: string, proposal: string][] = [
@@ -230,6 +235,13 @@ const NOT_ASKED: [message: string, proposal: string][] = [
   ["ok, fix the pill first", "Should I start a new workspace for the parser?"],
   ["yes but not yet", "Should I start a new workspace for this?"],
   ["no", "Should I start a new workspace for this?"],
+  ["I saw you do that in a separate workspace", ""],
+  ["should we do that in a separate workspace?", ""],
+  ["don't do that in a separate workspace", ""],
+  ["do that in a separate workspace, but not yet", ""],
+  ["Fix that the pill shows in a separate workspace", ""],
+  ["Write that it works in a separate workspace", ""],
+  ["do that in a separate workspace view", ""],
 ];
 /** The Assistant's own check (invariant 105) has always taken these; an ordinary agent does a dry run. */
 const ASSISTANT_ONLY: [message: string, proposal: string][] = [
