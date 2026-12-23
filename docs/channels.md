@@ -442,13 +442,18 @@ without a chat or a Save button:
 
 1. **Make the app:** the name and the **Create your Slack app** button; the manifest is under **Copy the manifest instead**.
    Someone who already has the app skips it: the first token that works ticks this step (`slackAppMade`, `shared/slack-steps.ts`).
+   Once there is an app to give it to (Create was pressed, the manifest copied, or a token is there; the first two are
+   remembered on the device), one optional line: Follow-up's icon, a link to its 1024 px file on GitHub (`SLACK_ICON_URL`)
+   and one to where Slack takes it, Basic Information → Display Information, since a manifest can't carry an icon. That
+   link is the list of the developer's apps until the App-level token names the app. It stays under the code
+   until that is used, then it is only under Details. Send to Paseo's setup has the same line.
 2. **Paste its two tokens:** the two boxes, each with where to find its token and a link to that page (the app's own
    page once the app token named the app). Each is checked as it is pasted, and both good connects.
 3. **Say hello:** the one-time code, and a button that copies it and opens the DM in Slack
    (`slack.com/app_redirect`, `slackDmUrl`). The member id by hand is folded under it.
 
 Then it is one line, who it is connected to and **Open the DM**, with the rest under **Details**: the member id, Answer
-someone else, the DM link for a phone's home screen, replacing a token, Disconnect. A refused token opens its box
+someone else, the DM link for a phone's home screen, the app's icon, replacing a token, Disconnect. A refused token opens its box
 again. The status is read on open and on focus, every 1.5 s while it connects or waits for the code, and every 5 s
 while the line reconnects.
 
