@@ -41,7 +41,7 @@ export type CliRun = (command: string, args: string[], timeoutMs: number) => Pro
 export const READ_REUSE_MS = 3 * 60 * 60_000;
 /** Reads asked within this of the first one gather into one reader turn (a-morning-is-one-read). */
 export const ROUND_GATHER_MS = 300;
-type GatheredRead = { key: string; host: FoundServer["host"]; server: string; tool: string; name: string; args: Record<string, unknown>; timeoutMs: number; trigger: UsageTrigger; result: Promise<string>;
+type GatheredRead = { key: string; round: number; host: FoundServer["host"]; server: string; tool: string; name: string; args: Record<string, unknown>; timeoutMs: number; trigger: UsageTrigger; result: Promise<string>;
   resolve: (text: string) => void; reject: (e: Error) => void };
 /** Which servers not listed yet get a listing turn: none (viewing), the ones turned on, or all (Check sources again). */
 export type ListScope = "none" | "wanted" | "all";
@@ -139,7 +139,8 @@ export class AgentReader {
   private pendingServers: Promise<FoundServer[]> | null = null;
   private listing: Promise<void> | null = null;
   private listErrors = new Map<string, string>();
-  private reads = new Map<string, { at: number; text: string }>();
+  /** `round`: which round read it; a later one's reply is the newer one, whichever ends first. */
+  private reads = new Map<string, { at: number; text: string; round: number }>();
   /** Turns started, for tests and the scale check. */
   turns = 0;
   constructor(private d: AgentReaderDeps) {}
@@ -287,13 +288,14 @@ export class AgentReader {
     const round = this.round ??= this.openRound();
     let settle!: { resolve: (t: string) => void; reject: (e: Error) => void };
     const result = new Promise<string>((resolve, reject) => { settle = { resolve, reject }; });
-    round.calls.push({ key, host: s.host, server, tool, name, args, timeoutMs: opts.timeoutMs, trigger: opts.trigger, result, ...settle });
+    round.calls.push({ key, round: round.n, host: s.host, server, tool, name, args, timeoutMs: opts.timeoutMs, trigger: opts.trigger, result, ...settle });
     return result;
   }
 
-  private round: { calls: GatheredRead[] } | null = null;
-  private openRound(): { calls: GatheredRead[] } {
-    const round = { calls: [] as GatheredRead[] };
+  private rounds = 0;
+  private round: { n: number; calls: GatheredRead[] } | null = null;
+  private openRound(): { n: number; calls: GatheredRead[] } {
+    const round = { n: ++this.rounds, calls: [] as GatheredRead[] };
     setTimeout(() => { if (this.round === round) this.round = null; for (const host of HARNESSES) void this.runHost(host, round.calls.filter(c => c.host === host)); }, this.d.gatherMs ?? ROUND_GATHER_MS);
     return round;
   }
@@ -337,7 +339,8 @@ export class AgentReader {
     calls.forEach((c, i) => {
       const res = results[i];
       if (!res?.ok) return c.reject(new Error(res?.error ?? "The read returned nothing."));
-      this.reads.set(c.key, { at, text: res.text });
+      // Kept once, and never over a later round's: this one may have waited on a slow call since.
+      if ((this.reads.get(c.key)?.round ?? 0) < c.round) this.reads.set(c.key, { at, text: res.text, round: c.round });
       c.resolve(res.text);
     });
     for (const [k, v] of this.reads) if (cacheAge(this.now(), v.at) >= READ_REUSE_MS) this.reads.delete(k);

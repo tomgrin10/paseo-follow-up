@@ -287,6 +287,24 @@ test("a reply that is there is delivered, whatever the run's other calls do afte
   assert.equal(mine.status, "fulfilled");
 });
 
+for (const on of HOSTS) for (const early of on === "pi" ? [false] : [true, false]) test(`an older round that ends late never puts its reply back over a newer one (${on}, ${early ? "each handed over as it comes" : "all at the end"})`, async t => {
+  let release!: () => void; const slow = new Promise<void>(r => { release = r; }); let runs = 0;
+  const reads: CliReads["codexReads"] = async (calls, o) => {
+    const run = ++runs; const out = calls.map((c): CliResult => ({ ok: true, text: `${c.server} ${run}` }));
+    if (run === 1) { if (early) o?.onResult?.(0, out[0]); await slow; }
+    return out;
+  };
+  const h = await host(t, { on, names: [SERVER, OTHER], cli: { codexReads: reads, claudeReads: reads, piReads: reads } });
+  const read = (server: string, fresh = false) => h.reader.read(server, "list_spaces", {}, { reason: "t", timeoutMs: 1_000, fresh, trigger: "background" });
+  const first = read(SERVER), other = read(OTHER);
+  await until(() => runs === 1, "the first round to start");
+  assert.equal(await read(SERVER, true), `${SERVER} 2`, "asked again while the first round still runs");
+  release();
+  assert.deepEqual(await Promise.all([first, other]), [`${SERVER} 1`, `${OTHER} 1`], "each caller has its own round's reply");
+  assert.equal(await read(SERVER), `${SERVER} 2`, "the newer reply is the one kept");
+  assert.equal(runs, 2);
+});
+
 test("a tool whose own name starts with its server's is listed and called by that name", async () => {
   const { tools } = await codexTools([SERVER], { command: CODEX, env: { ...process.env, OWN_PREFIX: "1" } });
   assert.ok(tools.some(x => x.name === `${SERVER}__list_spaces`));
