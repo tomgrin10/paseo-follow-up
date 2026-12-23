@@ -160,6 +160,42 @@ test("a-change-sends-only-what-changed: diffEntry is null for the same entry and
   assert.deepEqual(withReadStamps(listEntrySchema.parse(applyEntryPatch(wire(e), body)), null), wire(moved));
 });
 
+const AGENT_STATES = 300;
+const withAgents = (w: Workspace, moved: Record<string, "working" | "idle"> = {}, gone: string[] = []): Workspace => ({ ...w, taskAgents: Object.fromEntries([
+  ...Array.from({ length: AGENT_STATES }, (_, i) => [`agent-${i}`, { title: `Agent ${i} works on the importer`, state: moved[`agent-${i}`] ?? "idle" }]), ...Object.keys(moved).filter(id => !(Number(id.slice(6)) < AGENT_STATES)).map(id => [id, { title: "New", state: moved[id] }]),
+].filter(([id]) => !gone.includes(id as string))) as Workspace["taskAgents"] });
+
+test("a-change-sends-only-what-changed: one agent changing state sends that agent, not every agent the tasks name", async () => {
+  const seeded = await seed();
+  let state = withWorkspace(seeded, "ws-0", w => withAgents(w));
+  const feed = new WorkspacesFeed(new ListCache(), async () => state, () => null);
+  const now = sub(), older = sub();
+  feed.serve(undefined, now.push, { patch: true, maps: true }); feed.serve(undefined, older.push, { patch: true }); await tick();
+  const base = now.got[0]!.workspaces.find(w => w.id === "ws-0")!;
+  // One agent moves, one arrives, one leaves.
+  state = withWorkspace(state, "ws-0", w => withAgents(w, { "agent-3": "working", "agent-999": "idle" }, ["agent-7"]));
+  await feed.changed();
+  const patch = now.got.at(-1)!.patches![0]!;
+  assert.deepEqual(patch.maps, { taskAgents: { set: { "agent-3": { title: "Agent 3 works on the importer", state: "working" }, "agent-999": { title: "New", state: "idle" } }, drop: ["agent-7"] } });
+  assert.equal(patch.set?.taskAgents, undefined);
+  assert.ok(JSON.stringify(now.got.at(-1)).length <= TASK_CHANGE_BUDGET_BYTES, `the push is ${JSON.stringify(now.got.at(-1)).length} B`);
+  const whole = wire(splitReadStamps(listEntry(state.workspaces.find(w => w.id === "ws-0")!)).bare);
+  assert.deepEqual(wire(applyEntryPatch(wire(base), patch)), whole, "the client holds what a whole push carries");
+  // An older client doesn't know `maps`: it still gets the record whole, never a part it would drop.
+  const old = older.got.at(-1)!.patches![0]!;
+  assert.equal(old.maps, undefined);
+  assert.deepEqual(wire(applyEntryPatch(wire(base), old)), whole);
+});
+
+test("a-change-sends-only-what-changed: a record whose order alone changed goes whole, and one that arrives or leaves too", () => {
+  const entry = (taskAgents: unknown) => ({ id: "w", taskAgents }) as unknown as ListEntry;
+  const a = { title: "A", state: "idle" }, b = { title: "B", state: "idle" };
+  assert.deepEqual(diffEntry(entry({ a, b }), entry({ b, a }), { maps: true }), { set: { taskAgents: { b, a } } });
+  assert.deepEqual(diffEntry(entry(undefined), entry({ a }), { maps: true }), { set: { taskAgents: { a } } });
+  assert.deepEqual(diffEntry(entry({ a }), entry(undefined), { maps: true }), { unset: ["taskAgents"] });
+  assert.deepEqual(diffEntry(entry({ a }), entry({}), { maps: true }), { maps: { taskAgents: { drop: ["a"] } } });
+});
+
 // Home's agents at connect. Paseo pushes upserts for every agent matching the subscription's filter, inside the first
 // page or not (agent-updates-service: by filter, not by page), so the first page only has to open the subscription.
 type Agent = { id: string; title: string; workspaceId: string; status: string; requiresAttention: boolean; attentionReason: string | null; pendingPermissions: unknown[]; archivedAt: string | null; [k: string]: unknown };

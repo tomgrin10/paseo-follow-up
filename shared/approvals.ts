@@ -37,8 +37,8 @@ export const OUTSIDE_CODE: Readonly<Record<string, (input: Record<string, unknow
   "follow.set-up-send-to-paseo": i => i.action === "install"
     ? { what: "Install and start Send to Paseo", from: "send-to-paseo from npm" }
     : { what: "Start Send to Paseo again", from: "send-to-paseo, already in Paseo" },
-  // Works well with (shared/works-well.ts): Install puts a recommended plugin from npm into Paseo and starts it.
-  "follow.install-recommended": i => { const p = recommendedById(String(i.pluginId ?? "")); return { what: `Install and start ${p?.name ?? "a recommended plugin"}`, from: `${p?.pkg ?? String(i.pluginId ?? "")} from npm` }; },
+  // Works well with (shared/works-well.ts): Install puts a recommended plugin into Paseo and starts it.
+  "follow.install-recommended": i => { const p = recommendedById(String(i.pluginId ?? "")); return { what: `Install and start ${p?.name ?? "a recommended plugin"}`, from: p?.from ?? String(i.pluginId ?? "") }; },
   "follow.install-update": i => ({ what: `Install Follow-up ${typeof i.version === "string" ? i.version : ""}`.trim(), from: FOLLOW_UP_NPM }),
   "follow.retry-move": () => ({ what: "Reinstall Follow-up under its new plugin id", from: FOLLOW_UP_NPM }),
   // Setup's connect (invariant 340): a stdio server is a command Claude Code will start, so an agent's confirm asks; a

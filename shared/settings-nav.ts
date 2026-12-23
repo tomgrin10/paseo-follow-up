@@ -136,7 +136,7 @@ export const homeGroupOpen = (group: string, store: KeyValue = deviceStorage): b
 };
 export const writeHomeGroupOpen = (group: string, open: boolean, store: KeyValue = deviceStorage) => { if (group !== "needs") store.set(homeFoldKey(group), open ? "1" : "0"); };
 /** Every key that is view state: what a device copies into its document the first time (never home_sort). */
-export const isViewKey = (key: string) => key === CATEGORY_KEY || key.startsWith("follow-up.settings.fold.") || (key.startsWith("follow-up.home.fold.") && key !== homeFoldKey("needs")) || key === "follow-up.whats-new.seen" || key === INDEX_FRACTION_KEY || key.startsWith("follow-up.split.");
+export const isViewKey = (key: string) => key === CATEGORY_KEY || key.startsWith("follow-up.settings.fold.") || (key.startsWith("follow-up.home.fold.") && key !== homeFoldKey("needs")) || key === "follow-up.whats-new.seen" || key === "follow-up.whats-new.seen-up-to" || key === INDEX_FRACTION_KEY || key.startsWith("follow-up.split.");
 
 const names = (list: readonly ReviewerEntry[], max = 3) => list.length <= max ? list.map(reviewerLabel).join(", ") : `${list.slice(0, max).map(reviewerLabel).join(", ")} +${list.length - max}`;
 /** Anything saved: then Reviewers starts collapsed, since it's set up. */

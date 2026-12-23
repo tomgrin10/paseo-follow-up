@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useRoutedRpc as useRpc } from "./fleet";
 import { setOnboardingRpc } from "../shared/contracts";
@@ -11,7 +11,7 @@ import { finishSetupLine, setupOwner, setupPopup } from "../shared/setup-popup";
 import { Setup, TITLES, onboardingKey, useOnboarding, type SetupDeps } from "./onboarding";
 import { ReleaseNotesSheet, useReleaseNotes } from "./release-notes";
 import { reopenSetup, resetSetupSession, setupSession, useSetupSession } from "./setup-ui";
-import { useHostOverlayClear } from "./layer";
+import { SheetProbe, useHostOverlayClear, useRefused } from "./layer";
 
 export { resetSetupSession };
 
@@ -30,20 +30,23 @@ export function SetupGate({ surface, theme, compact, deps = {} }: { surface: str
   const [notesOpen, setNotesOpen] = useState(false);
   // Setup over (finished, skipped, or by an agent): forget Close, so the next Set up again opens the popup by itself.
   useEffect(() => { if (view && !view.show && !session.done) reopenSetup(); }, [view, session.done]);
+  // A surface whose sheet the host refused (a closed phone sidebar) leaves setup to one on screen (invariant a-close-is-a-press).
+  const { refused, probing, onRefused, onDrawn } = useRefused(() => { if (setupSession.get().owner === surface) setupSession.set({ owner: null }); });
   useEffect(() => {
-    if (decision === "open" && session.owner == null) setupSession.set({ owner: setupOwner(session.owner, surface) });
-  }, [decision, session.owner, surface]);
+    if (decision === "open" && !refused && session.owner == null) setupSession.set({ owner: setupOwner(session.owner, surface) });
+  }, [decision, session.owner, surface, refused]);
   useEffect(() => () => { if (setupSession.get().owner === surface) setupSession.set({ owner: null }); }, [surface]);
   // It opens by itself, so never over a host overlay (Paseo's plugin approval sheet, a host dialog): it waits, and steps
   // aside while one opens over it (our-layers-never-fight-the-host, invariant 431).
   const clear = useHostOverlayClear(decision === "open" && session.owner === surface && !!view);
   if (decision !== "open" || session.owner !== surface || !view) return null;
+  if (probing) return <SheetProbe open={clear} onRefused={onRefused} onDrawn={onDrawn} />;
   const full: SetupDeps = {
     openSettings: deps.openSettings ?? (() => undefined), openHome: deps.openHome, name: notes?.name,
     whatsNew: notes ? { version: notes.version, open: () => setNotesOpen(true) } : null,
   };
   return <>
-    <Setup theme={theme} compact={compact} view={view} deps={full} open={clear} />
+    <Setup theme={theme} compact={compact} view={view} deps={full} open={clear} onRefused={onRefused} />
     {notesOpen && <ReleaseNotesSheet theme={theme} compact={compact} onClose={() => setNotesOpen(false)} />}
   </>;
 }
