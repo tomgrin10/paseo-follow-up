@@ -1000,6 +1000,8 @@ answer nothing, and nothing changes. A harness on an older host can render the w
   `shared/queue.ts`). A lone part keeps its own messageId; several share one derived from their ids. The chat splits an
   envelope back into a card per part (`client/chat.tsx`), and the hook's SessionStart text tells agents the format
   (`ENVELOPE_GUIDANCE`, `server/agent-hook.mjs`; `tests/message-envelope.test.ts` holds the two together).
+  An answer always says who gave it (`by`, required by `NewQueueItem`), and one another agent gave goes in a message of
+  its own, so the ledger never reads it as the developer's (a-card-answer-is-the-developers).
 - **Priorities.** Answers and forwards (`now`) never wait behind repairs and steer into a running turn. Repairs
   (`idle`) go only to an idle main agent: `resolveRepair` reads the agent when it goes out and defers while it is busy;
   the engine's tick retries a deferred repair as soon as it sees the agent idle. **Ride-along:** an answer going to an

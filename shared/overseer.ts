@@ -4,7 +4,8 @@ import { checksState } from "./pr-status";
 import { searchRows } from "./search";
 import { sendingOf, type Sending } from "./sending";
 import { ANSWER_PREFIX, OTHER_LABEL, parseAnswerMessage, parseAnswersMessage } from "./questions";
-import { envelopeParts } from "./queue";
+import { onBehalfOf } from "./actor";
+import { ENVELOPE_SEPARATOR, envelopeParts } from "./queue";
 import { z } from "zod";
 import { HOME_GROUPS, buildHome, type HomeGroupId, type PaseoWorkspaceLite, type Workstream } from "./home";
 import type { InboxRow } from "./inbox";
@@ -407,14 +408,34 @@ const negatedKeys = (text: string, teams?: Teams) => clauses(text, true).filter(
 /** A card decision's pick that starts a workspace: "New workspace", or yes/start on a question about starting one. */
 const startsWork = (label: string | null, question: string) => !!label && (/\bnew (workspace|worktree|agent)s?\b/i.test(label) || (/^(yes|start|go|do it)\b/i.test(label) && /\b(start|new|workspace|worktree)\b/i.test(question)));
 
+type AnsweredDecision = { question: string; choice: string | null; label: string | null; words: string | null };
+/**
+ * Every decision the developer answered in a Follow-up answer: two picks made within a moment go out as one message
+ * (shared/queue.ts), answers first (envelopeRank), so only its leading run of answers is read. The run ends at an
+ * answer another agent gave, at any other part, and after an answer with a separator inside it: a report has no header
+ * of its own, so it reads as the tail of the part before it, and an answer it quotes is never the developer's.
+ * Null: not a readable answer.
+ */
+function answeredDecisions(text: string): AnsweredDecision[] | null {
+  const parts = envelopeParts(text);
+  if (!parts[0]?.trim().startsWith(ANSWER_PREFIX)) return null;
+  const decisions: AnsweredDecision[] = [];
+  for (const p of parts) {
+    if (!p.trim().startsWith(ANSWER_PREFIX)) break;
+    if (onBehalfOf(p)) return decisions;
+    const several = parseAnswersMessage(p);
+    const one = several ? null : parseAnswerMessage(p);
+    decisions.push(...several?.answers ?? (one ? [{ question: one.title, choice: one.choice, label: one.label, words: one.words }] : []));
+    if (p.includes(ENVELOPE_SEPARATOR)) break;
+  }
+  return decisions.length ? decisions : null;
+}
+
 /** A Follow-up answer from the Overseer's own card: exactly the decisions answered with a start pick. */
 function cardApproval(text: string, teams?: Teams): StartApproval | null | undefined {
-  const head = envelopeParts(text)[0] ?? text;
-  if (!head.trim().startsWith(ANSWER_PREFIX)) return undefined;
-  const several = parseAnswersMessage(head);
-  const one = several ? null : parseAnswerMessage(head);
-  const decisions = several?.answers ?? (one ? [{ question: one.title, choice: one.choice, label: one.label, words: one.words }] : []);
-  if (!decisions.length) return undefined;
+  const decisions = answeredDecisions(text);
+  if (!decisions) return undefined;
+  if (!decisions.length) return null;
   const keys: string[] = []; const declined: string[] = []; let unnamed = false;
   for (const d of decisions) {
     const named = startKeys([d.question], teams);
@@ -481,11 +502,8 @@ export function asksForWork(message: string | null | undefined): boolean {
 export function developerNote(message: string | null | undefined, key: string | null, teams?: Teams): string | null {
   const m = (message ?? "").trim();
   if (!m) return null;
-  const head = envelopeParts(m)[0] ?? m;
-  if (head.trim().startsWith(ANSWER_PREFIX)) {
-    const several = parseAnswersMessage(head);
-    const one = several ? null : parseAnswerMessage(head);
-    const decisions = several?.answers ?? (one ? [{ question: one.title, choice: one.choice, label: one.label, words: one.words }] : []);
+  if (m.startsWith(ANSWER_PREFIX)) {
+    const decisions = answeredDecisions(m) ?? [];
     const d = decisions.find(d => key && startKeys([d.question], teams).includes(startKeyOf(key))) ?? (decisions.length === 1 ? decisions[0] : null);
     const words = d ? d.words ?? (d.choice === OTHER_LABEL ? d.label?.replace(/^"|"$/g, "") ?? null : null) : null;
     return words?.trim() || null;
