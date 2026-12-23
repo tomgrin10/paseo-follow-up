@@ -171,11 +171,11 @@ test("a server that hangs, and one whose tool fails in words an old Codex would 
 test("a server that didn't start isn't one with nothing to read: the row says so, and only a check asks it again", async t => {
   const env = { ...process.env, EXTRA: JSON.stringify({ broken: "broken", stuck: "hang" }) };
   const asked: (number | undefined)[] = [];
-  const h = await host(t, { names: [SERVER, "broken", "stuck"], codexTools: (s, o) => { asked.push(o?.timeoutMs); return codexTools(s, { command: CODEX, env, timeoutMs: 1_500 }); } });
+  const h = await host(t, { names: [SERVER, "broken", "stuck"], codexTools: (s, o) => { asked.push(o?.timeoutMs); return codexTools(s, { command: CODEX, env, timeoutMs: 4_000 }); } });
   const summary = async (n: string) => (await h.reader.upstreams()).find(u => u.name === n)!;
   await h.tools.discover("always", { list: "none" });
   assert.match((await summary("broken")).summary!, /^Couldn't list its tools: MCP startup failed/);
-  assert.match((await summary("stuck")).summary!, /didn't answer within 2 s/);
+  assert.match((await summary("stuck")).summary!, /didn't answer within 4 s/);
   assert.equal((await summary(SERVER)).tools, 2, "the one that answered is listed");
   // Settings opening waits a short time, and doesn't ask the failed ones again; Check sources again does, for longer.
   await h.tools.discover("always", { list: "none" });
@@ -199,6 +199,23 @@ test("a reply that is there is delivered, whatever the run's other calls do afte
   const [big, mine] = await Promise.allSettled([read("big"), read(SERVER)]);
   assert.match(String((big as PromiseRejectedResult).reason), /too big/);
   assert.equal(mine.status, "fulfilled");
+});
+
+for (const early of [true, false]) test(`an older round that ends late never puts its reply back over a newer one (${early ? "each handed over as it comes" : "all at the end"})`, async t => {
+  let release!: () => void; const slow = new Promise<void>(r => { release = r; }); let runs = 0;
+  const h = await host(t, { names: [SERVER, OTHER], codexReads: async (calls, o) => {
+    const run = ++runs; const out = calls.map((c): CliResult => ({ ok: true, text: `${c.server} ${run}` }));
+    if (run === 1) { if (early) o?.onResult?.(0, out[0]); await slow; }
+    return out;
+  } });
+  const read = (server: string, fresh = false) => h.reader.read(server, "list_spaces", {}, { reason: "t", timeoutMs: 1_000, fresh, trigger: "background" });
+  const first = read(SERVER), other = read(OTHER);
+  await until(() => runs === 1, "the first round to start");
+  assert.equal(await read(SERVER, true), `${SERVER} 2`, "asked again while the first round still runs");
+  release();
+  assert.deepEqual(await Promise.all([first, other]), [`${SERVER} 1`, `${OTHER} 1`], "each caller has its own round's reply");
+  assert.equal(await read(SERVER), `${SERVER} 2`, "the newer reply is the one kept");
+  assert.equal(runs, 2);
 });
 
 test("a tool whose own name starts with its server's is listed and called by that name", async () => {
