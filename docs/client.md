@@ -136,6 +136,7 @@ still controls focus. `tests/move-testids.test.ts` pins the strings, every rende
 | `client/more-context.tsx` | More context for every question surface ([needs-you.md](needs-you.md#more-context)): `MorePanel`, `MoveResult` and `ContextAnswer` (Catch up's), and `QuestionMoreContext`, the quiet link `QuestionBody` draws on an open question outside Catch up. Reads the asks from one store, Home's extras (`setContextSource`, set in `index.client.tsx`), or the fleet's while one is drawn (`client/context-source.ts`). |
 | `client/motion.tsx`, `client/settings-skeleton.tsx`, `client/page-skeleton.tsx` | The shared loading set ([Loading states](#loading-states), invariant 819): `Skeleton`, `SkeletonText`, `SkeletonRows`, `AfterDelay`, `skeletonColor`, `Spinner`; `SettingsSkeleton` (a settings card still being read) and `StatsSkeleton` (Activity and Usage still being read). |
 | `client/last-known.ts`, `shared/last-known.ts`, `client/last-known-device.ts` | What each store kept when the client stopped or the app went to the background, drawn by the next client on its first frame; on the phone, from the device document ([A client restart](#a-client-restart), invariants 213 and 873). |
+| `client/kept-large.ts` | Where a list too long for `localStorage` is kept on web and desktop: IndexedDB, with a marker in `localStorage` ([Feeds](#feeds), `a-big-list-is-kept-too`). |
 | `client/feeds.ts` | `openFeed`, `hasFeeds`: the stores subscribe to the worker's feeds on Paseo 0.16 (resubscribing after a worker restart) and poll on 0.15. See [Feeds](#feeds). |
 | `client/shared-read.ts` | `sharedRead`: a read the client's modules make together at mount (the Display document on Paseo 0.15, the usage meters) goes out once; a caller joins the read in flight or, for `freshMs`, reuses its answer (one-read-per-key-at-mount, invariant 142). On Paseo 0.16 the feeds' first events are the documents, so Home's order and the search shortcut read none, and each feed is subscribed once: Home's order follows the Display store's feed (`followDisplayDoc`, `client/display-store.ts`). |
 | `client/home-list.tsx`, `shared/list-entries.ts` | The one virtualised list, used by Home and the sidebar view; `listEntries` builds what it draws, in order. A desktop row's badges and PR chip sit in `ChipRail`, which yields (shrinks, drops the last chip in `railChips`' red-amber-green-grey order, truncates) before the time column moves (invariant `row-chips-never-cover-the-time`, `tests/row-chips.test.ts`). A red chip (Conflict, failed checks) never folds: the rail holds its width (`railHolds`, capped by the room the row leaves, `holdsCss`) and the line gives way first (invariant `a-red-chip-never-folds`, `tests/red-chip-never-folds.test.ts`). A phone row draws the same chips as text in its meta line, badges and the PR in the rail's order, from `metaChips` (`shared/home.ts`); the sidebar view's one-line rows keep the PR alone (invariant `a-phone-row-says-what-the-desktop-row-says`, `tests/phone-row-says-the-rail.test.ts`). A row draws again only when what it shows moved: `Row` compares its search hit by value (`sameHit`), the result pick is one stable callback, and `ChipRail` and the time are memoised on the row's `sig`, so a key in the search redraws only rows whose highlight moved (invariant `typing-never-redraws-unchanged-rows`, `tests/search-rows.test.ts`). |
@@ -796,8 +797,17 @@ worker answers with what changed since instead of the whole list; a worker that 
 from that revision and answers whole, as before. The kept list (`last-known`, invariant 213) is the worker's copy at a
 revision: bare entries, their read stamps and the revision. A client that recalls it at once (the web's
 `localStorage`) holds it as if it had just read it and subscribes from that revision; the phone's device records arrive
-after the feed has subscribed, so there it only draws the first frame. A list over the keep caps isn't kept, so a large
-host resumes only on reconnects until the list is smaller.
+after the feed has subscribed, so there it only draws the first frame.
+
+**A big list is kept too** (`a-big-list-is-kept-too`, `tests/kept-large.test.ts`). A list past localStorage's cap
+(`LAST_KNOWN_MAX_CHARS`) goes to IndexedDB on web and desktop (`client/kept-large.ts`): the same text under the same key,
+so the same host, age, format, schema and fingerprint checks read it, and `localStorage` holds a marker that one is there.
+A client that finds the marker holds its feed for up to `LARGE_WAIT_MS` while the record is read, then subscribes from its
+revision; one without a marker subscribes at once. A record that comes later only draws. It is written when the page
+hides or the client stops, and on screen at most every `LARGE_KEEP_MS` and when the page is idle, never on a push and
+never when nothing changed. Chromium drops a write of this size that starts as the page unloads, so after a reload the
+last on-screen copy is the one that counts, and the feed sends what changed since. A failed or full store keeps nothing, and the client asks for the whole list as before. The
+phone app has no IndexedDB: a list over the caps isn't kept there.
 
 ## Paseo's lists at open
 
