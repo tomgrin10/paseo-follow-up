@@ -14,7 +14,7 @@ export type TgUser = { id: number; is_bot: boolean; first_name: string; last_nam
 export type TgChat = { id: number; type: "private" | "group" | "supergroup" | "channel"; title?: string; username?: string; first_name?: string };
 export type TgVoice = { file_id: string; file_unique_id: string; duration: number; mime_type?: string; file_size?: number };
 /** A file a message holds; Follow-up names it. */
-export type TgFileInfo = { file_id?: string; file_name?: string; title?: string };
+export type TgFileInfo = { file_id?: string; file_name?: string; title?: string; mime_type?: string; file_size?: number };
 /** Who wrote a forwarded message, and where, as far as their privacy settings let Telegram say. */
 export type TgOrigin = { date: number } & (
   { type: "user"; sender_user: TgUser } | { type: "hidden_user"; sender_user_name: string }
