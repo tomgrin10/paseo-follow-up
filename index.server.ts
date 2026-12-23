@@ -53,7 +53,7 @@ import { arrangeHome, needsNow, parseHomeView } from "./shared/home-arrange";
 import { filterOf } from "./shared/filters";
 import { workspaceNow } from "./shared/now";
 import { assistantAlerts, liveNeedItems, needsYou } from "./shared/attention";
-import { homeReplies, repliedAt } from "./shared/item-reply";
+import { homeReplies, issueRef, repliedAt, replyKey } from "./shared/item-reply";
 import { sendReply } from "./server/item-reply";
 import { stableMessageId } from "./server/delivery";
 import { alertId, type Alert } from "./shared/alerts";
@@ -4388,7 +4388,7 @@ export default function contribute(host: PluginServerContext) {
     // Its Reply goes to the Assistant (everything-in-needs-you-takes-a-reply).
     const rows = nobodyNeeds(q?.raised ?? [], list);
     const canReply = !!rows.length && !!await replyAssistant();
-    const needs = await Promise.all(rows.map(async n => { const at = await alerts.repliedAt(`issue:${n.key}`, n.title); return { ...n, canReply, ...(at ? { repliedAt: at } : {}) }; }));
+    const needs = await Promise.all(rows.map(async n => { const at = await alerts.repliedAt(replyKey({ issue: issueRef(n) }), n.title); return { ...n, canReply, ...(at ? { repliedAt: at } : {}) }; }));
     return { needs, timeZone: q?.timeZone ?? (await briefClock()).timeZone, heard,
       revision: `${q?.revision ?? ""}|${list.map(x => `${x.note}${x.urgent ? "!" : ""}`).join(",")}` };
   };

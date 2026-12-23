@@ -1084,7 +1084,7 @@ fields. Code: `shared/item-reply.ts` (who gets the words and what they read), `s
 | Merge, reviewers, send, finish, retry, capped, paused, check, message, waiting on others | The main agent | No: each keeps its own button |
 | Alike rows in one | The main agent, about all of them; each row inside has its own | No |
 | Still needed? | Per task: that workspace's main agent | No: Keep or Drop |
-| Nobody's on it, the sources invite | The Assistant | No |
+| Nobody's on it, the sources invite | The Assistant, told which issue: its key, or `<organization>/<key>` where two organizations' issues share it (`issueRef`) | No |
 | A shown card | The agent that made it, else the main agent; the Assistant's own cards, the Assistant | Nothing to settle |
 
 - **Nobody to read it.** A Home row that names no live agent has no Reply while the Assistant is off (`canReply`):

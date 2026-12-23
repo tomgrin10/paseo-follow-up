@@ -250,7 +250,7 @@ export const RPC_TOOLS: readonly RpcTool[] = [
     input: z.strictObject({ id: z.string().min(3).max(200).optional(), value: z.string().max(4000).optional(), ...confirm }) },
   // everything-in-needs-you-takes-a-reply: the Reply on any Needs-you row, old task or shown card.
   { name: "reply_item", rpc: "follow.reply-item", kind: "planned",
-    input: z.strictObject({ workspaceId: id.optional(), key: z.string().min(1).max(400).optional(), task: id.optional(), card: id.optional(), alert: z.string().min(3).max(400).optional(), issue: z.string().min(1).max(60).optional(), words: z.string().trim().min(1).max(ITEM_REPLY_MAX).optional(), images: imagePaths, ...confirm }),
+    input: z.strictObject({ workspaceId: id.optional(), key: z.string().min(1).max(400).optional(), task: id.optional(), card: id.optional(), alert: z.string().min(3).max(400).optional(), issue: z.string().min(1).max(240).optional(), words: z.string().trim().min(1).max(ITEM_REPLY_MAX).optional(), images: imagePaths, ...confirm }),
     toRpc: a => ({ target: a.alert ? { alert: a.alert } : a.issue ? { issue: a.issue } : { workspaceId: a.workspaceId, ...(a.key ? { key: a.key } : a.task ? { task: a.task } : { card: a.card }) }, words: a.words, replyId: randomUUID(), ...(a.images ? { images: a.images } : {}) }) },
   { name: "dismiss_question", rpc: "follow.dismiss-question", kind: "planned",
     input: z.strictObject({ workspaceId: id.optional(), questionId: z.string().regex(QUESTION_REF).optional(), undo: z.boolean().optional(), ...confirm }),

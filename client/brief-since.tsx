@@ -12,6 +12,7 @@ import { Icon, ScrollView, useToast } from "@getpaseo/plugin/client/ui";
 import { dispatchActionsRpc, dispatchRpc, linearQueueRpc, sweepQueueRpc } from "../shared/contracts";
 import { changeChip, openedLine, queueRowMeta, sinceBlock, type SinceChange, type SinceLine } from "../shared/brief-since";
 import { ItemReplyForm, ItemReplyLink, type ItemReplyOf } from "./item-reply";
+import { issueRef } from "../shared/item-reply";
 import { nobodyRow, type CompassSince } from "../shared/nobody";
 import { PriorityLine } from "./priority-line";
 import { actionIcon, stateIcon } from "../shared/new-view";
@@ -329,7 +330,7 @@ export function NobodyRows({ theme, compact, data, onDismissed }: { theme: Theme
     const first = r.reasons[0]!;
     const reason = <PriorityLine reason={first.line} source={first.from === "compass" ? { kind: "compass", label: first.source } : { kind: "linear", label: first.source }} c={c} size={compact ? 12 : 11} lines={compact ? 2 : 1} />;
     const when = age(r.at, now);
-    const id = r.ref ?? r.key;
+    const id = issueRef(r);
     const reply: ItemReplyOf | null = r.canReply ? { target: { issue: id }, title: r.title, repliedAt: r.repliedAt } : null;
     const say = reply && <ItemReplyLink reply={reply} theme={theme} compact={compact} />;
     const start = dispatchOn ? <BarBtn c={c} compact={compact} small primary={false} disabled={false} b={{ name: "Start…", icon: "Play", key: null }} onPress={() => openNew({ source: r.start ?? r.key })} /> : null;

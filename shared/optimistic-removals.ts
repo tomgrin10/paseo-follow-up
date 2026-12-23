@@ -10,6 +10,7 @@
  * entries under `ISSUES` (withPendingIssues).
  */
 import { clipText } from "./clip-text";
+import { issueRef } from "./item-reply";
 import { allNeeds, dismissPrint, type NeedItem } from "./attention";
 import { groupMembers, isGroupKey } from "./needs-group";
 import { DISMISS_REASON } from "./questions";
@@ -143,8 +144,6 @@ export const ISSUES = "~issues";
  * The same object when nothing applies.
  */
 type IssueRow = { key: string; ref?: string };
-/** What a row's Remove names: its key, or its `ref` where two organizations' issues share the key. */
-const issueRef = (n: IssueRow) => n.ref ?? n.key;
 export function withPendingIssues<Q extends { needs: readonly IssueRow[] }>(queue: Q, pending: Pending): Q {
   const all = entriesFor(ISSUES, pending);
   if (!all.length) return queue;

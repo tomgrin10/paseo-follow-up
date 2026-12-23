@@ -55,7 +55,7 @@ export const replyTargetSchema = lazySchema(() => { const id = z.string().min(1)
   z.strictObject({ workspaceId: id, key: id }),
   /** A Home row with no workspace, `<source>/<key>`. */
   z.strictObject({ alert: id }),
-  /** A "Nobody's on it" row: an issue with no workspace, by its key. */
+  /** A "Nobody's on it" row: an issue with no workspace, by its `issueRef`. */
   z.strictObject({ issue: id }),
   /** One task of the Still needed? row. */
   z.strictObject({ workspaceId: id, task: id }),
@@ -66,6 +66,8 @@ export const replyTargetSchema = lazySchema(() => { const id = z.string().min(1)
 ]); });
 export type ReplyTarget = z.infer<typeof replyTargetSchema>;
 
+/** What a "Nobody's on it" row is called everywhere (its Reply, mark, draft and Remove): its key, or its `ref` where two organizations' issues share the key. */
+export const issueRef = (n: { key: string; ref?: string }): string => n.ref ?? n.key;
 /** One key per item, for its mark and its draft. */
 export const replyKey = (t: ReplyTarget): string =>
   "alert" in t ? t.alert : "issue" in t ? `issue:${t.issue}` : "permission" in t ? `permission:${t.request ?? t.permission}` : "key" in t ? t.key : "task" in t ? `task:${t.task}` : `card:${t.card}`;
@@ -97,7 +99,7 @@ export type ReplyWorld = {
   /** The Home rows as shown (approvals, still needed, other plugins', the sources invite). */
   home: readonly Alert[];
   /** The "Nobody's on it" rows as shown. */
-  issues: readonly { key: string; title: string; reasons: readonly { line: string; source: string }[] }[];
+  issues: readonly { key: string; ref?: string; title: string; reasons: readonly { line: string; source: string }[] }[];
   /** The rows of a workspace or of the Assistant's record, dismissed ones left out (shared/attention.ts liveNeedItems). */
   items: (w: Workspace) => readonly NeedItem[];
   /** The Assistant's agent, when it runs. */
@@ -135,7 +137,7 @@ export function replyRecipient(target: ReplyTarget, x: ReplyWorld): ReplyTo | { 
     return { agentId, workspaceId: null, title: a.title, what: alertWhat(a), says: a.detail, secret: a.action?.field?.secret ? { name: a.action.field.label } : null };
   }
   if ("issue" in target) {
-    const i = x.issues.find(i => i.key === target.issue);
+    const i = x.issues.find(i => issueRef(i) === target.issue);
     if (!i) return { refusal: GONE };
     if (!x.assistant) return { refusal: NOBODY };
     return { agentId: x.assistant, workspaceId: null, title: i.title, what: `issue ${i.key}, which nobody is working on`, says: i.reasons.map(r => `${r.line} (${r.source})`).join("; "), secret: null };
