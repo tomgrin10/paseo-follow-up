@@ -186,22 +186,31 @@ test("a forwarded message asks for nothing and is never quoted as the developer'
 
 // 2026-12-23, a live Codex run asked for a workspace without a project from a chat that has one: it tried "" and
 // "no-project", both refused, then named the chat's project and said there was none.
-test("project none: a workspace without a project from a chat that has one, here and on another host", async t => {
-  for (const project of ["none", "no-project", "No project", "without a project"]) {
+test("project no-project: a workspace without a project from a chat that has one, here and on another host", async t => {
+  for (const project of ["no-project", "No project", "without a project"]) {
     const f = await fixture(t);
     f.says(turn(ASK));
     assert.equal((await f.call({ task: ASK, title: "Compare CSV parsers", project })).project, "No project", project);
     assert.deepEqual((f.creates[0] as { source: unknown }).source, { kind: "managed_directory" });
   }
-  const f = await fixture(t);
-  f.says(turn(ASK));
-  await assert.rejects(f.call({ task: ASK, project: "" }), /pass "none" for a workspace without a project/);
-  assert.equal(f.creates.length, 0);
   const queued: { projectId?: string }[] = [];
   const two = await fixture(t, { start: { fleet: { record: () => ({ here: "h1", hosts: [{ id: "h1", label: "desk" }, { id: "h2", label: "laptop" }] }) as never, queueDispatch: async (_host, input) => { queued.push(input as never); return { id: "o1" }; } } } });
   two.says(turn(ASK));
-  await two.call({ task: ASK, host: "laptop", project: "none" });
+  await two.call({ task: ASK, host: "laptop", project: "no-project" });
   assert.equal(queued[0]!.projectId, NO_PROJECT_ID);
+});
+
+// 2026-12-23, another live Codex run: asked for a workspace, no word of the project, it sent project "none" for "nothing
+// to say" and the work landed outside the repository.
+test("a blank project follows the developer's words: this chat's project, unless they said without one", async t => {
+  for (const project of ["none", "null", ""]) {
+    const f = await fixture(t);
+    f.says(turn(ASK));
+    assert.notEqual((await f.call({ task: ASK, project })).project, "No project", `"${project}"`);
+    const bare = await fixture(t), said = `Open a separate workspace for this, without a project: compare three CSV parsers.`;
+    bare.says(turn(said));
+    assert.equal((await bare.call({ task: said, project })).project, "No project", `"${project}", asked for`);
+  }
 });
 
 test("an issue key in the words: the issue is the source, the words go along; its live workspace is said, not doubled", async t => {

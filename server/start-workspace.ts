@@ -96,7 +96,10 @@ export type StartPlan = {
 };
 
 /** `project` as agents write "without a project". */
-const NONE = /^(?:none|null|no[ _-]?project|without (?:a )?project|projectless)$/i;
+const NONE = /^(?:no[ _-]?project|without (?:a )?project|projectless)$/i;
+/** What an agent fills in when it has nothing to say, or for "no project" (both by live Codex runs, 2026-12-23): the developer's words tell which. */
+const BLANK = /^(?:none|null|undefined|)$/i;
+const SAYS_NONE = /\b(?:no|without|outside|not in)\b[^.!?\n]{0,20}\bproject\b/i;
 /** And as they write "this one", which is what leaving it out means (2026-12-23, a live Codex run). */
 const THIS = /^(?:this|current|same|default|here)(?: (?:one|project))?$/i;
 const flat = (s: string) => s.replace(/\s+/g, " ").trim();
@@ -175,13 +178,14 @@ export class StartWorkspace {
     const target = resolveDispatchHost(args.host, this.d.fleet?.record() ?? null, "start_workspace");
     if (target.kind === "refused") throw new Error(target.message);
     const projects = await this.d.projects().catch(() => []);
-    if (args.project !== undefined && !args.project.trim()) throw new Error("start_workspace: project is empty. Leave it out for this chat's project, name one, or pass \"none\" for a workspace without a project. Nothing started.");
     const byName = args.project?.trim().toLowerCase();
-    const none = !!byName && NONE.test(byName) && !projects.some(p => p.name.toLowerCase() === byName);
-    const own = !!byName && THIS.test(byName) && !projects.some(p => p.name.toLowerCase() === byName);
+    const literal = byName === undefined || projects.some(p => p.name.toLowerCase() === byName);
+    const blank = !literal && BLANK.test(byName);
+    const none = !literal && (NONE.test(byName) || blank && SAYS_NONE.test(words));
+    const own = !literal && !none && (blank || THIS.test(byName));
     const wanted = none || own ? undefined : byName;
     const named = wanted ? projects.find(p => p.id.toLowerCase() === wanted || p.name.toLowerCase() === wanted) : undefined;
-    if (wanted && !named && target.kind === "here") throw new Error(`start_workspace: no project "${args.project}". Projects: ${projects.slice(0, 12).map(p => p.name).join(", ") || "none"}. Pass "none" for a workspace without one. Nothing started.`);
+    if (wanted && !named && target.kind === "here") throw new Error(`start_workspace: no project "${args.project}". Projects: ${projects.slice(0, 12).map(p => p.name).join(", ") || "none"}. Pass "no-project" for a workspace without one. Nothing started.`);
     const pick: AgentPick | undefined = args.model || args.thinking ? { ...(args.model ? { model: args.model } : {}), ...(args.thinking ? { thinking: args.thinking } : {}) } : undefined;
     const base: DispatchInput = { source: key ?? words, ...(key ? { note: words } : {}), actionId: HANDOFF_ACTION, ...(args.title ? { title: args.title } : {}), ...(pick ? { agent: pick } : {}) };
 
