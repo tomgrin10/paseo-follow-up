@@ -51,9 +51,9 @@ let input = ""; process.stdin.on("data", d => input += d); process.stdin.on("end
     for (const m of input.matchAll(/^\\d+\\. (\\S+) (.*)$/gm)) {
       const id = "t" + (++n);
       const s = Object.entries(servers).find(([name]) => m[1].startsWith(prefix(name)))?.[1] || { kind: "linear" };
-      const items = Array.from({ length: COUNT[s.kind] }, (_, i) => ({ id: "ACME-" + (i + 1), title: "Example item " + (i + 1), start: { dateTime: "2026-03-04T1" + i % 10 + ":00:00Z" } }));
+      const items = Array.from({ length: COUNT[s.kind] }, (_, i) => ({ id: "ACME-" + (i + 1), title: "Example item " + (i + 1), url: "https://tracker.acme.example/ACME-" + (i + 1), status: "Todo", statusType: "unstarted", start: { dateTime: "2026-03-04T1" + i % 10 + ":00:00Z" } }));
       emit({ type: "assistant", message: { content: [{ type: "tool_use", id, name: m[1], input: JSON.parse(m[2]) }] } });
-      emit({ type: "user", message: { content: [{ type: "tool_result", tool_use_id: id, is_error: !!s.fails, content: s.fails || "pointer" }] }, tool_use_result: s.fails ? "Error: " + s.fails : [{ type: "text", text: JSON.stringify(s.kind === "calendar" ? { events: items } : { items }) }] });
+      emit({ type: "user", message: { content: [{ type: "tool_result", tool_use_id: id, is_error: !!s.fails, content: s.fails || "pointer" }] }, tool_use_result: s.fails ? "Error: " + s.fails : [{ type: "text", text: JSON.stringify({ [{ linear: "issues", slack: "messages", calendar: "events" }[s.kind] || "items"]: items, hasNextPage: false }) }] });
     }
     emit({ type: "result", subtype: "success", result: "done", total_cost_usd: 0.001, usage: { input_tokens: 5, output_tokens: 2 } });
   }
