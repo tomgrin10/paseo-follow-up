@@ -583,17 +583,21 @@ function agentLine(w: Workspace | undefined, agentId: string, row: InboxRow | un
 /**
  * running-and-needs-you-are-separate (invariant 240): whether agents run and what a workspace needs from the developer
  * are two facts. Groups place a row by what it needs; this counts, per workspace, the root agents that are running (the
- * inbox's statuses), at least one while the workspace reads busy (`runtimeBusy`). Keyed by workspace id, or
+ * inbox's statuses), at least one while the workspace reads busy (`runtimeBusy`), unless that is only its main agent's
+ * turn and the agent's own row says it ended: the record is read on the engine's tick, the row at once. Keyed by workspace id, or
  * `agent:<id>` for an agent with no workspace. Every row reads its count from here.
  */
-export function runningIn(rows: readonly Pick<InboxRow, "agentId" | "workspaceId" | "status">[], tracked: Iterable<Pick<Workspace, "id" | "runtimeBusy">>): Map<string, number> {
-  const out = new Map<string, number>();
+export function runningIn(rows: readonly Pick<InboxRow, "agentId" | "workspaceId" | "status">[], tracked: Iterable<Pick<Workspace, "id" | "runtimeBusy"> & Partial<Pick<Workspace, "mainAgentId" | "mainBusy" | "backgroundBusy">>>): Map<string, number> {
+  const out = new Map<string, number>(), stopped = new Set<string>();
   for (const r of rows) {
-    if (!agentRunning(r)) continue;
+    if (!agentRunning(r)) { stopped.add(r.agentId); continue; }
     const key = r.workspaceId ?? `agent:${r.agentId}`;
     out.set(key, (out.get(key) ?? 0) + 1);
   }
-  for (const w of tracked) if (w.runtimeBusy && !out.get(w.id)) out.set(w.id, 1);
+  for (const w of tracked) {
+    const ended = w.mainBusy === "turn" && !w.backgroundBusy && !!w.mainAgentId && stopped.has(w.mainAgentId);
+    if (w.runtimeBusy && !ended && !out.get(w.id)) out.set(w.id, 1);
+  }
   return out;
 }
 /** What a Needs-you row says after its line while its agents run ("2 running"); null on every other row. */
