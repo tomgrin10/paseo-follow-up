@@ -10,7 +10,7 @@ import { workspace } from "./fixtures";
  * one, each save was a push, and each push made the open page work out and draw Home again: some 370 times in 10 s,
  * while the developer was opening a workspace. A minute stands in for the pace, so a slow machine changes nothing.
  */
-const MINUTE = 60_000, COUNT = 200;
+const MINUTE = 60_000, COUNT = 300;
 const flush = async () => { for (let i = 0; i < 20; i++) await new Promise(r => setImmediate(r)); };
 const list = (titles: string[]): State => ({ workspaces: titles.map((title, i) => Object.freeze(workspace({ id: `w${i}`, title }))) } as unknown as State);
 

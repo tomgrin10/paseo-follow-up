@@ -1,1 +1,1 @@
-- Opening a workspace on a big install no longer stutters while Follow-up catches up: a run of changes now arrives together.
+- Opening a workspace on a big install takes less work while Follow-up catches up: a long run of changes now arrives together instead of one by one.
