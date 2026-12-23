@@ -184,7 +184,7 @@ jobs:
             exit 1
           fi
       - run: npm pack --dry-run
-      # vendored-kit-matches-its-tag: server/daemon-endpoint/, server/call-plugin/, server/report-issue/, shared/report-issue-sheet/, shared/layout-swap/, client/popover-canvas/, server/secret-core/ and shared/slack-setup/ are paseo-plugin-kit's modules, copied at the tag its
+      # vendored-kit-matches-its-tag: server/daemon-endpoint/, server/call-plugin/, server/report-issue/, shared/report-issue-sheet/, shared/layout-swap/, shared/workspace-search/, client/popover-canvas/, server/secret-core/ and shared/slack-setup/ are paseo-plugin-kit's modules, copied at the tag its
       # headers name. The kit is checked out at that tag, not installed (.npmrc allows no git dependencies), and its
       # own `vendor --check` compares the copy. Last, so nothing above scans the checkout. tests/vendored-kit.test.ts
       # finds every copy by its header and keeps this ref and these checks in step with them.
@@ -206,6 +206,8 @@ jobs:
         run: node .paseo-plugin-kit/bin/paseo-kit.mjs vendor --check report-issue-sheet shared/report-issue-sheet
       - name: Vendored layout search matches the kit
         run: node .paseo-plugin-kit/bin/paseo-kit.mjs vendor --check layout-swap shared/layout-swap
+      - name: Vendored workspace search matches the kit
+        run: node .paseo-plugin-kit/bin/paseo-kit.mjs vendor --check workspace-search shared/workspace-search
       - name: Vendored secret core matches the kit
         run: node .paseo-plugin-kit/bin/paseo-kit.mjs vendor --check secret-core server/secret-core
       - name: Vendored Slack setup matches the kit
