@@ -14,6 +14,7 @@ import { text, type Theme } from "./kit";
 import { withAlpha } from "./theme";
 import { imageSupportRpc } from "../shared/contracts";
 import { ImageViewer, refocus, type ViewedImage } from "./image-viewer";
+import { replyDraftKey, type ReplyImageTarget } from "../shared/item-reply";
 import { base64Bytes, IMAGE_TYPES, imageRefusal, MAX_IMAGES, imageTargetKey, mb, wordsOrImages, type ImageLineKind, type ImageSupport, type ImageTarget, type ImageUpload } from "../shared/images";
 import { unsentImages, updateUnsentImages } from "./unsent-images";
 import { keptImages, loadImages, setImages as saveDraftImages } from "./reply-draft";
@@ -70,7 +71,7 @@ export type ImageAttachments = {
   /** The RPC field: undefined with no images, so nothing changes for a send without them. */
   uploads(): ImageUpload[] | undefined;
   /** The recipient changed (New's agent pick): the support line is asked again for it. */
-  target: ImageTarget | null;
+  target: ImageTarget | ReplyImageTarget | null;
 };
 
 /** One answer per recipient per client: asked when the first image is added, never on a timer. */
@@ -86,7 +87,7 @@ const uploadsOf = (images: readonly AttachedImage[]): ImageUpload[] => images.ma
  * `keep`: the key a send under way keeps its images under (client/unsent-images.ts) until it is confirmed; a field
  * that mounts again under that key starts with them, so a failed send's images come back with its Retry.
  */
-export function useImageAttachments({ target, keep, draft }: { target: ImageTarget | null; keep?: string;
+export function useImageAttachments({ target, keep, draft }: { target: ImageTarget | ReplyImageTarget | null; keep?: string;
   /** An agent whose reply draft keeps these images (client/reply-draft.ts): restored on mount, saved on every change. */
   draft?: string }): ImageAttachments {
   const initial = () => { const u = keep ? unsentImages(keep) : []; return (u.length ? u : draft ? keptImages(draft) ?? [] : []).map(attached); };
@@ -121,13 +122,14 @@ export function useImageAttachments({ target, keep, draft }: { target: ImageTarg
   // Keyed by the target it answers, so a new pick (New's agent) never shows the last one's answer.
   const [support, setSupport] = useState<{ key: string; s: ImageSupport } | null>(null);
   const ask = useRpc(imageSupportRpc);
-  const key = target ? imageTargetKey(target) : null;
+  const key = !target ? null : target.kind === "reply" ? replyDraftKey(target.about) : imageTargetKey(target);
   const current = useRef(images); current.current = images;
   useEffect(() => {
     if (!key || !target || !images.length) return;
     let live = true;
-    let p = supportCache.get(key);
-    if (!p) { p = ask({ target }).catch(() => ({ ok: true, provider: null, reason: null })); supportCache.set(key, p); }
+    // Who reads a Reply can change while its item waits (an agent archived), so its answer is never kept.
+    let p = target.kind === "reply" ? undefined : supportCache.get(key);
+    if (!p) { p = ask({ target }).catch(() => ({ ok: true, provider: null, reason: null })); if (target.kind !== "reply") supportCache.set(key, p); }
     void p.then(s => { if (live) setSupport({ key, s }); });
     return () => { live = false; };
     // eslint-disable-next-line react-hooks/exhaustive-deps

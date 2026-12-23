@@ -3,7 +3,7 @@ import { realPrError } from "../shared/pr-error";
 import { followUpObligations } from "../shared/follow-up";
 import { taskSchedule } from "../shared/task-trigger";
 import { STOP_WAIT_MS, settleWithin, type Deadline } from "./teardown";
-import { DEVELOPER, type Actor } from "../shared/actor";
+import { answeredBy, DEVELOPER, type Actor } from "../shared/actor";
 import { randomUUID } from "node:crypto";
 import { AUTO_BASELINE_MAX, AUTO_BASELINE_SETTLE_MS, completionBlockers, completionCheck, completionGate, DONE_CHECK_DECLARED, revokesDone, type CompletionGate, type Workspace, type State, type Batch, type Task, ASSISTANT_KEY, holderOf, questionHolders } from "../shared/model";
 import { Store } from "./store";
@@ -696,7 +696,7 @@ export class Engine {
   private answerItem(workspaceId: string, q: Question, now = false): NewQueueItem {
     const a = q.answer!;
     return { id: answerItemId(workspaceId, q), kind: "answer", key: workspaceId, ref: { workspaceId, questionId: q.id }, messageId: a.delivery.messageId!,
-      text: answerMessage(q, a.choice, a.words), priority: "now", state: "queued", ...(now ? { nextAt: new Date(this.now()).toISOString() } : {}) };
+      text: answerMessage(q, a.choice, a.words), by: answeredBy(a), priority: "now", state: "queued", ...(now ? { nextAt: new Date(this.now()).toISOString() } : {}) };
   }
   /**
    * Every start: an answer its record still shows as on its way, with no queue item, joins the queue (the upgrade from

@@ -9,9 +9,11 @@ import { testQueryClient } from "./support/query-client";
 import { act, create, createElement, theme, type Rendered, type TestNode } from "./support/render";
 import { until } from "./support/until";
 import { needsYou, type NeedItem } from "../shared/attention";
-import { homeReplies, KEY_IN_REPLY, replyDraftKey, REPLY_ROUTES, replyMessage, replyRecipient, takesReply, withReply, repliedAt, REPLIES_KEPT, type ReplyTarget, type ReplyWorld } from "../shared/item-reply";
+import { allQuestions } from "../shared/outside-run";
+import { nobodyNeeds } from "../shared/nobody";
+import { homeReplies, issueRef, replyKey, KEY_IN_REPLY, replyDraftKey, REPLY_ROUTES, replyMessage, replyRecipient, takesReply, withReply, repliedAt, REPLIES_KEPT, type ReplyTarget, type ReplyWorld } from "../shared/item-reply";
 import { keyIn } from "../shared/secret-shape";
-import { sendReply, type ItemReplyDeps } from "../server/item-reply";
+import { replyReader, sendReply, type ItemReplyDeps } from "../server/item-reply";
 import { agentActor, DEVELOPER } from "../shared/actor";
 import { secretRowDetail } from "../shared/secret-requests";
 import { alertSchema, type Alert } from "../shared/alerts";
@@ -122,6 +124,40 @@ test("a Nobody's-on-it row takes a Reply, on desktop and on a phone", async () =
     assert.deepEqual(sentReplies().map(i => i.target), [{ issue: "EX-7" }]);
     await act(async () => { r.unmount(); });
   }
+});
+
+test("two organizations' issues with one key: the reply names, reaches and marks only the one it is about", async () => {
+  const { NobodyRows } = await import("../client/brief-since");
+  const url = (org: string) => `https://linear.app/${org}/issue/EX-7`;
+  const raise = (org: string) => ({ key: "EX-7", title: "Renewal email is broken", url: url(org), priority: 1, priorityBefore: 4, due: null, at: t0, source: org });
+  const rows = nobodyNeeds([raise("acme"), raise("globex")] as never, []);
+  const [acme, globex] = rows.map(issueRef) as [string, string];
+  assert.notEqual(acme, globex, "same key and same title, two names");
+  // The worker: found by that name, sent with it, marked under it; the key alone could mean either, so nothing goes out.
+  const x = world({ issues: rows });
+  const { d, sent, marks } = deps(x);
+  await sendReply(d, { target: { issue: globex }, words: "Leave it for Dana", replyId: "r1" }, DEVELOPER);
+  assert.deepEqual(marks, [replyKey({ issue: globex })]);
+  assert.ok(sent[0]![1]!.includes(globex) && !sent[0]![1]!.includes(acme), "the Assistant reads which one");
+  await assert.rejects(sendReply(d, { target: { issue: "EX-7" }, words: "Which?", replyId: "r2" }, DEVELOPER), /already left Needs you/);
+  // What can go with it (images) is asked under the same name.
+  assert.deepEqual([await replyReader(d, { issue: globex }), await replyReader(d, { issue: "EX-7" })], ["assistant-agent", null]);
+  assert.equal(sent.length, 1);
+  const held = withReply({}, marks[0]!, rows[1]!.title, t0);
+  assert.deepEqual(rows.map(n => !!repliedAt(held, replyKey({ issue: issueRef(n) }), n.title)), [false, true]);
+  // The app: opening one row's field leaves the other's closed and empty, and the press names that row.
+  assert.notEqual(replyDraftKey({ issue: acme }), replyDraftKey({ issue: globex }));
+  answers();
+  const r = await draw(createElement(NobodyRows, { theme, compact: false, data: { needs: rows.map(n => ({ ...n, canReply: true })), timeZone: "UTC", revision: "1" } as never, onDismissed: () => {} }));
+  const links = () => pressable(r, /^Reply about Renewal email/);
+  const before = links().length; assert.ok(before >= 2);
+  await act(async () => { links().at(-1)!.props.onPress(); });
+  await type(r, "Leave it for Dana");
+  assert.equal(new Set(r.root.findAll((n: TestNode) => typeof n.props?.onChangeText === "function").map((n: TestNode) => n.props.value)).size, 1, "one field, one draft");
+  await press(r, /^Send reply$/);
+  assert.deepEqual(sentReplies().map(i => i.target), [{ issue: globex }]);
+  assert.equal(said(r).split("You replied").length - 1, 1, "only that row says so");
+  await act(async () => { r.unmount(); });
 });
 
 test("each old task in Still needed? takes its own Reply", async () => {
@@ -259,7 +295,7 @@ const world = (over: Partial<ReplyWorld> & { w?: Workspace; items?: any } = {}):
 const to = (t: ReplyTarget, x: ReplyWorld) => { const r = replyRecipient(t, x); return "refusal" in r ? r.refusal : r.agentId; };
 
 test("who gets the words: the agent that asked, else the main agent, else the Assistant", () => {
-  const w = workspace({ prs: [], outsideRun: { agentId: "runner" }, questions: [{ id: "Q1", askedBy: "asker" }] } as never);
+  const w = workspace({ prs: [], outsideRun: { agentId: "runner", asks: [] }, questions: [{ id: "Q1", askedBy: "asker" }] } as never);
   for (const [kind, item] of Object.entries(ROWS)) {
     const got = to({ workspaceId: w.id, key: item.key }, world({ w }));
     const want = kind === "question" ? /answer it with Something else/ : kind === "alert" ? /^helper$/ : kind === "stuck" ? /^runner$/ : kind === "answer" ? /^asker$/ : /^main-agent$/;
@@ -292,7 +328,7 @@ test("the agent reads what the words are about, and that it still waits", () => 
 
 const deps = (x: ReplyWorld) => {
   const sent: string[][] = []; const marks: string[] = [];
-  const d: ItemReplyDeps = { world: async () => x, look: async () => false, send: async (a, t, id, by) => { sent.push([a, t, id, by]); }, mutate: async (id, work) => { const w = x.workspaces.find(w => w.id === id)!; work(w); marks.push(...Object.keys(w.replies ?? {})); }, markHome: async id => { marks.push(id); }, now: () => clock };
+  const d: ItemReplyDeps = { world: async () => x, look: async () => false, taken: async () => null, send: async (a, t, id, by) => { sent.push([a.agentId, t, id, by]); return true; }, mutate: async (id, work) => { const w = x.workspaces.find(w => w.id === id)!; work(w); marks.push(...Object.keys(w.replies ?? {})); }, markHome: async id => { marks.push(id); }, now: () => clock };
   return { d, sent, marks };
 };
 test("a reply is marked and settles nothing; an agent's isn't marked; a key is refused without quoting it", async () => {
@@ -434,5 +470,186 @@ test("a key moved to the field while a Write runs stays there", async () => {
   await act(async () => { assert.ok(putInField("follow-up/secret:r4abcdef", KEY)); });
   await act(async () => { land(); });
   assert.equal(own().props.value, KEY);
+  await act(async () => { r.unmount(); });
+});
+
+// The rest of that review: who a Reply reaches, and the mark it leaves.
+const REPLIED = /You replied · /;
+const marked = (w: Workspace, key: string, title: string) => ({ ...w, replies: withReply(w.replies, key, title, t0) });
+
+test("a reviewers group keeps its mark after a reload, wherever the rows are grouped", async () => {
+  const { groupedNeeds } = await import("../shared/attention");
+  const members = [1, 2].map(n => ({ kind: "reviewers", key: `reviewers:example/app#${n}`, prKey: `example/app#${n}`, number: n, suggested: ["alice"], title: `#${n} has no reviewers`, detail: "" })) as unknown as NeedItem[];
+  const [group] = groupedNeeds(workspace({ prs: [] }), members);
+  assert.equal(group!.kind, "group");
+  const w = marked(workspace({ prs: [] }), group!.key, group!.title);
+  assert.equal(groupedNeeds(w, members)[0]!.replied, t0);
+  assert.equal(groupedNeeds(w, [...members, { ...members[0]!, key: "reviewers:example/app#3", prKey: "example/app#3", number: 3 } as NeedItem])[0]!.replied, undefined, "a group of other PRs is a new ask");
+  // Every surface groups through it: the store's list and the two that hold a clicked row.
+  const { readFileSync } = await import("node:fs");
+  for (const f of ["../client/needs-you.tsx", "../shared/attention.ts"]) {
+    const src = readFileSync(new URL(f, import.meta.url), "utf8").replace(/^export const groupedNeeds.*$/m, "");
+    assert.doesNotMatch(src, /[^\w]groupNeeds\(/, `${f} groups through groupedNeeds`);
+  }
+});
+
+test("a card's saved mark is drawn after a reload: in a chat, and beside the reply box of a large card", async () => {
+  answers();
+  const { ReplyMark } = await import("../client/item-reply");
+  const { chatCardReply } = await import("../client/moments");
+  const w = marked(workspace({ prs: [] }), "card:ready", "Ready to merge");
+  assert.deepEqual(chatCardReply({ id: "ready", title: "Ready to merge", workspaceId: w.id }, w), { target: { workspaceId: w.id, card: "ready" }, title: "Ready to merge", repliedAt: t0 });
+  assert.equal(chatCardReply({ id: "ready", title: "Ready to merge", workspaceId: null }, null).repliedAt, null);
+  const r = await draw(createElement(ReplyMark, { reply: chatCardReply({ id: "ready", title: "Ready to merge", workspaceId: w.id }, w), theme, compact: false }));
+  assert.match(said(r), REPLIED);
+  assert.equal(pressable(r, /./).length, 0, "the box beside it is the form");
+  await act(async () => { r.unmount(); });
+  const none = await draw(createElement(ReplyMark, { reply: { target: { workspaceId: w.id, card: "other" }, title: "Other" }, theme, compact: false }));
+  assert.equal(none.toJSON(), null, "nobody replied: nothing drawn");
+  await act(async () => { none.unmount(); });
+  // The boxes that send about an item each draw it.
+  const { readFileSync } = await import("node:fs");
+  for (const f of ["../client/shown-cards.tsx", "../client/view-r.tsx"]) assert.match(readFileSync(new URL(f, import.meta.url), "utf8"), /<ReplyMark /, f);
+});
+
+test("image support is asked about the item, so the worker checks the agent that gets the words", async () => {
+  for (const from of [ROWS.stuck, ROWS.answer, ROWS.alert, ROWS.hold]) {
+    sentWith();
+    const key = `${from.key}:images`, item = { ...from, key } as NeedItem;
+    const r = await rowOf(item);
+    await press(r, /^Reply about /); await paste(r);
+    await until(() => host.rpcCalls.some(c => c.name === "follow.image-support"), "the question");
+    assert.deepEqual(host.rpcCalls.find(c => c.name === "follow.image-support")!.input, { target: { kind: "reply", about: { workspaceId: workspace({ prs: [] }).id, key } } });
+    await press(r, /^Close the reply without sending$/);
+    await act(async () => { r.unmount(); });
+  }
+  const { imageSupportRpc } = await import("../shared/contracts");
+  imageSupportRpc.input.parse({ target: { kind: "reply", about: { workspaceId: "w", card: "plan" } } });
+  imageSupportRpc.input.parse({ target: { kind: "agent", agentId: "a" } });
+  const { ReplyBox } = await import("../client/reply-box");
+  const box = await draw(createElement(ReplyBox, { theme, compact: false, agentName: "the agent", target: { kind: "agent", agentId: "gone" }, about: { workspaceId: "w1", card: "plan" }, onSend: async () => {} }));
+  assert.deepEqual(imagesOf(box) && (box.root.findAll((n: TestNode) => typeof n.props?.model?.add === "function")[0]!.props.model as { target: unknown }).target, { kind: "reply", about: { workspaceId: "w1", card: "plan" } });
+  await act(async () => { box.unmount(); });
+});
+
+test("the reader of an item is the agent a send would reach", async () => {
+  const { replyReader } = await import("../server/item-reply");
+  const w = workspace({ prs: [], outsideRun: { agentId: "runner" } } as never);
+  const plan = { title: "Retry plan", by: "maker" };
+  const read = (x: ReplyWorld, t: ReplyTarget, look: ItemReplyDeps["look"]) => replyReader({ world: async () => x, look }, t);
+  const nobody = world({ w, alive: () => false, card: () => plan });
+  assert.equal(await read(nobody, { workspaceId: w.id, key: "stuck:t1" }, async () => true), "runner");
+  assert.equal(await read(nobody, { workspaceId: w.id, card: "plan" }, async () => true), "maker");
+  assert.equal(await read(nobody, { workspaceId: w.id, card: "plan" }, async () => false), "main-agent", "its maker is gone");
+  assert.equal(await read(nobody, { workspaceId: w.id, key: "left" }, async () => true), null);
+});
+
+test("a Progress question's asker gets a reply about its answer", () => {
+  const run = { plugin: "Progress", title: "Run", now: null, done: 0, total: 0, stuck: [], outputs: [], finished: null, agentId: "runner", startedAt: t0, updatedAt: t0,
+    asks: [{ id: "Q7", title: "Cap", question: "Cap at five?", options: [], recommend: null, big: null, background: null, askedAt: t0, mode: "answer", answeredThere: false, askedBy: "helper" }] };
+  const w = workspace({ prs: [], questions: [], outsideRun: run } as never);
+  const q = allQuestions(w)[0]!;
+  assert.equal(q.askedBy, "helper", "the fixture's asker");
+  const item = { kind: "answer", key: `answer:${q.id}`, questionId: q.id, title: "Your answer: Failed", detail: "" } as NeedItem;
+  assert.equal(to({ workspaceId: w.id, key: item.key }, world({ w, items: () => [item] })), "helper");
+});
+
+test("a retry of a reply that was taken marks what it was about, never what took its place", async () => {
+  const w = workspace({ prs: [] });
+  const item = { ...ROWS.hold, title: "Paused for the release" } as NeedItem;
+  let items: NeedItem[] = [item];
+  const taken = new Map<string, { agentId: string; workspaceId: string | null; title: string }>();
+  let lost = true; const sent: string[] = []; const home: string[] = [];
+  const x = () => world({ w, items: () => items, home: [homeAlert({ title: items[0]!.title })] });
+  const d: ItemReplyDeps = { world: async () => x(), look: async () => false, taken: async id => taken.get(id) ?? null,
+    send: async (to, text, id) => { if (!taken.has(id)) { sent.push(text); taken.set(id, { agentId: to.agentId, workspaceId: to.workspaceId, title: to.title }); } if (lost) throw new Error("disk full"); return true; },
+    mutate: async (_id, work) => { work(w); }, markHome: async (_id, title) => { home.push(title); }, now: () => clock };
+  for (const target of [{ workspaceId: w.id, key: "hold" }, { alert: "acme-sync/mail" }] as ReplyTarget[]) {
+    lost = true; items = [item]; const id = `id-${"key" in target}`;
+    await assert.rejects(sendReply(d, { target, words: "Wait", replyId: id }, DEVELOPER), /disk full/);
+    lost = false; items = [{ ...item, title: "Paused for something else" } as NeedItem];
+    const got = await sendReply(d, { target, words: "Wait", replyId: id }, DEVELOPER);
+    assert.equal(got.agentId, "key" in target ? "main-agent" : "assistant-agent");
+  }
+  assert.equal(repliedAt(w.replies, "hold", "Paused for the release"), t0);
+  assert.equal(repliedAt(w.replies, "hold", "Paused for something else"), null);
+  assert.deepEqual(home, ["Paused for the release"]);
+  assert.equal(sent.length, 2, "each went once");
+  // The item left meanwhile: the reply was taken, so its retry says so instead of "nothing was sent".
+  items = [];
+  assert.equal((await sendReply(d, { target: { workspaceId: w.id, key: "hold" }, words: "Wait", replyId: "id-true" }, DEVELOPER)).agentId, "main-agent");
+  // Taken so long ago that nobody remembers what it was about: nothing is marked.
+  const forgot = { ...d, taken: async () => null, send: async () => false };
+  items = [ROWS.finish]; await sendReply(forgot, { target: { workspaceId: w.id, key: "finish" }, words: "Wait", replyId: "old" }, DEVELOPER);
+  assert.equal(repliedAt(w.replies, "finish", ROWS.finish.title), null);
+});
+
+test("an agent whose confirm failed confirms the same plan again, with the same reply id", async () => {
+  const { AgentActions } = await import("../server/agent-actions");
+  const ids: string[] = []; let fail = true;
+  const agent = new AgentActions({ store: { snapshot: async () => ({ version: 1, workspaces: [] }) }, prActions: {}, engine: {}, inbox: { list: async () => ({ enabled: true, rows: [] }), noteAction: async () => undefined },
+    rpc: { validate: async (_m: string, input: unknown) => input, call: async (_m: string, input: { replyId: string }) => { ids.push(input.replyId); if (fail) throw new Error("disk full"); return { agentId: "a", agentTitle: null, at: t0 }; } } } as never);
+  const run = (a: Record<string, unknown>, tool = "reply_item") => agent.run("other", tool as never, a);
+  const plan = async (a: Record<string, unknown>, tool?: string) => (await run(a, tool) as { planId: string }).planId;
+  const args = { alert: "acme-sync/mail", words: "Why?" };
+  const planId = await plan(args);
+  await assert.rejects(run({ ...args, confirm: true, planId }), (e: Error) => /disk full/.test(e.message) && e.message.includes(planId));
+  fail = false;
+  await run({ ...args, confirm: true, planId });
+  assert.equal(ids.length, 2); assert.equal(ids[0], ids[1]);
+  await assert.rejects(run({ ...args, confirm: true, planId }), /already used/, "a confirm that went is used up");
+  // Every other planned tool still takes a new dry run: running it twice may do it twice.
+  fail = true; const other = { alert: "acme-sync/mail" }; const id = await plan(other, "dismiss_item");
+  await assert.rejects(run({ ...other, confirm: true, planId: id }, "dismiss_item"), /disk full/);
+  await assert.rejects(run({ ...other, confirm: true, planId: id }, "dismiss_item"), /already used/);
+});
+
+test("an agent Paseo says is gone stops being offered; one it can't answer for doesn't", async () => {
+  const { DaemonDirectory } = await import("../server/directory");
+  let answer: () => Promise<unknown> = async () => null;
+  const page = async () => ({ entries: [], pageInfo: { hasMore: false, nextCursor: null } });
+  const client = { fetchAgents: page, fetchWorkspaces: page, listProjects: async () => ({ projects: [] }), fetchAgent: () => answer() };
+  const directory = new DaemonDirectory((async (work: (c: unknown) => unknown) => work(client)) as never, () => clock);
+  await directory.read();
+  assert.equal(directory.isGone("helper"), false, "never asked");
+  directory.lookup(["helper"]);
+  await until(() => directory.isGone("helper"), "Paseo's answer");
+  answer = async () => { throw new Error("no daemon"); };
+  await directory.live(client as never, "other").catch(() => undefined);
+  assert.equal(directory.isGone("other"), false, "not knowing is not gone");
+  answer = async () => ({ agent: { id: "helper", status: "idle", workspaceId: "w1", labels: {} } });
+  await directory.live(client as never, "helper");
+  assert.equal(directory.isGone("helper"), false, "seen again");
+});
+
+test("words typed in the press's own millisecond stay, and the same words sent are cleared", async () => {
+  const { setDraft, getDraft } = await import("../client/question-draft");
+  let land!: () => void;
+  sentWith(() => new Promise(res => { land = () => res({ agentId: "a", agentTitle: null, at: t0 }); }));
+  const item = held({ key: "hold:same-ms" }), key = replyDraftKey({ workspaceId: workspace({ prs: [] }).id, key: "hold:same-ms" });
+  const r = await rowOf(item);
+  await press(r, /^Reply about /); await type(r, "First"); await press(r, /^Send reply$/);
+  // Stamped no later than the press, as a change in its own millisecond is: the words decide, not the clock.
+  await act(async () => { setDraft(key, { words: "First, and more" }, 1); });
+  await act(async () => { land(); });
+  assert.equal(getDraft(key)?.words, "First, and more");
+  await press(r, /^Send reply$/); await act(async () => { land(); });
+  assert.equal(getDraft(key), undefined, "sent as they are: gone");
+  await act(async () => { r.unmount(); });
+});
+
+test("two images whose short print collides are still two images", async () => {
+  const { wordsPrint } = await import("../shared/question-draft");
+  // Same length and the same 32-bit print: found by search, so the pair is checked here rather than trusted.
+  const seen = new Map<string, string>(); let pair: [string, string] | null = null;
+  for (let i = 0; !pair && i < 400_000; i++) { const s = i.toString(36).padStart(8, "A"); const p = wordsPrint(s); const was = seen.get(p); if (was) pair = [was, s]; else seen.set(p, s); }
+  assert.ok(pair, "a colliding pair");
+  const { useSendItemReply } = await import("../client/item-reply");
+  sentWith(() => { throw new Error("Lost the connection"); });
+  let send!: ReturnType<typeof useSendItemReply>;
+  const r = await draw(createElement(function Probe() { send = useSendItemReply(); return null; }, {}));
+  for (const data of [pair[0], pair[0], pair[1]]) await assert.rejects(send({ target: { workspaceId: "w", key: "print" }, title: "T" }, "Same", [{ data, mimeType: "image/png" }]));
+  const ids = sentReplies().map(i => i.replyId);
+  assert.equal(ids[0], ids[1]); assert.notEqual(ids[1], ids[2]);
   await act(async () => { r.unmount(); });
 });

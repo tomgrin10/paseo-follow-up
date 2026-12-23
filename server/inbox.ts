@@ -29,7 +29,7 @@ import { changingTurn } from "./turn-end";
 import { isCompactCommand } from "../shared/status";
 import { STALE_BRIEF } from "../shared/errors";
 import type { Question } from "../shared/questions";
-import { OFFLINE_FINISH, askExpired, cardHoldsRow, briefAnswer, briefReply, briefAsks, briefAnswers, briefOrigin, briefQuestionsEvent, sealedStep, pickBrief, shouldReopen, validPick, wholeBrief, type Brief, type BriefEvent, type BriefKind, type BriefSources, type NeedsYouRecord, type PrState } from "../shared/brief";
+import { OFFLINE_FINISH, askExpired, cardHoldsRow, briefAnswer, briefReply, briefAsks, briefAnswers, briefOrigin, briefQuestionsEvent, briefStep, sealedStep, pickBrief, shouldReopen, validPick, wholeBrief, type Brief, type BriefEvent, type BriefKind, type BriefSources, type NeedsYouRecord, type PrState } from "../shared/brief";
 import { OTHER_LABEL, isOther } from "../shared/questions";
 import { foldPointerBrief } from "../shared/needs-block";
 import { quotaResetsAt, quotaStop, type QuotaHint } from "../shared/quota-stop";
@@ -318,6 +318,7 @@ export type BriefHost = {
 };
 /** A brief's sources plus the linked question ids of the record its `agent` came from (needs_you's, or the turn's own questions). */
 type TurnSources = BriefSources & { questionIds?: string[] };
+type StartupCard = Extract<BriefEvent, { type: "create" }>;
 /** Sends one message to the brief's agent. */
 export type Send = (text: string, messageId: string) => Promise<void>;
 export type InboxOptions = {
@@ -614,7 +615,9 @@ export class Inbox {
     if (answers && words) await this.o.briefs?.sentByDeveloper?.(agent.id, words).catch(() => undefined);
     // Invariant 280: the developer wrote while the card's stored questions are open, and the words picked nothing. Only
     // the agent can tell whether they answered; the worker notes it so this turn's end can name what is still open.
-    if (answers && this.o.briefs?.replied) {
+    // An answer to one question says nothing about the card's others, so it leaves no note.
+    const text = prompt.message ? messageSender(prompt.message.text) : null;
+    if (answers && this.o.briefs?.replied && !(text?.kind === "follow-up" && text.what === "answer")) {
       const b = (await this.store.snapshot()).entries[root.rootId]?.brief;
       // A card without stored questions is named as "card" (record_answer id "card"), only while it asks: the one rule
       // recordReply takes it by (cardHoldsRow). The fallback card ("It didn't say what it needs from you") asks nothing
@@ -966,7 +969,7 @@ export class Inbox {
     if (this.queue) {
       // The reply path calls no Paseo: the workspace comes from the inbox's cached directory (the partition only groups sends).
       const key = this.cache?.agents.find(a => a.id === agentId)?.workspaceId ?? `agent:${agentId}`;
-      this.queue.enqueue({ id: briefItemId(agentId, answerId), kind: "brief", key, ref: { agentId, briefId: b.id, answerId }, messageId, text, ...(by ? { by } : {}), ...(input.images?.length ? { images: input.images } : {}), priority: "now", state: "queued" });
+      this.queue.enqueue({ id: briefItemId(agentId, answerId), kind: "brief", key, ref: { agentId, briefId: b.id, answerId }, messageId, text, by, ...(input.images?.length ? { images: input.images } : {}), priority: "now", state: "queued" });
     }
     this.after(() => this.flush(appends));
     return result;
@@ -1154,6 +1157,27 @@ export class Inbox {
     });
   }
 
+  /**
+   * The card for a turn that ended while Follow-up was offline, from what is still known. Read before start()'s
+   * write, so the flag and its card land together. Null when every question the ask links is settled already, or when
+   * its record can't make a card: one bad record never stops the start.
+   */
+  private async startupCard(agentId: string, stated: TurnSources, at: string): Promise<StartupCard | null> {
+    try {
+      const content = pickBrief(stated);
+      // The card's links to its questions, as `creator` gives them: an answer on either side settles the other.
+      const workspaceId = await this.o.briefs?.workspaceId?.(agentId).catch(() => null) ?? null;
+      const questionIds = content.source === "agent" ? stated.questionIds ?? [] : [];
+      if (workspaceId && questionIds.length) {
+        const settled = await this.o.briefs?.settledQuestions?.(workspaceId, questionIds).catch(() => null);
+        if (settled && questionIds.every(id => settled.has(id))) return null;
+      }
+      const card: StartupCard = { type: "create", id: "brief:offline", turnId: null, content, flagged: true, seq: 0, questionIds, workspaceId };
+      briefStep(null, card, at);
+      return card;
+    } catch { return null; }
+  }
+
   /** D4 on the very first start; afterwards, #20 for turns that ended while the worker was down. */
   async start(): Promise<void> {
     if (!await this.on()) return;
@@ -1166,15 +1190,29 @@ export class Inbox {
     }
     const now = this.now();
     const at = this.iso();
-    const offline: string[] = [];
+    const cards = new Map<string, StartupCard>();
     // A delegated agent's finish is quiet, but what it asked in a turn that ended while the worker was down is not.
-    const asks = new Map<string, TurnSources>();
-    for (const { agent, root } of roots) {
-      if (!root.delegated || !agent.requiresAttention || agent.attentionReason !== "finished" || !agent.attentionTimestamp) continue;
-      const stated = await this.sources(agent.id, await this.previousBriefAt(agent.id) ?? 0, null, Date.parse(agent.attentionTimestamp));
-      if (stated.agent && stated.agent.kind !== "done") asks.set(agent.id, stated);
+    const asks = new Set<string>();
+    const before = await this.store.snapshot();
+    if (this.o.briefs) for (const { agent, root } of roots) {
+      const ended = agent.requiresAttention && agent.attentionReason === "finished" ? agent.attentionTimestamp : null;
+      if (!ended) continue;
+      if (!root.delegated) {
+        // The first run makes no card for the developer's own agents. The write below decides again on the live state.
+        const card = before.importedAt && before.lastSeen && ended > before.lastSeen ? await this.startupCard(agent.id, await this.sources(agent.id, null, null), at) : null;
+        if (card) cards.set(agent.id, card);
+        continue;
+      }
+      const stated = await this.sources(agent.id, await this.previousBriefAt(agent.id) ?? 0, null, Date.parse(ended));
+      const card = stated.agent && stated.agent.kind !== "done" ? await this.startupCard(agent.id, stated, at) : null;
+      if (card) { asks.add(agent.id); cards.set(agent.id, card); }
     }
+    const appends: { agentId: string; brief: Brief }[] = [];
     await this.store.mutate(state => {
+      const addCard = (agentId: string) => {
+        const card = cards.get(agentId); const e = state.entries[agentId];
+        if (card && e?.needs) this.step(state, agentId, { ...card, id: `brief:offline:${e.lastEventAt ?? at}`, seq: e.seq }, at, appends);
+      };
       if (!state.importedAt) {
         const unsorted: string[] = [];
         for (const { agent, root } of roots) {
@@ -1189,7 +1227,7 @@ export class Inbox {
           else if (agent.requiresAttention && !(root.delegated && reason === "finished" && !asks.has(agent.id))) {
             state.entries[agent.id] = reduce(e, { type: "reconcile", detail: IMPORT_UNREAD }, since);
             // Without its card, a delegated agent's ask reads as a quiet finish and Home leaves it out.
-            if (asks.has(agent.id)) offline.push(agent.id);
+            if (asks.has(agent.id)) addCard(agent.id);
           }
           else if (idle && !root.delegated && recent(last, now) && unanswered(agent, last)) state.entries[agent.id] = reduce(e, { type: "reconcile", detail: IMPORT_UNANSWERED }, since);
           else if (idle && !root.delegated) unsorted.push(agent.id);
@@ -1213,22 +1251,12 @@ export class Inbox {
           // Paseo's updatedAt can't tell: the daemon bumps it in bulk (restarts, migrations).
           const last = agent.requiresAttention && agent.attentionReason === "finished" ? agent.attentionTimestamp ?? null : null;
           const finishedAfter = !!last && last > state.lastSeen && last > (e?.lastEventAt ?? "");
-          if (last && finishedAfter && agent.status === "idle" && (!root.delegated || asks.has(agent.id)) && !e?.goneAt) { state.entries[agent.id] = reduce(e ?? newEntry(agent.id), { type: "reconcile", detail: OFFLINE_FINISH }, last); offline.push(agent.id); }
+          if (last && finishedAfter && agent.status === "idle" && (!root.delegated || asks.has(agent.id)) && !e?.goneAt) { state.entries[agent.id] = reduce(e ?? newEntry(agent.id), { type: "reconcile", detail: OFFLINE_FINISH }, last); addCard(agent.id); }
         }
       }
       state.lastSeen = at;
     });
-    // §5.4: a turn that ended while Follow-up was offline gets its brief now, from what is still known.
-    if (this.o.briefs) for (const agentId of offline) {
-      const stated = asks.get(agentId) ?? await this.sources(agentId, null, null);
-      const content = pickBrief(stated);
-      // The card's links to its questions, as `creator` gives them: an answer on either side settles the other.
-      const workspaceId = await this.o.briefs.workspaceId?.(agentId).catch(() => null) ?? null;
-      const questionIds = content.source === "agent" ? stated.questionIds ?? [] : [];
-      const appends: { agentId: string; brief: Brief }[] = [];
-      await this.store.mutate(s => { const e = s.entries[agentId]; if (e?.needs) this.step(s, agentId, { type: "create", id: `brief:offline:${e.lastEventAt ?? at}`, turnId: null, content, flagged: true, seq: e.seq, questionIds, workspaceId }, at, appends); });
-      await this.flush(appends);
-    }
+    await this.flush(appends);
   }
 
   async act(input: InboxAction, actor: Actor = DEVELOPER): Promise<{ results: { agentId: string; ok: boolean; cameBack: boolean }[] }> {

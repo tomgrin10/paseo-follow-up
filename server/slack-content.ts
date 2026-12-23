@@ -1,4 +1,5 @@
 import type { Forward } from "../shared/channel";
+import { goesAsIs, type Picture } from "./line-images";
 
 /**
  * What one Slack DM holds besides its text (invariant 1282, `nothing-sent-to-the-line-disappears`): the messages the
@@ -58,6 +59,16 @@ function previews(a: Raw, text: string): boolean {
   return a.is_share !== true && [a.from_url, a.original_url, a.app_unfurl_url].some(u => !!str(u) && links.has(address(u)));
 }
 
+/** An image file as the line fetches it: the original when it can go, else the copies Slack made, largest first. */
+function pictureOf(f: Raw, forward?: number): Picture | null {
+  const type = str(f.mimetype);
+  if (!type.startsWith("image/")) return null;
+  const bytes = Number(f.size) || 0, original = str(f.url_private_download) || str(f.url_private);
+  const copies = ["thumb_1024", "thumb_960", "thumb_720", "thumb_480"].map(k => str(f[k])).filter(Boolean).slice(0, 2);
+  return { name: short(str(f.name) || str(f.title)) || "image", words: fileWords(f, forward !== undefined), bytes, type, ...(forward !== undefined ? { forward } : {}),
+    sources: [...(original && goesAsIs({ bytes, type }) ? [{ at: original }] : []), ...copies.map(at => ({ at, smaller: true as const }))] };
+}
+
 /** Where a forwarded message was written, as far as the event says. */
 function placeOf(a: Raw): string | null {
   if (str(a.channel_name)) return "#" + a.channel_name.replace(/^#/, "");
@@ -67,24 +78,24 @@ function placeOf(a: Raw): string | null {
   return null;
 }
 
-/** One forward, or null when nothing in it can be read. */
-function forwardOf(a: Raw): Forward | null {
+/** One forward, or null when nothing in it can be read; `images`: it holds some, so it goes even without words. */
+function forwardOf(a: Raw, images: boolean): Forward | null {
   const inner = [blocksText(a.blocks), ...list(a.message_blocks).map(m => blocksText(m.message?.blocks))].filter(Boolean).join("\n\n");
   // `text` can be a shortened preview, and the blocks the whole message: the longer one holds more of it.
   let text = [str(a.text).trim(), inner].reduce((x, y) => y.length > x.length ? y : x);
   // The preview line, "[<date>] <name>: <words>": the last resort, for an app's message with neither.
   if (!text && !list(a.files).length && !/no preview available/i.test(str(a.fallback))) text = str(a.fallback).trim();
-  if (!text) return null;
+  if (!text && !images) return null;
   const at = Math.round(Number(a.ts) * 1000);
   return { by: str(a.author_name) || str(a.author_subname) || null, where: placeOf(a), at: Number.isFinite(at) && at > 0 ? at : null, text };
 }
 
-export type SlackContent = { text: string; forwards: Forward[]; /** What can't be delivered, by name. */ undelivered: string[]; /** Characters of forwarded text left out. */ cut: number };
+export type SlackContent = { text: string; forwards: Forward[]; /** What can't be delivered, by name. */ undelivered: string[]; /** Its images, to fetch. */ pictures: Picture[]; /** Characters of forwarded text left out. */ cut: number };
 
-/** The parts of a DM event. A voice clip of the developer's own is not listed: the line transcribes it (`clipOf`). */
+/** The parts of a DM event. A picture from another site (an image block, `image_url`) is named, never fetched. A voice clip of the developer's own is not listed: the line transcribes it (`clipOf`). */
 export function slackContent(e: Raw): SlackContent {
   const typed = str(e.text).trim(), blocks = typed ? "" : blocksText(e.blocks);
-  const forwards: Forward[] = [], undelivered: string[] = [];
+  const forwards: Forward[] = [], undelivered: string[] = [], pictures: Picture[] = [];
   let left = FORWARD_MAX, cut = 0, beside = false;
   const add = (forward: Forward) => {
     const kept = forward.text.slice(0, left), over = forward.text.length - kept.length;
@@ -97,9 +108,9 @@ export function slackContent(e: Raw): SlackContent {
     const files = [...list(a.files), ...list(a.message_blocks).flatMap(m => list(m.message?.files))];
     const images = blockImages(a.blocks) + list(a.message_blocks).reduce((n, m) => n + blockImages(m.message?.blocks), 0) + (!files.length && str(a.image_url) ? 1 : 0);
     const seen = new Set<string>();
-    for (const f of files) { const id = str(f.id); if (id && seen.has(id)) continue; seen.add(id); undelivered.push(fileWords(f, true)); }
-    for (let i = 0; i < images; i++) undelivered.push("a forwarded image");
-    const forward = forwardOf(a);
+    for (const f of files) { const id = str(f.id); if (id && seen.has(id)) continue; seen.add(id); const p = pictureOf(f, forwards.length); if (p) pictures.push(p); else undelivered.push(fileWords(f, true)); }
+    for (let i = 0; i < images; i++) undelivered.push("a forwarded image that isn't a Slack file");
+    const forward = forwardOf(a, pictures.some(p => p.forward === forwards.length));
     if (!forward) { if (!files.length && !images) undelivered.push(a.is_share === true || a.is_msg_unfurl === true ? "a forwarded message with nothing readable in it" : "an attachment"); continue; }
     add(forward);
   }
@@ -107,7 +118,10 @@ export function slackContent(e: Raw): SlackContent {
   if (beside && blocks && !forwards.some(f => f.text.includes(blocks))) add({ by: null, where: null, at: null, text: blocks });
   const text = beside ? typed : typed || blocks;
   let clips = 0;
-  for (const f of list(e.files)) if (!isClip(f)) undelivered.push(fileWords(f)); else if (clips++) undelivered.push("a second voice clip");
-  if (!text && !forwards.length && !undelivered.length && !clips) undelivered.push("a message with nothing readable in it");
-  return { text, forwards, undelivered, cut };
+  for (const f of list(e.files)) {
+    const p = pictureOf(f);
+    if (p) pictures.push(p); else if (!isClip(f)) undelivered.push(fileWords(f)); else if (clips++) undelivered.push("a second voice clip");
+  }
+  if (!text && !forwards.length && !undelivered.length && !pictures.length && !clips) undelivered.push("a message with nothing readable in it");
+  return { text, forwards, undelivered, pictures, cut };
 }

@@ -277,7 +277,7 @@ test("a recorded answer's picture outlives its delivery, is read by id only, and
   await store.keep([kept!]); await store.remove([kept!]);
   assert.deepEqual(await readdir(store.dir), [], "the queue's copy is gone");
   assert.equal((await store.answerImage(kept!)).data, PNG);
-  await store.sweep([]);
+  await store.sweep(async () => []);
   assert.equal((await store.answerImage(kept!)).data, PNG, "a worker start keeps it");
   await store.drop([kept!]);
   await assert.rejects(store.answerImage(kept!), /no longer kept/);

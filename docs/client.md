@@ -1040,7 +1040,7 @@ agent. Catch up's question and More context fields are `QuestionBody` and `MoreP
   answered brief card, read once by id through `follow.answer-image`; a press opens the viewer. One that is no longer
   kept (`server/image-store.ts` `keep`: the newest 200, 100 MB in all) is a quiet "Image" chip.
 - **Before Send**: when the first image is added, the field asks `follow.image-support` once for its recipient (cached
-  per recipient for the session). A recipient that can't take images says so on the field ("Acme Agent can't take
+  per recipient for the session; a Reply asks about its item each time, since who answers it can change). A recipient that can't take images says so on the field ("Acme Agent can't take
   images; remove them to send.") and Send waits until they are removed. Never after Send.
 - **Home's search** stays one line: a paste or drop on it while the Assistant is on adds images, drawn on their own line
   under the search row with "Sent with your ask to the Assistant.", or "Send as is, or type your ask first." and a
