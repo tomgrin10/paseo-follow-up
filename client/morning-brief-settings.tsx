@@ -85,7 +85,7 @@ type SourcesState = ReturnType<typeof useSourcesView>;
 /**
  * The built-in inputs as rows of What sets your priorities, after the Compass sources: each with its role, its switch,
  * its health, and (behind its chevron) its own setting: the queue's states, the chat window, the calendar's days.
- * Servers no recipe fits follow under "Other servers", for Ask.
+ * Servers Follow-up has no built-in reads for follow under "Other servers", for Ask.
  */
 function InputRows({ view, sources, theme, compact }: { view: BriefSettingsView; sources: SourcesState; theme: Theme; compact: boolean }) {
   const tr = useText();
@@ -120,7 +120,7 @@ function InputRows({ view, sources, theme, compact }: { view: BriefSettingsView;
     <PagedRows items={[...used, ...askable]} theme={theme} compact={compact} noun="sources" row={(row, i) => <View key={row.id}>
       {i === used.length && <View style={{ paddingHorizontal: compact ? 14 : 12, paddingTop: 12, paddingBottom: 2, borderTopWidth: 1, borderTopColor: c.border, gap: 2 }}>
         <Text style={[t.meta, { color: c.foreground, fontWeight: "600" }]}>Other servers</Text>
-        <Text style={t.meta}>No recipe fits these. Preview one to see what a fast model would pick out for you.</Text>
+        <Text style={t.meta}>Your agents can also reach these. Preview one to see what it would add to your day.</Text>
       </View>}
       <SourceRow row={row} first={false} theme={theme} compact={compact} checking={checking} sweepAt={q.sweepAt} detail={detail(row)}
         busy={data!.retrying.includes(row.id) || pending?.retry === row.id}
