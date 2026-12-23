@@ -56,8 +56,8 @@ request.
 The Telegram line ([channels.md](channels.md)) is off until you connect a bot. Then the worker long-polls
 Telegram's Bot API over HTTPS (no inbound port and no webhook) and keeps a 0600 copy of the bot token in
 `plugin-data/follow-up/telegram/token`, which is never returned, logged or synced. Only paired accounts are heard.
-Their messages and voice notes reach the Assistant, or the agent they pick; a voice note is transcribed on this host
-by the dictation engine. Telegram bot chats are cloud chats, not end-to-end encrypted: what the Assistant sends you
+Their messages, voice notes and images reach the Assistant, or the agent they pick; a voice note is transcribed on this host
+by the dictation engine, and an image is kept as a file only until the agent has it. Telegram bot chats are cloud chats, not end-to-end encrypted: what the Assistant sends you
 there sits on Telegram's servers. It goes as written, from every workspace, with no per-host or per-workspace
 exclusions. The bot token is always cut out of outgoing text, and Follow-up reads no secret except that token.
 Redaction rules (`telegram_act` action `redaction`; there's no Settings screen for Telegram yet) rewrite outgoing text

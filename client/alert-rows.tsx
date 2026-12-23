@@ -92,7 +92,7 @@ export function AlertRows({ theme, compact, stacked = compact, alerts, titleOf, 
     const x = approval ? null : <DismissX theme={theme} compact={compact} label={tr("app.alertRows.remove", { alert: a.title })} onArmed={invite ? setInviteArmed : undefined} onPress={() => dismiss({ alert: id }, { restore: { need: a as unknown as { key: string }, index: items.indexOf(a) } })} />;
     const glyph = <View style={{ width: compact ? 18 : 16, alignItems: "center", paddingTop: compact ? 2 : 0 }}><Icon name={approval ? "ShieldQuestion" : invite ? "Plug" : secret ? "KeyRound" : critical ? "OctagonAlert" : "TriangleAlert"} size={compact ? 17 : 15} color={tone} /></View>;
     // Reply (everything-in-needs-you-takes-a-reply): beside the row's own button, its field under the row.
-    const reply: ItemReplyOf | null = a.canReply ? { target: { alert: id }, title: a.title, agentId: a.agentId, repliedAt: a.repliedAt,
+    const reply: ItemReplyOf | null = a.canReply ? { target: { alert: id }, title: a.title, repliedAt: a.repliedAt,
       secret: a.action?.field?.secret ? { id, name: a.action.field.label } : null } : null;
     const replyLink = reply && <ItemReplyLink reply={reply} theme={theme} compact={compact} />;
     const failed = words.failed ? <Text numberOfLines={2} style={{ color: c.statusDanger, fontSize: compact ? 13 : 12, lineHeight: compact ? 18 : 16 }}>{words.failed}</Text> : null;

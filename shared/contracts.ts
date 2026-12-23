@@ -59,7 +59,7 @@ import { hostsSeenSchema } from "./hosts-seen";
 import { usageHostsSchema, usageSeenSchema } from "./usage-fleet";
 import { releaseNotesViewSchema } from "./changelog";
 import { SCALE } from "./scale";
-import { REPLY_MAX as ITEM_REPLY_MAX, replyTargetSchema } from "./item-reply";
+import { REPLY_MAX as ITEM_REPLY_MAX, replyImageTargetSchema, replyTargetSchema } from "./item-reply";
 import { IMAGE_TYPES, imageSupportSchema, imageTargetSchema, imageUploadsSchema } from "./images";
 import { actionPlanSchema, actionResultSchema, browserCommandSchema, browserExchangeSchema, browserPrSchema, browserStatusSchema, prActionKind } from "./pr-actions";
 import { agentCommandSchema, COMMAND_SOURCES } from "./agent-commands";
@@ -242,7 +242,7 @@ export const setFollowSettingsRpc = defineRpc({ name: "follow.set-follow-setting
  * home feed, and on 0.15 the priorities poll: never a read of its own.
  */
 export const queueNeedsSchema = lazySchema(() => z.object({
-  needs: z.array(z.object({ key: z.string(), title: z.string(), url: z.string().nullable(), due: z.string().nullable(), raisedTo: z.number().nullable(), at: z.string(),
+  needs: z.array(z.object({ key: z.string(), title: z.string(), url: z.string().nullable(), ref: z.string().optional(), start: z.string().optional(), due: z.string().nullable(), raisedTo: z.number().nullable(), at: z.string(),
     reasons: z.array(z.object({ from: z.enum(["queue", "compass"]), line: z.string(), source: z.string(), note: z.string().nullable() })).min(1),
     /** Its Reply (shared/item-reply.ts): the Assistant can answer it, and when the developer last wrote about it. */ canReply: z.boolean().optional(), repliedAt: z.string().optional() })),
   timeZone: z.string(),
@@ -322,8 +322,9 @@ export const dismissQuestionRpc = defineRpc({ name: "follow.dismiss-question", i
  * agentId. Sends nothing to any agent. `name` is what the toast calls it ("Q3", or the row's title).
  */
 export const dismissRpc = defineRpc({ name: "follow.dismiss", input: lazySchema(() => z.strictObject({ workspaceId: idSchema.optional(), key: z.string().min(1).max(400).optional(), agentId: idSchema.optional(),
-  /** A "Nobody's on it" row (it has no workspace), by its issue key: the queue's raise and Compass's asks on it alike. */
-  issue: z.string().regex(/^[A-Za-z][A-Za-z0-9]*-\d+$/).max(30).optional(),
+  /** A "Nobody's on it" row (it has no workspace), by its issue key: the queue's raise and Compass's asks on it alike. Two
+   * organizations' issues with one key are told apart as `<organization>/<key>` (shared/linear-queue.ts issueId). */
+  issue: z.string().regex(/^(?:[^/\s]{1,200}\/)?[A-Za-z][A-Za-z0-9]{0,20}-\d{1,9}$/).optional(),
   /** One Compass suggestion, by its note id (New's Remove, or a row Compass alone put in Needs you). */
   compass: z.string().min(1).max(80).optional(),
   /** A Home-level row another plugin sent (no workspace Follow-up tracks), as `<source>/<key>` (shared/alerts.ts). */
@@ -515,7 +516,7 @@ export const settingsUseHostRpc = defineRpc({ name: "follow.settings-use-host", 
  * readAttachmentImage); every other source is refused.
  */
 export const attachmentImageRpc = defineRpc({ name: "follow.attachment-image", input: lazySchema(() => z.strictObject({ src: z.string().min(1).max(4096) })), output: lazySchema(() => z.object({ mimeType: z.enum(IMAGE_TYPES), data: z.string() })) });
-export const imageSupportRpc = defineRpc({ name: "follow.image-support", input: lazySchema(() => z.strictObject({ target: imageTargetSchema })), output: imageSupportSchema });
+export const imageSupportRpc = defineRpc({ name: "follow.image-support", input: lazySchema(() => z.strictObject({ target: z.union([imageTargetSchema, replyImageTargetSchema]) })), output: imageSupportSchema });
 // Your questions and Catch up's More context (docs/needs-you.md#your-questions): ask an agent, list the questions, act
 // on one, and the asked agent's reply. The ask answers once it is recorded; the send goes through the message queue.
 // With a cardKey it is More context about that card (its workspace's main agent answers); without one it is a free

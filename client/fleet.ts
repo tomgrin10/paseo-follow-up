@@ -273,7 +273,9 @@ export function ownerRpcFor(input: unknown, contract?: unknown): PluginClientCon
   if (name && ONE_HOST_RPCS.has(name)) { const rpc = assistantRpc(); if (rpc) return rpc; }
   if (!input || typeof input !== "object") return null;
   // A Reply names its item in `target` (follow.reply-item): the same ids, one level down.
-  const about = "target" in input && input.target && typeof input.target === "object" ? input.target : input;
+  const named = "target" in input && input.target && typeof input.target === "object" ? input.target : input;
+  // Its image check names the same item in `target.about` (follow.image-support).
+  const about = "about" in named && named.about && typeof named.about === "object" ? named.about : named;
   // The Assistant's own cards are on its host (invariant 478).
   if ((about as { workspaceId?: unknown }).workspaceId === ASSISTANT_CARDS) return assistantRpc();
   const { workspaceId, agentId } = about as { workspaceId?: unknown; agentId?: unknown };
