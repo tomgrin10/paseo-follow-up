@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { View } from "react-native";
 import { Icon, SettingsAction, SettingsCard, SettingsSection } from "@getpaseo/plugin/client/ui";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -86,7 +86,8 @@ export function TelegramSettings({ theme, compact }: { theme: Theme; compact: bo
     {s?.connected && <SettingsCard testID="telegram-connected">
       <View style={[pad, { flexDirection: compact ? "column" : "row", alignItems: compact ? "stretch" : "center" }]}>
         <View style={{ flexDirection: "row", alignItems: "center", gap: 8, flex: compact ? undefined : 1, minWidth: 0 }}>
-          <Icon name={trouble ? "TriangleAlert" : "CircleCheck"} size={16} color={readable(tone, c)} />
+          {/* Never squeezed by a status that wraps. */}
+          <View style={{ flexShrink: 0 }}><Icon name={trouble ? "TriangleAlert" : "CircleCheck"} size={16} color={readable(tone, c)} /></View>
           <Text style={[t.label, { flexShrink: 1 }]} testID="telegram-status">{telegramStatusLine(s, tr)}</Text>
         </View>
         {!!s.paired.length && !!s.bot && !refused && <Button theme={theme} compact={compact} icon="ExternalLink" title={tr("telegram.openChat")} onPress={() => openLinkQuietly(`https://t.me/${s.bot!.replace(/^@/, "")}`)} testID="telegram-open-chat" />}
@@ -155,20 +156,23 @@ function TokenBox({ kit, refused = false }: { kit: Kit; refused?: boolean }) {
 function Pair({ kit, s, busy, change }: { kit: Kit; s: TelegramStatus; busy: boolean; change: Change }) {
   const { theme, compact, t, tr } = kit; const c = theme.colors;
   const open = s.code?.state === "open" ? s.pairing : null;
+  const other = s.paired.length > 0, waiting = tr(other ? "telegram.setup.waitingThem" : "telegram.setup.waiting");
   if (!open) return <View style={{ flexDirection: "row", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
     <Text accessibilityRole={s.code ? "alert" : undefined} style={[t.meta, { flexShrink: 1 }]}>{tr(s.code?.state === "used-up" ? "telegram.setup.usedUp" : s.code ? "telegram.setup.expired" : "telegram.setup.youLater")}</Text>
     <Button theme={theme} compact={compact} kind="primary" title={tr("telegram.setup.newCode")} loading={busy} onPress={() => change({ action: "pair" })} testID="telegram-new-code" />
   </View>;
   return <View style={{ gap: 10 }}>
-    <Text style={t.meta}>{tr(s.paired.length ? "telegram.setup.someoneHint" : "telegram.setup.youHint")}</Text>
+    <Text style={t.meta}>{tr(other ? "telegram.setup.someoneHint" : "telegram.setup.youHint")}</Text>
     <View style={{ flexDirection: "row", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
-      <Button theme={theme} compact={compact} kind="primary" icon="ExternalLink" title={tr("telegram.setup.start")} onPress={() => openLinkQuietly(open.link)} testID="telegram-pair-open" />
+      {/* Someone else presses Start in their own Telegram: opening it in yours, already connected, would do nothing. */}
+      <View testID="telegram-pair-open">{other ? <CopyButton text={open.link} colors={c} compact={compact} look="secondary" title={tr("telegram.setup.copyLink")} label={tr("telegram.setup.copyLink")} />
+        : <Button theme={theme} compact={compact} kind="primary" icon="ExternalLink" title={tr("telegram.setup.start")} onPress={() => openLinkQuietly(open.link)} />}</View>
       <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
-        <Spinner color={c.foregroundMuted} size={12} label={tr("telegram.setup.waiting")} />
-        <Text style={t.meta}>{tr("telegram.setup.waiting")}</Text>
+        <Spinner color={c.foregroundMuted} size={12} label={waiting} />
+        <Text style={t.meta}>{waiting}</Text>
       </View>
     </View>
-    <Text style={t.meta}>{tr("telegram.setup.byCode", { bot: s.bot ?? "" })}</Text>
+    <Text style={t.meta}>{tr(other ? "telegram.setup.byCodeThem" : "telegram.setup.byCode", { bot: s.bot ?? "" })}</Text>
     <View style={{ flexDirection: "row", alignItems: "center", gap: 10 }}>
       <Text selectable accessibilityLabel={open.code.split("").join(" ")} testID="telegram-code" style={{ fontFamily: "monospace", fontSize: 28, lineHeight: 36, letterSpacing: 6, fontWeight: "700", color: c.foreground }}>{open.code}</Text>
       <CopyButton text={open.code} colors={c} compact={compact} look="secondary" />
@@ -182,6 +186,10 @@ function Details({ kit, s, refused, busy, change, pad }: { kit: Kit; s: Telegram
   const { theme, compact, t, tr } = kit;
   const act = useRoutedRpc(telegramActRpc);
   const set = useOptimisticSetting({ queryKey: KEY, write: (input: Switched) => act(input), apply: (now: TelegramStatus, input: Switched) => input.action === "reactions" ? { ...now, reactions: input.enable_reactions } : { ...now, questions: input.enable_questions } });
+  const row = (id: "telegram.reactions" | "telegram.questions", control: ReactNode) => <View style={{ flexDirection: "row", alignItems: "center", gap: 10 }}>
+    <View style={{ flex: 1, minWidth: 0, gap: 2 }}><Text style={t.label}>{tr(id)}</Text><Text style={t.meta}>{tr(`${id}Hint`)}</Text></View>
+    {control}
+  </View>;
   return <View style={[pad, { gap: 14 }]} testID="telegram-more">
     {!!s.paired.length && <View style={{ gap: 6 }}>
       <Text style={t.label}>{tr("telegram.people")}</Text>
@@ -192,8 +200,8 @@ function Details({ kit, s, refused, busy, change, pad }: { kit: Kit; s: Telegram
       {!refused && !s.code && <View style={{ flexDirection: "row" }}><Button theme={theme} compact={compact} title={tr("telegram.someoneElse")} loading={busy} onPress={() => change({ action: "pair" })} testID="telegram-someone" /></View>}
     </View>}
     {!!s.dropped && <Text style={t.meta}>{tr("telegram.dropped", { count: s.dropped })}</Text>}
-    <Switch theme={theme} compact={compact} label={tr("telegram.reactions")} hint={tr("telegram.reactionsHint")} value={s.reactions} onChange={on => set.mutate({ action: "reactions", enable_reactions: on })} />
-    <Switch theme={theme} compact={compact} label={tr("telegram.questions")} hint={tr("telegram.questionsHint")} value={s.questions} onChange={on => set.mutate({ action: "questions", enable_questions: on })} />
+    {row("telegram.reactions", <Switch theme={theme} compact={compact} label="" accessibilityLabel={tr("telegram.reactions")} hint={tr("telegram.reactionsHint")} value={s.reactions} onChange={on => set.mutate({ action: "reactions", enable_reactions: on })} />)}
+    {row("telegram.questions", <Switch theme={theme} compact={compact} label="" accessibilityLabel={tr("telegram.questions")} hint={tr("telegram.questionsHint")} value={s.questions} onChange={on => set.mutate({ action: "questions", enable_questions: on })} />)}
     {!refused && <View style={{ gap: 6 }}>
       <Text style={t.label}>{tr("telegram.setup.box")}</Text>
       <Text style={t.meta}>{tr("telegram.replace")}</Text>
