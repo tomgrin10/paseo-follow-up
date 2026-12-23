@@ -1022,7 +1022,7 @@ agent. Catch up's question and More context fields are `QuestionBody` and `MoreP
   A paste past a cap is refused at once with the reason under the field ("6 images is the most one message takes.",
   "That image is 7.2 MB; the most is 5 MB." then "Nothing was added."), and nothing is added.
 - **Before Send**: when the first image is added, the field asks `follow.image-support` once for its recipient (cached
-  per recipient for the session). A recipient that can't take images says so on the field ("Acme Agent can't take
+  per recipient for the session; a Reply asks about its item each time, since who answers it can change). A recipient that can't take images says so on the field ("Acme Agent can't take
   images; remove them to send.") and Send waits until they are removed. Never after Send.
 - **Home's search** stays one line: a paste or drop on it while the Assistant is on adds images, drawn on their own line
   under the search row with "Sent with your ask to the Assistant."

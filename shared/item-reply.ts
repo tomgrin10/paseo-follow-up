@@ -7,6 +7,7 @@ import type { Workspace } from "./model";
 import { clipText } from "./clip-text";
 import { isSecretRowKey, SECRET_SOURCE } from "./secret-requests";
 import { groupNeeds } from "./needs-group";
+import { allQuestions } from "./outside-run";
 
 /**
  * A Reply on anything put in front of the developer (everything-in-needs-you-takes-a-reply, docs/needs-you.md#reply-to-anything):
@@ -65,6 +66,9 @@ export const replyTargetSchema = lazySchema(() => { const id = z.string().min(1)
   z.strictObject({ agentId: id, permission: z.string().trim().min(1).max(400), request: id.optional() }),
 ]); });
 export type ReplyTarget = z.infer<typeof replyTargetSchema>;
+/** Whether images can go with a Reply (follow.image-support): asked about the item, so the worker checks the agent a send would reach. */
+export const replyImageTargetSchema = lazySchema(() => z.strictObject({ kind: z.literal("reply"), about: replyTargetSchema }));
+export type ReplyImageTarget = z.infer<typeof replyImageTargetSchema>;
 
 /** One key per item, for its mark and its draft. */
 export const replyKey = (t: ReplyTarget): string =>
@@ -172,7 +176,7 @@ export function replyRecipient(target: ReplyTarget, x: ReplyWorld): ReplyTo | { 
   if (route.to === "answer") return { refusal: `${item.title} is a question: answer it with Something else and your words.` };
   const agentId = item.kind === "alert" ? first(item.agentId)
     : item.kind === "stuck" ? first(w.outsideRun?.agentId)
-    : item.kind === "answer" ? first((w.questions ?? []).find(q => q.id === item.questionId)?.askedBy)
+    : item.kind === "answer" ? first(allQuestions(w).find(q => q.id === item.questionId)?.askedBy)
     : first();
   return { agentId, workspaceId: w.id, title: item.title, what: item.kind === "alert" ? alertWhat({ source: item.source, key: item.alertKey }) : route.what,
     says: item.detail || null, secret: item.kind === "alert" && item.field?.secret ? { name: item.field.label } : null };

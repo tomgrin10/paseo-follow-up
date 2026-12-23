@@ -8,6 +8,8 @@ import { join } from "node:path";
 import { openHomeRow } from "../ui-home.mjs";
 
 let kit;
+/** A desktop drive's window: DESKTOP's width at that moment, so a wide copy is drawn wide (scripts/screenshots.mjs `shoot`). */
+const fit = (page, vp) => page.setViewportSize(vp.width < 768 ? vp : { width: kit.DESKTOP.width, height: Math.max(vp.height, kit.DESKTOP.height) });
 const rpc = (name, input) => ({ rpc: name, input });
 const msg = text => ({ item: { type: "assistant_message", text } });
 const TESTS = { key: "re-tests", project: "app", title: "acme-invoice-tests", minute: 91, prompt: "EX-611: run the invoice tests against the provider's test mode.",
@@ -36,7 +38,7 @@ async function shots({ shoot: shootAny, call, seeded, dataHome }) {
   const { DESKTOP, PHONE, actPlanned, failures, log, openHome, openChat, pick, briefSinceQueue, clockFile, setDaemonClock, until } = kit;
   const before = process.argv.includes("--re-before");
   const tag = before ? "before-re" : "re";
-  const shoot = (name, vp, theme, drive, extra = {}) => shootAny(`${tag}-${name}-${theme}`, vp, theme, drive, { noWide: "a reply sent or typed on the first copy would show on the second",
+  const shoot = (name, vp, theme, drive, extra = {}) => shootAny(`${tag}-${name}-${theme}`, vp, theme, drive, {
     init: () => { try { localStorage.setItem("@paseo:plugin-execution-approval-bypass", "true"); } catch { /* none */ } }, ...extra });
   const ws = key => seeded.workspaces.find(w => w.key === key);
   const tests = ws("re-tests");
@@ -61,12 +63,12 @@ async function shots({ shoot: shootAny, call, seeded, dataHome }) {
     if (words) await field(page).fill(words);
   };
   const cancel = async page => { const x = one(page.getByRole("button", { name: "Close the reply without sending" })); if (await x.count()) await x.click(); };
-  const panel = async (page, w) => { await page.setViewportSize(wide); await openChat(page, w.title, w.prompt); await page.keyboard.press("Control+k"); await page.keyboard.type("Follow-up: open in the side panel");
+  const panel = async (page, w) => { await fit(page, wide); await openChat(page, w.title, w.prompt); await page.keyboard.press("Control+k"); await page.keyboard.type("Follow-up: open in the side panel");
     await one(page.getByText("Follow-up: open in the side panel")).waitFor(); await page.keyboard.press("Enter"); };
-  const home = async (page, w, vp) => { await openHome(page); await page.setViewportSize(vp); await openHomeRow(page, w.title); };
+  const home = async (page, w, vp) => { await openHome(page); await fit(page, vp); await openHomeRow(page, w.title); };
   for (const theme of ["light", "dark"]) {
-    await shoot("home-rows", wide, theme, async page => { await page.setViewportSize(wide); await openHome(page); await one(page.getByText(/^Install and start Send to Paseo/)).waitFor({ timeout: 60_000 }); await settle(page, "home-rows"); });
-    await shoot("home-install-open", wide, theme, async page => { await page.setViewportSize(wide); await openHome(page); await one(page.getByText(/^Install and start Send to Paseo/)).waitFor({ timeout: 60_000 }); await open(page, INSTALL, WORDS); await settle(page, "home-install-open"); });
+    await shoot("home-rows", wide, theme, async page => { await fit(page, wide); await openHome(page); await one(page.getByText(/^Install and start Send to Paseo/)).waitFor({ timeout: 60_000 }); await settle(page, "home-rows"); });
+    await shoot("home-install-open", wide, theme, async page => { await fit(page, wide); await openHome(page); await one(page.getByText(/^Install and start Send to Paseo/)).waitFor({ timeout: 60_000 }); await open(page, INSTALL, WORDS); await settle(page, "home-install-open"); });
     await shoot("home-secret", wide, theme, async page => { await home(page, tests, wide); await row(page).waitFor({ timeout: 60_000 }); await settle(page, "home-secret"); });
     await shoot("panel-secret", wide, theme, async page => { await panel(page, TESTS); await row(page).waitFor({ timeout: 60_000 }); await settle(page, "panel-secret"); });
     await shoot("panel-secret-open", wide, theme, async page => { await panel(page, TESTS); await row(page).waitFor({ timeout: 60_000 }); await open(page, SECRET, WORDS); await settle(page, "panel-secret-open"); });
@@ -74,7 +76,7 @@ async function shots({ shoot: shootAny, call, seeded, dataHome }) {
     await shoot("panel-key", wide, theme, async page => { await panel(page, TESTS); await row(page).waitFor({ timeout: 60_000 }); await open(page, SECRET, `here it is ${FAKE_KEY}`); await settle(page, "panel-key"); });
     await shoot("panel-merge", wide, theme, async page => { await panel(page, merge); await one(page.getByText("#255 is approved")).waitFor({ timeout: 60_000 }); await open(page, MERGE, "Hold this until the docs are in."); await settle(page, "panel-merge"); await cancel(page); });
     await shoot("home-permission", wide, theme, async page => { await home(page, ws("re-perm"), wide); await one(page.getByText(/Run the report backfill on staging/)).waitFor({ timeout: 60_000 }); await open(page, PERMIT, "Do October first, it's smaller."); await settle(page, "home-permission"); });
-    await shoot("phone-home", PHONE, theme, async page => { await openHome(page); await page.setViewportSize(PHONE); await one(page.getByText(/^Install and start Send to Paseo/)).waitFor({ timeout: 60_000 }); await settle(page, "phone-home"); });
+    await shoot("phone-home", PHONE, theme, async page => { await openHome(page); await fit(page, PHONE); await one(page.getByText(/^Install and start Send to Paseo/)).waitFor({ timeout: 60_000 }); await settle(page, "phone-home"); });
     await shoot("phone-secret", PHONE, theme, async page => { await home(page, tests, PHONE); await row(page).waitFor({ timeout: 60_000 }); await settle(page, "phone-secret"); });
     await shoot("phone-secret-open", PHONE, theme, async page => { await home(page, tests, PHONE); await row(page).waitFor({ timeout: 60_000 }); await open(page, SECRET, WORDS); await settle(page, "phone-secret-open"); });
     await shoot("phone-merge", PHONE, theme, async page => { await home(page, merge, PHONE); await one(page.getByText("#255 is approved")).waitFor({ timeout: 60_000 }); await settle(page, "phone-merge"); });
@@ -84,9 +86,11 @@ async function shots({ shoot: shootAny, call, seeded, dataHome }) {
   if (!before) {
   // The send: both rows stay, each says "You replied".
   for (const target of [{ workspaceId: tests.workspaceId, card: "plan" }]) await call("follow.reply-item", { target, words: "Looks right.", replyId: "shots-reply-card" });
+  let secretSent = false;
   for (const theme of ["light", "dark"]) await shoot("panel-replied", wide, theme, async page => {
     await panel(page, TESTS); await row(page).waitFor({ timeout: 60_000 });
-    if (theme === "light") { await open(page, SECRET, WORDS); await one(page.getByRole("button", { name: "Send reply" })).click(); await field(page).waitFor({ state: "detached", timeout: 15_000 }).catch(() => failures.push("reply-everywhere: the reply didn't send")); }
+    // Sent once; every later copy draws the mark the worker keeps.
+    if (!secretSent) { secretSent = true; await open(page, SECRET, WORDS); await one(page.getByRole("button", { name: "Send reply" })).click(); await field(page).waitFor({ state: "detached", timeout: 15_000 }).catch(() => failures.push("reply-everywhere: the reply didn't send")); }
     await one(page.getByText(/^You replied · /)).waitFor({ timeout: 15_000 }).catch(() => failures.push(`reply-everywhere: no mark (${theme})`)); await page.waitForTimeout(4500); await settle(page, "panel-replied");
   });
   for (const theme of ["light", "dark"]) await shoot("phone-replied", PHONE, theme, async page => {
@@ -107,12 +111,12 @@ async function shots({ shoot: shootAny, call, seeded, dataHome }) {
   const NOBODY = /^Needs you: ACME-142, nobody's on it/;
   const ASK = /^Reply about Retry failed charges/;
   for (const [name, vp] of [["home-nobody", wide], ["phone-nobody", PHONE]]) for (const theme of ["light", "dark"]) await shoot(name, vp, theme, async page => {
-    await openHome(page); await page.setViewportSize(vp); const r = one(page.getByLabel(NOBODY)); await r.waitFor({ timeout: 60_000 }); await r.scrollIntoViewIfNeeded();
+    await openHome(page); await fit(page, vp); const r = one(page.getByLabel(NOBODY)); await r.waitFor({ timeout: 60_000 }); await r.scrollIntoViewIfNeeded();
     if (theme === "light") await open(page, ASK, "Give this to the billing agent."); await settle(page, name); });
   const c = JSON.parse(await fs.readFile(clockFile, "utf8")); await setDaemonClock(Math.round(c.fake + (Date.now() - c.real) * c.rate) + 25 * 86_400_000);
   await until("the old tasks", async () => (await call("follow.still-needed", {})).tasks.length >= 2, { tries: 120, every: 500 });
   for (const [name, vp] of [["home-still", wide], ["phone-still", PHONE]]) for (const theme of ["light", "dark"]) await shoot(name, vp, theme, async page => {
-    await openHome(page); await page.setViewportSize(vp); const b = one(page.getByRole("button", { name: /^Show the \d+ tasks/ })); await b.waitFor({ timeout: 60_000 }); await b.click();
+    await openHome(page); await fit(page, vp); const b = one(page.getByRole("button", { name: /^Show the \d+ tasks/ })); await b.waitFor({ timeout: 60_000 }); await b.click();
     await one(page.getByRole("button", { name: "Keep" })).waitFor({ timeout: 10_000 }); if (theme === "light") await open(page, /^Reply about Ask Ravi/, "Ask Dana instead, Ravi is away."); await settle(page, name); });
 }
 
@@ -126,7 +130,7 @@ async function assistantSecret({ shoot, call, agentId, wide, one, open, field, s
     await page.goto(`${kit.ORIGIN}/settings/sidebar`);
     await one(page.getByText("Default view", { exact: true })).click();
     await page.getByText("Follow-up: Needs you", { exact: true }).last().click();
-    await kit.openHome(page); await page.setViewportSize(vp); await page.waitForTimeout(400);
+    await kit.openHome(page); await fit(page, vp); await page.waitForTimeout(400);
     const view = page.getByTestId("plugin-sidebar-view").filter({ visible: true }).first();
     for (let i = 0; i < 3 && !await view.isVisible().catch(() => false); i++) {
       const lead = await page.evaluate(() => [...document.querySelectorAll('[role="button"], button')].map(b => b.getBoundingClientRect()).filter(r => r.width && r.top < 100 && r.left < 120)

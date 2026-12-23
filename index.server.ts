@@ -54,7 +54,7 @@ import { filterOf } from "./shared/filters";
 import { workspaceNow } from "./shared/now";
 import { assistantAlerts, liveNeedItems, needsYou } from "./shared/attention";
 import { homeReplies, repliedAt } from "./shared/item-reply";
-import { sendReply } from "./server/item-reply";
+import { replyReader, sendReply, type ItemReplyDeps } from "./server/item-reply";
 import { stableMessageId } from "./server/delivery";
 import { alertId, type Alert } from "./shared/alerts";
 import type { SortMode } from "./shared/sort";
@@ -2840,6 +2840,12 @@ export default function contribute(host: PluginServerContext) {
   handle(rpc.imageSupportRpc, async ({ target }) => {
     await requireReady();
     const agentOf = (id: string | null | undefined) => id ? gateway.directory.cached(id) ?? null : null;
+    if (target.kind === "reply") {
+      const id = await replyReader(replyWorld, target.about);
+      if (!id) return imageSupport(null);
+      // Paseo can't say who it is: never a reason to hold the images back (unknown-is-not-off).
+      try { return imageSupport(agentOf(id) ?? await withDaemon(client => gateway.directory.live(client, id))); } catch { return { ok: true, provider: null, reason: null }; }
+    }
     if (target.kind === "provider") return imageSupport({ provider: target.provider });
     if (target.kind === "agent") return imageSupport(agentOf(target.agentId));
     if (target.kind === "workspace") {
@@ -3860,7 +3866,7 @@ export default function contribute(host: PluginServerContext) {
   // asked once, for the next read), and the send looks it up before anything goes out.
   const replyDrawn = async (named: string[]) => {
     gateway.directory.lookup(named);
-    return { assistant: await replyAssistant(), alive: (id: string) => { const a = gateway.directory.cached(id) ?? gateway.directory.withArchived([id], [])[0]; return !a || !(a as { archivedAt?: string | null }).archivedAt; } };
+    return { assistant: await replyAssistant(), alive: (id: string) => { const a = gateway.directory.cached(id) ?? gateway.directory.withArchived([id], [])[0]; return a ? !(a as { archivedAt?: string | null }).archivedAt : !gateway.directory.isGone(id); } };
   };
   const homeAlerts = async (): Promise<Alert[]> => {
     const rows = await homeRows();
@@ -3873,18 +3879,26 @@ export default function contribute(host: PluginServerContext) {
       return { ...a, canReply: homeReplies(a, reach), ...(at ? { repliedAt: at } : {}), ...(tasks ? { tasks } : {}) };
     }));
   };
+  /** What a Reply is about and who can answer it, as it is now: the send and its image check read the same. */
+  const replyWorld: Pick<ItemReplyDeps, "world" | "look"> = {
+    world: async t => {
+      const [snapshot, assistant] = await Promise.all([store.snapshot(), replyAssistant()]);
+      const shown = "card" in t ? (await cards.list(t.workspaceId)).cards.find(x => x.id === t.card) : undefined;
+      return { workspaces: questionHolders(snapshot), home: "alert" in t ? await homeRows() : [], issues: "issue" in t ? (await nobodyOnIt())?.needs ?? [] : [], items: w => liveNeedItems(w, Date.now()), assistant, alive: replyAlive, card: () => shown ? { title: shown.title, by: shown.by } : null };
+    },
+    look: id => withDaemon(async client => { const a = await gateway.directory.live(client, id); return !!a && !a.archivedAt; }),
+  };
   handle(rpc.replyItemRpc, async ({ target, words, replyId, images }, context) => {
     await requireReady(); seen(context.paseo);
     const actor = actorOf(context);
     return withImages(images, async refs => {
       const { agentId, at } = await sendReply({
-        world: async t => {
-          const [snapshot, assistant] = await Promise.all([store.snapshot(), replyAssistant()]);
-          const shown = "card" in t ? (await cards.list(t.workspaceId)).cards.find(x => x.id === t.card) : undefined;
-          return { workspaces: questionHolders(snapshot), home: "alert" in t ? await homeRows() : [], issues: "issue" in t ? (await nobodyOnIt())?.needs ?? [] : [], items: w => liveNeedItems(w, Date.now()), assistant, alive: replyAlive, card: () => shown ? { title: shown.title, by: shown.by } : null };
+        ...replyWorld,
+        taken: async id => { const i = await queue.taken(`reply:${id}`, stableMessageId(`reply:${id}`)); return i?.ref.replyTitle && i.ref.agentId ? { agentId: i.ref.agentId, title: i.ref.replyTitle, workspaceId: i.ref.replyWorkspace ?? null } : null; },
+        send: async (to, text, key, by, kept) => {
+          const item = messageItem(to.agentId, text, stableMessageId(`reply:${key}`), by, kept);
+          return queue.enqueueOnce(`reply:${key}`, { ...item, ref: { ...item.ref, replyTitle: to.title, ...(to.workspaceId ? { replyWorkspace: to.workspaceId } : {}) } });
         },
-        look: id => withDaemon(async client => { const a = await gateway.directory.live(client, id); return !!a && !a.archivedAt; }),
-        send: async (to, text, key, by, kept) => queue.enqueueOnce(`reply:${key}`, messageItem(to, text, stableMessageId(`reply:${key}`), by, kept)),
         mutate: (id, work) => store.mutateWorkspace(id, work),
         markHome: (id, title, when) => alerts.markReplied(id, title, when),
       }, { target, words, replyId, images: refs }, actor);
