@@ -8,15 +8,17 @@ import { Fragment } from "react";
 import { QueryClientProvider } from "@tanstack/react-query";
 import { testQueryClient } from "./support/query-client";
 import type { OnboardingView } from "../shared/onboarding";
+import { NOTES_SEEN_KEY } from "../shared/changelog";
 import { SETUP_CLOSED_KEY } from "../shared/setup-popup";
 import { act, create, createElement, theme, type Rendered } from "./support/render";
 import { until } from "./support/until";
 
 const { rpc, rpcCalls } = await import("./support/native/plugin-client.mjs" as string) as { rpc: { reply: (name: string, input: unknown) => unknown }; rpcCalls: { name: string; input: unknown }[] };
-const { HostPanelActive, Modal } = await import("./support/native/plugin-ui.mjs" as string) as { HostPanelActive: { Provider: unknown }; Modal: unknown };
+const { HostPanelActive, Modal, refusals } = await import("./support/native/plugin-ui.mjs" as string) as { HostPanelActive: { Provider: unknown }; Modal: unknown; refusals: { count: number } };
 const { SetupGate, resetSetupSession } = await import("../client/setup-gate");
 const { WhatsNewGate } = await import("../client/release-notes");
-const { deviceStorage, setViewStatus } = await import("../shared/settings-nav");
+const { REFUSED_RETRY_MS } = await import("../client/layer");
+const { deviceStorage, localViewStorage, setViewStatus } = await import("../shared/settings-nav");
 setViewStatus("none");
 
 let setup: OnboardingView;
@@ -25,7 +27,7 @@ const over = (): OnboardingView => ({ ...reopened(), status: "done", step: "intr
 rpc.reply = (name: string, input: unknown) => {
   if (name === "follow.onboarding") return setup;
   if (name === "follow.set-onboarding") { if ((input as { action: string }).action === "close") setup = over(); return setup; }
-  if (name === "follow.release-notes") return { version: "2.5.0", name: "Follow-up", installKind: "npm", previous: "2.4.0", updatedAt: null, hostSeen: "2.4.0", enable_whats_new: true, notes: [{ version: "2.5.0", date: "2026-11-20", items: ["A change."] }], releases: null };
+  if (name === "follow.release-notes" || name === "follow.whats-new-seen") return { version: "2.5.0", name: "Follow-up", installKind: "npm", previous: "2.4.0", updatedAt: null, hostSeen: "2.4.0", enable_whats_new: true, notes: [{ version: "2.5.0", date: "2026-11-20", items: ["A change."] }], releases: null };
   if (name === "follow.works-well") return { plugins: [], canInstall: true, checkedAt: "2026-11-26T10:00:00.000Z" };
   if (name === "follow.onboarding-checks") return { checks: [], checkedAt: "2026-11-26T10:00:00.000Z" };
   if (name === "follow.pr-workflow" || name === "follow.reviewer-settings") return { repos: [], config: { defaults: [], repos: {} } };
@@ -34,6 +36,8 @@ rpc.reply = (name: string, input: unknown) => {
   if (name === "follow.follow-settings") return { workspaces: [], enable_follow_every: true, enable_auto_sends_default: false };
   return {};
 };
+/** A page that hasn't closed these notes yet. */
+const seeNotesAgain = () => { delete (globalThis as Record<symbol, unknown>)[Symbol.for("paseo-follow-up.whats-new")]; for (const s of [deviceStorage, localViewStorage]) s.set(NOTES_SEEN_KEY, undefined as never); };
 const calls = (name: string) => rpcCalls.filter(c => c.name === name).length;
 const titles = (r: Rendered) => r.root.findAll(n => n.type === "Text" && typeof n.props.children === "string").map(n => n.props.children as string);
 const setupShown = (r: Rendered) => titles(r).some(t => t.startsWith("Set up Follow-up"));
@@ -91,3 +95,27 @@ test("with only the closed sidebar mounted, setup waits and shows once the sideb
   await shows(() => setupShown(r), "setup shows in the open sidebar");
   await act(async () => { r.unmount(); });
 });
+
+// Setup's own reads go stale while it waits, so a retry that mounted it would read them again (invariant 18).
+for (const [name, gate] of [["setup", SetupGate], ["What's new", WhatsNewGate]] as const) {
+  test(`behind a closed drawer, ${name} asks the host again and again without one RPC`, async t => {
+    resetSetupSession(); deviceStorage.set(SETUP_CLOSED_KEY, null as never);
+    setup = gate === SetupGate ? reopened() : over();
+    seeNotesAgain();
+    t.mock.timers.enable({ apis: ["setTimeout", "Date"], now: Date.now() });
+    const pass = async (ms: number) => { await act(async () => { t.mock.timers.tick(ms); }); await settle(); };
+    const first = refusals.count;
+    const { r, set } = await phone(gate, { home: false });
+    // The first attempt mounts the real sheet and may read, once; its replies come on mocked timers too.
+    for (let i = 0; i < 20; i++) await pass(10);
+    assert.ok(refusals.count > first, "the first attempt was refused");
+    const before = rpcCalls.length; const asked = refusals.count;
+    for (let i = 0; i < 40; i++) await pass(REFUSED_RETRY_MS);
+    assert.ok(refusals.count - asked >= 20, `the host was asked again (${refusals.count - asked})`);
+    assert.deepEqual(rpcCalls.slice(before).map(c => c.name), [], "and nothing was read");
+    await set({ home: false, drawerOpen: true });
+    for (let i = 0; i < 3; i++) await pass(REFUSED_RETRY_MS);
+    assert.ok(gate === SetupGate ? setupShown(r) : notesShown(r), "it shows once the drawer opens");
+    await act(async () => { r.unmount(); });
+  });
+}

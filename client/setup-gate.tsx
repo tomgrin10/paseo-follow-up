@@ -12,7 +12,7 @@ import { Setup, TITLES, onboardingKey, useOnboarding, type SetupDeps } from "./o
 import { ReleaseNotesSheet, useReleaseNotes } from "./release-notes";
 import { reopenSetup, resetSetupSession, setupClosed, setupSession, useSetupSession } from "./setup-ui";
 import { useViewVersion } from "./view-store";
-import { useHostOverlayClear, useRefused } from "./layer";
+import { SheetProbe, useHostOverlayClear, useRefused } from "./layer";
 
 export { resetSetupSession };
 
@@ -42,7 +42,7 @@ export function SetupGate({ surface, theme, compact, deps = {} }: { surface: str
     void act({ action: "close" }).then(next => cache.setQueryData(onboardingKey, next), () => { told.current = false; });
   }, [view?.show, view?.closed, closed, act, cache]);
   // A surface whose sheet the host refused (a closed phone sidebar) leaves setup to one on screen (invariant a-close-is-a-press).
-  const { refused, onRefused } = useRefused(() => { if (setupSession.get().owner === surface) setupSession.set({ owner: null }); });
+  const { refused, probing, onRefused, onDrawn } = useRefused(() => { if (setupSession.get().owner === surface) setupSession.set({ owner: null }); });
   useEffect(() => {
     if (decision === "open" && !refused && session.owner == null) setupSession.set({ owner: setupOwner(session.owner, surface) });
   }, [decision, session.owner, surface, refused]);
@@ -51,6 +51,7 @@ export function SetupGate({ surface, theme, compact, deps = {} }: { surface: str
   // aside while one opens over it (our-layers-never-fight-the-host, invariant 431).
   const clear = useHostOverlayClear(decision === "open" && session.owner === surface && !!view);
   if (decision !== "open" || session.owner !== surface || !view) return null;
+  if (probing) return <SheetProbe open={clear} onRefused={onRefused} onDrawn={onDrawn} />;
   const full: SetupDeps = {
     openSettings: deps.openSettings ?? (() => undefined), openHome: deps.openHome, name: notes?.name,
     whatsNew: notes ? { version: notes.version, open: () => setNotesOpen(true) } : null,
