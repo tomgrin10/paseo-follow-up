@@ -14,7 +14,7 @@ import type { Priority } from "./priorities";
 import { githubRefsIn, prRef } from "./forge";
 import { keysFromBranch, linearKeyMatches, linearKeysIn } from "./about";
 import { lazySchema } from "./lazy-schema";
-import { channelWords } from "./channel";
+import { ownWords } from "./agent-text.mjs";
 
 /**
  * The Overseer (1.4.0-beta.0): one long-lived agent the developer talks to about the work and the other agents.
@@ -432,14 +432,14 @@ function answeredDecisions(text: string): AnsweredDecision[] | null {
 }
 
 /** "Something else" in the developer's own words, or null for any other pick. */
-const ownWords = (d: AnsweredDecision) => d.choice === OTHER_LABEL ? d.words ?? d.label?.replace(/^"|"$/g, "") ?? null : null;
+const otherWords = (d: AnsweredDecision) => d.choice === OTHER_LABEL ? d.words ?? d.label?.replace(/^"|"$/g, "") ?? null : null;
 /**
  * The keys one answered decision starts, [] when it starts work without naming any, or null when it starts nothing.
  * The gate and the note that goes to the new agent both read this, so a skipped decision's note never goes along.
  */
 function decisionStart(d: AnsweredDecision, teams?: Teams): string[] | null {
   // "Something else" reads like a chat message about that decision.
-  const words = ownWords(d);
+  const words = otherWords(d);
   const own = words ? startApproval(words, d.question, teams) : null;
   if (!own && (d.choice === OTHER_LABEL || !startsWork(d.label, d.question))) return null;
   return own?.keys ?? startKeys([d.question], teams);
@@ -463,7 +463,7 @@ function cardApproval(text: string, teams?: Teams): StartApproval | null | undef
  * these up", approves the keys it named.
  */
 export function startApproval(message: string | null | undefined, proposal?: string | null, teams?: Teams): StartApproval | null {
-  const m = (message ?? "").trim();
+  const m = ownWords((message ?? "").trim()); // never a message they forwarded (invariant 1282)
   if (!m) return null;
   const card = cardApproval(m, teams);
   if (card !== undefined) return card;
@@ -492,7 +492,7 @@ export function startApproval(message: string | null | undefined, proposal?: str
  * handoff that names a key still needs that key approved, as any start does.
  */
 export function asksForWork(message: string | null | undefined): boolean {
-  const m = channelWords((message ?? "").trim());
+  const m = ownWords((message ?? "").trim());
   if (!m || m.startsWith(ANSWER_PREFIX)) return false;
   return clauses(m).some(clause => {
     const c = clause.replace(OPENER, "").trim();
@@ -507,12 +507,12 @@ export function asksForWork(message: string | null | undefined): boolean {
  * reads it itself.
  */
 export function developerNote(message: string | null | undefined, key: string | null, teams?: Teams): string | null {
-  const m = (message ?? "").trim();
+  const m = ownWords((message ?? "").trim());
   if (!m) return null;
   if (m.startsWith(ANSWER_PREFIX)) {
     const starts = (answeredDecisions(m) ?? []).map(d => ({ d, keys: decisionStart(d, teams) })).filter(s => s.keys);
     const named = key ? starts.filter(s => s.keys!.some(k => sameStart(k, startKeyOf(key)))) : [];
-    return (named.length ? named : starts.length === 1 ? starts : []).map(({ d }) => (d.words ?? ownWords(d))?.trim()).filter(Boolean).join("\n") || null;
+    return (named.length ? named : starts.length === 1 ? starts : []).map(({ d }) => (d.words ?? otherWords(d))?.trim()).filter(Boolean).join("\n") || null;
   }
   const kept = m.split(/[.!?;]+(?=\s|$)|\n+|,\s*/).filter(f => {
     const lower = f.toLowerCase().trim();

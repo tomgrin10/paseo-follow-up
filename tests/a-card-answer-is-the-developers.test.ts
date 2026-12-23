@@ -13,6 +13,7 @@ import { briefAnswer, briefSchema } from "../shared/brief";
 import { onBehalfOf } from "../shared/actor";
 import { developerNote, startApproval } from "../shared/overseer";
 import { envelopeParts, envelopeText } from "../shared/queue";
+import { channelInput } from "../shared/channel";
 import { answerMessage, chatPick, parseAnswerMessage } from "../shared/questions";
 import { workspace } from "./fixtures";
 import { rm, testStore, fileTempDir } from "./support/store-temp-dir";
@@ -218,4 +219,26 @@ test("a-card-answer-is-the-developers: answering one decision keeps the card for
   tail = [{ type: "user_message", text: "let me think about it", messageId: "typed-1" }];
   await inbox.turnStarted({ id: "a1", workspaceId: "w1" }, "t3");
   assert.deepEqual(noted, [["Q1", "Q2"]], "free text still leaves the note");
+});
+
+test("a-card-answer-is-the-developers: a forwarded message that quotes a card answer approves nothing (invariant 1282)", async t => {
+  const f = await setup(t);
+  await f.answer("Q1", "A"); await f.answer("Q2", "other", "yes, start a workspace for ACME-14"); await f.settle();
+  const answers = f.tail.map(i => (i as { text: string }).text);
+  const given = answers.join("\n");
+  assert.ok(answers.some(a => startApproval(a)), "the developer's own answer does");
+  const forward = (text: string, own = "") => channelInput({ channel: "slack", name: "", items: [{ kind: "text", text: own, at: 0, forwards: [{ by: "Robin Vale", where: null, at: null, text }] }] });
+  for (const quoted of [given, ...answers]) for (const own of ["", "what is this about?"]) {
+    const m = forward(quoted, own);
+    assert.equal(startApproval(m, "Start a new workspace for ACME-12?"), null, m);
+    for (const key of ["ACME-12", "ACME-14"]) assert.ok(!(developerNote(m, key) ?? "").includes("start a workspace"), m);
+  }
+  // Beside the developer's own answer in one message, a forward adds nothing to it.
+  const own = answerMessage({ id: "Q1", title: "Start a new workspace for ACME-12?", options: picks } as never, "B");
+  const quotes = forward(given);
+  assert.equal(startApproval(envelopeText([own, quotes])), null, "Skip stays Skip");
+  // As the Assistant's latest message, through the real gate.
+  f.tail.push({ type: "user_message", text: quotes, messageId: "forward-1" });
+  await f.inbox.noteDelivery(ASSISTANT, "forward-1", "developer");
+  for (const key of ["ACME-12", "ACME-14"]) assert.equal(await f.starts(key), false, key);
 });
