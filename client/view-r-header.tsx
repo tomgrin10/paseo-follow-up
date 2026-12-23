@@ -92,13 +92,15 @@ export function ViewRHeader({ workspace: w, theme, compact, now, wide, width, on
   </>;
   const words = stale || w.githubOff || width >= CHECKED_WORDS_MIN;
   const checkedWords = words ? <Text numberOfLines={1} style={[t.small, { flexShrink: 0 }, stale && !w.githubOff ? { color: c.statusWarning } : null]}>{checkedText}</Text> : null;
+  // Narrow: these lines start where the status line above them does.
+  const edge = wide ? 0 : compact ? 16 : 12;
   const after = <>
-    {labels.length > 0 && <View style={{ paddingHorizontal: wide ? 0 : compact ? 16 : 12 }}><WorkspaceLabels labels={labels} c={c} size={compact ? 13 : 12} /></View>}
-    {notice && <View accessibilityRole="alert" style={{ flexDirection: "row", gap: 6, paddingHorizontal: wide ? 0 : 4 }}>
+    {labels.length > 0 && <View style={{ paddingHorizontal: edge }}><WorkspaceLabels labels={labels} c={c} size={compact ? 13 : 12} /></View>}
+    {notice && <View accessibilityRole="alert" style={{ flexDirection: "row", gap: 6, paddingHorizontal: edge }}>
       <View style={{ paddingTop: 3 }}><Icon name="TriangleAlert" size={12} color={c.statusWarning} /></View>
       <Text style={[t.meta, { flex: 1, color: c.statusWarning }]}>{notice}</Text>
     </View>}
-    {queued && <View accessibilityLabel={queued.hold ? `${queued.line}. ${queued.hold}` : queued.line} style={{ flexDirection: "row", gap: 6, paddingHorizontal: wide ? 0 : 4 }}>
+    {queued && <View accessibilityLabel={queued.hold ? `${queued.line}. ${queued.hold}` : queued.line} style={{ flexDirection: "row", gap: 6, paddingHorizontal: edge }}>
       <View style={{ paddingTop: 3 }}><Icon name={queued.hold ? "CirclePause" : "Clock"} size={12} color={queued.hold ? c.statusWarning : c.foregroundMuted} /></View>
       <Text style={[t.meta, { flex: 1 }]}>{queued.line}</Text>
     </View>}

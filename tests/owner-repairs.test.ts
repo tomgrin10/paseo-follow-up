@@ -14,6 +14,7 @@ import { coveredByRepair } from "../shared/check-watch";
 import { liteHistory } from "../shared/lite-list";
 import type { Obligation, Snapshot, Workspace } from "../shared/model";
 import { clock, pr, snapshot, workspace } from "./fixtures";
+import { repairState } from "../shared/owner-line";
 
 /**
  * a-repair-goes-to-the-prs-agent: what Auto-send would send the main agent about a PR goes to the agent of the open
@@ -296,4 +297,10 @@ test("once its repair is out, an agent that waits for a rerun hears that it fail
   assert.equal(coveredByRepair(w, "docs-agent", KEY, before), true, "it waited before the repair told it");
   assert.equal(coveredByRepair(w, "docs-agent", KEY, iso(Date.parse(w.ownerRepairs![0]!.sentAt!) + 1_000)), false);
   assert.match(f.sent[0]!.text, /fails again on a rerun, goes to the main agent/);
+});
+
+test("a-repair-goes-to-the-prs-agent: the PR's page names the agent a repair is with, and the main agent's stays short", () => {
+  assert.deepEqual([false, true].map(sent => repairState(sent, { title: "Billing fix" })), ["Queued for Billing fix", "Sent to Billing fix"]);
+  assert.equal(repairState(false, { title: " " }), "Queued for the PR's own agent");
+  assert.deepEqual([false, true].map(sent => repairState(sent, null)), ["Queued", "Sent"]);
 });

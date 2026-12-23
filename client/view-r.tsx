@@ -64,7 +64,7 @@ import type { InboxStore } from "./inbox-store";
 import type { Pr, Workspace } from "../shared/model";
 import { overviewPrRows, overviewWaits, queuedFix, shownTone, type PrWait, type QueuedFix } from "../shared/overview-waits";
 import { sinceWords } from "../shared/sending";
-import { ownerRepairFor } from "../shared/owner-line";
+import { ownerRepairFor, repairState } from "../shared/owner-line";
 import { useAutoSendHold } from "./send-hold";
 import { mergedColor, withAlpha } from "./theme";
 import { activityPage } from "../shared/history";
@@ -1137,15 +1137,15 @@ function PrRepairs({ w, prKey, now, theme, compact, onPick }: { w: Workspace; pr
   const c = theme.colors; const t = text(c, compact);
   const live = w.batches.filter(b => b.state === "pending" || b.state === "sending" || b.state === "sent" || b.state === "uncertain");
   const own = ownerRepairFor(w, prKey);
-  const mine = [...live, ...(own ? [own] : [])].flatMap(b => b.tasks.filter(x => x.target === prKey).map(x => ({ task: x, sent: b.state === "sent" })));
+  const mine = [...live, ...(own ? [own] : [])].flatMap(b => b.tasks.filter(x => x.target === prKey).map(x => ({ task: x, sent: b.state === "sent", own: b === own ? own : null })));
   const others = live.reduce((n, b) => n + b.tasks.filter(x => x.target !== prKey).length, 0);
   const send = needsYou(w, now).find(n => n.kind === "send");
   return <View style={{ marginTop: 18, paddingTop: 14, gap: 8, borderTopWidth: 1, borderTopColor: c.border }}>
     <Text accessibilityRole="header" style={t.section}>Messages to the agent</Text>
-    {mine.length ? mine.map(({ task, sent }) => <View key={task.key} style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
+    {mine.length ? mine.map(({ task, sent, own }) => <View key={task.key} style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
       <Icon name={sent ? "CircleCheck" : "CircleDashed"} size={13} color={c.foregroundMuted} />
       <RichText plain style={[t.body, { flex: 1, minWidth: 0 }]}>{task.title}</RichText>
-      <Text style={t.meta}>{sent ? "Sent" : "Queued"}</Text>
+      <Text numberOfLines={1} style={[t.meta, { flexShrink: 0, maxWidth: "60%" }]}>{repairState(sent, own)}</Text>
     </View>) : <Text style={t.meta}>Nothing for this PR is in the next message.</Text>}
     {others > 0 && <Pressable accessibilityRole="button" accessibilityLabel={`${others} more queued for other PRs${send ? ", open the Send" : ""}`} disabled={!send} onPress={() => send && onPick({ kind: "need", item: send })}
       style={{ alignSelf: "flex-start", flexDirection: "row", alignItems: "center", gap: 4, paddingVertical: compact ? 10 : 2 }}>

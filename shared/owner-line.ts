@@ -18,6 +18,9 @@ export const ownerName = (r: { title: string | null }) => r.title?.trim() || "th
 export const ownerRepairFor = <W extends Repairs>(w: W, prKey: string): NonNullable<W["ownerRepairs"]>[number] | undefined =>
   w.ownerRepairs?.find(r => openOwnerRepair(r) && r.tasks.some(t => t.target.toLowerCase() === prKey.toLowerCase()));
 
+/** A repair's state on its PR's page: where it is, and with which agent when that isn't the main agent. */
+export const repairState = (sent: boolean, own: { title: string | null } | null) => own ? `${sent ? "Sent to" : "Queued for"} ${ownerName(own)}` : sent ? "Sent" : "Queued";
+
 export type OwnerLine = { phase: "queued" | "sent"; id: string; count: number; what: string; to: string; line: string; since: string | null };
 /** The repairs PRs' own agents have, in one line: those that are out, else those that are queued. Null: none open. */
 export function ownerLine(w: Repairs): OwnerLine | null {
