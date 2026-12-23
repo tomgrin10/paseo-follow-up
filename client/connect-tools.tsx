@@ -56,7 +56,7 @@ function footOf(v: ConnectView, tr: Tr): string | null {
   if (v.through && v.mcpProxy?.state === "ready") return v.way === "claude" ? tr("settings.connectTools.throughMcpProxy") : tr("settings.connectTools.mcpProxyOnly");
   if (v.way === "claude") return tr("settings.connectTools.onlyClaude");
   if (!v.rows.some(r => r.state === "off")) return null;
-  return v.way === "proxy" ? tr("settings.connectTools.throughProxy") : v.way === "none" ? tr("settings.connectTools.noClaude") : null;
+  return v.way === "proxy" ? tr("settings.connectTools.throughProxy") : v.way === "none" ? tr(v.mcpProxy ? "settings.connectTools.noClaudeOrProxy" : "settings.connectTools.noClaude") : null;
 }
 
 /** A quiet action in the card's text: a whole-height target on a phone. */

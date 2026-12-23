@@ -215,7 +215,7 @@ async function draw(v: ConnectView, use: (r: Rendered, press: (label: string) =>
 test("the option sits by the only-your-Claude line, and only when it can work", async () => {
   await draw(view({}), async (r, press, calls) => {
     assert.match(words(r.toJSON()), /works only for your Claude agents\./);
-    await press("Connect Linear through MCP Proxy instead, for all your agents");
+    await press("Connect Linear through MCP Proxy for all your agents");
     assert.deepEqual(calls, [{ through: true }]);
   });
   await draw(view({ mcpProxy: null }), async r => { assert.doesNotMatch(words(r.toJSON()), /MCP Proxy/); });
@@ -230,6 +230,13 @@ test("not installed: one click installs it; the rows above keep connecting on cl
     assert.deepEqual(calls, [{ install: true }]);
   });
   await draw(view({ through: true, mcpProxy: { state: "installing", detail: null, tabIn: null } }), async r => { assert.ok(!buttons(r).some(b => b === "Install MCP Proxy" || b === "Not now")); });
+});
+
+test("no claude.ai account and MCP Proxy not installed: the install is for Linear, and the line says what the others need", async () => {
+  await draw(view({ way: "none", through: true, mcpProxy: { state: "install", detail: null, tabIn: null } }), async r => {
+    assert.ok(buttons(r).includes("Install MCP Proxy"));
+    assert.match(words(r.toJSON()), /Slack and your calendar need Claude Code signed in/); assert.doesNotMatch(words(r.toJSON()), /To connect these/);
+  });
 });
 
 test("the sign-in opens in a Paseo browser tab, or in the usual browser, always one press away; both say what to do if the last page doesn't load", async () => {

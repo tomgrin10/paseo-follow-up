@@ -31,7 +31,8 @@ export default {
 const PLUGIN = "paseo-mcp-proxy";
 /**
  * Paseo's desktop app to the page, as far as its web build asks: its settings (it runs no daemon of its own here) and its
- * events. Only then does a plugin get `navigation.openBrowser`.
+ * events. Only then does a plugin get `navigation.openBrowser`. The desktop app adds no host by itself, so a shot opens the
+ * page as the web app first (`desktopApp`), which keeps this one.
  */
 const DESKTOP_APP = () => {
   const settings = { releaseChannel: "stable", updates: { mode: "off" }, daemon: { manageBuiltInDaemon: false, keepRunningAfterQuit: false } };
@@ -74,22 +75,24 @@ async function proxyShots({ shoot, call, cli, home }) {
     },
     settings: async (page, vp) => { await openSettingsAt(page, "brief", vp); await card(page).waitFor({ timeout: 60_000 }); },
   };
+  const desktopApp = async page => { await places.settings(page, DESKTOP); await page.addInitScript(DESKTOP_APP); };
   const box = async (page, name) => { const b = await card(page).boundingBox(); console.log(`BOX ${name} ${[b.x, b.y, b.width, b.height].map(Math.round).join(",")}`); };
   /** Something asked the way a real page does: no address, no key, no claude.ai line twice. */
-  const shots = async (state, check, { where = Object.keys(places), options = {} } = {}) => {
+  const shots = async (state, check, { where = Object.keys(places), app = false } = {}) => {
     for (const place of where) for (const [device, vp] of [["desktop", DESKTOP], ["phone", PHONE]]) {
       const name = `connect-mcp-proxy-${state}-${place}-${device}`;
       await shoot(name, vp, "dark", async page => {
+        if (app && device === "desktop") await desktopApp(page);
         await places[place](page, vp); const c = card(page);
         await check(c, page); await c.scrollIntoViewIfNeeded(); await page.waitForTimeout(500);
         if (await scrollsSideways(page)) throw new Error(`${state}: scrolls sideways`);
         const words = await c.innerText();
         if (/127\.0\.0\.1|localhost|mcpproxy|acme-database/.test(words)) throw new Error(`${state}: ${words}`);
         await box(page, name);
-      }, { noWide: true, ...(device === "desktop" ? options : {}) });
+      }, { noWide: true });
     }
   };
-  const OFFER = "Connect Linear through MCP Proxy instead, for all your agents";
+  const OFFER = "Connect Linear through MCP Proxy for all your agents";
   const none = async c => { await button(c, "Connect: Slack").waitFor(); if (await c.getByText(/MCP Proxy/).count()) throw new Error("not installable yet: MCP Proxy is offered"); };
 
   // Listed, but without what Follow-up needs: no option at all.
@@ -147,30 +150,30 @@ async function proxyShots({ shoot, call, cli, home }) {
     await call("follow.connect-tool", { service: "linear", cancel: true });
     await step(31_000); await settle("Linear is off again", v => linear(v).state === "off");
   };
-  const connects = async (name, drive, options = {}) => {
+  const connects = async (name, drive) => {
     await reset();
-    await shoot(`connect-mcp-proxy-${name}`, DESKTOP, "dark", async page => { await drive(page); await box(page, `connect-mcp-proxy-${name}`); log(`PROVED ${name}`); }, { noWide: true, ...options });
+    await shoot(`connect-mcp-proxy-${name}`, DESKTOP, "dark", async page => { await drive(page); await box(page, `connect-mcp-proxy-${name}`); log(`PROVED ${name}`); }, { noWide: true });
   };
 
   // 1. In a Paseo browser tab: Connect opens it, and the row is green when the person is back.
   await connects("paseo-tab-settings-desktop", async page => {
-    await places.settings(page, DESKTOP);
+    await desktopApp(page); await places.settings(page, DESKTOP);
     await button(card(page), "Connect: Linear").click();
     const guest = await tab(page, await paseoTab(page), true); await allow(guest); await guest.context().close();
     await places.settings(page, DESKTOP); await green(page);
-  }, { init: DESKTOP_APP });
+  });
 
   // 2. The page refuses an embedded browser: the usual browser, from the same row, and it turns green by itself.
   fake.world.refuseEmbedded = true;
   await connects("refused-tab-settings-desktop", async page => {
     await page.context().route(`${SIGN_IN}/**`, forward);
-    await places.settings(page, DESKTOP);
+    await desktopApp(page); await places.settings(page, DESKTOP);
     await button(card(page), "Connect: Linear").click();
     const guest = await tab(page, await paseoTab(page), true); await guest.getByText("This browser can't be used to sign in").waitFor(); await guest.context().close();
     await places.settings(page, DESKTOP);
     const [usual] = await Promise.all([page.context().waitForEvent("page"), button(card(page), "Open in your usual browser instead: Linear").click()]);
     await allow(usual); await usual.close(); await green(page);
-  }, { init: DESKTOP_APP });
+  });
   fake.world.refuseEmbedded = false;
 
   // 3. The usual browser from the start, on another machine than Paseo's: the last page doesn't load, and its address
@@ -191,7 +194,7 @@ async function proxyShots({ shoot, call, cli, home }) {
   // Signing in, as each place shows it: with Paseo's browser tab (desktop), and without one (a phone).
   await reset();
   await call("follow.connect-tool", { service: "linear" });
-  await shots("waiting", async c => { await button(c, "Stop waiting for Linear").waitFor(); }, { options: { init: DESKTOP_APP } });
+  await shots("waiting", async c => { await button(c, "Stop waiting for Linear").waitFor(); }, { app: true });
   await call("follow.connect-tool", { service: "linear", cancel: true });
-  await shots("ready-app", async c => { await button(c, "Open in your usual browser instead: Linear").waitFor(); }, { where: ["settings"], options: { init: DESKTOP_APP } });
+  await shots("ready-app", async c => { await button(c, "Open in your usual browser instead: Linear").waitFor(); }, { where: ["settings"], app: true });
 }
