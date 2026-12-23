@@ -30,6 +30,8 @@ import { lazySchema } from "./lazy-schema";
 import { SCALE } from "./scale";
 import { TEXT_MAX } from "./ask-text";
 import { finishGitSchema } from "./finish";
+import { ASSISTANT_KEY } from "./assistant-key";
+import { repliesSchema } from "./item-reply";
 
 /** Why a main-agent turn ended canceled (shared/status.ts cancelCause). */
 export const CANCEL_CAUSES = ["stop", "replaced", "compaction", "reload", "closed"] as const;
@@ -451,6 +453,8 @@ export const workspaceSchema = lazySchema(() => z.object({
    * worker's Alerts (server/alerts.ts): each source's live set, expired ones read as gone (`liveAlerts`).
    */
   alerts: z.array(alertSchema).max(ALERT_SOURCES_MAX * ALERT_ITEMS_MAX).optional(),
+  /** The developer's Replies about this workspace's Needs-you rows, cards and old tasks (shared/item-reply.ts), by item. */
+  replies: repliesSchema.optional(),
   /** The developer's answers to the run's asks sent from Follow-up, until the owner's file stops showing the ask open. */
   outsideAnswers: z.array(outsideAnswerSchema).max(OUTSIDE_ASKS_MAX).optional(),
   // Added with spec links; older saved states parse with none.
@@ -549,7 +553,7 @@ export type Batch = z.infer<typeof batchSchema>;
 export type Workspace = z.infer<typeof workspaceSchema>;
 export type State = z.infer<typeof stateSchema>;
 /** The reserved key the Assistant's asks are kept under (its cards use the same one, shared/cards.ts ASSISTANT_CARDS). */
-export const ASSISTANT_KEY = "assistant";
+export { ASSISTANT_KEY };
 /** The Assistant's record, made on its first ask: only its questions are ever filled in. */
 export const assistantRecord = (agentId: string, now: number): Workspace => workspaceSchema.parse({
   id: ASSISTANT_KEY, title: "Assistant", goal: "Asks you", mainAgentId: agentId, enable_tracking: true, enable_auto_sends: false, hold: null, archived: false,

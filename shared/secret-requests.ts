@@ -1,6 +1,7 @@
 import { clipText } from "./clip-text";
 import { z } from "zod";
 import { lazySchema } from "./lazy-schema";
+import { ROW_DETAIL_MAX } from "./alerts";
 
 /**
  * Secret requests (docs/needs-you.md#secret-requests, invariants 459 and 460): an agent asks for a secret with
@@ -86,9 +87,10 @@ export function secretRowDetail(r: Pick<SecretRequest, "why" | "askedBy" | "agen
   const who = where.assistant ? " Asked by the Assistant." : r.askedBy === "main" ? " Asked by the main agent." : ` Asked by ${r.agentTitle ?? "a contributor"}.`;
   const kind = r.kind === "pem" ? " PEM." : r.kind === "json" ? " JSON." : "";
   const fixed = `${who}${kind} Saved to ${where.root}/…/${r.name} on ${where.host}. The agent never sees the value.`;
-  const why = clip(r.why.replace(/\s+/g, " ").trim(), 240 - fixed.length - 2);
+  // The reason is never cut (at most 300 characters in the ask): it is what the developer decides by.
+  const why = r.why.replace(/\s+/g, " ").trim();
   // The why is the agent's own words, often without a full stop; the fixed sentences follow it.
-  return `${why}${/[.!?\u2026]$/.test(why) ? "" : "."}${fixed}`.slice(0, 240);
+  return `${why}${/[.!?\u2026]$/.test(why) ? "" : "."}${fixed}`.slice(0, ROW_DETAIL_MAX);
 }
 
 /** An open request as its Needs-you row (a Follow-up-owned alert with a masked field). */
