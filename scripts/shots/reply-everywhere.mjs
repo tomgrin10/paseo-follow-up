@@ -97,6 +97,12 @@ async function shots({ shoot: shootAny, call, seeded, dataHome }) {
     await home(page, tests, PHONE); await row(page).waitFor({ timeout: 60_000 });
     await one(page.getByText(/^You replied · /)).waitFor({ timeout: 15_000 }).catch(() => failures.push(`reply-everywhere: no mark on the phone (${theme})`)); await settle(page, "phone-replied");
   });
+  // A card opened large: the mark sits over the reply box that is its form.
+  for (const [name, vp] of [["card-large", wide], ["phone-card-large", PHONE]]) for (const theme of ["light", "dark"]) await shoot(name, vp, theme, async page => {
+    await panel(page, TESTS); await one(page.getByRole("button", { name: /^More actions for Invoice test plan/ })).click(); await page.getByText("Open large", { exact: true }).filter({ visible: true }).first().click();
+    await one(page.getByPlaceholder("Message the agent about this")).waitFor({ timeout: 30_000 }); await fit(page, vp);
+    await one(page.getByText(/^You replied · /)).waitFor({ timeout: 15_000 }).catch(() => failures.push(`reply-everywhere: no mark on the large card (${name}, ${theme})`)); await settle(page, name);
+  });
   const sent = await call("follow.queue-list", { workspaceId: tests.workspaceId }).catch(() => null);
   log(`reply-everywhere: queue ${JSON.stringify(sent)?.slice(0, 600)}`);
   }
