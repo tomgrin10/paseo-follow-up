@@ -25,6 +25,10 @@ import { EndpointUnreachable, type HttpMcpHost } from "./http-mcp";
  * (`hostStats`), so source health can show which one served them. The worker has one directory (`sourceDirectory()`), so
  * every reader shares this chain, its discovery and its counts (one-source-host-chain).
  *
+ * **MCP Proxy beside the usual host** (`useLinked`, connect-through-mcp-proxy): once the developer connected a tool through
+ * the MCP Proxy plugin, its endpoint's servers join what mcpproxy or the agent reader found, named "MCP Proxy <server>", and
+ * a read goes to the one its server came from. The endpoint a developer set themselves still serves alone.
+ *
  * Discovery is one `mcpproxy tools list --risk read` call (or the agent reader's lists), made the first time a reader needs a tool and again when
  * asked (Settings → Morning brief opening, Check sources again, the morning run): never on its own timer. It heals
  * itself: a reader that finds no server for its recipe asks again first (at most once per `MISS_REDISCOVER_MS`), so an
@@ -60,6 +64,10 @@ const missingCommand = (e: unknown) => (e as { code?: unknown })?.code === "ENOE
 
 export type Discovery = { at: number; tools: ReadTool[]; matched: Matched[]; host: HostKind };
 
+/** A server MCP Proxy serves beside the usual host carries this before its name, so it never meets the same name there. */
+export const LINKED_PREFIX = "MCP Proxy ";
+const linkedName = (server: string) => server.startsWith(LINKED_PREFIX) ? server.slice(LINKED_PREFIX.length) : null;
+
 /** A recipe no server has: discovery older than this is asked again before the reader gets NoSourceError. */
 export const MISS_REDISCOVER_MS = 10 * 60_000;
 /** How wide a discovery's listing is: a wider ask never takes a narrower one's answer. */
@@ -80,6 +88,7 @@ export class SourceDirectory {
   discoveries = 0;
   private agent: AgentReader | null = null;
   private http: HttpMcpHost | null = null;
+  private linked: HttpMcpHost | null = null;
   private reads: Record<HostKind, number> = { http: 0, mcpproxy: 0, agent: 0 };
   private endpointError: string | null = null;
   constructor(private run: Run = liveRun, private now: () => number = Date.now) {}
@@ -88,6 +97,8 @@ export class SourceDirectory {
   useAgent(reader: AgentReader | null): void { this.agent = reader; }
   /** The MCP endpoint host (the worker sets it once; it serves only while an endpoint is set). */
   useHttp(host: HttpMcpHost | null): void { this.http = host; }
+  /** MCP Proxy's endpoint, read beside the usual host while it is linked (the worker sets it once). */
+  useLinked(host: HttpMcpHost | null): void { this.linked = host; }
   /** Which host served, and each host's read count: source health's "read through" line. */
   hostStats(): HostStats { return { served: this.host(), reads: { ...this.reads }, endpointError: this.endpointError }; }
   /** What served the last discovery (null before the first). */
@@ -128,6 +139,14 @@ export class SourceDirectory {
           tools = await this.agent.tools({ fresh: !!fresh, list });
         }
         if (!tools) throw new Error("No host listed any tools.");
+        // MCP Proxy down: the usual host's servers still serve, and its own read "not connected" (upstreams).
+        if (host !== "http" && this.linked && await this.linked.endpoint()) {
+          try { tools = [...tools, ...(await this.linked.tools()).map(t => ({ ...t, server: LINKED_PREFIX + t.server }))]; this.linkedDown = null; }
+          catch (e) {
+            this.linkedDown = httpFailure(e, 0).message;
+            tools = [...tools, ...(this.found?.tools ?? []).filter(t => linkedName(t.server) !== null)];
+          }
+        }
         this.found = { at: this.now(), tools, matched: matchServers(tools), host };
         this.failed = null;
         return this.found;
@@ -145,8 +164,15 @@ export class SourceDirectory {
       const d = this.found?.host === "http" && !fresh ? this.found : await this.discover().catch(() => null);
       if (d?.host === "http") return endpointUpstreams(d.tools);
     }
-    try { return parseUpstreams(await this.run("mcpproxy", ["upstream", "list", "-o", "json", "--log-level=error"], 30_000)).map(u => ({ ...u, host: "mcpproxy" as const })); }
-    catch (e) { if (!this.agent || !missingCommand(e)) throw e; return this.agent.upstreams(fresh); }
+    const linked = this.linkedUpstreams();
+    try { return [...parseUpstreams(await this.run("mcpproxy", ["upstream", "list", "-o", "json", "--log-level=error"], 30_000)).map(u => ({ ...u, host: "mcpproxy" as const })), ...linked]; }
+    catch (e) { if (!this.agent || !missingCommand(e)) throw e; return [...await this.agent.upstreams(fresh), ...linked]; }
+  }
+  private linkedDown: string | null = null;
+  /** The linked MCP Proxy's servers as the last discovery found them; when it doesn't answer, each says so. */
+  private linkedUpstreams(): Upstream[] {
+    const rows = endpointUpstreams((this.found?.tools ?? []).filter(t => linkedName(t.server) !== null));
+    return this.linkedDown ? rows.map(u => ({ ...u, connected: false, summary: `MCP Proxy didn't answer: ${this.linkedDown}` })) : rows;
   }
 
   /** `server:tool` for a recipe's role, or null when no server has it. `allowed` narrows the servers (the brief's switches). */
@@ -198,6 +224,11 @@ export class SourceDirectory {
     const at = tool.indexOf(":");
     // A name with a write shape is refused on every host, even when a recipe names it (sources-are-read-only).
     if (isWriteShaped(tool.slice(at + 1))) throw new Error(`${tool.slice(at + 1)} changes things, so Follow-up never calls it.`);
+    const linked = this.found?.host !== "http" && this.linked ? linkedName(tool.slice(0, at)) : null;
+    if (linked !== null) {
+      try { const text = await this.linked!.call(linked, tool.slice(at + 1), json, opts.timeoutMs); this.reads.http++; return text; }
+      catch (e) { throw httpFailure(e instanceof EndpointUnreachable ? e.reason : e, opts.timeoutMs); }
+    }
     if (this.found?.host === "http" && this.http) {
       let text: string;
       try { text = await this.http.call(tool.slice(0, at), tool.slice(at + 1), json, opts.timeoutMs); }

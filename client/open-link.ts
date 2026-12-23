@@ -63,6 +63,19 @@ export async function openLink(url: string, at: { workspaceId?: string | null } 
   await openExternalUrl(url);
 }
 
+/** Whether a sign-in can open in a Paseo browser tab here (Paseo's desktop app), where a localhost page reaches the host. */
+export const canOpenInPaseo = (workspaceId: string | null | undefined): boolean => !!workspaceId && browsers.length > 0;
+/**
+ * A sign-in that ends on a localhost page of the host: in Paseo's own browser tab, which reaches it from any machine. Any
+ * other https page opens there only from here; false when there is no such browser.
+ */
+export function openInPaseo(url: string, workspaceId: string | null | undefined): boolean {
+  const browser = browsers[browsers.length - 1];
+  if (!browser || !workspaceId) return false;
+  browser.open({ url, workspaceId, ...(browser.serverId ? { serverId: browser.serverId } : {}) });
+  return true;
+}
+
 /** Fire and forget: what every link press does. */
 export const openLinkQuietly = (url: string, at: { workspaceId?: string | null } = {}) => { void openLink(url, at).catch(() => undefined); };
 

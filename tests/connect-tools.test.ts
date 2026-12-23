@@ -150,10 +150,10 @@ type Node = { type: unknown; props: Record<string, any>; children: unknown[] };
 type Rendered = { root: { findAll(f: (n: Node) => boolean): Node[] }; toJSON(): unknown; unmount(): void };
 const { ConnectTools: Card } = await import("../client/connect-tools");
 const client = await import("./support/native/plugin-client.mjs" as string) as { rpc: { reply: (name: string, input: unknown) => unknown } };
-const row = (id: ConnectRow["service"], state: ConnectRow["state"], o: Partial<ConnectRow> = {}): ConnectRow => ({ id, service: id, state, name: null, server: null, line: null, ...o });
+const row = (id: ConnectRow["service"], state: ConnectRow["state"], o: Partial<ConnectRow> = {}): ConnectRow => ({ id, service: id, state, name: null, server: null, line: null, by: "claude", url: null, ...o });
 const words = (r: Rendered) => { const out: string[] = []; const walk = (n: unknown): void => { if (typeof n === "string") out.push(n); else if (Array.isArray(n)) n.forEach(walk); else if (n && typeof n === "object") walk((n as { children?: unknown }).children); }; walk(r.toJSON()); return out.join("\n"); };
 
-async function draw(view: ConnectView, use: (r: Rendered, calls: { name: string; input: unknown }[]) => Promise<void>, props: Record<string, unknown> = {}) {
+async function draw(view: Omit<ConnectView, "mcpProxy" | "through"> & Partial<ConnectView>, use: (r: Rendered, calls: { name: string; input: unknown }[]) => Promise<void>, props: Record<string, unknown> = {}) {
   const calls: { name: string; input: unknown }[] = [];
   client.rpc.reply = (name, input) => { calls.push({ name, input }); return view; };
   const cache = testQueryClient({ defaultOptions: { queries: { retry: false } } });
@@ -178,12 +178,12 @@ test("the card says once, in plain words, that claude.ai connections are only fo
 });
 
 test("without Claude there is no Connect and no claude.ai line; nothing to say draws nothing", async () => {
-  const off = [row("linear", "off"), row("slack", "off"), row("calendar", "off")];
+  const off = [row("linear", "off", { by: null }), row("slack", "off", { by: null }), row("calendar", "off", { by: null })];
   await draw({ way: "none", looking: false, rows: off }, async r => {
     assert.doesNotMatch(words(r), /claude\.ai/);
     assert.equal(r.root.findAll(n => typeof n.type === "string" && /^Connect: /.test(String(n.props.accessibilityLabel ?? ""))).length, 0);
   });
-  await draw({ way: null, looking: false, rows: [] }, async r => assert.equal(r.toJSON(), null));
+  await draw({ way: null, looking: false, rows: [], mcpProxy: null, through: false }, async r => assert.equal(r.toJSON(), null));
   await draw({ way: "claude", looking: false, rows: (["linear", "slack", "calendar"] as const).map(s => row(s, "on", { server: s })) }, async r => assert.equal(r.toJSON(), null, "Settings: all connected before it opened"), { hideWhenDone: true });
 });
 

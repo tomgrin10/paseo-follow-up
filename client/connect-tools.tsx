@@ -1,8 +1,8 @@
 // The one card that connects the developer's tools (docs/morning-brief.md#setup-by-conversation), the same in the
 // Assistant's chat and in Settings → Sources. Connect opens claude.ai in the browser they use; the row turns green by
 // itself once a test read answers, so nothing here asks for an address or for "I signed in" (setup-only-finds-connections).
-import { useEffect, useRef, type ReactNode } from "react";
-import { View } from "react-native";
+import { useEffect, useRef, useState, type ReactNode } from "react";
+import { Image, View } from "react-native";
 import { Icon, useToast } from "@getpaseo/plugin/client/ui";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { connectToolRpc, connectToolsRpc } from "../shared/contracts";
@@ -14,8 +14,9 @@ import { useRoutedRpc } from "./fleet";
 import { useText } from "./i18n";
 import { Button, text, type Theme } from "./kit";
 import { Spinner } from "./motion";
-import { openLinkQuietly } from "./open-link";
-import { Text } from "./text";
+import { canOpenInPaseo, openInPaseo, openLinkQuietly, openLinkSoon } from "./open-link";
+import { recommendedById } from "../shared/works-well";
+import { Pressable, Text } from "./text";
 import type { Colors } from "./theme";
 
 const connectKey = ["follow-up", "connect-tools"];
@@ -26,7 +27,7 @@ const lineOf = (r: ConnectRow, tr: Tr): string => {
   switch (r.state) {
     case "on": return r.line ?? tr("settings.connectTools.connected");
     case "failed": return r.line ?? tr("settings.connectTools.failed");
-    case "waiting": return r.service === "other" ? tr("settings.connectTools.waitingOther") : tr("settings.connectTools.waiting", { name: nameOf(r, tr) });
+    case "waiting": return r.url ? tr("settings.connectTools.signIn", { name: nameOf(r, tr) }) : r.service === "other" ? tr("settings.connectTools.waitingOther") : tr("settings.connectTools.waiting", { name: nameOf(r, tr) });
     case "testing": return tr("settings.connectTools.testing");
     case "found": return tr("settings.connectTools.found");
     case "off": return tr(`settings.connectTools.gives.${r.service}`);
@@ -44,14 +45,24 @@ function titleOf(rows: readonly ConnectRow[], tr: Tr): string {
 
 /** What the card says once under its rows: where Connect leads and who gets the connection, or why there is no Connect. */
 function footOf(v: ConnectView, tr: Tr): string | null {
+  if (v.through && v.mcpProxy?.state === "ready") return v.way === "claude" ? tr("settings.connectTools.throughMcpProxy") : tr("settings.connectTools.mcpProxyOnly");
   if (v.way === "claude") return tr("settings.connectTools.onlyClaude");
   if (!v.rows.some(r => r.state === "off")) return null;
   return v.way === "proxy" ? tr("settings.connectTools.throughProxy") : v.way === "none" ? tr("settings.connectTools.noClaude") : null;
 }
 
-function Row({ r, first, can, theme, c, compact, onPress, onCancel }: { r: ConnectRow; first: boolean; can: boolean; theme: Theme | null; c: Colors; compact: boolean; onPress: () => void; onCancel: () => void }) {
+/** A quiet action in the card's text: a whole-height target on a phone. */
+function TextAction({ title, label, onPress, c, compact }: { title: string; label?: string; onPress: () => void; c: Colors; compact: boolean }) {
+  return <Pressable accessibilityRole="button" accessibilityLabel={label ?? title} onPress={onPress} style={{ alignSelf: "flex-start", minHeight: compact ? 44 : 24, justifyContent: "center" }}>
+    <Text style={[text(c, compact).meta, { color: c.foreground, textDecorationLine: "underline" }]}>{title}</Text>
+  </Pressable>;
+}
+
+function Row({ r, first, paseoTab, theme, c, compact, onPress, onCancel, onUsual }: { r: ConnectRow; first: boolean; /** Connect opens a Paseo browser tab. */ paseoTab: boolean; theme: Theme | null; c: Colors; compact: boolean; onPress: () => void; onCancel: () => void; /** The sign-in in the developer's usual browser. */ onUsual: () => void }) {
   const tr = useText(); const t = text(c, compact);
   const name = nameOf(r, tr); const line = lineOf(r, tr);
+  const can = !!r.by;
+  const signIn = r.by === "mcp-proxy" && (r.state === "waiting" && !!r.url || paseoTab && (r.state === "off" || r.state === "failed" && !r.server));
   const action = r.state === "off" ? can ? tr("settings.connectTools.connect") : null
     : r.state === "found" ? tr("settings.connectTools.use") : r.state === "failed" && (can || r.server) ? tr("settings.connectTools.again") : null;
   return <View style={{ borderTopWidth: first ? 0 : 1, borderTopColor: c.border, paddingVertical: compact ? 12 : 10, flexDirection: "row", alignItems: "center", gap: 12 }}>
@@ -61,6 +72,8 @@ function Row({ r, first, can, theme, c, compact, onPress, onCancel }: { r: Conne
     <View accessible accessibilityLabel={`${name}. ${line}`} style={{ flex: 1, minWidth: 0, gap: 1 }}>
       <Text style={t.label}>{name}</Text>
       <Text numberOfLines={r.state === "failed" ? 4 : undefined} style={r.state === "failed" ? [t.meta, { color: c.statusWarning }] : t.meta}>{line}</Text>
+      {!!theme && signIn && <TextAction c={c} compact={compact} title={tr(r.state === "waiting" && !paseoTab ? "settings.connectTools.openAgain" : "settings.connectTools.usualBrowser")} label={`${tr(r.state === "waiting" && !paseoTab ? "settings.connectTools.openAgain" : "settings.connectTools.usualBrowser")}: ${name}`} onPress={onUsual} />}
+      {signIn && r.state === "waiting" && <Text style={t.meta}>{tr("settings.connectTools.pageDoesNotLoad", { name })}</Text>}
     </View>
     {r.state === "on" ? <Icon name="CircleCheck" size={18} color={c.statusSuccess} />
       : r.state === "waiting" || r.state === "testing" ? <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
@@ -68,6 +81,31 @@ function Row({ r, first, can, theme, c, compact, onPress, onCancel }: { r: Conne
         {theme && r.state === "waiting" && <Button theme={theme} compact={compact} kind="ghost" title={tr("settings.connectTools.cancel")} accessibilityLabel={tr("settings.connectTools.cancelNamed", { name })} onPress={onCancel} />}
       </View>
       : theme && action ? <View><Button theme={theme} compact={compact} title={action} accessibilityLabel={`${action}: ${name}`} onPress={onPress} /></View> : null}
+  </View>;
+}
+
+/** MCP Proxy's one-click install, by Paseo's own plugin install; what it is, and what it connects today. */
+function InstallProxy({ v, theme, c, compact, busy, onInstall }: { v: NonNullable<ConnectView["mcpProxy"]>; theme: Theme | null; c: Colors; compact: boolean; busy: boolean; onInstall: () => void }) {
+  const tr = useText(); const t = text(c, compact);
+  const plugin = recommendedById("paseo-mcp-proxy")!;
+  const installing = v.state === "installing" || busy;
+  return <View testID="follow-up-connect-install" style={{ borderRadius: 8, backgroundColor: c.surface2, padding: 12, gap: 10 }}>
+    <View style={{ flexDirection: "row", gap: 12, alignItems: "center" }}>
+      <View style={{ width: 36, height: 36, borderRadius: 8, overflow: "hidden", backgroundColor: c.surface0, alignItems: "center", justifyContent: "center" }}>
+        <Icon name={plugin.icon} size={18} color={c.foregroundMuted} /><Image source={{ uri: plugin.image }} style={{ position: "absolute", width: 36, height: 36 }} />
+      </View>
+      <View style={{ flex: 1, minWidth: 0, gap: 1 }}>
+        <Text style={t.label}>{plugin.name}</Text>
+        <Text style={t.meta}>{tr("settings.connectTools.mcpProxyIs", { by: plugin.by ?? "" })}</Text>
+      </View>
+    </View>
+    {installing ? <View style={{ flexDirection: "row", alignItems: "center", gap: 8, minHeight: compact ? 44 : 32 }}><Spinner color={c.foregroundMuted} size={14} label={tr("settings.connectTools.installing")} /><Text style={t.meta}>{tr("settings.connectTools.installing")}</Text></View> : <>
+      {!!v.detail && <Text style={[t.meta, { color: c.statusWarning }]}>{tr("settings.connectTools.installFailed", { error: v.detail })}</Text>}
+      {theme && <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}>
+        <Button theme={theme} compact={compact} kind="primary" icon="Download" title={tr(v.detail ? "settings.connectTools.again" : "settings.connectTools.install")} onPress={onInstall} />
+        <Button theme={theme} compact={compact} kind="ghost" icon="ExternalLink" title={tr("settings.connectTools.source")} accessibilityLabel={tr("settings.connectTools.sourceNamed")} onPress={() => openLinkQuietly(plugin.url)} />
+      </View>}
+    </>}
   </View>;
 }
 
@@ -81,16 +119,29 @@ export function ConnectTools({ theme, c, compact, onConnected, hideWhenDone = fa
   const read = useRoutedRpc(connectToolsRpc); const press = useRoutedRpc(connectToolRpc);
   // Only while something is on its way does the card ask again by itself; else when it opens or comes back into view.
   const q = useQuery({ queryKey: connectKey, queryFn: () => read({ look: true }), staleTime: 0, refetchOnWindowFocus: true,
-    refetchInterval: s => { const v = s.state.data; return !v ? false : v.looking ? 1_500 : v.rows.some(r => r.state === "waiting" || r.state === "testing") ? 3_000 : false; } });
+    refetchInterval: s => { const v = s.state.data; return !v ? false : v.looking || v.mcpProxy?.state === "installing" ? 1_500 : v.rows.some(r => r.state === "waiting" || r.state === "testing") ? 3_000 : false; } });
   const v = q.data;
   const on = v?.rows.filter(r => r.state === "on").length;
   const seen = useRef<number | undefined>(undefined);
   const connected = useRef(onConnected); connected.current = onConnected;
   useEffect(() => { if (on === undefined) return; if (seen.current !== undefined && on > seen.current) connected.current?.(); seen.current = on; }, [on]);
-  const send = async (service: ConnectService, cancel = false) => {
-    try { cache.setQueryData<ConnectView>(connectKey, await press({ service, ...(cancel ? { cancel } : {}) })); void q.refetch(); } catch (e) { toast.error(errorText(e)); }
+  const [installing, setInstalling] = useState(false);
+  const ask = async (input: Parameters<typeof press>[0]): Promise<ConnectView | null> => {
+    try { const next = await press(input) as ConnectView; cache.setQueryData<ConnectView>(connectKey, next); void q.refetch(); return next; } catch (e) { toast.error(errorText(e)); return null; }
+  };
+  const send = (service: ConnectService, cancel = false) => ask({ service, ...(cancel ? { cancel } : {}) });
+  const tabIn = v?.mcpProxy?.tabIn ?? null; const paseoTab = canOpenInPaseo(tabIn);
+  const install = async () => { setInstalling(true); try { await ask({ install: true }); } finally { setInstalling(false); } };
+  /** MCP Proxy's sign-in: in a Paseo browser tab where there is one, or in their usual browser when they ask for it. */
+  const signIn = async (r: ConnectRow, usual: boolean) => {
+    if (r.state === "waiting" && r.url) { openLinkQuietly(r.url); return; }
+    // A browser lets a page open only in the press itself: an empty tab now, the sign-in once MCP Proxy answers.
+    const soon = usual || !paseoTab ? openLinkSoon() : null;
+    const url = (await send(r.service))?.rows.find(x => x.id === r.id)?.url;
+    if (!url) soon?.cancel(); else if (soon) soon.go(url); else openInPaseo(url, tabIn);
   };
   const onPress = (r: ConnectRow) => {
+    if (r.by === "mcp-proxy" && !r.server) { void signIn(r, false); return; }
     // In the press itself, so a browser lets the page open. A server that is there already is only tested.
     if (!r.server) openLinkQuietly(CONNECTORS_URL);
     void send(r.service);
@@ -106,7 +157,12 @@ export function ConnectTools({ theme, c, compact, onConnected, hideWhenDone = fa
       <Text style={t.meta}>{errorText(q.error)}</Text>
       {theme && <Button theme={theme} compact={compact} title={tr("settings.connectTools.again")} onPress={() => void q.refetch()} />}
     </View> : <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}><Spinner color={c.foregroundMuted} size={14} label={tr("settings.connectTools.looking")} /><Text style={t.meta}>{tr("settings.connectTools.looking")}</Text></View>
-      : <View>{v.rows.map((r, i) => <Row key={r.id} r={r} first={i === 0} can={v.way === "claude"} theme={theme} c={c} compact={compact} onPress={() => onPress(r)} onCancel={() => void send(r.service, true)} />)}</View>}
-    {!!foot && <Text style={[t.meta, { borderTopWidth: 1, borderTopColor: c.border, paddingTop: 10 }]}>{foot}</Text>}
+      : <View>{v.rows.map((r, i) => <Row key={r.id} r={r} first={i === 0} paseoTab={paseoTab} onUsual={() => void signIn(r, true)} theme={theme} c={c} compact={compact} onPress={() => onPress(r)} onCancel={() => void send(r.service, true)} />)}</View>}
+    {!!v?.way && v.through && v.mcpProxy && v.mcpProxy.state !== "ready" && <InstallProxy v={v.mcpProxy} theme={theme} c={c} compact={compact} busy={installing} onInstall={() => void install()} />}
+    {!!foot && <View style={{ borderTopWidth: 1, borderTopColor: c.border, paddingTop: 10, gap: compact ? 0 : 4 }}>
+      <Text style={t.meta}>{foot}</Text>
+      {/* The way to MCP Proxy and back, beside the line that says who a claude.ai connection works for. */}
+      {!!theme && v?.way === "claude" && !!v.mcpProxy && <TextAction c={c} compact={compact} title={tr(v.through ? "settings.connectTools.backToClaude" : "settings.connectTools.mcpProxyInstead")} onPress={() => void ask({ through: !v.through })} />}
+    </View>}
   </View>;
 }

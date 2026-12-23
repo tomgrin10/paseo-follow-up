@@ -239,6 +239,7 @@ import { HttpMcpHost } from "./server/http-mcp";
 import { anySourceOn, SourceSetup, SourceSetupStore } from "./server/source-setup";
 import { countedAlerts, INVITE_KEY, serverLabel } from "./shared/source-setup";
 import { ConnectTools } from "./server/connect-tools";
+import { McpProxy } from "./server/mcp-proxy";
 import { SecretRequests, withSecretWrites } from "./server/secret-requests";
 import { SECRET_SOURCE, secretLifetimeOf, secretRequestIdOf } from "./shared/secret-requests";
 import { SecretGuard, createSecretStore } from "./server/secret-core/index";
@@ -2427,9 +2428,10 @@ export default function contribute(host: PluginServerContext) {
   handle(rpc.sendToPaseoRpc, async ({ fresh }) => sendToPaseo.view(!!fresh));
   handle(rpc.setUpSendToPaseoRpc, async ({ action }) => action === "install" ? sendToPaseo.install() : sendToPaseo.enable());
   // Works well with (shared/works-well.ts): read on demand, never on a timer; Install through Paseo's own plugin install.
+  const listedPlugin = new ListedPlugin({ fetch: (url, init) => fetch(url, init), log: line => console.warn(`[follow-up] ${line}`) });
   const worksWell = new WorksWell({
     listPlugins: fresh => pluginList.read(fresh ? { fresh: true } : { maxAgeMs: WORKS_CACHE_MS }) as Promise<readonly PluginRow[] | null>,
-    install: installPlugin, paseo: () => hostVersion(), listed: new ListedPlugin({ fetch: (url, init) => fetch(url, init), log: line => console.warn(`[follow-up] ${line}`) }),
+    install: installPlugin, paseo: () => hostVersion(), listed: listedPlugin,
     log: line => console.warn(`[follow-up] ${line}`),
   });
   handle(rpc.worksWellRpc, async ({ fresh }) => worksWell.view(!!fresh));
@@ -3466,6 +3468,8 @@ export default function contribute(host: PluginServerContext) {
   sourceDirectory().useAgent(agentReader);
   // The MCP endpoint the developer set (server/http-mcp.ts): tried before mcpproxy and the agent reader, in this worker.
   sourceDirectory().useHttp(new HttpMcpHost(async () => (await morningBriefStore.read()).sources.endpoint ?? null));
+  // MCP Proxy beside the usual host, once a tool was connected through it (connect-through-mcp-proxy).
+  sourceDirectory().useLinked(new HttpMcpHost(async () => (await morningBriefStore.read()).sources.linked ?? null));
   // The brief's sources (server/brief-sources.ts): what the host has, the switches, each source's health, Retry.
   briefSources = new BriefSources({
     store: morningBriefStore, tools: sourceDirectory(), deviceZone: () => clientTimeZone,
@@ -3500,6 +3504,10 @@ export default function contribute(host: PluginServerContext) {
   // a test read. During the Assistant's setup it is told, so it goes on by itself.
   connectTools = new ConnectTools({
     sources: { view: () => briefSources!.view(), check: opts => briefSources!.check(opts), set: change => setInputs(change) },
+    mcpProxy: new McpProxy({
+      call: callPlugin, worksWell, listed: listedPlugin, tabIn: async () => (await overseer!.state()).workspaceId ?? null,
+      linked: { read: async () => { const { linked, endpoint } = (await morningBriefStore.read()).sources; return { linked, endpoint }; }, set: async e => { await morningBriefStore.mutate(f => { f.sources.linked = e; }); } },
+    }),
     test: server => sourceSetup!.test(server), tested: () => sourceSetup!.testedLines(), claude: () => agentReader.claudeAi(),
     onConnected: (_service, server, line) => void (async () => {
       if (!api || !await overseerOn() || !(await sourceSetup!.state()).active) return;
@@ -3722,7 +3730,12 @@ export default function contribute(host: PluginServerContext) {
   // turned off by the developer: no card and no look. Off only by a fresh install's default: the card turns it on.
   const sourcesUsable = async () => await gate("compass:read") || await sourceSetup!.heldOff();
   handle(rpc.connectToolsRpc, async ({ look }) => { await requireReady(); return await sourcesUsable() ? connectTools!.view({ look: !!look }) : { way: null, looking: false, rows: [] }; });
-  handle(rpc.connectToolRpc, async ({ service, cancel }) => { await requireReady(); return cancel ? connectTools!.cancel(service) : connectTools!.start(service); });
+  handle(rpc.connectToolRpc, async input => {
+    await requireReady();
+    if ("install" in input) return connectTools!.install();
+    if ("through" in input) return connectTools!.choose(input.through);
+    return input.cancel ? connectTools!.cancel(input.service) : connectTools!.start(input.service);
+  });
   // Set up (the invite, Settings -> Sources, New's Linear line, the message's footer): this click is the consent to
   // start the Overseer; it is asked to set up the developer's sources and the panel opens in setup.
   handle(rpc.sourceSetupStartRpc, async ({ ask }, { paseo }) => {

@@ -824,8 +824,11 @@ export const sourcesScanRpc = defineRpc({ name: "follow.sources-scan", input: la
 export const sourceTestRpc = defineRpc({ name: "follow.source-test", input: lazySchema(() => z.strictObject({ server: z.string().trim().min(1).max(200) })), output: lazySchema(() => z.unknown()) });
 /** The connect card (shared/connect-tools.ts): each tool's row; `look` when the card opens or comes back into view. */
 export const connectToolsRpc = defineRpc({ name: "follow.connect-tools", input: lazySchema(() => z.strictObject({ look: z.boolean().optional() }).default({})), output: connectViewSchema });
-/** Connect, Use it and Try again: a server that is there is tested, else the row waits for it. `cancel` stops waiting. */
-export const connectToolRpc = defineRpc({ name: "follow.connect-tool", input: lazySchema(() => z.strictObject({ service: z.enum(CONNECT_SERVICES), cancel: z.boolean().optional() })), output: connectViewSchema });
+/**
+ * Connect, Use it and Try again: a server that is there is tested, else the row waits for it. `cancel` stops waiting.
+ * Without a service: `through` shows the MCP Proxy side of the card or goes back, `install` installs MCP Proxy.
+ */
+export const connectToolRpc = defineRpc({ name: "follow.connect-tool", input: lazySchema(() => z.union([z.strictObject({ service: z.enum(CONNECT_SERVICES), cancel: z.boolean().optional() }), z.strictObject({ through: z.boolean() }), z.strictObject({ install: z.literal(true) })])), output: connectViewSchema });
 /** Set up: start the Overseer if needed (this click is the consent) and ask it to set up the developer's sources. */
 export const sourceSetupStartRpc = defineRpc({ name: "follow.source-setup-start", input: lazySchema(() => z.strictObject({ ask: z.string().trim().max(300).optional() }).default({})), output: lazySchema(() => z.object({ agentId: z.string().nullable() })) });
 /** Whether setup is running (the panel's layout) and when it last finished. */

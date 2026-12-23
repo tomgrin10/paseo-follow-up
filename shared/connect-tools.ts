@@ -35,6 +35,11 @@ export type ConnectState = typeof CONNECT_STATES[number];
 export const CONNECT_WAYS = ["claude", "proxy", "none"] as const;
 export type ConnectWay = typeof CONNECT_WAYS[number];
 
+/** MCP Proxy on this machine: one click from installed, installing, or there. */
+export const mcpProxyViewSchema = lazySchema(() => z.object({ state: z.enum(["install", "installing", "ready"]), /** Why the last install failed. */ detail: z.string().nullable(),
+  /** The workspace a Paseo browser tab opens in for a sign-in (the Assistant's), when there is one. */ tabIn: z.string().nullable().default(null) }));
+export type McpProxyView = z.infer<typeof mcpProxyViewSchema>;
+
 export const connectRowSchema = lazySchema(() => z.object({
   id: z.string(), service: z.enum(CONNECT_SERVICES), state: z.enum(CONNECT_STATES),
   /** The server's own name, for a row that isn't one of the three. */
@@ -43,6 +48,10 @@ export const connectRowSchema = lazySchema(() => z.object({
   server: z.string().nullable(),
   /** A test read's count, or why it failed. */
   line: z.string().nullable(),
+  /** Where this row's Connect leads: claude.ai, MCP Proxy's sign-in, or nowhere (no Connect). */
+  by: z.enum(["claude", "mcp-proxy"]).nullable().default(null),
+  /** The sign-in page of a row that waits for one through MCP Proxy: it opens again, in either browser. */
+  url: z.string().nullable().default(null),
 }));
 export type ConnectRow = z.infer<typeof connectRowSchema>;
 export const connectViewSchema = lazySchema(() => z.object({
@@ -51,11 +60,15 @@ export const connectViewSchema = lazySchema(() => z.object({
   /** A look is running: ask again soon. */
   looking: z.boolean(),
   rows: z.array(connectRowSchema),
+  /** Connecting through the MCP Proxy plugin instead: null when it can't work here, so it isn't offered. */
+  mcpProxy: mcpProxyViewSchema.nullable().default(null),
+  /** The card shows the MCP Proxy side: its install, or the rows that connect through it. */
+  through: z.boolean().default(false),
 }));
 export type ConnectView = z.infer<typeof connectViewSchema>;
 
 /** A row the developer pressed Connect on: since when, and how its look is going. */
-export type ConnectWait = { since: number; testing: string | null; error: { server: string | null; line: string } | null };
+export type ConnectWait = { since: number; testing: string | null; error: { server: string | null; line: string } | null; url?: string | null };
 export type Tested = Readonly<Record<string, { line: string; ok: boolean } | undefined>>;
 
 const serves = (service: Named, s: BriefSource) => s.kind === "skipped" ? !!s.server && HINT[service].test(s.server) : s.recipe === RECIPE[service];
@@ -82,17 +95,18 @@ export function toTry(service: ConnectService, sources: readonly BriefSource[], 
   return sources.filter(s => canTry(s) && !tried.has(s.server!) && ((service !== "other" && serves(service, s)) || !before.has(s.server!))).map(s => s.server!);
 }
 
-export function connectRows(input: { sources: readonly BriefSource[]; tested: Tested; waits: Readonly<Partial<Record<ConnectService, ConnectWait>>>; way: ConnectWay | null }): ConnectRow[] {
+export function connectRows(input: { sources: readonly BriefSource[]; tested: Tested; waits: Readonly<Partial<Record<ConnectService, ConnectWait>>>; way: ConnectWay | null; proxied?: ReadonlySet<ConnectService> }): ConnectRow[] {
   const { sources, tested, waits, way } = input;
+  const by = (service: ConnectService) => input.proxied?.has(service) ? "mcp-proxy" as const : way === "claude" ? "claude" as const : null;
   const line = (server: string | null) => { const t = server ? tested[server] : undefined; return t?.ok ? t.line : null; };
-  const waiting = (service: ConnectService): Pick<ConnectRow, "state" | "server" | "line"> | null => {
+  const waiting = (service: ConnectService): Pick<ConnectRow, "state" | "server" | "line"> & { url?: string | null } | null => {
     const w = waits[service];
-    return !w ? null : w.testing ? { state: "testing", server: w.testing, line: null } : w.error ? { state: "failed", server: w.error.server, line: w.error.line } : { state: "waiting", server: null, line: null };
+    return !w ? null : w.testing ? { state: "testing", server: w.testing, line: null } : w.error ? { state: "failed", server: w.error.server, line: w.error.line } : { state: "waiting", server: null, line: null, url: w.url ?? null };
   };
   const shown = new Set<string>();
   const rows = NAMED_SERVICES.map((service): ConnectRow => {
     const s = serverFor(service, sources);
-    const base = { id: service, service, name: null };
+    const base = { id: service, service, name: null, by: by(service), url: null };
     if (s) shown.add(s.server!);
     // On and answering wins over a wait: it is connected, however that happened.
     if (s?.on && s.kind !== "skipped" && connected(s) && s.health === "ok") return { ...base, state: "on", server: s.server, line: line(s.server) };
@@ -104,8 +118,8 @@ export function connectRows(input: { sources: readonly BriefSource[]; tested: Te
   });
   // Everything else that is on and answers: a source under its own name. A server that is no source is never listed.
   for (const s of sources) if (s.on && s.server && !shown.has(s.server) && readable(s) && s.kind !== "skipped" && s.health === "ok")
-    rows.push({ id: s.server, service: "other", state: "on", name: s.recipe && s.label !== s.server ? s.label : s.server.replace(/^claude\.ai /, ""), server: s.server, line: line(s.server) });
+    rows.push({ id: s.server, service: "other", state: "on", name: s.recipe && s.label !== s.server ? s.label : s.server.replace(/^(claude\.ai|MCP Proxy) /, ""), server: s.server, line: line(s.server), by: null, url: null });
   const other = waiting("other");
-  if (way === "claude") rows.push({ id: "other", service: "other", name: null, ...(other ?? { state: "off", server: null, line: null }) });
+  if (way === "claude") rows.push({ id: "other", service: "other", name: null, by: "claude", url: null, ...(other ?? { state: "off", server: null, line: null }) });
   return rows;
 }

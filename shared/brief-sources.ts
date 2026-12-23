@@ -374,7 +374,7 @@ export function upstreamHealth(u: Upstream | undefined): { health: SourceHealthS
   if (!u) return { health: "failed", detail: "Your MCP servers no longer list it." };
   if (u.host === "codex" || u.host === "pi") return { health: "off", detail: u.summary ?? "Reads need Claude Code or mcpproxy." };
   // The MCP endpoint lists only what it can reach: a listed server is connected.
-  if (u.host === "http") return { health: "ok", detail: null };
+  if (u.host === "http") return u.connected ? { health: "ok", detail: null } : { health: "failed", detail: u.summary ?? "Not connected." };
   if (u.host === "claude") {
     if (u.action === "login") return { health: "sign-in", detail: u.connector ? "Needs a sign-in: connect it in claude.ai's Connectors settings." : "Needs a sign-in: run /mcp in Claude Code and pick it." };
     if (u.action === "pending") return { health: "failed", detail: "Claude Code hasn't checked it: approve it, or trust its folder, in Claude Code." };

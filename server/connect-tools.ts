@@ -1,6 +1,7 @@
 import type { BriefSource, SourcesChange, SourcesView } from "../shared/brief-sources";
 import { answers, canTry, CONNECT_WAIT_MS, connectRows, NAMED_SERVICES, serverFor, toTry, type ConnectService, type ConnectView, type ConnectWait, type ConnectWay, type Tested } from "../shared/connect-tools";
 import { cacheAge } from "../shared/cache-age";
+import { PROXY_SERVICES, type McpProxy } from "./mcp-proxy";
 
 /**
  * The connect card's worker side (shared/connect-tools.ts, docs/morning-brief.md#setup-by-conversation). It opens and
@@ -24,9 +25,11 @@ export type ConnectToolsDeps = {
   /** A row turned green from the developer's press: the Assistant goes on when its setup is running. */
   onConnected?: (service: ConnectService, server: string, line: string) => void;
   onChange?: () => void;
+  /** Connecting through the MCP Proxy plugin (server/mcp-proxy.ts). */
+  mcpProxy?: Pick<McpProxy, "view" | "install" | "connect" | "signIn" | "cancel">;
   now?: () => number;
 };
-type Wait = ConnectWait & { before: ReadonlySet<string>; tried: Set<string> };
+type Wait = ConnectWait & { before: ReadonlySet<string>; tried: Set<string>; /** Its sign-in runs in MCP Proxy. */ proxied?: boolean; /** Signed in there: looked at once right away, then as any wait. */ signedIn?: boolean };
 const oneLine = (e: unknown) => String((e as Error)?.message ?? e).split("\n")[0].replace(/\s+/g, " ").slice(0, 200);
 
 export class ConnectTools {
@@ -34,6 +37,8 @@ export class ConnectTools {
   private claude: boolean | null = null;
   private lookedAt = 0;
   private looking: Promise<void> | null = null;
+  /** The developer chose MCP Proxy on the card: the same in the chat and in Settings. */
+  private chosen = false;
   constructor(private d: ConnectToolsDeps) {}
   private now() { return this.d.now?.() ?? Date.now(); }
 
@@ -48,9 +53,35 @@ export class ConnectTools {
     const waiting = [...this.waits.values()].some(w => !w.error && !w.testing);
     const age = this.lookedAt ? cacheAge(this.now(), this.lookedAt) : Infinity;
     if ((opts.look && age > REOPEN_LOOK_MS) || (waiting && age > LOOK_MS)) this.look();
-    const [view, tested] = await Promise.all([this.d.sources.view(), this.d.tested()]);
+    await this.followSignIns();
+    const [view, tested, mcpProxy] = await Promise.all([this.d.sources.view(), this.d.tested(), this.d.mcpProxy?.view().catch(() => null) ?? null]);
     const way = this.way(view);
-    return { way, looking: !!this.looking, rows: connectRows({ sources: view.sources, tested, waits: Object.fromEntries(this.waits), way }) };
+    // Without claude.ai connections MCP Proxy is the way there is, so the card opens on it.
+    const through = !!mcpProxy && way !== null && (this.chosen || way !== "claude");
+    const proxied = new Set(through && mcpProxy.state === "ready" ? Object.keys(PROXY_SERVICES) as ConnectService[] : []);
+    return { way, looking: !!this.looking, rows: connectRows({ sources: view.sources, tested, waits: Object.fromEntries(this.waits), way, proxied }), mcpProxy, through };
+  }
+
+  /** "Connect through MCP Proxy instead", and the way back. */
+  async choose(mcpProxy: boolean): Promise<ConnectView> { this.chosen = mcpProxy; return this.view(); }
+  /** MCP Proxy's one-click install: the card then shows what connects through it. */
+  async install(): Promise<ConnectView> {
+    if (!this.d.mcpProxy) throw new Error("This Paseo can't install plugins for Follow-up.");
+    this.chosen = true;
+    await this.d.mcpProxy.install();
+    return this.view();
+  }
+
+  /** A sign-in in MCP Proxy that ended, in whichever browser: signed in is looked at now, not at the next look. */
+  private async followSignIns(): Promise<void> {
+    for (const [service, w] of this.waits) {
+      if (!w.proxied || w.error || w.testing || w.signedIn || this.looking) continue;
+      const s = await this.d.mcpProxy?.signIn(service);
+      if (this.waits.get(service) !== w || !s) continue;
+      if (s.state === "connected") { w.signedIn = true; this.look(); }
+      else if (s.state === "failed") w.error = { server: null, line: s.line };
+      else if (s.state === "cancelled") this.waits.delete(service);
+    }
   }
 
   /**
@@ -62,8 +93,16 @@ export class ConnectTools {
     const there = service === "other" ? null : serverFor(service, view.sources);
     const failed = this.waits.get(service)?.error?.server;
     const server = there && canTry(there) ? there.server : failed && view.sources.some(s => s.server === failed && canTry(s)) ? failed : null;
+    const before = new Set(view.sources.filter(canTry).map(s => s.server!));
+    if (!server && PROXY_SERVICES[service] && (await this.view()).rows.some(r => r.service === service && r.by === "mcp-proxy")) {
+      const url = await this.d.mcpProxy!.connect(service);
+      // Signed in there before: nothing to open, only to read.
+      this.waits.set(service, { since: this.now(), testing: null, error: null, url, before, tried: new Set(), proxied: true, signedIn: !url });
+      if (!url) this.look();
+      return this.view();
+    }
     if (!server && this.way(view) !== "claude") throw new Error("Connecting on claude.ai needs Claude Code signed in with a claude.ai account on this machine.");
-    const wait: Wait = { since: this.now(), testing: null, error: null, before: new Set(view.sources.filter(canTry).map(s => s.server!)), tried: new Set() };
+    const wait: Wait = { since: this.now(), testing: null, error: null, before, tried: new Set() };
     this.waits.set(service, wait);
     if (server) void this.tryServer(service, wait, server, true);
     // The first look for a new wait comes after a moment on claude.ai, not from the press itself.
@@ -72,7 +111,11 @@ export class ConnectTools {
   }
 
   /** Cancel: the row offers Connect again. What was connected on claude.ai meanwhile stays there. */
-  async cancel(service: ConnectService): Promise<ConnectView> { this.waits.delete(service); return this.view(); }
+  async cancel(service: ConnectService): Promise<ConnectView> {
+    if (this.waits.get(service)?.proxied) await this.d.mcpProxy?.cancel(service);
+    this.waits.delete(service);
+    return this.view();
+  }
 
   private look(): void {
     if (this.looking) return;

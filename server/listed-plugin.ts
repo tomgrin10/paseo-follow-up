@@ -50,15 +50,31 @@ export class ListedPlugin {
     return read;
   }
 
-  private async read(slug: string): Promise<boolean> {
+  private files = new Map<string, { at: number; has: boolean | null }>();
+  /** Whether a file of the listed version has these words (an RPC's name): null while it can't be read. Kept like `builds`. */
+  async has(slug: string, file: string, words: string): Promise<boolean | null> {
+    const key = `${slug} ${file} ${words}`; const k = this.files.get(key);
+    if (k && (k.has === true || cacheAge(this.now(), k.at) < (k.has === false ? NO_MS : RETRY_MS))) return k.has;
+    const has = await this.at(slug).then(at => this.text(`${at}/${file}`)).then(t => t.includes(words), (e: unknown) => {
+      this.deps.log?.(`listed-plugin: ${slug}'s ${file} couldn't be read: ${String((e as Error)?.message ?? e).slice(0, 200)}`); return null; });
+    this.files.set(key, { at: this.now(), has });
+    return has;
+  }
+
+  /** Where the listed commit's files are read. */
+  private async at(slug: string): Promise<string> {
     const base = this.deps.base ?? process.env.FOLLOW_UP_PLUGIN_LIST;
     const { artifact } = entrySchema.parse(await this.json(`${base ?? LIST_URL}/${slug}.json`));
     const repo = githubRepoOf(artifact.remote);
     if (!repo) throw new Error("its listed source isn't a GitHub repository");
-    return !!manifestSchema.parse(await this.json(`${base ? `${base}/manifests` : "https://raw.githubusercontent.com"}/${repo}/${artifact.commit}/paseo-plugin.json`)).build;
+    return `${base ? `${base}/manifests` : "https://raw.githubusercontent.com"}/${repo}/${artifact.commit}`;
+  }
+  private async read(slug: string): Promise<boolean> {
+    return !!manifestSchema.parse(await this.json(`${await this.at(slug)}/paseo-plugin.json`)).build;
   }
 
-  private async json(url: string): Promise<unknown> {
+  private async json(url: string): Promise<unknown> { return JSON.parse(await this.text(url)); }
+  private async text(url: string): Promise<string> {
     const abort = new AbortController();
     const timer = setTimeout(() => abort.abort(), TIMEOUT_MS);
     let body: string;
@@ -68,6 +84,6 @@ export class ListedPlugin {
       body = await res.text();
     } finally { clearTimeout(timer); }
     if (body.length > MAX_CHARS) throw new Error(`${new URL(url).host} answered too much`);
-    return JSON.parse(body);
+    return body;
   }
 }

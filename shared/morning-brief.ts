@@ -88,13 +88,15 @@ export const morningBriefFileSchema = lazySchema(() => z.object({
     asked: z.record(z.string(), z.object({ at: z.string(), preview: z.boolean(), items: z.array(askItemSchema).max(ASK.items), calls: z.array(askCallSchema).max(ASK.calls), error: z.string().max(300).nullable() })).default({}),
     /** The MCP endpoint sources are read from first (shared/http-mcp.ts): a URL, a key file path (never the key) and the key's header. */
     endpoint: mcpEndpointSchema.nullable().default(null),
-  }).default({ on: {}, checkedAt: null, reads: {}, stepPlans: {}, asked: {}, endpoint: null }),
+    /** MCP Proxy's endpoint, read beside the usual host since a tool was connected through it (server/mcp-proxy.ts): its URL and key file path. */
+    linked: mcpEndpointSchema.nullable().default(null),
+  }).default({ on: {}, checkedAt: null, reads: {}, stepPlans: {}, asked: {}, endpoint: null, linked: null }),
   /** Compass (shared/compass.ts): the sources that set the developer's priorities, their reading notes, the glossary. */
   compass: compassSettingsSchema.default(emptyCompass),
 }));
 export type MorningBriefFile = z.infer<typeof morningBriefFileSchema>;
 export const emptyMorningBrief = (): MorningBriefFile => ({
-  version: 1, queue: { ...BRIEF_SETTINGS_DEFAULT }, plan: planSettingsSchema.parse({}), found: null, previous: null, importedAt: null, sources: { on: {}, checkedAt: null, reads: {}, stepPlans: {}, asked: {}, endpoint: null }, compass: emptyCompass(),
+  version: 1, queue: { ...BRIEF_SETTINGS_DEFAULT }, plan: planSettingsSchema.parse({}), found: null, previous: null, importedAt: null, sources: { on: {}, checkedAt: null, reads: {}, stepPlans: {}, asked: {}, endpoint: null, linked: null }, compass: emptyCompass(),
 });
 
 /** A claude.ai artifact link without a query string or fragment, so no share key travels. */
