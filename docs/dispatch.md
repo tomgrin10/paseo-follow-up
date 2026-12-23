@@ -145,7 +145,7 @@ developer's words; `brief`, `title`, `project`, `host`, `model` (an id, or `prov
   the developer's messages go whole and the agent's text goes below them as background, labelled as not the
   developer's. `brief` is always background. A single Linear key in the words makes the issue the source and the words
   its note.
-- **Defaults.** The caller's project (a worktree when it's a repository), or no project when the caller has none; New's agent,
+- **Defaults.** The caller's project (a worktree when it's a repository), or no project when the caller has none or `project` is `"none"`; New's agent,
   model and mode. A mode stricter than the caller's is lifted to the caller's (`liftedMode`).
 - **What it makes.** A top-level workspace with no parent in Paseo, followed at once, with its goal set from the
   developer's words and a main agent of its own that reports to the developer.

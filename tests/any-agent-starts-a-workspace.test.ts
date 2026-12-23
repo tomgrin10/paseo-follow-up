@@ -169,6 +169,26 @@ test("projects: by name, a folder that isn't a repository, no project at all, an
   assert.equal((await none.service.settings()).lastProjectId, null, `${NO_PROJECT_ID} is never New's last used project`);
 });
 
+// 2026-12-23, a live Codex run asked for a workspace without a project from a chat that has one: it tried "" and
+// "no-project", both refused, then named the chat's project and said there was none.
+test("project none: a workspace without a project from a chat that has one, here and on another host", async t => {
+  for (const project of ["none", "no-project", "No project", "without a project"]) {
+    const f = await fixture(t);
+    f.says(turn(ASK));
+    assert.equal((await f.call({ task: ASK, title: "Compare CSV parsers", project })).project, "No project", project);
+    assert.deepEqual((f.creates[0] as { source: unknown }).source, { kind: "managed_directory" });
+  }
+  const f = await fixture(t);
+  f.says(turn(ASK));
+  await assert.rejects(f.call({ task: ASK, project: "" }), /pass "none" for a workspace without a project/);
+  assert.equal(f.creates.length, 0);
+  const queued: { projectId?: string }[] = [];
+  const two = await fixture(t, { start: { fleet: { record: () => ({ here: "h1", hosts: [{ id: "h1", label: "desk" }, { id: "h2", label: "laptop" }] }) as never, queueDispatch: async (_host, input) => { queued.push(input as never); return { id: "o1" }; } } } });
+  two.says(turn(ASK));
+  await two.call({ task: ASK, host: "laptop", project: "none" });
+  assert.equal(queued[0]!.projectId, NO_PROJECT_ID);
+});
+
 test("an issue key in the words: the issue is the source, the words go along; its live workspace is said, not doubled", async t => {
   const words = "Start a new workspace for ACME-12, and don't touch the importer.";
   const f = await fixture(t);

@@ -312,7 +312,7 @@ export const TOOL_INPUT = {
   sign_off: z.strictObject({ agentIds: agentIds.optional(), ...confirm }),
   snooze: z.strictObject({ agentIds: agentIds.optional(), until: z.string().trim().min(1).max(200).optional(), ...confirm }),
   dispatch: dispatchInputSchema.partial().extend({ images: imagePaths, dry_run: z.boolean().optional(), host: z.string().trim().min(1).max(200).optional(), ...confirm }),
-  start_workspace: z.strictObject({ task: z.string().trim().min(1).max(12_000).optional(), brief: z.string().max(3000).optional(), title: z.string().trim().min(1).max(200).optional(), project: id.optional(), host: id.optional(), model: z.string().trim().min(1).max(180).optional(), thinking: z.string().trim().min(1).max(60).optional(), ...confirm }),
+  start_workspace: z.strictObject({ task: z.string().trim().min(1).max(12_000).optional(), brief: z.string().max(3000).optional(), title: z.string().trim().min(1).max(200).optional(), project: z.string().trim().max(200).optional(), host: id.optional(), model: z.string().trim().min(1).max(180).optional(), thinking: z.string().trim().min(1).max(60).optional(), ...confirm }),
   // The Pull requests page's Send to an agent (invariant 371): Dispatch with the PR as the source and the page's words.
   // The dry run needs key; its confirm is confirm=true and planId alone, as its plan's next line says (and as dispatch's).
   pr_send_to_agent: dispatchInputSchema.omit({ source: true }).partial().extend({ key: prKeySchema("Use owner/repo#number keys from pr_inbox.").optional(), images: imagePaths, ...confirm })

@@ -91,6 +91,8 @@ export type StartPlan = {
   run: () => Promise<Record<string, unknown>>;
 };
 
+/** `project` as agents write "without a project". */
+const NONE = /^(?:none|null|no[ _-]?project|without (?:a )?project|projectless)$/i;
 const flat = (s: string) => s.replace(/\s+/g, " ").trim();
 const OPENNESS = ["plan", "ask", "normal", "edits", "reviewed", "open"];
 /** Whether `mode` lets an agent do less unasked than `than`; null when either can't be judged. */
@@ -167,19 +169,22 @@ export class StartWorkspace {
     const target = resolveDispatchHost(args.host, this.d.fleet?.record() ?? null, "start_workspace");
     if (target.kind === "refused") throw new Error(target.message);
     const projects = await this.d.projects().catch(() => []);
-    const wanted = args.project?.trim().toLowerCase();
+    if (args.project !== undefined && !args.project.trim()) throw new Error("start_workspace: project is empty. Leave it out for this chat's project, name one, or pass \"none\" for a workspace without a project. Nothing started.");
+    const byName = args.project?.trim().toLowerCase();
+    const none = !!byName && NONE.test(byName) && !projects.some(p => p.name.toLowerCase() === byName);
+    const wanted = none ? undefined : byName;
     const named = wanted ? projects.find(p => p.id.toLowerCase() === wanted || p.name.toLowerCase() === wanted) : undefined;
-    if (wanted && !named && target.kind === "here") throw new Error(`start_workspace: no project "${args.project}". Projects: ${projects.slice(0, 12).map(p => p.name).join(", ") || "none"}. Nothing started.`);
+    if (wanted && !named && target.kind === "here") throw new Error(`start_workspace: no project "${args.project}". Projects: ${projects.slice(0, 12).map(p => p.name).join(", ") || "none"}. Pass "none" for a workspace without one. Nothing started.`);
     const pick: AgentPick | undefined = args.model || args.thinking ? { ...(args.model ? { model: args.model } : {}), ...(args.thinking ? { thinking: args.thinking } : {}) } : undefined;
     const base: DispatchInput = { source: key ?? words, ...(key ? { note: words } : {}), actionId: HANDOFF_ACTION, ...(args.title ? { title: args.title } : {}), ...(pick ? { agent: pick } : {}) };
 
     if (target.kind === "other") {
       const own = caller.projectId ? projects.find(p => p.id === caller.projectId)?.name : undefined;
-      const project = named?.name ?? args.project ?? own;
+      const project = none || (!args.project && caller.projectId === null) ? NO_PROJECT_ID : named?.name ?? args.project ?? own;
       // That host's copy may be older than `context`: it goes after the words, in the same message.
       const input = { ...base, ...(key ? { note: `${words}\n\n${context}`.slice(0, 4000) } : { source: `${words}\n\n${context}` }), ...(project ? { projectId: project } : {}) };
       return {
-        asked, blockers: this.d.fleet ? [] : ["This Follow-up can't queue for another host."], view: { host: target.label, project: project ?? null, firstMessage: input.source },
+        asked, blockers: this.d.fleet ? [] : ["This Follow-up can't queue for another host."], view: { host: target.label, project: project === NO_PROJECT_ID ? "No project" : project ?? null, firstMessage: input.source },
         run: async () => {
           const item = await this.d.fleet!.queueDispatch(target, input as NonNullable<OutboxItem["dispatch"]>, clipText(flat(args.title ?? words), 200));
           return { queued: true, id: item.id, host: target.label, note: `Queued for ${target.label}: it starts there the next time the app is open with both hosts online. Tell the developer in one line.` };
@@ -187,7 +192,7 @@ export class StartWorkspace {
       };
     }
 
-    const projectId = named?.id ?? (caller.projectId === null ? NO_PROJECT_ID : caller.projectId);
+    const projectId = named?.id ?? (none || caller.projectId === null ? NO_PROJECT_ID : caller.projectId);
     const goal = clipText(flat(words), GOAL_MAX);
     // A title the agent gave names the branch too; the words' first sentence would open "spin up a separate…".
     const input: DispatchInput = { ...base, ...(projectId ? { projectId } : {}), context, start: { goal, ask: asked ? ask : null, words: wordsHash },
