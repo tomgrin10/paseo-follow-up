@@ -770,7 +770,7 @@ export function pooledPairs(own, others) {
 export const releaseKind = version => (/-beta\.\d+$/.test(version ?? "") ? "beta" : "stable");
 /**
  * drift-is-judged-by-its-probe: the one verdict on a probe of main against SCALE_PROBE_BASE, read by both the
- * workflow_run judge (scale-drift-judge.yml, scale-probe.mjs --judge) and a release (releaseDriftDecision), so the two
+ * judge (scale-drift-judge.yml, scale-probe.mjs --judge) and a release (releaseDriftDecision), so the two
  * never disagree. `allow`: a release of `kind` may go ahead. `alert`: the drift alert issue opens or updates ("up": main
  * stepped up, fix it; "down": re-derive the budget; "undecided": PROBE_MAX_PAIRS pairs and it still can't tell).
  *   cleared: cross-runner level, not a step: allow, no alert.
