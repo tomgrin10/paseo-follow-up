@@ -323,11 +323,24 @@ const escapeRe = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
  * like one ("Continue with the old parser") stays part of the answer.
  */
 const ANSWER_TRAILER = new RegExp(`^(?:The developer added: |${[NOT_AN_OPTION, ...CONTINUE_LINES].map(escapeRe).join("|")}$|You were building .+\\. Undo the work built on it and (?:build .+|do what the developer described) first\\.$|Answered by .+ for the developer\\.$)`);
+/**
+ * Words inside an answer (the developer's note or own answer, an option's label) are never Follow-up's own framing
+ * (a-card-answer-is-the-developers): a line of theirs that reads like one of its lines (a part's `---`, an answer's
+ * head, a trailer, another agent's byline, a decision's line) goes out quoted, "> ---". So every reader, the
+ * new-workspace gate first, can trust the lines it finds. The parsers take that one mark off again (`spokenWords`);
+ * a message sent before this has none and reads as it did.
+ */
+const NL = "\\n\\r\\u2028\\u2029";
+const FRAME = `(?=(?:> )*[^\\S${NL}]*(?:---[^\\S${NL}]*$|${ANSWER_PREFIX}\\b|[QD]\\d+ (?:\\(|note: )|${ANSWER_TRAILER.source.slice(1)}))`;
+const FRAMED = new RegExp(`([${NL}])${FRAME}`, "gm");
+const QUOTED_FRAME = new RegExp(`([${NL}])> ${FRAME}`, "gm");
+export const answerWords = (words: string) => words.trim().replace(FRAMED, "$1> ");
+const spokenWords = (sent: string) => sent.replace(QUOTED_FRAME, "$1").trim();
 /** The message sent to the asking agent. It starts with ANSWER_PREFIX so chat rows and history scans recognise it. */
 export function answerMessage(q: Pick<Question, "id" | "title" | "mode" | "big" | "recommend" | "taskId" | "answer"> & { need?: Question["need"]; options: readonly { letter: string; label: string }[] }, choice: string, words?: string): string {
-  const lines = [`${ANSWER_PREFIX} ${q.id} (${answerTitle(q.title)}): ${answerHead(q, choice, words)}`];
+  const lines = [`${ANSWER_PREFIX} ${q.id} (${answerTitle(q.title)}): ${isOther(choice) ? answerHead(q, choice, answerWords(words ?? "")) : answerWords(answerHead(q, choice))}`];
   if (isOther(choice)) lines.push(NOT_AN_OPTION);
-  else if (words?.trim()) lines.push(`The developer added: ${words.trim()}`);
+  else if (words?.trim()) lines.push(`The developer added: ${answerWords(words)}`);
   if (q.mode === "keep-building" && !q.big && q.recommend && choice !== q.recommend) lines.push(isOther(choice)
     ? `You were building ${q.recommend}. Undo the work built on it and do what the developer described first.`
     : `You were building ${q.recommend}. Undo the work built on it and build ${choice} first.`);
@@ -343,17 +356,17 @@ export function answerMessage(q: Pick<Question, "id" | "title" | "mode" | "big" 
 /** Parses an answer message back into its parts, for the chat card. The answer and the note may run over several lines. */
 export function parseAnswerMessage(text: string): { id: string; title: string; choice: string; label: string | null; words: string | null } | null {
   const lines = text.trim().split("\n");
-  const head = /^Follow-up answer ([QD]\d+) \((.+?)\): (.*)$/.exec(lines[0] ?? "");
+  const head = /^Follow-up answer ([QD]\d+) \((.+?)\): ([\s\S]*)$/.exec(lines[0] ?? "");
   if (!head) return null;
   // Each part runs to the next line Follow-up adds itself.
   let i = 1;
   const upToTrailer = (first: string) => { const part = [first]; while (i < lines.length && !ANSWER_TRAILER.test(lines[i])) part.push(lines[i++]); return part.join("\n").trim(); };
   const answer = upToTrailer(head[3]);
   const other = /^Something else \u2014 "([\s\S]*)"$/.exec(answer);
-  if (other) return { id: head[1], title: head[2], choice: OTHER_LABEL, label: null, words: other[1].trim() || null };
+  if (other) return { id: head[1], title: head[2], choice: OTHER_LABEL, label: null, words: spokenWords(other[1]) || null };
   const added = lines[i]?.startsWith("The developer added: ") ? (i++, upToTrailer(lines[i - 1].slice("The developer added: ".length))) : "";
   const pick = /^([^\u2014]+?)(?: \u2014 ([\s\S]+))?$/.exec(answer);
-  return { id: head[1], title: head[2], choice: (pick?.[1] ?? answer).trim(), label: pick?.[2]?.trim() ?? null, words: added || null };
+  return { id: head[1], title: head[2], choice: spokenWords(pick?.[1] ?? answer), label: pick?.[2] ? spokenWords(pick[2]) : null, words: spokenWords(added) || null };
 }
 
 /**

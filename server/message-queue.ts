@@ -295,7 +295,9 @@ export class MessageQueue {
     const groups = new Map<string, { items: QueueItem[]; target: Target }>();
     for (const { item, target } of ready) {
       // A part sent as another agent (the Assistant's forward) is its own envelope: Paseo names one sender per message.
-      const id = `${target.recipients.join(",")}|${item.from ?? ""}`;
+      // An answer another agent gave is too: one message has one ledger sender, and beside the developer's part it would
+      // count as theirs (a-card-answer-is-the-developers).
+      const id = `${target.recipients.join(",")}|${item.from ?? ""}|${item.by?.startsWith("agent:") ? item.by : ""}`;
       const group = groups.get(id) ?? { items: [], target };
       group.items.push(item); groups.set(id, group);
     }

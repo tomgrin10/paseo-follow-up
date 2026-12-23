@@ -615,7 +615,9 @@ export class Inbox {
     if (answers && words) await this.o.briefs?.sentByDeveloper?.(agent.id, words).catch(() => undefined);
     // Invariant 280: the developer wrote while the card's stored questions are open, and the words picked nothing. Only
     // the agent can tell whether they answered; the worker notes it so this turn's end can name what is still open.
-    if (answers && this.o.briefs?.replied) {
+    // An answer to one question says nothing about the card's others, so it leaves no note.
+    const text = prompt.message ? messageSender(prompt.message.text) : null;
+    if (answers && this.o.briefs?.replied && !(text?.kind === "follow-up" && text.what === "answer")) {
       const b = (await this.store.snapshot()).entries[root.rootId]?.brief;
       // A card without stored questions is named as "card" (record_answer id "card"), only while it asks: the one rule
       // recordReply takes it by (cardHoldsRow). The fallback card ("It didn't say what it needs from you") asks nothing
@@ -958,7 +960,7 @@ export class Inbox {
     if (this.queue) {
       // The reply path calls no Paseo: the workspace comes from the inbox's cached directory (the partition only groups sends).
       const key = this.cache?.agents.find(a => a.id === agentId)?.workspaceId ?? `agent:${agentId}`;
-      this.queue.enqueue({ id: briefItemId(agentId, answerId), kind: "brief", key, ref: { agentId, briefId: b.id, answerId }, messageId, text, ...(by ? { by } : {}), ...(input.images?.length ? { images: input.images } : {}), priority: "now", state: "queued" });
+      this.queue.enqueue({ id: briefItemId(agentId, answerId), kind: "brief", key, ref: { agentId, briefId: b.id, answerId }, messageId, text, by, ...(input.images?.length ? { images: input.images } : {}), priority: "now", state: "queued" });
     }
     this.after(() => this.flush(appends));
     return result;
