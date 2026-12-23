@@ -1,4 +1,4 @@
-// --only prs-hide-sidebar (invariant 1297): the Pull requests page with Paseo's sidebar closed while it is open. The scene
+// --only prs-hide-sidebar (invariant 1300): the Pull requests page with Paseo's sidebar closed while it is open. The scene
 // drives the real app: every step's sidebar state is asserted, so a Paseo that moves its button fails here.
 import * as fs from "node:fs/promises";
 import { join } from "node:path";

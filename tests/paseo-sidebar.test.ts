@@ -1,4 +1,4 @@
-// Invariant 1297 (`paseo-s-sidebar-comes-back`): the Pull requests page closes Paseo's sidebar while it is open, and opens
+// Invariant 1300 (`paseo-s-sidebar-comes-back`): the Pull requests page closes Paseo's sidebar while it is open, and opens
 // again only what it closed itself. A made-up app stands in for Paseo: one button, one remembered open/closed state.
 import test from "node:test";
 import assert from "node:assert/strict";
