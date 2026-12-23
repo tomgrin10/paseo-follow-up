@@ -6,7 +6,7 @@ import { DEAD_BUS, GithubAuthError, type AccountReads } from "./github-api";
 import type { GithubSetup } from "./github-setup";
 
 /**
- * Signing in to GitHub from Settings (invariant 1297, docs/prs.md#signing-in-from-settings): runs
+ * Signing in to GitHub from Settings (invariant 1304, docs/prs.md#signing-in-from-settings): runs
  * `gh auth login --web` on a person's press and passes on its one-time code. gh asks GitHub, keeps the token and is
  * what every read uses afterwards; the token never comes here. A login that works is never touched: gh starts only
  * once there is no login, or GitHub refused every one there is.

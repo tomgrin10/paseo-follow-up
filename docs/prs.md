@@ -220,7 +220,7 @@ signing in is picked up without a restart.
 
 ### Signing in from Settings
 
-Settings → Pull requests → GitHub (`client/github-signin.tsx`, `server/github-signin.ts`, invariant 1297) signs this
+Settings → Pull requests → GitHub (`client/github-signin.tsx`, `server/github-signin.ts`, invariant 1304) signs this
 computer in with GitHub's one-time code. It is drawn only while no login works; the Pull requests card and setup's
 GitHub row link to it.
 
