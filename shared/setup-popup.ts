@@ -3,9 +3,9 @@ import type { OnboardingStep, OnboardingView } from "./onboarding";
 /**
  * Setup's popup (setup-is-one-popup, client/setup-gate.tsx): when it opens, when Close has put it away, and Home's
  * "Finish setup" line. Pure: the server's onboarding view says whether setup is under way and whether Close put it away;
- * `closed` is a Close made in this app session that the host may not have yet; `done` holds the done page after Finish, when the server
- * already says setup is over. Close never reaches the server: setup stays on its step, and agents' setup tools see the
- * same state as before.
+ * `closed` is a Close made in this app session that the host may not have yet; `done` holds the done page after Finish,
+ * when the server already says setup is over. The host keeps Close: a first setup stays on its step, and one opened again
+ * from Settings goes back to finished or skipped.
  */
 
 export type SetupPopup = "open" | "closed" | "none";
