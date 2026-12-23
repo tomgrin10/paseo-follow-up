@@ -251,7 +251,7 @@ export function NeedsYouList({ workspace: w, theme, compact, actions, now = Date
           {/* Flush (Catch up's bordered card): no pull to the edge, so the armed Dismiss pill keeps clear of the border. */}
           <View style={{ alignSelf: "flex-start", marginTop: -4, marginRight: flush ? 0 : -6, marginLeft: 2 }}>{x}</View>
         </RevealScope>
-        {reply && <ItemReplyForm reply={reply} theme={theme} compact={compact} />}
+        {reply && <ItemReplyForm reply={reply} theme={theme} compact={compact} style={{ marginTop: 8 }} />}
       </CardRow>;
       return <CardRow key={item.key} theme={theme} compact={compact} first={index === 0 && flush} style={flush ? { paddingHorizontal: 0 } : undefined}>
         <RevealScope style={{ flexDirection: "row", gap: 9 }}>
@@ -270,7 +270,8 @@ export function NeedsYouList({ workspace: w, theme, compact, actions, now = Date
               {(item.kind === "send" || item.kind === "finish") && item.blocker && <Text style={[t.small, { flexShrink: 1 }]}>{item.blocker}</Text>}
             </View>}
             {notice ?? asked}
-            {reply && <ItemReplyForm reply={reply} theme={theme} compact={compact} />}
+            {/* Clear of the buttons above it: the focused field draws its ring outside its own edge. */}
+            {reply && <ItemReplyForm reply={reply} theme={theme} compact={compact} style={{ marginTop: 8 }} />}
             {/* The group's one action stays under its title; the expand lists each PR below it, each still its own row. */}
             {item.kind === "group" && <Fold theme={theme} compact={compact} show={tr("needsYou.needsYou.showThePRs", { length: item.members.length })} hide={tr("needsYou.needsYou.hideThePRs")}>
               <NeedsYouList workspace={w} theme={theme} compact={compact} actions={actions} now={now} rows={item.members} />

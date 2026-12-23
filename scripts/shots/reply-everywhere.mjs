@@ -25,6 +25,7 @@ const FAKE_KEY = ["sk", "_test_", "exampleexample0123"].join("");
 export default {
   names: ["reply-everywhere"],
   review: true,
+  paseo: 21,
   traits: ["needs-you-states", "overseer-provider"],
   init: k => { kit = k; },
   states: () => [TESTS, PERM, DOCS, kit.MERGE_CLICK_STATES.find(w => w.key === "mc-receipts")],
@@ -87,6 +88,10 @@ async function shots({ shoot: shootAny, call, seeded, dataHome }) {
     if (theme === "light") { await open(page, SECRET, WORDS); await one(page.getByRole("button", { name: "Send reply" })).click(); await field(page).waitFor({ state: "detached", timeout: 15_000 }).catch(() => failures.push("reply-everywhere: the reply didn't send")); }
     await one(page.getByText(/^You replied · /)).waitFor({ timeout: 15_000 }).catch(() => failures.push(`reply-everywhere: no mark (${theme})`)); await page.waitForTimeout(4500); await settle(page, "panel-replied");
   });
+  for (const theme of ["light", "dark"]) await shoot("phone-replied", PHONE, theme, async page => {
+    await home(page, tests, PHONE); await row(page).waitFor({ timeout: 60_000 });
+    await one(page.getByText(/^You replied · /)).waitFor({ timeout: 15_000 }).catch(() => failures.push(`reply-everywhere: no mark on the phone (${theme})`)); await settle(page, "phone-replied");
+  });
   const sent = await call("follow.queue-list", { workspaceId: tests.workspaceId }).catch(() => null);
   log(`reply-everywhere: queue ${JSON.stringify(sent)?.slice(0, 600)}`);
   }
@@ -94,7 +99,8 @@ async function shots({ shoot: shootAny, call, seeded, dataHome }) {
   // A fresh install starts with Sources off, and off draws no Nobody's-on-it row.
   await call("follow.set-feature", { id: "compass", on: true });
   // The Assistant reads a reply to an issue nobody is on; with it off that row has no Reply.
-  await call("follow.overseer-start", {});
+  const assistant = await call("follow.overseer-start", {});
+  if (!before) await assistantSecret({ shoot, call, agentId: assistant.agentId, wide, one, open, field, settle });
   await fs.writeFile(join(dataHome, "plugin-data", "follow-up", "linear-queue.json"), JSON.stringify(briefSinceQueue()));
   await call("follow.priorities", {}).catch(() => undefined);
   const NOBODY = /^Needs you: ACME-142, nobody's on it/;
@@ -107,4 +113,41 @@ async function shots({ shoot: shootAny, call, seeded, dataHome }) {
   for (const [name, vp] of [["home-still", wide], ["phone-still", PHONE]]) for (const theme of ["light", "dark"]) await shoot(name, vp, theme, async page => {
     await openHome(page); await page.setViewportSize(vp); const b = one(page.getByRole("button", { name: /^Show the \d+ tasks/ })); await b.waitFor({ timeout: 60_000 }); await b.click();
     await one(page.getByRole("button", { name: "Keep" })).waitFor({ timeout: 10_000 }); if (theme === "light") await open(page, /^Reply about Ask Ravi/, "Ask Dana instead, Ravi is away."); await settle(page, name); });
+}
+
+/** The Assistant's own secret (its record, not a workspace's), in its panel: at rest, open with words, and after the send. */
+async function assistantSecret({ shoot, call, agentId, wide, one, open, field, settle }) {
+  const { PHONE, failures } = kit;
+  await call("follow.agent-act", { agentId, tool: "request_secrets", args: { why: "Connect the Slack line, so your messages there reach me", secrets: [{ name: "ACME_SLACK_TOKEN" }] } });
+  const ABOUT = /^Reply about ACME_SLACK_TOKEN/;
+  const show = async (page, vp) => {
+    await page.setViewportSize(kit.BASE_DESKTOP);
+    await page.goto(`${kit.ORIGIN}/settings/sidebar`);
+    await one(page.getByText("Default view", { exact: true })).click();
+    await page.getByText("Follow-up: Needs you", { exact: true }).last().click();
+    await kit.openHome(page); await page.setViewportSize(vp); await page.waitForTimeout(400);
+    const view = page.getByTestId("plugin-sidebar-view").filter({ visible: true }).first();
+    for (let i = 0; i < 3 && !await view.isVisible().catch(() => false); i++) {
+      const lead = await page.evaluate(() => [...document.querySelectorAll('[role="button"], button')].map(b => b.getBoundingClientRect()).filter(r => r.width && r.top < 100 && r.left < 120)
+        .map(r => ({ x: r.left + r.width / 2, y: r.top + r.height / 2 }))[0] ?? null);
+      if (!lead) break;
+      await page.mouse.click(lead.x, lead.y); await page.waitForTimeout(1200);
+    }
+    const row = view.getByRole("button", { name: /^Assistant\. / }).first();
+    await row.waitFor({ timeout: 60_000 }); await row.click();
+    await one(page.getByTestId("follow-up-assistant-asks")).waitFor({ timeout: 60_000 });
+    await one(page.getByRole("button", { name: ABOUT })).waitFor({ timeout: 30_000 }); await page.waitForTimeout(1500);
+  };
+  const sizes = [["panel", wide], ["phone", PHONE]];
+  for (const [at, vp] of sizes) for (const theme of ["light", "dark"]) {
+    await shoot(`assistant-${at}`, vp, theme, async page => { await show(page, vp); await settle(page, `assistant-${at}`); });
+    await shoot(`assistant-${at}-open`, vp, theme, async page => { await show(page, vp); await open(page, ABOUT, "Which channel will you read?"); await settle(page, `assistant-${at}-open`); });
+  }
+  let sent = false;
+  for (const [at, vp] of sizes) for (const theme of ["light", "dark"]) await shoot(`assistant-${at}-replied`, vp, theme, async page => {
+    await show(page, vp);
+    // Sent once through the form; every later page draws the mark the worker keeps.
+    if (!sent) { sent = true; await open(page, ABOUT, "Which channel will you read?"); await one(page.getByRole("button", { name: "Send reply" })).click(); await field(page).waitFor({ state: "detached", timeout: 15_000 }).catch(() => failures.push("reply-everywhere: the Assistant's reply didn't send")); }
+    await one(page.getByText(/^You replied · /)).waitFor({ timeout: 15_000 }).catch(() => failures.push(`reply-everywhere: no mark on the Assistant's row (${at}, ${theme})`)); await page.waitForTimeout(4500); await settle(page, `assistant-${at}-replied`);
+  });
 }

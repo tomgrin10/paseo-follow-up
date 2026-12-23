@@ -71,6 +71,8 @@ for (const compact of [false, true]) test(`every kind of row takes words, ${comp
     if (kind === "question") { assert.equal(takesReply(kind), false); assert.equal(reply.length, 0, "a question's own answer takes words"); continue; }
     assert.ok(reply.length > 0, `${kind}: has a Reply`);
     await press(r, /^Reply about /);
+    // The focused field's ring is drawn outside its edge: without room it covers the buttons above.
+    assert.ok(r.root.findAll((n: TestNode) => n.props?.style?.width === "100%" && n.props.style.marginTop >= 8 && n.findAll((f: TestNode) => /^Your reply about/.test(String(f.props?.accessibilityLabel ?? ""))).length > 0).length > 0, `${kind}: the open field keeps clear of the row above it`);
     await type(r, "Why now?");
     await press(r, /^Send reply$/);
     assert.deepEqual(sentReplies().map(i => [i.target, i.words]), [[{ workspaceId: w.id, key: item.key }, "Why now?"]], `${kind}: the words go with the item`);

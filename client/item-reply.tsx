@@ -77,6 +77,8 @@ export function ItemReplyLink({ reply, theme, compact, disabled = false }: { rep
   const mine = useSent(key, reply.title);
   const at = Math.max(mine ?? 0, reply.repliedAt ? Date.parse(reply.repliedAt) : 0);
   const label = tr(reply.deny ? "needsYou.itemReply.denyAndReply" : "needsYou.itemReply.reply");
+  // Nothing to draw takes no room: an empty box would wrap to a line of its own on a narrow row.
+  if (draft?.noteOpen && !at) return null;
   return <View style={{ flexDirection: "row", alignItems: "center", gap: 8, flexShrink: 0 }}>
     {!draft?.noteOpen && <NoteLink icon="Reply" label={label} a11y={tr(reply.deny ? "needsYou.itemReply.denyAndReplyTo" : "needsYou.itemReply.replyTo", { title: reply.title })} disabled={disabled} onPress={() => setDraft({ noteOpen: true })} c={theme.colors} compact={compact} />}
     {at > 0 && <Text style={{ color: theme.colors.foregroundMuted, fontSize: compact ? 13 : 12, lineHeight: 18 }}>{tr("needsYou.itemReply.youReplied", { age: age(new Date(at).toISOString(), Date.now()) })}</Text>}
