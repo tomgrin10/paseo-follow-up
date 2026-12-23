@@ -13,7 +13,7 @@ import { notice } from "./toast-store";
 import { FILE_LINK, hasImage, imageAt, looksLikeMarkdown, ownImage, parseInline, parseMarkdown, tableFits, taskGlyph, type MdAlign, type MdBlock, type MdSpan } from "../shared/markdown";
 import { ImageChip, InlinePicture, isBadge, PrImagesContext, prPicture, TextImage } from "./text-image";
 import { hoverTitle } from "./hover-title";
-import { CopyButton } from "./copy-text";
+import { CopyBlock } from "./copy-text";
 import { useText } from "./i18n";
 
 /** A search hit's words: the hit colour, semibold, on a light warning tint (Home's rows, the sidebar filter, section search). */
@@ -453,11 +453,10 @@ function renderBlocks(blocks: MdBlock[], budget: number, p: MdProps, muted = fal
       case "code": {
         const all = b.text.split("\n");
         const shown = bounded ? all.slice(0, Math.max(1, left)) : all;
-        out.push(<View key={i} style={{ minWidth: 0, borderRadius: 6, paddingLeft: 8, paddingRight: 28, paddingVertical: 6, backgroundColor: tintOf(c, 0.1), borderWidth: 1, borderColor: lineOf(c) }}>
+        // Copy takes the whole block, a clamped one too.
+        out.push(<CopyBlock key={i} text={b.text} colors={c} style={{ borderRadius: 6, backgroundColor: tintOf(c, 0.1), borderWidth: 1, borderColor: lineOf(c) }}>
           <TextRole role="code"><Text selectable style={[c ? { color: c.foreground } : p.style, { fontFamily: monoFamily, fontSize: 12, lineHeight: 17 }, preWrap]}>{shown.join("\n") + (shown.length < all.length ? "\n…" : "")}</Text></TextRole>
-          {/* The whole block, a clamped one too. */}
-          <View style={{ position: "absolute", top: 1, right: 1 }}><CopyButton look="icon" text={b.text} colors={c} /></View>
-        </View>);
+        </CopyBlock>);
         if (shown.length < all.length) return { nodes: out, used: budget, cut: false }; // the block already says "…"
         left -= lines(b.text); break;
       }

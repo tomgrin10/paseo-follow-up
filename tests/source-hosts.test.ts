@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { chmod, readdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { tempDir, testStore } from "./support/store-temp-dir";
+import { until } from "./support/until";
 import {
   isWriteShaped, listedTools, mergeFound, parseClaudeMcpList, parseCodexMcpList, parseReaderStream, plannedResults, readPrompt, toolPrefix,
 } from "../shared/source-hosts";
@@ -162,7 +163,7 @@ let input = ""; process.stdin.on("data", d => input += d); process.stdin.on("end
   return { command, runs: async () => (await readFile(log, "utf8").catch(() => "")).split("\n").filter(Boolean).map(l => JSON.parse(l)) };
 }
 
-async function agentHost(t: test.TestContext, o: { on?: string[]; mcpproxy?: boolean; codexOnly?: boolean; calendar?: boolean; wanted?: () => Promise<ReadonlySet<string>>; jobs?: AiJobs } = {}) {
+async function agentHost(t: test.TestContext, o: { on?: string[]; mcpproxy?: boolean; codexOnly?: boolean; calendar?: boolean; wanted?: () => Promise<ReadonlySet<string>>; jobs?: AiJobs; gatherMs?: number } = {}) {
   const dir = await tempDir(t, "source-hosts-");
   const fake = await fakeClaude(dir, o.calendar);
   const enoent = () => Object.assign(new Error("spawn ENOENT"), { code: "ENOENT" });
@@ -177,7 +178,7 @@ async function agentHost(t: test.TestContext, o: { on?: string[]; mcpproxy?: boo
   const on = new Set(o.on ?? []);
   const store = testStore(SourceToolsStore, dir);
   const reader = new AgentReader({ jobs: o.jobs ?? new AiJobs(), store, run, claude: fake.command, claudeConfigDir: join(dir, "claude-config"), claudeJson: join(dir, "none.json"),
-    role: async () => ({ provider: "codex", model: "gpt-x" }), wanted: o.wanted ?? (async () => on), gatherMs: 5 });
+    role: async () => ({ provider: "codex", model: "gpt-x" }), wanted: o.wanted ?? (async () => on), gatherMs: o.gatherMs ?? 5 });
   const tools = new SourceDirectory(run);
   tools.useAgent(reader);
   return { dir, fake, reader, tools, on, cli, store };
@@ -303,10 +304,26 @@ test("no UI string says mcpproxy: only the host id compared in code", async () =
   }
 });
 
+/** A gather window no other timer uses, so `closesOnReads` can tell the round's timer from every other one. */
+const HELD_GATHER_MS = 987_654;
+/**
+ * A round that closes once `n` reads are in it, never on a clock: what a part of the round does before its first read
+ * (the sweep reads its file) may take any time on a busy machine. A read that isn't in the round it should be in (one
+ * asked after another's result, a round split in two) leaves a round short; it closes after until's hang guard, as a
+ * turn too many.
+ */
+function closesOnReads(t: test.TestContext, reader: AgentReader, n: number) {
+  const real = globalThis.setTimeout;
+  t.mock.method(globalThis, "setTimeout", ((...args: Parameters<typeof setTimeout>) => args[1] === HELD_GATHER_MS
+    ? void until(() => (reader["round"]?.calls.length ?? 0) >= n, `${n} reads in the round`).catch(() => undefined).then(() => args[0]())
+    : Reflect.apply(real, globalThis, args)) as typeof setTimeout);
+}
+
 test("a-morning-is-one-read: the morning round's reads (the Linear queue's 3 states, chat, calendar) are one reader turn", async t => {
-  const h = await agentHost(t, { calendar: true, on: [ISSUES, CHAT, CAL] });
+  const h = await agentHost(t, { calendar: true, on: [ISSUES, CHAT, CAL], gatherMs: HELD_GATHER_MS });
   await h.tools.discover("always", { list: "all" });
   const listed = h.reader.turns;
+  closesOnReads(t, h.reader, 5);
   // The sweep over the real directory: each state's first page goes out at once; one page each.
   const asked: string[] = [];
   const linear = {

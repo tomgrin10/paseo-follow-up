@@ -1,6 +1,6 @@
 1073. **No generated file is committed** (`generated-files-are-never-committed`). Every file a build step writes into
    the checkout is listed in `scripts/generated-files.mjs` and in `.gitignore`, and none is tracked: the
-   `server/*-source.ts` modules, `shared/list-fingerprint.ts` (invariant 908), `shared/settings-index.mjs` (invariant
+   `server/*-source.ts` modules, `shared/list-fingerprint.ts` (invariant 908), `shared/own-version.ts` (invariant 1241), `shared/settings-index.mjs` (invariant
    268), `invariants/INDEX.md`, the packed `index.client.ts` and the translators' `locales/en*.json`. Each is built
    where it is needed, by its own trigger: `scripts/build.mjs` writes the first five kinds (`BUILT_FILES`) on npm
    install's prepare, `npm run typecheck` and npm pack's prepack, which builds before it bundles the client, so the

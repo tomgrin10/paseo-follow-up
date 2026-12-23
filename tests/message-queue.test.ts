@@ -251,11 +251,11 @@ test("a reload mid-send reads the chat first: arrived is kept as sent, missing i
 
 test("quiet window: an envelope waits 2 s after the newest item, but never more than 8 s after the first", async t => {
   const f = await setup(t, { quiet: 2_000, cap: 8_000 });
-  for (let i = 0; i < 6; i++) f.queue.enqueue({ id: `m${i}`, kind: "answer", key: "busy", ref: { workspaceId: "gone", questionId: "Q9" }, messageId: `id-${i}`, text: `part ${i}`, state: "queued", createdAt: new Date(f.queue.now()).toISOString() });
+  for (let i = 0; i < 6; i++) f.queue.enqueue({ id: `m${i}`, kind: "answer", by: "developer", key: "busy", ref: { workspaceId: "gone", questionId: "Q9" }, messageId: `id-${i}`, text: `part ${i}`, state: "queued", createdAt: new Date(f.queue.now()).toISOString() });
   assert.deepEqual(f.timers.pending, [2_000]);
   // A click every 1.5 s keeps the workspace busy; the cap still sends at 8 s.
   const g = await setup(t, { quiet: 2_000, cap: 8_000 });
-  const add = (i: number) => g.queue.enqueue({ id: `n${i}`, kind: "answer", key: "busy", ref: { workspaceId: "gone", questionId: "Q9" }, messageId: `nid-${i}`, text: `part ${i}`, state: "queued" });
+  const add = (i: number) => g.queue.enqueue({ id: `n${i}`, kind: "answer", by: "developer", key: "busy", ref: { workspaceId: "gone", questionId: "Q9" }, messageId: `nid-${i}`, text: `part ${i}`, state: "queued" });
   add(0);
   for (let i = 1; i < 8; i++) { g.timers.now += 1_500; add(i); }
   assert.ok(Math.max(...g.timers.pending) <= 8_000 - g.timers.now + 1, `armed at ${g.timers.pending}, past the 8 s cap`);
@@ -298,7 +298,7 @@ test("upgrade: 2.0's unconfirmed and queued answers join the queue once; the unc
 
 test("the file stays tiny: settled items keep only a short tail", async t => {
   const f = await setup(t);
-  for (let i = 0; i < 40; i++) f.queue.enqueue({ id: `m${i}`, kind: "answer", key: "w", ref: { workspaceId: f.wid, questionId: "Q404" }, messageId: `id-${i}`, text: "x".repeat(2_000), state: "queued" });
+  for (let i = 0; i < 40; i++) f.queue.enqueue({ id: `m${i}`, kind: "answer", by: "developer", key: "w", ref: { workspaceId: f.wid, questionId: "Q404" }, messageId: `id-${i}`, text: "x".repeat(2_000), state: "queued" });
   await f.engine.idle(); await f.queue.flush();
   const raw = await readFile(join(f.root, QUEUE_FILE), "utf8");
   const file = queueFileSchema.parse(JSON.parse(raw));
