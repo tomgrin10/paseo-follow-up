@@ -62,6 +62,7 @@ import { SCALE } from "./scale";
 import { IMAGE_TYPES, imageSupportSchema, imageTargetSchema, imageUploadsSchema } from "./images";
 import { actionPlanSchema, actionResultSchema, browserCommandSchema, browserExchangeSchema, browserPrSchema, browserStatusSchema, prActionKind } from "./pr-actions";
 import { agentCommandSchema, COMMAND_SOURCES } from "./agent-commands";
+import { REVIEW_ACTIONS, archiveReviewSettingSchema, archiveReviewViewSchema } from "./archive-review";
 import { FIELD_VALUE_MAX, alertSchema, attentionSetInput, attentionSetOutput } from "./alerts";
 import { GITHUB_REPO, prKeySchema, repoSchema } from "./forge";
 import { wakeSettingsSchema } from "./task-wakes";
@@ -215,6 +216,10 @@ const followSettingsSchema = lazySchema(() => z.object({
   activeWindowDays: z.number().int().optional(),
   /** Invariant 133: the most Auto-send turns running at once, machine-wide (Settings -> Following -> Advanced). */
   maxAutoSends: z.number().int().optional(),
+  /** The weekly archive review's day and hour (shared/archive-review.ts), on the developer's own clock; null: Off. */
+  archive_review: archiveReviewSettingSchema.nullable().optional(),
+  /** Why no review can run on the provider it would use (server/archive-review.ts `reviewUnguarded`); null: it can. */
+  review_blocked: z.string().nullable().optional(),
   workspaces: z.array(z.object({ id: idSchema, title: z.string(), enable_tracking: z.boolean(), enable_auto_sends: z.boolean(), optedOut: z.boolean(), dormant: z.boolean().optional(), parked: z.boolean().optional() })),
 }));
 export const followSettingsRpc = defineRpc({ name: "follow.follow-settings", input: lazySchema(() => z.object({})), output: followSettingsSchema });
@@ -222,6 +227,7 @@ export const setFollowSettingsRpc = defineRpc({ name: "follow.set-follow-setting
   enable_follow_every: z.boolean().optional(), enable_auto_sends_default: z.boolean().optional(),
   activeWindowDays: z.number().int().min(1).max(60).optional(),
   maxAutoSends: z.number().int().min(1).max(10).optional(),
+  archive_review: archiveReviewSettingSchema.nullable().optional(),
   workspace: z.object({ workspaceId: idSchema, follow: z.boolean().optional(), enable_auto_sends: z.boolean().optional() }).optional(),
   /** Several workspaces' exceptions in one write (Settings' "Change N followed", setup's Auto-send): one store write, not N. */
   workspaces: z.array(z.object({ workspaceId: idSchema, follow: z.boolean().optional(), enable_auto_sends: z.boolean().optional() })).max(SCALE.workspaces).optional(),
@@ -996,3 +1002,13 @@ export const finishStatusRpc = defineRpc({ name: "follow.finish-status", input: 
   output: lazySchema(() => z.object({ toArchive: z.number().int().nonnegative(), confirm: z.string(), workspaces: z.array(finishRowSchema) })) });
 export const archiveFinishedRpc = defineRpc({ name: "follow.archive-finished", input: lazySchema(() => z.object({ workspaceIds: z.array(idSchema).max(SCALE.workspaces).optional() })),
   output: lazySchema(() => z.object({ outcomes: z.array(archiveOutcomeSchema), line: z.string() })) });
+// The weekly archive review (shared/archive-review.ts): the card's data rides Home's alerts; this read is the agent's.
+export const archiveReviewRpc = defineRpc({ name: "follow.archive-review", input: lazySchema(() => z.object({})),
+  output: lazySchema(() => z.object({ setting: archiveReviewSettingSchema.nullable(), review: archiveReviewViewSchema.nullable(), evidence: z.record(z.string(), z.array(z.string())) })) });
+// The card's own click, and the only call that records a pick. index.server.ts serves it to the app alone, never through
+// the handlers agent tools and the bridge run (`review-archives-only-picks`). It answers once the picks are saved.
+export const archiveReviewPickRpc = defineRpc({ name: "follow.archive-review-pick", input: lazySchema(() => z.strictObject({ review: z.string().min(1).max(100), workspaceIds: z.array(idSchema).min(1).max(SCALE.workspaces) })),
+  output: lazySchema(() => z.object({ ok: z.literal(true) })) });
+// Everything else the card does, and `archive_review_act`: `archive` only tries again what the developer already picked.
+export const archiveReviewActRpc = defineRpc({ name: "follow.archive-review-act", input: lazySchema(() => z.strictObject({ action: z.enum(REVIEW_ACTIONS), workspaceIds: z.array(idSchema).max(SCALE.workspaces).optional() })),
+  output: lazySchema(() => z.object({ text: z.string() })) });

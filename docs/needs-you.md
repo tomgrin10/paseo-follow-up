@@ -1241,6 +1241,25 @@ Each Keep or Drop goes to the host that owns the task's workspace. What counts a
 list with `still_needed` and answer with `keep_or_drop_task` (planned); the setting is `set_question_mode`
 `still_needed_after`, and hiding is its `still_needed_hide` (`2w`, or `show` to bring the row back).
 
+## The weekly archive review
+
+Off by default; [workspaces.md](workspaces.md#the-weekly-archive-review) has the run and the rules. The card is a
+Home-level row of its own (source `follow-up`, key `archive-review`), with three groups: **Proven safe**, **Loose ends** and
+**Can't prove**, each row with the reviewer's one line. A group shows three rows and "N more"; a row that stayed is never
+under the fold.
+
+- **Archive N proven** opens a confirm with every one of those rows in view, and archives exactly them.
+- A **Can't prove** row has its own Archive. A **loose end** has Open and Keep, no Archive.
+- **Keep** takes a row off the card until its workspace changes. The **x** hides the card; its open rows come back with
+  the next review.
+- While a run is at work the card says how many it has read, and why it waits when it does. When it ends, the footer says how
+  many workspaces wait for the next review.
+- After a pick each row reads Archiving…, then Archived, or why it stayed, with Archive to try again.
+
+It counts once in every Needs-you count while it asks something. A run at work and a card with nothing left to decide
+are drawn and count nowhere. It stays on its card (`review-stays-on-its-card`, 1223.7): the daily message, the
+Assistant's brief, Telegram and Slack never carry it.
+
 ## An agent's request to install or start code
 
 Invariant `outside-code-waits-for-the-developer` (310). When an agent asks for an action that installs, updates or

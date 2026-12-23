@@ -1,4 +1,4 @@
-import { countedAlerts, isInvite } from "../shared/source-setup";
+import { drawnAlerts, isInvite } from "../shared/source-setup";
 import { useFeatureOn } from "./features";
 import { useText } from "./i18n";
 import { ActivityPage } from "./activity";
@@ -475,7 +475,8 @@ function HomeBody(props: PluginScreenProps & { deps: HomeDeps; onboarding: Onboa
       : hostFoot ?? undefined}
     // Phones: the setup offer goes after the Needs-you group when there is one, so the first ask stays high.
     // Other plugins' Home-level rows first (a machine or a guard needs a person), then Nobody's on it.
-    raised={<><AlertRows theme={theme} compact={compact} alerts={countedAlerts(alerts)} titleOf={titleOf} onDismissed={deps.sources.extras.refreshQueue} openAgent={navigation ? agentId => navigation.openAgent({ agentId }) : undefined} />
+    uncounted={drawnAlerts(alerts).length > 0}
+    raised={<><AlertRows theme={theme} compact={compact} alerts={drawnAlerts(alerts)} titleOf={titleOf} onDismissed={deps.sources.extras.refreshQueue} openAgent={navigation ? agentId => navigation.openAgent({ agentId }) : undefined} />
       <NobodyRows theme={theme} compact={compact} data={queue} onDismissed={deps.sources.extras.refreshQueue} /></>}
     // The sources invite: a suggestion, last in Needs you and counted nowhere (shared/source-setup.ts countedAlerts).
     suggested={alerts.some(isInvite) ? <AlertRows theme={theme} compact={compact} alerts={alerts.filter(isInvite)} titleOf={titleOf} onDismissed={deps.sources.extras.refreshQueue} /> : undefined}

@@ -1,3 +1,4 @@
+import { reviewAsks, type ReviewView } from "./archive-review";
 import { z } from "zod";
 import { GITHUB_SOURCE, PASEO_SOURCE, parseEvents, parseMail, type BriefSource, type RecipeId } from "./brief-sources";
 import { toolResult } from "./tool-result";
@@ -232,7 +233,9 @@ export const isInvite = (a: { source: string; key: string }): boolean => a.sourc
  * The Home-level rows that count: everything but the invite. The invite is a suggestion: its row sits last in Needs
  * you, but no number counts it (Needs you's, the sidebar badge, the strip, the brief), so every count agrees.
  */
-export const countedAlerts = <A extends { source: string; key: string }>(alerts: readonly A[]): A[] => alerts.filter(a => !isInvite(a));
+export const countedAlerts = <A extends { source: string; key: string; review?: ReviewView }>(alerts: readonly A[]): A[] => alerts.filter(a => !isInvite(a) && (!a.review || reviewAsks(a.review)));
+/** The rows drawn at the head of Needs you: the counted ones, and an archive review at work or already answered. */
+export const drawnAlerts = <A extends { source: string; key: string }>(alerts: readonly A[]): A[] => alerts.filter(a => !isInvite(a));
 export const INVITE_TITLE = "Connect Slack, Linear or your calendar to your day";
 export const INVITE_DETAIL = "Asks to you, raised issues and your meetings, in the Assistant each morning";
 

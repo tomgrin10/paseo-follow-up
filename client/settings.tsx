@@ -1,3 +1,4 @@
+import { REVIEW_DAYS, REVIEW_FIRST, type ArchiveReviewSetting } from "../shared/archive-review";
 import { STILL_NEEDED_CHOICES, hideStillNeeded, stillNeededOf, stillNeededValues, type StillNeededAfter } from "../shared/still-needed-setting";
 import { english, type Tr } from "../shared/i18n";
 import { SettingsSkeleton } from "./settings-skeleton";
@@ -108,8 +109,8 @@ export function QuestionSettings({ theme }: Pick<PluginSurfaceProps, "theme">) {
 const followKey = ["follow-up", "follow-settings"];
 
 /**
- * Following: the three switches, then Projects and Workspaces as folds, then Advanced. Both lists are exceptions to "Follow every
- * workspace", so they stay next to it. Workspaces replaces the old 100-option select: search, exceptions first,
+ * Following: the three switches, Finished workspaces, then Projects and Workspaces as folds, then Advanced. Both lists are exceptions to "Follow every
+ * workspace"; every workspace followed is in the second, so nothing short goes under it. Workspaces replaces the old 100-option select: search, exceptions first,
  * one row open at a time, 25 rows and "Show more".
  */
 function FollowingCategory({ theme, compact }: { theme: Theme; compact: boolean }) {
@@ -135,6 +136,7 @@ function FollowingCategory({ theme, compact }: { theme: Theme; compact: boolean 
           apply={inputs => { change.mutate(mergeFollowWrites(inputs)); setAsk(null); }} />}
       </SettingsCard>}
     </SettingsSection>
+    {data && <FinishedSection value={data.archive_review ?? null} blocked={data.review_blocked} set={archive_review => change.mutate({ archive_review })} />}
     <ProjectsFold theme={theme} compact={compact} />
     {data && (data.workspaces.length
       ? <WorkspacesFold theme={theme} compact={compact} all={data.workspaces} autoDefault={data.enable_auto_sends_default} busy={false}
@@ -184,6 +186,20 @@ function AdvancedSection({ data, busy, set }: { data: { activeWindowDays?: numbe
         value={String(atOnce)} disabled={busy}
         options={Array.from({ length: MAX_AUTO_SENDS_RANGE.max - MAX_AUTO_SENDS_RANGE.min + 1 }, (_, i) => i + MAX_AUTO_SENDS_RANGE.min).map(n => ({ value: String(n), label: String(n) }))}
         onValueChange={value => set({ maxAutoSends: Number(value) })} />
+    </SettingsCard>
+  </SettingsSection>;
+}
+
+/** Following → Finished workspaces: the weekly archive review (shared/archive-review.ts). Off until the developer picks a day and hour. */
+function FinishedSection({ value, blocked, set }: { value: ArchiveReviewSetting | null; blocked?: string | null; set: (value: ArchiveReviewSetting | null) => void }) {
+  const tr = useText();
+  return <SettingsSection title={tr("settings.following.finished")}>
+    <SettingsCard>
+      <SettingsSelect label={tr("settings.following.archiveReview")} hint={blocked ?? tr("settings.following.archiveReviewHint")} value={value ? "weekly" : "off"}
+        options={[{ value: "off", label: tr("settings.following.archiveReviewOff") }, { value: "weekly", label: tr("settings.following.archiveReviewWeekly") }]}
+        onValueChange={v => set(v === "off" ? null : value ?? REVIEW_FIRST)} />
+      {value && <SettingsSelect label={tr("settings.following.archiveReviewDay")} value={value.day} options={REVIEW_DAYS.map(d => ({ value: d, label: d }))} onValueChange={day => set({ ...value, day: day as ArchiveReviewSetting["day"] })} />}
+      {value && <SettingsSelect label={tr("settings.following.archiveReviewHour")} value={String(value.hour)} options={Array.from({ length: 24 }, (_, h) => ({ value: String(h), label: `${String(h).padStart(2, "0")}:00` }))} onValueChange={hour => set({ ...value, hour: Number(hour) })} />}
     </SettingsCard>
   </SettingsSection>;
 }

@@ -12,6 +12,7 @@ import { join, delimiter, resolve } from "node:path";
 import { tmpdir, homedir } from "node:os";
 import { pathToFileURL, fileURLToPath } from "node:url";
 import { freePort } from "./free-port.mjs";
+import { linkRuntimeDeps } from "./plugin-deps.mjs";
 import { harness, onShutdown, waitUntil } from "./harness.mjs";
 import { claudeLoginOrExit, claudeDirFor, claudeProjectDir, harnessLogin, timelineReader, agentMcpGuard, agentVersions, claudeEnv, PROVIDER_REFRESH_MS } from "./harness-agents.mjs";
 import { harnessEnv, applyEnv, harnessConfig, harnessDaemonProviders, assertProviderStubsUnused } from "./harness-env.mjs";
@@ -84,7 +85,6 @@ child.on("close", code => { let e = {}; try { e = JSON.parse(input); } catch {}
 // Codex, observed: every JSON-RPC line Paseo writes to `codex app-server` (thread/start carries developerInstructions).
 if (codexLogin && realCodex) await writeFile(join(bin, "codex"), `#!${process.execPath}
 import { spawn } from "node:child_process"; import { appendFileSync } from "node:fs";
-import { linkRuntimeDeps } from "./plugin-deps.mjs";
 export const child = spawn(${JSON.stringify(realCodex)}, process.argv.slice(2), { stdio: ["pipe", "inherit", "inherit"] });
 export const note = line => { try { appendFileSync(${JSON.stringify(codexLog)}, JSON.stringify({ at: Date.now(), argv: process.argv.slice(2), systemPrompt: process.env.FOLLOW_UP_SYSTEM_PROMPT ?? null, line }) + "\\n"); } catch {} };
 export let buffer = ""; process.stdin.on("data", d => { child.stdin.write(d); buffer += d; let i; while ((i = buffer.indexOf("\\n")) >= 0) { note(buffer.slice(0, i)); buffer = buffer.slice(i + 1); } });

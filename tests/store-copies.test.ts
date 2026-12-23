@@ -68,6 +68,7 @@ const COPY_ON_ACCESS: Record<string, Collected> = {
  * not listed here or above fails the walk.
  */
 const EXEMPT: Record<string, string> = {
+  "server/archive-review.ts": "archive-review.json is saved through the shared JsonFileStore (copy on access); its own writes are a finished run's report, whole, and a .mcp.json put back",
   "server/ai-jobs.ts": "a Pi job's prompt (invariant 1194) or a Codex job's model catalog (invariant 1199): one private file in the job's own temp folder, removed with it; not a store",
   "server/job-guard.ts": "a Claude job's settings (invariant 1194): one private file in the job's own temp folder, removed with it; not a store",
   "server/codex-tools.ts": "the Codex tool check (invariant 1199): a model catalog and an invented login in the check's own temp folder, removed with it; not a store",

@@ -116,6 +116,9 @@ agent asks you to run has Copy and Open in terminal, which types it into a termi
 Finished work leaves on its own terms: once every PR merged or closed, no agent is at work, nothing is armed or
 unanswered and git holds nothing unsaved, a workspace reads Finished and joins Ready to archive, where Archive N
 clears them all after one confirm without waking any agent. Every other idle row says in one line what keeps it.
+Want a second look first? Turn on the weekly archive review in Settings: AI reads the finished workspaces' chats,
+git and PRs, and one card lists what is proven safe, what has loose ends and what it can't prove. You pick; it never
+archives by itself.
 
 Your other Paseo plugins can put what they need from you in Needs you too, one row each with a button that fixes it.
 Using the Progress plugin? Its runs show on the agent's line, and its questions and stuck tickets land in Needs you,

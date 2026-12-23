@@ -1,3 +1,4 @@
+import { REVIEW_ACTIONS, archiveReviewSettingSchema, type ReviewView } from "../shared/archive-review";
 import { SCALE } from "../shared/scale";
 import { treeForAgent } from "../shared/agent-tree";
 import { JOB_IDS } from "../shared/activity-page";
@@ -92,7 +93,7 @@ export const RPC_TOOLS: readonly RpcTool[] = [
   { name: "follow_settings", rpc: "follow.follow-settings", kind: "read", input: none },
   { name: "set_follow_settings", rpc: "follow.set-follow-settings", kind: "planned", before: { rpc: "follow.follow-settings" },
     input: z.strictObject({ enable_follow_every: z.boolean().optional(), enable_auto_sends_default: z.boolean().optional(), activeWindowDays: z.number().int().min(1).max(60).optional(),
-      maxAutoSends: z.number().int().min(1).max(10).optional(),
+      maxAutoSends: z.number().int().min(1).max(10).optional(), archive_review: archiveReviewSettingSchema.nullable().optional(),
       workspace: z.strictObject({ workspaceId: id, follow: z.boolean().optional(), enable_auto_sends: z.boolean().optional() }).optional(),
       workspaces: z.array(z.strictObject({ workspaceId: id, follow: z.boolean().optional(), enable_auto_sends: z.boolean().optional() })).max(SCALE.workspaces).optional(), ...confirm }) },
   // Settings -> General -> Developer: where Follow-up's reports go (invariant 470)
@@ -105,6 +106,11 @@ export const RPC_TOOLS: readonly RpcTool[] = [
       stays: (out.workspaces ?? []).filter(w => !w.readyToArchive).slice(0, 200).map(w => ({ workspaceId: w.workspaceId, title: w.title, why: w.line })) }) },
   { name: "archive_finished", rpc: "follow.archive-finished", kind: "planned", before: { rpc: "follow.finish-status" },
     input: z.strictObject({ workspaceIds: z.array(id).min(1).max(SCALE.workspaces).optional(), ...confirm }), toRpc: a => a.workspaceIds ? { workspaceIds: a.workspaceIds } : {} },
+  // The weekly archive review (shared/archive-review.ts): read, and what an agent may do. No tool records a pick.
+  { name: "archive_review", rpc: "follow.archive-review", kind: "read", input: none,
+    view: (out: { review: ReviewView | null; evidence: Record<string, string[]> }) => out.review ? { ...out.review, rows: out.review.rows.map(r => ({ ...r, evidence: out.evidence[r.workspaceId] ?? [] })) } : { review: null } },
+  { name: "archive_review_act", rpc: "follow.archive-review-act", kind: "planned", before: { rpc: "follow.archive-review" },
+    input: z.strictObject({ action: z.enum(REVIEW_ACTIONS), workspaceIds: z.array(id).max(SCALE.workspaces).optional(), ...confirm }), toRpc: a => ({ action: a.action, ...(a.workspaceIds ? { workspaceIds: a.workspaceIds } : {}) }) },
   { name: "project_settings", rpc: "follow.project-settings", kind: "read", input: none },
   { name: "set_project_tracking", rpc: "follow.set-project-tracking", kind: "planned", before: { rpc: "follow.project-settings" },
     input: z.strictObject({ projectId: id.optional(), enable_default_tracking: z.boolean().optional(), ...confirm }) },
@@ -391,6 +397,8 @@ export const PARITY: Record<string, { tools: readonly string[]; note?: string } 
   "follow.install-recommended": { tools: ["install_recommended"] },
   "follow.follow-settings": { tools: ["follow_settings"] },
   "follow.archive-finished": { tools: ["archive_finished"] },
+  "follow.archive-review-act": { tools: ["archive_review_act"], note: "The card's Keep, x and Try again. archive only retries what the developer picked; any other id is marked suggested." },
+  "follow.archive-review-pick": { exempt: "The archive review card's Archive: the developer's own pick, never an agent's (invariant review-archives-only-picks). archive_review_act retries a pick or marks a row suggested." },
   "follow.set-follow-settings": { tools: ["set_follow_settings"] },
   "follow.report-destination": { tools: ["set_report_destination"], note: "its dry run shows the current destination as before" },
   "follow.set-report-destination": { tools: ["set_report_destination"] },

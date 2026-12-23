@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { lazySchema } from "./lazy-schema";
+import { archiveReviewViewSchema } from "./archive-review";
 
 /**
  * What another plugin needs the developer for (`follow.attention-set`, invariant 262
@@ -107,6 +108,8 @@ export const alertSchema = lazySchema(() => z.object({
    * lists, each with Keep and Drop. Never set from another plugin's call (applySet builds no such field).
    */
   tasks: z.array(z.object({ workspaceId: z.string().max(200), workspaceTitle: z.string().max(2000), obligationId: z.string().max(200), revision: z.number().int().nonnegative(), title: z.string().max(2000), quietDays: z.number().int().nonnegative() })).max(50).optional(),
+  /** Follow-up's own weekly archive review only (shared/archive-review.ts): the card. Never set from another plugin's call. */
+  review: archiveReviewViewSchema.optional(),
 }));
 export type Alert = z.infer<typeof alertSchema>;
 

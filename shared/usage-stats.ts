@@ -10,7 +10,7 @@ import { lazySchema } from "./lazy-schema";
  * `usageStats(...)`. Feature names are Settings -> Agents' (ROLE_INFO) and the empty state's cost words are ROLE_COST,
  * so there is one copy of each.
  */
-export const FEATURES = ["autosend", "overseer", "summaries", "priority", "compass", "brief", "recovery", "dispatch", "names", "reminders"] as const;
+export const FEATURES = ["autosend", "overseer", "summaries", "priority", "compass", "brief", "recovery", "dispatch", "names", "archive-review", "reminders"] as const;
 export type Feature = typeof FEATURES[number];
 export type UsageRecord = UsageRow;
 
@@ -24,6 +24,7 @@ export function featureOf(r: Pick<UsageRecord, "name" | "kind">): Feature {
   if (n.startsWith("ask-")) return "brief";
   if (n === "rename") return "names";
   if (n === "dispatch") return "dispatch";
+  if (n === "archive-review") return n;
   if (n === "recovery") return "recovery";
   if (n === "stop-hook") return "reminders";
   return r.kind === "job" ? "brief" : "autosend";
@@ -47,6 +48,7 @@ export const FEATURE_INFO: Record<Feature, { title: string; does: string }> = {
   recovery: { title: ROLE_INFO.recovery.title, does: "Rebuilds a workspace's tracking when you ask" },
   dispatch: { title: ROLE_INFO.dispatch.title, does: "The first turn of work you start from it" },
   names: { title: "Workspace names", does: "Rename with AI" },
+  "archive-review": { title: "Archive review", does: "Checks finished workspaces" },
   reminders: { title: "End-of-turn reminders", does: "Your agents' extra step when Follow-up asks them to update the sidebar" },
 };
 export const PERIODS = ["window", "today", "week"] as const;
