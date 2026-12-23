@@ -5,17 +5,18 @@ import { lstat, readFile, realpath, rm } from "node:fs/promises";
 import { join, resolve, sep } from "node:path";
 import { writeFileAtomic } from "./atomic-write";
 import { botKey, TelegramPoller } from "./telegram-poller";
-import { redact, telegramApi, TELEGRAM_API, withRetries, type TelegramApi, type TgMessage, type TgUpdate } from "./telegram-api";
-import { REDACTION_OFF, redactionSchema, type Redaction, type TransportStatus } from "../shared/channel";
+import { redact, telegramApi, TELEGRAM_API, withRetries, worthRetry, type TelegramApi, type TgMessage, type TgUpdate, type TgUser } from "./telegram-api";
+import { REDACTION_OFF, redactionSchema, type Redaction, type TelegramCode, type TelegramPaste, type TransportStatus } from "../shared/channel";
 import { cacheAge } from "../shared/cache-age";
-import { botText } from "./telegram-text";
+import { botText, tokenText } from "./telegram-text";
 import { applyHtml, applyPlain, substitute, type Find } from "./telegram-html";
 import { englishText } from "../shared/i18n";
 
 /**
  * The Telegram channel (docs/channels.md#telegram): the bot token Follow-up keeps, pairing, and which messages count.
  *
- * - **The token.** Connect reads an attached secret's file once (Attach Secrets deletes its file after a day) and keeps
+ * - **The token.** It comes from Settings' masked box (`paste`), or Connect reads an attached secret's file once (Attach
+ *   Secrets deletes its file after a day). Either way it is checked with Telegram first, and this module keeps
  *   a copy at `telegram/token`, mode 0600. It's read by this module and the poller only: never returned, logged,
  *   synced, exported or put in a report. Disconnect deletes it; connecting another bot replaces it and resets pairing.
  * - **Pairing.** Paseo shows a one-time code (10 minutes, five wrong tries over all senders); the developer sends it
@@ -79,6 +80,8 @@ const CONSUMED_KEPT = 200;
 const CODE_ALPHABET = "23456789ABCDEFGHJKMNPQRSTUVWXYZ";
 const CODE_LENGTH = 6;
 const TOKEN_SHAPE = /^\d{3,20}:[A-Za-z0-9_-]{30,64}$/;
+/** The tokens in a pasted text: BotFather's whole message holds one, between its own words. */
+const TOKENS_IN = /(?<![A-Za-z0-9_:-])\d{3,20}:[A-Za-z0-9_-]{30,64}(?![A-Za-z0-9_-])/g;
 
 export type PairedUser = { userId: number; chatId: number; name: string; at: number };
 type Pairing = {
@@ -108,6 +111,7 @@ export type TelegramStatus = {
   bot: string | null;
   paired: { name: string; at: number }[];
   pairing: { code: string; link: string; expiresAt: number; say: string } | null;
+  code: TelegramCode | null;
   dropped: number;
   transport: TransportStatus;
   redaction: Redaction;
@@ -196,9 +200,20 @@ export class TelegramChannel {
         code, link: `https://t.me/${p.bot!.username}?start=${code}`, expiresAt: p.code.expiresAt,
         say: botText.pairSteps(p.bot!.username, code),
       } : null,
+      code: connected ? this.codeState(p) : null,
       dropped: p.dropped.count, transport: this.poller.status(),
       redaction: await this.redaction(), reactions: await this.reactions(), questions: await this.questions(), privacy: englishText().settings.telegram.cloud,
     };
+  }
+
+  /**
+   * What became of the newest code, for the card in Settings: open (and the tries left once one was wrong), used up, or
+   * gone (its time ran out, or a restart forgot it: only its hash is on disk). Null with none, or long after it ended.
+   */
+  private codeState(p: Pairing): TelegramCode | null {
+    if (!p.code || p.code.expiresAt + CODE_TTL_MS <= this.now()) return null;
+    if (p.code.tries >= CODE_TRIES) return { state: "used-up", left: 0 };
+    return { state: this.shown && p.code.expiresAt > this.now() ? "open" : "gone", left: p.code.tries ? CODE_TRIES - p.code.tries : null };
   }
 
   /** The redaction setting: off with no rules until the developer (or an agent, planned) sets it. */
@@ -274,16 +289,43 @@ export class TelegramChannel {
     let me;
     try { me = await this.api(token).getMe(); } catch (error) { throw new Error(`Telegram didn't accept that token: ${redact(String((error as Error)?.message ?? error), token)}`); }
     if (!me.is_bot || !me.username) throw new Error("That token isn't a bot's. Make one with @BotFather and attach its token.");
+    await this.keep(token, me);
+    return this.status();
+  }
+
+  /** Keep a token Telegram accepted, and start polling with it. */
+  private async keep(token: string, me: TgUser): Promise<void> {
     await this.locked(async () => {
       const p = await this.read();
-      const key = botKey(token);
-      const same = p.bot?.key === key;
+      const key = botKey(token), bot = { id: me.id, username: me.username!, key };
       await writeFileAtomic(join(this.o.directory, TOKEN_FILE), token + "\n", { mode: 0o600, mkdir: true });
-      if (!same) { this.shown = null; await this.forgetUpdates(); }
-      await this.save(same ? { ...p, bot: { id: me.id, username: me.username!, key } } : { ...EMPTY, bot: { id: me.id, username: me.username!, key } });
+      // Updates are kept per token. Who is paired belongs to the bot: a new token for the same one (BotFather's /revoke) keeps them.
+      if (p.bot?.key !== key) await this.forgetUpdates();
+      if (p.bot?.id === me.id) return this.save({ ...p, bot });
+      this.shown = null;
+      await this.save({ ...EMPTY, bot });
     });
     this.poller.wake();
-    return this.status();
+  }
+
+  /**
+   * A token pasted into Settings' masked box (docs/channels.md#the-token), or BotFather's whole message with one in it:
+   * checked with Telegram, kept only when it works, and never answered back. A refused one changes nothing, so a working
+   * line stays up. With nobody paired yet the one-time code is made at once, so the card's next step is ready.
+   */
+  async paste(text: string): Promise<TelegramPaste> {
+    const found = [...new Set(text.match(TOKENS_IN) ?? [])];
+    if (found.length !== 1) return { ok: false, retry: false, ...(found.length ? tokenText.several : tokenText.shape) };
+    const token = found[0]!;
+    let me: TgUser;
+    try { me = await this.api(token).getMe(); } catch (error) {
+      return worthRetry(error) ? { ok: false, retry: true, ...tokenText.unreachable } : { ok: false, retry: false, ...tokenText.refused };
+    }
+    if (!me.is_bot || !me.username) return { ok: false, retry: false, ...tokenText.refused };
+    await this.keep(token, me);
+    const p = await this.read();
+    if (!p.paired.length && !(this.shown && this.codeOpen(p))) await this.pair();
+    return { ok: true, retry: false, problem: null, fix: null };
   }
 
   /** Delete the kept token and forget pairing; the poller stops. */

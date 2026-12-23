@@ -374,6 +374,9 @@ export const PARITY: Record<string, { tools: readonly string[]; note?: string } 
   // Turn on Paseo's tools (tools-turn-on-waits-for-a-person): the agent's confirm only files an Approve in Needs you.
   "follow.turn-on-tools": { tools: ["turn_on_paseo_tools"] },
   "follow.recover": { tools: ["run_recovery"] },
+  // Settings -> Agents -> Telegram: the card's buttons are the tools the Assistant uses.
+  "follow.telegram-status": { tools: ["telegram_status"] },
+  "follow.telegram-act": { tools: ["telegram_act"] },
   // Settings -> Agents -> Slack: the status line and Connect/member/Disconnect are the same tools the Assistant uses.
   "follow.slack-status": { tools: ["slack_status"] },
   "follow.slack-act": { tools: ["slack_act"] },
@@ -480,6 +483,7 @@ export const PARITY: Record<string, { tools: readonly string[]; note?: string } 
   "follow.set-linked-items": { tools: ["set_linked_items", "link_item", "unlink_item"] },
   // What agents show in the workspace view (client/shown-cards.tsx, docs/cards.md).
   "follow.cards": { tools: ["workspace_cards"] },
+  "follow.telegram-token": { exempt: "A bot token typed into Settings' masked box goes to the worker only (invariant 930: no secret passes through an agent). An agent connects with telegram_act connect and the file request_secrets or Attach Secrets wrote." },
   "follow.slack-token": { exempt: "A Slack token typed into Settings' masked box goes to the worker only, and Change there drops it again (invariant 930: no secret passes through an agent). An agent connects with slack_act connect and the files request_secrets wrote." },
   "follow.secret-reveal": { exempt: "A given secret's eye and Copy return its value to the developer's screen only (invariant 1020, and invariant 930: no value reaches an agent). The agent that gave it has its store path from show_card's reply; any agent reads that path with workspace_cards and uses the file by path." },
   "follow.card-act": { tools: ["card_action", "show_card"], note: "The card's ⋯ menu: Remove (with Undo) and Keep are card_action's remove, undo, keep and unkeep; the card's own agent removes it with show_card remove: true and keeps it current by showing it again." },
