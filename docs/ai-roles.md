@@ -242,7 +242,8 @@ it answers itself, bigger work goes to a new workspace.
 - **Its tools** come through `follow.overseer-act`: `workstreams`, `agent_digest` (the transcript on disk for an
   unloaded agent, never its timeline), `route_candidates`, `send_to_agent`, `start_workspace` (dry run, then
   confirm; it runs as Dispatch's Create PR, or with `pr: false` as Do the work, [dispatch.md](dispatch.md); `provider`, `model` and `thinking` pick the new
-  agent, as Dispatch's Agent chip does) and `rerank`.
+  agent, as Dispatch's Agent chip does) and `rerank`. A followed main agent's `start_workspace` is a separate tuple with
+  one call instead of a plan ([dispatch.md](dispatch.md#an-agent-starts-a-workspace)); the Assistant keeps this one.
 - **A forward comes from the Assistant.** `send_to_agent` queues the developer's words with the Assistant's own agent
   as the sender (`from` on the queue item, Paseo's `sourceAgentId`), so the agent's chat shows Paseo's "Sent by
   Assistant" bubble instead of a bubble that reads as the developer typing there. Under that header the text opens with

@@ -233,8 +233,9 @@ export async function keepTranscripts(provider, cwd, found) {
 /**
  * Starts the daemon, runs `runProvider` for Claude (unless --codex-only) and Codex (with a harness login), then
  * `finish` (the verdict), and always cleans up and writes the evidence. `followUp: false` runs without the plugin.
+ * `note` is the one line added to Claude's system prompt (check-start-workspace asks for a new agent, so it says another).
  */
-export async function runChecks(runProvider, { followUp = true, finish }) {
+export async function runChecks(runProvider, { followUp = true, finish, note = "This is an isolated synthetic test. Do only what each message asks; do not inspect unrelated files, modify configuration, or create agents." }) {
   try {
     harnessed = harnessEnv(root, { home: userHome, paseoHome: home, set: { PASEO_DAEMON_URL: url, PATH: [bin, process.env.PATH].join(delimiter) }, real: REAL });
     applyEnv(harnessed);
@@ -257,7 +258,6 @@ export async function runChecks(runProvider, { followUp = true, finish }) {
       const id = input.options.env?.PASEO_AGENT_ID;
       if (id) launches.set(id, [...(launches.get(id) ?? []), { at: Date.now(), env: input.options.env, systemPrompt: input.options.systemPrompt, mcpServers: input.options.mcpServers, resume: input.options.resume ?? null }]);
       const preset = input.options.systemPrompt && typeof input.options.systemPrompt === "object" ? input.options.systemPrompt : { type: "preset", preset: "claude_code" };
-      const note = "This is an isolated synthetic test. Do only what each message asks; do not inspect unrelated files, modify configuration, or create agents.";
       return query({ ...input, options: { ...input.options, settingSources: [], strictMcpConfig: true, hooks: undefined, settings: { hooks: hooksNow },
         systemPrompt: { ...preset, append: [preset.append, note].filter(Boolean).join("\n\n") } } });
     } });
