@@ -36,7 +36,7 @@ const PLUGIN = "paseo-mcp-proxy";
  */
 const DESKTOP_APP = () => {
   const settings = { releaseChannel: "stable", updates: { mode: "off" }, daemon: { manageBuiltInDaemon: false, keepRunningAfterQuit: false } };
-  window.paseoDesktop = { platform: "linux", invoke: async command => (/_desktop_settings$/.test(command) ? settings : command === "desktop_daemon_status" ? { status: "stopped" } : null), events: { on: async () => () => {} },
+  window.paseoDesktop = { platform: "linux", invoke: async command => (/_desktop_settings$/.test(command) ? settings : /^desktop_daemon_/.test(command) ? { status: "stopped", logPath: "", contents: "" } : null), events: { on: async () => () => {} },
     /** The person's usual browser. */ opener: { openUrl: async url => { window.open(url); } } };
 };
 
