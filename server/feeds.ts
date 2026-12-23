@@ -18,30 +18,35 @@ export function homeFeedKey(value: Record<string, unknown>): string {
  * its value once, and pushes it only to subscribers whose last value differs. An unchanged change pushes nothing, and
  * nothing here runs on a timer of its own: no polling on the server, no per-subscriber timers.
  *
- * feeds-pace-a-burst: one change goes out at once, and while changes keep coming a feed pushes at most once per
- * FEED_PACE_MS with everything that moved since. A pass over every workspace (the worker's start, a GitHub read) saves
- * them one by one; each save used to be a push, and each push made every open client work out and draw Home again.
+ * feeds-pace-a-burst: a change goes out at once. Only a long run of them is spaced: after FEED_BURST pushes in quick
+ * succession, one push per FEED_PACE_MS with everything that moved since, until it is quiet again. A pass over every
+ * workspace (the worker's start, a GitHub read) saves them one by one; each save used to be a push, and each push made
+ * every open client work out and draw Home again.
  */
 type Push<E> = (event: E) => Promise<void>;
 export const FEED_PACE_MS = 250;
+/** Pushes that go out without a wait before a run counts as long; one is earned back every FEED_PACE_MS. */
+export const FEED_BURST = 4;
 
-/** The wait between two pushes of one feed. Nothing waits when `ms` is 0, after a quiet spell, or once `now()` is called (a new subscriber, a read the developer asked for). */
+/** When one feed may push again. Nothing waits with `ms` 0, while pushes are left, or once `now()` is called (a new subscriber, a read the developer asked for). */
 class Pace {
-  private last = -Infinity;
-  private at = false;
+  private left = FEED_BURST;
+  private at = performance.now();
+  private asked = false;
   private wake: (() => void) | null = null;
   constructor(private ms: number) {}
-  now() { this.at = true; this.wake?.(); }
-  pushed() { this.last = performance.now(); }
+  now() { this.asked = true; this.wake?.(); }
+  private earn() { const t = performance.now(); if (this.ms) this.left = Math.min(FEED_BURST, this.left + (t - this.at) / this.ms); this.at = t; }
+  pushed() { if (!this.ms) return; this.earn(); this.left = Math.max(0, this.left - 1); }
   /** Nothing to wait for: undefined, so the pass reads in the same turn. */
   wait(): Promise<void> | undefined {
-    const left = this.last + this.ms - performance.now();
-    const go = this.at || left <= 0;
-    this.at = false;
+    this.earn();
+    const go = this.asked || !this.ms || this.left >= 1;
+    this.asked = false;
     if (go) return undefined;
     return new Promise<void>(done => {
-      const end = () => { clearTimeout(t); this.wake = null; this.at = false; done(); };
-      const t = setTimeout(end, left); t.unref?.();
+      const end = () => { clearTimeout(t); this.wake = null; this.asked = false; done(); };
+      const t = setTimeout(end, (1 - this.left) * this.ms); t.unref?.();
       this.wake = end;
     });
   }
@@ -89,12 +94,14 @@ export class ValueFeed<E> {
         this.again = false;
         const value = await this.o.read();
         const key = this.key(value);
+        let sent = false;
         await Promise.all([...this.subs].map(sub => {
           if (sub.key === key) return undefined;
-          sub.key = key; this.pace.pushed();
+          sub.key = key; sent = true;
           // A push that didn't go out isn't held: the next change pushes again, even an unchanged value.
           return sub.push(value).catch(() => { sub.key = null; });
         }));
+        if (sent) this.pace.pushed();
       } while (this.again && this.subs.size);
     })().catch(() => undefined).finally(() => { this.reading = null; });
     return this.reading;
@@ -150,6 +157,7 @@ export class WorkspacesFeed {
         const state = await this.state();
         const error = this.error();
         const answers = new Map<string, ReturnType<ListCache["answer"]>>();
+        let sent = false;
         await Promise.all([...this.subs].map(sub => {
           const key = `${sub.revision}:${sub.patch}`;
           let answer = answers.get(key);
@@ -162,11 +170,12 @@ export class WorkspacesFeed {
           sub.revision = answer.revision; sub.error = error;
           if (Object.keys(answer.reads).length) sub.readsAt = this.now();
           const { stampsOnly: _s, ...event } = answer;
-          this.pace.pushed();
+          sent = true;
           // A push that didn't go out: the subscriber holds an older copy than its revision says, so the next push is
           // whole (a-delta-feed-heals-itself). The client checks `since` too, for an event lost after it left.
           return sub.push({ ...event, error }).catch(() => { sub.revision = undefined; });
         }));
+        if (sent) this.pace.pushed();
       } while (this.again && this.subs.size);
     })().catch(() => undefined).finally(() => { this.reading = null; });
     return this.reading;
