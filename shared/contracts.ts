@@ -15,7 +15,6 @@ import { queueViewSchema } from "./queue";
 import { QUESTION_REF } from "./outside-run";
 import type { Turn } from "./turn";
 import { briefPlanInputSchema, compassSetSchema, planChangeSchema, queueChangeSchema } from "./morning-brief";
-import { connectInputSchema } from "./source-setup";
 import { sourcesChangeSchema } from "./brief-sources";
 import { noteActionSchema } from "./compass";
 import { projectSchema } from "./settings";
@@ -822,12 +821,6 @@ export const setBriefSourcesRpc = defineRpc({ name: "follow.set-brief-sources", 
 export const sourcesScanRpc = defineRpc({ name: "follow.sources-scan", input: lazySchema(() => z.strictObject({})), output: lazySchema(() => z.unknown()) });
 /** One read of one server, shown as a count (its listing turn first if none looked at it). */
 export const sourceTestRpc = defineRpc({ name: "follow.source-test", input: lazySchema(() => z.strictObject({ server: z.string().trim().min(1).max(200) })), output: lazySchema(() => z.unknown()) });
-/** The connect dry run: the exact `claude mcp add` command and its scope. Runs nothing. */
-export const sourceConnectPlanRpc = defineRpc({ name: "follow.source-connect-plan", input: connectInputSchema, output: lazySchema(() => z.unknown()) });
-/** Connect (invariant 340): the developer's Apply, or an agent's confirmed source_connect. */
-export const sourceConnectRpc = defineRpc({ name: "follow.source-connect", input: connectInputSchema, output: lazySchema(() => z.unknown()) });
-/** A sign-in link; with `callback`, finish a CLI login with the pasted address (invariant 341). */
-export const sourceSignInRpc = defineRpc({ name: "follow.source-sign-in", input: lazySchema(() => z.strictObject({ server: z.string().trim().min(1).max(200), callback: z.string().max(4000).optional() })), output: lazySchema(() => z.unknown()) });
 /** Set up: start the Overseer if needed (this click is the consent) and ask it to set up the developer's sources. */
 export const sourceSetupStartRpc = defineRpc({ name: "follow.source-setup-start", input: lazySchema(() => z.strictObject({ ask: z.string().trim().max(300).optional() }).default({})), output: lazySchema(() => z.object({ agentId: z.string().nullable() })) });
 /** Whether setup is running (the panel's layout) and when it last finished. */

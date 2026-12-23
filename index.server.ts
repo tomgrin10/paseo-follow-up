@@ -3487,9 +3487,9 @@ export default function contribute(host: PluginServerContext) {
     onChange: () => feeds.home(), log: line => console.warn(line),
   });
   // Setup by conversation (server/source-setup.ts, docs/morning-brief.md#setup-by-conversation): the Overseer's setup
-  // tools. Nothing changes the developer's agent config without their Apply or an agent's confirmed plan (invariant 340).
+  // tools. They find and read what the developer's agents have; they add no server and sign none in.
   sourceSetup = new SourceSetup({
-    store: new SourceSetupStore(directory), tools: sourceDirectory(), run: liveRun, reader: () => agentReader,
+    store: new SourceSetupStore(directory), tools: sourceDirectory(), reader: () => agentReader,
     sources: { view: opts => briefSources!.view(opts), check: opts => briefSources!.check(opts), set: change => setInputs(change), settled: () => briefSources!.settled() },
     timeZone: () => clientTimeZone ?? Intl.DateTimeFormat().resolvedOptions().timeZone,
   });
@@ -3700,15 +3700,10 @@ export default function contribute(host: PluginServerContext) {
   // Compass off: Settings -> Compass opening asks the host nothing, and Retry, Check again and Preview are refused.
   handle(rpc.briefSourcesRpc, async ({ check }) => { await requireReady(); return briefSources!.view({ check: !!check && await gate("compass:read") }); });
   handle(rpc.setBriefSourcesRpc, async input => { await requireReady(); return setInputs(input); });
-  // Setup by conversation: the Overseer's setup tools (sources_scan, source_test, source_connect, source_sign_in) and
-  // the panel's cards run these. A scan lists only; a test is one read the developer's setup asked for.
+  // Setup by conversation: the Overseer's setup tools (sources_scan, source_test).
+  // A scan lists only; a test is one read the developer's setup asked for.
   handle(rpc.sourcesScanRpc, async () => { await requireReady(); return sourceSetup!.scan(); });
   handle(rpc.sourceTestRpc, async ({ server }) => { await requireReady(); return sourceSetup!.test(server); });
-  handle(rpc.sourceConnectPlanRpc, async input => { await requireReady(); return sourceSetup!.plan(input); });
-  // setup-changes-config-only-after-confirm (invariant 340): the developer's Apply, or an agent's confirmed plan.
-  handle(rpc.sourceConnectRpc, async input => { await requireReady(); const r = await sourceSetup!.apply(input); feeds.home(); return r; });
-  // sign-in-callback-is-local-and-single-use (invariant 341): checked in SourceSetup.signIn before it reaches the login.
-  handle(rpc.sourceSignInRpc, async ({ server, callback }) => { await requireReady(); return sourceSetup!.signIn(server, callback); });
   // Set up (the invite, Settings -> Sources, New's Linear line, the message's footer): this click is the consent to
   // start the Overseer; it is asked to set up the developer's sources and the panel opens in setup.
   handle(rpc.sourceSetupStartRpc, async ({ ask }, { paseo }) => {
@@ -4887,7 +4882,7 @@ export default function contribute(host: PluginServerContext) {
     if (secretTimer) clearInterval(secretTimer);
     gateway.directory.onAgentsChanged = () => {};
     gateway.directory.onWorkspacesRead = () => {}; workspaceStates.stop();
-    stopped = true; wait.close(); updater.stop(); pluginMove.stop(); governor.stop(); if (timer) clearTimeout(timer); if (aboutTimer) clearTimeout(aboutTimer); if (linkedTimer) clearTimeout(linkedTimer); if (titleTimer) clearTimeout(titleTimer); if (reportTimer) clearTimeout(reportTimer); aiJobs.stop(); inboundKept?.stop(); relayKept?.stop(); void telegram.stop(); void slackKept?.stop(); slackInboundKept?.stop(); slackRelayKept?.stop(); slackVoicePool?.close(); voicePoolKept?.close(); sourceSetup?.close(); dispatcher.stop(); ranker = null; if (inboxTimer) clearTimeout(inboxTimer); inbox.stop(); queue.stop(); rpcTiming.stop(); if (hookTimer) clearInterval(hookTimer); clearInterval(ghCommandsTimer); if (dueTimer) clearInterval(dueTimer); if (prsWarmTimer) clearTimeout(prsWarmTimer); memoryWatch?.stop(); displayOff?.(); usageWatch?.close(); removers.forEach(remove => remove());
+    stopped = true; wait.close(); updater.stop(); pluginMove.stop(); governor.stop(); if (timer) clearTimeout(timer); if (aboutTimer) clearTimeout(aboutTimer); if (linkedTimer) clearTimeout(linkedTimer); if (titleTimer) clearTimeout(titleTimer); if (reportTimer) clearTimeout(reportTimer); aiJobs.stop(); inboundKept?.stop(); relayKept?.stop(); void telegram.stop(); void slackKept?.stop(); slackInboundKept?.stop(); slackRelayKept?.stop(); slackVoicePool?.close(); voicePoolKept?.close(); dispatcher.stop(); ranker = null; if (inboxTimer) clearTimeout(inboxTimer); inbox.stop(); queue.stop(); rpcTiming.stop(); if (hookTimer) clearInterval(hookTimer); clearInterval(ghCommandsTimer); if (dueTimer) clearInterval(dueTimer); if (prsWarmTimer) clearTimeout(prsWarmTimer); memoryWatch?.stop(); displayOff?.(); usageWatch?.close(); removers.forEach(remove => remove());
     // One deadline for every wait (worker-stop-never-waits-on-a-stuck-pass, server/teardown.ts): start-up and the work
     // in flight may be stuck on a daemon or CLI that never answers. Work that ends inside the deadline is saved; what
     // outlives it can't write, because the store closes before the lock is released. Nothing is awaited before

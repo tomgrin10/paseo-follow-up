@@ -49,7 +49,6 @@ const KNOWN: Record<string, string> = {
   "server/pr-inbox.ts merged": `${GAP}PRs known merged, one time each`,
   "server/pr-workflow.ts detected": `${FEW}one per repository`,
   "server/report-issue/redact.ts counts": `${FEW}one per kind of replacement`,
-  "server/source-setup.ts used": `${FEW}one per sign-in link used`,
   "server/workspace-state.ts writtenAt": `${GAP}workspaces, one number each`,
   "index.server.ts startedTurns": `${GAP}agents, one id each`,
   "index.server.ts turnStartedAt": `${GAP}agents, one number each`,

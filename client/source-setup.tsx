@@ -2,16 +2,15 @@
 // in its chat (shared/turn.ts folds each call into a `setup` row), never as raw tool output. The panel provides what a
 // card's buttons need (SetupProvider); anywhere else (a peek) a card is read-only.
 //
-// Invariant 340 setup-changes-config-only-after-confirm: Apply is the developer's click on the exact command shown.
-// Invariant 341 sign-in-callback-is-local-and-single-use: the pasted address goes to the server, which checks it.
+// Setup only finds and tests connections; it adds none and signs none in (setup-only-finds-connections).
 import { createContext, useContext, useEffect, useState, type ReactNode } from "react";
 import { useRoutedRpc } from "./fleet";
 import { Platform, View, type TextStyle } from "react-native";
 import { Icon, copyText, useToast } from "@getpaseo/plugin/client/ui";
 import { useQuery } from "@tanstack/react-query";
-import { regenerateDayRpc, setCompassRpc, sourceConnectRpc, sourceSetupStartRpc, sourceSetupStateRpc, sourceSignInRpc } from "../shared/contracts";
+import { regenerateDayRpc, setCompassRpc, sourceSetupStartRpc, sourceSetupStateRpc } from "../shared/contracts";
 import { errorText } from "../shared/errors";
-import { CONNECTORS_URL, EXPLAIN_FOOT, signInButtons, stateInline, VALUE_LINES, VALUE_MORE_FROM, type SetupCard } from "../shared/source-setup";
+import { EXPLAIN_FOOT, stateInline, VALUE_LINES, VALUE_MORE_FROM, type SetupCard } from "../shared/source-setup";
 import { Button, IconButton, Switch, text, type Theme } from "./kit";
 import { Field } from "./field";
 import { CopyButton } from "./copy-text";
@@ -29,13 +28,13 @@ export const openOverseerPanel = () => openPanel();
 let openChat: () => boolean = () => false;
 export function registerOpenAssistantChat(open: () => boolean): () => void { openChat = open; return () => { if (openChat === open) openChat = () => false; }; }
 export const openAssistantChat = () => openChat();
-// Setup's state moved (a start, an Apply, Build today's message): every reader reads it again. No query client needed
+// Setup's state moved (a start, Build today's message): every reader reads it again. No query client needed
 // by the writers, so a surface outside one (New's dialog in its tests) can start setup too.
 const moved = new Set<() => void>();
 const stateMoved = () => { for (const f of moved) f(); };
-export type SetupStateView = { startedAt: string | null; finishedAt: string | null; active: boolean; tested: Record<string, string>; applied: Record<string, string> };
+export type SetupStateView = { startedAt: string | null; finishedAt: string | null; active: boolean; tested: Record<string, string> };
 
-/** Setup's own state: whether it is running (the panel's layout), each server's tested line, what Apply added. */
+/** Setup's own state: whether it is running (the panel's layout), each server's tested line. */
 export function useSetupState(enabled = true): SetupStateView | null {
   const read = useRoutedRpc(sourceSetupStateRpc);
   const q = useQuery({ queryKey: stateKey, queryFn: () => read({}), enabled, staleTime: 15_000 });
@@ -145,111 +144,15 @@ export function SetupCardView({ card, c, compact }: { card: SetupCard; c: Colors
       </Frame>}
       <Frame c={c} compact={compact} icon="Search" title="What I found on this machine">
         {card.found.length ? card.found.map(f => <Line key={f.server} c={c} compact={compact} name={f.label} via={f.via} detail={f.tested ?? f.kind ?? null} state={f.state} tone={f.tone} />)
-          : <Text style={t.meta}>No servers yet. Tell me which tools you use and I'll connect them.</Text>}
+          : <Text style={t.meta}>Nothing connected yet. Connect a tool where your agents have theirs, on claude.ai for Claude, and ask me to look again.</Text>}
         {!!card.github && (() => { const [state, ...rest] = card.github.split(": "); return <Line c={c} compact={compact} name="GitHub" state={rest.length ? state : ""} detail={rest.length ? rest.join(": ") : card.github} tone={/^Already on/.test(card.github) ? "ok" : "off"} />; })()}
       </Frame>
     </View>;
     case "test": return <Frame c={c} compact={compact} icon="FlaskConical" title={`Tested ${card.label} with one read`}>
       <Line c={c} compact={compact} name={card.label} state={card.line} tone={card.ok ? "ok" : "warn"} more={card.ok ? null : card.detail} />
     </Frame>;
-    case "connect": return <ConnectCard card={card} c={c} compact={compact} />;
-    case "applied": return <Frame c={c} compact={compact} icon="CircleCheck" title={`${card.name} added${card.line ? ` · ${card.line}` : ""}`}>
-      <Text selectable style={t.meta}>{`Applied ${clock(card.at)} · ${card.command}`}</Text>
-    </Frame>;
-    case "sign-in": return <SignInCard card={card} c={c} compact={compact} />;
     case "ready": return <ReadyCard card={card} c={c} compact={compact} />;
   }
-}
-
-function ConnectCard({ card, c, compact }: { card: Extract<SetupCard, { kind: "connect" }>; c: Colors; compact: boolean }) {
-  const t = text(c, compact);
-  const ctx = useContext(Ctx);
-  const state = useSetupState(!!ctx);
-  const apply = useRoutedRpc(sourceConnectRpc);
-  const toast = useToast();
-  const [busy, setBusy] = useState<"apply" | "cancel" | null>(null);
-  const [cancelled, setCancelled] = useState(false);
-  const added = state?.applied[card.name] ?? null;
-  const onApply = async () => {
-    if (!ctx || busy) return; setBusy("apply");
-    try {
-      await apply(card.change as never);
-      stateMoved();
-      await ctx.send(`I applied it: ${card.name} is added.`);
-    } catch (e) { toast.error(errorText(e)); } finally { setBusy(null); }
-  };
-  const onCancel = async () => {
-    if (!ctx || busy) return; setBusy("cancel");
-    try { await ctx.send(`Cancel that: don't add ${card.name}.`); setCancelled(true); } catch (e) { toast.error(errorText(e)); } finally { setBusy(null); }
-  };
-  return <Frame c={c} compact={compact} icon="FilePen" title={`Connect ${card.name}`}>
-    <View style={{ backgroundColor: c.surface0, borderRadius: 6, borderWidth: 1, borderColor: c.border, padding: 10 }}>
-      <Text selectable style={{ fontFamily: mono, fontSize: 12, lineHeight: 18, color: c.foreground }}>{card.command}</Text>
-      <View style={{ flexDirection: "row", justifyContent: "flex-end" }}><CopyButton text={card.command} colors={c} compact={compact} /></View>
-    </View>
-    <Text style={t.meta}>{`Changes your Claude Code settings: ${card.scope}. Nothing is read until you turn it on.`}</Text>
-    {added ? <Line c={c} compact={compact} name="Added" state={clock(added)} tone="ok" />
-      : cancelled ? <Text style={t.meta}>Cancelled. Nothing changed.</Text>
-      : ctx ? <View style={{ flexDirection: "row", gap: 8 }}>
-        <Button theme={ctx.theme} compact={compact} kind="primary" icon="Check" title="Apply" accessibilityHint={`Runs ${card.command}`} loading={busy === "apply"} disabled={!!busy} onPress={() => void onApply()} />
-        <Button theme={ctx.theme} compact={compact} title="Cancel" loading={busy === "cancel"} disabled={!!busy} onPress={() => void onCancel()} />
-      </View> : null}
-  </Frame>;
-}
-
-function SignInCard({ card, c, compact }: { card: Extract<SetupCard, { kind: "sign-in" }>; c: Colors; compact: boolean }) {
-  const t = text(c, compact);
-  const ctx = useContext(Ctx);
-  const finish = useRoutedRpc(sourceSignInRpc);
-  const toast = useToast();
-  const [typed, setTyped] = useState("");
-  const [busy, setBusy] = useState(false);
-  const [signed, setSigned] = useState(card.done);
-  if (signed) return <Frame c={c} compact={compact} icon="KeyRound" title={`${card.label} is signed in`}>
-    <Line c={c} compact={compact} name={card.label} state={card.line ?? "Signed in"} tone="ok" />
-  </Frame>;
-  const url = card.connector ? CONNECTORS_URL : card.url;
-  const shownUrl = url.replace(/^https?:\/\//, "");
-  // the sign-in card shows only the button that applies: Finish sign-in once an address is pasted, else I signed in.
-  const buttons = signInButtons(card, typed);
-  const onSigned = async () => {
-    if (!ctx || busy) return; setBusy(true);
-    try { await ctx.send(`I signed in to ${card.label}.`); } catch (e) { toast.error(errorText(e)); } finally { setBusy(false); }
-  };
-  const onFinish = async () => {
-    if (!ctx || busy) return; setBusy(true);
-    try {
-      await finish({ server: card.server, callback: typed.trim() });
-      setSigned(true); setTyped("");
-      await ctx.send(`I signed in to ${card.label}.`);
-    } catch (e) { toast.error(errorText(e)); } finally { setBusy(false); }
-  };
-  return <Frame c={c} compact={compact} icon="KeyRound" title={`${card.label} needs a sign-in`} tone={withAlpha(c.statusWarning, 0.55)}>
-    <Text style={t.body}>{card.connector
-      ? `Sign in on claude.ai from any browser: open Connectors, find ${card.label} and connect it.`
-      : `This machine has no browser. Open this link on your laptop or phone and sign in to ${card.label} there:`}</Text>
-    {compact ? <View style={{ gap: 6 }}>
-      {ctx && <View style={{ flexDirection: "row", gap: 8 }}>
-        <Button theme={ctx.theme} compact icon="ExternalLink" title="Open sign-in page" onPress={() => openLinkQuietly(url)} />
-        <Button theme={ctx.theme} compact icon="Copy" title="Copy link" onPress={() => void copyText(url).then(() => toast.show("Link copied"), () => undefined)} />
-      </View>}
-      <Text selectable numberOfLines={1} style={t.meta}>{shownUrl}</Text>
-    </View> : <View style={{ flexDirection: "row", gap: 8, alignItems: "center" }}>
-      <Text accessibilityRole="link" numberOfLines={1} onPress={() => openLinkQuietly(url)} style={[t.body, { color: c.accent, textDecorationLine: "underline", flexShrink: 1 }]}>{shownUrl}</Text>
-      {ctx && <IconButton theme={ctx.theme} compact={compact} icon="Copy" label="Copy link" onPress={() => void copyText(url).then(() => toast.show("Link copied"), () => undefined)} />}
-    </View>}
-    {card.paste && ctx && <View style={{ gap: 6 }}>
-      <Text style={t.meta}>Sign-in ended on a page that didn't load? Paste its address here:</Text>
-      <Field accessibilityLabel="The address the sign-in ended on" value={typed} onChangeText={setTyped} autoCapitalize="none" autoCorrect={false}
-        placeholder="http://localhost:…/callback?code=…" placeholderTextColor={c.foregroundMuted}
-        style={{ minHeight: compact ? 44 : 32, borderWidth: 1, borderColor: c.border, borderRadius: 6, paddingHorizontal: 10, backgroundColor: c.surface0, color: c.foreground, fontSize: compact ? 14 : 13 }} />
-    </View>}
-    {ctx && <View style={{ flexDirection: "row" }}>
-      {buttons.includes("finish")
-        ? <Button theme={ctx.theme} compact={compact} kind="primary" icon="Check" title="Finish sign-in" loading={busy} onPress={() => void onFinish()} />
-        : <Button theme={ctx.theme} compact={compact} icon="RefreshCw" title="I signed in" accessibilityHint="Tells the Assistant, which tests the source again" loading={busy} onPress={() => void onSigned()} />}
-    </View>}
-  </Frame>;
 }
 
 function ReadyCard({ card, c, compact }: { card: Extract<SetupCard, { kind: "ready" }>; c: Colors; compact: boolean }) {
@@ -295,8 +198,8 @@ export function SetupEntryCard({ theme, compact, open = openOverseerPanel }: { t
   const c = theme.colors; const t = text(c, compact);
   const { start, starting } = useStartSetup(open);
   return <View style={{ borderWidth: 1, borderColor: withAlpha(c.accent, 0.5), backgroundColor: withAlpha(c.accent, 0.07), borderRadius: 10, padding: 14, gap: 8 }}>
-    <Text accessibilityRole="header" style={t.label}>Let the Assistant connect your tools</Text>
-    <Text style={t.meta}>It finds what your agents can already reach, tests each with one read, and connects what's missing after you OK each change.</Text>
+    <Text accessibilityRole="header" style={t.label}>Let the Assistant find your tools</Text>
+    <Text style={t.meta}>It finds what your agents can already reach and tests each with one read. You pick what your day uses.</Text>
     <View style={{ flexDirection: "row" }}><Button theme={theme} compact={compact} kind="primary" icon="MessagesSquare" title="Start setup" loading={starting} onPress={() => void start()} /></View>
   </View>;
 }

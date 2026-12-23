@@ -86,8 +86,6 @@ const EXEMPT: Record<string, string> = {
   "follow.overseer-restart": "Restarts the Assistant agent through Paseo.",
   // Setup by conversation: each waits on the developer's own CLI or the Overseer, by design (one click, one result).
   "follow.source-setup-start": "Starts the Assistant if needed and sends it the setup ask through Paseo, as overseer-ask does; the button spins until it's sent.",
-  "follow.source-connect": "Apply runs `claude mcp add` (up to 60 s) and replies with what it added; the card's Apply spins meanwhile.",
-  "follow.source-sign-in": "Finish sign-in hands the pasted address to the running login and waits for it to end (up to 60 s); the button spins meanwhile.",
   "follow.overseer-ask": "Sends the developer's question to the Assistant agent through Paseo. The search box keeps the words unless it succeeds (client/home.tsx).",
 };
 

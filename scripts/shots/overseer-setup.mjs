@@ -18,8 +18,7 @@ export default {
 /**
  * overseer-setup (setup by conversation, docs/morning-brief.md#setup-by-conversation): the invite on Home, Settings →
  * Sources' Start setup, then the Overseer's setup turn drawn as cards in its panel (desktop wide and phone, light and
- * dark): what I found and the test reads, the connect card (Apply / Cancel), the sign-in cards (a CLI login's link and
- * paste field with one button; a connector's link), the Ready card's switches and Build today's message, which must be
+ * dark): what I found and the test reads, the Ready card's switches and Build today's message, which must be
  * on screen once the conversation scrolls to its newest card. The fixture plays the turn; every name is invented.
  */
 const INVITE_TITLE = "Connect Slack, Linear or your calendar to your day";
@@ -56,13 +55,8 @@ async function overseerSetupShots({ shoot, call, home }) {
     // A test read that failed with a long reason (invariant 441's card half): the name keeps its width, the reason wraps
     // under it, clamped, and the whole message is behind Details.
     card(7, "source_test", { server: "acme-chat" }, { server: "acme-chat", label: "acme-chat", ok: false, line: SETUP_TEST_ERROR, detail: `Command failed: mcpproxy call tool-read --tool-name=acme-chat:search_messages_all --json_args={"keywords":["standup"],"filters":"in:#acme-team"} --reason=Follow-up: setup: one test read --log-level=error -o json\nError: ${SETUP_TEST_ERROR.slice("Couldn't read it: ".length)}` }),
-    msg("Linear reads fine. Your calendar isn't set up for Claude Code here, so this adds it for your user:"),
-    card(3, "source_connect", { name: "acme-cal", url: "https://cal.acme.example/mcp" }, { dryRun: true, planId: "plan-cal", tool: "source_connect", change: { name: "acme-cal", url: "https://cal.acme.example/mcp" },
-      before: { command: "claude mcp add --transport http --scope user acme-cal https://cal.acme.example/mcp", scope: "your user settings, so every project can read it", name: "acme-cal" } }),
-    card(4, "source_sign_in", { server: "acme-tracker" }, { server: "acme-tracker", label: "acme-tracker", url: "https://auth.acme.example/authorize?client_id=demo&redirect_uri=http%3A%2F%2Flocalhost%3A41873%2Fcallback", paste: true, connector: false }),
-    card(5, "source_sign_in", { server: "acme-chat" }, { server: "acme-chat", label: "acme-chat", url: "https://claude.ai/settings/connectors", paste: false, connector: true }),
-    msg("Once you've signed in, I'll test them. Here's what your day would read:"),
-    card(6, "set_compass", { inputs: { on: { "mcp:acme-issues": true, "mcp:acme-cal": true, "mcp:acme-wiki": false } } }, { dryRun: true, planId: "plan-on", tool: "set_compass", change: { inputs: { on: { "mcp:acme-issues": true, "mcp:acme-cal": true, "mcp:acme-wiki": false } } } }),
+    msg("Linear reads fine. Your calendar isn't there yet: connect it where your agents have their tools (on claude.ai for Claude) and I'll find it. Here's what your day would read:"),
+    card(6, "set_compass", { inputs: { on: { "mcp:acme-issues": true, "mcp:acme-chat": false, "mcp:acme-wiki": false } } }, { dryRun: true, planId: "plan-on", tool: "set_compass", change: { inputs: { on: { "mcp:acme-issues": true, "mcp:acme-chat": false, "mcp:acme-wiki": false } } } }),
   ];
   const started = await call("follow.overseer-start", {});
   const scripts = JSON.parse(await fs.readFile(join(home, "fixture-scripts.json"), "utf8").catch(() => "{}"));
@@ -88,7 +82,7 @@ async function overseerSetupShots({ shoot, call, home }) {
     for (const [device, vp] of [["desktop", DESKTOP], ["phone", PHONE]]) {
       await shoot(`overseer-setup-settings-${device}-${theme}`, vp, theme, async page => {
         await openSettingsAt(page, "brief", vp);
-        await visible(page.getByText("Let the Assistant connect your tools", { exact: true })).waitFor({ timeout: 60_000 });
+        await visible(page.getByText("Let the Assistant find your tools", { exact: true })).waitFor({ timeout: 60_000 });
         await visible(page.getByRole("button", { name: "Start setup" })).waitFor();
         if (await scrollsSideways(page)) throw new Error("settings: Sources scrolls sideways");
       });
@@ -194,19 +188,6 @@ async function overseerSetupShots({ shoot, call, home }) {
         const cmd = visible(p.getByText(/^Command failed/));
         await cmd.waitFor(); await cmd.scrollIntoViewIfNeeded(); await page.waitForTimeout(300);
         if (await scrollsSideways(page)) throw new Error("test card: Details scrolls sideways");
-      });
-      await shoot(`overseer-setup-connect-${device}-${theme}`, vp, theme, async page => {
-        await open(page, device); await at(page, "Connect acme-cal");
-        await visible(panel(page).getByRole("button", { name: "Apply" })).waitFor();
-      });
-      await shoot(`overseer-setup-sign-in-${device}-${theme}`, vp, theme, async page => {
-        await open(page, device); await at(page, "acme-tracker needs a sign-in");
-        // One button: I signed in, until an address is pasted; then Finish sign-in only.
-        const card = panel(page);
-        if (await card.getByRole("button", { name: "Finish sign-in" }).filter({ visible: true }).count()) throw new Error("sign-in: Finish shows before a paste");
-        await visible(card.getByLabel("The address the sign-in ended on")).fill("http://localhost:41873/callback?code=demo&state=demo");
-        await visible(card.getByRole("button", { name: "Finish sign-in" })).waitFor();
-        await page.waitForTimeout(300);
       });
     }
   }
