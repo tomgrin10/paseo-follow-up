@@ -15,6 +15,7 @@ import { useRoutedRpc as useRpc } from "./fleet";
 import { Icon, SettingsAction, SettingsCard, SettingsRow, SettingsSection, SettingsSelect, SettingsSwitch, useToast } from "@getpaseo/plugin/client/ui";
 import { ADDS } from "./setup-dialog";
 import { openLink } from "./open-link";
+import { GithubSignIn } from "./github-signin";
 import { DATA_ACCESS_URL } from "../shared/github-setup";
 import { ScrollView } from "./keyboard";
 import { QUESTION_MODES, QUESTION_MODE_RULES, questionPreferences, type QuestionMode } from "../shared/questions";
@@ -286,6 +287,7 @@ function AgentsCategory({ theme, compact, openUsage }: { theme: Theme; compact: 
 function PullRequestsCategory({ theme, compact }: { theme: Theme; compact: boolean }) {
   const tr = useText();
   return <>
+    <GithubSignIn theme={theme} compact={compact} />
     <PrsSettings theme={theme} compact={compact} />
     <IssueTriageSettings theme={theme} compact={compact} />
     <ShippingSettings theme={theme} compact={compact} />

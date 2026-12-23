@@ -17,6 +17,7 @@ import cards from "./text/cards";
 import common from "./text/common";
 import compass from "./text/compass";
 import dispatch from "./text/dispatch";
+import githubSignIn from "./text/github-signin";
 import home from "./text/home";
 import issues from "./text/issues";
 import moves from "./text/moves";
@@ -31,9 +32,9 @@ import workspace from "./text/workspace";
  * Every area's text, one file each in shared/text/ (each key `[English, note]`), as a function that builds it on first
  * use. An area's top-level keys are its own namespaces; `tests/i18n.test.ts` fails when two areas claim the same one.
  */
-export const AREAS = { app, cards, common, compass, dispatch, home, issues, moves, needsYou, onboarding, prs, settings, slack, workspace };
+export const AREAS = { app, cards, common, compass, dispatch, githubSignIn, home, issues, moves, needsYou, onboarding, prs, settings, slack, workspace };
 type Defs = ReturnType<typeof app> & ReturnType<typeof cards> & ReturnType<typeof common> & ReturnType<typeof compass>
-  & ReturnType<typeof dispatch> & ReturnType<typeof home> & ReturnType<typeof issues> & ReturnType<typeof moves> & ReturnType<typeof needsYou>
+  & ReturnType<typeof dispatch> & ReturnType<typeof githubSignIn> & ReturnType<typeof home> & ReturnType<typeof issues> & ReturnType<typeof moves> & ReturnType<typeof needsYou>
   & ReturnType<typeof onboarding> & ReturnType<typeof prs> & ReturnType<typeof settings> & ReturnType<typeof slack> & ReturnType<typeof workspace>;
 /** English's shape: every area's keys, nested. */
 export type EnglishText = TextOf<Defs>;

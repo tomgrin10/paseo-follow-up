@@ -37,6 +37,7 @@ import { HISTORY_FILTERS, QUESTION_ACTIONS } from "./your-questions";
 import { ONBOARDING_ACTIONS, stepSchema, checksSchema, onboardingViewSchema } from "./onboarding";
 import { sendToPaseoViewSchema } from "./send-to-paseo";
 import { REDACTION_RULES_MAX, redactionRuleSchema, slackPasteSchema, slackStatusSchema, telegramStatusSchema } from "./channel";
+import { githubSignInSchema } from "./github-signin";
 import { WORKS_WELL_IDS, worksWellViewSchema } from "./works-well";
 import { z } from "zod";
 import { HISTORY_KINDS, pageInput } from "./paged";
@@ -603,6 +604,12 @@ export const onboardingRpc = defineRpc({ name: "follow.onboarding", input: lazyS
 export const setOnboardingRpc = defineRpc({ name: "follow.set-onboarding", input: lazySchema(() => z.strictObject({ action: z.enum(ONBOARDING_ACTIONS), step: stepSchema.optional() })), output: onboardingViewSchema });
 /** Run on demand while the flow is open, cached a minute; `fresh` is Check again. Never polled. */
 export const onboardingChecksRpc = defineRpc({ name: "follow.onboarding-checks", input: lazySchema(() => z.object({ fresh: z.boolean().optional() })), output: checksSchema });
+/**
+ * GitHub's sign-in in Settings → Pull requests (docs/prs.md#signing-in-from-settings): read how this computer's login
+ * stands, check it again, start gh's one-time-code sign-in, or stop it. The person's own press: no agent tool reaches
+ * it, and the code is in this answer alone.
+ */
+export const githubSignInRpc = defineRpc({ name: "follow.github-signin", input: lazySchema(() => z.strictObject({ action: z.enum(["read", "check", "start", "cancel"]) })), output: githubSignInSchema });
 /**
  * Send to Paseo on the pull request (shared/send-to-paseo.ts): whether its plugin is installed, running and paired with
  * Chrome. Read while setup's card or the Settings section is on screen, cached 10 s; `fresh` is Check again.

@@ -213,10 +213,34 @@ signing in is picked up without a restart.
   writes also need the `gh` binary (`writeOff`). Remember on Add reviewers still saves.
 - **Background.** PR stats' sync doesn't start, the ranker's review requests count as off (not failed), the brief's
   GitHub source says how to turn it on, and the Summary leaves out PR bodies quietly.
-- **Setup.** The readiness check's GitHub row is `off` (optional) with Get the GitHub CLI and `gh auth login`.
+- **Setup.** The readiness check's GitHub row is `off` (optional) with Get the GitHub CLI, or Sign in to GitHub and `gh auth login`.
 - **On screen.** The panel header's line says "Not checking GitHub" and its Refresh ("Check GitHub again") checks
   once at once (`follow.refresh` runs `GithubSetup.check` first); Home's Sources line says GitHub isn't connected or is
   signed out.
+
+### Signing in from Settings
+
+Settings → Pull requests → GitHub (`client/github-signin.tsx`, `server/github-signin.ts`, invariant 1297) signs this
+computer in with GitHub's one-time code. It is drawn only while no login works; the Pull requests card and setup's
+GitHub row link to it.
+
+- **When.** `follow.github-signin` `read` looks at the login: none (`signed-out`), every one refused with a 401
+  (`refused`: gh's active account, then the others), no `gh` (`missing`, with GitHub's install page), or a `GH_TOKEN`
+  GitHub refuses (`variable`: gh can't sign in over it, so it only says what to do). No answer from GitHub counts as on.
+  A look is kept a minute and made only while the section is on screen.
+- **No waiting.** Every call answers at once with what is known; `looking` says gh and GitHub are still being asked, and
+  the page reads again until they answered.
+- **The press.** `start` runs `gh auth login --hostname github.com --web` in the environment the reads use, takes the
+  code out of what gh says, and nothing else: `gh` asks GitHub, keeps the token and exits. It asks for `repo`,
+  `read:org` and `gist`, the least gh takes, and without `--git-protocol` leaves git's settings alone. A login that
+  works is never replaced; another account's login stays beside the new one.
+- **The end.** Exit 0 ticks the row, forgets what was known of the accounts (`AccountReads.forget`) and reads the PRs.
+  Otherwise the row says why (ran out, cancelled on GitHub, no connection, gh's own words without codes or tokens) with
+  Try again. Cancel and the worker's stop end `gh`.
+- **Agents.** No tool reaches it and the code is in no view, log or status an agent reads.
+
+`tests/github-signin.test.ts` runs the real `gh`, in a temporary folder, against an invented GitHub.
+Review scene: `node scripts/screenshots.mjs --only github-signin` (and `github-signin-variable`).
 
 Guarded by `tests/works-without-github.test.ts`, `tests/works-without-github-worker.test.ts` (the real worker with no
 gh) and `npm run test:no-gh` (a real daemon, gh missing and signed out).

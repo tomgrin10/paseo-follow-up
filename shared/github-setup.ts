@@ -12,8 +12,8 @@ export const GITHUB_LOGIN_COMMAND = "gh auth login";
 /** What turning it on takes, in one sentence. */
 export function githubOnSteps(off: GithubOff): string {
   return off === "missing"
-    ? `Install the GitHub CLI (${GITHUB_CLI_URL}) on the computer running Paseo and run ${GITHUB_LOGIN_COMMAND}.`
-    : `Run ${GITHUB_LOGIN_COMMAND} on the computer running Paseo.`;
+    ? `Install the GitHub CLI (${GITHUB_CLI_URL}) on the computer running Paseo, then sign in from Follow-up's settings (Pull requests) or with ${GITHUB_LOGIN_COMMAND}.`
+    : `Sign in from Follow-up's settings (Pull requests), or run ${GITHUB_LOGIN_COMMAND} on the computer running Paseo.`;
 }
 const STATE: Record<GithubOff, string> = { missing: "The GitHub CLI isn't installed", "signed-out": "The GitHub CLI isn't signed in" };
 
@@ -36,7 +36,8 @@ export function githubOffLine(off: GithubOff | null | undefined): { title: strin
   if (!off) return null;
   const title = off === "missing" ? "GitHub not connected · PR status is off" : "GitHub signed out · PR status is off";
   // The card links to the install page itself (url), so its words carry no raw address.
-  const steps = off === "missing" ? `Install the GitHub CLI on the computer running Paseo, then run ${GITHUB_LOGIN_COMMAND}.` : githubOnSteps(off);
+  const steps = off === "missing" ? `Install the GitHub CLI on the computer running Paseo, then sign in here.` 
+    : `Sign in here, or run ${GITHUB_LOGIN_COMMAND} on the computer running Paseo.`;
   const detail = `${steps} Follow-up picks it up on its own.`;
   return { title, detail, label: `${title}. ${detail}`, command: GITHUB_LOGIN_COMMAND, url: off === "missing" ? GITHUB_CLI_URL : null };
 }
