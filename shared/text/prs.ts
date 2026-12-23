@@ -60,6 +60,12 @@ export default texts(() => ({
       graphiteCopied: ["Graphite link to {{ref}} copied",
         "The same toast in a repository that ships through Graphite, where the key copies the PR's Graphite page. {{ref}} as above."],
     },
+    display: {
+      button: ["Display",
+        "Pull requests page's header: tooltip and screen-reader name of the button that opens the page's Display menu, and the menu's own name."],
+      hideSidebar: ["Hide Paseo's sidebar on this page",
+        "The one choice in that menu, with a check when on. On, opening the Pull requests page closes Paseo's own sidebar (the app's list of workspaces) and leaving the page opens it again."],
+    },
     stack: {
       name: ["{{open}} open",
         "The counts beside the Stack section's header in a PR's pane. {{open}} is how many of its PRs are still open."],

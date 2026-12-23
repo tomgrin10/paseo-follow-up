@@ -1,4 +1,4 @@
-import { Fragment, useEffect, useMemo, useRef, useState, type ReactNode, type Ref } from "react";
+import { Fragment, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode, type Ref } from "react";
 import { ActivityLink } from "./activity-link";
 import { DraftMark } from "./draft-mark";
 import { statusTip } from "../shared/pr-status-tip";
@@ -22,6 +22,9 @@ import { isMac } from "../shared/search-key";
 import { copyLinkKey, extendSelection, keyBatch, keyTargets, nextSectionKey, prsKey, prsKeysSheet } from "../shared/prs-keys";
 import { isLight, withAlpha } from "./theme";
 import { DisplaySplit, useSplitFraction } from "./display-split";
+import { displayValues, subscribeDisplay } from "./display-store";
+import { useSidebarHidden } from "./paseo-sidebar";
+import { PrsDisplayMenu, type SidebarChoice } from "./prs-display";
 import { prPaneFraction, sideWidth } from "../shared/split";
 import { useOpenLink } from "./open-link";
 import { PagedRows } from "./paged-list";
@@ -163,9 +166,15 @@ const SPLIT_ID = "follow-up-prs-split";
 
 export function PrsPage(props: PrsPageProps) {
   const fleet = usePrsFleet(props.deps.copies ?? NO_COPIES, props.deps.lead ?? null);
-  return <PrsFleetRouter fleet={fleet}><PrsPageBody {...props} fleet={fleet} /></PrsFleetRouter>;
+  // Paseo's own sidebar while this page is open (docs/prs.md#paseos-sidebar): a phone's is a drawer, so there is no choice there.
+  const [sidebar, setSidebar] = useViewChoice<string | null>("prs_sidebar", null);
+  const known = useSyncExternalStore(subscribeDisplay, () => displayValues() !== null, () => false);
+  const box = useRef<View>(null);
+  const can = Platform.OS === "web" && !props.compact, hide = sidebar === "hidden";
+  useSidebarHidden(box, can ? known ? hide : null : false);
+  return <PrsFleetRouter fleet={fleet}><View ref={box} style={{ flex: 1 }}><PrsPageBody {...props} fleet={fleet} sidebar={can ? { hidden: hide, set: on => setSidebar(on ? "hidden" : null) } : null} /></View></PrsFleetRouter>;
 }
-function PrsPageBody({ theme, compact, params, deps, stats, fleet }: PrsPageProps & { fleet: PrsFleet | null }) {
+function PrsPageBody({ theme, compact, params, deps, stats, fleet, sidebar }: PrsPageProps & { fleet: PrsFleet | null; sidebar: SidebarChoice | null }) {
   const c = theme.colors;
   const on = useFeatureOn("prs");
   // Issue triage starts off (invariant 1012): no Issues tab, and a saved or linked "issues" opens the list.
@@ -552,7 +561,7 @@ function PrsPageBody({ theme, compact, params, deps, stats, fleet }: PrsPageProp
   useEffect(() => { if (compact && params.item && !kept) markSeen(params.item); }, [compact, params.item, v === undefined, kept]);
 
   const toasts = <ToastHost theme={theme} compact={compact} />;
-  const header = <PageHeader ctx={ctx} group={view === "list" && on ? { on: grouped, set: setGrouped } : null} view={view} meta={metaLine(v, now)} warn={!!v?.error || !!v?.waitUntil} repo={repo} onRepo={setRepo} deps={deps} statsRepos={statsRepos} issueRepos={issueRepos}
+  const header = <PageHeader ctx={ctx} sidebar={sidebar} group={view === "list" && on ? { on: grouped, set: setGrouped } : null} view={view} meta={metaLine(v, now)} warn={!!v?.error || !!v?.waitUntil} repo={repo} onRepo={setRepo} deps={deps} statsRepos={statsRepos} issueRepos={issueRepos}
     selecting={selecting} onSelecting={() => { setSelecting(s => !s); clearSelection(); }} refreshing={refreshing || !!v?.reading} onRefresh={refresh} onSearch={openSearch} onKeys={listOn && Platform.OS === "web" ? () => setKeysOpen(o => !o) : undefined} />;
   if (view === "issues") return <View style={{ flex: 1, backgroundColor: c.surface0 }}>
     <IssuesView theme={theme} compact={compact} repo={repo} header={header} onRepos={setIssueRepos} openLink={openLink} openWorkspace={openWorkspace} />
@@ -730,10 +739,11 @@ function ViewSwitch({ theme, compact, view, onView, issues }: { theme: Theme; co
   return <Segmented theme={theme} compact={compact} value={view} onChange={v => onView?.(v)} options={options} />;
 }
 
-function PageHeader({ ctx, group, view, meta, warn, repo, onRepo, deps, statsRepos, issueRepos, selecting, onSelecting, refreshing, onRefresh, onKeys, onSearch }: {
+function PageHeader({ ctx, sidebar, group, view, meta, warn, repo, onRepo, deps, statsRepos, issueRepos, selecting, onSelecting, refreshing, onRefresh, onKeys, onSearch }: {
   /** The repositories Stats reads and the one it shows (its picker, invariant 428); null until Stats has read. */ statsRepos: { choices: RepoChoice[]; shown: string | null } | null;
   /** The Issues view's repositories and the one it shows (docs/prs.md#issues); null until it has read. */ issueRepos?: { choices: string[]; shown: string | null } | null;
   /** Opens the page's search ("/" from the keyboard). */ onSearch: () => void;
+  /** The Display menu's choice; null on a phone. */ sidebar: SidebarChoice | null;
   /** Group by stack's switch: on the list from its first frame, so nothing moves when the read lands. */ group: { on: boolean; set: (on: boolean) => void } | null;
   ctx: RowCtx; view: PrsView; meta: string | null; warn: boolean; repo: string | null; onRepo: (r: string | null) => void; deps: PrsDeps;
   selecting: boolean; onSelecting: () => void; refreshing: boolean; onRefresh: () => void;
@@ -777,6 +787,7 @@ function PageHeader({ ctx, group, view, meta, warn, repo, onRepo, deps, statsRep
       {view === "list" && inbox.rows.size > 0 && <IconButton theme={theme} icon="Search" label={`Search (${keyLabel("⌘F", isMac())} or /)`} onPress={onSearch} />}
       {view === "list" && onKeys && <IconButton theme={theme} icon="Keyboard" label="Keys (S)" onPress={onKeys} />}
       {view === "list" && <IconButton theme={theme} icon="RefreshCw" label={`Read ${inbox.noun.site} now`} spinning={refreshing} disabled={refreshing} onPress={onRefresh} />}
+      {sidebar && <PrsDisplayMenu theme={theme} sidebar={sidebar} />}
       <IconButton theme={theme} icon="Settings" label={`${noun} settings`} onPress={() => deps.openSettings?.()} />
     </View>
     <View style={{ flexDirection: "row", alignItems: "center", flexWrap: "wrap", columnGap: 12, rowGap: 6 }}>

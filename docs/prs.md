@@ -1056,6 +1056,14 @@ where every repository is GitLab's (`changeNoun`, `shared/forge.ts`).
 - **Merged PRs in a stack** (invariant 488): the Stack section folds each run of two or more merged PRs into one
   "N merged" row where they sit, above the trunk (`railItems`); a press shows them inline and "Hide N merged" folds
   them again. The PR on screen always keeps its row.
+- <a id="paseos-sidebar"></a>**Hide Paseo's sidebar on this page** (the header's Display button, kept per developer as the `prs_sidebar` view
+  choice, `hidden`, off by default; `shared/sidebar-hold.ts`, `client/paseo-sidebar.ts`, `client/prs-display.tsx`, invariant 1301). On, opening
+  the page closes Paseo's sidebar and leaving it, for another screen or a workspace, opens it again, but only when
+  Follow-up closed it and it is still closed: one the person opens on the page is theirs for that visit. The plugin API
+  can't reach the sidebar, so it presses Paseo's own button (`data-testid="menu-button"`, open or not by
+  `aria-expanded`); without one nothing happens. Paseo remembers a closed sidebar across restarts, so the note that
+  Follow-up closed it is kept on the device too, and the next start opens it unless it lands on this page. Wide web and
+  desktop only: on a phone the sidebar is a drawer, and the page has no Display button.
 - **Group by stack** (the header's switch, invariants 1003 and 1101, kept per developer on the host as the `prs_group`
   view choice, invariant 500, off by default, so a choice saved under 2.9.0 carries over; `shared/pr-stacks.ts`,
   `client/prs-stacks.tsx`). The sections stay exactly as they are, with the same PRs and counts; on, inside each section a stack's PRs sit together as one block, head first and the base (next to
