@@ -320,7 +320,8 @@ const probeRuns = async () => (await api(`repos/${repo}/actions/workflows/${WORK
  * Everything that counts for `head`: its verdict over its own pairs and every other probe's of the same base commit and
  * the same server fingerprint (pooledPairs), its unfinished run if one is going, and its next round (null when none is
  * left). A run's conclusion never matters for its finished pairs: a cancelled or failed run's complete ones count like any
- * other, so nothing is chosen by what it read. Another run is read whole only once its first pair shows the fingerprint: its pairs all measured one tree.
+ * other, so nothing is chosen by what it read. Another run is read whole only once one of its pairs shows the fingerprint: its
+ * pairs all measured one tree, and a job that printed none hides nothing (its own pair still doesn't pool).
  */
 async function evidence(base, head) {
   const mine = [], theirs = [];
@@ -329,7 +330,7 @@ async function evidence(base, head) {
   const server = own.find(o => o.pair?.server)?.pair.server ?? null;
   const others = [];
   if (server) for (let i = 0; i < theirs.length; i += 6) others.push(...(await Promise.all(theirs.slice(i, i + 6).map(async r => {
-    const probe = await legsOf(r.id, o => !!o.pair);
+    const probe = await legsOf(r.id, o => !!o.pair?.server);
     return probe.at(-1)?.pair?.server === server ? legsOf(r.id) : [];
   }))).flat());
   const pairs = pooledPairs(own, others); const verdict = probeVerdict(pairs);
@@ -433,8 +434,10 @@ if (has("start")) {
           starting = false;
           probe = !e.nextRound ? noRound(probe, head) : { ...probe, next: more ? `Started ${PROBE_PAIRS} more pairs, ${roundName(e.nextRound)}: ${more.html_url}; ${ABOUT}` : `The next round never started (${failed})` };
           if (cancelled) probe.next = `${cancelled[0].toUpperCase()}${cancelled.slice(1)}. ${probe.next}`;
-          // No pair read and none coming: no verdict at all, so no release goes on over it, a beta neither.
-          if (!more && !probe.read) probe = { state: "unavailable", why: cancelled ?? "the probe could not be read (none of its pairs gave a reading)", ...(probe.byHand ? { byHand: probe.byHand } : {}) };
+          // No pair judged and none coming: no verdict at all, so no release goes on over it, a beta neither. One to three
+          // pairs read judge nothing (a look needs PROBE_PAIRS), so they count as none here.
+          const unjudged = probe.read ? `the probe could not be judged (${probe.read} pair${probe.read === 1 ? "" : "s"} read, a verdict needs ${PROBE_PAIRS})` : "the probe could not be read (none of its pairs gave a reading)";
+          if (!more && !probe.pairs) probe = { state: "unavailable", why: cancelled ?? unjudged, ...(probe.byHand ? { byHand: probe.byHand } : {}) };
         }
       }
       if (probe.state !== "unavailable") report(probe);
@@ -469,7 +472,9 @@ if (has("start")) {
   else { console.log(`::error::scale-drift saw a step and couldn't get a paired probe for ${head}: ${why}`); process.exitCode = 1; }
 } else if (has("judge")) {
   const run = await api(`repos/${repo}/actions/runs/${arg("run")}`);
-  const [base, head] = headOf(run);
+  const [base, named] = headOf(run);
+  // In full, whatever the title says (a run started by hand may name a short sha): --next-round and the alert take it from here.
+  const head = named && await shaOf(named);
   const onMain = base === SCALE_PROBE_BASE && head && await isAncestor(head, (await api(`repos/${repo}/commits/main`)).sha).catch(() => false);
   if (!onMain) console.log(`${run.display_title}: not a drift probe (main against ${SCALE_PROBE_BASE}), nothing to judge`);
   else {
