@@ -347,3 +347,92 @@ test("an agent replies to all the same things: reply_item, and a turn-end card w
     assert.deepEqual(replyItemRpc.input.parse(tool.toRpc!({ ...tool.input.parse({ ...input, words: "Why?" }) as object })).target, target);
   assert.equal(RPC_TOOLS.find(t => t.name === "brief_action")!.input.safeParse({ agentId: "a", briefId: "b", reply: "Why?" }).success, true);
 });
+
+// 2026-12-23, review of #1206: ways a Reply lost words, sent them twice or brought back what was sent.
+const PNG = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==";
+const imagesOf = (r: Rendered) => { const f = r.root.findAll((n: TestNode) => typeof n.props?.model?.add === "function")[0]; assert.ok(f, "the reply's image field"); return f.props.model as { images: unknown[]; add(i: unknown[]): Promise<void>; remove(id: string): void }; };
+const paste = (r: Rendered, name = "one.png") => act(async () => { await imagesOf(r).add([{ name, mimeType: "image/png", bytes: 70, read: async () => PNG }]); });
+const rowOf = (item: NeedItem) => draw(createElement(NeedsYouList, { workspace: workspace({ prs: [] }), theme, compact: false, now: clock, rows: [item], actions: {} }));
+const held = (over: Partial<NeedItem>) => ({ ...ROWS.hold, ...over }) as NeedItem;
+const sentWith = (over?: (name: string) => unknown) => answers(name => name === "follow.image-support" ? { ok: true, provider: "Claude", reason: null } : over ? over(name) : { agentId: "a", agentTitle: null, at: t0 });
+
+test("a long reply goes whole, and so does a long key moved to the field", async () => {
+  sentWith();
+  const long = `${"why this one? ".repeat(300)}the end`;
+  const r = await rowOf(held({ key: "hold:long" }));
+  await press(r, /^Reply about /); await type(r, long);
+  assert.equal(field(r, /^Your reply about/)!.props.value, long);
+  await press(r, /^Send reply$/);
+  assert.equal(sentReplies()[0]!.words, long);
+  await act(async () => { r.unmount(); });
+  const body = (n: number) => `-----BEGIN PRIVATE KEY-----\n${`${"MIIEvQIBADANBgkqhkiG9w0BAQEF".repeat(2)}\n`.repeat(n)}-----END PRIVATE KEY-----`;
+  const s = await rowOf({ ...ROWS.alert, key: "alert:follow-up/secret:r3abcdef", alertKey: "secret:r3abcdef" } as never);
+  const own = () => s.root.findAll((n: TestNode) => typeof n.props?.onChangeText === "function" && n.props.accessibilityLabel === "ACME_TOKEN")[0]!;
+  await press(s, /^Reply about /); await type(s, body(50));
+  await press(s, /^Put it in the field$/);
+  assert.equal(own().props.value, body(50), "whole");
+  // Longer than the field's own limit: refused with its reason, never cut, and it stays where it was typed.
+  await press(s, /^Reply about /); await type(s, body(100));
+  assert.equal(pressable(s, /^Put it in the field$/).length, 0);
+  assert.match(said(s), /longer than the field takes/);
+  assert.equal(field(s, /^Your reply about/)!.props.value, body(100));
+  await act(async () => { s.unmount(); });
+});
+
+test("a cancelled or sent Reply takes its images with it", async () => {
+  sentWith();
+  const r = await rowOf(held({ key: "hold:images" }));
+  for (const [done, label] of [["cancelled", /^Close the reply without sending$/], ["sent", /^Send reply$/]] as const) {
+    await press(r, /^Reply about /); await type(r, "Like this"); await paste(r);
+    assert.equal(imagesOf(r).images.length, 1);
+    await press(r, label);
+    await press(r, /^Reply about /);
+    assert.equal(imagesOf(r).images.length, 0, `${done}: the next reply starts without it`);
+    await press(r, /^Close the reply without sending$/);
+  }
+  await act(async () => { r.unmount(); });
+});
+
+test("words typed in another copy while a Reply sends stay", async () => {
+  const { setDraft, getDraft } = await import("../client/question-draft");
+  const { setImages, keptImages } = await import("../client/reply-draft");
+  let land!: () => void;
+  sentWith(() => new Promise(res => { land = () => res({ agentId: "a", agentTitle: null, at: t0 }); }));
+  const item = held({ key: "hold:copies" });
+  const r = await rowOf(item);
+  await press(r, /^Reply about /); await type(r, "First"); await press(r, /^Send reply$/);
+  const key = replyDraftKey({ workspaceId: workspace({ prs: [] }).id, key: item.key });
+  await act(async () => { setDraft(key, { words: "First, and one more thing" }, Date.now() + 5); });
+  setImages(key, [{ name: "later.png", mimeType: "image/png", data: PNG }]);
+  await act(async () => { land(); });
+  assert.equal(getDraft(key)?.words, "First, and one more thing");
+  assert.equal(keptImages(key)?.length, 1, "and so does an image added there");
+  assert.equal(field(r, /^Your reply about/)!.props.editable, true, "and can be sent");
+  await act(async () => { r.unmount(); });
+});
+
+test("a retry with other images is a new send", async () => {
+  let fail = true;
+  sentWith(() => { if (fail) throw new Error("Lost the connection"); return { agentId: "a", agentTitle: null, at: t0 }; });
+  const r = await rowOf(held({ key: "hold:retry" }));
+  await press(r, /^Reply about /); await type(r, "Like this"); await paste(r);
+  await press(r, /^Send reply$/); await press(r, /^Send reply$/);
+  await paste(r, "two.png"); fail = false; await press(r, /^Send reply$/);
+  const ids = sentReplies().map(i => i.replyId);
+  assert.equal(ids[0], ids[1], "the same payload, the same id"); assert.notEqual(ids[1], ids[2]);
+  await act(async () => { r.unmount(); });
+});
+
+test("a key moved to the field while a Write runs stays there", async () => {
+  const { putInField } = await import("../client/field-handoff");
+  let land!: () => void;
+  sentWith(() => new Promise(res => { land = () => res({ ok: true, text: "Written", url: null }); }));
+  const r = await rowOf({ ...ROWS.alert, key: "alert:follow-up/secret:r4abcdef", alertKey: "secret:r4abcdef" } as never);
+  const own = () => r.root.findAll((n: TestNode) => typeof n.props?.onChangeText === "function" && n.props.accessibilityLabel === "ACME_TOKEN")[0]!;
+  await act(async () => { own().props.onChangeText("the first value"); });
+  await press(r, /^Submit: /);
+  await act(async () => { assert.ok(putInField("follow-up/secret:r4abcdef", KEY)); });
+  await act(async () => { land(); });
+  assert.equal(own().props.value, KEY);
+  await act(async () => { r.unmount(); });
+});

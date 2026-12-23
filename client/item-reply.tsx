@@ -9,6 +9,8 @@ import { ownerPaseoForAgent, useRoutedRpc as useRpc } from "./fleet";
 import { replyItemRpc } from "../shared/contracts";
 import { REPLY_MAX, replyDraftKey, type ReplyTarget } from "../shared/item-reply";
 import { keyIn } from "../shared/secret-shape";
+import { FIELD_VALUE_MAX } from "../shared/alerts";
+import { wordsPrint } from "../shared/question-draft";
 import type { ImageUpload } from "../shared/images";
 import { errorText } from "../shared/errors";
 import { age } from "../shared/inbox";
@@ -18,6 +20,7 @@ import { Button, SubmitScope, text, type Theme } from "./kit";
 import { withAlpha } from "./theme";
 import { NoteLink } from "./note-link";
 import { clearDraft, useDraft } from "./question-draft";
+import { setImages } from "./reply-draft";
 import { ImageField, useImageAttachments } from "./image-attach";
 import { DictatedField } from "./dictation";
 import { PRIMARY_FORM } from "./dock";
@@ -50,16 +53,18 @@ const useSent = (key: string, title: string) => useSyncExternalStore(watch, () =
 /** Tests: forget what this app sent. */
 export const forgetSentReplies = () => { sent.clear(); once.clear(); for (const f of watchers) f(); };
 
-/** One id per Send, kept for its retry (same item and title, same words), so a reply whose answer got lost isn't sent twice. */
-const once = new Map<string, { title: string; words: string; id: string }>();
+/** One id per Send, kept for its retry (same item and title, same words, same images), so a reply whose answer got lost isn't sent twice. */
+const once = new Map<string, { title: string; words: string; images: string; id: string }>();
+const printOf = (images?: readonly { data: string }[]) => (images ?? []).map(i => `${i.data.length}.${wordsPrint(i.data)}`).join();
 /** Sends a Reply about an item through follow.reply-item and marks it here; the boxes already beside a card use it too. */
 export function useSendItemReply() {
   const send = useRpc(replyItemRpc);
   return useMemo(() => async ({ target, title, secret }: Pick<ItemReplyOf, "target" | "title" | "secret">, words: string, images?: { data: string; mimeType: string }[]) => {
     const key = replyDraftKey(target, !!secret);
     const held = once.get(key);
-    const id = held?.words === words && held.title === title ? held.id : `r${Date.now().toString(36)}${Math.random().toString(36).slice(2, 12)}`;
-    once.set(key, { title, words, id });
+    const shots = printOf(images);
+    const id = held?.words === words && held.title === title && held.images === shots ? held.id : `r${Date.now().toString(36)}${Math.random().toString(36).slice(2, 12)}`;
+    once.set(key, { title, words, images: shots, id });
     const at = Date.now();
     const to = await send({ target, words: words.trim(), replyId: id, ...(images?.length ? { images: images as ImageUpload[] } : {}) });
     once.delete(key); mark(key, title, at);
@@ -119,14 +124,20 @@ function OpenForm({ reply, theme, compact, style }: { reply: ItemReplyOf; theme:
   const [denied, setDenied] = useState(false);
   const found = reply.secret ? keyIn(words, reply.secret.name) : null;
   const ready = !!words.trim() && !busy && !img.blocked && !found;
+  // The kept copy goes here, not through the field's own save: closing the form unmounts it first.
+  const dropImages = () => { img.clear(); if (!reply.secret) setImages(key, []); };
   const press = async () => {
     if (!ready) return;
     setBusy(true); setError(null);
+    const sentAt = Date.now();
     let gone = denied;
     const images = img.uploads();
     const go = async () => {
       const to = await send(reply, words, images);
-      img.clear(); clearDraft(key);
+      if (images) dropImages();
+      clearDraft(key, { before: sentAt });
+      // Words typed in another copy meanwhile keep the field open.
+      setBusy(false);
       toast.show(to.agentTitle ? tr("needsYou.itemReply.sentTo", { agent: to.agentTitle }) : tr("needsYou.itemReply.sent"), { variant: "success" });
     };
     try {
@@ -139,8 +150,9 @@ function OpenForm({ reply, theme, compact, style }: { reply: ItemReplyOf; theme:
       if (reply.deny && gone) deniedNotSent(e, go, tr);
     }
   };
+  const tooLong = !!found && found.length > FIELD_VALUE_MAX;
   const move = () => {
-    if (!found || !reply.secret || !putInField(reply.secret.id, found)) return;
+    if (!found || tooLong || !reply.secret || !putInField(reply.secret.id, found)) return;
     const rest = words.split(found).join("").trim();
     // What is left of "KEY=" or a pair of quotes says nothing on its own.
     if (/[A-Za-z]{2,}\s+\S/.test(rest)) setDraft({ words: rest }); else clearDraft(key);
@@ -153,12 +165,12 @@ function OpenForm({ reply, theme, compact, style }: { reply: ItemReplyOf; theme:
           style={{ minHeight: compact ? 66 : 58, paddingHorizontal: 10, paddingVertical: 8, borderRadius: 8, borderWidth: 1, borderColor: words.trim() ? c.border : withAlpha(c.accent, 0.7), color: c.foreground, backgroundColor: c.surface0, fontSize: 14, lineHeight: 20, textAlignVertical: "top" }} />
       </ImageField>
       {!!found && <View accessibilityRole="alert" style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 8 }}>
-        <Text style={[t.meta, { flexShrink: 1, color: c.foreground }]}>{tr("needsYou.itemReply.looksLikeTheSecret")}</Text>
-        <Button theme={theme} compact={compact} icon="KeyRound" title={tr("needsYou.itemReply.putItInTheField")} onPress={move} />
+        <Text style={[t.meta, { flexShrink: 1, color: c.foreground }]}>{tr("needsYou.itemReply.looksLikeTheSecret")}{tooLong ? ` ${tr("needsYou.itemReply.tooLongForTheField", { max: FIELD_VALUE_MAX })}` : ""}</Text>
+        {!tooLong && <Button theme={theme} compact={compact} icon="KeyRound" title={tr("needsYou.itemReply.putItInTheField")} onPress={move} />}
       </View>}
       <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 14 }}>
         <Button theme={theme} compact={compact} kind="primary" icon="Send" shortcut title={tr(reply.deny ? "needsYou.itemReply.denyAndSend" : "needsYou.itemReply.sendReply")} loading={busy} disabled={!ready} onPress={() => void press()} />
-        <NoteLink icon="X" label={tr("needsYou.itemReply.cancel")} a11y={tr("needsYou.itemReply.closeWithoutSending")} disabled={busy} onPress={() => { clearDraft(key); img.clear(); }} c={c} compact={compact} />
+        <NoteLink icon="X" label={tr("needsYou.itemReply.cancel")} a11y={tr("needsYou.itemReply.closeWithoutSending")} disabled={busy} onPress={() => { clearDraft(key); dropImages(); }} c={c} compact={compact} />
       </View>
       {!!error && <Text accessibilityRole="alert" style={{ color: c.statusDanger, fontSize: 13, lineHeight: 18 }}>{error}</Text>}
     </View>

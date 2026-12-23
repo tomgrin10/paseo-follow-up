@@ -3,7 +3,7 @@ import { View } from "react-native";
 import { useRoutedRpc as useRpc } from "./fleet";
 import { useToast } from "@getpaseo/plugin/client/ui";
 import { alertActRpc } from "../shared/contracts";
-import { pressShape, type AlertField } from "../shared/alerts";
+import { FIELD_VALUE_MAX, pressShape, type AlertField } from "../shared/alerts";
 import { Field } from "./field";
 import { openLinkSoon } from "./open-link";
 import { onFieldValue } from "./field-handoff";
@@ -54,7 +54,8 @@ export function AlertAction({ theme, compact, id, action, workspaceId, button, a
       success: r => r.ok ? (r.url ? null : r.text) : null,
       onSuccess: r => {
         if (r.url) { if (link) link.go(r.url); else openLinkSoon({ workspaceId }).go(r.url); } else link?.cancel();
-        if (r.ok && typed !== undefined) setValue("");
+        // Only what this press sent: a key moved here from the Reply meanwhile stays.
+        if (r.ok && typed !== undefined) setValue(now => now === typed ? "" : now);
         if (r.gone) resyncLists();
         if (!r.ok) toast.show(r.text, { variant: r.gone ? "info" : "warning" });
         after(r);
@@ -66,7 +67,7 @@ export function AlertAction({ theme, compact, id, action, workspaceId, button, a
   const f = action.field;
   return <View style={{ flexDirection: "row", alignItems: "center", gap: 6, flexShrink: 1, minWidth: 0 }}>
     <Field accessibilityLabel={f.label} value={value} onChangeText={setValue} placeholder={f.placeholder || f.label} placeholderTextColor={c.foregroundMuted}
-      secureTextEntry={!!f.secret} autoCapitalize="none" autoCorrect={false} autoComplete="off" spellCheck={false} editable={!busy} maxLength={4000}
+      secureTextEntry={!!f.secret} autoCapitalize="none" autoCorrect={false} autoComplete="off" spellCheck={false} editable={!busy} maxLength={FIELD_VALUE_MAX}
       onSubmitEditing={press} returnKeyType="go"
       style={{ flexShrink: 1, minWidth: 0, width: compact ? undefined : 250, flexGrow: compact ? 1 : 0, minHeight: compact ? 40 : 28, paddingHorizontal: 10, borderRadius: 6, borderWidth: 1, borderColor: c.border, color: c.foreground, backgroundColor: c.surface1, fontSize: 13 }} />
     {/* The field gives way, never the button: a narrow panel or a phone still reads the whole label. */}

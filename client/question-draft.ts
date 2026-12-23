@@ -1,5 +1,5 @@
 import { useCallback, useSyncExternalStore } from "react";
-import { MEMORY_DRAFT } from "../shared/item-reply";
+import { MEMORY_DRAFT, replyDraftMax } from "../shared/item-reply";
 import { DRAFTS_KEPT, draftExpired, emptyDraft, patchDraft, readDraft, type QuestionDraft } from "../shared/question-draft";
 
 /**
@@ -40,7 +40,7 @@ function load(key: string): QuestionDraft | undefined {
   // Once per session, on the first read from the device: expired drafts and those past the cap go.
   if (!prunedOnce) { prunedOnce = true; const s = storage(); if (s) try { prune(s); } catch { /* memory only */ } }
   let d: QuestionDraft | undefined;
-  try { const raw = storage()?.getItem(PREFIX + key); d = raw ? readDraft(JSON.parse(raw)) : undefined; } catch { d = undefined; }
+  try { const raw = storage()?.getItem(PREFIX + key); d = raw ? readDraft(JSON.parse(raw), replyDraftMax(key)) : undefined; } catch { d = undefined; }
   if (d && draftExpired(d, Date.now())) { try { storage()?.removeItem(PREFIX + key); } catch { /* memory only */ } d = undefined; }
   mem.set(key, d ?? null);
   return d;
@@ -89,7 +89,7 @@ export function getDraft(key: string): QuestionDraft | undefined { return load(k
 /** Changes a draft; one that ends up holding nothing is forgotten. */
 export function setDraft(key: string, patch: Partial<Omit<QuestionDraft, "at">>, at = Date.now()): void {
   const prev = load(key);
-  const next = patchDraft(prev, patch, at);
+  const next = patchDraft(prev, patch, at, replyDraftMax(key));
   if (prev && prev.choice === next.choice && prev.words === next.words && prev.noteOpen === next.noteOpen && prev.on === next.on) return;
   save(key, emptyDraft(next) ? undefined : next);
   emit();

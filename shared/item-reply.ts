@@ -71,8 +71,11 @@ export const replyKey = (t: ReplyTarget): string =>
   "alert" in t ? t.alert : "issue" in t ? `issue:${t.issue}` : "permission" in t ? `permission:${t.request ?? t.permission}` : "key" in t ? t.key : "task" in t ? `task:${t.task}` : `card:${t.card}`;
 /** Drafts under this prefix stay in memory (client/question-draft.ts): a row with a secret field may get a key typed in its Reply. */
 export const MEMORY_DRAFT = "secret-reply:";
+const REPLY_DRAFT = "reply:";
 export const replyDraftKey = (t: ReplyTarget, secret = false) =>
-  `${secret ? MEMORY_DRAFT : "reply:"}${"workspaceId" in t ? t.workspaceId : "agentId" in t ? t.agentId : "home"}:${replyKey(t)}`;
+  `${secret ? MEMORY_DRAFT : REPLY_DRAFT}${"workspaceId" in t ? t.workspaceId : "agentId" in t ? t.agentId : "home"}:${replyKey(t)}`;
+/** The most words a draft keeps, when it is a Reply's: the field's own limit, so nothing typed is cut. */
+export const replyDraftMax = (key: string) => key.startsWith(REPLY_DRAFT) || key.startsWith(MEMORY_DRAFT) ? REPLY_MAX : undefined;
 
 /** The developer's replies a workspace remembers, newest kept: when, and the title it was about (a key's next item is a new one). */
 export const REPLIES_KEPT = 50;

@@ -36,6 +36,8 @@ export default texts(() => ({
         "Reply on a Needs-you row or a shown card (Home, the panel, the sidebar, the phone). Toast after a reply when the agent has no title."],
       looksLikeTheSecret: ["This looks like the secret itself. A reply goes into the agent's chat.",
         "Reply on a Needs-you row or a shown card (Home, the panel, the sidebar, the phone). Shown under the field while the words hold a key; the send is off."],
+      tooLongForTheField: ["It is longer than the field takes ({{max}} characters), so it can't be moved there.",
+        "Reply on a Needs-you row or a shown card (Home, the panel, the sidebar, the phone). Follows the line above when the key is too long for the row's masked field; no button then. {{max}}: a number."],
       putItInTheField: ["Put it in the field",
         "Reply on a Needs-you row or a shown card (Home, the panel, the sidebar, the phone). Button beside that line; moves the key to the row's masked field."],
     },
