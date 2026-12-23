@@ -5,13 +5,14 @@ import { join } from "node:path";
 import { tempDir, testStore } from "./support/store-temp-dir";
 import { until } from "./support/until";
 import { askSource, type AskPlan } from "../server/ask";
-import { AiJobs, type Runner } from "../server/ai-jobs";
+import { AiJobs, codexRunner, type Runner } from "../server/ai-jobs";
 import { claudeReads, codexReads, codexTools, piReads, piTools, type CliCall, type CliResult } from "../server/cli-reads";
 import { AgentReader, CLAUDE_AGAIN_MS, SourceToolsStore, VIEW_LIST_MS, type CliReads } from "../server/source-hosts";
 import { SourceDirectory } from "../server/source-tools";
 import { ASK_PLAN_SYSTEM } from "../shared/ask";
 import { briefSources, parseReadTools, upstreamHealth } from "../shared/brief-sources";
 import { parseCodexMcpList } from "../shared/source-hosts";
+import { z } from "zod";
 
 // a-read-needs-no-model: a host with one agent CLI (Codex, Claude Code or Pi), which makes the reads of its own servers
 // itself. Every server, name, id and note is invented.
@@ -130,7 +131,10 @@ for (const on of HOSTS) test(`text in a reply leads only to reads on the same se
   const { tools } = await both();
   await Promise.all([ask(tools, SERVER), ask(tools, OTHER)]);
   assert.deepEqual([...new Set(made.map(c => c.server))].sort(), [OTHER, SERVER]);
-  for (const p of prompts) assert.ok(!(p.includes("SECRET-orchard") && p.includes("SECRET-cellar")), "one prompt held two servers' words");
+  for (const p of prompts) {
+    const server = /^Server: (\S+)/m.exec(p)?.[1] as keyof typeof own;
+    for (const [name, o] of Object.entries(own)) if (name !== server) assert.ok(!p.includes(o.secret), `${server}'s prompt held ${name}'s words`);
+  }
   for (const c of made) assert.ok(!JSON.stringify(c.args).includes("SECRET"));
   assert.ok(prompts.some(p => p.includes("SECRET-orchard")) && prompts.some(p => p.includes("SECRET-cellar")), "both servers were read");
 });
@@ -150,6 +154,9 @@ test("a server whose name with a tool's spells another server's tool: Claude Cod
     const h = await host(t, { on, names: ["orchard", "orchard__cellar"], cli: { claudeReads: reads, piReads: reads } });
     const ask = (server: string, tool: string) => h.reader.read(server, tool, {}, { reason: "test", timeoutMs: 5000, trigger: "background" });
     await assert.rejects(ask("orchard", "cellar__find_notes"), /another server's tool/);
+    // Two names that are one in the CLI's own: neither is asked for.
+    const twins = await host(t, { on, names: ["a.b", "a_b"], cli: { claudeReads: reads, piReads: reads } });
+    for (const s of ["a.b", "a_b"]) await assert.rejects(twins.reader.read(s, "find_notes", {}, { reason: "test", timeoutMs: 5000, trigger: "background" }), /another server's tool/);
     assert.equal(made, 0);
     await ask("orchard__cellar", "find_notes"); await ask("orchard", "find_notes");
     assert.equal(made, 2);
@@ -227,9 +234,12 @@ test("a server from a Codex plugin and one reached by address are switched off, 
 for (const on of HOSTS) test(`a server that hangs, one that never starts and one whose tool fails in words an old CLI would use cost only their own reads (${on})`, async () => {
   const env = { ...process.env, EXTRA: JSON.stringify({ stuck: "hang", vari: "variant", broken: "broken" }) };
   const calls = [spaces(SERVER, 5_000), spaces("stuck", 50), spaces("vari", 5_000), ...(on === "pi" ? [spaces("broken", 5_000)] : [])];
-  const o = { env, startMs: 3_000 };
+  const came: number[] = [];
+  const o = { env, startMs: 3_000, onResult: (i: number) => { came.push(i); } };
   const [a, stuck, vari, broken] = on === "codex" ? await codexReads(calls, { ...o, command: CODEX }) : on === "pi" ? await piReads(calls, { ...o, command: PI }) : await claudeReads(calls, { ...o, command: CLAUDE, mcp: null });
   assert.equal(a.ok, true);
+  // Codex and Claude Code hand each one over as it comes: the one that hangs is last.
+  if (on !== "pi") assert.deepEqual([came.length, came.at(-1)], [3, 1]);
   assert.match((stuck as { error: string }).error, /didn't answer within 3 s/);
   assert.match((vari as { error: string }).error, /unknown variant `x`/);
   if (broken) assert.match((broken as { error: string }).error, /Pi couldn't connect to it/);
@@ -240,24 +250,75 @@ test("a Pi read ends when its calls have answered, not when their time is up", {
 });
 
 test("Pi's list: a server that never connects is named with why, and the others are listed", async () => {
-  const r = await piTools([SERVER, "broken"], { command: PI, env: { ...process.env, EXTRA: JSON.stringify({ broken: "broken" }) }, timeoutMs: 1_000 });
+  const r = await piTools([SERVER, "broken"], { command: PI, env: { ...process.env, EXTRA: JSON.stringify({ broken: "broken" }) }, timeoutMs: 5_000 });
   assert.deepEqual([r.tools.map(x => x.name), r.errors], [["list_spaces", "find_notes"], { broken: "Pi couldn't connect to it." }]);
 });
 
 test("a server that didn't start isn't one with nothing to read: the row says so, and only a check asks it again", async t => {
   const env = { ...process.env, EXTRA: JSON.stringify({ broken: "broken", stuck: "hang" }) };
   const asked: (number | undefined)[] = [];
-  const h = await host(t, { names: [SERVER, "broken", "stuck"], cli: { codexTools: (s, o) => { asked.push(o?.timeoutMs); return codexTools(s, { command: CODEX, env, timeoutMs: 1_500 }); } } });
+  const h = await host(t, { names: [SERVER, "broken", "stuck"], cli: { codexTools: (s, o) => { asked.push(o?.timeoutMs); return codexTools(s, { command: CODEX, env, timeoutMs: 4_000 }); } } });
   const summary = async (n: string) => (await h.reader.upstreams()).find(u => u.name === n)!;
   await h.tools.discover("always", { list: "none" });
   assert.match((await summary("broken")).summary!, /^Couldn't list its tools: MCP startup failed/);
-  assert.match((await summary("stuck")).summary!, /didn't answer within 2 s/);
+  assert.match((await summary("stuck")).summary!, /didn't answer within 4 s/);
   assert.equal((await summary(SERVER)).tools, 2, "the one that answered is listed");
   // Settings opening waits a short time, and doesn't ask the failed ones again; Check sources again does, for longer.
   await h.tools.discover("always", { list: "none" });
   assert.deepEqual(asked, [VIEW_LIST_MS]);
   await h.tools.discover("always", { list: "all" });
   assert.deepEqual(asked, [VIEW_LIST_MS, undefined]);
+});
+
+test("servers whose names differ only in a mark each get their own reply, at once and kept", async t => {
+  const names = ["a.b", "a_b", "a b"]; let runs = 0;
+  const h = await host(t, { names, cli: { codexReads: async calls => { runs++; return calls.map((c): CliResult => ({ ok: true, text: `from ${c.server}` })); } } });
+  const read = (server: string) => h.reader.read(server, "list_spaces", {}, { reason: "t", timeoutMs: 1_000, trigger: "background" });
+  for (const when of ["at once", "kept"]) assert.deepEqual(await Promise.all(names.map(read)), names.map(n => `from ${n}`), when);
+  assert.equal(runs, 1, "the second time is the kept replies");
+});
+
+test("a reply that is there is delivered, whatever the run's other calls do after it", async t => {
+  const env = { ...process.env, EXTRA: JSON.stringify({ big: "flood" }) };
+  const h = await host(t, { names: ["big", SERVER], cli: { codexReads: (c, o) => codexReads(c, { ...o, command: CODEX, env }) } });
+  const read = (server: string) => h.reader.read(server, "list_spaces", {}, { reason: "t", timeoutMs: 20_000, trigger: "background" });
+  const [big, mine] = await Promise.allSettled([read("big"), read(SERVER)]);
+  assert.match(String((big as PromiseRejectedResult).reason), /too big/);
+  assert.equal(mine.status, "fulfilled");
+});
+
+test("a tool whose own name starts with its server's is listed and called by that name", async () => {
+  const { tools } = await codexTools([SERVER], { command: CODEX, env: { ...process.env, OWN_PREFIX: "1" } });
+  assert.ok(tools.some(x => x.name === `${SERVER}__list_spaces`));
+});
+
+test("a wait given for a listing holds the CLI's own start too: Settings opening never waits longer", async () => {
+  await assert.rejects(codexTools([SERVER], { command: CODEX, env: { ...process.env, SILENT: "1" }, timeoutMs: 1_000 }), /didn't answer within 1 s/);
+  await assert.rejects(piTools([SERVER], { command: PI, env: { ...process.env, SILENT: "1" }, timeoutMs: 1_000 }), /didn't answer within 1 s/);
+});
+
+test("a later listing that failed: the row that is on says why, and its reads go on with the tools listed before", async t => {
+  let broken = false;
+  const h = await host(t, { cli: { codexTools: async s => broken ? { tools: [], errors: { [SERVER]: "MCP startup failed" } } : codexTools(s, { command: CODEX }) } });
+  const row = async () => briefSources({ upstreams: await h.reader.upstreams(), matched: (await h.tools.discover()).matched, on: { [`mcp:${SERVER}`]: true }, reads: {}, github: { accounts: 1 }, defaultsOff: true, listedAt: "2026-11-24T07:00:00.000Z",
+    asked: { [`mcp:${SERVER}`]: { at: asked, preview: false, items: [], calls: [], error: null } } }).find(r => r.server === SERVER)!;
+  let asked = "2026-11-24T06:00:00.000Z";
+  await h.tools.discover("always", { list: "all" });
+  assert.deepEqual([(await row()).kind, (await row()).health], ["ask", "ok"]);
+  broken = true;
+  await h.tools.discover("always", { list: "all" });
+  assert.deepEqual([(await row()).health, (await row()).detail], ["failed", "Couldn't list its tools: MCP startup failed"]);
+  // The server's own health is what the morning's asks look at: a failed listing doesn't stop them.
+  const up = (await h.reader.upstreams())[0];
+  assert.deepEqual([up.tools, upstreamHealth(up).health], [2, "ok"]);
+  asked = "2026-11-24T07:10:00.000Z";
+  assert.equal((await row()).health, "ok", "a read that worked since answers for it");
+});
+
+test("the stand-in passes the check every Codex job makes first, so the any-source scene can preview", async () => {
+  const jobs = new AiJobs({ runner: codexRunner(CODEX) });
+  const r = await jobs.run({ name: "t", provider: "codex", outside: true, system: ASK_PLAN_SYSTEM, prompt: "Tools:", schema: z.object({ look: z.array(z.unknown()) }) });
+  assert.ok(r.ok, r.ok ? "" : r.error);
 });
 
 test("a read leaves no server behind: Codex gets to end one that ignores its input closing", async t => {

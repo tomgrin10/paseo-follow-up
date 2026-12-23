@@ -10,6 +10,8 @@ const argv = process.argv.slice(2);
 const name = process.env.FAKE_SERVER ?? "orchard-notes";
 if (argv[0] === "--version") { console.log(process.env.VERSION_FILE ? readFileSync(process.env.VERSION_FILE, "utf8") : "1.11.0"); process.exit(0); }
 if (argv.join(" ") === "mcp list --json") { console.log(JSON.stringify({ servers: [{ name, enabled: true, state: "connected" }], errors: [] })); process.exit(0); }
+// Stuck while it starts.
+if (process.env.SILENT) await new Promise(() => setInterval(() => {}, 1e6));
 if (process.env.LAUNCH) appendFileSync(process.env.LAUNCH, JSON.stringify({ argv, project: JSON.parse(readFileSync(join(process.cwd(), ".pi", "mcp.json"), "utf8")) }) + "\n");
 const file = argv.findLast((a, i) => argv[i - 1] === "-e");
 // Pi gives extensions its own pi-ai; here the event stream only has to keep what is pushed.

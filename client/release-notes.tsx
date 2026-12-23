@@ -3,13 +3,13 @@ import { openLinkQuietly } from "./open-link";
 import { PagedRows, usePagedList } from "./paged-list";
 import { Image, Platform, View, useWindowDimensions, type ScrollView as NativeScrollView, type StyleProp, type ViewStyle } from "react-native";
 import { Pressable, Text } from "./text";
-import { Layer, LAYER_PROPS, useHostOverlayClear } from "./layer";
+import { AutoSheet, Layer, SheetProbe, useHostOverlayClear, useRefused } from "./layer";
 import { useRoutedRpc as useRpc } from "./fleet";
-import { Icon, Modal, ScrollView } from "@getpaseo/plugin/client/ui";
+import { Icon, ScrollView } from "@getpaseo/plugin/client/ui";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { releaseNotesRpc, whatsNewSeenRpc } from "../shared/contracts";
-import { LAST_SEEN_KEY, deviceSeenFrom, fullCount, inlineRuns, offersFullList, seeAllLabel, notesFeed, plainInline, richRuns, versionReleaseUrl, whatsNew, type FeedNote, type InlineRun, type NoteBlock, type ReleaseNote, type ReleaseNotesView } from "../shared/changelog";
-import { deviceStorage, viewStatus } from "../shared/settings-nav";
+import { fullCount, inlineRuns, offersFullList, seeAllLabel, notesFeed, plainInline, richRuns, versionReleaseUrl, whatsNew, type FeedNote, type InlineRun, type NoteBlock, type ReleaseNote } from "../shared/changelog";
+import { claimNotes, holdsNotes, notesPageVersion, persistent, raiseSeen, releaseNotes, seenOnDevice, subscribeNotes } from "./notes-seen";
 import { useViewVersion } from "./view-store";
 import { Button, text, type Theme } from "./kit";
 import { useOnboarding } from "./onboarding";
@@ -286,7 +286,7 @@ function NotesDialog({ title, open, onDismiss, theme, width, releases, openUrl, 
  * release pages stay in thumb reach however long the notes are. A tapped screenshot opens the image viewer over the
  * notes; Esc or a click closes the viewer first, then the notes.
  */
-export function WhatsNewSheet({ open, name, feed, releases, theme, compact, onClose, openUrl = openReleases }: { open: boolean; name: string; feed: readonly FeedNote[]; releases: string | null; theme: Theme; compact: boolean; onClose: () => void; openUrl?: (url: string) => void }) {
+export function WhatsNewSheet({ open, name, feed, releases, theme, compact, onClose, onRefused, openUrl = openReleases }: { open: boolean; name: string; feed: readonly FeedNote[]; releases: string | null; theme: Theme; compact: boolean; onClose: () => void; onRefused?: () => void; openUrl?: (url: string) => void }) {
   const tr = useText();
   const c = theme.colors;
   const [viewing, setViewing] = useState<{ image: ViewedImage; from: unknown } | null>(null);
@@ -302,17 +302,14 @@ export function WhatsNewSheet({ open, name, feed, releases, theme, compact, onCl
   // The viewer is a Modal of its own over the notes (FullWindow), so Esc and the dim close it first.
   if (!compact) return <NotesDialog title={title} open={open} onDismiss={dismiss} theme={theme} releases={releases} openUrl={openUrl}
     width={Math.min(NOTES_COLUMN + 2 * DIALOG_INSET, win.width - 48)} overlay={viewer}>{body}</NotesDialog>;
-  return <Modal title={title} open={open} onOpenChange={next => { if (!next) dismiss(); }}>
-    <Modal.Content scrollable={false} contentContainerStyle={{ padding: 0, gap: 0 }} style={{ flex: 1 }}>
-      <View {...LAYER_PROPS} />
-      <NotesScroll theme={theme} style={{ flex: 1 }} contentContainerStyle={{ paddingHorizontal: SHEET_INSET, paddingTop: 16, paddingBottom: 24 }}>{body}</NotesScroll>
-      <View style={{ borderTopWidth: 1, borderTopColor: c.border, flexDirection: "row", alignItems: "center", gap: 8, backgroundColor: c.surface1, paddingHorizontal: SHEET_INSET - 8, paddingTop: 8, paddingBottom: 12 }}>
-        {releases && <Button title="On GitHub" icon="ExternalLink" kind="ghost" theme={theme} compact accessibilityLabel={tr("app.iconLabel.notesOnGitHub")} accessibilityHint="Every version's full changelog, in your browser" onPress={() => openUrl(releases)} />}
-        <Button title="Close" kind="secondary" theme={theme} compact grow onPress={onClose} />
-      </View>
-      {viewer}
-    </Modal.Content>
-  </Modal>;
+  return <AutoSheet title={title} open={open} onClose={dismiss} onRefused={onRefused}>
+    <NotesScroll theme={theme} style={{ flex: 1 }} contentContainerStyle={{ paddingHorizontal: SHEET_INSET, paddingTop: 16, paddingBottom: 24 }}>{body}</NotesScroll>
+    <View style={{ borderTopWidth: 1, borderTopColor: c.border, flexDirection: "row", alignItems: "center", gap: 8, backgroundColor: c.surface1, paddingHorizontal: SHEET_INSET - 8, paddingTop: 8, paddingBottom: 12 }}>
+      {releases && <Button title="On GitHub" icon="ExternalLink" kind="ghost" theme={theme} compact accessibilityLabel={tr("app.iconLabel.notesOnGitHub")} accessibilityHint="Every version's full changelog, in your browser" onPress={() => openUrl(releases)} />}
+      <Button title="Close" kind="secondary" theme={theme} compact grow onPress={onClose} />
+    </View>
+    {viewer}
+  </AutoSheet>;
 }
 
 /**
@@ -326,57 +323,45 @@ function usePendingNotes(): { pending: readonly ReleaseNote[]; offered: string |
 }
 
 /**
- * Where "seen" lives: per device, in the device document on 0.16 (the phone included), else localStorage on web and
- * desktop. A native app without either falls back to the host's record: What's new then shows once per host there,
- * not on every launch. While the device document is still loading nothing decides (undefined), so What's new never
- * shows from a stale answer.
- */
-const localStore = () => { try { return typeof (globalThis as { localStorage?: Storage }).localStorage?.getItem === "function"; } catch { return false; } };
-const persistent = () => viewStatus() === "ready" || localStore();
-const seenOnDevice = (view: ReleaseNotesView) => deviceSeenFrom({ status: viewStatus(), local: localStore(), stored: () => deviceStorage.get(LAST_SEEN_KEY), hostSeen: view.hostSeen });
-
-// One What's new per app session: the first mounted Follow-up surface claims it, the rest render nothing.
-let claimedBy: string | null = null;
-const listeners = new Set<() => void>();
-const claimVersion = () => claimedBy;
-const subscribeClaim = (l: () => void) => { listeners.add(l); return () => { listeners.delete(l); }; };
-
-/**
  * Shows "What's new" once per device per version, on whichever Follow-up surface mounts first (Home, the workspace
  * panel or the sidebar item), after an update with notes (shared/changelog.ts `whatsNew`). Never on a first install,
- * after a beta, with Settings → General's switch off, or while setup is showing or still loading.
+ * after a beta, with Settings → General's switch off, or while setup is showing or still loading. Closed notes stay
+ * closed on this device, whichever host shows next (closed-notes-stay-closed, client/notes-seen.ts).
  */
-export function WhatsNewGate({ surface, theme, compact }: { surface: string; theme: Theme; compact: boolean }) {
+export function WhatsNewGate({ theme, compact }: { surface: string; theme: Theme; compact: boolean }) {
   const query = useReleaseNotes();
   // Pending counts as showing, so What's new never flashes up before the setup flow takes the screen.
   const ob = useOnboarding();
   const onboarding = ob.isPending || !!ob.data?.show;
-  const owner = useSyncExternalStore(subscribeClaim, claimVersion, claimVersion);
+  const pageVersion = useSyncExternalStore(subscribeNotes, notesPageVersion, notesPageVersion);
+  const me = useRef({}).current;
   const seen = useRpc(whatsNewSeenRpc); const cache = useQueryClient();
   const { pending, offered } = usePendingNotes();
-  // Closed for one version: after a live update the new version's notes open again (invariant 198).
-  const [closedFor, setClosedFor] = useState<string | null>(null);
   const view = query.data;
   const viewVersion = useViewVersion();
   const decision = useMemo(() => {
     const deviceSeen = view ? seenOnDevice(view) : undefined;
     return view && deviceSeen !== undefined ? whatsNew({ installed: view.version, deviceSeen, previous: view.previous, onboarding, enabled: view.enable_whats_new, notes: view.notes }) : null;
-  }, [view, onboarding, viewVersion]);
+  }, [view, onboarding, viewVersion, pageVersion]);
+  // A surface whose sheet the host refused (a closed phone sidebar) leaves the notes to one on screen (invariant a-close-is-a-press).
+  const { refused, probing, onRefused, onDrawn } = useRefused(() => releaseNotes(me));
   useEffect(() => {
     if (!decision || !view) return;
-    if (!decision.show) { if (decision.record && persistent()) deviceStorage.set(LAST_SEEN_KEY, decision.record); return; }
-    if (claimedBy == null) { claimedBy = surface; listeners.forEach(l => l()); }
-  }, [decision, view, surface]);
-  useEffect(() => () => { if (claimedBy === surface) { claimedBy = null; listeners.forEach(l => l()); } }, [surface]);
-  const wants = !!view && !!decision?.show && owner === surface && closedFor !== view.version;
+    if (!decision.show) { releaseNotes(me); if (decision.record && persistent()) raiseSeen(decision.record); return; }
+    if (!refused) claimNotes(me);
+  }, [decision, view, me, pageVersion, refused]);
+  useEffect(() => () => releaseNotes(me), [me]);
+  // Closed marks this version seen, so after a live update the new version's notes open again (invariant 198).
+  const wants = !!view && !!decision?.show && holdsNotes(me);
   // Never over a host overlay (the plugin approval sheet, a host dialog): wait, and step aside while one opens (invariant 431).
   const clear = useHostOverlayClear(wants);
   if (!view || !wants) return null;
+  if (probing) return <SheetProbe open={clear} onRefused={onRefused} onDrawn={onDrawn} />;
   const close = () => {
-    deviceStorage.set(LAST_SEEN_KEY, view.version); setClosedFor(view.version);
+    raiseSeen(view.version);
     void seen({ version: view.version }).then(v => cache.setQueryData(releaseNotesKey, v), () => undefined);
   };
-  return <WhatsNewSheet open={clear} name={view.name} feed={notesFeed(view.notes, view.version, pending, offered)} releases={view.releases} theme={theme} compact={compact} onClose={close} />;
+  return <WhatsNewSheet open={clear} name={view.name} feed={notesFeed(view.notes, view.version, pending, offered)} releases={view.releases} theme={theme} compact={compact} onClose={close} onRefused={onRefused} />;
 }
 
 /** What's new opened by hand (Home's version line, Settings → General): the same scroll, opened at the newest version. */

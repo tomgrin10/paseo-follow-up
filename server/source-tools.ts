@@ -161,8 +161,7 @@ export class SourceDirectory {
   }
   /** The tool's schema as discovery listed it (null when it isn't listed). */
   async schema(qualified: string): Promise<ReadTool | null> {
-    const at = qualified.indexOf(":");
-    return (await this.discover()).tools.find(x => x.server === qualified.slice(0, at) && x.name === qualified.slice(at + 1)) ?? null;
+    return (await this.discover()).tools.find(x => `${x.server}:${x.name}` === qualified) ?? null;
   }
   /** The tool's inputs, so a call carries only what it takes. */
   async props(qualified: string): Promise<string[]> { return (await this.schema(qualified))?.props ?? []; }
@@ -195,7 +194,8 @@ export class SourceDirectory {
    * on either host (invariant 441).
    */
   private async read(tool: string, json: Record<string, unknown>, opts: { reason: string; timeoutMs: number; fresh?: boolean; trigger: UsageTrigger }, resolve?: Resolve, retried = false): Promise<string> {
-    const at = tool.indexOf(":");
+    // A server's own name may hold a colon (a Claude Code plugin's), so the listing says where it ends.
+    const at = this.found?.tools.find(x => `${x.server}:${x.name}` === tool)?.server.length ?? tool.indexOf(":");
     // A name with a write shape is refused on every host, even when a recipe names it (sources-are-read-only).
     if (isWriteShaped(tool.slice(at + 1))) throw new Error(`${tool.slice(at + 1)} changes things, so Follow-up never calls it.`);
     if (this.found?.host === "http" && this.http) {

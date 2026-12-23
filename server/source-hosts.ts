@@ -198,7 +198,7 @@ export class AgentReader {
       const old = s.host === "pi" && this.piOld;
       const note = old ? piTooOld() : this.listErrors.get(s.name) ?? (listed ? (listed.tools.length ? null : "Only has tools that change things, so the brief stays away.") : FOUND_NOT_LISTED);
       return { name: s.name, host: s.host, connector: s.connector, enabled: true, connected: s.state === "connected", authenticated: s.state !== "sign-in", oauth: s.state === "sign-in", quarantined: false,
-        action: old ? "pending" : s.state === "sign-in" ? "login" : s.state === "pending" ? "pending" : null, summary: note, tools: listed?.tools.length ?? 0, listed: old || !!listed };
+        action: old ? "pending" : s.state === "sign-in" ? "login" : s.state === "pending" ? "pending" : null, summary: note, listError: this.listErrors.get(s.name) ?? null, tools: listed?.tools.length ?? 0, listed: old || !!listed };
     });
   }
 
@@ -277,7 +277,8 @@ export class AgentReader {
     if (s.host === "pi" && this.piOld) throw new Error(piTooOld());
     const name = toolPrefix(server) + tool;
     if (this.reachesAnother(s.host, server, tool)) throw new Error(`${tool} could be read as another server's tool, so Follow-up doesn't call it.`);
-    const key = JSON.stringify([name, args]);
+    // The server's own name: `a.b` and `a_b` are one in `name`, and one server's reply is never another's.
+    const key = JSON.stringify([s.host, server, tool, args]);
     const kept = this.reads.get(key);
     if (kept && !opts.fresh && cacheAge(this.now(), kept.at) < READ_REUSE_MS) return kept.text;
     const joined = this.round?.calls.find(c => c.key === key);
@@ -304,8 +305,8 @@ export class AgentReader {
   private claudeTurnsUntil = 0;
   private get cli(): CliReads { return { ...CLI_READS, ...this.d.cli }; }
   /**
-   * Claude Code and Pi call a tool by one flat name, so server `a`'s tool `b__x` is also server `a__b`'s `x`. Such a
-   * call is never made: nothing meant for one server may reach another (a-reply-leads-only-to-its-own-server).
+   * Claude Code and Pi call a tool by one flat name, so server `a.b`'s tool is also server `a_b`'s, and server
+   * `a`'s tool `b__x` is also server `a__b`'s `x`. Such a call is never made: nothing meant for one server may reach another (a-reply-leads-only-to-its-own-server).
    */
   private reachesAnother(host: FoundServer["host"], server: string, tool: string): boolean {
     if (host === "codex") return false;
@@ -321,8 +322,9 @@ export class AgentReader {
     if (host === "claude" && this.now() < this.claudeTurnsUntil) return this.runRound(calls);
     const planned = calls.map((c): CliCall => ({ server: c.server, tool: c.tool, args: c.args, timeoutMs: c.timeoutMs }));
     try {
-      this.settle(calls, host === "claude" ? await this.cli.claudeReads(planned, { command: this.d.claude, env: childEnv({}), mcp: await this.mcpConfig([...new Set(calls.map(c => c.server))]) })
-        : await this.cli[host === "pi" ? "piReads" : "codexReads"](planned, { others: this.names[host] }));
+      const onResult = (i: number, r: CliResult) => this.settle([calls[i]], [r]);
+      this.settle(calls, host === "claude" ? await this.cli.claudeReads(planned, { command: this.d.claude, env: childEnv({}), mcp: await this.mcpConfig([...new Set(calls.map(c => c.server))]), onResult })
+        : await this.cli[host === "pi" ? "piReads" : "codexReads"](planned, { others: this.names[host], onResult }));
     } catch (e) {
       if (host === "claude" && e instanceof NoDirectReads) { if (e.old) this.claudeTurnsUntil = this.now() + CLAUDE_AGAIN_MS; return this.runRound(calls); }
       const error = e instanceof Error ? e : new Error(String(e));

@@ -399,13 +399,13 @@ First, pick where it lives:
   Models, AI priority, shipping, reviewer lists, cards and the pill are Settings only.
 - **Works well with** (`works-well-with-is-optional`, invariant 917): setup's last step (`works`) and Settings →
   General show one list, `WorksWellList` (`client/works-well.tsx`), of the Paseo plugins Follow-up recommends:
-  Navigator (`paseo-switcher`) and Smart Session (`smart-session`), `WORKS_WELL` in `shared/works-well.ts`. One card per
+  Navigator (`paseo-switcher`), Smart Session (`smart-session`) and MCP Proxy (`paseo-mcp-proxy`, by lerenn, not offered before Paseo 0.17, nor while the version in Paseo's list can't be installed: `server/listed-plugin.ts`), `WORKS_WELL` in `shared/works-well.ts`. One card per
   plugin that isn't installed: its icon and name, what it adds with Follow-up (worded from its own README), its state
   (`absent`, `installing`, `installed`, `unknown`: an unreadable plugin list is never absent) and Install, which is
-  Paseo's own plugin install of its npm package (`installPluginSource`, the path Send to Paseo's Install takes), or, only
-  where this Paseo can't, the `paseo plugin install npm:<package>` command. No state line for a plain absent card. A plugin already installed when the list opened never shows;
+  Paseo's own plugin install of its npm package, or of its reviewed copy in Paseo's plugin list (`installPluginSource`, the path Send to Paseo's Install takes), or, only
+  where this Paseo can't, the `paseo plugin install <source>` command. No state line for a plain absent card. A plugin already installed when the list opened never shows;
   one installed from it reads Installed until the page closes (`worksWellCards`). The step is in the list only while
-  one plugin isn't installed (`setupSteps`), so setup counts 1 of 5, or 1 of 4 when both are there; a saved `works`
+  one plugin isn't installed (`setupSteps`), so setup counts 1 of 5, or 1 of 4 when all are there; a saved `works`
   step whose page left resumes on Send to Paseo (`stepOn`). Settings' section goes the same way. The worker reads
   Paseo's shared plugin list (`server/works-well.ts`, 10 s cache, answers within 300 ms) only when the list is on
   screen, every 2 s only while an install it started runs; nothing is in Needs you, Home or a notice. Agents:
@@ -454,11 +454,18 @@ First, pick where it lives:
 - **What's new opens after every stable update.** The rule: What's new opens after a stable update that brings new release notes, unless the switch is off; betas never do (only
   stables carry notes). New notes means a CHANGELOG.md section newer than the version that device last saw; with none,
   no sheet. `whatsNew()` in `shared/changelog.ts` is the one place it lives. The sheet opens once per device (an rc,
-  a minor's as much as a major's, carries its version's section and counts as its release; betas stay quiet). A first install, onboarding and a downgrade are recorded quietly too. Settings → General's **Show What's new after updates**
+  a minor's as much as a major's, carries its version's section and counts as its release; betas stay quiet). A first install, onboarding and a downgrade are quiet too. Settings → General's **Show What's new after updates**
   switch (`enable_whats_new` in `updates.json`, default on; agents: `updates_status`, `set_updates`) turns it off:
   each update is then recorded as seen without the sheet, so turning it back on never brings old notes, and Home's
   footer and Release notes still open it by hand. The invariant is `whats-new-after-every-stable-update`, with a grid
   test in `tests/update-announcements.test.ts`. Home's "Updated to X · What's new" needs notes of X's own.
+- **Closed notes stay closed on a device, whichever host shows them** (`closed-notes-stay-closed`,
+  `client/notes-seen.ts`). The device keeps one mark for every host the app shows: the newest version whose notes it is
+  done with (`NOTES_SEEN_KEY`). It only goes up, so a host on an older version, or a downgrade, never brings notes
+  back; betas leave it alone, so a beta on one host doesn't hide a stable's notes on another. Follow-up up to 2.10.1
+  set `LAST_SEEN_KEY` to whatever its host ran, up or down, and a host still on one of those keeps doing it, so that
+  key is only read. The mark and the open window are also the page's, since each host's copy of Follow-up is its own
+  module: two copies open one window, and closing it holds in both at once.
 - **Home announces every newer stable in Tell me mode.** `announcesUpdate(from, to)` decides the
   "Follow-up X is available" line for major, minor and patch releases, including a beta to its stable release.
   Prereleases stay in Settings → General. First installs, unchanged versions and downgrades get no available-update
