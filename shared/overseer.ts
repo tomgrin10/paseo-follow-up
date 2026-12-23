@@ -381,12 +381,34 @@ const YES = /^(?:yes|yeah|yep|yup|ya|y|sure|ok(?:ay)?|k|go(?: ahead| for it)?|do
 
 /** Clauses: sentences, lines, and "but"/";" breaks, lower-cased unless `keepCase` (keys are read in their own case). */
 // A sentence ends at punctuation before a space or the end, so a link's dots never split it (invariant 417).
-const clauses = (text: string, keepCase = false) => (keepCase ? text : text.toLowerCase()).split(/[.!?;]+(?=\s|$)|\n+|,?\s+but\s+|,\s+(?=not\b)/i).map(c => c.trim()).filter(Boolean);
+const clauses = (text: string, keepCase = false) => (keepCase ? text : text.toLowerCase()).split(/[.!?;]+(?=\s|$)|\n+|,?\s+but\s+|,\s+(?=not\b)|,?\s+and\s+(?=(?:don'?t|do not|never)\b)/i).map(c => c.trim()).filter(Boolean);
+
+/** The words that make a workspace a new one: "a separate top-level workspace", "its own workspace". */
+const NEW_ONE = String.raw`(?:(?:a|an|another|its|their|his|her|my|one) )?(?:[a-z-]+ ){0,3}?(?:new|separate|fresh|own|dedicated|different|another|standalone|top[- ]level)(?: [a-z-]+){0,3}? (?:workspace|worktree)s?`;
+/** "look into the export in a separate workspace", "hand this off to its own workspace": the work, then where it goes. */
+const GOES_TO_NEW = new RegExp(String.raw`^(.*?)\b(?:in|into|to|as|on) ${NEW_ONE}\b`);
+/** "spin up a separate top-level workspace ...": the start verb with a workspace as its object, whatever describes it. */
+const STARTS_NEW = new RegExp(String.raw`^(?:start|create|open|spin up|kick off|launch|begin|fire up|set up|make|spin|get|give me|i (?:want|need|'?d like)) (?:me |up )?${NEW_ONE}\b`);
+/** How a clause that tells about something opens, so "the pill overflows in a new workspace" asks for nothing. */
+const TELLS = /^(?:the|a|an|it|its|it's|this|that|these|those|there|i|i'm|we|you|they|he|she|my|our|your|their|when|if|after|before|since|because|every|some|most|no|all|and|or)\b/;
+
+/**
+ * A clause that asks for a new workspace by name. A "doesn't" after it describes the work ("a separate workspace to
+ * find out why the export doesn't finish"), so only what comes before the workspace can refuse it.
+ */
+function asksForNewWorkspace(c: string): boolean {
+  if (linearKeyMatches(c, { anyCase: true }).length || workRefs([c]).length) return false;
+  if (STARTS_NEW.test(c)) return true;
+  const to = GOES_TO_NEW.exec(c);
+  return !!to && /[a-z]{2}/.test(to[1]!) && !TELLS.test(c) && !NEGATION.test(to[1]!);
+}
 
 /** A clause that asks for new work: an imperative or polite request with a start verb and something to start. */
 function requests(clause: string): boolean {
   const c = clause.replace(OPENER, "").trim();
-  if (!c || WH_QUESTION.test(c) || NEGATION.test(c)) return false;
+  if (!c || WH_QUESTION.test(c)) return false;
+  if (asksForNewWorkspace(c)) return true;
+  if (NEGATION.test(c)) return false;
   // "a new workspace for ACME-12", "new worktrees for these": the noun phrase alone is the ask.
   if (/^(?:(?:a|an|some|two|three|\d+)\s+)?new (?:workspaces?|worktrees?|agents?)\b/.test(c) || /^(?:workspaces?|worktrees?) for\b/.test(c)) return true;
   const m = new RegExp(String.raw`^(${VERB})\b(.*)$`).exec(c);
@@ -399,6 +421,33 @@ function requests(clause: string): boolean {
   const object = rest.trim().split(/[\s,]+/).map(w => w.replace(/^:+|:+$/g, "")).find(w => w && !/^(up|off|on|a|an|the|new|some|more|another|\d+|two|three|separate|fresh|working)$/.test(w)) ?? "";
   if (WORKSPACE.test(object)) return true;
   return STRONG.has(verb) && (linearKeyMatches(object, { anyCase: true }).length > 0 || workRefs([object]).length > 0 || ANAPHOR.test(object) || object === "work");
+}
+
+/** One of the developer's messages, newest first, and what the agent said between it and the one before. */
+export type AskTurn = { message: string; proposal: string };
+const SAYS_WORKSPACE = /\bworkspaces?\b/;
+const PROPOSES_NEW = new RegExp(String.raw`\b(?:new|separate|own|another|fresh|dedicated|standalone|top[- ]level)\b[^.?!\n]{0,40}\bworkspaces?\b`, "i");
+/** "No", "never mind", "hold off": takes back an earlier request, so nothing older than it counts. */
+const TAKES_BACK = /^(?:no\b(?! (?:need to ask|problem|rush))|nope|nah|never ?mind|cancel|stop|wait|hold (?:off|on)|don'?t|do not|not (?:yet|now)|forget (?:it|that))/;
+
+/**
+ * The message in which the developer asked an ordinary agent for a new workspace (any-agent-starts-a-workspace), or
+ * null. The Assistant's check (startApproval) with one thing more: a workspace has to be named, because "start it" to
+ * an agent that does the work itself means do the work. A request names it in the clause that asks; a "yes" counts
+ * only when the agent had just offered one; a card answer only when the card is about one. Messages since may add to
+ * the request ("and use the small fixture"), so older ones are read until one asks or one takes it back.
+ */
+export function startAsk(turns: readonly AskTurn[], teams?: Teams): { index: number; approval: StartApproval } | null {
+  for (const [index, t] of turns.entries()) {
+    const message = channelWords(t.message.trim());
+    const approval = startApproval(message, t.proposal, teams);
+    const named = !approval ? false
+      : approval.via === "request" ? clauses(message).some(c => SAYS_WORKSPACE.test(c) && requests(c)) || (PROPOSES_NEW.test(t.proposal) && YES.test(clauses(message)[0] ?? ""))
+      : approval.via === "yes" ? PROPOSES_NEW.test(t.proposal) : SAYS_WORKSPACE.test(message.toLowerCase());
+    if (approval && named) return { index, approval };
+    if (TAKES_BACK.test((clauses(message)[0] ?? "").replace(/^(?:ok(?:ay)?|actually|hmm+|oh|and|but|please)\b[\s,]*/, ""))) return null;
+  }
+  return null;
 }
 
 /** Keys named in clauses that say no ("not ACME-14", "skip ACME-14", "don't start ACME-14"). */

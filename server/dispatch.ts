@@ -20,6 +20,7 @@ import { resolveAgentPick, type Catalog } from "../shared/agent-settings";
 import { holderOf } from "../shared/issue-workspace";
 export type { DispatchPlan, ExistingWorkspace, SourceRoute } from "../shared/dispatch";
 import type { LinearList } from "./linear-issues";
+import { NO_PROJECT_ID } from "../shared/settings";
 import { NEW_OF, NEW_WORK } from "../shared/new-name";
 import { bareRef } from "../shared/forge";
 
@@ -116,6 +117,13 @@ export type DispatchInput = {
   agent?: ActionAgent;
   /** Pasted images: they go with the new agent's first message (agents.create). */
   images?: ImageUpload[];
+  /**
+   * any-agent-starts-a-workspace (server/start-workspace.ts), never from an RPC or a tool's input. `context`: lines
+   * after the instructions that aren't the developer's words. `start`: kept on the record; the project is the asking
+   * chat's, not a pick, so it saves no rule and no last used project.
+   */
+  context?: string;
+  start?: DispatchRecord["start"];
 };
 
 /** The action with this dispatch's own agent pick laid over its own. */
@@ -221,9 +229,10 @@ export class DispatchService {
     const pr = source.kind === "pr";
     // A project that isn't a Git repository can't take a worktree: its folder is the default, for the dialog and an
     // agent's dry run alike, so the plan never blocks on a default it chose itself. An explicit worktree is still refused.
-    const takesWorktree = !project || project.worktree;
+    const noProject = where.projectId === NO_PROJECT_ID;
+    const takesWorktree = !noProject && (!project || project.worktree);
     const workspace = pr ? "worktree" : input.workspace ?? (takesWorktree ? action?.workspace ?? "worktree" : "local");
-    if (workspace === "local" && !await this.d.multiplicity().catch(() => false)) blockers.push("This Paseo can't start another workspace in Project directory. Use New worktree.");
+    if (workspace === "local" && !noProject && !await this.d.multiplicity().catch(() => false)) blockers.push("This Paseo can't start another workspace in Project directory. Use New worktree.");
     if (workspace === "worktree" && project && !project.worktree) blockers.push(`${project.name} isn't a Git repository, so it can't take a worktree. Use Project directory.`);
     const savedBase = project ? file.bases[project.id] : undefined;
     const detected = project && !input.base && !savedBase ? await this.d.defaultBase(project.id).catch(() => null) : null;
@@ -233,10 +242,11 @@ export class DispatchService {
     const repo = source.repo ?? project?.repo ?? project?.name ?? "";
     // `{why}` (an-action-is-data): a Compass suggestion's quote, who and date; empty for anything else.
     const why = source.key ? (await this.d.compass?.().catch(() => []) ?? []).find(x => x.key === source.key!.toUpperCase())?.why ?? "" : "";
-    const instructions = action ? renderAction(action, {
+    const rendered = action ? renderAction(action, {
       title: source.title !== source.key ? source.title : "", url: source.url, key: source.key ?? "", body: source.body, words: source.kind === "text" ? source.body : "", kind: KIND_WORD[source.kind],
       team: source.team, repo, base: base?.name ?? "", branch: branch ?? (pr ? `the PR's branch` : ""), why,
     }, input.note) : "";
+    const instructions = rendered && input.context ? `${rendered}\n\n${input.context}` : rendered;
     // The source's key of either kind: a Linear key, or a GitHub issue's or PR's owner/repo#N (invariant 417).
     const gate = await this.d.gate?.(actor, source.kind === "linear" || source.kind === "issue" || source.kind === "pr" ? source.key ?? null : null, action?.id ?? null).catch(() => null);
     if (gate) blockers.push(gate);
@@ -277,14 +287,14 @@ export class DispatchService {
       actionId: action.id, actionName: action.name, projectId: plan.where.projectId!, projectName: plan.where.projectName!, workspace: plan.workspace,
       base: plan.base?.name ?? null, branch: plan.branch, prNumber: plan.source.kind === "pr" ? plan.source.number : null, title: plan.title, nameFrom: paseoNamesFrom({ kind: plan.source.kind, words: plan.source.body, typedTitle: input.title }), agentLabel: plan.agent, agent: input.agent ? plan.agentPick.own ?? input.agent : null,
       promptHash: plan.hash, prompt: plan.instructions, images, state: "queued", step: "Waiting to start", workspaceId: null, agentId: null, error: null, leftBehind: null,
-      attempts: 0, nextTryAt: null, undoUntil: null,
+      attempts: 0, nextTryAt: null, undoUntil: null, ...(input.start ? { start: input.start } : {}),
     });
     const dropped: ImageRef[] = [];
     await this.d.store.mutate(f => {
       f.records[id] = record;
-      f.lastProjectId = record.projectId;
+      if (!input.start) f.lastProjectId = record.projectId;
       const team = plan.source.team;
-      if (team && plan.where.how === "picked" && !f.rules[team]) f.rules[team] = record.projectId;
+      if (team && !input.start && plan.where.how === "picked" && !f.rules[team]) f.rules[team] = record.projectId;
       const keep = new Set(recentRecords(f.records, RECORDS_MAX).map(r => r.id));
       for (const key of Object.keys(f.records)) if (!keep.has(key)) { dropped.push(...f.records[key]!.images ?? []); delete f.records[key]; }
     }).catch(async error => { await this.d.images?.remove(images); throw error; });
@@ -301,6 +311,15 @@ export class DispatchService {
   }
   /** Waits for the dispatches in flight (tests, stop). */
   async settle(): Promise<void> { while (this.running.size) await Promise.all([...this.running.values()]); }
+
+  /** A dispatch's record once it has started its agent, failed or been put off, or as it stands after `ms`. */
+  async wait(id: string, ms: number): Promise<DispatchRecord | null> {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    await Promise.race([this.running.get(id), new Promise<void>(done => { timer = setTimeout(done, ms); })]);
+    clearTimeout(timer);
+    const r = (await this.d.store.read()).records[id];
+    return r ? this.view(r) : null;
+  }
 
   /** Image ids a record still needs (its prompt not sent yet): the worker's start sweeps the rest. */
   async imageIds(): Promise<string[]> {
@@ -327,12 +346,13 @@ export class DispatchService {
     const paseo = await this.d.paseo().catch(() => null);
     if (!paseo) { await this.retryLater(r, "Paseo can't be reached."); return; }
     const project = (await this.d.projects().catch(() => [] as DispatchProject[])).find(p => p.id === r.projectId);
-    if (!project) { await this.patch(id, { state: "failed", step: "Finding the project", error: `${r.projectName} isn't in Paseo any more.`, leftBehind: "Nothing was created.", prompt: null }); return; }
+    const noProject = r.projectId === NO_PROJECT_ID;
+    if (!project && !noProject) { await this.patch(id, { state: "failed", step: "Finding the project", error: `${r.projectName} isn't in Paseo any more.`, leftBehind: "Nothing was created.", prompt: null }); return; }
     const local = r.workspace === "local";
-    await this.patch(id, { state: "creating", step: local ? `Opening ${project.name}` : r.prNumber ? `Checking out ${bareRef(r.prNumber)}` : `Creating the worktree from ${r.base}`, attempts: r.attempts + 1, nextTryAt: null, error: null });
+    await this.patch(id, { state: "creating", step: noProject ? "Creating the workspace" : local ? `Opening ${project!.name}` : r.prNumber ? `Checking out ${bareRef(r.prNumber)}` : `Creating the worktree from ${r.base}`, attempts: r.attempts + 1, nextTryAt: null, error: null });
     let workspace: WorkspaceHandle;
     try {
-      const sourceSpec = local ? { kind: "directory", path: project.path, projectId: project.id }
+      const sourceSpec = !project ? { kind: "managed_directory" } : local ? { kind: "directory", path: project.path, projectId: project.id }
         : r.prNumber ? { kind: "worktree", projectId: project.id, action: "checkout", githubPrNumber: r.prNumber, checkoutSource: { kind: "change_request", forge: "github", number: r.prNumber } }
         : { kind: "worktree", projectId: project.id, action: "branch-off", baseBranch: r.base, branchName: r.branch };
       // Named as Paseo's New workspace names it, unless Dispatch's title is the right name (invariant 458).

@@ -117,6 +117,7 @@ const actionTools = [
   ["set_finish_flags", "Turn finish flags on or off for other agents, like Don't flag finishes." + ask, "follow.agent-act", { agentIds: array, value: boolean, ...planned }, []],
   ["set_priorities", "Rank workspaces for Home's Priority sort: per workspace (id or exact title) a score 0-100, a one-line reason the developer sees, and its sources [{kind: linear|slack|planning|github|paseo|compass, label, url}]. replace=true drops workspaces you leave out. Used for 6 hours. Returns a dry run; store it with confirm=true and the planId.", "follow.agent-act", { priorities: { type: "array", items: { type: "object", properties: { workspace: string, score: { type: "integer", minimum: 0, maximum: 100 }, reason: { ...string, maxLength: 140 }, sources: { type: "array", items: { type: "object", properties: { kind: { type: "string", enum: ["linear", "slack", "planning", "github", "paseo", "compass"] }, label: string, url: string }, required: ["kind", "label"] } } }, required: ["workspace", "score", "reason"] } }, replace: boolean, ...planned }, ["priorities"]],
   // Settings, onboarding, Home and the panel, one developer RPC each (server/agent-parity.ts). Writes plan first.
+  ["start_workspace", "When the developer asks for a new or separate workspace: starts it, with its own agent that reports to them. One call if they just asked, else a dry run. task: their words, whole and verbatim. brief: only what that agent can't find itself. Default: this project, New's agent. Then give them the link.", "follow.agent-act", { task: string, brief: string, title: string, project: string, host: string, model: string, thinking: string, ...planned }, []],
   ["make_main_agent", "Make yourself or another root agent this workspace's main agent (it asks the developer, reports Needs you, declares Done). requested=developer when the developer asked; self only in the cases its refusal names. reason: one line the developer sees. Dry run first, then confirm=true with the planId.", "follow.agent-act", { agentId: string, reason: string, requested: { type: "string", enum: ["developer", "self"] }, ...planned }, []],
   ["display_settings", "Read Settings → Display. It has the header button, sidebar item, composer pill, Needs-you inbox, closed-PR flags, brief nudge, Assistant, ranker and trust bypass switches, Show Follow-up beside the chat (enable_dock_beside_chat), cards (enable_cards), questions asked in chat (enable_chat_questions), Summaries (enable_summaries), cards in chats (enable_chat_cards) the new workspace view, beta (enable_workspace_view_beta), and what the header button opens (header_button_opens)." + read, "follow.agent-act", {}, []],
   ["question_settings", "Read what agents do while their question waits (mode: stop, work-around or keep-building), with each mode's words, how long a secret the developer pastes for an agent stays on disk (secret_lifetime), and after how long an untouched task asks \"still needed?\" (still_needed_after)." + read, "follow.agent-act", {}, []],
@@ -258,8 +259,8 @@ function forAssistant(t) {
 }
 // Setup by conversation: the Overseer lists its setup actions directly (the rest stay behind find_action/run_action).
 const SETUP_ACTIONS = ["sources_scan", "source_test", "source_connect", "source_sign_in", "set_compass"];
-/** Root-agent tools the Assistant never uses: it never pushes or runs long jobs, and has no workspace to claim. */
-const ASSISTANT_LACKS = ["wait_for_checks", "make_main_agent"];
+/** Root-agent tools the Assistant never uses: it never pushes or runs long jobs, has no workspace to claim, and has a start_workspace of its own. */
+const ASSISTANT_LACKS = ["wait_for_checks", "make_main_agent", "start_workspace"];
 /** Actions the Assistant lists directly: setup by conversation, and its answer to a Telegram or Slack message. */
 const OVERSEER_ACTIONS = [...SETUP_ACTIONS, "telegram_send", "slack_send"];
 /**
@@ -294,7 +295,7 @@ const RECOVERY_DROPS = ["declare_done", "sync_workspace", "ask_question", "recor
 const LOOKUP = lookupTools.map(t => t[0]);
 const ROLE_TOOLS = {
   /** The tracked workspace's main agent: its bookkeeping, needs_you while the inbox is on, the hand-over and the lookup. */
-  main: { tools: [...CORE, "make_main_agent", ...LOOKUP], actions: "all" },
+  main: { tools: [...CORE, "make_main_agent", "start_workspace", ...LOOKUP], actions: "all" },
   /** Another root agent of a tracked workspace: its own share of the bookkeeping, the claim, and the lookup for its two actions. */
   contributor: { tools: ["workspace_status", "workspace_now", "register_pr", "sync_workspace", "show_card", "link_item", "unlink_item", "note_question", "context_reply", "wait_for_checks", "make_main_agent", ...LOOKUP], actions: ["make_main_agent", "report_issue", "agent_tree", "request_secrets"] },
   /** A recovery session: the bookkeeping it needs to hand the workspace back, no actions. */
@@ -369,7 +370,7 @@ function summary(description) { const first = description.split(/(?<=\.)\s/)[0];
 function resolveAction(input, callable) {
   const name = input.action;
   if (typeof name !== "string" || !name) throw new Error("run_action needs action: the action's name. find_action lists them.");
-  if (!mayRun(callable, name)) throw new Error(actionNames.has(name) ? `${name} isn't an action this session can run. find_action lists the ones it can.` : lookupNames.has(name) || tools.some(t => t[0] === name) || overseerNames.has(name) ? `${name} is a tool of its own, not an action: call ${name} directly.` : `No action named "${name}". find_action {query: "a few words"} finds one; find_action with no arguments lists them all.`);
+  if (!mayRun(callable, name)) throw new Error(actionNames.has(name) && !overseerNames.has(name) ? `${name} isn't an action this session can run. find_action lists the ones it can.` : lookupNames.has(name) || tools.some(t => t[0] === name) || overseerNames.has(name) ? `${name} is a tool of its own, not an action: call ${name} directly.` : `No action named "${name}". find_action {query: "a few words"} finds one; find_action with no arguments lists them all.`);
   const tool = actionTools.find(t => t[0] === name);
   const args = input.args ?? {};
   try { checkArgs(tool, args, true); }
@@ -671,7 +672,7 @@ if (isMain()) runMain().catch(error => { console.error(error?.message ?? String(
 async function runMain() {
 const command = process.argv[2];
 if (command === "list" || command === "--help" || command === "help") {
-  process.stdout.write(command === "list" ? JSON.stringify({ tools: schemas([...callableTools(undefined, false, true, false, true), ...overseerTools]) }, null, 2) + "\n" : "Usage: node mcp.mjs list | call <tool> '<json>' [--compact]\nNative MCP returns compact receipts; workspace_status({detail:full}) requests complete evidence; history=<kind> pages finished items; detail=full live=<kind> pages current evidence. CLI calls retain full replies unless --compact is supplied.\n");
+  process.stdout.write(command === "list" ? JSON.stringify({ tools: schemas([...callableTools(undefined, false, true, false, true), ...overseerTools.filter(t => !actionNames.has(t[0]))]) }, null, 2) + "\n" : "Usage: node mcp.mjs list | call <tool> '<json>' [--compact]\nNative MCP returns compact receipts; workspace_status({detail:full}) requests complete evidence; history=<kind> pages finished items; detail=full live=<kind> pages current evidence. CLI calls retain full replies unless --compact is supplied.\n");
 } else if (command === "call") {
   try {
     const base = callableTools(undefined, false, await briefEnabled(), false, await actionsEnabled(), await offTools());
