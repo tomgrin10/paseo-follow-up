@@ -12,6 +12,8 @@ import { homedir } from "node:os";
 import { join, relative, resolve } from "node:path";
 import { execFile, spawn, spawnSync } from "node:child_process";
 import { hookEnv } from "./support/hook-env";
+import { bundleClientOptions } from "./support/daemon-client-options";
+import { until } from "./support/until";
 import { promisify } from "node:util";
 import { createRequire } from "node:module";
 import { DaemonClient } from "@getpaseo/client/internal/daemon-client";
@@ -26,7 +28,16 @@ const { WebSocketServer, WebSocket: WsWebSocket } = ws;
 // A socket path must stay under ~104 bytes, so the fixtures live in a short directory of their own (not tempDir's
 // tmpdir), removed through the helper's rm (invariant 39).
 const scratch = async () => fileTempDir("fu-sock-", "/tmp");
-const REACH_MS = 10_000;
+/** A hang guard, not a promise: how long a client may take to start and reach the daemon on a busy machine. */
+const REACH_MS = 60_000;
+/** The worker's and the watchdog's client options, bundled once for this file's child processes. */
+const serverCode = await bundleClientOptions();
+/** One client in a child process of its own: `options` is the expression that makes its options, from serverCode's exports. */
+const runClient = (env: NodeJS.ProcessEnv, options: string) => run(process.execPath, ["--input-type=module", "-e", `
+  import { workerClientOptions, socketModule, daemonOptions, paseoHome, jobClientOptions } from ${JSON.stringify(serverCode)};
+  import { DaemonClient } from "@getpaseo/client/internal/daemon-client";
+  const client = new DaemonClient({ ...${options}, connectTimeoutMs: ${REACH_MS} });
+  await client.connect().catch(() => undefined); await client.close().catch(() => undefined);`], { env, cwd: resolve(".") });
 
 /** `bind` listens and answers the port it got: TCP asks for port 0 and reads the kernel's pick back (invariant 950). */
 type Listener = { listen: (port: number, dir: string) => string; bind: (server: Server, dir: string) => Promise<number> };
@@ -41,7 +52,10 @@ const LISTENERS: Record<string, Listener> = {
   "a unix:// socket": { listen: (_port, dir) => `unix://${join(dir, "acme,daemon.sock")}`, bind: unix },
 };
 
-/** A stand-in daemon on the listener: resolves with the path and first message of the first client that reaches it. */
+/**
+ * A stand-in daemon on the listener: `helloOf` resolves with the path and first message of the first client that reaches
+ * it, and fails as soon as that client's process ends without having done so.
+ */
 async function daemonOn(listener: Listener, dir: string) {
   const server = createServer();
   const wss = new WebSocketServer({ server });
@@ -54,7 +68,12 @@ async function daemonOn(listener: Listener, dir: string) {
   });
   void reached.catch(() => undefined);
   const close = async () => { clearTimeout(timer); for (const c of wss.clients) c.terminate(); await new Promise(ok => wss.close(() => ok(null))); await new Promise(ok => server.close(() => ok(null))); };
-  return { listen: listener.listen(port, dir), reached, close };
+  const helloOf = (child: Promise<unknown>) => Promise.race([reached, child.then(() => "", e => `: ${e instanceof Error ? e.message : e}`).then(async why => {
+    // A process that said hello and ended is read to its end first: its message comes before its socket's close.
+    await until(() => wss.clients.size === 0, "the ended client's sockets to close");
+    throw new Error(`the client ended without reaching the daemon on ${listener.listen(port, dir)}${why}`);
+  })]);
+  return { listen: listener.listen(port, dir), reached, helloOf, close };
 }
 const ipv6 = await new Promise<boolean>(ok => { const s = createServer(); s.once("error", () => ok(false)); s.listen(0, "::1", () => s.close(() => ok(true))); });
 
@@ -77,17 +96,13 @@ for (const [form, listener] of Object.entries(LISTENERS)) {
       await writeFile(join(dir, "config.json"), JSON.stringify({ daemon: { listen: daemon.listen } }));
       const env = hookEnv({ PASEO_HOME: dir });
       // The worker's own options (server/daemon.ts), `ws` resolved beside the client as on a Paseo install.
-      const script = `import { workerClientOptions, socketModule } from ${JSON.stringify(resolve("server/daemon.ts"))};
-        import { DaemonClient } from "@getpaseo/client/internal/daemon-client";
-        const entry = ${JSON.stringify(resolve("node_modules/@getpaseo/client/dist/daemon-client.js"))};
-        const client = new DaemonClient({ ...await workerClientOptions(socketModule(entry)), connectTimeoutMs: 1000 });
-        await client.connect().catch(() => undefined); await client.close().catch(() => undefined);`;
-      const child = run(process.execPath, ["--import", "tsx", "--input-type=module", "-e", script], { env, cwd: resolve(".") });
-      const reached = await daemon.reached;
+      const child = runClient(env, `await workerClientOptions(socketModule(${JSON.stringify(resolve("node_modules/@getpaseo/client/dist/daemon-client.js"))}))`);
+      const reached = await daemon.helloOf(child);
+      await daemon.close();
       await child.catch(() => undefined);
       assert.equal(reached.path, "/ws");
       assert.match(reached.first, /hello/i);
-    } finally { await daemon.close(); await rm(dir, { recursive: true, force: true }); }
+    } finally { await daemon.close().catch(() => undefined); await rm(dir, { recursive: true, force: true }); }
   });
 
   test(`daemon-clients: the standalone bridge reaches a daemon listening on ${form}`, { skip: form === "IPv6" && !ipv6 ? "no IPv6 loopback here" : false }, async () => {
@@ -103,8 +118,8 @@ for (const [form, listener] of Object.entries(LISTENERS)) {
       const entry = join(install, "node_modules", "@getpaseo", "client", "dist", "daemon-client.js");
       await writeFile(join(dir, "bridge.mjs"), mcpSource);
       const env = hookEnv({ PASEO_HOME: dir, PASEO_AGENT_ID: "fixture-agent", FOLLOW_UP_CLIENT_ENTRY: entry });
-      const child = run(process.execPath, [join(dir, "bridge.mjs"), "call", "workspace_status", "{}"], { env, timeout: 15_000 });
-      const reached = await daemon.reached;
+      const child = run(process.execPath, [join(dir, "bridge.mjs"), "call", "workspace_status", "{}"], { env, timeout: REACH_MS });
+      const reached = await daemon.helloOf(child);
       await daemon.close();
       await child.catch(() => undefined);
       assert.equal(reached.path, "/ws");
@@ -182,20 +197,12 @@ for (const c of CASES) {
       const { home, entry } = await credentialFixture(dir);
       if (c.noCredential) await rm(join(home, "local-credential"), { force: true });
       if (c.legacy) await writeFile(join(dir, "paseo-hub", "secrets", "daemon-password"), "acme-legacy-pass\n");
-      const tsx = (env: NodeJS.ProcessEnv, script: string) => run(process.execPath, ["--import", "tsx", "--input-type=module", "-e", script], { env, cwd: resolve(".") });
       // The watchdog's job as the worker serializes it into FOLLOW_UP_UPDATE_JOB (index.server.ts).
-      const watchdog = (id: string) => (env: NodeJS.ProcessEnv) => tsx(env, `import { daemonOptions, paseoHome } from ${JSON.stringify(resolve("server/daemon.ts"))};
-        import { jobClientOptions } from ${JSON.stringify(resolve("server/update-watchdog.mjs"))};
-        import { DaemonClient } from "@getpaseo/client/internal/daemon-client";
-        const job = JSON.parse(JSON.stringify({ clientEntry: ${JSON.stringify(entry)}, daemon: await daemonOptions(), auth: { home: paseoHome } }));
-        const client = new DaemonClient({ ...jobClientOptions(job, ${JSON.stringify(id)}), connectTimeoutMs: 1000 });
-        await client.connect().catch(() => undefined); await client.close().catch(() => undefined);`);
+      const job = `JSON.parse(JSON.stringify({ clientEntry: ${JSON.stringify(entry)}, daemon: await daemonOptions(), auth: { home: paseoHome } }))`;
+      const watchdog = (id: string) => (env: NodeJS.ProcessEnv) => runClient(env, `jobClientOptions(${job}, ${JSON.stringify(id)})`);
       const clients: Record<string, [string, (env: NodeJS.ProcessEnv) => Promise<unknown>]> = {
-        worker: ["follow-up-worker", env => tsx(env, `import { workerClientOptions, socketModule } from ${JSON.stringify(resolve("server/daemon.ts"))};
-          import { DaemonClient } from "@getpaseo/client/internal/daemon-client";
-          const client = new DaemonClient({ ...await workerClientOptions(socketModule(${JSON.stringify(entry)})), connectTimeoutMs: 1000 });
-          await client.connect().catch(() => undefined); await client.close().catch(() => undefined);`)],
-        bridge: ["follow-up-mcp", env => run(process.execPath, [join(dir, "bridge.mjs"), "call", "workspace_status", "{}"], { env: { ...env, PASEO_AGENT_ID: "fixture-agent", FOLLOW_UP_CLIENT_ENTRY: entry }, timeout: 15_000 })],
+        worker: ["follow-up-worker", env => runClient(env, `await workerClientOptions(socketModule(${JSON.stringify(entry)}))`)],
+        bridge: ["follow-up-mcp", env => run(process.execPath, [join(dir, "bridge.mjs"), "call", "workspace_status", "{}"], { env: { ...env, PASEO_AGENT_ID: "fixture-agent", FOLLOW_UP_CLIENT_ENTRY: entry }, timeout: REACH_MS })],
         install: ["follow-up-updater", watchdog("follow-up-updater")],
         move: ["follow-up-mover", watchdog("follow-up-mover")],
       };
@@ -212,7 +219,7 @@ for (const c of CASES) {
           if (c.worker) await writeFile(join(home, WORKER_OWNER), JSON.stringify(workerRecord(c.owner!(dir), c.worker === "same" ? supervisor?.pid ?? process.pid : process.pid + 1)));
           const env = hookEnv({ HOME: dir, PASEO_HOME: home });
           const child = start({ ...env, ...c.env?.(dir, daemon.listen) });
-          const hello = JSON.parse((await (c.viaOwner ? owner! : daemon).reached).first) as Hello;
+          const hello = JSON.parse((await (c.viaOwner ? owner! : daemon).helloOf(child)).first) as Hello;
           await daemon.close(); await owner?.close();
           await child.catch(() => undefined);
           assert.equal(hello.clientId, clientId, `${name} reached the ${c.viaOwner ? "owner socket" : "listener"}`);
