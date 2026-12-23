@@ -167,7 +167,7 @@ export class SourceSetup {
   /** Whether Sources is off only because of the fresh default (turning a source on then turns it on). */
   async heldOff(): Promise<boolean> { return (await this.d.store.read()).freshOff; }
   /** Each server's last setup test, as its line. */
-  async testedLines(): Promise<Record<string, { line: string; ok: boolean }>> { return (await this.d.store.read()).tested; }
+  async testedLines(): Promise<Record<string, { at: string; line: string; ok: boolean }>> { return (await this.d.store.read()).tested; }
   async state(): Promise<{ startedAt: string | null; finishedAt: string | null; active: boolean; tested: Record<string, string> }> {
     const f = await this.d.store.read();
     const active = !!f.startedAt && this.now() - Date.parse(f.startedAt) < 2 * 60 * 60_000 && (!f.finishedAt || f.finishedAt < f.startedAt);

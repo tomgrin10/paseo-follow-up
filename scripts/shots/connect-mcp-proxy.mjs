@@ -84,8 +84,8 @@ async function proxyShots({ shoot, call, cli, home }) {
   };
   const box = async (page, name) => { const b = await card(page).boundingBox(); console.log(`BOX ${name} ${[b.x, b.y, b.width, b.height].map(Math.round).join(",")}`); };
   /** Something asked the way a real page does: no address, no key, no claude.ai line twice. */
-  const shots = async (state, check, { where = Object.keys(places), app = false } = {}) => {
-    for (const place of where) for (const [device, vp] of [["desktop", DESKTOP], ["phone", PHONE]]) {
+  const shots = async (state, check, { where = Object.keys(places), devices = [["desktop", DESKTOP], ["phone", PHONE]], app = false } = {}) => {
+    for (const place of where) for (const [device, vp] of devices) {
       const name = `connect-mcp-proxy-${state}-${place}-${device}`;
       await shoot(name, vp, "dark", async page => {
         const desktop = app && device === "desktop"; if (desktop) await desktopApp(page);
@@ -202,5 +202,5 @@ async function proxyShots({ shoot, call, cli, home }) {
   await call("follow.connect-tool", { service: "linear" });
   await shots("waiting", async c => { await button(c, "Stop waiting for Linear").waitFor(); }, { app: true });
   await call("follow.connect-tool", { service: "linear", cancel: true });
-  await shots("ready-app", async c => { await button(c, "Open in your usual browser instead: Linear").waitFor(); }, { where: ["settings"], app: true });
+  await shots("ready-app", async c => { await button(c, "Open in your usual browser instead: Linear").waitFor(); }, { where: ["settings"], devices: [["desktop", DESKTOP]], app: true });
 }

@@ -501,7 +501,7 @@ that was down when the worker first asked is found once it's back. A failed disc
 **Health per source:** `ok`; `sign-in` (the server waits for an OAuth sign-in, in its host's words: a claude.ai
 connector is connected in claude.ai's Connectors settings, a Claude Code server with /mcp, an mcpproxy one through
 mcpproxy, since a headless host can't open a browser); `failed` (not connected, quarantined, or the last read's one
-line, with Retry; a sign-in row has Check again and the command to copy); `off` (turned off here, in mcpproxy, or a Codex-only server: "Reads need Claude Code or mcpproxy."). The last read is the newest of the ranker's run (chat,
+line, with Retry; a sign-in row has Check again and the command to copy); `off` (turned off here, in mcpproxy, or a Codex-only server: "Reads need Claude Code or mcpproxy."). A good test read (the connect card, setup) counts as a read, so a tool connected again is healthy at once. The last read is the newest of the ranker's run (chat,
 calendar, mail, GitHub; `ranker.json` keeps each failed source's line), the sweep (Linear) and a Retry. A source turned
 off is skipped by the ranker (shown as off, not failed) and by Compass.
 

@@ -3476,7 +3476,7 @@ export default function contribute(host: PluginServerContext) {
   briefSources = new BriefSources({
     store: morningBriefStore, tools: sourceDirectory(), deviceZone: () => clientTimeZone,
     ranker: async () => { const s = await ranker!.state(); return { lastRunAt: s.lastRunAt, health: s.health, errors: s.errors }; },
-    sweep: () => linearQueue!.lastSweep(),
+    sweep: () => linearQueue!.lastSweep(), tested: async () => await sourceSetup?.testedLines() ?? {},
     githubAccounts: () => githubApi().accounts(),
     probe: async id => {
       if (!await gate("compass:read")) throw new Error(featureOffMessage("compass"));
