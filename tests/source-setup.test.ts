@@ -99,7 +99,7 @@ test("setup's Turn on is set_compass's dry run of switches only: a Ready card; a
   assert.equal(setupToolName("mcp__paseo__follow_set_compass"), "set_compass");
 });
 
-test("setup only finds connections (invariant NNNN): no code adds a server to an agent CLI or signs one in, and no setup tool does", () => {
+test("setup only finds connections (invariant 1298): no code adds a server to an agent CLI or signs one in, and no setup tool does", () => {
   const files = ["server", "shared", "client"].flatMap(dir => (readdirSync(dir, { recursive: true }) as string[]).filter(f => /\.(tsx?|mjs)$/.test(f)).map(f => join(dir, f)));
   assert.ok(files.length > 200, "the scan reads the source tree");
   const runs = files.filter(f => /["'`]mcp["'`]\s*,\s*["'`](?:add|add-json|login)["'`]/.test(readFileSync(f, "utf8")));

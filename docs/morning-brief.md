@@ -272,7 +272,7 @@ it as "Today so far".
 | Test | Tested with one read: a count ("Read 23 issues", "Read 4 meetings"), never content | `source_test {server}` |
 | Turn on | Ready: what your day reads: a switch per source (on for what passed a test, with its tested line), Build today's message (sets the switches, regenerates today's message, finishes setup) | `set_compass` dry run of `inputs.on` only |
 
-Setup only finds and tests what the developer's agents already have (`setup-only-finds-connections`): it never adds a
+Setup only finds and tests what the developer's agents already have (invariant 1298, `setup-only-finds-connections`): it never adds a
 server to an agent CLI, starts a login, or asks for a server address, a key or the address a sign-in ended on. A tool
 that is missing or signed out is connected where their agents have their tools (claude.ai's connectors page for Claude),
 and the next scan or test finds it. A test asks the CLI for health again before saying Sign in first (a sign-in made
