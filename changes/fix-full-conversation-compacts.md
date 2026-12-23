@@ -1,0 +1,2 @@
+- When an agent's conversation is full, its card now offers Compact and continue instead of a Retry that fails again. Messages it couldn't read are then sent again.
+- An agent whose message was refused is told so.

@@ -207,6 +207,8 @@ export class MessageQueue {
     }
     await this.flush();
   }
+  /** The hand-off keys that start with this, oldest first: they outlive their items. */
+  handedOff(prefix: string): string[] { return this.handed.filter(k => k.startsWith(prefix)); }
   get(id: string): QueueItem | null { return this.items.get(id) ?? this.recent.find(i => i.id === id) ?? null; }
   list(filter: { key?: string; agentId?: string } = {}): { items: QueueItem[]; recent: QueueItem[] } {
     const pick = (i: QueueItem) => (!filter.key || i.key === filter.key) && (!filter.agentId || i.to === filter.agentId || i.envelope?.to === filter.agentId || i.ref.agentId === filter.agentId);
@@ -226,6 +228,13 @@ export class MessageQueue {
     await this.project(item); this.save();
     this.drainSoon(item.key);
     return item;
+  }
+  /** What a deferred message waited for is over: it is due now, and its waits don't count as tries. */
+  release(id: string): void {
+    const item = this.items.get(id);
+    if (item?.state !== "queued") return;
+    Object.assign(item, { attempts: 0, nextAt: this.iso() });
+    this.save(); this.drainSoon(item.key);
   }
   async cancel(id: string, reason: string): Promise<QueueItem> {
     const item = this.items.get(id);
@@ -297,13 +306,14 @@ export class MessageQueue {
       // A part sent as another agent (the Assistant's forward) is its own envelope: Paseo names one sender per message.
       // An answer another agent gave is too: one message has one ledger sender, and beside the developer's part it would
       // count as theirs (a-card-answer-is-the-developers).
-      const id = `${target.recipients.join(",")}|${item.from ?? ""}|${item.by?.startsWith("agent:") ? item.by : ""}`;
+      // A slash command and a message sent again go out by themselves: parts beside "/compact" would be read as its words.
+      const id = `${target.recipients.join(",")}|${item.from ?? ""}|${item.by?.startsWith("agent:") ? item.by : ""}${item.ref.alone ? `|${item.id}` : ""}`;
       const group = groups.get(id) ?? { items: [], target };
       group.items.push(item); groups.set(id, group);
     }
     for (const group of groups.values()) {
       if (this.stopped) return;
-      if (group.items.some(i => i.priority === "now") && !group.items.some(i => i.from)) for (const [kind, channel] of this.channels) {
+      if (group.items.some(i => i.priority === "now") && !group.items.some(i => i.from || i.ref.alone)) for (const [kind, channel] of this.channels) {
         if (!channel.companions) continue;
         for (const extra of await channel.companions(key, group.target).catch(() => [])) {
           if (group.items.some(i => i.id === extra.id)) continue;

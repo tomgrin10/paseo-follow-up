@@ -133,6 +133,9 @@ export const agentStatusRpc = defineRpc({ name: "follow.agent-status", input: la
  */
 export const agentTurnRpc = defineRpc({ name: "follow.agent-turn", input: lazySchema(() => z.strictObject({ agentId: idSchema, turns: z.number().int().min(1).max(8).optional() })),
   output: lazySchema(() => z.object({ turn: z.custom<Turn>(v => !!v && typeof v === "object" && Array.isArray((v as Turn).rows)).nullable(), at: z.string().nullable() })) });
+/** Smart Session asks who tells the developer and who resends: `card`: Follow-up shows this agent's full conversation; `compactIds`: the /compact messages Follow-up sent it in the last day, whose refused messages Follow-up sends again. Any agent, followed or not. */
+export const fullConversationRpc = defineRpc({ name: "follow.full-conversation", input: lazySchema(() => z.strictObject({ agentId: idSchema })),
+  output: lazySchema(() => z.object({ card: z.boolean(), compactIds: z.array(z.string()) })) });
 /**
  * The reply box's `/` list: the agent's slash commands and skills (shared/agent-commands.ts). Asked of Paseo only while
  * the agent is loaded (never waking it, invariant 1), else the last list it gave while loaded. `fresh` asks again even

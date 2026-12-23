@@ -90,6 +90,12 @@ export const entrySchema = lazySchema(() => z.object({
    * gave for it, kept once known. Cleared by any message to the agent or its next turn end.
    */
   quota: z.object({ at: isoSchema, provider: z.enum(["claude", "codex"]), resetsAt: isoSchema.nullable().default(null) }).nullable().optional(),
+  /**
+   * The agent's full conversation is being compacted (a-full-conversation-is-compacted-never-retried), by Smart Session
+   * itself or because the developer asked: no card meanwhile. `turnId`: the turn that failed. `held`: the queue items
+   * that wait for it, null until the refused messages were read. server/full-conversations.ts ends it.
+   */
+  compacting: z.object({ /** The card pressed: each press sends its own. */ card: z.string().optional(), by: z.enum(["smart-session", "follow-up"]), turnId: z.string().nullable(), at: isoSchema, message: z.string(), held: z.array(z.string()).nullable().default(null) }).nullable().optional(),
 }));
 export type Entry = z.infer<typeof entrySchema>;
 
@@ -158,7 +164,9 @@ export type InboxEvent =
   | { type: "turn_end"; outcome: "failed"; detail: string }
   | { type: "turn_end"; outcome: "canceled"; guard: "attention" | "waiting" | null; detail: string;
       /** Invariant 494: a failed turn the provider's usage limit stopped, on Session Guard's waiting path (no flag). */
-      quota?: { provider: "claude" | "codex"; resetsAt: string | null } }
+      quota?: { provider: "claude" | "codex"; resetsAt: string | null };
+      /** A full conversation Smart Session compacts by itself: the same quiet wait. */
+      compacting?: { turnId: string | null; message: string } }
   | { type: "message"; from: "tom" | "automation" }
   | { type: "permission"; requestId: string; detail: string }
   | { type: "permission_resolved"; requestId: string }
@@ -395,6 +403,10 @@ export function reduce(prev: Entry, event: InboxEvent, now: string): Entry {
       // Invariant 494: only the newest turn end says whether the agent waits on its provider's quota.
       if (event.outcome === "canceled" && event.quota) e.quota = { at: now, provider: event.quota.provider, resetsAt: event.quota.resetsAt };
       else if (e.quota) e.quota = null;
+      // A second refusal while Smart Session is at it changes nothing; any other turn end says the compaction is over.
+      if (event.outcome === "canceled" && event.compacting) e.compacting ??= { by: "smart-session", turnId: event.compacting.turnId, at: now, message: event.compacting.message, held: null };
+      // Follow-up's own ends only by what its /compact did (server/full-conversations.ts), never by another turn's end.
+      else if (e.compacting && (event.outcome === "failed" || event.outcome === "completed" && e.compacting.by !== "follow-up")) e.compacting = null;
       if (event.outcome === "completed") {
         // #1, #1b. D2 mute absorbs one finish; "Don't flag finishes" and D3 delegated agents skip it.
         if (e.muteTurn) { e.muteTurn = false; break; }
@@ -687,6 +699,8 @@ export const inboxRowSchema = lazySchema(() => z.object({
    * ("Waiting for provider quota - resets 15:40"), never Needs you or Catch up. `hint`: the quiet Smart Session line.
    */
   quota: z.object({ provider: z.enum(["claude", "codex"]), resetsAt: z.string().nullable(), hint: z.enum(["none", "settings", "readme"]) }).nullable().optional(),
+  /** Its full conversation is being compacted: the row says "Compacting" and asks nothing. */
+  compacting: z.boolean().optional(),
   /**
    * The main agent's load (docs/coordination.md section 3), only while its messages from agents in the last hour are at
    * or above `threshold`: those turns' start times and the rest's (ms). The line counts them on its own clock, so the

@@ -129,7 +129,7 @@ one-group filter, keyboard walk, Display's filters, search, phones), but its num
     the source agent's id and title, the event (`message`, `finished`, `errored`, `permission-required`, `closed`)
     and the body unescaped and stripped (a notification's `<agent-response>` reply when it has one).
   - `follow-up`: Follow-up's batch (`Follow-up batch`, legacy `Workspace Follow-up batch`), recovery
-    (`Follow-up recovery`), answer (`Follow-up answer`), or its provider hook's feedback (`what: "hook"`,
+    (`Follow-up recovery`), answer (`Follow-up answer`), notice (`Follow-up notice: `), or its provider hook's feedback (`what: "hook"`,
     `HOOK_TEXT_PREFIXES`): Claude Code records the Stop-hook bookkeeping nudge as an isMeta
     `Stop hook feedback:` line (Paseo's timeline drops it, the transcript keeps it), Codex as a
     `<hook_prompt hook_run_id="stop:…">` user message. `workItems` drops that feedback and everything the agent did in
@@ -400,6 +400,37 @@ Queued with when it retries, Retrying, Failed with **Retry**, Not sent) and clea
   Settings → Plugins → Smart Session → Session Guard (Paseo lets a plugin open only its own settings screens); not
   installed, it links the plugin's page. A group (or a search's results) draws that line once, on its first quota row
   of each kind (`quotaHintOnce`, `shared/list-entries.ts`): the line says the same on every row. The row clears on any message to the agent or its next turn end.
+- **A full conversation is compacted, never retried** (`a-full-conversation-is-compacted-never-retried`). A turn that
+  failed with a provider's own words for a conversation its model can't read any more (`conversationFull`,
+  `shared/full-conversation.ts`; Codex's error code counts too) gets a card that says so, with **Compact and continue**
+  in place of Retry the turn. The click is saved on the inbox entry (`compacting`), then
+  `server/full-conversations.ts` reads the chat, puts every refused message in the queue and sends `/compact` after
+  them. A refused message is a prompt after the last thing the agent did (`refusedMessages`), from the developer, an
+  agent, the Assistant or an answer; a schedule, a hook, Follow-up's own batch and an earlier Retry aren't. Each goes
+  once, in its order, under a new message id and as who wrote it, after the one before it shows in the chat and never into a turn
+  that shows nothing yet. With none refused, the agent is told to pick up from the last step. Only the
+  chat from this press's own `/compact` on decides (`watchOwn`, found by the ids it was sent under): until it shows
+  there the compaction is running, whatever an older `/compact` or another turn did. The chat is read every `LOOK_MS`,
+  as Codex runs `/compact` outside any turn. A turn that ends completed while its text says compacting failed
+  (`COMPACT_SAID`) is a failure, never the agent finishing, whoever sent the `/compact` (`compactionFailed`): no
+  Finished beside the card and no turn-end check. So is Codex's completed one with its error right behind it; one with nothing
+  behind it yet is read once more after `SURE_MS`. If it fails, or says nothing for `COMPACT_MAX_MS` (15 min), nothing
+  is sent, a `/compact` still in the queue is dropped with the messages, and the card says so: start a new agent, or
+  Compact again. A `/compact` that had already left and works after that still brings its messages (kept in memory
+  only). A message that fails again for another reason keeps that error's card, and the ones behind it wait until a
+  turn works. A provider whose command list has no `compact` gets that advice and no button. On a card
+  that only advises a new agent no button is green (`adviceOnly`): Follow-up can't start one.
+  - **Smart Session does it by itself** when its `compactions.json` says so for that provider (`handlesFull`,
+    `handlesFullFor`): no card and no hold in Needs you, the row says "Compacting…" under Working, between
+    turns too, and Smart Session resends. Its record (`origin: "full"`) must come within `SMART_GRACE_MS`; without one, or with a failed
+    one, the card comes. Smart Session asks `follow.full-conversation` whether there is a card and which `/compact`
+    was Follow-up's, so only one of them speaks and only one resends.
+  - A subagent's full conversation stays an ordinary error on its parent's card: compacting the parent wouldn't help.
+- **The same error after Retry** (`sameError`: request ids and counts aside): the card says it failed again, offers Copy
+  error first and Retry anyway second. A turn that completed in between starts over.
+- **A refused message is told** (`a-refused-message-is-told`): when a turn fails before it did anything, each agent
+  whose message it refused gets one "Follow-up notice: …" with the reason and whether it is sent again, once ever per
+  message. Never for a usage limit (the message waits with the turn), a prompt another one replaced, or an archived sender.
 - **The brief counts and lists what Needs you lists** (invariant 311, `the-brief-counts-and-lists-what-needs-you-lists`):
   the one Needs-you count takes the Home-level rows (`raisedLeads`: other plugins' asks, then issues nobody's on), so
   it is never zero while Needs you lists one; the Assistant panel never says "Nothing needs you", and its Catch up says
