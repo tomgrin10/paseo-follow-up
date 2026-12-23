@@ -29,6 +29,9 @@ Installing from Paseo's plugin list (`paseo plugin install tomgrin10/follow-up`,
 way: both get automatic updates, the Beta channel and rollback. The first update Follow-up installs on a plugin-list copy
 switches it to npm, keeping its settings and data, so later versions don't wait for the list's review.
 
+npm and Paseo's plugin list are the supported installs. A Git URL isn't: the repository doesn't hold the built files. To
+run it from source, clone it, run `npm install` in the clone, then `paseo plugin install <folder>`.
+
 You need Paseo 0.15 or later and Node 22+ on the machine Paseo runs on; a signed-in GitHub CLI (`gh`) there is optional and turns on PR tracking, and a signed-in GitLab CLI (`glab`) does the same for [GitLab merge requests](#gitlab-merge-requests). It works with any agent Paseo runs. Then open
 Follow-up in Paseo's sidebar. A short setup says what Follow-up adds to your agents, chats and pull requests, checks
 GitHub, GitLab and your agents, asks what it may do on its own (each choice with what it costs), lets you pick its rows
