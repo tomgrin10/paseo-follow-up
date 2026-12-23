@@ -1,5 +1,5 @@
 import { finishedTask } from "../shared/finished";
-import { foldedAsk } from "../shared/needs-block";
+import { asksOpenSecret, foldedAsk } from "../shared/needs-block";
 import { askedPointLine, taskCardLine } from "../shared/agent-text.mjs";
 import type { NeedsYouRecord } from "../shared/brief";
 import { prKeyUrl } from "../shared/forge";
@@ -11,9 +11,12 @@ import { blockedOnDeveloper, type Workspace } from "../shared/model";
 import { followUpObligations } from "../shared/follow-up";
 import { resolveTask } from "../shared/task-dup";
 import { clipText } from "../shared/clip-text";
+import { linksFor, pointsAtLinks, pointsOutside } from "../shared/points-at";
+import { ASK_LINKS_MAX, askLinksFor, linksStillAsked, type AskLink } from "../shared/ask-links";
+import { checkedText } from "../shared/ask-text";
 import { reopenForQuestion } from "./obligations";
 import { deferralUntil } from "../shared/question-later";
-import { DISMISS_REASON, OTHER, QUESTION_ASK_TITLE_MAX, QUESTION_TITLE_MAX, questionTitle, TASK_DONE, currentQuestion, findTaskCover, pointedQuestions, taskCardsFor, turnQuestions, taskNeed, OTHER_LABEL, QUESTION_MODE_RULES, choiceError, findDismissedMatch, findOpenMatch, isDismissed, isOpen, isOther, nextQuestionId, validChoice, type Question, type QuestionMode } from "../shared/questions";
+import { ARCHIVED_REASON, DISMISS_REASON, isArchivedAsk, OTHER, QUESTION_ASK_TITLE_MAX, QUESTION_TITLE_MAX, questionTitle, TASK_DONE, currentQuestion, findTaskCover, pointedQuestions, taskCardsFor, turnQuestions, taskNeed, OTHER_LABEL, QUESTION_MODE_RULES, choiceError, findDismissedMatch, findOpenMatch, isDismissed, isOpen, isOther, nextQuestionId, validChoice, type Question, type QuestionMode } from "../shared/questions";
 
 /** "other" and its label both mean Something else, so an agent recording "Something else" lands on the same answer. */
 const normalChoice = (choice: string) => [OTHER, OTHER_LABEL.toLowerCase()].includes(choice.trim().toLowerCase()) ? OTHER : choice.trim();
@@ -21,6 +24,7 @@ const normalChoice = (choice: string) => [OTHER, OTHER_LABEL.toLowerCase()].incl
 export type AskInput = {
   title: string; question: string; options?: { letter: string; label: string; consequence?: string }[]; recommend?: string;
   big?: string; background?: string; links?: { url?: string; path?: string; card?: string; label?: string }[]; pr?: string; task?: string;
+  /** What the developer sends or pastes, whole (an-ask-carries-its-text). */ text?: string;
 };
 
 function resolvePr(w: Workspace, ref: string): string {
@@ -66,16 +70,19 @@ export function askInputProblem(input: Pick<AskInput, "options" | "recommend" | 
   return null;
 }
 
-export function askQuestion(w: Workspace, agentId: string, input: AskInput, mode: QuestionMode, now: number, opts: { via?: "ask" | "needs_you"; supersedes?: string } = {}): AskOutcome {
+export function askQuestion(w: Workspace, agentId: string, input: AskInput, mode: QuestionMode, now: number, opts: { via?: "ask" | "needs_you"; supersedes?: string; /** The Assistant: its cards live in its chat, so none can be linked. */ canShow?: boolean } = {}): AskOutcome {
   // Decisions belong to the main agent, like goal, tasks and completion. Contributors keep PR tools only.
   if (w.mainAgentId !== agentId) throw new Error("Only this workspace's main agent can ask the developer questions. Ask the main agent to raise it.");
   const problem = askInputProblem(input);
   if (problem) throw new Error(problem);
-  const options = input.options ?? [];
+  const options = (input.options ?? []).map(o => ({ ...o }));
   const recommend = input.recommend?.trim() || null;
-  const taskId = input.task ? resolveTask(w, input.task).id : null;
+  let taskId = input.task ? resolveTask(w, input.task).id : null;
   const shape = { title: input.title.trim(), question: input.question.trim(), options };
+  const given = checkedText(input.text);
   let replace: Question | null = null;
+  /** The open question this one repeats with another text: the new card takes everything else the ask left out from it. */
+  let corrected: Question | null = null;
   if (opts.supersedes) {
     replace = w.questions.find(q => q.id === opts.supersedes) ?? null;
     if (!replace) throw new Error(`No question ${opts.supersedes} in this workspace.`);
@@ -86,7 +93,9 @@ export function askQuestion(w: Workspace, agentId: string, input: AskInput, mode
     const dismissed = findDismissedMatch(w.questions, shape, agentId);
     if (dismissed && !findOpenMatch(w.questions, shape, agentId)) return { question: dismissed, outcome: "dismissed", of: dismissed.id, instruction: dismissedInstruction(dismissed) };
     const match = findOpenMatch(w.questions, shape, agentId);
-    if (match?.verdict === "same") {
+    // an-ask-carries-its-text: another text is a changed question, so every surface (Telegram and Slack too) gets it.
+    if (match?.verdict === "same" && textChanged(match.question, given)) replace = corrected = match.question;
+    else if (match?.verdict === "same") {
       const open = match.question;
       const rule = QUESTION_MODE_RULES[open.mode].rule({ recommend: open.recommend, big: open.big });
       return { question: open, outcome: "duplicate", of: open.id,
@@ -94,11 +103,30 @@ export function askQuestion(w: Workspace, agentId: string, input: AskInput, mode
     }
     if (match?.verdict === "changed") replace = match.question;
   }
+  // an-ask-carries-what-it-points-at: words that point at something outside the question need it linked. Read before
+  // anything is recorded, so a refused ask leaves the workspace (and the question it would replace) as it was.
+  // A replaced question's text stays on the new one unless this ask gives its own ("" clears it): it never goes missing unsaid.
+  const text = given ?? replace?.text;
+  taskId ??= corrected?.taskId ?? null;
+  const words = [input.title, input.question, input.background, input.big, ...options.flatMap(o => [o.label, o.consequence])];
+  const toLinks = pointsAtLinks(pointsOutside(input));
+  const find = (given: readonly AskLink[] | undefined) => askLinksFor(w, { words, task: taskId ? w.obligations.find(o => o.id === taskId) : null, given, allPages: toLinks });
+  // What the replaced question linked and these words name or point at comes along; the rest of it was about the old words.
+  const was = input.links ? [] : linksStillAsked(w, words.filter(Boolean).join("\n"), replace?.links ?? [], toLinks);
+  const read = () => linksFor(input, input.links, { cards: w.shownCards ?? [], agentId, kept: replace?.links, canShow: opts.canShow, found: find(input.links ?? was), text });
+  // A correction that clears the text is read again: the text may have been all its words pointed at.
+  if (corrected && !text) read();
+  const said = corrected ? withLinks(corrected.links, input.links) : read();
+  const own = [...said, ...was.filter(l => !said.some(x => "url" in x && x.url === l.url))];
+  const links = [...own, ...find(own).links].slice(0, 10);
+  if (corrected) for (const o of options) if (!o.consequence) { const was = corrected.options.find(x => x.label === o.label)?.consequence; if (was) o.consequence = was; }
   const question: Question = {
     id: nextQuestionId(w.questions), title: questionTitle(input.title), question: input.question.trim(), options, recommend,
-    big: input.big?.trim() || null, background: input.background?.trim() || null, links: input.links ?? [],
-    prKey: input.pr ? resolvePr(w, input.pr) : null, taskId, taskRevision: null,
-    askedBy: agentId, askedAt: new Date(now).toISOString(), mode, answer: null, closed: null, via: opts.via ?? "ask",
+    big: input.big?.trim() || corrected?.big || null, background: input.background?.trim() || corrected?.background || null, links,
+    prKey: input.pr ? resolvePr(w, input.pr) : corrected?.prKey ?? null, taskId, taskRevision: null,
+    askedBy: agentId, askedAt: new Date(now).toISOString(), mode, answer: null, closed: null, via: corrected?.via ?? opts.via ?? "ask", ...(text ? { text } : {}),
+    // The developer put it off: a corrected text doesn't bring it back early.
+    ...(corrected?.later ? { later: corrected.later } : {}),
   };
   w.questions.push(question);
   // 985.4: a question about a task Follow-up closed reopens it; the open question then moves it.
@@ -106,10 +134,20 @@ export function askQuestion(w: Workspace, agentId: string, input: AskInput, mode
   if (replace && isOpen(replace)) replace.closed = { at: question.askedAt, reason: `Superseded by ${question.id}.`, by: agentId };
   const rule = QUESTION_MODE_RULES[mode].rule({ recommend, big: question.big });
   const instruction = [
-    `Asked ${question.id}${replace ? ` (it replaces ${replace.id}, now closed as superseded)` : ""}. Question mode: ${QUESTION_MODE_RULES[mode].label}. ${rule}`,
+    `Asked ${question.id}${replace ? ` (it replaces ${replace.id}, now closed as superseded)` : ""}.${corrected ? text ? " Its card shows the new text." : " Its text to send is gone." : given === undefined && text ? " Its text to send stays as it was; pass text to change it." : ""} Question mode: ${QUESTION_MODE_RULES[mode].label}. ${rule}`,
     `The developer answers in Follow-up and the answer arrives in this chat as "Follow-up answer ${question.id} …"; it is already recorded. When one card asks several decisions, they are answered together in one message: a summary line, then one line per decision ("Q<n> (<question>): <letter> — <label>"), and any decision the developer skipped says "skipped" and stays open. If they answer in chat instead, call record_answer. Call withdraw_question if it stops mattering. ${askedPointLine(question.id)}`,
   ].join("\n");
   return { question, instruction, outcome: replace ? "superseded" : "asked", of: replace?.id ?? null };
+}
+
+/** Whether an ask gives an open question another text. None given: it has no say. */
+const textChanged = (q: Pick<Question, "text">, given: string | undefined) => given !== undefined && given !== (q.text ?? "");
+
+/** An open question's links with the ones it lacks from a repeat of it, up to a question's ten. */
+function withLinks(have: Question["links"] | undefined, more: AskInput["links"]): Question["links"] {
+  const out = [...(have ?? [])];
+  for (const l of more ?? []) if (out.length < 10 && !out.some(h => (h.url ?? h.path ?? h.card) === (l.url ?? l.path ?? l.card))) out.push(l);
+  return out;
 }
 
 function owned(w: Workspace, agentId: string, id: string): Question {
@@ -166,6 +204,9 @@ export function undoDismiss(w: Workspace, id: string): Question {
   return q;
 }
 
+/** An answer to a question of an archived workspace (shared/errors.ts reads it as moot: there is nothing to retry). */
+export const archivedAnswerError = (id: string) => `${id} was closed because its workspace was archived, so nothing was sent. Unarchive the workspace in Paseo to answer it.`;
+
 /** Delivery states a Resend (Retry, Try now) applies to. */
 export const RESENDABLE: readonly string[] = ["queued", "retrying", "failed", "unconfirmed"];
 /**
@@ -177,10 +218,13 @@ export type AnswerAction = "send" | "resend";
 /** The developer's answer from the UI. Sending happens outside the state lock; this only records it. */
 export function developerAnswer(w: Workspace, id: string, choice: string, words: string | undefined, action: AnswerAction, now: number, actor: Actor = DEVELOPER, opts: { later?: boolean; timeZone?: string | null;
   /** The ask the developer answered, as their surface showed it. A task card can be reworded in place (one-request-one-item), so an answer given to its old words is refused, never recorded on the new ask. */
-  asked?: string } = {}): Question {
+  asked?: string;
+  /** The text to send on the card they answered ("": none). It is replaced in place too, so Done never counts for a text they didn't see (an-ask-carries-its-text). */
+  askedText?: string } = {}): Question {
   const q = w.questions.find(q => q.id === id);
   if (!q) throw new Error(`No question ${id} in this workspace.`);
   if (isDismissed(q)) throw new Error(`${id} was dismissed, so nothing was sent.`);
+  if (isArchivedAsk(q)) throw new Error(archivedAnswerError(id));
   if (q.closed) throw new Error(`${id} was withdrawn: ${q.closed.reason}`);
   const at = new Date(now).toISOString();
   if (action === "resend") {
@@ -192,6 +236,7 @@ export function developerAnswer(w: Workspace, id: string, choice: string, words:
   if (action !== "send") throw new Error(`Only a sent answer is recorded; ${String(action)} isn't one.`);
   if (q.answer) throw new Error(`${id} is already answered.`);
   if (opts.asked !== undefined && opts.asked.trim() !== q.question.trim()) throw new Error(`${id} changed since you saw it, so nothing was sent. It now asks: ${q.question}`);
+  if (opts.askedText !== undefined && opts.askedText !== (q.text ?? "")) throw new Error(`${id}'s text to send changed since you saw it, so nothing was sent. ${q.text ? "Its card shows the new one." : "Its card has none now."}`);
   // parked-names-its-wake: an answer that only says "later" is no answer. The question keeps its place, leaves Needs
   // you until the time it names (tomorrow 09:00 by default) and comes back by itself; nothing goes to the agent.
   // A picked option is an answer, whatever words ride with it; only free words (or a typed choice) can defer.
@@ -241,10 +286,14 @@ export function syncTaskQuestions(w: Workspace, now: number): boolean {
     // request: the card is reworded in place (same id, same age), never closed and asked again as a second card. Keyed
     // by the task alone; words never decide it. An answered card stays as it is: a new ask after it is a new step.
     if (open && !cover && ask && open.question !== ask) {
-      open.question = ask; open.taskRevision = o.revision; open.title = questionTitle(clipText(o.title, QUESTION_TITLE_MAX));
+      open.question = ask; open.taskRevision = o.revision;
       if (need === "action") { open.options = [{ ...TASK_DONE }]; open.need = need; } else { open.options = []; delete open.need; }
       changed = true;
     }
+    // a-task-s-card-keeps-its-title: the task renamed alone reaches its open card too (same id, same age).
+    // Its revision too: a card left on an older one was asked again the moment it was answered.
+    const title = questionTitle(clipText(o.title, QUESTION_TITLE_MAX));
+    if (open && !cover && open.question === ask && (open.title !== title || open.taskRevision !== o.revision)) { open.title = title; open.taskRevision = o.revision; changed = true; }
     // A card that asks the same thing in the wrong shape is reshaped in place (it keeps its id), never closed and made
     // again: a card from before 2.4 that framed an action as "write the decision" gets its Done.
     if (open && !cover && open.question === ask && (open.need ?? "decision") !== need) {
@@ -263,14 +312,27 @@ export function syncTaskQuestions(w: Workspace, now: number): boolean {
         : o.status !== "blocked" ? "The task is no longer blocked." : ask ? "The task asks something else now." : "The task waits on something other than you." };
       open = undefined; changed = true;
     }
+    // an-ask-carries-what-it-points-at: the card carries its task's links, kept in step like its command.
+    // an-ask-shows-its-links: with the ones its evidence and the workspace hold, so a task stored before gets them too.
+    const links = ask && !cover ? taskCardLinks(w, o) : [];
+    if (open && !cover && open.question === ask && JSON.stringify(open.links ?? []) !== JSON.stringify(links)) { open.links = links; changed = true; }
+    if (open && !cover && open.question === ask && open.text !== o.text) { if (o.text) open.text = o.text; else delete open.text; changed = true; }
     if (ask && !cover && !open && !linked.some(q => q.taskRevision === o.revision && q.question === ask)) {
       w.questions.push({ id: nextQuestionId(w.questions), title: questionTitle(clipText(o.title, QUESTION_TITLE_MAX)), question: ask, options: need === "action" ? [{ ...TASK_DONE }] : [], recommend: null, big: null,
-        background: null, links: [], prKey: null, taskId: o.id, taskRevision: o.revision, askedBy: w.mainAgentId, askedAt: askedTime(o.blockedAt, now) ?? at, mode: "work-around", answer: null, closed: null, via: "task",
-        ...(need === "action" ? { need } : {}), ...(command ? { command } : {}) });
+        background: null, links, prKey: null, taskId: o.id, taskRevision: o.revision, askedBy: w.mainAgentId, askedAt: askedTime(o.blockedAt, now) ?? at, mode: "work-around", answer: null, closed: null, via: "task",
+        ...(need === "action" ? { need } : {}), ...(command ? { command } : {}), ...(o.text ? { text: o.text } : {}) });
       changed = true;
     }
   }
   return changed;
+}
+
+/** What a blocked task's card links: the agent's own links, what Follow-up found, then what earlier evidence linked and the ask still calls for (an-ask-shows-its-links). */
+function taskCardLinks(w: Workspace, o: Workspace["obligations"][number]): AskLink[] {
+  const given = o.links ?? [], allPages = pointsAtLinks(pointsOutside({ question: o.ask }));
+  const links: AskLink[] = [...given, ...askLinksFor(w, { words: [o.ask], task: o, given, allPages }).links];
+  const kept = linksStillAsked(w, o.ask ?? "", o.pastLinks ?? [], allPages).filter(l => !links.some(x => x.url === l.url));
+  return [...links, ...kept].slice(0, ASK_LINKS_MAX);
 }
 
 /**
@@ -279,6 +341,22 @@ export function syncTaskQuestions(w: Workspace, now: number): boolean {
  * trigger edit, a restored stack, or an older version's saved state in a workspace no tick observes (a dormant one).
  */
 export const settleTaskAsks = (w: Workspace): boolean => syncTaskQuestions(w, Date.now());
+
+/**
+ * an-archived-workspace-asks-nothing: an archived workspace's open questions close, and the same ones open again when it
+ * is live again. Nothing is sent and no agent is woken. Part of the store's rule, so it holds whichever path archived or
+ * reopened the workspace, and for questions an earlier version left open.
+ */
+export function settleArchivedAsks(w: Workspace, now: number): boolean {
+  let changed = false;
+  for (const q of w.questions) {
+    if (w.archived && isOpen(q)) { q.closed = { at: new Date(now).toISOString(), reason: ARCHIVED_REASON, by: null }; changed = true; }
+    else if (!w.archived && isArchivedAsk(q)) { q.closed = null; changed = true; }
+  }
+  return changed;
+}
+/** The store's rule for a workspace's asks (`Store.normalize`): an archived one asks nothing, so its tasks get no card. */
+export const settleAsks = (w: Workspace): boolean => { const changed = settleArchivedAsks(w, Date.now()); return w.archived ? changed : settleTaskAsks(w) || changed; };
 
 /** A new task card is asked when its task blocked (`blockedAt`), never later than now; null without a usable time. */
 const askedTime = (blockedAt: string | undefined, now: number): string | null => {
@@ -306,7 +384,7 @@ export function coverNote(w: Workspace, taskId: string): string | null {
   }
   if (isDismissed(q)) return dismissedInstruction(q);
   if (q.answer) return `Already answered as ${q.id}: the developer decided, and the answer is in this chat as "Follow-up answer ${q.id} …". No new card was made. Act on that answer and move this task (working, waiting or done) instead of keeping it blocked on it.`;
-  return `Already asked as ${q.id}: the task shows as waiting on it and no second card was made. Its answer arrives as "Follow-up answer ${q.id} …". At the turn's end point at it with needs_you questions=["${q.id}"], don't restate it.`;
+  return `Already asked as ${q.id}: the task shows as waiting on it and no second card was made. Its answer arrives as "Follow-up answer ${q.id} …". At the turn's end point at it with needs_you questions=["${q.id}"], don't restate it.${o.text && o.text !== q.text ? ` Your text isn't on it, so the developer doesn't see it: ask it again with ask_question, text="…" and supersedes="${q.id}".` : ""}`;
 }
 
 type NeedsYouDecision = { question: string; options?: { label: string; consequence?: string }[]; recommend?: number };
@@ -361,8 +439,24 @@ export function questionLinksOf(links: readonly NeedsYouLink[] | undefined, trac
   return { links: out, ...(pr ? { pr } : {}) };
 }
 
-export function needsYouQuestions(w: Workspace, agentId: string, call: { kind?: string; ask?: string; context?: string; decisions?: NeedsYouDecision[]; questions?: string[]; links?: NeedsYouLink[] }, mode: QuestionMode, now: number,
-  previous: { createdIds?: string[]; questionIds?: string[] } | null, turnStartedAt: number | null = null, opts: { actionCard?: boolean } = {}): { questionIds: string[]; createdIds: string[]; decisions: NeedsYouDecision[]; dismissed: string[]; /** Open questions the ask only pointed at (invariant 302): the brief is them. */ pointed: string[] } {
+/**
+ * The links a needs_you ask that makes no question of its own goes out with, or a refusal (an-ask-carries-what-it-points-at;
+ * a decision's question is held to it in askQuestion). An ask that folds into an open question or a task's card is that
+ * card, which carries its own links, so its words are never refused (invariants 302, one-ask-one-item).
+ */
+export function needsYouLinks(call: { kind: string; ask: string; context?: string; text?: string; decisions?: NeedsYouDecision[]; questions?: string[]; links?: NeedsYouLink[] }, w: (Pick<Workspace, "questions" | "shownCards"> & Partial<Pick<Workspace, "prs" | "obligations">>) | null, agentId: string,
+  at: { /** False for the Assistant: its cards live in its chat. */ cards?: boolean; canShow?: boolean; turnStartedAt?: number | null } = {}): { links?: (NeedsYouLink & { label: string })[] } {
+  if (call.kind === "done" || call.questions?.length || (w && call.decisions?.length)) return {};
+  if (w && (pointedQuestions(call, w.questions).length || taskCardsFor(call, w.questions, at.turnStartedAt ?? null).length)) return {};
+  const shown = at.cards === false ? [] : w?.shownCards ?? [];
+  const ask = { question: call.ask, background: call.context, options: call.decisions?.flatMap(d => [{ label: d.question }, ...(d.options ?? [])]) };
+  const found = askLinksFor({ prs: w?.prs ?? [], obligations: w?.obligations ?? [] }, { words: [call.ask, call.context, ...(ask.options ?? []).flatMap(o => [o.label, "consequence" in o ? o.consequence : null])], given: call.links?.map(l => l.pr ? { url: prKeyUrl(l.pr) ?? undefined } : l), allPages: pointsAtLinks(pointsOutside(ask)) });
+  const links: NeedsYouLink[] = [...linksFor<NeedsYouLink>(ask, call.links, { cards: shown, agentId, canShow: at.cards !== false && at.canShow !== false && !!w, found, text: call.text }), ...found.links];
+  return links.length ? { links: links.map(l => ({ ...l, label: l.label ?? shown.find(c => c.id === l.card)?.title ?? (l.card ? "Card" : l.url ?? "Link") })) } : {};
+}
+
+export function needsYouQuestions(w: Workspace, agentId: string, call: { kind?: string; ask?: string; context?: string; text?: string; decisions?: NeedsYouDecision[]; questions?: string[]; links?: NeedsYouLink[] }, mode: QuestionMode, now: number,
+  previous: { createdIds?: string[]; questionIds?: string[] } | null, turnStartedAt: number | null = null, opts: { actionCard?: boolean; /** False with agent cards off. */ canShow?: boolean } = {}): { questionIds: string[]; createdIds: string[]; decisions: NeedsYouDecision[]; dismissed: string[]; /** Open questions the ask only pointed at (invariant 302): the brief is them. */ pointed: string[] } {
   const questionIds: string[] = [], createdIds: string[] = [], decisions: NeedsYouDecision[] = [], dismissed: string[] = [], pointed: string[] = [];
   for (const id of call.questions ?? []) {
     const q = w.questions.find(q => q.id === id);
@@ -380,32 +474,34 @@ export function needsYouQuestions(w: Workspace, agentId: string, call: { kind?: 
     // shows only its own fields, so what the developer needs to decide lives on the question itself.
     const r = askQuestion(w, agentId, { title: clipText(d.question.replace(/\s+/g, " ").trim(), QUESTION_ASK_TITLE_MAX), question: d.question, options, ...(d.options?.length ? { recommend: String.fromCharCode(65 + d.recommend!) } : {}), ...(call.context?.trim() ? { background: call.context.trim() } : {}),
       // Its links too (ask-links-reach-the-card): the brief that holds them is drawn as this question's card.
-      ...(linked.links.length ? { links: linked.links } : {}), ...(linked.pr ? { pr: linked.pr } : {}) }, mode, now, { via: "needs_you" });
+      // `links: []` goes along as it is: the agent's word that there is nothing to link (an-ask-carries-what-it-points-at).
+      ...(call.links ? { links: linked.links } : {}), ...(linked.pr ? { pr: linked.pr } : {}), ...(call.text ? { text: call.text } : {}) }, mode, now, { via: "needs_you", canShow: !opts.actionCard && opts.canShow !== false });
     // A decision the developer dismissed doesn't come back on the card.
     if (r.outcome === "dismissed") { dismissed.push(r.question.id); continue; }
     if (questionIds.includes(r.question.id)) continue;
     // Restated as an open question: that question's card is the one shown, so a link it lacks goes onto it.
-    if (r.outcome === "duplicate") for (const l of linked.links) {
-      const have = r.question.links ?? (r.question.links = []);
-      if (have.length < 10 && !have.some(h => (h.url ?? h.path ?? h.card) === (l.url ?? l.path ?? l.card))) have.push(l);
-    }
+    if (r.outcome === "duplicate" && linked.links.length) r.question.links = withLinks(r.question.links, linked.links);
     questionIds.push(r.question.id);
-    decisions.push(r.outcome === "duplicate" ? decisionOf(r.question) : d);
+    decisions.push(r.outcome === "asked" ? d : decisionOf(r.question));
     if (r.outcome !== "duplicate") createdIds.push(r.question.id);
   }
   // Invariant 1153: the Assistant has no tasks, so its action ask is a Done card of its own (the card a blocked task's
   // action gets), answerable on every surface like its decisions.
-  if (opts.actionCard && call.kind === "action" && call.ask?.trim() && !questionIds.length) {
+  // An ask that names a secret it has open is that secret's row (invariant 1136), never a Done card beside the field.
+  if (opts.actionCard && call.kind === "action" && call.ask?.trim() && !questionIds.length && !asksOpenSecret(w, agentId, call.ask, now)) {
     const ask = call.ask.replace(/\s+/g, " ").trim();
-    const question = call.context?.trim() || ask;
     const title = questionTitle(clipText(ask, QUESTION_ASK_TITLE_MAX));
     const same = w.questions.find(q => q.need === "action" && q.title === title && (isOpen(q) || isDismissed(q)));
+    // Asked again without its context: the open card's stays, as everything a repeat leaves out does.
+    const question = call.context?.trim() || (same && isOpen(same) ? same.question : ask);
     if (same && isDismissed(same)) dismissed.push(same.id);
-    else if (same) { questionIds.push(same.id); decisions.push(decisionOf(same)); }
+    else if (same && !textChanged(same, call.text)) { questionIds.push(same.id); decisions.push(decisionOf(same)); }
     else {
-      const q: Question = { id: nextQuestionId(w.questions), title, question, options: [{ ...TASK_DONE }], recommend: null, big: null, background: null, links: [], prKey: null,
-        taskId: null, taskRevision: null, askedBy: agentId, askedAt: new Date(now).toISOString(), mode, answer: null, closed: null, via: "needs_you", need: "action" };
+      const q: Question = { id: nextQuestionId(w.questions), title, question, options: [{ ...TASK_DONE }], recommend: null, big: null, background: null, links: same ? withLinks(same.links, linked.links) : linked.links, prKey: null,
+        taskId: null, taskRevision: null, askedBy: agentId, askedAt: new Date(now).toISOString(), mode, answer: null, closed: null, via: "needs_you", need: "action", ...(call.text ? { text: call.text } : {}) };
       w.questions.push(q);
+      // Asked again with another text: the new card takes the open one's place, as a decision's does.
+      if (same) { same.closed = { at: q.askedAt, reason: `Superseded by ${q.id}.`, by: agentId }; if (same.later) q.later = same.later; }
       questionIds.push(q.id); decisions.push(decisionOf(q)); createdIds.push(q.id);
     }
   }

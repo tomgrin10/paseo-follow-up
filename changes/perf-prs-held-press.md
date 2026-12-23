@@ -1,1 +1,0 @@
-- On the Pull requests page, a button pressed while the list is still updating now runs when the update lands, unless that PR changed; then it says so and does nothing.
