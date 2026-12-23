@@ -58,6 +58,11 @@ export async function fakeGithub({ dir, gh, owners = ["example"], handle, handle
     };
     try {
       let raw = ""; for await (const chunk of req) raw += chunk;
+      // Paseo's plugin list (server/listed-plugin.ts): every plugin asked for is listed at one commit whose manifest builds.
+      if (req.method === "GET" && req.url.startsWith("/plugin-list/")) {
+        requests.push({ method: req.method, path: req.url, repo: null });
+        return send(200, req.url.startsWith("/plugin-list/manifests/") ? { id: "listed", build: [["npm", "ci"]] } : { artifact: { kind: "git", remote: "https://github.com/example/tools.git", commit: "a".repeat(40) } });
+      }
       // Faces (invariant 393): the worker's avatar reads come here (FOLLOW_UP_AVATAR_BASE), each an invented picture.
       // A login in FIXTURE_NO_FACE (or "noface…") answers 404, so a render shows the initials a missing picture leaves.
       const face = req.method === "GET" && /^\/avatars\/([^/?]+)/.exec(req.url);
@@ -94,7 +99,7 @@ export async function fakeGithub({ dir, gh, owners = ["example"], handle, handle
   return {
     url, requests,
     /** Merge into harnessEnv's `set`. */
-    env: { FOLLOW_UP_GITHUB_API: url, FOLLOW_UP_AVATAR_BASE: `${url}/avatars`, GH_ACCOUNT_MAP: accountMap, FOLLOW_UP_GH_BIN: auth },
+    env: { FOLLOW_UP_GITHUB_API: url, FOLLOW_UP_AVATAR_BASE: `${url}/avatars`, FOLLOW_UP_PLUGIN_LIST: `${url}/plugin-list`, GH_ACCOUNT_MAP: accountMap, FOLLOW_UP_GH_BIN: auth },
     /** Pass as harnessEnv's `strip`: an explicit token would skip the per-owner lookup. */
     strip: ["GH_TOKEN", "GITHUB_TOKEN"],
     close: () => new Promise(resolve => { server.closeAllConnections?.(); server.close(() => resolve()); }),

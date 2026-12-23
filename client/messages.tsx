@@ -1,7 +1,7 @@
 import { workspaceKey } from "./keys";
 import { useState } from "react";
 import { View } from "react-native";
-import { CopyButton } from "./copy-text";
+import { CopyBlock } from "./copy-text";
 import { Pressable, Text } from "./text";
 import { Icon, Modal, useToast } from "@getpaseo/plugin/client/ui";
 import { useRoutedRpc as useRpc } from "./fleet";
@@ -72,10 +72,9 @@ function MessageText({ text: body, highlight, theme }: { text: string; highlight
   const c = theme.colors;
   // The list copy leaves the message's text out: its lines read in place when the full read lands.
   const reading = useDetailPending() && !body;
-  return <View style={{ borderRadius: 8, borderWidth: 1, borderColor: c.border, backgroundColor: c.surface1, paddingHorizontal: 12, paddingVertical: 10, gap: 2 }}>
+  return <CopyBlock text={reading ? "" : body} colors={c} style={{ borderRadius: 8, borderWidth: 1, borderColor: c.border, backgroundColor: c.surface1, gap: 2 }}>
     {reading ? <SkeletonText lines={4} lineHeight={17} color={skeletonColor(c)} widths={["48%", "86%", "78%", "60%"]} label="Loading the message" /> : body.split("\n").map((line, i) => <Text key={i} selectable style={{ fontFamily: "monospace", fontSize: 12, lineHeight: 17, color: c.foreground, borderRadius: 3, ...(highlight && line.endsWith(highlight) ? { backgroundColor: tint(c.accent, c) } : {}) }}>{line}</Text>)}
-    {!reading && <View style={{ flexDirection: "row", justifyContent: "flex-end" }}><CopyButton text={body} colors={c} /></View>}
-  </View>;
+  </CopyBlock>;
 }
 
 function PreviewSheet({ open, w, strip, theme, compact, onClose }: { open: boolean; w: Workspace; strip: MessageStrip | null; theme: Theme; compact: boolean; onClose: () => void }) {

@@ -1,8 +1,8 @@
 import { useEffect, useRef, type ReactNode, type RefObject } from "react";
 import { View, useWindowDimensions, type ScrollView as NativeScrollView } from "react-native";
 import { Pressable, Text } from "./text";
-import { Layer, LAYER_PROPS } from "./layer";
-import { Icon, Modal } from "@getpaseo/plugin/client/ui";
+import { AutoSheet, Layer } from "./layer";
+import { Icon } from "@getpaseo/plugin/client/ui";
 import { DockedPane } from "./docked-pane";
 import { FOLLOW_UP_DOT, FOLLOW_UP_ICON } from "./follow-up-icon";
 import { bottomInset, text, type Theme } from "./kit";
@@ -44,8 +44,8 @@ export type SetupPage = { kind: "cover" } | { kind: "step"; index: number; count
  * The frame. `page` decides the header: a cover page (welcome, done) has none, only Close in the corner; a step has the
  * title row with "2 of 7" and the progress rule. `footer` is the pinned row of moves.
  */
-export function SetupShell({ theme, compact, open, page, onClose, footer, scrollRef, children }: {
-  theme: Theme; compact: boolean; open: boolean; page: SetupPage; onClose: () => void; footer: ReactNode; scrollRef?: RefObject<NativeScrollView | null>; children: ReactNode;
+export function SetupShell({ theme, compact, open, page, onClose, onRefused, footer, scrollRef, children }: {
+  theme: Theme; compact: boolean; open: boolean; page: SetupPage; onClose: () => void; onRefused?: () => void; footer: ReactNode; scrollRef?: RefObject<NativeScrollView | null>; children: ReactNode;
 }) {
   const tr = useText();
   const c = theme.colors; const t = text(c, compact);
@@ -61,15 +61,12 @@ export function SetupShell({ theme, compact, open, page, onClose, footer, scroll
   const foot = <View style={[{ borderTopWidth: 1, borderTopColor: c.border, backgroundColor: compact ? c.surface1 : c.surface0, flexDirection: "row", alignItems: "center", gap: 8,
     paddingHorizontal: compact ? 16 : INSET - 8, paddingTop: compact ? 8 : 12, paddingBottom: compact ? 0 : 12 }, compact ? bottomInset(true) : null]}>{footer}</View>;
 
-  if (compact) return <Modal title={page.kind === "step" ? `${SETUP_TITLE} · ${page.index + 1} of ${page.count}` : SETUP_TITLE} open={open} onOpenChange={next => { if (!next) onClose(); }}>
-    <Modal.Content scrollable={false} contentContainerStyle={{ padding: 0, gap: 0 }} style={{ flex: 1 }}>
-      <View {...LAYER_PROPS} />
-      {rule}
-      {/* While a field has focus or the keyboard is up, the footer steps aside (invariant 43). */}
-      <DockedPane compact scrollRef={scrollRef as never} contentContainerStyle={{ paddingHorizontal: 20, paddingTop: page.kind === "cover" ? 24 : 16, paddingBottom: 24 }}
-        dock={({ yields }) => !yields && foot}>{children}</DockedPane>
-    </Modal.Content>
-  </Modal>;
+  if (compact) return <AutoSheet title={page.kind === "step" ? `${SETUP_TITLE} · ${page.index + 1} of ${page.count}` : SETUP_TITLE} open={open} onClose={onClose} onRefused={onRefused}>
+    {rule}
+    {/* While a field has focus or the keyboard is up, the footer steps aside (invariant 43). */}
+    <DockedPane compact scrollRef={scrollRef as never} contentContainerStyle={{ paddingHorizontal: 20, paddingTop: page.kind === "cover" ? 24 : 16, paddingBottom: 24 }}
+      dock={({ yields }) => !yields && foot}>{children}</DockedPane>
+  </AutoSheet>;
 
   const headerButton = (state: { hovered?: boolean }) => ({ padding: 8, borderRadius: 8, backgroundColor: state.hovered ? c.surface1 : "transparent" });
   const closeButton = <Pressable {...hoverTitle(tr("common.close"), close)} accessibilityRole="button" accessibilityLabel={tr("common.close")} accessibilityHint="Setup stays where you left it. Finish setup on Follow-up's Home opens it again."

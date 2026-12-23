@@ -95,8 +95,13 @@ export const queueItemSchema = lazySchema(() => z.object({
 }));
 export type QueueItem = z.infer<typeof queueItemSchema>;
 export type QueueItemInput = z.input<typeof queueItemSchema>;
-/** A new message: createdAt defaults to now. */
-export type NewQueueItem = Omit<QueueItemInput, "createdAt"> & { createdAt?: string };
+/**
+ * A new message: createdAt defaults to now. An answer always says who gave it (`by`, shared/actor.ts ledgerBy):
+ * without it the ledger reads the developer's own pick as Follow-up's send (a-card-answer-is-the-developers).
+ */
+export type NewQueueItem = Omit<QueueItemInput, "createdAt" | "kind" | "by"> & { createdAt?: string } & (
+  | { kind: "answer" | "brief"; by: string }
+  | { kind: Exclude<QueueItemInput["kind"], "answer" | "brief">; by?: string });
 
 export const queueFileSchema = lazySchema(() => z.object({
   version: z.literal(1),

@@ -35,6 +35,9 @@ export default texts(() => ({
       copied: ["Copied", "Toast after the manifest or the DM link was copied."],
       copyFailed: ["Couldn't copy", "Toast when the clipboard refused."],
       created: ["Slack app created", "The first setup step once it's behind the developer."],
+      icon: ["Give it an icon (optional)", "Beside Follow-up's icon, in the first setup step and later under Details: the developer can upload it as their Slack app's icon."],
+      iconHint: ["Open the icon and save it. Then add it in Slack, on Basic Information under Display Information.", "Under Give it an icon. Basic Information and Display Information are Slack's own words."],
+      iconFile: ["Open the icon", "Link that opens the icon's file, to save it."],
       tokens: ["Paste its two tokens", "Title of the second setup step."],
       tokensHint: ["Each is checked as you paste it, and it connects by itself.", "Under the second setup step's title."],
       app: ["App-level token", "Label of the masked box for Slack's app-level token (xapp-). Slack's own name for it."],
@@ -78,7 +81,7 @@ export default texts(() => ({
     dmHint: ["On Android, a home-screen shortcut app can take this link.", "Hint under the DM link."],
     disconnect: ["Disconnect", "Button that deletes the kept tokens and closes the connection."],
     disconnectHint: ["Deletes the kept tokens. Your member id stays.", "Hint beside Disconnect."],
-    voice: ["Voice clips use your dictation engine. An app made before voice needs files:read and a reinstall.", "Note at the end of the Slack section: what voice clips need."],
+    voice: ["Voice clips use your dictation engine. An older app needs files:read and a reinstall for clips and images.", "Note at the end of the Slack section: what voice clips and images need."],
     readFailed: ["Couldn't read the Slack line: {{why}}", "Shown when the status read failed."],
   },
 }));

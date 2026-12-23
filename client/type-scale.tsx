@@ -70,8 +70,10 @@ export function scaleTextStyle<S extends StyleProp<TextStyle>>(style: S, ratio: 
 const Ratio = createContext<number | null>(null);
 const Scales = createContext<TypeScales | null>(null);
 /** The last ratios a surface drew with: text outside any wrapped surface (none today) still follows the settings. */
+const Compact = createContext<boolean | null>(null);
 let lastRatio = 1;
 let lastScales: TypeScales = { ui: 1, content: 1, code: 1 };
+let lastCompact: boolean | null = null;
 
 /** The ratio for the text being drawn: the nearest surface's, else the last one any surface drew with. */
 export function useTypeScale(): number {
@@ -88,11 +90,18 @@ export function useRoleScale(role: TextRoleName): number {
   return (useContext(Scales) ?? lastScales)[role];
 }
 
-/** Provides one surface's ratio from its own theme. */
-export function TypeScaleRoot({ theme, children }: { theme: { fontSize?: FontSizes } | undefined; children?: ReactNode }) {
+/** Whether the app draws its phone layout (Paseo's form factor, `layout.compact`), for a part no caller hands it to. */
+export function useCompact(): boolean {
+  return useContext(Compact) ?? lastCompact ?? Platform.OS !== "web";
+}
+
+/** Provides one surface's ratio from its own theme, and its form factor. */
+export function TypeScaleRoot({ theme, layout, children }: { theme: { fontSize?: FontSizes } | undefined; layout?: { compact?: boolean }; children?: ReactNode }) {
   const scales = typeScalesOf(theme);
   lastRatio = scales.ui; lastScales = scales;
-  return createElement(Scales.Provider, { value: scales }, createElement(Ratio.Provider, { value: scales.ui }, children));
+  const compact = layout?.compact ?? lastCompact;
+  lastCompact = compact;
+  return createElement(Compact.Provider, { value: compact }, createElement(Scales.Provider, { value: scales }, createElement(Ratio.Provider, { value: scales.ui }, children)));
 }
 
 /**
@@ -109,8 +118,10 @@ const wrapped = new WeakMap<ComponentType<never>, ComponentType<never>>();
 export function scaledComponent<P>(Component: ComponentType<P>): ComponentType<P> {
   const known = wrapped.get(Component as ComponentType<never>);
   if (known) return known as ComponentType<P>;
-  const Scaled = (props: P) => createElement(TypeScaleRoot, { theme: (props as { theme?: { fontSize?: FontSizes } } | null)?.theme },
-    createElement(Component as ComponentType<object>, props as object));
+  const Scaled = (props: P) => {
+    const at = props as { theme?: { fontSize?: FontSizes }; layout?: { compact?: boolean } } | null;
+    return createElement(TypeScaleRoot, { theme: at?.theme, layout: at?.layout }, createElement(Component as ComponentType<object>, props as object));
+  };
   Scaled.displayName = `TypeScale(${Component.displayName ?? Component.name ?? "Component"})`;
   wrapped.set(Component as ComponentType<never>, Scaled as ComponentType<never>);
   return Scaled;

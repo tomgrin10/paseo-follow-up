@@ -4,7 +4,8 @@ import { checksState } from "./pr-status";
 import { searchRows } from "./search";
 import { sendingOf, type Sending } from "./sending";
 import { ANSWER_PREFIX, OTHER_LABEL, parseAnswerMessage, parseAnswersMessage } from "./questions";
-import { envelopeParts } from "./queue";
+import { onBehalfOf } from "./actor";
+import { ENVELOPE_SEPARATOR, envelopeParts } from "./queue";
 import { z } from "zod";
 import { HOME_GROUPS, buildHome, type HomeGroupId, type PaseoWorkspaceLite, type Workstream } from "./home";
 import type { InboxRow } from "./inbox";
@@ -13,7 +14,7 @@ import type { Priority } from "./priorities";
 import { githubRefsIn, prRef } from "./forge";
 import { keysFromBranch, linearKeyMatches, linearKeysIn } from "./about";
 import { lazySchema } from "./lazy-schema";
-import { channelWords } from "./channel";
+import { ownWords } from "./agent-text.mjs";
 
 /**
  * The Overseer (1.4.0-beta.0): one long-lived agent the developer talks to about the work and the other agents.
@@ -407,25 +408,51 @@ const negatedKeys = (text: string, teams?: Teams) => clauses(text, true).filter(
 /** A card decision's pick that starts a workspace: "New workspace", or yes/start on a question about starting one. */
 const startsWork = (label: string | null, question: string) => !!label && (/\bnew (workspace|worktree|agent)s?\b/i.test(label) || (/^(yes|start|go|do it)\b/i.test(label) && /\b(start|new|workspace|worktree)\b/i.test(question)));
 
+type AnsweredDecision = { question: string; choice: string | null; label: string | null; words: string | null };
+/**
+ * Every decision the developer answered in a Follow-up answer: two picks made within a moment go out as one message
+ * (shared/queue.ts), answers first (envelopeRank), so only its leading run of answers is read. The run ends at an
+ * answer another agent gave, at any other part, and after an answer with a separator inside it: a report has no header
+ * of its own, so it reads as the tail of the part before it, and an answer it quotes is never the developer's.
+ * Null: not a readable answer.
+ */
+function answeredDecisions(text: string): AnsweredDecision[] | null {
+  const parts = envelopeParts(text);
+  if (!parts[0]?.trim().startsWith(ANSWER_PREFIX)) return null;
+  const decisions: AnsweredDecision[] = [];
+  for (const p of parts) {
+    if (!p.trim().startsWith(ANSWER_PREFIX)) break;
+    if (onBehalfOf(p)) return decisions;
+    const several = parseAnswersMessage(p);
+    const one = several ? null : parseAnswerMessage(p);
+    decisions.push(...several?.answers ?? (one ? [{ question: one.title, choice: one.choice, label: one.label, words: one.words }] : []));
+    if (p.includes(ENVELOPE_SEPARATOR)) break;
+  }
+  return decisions.length ? decisions : null;
+}
+
+/** "Something else" in the developer's own words, or null for any other pick. */
+const otherWords = (d: AnsweredDecision) => d.choice === OTHER_LABEL ? d.words ?? d.label?.replace(/^"|"$/g, "") ?? null : null;
+/**
+ * The keys one answered decision starts, [] when it starts work without naming any, or null when it starts nothing.
+ * The gate and the note that goes to the new agent both read this, so a skipped decision's note never goes along.
+ */
+function decisionStart(d: AnsweredDecision, teams?: Teams): string[] | null {
+  // "Something else" reads like a chat message about that decision.
+  const words = otherWords(d);
+  const own = words ? startApproval(words, d.question, teams) : null;
+  if (!own && (d.choice === OTHER_LABEL || !startsWork(d.label, d.question))) return null;
+  return own?.keys ?? startKeys([d.question], teams);
+}
+
 /** A Follow-up answer from the Overseer's own card: exactly the decisions answered with a start pick. */
 function cardApproval(text: string, teams?: Teams): StartApproval | null | undefined {
-  const head = envelopeParts(text)[0] ?? text;
-  if (!head.trim().startsWith(ANSWER_PREFIX)) return undefined;
-  const several = parseAnswersMessage(head);
-  const one = several ? null : parseAnswerMessage(head);
-  const decisions = several?.answers ?? (one ? [{ question: one.title, choice: one.choice, label: one.label, words: one.words }] : []);
-  if (!decisions.length) return undefined;
-  const keys: string[] = []; const declined: string[] = []; let unnamed = false;
-  for (const d of decisions) {
-    const named = startKeys([d.question], teams);
-    // "Something else" in the developer's own words reads like a chat message about that decision.
-    const words = d.choice === OTHER_LABEL ? (d.words ?? d.label?.replace(/^"|"$/g, "") ?? "") : "";
-    const own = words ? startApproval(words, d.question, teams) : null;
-    if ((d.choice !== OTHER_LABEL && startsWork(d.label, d.question)) || own) {
-      const k = own?.keys ?? named;
-      if (k.length) keys.push(...k); else unnamed = true;
-    } else declined.push(...named);
-  }
+  const decisions = answeredDecisions(text);
+  if (!decisions) return undefined;
+  if (!decisions.length) return null;
+  const starts = decisions.map(d => decisionStart(d, teams));
+  const keys = starts.flatMap(k => k ?? []); const unnamed = starts.some(k => k?.length === 0);
+  const declined = decisions.flatMap((d, i) => starts[i] ? [] : startKeys([d.question], teams));
   if (!keys.length && !unnamed) return null;
   return { keys: unnamed ? null : [...new Set(keys)], declined: declined.filter(k => !keys.includes(k)), via: "card" };
 }
@@ -436,7 +463,7 @@ function cardApproval(text: string, teams?: Teams): StartApproval | null | undef
  * these up", approves the keys it named.
  */
 export function startApproval(message: string | null | undefined, proposal?: string | null, teams?: Teams): StartApproval | null {
-  const m = (message ?? "").trim();
+  const m = ownWords((message ?? "").trim()); // never a message they forwarded (invariant 1282)
   if (!m) return null;
   const card = cardApproval(m, teams);
   if (card !== undefined) return card;
@@ -465,7 +492,7 @@ export function startApproval(message: string | null | undefined, proposal?: str
  * handoff that names a key still needs that key approved, as any start does.
  */
 export function asksForWork(message: string | null | undefined): boolean {
-  const m = channelWords((message ?? "").trim());
+  const m = ownWords((message ?? "").trim());
   if (!m || m.startsWith(ANSWER_PREFIX)) return false;
   return clauses(m).some(clause => {
     const c = clause.replace(OPENER, "").trim();
@@ -476,19 +503,16 @@ export function asksForWork(message: string | null | undefined): boolean {
 /**
  * The developer's own words for the new agent (the note on the Overseer's dispatch): their latest message minus the
  * keys it names and the "start these" request itself, or null when nothing else is left. For a card answer, the note
- * the developer wrote on that key's decision. Never the Overseer's paraphrase of the issue: the agent reads it itself.
+ * the developer wrote on the decision that started that key. Never the Overseer's paraphrase of the issue: the agent
+ * reads it itself.
  */
 export function developerNote(message: string | null | undefined, key: string | null, teams?: Teams): string | null {
-  const m = (message ?? "").trim();
+  const m = ownWords((message ?? "").trim());
   if (!m) return null;
-  const head = envelopeParts(m)[0] ?? m;
-  if (head.trim().startsWith(ANSWER_PREFIX)) {
-    const several = parseAnswersMessage(head);
-    const one = several ? null : parseAnswerMessage(head);
-    const decisions = several?.answers ?? (one ? [{ question: one.title, choice: one.choice, label: one.label, words: one.words }] : []);
-    const d = decisions.find(d => key && startKeys([d.question], teams).includes(startKeyOf(key))) ?? (decisions.length === 1 ? decisions[0] : null);
-    const words = d ? d.words ?? (d.choice === OTHER_LABEL ? d.label?.replace(/^"|"$/g, "") ?? null : null) : null;
-    return words?.trim() || null;
+  if (m.startsWith(ANSWER_PREFIX)) {
+    const starts = (answeredDecisions(m) ?? []).map(d => ({ d, keys: decisionStart(d, teams) })).filter(s => s.keys);
+    const named = key ? starts.filter(s => s.keys!.some(k => sameStart(k, startKeyOf(key)))) : [];
+    return (named.length ? named : starts.length === 1 ? starts : []).map(({ d }) => (d.words ?? otherWords(d))?.trim()).filter(Boolean).join("\n") || null;
   }
   const kept = m.split(/[.!?;]+(?=\s|$)|\n+|,\s*/).filter(f => {
     const lower = f.toLowerCase().trim();

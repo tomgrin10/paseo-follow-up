@@ -79,6 +79,12 @@ writes still commit once; agents' calls and the engine keep the old order (the r
 audit: a click's write during a slow GitHub read showed on Home only once the tick ended.
 `tests/store-developer-lane.test.ts`.
 
+**An agent's write never waits on a tick** (`an-agent-write-never-waits-on-a-tick`). An agent's own call (a task's
+status, a question, a brief) takes a lane of its own (`agentWrite`): the bridge's RPCs in `asked` and the native tools
+in `invoke`. It commits during a tick like a click's, so the lists on screen show it at once, but its reply still comes
+after `onChanged`, because the agent's next step may read `scopes.json`. Only the tick's own writes and the worker's
+background ones are held. `tests/store-agent-lane.test.ts`.
+
 **An ack never waits on the disk** (`an-ack-never-waits-on-the-disk`). No client RPC's reply waits on an fsync, and no
 read queues behind a write in flight. The settings files the developer saves (`reviewers.json`, `agents.json`,
 `pr-workflow.json`) and `inbox.json` keep their value in memory, validated and authoritative (a validation error still
@@ -109,7 +115,7 @@ Answers that the client polls are kept small:
   `patch: true` to `follow.list` or `follow.workspaces-feed` gets a change inside a workspace it holds as a patch
   (`shared/list.ts` `diffEntry`): changed top-level fields, and for each list whose items have an id (`key` for PRs,
   `id` for the rest) the changed or new items, the ids that left and the order when it isn't the old order plus new
-  items. `ListCache` keeps each workspace's previous entry and the revision it became current at, makes a patch once
+  items. With `maps: true` too, a record by id (`taskAgents`) goes as the keys that changed or left. `ListCache` keeps each workspace's previous entry and the revision it became current at, makes a patch once
   per change, and sends the whole entry instead when the client's copy isn't that version or the patch is over
   `PATCH_MAX_SHARE` of it. The patch names its base (`from`..`to`); `client/live.tsx` applies it (`applyEntryPatch`,
   then the contract's schema) only to the copy it got from the worker at a revision in that range, and otherwise reads
