@@ -21,7 +21,8 @@
    **Releases** (`driftJudgement`, ruled 2026-12-23; `--release-check --version`): a beta stops only at a confirmed step. An rc or a stable
    exits 3 and is rerun; at `PROBE_MAX_PAIRS` undecided it goes on, with the numbers in its log and on the drift alert.
    A step a later round confirms still opens the alert. A probe that gave no verdict refuses them all, and the
-   line leads with the true cause (never started, cancelled, could not be read) and says no step is confirmed.
+   line leads with the true cause (never started, cancelled, could not be read) and says no step is confirmed. Fewer
+   than `PROBE_PAIRS` pairs read, with none coming, is no verdict.
 
    The idle median is printed, not judged: on one tree a late idle reading is about 10 MB over an early one, and half are
    late, so growth that a full collection frees shows only if the peak moves. test:scale's 250 MB idle budget still reads
