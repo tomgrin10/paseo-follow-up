@@ -87,7 +87,7 @@ async function proxyShots({ shoot, call, cli, home }) {
       }, { noWide: true, ...(device === "desktop" ? options : {}) });
     }
   };
-  const OFFER = "Connect through MCP Proxy instead, for all your agents";
+  const OFFER = "Connect Linear through MCP Proxy instead, for all your agents";
   const none = async c => { await button(c, "Connect: Slack").waitFor(); if (await c.getByText(/MCP Proxy/).count()) throw new Error("not installable yet: MCP Proxy is offered"); };
 
   // Listed, but without what Follow-up needs: no option at all.
@@ -99,7 +99,7 @@ async function proxyShots({ shoot, call, cli, home }) {
   await settle("MCP Proxy can be installed", v => v.mcpProxy?.state === "install");
   await shots("option", async c => { await button(c, OFFER).waitFor(); });
   await call("follow.connect-tool", { through: true });
-  await shots("install", async c => { await button(c, "Install MCP Proxy").waitFor(); await button(c, "Connect on claude.ai instead").waitFor(); });
+  await shots("install", async c => { await button(c, "Install MCP Proxy").waitFor(); await button(c, "Not now").waitFor(); });
   await claude({ apiKey: true }); await settle("no claude.ai account", v => v.way === "none");
   await shots("no-claude-install", async c => { await button(c, "Install MCP Proxy").waitFor(); });
   await claude(); await settle("Claude again", v => v.way === "claude");
@@ -112,7 +112,7 @@ async function proxyShots({ shoot, call, cli, home }) {
   await cli("plugin", "install", dir);
   await call("follow.works-well", { fresh: true });
   await settle("MCP Proxy is ready", v => v.mcpProxy?.state === "ready");
-  await shots("ready", async c => { await button(c, "Connect: Linear").waitFor(); await c.getByText(/Linear signs in through MCP Proxy and works for all your agents/).waitFor(); });
+  await shots("ready", async c => { await button(c, "Connect: Linear").waitFor(); await button(c, "Connect on claude.ai instead").waitFor(); await c.getByText(/Linear signs in through MCP Proxy and works for all your agents/).waitFor(); });
   await claude({ apiKey: true }); await settle("no claude.ai account", v => v.way === "none");
   await shots("no-claude", async c => { await button(c, "Connect: Linear").waitFor(); if (await button(c, "Connect: Slack").count()) throw new Error("no-claude: Slack has a Connect that can't work"); });
   await claude(); await settle("Claude again", v => v.way === "claude");

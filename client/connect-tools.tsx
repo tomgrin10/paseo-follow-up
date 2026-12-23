@@ -99,7 +99,7 @@ export function ConnectFoot({ v, theme, c, compact, onThrough }: { v: ConnectVie
   if (!foot) return null;
   return <View style={{ borderTopWidth: 1, borderTopColor: c.border, paddingTop: 10, gap: compact ? 0 : 4 }}>
     <Text style={text(c, compact).meta}>{foot}</Text>
-    {!!theme && v.way === "claude" && !!v.mcpProxy && <TextAction c={c} compact={compact} title={tr(v.through ? "settings.connectTools.backToClaude" : "settings.connectTools.mcpProxyInstead")} onPress={() => onThrough(!v.through)} />}
+    {!!theme && v.way === "claude" && !!v.mcpProxy && !(v.through && v.mcpProxy.state === "installing") && <TextAction c={c} compact={compact} title={tr(!v.through ? "settings.connectTools.mcpProxyInstead" : v.mcpProxy.state === "ready" ? "settings.connectTools.backToClaude" : "settings.connectTools.notNow")} onPress={() => onThrough(!v.through)} />}
   </View>;
 }
 
