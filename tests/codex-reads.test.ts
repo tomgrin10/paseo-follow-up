@@ -230,7 +230,7 @@ test("a later listing that failed: the row that is on says why, and its reads go
 
 test("the stand-in passes the check every Codex job makes first, so the any-source scene can preview", async () => {
   const jobs = new AiJobs({ runner: codexRunner(CODEX) });
-  const r = await jobs.run({ name: "t", provider: "codex", model: null, outside: true, system: ASK_PLAN_SYSTEM, prompt: "Tools:", schema: z.object({ look: z.array(z.unknown()) }) });
+  const r = await jobs.run({ name: "t", provider: "codex", outside: true, system: ASK_PLAN_SYSTEM, prompt: "Tools:", schema: z.object({ look: z.array(z.unknown()) }) });
   assert.ok(r.ok, r.ok ? "" : r.error);
 });
 
