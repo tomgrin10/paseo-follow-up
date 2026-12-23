@@ -44,8 +44,8 @@ async function runCase(provider, name) {
       for (const a of daemon.agentManager.listAgents()) {
         if (a.id === agent.id || !a.workspaceId || known.has(a.workspaceId) || claimed.has(a.id)) continue;
         const text = await firstMessage(a.id).catch(() => null);
-        const key = name === "project" ? /export|heading|totals/i : /newsletter/i;
-        if (text && key.test(text)) { claimed.add(a.id); started = { agentId: a.id, workspaceId: a.workspaceId, provider: a.provider, mode: a.currentModeId ?? null, seconds: Math.round((Date.now() - at) / 1000), text }; break; }
+        // By what was asked, not "export": the caller's title is in the message too.
+        if (text && /newsletter/i.test(text) === (name === "no-project")) { claimed.add(a.id); started = { agentId: a.id, workspaceId: a.workspaceId, provider: a.provider, mode: a.currentModeId ?? null, seconds: Math.round((Date.now() - at) / 1000), text }; break; }
       }
       await pause(250);
     }

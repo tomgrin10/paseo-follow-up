@@ -13,7 +13,7 @@ import type { Priority } from "./priorities";
 import { githubRefsIn, prRef } from "./forge";
 import { keysFromBranch, linearKeyMatches, linearKeysIn } from "./about";
 import { lazySchema } from "./lazy-schema";
-import { channelWords } from "./channel";
+import { ownWords } from "./agent-text.mjs";
 
 /**
  * The Overseer (1.4.0-beta.0): one long-lived agent the developer talks to about the work and the other agents.
@@ -445,7 +445,7 @@ const TAKES_BACK = /^(?:no\b(?! (?:need to ask|problem|rush))|nope|nah|never ?mi
  */
 export function startAsk(turns: readonly AskTurn[], teams?: Teams): { index: number; approval: StartApproval } | null {
   for (const [index, t] of turns.entries()) {
-    const message = channelWords(t.message.trim());
+    const message = ownWords(t.message.trim());
     const approval = startApproval(message, t.proposal, teams);
     const named = !approval ? false
       : approval.via === "request" ? clauses(message).some(c => SAYS_WORKSPACE.test(c) && requests(c)) || (PROPOSES_NEW.test(t.proposal) && YES.test(clauses(message)[0] ?? ""))
@@ -491,7 +491,7 @@ function cardApproval(text: string, teams?: Teams): StartApproval | null | undef
  * these up", approves the keys it named.
  */
 export function startApproval(message: string | null | undefined, proposal?: string | null, teams?: Teams): StartApproval | null {
-  const m = (message ?? "").trim();
+  const m = ownWords((message ?? "").trim()); // never a message they forwarded (invariant 1282)
   if (!m) return null;
   const card = cardApproval(m, teams);
   if (card !== undefined) return card;
@@ -520,7 +520,7 @@ export function startApproval(message: string | null | undefined, proposal?: str
  * handoff that names a key still needs that key approved, as any start does.
  */
 export function asksForWork(message: string | null | undefined): boolean {
-  const m = channelWords((message ?? "").trim());
+  const m = ownWords((message ?? "").trim());
   if (!m || m.startsWith(ANSWER_PREFIX)) return false;
   return clauses(m).some(clause => {
     const c = clause.replace(OPENER, "").trim();
@@ -534,7 +534,7 @@ export function asksForWork(message: string | null | undefined): boolean {
  * the developer wrote on that key's decision. Never the Overseer's paraphrase of the issue: the agent reads it itself.
  */
 export function developerNote(message: string | null | undefined, key: string | null, teams?: Teams): string | null {
-  const m = (message ?? "").trim();
+  const m = ownWords((message ?? "").trim());
   if (!m) return null;
   const head = envelopeParts(m)[0] ?? m;
   if (head.trim().startsWith(ANSWER_PREFIX)) {

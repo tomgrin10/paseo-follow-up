@@ -158,6 +158,7 @@ test("the same start twice is one workspace, at once or later; one old message s
 test("projects: by name, a folder that isn't a repository, no project at all, and one that isn't there", async t => {
   const f = await fixture(t);
   f.says(turn(ASK));
+  for (const project of ["this", "This project", "current"]) { const same = await fixture(t); same.says(turn(ASK)); assert.equal((await same.call({ task: ASK, project })).project, "acme-web", project); }
   assert.equal((await f.call({ task: ASK, project: "Notes" })).project, "notes");
   assert.deepEqual((f.creates[0] as { source: unknown }).source, { kind: "directory", path: "/work/notes", projectId: "p-notes" });
   await assert.rejects(f.call({ task: ASK, project: "nowhere" }), /no project "nowhere".*acme-web.*Nothing started/);
@@ -167,6 +168,20 @@ test("projects: by name, a folder that isn't a repository, no project at all, an
   assert.equal(out.project, "No project");
   assert.deepEqual((none.creates[0] as { source: unknown }).source, { kind: "managed_directory" });
   assert.equal((await none.service.settings()).lastProjectId, null, `${NO_PROJECT_ID} is never New's last used project`);
+});
+
+test("a forwarded message asks for nothing and is never quoted as the developer's words (invariant 1282)", async t => {
+  const sources = { ledger: async () => [] as Ledger, defer: async () => false, session: async () => false, schedule: async () => false };
+  const wrote = (text: string) => developerTurns(async () => [{ seqStart: 1, item: { type: "user_message", text } }], "a1", sources, NOW);
+  const forwarded = ASK.split("\n").map(l => `fwd> ${l}`).join("\n");
+  const f = await fixture(t);
+  f.says(...await wrote(forwarded));
+  assert.equal((await f.call({ task: ASK })).dryRun, true);
+  assert.equal(f.creates.length, 0);
+  f.says(...await wrote(`fwd> The invoices page is slow on Mondays.\n${ASK}`));
+  assert.equal((await f.call({ task: "The invoices page is slow on Mondays." })).started, true);
+  const prompt = f.agents[0]!.prompt;
+  assert.ok(prompt.includes(ASK), prompt); assert.ok(prompt.indexOf("invoices page") > prompt.indexOf("not the developer's words"));
 });
 
 // 2026-12-23, a live Codex run asked for a workspace without a project from a chat that has one: it tried "" and

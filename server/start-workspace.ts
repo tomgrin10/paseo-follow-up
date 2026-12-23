@@ -5,6 +5,7 @@ import { GOAL_MAX, HANDOFF_ACTION, slugify, textHash, type DispatchRecord } from
 import { resolveDispatchHost } from "../shared/dispatch-host";
 import type { FleetRecord, OutboxItem } from "../shared/assistant-host";
 import { modeRank, unpickedMode, type LaunchMode } from "../shared/launch-mode";
+import { ownWords } from "../shared/agent-text.mjs";
 import { forwardNote, isAgentNote, messageSender } from "../shared/message-sender";
 import { approvalCovers, linearKeys, startAsk, workAsked, type AskTurn } from "../shared/overseer";
 import { NO_PROJECT_ID } from "../shared/settings";
@@ -55,7 +56,10 @@ export async function developerTurns(read: (limit: number) => Promise<Entry[]>, 
         : sender.kind === "overseer-forward" ? await ledgerSender(message, agentId, at, sources) !== null
         : sender.kind === "developer" && await classify(message, agentId, at, sources) === "tom";
       if (!theirs) continue;
-      open = { message: sender.text, proposal: "" };
+      // A message they forwarded isn't their words (invariant 1282): it asks for nothing and is never quoted as theirs.
+      const own = ownWords(sender.text);
+      if (!own) continue;
+      open = { message: own, proposal: "" };
       turns.push(open);
     }
     if (turns.length >= max || (turns.length && startAsk(turns)) || entries.length < limit) break;
@@ -93,6 +97,8 @@ export type StartPlan = {
 
 /** `project` as agents write "without a project". */
 const NONE = /^(?:none|null|no[ _-]?project|without (?:a )?project|projectless)$/i;
+/** And as they write "this one", which is what leaving it out means (2026-12-23, a live Codex run). */
+const THIS = /^(?:this|current|same|default|here)(?: (?:one|project))?$/i;
 const flat = (s: string) => s.replace(/\s+/g, " ").trim();
 const OPENNESS = ["plan", "ask", "normal", "edits", "reviewed", "open"];
 /** Whether `mode` lets an agent do less unasked than `than`; null when either can't be judged. */
@@ -172,15 +178,16 @@ export class StartWorkspace {
     if (args.project !== undefined && !args.project.trim()) throw new Error("start_workspace: project is empty. Leave it out for this chat's project, name one, or pass \"none\" for a workspace without a project. Nothing started.");
     const byName = args.project?.trim().toLowerCase();
     const none = !!byName && NONE.test(byName) && !projects.some(p => p.name.toLowerCase() === byName);
-    const wanted = none ? undefined : byName;
+    const own = !!byName && THIS.test(byName) && !projects.some(p => p.name.toLowerCase() === byName);
+    const wanted = none || own ? undefined : byName;
     const named = wanted ? projects.find(p => p.id.toLowerCase() === wanted || p.name.toLowerCase() === wanted) : undefined;
     if (wanted && !named && target.kind === "here") throw new Error(`start_workspace: no project "${args.project}". Projects: ${projects.slice(0, 12).map(p => p.name).join(", ") || "none"}. Pass "none" for a workspace without one. Nothing started.`);
     const pick: AgentPick | undefined = args.model || args.thinking ? { ...(args.model ? { model: args.model } : {}), ...(args.thinking ? { thinking: args.thinking } : {}) } : undefined;
     const base: DispatchInput = { source: key ?? words, ...(key ? { note: words } : {}), actionId: HANDOFF_ACTION, ...(args.title ? { title: args.title } : {}), ...(pick ? { agent: pick } : {}) };
 
     if (target.kind === "other") {
-      const own = caller.projectId ? projects.find(p => p.id === caller.projectId)?.name : undefined;
-      const project = none || (!args.project && caller.projectId === null) ? NO_PROJECT_ID : named?.name ?? args.project ?? own;
+      const callers = caller.projectId ? projects.find(p => p.id === caller.projectId)?.name : undefined;
+      const project = none || (!wanted && caller.projectId === null) ? NO_PROJECT_ID : named?.name ?? (wanted ? args.project : callers);
       // That host's copy may be older than `context`: it goes after the words, in the same message.
       const input = { ...base, ...(key ? { note: `${words}\n\n${context}`.slice(0, 4000) } : { source: `${words}\n\n${context}` }), ...(project ? { projectId: project } : {}) };
       return {
