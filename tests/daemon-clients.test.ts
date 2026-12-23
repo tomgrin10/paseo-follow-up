@@ -10,7 +10,7 @@ import { rm, fileTempDir } from "./support/store-temp-dir";
 import { createServer, type Server } from "node:http";
 import { homedir } from "node:os";
 import { join, relative, resolve } from "node:path";
-import { execFile, spawnSync } from "node:child_process";
+import { execFile, spawn, spawnSync } from "node:child_process";
 import { hookEnv } from "./support/hook-env";
 import { promisify } from "node:util";
 import { createRequire } from "node:module";
@@ -119,8 +119,9 @@ const LOCAL = { kind: "localCredential", token: TOKEN };
 type Hello = { clientId?: string; auth?: { kind: string; token?: string; password?: string } };
 // `owner` is the lock's ownerEndpoint; `viaOwner` says the hello must arrive on the owner socket, not the listener.
 // `worker` publishes the owner socket in worker-owner-endpoint.json instead, as a 0.22 worker under an older supervisor
-// does ("same" names its own supervisor, "other" another one).
-type Case = { name: string; pid: (listen: string) => string | null; owner?: (dir: string) => string; stale?: boolean; worker?: "same" | "other"; viaOwner?: boolean; env?: (dir: string, listen: string) => NodeJS.ProcessEnv; legacy?: boolean; expect: unknown };
+// does ("same" names its own supervisor, "other" another one). `noCredential`: the home has no local-credential file.
+// `supervisor`: the lock's pid is a process of its own that started before its worker, as after an in-place upgrade.
+type Case = { name: string; pid: (listen: string) => string | null; owner?: (dir: string) => string; stale?: boolean; worker?: "same" | "other"; viaOwner?: boolean; noCredential?: boolean; supervisor?: boolean; config?: (listen: string) => string; env?: (dir: string, listen: string) => NodeJS.ProcessEnv; legacy?: boolean; expect: unknown };
 // A space and a colon: `ws` would dial `%20` and cut at the colon if the path went through a ws+unix URL.
 const ownerSock = (dir: string) => join(dir, "acme owner:1.sock");
 const OWNER: Listener = { listen: (_port, dir) => ownerSock(dir), bind: (server, dir) => new Promise((ok, fail) => { server.once("error", fail); server.listen(ownerSock(dir), () => ok(0)); }) };
@@ -152,6 +153,9 @@ const CASES: Case[] = [
   { name: "a stale paseo.pid names an owner socket", pid: listen => listen, owner: ownerSock, stale: true, expect: LOCAL },
   { name: "paseo.pid names a relative owner socket", pid: listen => listen, owner: () => "acme owner:1.sock", expect: LOCAL },
   { name: "an older supervisor's paseo.pid has no owner socket and its worker publishes one", pid: listen => listen, owner: ownerSock, worker: "same", viaOwner: true, expect: null },
+  // A user's setup (2026-12-23, Paseo 0.22.3 with a password on 0.0.0.0): "Password required" on every connect, since
+  // Follow-up 2.8.1 dialled the listener with no credential.
+  { name: "a password-protected 0.0.0.0 daemon was upgraded under its running supervisor and has no local credential", config: listen => listen.replace("127.0.0.1", "0.0.0.0"), pid: listen => listen.replace("127.0.0.1", "0.0.0.0"), owner: ownerSock, worker: "same", supervisor: true, noCredential: true, viaOwner: true, expect: null },
   { name: "the published worker owner socket belongs to another supervisor", pid: listen => listen, owner: ownerSock, worker: "other", expect: LOCAL },
 ];
 
@@ -173,8 +177,10 @@ async function credentialFixture(dir: string) {
 for (const c of CASES) {
   test(`daemon-clients: worker, bridge, install and move send the right credential when ${c.name}`, async () => {
     const dir = await scratch();
+    const supervisor = c.supervisor ? spawn("sleep", ["300"], { stdio: "ignore" }) : null;
     try {
       const { home, entry } = await credentialFixture(dir);
+      if (c.noCredential) await rm(join(home, "local-credential"), { force: true });
       if (c.legacy) await writeFile(join(dir, "paseo-hub", "secrets", "daemon-password"), "acme-legacy-pass\n");
       const tsx = (env: NodeJS.ProcessEnv, script: string) => run(process.execPath, ["--import", "tsx", "--input-type=module", "-e", script], { env, cwd: resolve(".") });
       // The watchdog's job as the worker serializes it into FOLLOW_UP_UPDATE_JOB (index.server.ts).
@@ -197,13 +203,13 @@ for (const c of CASES) {
         const daemon = await daemonOn(LISTENERS["host:port"], dir);
         const owner = c.owner ? await daemonOn(OWNER, dir) : null;
         try {
-          await writeFile(join(home, "config.json"), JSON.stringify({ daemon: { listen: daemon.listen } }));
+          await writeFile(join(home, "config.json"), JSON.stringify({ daemon: { listen: c.config?.(daemon.listen) ?? daemon.listen } }));
           const pid = c.pid(daemon.listen);
           await rm(join(home, "paseo.pid"), { force: true });
           await rm(join(home, WORKER_OWNER), { force: true });
-          const owned = c.owner && !c.worker ? { ...liveStamp(), ...(c.stale ? { pid: deadPid() } : {}), ownerEndpoint: c.owner(dir) } : c.worker ? { ...liveStamp(), serverId: "acme-server" } : {};
+          const owned = c.owner && !c.worker ? { ...liveStamp(), ...(c.stale ? { pid: deadPid() } : {}), ownerEndpoint: c.owner(dir) } : c.worker ? { ...liveStamp(), ...(supervisor ? { pid: supervisor.pid } : {}), serverId: "acme-server" } : {};
           if (pid !== null) await writeFile(join(home, "paseo.pid"), JSON.stringify({ pid: 1, listen: pid, ...owned }));
-          if (c.worker) await writeFile(join(home, WORKER_OWNER), JSON.stringify(workerRecord(c.owner!(dir), c.worker === "same" ? process.pid : process.pid + 1)));
+          if (c.worker) await writeFile(join(home, WORKER_OWNER), JSON.stringify(workerRecord(c.owner!(dir), c.worker === "same" ? supervisor?.pid ?? process.pid : process.pid + 1)));
           const env = hookEnv({ HOME: dir, PASEO_HOME: home });
           const child = start({ ...env, ...c.env?.(dir, daemon.listen) });
           const hello = JSON.parse((await (c.viaOwner ? owner! : daemon).reached).first) as Hello;
@@ -213,7 +219,7 @@ for (const c of CASES) {
           assert.deepEqual(hello.auth ?? null, c.expect, `${name}'s hello`);
         } finally { await daemon.close().catch(() => undefined); await owner?.close().catch(() => undefined); }
       }
-    } finally { await rm(dir, { recursive: true, force: true }); }
+    } finally { supervisor?.kill("SIGKILL"); await rm(dir, { recursive: true, force: true }); }
   });
 }
 
