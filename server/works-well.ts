@@ -1,5 +1,6 @@
 import { WORKS_WELL, recommendedById, worksWellState, type Recommended, type WorksWellView } from "../shared/works-well";
 import type { PluginRow } from "../shared/send-to-paseo";
+import type { ListedPlugin } from "./listed-plugin";
 import { cacheAge } from "../shared/cache-age";
 
 /**
@@ -18,6 +19,10 @@ export type WorksWellDeps = {
   listPlugins(fresh?: boolean): Promise<readonly PluginRow[] | null>;
   /** Installs a plugin source through Paseo, or null when this daemon can't. */
   install: ((source: string) => Promise<void>) | null;
+  /** This Paseo's version, or null: a plugin that needs a newer one isn't offered. */
+  paseo?: () => Promise<string | null>;
+  /** Whether a plugin's version in Paseo's list can be installed; without it, such a plugin isn't offered. */
+  listed?: Pick<ListedPlugin, "builds" | "peek" | "busy">;
   now?: () => number;
   log?: (line: string) => void;
 };
@@ -32,6 +37,8 @@ export class WorksWell {
   /** Install reserved per plugin from its fresh absence check on, so a second click joins it (never a second install). */
   private checking = new Map<string, Promise<"unknown" | "present" | "started">>();
   private errors: Record<string, string> = {};
+  /** Paseo's version, read with the first list (a daemon keeps its version while this worker runs). */
+  private host: string | null = null;
   /** An install finished: the next read goes to Paseo, not the shared list's cache. */
   private changed = false;
   /** Bumps when an install finishes: a read that started before it never clears `changed` or fills the cache. */
@@ -40,7 +47,10 @@ export class WorksWell {
   private now() { return (this.deps.now ?? Date.now)(); }
 
   private build(rows: Rows): WorksWellView {
-    return worksWellState({ rows, installing: new Set([...this.installing.keys(), ...this.checking.keys()]), errors: this.errors, canInstall: !!this.deps.install, now: this.now() });
+    const listed = this.deps.listed;
+    // Asked only while such a plugin is absent; it never holds the reply (the open list reads again).
+    if (rows && listed) for (const p of WORKS_WELL) if (p.listed && !rows.some(r => r.id === p.id)) void listed.builds(p.listed);
+    return worksWellState({ builds: slug => listed?.peek(slug) ?? null, busy: slug => listed?.busy(slug) ?? false, rows, installing: new Set([...this.installing.keys(), ...this.checking.keys()]), errors: this.errors, canInstall: !!this.deps.install, now: this.now(), paseo: this.host });
   }
 
   private read(fresh: boolean): Promise<Rows> {
@@ -48,7 +58,8 @@ export class WorksWell {
     const current = this.reading;
     if (current && current.gen === this.gen && (current.fresh || !want)) return current.rows;
     const gen = this.gen;
-    const rows: Promise<Rows> = this.deps.listPlugins(want)
+    const host = this.host || !this.deps.paseo ? null : this.deps.paseo().then(v => { this.host = v || null; }, () => undefined);
+    const rows: Promise<Rows> = Promise.all([this.deps.listPlugins(want), host]).then(([r]) => r)
       .then(r => { if (gen === this.gen) this.changed = false; return r; }, () => null)
       .then(r => { if (gen === this.gen) this.cached = { at: this.now(), rows: r }; return r; })
       .finally(() => { if (this.reading?.rows === rows) this.reading = null; });
@@ -88,6 +99,8 @@ export class WorksWell {
     if (!plugin) throw new Error(`${pluginId} isn't one Follow-up recommends. Recommended: ${WORKS_WELL.map(p => p.id).join(", ")}.`);
     const install = this.deps.install;
     if (!install) throw new Error(`This Paseo can't install plugins for Follow-up. Run ${plugin.command} on the computer running Paseo.`);
+    if (plugin.listed && !this.installing.has(plugin.id) && await this.deps.listed?.builds(plugin.listed) !== true)
+      throw new Error(`${plugin.name} can't be installed right now: Follow-up couldn't confirm that the version in Paseo's plugin list installs. Nothing was installed.`);
     if (!this.installing.has(plugin.id)) {
       const check = this.checking.get(plugin.id) ?? this.check(plugin, install);
       if (await this.late(check) === "unknown") throw new Error(`Follow-up couldn't read Paseo's plugin list, so it can't tell whether ${plugin.name} is installed. Try again, or run ${plugin.command} on the computer running Paseo.`);
