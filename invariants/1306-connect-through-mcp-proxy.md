@@ -1,4 +1,4 @@
-NNNN. **Connecting through MCP Proxy** (`connect-through-mcp-proxy`). Beside the line that says a claude.ai connection works
+1306. **Connecting through MCP Proxy** (`connect-through-mcp-proxy`). Beside the line that says a claude.ai connection works
    only for their Claude agents, the connect card offers MCP Proxy, for every agent, and a way back; with no claude.ai
    account the card opens on it. It is offered only where it works: MCP Proxy is there and answers `mcp-proxy.endpoint`, or
    the version in Paseo's list installs and has that RPC. It connects only a service whose server registers its own

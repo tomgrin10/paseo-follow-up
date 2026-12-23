@@ -292,7 +292,7 @@ and Something else.
 - **In Settings it folds** to one line with Connect another once all three are connected; the chat keeps the whole card.
   Sources turned off by the developer: no card.
 
-**Through MCP Proxy instead** (`server/mcp-proxy.ts`; invariant NNNN, `connect-through-mcp-proxy`): beside the line about
+**Through MCP Proxy instead** (`server/mcp-proxy.ts`; invariant 1306, `connect-through-mcp-proxy`): beside the line about
 claude.ai, a way to connect for every agent, and a way back. Without a claude.ai account it is the way there is, so the
 card opens on it. The choice is the worker's (`through` in the view), the same in the chat and in Settings.
 
