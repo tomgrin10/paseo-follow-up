@@ -338,6 +338,8 @@ export const channelReplyInstructions = {
  */
 export const FORWARD_MARK = "fwd> ";
 export const UNDELIVERED_MARK = "[undelivered] ";
+/** Starts the line naming an image attached to a channel message (shared/channel.ts). */
+export const IMAGE_MARK = "[image] ";
 const NOT_THEIRS = /^\s*(?:fwd(?:>|&gt;)|\[undelivered\])/;
 /** A channel message's header line (shared/channel.ts channelInput): its channel's name, then what the message holds. */
 export const CHANNEL_HEAD = /^(\w+), from .* \((?:a message|a voice note|\d+ messages(?:, (?:1 voice note|\d+ voice notes))?)\):$/;
@@ -354,7 +356,10 @@ export function ownWords(text) {
   const replies = Object.values(channelReplyInstructions).map(r => r.trim());
   const wrap = l => NOT_THEIRS.test(l) || CHANNEL_HEAD.test(l.trim()) || replies.includes(l.trim()) || USER_MARKER.test(l.trim());
   const lines = t.split("\n");
-  return lines.some(wrap) ? lines.filter(l => !wrap(l)).join("\n").trim() : t;
+  if (!lines.some(wrap)) return t;
+  // An image's file name is not the developer's words either: its line stays, without the name.
+  const channel = lines.some(l => CHANNEL_HEAD.test(l.trim()));
+  return lines.filter(l => !wrap(l)).map(l => channel && l.startsWith(IMAGE_MARK) ? IMAGE_MARK.trim() : l).join("\n").trim();
 }
 /** Whether a prompt holds a forwarded message and not one word of the developer's own. */
 export function onlyForwarded(text) {

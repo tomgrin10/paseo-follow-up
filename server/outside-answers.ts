@@ -4,7 +4,7 @@ import { outsideAskId, outsideQuestions, parseOutsideId, runOpen, type OutsideAn
 import { progressAnswerText } from "../shared/progress-run.mjs";
 import { deliveryOf, type NewQueueItem, type QueueItem } from "../shared/queue";
 import type { Resolution } from "./message-queue";
-import type { Actor } from "../shared/actor";
+import { answeredBy, type Actor } from "../shared/actor";
 import type { AnswerAction } from "./questions";
 
 /**
@@ -67,7 +67,7 @@ export function recordOutsideAnswer(w: Workspace, run: OutsideRun | null | undef
       delivery: { state: "sending", to: null, messageId, at, reason: null } },
   };
   w.outsideAnswers = [...(w.outsideAnswers ?? []).filter(a => !(a.questionId === questionId && a.askedAt === q.askedAt)), record];
-  return { id: outsideItemId(w.id, questionId, messageId), kind: "answer", key: w.id, ref: { workspaceId: w.id, questionId, askedAt: q.askedAt }, messageId, text, priority: "now", state: "queued", ...(action === "resend" ? { nextAt: at } : {}) };
+  return { id: outsideItemId(w.id, questionId, messageId), kind: "answer", key: w.id, ref: { workspaceId: w.id, questionId, askedAt: q.askedAt }, messageId, text, by: answeredBy(record.answer), priority: "now", state: "queued", ...(action === "resend" ? { nextAt: at } : {}) };
 }
 
 /**

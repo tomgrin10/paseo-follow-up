@@ -7,6 +7,7 @@ import type { Workspace } from "./model";
 import { clipText } from "./clip-text";
 import { isSecretRowKey, SECRET_SOURCE } from "./secret-requests";
 import { groupNeeds } from "./needs-group";
+import { allQuestions } from "./outside-run";
 
 /**
  * A Reply on anything put in front of the developer (everything-in-needs-you-takes-a-reply, docs/needs-you.md#reply-to-anything):
@@ -55,7 +56,7 @@ export const replyTargetSchema = lazySchema(() => { const id = z.string().min(1)
   z.strictObject({ workspaceId: id, key: id }),
   /** A Home row with no workspace, `<source>/<key>`. */
   z.strictObject({ alert: id }),
-  /** A "Nobody's on it" row: an issue with no workspace, by its key. */
+  /** A "Nobody's on it" row: an issue with no workspace, by its `issueRef`. */
   z.strictObject({ issue: id }),
   /** One task of the Still needed? row. */
   z.strictObject({ workspaceId: id, task: id }),
@@ -65,7 +66,12 @@ export const replyTargetSchema = lazySchema(() => { const id = z.string().min(1)
   z.strictObject({ agentId: id, permission: z.string().trim().min(1).max(400), request: id.optional() }),
 ]); });
 export type ReplyTarget = z.infer<typeof replyTargetSchema>;
+/** Whether images can go with a Reply (follow.image-support): asked about the item, so the worker checks the agent a send would reach. */
+export const replyImageTargetSchema = lazySchema(() => z.strictObject({ kind: z.literal("reply"), about: replyTargetSchema }));
+export type ReplyImageTarget = z.infer<typeof replyImageTargetSchema>;
 
+/** What a "Nobody's on it" row is called everywhere (its Reply, mark, draft and Remove): its key, or its `ref` where two organizations' issues share the key. */
+export const issueRef = (n: { key: string; ref?: string }): string => n.ref ?? n.key;
 /** One key per item, for its mark and its draft. */
 export const replyKey = (t: ReplyTarget): string =>
   "alert" in t ? t.alert : "issue" in t ? `issue:${t.issue}` : "permission" in t ? `permission:${t.request ?? t.permission}` : "key" in t ? t.key : "task" in t ? `task:${t.task}` : `card:${t.card}`;
@@ -97,7 +103,7 @@ export type ReplyWorld = {
   /** The Home rows as shown (approvals, still needed, other plugins', the sources invite). */
   home: readonly Alert[];
   /** The "Nobody's on it" rows as shown. */
-  issues: readonly { key: string; title: string; reasons: readonly { line: string; source: string }[] }[];
+  issues: readonly { key: string; ref?: string; title: string; reasons: readonly { line: string; source: string }[] }[];
   /** The rows of a workspace or of the Assistant's record, dismissed ones left out (shared/attention.ts liveNeedItems). */
   items: (w: Workspace) => readonly NeedItem[];
   /** The Assistant's agent, when it runs. */
@@ -135,7 +141,7 @@ export function replyRecipient(target: ReplyTarget, x: ReplyWorld): ReplyTo | { 
     return { agentId, workspaceId: null, title: a.title, what: alertWhat(a), says: a.detail, secret: a.action?.field?.secret ? { name: a.action.field.label } : null };
   }
   if ("issue" in target) {
-    const i = x.issues.find(i => i.key === target.issue);
+    const i = x.issues.find(i => issueRef(i) === target.issue);
     if (!i) return { refusal: GONE };
     if (!x.assistant) return { refusal: NOBODY };
     return { agentId: x.assistant, workspaceId: null, title: i.title, what: `issue ${i.key}, which nobody is working on`, says: i.reasons.map(r => `${r.line} (${r.source})`).join("; "), secret: null };
@@ -172,7 +178,7 @@ export function replyRecipient(target: ReplyTarget, x: ReplyWorld): ReplyTo | { 
   if (route.to === "answer") return { refusal: `${item.title} is a question: answer it with Something else and your words.` };
   const agentId = item.kind === "alert" ? first(item.agentId)
     : item.kind === "stuck" ? first(w.outsideRun?.agentId)
-    : item.kind === "answer" ? first((w.questions ?? []).find(q => q.id === item.questionId)?.askedBy)
+    : item.kind === "answer" ? first(allQuestions(w).find(q => q.id === item.questionId)?.askedBy)
     : first();
   return { agentId, workspaceId: w.id, title: item.title, what: item.kind === "alert" ? alertWhat({ source: item.source, key: item.alertKey }) : route.what,
     says: item.detail || null, secret: item.kind === "alert" && item.field?.secret ? { name: item.field.label } : null };
