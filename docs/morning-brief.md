@@ -288,7 +288,7 @@ it as "Today so far".
 
 | Step | Card | Tool |
 | --- | --- | --- |
-| Explain and discover | What connecting gives you (one line per kind, from the recipes), then What I found on this machine: each server by its own name, how it's reached (claude.ai connector, Claude Code, Codex, mcpproxy), its kind and health (Connected, Needs sign-in, Couldn't connect, Reads need Claude Code), GitHub "Already on" | `sources_scan` (lists only) |
+| Explain and discover | What connecting gives you (one line per kind, from the recipes), then What I found on this machine: each server by its own name, how it's reached (claude.ai connector, Claude Code, Codex, mcpproxy), its kind and health (Connected, Needs sign-in, Couldn't connect, Update Pi to read it), GitHub "Already on" | `sources_scan` (lists only) |
 | Test | Tested with one read: a count ("Read 23 issues", "Read 4 meetings"), never content | `source_test {server}` |
 | Ask | Which of these do you use? (the Assistant's `needs_you` decision, the panel's decision card) | `needs_you` |
 | Connect | Connect <name>: the exact `claude mcp add …` command and its scope, Apply / Cancel; after Apply, "Added" with its time | `source_connect` (planned) |
@@ -392,9 +392,9 @@ The servers come from one of three hosts behind `SourceDirectory` (`sources-need
 | --- | --- | --- | --- | --- |
 | MCP endpoint (`server/http-mcp.ts`, `shared/http-mcp.ts`) | the developer set one ([below](#the-mcp-endpoint)); tried first, and when it fails the rows below serve, its error on the health line | the servers its listing names, each connected (`listedReadTools`): a tool's `_meta` `paseo-mcp-proxy/server` and `paseo-mcp-proxy/tool` (the MCP Proxy plugin) name it exactly and win, the endpoint's own tools without them skipped; otherwise `<server>__<tool>` (mcpproxy) splits at the first `__`; `<server>_<tool>` (the MCP Proxy plugin; a normalized id ends in `_<hex>`) is split by `singleSplit`, which keeps the segment prefixes whose tools fit a recipe, longest first, dropping a hash suffix every tool of the group carries; with no fit, one source, `endpoint` | `tools/list` (every page), `readOnlyHint: false` and write shapes dropped | `tools/call` in the worker, no process per read |
 | mcpproxy | it is on PATH (it wins; installed but down is its error) | `mcpproxy upstream list -o json` | `mcpproxy tools list --risk read -o json` | `mcpproxy call tool-read` |
-| Agent reader (`server/source-hosts.ts`, `shared/source-hosts.ts`) | no mcpproxy | `claude mcp list` (the claude.ai connectors included), `codex mcp list --json` and `pi mcp list --json` (Pi 0.99+, after `pi --version`; an older Pi: pi-mcp-adapter's config file, names only), with the CLI's health, asking only the harnesses on in Paseo's provider settings (all three while Paseo's providers aren't read yet); a Codex-only or Pi-only server is listed, not read, with a line saying why (no per-call guard on their turns yet) | one guarded fast-model turn per new server (`source-list`): ToolSearch loads its tools by exact name and the reply describes them; only names ToolSearch itself returned are kept, write shapes dropped; kept in `source-tools.json` | one guarded turn per round (`source-read`): reads asked within `ROUND_GATHER_MS` (300 ms) of each other gather into one turn (`a-morning-is-one-read`, invariant 324), each call's result the event stream's `tool_use_result` for that planned call with its exact arguments, never the model's words; a background read of the same call reuses it for 3 h |
+| Agent reader (`server/source-hosts.ts`, `shared/source-hosts.ts`) | no mcpproxy | `claude mcp list` (the claude.ai connectors included), `codex mcp list --json` and `pi mcp list --json` (Pi 0.99+, after `pi --version`; an older Pi: pi-mcp-adapter's config file, names only), with the CLI's health, asking only the harnesses on in Paseo's provider settings (all three while Paseo's providers aren't read yet); a server only a Pi before 1.0.4 lists is not read, with a line saying to update Pi | Codex and Pi list their servers' tools themselves, with no model; Claude Code's take one guarded fast-model turn per new server (`source-list`): ToolSearch loads its tools by exact name and the reply describes them; only names ToolSearch itself returned are kept, write shapes dropped; kept in `source-tools.json` | made by the CLI itself, with no model ([below](#reads-with-no-model)): reads asked within `ROUND_GATHER_MS` (300 ms) of each other gather into one run of each CLI (`a-morning-is-one-read`, invariant 324). A Claude Code too old for that: one guarded turn per round (`source-read`), each call's result the event stream's `tool_use_result` for that planned call with its exact arguments, never the model's words; a background read of the same call reuses it for 3 h |
 
-Both agent-reader turns run on the AI-jobs runner (`outside`, the hourly ceiling, the usage record), always Claude, on
+Both agent-reader turns (Claude Code only) run on the AI-jobs runner (`outside`, the hourly ceiling, the usage record), always Claude, on
 the Summaries role's model when it is Claude and Haiku otherwise, with `--setting-sources ""` (no hooks, settings,
 skills or CLAUDE.md; the claude.ai connectors still load), user-scoped servers passed with `--mcp-config` from Claude
 Code's own file, and the job guard granting exactly ToolSearch and the planned tool. Each read names whose it is
@@ -476,14 +476,25 @@ aren't listed yet is folded there too ("more not read"), with a switch: turning 
 turn), and an Ask source found that way stays off until previewed. The developer's own chat id is read
 from the chat tool's description at run time.
 
-**A read through Codex needs no model** (`a-read-needs-no-model`, `server/cli-reads.ts`): `codex app-server` lists its
-servers' tools and makes each read itself, with the sign-in it already has; Follow-up never reads its tokens. No turn
-starts. The developer's Codex hooks and the servers not being read are off for the run (a plugin's too:
-`switchedOff`; one with a dot in its name stays on, and a Codex that refuses reads with all of them on). A round's reads share one run (`runCodex`), each call with its own time, so
-one that hangs or fails costs only itself; then Codex's input is closed and it ends its servers before it is killed. A
-check lists Codex's servers again each time, and opening Settings lists a new one once, for `VIEW_LIST_MS` (10 s) at
-most, Codex's start included, since neither takes a model. A server that didn't start keeps its last listing and its row says why
-(`listError`); its reads go on, since a failed listing isn't the server's own health.
+#### Reads with no model
+
+(`a-read-needs-no-model`, invariant 1203; `server/cli-reads.ts`.) Each agent CLI is already connected and signed in to
+its servers, and makes the read itself. Follow-up never reads its tokens. A round's reads share one run of each CLI
+(`runHost`), each call with its own time, so one that hangs or fails costs only itself; Codex's and Claude Code's
+replies are delivered one by one as they come, Pi's together. When the read is done the CLI's
+input is closed and it ends its servers before it is killed.
+
+| CLI | How | Kept off for the run | Too old |
+| --- | --- | --- | --- |
+| Codex | `codex app-server`: `mcpServerStatus/list` for the tools, `mcpServer/tool/call` for a read | hooks (`--disable hooks`); the other servers, by the thread's config (a plugin's too: `switchedOff`; one with a dot in its name stays on, and a Codex that refuses reads with all of them on) | the row says to update it |
+| Claude Code | `mcp_call` on the stream-json control channel, the reply marked as not for the model; a new server's tools still take one listing turn | settings, hooks, skills, its own tools; user-scoped servers not being read | the guarded turn reads, and it's asked again after a day (`CLAUDE_AGAIN_MS`) |
+| Pi 1.0.4+ | an extension of ours whose model is a script (`PI_EXTENSION`): it calls our one tool, which makes the planned calls | extensions, skills, prompts, context files; the other servers, by a project entry in the run's own folder | the row says to update it |
+
+A check lists Codex's and Pi's servers again each time, and opening Settings lists a new one once, for
+`VIEW_LIST_MS` (10 s) at most, the CLI's start included, since neither takes a model. A server that didn't start keeps
+its last listing and its row says why (`listError`); its reads go on, since a failed listing isn't the server's own
+health. Text in a reply leads only to reads on that same server (`a-reply-leads-only-to-its-own-server`, invariant
+1203.2).
 
 **Only reads** (`sources-are-read-only`): `SourceDirectory` is the one place that reads: `mcpproxy call` is always
 `tool-read`, and the agent reader's grant is the one planned tool; never a tool whose name has a write shape
@@ -511,7 +522,7 @@ that was down when the worker first asked is found once it's back. A failed disc
 **Health per source:** `ok`; `sign-in` (the server waits for an OAuth sign-in, in its host's words: a claude.ai
 connector is connected in claude.ai's Connectors settings, a Claude Code server with /mcp, an mcpproxy one through
 mcpproxy, since a headless host can't open a browser); `failed` (not connected, quarantined, or the last read's one
-line, with Retry; a sign-in row has Check again and the command to copy); `off` (turned off here, in mcpproxy, or a Pi-only server: Follow-up can't read through Pi yet). The last read is the newest of the ranker's run (chat,
+line, with Retry; a sign-in row has Check again and the command to copy); `off` (turned off here, in mcpproxy, or a server only a Pi before 1.0.4 has). The last read is the newest of the ranker's run (chat,
 calendar, mail, GitHub; `ranker.json` keeps each failed source's line), the sweep (Linear) and a Retry. A source turned
 off is skipped by the ranker (shown as off, not failed) and by Compass.
 

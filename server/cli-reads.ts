@@ -1,18 +1,25 @@
 import { spawn, type ChildProcess } from "node:child_process";
-import { mkdtemp, realpath, rm } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, realpath, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { parseReadTools, type ReadTool } from "../shared/brief-sources";
-import { isWriteShaped } from "../shared/source-hosts";
+import { isWriteShaped, toolPrefix } from "../shared/source-hosts";
 
 /**
  * Reads made by the developer's own agent CLI with no model (a-read-needs-no-model, docs/morning-brief.md#sources).
- * Codex is already connected and signed in to its MCP servers, and `codex app-server` lists their tools
- * (`mcpServerStatus/list`) and makes one tool call (`mcpServer/tool/call`) itself. No turn starts, so no model runs.
+ * Each CLI is already connected and signed in to its MCP servers, and each can make a tool call itself:
  *
- * The sign-in stays inside Codex: Follow-up never reads its tokens. What may be called is decided here, in code: a
- * write-shaped name is refused before Codex is started. The developer's hooks and other servers are off for the run, so
- * a read never looks like a session of theirs. Each call has its own time, so one that hangs costs only itself.
+ * - Codex: `codex app-server` lists its servers' tools (`mcpServerStatus/list`) and calls one (`mcpServer/tool/call`).
+ *   No turn starts.
+ * - Claude Code: `mcp_call` on its stream-json control channel, the reply marked as not for the model. It doesn't list
+ *   a tool's inputs there, so a new server's one listing turn stays in source-hosts.ts.
+ * - Pi 1.0.4+: an extension of ours whose "model" is a script. It calls our one tool, which makes the planned calls.
+ *   Nothing is sent to any model.
+ *
+ * The sign-in stays inside the CLI: Follow-up never reads its tokens. What may be called is decided here, in code: a
+ * write-shaped name is refused before the CLI is started. The developer's hooks, extensions and other servers are off
+ * for the run, so a read never looks like a session of theirs. Each call has its own time, so one that hangs costs only
+ * itself.
  */
 export type CliCall = { server: string; tool: string; args: Record<string, unknown>; timeoutMs?: number };
 export type CliResult = { ok: true; text: string } | { ok: false; error: string };
@@ -20,10 +27,20 @@ export type CliResult = { ok: true; text: string } | { ok: false; error: string 
 export type CliTools = { tools: ReadTool[]; errors: Record<string, string> };
 /** A server the CLI lists: `http` when it is reached by address, else a command. */
 export type CliServer = { name: string; http?: boolean };
-/** This CLI can't make a call itself (too old): the row says to update it. */
-export class NoDirectReads extends Error {}
+/**
+ * This CLI can't make a call itself: Claude Code's reads fall back to the guarded turn, the others say to update it.
+ * `old`: it said so. Not set when it only didn't answer, which may be this once.
+ */
+export class NoDirectReads extends Error { constructor(message: string, readonly old = true) { super(message); } }
 
 const TIMEOUT_MS = 60_000;
+/** Claude Code answers its handshake in under a second; slower than this and the round reads another way. */
+const CLAUDE_HELLO_MS = 15_000;
+/**
+ * `others`: the CLI's servers, off for this run unless read. `startMs`: START_MS (tests). `onResult` has each call's
+ * result as soon as it's there (Codex, Claude Code): a slower call, or the run failing later, never costs it.
+ */
+type CliOptions = { command?: string; env?: NodeJS.ProcessEnv; others?: readonly CliServer[]; startMs?: number; onResult?: (call: number, result: CliResult) => void };
 /** What a run may add to its slowest call: the CLI starting, then its servers connecting. */
 const START_MS = 15_000;
 /** How long a CLI told to stop gets to end its servers itself, before its group is killed. */
@@ -41,6 +58,10 @@ function resultOf(r: unknown): CliResult {
   return { ok: true, text: text || (o.structuredContent === undefined ? "" : JSON.stringify(o.structuredContent)) };
 }
 
+/** A call's own limit: its servers connect within it. */
+const timeOf = (c: CliCall, o: CliOptions) => (c.timeoutMs ?? TIMEOUT_MS) + (o.startMs ?? START_MS);
+/** The whole run's: never hit before a call's own. */
+const runTime = (calls: readonly CliCall[], o: CliOptions) => Math.max(...calls.map(c => timeOf(c, o))) + (o.startMs ?? START_MS);
 const late = (ms: number) => `It didn't answer within ${Math.round(ms / SECOND)} s.`;
 /** `p`'s result, or an error once `ms` has passed, which says `said` when `ms` is only what was left of it. */
 async function within<T>(p: Promise<T>, ms: number, said = ms): Promise<T> {
@@ -49,18 +70,21 @@ async function within<T>(p: Promise<T>, ms: number, said = ms): Promise<T> {
 }
 /**
  * Ends a child: its input is closed, so it ends its own servers (each in a process group of its own, which killing the
- * child would leave running), then its group is killed if it's still there. The caller has its result already.
+ * child would leave running), then it is asked to stop, then its group is killed. The caller has its result already.
  */
 async function stop(child: ChildProcess, cwd: string, ended: Promise<unknown>): Promise<void> {
   child.stdin?.end();
-  await within(ended, STOP_MS).catch(() => undefined);
-  if (child.pid && child.exitCode === null && child.signalCode === null) try { process.kill(-child.pid, "SIGKILL"); } catch { /* already gone */ }
+  for (const signal of ["SIGTERM", "SIGKILL"] as const) {
+    await within(ended, STOP_MS).catch(() => undefined);
+    if (!child.pid || child.exitCode !== null || child.signalCode !== null) break;
+    try { if (signal === "SIGTERM") child.kill(signal); else process.kill(-child.pid, signal); } catch { /* already gone */ }
+  }
   await rm(cwd, { recursive: true, force: true }).catch(() => undefined);
 }
 
 /** One child speaking JSON lines, from an empty folder of its own; stopped when `use` ends. */
 async function lines<T>(command: string, args: (cwd: string) => string[] | Promise<string[]>, env: NodeJS.ProcessEnv, timeoutMs: number,
-  use: (io: { send(m: unknown): void; onLine(cb: (m: Record<string, unknown>) => void): void; cwd: string; ended: Promise<string> }) => Promise<T>): Promise<T> {
+  use: (io: { send(m: unknown): void; close(): void; onLine(cb: (m: Record<string, unknown>) => void): void; cwd: string; ended: Promise<string> }) => Promise<T>): Promise<T> {
   const cwd = await realpath(await mkdtemp(join(tmpdir(), "follow-up-read-")));
   let child: ChildProcess | null = null; let timer: ReturnType<typeof setTimeout> | null = null; let closed: Promise<unknown> = Promise.resolve();
   try {
@@ -79,7 +103,7 @@ async function lines<T>(command: string, args: (cwd: string) => string[] | Promi
     p.stderr!.on("data", d => { err = (err + d).slice(-2000); }); p.stdin!.on("error", () => undefined);
     const ended = new Promise<string>(r => p.on("close", () => r(firstLine(err.split("\n").reverse().join("\n")))));
     closed = Promise.race([ended, new Promise(r => p.on("error", r))]);
-    return await Promise.race([use({ send: m => { p.stdin!.write(JSON.stringify(m) + "\n"); }, onLine: cb => { cbs.push(cb); }, cwd, ended }), failed]);
+    return await Promise.race([use({ send: m => { p.stdin!.write(JSON.stringify(m) + "\n"); }, close: () => { p.stdin!.end(); }, onLine: cb => { cbs.push(cb); }, cwd, ended }), failed]);
   } finally {
     if (timer) clearTimeout(timer);
     if (child) void stop(child, cwd, closed);
@@ -146,15 +170,10 @@ export function codexTools(servers: readonly string[], o: { command?: string; en
     return { tools: tools.flat(), errors };
   });
 }
-/**
- * The planned calls, each on its own server and in its own time. `others`: Codex's servers, off for this run unless read.
- * `onResult` has each call's result as soon as it's there: a slower call, or the run failing later, never costs it.
- */
-export async function codexReads(calls: readonly CliCall[], o: { command?: string; env?: NodeJS.ProcessEnv; others?: readonly CliServer[]; startMs?: number; onResult?: (call: number, result: CliResult) => void } = {}): Promise<CliResult[]> {
+/** The planned calls, each on its own server and in its own time. `others`: Codex's servers, off for this run unless read. */
+export async function codexReads(calls: readonly CliCall[], o: CliOptions = {}): Promise<CliResult[]> {
   refuseWrites(calls);
-  const startMs = o.startMs ?? START_MS;
-  const time = (c: CliCall) => (c.timeoutMs ?? TIMEOUT_MS) + startMs;
-  return codexSession({ ...o, timeoutMs: Math.max(...calls.map(time)) + startMs }, async (rpc, cwd) => {
+  return codexSession({ ...o, timeoutMs: runTime(calls, o) }, async (rpc, cwd) => {
     // A thread is what Codex hangs its connections on; no turn is ever started in it, so no model runs.
     const start = async (config: object) => await rpc("thread/start", { ephemeral: true, cwd, sandbox: "read-only", approvalPolicy: "never", config }) as { thread?: { id?: string } };
     const off = switchedOff((o.others ?? []).filter(s => !calls.some(c => c.server === s.name)));
@@ -162,6 +181,130 @@ export async function codexReads(calls: readonly CliCall[], o: { command?: strin
     const t = await start(off).catch(e => { if (e instanceof NoDirectReads || !Object.keys(off).length) throw e; return start({}); });
     const threadId = t?.thread?.id;
     if (!threadId) throw new Error("Codex started no session to read through.");
-    return Promise.all(calls.map((c, i) => within(rpc("mcpServer/tool/call", { threadId, server: c.server, tool: c.tool, arguments: c.args }), time(c)).then(resultOf, (e: Error): CliResult => { if (e instanceof NoDirectReads) throw e; return { ok: false, error: firstLine(e.message) }; }).then(r => { o.onResult?.(i, r); return r; })));
+    return Promise.all(calls.map((c, i) => within(rpc("mcpServer/tool/call", { threadId, server: c.server, tool: c.tool, arguments: c.args }), timeOf(c, o)).then(resultOf, (e: Error): CliResult => { if (e instanceof NoDirectReads) throw e; return { ok: false, error: firstLine(e.message) }; }).then(r => { o.onResult?.(i, r); return r; })));
   });
+}
+
+// ---------- Claude Code ----------
+
+/** What Claude Code says on its control channel when it can hand a program the server's own reply. */
+const CLAUDE_CAN = "mcp_call_result_not_for_model_v1";
+export async function claudeReads(calls: readonly CliCall[], o: CliOptions & { env: NodeJS.ProcessEnv; mcp: string | null }): Promise<CliResult[]> {
+  refuseWrites(calls);
+  const args = ["-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose", "--no-session-persistence", "--setting-sources", "", "--disable-slash-commands", "--tools", "", ...(o.mcp ? ["--mcp-config", o.mcp] : [])];
+  return lines(o.command ?? "claude", () => args, o.env, runTime(calls, o) + CLAUDE_HELLO_MS, async io => {
+    let n = 0; const waiting = new Map<string, (r: { subtype?: string; response?: unknown; error?: string }) => void>();
+    io.onLine(m => { const r = m.type === "control_response" ? m.response as { request_id?: string; subtype?: string; response?: unknown; error?: string } : null; if (r?.request_id) { waiting.get(r.request_id)?.(r); waiting.delete(r.request_id); } });
+    let greeted = false;
+    const gone = io.ended.then(e => { const why = `Claude Code ended early${e ? `: ${e}` : "."}`; throw greeted ? new Error(why) : new NoDirectReads(why, false); });
+    gone.catch(() => undefined);
+    const ask = (request: object) => Promise.race([gone, new Promise<{ subtype?: string; response?: unknown; error?: string }>(resolve => { const id = `fu-${++n}`; waiting.set(id, resolve); io.send({ type: "control_request", request_id: id, request }); })]);
+    // One that doesn't know the handshake may stay silent: this round reads another way instead of holding the morning.
+    const init = await within(ask({ subtype: "initialize" }), CLAUDE_HELLO_MS).catch(e => { throw e instanceof NoDirectReads ? e : new NoDirectReads("Claude Code didn't answer.", false); });
+    const can = (init.response as { capabilities?: unknown } | undefined)?.capabilities;
+    if (!Array.isArray(can) || !can.includes(CLAUDE_CAN)) throw new NoDirectReads("This Claude Code can't make a read itself.");
+    greeted = true;
+    return Promise.all(calls.map((c, i) => within(ask({ subtype: "mcp_call", tool: toolPrefix(c.server) + c.tool, arguments: c.args, result_not_for_model: true }), timeOf(c, o))
+      .then((r): CliResult => r.subtype === "success" ? resultOf(r.response) : { ok: false, error: firstLine(r.error ?? "") || "The tool failed." }, (e: Error): CliResult => ({ ok: false, error: firstLine(e.message) })).then(r => { o.onResult?.(i, r); return r; })));
+  });
+}
+
+// ---------- Pi ----------
+
+/** Pi's name for a server's tool: every character but letters, digits and _ becomes _. */
+export const piTool = (server: string, tool: string) => `mcp__${server.replace(/[^A-Za-z0-9_]/g, "_")}__${tool.replace(/[^A-Za-z0-9_]/g, "_")}`;
+/** The extension Pi loads for one read run: a model that is this script, and the one tool it calls. */
+export const PI_EXTENSION = `
+import { readFileSync, writeFileSync } from "node:fs";
+import { createAssistantMessageEventStream } from "@earendil-works/pi-ai";
+const job = JSON.parse(readFileSync(process.env.FOLLOW_UP_READS, "utf8"));
+const zero = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 };
+export default function (pi) {
+  let asked = false;
+  pi.registerProvider("follow-up-reads", { baseUrl: "http://127.0.0.1:9", apiKey: "none", api: "follow-up-reads",
+    models: [{ id: "script", name: "script", reasoning: false, input: ["text"], cost: zero, contextWindow: 100000, maxTokens: 4096 }],
+    streamSimple: model => {
+      const s = createAssistantMessageEventStream();
+      const m = { role: "assistant", content: [], api: model.api, provider: model.provider, model: model.id, usage: { ...zero, totalTokens: 0, cost: { ...zero, total: 0 } }, stopReason: "stop", timestamp: Date.now() };
+      queueMicrotask(() => {
+        s.push({ type: "start", partial: m });
+        if (!asked) {
+          asked = true;
+          const toolCall = { type: "toolCall", id: "read", name: "follow_up_read", arguments: {} };
+          m.content.push(toolCall); m.stopReason = "toolUse";
+          s.push({ type: "toolcall_start", contentIndex: 0, partial: m }); s.push({ type: "toolcall_end", contentIndex: 0, toolCall, partial: m }); s.push({ type: "done", reason: "toolUse", message: m });
+        } else {
+          m.content.push({ type: "text", text: "done" });
+          s.push({ type: "text_start", contentIndex: 0, partial: m }); s.push({ type: "text_end", contentIndex: 0, content: "done", partial: m }); s.push({ type: "done", reason: "stop", message: m });
+        }
+        s.end();
+      });
+      return s;
+    } });
+  pi.registerTool({ name: "follow_up_read", label: "Read", description: "Follow-up's planned reads", parameters: { type: "object", properties: {} }, reachesTools: () => [],
+    async execute(_id, _params, _signal, _update, ctx) {
+      const of = p => pi.getAllTools().filter(t => t.name.startsWith(p)).map(t => ({ name: t.name, description: t.description, inputSchema: t.parameters, annotations: t.annotations }));
+      const until = job.until || Date.now() + job.waitMs;
+      // Cleared once the call answers: Pi doesn't end while a timer is left.
+      const within = (c, p) => { let timer; return Promise.race([p, new Promise(r => { timer = setTimeout(r, c.ms, fail(c.late)); })]).finally(() => clearTimeout(timer)); };
+      const fail = text => ({ isError: true, content: [{ type: "text", text }] });
+      // Each server is waited for on its own, so one that never connects holds only its own calls
+      // (reachesTools is empty for that: with "all", Pi waits for every server before it runs this).
+      const ready = async p => { while (Date.now() < until && !of(p).length) await new Promise(r => setTimeout(r, 50)); return of(p); };
+      const lists = new Map(job.prefixes.map(p => [p, ready(p)]));
+      const run = async c => {
+        const tools = await lists.get(c.prefix);
+        if (!tools.length) return fail("Pi couldn't connect to it.");
+        const t = tools.find(x => x.name === c.name);
+        if (!t || (t.annotations && t.annotations.readOnlyHint === false)) return fail(t ? "That tool changes things." : "Pi doesn't have that tool now.");
+        const r = await ctx.executeTool(c.name, c.args);
+        return { isError: r.isError === true, content: r.result && r.result.content };
+      };
+      const results = await Promise.all(job.calls.map(c => within(c, run(c).catch(e => fail(String(e && e.message || e))))));
+      const tools = (await Promise.all(lists.values())).flat();
+      writeFileSync(job.out, JSON.stringify({ tools, results }), { mode: 0o600 });
+      return { content: [{ type: "text", text: "ok" }] };
+    } });
+}
+`;
+type PiOut = { tools: { name: string }[]; results: unknown[] };
+async function piRun(servers: readonly string[], calls: readonly CliCall[], o: CliOptions, waitMs: number, timeoutMs: number, until?: number): Promise<PiOut> {
+  // Everything Pi writes and reads for this run is in the run's own folder, gone afterwards.
+  const files = await mkdtemp(join(tmpdir(), "follow-up-pi-"));
+  try {
+    const [job, out, ext] = ["job.json", "out.json", "reads.ts"].map(f => join(files, f));
+    await writeFile(ext, PI_EXTENSION, { mode: 0o600 });
+    await writeFile(job, JSON.stringify({ out, waitMs, until, prefixes: servers.map(s => piTool(s, "")), calls: calls.map(c => ({ prefix: piTool(c.server, ""), name: piTool(c.server, c.tool), args: c.args, ms: timeOf(c, o), late: late(timeOf(c, o)) })) }), { mode: 0o600 });
+    let failed: Error | null = null;
+    const why = await lines(o.command ?? "pi", async cwd => {
+      // Pi starts every server it has on. A project entry in the run's own folder turns the ones not read off, for this run.
+      const off = Object.fromEntries((o.others ?? []).filter(s => !servers.includes(s.name)).map(s => [s.name, { enabled: false }]));
+      await mkdir(join(cwd, ".pi"), { mode: 0o700 });
+      await writeFile(join(cwd, ".pi", "mcp.json"), JSON.stringify({ mcpServers: off }), { mode: 0o600 });
+      return ["-p", "--approve", "--no-extensions", "-e", "builtin:mcp", "-e", ext, "--tools", "follow_up_read", "--no-skills", "--no-prompt-templates", "--no-context-files", "--no-session", "--model", "follow-up-reads/script", "read"];
+    },
+      { ...(o.env ?? process.env), FOLLOW_UP_READS: job }, timeoutMs, async io => { io.close(); return io.ended; }).catch(e => { failed = e as Error; return ""; });
+    const text = await readFile(out, "utf8").catch(() => null);
+    // What it wrote counts, also when Pi itself was slow to end.
+    if (text === null && failed) throw failed;
+    if (text === null) throw new NoDirectReads(`Pi couldn't make the read${why ? `: ${why}` : "."}`);
+    return JSON.parse(text) as PiOut;
+  } finally { await rm(files, { recursive: true, force: true }).catch(() => undefined); }
+}
+/** `timeoutMs` is the whole wait, Pi's own start included (Settings opening), as codexTools. */
+export async function piTools(servers: readonly string[], o: CliOptions & { timeoutMs?: number } = {}): Promise<CliTools> {
+  const each = o.timeoutMs ?? TIMEOUT_MS;
+  // The servers' part ends a little earlier, so the ones that answered are still written down in time.
+  const r = o.timeoutMs === undefined ? await piRun(servers, [], o, each, each + START_MS) : await piRun(servers, [], o, each, each, Date.now() + each * 0.9);
+  const errors: Record<string, string> = {};
+  const tools = servers.flatMap(server => {
+    const p = piTool(server, ""), mine = r.tools.filter(t => t.name.startsWith(p));
+    if (!mine.length) errors[server] = "Pi couldn't connect to it.";
+    return parseReadTools(JSON.stringify(mine.map(t => ({ ...t, name: t.name.slice(p.length), server_name: server }))), true).filter(t => !isWriteShaped(t.name));
+  });
+  return { tools, errors };
+}
+export async function piReads(calls: readonly CliCall[], o: CliOptions = {}): Promise<CliResult[]> {
+  refuseWrites(calls);
+  return (await piRun([...new Set(calls.map(c => c.server))], calls, o, o.startMs ?? START_MS, runTime(calls, o))).results.map(resultOf);
 }
