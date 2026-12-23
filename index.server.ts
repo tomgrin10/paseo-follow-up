@@ -184,7 +184,7 @@ import { isLoaded, activeWindowMs, DEFAULT_ACTIVE_WINDOW_DAYS, markInUse, ownTur
 import { DEFAULT_MAX_AUTO_SENDS } from "./shared/send-decision";
 import { ACTIVE_SCOPE_MIGRATION, PRUNE_MIGRATION, turnAutoSendOn, autoSendsByDefault, FOLLOW_EVERY_MIGRATION, followsByDefault, followsEvery, migrateFollowEvery, optedOut } from "./shared/settings";
 import { Overseer, OVERSEER_TOOLS, type OverseerPaseo, type OverseerTool, providerModel } from "./server/overseer";
-import { isOverseerAgent, OVERSEER_LABEL } from "./shared/overseer";
+import { OVERSEER_LABEL } from "./shared/overseer";
 import { assistantCaller, assistantHolder } from "./server/assistant-caller";
 import { mayAct } from "./server/may-act";
 import { withDaemon } from "./server/daemon";
@@ -4307,7 +4307,7 @@ export default function contribute(host: PluginServerContext) {
     if (!/^[\w-]+$/.test(agentId)) throw new Error("Unsupported agent identity.");
     const agent = (await paseo.agents.ref(agentId).refresh())?.agent;
     if (!agent?.workspaceId || agent.archivedAt) throw new Error("Cannot locate the caller's workspace.");
-    if (tool === "start_workspace" && isOverseerAgent(agent.labels)) throw new Error("start_workspace is a tool of its own here, not an action: call it directly.");
+    if (tool === "start_workspace" && await assistantCaller(agent, currentAssistant)) throw new Error("start_workspace is a tool of its own here, not an action: call it directly.");
     await mayAct(tool, agent, await store.snapshot(), async id => (await paseo.agents.ref(id).refresh())?.agent);
     const result = await agentActions.run(agentId, tool as AgentTool, args);
     void engine.nudge(agent.workspaceId);
