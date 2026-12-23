@@ -28,6 +28,8 @@ export type Recommended = {
   by?: string;
   /** The oldest Paseo minor it runs on (0.x), when newer than Follow-up's own: an older one isn't offered it. */
   minPaseo?: number;
+  /** Its owner/name in Paseo's plugin list: offered only while the version pinned there can be installed (server/listed-plugin.ts). */
+  listed?: string;
   command: string;
   url: string;
   /** The plugin's own icon (its README's), and a host icon while it loads or offline. */
@@ -52,7 +54,7 @@ export const WORKS_WELL: readonly Recommended[] = [
   },
   {
     // The reviewed copy in Paseo's plugin list (a pinned git commit, no npm package). A fork keeps the id, so it counts.
-    id: "paseo-mcp-proxy", name: "MCP Proxy", source: "plugins.paseo.sh/lerenn/mcp-proxy", from: "lerenn/mcp-proxy from Paseo's plugin list", by: "lerenn", minPaseo: 17,
+    id: "paseo-mcp-proxy", name: "MCP Proxy", source: "plugins.paseo.sh/lerenn/mcp-proxy", from: "lerenn/mcp-proxy from Paseo's plugin list", by: "lerenn", minPaseo: 17, listed: "lerenn/mcp-proxy",
     command: "paseo plugin install plugins.paseo.sh/lerenn/mcp-proxy", url: "https://github.com/lerenn/paseo-mcp-proxy",
     image: "https://raw.githubusercontent.com/lerenn/paseo-mcp-proxy/main/assets/icon.png", icon: "Plug",
     lineKey: "onboarding.worksWell.mcpProxyLine",
@@ -78,6 +80,8 @@ export const worksWellViewSchema = lazySchema(() => z.object({
   })),
   /** Whether this Paseo can install a plugin for Follow-up (the one-click Install); else the command. */
   canInstall: z.boolean(),
+  /** A plugin isn't listed yet because its version in Paseo's list is still being checked: an open list reads again soon. */
+  checking: z.boolean().optional(),
   checkedAt: z.string(),
 }));
 export type WorksWellView = z.infer<typeof worksWellViewSchema>;
@@ -92,10 +96,13 @@ export function runsOn(p: Pick<Recommended, "minPaseo">, paseo: string | null | 
 }
 
 /** The view from what the worker read. `rows` null: the list couldn't be read (unknown). A running install wins. */
-export function worksWellState(input: { rows: readonly PluginRow[] | null; installing: ReadonlySet<string>; errors: Readonly<Record<string, string>>; canInstall: boolean; now: number; paseo?: string | null }): WorksWellView {
+export function worksWellState(input: { rows: readonly PluginRow[] | null; installing: ReadonlySet<string>; errors: Readonly<Record<string, string>>; canInstall: boolean; now: number; paseo?: string | null; builds?: (slug: string) => boolean | null; busy?: (slug: string) => boolean }): WorksWellView {
+  // One that isn't installed is offered only once its listed version is known to install; an installed one is itself.
+  const offered = (p: Recommended) => runsOn(p, input.paseo) && (!p.listed || input.builds?.(p.listed) === true || input.installing.has(p.id) || !!input.rows?.some(r => r.id === p.id));
+  const checking = WORKS_WELL.some(p => p.listed && !offered(p) && runsOn(p, input.paseo) && input.busy?.(p.listed));
   return {
-    canInstall: input.canInstall, checkedAt: new Date(input.now).toISOString(),
-    plugins: WORKS_WELL.filter(p => runsOn(p, input.paseo)).map(p => {
+    ...checking ? { checking } : {}, canInstall: input.canInstall, checkedAt: new Date(input.now).toISOString(),
+    plugins: WORKS_WELL.filter(offered).map(p => {
       const state: WorksState = input.installing.has(p.id) ? "installing" : !input.rows ? "unknown" : input.rows.some(r => r.id === p.id) ? "installed" : "absent";
       const error = state === "absent" ? input.errors[p.id] : undefined;
       // The view is the agent's too: its words in English (agent text stays English, docs/translations.md).
@@ -142,10 +149,10 @@ export const UNKNOWN_RETRIES = 5;
 
 /**
  * Whether the open list reads again soon: while an install it started runs, and a few times while Paseo's plugin list
- * reads `unknown` (`unknownReads` in a row so far). Never for the idle view (invariant 18).
+ * reads `unknown` (`unknownReads` in a row so far) or a listed version is being checked. Never for the idle view (invariant 18).
  */
 export function worksWellPolls(view: WorksWellView | null | undefined, unknownReads: number): boolean {
   const plugins = view?.plugins ?? [];
-  return plugins.some(p => p.state === "installing") || (plugins.some(p => p.state === "unknown") && unknownReads < UNKNOWN_RETRIES);
+  return plugins.some(p => p.state === "installing") || (!!view?.checking && unknownReads < UNKNOWN_RETRIES) || (plugins.some(p => p.state === "unknown") && unknownReads < UNKNOWN_RETRIES);
 }
 export const stepOn = (steps: readonly OnboardingStep[], saved: OnboardingStep): OnboardingStep => steps.includes(saved) ? saved : steps[steps.length - 1];

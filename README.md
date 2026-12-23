@@ -269,7 +269,7 @@ Settings → General) installs each with one click through Paseo's own plugin in
   compact at a safe point, so they keep their place; its Session Guard pauses them at your plan's limit and resumes
   them after the reset.
 - [MCP Proxy](https://paseo.sh/plugins/lerenn/mcp-proxy), by lerenn: one place to connect and sign in to Linear, Slack
-  and other tools, for all your agents.
+  and other tools, for all your agents. It shows once Paseo's plugin list has a version that installs.
 
 A plugin you already have doesn't show, and nothing asks again. With the
 [Dictation](https://github.com/tomgrin10/paseo-dictation) plugin, Follow-up's text boxes get a mic too: answers,

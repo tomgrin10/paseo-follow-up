@@ -33,7 +33,7 @@ export function useWorksWell() {
   const read = useRpc(worksWellRpc);
   return useQuery({
     queryKey: worksWellKey, staleTime: 0, refetchOnWindowFocus: true, retry: false,
-    queryFn: async () => { const v = await read({}); unknownReads = v.plugins.some(p => p.state === "unknown") ? unknownReads + 1 : 0; return v; },
+    queryFn: async () => { const v = await read({}); unknownReads = v.checking || v.plugins.some(p => p.state === "unknown") ? unknownReads + 1 : 0; return v; },
     refetchInterval: q => worksWellPolls(q.state.data as WorksWellView | undefined, unknownReads) ? POLL_MS : false,
   });
 }

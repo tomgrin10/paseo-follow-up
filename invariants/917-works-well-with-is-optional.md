@@ -11,5 +11,7 @@
    you, Home or a notice. The list is read only while on screen. 2026-12-16, the developer: "I recommend using follow
    up with Navigator because it helps navigate between the pages, pull requests ... maybe a setup page for that". 2026-12-23: "also make mcp proxy in the 'works best with' list". MCP Proxy is someone else's
    plugin: its card says by whom, the Approve row says it comes from Paseo's plugin list, and a Paseo older than it needs
-   (`minPaseo`) isn't offered it.
+   (`minPaseo`) isn't offered it. A card that fails on click is worse than no card: it is offered only once the version
+   Paseo's list pins declares the build step its packages need (`ListedPlugin`, `server/listed-plugin.ts`); not known is
+   not offered, and it appears by itself once the listing moves on.
    Guarded by `tests/works-well.test.ts` and `scripts/screenshots.mjs --only works-well`.

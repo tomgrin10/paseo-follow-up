@@ -370,7 +370,7 @@ nothing. On 0.15 there is no `client.subscribe`, and the client polls the RPCs a
 `follow.send-to-paseo` is read only while Send to Paseo's card is on screen (setup's step, Settings → Chats & display),
 every 5 s until it works, from a 10 s cache in the worker; never on Home or a timer of the worker's own.
 `follow.works-well` is read only while Works well with is on screen (setup's last step, Settings → General), every 2 s
-only while an install it started runs, from a 10 s cache.
+only while an install it started runs (a few times while a listed version is being checked), from a 10 s cache.
 
 ## Client RPCs by surface
 

@@ -7,6 +7,7 @@ import { readFileSync } from "node:fs";
 import { UNKNOWN_RETRIES, WORKS_WELL, setupSteps, stepOn, worksWellCards, worksWellLine, worksWellPolls, worksWellState, worksWellStepShown, type WorksWellView } from "../shared/works-well";
 import { ONBOARDING_STEPS } from "../shared/onboarding";
 import { WorksWell } from "../server/works-well";
+import { LIST_URL, ListedPlugin, NO_MS, RETRY_MS } from "../server/listed-plugin";
 import { AgentActions } from "../server/agent-actions";
 import { RPC_TOOLS } from "../server/agent-parity";
 import { OUTSIDE_CODE, outsideCode } from "../shared/approvals";
@@ -16,7 +17,9 @@ const NOW = Date.parse("2026-03-02T10:00:00Z");
 const read = (path: string) => readFileSync(new URL(`../${path}`, import.meta.url), "utf8");
 /** Every recommended plugin, as rows of Paseo's list. */
 const ALL = WORKS_WELL.map(p => ({ id: p.id }));
-const base = { installing: new Set<string>(), errors: {}, canInstall: true, now: NOW };
+const base = { installing: new Set<string>(), errors: {}, canInstall: true, now: NOW, builds: () => true };
+/** A listed version that is known to install. */
+const listed = { builds: async () => true, peek: () => true, busy: () => false };
 const stateOf = (view: WorksWellView, id: string) => view.plugins.find(p => p.id === id)!.state;
 
 test("works-well: the command installs the source Install sends, and the approval row says where it comes from", () => {
@@ -40,11 +43,11 @@ test("works-well: a Paseo too old for a plugin isn't offered it; an unknown vers
 
 test("works-well service: reads Paseo's version once, and a failed read hides nothing", async () => {
   let asked = 0;
-  const old = new WorksWell({ listPlugins: async () => [], install: async () => undefined, paseo: async () => { asked += 1; return "0.15.4"; } });
+  const old = new WorksWell({ listed, listPlugins: async () => [], install: async () => undefined, paseo: async () => { asked += 1; return "0.15.4"; } });
   assert.equal((await old.view(true)).plugins.length, 2);
   await old.view(true);
   assert.equal(asked, 1);
-  const away = new WorksWell({ listPlugins: async () => [], install: async () => undefined, paseo: async () => { throw new Error("daemon away"); } });
+  const away = new WorksWell({ listed, listPlugins: async () => [], install: async () => undefined, paseo: async () => { throw new Error("daemon away"); } });
   assert.equal((await away.view(true)).plugins.length, 3);
 });
 
@@ -106,6 +109,7 @@ function service(rows: { id: string }[] | null = [{ id: "follow-up" }]) {
   // Set: Paseo's install holds until the test releases it (an event, never a fixed wait).
   let gate: Promise<void> | null = null;
   const ww = new WorksWell({
+    listed,
     listPlugins: async fresh => { calls.push(fresh ? "list:fresh" : "list"); if (!list) throw new Error("daemon away"); return list; },
     install: async source => { calls.push(`install:${source}`); await gate; list = [...(list ?? []), { id: WORKS_WELL.find(p => p.source === source)!.id }]; },
   });
@@ -137,7 +141,7 @@ test("works-well service: installs only an absent, recommended plugin", async ()
 });
 
 test("works-well service: no installer means the command, never a throw on read", async () => {
-  const ww = new WorksWell({ listPlugins: async () => [], install: null });
+  const ww = new WorksWell({ listed, listPlugins: async () => [], install: null });
   assert.equal((await ww.view()).canInstall, false);
   await assert.rejects(() => ww.install("smart-session"), /paseo plugin install npm:paseo-smart-session/);
 });
@@ -199,7 +203,7 @@ function deferred<T>() { let resolve!: (v: T) => void; const p = new Promise<T>(
 test("works-well service: a read that started before an install finished never hides the install", async () => {
   const pending: { fresh: boolean; d: ReturnType<typeof deferred<Rows>> }[] = [];
   const done = deferred<void>();
-  const ww = new WorksWell({ listPlugins: fresh => { const d = deferred<Rows>(); pending.push({ fresh: !!fresh, d }); return d.p; }, install: () => done.p });
+  const ww = new WorksWell({ listed, listPlugins: fresh => { const d = deferred<Rows>(); pending.push({ fresh: !!fresh, d }); return d.p; }, install: () => done.p });
   const start = ww.install("smart-session");
   await until(() => pending.length === 1);
   pending[0].d.resolve([]);
@@ -219,7 +223,7 @@ test("works-well service: Install checks a fresh, completed list, never the cach
   let list: Rows = [];
   const installs: string[] = [];
   let slow: ReturnType<typeof deferred<Rows>> | null = null;
-  const ww = new WorksWell({ listPlugins: () => slow ? slow.p : Promise.resolve(list), install: async s => { installs.push(s); } });
+  const ww = new WorksWell({ listed, listPlugins: () => slow ? slow.p : Promise.resolve(list), install: async s => { installs.push(s); } });
   await ww.view();
   list = [{ id: "smart-session" }];
   slow = deferred<Rows>();
@@ -233,10 +237,74 @@ test("works-well service: Install checks a fresh, completed list, never the cach
 test("works-well service: two Installs at once start one install", async () => {
   const gate = deferred<Rows>();
   let installs = 0;
-  const ww = new WorksWell({ listPlugins: () => gate.p, install: async () => { installs += 1; } });
+  const ww = new WorksWell({ listed, listPlugins: () => gate.p, install: async () => { installs += 1; } });
   const a = ww.install("smart-session"); const b = ww.install("smart-session");
   gate.resolve([]);
   await Promise.all([a, b]);
   await ww.settled();
   assert.equal(installs, 1);
+});
+
+// ---------- a listed version that doesn't install is never offered ----------
+
+const COMMIT = "a".repeat(40);
+/** Paseo's list and GitHub, as this plugin's two reads see them. */
+function lists(o: { build?: string[][]; status?: number; body?: string } = {}) {
+  const urls: string[] = [];
+  const reply = (status: number, body: unknown) => ({ ok: status < 400, status, text: async () => typeof body === "string" ? body : JSON.stringify(body) });
+  const state = { ...o };
+  return { urls, state, fetch: async (url: string) => {
+    urls.push(url);
+    if (state.status) return reply(state.status, "");
+    if (url.startsWith(LIST_URL)) return reply(200, state.body ?? { artifact: { kind: "git", remote: "https://github.com/example/tools.git", commit: COMMIT } });
+    return reply(200, { id: "paseo-mcp-proxy", ...state.build ? { build: state.build } : {} });
+  } };
+}
+
+test("works-well: a listed version that declares no build step is known not to install; one that does, is", async () => {
+  let now = NOW; const l = lists(); const p = new ListedPlugin({ fetch: l.fetch, now: () => now });
+  assert.equal(p.peek("example/tools"), null, "not read yet is not known");
+  const [a, b] = await Promise.all([p.builds("example/tools"), p.builds("example/tools")]);
+  assert.deepEqual([a, b, p.peek("example/tools")], [false, false, false]);
+  assert.deepEqual(l.urls, [`${LIST_URL}/example/tools.json`, `https://raw.githubusercontent.com/example/tools/${COMMIT}/paseo-plugin.json`], "one read, of the commit the list pins");
+  l.state.build = [["npm", "ci"]];
+  assert.equal(await p.builds("example/tools"), false, "a no is kept a while");
+  now += NO_MS + 1;
+  assert.equal(await p.builds("example/tools"), true, "the listing moved on: offered with no Follow-up update");
+  now += 100 * NO_MS; await p.builds("example/tools");
+  assert.equal(l.urls.length, 4, "a yes is not asked again");
+});
+
+test("works-well: a list that can't be read is not a yes, and is asked again later", async () => {
+  for (const bad of [{ status: 503 }, { body: "<html>" }, { body: JSON.stringify({ artifact: { kind: "git", remote: "https://example.com/x/y.git", commit: COMMIT } }) }]) {
+    let now = NOW; const l = lists({ build: [["npm", "ci"]], ...bad }); const p = new ListedPlugin({ fetch: l.fetch, now: () => now });
+    assert.equal(await p.builds("example/tools"), null);
+    const asked = l.urls.length; await p.builds("example/tools");
+    assert.equal(l.urls.length, asked, "not hammered");
+    l.state.status = undefined; l.state.body = undefined; now += RETRY_MS + 1;
+    assert.equal(await p.builds("example/tools"), true);
+  }
+});
+
+test("works-well: MCP Proxy is hidden until its listed version installs, then shows; the others never wait for it", async () => {
+  const l = lists(); let now = NOW; const installs: string[] = [];
+  const s = new WorksWell({ listPlugins: async () => [], install: async source => { installs.push(source); }, now: () => now, listed: new ListedPlugin({ fetch: l.fetch, now: () => now }) });
+  const first = await s.view(true);
+  assert.deepEqual(first.plugins.map(p => p.id), ["paseo-switcher", "smart-session"]);
+  assert.equal(first.checking, true); assert.equal(worksWellPolls(first, 0), true, "the open list looks again"); assert.equal(worksWellPolls(first, UNKNOWN_RETRIES), false);
+  await until(async () => !(await s.view(true)).checking, "the check ends");
+  assert.equal(worksWellPolls(await s.view(true), 0), false);
+  await assert.rejects(s.install("paseo-mcp-proxy"), /can't be installed right now/, "an agent's request says so too");
+  assert.deepEqual(installs, []);
+  l.state.build = [["npm", "ci"]]; now += NO_MS + 1;
+  await until(async () => (await s.view(true)).plugins.length === 3, "it shows");
+  await s.install("paseo-mcp-proxy"); await s.settled();
+  assert.deepEqual(installs, ["plugins.paseo.sh/lerenn/mcp-proxy"]);
+});
+
+test("works-well: with MCP Proxy installed nothing outside is asked, and it is listed as installed", async () => {
+  const l = lists();
+  const s = new WorksWell({ listPlugins: async () => ALL, install: null, listed: new ListedPlugin({ fetch: l.fetch }) });
+  assert.equal(stateOf(await s.view(true), "paseo-mcp-proxy"), "installed");
+  assert.deepEqual(l.urls, []);
 });
