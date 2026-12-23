@@ -1,0 +1,1 @@
+- "You replied" stays after a reload on every row and card, and an image in a Reply is checked against the agent that will read it.
