@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { cacheAge } from "../shared/cache-age";
+import { githubRepoOf } from "../shared/forge";
 
 /**
  * Whether the version Paseo's plugin list pins can be installed (`works-well-with-is-optional`). Paseo installs a git
@@ -17,7 +18,7 @@ export const RETRY_MS = 60_000;
 const TIMEOUT_MS = 8_000;
 const MAX_CHARS = 1_000_000;
 
-const entrySchema = z.object({ artifact: z.object({ kind: z.literal("git"), remote: z.string().regex(/^https:\/\/github\.com\/[\w.-]+\/[\w.-]+$/), commit: z.string().regex(/^[0-9a-f]{40}$/) }) });
+const entrySchema = z.object({ artifact: z.object({ kind: z.literal("git"), remote: z.string().startsWith("https://"), commit: z.string().regex(/^[0-9a-f]{40}$/) }) });
 const manifestSchema = z.object({ build: z.array(z.array(z.string())).min(1).optional() });
 
 export type ListedPluginDeps = { fetch: (url: string, init: { signal: AbortSignal }) => Promise<{ ok: boolean; status: number; text(): Promise<string> }>; now?: () => number; log?: (line: string) => void;
@@ -52,7 +53,8 @@ export class ListedPlugin {
   private async read(slug: string): Promise<boolean> {
     const base = this.deps.base ?? process.env.FOLLOW_UP_PLUGIN_LIST;
     const { artifact } = entrySchema.parse(await this.json(`${base ?? LIST_URL}/${slug}.json`));
-    const repo = artifact.remote.replace("https://github.com/", "").replace(/\.git$/, "");
+    const repo = githubRepoOf(artifact.remote);
+    if (!repo) throw new Error("its listed source isn't a GitHub repository");
     return !!manifestSchema.parse(await this.json(`${base ? `${base}/manifests` : "https://raw.githubusercontent.com"}/${repo}/${artifact.commit}/paseo-plugin.json`)).build;
   }
 
