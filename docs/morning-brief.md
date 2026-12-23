@@ -292,6 +292,30 @@ and Something else.
 - **In Settings it folds** to one line with Connect another once all three are connected; the chat keeps the whole card.
   Sources turned off by the developer: no card.
 
+**Through MCP Proxy instead** (`server/mcp-proxy.ts`; invariant NNNN, `connect-through-mcp-proxy`): beside the line about
+claude.ai, a way to connect for every agent, and a way back. Without a claude.ai account it is the way there is, so the
+card opens on it. The choice is the worker's (`through` in the view), the same in the chat and in Settings.
+
+- **Offered only where it works** (`McpProxy.view`): MCP Proxy is installed and answers `mcp-proxy.endpoint`, or the
+  version in Paseo's list installs and has that RPC (`ListedPlugin.has`), which gives the one-click install
+  (`WorksWell.install`). Else nothing about it shows. Behind the developer's own endpoint it is offered only when that
+  endpoint is MCP Proxy's.
+- **Only Linear.** Its MCP server registers a client by itself. Slack and Google need an app of the developer's own
+  first, so their rows stay on claude.ai and the line says which is which.
+- **Connect** adds Linear's own MCP server to MCP Proxy unless it is there, links the endpoint and starts the sign-in,
+  which MCP Proxy keeps with its tokens. A server the developer gave to one group of workspaces, or turned off there, is
+  never doubled: the row says so.
+- **The sign-in opens in a Paseo browser tab** (Paseo's desktop app, in the Assistant's workspace), where the last page,
+  on localhost, reaches the host from any machine. Under the row, always: open it in the usual browser instead, for a page
+  that refuses embedded browsers. There the last page doesn't load when Paseo runs on another machine; a line says to paste
+  its address on MCP Proxy's page. Whichever finishes first turns the row green (`followSignIns`).
+- **Read beside the usual host.** MCP Proxy's endpoint and key file path are `sources.linked` in `morning-brief.json`,
+  apart from the developer's own `sources.endpoint`, which stays exclusive. Its servers are listed as `MCP Proxy <name>`
+  and each read goes to the host that listed the server (`SourceDirectory.useLinked`). When it doesn't answer, its
+  sources say so and the others go on.
+
+Renders and both sign-ins against a stand-in tracker: `scripts/screenshots.mjs --only connect-mcp-proxy --mcp-proxy <checkout>`.
+
 Setup only finds and tests what the developer's agents already have (invariant 1298, `setup-only-finds-connections`): it never adds a
 server to an agent CLI, starts a login, or asks for a server address, a key or the address a sign-in ended on. A test
 asks the CLI for health again before saying Sign in first (a sign-in made elsewhere counts), and a failed listing turn's

@@ -59,5 +59,8 @@ export async function fakeOauthMcp({ issues = 23 } = {}) {
   });
   await new Promise(resolve => server.listen(0, "127.0.0.1", resolve));
   base = `http://127.0.0.1:${server.address().port}`;
-  return { base, mcp: `${base}/mcp`, list: `${base}/plugin-list`, world, log, close: () => { server.closeAllConnections?.(); server.close(); } };
+  return {
+    base, mcp: `${base}/mcp`, list: `${base}/plugin-list`, world, log,
+    close: () => { server.closeAllConnections?.(); server.close(); },
+  };
 }

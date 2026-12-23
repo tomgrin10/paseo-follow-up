@@ -41,6 +41,7 @@ const KNOWN: Record<string, string> = {
   "server/issue-triage.ts cache": `${FEW}one per search shown`,
   "server/job-runs.ts jobs": `${FEW}one per kind of job`,
   "server/landed-closes.ts readAt": `${GAP}PRs, one number each`,
+  "server/listed-plugin.ts files": `${FEW}one per file asked of a recommended plugin`,
   "server/listed-plugin.ts known": `${FEW}one per recommended plugin`,
   "server/message-queue.ts channels": `${FEW}one per kind of message`,
   "server/message-queue.ts lastEnqueue": `${GAP}message keys, one number each`,

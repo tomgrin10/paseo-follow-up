@@ -29,8 +29,14 @@ export default {
 };
 
 const PLUGIN = "paseo-mcp-proxy";
-/** Paseo's desktop app to the page: only then does a plugin get `navigation.openBrowser`, whose tab is a `<webview>`. */
-const DESKTOP_APP = () => { window.paseoDesktop = {}; };
+/**
+ * Paseo's desktop app to the page, as far as its web build asks: its settings (it runs no daemon of its own here) and its
+ * events. Only then does a plugin get `navigation.openBrowser`.
+ */
+const DESKTOP_APP = () => {
+  const settings = { releaseChannel: "stable", updates: { mode: "off" }, daemon: { manageBuiltInDaemon: false, keepRunningAfterQuit: false } };
+  window.paseoDesktop = { platform: "linux", invoke: async command => (/_desktop_settings$/.test(command) ? settings : null), events: { on: async () => () => {} } };
+};
 
 async function proxyShots({ shoot, call, cli, home }) {
   const { arg, clockFile, DESKTOP, log, openHome, openSettingsAt, PHONE, scrollsSideways, setDaemonClock, until } = kit;
@@ -125,7 +131,11 @@ async function proxyShots({ shoot, call, cli, home }) {
     await r.fulfill({ status: reply.status, contentType: "text/html", body: await reply.text() });
   };
   const allow = async p => { await p.locator("#allow").click(); await p.getByText("Connected. Return to Paseo.").waitFor(); };
-  const paseoTab = async page => { const w = page.locator(`webview[src^="${SIGN_IN}"]`).first(); await w.waitFor({ state: "attached" }); return await w.getAttribute("src"); };
+  /** The address the Paseo tab was opened with. The web build keeps the tab but can't draw its page (only the desktop app has a webview). */
+  const paseoTab = async page => {
+    let url; await until("the Paseo tab is open", async () => (url = await page.evaluate(at => Object.values(JSON.parse(localStorage.getItem("workspace-browser-store") ?? "{}").state?.browsersById ?? {}).map(b => b.url).findLast(u => u.startsWith(at)), SIGN_IN)), { tries: 60, every: 500 });
+    return url;
+  };
   const green = async page => { await card(page).getByText("Read 23 issues", { exact: true }).waitFor({ timeout: 90_000 }); };
   /** Signed out and gone from both, so the next way starts from nothing. */
   const reset = async () => {
