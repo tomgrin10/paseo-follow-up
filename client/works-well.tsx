@@ -33,7 +33,7 @@ export function useWorksWell() {
   const read = useRpc(worksWellRpc);
   return useQuery({
     queryKey: worksWellKey, staleTime: 0, refetchOnWindowFocus: true, retry: false,
-    queryFn: async () => { const v = await read({}); unknownReads = v.plugins.some(p => p.state === "unknown") ? unknownReads + 1 : 0; return v; },
+    queryFn: async () => { const v = await read({}); unknownReads = v.checking || v.plugins.some(p => p.state === "unknown") ? unknownReads + 1 : 0; return v; },
     refetchInterval: q => worksWellPolls(q.state.data as WorksWellView | undefined, unknownReads) ? POLL_MS : false,
   });
 }
@@ -59,7 +59,7 @@ function PluginCard({ theme, compact, plugin, canInstall, first, busy, onInstall
     </View>
     <View style={{ flex: 1, minWidth: 0, gap: 6 }}>
       <View style={{ gap: 2 }}>
-        <Text style={t.label}>{plugin.name}</Text>
+        <Text style={t.label}>{plugin.name}{info?.by ? <Text style={t.meta}>{`  ${tr("onboarding.worksWell.by", { name: info.by })}`}</Text> : null}</Text>
         <Text style={t.meta}>{info ? tr(info.lineKey) : plugin.line}</Text>
       </View>
       {line && <View accessibilityLiveRegion="polite" style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
@@ -103,7 +103,7 @@ export function WorksWellList({ theme, compact }: { theme: Theme; compact: boole
   </View>;
 }
 
-/** Settings → General's section: the same list, gone once both plugins were installed before Settings opened. */
+/** Settings → General's section: the same list, gone once every plugin was installed before Settings opened. */
 export function WorksWellSection({ theme, compact }: { theme: Theme; compact: boolean }) {
   const tr = useText();
   const state = useWorksWell();

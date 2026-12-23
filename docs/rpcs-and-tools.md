@@ -213,8 +213,8 @@ the developer's; it never clears a Needs-you flag and never passes the Assistant
 | `slack_act` | `follow.slack-act` (`connect` with `app_token_file` and `bot_token_file`, the files request_secrets wrote for SLACK_APP_TOKEN and SLACK_BOT_TOKEN, read once and kept as 0600 copies, and an optional `user`; `user` with the member id the line answers; `name` with the owner's name for the app, answering with the create link; `code` for a fresh one-time code; `disconnect`, which deletes the copies; Settings' token boxes use `follow.slack-token` instead, which no agent can call; [channels.md](channels.md#slack)) | planned |
 | `slack_send` | `follow.slack-send` (an agent's message to the developer on Slack: mrkdwn, once per `key`, in the thread of their newest DM; a reply in that thread comes back to the sender; the Assistant lists it directly; off with the Slack line's switch) |
 | `send_to_paseo_status` | `follow.send-to-paseo` (Send to Paseo's setup state: absent, installing, off, unpaired, working, unknown, checking; [prs.md](prs.md#setting-it-up)) | read |
-| `recommended_plugins` | `follow.works-well` (setup's Works well with: Navigator and Smart Session, each absent, installing, installed or unknown; [settings.md](settings.md#getting-started-onboarding)) | read |
-| `install_recommended` | `follow.install-recommended` (`pluginId`: Paseo installs that recommended plugin from npm, only when absent) | planned, behind the developer's approval like `set_up_send_to_paseo` (invariant 310). |
+| `recommended_plugins` | `follow.works-well` (setup's Works well with: Navigator, Smart Session and MCP Proxy, each absent, installing, installed or unknown; [settings.md](settings.md#getting-started-onboarding)) | read |
+| `install_recommended` | `follow.install-recommended` (`pluginId`: Paseo installs that recommended plugin from npm or its own plugin list, only when absent) | planned, behind the developer's approval like `set_up_send_to_paseo` (invariant 310). |
 | `set_up_send_to_paseo` | `follow.set-up-send-to-paseo` (`install`: Paseo installs the plugin from npm; `turn-on`: an installed plugin turned off in Paseo) | planned, behind the developer's approval. Its confirm doesn't run it: it installs or starts code from outside Follow-up, so it becomes an Approve/Decline row in Needs you, and only the developer's Approve runs it ([invariant 310](../AGENTS.md), `shared/approvals.ts`). |
 | `release_notes` | `follow.release-notes` | read (notes since `previous` in full, older ones bounded: `older`, `offset`/`limit`) |
 | `updates_status`, `check_updates` | `follow.updates` | read / write (no plan); with two hosts or more `updates_status` carries `hosts`: every host's version and state as the Hosts card last saw them, the one version they update to, which are behind (invariant 493) |
@@ -371,7 +371,7 @@ nothing. On 0.15 there is no `client.subscribe`, and the client polls the RPCs a
 `follow.send-to-paseo` is read only while Send to Paseo's card is on screen (setup's step, Settings → Chats & display),
 every 5 s until it works, from a 10 s cache in the worker; never on Home or a timer of the worker's own.
 `follow.works-well` is read only while Works well with is on screen (setup's last step, Settings → General), every 2 s
-only while an install it started runs, from a 10 s cache.
+only while an install it started runs (a few times while a listed version is being checked), from a 10 s cache.
 
 ## Client RPCs by surface
 
