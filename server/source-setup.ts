@@ -3,7 +3,7 @@ import { z } from "zod";
 import { fitArgs, rangeArgs, sourceId, type RecipeId, type SourcesChange, type SourcesView } from "../shared/brief-sources";
 import type { Alert } from "../shared/alerts";
 import {
-  countRead, explainLines, INVITE_DETAIL, INVITE_KEY, INVITE_TITLE, inviteShown, scanCard, serverLabel, testLine,
+  countRead, INVITE_DETAIL, INVITE_KEY, INVITE_TITLE, inviteShown, scanCard, serverLabel, testLine,
   type FoundRow, type TestOutcome,
 } from "../shared/source-setup";
 import { JsonFileStore } from "./json-file-store";
@@ -88,12 +88,12 @@ export class SourceSetup {
     return new Set((await r.servers().catch(() => [])).filter(s => s.connector).map(s => s.name));
   }
 
-  /** What connecting gives you, and what I found: the CLIs' lists only, never a turn or a read. */
-  async scan(): Promise<{ explain: ReturnType<typeof explainLines>; found: FoundRow[]; github: string | null }> {
+  /** What the developer's agents have: the CLIs' lists only, never a turn or a read. */
+  async scan(): Promise<{ found: FoundRow[]; github: string | null }> {
     await this.d.sources.check({ list: "none" });
     const [view, connectors, file] = await Promise.all([this.d.sources.view(), this.connectors(), this.d.store.read()]);
     const card = scanCard({ sources: view.sources, connectors, tested: file.tested });
-    return { explain: explainLines(), ...card };
+    return card;
   }
 
   /** One read of one server, as a count. A server no turn has looked at gets its listing turn first. */
@@ -166,6 +166,8 @@ export class SourceSetup {
   async switchSet(): Promise<void> { if (this.writingDefault) return; if ((await this.d.store.read()).freshOff) await this.d.store.mutate(f => { f.freshOff = false; }); }
   /** Whether Sources is off only because of the fresh default (turning a source on then turns it on). */
   async heldOff(): Promise<boolean> { return (await this.d.store.read()).freshOff; }
+  /** Each server's last setup test, as its line. */
+  async testedLines(): Promise<Record<string, { line: string; ok: boolean }>> { return (await this.d.store.read()).tested; }
   async state(): Promise<{ startedAt: string | null; finishedAt: string | null; active: boolean; tested: Record<string, string> }> {
     const f = await this.d.store.read();
     const active = !!f.startedAt && this.now() - Date.parse(f.startedAt) < 2 * 60 * 60_000 && (!f.finishedAt || f.finishedAt < f.startedAt);

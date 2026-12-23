@@ -1,0 +1,166 @@
+// --only connect-card: the one card that connects the developer's tools (docs/morning-brief.md#setup-by-conversation), in
+// the Assistant's chat and in Settings → Sources, desktop and phone. Every state comes from the real worker: a stand-in
+// Claude Code (`connectorsClaude`) lists what `claude-world.json` says is connected on claude.ai and answers the reads,
+// so Connect is pressed and the row turns green by itself, as it does for a person. No model runs; all names are invented.
+import * as fs from "node:fs/promises";
+import { join } from "node:path";
+
+let kit;
+
+export default {
+  names: ["connect-card"],
+  paseo: 16,
+  review: true,
+  traits: ["fixture-owners", "seed-audit-billing-email", "claude-connectors"],
+  init: k => { kit = k; },
+  run: ({ shoot, call, home }) => connectCardShots({ shoot, call, home }),
+};
+
+/** The stand-in's own script: `mcp list`, `auth status`, and the two reader turns, all from `world` (a JSON file). */
+export const connectorsClaude = world => `#!${process.execPath}
+const fs = require("node:fs");
+const argv = process.argv.slice(2);
+const world = (() => { try { return JSON.parse(fs.readFileSync(${JSON.stringify(world)}, "utf8")); } catch { return {}; } })();
+const servers = world.servers || {};
+if (argv[0] === "--version" || argv[0] === "-v") { console.log("2.1.354 (Claude Code)"); process.exit(0); }
+if (argv[0] === "auth") { console.log(JSON.stringify(world.apiKey ? { loggedIn: true, authMethod: "api_key" } : { loggedIn: true, authMethod: "claude.ai" })); process.exit(0); }
+if (argv[0] === "mcp" && argv[1] === "list") { for (const [name, s] of Object.entries(servers)) console.log(name + ": https://mcp.acme.example/" + s.kind + " - " + (s.signedOut ? "! Needs authentication" : "✔ Connected")); if (!Object.keys(servers).length) console.log("No MCP servers configured."); process.exit(0); }
+if (!argv.includes("-p") && !argv.includes("--print")) process.exit(1);
+const TOOLS = {
+  linear: [["list_issues", ["assignee", "state", "orderBy", "limit", "cursor", "query"]], ["get_issue", ["id"]]],
+  slack: [["search_public_and_private", ["query", "limit"]], ["search_channels", ["query"]]],
+  calendar: [["list_events", ["timeMin", "timeMax", "timeZone"]]],
+  notion: [["fetch", ["id"], "Read a page"], ["search", ["query"], "Search pages"]],
+  database: [],
+};
+const COUNT = { linear: 23, slack: 6, calendar: 4, notion: 9, database: 0 };
+const prefix = s => "mcp__" + s.replace(/[^A-Za-z0-9_-]/g, "_") + "__";
+let input = ""; process.stdin.on("data", d => input += d); process.stdin.on("end", () => {
+  const out = []; const emit = o => out.push(JSON.stringify(o));
+  if (/Tool name prefixes/.test(input)) {
+    const loaded = []; const tools = [];
+    for (const [server, s] of Object.entries(servers)) if (input.includes(prefix(server))) for (const [name, inputs, description] of TOOLS[s.kind]) {
+      loaded.push(prefix(server) + name);
+      tools.push({ name: prefix(server) + name, description: description || name.replace(/_/g, " "), inputs: inputs.map(i => ({ name: i, type: i === "limit" ? "integer" : "string", required: false })) });
+    }
+    emit({ type: "assistant", message: { content: [{ type: "tool_use", id: "t0", name: "ToolSearch", input: {} }] } });
+    emit({ type: "user", message: { content: [{ type: "tool_result", tool_use_id: "t0", content: [] }] }, tool_use_result: { matches: loaded } });
+    emit({ type: "result", subtype: "success", result: JSON.stringify({ tools }), total_cost_usd: 0.001, usage: { input_tokens: 10, output_tokens: 10 } });
+  } else {
+    let n = 0;
+    for (const m of input.matchAll(/^\\d+\\. (\\S+) (.*)$/gm)) {
+      const id = "t" + (++n);
+      const s = Object.entries(servers).find(([name]) => m[1].startsWith(prefix(name)))?.[1] || { kind: "linear" };
+      const items = Array.from({ length: COUNT[s.kind] }, (_, i) => ({ id: "ACME-" + (i + 1), title: "Example item " + (i + 1), start: { dateTime: "2026-03-04T1" + i % 10 + ":00:00Z" } }));
+      emit({ type: "assistant", message: { content: [{ type: "tool_use", id, name: m[1], input: JSON.parse(m[2]) }] } });
+      emit({ type: "user", message: { content: [{ type: "tool_result", tool_use_id: id, is_error: !!s.fails, content: s.fails || "pointer" }] }, tool_use_result: s.fails ? "Error: " + s.fails : [{ type: "text", text: JSON.stringify(s.kind === "calendar" ? { events: items } : { items }) }] });
+    }
+    emit({ type: "result", subtype: "success", result: "done", total_cost_usd: 0.001, usage: { input_tokens: 5, output_tokens: 2 } });
+  }
+  setTimeout(() => process.stdout.write(out.join("\\n") + "\\n"), world.slowMs || 0);
+});
+`;
+
+const ONLY = /What you connect there works only for your Claude agents\./;
+
+async function connectCardShots({ shoot, call, home }) {
+  const { DESKTOP, PHONE, openHome, openSettingsAt, scrollsSideways, until } = kit;
+  const visible = l => l.filter({ visible: true }).first();
+  const world = (servers, more = {}) => fs.writeFile(join(home, "claude-world.json"), JSON.stringify({ servers, ...more }));
+  const LINEAR = { "claude.ai Linear": { kind: "linear" } }, SLACK = { "claude.ai Slack": { kind: "slack" } }, CAL = { "claude.ai Google Calendar": { kind: "calendar" } }, NOTION = { "claude.ai Notion": { kind: "notion" } }, DB = { "acme-database": { kind: "database" } };
+  const state = async () => Object.fromEntries((await call("follow.connect-tools", { look: true })).rows.map(r => [r.id, r.state]));
+  const settle = (what, ok) => until(what, async () => ok(await state()), { tries: 120, every: 500 });
+
+  // The Assistant's setup turn: the scan, whose card is live. It is played by the fixture provider.
+  const started = await call("follow.overseer-start", {});
+  const scripts = JSON.parse(await fs.readFile(join(home, "fixture-scripts.json"), "utf8").catch(() => "{}"));
+  const say = text => ({ item: { type: "assistant_message", text } });
+  const scan = { item: { type: "tool_call", callId: "scan-1", name: "mcp__paseo__follow_sources_scan", status: "completed", error: null, detail: { type: "unknown", input: {}, output: JSON.stringify({ found: [], github: null }) } } };
+  scripts["Set up my sources."] = [say("Here's what I can use so far. Connect the rest here and I'll carry on by myself."), scan];
+  scripts[`agent:${started.agentId}`] = [say("Got it.")];
+  await fs.writeFile(join(home, "fixture-scripts.json"), JSON.stringify(scripts));
+  await world({});
+  await call("follow.source-setup-start", {});
+  await until("setup is running", async () => (await call("follow.source-setup-state", {})).active, { tries: 60, every: 250 });
+
+  const card = page => page.getByTestId("follow-up-connect-tools");
+  const places = {
+    chat: async (page, vp) => {
+      await openHome(page);
+      if (vp === PHONE) { await page.setViewportSize(PHONE); await visible(page.getByRole("button", { name: /^Assistant\. / })).click(); }
+      await visible(page.getByTestId("follow-up-overseer-panel").getByTestId("follow-up-connect-tools")).waitFor({ timeout: 60_000 });
+    },
+    settings: async (page, vp) => { await openSettingsAt(page, "brief", vp); await visible(card(page)).waitFor({ timeout: 60_000 }); },
+  };
+  /** One state in both places on both sizes; `check` runs on the open card, `act` once before the first shot. */
+  const shots = async (name, check, where = Object.keys(places)) => {
+    for (const place of where) for (const [device, vp] of [["desktop", DESKTOP], ["phone", PHONE]]) await shoot(`connect-card-${name}-${place}-${device}`, vp, "dark", async page => {
+      await places[place](page, vp);
+      const c = visible(card(page));
+      await check(c, page);
+      await c.scrollIntoViewIfNeeded(); await page.waitForTimeout(500);
+      if (await scrollsSideways(page)) throw new Error(`${name}: scrolls sideways`);
+      const words = await c.innerText();
+      if (/localhost|I signed in|acme-database/i.test(words)) throw new Error(`${name}: ${words}`);
+      if ((words.match(new RegExp(ONLY, "g")) ?? []).length > 1) throw new Error(`${name}: says the Claude line more than once`);
+      const b = await c.boundingBox(); console.log(`BOX connect-card-${name}-${place}-${device} ${[b.x, b.y, b.width, b.height].map(Math.round).join(",")}`);
+    });
+  };
+  const button = (c, name) => c.getByRole("button", { name, exact: true });
+
+  // Nothing connected (a database is there, and is no source, so it isn't listed).
+  await world(DB); await settle("the first look", s => s.linear === "off");
+  await shots("nothing", async c => { await button(c, "Connect: Slack").waitFor(); await c.getByText(ONLY).waitFor(); });
+
+  // Connect pressed on the card itself, in Settings: the page it opens is claude.ai's, and the row waits.
+  let opened = null;
+  await shoot("connect-card-pressed-settings-desktop", DESKTOP, "dark", async page => {
+    await page.context().route("https://claude.ai/**", r => { opened = r.request().url(); return r.fulfill({ status: 200, contentType: "text/html", body: "<title>claude.ai</title>" }); });
+    await call("follow.connect-tool", { service: "linear", cancel: true });
+    await places.settings(page, DESKTOP);
+    await button(visible(card(page)), "Connect: Linear").click();
+    await visible(card(page)).getByText(/turns green by itself/).waitFor();
+    await until("claude.ai's connectors page opens", async () => opened !== null, { tries: 40, every: 250 });
+    if (opened !== "https://claude.ai/settings/connectors") throw new Error(`Connect opened ${opened}`);
+    // Connected over there: nothing is pressed here, and the row turns green.
+    await world({ ...DB, ...LINEAR });
+    await visible(card(page)).getByText("Read 23 issues", { exact: true }).waitFor({ timeout: 90_000 });
+  });
+  await settle("Linear is on", s => s.linear === "on");
+  await shots("one", async c => { await c.getByText("Read 23 issues", { exact: true }).waitFor(); });
+
+  await call("follow.connect-tool", { service: "slack" });
+  await shots("waiting", async c => { await button(c, "Stop waiting for Slack").waitFor(); });
+  await call("follow.connect-tool", { service: "slack", cancel: true });
+
+  // Connected already, never used: Use it.
+  await world({ ...DB, ...LINEAR, ...SLACK }); await settle("Slack is found", s => s.slack === "found");
+  await shots("found", async c => { await button(c, "Use it: Slack").waitFor(); });
+
+  // The test read fails: why, and Try again.
+  const slack = "claude.ai Slack";
+  await world({ ...DB, ...LINEAR, [slack]: { kind: "slack", fails: "this workspace's admin hasn't approved Claude yet" } });
+  await call("follow.connect-tool", { service: "slack" }); await settle("Slack's read failed", s => s.slack === "failed");
+  await shots("failed", async c => { await button(c, "Try again: Slack").waitFor(); });
+
+  // Being read once: held long enough to see.
+  await world({ ...DB, ...LINEAR, ...SLACK }, { slowMs: 90_000 });
+  await call("follow.connect-tool", { service: "slack" });
+  await shots("testing", async c => { await c.getByText("Reading it once to check", { exact: true }).waitFor(); }, ["chat"]);
+  await world({ ...DB, ...LINEAR, ...SLACK }); await until("Slack is on", async () => (await state()).slack === "on", { tries: 400, every: 500 });
+
+  // Something else: another source gets its own row.
+  await call("follow.connect-tool", { service: "other" });
+  await world({ ...DB, ...LINEAR, ...SLACK, ...NOTION }); await settle("Notion is on", s => s["claude.ai Notion"] === "on");
+  await shots("something-else", async c => { await c.getByText("Notion", { exact: true }).or(c.getByText("Docs", { exact: true })).first().waitFor(); });
+
+  await world({ ...DB, ...LINEAR, ...SLACK, ...NOTION, ...CAL }); await settle("the calendar is found", s => s.calendar === "found");
+  await call("follow.connect-tool", { service: "calendar" }); await settle("the calendar is on", s => s.calendar === "on");
+  await shots("all", async c => { await c.getByText("Linear, Slack and your calendar are connected", { exact: true }).waitFor(); }, ["chat"]);
+
+  // No claude.ai account: no Connect that couldn't work.
+  await call("follow.set-brief-sources", { on: { "mcp:claude.ai Linear": false, "mcp:claude.ai Slack": false, "mcp:claude.ai Google Calendar": false, "mcp:claude.ai Notion": false } });
+  await world(DB, { apiKey: true });
+  await until("no claude.ai account", async () => (await call("follow.connect-tools", { look: true })).way === "none", { tries: 200, every: 1_000 });
+  await shots("no-claude", async c => { if (await c.getByRole("button").count()) throw new Error("no-claude: a button shows"); });
+}

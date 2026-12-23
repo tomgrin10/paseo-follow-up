@@ -524,6 +524,8 @@ export const PARITY: Record<string, { tools: readonly string[]; note?: string } 
   "follow.daily-message": { tools: ["daily_message", "daily_brief", "dispatch"] },
   "follow.regenerate-day": { tools: ["regenerate_day", "sweep_queue"] },
   "follow.source-setup-start": { tools: ["overseer_ask"], note: "Set up starts the Assistant and asks it to set up the developer's sources: overseer_ask with that request is the same path." },
+  "follow.connect-tools": { tools: ["sources_scan"], note: "The connect card's rows; the scan lists the same servers with their health." },
+  "follow.connect-tool": { tools: ["source_test", "set_compass"], note: "Connect opens claude.ai in the developer's browser, which no agent can; what it then does by itself is source_test and turning the source on (set_compass)." },
   "follow.source-setup-state": { exempt: "The panel's layout (setup mode) and its Done; the Assistant finishes setup with set_compass and needs no state." },
   "follow.daily-message-seen": { exempt: "Marks that the developer opened today's message (the Assistant row's dot). It is their view state: an agent reading daily_message hasn't seen it for them." },
   // The peek (client/turn-view.tsx): read-only, draws what an agent's chat already shows.

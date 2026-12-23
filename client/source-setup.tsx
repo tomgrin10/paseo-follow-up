@@ -6,17 +6,16 @@
 import { createContext, useContext, useEffect, useState, type ReactNode } from "react";
 import { useRoutedRpc } from "./fleet";
 import { Platform, View, type TextStyle } from "react-native";
-import { Icon, copyText, useToast } from "@getpaseo/plugin/client/ui";
+import { Icon, useToast } from "@getpaseo/plugin/client/ui";
 import { useQuery } from "@tanstack/react-query";
 import { regenerateDayRpc, setCompassRpc, sourceSetupStartRpc, sourceSetupStateRpc } from "../shared/contracts";
 import { errorText } from "../shared/errors";
-import { EXPLAIN_FOOT, stateInline, VALUE_LINES, VALUE_MORE_FROM, type SetupCard } from "../shared/source-setup";
-import { Button, IconButton, Switch, text, type Theme } from "./kit";
-import { Field } from "./field";
+import { stateInline, VALUE_LINES, VALUE_MORE_FROM, type SetupCard } from "../shared/source-setup";
+import { Button, Switch, text, type Theme } from "./kit";
 import { CopyButton } from "./copy-text";
 import { Pressable, Text } from "./text";
-import { openLinkQuietly } from "./open-link";
-import { withAlpha, type Colors } from "./theme";
+import type { Colors } from "./theme";
+import { ConnectTools } from "./connect-tools";
 
 const stateKey = ["follow-up", "source-setup-state"];
 
@@ -135,19 +134,10 @@ function Line({ c, compact, name, via, state, tone, detail, more }: { c: Colors;
 
 /** One setup tool call as its card. */
 export function SetupCardView({ card, c, compact }: { card: SetupCard; c: Colors; compact: boolean }) {
-  const t = text(c, compact);
+  const ctx = useContext(Ctx);
   switch (card.kind) {
-    case "found": return <View style={{ gap: 12 }}>
-      {card.explain && <Frame c={c} compact={compact} icon="Sparkles" title="What connecting gives you">
-        {card.explain.map(e => <View key={e.kind} style={{ gap: 1 }}><Text style={t.label}>{e.kind}</Text><Text style={t.meta}>{e.gives}</Text></View>)}
-        <Text style={t.meta}>{EXPLAIN_FOOT}</Text>
-      </Frame>}
-      <Frame c={c} compact={compact} icon="Search" title="What I found on this machine">
-        {card.found.length ? card.found.map(f => <Line key={f.server} c={c} compact={compact} name={f.label} via={f.via} detail={f.tested ?? f.kind ?? null} state={f.state} tone={f.tone} />)
-          : <Text style={t.meta}>Nothing connected yet. Connect a tool where your agents have theirs, on claude.ai for Claude, and ask me to look again.</Text>}
-        {!!card.github && (() => { const [state, ...rest] = card.github.split(": "); return <Line c={c} compact={compact} name="GitHub" state={rest.length ? state : ""} detail={rest.length ? rest.join(": ") : card.github} tone={/^Already on/.test(card.github) ? "ok" : "off"} />; })()}
-      </Frame>
-    </View>;
+    // Live, not the scan's own words: a card further up or opened again shows what is connected now.
+    case "connect": return <View testID={SETUP_CARD_ID}><ConnectTools theme={ctx?.theme ?? null} c={c} compact={compact} onConnected={stateMoved} /></View>;
     case "test": return <Frame c={c} compact={compact} icon="FlaskConical" title={`Tested ${card.label} with one read`}>
       <Line c={c} compact={compact} name={card.label} state={card.line} tone={card.ok ? "ok" : "warn"} more={card.ok ? null : card.detail} />
     </Frame>;
@@ -191,15 +181,4 @@ function ReadyCard({ card, c, compact }: { card: Extract<SetupCard, { kind: "rea
     {ctx && (built ? <Line c={c} compact={compact} name="Today's message" state="Building" tone="ok" />
       : <View style={{ flexDirection: "row" }}><Button theme={ctx.theme} compact={compact} kind="primary" icon="Sparkles" title="Build today's message" loading={busy} onPress={() => void onBuild()} /></View>)}
   </Frame>;
-}
-
-/** Settings → Sources' top card: setup's entry point there. */
-export function SetupEntryCard({ theme, compact, open = openOverseerPanel }: { theme: Theme; compact: boolean; open?: () => void }) {
-  const c = theme.colors; const t = text(c, compact);
-  const { start, starting } = useStartSetup(open);
-  return <View style={{ borderWidth: 1, borderColor: withAlpha(c.accent, 0.5), backgroundColor: withAlpha(c.accent, 0.07), borderRadius: 10, padding: 14, gap: 8 }}>
-    <Text accessibilityRole="header" style={t.label}>Let the Assistant find your tools</Text>
-    <Text style={t.meta}>It finds what your agents can already reach and tests each with one read. You pick what your day uses.</Text>
-    <View style={{ flexDirection: "row" }}><Button theme={theme} compact={compact} kind="primary" icon="MessagesSquare" title="Start setup" loading={starting} onPress={() => void start()} /></View>
-  </View>;
 }

@@ -236,7 +236,8 @@ import { liveRun, NoSourceError, sourceDirectory } from "./server/source-tools";
 import { AgentReader, SourceToolsStore } from "./server/source-hosts";
 import { HttpMcpHost } from "./server/http-mcp";
 import { anySourceOn, SourceSetup, SourceSetupStore } from "./server/source-setup";
-import { countedAlerts, INVITE_KEY } from "./shared/source-setup";
+import { countedAlerts, INVITE_KEY, serverLabel } from "./shared/source-setup";
+import { ConnectTools } from "./server/connect-tools";
 import { SecretRequests, withSecretWrites } from "./server/secret-requests";
 import { SECRET_SOURCE, secretLifetimeOf, secretRequestIdOf } from "./shared/secret-requests";
 import { SecretGuard, createSecretStore } from "./server/secret-core/index";
@@ -709,6 +710,7 @@ export default function contribute(host: PluginServerContext) {
   let morningBrief: MorningBrief | null = null;
   let briefSources: BriefSources | null = null;
   let sourceSetup: SourceSetup | null = null;
+  let connectTools: ConnectTools | null = null;
   let compass: Compass | null = null;
   // Whether an app client is open (set once the home feed exists), and when a 0.15 client last polled priorities.
   let appOpen: () => boolean = () => false;
@@ -3493,6 +3495,17 @@ export default function contribute(host: PluginServerContext) {
     sources: { view: opts => briefSources!.view(opts), check: opts => briefSources!.check(opts), set: change => setInputs(change), settled: () => briefSources!.settled() },
     timeZone: () => clientTimeZone ?? Intl.DateTimeFormat().resolvedOptions().timeZone,
   });
+  // The connect card (server/connect-tools.ts): a row turns green once what the developer connected on claude.ai answers
+  // a test read. During the Assistant's setup it is told, so it goes on by itself.
+  connectTools = new ConnectTools({
+    sources: { view: () => briefSources!.view(), check: opts => briefSources!.check(opts), set: change => setInputs(change) },
+    test: server => sourceSetup!.test(server), tested: () => sourceSetup!.testedLines(), claude: () => agentReader.claudeAi(),
+    onConnected: (_service, server, line) => void (async () => {
+      if (!api || !await overseerOn() || !(await sourceSetup!.state()).active) return;
+      await overseer!.ask(api as unknown as OverseerPaseo, `${serverLabel(server)} is connected now (${line.charAt(0).toLowerCase()}${line.slice(1)}). Go on with setup.`);
+    })().catch(error => console.warn(`[follow-up] connect card: ${String((error as Error)?.message ?? error)}`)),
+    onChange: () => feeds.home(),
+  });
   // Nothing runs unset: a fresh install's Sources switch starts off (once); turning a source on turns it on.
   void installKind().then(kind => sourceSetup!.freshDefault(kind, async () => { await features.set("compass", false); })).catch(error => console.warn(`[follow-up] sources default: ${String((error as Error)?.message ?? error)}`));
   // Compass (server/compass.ts, docs/compass.md): its settings beside the brief's, its notes in compass.json. Extraction
@@ -3704,6 +3717,11 @@ export default function contribute(host: PluginServerContext) {
   // A scan lists only; a test is one read the developer's setup asked for.
   handle(rpc.sourcesScanRpc, async () => { await requireReady(); return sourceSetup!.scan(); });
   handle(rpc.sourceTestRpc, async ({ server }) => { await requireReady(); return sourceSetup!.test(server); });
+  // The connect card, in the Assistant's chat and in Settings → Sources: its rows, and one press on a row. Sources
+  // turned off by the developer: no card and no look. Off only by a fresh install's default: the card turns it on.
+  const sourcesUsable = async () => await gate("compass:read") || await sourceSetup!.heldOff();
+  handle(rpc.connectToolsRpc, async ({ look }) => { await requireReady(); return await sourcesUsable() ? connectTools!.view({ look: !!look }) : { way: null, looking: false, rows: [] }; });
+  handle(rpc.connectToolRpc, async ({ service, cancel }) => { await requireReady(); return cancel ? connectTools!.cancel(service) : connectTools!.start(service); });
   // Set up (the invite, Settings -> Sources, New's Linear line, the message's footer): this click is the consent to
   // start the Overseer; it is asked to set up the developer's sources and the panel opens in setup.
   handle(rpc.sourceSetupStartRpc, async ({ ask }, { paseo }) => {

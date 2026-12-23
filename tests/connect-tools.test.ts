@@ -1,0 +1,194 @@
+// The connect card (server/connect-tools.ts, client/connect-tools.tsx): claude.ai first, green by itself after a test
+// read, the only-your-Claude line said once. Every server, count and address is invented.
+import test from "node:test";
+import assert from "node:assert/strict";
+import { QueryClientProvider } from "@tanstack/react-query";
+import { ConnectTools, LOOK_MS } from "../server/connect-tools";
+import { CONNECT_WAIT_MS, CONNECTORS_URL, connectRows, type ConnectRow, type ConnectView } from "../shared/connect-tools";
+import { claudeAiLogin, claudeAuthStatusIsSafe } from "../shared/source-hosts";
+import type { BriefSource, SourcesView } from "../shared/brief-sources";
+import { testQueryClient } from "./support/query-client";
+import { act, colors, create, createElement } from "./support/render";
+
+const src = (server: string, o: Partial<BriefSource> = {}): BriefSource => ({ id: `mcp:${server}`, kind: "recipe", recipe: null, label: server, server, via: "claude", adds: "", cost: null, on: false, canToggle: true,
+  health: "off", live: "ok", detail: null, command: null, readAt: null, readTools: 2, ...o });
+/** Found, not looked at yet: only its name is known. */
+const found = (server: string, o: Partial<BriefSource> = {}) => src(server, { kind: "skipped", readTools: 0, ...o });
+const states = (rows: readonly ConnectRow[]) => Object.fromEntries(rows.map(r => [r.id, r.state]));
+
+/** The worker with a world to change: `sources` is what the agents have, `learns` what a test read finds a server to be. */
+function harness(opts: { sources?: BriefSource[]; claude?: boolean; host?: SourcesView["host"]; learns?: Record<string, Partial<BriefSource>>; fails?: Record<string, string> } = {}) {
+  const h = { at: 1_000_000_000, sources: opts.sources ?? [], next: null as BriefSource[] | null, checks: 0, tests: [] as string[], told: [] as string[], tested: {} as Record<string, { line: string; ok: boolean }>, card: null as unknown as ConnectTools };
+  const view = async (): Promise<SourcesView> => ({ sources: h.sources, host: opts.host ?? "agent", checkedAt: null, error: null, line: { tone: "muted", text: "" }, checking: false, retrying: [], previewing: [] });
+  h.card = new ConnectTools({
+    sources: { view, check: async () => { h.checks++; if (h.next) { h.sources = h.next; h.next = null; } },
+      set: async change => { h.sources = h.sources.map(s => change.on?.[s.id] ? { ...s, on: true, health: "ok" } : s); return view(); } },
+    test: async server => {
+      h.tests.push(server);
+      const error = opts.fails?.[server];
+      const line = error ?? "Read 23 issues";
+      h.sources = h.sources.map(s => s.server === server && opts.learns?.[server] ? { ...s, kind: "recipe", ...opts.learns[server] } : s);
+      h.tested[server] = { line, ok: !error };
+      return { ok: !error, line };
+    },
+    tested: async () => h.tested, claude: async () => opts.claude ?? true, onConnected: (service, server) => { h.told.push(`${service}:${server}`); }, now: () => h.at,
+  });
+  return h;
+}
+
+test("nothing connected, with Claude: the first look answers, then every row offers Connect", async () => {
+  const h = harness();
+  let answer!: (v: boolean) => void;
+  (h.card as unknown as { d: { claude: () => Promise<boolean> } }).d.claude = () => new Promise(r => { answer = r; });
+  const first = await h.card.view({ look: true });
+  assert.deepEqual([first.way, first.looking, h.checks], [null, true, 0], "answers at once, before the look");
+  answer(true);
+  await h.card.settled();
+  const v = await h.card.view({ look: true });
+  assert.equal(v.way, "claude");
+  assert.deepEqual(states(v.rows), { linear: "off", slack: "off", calendar: "off", other: "off" });
+  assert.equal(h.checks, 1, "opened again right after, it doesn't ask again");
+  assert.equal(h.tests.length, 0, "looking tests nothing");
+});
+
+test("Connect turns green by itself: what turned up is tested once, turned on, and the Assistant told", async () => {
+  const h = harness({ learns: { "claude.ai Linear": { recipe: "linear", label: "Linear" } } });
+  await h.card.view({ look: true }); await h.card.settled();
+  assert.equal(states((await h.card.start("linear")).rows).linear, "waiting");
+  h.next = [found("claude.ai Linear")];
+  await h.card.view(); await h.card.settled();
+  assert.equal(h.tests.length, 0, `not looked again within ${LOOK_MS} ms`);
+  h.at += LOOK_MS + 1;
+  await h.card.view(); await h.card.settled();
+  const row = (await h.card.view()).rows.find(r => r.id === "linear")!;
+  assert.deepEqual([row.state, row.line, row.server], ["on", "Read 23 issues", "claude.ai Linear"]);
+  assert.deepEqual(h.tests, ["claude.ai Linear"]);
+  assert.deepEqual(h.told, ["linear:claude.ai Linear"]);
+  const checks = h.checks; h.at += 60_000;
+  await h.card.view(); await h.card.settled();
+  assert.equal(h.checks, checks, "nothing waits: a read of the card asks nothing");
+});
+
+test("a server's tools decide, not its name: any name can be the calendar, and another kind never turns the row green", async () => {
+  const h = harness({ learns: { "acme-days": { recipe: "calendar" }, "acme-tracker": { recipe: "linear" } } });
+  await h.card.view({ look: true }); await h.card.settled();
+  await h.card.start("calendar");
+  h.next = [found("acme-tracker"), found("acme-days")]; h.at += LOOK_MS + 1;
+  await h.card.view(); await h.card.settled();
+  const v = await h.card.view();
+  assert.equal(states(v.rows).calendar, "on");
+  assert.equal(v.rows.find(r => r.id === "calendar")!.server, "acme-days");
+  assert.equal(states(v.rows).linear, "found", "the other one waits for its own press");
+});
+
+test("already connected but not in use: Use it tests that server, opens no wait", async () => {
+  const h = harness({ sources: [found("claude.ai Slack")], learns: { "claude.ai Slack": { recipe: "chat", label: "Slack" } } });
+  await h.card.view({ look: true }); await h.card.settled();
+  assert.equal(states((await h.card.view()).rows).slack, "found");
+  assert.equal(states((await h.card.start("slack")).rows).slack, "testing");
+  await h.card.settled();
+  assert.equal(states((await h.card.view()).rows).slack, "on");
+});
+
+test("a failed test read says why, and Try again reads the same server again", async () => {
+  const fails: Record<string, string> = { "claude.ai Slack": "Couldn't read it: it timed out" };
+  const h = harness({ sources: [src("claude.ai Slack", { recipe: "chat", label: "Slack" })], fails });
+  await h.card.view({ look: true }); await h.card.settled();
+  await h.card.start("slack"); await h.card.settled();
+  const row = (await h.card.view()).rows.find(r => r.id === "slack")!;
+  assert.deepEqual([row.state, row.line, row.server], ["failed", "Couldn't read it: it timed out", "claude.ai Slack"]);
+  delete fails["claude.ai Slack"];
+  await h.card.start("slack"); await h.card.settled();
+  assert.equal(states((await h.card.view()).rows).slack, "on");
+});
+
+test("Something else: whatever newly turns up and answers gets its own row; what was there before isn't tried", async () => {
+  const h = harness({ sources: [found("acme-database")], learns: { "claude.ai Notion": { recipe: "doc", label: "Notion" } } });
+  await h.card.view({ look: true }); await h.card.settled();
+  await h.card.start("other");
+  h.next = [found("acme-database"), found("claude.ai Notion")]; h.at += LOOK_MS + 1;
+  await h.card.view(); await h.card.settled();
+  assert.deepEqual(h.tests, ["claude.ai Notion"]);
+  const v = await h.card.view();
+  assert.equal(v.rows.find(r => r.id === "claude.ai Notion")?.name, "Notion");
+  assert.equal(states(v.rows).other, "off", "and the row offers the next one");
+  assert.doesNotMatch(JSON.stringify(v), /acme-database/, "a server that is no source is never listed");
+});
+
+test("Cancel stops waiting, and a wait ends by itself", async () => {
+  const h = harness();
+  await h.card.view({ look: true }); await h.card.settled();
+  await h.card.start("linear");
+  assert.equal(states((await h.card.cancel("linear")).rows).linear, "off");
+  await h.card.start("slack"); h.at += CONNECT_WAIT_MS + 1;
+  assert.equal(states((await h.card.view()).rows).slack, "off");
+});
+
+test("no step that can't work: without a claude.ai account, or behind mcpproxy or an endpoint, there is no Connect", async () => {
+  for (const [claude, host, way] of [[false, "agent", "none"], [true, "mcpproxy", "proxy"], [true, "http", "proxy"]] as const) {
+    const h = harness({ claude, host });
+    await h.card.view({ look: true }); await h.card.settled();
+    const v = await h.card.view();
+    assert.equal(v.way, way);
+    assert.equal(v.rows.some(r => r.id === "other"), false);
+    await assert.rejects(h.card.start("linear"), /needs Claude Code signed in/);
+  }
+  // Codex's and Pi's own servers aren't read, so they turn nothing green and are never offered.
+  assert.equal(connectRows({ sources: [src("linear", { via: "codex", recipe: "linear" })], tested: {}, waits: {}, way: "claude" })[0].state, "off");
+});
+
+test("claude.ai's connectors come only with a claude.ai login; a Claude Code too old to be asked isn't", () => {
+  assert.equal(claudeAiLogin('{"loggedIn":true,"authMethod":"claude.ai"}'), true);
+  assert.equal(claudeAiLogin('{"loggedIn":true,"authMethod":"api_key"}'), false);
+  assert.equal(claudeAiLogin('{"loggedIn":false,"authMethod":"none"}'), false);
+  assert.equal(claudeAiLogin("not json"), false);
+  assert.deepEqual(["2.1.40 (Claude Code)", "2.1.316", "2.1.317", "2.2.0", "3.0.0", "?"].map(claudeAuthStatusIsSafe), [false, false, true, true, true, false]);
+});
+
+// ---------- the card, under the native stand-in ----------
+type Node = { type: unknown; props: Record<string, any>; children: unknown[] };
+type Rendered = { root: { findAll(f: (n: Node) => boolean): Node[] }; toJSON(): unknown; unmount(): void };
+const { ConnectTools: Card } = await import("../client/connect-tools");
+const client = await import("./support/native/plugin-client.mjs" as string) as { rpc: { reply: (name: string, input: unknown) => unknown } };
+const row = (id: ConnectRow["service"], state: ConnectRow["state"], o: Partial<ConnectRow> = {}): ConnectRow => ({ id, service: id, state, name: null, server: null, line: null, ...o });
+const words = (r: Rendered) => { const out: string[] = []; const walk = (n: unknown): void => { if (typeof n === "string") out.push(n); else if (Array.isArray(n)) n.forEach(walk); else if (n && typeof n === "object") walk((n as { children?: unknown }).children); }; walk(r.toJSON()); return out.join("\n"); };
+
+async function draw(view: ConnectView, use: (r: Rendered, calls: { name: string; input: unknown }[]) => Promise<void>, props: Record<string, unknown> = {}) {
+  const calls: { name: string; input: unknown }[] = [];
+  client.rpc.reply = (name, input) => { calls.push({ name, input }); return view; };
+  const cache = testQueryClient({ defaultOptions: { queries: { retry: false } } });
+  let r!: Rendered;
+  await act(async () => { r = create(createElement(QueryClientProvider, { client: cache }, createElement(Card, { theme: { colors }, c: colors, compact: false, ...props }))); });
+  for (let i = 0; i < 200 && (i < 2 || cache.isFetching()); i++) await act(async () => { await new Promise(next => setImmediate(next)); });
+  try { await use(r, calls); } finally { await act(() => r.unmount()); cache.clear(); }
+}
+
+test("the card says once, in plain words, that claude.ai connections are only for their Claude agents, and asks for nothing", async () => {
+  await draw({ way: "claude", looking: false, rows: [row("linear", "on", { line: "Read 23 issues", server: "a" }), row("slack", "off"), row("calendar", "off"), row("other", "off")] }, async r => {
+    const said = words(r);
+    assert.equal(said.match(/only for your Claude agents/g)?.length, 1);
+    assert.match(said, /Connect Slack and your calendar/);
+    assert.match(said, /Read 23 issues/);
+    assert.doesNotMatch(said, /I signed in|localhost|when you're done|address/i);
+    assert.equal(r.root.findAll(n => n.type === "TextInput").length, 0);
+  });
+});
+
+test("without Claude there is no Connect and no claude.ai line; nothing to say draws nothing", async () => {
+  const off = [row("linear", "off"), row("slack", "off"), row("calendar", "off")];
+  await draw({ way: "none", looking: false, rows: off }, async r => {
+    assert.doesNotMatch(words(r), /claude\.ai/);
+    assert.equal(r.root.findAll(n => typeof n.type === "string" && /^Connect: /.test(String(n.props.accessibilityLabel ?? ""))).length, 0);
+  });
+  await draw({ way: null, looking: false, rows: [] }, async r => assert.equal(r.toJSON(), null));
+  await draw({ way: "claude", looking: false, rows: (["linear", "slack", "calendar"] as const).map(s => row(s, "on", { server: s })) }, async r => assert.equal(r.toJSON(), null, "Settings: all connected before it opened"), { hideWhenDone: true });
+});
+
+test("Connect starts the wait for that row; the page it opens is claude.ai's connectors", async () => {
+  assert.equal(CONNECTORS_URL, "https://claude.ai/settings/connectors");
+  await draw({ way: "claude", looking: false, rows: [row("linear", "off"), row("slack", "waiting"), row("calendar", "found", { server: "acme-cal" }), row("other", "off")] }, async (r, calls) => {
+    const press = async (label: string) => { const b = r.root.findAll(n => typeof n.type === "string" && n.props.accessibilityLabel === label && typeof n.props.onPress === "function")[0]; assert.ok(b, label); await act(async () => { b.props.onPress(); }); };
+    await press("Connect: Linear"); await press("Stop waiting for Slack"); await press("Use it: Google Calendar");
+    assert.deepEqual(calls.filter(c => c.name === "follow.connect-tool").map(c => c.input), [{ service: "linear" }, { service: "slack", cancel: true }, { service: "calendar" }]);
+  });
+});

@@ -36,6 +36,24 @@ export function parseClaudeMcpList(text: string): FoundServer[] {
   return out;
 }
 
+/**
+ * Whether `claude auth status` may be asked: since 2.1.317. Before 2.1.41 the words would be a prompt, and in between it
+ * could exit before a slow token refresh was saved, which signed the developer out.
+ */
+export function claudeAuthStatusIsSafe(version: string): boolean {
+  const m = /(\d+)\.(\d+)\.(\d+)/.exec(version);
+  if (!m) return false;
+  const [a, b, c] = m.slice(1).map(Number);
+  return a !== 2 ? a > 2 : b !== 1 ? b > 1 : c >= 317;
+}
+/** `claude auth status --json`: signed in with a claude.ai account, the only login that brings claude.ai connectors. */
+export function claudeAiLogin(text: string): boolean {
+  try {
+    const v = JSON.parse(text.slice(Math.max(0, text.indexOf("{")))) as { loggedIn?: unknown; authMethod?: unknown };
+    return v.loggedIn === true && v.authMethod === "claude.ai";
+  } catch { return false; }
+}
+
 /** `codex mcp list --json`: enabled servers; Codex doesn't health-check them, so a server with no login yet needs a sign-in. */
 export function parseCodexMcpList(text: string): FoundServer[] {
   let list: unknown;

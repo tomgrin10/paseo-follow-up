@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { z } from "zod";
 import type { ReadTool, Upstream } from "../shared/brief-sources";
 import {
-  isWriteShaped, LISTING_SYSTEM, listedTools, listingPrompt, listingReplySchema, mergeFound, parseClaudeMcpList, parseCodexMcpList, parsePiMcpConfig, parsePiMcpList, parseReaderStream, piHasMcpList, plannedResults,
+  claudeAiLogin, claudeAuthStatusIsSafe, isWriteShaped, LISTING_SYSTEM, listedTools, listingPrompt, listingReplySchema, mergeFound, parseClaudeMcpList, parseCodexMcpList, parsePiMcpConfig, parsePiMcpList, parseReaderStream, piHasMcpList, plannedResults,
   READ_SYSTEM, readPrompt, toolPrefix, type FoundServer,
 } from "../shared/source-hosts";
 import { childEnv, parseJsonReply, spawnJob, type AiJobs, type Runner } from "./ai-jobs";
@@ -138,6 +138,31 @@ export class AgentReader {
 
   /** The servers the developer turned on: the only ones a recipe's read may use (SourceDirectory.tool). */
   wantedNow(): Promise<ReadonlySet<string>> { return this.d.wanted(); }
+
+  private account: { at: number; claudeAi: boolean } | null = null;
+  /**
+   * Whether Claude Code is here, on in Paseo, and signed in with a claude.ai account: only that one gets the account's
+   * claude.ai connectors (an API key, Bedrock or Vertex gets none). `claude auth status` reads its own login, no model.
+   * One too old to be asked counts when it lists a connector or its own file names an account.
+   */
+  async claudeAi(): Promise<boolean> {
+    if (this.account && cacheAge(this.now(), this.account.at) < SERVERS_TTL_MS) return this.account.claudeAi;
+    const on = await this.d.harnesses?.().catch(() => null) ?? null;
+    const claudeAi = on && !on.has("claude") ? false : await (async () => {
+      const claude = this.d.claude ?? "claude";
+      try {
+        if (!claudeAuthStatusIsSafe(await this.d.run(claude, ["--version"], 15_000))) return (await this.servers()).some(s => s.connector)
+          || !!(JSON.parse(await readFile(this.d.claudeJson ?? claudeJsonPath(), "utf8").catch(() => "{}")) as { oauthAccount?: unknown }).oauthAccount;
+        return claudeAiLogin(await this.d.run(claude, ["auth", "status", "--json"], 15_000));
+      } catch (e) {
+        // Signed out, it exits 1 with the same JSON on stdout.
+        const stdout = (e as { stdout?: unknown })?.stdout;
+        return typeof stdout === "string" && claudeAiLogin(stdout);
+      }
+    })();
+    this.account = { at: this.now(), claudeAi };
+    return claudeAi;
+  }
 
   /** The servers every harness that's on lists (Claude Code's first). None installed: none, not an error. */
   servers(fresh = false): Promise<FoundServer[]> {

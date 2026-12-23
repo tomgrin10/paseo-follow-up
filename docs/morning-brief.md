@@ -259,8 +259,7 @@ own cards there, never as raw tool output (`shared/source-setup.ts`, `server/sou
 `client/source-setup.tsx`; a setup call folds into a `setup` row in `shared/turn.ts`).
 
 **Entry points**, each one click that is the consent to start the Assistant (`follow.source-setup-start`, which records
-that setup started and sends "Set up my sources."): Settings → Sources' top card (Let the Assistant find your tools ·
-Start setup), the message's footer (Set up / Connect more), New's Linear line, onboarding's Sources row while Sources is
+that setup started and sends "Set up my sources."): the message's footer (Set up / Connect more), New's Linear line, onboarding's Sources row while Sources is
 off, and the one Needs-you invite. Each opens the Assistant panel in **setup mode**: for two hours after a start, until
 the Ready card's Build today's message finishes it (`follow.source-setup-state`), the conversation is titled "Setting up
 your sources"; beside the message it takes 56 % of the pane, and stacked it comes first with the message folded under
@@ -268,15 +267,31 @@ it as "Today so far".
 
 | Step | Card | Tool |
 | --- | --- | --- |
-| Explain and discover | What connecting gives you (one line per kind, from the recipes), then What I found on this machine: each server by its own name, how it's reached (claude.ai connector, Claude Code, Codex, mcpproxy), its kind and health (Connected, Needs sign-in, Couldn't connect, Reads need Claude Code), GitHub "Already on" | `sources_scan` (lists only) |
-| Test | Tested with one read: a count ("Read 23 issues", "Read 4 meetings"), never content | `source_test {server}` |
+| Connect | The connect card (below), live | `sources_scan` (lists only) |
+| Test | A passed test is the card's green row with its count ("Read 23 issues"), never content; a failed one keeps its own card with the reason behind Details | `source_test {server}` |
 | Turn on | Ready: what your day reads: a switch per source (on for what passed a test, with its tested line), Build today's message (sets the switches, regenerates today's message, finishes setup) | `set_compass` dry run of `inputs.on` only |
 
+**The connect card** (`shared/connect-tools.ts`, `server/connect-tools.ts`, `client/connect-tools.tsx`; invariant NNNN,
+`the-connect-card-ticks-itself`) is one card, the same in the Assistant's chat and at the top of Settings → Sources, where
+everything it starts also finishes. It has a row for Linear, Slack and the calendar, one for each other source that is on,
+and Something else.
+
+- **With Claude** (Claude Code here, signed in with a claude.ai account: `AgentReader.claudeAi`) Connect opens claude.ai's
+  connectors page in the developer's own browser, and the card says once that what they connect there works only for
+  their Claude agents. The row waits, up to `CONNECT_WAIT_MS`.
+- **It turns green by itself.** While a row waits and the card is on screen, each read of it may ask the CLIs for their
+  servers again (`LOOK_MS` apart). One that turned up gets one test read; when it answers, it is turned on (the press on
+  Connect asked for that) and the row says what was read. The Assistant is told during its setup, so it goes on. A
+  server's tools decide what it is; its name only says which row offers to try one nobody looked at yet.
+- **Use it**: connected already but not in use. **Try again**: a failed test, with its reason.
+- **No step that can't work.** Behind mcpproxy or an MCP endpoint (a claude.ai connection would never show there) and
+  without a claude.ai account the rows have no Connect, and one line says where the tools come from. A server that is no
+  source (a database) is never listed. Sources turned off by the developer: no card.
+
 Setup only finds and tests what the developer's agents already have (`setup-only-finds-connections`): it never adds a
-server to an agent CLI, starts a login, or asks for a server address, a key or the address a sign-in ended on. A tool
-that is missing or signed out is connected where their agents have their tools (claude.ai's connectors page for Claude),
-and the next scan or test finds it. A test asks the CLI for health again before saying Sign in first (a sign-in made
-elsewhere counts), and a failed listing turn's reason is the test's line.
+server to an agent CLI, starts a login, or asks for a server address, a key or the address a sign-in ended on. A test
+asks the CLI for health again before saying Sign in first (a sign-in made elsewhere counts), and a failed listing turn's
+reason is the test's line.
 
 **The invite** (`inviteShown`): one Needs-you row, "Connect Slack, Linear or your calendar to your day" · Set up · the
 two-click Remove, on a host with tracked workspaces where no source is on or ever was, whose sources don't start on by

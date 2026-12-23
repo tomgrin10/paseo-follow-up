@@ -16,10 +16,10 @@ export default {
 };
 
 /**
- * overseer-setup (setup by conversation, docs/morning-brief.md#setup-by-conversation): the invite on Home, Settings →
- * Sources' Start setup, then the Overseer's setup turn drawn as cards in its panel (desktop wide and phone, light and
- * dark): what I found and the test reads, the Ready card's switches and Build today's message, which must be
- * on screen once the conversation scrolls to its newest card. The fixture plays the turn; every name is invented.
+ * overseer-setup (setup by conversation, docs/morning-brief.md#setup-by-conversation): the invite on Home, then the
+ * Overseer's setup turn drawn as cards in its panel (desktop wide and phone, light and dark): a failed test read, the
+ * Ready card's switches and Build today's message, which must be on screen once the conversation scrolls to its newest
+ * card. The connect card has its own scene (connect-card). The fixture plays the turn; every name is invented.
  */
 const INVITE_TITLE = "Connect Slack, Linear or your calendar to your day";
 
@@ -37,14 +37,13 @@ const INVITE_KEY = "sources-invite";
 const SETUP_TEST_ERROR = "Couldn't read it: acme-chat refused the search: the workspace's search service is still indexing new channels, try again in a few minutes (request_id req_8f2c1a7e9b04d6f35e21c0a9b8d7e6f5a4c3b2a1f0e9d8c7)";
 
 async function overseerSetupShots({ shoot, call, home }) {
-  const { DESKTOP, PHONE, SIDEBAR, openHome, openSettingsAt, scrollsSideways, until } = kit;
+  const { DESKTOP, PHONE, SIDEBAR, openHome, scrollsSideways, until } = kit;
   const visible = l => l.filter({ visible: true }).first();
   const out = v => ({ type: "unknown", output: JSON.stringify(v) });
   const card = (n, name, input, output) => ({ item: { type: "tool_call", callId: `setup-${n}`, name: `mcp__paseo__follow_${name}`, status: "completed", error: null, detail: { ...out(output), input } } });
   const msg = text => ({ item: { type: "assistant_message", text } });
-  const explain = [{ kind: "Linear or Jira", gives: "Your queue, what was raised overnight, Open a workspace on an issue" }, { kind: "Slack or Teams", gives: "Asks to you from DMs and the channels you pick" }, { kind: "Google Calendar or Outlook", gives: "Your meetings on the day line, so tasks fit the gaps" }];
   const turn = [
-    card(1, "sources_scan", {}, { explain, found: [
+    card(1, "sources_scan", {}, { found: [
       { server: "acme-issues", label: "acme-issues", kind: "Linear", via: "Claude Code", state: "Connected", tone: "ok", tested: null },
       { server: "acme-chat", label: "acme-chat", kind: "Slack", via: "claude.ai connector", state: "Needs sign-in", tone: "warn", tested: null },
       { server: "acme-wiki", label: "acme-wiki", kind: null, via: "Claude Code", state: "Connected", tone: "ok", tested: null },
@@ -77,15 +76,9 @@ async function overseerSetupShots({ shoot, call, home }) {
     const counts = await scope.getByText(/^\d+$/).filter({ visible: true }).allInnerTexts().catch(() => []);
     if (counts.includes("3")) throw new Error(`invite: a Needs-you count includes it (${counts.join(",")})`);
   };
-  // The invite and Settings → Sources first, before setup starts (the invite is for a host that never set up).
+  // The invite first, before setup starts (the invite is for a host that never set up).
   for (const theme of ["light", "dark"]) {
     for (const [device, vp] of [["desktop", DESKTOP], ["phone", PHONE]]) {
-      await shoot(`overseer-setup-settings-${device}-${theme}`, vp, theme, async page => {
-        await openSettingsAt(page, "brief", vp);
-        await visible(page.getByText("Let the Assistant find your tools", { exact: true })).waitFor({ timeout: 60_000 });
-        await visible(page.getByRole("button", { name: "Start setup" })).waitFor();
-        if (await scrollsSideways(page)) throw new Error("settings: Sources scrolls sideways");
-      });
       await shoot(`overseer-setup-invite-${device}-${theme}`, vp, theme, async page => {
         await openHome(page); if (device === "phone") await page.setViewportSize(PHONE);
         // The invite is a teammate's whole way in: it must show on this host (no mcpproxy, nothing turned on yet).
@@ -163,8 +156,7 @@ async function overseerSetupShots({ shoot, call, home }) {
         if (!box || box.y < 0 || box.y + box.height > h) throw new Error(`ready: Build today's message is out of view (${box ? Math.round(box.y) : "none"} in ${h})`);
         if (await scrollsSideways(page)) throw new Error("setup: the panel scrolls sideways");
       });
-      await shoot(`overseer-setup-found-${device}-${theme}`, vp, theme, async page => { await open(page, device); await at(page, "What connecting gives you"); });
-      // The test cards: a pass keeps its short line beside the name; a long failure goes under it, clamped, with Details.
+      // A failed test's card: the name keeps its width; a long failure goes under it, clamped, with Details.
       await shoot(`overseer-setup-test-${device}-${theme}`, vp, theme, async page => {
         await open(page, device); await at(page, "Tested acme-chat with one read");
         const p = panel(page);
@@ -178,7 +170,6 @@ async function overseerSetupShots({ shoot, call, home }) {
         await visible(p.getByRole("button", { name: "Details" })).waitFor();
         await visible(p.getByRole("button", { name: "More" })).waitFor();
         if (await p.getByText(/Command failed/).filter({ visible: true }).count()) throw new Error("test card: the command line shows before Details");
-        await visible(p.getByText("Read 23 issues", { exact: true })).waitFor();
         if (await scrollsSideways(page)) throw new Error("test card: the panel scrolls sideways");
       });
       await shoot(`overseer-setup-test-details-${device}-${theme}`, vp, theme, async page => {

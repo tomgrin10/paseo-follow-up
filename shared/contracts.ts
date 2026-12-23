@@ -1,3 +1,4 @@
+import { CONNECT_SERVICES, connectViewSchema } from "./connect-tools";
 import { TEXT_MAX } from "./ask-text";
 import { STILL_NEEDED_CHOICES, STILL_NEEDED_HIDES } from "./still-needed-setting";
 import { archiveOutcomeSchema } from "./finish";
@@ -821,10 +822,14 @@ export const setBriefSourcesRpc = defineRpc({ name: "follow.set-brief-sources", 
 export const sourcesScanRpc = defineRpc({ name: "follow.sources-scan", input: lazySchema(() => z.strictObject({})), output: lazySchema(() => z.unknown()) });
 /** One read of one server, shown as a count (its listing turn first if none looked at it). */
 export const sourceTestRpc = defineRpc({ name: "follow.source-test", input: lazySchema(() => z.strictObject({ server: z.string().trim().min(1).max(200) })), output: lazySchema(() => z.unknown()) });
+/** The connect card (shared/connect-tools.ts): each tool's row; `look` when the card opens or comes back into view. */
+export const connectToolsRpc = defineRpc({ name: "follow.connect-tools", input: lazySchema(() => z.strictObject({ look: z.boolean().optional() }).default({})), output: connectViewSchema });
+/** Connect, Use it and Try again: a server that is there is tested, else the row waits for it. `cancel` stops waiting. */
+export const connectToolRpc = defineRpc({ name: "follow.connect-tool", input: lazySchema(() => z.strictObject({ service: z.enum(CONNECT_SERVICES), cancel: z.boolean().optional() })), output: connectViewSchema });
 /** Set up: start the Overseer if needed (this click is the consent) and ask it to set up the developer's sources. */
 export const sourceSetupStartRpc = defineRpc({ name: "follow.source-setup-start", input: lazySchema(() => z.strictObject({ ask: z.string().trim().max(300).optional() }).default({})), output: lazySchema(() => z.object({ agentId: z.string().nullable() })) });
 /** Whether setup is running (the panel's layout) and when it last finished. */
-export const sourceSetupStateRpc = defineRpc({ name: "follow.source-setup-state", input: lazySchema(() => z.strictObject({ finish: z.boolean().optional() }).default({})), output: lazySchema(() => z.object({ startedAt: z.string().nullable(), finishedAt: z.string().nullable(), active: z.boolean(), tested: z.record(z.string(), z.string()), applied: z.record(z.string(), z.string()) })) });
+export const sourceSetupStateRpc = defineRpc({ name: "follow.source-setup-state", input: lazySchema(() => z.strictObject({ finish: z.boolean().optional() }).default({})), output: lazySchema(() => z.object({ startedAt: z.string().nullable(), finishedAt: z.string().nullable(), active: z.boolean(), tested: z.record(z.string(), z.string()) })) });
 export const briefChatSearchRpc = defineRpc({ name: "follow.brief-chat-search", input: lazySchema(() => z.strictObject({ kind: z.enum(["people", "channels", "docs", "file", "trackers", "calendars"]), query: z.string().trim().min(1).max(1_000) })), output: lazySchema(() => z.unknown()) });
 // Compass (shared/compass.ts, server/compass.ts, docs/compass.md): the sources that set the developer's priorities.
 export const compassRpc = defineRpc({ name: "follow.compass", input: lazySchema(() => z.strictObject({ workspace: z.string().min(1).max(200).optional() })), output: lazySchema(() => z.unknown()) });

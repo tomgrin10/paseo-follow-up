@@ -8,7 +8,7 @@ import { english } from "./i18n";
  * Setup by conversation (docs/morning-brief.md#setup-by-conversation): the developer clicks Set up (Settings →
  * Sources, the panel's Connect more, New's Linear line, the one Needs-you invite) and the Overseer walks them
  * through their tools with two agent tools, each drawn as a card in its chat, never as raw tool output: `sources_scan`
- * (what the agent CLIs list, free: no turn) and `source_test` (one read of one server, shown as a count). Neither adds a
+ * (what the agent CLIs list, free: no turn; its card is the live connect card, shared/connect-tools.ts) and `source_test` (one read of one server, shown as a count). Neither adds a
  * server or signs one in (setup-only-finds-connections). Turning sources on is `set_compass`. Pure: the rules, the words
  * and the cards; server/source-setup.ts runs them.
  */
@@ -16,19 +16,6 @@ import { english } from "./i18n";
 /** The tools whose calls draw as setup cards: the two setup tools and set_compass's Turn on (switches only). */
 export const SETUP_TOOLS = ["sources_scan", "source_test", "set_compass"] as const;
 export type SetupTool = typeof SETUP_TOOLS[number];
-
-// ---------- step 1: what connecting gives you ----------
-
-/** One concrete line per kind of tool: what the developer gets, in their words. */
-export function explainLines(): { kind: string; gives: string }[] {
-  return [
-    { kind: "Linear or Jira", gives: "Your queue, what was raised overnight, and Open a workspace on an issue" },
-    { kind: "Slack or Teams", gives: "Asks to you from DMs and the channels you pick, each with Open a workspace" },
-    { kind: "Google Calendar or Outlook", gives: "Your meetings on the day line, so tasks fit the gaps" },
-    { kind: "GitHub", gives: "Already on: merges and reviews asked of you" },
-  ];
-}
-export const EXPLAIN_FOOT = "Follow-up only reads. Nothing is read until you turn a source on.";
 
 // ---------- step 2: what I found ----------
 
@@ -135,11 +122,11 @@ export const INVITE_DETAIL = "Asks to you, raised issues and your meetings, in t
 
 // ---------- the cards in the chat ----------
 
-const foundSchema = lazySchema(() => z.object({ server: z.string(), label: z.string(), kind: z.string().nullable().optional(), via: z.string(), state: z.string(), tone: z.enum(["ok", "warn", "off"]), on: z.boolean().optional(), tested: z.string().nullable().optional() }));
-const scanOut = lazySchema(() => z.object({ explain: z.array(z.object({ kind: z.string(), gives: z.string() })).optional(), found: z.array(foundSchema), github: z.string().nullable().optional() }));
+const scanOut = lazySchema(() => z.object({ found: z.array(z.object({ server: z.string() })) }));
 const testOut = lazySchema(() => z.object({ server: z.string(), label: z.string(), ok: z.boolean(), line: z.string(), count: z.number().nullable().optional(), noun: z.string().optional(), detail: z.string().nullable().optional() }));
 export type SetupCard =
-  | { kind: "found"; explain: { kind: string; gives: string }[] | null; found: z.infer<typeof foundSchema>[]; github: string | null }
+  /** sources_scan: the one card that connects tools (client/connect-tools.tsx), live, so it keeps nothing of the scan. */
+  | { kind: "connect" }
   | { kind: "test"; server: string; label: string; ok: boolean; line: string; detail: string | null }
   /** Turn on: set_compass's dry run with only `inputs.on`, drawn as switches and Build today's message. */
   | { kind: "ready"; planId: string; rows: { id: string; label: string; on: boolean }[] };
@@ -153,7 +140,7 @@ export function setupCard(tool: string, call: { status?: string; input?: unknown
   if (call.status !== "completed" || call.output === undefined) return null;
   const r = toolResult(call.output);
   const v = r.object ?? r.value;
-  if (tool === "sources_scan") { const p = scanOut.safeParse(v); return p.success ? { kind: "found", explain: p.data.explain ?? null, found: p.data.found, github: p.data.github ?? null } : null; }
+  if (tool === "sources_scan") return scanOut.safeParse(v).success ? { kind: "connect" } : null;
   if (tool === "source_test") { const p = testOut.safeParse(v); return p.success ? { kind: "test", server: p.data.server, label: p.data.label, ok: p.data.ok, line: p.data.line, detail: p.data.detail ?? null } : null; }
   if (tool === "set_compass") {
     const p = readyDry.safeParse(v);

@@ -193,7 +193,14 @@ export function foldTurn(all: readonly TurnItem[], live: boolean, opts: FoldOpti
   turn.forEach((it, i) => {
     const setup = it.type === "tool_call" && it.name ? setupToolName(it.name) : null;
     const card = setup ? setupCard(setup, { status: it.status, input: it.detail?.input, output: it.detail?.output }) : null;
-    if (setup && card) { closeRun(); reply = null; rows.push({ kind: "setup", key: setupKey(setup, card), tool: setup, card }); return; }
+    if (setup && card) {
+      closeRun(); reply = null;
+      // One card says what is connected: a scan again moves it down here, and a test that passed is its green row.
+      const at = rows.findIndex(r => r.kind === "setup" && r.card.kind === "connect");
+      if (at >= 0 && card.kind === "test" && card.ok) return;
+      if (at >= 0 && card.kind === "connect") rows.splice(at, 1);
+      rows.push({ kind: "setup", key: setupKey(setup, card), tool: setup, card }); return;
+    }
     if (isStep(it)) {
       reply = null;
       run ??= { steps: [], counts: emptyCounts(), files: { read: new Set(), edited: new Set() }, key: `run-${i}` };

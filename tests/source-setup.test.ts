@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {
-  countRead, explainLines, inviteShown, scanCard, setupCard,
+  countRead, inviteShown, scanCard, setupCard,
   SETUP_TOOLS, setupToolName, testLine, type ScanView,
 } from "../shared/source-setup";
 import { foldTurn } from "../shared/turn";
@@ -48,9 +48,8 @@ test("What I found: each server with how it's reached and its health in plain wo
   ]);
   assert.equal(card.found[0].tested, "Read 23 issues");
   assert.equal(card.github, "Already on: merges and reviews asked of you");
-  const words = JSON.stringify([card, explainLines()]);
+  const words = JSON.stringify(card);
   assert.doesNotMatch(words, /Compass|mcpproxy|Morning brief/);
-  assert.ok(explainLines().some(l => /Linear/.test(l.kind) && /Open a workspace/.test(l.gives)));
 });
 
 test("the invite: only with Follow-up data, no source ever on, never removed, and not on a host whose sources are on by default", () => {
@@ -66,18 +65,23 @@ test("the invite: only with Follow-up data, no source ever on, never removed, an
 
 test("setup tool calls render as cards in the Assistant's chat, never as raw tool steps", () => {
   assert.deepEqual([...SETUP_TOOLS], ["sources_scan", "source_test", "set_compass"]);
-  const scan = { explain: explainLines(), found: [{ server: "acme-cal", label: "acme-cal", via: "Claude Code", state: "Connected", tone: "ok", tested: null }], github: "Already on: merges and reviews asked of you" };
+  const scan = { found: [{ server: "acme-cal", label: "acme-cal", via: "Claude Code", state: "Connected", tone: "ok", tested: null }], github: "Already on: merges and reviews asked of you" };
   const items = [
     { type: "user_message", text: "Set up my sources" },
     { type: "tool_call", name: "mcp__paseo__follow_sources_scan", status: "completed", detail: { input: {}, output: JSON.stringify(scan) } },
     { type: "tool_call", name: "mcp__paseo__follow_source_test", status: "completed", detail: { input: { server: "acme-cal" }, output: JSON.stringify({ server: "acme-cal", label: "acme-cal", ok: true, count: 3, noun: "meetings", line: "Read 3 meetings" }) } },
+    { type: "tool_call", name: "mcp__paseo__follow_source_test", status: "completed", detail: { input: { server: "acme-chat" }, output: JSON.stringify({ server: "acme-chat", label: "acme-chat", ok: false, count: null, noun: "items", line: "Couldn't read it: it timed out" }) } },
     { type: "assistant_message", text: "Calendar reads fine." },
   ];
   const turn = foldTurn(items, false, { full: true });
   const kinds = turn.rows.map(r => r.kind);
   assert.deepEqual(kinds, ["you", "setup", "setup", "reply"]);
   const cards = turn.rows.filter(r => r.kind === "setup").map(r => (r as { card: { kind: string } }).card.kind);
-  assert.deepEqual(cards, ["found", "test"]);
+  // One card says what is connected: a test that passed is its green row, one that failed keeps its reason.
+  assert.deepEqual(cards, ["connect", "test"]);
+  // Looked at again later in the turn: the card moves down, it is never there twice.
+  const again = foldTurn([...items.slice(0, 2), items[4], items[1]], false, { full: true });
+  assert.deepEqual(again.rows.map(r => r.kind), ["you", "reply", "setup"]);
   // A running or failed call stays a step (nothing to draw yet), and an output that isn't the card's shape too.
   assert.equal(setupCard("source_test", { status: "running" }), null);
   assert.equal(setupCard("source_test", { status: "completed", output: "not json" }), null);

@@ -5,7 +5,7 @@ import { useRoutedRpc } from "./fleet";
 import { ActivityLink } from "./activity-link";
 import { SourceMark } from "./source-strip";
 import { sourceFace } from "../shared/source-display";
-import { SetupEntryCard } from "./source-setup";
+import { ConnectTools } from "./connect-tools";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { openLinkQuietly } from "./open-link";
 import { PagedRows } from "./paged-list";
@@ -46,13 +46,13 @@ export function MorningBriefCategory({ theme, compact }: { theme: Theme; compact
   const read = useRoutedRpc(briefSettingsRpc);
   const query = useQuery({ queryKey: briefSettingsKey, queryFn: async () => await read({}) as BriefSettingsView, refetchInterval: 15_000 });
   const sources = useSourcesView();
-  const overseerOn = useFeatureOn("overseer");
+  const cache = useQueryClient();
   if (query.isPending) return <SettingsSkeleton rows={2} c={c} label="Loading Sources settings" />;
   if (query.error || !query.data) return <SettingsCard><SettingsAction label="Couldn't load Sources settings" hint={query.error ? errorText(query.error) : undefined} actionLabel="Retry" onPress={() => void query.refetch()} /></SettingsCard>;
   // Compass's one switch leads the tab (invariant 242); everything under it is muted while it's off, and kept.
   return <>
-    {/* Setup by conversation leads the tab: the Overseer finds, tests and connects what's missing. */}
-    {overseerOn && <SetupEntryCard theme={theme} compact={compact} />}
+    {/* What's missing leads the tab, connected right here: nothing sends anyone from Settings to the chat. */}
+    <ConnectTools theme={theme} c={c} compact={compact} hideWhenDone onConnected={() => { void cache.invalidateQueries({ queryKey: briefSourcesKey }); void cache.invalidateQueries({ queryKey: compassKey }); }} />
     <FeatureSwitch id="compass" />
     <FeatureBody id="compass">
       <CompassSection theme={theme} compact={compact} after={<InputRows view={query.data} sources={sources} theme={theme} compact={compact} />} />
