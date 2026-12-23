@@ -54,7 +54,7 @@ export const stubbedTools = (real = []) => STUBBED_TOOLS.filter(t => !real.inclu
  * keyring lookup fails at once, and a harness never reaches the developer's own session bus or keyring either.
  */
 export const NO_SESSION_BUS = "disabled:";
-export const HARNESS_DEFAULTS = { PASEO_DICTATION_ENABLED: "false", PASEO_VOICE_MODE_ENABLED: "false", FOLLOW_UP_GITHUB_API: "http://127.0.0.1:9", FOLLOW_UP_AVATAR_BASE: "http://127.0.0.1:9/avatars", FOLLOW_UP_SLACK_API: "http://127.0.0.1:9/slack", FOLLOW_UP_TELEGRAM_API: "http://127.0.0.1:9/telegram", DBUS_SESSION_BUS_ADDRESS: NO_SESSION_BUS };
+export const HARNESS_DEFAULTS = { PASEO_DICTATION_ENABLED: "false", PASEO_VOICE_MODE_ENABLED: "false", FOLLOW_UP_GITHUB_API: "http://127.0.0.1:9", FOLLOW_UP_AVATAR_BASE: "http://127.0.0.1:9/avatars", FOLLOW_UP_SLACK_API: "http://127.0.0.1:9/slack", FOLLOW_UP_PLUGIN_LIST: "http://127.0.0.1:9/plugin-list", FOLLOW_UP_TELEGRAM_API: "http://127.0.0.1:9/telegram", DBUS_SESSION_BUS_ADDRESS: NO_SESSION_BUS };
 /** The host name every harness process reports (os.hostname(), HOSTNAME, Paseo's host label). */
 export const HARNESS_HOST = "dev-box";
 const HOSTNAME_PRELOAD = join(dirname(fileURLToPath(import.meta.url)), "harness-hostname.cjs");

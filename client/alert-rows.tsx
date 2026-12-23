@@ -22,6 +22,7 @@ import { withAlpha } from "./theme";
 import { isStillNeeded } from "../shared/still-needed-setting";
 import { StillNeededRow } from "./still-needed";
 import { ArchiveReviewCard } from "./archive-review";
+import { ItemReplyForm, ItemReplyLink, type ItemReplyOf } from "./item-reply";
 
 /**
  * Other plugins' Home-level rows (shared/alerts.ts, invariant 262): what a plugin needs the developer for with no
@@ -58,7 +59,8 @@ export function AlertRows({ theme, compact, stacked = compact, alerts, titleOf, 
     const id = alertId(a);
     // Old tasks (shared/still-needed.ts, one-row-for-old-tasks): one row, opened to Keep or Drop each task.
     if (isStillNeeded(a)) return <StillNeededRow key={id} theme={theme} compact={compact} stacked={stacked} alert={a} index={items.indexOf(a)} onAnswered={() => onDismissed(true)} />;
-    if (a.review) return <ArchiveReviewCard key={id} theme={theme} compact={compact} stacked={stacked} view={a.review} openAgent={openAgent} onChanged={() => onDismissed(true)} />;
+    if (a.review) return <ArchiveReviewCard key={id} theme={theme} compact={compact} stacked={stacked} view={a.review} openAgent={openAgent}
+      reply={a.canReply ? { target: { alert: id }, title: a.title, repliedAt: a.repliedAt } : null} onChanged={() => onDismissed(true)} />;
     const words = alertRowWords(a, a.workspaceId ? titleOf?.(a.workspaceId) ?? null : null);
     const critical = a.severity === "critical";
     const tone = critical ? c.statusDanger : c.statusWarning;
@@ -89,10 +91,15 @@ export function AlertRows({ theme, compact, stacked = compact, alerts, titleOf, 
       : a.agentId && openAgent ? <BarBtn c={c} compact={compact} small primary={false} disabled={false} b={{ name: tr("app.alertRows.openChat"), icon: "MessageSquare", key: null }} onPress={() => openAgent(a.agentId!)} /> : null;
     const x = approval ? null : <DismissX theme={theme} compact={compact} label={tr("app.alertRows.remove", { alert: a.title })} onArmed={invite ? setInviteArmed : undefined} onPress={() => dismiss({ alert: id }, { restore: { need: a as unknown as { key: string }, index: items.indexOf(a) } })} />;
     const glyph = <View style={{ width: compact ? 18 : 16, alignItems: "center", paddingTop: compact ? 2 : 0 }}><Icon name={approval ? "ShieldQuestion" : invite ? "Plug" : secret ? "KeyRound" : critical ? "OctagonAlert" : "TriangleAlert"} size={compact ? 17 : 15} color={tone} /></View>;
+    // Reply (everything-in-needs-you-takes-a-reply): beside the row's own button, its field under the row.
+    const reply: ItemReplyOf | null = a.canReply ? { target: { alert: id }, title: a.title, agentId: a.agentId, repliedAt: a.repliedAt,
+      secret: a.action?.field?.secret ? { id, name: a.action.field.label } : null } : null;
+    const replyLink = reply && <ItemReplyLink reply={reply} theme={theme} compact={compact} />;
     const failed = words.failed ? <Text numberOfLines={2} style={{ color: c.statusDanger, fontSize: compact ? 13 : 12, lineHeight: compact ? 18 : 16 }}>{words.failed}</Text> : null;
     return <RevealScope key={id} accessibilityLabel={tr("app.alertRows.needsYou", { alert: words.label })}
-      style={{ flexDirection: "row", alignItems: stacked ? "flex-start" : "center", gap: 10, minHeight: compact ? 56 : 46, paddingLeft: compact ? 14 : stacked ? 12 : 16, paddingRight: stacked && !compact ? 12 : 16, paddingVertical: compact ? 12 : stacked ? 8 : 5,
+      style={{ paddingLeft: compact ? 14 : stacked ? 12 : 16, paddingRight: stacked && !compact ? 12 : 16, paddingVertical: compact ? 12 : stacked ? 8 : 5,
         borderLeftWidth: 2, borderLeftColor: withAlpha(tone, 0.9), ...(compact ? { borderBottomWidth: 1, borderBottomColor: withAlpha(c.border, 0.6) } : {}) }}>
+     <View style={{ flexDirection: "row", alignItems: stacked ? "flex-start" : "center", gap: 10, minHeight: compact ? 32 : 36 }}>
       {glyph}
       {stacked ? <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
         <View style={{ flexDirection: "row", alignItems: "flex-start", gap: 8 }}>
@@ -101,22 +108,30 @@ export function AlertRows({ theme, compact, stacked = compact, alerts, titleOf, 
         </View>
         {words.line && <Text numberOfLines={secret ? undefined : 2} style={{ color: c.foregroundMuted, fontSize: compact ? 13 : 12, lineHeight: compact ? 18 : 16 }}>{words.line}</Text>}
         {failed}
-        <View style={{ flexDirection: "row", alignItems: "center", justifyContent: button ? "space-between" : "flex-end", marginTop: compact ? 6 : 4 }}>{button}{x}</View>
+        <View style={{ flexDirection: "row", alignItems: "center", justifyContent: button || replyLink ? "space-between" : "flex-end", gap: 8, marginTop: compact ? 6 : 4 }}>
+          <View style={{ flex: 1, minWidth: 0, flexDirection: "row", flexWrap: "wrap", alignItems: "center", columnGap: 12, rowGap: 6 }}>{button}{replyLink}</View>
+          {x}
+        </View>
       </View> : <>
         {/* A row with a field keeps room for its title before the field takes the rest. */}
         <View style={{ flex: 1, minWidth: a.action?.field ? 200 : 0, gap: 1 }}>
           <View style={{ flexDirection: "row", alignItems: "center", gap: 8, minWidth: 0 }}>
-            <Text numberOfLines={1} style={{ flexShrink: 0, maxWidth: "60%", color: c.foreground, fontSize: 13, fontWeight: "500" }}>{words.title}</Text>
-            {words.line && <Text numberOfLines={1} style={{ flex: 1, minWidth: 0, color: c.foregroundMuted, fontSize: 12 }}>{words.line}</Text>}
+            <Text numberOfLines={1} style={{ flexShrink: 0, maxWidth: replyLink ? "85%" : "60%", color: c.foreground, fontSize: 13, fontWeight: "500" }}>{words.title}</Text>
+            {!secret && words.line && <Text numberOfLines={1} style={{ flex: 1, minWidth: 0, color: c.foregroundMuted, fontSize: 12 }}>{words.line}</Text>}
           </View>
+          {/* Why an agent wants a secret reads whole: the developer decides on it (never cut, wide or narrow). */}
+          {secret && words.line && <Text style={{ color: c.foregroundMuted, fontSize: 12, lineHeight: 16 }}>{words.line}</Text>}
           {failed}
         </View>
+        {replyLink}
         {button}
         <View style={{ flexDirection: "row", alignItems: "center", gap: 4 }}>
           <Text style={{ color: c.foregroundMuted, fontSize: 12, fontVariant: ["tabular-nums"] }}>{when}</Text>
           {x}
         </View>
       </>}
+     </View>
+     {reply && <View style={{ paddingLeft: compact ? 28 : 26 }}><ItemReplyForm reply={reply} theme={theme} compact={compact} style={{ marginTop: 10, marginBottom: 4 }} /></View>}
     </RevealScope>;
   }} />;
 }

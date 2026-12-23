@@ -1,9 +1,9 @@
 import { z } from "zod";
 import { PRIORITY_NAMES, type LinearIssue } from "./linear-issues";
-import { WEEKDAYS, defaultWorkdays, type Weekday } from "./workweek";
+import { WEEKDAYS, defaultWorkdays, zoned, type Weekday } from "./workweek";
 import { lazySchema } from "./lazy-schema";
 
-export { WEEKDAYS, defaultWorkdays, type Weekday };
+export { WEEKDAYS, defaultWorkdays, zoned, type Weekday };
 
 /**
  * The Morning brief's Linear queue (docs/morning-brief.md): every issue assigned to the developer in the states that
@@ -54,14 +54,6 @@ export function clockFor(settings: Pick<BriefSettings, "timeZone" | "workdays">,
   return { timeZone, workdays: settings.workdays ?? defaultWorkdays(timeZone) };
 }
 
-const formats = new Map<string, Intl.DateTimeFormat>();
-/** The calendar day, weekday and time of day of a moment in a zone. */
-export function zoned(now: number, timeZone: string): { day: string; weekday: Weekday; hour: number; minute: number } {
-  let f = formats.get(timeZone);
-  if (!f) formats.set(timeZone, f = new Intl.DateTimeFormat("en-US", { timeZone, weekday: "short", hour: "2-digit", minute: "2-digit", hourCycle: "h23", year: "numeric", month: "2-digit", day: "2-digit" }));
-  const p = Object.fromEntries(f.formatToParts(new Date(now)).map(x => [x.type, x.value]));
-  return { day: `${p.year}-${p.month}-${p.day}`, weekday: p.weekday as Weekday, hour: Number(p.hour) % 24, minute: Number(p.minute) };
-}
 export const isWorkday = (now: number, clock: Clock) => clock.workdays.includes(zoned(now, clock.timeZone).weekday);
 
 // ---------- the snapshot ----------

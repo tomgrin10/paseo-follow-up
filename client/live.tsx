@@ -1,5 +1,5 @@
 import { useText } from "./i18n";
-import { useSyncExternalStore } from "react";
+import { memo, useSyncExternalStore } from "react";
 import { WithFleet } from "./fleet-view";
 import { ChatAnswersSeen } from "./chat-seen";
 import { View } from "react-native";
@@ -113,7 +113,7 @@ export function createLiveStore(client: PluginClientContext) {
    * (readout #8: a reconnect resent ~0.4-0.6 MB). A worker that restarted, or another host, has no such revision and
    * answers whole (server/list-cache.ts `floor`), as before.
    */
-  const feedInput: { since?: number; patch: true } = { patch: true };
+  const feedInput: { since?: number; patch: true; maps: true } = { patch: true, maps: true };
   const held = (next: number | undefined) => { revision = next; if (next === undefined) delete feedInput.since; else feedInput.since = next; };
   // a-client-restart-never-blanks-follow-up (invariant 213): the last client's list draws the first frame.
   // On the phone the records arrive a moment later (invariant 873): drawn then, unless the worker answered first.
@@ -142,7 +142,7 @@ export function createLiveStore(client: PluginClientContext) {
   const resync = () => {
     if (resyncing || stopped) return;
     resyncing = true;
-    void client.rpc(listRead, { patch: true }).then(r => { if (!stopped) apply(r); }).catch(() => undefined).finally(() => { resyncing = false; });
+    void client.rpc(listRead, { patch: true, maps: true }).then(r => { if (!stopped) apply(r); }).catch(() => undefined).finally(() => { resyncing = false; });
   };
   const apply = (result: { full?: boolean; workspaces: ListEntry[]; patches?: EntryPatch[]; removed?: string[]; revision?: number; since?: number; reads?: Record<string, ReadStamps> }) => {
       heard = true;
@@ -185,7 +185,7 @@ export function createLiveStore(client: PluginClientContext) {
   // Paseo 0.15: poll the revision diff. 0.16: the worker pushes the same diff (follow.workspaces-feed), and nothing polls.
   const poll = async () => {
     try {
-      const result = await client.rpc(listRead, revision === undefined ? { patch: true } : { since: revision, patch: true });
+      const result = await client.rpc(listRead, revision === undefined ? { patch: true, maps: true } : { since: revision, patch: true, maps: true });
       if (stopped || pushed()) return;
       apply(result);
     } catch { /* Keep the last answer through restarts and disconnects. */ }
@@ -274,13 +274,19 @@ export function headerIcon(store: LiveStore, paseo?: () => PaseoWorkspaces | und
 export function sidebarItem(sources: HomeSources, screenId: string, links: { openSettings?: (category?: string) => void } & Omit<OneRowLinks, "openSettings"> = {}) {
   // With two hosts or more the count is every host's (one-needs-you-number-fleet-wide, invariant 402).
   const noOpen = () => undefined;
+  const CountedRow = memo(SidebarRowBody);
   return function FollowSidebarItem(props: PluginSidebarItemProps) {
     return <><HostWorkspaces paseo={sources.paseo} /><WithFleet own={sources} openView={noOpen} dockSide={noOpen}>{f => <FollowSidebarRow {...props} counted={f.sources} />}</WithFleet></>;
   };
-  function FollowSidebarRow({ currentScreen, openScreen, theme, layout, counted }: PluginSidebarItemProps & { counted: HomeSources }) {
-    const tr = useText();
+  // The count reads every change in Home; the row, the popups and the toasts under it are drawn again only when the
+  // number moves (sidebar-row-rests-while-its-count-holds).
+  function FollowSidebarRow({ counted, ...props }: PluginSidebarItemProps & { counted: HomeSources }) {
     // The same count as Home's status strip, group header and brief line (useHomeCounts, invariant 249).
     const count = useHomeCounts(counted).needs;
+    return <CountedRow {...props} count={count} />;
+  }
+  function SidebarRowBody({ currentScreen, openScreen, theme, layout, count }: PluginSidebarItemProps & { count: number }) {
+    const tr = useText();
     const inSidebarView = useSidebarViewActive();
     const display = useDisplayNow();
     // The count shows once (invariant 333): on Catch up while its row is on.

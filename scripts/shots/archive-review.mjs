@@ -1,6 +1,7 @@
 // --only archive-review: the weekly archive review (invariants 1223-1223.8, docs/needs-you.md#the-weekly-archive-review).
 // Finished workspaces are seeded, the worker starts a real run (it notes what each verdict saw), and the scene then
 // writes the verdicts a reviewer would have given, since no model runs here. Shots: the card with its three groups, its
+// open Reply, its
 // confirm, a run at work, a failed one, the setting; last, a real press of Archive N: Paseo archives them, one that got
 // a new task meanwhile stays, and one row is given a refusal in Paseo's place. All data fictional. The parts to look at
 // go to archive-review.json.
@@ -30,6 +31,7 @@ export default {
   names: ["archive-review"],
   review: true,
   paseo: 16,
+  traits: ["overseer-provider"],
   init: k => { kit = k; },
   pulls: () => Object.fromEntries(ROWS.map(r => [r.number, { title: r.title, state: "MERGED", author: "dana", checks: [ok("lint"), ok("test")] }])),
   states: () => ROWS.map((r, i) => ({ key: r.key, title: r.title, minute: 190 + i, prompt: `${r.title}, please.`, flag: false,
@@ -73,6 +75,8 @@ async function shots({ shoot, call, seeded, home }) {
   // A weekly run that waits for its budget.
   const waiting = f => { f.rows = []; Object.assign(f.run, { by: "weekly", state: "running", startedAt: new Date().toISOString(), endedAt: null, total: 28, read: 9, failed: 0, held: "share", waited: "share", todo: rows.map(r => ({ workspaceId: r.workspaceId, title: r.title })) }); };
 
+  // A running Assistant is who the card's Reply goes to; without one the card has none.
+  await call("follow.overseer-start", {});
   const boxes = {};
   const see = l => l.filter({ visible: true }).first();
   const mark = async (page, name, size, parts) => {
@@ -105,6 +109,11 @@ async function shots({ shoot, call, seeded, home }) {
       await mark(page, `${state}-${view}-${theme}`, box, await drive(root, page));
     }, { noWide: true, setup });
     await each("card", () => put(), async root => [see(root.getByText("Proven safe")), see(root.getByTestId("archive-review-archive")), see(root.getByText("Loose ends")), see(root.getByText("Can't prove"))], view === "phone" ? { ...size, height: 1500 } : size);
+    await each("reply", () => put(), async (root, page) => {
+      await see(root.getByRole("button", { name: /^Reply about Archive review/ })).click();
+      await see(page.getByLabel(/^Your reply about/)).fill("Keep Ledger search until Friday, Dana still reads it.");
+      return [see(page.getByLabel(/^Your reply about/)), see(root.getByRole("button", { name: "Send reply" }))];
+    });
     await each("confirm", () => put(), async root => {
       await see(root.getByTestId("archive-review-archive")).click(); await see(root.getByTestId("archive-review-confirm")).waitFor();
       for (const r of ROWS.filter(x => x.verdict === "proven")) await see(root.getByText(r.title, { exact: true })).waitFor();

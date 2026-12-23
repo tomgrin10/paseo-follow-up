@@ -8,6 +8,7 @@ import { ArchiveConfirm } from "./archive-all";
 import { DismissX, RevealScope } from "./dismiss";
 import { useRoutedRpc as useRpc } from "./fleet";
 import { useText } from "./i18n";
+import { ItemReplyForm, ItemReplyLink, type ItemReplyOf } from "./item-reply";
 import { Button, type Theme } from "./kit";
 import { Spinner } from "./motion";
 import { useSteadyWidth } from "./steady-width";
@@ -27,8 +28,10 @@ const GLYPH = { proven: "Check", loose_ends: "CircleAlert", cant_prove: "CircleH
 const ORDER = { stayed: 0, archiving: 1, open: 2, archived: 3 };
 /** Narrower than this, a row puts its words and buttons under its title: beside three buttons they need the rest. */
 const BESIDE = 560;
-export function ArchiveReviewCard({ theme, compact, stacked: narrow, view, openAgent, onChanged }: {
-  theme: Theme; compact: boolean; stacked: boolean; view: ReviewView; openAgent?: (agentId: string) => void; onChanged: () => void;
+export function ArchiveReviewCard({ theme, compact, stacked: narrow, view, reply = null, openAgent, onChanged }: {
+  theme: Theme; compact: boolean; stacked: boolean; view: ReviewView;
+  /** Its Reply, while somebody can answer it: the words go to the Assistant (everything-in-needs-you-takes-a-reply). */
+  reply?: ItemReplyOf | null; openAgent?: (agentId: string) => void; onChanged: () => void;
 }) {
   const tr = useText();
   const c = theme.colors;
@@ -112,10 +115,13 @@ export function ArchiveReviewCard({ theme, compact, stacked: narrow, view, openA
       <View style={{ flex: 1, minWidth: 0, gap: 6 }}>
         {/* The title sits on the reason's first line, as the icon does; the 1 is half their line heights' difference. */}
         <View style={{ ...pair, ...(stacked ? {} : { alignItems: "flex-start" as const }) }}><Text style={{ ...strong, flexShrink: 0 }}>{title}</Text><Text style={{ ...muted, flexShrink: 1, marginTop: stacked ? 0 : 1 }}>{about}</Text></View>
-        {failed && <View style={{ flexDirection: "row" }}>{button(tr("app.archiveReview.again"), () => run(tr("app.archiveReview.again"), () => act({ action: "start" })))}</View>}
+        {(failed || stacked && reply) && <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", columnGap: 12, rowGap: 6 }}>{failed && button(tr("app.archiveReview.again"), () => run(tr("app.archiveReview.again"), () => act({ action: "start" })))}{stacked && reply && <ItemReplyLink reply={reply} theme={theme} compact={compact} />}</View>}
       </View>
+      {/* On the title's line too: the link's press box is 12 taller than that line. */}
+      {!stacked && reply && <View style={{ marginVertical: -6 }}><ItemReplyLink reply={reply} theme={theme} compact={compact} /></View>}
       {!running && <DismissX theme={theme} compact={compact} label={hide} onPress={() => run(hide, () => act({ action: "close" }), [view.id], tr("app.archiveReview.hidden"))} />}
     </View>
+    {reply && <View style={{ paddingLeft: pad + 26, paddingRight: pad }}><ItemReplyForm reply={reply} theme={theme} compact={compact} style={{ marginBottom: 10 }} /></View>}
     {VERDICTS.map(group)}
     {view.when && <View style={part}><Text style={muted}>{tr("app.archiveReview.foot", { when: view.when })}{view.later ? ` · ${tr("app.archiveReview.later", { count: view.later })}` : ""}</Text></View>}
   </RevealScope>;

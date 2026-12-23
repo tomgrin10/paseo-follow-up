@@ -1,7 +1,6 @@
 import { z } from "zod";
 import { lazySchema } from "./lazy-schema";
-import { zoned } from "./linear-queue";
-import { WEEKDAYS, type Weekday } from "./workweek";
+import { WEEKDAYS, zoned, type Weekday } from "./workweek";
 
 /**
  * The weekly archive review (docs/workspaces.md "The weekly archive review"; invariants `review-archives-only-picks`,
@@ -65,6 +64,8 @@ export const reviewRowSchema = lazySchema(() => z.object({
   /** The workspace's main agent: what Open opens. */
   agentId: z.string().nullable(),
 }));
+/** The row's title, with the review's date: "You replied" is kept by title, so the next review starts without it. */
+export const reviewTitle = (view: { at: string }) => `Archive review of ${view.at.slice(0, 10)}`;
 export type ReviewRow = z.infer<typeof reviewRowSchema>;
 export const archiveReviewViewSchema = lazySchema(() => z.object({
   id: z.string(), state: z.enum(["running", "done", "failed"]), when: z.string().nullable(), /** When it ended; while it runs, when it started. */ at: z.string(),

@@ -27,6 +27,8 @@ export const ALERT_ITEMS_MAX = 20;
 /** Most sources Follow-up keeps at once; a new source past it replaces the one heard from longest ago. */
 export const ALERT_SOURCES_MAX = 32;
 const ACTION_INPUT_BYTES = 4096;
+/** The longest line one of Follow-up's own rows holds. */
+export const ROW_DETAIL_MAX = 700;
 
 export const pluginIdSchema = lazySchema(() => z.string().regex(/^[a-z0-9][a-z0-9-]{0,63}$/));
 const words = (max: number) => z.string().trim().min(1).max(max);
@@ -96,18 +98,21 @@ export const attentionSetOutput = lazySchema(() => z.object({ accepted: z.number
 export const alertSchema = lazySchema(() => z.object({
   source: pluginIdSchema, key: z.string().max(120),
   workspaceId: z.string().max(200).nullable(), agentId: z.string().max(200).nullable(),
-  title: z.string().max(120), detail: z.string().max(240).nullable(),
+  // A plugin sends at most 240 characters; Follow-up's own rows (a secret's whole reason) hold more.
+  title: z.string().max(120), detail: z.string().max(ROW_DETAIL_MAX).nullable(),
   severity: z.enum(["warning", "critical"]),
   action: z.object({ label: z.string().max(40), plugin: pluginIdSchema, rpc: z.string().max(120), input: z.unknown().optional(),
     opens: z.literal("link").optional(), field: z.object({ name: z.string().max(64), label: z.string().max(40), placeholder: z.string().max(80).optional(), secret: z.boolean().optional(), submitLabel: z.string().max(40).optional() }).optional(),
     dismissRpc: z.string().max(120).optional() }).nullable(),
   since: z.string(), expiresAt: z.string(),
   failed: z.object({ at: z.string(), text: z.string().max(300) }).nullable().default(null),
+  /** A Home row's or the Assistant's own row's Reply (shared/item-reply.ts), stamped by the worker: somebody can answer it, and when the developer last did. */
+  canReply: z.boolean().optional(), repliedAt: z.string().optional(),
   /**
    * Follow-up's own Still needed? row only (shared/still-needed.ts, one-row-for-old-tasks): the quiet tasks its expand
    * lists, each with Keep and Drop. Never set from another plugin's call (applySet builds no such field).
    */
-  tasks: z.array(z.object({ workspaceId: z.string().max(200), workspaceTitle: z.string().max(2000), obligationId: z.string().max(200), revision: z.number().int().nonnegative(), title: z.string().max(2000), quietDays: z.number().int().nonnegative() })).max(50).optional(),
+  tasks: z.array(z.object({ workspaceId: z.string().max(200), workspaceTitle: z.string().max(2000), obligationId: z.string().max(200), revision: z.number().int().nonnegative(), title: z.string().max(2000), quietDays: z.number().int().nonnegative(), repliedAt: z.string().optional() })).max(50).optional(),
   /** Follow-up's own weekly archive review only (shared/archive-review.ts): the card. Never set from another plugin's call. */
   review: archiveReviewViewSchema.optional(),
 }));
