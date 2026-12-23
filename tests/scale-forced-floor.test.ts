@@ -84,9 +84,10 @@ test("forced floor: scale-check asks for it after every other reading of that wo
   const body = src.slice(at("async function readForcedFloor(pid)"));
   assert.ok(body.indexOf(".ready`") > 0 && body.indexOf(".ready`") < body.indexOf('process.kill(pid, "SIGUSR2")'), "readiness is checked before the signal");
   assert.ok(body.indexOf("rm(forcedGcFile") < body.indexOf('process.kill(pid, "SIGUSR2")'), "an older answer is gone before the request");
-  // Report-only: no budget, verdict or drift check takes it.
+  // Only the probe and scale-drift judge it (drift-reads-the-forced-floor): no idle verdict and no per-run budget takes it.
   const budget = await readFile("scripts/scale-budget.mjs", "utf8");
-  assert.doesNotMatch(budget.slice(budget.indexOf("export function idleDriftVerdict("), budget.indexOf("export function scaleDiagReadings(")), /forcedFloor/);
+  assert.doesNotMatch(budget.slice(budget.indexOf("export function idleDriftVerdict("), budget.indexOf(" * drift-reads-the-forced-floor (2026-12-23)")), /forcedFloor/);
+  assert.doesNotMatch(b.idleVerdict.toString() + b.peakVerdict.toString() + b.pairedVerdict.toString(), /forcedFloor/);
   // Test harness only: nothing the package ships names it.
   const { files } = JSON.parse(await readFile("package.json", "utf8")) as { files: string[] };
   assert.equal(files.some(f => f === "scripts/" || f.includes("scale-forced-gc")), false);

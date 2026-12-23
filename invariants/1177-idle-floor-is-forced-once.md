@@ -2,8 +2,8 @@
    a sawtooth, so an idle median reads one phase of it, and the floor after a natural full collection is missing from over
    half of the readings (2026-12-21: 76 of 128 had none in their window). So `scale-check` asks the worker for one full
    collection, the one it runs on itself after a burst (`server/memory.ts` `compactHeap`), and reads the floor it leaves:
-   the median of `FLOOR_SAMPLES` samples from `FLOOR_SETTLE_MS` after it (`forcedFloor`). Report-only: no budget and no
-   drift check reads it, and the idle median and its 250 MB gate stay as they were.
+   the median of `FLOOR_SAMPLES` samples from `FLOOR_SETTLE_MS` after it (`forcedFloor`). No per-run budget
+   reads it; the paired probe (invariant 1259) and scale-drift (invariant 404) do. The idle median and its 250 MB gate stay as they were.
    It is asked for after every other number of that worker is read (idle, peak, CPU, requests, the memory map); the later
    cold starts are new processes. The trigger is a preload in the test harness (`scripts/scale-forced-gc.cjs`), never
    shipped code, so a paired probe gets a floor from an older tree too. SIGUSR2 kills a process with no handler, so only a

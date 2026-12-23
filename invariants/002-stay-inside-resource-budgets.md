@@ -36,9 +36,9 @@
      inside a 240 s window), so `scale-diag` carries `idleSettles` (seconds from the window's start, and the drop) and a
      low reading can be told from a settled one (`idleInPhase`); invariant 474 keeps settles out of the window.
      **The idle budget follows main** (`idle-budget-follows-main`): CI's `scale-drift` job (every push to main,
-     `scripts/scale-readings.mjs --drift`) fails when the median of main's latest `DRIFT_WINDOW` (15) idle readings
-     moves past its limit either way, judged per runner image (invariant 404, `idleDriftVerdicts`): each known image
-     against its own median, and the pooled window against `CI_IDLE_P50_MB` at `DRIFT_LIMIT_MB`. Then find what grew,
+     `scripts/scale-readings.mjs --drift`) fails when main's latest `DRIFT_WINDOW` (15) forced floors
+     move past `FLOOR_DRIFT_LIMIT_MB` either way, each against its own kind's level, early or late
+     (`drift-reads-the-forced-floor`, invariant 404); the idle medians are printed beside it. Then find what grew,
      or, for an intended cost or a runner shift, re-derive from readings after the step (`scale-readings.mjs --since
      <date> --branch all --write`).
      2026-12-10: main crept 231 → 238 with no code step: paired probes read the 12-04 tree the same as main on the same
