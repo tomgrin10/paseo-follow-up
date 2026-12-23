@@ -64,6 +64,7 @@ import { CommandRow } from "./command-row";
 import { NoteLink } from "./note-link";
 import { askEnded } from "../shared/ask-ended";
 import { hoverTitle } from "./hover-title";
+import { dateText } from "../shared/kept-intl";
 
 /**
  * The brief card (design §2): the ask in one line, decisions as option rows, only the context needed, and the one
@@ -100,7 +101,7 @@ const ICON: Record<Brief["kind"], string> = { decision: "MessageCircleQuestion",
 const kindTone = (kind: Brief["kind"], c: Colors) => kind === "error" ? c.statusDanger : kind === "review" || kind === "done" ? c.statusSuccess : kind === "unknown" ? c.foregroundMuted : c.statusWarning;
 const factTone = (tone: string, c: Colors) => tone === "ok" ? c.statusSuccess : tone === "warn" ? c.statusWarning : tone === "bad" ? c.statusDanger : c.foregroundMuted;
 /** The time in the device's own format (12- or 24-hour), like the chat's timestamps. */
-const clock = (iso: string | null) => { if (!iso) return ""; const d = new Date(iso); return Number.isFinite(d.getTime()) ? d.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }) : ""; };
+const clock = (iso: string | null) => { if (!iso) return ""; const d = new Date(iso); return Number.isFinite(d.getTime()) ? dateText(d, [], { hour: "numeric", minute: "2-digit" }) : ""; };
 /** Web keyboard focus: a visible ring, since sending an answer is one-shot. Not after a tap, where it read as a state. */
 const ring = (focused: boolean | undefined, c: Colors) => focusRing(focused, c);
 

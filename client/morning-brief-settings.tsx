@@ -29,6 +29,7 @@ import { inputsShown, planShown, queueShown } from "./settings-shown";
 import { Field } from "./field";
 import { EndpointFold } from "./mcp-endpoint";
 import { useText } from "./i18n";
+import { dateText } from "../shared/kept-intl";
 
 export const briefSettingsKey = ["follow-up", "brief-settings"];
 export const briefSourcesKey = ["follow-up", "brief-sources"];
@@ -181,7 +182,7 @@ function connectionsLine(rows: readonly BriefSource[]): string {
 
 const MONO = { fontFamily: "ui-monospace, Menlo, monospace", fontSize: 11 } as const;
 /** 24-hour time, like the sweep's "07:00". */
-const clock = (iso: string) => new Date(iso).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
+const clock = (iso: string) => dateText(new Date(iso), [], { hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
 
 /** An amber line: the icon stays beside the first line, the text wraps under itself, an action follows it. */
 function Warning({ text: line, action, theme, compact }: { text: string; action?: ReactNode; theme: Theme; compact: boolean }) {
@@ -261,7 +262,7 @@ function dueText(due: string): string {
   if (Number.isNaN(d.getTime())) return due.slice(0, 10);
   const day = (x: Date) => x.toDateString();
   const now = new Date(); const tomorrow = new Date(now.getTime() + 86_400_000);
-  return day(d) === day(now) ? "today" : day(d) === day(tomorrow) ? "tomorrow" : d.toLocaleDateString([], { weekday: "short", day: "numeric", month: "short" });
+  return day(d) === day(now) ? "today" : day(d) === day(tomorrow) ? "tomorrow" : dateText(d, [], { weekday: "short", day: "numeric", month: "short" });
 }
 
 /**

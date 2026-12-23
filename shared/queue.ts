@@ -2,6 +2,7 @@ import { z } from "zod";
 import { BATCH_PREFIXES, RECOVERY_TITLES } from "./legacy";
 import { imageRefSchema, MAX_IMAGES } from "./images";
 import { lazySchema } from "./lazy-schema";
+import { dateText } from "./kept-intl";
 
 /**
  * The message queue (server/message-queue.ts): every message Follow-up sends to an agent is saved here before anything
@@ -197,7 +198,7 @@ export type DeliveryStatus = {
   /** Still the queue's to deliver (not sent, failed or cancelled). */
   pending: boolean;
 };
-const hhmm = (iso: string) => { const d = new Date(iso); return Number.isFinite(d.getTime()) ? d.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }) : ""; };
+const hhmm = (iso: string) => { const d = new Date(iso); return Number.isFinite(d.getTime()) ? dateText(d, [], { hour: "numeric", minute: "2-digit" }) : ""; };
 
 /** The one reason a queued message ends Failed: its target can't take messages (a-queued-message-never-stops-short). */
 export const GONE_REASON = "The agent's conversation is gone, so it can't take messages.";

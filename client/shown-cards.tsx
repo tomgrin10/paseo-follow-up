@@ -23,6 +23,7 @@ import { BlockView, flushBlock, type BlockCtx } from "./card-blocks";
 import { CardHere, canOpenLarge, openCardLarge, registerCard, useCardAct, useCards, type ViewCard } from "./card-data";
 import { useCardsOn } from "./display-store";
 import { useSteadyWidth } from "./steady-width";
+import { dateText } from "../shared/kept-intl";
 
 /**
  * What agents show the developer in the workspace view (docs/cards.md, the design's "Where cards live"): each card is the
@@ -34,7 +35,7 @@ import { useSteadyWidth } from "./steady-width";
  */
 
 /** Days for a folded old card's date: "8 d ago", with the day. */
-const dayOf = (iso: string) => { try { return new Date(iso).toLocaleDateString(undefined, { month: "short", day: "numeric" }); } catch { return ""; } };
+const dayOf = (iso: string) => { try { return dateText(new Date(iso), undefined, { month: "short", day: "numeric" }); } catch { return ""; } };
 
 export type CardPlace = "view" | "large";
 

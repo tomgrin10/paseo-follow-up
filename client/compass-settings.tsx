@@ -23,6 +23,7 @@ import { Field } from "./field";
 import { DictatedField } from "./dictation";
 import { hoverTitle } from "./hover-title";
 import { useText } from "./i18n";
+import { dateText } from "../shared/kept-intl";
 
 export const compassKey = ["follow-up", "compass"];
 
@@ -44,7 +45,7 @@ type View_ = {
 type Found = { id: string; name: string; place: Place; detail?: string };
 type FindKind = "people" | "channels" | "docs" | "file" | "trackers" | "calendars";
 
-const clock = (iso: string) => new Date(iso).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
+const clock = (iso: string) => dateText(new Date(iso), [], { hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
 const placeName = (p: Place) => p.kind === "conversation" ? (p.sub === "dm" ? `DM with ${p.name}` : `#${p.name}`)
   : p.kind === "tracker" ? `${trackerRef(p.id)?.tracker === "github" ? "GitHub" : "Linear"} ${p.scope} ${p.name}` : p.kind === "doc" && p.path ? `${p.name} (this machine)` : p.kind === "calendar" && p.filter === "with-guests" ? `${p.name}, meetings with guests` : p.name;
 /**
@@ -53,7 +54,7 @@ const placeName = (p: Place) => p.kind === "conversation" ? (p.sub === "dm" ? `D
  */
 const whoWhere = (s: CompassSource) => s.who.kind === "person" && s.places.length === 1 && s.places[0].kind === "conversation" && s.places[0].sub === "dm" && s.places[0].id === s.who.person.id
   ? placeName(s.places[0]) : s.places.every(p => p.kind === "tracker" || p.kind === "calendar") ? s.places.map(placeName).join(", ") : `${whoName(s.who)} in ${s.places.map(placeName).join(", ")}`;
-const day = (d: string) => new Date(`${d}T12:00:00`).toLocaleDateString([], { weekday: "short", month: "short", day: "numeric" });
+const day = (d: string) => dateText(new Date(`${d}T12:00:00`), [], { weekday: "short", month: "short", day: "numeric" });
 const whoName = (w: Who) => w.kind === "person" ? w.person.name : w.kind === "people" ? w.people.map(p => p.name).join(", ") : w.kind === "me" ? "You" : "Everyone";
 
 /** Settings → Compass's one read: the sources, their notes, the plan and the inputs (`follow.compass`, as `compass` reads it). */
@@ -214,7 +215,7 @@ function PlanLine({ source, plan, theme, compact }: { source: CompassSource; pla
   if (!plan || plan.mode === "off" || plan.source === "env") return null;
   const mine = plan.found?.source === source.id ? plan.found : plan.previous?.source === source.id && !plan.found ? plan.previous : null;
   const inUse = !!mine && plan.url === mine.url;
-  const posted = mine?.postedAt ? new Date(mine.postedAt).toLocaleString([], { weekday: "short", hour: "2-digit", minute: "2-digit", hourCycle: "h23" }) : null;
+  const posted = mine?.postedAt ? dateText(new Date(mine.postedAt), [], { weekday: "short", hour: "2-digit", minute: "2-digit", hourCycle: "h23" }) : null;
   const last = inUse && plan.previous?.url === mine?.url && !plan.found;
   const line = inUse ? `Shared ${last ? "last week's plan" : "this week's plan"}${plan.read?.title ? `, ${plan.read.title}` : ""}${posted ? ` · ${posted}` : ""}`
     : mine ? "Shared a plan; a pasted link is in use instead" : "No plan shared yet: the newest claude.ai artifact becomes the plan";

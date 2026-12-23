@@ -16,6 +16,7 @@ import { Pressable } from "./text";
 import { Field } from "./field";
 import { DialogFrame } from "./dialog-frame";
 import { GITHUB_REPO, forgeOf, isGithubRepo, isRepo } from "../shared/forge";
+import { dateText } from "../shared/kept-intl";
 
 export const prStatsSettingsKey = ["follow-up", "pr-stats-settings"];
 type Row = StatsSettingsView["repos"][number];
@@ -211,8 +212,8 @@ function RepoOptions({ row, theme, compact, busy, set }: { row: Row; theme: Them
 /** A time in the developer's zone, with the weekday when it isn't today (a reset tomorrow never reads as today). */
 function clockTime(ms: number): string {
   const d = new Date(ms), now = new Date();
-  const hm = d.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
-  return d.toDateString() === now.toDateString() ? hm : `${d.toLocaleDateString([], { weekday: "short" })} ${hm}`;
+  const hm = dateText(d, [], { hour: "numeric", minute: "2-digit" });
+  return d.toDateString() === now.toDateString() ? hm : `${dateText(d, [], { weekday: "short" })} ${hm}`;
 }
 export function OptInSheet({ repo, theme, compact, onClose, onTurnOn }: { repo: string; theme: Theme; compact: boolean; onClose: () => void; onTurnOn: () => void }) {
   const tr = useText();

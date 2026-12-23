@@ -20,6 +20,7 @@ import { ImageViewer, ImageViewerContext, refocus, useImageViewer, type ViewedIm
 import { STABLE_GUTTER } from "./scroll-gutter";
 import { hoverTitle } from "./hover-title";
 import { useText } from "./i18n";
+import { dateText } from "../shared/kept-intl";
 
 /**
  * Release notes on the client: What's new, one scroll of every stable version's notes, shown after an update and from
@@ -35,7 +36,7 @@ export function useReleaseNotes() {
 }
 
 /** A version's date in full, as Paseo's notes write it: "November 26, 2026". */
-const fmtDate = (iso: string | null) => iso ? new Date(`${iso}T12:00:00`).toLocaleDateString(undefined, { day: "numeric", month: "long", year: "numeric" }) : null;
+const fmtDate = (iso: string | null) => iso ? dateText(new Date(`${iso}T12:00:00`), undefined, { day: "numeric", month: "long", year: "numeric" }) : null;
 
 
 /** The release pages and every link in the notes open through here: Follow-up's one link opener. */

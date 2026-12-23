@@ -31,6 +31,7 @@ import { useSettingsSyncState } from "./settings-sync";
 import { useText } from "./i18n";
 import { seenFleetLine } from "../shared/hosts-card";
 import { hoverTitle } from "./hover-title";
+import { dateText } from "../shared/kept-intl";
 
 export { updatesKey };
 
@@ -219,7 +220,7 @@ function SourceLine({ view, theme, compact }: { view: UpdatesView; theme: Theme;
 }
 
 const HISTORY_RESULT: Record<string, string> = { updated: "Updated", "rolled-back": "Rolled back", failed: "Failed", skipped: "Skipped" };
-const stamp = (at: number) => { const d = new Date(at); return `${d.toLocaleDateString(undefined, { day: "numeric", month: "short" })} ${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`; };
+const stamp = (at: number) => { const d = new Date(at); return `${dateText(d, undefined, { day: "numeric", month: "short" })} ${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`; };
 
 /**
  * Settings → General's updates: the status card (version, last check, Check now, what's available or went wrong),

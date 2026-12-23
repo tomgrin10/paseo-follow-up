@@ -17,6 +17,7 @@ import type { Colors } from "./theme";
 import { RichText } from "./rich-text";
 import { SkeletonText, skeletonColor } from "./motion";
 import { useDetailPending } from "./workspace-data";
+import { dateText } from "../shared/kept-intl";
 
 // The send queue: what Follow-up sends the main agent next, or just sent, and the PR repairs it carries (invariant
 // tasks-are-the-agent-s). It used to be the first rows of Tasks; it is Follow-up's message, not the agent's to-do list,
@@ -25,7 +26,7 @@ import { useDetailPending } from "./workspace-data";
 /** The one-line hint under a repair's Auto-send switch (the approved mock). */
 const AUTO_OFF_HINT = "Off: it stays here for you";
 /** "14:32": a time on this device's clock. */
-const clock = (iso: string | null | undefined) => iso ? new Date(iso).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }) : "";
+const clock = (iso: string | null | undefined) => iso ? dateText(new Date(iso), [], { hour: "2-digit", minute: "2-digit" }) : "";
 
 /** The status column reads one way for every task: dashed ring = queued, send glyph = sent (accent while the agent works on it). Never Running's spinner (Q51). */
 export function DeliveryGlyph({ state, w, colors }: { state: "queued" | "sent"; w: Workspace; colors: Colors }) {

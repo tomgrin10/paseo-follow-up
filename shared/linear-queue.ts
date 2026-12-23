@@ -1,3 +1,4 @@
+import { compareText } from "./kept-intl";
 import { z } from "zod";
 import { PRIORITY_NAMES, type LinearIssue } from "./linear-issues";
 import { WEEKDAYS, defaultWorkdays, type Weekday } from "./workweek";
@@ -225,7 +226,7 @@ export const urgency = (priority: number) => priority === 0 ? 5 : priority;
 export const priorityName = (priority: number) => PRIORITY_NAMES[priority] ?? "No priority";
 /** Most urgent first: priority, then the nearest due date (none last), then the key. */
 export function byUrgency(a: { priority: number; due: string | null; key: string }, b: { priority: number; due: string | null; key: string }): number {
-  return urgency(a.priority) - urgency(b.priority) || (a.due ?? "9999").localeCompare(b.due ?? "9999") || a.key.localeCompare(b.key, undefined, { numeric: true });
+  return urgency(a.priority) - urgency(b.priority) || (a.due ?? "9999").localeCompare(b.due ?? "9999") || compareText(a.key, b.key, undefined, { numeric: true });
 }
 
 /**

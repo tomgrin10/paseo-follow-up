@@ -27,6 +27,7 @@ import { withAlpha, type Colors } from "./theme";
 import { NEW_NAME } from "../shared/new-name";
 import { STABLE_GUTTER } from "./scroll-gutter";
 import { hoverTitle } from "./hover-title";
+import { dateText } from "../shared/kept-intl";
 
 /**
  * The Morning brief's Linear queue on screen (docs/morning-brief.md#in-the-brief): the "Since" block in the brief pane,
@@ -53,7 +54,7 @@ type Filter = "all" | "no-workspace" | "changed";
 type Nav = { openWorkspace(i: { workspaceId: string }): void } | undefined;
 type Hover = { hovered?: boolean; pressed?: boolean; focused?: boolean };
 
-const hhmm = (iso: string, timeZone: string) => new Date(iso).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit", hour12: false, timeZone });
+const hhmm = (iso: string, timeZone: string) => dateText(new Date(iso), "en-GB", { hour: "2-digit", minute: "2-digit", hour12: false, timeZone });
 
 /** One read of the queue view; `open` marks the developer's read (only the brief pane passes it, once per mount). */
 function useQueueView(input: { open?: boolean; filter?: Filter }) {

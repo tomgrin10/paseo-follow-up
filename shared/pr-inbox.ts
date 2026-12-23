@@ -21,6 +21,7 @@ import { NO_PRESET, lastAskedSchema, presetWords, reviewerPreset, type LastAsked
 import { filterItems } from "./search";
 import { inQueue, queueButton, queueEntrySchema, queueEventSchema, queueState, queueWords, repoQueueSchema, type QueueState } from "./merge-queue";
 import { lazySchema } from "./lazy-schema";
+import { dateText } from "./kept-intl";
 
 /** The page's name before any read, and in Settings (the feature's own name; the settings index reads static labels). */
 export const PRS_NAME = "Pull requests";
@@ -265,7 +266,7 @@ export const prDetailSchema = lazySchema(() => z.object({
 }));
 export type PrDetail = z.infer<typeof prDetailSchema>;
 /** The pane's line over a kept read while GitHub's limit holds (invariant 438). */
-export function limitLine(until: number, at: (ms: number) => string = ms => new Date(ms).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })): string { return `GitHub limit reached, updates again at ${at(until)}`; }
+export function limitLine(until: number, at: (ms: number) => string = ms => dateText(new Date(ms), [], { hour: "numeric", minute: "2-digit" })): string { return `GitHub limit reached, updates again at ${at(until)}`; }
 /** Threads per read, and comments per thread (GitHub's own page sizes; the rest is a count). */
 export const THREADS_PAGE = 50;
 export const THREAD_COMMENTS = 30;

@@ -17,7 +17,7 @@ import { applyEntryPatch, isArchivedEntry, sameJson, listEntry, listEntrySchema,
 import type { Workspace } from "../shared/model";
 import { activeNeeds, needsYou } from "../shared/attention";
 import { useSidebarViewActive } from "./inbox";
-import { useHomeCounts, HostWorkspaces, type HomeSources, type PaseoWorkspaces } from "./home-data";
+import { useSidebarNeeds, HostWorkspaces, type HomeSources, type PaseoWorkspaces } from "./home-data";
 import { CountBadge, SidebarGear, useDisplayNow } from "./sidebar-rows";
 import { catchUpRowOn, followUpRowActive, oneRowOn, sidebarBadges } from "../shared/sidebar-rows";
 import { OneSidebarRow, type OneRowLinks } from "./one-row";
@@ -281,9 +281,9 @@ export function sidebarItem(sources: HomeSources, screenId: string, links: { ope
   // The count reads every change in Home; the row, the popups and the toasts under it are drawn again only when the
   // number moves (sidebar-row-rests-while-its-count-holds).
   function FollowSidebarRow({ counted, ...props }: PluginSidebarItemProps & { counted: HomeSources }) {
-    // The same count as Home's status strip, group header and brief line (useHomeCounts, invariant 249).
-    const count = useHomeCounts(counted).needs;
-    return <CountedRow {...props} count={count} />;
+    // The same count as Home's status strip, group header and brief line (useSidebarNeeds, invariant 249).
+    const { count, reader } = useSidebarNeeds(counted);
+    return <>{reader}<CountedRow {...props} count={count} /></>;
   }
   function SidebarRowBody({ currentScreen, openScreen, theme, layout, count }: PluginSidebarItemProps & { count: number }) {
     const tr = useText();
