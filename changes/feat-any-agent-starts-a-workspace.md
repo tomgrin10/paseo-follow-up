@@ -1,0 +1,2 @@
+- Ask any agent for a separate workspace and it starts one in a single step, with its own agent and your words exactly as you wrote them. The chat shows a card with Open.
+- The new workspace is followed from the start, its goal is what you asked for, and you can undo it for 10 minutes. It works without a project and on your other hosts too.
