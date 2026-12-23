@@ -244,6 +244,9 @@ test("the sign-in opens in a Paseo browser tab, or in the usual browser, always 
   const url = "https://linear.example/authorize?state=1";
   const off = view({ through: true, rows: [cardRow("linear", { by: "mcp-proxy" }), cardRow("slack")] });
   const waiting = view({ through: true, rows: [cardRow("linear", { by: "mcp-proxy", state: "waiting", url }), cardRow("slack")] });
+  // No Paseo browser here (a phone, a browser tab): Connect is the usual browser already, so nothing offers it "instead".
+  await draw(off, async r => { assert.equal(buttons(r).some(b => /usual browser/.test(b)), false); });
+  await draw(waiting, async r => { assert.ok(buttons(r).includes("Open the sign-in again: Linear")); });
   const stop = registerBrowser({ openBrowser: (i: unknown) => { opened.push(i); } });
   try {
     await draw(off, async (r, press, calls) => {
@@ -258,7 +261,9 @@ test("the sign-in opens in a Paseo browser tab, or in the usual browser, always 
       assert.match(words(r.toJSON()), /If the page at the end doesn't load, copy its address and paste it on MCP Proxy's page, under Linear\./);
     });
   } finally { stop(); }
-  // No Paseo browser here (a phone, a browser tab): Connect is the usual browser already, so nothing offers it "instead".
-  await draw(off, async r => { assert.equal(buttons(r).some(b => /usual browser/.test(b)), false); });
-  await draw(waiting, async r => { assert.ok(buttons(r).includes("Open the sign-in again: Linear")); });
+  // Settings gets no browser from Paseo: once Home or a panel had one, a sign-in from there still opens in a Paseo tab.
+  await draw(off, async (r, press) => {
+    assert.ok(buttons(r).includes("Open in your usual browser instead: Linear"));
+    opened.length = 0; await press("Connect: Linear"); assert.deepEqual(opened, [{ url, workspaceId: "w-assistant" }]);
+  }, () => waiting);
 });

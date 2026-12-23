@@ -36,7 +36,8 @@ const PLUGIN = "paseo-mcp-proxy";
  */
 const DESKTOP_APP = () => {
   const settings = { releaseChannel: "stable", updates: { mode: "off" }, daemon: { manageBuiltInDaemon: false, keepRunningAfterQuit: false } };
-  window.paseoDesktop = { platform: "linux", invoke: async command => (/_desktop_settings$/.test(command) ? settings : null), events: { on: async () => () => {} } };
+  window.paseoDesktop = { platform: "linux", invoke: async command => (/_desktop_settings$/.test(command) ? settings : null), events: { on: async () => () => {} },
+    /** The person's usual browser. */ opener: { openUrl: async url => { window.open(url); } } };
 };
 
 async function proxyShots({ shoot, call, cli, home }) {
@@ -76,14 +77,19 @@ async function proxyShots({ shoot, call, cli, home }) {
     settings: async (page, vp) => { await openSettingsAt(page, "brief", vp); await card(page).waitFor({ timeout: 60_000 }); },
   };
   const desktopApp = async page => { await places.settings(page, DESKTOP); await page.addInitScript(DESKTOP_APP); };
+  /** Settings as the person gets there, from Home: Paseo gives a settings page no browser, Home had one. */
+  const settingsFromHome = async page => {
+    await openHome(page); await visible(page.getByRole("button", { name: "Follow-up settings", exact: true })).click();
+    await visible(page.getByTestId("plugin-settings-tab-brief")).click(); await card(page).waitFor({ timeout: 60_000 });
+  };
   const box = async (page, name) => { const b = await card(page).boundingBox(); console.log(`BOX ${name} ${[b.x, b.y, b.width, b.height].map(Math.round).join(",")}`); };
   /** Something asked the way a real page does: no address, no key, no claude.ai line twice. */
   const shots = async (state, check, { where = Object.keys(places), app = false } = {}) => {
     for (const place of where) for (const [device, vp] of [["desktop", DESKTOP], ["phone", PHONE]]) {
       const name = `connect-mcp-proxy-${state}-${place}-${device}`;
       await shoot(name, vp, "dark", async page => {
-        if (app && device === "desktop") await desktopApp(page);
-        await places[place](page, vp); const c = card(page);
+        const desktop = app && device === "desktop"; if (desktop) await desktopApp(page);
+        await (desktop && place === "settings" ? settingsFromHome(page) : places[place](page, vp)); const c = card(page);
         await check(c, page); await c.scrollIntoViewIfNeeded(); await page.waitForTimeout(500);
         if (await scrollsSideways(page)) throw new Error(`${state}: scrolls sideways`);
         const words = await c.innerText();
@@ -157,7 +163,7 @@ async function proxyShots({ shoot, call, cli, home }) {
 
   // 1. In a Paseo browser tab: Connect opens it, and the row is green when the person is back.
   await connects("paseo-tab-settings-desktop", async page => {
-    await desktopApp(page); await places.settings(page, DESKTOP);
+    await desktopApp(page); await settingsFromHome(page);
     await button(card(page), "Connect: Linear").click();
     const guest = await tab(page, await paseoTab(page), true); await allow(guest); await guest.context().close();
     await places.settings(page, DESKTOP); await green(page);
@@ -165,12 +171,12 @@ async function proxyShots({ shoot, call, cli, home }) {
 
   // 2. The page refuses an embedded browser: the usual browser, from the same row, and it turns green by itself.
   fake.world.refuseEmbedded = true;
-  await connects("refused-tab-settings-desktop", async page => {
+  await connects("refused-tab-chat-desktop", async page => {
     await page.context().route(`${SIGN_IN}/**`, forward);
-    await desktopApp(page); await places.settings(page, DESKTOP);
+    await desktopApp(page); await places.chat(page, DESKTOP);
     await button(card(page), "Connect: Linear").click();
     const guest = await tab(page, await paseoTab(page), true); await guest.getByText("This browser can't be used to sign in").waitFor(); await guest.context().close();
-    await places.settings(page, DESKTOP);
+    await places.chat(page, DESKTOP);
     const [usual] = await Promise.all([page.context().waitForEvent("page"), button(card(page), "Open in your usual browser instead: Linear").click()]);
     await allow(usual); await usual.close(); await green(page);
   });

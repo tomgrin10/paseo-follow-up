@@ -309,6 +309,8 @@ card opens on it. The choice is the worker's (`through` in the view), the same i
   on localhost, reaches the host from any machine. Under the row, always: open it in the usual browser instead, for a page
   that refuses embedded browsers. There the last page doesn't load when Paseo runs on another machine; a line says to paste
   its address on MCP Proxy's page. Whichever finishes first turns the row green (`followSignIns`).
+  Paseo gives a settings page no browser, so a sign-in from Settings uses the one Home or a panel had
+  (`client/open-link.ts`); when Settings is the first thing opened, it is the usual browser.
 - **Read beside the usual host.** MCP Proxy's endpoint and key file path are `sources.linked` in `morning-brief.json`,
   apart from the developer's own `sources.endpoint`, which stays exclusive. Its servers are listed as `MCP Proxy <name>`
   and each read goes to the host that listed the server (`SourceDirectory.useLinked`). When it doesn't answer, its
