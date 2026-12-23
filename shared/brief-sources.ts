@@ -85,6 +85,11 @@ type Matcher = {
   anyProps?: string[];
   /** Every input of at least one of these sets (one recipe role, several schemas for it). */
   propSets?: string[][];
+  /**
+   * The inputs its reader sends: a tool that says it needs any other one could never be read (another tracker's
+   * list_issues that wants a repository). `key`: the one it can't do without, checked when the tool lists its inputs.
+   */
+  sends?: { key: string; also?: string[] };
   /** The tool's description. */
   description?: RegExp;
   /** Among several that fit, the one whose name says it reaches further (private channels and DMs too). */
@@ -115,7 +120,12 @@ export type Recipe = {
 export const RECIPES: readonly Recipe[] = [
   {
     id: "linear", label: "Linear", adds: "Your issue queue, swept each workday morning", cost: "about 7 lookups a morning", defaultOn: true,
-    roles: { list_issues: { name: /^list_issues$/ }, get_issue: { name: /^get_issue$/ }, get_user: { name: /^get_user$/ }, list_teams: { name: /^list_teams$/ } },
+    roles: {
+      list_issues: { name: /^list_issues$/, sends: { key: "assignee", also: ["state", "orderBy", "limit", "fields"] } },
+      get_issue: { name: /^get_issue$/, sends: { key: "id", also: ["fields"] } },
+      get_user: { name: /^get_user$/ },
+      list_teams: { name: /^list_teams$/ },
+    },
     required: ["list_issues", "get_issue"],
   },
   {
@@ -158,6 +168,7 @@ export const recipe = (id: RecipeId): Recipe => RECIPES.find(r => r.id === id)!;
 
 const fits = (t: ReadTool, m: Matcher) => m.name.test(t.name) && !(m.not?.test(t.name)) && (m.props ?? []).every(p => t.props.includes(p))
   && (!m.anyProps || m.anyProps.some(p => t.props.includes(p))) && (!m.propSets || m.propSets.some(set => set.every(p => t.props.includes(p))))
+  && (!m.sends || (!t.props.length || t.props.includes(m.sends.key)) && t.required.every(r => r === m.sends!.key || !!m.sends!.also?.includes(r)))
   && (!m.description || m.description.test(t.description));
 
 /** The recipe a server's read tools match, and the tool for each role it has. Null: no recipe fits. */
