@@ -104,7 +104,7 @@ test("a failed test read says why, and Try again reads the same server again", a
 });
 
 test("Something else: whatever newly turns up and answers gets its own row; what was there before isn't tried", async () => {
-  const h = harness({ sources: [found("acme-database")], learns: { "claude.ai Notion": { recipe: "doc", label: "Notion" } } });
+  const h = harness({ sources: [found("acme-database")], learns: { "claude.ai Notion": { recipe: "doc", label: "Docs" } } });
   await h.card.view({ look: true }); await h.card.settled();
   await h.card.start("other");
   h.next = [found("acme-database"), found("claude.ai Notion")]; h.at += LOOK_MS + 1;
@@ -114,6 +114,14 @@ test("Something else: whatever newly turns up and answers gets its own row; what
   assert.equal(v.rows.find(r => r.id === "claude.ai Notion")?.name, "Notion");
   assert.equal(states(v.rows).other, "off", "and the row offers the next one");
   assert.doesNotMatch(JSON.stringify(v), /acme-database/, "a server that is no source is never listed");
+});
+
+test("A row is called what the Assistant's header calls it, and another product in one of the three places keeps its own name", () => {
+  const on = { on: true, health: "ok" } as const;
+  const names = (...sources: BriefSource[]) => Object.fromEntries(connectRows({ sources, tested: {}, waits: {}, way: "claude" }).filter(r => r.state === "on").map(r => [r.id, r.name]));
+  assert.deepEqual(names(src("claude.ai Slack", { ...on, recipe: "chat", label: "Slack" }), src("claude.ai Google Calendar", { ...on, recipe: "calendar", label: "Calendar" })), { slack: null, calendar: null });
+  assert.deepEqual(names(src("claude.ai Microsoft Teams", { ...on, recipe: "chat", label: "Chat" }), src("team-calendar", { ...on, recipe: "calendar", label: "Calendar" })), { slack: "Microsoft Teams", calendar: "team-calendar" });
+  assert.deepEqual(names(src("claude.ai Notion", { ...on, recipe: "doc", label: "Docs" }), src("wiki", { ...on, recipe: "doc", label: "Docs" }), src("claude.ai Tracker", on)), { "claude.ai Notion": "Notion", wiki: "Docs", "claude.ai Tracker": "Tracker" });
 });
 
 test("Cancel stops waiting, and a wait ends by itself", async () => {

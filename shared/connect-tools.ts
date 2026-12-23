@@ -1,6 +1,7 @@
 import { z } from "zod";
 import type { BriefSource, RecipeId } from "./brief-sources";
 import { lazySchema } from "./lazy-schema";
+import { sourceFace, type BrandKey } from "./source-display";
 
 /**
  * The one card that connects the developer's tools (docs/morning-brief.md#setup-by-conversation), the same in the
@@ -37,7 +38,7 @@ export type ConnectWay = typeof CONNECT_WAYS[number];
 
 export const connectRowSchema = lazySchema(() => z.object({
   id: z.string(), service: z.enum(CONNECT_SERVICES), state: z.enum(CONNECT_STATES),
-  /** The server's own name, for a row that isn't one of the three. */
+  /** What the row's server is called, when it isn't the product the row is named after (someone's Teams, or Notion). */
   name: z.string().nullable(),
   /** The server the row is about, when there is one. */
   server: z.string().nullable(),
@@ -64,6 +65,12 @@ const readable = (s: BriefSource) => !!s.server && s.via !== "codex" && s.via !=
 const connected = (s: BriefSource) => (s.live ?? s.health) === "ok" || (s.live === undefined && s.health === "off");
 /** A server a test may be tried on: connected, readable, and not known to hold only tools that change things. */
 export const canTry = (s: BriefSource) => readable(s) && connected(s) && (s.kind !== "skipped" || s.canToggle);
+
+const PRODUCT: Record<Named, BrandKey> = { linear: "linear", slack: "slack", calendar: "googleCalendar" };
+/** A server's name as the Assistant's header has it, else its own. */
+const nameOf = (s: BriefSource) => { const { name } = sourceFace(s); return name === s.server || !s.recipe ? name.replace(/^claude\.ai /, "") : name; };
+/** The three keep their own name for their own product; another one in that place is called what it is. */
+const nameIn = (service: Named, s: BriefSource) => sourceFace(s).brand === PRODUCT[service] ? null : s.server!.replace(/^claude\.ai /, "");
 
 /** The best server for one of the three: one that's on and answers, then one that's connected, then any. */
 export function serverFor(service: Named, sources: readonly BriefSource[]): BriefSource | null {
@@ -95,16 +102,16 @@ export function connectRows(input: { sources: readonly BriefSource[]; tested: Te
     const base = { id: service, service, name: null };
     if (s) shown.add(s.server!);
     // On and answering wins over a wait: it is connected, however that happened.
-    if (s?.on && s.kind !== "skipped" && connected(s) && s.health === "ok") return { ...base, state: "on", server: s.server, line: line(s.server) };
+    if (s?.on && s.kind !== "skipped" && connected(s) && s.health === "ok") return { ...base, name: nameIn(service, s), state: "on", server: s.server, line: line(s.server) };
     const w = waiting(service);
     if (w) return { ...base, ...w };
-    if (s?.on && s.health === "failed") return { ...base, state: "failed", server: s.server, line: s.detail };
-    if (s && canTry(s)) return { ...base, state: "found", server: s.server, line: null };
+    if (s?.on && s.health === "failed") return { ...base, name: nameIn(service, s), state: "failed", server: s.server, line: s.detail };
+    if (s && canTry(s)) return { ...base, name: nameIn(service, s), state: "found", server: s.server, line: null };
     return { ...base, state: "off", server: null, line: null };
   });
   // Everything else that is on and answers: a source under its own name. A server that is no source is never listed.
   for (const s of sources) if (s.on && s.server && !shown.has(s.server) && readable(s) && s.kind !== "skipped" && s.health === "ok")
-    rows.push({ id: s.server, service: "other", state: "on", name: s.recipe && s.label !== s.server ? s.label : s.server.replace(/^claude\.ai /, ""), server: s.server, line: line(s.server) });
+    rows.push({ id: s.server, service: "other", state: "on", name: nameOf(s), server: s.server, line: line(s.server) });
   const other = waiting("other");
   if (way === "claude") rows.push({ id: "other", service: "other", name: null, ...(other ?? { state: "off", server: null, line: null }) });
   return rows;
