@@ -10,6 +10,8 @@ import { needsYou } from "../shared/attention";
 import { clock, workspace } from "./fixtures";
 
 const { NoteRow } = await import("../client/catch-up");
+const { ReplyBox } = await import("../client/reply-box");
+const { ownText } = await import("../client/reply-draft");
 const { NeedsYouList } = await import("../client/needs-you");
 const { forgetKept } = await import("../client/kept");
 const { paseoHost } = await import("./support/native/plugin-client.mjs" as string) as { paseoHost: { set(api: unknown): void } };
@@ -41,6 +43,26 @@ test("two presses send once; words typed while it goes stay, and Send comes back
   await act(async () => { land(); await going; });
   assert.equal(field().props.value, "and the piers", "only what was sent is cleared");
   assert.equal(button().props.disabled, false);
+  await act(() => r.unmount());
+});
+
+for (const draft of [undefined, "main"]) test(`a reply box${draft ? " with a kept draft" : ""} clears only what was sent`, async () => {
+  const sent: string[] = []; let land!: () => void;
+  const going = new Promise<void>(resolve => { land = resolve; });
+  const r = await mount(createElement(ReplyBox, { theme, compact: false, agentName: "Harbour map", hint: null, placeholder: "Reply", target: { kind: "agent", agentId: "main" }, draft, onSend: async (text: string) => { sent.push(text); await going; } }));
+  const field = () => r.root.findAll((n: TestNode) => typeof n.type !== "string" && typeof n.props.onChangeText === "function")[0]!;
+  const button = () => r.root.findAll((n: TestNode) => typeof n.type !== "string" && typeof n.props.onPress === "function" && n.props.label === "Send")[0]!;
+  await act(() => { field().props.onChangeText("Draw the piers"); });
+  await act(async () => { button().props.onPress(); });
+  await act(() => { field().props.onChangeText("Draw the piers\nand the night boat"); });
+  await act(async () => { land(); await going; });
+  assert.deepEqual(sent, ["Draw the piers"]);
+  assert.equal(field().props.value, "and the night boat");
+  if (draft) assert.equal(ownText(draft), "and the night boat", "and the kept draft holds it");
+  await act(async () => { button().props.onPress(); });
+  assert.deepEqual(sent, ["Draw the piers", "and the night boat"]);
+  assert.equal(field().props.value, "");
+  if (draft) assert.equal(ownText(draft), "");
   await act(() => r.unmount());
 });
 
