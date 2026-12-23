@@ -9,7 +9,8 @@ import { testQueryClient } from "./support/query-client";
 import { act, create, createElement, theme, type Rendered, type TestNode } from "./support/render";
 import { until } from "./support/until";
 import { needsYou, type NeedItem } from "../shared/attention";
-import { homeReplies, KEY_IN_REPLY, replyDraftKey, REPLY_ROUTES, replyMessage, replyRecipient, takesReply, withReply, repliedAt, REPLIES_KEPT, type ReplyTarget, type ReplyWorld } from "../shared/item-reply";
+import { nobodyNeeds } from "../shared/nobody";
+import { homeReplies, issueRef, replyKey, KEY_IN_REPLY, replyDraftKey, REPLY_ROUTES, replyMessage, replyRecipient, takesReply, withReply, repliedAt, REPLIES_KEPT, type ReplyTarget, type ReplyWorld } from "../shared/item-reply";
 import { keyIn } from "../shared/secret-shape";
 import { sendReply, type ItemReplyDeps } from "../server/item-reply";
 import { agentActor, DEVELOPER } from "../shared/actor";
@@ -122,6 +123,38 @@ test("a Nobody's-on-it row takes a Reply, on desktop and on a phone", async () =
     assert.deepEqual(sentReplies().map(i => i.target), [{ issue: "EX-7" }]);
     await act(async () => { r.unmount(); });
   }
+});
+
+test("two organizations' issues with one key: the reply names, reaches and marks only the one it is about", async () => {
+  const { NobodyRows } = await import("../client/brief-since");
+  const url = (org: string) => `https://linear.app/${org}/issue/EX-7`;
+  const raise = (org: string) => ({ key: "EX-7", title: "Renewal email is broken", url: url(org), priority: 1, priorityBefore: 4, due: null, at: t0, source: org });
+  const rows = nobodyNeeds([raise("acme"), raise("globex")] as never, []);
+  const [acme, globex] = rows.map(issueRef) as [string, string];
+  assert.notEqual(acme, globex, "same key and same title, two names");
+  // The worker: found by that name, sent with it, marked under it; the key alone could mean either, so nothing goes out.
+  const x = world({ issues: rows });
+  const { d, sent, marks } = deps(x);
+  await sendReply(d, { target: { issue: globex }, words: "Leave it for Dana", replyId: "r1" }, DEVELOPER);
+  assert.deepEqual(marks, [replyKey({ issue: globex })]);
+  assert.ok(sent[0]![1]!.includes(globex) && !sent[0]![1]!.includes(acme), "the Assistant reads which one");
+  await assert.rejects(sendReply(d, { target: { issue: "EX-7" }, words: "Which?", replyId: "r2" }, DEVELOPER), /already left Needs you/);
+  assert.equal(sent.length, 1);
+  const held = withReply({}, marks[0]!, rows[1]!.title, t0);
+  assert.deepEqual(rows.map(n => !!repliedAt(held, replyKey({ issue: issueRef(n) }), n.title)), [false, true]);
+  // The app: opening one row's field leaves the other's closed and empty, and the press names that row.
+  assert.notEqual(replyDraftKey({ issue: acme }), replyDraftKey({ issue: globex }));
+  answers();
+  const r = await draw(createElement(NobodyRows, { theme, compact: false, data: { needs: rows.map(n => ({ ...n, canReply: true })), timeZone: "UTC", revision: "1" } as never, onDismissed: () => {} }));
+  const links = () => pressable(r, /^Reply about Renewal email/);
+  const before = links().length; assert.ok(before >= 2);
+  await act(async () => { links().at(-1)!.props.onPress(); });
+  await type(r, "Leave it for Dana");
+  assert.equal(new Set(r.root.findAll((n: TestNode) => typeof n.props?.onChangeText === "function").map((n: TestNode) => n.props.value)).size, 1, "one field, one draft");
+  await press(r, /^Send reply$/);
+  assert.deepEqual(sentReplies().map(i => i.target), [{ issue: globex }]);
+  assert.equal(said(r).split("You replied").length - 1, 1, "only that row says so");
+  await act(async () => { r.unmount(); });
 });
 
 test("each old task in Still needed? takes its own Reply", async () => {

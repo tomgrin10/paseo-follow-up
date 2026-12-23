@@ -53,7 +53,7 @@ import { arrangeHome, needsNow, parseHomeView } from "./shared/home-arrange";
 import { filterOf } from "./shared/filters";
 import { workspaceNow } from "./shared/now";
 import { assistantAlerts, liveNeedItems, needsYou } from "./shared/attention";
-import { homeReplies, repliedAt } from "./shared/item-reply";
+import { homeReplies, issueRef, repliedAt, replyKey } from "./shared/item-reply";
 import { sendReply } from "./server/item-reply";
 import { stableMessageId } from "./server/delivery";
 import { alertId, type Alert } from "./shared/alerts";
@@ -1938,7 +1938,7 @@ export default function contribute(host: PluginServerContext) {
     }
     // "Nobody's on it" is one row per issue: its Remove takes the queue's raise and every Compass ask on it.
     if (issue) {
-      const asks = await compass?.removeIssue(issue, !!undo).catch(() => 0) ?? 0;
+      const asks = await compass?.removeIssue(issue.slice(issue.indexOf("/") + 1), !!undo).catch(() => 0) ?? 0;
       try { return await linearQueue!.dismissRaise(issue, !!undo); }
       catch (error) { if (asks) return { name: issue.toUpperCase() }; throw error; }
     }
@@ -3265,7 +3265,8 @@ export default function contribute(host: PluginServerContext) {
     // Compass's suggestions for New's My issues and `{why}` (compass is set before New is ever opened).
     compass: async () => compass && await gate("compass:show") ? compass.suggestions() : [],
     images: imageStore,
-    linear: linearIssues,
+    // An issue started from the queue is read on the server that listed it (its link says which); a typed key as before.
+    linear: { list: o => linearIssues.list(o), search: q => linearIssues.search(q), get: async (key, url) => linearIssues.get(key, url ? await linearQueue?.serverOf(key, url) : null) },
     github: async (kind, repo, number) => {
       const j = await withGithub({ path: "linked" }, () => githubApi().rest(repo, `repos/${repo}/${kind === "pr" ? "pulls" : "issues"}/${number}`)) as { title?: unknown; body?: unknown; state?: unknown; merged_at?: unknown } | null;
       if (!j || typeof j.title !== "string") return null;
@@ -3398,6 +3399,7 @@ export default function contribute(host: PluginServerContext) {
   linearQueue = new LinearQueue({
     store: new LinearQueueStore(directory),
     linear: linearIssues,
+    allowed: async () => (await briefSources?.gate("linear"))?.allowed,
     settings: () => morningBrief!.settings(),
     clock: briefClock,
     // "Has a workspace" in the queue: the one predicate New and dispatch read (a-taken-issue-is-not-a-suggestion).
@@ -3481,9 +3483,9 @@ export default function contribute(host: PluginServerContext) {
     ranker: async () => { const s = await ranker!.state(); return { lastRunAt: s.lastRunAt, health: s.health, errors: s.errors }; },
     sweep: () => linearQueue!.lastSweep(),
     githubAccounts: () => githubApi().accounts(),
-    probe: async id => {
+    probe: async (id, server) => {
       if (!await gate("compass:read")) throw new Error(featureOffMessage("compass"));
-      if (id === "linear") { const r = await linearQueue!.sweepNow("manual"); if ("ok" in r && !r.ok) throw new Error(r.error ?? "The sweep failed."); return; }
+      if (id === "linear") { const r = await linearQueue!.sweepNow("manual"); if ("ok" in r && !r.ok) throw new Error(r.error ?? "The sweep failed."); const own = server ? (await linearQueue!.lastSweep())?.sources?.[server] : null; if (own && !own.ok) throw new Error(own.error ?? "The sweep failed."); return; }
       if (id === "github") { await rankSources.github({ fresh: true }); return; }
       if (id === "chat") { await rankSources.slack(Date.now() - 3_600_000); return; }
       if (id === "mail") { const now = Date.now(); await rankSources.mail!(now - 86_400_000, now); return; }
@@ -4393,7 +4395,7 @@ export default function contribute(host: PluginServerContext) {
     // Its Reply goes to the Assistant (everything-in-needs-you-takes-a-reply).
     const rows = nobodyNeeds(q?.raised ?? [], list);
     const canReply = !!rows.length && !!await replyAssistant();
-    const needs = await Promise.all(rows.map(async n => { const at = await alerts.repliedAt(`issue:${n.key}`, n.title); return { ...n, canReply, ...(at ? { repliedAt: at } : {}) }; }));
+    const needs = await Promise.all(rows.map(async n => { const at = await alerts.repliedAt(replyKey({ issue: issueRef(n) }), n.title); return { ...n, canReply, ...(at ? { repliedAt: at } : {}) }; }));
     return { needs, timeZone: q?.timeZone ?? (await briefClock()).timeZone, heard,
       revision: `${q?.revision ?? ""}|${list.map(x => `${x.note}${x.urgent ? "!" : ""}`).join(",")}` };
   };
