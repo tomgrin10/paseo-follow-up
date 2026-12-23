@@ -271,7 +271,7 @@ it as "Today so far".
 | Test | A passed test is the card's green row with its count ("Read 23 issues"), never content; a failed one keeps its own card with the reason behind Details | `source_test {server}` |
 | Turn on | Ready: what your day reads: a switch per source (on for what passed a test, with its tested line), Build today's message (sets the switches, regenerates today's message, finishes setup) | `set_compass` dry run of `inputs.on` only |
 
-**The connect card** (`shared/connect-tools.ts`, `server/connect-tools.ts`, `client/connect-tools.tsx`; invariant NNNN,
+**The connect card** (`shared/connect-tools.ts`, `server/connect-tools.ts`, `client/connect-tools.tsx`; invariant 1302,
 `the-connect-card-ticks-itself`) is one card, the same in the Assistant's chat and at the top of Settings → Sources, where
 everything it starts also finishes. It has a row for Linear, Slack and the calendar, one for each other source that is on,
 and Something else.
