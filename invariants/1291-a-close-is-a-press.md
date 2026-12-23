@@ -1,4 +1,4 @@
-. **A close is a press** (`a-close-is-a-press`). A phone sheet that opens by itself (setup, What's new) counts as
+1291. **A close is a press** (`a-close-is-a-press`). A phone sheet that opens by itself (setup, What's new) counts as
    closed by the developer only while it is open and after it was drawn. On the web Paseo keeps a closed phone sidebar
    mounted as an inactive panel, draws no sheet from it and answers `open` with a close at once (Paseo 0.20 and later).
    That is the host's refusal: nothing is written, and the surface gives the popup up (`useRefused`), so Home or the
