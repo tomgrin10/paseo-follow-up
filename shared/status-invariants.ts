@@ -46,7 +46,7 @@ import { cadence, movingReason, OBSERVATION_FRESH_MS, POLL_IDLE_MS, RUNNING_POLL
 import { staleUpdatePhase, type UpdatePhase } from "./updates";
 import { foldedAsk, needsYouBlock, onceViolation } from "./needs-block";
 import { cardHolds, cardItemKeys, settledQuestions } from "./card-items";
-import { askPrs, compactPrStatus, prLink, prPresentation } from "./presentation";
+import { askPrsFor, compactPrStatus, prLink, prPresentation } from "./presentation";
 import { checksState } from "./pr-status";
 import { agentMerges, whoMerges } from "./pr-workflow";
 import { mergeScope } from "./merge-click";
@@ -367,11 +367,15 @@ export const INVARIANTS: Invariant[] = [
     id: "one-question-block",
     why: "2026-12-02, the developer: \"The artifact link is also in the question and in the 'attachment'\". The question block shows a link its text names by the link's title and never again below it; every other link stays below, none is lost.",
     check(w) {
+      // The workspace's PRs are read once, and only for a question with links: without any there is nothing to find
+      // (what-an-ask-names-is-built-once).
+      let names: ReturnType<typeof askPrsFor> | null = null;
       for (const q of w.questions) {
         const links = q.links ?? [];
-        const known = askPrs(w.prs, links).changes ?? [];
-        const { text, below } = questionText(q.question, links, false, known);
-        const named = new Set(linkify(q.question, askPrs(w.prs, links)).flatMap(r => { const c = changeOfUrl(r.url); return c ? [changeKey(c)] : []; }));
+        if (!links.length) continue;
+        const known = (names ??= askPrsFor(w.prs))(links);
+        const { text, below } = questionText(q.question, links, false, known.changes ?? []);
+        const named = new Set(linkify(q.question, known).flatMap(r => { const c = changeOfUrl(r.url); return c ? [changeKey(c)] : []; }));
         for (const l of links) {
           // "#83" in the text is this PR's link there (an-ask-shows-its-links).
           const change = plainChangeLink(l);
