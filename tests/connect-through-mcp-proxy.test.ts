@@ -48,7 +48,7 @@ function proxy(o: { state?: WorksState; listedHas?: boolean | null; old?: boolea
   });
   return Object.assign(p, { link });
 }
-const row = (o: Partial<ProxyRow> & { server?: Partial<ProxyRow["server"]> } = {}): ProxyRow => ({ id: "id-linear", scope: "", status: "Sign in required", disabled: false, ...o, server: { name: "linear", target: LINEAR.url, ...o.server } });
+const row = (o: Omit<Partial<ProxyRow>, "server"> & { server?: Partial<ProxyRow["server"]> } = {}): ProxyRow => ({ id: "id-linear", scope: "", status: "Sign in required", disabled: false, ...o, server: { name: "linear", target: LINEAR.url, ...o.server } });
 const methods = (p: { calls: { method: string; input: any }[] }) => p.calls.map(c => c.input.action ?? c.method);
 
 test("MCP Proxy is offered only where it works: installed with the RPC, or listed in a version that installs and has it", async () => {

@@ -2,6 +2,7 @@
 // read, the only-your-Claude line said once. Every server, count and address is invented.
 import test from "node:test";
 import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
 import { QueryClientProvider } from "@tanstack/react-query";
 import { ConnectTools, LOOK_MS } from "../server/connect-tools";
 import { CONNECT_WAIT_MS, CONNECTORS_URL, connectRows, type ConnectRow, type ConnectView } from "../shared/connect-tools";
@@ -103,7 +104,7 @@ test("a failed test read says why, and Try again reads the same server again", a
 });
 
 test("Something else: whatever newly turns up and answers gets its own row; what was there before isn't tried", async () => {
-  const h = harness({ sources: [found("acme-database")], learns: { "claude.ai Notion": { recipe: "doc", label: "Notion" } } });
+  const h = harness({ sources: [found("acme-database")], learns: { "claude.ai Notion": { recipe: "doc", label: "Docs" } } });
   await h.card.view({ look: true }); await h.card.settled();
   await h.card.start("other");
   h.next = [found("acme-database"), found("claude.ai Notion")]; h.at += LOOK_MS + 1;
@@ -113,6 +114,14 @@ test("Something else: whatever newly turns up and answers gets its own row; what
   assert.equal(v.rows.find(r => r.id === "claude.ai Notion")?.name, "Notion");
   assert.equal(states(v.rows).other, "off", "and the row offers the next one");
   assert.doesNotMatch(JSON.stringify(v), /acme-database/, "a server that is no source is never listed");
+});
+
+test("A row is called what the Assistant's header calls it, and another product in one of the three places keeps its own name", () => {
+  const on = { on: true, health: "ok" } as const;
+  const names = (...sources: BriefSource[]) => Object.fromEntries(connectRows({ sources, tested: {}, waits: {}, way: "claude" }).filter(r => r.state === "on").map(r => [r.id, r.name]));
+  assert.deepEqual(names(src("claude.ai Slack", { ...on, recipe: "chat", label: "Slack" }), src("claude.ai Google Calendar", { ...on, recipe: "calendar", label: "Calendar" })), { slack: null, calendar: null });
+  assert.deepEqual(names(src("claude.ai Microsoft Teams", { ...on, recipe: "chat", label: "Chat" }), src("team-calendar", { ...on, recipe: "calendar", label: "Calendar" })), { slack: "Microsoft Teams", calendar: "team-calendar" });
+  assert.deepEqual(names(src("claude.ai Notion", { ...on, recipe: "doc", label: "Docs" }), src("wiki", { ...on, recipe: "doc", label: "Docs" }), src("claude.ai Tracker", on)), { "claude.ai Notion": "Notion", wiki: "Docs", "claude.ai Tracker": "Tracker" });
 });
 
 test("Cancel stops waiting, and a wait ends by itself", async () => {
@@ -153,12 +162,12 @@ const client = await import("./support/native/plugin-client.mjs" as string) as {
 const row = (id: ConnectRow["service"], state: ConnectRow["state"], o: Partial<ConnectRow> = {}): ConnectRow => ({ id, service: id, state, name: null, server: null, line: null, by: "claude", url: null, ...o });
 const words = (r: Rendered) => { const out: string[] = []; const walk = (n: unknown): void => { if (typeof n === "string") out.push(n); else if (Array.isArray(n)) n.forEach(walk); else if (n && typeof n === "object") walk((n as { children?: unknown }).children); }; walk(r.toJSON()); return out.join("\n"); };
 
-async function draw(view: Omit<ConnectView, "mcpProxy" | "through"> & Partial<ConnectView>, use: (r: Rendered, calls: { name: string; input: unknown }[]) => Promise<void>, props: Record<string, unknown> = {}) {
+async function draw(view: Omit<ConnectView, "mcpProxy" | "through"> & Partial<ConnectView>, use: (r: Rendered, calls: { name: string; input: unknown }[]) => Promise<void>, props: Record<string, unknown> = {}, what: unknown = Card) {
   const calls: { name: string; input: unknown }[] = [];
   client.rpc.reply = (name, input) => { calls.push({ name, input }); return view; };
   const cache = testQueryClient({ defaultOptions: { queries: { retry: false } } });
   let r!: Rendered;
-  await act(async () => { r = create(createElement(QueryClientProvider, { client: cache }, createElement(Card, { theme: { colors }, c: colors, compact: false, ...props }))); });
+  await act(async () => { r = create(createElement(QueryClientProvider, { client: cache }, createElement(what as typeof Card, { theme: { colors }, c: colors, compact: false, ...props }))); });
   // React Query hands an answer to the card in a timer of its own, so the last tick is a timer set after the read ended.
   const tick = () => act(async () => { await new Promise(next => setTimeout(next, 0)); });
   for (let i = 0; i < 200 && (i < 2 || cache.isFetching()); i++) await tick();
@@ -194,4 +203,12 @@ test("Connect starts the wait for that row; the page it opens is claude.ai's con
     await press("Connect: Linear"); await press("Stop waiting for Slack"); await press("Use it: Google Calendar");
     assert.deepEqual(calls.filter(c => c.name === "follow.connect-tool").map(c => c.input), [{ service: "linear" }, { service: "slack", cancel: true }, { service: "calendar" }]);
   });
+});
+
+test("in the chat the card stays while setup runs: the turn a connected tool starts has no card of its own", async () => {
+  const { KeptConnectCard } = await import("../client/source-setup");
+  const view: Parameters<typeof draw>[0] = { way: "claude", looking: false, rows: [row("linear", "on", { server: "a", line: "Read 23 issues" }), row("slack", "off"), row("calendar", "off"), row("other", "off")] };
+  await draw(view, async r => assert.match(words(r), /Connect Slack and your calendar/), { rows: [{ kind: "you" }, { kind: "reply" }] }, KeptConnectCard);
+  await draw(view, async r => assert.equal(r.toJSON(), null, "one card: the turn draws it already"), { rows: [{ kind: "setup", card: { kind: "connect" } }] }, KeptConnectCard);
+  assert.match(await readFile("client/overseer-panel.tsx", "utf8"), /\{setup && <KeptConnectCard rows=\{shown\.rows\}/, "the panel keeps it while setup runs");
 });

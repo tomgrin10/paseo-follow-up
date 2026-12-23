@@ -28,7 +28,7 @@ if (argv[0] === "mcp" && argv[1] === "list") { for (const [name, s] of Object.en
 if (!argv.includes("-p") && !argv.includes("--print")) process.exit(1);
 const TOOLS = {
   linear: [["list_issues", ["assignee", "state", "orderBy", "limit", "cursor", "query"]], ["get_issue", ["id"]]],
-  slack: [["search_public_and_private", ["query", "limit"]], ["search_channels", ["query"]]],
+  slack: [["search_public_and_private", ["query", "channel_types", "limit"]], ["search_channels", ["query"]]],
   calendar: [["list_events", ["timeMin", "timeMax", "timeZone"]]],
   notion: [["fetch", ["id"], "Read a page"], ["search", ["query"], "Search pages"]],
   database: [],
@@ -117,6 +117,12 @@ async function connectCardShots({ shoot, call, home }) {
   await world(DB); await settle("the first look", s => s.linear === "off");
   await shots("nothing", async c => { await button(c, "Connect: Slack").waitFor(); await c.getByText(ONLY).waitFor(); });
 
+  // No claude.ai account: no Connect that couldn't work. Before anything is connected, so nothing in the chat says otherwise.
+  const way = want => until(`the way is ${want}`, async () => (await read()).way === want, { tries: 100, every: 1_500 });
+  await world(DB, { apiKey: true }); await way("none");
+  await shots("no-claude", async c => { if (await c.getByRole("button").count()) throw new Error("no-claude: a button shows"); });
+  await world(DB); await way("claude");
+
   // Connect pressed on the card itself, in Settings: the page it opens is claude.ai's, and the row waits.
   let opened = null;
   await shoot("connect-card-pressed-settings-desktop", DESKTOP, "dark", async page => {
@@ -161,15 +167,9 @@ async function connectCardShots({ shoot, call, home }) {
   // Something else: another source gets its own row.
   await call("follow.connect-tool", { service: "other" });
   await world({ ...DB, ...LINEAR, ...SLACK, ...NOTION }); await settle("Notion is on", s => s["claude.ai Notion"] === "on");
-  await shots("something-else", async c => { await c.getByText("Notion", { exact: true }).or(c.getByText("Docs", { exact: true })).first().waitFor(); });
+  await shots("something-else", async c => { await c.getByText("Notion", { exact: true }).waitFor(); });
 
   await world({ ...DB, ...LINEAR, ...SLACK, ...NOTION, ...CAL }); await settle("the calendar is found", s => s.calendar === "found");
   await call("follow.connect-tool", { service: "calendar" }); await settle("the calendar is on", s => s.calendar === "on");
   await shots("all", async c => { await c.getByText("Linear, Slack and your calendar are connected", { exact: true }).waitFor(); }, ["chat"]);
-
-  // No claude.ai account: no Connect that couldn't work.
-  await call("follow.set-brief-sources", { on: { "mcp:claude.ai Linear": false, "mcp:claude.ai Slack": false, "mcp:claude.ai Google Calendar": false, "mcp:claude.ai Notion": false } });
-  await world(DB, { apiKey: true });
-  await until("no claude.ai account", async () => (await read()).way === "none", { tries: 100, every: 1_500 });
-  await shots("no-claude", async c => { if (await c.getByRole("button").count()) throw new Error("no-claude: a button shows"); });
 }

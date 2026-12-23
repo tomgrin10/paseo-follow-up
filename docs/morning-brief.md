@@ -281,7 +281,8 @@ and Something else.
   their Claude agents. The row waits, up to `CONNECT_WAIT_MS`.
 - **It turns green by itself.** While a row waits and the card is on screen, each read of it may ask the CLIs for their
   servers again (`LOOK_MS` apart). One that turned up gets one test read; when it answers, it is turned on (the press on
-  Connect asked for that) and the row says what was read. The Assistant is told during its setup, so it goes on. A
+  Connect asked for that) and the row says what was read. The Assistant is told during its setup, so it goes on;
+  that starts a new turn, and the panel keeps the card on top of it while setup runs (`KeptConnectCard`). A
   server's tools decide what it is; its name only says which row offers to try one nobody looked at yet.
 - **Use it**: connected already but not in use. **Try again**: a failed test, with its reason.
 - **No step that can't work.** Behind mcpproxy or an MCP endpoint (a claude.ai connection would never show there) and

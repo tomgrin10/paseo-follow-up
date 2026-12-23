@@ -8,6 +8,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { connectToolRpc, connectToolsRpc } from "../shared/contracts";
 import { CONNECTORS_URL, type ConnectRow, type ConnectService, type ConnectView } from "../shared/connect-tools";
 import { errorText } from "../shared/errors";
+import { sourceFace } from "../shared/source-display";
 import type { Tr } from "../shared/i18n";
 import { BRAND_ICONS } from "./brand-icons";
 import { useRoutedRpc } from "./fleet";
@@ -21,6 +22,13 @@ import type { Colors } from "./theme";
 
 const connectKey = ["follow-up", "connect-tools"];
 const BRAND = { linear: BRAND_ICONS.linear, slack: BRAND_ICONS.slack, calendar: BRAND_ICONS.googleCalendar, other: null } as const;
+
+/** The row's mark: its product's, else what its server looks like in the Assistant's header, else a plus. */
+function RowMark({ r, c }: { r: ConnectRow; c: Colors }) {
+  const own = r.name ? sourceFace({ label: r.name, server: r.server, recipe: null }) : null;
+  const brand = own ? own.brand && BRAND_ICONS[own.brand] : BRAND[r.service];
+  return brand ? <Icon icon={brand} size={15} color={c.foreground} /> : <Icon name={own ? own.letter ? "Plug" : own.icon : "Plus"} size={15} color={c.foreground} />;
+}
 
 const nameOf = (r: ConnectRow, tr: Tr): string => r.name ?? tr(`settings.connectTools.name.${r.service}`);
 const lineOf = (r: ConnectRow, tr: Tr): string => {
@@ -67,7 +75,7 @@ function Row({ r, first, paseoTab, theme, c, compact, onPress, onCancel, onUsual
     : r.state === "found" ? tr("settings.connectTools.use") : r.state === "failed" && (can || r.server) ? tr("settings.connectTools.again") : null;
   return <View style={{ borderTopWidth: first ? 0 : 1, borderTopColor: c.border, paddingVertical: compact ? 12 : 10, flexDirection: "row", alignItems: "center", gap: 12 }}>
     <View style={{ width: 28, height: 28, borderRadius: 7, backgroundColor: c.surface2, alignItems: "center", justifyContent: "center" }}>
-      {BRAND[r.service] ? <Icon icon={BRAND[r.service]!} size={15} color={c.foreground} /> : <Icon name={r.name ? "Plug" : "Plus"} size={15} color={c.foreground} />}
+      <RowMark r={r} c={c} />
     </View>
     <View accessible accessibilityLabel={`${name}. ${line}`} style={{ flex: 1, minWidth: 0, gap: 1 }}>
       <Text style={t.label}>{name}</Text>
