@@ -2,7 +2,7 @@
 // for what changed since it. Without IndexedDB, or when it fails, nothing is kept there and nothing waits.
 import test, { mock } from "node:test";
 import assert from "node:assert/strict";
-import { listEntry } from "../shared/list";
+import { diffEntry, listEntry, type ListWorkspace } from "../shared/list";
 import { isLargeMark, LAST_KNOWN_MAX_CHARS, LAST_KNOWN_PREFIX, LARGE_KEEP_MS, LARGE_WAIT_MS } from "../shared/last-known";
 import { workspace } from "./fixtures";
 import { bundleStores, fakeHost, settle } from "./client-stores";
@@ -65,14 +65,35 @@ test("a big list draws from IndexedDB and the feed asks for what changed since",
   assert.ok(isLargeMark(store.getItem(KEY)) && store.getItem(KEY)!.length < 200, "localStorage holds only the marker");
   const second = await start("srv_harbor");
   try {
-    assert.deepEqual(second.sent(), { patch: true, since: 40 });
+    assert.deepEqual(second.sent(), { patch: true, maps: true, since: 40 });
     assert.deepEqual(second.live.all().map(w => w.title).filter(t => t !== "Kiln schedule").sort(), ["Harbor map", "Lantern repair"]);
     second.push("follow.workspaces-feed", { revision: 50, since: 40, full: false, workspaces: [ws("w2", "Harbor map, redrawn")], removed: [], error: null }); await step();
     assert.deepEqual(second.live.all().map(w => w.title).filter(t => t !== "Kiln schedule").sort(), ["Harbor map, redrawn", "Lantern repair"]);
   } finally { second.stop(); await step(); }
   // Another host's client never draws it.
   const other = await start("srv_kiln");
-  try { assert.deepEqual(other.sent(), { patch: true }); assert.deepEqual(other.live.all(), []); } finally { other.stop(); }
+  try { assert.deepEqual(other.sent(), { patch: true, maps: true }); assert.deepEqual(other.live.all(), []); } finally { other.stop(); }
+}));
+
+test("a list drawn from IndexedDB takes an agent's change by key, without reading the list again", { timeout: 60_000 }, () => scene(async ({ idb, step, start }) => {
+  const crew = (taskAgents: ListWorkspace["taskAgents"]) => ({ ...ws("w1", "Lantern repair"), taskAgents } as ListWorkspace);
+  const before = crew({ "agent-1": { title: "Trims the wicks", state: "idle" }, "agent-2": { title: "Fills the oil", state: "working" }, "agent-3": { title: "Counts lanterns", state: "idle" } });
+  const after = crew({ "agent-1": { title: "Trims the wicks", state: "idle" }, "agent-2": { title: "Fills the oil", state: "idle" } });
+  const first = await start();
+  first.push("follow.workspaces-feed", whole(40, before, ...BIG)); await step(); first.stop(); await step();
+  assert.equal(idb.rows.size, 1);
+  const second = await start();
+  try {
+    assert.deepEqual(second.sent(), { patch: true, maps: true, since: 40 });
+    const patch = diffEntry(before, after, { maps: true })!;
+    assert.deepEqual(patch, { maps: { taskAgents: { set: { "agent-2": { title: "Fills the oil", state: "idle" } }, drop: ["agent-3"] } } });
+    const reads = () => second.calls.filter(c => c.name === "follow.list").length; const was = reads();
+    second.push("follow.workspaces-feed", { revision: 41, since: 40, full: false, workspaces: [], patches: [{ id: "w1", from: 40, to: 41, ...patch }], removed: [], error: null }); await step();
+    const held = second.live.all() as unknown as { id: string; taskAgents?: unknown }[];
+    assert.deepEqual(held.find(w => w.id === "w1")!.taskAgents, after.taskAgents);
+    assert.equal(held.length, BIG.length + 1, "the kept list stays");
+    assert.equal(reads(), was, "the patch fits the kept copy, so nothing is read whole");
+  } finally { second.stop(); }
 }));
 
 test("on screen it is written at most every 30 s, and not again when nothing changed", { timeout: 60_000 }, () => scene(async ({ idb, step, start }) => {
@@ -105,7 +126,7 @@ for (const mode of ["full", "blocked"] as const) test(`IndexedDB that is ${mode}
   a.push("follow.workspaces-feed", whole(10, ws("w1", "Lantern repair"), ...BIG)); await step(); a.stop(); await step();
   assert.equal(store.getItem(KEY), null);
   const b = await start();
-  try { assert.deepEqual(b.sent(), { patch: true }, "asked at once, whole"); } finally { b.stop(); }
+  try { assert.deepEqual(b.sent(), { patch: true, maps: true }, "asked at once, whole"); } finally { b.stop(); }
 }));
 
 test("a read that never answers holds the feed no longer than the wait", { timeout: 60_000 }, () => scene(async ({ idb, step, start }) => {
@@ -113,7 +134,7 @@ test("a read that never answers holds the feed no longer than the wait", { timeo
   a.push("follow.workspaces-feed", whole(10, ws("w1", "Lantern repair"), ...BIG)); await step(); a.stop(); await step();
   idb.seen.mode = "stuck";
   const b = await start();
-  try { assert.equal(b.sent(), null); await step(LARGE_WAIT_MS); assert.deepEqual(b.sent(), { patch: true }); } finally { b.stop(); }
+  try { assert.equal(b.sent(), null); await step(LARGE_WAIT_MS); assert.deepEqual(b.sent(), { patch: true, maps: true }); } finally { b.stop(); }
 }));
 
 test("clearing the records clears IndexedDB too", { timeout: 60_000 }, () => scene(async ({ idb, step, start, stores }) => {

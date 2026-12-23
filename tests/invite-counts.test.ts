@@ -42,7 +42,7 @@ test("every surface counts countedAlerts and draws the invite in the suggested s
   assert.match(read("client/home-data.ts"), /extras\.queue\(\)\.needs\.length \+ countedAlerts\(extras\.alerts\(\)\)\.length/);
   const server = read("index.server.ts");
   assert.match(server, /raisedLeads\(countedAlerts\(home\)/);
-  assert.match(server, /homeAlerts = async \(\) => \[\.\.\.agentApprovals\.rows\(\), \.\.\.await stillNeededRows\(\)\.catch\(\(\) => \[\]\), \.\.\.await alerts\.homeRows\(\), \.\.\.await sourcesInvite\(\)/, "the invite is the last Home-level row");
+  assert.match(server, /homeRows = async \(\) => \[\.\.\.agentApprovals\.rows\(\), \.\.\.await stillNeededRows\(\)\.catch\(\(\) => \[\]\), \.\.\.await alerts\.homeRows\(\), \.\.\.await sourcesInvite\(\)/, "the invite is the last Home-level row");
   for (const f of ["client/home.tsx", "client/sidebar-view.tsx"]) {
     const src = read(f);
     assert.match(src, /raised=\{<(?:><)?AlertRows[^>]*alerts=\{countedAlerts\(alerts\)\}/, `${f}: raised rows leave the invite out`);
