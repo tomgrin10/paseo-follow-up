@@ -68,7 +68,6 @@ const COPY_ON_ACCESS: Record<string, Collected> = {
  * not listed here or above fails the walk.
  */
 const EXEMPT: Record<string, string> = {
-  "server/archive-review.ts": "archive-review.json is saved through the shared JsonFileStore (copy on access); its own writes are a finished run's report, whole, and a .mcp.json put back",
   "server/ai-jobs.ts": "a Pi job's prompt (invariant 1194) or a Codex job's model catalog (invariant 1199): one private file in the job's own temp folder, removed with it; not a store",
   "server/job-guard.ts": "a Claude job's settings (invariant 1194): one private file in the job's own temp folder, removed with it; not a store",
   "server/codex-tools.ts": "the Codex tool check (invariant 1199): a model catalog and an invented login in the check's own temp folder, removed with it; not a store",
@@ -76,6 +75,7 @@ const EXEMPT: Record<string, string> = {
   "server/secret-core/store.ts": "the vendored secret store (paseo-plugin-kit): one 0600 file per secret plus its small index, written atomically; no collection in memory to copy",
   "server/secret-core/guard-service.ts": "the vendored secrets guard (paseo-plugin-kit): the hook script and the list of folders it went into, rewritten whole when the hook goes in or out",
   "server/secret-core/claude-hooks.ts": "the vendored hook installer (paseo-plugin-kit): Claude Code's own settings.json, edited in place with a backup; not Follow-up's store",
+  "server/archive-review.ts": "archive-review.json is saved through the shared JsonFileStore (copy on access); its own writes are a finished run's report, whole, and a .mcp.json put back",
   "server/fleet.ts": "fleet.json (one-assistant-on-one-host, invariant 478): the app's choice (at most FLEET_HOSTS_MAX hosts), the retired note, at most OUTBOX_MAX queued sends and 20 expired ones, saved whole on the app's tell, a send or an ack; fleet-rows.json: other hosts' rows, rewritten only when they change or every 10 minutes; no mutation copies a large collection",
   "server/github-usage.ts": "GitHub request counts (invariant 439): rows appended per minute, pruned to 24 h, saved whole at most once a minute by a debounced timer; no mutation copies a collection",
   "server/job-runs.ts": "the job register (invariant 440): one small record per background job (about ten), saved whole at most once a minute by a debounced timer, like github-usage.json; no mutation copies a collection",
