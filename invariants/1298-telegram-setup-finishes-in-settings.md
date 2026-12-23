@@ -1,4 +1,4 @@
-1296. **Telegram's setup finishes in Settings** (`telegram-setup-finishes-in-settings`). Making the bot, pasting its token
+1298. **Telegram's setup finishes in Settings** (`telegram-setup-finishes-in-settings`). Making the bot, pasting its token
    and pressing Start in its chat happen from one card: no step sends a person to the Assistant or asks for a file, and
    each address is a link. Until a bot is connected the section is one row, and nothing calls Telegram.
    A pasted token goes to the worker once, by a plain call no agent tool reaches, and its box is emptied with the answer
