@@ -28,7 +28,7 @@ if (argv[0] === "mcp" && argv[1] === "list") { for (const [name, s] of Object.en
 if (!argv.includes("-p") && !argv.includes("--print")) process.exit(1);
 const TOOLS = {
   linear: [["list_issues", ["assignee", "state", "orderBy", "limit", "cursor", "query"]], ["get_issue", ["id"]]],
-  slack: [["search_public_and_private", ["query", "limit"]], ["search_channels", ["query"]]],
+  slack: [["search_public_and_private", ["query", "channel_types", "limit"]], ["search_channels", ["query"]]],
   calendar: [["list_events", ["timeMin", "timeMax", "timeZone"]]],
   notion: [["fetch", ["id"], "Read a page"], ["search", ["query"], "Search pages"]],
   database: [],

@@ -2,6 +2,7 @@
 // read, the only-your-Claude line said once. Every server, count and address is invented.
 import test from "node:test";
 import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
 import { QueryClientProvider } from "@tanstack/react-query";
 import { ConnectTools, LOOK_MS } from "../server/connect-tools";
 import { CONNECT_WAIT_MS, CONNECTORS_URL, connectRows, type ConnectRow, type ConnectView } from "../shared/connect-tools";
@@ -153,12 +154,12 @@ const client = await import("./support/native/plugin-client.mjs" as string) as {
 const row = (id: ConnectRow["service"], state: ConnectRow["state"], o: Partial<ConnectRow> = {}): ConnectRow => ({ id, service: id, state, name: null, server: null, line: null, ...o });
 const words = (r: Rendered) => { const out: string[] = []; const walk = (n: unknown): void => { if (typeof n === "string") out.push(n); else if (Array.isArray(n)) n.forEach(walk); else if (n && typeof n === "object") walk((n as { children?: unknown }).children); }; walk(r.toJSON()); return out.join("\n"); };
 
-async function draw(view: ConnectView, use: (r: Rendered, calls: { name: string; input: unknown }[]) => Promise<void>, props: Record<string, unknown> = {}) {
+async function draw(view: ConnectView, use: (r: Rendered, calls: { name: string; input: unknown }[]) => Promise<void>, props: Record<string, unknown> = {}, what: unknown = Card) {
   const calls: { name: string; input: unknown }[] = [];
   client.rpc.reply = (name, input) => { calls.push({ name, input }); return view; };
   const cache = testQueryClient({ defaultOptions: { queries: { retry: false } } });
   let r!: Rendered;
-  await act(async () => { r = create(createElement(QueryClientProvider, { client: cache }, createElement(Card, { theme: { colors }, c: colors, compact: false, ...props }))); });
+  await act(async () => { r = create(createElement(QueryClientProvider, { client: cache }, createElement(what as typeof Card, { theme: { colors }, c: colors, compact: false, ...props }))); });
   // React Query hands an answer to the card in a timer of its own, so the last tick is a timer set after the read ended.
   const tick = () => act(async () => { await new Promise(next => setTimeout(next, 0)); });
   for (let i = 0; i < 200 && (i < 2 || cache.isFetching()); i++) await tick();
@@ -194,4 +195,12 @@ test("Connect starts the wait for that row; the page it opens is claude.ai's con
     await press("Connect: Linear"); await press("Stop waiting for Slack"); await press("Use it: Google Calendar");
     assert.deepEqual(calls.filter(c => c.name === "follow.connect-tool").map(c => c.input), [{ service: "linear" }, { service: "slack", cancel: true }, { service: "calendar" }]);
   });
+});
+
+test("in the chat the card stays while setup runs: the turn a connected tool starts has no card of its own", async () => {
+  const { KeptConnectCard } = await import("../client/source-setup");
+  const view: ConnectView = { way: "claude", looking: false, rows: [row("linear", "on", { server: "a", line: "Read 23 issues" }), row("slack", "off"), row("calendar", "off"), row("other", "off")] };
+  await draw(view, async r => assert.match(words(r), /Connect Slack and your calendar/), { rows: [{ kind: "you" }, { kind: "reply" }] }, KeptConnectCard);
+  await draw(view, async r => assert.equal(r.toJSON(), null, "one card: the turn draws it already"), { rows: [{ kind: "setup", card: { kind: "connect" } }] }, KeptConnectCard);
+  assert.match(await readFile("client/overseer-panel.tsx", "utf8"), /\{setup && <KeptConnectCard rows=\{shown\.rows\}/, "the panel keeps it while setup runs");
 });
