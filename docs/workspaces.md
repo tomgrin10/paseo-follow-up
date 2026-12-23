@@ -1001,7 +1001,9 @@ answer nothing, and nothing changes. A harness on an older host can render the w
   envelope back into a card per part (`client/chat.tsx`), and the hook's SessionStart text tells agents the format
   (`ENVELOPE_GUIDANCE`, `server/agent-hook.mjs`; `tests/message-envelope.test.ts` holds the two together).
   An answer always says who gave it (`by`, required by `NewQueueItem`), and one another agent gave goes in a message of
-  its own, so the ledger never reads it as the developer's (a-card-answer-is-the-developers).
+  its own, so the ledger never reads it as the developer's (a-card-answer-is-the-developers). A line inside an answer's
+  note that looks like Follow-up's own (`---`, an answer's head, a byline) is sent quoted, `> ---`, and read back
+  without the mark (`answerWords`, `shared/questions.ts`).
 - **Priorities.** Answers and forwards (`now`) never wait behind repairs and steer into a running turn. Repairs
   (`idle`) go only to an idle main agent: `resolveRepair` reads the agent when it goes out and defers while it is busy;
   the engine's tick retries a deferred repair as soon as it sees the agent idle. **Ride-along:** an answer going to an

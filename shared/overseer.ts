@@ -431,22 +431,28 @@ function answeredDecisions(text: string): AnsweredDecision[] | null {
   return decisions.length ? decisions : null;
 }
 
+/** "Something else" in the developer's own words, or null for any other pick. */
+const ownWords = (d: AnsweredDecision) => d.choice === OTHER_LABEL ? d.words ?? d.label?.replace(/^"|"$/g, "") ?? null : null;
+/**
+ * The keys one answered decision starts, [] when it starts work without naming any, or null when it starts nothing.
+ * The gate and the note that goes to the new agent both read this, so a skipped decision's note never goes along.
+ */
+function decisionStart(d: AnsweredDecision, teams?: Teams): string[] | null {
+  // "Something else" reads like a chat message about that decision.
+  const words = ownWords(d);
+  const own = words ? startApproval(words, d.question, teams) : null;
+  if (!own && (d.choice === OTHER_LABEL || !startsWork(d.label, d.question))) return null;
+  return own?.keys ?? startKeys([d.question], teams);
+}
+
 /** A Follow-up answer from the Overseer's own card: exactly the decisions answered with a start pick. */
 function cardApproval(text: string, teams?: Teams): StartApproval | null | undefined {
   const decisions = answeredDecisions(text);
   if (!decisions) return undefined;
   if (!decisions.length) return null;
-  const keys: string[] = []; const declined: string[] = []; let unnamed = false;
-  for (const d of decisions) {
-    const named = startKeys([d.question], teams);
-    // "Something else" in the developer's own words reads like a chat message about that decision.
-    const words = d.choice === OTHER_LABEL ? (d.words ?? d.label?.replace(/^"|"$/g, "") ?? "") : "";
-    const own = words ? startApproval(words, d.question, teams) : null;
-    if ((d.choice !== OTHER_LABEL && startsWork(d.label, d.question)) || own) {
-      const k = own?.keys ?? named;
-      if (k.length) keys.push(...k); else unnamed = true;
-    } else declined.push(...named);
-  }
+  const starts = decisions.map(d => decisionStart(d, teams));
+  const keys = starts.flatMap(k => k ?? []); const unnamed = starts.some(k => k?.length === 0);
+  const declined = decisions.flatMap((d, i) => starts[i] ? [] : startKeys([d.question], teams));
   if (!keys.length && !unnamed) return null;
   return { keys: unnamed ? null : [...new Set(keys)], declined: declined.filter(k => !keys.includes(k)), via: "card" };
 }
@@ -497,16 +503,16 @@ export function asksForWork(message: string | null | undefined): boolean {
 /**
  * The developer's own words for the new agent (the note on the Overseer's dispatch): their latest message minus the
  * keys it names and the "start these" request itself, or null when nothing else is left. For a card answer, the note
- * the developer wrote on that key's decision. Never the Overseer's paraphrase of the issue: the agent reads it itself.
+ * the developer wrote on the decision that started that key. Never the Overseer's paraphrase of the issue: the agent
+ * reads it itself.
  */
 export function developerNote(message: string | null | undefined, key: string | null, teams?: Teams): string | null {
   const m = (message ?? "").trim();
   if (!m) return null;
   if (m.startsWith(ANSWER_PREFIX)) {
-    const decisions = answeredDecisions(m) ?? [];
-    const d = decisions.find(d => key && startKeys([d.question], teams).includes(startKeyOf(key))) ?? (decisions.length === 1 ? decisions[0] : null);
-    const words = d ? d.words ?? (d.choice === OTHER_LABEL ? d.label?.replace(/^"|"$/g, "") ?? null : null) : null;
-    return words?.trim() || null;
+    const starts = (answeredDecisions(m) ?? []).map(d => ({ d, keys: decisionStart(d, teams) })).filter(s => s.keys);
+    const named = key ? starts.filter(s => s.keys!.some(k => sameStart(k, startKeyOf(key)))) : [];
+    return (named.length ? named : starts.length === 1 ? starts : []).map(({ d }) => (d.words ?? ownWords(d))?.trim()).filter(Boolean).join("\n") || null;
   }
   const kept = m.split(/[.!?;]+(?=\s|$)|\n+|,\s*/).filter(f => {
     const lower = f.toLowerCase().trim();

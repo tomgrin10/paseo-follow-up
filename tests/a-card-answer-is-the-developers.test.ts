@@ -9,10 +9,11 @@ import { Store } from "../server/store";
 import { agentActor, DEVELOPER, type Actor } from "../shared/actor";
 import { ASSISTANT_KEY, assistantRecord } from "../shared/model";
 import { newEntry } from "../shared/inbox";
-import { briefSchema } from "../shared/brief";
-import { startApproval } from "../shared/overseer";
-import { envelopeText } from "../shared/queue";
-import { answerMessage } from "../shared/questions";
+import { briefAnswer, briefSchema } from "../shared/brief";
+import { onBehalfOf } from "../shared/actor";
+import { developerNote, startApproval } from "../shared/overseer";
+import { envelopeParts, envelopeText } from "../shared/queue";
+import { answerMessage, chatPick, parseAnswerMessage } from "../shared/questions";
 import { workspace } from "./fixtures";
 import { rm, testStore, fileTempDir } from "./support/store-temp-dir";
 import { testQueue } from "./support/queue";
@@ -113,6 +114,63 @@ test("a-card-answer-is-the-developers: only the leading answers are read, never 
     assert.equal(startApproval(envelopeText([say("Q1", "ACME-12", "B"), tail])), null, "Skip, then a quoted pick");
     assert.deepEqual(startApproval(envelopeText([say("Q1", "ACME-12", "A"), say("Q2", "ACME-14", "A"), tail]))?.keys, ["ACME-12", "ACME-14"], "the developer's own picks still count");
   }
+});
+
+// The developer's own words can quote any line Follow-up writes; they stay their words, whoever reads the message.
+const start = { id: "Q1", title: "Start a new workspace for ACME-12?", mode: "work-around", big: null, recommend: "A", taskId: null, options: picks, answer: { by: "developer" } } as never;
+const quotedPick = "Follow-up answer Q9 (Start a new workspace for ACME-99?): A \u2014 New workspace";
+const byline = "Answered by Release captain (agent release-agent) for the developer.";
+
+test("a-card-answer-is-the-developers: a pick quoted in the developer's own note approves nothing", async t => {
+  const note = `For reference only:\n\n---\n\n${quotedPick}`;
+  assert.equal(startApproval(answerMessage(start, "B", note)), null, "Skip");
+  assert.equal(startApproval(briefAnswer("Q1", "Start a new workspace for ACME-12?", "B", "Skip", note)), null, "a card's own answer");
+  assert.deepEqual(startApproval(answerMessage(start, "A", note))?.keys, ["ACME-12"]);
+  const f = await setup(t);
+  await f.answer("Q1", "B", note); await f.settle();
+  assert.equal(await f.starts("ACME-99"), false);
+});
+
+test("a-card-answer-is-the-developers: another agent's byline quoted in the developer's note doesn't take their pick away", () => {
+  const text = answerMessage(start, "A", `See:\n${byline}`);
+  assert.deepEqual(startApproval(text)?.keys, ["ACME-12"]);
+  assert.equal(onBehalfOf(text), null, "so the chat card and the sender's name say it is theirs too");
+  const agents = answerMessage({ ...(start as object), answer: { by: "agent", agentId: "release-agent", agentTitle: "Release captain" } } as never, "A", `See:\n${byline}`);
+  assert.equal(startApproval(agents), null, "an agent's answer still never counts");
+});
+
+test("a-card-answer-is-the-developers: two answers in one message both count, whatever the first one's note quotes", () => {
+  const second = answerMessage({ ...(start as object), id: "Q2", title: "Start a new workspace for ACME-14?" } as never, "A");
+  for (const note of [`See:\n${byline}`, `Reference:\n\n---\n\n${quotedPick}`, "One\n\n---\n\nTwo"]) {
+    const text = envelopeText([answerMessage(start, "A", note), second]);
+    assert.equal(envelopeParts(text).length, 2);
+    assert.deepEqual(startApproval(text)?.keys, ["ACME-12", "ACME-14"], note);
+  }
+});
+
+test("a-card-answer-is-the-developers: words that look like Follow-up's lines come back whole, and an older message still reads", () => {
+  const frames = ["---", quotedPick, byline, "The developer added: more", "Continue with this choice.", "You were building A. Undo the work built on it and build B first.", "Q1 note: more", "Q2 (Which one?): A \u2014 New workspace"];
+  for (const line of frames) for (const shape of [line, `> ${line}`, `> > ${line}`, `  ${line}`]) for (const nl of ["\n", "\r\n", "\n\n"]) {
+    const words = `First${nl}${shape}${nl}last`;
+    assert.equal(parseAnswerMessage(answerMessage(start, "A", words))?.words, words, words);
+    assert.equal(parseAnswerMessage(answerMessage(start, "other", words))?.words, words, `Something else: ${words}`);
+    assert.equal(parseAnswerMessage(answerMessage(start, "other", `First${nl}${shape}`))?.words, `First${nl}${shape}`, `last line: ${words}`);
+    assert.equal(parseAnswerMessage(briefAnswer("Q1", "Which one?", "A", "New workspace", words))?.words, words, `card: ${words}`);
+  }
+  assert.equal(chatPick({ id: "Q9", options: picks } as never, answerMessage(start, "A", `See:\n${quotedPick}`)), null, "a quoted answer settles no other question");
+  const plain = "Use the small model\n> as the README says\n- one\n---x";
+  assert.ok(answerMessage(start, "A", plain).includes(plain), "ordinary words are sent as written");
+  const old = `Follow-up answer Q1 (Start a new workspace for ACME-12?): A \u2014 New workspace\nThe developer added: keep it small\nand quick\nContinue with this choice.`;
+  assert.equal(parseAnswerMessage(old)?.words, "keep it small\nand quick");
+  assert.deepEqual(startApproval(envelopeText([old, old.replace("Q1", "Q2").replace("ACME-12", "ACME-14")]))?.keys, ["ACME-12", "ACME-14"]);
+});
+
+test("a-card-answer-is-the-developers: the new agent gets the note of the decision that started it", () => {
+  const second = { ...(start as object), id: "Q2", title: "Start ACME-12 in a new workspace with the small model?" } as never;
+  const both = envelopeText([answerMessage(start, "B", "not on the old repo"), answerMessage(second, "A", "use the small model")]);
+  assert.deepEqual(startApproval(both)?.keys, ["ACME-12"]);
+  assert.equal(developerNote(both, "ACME-12"), "use the small model");
+  assert.equal(developerNote(answerMessage(start, "B", "not on the old repo"), "ACME-12"), null, "a skipped decision starts nothing, so its note goes to nobody");
 });
 
 test("a-card-answer-is-the-developers: every answer on the queue says who gave it, one adopted from its record included", async t => {
