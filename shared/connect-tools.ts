@@ -82,6 +82,8 @@ export const canTry = (s: BriefSource) => readable(s) && connected(s) && (s.kind
 const PRODUCT: Record<Named, BrandKey> = { linear: "linear", slack: "slack", calendar: "googleCalendar" };
 /** A server's own name, without where it is connected. */
 const bare = (server: string) => server.replace(/^(claude\.ai|MCP Proxy) /, "");
+/** What a tool that got connected is called where only its server is known ("claude.ai Linear", "MCP Proxy linear" → "Linear"). */
+export const toolName = (server: string) => sourceFace({ label: bare(server), server, recipe: null }).name;
 /** A server's name as the Assistant's header has it, else its own. */
 const nameOf = (s: BriefSource) => { const { name } = sourceFace(s); return name === s.server || !s.recipe ? bare(name) : name; };
 /** The three keep their own name for their own product; another one in that place is called what it is. */

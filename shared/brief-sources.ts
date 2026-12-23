@@ -372,7 +372,7 @@ export type SourceRead = { at: string; ok: boolean; error: string | null };
 /** A server's own health: turned off, quarantined, waiting for a sign-in, not connected, or fine. Its words name its host. */
 export function upstreamHealth(u: Upstream | undefined): { health: SourceHealthState; detail: string | null; command?: string } {
   if (!u) return { health: "failed", detail: "Your MCP servers no longer list it." };
-  if (u.host === "codex" || u.host === "pi") return { health: "off", detail: u.summary ?? "Reads need Claude Code or mcpproxy." };
+  if (u.host === "codex" || u.host === "pi") return { health: "off", detail: u.summary ?? "Reads need Claude Code or an MCP endpoint." };
   // The MCP endpoint lists only what it can reach: a listed server is connected.
   if (u.host === "http") return u.connected ? { health: "ok", detail: null } : { health: "failed", detail: u.summary ?? "Not connected." };
   if (u.host === "claude") {

@@ -4,8 +4,11 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { QueryClientProvider } from "@tanstack/react-query";
+import { connectedLine, connectedNote } from "../shared/connected-note";
+import { developerWords, messageSender } from "../shared/message-sender";
+import { foldTurn } from "../shared/turn";
 import { ConnectTools, LOOK_MS } from "../server/connect-tools";
-import { CONNECT_WAIT_MS, CONNECTORS_URL, connectRows, type ConnectRow, type ConnectView } from "../shared/connect-tools";
+import { CONNECT_WAIT_MS, CONNECTORS_URL, connectRows, toolName, type ConnectRow, type ConnectView } from "../shared/connect-tools";
 import { claudeAiLogin, claudeAuthStatusIsSafe } from "../shared/source-hosts";
 import type { BriefSource, SourcesView } from "../shared/brief-sources";
 import { testQueryClient } from "./support/query-client";
@@ -189,11 +192,40 @@ test("the card says once, in plain words, that claude.ai connections are only fo
 test("without Claude there is no Connect and no claude.ai line; nothing to say draws nothing", async () => {
   const off = [row("linear", "off", { by: null }), row("slack", "off", { by: null }), row("calendar", "off", { by: null })];
   await draw({ way: "none", looking: false, rows: off }, async r => {
-    assert.doesNotMatch(words(r), /claude\.ai/);
+    assert.match(words(r), /sign in to Claude Code with a claude\.ai account: .* run claude, then \/login/, "it says what to do");
+    assert.doesNotMatch(words(r), /mcpproxy|works only for/);
     assert.equal(r.root.findAll(n => typeof n.type === "string" && /^Connect: /.test(String(n.props.accessibilityLabel ?? ""))).length, 0);
   });
-  await draw({ way: null, looking: false, rows: [], mcpProxy: null, through: false }, async r => assert.equal(r.toJSON(), null));
-  await draw({ way: "claude", looking: false, rows: (["linear", "slack", "calendar"] as const).map(s => row(s, "on", { server: s })) }, async r => assert.equal(r.toJSON(), null, "Settings: all connected before it opened"), { hideWhenDone: true });
+  await draw({ way: null, looking: false, rows: [] }, async r => assert.equal(r.toJSON(), null));
+});
+
+test("Settings: once all three are connected the card is one line with a way to add another; the chat keeps the whole card", async () => {
+  const on = (["linear", "slack", "calendar"] as const).map(s => row(s, "on", { server: s, line: "Read 4 things" }));
+  const all: Parameters<typeof draw>[0] = { way: "claude", looking: false, rows: [...on, row("other", "off")] };
+  const press = async (r: Rendered, label: string) => { const b = r.root.findAll(n => typeof n.type === "string" && n.props.accessibilityLabel === label && typeof n.props.onPress === "function")[0]; assert.ok(b, label); await act(async () => { b.props.onPress(); }); };
+  await draw(all, async r => {
+    assert.equal(words(r).split("\n").filter(w => /\w/.test(w)).join(" | "), "Linear, Slack and your calendar are connected | Connect another");
+    await press(r, "Connect another"); assert.match(words(r), /Read 4 things[\s\S]*Something else/);
+    await press(r, "Show less"); assert.doesNotMatch(words(r), /Something else/);
+  }, { foldWhenDone: true });
+  await draw(all, async r => assert.match(words(r), /Something else/, "the chat"));
+  await draw({ ...all, rows: [...on, row("other", "waiting")] }, async r => assert.match(words(r), /It shows up here by itself/, "one on its way keeps it open"), { foldWhenDone: true });
+  await draw({ ...all, rows: [on[0]!, row("slack", "off"), on[2]!, row("other", "off")] }, async r => assert.match(words(r), /Connect Slack/, "something is missing"), { foldWhenDone: true });
+  await draw({ ...all, way: "proxy", rows: on }, async r => assert.equal(r.toJSON(), null, "nothing to add from here"), { foldWhenDone: true });
+});
+
+test("the Assistant is told by Follow-up, not in the developer's words, and every chat draws it as a quiet line", async () => {
+  const note = connectedNote("Linear", "Read 23 issues");
+  assert.equal(connectedLine(note), "Linear connected, read 23 issues"); assert.match(note, /\nGo on with setup\.$/);
+  assert.deepEqual(messageSender(note), { kind: "follow-up", what: "setup", text: note });
+  assert.equal(developerWords(note), null);
+  assert.deepEqual(["claude.ai Google Calendar", "MCP Proxy linear", "acme-wiki"].map(toolName), ["Google Calendar", "Linear", "acme-wiki"]);
+  for (const typed of ["Linear connected, read 23 issues", "Follow-up setup: is Linear connected, or not?", "Go on with setup."]) { assert.equal(connectedLine(typed), null); assert.equal(messageSender(typed).kind, "developer"); }
+  const turn = foldTurn([{ type: "user_message", text: "Set up my sources." }, { type: "assistant_message", text: "Connect the rest." }, { type: "user_message", text: note }, { type: "assistant_message", text: "Got it." }], false);
+  assert.deepEqual(turn.rows.map(r => [r.kind, (r as { text?: string }).text]), [["connected", "Linear connected, read 23 issues"], ["reply", "Got it."]], "it starts the turn");
+  const source = await readFile("index.server.ts", "utf8");
+  assert.match(source, /overseer!\.ask\([^\n]*connectedNote\(toolName\(server\), line\)\)/);
+  assert.match(await readFile("client/chat.tsx", "utf8"), /connectedLine\(item\.text\)[\s\S]*CONNECTED_KIND/, "Paseo's own chat too");
 });
 
 test("Connect starts the wait for that row; the page it opens is claude.ai's connectors", async () => {

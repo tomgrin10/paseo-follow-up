@@ -33,7 +33,7 @@ test("What I found: each server with how it's reached and its health in plain wo
     sources: [
       src({ id: "mcp:claude.ai Ovenbird Tracker", label: "Linear", recipe: "linear", via: "claude", health: "off" }),
       src({ id: "mcp:claude.ai Ovenbird Chat", label: "claude.ai Ovenbird Chat", kind: "skipped", via: "claude", health: "sign-in" }),
-      src({ id: "mcp:acme-cal", label: "acme-cal", kind: "skipped", via: "codex", health: "off", detail: "Reads need Claude Code or mcpproxy." }),
+      src({ id: "mcp:acme-cal", label: "acme-cal", kind: "skipped", via: "codex", health: "off", detail: "Reads need Claude Code or an MCP endpoint." }),
       src({ id: "gh", label: "GitHub", kind: "builtin", server: null, via: null, on: true, health: "ok" }),
       src({ id: "paseo", label: "Paseo", kind: "builtin", server: null, via: null, on: true, health: "ok", canToggle: false }),
     ],

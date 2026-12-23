@@ -66,7 +66,8 @@ function TextAction({ title, label, onPress, c, compact }: { title: string; labe
   </Pressable>;
 }
 
-function Row({ r, first, paseoTab, theme, c, compact, onPress, onCancel, onUsual }: { r: ConnectRow; first: boolean; /** Connect opens a Paseo browser tab. */ paseoTab: boolean; theme: Theme | null; c: Colors; compact: boolean; onPress: () => void; onCancel: () => void; /** The sign-in in the developer's usual browser. */ onUsual: () => void }) {
+/** One tool as a row: its mark, name and line, and the one thing to do with it. The card and Settings draw the same. */
+export function ConnectToolRow({ r, first, paseoTab, theme, c, compact, onPress, onCancel, onUsual }: { r: ConnectRow; first: boolean; /** Connect opens a Paseo browser tab. */ paseoTab: boolean; theme: Theme | null; c: Colors; compact: boolean; onPress: () => void; onCancel: () => void; /** The sign-in in the developer's usual browser. */ onUsual: () => void }) {
   const tr = useText(); const t = text(c, compact);
   const name = nameOf(r, tr); const line = lineOf(r, tr);
   const can = !!r.by;
@@ -89,6 +90,16 @@ function Row({ r, first, paseoTab, theme, c, compact, onPress, onCancel, onUsual
         {theme && r.state === "waiting" && <Button theme={theme} compact={compact} kind="ghost" title={tr("settings.connectTools.cancel")} accessibilityLabel={tr("settings.connectTools.cancelNamed", { name })} onPress={onCancel} />}
       </View>
       : theme && action ? <View><Button theme={theme} compact={compact} title={action} accessibilityLabel={`${action}: ${name}`} onPress={onPress} /></View> : null}
+  </View>;
+}
+
+/** Under the rows: who a connection works for, and beside it the way to MCP Proxy and back (the choice is the worker's: `through`). */
+export function ConnectFoot({ v, theme, c, compact, onThrough }: { v: ConnectView; theme: Theme | null; c: Colors; compact: boolean; onThrough: (through: boolean) => void }) {
+  const tr = useText(); const foot = footOf(v, tr);
+  if (!foot) return null;
+  return <View style={{ borderTopWidth: 1, borderTopColor: c.border, paddingTop: 10, gap: compact ? 0 : 4 }}>
+    <Text style={text(c, compact).meta}>{foot}</Text>
+    {!!theme && v.way === "claude" && !!v.mcpProxy && <TextAction c={c} compact={compact} title={tr(v.through ? "settings.connectTools.backToClaude" : "settings.connectTools.mcpProxyInstead")} onPress={() => onThrough(!v.through)} />}
   </View>;
 }
 
@@ -118,9 +129,9 @@ function InstallProxy({ v, theme, c, compact, busy, onInstall }: { v: NonNullabl
 }
 
 /** The card. Without a theme (a peek) it only reads. */
-export function ConnectTools({ theme, c, compact, onConnected, hideWhenDone = false }: { theme: Theme | null; c: Colors; compact: boolean;
+export function ConnectTools({ theme, c, compact, onConnected, foldWhenDone = false }: { theme: Theme | null; c: Colors; compact: boolean;
   /** A row turned green while the card was on screen. */ onConnected?: () => void;
-  /** Settings: nothing to draw when all three were connected before it opened (the list under it shows them). */ hideWhenDone?: boolean }): ReactNode {
+  /** Settings: one line once all three are connected (the list under it shows them), with a way to add another. */ foldWhenDone?: boolean }): ReactNode {
   const tr = useText(); const t = text(c, compact);
   const toast = useToast();
   const cache = useQueryClient();
@@ -155,22 +166,28 @@ export function ConnectTools({ theme, c, compact, onConnected, hideWhenDone = fa
     void send(r.service);
   };
   const done = !!v?.way && !v.rows.some(r => r.service !== "other" && r.state !== "on");
-  const doneAtStart = useRef<boolean | null>(null);
-  if (doneAtStart.current === null && v?.way) doneAtStart.current = done;
-  if (v && !v.rows.length || hideWhenDone && (v ? done && doneAtStart.current : !q.error)) return null;
-  const foot = v ? footOf(v, tr) : null;
+  const [open, setOpen] = useState(false);
+  const fold = foldWhenDone && done;
+  // Something else on its way keeps the card open, so its row is there to turn green.
+  const adding = !!v?.rows.some(r => r.service === "other" && r.state !== "on" && r.state !== "off");
+  if (v && !v.rows.length || foldWhenDone && !v && !q.error) return null;
+  // Where nothing can be added, the list under it says it all.
+  if (fold && !open && !adding) return v!.way !== "claude" || !theme ? null : <View testID="follow-up-connect-tools" style={{ flexDirection: "row", alignItems: "center", gap: 10, borderWidth: 1, borderColor: c.border, borderRadius: 10, backgroundColor: c.surface1, paddingHorizontal: compact ? 14 : 16, paddingVertical: 8 }}>
+    <Icon name="CircleCheck" size={16} color={c.statusSuccess} />
+    <Text style={[t.meta, { flex: 1, minWidth: 0, color: c.foreground }]}>{titleOf(v!.rows, tr)}</Text>
+    <Button theme={theme} compact={compact} kind="ghost" icon="Plus" title={tr("settings.connectTools.another")} onPress={() => setOpen(true)} />
+  </View>;
   return <View testID="follow-up-connect-tools" style={{ borderWidth: 1, borderColor: c.border, borderRadius: 10, backgroundColor: c.surface1, padding: compact ? 14 : 16, gap: 8 }}>
-    <Text accessibilityRole="header" style={t.label}>{v?.way ? titleOf(v.rows, tr) : tr("settings.connectTools.title")}</Text>
+    <View style={{ flexDirection: "row", alignItems: "center", gap: 10 }}>
+      <Text accessibilityRole="header" style={[t.label, { flex: 1, minWidth: 0 }]}>{v?.way ? titleOf(v.rows, tr) : tr("settings.connectTools.title")}</Text>
+      {fold && !adding && theme && <Button theme={theme} compact={compact} kind="ghost" title={tr("settings.connectTools.less")} onPress={() => setOpen(false)} />}
+    </View>
     {!v?.way ? q.error ? <View style={{ gap: 8, alignItems: "flex-start" }}>
       <Text style={t.meta}>{errorText(q.error)}</Text>
       {theme && <Button theme={theme} compact={compact} title={tr("settings.connectTools.again")} onPress={() => void q.refetch()} />}
     </View> : <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}><Spinner color={c.foregroundMuted} size={14} label={tr("settings.connectTools.looking")} /><Text style={t.meta}>{tr("settings.connectTools.looking")}</Text></View>
-      : <View>{v.rows.map((r, i) => <Row key={r.id} r={r} first={i === 0} paseoTab={paseoTab} onUsual={() => void signIn(r, true)} theme={theme} c={c} compact={compact} onPress={() => onPress(r)} onCancel={() => void send(r.service, true)} />)}</View>}
+      : <View>{v.rows.map((r, i) => <ConnectToolRow key={r.id} r={r} first={i === 0} paseoTab={paseoTab} onUsual={() => void signIn(r, true)} theme={theme} c={c} compact={compact} onPress={() => onPress(r)} onCancel={() => void send(r.service, true)} />)}</View>}
     {!!v?.way && v.through && v.mcpProxy && v.mcpProxy.state !== "ready" && <InstallProxy v={v.mcpProxy} theme={theme} c={c} compact={compact} busy={installing} onInstall={() => void install()} />}
-    {!!foot && <View style={{ borderTopWidth: 1, borderTopColor: c.border, paddingTop: 10, gap: compact ? 0 : 4 }}>
-      <Text style={t.meta}>{foot}</Text>
-      {/* The way to MCP Proxy and back, beside the line that says who a claude.ai connection works for. */}
-      {!!theme && v?.way === "claude" && !!v.mcpProxy && <TextAction c={c} compact={compact} title={tr(v.through ? "settings.connectTools.backToClaude" : "settings.connectTools.mcpProxyInstead")} onPress={() => void ask({ through: !v.through })} />}
-    </View>}
+    {!!v && <ConnectFoot v={v} theme={theme} c={c} compact={compact} onThrough={through => void ask({ through })} />}
   </View>;
 }
