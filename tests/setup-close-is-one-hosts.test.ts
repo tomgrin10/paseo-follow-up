@@ -5,12 +5,15 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { QueryClientProvider } from "@tanstack/react-query";
 import { testQueryClient } from "./support/query-client";
+import { useEffect, useState } from "react";
 import { until } from "./support/until";
 import { act, create, createElement, theme } from "./support/render";
 import type { OnboardingView } from "../shared/onboarding";
 
 const { rpc, rpcCalls } = await import("./support/native/plugin-client.mjs" as string) as { rpc: { reply: (name: string, input: unknown) => unknown }; rpcCalls: { name: string; input: unknown }[] };
 const { SetupGate, resetSetupSession } = await import("../client/setup-gate");
+const { useOnboarding } = await import("../client/onboarding");
+const { useHostOverlayClear } = await import("../client/layer");
 const { onboardingKey } = await import("../client/install-scope");
 const { setDeviceBackend, setViewStatus } = await import("../shared/settings-nav");
 
@@ -32,17 +35,33 @@ rpc.reply = (name, input) => {
 const doc = new Map<string, string>();
 setDeviceBackend({ get: k => doc.get(k) ?? null, set: (k, v) => { doc.set(k, v); } });
 
+/**
+ * The popup opens a few renders after the gate hears the host: a surface takes setup in an effect, then nothing of the
+ * host may be over it. This goes through the same steps beside the gate, after it, so once it is done a popup still
+ * shut stays shut.
+ */
+let decided = false;
+function Witness() {
+  const view = useOnboarding().data;
+  const [owned, setOwned] = useState(false);
+  useEffect(() => { if (view) setOwned(true); }, [view]);
+  const clear = useHostOverlayClear(owned && !!view);
+  useEffect(() => { decided = owned && clear; }, [owned, clear]);
+  return null;
+}
+
 const pages = new Set<{ unmount(): void }>();
 test.afterEach(async () => { await act(async () => { for (const p of pages) p.unmount(); }); pages.clear(); doc.clear(); hosts.laptop = underWay(); hosts.vm = underWay(); refuses = false; });
 /** A visit to a host: its own copy of Follow-up, so its own session, over this device's one storage. */
 async function visit(host: keyof typeof hosts) {
-  on = host; resetSetupSession();
+  on = host; resetSetupSession(); decided = false;
   const client = testQueryClient({ defaultOptions: { queries: { retry: false } } });
-  // The host's answer is in and nothing is on its way to it.
-  const settled = () => act(async () => { await until(() => client.getQueryData(onboardingKey) !== undefined && client.isMutating() === 0, "the host's answer"); });
+  // The host's answer is in, nothing is on its way to it, and the gate has had its say. The answer is stored a timer
+  // before the gate hears it, and React draws nothing until an `act` ends, so each look ends one.
+  const settled = () => until(async () => { await act(async () => undefined); return client.getQueryData(onboardingKey) !== undefined && client.isMutating() === 0 && decided; }, "the gate to hear the host and draw");
   let r!: ReturnType<typeof create>;
   const orig = console.error; console.error = () => {};
-  try { await act(async () => { r = create(createElement(QueryClientProvider, { client }, createElement(SetupGate, { surface: "home", theme, compact: true }))); }); await settled(); } finally { console.error = orig; }
+  try { await act(async () => { r = create(createElement(QueryClientProvider, { client }, createElement(SetupGate, { surface: "home", theme, compact: true }), createElement(Witness, {}))); }); await settled(); } finally { console.error = orig; }
   pages.add(r);
   const popups = () => r.root.findAll(n => typeof n.props?.title === "string" && n.props.title.startsWith("Set up Follow-up") && n.props.open === true && typeof n.props.onOpenChange === "function");
   return { open: () => popups().length === 1, close: async () => { await act(async () => { popups()[0]!.props.onOpenChange(false); }); await settled(); }, leave: async () => { await act(async () => { pages.delete(r); r.unmount(); }); } };
