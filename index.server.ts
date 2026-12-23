@@ -274,7 +274,7 @@ import { BRIEF_KIND, BRIEF_VERSION, cardHoldsRow, prState, prStates, validateNee
 import { POINTER_FOLD_MIGRATION, foldedAsk } from "./shared/needs-block";
 import { cardItemKeys } from "./shared/card-items";
 import { ARCHIVED_NEEDS_YOU_NOTE, paseoShowsLive } from "./shared/reopen";
-import { ImageStore, readAttachmentImage } from "./server/image-store";
+import { ImageStore, lineImageIds, readAttachmentImage } from "./server/image-store";
 import type { ImageRef, ImageUpload } from "./shared/images";
 import { imageSupport, trustHarnessImageProviders } from "./server/image-support";
 import { TRIAGE_DEFAULTS, triageSettingsOf } from "./shared/issue-triage";
@@ -2071,6 +2071,29 @@ export default function contribute(host: PluginServerContext) {
   });
   // The Telegram channel (docs/channels.md): one poller, running only while a bot is connected.
   // A paired developer's messages: collected, voice transcribed on the dictation engine, delivered once (docs/channels.md#inbound).
+  /**
+   * A chat line's batch, through the message queue like any message from the developer: to the Assistant (started first
+   * when it isn't running, then sent like the rest) or a workspace's agent. A key goes once, live or settled, whatever
+   * agent (a recreated Assistant) and however long ago; every return waits for queue.json to hold it, so a failed write
+   * keeps the batch in inbound.json (docs/channels.md#inbound, issue #998). Its images ride it under invariant 97; an
+   * agent known not to take them gets the words, and the line tells the developer (invariant 1282).
+   */
+  const deliverLine = async (target: import("./shared/channel").ChannelTarget, text: string, key: string, images: ImageRef[]): Promise<{ noImages: string } | void> => {
+    let agentId: string;
+    if (target.kind === "agent") agentId = target.agentId;
+    else {
+      if (!overseer) throw new Error("The Assistant isn't ready yet.");
+      if (!api) throw new Error("Follow-up isn't connected to Paseo yet.");
+      agentId = (await overseer.begin(api as unknown as OverseerPaseo)).agentId!;
+    }
+    const agent = !images.length ? null : gateway.directory.cached(agentId)
+      ?? (await gateway.directory.read({ fresh: "agents" }).catch(() => null))?.agents.find(r => r.agent.id === agentId)?.agent
+      ?? (target.kind === "assistant" ? { provider: (await overseer!.agentInfo()).configured.provider } : null);
+    const { batchFor } = await import("./server/line-images");
+    const batch = batchFor(agent, text, images);
+    await queue.enqueueOnce(key, messageItem(agentId, batch.text, key, "developer", batch.images));
+    if (batch.noImages) return { noImages: batch.noImages };
+  };
   // Built on first use (telegram-stays-off-start-up): a paired bot's first update, or saved inbound work at start. With
   // no bot, neither module loads and nothing is read.
   const telegramLog = (line: string) => console.warn(`[follow-up] ${line}`);
@@ -2092,21 +2115,8 @@ export default function contribute(host: PluginServerContext) {
         if (!done) throw new Error("Telegram isn't connected.");
         return done;
       },
-      // Through the message queue, like any message from the developer: to the Assistant (started first when it isn't
-      // running, then sent like the rest) or a workspace's agent. A key goes once, live or settled, and the batch counts
-      // as delivered only once the queue has it on disk (docs/channels.md#inbound).
-      deliver: async (target, text, key) => {
-        let agentId: string;
-        if (target.kind === "agent") agentId = target.agentId;
-        else {
-          if (!overseer) throw new Error("The Assistant isn't ready yet.");
-          if (!api) throw new Error("Follow-up isn't connected to Paseo yet.");
-          agentId = (await overseer.begin(api as unknown as OverseerPaseo)).agentId!;
-        }
-        // Once per batch key, whatever agent (a recreated Assistant) and however long ago; every return waits for
-        // queue.json to hold it, so a failed write keeps the batch in inbound.json (issue #998).
-        await queue.enqueueOnce(key, messageItem(agentId, text, key, "developer"));
-      },
+      images: { store: imageStore },
+      deliver: deliverLine,
       targets: async query => {
         const names = new Map((await paseoWorkspaces()).map(w => [w.id, w.name]));
         const live = (await store.snapshot()).workspaces.filter(w => w.enable_tracking && !w.archived && w.mainAgentId)
@@ -2288,22 +2298,14 @@ export default function contribute(host: PluginServerContext) {
       member: async () => (await line.developer())?.user ?? null,
       withApi: (fn, member) => line.withApi(fn, member),
       filter: text => line.outgoing(text),
+      images: { store: imageStore, load: (url, max, signal) => line.image(url, max, signal) },
       // Only the developer's clips reach here (the one-user rule runs in SlackChannel.handle, before onMessage).
       transcribe: async (clip, signal) => {
         const [{ abortableEngine, transcribeClip, CLIP_MAX_BYTES }, voice] = await Promise.all([import("./server/slack-voice"), import("./server/telegram-voice")]);
         const pool = slackVoicePool ??= new voice.DecoderPool();
         return transcribeClip(line.download(clip, CLIP_MAX_BYTES, signal), { pool, engine: abortableEngine(voice.engineTranscriber(engineLink, "follow-up-slack", { signal }), signal), ffmpeg: await slackFfmpeg(), directory: join(directory, "slack") });
       },
-      deliver: async (target, text, key) => {
-        let agentId: string;
-        if (target.kind === "agent") agentId = target.agentId;
-        else {
-          if (!overseer) throw new Error("The Assistant isn't ready yet.");
-          if (!api) throw new Error("Follow-up isn't connected to Paseo yet.");
-          agentId = (await overseer.begin(api as unknown as OverseerPaseo)).agentId!;
-        }
-        await queue.enqueueOnce(key, messageItem(agentId, text, key, "developer"));
-      },
+      deliver: deliverLine,
       decide: {
         press: async (dm, value) => slackDecisionsMade ? (await slackDecisions()).press(dm, value) : null,
         claims: async (dm, threadTs, text) => !!slackDecisionsMade && (await slackDecisions()).claims(dm, threadTs, text),
@@ -3349,7 +3351,11 @@ export default function contribute(host: PluginServerContext) {
     if (stopped || loadError) return;
     await dispatcher.start();
     // Pasted images no queue item or waiting dispatch references (a crash between saving and queueing) are removed.
-    const removed = await imageStore.sweep([...queue.imageIds(), ...await dispatcher.imageIds()]);
+    const removed = await imageStore.sweep(async () => {
+      // The chat lines' files first, the queue after: a batch that moves meanwhile is in one or the other.
+      const lines = [...await lineImageIds(inboundFile), ...await lineImageIds(slackInboundFile)];
+      return [...lines, ...queue.imageIds(), ...await dispatcher.imageIds()];
+    }).catch(error => { console.warn(`[follow-up] pasted images weren't cleaned up: ${String((error as Error)?.message ?? error)}`); return 0; });
     if (removed) console.warn(`[follow-up] removed ${removed} pasted image${removed === 1 ? "" : "s"} nothing referenced`);
     // Cards: an agent's spec link (set_spec, retired) becomes its `spec` card once; cards of workspaces gone from state go
     // with them, and copied media nothing references is removed.

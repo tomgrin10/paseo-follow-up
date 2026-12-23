@@ -81,7 +81,7 @@ export default texts(() => ({
     dmHint: ["On Android, a home-screen shortcut app can take this link.", "Hint under the DM link."],
     disconnect: ["Disconnect", "Button that deletes the kept tokens and closes the connection."],
     disconnectHint: ["Deletes the kept tokens. Your member id stays.", "Hint beside Disconnect."],
-    voice: ["Voice clips use your dictation engine. An app made before voice needs files:read and a reinstall.", "Note at the end of the Slack section: what voice clips need."],
+    voice: ["Voice clips use your dictation engine. An older app needs files:read and a reinstall for clips and images.", "Note at the end of the Slack section: what voice clips and images need."],
     readFailed: ["Couldn't read the Slack line: {{why}}", "Shown when the status read failed."],
   },
 }));

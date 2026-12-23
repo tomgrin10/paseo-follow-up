@@ -38,7 +38,11 @@ export const botText = {
   /** When redaction refuses such a line: that something is missing, without its name. */
   undeliveredPlain: "Part of that message didn't arrive.",
   /** The parts of a message that couldn't be delivered, by name (invariant 1282). */
-  undelivered: (parts: readonly string[]) => `${esc(partsList(parts))} didn't arrive: only text and voice notes reach Follow-up from Telegram.`,
+  undelivered: (parts: readonly string[]) => `${esc(partsList(parts))} didn't arrive: only text, images and voice notes reach Follow-up from Telegram.`,
+  /** Images that couldn't be fetched, with why (`failedLines`). */
+  imagesFailed: (lines: string) => esc(lines),
+  imageFetchFailed: (why: string) => `Telegram didn't send the file (${why.slice(0, 160)}). Send it again`,
+  imagesNotTaken: (n: number, who: string) => `${n === 1 ? "The image" : `The ${n} images`} didn't arrive: ${esc(who)} can't take images. The rest of the message did.`,
   /** To someone already paired who sends /start or a pairing code again. */
   alreadyPaired: "Already connected. Just write or send a voice note.",
   /** A question asked on Telegram, answered by the agent it went to (a-request-ends-where-it-started). */
