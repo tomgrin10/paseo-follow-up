@@ -21,6 +21,9 @@ import { seedDraft } from "../shared/question-draft";
 import { newRows, rowSource, sourceLine } from "../shared/new-view";
 import { branchFor, parseSource, titleFor } from "../shared/dispatch";
 import { paseoNamesFrom } from "../shared/workspace-name";
+import { agentActor, DEVELOPER } from "../shared/actor";
+import { outsideRunSchema } from "../shared/outside-run";
+import { developerNote } from "../shared/overseer";
 import { Inbox, type AgentInfo, type Directory } from "../server/inbox";
 import { Engine } from "../server/engine";
 import { Store } from "../server/store";
@@ -232,13 +235,13 @@ async function box(t: { after(fn: () => unknown): void }, content: Partial<Brief
   const directory = { agents: async () => [agent], workspaces: async () => [{ id: "w", name: "W" }], agent: async () => agent, tail: async () => [], clearAttention: async () => {} } as unknown as Directory;
   const inbox = testStore(Inbox, dir, { enabled: async () => ({ enable_inbox: true, enable_inbox_pr_closed: true }), directory, sources: { ledger: async () => [], defer: async () => false, session: async () => false, schedule: async () => false } as never,
     guard: async () => null, graceMs: 5, now: () => clock, briefs: { sink: async () => {}, call: async () => null, pr: async () => null } } as never);
-  const texts: string[] = [];
-  const q = await testQueue(dir, { deliver: async (target: { recipients: string[] }, text: string) => { texts.push(text); return target.recipients[0]!; } } as never);
+  const texts: string[] = []; const by: (string | undefined)[] = [];
+  const q = await testQueue(dir, { deliver: async (target: { recipients: string[] }, text: string, _id: string, sender?: string) => { texts.push(text); by.push(sender); return target.recipients[0]!; } } as never);
   inbox.attachQueue(q.queue);
   const base = { source: "agent", kind: "decision", ask: "Which format?", sourceLine: "From the agent", decisions: [], ...content } as never;
   await inbox.store.mutate(s => { s.entries.main = { agentId: "main", brief: briefStep(null, { type: "create", id: "brief:t1", turnId: "t1", content: base, flagged: true, seq: 1, questionIds: [] }, new Date(clock).toISOString()).brief } as never; });
   t.after(async () => { inbox.stop(); q.queue.stop(); await q.queue.writer.flush().catch(() => undefined); await inbox.store.flush?.().catch(() => undefined); await rm(dir, { recursive: true, force: true }); });
-  return { inbox, texts, dir };
+  return { inbox, texts, by, dir };
 }
 const ref: ImageRef = { id: "3f0c1f5e-1111-4222-8333-444455556666", mimeType: "image/png", bytes: 70, name: "acme-checkout.png" };
 
@@ -268,6 +271,42 @@ test("the worker records a question answered with an image alone, words and pict
   assert.equal(q.answer!.words, "The answer is the attached image."); assert.deepEqual(q.answer!.images, [ref]);
   assert.deepEqual(questionSchema.parse(JSON.parse(JSON.stringify(q))).answer!.images, [ref], "kept in state.json");
   await store.flush();
+});
+
+// With a card answer's own rule (a-card-answer-is-the-developers): an image alone is an answer like any other, so it names its sender.
+test("an answer that is only an image says who gave it: the developer, or the agent that answered for them", async t => {
+  const HELPER = agentActor("release-agent", "Release captain");
+  const root = fileTempDir("follow-image-by-"); t.after(() => rm(root, { recursive: true, force: true }));
+  const store = testStore(Store, root);
+  const ask = (id: string) => ({ id, title: `Ship ${id}?`, question: `Ship ${id}?`, options: [], askedBy: "helper", askedAt: new Date(clock).toISOString() });
+  const w = workspace({ questions: [question, { ...question, id: "Q7", title: "Which full state?" }], outsideRun: outsideRunSchema.parse({ plugin: "Progress", title: "Release", done: 0, total: 1, asks: [ask("Q1"), ask("Q2")], startedAt: new Date(clock).toISOString(), updatedAt: new Date(clock).toISOString() }) });
+  await store.mutate(s => { s.workspaces.push(w); });
+  const engine = new Engine(store, { observe: async () => new Map() } as never, { observe: async () => ({ busy: false, reason: null, archived: false }), send: async () => undefined, label: async () => undefined } as never, () => clock);
+  const q = await testQueue(root, { quiet: 60_000 }); engine.attachQueue(q.queue);
+  t.after(async () => { q.queue.stop(); await q.queue.writer.flush().catch(() => undefined); await store.flush(); });
+  const sent = (items: readonly { by?: string | null; images: ImageRef[]; text: string }[]) => items.map(i => [i.by, i.images, /The answer is the attached image\./.test(i.text)]);
+  // A question of ours, then another plugin's ask: the developer's answer and an agent's.
+  for (const [theirs, agents] of [["Q6", "Q7"], ["Progress Q1", "Progress Q2"]] as const) {
+    const had = q.queue.list().items.length;
+    await engine.answer(w.id, theirs, OTHER, undefined, "send", undefined, [ref]);
+    await engine.answer(w.id, agents, OTHER, undefined, "send", HELPER, [ref]);
+    assert.deepEqual(sent(q.queue.list().items.slice(had)), [["developer", [ref], true], ["agent:release-agent", [ref], true]], theirs);
+  }
+  // The turn-end card's own answer.
+  const decisions = [{ id: "D1", question: "Which format?", options: [{ letter: "A", label: "CSV", consequence: null }, { letter: "B", label: "JSON", consequence: null }], recommend: null }] as never;
+  for (const [actor, by] of [[DEVELOPER, "developer"], [HELPER, "agent:release-agent"]] as const) {
+    const card = await box(t, { decisions });
+    const b = await card.inbox.briefAction("main", { briefId: "brief:t1", decisionId: "D1", choice: OTHER, answerId: "answer-0001", images: [ref] }, actor);
+    assert.equal(b.answeredBy, by);
+    await card.inbox.idle();
+    assert.deepEqual(card.by, [by]);
+  }
+});
+
+test("a pick's note that is only an image is not passed on as words: the new agent doesn't get the image", () => {
+  const start = { id: "Q1", title: "Start a new workspace for ACME-12?", options: [{ letter: "A", label: "New workspace" }] } as never;
+  assert.equal(developerNote(answerMessage(start, "A", imageLine("note", 1)), "ACME-12"), null);
+  assert.equal(developerNote(answerMessage(start, "A", "use the small model"), "ACME-12"), "use the small model");
 });
 
 test("a recorded answer's picture outlives its delivery, is read by id only, and the store stays bounded", async t => {

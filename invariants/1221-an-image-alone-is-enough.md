@@ -13,6 +13,8 @@
    chat and Copy carry words only, so an image alone is nothing to them. The answered question or card shows the
    picture: a second copy under `plugin-data/follow-up/answer-images/` (0600, the newest 200 and 100 MB in all), read
    by id through `follow.answer-image`, never by a path.
+   Like any answer it says who gave it (`by`: the developer, or the agent that answered for them, invariant 1272). A
+   pick's note that was only an image is not passed to the workspace that pick starts, which doesn't get the image.
    2026-12-22, the developer, on a question's Something else holding an image under "Your answer (required)" that
    couldn't be sent: "make it so I can send a message only with image". Guarded by
    `tests/image-alone-is-enough.test.ts`.
