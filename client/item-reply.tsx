@@ -2,7 +2,7 @@
 // a quiet link in the row's own button line, and the field it opens under the row. The two are separate so a one-line
 // row keeps its line; they share the item's draft, which says whether the field is open.
 import { useMemo, useState, useSyncExternalStore } from "react";
-import { View, type ViewStyle } from "react-native";
+import { View, type TextStyle, type ViewStyle } from "react-native";
 import { usePaseo } from "@getpaseo/plugin/client";
 import { useToast } from "@getpaseo/plugin/client/ui";
 import { ownerPaseoForAgent, useRoutedRpc as useRpc } from "./fleet";
@@ -10,7 +10,6 @@ import { replyItemRpc } from "../shared/contracts";
 import { REPLY_MAX, replyDraftKey, type ReplyTarget } from "../shared/item-reply";
 import { keyIn } from "../shared/secret-shape";
 import { FIELD_VALUE_MAX } from "../shared/alerts";
-import { wordsPrint } from "../shared/question-draft";
 import type { ImageUpload } from "../shared/images";
 import { errorText } from "../shared/errors";
 import { age } from "../shared/inbox";
@@ -31,8 +30,6 @@ export type ItemReplyOf = {
   target: ReplyTarget;
   /** The item's title, for screen readers. */
   title: string;
-  /** Who reads it, so images it can't take are refused before Send. Null: the worker picks (a workspace's agent, the Assistant). */
-  agentId?: string | null;
   /** When the developer last replied (the server's mark). */
   repliedAt?: string | null;
   /** The row's own secret field: `id` is its item, `name` what it asks for. A key typed in the Reply is never sent. */
@@ -54,16 +51,15 @@ const useSent = (key: string, title: string) => useSyncExternalStore(watch, () =
 export const forgetSentReplies = () => { sent.clear(); once.clear(); for (const f of watchers) f(); };
 
 /** One id per Send, kept for its retry (same item and title, same words, same images), so a reply whose answer got lost isn't sent twice. */
-const once = new Map<string, { title: string; words: string; images: string; id: string }>();
-const printOf = (images?: readonly { data: string }[]) => (images ?? []).map(i => `${i.data.length}.${wordsPrint(i.data)}`).join();
+const once = new Map<string, { title: string; words: string; images: readonly string[]; id: string }>();
 /** Sends a Reply about an item through follow.reply-item and marks it here; the boxes already beside a card use it too. */
 export function useSendItemReply() {
   const send = useRpc(replyItemRpc);
   return useMemo(() => async ({ target, title, secret }: Pick<ItemReplyOf, "target" | "title" | "secret">, words: string, images?: { data: string; mimeType: string }[]) => {
     const key = replyDraftKey(target, !!secret);
     const held = once.get(key);
-    const shots = printOf(images);
-    const id = held?.words === words && held.title === title && held.images === shots ? held.id : `r${Date.now().toString(36)}${Math.random().toString(36).slice(2, 12)}`;
+    const shots = (images ?? []).map(i => i.data);
+    const id = held?.words === words && held.title === title && held.images.length === shots.length && held.images.every((d, i) => d === shots[i]) ? held.id : `r${Date.now().toString(36)}${Math.random().toString(36).slice(2, 12)}`;
     once.set(key, { title, words, images: shots, id });
     const at = Date.now();
     const to = await send({ target, words: words.trim(), replyId: id, ...(images?.length ? { images: images as ImageUpload[] } : {}) });
@@ -74,19 +70,30 @@ export function useSendItemReply() {
 
 const keyOf = (r: ItemReplyOf) => replyDraftKey(r.target, !!r.secret);
 
+/** When the developer last replied, here or anywhere (0: never). */
+function useReplied(reply: ItemReplyOf): number {
+  const mine = useSent(keyOf(reply), reply.title);
+  return Math.max(mine ?? 0, reply.repliedAt ? Date.parse(reply.repliedAt) : 0);
+}
+/** "You replied · 5m", alone where a reply box beside the item is already its form; nothing until a reply went. */
+export function ReplyMark({ reply, theme, compact, style }: { reply: ItemReplyOf; theme: Theme; compact: boolean; style?: TextStyle }) {
+  const tr = useText();
+  const at = useReplied(reply);
+  return at > 0 ? <Text style={{ color: theme.colors.foregroundMuted, fontSize: compact ? 13 : 12, lineHeight: 18, ...style }}>{tr("needsYou.itemReply.youReplied", { age: age(new Date(at).toISOString(), Date.now()) })}</Text> : null;
+}
+
 /** The quiet Reply, and "You replied · 5m" once it went. `disabled` while the row's own action runs. */
 export function ItemReplyLink({ reply, theme, compact, disabled = false }: { reply: ItemReplyOf; theme: Theme; compact: boolean; disabled?: boolean }) {
   const tr = useText();
   const key = keyOf(reply);
   const [draft, setDraft] = useDraft(key);
-  const mine = useSent(key, reply.title);
-  const at = Math.max(mine ?? 0, reply.repliedAt ? Date.parse(reply.repliedAt) : 0);
+  const at = useReplied(reply);
   const label = tr(reply.deny ? "needsYou.itemReply.denyAndReply" : "needsYou.itemReply.reply");
   // Nothing to draw takes no room: an empty box would wrap to a line of its own on a narrow row.
   if (draft?.noteOpen && !at) return null;
   return <View style={{ flexDirection: "row", alignItems: "center", gap: 8, flexShrink: 0 }}>
     {!draft?.noteOpen && <NoteLink icon="Reply" label={label} a11y={tr(reply.deny ? "needsYou.itemReply.denyAndReplyTo" : "needsYou.itemReply.replyTo", { title: reply.title })} disabled={disabled} onPress={() => setDraft({ noteOpen: true })} c={theme.colors} compact={compact} />}
-    {at > 0 && <Text style={{ color: theme.colors.foregroundMuted, fontSize: compact ? 13 : 12, lineHeight: 18 }}>{tr("needsYou.itemReply.youReplied", { age: age(new Date(at).toISOString(), Date.now()) })}</Text>}
+    <ReplyMark reply={reply} theme={theme} compact={compact} />
   </View>;
 }
 
@@ -104,7 +111,7 @@ function deniedNotSent(e: unknown, go: () => Promise<void>, tr: ReturnType<typeo
 export function useDenyReply(agentId: string | null | undefined, request: { id: string; title: string }): ItemReplyOf | null {
   const mounted = usePaseo();
   if (!agentId) return null;
-  return { target: { agentId, permission: request.title, request: request.id }, title: request.title, agentId,
+  return { target: { agentId, permission: request.title, request: request.id }, title: request.title,
     deny: () => (ownerPaseoForAgent(agentId) ?? mounted).agents.ref(agentId).respondToPermission({ requestId: request.id, response: { behavior: "deny" } as never }) };
 }
 
@@ -116,9 +123,8 @@ function OpenForm({ reply, theme, compact, style }: { reply: ItemReplyOf; theme:
   const key = keyOf(reply);
   const [draft, setDraft] = useDraft(key);
   const words = draft?.words ?? "";
-  const target = reply.agentId ? { kind: "agent" as const, agentId: reply.agentId } : "workspaceId" in reply.target ? { kind: "workspace" as const, workspaceId: reply.target.workspaceId } : null;
   // A secret row's pasted images stay with the open field, like its words (never on the device).
-  const img = useImageAttachments({ target, ...(reply.secret ? {} : { draft: key }) });
+  const img = useImageAttachments({ target: { kind: "reply", about: reply.target }, ...(reply.secret ? {} : { draft: key }) });
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [denied, setDenied] = useState(false);
@@ -129,13 +135,12 @@ function OpenForm({ reply, theme, compact, style }: { reply: ItemReplyOf; theme:
   const press = async () => {
     if (!ready) return;
     setBusy(true); setError(null);
-    const sentAt = Date.now();
     let gone = denied;
     const images = img.uploads();
     const go = async () => {
       const to = await send(reply, words, images);
       if (images) dropImages();
-      clearDraft(key, { before: sentAt });
+      clearDraft(key, { words });
       // Words typed in another copy meanwhile keep the field open.
       setBusy(false);
       toast.show(to.agentTitle ? tr("needsYou.itemReply.sentTo", { agent: to.agentTitle }) : tr("needsYou.itemReply.sent"), { variant: "success" });

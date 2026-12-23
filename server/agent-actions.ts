@@ -356,6 +356,7 @@ export function prRow(w: Workspace, p: Pr) {
 
 type Plan = { id: string; tool: AgentTool; caller: string; expiresAt: number; run: () => Promise<unknown> };
 
+const PLAN_TTL_MS = 5 * 60_000;
 export class AgentActions {
   private plans = new Map<string, Plan>();
   private reviewersFor: (repo: string) => ReviewerEntry[];
@@ -433,7 +434,7 @@ export class AgentActions {
     for (const w of this.tracked(state)) { const p = w.prs.find(p => p.key.toLowerCase() === key.toLowerCase()); if (p) return { w, p }; }
     throw new Error(`${key} isn't a PR in a tracked workspace. Use a key from list_prs.`);
   }
-  private plan(caller: string, tool: AgentTool, run: () => Promise<unknown>, ttl = 5 * 60_000): string {
+  private plan(caller: string, tool: AgentTool, run: () => Promise<unknown>, ttl = PLAN_TTL_MS): string {
     for (const [key, p] of this.plans) if (p.expiresAt <= this.now()) this.plans.delete(key);
     const planId = randomUUID();
     this.plans.set(planId, { id: planId, tool, caller, expiresAt: this.now() + ttl, run });
@@ -445,7 +446,11 @@ export class AgentActions {
     if (!plan || plan.expiresAt <= this.now()) throw new Error("This plan expired or was already used. Run the dry run again.");
     if (plan.tool !== tool || plan.caller !== caller) throw new Error("This plan belongs to a different tool or agent. Run the dry run again.");
     this.plans.delete(planId);
-    return plan.run();
+    if (!RPC_TOOLS.find(t => t.name === tool)?.again) return plan.run();
+    try { return await plan.run(); } catch (error) {
+      this.plans.set(planId, { ...plan, expiresAt: this.now() + PLAN_TTL_MS });
+      throw new Error(`${error instanceof Error ? error.message : String(error)} To try again, confirm the same planId (${planId}) within 5 minutes: it never goes twice.`);
+    }
   }
 
   /** A tool that is one developer RPC: reads run it; writes run it and are noted; planned writes dry-run first. */

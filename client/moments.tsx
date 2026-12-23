@@ -16,6 +16,9 @@ import { View } from "react-native";
 import { useLive, type LiveStore } from "./live";
 import { timelineSupported } from "./created";
 import { PrsCard } from "./card-prs";
+import type { ItemReplyOf } from "./item-reply";
+import { repliedAt, replyKey } from "../shared/item-reply";
+import type { Workspace } from "../shared/model";
 import type { PrsBlock } from "../shared/cards";
 import { MOMENT_KIND, MOMENT_VERSION, momentCardSchema, momentLabel, momentView, type MomentCard, type MomentLive } from "../shared/moments";
 
@@ -37,6 +40,11 @@ export type MomentDeps = {
 const useChatQuestionsOn = () => useSyncExternalStore(subscribeDisplay, () => displayValues()?.enable_chat_questions !== false, () => true);
 
 const GLYPH: Record<MomentCard["kind"], string> = { card: "LayoutList", question: "MessageCircleQuestion", "chat-question": "MessageSquareReply" };
+/** A chat card's Reply, with the mark its workspace keeps (the Assistant's own cards have no workspace, so no kept mark). */
+export function chatCardReply(card: { id: string; title: string; workspaceId?: string | null }, w: Pick<Workspace, "replies"> | null): ItemReplyOf {
+  const target = { workspaceId: card.workspaceId ?? ASSISTANT_CARDS, card: card.id };
+  return { target, title: card.title, repliedAt: repliedAt(w?.replies, replyKey(target), card.title) };
+}
 const hints = (tr: Tr) => ({ card: tr("app.moments.opensTheCardInFollowUp"), question: tr("app.moments.opensTheQuestionInFollowUpTo"), questions: tr("app.moments.openYourQuestions"), answer: tr("app.moments.showsTheWholeAnswerHere") } as const);
 
 /**
@@ -60,7 +68,7 @@ function MomentCardView({ item, theme, layout, deps }: PluginTimelineItemProps<M
   // ended, so the card reads nothing (momentView).
   if ((card.kind === "card" && !cardsOn) || (card.kind === "chat-question" && !chatOn)) return null;
   // A card of Follow-up objects draws in place, live (docs/assistant-cards.md), instead of a link to the workspace view.
-  if (card.kind === "card" && card.prs?.length) return <PrsCard title={card.title} blocks={card.prs as PrsBlock[]} theme={theme} compact={layout.compact} deps={{ openPrs: deps.openPrs }} {...(card.workspaceId ? {} : { card: card.id })} about={{ target: { workspaceId: card.workspaceId ?? ASSISTANT_CARDS, card: card.id }, title: card.title }} />;
+  if (card.kind === "card" && card.prs?.length) return <PrsCard title={card.title} blocks={card.prs as PrsBlock[]} theme={theme} compact={layout.compact} deps={{ openPrs: deps.openPrs }} {...(card.workspaceId ? {} : { card: card.id })} about={chatCardReply(card, workspace)} />;
   const request = card.kind === "chat-question" ? requests.find(r => r.id === card.requestId) ?? null : null;
   const live: MomentLive = card.kind === "chat-question" ? { request, newView } : { workspace: workspace as MomentLive["workspace"], newView };
   const view = momentView(card, live);
