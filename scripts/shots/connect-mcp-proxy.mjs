@@ -147,6 +147,7 @@ async function proxyShots({ shoot, call, cli, home }) {
     let url; await until("the Paseo tab is open", async () => (url = await page.evaluate(at => Object.values(JSON.parse(localStorage.getItem("workspace-browser-store") ?? "{}").state?.browsersById ?? {}).map(b => b.url).findLast(u => u.startsWith(at)), SIGN_IN)), { tries: 60, every: 500 });
     return url;
   };
+  const lastPage = async c => { await button(c, "The last page of the Linear sign-in didn't load").click(); const field = c.getByLabel("Paste its address", { exact: true }).last(); await field.waitFor(); return field; };
   const green = async page => { await card(page).getByText("Read 23 issues", { exact: true }).waitFor({ timeout: 90_000 }); };
   /** Signed out and gone from both, so the next way starts from nothing. */
   const reset = async () => {
@@ -183,17 +184,23 @@ async function proxyShots({ shoot, call, cli, home }) {
   fake.world.refuseEmbedded = false;
 
   // 3. The usual browser from the start, on another machine than Paseo's: the last page doesn't load, and its address
-  // pasted on MCP Proxy's page finishes the sign-in.
+  // pasted under the row finishes the sign-in there. An address of another sign-in is refused in words, and nothing ends.
   await connects("pasted-settings-desktop", async page => {
     await page.context().route(`${SIGN_IN}/**`, forward);
     await page.context().route(/\/callback\?/, r => r.abort());
     await places.settings(page, DESKTOP);
     const [usual] = await Promise.all([page.context().waitForEvent("page"), button(card(page), "Connect: Linear").click()]);
     const back = await usual.locator("#allow").getAttribute("href"); await usual.locator("#allow").click(); await usual.close();
-    await card(page).getByText(/If the page at the end doesn't load, copy its address and paste it on MCP Proxy's page/).waitFor();
     if (linear(await call("follow.connect-tools", {})).state !== "waiting") throw new Error("pasted: connected without the last page");
-    const row = await proxied(); await proxy("mcp-proxy.change", { action: "finishLogin", scope: "", name: row.server.name, id: row.id, callback: back });
+    const field = await lastPage(card(page)), finish = button(card(page), "Finish the Linear sign-in");
+    await field.fill(back.replace(/state=[^&]+/, "state=another")); await finish.click();
+    await card(page).getByText(/That isn't the last page of this sign-in/).waitFor();
+    if (linear(await call("follow.connect-tools", {})).state !== "waiting") throw new Error("pasted: a wrong address ended the sign-in");
+    await field.fill(back); await finish.click();
     await green(page);
+    const code = new URL(back).searchParams.get("code");
+    const kept = await promisify(execFile)("grep", ["-rlF", "--exclude-dir=node_modules", code, home]).then(r => r.stdout.trim(), e => { if (e.code === 1) return ""; throw e; });
+    if (kept) throw new Error(`pasted: the one-time code is on disk in ${kept}`);
   });
   await shots("connected", async c => { await c.getByText("Read 23 issues", { exact: true }).waitFor(); });
 
@@ -201,6 +208,11 @@ async function proxyShots({ shoot, call, cli, home }) {
   await reset();
   await call("follow.connect-tool", { service: "linear" });
   await shots("waiting", async c => { await button(c, "Stop waiting for Linear").waitFor(); }, { app: true });
+  await shots("last-page", async c => { await lastPage(c); });
+  await shots("last-page-refused", async c => {
+    await (await lastPage(c)).fill("https://tracker.acme.example/home"); await button(c, "Finish the Linear sign-in").click();
+    await c.getByText(/That isn't the last page of this sign-in/).waitFor(); await button(c, "Stop waiting for Linear").waitFor();
+  });
   await call("follow.connect-tool", { service: "linear", cancel: true });
   await shots("ready-app", async c => { await button(c, "Open in your usual browser instead: Linear").waitFor(); }, { where: ["settings"], devices: [["desktop", DESKTOP]], app: true });
 }

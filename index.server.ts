@@ -3736,6 +3736,7 @@ export default function contribute(host: PluginServerContext) {
     await requireReady();
     if ("install" in input) return connectTools!.install();
     if ("through" in input) return connectTools!.choose(input.through);
+    if ("address" in input) return connectTools!.finish(input.service, input.address);
     return input.cancel ? connectTools!.cancel(input.service) : connectTools!.start(input.service);
   });
   // Set up (the invite, Settings -> Sources, New's Linear line, the message's footer): this click is the consent to

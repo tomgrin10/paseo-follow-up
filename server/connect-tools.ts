@@ -26,7 +26,7 @@ export type ConnectToolsDeps = {
   onConnected?: (service: ConnectService, server: string, line: string) => void;
   onChange?: () => void;
   /** Connecting through the MCP Proxy plugin (server/mcp-proxy.ts). */
-  mcpProxy?: Pick<McpProxy, "view" | "install" | "connect" | "signIn" | "cancel">;
+  mcpProxy?: Pick<McpProxy, "look" | "install" | "connect" | "signIn" | "finish" | "cancel">;
   now?: () => number;
 };
 type Wait = ConnectWait & { before: ReadonlySet<string>; tried: Set<string>; /** Its sign-in runs in MCP Proxy. */ proxied?: boolean; /** Signed in there: looked at once right away, then as any wait. */ signedIn?: boolean };
@@ -54,12 +54,13 @@ export class ConnectTools {
     const age = this.lookedAt ? cacheAge(this.now(), this.lookedAt) : Infinity;
     if ((opts.look && age > REOPEN_LOOK_MS) || (waiting && age > LOOK_MS)) this.look();
     await this.followSignIns();
-    const [view, tested, mcpProxy] = await Promise.all([this.d.sources.view(), this.d.tested(), this.d.mcpProxy?.view().catch(() => null) ?? null]);
+    const [view, tested, proxy] = await Promise.all([this.d.sources.view(), this.d.tested(), this.d.mcpProxy?.look().catch(() => null) ?? null]);
+    const mcpProxy = proxy?.offer ?? null;
     const way = this.way(view);
     // Without claude.ai connections MCP Proxy is the way there is, so the card opens on it.
     const through = !!mcpProxy && way !== null && (this.chosen || way !== "claude");
     const proxied = new Set(through && mcpProxy.state === "ready" ? Object.keys(PROXY_SERVICES) as ConnectService[] : []);
-    return { way, looking: !!this.looking, rows: connectRows({ sources: view.sources, tested, waits: Object.fromEntries(this.waits), way, proxied }), mcpProxy, through };
+    return { way, looking: !!this.looking || !!proxy?.looking, rows: connectRows({ sources: view.sources, tested, waits: Object.fromEntries(this.waits), way, proxied }), mcpProxy, through };
   }
 
   /** "Connect through MCP Proxy instead", and the way back. */
@@ -107,6 +108,14 @@ export class ConnectTools {
     if (server) void this.tryServer(service, wait, server, true);
     // The first look for a new wait comes after a moment on claude.ai, not from the press itself.
     else this.lookedAt = this.now();
+    return this.view();
+  }
+
+  /** The last page's address, pasted under the row that waits: MCP Proxy finishes the sign-in, and the row is looked at now. */
+  async finish(service: ConnectService, address: string): Promise<ConnectView> {
+    const w = this.waits.get(service);
+    if (!w?.proxied || w.error || !this.d.mcpProxy) throw new Error("This sign-in is over. Press Connect to start again.");
+    if (!w.signedIn && w.url) await this.d.mcpProxy.finish(service, w.url, address);
     return this.view();
   }
 

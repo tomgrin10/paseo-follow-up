@@ -6,7 +6,7 @@ import { sourceFace, type BrandKey } from "./source-display";
 /**
  * The one card that connects the developer's tools (docs/morning-brief.md#setup-by-conversation), the same in the
  * Assistant's chat and in Settings → Sources. For someone with Claude, Connect opens claude.ai's connectors page and
- * the row turns green by itself once a test read answers; the card never asks for an address or for "I signed in".
+ * the row turns green by itself once a test read answers; the card never asks for "I signed in".
  * Follow-up adds and signs in nothing itself (setup-only-finds-connections). Pure: which row is in which state;
  * server/connect-tools.ts looks and tests.
  */

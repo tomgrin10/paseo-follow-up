@@ -3,9 +3,10 @@
 // name, address and count here is invented.
 import test from "node:test";
 import assert from "node:assert/strict";
+import { inspect } from "node:util";
 import { QueryClientProvider } from "@tanstack/react-query";
 import { ConnectTools } from "../server/connect-tools";
-import { McpProxy, PROXY_SERVICES } from "../server/mcp-proxy";
+import { endOf, McpProxy, PROXY_SERVICES } from "../server/mcp-proxy";
 import { LINKED_PREFIX, SourceDirectory } from "../server/source-tools";
 import { EndpointUnreachable, type HttpMcpHost } from "../server/http-mcp";
 import { ListedPlugin, NO_MS, RETRY_MS } from "../server/listed-plugin";
@@ -18,11 +19,13 @@ import { testQueryClient } from "./support/query-client";
 import { act, colors, create, createElement } from "./support/render";
 
 const LINEAR = PROXY_SERVICES.linear!;
+const END = "http://127.0.0.1:41999/callback";
+const SIGN_IN = `https://linear.example/authorize?state=1&redirect_uri=${encodeURIComponent(END)}`;
 type ProxyRow = { id: string; scope: string; status: string; disabled: boolean; signInFailure?: string; signInCancelled?: boolean; server: { name: string; target: string; displayName?: string; groups?: string[] } };
 const AT = { url: "http://127.0.0.1:43200/mcp", keyFile: "/home/alice/.paseo/endpoint.key" };
 
 /** MCP Proxy as Follow-up meets it: installed or not, with its rows, and every call it got. */
-function proxy(o: { state?: WorksState; listedHas?: boolean | null; old?: boolean; rows?: ProxyRow[]; endpoint?: McpEndpoint | null; on?: boolean } = {}) {
+function proxy(o: { state?: WorksState; listedHas?: boolean | null; busy?: boolean; listed?: ListedPlugin; old?: boolean; rows?: ProxyRow[]; endpoint?: McpEndpoint | null; on?: boolean } = {}) {
   const p = { state: o.state ?? "installed" as WorksState, rows: o.rows ?? [], calls: [] as { method: string; input: any }[], on: o.on ?? false, linked: null as McpEndpoint | null, installs: 0 };
   const ok = (value: unknown) => ({ status: "ok" as const, value });
   const call = async (_plugin: string, method: string, input: any) => {
@@ -36,13 +39,20 @@ function proxy(o: { state?: WorksState; listedHas?: boolean | null; old?: boolea
     if (method === "mcp-proxy.read") return ok({ rows: p.rows });
     if (input.action === "save") { p.rows.push({ id: `id-${input.name}`, scope: "", status: "Sign in required", disabled: false, server: input.server }); return ok({}); }
     const row = p.rows.find(r => r.id === input.id)!;
-    if (input.action === "login") { row.status = "Signing in"; return ok({ url: "https://linear.example/authorize?state=1" }); }
+    if (input.action === "login") { row.status = "Signing in"; return ok({ url: SIGN_IN }); }
+    // As MCP Proxy does: only the code it waits for signs in, and a refusal ends the sign-in with its reason.
+    if (input.action === "finishLogin") {
+      const q = new URL(input.callback).searchParams;
+      if (q.get("error")) { row.status = "Sign in required"; row.signInFailure = "the provider declined the sign-in (access_denied)"; }
+      else if (q.get("code") === "good") { row.status = "Connected"; return ok({}); }
+      return { status: "unknown" as const, reason: "error" as const, message: `refused ${input.callback}` };
+    }
     if (input.action === "cancelLogin") { row.status = "Sign in required"; row.signInCancelled = true; }
     return ok({});
   };
   const view = async () => ({ plugins: [{ id: "paseo-mcp-proxy", name: "MCP Proxy", line: "", state: p.state, detail: null }], canInstall: true, checkedAt: "" });
   const link = new McpProxy({
-    call: call as never, listed: { has: async () => o.listedHas ?? null }, tabIn: async () => "w-assistant",
+    call: call as never, listed: o.listed ?? { hasNow: () => ({ has: o.listedHas ?? null, busy: !!o.busy }) }, tabIn: async () => "w-assistant",
     worksWell: { view, install: async () => { p.installs++; p.state = "installing"; return view(); } },
     linked: { read: async () => ({ linked: p.linked, endpoint: o.endpoint ?? null }), set: async e => { p.linked = e; } },
   });
@@ -68,7 +78,7 @@ test("MCP Proxy is offered only where it works: installed with the RPC, or liste
 
 test("Connect adds the service once, links the endpoint by its key file, and answers the sign-in page", async () => {
   const p = proxy();
-  assert.equal(await p.link.connect("linear"), "https://linear.example/authorize?state=1");
+  assert.equal(await p.link.connect("linear"), SIGN_IN);
   const saved = p.calls.find(c => c.input.action === "save")!.input;
   assert.deepEqual(saved, { action: "save", scope: "", name: "linear", server: { name: "linear", displayName: "Linear", transport: "http", target: LINEAR.url, auth: "oauth" } });
   assert.deepEqual(p.linked, { ...AT, header: "Authorization" });
@@ -142,7 +152,7 @@ test("the row turns green by itself as soon as MCP Proxy is signed in, whichever
   const p = proxy(); const h = card(p);
   await h.c.view({ look: true }); await h.c.settled(); await h.c.choose(true);
   const waiting = (await h.c.start("linear")).rows[0];
-  assert.deepEqual([waiting.state, waiting.url], ["waiting", "https://linear.example/authorize?state=1"]);
+  assert.deepEqual([waiting.state, waiting.url], ["waiting", SIGN_IN]);
   const before = h.checks;
   await h.c.view(); await h.c.settled();
   assert.equal(h.checks, before, "waiting asks MCP Proxy, not every server");
@@ -163,6 +173,80 @@ test("a sign-in that failed says why and can be tried again; Cancel ends it in M
   assert.equal((await h.c.start("linear")).rows[0].state, "waiting");
   assert.equal((await h.c.cancel("linear")).rows[0].state, "off");
   assert.equal(methods(p).at(-2) === "cancelLogin" || methods(p).includes("cancelLogin"), true);
+});
+
+test("only the last page of the sign-in that is open finishes it, however it was copied", () => {
+  const good = `${END}?code=good&state=1`;
+  for (const pasted of [good, `  ${good}\n`, good.replace("http://", "")]) assert.equal(endOf(SIGN_IN, pasted), good);
+  for (const wrong of ["", "hello", SIGN_IN, END, `${END}?code=good`, `${END}?state=1`, `${END}?code=good&state=2`, good.replace("41999", "42000"), good.replace("127.0.0.1", "acme.example"), good.replace("/callback", "/other")])
+    assert.equal(endOf(SIGN_IN, wrong), null, wrong);
+});
+
+test("the pasted last page finishes the sign-in and the row turns green; a wrong one is said and never repeated", async () => {
+  const p = proxy(); const h = card(p);
+  await h.c.view({ look: true }); await h.c.settled(); await h.c.choose(true);
+  await assert.rejects(h.c.finish("linear", `${END}?code=good&state=1`), /This sign-in is over/, "nothing waits yet");
+  await h.c.start("linear");
+  const said = async (address: string) => { try { await h.c.finish("linear", address); } catch (e) { return String((e as Error).message); } return assert.fail("accepted"); };
+  assert.match(await said(`${END}?code=s3cret&state=2`), /isn't the last page of this sign-in/);
+  assert.equal(methods(p).includes("finishLogin"), false, "another sign-in's address never reaches MCP Proxy");
+  const refused = await said(`${END}?code=s3cret&state=1`);
+  assert.match(refused, /Open the sign-in again/); assert.doesNotMatch(refused, /s3cret|127\.0\.0\.1/, "MCP Proxy's own words may hold it");
+  assert.equal((await h.c.view()).rows[0].state, "waiting", "a wrong address ends nothing");
+  h.next = [src(`${LINKED_PREFIX}linear`)];
+  assert.doesNotMatch(JSON.stringify(await h.c.finish("linear", `${END}?code=good&state=1`)), /code=good/, "kept nowhere");
+  await h.c.settled();
+  assert.equal((await h.c.view()).rows[0].state, "on");
+});
+
+test("a pasted address goes to MCP Proxy's finish call and nowhere else: no log, no view, no other call, nothing kept", async t => {
+  const logged: unknown[] = [];
+  for (const m of ["log", "info", "warn", "error", "debug"] as const) t.mock.method(console, m, (...a: unknown[]) => { logged.push(...a.map(String)); });
+  const p = proxy(); const h = card(p); const views: ConnectView[] = [];
+  await h.c.view({ look: true }); await h.c.settled(); await h.c.choose(true); await h.c.start("linear");
+  // Refused by MCP Proxy first, then taken: neither leaves it anywhere.
+  for (const code of ["s3cret", "good"]) {
+    if (code === "good") h.next = [src(`${LINKED_PREFIX}linear`)];
+    try { views.push(await h.c.finish("linear", `${END}?code=${code}&state=1`)); } catch (e) { logged.push(String((e as Error).stack)); }
+    await h.c.settled(); views.push(await h.c.view());
+  }
+  const holds = (v: unknown) => /s3cret|code=good/.test(inspect(v, { depth: 12, maxStringLength: null, maxArrayLength: null }));
+  assert.deepEqual(p.calls.filter(holds).map(c => c.input.action), ["finishLogin", "finishLogin"]);
+  assert.equal(holds(logged) || holds(views) || holds(p.linked) || holds(p.rows), false);
+  p.calls.length = 0; assert.equal(holds(h.c), false, "the worker's own state");
+  assert.equal(views.at(-1)!.rows[0].state, "on");
+});
+
+test("a wrong or an old address says so and the row keeps waiting", async () => {
+  const p = proxy(); const h = card(p);
+  await h.c.view({ look: true }); await h.c.settled(); await h.c.choose(true); await h.c.start("linear");
+  for (const [address, says] of [["https://acme.example/", /isn't the last page/], [`${END}?code=good&state=0`, /isn't the last page/], [`${END}?code=used&state=1`, /Open the sign-in again/]] as const) {
+    await assert.rejects(h.c.finish("linear", address), says);
+    assert.deepEqual([(await h.c.view()).rows[0].state, (await h.c.view()).rows[0].url], ["waiting", SIGN_IN]);
+  }
+});
+
+test("a last page that says the person refused ends the sign-in with its reason", async () => {
+  const p = proxy(); const h = card(p);
+  await h.c.view({ look: true }); await h.c.settled(); await h.c.choose(true); await h.c.start("linear");
+  const r = (await h.c.finish("linear", `${END}?error=access_denied&state=1`)).rows[0];
+  assert.deepEqual([r.state, r.line], ["failed", "The sign-in didn't work: the provider declined the sign-in (access_denied)."]);
+});
+
+test("a read of Paseo's list that never answers doesn't hold the card, which asks again until the option is there", async () => {
+  let answer!: (body: string) => void; let reads = 0;
+  const listed = new ListedPlugin({ fetch: async url => {
+    if (url.endsWith(".json")) return { ok: true, status: 200, text: async () => JSON.stringify({ artifact: { kind: "git", remote: "https://github.com/example/tools.git", commit: "b".repeat(40) } }) };
+    reads++; return { ok: true, status: 200, text: () => new Promise<string>(r => { answer = r; }) };
+  } });
+  const h = card(proxy({ state: "absent", listed }));
+  await h.c.view({ look: true }); await h.c.settled();
+  const now = await h.c.view(); await h.c.view();
+  assert.deepEqual([now.way, now.rows.length, now.mcpProxy, now.looking], ["claude", 4, null, true]);
+  assert.equal(reads, 1, "askers share the read");
+  answer('name: "mcp-proxy.endpoint"'); await new Promise(r => setTimeout(r, 0));
+  const then = await h.c.view();
+  assert.deepEqual([then.mcpProxy?.state, then.looking], ["install", false]);
 });
 
 // ---------- reading it beside the usual host ----------
@@ -239,9 +323,9 @@ test("no claude.ai account and MCP Proxy not installed: the install is for Linea
   });
 });
 
-test("the sign-in opens in a Paseo browser tab, or in the usual browser, always one press away; both say what to do if the last page doesn't load", async () => {
+test("the sign-in opens in a Paseo browser tab, or in the usual browser, always one press away", async () => {
   const opened: unknown[] = [];
-  const url = "https://linear.example/authorize?state=1";
+  const url = SIGN_IN;
   const off = view({ through: true, rows: [cardRow("linear", { by: "mcp-proxy" }), cardRow("slack")] });
   const waiting = view({ through: true, rows: [cardRow("linear", { by: "mcp-proxy", state: "waiting", url }), cardRow("slack")] });
   // No Paseo browser here (a phone, a browser tab): Connect is the usual browser already, so nothing offers it "instead".
@@ -256,14 +340,33 @@ test("the sign-in opens in a Paseo browser tab, or in the usual browser, always 
       assert.deepEqual(calls, [{ service: "linear" }]);
       assert.deepEqual(opened, [{ url, workspaceId: "w-assistant" }]);
     }, () => waiting);
-    await draw(waiting, async r => {
-      assert.ok(buttons(r).includes("Open in your usual browser instead: Linear"));
-      assert.match(words(r.toJSON()), /If the page at the end doesn't load, copy its address and paste it on MCP Proxy's page, under Linear\./);
-    });
+    await draw(waiting, async r => { assert.ok(buttons(r).includes("Open in your usual browser instead: Linear")); });
   } finally { stop(); }
   // Settings gets no browser from Paseo: once Home or a panel had one, a sign-in from there still opens in a Paseo tab.
   await draw(off, async (r, press) => {
     assert.ok(buttons(r).includes("Open in your usual browser instead: Linear"));
     opened.length = 0; await press("Connect: Linear"); assert.deepEqual(opened, [{ url, workspaceId: "w-assistant" }]);
   }, () => waiting);
+});
+
+test("the last page didn't load: one field under the row finishes the sign-in there, says a wrong address, and is gone after", async () => {
+  const waiting = view({ through: true, rows: [cardRow("linear", { by: "mcp-proxy", state: "waiting", url: SIGN_IN }), cardRow("slack", { state: "waiting" })] });
+  const on = view({ through: true, rows: [cardRow("linear", { by: "mcp-proxy", state: "on", line: "Read 23 issues" }), cardRow("slack")] });
+  const fields = (r: Rendered) => r.root.findAll(n => n.type === "TextInput");
+  const OPEN = "The last page of the Linear sign-in didn't load";
+  let wrong = true;
+  await draw(waiting, async (r, press, calls) => {
+    assert.equal(fields(r).length, 0, "nothing asks for an address until the person says so");
+    assert.equal(buttons(r).filter(b => /last page/.test(b)).length, 1, "a claude.ai row has no last page");
+    assert.doesNotMatch(words(r.toJSON()), /MCP Proxy's page/);
+    await press(OPEN);
+    const type = (v: string) => act(async () => { fields(r)[0].props.onChangeText(v); });
+    await type("http://localhost/other"); await press("Finish the Linear sign-in");
+    assert.match(words(r.toJSON()), /isn't the last page/); assert.equal(fields(r)[0].props.value, "http://localhost/other", "kept to be corrected");
+    wrong = false; await type(` ${END}?code=good&state=1 `); assert.doesNotMatch(words(r.toJSON()), /isn't the last page/);
+    client.rpc.reply = (name, input) => { if (name === "follow.connect-tool") calls.push(input); return on; };
+    await press("Finish the Linear sign-in");
+    assert.deepEqual(calls.at(-1), { service: "linear", address: `${END}?code=good&state=1` });
+    assert.equal(fields(r).length, 0); assert.match(words(r.toJSON()), /Read 23 issues/);
+  }, () => { if (wrong) throw new Error("That isn't the last page of this sign-in."); return on; });
 });

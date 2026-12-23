@@ -39,7 +39,7 @@ const changeReply = z.object({ url: z.string().optional() });
 export type McpProxyDeps = {
   call: CallPlugin;
   worksWell: { view(fresh?: boolean): Promise<WorksWellView>; install(id: string): Promise<WorksWellView> };
-  listed: Pick<ListedPlugin, "has">;
+  listed: Pick<ListedPlugin, "hasNow">;
   /** The workspace a sign-in's Paseo browser tab opens in. */
   tabIn?: () => Promise<string | null>;
   /** The endpoint Follow-up reads beside its usual host, and the one the developer set themselves (which serves alone). */
@@ -51,6 +51,17 @@ export type SignInState = { state: "waiting" } | { state: "connected" } | { stat
 const sameServer = (a: string, b: string) => { try { return new URL(a).host === new URL(b).host; } catch { return false; } };
 const samePlace = (a: string, b: string) => { try { const x = new URL(a), y = new URL(b); return x.port === y.port && x.pathname === y.pathname && isLocal(x) && isLocal(y); } catch { return false; } };
 const isLocal = (u: URL) => u.hostname === "127.0.0.1" || u.hostname === "localhost";
+
+/** The address when it is where the sign-in page `open` sends the browser at its end, for that very sign-in; else null. */
+export function endOf(open: string, address: string): string | null {
+  try {
+    const asked = new URL(open).searchParams, back = new URL(asked.get("redirect_uri") ?? "");
+    const text = address.trim(); // a browser may leave http:// out of what it copies
+    const at = new URL(/^[a-z][a-z0-9+.-]*:\/\//i.test(text) ? text : `${back.protocol}//${text}`);
+    const state = asked.get("state");
+    return !!state && at.origin === back.origin && at.pathname === back.pathname && at.searchParams.get("state") === state && (at.searchParams.has("code") || at.searchParams.has("error")) ? at.href : null;
+  } catch { return null; }
+}
 
 export class McpProxy {
   constructor(private d: McpProxyDeps) {}
@@ -64,17 +75,27 @@ export class McpProxy {
   }
 
   /** What the card offers: nothing (null), its one-click install, or connecting through it. Only asks; turns nothing on. */
-  async view(): Promise<McpProxyView | null> {
-    const plugin = (await this.d.worksWell.view()).plugins.find(p => p.id === MCP_PROXY);
-    if (!plugin || plugin.state === "unknown") return null;
-    if (plugin.state === "installing") return { state: "installing", detail: null, tabIn: null };
-    if (plugin.state === "absent") return await this.d.listed.has(LISTED, CONTRACT.file, CONTRACT.has) === true ? { state: "install", detail: plugin.detail, tabIn: null } : null;
+  async view(): Promise<McpProxyView | null> { return (await this.look()).offer; }
+  /**
+   * The offer as far as it is known now. Reading Paseo's list never holds the card: `looking` says such a read runs, so
+   * the card asks again and the option shows when it lands.
+   */
+  async look(): Promise<{ offer: McpProxyView | null; looking: boolean }> {
+    const { plugins, checking } = await this.d.worksWell.view();
+    const plugin = plugins.find(p => p.id === MCP_PROXY);
+    const offer = (o: McpProxyView | null, looking = false) => ({ offer: o, looking });
+    if (!plugin || plugin.state === "unknown") return offer(null, !!checking);
+    if (plugin.state === "installing") return offer({ state: "installing", detail: null, tabIn: null });
+    if (plugin.state === "absent") {
+      const { has, busy } = this.d.listed.hasNow(LISTED, CONTRACT.file, CONTRACT.has);
+      return offer(has === true ? { state: "install", detail: plugin.detail, tabIn: null } : null, busy);
+    }
     const r = await this.d.call(MCP_PROXY, "mcp-proxy.endpoint", { start: false }, { timeoutMs: 5_000 });
     const at = r.status === "ok" ? endpointReply.safeParse(r.value) : null;
-    if (!at?.success) return null;
+    if (!at?.success) return offer(null);
     // The developer's own endpoint serves alone: a tool added to MCP Proxy shows only when that endpoint is MCP Proxy's.
     const { endpoint } = await this.d.linked.read();
-    return endpoint && !(at.data.url && samePlace(endpoint.url, at.data.url)) ? null : { state: "ready", detail: null, tabIn: await this.d.tabIn?.().catch(() => null) ?? null };
+    return offer(endpoint && !(at.data.url && samePlace(endpoint.url, at.data.url)) ? null : { state: "ready", detail: null, tabIn: await this.d.tabIn?.().catch(() => null) ?? null });
   }
 
   async install(): Promise<void> {
@@ -116,6 +137,24 @@ export class McpProxy {
     const { url } = await this.ask("mcp-proxy.change", { action: "login", scope: "", name: row.server.name, id: row.id }, changeReply);
     if (!url) throw new Error("MCP Proxy started no sign-in.");
     return url;
+  }
+
+  /**
+   * The address the browser's last page ended on, pasted by the person because that page couldn't reach this machine
+   * (Paseo runs on another computer). It carries a one-time code: it goes to MCP Proxy and nowhere else, and no error
+   * repeats it or what MCP Proxy said about it. `open` is the sign-in page of the sign-in that waits.
+   */
+  async finish(service: ConnectService, open: string, address: string): Promise<void> {
+    const callback = endOf(open, address);
+    if (!callback) throw new Error("That isn't the last page of this sign-in. Copy the address of the page that didn't load, all of it.");
+    const row = await this.row(service);
+    if (!row) throw new Error("It was removed from MCP Proxy.");
+    const r = await this.d.call(MCP_PROXY, "mcp-proxy.change", { action: "finishLogin", scope: "", name: row.server.name, id: row.id, callback }, { timeoutMs: 30_000 });
+    if (r.status === "ok") return;
+    if (r.status === "unknown" && r.reason !== "error") throw new Error("MCP Proxy didn't answer. Try again.");
+    // Refused by the service, or finished meanwhile: the row says so itself.
+    if ((await this.signIn(service)).state !== "waiting") return;
+    throw new Error("That address didn't finish the sign-in. Open the sign-in again and paste the new one.");
   }
 
   /** How the sign-in is going. An MCP Proxy that doesn't answer for a moment is still waiting. */

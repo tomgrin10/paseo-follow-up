@@ -1,6 +1,7 @@
 // The one card that connects the developer's tools (docs/morning-brief.md#setup-by-conversation), the same in the
 // Assistant's chat and in Settings → Sources. Connect opens claude.ai in the browser they use; the row turns green by
-// itself once a test read answers, so nothing here asks for an address or for "I signed in" (setup-only-finds-connections).
+// itself once a test read answers, so nothing here asks for "I signed in". The one
+// thing it can ask for is the address of a sign-in's last page that couldn't load (connect-through-mcp-proxy).
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Image, View } from "react-native";
 import { Icon, useToast } from "@getpaseo/plugin/client/ui";
@@ -13,6 +14,7 @@ import type { Tr } from "../shared/i18n";
 import { BRAND_ICONS } from "./brand-icons";
 import { useRoutedRpc } from "./fleet";
 import { useText } from "./i18n";
+import { Field } from "./field";
 import { Button, text, type Theme } from "./kit";
 import { Spinner } from "./motion";
 import { canOpenInPaseo, openInPaseo, openLinkQuietly, openLinkSoon } from "./open-link";
@@ -66,30 +68,62 @@ function TextAction({ title, label, onPress, c, compact }: { title: string; labe
   </Pressable>;
 }
 
+/**
+ * "The last page didn't load?": one field for its address, which finishes the sign-in here. That page is on the computer
+ * running Paseo, so on a phone or another computer this is how every sign-in in the usual browser ends. The address
+ * carries a one-time code: it lives in this field only, and goes with it once the row stops waiting.
+ */
+function LastPage({ name, theme, c, compact, onFinish }: { name: string; theme: Theme; c: Colors; compact: boolean; onFinish: (address: string) => Promise<string | null> }) {
+  const tr = useText(); const t = text(c, compact);
+  const [open, setOpen] = useState(false); const [address, setAddress] = useState(""); const [busy, setBusy] = useState(false); const [wrong, setWrong] = useState<string | null>(null);
+  const alive = useRef(true); useEffect(() => { alive.current = true; return () => { alive.current = false; }; }, []);
+  const finish = async () => {
+    if (busy || !address.trim()) return;
+    setBusy(true); setWrong(null);
+    const error = await onFinish(address.trim());
+    if (alive.current) { setBusy(false); setWrong(error); }
+  };
+  if (!open) return <TextAction c={c} compact={compact} title={tr("settings.connectTools.pageDidNotLoad")} label={tr("settings.connectTools.pageDidNotLoadNamed", { name })} onPress={() => setOpen(true)} />;
+  return <View style={{ gap: 6, paddingTop: 6 }}>
+    <Text style={t.meta}>{tr("settings.connectTools.pageDidNotLoad")}</Text>
+    <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
+      <Field autoFocus accessibilityLabel={tr("settings.connectTools.pasteAddress")} placeholder={tr("settings.connectTools.pasteAddress")} placeholderTextColor={c.foregroundMuted} value={address} onChangeText={v => { setAddress(v); setWrong(null); }} editable={!busy} maxLength={8_192}
+        autoCapitalize="none" autoCorrect={false} autoComplete="off" spellCheck={false} onSubmitEditing={() => void finish()} returnKeyType="go"
+        style={[t.body, { flex: 1, minWidth: 0, minHeight: compact ? 44 : 32, paddingHorizontal: 10, borderRadius: 6, borderWidth: 1, borderColor: wrong ? c.statusWarning : c.border, color: c.foreground, backgroundColor: c.surface0 }]} />
+      <Button theme={theme} compact={compact} title={tr("settings.connectTools.finish")} accessibilityLabel={tr("settings.connectTools.finishNamed", { name })} loading={busy} disabled={!address.trim()} onPress={() => void finish()} />
+    </View>
+    {!!wrong && <Text accessibilityLiveRegion="polite" style={[t.meta, { color: c.statusWarning }]}>{wrong}</Text>}
+  </View>;
+}
+
 /** One tool as a row: its mark, name and line, and the one thing to do with it. The card and Settings draw the same. */
-export function ConnectToolRow({ r, first, paseoTab, theme, c, compact, onPress, onCancel, onUsual }: { r: ConnectRow; first: boolean; /** Connect opens a Paseo browser tab. */ paseoTab: boolean; theme: Theme | null; c: Colors; compact: boolean; onPress: () => void; onCancel: () => void; /** The sign-in in the developer's usual browser. */ onUsual: () => void }) {
+export function ConnectToolRow({ r, first, paseoTab, theme, c, compact, onPress, onCancel, onUsual, onFinish }: { r: ConnectRow; first: boolean; /** Connect opens a Paseo browser tab. */ paseoTab: boolean; theme: Theme | null; c: Colors; compact: boolean; onPress: () => void; onCancel: () => void; /** The sign-in in the developer's usual browser. */ onUsual: () => void; /** The address its last page ended on; answers what was wrong with it, or null. */ onFinish: (address: string) => Promise<string | null> }) {
   const tr = useText(); const t = text(c, compact);
   const name = nameOf(r, tr); const line = lineOf(r, tr);
   const can = !!r.by;
   const signIn = r.by === "mcp-proxy" && (r.state === "waiting" && !!r.url || paseoTab && (r.state === "off" || r.state === "failed" && !r.server));
   const action = r.state === "off" ? can ? tr("settings.connectTools.connect") : null
     : r.state === "found" ? tr("settings.connectTools.use") : r.state === "failed" && (can || r.server) ? tr("settings.connectTools.again") : null;
-  return <View style={{ borderTopWidth: first ? 0 : 1, borderTopColor: c.border, paddingVertical: compact ? 12 : 10, flexDirection: "row", alignItems: "center", gap: 12 }}>
-    <View style={{ width: 28, height: 28, borderRadius: 7, backgroundColor: c.surface2, alignItems: "center", justifyContent: "center" }}>
+  // On a phone a waiting row is tall: its mark and Cancel (44 high) sit on the title's line, not in the middle of the text.
+  const top = compact && r.state === "waiting"; const onTitle = (height: number) => top ? { marginTop: (t.label.lineHeight - height) / 2 } : null;
+  return <View style={{ borderTopWidth: first ? 0 : 1, borderTopColor: c.border, paddingVertical: compact ? 12 : 10 }}>
+    <View style={{ flexDirection: "row", alignItems: top ? "flex-start" : "center", gap: 12 }}>
+    <View style={[onTitle(28), { width: 28, height: 28, borderRadius: 7, backgroundColor: c.surface2, alignItems: "center", justifyContent: "center" }]}>
       <RowMark r={r} c={c} />
     </View>
     <View accessible accessibilityLabel={`${name}. ${line}`} style={{ flex: 1, minWidth: 0, gap: 1 }}>
       <Text style={t.label}>{name}</Text>
       <Text numberOfLines={r.state === "failed" ? 4 : undefined} style={r.state === "failed" ? [t.meta, { color: c.statusWarning }] : t.meta}>{line}</Text>
       {!!theme && signIn && <TextAction c={c} compact={compact} title={tr(r.state === "waiting" && !paseoTab ? "settings.connectTools.openAgain" : "settings.connectTools.usualBrowser")} label={`${tr(r.state === "waiting" && !paseoTab ? "settings.connectTools.openAgain" : "settings.connectTools.usualBrowser")}: ${name}`} onPress={onUsual} />}
-      {signIn && r.state === "waiting" && <Text style={t.meta}>{tr("settings.connectTools.pageDoesNotLoad", { name })}</Text>}
     </View>
     {r.state === "on" ? <Icon name="CircleCheck" size={18} color={c.statusSuccess} />
-      : r.state === "waiting" || r.state === "testing" ? <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
+      : r.state === "waiting" || r.state === "testing" ? <View style={[onTitle(44), { flexDirection: "row", alignItems: "center", gap: 6, minHeight: top ? 44 : undefined }]}>
         <Spinner color={c.foregroundMuted} size={14} label={line} />
         {theme && r.state === "waiting" && <Button theme={theme} compact={compact} kind="ghost" title={tr("settings.connectTools.cancel")} accessibilityLabel={tr("settings.connectTools.cancelNamed", { name })} onPress={onCancel} />}
       </View>
       : theme && action ? <View><Button theme={theme} compact={compact} title={action} accessibilityLabel={`${action}: ${name}`} onPress={onPress} /></View> : null}
+    </View>
+    {!!theme && signIn && r.state === "waiting" && <View style={{ marginLeft: 40 }}><LastPage name={name} theme={theme} c={c} compact={compact} onFinish={onFinish} /></View>}
   </View>;
 }
 
@@ -149,6 +183,10 @@ export function ConnectTools({ theme, c, compact, onConnected, foldWhenDone = fa
     try { const next = await press(input) as ConnectView; cache.setQueryData<ConnectView>(connectKey, next); void q.refetch(); return next; } catch (e) { toast.error(errorText(e)); return null; }
   };
   const send = (service: ConnectService, cancel = false) => ask({ service, ...(cancel ? { cancel } : {}) });
+  /** What was wrong is said under the field it was pasted in. */
+  const finish = async (service: ConnectService, address: string): Promise<string | null> => {
+    try { cache.setQueryData<ConnectView>(connectKey, await press({ service, address }) as ConnectView); void q.refetch(); return null; } catch (e) { return errorText(e); }
+  };
   const tabIn = v?.mcpProxy?.tabIn ?? null; const paseoTab = canOpenInPaseo(tabIn);
   const install = async () => { setInstalling(true); try { await ask({ install: true }); } finally { setInstalling(false); } };
   /** MCP Proxy's sign-in: in a Paseo browser tab where there is one, or in their usual browser when they ask for it. */
@@ -186,7 +224,7 @@ export function ConnectTools({ theme, c, compact, onConnected, foldWhenDone = fa
       <Text style={t.meta}>{errorText(q.error)}</Text>
       {theme && <Button theme={theme} compact={compact} title={tr("settings.connectTools.again")} onPress={() => void q.refetch()} />}
     </View> : <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}><Spinner color={c.foregroundMuted} size={14} label={tr("settings.connectTools.looking")} /><Text style={t.meta}>{tr("settings.connectTools.looking")}</Text></View>
-      : <View>{v.rows.map((r, i) => <ConnectToolRow key={r.id} r={r} first={i === 0} paseoTab={paseoTab} onUsual={() => void signIn(r, true)} theme={theme} c={c} compact={compact} onPress={() => onPress(r)} onCancel={() => void send(r.service, true)} />)}</View>}
+      : <View>{v.rows.map((r, i) => <ConnectToolRow key={r.id} r={r} first={i === 0} paseoTab={paseoTab} onUsual={() => void signIn(r, true)} theme={theme} c={c} compact={compact} onPress={() => onPress(r)} onCancel={() => void send(r.service, true)} onFinish={address => finish(r.service, address)} />)}</View>}
     {!!v?.way && v.through && v.mcpProxy && v.mcpProxy.state !== "ready" && <InstallProxy v={v.mcpProxy} theme={theme} c={c} compact={compact} busy={installing} onInstall={() => void install()} />}
     {!!v && <ConnectFoot v={v} theme={theme} c={c} compact={compact} onThrough={through => void ask({ through })} />}
   </View>;

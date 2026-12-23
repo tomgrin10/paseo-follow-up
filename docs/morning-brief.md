@@ -298,7 +298,8 @@ card opens on it. The choice is the worker's (`through` in the view), the same i
 
 - **Offered only where it works** (`McpProxy.view`): MCP Proxy is installed and answers `mcp-proxy.endpoint`, or the
   version in Paseo's list installs and has that RPC (`ListedPlugin.has`), which gives the one-click install
-  (`WorksWell.install`). Else nothing about it shows. Behind the developer's own endpoint it is offered only when that
+  (`WorksWell.install`). Else nothing about it shows. Reading the list never holds the card: it answers from what is known
+  and says `looking` while a read runs, so the option appears when it lands. Behind the developer's own endpoint it is offered only when that
   endpoint is MCP Proxy's.
 - **Only Linear.** Its MCP server registers a client by itself. Slack and Google need an app of the developer's own
   first, so their rows stay on claude.ai and the line says which is which.
@@ -307,8 +308,11 @@ card opens on it. The choice is the worker's (`through` in the view), the same i
   never doubled: the row says so.
 - **The sign-in opens in a Paseo browser tab** (Paseo's desktop app, in the Assistant's workspace), where the last page,
   on localhost, reaches the host from any machine. Under the row, always: open it in the usual browser instead, for a page
-  that refuses embedded browsers. There the last page doesn't load when Paseo runs on another machine; a line says to paste
-  its address on MCP Proxy's page. Whichever finishes first turns the row green (`followSignIns`).
+  that refuses embedded browsers. There the last page doesn't load when Paseo runs on another machine (always so on a phone), so
+  "The last page didn't load?" opens one field under the row, "Paste its address" (`ConnectTools.finish`,
+  `McpProxy.finish`). Only an address of the sign-in that is open is taken (`endOf`: its redirect address and state), else
+  the line under the field says it is the wrong one and the row keeps waiting. It carries a one-time code: it goes to MCP
+  Proxy, never to a log, a file, an error or the Assistant. Whichever finishes first turns the row green (`followSignIns`).
   Paseo gives a settings page no browser, so a sign-in from Settings uses the one Home or a panel had
   (`client/open-link.ts`); when Settings is the first thing opened, it is the usual browser.
 - **Read beside the usual host.** MCP Proxy's endpoint and key file path are `sources.linked` in `morning-brief.json`,
@@ -319,7 +323,7 @@ card opens on it. The choice is the worker's (`through` in the view), the same i
 Renders and both sign-ins against a stand-in tracker: `scripts/screenshots.mjs --only connect-mcp-proxy --mcp-proxy <checkout>`.
 
 Setup only finds and tests what the developer's agents already have (invariant 1298, `setup-only-finds-connections`): it never adds a
-server to an agent CLI, starts a login, or asks for a server address, a key or the address a sign-in ended on. A test
+server to an agent CLI, starts a login, or asks for a server address, a key or the address a sign-in ended on (only the card's own field takes that). A test
 asks the CLI for health again before saying Sign in first (a sign-in made elsewhere counts), and a failed listing turn's
 reason is the test's line.
 
