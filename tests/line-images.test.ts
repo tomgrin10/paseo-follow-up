@@ -137,8 +137,8 @@ test("Slack: a restart while an image is on its way fetches it again; one stored
   r.send("look", { files: [r.image("plan.png", png())] });
   await until(async () => /"fetching":/.test(await readFile(r.file, "utf8").catch(() => "")), "on disk, still fetching");
   r.inbound.stop(); held = false; release();
-  let refuse = true;
-  const second = r.make({ fail: () => refuse }); t.after(() => second.stop()); r.use(second);
+  // It refuses for good: a delivery it had begun can end after its stop, beside the third's (the queue takes a key once).
+  const second = r.make({ fail: () => true }); t.after(() => second.stop()); r.use(second);
   await second.start();
   await until(async () => (await second.pending()).batches === 1, "frozen, not delivered");
   second.stop();
@@ -147,7 +147,6 @@ test("Slack: a restart while an image is on its way fetches it again; one stored
   assert.equal(ids.length, 1);
   const later = new ImageStore(r.dir);
   assert.equal(await later.sweep(async () => ids), 0);
-  refuse = false;
   const third = r.make(); t.after(() => third.stop());
   await third.start();
   await until(() => r.sent.length === 1, "delivered");
