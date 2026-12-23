@@ -33,13 +33,20 @@ export function prLinksByNumber(prs: readonly LinkPr[]): ReadonlyMap<number, PrL
 /** A workspace's PRs as what an ask can name. */
 export const trackedChanges = (prs: readonly LinkPr[]): Change[] => prs.map(p => { const l = prLink(p); return { repo: repoOfKey(l.key), number: l.number, url: l.url, label: l.label }; });
 /** What an ask can name (an-ask-shows-its-links): the workspace's PRs and the PRs and issues the ask itself links. */
-export const askPrs = (prs: readonly LinkPr[], links: readonly { url?: string | null }[]): KnownPrs =>
-  Object.assign(new Map(prLinksByNumber(prs)), { changes: uniqueChanges([...trackedChanges(prs), ...links.flatMap(l => changeOfUrl(l.url) ?? [])]) });
+export const askPrs = (prs: readonly LinkPr[], links: readonly { url?: string | null }[]): KnownPrs => askPrsFor(prs)(links);
+/**
+ * `askPrs` for many asks of one workspace (what-an-ask-names-is-built-once): the PRs are read once, here, and each ask
+ * gets its own copy with its own links added, so one ask's links never reach another's.
+ */
+export function askPrsFor(prs: readonly LinkPr[]): (links: readonly { url?: string | null }[]) => KnownPrs {
+  const numbers = prLinksByNumber(prs), tracked = uniqueChanges(trackedChanges(prs)), keys = new Set(tracked.map(changeKey));
+  return links => Object.assign(new Map(numbers), { changes: [...tracked, ...uniqueChanges(links.flatMap(l => changeOfUrl(l.url) ?? [])).filter(c => !keys.has(changeKey(c)))] });
+}
 
 export { prPresentation, compactPrStatus } from "./pr-status";
 import { prPresentation } from "./pr-status";
 import { prUrl, refOf, changeNoun, repoOfKey } from "./forge";
-import { changeOfUrl, uniqueChanges, type Change } from "./change-refs";
+import { changeKey, changeOfUrl, uniqueChanges, type Change } from "./change-refs";
 import type { KnownPrs } from "./links";
 import { viaGraphite } from "./pr-actions";
 export function settledForDisplay(pr: Pr): boolean {
