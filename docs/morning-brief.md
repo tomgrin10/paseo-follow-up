@@ -18,8 +18,10 @@ build on Dispatch's dialog and actions; every source the proxy can reach and Ask
 
 - **Every Linear server** (`every-linear-server-feeds-the-queue`, invariant 1228): the sweep reads every server that
   matches the Linear recipe and isn't turned off in Settings → Sources, side by side and in name order, so the order the
-  host lists them in never matters. Their issues are one queue, which AI priority, Compass and the brief read as before.
-  - **One issue, once:** an issue is its organization (from its link) and key (`issueId`). Two connections to one
+  host lists them in never matters. The recipe is the tools' shape, never a name: a `list_issues` that takes `assignee`
+  and a `get_issue` that takes `id`, neither needing an input the sweep doesn't send (`sends`). A code host's
+  `list_issues` that wants a repository isn't one. Their issues are one queue, which AI priority, Compass and the brief read as before.
+  - **One issue, once:** an issue is its organization (from its link, with the address when that isn't linear.app) and key (`issueId`). Two connections to one
     organization count it once; two organizations' ENG-42 are two issues. Where only a key fits and two issues share it
     (a row's Remove, a line's id), the name is `<organization>/<key>` (`refsOf`).
   - **Its own server:** each issue keeps the server that listed it (`source`). Its pages' cursors, the lookup when it

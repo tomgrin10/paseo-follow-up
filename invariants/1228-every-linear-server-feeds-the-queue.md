@@ -1,6 +1,7 @@
 1228. **Every Linear server feeds the queue** (`every-linear-server-feeds-the-queue`). The Morning brief's sweep reads every
    server that matches the Linear recipe and is on in Settings → Sources, never the first one its host lists, and
-   combines their issues into the one queue that AI priority reuses. An issue is its organization and key
+   combines their issues into the one queue that AI priority reuses. A server matches by its tools' shape: one whose
+   issue tools need an input the sweep doesn't send (a repository) is never swept, so it can't make a sweep partial. An issue is its organization and key
    (`issueId`, `shared/linear-queue.ts`): two connections to one organization count it once, and two organizations'
    ENG-42 stay two issues in the snapshot, the log, Needs you and its Remove. Each issue keeps the server that listed it
    (`source`), and its cursors, its lookup when it leaves, the developer's user id and a Start… from the queue use that

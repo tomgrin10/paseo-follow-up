@@ -98,8 +98,16 @@ export function toQueueIssue(i: LinearIssue, source: string | null = null): Queu
 }
 
 type Identified = { key: string; url: string | null; source?: string | null };
-/** The Linear organization in an issue's link (`linear.app/<organization>/issue/<key>`), or null. */
-export const issueOrg = (url: string | null): string | null => /^https?:\/\/[^/]+\/([^/]+)\/issue\//i.exec(url ?? "")?.[1]?.toLowerCase() ?? null;
+/**
+ * The organization in an issue's link (`linear.app/<organization>/issue/<key>`), or null. A tracker on its own address
+ * has the address in it (`tracker.example:acme`): two of them can both have an "acme".
+ */
+export const issueOrg = (url: string | null): string | null => {
+  const m = /^https?:\/\/([^/?#]+)\/((?:[^/?#]+\/)*?)(?:issues?|browse)\//i.exec(url ?? "");
+  if (!m) return null;
+  const host = m[1].toLowerCase(), path = m[2].split("/").filter(Boolean).join(":").toLowerCase();
+  return host === "linear.app" ? path || null : [host, path].filter(Boolean).join(":");
+};
 /**
  * Which issue it is, whichever server listed it: `<organization>/<key>`. Two connections to one organization give one
  * issue; two organizations' ENG-42 are two. An issue with no link is told apart by its server.

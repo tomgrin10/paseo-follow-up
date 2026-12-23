@@ -7,7 +7,7 @@ import { SourceDirectory } from "../server/source-tools";
 import { DispatchService } from "../server/dispatch";
 import { BriefSources } from "../server/brief-sources";
 import { MorningBriefStore } from "../server/morning-brief";
-import { defaultWorkdays, toQueueIssue } from "../shared/linear-queue";
+import { defaultWorkdays, issueOrg, toQueueIssue } from "../shared/linear-queue";
 import { toLinearIssue } from "../shared/linear-issues";
 import { nobodyNeeds } from "../shared/nobody";
 import { sinceBlock } from "../shared/brief-since";
@@ -274,4 +274,47 @@ test("every-linear-server-feeds-the-queue: Settings shows each Linear server's o
     sweep: () => queue.lastSweep(), githubAccounts: async () => [], probe: async () => {} });
   await sources.check();
   assert.deepEqual((await sources.view()).sources.filter(r => r.recipe === "linear").map(r => [r.server, r.health, r.detail]), [["linear-a", "ok", null], ["linear-b", "failed", "linear-b is down"]]);
+});
+
+test("every-linear-server-feeds-the-queue: a server whose issue tools want something else is never swept", async t => {
+  const host = proxy({ "linear-a": { issues: [{ key: "ENG-1", org: "acme-a" }] } });
+  const listed = host.run;
+  const tool = (server_name: string, name: string, inputs: string[], required: string[]) => ({ server_name, name, description: "", annotations: { readOnlyHint: true }, approval_status: "approved", tier: "read",
+    schema: { type: "object", properties: Object.fromEntries(inputs.map(p => [p, { type: "string" }])), required } });
+  host.run = async (c, args) => args[0] !== "tools" ? listed(c, args) : JSON.stringify([
+    tool("code-host", "list_issues", ["owner", "repo", "state", "assignee"], ["owner", "repo"]), tool("code-host", "get_issue", ["owner", "repo", "issue_number"], ["owner", "repo", "issue_number"]),
+    tool("forge", "list_issues", ["project_id", "state"], []), tool("forge", "get_issue", ["id"], ["id"]),
+    ...JSON.parse(await listed(c, args))]);
+  const { queue, linear } = await setup(t, host);
+  assert.deepEqual(await linear.servers(), ["linear-a"]);
+  const r = await queue.sweep("morning");
+  assert.deepEqual([r.complete, r.total, r.error], [true, 1, null]);
+  assert.deepEqual([...new Set(host.calls.map(c => c.server))], ["linear-a"]);
+});
+
+test("every-linear-server-feeds-the-queue: any tracker with the same tools counts, told apart by its address", async t => {
+  const servers: Record<string, Server> = { "tracker-a": { issues: [{ key: "ENG-42", org: "acme" }] }, "tracker-b": { issues: [{ key: "ENG-42", org: "acme" }] }, "tracker-c": { issues: [{ key: "ENG-42", org: "acme" }] } };
+  const host = proxy(servers);
+  const listed = host.run;
+  // a and c are two connections to one tracker; b is another one, with an "acme" of its own.
+  host.run = async (c, args) => { const text = await listed(c, args); const on = args.find(a => a.startsWith("--tool-name="))?.slice(12).split(":")[0]; return on ? text.replaceAll("linear.app", on === "tracker-b" ? "issues.example.org" : "tracker.example") : text; };
+  const { queue } = await setup(t, host);
+  assert.equal((await queue.sweep("morning")).total, 2);
+  assert.deepEqual((await queue.forRanker()).map(i => i.source), ["tracker-b", "tracker-a"]);
+  assert.deepEqual(["https://linear.app/Acme/issue/ENG-1/x", "https://tracker.example/acme/issue/ENG-1", "https://tracker.example/browse/ENG-1", "https://tracker.example/ENG-1", null].map(issueOrg), ["acme", "tracker.example:acme", "tracker.example", null, null]);
+});
+
+test("every-linear-server-feeds-the-queue: a second server costs its own pages and nothing else", async t => {
+  const one = proxy({ "linear-a": { issues: [{ key: "ENG-1", org: "acme-a" }] } });
+  const two = proxy({ "linear-a": { issues: [{ key: "ENG-1", org: "acme-a" }] }, "linear-b": { issues: [{ key: "OPS-1", org: "acme-b" }] } });
+  const reads = [];
+  for (const host of [one, two]) {
+    const { queue } = await setup(t, host);
+    const r = await queue.sweep("morning");
+    assert.equal(r.reads, host.calls.length, "every call is counted");
+    assert.ok(host.calls.every(c => c.tool === "list_issues"));
+    assert.equal(host.listings, 1);
+    reads.push(r.reads);
+  }
+  assert.equal(reads[1], reads[0] * 2);
 });
