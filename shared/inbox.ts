@@ -19,6 +19,21 @@ export type Reason = typeof REASONS[number];
 /** Most urgent first. The displayed reason is the first unresolved one in this order. */
 export const reasonRank = (reason: Reason) => REASONS.indexOf(reason);
 
+export type InboxAgent = { id: string; workspaceId: string | null; parentAgentId?: string | null; parentServerId?: string | null };
+
+/** A local parent wins over a stale host label. Only an explicit miss (null), never a failed read
+ * (undefined), can establish that the parent is on another host. */
+export function inboxParent(child: InboxAgent, parent: InboxAgent | null | undefined, localServerId?: string | null): "subagent" | "delegated" | "independent" {
+  if (!child.parentAgentId?.trim() || child.parentAgentId === child.id) return "independent";
+  if (parent?.id === child.parentAgentId) {
+    if (parent.workspaceId === child.workspaceId) return "subagent";
+    return parent.workspaceId ? "delegated" : "independent";
+  }
+  const host = child.parentServerId?.trim();
+  const local = localServerId?.trim();
+  return parent === null && child.workspaceId && host && local && host !== local ? "delegated" : "independent";
+}
+
 const isoSchema = lazySchema(() => z.string());
 export const reasonEntrySchema = lazySchema(() => z.object({ reason: z.enum(REASONS), at: isoSchema, detail: z.string(), dedupeKey: z.string(),
   /** "reviewers" only: the PR it asks about, so the client can withdraw it the moment that PR's repository goes No review. */
@@ -45,7 +60,7 @@ export const entrySchema = lazySchema(() => z.object({
    * while the snooze it set (`set`) still stands: a flag that broke it since stays broken.
    */
   undo: z.object({ kind: z.enum(["sign_off", "snooze"]).default("sign_off"), seq: z.number().int(), prev: needsSchema.nullable(), prevSnooze: snoozeSchema.nullable().default(null), set: snoozeSchema.nullable().default(null), expires: isoSchema }).nullable().default(null),
-  /** D2: "Sign off · mute this turn". The next turn end is absorbed once. */
+  /** D2: "Sign off - mute this turn". The next turn end is absorbed once. */
   muteTurn: z.boolean().default(false),
   /**
    * The ask the developer dismissed (dismissing-anything-in-needs-you-sends-the-agent-nothing): a needs_you that states it
@@ -96,7 +111,7 @@ export const inboxStateSchema = lazySchema(() => z.object({
   batchUndo: z.object({ at: isoSchema, expires: isoSchema, entries: z.array(z.object({ agentId: z.string(), seq: z.number().int(), prev: needsSchema.nullable(), prevSnooze: snoozeSchema.nullable().default(null) })), unsorted: z.array(z.string()).nullable().default(null) }).nullable().default(null),
   /** Follow-up's own deliveries, written before sending, so its messages never count as the developer's. */
   ledger: z.array(z.object({ agentId: z.string(), messageId: z.string().nullable(), at: isoSchema,
-    /** "developer": a brief option or move the developer clicked. It counts as their message (design §6, F6). */
+    /** "developer": a brief option or move the developer clicked. It counts as their message (design section 6, F6). */
     /** "agent:<id>": a Follow-up action another agent took through its tools (agent parity). Never the developer's. */
     by: z.union([z.enum(["follow-up", "developer"]), z.string().regex(/^agent:[\w-]+$/)]).optional(),
     /** Set on an agent action's record (no message was sent), so the classifier never matches it to a message. */
@@ -129,6 +144,8 @@ export const emptyInbox = (): InboxState => inboxStateSchema.parse({ version: 1 
 
 export type InboxEvent =
   | { type: "turn_end"; outcome: "completed"; detail: string; delegated?: boolean;
+      /** An explicit ask (including the turn's open questions) needs a row even on a delegated agent. */
+      hasAsk?: boolean;
       /** F7: the agent said there is nothing for the developer (needs_you kind=done), or Paseo still shows it running. No finish flag. */
       quiet?: boolean;
       /** newest-brief-decides: the agent said so itself (needs_you kind=done), not only a still-running turn. */
@@ -272,7 +289,7 @@ export function liveFlag<B extends { kind: string; state: string; questionIds?: 
   // it (Follow-up's own message, another agent, a schedule). Shown, not erased: the stored flag stays, and the next turn
   // end replaces it. A finish with a real ask or an open question still stands while the agent works.
   const outlived = finishOutlived(needs, brief, turnStartedAt);
-  // Its card goes with it: Home's detail and the chat drew "Finished · No ask stated" above a working agent.
+  // Its card goes with it: Home's detail and the chat drew "Finished - No ask stated" above a working agent.
   const outlivedCard = outlived && brief?.state === "open" && (!brief.at || brief.at < turnStartedAt);
   return { needs: withoutRunState(outlived ? withoutFinishBefore(needs, turnStartedAt) : needs, turnStartedAt), brief: stale || outlivedCard ? null : brief };
 }
@@ -294,7 +311,7 @@ export function withoutWithdrawnAsks<R extends Pick<InboxRow, "needs" | "brief">
 }
 /**
  * Whether a running agent's newer turn outlived this open brief, which asked nothing (no ask in words, no question):
- * every surface reads it as the turn before ("No ask was stated · the agent kept going"), never "Finished · No ask
+ * every surface reads it as the turn before ("No ask was stated - the agent kept going"), never "Finished - No ask
  * stated" above the work (a-running-agent-is-not-finished). The chat's card reads the stored brief, so it asks this
  * of the agent's inbox row.
  */
@@ -339,7 +356,7 @@ export function withoutRunState(needs: Needs | null, before?: string): Needs | n
 }
 
 /**
- * Apply one event to one agent's entry (design §2.3). Returns the next entry; the input is not mutated.
+ * Apply one event to one agent's entry (design section 2.3). Returns the next entry; the input is not mutated.
  * Throws StaleSignOff when a sign-off carries a seq that moved, so an offline replay never clears newer news.
  */
 /**
@@ -390,7 +407,7 @@ export function reduce(prev: Entry, event: InboxEvent, now: string): Entry {
           break;
         }
         if (!e.enable_finish_flags) break;
-        if (event.delegated && !e.lastTomMessageAt) break;
+        if (event.delegated && !event.hasAsk && !e.lastTomMessageAt) break;
         flag("finished", event.detail, "finished");
       } else if (event.outcome === "failed") flag("error", event.detail, "error"); // #2
       else if (event.guard === "attention") flag("paused", event.detail, "paused"); // #3b -> #7
@@ -658,7 +675,7 @@ export const inboxRowSchema = lazySchema(() => z.object({
   seq: z.number().int(),
   muteTurn: z.boolean(),
   enable_finish_flags: z.boolean(),
-  /** The open or collapsed brief's one-liner, so every surface says the same thing (§4). */
+  /** The open or collapsed brief's one-liner, so every surface says the same thing (section 4). */
   brief: z.object({ kind: z.enum(BRIEF_KINDS), source: z.enum(BRIEF_SOURCES), state: z.enum(BRIEF_STATES), ask: z.string(), questionIds: z.array(z.string()).optional(), at: z.string().optional(),
     /** An add-reviewers brief's PR, so the client withdraws it with the PR's reviewers flag (`withoutWithdrawnAsks`). */ prKey: z.string().optional() }).nullable().optional(),
   /** When the agent's current turn started, if the worker saw it start (status invariant running-is-not-stale). */
@@ -667,11 +684,11 @@ export const inboxRowSchema = lazySchema(() => z.object({
   backgroundWork: z.number().int().positive().optional(),
   /**
    * Invariant 494: the agent's last turn stopped at its provider's usage limit. Home lists it under Waiting on others
-   * ("Waiting for provider quota · resets 15:40"), never Needs you or Catch up. `hint`: the quiet Smart Session line.
+   * ("Waiting for provider quota - resets 15:40"), never Needs you or Catch up. `hint`: the quiet Smart Session line.
    */
   quota: z.object({ provider: z.enum(["claude", "codex"]), resetsAt: z.string().nullable(), hint: z.enum(["none", "settings", "readme"]) }).nullable().optional(),
   /**
-   * The main agent's load (docs/coordination.md section 3), only while its agent-started turns in the last hour are at
+   * The main agent's load (docs/coordination.md section 3), only while its messages from agents in the last hour are at
    * or above `threshold`: those turns' start times and the rest's (ms). The line counts them on its own clock, so the
    * phrase leaves on time with no new read.
    */

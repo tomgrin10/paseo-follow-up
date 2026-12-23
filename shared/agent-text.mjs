@@ -211,7 +211,7 @@ export const NOTHING_NAMED_NOTE = "Saved as waiting, but nothing named wakes it:
 export const secondAskLine = title => `This adds a second ask to "${title}": give it its own task unless it is the same work.`;
 export const nothingMovingAsk = "For each: pick it up yourself or with the agent that had it, hand it on, record what it waits for (update_obligation with waitsFor, a trigger or a recheck date), or mark it done with evidence if it is finished.";
 /** The main agent's load advice (docs/coordination.md section 3): in sync_workspace's reply, at most once an hour, Coordination tips on. */
-export const loadLine = (agents, total) => `${agents} of your ${total} turns this hour started from agent reports: give each area a coordinator so its reports stop there. The developer's own instructions win.`;
+export const loadLine = (agents, total) => `${agents} of the ${total} messages you got this hour came from other agents: give each area a coordinator so its reports stop there. The developer's own instructions win.`;
 /**
  * PR routing (docs/coordination.md, pr-events-go-to-the-pr-owner): the main agent's one roll-up line at a turn end for
  * its coordinators' open PRs; their checks and repairs go to the coordinators. Facts, so Coordination tips doesn't hide it.
@@ -329,6 +329,35 @@ export const channelReplyInstructions = {
   slack: "Answer on Slack with slack_send (short, Slack mrkdwn: *bold*, _italic_, `code`; a new key per answer); a reply in this chat doesn't reach their phone.",
 };
 /**
+ * Words in a developer's message that aren't the developer's (invariant 1282): every line of a forwarded message, and
+ * Follow-up's own line about a part that didn't arrive, starts with one of these. A mark on each line, not a block with
+ * an end: whatever a forwarded message holds, it can't close the block and go on as the developer.
+ */
+export const FORWARD_MARK = "fwd> ";
+export const UNDELIVERED_MARK = "[undelivered] ";
+const NOT_THEIRS = /^\s*(?:fwd(?:>|&gt;)|\[undelivered\])/;
+/** A channel message's header line (shared/channel.ts channelInput): its channel's name, then what the message holds. */
+export const CHANNEL_HEAD = /^(\w+), from .* \((?:a message|a voice note|\d+ messages(?:, (?:1 voice note|\d+ voice notes))?)\):$/;
+/** Paseo's marker after a message the developer sent (0.18.1+); an agent's keeps its own, so its words never pass here. */
+const USER_MARKER = /^<paseo-message\b[^<>]*\bkind="user-message"[^<>]*\/>$/;
+/**
+ * The developer's own words in a message: every line but the marked ones and what Follow-up and Paseo wrap a message in
+ * (a channel's header and reply line, Paseo's trailing marker), in each message of a batch. The one function everything
+ * that asks what the developer asked, approved or answered reads (invariant 1282); "" when none of it is theirs. A raw
+ * prompt goes through `wordsIn` or `developerWords` (shared/message-sender.ts), which open Paseo's envelope first.
+ */
+export function ownWords(text) {
+  const t = String(text ?? "");
+  const replies = Object.values(channelReplyInstructions).map(r => r.trim());
+  const wrap = l => NOT_THEIRS.test(l) || CHANNEL_HEAD.test(l.trim()) || replies.includes(l.trim()) || USER_MARKER.test(l.trim());
+  const lines = t.split("\n");
+  return lines.some(wrap) ? lines.filter(l => !wrap(l)).join("\n").trim() : t;
+}
+/** Whether a prompt holds a forwarded message and not one word of the developer's own. */
+export function onlyForwarded(text) {
+  return String(text ?? "").split("\n").some(l => NOT_THEIRS.test(l)) && !ownWords(text).trim();
+}
+/**
  * assistant-hands-big-work-to-a-workspace: the one nudge the Assistant gets when it starts a subagent anyway (PostToolUse
  * in server/agent-hook.mjs). No block: the subagent runs; the next big job goes to a workspace.
  */
@@ -379,6 +408,3 @@ function batchMain(mode, fix, comments, merging) {
 export function bridgeInstructions({ role, brief, acting, overseeing, workflow, off = [] }) {
   return (role ? (role === "contributor" ? "Register PRs this session submits, including from secondary git worktrees. Read workspace_status and call sync_workspace after a turn that changed something. Goal, task, scope and completion changes remain with the designated main agent." : role === "recovery" ? "Recover tracking metadata from evidence, acknowledge your assigned batch, and leave completion to the main agent." : "Keep workspace follow-up updated after PR submission and scope changes. Read workspace_status after compaction. Track all post-merge work. When a decision needs the developer, ask it with ask_question (lettered options and a recommendation) and follow the question mode in its reply. " + (off.includes("show_card") ? "" : "Show evidence the developer must see with show_card, not a separate page. ") + batchInstructions(workflow)) + " Perform bookkeeping silently: no sidebar-update announcements, plugin-status commentary or final sidebar recap. Put receipts and summaries in tools. Report actual work outcomes or decisions/blockers; discuss sidebar status only when explicitly asked." : brief ? "" : "Follow-up tools are available to tracked workspace root agents and active recovery agents; contributor sessions receive PR registration and status tools.") + (brief && role !== "contributor" && role !== "recovery" ? (role ? " " : "") + needsYouInstruction : "") + (acting && role !== "contributor" && role !== "recovery" ? " " + actionInstruction : "") + (overseeing ? " " + overseerInstruction : "");
 }
-
-/** What Settings' "Connect with the Assistant" asks it (docs/channels.md#slack): the tokens only as secrets, by path. */
-export const slackConnectAsk = "Connect the Slack line for me. Ask me for SLACK_APP_TOKEN (the app-level xapp- token) and SLACK_BOT_TOKEN (the xoxb- Bot User OAuth Token) with request_secrets, then call slack_act { action: \"connect\" } with the two file paths it gives you; never read them. Then tell me in one line whether it connected, and if no member id is set, ask me for mine (Slack: my profile, the menu, Copy member ID) and set it with slack_act { action: \"user\" }.";

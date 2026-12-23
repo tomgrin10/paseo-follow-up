@@ -4,7 +4,7 @@ import { useRoutedRpc as useRpc } from "./fleet";
 import { SettingsSection } from "@getpaseo/plugin/client/ui";
 import { OwnedSidebarRow } from "./sidebar-mark";
 import { text, type Theme } from "./kit";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { hashKey, replaceEqualDeep, useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
 import { Text } from "./text";
 import { useText } from "./i18n";
 import { displayValues, subscribeDisplay } from "./display-store";
@@ -12,13 +12,33 @@ import { FeatureBody, FeatureSwitch, featureOnNow, useFeatureOn } from "./featur
 import { sidebarVisibility } from "./sidebar-visibility";
 import { PRS_ROW_POINTER, ROW_ICONS, ownedTitle, rowRegistered, sidebarBadges } from "../shared/sidebar-rows";
 import { prInboxBadgeRpc } from "../shared/contracts";
-import { buildInbox, pageNoun, pageOffered, reviewCount, type PageNoun, type PrInboxView } from "../shared/pr-inbox";
-import { useEffect } from "react";
+import { buildInbox, olderView, pageNoun, pageOffered, reviewCount, type PageNoun, type PrInboxView } from "../shared/pr-inbox";
+import { useCallback, useEffect } from "react";
+import { subscribeClock } from "./home-data";
 
 /** The Pull requests page's Paseo screen (`addScreen`), beside Home's. */
 export const PRS_SCREEN = "prs";
 /** The page's read (follow.pr-inbox); the sidebar's count prefers it while it is fresher than the badge's. */
 export const PRS_KEY = ["follow-up", "prs"];
+/**
+ * Every query of the page's list takes a reply through this (merged-stays-merged): one older than what the cache holds,
+ * a slow read or refresh landing after a click's own, changes nothing. Fetches and setQueryData both pass here.
+ */
+export function newestPrs(had: unknown, next: unknown): unknown {
+  if (!had || !next) return next;
+  const held = had as PrInboxView, reply = next as PrInboxView;
+  const newest = turns.get(held) ?? held.turn;
+  // The page's own edit of what it holds (a click marked running) carries the held turn: it applies, order unchanged.
+  const edit = reply.turn === held.turn;
+  if (!edit && olderView(reply, { turn: newest })) return had;
+  // Only its place in the order is new: the same object stays, so a poll that found nothing redraws nothing.
+  if (!edit && replaceEqualDeep(held, { ...reply, turn: held.turn }) === held) { turns.set(held, reply.turn); return had; }
+  const out = replaceEqualDeep(held, reply);
+  if (edit) turns.set(out, newest);
+  return out;
+}
+/** The newest reply each held view stands for, when that reply said nothing new. */
+const turns = new WeakMap<PrInboxView, PrInboxView["turn"]>();
 export const BADGE_KEY = ["follow-up", "prs-badge"];
 /** The badge reads the worker's copy at most this often (the worker reads GitHub for it only after the page was opened). */
 const BADGE_MS = 10 * 60_000;
@@ -54,22 +74,36 @@ const emit = () => listeners.forEach(f => f());
 export function markPrsShown(): () => void { shown++; emit(); return () => { shown--; emit(); }; }
 export const usePrsShown = () => useSyncExternalStore(f => { listeners.add(f); return () => listeners.delete(f); }, () => shown > 0, () => shown > 0);
 
-/** Needs your review's count and the page's name, from the newest of the page's read and the badge's. */
+/**
+ * What the page's read holds now, followed without reading or keeping it: a query observer here would replace the
+ * page's own options on the shared query and hold a closed page's list in memory.
+ */
+function useHeldPrs(cache: QueryClient): PrInboxView | undefined {
+  const subscribe = useCallback((f: () => void) => { const hash = hashKey(PRS_KEY); return cache.getQueryCache().subscribe(e => { if (e.query.queryHash === hash) f(); }); }, [cache]);
+  const held = () => cache.getQueryData<PrInboxView>(PRS_KEY);
+  return useSyncExternalStore(subscribe, held, held);
+}
+
+/**
+ * Needs your review's count and the page's name, from the newest of the page's read and the badge's. It follows both
+ * reads and the minute clock itself, so a row that draws it needs no other redraw to stay current: `overDay` turns on
+ * the minute a review has waited a day, and a tick that changes nothing draws nothing.
+ */
 export function usePrsSummary(): { name: string; review: number; overDay: boolean } {
   const on = useFeatureOn("prs");
   const read = useRpc(prInboxBadgeRpc);
   const cache = useQueryClient();
-  const badge = useQuery({ queryKey: BADGE_KEY, queryFn: () => read({}), enabled: on, refetchInterval: BADGE_MS, refetchIntervalInBackground: false, staleTime: BADGE_MS });
-  const page = cache.getQueryData<PrInboxView>(PRS_KEY);
+  const badge = useQuery({ queryKey: BADGE_KEY, queryFn: () => read({}), enabled: on, structuralSharing: newestPrs, refetchInterval: BADGE_MS, refetchIntervalInBackground: false, staleTime: BADGE_MS });
+  const page = useHeldPrs(cache);
   const v = [page, badge.data].filter((x): x is PrInboxView => !!x?.at).sort((a, b) => (b.at ?? 0) - (a.at ?? 0))[0];
-  const now = Date.now();
-  const inbox = on && v ? buildInbox({ prs: v.prs, logins: v.logins, now, seen: v.seen, sections: v.sections, customKeys: v.customKeys }) : null;
+  const inbox = on && v ? buildInbox({ prs: v.prs, logins: v.logins, now: Date.now(), seen: v.seen, sections: v.sections, customKeys: v.customKeys }) : null;
   useEffect(() => { if (inbox) notePrsNoun(inbox.noun); }, [inbox?.noun.Many]);
   const isOffered = v ? pageOffered(v) : badge.data ? pageOffered(badge.data) : undefined;
   useEffect(() => { if (isOffered !== undefined) notePrsOffered(isOffered); }, [isOffered]);
+  const late = () => !!inbox && reviewCount(inbox, Date.now()).overDay;
+  const overDay = useSyncExternalStore(subscribeClock, late, late);
   if (!inbox) return { name: prsNoun().Many, review: 0, overDay: false };
-  const r = reviewCount(inbox, now);
-  return { name: inbox.noun.Many, review: r.count, overDay: r.overDay };
+  return { name: inbox.noun.Many, review: reviewCount(inbox, Date.now()).count, overDay };
 }
 
 /**
