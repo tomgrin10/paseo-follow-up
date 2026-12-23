@@ -260,14 +260,16 @@ click Install or approve an agent's request.
 
 ## Works well with
 
-Follow-up works fully on its own. Two more Paseo plugins make it nicer to use, and setup's last page (also in
-Settings → General) installs either with one click through Paseo's own plugin install:
+Follow-up works fully on its own. Three more Paseo plugins make it nicer to use, and setup's last page (also in
+Settings → General) installs each with one click through Paseo's own plugin install:
 
 - [Navigator](https://paseo.sh/plugins/tomgrin10/switcher): back and forward between Follow-up's pages, pull requests
   and workspaces, from arrows at the top of the sidebar, your mouse's side buttons or the keyboard.
 - [Smart Session](https://paseo.sh/plugins/tomgrin10/smart-session): long-running main agents save their task state and
   compact at a safe point, so they keep their place; its Session Guard pauses them at your plan's limit and resumes
   them after the reset.
+- [MCP Proxy](https://paseo.sh/plugins/lerenn/mcp-proxy), by lerenn: one place to connect and sign in to Linear, Slack
+  and other tools, for all your agents. It shows once Paseo's plugin list has a version that installs.
 
 A plugin you already have doesn't show, and nothing asks again. With the
 [Dictation](https://github.com/tomgrin10/paseo-dictation) plugin, Follow-up's text boxes get a mic too: answers,

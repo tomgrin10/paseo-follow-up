@@ -111,6 +111,7 @@ import { PrActions } from "./server/pr-actions";
 import { AgentActions, AGENT_TOOLS, controlAndSend, type AgentTool } from "./server/agent-actions";
 import { SendToPaseoSetup, installSource, serverIdFrom, CACHE_MS as SEND_CACHE_MS } from "./server/send-to-paseo";
 import { WorksWell, CACHE_MS as WORKS_CACHE_MS } from "./server/works-well";
+import { ListedPlugin } from "./server/listed-plugin";
 import { PluginList, type DaemonPluginRow } from "./server/plugin-list";
 import { Forgejo, forgejoInstalled, FORGEJO_DETAIL_RPC, FORGEJO_PLUGIN_ID, FORGEJO_TIMEOUT_MS } from "./server/forgejo";
 import type { PluginRow } from "./shared/send-to-paseo";
@@ -1530,7 +1531,7 @@ export default function contribute(host: PluginServerContext) {
     const view = browserWorkspaces(entries.filter(e => e !== null));
     return { tracked: true, ...view, workspaces: view.workspaces.map(w => ({ ...w, title: w.title.slice(0, 200), agentStatus: w.agentStatus.slice(0, 40), state: w.state.slice(0, 200) })) };
   });
-  handle(rpc.listRpc, async ({ since, patch }) => { if (waiting) return { workspaces: [], full: false, removed: [], error: waiting }; await ready; const { stampsOnly: _s, ...answer } = listCache.answer(await store.snapshot(), since, { patch }); return { ...answer, error: loadError ?? hookError ?? writeHealth.message() ?? engine.error }; });
+  handle(rpc.listRpc, async ({ since, patch, maps }) => { if (waiting) return { workspaces: [], full: false, removed: [], error: waiting }; await ready; const { stampsOnly: _s, ...answer } = listCache.answer(await store.snapshot(), since, { patch, maps }); return { ...answer, error: loadError ?? hookError ?? writeHealth.message() ?? engine.error }; });
   // Settled history is bounded (shared/history.ts boundHistory); the Activity card pages the rest with follow.activity.
   handle(rpc.getRpc, async ({ workspaceId }) => { if (waiting) return { workspace: null, error: waiting }; await ready; const state = await store.snapshot(); const w = state.workspaces.find(w => w.id === workspaceId && w.enable_tracking);
     // `revision`: the list revision this read is at, so the client never lets it replace a newer list copy and re-reads
@@ -2426,7 +2427,7 @@ export default function contribute(host: PluginServerContext) {
   // Works well with (shared/works-well.ts): read on demand, never on a timer; Install through Paseo's own plugin install.
   const worksWell = new WorksWell({
     listPlugins: fresh => pluginList.read(fresh ? { fresh: true } : { maxAgeMs: WORKS_CACHE_MS }) as Promise<readonly PluginRow[] | null>,
-    install: installPlugin,
+    install: installPlugin, paseo: () => hostVersion(), listed: new ListedPlugin({ fetch: (url, init) => fetch(url, init), log: line => console.warn(`[follow-up] ${line}`) }),
     log: line => console.warn(`[follow-up] ${line}`),
   });
   handle(rpc.worksWellRpc, async ({ fresh }) => worksWell.view(!!fresh));
@@ -4412,7 +4413,7 @@ export default function contribute(host: PluginServerContext) {
     const handler = subscription(run);
     try { server.handle(contract, (input, context) => handler(input, { push: context.push as (event: unknown) => Promise<void>, signal: context.signal })); } catch { /* A 0.15 host: no subscriptions. */ }
   };
-  serve(rpc.workspacesFeed, (input, push) => workspacesFeed.serve(input.since, push, { patch: input.patch }));
+  serve(rpc.workspacesFeed, (input, push) => workspacesFeed.serve(input.since, push, { patch: input.patch, maps: input.maps }));
   serve(rpc.inboxFeed, (_input, push) => inboxFeed.serve(push));
   serve(rpc.homeFeed, (input, push) => homeFeed.serve(push, { patch: input.patch }));
   serve(rpc.displayFeed, (_input, push) => displayFeed.serve(push));

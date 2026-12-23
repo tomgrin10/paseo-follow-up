@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useCallback, useMemo, useState, useSyncExternalStore } from "react";
 import { Platform } from "react-native";
 import { hoverWithinHandlers } from "../shared/hover-within";
 
@@ -29,4 +29,15 @@ export function useHoverWithin(on = true): HoverWithin {
   const [focused, setFocused] = useState(false);
   const props = useMemo(() => on ? hoverWithinProps(setHovered, setFocused) : {}, [on]);
   return { hovered: on && hovered, focused: on && focused, shown: on && (hovered || focused), props };
+}
+
+type MQ = { matches: boolean; addEventListener?(t: "change", f: () => void): void; removeEventListener?(t: "change", f: () => void): void };
+const media = (q: string): MQ | null => { const w = globalThis as { matchMedia?(q: string): MQ }; return Platform.OS === "web" && typeof w.matchMedia === "function" ? w.matchMedia(q) : null; };
+/** Whether the page matches a media query, followed live; never on native. */
+export function useMediaQuery(q: string): boolean {
+  return useSyncExternalStore(
+    useCallback(on => { const m = media(q); m?.addEventListener?.("change", on); return () => m?.removeEventListener?.("change", on); }, [q]),
+    () => media(q)?.matches ?? false,
+    () => false,
+  );
 }

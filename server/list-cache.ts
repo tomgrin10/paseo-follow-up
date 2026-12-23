@@ -47,7 +47,8 @@ export class ListCache {
    * entry. The patch is made once per change and shared by every client (`patchFor`).
    */
   private prev = new Map<string, { entry: ListEntry; at: number }>();
-  private patches = new Map<string, EntryPatch | null>();
+  /** Made on first ask, one for clients that take records by key (`maps`) and one for older ones. */
+  private patches = new Map<string, { [maps in "maps" | "whole"]?: EntryPatch | null }>();
   /** The oldest revision a diff can be computed from; older clients get the full list. */
   private floor = this.revision;
   constructor(private select: (state: State) => Workspace[] = state => state.workspaces.filter(w => w.enable_tracking)) {}
@@ -97,12 +98,12 @@ export class ListCache {
    */
   /** The list revision `state` is at: what follow.get names, so a client can tell its read from a newer list copy (invariant 290). */
   revisionAt(state: State): number { this.update(state); return this.revision; }
-  answer(state: State, since?: number, opts: { patch?: boolean } = {}): { revision: number; since?: number; full: boolean; workspaces: ListEntry[]; patches?: EntryPatch[]; removed: string[]; reads: Record<string, ReadStamps>; stampsOnly: boolean; fingerprint: string } {
+  answer(state: State, since?: number, opts: { patch?: boolean; maps?: boolean } = {}): { revision: number; since?: number; full: boolean; workspaces: ListEntry[]; patches?: EntryPatch[]; removed: string[]; reads: Record<string, ReadStamps>; stampsOnly: boolean; fingerprint: string } {
     this.update(state);
     if (since === undefined || since > this.revision || since < this.floor) return { revision: this.revision, full: true, workspaces: this.current, removed: [], reads: Object.fromEntries(this.stamps), stampsOnly: false, fingerprint: LIST_FINGERPRINT };
     const changed = this.current.filter(w => (this.changedAt.get(w.id) ?? 0) > since);
     // A client that asks for patches and holds the previous version gets what moved inside it, not the whole entry.
-    const patches = opts.patch ? changed.flatMap(w => { const p = this.patchFor(w.id, since); return p ? [p] : []; }) : [];
+    const patches = opts.patch ? changed.flatMap(w => { const p = this.patchFor(w.id, since, !!opts.maps); return p ? [p] : []; }) : [];
     const patched = new Set(patches.map(p => p.id));
     const workspaces = patched.size ? changed.filter(w => !patched.has(w.id)) : changed;
     const removed = [...this.removedAt].filter(([, at]) => at > since).map(([id]) => id);
@@ -114,14 +115,16 @@ export class ListCache {
     return { revision: this.revision, since, full: false, workspaces, ...(opts.patch ? { patches } : {}), removed, reads, stampsOnly: !changed.length && !removed.length && Object.keys(reads).length > 0, fingerprint: LIST_FINGERPRINT };
   }
   /** The patch from the version a client held at `since` to the current one, or null (no such version kept, or the patch isn't smaller). */
-  private patchFor(id: string, since: number): EntryPatch | null {
+  private patchFor(id: string, since: number, maps: boolean): EntryPatch | null {
     const prev = this.prev.get(id); const to = this.changedAt.get(id);
     if (!prev || to === undefined || since < prev.at || since >= to) return null;
-    if (!this.patches.has(id)) {
-      const body = diffEntry(prev.entry, this.entries.get(id)!);
+    const made = this.patches.get(id) ?? {}, kind = maps ? "maps" : "whole";
+    if (made[kind] === undefined) {
+      const body = diffEntry(prev.entry, this.entries.get(id)!, { maps });
       const patch = body && { id, from: prev.at, to, ...body };
-      this.patches.set(id, patch && JSON.stringify(patch).length <= PATCH_MAX_SHARE * (this.prints.get(id)?.length ?? 0) ? patch : null);
+      made[kind] = patch && JSON.stringify(patch).length <= PATCH_MAX_SHARE * (this.prints.get(id)?.length ?? 0) ? patch : null;
+      this.patches.set(id, made);
     }
-    return this.patches.get(id) ?? null;
+    return made[kind] ?? null;
   }
 }

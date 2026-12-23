@@ -109,7 +109,7 @@ Answers that the client polls are kept small:
   `patch: true` to `follow.list` or `follow.workspaces-feed` gets a change inside a workspace it holds as a patch
   (`shared/list.ts` `diffEntry`): changed top-level fields, and for each list whose items have an id (`key` for PRs,
   `id` for the rest) the changed or new items, the ids that left and the order when it isn't the old order plus new
-  items. `ListCache` keeps each workspace's previous entry and the revision it became current at, makes a patch once
+  items. With `maps: true` too, a record by id (`taskAgents`) goes as the keys that changed or left. `ListCache` keeps each workspace's previous entry and the revision it became current at, makes a patch once
   per change, and sends the whole entry instead when the client's copy isn't that version or the patch is over
   `PATCH_MAX_SHARE` of it. The patch names its base (`from`..`to`); `client/live.tsx` applies it (`applyEntryPatch`,
   then the contract's schema) only to the copy it got from the worker at a revision in that range, and otherwise reads
