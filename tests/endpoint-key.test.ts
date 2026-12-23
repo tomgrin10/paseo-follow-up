@@ -41,12 +41,13 @@ async function endpoint(t: T, header: "authorization" | "x-api-key" = "x-api-key
 }
 
 async function rig(t: T) {
+  let sources: BriefSources | null = null;
+  t.after(() => sources?.settled()); // before tempDir's own: hooks run in order, and a save must end before its folder goes
   const root = await tempDir(t as never, "endpoint-key-"), folder = join(root, "mcp-endpoint");
   const store = testStore(MorningBriefStore, root);
   const tools = new SourceDirectory(async () => { throw Object.assign(new Error("spawn mcpproxy ENOENT"), { code: "ENOENT" }); });
   tools.useHttp(new HttpMcpHost(async () => (await store.read()).sources.endpoint));
-  const sources = new BriefSources({ store, tools, deviceZone: () => "UTC", keys: new EndpointKeys(folder), ranker: async () => ({ lastRunAt: null, health: {}, errors: {} }), sweep: async () => null, githubAccounts: async () => ["alice"], probe: async () => {} });
-  t.after(() => sources.settled());
+  sources = new BriefSources({ store, tools, deviceZone: () => "UTC", keys: new EndpointKeys(folder), ranker: async () => ({ lastRunAt: null, health: {}, errors: {} }), sweep: async () => null, githubAccounts: async () => ["alice"], probe: async () => {} });
   const files = () => readdir(folder).catch(() => [] as string[]);
   const setting = async () => (await store.read()).sources.endpoint;
   return { root, folder, store, sources, files, setting };
