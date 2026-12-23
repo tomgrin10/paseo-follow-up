@@ -136,7 +136,7 @@ export class BriefSources {
     const sources = await this.rows();
     const file = await this.d.store.read();
     const stats = this.d.tools.hostStats();
-    const hosts = { served: stats.served, reads: stats.reads, endpoint: file.sources.endpoint ?? null, ownKey: !!this.d.keys?.mine(file.sources.endpoint?.keyFile), endpointError: file.sources.endpoint ? stats.endpointError : null };
+    const hosts = { served: stats.served, reads: stats.reads, endpoint: file.sources.endpoint ?? null, ownKey: !!await this.d.keys?.mine(file.sources.endpoint?.keyFile), endpointError: file.sources.endpoint ? stats.endpointError : null };
     return { sources, host: this.d.tools.host(), hosts, checkedAt: file.sources.checkedAt, error: this.lastError, line: sourcesLine(sources), checking: !!this.checking, retrying: [...this.retrying], previewing: [...this.previewing] };
   }
 
@@ -160,7 +160,9 @@ export class BriefSources {
     return this.endpointTurn(async () => {
       // A pasted key goes only to the address it was pasted for: whoever changes the address needs the key again.
       const now = (await this.d.store.read()).sources.endpoint;
-      if (this.d.keys?.mine(change.endpoint?.keyFile) && (change.endpoint!.keyFile !== now?.keyFile || change.endpoint!.url !== now?.url)) throw new Error(keyText.again);
+      const own = await this.d.keys?.mine(change.endpoint?.keyFile);
+      if (own && (own !== now?.keyFile || change.endpoint!.url !== now.url)) throw new Error(keyText.again);
+      if (own) change = { ...change, endpoint: { ...change.endpoint!, keyFile: own } };
       const view = await this.apply(change);
       await this.d.keys?.sweep(change.endpoint?.keyFile);
       return view;

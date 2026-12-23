@@ -16,7 +16,7 @@ export default texts(() => ({
         "Label of the field for the MCP endpoint's address, like http://127.0.0.1:8080/mcp."],
       key: ["Key",
         "Label of the masked box for the MCP endpoint's key (a token or API key)."],
-      keyHint: ["Checked as you paste it, then kept on this computer in a file only you can read.",
+      keyHint: ["Checked as you paste it (press Enter if you type it), then kept on this computer in a file only you can read.",
         "Hint under the Key box before a key is saved."],
       keySaved: ["Saved. Paste a new one to replace it.",
         "Hint under the Key box once a key is saved."],

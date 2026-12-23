@@ -4,7 +4,7 @@ import { SettingsRow } from "@getpaseo/plugin/client/ui";
 import { Field } from "./field";
 import { useRoutedRpc } from "./fleet";
 import { useText } from "./i18n";
-import { inTurn } from "./in-turn";
+import { inTurn, pasted } from "./in-turn";
 import { Text } from "./text";
 import { Button, errorText, text, type Theme } from "./kit";
 import { Disclosure } from "./settings-shell";
@@ -12,8 +12,8 @@ import { readable } from "./theme";
 import { endpointKeyRpc } from "../shared/contracts";
 import type { SourcesChange, SourcesView } from "../shared/brief-sources";
 
-/** The key is checked this long after its box stopped changing: at once after a paste, and never while it is typed. */
-const CHECK_MS = 350, CHECK_FROM = 12;
+/** A pasted key is checked by itself, this long after the paste; a typed one on Enter or Save. */
+const CHECK_MS = 350;
 const DEFAULT_HEADER = "Authorization";
 
 /**
@@ -69,7 +69,7 @@ export function EndpointFold({ data, busy, onChange, onView, warn, theme, compac
       {/* Settings rows with static labels: Settings search finds each one and opens this fold (invariant 268). */}
       <SettingsRow label={tr("compass.endpoint.url")}>{input(tr("compass.endpoint.url"), url, setUrl, "https://…/mcp")}</SettingsRow>
       <SettingsRow label={tr("compass.endpoint.key")} hint={tr(moved ? "compass.endpoint.keyAgain" : own ? "compass.endpoint.keySaved" : "compass.endpoint.keyHint")}>
-        <Field accessibilityLabel={tr("compass.endpoint.key")} value={key} onChangeText={v => { hold(v); setSaid(null); turns.later("key", v.trim().length >= CHECK_FROM && !!url.trim()); }} onSubmitEditing={() => turns.now("key")}
+        <Field accessibilityLabel={tr("compass.endpoint.key")} value={key} onChangeText={v => { setSaid(null); turns.later("key", pasted(key, v) && !!url.trim()); hold(v); }} onSubmitEditing={() => turns.now("key")}
           secureTextEntry autoCapitalize="none" autoCorrect={false} autoComplete="off" spellCheck={false} editable={!checking} maxLength={16_000} placeholder={own && !moved ? "••••••••" : undefined} placeholderTextColor={c.foregroundMuted} style={[...box, said && !said.ok ? { borderColor: c.statusDanger } : null]} />
       </SettingsRow>
       <View accessibilityLiveRegion="polite" testID="endpoint-key-answer">

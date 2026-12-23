@@ -1,6 +1,6 @@
 import { randomBytes } from "node:crypto";
-import { readdir, rm } from "node:fs/promises";
-import { dirname, join } from "node:path";
+import { readdir, rm, stat } from "node:fs/promises";
+import { join } from "node:path";
 import { endpointProblem, type EndpointKeyAnswer, type EndpointKeyInput } from "../shared/http-mcp";
 import { writeFileAtomic } from "./atomic-write";
 import { EndpointRefused, HttpMcpHost, type HttpFetch } from "./http-mcp";
@@ -21,6 +21,9 @@ export function keyIn(text: string): string | null {
   return key && /^[\x21-\x7e]+$/.test(key) ? key : null;
 }
 
+/** Which file a path leads to, links followed; null when there is none. */
+const fileOf = async (path: string): Promise<string | null> => { const s = await stat(path, { bigint: true }).catch(() => null); return s && `${s.dev}:${s.ino}`; };
+
 /**
  * The MCP endpoint's key as pasted into Settings' masked box (invariant 930: straight to the worker, no agent reaches
  * the call): checked with the endpoint before anything is kept, then held in Follow-up's own file, mode 0600, like a
@@ -30,8 +33,16 @@ export function keyIn(text: string): string | null {
 export class EndpointKeys {
   constructor(private directory: string, private fetcher?: HttpFetch, private timeoutMs?: number) {}
 
-  /** Whether a setting's key file is one of ours. */
-  mine(path: string | null | undefined): boolean { return !!path && dirname(path) === this.directory; }
+  /**
+   * Our own key that a path leads to, or null. Decided by the file itself, never by how its path is written: `/./`, a
+   * linked folder, a link to the file or a second name for it (a hard link) all lead to the same key.
+   */
+  async mine(path: string | null | undefined): Promise<string | null> {
+    const file = path ? await fileOf(path) : null;
+    if (file) for (const name of await this.names()) if (await fileOf(join(this.directory, name)) === file) return join(this.directory, name);
+    return null;
+  }
+  private async names(): Promise<string[]> { return (await readdir(this.directory).catch(() => [] as string[])).filter(name => name.startsWith("key-")); }
 
   /** Asks the endpoint with the key; the header that worked comes back. Nothing is written. */
   async check(input: EndpointKeyInput): Promise<{ answer: EndpointKeyAnswer; key?: string; header?: string }> {
@@ -56,6 +67,7 @@ export class EndpointKeys {
 
   /** Deletes our own keys no setting uses any more. */
   async sweep(used: string | null | undefined): Promise<void> {
-    for (const name of await readdir(this.directory).catch(() => [] as string[])) if (name.startsWith("key-") && join(this.directory, name) !== used) await rm(join(this.directory, name), { force: true });
+    const kept = await this.mine(used);
+    for (const name of await this.names()) if (join(this.directory, name) !== kept) await rm(join(this.directory, name), { force: true });
   }
 }

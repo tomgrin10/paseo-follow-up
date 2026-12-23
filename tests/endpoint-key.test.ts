@@ -4,14 +4,15 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { createServer, type IncomingMessage } from "node:http";
 import type { AddressInfo } from "node:net";
-import { chmod, readdir, readFile, stat, writeFile } from "node:fs/promises";
-import { join } from "node:path";
+import { chmod, link, mkdir, readdir, readFile, stat, symlink, writeFile } from "node:fs/promises";
+import { basename, join } from "node:path";
 import { BriefSources } from "../server/brief-sources";
 import { EndpointKeys, keyIn, keyText } from "../server/endpoint-key";
 import { HttpMcpHost } from "../server/http-mcp";
 import { MorningBriefStore } from "../server/morning-brief";
 import { SourceDirectory } from "../server/source-tools";
 import { endpointKeyAnswerSchema } from "../shared/http-mcp";
+import { pasted } from "../client/in-turn";
 import { ONE_HOST_RPCS } from "../shared/assistant-host";
 import { tempDir, testStore } from "./support/store-temp-dir";
 
@@ -138,6 +139,32 @@ test("endpoint key: a pasted key goes only to the address it was pasted for, who
   assert.equal((await r.setting())!.header, "x-api-key");
 });
 
+test("endpoint key: the saved key's file is known by the file, however its path is written: never sent elsewhere, never swept while in use", async t => {
+  const e = await endpoint(t), other = await endpoint(t), r = await rig(t);
+  await r.sources.setKey({ url: e.url, key: KEY, header: "X-API-Key" }); await r.sources.settled();
+  const now = (await r.setting())!, name = basename(now.keyFile);
+  await mkdir(join(r.root, "x")); await symlink(r.folder, join(r.root, "linked-folder")); await symlink(now.keyFile, join(r.root, "linked-key")); await link(now.keyFile, join(r.root, "hard-link"));
+  const spellings = [`${r.folder}/./${name}`, `${r.root}/x/../${basename(r.folder)}/${name}`, `${r.root}//${basename(r.folder)}/${name}`, `${r.root}/linked-folder/${name}`, `${r.root}/linked-key`, `${r.root}/hard-link`];
+  for (const keyFile of spellings) {
+    await assert.rejects(r.sources.set({ endpoint: { ...now, url: other.url, keyFile } }), new RegExp(keyText.again.slice(0, 30)), keyFile);
+    await r.sources.settled();
+    assert.deepEqual([other.seen.length, await r.setting(), await r.files()], [0, now, [name]], keyFile);
+    // The same key at its own address is no change: kept under its own name, and the sweep leaves the file.
+    await r.sources.set({ endpoint: { ...now, keyFile } }); await r.sources.settled();
+    assert.deepEqual([await r.setting(), await r.files(), (await r.sources.view()).hosts!.ownKey], [now, [name], true], keyFile);
+  }
+});
+
+test("endpoint key: only a paste is checked by itself; a key typed by hand waits for Enter or Save", () => {
+  assert.equal(pasted("", KEY), true);
+  assert.equal(pasted(WRONG, NEXT), true, "pasted over another one");
+  assert.equal(pasted("", `Bearer ${KEY}`), true);
+  let typed = "";
+  for (const letter of KEY) { assert.equal(pasted(typed, typed + letter), false); typed += letter; }
+  assert.equal(pasted(KEY, KEY.slice(0, -1)), false, "a letter taken out");
+  assert.equal(pasted(KEY, ""), false);
+});
+
 test("endpoint key: the box is masked, emptied with the answer and sent with a plain call; an address change alone sends nothing", async () => {
   const src = await readFile(join(import.meta.dirname, "..", "client", "mcp-endpoint.tsx"), "utf8");
   assert.match(src, /await send\(\{ url: now\.url\.trim\(\), key: now\.key,/);
@@ -146,6 +173,7 @@ test("endpoint key: the box is masked, emptied with the answer and sent with a p
   assert.match(src, /if \(!answer\.retry\) hold\(""\);/);
   assert.match(src, /secureTextEntry/);
   assert.equal([...src.matchAll(/turns\.later\(/g)].length, 1, "only the key's own box starts a check by itself");
+  assert.match(src, /turns\.later\("key", pasted\(key, v\) && !!url\.trim\(\)\)/, "and only for a paste");
   assert.match(await readFile(join(import.meta.dirname, "..", "server", "agent-parity.ts"), "utf8"), /"follow\.endpoint-key": \{ exempt: /, "no agent tool takes a pasted key");
   assert.ok(ONE_HOST_RPCS.has("follow.endpoint-key"), "it goes to the host whose sources it is for");
 });
