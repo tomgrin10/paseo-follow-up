@@ -1,0 +1,1 @@
+- The Slack line no longer gets stuck when Slack stops halfway through an answer, and turning Slack off stops a voice clip that was still being transcribed.
