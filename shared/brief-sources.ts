@@ -543,4 +543,4 @@ export function applySourcesChange(on: Readonly<Record<string, boolean>>, rows: 
 /** `host`: what served the last discovery: mcpproxy, the agent reader (`agent`), or nothing yet. */
 export type SourcesView = { sources: BriefSource[]; host?: "http" | "mcpproxy" | "agent" | null;
   /** Which host served, each host's read count (no data), and the MCP endpoint setting (a key file path, never the key) with its last error. */
-  hosts?: { served: "http" | "mcpproxy" | "agent" | null; reads: Record<"http" | "mcpproxy" | "agent", number>; endpoint: McpEndpoint | null; endpointError: string | null }; checkedAt: string | null; error: string | null; line: ReturnType<typeof sourcesLine>; checking: boolean; retrying: string[]; previewing: string[] };
+  hosts?: { served: "http" | "mcpproxy" | "agent" | null; reads: Record<"http" | "mcpproxy" | "agent", number>; endpoint: McpEndpoint | null; /** The key was pasted into Settings, so its file is Follow-up's own. */ ownKey?: boolean; endpointError: string | null }; checkedAt: string | null; error: string | null; line: ReturnType<typeof sourcesLine>; checking: boolean; retrying: string[]; previewing: string[] };

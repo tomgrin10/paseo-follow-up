@@ -8,7 +8,8 @@ import { inTurn } from "./in-turn";
 import { endpointUpstreams, LIST_RANK, type SourceDirectory } from "./source-tools";
 import type { ListScope } from "./source-hosts";
 import { readKeyFile } from "./http-mcp";
-import { mcpEndpointProblem, type McpEndpoint } from "../shared/http-mcp";
+import { mcpEndpointProblem, type EndpointKeyAnswer, type EndpointKeyInput, type McpEndpoint } from "../shared/http-mcp";
+import { keyText, type EndpointKeys } from "./endpoint-key";
 
 /** The ranker's sources as the Sources card names them. */
 const RANK_TO_RECIPE = { slack: "chat", calendar: "calendar", mail: "mail" } as const;
@@ -25,6 +26,8 @@ export type BriefSourcesDeps = {
   /** Retry: one read of a source now. Throws its error. */
   probe: (id: RecipeId | "github") => Promise<void>;
   deviceZone: () => string | null;
+  /** The keys pasted into Settings for the MCP endpoint. */
+  keys?: EndpointKeys;
   /** One Ask of a server (server/ask.ts askSource, bound to the worker's directory, jobs and the Summary's role). */
   ask?: (server: string, opts: { since: number; plan: AskPlan | null; timeZone: string; trigger: "developer" | "background" }) => Promise<AskResult>;
   /** The governor says the VM is tight: the morning's asks wait (they spend model calls). */
@@ -60,6 +63,8 @@ export class BriefSources {
   private previewing = new Set<string>();
   private asking: Promise<void> | null = null;
   private turn = inTurn();
+  /** Changes of the endpoint, one after the other: each ends by deleting our own keys the setting doesn't name. */
+  private endpointTurn = inTurn();
   /** gh's account count, refreshed after each read (the card never waits on gh); null until gh first answers. */
   private accounts: number | null = null;
   private githubOff: GithubOff | null = null;
@@ -131,7 +136,7 @@ export class BriefSources {
     const sources = await this.rows();
     const file = await this.d.store.read();
     const stats = this.d.tools.hostStats();
-    const hosts = { served: stats.served, reads: stats.reads, endpoint: file.sources.endpoint ?? null, endpointError: file.sources.endpoint ? stats.endpointError : null };
+    const hosts = { served: stats.served, reads: stats.reads, endpoint: file.sources.endpoint ?? null, ownKey: !!this.d.keys?.mine(file.sources.endpoint?.keyFile), endpointError: file.sources.endpoint ? stats.endpointError : null };
     return { sources, host: this.d.tools.host(), hosts, checkedAt: file.sources.checkedAt, error: this.lastError, line: sourcesLine(sources), checking: !!this.checking, retrying: [...this.retrying], previewing: [...this.previewing] };
   }
 
@@ -151,6 +156,29 @@ export class BriefSources {
   /** Turn sources on or off, Retry one, or check again. Unknown ids, Paseo and sources with no recipe are refused. */
   /** Turn sources on or off (at once), Retry one or check again (after the reply: the view says they're running). */
   async set(change: SourcesChange): Promise<SourcesView> {
+    if (change.endpoint === undefined) return this.apply(change);
+    return this.endpointTurn(async () => {
+      // A pasted key goes only to the address it was pasted for: whoever changes the address needs the key again.
+      const now = (await this.d.store.read()).sources.endpoint;
+      if (this.d.keys?.mine(change.endpoint?.keyFile) && (change.endpoint!.keyFile !== now?.keyFile || change.endpoint!.url !== now?.url)) throw new Error(keyText.again);
+      const view = await this.apply(change);
+      await this.d.keys?.sweep(change.endpoint?.keyFile);
+      return view;
+    });
+  }
+
+  /** A key pasted into Settings (follow.endpoint-key): asked at its address first; one that works becomes the setting. */
+  async setKey(input: EndpointKeyInput): Promise<{ answer: EndpointKeyAnswer; view: SourcesView }> {
+    const { answer, key, header } = await this.d.keys!.check(input);
+    if (!key || !header) return { answer, view: await this.view() };
+    return this.endpointTurn(async () => {
+      const keyFile = await this.d.keys!.keep(key);
+      try { return { answer, view: await this.apply({ endpoint: { url: input.url, keyFile, header } }) }; }
+      finally { await this.d.keys!.sweep((await this.d.store.read()).sources.endpoint?.keyFile); }
+    });
+  }
+
+  private async apply(change: SourcesChange): Promise<SourcesView> {
     // The whole change is checked before anything is kept: a refused source id never leaves a new endpoint saved.
     if (change.endpoint) await checkEndpoint(change.endpoint);
     const endpointChanged = change.endpoint !== undefined;

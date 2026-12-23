@@ -237,6 +237,7 @@ import { AgentReader, SourceToolsStore } from "./server/source-hosts";
 import { HttpMcpHost } from "./server/http-mcp";
 import { anySourceOn, SourceSetup, SourceSetupStore } from "./server/source-setup";
 import { countedAlerts, INVITE_KEY } from "./shared/source-setup";
+import { EndpointKeys } from "./server/endpoint-key";
 import { SecretRequests, withSecretWrites } from "./server/secret-requests";
 import { SECRET_SOURCE, secretLifetimeOf, secretRequestIdOf } from "./shared/secret-requests";
 import { SecretGuard, createSecretStore } from "./server/secret-core/index";
@@ -3465,7 +3466,7 @@ export default function contribute(host: PluginServerContext) {
   sourceDirectory().useHttp(new HttpMcpHost(async () => (await morningBriefStore.read()).sources.endpoint ?? null));
   // The brief's sources (server/brief-sources.ts): what the host has, the switches, each source's health, Retry.
   briefSources = new BriefSources({
-    store: morningBriefStore, tools: sourceDirectory(), deviceZone: () => clientTimeZone,
+    store: morningBriefStore, tools: sourceDirectory(), deviceZone: () => clientTimeZone, keys: new EndpointKeys(join(directory, "mcp-endpoint")),
     ranker: async () => { const s = await ranker!.state(); return { lastRunAt: s.lastRunAt, health: s.health, errors: s.errors }; },
     sweep: () => linearQueue!.lastSweep(),
     githubAccounts: () => githubApi().accounts(),
@@ -3699,6 +3700,7 @@ export default function contribute(host: PluginServerContext) {
   handle(rpc.readCompassRpc, async (_input, context) => { await requireReady(); if (!await gate("compass:read")) throw new Error(featureOffMessage("compass")); const r = await compass!.readWithin(actorOf(context).kind === "agent" ? "agent" : "manual"); return { ...r, view: await compassAll() }; });
   // Compass off: Settings -> Compass opening asks the host nothing, and Retry, Check again and Preview are refused.
   handle(rpc.briefSourcesRpc, async ({ check }) => { await requireReady(); return briefSources!.view({ check: !!check && await gate("compass:read") }); });
+  handle(rpc.endpointKeyRpc, async input => { await requireReady(); return briefSources!.setKey(input); });
   handle(rpc.setBriefSourcesRpc, async input => { await requireReady(); return setInputs(input); });
   // Setup by conversation: the Overseer's setup tools (sources_scan, source_test, source_connect, source_sign_in) and
   // the panel's cards run these. A scan lists only; a test is one read the developer's setup asked for.

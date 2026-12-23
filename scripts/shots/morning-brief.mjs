@@ -77,7 +77,7 @@ async function morningBriefShots({ shoot, call, home }) {
     await sourcesReady(page);
     await page.getByText(/Couldn.t read through the MCP endpoint/).first().waitFor({ timeout: 30_000 });
     await page.getByText("MCP endpoint", { exact: true }).first().click();
-    await page.getByText("Key header", { exact: true }).first().evaluate(e => e.scrollIntoView({ block: "center" }));
+    await page.getByText("Key file", { exact: true }).or(page.getByText("Use a key file or another header", { exact: true })).first().evaluate(e => e.scrollIntoView({ block: "center" }));
   }, { top: true });
   await call("follow.set-brief-sources", { endpoint: null });
   // A source in error links to its history on Follow-up activity (History →).

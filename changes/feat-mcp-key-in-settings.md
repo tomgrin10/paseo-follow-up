@@ -1,0 +1,1 @@
+- An MCP endpoint's key now goes in a box in Settings: paste it and it's checked and saved, no key file to make first.

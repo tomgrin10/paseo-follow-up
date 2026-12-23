@@ -17,6 +17,7 @@ import type { Turn } from "./turn";
 import { briefPlanInputSchema, compassSetSchema, planChangeSchema, queueChangeSchema } from "./morning-brief";
 import { connectInputSchema } from "./source-setup";
 import { sourcesChangeSchema } from "./brief-sources";
+import { endpointKeyAnswerSchema, endpointKeyInputSchema } from "./http-mcp";
 import { noteActionSchema } from "./compass";
 import { projectSchema } from "./settings";
 import { renameResultSchema, renameStatusSchema } from "./rename";
@@ -816,6 +817,8 @@ export const setBriefPlanRpc = defineRpc({ name: "follow.set-brief-plan", input:
 // The brief's sources (shared/brief-sources.ts, server/brief-sources.ts): `check` asks mcpproxy what it has now (Settings
 // sends it on open).
 export const briefSourcesRpc = defineRpc({ name: "follow.brief-sources", input: lazySchema(() => z.strictObject({ check: z.boolean().optional() })), output: lazySchema(() => z.unknown()) });
+/** The MCP endpoint's key from Settings' masked box (docs/morning-brief.md#the-mcp-endpoint): checked at its address, kept in Follow-up's own file, never answered back. */
+export const endpointKeyRpc = defineRpc({ name: "follow.endpoint-key", input: endpointKeyInputSchema, output: lazySchema(() => z.object({ answer: endpointKeyAnswerSchema, view: z.unknown() })) });
 export const setBriefSourcesRpc = defineRpc({ name: "follow.set-brief-sources", input: sourcesChangeSchema, output: lazySchema(() => z.unknown()) });
 // Setup by conversation (shared/source-setup.ts, server/source-setup.ts): the Overseer's setup tools and its cards.
 /** What connecting gives you and what the agent CLIs list, with health: no turn, no read. */

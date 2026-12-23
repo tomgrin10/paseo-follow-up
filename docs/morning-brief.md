@@ -390,7 +390,17 @@ mcp list` ~8 s for 23 servers.
 
 ### The MCP endpoint
 
-One Streamable HTTP MCP endpoint the developer sets in Settings → Sources → Connections (the MCP endpoint fold), or an
+In Settings → Sources → Connections, the MCP endpoint fold takes the address and the key itself, in a masked box
+(`follow.endpoint-key`, `server/endpoint-key.ts`). The key is checked at that address as it is pasted and kept only when
+it works, in Follow-up's own file (`mcp-endpoint/key-…`, mode 0600, a new name per key, so a session opened with the old
+one is never used again); its box is emptied with the answer, which never carries it. When nothing answered, the key stays
+in its box for another try. Changing the address never sends the key by itself (a half-typed one could be someone else's),
+and a pasted key goes only to the address it was pasted for: a change of the address, by anyone, needs it again. A key
+refused in `Authorization` is tried once in `X-API-Key` at the same address, and the header that worked is saved. **Stop
+using it**, a new key or another key file deletes our own file, never one of the developer's. No agent tool reaches the
+call. A key file the developer already has, and the header, are one fold down.
+
+The setting is one Streamable HTTP MCP endpoint the developer sets there, or an
 agent with `set_compass` `inputs.endpoint` (`set_brief_sources` `endpoint`): `{ url, keyFile, header }`, kept as
 `morning-brief.json`'s `sources.endpoint`. `keyFile` is an absolute path to a regular file (no link) owned by the user
 Paseo runs as and readable by its owner only (mode 0600 or 0400) holding the key on one line; it is opened once without
