@@ -11,7 +11,7 @@ import { clock, workspace } from "./fixtures";
 
 const { NoteRow } = await import("../client/catch-up");
 const { ReplyBox } = await import("../client/reply-box");
-const { ownText } = await import("../client/reply-draft");
+const { keptImages, ownText } = await import("../client/reply-draft");
 const { NeedsYouList } = await import("../client/needs-you");
 const { forgetKept } = await import("../client/kept");
 const { paseoHost } = await import("./support/native/plugin-client.mjs" as string) as { paseoHost: { set(api: unknown): void } };
@@ -63,6 +63,36 @@ for (const draft of [undefined, "main"]) test(`a reply box${draft ? " with a kep
   assert.deepEqual(sent, ["Draw the piers", "and the night boat"]);
   assert.equal(field().props.value, "");
   if (draft) assert.equal(ownText(draft), "");
+  await act(() => r.unmount());
+});
+
+// An image pasted while the send is going didn't go with it, so it stays attached; the one that went is cleared.
+for (const box of ["note", "reply box", "reply box with a kept draft"] as const) test(`an image added while a send is going stays: ${box}`, async () => {
+  const agentId = `pier-${box.replaceAll(" ", "-")}`, draft = box.endsWith("draft") ? agentId : undefined;
+  const sent: string[][] = []; let land!: () => void;
+  const going = new Promise<void>(resolve => { land = resolve; });
+  const took = async (images: readonly { data: string }[] | undefined) => { sent.push((images ?? []).map(i => i.data)); await going; };
+  const r = await mount(box === "note"
+    ? createElement(NoteRow, { theme, compact: false, agentId, workspaceId: "w1", cardKey: "card", sendNote: async (n: { images?: { data: string }[] }) => { await took(n.images); return {}; } })
+    : createElement(ReplyBox, { theme, compact: false, agentName: "Harbour map", hint: null, placeholder: "Reply", target: { kind: "agent", agentId }, draft, onSend: async (_: string, images?: { data: string }[]) => took(images) }));
+  const model = () => r.root.findAll((n: TestNode) => typeof n.type !== "string" && typeof (n.props.model as { add?: unknown } | undefined)?.add === "function")[0]!.props.model as { images: { name: string }[]; add(i: unknown[]): Promise<void> };
+  const field = () => r.root.findAll((n: TestNode) => typeof n.type !== "string" && typeof n.props.onChangeText === "function")[0]!;
+  const send = () => r.root.findAll((n: TestNode) => typeof n.type !== "string" && typeof n.props.onPress === "function" && n.props.label === (box === "note" ? "Send to the agent" : "Send"))[0]!.props.onPress();
+  const paste = (name: string, data: string) => act(async () => { await model().add([{ name, mimeType: "image/png", bytes: 4, read: async () => data }]); });
+  const names = () => model().images.map(i => i.name);
+  await paste("piers.png", "AAAA");
+  await act(() => { field().props.onChangeText("Draw the piers"); });
+  await act(async () => { send(); });
+  await paste("night-boat.png", "BBBB");
+  assert.deepEqual(names(), ["piers.png", "night-boat.png"], "both show while it goes");
+  await act(async () => { land(); await going; });
+  assert.deepEqual(sent, [["AAAA"]]);
+  assert.deepEqual(names(), ["night-boat.png"], "only the image that went is cleared");
+  assert.equal(field().props.value, "");
+  if (draft) assert.deepEqual(keptImages(draft)?.map(i => i.name), ["night-boat.png"], "and the kept draft holds it");
+  await act(() => { field().props.onChangeText("And the night boat"); });
+  await act(async () => { send(); });
+  assert.deepEqual(sent, [["AAAA"], ["BBBB"]], "and it goes with the next send");
   await act(() => r.unmount());
 });
 
