@@ -87,7 +87,7 @@ import { isWorkspaceRoot, type WorkspaceAgent } from "./server/workspace-agent";
 import { BackgroundAgents, backgroundAgentsFile } from "./server/background-agents";
 import { HelperWorkspaces } from "./server/helper-workspaces";
 import { mayEnroll, recordedRecoveryAgent } from "./server/tasks";
-import { Store, developerWrite } from "./server/store";
+import { Store, agentWrite, developerWrite } from "./server/store";
 import { PriorityStore } from "./server/priorities";
 import { freshPriorities } from "./shared/priorities";
 import { UsageReader } from "./server/usage";
@@ -355,9 +355,10 @@ export default function contribute(host: PluginServerContext) {
     const plain = async (input: unknown, context: PluginHandlerContext) => { try { return await (run as (i: unknown, c: PluginHandlerContext) => unknown)(input, context); } catch (error) { throw plainError(error); } };
     // Invariant 439: a client RPC is the developer's click, one with an agentId (the stdio bridge) an agent's tool;
     // GitHub's budget serves clicks first, then agents, then Follow-up's own background reads.
-    // a-developer-write-never-waits-on-a-tick: a click's store writes take the developer lane (server/store.ts).
+    // a-developer-write-never-waits-on-a-tick, an-agent-write-never-waits-on-a-tick: neither's store writes are held
+    // by a running tick (the lanes in server/store.ts).
     const asked = (input: unknown, context: PluginHandlerContext) => (input as { agentId?: unknown } | null)?.agentId
-      ? withGithub({ priority: "agent" }, () => plain(input, context))
+      ? agentWrite(() => withGithub({ priority: "agent" }, () => plain(input, context)))
       : developerWrite(() => withGithub({ priority: "click" }, () => plain(input, context)));
     handlers.set(contract.name, { input: contract.input, run: plain as never }); server.handle(contract, rpcTiming.timed(contract.name, asked) as never);
   };
@@ -1270,7 +1271,7 @@ export default function contribute(host: PluginServerContext) {
   const invoke: Invoke = async (method, input, context) => {
     const handler = handlers.get(method); if (!handler) throw new Error(`Unknown Follow-up method ${method}.`);
     // Native agent tools run as an agent's request (invariant 439).
-    return withGithub({ priority: "agent" }, async () => handler.run(await handler.input.parseAsync(input), { paseo: wholePaseo(context.paseo) }));
+    return agentWrite(() => withGithub({ priority: "agent" }, async () => handler.run(await handler.input.parseAsync(input), { paseo: wholePaseo(context.paseo) })));
   };
   // Set once promptDeps exists (below); tools call it only after the worker started.
   let changedLead: ((agentId: string) => Promise<string | null>) | undefined;

@@ -79,6 +79,12 @@ writes still commit once; agents' calls and the engine keep the old order (the r
 audit: a click's write during a slow GitHub read showed on Home only once the tick ended.
 `tests/store-developer-lane.test.ts`.
 
+**An agent's write never waits on a tick** (`an-agent-write-never-waits-on-a-tick`). An agent's own call (a task's
+status, a question, a brief) takes a lane of its own (`agentWrite`): the bridge's RPCs in `asked` and the native tools
+in `invoke`. It commits during a tick like a click's, so the lists on screen show it at once, but its reply still comes
+after `onChanged`, because the agent's next step may read `scopes.json`. Only the tick's own writes and the worker's
+background ones are held. `tests/store-agent-lane.test.ts`.
+
 **An ack never waits on the disk** (`an-ack-never-waits-on-the-disk`). No client RPC's reply waits on an fsync, and no
 read queues behind a write in flight. The settings files the developer saves (`reviewers.json`, `agents.json`,
 `pr-workflow.json`) and `inbox.json` keep their value in memory, validated and authoritative (a validation error still
