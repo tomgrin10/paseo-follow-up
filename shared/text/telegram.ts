@@ -25,6 +25,7 @@ export default texts(() => ({
       renew: ["Send BotFather /token, pick your bot, and paste its answer here.", "Over the token box after Telegram refused the kept token. /token is Telegram's own command. A link to BotFather follows."],
       checking: ["Checking with Telegram", "Under the token box while the worker asks Telegram about the pasted token."],
       saved: ["That works, and it's saved.", "Under the token box once Telegram accepted a pasted token."],
+      check: ["Check", "Button by the token box while a token is typed by hand: checks it now. A pasted one is checked by itself."],
       retry: ["Try again", "Button by the token box when Telegram couldn't be reached, and by a failed status read."],
       failed: ["Couldn't check it: {{why}}", "Under the token box when the check itself failed; {{why}} is the reason."],
       you: ["Say hello", "Title of the last setup step: the developer opens the bot's chat, so it knows who they are."],

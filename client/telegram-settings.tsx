@@ -16,14 +16,14 @@ import { pushToast } from "./toast-store";
 import { openLinkQuietly } from "./open-link";
 import { telegramActRpc, telegramStatusRpc, telegramTokenRpc } from "../shared/contracts";
 import type { TelegramPaste, TelegramStatus } from "../shared/channel";
-import { inTurn } from "./in-turn";
+import { inTurn, pasted } from "./in-turn";
 import { Link, Step, fieldStyle, type Kit } from "./slack-settings";
 
 const KEY = ["follow-up", "telegram-status"] as const;
 /** While a code waits to be sent, and while the line retries. */
 const SOON_MS = 1_500, POLL_MS = 5_000;
-/** The box is checked this long after its text stopped changing: at once after a paste, and never while a token is typed. */
-const CHECK_MS = 350, CHECK_FROM = 12;
+/** A pasted token is checked by itself, this long after the paste; a typed one on Enter or Check. */
+const CHECK_MS = 350;
 /** BotFather's chat with the command already in the message box (core.telegram.org/api/links): one press on Send. */
 const botFather = (command: "newbot" | "token") => `https://t.me/BotFather?text=/${command}`;
 
@@ -116,16 +116,17 @@ function TokenBox({ kit, refused = false }: { kit: Kit; refused?: boolean }) {
   const cache = useQueryClient();
   const [value, setValue] = useState("");
   const [checking, setChecking] = useState(false);
+  const [typed, setTyped] = useState(false);
   const [said, setSaid] = useState<TelegramPaste | { failed: string } | null>(null);
   // The newest text, for a check that waited its turn; empty once the card is gone.
   const held = useRef("");
   const hold = (next: string) => { held.current = next; setValue(next); };
   const check = async () => {
-    const pasted = held.current;
-    if (!pasted.trim()) return;
+    const given = held.current;
+    if (!given.trim()) return;
     setChecking(true); setSaid(null);
     try {
-      const { paste, status } = await send({ text: pasted });
+      const { paste, status } = await send({ text: given });
       if (!paste.retry) hold("");
       setSaid(paste);
       cache.setQueryData(KEY, status);
@@ -140,9 +141,9 @@ function TokenBox({ kit, refused = false }: { kit: Kit; refused?: boolean }) {
   return <View style={{ gap: 6 }} testID="telegram-box">
     {refused && <Text style={t.meta}>{tr("telegram.setup.renew")} <Link kit={kit} title={tr("telegram.setup.open")} url={botFather("token")} /></Text>}
     <View style={{ flexDirection: "row", alignItems: "center", gap: 8, maxWidth: compact ? undefined : 520 }}>
-      <Field accessibilityLabel={label} value={value} onChangeText={v => { hold(v); turns.later("token", v.trim().length >= CHECK_FROM); }} onSubmitEditing={() => turns.now("token")} placeholder={tr("telegram.setup.shape")} placeholderTextColor={c.foregroundMuted}
+      <Field accessibilityLabel={label} value={value} onChangeText={v => { const whole = pasted(value, v); setTyped(!whole && !!v.trim()); turns.later("token", whole); hold(v); }} onSubmitEditing={() => turns.now("token")} placeholder={tr("telegram.setup.shape")} placeholderTextColor={c.foregroundMuted}
         secureTextEntry autoCapitalize="none" autoCorrect={false} autoComplete="off" spellCheck={false} editable={!checking} maxLength={4000} style={[fieldStyle(kit), wrong ? { borderColor: c.statusDanger } : null]} />
-      {again && <Button theme={theme} compact={compact} title={tr("telegram.setup.retry")} onPress={() => turns.now("token")} />}
+      {(again || typed && !!value.trim() && !checking) && <Button theme={theme} compact={compact} title={tr(again ? "telegram.setup.retry" : "telegram.setup.check")} onPress={() => turns.now("token")} />}
     </View>
     <View accessibilityLiveRegion="polite">
       {checking ? <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}><Spinner color={c.foregroundMuted} size={12} label={tr("telegram.setup.checking")} /><Text style={t.meta}>{tr("telegram.setup.checking")}</Text></View>
@@ -186,8 +187,8 @@ function Details({ kit, s, refused, busy, change, pad }: { kit: Kit; s: Telegram
   const { theme, compact, t, tr } = kit;
   const act = useRoutedRpc(telegramActRpc);
   const set = useOptimisticSetting({ queryKey: KEY, write: (input: Switched) => act(input), apply: (now: TelegramStatus, input: Switched) => input.action === "reactions" ? { ...now, reactions: input.enable_reactions } : { ...now, questions: input.enable_questions } });
-  const row = (id: "telegram.reactions" | "telegram.questions", control: ReactNode) => <View style={{ flexDirection: "row", alignItems: "center", gap: 10 }}>
-    <View style={{ flex: 1, minWidth: 0, gap: 2 }}><Text style={t.label}>{tr(id)}</Text><Text style={t.meta}>{tr(`${id}Hint`)}</Text></View>
+  const row = (id: "reactions" | "questions", control: ReactNode) => <View style={{ flexDirection: "row", alignItems: "center", gap: 10 }}>
+    <View style={{ flex: 1, minWidth: 0, gap: 2 }}><Text style={t.label}>{tr(`telegram.${id}`)}</Text><Text style={t.meta}>{tr(`telegram.${id}Hint`)}</Text></View>
     {control}
   </View>;
   return <View style={[pad, { gap: 14 }]} testID="telegram-more">
@@ -200,8 +201,8 @@ function Details({ kit, s, refused, busy, change, pad }: { kit: Kit; s: Telegram
       {!refused && !s.code && <View style={{ flexDirection: "row" }}><Button theme={theme} compact={compact} title={tr("telegram.someoneElse")} loading={busy} onPress={() => change({ action: "pair" })} testID="telegram-someone" /></View>}
     </View>}
     {!!s.dropped && <Text style={t.meta}>{tr("telegram.dropped", { count: s.dropped })}</Text>}
-    {row("telegram.reactions", <Switch theme={theme} compact={compact} label="" accessibilityLabel={tr("telegram.reactions")} hint={tr("telegram.reactionsHint")} value={s.reactions} onChange={on => set.mutate({ action: "reactions", enable_reactions: on })} />)}
-    {row("telegram.questions", <Switch theme={theme} compact={compact} label="" accessibilityLabel={tr("telegram.questions")} hint={tr("telegram.questionsHint")} value={s.questions} onChange={on => set.mutate({ action: "questions", enable_questions: on })} />)}
+    {row("reactions", <Switch theme={theme} compact={compact} label="" accessibilityLabel={tr("telegram.reactions")} hint={tr("telegram.reactionsHint")} value={s.reactions} onChange={on => set.mutate({ action: "reactions", enable_reactions: on })} />)}
+    {row("questions", <Switch theme={theme} compact={compact} label="" accessibilityLabel={tr("telegram.questions")} hint={tr("telegram.questionsHint")} value={s.questions} onChange={on => set.mutate({ action: "questions", enable_questions: on })} />)}
     {!refused && <View style={{ gap: 6 }}>
       <Text style={t.label}>{tr("telegram.setup.box")}</Text>
       <Text style={t.meta}>{tr("telegram.replace")}</Text>

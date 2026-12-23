@@ -7,6 +7,7 @@ import { join } from "node:path";
 import { CODE_TRIES, CODE_TTL_MS, TelegramChannel, TOKEN_FILE } from "../server/telegram";
 import { tokenText } from "../server/telegram-text";
 import { telegramPasteSchema, telegramStatusSchema } from "../shared/channel";
+import { pasted } from "../client/in-turn";
 import { fakeTelegram, type FakeTelegram } from "./support/fake-telegram";
 import { tempDir } from "./support/store-temp-dir";
 import { until } from "./support/until";
@@ -103,12 +104,20 @@ test("telegram setup: the code says when tries are left, when it's used up and w
 test("telegram setup: the box is masked, emptied with the answer and sent with a plain call; setup never leaves for the Assistant", async () => {
   const src = await readFile(join(import.meta.dirname, "..", "client", "telegram-settings.tsx"), "utf8");
   // React Query keeps a mutation's variables, so the token goes with a plain call, from one place.
-  assert.match(src, /await send\(\{ text: pasted \}\)/);
+  assert.match(src, /await send\(\{ text: given \}\)/);
   assert.equal([...src.matchAll(/telegramTokenRpc/g)].length, 2, "the import and its one use");
-  assert.doesNotMatch(src, /mutationFn:[^\n]*(send|pasted)/);
+  assert.doesNotMatch(src, /mutationFn:[^\n]*(send|given)/);
   assert.match(src, /if \(!paste\.retry\) hold\(""\);/);
   assert.match(src, /secureTextEntry/);
+  assert.match(src, /const whole = pasted\(value, v\); .*turns\.later\("token", whole\)/, "only a paste is checked by itself: a typed token waits for Enter or Check");
   assert.doesNotMatch(src, /openAssistant|request_secrets|secret_file/);
   const worker = await readFile(join(import.meta.dirname, "..", "server", "agent-parity.ts"), "utf8");
   assert.match(worker, /"follow\.telegram-token": \{ exempt: /, "no agent tool takes a pasted token");
+});
+
+test("telegram setup: a token typed by hand is never sent half-typed; a paste is", () => {
+  let typed = "";
+  for (const letter of RENEWED) { assert.equal(pasted(typed, typed + letter), false); typed += letter; }
+  assert.equal(pasted("", RENEWED), true);
+  assert.equal(pasted(WRONG, RENEWED), true, "pasted over another one");
 });
