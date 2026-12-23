@@ -106,7 +106,7 @@ async function connectCardShots({ shoot, call, home }) {
       await c.scrollIntoViewIfNeeded(); await page.waitForTimeout(500);
       if (await scrollsSideways(page)) throw new Error(`${name}: scrolls sideways`);
       const words = await c.innerText();
-      if (/localhost|I signed in|acme-database/i.test(words)) throw new Error(`${name}: ${words}`);
+      if (/localhost|I signed in|acme-database|mcpproxy/i.test(words)) throw new Error(`${name}: ${words}`);
       if ((words.match(new RegExp(ONLY, "g")) ?? []).length > 1) throw new Error(`${name}: says the Claude line more than once`);
       const b = await c.boundingBox(); console.log(`BOX connect-card-${name}-${place}-${device} ${[b.x, b.y, b.width, b.height].map(Math.round).join(",")}`);
     });
@@ -142,7 +142,19 @@ async function connectCardShots({ shoot, call, home }) {
   await settle("Linear is there", s => s.linear === "on" || s.linear === "found");
   if ((await state()).linear === "found") await call("follow.connect-tool", { service: "linear" });
   await settle("Linear is on", s => s.linear === "on");
-  await shots("one", async c => { await c.getByText("Read 23 issues", { exact: true }).waitFor(); });
+  await shots("one", async (c, page) => {
+    await c.getByText("Read 23 issues", { exact: true }).waitFor();
+    if (await page.getByTestId("follow-up-overseer-panel").filter({ visible: true }).count()) await visible(page.getByText("Linear connected, read 23 issues", { exact: true })).waitFor();
+    if (await page.getByText(/Go on with setup/).filter({ visible: true }).count()) throw new Error("one: the note to the Assistant reads as typed");
+  });
+  // The same line in Paseo's own chat.
+  await shoot("connect-card-one-paseo-desktop", DESKTOP, "dark", async page => {
+    await places.chat(page, DESKTOP);
+    await visible(page.getByRole("button", { name: /^Open full/ })).click();
+    const line = visible(page.getByText("Linear connected, read 23 issues", { exact: true })); await line.waitFor();
+    if (await page.getByText(/Go on with setup/).filter({ visible: true }).count()) throw new Error("Paseo's chat: the note reads as typed");
+    const b = await line.boundingBox(); console.log(`BOX connect-card-one-paseo-desktop ${[b.x - 20, b.y - 6, b.width + 24, b.height + 12].map(Math.round).join(",")}`);
+  });
 
   await call("follow.connect-tool", { service: "slack" });
   await shots("waiting", async c => { await button(c, "Stop waiting for Slack").waitFor(); });
@@ -172,4 +184,7 @@ async function connectCardShots({ shoot, call, home }) {
   await world({ ...DB, ...LINEAR, ...SLACK, ...NOTION, ...CAL }); await settle("the calendar is found", s => s.calendar === "found");
   await call("follow.connect-tool", { service: "calendar" }); await settle("the calendar is on", s => s.calendar === "on");
   await shots("all", async c => { await c.getByText("Linear, Slack and your calendar are connected", { exact: true }).waitFor(); }, ["chat"]);
+  // Settings then has one line, and the card behind Connect another.
+  await shots("folded", async c => { await button(c, "Connect another").waitFor(); if (await c.getByText("Read 23 issues").count()) throw new Error("folded: the rows show"); }, ["settings"]);
+  await shots("another", async c => { await button(c, "Connect another").click(); }, ["settings"]);
 }

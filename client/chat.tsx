@@ -4,7 +4,11 @@ import { Platform, View } from "react-native";
 import { Pressable, Text } from "./text";
 import { TextRole } from "./type-scale";
 import type { PluginClientContext, PluginTimelineItemProps } from "@getpaseo/plugin/client";
+import { z } from "zod";
 import { Icon, ScrollView } from "@getpaseo/plugin/client/ui";
+import { connectedLine } from "../shared/connected-note";
+import { lazySchema } from "../shared/lazy-schema";
+import { ConnectedLine } from "./turn-view";
 import { FOLLOW_TOOL_ICON, answerCardSchema, answerCardWhose, batchCardSchema, createMomentLedger, parseBatchPrompt, toolRowSchema, type AnswerCard, type BatchCard, type ToolRow } from "../shared/chat";
 import { parseAnswerMessage, parseAnswersMessage } from "../shared/questions";
 import { envelopeParts } from "../shared/queue";
@@ -23,6 +27,8 @@ const mono = () => (Platform.OS === "ios" ? "Menlo" : "monospace");
 const TOOL_KIND = "tool-row";
 const BATCH_KIND = "batch-card";
 const ANSWER_KIND = "answer-card";
+const CONNECTED_KIND = "connected-line";
+const connectedSchema = lazySchema(() => z.object({ text: z.string() }));
 const TOOL_ICON = FOLLOW_TOOL_ICON;
 
 /** Copy under a text shown in monospace: all of it, however far it is scrolled. */
@@ -192,12 +198,15 @@ export function contributeChat(client: PluginClientContext) {
         if (!chatCardsOn()) return undefined;
         // One message can carry several parts (an answer and the repairs that rode along, shared/queue.ts): a card each,
         // in order. A part no card recognises keeps the whole message as Paseo's plain row.
+        const connected = connectedLine(item.text);
+        if (connected) return { items: [{ type: "plugin" as const, kind: CONNECTED_KIND, version: 1, data: { text: connected } }] };
         const cards = envelopeParts(item.text).map(promptCard);
         return cards.every(Boolean) ? { items: cards as never } : undefined;
       },
     }),
     client.addTimelineRenderer({ kind: TOOL_KIND, version: 1, schema: toolRowSchema, Component: ToolRowView }),
     client.addTimelineRenderer({ kind: BATCH_KIND, version: 1, schema: batchCardSchema, Component: BatchCardView }),
+    client.addTimelineRenderer({ kind: CONNECTED_KIND, version: 1, schema: connectedSchema, Component: ({ item, theme }) => <ConnectedLine text={item.data.text} c={theme.colors} /> }),
     client.addTimelineRenderer({ kind: ANSWER_KIND, version: 1, schema: answerCardSchema, Component: AnswerCardView }),
   ];
   return () => { for (const remove of removers) void remove(); };

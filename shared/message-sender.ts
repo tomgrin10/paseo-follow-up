@@ -1,5 +1,6 @@
 import { onBehalfOf } from "./actor";
 import { ownWords } from "./agent-text.mjs";
+import { CONNECTED_NOTE } from "./connected-note";
 import { BATCH_PREFIXES, RECOVERY_TITLES, LEGACY_HOOK_TEXT_PREFIXES } from "./legacy";
 /**
  * Who wrote a user-role message, from its text alone. Pure and shared by every surface that reads a conversation.
@@ -25,10 +26,11 @@ export type MessageSender =
   | { kind: "agent"; event: AgentEvent; agentId: string; title: string | null; text: string }
   /**
    * Follow-up's own message: a repair batch, a recovery hand-off, a decision answer (often the developer's click), or
-   * its provider hook's feedback (the Stop-hook bookkeeping continuation and the other hook texts). A hook message's
+   * its provider hook's feedback (the Stop-hook bookkeeping continuation and the other hook texts), or the note that a
+   * tool got connected while the Assistant sets up the sources (`setup`, shared/connected-note.ts). A hook message's
    * `text` is the hook's words, unwrapped.
    */
-  | { kind: "follow-up"; what: "batch" | "recovery" | "answer" | "hook"; text: string }
+  | { kind: "follow-up"; what: "batch" | "recovery" | "answer" | "hook" | "setup"; text: string }
   /** The developer's words routed by the Overseer. `text` has the "From … via Overseer:" prefix stripped. */
   | { kind: "overseer-forward"; text: string }
   /** Paseo's own injected prompts (schedule fires, unknown kinds) and the provider harness's wrappers. */
@@ -66,7 +68,8 @@ export function forwardMarker(line: string): string {
 }
 const escapeRe = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 /** Follow-up's own message prefixes, any version's spelling (shared/legacy.ts keeps 1.x's). */
-const FOLLOW_UP: { prefix: RegExp; what: "batch" | "recovery" | "answer" }[] = [
+const FOLLOW_UP: { prefix: RegExp; what: "batch" | "recovery" | "answer" | "setup" }[] = [
+  { prefix: CONNECTED_NOTE, what: "setup" },
   { prefix: new RegExp(`^(?:${BATCH_PREFIXES.map(escapeRe).join("|")})\\b`), what: "batch" },
   { prefix: new RegExp(`^(?:${RECOVERY_TITLES.map(escapeRe).join("|")})\\b`), what: "recovery" },
   { prefix: /^Follow-up answer\b/, what: "answer" },
@@ -259,7 +262,7 @@ export function senderLabel(s: MessageSender): string | null {
       const who = s.title ?? "another agent";
       return s.event === "message" ? `From ${who}` : `${s.title ?? "A child agent"} ${{ finished: "finished", errored: "errored", "permission-required": "needs permission", closed: "closed" }[s.event]}`;
     }
-    case "follow-up": return s.what === "batch" ? "Follow-up batch" : s.what === "recovery" ? "Follow-up recovery" : s.what === "answer" ? (onBehalfOf(s.text) ? `Answer from ${onBehalfOf(s.text)!.title}` : "Follow-up answer") : null;
+    case "follow-up": return s.what === "batch" ? "Follow-up batch" : s.what === "recovery" ? "Follow-up recovery" : s.what === "answer" ? (onBehalfOf(s.text) ? `Answer from ${onBehalfOf(s.text)!.title}` : "Follow-up answer") : s.what === "setup" ? "Follow-up setup" : null;
     case "overseer-forward": return "You, via the Assistant";
     case "system": return null;
   }

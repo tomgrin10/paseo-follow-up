@@ -236,6 +236,7 @@ import { liveRun, NoSourceError, sourceDirectory } from "./server/source-tools";
 import { AgentReader, SourceToolsStore } from "./server/source-hosts";
 import { HttpMcpHost } from "./server/http-mcp";
 import { anySourceOn, SourceSetup, SourceSetupStore } from "./server/source-setup";
+import { connectedNote } from "./shared/connected-note";
 import { countedAlerts, INVITE_KEY, serverLabel } from "./shared/source-setup";
 import { ConnectTools } from "./server/connect-tools";
 import { SecretRequests, withSecretWrites } from "./server/secret-requests";
@@ -3502,7 +3503,7 @@ export default function contribute(host: PluginServerContext) {
     test: server => sourceSetup!.test(server), tested: () => sourceSetup!.testedLines(), claude: () => agentReader.claudeAi(),
     onConnected: (_service, server, line) => void (async () => {
       if (!api || !await overseerOn() || !(await sourceSetup!.state()).active) return;
-      await overseer!.ask(api as unknown as OverseerPaseo, `${serverLabel(server)} is connected now (${line.charAt(0).toLowerCase()}${line.slice(1)}). Go on with setup.`);
+      await overseer!.ask(api as unknown as OverseerPaseo, connectedNote(serverLabel(server), line));
     })().catch(error => console.warn(`[follow-up] connect card: ${String((error as Error)?.message ?? error)}`)),
     onChange: () => feeds.home(),
   });

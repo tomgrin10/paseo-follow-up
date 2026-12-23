@@ -235,7 +235,7 @@ test("mcpproxy installed: its host wins and the agent reader never runs (nothing
   assert.ok(!h.cli.some(c => c[0] === h.fake.command), "no agent CLI asked");
 });
 
-test("a Codex-only server is listed but not read: it says reads need Claude Code or mcpproxy", async t => {
+test("a Codex-only server is listed but not read: it says what reads need", async t => {
   const h = await agentHost(t, { codexOnly: true, on: ["acme-cx"] });
   const ups = await h.reader.upstreams(true);
   assert.deepEqual(ups.map(u => [u.name, u.host]), [["acme-cx", "codex"]]);

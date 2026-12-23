@@ -1,7 +1,7 @@
 // The one card that connects the developer's tools (docs/morning-brief.md#setup-by-conversation), the same in the
 // Assistant's chat and in Settings → Sources. Connect opens claude.ai in the browser they use; the row turns green by
 // itself once a test read answers, so nothing here asks for an address or for "I signed in" (setup-only-finds-connections).
-import { useEffect, useRef, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { View } from "react-native";
 import { Icon, useToast } from "@getpaseo/plugin/client/ui";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -80,9 +80,9 @@ function Row({ r, first, can, theme, c, compact, onPress, onCancel }: { r: Conne
 }
 
 /** The card. Without a theme (a peek) it only reads. */
-export function ConnectTools({ theme, c, compact, onConnected, hideWhenDone = false }: { theme: Theme | null; c: Colors; compact: boolean;
+export function ConnectTools({ theme, c, compact, onConnected, foldWhenDone = false }: { theme: Theme | null; c: Colors; compact: boolean;
   /** A row turned green while the card was on screen. */ onConnected?: () => void;
-  /** Settings: nothing to draw when all three were connected before it opened (the list under it shows them). */ hideWhenDone?: boolean }): ReactNode {
+  /** Settings: one line once all three are connected (the list under it shows them), with a way to add another. */ foldWhenDone?: boolean }): ReactNode {
   const tr = useText(); const t = text(c, compact);
   const toast = useToast();
   const cache = useQueryClient();
@@ -104,12 +104,23 @@ export function ConnectTools({ theme, c, compact, onConnected, hideWhenDone = fa
     void send(r.service);
   };
   const done = !!v?.way && !v.rows.some(r => r.service !== "other" && r.state !== "on");
-  const doneAtStart = useRef<boolean | null>(null);
-  if (doneAtStart.current === null && v?.way) doneAtStart.current = done;
-  if (v && !v.rows.length || hideWhenDone && (v ? done && doneAtStart.current : !q.error)) return null;
+  const [open, setOpen] = useState(false);
+  const fold = foldWhenDone && done;
+  // Something else on its way keeps the card open, so its row is there to turn green.
+  const adding = !!v?.rows.some(r => r.service === "other" && r.state !== "on" && r.state !== "off");
+  if (v && !v.rows.length || foldWhenDone && !v && !q.error) return null;
+  // Where nothing can be added, the list under it says it all.
+  if (fold && !open && !adding) return v!.way !== "claude" || !theme ? null : <View testID="follow-up-connect-tools" style={{ flexDirection: "row", alignItems: "center", gap: 10, borderWidth: 1, borderColor: c.border, borderRadius: 10, backgroundColor: c.surface1, paddingHorizontal: compact ? 14 : 16, paddingVertical: 8 }}>
+    <Icon name="CircleCheck" size={16} color={c.statusSuccess} />
+    <Text style={[t.meta, { flex: 1, minWidth: 0, color: c.foreground }]}>{titleOf(v!.rows, tr)}</Text>
+    <Button theme={theme} compact={compact} kind="ghost" icon="Plus" title={tr("settings.connectTools.another")} onPress={() => setOpen(true)} />
+  </View>;
   const foot = v ? footOf(v, tr) : null;
   return <View testID="follow-up-connect-tools" style={{ borderWidth: 1, borderColor: c.border, borderRadius: 10, backgroundColor: c.surface1, padding: compact ? 14 : 16, gap: 8 }}>
-    <Text accessibilityRole="header" style={t.label}>{v?.way ? titleOf(v.rows, tr) : tr("settings.connectTools.title")}</Text>
+    <View style={{ flexDirection: "row", alignItems: "center", gap: 10 }}>
+      <Text accessibilityRole="header" style={[t.label, { flex: 1, minWidth: 0 }]}>{v?.way ? titleOf(v.rows, tr) : tr("settings.connectTools.title")}</Text>
+      {fold && !adding && theme && <Button theme={theme} compact={compact} kind="ghost" title={tr("settings.connectTools.less")} onPress={() => setOpen(false)} />}
+    </View>
     {!v?.way ? q.error ? <View style={{ gap: 8, alignItems: "flex-start" }}>
       <Text style={t.meta}>{errorText(q.error)}</Text>
       {theme && <Button theme={theme} compact={compact} title={tr("settings.connectTools.again")} onPress={() => void q.refetch()} />}

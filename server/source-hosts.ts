@@ -52,7 +52,7 @@ export const LIST_MAX_AGE_MS = 24 * 60 * 60_000;
 /** Servers per listing turn: each tool's shape is in the reply, so a turn's reply stays small. */
 export const LIST_BATCH = 4;
 /** A Codex-only server: Codex has no per-call guard Follow-up can put on a read yet. */
-export const CODEX_ONLY = "Reads need Claude Code or mcpproxy.";
+export const CODEX_ONLY = "Reads need Claude Code or an MCP endpoint.";
 /** A Pi-only server: Pi has no per-call guard Follow-up can put on a read yet. */
 export const piOnly = (): string => englishText().settings.sourceHosts.piOnly;
 /** The harnesses (Paseo provider ids) whose MCP servers the reader can list. */

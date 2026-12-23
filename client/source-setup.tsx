@@ -147,7 +147,7 @@ export function SetupCardView({ card, c, compact }: { card: SetupCard; c: Colors
 
 /**
  * The connect card stays while setup runs. The conversation shows its current turn only, and a tool that got connected
- * starts a new one ("Slack is connected now"), so without this the card would leave just when the next Connect is due.
+ * starts a new one ("Slack connected, read 6 messages"), so without this the card would leave just when the next Connect is due.
  */
 export function KeptConnectCard({ rows, c, compact }: { rows: readonly { kind: string; card?: { kind: string } }[]; c: Colors; compact: boolean }) {
   return rows.some(r => r.kind === "setup" && r.card?.kind === "connect") ? null : <SetupCardView card={{ kind: "connect" }} c={c} compact={compact} />;

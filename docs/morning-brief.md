@@ -281,13 +281,16 @@ and Something else.
   their Claude agents. The row waits, up to `CONNECT_WAIT_MS`.
 - **It turns green by itself.** While a row waits and the card is on screen, each read of it may ask the CLIs for their
   servers again (`LOOK_MS` apart). One that turned up gets one test read; when it answers, it is turned on (the press on
-  Connect asked for that) and the row says what was read. The Assistant is told during its setup, so it goes on;
-  that starts a new turn, and the panel keeps the card on top of it while setup runs (`KeptConnectCard`). A
-  server's tools decide what it is; its name only says which row offers to try one nobody looked at yet.
+  Connect asked for that) and the row says what was read. The Assistant is told during its setup, so it goes on:
+  Follow-up's own message (`shared/connected-note.ts`; `messageSender` says `setup`, so it never counts as the
+  developer's words), which every chat draws as one quiet line, "Linear connected, read 23 issues". That starts a new
+  turn, and the panel keeps the card on top of it while setup runs (`KeptConnectCard`). A server's tools decide what it is; its name only says which row offers to try one nobody looked at yet.
 - **Use it**: connected already but not in use. **Try again**: a failed test, with its reason.
 - **No step that can't work.** Behind mcpproxy or an MCP endpoint (a claude.ai connection would never show there) and
-  without a claude.ai account the rows have no Connect, and one line says where the tools come from. A server that is no
-  source (a database) is never listed. Sources turned off by the developer: no card.
+  without a claude.ai account the rows have no Connect, and one line says what to do or where the tools come from. A
+  server that is no source (a database) is never listed.
+- **In Settings it folds** to one line with Connect another once all three are connected; the chat keeps the whole card.
+  Sources turned off by the developer: no card.
 
 Setup only finds and tests what the developer's agents already have (invariant 1298, `setup-only-finds-connections`): it never adds a
 server to an agent CLI, starts a login, or asks for a server address, a key or the address a sign-in ended on. A test

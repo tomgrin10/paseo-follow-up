@@ -52,7 +52,7 @@ export function MorningBriefCategory({ theme, compact }: { theme: Theme; compact
   // Compass's one switch leads the tab (invariant 242); everything under it is muted while it's off, and kept.
   return <>
     {/* What's missing leads the tab, connected right here: nothing sends anyone from Settings to the chat. */}
-    <ConnectTools theme={theme} c={c} compact={compact} hideWhenDone onConnected={() => { void cache.invalidateQueries({ queryKey: briefSourcesKey }); void cache.invalidateQueries({ queryKey: compassKey }); }} />
+    <ConnectTools theme={theme} c={c} compact={compact} foldWhenDone onConnected={() => { void cache.invalidateQueries({ queryKey: briefSourcesKey }); void cache.invalidateQueries({ queryKey: compassKey }); }} />
     <FeatureSwitch id="compass" />
     <FeatureBody id="compass">
       <CompassSection theme={theme} compact={compact} after={<InputRows view={query.data} sources={sources} theme={theme} compact={compact} />} />
