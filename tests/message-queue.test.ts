@@ -522,8 +522,10 @@ test("#998: a batch key goes once across agents: a recreated Assistant doesn't g
   const q = await testQueue(root);
   t.after(async () => { q.queue.stop(); await q.queue.writer.flush().catch(() => undefined); });
   const key = "telegram:4242:7001:8-9";
-  await q.queue.enqueueOnce(key, handoff("agent-assistant-old", key));
-  await q.queue.enqueueOnce(key, handoff("agent-assistant-new", key));
+  assert.equal(await q.queue.taken(key, key), null, "a new key");
+  assert.equal(await q.queue.enqueueOnce(key, handoff("agent-assistant-old", key)), true);
+  assert.equal(await q.queue.enqueueOnce(key, handoff("agent-assistant-new", key)), false, "taken before");
+  assert.equal((await q.queue.taken(key, key))?.ref.agentId, "agent-assistant-old", "what a retry reads back");
   assert.deepEqual(q.queue.list().items.map(i => i.ref.agentId), ["agent-assistant-old"]);
 });
 

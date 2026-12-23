@@ -59,7 +59,7 @@ import { hostsSeenSchema } from "./hosts-seen";
 import { usageHostsSchema, usageSeenSchema } from "./usage-fleet";
 import { releaseNotesViewSchema } from "./changelog";
 import { SCALE } from "./scale";
-import { REPLY_MAX as ITEM_REPLY_MAX, replyTargetSchema } from "./item-reply";
+import { REPLY_MAX as ITEM_REPLY_MAX, replyImageTargetSchema, replyTargetSchema } from "./item-reply";
 import { IMAGE_TYPES, imageSupportSchema, imageTargetSchema, imageUploadsSchema } from "./images";
 import { actionPlanSchema, actionResultSchema, browserCommandSchema, browserExchangeSchema, browserPrSchema, browserStatusSchema, prActionKind } from "./pr-actions";
 import { agentCommandSchema, COMMAND_SOURCES } from "./agent-commands";
@@ -510,7 +510,7 @@ export const settingsUseHostRpc = defineRpc({ name: "follow.settings-use-host", 
  * readAttachmentImage); every other source is refused.
  */
 export const attachmentImageRpc = defineRpc({ name: "follow.attachment-image", input: lazySchema(() => z.strictObject({ src: z.string().min(1).max(4096) })), output: lazySchema(() => z.object({ mimeType: z.enum(IMAGE_TYPES), data: z.string() })) });
-export const imageSupportRpc = defineRpc({ name: "follow.image-support", input: lazySchema(() => z.strictObject({ target: imageTargetSchema })), output: imageSupportSchema });
+export const imageSupportRpc = defineRpc({ name: "follow.image-support", input: lazySchema(() => z.strictObject({ target: z.union([imageTargetSchema, replyImageTargetSchema]) })), output: imageSupportSchema });
 // Your questions and Catch up's More context (docs/needs-you.md#your-questions): ask an agent, list the questions, act
 // on one, and the asked agent's reply. The ask answers once it is recorded; the send goes through the message queue.
 // With a cardKey it is More context about that card (its workspace's main agent answers); without one it is a free

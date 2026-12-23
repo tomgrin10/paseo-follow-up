@@ -408,7 +408,7 @@ side is [client.md](client.md#pasted-images)). The RPCs behind them take an opti
 | `follow.dispatch` | With the new agent's first message (`agents.create({ ..., images })`). Kept as files with the dispatch record until the agent is created or the dispatch fails. |
 | `follow.answer-question`, `follow.brief-action`, `follow.context-ask` | On the queued message (`queue.json` keeps refs only, `images/` the files); every resend reads the same files; removed once delivered or cancelled. `answer-question` takes them only with `action: "send"`. |
 | `follow.overseer-ask` | Straight to the Assistant with the words (the ask isn't queued); never stored. |
-| `follow.image-support` | Input `{ target }`: an agent, a workspace (its main agent), the Assistant, or a provider (Dispatch's pick). Output `{ ok, provider, reason }` from `imageSupport` (`server/image-support.ts`), the one rule. |
+| `follow.image-support` | Input `{ target }`: an agent, a workspace (its main agent), the Assistant, a provider (Dispatch's pick), or `{ kind: "reply", about }`, the item a Reply is about: the worker checks the agent a send would reach now (`replyReader`), so a gone asker never blocks the main agent's images. Output `{ ok, provider, reason }` from `imageSupport` (`server/image-support.ts`), the one rule. |
 
 Agent tools take `images: [<local file path>]` on `dispatch`, `overseer_ask`, `ask_context`, `brief_action` and
 `answer_question`. Each path must be a readable regular file (a symlink isn't followed), an image by its first bytes,
