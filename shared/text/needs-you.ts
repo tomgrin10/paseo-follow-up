@@ -120,6 +120,8 @@ export default texts(() => ({
         "Label or status in the workspace Needs you list. {{detail}}: the related item, action, time or context shown on this row."],
       hide: ["Hide {{detail}}",
         "Label or status in the workspace Needs you list. {{detail}}: the related item, action, time or context shown on this row."],
+      resend: ["Resend",
+        "Button on a message that was stopped before it ran, in the workspace Needs you list. Sends the same message again."],
       sendingItAgain: ["Sending it again",
         "Message status in Needs you: Sending it again."],
       cancelledItWonTBeSent: ["Cancelled; it won't be sent",

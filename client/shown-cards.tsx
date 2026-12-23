@@ -1,3 +1,4 @@
+import { sendToAgent } from "../shared/send-behavior";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { RichText } from "./rich-text";
 import { Platform, View } from "react-native";
@@ -194,7 +195,7 @@ export function CardScreen({ params, theme, layout, live, navigation }: PluginSc
     {/* Docked under its own card: no row pointing back at it, no More context (the card is the context). */}
     {question ? <CardHere.Provider value={card.id}><QuestionBody workspace={w as never} question={question as never} theme={theme} compact={compact} now={now} moreContext={false} titled={false} /></CardHere.Provider>
       : <ReplyBox theme={theme} compact={compact} agentName={card.byTitle?.trim() || "the agent"} hint={null} placeholder="Message the agent about this" target={{ kind: "agent", agentId: card.by }}
-        onSend={async (words, images) => { await paseo.agents.ref(card.by).send(`About "${card.title}": ${words}`, images?.length ? { images } : undefined); }} />}
+        onSend={async (words, images) => { await sendToAgent(paseo.agents.ref(card.by), `About "${card.title}": ${words}`, images?.length ? { images } : undefined); }} />}
   </View> : undefined;
   return <View style={{ flex: 1, backgroundColor: c.surface0 }}>
     <DockedPane compact={compact} dock={dock} dockFrameStyle={{ borderTopWidth: 1, borderTopColor: c.border, backgroundColor: c.surface0 }} style={{ flex: 1 }} contentContainerStyle={{ padding: pad, paddingBottom: 24 }}>

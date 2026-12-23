@@ -271,6 +271,7 @@ test("whoever reads the developer's words goes through one function", async () =
     "server/about.ts": "Summary's input for a model: the lines keep their marks",
     "shared/linked-extract.ts": "vouches for the links in wordsIn only",
     "shared/home.ts": "draws the message, marks included",
+    "shared/turn-rows.ts": "a message that never ran goes out again whole, marks included; never read for what it says",
     "server/turn-end.ts": "who started the turn, never what it says",
     "server/overseer.ts": "hands the text to startApproval, asksForWork and developerNote, which read ownWords",
   };

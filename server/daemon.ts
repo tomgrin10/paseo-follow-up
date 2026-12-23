@@ -1,3 +1,4 @@
+import { isRunningStatus, isSlashCommand, LIVE_TURN_ROWS, sendBehavior, sendWith, TurnBusy, type SendBehavior } from "../shared/send-behavior";
 import { agentNoteId, forwardUnderSender } from "../shared/message-sender";
 import type { OutsideRuns } from "./outside-runs";
 import { MAIN_UNAVAILABLE } from "../shared/coordination";
@@ -111,7 +112,7 @@ export interface Daemon {
   fetchWorkspaces(options?: unknown): Promise<{ entries: WorkspaceRow[]; pageInfo: { hasMore: boolean; nextCursor: string | null } }>;
   fetchAgentTimeline(id: string, options: unknown): Promise<{ entries: { item: unknown; seqStart: number; timestamp?: string }[]; startCursor: { epoch: string; seq: number } | null; endCursor?: { epoch: string; seq: number } | null; epoch?: string; reset?: boolean; hasOlder: boolean; hasNewer?: boolean; error: string | null; gap: boolean; staleCursor: boolean }>;
   listProviderSubagents(id: string): Promise<{ subagents: { status: string }[]; error?: string | null }>;
-  sendMessage(id: string, text: string, options: { messageId: string; activeTurnBehavior: "steer"; sourceAgentId?: string }): Promise<void>;
+  sendMessage(id: string, text: string, options: { messageId: string; activeTurnBehavior: SendBehavior; sourceAgentId?: string }): Promise<void>;
   setWorkspaceLabel(input: { workspaceId: string; label: { name: string; color: "emerald" }; assigned: boolean }): Promise<unknown>;
   invokePluginRpc(id: string, method: string, input: unknown): Promise<unknown>;
   listPlugins?(): Promise<{ id: string; path: string; status?: string; error?: string; source?: string; installation?: { identity: { kind: string; registry?: unknown }; currentRevision?: string } }[]>;
@@ -761,7 +762,8 @@ export class PaseoGateway implements Gateway {
       if (guarded) throw new DeliveryDeferred("Waiting for Session Guard to resume the assigned session.");
       if (conversationGone(a.lastError)) throw new ConversationGone(recipient, a.lastError!);
       await beforeSend(recipient, batch.messageId).catch(() => undefined);
-      try { await client.sendMessage(recipient, text, { messageId: batch.messageId, activeTurnBehavior: "steer" }); }
+      // Idle when it was read: `queue` starts at once, and never replaces a turn that started since (a-send-never-replaces-a-turn).
+      try { await sendWith("queue", false, activeTurnBehavior => client.sendMessage(recipient, text, { messageId: batch.messageId, activeTurnBehavior })); }
       catch (error) { if (conversationGone(error)) throw new ConversationGone(recipient, error instanceof Error ? error.message : String(error)); throw error; }
     });
   }
@@ -782,6 +784,11 @@ export class PaseoGateway implements Gateway {
         if (guarded) throw new DeliveryDeferred("waiting for Session Guard to resume the agent");
         if (a.pendingPermissions.length) throw new DeliveryDeferred("waiting for the agent's permission prompt");
         if (conversationGone(a.lastError)) throw new ConversationGone(id, a.lastError!);
+        // a-send-never-replaces-a-turn: a turn that shows nothing yet can't take a message, and Paseo would drop its prompt.
+        // It waits here, so the agent still reads it soon after; a slash command waits in Paseo until the turn ends.
+        const running = isRunningStatus(a.status), command = isSlashCommand(text);
+        const behavior = running && !command ? sendBehavior({ status: a.status, turnId: turnIdOf(a.activeTurn) }, await liveRows(client, id), text) : "queue";
+        if (running && !command && behavior === "queue") throw new DeliveryDeferred(TURN_STARTING);
         attempted = true;
         await beforeSend(id, messageId, by).catch(() => undefined);
         // Paseo 0.17.2+ answers with a receipt (queued behind the turn, or the behavior a provider fell back to); kept on
@@ -794,8 +801,8 @@ export class PaseoGateway implements Gateway {
         // message with the long line, never dropped and never an error.
         const sender = from && await namedSender(client, from) ? from : null;
         const body = sender ? forwardUnderSender(words) : words;
-        try { receipt = await client.sendMessage(id, body, { messageId, activeTurnBehavior: "steer", ...(sender ? { sourceAgentId: sender } : {}), ...(images?.length && support?.ok ? { images } : {}) }); }
-        catch (error) { if (conversationGone(error)) throw new ConversationGone(id, error instanceof Error ? error.message : String(error)); throw error; }
+        try { receipt = await sendWith(behavior, running, activeTurnBehavior => client.sendMessage(id, body, { messageId, activeTurnBehavior, ...(sender ? { sourceAgentId: sender } : {}), ...(images?.length && support?.ok ? { images } : {}) })); }
+        catch (error) { if (error instanceof TurnBusy) throw new DeliveryDeferred("waiting for the agent's turn to end"); if (conversationGone(error)) throw new ConversationGone(id, error instanceof Error ? error.message : String(error)); throw error; }
         return { to: id, receipt: deliveryReceipt(receipt) };
       }
       throw new DeliveryDeferred("no agent in this workspace can take it right now");
@@ -959,6 +966,14 @@ async function namedSender(client: Daemon, agentId: string): Promise<boolean> {
     const a = (await client.fetchAgent(agentId))?.agent;
     return !!a && !a.archivedAt && isLoaded(a);
   } catch { return false; }
+}
+/** Why a message waits while its agent's turn is starting. */
+export const TURN_STARTING = "the agent's turn is still starting";
+/** A running agent's newest rows. A read that fails is Paseo not answering: nothing was sent, so the message waits. */
+async function liveRows(client: Daemon, agentId: string) {
+  const page = await client.fetchAgentTimeline(agentId, { direction: "tail", limit: LIVE_TURN_ROWS, projection: "canonical", timeout: 10_000 }).catch(() => null);
+  if (!page || page.error) throw new DeliveryDeferred("the agent's chat couldn't be read");
+  return page.entries as { item: unknown; turnId?: string }[];
 }
 async function timelineHas(client: Daemon, agentId: string, messageId: string, sinceMs: number): Promise<boolean | null> {
   let cursor: Cursor | null = null;

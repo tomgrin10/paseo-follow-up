@@ -1,3 +1,4 @@
+import { sendToAgent } from "../shared/send-behavior";
 import { workspaceKey } from "./keys";
 import { usePrLink } from "./pr-link";
 import { carriesBriefWords } from "../shared/one-ask";
@@ -777,7 +778,7 @@ function Reader(props: ReaderProps) {
   // The reply box under agent, PR and card items; never under a question (one text box at a time), never beside the chat.
   const reply = (agentId: string, about: string | null, name = "the main agent", inRow = false) => beside ? null : <View style={{ marginTop: inRow ? 0 : 20, marginHorizontal: -14 }}>
     <ReplyBox theme={theme} compact={compact} agentName={name} hint={null} placeholder={`Reply to ${name}`} target={{ kind: "agent", agentId }} docked={inRow}
-      onSend={async (words, images) => { await paseo.agents.ref(agentId).send(about ? `About ${about}: ${words}` : words, images?.length ? { images } : undefined); }} />
+      onSend={async (words, images) => { await sendToAgent(paseo.agents.ref(agentId), about ? `About ${about}: ${words}` : words, images?.length ? { images } : undefined); }} />
   </View>;
   const head = (icon: string, color: string, title: string | { id: string; title: string }, meta?: ReactNode) => <View style={{ gap: 4, marginBottom: 14, maxWidth: HEAD_MAX }}>
     <View style={{ flexDirection: "row", alignItems: "flex-start", gap: 10 }}>

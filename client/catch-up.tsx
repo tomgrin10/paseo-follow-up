@@ -1,3 +1,4 @@
+import { sendToAgent } from "../shared/send-behavior";
 import { english, type Tr } from "../shared/i18n";
 import { FINISH_WORD } from "../shared/status";
 import { IMPORTANT_STAR } from "../shared/home";
@@ -735,8 +736,8 @@ function NoteRow({ theme, compact, agentId, workspaceId, cardKey, sendNote }: { 
     // Straight to the card's own agent, recorded so the footer can say Sent (catch-up-says-what-it-sent); a worker
     // without the note RPC gets Paseo's own send, as before. The words stay unless the note is recorded.
     if (sendNote) { setError(null); void sendNote({ agentId, workspaceId, cardKey, text: words.trim(), ...(uploads?.length ? { images: uploads } : {}) }).then(() => { setWords(""); img.clear(); }, (e: unknown) => setError(errorText(e))); return; }
-    void agent.handle?.send(words.trim(), images ? { images } : undefined);
-    setWords(""); img.clear();
+    // A message that couldn't go keeps its words, with why.
+    if (agent.handle) { setError(null); void sendToAgent(agent.handle, words.trim(), images ? { images } : undefined).then(() => { setWords(""); img.clear(); }, (e: unknown) => setError(errorText(e))); }
   };
   return <ImageField model={img} theme={theme} compact={compact}><View {...PRIMARY_FORM} style={{ flexDirection: "row", alignItems: "flex-end", gap: 8 }}>
     <DictatedField theme={theme} compact={compact} accessibilityLabel={tr("home.noteRow.tellTheAgentSomething")} placeholder={tr("home.noteRow.tellTheAgentSomething")} placeholderTextColor={c.foregroundMuted} value={words} onChangeText={setWords} multiline
