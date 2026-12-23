@@ -29,6 +29,7 @@ import { chipsSig, rowChips, type RowChips } from "./row-chips";
 import { prLink } from "./presentation";
 import { refOf, changeNoun, leadingRef } from "./forge";
 import { english, type Tr } from "./i18n";
+import { dateText } from "./kept-intl";
 
 /**
  * Home (design §3): every workstream in one list, grouped by what it needs from the developer. Pure, so the
@@ -631,8 +632,8 @@ export function rowFlagHeadline(row: Pick<InboxRow, "agentId" | "needs" | "snooz
 export function quotaLine(resetsAt: string | null, now: number, t: Tr = english): string {
   const at = resetsAt ? new Date(resetsAt) : null;
   if (!at || !Number.isFinite(at.getTime())) return t("home.quota.unknown");
-  const clock = at.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", hour12: false });
-  const time = new Date(now).toDateString() === at.toDateString() ? clock : `${at.toLocaleDateString([], { weekday: "short" })} ${clock}`;
+  const clock = dateText(at, [], { hour: "2-digit", minute: "2-digit", hour12: false });
+  const time = new Date(now).toDateString() === at.toDateString() ? clock : `${dateText(at, [], { weekday: "short" })} ${clock}`;
   return at.getTime() > now ? t("home.quota.resets", { time }) : t("home.quota.reset", { time });
 }
 
@@ -1043,7 +1044,7 @@ export function raisedLeads(alerts: readonly { title: string; severity: string }
 /** "Mon 18:00": when "since you were away" starts, for the pane's labels. */
 export function sinceLabel(now: number): string {
   const d = new Date(lastWorkdayEnd(now));
-  return `${d.toLocaleDateString([], { weekday: "short" })} ${d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", hour12: false })}`;
+  return `${dateText(d, [], { weekday: "short" })} ${dateText(d, [], { hour: "2-digit", minute: "2-digit", hour12: false })}`;
 }
 
 // ---------- the detail pane ----------

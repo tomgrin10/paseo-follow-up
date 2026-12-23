@@ -261,6 +261,7 @@ export const TOOL_EXAMPLES = {
   needs_you: { ask: "Pick the cache for the export", kind: "decision", decisions: [{ question: "Which cache?", options: [{ label: "Redis", consequence: "One more service" }, { label: "In memory", consequence: "Lost on restart" }], recommend: 0 }] },
   show_card: { id: "matrix", title: "Browser matrix", blocks: [{ type: "table", id: "grid", columns: ["Browser", "Linux"], rows: [["Chrome", { state: "done" }]] }] },
   ask_question: { title: "Cache for the export", question: "Which cache should the export use?", options: [{ letter: "A", label: "Redis" }, { letter: "B", label: "In memory" }], recommend: "A" },
+  start_workspace: { task: "Spin up a separate workspace to compare two CSV parsers." },
   acknowledge_batch: { batchId: "B7", outcome: "completed", result: "Fixed the failing lint check and pushed." },
   sync_workspace: { summary: "Export fix in review", milestone: { now: "Shipping the export fix" } },
   // key is optional only for the confirm (confirm=true and planId), so the example to copy is the dry run with a key.
@@ -295,6 +296,8 @@ function workspaceParagraphs({ contributor, workflow, clientEntry, bridge }) {
     ask,
     "Ask each decision once, with ask_question. Answers arrive as messages starting \"Follow-up answer Q<n>\" and are already recorded; Something else — \"…\" is the developer's own answer. " + ENVELOPE_GUIDANCE,
     secrets,
+    // any-agent-starts-a-workspace: the one line that stands in for a search of the tools and their documentation.
+    "Asked for a new workspace? start_workspace with the developer's words, not Paseo's create tools.",
     linkInstruction,
     "What the developer should see to decide or follow along (renders, results, progress, a report) goes in show_card, not chat or a page.",
     batchParagraph(workflow) + (elsewhereLine(workflow) ? " " + elsewhereLine(workflow) : "") + " Post-deploy work waits for a verified serving revision that contains every dependency. Acknowledge the batch with acknowledge_batch before finishing. " + mergeLine(workflow),
@@ -375,6 +378,20 @@ export function startsSubagent(toolName, input) {
   if (name === "Agent" || name === "Task" || /(?:^|__)create_agent$/.test(name)) return true;
   const command = input && typeof input === "object" ? input.command : null;
   return /^(?:Bash|shell|exec_command)$/.test(name) && typeof command === "string" && /(?:^|[\s;&|(])paseo\s+(?:run|agent\s+(?:create|run))\b/.test(command);
+}
+/** any-agent-starts-a-workspace: once per request, after an agent made the workspace itself. No block: what it made stays. */
+export const ownWorkspaceNudge = "You made that workspace yourself. Finish there, and give its agent the developer's own words. Next time they ask for a new workspace, call start_workspace instead: one call, with its agent, following and link.";
+/** Whether a prompt asks for a new workspace, by its words alone: only decides who hears ownWorkspaceNudge (the tool's own check is startAsk). */
+export function mentionsNewWorkspace(text) {
+  const s = String(text ?? "");
+  return /\b(?:new|separate|own|another|fresh|dedicated|standalone|top[- ]level)\b[^.?!\n]{0,40}\bworkspace\b/i.test(s) && !/\b(?:don'?t|do not|never|no need|without)\b[^.?!\n]{0,60}\bworkspace\b/i.test(s);
+}
+/** Whether a tool call makes a workspace, or an agent in another one: Paseo's tools, or its CLI in a shell. */
+export function makesWorkspace(toolName, input, ownWorkspaceId) {
+  const name = String(toolName ?? ""), i = input && typeof input === "object" ? input : {};
+  if (/(?:^|__|[./:])create_workspace$/.test(name)) return true;
+  if (/(?:^|__|[./:])create_agent$/.test(name)) return typeof i.workspaceId === "string" && !!i.workspaceId && i.workspaceId !== ownWorkspaceId;
+  return /^(?:Bash|shell|exec_command)$/.test(name) && typeof i.command === "string" && /(?:^|[\s;&|(])paseo\s+(?:workspace\s+create\b|(?:run|agent\s+(?:create|run))\b[^\n]*--(?:worktree|new-workspace)\b)/.test(i.command);
 }
 export const overseerInstruction = "You are Follow-up's Assistant. Answer status questions yourself; route the rest with route_candidates and send_to_agent; ask with needs_you kind=decision when unsure; start_workspace only when the developer asked or approved, passing the keys, never your summary of an issue (the new agent reads it itself). Never merge, post to people or archive.";
 /** The action tools' role text (agent parity): every root agent. */

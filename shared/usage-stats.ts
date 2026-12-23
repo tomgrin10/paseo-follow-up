@@ -3,6 +3,7 @@ import { ROLE_COST, ROLE_INFO, type AgentRole, type SavedRole } from "./agent-se
 import type { FeatureId } from "./features.mjs";
 import { AUTO_TURNS_PER_HOUR, MODEL_CEILING, type UsageRow } from "./usage-record";
 import { lazySchema } from "./lazy-schema";
+import { dateText } from "./kept-intl";
 
 /**
  * Follow-up's own model use (docs/usage.md): the page's model and its words, from the usage
@@ -417,8 +418,8 @@ export const priceWords = (usd: number | null, calls: number, uncosted = 0): str
   const c = costWords(usd); return c ? `${c} at API prices${uncosted ? ` for ${calls - uncosted} of ${calls} calls` : ""}` : null;
 };
 export const costWords = (usd: number | null) => usd === null ? null : usd < 0.01 ? "under $0.01" : `$${usd.toFixed(usd < 10 ? 2 : 0)}`;
-const weekday = (iso: string) => new Date(iso).toLocaleDateString("en-US", { weekday: "long" });
-export const clockWords = (iso: string) => new Date(iso).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit", hour12: false });
+const weekday = (iso: string) => dateText(new Date(iso), "en-US", { weekday: "long" });
+export const clockWords = (iso: string) => dateText(new Date(iso), "en-GB", { hour: "2-digit", minute: "2-digit", hour12: false });
 
 export function headline(s: UsageStats): { big: string; line: string; tone: "ok" | "warning" } {
   const what = s.period === "window" ? "in this 5-hour window" : s.period === "today" ? "today" : s.recordedSince ? `since ${weekday(s.recordedSince)}` : "in the last 7 days";

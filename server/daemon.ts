@@ -252,6 +252,10 @@ async function openDaemon(): Promise<Daemon> {
   try { await client.connect(); return client; }
   catch (error) { await client.close().catch(() => undefined); throw new DaemonConnectError(String(options.url), error); }
 }
+/** Paseo's own API over one of the worker's clients: what a handler's `paseo` is, on a connection that sees everything. */
+export function apiOver(client: Daemon): object {
+  return (require(["@getpaseo", "client"].join("/")) as { createPaseoApi(client: unknown): object }).createPaseoApi(client);
+}
 /** A daemon connection that didn't open, with the client's own reason (logged once by sharedDaemon). */
 export class DaemonConnectError extends Error {
   constructor(readonly url: string, readonly reason: unknown) { super(daemonFailure(url, reason)); this.name = "DaemonConnectError"; }

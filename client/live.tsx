@@ -17,7 +17,7 @@ import { applyEntryPatch, isArchivedEntry, sameJson, listEntry, listEntrySchema,
 import type { Workspace } from "../shared/model";
 import { activeNeeds, needsYou } from "../shared/attention";
 import { useSidebarViewActive } from "./inbox";
-import { useHomeCounts, HostWorkspaces, type HomeSources, type PaseoWorkspaces } from "./home-data";
+import { useSidebarNeeds, HostWorkspaces, type HomeSources, type PaseoWorkspaces } from "./home-data";
 import { CountBadge, SidebarGear, useDisplayNow } from "./sidebar-rows";
 import { catchUpRowOn, followUpRowActive, oneRowOn, sidebarBadges } from "../shared/sidebar-rows";
 import { OneSidebarRow, type OneRowLinks } from "./one-row";
@@ -36,7 +36,8 @@ import { pendingPatches, settlePatches, subscribePendingPatches } from "./pendin
 import { settledPatches, withPendingPatches } from "../shared/optimistic-patches";
 export { acceptWorkspace } from "./live-copies";
 import { z } from "zod";
-import { recallLastKnown, registerLastKnown } from "./last-known";
+import { largeChanged, recallLastKnown, registerLastKnown } from "./last-known";
+import { LARGE_WAIT_MS } from "../shared/last-known";
 
 export { keptListSchema, type KeptList };
 type KeptStamps = z.infer<typeof readStampsSchema>;
@@ -123,21 +124,20 @@ export function createLiveStore(client: PluginClientContext) {
   // client kept it) or names another build's fingerprint only draws; the feed's first event replaces it whole. Another
   // build parsed the worker's copy with its own schemas (a field it doesn't know is gone), so it isn't this worker's
   // copy at that revision: a delta from it would never resend the entries it dropped fields of.
-  const recalled = recallLastKnown("workspaces", keptListRead, kept => { if (stopped || heard || all.size) return; hold(new Map(keptEntries(kept).map(w => [w.id, w]))); emit(); });
-  if (recalled.value) {
-    const kept = recalled.value;
-    if (Array.isArray(kept) || kept.fingerprint !== LIST_FINGERPRINT) hold(new Map(keptEntries(kept).map(w => [w.id, w])));
-    else {
-      stamps = new Map(Object.entries(kept.stamps) as [string, ReadStamps][]);
-      bases = new Map(kept.entries.map(w => [w.id, { entry: w, at: kept.revision }]));
-      hold(new Map(kept.entries.map(w => [w.id, withReadStamps(w, stamps.get(w.id))])));
-      held(kept.revision);
-    }
-  }
+  const draw = (kept: KeptList) => {
+    if (Array.isArray(kept) || kept.fingerprint !== LIST_FINGERPRINT || feedOpen) { hold(new Map(keptEntries(kept).map(w => [w.id, w]))); return; }
+    stamps = new Map(Object.entries(kept.stamps) as [string, ReadStamps][]);
+    bases = new Map(kept.entries.map(w => [w.id, { entry: w, at: kept.revision }]));
+    hold(new Map(kept.entries.map(w => [w.id, withReadStamps(w, stamps.get(w.id))])));
+    held(kept.revision);
+  };
+  let feedOpen = false;
+  const recalled = recallLastKnown("workspaces", keptListRead, kept => { if (stopped || heard || all.size) return; draw(kept); emit(); });
+  if (recalled.value) draw(recalled.value);
   // Kept with its revision only while every held entry is the worker's copy at it (a stale patch is waiting on a resync).
   const offKeep = registerLastKnown("workspaces", (): KeptList | null => !all.size ? null
     : revision !== undefined && bases.size === all.size ? { revision, entries: [...bases.values()].map(b => b.entry), stamps: Object.fromEntries(stamps) as KeptStamps, fingerprint: LIST_FINGERPRINT }
-    : [...all.values()]);
+    : [...all.values()], { stamp: () => revision ?? version });
   let resyncing = false;
   const resync = () => {
     if (resyncing || stopped) return;
@@ -178,6 +178,7 @@ export function createLiveStore(client: PluginClientContext) {
       const ids = new Set(sent.map(w => w.id));
       for (const id of Object.keys(reads)) { const held = next.get(id); if (held && !ids.has(id)) next.set(id, withReadStamps(held, stamps.get(id))); }
       hold(next); held(result.revision);
+      largeChanged("workspaces");
       settle(sent);
       emit();
       if (stale) resync();
@@ -192,7 +193,15 @@ export function createLiveStore(client: PluginClientContext) {
     finally { if (!stopped && !pushed()) { if (timer) clearTimeout(timer); timer = whileVisible(POLL_MS, () => void poll()); } }
   };
   // The feed went down (the worker restarted): read now and poll until it is back.
-  feed = openFeed(client, workspacesFeedRead, feedInput, { event: event => { if (!stopped) apply(event); }, down: () => { if (timer) clearTimeout(timer); void poll(); }, up: () => { if (timer) clearTimeout(timer); timer = null; } });
+  const openList = () => {
+    if (feedOpen || stopped) return;
+    feedOpen = true;
+    feed = openFeed(client, workspacesFeedRead, feedInput, { event: event => { if (!stopped) apply(event); }, down: () => { if (timer) clearTimeout(timer); void poll(); }, up: () => { if (timer) clearTimeout(timer); timer = null; } });
+    if (!feed) void poll();
+  };
+  // a-big-list-is-kept-too: a list kept in IndexedDB arrives a moment later, and the feed waits for it (briefly) so it
+  // can ask for what changed since instead of the whole list. Nothing kept there: opened now.
+  if (recalled.loading) { const wait = setTimeout(openList, LARGE_WAIT_MS); void recalled.loading.then(() => { clearTimeout(wait); openList(); }); } else openList();
   // The store keeps list forms only: a read's full workspace is projected (shared/list.ts listEntry) before it's held.
   // A read names the list revision it was answered at (a-delta-feed-heals-itself): one older than the list copy never
   // replaces it, whatever its updatedAt says (an alert moves none). An older worker names none: updatedAt decides.
@@ -211,7 +220,6 @@ export function createLiveStore(client: PluginClientContext) {
   opened.add(accept);
   resyncs.add(resync);
   const offVisible = onVisible(() => { if (pushed()) return; if (timer) clearTimeout(timer); void poll(); });
-  if (!feed) void poll();
   return {
     subscribe(listener: () => void) { listeners.add(listener); return () => { listeners.delete(listener); }; },
     version: () => version,
@@ -281,9 +289,9 @@ export function sidebarItem(sources: HomeSources, screenId: string, links: { ope
   // The count reads every change in Home; the row, the popups and the toasts under it are drawn again only when the
   // number moves (sidebar-row-rests-while-its-count-holds).
   function FollowSidebarRow({ counted, ...props }: PluginSidebarItemProps & { counted: HomeSources }) {
-    // The same count as Home's status strip, group header and brief line (useHomeCounts, invariant 249).
-    const count = useHomeCounts(counted).needs;
-    return <CountedRow {...props} count={count} />;
+    // The same count as Home's status strip, group header and brief line (useSidebarNeeds, invariant 249).
+    const { count, reader } = useSidebarNeeds(counted);
+    return <>{reader}<CountedRow {...props} count={count} /></>;
   }
   function SidebarRowBody({ currentScreen, openScreen, theme, layout, count }: PluginSidebarItemProps & { count: number }) {
     const tr = useText();

@@ -273,6 +273,7 @@ test("whoever reads the developer's words goes through one function", async () =
     "shared/linked-extract.ts": "vouches for the links in wordsIn only",
     "shared/home.ts": "draws the message, marks included",
     "server/turn-end.ts": "who started the turn, never what it says",
+    "server/start-workspace.ts": "developerTurns keeps ownWords only, and startAsk reads them again",
     "server/overseer.ts": "hands the text to startApproval, asksForWork and developerNote, which read ownWords",
   };
   const found: string[] = [];
