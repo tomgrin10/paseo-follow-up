@@ -21,7 +21,9 @@ const registry = async () => {
   for (const name of ["workspaces.v2.json", "workspaces.json"]) { const text = await readFile(join(home, "projects", name), "utf8").catch(() => null); if (text) return JSON.parse(text); }
   return [];
 };
-const firstMessage = async id => (await refresh(id), items(id).find(i => i.type === "user_message")?.text ?? null);
+/** An agent's first prompt. One from another agent (Paseo's create_agent) is a note in its chat, not a user_message. */
+const promptOf = i => i.type === "user_message" ? i.text : i.type === "tool_call" && i.name === "agent_message" ? i.agentMessage?.text ?? i.detail?.text : null;
+const firstMessage = async id => (await refresh(id), items(id).map(promptOf).find(Boolean) ?? null);
 
 async function runCase(provider, name) {
   const { ask, words: said } = CASES[name], request = `${ask}: ${said}`, label = `${provider} ${name}`;
@@ -45,7 +47,15 @@ async function runCase(provider, name) {
         if (a.id === agent.id || !a.workspaceId || known.has(a.workspaceId) || claimed.has(a.id)) continue;
         const text = await firstMessage(a.id).catch(() => null);
         // By what was asked, not "export": the caller's title is in the message too.
-        if (text && /newsletter/i.test(text) === (name === "no-project")) { claimed.add(a.id); started = { agentId: a.id, workspaceId: a.workspaceId, provider: a.provider, mode: a.currentModeId ?? null, seconds: Math.round((Date.now() - at) / 1000), text }; break; }
+        if (text && /newsletter/i.test(text) === (name === "no-project")) { claimed.add(a.id); const seconds = Math.round((Date.now() - at) / 1000);
+          // Discovery's stand-in goal is the title, for a moment; then the start's own. Read soon: the new agent may
+          // restate it as it starts to work.
+          let goal = null;
+          await waitUntil(`${label}: the start's goal`, async () => {
+            const w = (await client.invokePluginRpc(pluginId, "follow.get", { workspaceId: a.workspaceId }).catch(() => null))?.workspace;
+            goal = w?.goal ?? goal; return goal && goal !== w?.title;
+          }, { baseMs: 10_000 }).catch(() => null);
+          started = { goal, agentId: a.id, workspaceId: a.workspaceId, provider: a.provider, mode: a.currentModeId ?? null, seconds, text }; break; }
       }
       await pause(250);
     }
@@ -63,7 +73,7 @@ async function runCase(provider, name) {
     wordsUnchanged: started ? words(started.text).includes(words(said)) : null, firstMessage: started?.text ?? null,
     agent: started && { provider: started.provider, mode: started.mode }, parentWorkspaceId: made?.parentWorkspaceId ?? null,
     projectId: made?.projectId ?? null, kind: made?.kind ?? null, title: made?.title ?? made?.displayName ?? null,
-    followed: followed?.enable_tracking ?? false, goal: followed?.goal ?? null, nudges, reply: t.reply.slice(0, 600),
+    followed: followed?.enable_tracking ?? false, goal: started?.goal ?? null, nudges, reply: t.reply.slice(0, 600),
   };
   log("case", { provider, name, ...r, firstMessage: r.firstMessage?.slice(0, 200) });
   if (started) await Promise.resolve(daemon.agentManager.cancelAgentRun(started.agentId)).catch(() => {});
