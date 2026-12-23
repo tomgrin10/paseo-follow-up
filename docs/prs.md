@@ -991,7 +991,7 @@ where every repository is GitLab's (`changeNoun`, `shared/forge.ts`).
   "N merged" row where they sit, above the trunk (`railItems`); a press shows them inline and "Hide N merged" folds
   them again. The PR on screen always keeps its row.
 - <a id="paseos-sidebar"></a>**Hide Paseo's sidebar on this page** (the header's Display button, kept per developer as the `prs_sidebar` view
-  choice, `hidden`, off by default; `shared/sidebar-hold.ts`, `client/paseo-sidebar.ts`, `client/prs-display.tsx`, invariant 1300). On, opening
+  choice, `hidden`, off by default; `shared/sidebar-hold.ts`, `client/paseo-sidebar.ts`, `client/prs-display.tsx`, invariant 1301). On, opening
   the page closes Paseo's sidebar and leaving it, for another screen or a workspace, opens it again, but only when
   Follow-up closed it and it is still closed: one the person opens on the page is theirs for that visit. The plugin API
   can't reach the sidebar, so it presses Paseo's own button (`data-testid="menu-button"`, open or not by

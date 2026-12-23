@@ -1,4 +1,4 @@
-1300. **Paseo's sidebar comes back** (`paseo-s-sidebar-comes-back`). Follow-up closes Paseo's own sidebar only while the
+1301. **Paseo's sidebar comes back** (`paseo-s-sidebar-comes-back`). Follow-up closes Paseo's own sidebar only while the
    Pull requests page is open and its Display choice is on (off by default), and it opens again only what it closed
    itself. A sidebar the person opens on the page is theirs for that visit; one they had closed stays closed. A page kept
    mounted behind another screen counts as left, and neither a reload nor a quit with the page open leaves the sidebar
