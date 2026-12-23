@@ -23,8 +23,16 @@ export function sendBehavior(a: { status: string | null | undefined; turnId: str
   if (a.status !== "running" || isSlashCommand(text)) return "queue";
   return turnTakesMessages(entries, a.turnId) ? "steer" : "queue";
 }
-/** The SDK refuses `queue` for a host older than Paseo 0.18.2, before anything is sent. */
-export const cannotQueue = (error: unknown): boolean => /to queue a message behind a running turn/i.test(error instanceof Error ? error.message : String(error));
+/** A client from before `queue` refuses it in its own schema: that one field, whose choices don't include it, and nothing else. */
+function schemaRefusesQueue(error: unknown): boolean {
+  const issues = (error as { issues?: unknown } | null)?.issues;
+  return Array.isArray(issues) && issues.length > 0 && issues.every(i => {
+    const known = i?.values ?? i?.options;
+    return Array.isArray(i?.path) && i.path.at(-1) === "activeTurnBehavior" && Array.isArray(known) && known.includes("steer") && !known.includes("queue");
+  });
+}
+/** The SDK refuses `queue` for a host older than Paseo 0.18.2, before anything is sent; an older SDK doesn't know the word. */
+export const cannotQueue = (error: unknown): boolean => schemaRefusesQueue(error) || /to queue a message behind a running turn/i.test(error instanceof Error ? error.message : String(error));
 /**
  * Sends with `behavior`. A host that can't queue gets a steer while no turn runs, which starts one. While one runs,
  * a steer could replace it, so nothing is sent and the caller says so (`TurnBusy`).

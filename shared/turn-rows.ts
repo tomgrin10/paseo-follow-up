@@ -48,8 +48,9 @@ export function stoppedTurn(entries: readonly TurnEntry[], turnId: string): { st
 /** Whether a message id is on any prompt row. */
 export const hasMessage = (entries: readonly TurnEntry[], messageId: string): boolean => entries.some(e => isPrompt(e.item) && JSON.stringify([(e.item as Item).messageId, (e.item as Item).clientMessageId, (e.item as { callId?: unknown }).callId]).includes(messageId));
 
-/** The live turn can take a message now: something is recorded under it. Entries without turn ids (an older host) can't tell, and read as yes. */
+/** The live turn can take a message now: something is recorded under it. Entries without turn ids (an older host) can't tell, and read as yes; no entries at all is a first turn that shows nothing yet. */
 export function turnTakesMessages(entries: readonly TurnEntry[], turnId: string | null): boolean {
+  if (!entries.length) return false;
   if (!turnId || !entries.some(e => e.turnId)) return true;
   return entries.some(e => e.turnId === turnId && !isPluginRow(e.item));
 }

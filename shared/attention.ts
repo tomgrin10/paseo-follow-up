@@ -416,14 +416,17 @@ export function reviewersAskStands(pr: Pr, w: Pick<Workspace, "prActions" | "dis
  */
 const allNeedsOnce = perSnapshot((w: Workspace, now: number): NeedItem[] => {
   const items = computeAllNeeds(w, now);
-  return !w.replies ? items : items.map(i => { const at = repliedAt(w.replies, i.key, i.title); return at ? { ...i, replied: at } : i; });
+  return markReplied(w, items);
 });
+const markReplied = (w: Pick<Workspace, "replies">, items: NeedItem[]): NeedItem[] => !w.replies ? items : items.map(i => { const at = repliedAt(w.replies, i.key, i.title); return at ? { ...i, replied: at } : i; });
+/** A workspace's rows with alike asks folded (groupNeeds), each group with its own "You replied": it is a new item, so it has no mark until it is looked up. */
+export const groupedNeeds = (w: Pick<Workspace, "replies">, items: readonly NeedItem[]): NeedItem[] => markReplied(w, groupNeeds(items));
 export const allNeeds = (w: Workspace, now = Date.now()): NeedItem[] => [...allNeedsOnce(w, now)];
 /** What needs the developer, most urgent first, without what they dismissed. Answered once per store snapshot and clock reading (perSnapshot); each caller gets its own array. */
 const needsYouOnce = perSnapshot((w: Workspace, now: number) => {
   const all = allNeedsOnce(w, now);
   // alike-asks-are-one-row: alike items fold into one row, and items waiting on others leave the list (waitingOnOthers).
-  return groupNeeds(liveNeeds(w, all));
+  return groupedNeeds(w, liveNeeds(w, all));
 });
 const liveNeeds = (w: Workspace, all: readonly NeedItem[]) => w.dismissed?.length ? all.filter(i => !isDismissedNeed(w, i.key, dismissPrint(i, w))) : [...all];
 /**

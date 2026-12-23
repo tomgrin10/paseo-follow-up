@@ -119,7 +119,8 @@ one-group filter, keyboard walk, Display's filters, search, phones), but its num
   local daemon confirms the parent is absent and the two known host IDs differ does the inbox treat the
   launch as remote. A failed or slow lookup (5 s, `parentMs`) leaves the child independent; an answered
   one is kept 10 minutes. An ask it made in a turn that ended while the worker was down still shows at startup,
-  the first run included, on a card linked to its questions.
+  the first run included, on a card linked to its questions, unless all of them were settled since.
+  The flag and its card are one write.
   The inbox never contacts the parent host.
 - **Who wrote a message** (`shared/message-sender.ts`): the one classifier for user-role text. Paseo delivers more
   than the developer's words as user messages, so nothing may treat "user role" as "the developer" without it.
@@ -1045,7 +1046,7 @@ Follow-up holds:
 | `check` (a PR action Follow-up couldn't confirm) | Hides the ask; the action record stays | Its result changing | `dismissedItems` |
 | `answer` (failed or unconfirmed) | Hides the ask; the answer and its delivery stay as they are | Its delivery state changing (sent, failed again) | `dismissedItems` |
 | `message` (an undelivered forward or report, or a message stopped before it ran) | Hides the ask; the queue item keeps retrying (a stopped one stays unsent), Retry and Cancel stay in the queue | Its state changing (queued to failed) | `dismissedItems` |
-| Nobody's on it: a raised Linear issue (decision Q8) or an urgent Compass ask, no workspace | Hides the row (`follow.dismiss` with `issue`; `linear-queue.json` `dismissed` and `compass.json` `removed`) | A later raise, or a later Compass note on the issue | Nothing: no agent owns it ([morning-brief.md](morning-brief.md#in-the-brief)) |
+| Nobody's on it: a raised Linear issue (decision Q8) or an urgent Compass ask, no workspace | Hides the row (`follow.dismiss` with `issue`: its key, or `<organization>/<key>` where two organizations' issues share it; `linear-queue.json` `dismissed` and `compass.json` `removed`) | A later raise, or a later Compass note on the issue | Nothing: no agent owns it ([morning-brief.md](morning-brief.md#in-the-brief)) |
 
 ## Reply to anything
 
@@ -1084,7 +1085,7 @@ fields. Code: `shared/item-reply.ts` (who gets the words and what they read), `s
 | Merge, reviewers, send, finish, retry, capped, paused, check, message, waiting on others | The main agent | No: each keeps its own button |
 | Alike rows in one | The main agent, about all of them; each row inside has its own | No |
 | Still needed? | Per task: that workspace's main agent | No: Keep or Drop |
-| Nobody's on it, the sources invite | The Assistant | No |
+| Nobody's on it, the sources invite | The Assistant, told which issue: its key, or `<organization>/<key>` where two organizations' issues share it (`issueRef`) | No |
 | A shown card | The agent that made it, else the main agent; the Assistant's own cards, the Assistant | Nothing to settle |
 
 - **Nobody to read it.** A Home row that names no live agent has no Reply while the Assistant is off (`canReply`):

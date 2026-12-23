@@ -5,7 +5,8 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readdir, readFile } from "node:fs/promises";
 import { join } from "node:path";
-import { sendBehavior, sendToAgent, TurnBusy, type SendHandle } from "../shared/send-behavior";
+import { z } from "zod";
+import { cannotQueue, sendBehavior, sendToAgent, TurnBusy, type SendHandle } from "../shared/send-behavior";
 import { PaseoGateway, type Agent, type Daemon, type withDaemon } from "../server/daemon";
 import { SessionGuard } from "../server/session-guard";
 import { DeliveryDeferred } from "../server/delivery";
@@ -25,6 +26,7 @@ test("which behaviour: queue unless the live turn shows something", () => {
   assert.equal(sendBehavior(live, [prompt("t2")], "hello"), "steer");
   assert.equal(sendBehavior(live, [prompt("t2")], " /compact keep the map"), "queue", "Paseo replaces the turn for a command");
   assert.equal(sendBehavior(live, [{ item: { type: "assistant_message" } }], "hello"), "steer", "an older host names no turns");
+  assert.equal(sendBehavior(live, [], "hello"), "queue", "a new agent's first turn, with nothing recorded yet");
 });
 
 function handle(agent: { status: string; activeTurn?: unknown } | Error, entries: unknown[], o: { old?: boolean } = {}) {
@@ -51,6 +53,21 @@ test("a host that can't queue: an idle agent gets the message, a turn it would r
   assert.equal(idle.sent[0]!.activeTurnBehavior, "steer");
   const starting = handle({ status: "running", activeTurn: { turnId: "t2" } }, [prompt("t1")], { old: true });
   await assert.rejects(sendToAgent(starting.h, "hello"), TurnBusy); assert.equal(starting.sent.length, 0);
+});
+
+test("a client too old to know queue refuses it in its own schema: only that refusal counts", async () => {
+  const refusal = (schema: z.ZodType, value: unknown) => { const r = schema.safeParse(value); assert.ok(!r.success); return r.error; };
+  const old = z.object({ text: z.string(), activeTurnBehavior: z.enum(["interrupt", "steer"]).optional() });
+  const refused = refusal(old, { text: "hello", activeTurnBehavior: "queue" });
+  assert.equal(cannotQueue(refused), true);
+  assert.equal(cannotQueue({ issues: [{ code: "invalid_enum_value", received: "queue", options: ["interrupt", "steer"], path: ["options", "activeTurnBehavior"] }] }), true, "Zod 3's words for it");
+  assert.equal(cannotQueue(refusal(old, { text: 1 })), false, "another field");
+  assert.equal(cannotQueue(refusal(old, { text: 1, activeTurnBehavior: "queue" })), false, "more than that is wrong");
+  assert.equal(cannotQueue(refusal(z.object({ activeTurnBehavior: z.enum(["queue", "steer"]) }), { activeTurnBehavior: "later" })), false, "a client that knows queue");
+  assert.equal(cannotQueue(new Error("activeTurnBehavior")), false);
+  const f = handle({ status: "idle" }, []); const send = f.h.send;
+  f.h.send = async (text, options) => { if ((options as { activeTurnBehavior?: string } | undefined)?.activeTurnBehavior === "queue") throw refused; await send(text, options); };
+  await sendToAgent(f.h, "hello"); assert.equal(f.sent[0]!.activeTurnBehavior, "steer", "an idle agent still gets it");
 });
 
 async function gatewayFor(t: { after(fn: () => unknown): void }, agent: Partial<Agent>, entries: unknown[], old = false) {

@@ -40,8 +40,8 @@ import { QuestionBody } from "./questions";
 import { PrDetail } from "./pr-sheet";
 import { RecentSteps, stepsHeight } from "./agent-card";
 import { ReplyBox } from "./reply-box";
-import { ItemReplyForm, ItemReplyLink, useSendItemReply } from "./item-reply";
-import type { ReplyTarget } from "../shared/item-reply";
+import { ItemReplyForm, ItemReplyLink, ReplyMark, useSendItemReply } from "./item-reply";
+import { repliedAt, replyKey, type ReplyTarget } from "../shared/item-reply";
 import { NeedsYouList, replyOf } from "./needs-you";
 import { DismissReveal } from "./dismiss";
 import { agentTreeRpc, sendRpc } from "../shared/contracts";
@@ -781,7 +781,8 @@ function Reader(props: ReaderProps) {
   // The reply box under agent, PR and card items; never under a question (one text box at a time), never beside the chat.
   // About a row or a card (`item`), the words go through follow.reply-item: the worker names it, finds who can answer and marks it.
   const reply = (agentId: string, about: string | null, name = "the main agent", inRow = false, item: { target: ReplyTarget; title: string } | null = null) => beside ? null : <View style={{ marginTop: inRow ? 0 : 20, marginHorizontal: -14 }}>
-    <ReplyBox theme={theme} compact={compact} agentName={name} hint={null} placeholder={`Reply to ${name}`} target={{ kind: "agent", agentId }} docked={inRow}
+    {item && <ReplyMark reply={{ ...item, repliedAt: repliedAt(w.replies, replyKey(item.target), item.title) }} theme={theme} compact={compact} style={{ paddingHorizontal: 14, paddingBottom: inRow ? 0 : 8 }} />}
+    <ReplyBox theme={theme} compact={compact} agentName={name} hint={null} placeholder={`Reply to ${name}`} target={{ kind: "agent", agentId }} about={item?.target} docked={inRow}
       onSend={async (words, images) => { if (item) await sendReply(item, words, images); else await sendToAgent(paseo.agents.ref(agentId), about ? `About ${about}: ${words}` : words, images?.length ? { images } : undefined); }} />
   </View>;
   // The shared Reply where no box sits under the item: its link, then the field in place.

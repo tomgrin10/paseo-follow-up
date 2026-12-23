@@ -14,6 +14,8 @@ export const IMAGES_DIR = "images";
 
 export class ImageStore {
   readonly dir: string;
+  /** Saved by this worker: a sweep that runs meanwhile never takes one whose ref is still on its way to a file. */
+  private readonly fresh = new Set<string>();
   constructor(directory: string) { this.dir = join(directory, IMAGES_DIR); }
 
   private path(ref: Pick<ImageRef, "id" | "mimeType">): string { return join(this.dir, `${ref.id}.${IMAGE_EXTENSIONS[ref.mimeType]}`); }
@@ -32,6 +34,7 @@ export class ImageStore {
     try {
       for (const { u, bytes } of decoded) {
         const ref: ImageRef = { id: randomUUID(), mimeType: u.mimeType, bytes: bytes.length, name: u.name.slice(0, 200) || "image" }; // blind-cut-ok: a file name, never read as a sentence
+        this.fresh.add(ref.id);
         await writeFile(this.path(ref), bytes, { mode: 0o600, flag: "wx" });
         refs.push(ref);
       }
@@ -50,14 +53,18 @@ export class ImageStore {
   }
 
   async remove(refs: readonly Pick<ImageRef, "id" | "mimeType">[] | undefined): Promise<void> {
-    for (const ref of refs ?? []) await rm(this.path(ref), { force: true }).catch(() => undefined);
+    for (const ref of refs ?? []) { this.fresh.delete(ref.id); await rm(this.path(ref), { force: true }).catch(() => undefined); }
   }
 
-  /** Worker start: removes every file whose id no live item references. Returns how many went. */
-  async sweep(referenced: Iterable<string>): Promise<number> {
-    const keep = new Set(referenced);
+  /**
+   * Worker start: removes every file whose id no live item references. Returns how many went. `referenced` is asked only
+   * when there are files, and one that throws removes nothing: what it couldn't read may name them.
+   */
+  async sweep(referenced: () => Promise<Iterable<string>>): Promise<number> {
     let names: string[];
     try { names = await readdir(this.dir); } catch { return 0; }
+    if (!names.length) return 0;
+    const keep = new Set([...await referenced(), ...this.fresh]);
     let removed = 0;
     for (const name of names) {
       if (keep.has(name.replace(/\.[^.]+$/, ""))) continue;
@@ -65,6 +72,15 @@ export class ImageStore {
     }
     return removed;
   }
+}
+
+/** The images a chat line's inbound.json still holds (collected, or in a batch not delivered yet). No file: none. */
+export async function lineImageIds(path: string): Promise<string[]> {
+  let text: string;
+  try { text = await readFile(path, "utf8"); } catch (error) { if ((error as NodeJS.ErrnoException).code === "ENOENT") return []; throw error; }
+  const ids: string[] = [];
+  try { JSON.parse(text, (key, value) => { if (key === "images" && Array.isArray(value)) for (const i of value) if (typeof i?.id === "string") ids.push(i.id); return value; }); } catch { /* a broken file: the line starts empty too */ }
+  return ids;
 }
 
 /**

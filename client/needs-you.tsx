@@ -20,8 +20,8 @@ import { takesReply } from "../shared/item-reply";
 import { CardAlert } from "./card-alert";
 import { alertFailed } from "../shared/alerts";
 import { answerQuestionRpc, checkPrActionRpc, controlRpc, queueActionRpc, sendRpc } from "../shared/contracts";
-import { agentName, ungroupedNeeds, waitingOnOthers, workspaceSnoozed, type NeedItem } from "../shared/attention";
-import { groupNeeds, memberItems, waitingLine } from "../shared/needs-group";
+import { agentName, groupedNeeds, ungroupedNeeds, waitingOnOthers, workspaceSnoozed, type NeedItem } from "../shared/attention";
+import { memberItems, waitingLine } from "../shared/needs-group";
 import { laterLabel } from "./inbox";
 import { sameText } from "../shared/home";
 import type { ListWorkspace as Workspace } from "../shared/list";
@@ -118,7 +118,7 @@ export function NeedsYouList({ workspace: w, theme, compact, actions, now = Date
   // a-clicked-row-holds-its-place: a row clicked here keeps its spot (with its outcome) after the next read drops it,
   // so a run of clicks down the list lands on the rows aimed at. A surface passing `rows` held them itself (the block).
   // Held before grouping (alike-asks-are-one-row), so a group keeps a clicked member's row while its request runs.
-  const held = groupNeeds(useHeldNeeds(w.id, rows ? [] : ungroupedNeeds(w, now)));
+  const held = groupedNeeds(w, useHeldNeeds(w.id, rows ? [] : ungroupedNeeds(w, now)));
   const items = rows ?? held;
   const mergeControl = useMergeButtons(w);
   const dismiss = useDismiss();
@@ -286,9 +286,9 @@ export function NeedsYouList({ workspace: w, theme, compact, actions, now = Date
 }
 
 /** What the shared Reply needs to know about a workspace's row; null for a question, which its own answer replies to. */
-export function replyOf(w: Pick<Workspace, "id" | "mainAgentId">, item: NeedItem): ItemReplyOf | null {
+export function replyOf(w: Pick<Workspace, "id">, item: NeedItem): ItemReplyOf | null {
   if (!takesReply(item.kind)) return null;
-  return { target: { workspaceId: w.id, key: item.key }, title: item.title, agentId: item.kind === "alert" && item.agentId ? item.agentId : null, repliedAt: item.replied ?? null,
+  return { target: { workspaceId: w.id, key: item.key }, title: item.title, repliedAt: item.replied ?? null,
     secret: item.kind === "alert" && item.field?.secret ? { id: item.key.slice("alert:".length), name: item.field.label } : null };
 }
 
@@ -354,7 +354,7 @@ export function NeedsYouBlock({ workspace: w, theme, compact, actions, now, brie
   const mine = ownNeed(w, agentId);
   const live = ungroupedNeeds(w, now).filter(i => mine(i) && (!card || cardHolds(card.keys, i.key)));
   const flat = useHeldNeeds(w.id, live);
-  const all = groupNeeds(flat);
+  const all = groupedNeeds(w, flat);
   // The open row's copy may be the lite list form: its link forms say which questions ended (askEnded).
   // The brief is the main agent's on the panel and Home, the chat's own agent's in a chat.
   const asking = brief && briefCard ? { ...brief, agentId: agentId ?? w.mainAgentId } : null;

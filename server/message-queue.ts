@@ -211,14 +211,22 @@ export class MessageQueue {
    * A hand-off from another durable store (Telegram inbound's batches, issue #998): `input` goes in once per
    * `handoff` key, whatever agent it's for (a recreated Assistant) and however long ago (the keys are kept apart from
    * `recent`). Every return, the first or a repeat, waits for queue.json to hold it: a failed write throws, so the
-   * caller keeps its copy and tries again; a quiet return means the batch is on disk.
+   * caller keeps its copy and tries again; a quiet return means the batch is on disk. False when the key was taken before.
    */
-  async enqueueOnce(handoff: string, input: NewQueueItem): Promise<void> {
-    if (!this.handed.includes(handoff)) {
+  async enqueueOnce(handoff: string, input: NewQueueItem): Promise<boolean> {
+    const first = !this.handed.includes(handoff);
+    if (first) {
       this.enqueue(input);
       this.handed = [...this.handed, handoff].slice(-QUEUE_HANDED);
     }
     await this.flush();
+    return first;
+  }
+  /** The message a `handoff` key went in as, waiting or recently settled, saved by the time this answers; null when the key is new or its message is forgotten. */
+  async taken(handoff: string, messageId: string): Promise<QueueItem | null> {
+    const item = this.handed.includes(handoff) ? [...this.items.values(), ...this.recent].find(i => i.messageId === messageId) : undefined;
+    if (item) await this.flush();
+    return item ?? null;
   }
   get(id: string): QueueItem | null { return this.items.get(id) ?? this.recent.find(i => i.id === id) ?? null; }
   list(filter: { key?: string; agentId?: string } = {}): { items: QueueItem[]; recent: QueueItem[] } {
@@ -309,7 +317,9 @@ export class MessageQueue {
     const groups = new Map<string, { items: QueueItem[]; target: Target }>();
     for (const { item, target } of ready) {
       // A part sent as another agent (the Assistant's forward) is its own envelope: Paseo names one sender per message.
-      const id = `${target.recipients.join(",")}|${item.from ?? ""}`;
+      // An answer another agent gave is too: one message has one ledger sender, and beside the developer's part it would
+      // count as theirs (a-card-answer-is-the-developers).
+      const id = `${target.recipients.join(",")}|${item.from ?? ""}|${item.by?.startsWith("agent:") ? item.by : ""}`;
       const group = groups.get(id) ?? { items: [], target };
       group.items.push(item); groups.set(id, group);
     }
