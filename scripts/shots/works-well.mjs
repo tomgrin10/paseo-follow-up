@@ -47,7 +47,7 @@ async function worksWellShots({ shoot, call, home, cli }) {
       if (setup) await shoot(`works-well-${state}-setup-${device}-${theme}`, vp, theme, async page => {
         const step = before || state === "all" ? "send" : "works";
         await inSetup(page, vp, step);
-        if (step === "works") { await page.getByText("Works well with", { exact: true }).filter({ visible: true }).first().waitFor(); await page.waitForTimeout(1500); }
+        if (step === "works") { await page.getByText("Works well with", { exact: true }).filter({ visible: true }).first().waitFor(); await page.waitForTimeout(1500); if (vp.width < 768) { await centre(page, "MCP Proxy"); await page.waitForTimeout(400); } }
         else { await page.getByText("Not installed", { exact: false }).filter({ visible: true }).first().waitFor({ timeout: 30000 }).catch(() => {}); await page.waitForTimeout(1200); }
       });
       if (settings) await shoot(`works-well-${state}-settings-${device}-${theme}`, vp, theme, async page => {
