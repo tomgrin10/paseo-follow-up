@@ -595,6 +595,7 @@ const RAW_ERROR_ALLOWED: [file: RegExp, receivers: string[], line: RegExp | null
   [/^server\/source-hosts\.ts$/, ["s", "res"], null, "the agent reader's stream and its round's results: a Claude turn's own error"],
   [/^server\/ask\.ts$/, ["v", "planned", "g", "s"], null, "Ask: a call's validation, its plan or a lookup of a source, never a PR"],
   [/^(server|shared)\/source-setup\.ts$/, ["p", "check", "o"], null, "setup by conversation: a source's probe, check or read, never a PR"],
+  [/^(server|shared)\/connect-tools\.ts$/, ["w"], null, "the connect card: why a source's test read failed, never a PR"],
   [/^server\/secret-requests\.ts$/, ["checked", "valid"], null, "a secret's name or value check (the kit's validate), in the error naming the secret, never a PR"],
   [/^server\/secret-gives\.ts$/, ["valid"], null, "a given secret's value check (the kit's validate), in the error naming the secret, never a PR"],
   [/^server\/secret-core\/store\.ts$/, ["name", "value"], null, "the vendored secret store's name and value checks (paseo-plugin-kit), never a PR"],

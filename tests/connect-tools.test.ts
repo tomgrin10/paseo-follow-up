@@ -159,7 +159,10 @@ async function draw(view: ConnectView, use: (r: Rendered, calls: { name: string;
   const cache = testQueryClient({ defaultOptions: { queries: { retry: false } } });
   let r!: Rendered;
   await act(async () => { r = create(createElement(QueryClientProvider, { client: cache }, createElement(Card, { theme: { colors }, c: colors, compact: false, ...props }))); });
-  for (let i = 0; i < 200 && (i < 2 || cache.isFetching()); i++) await act(async () => { await new Promise(next => setImmediate(next)); });
+  // React Query hands an answer to the card in a timer of its own, so the last tick is a timer set after the read ended.
+  const tick = () => act(async () => { await new Promise(next => setTimeout(next, 0)); });
+  for (let i = 0; i < 200 && (i < 2 || cache.isFetching()); i++) await tick();
+  await tick();
   try { await use(r, calls); } finally { await act(() => r.unmount()); cache.clear(); }
 }
 

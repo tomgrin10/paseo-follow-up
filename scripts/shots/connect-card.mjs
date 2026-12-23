@@ -11,7 +11,7 @@ export default {
   names: ["connect-card"],
   paseo: 16,
   review: true,
-  traits: ["fixture-owners", "seed-audit-billing-email", "claude-connectors"],
+  traits: ["fixture-owners", "seed-audit-billing-email", "overseer-provider", "claude-connectors"],
   init: k => { kit = k; },
   run: ({ shoot, call, home }) => connectCardShots({ shoot, call, home }),
 };
