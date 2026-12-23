@@ -91,7 +91,7 @@ and a part the cloud returns empty falls back to the local model there (`server/
   A note of any length holds about one part in memory, never its whole PCM or its whole file (a 20-minute note
   stays under 25 MB in tests/telegram-voice.test.ts). Telegram serves files up to 20 MB (`VOICE_MAX_BYTES`), about
   80 minutes of voice.
-- **Resident only while used.** The `opus-decoder` module is imported on the first voice note. One decoder
+- **Resident only while used.** The decoder module is run on the first voice note. One decoder
   (`DecoderPool`) serves note after note, one at a time and reset between notes, and is freed after
   `DECODER_IDLE_MS` (60 s) with nothing to decode, so no WASM memory sits between notes.
 - **Unreadable notes.** A file that isn't OGG/Opus, is damaged, or holds no audio raises `UnreadableVoice`
@@ -112,10 +112,15 @@ The tree is pinned. The package ships an `npm-shrinkwrap.json` of the runtime tr
 @wasm-audio-decoders/common, @eshaz/web-worker, simple-yenc), written by prepack from package-lock.json
 (`scripts/shrinkwrap.mjs`), so a user's install gets the reviewed versions and npm checks each one's integrity
 (invariant `runtime-deps-ship-a-pinned-tree`). npm installs a shrinkwrapped package's tree under the package itself
-(`node_modules/paseo-follow-up/node_modules/`), where `import("opus-decoder")` resolves. Bundling the dependencies
+(`node_modules/paseo-follow-up/node_modules/`). Bundling the dependencies
 into the tarball (`bundleDependencies`) was the other way; the shrinkwrap was picked because it's the lockfile form
-the plugin listing's review asks for, keeps the dependencies' code out of Follow-up's tarball, and is checked by npm
-on every install.
+the plugin listing's review asks for and is checked by npm on every install.
+
+The worker loads a built copy, `server/vendored/opus-decoder.cjs`, not the package itself. `scripts/vendor-ascii.mjs`
+(run by `scripts/build.mjs`) bundles the pinned package into one file with every character above U+007F escaped. The
+package keeps its WASM in a `String.raw` template, which Paseo's compiler copies as written, and one such character
+makes the worker hold its whole bundle at two bytes a character (invariant 1024). The copy decodes to the same samples
+(tests/vendored-decoder.test.ts). It's built, never committed, and ships in the tarball.
 ### Inbound
 
 A paired developer's messages go through `server/telegram-inbound.ts` (`TelegramInbound`): the channel hands it each
@@ -148,6 +153,10 @@ message and button press from the poller's journal.
   batch key (`telegram:<bot>:<chat>:<first update>-<last update>`), whatever agent it's for. The Assistant gets it as a message from the developer, and so
   does an agent; when the Assistant isn't running, `overseer.ask` starts it. A failed delivery goes again with the
   same key, from 5 s doubling to a minute, without another quiet wait.
+- **Forwards and other parts** (invariant 1282, `server/telegram-content.ts`). A forward (`forward_origin`) is marked line
+  by line as someone else's words, a forwarded voice note's transcript too, and is never a command or a decision's
+  answer. A photo, file, sticker or any other part that can't be delivered is named in one line under the message (an
+  album once), saved in `notes` and sent until Telegram takes it; its caption still goes, and so does a voice note's.
 - **Nothing lost or twice.** Everything is saved to `telegram/inbound.json` before the update leaves the poller's
   journal, and an update counts as handled only once that save landed (a failed save leaves nothing in memory, so
   the poller's retry runs it again). A command (`/send`, `/to`, `/start`) or a button is saved as handled before it
@@ -257,6 +266,9 @@ A decision asked while the developer is on Telegram is answered there (`a-decisi
   "(Recommended)" as on the card, through `TelegramInbound.reply` (the filter, once per key
   `decision:<workspace>:<question>`, quoting the developer's message when it answers a request); every button label
   passes the filter too. A button carries a short handle (`qa:<token>:<letter>`), never ids.
+- **Its PRs are links** (`an-ask-shows-its-links`): a PR or an issue the question names is a link in its text, from the
+  workspace's PRs and the question's links; a link the text doesn't name stands under it with its repository's name.
+  Slack writes the same in its own markup.
 - **The card's pictures with it** (invariant 1077). A question that points at a card (`links: [{ card }]`) with
   images sends them first, as one photo or one album (at most 10, by hash, as `telegram_send`'s card pictures are, each
   captioned with its label and caption; a before/after pair is two), then the question as its own message: an album
@@ -264,13 +276,18 @@ A decision asked while the developer is on Telegram is answered there (`a-decisi
   that Telegram refuses is named in a note before the question, never dropped silently; a before image goes even when
   its after is missing. When the album can't go at all (a network failure), the question still goes, alone, under the
   same key.
+- **Its text first** (`an-ask-carries-its-text`). A question with a `text` to send or paste gets that text as its own
+  message just before it (key `decision:<workspace>:<question>:text`), on Slack too, there as
+  plain text (`plain_text`), so `*`, `_` and backticks in it are copied as they are, and its notification isn't read as markup (`mrkdwn: false`). If that fails, the question still
+  goes and says the text is in Paseo.
 - **Answered like the card.** A press, a reply with an option's letter, or a reply in the developer's own words (the
   card's Something else, `other` with those words) calls `Engine.answer` as the developer: recorded and sent through
   the message queue exactly as Paseo's card sends it. Only a paired person's press counts. The message keeps the
   question, says what was chosen and loses its buttons; a second press says "Already answered." A reply with a letter
   that isn't an option gets a one-line hint.
 - **Which one.** A bare letter (not a reply) answers the chat's only open decision. With more than one open it answers
-  none, and the bot asks the developer to reply to the one they mean. Text that is neither a letter nor a reply to an
+  none, and the bot asks the developer to reply to the one they mean. Nor does a letter answer a question that took
+  another's place in the chat (in the thread, on Slack), since it may be meant for the old one: the bot asks for its button. Text that is neither a letter nor a reply to an
   open decision is an ordinary message.
 - **Answered elsewhere.** Answered or closed in Paseo (the store's change), the message says so once and loses its
   buttons.
@@ -352,26 +369,67 @@ member stay while off.
 
 ### The tokens
 
-Connect takes two secret files, never a value: the Assistant asks the developer for `SLACK_APP_TOKEN` and
-`SLACK_BOT_TOKEN` with `request_secrets` (two masked Needs-you rows), then calls `slack_act` `connect` with the paths
-it got back. The worker reads each file once (only a regular file under Paseo's secrets folder, in the token's
-shape), checks the bot token with `auth.test` (which names the workspace and the bot user, with no scope) and the
-app token with `apps.connections.open`, and keeps its own 0600 copies, `slack/app-token` and `slack/bot-token`. No
-RPC, tool, status, log line or error carries them; they stay out of settings sync, workspace transfer and Report an
-issue. Disconnect deletes them.
+The worker takes them two ways and checks them the same: the bot token with `auth.test` (which names the workspace and
+the bot user), the app token with `apps.connections.open`. It keeps its own 0600 copies, `slack/app-token` and
+`slack/bot-token`. No reply, tool, status, log line or error carries one; they stay out of settings sync, workspace
+transfer and Report an issue. Disconnect deletes them.
+
+- **Settings' two masked boxes** (`follow.slack-token`, `SlackChannel.paste`): one token at a time, sent as it is pasted.
+  `readToken` tells them apart by their prefix, so the wrong box is fine. The answer is data: which box it belongs in,
+  whether it works, and otherwise what is wrong and how to fix it (`explainSlackError`), never what was pasted. An
+  accepted token waits in the worker's memory until its pair is whole; then both are kept and the line connects by
+  itself. Change beside an accepted token drops it again (`text` null, `SlackChannel.forget`). Over a working line, a new
+  token of the same app (or the same bot) is its own pair. Anything refused, and half a pair of another app, leaves the
+  working line as it was: a waiting token of another app is dropped when one of the line's own arrives, and `other` says
+  so, unless Slack refused the kept one or can't deliver with the kept pair; then the new pair goes in.
+  The client sends it with a plain call, since a React Query mutation would keep it, and empties the box with the
+  answer. The boxes check one after the other, each on its own clock (`client/in-turn.ts`), so a paste into the second
+  never drops the first's. Only a person can call it (agents have the files).
+- **Two secret files** (`slack_act` `connect`), for an agent: `request_secrets` asks for `SLACK_APP_TOKEN` and
+  `SLACK_BOT_TOKEN`, and connect takes the paths it wrote. Each is read once, only from a regular file under Paseo's
+  secrets folder, in the token's shape.
+
+**Tokens of two apps.** Slack accepts an app token of one app and a bot token of another, and the line connects; then
+the bot can't post in the app's DM. Slack's docs name no field that proves it (a sent message's reply carries a `bot_id`,
+no app; `auth.test` neither), so when Slack refuses to deliver an answer the status carries it as `answer`, and the card
+shows Slack's code, "Check that both tokens come from the same app" and both boxes, until an answer goes or a new pair
+is kept.
+
+A token Slack refuses later (revoked, the app removed) shows on the status as `tokens` `refused`, with the fix, and its
+box comes back.
 
 ### One user
 
 The line answers exactly one member of one workspace (invariant 1110.2, `slack-answers-one-user`, `slackSenderIs` in
-`shared/slack.ts`): the member id set in Settings or with `slack_act` `user` (in Slack: their profile, the menu, Copy
-member ID), in the workspace `auth.test` named, in a DM with the app. Anything else (another member, another
+`shared/slack.ts`): the member the one-time code named, or the member id set in Settings or with `slack_act` `user` (in
+Slack: their profile, the menu, Copy member ID), in the workspace `auth.test` named, in a DM with the app. Anything else (another member, another
 workspace, a channel or group DM, a bot, an edit) gets no reply and no processing; only `dropped` counts it. Before a
 member is set, nobody is answered. The app's own messages echo back as events and are skipped without counting.
 
+**The one-time code** (invariant 1110.3, `slack-code-names-one-member`): once connected with no member, the line opens a
+code (six letters and digits, without the ones that look alike), shown only on the status. Whoever sends it to the app in
+a DM becomes the member, and the app greets them there (`SlackInbound.greet`), so the first message gets an answer. It
+lasts 10 minutes and one use, and counts only from a real member of the bot's workspace. Each sender has five wrong
+tries of their own: past them the code stops working for that sender alone, so nobody can block the owner by guessing.
+A wrong code is never answered; the card shows how many tries its sender has left, and offers a new code. Only its hash is on disk, so after a restart it takes a new one
+(`slack_act` `code`). **Answer someone else** opens one too; the member stays until it is used.
+
 ### The app
 
-Settings shows a generic manifest (`slackManifest`, served in the status's `setup` while the line isn't connected, so
-agents read it from `slack_status` too and it never ships in the client): Socket Mode and interactivity on, the App Home's Messages tab on
+Each teammate makes their own app: Slack may hand a Socket Mode message to any of an app's open connections, so two
+people on one app would lose messages to each other. The app's name therefore carries its owner's, "Follow-up · alice",
+so several Follow-ups in one workspace can be told apart.
+
+The first setup step asks for that name. It is prefilled with the first word of the host's global git `user.name`
+(`gitFirstName`, read only while the setup steps show), saved as it is typed (`slack_act` `name` for agents) and kept in
+`slack/line.json`; empty means plain "Follow-up". `slackAppNames` cuts the names to Slack's limits (35 characters for the
+app, 80 for the bot), never through an emoji or an accented letter. **Create your Slack app** opens `slackCreateLink`:
+Slack's own create page with the manifest filled in (`api.slack.com/apps?new_app=1&manifest_json=…`). An app that
+already exists is renamed in Slack (App Home → display name). The link, the token reading and the words for Slack's
+errors are the plugin kit's `slack-setup` module (`shared/slack-setup/`), the same as in Send to Paseo.
+
+The manifest (`slackManifest`) can be pasted instead. It and the link are served in the status's `setup` while the line
+isn't connected, so agents read both from `slack_status` and neither ships in the client: Socket Mode and interactivity on, the App Home's Messages tab on
 and writable, the bot subscribed to `message.im`, and three bot scopes, `chat:write`, `im:history` and `files:read` (only to fetch the developer's voice clips). No
 channel, user or search scope: the app reads nothing but the DMs sent to it and their clips. The app id comes from Socket Mode's hello
 and the workspace id from `auth.test`, so the "open this DM" link, `slack://app?team=<team>&id=<app>&tab=messages`
@@ -383,14 +441,20 @@ the scope added under OAuth & Permissions and a reinstall (until then a clip get
 
 ### Settings
 
-Settings → Agents → Slack (`client/slack-settings.tsx`, text in `shared/text/slack.ts`): the switch, then, while on, the
-line's status (connected to the workspace, reconnecting with the reason, or tokens refused; who it answers; how many
-messages from others were ignored), the setup steps with the manifest and a Copy button, **Connect with the
-Assistant** (it sends the Assistant `slackConnectAsk` from `shared/agent-text.mjs`, which comes with the status's
-`setup`: request both tokens with
-`request_secrets`, then `slack_act connect` with the paths, so a token is never typed into Settings or a chat), the
-member id field (`slack_act user`), and once connected the DM link with Copy and Disconnect. The status is read on open
-and on focus, and every 5 s only while the line reconnects or for 10 minutes after Connect was asked.
+Settings → Agents → Slack (`client/slack-settings.tsx`, text in `shared/text/slack.ts`) sets the line up on one card,
+without a chat or a Save button:
+
+1. **Make the app:** the name and the **Create your Slack app** button; the manifest is under **Copy the manifest instead**.
+   Someone who already has the app skips it: the first token that works ticks this step (`slackAppMade`, `shared/slack-steps.ts`).
+2. **Paste its two tokens:** the two boxes, each with where to find its token and a link to that page (the app's own
+   page once the app token named the app). Each is checked as it is pasted, and both good connects.
+3. **Say hello:** the one-time code, and a button that copies it and opens the DM in Slack
+   (`slack.com/app_redirect`, `slackDmUrl`). The member id by hand is folded under it.
+
+Then it is one line, who it is connected to and **Open the DM**, with the rest under **Details**: the member id, Answer
+someone else, the DM link for a phone's home screen, replacing a token, Disconnect. A refused token opens its box
+again. The status is read on open and on focus, every 1.5 s while it connects or waits for the code, and every 5 s
+while the line reconnects.
 
 ### Slack conversation
 
@@ -428,12 +492,24 @@ or at start when `slack/inbound.json` is there; with the switch off it never loa
   routes. What the bot says lives in `server/slack-text.ts` (worker-only).
 - **Off means off.** Turning the switch off stops the line, the inbound side, the relay and its timer, and a build
   still loading never starts; decision messages settled meanwhile are updated once it is on again.
-- **Text and voice clips.** A clip is transcribed ([Slack voice](#slack-voice)); a message with only another kind of
-  file gets one line saying so and goes nowhere.
+- **Forwards.** A message the developer forwards arrives with who wrote it, where and when, beside their own comment;
+  several in one message all arrive (`server/slack-content.ts`). Slack's docs don't describe the event: recorded ones
+  leave `text` empty and carry the forward in `attachments` with `is_share`. A pasted link's preview (`is_msg_unfurl`
+  alone, with text) is no forward. Only an attachment whose address is in the text is a preview; any other is a forward, or named.
+  A voice clip someone else recorded (`files[].user`) goes as a forwarded one, and words found only in the blocks beside a
+  forward are marked too. Each forwarded line starts with `fwd> `, so nothing in it reads as the developer's
+  words (below). At most 20,000 characters of forwarded text a message, the cut said in it and in the thread.
+- **Nothing disappears without a word** (invariant 1282). Text and voice clips are delivered ([Slack voice](#slack-voice)).
+  Anything else (an image, a file, an unknown kind) is named in one line in the thread, and to the agent after
+  `[undelivered] `. The line is saved with the message (`notes` in `slack/inbound.json`) and sent again until Slack takes
+  it (`server/line-notes.ts`), across restarts too.
+- **Someone else's words.** The checks that ask what the developer asked, approved or answered read one function (`ownWords`,
+  `shared/agent-text.mjs`: `startApproval`, `asksForWork`, `developerNote`, the open card, the hook's turn start, a pick in the chat); it skips the marked
+  lines and Paseo's envelope, and a message with a forward never answers a decision.
 
 ### Slack voice
 
-A DM with a voice clip and no words becomes a voice item in its batch (`SlackInbound`, like a Telegram note: the batch
+A DM with a voice clip becomes a voice item in its batch, after its words if it has any (`SlackInbound`, like a Telegram note: the batch
 waits while it transcribes). The clip goes to text through the same dictation engine as Telegram's voice notes
 (`server/slack-voice.ts`):
 

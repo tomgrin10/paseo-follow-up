@@ -71,19 +71,19 @@ test("a-feed-resumes-from-its-revision: a resubscribe and Paseo's reconnect repl
   const feedSubs = () => host.subscribed.filter(s => s.name === "follow.workspaces-feed");
   try {
     await step();
-    assert.equal(feedSubs()[0]!.sent, JSON.stringify({ patch: true }), "a store with nothing held asks for the whole list");
+    assert.equal(feedSubs()[0]!.sent, JSON.stringify({ patch: true, maps: true }), "a store with nothing held asks for the whole list");
     host.push("follow.workspaces-feed", { revision: 10, full: true, workspaces: [listEntry(ws("w1", "Lantern repair")), listEntry(ws("w2", "Harbor map"))], removed: [], error: null });
     await step();
     host.push("follow.workspaces-feed", { revision: 20, since: 10, full: false, workspaces: [listEntry(ws("w2", "Harbor map, redrawn"))], removed: [], error: null });
     await step();
     // Paseo replays the subscription it was given after a websocket reconnect: the same input object, read again.
-    assert.deepEqual(feedSubs()[0]!.input, { patch: true, since: 20 }, "the replayed input names the revision held now");
+    assert.deepEqual(feedSubs()[0]!.input, { patch: true, maps: true, since: 20 }, "the replayed input names the revision held now");
     // The worker closed the subscription (a reload): Follow-up subscribes again.
     host.closeAll();
     await step(1_100);
     const resub = feedSubs().at(-1)!;
     assert.equal(feedSubs().length, 2);
-    assert.deepEqual(JSON.parse(resub.sent), { patch: true, since: 20 }, "the resubscribe names the revision it holds");
+    assert.deepEqual(JSON.parse(resub.sent), { patch: true, maps: true, since: 20 }, "the resubscribe names the revision it holds");
     // The worker answers with only what changed since; the rest stays as held.
     host.push("follow.workspaces-feed", { revision: 30, since: 20, full: false, workspaces: [listEntry(ws("w1", "Lantern repair, relit"))], removed: [], error: null });
     await step();
@@ -92,7 +92,7 @@ test("a-feed-resumes-from-its-revision: a resubscribe and Paseo's reconnect repl
     // An older worker names no revision: the store stops naming one too.
     host.push("follow.workspaces-feed", { full: true, workspaces: [listEntry(ws("w1", "Lantern repair"))], removed: [], error: null });
     await step();
-    assert.deepEqual(feedSubs()[1]!.input, { patch: true });
+    assert.deepEqual(feedSubs()[1]!.input, { patch: true, maps: true });
   } finally { live.stop(); mock.timers.reset(); }
 });
 
@@ -129,7 +129,7 @@ test("a-feed-resumes-from-its-revision: the next client resumes from the kept re
     const second = await run(() => undefined);
     try {
       const sub = second.host.subscribed.find(s => s.name === "follow.workspaces-feed")!;
-      assert.deepEqual(JSON.parse(sub.sent), { patch: true, since: 40 }, "the feed asks for what changed since the kept copy");
+      assert.deepEqual(JSON.parse(sub.sent), { patch: true, maps: true, since: 40 }, "the feed asks for what changed since the kept copy");
       assert.deepEqual(second.live.all().map(w => w.title).sort(), ["Harbor map", "Lantern repair"], "the kept list draws first");
       assert.equal(second.live.heard(), false, "a kept list is not the worker's answer");
       second.host.push("follow.workspaces-feed", { revision: 50, since: 40, full: false, workspaces: [listEntry(ws("w2", "Harbor map, redrawn"))], removed: ["w1"], error: null });
@@ -147,7 +147,7 @@ test("a-feed-resumes-from-its-revision: the next client resumes from the kept re
     const fourth = await run(() => undefined);
     try {
       const sub = fourth.host.subscribed.find(s => s.name === "follow.workspaces-feed")!;
-      assert.deepEqual(JSON.parse(sub.sent), { patch: true }, "nothing kept, nothing to resume from");
+      assert.deepEqual(JSON.parse(sub.sent), { patch: true, maps: true }, "nothing kept, nothing to resume from");
     } finally { fourth.stop(); }
 
     // A list kept by the client before this one (entries only, no revision) still draws, and resumes nothing.
@@ -156,7 +156,7 @@ test("a-feed-resumes-from-its-revision: the next client resumes from the kept re
     const fifth = await run(() => undefined);
     try {
       const sub = fifth.host.subscribed.find(s => s.name === "follow.workspaces-feed")!;
-      assert.deepEqual(JSON.parse(sub.sent), { patch: true });
+      assert.deepEqual(JSON.parse(sub.sent), { patch: true, maps: true });
       assert.deepEqual(fifth.live.all().map(w => w.title), ["Kiln schedule"]);
     } finally { fifth.stop(); }
   } finally { mock.timers.reset(); g.localStorage = before; }
@@ -187,8 +187,8 @@ test("a-feed-resumes-from-its-revision: a kept list another build's schemas made
       const c = await start();
       try {
         assert.deepEqual(c.live.all().map(w => w.title), ["Quarry survey"], "it still draws the first frame");
-        assert.deepEqual(JSON.parse(c.sub().sent), { patch: true }, `fingerprint ${fingerprint}: the feed asks for the whole list`);
-        assert.deepEqual(c.sub().input, { patch: true }, "and the poll names no revision either");
+        assert.deepEqual(JSON.parse(c.sub().sent), { patch: true, maps: true }, `fingerprint ${fingerprint}: the feed asks for the whole list`);
+        assert.deepEqual(c.sub().input, { patch: true, maps: true }, "and the poll names no revision either");
         // A delta can't apply on it: the whole list replaces it, and only that copy is kept as a base.
         c.host.push("follow.workspaces-feed", { revision: 80, full: true, workspaces: [listEntry(ws("w6", "Quarry survey, staked"))], removed: [], error: null });
         await step();
@@ -196,7 +196,7 @@ test("a-feed-resumes-from-its-revision: a kept list another build's schemas made
       } finally { c.stop(); }
       const next = await start();
       try {
-        assert.deepEqual(JSON.parse(next.sub().sent), { patch: true, since: 80 }, "the fresh whole list, kept by this build, resumes the next client");
+        assert.deepEqual(JSON.parse(next.sub().sent), { patch: true, maps: true, since: 80 }, "the fresh whole list, kept by this build, resumes the next client");
       } finally { next.stop(); }
     }
   } finally { mock.timers.reset(); g.localStorage = before; }
