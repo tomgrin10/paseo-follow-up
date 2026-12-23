@@ -112,6 +112,15 @@ one-group filter, keyboard walk, Display's filters, search, phones), but its num
 - **Storage and loop.** `server/inbox.ts` stores `inbox.json` (`InboxStore`). `Inbox` turns lifecycle events into
   reducer events (`turnStarted`, `turnEnded`, `permissionRequested`…). `tick()` runs every 15 s from `inboxLoop`
   in `index.server.ts`.
+- **Delegated agents.** A child launched into another workspace reports routine finishes to its parent, even
+  across hosts. Its own ask, permission or failure still appears in Needs you. Turn events get the parent host
+  from the local agent snapshot. The inbox uses the same rule (`inboxParent` in `shared/inbox.ts`) at startup
+  and when it lists rows. A local parent decides by workspace, even with a stale host label. Only when the
+  local daemon confirms the parent is absent and the two known host IDs differ does the inbox treat the
+  launch as remote. A failed or slow lookup (5 s, `parentMs`) leaves the child independent; an answered
+  one is kept 10 minutes. An ask it made in a turn that ended while the worker was down still shows at startup,
+  the first run included, on a card linked to its questions.
+  The inbox never contacts the parent host.
 - **Who wrote a message** (`shared/message-sender.ts`): the one classifier for user-role text. Paseo delivers more
   than the developer's words as user messages, so nothing may treat "user role" as "the developer" without it.
   `messageSender(text)` returns:
@@ -181,6 +190,9 @@ one-group filter, keyboard walk, Display's filters, search, phones), but its num
   over the needs it covers (`needKey`). `workspaceSnoozed()` in `shared/attention.ts` keeps the row in Later until the time passes or a new need
   appears; Bring back now clears it. Every count (the header dot, the pill, Home) goes through `activeNeeds()`, so none
   counts a workspace in Later; the panel's card stays, reading "Later until …". The Undo bar undoes it like an agent's Later. Invariant `snooze-can-wake`.
+- **One path for every Later** (invariant 1231, `later-goes-where-the-need-is`). The row menu, Catch up and ⌘K's Later
+  all call `putOff` (`client/row-actions.ts`), which puts off what `laterTarget` (`shared/attention.ts`) names: the
+  agent's flag, else the workspace's own needs. With neither, Later is off.
 - **A workspace Later under an agent flag.** If the main agent raises a flag while the workspace's own items are in
   Later, the agent's row shows and the workspace Later stays: it covers the workspace's items, which the flag doesn't
   change, and the developer chose its time. The agent's pane lists it under the agent's own Later, one row each
@@ -357,6 +369,10 @@ Queued with when it retries, Retrying, Failed with **Retry**, Not sent) and clea
   message, until Done, the card's Reply or `record_answer` settles it. A card stored as "You replied" while its question is open reads open (`shownBrief`), and the one-time
   repair `reopen-collapsed-briefs-2` reopens it on the server. 2026-12-06: an unrelated message collapsed a card to
   "Answered · You replied" while its question stayed open in Needs you; the same on Action cards.
+- **An archived workspace asks nothing** (invariant 1226, `an-archived-workspace-asks-nothing`). Archiving closes its open
+  questions (`settleArchivedAsks` in `server/questions.ts`, part of `Store.normalize`, so a question an earlier version
+  left open closes at load) and unarchiving opens those same ones again. No agent is woken or told. An answer that
+  arrives anyway is refused with what happened ("This workspace was archived. Your pick wasn't sent."), nothing recorded.
 - **A moot refusal reconciles.** "Already answered", "replaced" and "withdrawn" refusals (`isMoot` in
   `shared/errors.ts`) aren't failures: `runAction`'s `reconcile` refreshes the card instead of offering Retry
   (`tests/stale-brief.test.ts`).

@@ -36,14 +36,14 @@ import { moveData, dataDirs, writeLegacyHeartbeat, type DataMove } from "./serve
 import { isRecovery, withRuntimePrelude, invokeSelf, PLUGIN_ID } from "./shared/legacy";
 import { displayPreferences, followUpRowMigration, rankerEnabled, trustBypassEnabled } from "./shared/display";
 import { DEFAULT_QUESTION_MODE, QUESTION_DEDUPE_MIGRATION, anyAnsweredInChat, dropUnsentAnswers, collapseDuplicateQuestions, questionPreferences, isOpen as questionOpen, type Question, type QuestionMode } from "./shared/questions";
-import { askQuestion, coverNote, needsYouLinks, needsYouQuestions, recordAnswer, settleTaskAsks, syncTaskQuestions, turnQuestionsRecord, withdrawQuestion } from "./server/questions";
+import { askQuestion, coverNote, needsYouLinks, needsYouQuestions, recordAnswer, settleAsks, syncTaskQuestions, turnQuestionsRecord, withdrawQuestion } from "./server/questions";
 import { dismissItem, dismissedNeeds, undoDismissItem } from "./server/dismiss";
 import { developerSetSpec } from "./server/spec";
 import { Cards, CardsStore, cardMedia } from "./server/cards";
 import { ASSISTANT_CARDS, assistantBlockRefusal, cardContents, cardSummary, freshness, type AgentNow } from "./shared/cards";
 import type { PluginServerContext, PluginHandlerContext, PluginHookContext, PluginSessionOpenRequest } from "@getpaseo/plugin/server";
 import type { PluginRpcContract, PluginSubscriptionContract } from "@getpaseo/plugin";
-import { FEED_PACE_MS, ValueFeed, WorkspacesFeed, homeFeedKey } from "./server/feeds";
+import { FEED_PACE_MS, HomeFeed, ValueFeed, WorkspacesFeed } from "./server/feeds";
 import { subscription, type Cleanup } from "./server/subscription";
 import { ContextRequests, contextRecipient, noteRecipient, questionRecipient } from "./server/context-requests";
 import { agentQuestionPrompt, noteQuestionNext, questionHistory, questionsByWorkspace, questionTask } from "./shared/your-questions";
@@ -374,7 +374,7 @@ export default function contribute(host: PluginServerContext) {
     await store.mutate(state => { markInUse(state, agentId, now, opts); });
   };
   const store = new Store(directory, 1_000);
-  store.normalize = settleTaskAsks;
+  store.normalize = settleAsks;
   const onboarding = new OnboardingStore(directory);
   // PR workflow (Graphite or plain GitHub) per repository; scopes.json carries each agent's so its instructions match.
   const prWorkflow = new PrWorkflowStore(directory);
@@ -4345,7 +4345,7 @@ export default function contribute(host: PluginServerContext) {
   };
   // New's dispatches for Home's row: the last hour's (the client drops what its clock says is over), at most 5.
   const homeDispatches = async () => !await gate("dispatch:home") ? [] : (await dispatcher.records().catch(() => [])).filter(r => Date.now() - Date.parse(r.at) < 3_600_000).slice(0, 5);
-  const homeFeed = new ValueFeed({
+  const homeFeed = new HomeFeed({
     read: async () => {
       await requireReady();
       const [items, rank, overseerView] = await Promise.all([shownPriorities(), ranker!.status(), overseerStatus()]);
@@ -4357,7 +4357,6 @@ export default function contribute(host: PluginServerContext) {
         // The installed version: a reconnected or reloaded app learns of an update from the first value (invariant 198).
         version: await selfInstall().then(s => s.version, () => undefined) };
     },
-    key: homeFeedKey,
     // Smart Session's files are watched only while someone looks at Home (server/usage.ts watch()).
     onFirst: () => { usageWatch = usage.watch(() => void homeFeed.changed()); },
     onLast: () => { usageWatch?.close(); usageWatch = null; },
@@ -4415,7 +4414,7 @@ export default function contribute(host: PluginServerContext) {
   };
   serve(rpc.workspacesFeed, (input, push) => workspacesFeed.serve(input.since, push, { patch: input.patch }));
   serve(rpc.inboxFeed, (_input, push) => inboxFeed.serve(push));
-  serve(rpc.homeFeed, (_input, push) => homeFeed.serve(push));
+  serve(rpc.homeFeed, (input, push) => homeFeed.serve(push, { patch: input.patch }));
   serve(rpc.displayFeed, (_input, push) => displayFeed.serve(push));
   serve(rpc.settingsFeed, (_input, push) => settingsFeed.serve(push));
   // The PR stats page (docs/pr-stats.md): one feed per repository on screen. While a subscriber is open the repository
