@@ -25,6 +25,8 @@ transport files and nothing else, so another channel fits later without new conc
 - **Backoff.** A failed request waits 1 s, doubling up to 60 s with jitter. Telegram's 429 `retry_after` wins when
   it is longer. A 409 (another poller or a webhook holds the bot) is `conflict` and waits the maximum. A 401/404
   (the token is wrong or revoked) is `unauthorized`: polling stops until the token changes.
+- **Every call has a limit.** 15 s, plus the long-poll wait for `getUpdates` and time for an upload's size. It covers
+  the answer's body, so an answer that stalls after its headers ends too and counts as a network failure.
 - **The token never leaves the API module.** It is part of every request URL (`/bot<token>/...`), so every error,
   log line and status goes through `redact`. A network failure, a timeout or an API error never carries it
   (tests/telegram-poller.test.ts forces each one).
@@ -328,7 +330,7 @@ The developer chose (Q315, 2026-12-16): the Assistant's words go to Telegram eve
 ### Tests
 
 `tests/support/fake-telegram.ts` is a local fake of the Bot API on 127.0.0.1. It serves `getMe`, a real long-polling
-`getUpdates` that answers early when a test pushes an update, and `sendMessage`. It can also fail calls on purpose and serve files (`addFile`) for `getFile` and the download. `tests/support/ogg.ts` builds real OGG/Opus notes of any length without an encoder (each packet a 20 ms frame of silence). `tests/support/fake-dictation.ts` is a fake engine that counts the parts it gets.
+`getUpdates` that answers early when a test pushes an update, and `sendMessage`. It can also fail calls on purpose, stall an answer after its headers (`stall`) and serve files (`addFile`) for `getFile` and the download. `tests/support/ogg.ts` builds real OGG/Opus notes of any length without an encoder (each packet a 20 ms frame of silence). `tests/support/fake-dictation.ts` is a fake engine that counts the parts it gets.
 Tests and CI never call the real API. Every name and number in them is invented.
 
 ## Slack

@@ -28,6 +28,8 @@ export type FakeTelegram = {
   push(update: Omit<TgUpdate, "update_id"> & { update_id?: number }): TgUpdate;
   /** The next `count` calls to `method` answer with this status and description. */
   fail(method: string, status: number, description: string, count?: number, extra?: Record<string, unknown>): void;
+  /** The next `count` calls to `method` answer their headers and the start of a body, then nothing more. */
+  stall(method: string, count?: number): void;
   /** Serve a file through getFile and /file/bot<token>/<path>, sent in `piece`-byte writes. Returns its file_id. */
   addFile(bytes: Uint8Array, piece?: number): string;
   /** Requests currently held open by getUpdates. */
@@ -40,6 +42,7 @@ export async function fakeTelegram({ token = "4242:fake-token-for-the-tests-only
   const sent: (TgMessage & { text: string; options?: Record<string, unknown> })[] = [];
   const updates: TgUpdate[] = [];
   const failures: { method: string; status: number; description: string; count: number; extra?: Record<string, unknown> }[] = [];
+  const stalls = new Map<string, number>();
   const waiters = new Set<() => void>();
   let nextUpdate = 1000;
   let nextMessage = 1;
@@ -91,6 +94,8 @@ export async function fakeTelegram({ token = "4242:fake-token-for-the-tests-only
     if (given !== token && !alsoTokens.includes(given)) return send(401, { ok: false, error_code: 401, description: "Unauthorized" });
     const failure = failures.find(f => f.method === method && f.count > 0);
     if (failure) { failure.count--; return send(failure.status, { ok: false, error_code: failure.status, description: failure.description, ...(failure.extra ?? {}) }); }
+    const stalled = stalls.get(method) ?? 0;
+    if (stalled > 0) { stalls.set(method, stalled - 1); res.writeHead(200, { "content-type": "application/json" }); res.write('{"ok":true,'); return; }
     switch (method) {
       case "getMe": return send(200, { ok: true, result: bot });
       case "getUpdates": {
@@ -174,6 +179,7 @@ export async function fakeTelegram({ token = "4242:fake-token-for-the-tests-only
       return full;
     },
     fail(method, status, description, count = 1, extra) { failures.push({ method, status, description, count, extra }); },
+    stall(method, count = 1) { stalls.set(method, count); },
     addFile(bytes, piece = 4096) { const id = `file${files.size + 1}`; files.set(`voice/${id}.oga`, { bytes, piece }); return id; },
     open: () => held,
     async close() { for (const wake of [...waiters]) wake(); server.closeAllConnections(); await new Promise<void>(resolve => server.close(() => resolve())); },
