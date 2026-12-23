@@ -767,6 +767,11 @@ an open brief card, the PR controls and Summary's pending back-off. A created-ag
 stream on 0.16 (`watchAgent` in `client/home-view.ts`) and polls `follow.created-items` every 20 s on 0.15. Clock
 ticks (ages, the pill's 60 s re-render) make no RPC.
 
+**A run of changes** (`feeds-pace-a-burst`). The list's and Needs you's feeds push a change at once, and while changes
+keep coming at most every `FEED_PACE_MS` (250 ms, `server/feeds.ts`), with everything that moved since. So a pass over
+every workspace, which saves them one by one, is a few pushes a second and not one per workspace. A client that just
+subscribed and a read the developer asked for never wait.
+
 **What a feed costs on a slow link** (invariant 253, `a-change-sends-only-what-changed`). The live store subscribes
 with `patch: true`, so a change inside a busy workspace arrives as the items that moved, not its whole entry
 ([architecture](architecture.md)). Home's extras open Paseo's agent subscription with a one-agent first page
