@@ -22,9 +22,9 @@ export const MCP_PROXY = "paseo-mcp-proxy";
 const LISTED = "lerenn/mcp-proxy";
 /** Where the listed version says it has the RPC Follow-up reads it by. */
 const CONTRACT = { file: "shared/contracts.ts", has: '"mcp-proxy.endpoint"' } as const;
-/** A server that signs in with no app of one's own, by the row it answers. */
+/** A server that signs in with no app of one's own, by the row it answers. FOLLOW_UP_LINEAR_MCP points harness daemons at a fake. */
 export const PROXY_SERVICES: Readonly<Partial<Record<ConnectService, { name: string; title: string; url: string }>>> = {
-  linear: { name: "linear", title: "Linear", url: "https://mcp.linear.app/mcp" },
+  linear: { name: "linear", title: "Linear", url: process.env.FOLLOW_UP_LINEAR_MCP ?? "https://mcp.linear.app/mcp" },
 };
 
 const endpointReply = z.object({ url: z.string().optional(), keyFile: z.string().optional() });

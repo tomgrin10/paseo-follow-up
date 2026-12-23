@@ -71,9 +71,9 @@ export const canOpenInPaseo = (workspaceId: string | null | undefined): boolean 
  */
 export function openInPaseo(url: string, workspaceId: string | null | undefined): boolean {
   const browser = browsers[browsers.length - 1];
-  if (!browser || !workspaceId) return false;
-  browser.open({ url, workspaceId, ...(browser.serverId ? { serverId: browser.serverId } : {}) });
-  return true;
+  if (!browser || !workspaceId || !safeLink(url)) return false;
+  // Paseo throws when the workspace isn't on this host any more.
+  try { browser.open({ url, workspaceId, ...(browser.serverId ? { serverId: browser.serverId } : {}) }); return true; } catch { return false; }
 }
 
 /** Fire and forget: what every link press does. */

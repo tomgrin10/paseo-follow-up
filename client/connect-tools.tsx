@@ -146,7 +146,7 @@ export function ConnectTools({ theme, c, compact, onConnected, hideWhenDone = fa
     // A browser lets a page open only in the press itself: an empty tab now, the sign-in once MCP Proxy answers.
     const soon = usual || !paseoTab ? openLinkSoon() : null;
     const url = (await send(r.service))?.rows.find(x => x.id === r.id)?.url;
-    if (!url) soon?.cancel(); else if (soon) soon.go(url); else openInPaseo(url, tabIn);
+    if (!url) soon?.cancel(); else if (soon) soon.go(url); else if (!openInPaseo(url, tabIn)) openLinkQuietly(url);
   };
   const onPress = (r: ConnectRow) => {
     if (r.by === "mcp-proxy" && !r.server) { void signIn(r, false); return; }
