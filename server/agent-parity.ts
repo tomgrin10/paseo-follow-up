@@ -76,6 +76,8 @@ export type RpcTool = {
   guard?: (args: Record<string, any>, caller: string) => string | null;
   /** A read's answer as the agent gets it, from the RPC's answer and the tool's arguments (bounding a list that grows). */
   view?: (out: any, args: Record<string, any>) => unknown;
+  /** Its RPC does one thing once however often it runs with one input (a reply id): a failed confirm keeps its plan, so the same planId tries again. */
+  again?: true;
   /** Arguments that are secrets (a row's field value): the dry run shows them as "(hidden)", never their text. */
   hidden?: readonly string[];
 };
@@ -239,7 +241,7 @@ export const RPC_TOOLS: readonly RpcTool[] = [
     toRpc: a => ({ workspaceId: a.workspaceId, questionId: a.questionId, choice: a.choice, words: a.words, action: "send", ...(a.images ? { images: a.images } : {}) }) },
   // dismissing-anything-in-needs-you-sends-the-agent-nothing: the small x on every Needs-you item and brief.
   { name: "dismiss_item", rpc: "follow.dismiss", kind: "planned",
-    input: z.strictObject({ workspaceId: id.optional(), key: z.string().min(1).max(400).optional(), agentId: id.optional(), issue: z.string().max(30).optional(), compass: z.string().min(1).max(80).optional(), alert: z.string().min(3).max(200).optional(), undo: z.boolean().optional(), ...confirm }),
+    input: z.strictObject({ workspaceId: id.optional(), key: z.string().min(1).max(400).optional(), agentId: id.optional(), issue: z.string().max(240).optional(), compass: z.string().min(1).max(80).optional(), alert: z.string().min(3).max(200).optional(), undo: z.boolean().optional(), ...confirm }),
     toRpc: a => ({ ...(a.agentId ? { agentId: a.agentId } : a.issue ? { issue: a.issue } : a.compass ? { compass: a.compass } : a.alert ? { alert: a.alert } : { workspaceId: a.workspaceId, key: a.key }), ...(a.undo ? { undo: true } : {}) }),
     guard: (a, caller) => a.agentId === caller ? "dismiss_item dismisses another agent's brief for the developer; your own brief is the developer's to dismiss." : null },
   // Another plugin's Needs-you row (shared/alerts.ts): its one button, run on the plugin that sent it.
@@ -250,8 +252,8 @@ export const RPC_TOOLS: readonly RpcTool[] = [
     guard: a => typeof a.id === "string" && a.id.startsWith("follow-up/secret:") ? "A secret request is the developer's to fill: they paste the value in Needs you, so it never passes through an agent. Remove it with dismiss_item if it isn't needed." : null,
     input: z.strictObject({ id: z.string().min(3).max(200).optional(), value: z.string().max(4000).optional(), ...confirm }) },
   // everything-in-needs-you-takes-a-reply: the Reply on any Needs-you row, old task or shown card.
-  { name: "reply_item", rpc: "follow.reply-item", kind: "planned",
-    input: z.strictObject({ workspaceId: id.optional(), key: z.string().min(1).max(400).optional(), task: id.optional(), card: id.optional(), alert: z.string().min(3).max(400).optional(), issue: z.string().min(1).max(60).optional(), words: z.string().trim().min(1).max(ITEM_REPLY_MAX).optional(), images: imagePaths, ...confirm }),
+  { name: "reply_item", rpc: "follow.reply-item", kind: "planned", again: true,
+    input: z.strictObject({ workspaceId: id.optional(), key: z.string().min(1).max(400).optional(), task: id.optional(), card: id.optional(), alert: z.string().min(3).max(400).optional(), issue: z.string().min(1).max(240).optional(), words: z.string().trim().min(1).max(ITEM_REPLY_MAX).optional(), images: imagePaths, ...confirm }),
     toRpc: a => ({ target: a.alert ? { alert: a.alert } : a.issue ? { issue: a.issue } : { workspaceId: a.workspaceId, ...(a.key ? { key: a.key } : a.task ? { task: a.task } : { card: a.card }) }, words: a.words, replyId: randomUUID(), ...(a.images ? { images: a.images } : {}) }) },
   { name: "dismiss_question", rpc: "follow.dismiss-question", kind: "planned",
     input: z.strictObject({ workspaceId: id.optional(), questionId: z.string().regex(QUESTION_REF).optional(), undo: z.boolean().optional(), ...confirm }),

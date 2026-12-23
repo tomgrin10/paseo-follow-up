@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { Platform, View, type TextInput } from "react-native";
 import { AttachImageButton, ImageAttachmentsRow, ImageField, useImageAttachments } from "./image-attach";
 import { imageTargetKey, type ImageTarget } from "../shared/images";
+import type { ReplyTarget } from "../shared/item-reply";
 import { dropUnsent, keepUnsent, unsent } from "./unsent-images";
 import { useDraftText } from "./draft-text";
 import { clearDraft } from "./reply-draft";
@@ -19,11 +20,13 @@ import { useCaret, useComposerDictation } from "./dictation";
 
 /** The reply box. Sending is the developer writing to the agent, which clears Needs you (binding rule). */
 const REPLY_HINT = "Sending clears Needs you. Read & next moves on without a reply.";
-export function ReplyBox({ theme, compact, agentName, onSend, placeholder = "Answer in your own words", hint = REPLY_HINT, focus = 0, onFocusChange, docked = true, target, draft }: { theme: Theme; compact: boolean; agentName: string;
+export function ReplyBox({ theme, compact, agentName, onSend, placeholder = "Answer in your own words", hint = REPLY_HINT, focus = 0, onFocusChange, docked = true, target, about, draft }: { theme: Theme; compact: boolean; agentName: string;
   /** `images`: the pasted images (every-agent-field-takes-images), sent with the words through Paseo's own send. */
   onSend: (text: string, images?: { data: string; mimeType: string }[]) => Promise<void>; placeholder?: string; hint?: string | null; focus?: number; onFocusChange?: (focused: boolean) => void; docked?: boolean;
   /** Who reads it, so a recipient that can't take images says so before Send. */
   target: ImageTarget | null;
+  /** The item its words are about, when they go through follow.reply-item: the worker says who gets them, so it checks the images too. */
+  about?: ReplyTarget;
   /** An agent whose draft this box keeps (client/reply-draft.ts): its words shared with the agent's composer where
    * Paseo allows, its images kept here, both surviving a fold, leaving and a reload, cleared on Send. */
   draft?: string }) {
@@ -31,7 +34,7 @@ export function ReplyBox({ theme, compact, agentName, onSend, placeholder = "Ans
   // A send under way keeps its words and images under the recipient's key until Paseo takes it (client/unsent-images.ts):
   // after a failure the box shows them again, even if it was closed and opened again, and Send sends them again.
   const keep = target ? `reply:${imageTargetKey(target)}` : undefined;
-  const img = useImageAttachments({ target, keep, draft });
+  const img = useImageAttachments({ target: about ? { kind: "reply", about } : target, keep, draft });
   const inputRef = useRef<TextInput | null>(null);
   // The composer the `/` list floats above (the-slash-list-floats).
   const composerRef = useRef<View | null>(null);

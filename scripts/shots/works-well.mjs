@@ -23,7 +23,7 @@ async function worksWellShots({ shoot, call, home, cli }) {
   const sizes = [["phone", PHONE], ["1440", DESKTOP]];
   const themes = ["light", "dark"];
   /** Scrolls the nearest scroller so `text` sits a third of the way down (never the whole page: Paseo's phone sheet). */
-  const centre = async (page, text) => page.getByText(text, { exact: true }).filter({ visible: true }).first().evaluate(el => {
+  const centre = async (page, text) => page.getByText(text, { exact: typeof text === "string" }).filter({ visible: true }).first().evaluate(el => {
     let box = el.parentElement;
     while (box && !(box.scrollHeight > box.clientHeight + 4 && /auto|scroll/.test(getComputedStyle(box).overflowY))) box = box.parentElement;
     if (box) box.scrollTop += el.getBoundingClientRect().top - box.getBoundingClientRect().top - box.clientHeight / 4;
@@ -47,7 +47,7 @@ async function worksWellShots({ shoot, call, home, cli }) {
       if (setup) await shoot(`works-well-${state}-setup-${device}-${theme}`, vp, theme, async page => {
         const step = before || state === "all" ? "send" : "works";
         await inSetup(page, vp, step);
-        if (step === "works") { await page.getByText("Works well with", { exact: true }).filter({ visible: true }).first().waitFor(); await page.waitForTimeout(1500); if (vp.width < 768) { await centre(page, "MCP Proxy"); await page.waitForTimeout(400); } }
+        if (step === "works") { await page.getByText("Works well with", { exact: true }).filter({ visible: true }).first().waitFor(); await page.waitForTimeout(1500); if (vp.width < 768) { await centre(page, /^MCP Proxy/); await page.waitForTimeout(400); } }
         else { await page.getByText("Not installed", { exact: false }).filter({ visible: true }).first().waitFor({ timeout: 30000 }).catch(() => {}); await page.waitForTimeout(1200); }
       });
       if (settings) await shoot(`works-well-${state}-settings-${device}-${theme}`, vp, theme, async page => {

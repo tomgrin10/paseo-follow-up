@@ -13,7 +13,7 @@ import { DockedPane } from "./docked-pane";
 import { HintBubble, HintIcon, useHint } from "./hint";
 import { QuestionBody } from "./questions";
 import { ReplyBox } from "./reply-box";
-import { ItemReplyForm, ItemReplyLink, useSendItemReply, type ItemReplyOf } from "./item-reply";
+import { ItemReplyForm, ItemReplyLink, ReplyMark, useSendItemReply, type ItemReplyOf } from "./item-reply";
 import { repliedAt, replyKey } from "../shared/item-reply";
 import { useWorkspace } from "./workspace-data";
 import type { LiveStore } from "./live";
@@ -142,9 +142,9 @@ export function ShownCard({ card, workspace: w, theme, compact, now, place = "vi
 }
 
 /** A card's Reply: to the agent that made it, or the workspace's main agent when that one is gone (the worker picks). */
-function cardReplyOf(card: Pick<ViewCard, "id" | "title" | "by">, w: Pick<Workspace, "id" | "replies">): ItemReplyOf {
+function cardReplyOf(card: Pick<ViewCard, "id" | "title">, w: Pick<Workspace, "id" | "replies">): ItemReplyOf {
   const target = { workspaceId: w.id, card: card.id };
-  return { target, title: card.title, agentId: card.by, repliedAt: repliedAt(w.replies, replyKey(target), card.title) };
+  return { target, title: card.title, repliedAt: repliedAt(w.replies, replyKey(target), card.title) };
 }
 
 /** A card the view knows about (`shownCards`) whose content is still loading: its title, folded, never a jump. */
@@ -208,8 +208,9 @@ export function CardScreen({ params, theme, layout, live, navigation }: PluginSc
   const dock = (card && w) ? () => <View style={{ paddingHorizontal: pad, paddingTop: 10, paddingBottom: 12 }}>
     {/* Docked under its own card: no row pointing back at it, no More context (the card is the context). */}
     {question ? <CardHere.Provider value={card.id}><QuestionBody workspace={w as never} question={question as never} theme={theme} compact={compact} now={now} moreContext={false} titled={false} /></CardHere.Provider>
-      : <ReplyBox theme={theme} compact={compact} agentName={card.byTitle?.trim() || "the agent"} hint={null} placeholder="Message the agent about this" target={{ kind: "agent", agentId: card.by }}
-        onSend={async (words, images) => { await sendReply({ target: { workspaceId: w.id, card: card.id }, title: card.title }, words, images); }} />}
+      : <><ReplyMark reply={cardReplyOf(card, w)} theme={theme} compact={compact} style={{ paddingHorizontal: compact ? 12 : 14 }} />
+      <ReplyBox theme={theme} compact={compact} agentName={card.byTitle?.trim() || "the agent"} hint={null} placeholder="Message the agent about this" target={{ kind: "agent", agentId: card.by }} about={cardReplyOf(card, w).target}
+        onSend={async (words, images) => { await sendReply(cardReplyOf(card, w), words, images); }} /></>}
   </View> : undefined;
   return <View style={{ flex: 1, backgroundColor: c.surface0 }}>
     <DockedPane compact={compact} dock={dock} dockFrameStyle={{ borderTopWidth: 1, borderTopColor: c.border, backgroundColor: c.surface0 }} style={{ flex: 1 }} contentContainerStyle={{ padding: pad, paddingBottom: 24 }}>
