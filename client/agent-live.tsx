@@ -2,7 +2,7 @@
 // detail pane, Catch up, the workspace view and the peek, so none of them imports Home for it (invariant 357).
 import { useEffect, useMemo, useState } from "react";
 import { Platform, View } from "react-native";
-import { CopyButton } from "./copy-text";
+import { CopyBlock } from "./copy-text";
 import { Text } from "./text";
 import { usePaseo } from "@getpaseo/plugin/client";
 import { ownerPaseoForAgent } from "./fleet";
@@ -51,7 +51,7 @@ export function PermissionBlock({ p, theme, compact, busy, primary, onRespond, n
       <Icon name="ShieldQuestion" size={15} color={c.statusWarning} />
       <Text style={[t.label, { color: c.statusWarning, flex: 1 }]}>{p.title || `Wants to use ${p.name}`}</Text>
     </View>
-    {!!command && <View style={{ flexDirection: "row", alignItems: "flex-start", gap: 4, paddingLeft: 10, paddingVertical: compact ? 0 : 4,  borderRadius: 7, backgroundColor: flat ? c.surface2 : c.surface0 }}><Text selectable style={[t.body, { fontFamily: mono, flex: 1, minWidth: 0, paddingVertical: compact ? 12 : 5 }, Platform.OS === "web" ? { whiteSpace: "pre-wrap", overflowWrap: "anywhere", wordBreak: "break-all" } as object : null]}>{command}</Text><CopyButton text={command} colors={c} compact={compact} /></View>}
+    {!!command && <CopyBlock text={command} colors={c} style={{ borderRadius: 7, backgroundColor: flat ? c.surface2 : c.surface0 }}><Text selectable style={[t.body, { fontFamily: mono }, Platform.OS === "web" ? { whiteSpace: "pre-wrap", overflowWrap: "anywhere", wordBreak: "break-all" } as object : null]}>{command}</Text></CopyBlock>}
     {compact ? <>
       {note !== null && <Text style={t.meta}>{note ?? "Allow runs it once. Deny stops it; reply below with what to do instead."}</Text>}
       {extra.map(a => <Button key={a.id} theme={theme} compact grow title={a.label} disabled={busy} onPress={() => onRespond({ behavior: a.behavior, selectedActionId: a.id })} />)}
