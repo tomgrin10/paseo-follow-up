@@ -2,6 +2,7 @@ import type { TreeCounts } from "./agent-tree";
 import { realPrError } from "./pr-error";
 import { z } from "zod";
 import { briefAsks, briefSchema, cardHoldsRow, BRIEF_KINDS, BRIEF_SOURCES, BRIEF_STATES, reviewersBriefPr, reviewersBriefWithdrawn } from "./brief";
+import { dateFormat, dateText } from "./kept-intl";
 export { reviewersBriefPr, reviewersBriefWithdrawn };
 import { agentMergesKey, developerMerges } from "./pr-workflow";
 import { parsePrKey, refOf, prRef, KEY_PREFIX_SOURCE } from "./forge";
@@ -554,7 +555,7 @@ export function age(iso: string | null | undefined, now: number): string {
  * offset, including across a daylight-saving change between now and then.
  */
 function zonedAt(now: Date, timeZone: string, dayOffset: number, hour: number): Date {
-  const parts = (t: Date) => Object.fromEntries(new Intl.DateTimeFormat("en-US", { timeZone, hourCycle: "h23", year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", second: "2-digit" })
+  const parts = (t: Date) => Object.fromEntries(dateFormat("en-US", { timeZone, hourCycle: "h23", year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", second: "2-digit" })
     .formatToParts(t).map(p => [p.type, Number(p.value)])) as Record<string, number>;
   const offset = (t: Date) => { const p = parts(t); return Date.UTC(p.year, p.month - 1, p.day, p.hour, p.minute, p.second) - Math.floor(t.getTime() / 1000) * 1000; };
   const today = parts(now);
@@ -633,9 +634,9 @@ export function wakeLabel(snooze: Snooze, now: number): string {
   if (!Number.isFinite(at.getTime())) return "";
   const sameDay = new Date(now).toDateString() === at.toDateString();
   const next = new Date(now); next.setDate(next.getDate() + 1);
-  const time = at.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", hour12: false });
+  const time = dateText(at, [], { hour: "2-digit", minute: "2-digit", hour12: false });
   // "Tomorrow 09:00" reads back as "tomorrow 09:00", not the weekday the developer has to work out.
-  return sameDay ? time : next.toDateString() === at.toDateString() ? `tomorrow ${time}` : `${at.toLocaleDateString([], { weekday: "short" })} ${time}`;
+  return sameDay ? time : next.toDateString() === at.toDateString() ? `tomorrow ${time}` : `${dateText(at, [], { weekday: "short" })} ${time}`;
 }
 
 /** An optimistic action queued while the host was unreachable. */

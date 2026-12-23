@@ -18,6 +18,7 @@ import { CopyBlock } from "./copy-text";
 import { Pressable, Text } from "./text";
 import { openLinkQuietly } from "./open-link";
 import { withAlpha, type Colors } from "./theme";
+import { dateText } from "../shared/kept-intl";
 
 const stateKey = ["follow-up", "source-setup-state"];
 
@@ -72,7 +73,7 @@ export function SetupProvider({ theme, send, children }: SetupCtx & { children: 
 const mono = "ui-monospace, Menlo, monospace";
 /** Every setup card's frame: the panel scrolls the newest one into view (web). */
 export const SETUP_CARD_ID = "follow-up-setup-card";
-const clock = (iso: string) => { try { return new Date(iso).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }); } catch { return ""; } };
+const clock = (iso: string) => { try { return dateText(new Date(iso), [], { hour: "2-digit", minute: "2-digit" }); } catch { return ""; } };
 
 function Frame({ c, compact, icon, title, tone, children }: { c: Colors; compact: boolean; icon: string; title: string; tone?: string; children?: ReactNode }) {
   const t = text(c, compact);

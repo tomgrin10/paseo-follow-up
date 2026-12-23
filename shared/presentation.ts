@@ -2,6 +2,7 @@ import { settled, statusKnown } from "./model";
 import { recordedSettled } from "./finished";
 import type { ListPr as Pr } from "./list";
 import { deployed, deployState } from "./follow-up";
+import { dateText } from "./kept-intl";
 
 export const graphitePrUrl = (pr: { repo: string; number: number }): string => `https://app.graphite.com/github/pr/${pr.repo}/${pr.number}`;
 
@@ -82,7 +83,7 @@ export function orderedStacks<P extends Pr>(prs: P[], done: (pr: Pr) => boolean 
 export function githubWaitLine(w: { githubWait?: { until: string } | null }, now: number): { title: string; detail: string; label: string } | null {
   const until = Date.parse(w.githubWait?.until ?? "");
   if (!Number.isFinite(until) || until <= now) return null;
-  const at = new Date(until).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+  const at = dateText(new Date(until), [], { hour: "numeric", minute: "2-digit" });
   // "updates", not "checks": this card also shows CI checks. "Limit", not "budget": GitHub's own word.
   const title = `GitHub limit low · updates again at ${at}`;
   const detail = "Follow-up paused to leave the rest to your agents. PR statuses here may be behind.";

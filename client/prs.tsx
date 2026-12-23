@@ -80,6 +80,7 @@ import { IssuesView } from "./issue-triage";
 import { PrsFleetRouter, prsPageKey, usePrsFleet, type PrsCopy, type PrsFleet } from "./prs-fleet";
 import { isKeptPrs, keptPrs, notePrsRead, onKeptPrs } from "./prs-kept";
 import { hoverTitle } from "./hover-title";
+import { dateText } from "../shared/kept-intl";
 
 /**
  * The Pull requests page (screen `prs`, docs/prs.md#the-pull-requests-page). Every open PR the developer is on, in
@@ -676,7 +677,7 @@ const builtIn = (s: Section) => s.id !== "all" && !s.custom;
 /** When the list last read GitHub, or why it can't; null while its first read is out (the header shows a skeleton bar). */
 function metaLine(v: PrInboxView | undefined, now: number): string | null {
   if (!v) return null;
-  if (v.waitUntil && v.waitUntil > now) return `GitHub limit low · updates again at ${new Date(v.waitUntil).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}`;
+  if (v.waitUntil && v.waitUntil > now) return `GitHub limit low · updates again at ${dateText(new Date(v.waitUntil), [], { hour: "numeric", minute: "2-digit" })}`;
   // A GitLab host's error already names its host (server/pr-inbox.ts); GitHub's is said here.
   if (v.error) return /^GitLab\b/.test(v.error) ? v.error : `Couldn't read GitHub: ${v.error}`;
   // Invariant 819: no static loading words while the first read is out; the header draws a skeleton bar.

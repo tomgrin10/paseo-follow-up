@@ -31,6 +31,7 @@ import type { LayoutChangeEvent } from "react-native";
 import { useText } from "./i18n";
 import { FleetNeeds } from "./fleet-view";
 import type { HomeSources } from "./home-data";
+import { dateText } from "../shared/kept-intl";
 
 type Hover = { hovered?: boolean; pressed?: boolean; focused?: boolean };
 type Nav = { openWorkspace(r: { workspaceId: string }): void } | null | undefined;
@@ -66,7 +67,7 @@ export function useDailyMessage(revision: string): { view: DayView | null; error
   return { view, error, regenerate, seen };
 }
 
-const clockOf = (iso: string, timeZone?: string) => new Date(iso).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit", ...(timeZone ? { timeZone } : {}) });
+const clockOf = (iso: string, timeZone?: string) => dateText(new Date(iso), "en-GB", { hour: "2-digit", minute: "2-digit", ...(timeZone ? { timeZone } : {}) });
 
 /**
  * A section header in Home's small caps (the kit's desktop `section`, Follow-up's one group-head style), on desktop and

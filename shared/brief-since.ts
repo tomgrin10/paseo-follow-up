@@ -1,5 +1,6 @@
 import { WEEKDAYS, priorityName, refsOf, zoned, type QueueChange, type RaisedNeed } from "./linear-queue";
 import type { CompassSince, CompassSinceLine } from "./nobody";
+import { dateText } from "./kept-intl";
 
 /**
  * The Morning brief's "Since" block and queue screen, as words (docs/morning-brief.md#in-the-brief). Pure: the client
@@ -44,7 +45,7 @@ export function sinceWords(since: string | null, now: number, timeZone: string):
   if (a.day === b.day) return `Since ${String(a.hour).padStart(2, "0")}:${String(a.minute).padStart(2, "0")}`;
   if (zoned(now - DAY, timeZone).day === a.day) return "Since yesterday";
   if (now - t < 6 * DAY) return `Since ${WEEKDAY_NAME[a.weekday]}`;
-  return `Since ${new Date(t).toLocaleDateString("en-US", { month: "short", day: "numeric", timeZone })}`;
+  return `Since ${dateText(new Date(t), "en-US", { month: "short", day: "numeric", timeZone })}`;
 }
 
 /** A due date (YYYY-MM-DD) as the brief says it: "today", "tomorrow", "Wed" within the week, else "Nov 30". */
@@ -56,7 +57,7 @@ export function dueWords(due: string, now: number, timeZone: string): string {
   if (Number.isNaN(t)) return due;
   const days = Math.round((t - Date.parse(`${today}T12:00:00Z`)) / DAY);
   if (days > 1 && days < 7) return WEEKDAYS[new Date(t).getUTCDay()]!;
-  return new Date(t).toLocaleDateString("en-US", { month: "short", day: "numeric", timeZone: "UTC" });
+  return dateText(new Date(t), "en-US", { month: "short", day: "numeric", timeZone: "UTC" });
 }
 
 const urgentOrHigh = (p: number) => p === 1 || p === 2;
@@ -175,14 +176,14 @@ export function openedAge(createdAt: string | null, now: number, timeZone: strin
   const t = createdAt ? Date.parse(createdAt) : NaN;
   if (Number.isNaN(t)) return null;
   const a = zoned(t, timeZone), b = zoned(now, timeZone);
-  const exact = new Date(t).toLocaleString("en-US", { month: "short", day: "numeric", year: "numeric", hour: "2-digit", minute: "2-digit", hourCycle: "h23", timeZone }).replace(/, (\d\d:\d\d)$/, " at $1");
+  const exact = dateText(new Date(t), "en-US", { month: "short", day: "numeric", year: "numeric", hour: "2-digit", minute: "2-digit", hourCycle: "h23", timeZone }).replace(/, (\d\d:\d\d)$/, " at $1");
   // Whole calendar days between the two days in the zone (noon UTC of each day, so no DST hour moves it).
   const days = Math.round((Date.parse(`${b.day}T12:00:00Z`) - Date.parse(`${a.day}T12:00:00Z`)) / DAY);
   if (days <= 0) return { age: "today", exact };
   if (days === 1) return { age: "yesterday", exact };
   if (days < RELATIVE_DAYS) return { age: `${days} days ago`, exact };
   const sameYear = a.day.slice(0, 4) === b.day.slice(0, 4);
-  return { age: new Date(t).toLocaleDateString("en-US", { month: "short", day: "numeric", ...(sameYear ? {} : { year: "numeric" }), timeZone }), exact };
+  return { age: dateText(new Date(t), "en-US", { month: "short", day: "numeric", ...(sameYear ? {} : { year: "numeric" }), timeZone }), exact };
 }
 
 /**

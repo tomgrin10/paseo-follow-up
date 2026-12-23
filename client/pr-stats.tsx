@@ -21,6 +21,7 @@ import { Pressable, Text } from "./text";
 import { withAlpha } from "./theme";
 import { Disc } from "./pr-detail";
 import { STABLE_GUTTER } from "./scroll-gutter";
+import { dateText } from "../shared/kept-intl";
 
 /**
  * The PR stats page (Home's view `stats`, docs/pr-stats.md#the-page): the leaderboard. One row per person with
@@ -382,7 +383,7 @@ export function PersonView({ theme, compact, out, login }: { theme: Theme; compa
         line={p.waiting ? `waiting ${p.wait === null ? "" : durationWords(p.wait)} for a first review` : [p.wait === null ? "no review yet" : `first review ${durationWords(p.wait)}${p.firstResponder ? ` by ${p.firstResponder}` : ""}`, p.merged ? "merged" : p.state === "C" ? "closed" : "open", p.size].join(" · ")} />} />
         : <Text style={t.meta}>None in this period.</Text>}
       <Text style={t.section}>{`Reviews by ${login}`}</Text>
-      {d.reviewed.length ? <PagedRows items={d.reviewed} {...fold} noun="reviews" row={r => <PrLine key={`r${r.number}`} theme={theme} compact={compact} repo={out.repo ?? ""} number={r.number} url={r.url} title={r.title} line={`${r.author ? `by ${r.author} · ` : ""}${new Date(r.at * 1000).toLocaleDateString("en-US", { month: "short", day: "numeric", timeZone: out.timeZone })}`} />} />
+      {d.reviewed.length ? <PagedRows items={d.reviewed} {...fold} noun="reviews" row={r => <PrLine key={`r${r.number}`} theme={theme} compact={compact} repo={out.repo ?? ""} number={r.number} url={r.url} title={r.title} line={`${r.author ? `by ${r.author} · ` : ""}${dateText(new Date(r.at * 1e3), "en-US", { month: "short", day: "numeric", timeZone: out.timeZone })}`} />} />
         : <Text style={t.meta}>None in this period.</Text>}
     </>}
   </View>;
