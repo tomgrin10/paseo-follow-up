@@ -9,6 +9,9 @@
    shipped code, so a paired probe gets a floor from an older tree too. SIGUSR2 kills a process with no handler, so only a
    worker whose handler says it is ready is signalled. A floor that couldn't be read is `null` with its reason
    (`forcedFloorWhy`), never the natural floor, the median or an older answer; `scale-readings` prints it apart from the
-   natural floor. A floor misses more short-lived garbage: the idle median still shows that.
+   natural floor. Samples are taken until `FLOOR_SAMPLES` lie past `FLOOR_SETTLE_MS` (`floorSamples`, at most
+   `FLOOR_MAX_TRIES`): a timer can fire a millisecond early, and taking exactly four then lost the reading, and with it a
+   whole probe pair. With too few, the scale-diag line gives each sample's time after the collection
+   (`forcedFloorSamples`). A floor misses more short-lived garbage: the idle median still shows that.
    `scale-readings` also prints the share of late readings (`lateShare`), which read higher on the same tree, so a change
    that only moves runs from early to late is seen. Guarded by `tests/scale-forced-floor.test.ts`.

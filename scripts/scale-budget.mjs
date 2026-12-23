@@ -384,8 +384,29 @@ export function idleFloorMb(floors) {
  * full collection (scripts/scale-forced-gc.cjs) and reads the floor the same way: FLOOR_SAMPLES samples from
  * FLOOR_SETTLE_MS after it. `answer` is the worker's reply (null: none came), `timed` the samples since. A reading is
  * { mb, why: null }, or { mb: null, why } with the reason: never a natural floor, the median or an older answer instead.
+ * Too few samples also gives `samples`: each one's ms after the collection and its MB (null: it couldn't be read).
  */
 export const FORCED_GC_WAIT_MS = FLOOR_SETTLE_MS * 10;
+/** Between two of the forced floor's samples, and the most it takes: a worker that never gives enough still ends. */
+export const FLOOR_SAMPLE_MS = 500;
+export const FLOOR_MAX_TRIES = FLOOR_SAMPLES * 2;
+/**
+ * The samples forcedFloor reads: one every FLOOR_SAMPLE_MS from FLOOR_SETTLE_MS after the collection (`at`), until
+ * FLOOR_SAMPLES of them lie past that mark. A timer can fire a millisecond early by the wall clock (286 of 4000 such
+ * waits, 2026-12-23); a sample taken then doesn't count, and taking exactly FLOOR_SAMPLES lost the whole reading. It
+ * stops at FLOOR_MAX_TRIES, or at the first sample that can't be read (the worker is gone).
+ */
+export async function floorSamples({ at, readMb, now, sleep }) {
+  const timed = []; const from = at + FLOOR_SETTLE_MS;
+  await sleep(Math.max(0, from - now()));
+  while (timed.length < FLOOR_MAX_TRIES && timed.filter(t => t.at >= from).length < FLOOR_SAMPLES) {
+    if (timed.length) await sleep(FLOOR_SAMPLE_MS);
+    const mb = await readMb().catch(() => NaN);
+    timed.push({ at: now(), mb });
+    if (!Number.isFinite(mb)) break;
+  }
+  return timed;
+}
 export function forcedFloor({ answer, askedAt, pid, timed }) {
   const none = why => ({ mb: null, why });
   if (!answer) return none("no answer from the worker");
@@ -393,7 +414,9 @@ export function forcedFloor({ answer, askedAt, pid, timed }) {
   if (!(answer.at >= askedAt)) return none("the answer is older than the request");
   if (!answer.ok) return none(`the collection failed: ${answer.error ?? "no reason given"}`);
   const [floor] = idleGcFloors(timed, [answer.at]);
-  return floor && timed.every(t => Number.isFinite(t.mb)) ? { mb: floor.mb, why: null } : none("too few samples after the collection");
+  return floor && timed.every(t => Number.isFinite(t.mb)) ? { mb: floor.mb, why: null } : {
+    ...none("too few samples after the collection"), samples: timed.map(t => ({ ms: t.at - answer.at, mb: Number.isFinite(t.mb) ? Math.round(t.mb * 10) / 10 : null })),
+  };
 }
 /**
  * The share of readings whose window was held or restarted (idleWaitS over 0), so read later in V8's sawtooth: late
