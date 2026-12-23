@@ -1,4 +1,4 @@
-1296. **A pasted key goes to its address, and nowhere else** (`a-pasted-key-goes-to-its-address`). The MCP endpoint's key is
+1295. **A pasted key goes to its address, and nowhere else** (`a-pasted-key-goes-to-its-address`). The MCP endpoint's key is
    typed into one masked box in Settings, not a file the developer has to make. It goes to the worker once, by a plain
    call no agent tool reaches, is checked at the address beside it, and is kept (0600, Follow-up's own folder) only when
    the endpoint takes it; a refused one leaves a working setting as it was. The answer is plain words, never the key, and
