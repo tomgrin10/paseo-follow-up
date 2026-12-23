@@ -80,7 +80,7 @@ const agentCommunicationSchema = lazySchema(() => z.strictObject({
  * Tracked workspaces. 1.3.0-beta.4: pass the `revision` you hold as `since` to get only what changed (`full` false,
  * plus `removed` ids). Without it, or when it's too old, the answer is the full list.
  */
-export const listRpc = defineRpc({ name: "follow.list", input: lazySchema(() => z.object({ since: z.number().optional(), patch: z.boolean().optional() })), output: lazySchema(() => z.object({ workspaces: z.array(listEntrySchema), patches: z.array(entryPatchSchema).optional(), error: z.string().nullable(), revision: z.number().optional(), since: z.number().optional(), full: z.boolean().optional(), removed: z.array(z.string()).optional(), reads: readStampsSchema.optional(),
+export const listRpc = defineRpc({ name: "follow.list", input: lazySchema(() => z.object({ since: z.number().optional(), patch: z.boolean().optional(), maps: z.boolean().optional() })), output: lazySchema(() => z.object({ workspaces: z.array(listEntrySchema), patches: z.array(entryPatchSchema).optional(), error: z.string().nullable(), revision: z.number().optional(), since: z.number().optional(), full: z.boolean().optional(), removed: z.array(z.string()).optional(), reads: readStampsSchema.optional(),
   /** The list schemas' fingerprint (shared/list-trust.ts, invariant 908): a client built with the same one skips the full parse. */
   fingerprint: z.string().optional() })) });
 export const getRpc = defineRpc({ name: "follow.get", input: lazySchema(() => z.object({ workspaceId: idSchema })), output: lazySchema(() => z.object({ workspace: workspaceSchema.nullable(), revision: z.number().optional(), error: z.string().nullable() })) });
@@ -882,7 +882,7 @@ export const approvalActRpc = defineRpc({ name: "follow.approval-act", input: ap
  * client keeps polling the RPCs (`client/feeds.ts`). Each pushes its current value first, then only real changes.
  */
 const subscription = <I extends z.ZodType, E extends z.ZodType>(name: string, input: I, event: E): PluginSubscriptionContract<I, E> => ({ name, input, event });
-export const workspacesFeed = subscription("follow.workspaces-feed", lazySchema(() => z.object({ since: z.number().optional(), patch: z.boolean().optional() })),
+export const workspacesFeed = subscription("follow.workspaces-feed", lazySchema(() => z.object({ since: z.number().optional(), patch: z.boolean().optional(), maps: z.boolean().optional() })),
   lazySchema(() => z.object({ revision: z.number(), since: z.number().optional(), full: z.boolean(), workspaces: z.array(listEntrySchema), patches: z.array(entryPatchSchema).optional(), removed: z.array(z.string()), reads: readStampsSchema.optional(), error: z.string().nullable(), fingerprint: z.string().optional() })));
 export const inboxFeed = subscription("follow.inbox-feed", lazySchema(() => z.object({})), inboxListRpc.output);
 /** Home's extras: priorities, the ranker, the Overseer and the usage meters (without the worker's live resources). */
