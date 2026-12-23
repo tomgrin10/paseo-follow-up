@@ -5,7 +5,7 @@ export default texts(() => ({
   telegram: {
     section: ["Telegram", "Settings → Agents. Heading of the Telegram section: talk to the Assistant in a Telegram chat."],
     start: ["Talk to your Assistant on Telegram", "The section's one row before setup."],
-    startHint: ["Write or send voice notes from your phone. You make a free bot of your own, in about two minutes.", "Under that row."],
+    startHint: ["Write or send voice notes from your phone. You make a free bot of your own, in about two minutes.", "Under the section's one row, before setup."],
     startAction: ["Set up", "Button on that row: opens the setup steps."],
     status: {
       connected: ["Connected to {{bot}}", "The status once the bot's token works and nobody is connected to it yet; {{bot}} is its @name."],
@@ -48,10 +48,10 @@ export default texts(() => ({
     someoneElse: ["Add someone", "Button under the list of people: makes a one-time code for one more person."],
     dropped_one: ["{{count}} message from someone else was ignored", "In Details: messages from anyone not on the list."],
     dropped_other: ["{{count}} messages from someone else were ignored", "In Details: messages from anyone not on the list."],
-    reactions: ["React to your messages", "Switch in Details."],
-    reactionsHint: ["👀 means it has your message, 👍 means the Assistant has it.", "Under that switch."],
+    reactions: ["React to your messages", "Switch in Details: whether the bot marks messages it got."],
+    reactionsHint: ["👀 means it has your message, 👍 means the Assistant has it.", "Under the switch React to your messages, in Details."],
     questions: ["Send me every open question", "Switch in Details: questions agents ask the developer also go to Telegram."],
-    questionsHint: ["While you're using Telegram, agents' questions come there too, and you can answer them there.", "Under that switch."],
+    questionsHint: ["While you're using Telegram, agents' questions come there too, and you can answer them there.", "Under the switch Send me every open question, in Details."],
     replace: ["Saved. Paste a new one to replace it.", "Over the token box in Details, whose token is already kept."],
     disconnect: ["Disconnect", "Button that deletes the kept token and stops the connection."],
     disconnectHint: ["Deletes the kept token and who it answers. The bot itself stays in Telegram.", "Hint beside Disconnect."],

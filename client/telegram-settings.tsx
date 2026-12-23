@@ -3,6 +3,8 @@ import { View } from "react-native";
 import { Icon, SettingsAction, SettingsCard, SettingsSection } from "@getpaseo/plugin/client/ui";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useRoutedRpc } from "./fleet";
+import { CopyButton } from "./copy-text";
+import { useOptimisticSetting } from "./optimistic-setting";
 import { Text } from "./text";
 import { Field } from "./field";
 import { FoldButton, useFold } from "./fold";
@@ -25,7 +27,8 @@ const CHECK_MS = 350, CHECK_FROM = 12;
 /** BotFather's chat with the command already in the message box (core.telegram.org/api/links): one press on Send. */
 const botFather = (command: "newbot" | "token") => `https://t.me/BotFather?text=/${command}`;
 
-type Change = (input: { action: "pair" | "disconnect" } | { action: "unpair"; who: string } | { action: "reactions"; enable_reactions: boolean } | { action: "questions"; enable_questions: boolean }) => void;
+type Change = (input: { action: "pair" | "disconnect" } | { action: "unpair"; who: string }) => void;
+type Switched = { action: "reactions"; enable_reactions: boolean } | { action: "questions"; enable_questions: boolean };
 
 /** The status line's words: one state, from the line's own status (never a token). */
 export function telegramStatusLine(s: TelegramStatus, tr: Kit["tr"]): string {
@@ -166,7 +169,10 @@ function Pair({ kit, s, busy, change }: { kit: Kit; s: TelegramStatus; busy: boo
       </View>
     </View>
     <Text style={t.meta}>{tr("telegram.setup.byCode", { bot: s.bot ?? "" })}</Text>
-    <Text selectable accessibilityLabel={open.code.split("").join(" ")} testID="telegram-code" style={{ fontFamily: "monospace", fontSize: 28, lineHeight: 36, letterSpacing: 6, fontWeight: "700", color: c.foreground }}>{open.code}</Text>
+    <View style={{ flexDirection: "row", alignItems: "center", gap: 10 }}>
+      <Text selectable accessibilityLabel={open.code.split("").join(" ")} testID="telegram-code" style={{ fontFamily: "monospace", fontSize: 28, lineHeight: 36, letterSpacing: 6, fontWeight: "700", color: c.foreground }}>{open.code}</Text>
+      <CopyButton text={open.code} colors={c} compact={compact} look="secondary" />
+    </View>
     {s.code!.left !== null && <Text accessibilityRole="alert" style={[t.meta, { color: readable(c.statusWarning, c) }]}>{tr("telegram.setup.wrong", { count: s.code!.left })}</Text>}
   </View>;
 }
@@ -174,6 +180,8 @@ function Pair({ kit, s, busy, change }: { kit: Kit; s: TelegramStatus; busy: boo
 /** Everything after setup: who it answers, the two switches, another token, what the chat is, Disconnect. */
 function Details({ kit, s, refused, busy, change, pad }: { kit: Kit; s: TelegramStatus; refused: boolean; busy: boolean; change: Change; pad: object }) {
   const { theme, compact, t, tr } = kit;
+  const act = useRoutedRpc(telegramActRpc);
+  const set = useOptimisticSetting({ queryKey: KEY, write: (input: Switched) => act(input), apply: (now: TelegramStatus, input: Switched) => input.action === "reactions" ? { ...now, reactions: input.enable_reactions } : { ...now, questions: input.enable_questions } });
   return <View style={[pad, { gap: 14 }]} testID="telegram-more">
     {!!s.paired.length && <View style={{ gap: 6 }}>
       <Text style={t.label}>{tr("telegram.people")}</Text>
@@ -184,8 +192,8 @@ function Details({ kit, s, refused, busy, change, pad }: { kit: Kit; s: Telegram
       {!refused && !s.code && <View style={{ flexDirection: "row" }}><Button theme={theme} compact={compact} title={tr("telegram.someoneElse")} loading={busy} onPress={() => change({ action: "pair" })} testID="telegram-someone" /></View>}
     </View>}
     {!!s.dropped && <Text style={t.meta}>{tr("telegram.dropped", { count: s.dropped })}</Text>}
-    <Switch theme={theme} compact={compact} label={tr("telegram.reactions")} hint={tr("telegram.reactionsHint")} value={s.reactions} disabled={busy} onChange={on => change({ action: "reactions", enable_reactions: on })} />
-    <Switch theme={theme} compact={compact} label={tr("telegram.questions")} hint={tr("telegram.questionsHint")} value={s.questions} disabled={busy} onChange={on => change({ action: "questions", enable_questions: on })} />
+    <Switch theme={theme} compact={compact} label={tr("telegram.reactions")} hint={tr("telegram.reactionsHint")} value={s.reactions} onChange={on => set.mutate({ action: "reactions", enable_reactions: on })} />
+    <Switch theme={theme} compact={compact} label={tr("telegram.questions")} hint={tr("telegram.questionsHint")} value={s.questions} onChange={on => set.mutate({ action: "questions", enable_questions: on })} />
     {!refused && <View style={{ gap: 6 }}>
       <Text style={t.label}>{tr("telegram.setup.box")}</Text>
       <Text style={t.meta}>{tr("telegram.replace")}</Text>
