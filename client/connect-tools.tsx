@@ -67,7 +67,7 @@ function Row({ r, first, can, theme, c, compact, onPress, onCancel }: { r: Conne
         <Spinner color={c.foregroundMuted} size={14} label={line} />
         {theme && r.state === "waiting" && <Button theme={theme} compact={compact} kind="ghost" title={tr("settings.connectTools.cancel")} accessibilityLabel={tr("settings.connectTools.cancelNamed", { name })} onPress={onCancel} />}
       </View>
-      : theme && action ? <Button theme={theme} compact={compact} title={action} accessibilityLabel={`${action}: ${name}`} onPress={onPress} /> : null}
+      : theme && action ? <View><Button theme={theme} compact={compact} title={action} accessibilityLabel={`${action}: ${name}`} onPress={onPress} /></View> : null}
   </View>;
 }
 

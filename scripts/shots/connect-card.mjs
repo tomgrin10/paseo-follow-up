@@ -64,12 +64,17 @@ let input = ""; process.stdin.on("data", d => input += d); process.stdin.on("end
 const ONLY = /What you connect there works only for your Claude agents\./;
 
 async function connectCardShots({ shoot, call, home }) {
-  const { DESKTOP, PHONE, openHome, openSettingsAt, scrollsSideways, until } = kit;
+  const { DESKTOP, PHONE, clockFile, openHome, openSettingsAt, scrollsSideways, setDaemonClock, until } = kit;
+  // The card looks again after 10 s (30 s when it is opened again), so here the daemon's clock runs, and waiting for a
+  // state steps it on.
+  const step = async ms => { const c = JSON.parse(await fs.readFile(clockFile, "utf8")); await setDaemonClock(Math.round(c.fake + (Date.now() - c.real) * c.rate) + ms, 1); };
+  await step(0);
   const visible = l => l.filter({ visible: true }).first();
   const world = (servers, more = {}) => fs.writeFile(join(home, "claude-world.json"), JSON.stringify({ servers, ...more }));
   const LINEAR = { "claude.ai Linear": { kind: "linear" } }, SLACK = { "claude.ai Slack": { kind: "slack" } }, CAL = { "claude.ai Google Calendar": { kind: "calendar" } }, NOTION = { "claude.ai Notion": { kind: "notion" } }, DB = { "acme-database": { kind: "database" } };
-  const state = async () => Object.fromEntries((await call("follow.connect-tools", { look: true })).rows.map(r => [r.id, r.state]));
-  const settle = (what, ok) => until(what, async () => ok(await state()), { tries: 120, every: 500 });
+  const read = async () => { const v = await call("follow.connect-tools", { look: true }); if (!v.looking && !v.rows.some(r => r.state === "testing")) await step(31_000); return v; };
+  const state = async () => Object.fromEntries((await read()).rows.map(r => [r.id, r.state]));
+  const settle = (what, ok) => until(what, async () => ok(await state()), { tries: 40, every: 1_500 });
 
   // The Assistant's setup turn: the scan, whose card is live. It is played by the fixture provider.
   const started = await call("follow.overseer-start", {});
@@ -125,7 +130,11 @@ async function connectCardShots({ shoot, call, home }) {
     // Connected over there: nothing is pressed here, and the row turns green.
     await world({ ...DB, ...LINEAR });
     await visible(card(page)).getByText("Read 23 issues", { exact: true }).waitFor({ timeout: 90_000 });
-  });
+  }, { noWide: true }); // Linear is connected after it, for good
+  // A run of only some shots skips the press above.
+  await world({ ...DB, ...LINEAR });
+  await settle("Linear is there", s => s.linear === "on" || s.linear === "found");
+  if ((await state()).linear === "found") await call("follow.connect-tool", { service: "linear" });
   await settle("Linear is on", s => s.linear === "on");
   await shots("one", async c => { await c.getByText("Read 23 issues", { exact: true }).waitFor(); });
 
@@ -147,7 +156,7 @@ async function connectCardShots({ shoot, call, home }) {
   await world({ ...DB, ...LINEAR, ...SLACK }, { slowMs: 90_000 });
   await call("follow.connect-tool", { service: "slack" });
   await shots("testing", async c => { await c.getByText("Reading it once to check", { exact: true }).waitFor(); }, ["chat"]);
-  await world({ ...DB, ...LINEAR, ...SLACK }); await until("Slack is on", async () => (await state()).slack === "on", { tries: 400, every: 500 });
+  await world({ ...DB, ...LINEAR, ...SLACK }); await until("Slack is on", async () => (await state()).slack === "on", { tries: 130, every: 1_500 });
 
   // Something else: another source gets its own row.
   await call("follow.connect-tool", { service: "other" });
@@ -161,6 +170,6 @@ async function connectCardShots({ shoot, call, home }) {
   // No claude.ai account: no Connect that couldn't work.
   await call("follow.set-brief-sources", { on: { "mcp:claude.ai Linear": false, "mcp:claude.ai Slack": false, "mcp:claude.ai Google Calendar": false, "mcp:claude.ai Notion": false } });
   await world(DB, { apiKey: true });
-  await until("no claude.ai account", async () => (await call("follow.connect-tools", { look: true })).way === "none", { tries: 200, every: 1_000 });
+  await until("no claude.ai account", async () => (await read()).way === "none", { tries: 100, every: 1_500 });
   await shots("no-claude", async c => { if (await c.getByRole("button").count()) throw new Error("no-claude: a button shows"); });
 }
