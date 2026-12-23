@@ -1,4 +1,4 @@
-// works-well-with-is-optional: setup's last step and Settings → General recommend Navigator and Smart Session, one card
+// works-well-with-is-optional: setup's last step and Settings → General recommend Navigator, Smart Session and MCP Proxy, one card
 // per plugin that isn't installed, each installed through Paseo's own plugin install; an agent lists them and asks to
 // install one through a plan whose confirm only files an Approve/Decline for the developer. Fixtures are invented.
 import test from "node:test";
@@ -14,29 +14,50 @@ import { until } from "./support/until";
 
 const NOW = Date.parse("2026-03-02T10:00:00Z");
 const read = (path: string) => readFileSync(new URL(`../${path}`, import.meta.url), "utf8");
+/** Every recommended plugin, as rows of Paseo's list. */
+const ALL = WORKS_WELL.map(p => ({ id: p.id }));
 const base = { installing: new Set<string>(), errors: {}, canInstall: true, now: NOW };
 const stateOf = (view: WorksWellView, id: string) => view.plugins.find(p => p.id === id)!.state;
 
-test("works-well: one command form for every plugin, the npm source Install sends", () => {
-  // Paseo's plugin install takes npm:<pkg> (and a bare npm name); npm:<pkg> is what Install sends and plugin ls prints.
+test("works-well: the command installs the source Install sends, and the approval row says where it comes from", () => {
+  // Paseo's plugin install takes npm:<pkg> and a plugin in its own list (plugins.paseo.sh/<owner>/<name>); plugin ls prints both so.
   for (const p of WORKS_WELL) assert.equal(p.command, `paseo plugin install ${p.source}`, p.name);
-  for (const p of WORKS_WELL) assert.equal(p.source, `npm:${p.pkg}`, p.name);
+  for (const p of WORKS_WELL) assert.equal(p.from, p.source.startsWith("npm:") ? `${p.source.slice(4)} from npm` : `${p.source.replace("plugins.paseo.sh/", "")} from Paseo's plugin list`, p.name);
 });
 
-test("works-well: the two plugins, by their real ids and npm packages", () => {
-  assert.deepEqual(WORKS_WELL.map(p => [p.id, p.name, p.source]), [["paseo-switcher", "Navigator", "npm:paseo-switcher"], ["smart-session", "Smart Session", "npm:paseo-smart-session"]]);
+test("works-well: the three plugins, by their real ids and sources", () => {
+  assert.deepEqual(WORKS_WELL.map(p => [p.id, p.name, p.source]), [["paseo-switcher", "Navigator", "npm:paseo-switcher"], ["smart-session", "Smart Session", "npm:paseo-smart-session"], ["paseo-mcp-proxy", "MCP Proxy", "plugins.paseo.sh/lerenn/mcp-proxy"]]);
+  assert.deepEqual(WORKS_WELL.map(p => p.by ?? null), [null, null, "lerenn"], "someone else's plugin says whose it is");
+});
+
+test("works-well: a Paseo too old for a plugin isn't offered it; an unknown version is", () => {
+  const ids = (paseo: string | null) => worksWellState({ ...base, rows: [], paseo }).plugins.map(p => p.id);
+  assert.deepEqual(ids("0.16.9"), ["paseo-switcher", "smart-session"]);
+  for (const v of ["0.17.0", "0.22.3", "1.0.0", "", null]) assert.ok(ids(v).includes("paseo-mcp-proxy"), String(v));
+  const old = worksWellState({ ...base, rows: [{ id: "paseo-switcher" }, { id: "smart-session" }], paseo: "0.15.4" });
+  assert.equal(worksWellStepShown(old), false, "nothing left to offer there: no step");
+});
+
+test("works-well service: reads Paseo's version once, and a failed read hides nothing", async () => {
+  let asked = 0;
+  const old = new WorksWell({ listPlugins: async () => [], install: async () => undefined, paseo: async () => { asked += 1; return "0.15.4"; } });
+  assert.equal((await old.view(true)).plugins.length, 2);
+  await old.view(true);
+  assert.equal(asked, 1);
+  const away = new WorksWell({ listPlugins: async () => [], install: async () => undefined, paseo: async () => { throw new Error("daemon away"); } });
+  assert.equal((await away.view(true)).plugins.length, 3);
 });
 
 test("works-well: each detected state; an unreadable list is unknown, never absent", () => {
   const none = worksWellState({ ...base, rows: [{ id: "follow-up" }] });
-  assert.deepEqual(none.plugins.map(p => p.state), ["absent", "absent"]);
+  assert.deepEqual(none.plugins.map(p => p.state), ["absent", "absent", "absent"]);
   assert.match(none.plugins[0].line, /Back and forward/);
   assert.match(none.plugins[1].line, /Session Guard/);
   const one = worksWellState({ ...base, rows: [{ id: "follow-up" }, { id: "paseo-switcher", enabled: false }] });
   assert.equal(stateOf(one, "paseo-switcher"), "installed", "installed but off is still installed (Paseo's plugin settings turn it on)");
   assert.equal(stateOf(one, "smart-session"), "absent");
   assert.equal(stateOf(worksWellState({ ...base, rows: [], installing: new Set(["smart-session"]) }), "smart-session"), "installing");
-  assert.deepEqual(worksWellState({ ...base, rows: null }).plugins.map(p => p.state), ["unknown", "unknown"]);
+  assert.deepEqual(worksWellState({ ...base, rows: null }).plugins.map(p => p.state), ["unknown", "unknown", "unknown"]);
   const failed = worksWellState({ ...base, rows: [], errors: { "smart-session": "npm said no" } });
   assert.deepEqual(worksWellLine(failed.plugins[1]), { tone: "warning", text: "The install didn't finish: npm said no" });
   assert.deepEqual(worksWellLine(one.plugins[0]), { tone: "success", text: "Installed" });
@@ -45,29 +66,29 @@ test("works-well: each detected state; an unreadable list is unknown, never abse
 
 test("works-well: a card per plugin not installed; one already installed never shows, one installed here reads Installed", () => {
   const one = worksWellState({ ...base, rows: [{ id: "paseo-switcher" }] });
-  assert.deepEqual(worksWellCards(one).map(p => p.id), ["smart-session"]);
-  const both = worksWellState({ ...base, rows: [{ id: "paseo-switcher" }, { id: "smart-session" }] });
-  assert.deepEqual(worksWellCards(both), []);
-  assert.deepEqual(worksWellCards(both, new Set(["smart-session"])).map(p => p.id), ["smart-session"], "the click's result stays until the page closes");
+  assert.deepEqual(worksWellCards(one).map(p => p.id), ["smart-session", "paseo-mcp-proxy"]);
+  const all = worksWellState({ ...base, rows: ALL });
+  assert.deepEqual(worksWellCards(all), []);
+  assert.deepEqual(worksWellCards(all, new Set(["smart-session"])).map(p => p.id), ["smart-session"], "the click's result stays until the page closes");
   assert.deepEqual(worksWellCards(undefined), [], "nothing before the first read");
 });
 
-test("works-well: setup's last step shows until both are installed; a saved step whose page left resumes before it", () => {
+test("works-well: setup's last step shows until all are installed; a saved step whose page left resumes before it", () => {
   assert.equal(ONBOARDING_STEPS.at(-1), "works");
   assert.equal(worksWellStepShown(undefined), true, "not read yet: the step stays (its cards show their loading shape)");
   assert.equal(worksWellStepShown(worksWellState({ ...base, rows: null })), true);
-  const both = worksWellState({ ...base, rows: [{ id: "paseo-switcher" }, { id: "smart-session" }] });
-  assert.equal(worksWellStepShown(both), false);
-  assert.deepEqual(setupSteps(both), ["intro", "connect", "choose", "sidebar", "send"]);
+  const all = worksWellState({ ...base, rows: ALL });
+  assert.equal(worksWellStepShown(all), false);
+  assert.deepEqual(setupSteps(all), ["intro", "connect", "choose", "sidebar", "send"]);
   assert.deepEqual(setupSteps(undefined), ONBOARDING_STEPS);
-  assert.equal(stepOn(setupSteps(both), "works"), "send");
+  assert.equal(stepOn(setupSteps(all), "works"), "send");
   assert.equal(stepOn(setupSteps(undefined), "works"), "works");
 });
 
 test("works-well: installing the last missing plugin on the step keeps the step (its Installed result stays)", () => {
-  const both = worksWellState({ ...base, rows: [{ id: "paseo-switcher" }, { id: "smart-session" }] });
-  assert.equal(stepOn(setupSteps(both, true), "works"), "works", "the page that installed it stays until the developer leaves");
-  assert.equal(stepOn(setupSteps(both), "works"), "send", "both installed before setup opened: no step");
+  const all = worksWellState({ ...base, rows: ALL });
+  assert.equal(stepOn(setupSteps(all, true), "works"), "works", "the page that installed it stays until the developer leaves");
+  assert.equal(stepOn(setupSteps(all), "works"), "send", "all installed before setup opened: no step");
 });
 
 test("works-well: the list polls while an install runs, and briefly while the plugin list is unknown", () => {
@@ -127,6 +148,7 @@ test("agent parity: recommended_plugins reads the list; install_recommended's co
     [["recommended_plugins", "follow.works-well", "read"], ["install_recommended", "follow.install-recommended", "planned"]]);
   assert.ok("follow.install-recommended" in OUTSIDE_CODE, "invariant 310: it installs outside code");
   assert.deepEqual(outsideCode("follow.install-recommended", { pluginId: "smart-session" }), { what: "Install and start Smart Session", from: "paseo-smart-session from npm" });
+  assert.deepEqual(outsideCode("follow.install-recommended", { pluginId: "paseo-mcp-proxy" }), { what: "Install and start MCP Proxy", from: "lerenn/mcp-proxy from Paseo's plugin list" });
 
   const { ww, calls } = service();
   const handlers = new Map<string, (i: any) => unknown>([
@@ -141,7 +163,7 @@ test("agent parity: recommended_plugins reads the list; install_recommended's co
     agentTitle: async () => "Setup helper",
   } as never);
   const listed = await actions.run(AGENT, "recommended_plugins" as never, {}) as WorksWellView;
-  assert.deepEqual(listed.plugins.map(p => p.state), ["absent", "absent"]);
+  assert.deepEqual(listed.plugins.map(p => p.state), ["absent", "absent", "absent"]);
   const plan = await actions.run(AGENT, "install_recommended" as never, { pluginId: "paseo-switcher" }) as { planId: string; needsApproval?: string };
   assert.match(String(plan.needsApproval), /paseo-switcher from npm/);
   await actions.run(AGENT, "install_recommended" as never, { pluginId: "paseo-switcher", confirm: true, planId: plan.planId });

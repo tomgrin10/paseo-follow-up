@@ -2426,7 +2426,7 @@ export default function contribute(host: PluginServerContext) {
   // Works well with (shared/works-well.ts): read on demand, never on a timer; Install through Paseo's own plugin install.
   const worksWell = new WorksWell({
     listPlugins: fresh => pluginList.read(fresh ? { fresh: true } : { maxAgeMs: WORKS_CACHE_MS }) as Promise<readonly PluginRow[] | null>,
-    install: installPlugin,
+    install: installPlugin, paseo: () => hostVersion(),
     log: line => console.warn(`[follow-up] ${line}`),
   });
   handle(rpc.worksWellRpc, async ({ fresh }) => worksWell.view(!!fresh));

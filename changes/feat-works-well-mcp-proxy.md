@@ -1,0 +1,1 @@
+- Works well with also lists MCP Proxy, by lerenn: one place to connect Linear, Slack and other tools for all your agents. Install it in one click.

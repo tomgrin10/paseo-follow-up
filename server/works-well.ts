@@ -18,6 +18,8 @@ export type WorksWellDeps = {
   listPlugins(fresh?: boolean): Promise<readonly PluginRow[] | null>;
   /** Installs a plugin source through Paseo, or null when this daemon can't. */
   install: ((source: string) => Promise<void>) | null;
+  /** This Paseo's version, or null: a plugin that needs a newer one isn't offered. */
+  paseo?: () => Promise<string | null>;
   now?: () => number;
   log?: (line: string) => void;
 };
@@ -32,6 +34,8 @@ export class WorksWell {
   /** Install reserved per plugin from its fresh absence check on, so a second click joins it (never a second install). */
   private checking = new Map<string, Promise<"unknown" | "present" | "started">>();
   private errors: Record<string, string> = {};
+  /** Paseo's version, read with the first list (a daemon keeps its version while this worker runs). */
+  private host: string | null = null;
   /** An install finished: the next read goes to Paseo, not the shared list's cache. */
   private changed = false;
   /** Bumps when an install finishes: a read that started before it never clears `changed` or fills the cache. */
@@ -40,7 +44,7 @@ export class WorksWell {
   private now() { return (this.deps.now ?? Date.now)(); }
 
   private build(rows: Rows): WorksWellView {
-    return worksWellState({ rows, installing: new Set([...this.installing.keys(), ...this.checking.keys()]), errors: this.errors, canInstall: !!this.deps.install, now: this.now() });
+    return worksWellState({ rows, installing: new Set([...this.installing.keys(), ...this.checking.keys()]), errors: this.errors, canInstall: !!this.deps.install, now: this.now(), paseo: this.host });
   }
 
   private read(fresh: boolean): Promise<Rows> {
@@ -48,7 +52,8 @@ export class WorksWell {
     const current = this.reading;
     if (current && current.gen === this.gen && (current.fresh || !want)) return current.rows;
     const gen = this.gen;
-    const rows: Promise<Rows> = this.deps.listPlugins(want)
+    const host = this.host || !this.deps.paseo ? null : this.deps.paseo().then(v => { this.host = v || null; }, () => undefined);
+    const rows: Promise<Rows> = Promise.all([this.deps.listPlugins(want), host]).then(([r]) => r)
       .then(r => { if (gen === this.gen) this.changed = false; return r; }, () => null)
       .then(r => { if (gen === this.gen) this.cached = { at: this.now(), rows: r }; return r; })
       .finally(() => { if (this.reading?.rows === rows) this.reading = null; });
