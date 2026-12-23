@@ -306,7 +306,7 @@ function PeekBody({ agentId, theme, compact, onAsking, footer }: { agentId: stri
       : s.error ? <Text style={{ color: c.foregroundMuted, fontSize: 12 }}>{"Couldn't load this turn. Open chat to see it."}</Text>
       : turnPhase(s) === "none" ? <Text style={{ color: c.foregroundMuted, fontSize: 12 }}>{NO_SAVED_TURN}</Text>
       : <Spinner color={c.foregroundMuted} size={12} label="Reading the agent's turn" />}
-    {permissions.map(p => <PermissionBlock key={p.id} p={p} theme={theme} compact={compact} busy={busy === p.id} primary={false} note={null} flat onRespond={r => void respond(p, r)} />)}
+    {permissions.map(p => <PermissionBlock key={p.id} agentId={agentId} p={p} theme={theme} compact={compact} busy={busy === p.id} primary={false} note={null} flat onRespond={r => void respond(p, r)} />)}
     {footer(s, startedAt, permissions.length > 0)}
   </View>;
 }

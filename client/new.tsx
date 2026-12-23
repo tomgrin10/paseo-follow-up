@@ -6,7 +6,7 @@ import { useKept } from "./kept";
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { useGrowHeight } from "./grow";
 import { Platform, View, useWindowDimensions, type ViewStyle } from "react-native";
-import { CopyButton } from "./copy-text";
+import { CopyBlock } from "./copy-text";
 import { Pressable, Text } from "./text";
 import { type PluginHostProps } from "@getpaseo/plugin/client";
 import { useRoutedRpc as useRpc } from "./fleet";
@@ -276,16 +276,13 @@ function Preview({ plan, overrides, setOverrides, c, compact, busy, catalog, loa
         {!compact && <Text style={{ color: c.foregroundMuted, fontSize: 12, flex: 1 }}>what the agent gets as its first message</Text>}
         {!compact && <Kbd c={c} label={isMac() ? "⌘I" : "Ctrl I"} />}
       </Pressable>
-      {instructions && <View style={{ borderRadius: 8, backgroundColor: c.surface1, borderWidth: 1, borderColor: c.border, padding: 12, gap: 8 }}>
+      {instructions && <CopyBlock text={plan.instructions} colors={c} style={{ borderRadius: 8, backgroundColor: c.surface1, borderWidth: 1, borderColor: c.border, gap: 8 }}>{right => <>
         {/* Its own scroll past ~16 lines, so opening it always shows the start and the pane scrolls to it (NewDialog). */}
-        <ScrollView style={{ maxHeight: compact ? 320 : 280 }} nestedScrollEnabled>
+        <ScrollView style={{ maxHeight: compact ? 320 : 280 }} contentContainerStyle={{ paddingRight: right }} nestedScrollEnabled>
           <Text selectable style={{ color: c.foreground, fontSize: 12, lineHeight: 18, fontFamily: MONO }}>{plan.instructions}</Text>
         </ScrollView>
-        <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
-          <Text style={{ flex: 1, color: c.foregroundMuted, fontSize: 12 }}>Follow-up then adds its usual workspace instructions.</Text>
-          <CopyButton text={plan.instructions} colors={c} compact={compact} />
-        </View>
-      </View>}
+        <Text style={{ paddingRight: 12, color: c.foregroundMuted, fontSize: 12 }}>Follow-up then adds its usual workspace instructions.</Text>
+      </>}</CopyBlock>}
       {open === "note" || overrides.note ? <ImageField model={img} theme={{ colors: c }} compact={compact} row={compact}><DictatedField theme={{ colors: c } as Theme} compact={compact} multiline autoFocus={open === "note"} value={overrides.note ?? ""} onChangeText={note => set({ note })} placeholder="A note for the agent" placeholderTextColor={c.foregroundMuted} accessibilityLabel="Note for the agent"
         style={{ minHeight: 64, borderWidth: 1, borderColor: c.border, borderRadius: 8, padding: 10, color: c.foreground, backgroundColor: c.surface0, fontSize: 13, textAlignVertical: "top" }} /></ImageField>
         : <Pressable accessibilityRole="button" accessibilityLabel="Add a note for the agent" onPress={() => setOpen("note")} style={{ flexDirection: "row", alignItems: "center", gap: 8, minHeight: 44 }}>

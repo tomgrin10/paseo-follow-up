@@ -91,7 +91,8 @@ update unless kept; else "Updated 25 m ago". Never a ticking clock.
   blue edge, cleared after 3 s on screen.
 - The question's card row (thumbnail, title, contents, "below") scrolls to the card on desktop; on a phone it opens
   the card's screen with the answers docked. Only the card the question points at docks its answers; any other card's
-  screen has a reply box to its agent.
+  screen has a reply box to its agent. In the workspace view a card has a Reply at its foot, and a list of PRs in a chat
+  has one too; both go through `follow.reply-item` ([needs-you.md](needs-you.md#reply-to-anything)).
 - Couldn't build with the plugin SDK: a video player on phones (the poster says "Play on your computer"), opening a
   file in Paseo's file panel, and viewing Markdown or PDF files (only images and videos are copied): file rows offer
   Copy path.

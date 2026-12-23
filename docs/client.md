@@ -80,7 +80,7 @@ still controls focus. `tests/move-testids.test.ts` pins the strings, every rende
   text (`plain`, a search hit's `marks`, `numberOfLines` of 3 or fewer) stays one `<Text>`: marks styled, blocks run
   inline. Longer text, and any given `markdown={colors}` (the theme's code and quote tints; without it a neutral
   grey), lays out its blocks, and `numberOfLines` bounds the whole block. A laid-out fenced code block has a Copy
-  button that copies the whole block, a clamped one too (`CopyButton` in `client/copy-text.tsx`, invariants 362 and 1250; any new selectable monospace text needs one). Card text reads its marks with the same
+  that copies the whole block, a clamped one too. Draw any selectable monospace text in a `CopyBlock` (`client/copy-text.tsx`, invariants 362 and 1250): the box with the copy icon of Paseo's own code blocks (invariant 1285). Card text reads its marks with the same
   `parseInline` (`tests/markdown.test.ts`). The `style` a caller passes is text props for the words and layout for
   the outer element once (`splitStyle`, invariant 192): pass `flex: 1` or a `paddingLeft` freely, it never reaches a
   list marker or a block inside.
@@ -154,6 +154,7 @@ still controls focus. `tests/move-testids.test.ts` pins the strings, every rende
 | `client/fold.tsx` | The one fold (panel-sections-fold): `useFold` (open or closed per device, per section) and `FoldButton` (the header button with its expanded state), used by every panel section (`Card`'s `fold`, Your questions) and settings' `Disclosure`. Section ids are `PANEL_FOLDS` (`shared/settings-nav.ts`). |
 | `client/recovery-actions.ts` | The Recovery block's one primary action per state (`recovery-offers-one-primary-action`): Retry recovery after a failure, Run recovery (or Run queued recovery) otherwise, plus Open recovery agent when an agent exists. |
 | `client/large.tsx` | The retired larger view's screen id, redirecting to the workspace and its view tab. |
+| `client/item-reply.tsx`, `client/field-handoff.ts` | The one Reply on every Needs-you row and shown card ([needs-you.md](needs-you.md#reply-to-anything)): the link in the row, the field under it, the sender the boxes beside a card use, and a pasted key's move to the row's own field. |
 | `client/agent-card.tsx` | The workspace view's agent card: each agent's row, then the Chat section (`RecentSteps`, the peek's `TurnView` rows) and the reply box. |
 | `shared/workspace-layout.ts` | The workspace view's tiers from width (`layoutFor`) and its card placement into the shorter column (`placeCards`). |
 | `client/hint.tsx` | A section's help behind a ? after its title (`useHint`, `HintIcon`, `HintBubble`). |
@@ -766,6 +767,12 @@ panel opens and again when its PR sheet opens, and when Home's or a brief's PR s
 an open brief card, the PR controls and Summary's pending back-off. A created-agent card follows Paseo's own agent
 stream on 0.16 (`watchAgent` in `client/home-view.ts`) and polls `follow.created-items` every 20 s on 0.15. Clock
 ticks (ages, the pill's 60 s re-render) make no RPC.
+
+**A run of changes** (`feeds-pace-a-burst`). The list's and Needs you's feeds push a change at once. After
+`FEED_BURST` (4) pushes in quick succession they push at most every `FEED_PACE_MS` (250 ms, `server/feeds.ts`), with
+everything that moved since, until it is quiet again. So a pass over
+every workspace, which saves them one by one, is a few pushes a second and not one per workspace. A client that just
+subscribed and a read the developer asked for never wait.
 
 **What a feed costs on a slow link** (invariant 253, `a-change-sends-only-what-changed`). The live store subscribes
 with `patch: true`, so a change inside a busy workspace arrives as the items that moved, not its whole entry
