@@ -899,6 +899,7 @@ group no longer counts it, the same as the Done card (a transform can only repla
   line. An agent's card shows it only when that agent is the workspace's main agent.
 - **`start_workspace` too:** its result with a `workspaceId` draws the same card (direct, through Codex, or through
   `run_action`); a dry run stays Paseo's plain row. A workspace's card says "Open" beside its chevron.
+  Once a turn ends, Paseo folds its calls, these cards included, behind the turn's summary row; the agent's reply has the link.
 - **States:** starting and creating (Follow-up's spinner); working and idle (tappable); closed, a session Paseo ended
   (the idle unload or a plugin reload), reads "Closed · Open chat" with a hollow dot and stays tappable, since the
   developer's tap is the only load and nothing reads, prefetches or previews it; archived (words only, no chevron);

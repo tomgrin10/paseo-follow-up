@@ -69,13 +69,17 @@ async function runCase(provider, name) {
   if (started) await Promise.resolve(daemon.agentManager.cancelAgentRun(started.agentId)).catch(() => {});
   await keepTranscripts(provider, cwd).catch(() => {});
   if (expected) {
+    // Undo takes it back, a workspace without a project too.
+    const record = started && (await client.invokePluginRpc(pluginId, "follow.dispatch-records", {})).records.find(d => d.workspaceId === started.workspaceId);
+    if (record) r.undone = (await client.invokePluginRpc(pluginId, "follow.dispatch-undo", { dispatchId: record.id }).catch(error => ({ state: error.message }))).state;
     assert.ok(started, `${label}: no new workspace got an agent`);
     assert.equal(calls.filter(c => /start_workspace/.test(c)).length, 1, `${label}: ${calls.join(", ")}`);
     assert.ok(!calls.some(c => /create_(workspace|agent)/.test(c)), `${label}: Paseo's own create tools: ${calls.join(", ")}`);
     assert.ok(r.wordsUnchanged, `${label}: the words changed: ${started.text}`);
     assert.equal(r.parentWorkspaceId, null, `${label}: has a parent`);
     assert.ok(r.followed, `${label}: not followed`);
-    assert.ok(words(r.goal).startsWith(words(said).slice(0, 40)) || words(r.goal).includes(words(said).slice(0, 40)), `${label}: goal: ${r.goal}`);
+    assert.ok(words(r.goal).includes(words(said).slice(0, 40)), `${label}: goal: ${r.goal}`);
+    assert.equal(r.undone, "undone", `${label}: undo`);
     assert.equal(r.projectId === null, name === "no-project", `${label}: project ${r.projectId}`);
   }
   return r;

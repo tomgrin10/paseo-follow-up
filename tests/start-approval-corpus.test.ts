@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { approvalCovers, developerNote, startApproval, startRefusal } from "../shared/overseer";
+import { workAsked, approvalCovers, developerNote, startApproval, startRefusal } from "../shared/overseer";
 import { briefAnswer, briefAnswers } from "../shared/brief";
 
 // One corpus of how the developer asks the Overseer for new work, and how they don't
@@ -135,4 +135,10 @@ test("the developer's note: their words minus the keys and the request itself", 
     ["yes", null],
   ];
   for (const [message, want] of cases) assert.equal(developerNote(message, "ACME-12"), want, message);
+});
+
+test("the goal is the work asked for, not the request around it", () => {
+  assert.equal(workAsked("Spin up a separate top-level workspace for this: fix the export heading, and keep it broad."), "fix the export heading, and keep it broad.");
+  assert.equal(workAsked("Open a separate workspace for this, without a project: name our newsletter"), "name our newsletter");
+  for (const same of ["Compare parsers: papaparse or csv-parse", "The rule in the new workspace: don't merge", "Spin up a separate workspace to compare two CSV parsers."]) assert.equal(workAsked(same), same);
 });

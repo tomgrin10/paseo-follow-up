@@ -6,7 +6,7 @@ import { resolveDispatchHost } from "../shared/dispatch-host";
 import type { FleetRecord, OutboxItem } from "../shared/assistant-host";
 import { modeRank, unpickedMode, type LaunchMode } from "../shared/launch-mode";
 import { forwardNote, isAgentNote, messageSender } from "../shared/message-sender";
-import { approvalCovers, linearKeys, startAsk, type AskTurn } from "../shared/overseer";
+import { approvalCovers, linearKeys, startAsk, workAsked, type AskTurn } from "../shared/overseer";
 import { NO_PROJECT_ID } from "../shared/settings";
 import type { DispatchInput, DispatchPlan } from "./dispatch";
 import { classify, ledgerSender, type Sources } from "./inbox-classifier";
@@ -193,7 +193,7 @@ export class StartWorkspace {
     }
 
     const projectId = named?.id ?? (none || caller.projectId === null ? NO_PROJECT_ID : caller.projectId);
-    const goal = clipText(flat(words), GOAL_MAX);
+    const goal = clipText(flat(workAsked(words)), GOAL_MAX);
     // A title the agent gave names the branch too; the words' first sentence would open "spin up a separate…".
     const input: DispatchInput = { ...base, ...(projectId ? { projectId } : {}), context, start: { goal, ask: asked ? ask : null, words: wordsHash },
       ...(args.title && !key && projectId !== NO_PROJECT_ID ? { branch: slugify(args.title) } : {}) };

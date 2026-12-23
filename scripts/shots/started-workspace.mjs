@@ -4,6 +4,7 @@
 // the red boxes). All data invented.
 import * as fs from "node:fs/promises";
 import { join } from "node:path";
+import { openTurnsFor } from "../ui-turns.mjs";
 
 let kit;
 const rpc = (name, input) => ({ rpc: name, input });
@@ -46,9 +47,11 @@ async function shots({ shoot, seeded, home, cli }) {
     await shoot(name, vp, theme, async page => {
       await page.setViewportSize(DESKTOP); await openChat(page, CALLER.title, ASK);
       await page.setViewportSize(vp);
-      const card = page.getByRole("button", { name: new RegExp(`^${MADE.title}`) }).filter({ visible: true }).last();
+      // The card's own label ("<title>. Open. New workspace · …"): the sidebar's row starts with the title too.
+      const card = page.locator(`[aria-label^="${MADE.title}. Open"]`).filter({ visible: true }).last();
+      // Paseo folds a finished turn behind its summary row; the card is in it.
+      await openTurnsFor(page, card);
       await card.waitFor({ timeout: 60_000 });
-      await card.getByText("Open", { exact: true }).waitFor({ timeout: 30_000 });
       await page.waitForTimeout(1500);
       if (await page.evaluate(() => document.documentElement.scrollWidth) > page.viewportSize().width) throw new Error(`${name} scrolls sideways`);
       boxes[name] = await card.boundingBox();

@@ -403,6 +403,12 @@ function asksForNewWorkspace(c: string): boolean {
   return !!to && /[a-z]{2}/.test(to[1]!) && !TELLS.test(c) && !NEGATION.test(to[1]!);
 }
 
+/** The work in "spin up a separate workspace for this: <the work>"; the words themselves when they don't open so. */
+export function workAsked(words: string): string {
+  const m = /^([^:\n]{3,160}):\s+(\S[\s\S]*)$/.exec(words.trim());
+  return m && asksForNewWorkspace(m[1]!.toLowerCase().replace(OPENER, "").trim().replace(/,? without (?:a|any) project$/, "")) ? m[2]! : words;
+}
+
 /** A clause that asks for new work: an imperative or polite request with a start verb and something to start. */
 function requests(clause: string): boolean {
   const c = clause.replace(OPENER, "").trim();
