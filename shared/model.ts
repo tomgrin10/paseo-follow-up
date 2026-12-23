@@ -30,6 +30,7 @@ import { lazySchema } from "./lazy-schema";
 import { SCALE } from "./scale";
 import { TEXT_MAX } from "./ask-text";
 import { finishGitSchema } from "./finish";
+import { ASSISTANT_KEY } from "./assistant-key";
 import { repliesSchema } from "./item-reply";
 
 /** Why a main-agent turn ended canceled (shared/status.ts cancelCause). */
@@ -546,7 +547,7 @@ export type Batch = z.infer<typeof batchSchema>;
 export type Workspace = z.infer<typeof workspaceSchema>;
 export type State = z.infer<typeof stateSchema>;
 /** The reserved key the Assistant's asks are kept under (its cards use the same one, shared/cards.ts ASSISTANT_CARDS). */
-export const ASSISTANT_KEY = "assistant";
+export { ASSISTANT_KEY };
 /** The Assistant's record, made on its first ask: only its questions are ever filled in. */
 export const assistantRecord = (agentId: string, now: number): Workspace => workspaceSchema.parse({
   id: ASSISTANT_KEY, title: "Assistant", goal: "Asks you", mainAgentId: agentId, enable_tracking: true, enable_auto_sends: false, hold: null, archived: false,
