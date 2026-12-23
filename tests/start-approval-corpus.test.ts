@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { workAsked, approvalCovers, developerNote, startApproval, startRefusal } from "../shared/overseer";
+import { workAsked, approvalCovers, developerNote, startApproval, startAsk, startRefusal } from "../shared/overseer";
 import { briefAnswer, briefAnswers } from "../shared/brief";
 
 // One corpus of how the developer asks the Overseer for new work, and how they don't
@@ -43,7 +43,6 @@ const CORPUS: Row[] = [
   ["spin up a separate workspace to find out why the export doesn't finish", "", "any"],
   ["look into the flaky export in a separate workspace", "", "any"],
   ["please hand this off to its own workspace", "", "any"],
-  ["I need another workspace for the pricing page", "", "any"],
   // Saying yes to the Overseer's proposal.
   ["yes", PROPOSED_ONE, ["ACME-12"]],
   ["yes", PROPOSED_TWO, ["ACME-12", "ACME-14"]],
@@ -141,4 +140,132 @@ test("the goal is the work asked for, not the request around it", () => {
   assert.equal(workAsked("Spin up a separate top-level workspace for this: fix the export heading, and keep it broad."), "fix the export heading, and keep it broad.");
   assert.equal(workAsked("Open a separate workspace for this, without a project: name our newsletter"), "name our newsletter");
   for (const same of ["Compare parsers: papaparse or csv-parse", "The rule in the new workspace: don't merge", "Spin up a separate workspace to compare two CSV parsers."]) assert.equal(workAsked(same), same);
+});
+
+// Which words start a workspace with no plan to confirm (any-agent-starts-a-workspace). A dry run costs one more call; a
+// wrong start costs a workspace and an agent. So only the plain forms count: a start verb whose object is the workspace, or
+// work sent to a separate, dedicated or top-level workspace or its own. The PR's review, 2026-12-23: 22 of 30 sentences
+// that only mention a new workspace counted as asking for one. Each row: the message, and what the agent said before it.
+const PLAIN: [message: string, proposal: string][] = [
+  ["Spin up a separate top-level workspace for this: fix the export", ""],
+  ["Open a new workspace for the flaky test", ""],
+  ["Look into the slow export in a separate workspace", ""],
+  ["Can you start a new workspace for that?", ""],
+  ["Hand this off to its own workspace", ""],
+  ["Start a separate workspace to find out why the export doesn't finish", ""],
+  ["please create another workspace for the docs work", ""],
+  ["Start a new workspace.", ""],
+  ["open a new workspace for this: the header is cut", ""],
+  ["Spin up a dedicated workspace for the docs", ""],
+  ["create two new workspaces for these", ""],
+  ["create workspaces for these", ""],
+  ["give this its own workspace", ""],
+  ["Move this to a separate workspace please", ""],
+  ["move the docs work into a separate workspace, and don't touch the importer", ""],
+  ["Thanks. Now start a separate workspace for the flaky test and use the small fixture", ""],
+  ["start a workspace for the importer bug", ""],
+  ["let's start a fresh workspace for that", ""],
+  ["Can you look into the flaky export in a separate workspace?", ""],
+  ["Open a separate workspace for this, without a project: compare names", ""],
+  ["Start a new workspace for ACME-12, and don't touch the importer", ""],
+  ["Spin up a new separate workspace to see whether the row shows", ""],
+  ["yes", "Should I start a new workspace for the parser comparison?"],
+  ["go ahead", "This needs more room. Want me to do this in a new workspace?"],
+  ["yes please", "Do you want me to open a separate workspace for it?"],
+];
+/** Nothing starts, from an ordinary agent or from the Assistant. */
+const NOT_ASKED: [message: string, proposal: string][] = [
+  ["Fix the pill that overflows in a new workspace", ""],
+  ["Tell me why the title is empty in a new workspace", ""],
+  ["Check whether the sidebar row shows up in a new workspace", ""],
+  ["Explain what happens to the goal in a separate workspace", ""],
+  ["Add a test for the empty state in a new workspace", ""],
+  ["Make sure the goal is set in a new workspace", ""],
+  ["Show me how the card looks in a new workspace", ""],
+  ["Fix how Follow-up names agents in their own workspace", ""],
+  ["Move the button to its own line, workspace names are cut", ""],
+  ["Start a new workspace for this but not yet", ""],
+  ["Start a new workspace for this, not now", ""],
+  ["Should we open a new workspace for this?", ""],
+  ["Do I need a separate workspace for this?", ""],
+  ["How do I open a new workspace?", ""],
+  ["What if we start a new workspace for it?", ""],
+  ["Don't start a new workspace", ""],
+  ["Never open a separate workspace without asking", ""],
+  ["Can you explain what opening a new workspace does?", ""],
+  ["Document how to open a new workspace", ""],
+  ["Rename the button to Open a new workspace", ""],
+  ["Get the new workspace test passing", ""],
+  ["Fix the flicker when I switch to another workspace", ""],
+  ["Compare the count to another workspace", ""],
+  ["Copy the draft to another workspace", ""],
+  ["I want a separate workspace switcher", ""],
+  ["Do the refactor in a new workspace, and don't touch the importer", ""],
+  ["I need another workspace for the pricing page", ""],
+  ["Add a link to a separate workspace", ""],
+  ["Users end up in a separate workspace", ""],
+  ["Test runs end up in a separate workspace", ""],
+  ["Clicking the row opens a separate workspace", ""],
+  ["Fix the pill that shows in a separate workspace", ""],
+  ["The button says: Open a new workspace", ""],
+  ["\"Open a new workspace\" is cut off", ""],
+  ["- Open a new workspace\n- the pill overflows", ""],
+  ["Run the tests in your own workspace", ""],
+  ["Spin up a separate workspace for this. Not yet though", ""],
+  ["Spin up a separate workspace for this (not yet)", ""],
+  ["Start a separate workspace for this, but first tell me the plan", ""],
+  ["Start a separate workspace for this. Actually, never mind", ""],
+  ["Open a new workspace for this. Wait, don't start it yet", ""],
+  ["Rename separate workspaces in the list", ""],
+  ["If it fails, start a separate workspace for it", ""],
+  ["Fix the workspace switcher", ""],
+  ["the export runs in a separate workspace", ""],
+  ["Look into why it's slow in a separate workspace", ""],
+  ["Can we start a new workspace for this?", ""],
+  ["We could start a separate workspace for this", ""],
+  ["I started a separate workspace for this", ""],
+  ["Starting a separate workspace fails", ""],
+  ["Write a doc on how to start a separate workspace", ""],
+  ["Open its own workspace panel", ""],
+  ["ok, fix the pill first", "Should I start a new workspace for the parser?"],
+  ["yes but not yet", "Should I start a new workspace for this?"],
+  ["no", "Should I start a new workspace for this?"],
+];
+/** The Assistant's own check (invariant 105) has always taken these; an ordinary agent does a dry run. */
+const ASSISTANT_ONLY: [message: string, proposal: string][] = [
+  ["Create a new workspace button in the header", ""],
+  ["Make the new workspace dialog wider", ""],
+  ["Open the new workspace dialog and check the labels", ""],
+  ["Set up the new workspace form validation", ""],
+  ["Create a new workspace view for the phone", ""],
+  ["Open the separate workspace and check the card", ""],
+  ["Open a new workspace is cut off on phones", ""],
+  ["Steps:\n1. Open a new workspace\n2. Click the row", ""],
+  ["Do it in my workspace", ""],
+  ["Start a new workspace when I'm back", ""],
+  ["start a new workspace for this later", ""],
+  ["Create a separate workspace header", ""],
+  ["Create a new workspace-list view", ""],
+  ["Make a new workspace icon", ""],
+  ["Make a separate workspace test file", ""],
+  ["Create new workspace tests", ""],
+  ["Start the workspace", ""],
+  ["Create another workspace row in the fixture", ""],
+  ["yes", "I fixed the pill in a new workspace. Shall I merge it?"],
+  ["yes", "Should I start a new workspace for this? Or shall I merge first?"],
+  ["yes", "The new workspace view is ready. Want me to add a test?"],
+  ["sure, rename the button", "Want me to rename the new workspace button?"],
+];
+
+test("only a plain request starts a workspace without a plan to confirm", () => {
+  const agent = (message: string, proposal: string) => !!startAsk([{ message, proposal }]);
+  for (const [m, p] of PLAIN) { assert.equal(agent(m, p), true, m); assert.ok(startApproval(m, p), m); }
+  for (const [m, p] of NOT_ASKED) { assert.equal(agent(m, p), false, m); assert.equal(startApproval(m, p), null, m); }
+  for (const [m, p] of ASSISTANT_ONLY) { assert.equal(agent(m, p), false, m); assert.ok(startApproval(m, p), m); }
+});
+
+test("a request put off in the same message takes back an earlier one too", () => {
+  const asked = { message: "Start a new workspace for the parser", proposal: "" };
+  assert.equal(startAsk([{ message: "Start a separate workspace for this but not yet", proposal: "" }, asked]), null);
+  assert.equal(startAsk([{ message: "Fix the pill that overflows in a new workspace", proposal: "" }, asked])?.index, 1, "a later detail leaves it");
 });

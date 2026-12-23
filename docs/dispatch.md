@@ -138,9 +138,13 @@ A developer tells the agent they're talking to: "spin up a separate workspace fo
 developer's words; `brief`, `title`, `project`, `host`, `model` (an id, or `provider/model`) and `thinking` are optional.
 
 - **When it runs at once.** `startAsk` (`shared/overseer.ts`) reads the developer's last three messages in that chat
-  (`developerTurns`: only theirs, by sender and by Follow-up's own record of what it sent) with the Assistant's check
-  (invariant 105). A request for a workspace, or a yes to one the agent proposed, runs it. Anything else is a dry run
-  with a plan id, as `dispatch` is. An older message that already started a workspace asks for nothing more.
+  (`developerTurns`: only theirs, by sender and by Follow-up's own record of what it sent). It is stricter than the
+  Assistant's check (invariant 105), because a wrong start costs a workspace and an agent and a dry run costs one call.
+  Only a plain request runs it: a start verb whose object is the workspace ("open a new workspace for the flaky test"),
+  or work sent to a separate, dedicated or top-level workspace or its own ("look into the export in a separate
+  workspace"), or a yes when the agent's last question offered one. "In a new workspace" after other work, a "workspace
+  button" and "but not yet" don't. Anything else is a dry run with a plan id, as `dispatch` is. The sentences are rows
+  in `tests/start-approval-corpus.test.ts`. An older message that already started a workspace asks for nothing more.
 - **The words arrive as they were said.** `task` goes as it is when it's in the developer's messages. When it isn't,
   the developer's messages go whole and the agent's text goes below them as background, labelled as not the
   developer's. `brief` is always background. A single Linear key in the words makes the issue the source and the words
