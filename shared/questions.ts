@@ -1,3 +1,5 @@
+import { TEXT_MAX } from "./ask-text";
+import { unnamedLinks, type Change } from "./change-refs";
 import { clipText } from "./clip-text";
 import { DEFAULT_SECRET_LIFETIME, SECRET_LIFETIMES } from "./secret-requests";
 import { DEFAULT_STILL_NEEDED, STILL_NEEDED_CHOICES } from "./still-needed-setting";
@@ -25,7 +27,9 @@ export const questionPreferences = defineSettings({
     /** How long a secret an agent asked for stays on disk (shared/secret-requests.ts); every one also goes with its workspace. */
     secret_lifetime: z.enum(SECRET_LIFETIMES).default(DEFAULT_SECRET_LIFETIME),
     /** one-row-for-old-tasks (shared/still-needed.ts): how long a task goes untouched before the Still needed? row asks about it. */
-    still_needed_after: z.enum(STILL_NEEDED_CHOICES).default(DEFAULT_STILL_NEEDED) })),
+    still_needed_after: z.enum(STILL_NEEDED_CHOICES).default(DEFAULT_STILL_NEEDED),
+    /** The row's x, "Hide for 2 weeks" (the-still-needed-row-can-be-hidden): no row until this time; null: shown. */
+    still_needed_hidden_until: z.string().nullable().default(null) })),
 });
 
 const HOLD = "Build no option before the answer, not even your recommendation. Keep working on everything the question doesn't affect. If nothing else is left, end your turn and say in chat which question you're waiting on.";
@@ -140,6 +144,8 @@ export const questionSchema = lazySchema(() => z.object({
   need: z.enum(["decision", "action"]).optional(),
   /** A Done card's command, from its task (`ask-to-run-shows-the-command`): drawn with Copy and Open in terminal. */
   command: z.string().max(2000).optional(),
+  /** What the developer sends or pastes, whole (an-ask-carries-its-text): drawn with Copy. */
+  text: z.string().max(TEXT_MAX).optional(),
   /**
    * Another plugin's ask (shared/outside-run.ts outsideQuestions), built at read and never stored: who owns it, its own
    * id, whether it was answered in that plugin's UI, and whether a sent answer came back as still open there.
@@ -183,12 +189,19 @@ export function taskQuestion<Q extends { id: string; taskId?: string | null; tas
 export const isDismissed = (q: Pick<Question, "answer" | "closed">) => !q.answer && !!q.closed?.dismissed;
 export const DISMISS_REASON = "Dismissed by the developer: it no longer matters.";
 /**
+ * an-archived-workspace-asks-nothing: how a question closes when its workspace is archived (`settleArchivedAsks`). The
+ * reason is the mark: the same question opens again when the workspace does.
+ */
+export const ARCHIVED_REASON = "The workspace was archived.";
+export const isArchivedAsk = (q: Pick<Question, "closed">): boolean => q.closed?.reason === ARCHIVED_REASON;
+/**
  * A closed question's line on every surface: "Removed by you" (or "for you by an agent"), else why it was withdrawn.
  * Display only: the record stays `closed.dismissed`, and agents still read it as dismissed.
  */
 export function closedLine(q: Pick<Question, "answer" | "closed">): string {
   if (!q.closed) return "";
   if (isDismissed(q)) return q.closed.by?.startsWith("agent:") ? "Removed for you by an agent" : "Removed by you";
+  if (isArchivedAsk(q)) return "Workspace archived";
   return `Withdrawn: ${q.closed.reason}`;
 }
 
@@ -505,6 +518,8 @@ export function duplicateOpenQuestions<Q extends Matchable>(questions: readonly 
 /** The question ids a text names ("Q1: may I ...", "see Q12"), in order. */
 export const questionRefs = (text: string): string[] => [...new Set([...text.matchAll(/\bQ(\d+)\b/g)].map(m => `Q${m[1]}`))];
 const SUPERSEDED = /^(?:Superseded by|Duplicate of|Already asked as|Already answered as) (Q\d+)\./;
+/** The question that took this one's place, from how it closed; null when none did. */
+export const replacedBy = (closed: unknown): string | null => SUPERSEDED.exec((closed as { reason?: string } | null | undefined)?.reason ?? "")?.[1] ?? null;
 /**
  * Where a decision lives now: the question itself, or the one that replaced it ("Superseded by Q7."). Null when it was
  * withdrawn (it no longer asks anything) or isn't in this workspace. A dismissed question still stands for its decision.
@@ -578,10 +593,10 @@ export function findTaskCover<Q extends Coverable>(o: { id: string; title: strin
 // from the same agent, and no brief pointed at them; 4 of those cards were made in the brief's own turn.
 
 /** The one option of an action-shaped task card: the developer did it. Something else stays for "I can't" and more. */
-export const TASK_DONE = { letter: "A", label: "Done", consequence: "Tells the agent it's done. Add a note if there's more to say." } as const;
+export const TASK_DONE = { letter: "A", label: "Done", consequence: "Tells the agent it's done." } as const;
 /**
  * one-done-button: a card whose one answer is Done (a blocked task's action, need=action) is answered by one Done
- * button on every surface, never an option to pick and then Send. Add note and Reply instead stay quiet beside it.
+ * button on every surface, never an option to pick and then Send. Reply stays quiet beside it, for anything more.
  */
 export const isDoneOnly = (q: { options: readonly { letter?: string; label?: string }[]; need?: string | null }): boolean =>
   q.need === "action" && q.options.length === 1 && q.options[0].letter === TASK_DONE.letter && q.options[0].label === TASK_DONE.label;
@@ -807,12 +822,12 @@ export const repeatsTitle = (question: string, title: string): boolean => {
  * question and in the 'attachment'". A link written as Markdown keeps its own words; a bare URL with a labelled link
  * becomes `[label](url)`; links the text doesn't carry stay below it.
  */
-export function questionText<L extends { url?: string | null; label?: string | null }>(question: string, links: readonly L[], repeats = false): { text: string; below: L[] } {
+export function questionText<L extends { url?: string | null; label?: string | null }>(question: string, links: readonly L[], repeats = false, /** What the text can name (an-ask-shows-its-links, `askPrs`): a PR or an issue it names is a link there, so its own chip goes. */ known: readonly Change[] = []): { text: string; below: L[] } {
   // a-question-never-repeats-its-title (invariant 1160): a question that only says its title again (`repeatsTitle`)
   // has no body under the title that heads it.
   let text = repeats ? "" : question;
   const below: L[] = [];
-  for (const link of links) {
+  for (const link of unnamedLinks(text, links, known)) {
     const url = link.url?.trim();
     if (!url || !text.includes(url)) { below.push(link); continue; }
     const label = link.label?.replace(/[[\]]/g, "").trim();

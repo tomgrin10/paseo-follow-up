@@ -112,6 +112,15 @@ one-group filter, keyboard walk, Display's filters, search, phones), but its num
 - **Storage and loop.** `server/inbox.ts` stores `inbox.json` (`InboxStore`). `Inbox` turns lifecycle events into
   reducer events (`turnStarted`, `turnEnded`, `permissionRequested`…). `tick()` runs every 15 s from `inboxLoop`
   in `index.server.ts`.
+- **Delegated agents.** A child launched into another workspace reports routine finishes to its parent, even
+  across hosts. Its own ask, permission or failure still appears in Needs you. Turn events get the parent host
+  from the local agent snapshot. The inbox uses the same rule (`inboxParent` in `shared/inbox.ts`) at startup
+  and when it lists rows. A local parent decides by workspace, even with a stale host label. Only when the
+  local daemon confirms the parent is absent and the two known host IDs differ does the inbox treat the
+  launch as remote. A failed or slow lookup (5 s, `parentMs`) leaves the child independent; an answered
+  one is kept 10 minutes. An ask it made in a turn that ended while the worker was down still shows at startup,
+  the first run included, on a card linked to its questions.
+  The inbox never contacts the parent host.
 - **Who wrote a message** (`shared/message-sender.ts`): the one classifier for user-role text. Paseo delivers more
   than the developer's words as user messages, so nothing may treat "user role" as "the developer" without it.
   `messageSender(text)` returns:
@@ -181,6 +190,9 @@ one-group filter, keyboard walk, Display's filters, search, phones), but its num
   over the needs it covers (`needKey`). `workspaceSnoozed()` in `shared/attention.ts` keeps the row in Later until the time passes or a new need
   appears; Bring back now clears it. Every count (the header dot, the pill, Home) goes through `activeNeeds()`, so none
   counts a workspace in Later; the panel's card stays, reading "Later until …". The Undo bar undoes it like an agent's Later. Invariant `snooze-can-wake`.
+- **One path for every Later** (invariant 1231, `later-goes-where-the-need-is`). The row menu, Catch up and ⌘K's Later
+  all call `putOff` (`client/row-actions.ts`), which puts off what `laterTarget` (`shared/attention.ts`) names: the
+  agent's flag, else the workspace's own needs. With neither, Later is off.
 - **A workspace Later under an agent flag.** If the main agent raises a flag while the workspace's own items are in
   Later, the agent's row shows and the workspace Later stays: it covers the workspace's items, which the flag doesn't
   change, and the developer chose its time. The agent's pane lists it under the agent's own Later, one row each
@@ -245,8 +257,10 @@ one-group filter, keyboard walk, Display's filters, search, phones), but its num
   holds the send for the toast's Undo window, since a sent message can't be taken back. With no ToastHost mounted it
   sends at once. Only Action briefs take it; reviews, decisions and failed turns are refused.
   A brief that folded into a task's action card (`isDoneOnly`) answers that card instead: Done sends the card's A
-  through `follow.answer-question` (with the note, when one is open), the brief settles when the card does, and no
-  `Done: <ask>` goes out beside it. Such a card draws no option rows: Done, Add note and Reply instead (one-ask-one-item).
+  through `follow.answer-question` (Done alone, never with words or images), the brief settles when the card does, and no
+  `Done: <ask>` goes out beside it. Such a card draws no option rows: Done and one Reply, for anything more
+  than "done". While that Reply (or a card's own) is open, Done is off the card, since it would settle the card without
+  the words on screen; Cancel beside Send closes the Reply and brings Done back (one-ask-one-item, a-quiet-link-opens-its-field).
   During the window the composer pill reads Done and its Undo cancels the same toast (`client/done-windows.ts`, one
   window per agent); Ctrl+Z (Cmd+Z on a Mac) presses the showing toast's Undo, never inside a text field.
 - **`needs_you`** (`follow.needs-you`) is the agent's end-of-turn statement.
@@ -322,6 +336,17 @@ Queued with when it retries, Retrying, Failed with **Retry**, Not sent) and clea
   points at), "Replaced by a newer card" or "No longer needed · the agent moved on". A resolved card drops a status
   prefix the agent wrote into its ask (`pastAsk`: "Still open: Q35, …"). A card shows a stored question's live, full text; `decisionOf` never
   cuts it.
+- **A card stays until its last item is settled** (invariant 1227, `a-card-stays-until-its-last-item-is-settled`,
+  `shared/card-items.ts`). A chat's card is the agent's ask with every other open item of its workspace
+  (`NeedsYouBlock`, `ChatAsk` in `client/brief.tsx`). Each settled item becomes one short line where it stood (`SettledLine`:
+  "Removed · …", "Done · …", "You picked B · …"), leaves the header's count, and comes back there on Undo; the rest stay
+  whole and answerable. Only when nothing on it is open does the card collapse to the ask's one line. While the ask is
+  open the card holds everything in Needs you; as it closes the server records what the card held (`Brief.beside`,
+  `cardItemKeys`, set in `Inbox.step`), so a reload draws the same card and an item that arrives later never re-opens an
+  old one. A newer ask's card takes over what is still open. A question's and a dismissal's line are read back from the
+  store. A row that leaves without a dismissal says "Done · …" only when the workspace proves it: a Merge whose PR is
+  merged, until the page reloads. Any other (a new commit, a red check, a conflict, a closed PR, an alert its source
+  took back, a secret's row) leaves without a line, never a false Done. A settled line shows a pasted PR URL as its short link (`shortPrLinks`).
 - **A card settles only three ways** (invariant 280, `a-card-never-says-answered-while-its-question-is-open`), whatever
   its kind (question, Action, Review, decision): (1) the developer's Done (or a pick on the card); (2) the card's
   **Reply** with words, which sends them tied to the card (`briefReply`: `Reply to your card "<ask>":` then the words)
@@ -329,7 +354,7 @@ Queued with when it retries, Retrying, Failed with **Retry**, Not sent) and clea
   the question's id, or with id `"card"` for a card without stored questions (`Inbox.recordReply`). Nothing else settles
   a card: a chat message, even a bare option letter, leaves it open (`briefStep` `message`). Every card that asks
   something and has no stored question behind it shows a quiet Reply beside its main button on every surface; a card
-  about a question answers it with Something else (an action card's Reply instead), so the card and the question never
+  about a question answers it with Something else (an action card's Reply), so the card and the question never
   disagree, and a Reply sent to such a card is refused with that way. A developer message on a failed or paused
   turn's card retires it as any new turn does; Retry has its own event. When the developer writes in chat while a card
   asks, the turn's start names the open ask ("Q7 on your card is still open. If the developer's message answers it,
@@ -344,6 +369,10 @@ Queued with when it retries, Retrying, Failed with **Retry**, Not sent) and clea
   message, until Done, the card's Reply or `record_answer` settles it. A card stored as "You replied" while its question is open reads open (`shownBrief`), and the one-time
   repair `reopen-collapsed-briefs-2` reopens it on the server. 2026-12-06: an unrelated message collapsed a card to
   "Answered · You replied" while its question stayed open in Needs you; the same on Action cards.
+- **An archived workspace asks nothing** (invariant 1226, `an-archived-workspace-asks-nothing`). Archiving closes its open
+  questions (`settleArchivedAsks` in `server/questions.ts`, part of `Store.normalize`, so a question an earlier version
+  left open closes at load) and unarchiving opens those same ones again. No agent is woken or told. An answer that
+  arrives anyway is refused with what happened ("This workspace was archived. Your pick wasn't sent."), nothing recorded.
 - **A moot refusal reconciles.** "Already answered", "replaced" and "withdrawn" refusals (`isMoot` in
   `shared/errors.ts`) aren't failures: `runAction`'s `reconcile` refreshes the card instead of offering Retry
   (`tests/stale-brief.test.ts`).
@@ -775,7 +804,7 @@ answers, on every surface and at phone width.
   only its own fields, so the call's `links` go onto each question it makes (`questionLinksOf` in
   `server/questions.ts`): a url or path as it is, the first tracked PR as the question's own PR, any other PR as its
   page's link. A decision restated as an open question adds the links that question lacks.
-- **Nothing is dropped without the agent knowing.** url or path links beside `questions` alone are refused with the
+- **Nothing is dropped without the agent knowing.** url or path links beside `questions` alone (card links too) are refused with the
   fix (`QUESTIONS_LINKS_ERROR`: put them on the question with `ask_question` and `supersedes`); a call the server folds
   into cards it found itself says its links aren't shown (`FOLDED_LINKS_NOTE`).
 - **A picture shows as a picture.** A path link (from `ask_question` or `needs_you`) to an image inside the asking
@@ -783,7 +812,83 @@ answers, on every surface and at phone width.
   `pic-<hash of the path>`), and the question links that card. A card that is one picture draws the picture at the
   column's width, at most 240 px tall (`isPictureCard`, `pictureBox` in `shared/card-view.ts`; `CardLinkRow`), above
   its title row; a tap opens it. A picture outside the workspace stays a path and the tool's reply says why.
+- **An open question keeps its picture.** The same path linked again replaces the picture's card, unless an open
+  question shows an older picture there: then the new one gets a card of its own.
 - Guarded by `tests/ask-links-reach-the-card.test.ts`.
+
+## An ask carries what it points at
+
+`an-ask-carries-what-it-points-at` (invariant 1205): the developer answers in Needs you, on a phone or in Telegram, without the agent's
+chat. So an ask whose words point outside it ("the card above", "do these renders look right?", "text in chat", "the
+message I wrote") and that links nothing is refused, with the way out in the same reply.
+
+- **Where.** Every way in: `ask_question` and `needs_you` decisions (`askQuestion`), a blocked task's `ask`
+  (`updateObligation`, only a new ask an agent writes), and a `needs_you` ask that makes no question (the handler).
+  All use `linksFor` in `shared/points-at.ts`, before anything is recorded.
+- **The reply** names the words, the exact `links` for the asker's newest card, every card shown now, and what to do
+  with a long text (show_card, then link it), a file or a page.
+- **`links: []`** says the words mean something else, and the same call goes through. One extra call at most.
+- **No refusal at all** when the words name a shown card by its title or id (it is linked for the agent), or when the
+  question replaces one that linked something (the links carry over), or when a `needs_you` folds into an open question
+  or a task's card, which carries its own (`needsYouLinks`).
+- **`card` links work everywhere**: `needs_you` takes them for every kind (an Action's or Review's card draws the same
+  row a question's does), and `update_obligation` takes `links` for the ask, which its card shows and keeps in step.
+  The Assistant can't link its own cards: they live in its chat only.
+- **The card stays while it's asked about.** `show_card remove: true` and an agent's `card_action remove` are refused
+  while an open question or the main agent's open ask links the card, a `needs_you` of the turn still running included
+  (one rule for both, `cardHeld`). The developer can remove any card.
+- **Telegram** sends a linked card's pictures; a card without pictures is named ("In Paseo: ..."). **Slack** sends no
+  pictures, so there every linked card is named.
+- **"Below" counts too** when it names a thing: "(links below)", "the PRs I listed below", "paste this below". Comparing
+  or placing ("below 50 ms", "below the fold") doesn't, and neither does a text that goes on under the words.
+- **False alarms.** Some words count only where the workspace shows a card ("on this card"). The rule runs over every
+  ask in our tests and scenes (`tests/ask-carries-what-it-points-at.test.ts`), which prints its hit rate.
+
+### An ask shows the links Follow-up has
+
+`an-ask-shows-its-links` (invariant 1218): a PR or an issue an ask names is a link when Follow-up already holds which one
+it is, whatever the agent linked. No GitHub read is made for it.
+
+- **What a name can be** (`refsNamed`, `shared/change-refs.ts`): "#83", "acme-sandbox #83", "acme/acme-sandbox#83". A
+  list says its repository once ("acme-sandbox #83, #84"), and a number the text already placed keeps its meaning.
+- **Where the links come from** (`askLinksFor`, `shared/ask-links.ts`): the URLs in the task's evidence and note, its
+  `afterPrs`, the workspace's PRs, and, only for a number none of those has, what the workspace's other tasks link.
+- **Never a guess.** A number that fits two repositories links nowhere in the text; each one it could be stands under the ask.
+- **Chips.** A link the text doesn't name is a chip with its repository's name (`ChangeChips`, `client/ask-refs.tsx`). A
+  tracked PR that merged or closed is history and gets none. A link the text names has no chip, unless the text says links are below: then every one stands there, a tracked PR's too.
+- **When.** A blocked task's card reads them on every `syncTaskQuestions`, which the store runs on load, so a task stored
+  before this has them too. The task's own `links` stay what its agent gave; new evidence on the same ask keeps the old
+  one's links. A question and a `needs_you` ask get them when asked.
+- **"Links below" is then true**, so it isn't refused. With one of the named PRs nowhere, it is, and the reply names the
+  missing ones and the `links` to pass.
+- **Every surface**: `AskRefs` gives each question and brief its links, so the panel, the chat card, Home, Catch up and a
+  phone draw the same ones; Telegram and Slack write them as links, the rest under the question.
+- Guarded by `tests/ask-shows-its-links.test.ts`.
+
+### A text the developer sends or pastes
+
+`an-ask-carries-its-text` (invariant 1213): `needs_you`, `ask_question` and a blocked task's `update_obligation` take `text`, a message or
+note the developer sends or pastes themselves (`shared/ask-text.ts`).
+
+- **Kept whole.** Line breaks and indents stay; only blank lines around it go. Over 3,000 characters it is refused, with
+  the way out: put it on a card and link the card. It is never cut.
+- **One block.** `CopyText` (`client/copy-text.tsx`), drawn by `BriefBody` and `QuestionBody` where an ask's command goes,
+  while the ask is open. A long text folds after 12 lines behind Show more; Copy text always takes all of it.
+- **It satisfies the rule above** where the words can mean it: "send Dana the note below" with a `text` points at nothing
+  missing. A card the ask names is still linked, and "do these renders look right?" is still refused.
+- **It follows its task.** A status write keeps it, a new `text` replaces it, `""` clears it, and it leaves with the ask.
+  Clearing one the ask points at, with nothing else there, is refused. A task another question already covers is told its
+  text isn't on that question.
+- **Done counts for the text shown.** An answer carries the text its surface drew (`askedText`), so one replaced since is
+  refused and the card shows the new one.
+- **Another text is a changed question.** The same question asked again with a different `text` replaces the open one
+  (`ask_question` and `needs_you` alike), so the card, Telegram and Slack all get the new one; what the repeat leaves out
+  (background, links, PR, task) stays. No `text` given leaves the card, or a replacement's text, as it was.
+- **One decision.** `needs_you` with two decisions refuses it and points to `ask_question`: it belongs on one card.
+- **On Telegram and Slack** it goes as its own message right before the question, so copying it takes nothing else
+  ([channels](channels.md)). If it can't go, the question says it is in Paseo.
+- Follow-up sends none of these: it has no address for them. A send it holds for approval has its own Send (invariant 317).
+- Guarded by `tests/ask-carries-its-text.test.ts`.
 
 ## One Needs you block per surface
 
@@ -1081,6 +1186,11 @@ An agent that needs a secret the developer has (an API key, a token, a password,
   that secret's row (`needsYouBlock`), so it is one item with the field, never a second card. `request_secrets`'
   description and reply tell the agent its row is the ask, and to end a turn that waits on it with
   `needs_you kind=action ask="Write <NAME>"` (invariant 1136, `an-open-secret-shows-its-field-wherever-its-agent-asks`).
+- **The Assistant asks too.** Its workspace is never tracked, so its requests sit on its own record (`state.assistant`,
+  beside its questions): the row, field and Write show at the top of its panel, in its chat card and as its sidebar
+  row's "Asks you" line, never as a Home-level row. After a restart the open row stays, and the message with the path
+  goes to the Assistant that runs now. Its record is never archived, so the lifetime "until the workspace is archived"
+  is 30 days for its files. Only the Assistant that runs now may ask (`server/assistant-caller.ts`).
 - **Write.** The press goes through `follow.alert-act` like any row's button, to the host that shows the row (the
   agent's). For a `follow-up` row the worker handles it itself (`withSecretWrites`), never through the daemon, so no
   other plugin or agent can reach the write. It checks the value against its kind (`pem` gets its line breaks back
@@ -1118,11 +1228,18 @@ default; Never turns the row off, reads no task and leaves tasks alone) joins on
 still needed?", a line saying how long and in how many workspaces, and **Review**. Review opens the list: each task's
 title, its workspace and "no change for 3 weeks", with **Keep** (it stays open and asks again after another period)
 and **Drop** (waived with a note, kept in Activity). An answered task leaves the list at once; the row goes with the
-last one. The row counts once in every Needs-you count however many tasks it holds, and it has no Remove: a task
-leaves it only by an answer or a change of its own. Each press goes to the host that owns the task's workspace. What
-counts as a change and which tasks are left out: [workspaces.md](workspaces.md#tasks-obligations). Agents read the same
+last one. The row counts once in every Needs-you count however many tasks it holds. A task leaves it only by an answer
+or a change of its own.
+
+The row's **x** hides the row, never a task (invariant `the-still-needed-row-can-be-hidden`, 1165.3). It opens a line
+under the row with two choices: **Hide for 2 weeks**, and **Don't ask again**, which is the setting's Never. Either takes the row away
+on the click, with Undo in the toast. The tasks stay open in their workspaces, and tasks that go quiet meanwhile don't
+bring the row back early. While it is hidden, Settings → Agents says until when, with Show now; picking a period there
+shows it again too.
+
+Each Keep or Drop goes to the host that owns the task's workspace. What counts as a change and which tasks are left out: [workspaces.md](workspaces.md#tasks-obligations). Agents read the same
 list with `still_needed` and answer with `keep_or_drop_task` (planned); the setting is `set_question_mode`
-`still_needed_after`.
+`still_needed_after`, and hiding is its `still_needed_hide` (`2w`, or `show` to bring the row back).
 
 ## An agent's request to install or start code
 

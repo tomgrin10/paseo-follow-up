@@ -4,7 +4,7 @@ import { Platform, StyleSheet, View, type DimensionValue, type StyleProp, type T
 import { Pressable, Text } from "./text";
 import { TextRole, scaleSize, useTypeScale, type TextRoleName } from "./type-scale";
 import { copyText, Icon } from "@getpaseo/plugin/client/ui";
-import { linkify, type NumberedPr } from "../shared/links";
+import { linkify, type KnownPrs } from "../shared/links";
 import { prLinkOf } from "../shared/pr-link";
 import { prLinkText } from "./pr-link-seam";
 import { highlightRuns, type Range } from "../shared/search";
@@ -13,6 +13,7 @@ import { notice } from "./toast-store";
 import { FILE_LINK, hasImage, imageAt, looksLikeMarkdown, ownImage, parseInline, parseMarkdown, tableFits, taskGlyph, type MdAlign, type MdBlock, type MdSpan } from "../shared/markdown";
 import { ImageChip, InlinePicture, isBadge, PrImagesContext, prPicture, TextImage } from "./text-image";
 import { hoverTitle } from "./hover-title";
+import { CopyButton } from "./copy-text";
 import { useText } from "./i18n";
 
 /** A search hit's words: the hit colour, semibold, on a light warning tint (Home's rows, the sidebar filter, section search). */
@@ -27,12 +28,12 @@ export function marked(text: string, at: number, ranges: readonly Range[], c: Co
   return highlightRuns(text, local).map((r, i) => r.hit ? <Text key={i} style={hitStyle(c)}>{r.text}</Text> : r.text);
 }
 
-const PrLinks = createContext<ReadonlyMap<number, NumberedPr> | undefined>(undefined);
+const PrLinks = createContext<KnownPrs | undefined>(undefined);
 /**
  * The tracked PRs a bare "#43" stands for, for every RichText inside (shared/presentation.ts prLinksByNumber). Each
  * surface that shows one workspace wraps itself in this, so its titles, details and briefs link the PRs they name.
  */
-export function PrLinksProvider({ prs, children }: { prs: ReadonlyMap<number, NumberedPr> | undefined; children: ReactNode }) {
+export function PrLinksProvider({ prs, children }: { prs: KnownPrs | undefined; children: ReactNode }) {
   return <PrLinks.Provider value={prs}>{children}</PrLinks.Provider>;
 }
 
@@ -65,19 +66,6 @@ function LinkRun({ url, label, linkColor, open, children }: { url: string; label
     {...(Platform.OS === "web" ? { href: url, hrefAttrs: { target: "_blank", rel: "noopener noreferrer" } } : {})}
     onPress={(e: { preventDefault?: () => void; stopPropagation?: () => void }) => { e?.preventDefault?.(); e?.stopPropagation?.(); open(url); }}
     style={[{ textDecorationLine: "underline" }, linkColor ? { color: linkColor } : null]}>{children}</Text>;
-}
-
-/**
- * A fenced code block's Copy: the whole block (a clamped block too), so a command an agent gives the developer (a card's
- * context, a reply, a Needs-you row) is one press from the clipboard, on every surface RichText draws.
- */
-function CopyCode({ text, c }: { text: string; c?: Colors }) {
-  const tr = useText();
-  return <Pressable {...hoverTitle(tr("cards.iconLabel.copyCode"))} accessibilityRole="button" accessibilityLabel={tr("cards.iconLabel.copyCode")} hitSlop={8}
-    onPress={() => { void copyText(text).then(() => notice("Copied"), () => undefined); }}
-    style={state => ({ position: "absolute", top: 4, right: 4, padding: 2, borderRadius: 4, backgroundColor: (state as { hovered?: boolean }).hovered && c ? c.surface2 : "transparent" })}>
-    <Icon name="Copy" size={13} color={c?.foregroundMuted ?? NEUTRAL} />
-  </Pressable>;
 }
 
 /**
@@ -235,7 +223,7 @@ const preWrap: TextStyle = Platform.OS === "web" ? { whiteSpace: "pre-wrap", ove
 /** Roughly how many lines a paragraph takes, to spend `numberOfLines` across blocks (a guess; the last block clamps exactly). */
 const CHARS_PER_LINE = 60; // shared/turn-clamp.ts overflows() counts the same, so Show more and the cut agree
 
-type MdProps = { style?: StyleProp<TextStyle>; linkColor?: string; selectable?: boolean; colors: Colors | undefined; prs: ReadonlyMap<number, NumberedPr> | undefined; open: (url: string) => void; thumbs?: boolean; plain?: boolean };
+type MdProps = { style?: StyleProp<TextStyle>; linkColor?: string; selectable?: boolean; colors: Colors | undefined; prs: KnownPrs | undefined; open: (url: string) => void; thumbs?: boolean; plain?: boolean };
 
 /**
  * A heading's look (invariant 426, `headings-step-above-the-text`): semibold, and h1-h3 a small size step above the
@@ -467,7 +455,8 @@ function renderBlocks(blocks: MdBlock[], budget: number, p: MdProps, muted = fal
         const shown = bounded ? all.slice(0, Math.max(1, left)) : all;
         out.push(<View key={i} style={{ minWidth: 0, borderRadius: 6, paddingLeft: 8, paddingRight: 28, paddingVertical: 6, backgroundColor: tintOf(c, 0.1), borderWidth: 1, borderColor: lineOf(c) }}>
           <TextRole role="code"><Text selectable style={[c ? { color: c.foreground } : p.style, { fontFamily: monoFamily, fontSize: 12, lineHeight: 17 }, preWrap]}>{shown.join("\n") + (shown.length < all.length ? "\n…" : "")}</Text></TextRole>
-          <CopyCode text={b.text} c={c} />
+          {/* The whole block, a clamped one too. */}
+          <View style={{ position: "absolute", top: 1, right: 1 }}><CopyButton look="icon" text={b.text} colors={c} /></View>
         </View>);
         if (shown.length < all.length) return { nodes: out, used: budget, cut: false }; // the block already says "…"
         left -= lines(b.text); break;

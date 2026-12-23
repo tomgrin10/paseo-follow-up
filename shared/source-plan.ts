@@ -132,7 +132,9 @@ export function madeUpAddress(tools: readonly ReadTool[], args: Record<string, u
   const given = new Set<string>();
   for (const t of [...tools.flatMap(ownText), ...replies, ...replies.flatMap(r => texts(replyJson(r)))]) { given.add(t.trim()); for (const a of t.match(ADDRESS) ?? []) given.add(a).add(bare(a)); }
   const known = (a: string) => given.has(a) || given.has(bare(a));
-  for (const t of texts(args)) {
+  // Checked as written and as a URL parser reads it, which drops control characters ("h\tttps:").
+  const plain = (s: string) => s.replace(/\p{Cc}/gu, "");
+  for (const t of texts(args).flatMap(x => plain(x) === x ? [x] : [x, plain(x)])) {
     const found = t.match(ADDRESS) ?? [];
     // A value that is an address is one whole: words after a known one would travel with it.
     if (found.length && t.trim().startsWith(found[0]!) && !known(t.trim())) return t.trim();
@@ -171,8 +173,8 @@ export function toStep(use: PlanStep["use"], tool: ReadTool, tools: readonly Rea
     const when = typeof value === "number" ? momentOfNumber(value, clock) : momentOf(value, clock);
     if (when) { from.push({ at, ...when }); continue; }
     if (own || typeof value === "number" || !/\d/.test(text)) continue;
-    // The whole value is an id a reply gave (under an id's name, or letters and digits like one).
-    const e = [...earlier].reverse().find(x => { const p = findValue(x.reply, value); return p && (isIdInput(keyOf(p).at(-1) ?? "") || /\p{L}/u.test(text)); });
+    // The whole value is an id a reply gave, under an id's name ("P1" as a priority is only itself).
+    const e = [...earlier].reverse().find(x => { const p = findValue(x.reply, value); return p && isIdInput(keyOf(p).at(-1) ?? ""); });
     if (e && !(text.match(DATES) ?? []).length) { from.push({ at, step: e.step, path: findValue(e.reply, value)! }); continue; }
     // Times and ids inside a longer text (a query). Only ids long enough not to match by chance.
     const parts = new Map<string, PlanRef>();

@@ -2,9 +2,10 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { chmod, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import { spawnSync } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import * as b from "../scripts/scale-budget.mjs";
 import { fileTempDir } from "./support/store-temp-dir";
+import { until } from "./support/until";
 
 // a-release-probe-goes-first (invariant 1176, 2026-12-21): a release's probe sat 40 min behind two others in the shared
 // probe runner slots (follow-up-leaves-runner-headroom), never finished inside the release's wait, and the beta went out
@@ -20,8 +21,8 @@ const OFF = "decaf00000000000000000000000000000000004"; // a commit off main (so
 // What `a...b` compares say: OLD < MID < HEAD on main, OFF elsewhere.
 const ORDER = [OLD, MID, HEAD];
 
-const diag = (peakMb: number, idleMb: number) => `scale-diag ${JSON.stringify({ judgedPeakMb: peakMb, idleMedianMb: idleMb, idleInPhase: true })}`;
-const noise = [-4, 3, 0, 5].map((l, i) => `PROBE-TREE base\n${diag(b.CI_PEAK_P50_MB + l, 240 + l)}\nPROBE-TREE head\n${diag(b.CI_PEAK_P50_MB + l + [1, -1, 2, 0][i]!, 240 + l)}`);
+const diag = (peakMb: number, idleMb: number) => `scale-diag ${JSON.stringify({ judgedPeakMb: peakMb, idleMedianMb: idleMb, idleInPhase: true, forcedFloorMb: idleMb - 25 })}`;
+const noise = [-4, 3, 0, 5].map((l, i) => `PROBE-TREE base\n${diag(b.CI_PEAK_P50_MB + l, 240 + l)}\nPROBE-TREE head\n${diag(b.CI_PEAK_P50_MB + l + [1, -1, 2, 0][i]!, 239 + l)}`);
 
 type Leg = "queued" | "in_progress" | "completed";
 type Run = {
@@ -37,6 +38,7 @@ const planted = (id: number, sha: string): Run => ({ id, wf: "scale-planted.yml"
 
 type Opts = {
   cancelFails?: boolean;
+  /** this run's cancel hangs until the test lets it go (it logs "cancel-start <id>" when it begins) */ cancelHangs?: number;
   /** the release's own dispatch fails (after the queue ahead was cancelled) */ releaseDispatchFails?: boolean;
   /** main's push job for HEAD (scale-drift-probe): status and when it finished */ ensureCheck?: { status: string; conclusion?: string; ageMin?: number };
   /** a probe of HEAD someone else dispatched just before ours, listed only after ours */ raceRun?: Partial<Run>;
@@ -74,6 +76,10 @@ if (a[0] === "workflow" && a[1] === "run") {
 const p = a[a.length - 1];
 let m;
 if (a.includes("-X") && (m = /actions\\/runs\\/(\\d+)\\/cancel$/.exec(p))) {
+  if (S.o.cancelHangs === Number(m[1])) {
+    log("cancel-start " + m[1]); const go = ${JSON.stringify(join(dir, "go"))};
+    const tick = new Int32Array(new SharedArrayBuffer(4)); while (!fs.existsSync(go)) Atomics.wait(tick, 0, 0, 20);
+  }
   if (S.o.cancelFails) { process.stderr.write("HTTP 403: Resource not accessible by personal access token"); process.exit(1); }
   const r = S.runs.find(r => r.id === Number(m[1])); r.status = "completed"; r.conclusion = "cancelled"; save(); log("cancel " + r.id); out("{}"); process.exit(0);
 }
@@ -108,7 +114,9 @@ else { process.stderr.write("fake gh: unexpected " + a.join(" ")); process.exit(
   const written = async () => (await readFile(writes, "utf8")).trim().split("\n").filter(Boolean);
   const dispatched = async () => (await written()).filter(l => l.startsWith("dispatch ")).map(l => l.replace(/^dispatch \d+ /, ""));
   const cancelled = async () => (await written()).filter(l => l.startsWith("cancel ")).map(l => Number(l.split(" ")[1])).sort((x, y) => x - y);
-  return { run, written, dispatched, cancelled };
+  /** Started in the background, for a test that signals it mid-run. */
+  const launch = () => spawn(process.execPath, ["scripts/scale-probe.mjs", "--release-check", "--wait-min", "5"], { env });
+  return { run, launch, dir, written, dispatched, cancelled };
 }
 const OURS = `scale probe ${BASE} vs ${HEAD} [release] --ref main`;
 
@@ -131,10 +139,33 @@ test("a-release-probe-goes-first: unstarted runs ahead are cancelled; covered on
   assert.deepEqual(d.slice(1), [`scale probe v0.0.1 vs ${MID} --ref main`, `scale planted ${OLD} --ref main`, `scale probe ${BASE} vs ${OFF} --ref probe-tools`], "the rest start again behind it, same inputs and ref, oldest first");
   assert.match(r.stdout, /dropped .*runs\/11 .* covers it/);
   // Each cancel says how to start the run again at that moment, so a hard kill still leaves the way back in the log.
-  assert.match(r.stdout, new RegExp(`cancelled .*runs/14 .*: gh workflow run scale-probe\\.yml --repo acme/app --ref probe-tools -f base=${BASE.replace(/\./g, "\\.")} -f head=${OFF}`));
+  assert.match(r.stdout, new RegExp(`cancelling .*runs/14 .*: gh workflow run scale-probe\\.yml --repo acme/app --ref probe-tools -f base=${BASE.replace(/\./g, "\\.")} -f head=${OFF}`));
+  assert.ok(r.stdout.indexOf("cancelling https://github.com/acme/app/actions/runs/14") < r.stdout.indexOf("cancelled https://github.com/acme/app/actions/runs/14"), "the way back is printed before the cancel call, its outcome after");
   for (const old of [12, 13, 14]) assert.match(r.stdout, new RegExp(`re-queued .*: run ${old} -> \\d+ \\(https://github\\.com/acme/app/actions/runs/\\d+\\)`), `run ${old}'s waiter can follow it`);
   assert.match(r.stdout, /left .*runs\/15 .*a leg has started/);
   assert.match(r.stdout, /cross-runner level, not a step/);
+});
+
+test("a-release-probe-goes-first: a TERM during a cancel starts that run again and cancels no further ones", async () => {
+  // 2026-12-22 review of #1176: the handler drained the list while goFirst's cancel was still in flight, so the run it
+  // cancelled next was never started again before process.exit, and goFirst went on cancelling beside the handler.
+  const g = await slotsGh([probe(60, "v0.0.1", MID), planted(61, OLD), probe(62, "v0.0.2", OLD)], { cancelHangs: 60 });
+  const child = g.launch();
+  let stdout = "";
+  child.stdout.on("data", d => { stdout += d; });
+  child.stderr.on("data", d => { stdout += d; });
+  const exited = new Promise<number | null>(res => child.on("exit", code => res(code)));
+  await until(async () => (await g.written()).includes("cancel-start 60"), "run 60's cancel to start", 30_000);
+  child.kill("SIGTERM");
+  await until(() => stdout.includes("SIGTERM: cancelling nothing more; waiting for the cancel in flight"), "the handler to wait on the cancel in flight", 30_000);
+  await writeFile(join(g.dir, "go"), "");
+  const code = await Promise.race([exited, new Promise<"hung">(r => setTimeout(() => r("hung"), 30_000))]);
+  if (code === "hung") child.kill("SIGKILL");
+  assert.equal(code, 143, stdout);
+  assert.match(stdout, new RegExp(`cancelling .*runs/60 .*: gh workflow run scale-probe\\.yml --repo acme/app --ref main -f base=v0\\.0\\.1 -f head=${MID}`), "the way back was printed before the cancel call");
+  assert.deepEqual(await g.cancelled(), [60], "nothing cancelled after the TERM");
+  assert.deepEqual(await g.dispatched(), [`scale probe v0.0.1 vs ${MID} --ref main`], "the run cancelled in flight is back in the queue; the release's probe isn't started");
+  assert.match(stdout, /re-queued .*: run 60 -> \d+/);
 });
 
 test("a-release-probe-goes-first: a release's own failed start still starts the cancelled runs again", async () => {
@@ -143,7 +174,7 @@ test("a-release-probe-goes-first: a release's own failed start still starts the 
   assert.equal(r.status, 3, r.stdout + r.stderr);
   assert.deepEqual(await g.cancelled(), [30, 31]);
   assert.deepEqual(await g.dispatched(), [`scale probe v0.0.1 vs ${MID} --ref main`, `scale planted ${OLD} --ref main`], "both back in the queue");
-  assert.match(r.stdout, /couldn't start or be read/);
+  assert.match(r.stdout, /refused: the probe never started \(.*\), so nothing was judged \(no step is confirmed\)/);
 });
 
 test("a-release-probe-goes-first: only a newer probe that may still decide covers a run (a timed-out one covers nothing)", async () => {
@@ -178,7 +209,7 @@ test("a-release-probe-goes-first: SKIP_DRIFT_OK's short wait moves nobody's runs
   const r = wait.run();
   assert.equal(r.status, 3, r.stdout + r.stderr);
   assert.deepEqual(await wait.dispatched(), [OURS, `scale probe v0.0.1 vs ${MID} --ref main`]);
-  assert.match(r.stdout, /re-queued [\s\S]*didn't finish within 5 min: https:\/\/github\.com\/acme\/app\/actions\/runs\/\d+ is still running; rerun the release when it's done/);
+  assert.match(r.stdout, /re-queued [\s\S]*didn't finish within 5 min: https:\/\/github\.com\/acme\/app\/actions\/runs\/\d+ is still running;[\s\S]*Rerun the release when it's done/);
 });
 
 test("one probe per head: a release reuses main's push probe in every state, and starts a new one only after it failed", async () => {
@@ -189,7 +220,7 @@ test("one probe per head: a release reuses main's push probe in every state, and
   assert.match(r.stdout, /reusing the probe .*runs\/61/);
   assert.deepEqual(await queued.cancelled(), [60], "the run ahead of it moves behind it");
   assert.deepEqual(await queued.dispatched(), [`scale probe v0.0.1 vs ${MID} --ref main`], "no second probe of HEAD");
-  assert.match(r.stdout, /runs\/61 is still running; rerun the release when it's done/);
+  assert.match(r.stdout, /runs\/61 is still running;[\s\S]*Rerun the release when it's done/);
 
   // Partly running, named by a short sha: reused; nothing ahead of it is moved (only runs created before it count).
   const partly = await slotsGh([probe(62, BASE, HEAD.slice(0, 7), ["in_progress", "in_progress", "queued", "queued"]), probe(63, "v0.0.1", MID)]);
@@ -256,10 +287,13 @@ test("one probe per head: --start by hand always runs a new probe, never dedupli
   assert.match(r.stdout, /started https:\/\/github\.com\/acme\/app\/actions\/runs\/82 /);
 });
 
-test("a-release-probe-goes-first: nothing in the probe workflows may cancel runs", async () => {
-  for (const f of ["scale-probe.yml", "scale-planted.yml", "scale-drift-judge.yml"]) {
+test("a-release-probe-goes-first: the probes' own token cancels nothing; the judge's file has one job that may start a round", async () => {
+  for (const f of ["scale-probe.yml", "scale-planted.yml"]) {
     assert.doesNotMatch(await readFile(`.github/workflows/${f}`, "utf8"), /actions: write/, `${f}: its token can't cancel a run`);
   }
+  const judge = await readFile(".github/workflows/scale-drift-judge.yml", "utf8");
+  assert.equal(judge.match(/actions: write/g)?.length, 1);
+  assert.match(judge.slice(judge.indexOf("\n  next-round:")), /actions: write[\s\S]*--next-round --head "\$HEAD_SHA" --round "\$ROUND"/, "the job that starts the next round, and only that");
   // The slots stay as invariant 963 has them: the release's probe goes first in them, it never gets more.
   const wf = await readFile(".github/workflows/scale-probe.yml", "utf8");
   assert.match(wf, /group: follow-up-probe-runner-\$\{\{ contains\(fromJSON\('\[1, 3\]'\), matrix\.n\) && 'a' \|\| 'b' \}\}\n\s+queue: max/);

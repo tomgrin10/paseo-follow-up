@@ -358,8 +358,10 @@ First, pick where it lives:
   that writes the change into the cached copy. The control is never disabled while its write is out. A quick second
   change is never undone by the first's reply, and a refusal shows a toast and reads the server's copy again. Several
   workspaces' exceptions go in one `follow.set-follow-settings` call (`workspaces`, `mergeFollowWrites`), never one
-  call each. Settings → Following, Projects and Developer, Updates, the Wait switch and setup's Choose page use it so
-  far.
+  call each. The worker applies the change to the file inside its write (`store.mutate`), so two changes in flight both
+  land. Settings → Following, Projects and Developer, Updates, the Wait switch, setup's Choose page, Sources and Shipping
+  PRs (their `apply`s: `client/settings-shown.ts`) use it; `tests/click-guard.test.ts` lists the controls that still
+  wait, and fails a new one.
 
 ## Getting started (onboarding)
 
@@ -387,13 +389,13 @@ First, pick where it lives:
   - Choose, What Follow-up may do on its own: With your agents (Send fixes to agents on their own, applied to every
     followed workspace; Ask agents to say what they need; Approve prompts for agents in Bypass or Full access, off on
     a fresh install, `trustBypassEnabled`; While a question is open) and In the background (Follow every workspace,
-    Summaries as a switch with its cost, `ROLE_COST`; Updates: Install automatically or Tell me first).
+    Summaries as a switch with its cost, `ROLE_COST`; Updates: Tell me first, where it starts, or Install automatically).
   - Done: what is now true, Try next (Home, the pill, search) and More you can turn on: Dispatch, the Assistant,
     Sources, Send to Paseo ([prs.md](prs.md#setting-it-up)) and, on a Paseo with sidebar views while Follow-up isn't
     the sidebar, Follow-up as your sidebar with a picture of where to pick it (invariant 289). Each row opens its
     Settings spot.
   - Skip, on every screen size, keeps the defaults and writes nothing. Finish saves the Updates choice through
-    `follow.set-updates` only when no mode is saved yet (`finishSavesUpdates`, invariant 436).
+    `follow.set-updates` only when no mode is saved yet (`finishSavesUpdates`, invariant 436); until one is saved, updates only tell (1260).
   Models, AI priority, shipping, reviewer lists, cards and the pill are Settings only.
 - **Works well with** (`works-well-with-is-optional`, invariant 917): setup's last step (`works`) and Settings →
   General show one list, `WorksWellList` (`client/works-well.tsx`), of the Paseo plugins Follow-up recommends:
