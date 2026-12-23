@@ -36,7 +36,7 @@ import { moveData, dataDirs, writeLegacyHeartbeat, type DataMove } from "./serve
 import { isRecovery, withRuntimePrelude, invokeSelf, PLUGIN_ID } from "./shared/legacy";
 import { displayPreferences, followUpRowMigration, rankerEnabled, trustBypassEnabled } from "./shared/display";
 import { DEFAULT_QUESTION_MODE, QUESTION_DEDUPE_MIGRATION, anyAnsweredInChat, dropUnsentAnswers, collapseDuplicateQuestions, questionPreferences, isOpen as questionOpen, type Question, type QuestionMode } from "./shared/questions";
-import { askQuestion, coverNote, needsYouLinks, needsYouQuestions, recordAnswer, settleTaskAsks, syncTaskQuestions, turnQuestionsRecord, withdrawQuestion } from "./server/questions";
+import { askQuestion, coverNote, mergedDecisionsNote, needsYouLinks, needsYouQuestions, recordAnswer, settleTaskAsks, syncTaskQuestions, turnQuestionsRecord, withdrawQuestion } from "./server/questions";
 import { dismissItem, dismissedNeeds, undoDismissItem } from "./server/dismiss";
 import { developerSetSpec } from "./server/spec";
 import { Cards, CardsStore, cardMedia } from "./server/cards";
@@ -4465,7 +4465,7 @@ export default function contribute(host: PluginServerContext) {
     const turn = inbox.currentTurn(agentId);
     const previous = await readFile(needsYouPath(agentId), "utf8").then(t => JSON.parse(t) as NeedsYouRecord).catch(() => null);
     const sameTurn = !!previous && (turn?.turnId ? previous.turnId === turn.turnId : !!turn && previous.at >= turn.at);
-    let questionIds: string[] = []; let createdIds: string[] = []; let dismissed: string[] = []; let folded = false; let foldedLinks: string | null = null;
+    let questionIds: string[] = []; let createdIds: string[] = []; let dismissed: string[] = []; let folded = false; let foldedLinks: string | null = null; let mergedNote: string | null = null;
     let pictureNotes: string[] = [];
     // an-ask-carries-what-it-points-at: a card link names a shown card (the Assistant's live in its chat only), and an ask
     // that makes no question of its own is held to the rule here (a decision's is, in askQuestion).
@@ -4487,7 +4487,7 @@ export default function contribute(host: PluginServerContext) {
         if (result.questionIds.length || sameTurn) changed(w);
         return { ...result, ask: foldedAsk(call.ask, result.questionIds, w.questions), shownAs: w.questions.filter(q => result.questionIds.includes(q.id)).map(q => ({ id: q.id, taskId: q.taskId, via: q.via, text: q.text })), created: w.questions.filter(q => result.createdIds.includes(q.id)) };
       });
-      questionIds = linked.questionIds; createdIds = linked.createdIds; dismissed = linked.dismissed;
+      questionIds = linked.questionIds; createdIds = linked.createdIds; dismissed = linked.dismissed; mergedNote = mergedDecisionsNote(linked.merged);
       if (linked.created.length) void relayDecided?.(agentId, tracked.id, linked.created);
       if (linked.created.length) void handoffs?.asked(tracked.id, linked.created).catch(() => undefined);
       // one-ask-one-title: a brief that folds into its question is named by the question everywhere.
@@ -4520,13 +4520,15 @@ export default function contribute(host: PluginServerContext) {
     // The caller is running, so its Needs-you row is live: an archived (gone) row would hide the brief this turn makes.
     if (!restated && call.kind !== "done") { await inbox.reopen(agentId).catch(() => false); feeds.inbox(); }
     const due = tracked && !assistant ? await agentHooks.dueFor(tracked, agentId, Date.now(), listOf(tracked) === null) : undefined;
+    const noteOf = (said: (string | null)[]) => { const note = said.filter(Boolean).join(" "); return note ? { note } : {}; };
     return { ok: true as const, briefId: `brief:${turn?.turnId ?? record.at}`, ...(due ? { due } : {}),
-      ...(restated ? { note: DISMISSED_ASK_NOTE }
-        : stillArchived && call.kind !== "done" ? { note: ARCHIVED_NEEDS_YOU_NOTE }
-        : folded ? { note: foldedLinks ? `${FOLDED_CONTEXT_NOTE} ${foldedLinks}` : FOLDED_CONTEXT_NOTE }
-        : foldedLinks ? { note: foldedLinks }
-        : pictureNotes.length ? { note: pictureNotes.join(" ") }
-        : dismissed.length ? { note: `The developer dismissed ${dismissed.join(", ")}: ${dismissed.length === 1 ? "it no longer matters, so it was" : "they no longer matter, so they were"} left off the card. Don't raise ${dismissed.length === 1 ? "it" : "them"} again.` } : {}) };
+      ...noteOf([
+        restated ? DISMISSED_ASK_NOTE : stillArchived && call.kind !== "done" ? ARCHIVED_NEEDS_YOU_NOTE : null,
+        // A decision that made no card of its own is always said, whatever else the reply says.
+        dismissed.length ? `The developer dismissed ${dismissed.join(", ")}: ${dismissed.length === 1 ? "it no longer matters, so it was" : "they no longer matter, so they were"} left off the card. Don't raise ${dismissed.length === 1 ? "it" : "them"} again.` : null,
+        mergedNote,
+        folded ? FOLDED_CONTEXT_NOTE : null, foldedLinks, ...pictureNotes,
+      ]) };
   });
   // Replies once the answer is recorded; the send runs after (Inbox.briefAction), so a dormant agent's slow resume never
   // times the card out.
