@@ -191,7 +191,7 @@ export class AgentReader {
       const listed = file.servers[s.name];
       const note = s.host === "pi" ? piOnly() : this.listErrors.get(s.name) ?? (listed ? (listed.tools.length ? null : "Only has tools that change things, so the brief stays away.") : FOUND_NOT_LISTED);
       return { name: s.name, host: s.host, connector: s.connector, enabled: true, connected: s.state === "connected", authenticated: s.state !== "sign-in", oauth: s.state === "sign-in", quarantined: false,
-        action: s.state === "sign-in" ? "login" : s.state === "pending" ? "pending" : null, summary: note, tools: listed?.tools.length ?? 0, listed: s.host === "pi" || !!listed };
+        action: s.state === "sign-in" ? "login" : s.state === "pending" ? "pending" : null, summary: note, listError: this.listErrors.get(s.name) ?? null, tools: listed?.tools.length ?? 0, listed: s.host === "pi" || !!listed };
     });
   }
 
@@ -269,7 +269,9 @@ export class AgentReader {
     if (!s) throw new Error(`${server} isn't listed by your agent CLI any more.`);
     if (s.host === "pi") throw new Error(piOnly());
     const name = toolPrefix(server) + tool;
-    const key = JSON.stringify([name, args]);
+    if (s.host === "claude" && await this.reachesAnother(server, tool)) throw new Error(`${tool} could be read as another server's tool, so Follow-up doesn't call it.`);
+    // The server's own name: `a.b` and `a_b` are one in `name`, and one server's reply is never another's.
+    const key = JSON.stringify([s.host, server, tool, args]);
     const kept = this.reads.get(key);
     if (kept && !opts.fresh && cacheAge(this.now(), kept.at) < READ_REUSE_MS) return kept.text;
     const joined = this.round?.calls.find(c => c.key === key);
@@ -280,6 +282,15 @@ export class AgentReader {
     const result = new Promise<string>((resolve, reject) => { settle = { resolve, reject }; });
     round.calls.push({ key, host: s.host, server, tool, name, args, timeoutMs: opts.timeoutMs, trigger: opts.trigger, result, ...settle });
     return result;
+  }
+
+  /**
+   * Claude Code calls a tool by one flat name, so server `a.b`'s tool is also server `a_b`'s, and server `a`'s tool
+   * `b__x` is also server `a__b`'s `x`. Such a call is never made (a-reply-leads-only-to-its-own-server).
+   */
+  private async reachesAnother(server: string, tool: string): Promise<boolean> {
+    const mine = toolPrefix(server);
+    return (await this.servers()).some(o => o.host === "claude" && o.name !== server && toolPrefix(o.name).length >= mine.length && (mine + tool).startsWith(toolPrefix(o.name)));
   }
 
   private round: { calls: GatheredRead[] } | null = null;
@@ -294,7 +305,8 @@ export class AgentReader {
   private async runCodex(calls: GatheredRead[]): Promise<void> {
     if (!calls.length) return;
     try {
-      this.settle(calls, await (this.d.codexReads ?? codexReads)(calls.map((c): CliCall => ({ server: c.server, tool: c.tool, args: c.args, timeoutMs: c.timeoutMs })), { others: this.codexServers }));
+      this.settle(calls, await (this.d.codexReads ?? codexReads)(calls.map((c): CliCall => ({ server: c.server, tool: c.tool, args: c.args, timeoutMs: c.timeoutMs })),
+        { others: this.codexServers, onResult: (i, r) => this.settle([calls[i]], [r]) }));
     } catch (e) {
       const error = e instanceof Error ? e : new Error(String(e));
       for (const c of calls) c.reject(error);

@@ -5,13 +5,14 @@ import { join } from "node:path";
 import { tempDir, testStore } from "./support/store-temp-dir";
 import { until } from "./support/until";
 import { askSource, type AskPlan } from "../server/ask";
-import { AiJobs, type Runner } from "../server/ai-jobs";
+import { AiJobs, codexRunner, type Runner } from "../server/ai-jobs";
 import { codexReads, codexTools, type CliCall, type CliResult } from "../server/cli-reads";
 import { AgentReader, SourceToolsStore, VIEW_LIST_MS } from "../server/source-hosts";
 import { SourceDirectory } from "../server/source-tools";
 import { ASK_PLAN_SYSTEM } from "../shared/ask";
 import { briefSources, parseReadTools, upstreamHealth } from "../shared/brief-sources";
 import { parseCodexMcpList } from "../shared/source-hosts";
+import { z } from "zod";
 
 // a-read-needs-no-model: a host whose only agent CLI is Codex. Codex lists its servers' tools and makes the reads
 // itself. Every server, name, id and note is invented.
@@ -110,7 +111,10 @@ test("text in a reply leads only to reads on the same server, and nothing of one
   const { tools } = await both();
   await Promise.all([ask(tools, SERVER), ask(tools, OTHER)]);
   assert.deepEqual([...new Set(made.map(c => c.server))].sort(), [OTHER, SERVER]);
-  for (const p of prompts) assert.ok(!(p.includes("SECRET-orchard") && p.includes("SECRET-cellar")), "one prompt held two servers' words");
+  for (const p of prompts) {
+    const server = /^Server: (\S+)/m.exec(p)?.[1] as keyof typeof own;
+    for (const [name, o] of Object.entries(own)) if (name !== server) assert.ok(!p.includes(o.secret), `${server}'s prompt held ${name}'s words`);
+  }
   for (const c of made) assert.ok(!JSON.stringify(c.args).includes("SECRET"));
   assert.ok(prompts.some(p => p.includes("SECRET-orchard")) && prompts.some(p => p.includes("SECRET-cellar")), "both servers were read");
 });
@@ -178,6 +182,56 @@ test("a server that didn't start isn't one with nothing to read: the row says so
   assert.deepEqual(asked, [VIEW_LIST_MS]);
   await h.tools.discover("always", { list: "all" });
   assert.deepEqual(asked, [VIEW_LIST_MS, undefined]);
+});
+
+test("servers whose names differ only in a mark each get their own reply, at once and kept", async t => {
+  const names = ["a.b", "a_b", "a b"]; let runs = 0;
+  const h = await host(t, { names, codexReads: async calls => { runs++; return calls.map((c): CliResult => ({ ok: true, text: `from ${c.server}` })); } });
+  const read = (server: string) => h.reader.read(server, "list_spaces", {}, { reason: "t", timeoutMs: 1_000, trigger: "background" });
+  for (const when of ["at once", "kept"]) assert.deepEqual(await Promise.all(names.map(read)), names.map(n => `from ${n}`), when);
+  assert.equal(runs, 1, "the second time is the kept replies");
+});
+
+test("a reply that is there is delivered, whatever the run's other calls do after it", async t => {
+  const env = { ...process.env, EXTRA: JSON.stringify({ big: "flood" }) };
+  const h = await host(t, { names: ["big", SERVER], codexReads: (c, o) => codexReads(c, { ...o, command: CODEX, env }) });
+  const read = (server: string) => h.reader.read(server, "list_spaces", {}, { reason: "t", timeoutMs: 20_000, trigger: "background" });
+  const [big, mine] = await Promise.allSettled([read("big"), read(SERVER)]);
+  assert.match(String((big as PromiseRejectedResult).reason), /too big/);
+  assert.equal(mine.status, "fulfilled");
+});
+
+test("a tool whose own name starts with its server's is listed and called by that name", async () => {
+  const { tools } = await codexTools([SERVER], { command: CODEX, env: { ...process.env, OWN_PREFIX: "1" } });
+  assert.ok(tools.some(x => x.name === `${SERVER}__list_spaces`));
+});
+
+test("a wait given for a listing holds Codex's own start too: Settings opening never waits longer", async () => {
+  await assert.rejects(codexTools([SERVER], { command: CODEX, env: { ...process.env, SILENT: "1" }, timeoutMs: 1_000 }), /didn't answer within 1 s/);
+});
+
+test("a later listing that failed: the row that is on says why, and its reads go on with the tools listed before", async t => {
+  let broken = false;
+  const h = await host(t, { codexTools: async s => broken ? { tools: [], errors: { [SERVER]: "MCP startup failed" } } : codexTools(s, { command: CODEX }) });
+  const row = async () => briefSources({ upstreams: await h.reader.upstreams(), matched: (await h.tools.discover()).matched, on: { [`mcp:${SERVER}`]: true }, reads: {}, github: { accounts: 1 }, defaultsOff: true, listedAt: "2026-11-24T07:00:00.000Z",
+    asked: { [`mcp:${SERVER}`]: { at: asked, preview: false, items: [], calls: [], error: null } } }).find(r => r.server === SERVER)!;
+  let asked = "2026-11-24T06:00:00.000Z";
+  await h.tools.discover("always", { list: "all" });
+  assert.deepEqual([(await row()).kind, (await row()).health], ["ask", "ok"]);
+  broken = true;
+  await h.tools.discover("always", { list: "all" });
+  assert.deepEqual([(await row()).health, (await row()).detail], ["failed", "Couldn't list its tools: MCP startup failed"]);
+  // The server's own health is what the morning's asks look at: a failed listing doesn't stop them.
+  const up = (await h.reader.upstreams())[0];
+  assert.deepEqual([up.tools, upstreamHealth(up).health], [2, "ok"]);
+  asked = "2026-11-24T07:10:00.000Z";
+  assert.equal((await row()).health, "ok", "a read that worked since answers for it");
+});
+
+test("the stand-in passes the check every Codex job makes first, so the any-source scene can preview", async () => {
+  const jobs = new AiJobs({ runner: codexRunner(CODEX) });
+  const r = await jobs.run({ name: "t", provider: "codex", model: null, outside: true, system: ASK_PLAN_SYSTEM, prompt: "Tools:", schema: z.object({ look: z.array(z.unknown()) }) });
+  assert.ok(r.ok, r.ok ? "" : r.error);
 });
 
 test("a read leaves no server behind: Codex gets to end one that ignores its input closing", async t => {

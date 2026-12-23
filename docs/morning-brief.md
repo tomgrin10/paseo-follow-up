@@ -451,7 +451,8 @@ starts. The developer's Codex hooks and the servers not being read are off for t
 `switchedOff`; one with a dot in its name stays on, and a Codex that refuses reads with all of them on). A round's reads share one run (`runCodex`), each call with its own time, so
 one that hangs or fails costs only itself; then Codex's input is closed and it ends its servers before it is killed. A
 check lists Codex's servers again each time, and opening Settings lists a new one once, for `VIEW_LIST_MS` (10 s) at
-most, since neither takes a model. A server that didn't start keeps its last listing and its row says why.
+most, Codex's start included, since neither takes a model. A server that didn't start keeps its last listing and its row says why
+(`listError`); its reads go on, since a failed listing isn't the server's own health.
 
 **Only reads** (`sources-are-read-only`): `SourceDirectory` is the one place that reads: `mcpproxy call` is always
 `tool-read`, and the agent reader's grant is the one planned tool; never a tool whose name has a write shape
