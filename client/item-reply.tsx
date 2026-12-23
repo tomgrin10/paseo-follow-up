@@ -10,7 +10,6 @@ import { replyItemRpc } from "../shared/contracts";
 import { REPLY_MAX, replyDraftKey, type ReplyTarget } from "../shared/item-reply";
 import { keyIn } from "../shared/secret-shape";
 import { FIELD_VALUE_MAX } from "../shared/alerts";
-import { wordsPrint } from "../shared/question-draft";
 import type { ImageUpload } from "../shared/images";
 import { errorText } from "../shared/errors";
 import { age } from "../shared/inbox";
@@ -52,16 +51,15 @@ const useSent = (key: string, title: string) => useSyncExternalStore(watch, () =
 export const forgetSentReplies = () => { sent.clear(); once.clear(); for (const f of watchers) f(); };
 
 /** One id per Send, kept for its retry (same item and title, same words, same images), so a reply whose answer got lost isn't sent twice. */
-const once = new Map<string, { title: string; words: string; images: string; id: string }>();
-const printOf = (images?: readonly { data: string }[]) => (images ?? []).map(i => `${i.data.length}.${wordsPrint(i.data)}`).join();
+const once = new Map<string, { title: string; words: string; images: readonly string[]; id: string }>();
 /** Sends a Reply about an item through follow.reply-item and marks it here; the boxes already beside a card use it too. */
 export function useSendItemReply() {
   const send = useRpc(replyItemRpc);
   return useMemo(() => async ({ target, title, secret }: Pick<ItemReplyOf, "target" | "title" | "secret">, words: string, images?: { data: string; mimeType: string }[]) => {
     const key = replyDraftKey(target, !!secret);
     const held = once.get(key);
-    const shots = printOf(images);
-    const id = held?.words === words && held.title === title && held.images === shots ? held.id : `r${Date.now().toString(36)}${Math.random().toString(36).slice(2, 12)}`;
+    const shots = (images ?? []).map(i => i.data);
+    const id = held?.words === words && held.title === title && held.images.length === shots.length && held.images.every((d, i) => d === shots[i]) ? held.id : `r${Date.now().toString(36)}${Math.random().toString(36).slice(2, 12)}`;
     once.set(key, { title, words, images: shots, id });
     const at = Date.now();
     const to = await send({ target, words: words.trim(), replyId: id, ...(images?.length ? { images: images as ImageUpload[] } : {}) });
@@ -137,13 +135,12 @@ function OpenForm({ reply, theme, compact, style }: { reply: ItemReplyOf; theme:
   const press = async () => {
     if (!ready) return;
     setBusy(true); setError(null);
-    const sentAt = Date.now();
     let gone = denied;
     const images = img.uploads();
     const go = async () => {
       const to = await send(reply, words, images);
       if (images) dropImages();
-      clearDraft(key, { before: sentAt });
+      clearDraft(key, { words });
       // Words typed in another copy meanwhile keep the field open.
       setBusy(false);
       toast.show(to.agentTitle ? tr("needsYou.itemReply.sentTo", { agent: to.agentTitle }) : tr("needsYou.itemReply.sent"), { variant: "success" });

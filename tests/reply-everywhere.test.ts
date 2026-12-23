@@ -586,3 +586,36 @@ test("an agent Paseo says is gone stops being offered; one it can't answer for d
   await directory.live(client as never, "helper");
   assert.equal(directory.isGone("helper"), false, "seen again");
 });
+
+test("words typed in the press's own millisecond stay, and the same words sent are cleared", async () => {
+  const { setDraft, getDraft } = await import("../client/question-draft");
+  let land!: () => void;
+  sentWith(() => new Promise(res => { land = () => res({ agentId: "a", agentTitle: null, at: t0 }); }));
+  const item = held({ key: "hold:same-ms" }), key = replyDraftKey({ workspaceId: workspace({ prs: [] }).id, key: "hold:same-ms" });
+  const r = await rowOf(item);
+  const now = Date.now; const at = now();
+  await press(r, /^Reply about /); await type(r, "First");
+  Date.now = () => at; try { await press(r, /^Send reply$/); } finally { Date.now = now; }
+  await act(async () => { setDraft(key, { words: "First, and more" }, at); });
+  await act(async () => { land(); });
+  assert.equal(getDraft(key)?.words, "First, and more");
+  await press(r, /^Send reply$/); await act(async () => { land(); });
+  assert.equal(getDraft(key), undefined, "sent as they are: gone");
+  await act(async () => { r.unmount(); });
+});
+
+test("two images whose short print collides are still two images", async () => {
+  const { wordsPrint } = await import("../shared/question-draft");
+  // Same length and the same 32-bit print: found by search, so the pair is checked here rather than trusted.
+  const seen = new Map<string, string>(); let pair: [string, string] | null = null;
+  for (let i = 0; !pair && i < 400_000; i++) { const s = i.toString(36).padStart(8, "A"); const p = wordsPrint(s); const was = seen.get(p); if (was) pair = [was, s]; else seen.set(p, s); }
+  assert.ok(pair, "a colliding pair");
+  const { useSendItemReply } = await import("../client/item-reply");
+  sentWith(() => { throw new Error("Lost the connection"); });
+  let send!: ReturnType<typeof useSendItemReply>;
+  const r = await draw(createElement(function Probe() { send = useSendItemReply(); return null; }));
+  for (const data of [pair[0], pair[0], pair[1]]) await assert.rejects(send({ target: { workspaceId: "w", key: "print" }, title: "T" }, "Same", [{ data, mimeType: "image/png" }]));
+  const ids = sentReplies().map(i => i.replyId);
+  assert.equal(ids[0], ids[1]); assert.notEqual(ids[1], ids[2]);
+  await act(async () => { r.unmount(); });
+});

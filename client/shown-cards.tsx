@@ -208,7 +208,7 @@ export function CardScreen({ params, theme, layout, live, navigation }: PluginSc
   const dock = (card && w) ? () => <View style={{ paddingHorizontal: pad, paddingTop: 10, paddingBottom: 12 }}>
     {/* Docked under its own card: no row pointing back at it, no More context (the card is the context). */}
     {question ? <CardHere.Provider value={card.id}><QuestionBody workspace={w as never} question={question as never} theme={theme} compact={compact} now={now} moreContext={false} titled={false} /></CardHere.Provider>
-      : <><ReplyMark reply={cardReplyOf(card, w)} theme={theme} compact={compact} />
+      : <><ReplyMark reply={cardReplyOf(card, w)} theme={theme} compact={compact} style={{ paddingHorizontal: compact ? 12 : 14 }} />
       <ReplyBox theme={theme} compact={compact} agentName={card.byTitle?.trim() || "the agent"} hint={null} placeholder="Message the agent about this" target={{ kind: "agent", agentId: card.by }} about={cardReplyOf(card, w).target}
         onSend={async (words, images) => { await sendReply(cardReplyOf(card, w), words, images); }} /></>}
   </View> : undefined;
