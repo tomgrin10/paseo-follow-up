@@ -288,7 +288,7 @@ and Something else.
   without a claude.ai account the rows have no Connect, and one line says where the tools come from. A server that is no
   source (a database) is never listed. Sources turned off by the developer: no card.
 
-Setup only finds and tests what the developer's agents already have (`setup-only-finds-connections`): it never adds a
+Setup only finds and tests what the developer's agents already have (invariant 1298, `setup-only-finds-connections`): it never adds a
 server to an agent CLI, starts a login, or asks for a server address, a key or the address a sign-in ended on. A test
 asks the CLI for health again before saying Sign in first (a sign-in made elsewhere counts), and a failed listing turn's
 reason is the test's line.
