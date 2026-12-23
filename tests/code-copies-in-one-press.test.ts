@@ -95,7 +95,7 @@ test("a fence in a card's text is code, with the same Copy", async () => {
 
 /**
  * The class: a selectable monospace text is something a person may need, so a Copy sits with it. A new one without
- * fails here; give it <CopyButton>, or say below why nobody copies it.
+ * fails here; draw it in a <CopyBlock>, or say below why nobody copies it.
  */
 const NO_COPY: Record<string, string> = {
   "client/brief.tsx": "an agent's error: its item's ⋯ menu has Copy error",
@@ -110,7 +110,7 @@ test("every selectable monospace text in the client has a Copy with it", async (
     const lines = (await readFile(join(dir, f), "utf8")).split("\n");
     lines.forEach((l, i) => {
       if (!/<(?:Rich)?Text\b[^>]*\bselectable(?!=\{false\})/.test(l) || !/fontFamily|\bmono(?:Text)?\b|\bfont\b|CODE_FONT|\[style, box/.test(l)) return;
-      if (/Copy(?:Button|Row)\b|icon="Copy"|copyText\(|read\("copy"\)|onPress=\{\(\) => setup && copy|onPress=\{copy\}|\bcopy\(tr, /.test(lines.slice(Math.max(0, i - 12), i + 13).join("\n"))) return;
+      if (/CopyBlock\b|icon="Copy"|copyText\(|read\("copy"\)|onPress=\{\(\) => setup && copy|onPress=\{copy\}|\bcopy\(tr, /.test(lines.slice(Math.max(0, i - 12), i + 13).join("\n"))) return;
       if (NO_COPY[`client/${f}`]) { used.add(`client/${f}`); return; }
       missing.push(`client/${f}:${i + 1}`);
     });
@@ -119,8 +119,8 @@ test("every selectable monospace text in the client has a Copy with it", async (
   assert.deepEqual(Object.keys(NO_COPY).filter(k => !used.has(k)), [], "a reason nothing needs any more");
 });
 
-test("one copy control: cards, Markdown and a text to send all draw CopyButton", async () => {
+test("one box for code: cards and Markdown draw CopyBlock", async () => {
   const read = (f: string) => readFile(join(import.meta.dirname, "..", "client", f), "utf8");
-  for (const f of ["card-blocks.tsx", "rich-text.tsx", "copy-text.tsx"]) assert.ok(/<CopyButton\b/.test(await read(f)), f);
+  for (const f of ["card-blocks.tsx", "rich-text.tsx"]) assert.ok(/<CopyBlock\b/.test(await read(f)), f);
   assert.ok(!/copyText\(text\)/.test(await read("rich-text.tsx")), "Markdown keeps no copy of its own");
 });

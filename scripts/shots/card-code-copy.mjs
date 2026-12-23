@@ -2,6 +2,9 @@
 // to send, a long folded one, and an excerpt with a file path; the workspace view (standard and new), the card opened
 // from its Needs you item, and a phone, light and dark. On the desktop it presses every Copy and reads the clipboard,
 // and copies a selection dragged across a whole block. Writes card-code-copy.json (each Copy's box, for the red boxes, and the clipboard checks).
+// code-paseo-* and code-ours-* (invariant copy-looks-like-paseo) are Paseo's own code block in the chat and ours with the
+// same text, the pointer on the block and on the icon; code-paseo-phone-* is Paseo's on a phone. Run on the Paseo to
+// compare with (HARNESS_PASEO=0.22.0).
 // CARD_CODE_BEFORE=1 shoots the same on a build without Copy. All data fictional.
 import * as fs from "node:fs/promises";
 import { join } from "node:path";
@@ -27,7 +30,7 @@ export default {
   review: true,
   init: k => { kit = k; },
   states: () => [{ ...SPEC, steps: [rpc("follow.enroll", { goal: SPEC.title }), ...[...CARDS].reverse().map(c => rpc("follow.show", c)),
-    { item: { type: "assistant_message", text: "The notes are on a card." } },
+    { item: { type: "assistant_message", text: `The notes are on a card. The short one:\n\n\`\`\`\n${SHORT}\n\`\`\`` } },
     rpc("follow.needs-you", { kind: "action", ask: ASK, context: "They go out from your account.", links: [{ label: CARDS[0].title, card: "notes" }] })] }],
   run: ctx => shots(ctx),
 };
@@ -44,13 +47,24 @@ async function shots({ shoot, call, seeded }) {
     if (await page.evaluate(() => document.documentElement.scrollWidth) > page.viewportSize().width) fail(`${name} scrolls sideways`);
     done.boxes[name] = BEFORE ? [] : await Promise.all((await buttons(page, id).all()).map(b => b.boundingBox()));
   };
+  // On a desktop the icon shows on hover: the pointer rests on the block, left of the icon (`on`: on the icon itself).
+  const point = async (page, button, on) => {
+    page.keepPointer = true; const b = await button.boundingBox();
+    await page.mouse.move(b.x - 80, b.y + 10); await page.waitForTimeout(250);
+    if (on) { await page.mouse.move(b.x + 10, b.y + 10, { steps: 8 }); await page.waitForTimeout(900); }
+    if (await button.evaluate(el => getComputedStyle(el).opacity) !== "1") fail("the pointer on a block doesn't show its Copy");
+  };
+  const reveal = (page, id) => BEFORE ? undefined : point(page, buttons(page, id).first());
+  // Paseo's own block in the chat.
+  const paseos = page => page.getByText("the menu is frozen from Monday.").filter({ visible: true }).first().locator("xpath=ancestor::*[.//*[@aria-label='Copy code' or @aria-label='Copied']][1]").locator("[aria-label='Copy code'],[aria-label='Copied']").first();
+  const box = async (name, ...els) => { done.boxes[name] = await Promise.all(els.map(e => e.boundingBox())); };
   const clip = page => page.evaluate(() => navigator.clipboard.readText());
   const checks = async (page, c, name) => {
     await page.context().grantPermissions(["clipboard-read", "clipboard-write"]);
     const codes = c.blocks.filter(b => b.type === "code");
     for (const [i, b] of codes.entries()) {
       if (!BEFORE) {
-        await buttons(page, c.id).nth(i).click(); await page.waitForTimeout(200);
+        await buttons(page, c.id).nth(i).hover({ force: true }); await buttons(page, c.id).nth(i).click(); await page.waitForTimeout(200);
         const got = await clip(page); const said = await card(page, c.id).getByRole("button", { name: "Copied" }).count();
         done.clipboard.push({ name, block: i, how: "Copy", ok: got === b.text && said === 1 }); await page.waitForTimeout(1600);
       }
@@ -68,6 +82,22 @@ async function shots({ shoot, call, seeded }) {
     }
   };
   try {
+    for (const theme of ["light", "dark"]) {
+      let name;
+      for (const whose of ["paseo", "ours"]) for (const on of [false, true]) {
+        if (BEFORE && whose === "ours") continue;
+        name = `code-${whose}-${on ? "on-icon" : "on-block"}-${theme}`;
+        await shoot(name, DESKTOP, theme, async page => {
+          await page.setViewportSize(DESKTOP); await openChat(page, SPEC.title, SPEC.prompt);
+          await page.getByRole("button", { name: "Follow-up", exact: true }).last().click();
+          await frame(page, "notes", name);
+          const button = whose === "paseo" ? paseos(page) : buttons(page, "notes").nth(1);
+          await point(page, button, on); await box(name, button);
+        }, { noWide: "one width is enough for a block" });
+      }
+      name = `code-paseo-phone-${theme}`;
+      await shoot(name, PHONE, theme, async page => { await openChat(page, SPEC.title, SPEC.prompt); await page.setViewportSize(PHONE); await paseos(page).waitFor(); await page.waitForTimeout(600); await box(name, paseos(page)); });
+    }
     for (const view of ["standard", "new"]) {
       await actPlanned(call, agentId, "set_display", { values: { enable_workspace_view_beta: view === "new" } });
       for (const theme of ["light", "dark"]) for (const c of CARDS) {
@@ -77,7 +107,8 @@ async function shots({ shoot, call, seeded }) {
           await page.getByRole("button", { name: "Follow-up", exact: true }).last().click();
           if (view === "new") await page.locator('[data-testid="follow-up-index"]').filter({ visible: true }).first().getByRole("button", { name: new RegExp(c.title) }).filter({ visible: true }).first().click({ timeout: 60_000 });
           await frame(page, c.id, name);
-          if (theme === "light") { await checks(page, c, name); await page.mouse.move(720, 8); await frame(page, c.id, name); }
+          if (theme === "light") { await checks(page, c, name); await frame(page, c.id, name); }
+          await reveal(page, c.id);
         }, { noWide: "one width is enough for a block" });
       }
     }
@@ -90,6 +121,7 @@ async function shots({ shoot, call, seeded }) {
           await openHome(page); await page.setViewportSize(vp); await openHomeRow(page, SPEC.title);
           await page.getByRole("link", { name: new RegExp(`^${CARDS[0].title}`) }).filter({ visible: true }).first().click({ timeout: 60_000 });
           await frame(page, "notes", name);
+          if (size === "desktop") await reveal(page, "notes");
         }, { noWide: "one width is enough for a block" });
       }
       for (const c of CARDS.slice(1)) {

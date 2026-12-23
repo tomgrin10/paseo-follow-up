@@ -120,7 +120,9 @@ test("find_action finds by words, gives schemas by name and lists everything wit
   // to ~22,170; actions, so they cost no role's list (and none at all while the line is off).
   // 22,800 (2026-12-21, one-row-for-old-tasks): still_needed and keep_or_drop_task, the Still needed? row's read and
   // answer, took it to ~22,540; actions, so they cost no role's list.
-  assert.ok(JSON.stringify(all).length < 22_800, "the whole list stays a few thousand tokens");
+  // 23,100 (2026-12-22, everything-in-needs-you-takes-a-reply): reply_item, the Reply on any row or card, took it to
+  // ~22,950; an action, so it costs no role's list.
+  assert.ok(JSON.stringify(all).length < 23_100, "the whole list stays a few thousand tokens");
   assert.equal(findActions({}, callableTools(...ROLES.contributor)).actions.length, 4, "a contributor sees only its own four");
 });
 

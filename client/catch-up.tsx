@@ -609,7 +609,7 @@ function PermissionCard({ s, theme, compact, onDone }: { s: DeckCard["s"]; theme
   const agent = useAgentLive(s.agentId);
   const t = text(theme.colors, compact);
   if (!agent.permissions.length) return <Text style={t.ask}>{s.line || tr("home.permissionCard.permission")}</Text>;
-  return <View style={{ gap: 10 }}>{agent.permissions.map(p => <PermissionBlock key={p.id} p={p} theme={theme} compact={compact} busy={false} primary
+  return <View style={{ gap: 10 }}>{agent.permissions.map(p => <PermissionBlock key={p.id} agentId={s.agentId} p={p} theme={theme} compact={compact} busy={false} primary
     onRespond={r => { void agent.handle?.respondToPermission({ requestId: p.id, response: r as never }); onDone(); }} />)}</View>;
 }
 
