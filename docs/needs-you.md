@@ -119,7 +119,8 @@ one-group filter, keyboard walk, Display's filters, search, phones), but its num
   local daemon confirms the parent is absent and the two known host IDs differ does the inbox treat the
   launch as remote. A failed or slow lookup (5 s, `parentMs`) leaves the child independent; an answered
   one is kept 10 minutes. An ask it made in a turn that ended while the worker was down still shows at startup,
-  the first run included, on a card linked to its questions.
+  the first run included, on a card linked to its questions, unless all of them were settled since.
+  The flag and its card are one write.
   The inbox never contacts the parent host.
 - **Who wrote a message** (`shared/message-sender.ts`): the one classifier for user-role text. Paseo delivers more
   than the developer's words as user messages, so nothing may treat "user role" as "the developer" without it.
