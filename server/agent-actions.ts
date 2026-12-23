@@ -613,6 +613,8 @@ export class AgentActions {
     const planId = changes.length ? this.plan(caller, "set_question_mode", async () => {
       const now = await this.d.questions!.read();
       const next = Object.fromEntries(changes.map(c => [c.key, c.to]));
+      // The developer may have hidden the row since the plan: a new period shows it all the same.
+      if (args.still_needed_after) next.still_needed_hidden_until = row.still_needed_hidden_until;
       await this.d.questions!.write(now.revision, { ...now.values, ...next });
       await this.note(caller, caller, "set_question_mode");
       return { changed: changes.map(c => c.key), ...next };
@@ -930,9 +932,11 @@ export class AgentActions {
     const until = tool === "snooze" ? resolveUntil(args.until!, new Date(this.now()), this.d.timeZone?.()) : null;
     if (tool === "snooze" && !until) throw new Error(`snooze: until "${args.until}" isn't one of next-event, 1h, tonight, tomorrow, pr:<repo#n> or an ISO time.`);
     const { rows } = await this.d.inbox.list();
+    // later-goes-where-the-need-is: a workspace's own needs carry no flag, so the refusal names the tool that puts them off.
+    const waiting = tool === "snooze" ? new Set((await this.d.store.snapshot()).workspaces.filter(w => w.enable_tracking && !w.archived && w.mainAgentId && needsYou(w, this.now()).length).map(w => w.mainAgentId)) : null;
     const plan = args.agentIds.map(agentId => {
       const r = rows.find(r => r.agentId === agentId);
-      const blockers = !r ? ["Not in the inbox."] : tool === "sign_off" && !r.needs ? ["Nothing to mark read."] : tool === "snooze" && !r.needs ? ["Not flagged."] : [];
+      const blockers = !r ? ["Not in the inbox."] : tool === "sign_off" && !r.needs ? ["Nothing to mark read."] : tool === "snooze" && !r.needs ? [waiting?.has(agentId) ? "Not flagged: what waits is the workspace's own. Put it off with snooze_workspace." : "Not flagged."] : [];
       return { agentId, title: r?.title ?? null, workspace: r?.workspaceTitle ?? null, headline: r ? flagHeadline(r, this.now())?.label ?? null : null, seq: (r as { seq?: number } | undefined)?.seq, blockers };
     });
     const ready = plan.filter(p => !p.blockers.length);
