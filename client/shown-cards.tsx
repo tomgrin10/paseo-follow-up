@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { RichText } from "./rich-text";
 import { Platform, View } from "react-native";
-import { usePaseo, type PluginScreenProps } from "@getpaseo/plugin/client";
+import { type PluginScreenProps } from "@getpaseo/plugin/client";
 import { Text } from "./text";
 import { Skeleton, skeletonColor } from "./motion";
 import { Button, IconButton, text, useNow, type Theme } from "./kit";
@@ -13,6 +13,8 @@ import { DockedPane } from "./docked-pane";
 import { HintBubble, HintIcon, useHint } from "./hint";
 import { QuestionBody } from "./questions";
 import { ReplyBox } from "./reply-box";
+import { ItemReplyForm, ItemReplyLink, useSendItemReply, type ItemReplyOf } from "./item-reply";
+import { repliedAt, replyKey } from "../shared/item-reply";
 import { useWorkspace } from "./workspace-data";
 import type { LiveStore } from "./live";
 import type { Workspace } from "../shared/model";
@@ -38,14 +40,17 @@ const dayOf = (iso: string) => { try { return new Date(iso).toLocaleDateString(u
 
 export type CardPlace = "view" | "large";
 
-export function ShownCard({ card, workspace: w, theme, compact, now, place = "view", pointed = false, openQuestion }: {
-  card: ViewCard; workspace: Pick<Workspace, "id" | "mainAgentId" | "shownCards">; theme: Theme; compact: boolean; now: number;
+export function ShownCard({ card, workspace: w, theme, compact, now, place = "view", pointed = false, openQuestion, reply = place === "view" }: {
+  card: ViewCard; workspace: Pick<Workspace, "id" | "mainAgentId" | "shownCards" | "replies">; theme: Theme; compact: boolean; now: number;
   place?: CardPlace;
   /** An open question points at it: the amber edge (the question is the Needs you row right above). */
   pointed?: boolean;
   openQuestion?: (id: string) => void;
+  /** Its own Reply at its foot (everything-in-needs-you-takes-a-reply); off where a reply box to its agent sits beside it. */
+  reply?: boolean;
 }) {
   const c = theme.colors; const t = text(c, compact);
+  const say = cardReplyOf(card, w);
   // The card's width, never ping-ponging through a scrollbar (invariant 834): its image grid and tables pick their shape by it.
   const [width, setWidth] = useSteadyWidth(0);
   // What the blocks get: the card's inside, its 1 px borders off (laid out at the outer width, a two-up grid wrapped).
@@ -128,8 +133,18 @@ export function ShownCard({ card, workspace: w, theme, compact, now, place = "vi
     {open && card.blocks.map(b => <View key={b.id} style={[{ borderTopWidth: 1, borderTopColor: c.border }, flushBlock(b) ? { paddingTop: 4, paddingBottom: 10 } : { paddingHorizontal: mode.pad, paddingVertical: compact ? 12 : 10 }]}>
       <BlockView block={b} ctx={ctx(b.id)} />
     </View>)}
+    {open && reply && <View style={{ borderTopWidth: 1, borderTopColor: c.border, paddingHorizontal: mode.pad, paddingVertical: compact ? 4 : 6, gap: 8 }}>
+      <ItemReplyLink reply={say} theme={theme} compact={compact} />
+      <ItemReplyForm reply={say} theme={theme} compact={compact} style={{ marginTop: 4, marginBottom: compact ? 10 : 8 }} />
+    </View>}
     {menu && <RowMenu menu={menu} theme={theme} onClose={() => setMenu(null)} onPick={pick} />}
   </View>;
+}
+
+/** A card's Reply: to the agent that made it, or the workspace's main agent when that one is gone (the worker picks). */
+function cardReplyOf(card: Pick<ViewCard, "id" | "title" | "by">, w: Pick<Workspace, "id" | "replies">): ItemReplyOf {
+  const target = { workspaceId: w.id, card: card.id };
+  return { target, title: card.title, agentId: card.by, repliedAt: repliedAt(w.replies, replyKey(target), card.title) };
 }
 
 /** A card the view knows about (`shownCards`) whose content is still loading: its title, folded, never a jump. */
@@ -184,7 +199,7 @@ export function CardScreen({ params, theme, layout, live, navigation }: PluginSc
   const now = useNow(30_000);
   const data = useCards(workspaceId, w?.shownCards);
   const card = data.cards.find(x => x.id === cardId);
-  const paseo = usePaseo();
+  const sendReply = useSendItemReply();
   const asked = w ? pointedCards(w.questions).get(cardId) ?? null : null;
   const question = asked && w ? w.questions.find(q => q.id === asked) ?? null : null;
   const t = text(c, compact);
@@ -194,7 +209,7 @@ export function CardScreen({ params, theme, layout, live, navigation }: PluginSc
     {/* Docked under its own card: no row pointing back at it, no More context (the card is the context). */}
     {question ? <CardHere.Provider value={card.id}><QuestionBody workspace={w as never} question={question as never} theme={theme} compact={compact} now={now} moreContext={false} titled={false} /></CardHere.Provider>
       : <ReplyBox theme={theme} compact={compact} agentName={card.byTitle?.trim() || "the agent"} hint={null} placeholder="Message the agent about this" target={{ kind: "agent", agentId: card.by }}
-        onSend={async (words, images) => { await paseo.agents.ref(card.by).send(`About "${card.title}": ${words}`, images?.length ? { images } : undefined); }} />}
+        onSend={async (words, images) => { await sendReply({ target: { workspaceId: w.id, card: card.id }, title: card.title }, words, images); }} />}
   </View> : undefined;
   return <View style={{ flex: 1, backgroundColor: c.surface0 }}>
     <DockedPane compact={compact} dock={dock} dockFrameStyle={{ borderTopWidth: 1, borderTopColor: c.border, backgroundColor: c.surface0 }} style={{ flex: 1 }} contentContainerStyle={{ padding: pad, paddingBottom: 24 }}>
@@ -204,7 +219,7 @@ export function CardScreen({ params, theme, layout, live, navigation }: PluginSc
         {w && navigation && <Button theme={theme} compact={compact} title="Open the workspace" icon="ArrowLeft" onPress={() => navigation.openWorkspace({ workspaceId })} />}
       </View>
         : !card || !w ? <CardLoading title={w?.shownCards?.find(s => s.id === cardId)?.title ?? ""} theme={theme} compact={compact} />
-        : <ShownCard card={card} workspace={w} theme={theme} compact={compact} now={now} place="large" pointed={!!question} />}
+        : <ShownCard card={card} workspace={w} theme={theme} compact={compact} now={now} place="large" pointed={!!question} reply={!!question} />}
     </DockedPane>
   </View>;
 }

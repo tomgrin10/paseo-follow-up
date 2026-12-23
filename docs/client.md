@@ -80,7 +80,7 @@ still controls focus. `tests/move-testids.test.ts` pins the strings, every rende
   text (`plain`, a search hit's `marks`, `numberOfLines` of 3 or fewer) stays one `<Text>`: marks styled, blocks run
   inline. Longer text, and any given `markdown={colors}` (the theme's code and quote tints; without it a neutral
   grey), lays out its blocks, and `numberOfLines` bounds the whole block. A laid-out fenced code block has a Copy
-  button that copies the whole block, a clamped one too (`CopyCode`, invariant 362). Card text reads its marks with the same
+  that copies the whole block, a clamped one too. Draw any selectable monospace text in a `CopyBlock` (`client/copy-text.tsx`, invariants 362 and 1250): the box with the copy icon of Paseo's own code blocks (invariant 1285). Card text reads its marks with the same
   `parseInline` (`tests/markdown.test.ts`). The `style` a caller passes is text props for the words and layout for
   the outer element once (`splitStyle`, invariant 192): pass `flex: 1` or a `paddingLeft` freely, it never reaches a
   list marker or a block inside.
@@ -143,7 +143,7 @@ still controls focus. `tests/move-testids.test.ts` pins the strings, every rende
 | `client/off-screen-hold.tsx` | The sidebar view while it is off screen: Paseo keeps it mounted under a closed phone drawer or a collapsed sidebar, so `HoldWhileHidden` holds its list in React's `Activity` (hidden) while the host says `visible: false` or, on web, an IntersectionObserver can't see it; the list catches up in one render when it shows. A host that says neither, or a React without `Activity`, draws as before (invariant 949, `tests/off-screen-hold.test.ts`). |
 | `client/list-keys.ts`, `shared/list-keys.ts` | The keyboard walk through a list's rows, for Home and the sidebar view. See [Keyboard walk](#keyboard-walk). |
 | `client/current-row.tsx`, `shared/current-row.ts` | Where am I (AGENTS.md invariant 355): the current row's foreground bar and once-only pulse (`CurrentMark`), the edge marker with its name while it is scrolled off (`CurrentWaypoint`), and the reveal on a switch that never moves a list being scrolled (`useCurrentRow`, `mayReveal`). `listEntries`' `current` keeps the row drawn through folds, pages and Display's filters. |
-| `client/row-menu.tsx`, `client/menu-item.tsx`, `client/row-actions.ts`, `shared/row-menu.ts`, `client/panel-menu.tsx`, `client/rename.tsx` | The row menu: right-click, long-press or the menu key (Shift+F10) on a Home row or search result. See [Row menu](#row-menu). |
+| `client/row-menu.tsx`, `client/submenu.tsx`, `client/menu-item.tsx`, `client/row-actions.ts`, `shared/row-menu.ts`, `client/panel-menu.tsx`, `client/rename.tsx` | The row menu: right-click, long-press or the menu key (Shift+F10) on a Home row or search result. See [Row menu](#row-menu). |
 | `client/home-view.ts` | Home's derived model: sort choice, priorities, titles for search, limits. |
 | `client/home-data.ts` | Paseo's own workspace list, for untracked rows (Quiet) and header buttons; `useHomeModel`, Home's model for every surface that draws it (Home, Catch up, the sidebar view, the sidebar rows' count), built once per store change and shared (`sharedHome`, invariant 141). |
 | `client/sidebar-view.tsx`, `client/sidebar-visibility.ts`, `shared/sidebar-hosts.ts` | Home's list as Paseo's sidebar (on hosts that support it), and its registration. With two hosts or more it draws one list over every host: each host's copy registers its fleet entry (`registerSidebarSection`, placed by `assignHostSections`), `client/fleet.ts` merges them into one `HomeSources` and routes every action to the owning copy, a host without a compatible copy adds its workspaces as plain Quiet rows, and rows from hosts other than the main one carry the host's label (AGENTS.md invariants 356, 363, 364). `client/fleet-view.tsx` is the gate: the registry, the last-seen memory and `WithFleet`, through which Home, the Catch up it draws and the sidebar rows' badges read the same merged sources (one host: their own copy's, unchanged), with every action routed to the owning host and the detail pane naming the host (invariants 401-403). On a phone the list ends with room for Paseo's floating controls only where they float over the view: `FrameGuard` reports the window under the view's frame and `phoneEnd` drops the room on Paseo 0.21.2+, which bounds the view above them itself (invariant 413). |
@@ -154,11 +154,12 @@ still controls focus. `tests/move-testids.test.ts` pins the strings, every rende
 | `client/fold.tsx` | The one fold (panel-sections-fold): `useFold` (open or closed per device, per section) and `FoldButton` (the header button with its expanded state), used by every panel section (`Card`'s `fold`, Your questions) and settings' `Disclosure`. Section ids are `PANEL_FOLDS` (`shared/settings-nav.ts`). |
 | `client/recovery-actions.ts` | The Recovery block's one primary action per state (`recovery-offers-one-primary-action`): Retry recovery after a failure, Run recovery (or Run queued recovery) otherwise, plus Open recovery agent when an agent exists. |
 | `client/large.tsx` | The retired larger view's screen id, redirecting to the workspace and its view tab. |
+| `client/item-reply.tsx`, `client/field-handoff.ts` | The one Reply on every Needs-you row and shown card ([needs-you.md](needs-you.md#reply-to-anything)): the link in the row, the field under it, the sender the boxes beside a card use, and a pasted key's move to the row's own field. |
 | `client/agent-card.tsx` | The workspace view's agent card: each agent's row, then the Chat section (`RecentSteps`, the peek's `TurnView` rows) and the reply box. |
 | `shared/workspace-layout.ts` | The workspace view's tiers from width (`layoutFor`) and its card placement into the shorter column (`placeCards`). |
 | `client/hint.tsx` | A section's help behind a ? after its title (`useHint`, `HintIcon`, `HintBubble`). |
 | `client/header.tsx` | The stack bar and the header status. |
-| `client/stacks.tsx` | Stacks drawn top to base. |
+| `client/stacks.tsx` | Stacks drawn top to base; merged and closed PRs always behind a fold (`foldedPr`, invariant `finished-prs-fold`). |
 | `client/section-search.tsx`, `shared/section-search.ts` | Section search in the panel's Pull requests and Activity. See [Section search](#section-search). |
 | `client/paged-list.tsx`, `shared/paged.ts`, `shared/history.ts` | Every long list in pages, and a workspace's history bounded on the wire. See [Paged lists](#paged-lists). |
 | `client/pr-sheet.tsx`, `client/pr-controls.tsx` | One PR's sheet, with merge and reviewer controls. |
@@ -218,6 +219,14 @@ still controls focus. `tests/move-testids.test.ts` pins the strings, every rende
 
 Right-click a Home row or search result (or long-press it on a phone, or press the menu key or Shift+F10 on a focused
 row) for quick moves without opening it. `rowMenu()` in `shared/row-menu.ts` lists only what applies to that row:
+
+An item with choices of its own (Later, a section's Sort) opens them as a submenu beside the menu, and so do the Display
+menu's rows (`submenus-open-beside-their-item`). `useSubmenu` (`client/submenu.tsx`) is the one submenu, since the plugin
+API has none, with Paseo's own menus' timings and overlap (`shared/submenu.ts`): it opens 90 ms after the pointer rests
+on the item, or at once on a click, and closes 260 ms after the pointer leaves. A pointer inside the triangle toward it
+changes nothing on the items it crosses. It flips left without room on the right. Right or Enter opens it on its first
+choice, Left or Esc closes only it, the arrows, Home, End and typed letters move in it. On touch, and in a window with
+no room on either side, the choices open in place on a tap or click, so it never covers its own item.
 
 1. Triage: Later (the same four choices as the detail pane and the pill, `LATER_CHOICES`), Bring back now on a
    snoozed row (`inbox_act` `unsnooze`; the detail pane offers it too), then Sign off. Later and Sign off show the
@@ -501,7 +510,7 @@ same sheets and actions.
 - **Pull requests**: one row per stack ("Checkout retries · 4 PRs · 1 to fix") and one per PR outside a stack
   (`stackRows`, the ones to fix first). A stack opens in the reader base to top, joined by a stack line, each PR with
   its state, checks and what's queued for its agent; the header's **All** opens every stack and lone PR, merged ones
-  folded. A PR opens `PrDetail` (`client/pr-sheet.tsx`, the sheet's facts and controls inline), where each failing
+  folded: a stack's in the stack, those outside a stack behind one toggle at the end (`loneFold`). A PR opens `PrDetail` (`client/pr-sheet.tsx`, the sheet's facts and controls inline), where each failing
   optional check has **Add to repairs** (invariant 222).
 - **The reader** opens on the first ask on wide surfaces. A question there (`QuestionBody` `split`) is stacked, its
   answers under it, unless it is long and the reader has room: then it is a newspaper, its first lines full width and
@@ -758,6 +767,12 @@ panel opens and again when its PR sheet opens, and when Home's or a brief's PR s
 an open brief card, the PR controls and Summary's pending back-off. A created-agent card follows Paseo's own agent
 stream on 0.16 (`watchAgent` in `client/home-view.ts`) and polls `follow.created-items` every 20 s on 0.15. Clock
 ticks (ages, the pill's 60 s re-render) make no RPC.
+
+**A run of changes** (`feeds-pace-a-burst`). The list's and Needs you's feeds push a change at once. After
+`FEED_BURST` (4) pushes in quick succession they push at most every `FEED_PACE_MS` (250 ms, `server/feeds.ts`), with
+everything that moved since, until it is quiet again. So a pass over
+every workspace, which saves them one by one, is a few pushes a second and not one per workspace. A client that just
+subscribed and a read the developer asked for never wait.
 
 **What a feed costs on a slow link** (invariant 253, `a-change-sends-only-what-changed`). The live store subscribes
 with `patch: true`, so a change inside a busy workspace arrives as the items that moved, not its whole entry

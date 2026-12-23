@@ -1,5 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { until } from "./support/until";
 import { compassShown, inputsShown, planShown, queueShown, shippingShown } from "../client/settings-shown";
 import { applyCompassChange, emptyCompass, type CompassChange, type CompassSettings } from "../shared/compass";
 import { clockFor } from "../shared/linear-queue";
@@ -127,10 +128,10 @@ test("a-click-draws-in-its-frame: an older Shipping reply never puts back the re
   const client = testQueryClient({ defaultOptions: { queries: { retry: false } } });
   let r!: ReturnType<typeof create>;
   await act(async () => { r = create(createElement(QueryClientProvider, { client }, createElement(ShippingSettings, { theme, compact: false }))); });
-  const select = () => r.root.findAll(n => n.props.value === config.rule.other && typeof n.props.onValueChange === "function" && /other/i.test(String(n.props.label)));
-  const { until } = await import("./support/until");
-  await act(async () => { await until(() => select().length > 0, "the rule's select, once its read lands"); });
-  const pick = async (id: string) => { const [s] = select(); assert.ok(s, "the rule's select"); await act(async () => { s!.props.onValueChange(id); }); };
+  // Each step waits for what it needs on screen or sent, never for a number of turns: a loaded runner takes more of them.
+  const soon = (check: () => boolean, what: string) => until(async () => { await act(async () => { await new Promise(res => setImmediate(res)); }); return check(); }, what);
+  const select = () => r.root.findAll(n => n.props.value === config.rule.other && typeof n.props.onValueChange === "function" && /other/i.test(String(n.props.label)))[0];
+  const pick = async (id: string) => { const sent = replies.length; await soon(() => !!select(), "the rule's select"); await act(async () => { select()!.props.onValueChange(id); }); await soon(() => replies.length > sent, "the pick is sent"); };
   const first = config.rule.other;
   await pick("agent-merges"); await pick(first);
   assert.equal(replies.length, 2);

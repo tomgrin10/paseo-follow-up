@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { SCALE } from "../shared/scale";
 import { treeForAgent } from "../shared/agent-tree";
 import { JOB_IDS } from "../shared/activity-page";
@@ -26,6 +27,7 @@ import { WORKS_WELL_IDS } from "../shared/works-well";
 import { briefChoiceSchema, reportKindSchema, telegramSendInputSchema } from "../shared/contracts";
 import { actionChangeSchema, settingsChangeSchema } from "../shared/dispatch";
 import { linearQueueInputSchema } from "../shared/contracts";
+import { REPLY_MAX as ITEM_REPLY_MAX } from "../shared/item-reply";
 import { briefPlanInputSchema, compassSetSchema, planChangeSchema, queueChangeSchema } from "../shared/morning-brief";
 import { sourcesChangeSchema } from "../shared/brief-sources";
 import { connectInputSchema } from "../shared/source-setup";
@@ -224,7 +226,7 @@ export const RPC_TOOLS: readonly RpcTool[] = [
     input: z.strictObject({ itemId: z.string().min(1).max(400).optional(), action: z.enum(["retry", "cancel"]).optional(), ...confirm }) },
   { name: "inbox_brief", rpc: "follow.inbox-brief", kind: "read", input: z.strictObject({ agentId: id }) },
   { name: "brief_action", rpc: "follow.brief-action", kind: "planned", before: { rpc: "follow.inbox-brief", input: a => ({ agentId: a.agentId }) },
-    input: z.strictObject({ agentId: id.optional(), briefId: z.string().max(300).optional(), decisionId: z.string().max(20).optional(), choice: briefChoiceSchema.optional(), words: z.string().trim().max(2000).optional(), move: z.enum(["retry", "done"]).optional(),
+    input: z.strictObject({ agentId: id.optional(), briefId: z.string().max(300).optional(), decisionId: z.string().max(20).optional(), choice: briefChoiceSchema.optional(), words: z.string().trim().max(2000).optional(), move: z.enum(["retry", "done"]).optional(), reply: z.string().trim().min(1).max(4000).optional(),
       choices: z.array(z.object({ decisionId: z.string().max(20), choice: briefChoiceSchema, words: z.string().trim().max(2000).optional() })).min(1).max(10).optional(), images: imagePaths, ...confirm }),
     guard: (a, caller) => a.agentId === caller ? "brief_action answers another agent's brief for the developer; your own brief is the developer's to answer." : null },
   { name: "inbox_act", rpc: "follow.inbox-act", kind: "planned",
@@ -246,6 +248,10 @@ export const RPC_TOOLS: readonly RpcTool[] = [
   { name: "alert_action", rpc: "follow.alert-act", kind: "planned", before: { rpc: "follow.alerts", input: () => ({}) }, hidden: ["value"],
     guard: a => typeof a.id === "string" && a.id.startsWith("follow-up/secret:") ? "A secret request is the developer's to fill: they paste the value in Needs you, so it never passes through an agent. Remove it with dismiss_item if it isn't needed." : null,
     input: z.strictObject({ id: z.string().min(3).max(200).optional(), value: z.string().max(4000).optional(), ...confirm }) },
+  // everything-in-needs-you-takes-a-reply: the Reply on any Needs-you row, old task or shown card.
+  { name: "reply_item", rpc: "follow.reply-item", kind: "planned",
+    input: z.strictObject({ workspaceId: id.optional(), key: z.string().min(1).max(400).optional(), task: id.optional(), card: id.optional(), alert: z.string().min(3).max(400).optional(), issue: z.string().min(1).max(60).optional(), words: z.string().trim().min(1).max(ITEM_REPLY_MAX).optional(), images: imagePaths, ...confirm }),
+    toRpc: a => ({ target: a.alert ? { alert: a.alert } : a.issue ? { issue: a.issue } : { workspaceId: a.workspaceId, ...(a.key ? { key: a.key } : a.task ? { task: a.task } : { card: a.card }) }, words: a.words, replyId: randomUUID(), ...(a.images ? { images: a.images } : {}) }) },
   { name: "dismiss_question", rpc: "follow.dismiss-question", kind: "planned",
     input: z.strictObject({ workspaceId: id.optional(), questionId: z.string().regex(QUESTION_REF).optional(), undo: z.boolean().optional(), ...confirm }),
     toRpc: a => ({ workspaceId: a.workspaceId, questionId: a.questionId, ...(a.undo ? { undo: true } : {}) }) },
@@ -292,7 +298,7 @@ export const RPC_TOOLS: readonly RpcTool[] = [
   // The Slack channel (docs/channels.md#slack): two tokens from request_secrets' files, the one member, disconnect.
   { name: "slack_status", rpc: "follow.slack-status", kind: "read", input: none },
   { name: "slack_act", rpc: "follow.slack-act", kind: "planned", before: { rpc: "follow.slack-status" },
-    input: z.strictObject({ action: z.enum(["connect", "user", "disconnect"]).optional(), app_token_file: z.string().trim().min(1).max(4096).optional(), bot_token_file: z.string().trim().min(1).max(4096).optional(), user: z.string().trim().min(1).max(40).optional(), ...confirm }) },
+    input: z.strictObject({ action: z.enum(["connect", "user", "name", "code", "disconnect"]).optional(), app_token_file: z.string().trim().min(1).max(4096).optional(), bot_token_file: z.string().trim().min(1).max(4096).optional(), user: z.string().trim().min(1).max(40).optional(), name: z.string().max(200).optional(), ...confirm }) },
   { name: "slack_send", rpc: "follow.slack-send", kind: "write", input: z.strictObject({ text: z.string().trim().min(1).max(3000), key: z.string().trim().min(1).max(120) }) },
   // Works well with: setup's last step and Settings -> General (shared/works-well.ts)
   { name: "recommended_plugins", rpc: "follow.works-well", kind: "read", input: z.strictObject({ fresh: z.boolean().optional() }) },
@@ -472,6 +478,7 @@ export const PARITY: Record<string, { tools: readonly string[]; note?: string } 
   "follow.alert-act": { tools: ["alert_action"], note: "The button on another plugin's Needs-you row; the dry run lists every live item (follow.alerts)." },
   "follow.inbox-act": { tools: ["read", "sign_off", "snooze", "set_finish_flags", "inbox_act"] },
   "follow.brief-action": { tools: ["brief_action"] },
+  "follow.reply-item": { tools: ["reply_item"], note: "The Reply on any Needs-you row, old task or shown card. A denied permission's words are the developer's; an agent answers one with Paseo's respond_to_permission." },
   "follow.dismiss": { tools: ["dismiss_item", "dismiss_question"], note: "The small x on every Needs-you item and brief. The server refuses an agent's own brief, question or workspace; undo: true is the toast's Undo. dismiss_question (follow.dismiss-question, which the client no longer calls) stays as the question-only alias of dismiss_item with key question:Qn." },
   "follow.answer-question": { tools: ["answer_question"], note: "The tool sends (action send). Copy and Put in chat are client-only drafts that record nothing (invariant 292); an agent answers by sending, so it has no Put in chat." },
   "follow.workspace-about": { tools: ["workspace_about"] },
@@ -481,6 +488,7 @@ export const PARITY: Record<string, { tools: readonly string[]; note?: string } 
   "follow.set-linked-items": { tools: ["set_linked_items", "link_item", "unlink_item"] },
   // What agents show in the workspace view (client/shown-cards.tsx, docs/cards.md).
   "follow.cards": { tools: ["workspace_cards"] },
+  "follow.slack-token": { exempt: "A Slack token typed into Settings' masked box goes to the worker only, and Change there drops it again (invariant 930: no secret passes through an agent). An agent connects with slack_act connect and the files request_secrets wrote." },
   "follow.secret-reveal": { exempt: "A given secret's eye and Copy return its value to the developer's screen only (invariant 1020, and invariant 930: no value reaches an agent). The agent that gave it has its store path from show_card's reply; any agent reads that path with workspace_cards and uses the file by path." },
   "follow.card-act": { tools: ["card_action", "show_card"], note: "The card's ⋯ menu: Remove (with Undo) and Keep are card_action's remove, undo, keep and unkeep; the card's own agent removes it with show_card remove: true and keeps it current by showing it again." },
   "follow.card-media": { exempt: "The image and video bytes a card draws. An agent reads the card with workspace_cards and has the source files it showed." },
@@ -545,7 +553,7 @@ export const PARITY: Record<string, { tools: readonly string[]; note?: string } 
  */
 export const VIEW_PARITY: Record<string, { tools: readonly string[]; note: string }> = {
   "sidebar-view": { tools: ["use_sidebar_view"], note: "Use Follow-up's view (setup's In your sidebar and Settings → In the sidebar, Paseo 0.21+) calls Paseo's client.sidebarView.select on that device; Paseo keeps the choice per device, so there is no RPC. use_sidebar_view (planned, audited) writes Display sidebar_view_request and every open client switches once (invariant 801)." },
-  "catch-up": { tools: ["catch_up_deck", "answer_question", "dismiss_question", "dismiss_item", "brief_action", "inbox_act", "snooze", "ask_context"], note: "Catch up deals Needs you one card at a time; moving between cards (Skip, Back, the phone's drag) changes only the developer's view, so it has no server state and no tool. catch_up_deck reads the same deck, and every act on a card is a tool: answer_question, brief_action, inbox_act and snooze (Later), ask_context (More context). A permission is Paseo's own respond_to_permission, which answers only the calling agent's own subagents (its descendants); any other agent's permission is the developer's." },
+  "catch-up": { tools: ["catch_up_deck", "answer_question", "dismiss_question", "dismiss_item", "brief_action", "inbox_act", "snooze", "snooze_workspace", "ask_context"], note: "Catch up deals Needs you one card at a time; moving between cards (Skip, Back, the phone's drag) changes only the developer's view, so it has no server state and no tool. catch_up_deck reads the same deck, and every act on a card is a tool: answer_question, brief_action, inbox_act, snooze and snooze_workspace (Later), ask_context (More context). A permission is Paseo's own respond_to_permission, which answers only the calling agent's own subagents (its descendants); any other agent's permission is the developer's." },
   "agent-peek": { tools: ["workspace_now"], note: "Resting on an agent's line shows a small live view of its chat; it changes nothing and has no server state. workspace_now gives the same line, Paseo's get_agent_activity the agent's recent activity, and Allow/Deny in it is Paseo's own respond_to_permission (an agent answers only its own subagents' prompts; any other is the developer's)." },
   "section-search": { tools: ["workspace_status", "list_prs"], note: "The panel's Pull requests, Tasks and Activity search filters lists an agent already reads whole: workspace_status returns the workspace's PRs (title, branch, failed checks), tasks with their evidence, questions with their answers, and the sends, merges and PR actions the timeline is drawn from; list_prs returns every tracked PR with its checks." },
 };
