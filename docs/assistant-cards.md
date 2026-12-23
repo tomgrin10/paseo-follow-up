@@ -133,7 +133,7 @@ Tests: `tests/assistant-cards-turn.test.ts`.
 ## Its asks, in one place (invariant 1153)
 
 - **Questions.** A decision or action it asks with `needs_you` becomes a question on its own record, `state.assistant`
-  (`ASSISTANT_KEY`, `assistantRecord` in `shared/model.ts`), made on its first ask by `store.ensureAssistant`. The
+  (`ASSISTANT_KEY` in `shared/assistant-key.ts`, `assistantRecord` in `shared/model.ts`), made on its first ask by `store.ensureAssistant`. The
   record sits beside the workspace list, never in it; `holderOf` and `questionHolders` let the engine, the queue,
   the chat cards and the Telegram and Slack messages find it like any workspace's.
 - **Panel.** Its open asks (`assistantAsks`, sent as `asks` on the Assistant's status in the Home feed) lead the side

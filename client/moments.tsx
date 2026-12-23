@@ -1,3 +1,4 @@
+import { ASSISTANT_CARDS } from "../shared/cards";
 import { useText } from "./i18n";
 import { type Tr } from "../shared/i18n";
 import { useState, useSyncExternalStore } from "react";
@@ -59,7 +60,7 @@ function MomentCardView({ item, theme, layout, deps }: PluginTimelineItemProps<M
   // ended, so the card reads nothing (momentView).
   if ((card.kind === "card" && !cardsOn) || (card.kind === "chat-question" && !chatOn)) return null;
   // A card of Follow-up objects draws in place, live (docs/assistant-cards.md), instead of a link to the workspace view.
-  if (card.kind === "card" && card.prs?.length) return <PrsCard title={card.title} blocks={card.prs as PrsBlock[]} theme={theme} compact={layout.compact} deps={{ openPrs: deps.openPrs }} {...(card.workspaceId ? {} : { card: card.id })} />;
+  if (card.kind === "card" && card.prs?.length) return <PrsCard title={card.title} blocks={card.prs as PrsBlock[]} theme={theme} compact={layout.compact} deps={{ openPrs: deps.openPrs }} {...(card.workspaceId ? {} : { card: card.id })} about={{ target: { workspaceId: card.workspaceId ?? ASSISTANT_CARDS, card: card.id }, title: card.title }} />;
   const request = card.kind === "chat-question" ? requests.find(r => r.id === card.requestId) ?? null : null;
   const live: MomentLive = card.kind === "chat-question" ? { request, newView } : { workspace: workspace as MomentLive["workspace"], newView };
   const view = momentView(card, live);
