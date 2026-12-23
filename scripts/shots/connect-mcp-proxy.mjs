@@ -50,6 +50,8 @@ async function proxyShots({ shoot, call, cli, home }) {
   const proxy = (method, input) => kit.client.invokePluginRpc(PLUGIN, method, input);
   const proxied = async () => (await proxy("mcp-proxy.read", { scope: "" })).rows.find(r => r.server.target === fake.mcp);
 
+  // The scene steps the clock over an hour, after which Paseo unloads idle agents: the Assistant's chat has to stay.
+  await kit.client.patchDaemonConfig({ idleRuntimeCleanup: false });
   await claude();
   const started = await call("follow.overseer-start", {});
   const file = join(home, "fixture-scripts.json");
