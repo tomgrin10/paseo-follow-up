@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Modal as RNModal, Platform, View } from "react-native";
+import { Modal } from "@getpaseo/plugin/client/ui";
 import { LabelHost } from "./label-tip";
 
 /**
@@ -117,4 +118,43 @@ export function useHostOverlayClear(want: boolean, read: () => boolean = hostOve
     return () => clearInterval(timer);
   }, [want, web, read]);
   return !up;
+}
+
+/** How long a surface whose sheet the host refused leaves the popup to the others before it tries again. */
+export const REFUSED_RETRY_MS = 2000;
+
+/**
+ * a-close-is-a-press: a phone sheet that opens by itself (setup, What's new). On the web Paseo draws no sheet from a
+ * panel that is off screen (a closed phone sidebar stays mounted as one) and answers `open` with a close at once. That
+ * is the host's refusal, not the developer's: a close counts only while the sheet is open and after it was drawn. A
+ * refusal goes to `onRefused`, so another surface can draw it.
+ */
+export function AutoSheet({ title, open, onClose, onRefused, children }: { title: string; open: boolean; onClose: () => void; onRefused?: () => void; children: ReactNode }) {
+  const drawn = useRef(false);
+  useEffect(() => { if (!open) drawn.current = false; }, [open]);
+  return <Modal title={title} open={open} onOpenChange={next => {
+    if (next || !open) return;
+    if (drawn.current) onClose(); else onRefused?.();
+  }}>
+    <Modal.Content scrollable={false} contentContainerStyle={{ padding: 0, gap: 0 }} style={{ flex: 1 }}>
+      <Drawn mark={drawn} />
+      <View {...LAYER_PROPS} />
+      {children}
+    </Modal.Content>
+  </Modal>;
+}
+function Drawn({ mark }: { mark: { current: boolean } }) {
+  useEffect(() => { mark.current = true; }, [mark]);
+  return null;
+}
+
+/** For the gate around an AutoSheet: while `refused`, this surface leaves the popup to the others; then it tries again. */
+export function useRefused(release: () => void): { refused: boolean; onRefused: () => void } {
+  const [refused, setRefused] = useState(false);
+  useEffect(() => {
+    if (!refused) return;
+    const timer = setTimeout(() => setRefused(false), REFUSED_RETRY_MS);
+    return () => clearTimeout(timer);
+  }, [refused]);
+  return { refused, onRefused: () => { setRefused(true); release(); } };
 }
