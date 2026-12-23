@@ -3,7 +3,7 @@ import { inQueue, labelQueue, landing, prQueueState, queueStuck, type QueueState
 import type { Snapshot } from "./model";
 import { z } from "zod";
 import { SCALE } from "./scale";
-import { numberOfKey, parsePrRef as forgePrRef, repoOfKey, fullRefOf } from "./forge";
+import { forgeOf, numberOfKey, parsePrRef as forgePrRef, repoOfKey, fullRefOf } from "./forge";
 import { lazySchema } from "./lazy-schema";
 
 /**
@@ -21,6 +21,11 @@ export const WATCH_DEFAULT_MS = 3 * 60 * 60_000;
  */
 export const WATCH_SETTLE_MS = 60_000;
 /**
+ * A head has been quiet only up to the last read that showed it (`quiet-is-what-a-read-showed`), and a read counts from when
+ * it was asked while quiet starts when an answer landed: the seconds between them don't make a wait sit out one more read.
+ */
+export const WATCH_READ_SLACK_MS = 5_000;
+/**
  * A head with no check that counts (`checksSeen` 0; a skipped review bot doesn't count) is "nothing ran" only after it
  * has been quiet this long (checks-belong-to-the-current-head). 2026-11-28, example/app#375: the Actions run was
  * created 88 s after the push, past WATCH_SETTLE_MS, so the empty head read "all checks passed". Actions can queue a run
@@ -34,6 +39,11 @@ export const WATCH_NO_CHECKS_MS = 10 * 60_000;
  * every check reads cancelled (2026-12-15, the "3 checks failed" notice). A timeout or a hand-cancel stays cancelled.
  */
 export const WATCH_CANCELLED_SETTLE_MS = 3 * 60_000;
+/**
+ * When every read of the PR has failed or come back incomplete for this long, the wait ends and says so
+ * (`an-unread-pr-never-spins`): about six tries (`UNREAD_MAX_MS`, shared/poll.ts). A forge's rate limit isn't one: it ends by itself.
+ */
+export const WATCH_UNREAD_MS = 10 * 60_000;
 /** Out of its merge queue this long, still open: it left without merging (the queue takes its label off seconds before a landing shows). */
 export const WATCH_OUT_MS = 60_000;
 /** A PR its queue already couldn't merge when the wait began gets this long to be tried again: the agent may have just pushed the fix. */
@@ -69,7 +79,7 @@ export type WatchedPr = {
     failedChecks: string[]; otherFailedChecks?: string[]; cancelledChecks?: string[]; missingChecks?: string[]; checksPending: boolean; checksRunning?: boolean; checksHead?: string | null; checksSeen?: number; queueMovedAt?: string;
   } & Partial<Pick<Snapshot, "queue" | "labels" | "queueCheck" | "queueAbove" | "queueNext" | "queueEvents" | "reviewDecision">> | null;
 };
-export type VerdictKind = "passed" | "failed" | "cancelled" | "unreported" | "merged" | "closed" | "conflict" | "expired" | "gone" | "queue-waits" | "queue-out" | "queue-stuck";
+export type VerdictKind = "passed" | "failed" | "cancelled" | "unreported" | "merged" | "closed" | "conflict" | "unread" | "expired" | "gone" | "queue-waits" | "queue-out" | "queue-stuck";
 export type Verdict = { kind: VerdictKind; prKey: string; head: string | null; failed: string[]; text: string };
 
 const short = (sha: string | null | undefined) => sha ? sha.slice(0, 7) : "unknown";
@@ -100,7 +110,8 @@ export function verdictText(kind: VerdictKind, pr: WatchedPr, extra: { failed?: 
     case "merged": return `${WATCH_HEADER} ${name}: merged.`;
     case "closed": return `${WATCH_HEADER} ${name}: closed without merging.`;
     case "conflict": return `${WATCH_HEADER} ${name}: it has a merge conflict with its base on ${head}; checks may not run until it's resolved.`;
-    case "expired": return `${WATCH_HEADER} ${name}: stopped waiting after the time limit; ${extra.queue ? `it is still in the merge queue${extra.queue}` : `the last read showed checks still running on ${head}`}. Call wait_for_checks again if you still need the result.`;
+    case "unread": return `${WATCH_HEADER} ${name}: Follow-up hasn't been able to read this PR's full status for ${WATCH_UNREAD_MS / 60_000} minutes, so it stopped waiting and can't say whether the checks finished. Look once yourself (${forgeOf(pr.repo) === "gitlab" ? "a single glab mr view" : "a single gh pr checks"}), never in a loop.${link ? ` Details: ${link}` : ""}`;
+    case "expired": return `${WATCH_HEADER} ${name}: stopped waiting after the time limit; ${extra.queue ? `it is still in the merge queue${extra.queue}` : pr.snapshot?.complete && (pr.snapshot.checksRunning ?? pr.snapshot.checksPending) ? `the last read showed checks still running on ${head}` : "no read gave a final result yet"}. Call wait_for_checks again if you still need the result.`;
     case "queue-waits": return `${WATCH_HEADER} ${name}: all checks passed on ${head}. It is in the merge queue${extra.queue ?? ""} and still needs an approval, then it merges by itself.`;
     case "queue-out": return `${WATCH_HEADER} ${name}: it left the merge queue without merging${extra.queue ?? ""}. Its label is off; only add it again if the developer asks.${link ? ` Details: ${link}` : ""}`;
     case "queue-stuck": return `${WATCH_HEADER} ${name}: the merge queue can't merge it${extra.queue ?? ""}. Fix what it says and push; it tries again by itself, so leave its labels alone.${link ? ` Details: ${link}` : ""}`;
@@ -113,7 +124,10 @@ export function verdictText(kind: VerdictKind, pr: WatchedPr, extra: { failed?: 
  * possibly updated (runningHead), when it keeps waiting. Only a read made after the watch began decides anything:
  * an older read may predate the agent's push. Never throws.
  *
- * - merged, closed, a merge conflict: at once.
+ * - merged: at once, whatever else the read is missing and whenever it was made (a merged PR can't change).
+ * - closed: at once from a read made after the watch began (a closed PR can be reopened; the wait gets it one check).
+ * - no read has worked for WATCH_UNREAD_MS (`unreadSince`: when the first of them failed): "unread", never silence.
+ * - a merge conflict: at once.
  * - its merge queue moved its head or base (landing it): keep waiting, it merges seconds later.
  * - in a queue joined by a label (invariant 1239.2, `a-wait-in-the-queue-ends-with-the-queue`), checks passing isn't the
  *   end: the wait goes on until it merges, leaves the queue, the queue can't merge it, or only an approval is missing.
@@ -126,9 +140,12 @@ export function verdictText(kind: VerdictKind, pr: WatchedPr, extra: { failed?: 
  *   were seen running on this head, WATCH_CANCELLED_SETTLE_MS when none were, WATCH_NO_CHECKS_MS when none is listed.
  * - no check that counts on the head: "no checks ran", only after WATCH_NO_CHECKS_MS quiet.
  * - all finished, every required one reported and none failed: "passed", once checks were seen running on this head or the head has been quiet
- *   WATCH_SETTLE_MS (`quietSince`: when the PR's content last changed, or null when unknown).
+ *   WATCH_SETTLE_MS (`quietSince`: when the PR's content last changed, or null when unknown), up to the last read that
+ *   worked: time in which reads failed or were held back shows nothing.
+ * `readAt`: when the newest read that worked was asked, if the stored snapshot doesn't say yet (a quiet workspace stores
+ * a read that changed nothing at most once a minute).
  */
-export function watchVerdict(watch: CheckWatch, pr: WatchedPr | undefined, now: number, quietSince: number | null = null): { fire: Verdict | null; next: CheckWatch } {
+export function watchVerdict(watch: CheckWatch, pr: WatchedPr | undefined, now: number, quietSince: number | null = null, unreadSince: number | null = null, readAt: number | null = null): { fire: Verdict | null; next: CheckWatch } {
   const keep = (next: CheckWatch = watch) => ({ fire: null, next });
   const end = (kind: VerdictKind, p: WatchedPr, extra: Parameters<typeof verdictText>[2] = {}) =>
     ({ fire: { kind, prKey: watch.prKey, head: p.snapshot?.head ?? null, failed: extra.failed ?? [], text: verdictText(kind, p, extra) }, next: watch });
@@ -136,11 +153,13 @@ export function watchVerdict(watch: CheckWatch, pr: WatchedPr | undefined, now: 
   const s = pr.snapshot;
   const queue = labelQueue(s?.queue) ? prQueueState(pr as Parameters<typeof prQueueState>[0], now) : null;
   const inside = inQueue(queue);
+  if (s?.state === "MERGED") return end("merged", pr);
+  const read = s ? Math.max(Date.parse(s.observedAt), readAt ?? 0) : 0;
+  const since = Date.parse(watch.createdAt);
+  if (s?.state === "CLOSED" && read >= since) return end("closed", pr);
   if (now >= Date.parse(watch.until)) return end("expired", pr, inside ? { queue: queueSays(queue) } : {});
-  if (!s || realPrError(pr.error) || !s.complete) return keep();
-  if (Date.parse(s.observedAt) < Date.parse(watch.createdAt)) return keep();
-  if (s.state === "MERGED") return end("merged", pr);
-  if (s.state === "CLOSED") return end("closed", pr);
+  if (unreadSince !== null && now - Math.max(unreadSince, since) >= WATCH_UNREAD_MS) return end("unread", pr);
+  if (!s || realPrError(pr.error) || !s.complete || read < since) return keep();
   // Its merge queue is landing it: the head is the queue's, and the next reads say merged (invariant 1234.2).
   if (landing(s, now)) return keep();
   if (s.conflict) return end("conflict", pr);
@@ -165,7 +184,7 @@ export function watchVerdict(watch: CheckWatch, pr: WatchedPr | undefined, now: 
   // A cancelled required check with nothing newer is a final answer, once a newer run had time to list its jobs.
   const names = s.missingChecks ?? [];
   const missing = s.checksPending ? names.length ? `Required check${names.length === 1 ? "" : "s"} ${names.join(", ")} ${names.length === 1 ? "hasn't" : "haven't"} reported` : "A required check hasn't reported" : undefined;
-  const quiet = (ms: number) => quietSince !== null && now - quietSince >= ms;
+  const quiet = (ms: number) => quietSince !== null && now - quietSince >= ms && read - quietSince >= ms - WATCH_READ_SLACK_MS;
   if (cancelled.length) return quiet(WATCH_CANCELLED_SETTLE_MS) ? end("cancelled", pr, { cancelled, failed: cancelled, missing }) : keep();
   // passed-needs-every-required-check: nothing runs, yet a required one is missing. Its job may be about to be listed.
   if (s.checksPending) return quiet(s.checksSeen === 0 ? WATCH_NO_CHECKS_MS : watch.runningHead === s.head ? WATCH_SETTLE_MS : WATCH_CANCELLED_SETTLE_MS) ? end("unreported", pr, { missing, seen: s.checksSeen }) : keep();

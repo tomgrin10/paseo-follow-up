@@ -126,6 +126,13 @@ test("1234: a sure answer read again follows a renamed or replaced label, and ou
   assert.equal(detectQueue(repo({ landed: one, labels: [have[1]!] }), LQ).queue?.kind, "other", "the label is gone");
 });
 
+test("1234: a queued PR's row leaves the queue's check out of the running ones past its page, by GitHub's counts", () => {
+  const node = (labels: string[], running: number) => pageNode(1, { labels: { nodes: labels.map(name => ({ name })) }, commits: { nodes: [{ commit: { statusCheckRollup: { contexts: {
+    checkRunCountsByState: [{ state: "SUCCESS", count: 51 }, { state: "IN_PROGRESS", count: running }], statusContextCountsByState: [], nodes: [run("test", "COMPLETED", "SUCCESS")] } } } }] } });
+  const state = (labels: string[], running: number) => parsePrNode(node(labels, running), ["kai-dev"], new Set(), LQ)!.checks.state;
+  assert.equal(state(["merge"], 1), "passed"); assert.equal(state(["merge"], 2), "running", "one of its own still runs"); assert.equal(state([], 1), "running", "not queued: it is the PR's");
+});
+
 test("1234: a label the repository no longer has is never added, since GitHub would make it", async () => {
   const ran: string[][] = []; let status: number | null = null; const again: string[] = [];
   const github = new Github(async args => { ran.push(args); return ""; }, undefined, undefined, checkedApi({ async graphql() { return {}; }, async rest(_r: string, path: string) { assert.equal(path, "repos/example/app/labels/merge%20it"); if (status) throw Object.assign(new Error(`HTTP ${status}`), { status }); return {}; } }) as never);
