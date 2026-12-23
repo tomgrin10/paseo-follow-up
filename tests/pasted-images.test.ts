@@ -56,7 +56,8 @@ test("the store writes 0600 files under images/, reads them back as base64, remo
   assert.deepEqual(await store.read([a]), [{ data: PNG, mimeType: "image/png" }]);
   await store.remove([a]);
   assert.deepEqual(await store.read([a]), [], "a missing file is left out, never a failed send");
-  assert.equal(await store.sweep([]), 1, "b is referenced by nothing: swept");
+  assert.equal(await store.sweep(async () => []), 0, "this worker just saved b: its ref may still be on its way");
+  assert.equal(await new ImageStore(root).sweep(async () => []), 1, "after a restart b is referenced by nothing: swept");
   assert.deepEqual(await readdir(join(root, "images")), []);
   // A file whose bytes aren't what it says is refused, and nothing is kept.
   await assert.rejects(store.save([{ name: "fake.png", mimeType: "image/png", data: Buffer.from("not an image").toString("base64") }]), /Only PNG/);

@@ -1,0 +1,1 @@
+- The Pull requests page can hide Paseo's sidebar while it's open: turn it on with the page's new Display button. Leaving the page brings the sidebar back.

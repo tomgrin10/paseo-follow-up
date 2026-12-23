@@ -164,7 +164,7 @@ test("a Reply on the Assistant's own secret goes to the Assistant that runs now,
   const sent: string[] = [];
   const reply = (running: string | null, words = "Why do you need it?") => sendReply({
     world: async () => ({ workspaces: questionHolders(await s.store.snapshot()), home: [], issues: [], items: w => liveNeedItems(w, Date.now()), assistant: running, alive: id => id === running, card: () => null }),
-    look: async () => false, send: async to => { sent.push(to); }, mutate: (id, work) => s.store.mutateWorkspace(id, work), markHome: async () => assert.fail("not a Home row"),
+    look: async () => false, taken: async () => null, send: async to => { sent.push(to.agentId); return true; }, mutate: (id, work) => s.store.mutateWorkspace(id, work), markHome: async () => assert.fail("not a Home row"),
   }, { target: { workspaceId: ASSISTANT_KEY, key: item.key }, words, replyId: "r1" }, DEVELOPER);
   await assert.rejects(reply(null), /Assistant is off/);
   await assert.rejects(reply(NOW_ID, `SLACK_BOT_TOKEN=${CANARY}`), e => !String(e).includes(CANARY));
