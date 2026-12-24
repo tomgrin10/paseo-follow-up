@@ -49,6 +49,18 @@ export function deliveryReceipt(value: unknown): DeliveryReceipt | null {
   return Object.keys(r).length ? r : null;
 }
 
+/** The longest text one queued message may have. Never raise it alone: an older version drops the whole queue.json over one longer item. */
+export const QUEUE_TEXT_MAX = 40_000;
+/** The line for images a message had, which can't go again. */
+const imagesGone = (n: number) => n ? `\n\n(${n === 1 ? "An image" : `${n} images`} sent with this message ${n === 1 ? "is" : "are"} no longer available.)` : "";
+/** A message's words for sending them again: whole when they fit one queued message, else their beginning and a line that says so. */
+export function textAgain(text: string, images = 0): string {
+  const gone = imagesGone(images);
+  if (text.length + gone.length <= QUEUE_TEXT_MAX) return text + gone;
+  const cut = `\n\n(Cut here: this message is ${text.length.toLocaleString("en-US")} characters, too long to send again whole. Ask for the rest if you need it.)`;
+  return text.slice(0, QUEUE_TEXT_MAX - cut.length - gone.length).replace(/[\uD800-\uDBFF]$/, "") + cut + gone;
+}
+
 export const queueItemSchema = lazySchema(() => z.object({
   /** Stable per message: the same answer is always the same item (answer:<ws>:<Qn>:<messageId>, brief:<agent>:<answerId>). */
   id: z.string().min(1).max(400),
@@ -59,7 +71,7 @@ export const queueItemSchema = lazySchema(() => z.object({
   ref: z.record(z.string(), z.string()),
   /** The message's own id: the envelope's messageId when it goes out alone. */
   messageId: z.string().min(1).max(100),
-  text: z.string().max(40_000),
+  text: z.string().max(QUEUE_TEXT_MAX),
   /** Pasted images (server/image-store.ts): refs only, never the bytes. They go with this part's envelope. */
   images: z.array(imageRefSchema).max(MAX_IMAGES).default([]),
   /** Ledger sender for this part: "developer" or "agent:<id>"; absent is Follow-up's own. */

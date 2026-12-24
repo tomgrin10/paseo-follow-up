@@ -13,7 +13,7 @@ import type { Agent, Daemon, withDaemon } from "../server/daemon";
 import { collapsedLine, pickBrief, reportsStoppedPrompt } from "../shared/brief";
 import { needsYou } from "../shared/attention";
 import { workspaceHeadline } from "../shared/headline";
-import { deliveryStatus, queueItemStop, type QueueItem } from "../shared/queue";
+import { deliveryStatus, envelopeParts, envelopeText, queueItemStop, QUEUE_TEXT_MAX, type QueueItem } from "../shared/queue";
 import { STOPPED_REASON } from "../shared/stopped-prompt";
 import type { TurnEntry } from "../shared/turn-rows";
 import { clock, workspace } from "./fixtures";
@@ -122,6 +122,36 @@ test("Follow-up's own answer that Paseo never recorded is known from its send, w
   assert.equal(f.prompts.held, 0, "its text is not kept once the turn ended");
 });
 
+test("Resend goes out by itself: an answer due at the same time never turns a /command into plain words", async t => {
+  const f = await watcher(t, [user("t1", "/review the harbour map"), user("t2", "Next"), said("t2")]);
+  const [item] = await f.replaced();
+  f.queue.register("answer", { resolve: async i => ({ target: { workspaceId: null, recipients: [i.ref.agentId!] } }), project: async () => undefined });
+  f.queue.enqueue({ id: "answer:w1:Q7:m7", kind: "answer", key: "w1", ref: { agentId: "main" }, messageId: "m7", text: "Follow-up answer Q7: A", by: "developer", state: "queued" });
+  await f.queue.retry(item!.id); await f.timers.fire(); await f.queue.idle();
+  assert.deepEqual(f.delivered.map(d => d.text).sort(), ["/review the harbour map", "Follow-up answer Q7: A"]);
+});
+
+test("two answers in one send stay two parts, so each keeps its card", async t => {
+  const f = await watcher(t, [user("t2", "Next"), said("t2")]);
+  const texts = ["Follow-up answer Q4: B, the night boat", "Follow-up answer Q5: A, pier 7"];
+  f.prompts.sent([own({ text: texts[0]! }, T0), own({ id: "answer:w1:Q5:m9", text: texts[1]! }, T0)], "main");
+  const parked = await f.replaced();
+  assert.deepEqual(parked.map(i => i.text), [envelopeText(texts)]); assert.deepEqual(envelopeParts(parked[0]!.text), texts);
+});
+
+test("a send too long for one row keeps a row per message; one message too long keeps its beginning and says so", async t => {
+  const f = await watcher(t, [user("t2", "Next"), said("t2")]);
+  const long = ["a", "b", "c"].map(c => c.repeat(14_000));
+  f.prompts.sent(long.map((text, n) => own({ id: `message:${n}`, kind: "message", text }, T0)), "main");
+  const parked = await f.replaced();
+  assert.deepEqual(parked.map(i => i.text), long); assert.equal(f.rows.size, 3);
+  assert.equal(new Set(parked.map(i => i.messageId)).size, 3);
+  const one = await watcher(t, [{ turnId: "t1", item: { type: "user_message", text: "Harbour log.\n".repeat(4_000).trim(), messageId: "m1", images: [{ id: "i1" }] } }, user("t2", "Next")]);
+  const [item] = await one.replaced();
+  assert.ok(item!.text.length <= QUEUE_TEXT_MAX && item!.text.startsWith("Harbour log.")); assert.equal(one.rows.size, 1);
+  assert.match(item!.text, /51,999 characters, too long to send again whole/); assert.match(item!.text, /An image sent with this message is no longer available/);
+});
+
 test("another agent's message is sent again as that agent", async t => {
   const note = { type: "tool_call", name: "agent_message", callId: "paseo-agent-message:n1", status: "completed", agentMessage: { event: "message", sender: { id: "pilot", title: "Pilot" }, text: "The harbour data is ready" } };
   const f = await watcher(t, [{ turnId: "t1", item: note }, user("t2", "Go on"), said("t2")]);
@@ -173,4 +203,16 @@ for (const starts of ["before the end is read", "just before the hold is written
   await started;
   const w = (await store.snapshot()).workspaces[0]!;
   assert.equal(!!w.hold, starts === "never"); assert.equal(!!w.interruption, starts === "never");
+});
+
+// An older turn's failure can be handled after the turn that followed it was already stopped.
+for (const hold of ["the developer's Stop of the newer turn", "a hold the developer set"] as const) test(`a late failure of an older turn leaves ${hold} alone`, async t => {
+  const store = testStore(Store, await tempDir(t, "stopped-late-"));
+  await store.mutate(s => { s.workspaces.push(workspace({ id: "w1", mainAgentId: "main", ...(hold.startsWith("a hold") ? { hold: "Waiting for the new map" } : {}) })); });
+  if (!hold.startsWith("a hold")) await turnEnded(store, "main", { kind: "canceled", reason: "Interrupted" }, "t2", [], { interruption: { turnId: "t2", at: T0, kind: "canceled" }, guarded: false, newerTurn: () => false });
+  const before = (await store.snapshot()).workspaces[0]!;
+  assert.ok(before.hold);
+  await turnEnded(store, "main", { kind: "failed", error: { message: "Provider overloaded (529)" } }, "t1", [], { interruption: { turnId: "t1", at: T0, kind: "failed" }, guarded: false, newerTurn: () => true });
+  const w = (await store.snapshot()).workspaces[0]!;
+  assert.deepEqual([w.hold, w.interruption], [before.hold, before.interruption]);
 });
