@@ -129,6 +129,8 @@ export type HomeDeps = {
   openCatchUp?(): void;
   /** The PR stats page (`?view=stats`, docs/pr-stats.md#the-page); a phone's person opens as its own screen. */
   openStats?(params?: StatsParams): void;
+  /** Settings at the repositories and their deploy checks. */
+  openShipping?(): void;
   /** Follow-up's usage page (`?view=usage`, docs/usage.md): now the Activity page at AI. */
   openUsage?(period?: string): void;
   /** Follow-up activity (`?view=activity`, client/activity.tsx), at a section when given. */
@@ -477,7 +479,7 @@ function HomeBody(props: PluginScreenProps & { deps: HomeDeps; onboarding: Onboa
     // Phones: the setup offer goes after the Needs-you group when there is one, so the first ask stays high.
     // Other plugins' Home-level rows first (a machine or a guard needs a person), then Nobody's on it.
     uncounted={drawnAlerts(alerts).length > 0}
-    raised={<><AlertRows theme={theme} compact={compact} alerts={drawnAlerts(alerts)} titleOf={titleOf} onDismissed={deps.sources.extras.refreshQueue} openAgent={navigation ? agentId => navigation.openAgent({ agentId }) : undefined} />
+    raised={<><AlertRows theme={theme} compact={compact} alerts={drawnAlerts(alerts)} titleOf={titleOf} onDismissed={deps.sources.extras.refreshQueue} openShipping={deps.openShipping} openAgent={navigation ? agentId => navigation.openAgent({ agentId }) : undefined} />
       <NobodyRows theme={theme} compact={compact} data={queue} onDismissed={deps.sources.extras.refreshQueue} /></>}
     // The sources invite: a suggestion, last in Needs you and counted nowhere (shared/source-setup.ts countedAlerts).
     suggested={alerts.some(isInvite) ? <AlertRows theme={theme} compact={compact} alerts={alerts.filter(isInvite)} titleOf={titleOf} onDismissed={deps.sources.extras.refreshQueue} /> : undefined}

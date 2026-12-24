@@ -77,7 +77,7 @@ async function aboutService(history: () => Promise<unknown>) {
   const ctx = { history, subagents: async () => [] } as unknown as AboutContext;
   const s = new AboutService({
     store: testStore(AboutStore, dir), jobs: new AiJobs({ runner: () => hang() }), sources: {} as never,
-    workspace: async id => id === w.id ? w : null, context: () => ctx, usage: async () => ({ accounts: [] }), now: () => NOW,
+    workspace: async id => id === w.id ? w : null, context: () => ctx, now: () => NOW,
   });
   return { s, done: () => rm(dir, { recursive: true, force: true }) };
 }

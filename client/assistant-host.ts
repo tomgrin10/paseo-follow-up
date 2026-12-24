@@ -22,6 +22,8 @@ const call = (c: AssistantCopy) => c.rpc as unknown as Call;
 type Shared = {
   choice: AssistantChoice | null;
   copies: readonly AssistantCopy[];
+  /** The copies on the page now: a host that went offline has none, while `copies` keeps the last fleet of two or more. Absent until this version's surfaces wrote it. */
+  live?: readonly AssistantCopy[];
   facts: Map<string, { facts: FleetFacts | null; at: number }>;
   notice: string | null;
   version: number;
@@ -58,6 +60,25 @@ export function useAssistantHostId(): string | null {
   useSyncExternalStore(sub, () => s.version, () => s.version);
   return s.choice?.hostId ?? null;
 }
+/** Where a line (Telegram, Slack) can be connected; `rpc` is null while that host is offline. */
+export type LineHost = { hostId: string; label: string; rpc: PluginClientContext["rpc"] | null };
+/**
+ * a-line-is-set-up-on-the-assistants-host: the Assistant's host first, then the other online ones (a line connected
+ * there before keeps working and shows). Null with one host: the cards are as they were.
+ */
+export function useLineHosts(): readonly LineHost[] | null {
+  const s = shared();
+  useSyncExternalStore(sub, () => s.version, () => s.version);
+  if (!s.choice) return null;
+  const { hostId, label } = s.choice, up = (s.live ?? s.copies).filter(c => c.online);
+  return [{ hostId, label, rpc: up.find(c => c.hostId === hostId)?.rpc ?? null }, ...up.filter(c => c.hostId !== hostId)];
+}
+const onPage = (copies: readonly AssistantCopy[]) => copies.filter(c => c.online).map(c => c.hostId).sort().join("|");
+function noteLive(copies: readonly AssistantCopy[]): void {
+  const s = shared(), was = s.live;
+  s.live = copies;
+  if (s.choice && (!was || onPage(was) !== onPage(copies))) bump(s);
+}
 /** The one notice after the Assistant moved because its host left (edge 21), else null. */
 export function useAssistantNotice(): string | null {
   const s = shared();
@@ -76,7 +97,7 @@ function noticeOf(choice: AssistantChoice | null, candidates: readonly HostCandi
 }
 
 /** Tests only: forget the page's choice. */
-export function resetAssistantHost(): void { const s = shared(); s.choice = null; s.copies = []; s.facts.clear(); s.notice = null; s.reading = null; s.courierAt = 0; bump(s); }
+export function resetAssistantHost(): void { const s = shared(); s.choice = null; s.copies = []; s.live = undefined; s.facts.clear(); s.notice = null; s.reading = null; s.courierAt = 0; bump(s); }
 
 /**
  * Reads every copy's facts (cached `FACTS_MS`), chooses, publishes, and tells the copies that need it. Returns the
@@ -84,7 +105,7 @@ export function resetAssistantHost(): void { const s = shared(); s.choice = null
  */
 export async function settleAssistantHost(all: readonly { serverId: string; label: string; status: string }[], copies: readonly AssistantCopy[], now = Date.now()): Promise<Shared["choice"]> {
   const s = shared();
-  s.copies = copies;
+  s.copies = copies; noteLive(copies);
   const stale = copies.filter(c => c.online && (cacheAge(now, s.facts.get(c.hostId)?.at ?? 0) > FACTS_MS || !s.facts.has(c.hostId)));
   await Promise.all(stale.map(async c => {
     const facts = await call(c)<object, FleetFacts>(fleetFactsRpc, {}).catch(() => null);
@@ -169,6 +190,7 @@ export function useAssistantFleet(all: readonly { serverId: string; label: strin
   const key = copies.map(c => `${c.key}@${c.hostId}:${c.online}`).join("|") + "#" + all.map(h => `${h.serverId}:${h.status}:${h.label}`).join("|");
   useEffect(() => {
     const s = shared();
+    noteLive(copies);
     if (copies.length < 2) return;
     s.owners++;
     let stopped = false, wake: ReturnType<typeof setTimeout> | null = null;

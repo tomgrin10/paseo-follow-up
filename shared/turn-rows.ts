@@ -12,10 +12,11 @@ const isPluginRow = (item: unknown) => { const i = item as Item | null; return !
 /** A message as it can be sent again: its words, who it is from, and how many images are lost with it. */
 export type StoppedMessage = { text: string; messageIds: string[]; /** The agent that sent it; absent: the developer's own words. */ from?: string; images: number };
 
+const idsOf = (item: unknown): string[] => [(item as Item).messageId, (item as Item).clientMessageId].filter((id): id is string => typeof id === "string" && !!id);
 /** The message a prompt row holds, or null when it isn't one a person or an agent sent (a schedule, a hook, a /compact, Follow-up's own batch). */
 function messageOf(raw: unknown): StoppedMessage | null {
   const item = (forwardNote(raw) ?? raw) as Item;
-  const messageIds = [item.messageId, item.clientMessageId].filter((id): id is string => typeof id === "string" && !!id);
+  const messageIds = idsOf(item);
   const images = Array.isArray(item.images) ? item.images.length : 0;
   if (isAgentNote(item)) {
     const from = item.agentMessage?.sender?.id, text = item.agentMessage?.text;
@@ -43,18 +44,19 @@ const sameMessage = (a: unknown, b: unknown): boolean => {
 
 /**
  * What the timeline says about the stopped turn: `ran` when anything but a prompt is recorded under it, `message` when
- * its prompt is there with nothing after it, `resent` when the same words and images came again later, else `unseen`.
+ * its prompt is there with nothing after it, `other` when that prompt isn't one to send again, `resent` when the same
+ * words and images came again later, else `unseen`.
  */
-export function stoppedTurn(entries: readonly TurnEntry[], turnId: string): { state: "ran" | "resent" | "other" | "unseen" } | { state: "message"; message: StoppedMessage } {
+export function stoppedTurn(entries: readonly TurnEntry[], turnId: string): { state: "ran" | "resent" | "unseen" } | { state: "other"; messageIds: string[] } | { state: "message"; messageIds: string[]; message: StoppedMessage } {
   const own = entries.filter(e => e.turnId === turnId && !isPluginRow(e.item));
   if (own.some(e => !isPrompt(e.item))) return { state: "ran" };
   const first = own[0];
   if (!first) return { state: "unseen" };
   const message = messageOf(first.item);
-  if (!message) return { state: "other" };
+  if (!message) return { state: "other", messageIds: idsOf(first.item) };
   const later = entries.slice(entries.indexOf(first) + 1).filter(e => isPrompt(e.item));
   if (later.some(e => sameMessage(first.item, e.item))) return { state: "resent" };
-  return { state: "message", message };
+  return { state: "message", messageIds: message.messageIds, message };
 }
 
 /** Whether a message id is on any prompt row. */

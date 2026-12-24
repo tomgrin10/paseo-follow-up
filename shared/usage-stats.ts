@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { ROLE_COST, ROLE_INFO, type AgentRole, type SavedRole } from "./agent-settings";
 import type { FeatureId } from "./features.mjs";
-import { AUTO_TURNS_PER_HOUR, MODEL_CEILING, type UsageRow } from "./usage-record";
+import { AUTO_TURNS_PER_HOUR, MODEL_CEILING, USAGE_CEILING_PCT, type UsageRow } from "./usage-record";
 import { lazySchema } from "./lazy-schema";
 import { dateText } from "./kept-intl";
 
@@ -33,7 +33,6 @@ export function featureOf(r: Pick<UsageRecord, "name" | "kind">): Feature {
 /** A call Follow-up held back instead of making (invariant 203): it spent nothing. */
 export const HELD_REASONS = ["ceiling", "usage", "paced"] as const;
 export const isHeld = (r: Pick<UsageRecord, "ok" | "reason">) => !r.ok && (HELD_REASONS as readonly string[]).includes(r.reason ?? "");
-export const USAGE_CEILING_PCT = 85;
 
 /** "Ran by itself" vs "you asked": a click or an open is the developer's; the rest happened on its own. */
 export const ranByItself = (r: Pick<UsageRecord, "trigger">) => r.trigger === "background" || r.trigger === "schedule" || r.trigger === "agent";
@@ -443,7 +442,7 @@ export function heldLines(s: UsageStats): string[] {
   return [
     s.held.paced ? `Auto-send held ${n(s.held.paced, "repair", "repairs")} for a later hour: at most ${s.autoTurnsPerHour} start an hour, across every workspace.` : null,
     s.held.ceiling ? `Follow-up held back ${n(s.held.ceiling, "background call", "background calls")} to stay under its own hourly limit (${tokenWords(MODEL_CEILING.tokensPerHour)} tokens or ${MODEL_CEILING.callsPerHour} calls an hour). They run once there's room.` : null,
-    s.held.usage ? `Follow-up held back ${n(s.held.usage, "call", "calls")} while your Claude account was above ${USAGE_CEILING_PCT}%.` : null,
+    s.held.usage ? `Follow-up held back ${n(s.held.usage, "call", "calls")} while an AI account was above ${USAGE_CEILING_PCT}% of a usage limit.` : null,
   ].filter((l): l is string => !!l);
 }
 export function shareHover(l: LimitShare): string {

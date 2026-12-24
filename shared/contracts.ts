@@ -38,6 +38,7 @@ import { HISTORY_FILTERS, QUESTION_ACTIONS } from "./your-questions";
 import { ONBOARDING_ACTIONS, stepSchema, checksSchema, onboardingViewSchema } from "./onboarding";
 import { sendToPaseoViewSchema } from "./send-to-paseo";
 import { REDACTION_RULES_MAX, redactionRuleSchema, slackPasteSchema, slackStatusSchema, telegramPasteSchema, telegramStatusSchema } from "./channel";
+import { githubSignInSchema } from "./github-signin";
 import { WORKS_WELL_IDS, worksWellViewSchema } from "./works-well";
 import { z } from "zod";
 import { HISTORY_KINDS, pageInput } from "./paged";
@@ -282,7 +283,7 @@ export const usageRpc = defineRpc({ name: "follow.usage", input: lazySchema(() =
 // Trust bypass agents: how many permission prompts were approved today, and the newest few (tool and a short summary).
 export const trustBypassRpc = defineRpc({ name: "follow.trust-bypass", input: lazySchema(() => z.object({})), output: lazySchema(() => z.object({ today: z.number().int().nonnegative(), recent: z.array(z.object({ at: z.string(), agentId: z.string(), tool: z.string(), summary: z.string(), mode: z.string() })).max(20) })) });
 export const refineTasksRpc = defineRpc({ name: "follow.refine-tasks", input: lazySchema(() => z.object({ workspaceId: idSchema, tasks: z.array(z.object({ id: idSchema, title: textSchema, afterPrs: z.array(idSchema), dependencyStage: z.enum(["merged", "deployed"]), enable_follow_up: z.boolean(), communication: communicationSchema.optional(), trigger: taskTriggerInputSchema.nullable().optional() })).max(SCALE.perWorkspace) })), output: workspaceSchema });
-export const taskTriggerRpc = defineRpc({ name: "follow.set-task-trigger", input: lazySchema(() => z.object({ workspaceId: idSchema, obligationId: idSchema, expectedRevision: z.number().int().nonnegative(), trigger: taskTriggerInputSchema.strict().nullable(), afterPrs: z.array(idSchema) })), output: workspaceSchema });
+export const taskTriggerRpc = defineRpc({ name: "follow.set-task-trigger", input: lazySchema(() => z.object({ workspaceId: idSchema, obligationId: idSchema, expectedRevision: z.number().int().nonnegative(), trigger: taskTriggerInputSchema.strict().nullable(), afterPrs: z.array(idSchema) })), output: lazySchema(() => workspaceSchema.extend({ /** The deploy it now waits for can't be seen, and why. */ note: z.string().optional() })) });
 /** The developer's Not needed on one task (#633): waives it with their reason, leaves the other tasks, sends no agent anything. */
 /** 985.5 (reopen-is-an-agent-tool): Reopen a done or waived task (back to waiting); an open task is left as it is. */
 export const reopenTaskRpc = defineRpc({ name: "follow.reopen-task", input: lazySchema(() => z.object({ workspaceId: idSchema, obligationId: idSchema })), output: workspaceSchema });
@@ -620,6 +621,12 @@ export const setOnboardingRpc = defineRpc({ name: "follow.set-onboarding", input
 /** Run on demand while the flow is open, cached a minute; `fresh` is Check again. Never polled. */
 export const onboardingChecksRpc = defineRpc({ name: "follow.onboarding-checks", input: lazySchema(() => z.object({ fresh: z.boolean().optional() })), output: checksSchema });
 /**
+ * GitHub's sign-in in Settings → Pull requests (docs/prs.md#signing-in-from-settings): read how this computer's login
+ * stands, check it again, start gh's one-time-code sign-in, or stop it. The person's own press: no agent tool reaches
+ * it, and the code is in this answer alone.
+ */
+export const githubSignInRpc = defineRpc({ name: "follow.github-signin", input: lazySchema(() => z.strictObject({ action: z.enum(["read", "check", "start", "cancel"]) })), output: githubSignInSchema });
+/**
  * Send to Paseo on the pull request (shared/send-to-paseo.ts): whether its plugin is installed, running and paired with
  * Chrome. Read while setup's card or the Settings section is on screen, cached 10 s; `fresh` is Check again.
  */
@@ -743,7 +750,7 @@ export const whatsNewSeenRpc = defineRpc({ name: "follow.whats-new-seen", input:
 export const updatesRpc = defineRpc({ name: "follow.updates", input: lazySchema(() => z.strictObject({ check: z.enum(["settings", "manual"]).optional() })), output: updatesViewSchema });
 export const setUpdatesRpc = defineRpc({ name: "follow.set-updates", input: setUpdatesInputSchema, output: updatesViewSchema });
 /** Install now. Without `anyway` it still waits for a quiet moment; `anyway` installs even with agents mid-turn. */
-export const installUpdateRpc = defineRpc({ name: "follow.install-update", input: lazySchema(() => z.strictObject({ version: z.string().max(64), anyway: z.boolean().optional() })), output: updatesViewSchema });
+export const installUpdateRpc = defineRpc({ name: "follow.install-update", input: lazySchema(() => z.strictObject({ version: z.string().max(64).optional(), anyway: z.boolean().optional(), /** Move to npm: a copy from Paseo's plugin list leaves it (invariant 468). No version: it takes npm's newest. */ npm: z.literal(true).optional() })), output: updatesViewSchema });
 /** The Hosts card hands each host what it saw of every host (invariant 493): updates_status's `hosts`, "when last seen". */
 export const hostsSeenRpc = defineRpc({ name: "follow.hosts-seen", input: hostsSeenSchema, output: lazySchema(() => z.object({ ok: z.boolean() })) });
 /** Hides a Home update notice on every device (until the next version, for "available"). */

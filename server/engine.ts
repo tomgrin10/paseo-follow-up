@@ -10,7 +10,9 @@ import { Store } from "./store";
 import { Github } from "./github";
 import { forgeOf, sameRepo } from "../shared/forge";
 import { prRoutes } from "../shared/coordination";
-import { batchPrompt, messageText, tasksFor, isRecovery, needsPrObservations, type TaskWording } from "./tasks";
+import { dueOwnerRepairs, ownerPrs, planOwnerRepairs, repairAgentIds, withOwner, type RepairAgent, type RepairAgents } from "../shared/owner-repairs";
+import { OwnerRepairs } from "./owner-repairs";
+import { batchPrompt, messageText, openTasks, tasksFor, isRecovery, needsPrObservations, type TaskWording } from "./tasks";
 import { answerRecipients, archivedAnswerError, developerAnswer, dismissQuestion, undoDismiss, syncTaskQuestions, type AnswerAction } from "./questions";
 import { answerMessage, isOther, isOpen as isOpenQuestion, type Question } from "../shared/questions";
 import { reconcileSubmittedStacks } from "./submissions";
@@ -30,8 +32,9 @@ import { recordSnapshot } from "./deployment-anchor";
 import { askRefusal } from "../shared/reopen";
 import { pruneUnsent } from "./batch-archive";
 import { holdSuperseded, liftHold } from "../shared/status";
-import { agentAnswered, autoSentLastHour, changeRequestOnly, noProgressSends, paceExempt, autoTurnsPerHour, DEFAULT_MAX_AUTO_SENDS, runningAutoTurns, changedNotGone, conditionId, holdsQueue, inProgressHolds, IN_PROGRESS_MAX_MS, isCapped, MAIN_WAIT, movedOnReason, personHeld, personPart, queueRetrying, QUIET_WAIT, readSince, repairWait, sendDecision, settleGoneParts, settleUnacknowledged, stillApplies, stuckRepair, UNACKNOWLEDGED_MS, type MainWait } from "../shared/send-decision";
+import { agentAnswered, autoSentLastHour, changeRequestOnly, noProgressSends, paceExempt, autoTurnsPerHour, DEFAULT_MAX_AUTO_SENDS, runningAutoTurns, changedNotGone, conditionId, holdEnded, holdsQueue, inProgressHolds, IN_PROGRESS_MAX_MS, isCapped, MAIN_WAIT, movedOnReason, personHeld, personPart, queueRetrying, QUIET_WAIT, readSince, repairWait, sendDecision, settleGoneParts, settleUnacknowledged, stillApplies, stuckRepair, UNACKNOWLEDGED_MS, type MainWait } from "../shared/send-decision";
 import { isRepair } from "../shared/task-rows";
+import { endedWaits, endWaits, parkedOutside } from "../shared/person-wait";
 import { outsideQuestions, parseOutsideId, type OutsideRun } from "../shared/outside-run";
 import { dismissItem, undoDismissItem } from "./dismiss";
 import { applyOutsideRun, comebacks, outsideItemId, projectOutside, recordOutsideAnswer, resolveOutside } from "./outside-answers";
@@ -94,6 +97,11 @@ export interface Gateway {
   outsideRun?(w: Workspace): Promise<OutsideRun | null | undefined>;
   /** Drops what the outside-run readers hold for workspaces no longer active (called after a full pass). */
   outsideKeep?(workspaceIds: ReadonlySet<string>): void;
+  /**
+   * A PR's own agent, read for its repairs (shared/owner-repairs.ts) from the agent list, never its timeline. Null: it
+   * can't take one (archived, gone, failed, or not in use lately). Throws when Paseo couldn't say. Absent: none are sent.
+   */
+  repairAgent?(agentId: string, o?: { fresh?: boolean }): Promise<RepairAgent | null>;
 }
 
 /**
@@ -323,7 +331,10 @@ export class Engine {
     let current = await this.store.snapshot();
     if (this.gateway.reopenable && current.workspaces.some(w => w.enable_tracking && w.archived) && await this.reopenArchived(current)) current = await this.store.snapshot();
     // a-map-by-id-forgets-what-is-gone: a PR an agent waits on is kept too, tracked or not.
-    if (!o.affected) { const all = current.workspaces; this.github.keepTracked?.(() => new Set([...all.flatMap(w => w.enable_tracking && !w.archived ? w.prs.map(p => p.key) : []), ...(this.checkWatches?.watched().keys() ?? [])])); }
+    // A PR an agent's answer waits for (a-person-wait-ends-with-its-pr) is read beside the workspace's own, and kept the same way.
+    const waitsFor = new Map(current.workspaces.filter(w => w.enable_tracking && !w.archived && !w.dormant).map(w => [w.id, parkedOutside(w)] as const));
+    const outside = new Map([...waitsFor.values()].flat().map(p => [p.key, p] as const));
+    if (!o.affected) { const all = current.workspaces; this.github.keepTracked?.(() => new Set([...all.flatMap(w => w.enable_tracking && !w.archived ? w.prs.map(p => p.key) : []), ...(this.checkWatches?.watched().keys() ?? []), ...outside.keys()])); }
     const active = current.workspaces.filter(w => w.enable_tracking && !w.archived && !w.dormant);
     // A workspace's last pass goes with it. One that comes back has a new state object, so its first pass is a full one anyway.
     if (!o.affected) { const ids = new Set(active.map(w => w.id)); for (const id of this.observedPass.keys()) if (!ids.has(id)) this.observedPass.delete(id); this.statusCheck.keep?.(ids); }
@@ -340,7 +351,7 @@ export class Engine {
     const read = o.affected ? active.filter(w => o.affected!.has(w.id)) : active;
     // GitHub off (works-without-github) is one fact for the host; observe reads nothing then.
     const off = (await this.github.off?.().catch(() => null)) ?? null;
-    const observations = await this.github.observe(read.flatMap(w => w.prs), o.background || o.workspaceId ? { background: true, hot, fresh: keys(active.filter(w => w.id === o.workspaceId)), watched: this.checkWatches?.watched() } : {});
+    const observations = await this.github.observe(read.flatMap(w => [...w.prs, ...waitsFor.get(w.id) ?? []]), o.background || o.workspaceId ? { background: true, hot, fresh: keys(active.filter(w => w.id === o.workspaceId)), watched: this.checkWatches?.watched() } : {});
     // A nudge observes only its workspaces (a-nudge-costs-its-workspace); the timer's tick observes every active one.
     for (const original of o.affected ? read : active) {
       if (this.stopped) return;
@@ -349,7 +360,8 @@ export class Engine {
       // An untouched workspace isn't copied (a-tick-copies-the-state-at-most-once): same state object as the last pass
       // left, same runtime, no PR read or error it hasn't recorded, and a full pass under OBSERVE_FULL_MS ago (time-based
       // rules, like the 120 s acknowledgement, run on that pass). The checks cost a ~200-byte JSON and a shallow compare per PR.
-      const runtimeKey = JSON.stringify(runtime);
+      const repairAgents = await this.repairAgents(original);
+      const runtimeKey = JSON.stringify(repairAgents ? [runtime, repairAgents] : runtime);
       const githubWait = this.githubWait(original);
       // GitHub off speaks only for a workspace with a GitHub PR: GitLab merge requests are read without gh, and so are PRs
       // in a repository paseo-forgejo answered for (invariant 1004; observe above has just learned which those are).
@@ -359,7 +371,8 @@ export class Engine {
       const routed = routes.get(original.id);
       // Nothing routed before or now (every workspace without a coordinator): no compare at all on the tick.
       const rerouted = (original.prRoutes || routed) ? JSON.stringify(original.prRoutes ?? {}) !== JSON.stringify(routed ?? {}) : false;
-      const untouched = !rerouted && (original.githubWait?.until ?? null) === githubWait && (original.githubOff ?? null) === githubOff && !!last && last.w === original && last.runtime === runtimeKey && cacheAge(this.now(), last.at) < OBSERVE_FULL_MS && this.now() < last.dueAt && o.workspaceId !== original.id &&
+      const waited = (waitsFor.get(original.id) ?? []).map(p => ({ key: p.key, snapshot: observations.get(p.key)?.snapshot ?? null }));
+      const untouched = !rerouted && !(waited.length && endedWaits(original, waited, this.now()).length) && (original.githubWait?.until ?? null) === githubWait && (original.githubOff ?? null) === githubOff && !!last && last.w === original && last.runtime === runtimeKey && cacheAge(this.now(), last.at) < OBSERVE_FULL_MS && this.now() < last.dueAt && o.workspaceId !== original.id &&
         original.prs.every(p => { const seen = observations.get(p.key); return !seen || seen.error === p.error && sameSnapshot(seen.snapshot, p.snapshot, !isHot(original) && !awaitsRead(original)); });
       if (!untouched) this.observationWrites++;
       if (!untouched) await this.store.mutateWorkspace(original.id, w => {
@@ -384,10 +397,12 @@ export class Engine {
           p.error = observed.error;
           if (observed.snapshot) recordSnapshot(p, observed.snapshot, this.now());
         }
+        // Before the pass decides what is held: a wait on a person that is over holds nothing (a-person-wait-ends-with-its-pr).
+        endWaits(w, waited, this.now());
         reconcileSubmittedStacks(w);
         inferBaseChains(w);
         if (w.archived) return;
-        this.reconcile(w);
+        this.reconcile(w, repairAgents ?? undefined);
         pruned.push(...pruneUnsent(w));
         syncTaskQuestions(w, this.now());
         const unacknowledged = w.batches.find(b => b.state === "sent" && !isRecovery(b));
@@ -457,6 +472,7 @@ export class Engine {
             if (b?.state === "pending") b.refusal = { reason, at: new Date(this.now()).toISOString() };
           });
         });
+      if (repairAgents) await this.sendOwnerRepairs(findWorkspace(await this.store.snapshot(), original.id), repairAgents);
       // A repair the queue holds for its agent (a running turn, Session Guard, a permission prompt) goes as soon as this
       // tick sees the agent free, never on the retry ladder's next step (up to 5 min later; 2026-11-16 harness: a repair
       // held by Session Guard, and once one held by a turn, waited out the ladder after the agent was idle). The holds
@@ -553,7 +569,7 @@ export class Engine {
     const state = await this.store.snapshot();
     return autoSentLastHour(state.workspaces, this.now()) >= autoTurnsPerHour(state.maxAutoSends ?? DEFAULT_MAX_AUTO_SENDS);
   }
-  private async turnFree(workspaceId: string, batch: Batch): Promise<boolean> {
+  private async turnFree(workspaceId: string, batch: Pick<Batch, "createdAt">): Promise<boolean> {
     const state = await this.store.snapshot();
     const limit = state.maxAutoSends ?? DEFAULT_MAX_AUTO_SENDS;
     const now = this.now();
@@ -567,6 +583,27 @@ export class Engine {
       return !!item && ["queued", "sending", "uncertain"].includes(item.state);
     };
     return runningAutoTurns(live, now, inFlight) + ahead < limit;
+  }
+  /** The agents this workspace's owner repairs need, as Paseo's list has them now. Null: none to plan for. */
+  private async repairAgents(w: Workspace): Promise<RepairAgents | null> {
+    if (!this.gateway.repairAgent) return null;
+    const ids = repairAgentIds(w);
+    if (!ids.length) return w.ownerRepairs ? {} : null;
+    const out: Record<string, RepairAgent | null> = {};
+    for (const id of ids) { const a = await this.gateway.repairAgent(id).catch(() => undefined); if (a !== undefined) out[id] = a; }
+    return out;
+  }
+  /** Repairs to PRs' own agents: the queue's `pr-repair` channel. */
+  private ownerRepairs = new OwnerRepairs({
+    snapshot: () => this.store.snapshot(), mutate: (id, work) => this.store.mutateWorkspace(id, work),
+    agent: id => this.gateway.repairAgent!(id, { fresh: true }), held: () => this.stopped || this.autoSendsHeld(), wording: () => this.wording, now: () => this.now(),
+  });
+  /** Those that are due, under the same hourly pace and turns at once as every Auto-send; a restack waits for neither (paceExempt). */
+  private async sendOwnerRepairs(w: Workspace, agents: RepairAgents): Promise<void> {
+    for (const r of dueOwnerRepairs(w, agents, this.now(), this.settleMs)) {
+      if (!paceExempt(r) && (await this.pacedOut() || !await this.turnFree(w.id, r))) return;
+      await this.ownerRepairs.send(w.id, r.id);
+    }
   }
   /** The newest Follow choice per workspace (server/follow-choices.ts): taken inside the write's commit, so commit order decides. */
   private followChoices = new Map<string, number>();
@@ -722,6 +759,7 @@ export class Engine {
     this.queue = queue;
     queue.register("answer", { resolve: item => this.resolveAnswer(item), project: item => this.projectAnswer(item) });
     queue.register("repair", { resolve: item => this.resolveRepair(item), project: item => this.projectRepair(item), companions: (key, target) => this.rideAlong(key, target), beforeResend: item => this.repairTasksClosed(item) });
+    this.ownerRepairs.attachQueue(queue);
     queue.register("recovery", { resolve: item => this.resolveRecovery(item), project: item => this.projectRepair(item) });
   }
   private answerItem(workspaceId: string, q: Question, now = false): NewQueueItem {
@@ -902,7 +940,8 @@ export class Engine {
     if (item.state === "queued" && snapshot.state === "pending" && (!item.reason || snapshot.refusal?.reason === item.reason)) return;
     await this.store.mutateWorkspace(item.ref.workspaceId, w => {
       const b = w.batches.find(b => b.id === item.ref.batchId);
-      if (!b) return;
+      // Again inside the write: a pass may have settled it since the read above, and what settled never comes back.
+      if (!b || ["sent", "completed", "cancelled"].includes(b.state) && item.state !== "sent") return;
       switch (item.state) {
         case "queued":
           if (b.state !== "pending") { b.state = "pending"; b.result = ""; }
@@ -979,8 +1018,8 @@ export class Engine {
    * a PR it just merged ("Restack #3 after #2 merged") stayed in Tasks and Needs you until the nudged tick.
    */
   settleTasks(w: Workspace): void { if (w.enable_tracking && !w.archived) this.reconcile(w); }
-  private reconcile(w: Workspace): void {
-    const tasks = tasksFor(w, this.now(), this.wording);
+  private reconcile(w: Workspace, repairAgents?: RepairAgents): void {
+    let tasks = openTasks(w, this.now(), this.wording);
     // Invariant 203: Auto-send's baseline. Turned on (an install, or the switch), it takes the conditions its first
     // complete PR read finds; those wait for the developer's Send. Off, the baseline goes, so on again takes a new one.
     if (!w.enable_auto_sends) { if (w.autoSendsBaseline) delete w.autoSendsBaseline; }
@@ -1000,6 +1039,9 @@ export class Engine {
         }
       }
     }
+    // a-repair-goes-to-the-prs-agent: only a pass that read the agents plans; any other keeps what they have.
+    if (repairAgents) planOwnerRepairs(w, tasks, repairAgents, { now: this.now(), held: this.autoSendsHeld(), onQueue: id => this.ownerRepairs.onQueue(w.id, id), unsent: id => this.ownerRepairs.unsent(w.id, id), delivered: id => this.ownerRepairs.delivered(w.id, id), mainQueued: id => ["queued", "sending", "uncertain"].includes(this.queue?.get(repairItemId(w.id, id))?.state ?? ""), id: randomUUID });
+    if (w.ownerRepairs) { const theirs = withOwner(w); tasks = tasks.filter(t => !theirs.has(conditionId(t))); }
     // Hysteresis: a queued Done check survives the agent's own turns; only a real change (new work, Done) ends it.
     const queuedCheck = w.batches.find(b => b.state === "pending" && completionCheck(b));
     if (queuedCheck && w.runtimeBusy && !tasks.some(t => t.kind === "completion")) tasks.push(...tasksFor({ ...w, runtimeBusy: false }, this.now(), this.wording).filter(t => t.kind === "completion"));
@@ -1023,7 +1065,9 @@ export class Engine {
       .flatMap(b => b.tasks.filter(t => b.state !== "completed" || b.inProgress || !isRepair(t) || !readSince(w, t, b.settledAt) ||
         // Invariant 305: an acknowledged answer to a thread-less change request settles that review until a newer one,
         // unless the developer handed it back since (Retry re-arms its sends, taskRetries).
-        !b.unacknowledged && changeRequestOnly(t) && noProgressSends(w, t) > 0).map(conditionId)));
+        !b.unacknowledged && changeRequestOnly(t) && noProgressSends(w, t) > 0)
+        // Its wait on a person ended: it goes again, once the agent's own work on it is over.
+        .filter(t => !holdEnded(b, t.key) || inProgressHolds(w, b, this.now())).map(conditionId)));
     const completion = tasks.find(t => t.kind === "completion");
     const completionId = completion && conditionId(completion);
     const check = completionId ? w.batches.findLast(b => b.state !== "cancelled" && completionCheck(b) &&
@@ -1044,7 +1088,9 @@ export class Engine {
       const why = manual.has(t.key) ? "manual" : personHeld(w, t) ? "person" : isCapped(w, t) ? "capped" : null;
       if (why) held.push({ task: t, held: why });
     }
-    const fresh = open.filter(t => !held.some(h => h.task === t));
+    // One agent per PR: while its own agent has a repair, the main agent's message carries nothing else about that PR.
+    const busyPrs = ownerPrs(w);
+    const fresh = open.filter(t => !held.some(h => h.task === t) && !(isRepair(t) && busyPrs.has(t.target)));
     if (held.length || w.heldTasks?.length) w.heldTasks = held;
     let pending = w.batches.find(b => b.state === "pending" && !isRecovery(b));
     if (!fresh.length) {

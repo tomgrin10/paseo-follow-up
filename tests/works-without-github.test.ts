@@ -75,7 +75,7 @@ test("works-without-github: a token GitHub later refuses checks once; an explici
 
 test("works-without-github: the default words", () => {
   assert.ok(new GithubOffError("missing").message.startsWith("GitHub isn't connected. The GitHub CLI isn't installed: Install the GitHub CLI (https://cli.github.com)"));
-  assert.ok(new GithubOffError("signed-out", "Merging").message.startsWith("Merging needs GitHub. The GitHub CLI isn't signed in: Run gh auth login"));
+  assert.ok(new GithubOffError("signed-out", "Merging").message.startsWith("Merging needs GitHub. The GitHub CLI isn't signed in: Sign in from Follow-up's settings (Pull requests), or run gh auth login"));
 });
 
 test("works-without-github: every GitHub read answers GithubOffError at once, with no token lookup", async () => {

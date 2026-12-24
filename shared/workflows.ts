@@ -280,6 +280,8 @@ export const repoWorkflowViewSchema = lazySchema(() => z.object({
   review: reviewModeSchema.default("team"),
   /** The deploy check, when this machine has one for the repository (Settings shows the project, agents the whole config). */
   deploy: deployConfigSchema.nullable().default(null),
+  /** Why that check can't be read now; absent while it works or was not read yet. */
+  deployFailing: z.string().optional(),
   /** What GitHub allows here, from the newest PR Follow-up read in this repository; null until it has read one. */
   github: z.object({ methods: z.array(mergeMethodSchema), preferred: mergeMethodSchema.nullable(), autoMerge: z.boolean(), mergeQueue: z.boolean() }).nullable().default(null),
   /** Whether the developer's GitHub access can merge here (WRITE or above), from the newest PR Follow-up read in this

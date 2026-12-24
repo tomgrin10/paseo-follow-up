@@ -16,10 +16,10 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useOptimisticSetting } from "./optimistic-setting";
 import { agentSettingsRpc, dismissUpdateNoticeRpc, installUpdateRpc, retryMoveRpc, setUpdatesRpc, updatesRpc } from "../shared/contracts";
 import { moveLine } from "../shared/plugin-move";
-import { MODE_HINT, MODE_LABEL, REINSTALL_COMMAND, UPDATE_MODES, WHATS_NEW_LABEL, channelHint, checkedText, copyCommand, selfUpdates, sourceLine, statusCopy, switchLine, updatesDisabledHint, versionMark, whatsNewHint, type StatusAction, type UpdateMode, type UpdatesChange, type UpdatesView } from "../shared/updates";
+import { MODE_HINT, MODE_LABEL, REINSTALL_COMMAND, UPDATE_MODES, WHATS_NEW_LABEL, channelHint, checkedText, copyCommand, REVIEWED_LINE, npmMoveConfirm, selfUpdates, statusCopy, updatesDisabledHint, versionMark, whatsNewHint, type StatusAction, type UpdateMode, type UpdatesChange, type UpdatesView } from "../shared/updates";
 import type { SettingsCategory } from "../shared/settings-nav";
 import type { Channel } from "../shared/version";
-import { Button, errorText, space, text, useNow, type Theme } from "./kit";
+import { Button, errorText, space, SubmitScope, text, useNow, type Theme } from "./kit";
 import { Spinner } from "./motion";
 import { Disclosure } from "./settings-shell";
 import { withAlpha } from "./theme";
@@ -48,24 +48,25 @@ const toneColor = (tone: "success" | "warning" | "muted", c: Theme["colors"]) =>
 /** Home's top line: an update to install (Tell me mode) or a rollback. One slot; the rollback wins. */
 export function UpdateNotice({ theme, compact, openSettings }: { theme: Theme; compact: boolean; openSettings: (category?: SettingsCategory) => void }) {
   const c = theme.colors; const t = text(c);
-  const query = useUpdates(); const cache = useQueryClient(); const toast = useToast();
+  const query = useUpdates(); const cache = useQueryClient(); const toast = useToast(); const tr = useText();
   const dismiss = useRpc(dismissUpdateNoticeRpc); const install = useRpc(installUpdateRpc);
   const [confirm, setConfirm] = useState(false);
   const run = useMutation({ mutationFn: (fn: () => Promise<UpdatesView>) => fn(), onSuccess: v => cache.setQueryData(updatesKey, v), onError: e => toast.error(errorText(e)) });
   const n = query.data?.notice;
   if (!n) return null;
   const rolled = n.kind === "rolled-back";
-  const title = rolled ? `Update to ${n.version} failed, rolled back` : `Follow-up ${n.version} is available`;
-  const detail = rolled ? `You're on ${n.from} again. Nothing to do.` : ["Installing reloads Follow-up for a few seconds.", switchLine(query.data?.installKind)].filter(Boolean).join(" ");
+  const listed = query.data?.catalog;
+  const title = n.stayed ? tr("settings.pluginList.stayed", { version: n.version }) : rolled && listed ? tr("settings.pluginList.wentBack", { version: n.version, from: n.from ?? "" }) : rolled ? `Update to ${n.version} failed, rolled back` : `Follow-up ${n.version} is available`;
+  const detail = n.stayed ? tr("settings.pluginList.stayedWhy") : rolled ? listed?.parked ? tr("settings.pluginList.onNpmForNow") : `You're on ${n.from} again. Nothing to do.` : `${listed ? `${REVIEWED_LINE} ` : ""}Installing reloads Follow-up for a few seconds.`;
   return <View accessibilityRole="summary" style={{ marginHorizontal: compact ? space(true).gutter : 24, marginTop: 8, marginBottom: 4, borderRadius: 8, borderWidth: 1,
     borderColor: rolled ? withAlpha(c.statusWarning, 0.6) : c.border, backgroundColor: c.surface1, paddingHorizontal: 12, paddingVertical: 10, gap: 8 }}>
     <View style={{ flexDirection: "row", alignItems: "flex-start", gap: 10 }}>
-      <View style={{ paddingTop: 2 }}><Icon name={rolled ? "Undo2" : "CircleArrowUp"} size={15} color={rolled ? c.statusWarning : c.foregroundMuted} /></View>
+      <View style={{ paddingTop: 2 }}><Icon name={n.stayed ? "TriangleAlert" : rolled ? "Undo2" : "CircleArrowUp"} size={15} color={rolled ? c.statusWarning : c.foregroundMuted} /></View>
       <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
         <Text style={t.label}>{title}</Text>
         <Text style={t.meta}>{confirm ? "Some agents are mid-turn. Open agent chats lose Follow-up's tools until you reopen them; their work and history are kept." : detail}</Text>
         {/* Details → : the Update check job on Follow-up activity, with why the install failed and when it tries again. */}
-        {rolled && <ActivityLink theme={theme} touch={compact} title="Details →" section="jobs" testID="follow-up-update-details" />}
+        {rolled && !n.stayed && <ActivityLink theme={theme} touch={compact} title="Details →" section="jobs" testID="follow-up-update-details" />}
       </View>
       <Pressable {...hoverTitle(rolled ? "Dismiss" : "Not now")} accessibilityRole="button" accessibilityLabel={rolled ? "Dismiss" : "Not now"} hitSlop={8} onPress={() => run.mutate(() => dismiss({ id: n.id }))}
         style={state => ({ width: compact ? 44 : 32, height: compact ? 44 : 32, marginTop: compact ? -12 : -6, marginRight: compact ? -12 : -8, alignItems: "center", justifyContent: "center", borderRadius: 6, backgroundColor: state.pressed ? c.surface2 : "transparent" })}>
@@ -74,8 +75,8 @@ export function UpdateNotice({ theme, compact, openSettings }: { theme: Theme; c
     </View>
     {/* A rolled-back notice has one way on: Details → above (Activity's Update check row), or, where Activity can't
         open, this button to Settings' update history. Never both. */}
-    {(!rolled || !canOpenActivity()) && <View style={{ flexDirection: "row", gap: 8, paddingLeft: 25 }}>
-      {rolled ? <Button title="Details" theme={theme} compact={compact} onPress={() => openSettings("general")} />
+    {(!rolled || n.stayed || !canOpenActivity()) && <View style={{ flexDirection: "row", gap: 8, paddingLeft: 25 }}>
+      {rolled ? <Button title={n.stayed ? tr("settings.pluginList.stayedOpen") : "Details"} theme={theme} compact={compact} onPress={() => openSettings("general")} />
         : confirm ? <>
           <Button title="Install now" theme={theme} compact={compact} loading={run.isPending} onPress={() => run.mutate(() => install({ version: n.version, anyway: true }))} />
           <Button title="Cancel" kind="ghost" theme={theme} compact={compact} onPress={() => setConfirm(false)} />
@@ -192,7 +193,6 @@ function StatusCard({ view, theme, compact, onWhatsNew }: { view: UpdatesView; t
       <VersionNotes note={pending[0]!} theme={theme} max={6} />
       {pending.length > 1 && <Text style={t.small}>{`and ${pending.length - 1} earlier version${pending.length === 2 ? "" : "s"} since yours`}</Text>}
     </View>}
-    <SourceLine view={view} theme={theme} compact={compact} />
   </View>;
 }
 
@@ -210,13 +210,26 @@ function MoveLine({ view, theme, compact }: { view: UpdatesView; theme: Theme; c
   </View>;
 }
 
-/** A registry install's one line on what installing an update changes (invariant 468). Nothing for other installs. */
-function SourceLine({ view, theme, compact }: { view: UpdatesView; theme: Theme; compact: boolean }) {
-  const t = text(theme.colors);
-  const line = sourceLine(view);
-  if (!line) return null;
-  // Inside the status card, on its text column (the 16 px icon plus its 10 px gap), so it reads as the card's own note.
-  return <Text style={[t.small, { marginTop: compact ? 12 : 10, paddingLeft: 26 }]}>{line}</Text>;
+/**
+ * Move to npm, for a copy from Paseo's plugin list (invariant 468): the one way it leaves the list, said before it
+ * happens. Its own row, not the channel: the channel is the same on every host, and this moves only this copy.
+ */
+function NpmMove({ view, theme, compact }: { view: UpdatesView; theme: Theme; compact: boolean }) {
+  const c = theme.colors; const t = text(c); const tr = useText();
+  const install = useRpc(installUpdateRpc); const cache = useQueryClient(); const toast = useToast();
+  const [confirm, setConfirm] = useState(false);
+  const run = useMutation({ mutationFn: () => install({ npm: true }), onSuccess: v => { setConfirm(false); cache.setQueryData(updatesKey, v); }, onError: e => toast.error(errorText(e)) });
+  if (!confirm) return <SettingsAction label={tr("settings.pluginList.label")} hint={tr("settings.pluginList.hint")} actionLabel={tr("settings.pluginList.move")} onPress={() => setConfirm(true)} />;
+  return <View testID="follow-up-npm-move"><SubmitScope enabled={!run.isPending} onSubmit={() => run.mutate()} style={{ paddingHorizontal: 16, paddingVertical: 12, gap: 10 }}>
+    <View style={{ gap: 2 }}>
+      <Text style={t.label}>{tr("settings.pluginList.moveTitle")}</Text>
+      <Text style={t.meta}>{npmMoveConfirm(view)}</Text>
+    </View>
+    <View style={{ flexDirection: compact ? "column" : "row", gap: 8 }}>
+      <Button title={tr("settings.pluginList.move")} kind="primary" shortcut theme={theme} compact={compact} loading={run.isPending} onPress={() => run.mutate()} />
+      <Button title={tr("settings.pluginList.cancel")} kind="ghost" theme={theme} compact={compact} onPress={() => setConfirm(false)} />
+    </View>
+  </SubmitScope></View>;
 }
 
 const HISTORY_RESULT: Record<string, string> = { updated: "Updated", "rolled-back": "Rolled back", failed: "Failed", skipped: "Skipped" };
@@ -254,9 +267,10 @@ export function UpdatesSections({ theme, compact, hostLabel }: { theme: Theme; c
         {/* Never hidden (invariant 469): an install that can't update itself shows both, disabled, with why. */}
         <SettingsSelect<UpdateMode> label={!multi ? "When a new version is out" : tr("settings.hosts.modeEvery")} hint={updatable ? MODE_HINT[view.mode] : updatesDisabledHint(view)} value={view.mode} disabled={!updatable}
           options={UPDATE_MODES.map(m => ({ value: m, label: MODE_LABEL[m] }))} onValueChange={mode => save.mutate({ mode })} />
-        <SettingsSelect<Channel> label="Channel" hint={updatable ? channelHint(view) : updatesDisabledHint(view)} value={view.channel} disabled={!updatable}
+        <SettingsSelect<Channel> label="Channel" hint={updatable ? channelHint(view) : updatesDisabledHint(view)} value={view.channel} disabled={!updatable || !!view.catalog}
           options={[{ value: "stable", label: "Stable" }, { value: "beta", label: "Beta" }]}
           onValueChange={channel => save.mutate({ channel }, { onSuccess: () => toast.show(channel === "stable" ? "Switched to Stable. Nothing changes until a newer stable is out." : "Switched to Beta. The next check looks for betas.") })} />
+        {view.catalog && <NpmMove view={view} theme={theme} compact={compact} />}
         <SettingsSwitch label={WHATS_NEW_LABEL} hint={whatsNewHint(view.enable_whats_new)} value={view.enable_whats_new} onValueChange={enable_whats_new => save.mutate({ enable_whats_new })} />
         <SettingsAction label="Release notes" hint={`Every version up to ${view.version}, newest first.`} actionLabel="See all" onPress={() => setSheet(true)} />
       </SettingsCard>
@@ -281,7 +295,7 @@ const SETUP_CARDS: { mode: UpdateMode; hint: string }[] = [
  * Saves on change; skipping it saves nothing, and Tell me applies until something is saved (invariant 1260).
  */
 export function UpdatesStep({ theme, compact }: { theme: Theme; compact: boolean }) {
-  const c = theme.colors; const t = text(c);
+  const c = theme.colors; const t = text(c); const tr = useText();
   const query = useUpdates();
   const write = useRpc(setUpdatesRpc); const cache = useQueryClient(); const toast = useToast();
   const save = useOptimisticSetting({ queryKey: updatesKey, write: (input: { mode?: UpdateMode; channel?: Channel }) => write(input), apply: (v: UpdatesView, input: { mode?: UpdateMode; channel?: Channel }) => ({ ...v, ...input }) });
@@ -297,10 +311,10 @@ export function UpdatesStep({ theme, compact }: { theme: Theme; compact: boolean
         selected={view.mode === card.mode} disabled={!updatable} onPress={() => view.mode !== card.mode && save.mutate({ mode: card.mode })} />)}
     </OptionList>
     <SettingsCard>
-      <SettingsSelect<Channel> label="Channel" hint={updatable ? channelHint(view) : updatesDisabledHint(view)} value={view.channel} disabled={!updatable}
+      <SettingsSelect<Channel> label="Channel" hint={updatable ? channelHint(view) : updatesDisabledHint(view)} value={view.channel} disabled={!updatable || !!view.catalog}
         options={[{ value: "stable", label: "Stable" }, { value: "beta", label: "Beta" }]} onValueChange={channel => save.mutate({ channel })} />
     </SettingsCard>
-    {sourceLine(view) && <Text style={t.small}>{sourceLine(view)}</Text>}
+    {view.catalog && <Text style={t.small}>{tr("settings.pluginList.hint")}</Text>}
     <Text style={t.small}>Follow-up only installs versions npm confirms were built from github.com/tomgrin10/paseo-follow-up.</Text>
   </View>;
 }

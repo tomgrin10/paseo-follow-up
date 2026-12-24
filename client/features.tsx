@@ -1,7 +1,8 @@
 import { useText } from "./i18n";
 import { useSyncExternalStore, useState, type ReactNode } from "react";
 import { View } from "react-native";
-import { useRoutedRpc as useRpc } from "./fleet";
+import { useLineRpc } from "./fleet";
+import type { LineHost } from "./assistant-host";
 import { SettingsCard, SettingsSwitch, useToast } from "@getpaseo/plugin/client/ui";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { featuresRpc, setFeatureRpc } from "../shared/contracts";
@@ -41,16 +42,17 @@ export function followFeature(id: FeatureId, on: (value: boolean) => void): () =
 }
 
 /** Every switch's state (follow.features), re-read when the Display document changes. */
-export function useFeatures() {
+export function useFeatures(host: LineHost | null = null) {
   const tr = useText();
-  const read = useRpc(featuresRpc); const write = useRpc(setFeatureRpc); const cache = useQueryClient(); const toast = useToast();
+  const read = useLineRpc(featuresRpc, host); const write = useLineRpc(setFeatureRpc, host); const cache = useQueryClient(); const toast = useToast();
   // The Display feed's version: a push re-keys the query, so a switch flipped elsewhere reads back here.
   const version = useSyncExternalStore(subscribeDisplay, () => JSON.stringify(displayValues() ?? null), () => "null");
-  const query = useQuery({ queryKey: [...featuresKey, version], queryFn: () => read({}), staleTime: 30_000 });
+  const key = host ? [...featuresKey, version, host.hostId] : [...featuresKey, version];
+  const query = useQuery({ queryKey: key, queryFn: () => read({}), staleTime: 30_000 });
   const change = useMutation({
     mutationFn: (input: { id: FeatureId; on: boolean }) => write(input),
     onSuccess: (value, input) => {
-      cache.setQueryData([...featuresKey, version], value);
+      cache.setQueryData(key, value);
       void cache.invalidateQueries({ queryKey: featuresKey });
       const f = value.features.find(x => x.id === input.id);
       if (f) toast.show(tr(input.on ? "app.features.enabled" : "app.features.disabled", { feature: f.label }), { variant: "success" });
@@ -60,10 +62,10 @@ export function useFeatures() {
   return { query, change };
 }
 
-/** One feature's state from `useFeatures`, or its live Display value until that read lands. */
-export function useFeature(id: FeatureId): { state: FeatureState | null; on: boolean; busy: boolean; set: (on: boolean) => void } {
-  const { query, change } = useFeatures();
-  const live = useFeatureOn(id);
+/** One feature's state from `useFeatures`, or its live Display value until that read lands. `host`: that host's switch, off until its read lands. */
+export function useFeature(id: FeatureId, host: LineHost | null = null): { state: FeatureState | null; on: boolean; busy: boolean; set: (on: boolean) => void } {
+  const { query, change } = useFeatures(host);
+  const here = useFeatureOn(id), live = host ? false : here;
   const state = query.data?.features?.find(f => f.id === id) ?? null;
   const pending = change.isPending && change.variables?.id === id ? change.variables.on : null;
   return { state, on: pending ?? state?.on ?? live, busy: change.isPending, set: on => change.mutate({ id, on }) };
@@ -73,8 +75,8 @@ export function useFeature(id: FeatureId): { state: FeatureState | null; on: boo
  * The feature's switch, first in its settings section: its name, one line (what it does while on, what off stops while
  * off) and the switch. `label` overrides the row's words where the section already names the feature.
  */
-export function FeatureSwitch({ id, label }: { id: FeatureId; label?: string }) {
-  const f = useFeature(id);
+export function FeatureSwitch({ id, label, host }: { id: FeatureId; label?: string; host?: LineHost | null }) {
+  const f = useFeature(id, host);
   const def = featureById(id)!;
   return <SettingsCard testID={`feature-switch-${id}`}>
     <SettingsSwitch label={label ?? def.label} hint={f.on ? def.does : def.off} value={f.on} disabled={f.busy} onValueChange={on => f.set(on)} />
@@ -86,9 +88,9 @@ export function FeatureSwitch({ id, label }: { id: FeatureId; label?: string }) 
  * inside is live (a recording's bar, a focused field) the mute lifts, so a live control never looks disabled
  * (live-inside-lifts-the-mute, client/live-inside.ts); it comes back once that ends.
  */
-export function FeatureBody({ id, children }: { id: FeatureId; children: ReactNode }) {
+export function FeatureBody({ id, host, children }: { id: FeatureId; host?: LineHost | null; children: ReactNode }) {
   const tr = useText();
-  const on = useFeature(id).on;
+  const on = useFeature(id, host).on;
   const inside = useLiveCount();
   const [focused, setFocused] = useState(false);
   const { onFocus, onBlur } = hoverWithinHandlers(() => undefined, setFocused);

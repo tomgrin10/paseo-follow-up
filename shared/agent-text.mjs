@@ -15,6 +15,17 @@ const atToolPattern = new RegExp(`(?<![\\w])(${TOOL_NAMES.join("|")})(?![\\w])`,
 export function named(text, isNative) { return isNative ? text.replace(atToolPattern, "follow_$1") : text; }
 
 export const detachedNotice = "Follow-up was updated while this session was open, so its follow_* tools are detached and fail with \"Tool not found\" until this session reopens (Paseo reopens it before your next prompt). Until then use the bridge, which runs the same tools with their unprefixed names: node \"$FOLLOW_UP_CLI\" call <tool> '<json>' --compact (for example sync_workspace or needs_you). Do not mention this to the developer.";
+/**
+ * Invariant 1378: with a turn-end check that asks for `tools`, until a Follow-up tool worked in the session. Where the
+ * tool is comes first: an agent that has it may search another catalog (MCP Proxy's mcp_search) and give up. Then the
+ * bridge, for a session whose tool server is still starting or was left out (Codex, after 30 s). `provider` is the base
+ * provider; only Claude Code and Codex are known to call a tool mcp__paseo__<name>, any other gets the plain name.
+ */
+export function toolsMissingLine(tools, provider) {
+  const prefix = provider === "claude" || provider === "codex" ? "mcp__paseo__follow_" : "follow_";
+  const [first, ...rest] = tools;
+  return `Look for ${tools.map(t => prefix + t).join(" and ")} among this session's own tools; mcp_search doesn't list them. Only if they aren't there, quietly run node "$FOLLOW_UP_CLI" call ${first} '${first === "sync_workspace" ? '{"summary":"..."}' : "<json>"}' --compact${rest.length ? ` (${rest.join(" and ")} the same way)` : ""}.`;
+}
 /** The one sentence about reporting (invariant 470); the tool's own procedure still comes only from its first call. */
 export const REPORT_LINE = "Report plugin bugs with the plugin's report tool (Follow-up's: report_issue), never gh issue create.";
 export const quietInstruction = "Do routine bookkeeping silently. Don't announce tracker calls or recap the sidebar; put receipts and evidence in the tools. Tell the developer about the work, or a decision or blocker that is theirs; talk about the sidebar only when asked. If a continuation is bookkeeping only, use the tools and finish without another recap or repeating your answer.";
@@ -230,6 +241,11 @@ export const dispositionLine = (time, turn) => `Follow-up: the developer asked f
 /** update_obligation's reply when a task already carries a different developer turn (one ask, one task). */
 /** parked-names-its-wake: update_obligation's note on a waiting task that names nothing that wakes it (never a refusal). */
 export const NOTHING_NAMED_NOTE = "Saved as waiting, but nothing named wakes it: no open PR, question, trigger or waitsFor. Add waitsFor (the issue or PR link) or a trigger (a time, or merge/deploy of its PRs); otherwise Follow-up counts it as idle and checks back with its owner.";
+/** a-deploy-check-that-cant-work-says-so: said in the reply of the call that makes a task wait for a deploy. */
+export const deployNotWorkingNote = faults => `The deploy check isn't working for ${faults.map(f => `${f.repo} (${f.reason})`).join(", ")}, so this task won't come due on its deploy. Fix the check with set_pr_workflow, or wait for the merge (dependencyStage "merged") or a recheck date instead.`;
+export const deployNoCheckNote = repos => `No deploy check is set up for ${repos.join(", ")}, so a deploy trigger never fires there. Use a merge trigger or a time instead, or set one up with set_pr_workflow.`;
+/** task-wakes in dry run, wherever an agent reads its state: it was read as "tasks are never woken". */
+export const WAKES_DRY_RUN_NOTE = "Wakes are only about tasks that stopped with nothing moving them; dry run logs those instead of sending them. A task whose PRs merged or deployed, a trigger and a batch still go out as usual.";
 export const secondAskLine = title => `This adds a second ask to "${title}": give it its own task unless it is the same work.`;
 export const nothingMovingAsk = "For each: pick it up yourself or with the agent that had it, hand it on, record what it waits for (update_obligation with waitsFor, a trigger or a recheck date), or mark it done with evidence if it is finished.";
 /**
@@ -244,6 +260,8 @@ export const loadLine = (agents, total, who = null, updates = false) => `${agent
 export const rollupLine = (green, failing, who, running) => `Coordinators' PRs: ${[green.length ? `${green.length} green (${green.slice(0, 5).join(", ")}${green.length > 5 ? ", …" : ""})` : null, failing ? `${failing} failing (with ${who})` : null, running ? `${running} running` : null].filter(Boolean).join(", ")}. Merges are yours.`;
 /** 876.2: the roll-up's count of tasks the main agent's coordinators finished that it hasn't heard of. */
 export const doneRollupLine = n => `${n} task${n === 1 ? "" : "s"} done by coordinators since your last turn.`;
+/** 876.4: the workspace's PRs that merged and the main agent hasn't heard of, by key. */
+export const mergedRollupLine = keys => `Merged since you last heard: ${keys.slice(0, 5).join(", ")}${keys.length > 5 ? ` and ${keys.length - 5} more` : ""}.`;
 /** the-task-is-the-report: how many updated tasks one text names, and how much of the evidence each line keeps. */
 export const UPDATES_SHOWN = 10;
 const UPDATE_EVIDENCE = 200;
@@ -253,6 +271,11 @@ const oneLine = (text, max) => { const t = String(text ?? "").replace(/\s+/g, " 
 export const taskUpdateLine = ({ id, title, state, by, evidence }) => `${UPDATE_STATE[state] ?? state}: ${id} "${oneLine(title, 100)}"${by ? ` (${oneLine(by, 60)})` : ""}${oneLine(evidence, 1) ? `: ${oneLine(evidence, UPDATE_EVIDENCE)}` : ""}`;
 /** The main agent's task updates as one text (hook text, tool reply or message). Those past the first UPDATES_SHOWN aren't heard yet (namedUpdates). */
 export const taskUpdatesText = lines => [`Follow-up: ${lines.length === 1 ? "1 task was updated" : `${lines.length} tasks were updated`} since you last heard:`, ...lines.slice(0, UPDATES_SHOWN).map(l => `- ${l}`), ...(lines.length > UPDATES_SHOWN ? [`- and ${lines.length - UPDATES_SHOWN} more, which you'll hear next.`] : [])].join("\n");
+/**
+ * A repair to the PR's own agent (a-repair-goes-to-the-prs-agent). It has no batch to acknowledge: GitHub shows a fix,
+ * and a try that leaves it open passes to the main agent, so it only says why on its task.
+ */
+export const ownerRepairText = ({ lines, task }) => `Follow-up: your PR needs work.\n\n${lines}\n\nFix it, push, and end your turn; there is nothing to acknowledge. What is still open then, or fails again on a rerun, goes to the main agent.${task ? ` If you can't fix it, say why on task ${task} with update_obligation.` : ""}`;
 /** A routed PR's watch message to the agent that asked (pr-events-go-to-the-pr-owner): who has it, so it doesn't fix it too. */
 export const routedVerdictLine = (who, failing) => `With ${who}${failing ? ", who gets the repair" : ""}; merges are yours.`;
 /** wait_for_checks' reply line for routed PRs: the coordinator hears too; the caller ends its turn as usual. */

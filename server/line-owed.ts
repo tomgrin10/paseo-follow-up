@@ -75,8 +75,8 @@ export type LineOwedOptions = {
   agent(): Promise<string | null>;
   /** The turn it runs now; `at`: when it started, null when unknown (this worker started during it). */
   turn(agent: string): { at: number | null } | null;
-  /** Why it can't take one until the developer changes something (off, another host), in words for them. */
-  away(): Promise<string | null>;
+  /** Why it can't take one until the developer changes something (off, another host), in words for them on that line. */
+  away(line: ChannelId): Promise<string | null>;
   /** Hands one message to the Assistant through the queue, once per key; throws while it can't be handed over. */
   send(message: { key: string; text: string; images: ImageRef[]; notice: boolean }): Promise<unknown>;
   item(key: string): Promise<OwedItem | null>;
@@ -314,7 +314,7 @@ export class LineOwed {
     if (o.straight) return;
     if (!at(o.since + t(OWED_START_MS))) return;
     at(this.now() + t(MINUTE));
-    const away = item ? null : await this.o.away();
+    const away = item ? null : await this.o.away(o.line);
     if (away) { this.tell(s, o, away, null); return; }
     const guard = agent ? await this.o.guard(agent) : null;
     if (guard) { this.tell(s, o, "The Assistant is paused at its usage limit", guard.until); return; }

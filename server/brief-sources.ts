@@ -2,6 +2,7 @@ import { applySourcesChange, briefSources, GITHUB_SOURCE, recipe, sourceId, sour
 import { isGithubOff, type GithubOff } from "../shared/github-setup";
 import type { AskItem } from "../shared/ask";
 import type { AskPlan, AskResult } from "./ask";
+import { askAgainAt, type Hold } from "./ai-jobs";
 import { clockFor, isWorkday, zoned } from "../shared/linear-queue";
 import type { LastSweep } from "./linear-queue";
 import type { MorningBriefStore } from "./morning-brief";
@@ -33,6 +34,8 @@ export type BriefSourcesDeps = {
   keys?: EndpointKeys;
   /** One Ask of a server (server/ask.ts askSource, bound to the worker's directory, jobs and the Summary's role). */
   ask?: (server: string, opts: { since: number; plan: AskPlan | null; timeZone: string; trigger: "developer" | "background" }) => Promise<AskResult>;
+  /** Why the job behind an Ask waits, and until when; null: it may run. Asked before a held ask reads anything. */
+  room?: () => Promise<Hold | null>;
   /** The governor says the VM is tight: the morning's asks wait (they spend model calls). */
   tight?: () => boolean;
   /**
@@ -59,6 +62,8 @@ export class BriefSources {
   private upstreamList: Upstream[] | null = null;
   /** When the host last listed its servers (the check that set `upstreamList`). */
   private listedAt: string | null = null;
+  /** When a held listing last asked for room without listing. */
+  private listAskedAt = "";
   private checking: Promise<void> | null = null;
   private checkingList: ListScope = "none";
   private lastError: string | null = null;
@@ -240,7 +245,7 @@ export class BriefSources {
     const r = await this.d.ask(row.server, { since, plan: file.sources.stepPlans[row.server] ?? null, timeZone, trigger });
     await this.d.store.mutate(f => {
       // Held is not failed: the last ask stands, so the next one still covers everything since it, and it goes on then.
-      if (r.held) f.sources.asked[row.id] = { ...(f.sources.asked[row.id] ?? { at: new Date(since).toISOString(), preview: false, items: [], calls: [] }), error: null, held: { until: r.held.until, why: r.held.why.slice(0, 300) } };
+      if (r.held) f.sources.asked[row.id] = { ...(f.sources.asked[row.id] ?? { at: new Date(since).toISOString(), preview: false, items: [], calls: [] }), error: null, held: { until: r.held.until, why: r.held.why.slice(0, 300), askedAt: r.at } };
       else f.sources.asked[row.id] = { at: r.at, preview, items: r.items, calls: r.calls, error: r.error ? r.error.slice(0, 300) : null };
       if (r.plan) f.sources.stepPlans[row.server!] = r.plan;
     });
@@ -255,15 +260,27 @@ export class BriefSources {
       .map(([id, a]) => ({ source: id.replace(/^mcp:/, ""), items: a.items }));
   }
 
-  /** Not asked since this morning's sweep time; one held for room is due again when it has some. */
+  /** Not asked since this morning's sweep time; one held for room asks again within the hour (askAgainAt). */
   private askDue(last: AskedEntry | undefined, dayStart: number): boolean {
-    if (last?.held) return Date.parse(last.held.until) <= this.now();
+    if (last?.held) return askAgainAt(last.held.until, last.held.askedAt) <= this.now();
     return !(last && !last.preview && Date.parse(last.at) >= dayStart);
   }
-  /** A listing that waited for room, of a server that's on, has some now. Each check asks once: the next hold is later. */
+  /** A held ask that still has no room: its row says what holds it now, and nothing is read. */
+  private async stillHeld(id: string): Promise<boolean> {
+    const hold = await this.d.room?.();
+    if (hold) await this.d.store.mutate(f => { const a = f.sources.asked[id]; if (a?.held) a.held = { until: hold.until, why: hold.why.slice(0, 300), askedAt: new Date(this.now()).toISOString() }; });
+    return !!hold;
+  }
+  /** A listing that waited for room, of a server that's on, has some now. While it has none, no server list is read. */
   private async listingDue(): Promise<boolean> {
     const f = (await this.d.store.read()).sources;
-    return (this.upstreamList ?? []).some(u => !!u.heldUntil && f.on[sourceId(u.name)] === true && Date.parse(u.heldUntil) <= this.now() && Date.parse(f.checkedAt ?? "") < Date.parse(u.heldUntil));
+    const asked = [f.checkedAt ?? "", this.listAskedAt].sort().at(-1);
+    if (!(this.upstreamList ?? []).some(u => !!u.heldUntil && f.on[sourceId(u.name)] === true && askAgainAt(u.heldUntil, asked) <= this.now())) return false;
+    const hold = await this.d.tools.listingHold();
+    if (!hold) return true;
+    this.listAskedAt = new Date(this.now()).toISOString();
+    this.upstreamList = this.upstreamList!.map(u => u.heldUntil ? { ...u, heldUntil: hold.until, summary: hold.why } : u);
+    return false;
   }
 
   /** The morning's asks: each Ask source that's on, once a workday after the sweep time, one at a time. */
@@ -284,6 +301,7 @@ export class BriefSources {
         const last = file.sources.asked[row.id];
         if (!this.askDue(last, dayStart)) continue;
         if (this.d.tight?.()) break;
+        if (last?.held && await this.stillHeld(row.id)) continue;
         const before = last && !last.preview ? JSON.stringify(last.items) : null;
         await this.ask(row, false, "background");
         const after = (await this.d.store.read()).sources.asked[row.id];

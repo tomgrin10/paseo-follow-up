@@ -8,6 +8,7 @@ import type { Provenance } from "./update-provenance";
 import type { RegistryRef, SelfInstall } from "./release-notes";
 import { PLUGIN_ID } from "../shared/legacy";
 import { settingsOf, type UpdatesFile } from "./updates";
+import type { CatalogHome } from "./catalog-home";
 import { MOVED_MARKER } from "./data-move";
 import { announcesUpdate, notesVersion, parseChangelog } from "../shared/changelog";
 
@@ -23,9 +24,12 @@ import { announcesUpdate, notesVersion, parseChangelog } from "../shared/changel
  * update is waiting. Agent status comes from the directory's agent list, never from timelines.
  */
 
-export type UpdateEvent = { at: number; from: string; to: string; event: "installing" | "applied" | "updated" | "failed" | "rolling-back" | "rolled-back" | "rollback-failed"; reason?: string; pid?: number; by?: string };
-/** `registry`: set for an install from Paseo's plugin list; the installer switches it to npm and can put it back. */
-export type InstallJob = { from: string; to: string; integrity: string; tarball: string; registry?: RegistryRef | null };
+export type UpdateEvent = { at: number; from: string; to: string; event: "installing" | "applied" | "updated" | "failed" | "rolling-back" | "rolled-back" | "rollback-failed"; reason?: string; pid?: number; by?: string; /** The bad version is still installed: there was no safe way back. */ stayed?: boolean };
+/**
+ * `registry`: set for a copy that belongs to Paseo's plugin list. `route`: "catalog" installs the list's version through
+ * Paseo, "return" reinstalls a copy that is on npm for now from the list, "npm" is Move to npm.
+ */
+export type InstallJob = { from: string; to: string; integrity: string; tarball: string; registry?: RegistryRef | null; route?: "npm" | "catalog" | "return"; pin?: string | null; fromIntegrity?: string };
 
 /**
  * Whether this install can update itself now (invariants 468, 469). A registry install still under 1.x's plugin id
@@ -38,7 +42,9 @@ export type UpdaterDeps = {
   read(): Promise<UpdatesFile>;
   write(next: UpdatesFile): Promise<void>;
   self(): Promise<SelfInstall>;
-  registry: { check(reason: CheckReason): Promise<RegistrySnapshot>; snapshot(): Promise<RegistrySnapshot> };
+  registry: { check(reason: CheckReason): Promise<RegistrySnapshot>; snapshot(): Promise<RegistrySnapshot>; /** npm's answer now, not stored (Move to npm). */ npm?(): Promise<RegistrySnapshot> };
+  /** "On npm for now" (server/catalog-home.ts), and dropping it once it no longer describes this copy. */
+  home?: { read(): Promise<CatalogHome | null>; drop(): Promise<void> };
   provenance(version: string): Promise<Provenance>;
   /** A trusted version's CHANGELOG.md from its tarball, or null. */
   changelog?(tarball: string, integrity: string): Promise<string | null>;
@@ -60,6 +66,8 @@ export type UpdaterDeps = {
 
 type Ready = NonNullable<UpdatesFile["ready"]>;
 const HISTORY = 20;
+/** Returning to the plugin list removes and reinstalls: after one that failed, an automatic try waits at least this long. */
+const RETURN_RETRY_MS = 3_600_000;
 const UPDATED_SHOWN_MS = 7 * 24 * 3_600_000;
 const TERMINAL = new Set(["updated", "failed", "rolled-back", "rollback-failed"]);
 /** The installer's update steps. updates.jsonl also holds the 2.0 move's steps (`moving` … `moved`), which aren't installs. */
@@ -106,12 +114,41 @@ export class Updater {
   private clearTimer(h: unknown) { if (h != null) (this.d.clearTimer ?? (x => clearTimeout(x as NodeJS.Timeout)))(h); }
 
   /** Starts the six-hour schedule (nothing when Off, or when this install can't update itself). */
-  async start(): Promise<void> { await this.schedule(); void this.evaluate().catch(e => this.d.log?.(`[follow-up] updates: ${e?.message ?? e}`)); }
+  async start(): Promise<void> { await this.dropStaleHome(); await this.schedule(); void this.evaluate().catch(e => this.d.log?.(`[follow-up] updates: ${e?.message ?? e}`)); }
   stop(): void { this.stopped = true; this.clearTimer(this.timer); this.clearTimer(this.quietTimer); this.timer = this.quietTimer = null; }
 
   private async settings() {
-    const [file, me] = await Promise.all([this.d.read(), this.d.self()]);
-    return { file, me, ...settingsOf(file, me.version) };
+    const [file, me, home] = await Promise.all([this.d.read(), this.d.self(), this.d.home?.read() ?? null]);
+    const saved = settingsOf(file, me.version);
+    const parked = me.installKind === "npm" && home?.version === me.version ? home : null;
+    const catalog = me.installKind === "registry" || !!parked;
+    // The plugin list has reviewed releases only. A Beta choice (saved here before, or on another host) stays saved and
+    // does nothing here: only Move to npm moves this copy.
+    return { file, me, parked, catalog, ...saved, savedChannel: saved.channel, channel: catalog ? "stable" as const : saved.channel };
+  }
+
+  /** The developer installed something else over the copy that was on npm for now: it's theirs, and the mark goes. */
+  private async dropStaleHome(): Promise<void> {
+    if (!this.d.home || await this.d.installerAlive()) return;
+    const [home, me] = await Promise.all([this.d.home.read(), this.d.self()]);
+    if (home && !(me.installKind === "npm" && home.version === me.version)) await this.d.home.drop();
+  }
+
+  /**
+   * The version on offer. For a copy from the plugin list: its reviewed version, unless that one already failed here;
+   * after going back, only a version newer than the failed one.
+   */
+  private offer(s: { me: SelfInstall; channel: Channel; catalog: boolean; parked: CatalogHome | null }, snap: RegistrySnapshot, events: readonly UpdateEvent[]) {
+    const offer = offerFor(s.me.version, s.channel, snap.tags, snap.versions);
+    if (!s.catalog || offer.kind !== "update") return offer;
+    const last = [...events].reverse().find(e => e.to === offer.version && TERMINAL.has(e.event));
+    const failed = last?.event === "rolled-back" || last?.event === "rollback-failed" || (!!s.parked?.refused && compareVersions(offer.version, s.parked.refused) <= 0);
+    return failed ? { kind: "none" as const } : offer;
+  }
+
+  /** The plugin list and npm must name the same file. Null when they do (or this copy doesn't use the list). */
+  private differs(catalog: boolean, version: string, integrity: string, snap: RegistrySnapshot): string | null {
+    return !catalog || (snap.pin?.version === version && snap.pin.integrity === integrity) ? null : `npm serves a different file for ${version} than the one on Paseo's plugin list.`;
   }
 
   private async schedule(): Promise<void> {
@@ -161,14 +198,20 @@ export class Updater {
    * running (no five idle minutes); otherwise it waits like an automatic update, and Settings offers Install anyway.
    */
   async install(version: string, anyway = false): Promise<void> {
-    const { me } = await this.settings();
+    const s = await this.settings(); const { me, catalog } = s;
     if (!selfUpdates(me.installKind)) throw new Error(`This copy of Follow-up isn't installed from npm or Paseo's plugin list, so it can't update itself. To get updates, run: ${REINSTALL_COMMAND}`);
     if (!updatable(me)) throw new Error("Follow-up first moves to its new plugin id; updates install after that.");
     if (compareVersions(version, me.version) <= 0) throw new Error(`${version} isn't newer than the installed ${me.version}.`);
     const snap = await this.d.registry.snapshot();
-    if (!snap.versions.includes(version)) throw new Error(`npm doesn't list ${version}. Check for updates first.`);
+    if (catalog) {
+      const offer = this.offer(s, snap, await readEvents(this.d.directory));
+      if (snap.pin?.version !== version) throw new Error(`This copy follows Paseo's plugin list, which ${snap.pin ? `has ${snap.pin.version}` : "Follow-up couldn't read"}, not ${version}. For versions the list hasn't reviewed, move this copy to npm in Settings → General.`);
+      if (offer.kind !== "update") throw new Error(`${version} already failed on this copy. Follow-up waits for a newer version on Paseo's plugin list.`);
+    } else if (!snap.versions.includes(version)) throw new Error(`npm doesn't list ${version}. Check for updates first.`);
     const trust = await this.trust(version);
     if (!trust.ok) throw new Error(`Not installing ${version}: ${trust.reason} Install it by hand with the Paseo CLI only if you trust it.`);
+    const differs = this.differs(catalog, version, trust.integrity, snap);
+    if (differs) throw new Error(`Not installing ${version}: ${differs}`);
     if (await this.d.installerAlive()) throw new Error("An update is already being installed.");
     const file = await this.d.read();
     const ready: Ready = file.ready?.version === version ? { ...file.ready, manual: true } : { version, since: this.now(), manual: true, lastBusyAt: null };
@@ -178,6 +221,34 @@ export class Updater {
     if (!busy.length) { await this.launch(me.version, version); return; }
     await this.d.write({ ...(await this.d.read()), ready: { ...ready, lastBusyAt: this.now() } });
     await this.evaluate();
+  }
+
+  /**
+   * Move to npm: the developer's own choice for a copy from the plugin list, never a side effect of anything else. It
+   * installs npm's newest version on the saved channel (or this same version, when npm has nothing newer), at once.
+   */
+  async moveToNpm(): Promise<void> {
+    const { me, catalog, parked, savedChannel } = await this.settings();
+    if (!catalog) throw new Error("This copy of Follow-up isn't from Paseo's plugin list, so there's nothing to move.");
+    if (!updatable(me)) throw new Error("Follow-up first moves to its new plugin id; this works after that.");
+    if (await this.d.installerAlive()) throw new Error("An update is already being installed.");
+    const answer = await this.d.registry.npm?.();
+    if (!answer || answer.error) throw new Error(`Couldn't move to npm: ${answer?.error ?? "npm wasn't asked."} Nothing changed.`);
+    const offer = offerFor(me.version, savedChannel, answer.tags, answer.versions);
+    const to = offer.kind === "update" ? offer.version : me.version;
+    if (parked && to === me.version) { await this.d.home!.drop(); await this.schedule(); return; } // already npm's file
+    const trust = await this.trust(to);
+    if (!trust.ok) throw new Error(`Not installing ${to}: ${trust.reason}`);
+    const pin = (await this.d.registry.snapshot()).pin?.version ?? null;
+    // A copy on npm for now updates in place; without its mark it is an npm install like any other.
+    if (parked) { await this.d.home!.drop(); await this.spawnJob({ from: me.version, to, integrity: trust.integrity, tarball: trust.tarball }); return; }
+    await this.spawnJob({ from: me.version, to, integrity: trust.integrity, tarball: trust.tarball, registry: me.registry ?? null, route: "npm", pin });
+  }
+
+  private async spawnJob(job: InstallJob): Promise<void> {
+    if (!await this.d.spawn(job)) throw new Error("An update is already being installed.");
+    const { ready: _, ...rest } = await this.d.read();
+    await this.d.write(rest);
   }
 
   /** Provenance for a version, cached per version in updates.json. A network failure isn't cached. */
@@ -210,13 +281,11 @@ export class Updater {
     if (!known?.ok) throw new Error(`Not installing ${to}: its provenance wasn't confirmed.`);
     this.clearTimer(this.quietTimer); this.quietTimer = null;
     // updates-replace-only-npm-installs: the developer may have linked a local build since the check; this look decides.
-    const me = await this.d.self();
+    const { me, parked } = await this.settings();
     if (!selfUpdates(me.installKind)) throw new Error(`This copy of Follow-up isn't installed from npm or Paseo's plugin list, so it can't update itself. To get updates, run: ${REINSTALL_COMMAND}`);
     if (!updatable(me)) throw new Error("Follow-up first moves to its new plugin id; updates install after that.");
-    const started = await this.d.spawn({ from, to, integrity: known.integrity, tarball: known.tarball, ...(me.installKind === "registry" ? { registry: me.registry ?? null } : {}) });
-    if (!started) throw new Error("An update is already being installed.");
-    const { ready: _, ...rest } = await this.d.read();
-    await this.d.write(rest);
+    await this.spawnJob({ from, to, integrity: known.integrity, tarball: known.tarball,
+      ...(me.installKind === "registry" ? { registry: me.registry ?? null, route: "catalog" as const } : parked ? { registry: parked.registry, route: "return" as const, fromIntegrity: parked.integrity } : {}) });
   }
 
   /** Decides what a fresh look at the registry means. Serialized: overlapping events share one evaluation. */
@@ -229,21 +298,21 @@ export class Updater {
 
   private async decide(): Promise<void> {
     if (this.stopped) return;
-    const { me, mode, channel } = await this.settings();
+    const s = await this.settings(); const { me, mode } = s;
     if (!updatable(me)) return;
     if (await this.d.installerAlive()) return;
     const snap = await this.d.registry.snapshot();
-    const offer = offerFor(me.version, channel, snap.tags, snap.versions);
+    const offer = this.offer(s, snap, s.catalog ? await readEvents(this.d.directory) : []);
     let file = await this.d.read();
     if (offer.kind !== "update") { if (file.ready) { const { ready: _, ...rest } = file; await this.d.write(rest); } return; }
     const target = offer.version;
     if (file.ready && file.ready.version !== target) { const { ready: _, ...rest } = file; file = rest; await this.d.write(file); }
     const trust = await this.trust(target);
-    if (!trust.ok) return;
+    if (!trust.ok || this.differs(s.catalog, target, trust.integrity, snap)) return;
     await this.notes(target, trust);
     const manual = file.ready?.manual === true;
     if (mode !== "auto" && !manual) return;
-    if (!manual && await this.blocked(target, snap)) return;
+    if (!manual && await this.blocked(target, snap, !!s.parked)) return;
     const ready: Ready = file.ready ?? { version: target, since: this.now(), manual: false, lastBusyAt: null };
     const busy = await this.d.busy(false);
     const decision = quietWindow({ now: this.now(), readySince: ready.since, lastBusyAt: ready.lastBusyAt ?? null, busy, quietMs: this.d.timing?.quietMs });
@@ -268,28 +337,32 @@ export class Updater {
     this.quietTimer = this.setTimer(() => { this.quietTimer = null; void this.evaluate().catch(() => undefined); }, ms);
   }
 
-  /** An automatic update never retries a version that was rolled back, nor one that failed since the last check. */
-  private async blocked(version: string, snap: RegistrySnapshot): Promise<boolean> {
+  /**
+   * An automatic update never retries a version that was rolled back, nor one that failed since the last check. A return
+   * to the plugin list also waits an hour: opening Settings checks too, and each try reinstalls Follow-up.
+   */
+  private async blocked(version: string, snap: RegistrySnapshot, returning: boolean): Promise<boolean> {
     const events = await readEvents(this.d.directory);
     const last = [...events].reverse().find(e => e.to === version && TERMINAL.has(e.event));
     if (!last) return false;
     if (last.event === "rolled-back" || last.event === "rollback-failed") return true;
-    return last.event === "failed" && (snap.okAt ?? 0) <= last.at;
+    return last.event === "failed" && (snap.okAt ?? 0) <= last.at + (returning ? RETURN_RETRY_MS : 0);
   }
 
   async view(): Promise<UpdatesView> {
-    const { file, me, mode, channel, enable_whats_new } = await this.settings();
+    const s = await this.settings(); const { file, me, mode, channel, enable_whats_new, catalog, parked, savedChannel } = s;
     const snap = await this.d.registry.snapshot();
     const now = this.now();
     const events = await readEvents(this.d.directory);
     const channels = { stable: offerVersion("stable", snap), beta: offerVersion("beta", snap) };
-    const base = { version: me.version, installKind: me.installKind, mode, modeChosen: !!file.mode, channel, enable_whats_new, channels, checkedAt: snap.okAt, registryError: snap.error,
+    const base = { catalog: catalog ? { parked: !!parked, savedBeta: savedChannel === "beta" } : null, version: me.version, installKind: me.installKind, mode, modeChosen: !!file.mode, channel, enable_whats_new, channels, checkedAt: snap.okAt, registryError: snap.error,
       nextCheckAt: mode === "off" || !updatable(me) ? null : (snap.checkedAt ?? now) + CHECK_INTERVAL_MS, pendingNotes: [] as UpdatesView["pendingNotes"], history: historyOf(events) };
-    const phase = await this.phase(file, me.version, mode, channel, snap, events, now);
+    const phase = await this.phase(s, snap, events, now);
     const dismissed = new Set(file.dismissed ?? []);
     let notice: UpdatesView["notice"] = null;
     if (updatable(me)) {
       if (phase.kind === "rolled-back") notice = { id: `rolled-back:${phase.version}`, kind: "rolled-back", version: phase.version, from: phase.from };
+      else if (phase.kind === "current" && phase.problem) notice = { id: `still-installed:${me.version}`, kind: "rolled-back", version: me.version, from: null, stayed: true };
       // Every newer stable earns a Home notice in Tell me mode; prereleases stay in Settings → General.
       // The rollback notice reports a failure, not an available update.
       else if (phase.kind === "available" && mode === "notify" && announcesUpdate(me.version, phase.version)) notice = { id: `available:${phase.version}`, kind: "available", version: phase.version, from: null };
@@ -307,20 +380,24 @@ export class Updater {
    * (`staleUpdatePhase`, invariant `update-phase-never-outlives-its-version`). Recomputed from updates.jsonl on every
    * view, so a load or a check always settles it; nothing is persisted that could outlive it.
    */
-  private async phase(file: UpdatesFile, running: string, mode: UpdateMode, channel: Channel, snap: RegistrySnapshot, all: UpdateEvent[], now: number): Promise<UpdatePhase> {
+  private async phase(s: Awaited<ReturnType<Updater["settings"]>>, snap: RegistrySnapshot, all: UpdateEvent[], now: number): Promise<UpdatePhase> {
+    const running = s.me.version;
     const events = all.filter(e => INSTALL_EVENTS.has(e.event));
-    const phase = await this.rawPhase(file, running, mode, channel, snap, events, now);
+    const phase = await this.rawPhase(s, snap, events, now);
     if (!staleUpdatePhase(phase, running, await this.d.installerAlive())) return phase;
     const terminal = [...events].reverse().find(e => TERMINAL.has(e.event));
     return this.settled(terminal, running, now);
   }
 
   private settled(terminal: UpdateEvent | undefined, running: string, now: number): UpdatePhase {
-    if (terminal?.event === "updated" && terminal.to === running && now - terminal.at < UPDATED_SHOWN_MS) return { kind: "updated", version: running, from: terminal.from, at: terminal.at };
+    if (terminal?.stayed && terminal.to === running) return { kind: "current", problem: terminal.reason ?? "It didn't start cleanly." };
+    // Move to npm can reinstall the same version: nothing was updated.
+    if (terminal?.event === "updated" && terminal.from !== running && terminal.to === running && now - terminal.at < UPDATED_SHOWN_MS) return { kind: "updated", version: running, from: terminal.from, at: terminal.at };
     return { kind: "current" };
   }
 
-  private async rawPhase(file: UpdatesFile, running: string, mode: UpdateMode, channel: Channel, snap: RegistrySnapshot, events: UpdateEvent[], now: number): Promise<UpdatePhase> {
+  private async rawPhase(s: Awaited<ReturnType<Updater["settings"]>>, snap: RegistrySnapshot, events: UpdateEvent[], now: number): Promise<UpdatePhase> {
+    const { file, mode } = s, running = s.me.version;
     if (this.checking) return { kind: "checking" };
     const last = events[events.length - 1];
     if (last && !TERMINAL.has(last.event)) {
@@ -333,11 +410,13 @@ export class Updater {
       if (running !== last.to) return { kind: "install-failed", version: last.to, reason: "The installer stopped before it finished.", at: last.at };
     }
     const terminal = [...events].reverse().find(e => TERMINAL.has(e.event));
-    const offer = offerFor(running, channel, snap.tags, snap.versions);
+    const offer = this.offer(s, snap, events);
     if (offer.kind === "update") {
       const v = offer.version;
       const known = file.provenance?.[v];
       if (known && !known.ok) return { kind: "untrusted", version: v, reason: known.reason };
+      const differs = known?.ok ? this.differs(s.catalog, v, known.integrity, snap) : null;
+      if (differs) return { kind: "untrusted", version: v, reason: differs };
       if (terminal?.to === v && (terminal.event === "rolled-back" || terminal.event === "rollback-failed")) return { kind: "rolled-back", version: v, from: terminal.from, reason: terminal.reason ?? "It didn't start cleanly.", at: terminal.at };
       if (terminal?.to === v && terminal.event === "failed") return { kind: "install-failed", version: v, reason: terminal.reason ?? "Paseo couldn't install it.", at: terminal.at };
       const ready = file.ready?.version === v ? file.ready : null;

@@ -6,6 +6,7 @@ for (const key of Object.keys(process.env)) if (/^(FOLLOW_UP_|FOLLOW_UP_|PASEO_)
 // tests/tests-have-their-own-home.test.ts). server/daemon.ts reads PASEO_HOME once, at import. 2026-12-24: a test imported
 // it before setting its own; PASEO_HOME was only deleted here, so the worker it started ran on the developer's ~/.paseo
 // and replaced the live worker's tools-instance.json, and live agents were told their tools were gone.
+let removeHome;
 {
   const { mkdtempSync, realpathSync, rmSync } = await import("node:fs");
   const { tmpdir } = await import("node:os");
@@ -14,7 +15,8 @@ for (const key of Object.keys(process.env)) if (/^(FOLLOW_UP_|FOLLOW_UP_|PASEO_)
   // These name the developer's own folders ahead of HOME.
   for (const key of ["CLAUDE_CONFIG_DIR", "CLAUDE_SECURESTORAGE_CONFIG_DIR", "CODEX_HOME", "XDG_CONFIG_HOME"]) delete process.env[key];
   Object.assign(process.env, { HOME: home, PASEO_HOME: join(home, ".paseo") });
-  process.on("exit", () => { try { rmSync(home, { recursive: true, force: true, maxRetries: 10, retryDelay: 20 }); } catch { /* a child still writes there: the temp dir's own cleanup takes it */ } });
+  removeHome = () => { try { rmSync(home, { recursive: true, force: true, maxRetries: 10, retryDelay: 20 }); } catch { /* a child still writes there: the temp dir's own cleanup takes it */ } };
+  process.on("exit", removeHome);
 }
 // Every Store write is also validated whole and compared with the per-workspace validation it uses in the worker.
 process.env.FOLLOW_UP_STORE_FULL_VALIDATION = "1";
@@ -82,6 +84,8 @@ if (process.env.NODE_TEST_CONTEXT?.startsWith("child")) {
     if (!gone) return;
     process.stderr.write(`[tests] the process that started this run (pid ${gone.pid}) is gone, so this run was killed: stopping instead of running on as an orphan.\n`);
     if (process.env.NODE_TEST_CONTEXT?.startsWith("child")) process.exit(1);
+    // A signal nothing handles ends the process without its exit handlers.
+    removeHome();
     process.kill(process.pid, "SIGTERM");
     setTimeout(() => process.exit(1), 5_000).unref();
   }, 1_000).unref();

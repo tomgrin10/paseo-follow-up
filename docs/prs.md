@@ -213,10 +213,34 @@ signing in is picked up without a restart.
   writes also need the `gh` binary (`writeOff`). Remember on Add reviewers still saves.
 - **Background.** PR stats' sync doesn't start, the ranker's review requests count as off (not failed), the brief's
   GitHub source says how to turn it on, and the Summary leaves out PR bodies quietly.
-- **Setup.** The readiness check's GitHub row is `off` (optional) with Get the GitHub CLI and `gh auth login`.
+- **Setup.** The readiness check's GitHub row is `off` (optional) with Get the GitHub CLI, or Sign in to GitHub and `gh auth login`.
 - **On screen.** The panel header's line says "Not checking GitHub" and its Refresh ("Check GitHub again") checks
   once at once (`follow.refresh` runs `GithubSetup.check` first); Home's Sources line says GitHub isn't connected or is
   signed out.
+
+### Signing in from Settings
+
+Settings → Pull requests → GitHub (`client/github-signin.tsx`, `server/github-signin.ts`, invariant 1304) signs this
+computer in with GitHub's one-time code. It is drawn only while no login works; the Pull requests card and setup's
+GitHub row link to it.
+
+- **When.** `follow.github-signin` `read` looks at the login: none (`signed-out`), every one refused with a 401
+  (`refused`: gh's active account, then the others), no `gh` (`missing`, with GitHub's install page), or a `GH_TOKEN`
+  GitHub refuses (`variable`: gh can't sign in over it, so it only says what to do). No answer from GitHub counts as on.
+  A look is kept a minute and made only while the section is on screen.
+- **No waiting.** Every call answers at once with what is known; `looking` says gh and GitHub are still being asked, and
+  the page reads again until they answered.
+- **The press.** `start` runs `gh auth login --hostname github.com --web` in the environment the reads use, takes the
+  code out of what gh says, and nothing else: `gh` asks GitHub, keeps the token and exits. It asks for `repo`,
+  `read:org` and `gist`, the least gh takes, and without `--git-protocol` leaves git's settings alone. A login that
+  works is never replaced; another account's login stays beside the new one.
+- **The end.** Exit 0 ticks the row, forgets what was known of the accounts (`AccountReads.forget`) and reads the PRs.
+  Otherwise the row says why (ran out, cancelled on GitHub, no connection, gh's own words without codes or tokens) with
+  Try again. Cancel and the worker's stop end `gh`.
+- **Agents.** No tool reaches it and the code is in no view, log or status an agent reads.
+
+`tests/github-signin.test.ts` runs the real `gh`, in a temporary folder, against an invented GitHub.
+Review scene: `node scripts/screenshots.mjs --only github-signin` (and `github-signin-variable`).
 
 Guarded by `tests/works-without-github.test.ts`, `tests/works-without-github-worker.test.ts` (the real worker with no
 gh) and `npm run test:no-gh` (a real daemon, gh missing and signed out).
@@ -1237,6 +1261,19 @@ changes. gcloud runs only for the access token, reused for 45 minutes (invariant
 or 403 drops it and retries once, and every read is aborted after 8 s. Tasks with `trigger: deploy` wait for it
 ([workspaces.md](workspaces.md)).
 
+**A check that can't work says so** (invariant 438.2, `a-deploy-check-that-cant-work-says-so`, `shared/deploy-wait.ts`).
+Every configured role needs a service: one without any fails the whole check, and part of the roles never counts as
+deployed. The reason ("no Cloud Run service for site") is on each PR's deployment (`failing`, its evidence too), on the
+repository's line in Settings and `pr_workflow`'s `deployFailing`, and in place of "After #1 deploys" on a task that
+waits for it. `update_obligation` and `set_task_trigger` add a `note` when the task they save waits for a deploy whose
+check fails, or has a deploy trigger where no check is set up (a known answer at once, a first read for up to 3 s after
+the save). `server/deploy-health.ts` keeps since when each check has failed (`deploy-check.json`, so a plugin reload
+doesn't start the count again; a good read, a changed configuration or 2 hours without a read does): after 3 hours all of
+them are one Home row, "The deploy check isn't working", whose Open Settings opens the repositories. Its x (`dismiss_item`
+for agents) hides it until the check works again or its configuration changes, also over a gap with no reads. A PR already
+seen deployed stays deployed when a later read fails, so its tasks stay due. Only Cloud Run is read: a role that runs elsewhere
+reads as missing.
+
 **Is the merge in production** (invariant 438, `the-deploy-check-reads-no-diff`): one REST compare per (merge, serving
 commit), cached for good, from production to the merge, `compare/<prod>...<merge>?per_page=1`. Its diff is what the
 merge has that production lacks, so once deployed it is empty and the answer is a few hundred bytes ("behind" or
@@ -1293,7 +1330,7 @@ with `withGithub({ path })`; an untagged request counts as `other`. The paths an
 `server/github.ts` keeps each merged PR's last observation and evidence, marks it `notSetUp`, and a deploy-triggered
 task waits with "Deploy check not set up for owner/repo" without firing, erroring or changing state
 (`shared/task-trigger.ts`). When the config returns, the next read replaces the mark. Tests:
-`tests/deployments.test.ts`, `tests/github-poll-cost.test.ts`.
+`tests/deployments.test.ts`, `tests/deploy-check-says-so.test.ts`, `tests/deploy-wait-note.test.ts`, `tests/github-poll-cost.test.ts`.
 
 ## Send to Paseo (browser companion)
 

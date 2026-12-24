@@ -60,10 +60,14 @@ test("a cancel right after Follow-up's own send is never the developer's Stop, e
   assert.notEqual(w.hold, interruptionHold("canceled"), "no \"You stopped the main agent\" hold");
   // The window: from just before the send starts (clocks) to OUR_SEND_CANCEL_MS after it; nothing without a send.
   const sent = Date.parse(at) - 2_100;
-  assert.ok(ourSendCanceled(sent, Date.parse(at)));
-  assert.ok(!ourSendCanceled(sent, sent + OUR_SEND_CANCEL_MS + 1), "a Stop long after our send is the developer's");
-  assert.ok(!ourSendCanceled(sent, sent - 5_000), "a cancel before our send isn't ours");
-  assert.ok(!ourSendCanceled(null, Date.parse(at)));
+  assert.ok(ourSendCanceled(sent, Date.parse(at), null));
+  assert.ok(!ourSendCanceled(sent, sent + OUR_SEND_CANCEL_MS + 1, null), "a Stop long after our send is the developer's");
+  assert.ok(!ourSendCanceled(sent, sent - 5_000, null), "a cancel before our send isn't ours");
+  assert.ok(!ourSendCanceled(null, Date.parse(at), null));
+  // our-send-is-never-the-developer-s-stop, the other way: a Stop of the turn our send began is a person's, and holds.
+  const held = (startedAt: number | null) => holdOnTurnEnd(workspace({ mainAgentId: "main" }), { agentId: "main", turnId: "t2", at, outcome: { kind: "canceled", reason: "interrupted" }, prompt: "go", newerTurn: false, ourSend: ourSendCanceled(sent, Date.parse(at), startedAt) });
+  assert.equal(held(sent + 300), true, "the turn began after our send: the developer stopped it");
+  assert.equal(held(sent - 60_000), false, "our send went into a running turn"); assert.equal(held(0), false, "a newer turn took its place"); assert.equal(held(null), false, "not known when it started: no hold");
 
   // The queue records the send's start before Paseo answers, so a cancel handled while the send is in flight sees it.
   const directory = await tempDir(t, "turn-end-send-");
@@ -81,7 +85,10 @@ test("a cancel right after Follow-up's own send is never the developer's Stop, e
 test("the worker wires both: the message channel holds turn-end checks, and a turn end passes our send", async () => {
   const source = await readFile(join(import.meta.dirname, "..", "index.server.ts"), "utf8");
   assert.match(source, /if \(isTurnEndItem\(item\.id\)\) \{[^}]*?const held = turnEndDelivery\(/, "the message channel's resolve checks every turn-end item");
-  assert.match(source, /ourSendCanceled\(queue\.lastSendTo\(event\.agent\.id\)/, "agent.turn_ended reads the queue's last send");
+  // Each reader says when the turn started: without it, a person's Stop of the turn our send began reads as ours.
+  const calls = source.match(/ourSendCanceled\(queue\..*?startedAt\)|ourSendCanceled\(/g) ?? [];
+  assert.equal(calls.length, 2, "the Assistant's line and the workspace's hold");
+  for (const call of calls) assert.match(call, /^ourSendCanceled\(queue\.lastSendTo\(event\.agent\.id\), .*, startedAt\)$/, "agent.turn_ended reads the queue's last send and the turn's start");
   assert.match(source, /turnEnded\(store, [^)]*\{[^}]*\bourSend\b[^}]*\}\)/, "and passes it to the hold");
   assert.match(source, /ref: \{ agentId, \.\.\.\(turnId \? \{ turnId \} : \{\}\) \}/, "the check carries the turn it is about");
   assert.match(source, /startedSince: startedAt !== undefined && startedAt > Date\.parse\(item\.createdAt\)/, "and, without a turn id, when it was queued");

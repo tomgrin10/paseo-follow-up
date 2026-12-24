@@ -128,6 +128,8 @@ function deniedError(error: unknown): boolean {
 export interface AccountReads {
   accounts(): Promise<string[]>;
   restAs(account: string | null, path: string): Promise<unknown>;
+  /** gh signed in again (server/github-signin.ts): the accounts, tokens and owners' accounts known before are read anew. */
+  forget?(): void;
   /** One GraphQL request as a gh account (the Pull requests page's search, server/pr-inbox.ts). */
   graphqlAs?(account: string | null, query: string, variables: Record<string, unknown>): Promise<Node>;
 }
@@ -343,6 +345,7 @@ export function httpApi(o: { usage?: GithubUsage; setup?: Pick<GithubSetup, "cur
     graphql: async (repo, query, variables) => ownerCall(repo, `${base}/graphql`, { method: "POST", body: JSON.stringify({ query, variables }) }) as Promise<Node>,
     rest: (repo, path) => ownerCall(repo, `${base}/${path.replace(/^\//, "")}`, { method: "GET" }),
     accounts: readAccounts,
+    forget: () => { cache.clear(); kept.clear(); reprobed.clear(); accounts = null; known = null; },
     tokenFor: async repo => token((await ownerKeys(ownerOf(repo)))[0]),
     restAs: (account, path) => call(`@${account ?? ""}`, `@${account ?? "active account"}`, `${base}/${path.replace(/^\//, "")}`, { method: "GET" }),
     graphqlAs: async (account, query, variables) => call(`@${account ?? ""}`, `@${account ?? "active account"}`, `${base}/graphql`, { method: "POST", body: JSON.stringify({ query, variables }) }) as Promise<Node>,

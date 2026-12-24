@@ -7,7 +7,7 @@
    That continuation is small and skipped when the turn already settled its batch: a settled `acknowledge_batch` counts
    as the turn's sync and its `needs_you` (`AgentHooks.acknowledged`, `settled-<agent>.json`), and its ask names the sync call, never the whole workspace context.
    A turn the developer started or sent is theirs and isn't one. Work nobody clicked (`trigger` background or schedule) is bounded: it stops at the rolling hour's ceiling
-   (`MODEL_CEILING`) and while a Claude account is above its usage ceiling, and waits for the next hour instead of
+   (`MODEL_CEILING`) and while the account it would run on is above its usage ceiling (`a-job-waits-only-for-its-own-account`), and waits for the next hour instead of
    failing (the weekly archive review also has a share of its own, invariant 1223.8; `ceiling`, `usage`; read back from the record, so a restart never resets the hour). **Auto-send acts only on
    what appears after it is on**: every place that turns it on (following a new workspace, an install, the switch,
    `set_auto_send`) goes through `turnAutoSendOn` (`shared/settings.ts`), which takes a baseline

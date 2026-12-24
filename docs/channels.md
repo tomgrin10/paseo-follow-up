@@ -308,7 +308,8 @@ Several people can be paired on Telegram. What one of them asked for goes to tha
   there it goes along to the answer's notice, the decisions' (one notice per person) and what goes [straight](#straight).
 - **Told to the Assistant.** With several people paired, a notice ends with whose it is, for `telegram_send`'s `to`.
 - **Looked up once, when it goes out** (`askersChat`). Until then the chat stays as it was kept (`keptChat`), so an asker
-  who was unpaired since is never mistaken for nobody, and theirs never goes to the one person left.
+  who was unpaired since is never mistaken for nobody, and theirs never goes to the one person left. That several were there and nobody knows
+  who asked is kept too (`chat: null`), for the same reason.
 - **Never guessed.** Two people's messages in one prompt, a request from before this was kept, or someone unpaired since:
   the Assistant still hears of it, and Follow-up itself sends nothing there. It is in Paseo. With one person paired and
   nobody recorded, it is that person's.
@@ -412,7 +413,8 @@ The Assistant's message with its buttons (`buttons-under-the-assistants-message`
   decision. In a Slack thread, where a reply names no message, that message is also the last one sent there and its
   decision the only one open there. Everything else, a bare letter in the chat included, goes to the Assistant.
 - **With it.** A question's text to copy goes just before as its own message, and its card's pictures too (Telegram);
-  what can't go is named under the words ("In Paseo: Two layouts"). So `images` and `decisions` don't go together.
+  what can't go is named under the words ("In Paseo: Two layouts"), and so is each
+  card with pictures that didn't fit the message's one album of ten. So `images` and `decisions` don't go together.
 - **Once per key**, across a crash right after the send: the buttons' handles come from the key.
 - **Sent before this.** An entry of `decisions.json` without the message's key (`put`) works as below.
 
@@ -449,6 +451,25 @@ One that goes to the line itself (`a-decision-asked-on-telegram-is-answered-ther
   buttons.
 - **Kept per bot.** `telegram/decisions.json` keeps what was sent; another bot connected since never answers or edits.
 - **Off is zero work.** Nothing loads before the first decision goes, or at start unless `decisions.json` is there.
+
+### Two hosts
+
+With Follow-up on two hosts or more, the Assistant runs on one of them (invariant 478), and a line to it is connected
+there. This holds for Telegram and Slack; with one host nothing here applies, neither words nor calls.
+
+- **The card is the Assistant's host's, on every screen.** Under its heading it says which ("On dev-box, where your Assistant runs"), and its reads, its
+  changes and what is pasted go straight to that host's copy (`useLineRpc`, `client/fleet.ts`). Slack's switch is the
+  same host's.
+- **That host is offline:** the card says so and has no box. A call that fails on the way says why under the box. Nothing is
+  tried on another host, queued or kept, so a token is only ever where it works.
+- **A line another host already had** keeps working and has its own card under that host's name ("Telegram on laptop"). The update moves and
+  disconnects nothing. What is written to the Assistant there waits, and the line says once where to connect
+  (`Overseer.away`). Once the Assistant's host has a line too, that card has one button to disconnect the old one.
+- **Telegram lets one program read a bot.** When the other reader is Follow-up on another host, the status names it.
+- **The worker holds it too.** On a host that isn't the Assistant's, `follow.telegram-token`, `follow.slack-token` and
+  `connect` in `telegram_act` and `slack_act` are refused with the right host's name, unless that host has the line
+  already. A secret's file is on the host of the agent that asked, so there it isn't read at all, and it is never
+  carried across: connect in Settings, or with an agent on the Assistant's host.
 
 ### Redaction
 
@@ -496,7 +517,7 @@ Telegram is untouched, and both lines can run at once.
 ### Off by default
 
 The line is a feature switch, `slack` (Display `enable_slack`, off), per machine: the tokens are kept on the host that
-connected, so the switch is never copied to another host. While it is off (invariant 1110,
+connected, so the switch is never copied to another host. Settings shows the Assistant's host's ([Two hosts](#two-hosts)). While it is off (invariant 1110,
 `slack-off-means-zero`) Settings' Slack section is only its switch and reads nothing, agents are not offered
 `slack_status`, `slack_act` or `slack_send` (a call by name gets the switch's words), and the worker never loads `server/slack*.ts`, reads `slack/` or calls Slack.
 Turning it on starts the connection when the tokens are there; turning it off closes it. The kept tokens and the

@@ -4,8 +4,8 @@ import assert from "node:assert/strict";
 import { INVARIANTS, violations } from "../shared/status-invariants";
 import { askQuestion, needsYouQuestions } from "../server/questions";
 import { questionSchema } from "../shared/questions";
-import type { Batch, Obligation, Workspace } from "../shared/model";
-import { liveLine, needsYou } from "../shared/attention";
+import { summary, type Batch, type Obligation, type Workspace } from "../shared/model";
+import { liveLine, needsYou, stackBar } from "../shared/attention";
 import { buildHome, trackedGroup } from "../shared/home";
 import { agentCard, FINISH_LINE } from "../shared/status";
 import { clock, pr, snapshot, workspace } from "./fixtures";
@@ -137,6 +137,32 @@ test("no generated workspace state produces contradictory status labels", () => 
   }
   assert.ok(count > 10_000, `the grid covers ${count} states`);
   assert.deepEqual(failures, []);
+});
+
+test("a repair with the PR's own agent reads as handled on every surface, beside anything the main agent has", () => {
+  const red = () => pr({ snapshot: snapshot({ failedChecks: ["lint"] }) }), other = () => pr({ key: "example/app#2", number: 2 });
+  const task = { key: "checks:example/app#1", kind: "checks" as const, target: "example/app#1", title: "Fix required checks on example/app#1: lint", fingerprint: "f" };
+  const repair = (state: "queued" | "sending" | "sent" | "returned") => ({ id: "r1", agentId: "sub-1", title: "Docs", tasks: [task], state, createdAt: at(10 * 60_000), sentAt: state === "sent" ? at(60_000) : null, activityAt: null, settledAt: null });
+  const mains: Record<string, Batch[]> = Object.fromEntries(Object.entries(BATCHES).map(([k, bs]) => [k, bs.map(b => ({ ...b, tasks: b.tasks.map(t => t.kind === "conflict" ? { ...t, key: "conflict:example/app#2", target: "example/app#2" } : t) }))]));
+  const failures: string[] = [];
+  let sending = 0;
+  for (const state of ["queued", "sending", "sent"] as const) for (const [agent, a] of Object.entries(AGENTS)) for (const [b, batches] of Object.entries(mains)) for (const [t, obligations] of Object.entries(TASKS)) for (const hold of [null, "Paused: the agent stopped"]) {
+    const w = workspace({ ...a, enable_auto_sends: true, prs: [red(), other()], batches: batches.map(x => ({ ...x })), obligations, taskAgents: TASK_AGENTS[t], hold, ownerRepairs: [repair(state)] });
+    for (const v of violations(w, clock)) if (failures.length < 10) failures.push(`${v.id} · ${state} agent=${agent} batch=${b} tasks=${t} hold=${!!hold} · ${v.detail}`);
+    if (trackedGroup(w, clock) === "sending") sending++;
+  }
+  assert.deepEqual(failures, []);
+  assert.ok(sending > 100, "the grid reaches Sending");
+  const w = (state: Parameters<typeof repair>[0]) => workspace({ enable_auto_sends: true, prs: [red()], ownerRepairs: [repair(state)] });
+  assert.deepEqual(liveLine(w("queued"), clock), { icon: "waiting", text: "1 repair queued for Docs", since: null });
+  assert.equal(liveLine(w("sending"), clock).text, "1 repair queued for Docs", "on the queue is not out yet");
+  assert.equal(liveLine(w("sent"), clock).text, "Docs is working on 1 repair");
+  assert.deepEqual([summary(w("queued"), clock), summary(w("sent"), clock)].map(s => [s.status, s.reason]), [["active", "1 repair queued for Docs"], ["handling", "1 repair sent to Docs"]]);
+  assert.equal(stackBar(w("sent"), clock).segments[0]!.tone, "pending");
+  assert.equal(stackBar(w("returned"), clock).segments[0]!.tone, "danger", "nobody has it");
+  assert.notEqual(trackedGroup(w("returned"), clock), "sending");
+  const two = workspace({ enable_auto_sends: true, prs: [red()], ownerRepairs: [repair("sent")], batches: [{ ...batch("repairs", "pending") }] });
+  assert.deepEqual(violations(two, clock).map(v => v.id), ["one-agent-per-pr"]);
 });
 
 /** wks_2222222222222222, 2026-11-10: merged and deployed, both tasks done, agent idle, a Done check queued. */
