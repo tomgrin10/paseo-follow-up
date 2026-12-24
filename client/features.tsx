@@ -76,10 +76,10 @@ export function useFeature(id: FeatureId, host: LineHost | null = null): { state
  * The feature's switch, first in its settings section: its name, one line (what it does while on, what off stops while
  * off) and the switch. `label` overrides the row's words where the section already names the feature.
  */
-export function FeatureSwitch({ id, label, host, look }: { id: FeatureId; label?: string; host?: LineHost | null; /** One option of a row (client/settings-rows.tsx) instead of a card of its own. */ look?: { theme: Theme; compact: boolean; lead?: boolean } }) {
+export function FeatureSwitch({ id, label, host, look }: { id: FeatureId; label?: string; host?: LineHost | null; /** One option of a row (client/settings-rows.tsx) instead of a card of its own. */ look?: { theme: Theme; compact: boolean; lead?: boolean; /** Its name says it all. */ bare?: boolean } }) {
   const f = useFeature(id, host);
   const def = featureById(id)!;
-  if (look) return <SubRow {...look} testID={`feature-switch-${id}`} label={label ?? def.label} hint={f.on ? def.does : def.off}><Switch theme={look.theme} compact={look.compact} label="" accessibilityLabel={label ?? def.label} value={f.on} onChange={f.set} /></SubRow>;
+  if (look) return <SubRow theme={look.theme} compact={look.compact} lead={look.lead} testID={`feature-switch-${id}`} label={label ?? def.label} hint={look.bare ? undefined : f.on ? def.does : def.off}><Switch theme={look.theme} compact={look.compact} label="" accessibilityLabel={label ?? def.label} value={f.on} onChange={f.set} /></SubRow>;
   return <SettingsCard testID={`feature-switch-${id}`}>
     <SettingsSwitch label={label ?? def.label} hint={f.on ? def.does : def.off} value={f.on} disabled={f.busy} onValueChange={on => f.set(on)} />
   </SettingsCard>;

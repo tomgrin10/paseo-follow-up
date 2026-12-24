@@ -117,11 +117,11 @@ export const ROLE_DEFAULTS: Record<AgentRole, Omit<RoleConfig, "role" | "isDefau
 
 /** Each job's name and what it does: the one copy setup's step, Settings -> Agents and agent tools share. */
 export const ROLE_INFO: Record<AgentRole, { title: string; does: string }> = {
-  about: { title: "Summaries", does: "One sentence under each workspace's title saying what it's for." },
-  overseer: { title: "Assistant", does: "One agent you ask about all your workspaces, from Home's search. Starts only when you click Start on Home." },
-  recovery: { title: "Recovery", does: "Rebuilds a workspace's tracking when Follow-up lost track of it. Runs only when you ask." },
-  ranker: { title: "AI priority", does: "Sorts Home by what matters most, from the sources you connect (Linear, Slack, GitHub review requests). About hourly on workdays." },
-  dispatch: { title: NEW_WORK, does: `Starts the work you begin from ${NEW_NAME}, unless an action picks its own agent.` },
+  about: { title: "Summaries", does: "One line under each workspace's title, saying what it's for." },
+  overseer: { title: "Assistant", does: "Answers you about everything here, once you start it on Home." },
+  recovery: { title: "Recovery", does: "Rebuilds a lost workspace, when you ask." },
+  ranker: { title: "AI priority", does: "Puts Home in order, from the sources you connect." },
+  dispatch: { title: NEW_WORK, does: "Starts the work you ask for, unless an action picks its own agent." },
 };
 
 /**

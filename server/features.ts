@@ -60,7 +60,7 @@ export class FeatureSwitches {
     const f = featureById(id);
     if (!f) throw new Error(`No feature ${id}. Features: ${FEATURES.map(x => x.id).join(", ")}.`);
     // On inside a switch that is off would read as done and change nothing.
-    if (on && f.part && !await this.on(f.part as FeatureId)) throw new Error(`${f.label} is part of ${featureById(f.part)!.label}, which is off. Turn on ${f.part} first.`);
+    if (on && f.part && !await this.on(f.part)) throw new Error(`${f.label} is part of ${featureById(f.part)!.label}, which is off. Turn on ${f.part} first.`);
     if (f.store === "agents") await this.d.writeAgents(f.field, on); else await this.d.writeDisplay(f.field, on);
     const states = await this.states();
     const now: [FeatureId, boolean][] = [[id, on], ...featureParts(id).map((p): [FeatureId, boolean] => [p.id, states.find(s => s.id === p.id)!.on])];

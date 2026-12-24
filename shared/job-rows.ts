@@ -7,7 +7,7 @@ import { NEW_NAME } from "./new-name";
  * One job row, as Settings → Agents shows it (client/job-rows.tsx renders it).
  * Everything a row says comes from here (tests/job-rows.test.ts).
  */
-export const SETTINGS_ORDER: readonly AgentRole[] = ["about", "overseer", "dispatch", "recovery", "ranker"];
+export const SETTINGS_ORDER: readonly AgentRole[] = ["overseer", "ranker", "about", "dispatch", "recovery"];
 
 type RoleView = AgentSettingsView["roles"][number];
 export type JobRowModel = {

@@ -6,7 +6,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { REVIEW_DAYS, REVIEW_FIRST, type ArchiveReviewSetting } from "../shared/archive-review";
 import { agentSettingsRpc, followSettingsRpc, projectSettingsRpc, setFeatureRpc, setFollowSettingsRpc, setProjectTrackingRpc } from "../shared/contracts";
 import { displayPreferences, trustBypassEnabled } from "../shared/display";
-import { featureParts, type FeatureId } from "../shared/features.mjs";
+import { featureParts } from "../shared/features.mjs";
 import { dateText } from "../shared/kept-intl";
 import { applyFollowChange, autoSendWrites, mergeFollowWrites } from "../shared/onboarding";
 import { OUTSIDE_RUNS_GUIDE, runsSettingsCopy } from "../shared/outside-run";
@@ -179,7 +179,7 @@ function AlsoForFollowed({ theme, compact, value, workspaces, apply, done }: Loo
   </View></SubBody>;
 }
 
-const PARTS = featureParts("tasks").map(p => p.id as FeatureId);
+const PARTS = featureParts("tasks").map(p => p.id);
 
 /** Keep tasks moving: one switch over its parts. A part someone turned off stays off, and the row says how many are. */
 function TasksRow({ theme, compact }: Look) {
@@ -219,7 +219,7 @@ function QuestionRow({ theme, compact, settings }: Look & { settings: Questions 
 }
 
 /** What few people change. The fold's words are the values themselves, and it counts the ones that aren't as they came. */
-function MoreRows({ theme, compact, data, change, questions }: Look & { data: FollowData; change: Follow["change"]; questions: Questions }) {
+export function MoreRows({ theme, compact, data, change, questions }: Look & { data: FollowData; change: Follow["change"]; questions: Questions }) {
   const tr = useText(); const toast = useToast(); const look = { theme, compact };
   const read = useRpc(agentSettingsRpc);
   const agents = useQuery({ queryKey: agentSettingsKey, queryFn: () => read({ catalog: true }), staleTime: 5 * 60_000 }).data;

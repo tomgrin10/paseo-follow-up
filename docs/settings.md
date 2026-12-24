@@ -405,7 +405,7 @@ First, pick where it lives:
   - Connect, What Follow-up needs: the checks above (`setupChecks`: the agent tools row only when the tools fail; the
     working fallback through an extra process is a note in Settings and `onboarding_checks`, not on this page).
   - Choose, What Follow-up may do on its own: With your agents (Send fixes to agents on their own, applied to every
-    followed workspace; Ask agents to say what they need; Approve prompts for agents in Bypass or Full access, off on
+    followed workspace; Ask agents to say what they need; Approve prompts for agents with full access, off on
     a fresh install, `trustBypassEnabled`; While a question is open) and In the background (Follow every workspace,
     Summaries as a switch with its cost, `ROLE_COST`; Updates: Tell me first, where it starts, or Install automatically).
   - Done: what is now true, Try next (Home, the pill, search) and More you can turn on: Dispatch, the Assistant,

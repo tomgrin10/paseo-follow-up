@@ -135,7 +135,7 @@ Tests: `tests/main-claim.test.ts`, `tests/main-handover.test.ts`.
    - Auto-send is on, nothing is held, and the agent isn't dormant or gone.
    - The batch has no completion check.
    - The main agent was in use within the active window (the developer's message or its own work, invariant 1;
-     `activeWindowDays`, Settings → Agents → Advanced; else
+     `activeWindowDays`, Settings → Agents, in its fold; else
      `sendWait` is `stale` and it waits for their Send). Whether Paseo has it loaded doesn't matter (Q177): the send
      resumes it.
    - Fewer than `maxAutoSends` Auto-send turns run across all workspaces (invariant 133; else `sendWait` is `limit`,

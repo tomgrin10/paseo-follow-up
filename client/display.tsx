@@ -3,25 +3,24 @@ import type { PluginClientContext, PluginSidebarItemContribution, PluginSurfaceP
 import { useSettings } from "@getpaseo/plugin/client";
 import { useRoutedRpc as useRpc } from "./fleet";
 import { useQuery } from "@tanstack/react-query";
-import { displayFeed, inboxListRpc, trustBypassRpc } from "../shared/contracts";
+import { displayFeed, inboxListRpc } from "../shared/contracts";
 import { SettingsSkeleton } from "./settings-skeleton";
 import { openFeed } from "./feeds";
 import { SettingsAction, SettingsCard, SettingsRow, SettingsSection, SettingsSelect, SettingsSwitch } from "@getpaseo/plugin/client/ui";
 import { useKeyBadge } from "./key-badge";
 import { NEW_ACTION, SEARCH_ACTION } from "./anywhere-actions";
 import { isMac, searchShortcutOf, searchShortcutOptions, type SearchShortcut , isDesktopApp, newShortcutHint, newShortcutOptions, newShortcutPreset, type NewShortcut} from "../shared/search-key";
-import { useEffect, type ReactElement, type ReactNode } from "react";
+import { useEffect, type ReactElement } from "react";
 import { Platform, View } from "react-native";
 import { Text } from "./text";
 import { sharedRead } from "./shared-read";
-import { followUpRowOn, trustBypassEnabled, DEFAULT_OPEN_WORKSPACE_ON, headerButtonOpens, type HeaderButtonOpens, displayPreferences, displayRpc, trustCountText, type OpenWorkspaceOn } from "../shared/display";
+import { followUpRowOn, DEFAULT_OPEN_WORKSPACE_ON, headerButtonOpens, type HeaderButtonOpens, displayPreferences, displayRpc, type OpenWorkspaceOn } from "../shared/display";
 import { sidebarVisibility } from "./sidebar-visibility";
 import { SidebarSetup } from "./sidebar-rows";
 import { AgentsPillSetup } from "./agent-tree";
 import { appVisible, onVisible } from "./visibility";
 import { NEW_NAME, NEW_ROW } from "../shared/new-name";
 import { useFeatureOn } from "./features";
-import { useOnboarding } from "./onboarding-read";
 import { isLanguageChoice, languageOptions, languageRowShown, localesNow, SAME_AS_PASEO } from "../shared/i18n";
 import { useAppLocale, useText } from "./i18n";
 import { recallLastKnown, registerLastKnown } from "./last-known";
@@ -46,43 +45,6 @@ export function briefShareText(stats: { days: number; total: number; tool: numbe
   const pct = Math.round((stats.tool / stats.total) * 100);
   const rest = [stats.structured ? tr("settings.display.fromAPermissionPauseErrorOrPR", { structuredTurns: stats.structured }) : "", stats.fallback ? tr("settings.display.withNothingStated", { fallbackTurns: stats.fallback }) : ""].filter(Boolean).join(", ");
   return tr("settings.display.lastDaysAgentsStatedWhatTheyNeed", { days: stats.days, statedTurns: stats.tool, totalTurns: stats.total, percent: pct, details: rest ? ` ${rest[0].toUpperCase()}${rest.slice(1)}.` : "" });
-}
-
-function TrustCount({ theme, inCard = false }: Pick<PluginSurfaceProps, "theme"> & { inCard?: boolean }) {
-  const read = useRpc(trustBypassRpc);
-  const stats = useQuery({ queryKey: ["follow-up", "trust-bypass"], queryFn: () => read({}), refetchInterval: 60_000 });
-  const text = trustCountText(stats.data);
-  if (!text) return null;
-  return <View style={inCard ? { paddingHorizontal: 16, paddingVertical: 10 } : { paddingHorizontal: 4 }}>
-    <Text numberOfLines={1} style={{ color: theme.colors.foregroundMuted, fontSize: 12, lineHeight: 17 }}>{text}</Text>
-  </View>;
-}
-
-/**
- * The Overseer and AI priority switches, at the top of their cards in Settings → Agents. Same Display preferences as
- * before (enable_overseer, enable_ranker); only where they show moved.
- */
-/**
- * Settings → Agents → With your agents (2.9): the two Display switches that act on agents, under the question mode.
- * Ask agents to say what they need (the nudge, an extra short turn) was in Chats & display; Approve prompts for agents in
- * Bypass or Full access (trust bypass, with how many it approved) was Following → Permissions. Same fields as before.
- * Trust bypass reads the install's default while unset (`trustBypassEnabled`: off on a fresh install, on for an upgrade).
- */
-export function AgentDisplaySwitches({ theme }: Pick<PluginSurfaceProps, "theme">) {
-  const tr = useText();
-  const settings = useSettings(displayPreferences);
-  const install = useOnboarding().data?.install ?? null;
-  if (settings.status !== "ready") return null;
-  const trust = trustBypassEnabled(settings.values, install);
-  return <>
-    <SettingsCard>
-      <SettingsSwitch label={tr("settings.agents.askAgentsToSayWhatTheyNeed")} hint={tr("settings.hints.briefNudge")} value={settings.values.enable_brief_nudge} disabled={settings.saving || !settings.values.enable_inbox} onValueChange={enable_brief_nudge => void settings.save({ ...settings.values, enable_brief_nudge }, settings.revision)} />
-      <SettingsSwitch label={tr("settings.agents.approvePromptsForAgentsInBypassOr")} hint={tr("settings.agents.claudeCodeInBypassAndCodexIn")} value={trust} disabled={settings.saving}
-        onValueChange={enable_trust_bypass => void settings.save({ ...settings.values, enable_trust_bypass }, settings.revision)} />
-      {trust && <TrustCount theme={theme} inCard />}
-    </SettingsCard>
-    {settings.saveError && <Text accessibilityRole="alert" style={{ color: theme.colors.statusDanger }}>{settings.saveError}</Text>}
-  </>;
 }
 
 /**

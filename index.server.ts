@@ -4301,7 +4301,7 @@ export default function contribute(host: PluginServerContext) {
     return row ? [row] : [];
   };
   // one-row-for-old-tasks (shared/still-needed.ts): every quiet open task on this host in one row, built on each read
-  // from the tasks and Settings -> Agents -> Ask about tasks untouched for. Landed work closes itself's tasks are left
+  // from the tasks and Settings -> Agents -> Ask about tasks nobody touched for. Landed work closes itself's tasks are left
   // to it while it writes (not its dry run).
   const stillNeededSaved = async (now = Date.now()) => { try { const s = await questionSettings.read(); return stillNeededValues(s.status === "ready" ? s.values as Record<string, unknown> : null, now); } catch { return stillNeededValues(null, now); } };
   const stillNeededSetting = async () => stillNeededDays((await stillNeededSaved()).still_needed_after);
@@ -4402,7 +4402,7 @@ export default function contribute(host: PluginServerContext) {
       return result;
     },
   };
-  // Settings -> Agents -> While a question is open, the host document `questions` (invariant 437): agents read and set it
+  // Settings -> Agents -> While a question waits for you, the host document `questions` (invariant 437): agents read and set it
   // through question_settings and set_question_mode, written through the host's settings RPC as the screen writes it.
   const questionsBridge = {
     async read() { const state = await questionSettings.read(); if (state.status !== "ready") throw new Error(`The question setting can't be read: ${state.error}`); return { revision: state.revision, values: state.values as Record<string, unknown> }; },

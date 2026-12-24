@@ -140,7 +140,7 @@ test("every feature has an id, a label, a stored field, gates and a default that
   for (const f of FEATURES) {
     assert.ok(!ids.has(f.id), `one row per feature: ${f.id}`); ids.add(f.id);
     assert.match(f.field, /^enable_/, "boolean settings use positive enable_ names");
-    assert.ok(f.gates.length, `${f.id} gates something`);
+    assert.ok(f.gates.length || FEATURES.some(p => p.part === f.id), `${f.id} gates something, itself or through its parts`);
     for (const g of f.gates) assert.equal(featureOfGate(g.id)?.id, f.id, `${g.id} is named after its feature`);
     if (f.store === "display") assert.ok(DISPLAY_KEYS.includes(f.field), `${f.field} is a Display field, so set_display and the Display feed carry it`);
     // Unknown is on: a document saved before the switch existed reads on. A feature that starts off (Issue triage,
@@ -228,7 +228,7 @@ test("one RPC and one agent action for every switch: Settings, the usage page an
   const jobs = await src("client/job-rows.tsx");
   assert.doesNotMatch(jobs, /display\.save\(\{ \.\.\.display\.values, \[field\]/, "the job rows' switches go through set-feature");
   assert.match(jobs, /features\.change\.mutate\(\{ id: field, on: v \}\)/);
-  const agents = await src("client/agents.tsx");
+  const agents = await src("client/agents-page.tsx");
   assert.match(agents, /write\(\{ id: "wait", on \}\)/);
   assert.match(agents, /write\(\{ id: "progress", on \}\)/);
   for (const [file, id] of [["client/new-settings.tsx", "dispatch"]] as const) {

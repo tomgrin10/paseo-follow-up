@@ -370,16 +370,16 @@ function ChooseStep({ theme, compact, held, install, updates }: { theme: Theme; 
       <GroupTitle c={c} title="With your agents" line="What Follow-up sends to your agents, or answers for them." />
       {follow.error && <Text accessibilityRole="alert" style={[t.meta, { color: c.statusDanger }]}>{errorText(follow.error)}</Text>}
       <Panel c={c}>
-        <SwitchRow first theme={theme} compact={compact} label="Send fixes to agents on their own" value={data?.enable_auto_sends_default ?? null}
+        <SwitchRow first theme={theme} compact={compact} label="Send fixes to agents" value={data?.enable_auto_sends_default ?? null}
           hint={`Review comments and failed checks that arrive go to the agent that made the PR once it's idle. Each fix is one turn of that agent.${held ? " Nothing goes until you finish setup." : ""}`}
           onChange={v => change.mutate(autoSendWrites(v, list))} />
-        <SwitchRow theme={theme} compact={compact} label="Ask agents to say what they need" value={values ? values.enable_brief_nudge !== false : null}
+        <SwitchRow theme={theme} compact={compact} label="Ask agents what they need from you" value={values ? values.enable_brief_nudge !== false : null}
           hint={BRIEF_NUDGE_SETUP_HINT}
           onChange={v => saveDisplay({ enable_brief_nudge: v })} />
-        <SwitchRow theme={theme} compact={compact} label="Approve prompts for agents in Bypass or Full access" value={values ? trustBypassEnabled(values, install) : null}
+        <SwitchRow theme={theme} compact={compact} label="Approve prompts for agents with full access" value={values ? trustBypassEnabled(values, install) : null}
           hint="Agents you started in Bypass (Claude Code) or Full access (Codex) still stop on some tool prompts. Follow-up approves those and logs each one. Questions and plan approvals still come to you."
           onChange={v => saveDisplay({ enable_trust_bypass: v })} />
-        <ChoiceRow<QuestionMode> theme={theme} compact={compact} label="While a question is open"
+        <ChoiceRow<QuestionMode> theme={theme} compact={compact} label="While a question waits for you"
           hint={questions.status === "ready" ? QUESTION_MODE_RULES[questions.values.mode].hint : "What agents do after they ask you something, until you answer."}
           value={questions.status === "ready" ? questions.values.mode : null} disabled={questions.status === "ready" && questions.saving}
           options={QUESTION_MODES.map(m => ({ value: m, label: QUESTION_MODE_RULES[m].label }))}

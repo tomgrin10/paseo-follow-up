@@ -26,7 +26,7 @@ export const WAIT_NO_TOOLS_NOTE = "Paseo's agent tools are off on this host (dae
  * switch is named for what it still controls there: the hook's "background it, end the turn" guidance.
  */
 export const WAIT_HOST_NOTE = "Paseo runs background jobs itself. It shows them with Stop and wakes the agent when one finishes.";
-export const WAIT_HOST_TITLE = "Use Paseo background jobs";
+export const WAIT_HOST_TITLE = "Let long commands run in the background";
 /** The switch's label and hint for this host: Wait's own on Paseo 0.15, the host's on 0.16. */
 export function waitSwitchCopy(status: WaitStatus | null | undefined): { title: string; hint: string } {
   return status?.host ? { title: WAIT_HOST_TITLE, hint: english("settings.hints.waitHost") } : { title: WAIT_TITLE, hint: WAIT_HINT };

@@ -63,19 +63,21 @@ function RowHead({ theme, compact, title, mark, line, tone, controls, wide, slot
 export const Row = (p: RowProps) => <RowHead {...p} />;
 
 /** A row whose own options open under it; open or closed is kept per device, like every fold. `opener`: a button that says what is inside (Set up), in the chevron's place while it's closed. */
-export function OpenRow({ id, children, startOpen = false, ...p }: RowProps & { id: string; startOpen?: boolean; opener?: ReactNode; children: ReactNode }) {
+export function OpenRow({ id, children, startOpen = false, closed = false, ...p }: RowProps & { id: string; startOpen?: boolean; /** Nothing to set inside while it is off: one row, no chevron. */ closed?: boolean; opener?: ReactNode; children: ReactNode }) {
   const { open, toggle } = useFold(id, startOpen);
+  if (closed) return <RowHead {...p} slot />;
   return <><RowHead {...p} open={open} onToggle={toggle} />{open && children}</>;
 }
 
 /** One option of the row above it. `below`: a control that needs the whole width. */
-export function SubRow({ theme, compact, label, hint, children, below, testID, lead = false }: Look & { label: string; hint?: ReactNode; children?: ReactNode; below?: ReactNode; testID?: string;
-  /** For Settings search alone: the fold it sits in, where that row's id is data. */ fold?: string; /** Kept out of search: one thing's own row (a person's messages), not a setting. */ unlisted?: boolean; /** A row of its own, not one under another. */ lead?: boolean }) {
+export function SubRow({ theme, compact, label, hint, children, below, testID, lead = false, slot = false }: Look & { label: string; hint?: ReactNode; children?: ReactNode; below?: ReactNode; testID?: string;
+  /** For Settings search alone: the fold it sits in, where that row's id is data. */ fold?: string; /** Kept out of search: one thing's own row (a person's messages), not a setting. */ unlisted?: boolean; /** A row of its own, not one under another. */ lead?: boolean; /** As a row's. */ slot?: boolean }) {
   const c = theme.colors; const t = text(c, compact);
   return <View testID={testID} style={[pad(compact), { borderTopWidth: 1, borderTopColor: c.border, gap: 8 }, lead ? null : { paddingLeft: compact ? 22 : 56 }]}>
     <View style={{ flexDirection: "row", alignItems: "center", gap: 10 }}>
       <View style={{ flex: 1, minWidth: 0, gap: 1 }}><Text style={rowTitle(t)}>{label}</Text>{!!hint && <Text style={t.meta}>{hint}</Text>}</View>
       {children}
+      {slot && <View style={{ width: compact ? 44 : 28 }} />}
     </View>
     {below}
   </View>;

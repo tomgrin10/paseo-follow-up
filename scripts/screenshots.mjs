@@ -813,7 +813,7 @@ const SENDING_STATES = [
     steps: [rpc("follow.enroll", { goal: "APP-190 Refund reason codes" }), rpc("follow.register-pr", { repo: "example/app", number: 248, stack: "Refund reasons" }),
       msg("Opened example/app#248. The backfill needs a one-off script on staging."),
       { permission: { name: "Bash", title: "Run the refund backfill on staging", input: { command: "pnpm refunds:backfill --env staging" } } }] },
-  // Invariant 133: with Repairs at once at 1, Tax rates' agent works on the repair Auto-send sent (its turn held open),
+  // Invariant 133: with Fixes sent at once at 1, Tax rates' agent works on the repair Auto-send sent (its turn held open),
   // so Coupon codes' repair waits for that turn.
   { key: "sd-hold", title: "Tax rates", minute: 149, prompt: "APP-192: read tax rates from the new rates table.", flag: false,
     steps: [rpc("follow.enroll", { goal: "APP-192 Tax rates table" }), rpc("follow.register-pr", { repo: "example/app", number: 244, stack: "Tax rates" }), msg("Opened example/app#244.")] },
@@ -1031,7 +1031,7 @@ const ONE_ROW_STATES = [
 /**
  * restack-waiting only (invariant 463, a-held-send-says-since-when): every name and number invented (acme/app #41-#45).
  * acme-search-filters' main agent works (its turn held open) when #41 merges, so #42's restack waits for that turn
- * (the muted Waiting badge). With Repairs at once at 1, acme-invoices' conflict fix goes out and its agent keeps working
+ * (the muted Waiting badge). With Fixes sent at once at 1, acme-invoices' conflict fix goes out and its agent keeps working
  * on it, so acme-gift-cards' conflict fix waits for a free turn (the amber badge).
  */
 const RESTACK_WAIT_STATES = [
@@ -3374,6 +3374,12 @@ async function openSettingsRow(page, name) {
   const chevron = verb => page.getByRole("button", { name: `${verb} ${name}'s settings`, exact: true }).filter({ visible: true }).first();
   await chevron("Show").or(chevron("Hide")).first().waitFor({ timeout: 60_000 });
   if (await chevron("Show").count()) { await chevron("Show").click(); await chevron("Hide").waitFor(); }
+}
+/** Opens a settings page's fold, whose words are the values inside it. */
+async function openSettingsFold(page, name) {
+  const fold = page.getByRole("button", { name }).filter({ visible: true }).first();
+  await fold.waitFor({ timeout: 60_000 });
+  if (await fold.getAttribute("aria-expanded") !== "true") await fold.click();
 }
 /** The sidebar shot's window: every group of the fixture fits, down to Quiet, and the chat beside it lays out whole. */
 const SIDEBAR = { width: 960, height: 1060 };
@@ -8458,6 +8464,7 @@ const kit = {
   openChat,
   openHome,
   openSettingsAt,
+  openSettingsFold,
   openSettingsRow,
   get ORIGIN() { return ORIGIN; }, set ORIGIN(v) { ORIGIN = v; },
   out,
