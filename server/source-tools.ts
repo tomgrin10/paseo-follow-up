@@ -95,6 +95,8 @@ export class SourceDirectory {
 
   /** The agent reader that serves a host without mcpproxy (the worker sets it once; tests may leave it unset). */
   useAgent(reader: AgentReader | null): void { this.agent = reader; }
+  /** Claude Code's server list failed while another CLI's answered: why (the agent reader). */
+  listError(): string | null { return this.found?.host === "agent" ? this.agent?.listError?.() ?? null : null; }
   /** The MCP endpoint host (the worker sets it once; it serves only while an endpoint is set). */
   useHttp(host: HttpMcpHost | null): void { this.http = host; }
   /** MCP Proxy's endpoint, read beside the usual host while it is linked (the worker sets it once). */

@@ -24,7 +24,11 @@ import { lazySchema } from "./lazy-schema";
 /** `listed` (the agent reader): false while no turn has looked at the server's tools yet; turning it on lists it. */
 export type Upstream = { host?: SourceHost; connector?: boolean; listed?: boolean; name: string; enabled: boolean; connected: boolean; authenticated: boolean; oauth: boolean; quarantined: boolean; action: string | null; summary: string | null; tools: number;
   /** The agent reader's last listing of this server failed. The tools listed before are kept, and reads go on. */
-  listError?: string | null };
+  listError?: string | null;
+  /** Its CLI's server list failed, so nothing says whether it is reachable now: why. */
+  unchecked?: string;
+  /** Its listing waits for room in the hour's budget until then (ISO). */
+  heldUntil?: string };
 /** A read-only tool, from `mcpproxy tools list --risk read -o json` or the agent reader's listing: its inputs, and (for Ask's planner and its argument check) each input's type and description. */
 export type ReadTool = { server: string; name: string; description: string; props: string[]; required: string[]; params?: Record<string, ToolParam> };
 /** One input of a read tool: its JSON type, an array's item type, the values it allows (shared/tool-args.ts shapes and checks a call by these). */
@@ -369,6 +373,8 @@ export const briefSourceSchema = lazySchema(() => z.object({
   live: z.enum(SOURCE_HEALTH).optional(),
   /** One short line: why it isn't ok, or what it read. */
   detail: z.string().nullable(),
+  /** Its background read or listing waits for room until then (ISO); `detail` says for what. Held is not failed. */
+  heldUntil: z.string().nullable().optional(),
   /** A command that fixes it (a sign-in), shown to copy. */
   command: z.string().nullable(),
   /** When the brief last read it (ok or not). */
@@ -379,7 +385,7 @@ export const briefSourceSchema = lazySchema(() => z.object({
 }));
 export type BriefSource = z.infer<typeof briefSourceSchema>;
 /** What the store keeps of an Ask: the morning-brief file's `sources.asked[id]`. */
-export type AskedEntry = { at: string; preview: boolean; items: AskItem[]; calls: AskCall[]; error: string | null };
+export type AskedEntry = { at: string; preview: boolean; items: AskItem[]; calls: AskCall[]; error: string | null; /** This morning's ask waits for room until then (ISO), and why; the rest is the ask before it. */ held?: { until: string; why: string } | null };
 export const ASK_COST = "up to 3 lookups and usually one quick model call a morning";
 
 /** What the last read of a source said, kept by the reader (the ranker, the sweep, a Retry). */
@@ -398,6 +404,7 @@ export function upstreamHealth(u: Upstream | undefined): { health: SourceHealthS
   // The MCP endpoint lists only what it can reach: a listed server is connected.
   if (u.host === "http") return u.connected ? { health: "ok", detail: null } : { health: "failed", detail: u.summary ?? "Not connected." };
   if (u.host === "claude") {
+    if (u.unchecked) return { health: "failed", detail: u.unchecked };
     if (u.action === "login") return { health: "sign-in", detail: u.connector ? "Needs a sign-in: connect it in claude.ai's Connectors settings." : "Needs a sign-in: run /mcp in Claude Code and pick it." };
     if (u.action === "pending") return { health: "failed", detail: "Claude Code hasn't checked it: approve it, or trust its folder, in Claude Code." };
     if (!u.connected) return { health: "failed", detail: "Claude Code couldn't connect to it." };
@@ -458,11 +465,12 @@ export function briefSources(input: {
       // A server turned on before it was listed lands here with no preview: off until previewed (ask-is-validated).
       const on = (input.on[id] ?? false) && (!input.defaultsOff || !!asked);
       const health = !on ? "off" : up.health !== "ok" ? up.health : unlisted || (asked?.error && !asked.preview) ? "failed" : "ok";
-      const detail = !on ? null : up.health !== "ok" ? up.detail : asked?.error && !asked.preview ? asked.error : unlisted;
+      const held = on && health === "ok" ? asked?.held ?? null : null;
+      const detail = !on ? null : up.health !== "ok" ? up.detail : asked?.error && !asked.preview ? asked.error : unlisted ?? held?.why ?? null;
       rows.push({
         id, kind: "ask", recipe: null, label: server, server, via,
         adds: on ? "Asked each workday morning · a fast model picks the reads" : asked ? "Off · previewed, not on yet" : "Not read yet. Preview to see what it would add.",
-        cost: on ? ASK_COST : null, on, canToggle: true, health, live: up.health, detail, command: on && up.health === "sign-in" ? up.command ?? null : null, readAt: asked && !asked.preview ? asked.at : null, readTools: m.readTools,
+        cost: on ? ASK_COST : null, on, canToggle: true, health, live: up.health, detail, ...(held ? { heldUntil: held.until } : {}), command: on && up.health === "sign-in" ? up.command ?? null : null, readAt: asked && !asked.preview ? asked.at : null, readTools: m.readTools,
         asked: asked ? { at: asked.at, preview: asked.preview, items: asked.items, tools: [...new Set(asked.calls.map(c => c.tool))], error: asked.error, canTurnOn: !asked.error && (input.now ?? Date.now()) - Date.parse(asked.at) <= ASK.previewMs } : null,
       });
     } else {
@@ -473,7 +481,7 @@ export function briefSources(input: {
       const on = found && (input.on[id] ?? false);
       rows.push({
         id, kind: "skipped", recipe: null, label: server, server, via, adds: agent && u?.summary ? u.summary : "Only has tools that change things, so the brief stays away.",
-        cost: null, on, canToggle: found, health: up.health === "ok" ? (on ? "ok" : "off") : up.health, live: up.health, detail: up.health === "ok" || (agent && up.detail === u?.summary) ? null : up.detail, command: on && up.health === "sign-in" ? up.command ?? null : null, readAt: null, readTools: 0,
+        cost: null, on, canToggle: found, health: up.health === "ok" ? (on ? "ok" : "off") : up.health, live: up.health, ...(on && up.health === "ok" && u.heldUntil ? { heldUntil: u.heldUntil } : {}), detail: up.health === "ok" && on && u.heldUntil ? u.summary : up.health === "ok" || (agent && up.detail === u?.summary) ? null : up.detail, command: on && up.health === "sign-in" ? up.command ?? null : null, readAt: null, readTools: 0,
       });
     }
   }

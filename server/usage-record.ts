@@ -42,8 +42,8 @@ export class UsageRecord {
   }
 
   /** Whether one more background job fits the rolling hour. */
-  async ceiling(limits: { tokensPerHour: number; callsPerHour: number } = MODEL_CEILING): Promise<CeilingVerdict> {
-    return ceilingVerdict(await this.hour(), this.now(), limits);
+  async ceiling(limits: { tokensPerHour: number; callsPerHour: number } = MODEL_CEILING, keep?: { tokens: number; calls: number }): Promise<CeilingVerdict> {
+    return ceilingVerdict(await this.hour(), this.now(), limits, keep);
   }
   async countLastHour(match: (r: UsageRow) => boolean): Promise<number> {
     return countLastHour(await this.hour(), this.now(), match);

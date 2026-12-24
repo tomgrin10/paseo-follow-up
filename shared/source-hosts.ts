@@ -202,6 +202,27 @@ function resultText(v: unknown): string | null {
 }
 
 /**
+ * What Claude Code gives instead of a result over its output limit: a line naming the file that holds the whole one. It
+ * is the same on the stream as for the model, so it is never the read's data (one-read-keeps-the-budget). The file, or
+ * null when this is a result.
+ */
+export const savedResultFile = (text: string | null): string | null => /^Error: result \([\d,]+ characters[^)\n]*\) exceeds maximum allowed tokens\. Output has been saved to ([^\n]+?\.(?:txt|json))\.?(?:\n|$)/.exec(text ?? "")?.[1] ?? null;
+/** The tool results' texts on one line of the stream. */
+export function streamResults(line: string): string[] {
+  try {
+    const e = JSON.parse(line) as { type?: unknown; tool_use_result?: unknown; message?: { content?: unknown } };
+    if (e?.type !== "user") return [];
+    const content = Array.isArray(e.message?.content) ? e.message.content : [];
+    return [e.tool_use_result, ...content.map(b => (b as { content?: unknown } | null)?.content)].flatMap(v => resultText(v) ?? []);
+  } catch { return []; }
+}
+/** A saved result's text: the file is the text itself, or the reply's blocks as JSON when it had several. */
+export function savedResultText(file: string): string {
+  if (!/^\[\s*\{\s*"type":/.test(file)) return file;
+  try { return resultText(JSON.parse(file)) || file; } catch { return file; }
+}
+
+/**
  * `claude -p --output-format stream-json --verbose`: each assistant `tool_use` (its id, name, input), each user
  * `tool_result` with the event's `tool_use_result` (the full result), ToolSearch's `matches`, and the final `result`.
  */
