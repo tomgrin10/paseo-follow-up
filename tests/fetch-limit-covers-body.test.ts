@@ -106,12 +106,9 @@ test("the guard sees each shape of the bug, and none in a read inside its limit"
   ]) assert.deepEqual(clearsBeforeBody(f(good)), [], good);
 });
 
-/** The Slack and Telegram lines' own calls, fixed on fix/slack-voice-stability: drop both names once it is on main. */
-const FIXED_ELSEWHERE = new Set(["server/slack-api.ts", "server/telegram-api.ts"]);
-
 test("no server file clears a request's timer before it reads the body", () => {
   const files = [...(readdirSync("server", { recursive: true }) as string[]).filter(f => f.endsWith(".ts")).map(f => `server/${f}`), "index.server.ts"];
-  const found = files.filter(f => !FIXED_ELSEWHERE.has(f)).flatMap(f => {
+  const found = files.flatMap(f => {
     const source = readFileSync(f, "utf8");
     return source.includes("clearTimeout(") && source.includes("signal") ? clearsBeforeBody(source).map(line => `${f}:${line}`) : [];
   });
