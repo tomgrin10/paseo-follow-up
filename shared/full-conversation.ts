@@ -45,7 +45,7 @@ const isQuiet = (item: Item) => isErrorRow(item) || isStoppedNote(item) || item.
  */
 function compactionAt(items: readonly Item[], at: number): "running" | "unsure" | "done" | "failed" {
   if (items[at]!.status === "loading") return "running";
-  const next = items.slice(at + 1).find(i => i.type !== "plugin" && typeof i.pluginId !== "string");
+  const next = items.slice(at + 1).find(i => i.type !== "plugin" && typeof i.pluginId !== "string" && !isStoppedNote(i));
   return !next ? "unsure" : isErrorRow(next) ? "failed" : "done";
 }
 

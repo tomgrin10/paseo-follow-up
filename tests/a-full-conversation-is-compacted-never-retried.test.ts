@@ -314,6 +314,15 @@ test("a stopped prompt's error on the /compact turn is about an earlier message:
   assert.equal((await w.card())?.kind === "error" && (await w.card())!.state === "open", false, "no error card");
 });
 
+test("a stopped prompt's error behind a completed compaction says nothing about it: the provider's own error does, in either order", () => {
+  const row = (text: string): RowEntry => ({ item: { type: "assistant_message", text } });
+  const note = row("[System Error] prompt_check: the turn was stopped before its prompt was checked"), real = row(`[System Error] ${FULL}`);
+  const chat = (...behind: RowEntry[]): RowEntry[] => [{ item: { type: "user_message", text: "/compact", messageId: "c1" } }, { item: { type: "compaction", status: "completed" } }, ...behind];
+  for (const behind of [[note, real], [real, note]]) assert.deepEqual(compactionResult(chat(...behind), ["c1"]), { state: "failed", reason: FULL });
+  assert.deepEqual(compactionResult(chat(note), ["c1"]), { state: "done", sure: false }, "alone it is read once more");
+  assert.deepEqual(compactionResult(chat(note, row("There is room again.")), ["c1"]), { state: "done", sure: true });
+});
+
 test("a compaction that never ends comes back as a card", async t => {
   const w = await world(t, { compact: "hangs" });
   await stuck(w); await w.press(); await w.pass(COMPACT_MAX_MS + 2 * LOOK_MS);
