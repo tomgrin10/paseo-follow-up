@@ -15,6 +15,7 @@ const link = (url: string, text: string) => url === text ? esc(url) : `<a href="
 const optionLine = (o: { letter: string; label: string }, recommend?: string | null) => `${o.letter}. ${o.label}${recommend === o.letter ? " (Recommended)" : ""}`;
 
 export const botText = {
+  escaped: esc,
   /** How to pair, in telegram_act pair's and telegram_status's result (`pairing.say`); the Assistant passes it on word for word. */
   pairSteps: (bot: string, code: string) => `Tap this link on your phone, then tap Start. That's all: https://t.me/${bot}?start=${code}\nIf the link doesn't open, send the bot this code instead: ${code} (works for ${CODE_MINUTES} minutes).`,
   /** To someone not paired who wrote without a code (/start, or anything else), while pairing is possible. */

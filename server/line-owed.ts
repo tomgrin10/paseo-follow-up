@@ -1,0 +1,333 @@
+import { readFile } from "node:fs/promises";
+import { join } from "node:path";
+import type { ChannelId } from "../shared/channel-id";
+import type { ImageRef } from "../shared/images";
+import { zoned } from "../shared/linear-queue";
+import { quotaStop } from "../shared/quota-stop";
+import { conversationFull } from "../shared/full-words";
+import { PASEO_UNREACHABLE } from "../shared/queue";
+import { THREAD_MARK } from "../shared/agent-text.mjs";
+import { writeFileAtomic } from "./atomic-write";
+
+/**
+ * a-line-message-is-kept-until-answered (docs/channels.md#assistant-out): what the developer writes on Slack or Telegram
+ * is remembered here from before it is handed to the Assistant until the Assistant answered it.
+ *
+ * - **Answered**: the Assistant sent something in that conversation after it had the message, or finished the turn that
+ *   had it. Nothing else clears it.
+ * - **Kept and sent again**: a turn that failed or was stopped before that leaves it owed. It goes again, with a line
+ *   saying so, when the usage limit resets, else after 5, 15, 30, then every 60 minutes, and at once when the Assistant
+ *   finishes another turn. While Session Guard holds the turn, the turn it resumes is the one that counts.
+ * - **One plain line per outage and line**, written by Follow-up without AI: why, until when, and that the message is
+ *   kept. An outage ends when the Assistant finishes a turn. Behind a turn on something else for two minutes: one line
+ *   per turn that this message is next.
+ *
+ * `owed.json` is written before the hand-over, so a restart at any point knows what is owed. With nothing owed there is
+ * no timer, and without a line nothing here is loaded or read.
+ */
+export type OwedMessage = {
+  /** The message's key in the queue: the line's batch key, or an answer's (server/answers-back.ts). */
+  key: string; line: ChannelId;
+  /** The conversation on the line (a Slack DM, a Telegram chat) and Slack's thread, for the plain line. */
+  chat: string | null; thread: string | null;
+  text: string; images: ImageRef[];
+  /** One of Follow-up's notices about something they asked there (an agent's answer), not their own words. */
+  notice?: true;
+};
+type Stopped = { at: number; kind: "failed" | "canceled" | "unseen"; why: string | null; provider: string | null; until: number | null; planned: boolean };
+type Owed = OwedMessage & {
+  /** Since when it waits for a start: when it came, or when it was sent again. */
+  since: number;
+  /** When it reached the Assistant's chat; null while it hasn't. `behind`: Paseo queued it after the turn that ran then. */
+  left: number | null; behind?: true; agent: string | null;
+  /** The Assistant sent something in this conversation after it had it. */
+  spoke?: true;
+  stopped: Stopped | null;
+  /** When it goes again; `guarded`: someone else continues the turn; `free`: they no longer hold it. */
+  due: number | null; guarded?: true; free?: true; again: number;
+};
+type Line = { key: string; line: ChannelId; chat: string | null; thread: string | null; text: string };
+type State = { version: 1; owed: Owed[]; outage: { at: number; told: ChannelId[] } | null; busy: string[]; done: string[]; /** Lines to say that aren't out yet. */ lines: Line[] };
+
+export type OwedTurnEnd = { agent: string; startedAt: number | null; endedAt: number; kind: "completed" | "failed" | "canceled"; why: string | null; provider: string | null; /** Paseo stopped it to make room for a message Follow-up had just sent (invariant 247). */ forSend?: boolean };
+/** The queue's item for a key: whether it reached the chat, and when. Null: not in the queue (yet, or any more). */
+export type OwedItem = { state: "waiting" | "sent" | "cancelled" | "gone"; reason: string | null; leftAt: number | null; behind: boolean; to: string | null };
+
+export type LineOwedOptions = {
+  /** Follow-up's data folder. */
+  directory: string;
+  /** The Assistant's agent now. */
+  agent(): Promise<string | null>;
+  /** The turn it runs now; `at`: when it started, null when unknown (this worker started during it). */
+  turn(agent: string): { at: number | null } | null;
+  /** Why it can't take one until the developer changes something (off, another host), in words for them. */
+  away(): Promise<string | null>;
+  /** Hands one message to the Assistant through the queue, once per key; throws while it can't be handed over. */
+  send(message: { key: string; text: string; images: ImageRef[]; notice: boolean }): Promise<unknown>;
+  item(key: string): Promise<OwedItem | null>;
+  /** Session Guard holds this agent: until when, as far as it knows. */
+  guard(agent: string): Promise<{ until: number | null } | null>;
+  /** When this provider's usage limit resets. */
+  resets(provider: "claude" | "codex"): Promise<number | null>;
+  /** Whether this conversation is still the line's: null while the line isn't connected. */
+  theirs(line: ChannelId, chat: string | null): Promise<boolean | null>;
+  /** One plain line there, once per key, as text (no markup), through the line's redaction. */
+  post(line: ChannelId, chat: string | null, thread: string | null, text: string, key: string): Promise<void>;
+  /** Its images are done with. */
+  drop?(images: ImageRef[]): Promise<void>;
+  timeZone?: () => string | null;
+  now?: () => number;
+  /** Multiplies every wait (a harness runs faster). */
+  scale?: number;
+  log?: (line: string) => void;
+};
+
+export const OWED_FILE = "owed.json";
+/** Not started, or behind another turn, for this long: they hear it. */
+export const OWED_START_MS = 2 * 60_000;
+/** A stopped turn is looked at this much later: a turn that took its place, or Session Guard's record, is there by then. */
+export const OWED_SETTLE_MS = 15_000;
+export const OWED_AGAIN_MS = [5, 15, 30, 60].map(m => m * 60_000);
+const MINUTE = 60_000, GUARD_CHECK_MS = 5 * MINUTE, KEPT = 200;
+/** Every message sent again says so under its first line: Follow-up's words, never theirs (invariant 1282). */
+export const AGAIN_LINE = `${THREAD_MARK}Follow-up sends this again: your turn on it stopped before you answered. Don't repeat what you already did.`;
+export const againText = (text: string): string => { const at = text.indexOf("\n"); return at < 0 ? `${text}\n${AGAIN_LINE}` : `${text.slice(0, at)}\n\n${AGAIN_LINE}\n${text.slice(at + 1)}`; };
+const againKey = (o: Owed) => o.again ? `${o.key}:again:${o.again}` : o.key;
+
+export class LineOwed {
+  private state: State | null = null;
+  private lock: Promise<unknown> = Promise.resolve();
+  private timer: ReturnType<typeof setTimeout> | null = null;
+  private stopped = false;
+  private last: OwedTurnEnd | null = null;
+  private readonly now: () => number;
+  private readonly scale: number;
+  constructor(private readonly o: LineOwedOptions) { this.now = o.now ?? Date.now; this.scale = o.scale ?? 1; }
+
+  stop(): void { this.stopped = true; if (this.timer) clearTimeout(this.timer); this.timer = null; }
+  /** After a start: whatever was owed goes on. */
+  start(): Promise<void> { return this.change(() => undefined); }
+
+  /** A message is about to be handed over. Saved when this returns; the same key again changes nothing. */
+  took(m: OwedMessage): Promise<void> {
+    return this.change(s => {
+      if (s.done.includes(m.key) || s.owed.some(o => o.key === m.key)) return;
+      s.owed.push({ ...m, since: this.now(), left: null, agent: null, stopped: null, due: null, again: 0 });
+    }, true);
+  }
+  /** The queue settled something. */
+  settled(): Promise<void> { return this.change(() => undefined); }
+  /** The Assistant sent the developer something there itself; `thread` null: in the newest one. */
+  spoke(line: ChannelId, chat: string | null, thread: string | null): Promise<void> {
+    return this.change(s => {
+      const had = s.owed.filter(o => o.line === line && o.chat === chat && o.left !== null);
+      const to = thread ?? had.at(-1)?.thread ?? null;
+      for (const o of had) if (o.thread === to) o.spoke = true;
+    });
+  }
+  turnEnded(end: OwedTurnEnd): Promise<void> {
+    this.last = end;
+    return this.change(s => {
+      for (const o of [...s.owed]) this.ended(s, o, end);
+      if (end.kind === "completed") { s.outage = null; s.lines = []; }
+    });
+  }
+
+  /** What a finished turn means for one message. */
+  private ended(s: State, o: Owed, end: OwedTurnEnd): void {
+    if (o.left === null || o.agent !== end.agent || o.left > end.endedAt) return;
+    // The turn that ran when it came, and never had it: its own comes next.
+    if ((o.behind || end.forSend) && end.startedAt !== null && end.startedAt < o.left) return;
+    if (end.kind === "completed") {
+      if (!o.stopped || o.guarded) this.done(s, o);
+      else { o.due = this.now(); o.stopped.planned = true; } // it works again: what an earlier turn left goes now
+    } else if (o.spoke) this.done(s, o);
+    else o.stopped = { at: this.now(), kind: end.kind, why: end.why, provider: end.provider, until: null, planned: false };
+  }
+  private done(s: State, o: Owed): void {
+    s.owed = s.owed.filter(x => x !== o); s.done = [...s.done, o.key].slice(-KEPT);
+    if (o.images.length) void this.o.drop?.(o.images).catch(() => undefined);
+  }
+  /** Whether an image is still needed: the queue lets go of its images once they're sent. */
+  holds(imageId: string): boolean { return !!this.state?.owed.some(o => o.images.some(i => i.id === imageId)); }
+
+  /** One change at a time: what the queue knows first, then the change, what follows from it, one save and one timer. */
+  private change(fn: (s: State) => void, strict = false): Promise<void> {
+    const run = this.lock.then(async () => {
+      if (this.stopped) { if (strict) throw new Error("Follow-up is stopping."); return; }
+      const s = await this.read();
+      await this.queued(s);
+      fn(s);
+      await this.save(s);
+      await this.look(s).catch(error => this.later(error));
+    });
+    this.lock = run.catch(error => this.later(error));
+    return strict ? run : this.lock as Promise<void>;
+  }
+
+  private later(error: unknown): void {
+    this.o.log?.(`a message on a line still waits: ${why(error)}`);
+    if (this.state?.owed.length) this.arm(this.now() + MINUTE * this.scale);
+  }
+
+  /** Where each message that hasn't reached the chat is in the queue. */
+  private async queued(s: State): Promise<void> {
+    for (const o of [...s.owed]) {
+      if (o.left !== null) continue;
+      const item = await this.o.item(againKey(o));
+      if (!item) continue;
+      if (item.state === "sent") {
+        Object.assign(o, { left: item.leftAt ?? this.now(), agent: item.to ?? await this.o.agent(), ...(item.behind ? { behind: true } : {}) });
+        // A quick turn can end before its message settles here.
+        if (this.last && this.last.endedAt >= o.left! && (this.last.startedAt ?? Infinity) >= o.left! - 1000) this.ended(s, o, this.last);
+      } else if (item.state === "gone") {
+        // Its chat is gone (the Assistant was archived and starts again): the next one gets it.
+        Object.assign(o, { left: this.now(), agent: null, due: this.now(), stopped: { at: this.now(), kind: "unseen", why: null, provider: null, until: null, planned: true } });
+      } else if (item.state === "cancelled") this.done(s, o); // the developer cancelled it in Paseo
+    }
+  }
+
+  /** What is due now, then one timer for what comes next. */
+  private async look(s: State): Promise<void> {
+    if (!s.owed.length) { this.arm(Infinity); return; }
+    const now = this.now(), t = (ms: number) => ms * this.scale;
+    let next = Infinity;
+    const at = (when: number) => { next = Math.min(next, when); return when <= now; };
+    const agent = await this.o.agent(), turn = agent ? this.o.turn(agent) : null;
+    for (const o of [...s.owed]) {
+      const theirs = await this.o.theirs(o.line, o.chat);
+      if (theirs === false) { this.done(s, o); continue; } // the line is someone else's now
+      if (theirs === null) continue; // not connected: nothing to do, and no timer
+      at(now + t(GUARD_CHECK_MS));
+      if (o.left === null) await this.waiting(s, o, agent, turn, at, t);
+      else if (!o.stopped && !turn && at(o.left + t(OWED_START_MS))) {
+        // No turn, and none seen ending: it never started, or it ended while this worker didn't run.
+        if (o.spoke) this.done(s, o);
+        else o.stopped = { at: now - t(OWED_SETTLE_MS), kind: "unseen", why: null, provider: null, until: null, planned: false };
+      } else if (!o.stopped && turn && turn.at !== null && turn.at < o.left && at(o.since + t(OWED_START_MS))) this.behind(s, o, turn.at);
+      // A turn that runs now decides what a stopped one left.
+      if (o.stopped && !turn) {
+        if (!o.stopped.planned && at(o.stopped.at + t(OWED_SETTLE_MS))) await this.plan(s, o, agent, t);
+        if (o.due !== null && at(o.due)) await this.resend(s, o, agent, t);
+        if (o.due !== null) at(o.due);
+      }
+    }
+    await this.save(s);
+    for (const l of [...s.lines]) {
+      const theirs = await this.o.theirs(l.line, l.chat);
+      if (theirs === false) s.lines = s.lines.filter(x => x !== l);
+      if (!theirs) { at(now + t(MINUTE)); continue; }
+      try { await this.o.post(l.line, l.chat, l.thread, l.text, l.key); s.lines = s.lines.filter(x => x !== l); }
+      catch (error) { this.o.log?.(`a line about the Assistant waits: ${why(error)}`); at(now + t(MINUTE)); }
+    }
+    await this.save(s);
+    this.arm(next === Infinity ? next : Math.max(next, now + t(1000)));
+  }
+
+  /** It hasn't reached the Assistant's chat. */
+  private async waiting(s: State, o: Owed, agent: string | null, turn: { at: number | null } | null, at: (when: number) => boolean, t: (ms: number) => number): Promise<void> {
+    const item = await this.o.item(againKey(o));
+    // The line hands its own message over, and tries again by itself; one that goes again is ours to hand over.
+    if (!item && o.again) await this.send(o);
+    if (!at(o.since + t(OWED_START_MS))) return;
+    at(this.now() + t(MINUTE));
+    const away = item ? null : await this.o.away();
+    if (away) { this.tell(s, o, away, null); return; }
+    const guard = agent ? await this.o.guard(agent) : null;
+    if (guard) { this.tell(s, o, "The Assistant is paused at its usage limit", guard.until); return; }
+    if (item?.reason === PASEO_UNREACHABLE) { this.tell(s, o, "Follow-up can't reach Paseo right now.", null); return; }
+    if (item?.reason && /permission/.test(item.reason)) { this.tell(s, o, "The Assistant waits for a permission in Paseo.", null); return; }
+    if (turn) { if (turn.at !== null) this.behind(s, o, turn.at); return; }
+    this.tell(s, o, "The Assistant hasn't started on this yet.", null);
+  }
+
+  /** Why its turn stopped, when it goes again, and the line that says so. */
+  private async plan(s: State, o: Owed, agent: string | null, t: (ms: number) => number): Promise<void> {
+    const x = o.stopped!, now = this.now(), later = now + t(OWED_AGAIN_MS[Math.min(o.again, OWED_AGAIN_MS.length - 1)]!);
+    const guard = agent ? await this.o.guard(agent) : null, family = quotaStop(x.why, x.provider);
+    x.planned = true;
+    if (guard) { o.guarded = true; x.until = guard.until; o.due = now + t(GUARD_CHECK_MS); this.tell(s, o, "The Assistant is paused at its usage limit", guard.until); return; }
+    // Follow-up or Smart Session makes room and sends the same message again (server/full-conversations.ts).
+    if (conversationFull(x.why)) o.guarded = true;
+    x.until = family ? await this.o.resets(family) : null;
+    o.due = x.until !== null ? Math.max(now, x.until) + t(MINUTE) : later;
+    if (family) return this.tell(s, o, `The Assistant is out of ${family === "codex" ? "Codex" : "Claude"} usage`, x.until);
+    const error = x.why?.replace(/\s+/g, " ").trim().slice(0, 160).replace(/[.\s]+$/, "");
+    this.tell(s, o, x.kind === "failed" ? `The Assistant stopped with an error before it answered${error ? ` (${error})` : ""}.`
+      : x.kind === "canceled" ? "The Assistant was stopped before it answered." : "The Assistant hasn't started on this yet.", null, o.due);
+  }
+
+  /** It goes to the Assistant once more. */
+  private async resend(s: State, o: Owed, agent: string | null, t: (ms: number) => number): Promise<void> {
+    if (o.guarded) {
+      if (agent && await this.o.guard(agent)) { o.free = undefined; o.due = this.now() + t(GUARD_CHECK_MS); return; }
+      // Just let go: the turn it resumes gets a moment to start.
+      if (!o.free) { o.free = true; o.due = this.now() + t(MINUTE); return; }
+    }
+    Object.assign(o, { again: o.again + 1, since: this.now(), left: null, behind: undefined, spoke: undefined, stopped: null, due: null, guarded: undefined, free: undefined });
+    // On disk first: a restart in between sends the same key, which the queue takes once.
+    await this.save(s);
+    await this.send(o);
+  }
+  private async send(o: Owed): Promise<void> {
+    try { await this.o.send({ key: againKey(o), text: againText(o.text), images: o.images, notice: !!o.notice }); }
+    catch (error) { this.o.log?.(`a message on a line goes again later: ${why(error)}`); }
+  }
+
+  /** Once per outage and line. `until`: when it can work again; `due`: when the message goes to it again. */
+  private tell(s: State, o: Owed, why: string, until: number | null, due: number | null = null): void {
+    s.outage ??= { at: this.now(), told: [] };
+    if (s.outage.told.includes(o.line)) return;
+    s.outage.told.push(o.line);
+    const when = until !== null ? this.when(until) : null;
+    const kept = o.notice ? "An answer you asked for is here, and you get it" : "Your message is kept, and it gets answered";
+    this.say(s, o, `owed:${s.outage.at}:${o.line}`, [
+      /\.$/.test(why) ? why : `${why}${when ? ` until ${when}` : ""}.`,
+      `${kept} ${when ? "then" : "once the Assistant can"}${due !== null ? ` (next try ${this.when(due, true)})` : ""}.`,
+      "The same goes for anything you write meanwhile.",
+    ].join(" "));
+  }
+  /** Once per turn it waits behind, per line. */
+  private behind(s: State, o: Owed, turn: number): void {
+    const key = `owed:busy:${turn}:${o.line}`;
+    if (o.notice || s.busy.includes(key)) return;
+    s.busy = [...s.busy, key].slice(-20);
+    this.say(s, o, key, "The Assistant is still busy with something else. Your message is next.");
+  }
+  private say(s: State, o: Owed, key: string, text: string): void { s.lines.push({ key, line: o.line, chat: o.chat, thread: o.thread, text }); }
+  /** "15:00", "15:00 tomorrow" in the developer's time zone; without one, how long from now. */
+  private when(at: number, preposition = false): string {
+    const zone = this.o.timeZone?.() ?? null, now = this.now();
+    if (!zone) { const m = Math.max(1, Math.round((at - now) / MINUTE)); const long = m < 90 ? `${m} ${m === 1 ? "minute" : "minutes"}` : `${Math.round(m / 60)} hours`; return preposition ? `in about ${long}` : `about ${long} from now`; }
+    const a = zoned(at, zone), clock = `${String(a.hour).padStart(2, "0")}:${String(a.minute).padStart(2, "0")}`;
+    const day = a.day === zoned(now, zone).day ? "" : a.day === zoned(now + 24 * 60 * MINUTE, zone).day ? " tomorrow" : ` on ${a.day}`;
+    return `${preposition ? "at " : ""}${clock}${day}`;
+  }
+
+  private arm(when: number): void {
+    if (this.timer) { clearTimeout(this.timer); this.timer = null; }
+    if (this.stopped || when === Infinity) return;
+    this.timer = setTimeout(() => { this.timer = null; void this.change(() => undefined); }, Math.min(2 ** 31 - 1, Math.max(0, when - this.now())));
+    (this.timer as { unref?: () => void }).unref?.();
+  }
+  private async read(): Promise<State> {
+    if (this.state) return this.state;
+    let saved: State | null = null;
+    try { saved = JSON.parse(await readFile(join(this.o.directory, OWED_FILE), "utf8")) as State; } catch { /* none yet */ }
+    this.state = saved?.version === 1 && Array.isArray(saved.owed) ? saved : { version: 1, owed: [], outage: null, busy: [], done: [], lines: [] };
+    this.written = JSON.stringify(this.state); // nothing owed yet: nothing written
+    return this.state;
+  }
+  private written = "";
+  private async save(s: State): Promise<void> {
+    const text = JSON.stringify(s);
+    if (text === this.written) return;
+    await writeFileAtomic(join(this.o.directory, OWED_FILE), text, { mkdir: true });
+    this.written = text;
+  }
+}
+
+const why = (error: unknown) => String((error as Error)?.message ?? error).slice(0, 200);
+
+/** The conversation a line's batch key names: `slack:<app>:<dm>:<ts>-<ts>`, `telegram:<bot>:<chat>:<id>-<id>`. */
+export const chatOfKey = (key: string): string | null => key.split(":").at(-2) ?? null;

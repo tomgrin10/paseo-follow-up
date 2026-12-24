@@ -315,14 +315,20 @@ export class Overseer {
     return s;
   }
 
+  /** Why it can't take a message until the developer changes something, in words for them; null when it can. */
+  async away(): Promise<string | null> {
+    if (!await this.d.enabled()) return "The Assistant is off. Turn it on in Follow-up settings.";
+    const host = this.d.fleet?.elsewhere();
+    return host ? `The Assistant runs on ${host}. Ask it there.` : null;
+  }
+
   /**
    * The Assistant, ready to take a message: started if this is the first use, brought back if it was archived. For a
    * caller that sends through the keyed message queue (Telegram), so a retry never sends twice.
    */
   async begin(paseo: OverseerPaseo): Promise<OverseerState> {
-    if (!await this.d.enabled()) throw new Error("The Assistant is off. Turn it on in Follow-up settings.");
-    const away = this.d.fleet?.elsewhere();
-    if (away) throw new Error(`The Assistant runs on ${away}. Ask it there.`);
+    const away = await this.away();
+    if (away) throw new Error(away);
     let s = await this.state();
     if (!s.agentId) s = await this.start(paseo);
     else if (!await this.alive(paseo, s)) { await this.ensure(paseo); s = await this.state(); }

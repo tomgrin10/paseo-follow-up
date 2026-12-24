@@ -66,10 +66,12 @@ async function runLine(name, agentId) {
   await line.connect();
   const before = line.said().length;
   const asked = line.write(`Good morning. Is the ${name} line working? Answer here in one short line.`);
-  await waitUntil(`${name}: the Assistant answers`, () => line.said().slice(before).length > 0, { baseMs: 240_000 });
+  // With waits at a tenth, an Assistant that starts for the first time may be said to be late before it answers.
+  const spoken = () => line.said().slice(before).filter(m => !/^The Assistant hasn't started on this yet\./.test(m.text));
+  await waitUntil(`${name}: the Assistant answers`, () => spoken().length > 0, { baseMs: 240_000 });
   const assistantId = (await call("follow.overseer-status", {})).agentId;
   await idle(assistantId, `${name}: the Assistant`);
-  const answer = line.said()[before];
+  const answer = spoken()[0];
 
   // The agent writes on the line itself: Slack's into the Assistant's thread, where a reply used to go to the agent alone.
   await turn(agentId, line.send(QUESTION[name], asked), `${name}: the agent writes`);
@@ -83,6 +85,7 @@ async function runLine(name, agentId) {
   log("line", { name, ...r });
   assert.ok(got.includes("[thread] ") && got.includes(agentId) && got.includes(QUESTION[name]), `${name}: the reply came without what it answers: ${got}`);
   r.question = await question(name, assistantId);
+  r.busy = await busy(name, assistantId);
   if (name === "slack") { assert.equal(answer.id, asked, "slack: answered in the thread it was asked in"); assert.equal(post.id, asked, "slack: the agent's message in the thread it named"); assert.ok(got.includes(`Slack thread ${asked}`)); }
   return r;
 }
@@ -111,6 +114,23 @@ async function question(name, assistantId) {
   return r;
 }
 
+/** Written while the Assistant works on something else: one plain line that it's next, then its answer (a-line-message-is-kept-until-answered). */
+async function busy(name, assistantId) {
+  const line = LINES[name], before = line.said().length, NEXT = "The Assistant is still busy with something else. Your message is next.";
+  await client.sendMessage(assistantId, "Run this in your shell, in the foreground, and wait for it: sleep 45. Then end your turn with the word done.");
+  await waitUntil(`${name}: the Assistant works on something else`, () => daemon.agentManager.getAgent(assistantId)?.lifecycle === "running", { baseMs: 60_000 });
+  await new Promise(r => setTimeout(r, 6_000));
+  const asked = line.write("When you get to this, answer here with only the word Pelican.");
+  const said = await waitUntil(`${name}: the line says it's next`, () => line.said().slice(before).find(m => m.text.includes(NEXT)), { baseMs: 60_000 });
+  const answer = await waitUntil(`${name}: the waiting message is answered`, () => line.said().slice(before).find(m => m.text.includes("Pelican")), { baseMs: 240_000 });
+  await idle(assistantId, `${name}: the Assistant ends`);
+  const r = { asked, said, answer, all: line.said().slice(before).map(m => m.text.slice(0, 200)) };
+  log("busy", { name, ...r });
+  assert.equal(r.all.filter(t => t.includes(NEXT)).length, 1, `${name}: said once`); assert.equal(r.all.filter(t => t.includes("Pelican")).length, 1, `${name}: answered once`);
+  if (name === "slack") assert.equal(said.id, asked, "slack: in the message's thread");
+  return r;
+}
+
 await runChecks(async provider => {
   const cwd = join(root, "projects", "acme-export"); await mkdir(cwd, { recursive: true });
   await writeFile(join(cwd, "README.md"), "# Acme export\n\nThe export page and its importer.\n");
@@ -123,6 +143,6 @@ await runChecks(async provider => {
   report.providers[provider].paseo = await question("chat", (await call("follow.overseer-status", {})).agentId);
 }, {
   note: "This is an isolated synthetic test.",
-  env: { FOLLOW_UP_SLACK_API: slack.base, FOLLOW_UP_TELEGRAM_API: telegram.base, FOLLOW_UP_OVERSEER_PROVIDER: `claude/${model}` },
+  env: { FOLLOW_UP_SLACK_API: slack.base, FOLLOW_UP_TELEGRAM_API: telegram.base, FOLLOW_UP_OVERSEER_PROVIDER: `claude/${model}`, FOLLOW_UP_QUEUE_TIME_SCALE: "0.1" }, // "still busy" after 12 s, not two minutes
   finish: () => log("DONE", {}),
 });

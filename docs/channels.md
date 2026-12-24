@@ -269,6 +269,33 @@ it is bound to the chat that wrote last, the developer's newest message there an
 `relays.json`. Another bot connected since means a decision stays in Paseo. A settled request is marked answered there,
 so an older version after a rollback doesn't send its answer again.
 
+### Assistant out
+
+What the developer writes on a line is kept until the Assistant answered it, and when it can't, Follow-up says so there
+itself, without AI (`a-line-message-is-kept-until-answered`, `server/line-owed.ts`). Slack and Telegram run the same code.
+
+- **Kept.** The message is in `owed.json` before it is handed to the Assistant. It leaves once the Assistant sent
+  something in that conversation (on Slack: in that thread) after it had the message, or finished the turn that had it.
+  An agent's answer on its way to the Assistant for a line is kept the same way.
+- **Sent again.** A turn that failed or was stopped before that leaves the message owed. The same words go again, still
+  as the developer's, with one `[thread] ` line under the header that says so and asks not to repeat what was done. When:
+  a minute after the usage limit resets, else after 5, 15, 30 and then every 60 minutes, and at once when the Assistant
+  finishes another turn. While Session Guard holds the Assistant nothing is sent; the turn it resumes counts. An
+  Assistant archived meanwhile: the one that starts next gets it. Each try has a key of its own
+  (`<key>:again:<n>`), which the message queue takes once, so a restart in between never sends it twice.
+- **First after a start.** Nothing else has to happen in Paseo first: the hand-over uses the worker's own connection until
+  an event brings Paseo's API.
+- **Said once.** One plain line per outage on each line, in the message's thread: why (out of usage, stopped, an error,
+  off, on another host, a permission in Paseo, Paseo not reachable), until when if that is known (in the developer's time
+  zone), and that the message is kept. After a failed or stopped turn it takes 15 seconds, so a turn that takes its place
+  says nothing; a message that hasn't started gets it after two minutes. The outage ends when the Assistant finishes a
+  turn.
+- **Busy.** Two minutes behind a turn on something else: one line per such turn, that this message is next. The
+  Assistant's own long turn on the message says nothing.
+- **Someone else's line.** When the line's chat or member changed, what the one before wrote is dropped: nothing is said
+  or sent. While the line isn't connected everything waits.
+- With nothing owed there is no timer, and with no line `server/line-owed.ts` is never loaded.
+
 ### Decisions
 
 A decision asked while the developer is on Telegram is answered there (`a-decision-asked-on-telegram-is-answered-there`,
