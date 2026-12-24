@@ -6,7 +6,8 @@
 
 1. Registers host settings: `displayPreferences` (`shared/display.ts`) and `questionPreferences`
    (`shared/questions.ts`).
-2. Writes `tools-instance.json` synchronously, so the agent hook can tell when native tools were detached (see
+2. Picks its instance id. `tools-instance.json` gets it only once the worker holds the lock (start-up below waits for
+   it, and so does every session it opens), so the agent hook can tell when native tools were detached (see
    [native-agent-tools.md](native-agent-tools.md)).
 3. Builds the stores and services:
    - `Store`: `state.json` in memory, with batched writes and the worker lock.

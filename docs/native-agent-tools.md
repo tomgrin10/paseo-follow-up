@@ -68,7 +68,7 @@ token code of your own.
    new tools, mid-turn too; everything else that open returns waits for a reopen. An older Paseo can't re-attach them:
    it reopens a stale session only before that agent's next prompt (`reloadStalePluginSession`). An agent mid-turn
    keeps listing the tools and every call fails with `-32602 Tool <name> not found` until the turn ends. Follow-up
-   writes a per-worker instance id (`tools-instance.json`) and, at each native attach, the instance that attached that
+   writes a per-worker instance id (`tools-instance.json`, only while it holds the worker lock) and, at each native attach, the instance that attached that
    session (`hook-state/native-<agentId>.json`); when they differ, the agent hook tells the agent once to use the
    stdio bridge until the session reopens, and names the bridge's tools in its Stop text. On a Paseo that re-attaches
    (`TOOLS_REATTACH_SINCE`) the file says so (`reattaches`), and the hook does neither.
