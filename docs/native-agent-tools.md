@@ -64,16 +64,17 @@ token code of your own.
    until they reopen. Follow-up sets `FOLLOW_UP_TOOLS=native|stdio` in the agent env and matches both
    name forms wherever it reads tool calls.
 7. **Survive your own updates.** A plugin reload (every `paseo plugin update`) drops the tools of every open session.
-   Paseo 0.17.5+ (getpaseo/paseo#10106) runs `agent.open.before` again at the agent's next MCP request and serves the new
-   tools, mid-turn too; everything else that open returns waits for a reopen. An older Paseo can't re-attach them: it reopens a stale session only before that agent's next
-   prompt (`reloadStalePluginSession`). An agent mid-turn keeps listing the tools and every call fails with
-   `-32602 Tool <name> not found` until the turn ends. Follow-up writes a per-worker instance id
-   (`tools-instance.json`) and, at each native attach, the instance that attached that session
-   (`hook-state/native-<agentId>.json`); when they differ, on a Paseo that doesn't re-attach (before 0.17.5), the agent hook tells the agent once to use the stdio bridge
-   until the session reopens, and names the bridge's tools in its Stop text. `scripts/check-native-tools.mjs` reloads the
-   plugin under an open session and checks all three: the native call (it works from 0.17.5, fails before), the bridge,
-   and the native call after the next prompt. It also checks that changed instructions lead a tool result only where
-   they changed.
+   Paseo 0.17.5+ (getpaseo/paseo#10106) runs `agent.open.before` again at the agent's next MCP request and serves the
+   new tools, mid-turn too; everything else that open returns waits for a reopen. An older Paseo can't re-attach them:
+   it reopens a stale session only before that agent's next prompt (`reloadStalePluginSession`). An agent mid-turn
+   keeps listing the tools and every call fails with `-32602 Tool <name> not found` until the turn ends. Follow-up
+   writes a per-worker instance id (`tools-instance.json`) and, at each native attach, the instance that attached that
+   session (`hook-state/native-<agentId>.json`); when they differ, the agent hook tells the agent once to use the
+   stdio bridge until the session reopens, and names the bridge's tools in its Stop text. On a Paseo that re-attaches
+   (`TOOLS_REATTACH_SINCE`) the file says so (`reattaches`), and the hook does neither.
+   `scripts/check-native-tools.mjs` reloads the plugin under an open session and checks all three: the native call (it
+   works from 0.17.5, fails before), the bridge, and the native call after the next prompt. It also checks that
+   changed instructions lead a tool result only where they changed.
 8. **Gate on records, not tool names.** Anything that must know whether the agent did something (Follow-up's Stop hook:
    did it sync?) should read a record the RPC handler wrote, because the same call can arrive natively, through the
    stdio server, or through a shell bridge spelled however the agent likes (`node "$FOLLOW_UP_CLI" call …`).

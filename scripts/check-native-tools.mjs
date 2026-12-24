@@ -34,10 +34,12 @@ try { version = (await exec("paseo", ["--version"], { timeout: 30_000 })).stdout
 }
 const arg = (name, fallback) => { const i = process.argv.indexOf(`--${name}`); return i > 0 ? process.argv[i + 1] : fallback; };
 const N = Number(arg("agents", "10")); const STDIO = process.argv.includes("--stdio");
-// Paseo 0.17.5 (getpaseo/paseo#10106) gives an open session a reloaded plugin's tools again at its next MCP request.
-const [major, minor, patch] = /(\d+)\.(\d+)\.(\d+)/.exec(version)?.slice(1).map(Number) ?? [];
-assert.ok(Number.isInteger(patch), `paseo --version names a version: ${version}`);
-const REATTACHES = (major - 0 || minor - 17 || patch - 5) >= 0;
+// From this Paseo (getpaseo/paseo#10106) an open session gets a reloaded plugin's tools again at its next MCP request.
+const parts = text => /(\d+)\.(\d+)\.(\d+)/.exec(text ?? "")?.slice(1).map(Number);
+const host = parts(version); assert.ok(host, `paseo --version names a version: ${version}`);
+const since = parts(/TOOLS_REATTACH_SINCE = "(.*)";/.exec(await readFile("server/host-features.ts", "utf8"))?.[1]);
+assert.ok(since, "server/host-features.ts names the first Paseo that re-attaches tools");
+const REATTACHES = (host[0] - since[0] || host[1] - since[1] || host[2] - since[2]) >= 0;
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 const root = await mkdtemp(join(tmpdir(), "follow-native-"));
 const home = join(root, "home"); const fixture = join(root, "fixture"); const plugin = join(root, "plugin");
@@ -139,6 +141,10 @@ try {
       let instanceAfter = instanceBefore;
       for (let i = 0; i < 80 && instanceAfter === instanceBefore; i++) { await sleep(250); instanceAfter = JSON.parse(await readFile(join(data, "tools-instance.json"), "utf8").catch(() => "{}")).instance ?? instanceBefore; }
       assert.notEqual(instanceAfter, instanceBefore, "the reloaded worker records a new instance");
+      // The worker says so to the hook, from the version of the daemon it is connected to.
+      const saysReattaches = async () => JSON.parse(await readFile(join(data, "tools-instance.json"), "utf8")).reattaches === true;
+      for (let i = 0; i < 80 && await saysReattaches() !== REATTACHES; i++) await sleep(250);
+      assert.equal(await saysReattaches(), REATTACHES, "the worker marks whether this Paseo re-attaches tools");
       const attachedBy = async () => JSON.parse(await readFile(join(data, "hook-state", `native-${created[0].agentId}.json`), "utf8")).instance;
       if (REATTACHES) {
         // Mid-turn: the first call brings the new worker's tools, and its marker says so to the hook.
