@@ -811,7 +811,8 @@ after the feed has subscribed, so there it only draws the first frame.
 (`LAST_KNOWN_MAX_CHARS`) goes to IndexedDB on web and desktop (`client/kept-large.ts`): the same text under the same key,
 so the same host, age, format, schema and fingerprint checks read it, and `localStorage` holds a marker that one is there.
 A client that finds the marker holds its feed for up to `LARGE_WAIT_MS` while the record is read, then subscribes from its
-revision; one without a marker subscribes at once. A record that comes later only draws. It is written when the page
+revision. Only time the page is free counts (`freeWait`, short turns): a big install's page freezes for a second or two as
+it starts, and one timer over the wait would be due before IndexedDB's answer gets its turn; one without a marker subscribes at once. A record that comes later only draws. It is written when the page
 hides or the client stops, and on screen at most every `LARGE_KEEP_MS` and when the page is idle, never on a push and
 never when nothing changed. Chromium drops a write of this size that starts as the page unloads, so after a reload the
 last on-screen copy is the one that counts, and the feed sends what changed since. A failed or full store keeps nothing, and the client asks for the whole list as before. The
