@@ -86,6 +86,7 @@ not a patch for one instance.
     (`tests/support/hanging-host.ts` runs the real `contribute()` in a temp home), or has an `EXEMPT` reason. An
     exemption is stale only when the method replies in time with no slow wait giving up meanwhile
     (`tests/support/ack-ratchet.ts`; `tests/ack-ratchet.test.ts` reproduces the shared-wait flake the clock alone misread).
+    A call may run up to three times, so one that is taken once (an answer) gets its own input for each run.
     The black hole drains incoming bytes without answering so socket closure records a give-up; `tests/hanging-host.test.ts`
     reproduces a peer disconnect hidden by an unread handshake. Otherwise a connect timeout inside the 500 ms window
     can look like a fast reply locally while the same timeout just outside the window passes on CI.
