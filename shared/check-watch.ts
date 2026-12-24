@@ -1,4 +1,5 @@
 import { realPrError } from "./pr-error";
+import { landing } from "./merge-queue";
 import { z } from "zod";
 import { SCALE } from "./scale";
 import { forgeOf, numberOfKey, parsePrRef as forgePrRef, repoOfKey, fullRefOf } from "./forge";
@@ -66,7 +67,7 @@ export type WatchedPr = {
   key: string; repo: string; number: number; error: string | null;
   snapshot: {
     url: string; state: "OPEN" | "MERGED" | "CLOSED"; head: string; conflict: boolean; complete: boolean; observedAt: string;
-    failedChecks: string[]; otherFailedChecks?: string[]; cancelledChecks?: string[]; missingChecks?: string[]; checksPending: boolean; checksRunning?: boolean; checksHead?: string | null; checksSeen?: number;
+    failedChecks: string[]; otherFailedChecks?: string[]; cancelledChecks?: string[]; missingChecks?: string[]; checksPending: boolean; checksRunning?: boolean; checksHead?: string | null; checksSeen?: number; queueMovedAt?: string;
   } | null;
 };
 export type VerdictKind = "passed" | "failed" | "cancelled" | "unreported" | "merged" | "closed" | "conflict" | "unread" | "expired" | "gone";
@@ -113,6 +114,7 @@ export function verdictText(kind: VerdictKind, pr: WatchedPr, extra: { failed?: 
  * - closed: at once from a read made after the watch began (a closed PR can be reopened; the wait gets it one check).
  * - no read has worked for WATCH_UNREAD_MS (`unreadSince`: when the first of them failed): "unread", never silence.
  * - a merge conflict: at once.
+ * - its merge queue moved its head or base (landing it): keep waiting, it merges seconds later.
  * - check results read for a commit other than the head (`checksHead`): nothing yet, keep waiting.
  * - a required check failed: at once (the agent has to fix it whatever else runs); other failures once nothing runs.
  * - a required check cancelled with no newer run, no failure and nothing running: "cancelled", once the head has been
@@ -140,6 +142,8 @@ export function watchVerdict(watch: CheckWatch, pr: WatchedPr | undefined, now: 
   if (now >= Date.parse(watch.until)) return end("expired", pr);
   if (unreadSince !== null && now - Math.max(unreadSince, since) >= WATCH_UNREAD_MS) return end("unread", pr);
   if (!s || realPrError(pr.error) || !s.complete || read < since) return keep();
+  // Its merge queue is landing it: the head is the queue's, and the next reads say merged (invariant 1234.2).
+  if (landing(s, now)) return keep();
   if (s.conflict) return end("conflict", pr);
   // checks-belong-to-the-current-head: results read for another commit say nothing about this head; keep waiting.
   if (s.checksHead && s.checksHead !== s.head) return keep();

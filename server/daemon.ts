@@ -1,4 +1,5 @@
-import { agentNoteId, forwardUnderSender } from "../shared/message-sender";
+import { agentNoteId, forwardUnderSender, messageSender } from "../shared/message-sender";
+import { sentAgainFor } from "../shared/full-conversation";
 import type { OutsideRuns } from "./outside-runs";
 import { MAIN_UNAVAILABLE } from "../shared/coordination";
 import type { OutsideRun } from "../shared/outside-run";
@@ -797,7 +798,9 @@ export class PaseoGateway implements Gateway {
         // As the sender only where Paseo can name it (assistant-forwards-come-from-the-assistant); otherwise today's plain
         // message with the long line, never dropped and never an error.
         const sender = from && await namedSender(client, from) ? from : null;
-        const body = sender ? forwardUnderSender(words) : words;
+        // An agent's own message sent again (server/full-conversations.ts) must never read as the developer's: with no header to say so, its first line does.
+        const unsigned = !sender && !!from && by === `agent:${from}` && messageSender(words).kind === "developer";
+        const body = sender ? forwardUnderSender(words) : unsigned ? sentAgainFor(from!, (await client.fetchAgent(from!).catch(() => null))?.agent?.title ?? null, words) : words;
         try { receipt = await client.sendMessage(id, body, { messageId, activeTurnBehavior: "steer", ...(sender ? { sourceAgentId: sender } : {}), ...(images?.length && support?.ok ? { images } : {}) }); }
         catch (error) { if (conversationGone(error)) throw new ConversationGone(id, error instanceof Error ? error.message : String(error)); throw error; }
         return { to: id, receipt: deliveryReceipt(receipt) };

@@ -4,7 +4,8 @@ import { DraftMark } from "./draft-mark";
 import { statusTip } from "../shared/pr-status-tip";
 import { useText } from "./i18n";
 import { isOpenDraft, prGlyph } from "../shared/pr-glyph";
-import { AccessibilityInfo, Platform, View, type LayoutChangeEvent } from "react-native";
+import { AccessibilityInfo, Platform, View, type LayoutChangeEvent, type TextStyle } from "react-native";
+import { labelQueue } from "../shared/merge-queue";
 import { useRoutedRpc as useRpc } from "./fleet";
 import { Icon, ScrollView, useToast } from "@getpaseo/plugin/client/ui";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -68,7 +69,7 @@ import { startEvent, type ReviewEvent } from "../shared/pr-review";
 /** Kept here too for tests that import it from the page (tests/pr-copy-line.test.ts). */
 export { CodeText } from "./pr-detail";
 import {
-  ago, age, batchOf, forgeActs, buildInbox, inboxInputOf, drawnSections, searchInbox, sectionAsks, countLine, mergeState, narrowWord, isUndoAction, outcomeButton, outcomeWord, pageColumns, pageOffered, prKey, readFailedEmpty, PREVIEW, railItems, railPill, refusedLine,
+  ago, age, batchOf, forgeActs, buildInbox, inboxInputOf, drawnSections, searchInbox, sectionAsks, countLine, mergeState, narrowWord, isUndoAction, outcomeButton, outcomeOver, outcomeWord, pageColumns, pageOffered, prKey, readFailedEmpty, PREVIEW, railItems, railPill, refusedLine,
   editLink,
   rowLabel, CUSTOM_MAX, SORTS, statusGlyphs, threadsTone, threadsWords, type Action, type BatchKind, type Column, type Glyph, type Inbox, type InboxPr,
   type Outcome, type PageNoun, type PrInboxView, type PrSections, type Row, type Section, type SectionPref, type Tone,
@@ -92,7 +93,7 @@ export type PrsParams = { item?: string; view?: string; repo?: string;
   /** Opened from a PR link (invariant 462): "link", the press's time (a new press reopens it) and how the link's PR ships. */
   from?: string; n?: string; via?: string };
 export type PrsDeps = {
-  openPr?: (key: string) => void; openSettings?: () => void; onView?: (view: PrsView) => void;
+  openPr?: (key: string) => void; openSettings?: () => void; openQueueSetting?: () => void; onView?: (view: PrsView) => void;
   /** Opens a workspace's view; `hostId`: the host it is on, when another host's copy tracks it (several hosts). */
   openWorkspace?: (workspaceId: string, hostId?: string | null) => void;
   /**
@@ -257,9 +258,9 @@ function PrsPageBody({ theme, compact, params, deps, stats, fleet, sidebar }: Pr
   useEffect(() => { if (v) notePrsNoun(inbox.noun); }, [v === undefined, inbox.noun.Many]);
   const outcomes = useMemo(() => {
     const out: Record<string, Outcome> = {};
-    for (const [k, o] of Object.entries(v?.outcomes ?? {})) { const x = toOutcome(k, o); if (x) out[k] = x; }
+    for (const [k, o] of Object.entries(v?.outcomes ?? {})) { const x = toOutcome(k, o); if (x && !outcomeOver(x, inbox.rows.get(k))) out[k] = x; }
     return { ...out, ...pending };
-  }, [v, pending]);
+  }, [v, pending, inbox]);
 
   // Invariant 489: rows never move under the pointer, and a press lands only on the PR it was aimed at. The layout is
   // held while the pointer is over the list (a quiet "N updates" applies it); a choice of the developer's own (focus,
@@ -442,7 +443,7 @@ function PrsPageBody({ theme, compact, params, deps, stats, fleet, sidebar }: Pr
     addSection: canAddSection(inbox, v?.sections) ? () => setForm({ field: "name" }) : null,
     editFilter: id => setForm({ id, field: "filter" }),
     shownAll, showAll: (id, on) => setShownAll(prev => { const next = new Set(prev); if (on) next.add(id); else next.delete(id); return next; }),
-    openLink, openWorkspace, waitingFor: deps.waitingFor, waitingForPr: deps.waitingForPr, cursor, extendTo,
+    setQueue: deps.openQueueSetting, openLink, openWorkspace, waitingFor: deps.waitingFor, waitingForPr: deps.waitingForPr, cursor, extendTo,
     retry: (row, action) => action === "add_reviewers" ? act("add_reviewers", [row.key], retryReviewers(action, pickedLogins.current[row.key])) : runPrimary(ctx, row, action),
     dispatchOn, menuKey: menu?.key ?? null,
     reviewing, openReview: (key, event) => { setReviewing(event ? { key, event } : null); if (event && open !== key) openRow(key); },
@@ -692,6 +693,7 @@ type RowCtx = {
   selecting: boolean; toggle: (key: string) => void; openRow: (key: string) => void; act: (action: BatchKind, keys: string[]) => void;
   /** Invariant 489: a row's own button runs through this, refused when its row just moved or another row took the press. */
   guard: (key: string, run: () => void) => void;
+  /** Settings at a repository's Merge queue line (Set merge queue…, invariant 1234). */ setQueue?: () => void;
   /** Why a press was just refused, above the phone's dock: its PR page has no list to say it under. */ notice: ReactNode;
   savePref: (id: string, patch: SectionPref) => void; openLink: (url: string) => void; openWorkspace?: (workspaceId: string) => void; waitingFor?: (workspaceId: string, prKey?: string) => Waiting | null; waitingForPr?: (key: string) => boolean;
   /** The keyboard's row (desktop web). */ cursor?: string | null;
@@ -1087,11 +1089,12 @@ function GlyphIcon({ theme, g, p, me, touch = false, size = 14 }: { theme: Theme
   return <View ref={node} accessible accessibilityLabel={tip} style={{ width: 20, alignItems: "center" }}>{icon}</View>;
 }
 
-const PRIMARY_ICON: Partial<Record<Action, string>> = { merge: "GitMerge", approve: "Check", add_reviewers: "UserPlus", open: "ExternalLink", send_fix: "Send", retarget: "GitBranch" };
+const PRIMARY_ICON: Partial<Record<Action, string>> = { merge: "GitMerge", approve: "Check", add_reviewers: "UserPlus", open: "ExternalLink", set_queue: "Settings", dequeue: "ListX", send_fix: "Send", retarget: "GitBranch" };
 
 /** Runs a row's primary: Open opens the PR on its forge, every other one goes through follow.pr-batch. */
 function runPrimary(ctx: RowCtx, row: Row, action: Action) {
   if (action === "open") { ctx.openLink(row.pr.url); return; }
+  if (action === "set_queue") { ctx.setQueue?.(); return; }
   // Written comments are sent with the review, never dropped by a plain Approve (invariant 385).
   if (action === "approve" && row.reviewing) { ctx.openReview(row.key, startEvent({ mine: row.mine, review: row.section === "review" })); return; }
   // Nobody to suggest (invariant 395): the button reads Pick reviewers… and opens the picker in this PR's pane.
@@ -1126,8 +1129,24 @@ export function ActionCell({ ctx, row, show }: { ctx: RowCtx; row: Row; show: bo
 
 
 
+/** Whether the row's action cell draws a button at rest: a phone puts that button under the text (`NarrowRow`). */
+function buttonAtRest(ctx: RowCtx, row: Row): boolean {
+  const o = ctx.outcomes[row.key];
+  // A phone has no hover, so a merge that isn't at rest elsewhere (a PR its queue would take while it waits) is here.
+  return o ? o.phase !== "done" : !!row.primary && (row.restful || row.primary.action === "merge");
+}
+/**
+ * The row's word. A PR in a queue with a page of its own (invariant 1234): the queue's line, a link to that page.
+ */
+function WordText({ ctx, row, word, style }: { ctx: RowCtx; row: Row; word: Row["word"]; style: TextStyle }) {
+  const url = word.url;
+  if (!url) return <Text numberOfLines={1} style={style}>{word.text}</Text>;
+  return <Text numberOfLines={1} accessibilityRole="link" accessibilityLabel={`${word.text}: open the merge queue`} onPress={e => { e?.stopPropagation?.(); ctx.openLink(url); }}
+    style={{ ...style, textDecorationLine: "underline" }}>{word.text}</Text>;
+}
+
 /** The row's word: its outcome while an action runs or after it, else the section's word. */
-function rowWord(ctx: RowCtx, row: Row): { text: string; tone: Tone } {
+function rowWord(ctx: RowCtx, row: Row): Row["word"] {
   const o = ctx.outcomes[row.key];
   return o && o.phase !== "failed" ? outcomeWord(o) : row.word;
 }
@@ -1273,7 +1292,7 @@ function WideRow({ ctx, row, first, grid, section, rail, }: { ctx: RowCtx; row: 
         <View style={{ flexDirection: "row", alignItems: "center", minWidth: 0, minHeight: 16 }}>
           {/* Invariant 819: an action in flight turns beside its word, never a static "Approving…". */}
           {draft && <DraftMark muted={c.foregroundMuted} lineHeight={16} />}
-          {!!word.text && <MetaPart theme={theme} lead={draft}>{o?.phase === "running" && <View style={{ marginRight: 4 }}><Spinner color={toneInk(c, word.tone)} size={11} /></View>}<Text numberOfLines={1} style={{ flexShrink: 0, color: toneInk(c, word.tone), fontSize: 12, lineHeight: 16, fontWeight: o && !failed ? "600" : "400" }}>{word.text}</Text></MetaPart>}
+          {!!word.text && <MetaPart theme={theme} lead={draft}>{o?.phase === "running" && <View style={{ marginRight: 4 }}><Spinner color={toneInk(c, word.tone)} size={11} /></View>}<WordText ctx={ctx} row={row} word={word} style={{ flexShrink: word.url ? 1 : 0, color: toneInk(c, word.tone), fontSize: 12, lineHeight: 16, fontWeight: o && !failed ? "600" : "400" }} /></MetaPart>}
           {row.stack && <MetaPart theme={theme} lead={draft || !!word.text}><StackPlace theme={theme} row={row} stack={inbox.stacks.get(row.key)?.prs} elsewhere={elsewhereOf(ctx, row, section)} /></MetaPart>}
           {p.threads.total > 0 && <MetaPart theme={theme} lead={draft || !!word.text || !!row.stack} label={threadsWords(p)}><Icon name="MessageSquare" size={12} color={toneInk(c, threadsTone(p))} /><Text style={{ color: toneInk(c, threadsTone(p)), fontSize: 12, lineHeight: 16, fontVariant: ["tabular-nums"] }}>{threadsShort(p)}</Text></MetaPart>}
           {(draft || !!word.text || !!row.stack || p.threads.total > 0) && <MetaDot theme={theme} />}
@@ -1306,10 +1325,11 @@ function MetaLine({ ctx, row, section }: { ctx: RowCtx; row: Row; section: strin
     isOpenDraft(p) && <DraftMark muted={c.foregroundMuted} size={ic} fontSize={fs} lineHeight={lh} />,
     <Text style={[num, { color: c.foregroundMuted }]}>{compactRef(p, ctx.inbox.oneRepo)}</Text>,
     !!ctx.inbox.matchedBy?.get(row.key) && <Text numberOfLines={1} style={{ maxWidth: compact ? 190 : 180, color: c.foregroundMuted, fontSize: fs, lineHeight: lh }}>{ctx.inbox.matchedBy.get(row.key)}</Text>,
-    !!word.text && (o || narrowWord(row, false)) && <>{o?.phase === "running" && <Spinner color={toneInk(c, word.tone)} size={ic} />}<Text numberOfLines={1} style={{ maxWidth: compact ? 240 : 180, color: toneInk(c, word.tone), fontSize: fs, lineHeight: lh, fontWeight: o ? "600" : "400" }}>{word.text}</Text></>,
-    row.stack && <StackPlace theme={theme} row={row} stack={ctx.inbox.stacks.get(row.key)?.prs} elsewhere={elsewhereOf(ctx, row, section)} size={ic} fontSize={fs} lineHeight={lh} />,
+    !!word.text && (o || narrowWord(row, false)) && <>{o?.phase === "running" && <Spinner color={toneInk(c, word.tone)} size={ic} />}<WordText ctx={ctx} row={row} word={word} style={{ maxWidth: compact ? 240 : 190, color: toneInk(c, word.tone), fontSize: fs, lineHeight: lh, fontWeight: o ? "600" : "400" }} /></>,
     p.threads.total > 0 && <><Icon name="MessageSquare" size={ic} color={toneInk(c, threadsTone(p))} /><Text style={[num, { color: toneInk(c, threadsTone(p)) }]}>{threadsShort(p)}</Text></>,
     <View style={{ flexDirection: "row", marginHorizontal: -4 }}>{statusGlyphs(p, row.me).filter(g => !g.unknown).map(g => <GlyphIcon key={g.what} theme={theme} g={g} p={p} me={row.me} touch={compact} size={ic} />)}</View>,
+    // After the icons: the rail beside the row already shows the stack, and the approval must not be what is dropped.
+    row.stack && <StackPlace theme={theme} row={row} stack={ctx.inbox.stacks.get(row.key)?.prs} elsewhere={elsewhereOf(ctx, row, section)} size={ic} fontSize={fs} lineHeight={lh} />,
     <Text style={[num, { color: c.foregroundMuted }]}>{age(p, now)}</Text>,
     p.additions + p.deletions > 0 && <Text style={num}><Text style={{ color: c.statusSuccess }}>{`+${p.additions}`}</Text> <Text style={{ color: c.statusDanger }}>{`−${p.deletions}`}</Text></Text>,
   ].filter(Boolean);
@@ -1325,6 +1345,7 @@ function NarrowRow({ ctx, row, first, section, rail }: { ctx: RowCtx; row: Row; 
   const hw = useHoverWithin(!compact);
   const p = row.pr; const on = selected.includes(row.key);
   const merged = p.state === "MERGED";
+  const under = compact && buttonAtRest(ctx, row);
   const trigger = usePrRowMenu(ctx, row);
   return <View ref={trigger.ref} collapsable={false} {...hw.props}><Pressable {...rowKeys(row, section)} accessibilityRole="button" accessibilityLabel={rowLabel(row, ctx.now)} aria-selected={open === row.key} onPress={e => shiftPress(e) && ctx.extendTo ? ctx.extendTo(row.key) : ctx.openRow(row.key)}
     onLongPress={trigger.onLongPress} delayLongPress={trigger.onLongPress ? 450 : undefined}
@@ -1338,10 +1359,12 @@ function NarrowRow({ ctx, row, first, section, rail }: { ctx: RowCtx; row: Row; 
         <Text numberOfLines={compact ? 2 : 1} style={{ color: merged ? c.foregroundMuted : c.foreground, fontSize: compact ? 15 : 13, lineHeight: compact ? 20 : 18, fontWeight: row.unread ? "600" : "500" }}>{p.title}</Text>
         <MetaLine ctx={ctx} row={row} section={section} />
         {ctx.outcomes[row.key]?.phase === "failed" && <FailLine ctx={ctx} row={row} />}
+        {/* A phone's button goes under the text: beside it, it took the width the approval and the status need. */}
+        {under && <View style={{ flexDirection: "row", marginTop: 4 }}><ActionCell ctx={ctx} row={row} show /></View>}
       </View>
       {/* The same primary at rest on every size (docs/prs.md › Actions): a phone has no hover, so a hover-only one is
           in the row's pane and menu there. */}
-      <ActionCell ctx={ctx} row={row} show={row.restful || hw.shown} />
+      {!under && <ActionCell ctx={ctx} row={row} show={row.restful || hw.shown} />}
       <MoreButton ctx={ctx} row={row} shown={hw.shown} />
     </>}
   </Pressable></View>;
@@ -1592,7 +1615,10 @@ function paneButtons(ctx: RowCtx, row: Row): PaneButton[] {
   if (p.state !== "OPEN") return b;
   // Approve is the review button's (ReviewButton), split with its other verdicts, on GitHub and GitLab (invariants 384, 410).
   // Auto-merge is the Status block's "Merge when ready" switch, never a second button here.
-  if (row.section === "ready" && row.primary?.action === "merge") add("merge", { title: row.primary.label, icon: "GitMerge", primary: true, run: () => ctx.act("merge", [row.key]) });
+  if (row.primary?.action === "merge") add("merge", { title: row.primary.label, icon: "GitMerge", primary: true, run: () => ctx.act("merge", [row.key]) });
+  // A PR in a label queue (invariant 1234), and one whose queue Follow-up doesn't know yet.
+  if (row.primary?.action === "dequeue") add("dequeue", { title: row.primary.label, icon: "ListX", run: () => ctx.act("dequeue", [row.key]) });
+  if (row.primary?.action === "set_queue" && ctx.setQueue) b.push({ title: row.primary.label, icon: "Settings", run: ctx.setQueue });
   if (row.section === "noreviewers" && row.primary?.action === "add_reviewers") {
     add("add_reviewers", { title: row.primary.label, icon: "UserPlus", primary: true, run: () => runPrimary(ctx, row, "add_reviewers") });
     // Someone else than whom the row names: the picker, one click away beside it.
@@ -1607,7 +1633,7 @@ function paneButtons(ctx: RowCtx, row: Row): PaneButton[] {
 }
 
 function ActionsRow({ ctx, row, state, dock = false }: { ctx: RowCtx; row: Row; state: { text: string; tone: Tone }; dock?: boolean }) {
-  const { theme, compact } = ctx; const c = theme.colors;
+  const { theme, compact } = ctx; const c = theme.colors; const tr = useText();
   const p = row.pr;
   const buttons = paneButtons(ctx, row);
   const now = ctx.outcomes[row.key];
@@ -1629,6 +1655,7 @@ function ActionsRow({ ctx, row, state, dock = false }: { ctx: RowCtx; row: Row; 
       <Text style={{ color: toneInk(c, line.tone), fontSize: compact ? 13 : 12, fontWeight: "600" }}>{line.text}</Text>
     </View>
     {rerun}
+    {!!row.word.url && <Text accessibilityRole="link" onPress={() => ctx.openLink(row.word.url!)} style={{ color: c.foregroundMuted, fontSize: compact ? 13 : 12, textDecorationLine: "underline" }}>{tr("prs.queue.openQueue")}</Text>}
   </View>;
   // The review button (invariant 384): Approve split with Request changes… and Comment…, Submit review · N once written.
   const reviewTarget = { key: row.key, repo: p.repo, headSha: p.headSha, url: p.url, mine: row.mine, review: row.section === "review", open: p.state === "OPEN" };
@@ -1638,13 +1665,15 @@ function ActionsRow({ ctx, row, state, dock = false }: { ctx: RowCtx; row: Row; 
     open={ctx.reviewing?.key === row.key ? ctx.reviewing.event : null} setOpen={e => ctx.openReview(row.key, e)} /> : null;
   // The dock (a phone) draws what the ⋯ menu doesn't have, so each button reads whole (pr-page-offers-what-the-panels-offer).
   const docked = buttons.filter(b => !b.inMenu);
+  // A merge queue's buttons ("Remove from merge queue") are too long to share a phone's row: each on its own.
+  const stacked = !review && !!workspace && docked.some(b => b.title.length > 16);
   if (dock) return <View style={{ gap: 8 }}>
     {stateWord}
     {waiting && <WaitingLine theme={theme} compact waiting={waiting} />}
-    {(docked.length > 0 || workspace || review) && <View style={{ flexDirection: "row", gap: 8 }}>
+    {(docked.length > 0 || workspace || review) && <View style={{ flexDirection: stacked ? "column" : "row", gap: 8 }}>
       {review}
-      {docked.slice(0, 2).map(b => <View key={b.title} style={{ flex: 1 }}><Button theme={theme} compact kind={b.primary ? "primary" : "secondary"} icon={b.icon} title={b.title} grow loading={spins(b)} disabled={busy} onPress={b.run} /></View>)}
-      {workspace && <View style={{ flex: docked.length || review ? undefined : 1 }}><Button theme={theme} compact kind="secondary" icon={workspace.icon} title={docked.length || review ? (p.workspace ? "Workspace" : "Send to agent") : workspace.title} accessibilityLabel={workspace.title} grow={!docked.length && !review} onPress={workspace.run} /></View>}
+      {docked.slice(0, 2).map(b => <View key={b.title} style={stacked ? undefined : { flex: 1 }}><Button theme={theme} compact kind={b.primary ? "primary" : "secondary"} icon={b.icon} title={b.title} grow loading={spins(b)} disabled={busy} onPress={b.run} /></View>)}
+      {workspace && <View style={{ flex: stacked || docked.length || review ? undefined : 1 }}><Button theme={theme} compact kind="secondary" icon={workspace.icon} title={!stacked && (docked.length || review) ? (p.workspace ? "Workspace" : "Send to agent") : workspace.title} accessibilityLabel={workspace.title} grow={stacked || !docked.length && !review} onPress={workspace.run} /></View>}
     </View>}
   </View>;
   return <View style={{ flexDirection: "row", alignItems: "center", flexWrap: "wrap", gap: 8, paddingTop: 2 }}>
@@ -1703,7 +1732,7 @@ function StackRail({ ctx, row, prs, compact, onSwitch }: { ctx: RowCtx; row: Row
         <Text style={{ color: c.foreground, fontWeight: "600" }}>{`${tr("prs.stack.heading")} · ${stackLabel(prs)}`}</Text>{`  ${stackCounts({ open: open.length, merged }, tr)}`}
       </Text>
       {stale?.primary && <SmallButton theme={theme} compact={compact} title={stale.primary.label} icon="GitBranch" kind="secondary" onPress={() => ctx.act("retarget", [stale.key])} />}
-      {highest && <SmallButton theme={theme} compact={compact} title={count === open.length ? `Merge stack · ${count}` : `Merge ${count} of ${open.length}`} icon="GitMerge" kind="secondary" onPress={() => ctx.act("merge", [highest])} />}
+      {highest && <SmallButton theme={theme} compact={compact} title={labelQueue(highestRow?.pr.queue) ? highestRow!.primary!.label : count === open.length ? `Merge stack · ${count}` : `Merge ${count} of ${open.length}`} icon="GitMerge" kind="secondary" onPress={() => ctx.act("merge", [highest])} />}
       <IconButton theme={theme} compact={compact} icon="Copy" label={tr("prs.stack.copy")} onPress={() => void copyStack(prs, tr)} />
     </View>
     {items.map((item, i) => {
@@ -1723,7 +1752,7 @@ function StackRail({ ctx, row, prs, compact, onSwitch }: { ctx: RowCtx; row: Row
       const p = item.pr;
       const key = prKey(p); const cur = key === row.key;
       const idx = prs.indexOf(p); const parent = idx > 0 ? prs[idx - 1]! : null;
-      const pill = railPill(p, parent);
+      const pill = railPill(p, parent, now);
       const ink = toneInk(c, pill.tone);
       const m = p.state === "MERGED";
       const inList = inbox.rows.has(key);

@@ -10,7 +10,7 @@ import { OBSERVATION_FRESH_MS } from "./poll";
 import { followUpObligations, deployState, recoveryBatch } from "./follow-up";
 import { communicationSchema, replyRecorded } from "./communication";
 import { taskTriggerSchema } from "./task-trigger";
-import { queueEntrySchema, queueEventSchema, repoQueueSchema } from "./merge-queue";
+import { queueCheckSchema, queueEntrySchema, queueEventSchema, repoQueueSchema } from "./merge-queue";
 import { blockedOnDeveloper, deferredNow, isOpen as questionOpen, questionLinkSchema, questionSchema, waitsOnDeveloper, type Question } from "./questions";
 /** The most conditions an Auto-send baseline keeps (invariant 203); past it, the rest count as new. */
 export const AUTO_BASELINE_MAX = 2000;
@@ -123,6 +123,12 @@ export const snapshotSchema = lazySchema(() => z.object({
   queueEntry: queueEntrySchema.nullable().optional(),
   labels: z.array(z.string().max(100)).max(100).optional(),
   queueEvents: z.array(queueEventSchema).max(10).optional(),
+  /** A label queue (invariant 1234): what its own check says on this PR (never one of the PR's checks). */
+  queueCheck: queueCheckSchema.optional(),
+  /** In a label queue through the label on a PR above it in the stack: that PR's number. */
+  queueAbove: z.number().int().positive().optional(),
+  /** When a read saw the head or base of a PR in a queue move: the queue is landing it, so nothing starts (`landing`). */
+  queueMovedAt: z.string().optional(),
   /**
    * An open PR's changed files (paths, the first 100), asked on GitHub's full read only when none are stored or a
    * probe saw the head move (server/github.ts needsFiles; a push is what changes them). Coordination's lanes and hot
@@ -434,7 +440,7 @@ export const workspaceSchema = lazySchema(() => z.object({
   /** pr-events-go-to-the-pr-owner (shared/coordination.ts prRoutes): open PRs a coordinator owns in its own workspace, by
    * PR key, written by the engine's pass. Their repairs and check results go there; this workspace sends none. */
   prRoutes: z.record(z.string(), z.object({ agentId: idSchema, workspaceId: idSchema, title: z.string().nullable() })).optional(),
-  interruption: z.object({ turnId: z.string().nullable(), at: z.string(), kind: z.enum(["canceled", "failed"]), /** Why a canceled turn stopped (shared/status.ts cancelCause); only "stop" holds. */ cause: z.enum(CANCEL_CAUSES).optional(), guardPauseId: z.string().optional(), /** The agent whose turn stopped (since 1.4.0-beta.16). */ agentId: idSchema.optional(), /** Invariant 494: its provider's usage limit stopped it; the hold waits with the quota row, never a Needs-you item. */ quota: z.boolean().optional() }).optional(),
+  interruption: z.object({ turnId: z.string().nullable(), at: z.string(), kind: z.enum(["canceled", "failed"]), /** Why a canceled turn stopped (shared/status.ts cancelCause); only "stop" holds. */ cause: z.enum(CANCEL_CAUSES).optional(), guardPauseId: z.string().optional(), /** The agent whose turn stopped (since 1.4.0-beta.16). */ agentId: idSchema.optional(), /** Invariant 494: its provider's usage limit stopped it; the hold waits with the quota row, never a Needs-you item. */ quota: z.boolean().optional(), /** Its conversation is full: the card or the compaction says so, never the hold as well. */ full: z.boolean().optional() }).optional(),
   // Added with questions; older saved states parse with none.
   questions: z.array(questionSchema).default([]),
   /**
@@ -628,8 +634,8 @@ export const FAILED_TURN_HOLD = "The main agent's turn failed. Check it before r
  * holds auto-sends, but it waits with the agent's quota row (Waiting on others), never a Needs-you item or count; the
  * developer's message or the agent's next turn lifts it as any automatic hold.
  */
-export const quotaHold = (w: { hold?: string | null; interruption?: { kind: string; quota?: boolean } }): boolean =>
-  w.hold === FAILED_TURN_HOLD && w.interruption?.kind === "failed" && !!w.interruption.quota;
+export const quotaHold = (w: { hold?: string | null; interruption?: { kind: string; quota?: boolean; full?: boolean } }): boolean =>
+  w.hold === FAILED_TURN_HOLD && w.interruption?.kind === "failed" && !!(w.interruption.quota || w.interruption.full);
 export type Status = "active" | "handling" | "waiting" | "needs-you" | "done";
 /** The first working task whose recorded agent is running right now (invariant `a-task-only-says-working-when-its-agent-is`). */
 export function liveWorkingTask<W extends ListWorkspace>(w: W): W["obligations"][number] | undefined {

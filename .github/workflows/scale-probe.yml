@@ -25,7 +25,7 @@ on:
         required: false
         default: ""
 
-# Read-only token: the probe reads the repository and nothing else.
+# Read-only token: the probe reads the repository and nothing else (its last job, judge, may start the judge).
 permissions:
   contents: read
 
@@ -105,3 +105,29 @@ jobs:
             echo "PROBE-HARNESS the head's scale-check${from:+ (the base plugin from base/)}"
             (cd head && npm run test:scale -- $from 2>&1 | grep -E 'scale-diag') || true
           done
+
+  # every-finished-probe-is-judged: start the judge on this run, whoever started the probe and however its pairs ended (a
+  # cancelled one too). A dispatch, not workflow_run: GitHub starts no workflow from an event a job's own token caused,
+  # except a dispatch, so probes main or the judge started were never judged. The one job here whose token may start a workflow: it
+  # checks out nothing and runs nothing of the trees under test. The judge waits for this run to complete.
+  judge:
+    needs: pair
+    if: ${{ always() }}
+    concurrency:
+      group: follow-up-short-runner
+      queue: max
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: write
+    steps:
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          RETRY_S: 10
+        run: |
+          for try in 1 2 3; do
+            if gh workflow run scale-drift-judge.yml --repo "$GITHUB_REPOSITORY" --ref main -f run="$GITHUB_RUN_ID"; then exit 0; fi
+            if [ "$try" -lt 3 ]; then sleep "$RETRY_S"; fi
+          done
+          echo "::error::couldn't start scale-drift-judge.yml, so nobody judges this probe; start it by hand with run=$GITHUB_RUN_ID"
+          exit 1
