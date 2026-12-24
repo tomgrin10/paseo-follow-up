@@ -89,8 +89,14 @@ const stopping = () => new Error("Follow-up is stopping; nothing was saved.");
  * (scopes.json, the feeds); the fan-out still runs next in the queue, before any later write. 2026-12-21 audit: a
  * click's write during a tick waited for the whole tick (MAX_HOLD_MS, 10 s) before any surface saw it.
  */
-const developerLane = new AsyncLocalStorage<true>();
-export function developerWrite<T>(fn: () => T): T { return developerLane.run(true, fn); }
+const writeLane = new AsyncLocalStorage<"developer" | "agent">();
+export function developerWrite<T>(fn: () => T): T { return writeLane.run("developer", fn); }
+/**
+ * an-agent-write-never-waits-on-a-tick: an agent's own calls (a task's status, a question, a brief) commit during a
+ * tick too, so every surface shows them at once. Unlike a click's, the reply still comes after onChanged: the agent's
+ * next step may read scopes.json. Inside a click's lane the click's rules stay.
+ */
+export function agentWrite<T>(fn: () => T): T { return writeLane.getStore() ? fn() : writeLane.run("agent", fn); }
 
 export class Store {
   private tail: Promise<unknown> = Promise.resolve();
@@ -212,9 +218,10 @@ export class Store {
     if (this.closing) return Promise.reject(stopping());
     // a-developer-write-never-waits-on-a-tick: a click's write commits even inside a tick's batch, and its caller has
     // the value once the write is applied; onChanged still runs next in the queue, before any later write.
-    const lane = developerLane.getStore() === true;
+    // An agent's write commits there too, but its reply keeps the old order (an-agent-write-never-waits-on-a-tick).
+    const lane = writeLane.getStore();
     let early: ((value: T) => void) | null = null;
-    const replied = lane ? new Promise<T>(resolve => { early = resolve; }) : null;
+    const replied = lane === "developer" ? new Promise<T>(resolve => { early = resolve; }) : null;
     const next = this.tail.then(async () => {
       if (this.sealed) throw stopping();
       const { value, next: draft, volatile } = await work(await this.load());
@@ -248,8 +255,8 @@ export class Store {
    */
   async batch<T>(work: () => Promise<T>): Promise<T> {
     this.holds++;
-    // A tick a click starts (engine.nudge in a handler) is still a tick: its writes are held, not the click's.
-    try { return await developerLane.exit(work); }
+    // A tick a click or an agent starts (engine.nudge in a handler) is still a tick: its writes are held, not theirs.
+    try { return await writeLane.exit(work); }
     finally { if (--this.holds === 0) await this.commitHeld(); }
   }
   /** Commits what a batch held, in the write queue (after every mutation the batch started). */
@@ -265,6 +272,8 @@ export class Store {
     this.tail = next.catch(() => undefined);
     return next.catch(() => undefined);
   }
+  /** The state in memory now, frozen, without waiting for a commit on its way; null before the first load. For a caller that can't await. */
+  peek(): State | null { return this.state; }
   /** The current state, shared and frozen. */
   async snapshot(): Promise<State> { await this.tail; return this.load(); }
   /** Writes pending changes now; call before reading state.json directly or on shutdown. */

@@ -35,12 +35,17 @@
    A control that stays usable while it saves can send a second change before the first lands, so the server applies
    each change to the file inside its write, never to a copy read before it, and in the order the changes arrived when
    it has to read something first (`server/in-turn.ts`): off then on ends on.
+   What such a control saves is what it showed, whatever else is still saving: workdays equal to the zone's usual week
+   are saved as "follow the zone" only once the zone is known (`settingUnsettled`), else as the days themselves
+   (`tests/workdays-while-zone-saves.test.ts`).
    F6 of the same audit: Home → Pull requests drew its rows only after the page's read (203 ms at 0 ms RTT, 452 ms at
    300 ms). The page's last read is kept through the last-known seam (`client/prs-kept.ts`: only what the rows and
    header draw, per host with several) and drawn in the first frame while the read runs, with its age on the "Updated
-   … ago" line. A kept copy never acts (invariant 489): every row, batch and section action is refused with a
-   hint until the server's read lands; a PR opened from it opens at once, and its read mark is sent when that read
-   lands. The pane's own writes (a review, a thread, Add to repairs) are not the list's: the server checks each against
+   … ago" line. A kept copy never acts (invariant 489): a press on it is held, drawn as pending on the
+   click, and runs once when the server's read lands, only if its PR is as it was pressed (`offerOf`: head, base, the
+   same offer); one that changed, or a read that fails, does nothing and says so (`tests/prs-held-press.test.ts`). A
+   section edit is drawn at once and saved then; a PR opened from it opens at once, and its read mark is sent when that
+   read lands. The pane's own writes (a review, a thread, Add to repairs) are not the list's: the server checks each against
    the PR as it is now, so they run at once. The kept list stays up until a read that finished: a worker still on its
    first read never replaces it. Only a list that was read is kept: never a starting worker's, nor an empty one beside
    an error or a limit. Guarded by `tests/prs-last-known.test.ts`.

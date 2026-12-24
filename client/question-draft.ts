@@ -1,4 +1,5 @@
 import { useCallback, useSyncExternalStore } from "react";
+import { MEMORY_DRAFT, replyDraftMax } from "../shared/item-reply";
 import { DRAFTS_KEPT, draftExpired, emptyDraft, patchDraft, readDraft, type QuestionDraft } from "../shared/question-draft";
 
 /**
@@ -39,7 +40,7 @@ function load(key: string): QuestionDraft | undefined {
   // Once per session, on the first read from the device: expired drafts and those past the cap go.
   if (!prunedOnce) { prunedOnce = true; const s = storage(); if (s) try { prune(s); } catch { /* memory only */ } }
   let d: QuestionDraft | undefined;
-  try { const raw = storage()?.getItem(PREFIX + key); d = raw ? readDraft(JSON.parse(raw)) : undefined; } catch { d = undefined; }
+  try { const raw = storage()?.getItem(PREFIX + key); d = raw ? readDraft(JSON.parse(raw), replyDraftMax(key)) : undefined; } catch { d = undefined; }
   if (d && draftExpired(d, Date.now())) { try { storage()?.removeItem(PREFIX + key); } catch { /* memory only */ } d = undefined; }
   mem.set(key, d ?? null);
   return d;
@@ -57,7 +58,8 @@ function save(key: string, d: QuestionDraft | undefined): void {
     mem.delete(old);
     revs.set(old, (revs.get(old) ?? 0) + 1);
   }
-  const s = storage(); if (!s) return;
+  // A secret row's Reply is never written to the device (a-reply-never-carries-a-secret).
+  const s = key.startsWith(MEMORY_DRAFT) ? null : storage(); if (!s) return;
   try {
     if (!d) { s.removeItem(PREFIX + key); return; }
     s.setItem(PREFIX + key, JSON.stringify(d));
@@ -87,7 +89,7 @@ export function getDraft(key: string): QuestionDraft | undefined { return load(k
 /** Changes a draft; one that ends up holding nothing is forgotten. */
 export function setDraft(key: string, patch: Partial<Omit<QuestionDraft, "at">>, at = Date.now()): void {
   const prev = load(key);
-  const next = patchDraft(prev, patch, at);
+  const next = patchDraft(prev, patch, at, replyDraftMax(key));
   if (prev && prev.choice === next.choice && prev.words === next.words && prev.noteOpen === next.noteOpen && prev.on === next.on) return;
   save(key, emptyDraft(next) ? undefined : next);
   emit();
@@ -95,13 +97,14 @@ export function setDraft(key: string, patch: Partial<Omit<QuestionDraft, "at">>,
 
 /**
  * Sent (or answered elsewhere): the draft goes. `before` (this device's clock): only a draft last changed by then, so a
- * send never takes what another copy of the card typed while it was in flight. `upTo` (a brief's own time, the daemon's
+ * send never takes what another copy of the card typed while it was in flight. `words`: only while it still holds the
+ * words sent, which also tells apart a change in the press's own millisecond. `upTo` (a brief's own time, the daemon's
  * clock): only a draft written on that brief or an older one (`on`), so a card settled earlier never takes a draft written
  * on a newer card for the same ask (a-re-sent-ask-keeps-its-draft).
  */
-export function clearDraft(key: string, { before, upTo }: { before?: number; upTo?: number } = {}): void {
+export function clearDraft(key: string, { before, words, upTo }: { before?: number; words?: string; upTo?: number } = {}): void {
   const d = load(key);
-  if (!d || before !== undefined && d.at > before || upTo !== undefined && d.on !== undefined && d.on > upTo) return;
+  if (!d || before !== undefined && d.at > before || words !== undefined && d.words !== words || upTo !== undefined && d.on !== undefined && d.on > upTo) return;
   save(key, undefined);
   emit();
 }
