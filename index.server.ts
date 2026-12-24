@@ -177,7 +177,8 @@ import { sinceBlock } from "./shared/brief-since";
 import { zoned } from "./shared/linear-queue";
 import { daemonDirectory, guardPath } from "./server/inbox-directory";
 import { fileSources } from "./server/inbox-classifier";
-import { daemonReopenGap, onBeforeSend, onDaemonReconnect, REOPEN_GAP_MS } from "./server/daemon";
+import { daemonReopenGap, onBeforeSend, onDaemonReconnect, REOPEN_GAP_MS, type OpeningAgent } from "./server/daemon";
+import { MissedOpens } from "./server/missed-opens";
 import { MessageQueue, undeliveredEntry } from "./server/message-queue";
 import { queueView } from "./shared/queue";
 import { copyFile, readFile, rename, stat } from "node:fs/promises";
@@ -1023,7 +1024,7 @@ export default function contribute(host: PluginServerContext) {
     return { id: `message:${agentId}:${messageId}`, kind: "message" as const, key, ref: { agentId }, messageId, text, ...(by ? { by } : {}), ...(from ? { from } : {}), ...(images.length ? { images } : {}), priority: "now" as const, state: "queued" as const };
   };
   const enqueueMessage = (agentId: string, text: string, messageId: string, by?: string, images: ImageRef[] = [], from?: string) => { queue.enqueue(messageItem(agentId, text, messageId, by, images, from)); };
-  onDaemonReconnect(() => queue.reconnected());
+  onDaemonReconnect(() => { queue.reconnected(); missedOpens.now(); });
   // One connection try per probe while Paseo is down, on the queue's (harness-scaled) clock.
   daemonReopenGap(REOPEN_GAP_MS * queue.scale);
   // Turn-end checks for a provider without Follow-up's hook (server/turn-end.ts): the hook's checks, as one queued message.
@@ -1077,15 +1078,19 @@ export default function contribute(host: PluginServerContext) {
     runLine: (agentId, say) => runLineFor(agentId, say),
     hooksRun: provider => baseProvider(provider) === "codex" ? codexHooks.hooksRun(codexHomeNow) : null,
   });
+  /** Whether a reply's recorded answer carries this image (a question's answer, or a brief's). */
+  const recordedIn = (out: unknown, id: string) => { const o = out as { question?: Question; answerImages?: ImageRef[] } | null; return [...o?.question?.answer?.images ?? [], ...o?.answerImages ?? []].some(r => r.id === id); };
   /**
    * Stores a field's pasted images, runs the action with their refs, and removes any the action didn't queue (a
    * repeated answer, an ask already open, a refusal): only a queue item keeps an image file.
    */
-  const withImages = async <T>(uploads: ImageUpload[] | undefined, run: (refs: ImageRef[]) => Promise<T>): Promise<T> => {
+  const withImages = async <T>(uploads: ImageUpload[] | undefined, run: (refs: ImageRef[]) => Promise<T>, recorded = false): Promise<T> => {
     const refs = await imageStore.save(uploads);
+    // An answer's pictures stay for its card once the queue has sent its own copy.
+    if (recorded) await imageStore.keep(refs);
     const unqueued = () => { const live = new Set(queue.imageIds()); return refs.filter(r => !live.has(r.id)); };
-    try { const out = await run(refs); if (refs.length) await imageStore.remove(unqueued()); return out; }
-    catch (error) { await imageStore.remove(unqueued()); throw error; }
+    try { const out = await run(refs); if (refs.length) { const gone = unqueued(); await imageStore.remove(gone); if (recorded) { await imageStore.drop(gone.filter(r => !recordedIn(out, r.id))); await imageStore.trim(); } } return out; }
+    catch (error) { await imageStore.remove(unqueued()); if (recorded) await imageStore.drop(refs); throw error; }
   };
   /**
    * What the bridge and the Stop hook read: is the inbox on, may agents be nudged, who has a prompt showing, and the
@@ -1323,6 +1328,26 @@ export default function contribute(host: PluginServerContext) {
     })().catch(error => console.warn(`[follow-up] couldn't re-check open context asks: ${error instanceof Error ? error.message : String(error)}`));
   })().catch(() => { loadError = "Follow-up could not start. Check its saved state and worker lock."; });
   for (const file of [store, contextRequests.persist, reviewerStore.persist, agentSettings.persist, prWorkflow.persist, inbox.store.persist]) file.health = writeHealth;
+  /**
+   * Follows the workspace of an agent that opens, when it is followed by default. `asOpened`, the state at an open that
+   * couldn't be read (a-missed-open-is-followed-later), means this comes later: only what would have been followed then
+   * and still would be, and nothing already followed, archived or handed to another agent meanwhile. It answers false
+   * while Paseo doesn't list the workspace or its agent, and rejects when a read or write fails.
+   */
+  const followOpened = async (opening: OpeningAgent, asOpened?: Awaited<ReturnType<typeof store.snapshot>>): Promise<boolean> => {
+    const id = opening.workspaceId, saved = await store.snapshot();
+    if (asOpened && saved.workspaces.some(w => w.id === id && (w.archived || w.enable_tracking || w.mainAgentId !== opening.id))) return true;
+    for (const state of asOpened ? [asOpened, saved] : [saved]) {
+      const project = await gateway.projectForWorkspace(state, id);
+      if (!project && asOpened) return false;
+      if (!project?.enable_default_tracking || optedOut(state, id)) return true;
+    }
+    const rows = await gateway.discover(saved, id, undefined, asOpened ? undefined : opening);
+    if (asOpened && !rows.length) return false;
+    await store.mutate(state => applyDiscovery(state, rows.filter(row => followsByDefault(state, row)), Date.now()));
+    return true;
+  };
+  const missedOpens = new MissedOpens();
   const requireReady = async () => { if (waiting) throw new Error(waiting); await ready; if (loadError || stopped) throw new Error(loadError ?? "Follow-up is stopping"); };
   // 1.4.0-beta.2: Follow-up's tools per agent: natively through Paseo's MCP when the host serves plugin tools,
   // otherwise the stdio bridge for this launch only. FOLLOW_UP_TOOLS tells the hooks which names the agent has.
@@ -2079,7 +2104,7 @@ export default function contribute(host: PluginServerContext) {
   handle(rpc.answerQuestionRpc, async ({ workspaceId, questionId, choice, words, action, images, asked, askedText }, context) => {
     await requireReady();
     // Images go only with a send (Copy and Put in chat send nothing).
-    return withImages(action === "send" || action === "resend" ? images : undefined, refs => engine.answer(workspaceId, questionId, choice, words, action, actorOf(context), refs, asked, askedText));
+    return withImages(action === "send" || action === "resend" ? images : undefined, refs => engine.answer(workspaceId, questionId, choice, words, action, actorOf(context), refs, asked, askedText), true);
   });
   handle(rpc.declareDoneRpc, async ({ agentId, summary }, { paseo }) => {
     await requireReady();
@@ -2978,6 +3003,7 @@ export default function contribute(host: PluginServerContext) {
   // The Overseer's ask goes straight to it (Overseer.ask, not the queue): its images are sent from memory, never stored.
   handle(rpc.overseerAskRpc, async ({ text, images }, { paseo }) => { await requireReady(); seen(paseo); await overseer!.ask(paseo as unknown as OverseerPaseo, text, images?.map(i => ({ data: i.data, mimeType: i.mimeType }))); return overseerStatus(); });
   // An attached image's thumbnail in agent text: a Paseo attachment path only, read-only (readAttachmentImage).
+  handle(rpc.answerImageRpc, async ({ id, mimeType }) => imageStore.answerImage({ id, mimeType }));
   handle(rpc.attachmentImageRpc, async ({ src }) => readAttachmentImage(src));
   handle(rpc.imageSupportRpc, async ({ target }) => {
     await requireReady();
@@ -4848,7 +4874,7 @@ export default function contribute(host: PluginServerContext) {
   handle(rpc.briefActionRpc, async ({ agentId, briefId, decisionId, choice, words, choices, move, answerId, images, reply }, context) => {
     const { paseo } = context;
     await requireReady(); seen(paseo);
-    const brief = await withImages(move ? undefined : images, refs => inbox.briefAction(agentId, { briefId, decisionId, choice, words, choices, move, answerId, images: refs, ...(reply !== undefined ? { reply } : {}) }, actorOf(context)));
+    const brief = await withImages(move ? undefined : images, refs => inbox.briefAction(agentId, { briefId, decisionId, choice, words, choices, move, answerId, images: refs, ...(reply !== undefined ? { reply } : {}) }, actorOf(context)), true);
     return { brief };
   });
 
@@ -5137,15 +5163,11 @@ export default function contribute(host: PluginServerContext) {
       const saved = await store.snapshot();
       let w = saved.workspaces.find(w => w.enable_tracking && !w.archived && (w.mainAgentId === request.agentId || w.batches.some(b => b.recipientAgentId === request.agentId && !b.settledAt && b.tasks.every(t => t.kind === "inventory") && ["sending", "sent", "uncertain", "blocked"].includes(b.state))));
       if (!w && request.workspaceId && !saved.workspaces.some(w => w.id === request.workspaceId && (w.archived || w.mainAgentId !== request.agentId))) {
-        const project = await gateway.projectForWorkspace(saved, request.workspaceId).catch(() => null);
-        if (project?.enable_default_tracking && !optedOut(saved, request.workspaceId)) {
-          // an-agent-s-first-session-gets-its-tools: Paseo doesn't list this agent until its first session is open, so
-          // discovery counts it from the request. A first session then gets what any later one would.
-          const opening = { id: request.agentId, workspaceId: request.workspaceId, provider: request.provider, cwd: request.cwd, title: request.title, labels: request.labels };
-          const rows = await gateway.discover(saved, request.workspaceId, undefined, opening).catch(() => []);
-          await store.mutate(state => applyDiscovery(state, rows.filter(row => followsByDefault(state, row)), Date.now()));
-          w = (await store.snapshot()).workspaces.find(w => w.enable_tracking && w.mainAgentId === request.agentId);
-        }
+        // an-agent-s-first-session-gets-its-tools: Paseo doesn't list this agent until its first session is open, so
+        // discovery counts it from the request. A first session then gets what any later one would.
+        const opening = { id: request.agentId, workspaceId: request.workspaceId, provider: request.provider, cwd: request.cwd, title: request.title, labels: request.labels };
+        await followOpened(opening).catch(() => missedOpens.add(opening.workspaceId, () => followOpened(opening, saved)));
+        w = (await store.snapshot()).workspaces.find(w => w.enable_tracking && w.mainAgentId === request.agentId);
       }
       const root = !!request.workspaceId && !isRecovery(request.labels) && await isWorkspaceRoot({ id: request.agentId, workspaceId: request.workspaceId, labels: request.labels }, async id => (await paseo.agents.ref(id).refresh())?.agent);
       // F2: needs_you and the Stop-hook nudge reach every root agent while the inbox is on, tracked or not.
@@ -5225,7 +5247,7 @@ export default function contribute(host: PluginServerContext) {
   const stop = () => stopping ??= (async () => {
     process.off("disconnect", hostGone);
     restoreConsole();
-    if (secretTimer) clearInterval(secretTimer);
+    if (secretTimer) clearInterval(secretTimer); missedOpens.stop();
     clearInterval(reviewTimer); archiveReview.stop();
     gateway.directory.onAgentsChanged = () => {};
     gateway.directory.onWorkspacesRead = () => {}; workspaceStates.stop();

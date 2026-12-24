@@ -1,3 +1,4 @@
+import { ourLine } from "./images";
 /**
  * How a workspace Follow-up opens for the developer's work is named (invariant 458).
  *
@@ -22,7 +23,8 @@ export function workspaceName(title: string, nameFrom: string | null | undefined
 }
 
 /** The words Paseo should name a workspace from: work that is only the developer's words and has no typed title. */
-export function paseoNamesFrom(o: { kind: string; words: string | null | undefined; typedTitle?: string | null }): string | null {
-  if (o.kind !== "text" || o.typedTitle?.trim()) return null;
+export function paseoNamesFrom(o: { kind: string; words: string | null | undefined; typedTitle?: string | null; images?: number }): string | null {
+  // Work that is only images has no words to name it from: Follow-up's own title stands.
+  if (o.kind !== "text" || o.typedTitle?.trim() || ourLine(o.words, o.images)) return null;
   return o.words?.trim().slice(0, NAME_FROM_MAX) || null;
 }

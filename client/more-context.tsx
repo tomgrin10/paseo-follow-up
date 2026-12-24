@@ -20,7 +20,7 @@ import { Button, IconButton, text, type Theme } from "./kit";
 import { withAlpha } from "./theme";
 import { RichText } from "./rich-text";
 import { PRIMARY_FORM } from "./dock";
-import { AttachImageButton, ImageField, PICKER_ON, useImageAttachments } from "./image-attach";
+import { AttachImageButton, ImageField, PICKER_ON, sendable, sentImages, wordsToSend, useImageAttachments } from "./image-attach";
 import type { ImageTarget, ImageUpload } from "../shared/images";
 import { Field } from "./field";
 import { DictationField, useCaret } from "./dictation";
@@ -207,10 +207,10 @@ export function MorePanel({ theme, compact, onClose, onAsk, footnote: givenFootn
   const [hintOpen, setHintOpen] = useState(false);
   const help = useHint(setHintOpen);
   const send = () => {
-    if (!words.trim() || busy || img.blocked) return;
+    if (!sendable(words, img) || busy) return;
     setBusy(true); setError(null);
     // The words and images stay unless the ask is recorded.
-    onAsk(words.trim(), img.uploads()).then(() => img.clear(), e => setError(errorText(e))).finally(() => setBusy(false));
+    onAsk(wordsToSend(words, img, "question"), img.uploads()).then(sentImages(img), e => setError(errorText(e))).finally(() => setBusy(false));
   };
   return <View {...({ dataSet: { catchUpMore: "1" } } as object)} style={{ gap: 10 }}>
     <View style={{ zIndex: hintOpen ? 30 : undefined }}><View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
@@ -236,7 +236,7 @@ export function MorePanel({ theme, compact, onClose, onAsk, footnote: givenFootn
       {PICKER_ON && <View style={{ position: "absolute", right: pad ? pad.paddingRight - 4 : 4, bottom: compact ? 0 : 4 }}><AttachImageButton model={img} theme={theme} compact={compact} /></View>}</View>} /></ImageField>
     {!!error && <Text accessibilityRole="alert" style={[t.meta, { color: c.statusDanger }]}>{error}</Text>}
     <View {...({ dataSet: { askAgent: "1" } } as object)} style={{ flexDirection: "row" }}>
-      <Button theme={theme} compact={compact} grow={compact} kind="primary" icon="MessageSquareText" title={tr("home.morePanel.askTheAgent")} loading={busy} disabled={!words.trim() || busy || !!img.blocked}
+      <Button theme={theme} compact={compact} grow={compact} kind="primary" icon="MessageSquareText" title={tr("home.morePanel.askTheAgent")} loading={busy} disabled={!sendable(words, img) || busy}
         accessibilityHint={compact ? tr("home.morePanel.asksThisWorkspaceSMainAgentWhichMay") : tr("home.morePanel.asksThisWorkspaceSMainAgentWhichMay2", { keyHint: keyLabel("⌘↵", isMac()) })} onPress={send} />
     </View>
     </View>

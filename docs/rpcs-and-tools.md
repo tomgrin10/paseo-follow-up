@@ -388,6 +388,7 @@ only while an install it started runs (a few times while a listed version is bei
 | PR sheet | `follow.pr-control-status`, `follow.prepare-pr-action`, `follow.confirm-pr-action`, `follow.check-pr-action`, `follow.request-reviewers`, `follow.rerun-checks`, `follow.browser-status` |
 | Assistant card | `follow.overseer-status`, `follow.overseer-start`, `follow.overseer-restart`, `follow.overseer-ask` |
 | Every field whose words reach an agent (pasted images) | `follow.image-support` (asked once per recipient when the first image is added: "<Provider> can't take images; remove them to send."), and `images` on `follow.dispatch`, `follow.overseer-ask`, `follow.context-ask`, `follow.catch-up-note`, `follow.answer-question` and `follow.brief-action` |
+| The pictures on an answered question or brief card | `follow.answer-image` (read-only: `{ id, mimeType }` and the workspace or agent that names the host; reads only `answer-images/`, by a UUID, never a path; exempt in `PARITY`: the agent got the image with the message) |
 | Images in agent text (every RichText) | `follow.attachment-image` (read-only: `{ src }`, an image Paseo attached to a message: only a file directly in a `paseo-attachments[-x]` folder (or its `user-<uid>/` folder) of the host's temp dir, symlinks resolved, an image by its extension and bytes, at most 5 MB; returns `{ mimeType, data }`, refuses anything else; [client.md](client.md#images-in-agent-text)) |
 | Settings | `follow.follow-settings`, `follow.set-follow-settings`, `follow.report-destination`, `follow.set-report-destination`, `follow.project-settings`, `follow.set-project-tracking`, `follow.reviewer-settings`, `follow.save-reviewers`, `follow.reviewer-suggestions`, `follow.agent-settings`, `follow.set-agent-setting`, `follow.set-wait`, `follow.pr-workflow`, `follow.set-pr-workflow`, `follow.trust-bypass` |
 | Getting started | `follow.onboarding`, `follow.set-onboarding`, `follow.onboarding-checks`, `follow.send-to-paseo`, `follow.set-up-send-to-paseo` (its On the pull request card, also in Settings → Chats & display), `follow.works-well`, `follow.install-recommended` (Works well with, also in Settings → General) |
@@ -413,6 +414,10 @@ side is [client.md](client.md#pasted-images)). The RPCs behind them take an opti
 | `follow.answer-question`, `follow.brief-action`, `follow.context-ask` | On the queued message (`queue.json` keeps refs only, `images/` the files); every resend reads the same files; removed once delivered or cancelled. `answer-question` takes them only with `action: "send"`. |
 | `follow.overseer-ask` | Straight to the Assistant with the words (the ask isn't queued); never stored. |
 | `follow.image-support` | Input `{ target }`: an agent, a workspace (its main agent), the Assistant, a provider (Dispatch's pick), or `{ kind: "reply", about }`, the item a Reply is about: the worker checks the agent a send would reach now (`replyReader`), so a gone asker never blocks the main agent's images. Output `{ ok, provider, reason }` from `imageSupport` (`server/image-support.ts`), the one rule. |
+
+With images and no words, the words are a plain line naming them (invariant `an-image-alone-is-enough`):
+`answer_question` and `brief_action` with choice `other`, `overseer_ask`, `ask_context`, `question_action` reply and
+`dispatch` without a source all take images alone. An answer also keeps its pictures for its card (`answer-images/`).
 
 Agent tools take `images: [<local file path>]` on `dispatch`, `overseer_ask`, `ask_context`, `brief_action` and
 `answer_question`. Each path must be a readable regular file (a symlink isn't followed), an image by its first bytes,

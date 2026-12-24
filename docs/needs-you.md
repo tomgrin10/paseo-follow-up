@@ -1090,7 +1090,8 @@ fields. Code: `shared/item-reply.ts` (who gets the words and what they read), `s
 
 - **What the agent reads.** One message, "Reply about "<title>" (<kind>; <id>). It's still open." and the words, so
   "why do you need this?" is clear without a lookup. It goes through the message queue, once per press and its retries.
-  A retry with other words or images is a new send.
+  A retry with other words or images is a new send. An image alone is enough, as in every reply field: the words are then
+  "The message is the attached image." (`an-image-alone-is-enough`), from `reply_item` too.
 - **Its draft** keeps as much as the field takes (`REPLY_MAX`; a question's draft keeps 2,000 characters). Cancel and Send
   drop its images from the device too. A Send clears only what it sent: words typed in another copy meanwhile stay.
   A key longer than the row's own field takes (`FIELD_VALUE_MAX`) is never cut to fit: the reply says so and keeps it.

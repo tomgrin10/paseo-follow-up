@@ -49,6 +49,18 @@ async function run<T>(mode: "readonly" | "readwrite", work: (table: Table) => As
 export const readLarge = async (key: string): Promise<string | null> => { const r = await run("readonly", t => t.get(key)); return typeof r.value === "string" ? r.value : null; };
 export const writeLarge = async (key: string, text: string): Promise<boolean> => (await run("readwrite", t => t.put(text, key))).ok;
 
+const TURN_MS = 25;
+/**
+ * Calls `done` once the page has been free for `ms`, counted in short turns: one timer over the whole wait is due the
+ * moment a freeze ends, before IndexedDB's answer gets its turn. Returns the cancel.
+ */
+export function freeWait(ms: number, done: () => void): () => void {
+  let left = Math.ceil(ms / TURN_MS); let timer: ReturnType<typeof setTimeout>;
+  const turn = () => { if (left-- > 0) timer = setTimeout(turn, TURN_MS); else done(); };
+  turn();
+  return () => clearTimeout(timer);
+}
+
 /** Deletes every record `wanted` no longer names. */
 export async function pruneLarge(wanted: (key: string) => boolean): Promise<void> {
   const keys = (await run("readonly", t => t.getAllKeys())).value ?? [];

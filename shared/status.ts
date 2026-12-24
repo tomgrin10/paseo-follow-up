@@ -85,6 +85,8 @@ export type TurnOutcome = { kind: "completed" } | { kind: "failed"; error: { mes
  */
 export function holdOnTurnEnd(w: Workspace, e: { agentId: string; turnId: string | null; at: string; outcome: TurnOutcome; prompt: string | null; newerTurn: boolean; compaction?: boolean; ourSend?: boolean }): boolean {
   if (w.mainAgentId !== e.agentId || e.outcome.kind === "completed") return false;
+  // A newer turn began, so a hold that stands now is that turn's Stop or the developer's own: this older end says nothing about it.
+  if (e.newerTurn && w.hold) return false;
   if (e.outcome.kind === "canceled" && !cancelHolds(cancelCause({ reason: e.outcome.reason, prompt: e.prompt, newerTurn: e.newerTurn, compaction: e.compaction, ourSend: e.ourSend }))) return false;
   const kind = e.outcome.kind;
   const quota = e.outcome.kind === "failed" && !!quotaStop(e.outcome.error.message);
