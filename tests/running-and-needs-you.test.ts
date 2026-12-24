@@ -56,6 +56,19 @@ test("a workspace with a running agent and an open ask is one Needs-you row that
   assert.equal(runningMark(model.byKey.get("agent:solo")!), null);
 });
 
+// The workspace's record is read on the engine's tick, up to TICK_MS behind the agent's own row. 2026-12-23: three agents
+// whose turn had just failed said "1 running", and Working counted them.
+test("an agent whose turn just ended isn't running, though its workspace's record still says so", () => {
+  const home = (patch: Partial<Workspace>, main: Partial<InboxRow> = {}) => buildHome({ now: NOW, paseo: [], tracked: [ws("w", { mainAgentId: "main", ...patch })],
+    rows: [flagged("main", "error", 0, { workspaceId: "w", ...main })] });
+  const marks = (m: ReturnType<typeof home>) => [m.groups.flatMap(g => g.items).map(runningMark), m.running];
+  const turn = { runtimeBusy: true, mainBusy: "turn" as const };
+  assert.deepEqual(marks(home(turn)), [[null], 0], "the row and the count at the top");
+  assert.deepEqual(marks(home(turn, { status: "running" })), [["1 running"], 1], "it runs again");
+  assert.deepEqual(marks(home({ ...turn, backgroundBusy: true })), [["1 running"], 1], "another agent there still works");
+  assert.deepEqual(marks(home({ runtimeBusy: true, mainBusy: null })), [["1 running"], 1], "busy with work that isn't the main agent's turn");
+});
+
 test("a group counts its own rows; 'N running' counts every workspace with a running agent", () => {
   const model = fixture();
   const counts = homeCounts(model);
