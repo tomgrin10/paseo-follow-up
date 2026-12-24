@@ -562,7 +562,7 @@ filter) and `set_display` all write those lists.
 
 ## Catch up
 
-Catch up deals Needs you one card at a time: act, next, act, next. Design and Tom's picks:
+Catch up deals Needs you one card at a time: act, next, act, next. Design and the maintainer's picks:
 [design/catch-up.md](design/catch-up.md).
 
 - **The deck** (`deckCards`, `shared/catch-up.ts`): one card per ask, in Home's Needs-you order (the tiers, then

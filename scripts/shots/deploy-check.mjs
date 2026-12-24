@@ -11,7 +11,7 @@ export default {
 };
 
 /** A fictional deploy check (Q55 mocks): the values live in host settings, set by an agent. */
-const DEPLOY_FIXTURE = { gcpProject: "acme-prod", serviceLabel: "rollout-group=app", servicePrefix: "acme-service-app-", roles: ["backend", "web", "worker"], registry: "us-central1-docker.pkg.dev", imagePath: "acme-prod/acme-docker", images: ["prod-app-backend", "prod-app-web"] };
+const DEPLOY_FIXTURE = { gcpProject: "acme-prod", serviceLabel: "app=shop", servicePrefix: "acme-shop-", roles: ["api", "site", "jobs"], registry: "us-central1-docker.pkg.dev", imagePath: "acme-prod/shop-images", images: ["shop-api", "shop-site"] };
 
 async function deployCheckShots({ shoot: shootAny, call }) {
   const { DESKTOP, PHONE, openSettingsAt } = kit;

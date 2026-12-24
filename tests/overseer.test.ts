@@ -106,7 +106,7 @@ test("digest: 100 workspaces stay within about 3k tokens, and only changes repea
   const flood = overseerDigest(all, first.seen, NOW);
   assert.ok(flood.text.length <= 12_000); assert.match(flood.text, /more changed: workstreams\(\)/);
 });
-test("workstreams pages, filters by group and query, and orders what needs Tom first", () => {
+test("workstreams pages, filters by group and query, and orders what needs the developer first", () => {
   const p1 = pageRows(hundred, { page: 1 });
   assert.equal(p1.total, 100); assert.equal(p1.pages, 3); assert.equal(p1.rows.length, 40);
   assert.ok(p1.rows.slice(0, 8).every(r => "group" in r && r.group === "needs"));
@@ -164,7 +164,7 @@ test("discovery never tracks the Assistant's workspace", async () => {
 
 // ---------- the forwarded-message rule ----------
 
-test("forwarded-message rule: Tom's words clear the target's flag only when they answer its open ask", () => {
+test("forwarded-message rule: the developer's words clear the target's flag only when they answer its open ask", () => {
   assert.equal(forwardedSender({ replyToAsk: true, targetFlagged: true }), "developer");
   assert.equal(forwardedSender({ replyToAsk: false, targetFlagged: true }), "follow-up", "a new task leaves an unrelated ask standing");
   assert.equal(forwardedSender({ replyToAsk: true, targetFlagged: false }), "follow-up", "nothing open to answer");
@@ -211,7 +211,7 @@ async function overseerFixture(t: any, rows: InboxRow[], tails: Record<string, u
 }
 const sources = (ledger: Ledger): Sources => ({ ledger: async () => ledger, defer: async () => false, session: async () => false, schedule: async () => false });
 
-test("forwarded-message rule end to end: a reply to the open ask reads as Tom, a new task as Follow-up", async t => {
+test("forwarded-message rule end to end: a reply to the open ask reads as the developer, a new task as Follow-up", async t => {
   const flaggedRow = row("a1", { workspaceId: "w1", needs: { reasons: [{ reason: "finished", at: at(9), detail: "Pick A or B", dedupeKey: "d" }], since: at(9) } });
   const f = await overseerFixture(t, [flaggedRow, row("a2", { workspaceId: "w2" })]);
   const reply = await f.overseer.act(f.paseo, f.ov, "send_to_agent", { agentId: "a1", text: "use option B", reply_to_ask: true }) as { clearsNeedsYou: boolean; workspace: string };
@@ -403,7 +403,7 @@ test("agent_digest never reads an unloaded agent's timeline: transcript first, t
   assert.equal((await f.overseer.act(f.paseo, f.ov, "agent_digest", { agentId: "a2" }) as { source: string }).source, "timeline");
 });
 
-test("routing to an unloaded agent is Tom's ask: it may wake it, and the reply says so", async t => {
+test("routing to an unloaded agent is the developer's ask: it may wake it, and the reply says so", async t => {
   const f = await overseerFixture(t, [row("a1", { workspaceId: "w1" }), row("a2", { workspaceId: "w2" })]);
   f.agents.a2.loaded = false;
   const r = await f.overseer.act(f.paseo, f.ov, "send_to_agent", { agentId: "a2", text: "look at the export" }) as { woke: boolean; next: string };
@@ -459,7 +459,7 @@ test("resting workspaces: last and compact in workstreams, one line in the diges
 });
 
 
-test("an answer Tom clicked reads as an answer in the Assistant's pane", async () => {
+test("an answer the developer clicked reads as an answer in the Assistant's pane", async () => {
   const { answerLine } = await import("../shared/overseer");
   assert.equal(answerLine("Follow-up answer D1 (Which agent should take it?): C — New workspace\nContinue with this choice."), "Answered: C · New workspace");
   assert.equal(answerLine("Follow-up answer Q3: B - Keep the old API"), "Answered: B · Keep the old API");
@@ -482,13 +482,13 @@ test("omnibox: \"Ask the Assistant\" is the last row, as typed, and only while t
   assert.deepEqual(overseerProvider(true).results("x".repeat(2001)), [], "too long for the omnibox");
 });
 
-test("asking from the omnibox starts the Assistant on first use and sends Tom's words unchanged", async t => {
+test("asking from the omnibox starts the Assistant on first use and sends the developer's words unchanged", async t => {
   const f = await overseerFixture(t, [row("a1", { workspaceId: "w1" })], {}, { start: false });
   assert.equal((await f.overseer.state()).agentId, null);
   const s = await f.overseer.ask(f.paseo, "  the PRs look good, assign reviewers on all ");
   assert.ok(s.agentId); assert.equal(s.generation, 1);
   assert.equal(f.created.filter(c => c.kind === "agent").length, 1, "created once");
-  assert.deepEqual(f.sent, [{ agentId: s.agentId, text: "the PRs look good, assign reviewers on all", messageId: undefined }], "no \"via the Assistant\" prefix: these are Tom's own words to it");
+  assert.deepEqual(f.sent, [{ agentId: s.agentId, text: "the PRs look good, assign reviewers on all", messageId: undefined }], "no \"via the Assistant\" prefix: these are the developer's own words to it");
   await f.overseer.ask(f.paseo, "and rebase #113");
   assert.equal(f.created.filter(c => c.kind === "agent").length, 1, "a second ask reuses it");
   assert.equal(f.sent.at(-1)!.agentId, s.agentId);

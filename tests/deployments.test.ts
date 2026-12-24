@@ -23,8 +23,8 @@ function fixture() {
   };
   // Cloud Run (Knative v1) and the registry, read in process: the fake answers by URL and records the path.
   const answer = (url: string): unknown => {
-    if (url.includes("/services?labelSelector=")) return { items: ["backend", "etl", "interpretation", "public-api", "web"].filter(r => !missing || r !== "web").map(role => ({ metadata: { name: `acme-service-app-${role}-hash`, labels: { "cloud.googleapis.com/location": "us-central1" } }, status: { conditions: [{ type: "Ready", status: ready ? "True" : "False" }], traffic: split ? [{ revisionName: "new", percent: 50 }, { revisionName: "old", percent: 50 }] : [{ revisionName: rollback ? "old" : "new", percent: 100 }] } })) };
-    if (url.includes("/revisions/")) return { spec: { containers: [{ name: "app", image: `us-central1-docker.pkg.dev/acme-prod/acme-docker/prod-app-backend@sha256:${(url.endsWith("/old") ? "2" : "1").repeat(64)}` }] }, status: { conditions: [{ type: "Ready", status: "True" }] } };
+    if (url.includes("/services?labelSelector=")) return { items: ["api", "site", "jobs"].filter(r => !missing || r !== "site").map(role => ({ metadata: { name: `acme-shop-${role}-hash`, labels: { "cloud.googleapis.com/location": "us-central1" } }, status: { conditions: [{ type: "Ready", status: ready ? "True" : "False" }], traffic: split ? [{ revisionName: "new", percent: 50 }, { revisionName: "old", percent: 50 }] : [{ revisionName: rollback ? "old" : "new", percent: 100 }] } })) };
+    if (url.includes("/revisions/")) return { spec: { containers: [{ name: "app", image: `us-central1-docker.pkg.dev/acme-prod/shop-images/shop-api@sha256:${(url.endsWith("/old") ? "2" : "1").repeat(64)}` }] }, status: { conditions: [{ type: "Ready", status: "True" }] } };
     if (url.includes("/manifests/")) return { config: { digest: `sha256:${url.includes("2".repeat(64)) ? "4".repeat(64) : "3".repeat(64)}` } };
     return { config: { Labels: { "org.opencontainers.image.revision": url.includes("4".repeat(64)) ? old : current } } };
   };
@@ -114,7 +114,7 @@ test("public-code-carries-no-host-identifiers: the probe reads only repositories
   assert.equal((await f.adapter.observe([f.target])).size, 0); assert.equal(f.calls.length, 0, "empty config: no gcloud or GitHub call");
   f.configure();
   assert.equal((await f.adapter.observe([f.target])).get(f.target.key)?.state, "deployed", "the check comes back with its config");
-  assert.ok(f.calls.some(c => c === `fetch run.googleapis.com/apis/serving.knative.dev/v1/namespaces/acme-prod/services?labelSelector=${encodeURIComponent("rollout-group=app")}`), "reads the configured project's services, by its label");
+  assert.ok(f.calls.some(c => c === `fetch run.googleapis.com/apis/serving.knative.dev/v1/namespaces/acme-prod/services?labelSelector=${encodeURIComponent("app=shop")}`), "reads the configured project's services, by its label");
   assert.equal(new Deployments().configured("acme/acme-poc"), false, "the default: no repository has a deploy check"); // real-clock: reads only the default config
 });
 test("all post-deploy dependencies must be freshly deployed; partial, missing and stale do not qualify, and a closed one comes due as closed", () => {

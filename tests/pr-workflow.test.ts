@@ -125,7 +125,7 @@ test("detection runs gt never and caches: one probe per repository until Check a
   } finally { await f.close(); }
 });
 
-test("Tom's setup (fakes): gt on PATH, Graphite sign-in, a gt-initialised repo opened from a worktree resolves to Graphite", async () => {
+test("a Graphite setup (fakes): gt on PATH, Graphite sign-in, a gt-initialised repo opened from a worktree resolves to Graphite", async () => {
   const root = fileTempDir("follow-tom-");
   try {
     const bin = join(root, "bin"); await mkdir(bin);

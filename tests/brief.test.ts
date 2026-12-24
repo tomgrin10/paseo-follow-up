@@ -448,7 +448,7 @@ test("an Action brief made while the agent's PR is in flight shows none of that 
   assert.equal(b.kind, "action"); assert.deepEqual(b.facts, []); assert.equal(b.sourceLine, null);
   await s.done();
 });
-test("invariant 280, Tom's three paths on an Action card: an unrelated message leaves it open; Reply settles it (You replied, words tied to the card); record_answer card settles it", async () => {
+test("invariant 280, the three paths on an Action card: an unrelated message leaves it open; Reply settles it (You replied, words tied to the card); record_answer card settles it", async () => {
   const actionCall = { ask: "Rotate the staging API key", kind: "action" as const };
   const s = await service([agent({ id: "main" })], { calls: { main: { at: Date.parse(at(1)), turnId: "t1", call: actionCall } }, tails: { main: [{ type: "user_message", text: "Unrelated: bump the banner copy" }] } });
   await s.inbox.turnEnded(main, { kind: "completed" }, "t1");

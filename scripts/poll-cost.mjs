@@ -28,7 +28,7 @@ const arg = (name, fallback) => { const i = process.argv.indexOf(`--${name}`); r
 const N = Number(arg("prs", "30")); const W = Number(arg("workspaces", "10")); const R = Number(arg("repos", "3")); const MINUTES = Number(arg("minutes", "3"));
 const PENDING = Number(arg("pending", String(Math.max(1, Math.round(N / 10))))); const MERGED = Number(arg("merged", "0")); const CLOSED = Number(arg("closed", "0")); const profileDir = arg("cpu-prof", null);
 /** A fictional deploy check for acme/acme-poc (tests/fixtures.ts ACME_DEPLOY). */
-const DEPLOY = { gcpProject: "acme-prod", serviceLabel: "rollout-group=app", servicePrefix: "acme-service-app-", roles: ["backend", "etl", "interpretation", "public-api", "web"], registry: "us-central1-docker.pkg.dev", imagePath: "acme-prod/acme-docker", images: ["prod-app-backend", "prod-app-web"], buildShaEnv: "APP_BUILD_SHA" };
+const DEPLOY = { gcpProject: "acme-prod", serviceLabel: "app=shop", servicePrefix: "acme-shop-", roles: ["api", "site", "jobs"], registry: "us-central1-docker.pkg.dev", imagePath: "acme-prod/shop-images", images: ["shop-api", "shop-site"], buildShaEnv: "APP_BUILD_SHA" };
 // Merged PRs in the deployment repository (acme/acme-poc): each needs a fleet read (Cloud Run), the serving image's
 // commit (registry) and one ancestry compare per (merge, serving commit). 2026-11-12: those compares still spawned gh.
 const DEPLOY_MERGED = Number(arg("deploy-merged", "0"));
@@ -69,9 +69,9 @@ const answer = (method, path, body) => {
   if (/\/rules\/branches\//.test(path)) { counts.rest++; return [{ type: "required_status_checks", parameters: { required_status_checks: [{ context: "test" }] } }]; }
   counts.rest++; return [];
 };
-// The production fleet: five ready services, one revision each, all serving the image whose commit is "b"×40.
-const fleet = ["backend", "etl", "interpretation", "public-api", "web"].map(role => ({ metadata: { name: `acme-service-app-${role}-x`, labels: { "cloud.googleapis.com/location": "us-central1" } }, status: { conditions: [{ type: "Ready", status: "True" }], traffic: [{ revisionName: `${role}-r1`, percent: 100 }] } }));
-const revision = { spec: { containers: [{ name: "app", image: `us-central1-docker.pkg.dev/acme-prod/acme-docker/prod-app-backend@sha256:${"1".repeat(64)}` }] }, status: { conditions: [{ type: "Ready", status: "True" }] } };
+// The production fleet: three ready services, one revision each, all serving the image whose commit is "b"×40.
+const fleet = ["api", "site", "jobs"].map(role => ({ metadata: { name: `acme-shop-${role}-x`, labels: { "cloud.googleapis.com/location": "us-central1" } }, status: { conditions: [{ type: "Ready", status: "True" }], traffic: [{ revisionName: `${role}-r1`, percent: 100 }] } }));
+const revision = { spec: { containers: [{ name: "app", image: `us-central1-docker.pkg.dev/acme-prod/shop-images/shop-api@sha256:${"1".repeat(64)}` }] }, status: { conditions: [{ type: "Ready", status: "True" }] } };
 const apiPort = await freePort();
 const api = createServer((req, res) => { let body = ""; req.on("data", c => { body += c; }); req.on("end", () => {
   const url = new URL(req.url, "http://x");

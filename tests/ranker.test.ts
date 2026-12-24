@@ -46,7 +46,7 @@ function fixture(t: any, opts: { tight?: () => boolean; sources?: Partial<RankSo
     const priorities = new PriorityStore(dir);
     const sources: RankSources = {
       async linear() { reads.linear++; return LINEAR; },
-      async slack() { reads.slack++; return [{ where: "DM with Tom", who: "Dana Levi", text: "can you look at the SCIM PR?", at: "2026-11-10 09:00" }]; },
+      async slack() { reads.slack++; return [{ where: "DM with Alex", who: "Dana Levi", text: "can you look at the SCIM PR?", at: "2026-11-10 09:00" }]; },
       async github() { reads.github++; return [{ repo: "acme/app", number: 113, title: "Vendor risk CSV export", url: "https://github.com/acme/app/pull/113", author: "avi" }]; },
       async planning() { reads.planning++; return { title: "Week 46", url: "https://claude.ai/artifact/abc", items: [{ level: "milestone", title: "Okta GA", keys: ["ACME-1312"] }] }; },
       ...opts.sources,
@@ -213,8 +213,8 @@ test("sources: Linear, Slack and GitHub parse tolerantly; the plan reader may on
   assert.deepEqual(rankIssue(one), { key: "ACME-1", title: "One", priority: "Urgent", status: "In Progress", due: "2026-11-10", project: "Identity", milestone: null, url: null, change: "new" });
   assert.equal(rankIssue({ ...one, priority: 0 }).priority, null, "No priority reads as none");
   assert.equal(parseIssuePage("not json").readable, false);
-  const slack = parseSlackSearch(JSON.stringify({ results: "1. DM with Tom, Dana Levi - Dana Levi: can you look at the SCIM PR?… 2026-11-09 18:12:18 IST\n2. DM with Tom, GitHub - GitHub: Review completed. 2026-11-09 18:12:16 IST\n3. #dev, Tom Gringauz - Tom Gringauz: on it 2026-11-09 18:00:00 IST\n" }), "Tom Gringauz");
-  assert.deepEqual(slack, [{ where: "DM with Tom", who: "Dana Levi", text: "can you look at the SCIM PR?", at: "2026-11-09 18:12:18 IST" }], "bots and Tom's own messages dropped");
+  const slack = parseSlackSearch(JSON.stringify({ results: "1. DM with Alex, Dana Levi - Dana Levi: can you look at the SCIM PR?… 2026-11-09 18:12:18 IST\n2. DM with Alex, GitHub - GitHub: Review completed. 2026-11-09 18:12:16 IST\n3. #dev, Alex Example - Alex Example: on it 2026-11-09 18:00:00 IST\n" }), "Alex Example");
+  assert.deepEqual(slack, [{ where: "DM with Alex", who: "Dana Levi", text: "can you look at the SCIM PR?", at: "2026-11-09 18:12:18 IST" }], "bots and the developer's own messages dropped");
   assert.equal(canonicalArtifactUrl("https://claude.ai/artifact/Piy123?share=SECRET#x"), "https://claude.ai/artifact/Piy123", "no share key travels");
   assert.equal(canonicalArtifactUrl("https://evil.example/artifact/x"), null);
   const args = planArgs({ prompt: "", system: "s", provider: "claude", model: "sonnet", thinking: null, timeoutMs: 1, signal: new AbortController().signal });
@@ -338,7 +338,7 @@ test("codex fix 4: a workspace whose own inputs didn't change moves at most 10 p
   assert.equal(out[0].score, 90);
 });
 
-test("codex fix 5: the prompt weighs direct asks to Tom at least as much as plan milestones", () => {
+test("codex fix 5: the prompt weighs direct asks to the developer at least as much as plan milestones", () => {
   assert.match(RANK_SYSTEM, /Direct asks to the developer weigh at least as much as this week's plan milestones/);
   assert.match(RANK_SYSTEM, /Never rank a plan item above a direct ask of similar urgency/);
 });

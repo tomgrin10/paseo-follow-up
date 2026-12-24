@@ -860,7 +860,7 @@ waiting one, and a waiting one says what moves it ("Check alert emails in stagin
   answered" in Tasks (due-by-fact) and doesn't count as the developer's (`waitsOnDeveloper`, `shared/model.ts`).
   A changed ask drops the cover and looks again. `update_obligation` says "Already asked as Q1" (or answered) in its
   reply's `note`, and `ask_question` and `needs_you` run the sync at once, so a card the task made closes when the
-  richer question arrives. 2026-11-22, Tom: "a lot of the time, 2 questions are created for the same thing"; live data
+  richer question arrives. 2026-11-22, the maintainer: "a lot of the time, 2 questions are created for the same thing"; live data
   had 33 of 96 task-made questions repeating an `ask_question` question, 19 while it was open and 13 after it was
   answered. Guarded by `tests/one-decision-one-card.test.ts` and `INVARIANTS`.
 - **One ask, one item** (`one-ask-one-item`). A blocked task's card is shaped by what its ask wants (`taskNeed`,
