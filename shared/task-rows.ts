@@ -32,6 +32,8 @@ export type RepairRow = {
   at?: string | null;
   /** "#142": the PR it is about, for its chip. */
   pr: string;
+  /** Queued for the PR's own agent, not in the main agent's message: that agent's name. */
+  to?: string;
 };
 
 /** The one line at the top of Tasks while a message is queued or out. */
@@ -94,7 +96,7 @@ export function messageStrip(w: Workspace, now: number): MessageStrip | null {
 
 /**
  * A line per PR's own agent that has repairs (a-repair-goes-to-the-prs-agent), queued or sent: they are in no message
- * to the main agent. `what` names the PRs, since these repairs have no rows of their own.
+ * to the main agent. `what` names the PRs, since those that are out have no rows of their own.
  */
 export function ownerStrips(w: Workspace): MessageStrip[] {
   return openOwnerRepairs(w).map(r => {
@@ -118,9 +120,11 @@ export function obligationDelivery(w: Workspace, o: Pick<Obligation, "id">): "qu
 export function repairRows(w: Workspace, doneLimit = 20, now = Date.now()): { open: RepairRow[]; done: RepairRow[] } {
   const open: RepairRow[] = [];
   const seen = new Set<string>();
-  const add = (task: Task, state: RepairState, text: string) => { if (!isRepair(task) || seen.has(task.key)) return; seen.add(task.key); open.push({ task, state, text, pr: prOf(task) }); };
+  const add = (task: Task, state: RepairState, text: string, to?: string) => { if (!isRepair(task) || seen.has(task.key)) return; seen.add(task.key); open.push({ task, state, text, pr: prOf(task), ...(to ? { to } : {}) }); };
   for (const t of sentMessage(w)?.tasks ?? []) add(t, "sent", "Sent");
   for (const t of pendingMessage(w)?.tasks ?? []) add(t, "queued", "Queued");
+  // Those that wait for the PR's own agent: a row each, for its Auto-send switch.
+  for (const r of openOwnerRepairs(w)) if (!ownerSent(r)) for (const t of r.tasks) add(t, "queued", "Queued", ownerName(r));
   // The agent said it's already on these (Batch.inProgress): they wait for that work, never queued again meanwhile. The
   // strip says who is on it (message-rows-say-it-once), so the row says only "Sent".
   for (const b of w.batches.filter(b => inProgressHolds(w, b, now)).reverse()) for (const t of b.tasks) add(t, "sent", "Sent");

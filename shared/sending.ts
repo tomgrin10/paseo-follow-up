@@ -48,6 +48,12 @@ export function waitingSince(b: { createdAt: string }, going: boolean, now: numb
 /** "waiting since 16:09" (the developer's clock; `timeZone` pins it in tests). */
 export const sinceWords = (since: string, now: number, timeZone?: string) => `waiting since ${clockLabel(since, now, timeZone)}`;
 
+/** What a queued repair of the PR's own agent waits for, and since when: `words` follow "… queued for <agent>". */
+export function ownerWait(createdAt: string, now: number, held: boolean): { since: string | null; why: string; words: string } {
+  const since = waitingSince({ createdAt }, false, now);
+  return { since, why: held ? HELD_REASON : OWNER_FREE, words: since ? `, ${sinceWords(since, now)}` : "" };
+}
+
 /** The queued reason while the machine holds auto-sends (Home shows the hold itself once, above the group). */
 export const HELD_REASON = "next when auto-sends resume";
 /** After a send the agent never acknowledged: what happens to the tasks still open, said on the queued row. */
@@ -68,7 +74,13 @@ export function sendingOf(w: Workspace, now: number, o: { held?: boolean } = {})
   const view = batchView(w, now);
   // Repairs the PRs' own agents have (shared/owner-line.ts): nothing to press, so never Send now.
   const own = ownerLine(w);
-  const theirs = (): Sending | null => own && { batchId: own.id, state: own.phase, count: own.count, what: own.what, why: own.phase === "sent" ? OWNER_SENT : OWNER_FREE, when: own.phase === "sent" ? own.since : null, canSendNow: false, line: own.line };
+  const theirs = (): Sending | null => {
+    if (!own) return null;
+    const row = { batchId: own.id, state: own.phase, count: own.count, what: own.what, canSendNow: false };
+    if (own.phase === "sent") return { ...row, why: OWNER_SENT, when: own.sentAt, line: own.line };
+    const { since, why, words } = ownerWait(own.since!, now, !!o.held);
+    return { ...row, why, when: null, since, line: `${own.line}${words}` };
+  };
   if (view?.phase === "sent") {
     const at = view.batch.sentAt ?? null;
     return { batchId: view.batch.id, state: "sent", count: view.batch.tasks.length, what: sendItems(view.batch.tasks), why: "waiting for it to report back", when: at, canSendNow: false, line: view.line };

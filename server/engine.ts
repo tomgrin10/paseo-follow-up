@@ -100,7 +100,7 @@ export interface Gateway {
    * A PR's own agent, read for its repairs (shared/owner-repairs.ts) from the agent list, never its timeline. Null: it
    * can't take one (archived, gone, failed, or not in use lately). Throws when Paseo couldn't say. Absent: none are sent.
    */
-  repairAgent?(agentId: string): Promise<RepairAgent | null>;
+  repairAgent?(agentId: string, o?: { fresh?: boolean }): Promise<RepairAgent | null>;
 }
 
 /**
@@ -589,7 +589,7 @@ export class Engine {
   /** Repairs to PRs' own agents: the queue's `pr-repair` channel. */
   private ownerRepairs = new OwnerRepairs({
     snapshot: () => this.store.snapshot(), mutate: (id, work) => this.store.mutateWorkspace(id, work),
-    agent: id => this.gateway.repairAgent!(id), held: () => this.stopped || this.autoSendsHeld(), wording: () => this.wording, now: () => this.now(),
+    agent: id => this.gateway.repairAgent!(id, { fresh: true }), held: () => this.stopped || this.autoSendsHeld(), wording: () => this.wording, now: () => this.now(),
   });
   /** Those that are due, under the same hourly pace and turns at once as every Auto-send; a restack waits for neither (paceExempt). */
   private async sendOwnerRepairs(w: Workspace, agents: RepairAgents): Promise<void> {
@@ -1033,7 +1033,7 @@ export class Engine {
       }
     }
     // a-repair-goes-to-the-prs-agent: only a pass that read the agents plans; any other keeps what they have.
-    if (repairAgents) planOwnerRepairs(w, tasks, repairAgents, { now: this.now(), held: this.autoSendsHeld(), onQueue: id => this.ownerRepairs.onQueue(w.id, id), unsent: id => this.ownerRepairs.unsent(w.id, id), mainQueued: id => ["queued", "sending", "uncertain"].includes(this.queue?.get(repairItemId(w.id, id))?.state ?? ""), id: randomUUID });
+    if (repairAgents) planOwnerRepairs(w, tasks, repairAgents, { now: this.now(), held: this.autoSendsHeld(), onQueue: id => this.ownerRepairs.onQueue(w.id, id), unsent: id => this.ownerRepairs.unsent(w.id, id), delivered: id => this.ownerRepairs.delivered(w.id, id), mainQueued: id => ["queued", "sending", "uncertain"].includes(this.queue?.get(repairItemId(w.id, id))?.state ?? ""), id: randomUUID });
     if (w.ownerRepairs) { const theirs = withOwner(w); tasks = tasks.filter(t => !theirs.has(conditionId(t))); }
     // Hysteresis: a queued Done check survives the agent's own turns; only a real change (new work, Done) ends it.
     const queuedCheck = w.batches.find(b => b.state === "pending" && completionCheck(b));

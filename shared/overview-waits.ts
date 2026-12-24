@@ -5,7 +5,7 @@ import { whoMerges } from "./pr-workflow";
 import { taskSchedule } from "./task-trigger";
 import { finishedPr, finishedTask } from "./finished";
 import { lowerLead } from "./now";
-import { HELD_REASON, sendingOf, sinceWords } from "./sending";
+import { ownerWait, HELD_REASON, sendingOf, sinceWords } from "./sending";
 import { ownerName, ownerRepairFor, ownerSent } from "./owner-line";
 import { reviewAsks } from "./send-decision";
 import { someoneElses, waitingOnWords, waitsOnReviewer } from "./pr-ownership";
@@ -50,7 +50,8 @@ function why(p: Pr, w: Workspace, now: number, hold: string | null): Why {
   const batch = (w.batches ?? []).find(b => LIVE.has(b.state) && b.tasks.some(x => x.target === p.key));
   if (batch?.state === "sent") return { code: "agent", words: "the agent is fixing it" };
   const own = ownerRepairFor(w, p.key);
-  if (own) return ownerSent(own) ? { code: "agent", words: `${ownerName(own)} is fixing it` } : { code: "queued", words: `repair queued for ${ownerName(own)}` };
+  if (own && ownerSent(own)) return { code: "agent", words: `${ownerName(own)} is fixing it` };
+  if (own) { const wait = ownerWait(own.createdAt, now, !!hold); return { code: "queued", words: `repair queued for ${ownerName(own)}${wait.words}, ${wait.why}` }; }
   if (batch) {
     const fix = queuedFix(w, now, hold);
     return { code: "queued", words: fix?.batchId === batch.id ? `repair ${fix.since ? sinceWords(fix.since, now) : "queued"}, ${fix.why}` : "queued, goes with your Send" };

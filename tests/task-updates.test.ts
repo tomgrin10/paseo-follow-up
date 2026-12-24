@@ -401,3 +401,20 @@ for (const how of ["recorded in the chat", "recorded behind a repair", "never re
   await r.updates.turnEnded("lead", r.now()); await r.run(15);
   assert.equal(texts.length, how === "answered first" ? 1 : 2, "and once only"); assert.equal(unheardUpdates(r.w).length, 0);
 });
+
+test("the-task-is-the-report: a turn the developer stopped heard its updates, so the next one waits its own ten minutes; a replaced turn's stay open", async t => {
+  for (const replaced of [false, true]) {
+    const texts: string[] = [];
+    const r = await sending(t, 1, (_to, text) => { texts.push(text); }, false);
+    r.done(0); await r.run(11); assert.equal(texts.length, 1);
+    r.updates.turnCanceled("lead", r.now(), false);
+    if (replaced) { r.updates.turnStarted("lead", r.now() + 200); r.agents.lead!.status = "running"; }
+    await r.run(2);
+    assert.equal(unheardUpdates(r.w).length, replaced ? 1 : 0);
+    if (replaced) continue;
+    await r.run(30);
+    update(r.w, r.w.obligations[0]!.id, r.w.obligations[0]!.workingAgentId!, { status: "done", evidence: "Fired again" }, r.now());
+    await r.run(8); assert.equal(texts.length, 1, "not at once");
+    await r.run(4); assert.equal(texts.length, 2);
+  }
+});

@@ -5273,6 +5273,7 @@ export default function contribute(host: PluginServerContext) {
       turnStartedAt.set(event.agent.id, Date.now());
       turnsSeen.started(event.agent.id, event.turnId ?? null);
       stoppedPrompts.turnStarted(event.agent.id, event.turnId ?? null);
+      taskUpdates.turnStarted(event.agent.id, Date.now());
       if (event.turnId) startedTurns.set(event.agent.id, event.turnId);
       engine.outsideTurnStarted(event.agent.id);
       await ready;
@@ -5347,6 +5348,8 @@ export default function contribute(host: PluginServerContext) {
       const startedAt = replaced ? 0 : open ? turnStartedAt.get(event.agent.id) ?? null : null;
       repairTurns.delete(event.agent.id);
       const settled = stoppedPrompts.turnEnded(event.agent.id, event.outcome, event.turnId ?? null);
+      // At once, before the next turn's start is handled.
+      if (event.outcome.kind === "canceled") taskUpdates.turnCanceled(event.agent.id, endedAt, replaced);
       await ready;
       if (stopped || loadError) return;
       await settled.catch(error => console.warn(`[follow-up] couldn't look up a stopped message: ${error instanceof Error ? error.message : String(error)}`));

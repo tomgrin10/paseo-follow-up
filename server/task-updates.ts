@@ -8,6 +8,7 @@ import type { QueueItem } from "../shared/queue";
 import { idleDueAt, unheardUpdates, type TaskUpdate, type UpdateMode } from "../shared/task-updates";
 import { writeFileAtomic } from "./atomic-write";
 import type { MessageQueue, Resolution } from "./message-queue";
+import { REPLACED_MS } from "./stopped-prompts";
 import type { WakeAgent } from "./task-wakes";
 
 /** One pass a minute at most: the wait is ten minutes, and the engine ticks far more often. */
@@ -36,7 +37,7 @@ export class TaskUpdates {
   private lastPass = -Infinity;
   private running: Promise<void> | null = null;
   /** Messages sent to a main agent whose turn hasn't ended yet: until it does, one may turn out never to have run. */
-  private sends = new Map<string, { item: string; workspaceId: string; keys: string[]; at: number }[]>();
+  private sends = new Map<string, { item: string; workspaceId: string; keys: string[]; at: number; stopped?: number }[]>();
   /** The updates each workspace had at the last pass. The hook's list is written after the store, so it can still name one that was just replaced: its claim stays for one more pass. */
   private listed = new Map<string, Set<string>>();
   /** Receipt changes, one at a time. */
@@ -80,6 +81,7 @@ export class TaskUpdates {
       });
       // Another main agent now: the last one's turns say nothing about these any more.
       for (const [agentId, sends] of this.sends) if (agentId !== w.mainAgentId && sends.some(s => s.workspaceId === w.id)) this.sends.delete(agentId);
+      this.settleStopped(w.mainAgentId);
       const open = new Set((this.sends.get(w.mainAgentId) ?? []).flatMap(s => s.keys));
       const heard = new Set(all.map(u => u.key).filter(k => hook?.said && Object.hasOwn(hook.said, k) || claims.keys[k]?.item === null && !open.has(k)));
       if (heard.size) await this.deps.clear(w.id, heard);
@@ -200,10 +202,27 @@ export class TaskUpdates {
       for (const k of s.keys) if (c.keys[k]?.item === null) delete c.keys[k];
     });
   }
+  /**
+   * A turn was canceled at `at`. When a newer turn takes its place, only that one's end tells whether the message ran.
+   * When none does, somebody stopped it: what it was sent before that was heard.
+   */
+  turnCanceled(agentId: string, at: number, replaced: boolean): void {
+    if (!replaced) for (const s of this.sends.get(agentId) ?? []) if (s.at <= at) s.stopped ??= at;
+  }
+  turnStarted(agentId: string, at: number): void {
+    this.settleStopped(agentId, at);
+    for (const s of this.sends.get(agentId) ?? []) delete s.stopped;
+  }
+  private settleStopped(agentId: string, now = this.now()): void {
+    this.keep(agentId, s => s.stopped === undefined || now - s.stopped <= REPLACED_MS);
+  }
+  private keep(agentId: string, open: (s: { at: number; stopped?: number }) => boolean): void {
+    const left = (this.sends.get(agentId) ?? []).filter(open);
+    if (left.length) this.sends.set(agentId, left); else this.sends.delete(agentId);
+  }
   /** A turn of `agentId` ended other than by a cancel, at `at`: what was sent before that was heard, but for `neverRan`. */
   turnEnded(agentId: string, at: number): void {
-    const later = (this.sends.get(agentId) ?? []).filter(s => s.at > at);
-    if (later.length) this.sends.set(agentId, later); else this.sends.delete(agentId);
+    this.keep(agentId, s => s.at > at);
   }
 
   /** Receipts the updates this text named as heard, and logs them. */

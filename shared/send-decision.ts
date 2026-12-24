@@ -82,8 +82,8 @@ export const autoTurnsPerHour = (maxAutoSends: number) => Math.max(1, maxAutoSen
 /** Automatic sends that went out in the last hour, every workspace (recovery and the developer's Sends never count). */
 export const autoSentLastHour = (ws: readonly (Pick<Workspace, "batches"> & Partial<Pick<Workspace, "ownerRepairs">>)[], now: number) =>
   ws.reduce((n, w) => n + w.batches.filter(b => b.automatic && !recoveryBatch(b) && b.sentAt && now - Date.parse(b.sentAt) < 3_600_000).length
-    // A repair to the PR's own agent is always Auto-send's (shared/owner-repairs.ts).
-    + (w.ownerRepairs ?? []).filter(r => r.sentAt && now - Date.parse(r.sentAt) < 3_600_000).length, 0);
+    // A repair to the PR's own agent is always Auto-send's (shared/owner-repairs.ts); one on its way holds its place.
+    + (w.ownerRepairs ?? []).filter(r => r.state === "sending" || r.sentAt && now - Date.parse(r.sentAt) < 3_600_000).length, 0);
 /** The most Follow-up-started turns running at once, machine-wide (Settings → Following → Advanced, `maxAutoSends`). */
 export const DEFAULT_MAX_AUTO_SENDS = 2;
 export const MAX_AUTO_SENDS_RANGE = { min: 1, max: 10 } as const;

@@ -1,7 +1,7 @@
 import type { State, Task, Workspace } from "../shared/model";
 import type { QueueItem } from "../shared/queue";
 import { ownerRepairMessage, prAgents, type RepairAgent } from "../shared/owner-repairs";
-import { conditionId } from "../shared/send-decision";
+import { conditionId, personHeld } from "../shared/send-decision";
 import type { MessageQueue, Resolution } from "./message-queue";
 import { messageText, openTasks, type TaskWording } from "./tasks";
 
@@ -32,6 +32,9 @@ export class OwnerRepairs {
   /** Its message waits on the queue: nothing went out yet. */
   unsent(workspaceId: string, id: string): boolean { return this.queue?.get(itemId(workspaceId, id))?.state === "queued"; }
 
+  /** When the queue delivered it: the record can miss that when the worker stops in between. */
+  delivered(workspaceId: string, id: string): string | null { const item = this.queue?.get(itemId(workspaceId, id)); return item?.state === "sent" ? item.settledAt ?? null : null; }
+
   /** Puts a queued repair on the queue. It is `sending` from here: the plan no longer edits it. */
   async send(workspaceId: string, id: string): Promise<void> {
     if (!this.queue) return;
@@ -44,18 +47,29 @@ export class OwnerRepairs {
 
   attachQueue(queue: MessageQueue): void {
     this.queue = queue;
-    queue.register("pr-repair", { resolve: item => this.resolve(item), project: item => this.project(item), beforeResend: item => this.moved(item) });
+    queue.register("pr-repair", { resolve: item => this.resolve(item), project: item => this.project(item), beforeResend: item => this.again(item) });
   }
 
   private async workspace(id: string): Promise<Workspace | undefined> { return (await this.deps.snapshot()).workspaces.find(w => w.id === id); }
   private text(w: Workspace, r: { agentId: string; tasks: Task[] }): string { return ownerRepairMessage(w, r, messageText(w, { tasks: r.tasks })); }
 
+  /** The chat shows it never arrived: it goes again as it would the first time, never into the agent's running turn. */
+  private async again(item: QueueItem): Promise<string | null> {
+    const why = await this.moved(item);
+    if (why) return why;
+    const agent = await this.deps.agent(item.ref.agentId!);
+    if (!agent) return UNAVAILABLE;
+    // The queue keeps it and looks again. Only the turn: anything else that holds it might never clear.
+    if (agent.turn) throw new Error(WAITS);
+    return null;
+  }
   /** Why the message no longer goes, or null. */
   private async moved(item: QueueItem): Promise<string | null> {
     const w = await this.workspace(item.ref.workspaceId!), r = w?.ownerRepairs?.find(r => r.id === item.ref.repairId);
     if (!w || !r) return "The repair is gone.";
     if (r.state === "returned" || r.state === "done") return "The main agent has it now.";
     if (!w.enable_tracking || w.archived || w.hold || !w.enable_auto_sends || this.deps.held()) return "Auto-send is off or paused here.";
+    if (r.tasks.some(t => w.manualTasks?.includes(t.key) || personHeld(w, t))) return "The developer keeps it now.";
     const owners = prAgents(w);
     if (r.tasks.some(t => owners.get(t.target) !== r.agentId)) return "The PR has another agent now.";
     const open = new Set(openTasks(w, this.deps.now(), this.deps.wording()).map(conditionId));
@@ -73,7 +87,7 @@ export class OwnerRepairs {
     const why = await this.moved(item);
     if (why) return { cancel: why };
     if (!agent) return { cancel: UNAVAILABLE };
-    if (agent.busy) return { defer: "waits for the agent's turn to end" };
+    if (agent.busy) return { defer: WAITS };
     const w = await this.workspace(item.ref.workspaceId!), r = w?.ownerRepairs?.find(r => r.id === item.ref.repairId);
     if (w && r) item.text = this.text(w, r);
     return target;
@@ -92,4 +106,5 @@ export class OwnerRepairs {
     });
   }
 }
+const WAITS = "waits for the agent's turn to end";
 const UNAVAILABLE = "The PR's agent isn't available, so the main agent gets it.";

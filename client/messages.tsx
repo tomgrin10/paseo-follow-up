@@ -8,6 +8,7 @@ import { useRoutedRpc as useRpc } from "./fleet";
 import { useQueryClient } from "@tanstack/react-query";
 import type { Workspace } from "../shared/model";
 import { controlRpc, sendRpc } from "../shared/contracts";
+import { OWNER_FREE } from "../shared/owner-line";
 import { ALREADY_ON_IT, heldStrip, messageStrip, ownerStrips, repairRows, shortTitle, type MessageStrip, type RepairRow } from "../shared/task-rows";
 import { SETTLE_REASON } from "../shared/send-decision";
 import { Button, Card, Chip, Switch, text, type Theme } from "./kit";
@@ -130,7 +131,7 @@ function RepairSheet({ row, w, strip, theme, compact, onClose }: { row: RepairRo
     catch (error) { toast.error(error instanceof Error ? error.message : "Couldn't change Auto-send for this repair."); }
     finally { setSaving(false); void cache.invalidateQueries({ queryKey: workspaceKey(w.id) }); }
   };
-  const where = row?.state === "queued" && strip?.phase === "queued" ? ` · in the next message to ${strip.to}${strip.reason === SETTLE_REASON && strip.at ? `, at ${clock(strip.at)}` : ""}` : row?.state === "sent" && strip?.phase === "sent" ? ` · ${stripLine(strip).lead.toLowerCase()}${strip.at ? ` at ${clock(strip.at)}` : ""}` : "";
+  const where = row?.to ? ` · for ${row.to}, ${OWNER_FREE}` : row?.state === "queued" && strip?.phase === "queued" ? ` · in the next message to ${strip.to}${strip.reason === SETTLE_REASON && strip.at ? `, at ${clock(strip.at)}` : ""}` : row?.state === "sent" && strip?.phase === "sent" ? ` · ${stripLine(strip).lead.toLowerCase()}${strip.at ? ` at ${clock(strip.at)}` : ""}` : "";
   return <Modal title="Repair" icon={<Icon name="Wrench" size={18} color={c.foreground} />} open={!!row} onOpenChange={next => { if (!next) onClose(); }}>
     <Modal.Content contentContainerStyle={{ padding: compact ? 16 : 20, gap: 14 }}>
       {row && <>
@@ -143,10 +144,10 @@ function RepairSheet({ row, w, strip, theme, compact, onClose }: { row: RepairRo
         </View>
         {row.state !== "done" && row.state !== "sent" && <View style={{ paddingTop: 12, gap: 4, borderTopWidth: 1, borderTopColor: c.border }}>
           <Switch theme={theme} compact={compact} label="Auto-send" value={!manual} disabled={saving} accessibilityLabel={`Auto-send ${row.task.title}`}
-            hint={`Follow-up sends this to ${strip?.to ?? w.mainAgentTitle ?? "the main agent"}. ${AUTO_OFF_HINT}.`} onChange={next => void setAuto(next)} />
+            hint={`Follow-up sends this to ${row.to ?? strip?.to ?? w.mainAgentTitle ?? "the main agent"}. ${AUTO_OFF_HINT}.`} onChange={next => void setAuto(next)} />
           <Text style={t.meta}>{AUTO_OFF_HINT}</Text>
         </View>}
-        {row.state === "queued" && !!w.nextMessage && <View style={{ gap: 6 }}>
+        {row.state === "queued" && !row.to && !!w.nextMessage && <View style={{ gap: 6 }}>
           <Text style={t.label}>Next message</Text>
           <MessageText text={w.nextMessage} highlight={row.task.title} theme={theme} />
         </View>}
@@ -171,7 +172,7 @@ export function MessagesCard({ workspace: w, theme, compact, openAgent, now = Da
   const repairRow = repairs.open.find(r => r.task.key === repair) ?? null;
   // The card's title and icon say what it is; the strip under it says to whom, how many, when and why.
   // Folded, the header says what is in the next message and where it stands ("2 repairs queued").
-  const folded = strip ?? (repairs.open.length ? null : owners[0]) ? `${(strip ?? owners[0]!).what} ${(strip ?? owners[0]!).phase}` : `${repairs.open.length} repair${repairs.open.length === 1 ? "" : "s"} open`;
+  const folded = strip ?? (repairs.open.some(r => !r.to) ? null : owners[0]) ? `${(strip ?? owners[0]!).what} ${(strip ?? owners[0]!).phase}` : `${repairs.open.length} repair${repairs.open.length === 1 ? "" : "s"} open`;
   return <Card theme={theme} compact={compact} icon="Send" title="Messages to the agent" fold={{ id: "messages", summary: folded, label: folded }}>
     {strip && <StripRow strip={strip} w={w} theme={theme} compact={compact} onPreview={() => setPreview(true)} openAgent={openAgent} />}
     {held && <StripRow strip={held} w={w} theme={theme} compact={compact} onPreview={() => setPreview(true)} openAgent={openAgent} />}

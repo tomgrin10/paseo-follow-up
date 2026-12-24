@@ -10,12 +10,15 @@ import { ConversationGone } from "../server/delivery";
 import { Store } from "../server/store";
 import { tasksFor } from "../server/tasks";
 import { ACTIVE_SCOPE_MIGRATION } from "../shared/settings";
-import { IN_PROGRESS_MAX_MS } from "../shared/send-decision";
-import { OWNER_READ_MAX_MS, prAgents, type RepairAgent } from "../shared/owner-repairs";
-import { messageStrip, ownerStrips } from "../shared/task-rows";
+import { autoSentLastHour, IN_PROGRESS_MAX_MS } from "../shared/send-decision";
+import { OWNER_READ_MAX_MS, OWNER_REPAIRS_KEPT, planOwnerRepairs, prAgents, type RepairAgent } from "../shared/owner-repairs";
+import { messageStrip, ownerStrips, repairRows } from "../shared/task-rows";
+import { sendingOf } from "../shared/sending";
+import { overviewWaits } from "../shared/overview-waits";
+import { waitForChecksAnswer } from "../server/wait-for-checks";
 import { coveredByRepair } from "../shared/check-watch";
 import { liteHistory } from "../shared/lite-list";
-import type { Obligation, Snapshot, Workspace } from "../shared/model";
+import type { Obligation, OwnerRepair, Snapshot, Workspace } from "../shared/model";
 import { clock, pr, snapshot, workspace } from "./fixtures";
 import { repairState } from "../shared/owner-line";
 
@@ -365,4 +368,99 @@ test("a-repair-goes-to-the-prs-agent: the PR's page names the agent a repair is 
   assert.deepEqual([false, true].map(sent => repairState(sent, { title: "Billing fix" })), ["Queued for Billing fix", "Sent to Billing fix"]);
   assert.equal(repairState(false, { title: " " }), "Queued for the PR's own agent");
   assert.deepEqual([false, true].map(sent => repairState(sent, null)), ["Queued", "Sent"]);
+});
+
+// ---------- found in review, 2026-12-24 ----------
+const repair = (patch: Partial<OwnerRepair> = {}): OwnerRepair => ({ id: "r1", agentId: "docs-agent", title: "Docs agent", tasks: [tasksFor(lead(), clock)[0]!], state: "queued", createdAt: iso(clock), sentAt: null, activityAt: null, settledAt: null, ...patch });
+const plan = (w: Workspace, o: Partial<Parameters<typeof planOwnerRepairs>[3]> = {}) => {
+  let n = 0;
+  planOwnerRepairs(w, tasksFor({ ...w, ownerRepairs: undefined }, clock), { "docs-agent": { title: "Docs agent", busy: false } }, { now: clock, held: false, onQueue: () => true, unsent: () => false, delivered: () => null, mainQueued: () => false, id: () => `new${++n}`, ...o });
+  return w.ownerRepairs ?? [];
+};
+
+test("a condition the agent said only a person can move is never given to the PR's agent, also when that send was never confirmed", () => {
+  const batch = { id: "b1", messageId: "m1", state: "completed", humanOnly: true, tasks: repair().tasks, createdAt: iso(clock), sentAt: null, settledAt: iso(clock), recipientAgentId: null, attempts: 1, result: "" } as unknown as Workspace["batches"][number];
+  assert.deepEqual(plan(lead({ batches: [batch] })), []);
+  assert.equal(plan(lead()).length, 1);
+});
+
+test("a try stays on record while what it tried is still open, however many came after it", () => {
+  const later = Array.from({ length: OWNER_REPAIRS_KEPT + 5 }, (_, i) => repair({ id: `later${i}`, state: "done", settledAt: iso(clock), tasks: [{ ...repair().tasks[0]!, fingerprint: `old${i}` }] }));
+  const kept = plan(lead({ ownerRepairs: [repair({ state: "returned", sentAt: iso(clock - 9e6), settledAt: iso(clock - 8e6) }), ...later] }));
+  assert.equal(kept[0]!.id, "r1"); assert.equal(kept.some(r => r.state === "queued"), false, "never a second try");
+  assert.equal(kept.length, OWNER_REPAIRS_KEPT + 1, "the rest are still capped");
+});
+
+test("a repair the queue delivered before a crash saved its record is out, not stuck on its way", () => {
+  const [r] = plan(lead({ ownerRepairs: [repair({ state: "sending" })] }), { delivered: () => iso(clock - 30_000) });
+  assert.deepEqual([r!.state, r!.sentAt], ["sent", iso(clock - 30_000)]);
+});
+
+test("a repair on its way holds its place in the hour's pace, once", () => {
+  assert.equal(autoSentLastHour([lead({ ownerRepairs: [repair({ state: "sending" })] })], clock), 1);
+  assert.equal(autoSentLastHour([lead({ ownerRepairs: [repair({ state: "sent", sentAt: iso(clock) })] })], clock), 1);
+  assert.equal(autoSentLastHour([lead({ ownerRepairs: [repair()] })], clock), 0);
+});
+
+/** The queue's own next try at the first repair's message, now. */
+const nextTry = async (f: Awaited<ReturnType<typeof fixture>>) => { await f.q.queue.retry(`pr-repair:lead:${(await f.get()).ownerRepairs![0]!.id}`); await f.q.queue.idle(); };
+
+test("a send that never arrived goes again only once the agent's own turn is over", async t => {
+  let fail = true;
+  const f = await fixture(t, [lead()], undefined, () => { if (fail) throw new Error("socket closed"); });
+  f.q.courier.arrived = async () => false;
+  await f.tick(); await f.tick();
+  assert.equal((await f.get()).ownerRepairs![0]!.state, "sending");
+  fail = false; f.agents.set("docs-agent", { title: null, busy: true, turn: true });
+  await nextTry(f); await nextTry(f);
+  assert.equal(f.sent.length, 0, "never into its running turn");
+  f.agents.set("docs-agent", { title: null, busy: false });
+  await nextTry(f);
+  assert.equal(f.sent.length, 1);
+});
+
+test("the agent is read anew right before its repair goes: a job that started since the last list holds it", async t => {
+  const f = await fixture(t, [lead()]), asked: (boolean | undefined)[] = [];
+  const read = f.engine["gateway"].repairAgent!;
+  f.engine["gateway"].repairAgent = async (id, o) => { asked.push(o?.fresh); return o?.fresh ? { title: null, busy: true } : read(id); };
+  await f.tick(); await f.tick(); await f.tick();
+  assert.ok(asked.includes(true)); assert.equal(f.sent.length, 0);
+});
+
+test("a queued repair of the PR's agent has a row with its Auto-send switch, and switching it off keeps it from going", async t => {
+  const f = await fixture(t, [lead()]);
+  await f.tick();
+  const [row] = repairRows(await f.get()).open;
+  assert.deepEqual([row!.state, row!.text, row!.to], ["queued", "Queued", "Docs agent"]);
+  // Free on the pass, busy when the message goes: it waits on the queue, and the switch still counts.
+  f.agents.set("docs-agent", { title: "Docs agent", busy: false });
+  let reads = 0; const get = f.agents.get.bind(f.agents);
+  f.agents.get = ((id: string) => ++reads === 1 ? get(id) : { title: null, busy: true }) as never;
+  await f.tick(); assert.equal((await f.get()).ownerRepairs![0]!.state, "sending");
+  await f.edit(w => { w.manualTasks = [row!.task.key]; }); f.agents.get = get;
+  await nextTry(f); await f.tick(); await f.tick();
+  assert.deepEqual([f.sent.length, f.main.length], [0, 0]);
+  assert.deepEqual(repairRows(await f.get()).open.map(r => r.state), ["manual"]);
+  await f.edit(w => { w.manualTasks = []; });
+  for (let i = 0; i < 3; i++) await f.tick();
+  assert.equal(f.sent.length, 1, "switched on again: its agent's");
+});
+
+test("a queued repair of the PR's agent says since when it waits and what holds it; one that is out says when it went", () => {
+  const at = (ownerRepairs: OwnerRepair[], now: number, held = false) => sendingOf(lead({ ownerRepairs }), now, { held })!;
+  const fresh = at([repair()], clock + 1_000), waits = at([repair()], clock + 600_000), held = at([repair()], clock + 600_000, true);
+  assert.equal(fresh.since ?? null, null); assert.equal(waits.since, iso(clock)); assert.match(waits.line, /queued for Docs agent, waiting since/);
+  assert.match(held.why, /auto-sends resume/);
+  assert.equal(at([repair({ state: "sent", sentAt: iso(clock), activityAt: iso(clock + 900_000) })], clock + 960_000).when, iso(clock));
+  const words = (now: number, hold: string | null) => JSON.stringify(overviewWaits(lead({ ownerRepairs: [repair()] }), now, { hold }));
+  assert.match(words(clock + 1_000, null), /repair queued for Docs agent, goes when it is free/);
+  assert.match(words(clock + 600_000, "Auto-sends are paused"), /repair queued for Docs agent, waiting since [^,]+, next when auto-sends resume/);
+});
+
+test("wait_for_checks names the agent that has the repair now, not the one from before it looked", async () => {
+  const w = lead(); const watch = { id: "w1", prKey: KEY };
+  const deps = { state: async () => ({ workspaces: [w] }) as never, nudge: async () => { workspaces = [lead({ ownerRepairs: [repair({ state: "sent", sentAt: iso(clock) })] })]; }, hostVersion: async () => "0.17.1", readMs: 50,
+    watches: { add: async () => watch, answered: async () => undefined, check: async () => ({ fire: { kind: "failed", text: "Checks failed." }, next: null }) } as never };
+  let workspaces = [w]; deps.state = async () => ({ workspaces }) as never;
+  assert.match((await waitForChecksAnswer({ agentId: "lead-agent", prs: ["#40"] }, deps)).text, /Docs agent/);
 });

@@ -79,7 +79,7 @@ test("the shared agent list never leaves the agent in error over it", async () =
 // ---------- the message that never ran ----------
 const user = (turnId: string, text: string, messageId = `m-${turnId}`): TurnEntry => ({ turnId, item: { type: "user_message", text, messageId } });
 const said = (turnId: string, text = "On it."): TurnEntry => ({ turnId, item: { type: "assistant_message", text } });
-async function watcher(t: { after(fn: () => unknown): void }, entries: TurnEntry[]) {
+async function watcher(t: { after(fn: () => unknown): void }, entries: TurnEntry[], fails = false) {
   const dir = await tempDir(t, "stopped-queue-");
   const q = await testQueue(dir);
   const rows = new Map<string, ReturnType<typeof undeliveredEntry>>();
@@ -87,7 +87,7 @@ async function watcher(t: { after(fn: () => unknown): void }, entries: TurnEntry
   t.after(async () => { q.queue.stop(); await q.queue.flush(); });
   const time = { now: Date.parse(T0) };
   const lost: [string, string[]][] = [];
-  const prompts = new StoppedPrompts({ entries: async () => entries, keyOf: () => "w1", park: i => q.queue.park(i), lost: async (id, items) => { lost.push([id, items.map(i => i.id)]); }, now: () => time.now });
+  const prompts = new StoppedPrompts({ entries: async () => entries, keyOf: () => "w1", park: i => q.queue.park(i), lost: async (id, items) => { if (fails) throw new Error("disk full"); lost.push([id, items.map(i => i.id)]); }, now: () => time.now });
   /** The incident: t1 is replaced by t2, whose end carries t1's error. */
   const replaced = async (gap = 200) => { prompts.turnStarted("main", "t1"); time.now += 3_000; await prompts.turnEnded("main", { kind: "canceled" }, "t1"); time.now += gap; prompts.turnStarted("main", "t2"); time.now += 9_000; return prompts.turnEnded("main", FAILED, "t2"); };
   return { ...q, dir, rows, lost, prompts, time, replaced };
@@ -130,6 +130,13 @@ for (const seen of ["recorded in the chat", "never recorded"] as const) test(`on
   const parked = await f.replaced();
   assert.deepEqual(parked.map(i => [i.text, i.by, i.ref.alone]), [[answer, "developer", "1"]], "without the updates' words");
   assert.deepEqual(f.lost, [["main", ["updates:w1:m9"]]]);
+});
+
+test("one send holding an answer and task updates: the answer keeps its row when the updates can't be given back", async t => {
+  const f = await watcher(t, [user("t2", "Next"), said("t2")], true);
+  f.prompts.sent([own({}, T0), own({ id: "updates:w1:m9", kind: "updates", text: "Follow-up: 1 task was updated", by: undefined }, T0)], "main");
+  await assert.rejects(f.replaced(), /disk full/);
+  assert.equal(f.rows.size, 1);
 });
 
 test("Resend goes out by itself: an answer due at the same time never turns a /command into plain words", async t => {

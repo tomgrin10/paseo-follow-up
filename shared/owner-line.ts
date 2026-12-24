@@ -21,7 +21,7 @@ export const ownerRepairFor = <W extends Repairs>(w: W, prKey: string): NonNulla
 /** A repair's state on its PR's page: where it is, and with which agent when that isn't the main agent. */
 export const repairState = (sent: boolean, own: { title: string | null } | null) => own ? `${sent ? "Sent to" : "Queued for"} ${ownerName(own)}` : sent ? "Sent" : "Queued";
 
-export type OwnerLine = { phase: "queued" | "sent"; id: string; count: number; what: string; to: string; line: string; since: string | null };
+export type OwnerLine = { phase: "queued" | "sent"; id: string; count: number; what: string; to: string; line: string; since: string | null; sentAt: string | null };
 /** The repairs PRs' own agents have, in one line: those that are out, else those that are queued. Null: none open. */
 export function ownerLine(w: Repairs): OwnerLine | null {
   const open = (w.ownerRepairs ?? []).filter(openOwnerRepair);
@@ -31,5 +31,5 @@ export function ownerLine(w: Repairs): OwnerLine | null {
   const to = agents.size === 1 ? [...agents.values()][0]! : `${agents.size} agents`;
   const tasks = rs.flatMap(r => r.tasks), what = sendItems(tasks), first = rs[0]!;
   const line = out.length ? `${to[0]!.toUpperCase()}${to.slice(1)} ${agents.size === 1 ? "is" : "are"} working on ${what}` : `${what} queued for ${to}`;
-  return { phase: out.length ? "sent" : "queued", id: first.id, count: tasks.length, what, to, line, since: out.length ? first.activityAt ?? first.sentAt : first.createdAt };
+  return { phase: out.length ? "sent" : "queued", id: first.id, count: tasks.length, what, to, line, since: out.length ? first.activityAt ?? first.sentAt : first.createdAt, sentAt: first.sentAt };
 }
