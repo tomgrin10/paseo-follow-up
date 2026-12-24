@@ -6,6 +6,7 @@ import type { MessageQueue, Resolution } from "./message-queue";
 import type { State, Workspace } from "../shared/model";
 import { routedVerdictText, toldState } from "../shared/coordination";
 import { repairAgentOf } from "../shared/owner-repairs";
+import { queueRepairer } from "./tasks";
 import { writeFileAtomic } from "./atomic-write";
 import { WATCHES_PER_AGENT, checkWatchFileSchema, coveredByRepair, watchVerdict, type CheckWatch, type Verdict } from "../shared/check-watch";
 
@@ -104,7 +105,7 @@ export class CheckWatches {
   async check(watch: CheckWatch): Promise<{ fire: Verdict | null; next: CheckWatch }> {
     const state = await this.deps.snapshot();
     const w = state.workspaces.find(x => x.id === watch.workspaceId);
-    return watchVerdict(watch, w?.prs.find(p => p.key === watch.prKey), this.now(), this.deps.quietSince?.(watch.prKey) ?? null, this.deps.unreadSince?.(watch.prKey) ?? null, this.deps.readAt?.(watch.prKey) ?? null);
+    return watchVerdict(watch, w?.prs.find(p => p.key === watch.prKey), this.now(), this.deps.quietSince?.(watch.prKey) ?? null, this.deps.unreadSince?.(watch.prKey) ?? null, this.deps.readAt?.(watch.prKey) ?? null, w && (() => queueRepairer(state.workspaces, w, watch.prKey, watch.agentId, this.now())));
   }
   /**
    * After an engine pass: every watch on those workspaces (all when `ids` is absent) against the state the pass left.
@@ -121,7 +122,7 @@ export class CheckWatches {
       if (watch.answering || ids && !ids.has(watch.workspaceId)) continue;
       const w = state.workspaces.find(x => x.id === watch.workspaceId);
       const pr = w && w.enable_tracking && !w.archived ? w.prs.find(p => p.key === watch.prKey) : undefined;
-      const { fire, next: updated } = watchVerdict(watch, pr, now, this.deps.quietSince?.(watch.prKey) ?? null, this.deps.unreadSince?.(watch.prKey) ?? null, this.deps.readAt?.(watch.prKey) ?? null);
+      const { fire, next: updated } = watchVerdict(watch, pr, now, this.deps.quietSince?.(watch.prKey) ?? null, this.deps.unreadSince?.(watch.prKey) ?? null, this.deps.readAt?.(watch.prKey) ?? null, w && (() => queueRepairer(state.workspaces, w, watch.prKey, watch.agentId, now)));
       if (!fire && updated === watch) continue;
       next ??= [...watches];
       const index = next.indexOf(watch);
@@ -132,7 +133,9 @@ export class CheckWatches {
     if (next) this.save(next);
   }
   private async deliver(watch: CheckWatch, verdict: Verdict, w: Workspace | undefined): Promise<void> {
-    if ((verdict.kind === "failed" || verdict.kind === "queue-stuck") && w && coveredByRepair(w, watch.agentId, watch.prKey, watch.createdAt)) { this.fired.push({ watch, verdict, sent: false, why: "repair" }); return; }
+    // A PR's own agent never gets the repair of a stuck queue (shared/owner-repairs.ts), so one it has says nothing of it.
+    const stuck = verdict.kind === "queue-stuck";
+    if ((verdict.kind === "failed" || stuck) && w && coveredByRepair(stuck ? { ...w, ownerRepairs: undefined } : w, watch.agentId, watch.prKey, watch.createdAt)) { this.fired.push({ watch, verdict, sent: false, why: "repair" }); return; }
     if (!w || w.archived) { this.fired.push({ watch, verdict, sent: false, why: "workspace archived" }); return; }
     // Archived: the watch ends with nothing sent. Unknown keeps the message; the channel checks again when it goes.
     const agent = await this.deps.agent(watch.agentId).catch(() => null);
@@ -141,7 +144,7 @@ export class CheckWatches {
     // A verdict about a head (HEAD_VERDICTS) names it, so the send can tell when the PR moved on (resolve).
     const head: Record<string, string> = HEAD_VERDICTS.has(verdict.kind) && verdict.head ? { head: verdict.head, until: watch.until } : {};
     // pr-events-go-to-the-pr-owner: a coordinator's PR says who has it, so the agent that asked doesn't fix it too.
-    const route = w.prRoutes?.[watch.prKey] ?? repairAgentOf(w, watch.prKey) ?? undefined;
+    const route = w.prRoutes?.[watch.prKey] ?? (stuck ? null : repairAgentOf(w, watch.prKey)) ?? undefined;
     this.queue.enqueue({ id: checksItemId(watch), kind: "checks", key: watch.workspaceId, ref: { agentId: watch.agentId, workspaceId: watch.workspaceId, prKey: watch.prKey, ...head },
       messageId: `checks-${watch.id}-${Date.parse(watch.createdAt).toString(36)}`, text: routedVerdictText(verdict.text, verdict.kind, route, watch.agentId), priority: "now", state: "queued" });
     this.fired.push({ watch, verdict, sent: true, why: "queued" });

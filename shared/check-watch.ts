@@ -89,7 +89,7 @@ export const WATCH_HEADER = "Follow-up checks";
 /** The queue's own words, for a sentence that names the queue: `, which says "Testing in batch 12"`. */
 export const queueSays = (s: QueueState | null): string => s?.state === "queued" && s.line ? `, which says "${s.line}"${s.next ? ` and "${s.next}"` : ""}` : "";
 /** The message (or the tool's immediate answer) for a verdict: one header line, then what happened and what to do. */
-export function verdictText(kind: VerdictKind, pr: WatchedPr, extra: { failed?: string[]; cancelled?: string[]; missing?: string; seen?: number; running?: boolean; none?: boolean; queue?: string } = {}): string {
+export function verdictText(kind: VerdictKind, pr: WatchedPr, extra: { failed?: string[]; cancelled?: string[]; missing?: string; seen?: number; running?: boolean; none?: boolean; queue?: string; repairer?: string | null } = {}): string {
   const name = fullRefOf(pr.repo, pr.number);
   const head = short(pr.snapshot?.head);
   const link = checksUrl(pr);
@@ -114,7 +114,7 @@ export function verdictText(kind: VerdictKind, pr: WatchedPr, extra: { failed?: 
     case "expired": return `${WATCH_HEADER} ${name}: stopped waiting after the time limit; ${extra.queue ? `it is still in the merge queue${extra.queue}` : pr.snapshot?.complete && (pr.snapshot.checksRunning ?? pr.snapshot.checksPending) ? `the last read showed checks still running on ${head}` : "no read gave a final result yet"}. Call wait_for_checks again if you still need the result.`;
     case "queue-waits": return `${WATCH_HEADER} ${name}: all checks passed on ${head}. It is in the merge queue${extra.queue ?? ""} and still needs an approval, then it merges by itself.`;
     case "queue-out": return `${WATCH_HEADER} ${name}: it left the merge queue without merging${extra.queue ?? ""}. Its label is off; only add it again if the developer asks.${link ? ` Details: ${link}` : ""}`;
-    case "queue-stuck": return `${WATCH_HEADER} ${name}: the merge queue can't merge it${extra.queue ?? ""}. Fix what it says and push; it tries again by itself, so leave its labels alone.${link ? ` Details: ${link}` : ""}`;
+    case "queue-stuck": return `${WATCH_HEADER} ${name}: the merge queue can't merge it${extra.queue ?? ""}. ${extra.repairer ? `${extra.repairer} gets this repair, so don't start on it, and leave its labels alone.` : "Fix what it says and push; it tries again by itself, so leave its labels alone."}${link ? ` Details: ${link}` : ""}`;
     case "gone": return `${WATCH_HEADER} ${name}: Follow-up no longer follows this PR, so it stopped waiting.`;
   }
 }
@@ -144,8 +144,9 @@ export function verdictText(kind: VerdictKind, pr: WatchedPr, extra: { failed?: 
  *   worked: time in which reads failed or were held back shows nothing.
  * `readAt`: when the newest read that worked was asked, if the stored snapshot doesn't say yet (a quiet workspace stores
  * a read that changed nothing at most once a minute).
+ * `repairer`: who else gets the repair of a PR its queue can't merge (queueRepairer, server/tasks.ts), so this agent leaves it.
  */
-export function watchVerdict(watch: CheckWatch, pr: WatchedPr | undefined, now: number, quietSince: number | null = null, unreadSince: number | null = null, readAt: number | null = null): { fire: Verdict | null; next: CheckWatch } {
+export function watchVerdict(watch: CheckWatch, pr: WatchedPr | undefined, now: number, quietSince: number | null = null, unreadSince: number | null = null, readAt: number | null = null, repairer?: () => string | null): { fire: Verdict | null; next: CheckWatch } {
   const keep = (next: CheckWatch = watch) => ({ fire: null, next });
   const end = (kind: VerdictKind, p: WatchedPr, extra: Parameters<typeof verdictText>[2] = {}) =>
     ({ fire: { kind, prKey: watch.prKey, head: p.snapshot?.head ?? null, failed: extra.failed ?? [], text: verdictText(kind, p, extra) }, next: watch });
@@ -165,7 +166,7 @@ export function watchVerdict(watch: CheckWatch, pr: WatchedPr | undefined, now: 
   if (s.conflict) return end("conflict", pr);
   if (inside) {
     const stuck = queueStuck(queue);
-    if (stuck && (watch.queued === "in" || now - Date.parse(watch.createdAt) >= WATCH_RETRY_MS)) return end("queue-stuck", pr, { queue: queueSays(queue) });
+    if (stuck && (watch.queued === "in" || now - Date.parse(watch.createdAt) >= WATCH_RETRY_MS)) return end("queue-stuck", pr, { queue: queueSays(queue), repairer: repairer?.() });
     if (watch.outAt || watch.queued !== (stuck ? "stuck" : "in")) { const { outAt: _, ...rest } = watch; watch = { ...rest, queued: stuck ? "stuck" : "in" }; }
   } else if (watch.queued) {
     if (!watch.outAt) return keep({ ...watch, outAt: new Date(now).toISOString() });

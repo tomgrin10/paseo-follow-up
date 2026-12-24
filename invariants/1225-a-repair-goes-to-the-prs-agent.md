@@ -5,7 +5,8 @@
    what is still open on a GitHub read newer than the agent's turn is the main agent's from then on, and no condition
    is ever with both. One agent per PR (`one-agent-per-pr`): while a tried condition of a PR is open, new ones there
    are the main agent's, and its message leaves out a PR whose own agent has a repair. A PR its merge queue can't land is
-   the main agent's too: that gets one repair, then the developer (invariant 1235). An agent that is archived,
+   the main agent's too: that gets one repair, then the developer (invariant 1235), and another agent that waits on the PR
+   (`wait_for_checks`) is told who has it and starts nothing (`queueRepairer`), unless nobody gets one (Auto-send off, a hold). An agent that is archived,
    gone, failed, not in use lately or unreadable gets none, and one that becomes so hands it back at once. Everything
    Auto-send wouldn't send by itself (off, a hold, the backlog, a repair set to stay with the developer, a developer's
    Send) is the main agent's as before. It waits for what holds a repair to the main agent (invariant 56), at most two

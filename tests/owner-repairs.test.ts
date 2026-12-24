@@ -1,4 +1,7 @@
-import { testStore, tempDir } from "./support/store-temp-dir";
+import { testStore, tempDir, trackPersistence } from "./support/store-temp-dir";
+import { writeFile } from "node:fs/promises";
+import { join } from "node:path";
+import { CheckWatches, WATCH_FILE } from "../server/check-watches";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { queueEngine } from "./support/queue";
@@ -257,6 +260,50 @@ test("a PR its merge queue can't land is the main agent's, once: the PR's own ag
   await f.show({ queueCheck: { title: "Testing in batch 8", url: null } });
   for (let i = 0; i < 15; i++) await f.tick();
   assert.deepEqual([f.sent.length, f.main.length], [0, 1]);
+});
+
+/** What an agent that waits on the PR hears once the PR's merge queue can't land it: by message, and as the tool's own answer. */
+async function heard(t: { after: (f: () => Promise<void>) => void }, workspaces: Workspace[], agentId: string, now = clock) {
+  const dir = await tempDir(t, "follow-stuck-wait-"), texts: string[] = [];
+  const watches = trackPersistence(dir, new CheckWatches(dir, { snapshot: async () => ({ workspaces }) as never, agent: async () => ({ status: "idle", archived: false, workspaceId: "lead" }), now: () => now }));
+  watches.attachQueue({ enqueue: (i: { text: string }) => { texts.push(i.text); return i; }, register: () => undefined } as never);
+  const watch = { id: "w1", agentId, workspaceId: "lead", prKey: KEY, url: "", createdAt: iso(now - 60_000), until: iso(now + 3_600_000), answering: false, runningHead: null, queued: "in" as const };
+  const answer = (await watches.check(watch)).fire!; assert.equal(answer.kind, "queue-stuck");
+  await writeFile(join(dir, WATCH_FILE), JSON.stringify({ version: 1, watches: [watch] }));
+  await watches.evaluate();
+  return { answer: answer.text, message: texts[0] ?? null };
+}
+const STUCK: Partial<Snapshot> = { queue: { kind: "label", label: "merge", check: "acme-queue", needsYou: "merge-blocked", from: "setting" }, labels: ["merge", "merge-blocked"], queueCheck: { title: "Failed in batch 7", url: null }, observedAt: iso(clock) };
+
+test("a PR its merge queue can't land: an agent that waits on it is told the main agent has the repair, and starts nothing", async t => {
+  const FIX = /Fix what it says and push/, THEIRS = /main agent gets this repair, so don't start on it/;
+  const prs = [pr({ key: KEY, number: 40, registeredAgentId: "docs-agent", snapshot: snapshot(STUCK) })];
+  const task = tasksFor(lead({ prs }), clock).find(x => x.key === `queue:${KEY}`)!;
+  const batch = (patch: Partial<Workspace["batches"][number]>) => ({ id: "b1", messageId: "m1", state: "pending", tasks: [task], createdAt: iso(clock - 5_000), sentAt: null, settledAt: null, recipientAgentId: null, attempts: 0, result: null, error: null, ...patch }) as Workspace["batches"][number];
+  const cases: [string, Partial<Workspace>, RegExp][] = [
+    ["it is queued for it", { batches: [batch({})] }, THEIRS],
+    ["not queued yet: the PR's own agent still has another repair", { ownerRepairs: [{ id: "r1", agentId: "docs-agent", title: "Docs agent", tasks: [{ ...task, key: `conflict:${KEY}`, kind: "conflict" }], state: "sent", createdAt: iso(clock - 9e4), sentAt: iso(clock - 8e4), activityAt: null, settledAt: null }] }, THEIRS],
+    ["the main agent is on it", { batches: [batch({ state: "sent", sentAt: iso(clock - 5_000) })] }, THEIRS],
+    ["the developer sent it with Auto-send off", { enable_auto_sends: false, batches: [batch({ state: "sent", sentAt: iso(clock - 5_000) })] }, THEIRS],
+    ["Auto-send is off", { enable_auto_sends: false, batches: [batch({})] }, FIX],
+    ["a hold", { hold: "Paused", batches: [batch({})] }, FIX],
+    ["it was there when Auto-send went on", { autoSendsBaseline: { at: iso(clock), keys: [`${task.key}:${task.fingerprint}`] }, batches: [batch({})] }, FIX],
+    ["the developer keeps it", { manualTasks: [task.key] }, FIX],
+    ["the main agent just answered, and the queue tries again", { batches: [batch({ state: "completed", sentAt: iso(clock - 9e4), settledAt: iso(clock - 6e4) })] }, THEIRS],
+    ["the main agent tried once: the developer is asked", { batches: [batch({ state: "completed", sentAt: iso(clock - 4e6), settledAt: iso(clock - 3e6) })] }, FIX],
+  ];
+  for (const [name, patch, says] of cases) {
+    const h = await heard(t, [lead({ prs, ...patch })], "docs-agent");
+    for (const text of [h.answer, h.message!]) { assert.match(text, says, name); assert.doesNotMatch(text, says === FIX ? THEIRS : FIX, name); assert.match(text, /leave its labels alone/); }
+  }
+  // The main agent itself, waiting: its own answer keeps the fix, and the repair is its one message.
+  const own = await heard(t, [lead({ prs, batches: [batch({})] })], "lead-agent");
+  assert.match(own.answer, FIX); assert.equal(own.message, null);
+  // A coordinator's workspace repairs its PR: the main agent that waits on it leaves it alone too.
+  const routed = { prRoutes: { [KEY]: { agentId: "pier-agent", workspaceId: "pier", title: "Pier" } } };
+  const pier = (patch: Partial<Workspace>) => workspace({ id: "pier", mainAgentId: "pier-agent", enable_auto_sends: true, prs, ...patch });
+  assert.match((await heard(t, [lead({ prs, ...routed }), pier({})], "lead-agent")).message!, /Pier gets this repair, so don't start on it/);
+  assert.match((await heard(t, [lead({ prs, ...routed }), pier({ enable_auto_sends: false })], "lead-agent")).message!, FIX);
 });
 
 test("a wait that never clears ends: the turn is freed and the main agent gets it, unless the agent's own turn runs", async t => {
