@@ -304,7 +304,7 @@ category, not only the open tab (invariant 268, `every-setting-is-findable`).
   `shared/settings-agent.mjs`; the client never imports either. A help text written in a screen fails
   `tests/settings-help-once.test.ts` with its file and line: put its words in `shared/text/settings.ts` and read them
   with `tr("settings.…")`. 2026-12-21: 86 help texts (about 11 KB, ~4 KB gzip) were in the compiled client twice.
-- **Matching** (`shared/settings-search.mjs`) is the one matcher every search uses (`tokenMatch`, `shared/match.mjs`):
+- **Matching** (`shared/settings-search.mjs`) is the one matcher every search uses (`tokenMatch`, `shared/workspace-search/`):
   every word must match the label, the section, a choice, a plain synonym (`SYNONYMS`, keyed by index id), the hint or
   the category, by word, prefix, one typo or inside a word. "turn off", "enable", "the" and the like are optional and
   lift switches. A label match ranks first, then section, choices and synonyms, then hint and category.

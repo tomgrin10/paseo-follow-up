@@ -1,3 +1,4 @@
+import { sendToAgent } from "../shared/send-behavior";
 import { countedAlerts, isInvite } from "../shared/source-setup";
 import { useFeatureOn } from "./features";
 import { useText } from "./i18n";
@@ -869,7 +870,7 @@ function DetailPane({ s, model, theme, compact, deps, openFull, signOffNext, ask
         {!yields && moves}
         {!yields && laterBlock && <View style={{ paddingHorizontal: 12, paddingTop: 8 }}>{laterBlock}</View>}
         <ReplyBox theme={theme} compact={compact} agentName={s.title} placeholder={tr("home.detailPane.replyToTheAgent")} target={{ kind: "agent", agentId: s.agentId! }} onSend={async (text, images) => {
-          await agent.handle!.send(text, images?.length ? { images } : undefined);
+          await sendToAgent(agent.handle!, text, images?.length ? { images } : undefined);
           inbox.refresh();
         }} />
       </View> : undefined} />;
@@ -880,7 +881,7 @@ function DetailPane({ s, model, theme, compact, deps, openFull, signOffNext, ask
     dock={({ yields, typingInContent }) => s.agentId && !typingInContent && <View nativeID={compact ? TOAST_ANCHOR : undefined} style={[{ borderTopWidth: 1, borderTopColor: c.border, backgroundColor: c.surface0 }, bottomInset(compact)]}>
       {!yields && moves}
       <ReplyBox theme={theme} compact={compact} agentName={s.title} placeholder={compact ? tr("home.detailPane.replyToTheAgent") : undefined} target={{ kind: "agent", agentId: s.agentId }} onSend={async (text, images) => {
-        await agent.handle!.send(text, images?.length ? { images } : undefined);
+        await sendToAgent(agent.handle!, text, images?.length ? { images } : undefined);
         inbox.refresh();
       }} />
     </View>}>

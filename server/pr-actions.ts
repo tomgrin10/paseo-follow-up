@@ -3,7 +3,7 @@ import { GithubOffError } from "../shared/github-setup";
 import { randomUUID } from "node:crypto";
 import { english } from "../shared/i18n";
 import { ago } from "../shared/pr-inbox";
-import { blockedByDesign, inQueue, joinsByLabel, labelQueue } from "../shared/merge-queue";
+import { blockedByDesign, hasLabel, inQueue, joinLabels, joinsByLabel, labelQueue } from "../shared/merge-queue";
 import { prQueue, prQueueState } from "../shared/pr-actions";
 import { autoMergeAllowed, landingBranch, stackLanding, GITLAB_NO_PIPELINE, gitlabPipelineOnHead, realPrError, downstack, forgeMerges, forgeName, prRefs, mergeBlockers, stackBlockers, prActionBlocks, readinessChanged, type ActionPlan, type BrowserPr, type MergeStage, type PrActionKind } from "../shared/pr-actions";
 import type { MergeMethod } from "../shared/pr-workflow";
@@ -334,6 +334,13 @@ export class PrActions {
     // A workspace may track it too, one the page didn't act through (tracking off, another stack).
     return work.then(async (out: Awaited<ReturnType<PrActions["inboxAct"]>>) => { if (out.merged?.length) await this.markMerged(out.merged).catch(() => undefined); return out; });
   }
+  /** Why this chain can't merge as one, each named by its PR: its own blockers, who merges there, a stack out of step. */
+  private joinRefusals(prs: Pr[]): string[] {
+    const each = stackBlockers(prs);
+    const blockers = prs.flatMap((p, i) => [...each[i]!, ...(whoMerges(p) === "maintainers" ? [maintainersLine(p.repo)] : [])].map(b => `${refOf(p.repo, p.number)}: ${b}`));
+    for (let i = 1; i < prs.length; i++) if (prs[i].snapshot!.base !== prs[i - 1].snapshot!.headBranch) blockers.push(`${refOf(prs[i].repo, prs[i].number)}: Refresh the stack's parent relationships`);
+    return blockers;
+  }
   private async executeInbox(action: InboxAction, chain: Pr[], heads: Record<string, string>, logins?: string[], base?: string, by?: "agent") {
     if (!chain.length) throw new Error("Nothing to act on.");
     // A GitLab merge request is never gated by GitHub's off state (invariant 336).
@@ -426,6 +433,9 @@ export class PrActions {
           if (above) throw new Error(english("prs.queue.removeAbove", { pr: refOf(target.repo, target.number), top: refOf(target.repo, above) }));
           if (joinsByLabel(queue)) {
             if (!gh.queueLabel) throw new Error("Removing from the merge queue isn't available here.");
+            // Its fast-track goes first: if that fails the PR is still in the queue, so Remove can finish the job. Left
+            // behind, it would make a later merge jump the line (invariant 1235.2).
+            if (labelQueue(queue) && queue.fast && hasLabel(target.snapshot!.labels, queue.fast)) await gh.queueLabel(target, queue.fast, false);
             await gh.queueLabel(target, queue.label, false);
           } else if (queue.kind === "github") {
             if (!gh.dequeue) throw new Error("Removing from the merge queue isn't available here.");
@@ -437,7 +447,13 @@ export class PrActions {
           // GitHub's queue takes a jump (admins only, GitHub decides); Graphite fast-tracks only from its own queue dialog.
           const queue = prQueue(s);
           if (queue.kind === "graphite") throw new Error("Graphite fast-tracks only from its queue dialog. Open the PR on Graphite to fast-track it.");
-          if (labelQueue(queue)) throw new Error("This repository's merge queue has no fast-track set.");
+          if (labelQueue(queue)) {
+            if (!queue.fast) throw new Error("This repository's merge queue has no fast-track set.");
+            if (!gh.queueLabel) throw new Error("Fast-track isn't available here.");
+            const blockers = inQueue(prQueueState(target, this.now())) ? s.queueAbove ? [english("prs.queue.fastAbove", { pr: refOf(target.repo, target.number), top: refOf(target.repo, s.queueAbove) })] : [] : this.joinRefusals(prs);
+            if (blockers.length) throw new Error(blockers[0]);
+            return this.labelEnqueue(prs, joinLabels(queue, true), by);
+          }
           if (queue.kind !== "github") throw new Error("This repository has no merge queue.");
           if (prs.length > 1) throw new Error("Fast-track takes one PR at a time. Merge the PRs below it first, or add the stack to the merge queue.");
           const blockers = [...mergeBlockers(target), ...(whoMerges(target) === "maintainers" ? [maintainersLine(target.repo)] : [])];
@@ -447,12 +463,10 @@ export class PrActions {
           return { state: "submitted" as const, result: `Added ${refOf(target.repo, target.number)} to the front of the merge queue.`, merge: "queued" as const };
         }
         case "merge": {
-          const each = stackBlockers(prs);
-          const blockers = prs.flatMap((p, i) => [...each[i]!, ...(whoMerges(p) === "maintainers" ? [maintainersLine(p.repo)] : [])].map(b => `${refOf(p.repo, p.number)}: ${b}`));
-          for (let i = 1; i < prs.length; i++) if (prs[i].snapshot!.base !== prs[i - 1].snapshot!.headBranch) blockers.push(`${refOf(prs[i].repo, prs[i].number)}: Refresh the stack's parent relationships`);
+          const blockers = this.joinRefusals(prs);
           if (blockers.length) throw new Error(blockers[0]);
           const route = mergeRoute(s);
-          if (route === "label") return this.labelEnqueue(prs, prQueue(s).label!, by);
+          if (route === "label") return this.labelEnqueue(prs, [prQueue(s).label!], by);
           if (route === "forge") return this.githubExecute("merge", prs);
           await this.graphite.merge(target.repo, prs.map(p => p.number), landingBranch(prs[0].snapshot) ?? s.trunk);
           return { state: "submitted" as const, result: `Merge submitted to Graphite for ${prRefs(prs.map(p => refOf(p.repo, p.number)))}.`, merge: "requested" as const };
@@ -513,7 +527,7 @@ export class PrActions {
     const landing = stackLanding(w.prs, full[0].key) ?? prs[0].snapshot!.trunk;
     const route = plan.kind === "merge" ? mergeRoute(prs.at(-1)!.snapshot) : null;
     try {
-      if (route === "label") ({ state, result, merge } = await this.labelEnqueue(prs, prQueue(prs.at(-1)!.snapshot).label!, by));
+      if (route === "label") ({ state, result, merge } = await this.labelEnqueue(prs, [prQueue(prs.at(-1)!.snapshot).label!], by));
       else if (route === "forge" || route === null && forgeMerges(prs[0].snapshot)) ({ state, result, merge, merged } = await this.githubExecute(plan.kind, prs, landing));
       else if (plan.kind === "merge") {
         await this.graphite.merge(prs[0].repo, prs.map(p => p.number), landing);
@@ -549,7 +563,7 @@ export class PrActions {
    * queues the stack as one, in order; a label queue lands them through that one label. A PR not ready yet waits. GitHub's answer to the label
    * write is the confirmation (a write it refused says so; one that timed out is uncertain, never a Retry).
    */
-  private async labelEnqueue(prs: Pr[], label: string, by?: "agent"): Promise<{ state: "submitted" | "failed" | "uncertain"; result: string; merge?: MergeStage }> {
+  private async labelEnqueue(prs: Pr[], [label, ...also]: string[], by?: "agent"): Promise<{ state: "submitted" | "failed" | "uncertain"; result: string; merge?: MergeStage }> {
     const top = prs.at(-1)!;
     // A label queue's label is the merge (invariant 1234.3). Held here, on the queue the write itself goes by: what an
     // earlier plan read may not have known the queue yet.
@@ -557,8 +571,8 @@ export class PrActions {
     await this.needGithub("Adding to the merge queue", true, top.repo);
     if (!this.github.queueLabel) throw new Error("Adding to the merge queue isn't available here.");
     try {
-      await this.github.queueLabel(top, label, true);
-      return { state: "submitted", result: `Added ${prRefs(prs.map(p => refOf(p.repo, p.number)))} to the merge queue${prQueue(top.snapshot).kind === "graphite" ? " on Graphite" : ""} (label ${label}).`, merge: "queued" };
+      await this.github.queueLabel(top, label!, true, also);
+      return { state: "submitted", result: `Added ${prRefs(prs.map(p => refOf(p.repo, p.number)))} to the merge queue${prQueue(top.snapshot).kind === "graphite" ? " on Graphite" : ""} (label${also.length ? "s" : ""} ${[label, ...also].join(" and ")}).`, merge: "queued" };
     } catch (error) {
       return { state: error instanceof GithubWriteError && !error.uncertain ? "failed" : "uncertain", result: error instanceof Error ? errorText(plainError(error)) : "GitHub did not confirm the merge queue label." };
     }
