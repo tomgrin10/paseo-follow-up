@@ -307,6 +307,8 @@ Several people can be paired on Telegram. What one of them asked for goes to tha
 - **Kept with the request.** In `relays.json` for a question to an agent, in `handoffs.json` for handed-over work. From
   there it goes along to the answer's notice, the decisions' (one notice per person) and what goes [straight](#straight).
 - **Told to the Assistant.** With several people paired, a notice ends with whose it is, for `telegram_send`'s `to`.
+- **Looked up once, when it goes out** (`askersChat`). Until then the chat stays as it was kept (`keptChat`), so an asker
+  who was unpaired since is never mistaken for nobody, and theirs never goes to the one person left.
 - **Never guessed.** Two people's messages in one prompt, a request from before this was kept, or someone unpaired since:
   the Assistant still hears of it, and Follow-up itself sends nothing there. It is in Paseo. With one person paired and
   nobody recorded, it is that person's.
@@ -387,7 +389,8 @@ Agents don't post their decisions on a line. The Assistant gets them and puts th
 - **Told once.** A decision in handed-over work that goes this way gets no second word that points at its card.
 - **Still out after ten minutes:** the open ones go to the line themselves ([above](#straight)).
 - **No Assistant here** (off, on another host, never started), or the Assistant's own question: it goes to the line
-  itself, as below. One that can't go now (no network) waits and is tried again.
+  itself, as below. An agent's decision that can't go now (no network) waits and is tried again; the Assistant's own
+  question isn't tried again on the line, and stays in Needs you.
 - **Off is zero work.** Without a decision for a line the module is never loaded.
 
 The Assistant's message with its buttons (`buttons-under-the-assistants-message`, `ChannelDecisions.put` in

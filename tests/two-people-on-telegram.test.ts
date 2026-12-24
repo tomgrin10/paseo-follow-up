@@ -1,12 +1,12 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { readFile } from "node:fs/promises";
+import { readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { AnswersBack, type AnswerRequest } from "../server/answers-back";
-import { BUNDLE_MS, DecisionBundle, type BundledDecision, type DecisionRow } from "../server/decision-bundle";
+import { BUNDLE_FILE, BUNDLE_MS, DecisionBundle, type BundledDecision, type DecisionRow } from "../server/decision-bundle";
 import { againText, LineOwed, OWED_SETTLE_MS, OWED_STRAIGHT_MS } from "../server/line-owed";
 import { RELAY_FILE, RelayReturn, type RelayRequest } from "../server/relay-return";
-import { askersChat, personFor, whoAskedLine } from "../server/telegram-people";
+import { askersChat, keptChat, personFor, whoAskedLine } from "../server/telegram-people";
 import { channelInput } from "../shared/channel";
 import { answerReport } from "../shared/answer-report";
 import { decisionReport } from "../shared/decision-report";
@@ -35,7 +35,7 @@ async function owedLine(t: { after(fn: () => unknown): void }) {
   return { f, owed, out: () => owed.turnEnded({ agent: "assistant-1", startedAt: T0, endedAt: f.now, kind: "failed", why: "Claude AI usage limit reached|1", provider: "claude" }), pass: (ms: number) => { f.now += ms; return owed.settled(); } };
 }
 /** The relay as index.server.ts builds it for these people; `last` is whoever wrote last. */
-const relayFor = (directory: string, paired = BOTH) => new RelayReturn({ directory, now: () => T0, route: async chat => { const chatId = askersChat(chat ?? null, paired); return { chatId, bot: BOT, replyTo: chatId && chatId + 90_000 }; } });
+const relayFor = (directory: string, paired = BOTH) => new RelayReturn({ directory, now: () => T0, route: async chat => { const chatId = askersChat(chat, paired); return { chatId, bot: BOT, replyTo: chatId && chatId + 90_000 }; } });
 
 test("the Assistant answers Dana while Sam wrote last: the request is Dana's, from the message it is answering", async t => {
   const { owed } = await owedLine(t), dana = wrote(DANA, "Is the export ready?"), sam = wrote(SAM, "Morning!");
@@ -60,7 +60,7 @@ test("an answer and a decision go to the person who asked, not to who wrote last
   assert.equal(await again.chatOf("ctx-0000000a"), 7001, "after a restart too");
 
   const tell = async (text: string, key: string, chat: number | null) => owed.took({ key, line: "telegram", chat: chat === null ? null : String(chat), thread: null, text: text + whoAskedLine(chat, BOTH), images: [], notice: true });
-  const answers = new AnswersBack({ directory: f.directory, now: () => T0, name: async () => "Acme export", tell: async (text, key, id) => tell(text, key, await again.chatOf(id)) });
+  const answers = new AnswersBack({ directory: f.directory, now: () => T0, name: async () => "Acme export", tell: async (text, key, id) => tell(text, key, await again.chatOf(id) ?? null) });
   t.after(() => answers.stop());
   const request = { ...ask(), ask: "Is the export ready?", via: "assistant" } as AnswerRequest;
   await answers.changed([request]); await answers.changed([{ ...request, state: "answered", answer: "Yes." }]);
@@ -88,13 +88,46 @@ test("nobody known to have asked: the Assistant hears of it, and nothing is said
 });
 
 test("one person: no doubt, as before; one who was unpaired since gets nothing and nobody else gets it", async t => {
-  assert.equal(askersChat(null, [DANA]), 7001); assert.equal(askersChat("7001", BOTH), 7001);
-  assert.equal(askersChat(null, BOTH), null); assert.equal(askersChat("7001", [SAM]), null); assert.equal(askersChat(null, []), null);
+  assert.equal(askersChat(undefined, [DANA]), 7001); assert.equal(askersChat("7001", BOTH), 7001);
+  assert.equal(askersChat(undefined, BOTH), null); assert.equal(askersChat("7001", [SAM]), null); assert.equal(askersChat(undefined, []), null);
   const directory = await tempDir(t, "two-people-one-"), relay = relayFor(directory, [DANA]); t.after(() => relay.stop());
   await relay.changed([ask()]); assert.equal(await relay.chatOf("ctx-0000000a"), 7001);
   const several = relayFor(await tempDir(t, "two-people-both-")); t.after(() => several.stop());
   await several.changed([ask()]); assert.equal(await several.chatOf("ctx-0000000a"), null, "never the last one to write");
   assert.deepEqual(await several.routeFor("agent-export", [ask()]), { chatId: null, bot: BOT, replyTo: null });
+  assert.equal(askersChat(await several.chatOf("ctx-0000000a"), [SAM]), null, "one of two leaves: the other still isn't known to have asked");
+});
+
+test("Dana's work opens a decision after Dana was unpaired: it never becomes Sam's, with or without an Assistant", async t => {
+  const row: DecisionRow = { id: "Q1", title: "Which format?", question: "CSV or JSON?", options: [{ letter: "A", label: "CSV" }], recommend: null, links: [], answer: null, closed: null };
+  // What index.server.ts does: the route when the decision opens, then the lookup when it is told or sent.
+  for (const [asked, atOpen, atSend] of [["7001", [SAM], [SAM]], ["7001", BOTH, [SAM]], [undefined, BOTH, [SAM]]] as const) for (const assistant of [null, "assistant-1"]) {
+    let now = T0; const direct: (number | null)[] = [], told: string[] = [], directory = await tempDir(t, "two-people-left-");
+    const bundle = new DecisionBundle({
+      directory, now: () => now, assistant: async () => assistant, row: async () => row,
+      direct: async d => { direct.push(askersChat(d.route.chatId, atSend)); },
+      tell: async (_line, items) => { told.push(whoAskedLine(askersChat(items[0]!.route.chatId, atSend), atSend)); },
+    });
+    t.after(() => bundle.stop());
+    await bundle.add([{ line: "telegram", route: { chatId: keptChat(asked, atOpen), bot: BOT }, agentId: "agent-export", workspaceId: "ws-export", questionId: "Q1" }]);
+    now += BUNDLE_MS; await bundle.look();
+    if (assistant) { assert.equal(told.length, 1); assert.match(told[0]!, /write nothing there/); assert.doesNotMatch(told[0]!, /Sam|7002/); }
+    else assert.deepEqual(direct, [null], "sent to nobody: it stays in Needs you");
+  }
+});
+
+test("a bundle saved before this with two people's decisions under one key goes out as each person's own, once", async t => {
+  const directory = await tempDir(t, "two-people-mixed-"), key = "decisions:telegram:ws-export:Q1";
+  const saved = [["ws-export", 7001], ["ws-sams", 7002], ["ws-danas", 7001], ["ws-sams-2", 7002]].map(([workspaceId, chatId]) => ({ line: "telegram", route: { chatId, bot: BOT }, agentId: "agent-1", workspaceId, questionId: "Q1", at: T0, key }));
+  await writeFile(join(directory, BUNDLE_FILE), JSON.stringify({ version: 1, waiting: saved }));
+  const row: DecisionRow = { id: "Q1", title: "Which?", question: "A or B?", options: [], recommend: null, links: [], answer: null, closed: null };
+  let now = T0, down = true; const told: [string, string[], unknown[]][] = [];
+  const make = () => { const b = new DecisionBundle({ directory, now: () => now, assistant: async () => "assistant-1", row: async () => row, direct: async () => assert.fail("the Assistant is there"),
+    tell: async (_line, items, k) => { told.push([k, items.map(i => i.workspaceId), [...new Set(items.map(i => i.route.chatId))]]); if (down) throw new Error("offline"); } }); t.after(() => b.stop()); return b; };
+  const each = [[key, ["ws-export", "ws-danas"], [7001]], ["decisions:telegram:ws-sams:Q1", ["ws-sams", "ws-sams-2"], [7002]]];
+  await make().look(); assert.deepEqual(told.splice(0), each);
+  down = false; now += 60 * 60_000;
+  await make().look(); assert.deepEqual(told, each, "the same keys on the next try, after a restart too");
 });
 
 test("telegram_send with several people paired needs to know who: nothing goes to the last writer", () => {
@@ -124,5 +157,7 @@ test("a notice says who asked, so the Assistant can name them, and still reads a
 test("wiring: who wrote last is read only for open questions while the developer is on Telegram", async () => {
   const src = await readFile(new URL("../index.server.ts", import.meta.url), "utf8");
   assert.equal([...src.matchAll(/\.lastChat\(\)/g)].length, 1);
+  // One lookup, when it goes out: what a route or a notice carries is the chat as it was kept.
+  assert.match(src, /chatId: \(await import\("\.\/server\/telegram-people"\)\)\.keptChat\(origin!\.chat, paired\)/);
   assert.match(src, /const telegramOpen = async \(\) => \{[^}]*\.lastChat\(\)/);
 });

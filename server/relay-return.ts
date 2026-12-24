@@ -95,10 +95,10 @@ export class RelayReturn<C extends number | string = number> {
     else s.bound.push({ id, chatId: chat, bot: route.bot, replyTo: route.replyTo ?? null, at: this.now(), answered: null, status: null });
     await this.save(s);
   }
-  /** The chat a request was asked in; null when that isn't known. */
-  async chatOf(id: string): Promise<C | null> {
+  /** The chat a request was asked in; null when several could have asked it, undefined when nothing was kept. */
+  async chatOf(id: string): Promise<C | null | undefined> {
     await this.running?.catch(() => undefined);
-    return (await this.read()).bound.find(x => x.id === id)?.chatId ?? null;
+    return (await this.read()).bound.find(x => x.id === id)?.chatId;
   }
 
   private async sweep(requests: readonly RelayRequest[]): Promise<void> {

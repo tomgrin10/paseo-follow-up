@@ -48,6 +48,7 @@ export type DecisionBundleOptions = {
   log?: (line: string) => void;
 };
 
+const keyOf = (w: BundledDecision) => `decisions:${w.line}:${w.workspaceId}:${w.questionId}`;
 const same = (a: BundledDecision, b: BundledDecision) => a.workspaceId === b.workspaceId && a.questionId === b.questionId;
 
 export class DecisionBundle {
@@ -112,7 +113,7 @@ export class DecisionBundle {
       for (const d of open) { await this.o.direct(d, d.row); await drop(w => same(w, d)); }
       return;
     }
-    const key = open[0]!.key ?? `decisions:${open[0]!.line}:${open[0]!.workspaceId}:${open[0]!.questionId}`;
+    const key = open[0]!.key ?? keyOf(open[0]!);
     for (const w of s.waiting) if (open.some(x => same(x, w))) w.key = key;
     await this.save(s);
     await this.o.tell(open[0]!.line, open, key);
@@ -136,7 +137,16 @@ export class DecisionBundle {
     if (this.state) return this.state;
     let saved: State | null = null;
     try { saved = JSON.parse(await readFile(join(this.o.directory, BUNDLE_FILE), "utf8")) as State; } catch { /* nothing waits */ }
-    return this.state = saved?.version === 1 && Array.isArray(saved.waiting) ? saved : { version: 1, waiting: [] };
+    this.state = saved?.version === 1 && Array.isArray(saved.waiting) ? saved : { version: 1, waiting: [] };
+    // Saved before each person had their own: under one key only the first one's chat stays, the others get their own key,
+    // the same at every read (a-line-answers-the-person-who-asked).
+    const first = new Map<string, Waiting>(), own = new Map<string, string>();
+    for (const w of this.state.waiting) if (w.key) {
+      const old = w.key, of = first.get(old) ?? w, mine = `${old}|${w.route.chatId}`;
+      first.set(old, of);
+      if (of.route.chatId !== w.route.chatId) own.set(mine, w.key = own.get(mine) ?? keyOf(w));
+    }
+    return this.state;
   }
   private async save(s: State): Promise<void> {
     const file = join(this.o.directory, BUNDLE_FILE);

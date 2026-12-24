@@ -1113,8 +1113,8 @@ export default function contribute(host: PluginServerContext) {
     const item = messageItem(agentId, text, key);
     await queue.enqueueOnce(key, { ...item, ref: { ...item.ref, alone: "1" } });
   };
-  /** `asker`: whose chat on Telegram it belongs in, as kept with the request (a-line-answers-the-person-who-asked); null: not known. */
-  const tellAssistant = async (text: string, key: string, asker: () => Promise<string | number | null>) => {
+  /** `asker`: whose chat on Telegram it belongs in, as kept with the request (a-line-answers-the-person-who-asked), looked up here only. */
+  const tellAssistant = async (text: string, key: string, asker: () => Promise<string | number | null | undefined>) => {
     // Asked on a line: kept until the Assistant told them, like their own messages there, also while there is none to tell.
     const origin = (await import("./shared/relay")).noticeOrigin(text);
     let chat: string | number | null = null, open = false;
@@ -2461,12 +2461,12 @@ export default function contribute(host: PluginServerContext) {
     route: async chat => {
       const bot = await telegram.botId(), paired = await telegram.chats();
       if (!bot || !paired.length) return null;
-      const chatId = (await import("./server/telegram-people")).askersChat(chat ?? null, paired);
+      const chatId = (await import("./server/telegram-people")).askersChat(chat, paired);
       return { chatId, bot, replyTo: chatId === null ? null : await (await telegramInbound()).lastMessage(chatId) }; // someone is paired
     },
   }));
-  /** Whose chat a request was asked in on Telegram; null when that isn't known. */
-  const telegramAskedIn = async (id: string): Promise<number | null> => relayMade || existsSync(join(directory, "telegram", "relays.json")) ? (await telegramRelay()).chatOf(id) : null;
+  /** Whose chat a request was asked in on Telegram, as kept; null: several could have asked it, undefined: nothing kept. */
+  const telegramAskedIn = async (id: string): Promise<number | null | undefined> => relayMade || existsSync(join(directory, "telegram", "relays.json")) ? (await telegramRelay()).chatOf(id) : undefined;
   relayChanged = async () => {
     const requests = await contextRequests.list();
     if (stopped || !requests.some(r => r.origin?.channel === "telegram")) return;
@@ -2655,7 +2655,7 @@ export default function contribute(host: PluginServerContext) {
     }
     // Whose message started it, kept with the handoff. With several people and nobody known, only the Assistant hears of it.
     const [bot, paired] = origin ? [await telegram.botId(), await telegram.chats()] : [null, []];
-    return bot && paired.length ? { line: "telegram", route: { chatId: (await import("./server/telegram-people")).askersChat(origin!.chat ?? null, paired), bot } } : null;
+    return bot && paired.length ? { line: "telegram", route: { chatId: (await import("./server/telegram-people")).keptChat(origin!.chat, paired), bot } } : null;
   };
   // decisions-go-through-the-assistant: only what the developer asked for on a line, or every open one with Telegram's
   // questions setting on. The Assistant's own question needs no one to put it in words: it goes as it is.
@@ -3127,7 +3127,7 @@ export default function contribute(host: PluginServerContext) {
   const overseerOn = () => gate("overseer:run");
   handoffs = new Handoffs({
     directory,
-    tell: (text, key, chat) => tellAssistant(text, key, async () => chat),
+    tell: (text, key, chat) => tellAssistant(text, key, async () => chat ?? undefined),
     link: async workspaceId => workspaceLink(await serverIdFrom(paseoHome)(), workspaceId),
     name: async workspaceId => (await paseoWorkspaces()).find(w => w.id === workspaceId)?.name ?? "",
     log: line => console.warn(`[follow-up] ${line}`),
