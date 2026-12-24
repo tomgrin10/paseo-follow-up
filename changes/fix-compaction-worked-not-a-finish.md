@@ -1,0 +1,1 @@
+- A `/compact` you type that works no longer shows as the agent finishing with an old “Compaction failed” as its reply.

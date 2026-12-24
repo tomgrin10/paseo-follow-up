@@ -79,7 +79,7 @@ type Note = { key: string; dm: string; root: string; text: string; member: strin
 type Batch = { key: string; target: Target; items: Item[] };
 /** A thread the line knows: how it starts, and what agents sent in it. */
 type Thread = { root: string; words: string; posts: ThreadPost[] };
-type Sent = { key: string; ts: string };
+type Sent = { key: string; ts: string; /** The thread it went in (its own when it started one). */ root?: string };
 type State = {
   version: 1; app?: string | null; dm: string | null; items: Item[]; batches: Batch[]; lastAt: number; prevAt?: number;
   /** The member `dm` and `last` belong to: answers go there only while it is still the line's member. */
@@ -126,13 +126,16 @@ export function splitText(text: string, max = SECTION_MAX): string[] {
 
 /**
  * A message's blocks: its whole text as sections of at most 3000 characters (never cut off), then its buttons in rows
- * of 25 (each label at most 75 characters), so every option stays pressable. Within Slack's 50 blocks. `plain`: the
+ * of 25 (each label at most 75 characters), so every option stays pressable; each decision's start a row of their own.
+ * Within Slack's 50 blocks. `plain`: the
  * text as plain text, so copying it gives every character back (an-ask-carries-its-text).
  */
 export function messageBlocks(text: string, buttons: readonly SlackButton[] = [], plain = false): SlackBlock[] {
   const rows: SlackBlock[] = [];
-  for (let i = 0; i < buttons.length; i += ROW_MAX) {
-    rows.push({ type: "actions", elements: buttons.slice(i, i + ROW_MAX).map((b, j) => ({ type: "button", action_id: `follow-up-${i + j}`, text: { type: "plain_text", text: b.text.slice(0, 75) }, value: b.data.slice(0, 2000) })) });
+  const asks = (b: SlackButton) => b.data.slice(0, b.data.lastIndexOf(":"));
+  for (let i = 0, end = 0; i < buttons.length; i = end) {
+    while (end < buttons.length && end < i + ROW_MAX && asks(buttons[end]!) === asks(buttons[i]!)) end++;
+    rows.push({ type: "actions", elements: buttons.slice(i, end).map((b, j) => ({ type: "button", action_id: `follow-up-${i + j}`, text: { type: "plain_text", text: b.text.slice(0, 75) }, value: b.data.slice(0, 2000) })) });
   }
   const sections = splitText(text).slice(0, BLOCKS_MAX - rows.length).map((t): SlackBlock => ({ type: "section", text: plain ? { type: "plain_text", text: t, emoji: false } : { type: "mrkdwn", text: t } }));
   return [...sections, ...rows];
@@ -361,13 +364,13 @@ export class SlackInbound {
       if (!s.dm) throw new Error("The developer hasn't written to the Slack app yet: once they DM it, answers can go there.");
       const kept = this.o.filter ? await this.o.filter(text) : text;
       if (kept === null) return { sent: false, ts: null, filtered: true as const };
-      const labels = await Promise.all(buttons.map(async b => ({ ...b, text: this.o.filter ? await this.o.filter(b.text) : b.text })));
+      const labels = await this.labels(buttons);
       const thread = root === undefined ? s.last?.root ?? null : root;
       if (!await this.stillMember(s.member ?? null)) throw new Error("The line's member changed: nothing goes out until the new member writes to the Slack app.");
-      const posted = await this.o.withApi(api => api.postMessage({ channel: s.dm!, text: plain ? slackText.escaped(kept) : kept, ...(plain ? { mrkdwn: false as const } : {}), ...(thread ? { thread_ts: thread } : {}), blocks: messageBlocks(kept, labels.filter((b): b is SlackButton => b.text !== null), plain) }), this.sendFor(s.member ?? null));
+      const posted = await this.o.withApi(api => api.postMessage({ channel: s.dm!, text: plain ? slackText.escaped(kept) : kept, ...(plain ? { mrkdwn: false as const } : {}), ...(thread ? { thread_ts: thread } : {}), blocks: messageBlocks(kept, labels, plain) }), this.sendFor(s.member ?? null));
       if (!posted) throw new Error("Slack isn't connected.");
-      s.sent = [...s.sent, { key, ts: posted.ts }].slice(-SENT_KEPT);
       const at = thread ?? posted.ts;
+      s.sent = [...s.sent, { key, ts: posted.ts, root: at }].slice(-SENT_KEPT);
       const read = plain ? kept : slackText.unescaped(kept), post = threadPost(by, read);
       const t = s.threads.find(x => x.root === at) ?? { root: at, words: thread ? "" : firstWords(read), posts: [] };
       this.keep(s, { ...t, posts: post ? [...t.posts, post].slice(-POSTS_KEPT) : t.posts });
@@ -377,11 +380,17 @@ export class SlackInbound {
     });
   }
 
-  /** Rewrite a message the app sent (a settled decision): through the filter, its buttons gone. */
-  async edit(dm: string, ts: string, text: string): Promise<void> {
+  /** Rewrite a message the app sent (a settled decision): through the filter, with only these buttons left. */
+  async edit(dm: string, ts: string, text: string, buttons: readonly SlackButton[] = []): Promise<void> {
     const kept = this.o.filter ? await this.o.filter(text) : text;
     if (kept === null) return;
-    await this.o.withApi(api => api.update({ channel: dm, ts, text: kept, blocks: messageBlocks(kept) }));
+    const labels = await this.labels(buttons);
+    await this.o.withApi(api => api.update({ channel: dm, ts, text: kept, blocks: messageBlocks(kept, labels) }));
+  }
+
+  /** A button's label is outgoing text too: through the filter, and one it drops isn't offered. */
+  private async labels(buttons: readonly SlackButton[]): Promise<SlackButton[]> {
+    return (await Promise.all(buttons.map(async b => ({ ...b, text: this.o.filter ? await this.o.filter(b.text) : b.text })))).filter((b): b is SlackButton => b.text !== null);
   }
 
   /** Start a clip's transcription unless one already runs here. It never rejects: a failure is logged, not lost. */
@@ -494,6 +503,8 @@ export class SlackInbound {
   }
   /** Whether `root` is a thread this line knows (slack_send's `thread`). */
   async knows(root: string): Promise<boolean> { return this.locked(async () => (await this.current()).threads.some(t => t.root === root)); }
+  /** The last message agents or the Assistant sent in the thread at `root`. */
+  async newest(root: string): Promise<string | null> { return (await this.read()).sent.findLast(x => x.root === root)?.ts ?? null; }
   /** The DM, once the developer wrote: only this app's and the line's member's, never one left from those before. */
   async dm(): Promise<string | null> {
     const s = await this.read(), app = await this.o.app();

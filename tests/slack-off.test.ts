@@ -114,8 +114,8 @@ test("slack-off-means-zero: off, nothing of the line runs; a decision keeps its 
   // Assistant, which is told the thread (tests/answers-back.test.ts).
   assert.match(src, /const r = await \(await slackInbound\(\)\)\.reply\(text, key, await lineAuthor\(agentId\), route\.replyTo \?\? null, buttons\.flat\(\), plain\);/);
   // After a restart the relay is built for a decision too (it reads its saved routes), not only on a request change.
-  const decided = src.slice(src.lastIndexOf("relayDecided = async (agentId, workspaceId, questions) => {"));
-  assert.match(decided.slice(0, 900), /await \(await slackRelay\(\)\)\.routeFor\(agentId, requests\)/);
+  const decided = src.slice(src.indexOf("const slackAsked = async (agentId: string) => {"));
+  assert.match(decided.slice(0, 900), /\(await slackRelay\(\)\)\.routeFor\(agentId, requests\)/);
   assert.doesNotMatch(decided.slice(0, 900), /!slackRelayMade/);
   // Back on, work left from before runs through the same gated path.
   assert.match(src, /void slackRelayChanged\(\)\.catch/);

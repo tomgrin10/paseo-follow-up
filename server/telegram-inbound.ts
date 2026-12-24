@@ -365,11 +365,7 @@ export class TelegramInbound {
       }
       // Quoting the developer's message it answers; sent anyway if that message is gone.
       const quote = replyTo !== null ? { reply_parameters: { message_id: replyTo, allow_sending_without_reply: true } } : {};
-      // A button's label is outgoing text too (like the /to picker's): it passes the filter, and one it drops isn't offered.
-      const rows = (await Promise.all(buttons.map(async row => (await Promise.all(row.map(async b => {
-        const label = await filter(b.text, "plain");
-        return label === null ? null : { text: clipText(label, 60), callback_data: b.data };
-      }))).filter(b => b !== null)))).filter(row => row.length);
+      const rows = await this.keyboard(buttons);
       const markup = rows.length ? { reply_markup: { inline_keyboard: rows } } : {};
       const ids: number[] = [];
       let plain = false;
@@ -467,11 +463,20 @@ export class TelegramInbound {
     });
   }
 
-  /** Rewrite a message the bot sent (a settled decision): through the filter, as HTML, its buttons gone. */
-  async edit(chatId: number, messageId: number, text: string): Promise<void> {
+  /** Buttons as Telegram takes them. A label is outgoing text too (like the /to picker's): it passes the filter, and one it drops isn't offered. */
+  private async keyboard(buttons: readonly (readonly { text: string; data: string }[])[]): Promise<{ text: string; callback_data: string }[][]> {
+    return (await Promise.all(buttons.map(async row => (await Promise.all(row.map(async b => {
+      const label = this.o.filter ? await this.o.filter(b.text, "plain") : b.text;
+      return label === null ? null : { text: clipText(label, 60), callback_data: b.data };
+    }))).filter(b => b !== null)))).filter(row => row.length);
+  }
+
+  /** Rewrite a message the bot sent (a settled decision): through the filter, as HTML, with only these buttons left. */
+  async edit(chatId: number, messageId: number, text: string, buttons: readonly (readonly { text: string; data: string }[])[] = []): Promise<void> {
     const kept = this.o.filter ? await this.o.filter(text, "html") : text;
     if (kept === null) return;
-    const once = (body: string, html: boolean) => this.o.withApi(api => api.editMessageText(chatId, messageId, body, { ...(html ? { parse_mode: "HTML" as const } : {}), link_preview_options: { is_disabled: true }, reply_markup: { inline_keyboard: [] } }));
+    const rows = await this.keyboard(buttons);
+    const once = (body: string, html: boolean) => this.o.withApi(api => api.editMessageText(chatId, messageId, body, { ...(html ? { parse_mode: "HTML" as const } : {}), link_preview_options: { is_disabled: true }, reply_markup: { inline_keyboard: rows } }));
     try { await once(kept, true); } catch (error) {
       if (!(error instanceof TelegramError) || error.status !== 400 || !/parse entities/i.test(error.description)) throw error;
       await once(untag(kept), false);

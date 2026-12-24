@@ -718,6 +718,7 @@ test("the-assistant-is-never-the-overseer: an agent an older version titled Over
 import { ContextRequests } from "../server/context-requests";
 import { channelInput } from "../shared/channel";
 import { parseRelay, type RelayOrigin } from "../shared/relay";
+import { decisionReport } from "../shared/decision-report";
 import { answerReport } from "../shared/answer-report";
 import { capturedAnswer } from "../shared/your-questions";
 
@@ -767,6 +768,11 @@ test("with two Slack threads open, a question goes back to the thread it came fr
   // The agent's answer is a turn of its own: asking again from it still goes back to the first thread.
   f.tails[f.ov]!.push({ type: "user_message", text: answerReport({ ask: "Is it ready?", name: "SCIM", agentId: "a1", origin: { channel: "slack", thread: A }, event: { kind: "answered", answer: "Mostly." } }) });
   assert.deepEqual((await origin({ text: "What does mostly mean?" }))[0], { channel: "slack", thread: A });
+  // So does one about a decision, whose notice can hold two threads.
+  const decision = (id: string, thread: string) => ({ id, workspaceId: "w1", name: "SCIM", agentId: "a1", thread, link: null, title: "Which one?", question: "Which one?", options: [], recommend: null, links: [], cards: [], hasText: false });
+  const C = "1700000003.000300", D = "1700000004.000400";
+  f.tails[f.ov]!.push({ type: "user_message", text: decisionReport({ line: "slack", items: [decision("Q1", C), decision("Q2", D)] }) });
+  for (const thread of [C, D]) assert.deepEqual((await origin({ text: "What would each cost?", thread }))[0], { channel: "slack", thread });
   await f.requests.flush();
 });
 

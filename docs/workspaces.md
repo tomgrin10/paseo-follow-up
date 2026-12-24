@@ -238,7 +238,7 @@ Tests: `tests/main-claim.test.ts`, `tests/main-handover.test.ts`.
    - Follow-up's automatic hold is run state: a newer main-agent turn (a different turn id, from anyone) means the
      agent was resumed and lifts it, on the turn start and, as a repair, on the next refresh (`holdSuperseded`,
      invariant `automatic-hold-is-not-stale`). A hold from before the interruption was recorded lifts on any
-     main-agent turn. A hold the developer set stays until they resume; Resume and the `clear_hold` tool clear any hold.
+     main-agent turn. Any other hold stays until the developer resumes; Resume and the `clear_hold` tool clear any hold.
    - A lost provider conversation sets `goneAgent` (`server/delivery.ts`, `conversationGone`), and Follow-up stops
      sending to that agent.
 7. **Done label.** Paseo's Done label is set only when the label changes. On Paseo 0.17.1 and later the worker sets

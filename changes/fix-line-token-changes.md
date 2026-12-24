@@ -1,0 +1,1 @@
+- Giving your Telegram bot a new token no longer loses a message that was still waiting, and disconnecting Slack while its tokens are being checked now keeps it disconnected.
