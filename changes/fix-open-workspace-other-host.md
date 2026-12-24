@@ -1,0 +1,1 @@
+- With Follow-up on two machines, Open workspace on a PR's page always opens the workspace on its own machine, and the PR's actions go there too. Sometimes nothing happened.
