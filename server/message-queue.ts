@@ -265,6 +265,18 @@ export class MessageQueue {
     await this.settle(item, "cancelled", reason, null);
     return item;
   }
+  /**
+   * Takes a message out so that it certainly doesn't arrive: true only for one that never left (a-withdrawn-message-never-
+   * arrives). False for one that left, is leaving, or may have left (`uncertain`: the chat decides).
+   */
+  async withdraw(id: string, reason: string): Promise<boolean> {
+    const item = this.items.get(id);
+    if (!item || item.state !== "queued" && item.state !== "failed") return false;
+    await this.settle(item, "cancelled", reason, null);
+    return true;
+  }
+  /** Still to be sent: not cancelled while its recipient was looked up. */
+  private live(item: QueueItem): boolean { return this.items.get(item.id) === item && item.state !== "cancelled" && item.state !== "sent"; }
 
   /** Settles what is due now (tests, stop): a timer already due drains at once instead of waiting for its tick. */
   async idle(): Promise<void> {
@@ -345,7 +357,8 @@ export class MessageQueue {
         }
       }
       group.items.sort((x, y) => envelopeRank(x) - envelopeRank(y) || x.createdAt.localeCompare(y.createdAt));
-      await this.send(group.items, group.target);
+      const items = group.items.filter(i => this.live(i));
+      if (items.length) await this.send(items, group.target);
     }
   }
   /** Resolves one item. Returns where it goes, or null when it settled, was cancelled, waits, or arrived already. */
@@ -355,6 +368,7 @@ export class MessageQueue {
     let r: Resolution;
     try { r = await channel.resolve(item); }
     catch (error) { r = { defer: error instanceof Error ? error.message : String(error) }; }
+    if (!this.live(item)) return null;
     if ("settled" in r) { await this.settle(item, r.settled, r.reason ?? null, item.to); return null; }
     if ("cancel" in r) { await this.settle(item, "cancelled", r.cancel, null); return null; }
     if ("defer" in r) { await this.neverLeft(item, r.defer); return null; }
