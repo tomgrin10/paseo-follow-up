@@ -1,7 +1,7 @@
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { writeFileAtomic } from "./atomic-write";
-import { backoffMs, channelInput, type ChannelTarget, type Forward } from "../shared/channel";
+import { backoffMs, channelInput, firstWords, threadPost, toldPost, type ChannelAuthor, type Forward, type ThreadContext, type ThreadPost } from "../shared/channel";
 import { LineNotes } from "./line-notes";
 import { failedLines, imageNames, imagesFit, inOrder, ITEM_IMAGES, LineImages, type LineImage, type LineImagesOptions, type Picture } from "./line-images";
 import type { ImageRef } from "../shared/images";
@@ -17,8 +17,8 @@ import { slackText } from "./slack-text";
  *
  * - **A stream of thoughts is one input**, as on Telegram: a lone message goes after `firstMs` (3 s); one within
  *   `quietMs` (30 s) of the one before makes a stream that goes as ONE message once it's been quiet.
- * - **Threads.** Every answer goes in the thread of the developer's message it answers. A reply in a thread where an
- *   agent answered goes to that agent; anything else goes to the Assistant.
+ * - **Everything goes to the Assistant** (invariant `everything-goes-to-the-assistant`), whoever posted in the thread. Every
+ *   answer goes in a thread; what agents sent there is kept, and the developer's next reply brings it to the Assistant.
  * - **Nothing lost or twice.** Everything is saved to `slack/inbound.json` before the envelope leaves the socket's
  *   journal. A batch is frozen before its first try and goes again unchanged under the same key
  *   (`slack:<app>:<dm>:<first ts>-<last ts>`); the receiver's queue takes each key once. The state is per app.
@@ -42,8 +42,8 @@ export type SlackInboundOptions = {
   /** The Web API with the kept bot token, or null when not connected. */
   /** `member`: who a send is for, checked by the line under its own lock right before the request goes. */
   withApi: <T>(fn: (api: SlackApi) => Promise<T>, member?: string | null) => Promise<T | null>;
-  /** One batch to its target, idempotent by `key`, with its images. `noImages`: who can't take them, so the words went alone. */
-  deliver: (target: ChannelTarget, text: string, key: string, images: ImageRef[]) => Promise<{ noImages: string } | void>;
+  /** One batch to the Assistant, idempotent by `key`, with its images. `noImages`: who can't take them, so the words went alone. */
+  deliver: (text: string, key: string, images: ImageRef[]) => Promise<{ noImages: string } | void>;
   /** Where fetched images are kept, and one's bytes from Slack; absent, an image is named as not delivered. */
   images?: Pick<LineImagesOptions, "store" | "load" | "ms">;
   /** The hook every outgoing text passes through (the tokens always cut out). Null drops it. */
@@ -70,11 +70,12 @@ export type SlackInboundOptions = {
 };
 
 /** `app` and `dm`: the conversation it came from, so a batch never mixes two apps' messages. */
-type Item = { key: string; ts: string; root: string; text: string; at: number; target: ChannelTarget; kind?: "text" | "voice"; seconds?: number; transcribing?: SlackClip; app?: string | null; dm?: string; forwards?: Forward[]; undelivered?: string[]; /** Its images: still to fetch, then stored. */ fetching?: Picture[]; images?: LineImage[] };
+type Item = { key: string; ts: string; root: string; text: string; at: number; thread?: ThreadContext; kind?: "text" | "voice"; seconds?: number; transcribing?: SlackClip; app?: string | null; dm?: string; forwards?: Forward[]; undelivered?: string[]; /** Its images: still to fetch, then stored. */ fetching?: Picture[]; images?: LineImage[] };
 /** A line to the developer that must not get lost: for this member, in this DM, on this app only. */
 type Note = { key: string; dm: string; root: string; text: string; member: string | null; app: string | null };
-type Batch = { key: string; target: ChannelTarget; items: Item[] };
-type Thread = { root: string; target: ChannelTarget };
+type Batch = { key: string; items: Item[] };
+/** A thread the line knows: how it starts, and what agents sent in it. */
+type Thread = { root: string; words: string; posts: ThreadPost[] };
 type Sent = { key: string; ts: string };
 type State = {
   version: 1; app?: string | null; dm: string | null; items: Item[]; batches: Batch[]; lastAt: number; prevAt?: number;
@@ -94,8 +95,12 @@ export const FIRST_MS = 3_000;
 /** One clip end to end (download, decode, the engine): past this it fails, so a stuck engine never holds the batches. */
 export const TRANSCRIBE_MAX_MS = 10 * 60_000;
 const SEEN_KEPT = 1000, DELIVERED_KEPT = 200, THREADS_KEPT = 500, SENT_KEPT = 500;
-const ASSISTANT: ChannelTarget = { kind: "assistant" };
-const sameTarget = (a: ChannelTarget, b: ChannelTarget) => a.kind === b.kind && (a.kind === "assistant" || a.agentId === (b as { agentId: string }).agentId);
+/** An agent's messages kept per thread, and how many of the newest threads keep them whole. */
+const POSTS_KEPT = 5, WHOLE_KEPT = 50;
+/** A thread as saved until 2.11.0-beta.4: whoever answered in it last got the developer's next message. */
+type OldThread = { root: string; target: ChannelAuthor };
+const fromOld = (t: Thread | OldThread): Thread[] => !("target" in t) ? [t]
+  : t.target.kind === "agent" ? [{ root: t.root, words: "", posts: [{ agentId: t.target.agentId, label: t.target.label, text: null }] }] : [];
 const EMPTY = (): State => ({ version: 1, dm: null, items: [], batches: [], lastAt: 0, last: null, seen: [], delivered: [], threads: [], sent: [] });
 
 /** Slack's caps: a section's text, buttons in one actions block, blocks in one message. */
@@ -230,8 +235,8 @@ export class SlackInbound {
       if (decides) { this.begin(s, m.key); await this.save(); return { kind: "letter" as const }; }
       if (missing) this.note(s, m.key, m.dm, root, missing);
       if (!text && !clip && !forwards.length && !pictures.length) { await this.save(); return { kind: "nothing" as const }; }
-      const target = (m.threadTs ? s.threads.find(t => t.root === m.threadTs)?.target : null) ?? ASSISTANT;
-      const item = { ts: m.ts, root, at: m.at, target, app: s.app ?? null, dm: m.dm };
+      const thread = this.replyTo(s, root, m.threadTs ? null : text || forwards[0]?.text || "");
+      const item = { ts: m.ts, root, at: m.at, thread, app: s.app ?? null, dm: m.dm };
       const extra = undelivered.length ? { undelivered } : {};
       const words = !!text || forwards.length > 0 || pictures.length > 0;
       if (words) for (const [i, p] of parts.entries()) s.items.push({ ...item, key: p.key, text: i ? "" : text, ...(p.forwards.length ? { forwards: p.forwards } : {}), ...(p.fetching ? { fetching: p.fetching } : {}), ...(i ? {} : extra) });
@@ -254,6 +259,19 @@ export class SlackInbound {
     if (clip) this.clip(clipKey);
     for (const p of parts) if (p.fetching) this.fetch(p.key);
     this.schedule();
+  }
+
+  /** The thread at `root` as the Assistant's turn names it, made when it's new. What agents sent there is told once. `starts`: the words of the message that starts it (not said twice), null for a reply. */
+  private replyTo(s: State, root: string, starts: string | null): ThreadContext {
+    const t = s.threads.find(x => x.root === root) ?? { root, words: firstWords(starts ?? ""), posts: [] };
+    this.keep(s, { ...t, posts: t.posts.map(toldPost) });
+    return { id: root, words: starts === null ? t.words : "", posts: t.posts };
+  }
+  /** `t` as the newest thread; older ones keep only the start of what agents sent. */
+  private keep(s: State, t: Thread): void {
+    s.threads = [...s.threads.filter(x => x.root !== t.root), t].slice(-THREADS_KEPT);
+    const old = s.threads.length - WHOLE_KEPT - 1;
+    if (old >= 0) s.threads[old] = { ...s.threads[old]!, posts: s.threads[old]!.posts.map(p => p.told ? p : { ...toldPost(p), told: undefined }) };
   }
 
   /** A line for the developer, kept until it's sent (`notes`): saved by the caller, under the lock, with what it is about. */
@@ -328,10 +346,11 @@ export class SlackInbound {
   /**
    * An agent's message to the developer (slack_send) or the line's own (an answer, a decision): mrkdwn, through the
    * filter hook, at most once per `key`. `root` is the thread it goes in: the developer's newest message's when not
-   * given, or top level with `root: null` explicitly and no message yet. A reply in its thread goes to `target`.
+   * given, or top level with `root: null` explicitly and no message yet. `by`: who says it, for the Assistant when the
+   * developer replies there.
    * `plain`: the text as it is, never read as mrkdwn (nor the notification's line, which Slack reads so unless told; its &, < and > are escaped).
    */
-  async reply(text: string, key: string, target: ChannelTarget, root?: string | null, buttons: readonly SlackButton[] = [], plain = false): Promise<SlackReplyResult> {
+  async reply(text: string, key: string, by: ChannelAuthor, root?: string | null, buttons: readonly SlackButton[] = [], plain = false): Promise<SlackReplyResult> {
     return this.locked(async () => {
       const s = await this.current();
       const done = s.sent.find(x => x.key === key);
@@ -346,7 +365,9 @@ export class SlackInbound {
       if (!posted) throw new Error("Slack isn't connected.");
       s.sent = [...s.sent, { key, ts: posted.ts }].slice(-SENT_KEPT);
       const at = thread ?? posted.ts;
-      s.threads = [...s.threads.filter(t => t.root !== at), { root: at, target }].slice(-THREADS_KEPT);
+      const read = plain ? kept : slackText.unescaped(kept), post = threadPost(by, read);
+      const t = s.threads.find(x => x.root === at) ?? { root: at, words: thread ? "" : firstWords(read), posts: [] };
+      this.keep(s, { ...t, posts: post ? [...t.posts, post].slice(-POSTS_KEPT) : t.posts });
       // Slack took it: it stays sent here even when the save fails (the next save writes it), so a retry never posts twice.
       await this.save().catch(error => this.o.log?.(`slack: a sent message couldn't be saved yet: ${String((error as Error)?.message ?? error).slice(0, 200)}`));
       return { sent: true, ts: posted.ts };
@@ -401,7 +422,12 @@ export class SlackInbound {
           if (at < 0) return;
           const mine = s.items[at];
           if (result?.text && mine.transcribing?.theirs) s.items[at] = { ...mine, kind: "text", transcribing: undefined, forwards: [{ by: null, where: null, at: null, text: result.text, seconds: result.seconds }] };
-          else if (result && result.text) { s.items[at] = { ...mine, text: result.text, seconds: result.seconds, transcribing: undefined }; }
+          else if (result && result.text) {
+            s.items[at] = { ...mine, text: result.text, seconds: result.seconds, transcribing: undefined };
+            // A thread that starts with a clip is named by its words.
+            const t = s.threads.find(x => x.root === mine.root && mine.ts === mine.root);
+            if (t && !t.words) t.words = firstWords(result.text);
+          }
           else { s.items.splice(at, 1); why ??= slackText.clipUnreadable("no words in it"); }
           // Only to the member the clip came from, in its own DM and thread, while they're still the line's member on this
           // app: after a change of member (current() forgets the DM) or of app, the notice goes nowhere.
@@ -463,6 +489,8 @@ export class SlackInbound {
     const s = await this.read();
     return s.dm && s.last ? { dm: s.dm, root: s.last.root } : null;
   }
+  /** Whether `root` is a thread this line knows (slack_send's `thread`). */
+  async knows(root: string): Promise<boolean> { return this.locked(async () => (await this.current()).threads.some(t => t.root === root)); }
   /** The DM, once the developer wrote. */
   async dm(): Promise<string | null> { return (await this.read()).dm; }
   /** When the developer last wrote (ms), or null. */
@@ -505,9 +533,9 @@ export class SlackInbound {
         const from = (i: Item) => `${i.app ?? s.app ?? "app"}:${i.dm ?? s.dm}`;
         for (const item of s.items) {
           const last = out[out.length - 1];
-          // One batch is one conversation: the same target, app and DM (an app switched meanwhile never merges).
-          if (last && sameTarget(last.target, item.target) && from(last.items[0]) === from(item) && imagesFit(last.items, item)) last.items.push(item);
-          else out.push({ key: "", target: item.target, items: [item] });
+          // One batch is one conversation: the same app and DM (an app switched meanwhile never merges).
+          if (last && from(last.items[0]) === from(item) && imagesFit(last.items, item)) last.items.push(item);
+          else out.push({ key: "", items: [item] });
         }
         for (const b of out) b.key = `slack:${from(b.items[0])}:${b.items[0].ts}-${b.items[b.items.length - 1].ts}`;
         // One message's images can fill two batches: the same first and last ts, never the same key.
@@ -523,7 +551,7 @@ export class SlackInbound {
       const images = batch.items.flatMap(i => inOrder(i.images));
       if (!(await this.read()).delivered.includes(batch.key)) {
         try {
-          const done = await this.o.deliver(batch.target, channelInput({ channel: "slack", name: "", items: batch.items.map(i => ({ kind: i.kind ?? "text", text: i.text, at: i.at, ...(i.seconds !== undefined ? { seconds: i.seconds } : {}), ...imageNames(i), ...(i.undelivered ? { undelivered: i.undelivered } : {}) })) }), batch.key, images.map(({ forward: _, ...ref }) => ref));
+          const done = await this.o.deliver(channelInput({ channel: "slack", name: "", items: batch.items.map(i => ({ kind: i.kind ?? "text", text: i.text, at: i.at, ...(i.seconds !== undefined ? { seconds: i.seconds } : {}), ...imageNames(i), ...(i.undelivered ? { undelivered: i.undelivered } : {}), ...(i.thread ? { thread: i.thread } : {}) })) }), batch.key, images.map(({ forward: _, ...ref }) => ref));
           noImages = done?.noImages ?? null;
         } catch (error) {
           this.o.log?.(`slack: delivering a batch failed: ${String((error as Error)?.message ?? error)}`);
@@ -583,6 +611,12 @@ export class SlackInbound {
       if (s?.version === 1 && Array.isArray(s.items)) loaded = { ...EMPTY(), ...s };
     } catch { /* none yet */ }
     if (this.state) return this.state;
+    loaded.threads = loaded.threads.flatMap(fromOld);
+    // A file from before 2.11.0: what waited for an agent goes to the Assistant, naming the agent it answers.
+    for (const item of [...loaded.items, ...loaded.batches.flatMap(b => b.items)] as (Item & { target?: ChannelAuthor })[]) {
+      if (item.target?.kind === "agent" && !item.thread) item.thread = { id: item.root, words: "", posts: fromOld({ root: item.root, target: item.target })[0]!.posts };
+      delete item.target;
+    }
     this.state = loaded;
     // A clip saved as transcribing with nothing running here (a restart, a reload after a failed save) starts again.
     for (const item of loaded.items) if (item.transcribing || item.fetching) queueMicrotask(() => { this.clip(item.key); this.fetch(item.key); });

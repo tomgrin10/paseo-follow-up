@@ -61,4 +61,5 @@ export const slackText = {
   decisionNoSuchOption: (letters: readonly string[]) => `That isn't one of its options (${letters.join(", ")}). Reply with one of them, or with your own answer.`,
   quote,
   escaped: esc,
+  unescaped: (t: string) => t.replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&amp;/g, "&"),
 } as const;

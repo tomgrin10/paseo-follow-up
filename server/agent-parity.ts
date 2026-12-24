@@ -24,7 +24,7 @@ import { MAX_REVIEWERS, reviewerListSchema, reviewerLoginSchema } from "../share
 import { taskTriggerInputSchema } from "../shared/task-trigger";
 import { UPDATE_MODES } from "../shared/updates";
 import { WORKS_WELL_IDS } from "../shared/works-well";
-import { briefChoiceSchema, reportKindSchema, telegramSendInputSchema } from "../shared/contracts";
+import { briefChoiceSchema, reportKindSchema, slackSendInputSchema, telegramSendInputSchema } from "../shared/contracts";
 import { actionChangeSchema, settingsChangeSchema } from "../shared/dispatch";
 import { linearQueueInputSchema } from "../shared/contracts";
 import { REPLY_MAX as ITEM_REPLY_MAX } from "../shared/item-reply";
@@ -298,7 +298,7 @@ export const RPC_TOOLS: readonly RpcTool[] = [
   { name: "slack_status", rpc: "follow.slack-status", kind: "read", input: none },
   { name: "slack_act", rpc: "follow.slack-act", kind: "planned", before: { rpc: "follow.slack-status" },
     input: z.strictObject({ action: z.enum(["connect", "user", "name", "code", "disconnect"]).optional(), app_token_file: z.string().trim().min(1).max(4096).optional(), bot_token_file: z.string().trim().min(1).max(4096).optional(), user: z.string().trim().min(1).max(40).optional(), name: z.string().max(200).optional(), ...confirm }) },
-  { name: "slack_send", rpc: "follow.slack-send", kind: "write", input: z.strictObject({ text: z.string().trim().min(1).max(3000), key: z.string().trim().min(1).max(120) }) },
+  { name: "slack_send", rpc: "follow.slack-send", kind: "write", input: slackSendInputSchema },
   // Works well with: setup's last step and Settings -> General (shared/works-well.ts)
   { name: "recommended_plugins", rpc: "follow.works-well", kind: "read", input: z.strictObject({ fresh: z.boolean().optional() }) },
   { name: "install_recommended", rpc: "follow.install-recommended", kind: "planned", before: { rpc: "follow.works-well", input: () => ({}) },

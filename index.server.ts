@@ -38,7 +38,7 @@ import { PluginMove } from "./server/plugin-move";
 import { recordDrop } from "./server/client-drops";
 import { TelegramChannel } from "./server/telegram";
 import type { OutPicture } from "./server/telegram-pictures";
-import type { ChannelTarget } from "./shared/channel";
+import type { ChannelAuthor, ChannelTarget } from "./shared/channel";
 import { searchRows } from "./shared/search";
 import { moveData, dataDirs, writeLegacyHeartbeat, type DataMove } from "./server/data-move";
 import { isRecovery, withRuntimePrelude, invokeSelf, PLUGIN_ID } from "./shared/legacy";
@@ -2215,7 +2215,7 @@ export default function contribute(host: PluginServerContext) {
    * keeps the batch in inbound.json (docs/channels.md#inbound, issue #998). Its images ride it under invariant 97; an
    * agent known not to take them gets the words, and the line tells the developer (invariant 1282).
    */
-  const deliverLine = async (target: import("./shared/channel").ChannelTarget, text: string, key: string, images: ImageRef[]): Promise<{ noImages: string } | void> => {
+  const deliverLine = async (target: ChannelTarget, text: string, key: string, images: ImageRef[]): Promise<{ noImages: string } | void> => {
     let agentId: string;
     if (target.kind === "agent") agentId = target.agentId;
     else {
@@ -2275,9 +2275,12 @@ export default function contribute(host: PluginServerContext) {
   // a-request-ends-where-it-started (docs/channels.md#answers-come-back): a question the developer asked on Telegram
   // (a context request with a Telegram origin) gets its answer, or why there is none, back on Telegram, and a slow one
   // one status. Nothing asked there means nothing loads: no module, no read, no timer.
-  const agentLabel = async (agentId: string) => {
+  /** Who says something on a line, for the Assistant when the developer replies to it (everything-goes-to-the-assistant). Null, or its own id: the Assistant. */
+  const lineAuthor = async (agentId: string | null, title?: string | null): Promise<ChannelAuthor> => {
+    if (!agentId || agentId === (overseer ? (await overseer.state()).agentId : null)) return { kind: "assistant" };
     const owner = (await store.snapshot()).workspaces.find(w => w.mainAgentId === agentId);
-    return owner ? (await paseoWorkspaces()).find(w => w.id === owner.id)?.name || owner.title || "Agent" : "Agent";
+    const name = owner ? (await paseoWorkspaces()).find(w => w.id === owner.id)?.name || owner.title : null;
+    return { kind: "agent", agentId, label: name || title || "Agent", ...(owner ? { workspace: owner.id } : {}) };
   };
   const workspaceName = async (workspaceId: string | null) => workspaceId === ASSISTANT_KEY ? "Assistant" : (workspaceId ? (await paseoWorkspaces()).find(w => w.id === workspaceId)?.name : null) || "The agent";
   // a-decision-asked-on-telegram-is-answered-there (docs/channels.md#decisions): a decision sent to Telegram with a
@@ -2294,7 +2297,7 @@ export default function contribute(host: PluginServerContext) {
     directory: join(directory, "telegram"), log: telegramLog,
     bot: () => telegram.botId(),
     send: async (route, text, key, agentId, buttons, pictures) => {
-      const r = await (await telegramInbound()).reply(route.chatId, text, key, { kind: "agent", agentId, label: await agentLabel(agentId) }, route.replyTo ?? null, buttons, pictures); // a decision goes only to a chat someone is paired in
+      const r = await (await telegramInbound()).reply(route.chatId, text, key, await lineAuthor(agentId), route.replyTo ?? null, buttons, pictures); // a decision goes only to a chat someone is paired in
       return r.sent ? r.messageId : null;
     },
     edit: async (chatId, messageId, text) => (await telegramInbound()).edit(chatId, messageId, text), // a sent decision: someone is paired
@@ -2328,9 +2331,9 @@ export default function contribute(host: PluginServerContext) {
         const last = await (await telegramInbound()).lastMessage(); // a question came from Telegram: someone is paired
         return last ? { chatId: last.chatId, bot, replyTo: last.messageId } : null;
       },
-      // Through the line's one outgoing path (redaction, once per key). A reply to it goes to the agent that answered.
+      // Through the line's one outgoing path (redaction, once per key). A reply to it goes to the Assistant.
       send: async (route, text, key, agentId) => {
-        const r = await (await telegramInbound()).reply(route.chatId, text, key, agentId ? { kind: "agent", agentId, label: await agentLabel(agentId) } : { kind: "assistant" }, route.replyTo ?? null); // someone is paired
+        const r = await (await telegramInbound()).reply(route.chatId, text, key, await lineAuthor(agentId ?? null), route.replyTo ?? null); // someone is paired
         return r.sent || "filtered" in r;
       },
       name: workspaceName,
@@ -2370,7 +2373,7 @@ export default function contribute(host: PluginServerContext) {
     return action === "pair" ? telegram.pair() : action === "unpair" ? telegram.unpair(who) : telegram.disconnect();
   });
   // telegram_send (docs/channels.md#outbound): to a paired person (by name, else whoever wrote last, else the only
-  // one), once per key. A reply to it goes back to the agent that sent it; the Assistant's to the Assistant.
+  // one), once per key. A reply to it goes to the Assistant, with what it answers.
   handle(rpc.telegramSendRpc, async ({ text, key, to, images }, context) => {
     const paired = await telegram.chats();
     if (!paired.length) throw new Error("Nobody is paired on Telegram yet. telegram_act { action: \"pair\" } makes a code.");
@@ -2381,17 +2384,16 @@ export default function contribute(host: PluginServerContext) {
     const chatId = named?.chatId ?? (paired.some(u => u.chatId === last) ? last! : paired.length === 1 ? paired[0].chatId : null);
     if (chatId === null) throw new Error(`Several people are paired; pass to: ${paired.map(u => u.name).join(", ")}.`);
     const actor = actorOf(context);
-    const assistantId = overseer ? (await overseer.state()).agentId : null;
-    const target: ChannelTarget = actor.kind === "agent" && actor.agentId !== assistantId ? { kind: "agent", agentId: actor.agentId, label: actor.title || "Agent" } : { kind: "assistant" };
+    const by = await lineAuthor(actor.kind === "agent" ? actor.agentId : null, actor.kind === "agent" ? actor.title : null);
     // Images (invariant 1077): a path in the sender's own folder (the Assistant has none: card pictures only), or a
     // card picture by its hash. One that can't be read is named in the note, never thrown.
     let pictures: OutPicture[] = [];
     if (images?.length) {
-      const root = target.kind === "agent" ? (await context.paseo.agents.ref(target.agentId).refresh().catch(() => null))?.agent?.cwd ?? null : null;
+      const root = by.kind === "agent" ? (await context.paseo.agents.ref(by.agentId).refresh().catch(() => null))?.agent?.cwd ?? null : null;
       const { loadPictures } = await import("./server/telegram-pictures");
       pictures = await loadPictures(images, { root, cardFile: hash => cards.pictureFile(hash) });
     }
-    const result = await inbound.reply(chatId, text ?? "", `${actorBy(actor)}:${key}`, target, null, [], pictures);
+    const result = await inbound.reply(chatId, text ?? "", `${actorBy(actor)}:${key}`, by, null, [], pictures);
     return result; // its notes name every picture that didn't go (unreadable or refused), as the developer read them
   });
 
@@ -2442,7 +2444,7 @@ export default function contribute(host: PluginServerContext) {
         const pool = slackVoicePool ??= new voice.DecoderPool();
         return transcribeClip(line.download(clip, CLIP_MAX_BYTES, signal), { pool, engine: abortableEngine(voice.engineTranscriber(engineLink, "follow-up-slack", { signal }), signal), ffmpeg: await slackFfmpeg(), directory: join(directory, "slack") });
       },
-      deliver: deliverLine,
+      deliver: (text, key, images) => deliverLine({ kind: "assistant" }, text, key, images),
       decide: {
         press: async (dm, value) => slackDecisionsMade ? (await slackDecisions()).press(dm, value) : null,
         claims: async (dm, threadTs, text) => !!slackDecisionsMade && (await slackDecisions()).claims(dm, threadTs, text),
@@ -2465,7 +2467,7 @@ export default function contribute(host: PluginServerContext) {
     // Posted in the request's thread: a reply there carries the thread's root.
     threadOf: (route, ts) => route.replyTo ?? ts,
     send: async (route, text, key, agentId, buttons, _pictures, plain) => {
-      const r = await (await slackInbound()).reply(text, key, { kind: "agent", agentId, label: await agentLabel(agentId) }, route.replyTo ?? null, buttons.flat(), plain);
+      const r = await (await slackInbound()).reply(text, key, await lineAuthor(agentId), route.replyTo ?? null, buttons.flat(), plain);
       return r.sent ? r.ts : null;
     },
     edit: async (dm, ts, text) => (await slackInbound()).edit(dm, ts, text),
@@ -2489,7 +2491,7 @@ export default function contribute(host: PluginServerContext) {
     route: slackRoute,
     // The thread the request was asked in (its saved route), never just the newest DM's.
     send: async (route, text, key, agentId) => {
-      const r = await (await slackInbound()).reply(text, key, agentId ? { kind: "agent", agentId, label: await agentLabel(agentId) } : { kind: "assistant" }, route.replyTo ?? undefined);
+      const r = await (await slackInbound()).reply(text, key, await lineAuthor(agentId ?? null), route.replyTo ?? undefined);
       return r.sent || !!r.filtered;
     },
     name: workspaceName,
@@ -2556,15 +2558,14 @@ export default function contribute(host: PluginServerContext) {
   });
   // Settings' two boxes: the text goes to the line for this one call and is never logged or answered back.
   handle(rpc.slackTokenRpc, async ({ text, box }) => { const line = await slackOn(); const paste = text === null ? (await line.forget(box), null) : await line.paste(text, box); line.start(); return { paste, status: await line.status() }; });
-  // slack_send (docs/channels.md#slack-conversation): in the thread of the developer's newest DM, once per key. A reply
-  // in that thread goes back to the agent that sent it; the Assistant's to the Assistant.
-  handle(rpc.slackSendRpc, async ({ text, key }, context) => {
+  // slack_send (docs/channels.md#slack-conversation): in the thread of the developer's newest DM, or the one
+  // `thread` names, once per key. A reply there goes to the Assistant, with what it answers.
+  handle(rpc.slackSendRpc, async ({ text, key, thread }, context) => {
     const line = await slackOn();
     if (!(await line.status()).connected) throw new Error("Slack isn't connected. slack_act { action: \"connect\" } sets it up.");
-    const actor = actorOf(context);
-    const assistantId = overseer ? (await overseer.state()).agentId : null;
-    const target: ChannelTarget = actor.kind === "agent" && actor.agentId !== assistantId ? { kind: "agent", agentId: actor.agentId, label: actor.title || "Agent" } : { kind: "assistant" };
-    return (await slackInbound()).reply(text, `${actorBy(actor)}:${key}`, target);
+    const actor = actorOf(context), inbound = await slackInbound();
+    if (thread && !await inbound.knows(thread)) throw new Error(`No Slack thread ${thread} on this line. thread is the id in the message's "Slack thread" line; leave it out for the thread of their newest message.`);
+    return inbound.reply(text, `${actorBy(actor)}:${key}`, await lineAuthor(actor.kind === "agent" ? actor.agentId : null, actor.kind === "agent" ? actor.title : null), thread);
   });
   handle(rpc.sendToPaseoRpc, async ({ fresh }) => sendToPaseo.view(!!fresh));
   handle(rpc.setUpSendToPaseoRpc, async ({ action }) => action === "install" ? sendToPaseo.install() : sendToPaseo.enable());

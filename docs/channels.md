@@ -147,10 +147,12 @@ message and button press from the poller's journal.
   network goes again with backoff, and only the latest one for a message is sent, so a late 👀 never replaces a 👍.
   The reactions setting (`telegram_act` `reactions`) turns them all off. A voice note's transcript comes back as a reply under it, in an expandable
   quote. An unreadable note gets "Couldn't read that voice note" and stays out of the batch.
-- **Routing.** To the Assistant by default. `/to` shows buttons (the Assistant and the tracked workspaces' main
-  agents), and `/to <words>` matches a workspace by name (`shared/search.ts`). Both set where messages go from then
-  on, and `/to assistant` goes back. A reply to a bot message that's about a workspace (each is remembered with its
-  target) goes to that workspace's agent. Only a paired person's button press counts.
+- **Routing.** To the Assistant, a reply to an agent's message too (invariant 1341): the line keeps what each agent sent
+  (the last 500 messages, the newest 50 whole), and the reply brings it along in lines marked `[thread]`, with the
+  agent's id and workspace, so the Assistant can pass the reply on. It brings the whole text once, then only its start.
+  The developer's own `/to` is the one way to write to an agent directly: `/to` shows buttons (the Assistant and the
+  tracked workspaces' main agents), `/to <words>` matches a workspace by name (`shared/search.ts`), and both hold until
+  `/to assistant`. Only a paired person's button press counts.
 - **Delivery.** Through the message queue (`MessageQueue.enqueueOnce`): saved before it's sent, and taken once per
   batch key (`telegram:<bot>:<chat>:<first update>-<last update>`), whatever agent it's for. The Assistant gets it as a message from the developer, and so
   does an agent; when the Assistant isn't running, `overseer.ask` starts it. A failed delivery goes again with the
@@ -190,8 +192,8 @@ until a message arrives and reaches whichever agent the developer routed to.
   last 500 sends in `inbound.json`. The same key again returns the first send (`duplicate`) and sends nothing. A
   failed send throws and records nothing, so the agent can call again with the same key.
 - **Who gets it.** `to` is a paired person's name; without it, whoever wrote last, else the only paired person.
-- **Replies come back.** The sent message is remembered with its sender as the target, so the developer's reply to
-  it goes to that agent (the Assistant's to the Assistant).
+- **Replies go to the Assistant.** The sent message is remembered with its sender and its words, and the developer's
+  reply brings both to the Assistant, who passes on what is for that agent.
 - **Audited and the same hook.** It's a `write` tool, so every send is in the agent's activity, and the text goes
   through the same `filter` hook as everything else the line sends.
 - **Pictures (invariant 1077).** `images` takes up to 10, each a `path` in the sender's own folder (resolved like
@@ -250,7 +252,7 @@ agent answers a request whose `origin` is Telegram, the answer goes back to the 
   chat.
 - **Once, through the one path.** A settled request sends one message through `TelegramInbound.reply` (the redaction
   filter, once per key `relay:<id>`): the answer, or that it was answered in a chat that couldn't be read, or why the
-  ask failed. A withdrawn one sends nothing. A reply to that message goes to the agent that answered.
+  ask failed. A withdrawn one sends nothing. A reply to that message goes to the Assistant.
 - **Never silence.** A request still unanswered 10 minutes after it reached its agent gets one short status
   (`relay-status:<id>`); the answer still follows when it comes.
 - **Only its own bot.** Another bot connected since the question means the answer stays in Paseo (Your questions).
@@ -478,11 +480,17 @@ or at start when `slack/inbound.json` is there; with the switch off it never loa
 - **Only the member.** The one-user rule holds on every inbound path twice: the socket drops a DM or a button press from
   anyone else (`slackSenderIs`), and `SlackInbound` ignores one too. The DM answers go to is bound to the member who
   wrote it: when the member changes, nothing goes out (not even `slack_send`) until the new member writes.
-- **Threads.** Every answer goes in the thread of the developer's message it answers. A reply in a thread where an
-  agent answered goes to that agent; a top-level message goes to the Assistant. The text it gets says to answer with
-  `slack_send` (`channelReplyInstructions` in `shared/agent-text.mjs`).
+- **Threads.** Every answer goes in the thread of the developer's message it answers. Everything the developer writes
+  goes to the Assistant, whoever answered in the thread (invariant 1341). The text it gets names the thread (its id and
+  first words) and brings what agents sent there, each with its id and workspace (`threadInput` in
+  `shared/channel.ts`): the whole text once, then its start. Every such line is marked `[thread]`, so nothing in it
+  counts as the developer's words (invariant 1282). The last 500 threads are kept with an agent's last 5 messages in
+  each, whole in the newest 50. A file from before 2.11.0 pointed threads at agents: it's read into the new shape, and a
+  reply that was waiting for an agent goes to the Assistant under the key it had. The text ends by saying to answer
+  with `slack_send` (`channelReplyInstructions` in `shared/agent-text.mjs`).
 - **slack_send** (`follow.slack-send`, `SlackInbound.reply`): Slack mrkdwn, at most once per `key` (per sender), in the
-  thread of the developer's newest DM, through the line's outgoing filter (the tokens are always cut out). Text over
+  thread of the developer's newest DM or the one `thread` names (one the line knows, else an error that says so),
+  through the line's outgoing filter (the tokens are always cut out). Text over
   Slack's 3000 characters per section goes as several sections, never cut off. Once Slack took a message it counts as
   sent, even when the save after it fails, so a retry never posts it twice. The Assistant lists it directly, natively
   and on the stdio bridge alike (`withOverseer` in `server/mcp.mjs`); other agents reach it through `run_action`. Off

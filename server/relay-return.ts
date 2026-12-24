@@ -61,7 +61,7 @@ export type RelayReturnOptions<C extends number | string = number> = {
   text?: RelayText;
   /** The chat that wrote last and the connected bot; null when Telegram isn't connected or nobody wrote yet. */
   route: () => Promise<RelayRoute<C> | null>;
-  /** Send through the line's one outgoing path (filtered, once per key); a reply to it threads to `agentId`. False: not sent now. */
+  /** Send through the line's one outgoing path (filtered, once per key); `agentId` is who says it, for the Assistant when they reply. False: not sent now. */
   send: (route: RelayRoute<C>, text: string, key: string, agentId: string | null) => Promise<boolean>;
   /** The workspace's name, for "<name> answered". */
   name: (workspaceId: string | null) => Promise<string>;

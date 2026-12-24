@@ -7,7 +7,7 @@ first seen already settled is never guessed a chat). When it settles, whichever 
 (`context_reply`, `note_question`, or the turn's end), exactly one message goes to that chat through
 `TelegramInbound.reply` (the one outgoing path: redaction, once per key `relay:<id>`): the answer, that it was
 answered in a chat that couldn't be read, or why the ask failed; a withdrawn one sends nothing. A reply to that
-message goes to the agent that answered. No answer 10 minutes after delivery means one short status
+message goes to the Assistant (invariant 1341). No answer 10 minutes after delivery means one short status
 (`relay-status:<id>`), never silence. A different bot connected since means the answer stays in Paseo. A question an
 agent opens (`ask_question`, `follow_needs_you`) while handling such a request goes to the same chat too. Without a
 Telegram-origin request nothing loads, reads or runs. 2026-12-18, the developer: "if I ask a question on telegram I
