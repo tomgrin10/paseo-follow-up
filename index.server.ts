@@ -66,7 +66,7 @@ import type { SortMode } from "./shared/sort";
 import type { ZodType, output as zOutput } from "zod";
 import { mkdir, writeFile } from "node:fs/promises";
 import { DISMISSED_ASK_NOTE, isTimeZone, sameAsk } from "./shared/inbox";
-import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { randomUUID } from "node:crypto";
 import { hostname } from "node:os";
@@ -210,7 +210,8 @@ import { workspaceLink } from "./shared/handoff";
 import { issueWorkspaces, sourceHolder } from "./shared/issue-workspace";
 import { currentSummary, usageAllows } from "./shared/about";
 import { RpcTiming } from "./server/rpc-timing";
-import { hostAtLeast, hostFeature, ROW_BADGES_SINCE, TOOLS_REATTACH_SINCE, type ServerInfo } from "./server/host-features";
+import { hostAtLeast, hostFeature, hostVersionAtLeast, ROW_BADGES_SINCE, TOOLS_REATTACH_SINCE, type ServerInfo } from "./server/host-features";
+import { ToolsInstance } from "./server/tools-instance";
 import { WorkspaceStatePublisher } from "./server/workspace-state";
 import { workspaceStates as statesOf, WORKSPACE_STATE_KEY } from "./shared/workspace-state";
 import { PromptOffers, watchLaunches } from "./server/prompt-offers";
@@ -319,24 +320,8 @@ export default function contribute(host: PluginServerContext) {
   // Resolved, as the agent hook names it (its own import.meta.url): the workspace text in the system prompt and the
   // hook's must be the same words, or every session start says it all again under a symlinked Paseo home.
   const bridge = realpathNearest(join(directory, "mcp.mjs"));
-  /**
-   * Native tools live in this process: a reload or update drops them from every open session. Each worker gets an
-   * instance id and each native session records the instance that attached its tools, so the agent hook can tell an agent
-   * mid-turn that its follow_ tools are gone and the bridge still works. Written synchronously, before any session can
-   * open. `reattaches`: this Paseo gives the session its tools again at its next request (TOOLS_REATTACH_SINCE), so they
-   * are never gone; the last worker's answer stands until this one has read the host's version.
-   */
-  const toolsInstance = randomUUID();
-  const markTools = (reattaches: boolean) => {
-    writeFileSync(join(directory, `tools-instance.json.${toolsInstance}`), JSON.stringify({ instance: toolsInstance, ...(reattaches ? { reattaches } : {}) }), { mode: 0o600 });
-    renameSync(join(directory, `tools-instance.json.${toolsInstance}`), join(directory, "tools-instance.json"));
-  };
-  let toolsReattach = false;
-  try { toolsReattach = JSON.parse(readFileSync(join(directory, "tools-instance.json"), "utf8")).reattaches === true; } catch { /* the first worker here */ }
-  try {
-    mkdirSync(join(directory, "hook-state"), { recursive: true, mode: 0o700 });
-    markTools(toolsReattach);
-  } catch { /* Without it the hook assumes the tools are attached, as before. */ }
+  // Synchronous: which worker's native tools a session has, for the agent hook, before any session can open.
+  const toolsInstance = new ToolsInstance(directory);
   // Invariant 439: the GitHub request counts live beside the rest of the data; agents' gh commands come in from the
   // provider hook's file every 10 minutes (and on each read), so the file stays small.
   void githubUsage().attach(directory).catch(() => undefined);
@@ -1073,6 +1058,10 @@ export default function contribute(host: PluginServerContext) {
   const turnStartedAt = new Map<string, number>();
   let timer: ReturnType<typeof setTimeout> | null = null;
   let hookTimer: ReturnType<typeof setInterval> | null = null;
+  // Whether this Paseo re-attaches a reloaded worker's tools: asked now, then with the hooks' heartbeat until it is known.
+  const toolsReattach = hostVersionAtLeast(TOOLS_REATTACH_SINCE, () => withDaemon(async client => (client as ServerInfoClient).getLastServerInfoMessage?.()));
+  const askToolsReattach = () => void toolsInstance.ask(toolsReattach).catch(() => undefined);
+  askToolsReattach();
   let dueTimer: ReturnType<typeof setInterval> | null = null;
   /**
    * due-by-fact, every 10 minutes: the agent hook's nudge receipts become each task's `nudged` (stale needs two), tasks
@@ -1223,7 +1212,7 @@ export default function contribute(host: PluginServerContext) {
     await store.onChanged(await store.snapshot()).catch(() => undefined);
     hooksStarted = true;
     await agentHooks.start().catch(() => { hookError = "Automatic sidebar instructions could not be registered for every provider. Check Claude/Codex hook settings; following still works."; });
-    hookTimer = setInterval(() => void agentHooks.heartbeat().catch(() => {}), 30_000);
+    hookTimer = setInterval(() => { void agentHooks.heartbeat().catch(() => {}); askToolsReattach(); }, 30_000);
     await maintainDue().catch(() => undefined);
     dueTimer = setInterval(() => void maintainDue().catch(() => undefined), 10 * 60_000);
     await writeBriefState().catch(() => undefined);
@@ -1290,8 +1279,6 @@ export default function contribute(host: PluginServerContext) {
   const hostMultiplicity = hostFeature("workspaceMultiplicity", () => withDaemon(async client => (client as ServerInfoClient).getLastServerInfoMessage?.()));
   gateway.backgroundAgents = hostFeature("backgroundAgents", () => withDaemon(async client => (client as ServerInfoClient).getLastServerInfoMessage?.()));
   // Paseo 0.17.1+: the client draws Done as a sidebar row badge, so the engine writes no Done label (docs/workspaces.md).
-  void hostAtLeast(TOOLS_REATTACH_SINCE, () => withDaemon(async client => (client as ServerInfoClient).getLastServerInfoMessage?.()))()
-    .then(reattaches => { if (reattaches !== toolsReattach && !stopped) markTools(reattaches); }).catch(() => undefined);
   gateway.rowBadges = hostAtLeast(ROW_BADGES_SINCE, () => withDaemon(async client => (client as ServerInfoClient).getLastServerInfoMessage?.()));
   const wait = new Wait(join(directory, "wait"), { enabled: () => gate("wait:run"), config: async () => await paseoConfig() as WaitPaseoConfig | null, hostBackgroundWork, legacyDirectory: existsSync(dataDirs(paseoHome).legacy) ? join(dataDirs(paseoHome).legacy, "wait") : null });
   const currentWait = async () => waitStatus(await gate("wait:run"), await paseoConfig() as WaitPaseoConfig | null, await hostBackgroundWork());
@@ -1341,7 +1328,7 @@ export default function contribute(host: PluginServerContext) {
       toolTransport = "native (Paseo's agent MCP)";
       const flags = { ...openFlags({ recovery, root, overseer, inbox: promotable, mainBrief: !!brief, off: agentText.featuresOff(await inboxSettings()) }), ...(linked ? { linked: true } : {}) };
       const env = { ...request.env, FOLLOW_UP_TOOLS: "native", FOLLOW_UP_PROVIDER: baseProvider(request.provider), ...(flags.root ? { FOLLOW_UP_ROOT: "1" } : {}), ...(flags.overseer ? { FOLLOW_UP_OVERSEER: "1" } : {}) };
-      if (/^[\w-]+$/.test(request.agentId)) await writeFile(join(directory, "hook-state", `native-${request.agentId}.json`), JSON.stringify({ instance: toolsInstance }), { mode: 0o600 }).catch(() => undefined);
+      if (/^[\w-]+$/.test(request.agentId)) await writeFile(join(directory, "hook-state", `native-${request.agentId}.json`), JSON.stringify({ instance: toolsInstance.id }), { mode: 0o600 }).catch(() => undefined);
       await recordSessionTools(request.agentId, sessionToolsRecord(flags, true, blockedTools(openCapabilities(request), attachableTools(flags).map(t => PREFIX + t[0]))));
       return { ...request, env, tools: [...request.tools, ...nativeTools(flags, live, invoke, workflowSummary([...knownRepos(await store.snapshot())].map(r => prWorkflow.agentMode(r))), agentId => changedLead?.(agentId) ?? Promise.resolve(null))] };
     }
@@ -5050,7 +5037,7 @@ export default function contribute(host: PluginServerContext) {
     if (secretTimer) clearInterval(secretTimer);
     gateway.directory.onAgentsChanged = () => {};
     gateway.directory.onWorkspacesRead = () => {}; workspaceStates.stop();
-    stopped = true; wait.close(); updater.stop(); pluginMove.stop(); governor.stop(); if (timer) clearTimeout(timer); if (aboutTimer) clearTimeout(aboutTimer); if (linkedTimer) clearTimeout(linkedTimer); if (titleTimer) clearTimeout(titleTimer); if (reportTimer) clearTimeout(reportTimer); aiJobs.stop(); inboundKept?.stop(); relayKept?.stop(); void telegram.stop(); void slackKept?.stop(); slackInboundKept?.stop(); slackRelayKept?.stop(); slackVoicePool?.close(); voicePoolKept?.close(); sourceSetup?.close(); dispatcher.stop(); ranker = null; if (inboxTimer) clearTimeout(inboxTimer); inbox.stop(); fullConversations.stop(); queue.stop(); rpcTiming.stop(); if (hookTimer) clearInterval(hookTimer); clearInterval(ghCommandsTimer); if (dueTimer) clearInterval(dueTimer); if (prsWarmTimer) clearTimeout(prsWarmTimer); memoryWatch?.stop(); displayOff?.(); usageWatch?.close(); removers.forEach(remove => remove());
+    stopped = true; toolsInstance.stop(); wait.close(); updater.stop(); pluginMove.stop(); governor.stop(); if (timer) clearTimeout(timer); if (aboutTimer) clearTimeout(aboutTimer); if (linkedTimer) clearTimeout(linkedTimer); if (titleTimer) clearTimeout(titleTimer); if (reportTimer) clearTimeout(reportTimer); aiJobs.stop(); inboundKept?.stop(); relayKept?.stop(); void telegram.stop(); void slackKept?.stop(); slackInboundKept?.stop(); slackRelayKept?.stop(); slackVoicePool?.close(); voicePoolKept?.close(); sourceSetup?.close(); dispatcher.stop(); ranker = null; if (inboxTimer) clearTimeout(inboxTimer); inbox.stop(); fullConversations.stop(); queue.stop(); rpcTiming.stop(); if (hookTimer) clearInterval(hookTimer); clearInterval(ghCommandsTimer); if (dueTimer) clearInterval(dueTimer); if (prsWarmTimer) clearTimeout(prsWarmTimer); memoryWatch?.stop(); displayOff?.(); usageWatch?.close(); removers.forEach(remove => remove());
     // One deadline for every wait (worker-stop-never-waits-on-a-stuck-pass, server/teardown.ts): start-up and the work
     // in flight may be stuck on a daemon or CLI that never answers. Work that ends inside the deadline is saved; what
     // outlives it can't write, because the store closes before the lock is released. Nothing is awaited before
