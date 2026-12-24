@@ -330,7 +330,8 @@ export default function contribute(host: PluginServerContext) {
   // Resolved, as the agent hook names it (its own import.meta.url): the workspace text in the system prompt and the
   // hook's must be the same words, or every session start says it all again under a symlinked Paseo home.
   const bridge = realpathNearest(join(directory, "mcp.mjs"));
-  // Synchronous: which worker's native tools a session has, for the agent hook, before any session can open.
+  // Which worker's native tools a session has, for the agent hook. Its file is written once this worker holds
+  // the lock, which every session it opens waits for (`ready`).
   const toolsInstance = new ToolsInstance(directory);
   // Invariant 439: the GitHub request counts live beside the rest of the data; agents' gh commands come in from the
   // provider hook's file every 10 minutes (and on each read), so the file stays small.
@@ -1245,7 +1246,7 @@ export default function contribute(host: PluginServerContext) {
     await fleet.load();
     // The store releases its own claim (invariant 380); stop never reads a release start-up may not have handed back yet.
     await store.lock({ onWait: pid => { waiting = `Waiting for the previous Follow-up worker to exit${pid ? ` (pid ${pid})` : ""}.`; } });
-    waiting = null;
+    waiting = null; toolsInstance.hold();
     // Before anything ticks: which repositories are No review (agentMerges), so the first tick after a restart is already quiet.
     await prWorkflow.read();
     // And whose repositories are the developer's own (the default's "No review in your own repos"): gh's local
