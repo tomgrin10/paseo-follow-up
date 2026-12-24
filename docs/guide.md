@@ -41,11 +41,12 @@ Every switch is the same one Settings shows, and saves as it changes. Run it aga
 Follow-up again**.
 
 GitHub is optional. Without the GitHub CLI (`gh`), or with it signed out, setup lists GitHub as optional with a link to
-install it and `gh auth login` to copy, and everything that isn't about GitHub works: workspaces, Needs you, questions,
+install it, or a button to sign in, and everything that isn't about GitHub works: workspaces, Needs you, questions,
 briefs, Catch up, the Assistant, tasks and Compass. What GitHub adds (PR status, repairs from review threads and failed
 checks, Merge, reviewers, Wait for checks, deploy checks and PR stats) each says in one line what's missing and how to
-turn it on, and Follow-up makes no GitHub request meanwhile. Install `gh` and sign in on the computer running Paseo
-whenever you like; Follow-up notices within a minute, no restart.
+turn it on, and Follow-up makes no GitHub request meanwhile. Install `gh` on the computer running Paseo whenever you
+like, then press **Sign in** in Settings → Pull requests and enter the one-time code on GitHub's page (or run
+`gh auth login` there). Follow-up notices within a minute, no restart. The same place says when a login ran out.
 
 GitLab merge requests work through the GitLab CLI (`glab`, 1.132 or later recommended) on the same computer: sign it in
 with `glab auth login --hostname <your GitLab host>`, or give the Paseo daemon `GITLAB_TOKEN` and `GITLAB_HOST` in its

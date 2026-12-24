@@ -81,6 +81,7 @@ import { followUpReporter } from "./server/report-issue-adapter";
 import { reportDestinationView, reportTarget } from "./server/report-local";
 import { githubApi } from "./server/github-api";
 import { githubSetup } from "./server/github-setup";
+import { GithubSignIn } from "./server/github-signin";
 import { GithubOffError, githubOffText } from "./shared/github-setup";
 import { browserRepositories, browserWorkspaces, prClaims, prOwner } from "./server/pr-owner";
 import { bundleCounts, exportBundle, importLinks, importWorkspace, markMoved, parseBundle } from "./shared/workspace-transfer";
@@ -2265,6 +2266,14 @@ export default function contribute(host: PluginServerContext) {
     void recheck.then(() => engine.tick({ workspaceId })).then(() => feeds.readsNow(), () => undefined);
     return { ok: true };
   });
+  // GitHub's sign-in in Settings (docs/prs.md#signing-in-from-settings): nothing runs before a person presses Sign in.
+  let signInMade: GithubSignIn | null = null;
+  const githubSignIn = () => signInMade ??= new GithubSignIn({
+    setup: githubSetup(), api: githubApi(),
+    computer: () => { const f = fleet.record(); return f && f.hosts.length > 1 ? f.hosts.find(h => h.id === f.here)?.label ?? hostname() : null; },
+    onSignedIn: () => { if (!stopped) void ready.then(() => { github.signedIn(); return engine.nudge(); }).then(() => feeds.readsNow(), () => undefined); },
+  });
+  handle(rpc.githubSignInRpc, async ({ action }) => { const s = githubSignIn(); return s[action === "read" ? "view" : action](); });
   handle(rpc.refineTasksRpc, async ({ workspaceId, tasks }) => {
     await requireReady();
     const result = await store.mutate(state => {
@@ -5433,7 +5442,7 @@ export default function contribute(host: PluginServerContext) {
     gateway.directory.onAgentsChanged = () => {};
     gateway.directory.onWorkspacesRead = () => {}; workspaceStates.stop();
     clearInterval(reviewTimer); archiveReview.stop();
-    stopped = true; wait.close(); updater.stop(); pluginMove.stop(); governor.stop(); if (timer) clearTimeout(timer); if (aboutTimer) clearTimeout(aboutTimer); if (linkedTimer) clearTimeout(linkedTimer); if (titleTimer) clearTimeout(titleTimer); if (reportTimer) clearTimeout(reportTimer); aiJobs.stop(); inboundKept?.stop(); relayKept?.stop(); answersKept?.stop(); bundleKept?.stop(); owedKept?.stop(); void telegram.stop(); void slackKept?.stop(); slackInboundKept?.stop(); slackRelayKept?.stop(); slackVoicePool?.close(); voicePoolKept?.close(); dispatcher.stop(); ranker = null; if (inboxTimer) clearTimeout(inboxTimer); inbox.stop(); fullConversations.stop(); queue.stop(); rpcTiming.stop(); if (hookTimer) clearInterval(hookTimer); clearInterval(ghCommandsTimer); if (dueTimer) clearInterval(dueTimer); if (prsWarmTimer) clearTimeout(prsWarmTimer); memoryWatch?.stop(); displayOff?.(); usageWatch?.close(); removers.forEach(remove => remove());
+    stopped = true; signInMade?.stop(); wait.close(); updater.stop(); pluginMove.stop(); governor.stop(); if (timer) clearTimeout(timer); if (aboutTimer) clearTimeout(aboutTimer); if (linkedTimer) clearTimeout(linkedTimer); if (titleTimer) clearTimeout(titleTimer); if (reportTimer) clearTimeout(reportTimer); aiJobs.stop(); inboundKept?.stop(); relayKept?.stop(); answersKept?.stop(); bundleKept?.stop(); owedKept?.stop(); void telegram.stop(); void slackKept?.stop(); slackInboundKept?.stop(); slackRelayKept?.stop(); slackVoicePool?.close(); voicePoolKept?.close(); dispatcher.stop(); ranker = null; if (inboxTimer) clearTimeout(inboxTimer); inbox.stop(); fullConversations.stop(); queue.stop(); rpcTiming.stop(); if (hookTimer) clearInterval(hookTimer); clearInterval(ghCommandsTimer); if (dueTimer) clearInterval(dueTimer); if (prsWarmTimer) clearTimeout(prsWarmTimer); memoryWatch?.stop(); displayOff?.(); usageWatch?.close(); removers.forEach(remove => remove());
     // One deadline for every wait (worker-stop-never-waits-on-a-stuck-pass, server/teardown.ts): start-up and the work
     // in flight may be stuck on a daemon or CLI that never answers. Work that ends inside the deadline is saved; what
     // outlives it can't write, because the store closes before the lock is released. Nothing is awaited before

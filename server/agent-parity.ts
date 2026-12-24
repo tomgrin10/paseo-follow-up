@@ -498,6 +498,7 @@ export const PARITY: Record<string, { tools: readonly string[]; note?: string } 
   "follow.set-linked-items": { tools: ["set_linked_items", "link_item", "unlink_item"] },
   // What agents show in the workspace view (client/shown-cards.tsx, docs/cards.md).
   "follow.cards": { tools: ["workspace_cards"] },
+  "follow.github-signin": { exempt: "Signing the GitHub CLI in is the developer's own act, on GitHub's page with a one-time code that no agent may read or press for (invariant 1304). An agent sees that GitHub is off in workspace_status (githubOff) and points to Follow-up's settings, Pull requests." },
   "follow.telegram-token": { exempt: "A bot token typed into Settings' masked box goes to the worker only (invariant 930: no secret passes through an agent). An agent connects with telegram_act connect and the file request_secrets or Attach Secrets wrote." },
   "follow.endpoint-key": { exempt: "The MCP endpoint's key typed into Settings' masked box goes to the worker only (invariant 930: no secret passes through an agent). An agent sets the endpoint with set_compass inputs.endpoint and the path of a key file." },
   "follow.slack-token": { exempt: "A Slack token typed into Settings' masked box goes to the worker only, and Change there drops it again (invariant 930: no secret passes through an agent). An agent connects with slack_act connect and the files request_secrets wrote." },
