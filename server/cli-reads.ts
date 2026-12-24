@@ -1,4 +1,5 @@
 import { spawn, type ChildProcess } from "node:child_process";
+import { createHash } from "node:crypto";
 import { mkdir, mkdtemp, readFile, realpath, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -25,8 +26,8 @@ export type CliCall = { server: string; tool: string; args: Record<string, unkno
 export type CliResult = { ok: true; text: string } | { ok: false; error: string };
 /** A CLI's tools, and why each server that gave none didn't: one that never started isn't one with nothing to read. */
 export type CliTools = { tools: ReadTool[]; errors: Record<string, string> };
-/** A server the CLI lists: `http` when it is reached by address, else a command. */
-export type CliServer = { name: string; http?: boolean };
+/** A server the CLI lists: `http` when it is reached by address, else a command; `tools`: its tools' own names (Pi). */
+export type CliServer = { name: string; http?: boolean; tools?: readonly string[] };
 /**
  * This CLI can't make a call itself: Claude Code's reads fall back to the guarded turn, the others say to update it.
  * `old`: it said so. Not set when it only didn't answer, which may be this once.
@@ -45,15 +46,17 @@ type CliOptions = { command?: string; env?: NodeJS.ProcessEnv; others?: readonly
 const START_MS = 15_000;
 /** How long a CLI told to stop gets to end its servers itself, before its group is killed. */
 const STOP_MS = 5_000;
+/** How long what a CLI left in its group gets after it, before the group is killed. */
+const GROUP_MS = 1_000;
 /** Stdout kept per run: whole tool results, as the reader turn's cap. */
 const MAX_BYTES = 32 << 20;
 const SECOND = 1_000;
 const firstLine = (s: string) => s.split("\n").map(l => l.trim()).find(Boolean)?.slice(0, 200) ?? "";
 const refuseWrites = (calls: readonly CliCall[]) => { for (const c of calls) if (isWriteShaped(c.tool)) throw new Error(`${c.tool} changes things, so Follow-up never calls it.`); };
-/** An MCP result's text: its text blocks, else its structured content. */
+/** An MCP result's text: its text blocks (a resource's text too), else its structured content. */
 function resultOf(r: unknown): CliResult {
   const o = (r ?? {}) as { content?: unknown; structuredContent?: unknown; isError?: unknown };
-  const text = typeof o.content === "string" ? o.content : (Array.isArray(o.content) ? o.content : []).map(b => typeof (b as { text?: unknown })?.text === "string" ? (b as { text: string }).text : "").filter(Boolean).join("\n");
+  const text = typeof o.content === "string" ? o.content : (Array.isArray(o.content) ? o.content : []).map(b => { const x = b as { text?: unknown; resource?: { text?: unknown } } | null, s = x?.text ?? x?.resource?.text; return typeof s === "string" ? s : ""; }).filter(Boolean).join("\n");
   if (o.isError === true) return { ok: false, error: firstLine(text) || "The tool returned an error." };
   return { ok: true, text: text || (o.structuredContent === undefined ? "" : JSON.stringify(o.structuredContent)) };
 }
@@ -70,15 +73,19 @@ async function within<T>(p: Promise<T>, ms: number, said = ms): Promise<T> {
 }
 /**
  * Ends a child: its input is closed, so it ends its own servers (each in a process group of its own, which killing the
- * child would leave running), then it is asked to stop, then its group is killed. The caller has its result already.
+ * child would leave running), then it is asked to stop. However it ended, what is left of its own group is asked to
+ * stop too, then killed: a helper can outlive its CLI. The caller has its result already.
  */
-async function stop(child: ChildProcess, cwd: string, ended: Promise<unknown>): Promise<void> {
+async function stop(child: ChildProcess, cwd: string): Promise<void> {
+  const gone = () => !child.pid || child.exitCode !== null || child.signalCode !== null;
+  // Its exit, not its output closing: a helper may hold that open.
+  const exited = new Promise<void>(r => { if (gone()) r(); else child.once("exit", () => r()); });
+  /** Whether the group had anything left to signal. */
+  const group = (signal: NodeJS.Signals) => { try { return process.kill(-child.pid!, signal); } catch { return false; } };
   child.stdin?.end();
-  for (const signal of ["SIGTERM", "SIGKILL"] as const) {
-    await within(ended, STOP_MS).catch(() => undefined);
-    if (!child.pid || child.exitCode !== null || child.signalCode !== null) break;
-    try { if (signal === "SIGTERM") child.kill(signal); else process.kill(-child.pid, signal); } catch { /* already gone */ }
-  }
+  await within(exited, STOP_MS).catch(() => undefined);
+  if (!gone()) { child.kill("SIGTERM"); await within(exited, STOP_MS).catch(() => undefined); }
+  if (child.pid && group("SIGTERM")) { await new Promise(r => setTimeout(r, GROUP_MS)); group("SIGKILL"); }
   await rm(cwd, { recursive: true, force: true }).catch(() => undefined);
 }
 
@@ -86,7 +93,7 @@ async function stop(child: ChildProcess, cwd: string, ended: Promise<unknown>): 
 async function lines<T>(command: string, args: (cwd: string) => string[] | Promise<string[]>, env: NodeJS.ProcessEnv, timeoutMs: number,
   use: (io: { send(m: unknown): void; close(): void; onLine(cb: (m: Record<string, unknown>) => void): void; cwd: string; ended: Promise<string> }) => Promise<T>): Promise<T> {
   const cwd = await realpath(await mkdtemp(join(tmpdir(), "follow-up-read-")));
-  let child: ChildProcess | null = null; let timer: ReturnType<typeof setTimeout> | null = null; let closed: Promise<unknown> = Promise.resolve();
+  let child: ChildProcess | null = null; let timer: ReturnType<typeof setTimeout> | null = null;
   try {
     child = spawn(command, await args(cwd), { cwd, env, detached: true, stdio: ["pipe", "pipe", "pipe"] });
     const p = child; const cbs: ((m: Record<string, unknown>) => void)[] = [];
@@ -102,11 +109,10 @@ async function lines<T>(command: string, args: (cwd: string) => string[] | Promi
     });
     p.stderr!.on("data", d => { err = (err + d).slice(-2000); }); p.stdin!.on("error", () => undefined);
     const ended = new Promise<string>(r => p.on("close", () => r(firstLine(err.split("\n").reverse().join("\n")))));
-    closed = Promise.race([ended, new Promise(r => p.on("error", r))]);
     return await Promise.race([use({ send: m => { p.stdin!.write(JSON.stringify(m) + "\n"); }, close: () => { p.stdin!.end(); }, onLine: cb => { cbs.push(cb); }, cwd, ended }), failed]);
   } finally {
     if (timer) clearTimeout(timer);
-    if (child) void stop(child, cwd, closed);
+    if (child) void stop(child, cwd);
     else await rm(cwd, { recursive: true, force: true }).catch(() => undefined);
   }
 }
@@ -211,8 +217,16 @@ export async function claudeReads(calls: readonly CliCall[], o: CliOptions & { e
 
 // ---------- Pi ----------
 
-/** Pi's name for a server's tool: every character but letters, digits and _ becomes _. */
-export const piTool = (server: string, tool: string) => `mcp__${server.replace(/[^A-Za-z0-9_]/g, "_")}__${tool.replace(/[^A-Za-z0-9_]/g, "_")}`;
+/** Pi's name for a server's tool before it is shortened: every character but letters, digits and _ becomes _. */
+export const piFlat = (server: string, tool: string) => `mcp__${server}__${tool}`.replace(/[^A-Za-z0-9_]/g, "_");
+/** The name Pi gives it: over 64 characters, the first 55 and a hash of both names (Pi's createMcpToolName, 1.0.4 to 1.11.0). */
+const piTool = (server: string, tool: string) => {
+  const name = piFlat(server, tool);
+  return name.length <= 64 ? name : `${name.slice(0, 55)}_${createHash("sha256").update(`${server}\0${tool}`).digest("hex").slice(0, 8)}`; // blind-cut-ok: Pi's own cut, matched to find its tool; no one reads it
+};
+const PI_SHORTENED = /^.{55}_[0-9a-f]{8}$/;
+/** How Pi marks a server's tools as its own (their namespace), whatever their names were shortened to. */
+const piSpace = (server: string) => `mcp__${server.replace(/-/g, "_")}`;
 /** The extension Pi loads for one read run: a model that is this script, and the one tool it calls. */
 export const PI_EXTENSION = `
 import { readFileSync, writeFileSync } from "node:fs";
@@ -243,22 +257,27 @@ export default function (pi) {
     } });
   pi.registerTool({ name: "follow_up_read", label: "Read", description: "Follow-up's planned reads", parameters: { type: "object", properties: {} }, reachesTools: () => [],
     async execute(_id, _params, _signal, _update, ctx) {
-      const of = p => pi.getAllTools().filter(t => t.name.startsWith(p)).map(t => ({ name: t.name, description: t.description, inputSchema: t.parameters, annotations: t.annotations }));
+      // A long text is also written to a file for the model, in the system's temp folder: this run's own instead, which goes
+      // with it. Set only now, so the servers (started already) keep the developer's.
+      process.env.TMPDIR = process.cwd();
+      const of = s => pi.getAllTools().filter(t => t.namespace && t.namespace.name === s).map(t => ({ space: s, name: t.name, description: t.description, inputSchema: t.parameters, annotations: t.annotations }));
       const until = job.until || Date.now() + job.waitMs;
       // Cleared once the call answers: Pi doesn't end while a timer is left.
       const within = (c, p) => { let timer; return Promise.race([p, new Promise(r => { timer = setTimeout(r, c.ms, fail(c.late)); })]).finally(() => clearTimeout(timer)); };
       const fail = text => ({ isError: true, content: [{ type: "text", text }] });
       // Each server is waited for on its own, so one that never connects holds only its own calls
       // (reachesTools is empty for that: with "all", Pi waits for every server before it runs this).
-      const ready = async p => { while (Date.now() < until && !of(p).length) await new Promise(r => setTimeout(r, 50)); return of(p); };
-      const lists = new Map(job.prefixes.map(p => [p, ready(p)]));
+      const ready = async s => { while (Date.now() < until && !of(s).length) await new Promise(r => setTimeout(r, 50)); return of(s); };
+      const lists = new Map(job.spaces.map(s => [s, ready(s)]));
       const run = async c => {
-        const tools = await lists.get(c.prefix);
+        const tools = await lists.get(c.space);
         if (!tools.length) return fail("Pi couldn't connect to it.");
         const t = tools.find(x => x.name === c.name);
         if (!t || (t.annotations && t.annotations.readOnlyHint === false)) return fail(t ? "That tool changes things." : "Pi doesn't have that tool now.");
         const r = await ctx.executeTool(c.name, c.args);
-        return { isError: r.isError === true, content: r.result && r.result.content };
+        // The server's own result: content is Pi's text for a model, which it cuts when it is long.
+        const own = r.result && r.result.structuredContent;
+        return { ...(own && Array.isArray(own.content) ? own : { content: r.result && r.result.content }), isError: r.isError === true };
       };
       const results = await Promise.all(job.calls.map(c => within(c, run(c).catch(e => fail(String(e && e.message || e))))));
       const tools = (await Promise.all(lists.values())).flat();
@@ -267,14 +286,14 @@ export default function (pi) {
     } });
 }
 `;
-type PiOut = { tools: { name: string }[]; results: unknown[] };
+type PiOut = { tools: { space: string; name: string }[]; results: unknown[] };
 async function piRun(servers: readonly string[], calls: readonly CliCall[], o: CliOptions, waitMs: number, timeoutMs: number, until?: number): Promise<PiOut> {
   // Everything Pi writes and reads for this run is in the run's own folder, gone afterwards.
   const files = await mkdtemp(join(tmpdir(), "follow-up-pi-"));
   try {
     const [job, out, ext] = ["job.json", "out.json", "reads.ts"].map(f => join(files, f));
     await writeFile(ext, PI_EXTENSION, { mode: 0o600 });
-    await writeFile(job, JSON.stringify({ out, waitMs, until, prefixes: servers.map(s => piTool(s, "")), calls: calls.map(c => ({ prefix: piTool(c.server, ""), name: piTool(c.server, c.tool), args: c.args, ms: timeOf(c, o), late: late(timeOf(c, o)) })) }), { mode: 0o600 });
+    await writeFile(job, JSON.stringify({ out, waitMs, until, spaces: servers.map(piSpace), calls: calls.map(c => ({ space: piSpace(c.server), name: piTool(c.server, c.tool), args: c.args, ms: timeOf(c, o), late: late(timeOf(c, o)) })) }), { mode: 0o600 });
     let failed: Error | null = null;
     const why = await lines(o.command ?? "pi", async cwd => {
       // Pi starts every server it has on. A project entry in the run's own folder turns the ones not read off, for this run.
@@ -291,16 +310,23 @@ async function piRun(servers: readonly string[], calls: readonly CliCall[], o: C
     return JSON.parse(text) as PiOut;
   } finally { await rm(files, { recursive: true, force: true }).catch(() => undefined); }
 }
-/** `timeoutMs` is the whole wait, Pi's own start included (Settings opening), as codexTools. */
+/**
+ * `timeoutMs` is the whole wait, Pi's own start included (Settings opening), as codexTools. `others` has the servers'
+ * tools by their own names (`pi mcp list --json`): a name Pi shortened no longer says whether the tool changes things,
+ * so one that isn't among them is left out.
+ */
 export async function piTools(servers: readonly string[], o: CliOptions & { timeoutMs?: number } = {}): Promise<CliTools> {
   const each = o.timeoutMs ?? TIMEOUT_MS;
   // The servers' part ends a little earlier, so the ones that answered are still written down in time.
   const r = o.timeoutMs === undefined ? await piRun(servers, [], o, each, each + START_MS) : await piRun(servers, [], o, each, each, Date.now() + each * 0.9);
   const errors: Record<string, string> = {};
   const tools = servers.flatMap(server => {
-    const p = piTool(server, ""), mine = r.tools.filter(t => t.name.startsWith(p));
-    if (!mine.length) errors[server] = "Pi couldn't connect to it.";
-    return parseReadTools(JSON.stringify(mine.map(t => ({ ...t, name: t.name.slice(p.length), server_name: server }))), true).filter(t => !isWriteShaped(t.name));
+    const space = piSpace(server), p = piFlat(server, ""), found = r.tools.filter(t => t.space === space);
+    const own = new Map((o.others?.find(s => s.name === server)?.tools ?? []).map(t => [piTool(server, t), t]));
+    const mine = found.flatMap(t => { const name = PI_SHORTENED.test(t.name) ? own.get(t.name) : t.name.slice(p.length); return name ? [{ ...t, name }] : []; });
+    if (!found.length) errors[server] = "Pi couldn't connect to it.";
+    else if (!mine.length) errors[server] = "Pi shortened its tools' names, so Follow-up can't tell which of them only read.";
+    return parseReadTools(JSON.stringify(mine.map(t => ({ ...t, server_name: server }))), true).filter(t => !isWriteShaped(t.name));
   });
   return { tools, errors };
 }

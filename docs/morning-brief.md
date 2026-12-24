@@ -482,7 +482,13 @@ from the chat tool's description at run time.
 its servers, and makes the read itself. Follow-up never reads its tokens. A round's reads share one run of each CLI
 (`runHost`), each call with its own time, so one that hangs or fails costs only itself; Codex's and Claude Code's
 replies are delivered one by one as they come, Pi's together. When the read is done the CLI's
-input is closed and it ends its servers before it is killed.
+input is closed and it ends its servers before it is killed; whatever is left in its process group then is ended too.
+
+Pi's result has two parts: `content` is its text for a model, cut above 20 KiB, and `structuredContent` is the server's
+own result, which is the one read. The whole text Pi also writes to a file goes into the run's folder and is deleted
+with it. Pi names a tool `mcp__<server>__<tool>` and shortens that above 64 characters, so whose a tool is comes from its
+namespace, and its own name from `pi mcp list --json`. A shortened tool that list doesn't have isn't listed: its name no
+longer says whether it changes things.
 
 | CLI | How | Kept off for the run | Too old |
 | --- | --- | --- | --- |

@@ -8,7 +8,7 @@ import {
   READ_SYSTEM, readPrompt, toolPrefix, type FoundServer,
 } from "../shared/source-hosts";
 import { childEnv, parseJsonReply, spawnJob, type AiJobs, type Runner } from "./ai-jobs";
-import { claudeReads, codexReads, codexTools, NoDirectReads, piReads, piTool, piTools, type CliCall, type CliResult } from "./cli-reads";
+import { claudeReads, codexReads, codexTools, NoDirectReads, piFlat, piReads, piTools, type CliCall, type CliResult } from "./cli-reads";
 import { refusedCalls, withGuard, type ToolGrant } from "./job-guard";
 import { claudeEndpoint } from "./job-models";
 import { JsonFileStore } from "./json-file-store";
@@ -312,7 +312,7 @@ export class AgentReader {
    */
   private reachesAnother(host: FoundServer["host"], server: string, tool: string): boolean {
     if (host === "codex") return false;
-    const flat = (s: string, t: string) => host === "pi" ? piTool(s, t) : toolPrefix(s) + t;
+    const flat = (s: string, t: string) => host === "pi" ? piFlat(s, t) : toolPrefix(s) + t;
     return this.names[host].some(({ name: o }) => o !== server && flat(o, "").length >= flat(server, "").length && flat(server, tool).startsWith(flat(o, "")));
   }
   /**

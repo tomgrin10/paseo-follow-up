@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { readFile, writeFile } from "node:fs/promises";
-import { join } from "node:path";
+import { access, readFile, writeFile } from "node:fs/promises";
+import { dirname, join } from "node:path";
 import { tempDir, testStore } from "./support/store-temp-dir";
 import { until } from "./support/until";
 import { askSource, type AskPlan } from "../server/ask";
@@ -346,4 +346,36 @@ test("a read leaves no server behind: Codex gets to end one that ignores its inp
   const alive = () => { try { process.kill(pid, 0); return true; } catch { return false; } };
   t.after(() => { try { process.kill(pid, "SIGKILL"); } catch { /* gone, as it should be */ } });
   await until(() => !alive(), "the lingering server to end");
+});
+
+for (const how of ["helper", "helper-stays"]) test(`a read leaves no helper behind when its CLI ${how === "helper" ? "ends by itself" : "ends only when told to stop"}`, async t => {
+  const env: NodeJS.ProcessEnv = { ...process.env, EXTRA: JSON.stringify({ x: how }), LAUNCH: join(await tempDir(t, "codex-reads-"), "launch") };
+  assert.equal((await codexReads([spaces(SERVER)], { command: CODEX, env }))[0].ok, true);
+  const pid = (await rows(env.LAUNCH!)).find(l => l.pid).pid as number;
+  t.after(() => { try { process.kill(pid, "SIGKILL"); } catch { /* gone, as it should be */ } });
+  await until(() => { try { process.kill(pid, 0); return false; } catch { return true; } }, "the helper to end", 30_000);
+});
+
+test("a long reply through Pi is the server's own, whole, and Pi's file with it goes with the run", async t => {
+  const shared = await tempDir(t, "pi-reads-");
+  const env: NodeJS.ProcessEnv = { ...process.env, BIG: "60000", TMPDIR: shared, LAUNCH: join(shared, "launch") };
+  const [r] = await piReads([spaces(SERVER)], { command: PI, env });
+  assert.ok(r.ok);
+  const reply = JSON.parse(r.text) as { spaces: unknown[]; about: string };
+  assert.deepEqual([reply.spaces.length, reply.about.length], [2, 60_000]);
+  const { file } = (await rows(env.LAUNCH!)).find(l => l.file) as { file: string };
+  assert.notEqual(dirname(file), shared, "not in the computer's shared folder");
+  await until(() => access(file).then(() => false, () => true), "Pi's file to go");
+});
+
+test("a server with a long name is listed and read through Pi, and a tool that changes things is told by its own name", async t => {
+  const LONG = "orchard-notes-of-the-whole-valley-and-its-two-cellars";
+  const env = { ...process.env, FAKE_SERVER: LONG, MORE: JSON.stringify(["delete_notes", "count_notes", "new_since_the_list"]) };
+  const h = await host(t, { on: "pi", list: [{ name: LONG, enabled: true, state: "connected", tools: ["list_spaces", "find_notes", "tidy_notes", "delete_notes", "count_notes"] }], names: [LONG],
+    cli: { piTools: (s, o) => piTools(s, { ...o, command: PI, env }), piReads: (c, o) => piReads(c, { ...o, command: PI, env }) } });
+  assert.deepEqual((await h.tools.discover("always", { list: "all" })).tools.map(x => x.name), ["list_spaces", "find_notes", "count_notes"]);
+  assert.match(await h.reader.read(LONG, "list_spaces", {}, { reason: "test", timeoutMs: 5_000, trigger: "background" }), /sp-orchard-771/);
+  // Pi's short name alone doesn't tell a read from a write, so without the real names nothing of it is listed.
+  const blind = await piTools([LONG], { command: PI, env });
+  assert.deepEqual([blind.tools, blind.errors], [[], { [LONG]: "Pi shortened its tools' names, so Follow-up can't tell which of them only read." }]);
 });

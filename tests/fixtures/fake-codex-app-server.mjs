@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // A stand-in for `codex app-server`'s reads: its one MCP server is fake-notes-mcp.mjs, spoken to over stdio as Codex does.
-// More servers in $EXTRA ({name: "broken" | "hang" | "variant" | "linger" | "flood"}) act as a real Codex shows them. $PLUGIN: one that
+// More servers in $EXTRA ({name: "broken" | "hang" | "variant" | "linger" | "flood" | "helper" | "helper-stays"}) act as a real Codex shows them. $PLUGIN: one that
 // comes from a plugin, so it isn't in Codex's config and half an entry for it is refused, as 0.162 and 0.174 do.
 // Any request to start a turn is recorded in $CALLS as ["TURN"], so a test sees a model would have run.
 import { spawn } from "node:child_process";
@@ -32,6 +32,10 @@ const extra = JSON.parse(process.env.EXTRA ?? "{}");
 // A server that ignores its input closing, in a process group of its own: only Codex ending it stops it.
 const lingering = Object.values(extra).includes("linger") ? spawn(process.execPath, ["-e", "process.stdin.on('close', () => {}); setInterval(() => {}, 1e6)"], { detached: true, stdio: ["pipe", "ignore", "ignore"] }) : null;
 if (lingering && process.env.LAUNCH) appendFileSync(process.env.LAUNCH, JSON.stringify({ pid: lingering.pid }) + "\n");
+// A helper in Codex's own process group that ignores being asked to stop. With "helper-stays" Codex itself ends only on SIGTERM.
+const helper = Object.values(extra).find(x => x.startsWith?.("helper"));
+if (helper) appendFileSync(process.env.LAUNCH, JSON.stringify({ pid: spawn(process.execPath, ["-e", "process.on('SIGTERM', () => {}); setInterval(() => {}, 1e6)"], { stdio: "ignore" }).pid }) + "\n");
+if (helper === "helper-stays") setInterval(() => {}, 1e6);
 const notes = await notesClient();
 let replaced = false, flood = null;
 const send = m => process.stdout.write(JSON.stringify(m) + "\n");
@@ -58,4 +62,4 @@ readline.createInterface({ input: process.stdin }).on("line", async l => {
   if (m.method === "mcpServer/tool/call") { send({ id: m.id, result: await notes.call(p.tool, p.arguments) }); return flood?.(); }
   if (m.method === "turn/start" && process.env.CALLS) appendFileSync(process.env.CALLS, '["TURN"]\n');
   send({ id: m.id, error: { code: -32601, message: "method not found" } });
-}).on("close", () => { notes.close(); if (lingering) lingering.kill(); process.exit(0); });
+}).on("close", () => { if (helper === "helper-stays") return; notes.close(); if (lingering) lingering.kill(); process.exit(0); });

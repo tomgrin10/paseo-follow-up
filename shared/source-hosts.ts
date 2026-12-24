@@ -17,7 +17,7 @@ export type SourceHost = typeof SOURCE_HOSTS[number];
 
 /** A server the agent CLI lists, with the CLI's own health. `connector`: a claude.ai connector (its sign-in is on claude.ai). */
 /** `http`: Codex reaches it by address, not a command (its reads switch the others off by kind). */
-export type FoundServer = { name: string; host: "claude" | "codex" | "pi"; state: "connected" | "sign-in" | "failed" | "pending"; connector: boolean; http?: true };
+export type FoundServer = { name: string; host: "claude" | "codex" | "pi"; state: "connected" | "sign-in" | "failed" | "pending"; connector: boolean; http?: true; /** Its tools' own names, when the CLI's list has them (Pi). */ tools?: string[] };
 
 const CONNECTOR = /^claude\.ai /;
 
@@ -50,7 +50,7 @@ export function parseCodexMcpList(text: string): FoundServer[] {
 }
 
 /**
- * `pi mcp list --json` (Pi 0.99+): `{ servers: [{ name, enabled, state }] }`, each enabled server health-checked.
+ * `pi mcp list --json` (Pi 0.99+): `{ servers: [{ name, enabled, state, tools }] }`, each enabled server health-checked.
  * A disabled one is left out, as Codex's are.
  */
 export function parsePiMcpList(text: string): FoundServer[] {
@@ -58,10 +58,10 @@ export function parsePiMcpList(text: string): FoundServer[] {
   try { list = (JSON.parse(text.slice(Math.max(0, text.indexOf("{")))) as { servers?: unknown }).servers; } catch { return []; }
   if (!Array.isArray(list)) return [];
   return list.flatMap(s => {
-    const o = s as { name?: unknown; enabled?: unknown; state?: unknown } | null;
+    const o = s as { name?: unknown; enabled?: unknown; state?: unknown; tools?: unknown } | null;
     if (!o || typeof o.name !== "string" || !o.name.trim() || o.enabled === false || o.state === "disabled") return [];
     const state = o.state === "connected" ? "connected" as const : o.state === "needs-auth" ? "sign-in" as const : "failed" as const;
-    return [{ name: o.name.trim(), host: "pi" as const, state, connector: false }];
+    return [{ name: o.name.trim(), host: "pi" as const, state, connector: false, ...(Array.isArray(o.tools) ? { tools: o.tools.filter((t): t is string => typeof t === "string") } : {}) }];
   });
 }
 
