@@ -175,6 +175,12 @@ export function onDaemonReconnect(note: () => void): void { reopened = note; }
  * each opened one every 15 s, offset by 6 s (7 tries in 43 s).
  */
 export const REOPEN_GAP_MS = PROBE_MS - 1_000;
+/**
+ * Before a worker's first connection a failed open means Paseo isn't listening yet (it loads its plugins first), so it
+ * holds new ones only this long, twice as long after each failure, up to the gap above. 2026-12-24: the full gap from a
+ * start-up read's failed open left every workspace opened in the next 14 s unfollowed.
+ */
+export const FIRST_OPEN_RETRY_MS = 250;
 let reopenGapMs = REOPEN_GAP_MS;
 /** The worker scales the gap with the queue's harness time scale (FOLLOW_UP_QUEUE_TIME_SCALE), as it does the probe. */
 export function daemonReopenGap(ms: number): void { reopenGapMs = ms; }
@@ -188,6 +194,8 @@ export function sharedDaemon(open: () => Promise<Daemon> = openDaemon, o: { maxM
   let lost = false;
   /** When the last open failed, and why: a new open waits out gapMs from it. */
   let failed: { at: number; error: unknown } | null = null;
+  let everOpened = false, firstFailures = 0;
+  const holdMs = () => everOpened ? gapMs() : Math.min(gapMs(), FIRST_OPEN_RETRY_MS * 2 ** (firstFailures - 1));
   // A failed open logs its real cause once (callers like deliverTo only say "Paseo unreachable"); the same cause
   // again is quiet until a connection opens or the cause changes.
   let logged: string | null = null;
@@ -203,13 +211,13 @@ export function sharedDaemon(open: () => Promise<Daemon> = openDaemon, o: { maxM
     if (current && now() - current.opened >= maxMs) { current.retired = true; const old = current; current = null; settle(old); }
     if (!current) {
       // Paseo was down a moment ago: this call fails as the last try did, without a socket of its own.
-      if (failed && cacheAge(now(), failed.at) < gapMs()) { daemonGate.refused++; throw failed.error; }
-      const client = open().then(c => { if (stopped) { void c.close().catch(() => undefined); throw new Error("Follow-up is stopping"); } clients.add(c); logged = null; failed = null; if (lost) { lost = false; reopened(); } return c; });
+      if (failed && cacheAge(now(), failed.at) < holdMs()) { daemonGate.refused++; throw failed.error; }
+      const client = open().then(c => { if (stopped) { void c.close().catch(() => undefined); throw new Error("Follow-up is stopping"); } clients.add(c); everOpened = true; logged = null; failed = null; if (lost) { lost = false; reopened(); } return c; });
       const entry: Shared = { client, opened: now(), users: 0, retired: false };
       current = entry;
       void client.catch(error => {
         lost = true; if (current === entry) current = null;
-        if (!stopped) failed = { at: now(), error };
+        if (!stopped) { failed = { at: now(), error }; if (!everOpened) firstFailures++; }
         const line = error instanceof Error ? error.message : String(error);
         if (!stopped && line !== logged) { logged = line; log(`[follow-up] ${line}`); }
       });

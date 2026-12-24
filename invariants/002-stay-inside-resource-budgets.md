@@ -211,7 +211,10 @@
      open holds every new one for `REOPEN_GAP_MS` (a little under the queue's `PROBE_MS`, scaled with it in a
      harness), so the tick, the outage probe and every RPC together try about one connection per 15 s, and a call in
      between fails at once as its own try would have. 2026-12-05 (check-message-queue): the tick and the probe each
-     opened one every 15 s, offset by 6 s, 7 tries in 43 s. Guarded by `tests/daemon-connection.test.ts`.
+     opened one every 15 s, offset by 6 s, 7 tries in 43 s. Before a worker's first connection Paseo is still starting,
+     so the hold begins at `FIRST_OPEN_RETRY_MS` and doubles after each failure up to the same gap (14 tries in two
+     minutes); from the first connection on, a lost one waits the whole gap at once. Guarded by
+     `tests/daemon-connection.test.ts`.
    - **A worker builds one daemon client** (`a-worker-builds-one-daemon-client`): every daemon call the worker makes
      (`withDaemon`: turn-end and inbox reads, usage meters, permission events, server info) runs on that shared
      connection; `openDaemon` in `server/daemon.ts` is the only place a `DaemonClient` is built. 2026-11-13 live copy

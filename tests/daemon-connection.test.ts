@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { mock } from "node:test";
-import { sharedDaemon, SHARED_CLIENT_MAX_MS, REOPEN_GAP_MS } from "../server/daemon";
+import { sharedDaemon, FIRST_OPEN_RETRY_MS, SHARED_CLIENT_MAX_MS, REOPEN_GAP_MS } from "../server/daemon";
 import { PROBE_MS } from "../shared/queue";
 import { TICK_MS } from "../shared/poll";
 
@@ -77,10 +77,14 @@ test("one-connect-per-probe-while-paseo-is-down: the tick, the probe and every c
   // 2026-12-05 check-message-queue back-within-20s: with Paseo down, the engine's tick (every TICK_MS) and the queue's
   // outage probe (every PROBE_MS) each opened a connection, 7 tries in 43 s, offset by 6 s. A failed open now holds
   // every new one for REOPEN_GAP_MS; the calls in between fail at once, as they would have, without a socket.
-  let now = 0, opened = 0, up = false;
+  let now = -60_000, opened = 0, up = true;
   const live = { close: async () => undefined, connectionState: { status: "connected" } };
   const connect = sharedDaemon(async () => { opened++; if (!up) throw new Error("connect ECONNRESET"); return live as never; }, { now: () => now, log: () => undefined });
   const attempt = () => connect(async () => true).catch(() => false);
+  // The worker had a connection, and Paseo went down with it.
+  assert.equal(await attempt(), true);
+  up = false; live.connectionState.status = "disconnected"; await connect(async () => { throw new Error("socket dropped"); }).catch(() => undefined);
+  live.connectionState.status = "connected"; opened = 0;
   // Down for 45 s: the probe at 0, 15, 30, 45 s; the tick 6 s after each; an RPC now and then.
   for (let t = 0; t <= 45_000; t += 1_000) {
     now = t;
@@ -95,4 +99,23 @@ test("one-connect-per-probe-while-paseo-is-down: the tick, the probe and every c
   now = 45_000 + REOPEN_GAP_MS;
   assert.equal(await attempt(), true);
   assert.ok(REOPEN_GAP_MS < PROBE_MS && REOPEN_GAP_MS >= PROBE_MS - 2_000, "the gap is a little under the probe, so every probe after one gets through");
+});
+
+test("before the first connection a refused open is tried again soon, with pauses that grow to the full gap", async () => {
+  let now = 0, up = false; const tries: number[] = [];
+  const live = { close: async () => undefined, connectionState: { status: "connected" } };
+  const connect = sharedDaemon(async () => { tries.push(now); if (!up) throw new Error("connect ECONNREFUSED"); return live as never; }, { now: () => now, log: () => undefined });
+  const attempt = () => connect(async () => true).catch(() => false);
+  // Something asks ten times a second for two minutes: the gate alone decides how often a socket opens.
+  for (; now < 120_000; now += 50) await attempt();
+  const pauses = tries.slice(1).map((t, i) => t - tries[i]!);
+  assert.deepEqual(pauses.slice(0, 7), [1, 2, 4, 8, 16, 32, 56].map(n => n * FIRST_OPEN_RETRY_MS), "each pause doubles, up to the full gap");
+  assert.ok(pauses.slice(6).every(p => p === REOPEN_GAP_MS), `then the full gap: ${pauses}`);
+  assert.equal(tries.length, 14, "two minutes down");
+  up = true; now = tries.at(-1)! + REOPEN_GAP_MS; assert.equal(await attempt(), true);
+  // From here on a lost connection waits the full gap at once.
+  up = false; live.connectionState.status = "disconnected"; await connect(async () => { throw new Error("socket dropped"); }).catch(() => undefined);
+  await attempt(); const lost = tries.length;
+  now += REOPEN_GAP_MS - 1; await attempt(); assert.equal(tries.length, lost, "no try inside the gap");
+  now += 1; await attempt(); assert.equal(tries.length, lost + 1);
 });
