@@ -52,8 +52,8 @@ export class ScheduledTasks {
     /** The governor's hold on background work; null when there is none. */
     hold?: () => "constrained" | "critical" | null;
     /**
-     * Whether Paseo has the agent loaded right now, without loading it: asked of Paseo itself, since a hold stops the
-     * re-listing `agent` relies on. What it learns shows in `agent` afterwards. Asked only during a hold, for a due reminder.
+     * Whether Paseo has the agent loaded right now, without loading it: asked of Paseo itself, since a row listed
+     * as running can be a failed turn or a deleted agent. What it learns shows in `agent` afterwards. Asked only during a hold, for a due reminder.
      */
     loaded?: (agentId: string) => Promise<boolean>;
     now?: () => number;

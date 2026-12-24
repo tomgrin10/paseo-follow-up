@@ -28,7 +28,7 @@ import { sendingSchema } from "./sending";
 import { usageSchema } from "./usage";
 import { aboutViewSchema } from "./about";
 import { LINKED_KINDS, linkedItemSchema } from "./linked";
-import { AGENT_ROLES, agentMessagesPerHourSchema, agentSettingsViewSchema, savedRoleSchema, turnDispositionSettingsSchema } from "./agent-settings";
+import { AGENT_ROLES, agentMessagesPerHourSchema, agentSettingsViewSchema, savedRoleSchema, taskUpdateSettingsSchema, turnDispositionSettingsSchema } from "./agent-settings";
 import { prStatsInputSchema, prStatsOutputSchema, setPrStatsInputSchema, statsRepoName, statsSettingsViewSchema, statsStatusSchema } from "./pr-stats-settings";
 import { defineRpc, type PluginSubscriptionContract } from "@getpaseo/plugin";
 import { reviewActSchema, reviewPlanSchema, reviewResultSchema, reviewViewSchema } from "./pr-review";
@@ -579,10 +579,11 @@ export const agentSettingsRpc = defineRpc({ name: "follow.agent-settings", input
  * A role's saved entry, or the load threshold (`agent_messages_per_hour`, null for the default), or a stopped task's
  * wakes (`task_wakes`: dry_run and the thresholds, merged onto what is saved; null for every default), or landed work
  * closing itself (`landed_closes`: dry_run, settle_hours, release_sources, merged the same way), a request with no task
- * (`turn_dispositions`: dry_run; false says the line to the agent), or several.
+ * (`turn_dispositions`: dry_run; false says the line to the agent), or task updates heard together (`task_updates`:
+ * dry_run; false says them), or several.
  */
-export const setAgentSettingRpc = defineRpc({ name: "follow.set-agent-setting", input: lazySchema(() => z.strictObject({ role: z.enum(AGENT_ROLES).optional(), entry: savedRoleSchema.nullable().optional(), agent_messages_per_hour: agentMessagesPerHourSchema.nullable().optional(), task_wakes: wakeSettingsSchema.nullable().optional(), landed_closes: landedSettingsSchema.nullable().optional(), turn_dispositions: turnDispositionSettingsSchema.nullable().optional() })
-  .refine(i => i.role ? i.entry !== undefined : i.entry === undefined && (i.agent_messages_per_hour !== undefined || i.task_wakes !== undefined || i.landed_closes !== undefined || i.turn_dispositions !== undefined), { message: "Give role with entry, agent_messages_per_hour, task_wakes, landed_closes, or turn_dispositions." })), output: agentSettingsViewSchema });
+export const setAgentSettingRpc = defineRpc({ name: "follow.set-agent-setting", input: lazySchema(() => z.strictObject({ role: z.enum(AGENT_ROLES).optional(), entry: savedRoleSchema.nullable().optional(), agent_messages_per_hour: agentMessagesPerHourSchema.nullable().optional(), task_wakes: wakeSettingsSchema.nullable().optional(), landed_closes: landedSettingsSchema.nullable().optional(), turn_dispositions: turnDispositionSettingsSchema.nullable().optional(), task_updates: taskUpdateSettingsSchema.nullable().optional() })
+  .refine(i => i.role ? i.entry !== undefined : i.entry === undefined && (i.agent_messages_per_hour !== undefined || i.task_wakes !== undefined || i.landed_closes !== undefined || i.turn_dispositions !== undefined || i.task_updates !== undefined), { message: "Give role with entry, agent_messages_per_hour, task_wakes, landed_closes, turn_dispositions, or task_updates." })), output: agentSettingsViewSchema });
 /** Settings -> Agents -> Wait for background jobs (1.4.0-beta.24). Applies to sessions opened afterwards. */
 export const setWaitRpc = defineRpc({ name: "follow.set-wait", input: lazySchema(() => z.strictObject({ enable_wait: z.boolean() })), output: agentSettingsViewSchema });
 /**

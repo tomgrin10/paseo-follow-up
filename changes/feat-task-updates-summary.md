@@ -1,0 +1,1 @@
+- New in Settings → Agents: "Tell the main agent about task updates together", so finished and stuck work arrives as one message instead of many. It starts as a dry run that only logs what it would say.
