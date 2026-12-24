@@ -266,7 +266,7 @@ export const agentSettingsViewSchema = lazySchema(() => z.object({
   /** Agent-started turns an hour from which the main agent's load speaks (docs/coordination.md section 3); set_agent_setting `agent_messages_per_hour`. */
   agentMessagesPerHour: z.number().optional(),
   /** A stopped task wakes its owner: dry run (on by default: logged, never sent) and the thresholds in use; set_agent_setting `task_wakes`. */
-  taskWakes: z.object({ dryRun: z.boolean(), stopMinutes: z.number(), escalateMinutes: z.number(), perHour: z.number(), nothingMovesHours: z.number(), log: z.string() }).optional(),
+  taskWakes: z.object({ /** In dry run: what it does and doesn't hold back, for the agent that reads this. */ about: z.string().optional(), dryRun: z.boolean(), stopMinutes: z.number(), escalateMinutes: z.number(), perHour: z.number(), nothingMovesHours: z.number(), log: z.string() }).optional(),
   /** Landed work closes itself: dry run (on by default: logged, nothing closed), the settle time, the release sources and the log; set_agent_setting `landed_closes`. */
   landedCloses: z.object({ dryRun: z.boolean(), settleHours: z.number(), releaseSources: z.array(releaseSourceSchema), log: z.string() }).optional(),
   /** A request with no task: dry run (on by default: logged for the shadow, nothing said) and its log; set_agent_setting `turn_dispositions`. */

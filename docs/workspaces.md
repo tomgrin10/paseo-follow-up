@@ -596,7 +596,9 @@ waiting one, and a waiting one says what moves it ("Check alert emails in stagin
     **Dry run** (`task_wakes.dry_run`, on by default): every wake is planned and logged but nothing is sent. Every wake
     (whom, its tasks, the exact words) and the first reason each due wake waits (`archived`, `held`, `capped`,
     `unknown`, `top`, or what it waits for: `pr`, `date`) is appended to `task-wakes.jsonl` either way; the book is `task-wakes.json`, and turning dry
-    run off starts a fresh book. Live, each wake is one `wake` queue message: it waits for a running turn to end,
+    run off starts a fresh book. Dry run holds back only these wakes, which are about tasks that stopped: a task whose PRs reached
+    their stage, a trigger and a batch go out as usual, and `workspace_status` (`wakesNote`) and `agent_settings`
+    (`taskWakes.about`) say so. Live, each wake is one `wake` queue message: it waits for a running turn to end,
     cancels for an archived agent or when every task it names moved again or closed; a closed agent is reopened by the
     send (owed work, as for a scheduled task). The thresholds and dry run are `set_agent_setting` `task_wakes` (agent
     parity; `agent_settings` shows them as `taskWakes` with the log's path), and `workspace_status` carries `wakes`:

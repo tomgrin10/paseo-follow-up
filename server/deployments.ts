@@ -5,11 +5,13 @@ import type { Deployment, Pr } from "../shared/model";
 import type { DeployConfig } from "../shared/pr-workflow";
 import { githubApi, type GithubApi } from "./github-api";
 import { ReadBackoff } from "./read-backoff";
+import { missingServices } from "../shared/deploy-wait";
 
 const exec = promisify(execFile);
 const sha = /^[a-f0-9]{40}$/;
 type Node = Record<string, any>;
 type Run = (command: string, args: string[]) => Promise<string>;
+type Failed = { error: string; missing?: true };
 type Fleet = { commits: string[]; evidence: string; observedAt: string };
 /** The deploy check's configuration for a repository (host settings, pr-workflow.json); undefined: no deploy check. */
 export type DeployConfigFor = (repo: string) => DeployConfig | undefined;
@@ -20,11 +22,13 @@ export const READ_TIMEOUT_MS = 8_000;
 const IMAGE_ACCEPT = "application/vnd.oci.image.manifest.v1+json, application/vnd.docker.distribution.manifest.v2+json";
 const escape = (text: string) => text.replace(/[.*+?^${}()|[\]\\/]/g, "\\$&");
 
+/** A configured role runs no service here: its message names the roles (words the config schema checked), and is shown. */
+class MissingServices extends Error { constructor(roles: readonly string[]) { super(missingServices(roles)); } }
 /** Messages this probe throws itself. Anything else (gcloud, gh, fetch) is summarized so no transport detail leaks. */
-const OWN_REASONS = new Set(["Deployment image unavailable", "Deployment image metadata exceeds the read limit", "Serving image must have an immutable production digest", "Serving image config unavailable", "Serving source revision is unknown", "Production service catalog incomplete", "Production traffic is not ready", "Serving revision unavailable", "Serving revision is not ready", "Production services unavailable", "Production services exceed the read limit", "Serving revision exceeds the read limit"]);
+const OWN_REASONS = new Set(["Deployment image unavailable", "Deployment image metadata exceeds the read limit", "Serving image must have an immutable production digest", "Serving image config unavailable", "Serving source revision is unknown", "Production traffic is not ready", "Serving revision unavailable", "Serving revision is not ready", "Production services unavailable", "Production services exceed the read limit", "Serving revision exceeds the read limit"]);
 export function probeReason(error: unknown): string {
   const message = error instanceof Error ? error.message : "";
-  if (OWN_REASONS.has(message)) return message;
+  if (error instanceof MissingServices || OWN_REASONS.has(message)) return message;
   const command = (error as { cmd?: unknown; path?: unknown } | null)?.cmd ?? (error as { path?: unknown } | null)?.path;
   if (typeof command === "string" && /^(gcloud|gh)\b/.test(command)) return `${command.split(" ")[0]} call failed`;
   if (error instanceof SyntaxError) return "unreadable response";
@@ -34,9 +38,12 @@ export function probeReason(error: unknown): string {
 
 export class Deployments {
   /** One fleet read per configuration (a changed configuration reads afresh). */
-  private fleets = new Map<string, { until: number; value: Promise<Fleet | { error: string }> }>();
+  private fleets = new Map<string, { until: number; value: Promise<Fleet | Failed> }>();
   /** Why the last fleet read failed, for diagnostics and the PR evidence line; null after a success. */
   lastError: string | null = null;
+  /** Hears each repository's fleet read: why it failed, or null (server/deploy-health.ts keeps for how long). */
+  onRead: ((repo: string, reason: string | null) => void) | null = null;
+  private faults = new Map<string, string>();
   private images = new Map<string, Promise<string>>();
   private revisions = new Map<string, Promise<string>>();
   private ancestry = new Map<string, Promise<boolean>>();
@@ -135,7 +142,9 @@ export class Deployments {
       if (!next) break;
     }
     const named = (s: Node, role: string) => typeof s.metadata?.name === "string" && s.metadata.name.startsWith(`${config.servicePrefix}${role}-`);
-    if (!Array.isArray(services) || config.roles.some(role => !services.some(s => named(s, role)))) throw new Error("Production service catalog incomplete");
+    // Every role or nothing: a deploy read from some of the roles would call a PR deployed while the rest run old code.
+    const missing = config.roles.filter(role => !services.some(s => named(s, role)));
+    if (missing.length) throw new MissingServices(missing);
     const targets = services.filter(s => config.roles.some(role => named(s, role)));
     const rows = await Promise.all(targets.map(async service => {
       const region = service.metadata?.labels?.["cloud.googleapis.com/location"];
@@ -166,16 +175,33 @@ export class Deployments {
     if (this.ancestry.size > 1000) this.ancestry.clear();
     this.ancestry.set(key, work); void work.catch(() => this.ancestry.delete(key)); return work;
   }
-  private fleet(config: DeployConfig): Promise<Fleet | { error: string }> {
+  private fleet(config: DeployConfig): Promise<Fleet | Failed> {
     const key = JSON.stringify(config); const cached = this.fleets.get(key);
     if (cached && cached.until > this.now()) return cached.value;
-    const entry = { until: this.now() + 60_000, value: this.readFleet(config).then(fleet => { this.lastError = null; this.fleetBackoff.succeeded(key); return fleet; }, (error: unknown) => {
+    const entry = { until: this.now() + 60_000, value: this.readFleet(config).then(fleet => { this.lastError = null; this.faults.delete(key); this.fleetBackoff.succeeded(key); return fleet; }, (error: unknown) => {
       // A failure rests per configuration (invariant 438): the next refresh (15 s), then doubling to 30 minutes.
-      entry.until = this.fleetBackoff.failed(key, error); this.lastError = probeReason(error);
-      return { error: this.lastError };
+      entry.until = this.fleetBackoff.failed(key, error); this.lastError = probeReason(error); this.faults.set(key, this.lastError);
+      return { error: this.lastError, ...(error instanceof MissingServices ? { missing: true as const } : {}) };
     }) };
-    if (this.fleets.size > 20) this.fleets.clear();
+    if (this.fleets.size > 20) { this.fleets.clear(); this.faults.clear(); }
     this.fleets.set(key, entry); return entry.value;
+  }
+  /** What the last read of `repo`'s check failed on, from memory only; null when it worked or was never read. */
+  known(repo: string): string | null { const config = this.configFor(repo); return config && this.faults.get(JSON.stringify(config)) || null; }
+  /** One repository's fleet, heard by `onRead`. */
+  private async readFor(repo: string, config: DeployConfig): Promise<Fleet | Failed> {
+    const read = await this.fleet(config);
+    this.onRead?.(repo, "error" in read ? read.error : null);
+    return read;
+  }
+  /**
+   * Why `repo`'s deploy check can't be read now, or null when it can (or there is none). Known before any PR merged, so
+   * an agent that sets a task to wait for a deploy hears it at once; a fresh or resting read is reused.
+   */
+  async problem(repo: string): Promise<string | null> {
+    const config = this.configFor(repo); if (!config) return null;
+    const read = await this.readFor(repo, config);
+    return "error" in read ? read.error : null;
   }
   /**
    * Merged PRs in repositories with a deploy check, each against its repository's production fleet. PRs anywhere else
@@ -185,13 +211,13 @@ export class Deployments {
     const result = new Map<string, Deployment>();
     const merged = [...new Map(prs.filter(p => p.snapshot?.state === "MERGED" && this.configFor(p.repo)).map(p => [p.key, p])).values()];
     if (!merged.length) return result;
-    const reads = new Map<string, Fleet | { error: string }>();
-    for (const repo of new Set(merged.map(p => p.repo))) reads.set(repo, await this.fleet(this.configFor(repo)!));
+    const reads = new Map<string, Fleet | Failed>();
+    for (const repo of new Set(merged.map(p => p.repo))) reads.set(repo, await this.readFor(repo, this.configFor(repo)!));
     for (let start = 0; start < merged.length; start += 4) await Promise.all(merged.slice(start, start + 4).map(async p => {
       const read = reads.get(p.repo)!;
       const fleet = "commits" in read ? read : null;
       const reason = "error" in read ? ` (${read.error})` : "";
-      const unknown: Deployment = { state: "unknown", environment: "production", commits: [], evidence: `Could not verify serving production revisions${reason}. Check gcloud/gh access and refresh.`, observedAt: new Date(this.now()).toISOString() };
+      const unknown: Deployment = { state: "unknown", environment: "production", commits: [], evidence: `Could not verify serving production revisions${reason}. ${"missing" in read ? "Fix the deploy check's roles, or remove the check, with set_pr_workflow." : "Check gcloud/gh access and refresh."}`, observedAt: new Date(this.now()).toISOString(), ...("error" in read ? { failing: read.error } : {}) };
       if (!fleet || !sha.test(p.snapshot?.mergeCommit ?? "")) { result.set(p.key, unknown); return; }
       try {
         const included = await Promise.all(fleet.commits.map(commit => this.contains(p.repo, p.snapshot!.mergeCommit!, commit)));

@@ -15,6 +15,7 @@ import { Text } from "./text";
 import { BarBtn } from "./action-row";
 import { useStartSetup } from "./source-setup";
 import { INVITE_KEY } from "../shared/source-setup";
+import { isDeployCheckRow } from "../shared/deploy-wait";
 import { DismissX, RevealScope, useDismiss } from "./dismiss";
 import { runAction } from "./toast-store";
 import type { Theme } from "./kit";
@@ -31,7 +32,7 @@ import { ItemReplyForm, ItemReplyLink, type ItemReplyOf } from "./item-reply";
  * action, the age, and the two-click Remove of every Needs-you item (follow.dismiss `alert`). A failed button says why
  * on the row until the plugin sends the item again or clears it. Words are the plugin's; Follow-up adds none.
  */
-export function AlertRows({ theme, compact, stacked = compact, alerts, titleOf, onDismissed, openAgent }: {
+export function AlertRows({ theme, compact, stacked = compact, alerts, titleOf, onDismissed, openAgent, openShipping }: {
   theme: Theme; compact: boolean;
   /** Title, line and button on their own lines (phones, and the narrow sidebar view). */
   stacked?: boolean;
@@ -42,6 +43,8 @@ export function AlertRows({ theme, compact, stacked = compact, alerts, titleOf, 
   onDismissed: (force?: boolean) => void;
   /** Opens the item's agent when it names one and has no button of its own. */
   openAgent?: (agentId: string) => void;
+  /** Opens Settings where the deploy check shows (Pull requests, its repositories). */
+  openShipping?: () => void;
 }) {
   const tr = useText();
   const c = theme.colors;
@@ -69,6 +72,8 @@ export function AlertRows({ theme, compact, stacked = compact, alerts, titleOf, 
     const invite = a.source === "follow-up" && a.key === INVITE_KEY;
     // A secret an agent asked for (shared/secret-requests.ts): the masked field and Write, with a key glyph.
     const secret = a.source === "follow-up" && isSecretRowKey(a.key);
+    // What is missing reads whole: a cut line ends right before the names.
+    const whole = secret || isDeployCheckRow(a);
     const run = () => void startSetup();
     // An agent's request to install or start outside code (shared/approvals.ts, invariant 310): Approve runs it, Decline
     // drops it; both are the developer's only, and the row has no Remove of its own (Decline is its Remove).
@@ -88,6 +93,8 @@ export function AlertRows({ theme, compact, stacked = compact, alerts, titleOf, 
       ? <AlertAction theme={theme} compact={compact} id={id} action={a.action} workspaceId={a.workspaceId}
           after={r => onDismissed(!!r.gone)}
           button={(press, busy, shape) => <BarBtn c={c} compact={compact} small primary={critical} disabled={busy} b={{ name: shape.label, icon: secret ? "KeyRound" : shape.link ? "ExternalLink" : shape.submits ? "Check" : critical ? "Zap" : "Wrench", key: null }} onPress={press} />} />
+      : openShipping && isDeployCheckRow(a)
+      ? <BarBtn c={c} compact={compact} small primary={false} disabled={false} b={{ name: tr("app.alertRows.openSettings"), icon: "Settings", key: null }} onPress={openShipping} />
       : a.agentId && openAgent ? <BarBtn c={c} compact={compact} small primary={false} disabled={false} b={{ name: tr("app.alertRows.openChat"), icon: "MessageSquare", key: null }} onPress={() => openAgent(a.agentId!)} /> : null;
     const x = approval ? null : <DismissX theme={theme} compact={compact} label={tr("app.alertRows.remove", { alert: a.title })} onArmed={invite ? setInviteArmed : undefined} onPress={() => dismiss({ alert: id }, { restore: { need: a as unknown as { key: string }, index: items.indexOf(a) } })} />;
     const glyph = <View style={{ width: compact ? 18 : 16, alignItems: "center", paddingTop: compact ? 2 : 0 }}><Icon name={approval ? "ShieldQuestion" : invite ? "Plug" : secret ? "KeyRound" : critical ? "OctagonAlert" : "TriangleAlert"} size={compact ? 17 : 15} color={tone} /></View>;
@@ -106,7 +113,7 @@ export function AlertRows({ theme, compact, stacked = compact, alerts, titleOf, 
           <Text numberOfLines={2} style={{ flex: 1, minWidth: 0, color: c.foreground, fontSize: compact ? 15 : 13, lineHeight: compact ? 20 : 18, fontWeight: "500" }}>{words.title}</Text>
           <Text style={{ color: c.foregroundMuted, fontSize: 12, paddingTop: 2, fontVariant: ["tabular-nums"] }}>{when}</Text>
         </View>
-        {words.line && <Text numberOfLines={secret ? undefined : 2} style={{ color: c.foregroundMuted, fontSize: compact ? 13 : 12, lineHeight: compact ? 18 : 16 }}>{words.line}</Text>}
+        {words.line && <Text numberOfLines={whole ? undefined : 2} style={{ color: c.foregroundMuted, fontSize: compact ? 13 : 12, lineHeight: compact ? 18 : 16 }}>{words.line}</Text>}
         {failed}
         <View style={{ flexDirection: "row", alignItems: "center", justifyContent: button || replyLink ? "space-between" : "flex-end", gap: 8, marginTop: compact ? 6 : 4 }}>
           <View style={{ flex: 1, minWidth: 0, flexDirection: "row", flexWrap: "wrap", alignItems: "center", columnGap: 12, rowGap: 6 }}>{button}{replyLink}</View>
@@ -117,10 +124,10 @@ export function AlertRows({ theme, compact, stacked = compact, alerts, titleOf, 
         <View style={{ flex: 1, minWidth: a.action?.field ? 200 : 0, gap: 1 }}>
           <View style={{ flexDirection: "row", alignItems: "center", gap: 8, minWidth: 0 }}>
             <Text numberOfLines={1} style={{ flexShrink: 0, maxWidth: replyLink ? "85%" : "60%", color: c.foreground, fontSize: 13, fontWeight: "500" }}>{words.title}</Text>
-            {!secret && words.line && <Text numberOfLines={1} style={{ flex: 1, minWidth: 0, color: c.foregroundMuted, fontSize: 12 }}>{words.line}</Text>}
+            {!whole && words.line && <Text numberOfLines={1} style={{ flex: 1, minWidth: 0, color: c.foregroundMuted, fontSize: 12 }}>{words.line}</Text>}
           </View>
           {/* Why an agent wants a secret reads whole: the developer decides on it (never cut, wide or narrow). */}
-          {secret && words.line && <Text style={{ color: c.foregroundMuted, fontSize: 12, lineHeight: 16 }}>{words.line}</Text>}
+          {whole && words.line && <Text style={{ color: c.foregroundMuted, fontSize: 12, lineHeight: 16 }}>{words.line}</Text>}
           {failed}
         </View>
         {replyLink}
