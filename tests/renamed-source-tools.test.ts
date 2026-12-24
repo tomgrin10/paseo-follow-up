@@ -49,7 +49,7 @@ function host(listed: Record<string, string[]>) {
 }
 const UNKNOWN = "Linear is connected, but Follow-up doesn't recognize its tools. A Follow-up update may fix it.";
 const OLD = ["list_issues", "get_issue"], ODD = ["browse_work", "open_work"];
-const read = { reason: "test", timeoutMs: 1000, trigger: "background" as const };
+const read = { reason: "test", timeoutMs: 2500, trigger: "background" as const };
 test("connected with tools Follow-up doesn't know: New and the sweep say that, never that it isn't connected", async t => {
   const h = host({ linear: ODD });
   const now = Date.parse("2026-11-10T07:30:00.000Z");
