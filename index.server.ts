@@ -5397,8 +5397,8 @@ export default function contribute(host: PluginServerContext) {
       const newerTurn = () => { const started = startedTurns.get(event.agent.id); return !!started && started !== event.turnId; };
       // Smart Session's own record of a /compact it just delivered: the canceled turn was that compaction.
       const compaction = event.outcome.kind === "canceled" && await compactionJustDelivered(event.agent.id, Date.parse(interruption!.at)).catch(() => false);
-      // Invariant 247: a cancel right after Follow-up's own send to this agent is that send's, never the developer's Stop.
-      const ourSend = event.outcome.kind === "canceled" && ourSendCanceled(queue.lastSendTo(event.agent.id), Date.parse(interruption!.at));
+      // Invariant 247: a cancel right after Follow-up's own send to this agent is that send's, never the developer's Stop, unless the send began this turn.
+      const ourSend = event.outcome.kind === "canceled" && ourSendCanceled(queue.lastSendTo(event.agent.id), Date.parse(interruption!.at), startedAt);
       const nudged = await turnEnded(store, event.agent.id, event.outcome, event.turnId ?? null, items, { interruption, guarded, newerTurn, compaction, ourSend });
       if (nudged) void engine.nudge(nudged);
       // a-working-agent-is-in-use: a turn the main agent started on its own (another agent, its schedule, a message it
