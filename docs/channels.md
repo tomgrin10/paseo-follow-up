@@ -312,8 +312,6 @@ itself, without AI (`a-line-message-is-kept-until-answered`, `server/line-owed.t
   (`<key>:again:<n>`), which the message queue takes once, so a restart in between never sends it twice.
 - **Stopped twice.** After a second stop of the same message someone stops it on purpose: it isn't sent again, and one
   plain line says so and to write again. A stop by Session Guard, or by Follow-up's own next message, doesn't count.
-- **Is it in a turn?** Only its turn events say so (`server/turns-seen.ts`), in any order: turns that fail at once can have
-  their ends told before their starts, and an Assistant that looked busy for good would leave every message waiting.
 - **First after a start.** Nothing else has to happen in Paseo first: the hand-over uses the worker's own connection until
 - **Is it in a turn?** Only its turn events say so (`server/turns-seen.ts`), in any order: turns that fail at once can have
   their ends told before their starts, and an Assistant that looked busy for good would leave every message waiting.
