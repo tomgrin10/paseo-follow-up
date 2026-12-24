@@ -83,7 +83,7 @@ const noSubscribe = () => () => undefined;
 /** Kept rows (invariant 873) offer no menu until live data is in: every item acts on the stores. */
 const KEPT_MENU = { build: () => [], pick: () => undefined };
 const noLabel = () => null;
-export function inboxSidebarView(own: HomeSources, openOverseer: () => void, ownView: (workspaceId: string) => void, ownDock: (workspaceId: string) => void, searchKey?: SearchKey) {
+export function inboxSidebarView(own: HomeSources, openOverseer: () => void, ownView: (workspaceId: string) => void, ownDock: (workspaceId: string) => void, searchKey?: SearchKey, openShipping?: () => void) {
   /**
    * The list, bound to `src`: this copy's own sources with one host (today's view, unchanged), or every copy merged
    * (one-list-covers-every-host). `hostId` keeps the refs to one host (a #627 section an older copy still mounts).
@@ -195,7 +195,7 @@ export function inboxSidebarView(own: HomeSources, openOverseer: () => void, own
         // The open chat's row wears Paseo's own selected-item fill, so it reads like a selected native item.
         selectedBg={sidebarSelected(c)}
         uncounted={drawnAlerts(alerts).length > 0}
-        raised={<AlertRows theme={view.theme} compact={touch} stacked alerts={drawnAlerts(alerts)} titleOf={id => sources.paseo.all().find(w => w.id === id)?.name ?? null} onDismissed={sources.extras.refreshQueue}
+        raised={<AlertRows theme={view.theme} compact={touch} stacked alerts={drawnAlerts(alerts)} titleOf={id => sources.paseo.all().find(w => w.id === id)?.name ?? null} onDismissed={sources.extras.refreshQueue} openShipping={openShipping}
           // The archive review's agent is a background one, so Paseo's agent list leaves it out: its ref is made here.
           openAgent={id => { const ref = agentRef.get(id) ?? (hostId ? { kind: "agent", key: JSON.stringify([hostId, id]), hostId, id } : null); if (ref) view.navigation.openAgent(ref); }} />}
         // The sources invite: last in Needs you, counted nowhere.

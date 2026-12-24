@@ -47,6 +47,8 @@ export const deploymentSchema = lazySchema(() => z.object({
    * comes back unchanged when the check is set up again; a deploy-triggered task waits, saying why (shared/task-trigger.ts).
    */
   notSetUp: z.boolean().optional(),
+  /** Why the deploy check itself can't be read now ("no Cloud Run service for site"), with state "unknown". */
+  failing: z.string().max(400).optional(),
 }));
 export const snapshotSchema = lazySchema(() => z.object({
   title: z.string(), url: z.string(), state: z.enum(["OPEN", "MERGED", "CLOSED"]),

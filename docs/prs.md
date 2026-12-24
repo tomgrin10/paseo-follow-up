@@ -1261,6 +1261,19 @@ changes. gcloud runs only for the access token, reused for 45 minutes (invariant
 or 403 drops it and retries once, and every read is aborted after 8 s. Tasks with `trigger: deploy` wait for it
 ([workspaces.md](workspaces.md)).
 
+**A check that can't work says so** (invariant 438.2, `a-deploy-check-that-cant-work-says-so`, `shared/deploy-wait.ts`).
+Every configured role needs a service: one without any fails the whole check, and part of the roles never counts as
+deployed. The reason ("no Cloud Run service for site") is on each PR's deployment (`failing`, its evidence too), on the
+repository's line in Settings and `pr_workflow`'s `deployFailing`, and in place of "After #1 deploys" on a task that
+waits for it. `update_obligation` and `set_task_trigger` add a `note` when the task they save waits for a deploy whose
+check fails, or has a deploy trigger where no check is set up (a known answer at once, a first read for up to 3 s after
+the save). `server/deploy-health.ts` keeps since when each check has failed (`deploy-check.json`, so a plugin reload
+doesn't start the count again; a good read, a changed configuration or 2 hours without a read does): after 3 hours all of
+them are one Home row, "The deploy check isn't working", whose Open Settings opens the repositories. Its x (`dismiss_item`
+for agents) hides it until the check works again or its configuration changes, also over a gap with no reads. A PR already
+seen deployed stays deployed when a later read fails, so its tasks stay due. Only Cloud Run is read: a role that runs elsewhere
+reads as missing.
+
 **Is the merge in production** (invariant 438, `the-deploy-check-reads-no-diff`): one REST compare per (merge, serving
 commit), cached for good, from production to the merge, `compare/<prod>...<merge>?per_page=1`. Its diff is what the
 merge has that production lacks, so once deployed it is empty and the answer is a few hundred bytes ("behind" or
@@ -1317,7 +1330,7 @@ with `withGithub({ path })`; an untagged request counts as `other`. The paths an
 `server/github.ts` keeps each merged PR's last observation and evidence, marks it `notSetUp`, and a deploy-triggered
 task waits with "Deploy check not set up for owner/repo" without firing, erroring or changing state
 (`shared/task-trigger.ts`). When the config returns, the next read replaces the mark. Tests:
-`tests/deployments.test.ts`, `tests/github-poll-cost.test.ts`.
+`tests/deployments.test.ts`, `tests/deploy-check-says-so.test.ts`, `tests/deploy-wait-note.test.ts`, `tests/github-poll-cost.test.ts`.
 
 ## Send to Paseo (browser companion)
 

@@ -3,6 +3,7 @@ import { finishedTask } from "./finished";
 import type { Obligation, Workspace } from "./model";
 import type { ListObligation, ListWorkspace } from "./list";
 import { deployState } from "./follow-up";
+import { deployFailingLabel } from "./deploy-wait";
 import { blockedOnDeveloper, taskQuestion, waitsOnDeveloper } from "./questions";
 import { refOf } from "./forge";
 import { quietHandoffs } from "./coordination";
@@ -100,7 +101,11 @@ export function taskDue(o: ListObligation, w: Pick<ListWorkspace, "prs" | "quest
   const merged = Math.max(...prs.map(p => time(p!.snapshot!.mergedAt) ?? 0));
   if (stage === "merged") return at(merged || null, `merged:${o.afterPrs.join(",")}`, `${refs(w, o.afterPrs)} merged`);
   const states = prs.map(p => deployState(p!, now));
-  if (states.some(s => s === "not-deployed" || s === "unconfirmed")) return waiting;
+  if (states.some(s => s === "not-deployed" || s === "unconfirmed")) {
+    // The check itself can't be read: "After #1 deploys" would look like a slow deploy for good.
+    const failing = prs.find((p, i) => p!.snapshot!.deployment?.failing && (states[i] === "not-deployed" || states[i] === "unconfirmed"))?.snapshot!.deployment!.failing;
+    return failing ? { ...waiting, label: deployFailingLabel(failing) } : waiting;
+  }
   // No deploy target for a repository: its merge is the last fact Follow-up can see.
   if (states.every(s => s === "none")) return at(merged || null, `merged:${o.afterPrs.join(",")}`, `${refs(w, o.afterPrs)} merged (no deploy check)`);
   const deployedAt = Math.max(...prs.map(p => time(p!.deploymentAnchor?.at) ?? time(p!.snapshot!.mergedAt) ?? 0));

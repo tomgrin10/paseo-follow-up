@@ -281,7 +281,9 @@ export default function contribute(host: PluginClientContext) {
     client.openScreen({ screenId: OVERVIEW, params: { view: "overseer", n: String(Date.now()) } });
   };
   const openItem = (key: string, extra: { question?: string; at?: string } = {}) => client.openScreen({ screenId: OVERVIEW, params: { item: key, ...(extra.question ? { question: extra.question } : {}), ...(extra.at ? { at: extra.at } : {}) } });
-  const homeDeps = { sources, openSettings, openPanel, dockSide, openLog, openActivity, openQueue, openCatchUp, openStats, openPrs, openUsage, openHome: openOverview, openGroup, openItem, briefDeps, searchKey, newKey };
+  // The row right above the repositories: Issue triage has a "Repositories" of its own, higher on the page, so that label lands there.
+  const openShipping = () => { openFold("shipping.repos"); openSettingAt(PRS_SETTINGS.aboveRepositories, openSettings, openFold); };
+  const homeDeps = { sources, openSettings, openShipping, openPanel, dockSide, openLog, openActivity, openQueue, openCatchUp, openStats, openPrs, openUsage, openHome: openOverview, openGroup, openItem, briefDeps, searchKey, newKey };
   // The Pull requests page (client/prs.tsx): its list, or Stats under its header switch.
   const PrsScreen = (props: PluginScreenProps) => {
     // Home's model (shared across its readers): a PR's workspace that waits on the developer names its item in the pane.
@@ -447,7 +449,7 @@ export default function contribute(host: PluginClientContext) {
   const views = sidebarViewHost(scaled);
   // Setup offers "Use Follow-up as your sidebar" only once the view is registered (invariant 289).
   if (views) { markSidebarViewOffered();
-    const sidebar = inboxSidebarView(sources, openOverseer, openPanel, dockSide, searchKey);
+    const sidebar = inboxSidebarView(sources, openOverseer, openPanel, dockSide, searchKey, openShipping);
     // a-phone-open-draws-the-last-sidebar (invariant 873): the rows this view drew, kept for the next open.
     removers.push(registerKeptSidebar());
     removers.push(views.addSidebarView({ id: "needs-you", title: textNow()("app.index.followUpNeedsYou"), description: textNow()("app.index.agentsThatNeedYouUntilYouSign"), Component: sidebar }));

@@ -138,6 +138,8 @@ import { excludeStack } from "./server/exclusions";
 import { applyDiscovery, mainWorkDue, markMainWork } from "./server/discovery";
 import { lifecycleWrite, recoveryBatch } from "./shared/follow-up";
 import { Deployments } from "./server/deployments";
+import { DeployHealth, DeployHealthStore } from "./server/deploy-health";
+import { DEPLOY_CHECK_KEY, deployWaits } from "./shared/deploy-wait";
 import { AgentHooks } from "./server/agent-hooks";
 import { CodexHooks } from "./server/codex-hooks";
 import { NO_SESSION, withSessionMcp } from "./server/session-mcp";
@@ -503,7 +505,21 @@ export default function contribute(host: PluginServerContext) {
   // A stopped task wakes its owner: the agents above each owner (and the main agent) join the same read while it's on.
   gateway.taskWakeLadder = () => gate("task-wakes:ladder");
   const graphite = new Graphite();
-  const github = new Github(undefined, graphite, new Deployments(undefined, undefined, undefined, undefined, repo => prWorkflow.current().repos[repoKey(repo)]?.deploy));
+  const deployConfig = (repo: string) => prWorkflow.current().repos[repoKey(repo)]?.deploy;
+  const deployments = new Deployments(undefined, undefined, undefined, undefined, deployConfig);
+  // a-deploy-check-that-cant-work-says-so: how long each check has been failing, its one Home row, and the note an agent
+  // gets when it makes a task wait for a deploy nobody can see.
+  const deployHealth = new DeployHealth({ store: new DeployHealthStore(directory), configFor: deployConfig, onChange: () => feeds.home() });
+  deployments.onRead = (repo, reason) => { if (!stopped) void deployHealth.read(repoKey(repo), reason).catch(() => undefined); };
+  const deployNote = async (w: Workspace, o: Workspace["obligations"][number] | undefined): Promise<string | null> => {
+    const repos = o ? deployWaits(o, w) : [];
+    // The write is saved already; the first read of a check gets this long, a known answer comes at once.
+    const faults: { repo: string; reason: string }[] = [];
+    await settleWithin(Promise.all(repos.map(async repo => { const reason = await deployments.problem(repo); if (reason) faults.push({ repo, reason }); })), 3_000);
+    const unset = o?.trigger?.event === "deploy" ? repos.filter(repo => !deployments.configured(repo)) : [];
+    return [faults.length ? agentText.deployNotWorkingNote(faults) : null, unset.length ? agentText.deployNoCheckNote(unset) : null].filter(Boolean).join(" ") || null;
+  };
+  const github = new Github(undefined, graphite, deployments);
   github.workflow = repo => prWorkflow.workflow(repo);
   // The developer's merge queue setting per repository (invariant 829); Settings and set_pr_workflow write it.
   github.queueSetting = repo => prWorkflow.queueSetting(repo);
@@ -1862,7 +1878,8 @@ export default function contribute(host: PluginServerContext) {
     if (w.taskMovers === false || !await gate("task-wakes:send")) return {};
     const wakes = await taskWakes.view(w.id, w.taskAgents as never);
     const quietAgents = await taskWakes.quiet(w.id);
-    return { ...(wakes.length ? { wakes } : {}), ...(quietAgents.length ? { quietAgents } : {}) };
+    const note = wakes.some(x => x.lastWake?.dryRun) ? { wakesNote: agentText.WAKES_DRY_RUN_NOTE } : {};
+    return { ...(wakes.length ? { wakes } : {}), ...note, ...(quietAgents.length ? { quietAgents } : {}) };
   };
   handle(rpc.syncWorkspaceRpc, async ({ agentId, summary, milestone, answered }, { paseo }) => {
     await requireReady();
@@ -2004,7 +2021,11 @@ export default function contribute(host: PluginServerContext) {
       const note = [coverNote(w, obligation.id), ...(pictures?.notes ?? []), ...agentText.fieldNotes(input), asks.secondAsk ? agentText.secondAskLine(asks.secondAsk) : null, parkedNote && obligation.status === "waiting" && !namedWake(obligation, w, Date.now(), { recheck: false }) ? agentText.NOTHING_NAMED_NOTE : null, hot ? agentText.hotFileLine(hot.path, hotWhere(hot)) : null, heard && !updatesDry ? agentText.UPDATE_HEARD_NOTE : null].filter(Boolean).join(" ");
       changed(w); return { ...w, updatedObligationId: obligation.id, ...(note ? { note } : {}) };
     });
-    void engine.nudge(result.id); return result;
+    void engine.nudge(result.id);
+    // Only the call that makes it wait hears it, not every later update of the task.
+    if (!input.afterPrs && !input.trigger && !input.dependencyStage) return result;
+    const waits = await deployNote(result, result.obligations.find(o => o.id === result.updatedObligationId));
+    return waits ? { ...result, note: [result.note, waits].filter(Boolean).join(" ") } : result;
   });
   /** Agent cards are on (Display enable_cards): off, no agent is told to show one. */
   const cardsOn = async () => (await inboxSettings()).enable_cards;
@@ -2198,6 +2219,7 @@ export default function contribute(host: PluginServerContext) {
     if (agentId) return inbox.dismiss(agentId, !!undo, actor);
     if (note) return compass!.removeSuggestion(note, !!undo);
     if (alert === `follow-up/${INVITE_KEY}`) return sourceSetup!.removeInvite(!!undo);
+    if (alert === `follow-up/${DEPLOY_CHECK_KEY}`) return deployHealth.remove(!!undo);
     // Another plugin's row: Remove also tells the plugin when it asked to be told (`dismissRpc`); the note says which.
     if (alert) {
       const id = parseAlertId(alert); if (!id) throw new Error(`${alert} isn't an item id (<plugin>/<key>).`);
@@ -2302,7 +2324,9 @@ export default function contribute(host: PluginServerContext) {
       updateObligation(w, { id: o.id, title: o.title, status: o.status, evidence: o.evidence, afterPrs, trigger, enable_follow_up: !!trigger });
       changed(w); return w;
     });
-    void engine.nudge(result.id); return result;
+    void engine.nudge(result.id);
+    const note = trigger ? await deployNote(result, result.obligations.find(o => o.id === obligationId)) : null;
+    return note ? { ...result, note } : result;
   });
   // 985.5 (reopen-is-an-agent-tool): a done or waived task back to waiting; an open one is left as it is.
   handle(rpc.reopenTaskRpc, async ({ workspaceId, obligationId }) => {
@@ -2862,7 +2886,9 @@ export default function contribute(host: PluginServerContext) {
   const prWorkflowView = async (fresh = false) => {
     // Check again asks the repositories whose main takes pushes from an app only what merges there (invariant 1234).
     if (fresh) await settleWithin(Promise.allSettled([...await prWorkflowRepos()].filter(r => labelQueues.asked(r) || prWorkflow.queueSetting(r)?.kind === "label").map(r => labelQueues.detect(r, true))), 5_000);
-    const [merges, access, queues] = await Promise.all([repoMerges(), repoAccess(), repoQueues()]); return prWorkflow.view(await prWorkflowRepos(), fresh, repo => merges.get(repo)?.value ?? null, repo => access.get(repo)?.canMerge ?? null, repo => { const read = queues.get(repo)?.value; return read && read.from !== "setting" ? read : labelQueues.known(repo); }, repo => labelQueues.likely(repo), repo => labelQueues.others(repo)); };
+    const [merges, access, queues] = await Promise.all([repoMerges(), repoAccess(), repoQueues()]); const view = await prWorkflow.view(await prWorkflowRepos(), fresh, repo => merges.get(repo)?.value ?? null, repo => access.get(repo)?.canMerge ?? null, repo => { const read = queues.get(repo)?.value; return read && read.from !== "setting" ? read : labelQueues.known(repo); }, repo => labelQueues.likely(repo), repo => labelQueues.others(repo));
+    // What the last read said, never a new one: a repository Follow-up hasn't read yet has nothing to say.
+    return { ...view, repos: view.repos.map(r => { const failing = r.deploy ? deployments.known(r.repo) : null; return failing ? { ...r, deployFailing: failing } : r; }) }; };
   handle(rpc.prWorkflowRpc, async ({ refresh }) => {
     await requireReady();
     const view = await prWorkflowView(!!refresh);
@@ -3432,7 +3458,7 @@ export default function contribute(host: PluginServerContext) {
     // Providers whose last session got none of Follow-up's tools, with why: Home's notice, and agents (agent parity).
     // Turn on: which of each row's switches are still off in Paseo's config (tools-turn-on-waits-for-a-person).
     const toolsOff = await toolsOffRows();
-    return { notes, toolsOff, roles: Object.values(roles).map(r => ({ ...r, summary: roleSummary(r, labelsFor(r, cat)) })), invalid, catalog: shown, wait: await currentWait(), outsideRuns: await outsideRuns.status(), agentMessagesPerHour: await agentSettings.agentMessagesPerHour(), taskWakes: { ...await agentSettings.taskWakeSettings(), log: taskWakes.logPath }, landedCloses: { ...await agentSettings.landedCloseSettings(), log: landedCloses.logPath }, turnDispositions: { ...await agentSettings.turnDispositionSettings(), log: join(directory, "turn-dispositions.jsonl") }, taskUpdates: { ...await agentSettings.taskUpdateSettings(), log: taskUpdates.logPath } };
+    return { notes, toolsOff, roles: Object.values(roles).map(r => ({ ...r, summary: roleSummary(r, labelsFor(r, cat)) })), invalid, catalog: shown, wait: await currentWait(), outsideRuns: await outsideRuns.status(), agentMessagesPerHour: await agentSettings.agentMessagesPerHour(), taskWakes: await agentSettings.taskWakeSettings().then(s => ({ ...(s.dryRun ? { about: agentText.WAKES_DRY_RUN_NOTE } : {}), ...s, log: taskWakes.logPath })), landedCloses: { ...await agentSettings.landedCloseSettings(), log: landedCloses.logPath }, turnDispositions: { ...await agentSettings.turnDispositionSettings(), log: join(directory, "turn-dispositions.jsonl") }, taskUpdates: { ...await agentSettings.taskUpdateSettings(), log: taskUpdates.logPath } };
   };
   // What's new and Settings -> General. Follow-up's own install comes from Paseo's plugin list, read once per worker.
   const versions = new VersionsStore(directory);
@@ -4259,7 +4285,7 @@ export default function contribute(host: PluginServerContext) {
   // Its x hides it for two weeks (the-still-needed-row-can-be-hidden); still_needed keeps listing the tasks meanwhile.
   const stillNeededRows = async () => { const now = Date.now(); const row = await stillNeededRow(await stillNeededSaved(now), now, stillNeededTasks); return row ? [row] : []; };
   // The invite goes last: a suggestion, after every row that needs the developer, and no count includes it (countedAlerts).
-  const homeRows = async () => [...agentApprovals.rows(), ...await stillNeededRows().catch(() => []), ...await archiveReviewRows().catch(() => []), ...await alerts.homeRows(), ...await sourcesInvite().catch(() => [])];
+  const homeRows = async () => [...agentApprovals.rows(), ...await stillNeededRows().catch(() => []), ...await archiveReviewRows().catch(() => []), ...await alerts.homeRows(), ...await deployHealth.row().then(r => r ? [r] : [], () => []), ...await sourcesInvite().catch(() => [])];
   // everything-in-needs-you-takes-a-reply: who a Reply can reach, and each Home row stamped with whether somebody can answer it.
   const replyAssistant = async () => overseer && await overseerOn() ? (await overseer.state().catch(() => null))?.agentId ?? null : null;
   const replyAlive = (id: string) => { const a = gateway.directory.cached(id); return !!a && !a.archivedAt; };
