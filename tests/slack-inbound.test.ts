@@ -71,6 +71,20 @@ test("slack inbound: a failed delivery retries the same frozen batch under the s
   assert.equal(r.delivered[0].key, `slack:appkey1:${DM}:${m.ts}-${m.ts}`);
 });
 
+test("slack inbound (everything-goes-to-the-assistant): a waiting message is saved with its target, which a version before 2.11.0 reads after a rollback", async t => {
+  const fake = await fakeSlack(); t.after(() => fake.close());
+  let down = true;
+  const r = await rig(t, fake, { firstMs: 120, fail: () => down });
+  const saved = async () => JSON.parse(await readFile(join(r.dir, "slack", "inbound.json"), "utf8"));
+  await r.inbound.message(msg("keep me"));
+  assert.deepEqual((await saved()).items.map((i: { target: unknown }) => i.target), [{ kind: "assistant" }], "still collecting");
+  await until(async () => (await saved()).batches.length === 1, "the frozen batch");
+  const [batch] = (await saved()).batches;
+  assert.deepEqual([batch.target, ...batch.items.map((i: { target: unknown }) => i.target)], [{ kind: "assistant" }, { kind: "assistant" }]);
+  down = false;
+  await until(() => r.delivered.length === 1, "delivered once it can");
+});
+
 test("slack inbound: a restart resumes a frozen batch without losing or repeating it", async t => {
   const fake = await fakeSlack(); t.after(() => fake.close());
   let down = true;
@@ -161,7 +175,7 @@ test("slack inbound (everything-goes-to-the-assistant): a file saved by 2.11.0-b
   await until(() => r.delivered.length === 2, "the next reply");
   assert.match(r.delivered[1].text, /agent agent-export/);
   const kept = await readFile(join(r.dir, "slack", "inbound.json"), "utf8");
-  assert.ok(!kept.includes('"target"'), "the old pointers are gone from the file");
+  assert.ok(!kept.includes('"kind":"agent"'), "the old pointers are gone from the file");
 });
 
 test("slack inbound: the filter can drop an answer, and nothing is sent before the developer wrote", async t => {

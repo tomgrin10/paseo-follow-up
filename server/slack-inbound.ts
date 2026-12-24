@@ -69,11 +69,14 @@ export type SlackInboundOptions = {
   log?: (line: string) => void;
 };
 
+/** Always the Assistant. Saved because a version before 2.11.0, after a rollback, sends each batch to its `target`. */
+type Target = { kind: "assistant" };
+const ASSISTANT: Target = { kind: "assistant" };
 /** `app` and `dm`: the conversation it came from, so a batch never mixes two apps' messages. */
-type Item = { key: string; ts: string; root: string; text: string; at: number; thread?: ThreadContext; kind?: "text" | "voice"; seconds?: number; transcribing?: SlackClip; app?: string | null; dm?: string; forwards?: Forward[]; undelivered?: string[]; /** Its images: still to fetch, then stored. */ fetching?: Picture[]; images?: LineImage[] };
+type Item = { target: Target; key: string; ts: string; root: string; text: string; at: number; thread?: ThreadContext; kind?: "text" | "voice"; seconds?: number; transcribing?: SlackClip; app?: string | null; dm?: string; forwards?: Forward[]; undelivered?: string[]; /** Its images: still to fetch, then stored. */ fetching?: Picture[]; images?: LineImage[] };
 /** A line to the developer that must not get lost: for this member, in this DM, on this app only. */
 type Note = { key: string; dm: string; root: string; text: string; member: string | null; app: string | null };
-type Batch = { key: string; items: Item[] };
+type Batch = { key: string; target: Target; items: Item[] };
 /** A thread the line knows: how it starts, and what agents sent in it. */
 type Thread = { root: string; words: string; posts: ThreadPost[] };
 type Sent = { key: string; ts: string };
@@ -236,7 +239,7 @@ export class SlackInbound {
       if (missing) this.note(s, m.key, m.dm, root, missing);
       if (!text && !clip && !forwards.length && !pictures.length) { await this.save(); return { kind: "nothing" as const }; }
       const thread = this.replyTo(s, root, m.threadTs ? null : text || forwards[0]?.text || "");
-      const item = { ts: m.ts, root, at: m.at, thread, app: s.app ?? null, dm: m.dm };
+      const item = { ts: m.ts, root, at: m.at, target: ASSISTANT, thread, app: s.app ?? null, dm: m.dm };
       const extra = undelivered.length ? { undelivered } : {};
       const words = !!text || forwards.length > 0 || pictures.length > 0;
       if (words) for (const [i, p] of parts.entries()) s.items.push({ ...item, key: p.key, text: i ? "" : text, ...(p.forwards.length ? { forwards: p.forwards } : {}), ...(p.fetching ? { fetching: p.fetching } : {}), ...(i ? {} : extra) });
@@ -535,7 +538,7 @@ export class SlackInbound {
           const last = out[out.length - 1];
           // One batch is one conversation: the same app and DM (an app switched meanwhile never merges).
           if (last && from(last.items[0]) === from(item) && imagesFit(last.items, item)) last.items.push(item);
-          else out.push({ key: "", items: [item] });
+          else out.push({ key: "", target: ASSISTANT, items: [item] });
         }
         for (const b of out) b.key = `slack:${from(b.items[0])}:${b.items[0].ts}-${b.items[b.items.length - 1].ts}`;
         // One message's images can fill two batches: the same first and last ts, never the same key.
@@ -613,10 +616,11 @@ export class SlackInbound {
     if (this.state) return this.state;
     loaded.threads = loaded.threads.flatMap(fromOld);
     // A file from before 2.11.0: what waited for an agent goes to the Assistant, naming the agent it answers.
-    for (const item of [...loaded.items, ...loaded.batches.flatMap(b => b.items)] as (Item & { target?: ChannelAuthor })[]) {
+    for (const item of [...loaded.items, ...loaded.batches.flatMap(b => b.items)] as (Omit<Item, "target"> & { target: ChannelAuthor })[]) {
       if (item.target?.kind === "agent" && !item.thread) item.thread = { id: item.root, words: "", posts: fromOld({ root: item.root, target: item.target })[0]!.posts };
-      delete item.target;
+      item.target = ASSISTANT;
     }
+    for (const batch of loaded.batches) batch.target = ASSISTANT;
     this.state = loaded;
     // A clip saved as transcribing with nothing running here (a restart, a reload after a failed save) starts again.
     for (const item of loaded.items) if (item.transcribing || item.fetching) queueMicrotask(() => { this.clip(item.key); this.fetch(item.key); });
