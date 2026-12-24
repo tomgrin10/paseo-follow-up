@@ -1,0 +1,1 @@
+- Agents on providers that take no system prompt, such as ACP agents, now get Follow-up's instructions with their first Follow-up tool result. Before, they only got them if they asked.
