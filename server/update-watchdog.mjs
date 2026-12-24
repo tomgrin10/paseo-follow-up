@@ -19,15 +19,19 @@ export const PROBATION_MS = 10 * 60_000;
 export const LOAD_TIMEOUT_MS = 2 * 60_000;
 /** How often the watchdog looks while on probation: one plugin list and one small file read. */
 export const WATCH_EVERY_MS = 15_000;
+/** How often it looks for an update whose reply was lost, until it shows or LOAD_TIMEOUT_MS passes. */
+const LANDED_EVERY_MS = 3_000;
+const UNKNOWN = "Paseo stopped answering while it was installing.";
 
 /**
  * Whether the update stuck. Rolls back when Paseo reports the plugin failed, when the new version reports an error
  * during probation, or when it never reports in. A disabled plugin is the developer's choice: no rollback.
- * @param {{ now: number; appliedAt: number; to: string; plugin: { status: "running" | "disabled" | "failed" | "missing"; version: string | null; error: string | null }; heartbeat: { version: string; at: number; error: string | null } | null }} input
+ * `appliedAt`: a report from before it is an old one. `watchedFrom`: when the watch starts, if later.
+ * @param {{ now: number; appliedAt: number; watchedFrom?: number; to: string; plugin: { status: "running" | "disabled" | "failed" | "missing"; version: string | null; error: string | null }; heartbeat: { version: string; at: number; error: string | null } | null }} input
  * @returns {{ verdict: "wait" } | { verdict: "ok" } | { verdict: "rollback"; reason: string }}
  */
-export function probation({ now, appliedAt, to, plugin, heartbeat, probationMs = PROBATION_MS, loadTimeoutMs = LOAD_TIMEOUT_MS }) {
-  const elapsed = now - appliedAt;
+export function probation({ now, appliedAt, watchedFrom = appliedAt, to, plugin, heartbeat, probationMs = PROBATION_MS, loadTimeoutMs = LOAD_TIMEOUT_MS }) {
+  const elapsed = now - watchedFrom;
   if (plugin.status === "disabled") return { verdict: "ok" };
   if (plugin.status === "failed") return { verdict: "rollback", reason: plugin.error ? `It failed to load: ${plugin.error}` : "It failed to load." };
   if (plugin.status === "missing") return { verdict: "rollback", reason: "Paseo no longer lists Follow-up." };
@@ -102,6 +106,50 @@ export async function run(job, io = {}) {
   // Removing or installing reloads plugins, which can drop this connection: reconnect once. Any other error is the answer.
   const dropped = e => /clos|connect|socket|ECONN|EPIPE|timed? ?out|not open/i.test(String(e?.message ?? e));
   const retry = async action => { try { return await action(await daemon()); } catch (e) { if (!dropped(e)) throw e; await drop(); return action(await daemon()); } };
+  // a-dropped-reply-is-not-an-answer: a step whose reply was lost may have happened. `done` says so from Paseo's list, and
+  // only then is it not run again. Paseo can be restarting between a remove and its install, so its list is asked for up
+  // to five minutes. "Request failed" is Paseo's own answer, whatever words are in it (npm timing out).
+  const step = async (action, done) => {
+    const until = now() + (timing.reconnectMs ?? RECONNECT_MS);
+    for (let again = false; ; again = true) {
+      try { await action(await daemon()); return; } catch (e) {
+        const answer = !dropped(e) || /^Request failed/.test(String(e?.message ?? e));
+        // The lost one was still under way when it was asked again, and finished meanwhile.
+        if (answer && again && await ownRow().then(done, () => false)) return;
+        if (answer || now() >= until) throw e;
+        await drop();
+        if (again) await wait(LANDED_EVERY_MS);
+        for (;;) {
+          const look = await ownRow().then(row => ({ row }), () => null);
+          if (look && done(look.row)) return;
+          if (look?.row && !fromNpm(look.row)) throw new Error(leftAlone(look.row));
+          if (look) break;
+          await drop();
+          if (now() >= until) throw e;
+          await wait(LANDED_EVERY_MS);
+        }
+      }
+    }
+  };
+  /** What Paseo runs after an apply whose reply was lost: null once it is `version`, `reason` when it stays another, UNKNOWN when nobody answers. */
+  const landed = async (version, reason) => {
+    const until = now() + (timing.loadTimeoutMs ?? LOAD_TIMEOUT_MS);
+    for (let answered = false; ;) {
+      const asked = now();
+      const row = await ownRow().catch(() => undefined);
+      if (row === undefined) { answered = false; await drop(); }
+      else {
+        // Someone else's install, or the version asked for: the watch takes it from here.
+        if (row && (!fromNpm(row) || row.installation?.currentRevision === version)) return null;
+        // Not listed at all may be the middle of the swap; if it stays so, the watch says it's gone and goes back.
+        answered = !!row; notBefore = asked;
+      }
+      if (now() >= until) return answered ? reason : UNKNOWN;
+      await wait(LANDED_EVERY_MS);
+    }
+  };
+  /** The last look that still showed another version: the new one's time to report in starts there. */
+  let notBefore = null;
   /** preview + apply to `version`; `expect` pins the reviewed artifact. Returns null or the reason it failed. */
   const install = async (version, expect) => {
     const c = await daemon();
@@ -115,7 +163,9 @@ export async function run(job, io = {}) {
     const target = preview.proposal.target;
     if (route === "catalog" && (target.kind !== "npm" || target.version !== version || target.integrity !== expect.integrity)) return "Paseo's plugin list now has a different file than the one Follow-up checked.";
     if (route !== "catalog" && expect && (target.kind !== "npm" || target.integrity !== expect.integrity || target.resolved !== expect.tarball)) return "npm now serves a different file than the one Follow-up checked.";
-    const [result] = await c.applyPluginUpdates([preview.proposal]);
+    let result;
+    try { [result] = await c.applyPluginUpdates([preview.proposal]); }
+    catch (e) { if (!dropped(e)) throw e; await drop(); return landed(version, clip(e?.message ?? e)); }
     if (!result || result.outcome !== "updated") return clip(result?.error) || "Paseo couldn't install it.";
     return null;
   };
@@ -156,36 +206,19 @@ export async function run(job, io = {}) {
     return null;
   });
   const ownRow = async () => (await retry(c => c.listPlugins())).find(p => p.id === job.pluginId) ?? null;
-  // Paseo can restart between a remove and its install. The answer to a call it dropped is what its list says once it's
-  // back, for up to five minutes: `landed(row)` tells whether the call went through.
-  const lost = e => dropped(e) && !/^Request failed/.test(String(e?.message ?? e));
-  const settled = async (action, landed) => {
-    const until = now() + (timing.reconnectMs ?? RECONNECT_MS);
-    for (;;) {
-      try { return await action(await daemon()); } catch (e) {
-        if (!lost(e)) throw e;
-        await drop();
-        for (;;) {
-          const row = await ownRow().then(r => ({ r }), () => null);
-          if (row) { if (landed(row.r)) return; break; }
-          await drop();
-          if (now() >= until) throw e;
-          await wait(2_000);
-        }
-        if (now() >= until) throw e;
-      }
-    }
-  };
   /** Remove whatever runs under the id (if anything), with its settings put back for the next install. */
   const clear = async () => {
-    const row = await settled(async c => (await c.listPlugins()).find(p => p.id === job.pluginId) ?? null, () => false);
+    let row = null;
+    await step(async c => { row = (await c.listPlugins()).find(p => p.id === job.pluginId) ?? null; }, () => false);
     if (row && !fromNpm(row)) throw new Error(leftAlone(row));
     // On disk before the remove: if this installer stops here, the next Follow-up start puts the settings back.
     await writeFile(pendingFile, JSON.stringify({ at: now() }), { mode: 0o600 });
-    if (row) await settled(c => c.removePlugin(job.pluginId), r => !r);
+    if (row) await removeOwn();
     await restoreSettings();
   };
-  const installSource = async source => { await settled(c => c.installPluginSource({ source }), r => !!r); await rm(pendingFile, { force: true }); };
+  const removeOwn = () => step(c => c.removePlugin(job.pluginId), row => !row);
+  // Only ever run with nothing under the id, so any row there is this install.
+  const installSource = async source => { await step(c => c.installPluginSource({ source }), row => !!row); await rm(pendingFile, { force: true }); };
   /** Installs what the plugin list has now: the bare id, then host/owner/slug. */
   const installFromCatalog = async () => {
     let last = null;
@@ -208,9 +241,10 @@ export async function run(job, io = {}) {
   };
   /**
    * Back to the old version. Null, or `{ why, stayed }`: why it couldn't, and whether the new version is still installed.
-   * `gone`: nothing is installed right now, so something has to go in whatever npm says.
+   * `gone`: nothing is installed right now, so something has to go in whatever npm says. `ran`: the new version was
+   * installed, so it is the one that failed. One that never went in stays on offer; an earlier refusal still holds.
    */
-  const switchBack = async (oldIntegrity, gone) => {
+  const switchBack = async (oldIntegrity, gone, ran) => {
     let removed = gone;
     const catalogAgain = async why => {
       // Never end with no Follow-up: what the plugin list has now is better than nothing.
@@ -234,7 +268,7 @@ export async function run(job, io = {}) {
       if (why) return removed ? await catalogAgain(why) : { why, stayed: true };
       if (!removed) await saveSettings();
       // "On npm for now", on disk before the remove. Written by this installer alone; server/updater.ts reads it.
-      if (job.registry) await writeFile(homeFile, JSON.stringify({ registry: job.registry, version: job.from, integrity: oldIntegrity, refused: route === "npm" ? null : job.to, at: now() }), { mode: 0o600 });
+      if (job.registry) await writeFile(homeFile, JSON.stringify({ registry: job.registry, version: job.from, integrity: oldIntegrity, refused: route === "npm" ? null : ran ? job.to : refusedBefore, at: now() }), { mode: 0o600 });
       await clear(); removed = true;
       try { await installSource(`npm:${job.packageName}@${job.from}`); } catch (e) { return await catalogAgain(`Installing ${job.from} from npm failed: ${clip(e?.message ?? e)}`); }
       if (await integrityOf(await ownRow()) !== oldIntegrity) return await catalogAgain(`npm installed a different file for ${job.from} than the one that ran here.`);
@@ -264,7 +298,7 @@ export async function run(job, io = {}) {
     await log({ event: "rolling-back", reason });
     let failed = null;
     if (switching) {
-      const back = await switchBack(oldIntegrity, !!look && !look.row);
+      const back = await switchBack(oldIntegrity, !!look && !look.row, true);
       if (back) { await log({ event: "rollback-failed", ...(back.stayed ? { stayed: true } : {}), reason: `${reason} Follow-up couldn't go back to ${job.from}: ${back.why}` }); return "rolled-back"; }
     } else { try { failed = await install(job.from, null); } catch (e) { failed = clip(e?.message ?? e); await drop(); } }
     if (failed) await log({ event: "rollback-failed", reason: `${reason} Going back to ${job.from} failed too: ${failed}` });
@@ -272,17 +306,18 @@ export async function run(job, io = {}) {
     return "rolled-back";
   };
 
-  let oldIntegrity = null;
+  let oldIntegrity = null, refusedBefore = null;
   try {
     // The job was decided on an earlier look at Paseo's list: look again before changing anything.
     const before = await ownRow().catch(() => null);
     if (before && !fromNpm(before)) return await leave(before);
     // The version running now, as Paseo recorded it when it went in: what going back must match. Paseo deletes it on update.
     if (switching) oldIntegrity = job.fromIntegrity ?? await integrityOf(before).catch(() => null);
+    if (switching) refusedBefore = (await readFile(homeFile, "utf8").then(JSON.parse, () => null))?.refused ?? null;
     const noWayBack = switching && !oldIntegrity ? ` Paseo has no checksum for ${job.from}, so Follow-up can't go back to it by itself.` : "";
     await log({ event: "installing", pid: process.pid, ...(route === "npm" ? { switch: "registry-to-npm" } : route === "return" ? { switch: "npm-to-registry" } : {}) });
     // The new worker can report in before apply returns, so probation counts from before the install started.
-    const appliedAt = now();
+    let appliedAt = now(), watchedFrom = null;
     if (switching && route !== "catalog") {
       const state = { removed: false };
       let outcome;
@@ -290,22 +325,25 @@ export async function run(job, io = {}) {
       if (outcome?.rollback) return rollback(outcome.rollback);
       if (outcome?.failed) {
         // Nothing went in. If the old install was already removed, put it back before saying so.
-        const back = state.removed ? await switchBack(oldIntegrity, true) : null;
+        const back = state.removed ? await switchBack(oldIntegrity, true, false) : null;
         await log(back ? { event: "rollback-failed", ...(back.stayed ? { stayed: true } : {}), reason: `${outcome.failed} Follow-up couldn't go back to ${job.from}: ${back.why}` } : { event: "failed", reason: outcome.failed });
         return back ? "rolled-back" : "failed";
       }
+      watchedFrom = now(); // Paseo may have been away for minutes: the new version still gets its full time
     } else {
       let failed;
       try { failed = await install(job.to, { integrity: job.integrity, tarball: job.tarball }); } catch (e) { failed = clip(e?.message ?? e) || "Paseo couldn't install it."; await drop(); }
-      if (failed) { await log({ event: "failed", reason: failed }); return "failed"; }
+      // Nobody could say whether it went in: the watch below decides, and goes back if Paseo stays silent.
+      if (failed && failed !== UNKNOWN) { await log({ event: "failed", reason: failed }); return "failed"; }
+      appliedAt = notBefore ?? appliedAt;
     }
     await log({ event: "applied", pid: process.pid });
     for (;;) {
       await wait(timing.watchEveryMs ?? WATCH_EVERY_MS);
       const seen = await observe();
-      if (!seen) { if (now() - appliedAt >= (timing.loadTimeoutMs ?? LOAD_TIMEOUT_MS) * 2) return rollback("Paseo stopped answering after the update."); continue; }
+      if (!seen) { if (now() - (watchedFrom ?? appliedAt) >= (timing.loadTimeoutMs ?? LOAD_TIMEOUT_MS) * 2) return rollback("Paseo stopped answering after the update."); continue; }
       if (seen.local) return leave(seen.local);
-      const verdict = probation({ now: now(), appliedAt, to: job.to, ...seen, ...timing });
+      const verdict = probation({ now: now(), appliedAt, ...(watchedFrom == null ? {} : { watchedFrom }), to: job.to, ...seen, ...timing });
       if (verdict.verdict === "ok") {
         if (route === "return" || route === "npm") await rm(homeFile, { force: true });
         const reason = route === "npm" ? "Now installed from npm, so updates come straight from npm. Settings and data kept."

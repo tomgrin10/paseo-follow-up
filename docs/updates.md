@@ -53,6 +53,9 @@ Updates part of Settings → General (`UpdatesSections` in `client/updates.tsx`)
   swap it in at any time, even mid-probation), it ends with `failed` ("… so the installer left it alone") and
   touches nothing. The 2.0 move does the same for the old id before disabling it and for the new id before its
   rollback removes it (`move-failed`), and never enables the old id next to the developer's install.
+- A reply the connection dropped is not an answer (invariant 1347, `a-dropped-reply-is-not-an-answer`): the installer
+  reads Paseo's plugin list every 3 s for up to two minutes and goes by the version that runs. The new one is watched as
+  usual; the old one still there means `failed` with the reason; no answer at all goes to the watch, which goes back.
 
 ## Copies from Paseo's plugin list
 
@@ -75,7 +78,7 @@ Follow-up keeps such a copy on reviewed versions (invariant 468):
   1. The hash of the running version is read from Paseo's `package-lock.json` beside it before the update. Without one
      there is no automatic way back, and the update's result says so.
   2. npm is asked for the old version while the new one is still installed. No answer or another hash: nothing is
-     removed, the new version stays, and Settings → General says why.
+     removed, the new version stays, and Settings → General says why; Home's line says it's still installed.
   3. The settings are copied to `plugin-data/follow-up/plugin-settings.before-switch` and the copy is marked in
      `catalog-home.json`, both before the remove (Paseo deletes a removed plugin's settings, never `plugin-data`). Then
      remove, settings back, install `npm:paseo-follow-up@<old>`, and the installed hash is compared once more.
@@ -83,15 +86,19 @@ Follow-up keeps such a copy on reviewed versions (invariant 468):
 - **On npm for now.** The marked copy still asks the list. The version that failed is never offered or installed again,
   only a newer one, by itself with Install automatically or on Install now. That install (`route: "return"`) removes the
   copy and reinstalls it from the list, settings kept, under the same watch; a bad one goes back to the same old version.
+  A return whose install itself failed (npm or the list down) refuses nothing: that version never ran. The old one goes
+  back in, Settings shows Couldn't install with Try again, and Install automatically tries again at a check an hour or
+  more later (`blocked`), because each try reinstalls Follow-up.
   When the installed version is no longer the marked one, the developer changed it: the mark is dropped at the next start.
   Paseo's own Update button takes a marked copy to npm's newest, because to Paseo it is an npm install.
-- **Move to npm** (Settings → General, `NPM_MOVE`; `install_update` with `npm: true`) is the only way off the list. It
+- **Move to npm** (Settings → General; `install_update` with `npm: true`) is the only way off the list. It
   says that versions will come before the review, then reinstalls from npm at the saved channel's newest version, or the
   same version when npm has nothing newer (`route: "npm"`, `switch: "registry-to-npm"` in the log). A failed move goes
   back to the list when it still has the old version, else through npm as above. It is not the Channel setting, which
   is the same on every host (invariant 481).
 - **A stop halfway.** When Paseo restarts between a remove and its install, the installer waits up to five minutes for it
-  and looks at the plugin list before it repeats anything. If the installer itself is killed there (the machine goes
+  and looks at Paseo's list of installed plugins before it repeats anything (`step`, invariant 1347). The ten-minute
+  watch starts once the new version is in. If the installer itself is killed there (the machine goes
   down), Follow-up is missing from Paseo until someone installs it again; its data is untouched, and its first start puts
   the settings back (`finishSwitch`, `switch-pending.json`).
 - **Copies updated by 2.10.x or older** still move to npm once: their own installer does it, before this version runs.

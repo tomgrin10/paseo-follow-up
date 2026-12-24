@@ -6,8 +6,9 @@
    only through Move to npm (`moveToNpm`; `install_update` with `npm: true`), which says what changes first. A bad
    version goes back through npm, because the list no longer has the old one: only when npm serves the very file that
    ran before (its hash is read from Paseo's lockfile before the update and compared before anything is removed), else
-   the new version stays and Settings says why. It never ends with no Follow-up. That copy is marked "on npm for now"
-   (`catalog-home.json`): the version that failed is never offered or installed again, the next reviewed one brings it
+   the new version stays, and Home and Settings say so. It never ends with no Follow-up. That copy is marked "on npm for now"
+   (`catalog-home.json`): the version that failed is never offered or installed again (one whose install itself failed never ran, so it stays
+   on offer, and automatic waits an hour before another try), the next reviewed one brings it
    back to the list under the person's own update setting, and the mark goes when they install something else.
    Settings and the mark are on disk before every remove. 2026-12-24, the developer, on the review note our listing
    got for switching copies to npm on their first update: change the behaviour, not the wording. Replaces "a registry
