@@ -20,6 +20,7 @@ type World = {
   bad: Set<string>; served: Map<string, string | null>; installs: Map<string, string>;
   /** Called before each daemon call: throw to refuse it, or change the world. */
   before?: (call: string) => void;
+  /** The worker hasn't reported in yet. */ silent?: () => boolean;
 };
 
 function world(o: { listed: boolean; version?: string; pin: string }): World {
@@ -67,7 +68,7 @@ async function run(w: World, route: Route | null, to: string, extra: Partial<wat
   const job = { directory: w.dir, pluginId: "follow-up", from: w.row!.version, to, integrity: hash(to), tarball: `https://r/${to}.tgz`, clientEntry: "", daemon: {}, packageName: "paseo-follow-up", settingsRoot: join(w.dir, "plugin-settings"), npmRegistry: "https://npm.example.test/",
     ...(route ? { registry: REGISTRY, route, pin: w.pin } : {}), timing: { probationMs: 60, loadTimeoutMs: 1_000, watchEveryMs: 10, reconnectMs: 60_000 }, ...extra };
   const result = await watchdog.run(job, { connect: async () => client(w), now: () => now, npmIntegrity: async v => w.served.has(v) ? w.served.get(v)! : hash(v),
-    sleep: async ms => { now += ms; if (w.row) writeFileSync(join(w.dir, "heartbeat.json"), JSON.stringify({ version: w.row.version, at: now, error: w.bad.has(w.row.version) ? "Broken on purpose." : null })); } });
+    sleep: async ms => { now += ms; if (w.row && !w.silent?.()) writeFileSync(join(w.dir, "heartbeat.json"), JSON.stringify({ version: w.row.version, at: now, error: w.bad.has(w.row.version) ? "Broken on purpose." : null })); } });
   const events = readFileSync(join(w.dir, "updates.jsonl"), "utf8").trim().split("\n").map(l => JSON.parse(l) as { event: string; reason?: string; stayed?: boolean; switch?: string });
   return { result, events, last: events.at(-1)! };
 }
@@ -166,7 +167,9 @@ test("a wrong file from the list went in, so that version is refused", async () 
 });
 
 test("return: after Paseo was away for minutes, the new version still gets its full time to report in", async () => {
-  const w = world({ listed: false, pin: "3.1.0" }); let away = 0;
+  const w = world({ listed: false, pin: "3.1.0" }); let away = 0, starting = 3;
+  // Paseo comes back, and the worker needs a moment more to report in.
+  w.silent = () => away > 0 || starting-- > 0;
   w.before = c => {
     if (c === "list" && away > 0) { away--; throw new Error("WebSocket closed"); }
     if (c === "install acme/follow-up" && !w.calls.includes("dropped")) { w.calls.push("dropped"); put(w, "3.1.0", true); away = 10; throw new Error("WebSocket closed"); }
