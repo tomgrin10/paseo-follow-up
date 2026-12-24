@@ -65,6 +65,13 @@ async function compassShots({ shoot, call, home, seeded }) {
   await call("follow.set-compass", { instructions: "'The retry work' is APP-142. Customer asks wait for the plan unless they name a date.", glossary: [{ words: "the retry work", means: { issue: "APP-142" } }] });
   await call("follow.read-compass", {});
   await states("card", page => page.getByText(/2 notes live/).first().waitFor({ timeout: 30_000 }));
+  // Held for room in the hour's AI budget (held-is-not-failed): when it goes on, in no warning colour.
+  const file = join(home, "plugin-data", "follow-up", "compass.json");
+  const read = await fs.readFile(file, "utf8"); const held = JSON.parse(read);
+  for (const c of Object.values(held.cursors)) Object.assign(c, { status: "paused", error: "Waiting: Follow-up's hourly budget for background AI work is used.", heldUntil: new Date(Date.parse(c.readAt) + 40 * 60_000).toISOString() });
+  await fs.writeFile(file, JSON.stringify(held));
+  await states("held", page => page.getByText(/It continues at about/).first().waitFor({ timeout: 30_000 }));
+  await fs.writeFile(file, read);
   await states("notes", async page => { await page.getByRole("button", { name: /Show Dana · product's notes/ }).first().click(); await page.getByText(/Until /).first().waitFor(); });
   await states("editor", async page => { await page.getByRole("button", { name: /Show Dana · product's notes/ }).first().click(); await page.getByRole("button", { name: "Edit Dana · product" }).first().click(); await page.getByText("How to read this", { exact: true }).first().waitFor(); });
   await states("add", async page => { await page.getByRole("button", { name: "Add a source" }).first().click(); await page.getByText("Start from", { exact: true }).first().waitFor(); }, { phoneOnly: true });
