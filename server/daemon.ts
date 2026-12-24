@@ -167,6 +167,14 @@ export const SHARED_CLIENT_MAX_MS = 30 * 60_000;
 /** Called when a daemon connection opens after the last one failed or dropped (the message queue retries at once). */
 let reopened: () => void = () => {};
 export function onDaemonReconnect(note: () => void): void { reopened = note; }
+/** Called when any daemon connection has opened. */
+let connected: () => void = () => {};
+export function onDaemonConnect(note: () => void): void { connected = note; }
+/**
+ * The connection the worker has now, or null: for a question that may never open one itself. A failed open refuses
+ * every call for a while, so a question asked before Paseo listens would hold up the ones that need an answer.
+ */
+export function openConnection(): Daemon | null { return [...clients].at(-1) ?? null; }
 /**
  * While Paseo is down, a failed open holds every new one this long (one-connect-per-probe-while-paseo-is-down): the
  * engine's tick, the queue's outage probe and any RPC together try about one connection per PROBE_MS, and a call in
@@ -217,7 +225,7 @@ export function sharedDaemon(open: () => Promise<Daemon> = openDaemon, o: { maxM
     if (!current) {
       // Paseo was down a moment ago: this call fails as the last try did, without a socket of its own.
       if (failed && cacheAge(now(), failed.at) < holdMs()) { daemonGate.refused++; throw failed.error; }
-      const client = open().then(c => { if (stopped) { void c.close().catch(() => undefined); throw new Error("Follow-up is stopping"); } clients.add(c); everOpened = true; logged = null; failed = null; if (lost) { lost = false; reopened(); } return c; });
+      const client = open().then(c => { if (stopped) { void c.close().catch(() => undefined); throw new Error("Follow-up is stopping"); } clients.add(c); everOpened = true; logged = null; failed = null; if (lost) { lost = false; reopened(); } connected(); return c; });
       const entry: Shared = { client, opened: now(), users: 0, retired: false };
       current = entry;
       void client.catch(error => {
