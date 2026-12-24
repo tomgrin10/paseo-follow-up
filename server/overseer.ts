@@ -33,6 +33,7 @@ import { conversationGone } from "./agent-load";
 import { transcriptTail } from "./transcript";
 import { modelName, resolveAgentPick, type AgentPick, type Catalog } from "../shared/agent-settings";
 import { refOf } from "../shared/forge";
+import type { ChannelId } from "../shared/channel-id";
 
 type AgentSnapshot = LoadSignals & { id: string; workspaceId?: string | null; archivedAt?: string | null; title?: string | null; labels?: Record<string, string> };
 /** The slice of the plugin's Paseo API the Overseer uses. Typed loosely so tests can pass a fake. */
@@ -315,10 +316,11 @@ export class Overseer {
     return s;
   }
 
-  /** Why it can't take a message until the developer changes something, in words for them; null when it can. */
-  async away(): Promise<string | null> {
+  /** Why it can't take a message until the developer changes something, in words for them; null when it can. `line`: said on that line, with where to connect it. */
+  async away(line?: ChannelId): Promise<string | null> {
     if (!await this.d.enabled()) return "The Assistant is off. Turn it on in Follow-up settings.";
     const host = this.d.fleet?.elsewhere();
+    if (host && line) return `Your Assistant runs on ${host} now. Connect ${line === "slack" ? "Slack" : "this bot"} there, in Follow-up's settings under Agents.`;
     return host ? `The Assistant runs on ${host}. Ask it there.` : null;
   }
 
