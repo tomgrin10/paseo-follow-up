@@ -121,7 +121,7 @@ export const selfUpdates = (kind: InstallKind) => kind === "npm" || kind === "re
 /** The one command that turns any install into one that updates itself. */
 export const REINSTALL_COMMAND = "paseo plugin remove follow-up && paseo plugin install npm:paseo-follow-up";
 const INSTALLED_FROM: Record<InstallKind, string> = { npm: "npm", registry: "Paseo's plugin list", git: "a Git checkout", directory: "a local folder", unknown: "a source Follow-up can't tell" };
-/** What an update is, for a copy from Paseo's plugin list. Null for every other install. */
+/** Said beside an update on offer to a copy from Paseo's plugin list. */
 export const REVIEWED_LINE = "Reviewed by Paseo's plugin list.";
 /** Move to npm (Settings → General): the row, its button and what it says before anything happens. */
 export const NPM_MOVE = { label: "Updates from Paseo's plugin list", hint: "Only versions Paseo's team has reviewed.", action: "Move to npm" };

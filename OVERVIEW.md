@@ -31,9 +31,14 @@ It never merges, requests reviewers, archives, answers a question for you or wak
 Follow-up tells you when a new version is out, and you install it. It never updates on its own unless you
 turn on Install automatically, in setup or in Settings → General. Off there stops the regular checks.
 
-If you installed from Paseo's plugin list, the first update moves Follow-up to npm, so later versions don't wait for the
-list's review. Your settings and data stay. Each version's npm provenance and hash are checked before it installs, and
-Follow-up goes back to the old version if the new one fails.
+A copy installed from Paseo's plugin list gets only the versions that list has reviewed, installed by Paseo itself. Betas
+and versions still in review come from npm: **Move to npm** in Settings → General switches that copy, after it says what
+changes. Nothing else does.
+
+Before a version installs, Follow-up checks its npm provenance and hash. It watches the new version for ten minutes and
+goes back to the old one if it fails. The plugin list no longer has the old version then, so a plugin-list copy gets it
+from npm, only if its hash is the one that was installed before. The copy keeps following the plugin list, never takes the
+version that failed again, and is installed from the list again with the next reviewed version. Your settings and data stay.
 
 ## Requirements
 

@@ -205,10 +205,10 @@ To stop it, turn off **Show What's new after updates** in Settings → General. 
 
 Betas are on npm's `beta` dist-tag: `paseo plugin install npm:paseo-follow-up@beta`.
 
-Installed from Paseo's plugin list? Updates, the Beta channel and rollback work the same. Paseo itself only moves a
-plugin-list copy to the version the list has reviewed, so the first update Follow-up installs reinstalls it from npm
-under the same name; your settings and tracked work stay, and Settings → General says so before it happens. If that
-update fails, Follow-up goes back to the plugin-list copy.
+Installed from Paseo's plugin list? You get the versions that list has reviewed, and hear about each when it's there. A
+version can be on npm for a while before that. For those and for betas, press **Move to npm** in Settings → General; it
+says what changes first, and your settings and tracked work stay. If a reviewed version fails, Follow-up goes back to the
+old one, which then comes from npm until the list has a newer version. It never tries the failed one again.
 
 A copy run from a Git checkout or a local folder can't update itself. Settings → General still shows the update
 settings, greyed out, with the one command that reinstalls Follow-up from npm:

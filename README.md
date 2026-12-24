@@ -25,10 +25,10 @@ your attention instead. The work comes to you, in one place, ranked.
 paseo plugin install npm:paseo-follow-up
 ```
 
-Installing from Paseo's plugin list (`paseo plugin install tomgrin10/follow-up`, or Install on its page) works the same
-way: both get updates, the Beta channel and rollback. Follow-up tells you when a new version is out and you install it;
-it updates on its own only once you turn on Install automatically, in setup or Settings → General. The first update on a
-plugin-list copy switches it to npm, keeping its settings and data, so later versions don't wait for the list's review.
+Or install it from Paseo's plugin list (`paseo plugin install tomgrin10/follow-up`, or Install on its page). That copy gets
+only the versions Paseo's team has reviewed; betas and the newest releases come from npm, and **Move to npm** in Settings →
+General switches it. Either way Follow-up tells you when a new version is out and you install it, and it goes back if the
+new version fails. It updates on its own only once you turn on Install automatically, in setup or Settings → General.
 
 npm and Paseo's plugin list are the supported installs. A Git URL isn't: the repository doesn't hold the built files. To
 run it from source, clone it, run `npm install` in the clone, then `paseo plugin install <folder>`.
