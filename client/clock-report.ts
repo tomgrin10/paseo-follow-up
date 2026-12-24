@@ -8,6 +8,11 @@ import { afterFirstPaint } from "../shared/first-paint";
 
 /** Presses closer together than this read the device's zone once: typing costs a comparison per key. */
 export const CLOCK_CHECK_MS = 60_000;
+/**
+ * An unchanged zone goes again on a press this long after the last accepted report: another device, or a check that
+ * clicks on a UTC server, may have set its own since, and the device in use wins back within the hour.
+ */
+export const CLOCK_AGAIN_MS = 3_600_000;
 /** The waits before a failed report goes again (the host may be unreachable for a while); then the next press starts over. */
 export const CLOCK_RETRY_MS = [5_000, 30_000, 120_000, 600_000] as const;
 
@@ -18,15 +23,17 @@ type Deps = {
 };
 const deviceZone = (): string | undefined => { try { return Intl.DateTimeFormat().resolvedOptions().timeZone; } catch { return undefined; } };
 
-/** `use`: call it on every press. It sends the zone when it isn't the last one the worker answered for. */
+/** `use`: call it on every press. It sends the zone when it changed, or when the last accepted report is over an hour old. */
 export function clockReport({ send, zone = deviceZone, now = Date.now, setTimeout: later = (fn, ms) => setTimeout(fn, ms), clearTimeout: drop = id => clearTimeout(id as never) }: Deps): { use(): void; stop(): void } {
-  let settled: string | null = null; // accepted, or a name the worker refused: neither is sent again
+  let accepted: { zone: string; at: number } | null = null;
+  let refused: string | null = null; // a name the worker doesn't know: never sent again
   let checkedAt = -Infinity, busy = false, stopped = false, timer: unknown = null;
   const run = (attempt: number, ms: number) => { timer = later(() => { timer = null; report(attempt); }, ms); };
   const report = (attempt: number) => {
     const at = zone();
-    if (!at || at === settled) { busy = false; return; }
-    send(at).then(() => { settled = at; busy = false; }, () => {
+    const fresh = accepted !== null && accepted.zone === at && Math.abs(now() - accepted.at) <= CLOCK_AGAIN_MS;
+    if (!at || at === refused || fresh) { busy = false; return; }
+    send(at).then(r => { if (r.ok) accepted = { zone: at, at: now() }; else refused = at; busy = false; }, () => {
       const wait = CLOCK_RETRY_MS[attempt];
       if (stopped || wait === undefined) { busy = false; return; }
       run(attempt + 1, wait);

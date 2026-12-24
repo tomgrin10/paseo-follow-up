@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { existsSync, readFileSync } from "node:fs";
 import { readFile, stat, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import { CLOCK_CHECK_MS, CLOCK_RETRY_MS, clockReport, onDomUse, onForeground } from "../client/clock-report";
+import { CLOCK_AGAIN_MS, CLOCK_CHECK_MS, CLOCK_RETRY_MS, clockReport, onDomUse, onForeground } from "../client/clock-report";
 import { DeviceZoneStore } from "../server/device-zone";
 import { slowFsync } from "./support/slow-disk";
 import { tempDir, testStore } from "./support/store-temp-dir";
@@ -62,7 +62,7 @@ test("the-clock-comes-from-real-use: events a page's script made don't count", a
   assert.deepEqual(d.sent, []);
 });
 
-test("the-clock-comes-from-real-use: an unchanged zone is sent once; a changed one with the next press", async () => {
+test("the-clock-comes-from-real-use: an unchanged zone is sent once within the hour; a changed one with the next press", async () => {
   const d = device();
   d.fire("keydown"); await d.pass();
   for (let i = 0; i < 50; i++) { d.fire("pointerdown"); await d.pass(CLOCK_CHECK_MS); }
@@ -71,6 +71,19 @@ test("the-clock-comes-from-real-use: an unchanged zone is sent once; a changed o
   assert.equal(d.sent.length, 1, "a change alone, with nobody there, sends nothing");
   d.fire("keydown"); await d.pass();
   assert.deepEqual(d.sent, ["Europe/Lisbon", "Asia/Tokyo"]);
+});
+
+test("the-clock-comes-from-real-use: the device in use wins within the hour, though its own zone never changed", async () => {
+  let worker = "";
+  const a = device("Europe/Lisbon"), b = device("UTC");
+  for (const d of [a, b]) d.reply = async () => { worker = d.sent.at(-1)!; return { ok: true }; };
+  a.fire("keydown"); await a.pass(); assert.equal(worker, "Europe/Lisbon");
+  b.fire("pointerdown"); await b.pass(); assert.equal(worker, "UTC", "a check that clicks on a UTC server");
+  await a.pass(CLOCK_AGAIN_MS); assert.equal(worker, "UTC", "nobody at A yet");
+  await a.pass(1); a.fire("keydown"); await a.pass();
+  assert.equal(worker, "Europe/Lisbon");
+  await a.pass(CLOCK_CHECK_MS); a.fire("keydown"); await a.pass();
+  assert.equal(a.sent.length, 2, "then quiet for another hour");
 });
 
 test("the-clock-comes-from-real-use: typing reads the clock's zone at most once per CLOCK_CHECK_MS", async () => {
@@ -106,6 +119,8 @@ test("the-clock-comes-from-real-use: a retry sends the zone the device is in by 
   assert.deepEqual(d.sent, ["Europe/Lisbon", "Asia/Tokyo"]);
   await d.pass(CLOCK_CHECK_MS); d.fire("keydown"); await d.pass();
   assert.equal(d.sent.length, 2, "the worker doesn't know that name; the same answer would come back");
+  await d.pass(2 * CLOCK_AGAIN_MS); d.fire("keydown"); await d.pass();
+  assert.equal(d.sent.length, 2, "not an hour later either");
 });
 
 test("the-clock-comes-from-real-use: the listeners are passive and seen first, and stop takes them and the retry away", async () => {
