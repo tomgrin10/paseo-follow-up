@@ -957,7 +957,8 @@ card beside a question list.
   list or error) ends without a turn_end event or a brief step (`Inbox.turnEnded`), and on a provider without hooks
   without a turn-end check (`TurnEnd.turnEnded`, `server/turn-end.ts`); a developer's `/compact` starts the turn as
   automation, so it answers nothing (`isCompactCommand`, `shared/status.ts`). The open brief and its flag stay as they
-  were. An empty turn read, or a turn whose only content is a plugin's or Follow-up's message, is still handled as
+  were. An earlier failed `/compact`'s words, repeated behind one that worked (`earlierCompactWords`), aren't a reply.
+  An empty turn read, or a turn whose only content is a plugin's or Follow-up's message, is still handled as
   before: nothing there proves the agent did no work.
 - **One reviewers ask per PR** (`one-reviewers-ask-per-pr`). The "has no reviewers" row names whom Follow-up
   suggests (`suggestedReviewers`: the repository's or default reviewers minus the author) in the brief's own words,

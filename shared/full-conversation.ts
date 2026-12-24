@@ -36,6 +36,15 @@ export function compactionFailed(items: readonly unknown[]): boolean {
   const own = (items as readonly Item[]).filter(i => i && !isPrompt(i));
   return own.some(i => typeof i.text === "string" && COMPACT_SAID.test(i.text)) && own.every(i => isQuiet(i) || i.type === "compaction");
 }
+/**
+ * Claude Code can repeat its answer to an earlier failed /compact behind one that worked. In a turn that did nothing but
+ * compact, these words behind the completed compaction aren't the agent's; behind anybody's message they are its failure.
+ */
+export function earlierCompactWords(items: readonly unknown[], at: number): boolean {
+  const all = items as readonly (Item | null)[], item = all[at];
+  if (item?.type !== "assistant_message" || typeof item.text !== "string" || item.text.length >= 300 || !COMPACT_SAID.test(item.text)) return false;
+  return all.slice(0, at).some(i => i?.type === "compaction" && i.status === "completed") && all.every(i => !i || !isPrompt(i) || i.type === "user_message" && typeof i.text === "string" && isCompactCommand(i.text));
+}
 /** Rows that say nothing about whether the agent did something: errors and other plugins' cards. */
 const isQuiet = (item: Item) => isErrorRow(item) || isStoppedNote(item) || item.type === "plugin" || typeof item.pluginId === "string";
 
