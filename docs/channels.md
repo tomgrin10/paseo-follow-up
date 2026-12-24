@@ -301,12 +301,27 @@ itself, without AI (`a-line-message-is-kept-until-answered`, `server/line-owed.t
 
 ### Decisions
 
-A decision asked while the developer is on Telegram is answered there (`a-decision-asked-on-telegram-is-answered-there`,
-`server/telegram-decisions.ts`):
+Agents don't post their decisions on a line. The Assistant gets them and puts them to the developer in its own words
+(`decisions-go-through-the-assistant`, `server/decision-bundle.ts`), on Slack and Telegram alike:
 
-- **Which go.** A question an agent opens (`ask_question`, a `needs_you` decision) while it handles a request asked on
-  Telegram goes to that request's chat. With the `questions` setting on (off by default), any open question goes to
-  the chat that wrote last, while the developer wrote there in the last 30 minutes.
+- **Which.** A question an agent opens (`ask_question`, a `needs_you` decision) while it handles a request asked on a
+  line, or in work the Assistant handed over from there. With Telegram's `questions` setting on (off by default), also
+  any other open one while the developer wrote there in the last 30 minutes. Every other question stays in Paseo.
+- **Together.** A line's decisions are collected for two minutes from the first. What was answered, withdrawn or put
+  off meanwhile drops out; the rest is one notice, so one Assistant turn and no other model run.
+- **What it gets.** Per question: its id, workspace and agent, Slack's thread, the whole question with its options and
+  the agent's pick, the PRs and pages it names, its cards, whether it has a text to send, and its link in Paseo
+  (`server/decision-links.ts`, `shared/decision-report.ts`). All of the agent's words are on `[thread] ` lines (invariant 1282). `send_to_agent`
+  takes a thread the notice names, so a question back to an agent keeps its place.
+- **Kept.** `decision-bundle.json` holds what waits, and is gone when nothing does. The notice's key is on disk before
+  it is handed over, so a restart never tells it twice. From there it is kept like an answer ([above](#assistant-out)).
+- **Told once.** A decision in handed-over work that goes this way gets no second word that points at its card.
+- **No Assistant here** (off, on another host, never started), or the Assistant's own question: it goes to the line
+  itself, as below.
+- **Off is zero work.** Without a decision for a line the module is never loaded.
+
+One that goes to the line itself (`a-decision-asked-on-telegram-is-answered-there`, `server/telegram-decisions.ts`):
+
 - **One message, a button per option.** The title, the question and the lettered options, the agent's pick marked
   "(Recommended)" as on the card, through `TelegramInbound.reply` (the filter, once per key
   `decision:<workspace>:<question>`, quoting the developer's message when it answers a request); every button label
@@ -537,7 +552,8 @@ or at start when `slack/inbound.json` is there; with the switch off it never loa
   with the switch.
 - **Answers come back to the Assistant** ([above](#answers-come-back)), which answers in the thread the question was
   asked in. Where that is stays in `slack/relays.json` for the decisions.
-- **Decisions** asked while handling such a question go there as a message with one Block Kit button per option
+- **Decisions** asked while handling such a question reach the Assistant ([above](#decisions)). One that goes to the
+  line itself is a message in the request's thread with one Block Kit button per option
   (value `qa:<token>:<letter>`, the same `ChannelDecisions` as Telegram's, its state in `slack/decisions.json`), in
   rows of 25 so every option is pressable. A press or a typed letter in the request's thread answers it as the card
   does (a reply there carries the thread's root, `threadOf`); other words in that thread go to the agent as a message.

@@ -333,3 +333,13 @@ test("with nothing owed there is no file and no timer", async t => {
   const { f, look } = await fixture(t);
   await look(); await assert.rejects(readFile(join(f.dir, OWED_FILE)));
 });
+
+test("decisions: kept like an answer, and the plain lines say it's a decision", async t => {
+  const { f, message, take, reach, end, pass } = await fixture(t);
+  const m = message(1, { key: "decisions:slack:ws-export:Q1", notice: true, text: "Follow-up notice: open decisions for the developer, asked on Slack:\nQ1:" });
+  await take(m); await reach(m.key);
+  await end("failed", QUOTA);
+  await pass(OWED_SETTLE_MS);
+  assert.match(f.said[0]!.text, /A decision you're needed for is here, and you get it/);
+  assert.doesNotMatch(f.said[0]!.text, /answer you asked for/);
+});

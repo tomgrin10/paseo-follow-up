@@ -12,7 +12,8 @@
 //   - `mcp`: on a prompt that names `follow_workspace_status`, the tools listed by every http MCP server it was given
 //     and the result of calling that tool on the server that lists it.
 // FAKE_ACP_CONTROL names a JSON file read at every prompt: `{"error": "<text>"}` fails the turn with that text,
-// `{"errorAfter": "<text>"}` fails it after the tool call its prompt asked for, and `{"hold": true}` keeps it running until the file says otherwise or the turn is cancelled.
+// `{"errorAfter": "<text>"}` fails it after the tool call its prompt asked for, and `{"hold": true}` keeps it running until the file says otherwise or the turn is cancelled;
+// `{"holdIf": "<text>"}` holds only a turn whose prompt has that text.
 // Used by scripts/check-multi-host.mjs and scripts/check-assistant-out.mjs.
 import { appendFileSync, readFileSync } from "node:fs";
 import { createInterface } from "node:readline";
@@ -68,7 +69,8 @@ async function prompt(id, params) {
   const text = (params.prompt ?? []).filter(b => b.type === "text").map(b => b.text).join("\n");
   record("prompt", { sessionId: params.sessionId, text, blocks: params.prompt?.length ?? 0 });
   cancelled.delete(params.sessionId);
-  while (control().hold && !cancelled.has(params.sessionId)) await new Promise(r => setTimeout(r, 100));
+  const held = c => c.hold || c.holdIf && text.includes(c.holdIf);
+  while (held(control()) && !cancelled.has(params.sessionId)) await new Promise(r => setTimeout(r, 100));
   if (cancelled.delete(params.sessionId)) { send({ id, result: { stopReason: "cancelled" } }); return; }
   if (control().error) throw new Error(control().error);
   let reply = "Fake ACP agent: nothing to do.";

@@ -5,9 +5,11 @@
 // had written: the line says it stopped before it finished, and the message goes again without a second answer. Stopped
 // twice: it isn't sent a third time, one line says so, and the next message is answered. Written during a
 // turn on something else, which Paseo stops for it here (this provider can't take a message mid-turn): only the answer.
+// First, with the Assistant fine (decisions-go-through-the-assistant): two agents it asked, each for a question of its own
+// (on Slack in its own thread), open a decision each. Neither is posted on the line; the Assistant gets one notice with both.
 // Waiting behind a turn is check-lines.mjs's, with a provider that takes one. Waits run at a tenth of their length (FOLLOW_UP_QUEUE_TIME_SCALE). Every name, id and token is invented.
 //   HARNESS_PASEO=system ~/paseo-harness/tools/harness-slot node scripts/check-assistant-out.mjs [--pack <tgz>]
-//     [--only slack|telegram] --out <dir>
+//     [--only slack|telegram] [--just decisions] --out <dir>
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
 import { openSync, promises as fs } from "node:fs";
@@ -25,7 +27,7 @@ import { fakeTelegram } from "../tests/support/fake-telegram.ts";
 await harness();
 const exec = promisify(execFile), argv = process.argv.slice(2);
 const arg = (name, fallback) => { const i = argv.indexOf(name); return i >= 0 ? argv[i + 1] : fallback; };
-const root = await fs.mkdtemp(join(tmpdir(), "follow-assistant-out-")), out = resolve(arg("--out", join(root, "evidence"))), only = arg("--only", null);
+const root = await fs.mkdtemp(join(tmpdir(), "follow-assistant-out-")), out = resolve(arg("--out", join(root, "evidence"))), only = arg("--only", null), just = arg("--just", null);
 const home = join(root, "home"), bin = join(root, "bin"), control = join(root, "control.json"), record = join(out, "assistant.jsonl"), logFile = join(out, "daemon.log");
 for (const dir of [home, bin, out]) await fs.mkdir(dir, { recursive: true });
 const log = (event, data = {}) => console.log(JSON.stringify({ event, ...data }));
@@ -67,6 +69,7 @@ const LINES = {
 const assistant = async () => { const id = (await call("follow.overseer-status", {})).agentId; return id ? { id, status: (await client.fetchAgent(id))?.agent?.status } : null; };
 const until = (what, fn, baseMs = 90_000) => waitUntil(what, fn, { baseMs });
 let n = 0;
+const agents = [{ name: "Acme export", what: "export" }, { name: "Acme billing", what: "invoice" }];
 /** One outage: `before` breaks the Assistant, the developer writes, the line must say `why`, `after` mends it. */
 async function outage(name, what, why, { before, during, after }) {
   const line = LINES[name], from = line.said().length, words = `Done with ${what} on ${name}.`;
@@ -86,6 +89,26 @@ async function outage(name, what, why, { before, during, after }) {
   assert.equal(all.length, why ? 2 : 1, `${name}, ${what}: one line and one answer`);
   if (!why) assert.equal(tries, 1, `${name}, ${what}: sent once`);
   if (asked && said) assert.equal(said.thread, asked, `${name}, ${what}: in the message's thread`);
+}
+
+/** Two agents, each asked something from this line, open a decision: one notice to the Assistant, nothing on the line. */
+async function decisions(name) {
+  const line = LINES[name], from = line.said().length, asked = [], titles = agents.map(a => `Which ${a.what} on ${name}?`);
+  await assistantIs({ holdIf: "context_reply {requestId" }); // the agents, not the Assistant: both asked before either decides
+  for (const [i, a] of agents.entries()) {
+    const ask = `follow_ask_question ${JSON.stringify({ title: titles[i], question: `The ${a.what} can go two ways.`, options: [{ letter: "A", label: "Keep it" }, { letter: "B", label: "Change it" }], recommend: "B" })}`;
+    asked.push(line.write(`Please call follow_send_to_agent ${JSON.stringify({ agentId: a.id, question: true, text: `Please call ${ask}` })}`));
+    await until(`${name}: ${a.name} has the question`, async () => (await prompts()).some(t => t.includes("context_reply {requestId") && t.includes(titles[i])));
+  }
+  await assistantIs({});
+  const about = async () => (await prompts()).filter(t => t.startsWith("Follow-up notice: open decisions for the developer") && titles.some(x => t.includes(x)));
+  await until(`${name}: the Assistant hears of them`, async () => (await about()).length, 120_000);
+  await new Promise(r => setTimeout(r, 15_000)); // past another bundle's wait
+  const notices = await about(), r = { line: name, what: "two decisions", asked, notices, all: line.said().slice(from) };
+  report.cases.push(r); log("decisions", r);
+  assert.equal(notices.length, 1, `${name}: one notice`);
+  for (const [i, a] of agents.entries()) { assert.ok(notices[0].includes(`${a.name} (workspace ${a.workspaceId}, agent ${a.id}): ${titles[i]}`)); if (asked[i]) assert.match(notices[0], new RegExp(`\\nQ\\d+, asked in thread ${asked[i]}:\\n`)); }
+  assert.deepEqual(r.all, [], `${name}: no agent posts there itself`);
 }
 
 /** What was sent to it for the message `answer-<k>`. */
@@ -144,9 +167,18 @@ try {
   client = new DaemonClient({ url, clientId: "follow-assistant-out", clientType: "cli", reconnect: { enabled: false }, suppressSendErrors: true });
   await client.connect();
   await until("Follow-up answers", () => call("follow.overseer-start", {}).then(() => true, () => false));
+  for (const a of agents) {
+    const cwd = join(root, a.what); await fs.mkdir(cwd);
+    const { workspace } = await client.createWorkspace({ source: { kind: "directory", path: cwd }, title: a.name });
+    a.workspaceId = workspace.id; a.id = (await client.createAgent({ provider: "acme-acp", model: "acme-1", cwd, workspaceId: workspace.id, title: `${a.name} agent` })).id;
+    await call("follow.refresh", {}).catch(() => {});
+    await until(`${a.name} is followed`, () => call("follow.activate", { workspaceId: workspace.id }).then(() => true, () => false));
+  }
   for (const name of Object.keys(LINES)) if (!only || only === name) {
     await LINES[name].connect();
     await until(`${name}: the Assistant is idle`, async () => { const a = await assistant(); return a && a.status !== "running"; });
+    await decisions(name);
+    if (just === "decisions") continue;
     await outage(name, "out of usage", /^The Assistant is out of Claude usage\. Your message is kept/, { before: () => assistantIs({ error: "Claude AI usage limit reached|1800000000" }), after: () => assistantIs({}) });
     await outage(name, "stopped", /^The Assistant was stopped before it answered\. Your message is kept/, {
       before: () => assistantIs({ hold: true }),

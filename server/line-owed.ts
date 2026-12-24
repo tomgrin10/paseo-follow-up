@@ -27,12 +27,12 @@ import { writeFileAtomic } from "./atomic-write";
  * no timer, and without a line nothing here is loaded or read.
  */
 export type OwedMessage = {
-  /** The message's key in the queue: the line's batch key, or an answer's (server/answers-back.ts). */
+  /** The message's key in the queue: the line's batch key, an answer's (server/answers-back.ts) or decisions' (server/decision-bundle.ts). */
   key: string; line: ChannelId;
   /** The conversation on the line (a Slack DM, a Telegram chat) and Slack's thread, for the plain line. */
   chat: string | null; thread: string | null;
   text: string; images: ImageRef[];
-  /** One of Follow-up's notices about something they asked there (an agent's answer), not their own words. */
+  /** One of Follow-up's notices about something they asked there (an agent's answer, a decision), not their own words. */
   notice?: true;
 };
 type Stopped = { at: number; kind: "failed" | "canceled" | "unseen"; why: string | null; provider: string | null; until: number | null; planned: boolean; /** Follow-up's own next message stopped it, nobody did. */ ours?: true };
@@ -96,6 +96,8 @@ const MINUTE = 60_000, GUARD_CHECK_MS = 5 * MINUTE, KEPT = 200;
 export const AGAIN_LINE = `${THREAD_MARK}Follow-up sends this again: your turn on it stopped before it finished. Don't repeat what you already did or wrote; if you had already answered in full, write nothing more.`;
 export const againText = (text: string): string => { const at = text.indexOf("\n"); return at < 0 ? `${text}\n${AGAIN_LINE}` : `${text.slice(0, at)}\n\n${AGAIN_LINE}\n${text.slice(at + 1)}`; };
 const GIVEN_UP = "owed:stopped:";
+/** Open decisions on their way to the Assistant (server/decision-bundle.ts), by their key. */
+const decides = (o: Owed) => o.key.startsWith("decisions:");
 const againKey = (o: Owed) => o.again ? `${o.key}:again:${o.again}` : o.key;
 
 export class LineOwed {
@@ -153,7 +155,8 @@ export class LineOwed {
     if (o.stopped?.kind !== "canceled" || o.stopped.ours) return false;
     o.stops = (o.stops ?? 0) + 1;
     if (o.stops < 2) return false;
-    const text = o.notice ? "The Assistant was stopped again before it told you an answer you asked for, so the answer isn't sent to it again. Ask it again to get it."
+    const text = decides(o) ? "The Assistant was stopped again before it told you about a decision you're needed for, so it isn't sent to it again. The decision is in Needs you in Paseo."
+      : o.notice ? "The Assistant was stopped again before it told you an answer you asked for, so the answer isn't sent to it again. Ask it again to get it."
       : "The Assistant was stopped again before it answered, so your message isn't sent to it again. Write again to have it answered.";
     if (!s.lines.some(l => l.line === o.line && l.chat === o.chat && l.thread === o.thread && l.text === text)) this.say(s, o, `${GIVEN_UP}${againKey(o)}`, text);
     s.outage = null; // nothing of it goes again by itself: the next message that can't be answered says so anew
@@ -297,7 +300,7 @@ export class LineOwed {
     if (s.outage.told.includes(o.line)) return;
     s.outage.told.push(o.line);
     const when = until !== null ? this.when(until) : null;
-    const kept = o.notice ? "An answer you asked for is here, and you get it" : `Your message is kept, and it gets ${o.spoke ? "finished" : "answered"}`;
+    const kept = decides(o) ? "A decision you're needed for is here, and you get it" : o.notice ? "An answer you asked for is here, and you get it" : `Your message is kept, and it gets ${o.spoke ? "finished" : "answered"}`;
     this.say(s, o, `owed:${s.outage.at}:${o.line}`, [
       /\.$/.test(why) ? why : `${why}${when ? ` until ${when}` : ""}${o.spoke ? `${when ? "," : ""} and stopped before it finished` : ""}.`,
       `${kept} ${when ? "then" : "once the Assistant can"}${due !== null ? ` (next try ${this.when(due, true)})` : ""}.`,
