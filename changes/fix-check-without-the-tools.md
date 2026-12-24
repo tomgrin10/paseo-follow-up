@@ -1,0 +1,1 @@
+- The turn-end check now also works for an agent that started without Follow-up's tools, which happens when Codex starts on a busy computer: it says how to do the same another way.

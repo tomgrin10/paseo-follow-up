@@ -141,7 +141,7 @@ import { CodexHooks } from "./server/codex-hooks";
 import { NO_SESSION, withSessionMcp } from "./server/session-mcp";
 import { attachableTools, nativeTools, nativeToolsAvailable, PREFIX, toolDelivery, type Invoke, type Live } from "./server/native-tools";
 import { openFlags, sessionToolsPath, sessionToolsRecord, sweepSessionFiles } from "./server/session-tools";
-import { restartNoticeFor, sessionToolsFor, type SessionToolsRecord } from "./shared/turn-checks.mjs";
+import { restartNoticeFor, sessionToolsFor, toolsUnproven, type SessionToolsRecord } from "./shared/turn-checks.mjs";
 import { compact, teach } from "./server/mcp.mjs";
 import { listsTasks } from "./shared/task-dup";
 import { cardHeld, openAskOf, pointsRefusal } from "./shared/points-at";
@@ -1165,13 +1165,14 @@ export default function contribute(host: PluginServerContext) {
       const entry = scopes({ workspaces: [w] } as unknown as Parameters<typeof scopes>[0], undefined, Date.now(), x => outsideRuns.file(x.id))[agentId] ?? null;
       const json = (name: string) => readFile(join(directory, "hook-state", name), "utf8").then(t => JSON.parse(t) as Record<string, unknown>, () => null);
       const synced = await json(`sync-${agentId}.json`);
+      const toolsRecord = /^[\w-]+$/.test(agentId) ? await json(`tools-${agentId}.json`) : null;
       const called = await json(`needs-you-${agentId}.json`) as NeedsYouRecord | null;
       const receipt = /^[\w-]+$/.test(w.id) ? await json(`task-nudges-${w.id}.json`) : null;
       const settings = await inboxSettings();
       return {
         entry, receipt: (receipt ?? {}) as never,
         // Invariant 921: only what this session can call now (its record at open, for the role it has now).
-        tools: sessionToolsFor(/^[\w-]+$/.test(agentId) ? await json(`tools-${agentId}.json`) : null, entry?.role ?? null),
+        tools: sessionToolsFor(toolsRecord, entry?.role ?? null), unproven: toolsUnproven(toolsRecord),
         syncedAt: synced && synced.workspaceId === w.id && typeof synced.at === "number" ? synced.at : null,
         needsYouAt: typeof called?.at === "number" ? called.at : null,
         nudge: settings.enable_inbox === true && settings.enable_brief_nudge === true && !inbox.pendingPermissions().includes(agentId),
@@ -1537,6 +1538,13 @@ export default function contribute(host: PluginServerContext) {
   const recordSessionTools = async (agentId: string, record: ReturnType<typeof sessionToolsRecord>) => {
     if (/^[\w-]+$/.test(agentId)) await writeFileAtomic(join(directory, sessionToolsPath(agentId)), JSON.stringify(record), { mode: 0o600 }).catch(() => undefined);
   };
+  /** Invariant 1378: agents whose session called none of its Follow-up tools yet; the first call takes `proven: false` off its record. */
+  const unproven = new Set<string>();
+  const prove = async (agentId: string) => {
+    if (!unproven.delete(agentId)) return;
+    const { proven: _, ...record } = await readFile(join(directory, sessionToolsPath(agentId)), "utf8").then(t => JSON.parse(t) as SessionToolsRecord, () => ({ byRole: null }) as never);
+    if (record.byRole) await recordSessionTools(agentId, record);
+  };
   /** `promotable`: a root agent that isn't main at open while the inbox is on; it gets needs_you attached for a promotion (openFlags). */
   const withTools = async <R extends Parameters<typeof withSessionMcp>[0]>(launch: R, recovery: boolean, brief: string | null, root: boolean, overseer = false, linked = false, promotable = false): Promise<R> => {
     // a-user-level-file-is-shared-by-every-daemon: the provider hooks in the user's settings run for every daemon's
@@ -1556,8 +1564,9 @@ export default function contribute(host: PluginServerContext) {
       const flags = { ...openFlags({ recovery, root, overseer, inbox: promotable, mainBrief: !!brief, off: agentText.featuresOff(await agentSwitches()) }), ...(linked ? { linked: true } : {}) };
       const env = { ...request.env, FOLLOW_UP_TOOLS: "native", FOLLOW_UP_PROVIDER: baseProvider(request.provider), ...(flags.root ? { FOLLOW_UP_ROOT: "1" } : {}), ...(flags.overseer ? { FOLLOW_UP_OVERSEER: "1" } : {}) };
       if (/^[\w-]+$/.test(request.agentId)) await writeFile(join(directory, "hook-state", `native-${request.agentId}.json`), JSON.stringify({ instance: toolsInstance.id }), { mode: 0o600 }).catch(() => undefined);
-      await recordSessionTools(request.agentId, sessionToolsRecord(flags, true, blockedTools(openCapabilities(request), attachableTools(flags).map(t => PREFIX + t[0]))));
-      return { ...request, env, tools: [...request.tools, ...nativeTools(flags, live, invoke, workflowSummary([...knownRepos(await store.snapshot())].map(r => prWorkflow.agentMode(r))), agentId => changedLead?.(agentId) ?? Promise.resolve(null))] };
+      if (request.env.FOLLOW_UP_CLI) unproven.add(request.agentId); else unproven.delete(request.agentId);
+      await recordSessionTools(request.agentId, { ...sessionToolsRecord(flags, true, blockedTools(openCapabilities(request), attachableTools(flags).map(t => PREFIX + t[0]))), ...(request.env.FOLLOW_UP_CLI ? { proven: false as const } : {}) });
+      return { ...request, env, tools: [...request.tools, ...nativeTools(flags, async id => { await prove(id); return live(id); }, invoke, workflowSummary([...knownRepos(await store.snapshot())].map(r => prWorkflow.agentMode(r))), agentId => changedLead?.(agentId) ?? Promise.resolve(null))] };
     }
     // A linked agent's tools are native only (a-hand-off-carries-its-task): without Paseo's agent MCP it gets none.
     if (linked) return launch;

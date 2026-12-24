@@ -7,7 +7,7 @@
  * Plain JS that imports only ./agent-text.mjs, so scripts/build.mjs can inline it into the hook (types:
  * turn-checks.d.mts). Internal helpers carry a `tc` prefix so the inlined copy can't collide with the file it lands in.
  */
-import { UPDATES_SHOWN, closedHeader, doneRollupLine, dueHeader, named, nothingMovingAsk, nothingMovingHeader, restartToolsLine, ownerDueHeader, ownerDueUpdateHeader, nudgeReasonFor, stillOpenLine, stopReason, syncBookkeeping, syncCall, turnEndPrefix } from "./agent-text.mjs";
+import { TOOLS_MISSING_LINE, UPDATES_SHOWN, closedHeader, doneRollupLine, dueHeader, named, nothingMovingAsk, nothingMovingHeader, restartToolsLine, ownerDueHeader, ownerDueUpdateHeader, nudgeReasonFor, stillOpenLine, stopReason, syncBookkeeping, syncCall, turnEndPrefix } from "./agent-text.mjs";
 
 const tcRecord = v => typeof v === "object" && v !== null && !Array.isArray(v);
 const tcAsks = v => tcRecord(v) && typeof v.question === "string" && v.question.trim().length > 0 && Array.isArray(v.options) && v.options.length > 0;
@@ -421,6 +421,11 @@ export function restartNoticeFor(record, role, { inbox = true, native = true } =
   const names = Array.isArray(list) ? list.filter(n => typeof n === "string" && (inbox || n !== "needs_you")) : [];
   return names.length ? { text: named(restartToolsLine(names), native), told: [...told, key] } : null;
 }
+/**
+ * Invariant 1378, a-check-works-without-the-tools: no Follow-up tool was called in this session yet, so it may not have
+ * them, whatever its open attached; a check then names the bridge too (TOOLS_MISSING_LINE).
+ */
+export const toolsUnproven = record => !!record && typeof record === "object" && record.proven === false;
 export function sessionToolsFor(record, role) {
   const byRole = record && typeof record === "object" ? record.byRole : null;
   const list = byRole && typeof byRole === "object" ? byRole[role ?? "untracked"] : null;
@@ -434,13 +439,14 @@ export const ownerBlock = (owner, native, updatesHeard = false) => [owner.lines.
 export const dueBlock = (lines, native) => named(dueHeader, native) + "\n" + lines.map(l => `- ${l}`).join("\n");
 
 /** The turn-end message a provider without the hook gets (server/turn-end.ts): one message, its first line the prefix. */
-export function turnEndMessage(d, native = true) {
+export function turnEndMessage(d, native = true, unproven = false) {
   const parts = [
     d.due.length ? dueBlock(d.due, native) : null,
     d.sync ? `${stopReason} ${syncBookkeeping} ${named(syncCall, native)}` : null,
     d.nudge ? named(nudgeReasonFor(d.nudgeTasks !== false), native) : null,
     d.stillOpen?.length ? named(stillOpenLine(d.stillOpen), native) : null,
   ].filter(Boolean);
+  if (parts.length && unproven) parts.push(TOOLS_MISSING_LINE);
   return `${turnEndPrefix} your turn ended with this still open. Handle it, then stop without repeating your reply.\n\n${parts.join("\n\n")}`;
 }
 

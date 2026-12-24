@@ -3,6 +3,7 @@ export type Workflow = { mode?: string; reviewFix?: string | null; noReview?: bo
 export const TOOL_NAMES: string[];
 export function named(text: string, isNative: boolean): string;
 export const detachedNotice: string;
+export const TOOLS_MISSING_LINE: string;
 export const quietInstruction: string;
 export const REPORT_LINE: string;
 export const stopReason: string;

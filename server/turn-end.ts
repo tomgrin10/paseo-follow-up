@@ -73,6 +73,8 @@ export type TurnEndInput = {
    * shared/turn-checks.mjs sessionToolsFor); a check never asks for one it lacks. Null or absent: not recorded.
    */
   tools?: readonly string[] | null;
+  /** Invariant 1378: no Follow-up tool was called in this session yet, so the message names the bridge too. */
+  unproven?: boolean;
 };
 
 /** What leads a turn-end message that carries the session's instructions (TurnEndInput.instructions). */
@@ -149,7 +151,7 @@ export function turnEndCheck(i: TurnEndInput): { text: string | null; receipt: N
   });
   const told = i.instructions ? `${INSTRUCTIONS_LEAD}\n\n${i.instructions}` : null;
   if (!d.any) return told ? { text: `${TURN_END_PREFIX} nothing is due now; stop without repeating your reply.\n\n${told}`, receipt: null } : { text: null, receipt: null };
-  return { text: [turnEndMessage(d), i.runLine, told].filter(Boolean).join("\n\n"), receipt: d.receipt };
+  return { text: [turnEndMessage(d, true, i.unproven), i.runLine, told].filter(Boolean).join("\n\n"), receipt: d.receipt };
 }
 
 /** The queue id of a turn-end check, so the queue can tell one apart (`turnEndDelivery`). */
