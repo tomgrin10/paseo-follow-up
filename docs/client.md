@@ -80,7 +80,7 @@ still controls focus. `tests/move-testids.test.ts` pins the strings, every rende
   text (`plain`, a search hit's `marks`, `numberOfLines` of 3 or fewer) stays one `<Text>`: marks styled, blocks run
   inline. Longer text, and any given `markdown={colors}` (the theme's code and quote tints; without it a neutral
   grey), lays out its blocks, and `numberOfLines` bounds the whole block. A laid-out fenced code block has a Copy
-  button that copies the whole block, a clamped one too (`CopyCode`, invariant 362). Card text reads its marks with the same
+  that copies the whole block, a clamped one too. Draw any selectable monospace text in a `CopyBlock` (`client/copy-text.tsx`, invariants 362 and 1250): the box with the copy icon of Paseo's own code blocks (invariant 1285). Card text reads its marks with the same
   `parseInline` (`tests/markdown.test.ts`). The `style` a caller passes is text props for the words and layout for
   the outer element once (`splitStyle`, invariant 192): pass `flex: 1` or a `paddingLeft` freely, it never reaches a
   list marker or a block inside.
@@ -136,6 +136,7 @@ still controls focus. `tests/move-testids.test.ts` pins the strings, every rende
 | `client/more-context.tsx` | More context for every question surface ([needs-you.md](needs-you.md#more-context)): `MorePanel`, `MoveResult` and `ContextAnswer` (Catch up's), and `QuestionMoreContext`, the quiet link `QuestionBody` draws on an open question outside Catch up. Reads the asks from one store, Home's extras (`setContextSource`, set in `index.client.tsx`), or the fleet's while one is drawn (`client/context-source.ts`). |
 | `client/motion.tsx`, `client/settings-skeleton.tsx`, `client/page-skeleton.tsx` | The shared loading set ([Loading states](#loading-states), invariant 819): `Skeleton`, `SkeletonText`, `SkeletonRows`, `AfterDelay`, `skeletonColor`, `Spinner`; `SettingsSkeleton` (a settings card still being read) and `StatsSkeleton` (Activity and Usage still being read). |
 | `client/last-known.ts`, `shared/last-known.ts`, `client/last-known-device.ts` | What each store kept when the client stopped or the app went to the background, drawn by the next client on its first frame; on the phone, from the device document ([A client restart](#a-client-restart), invariants 213 and 873). |
+| `client/kept-large.ts` | Where a list too long for `localStorage` is kept on web and desktop: IndexedDB, with a marker in `localStorage` ([Feeds](#feeds), `a-big-list-is-kept-too`). |
 | `client/feeds.ts` | `openFeed`, `hasFeeds`: the stores subscribe to the worker's feeds on Paseo 0.16 (resubscribing after a worker restart) and poll on 0.15. See [Feeds](#feeds). |
 | `client/shared-read.ts` | `sharedRead`: a read the client's modules make together at mount (the Display document on Paseo 0.15, the usage meters) goes out once; a caller joins the read in flight or, for `freshMs`, reuses its answer (one-read-per-key-at-mount, invariant 142). On Paseo 0.16 the feeds' first events are the documents, so Home's order and the search shortcut read none, and each feed is subscribed once: Home's order follows the Display store's feed (`followDisplayDoc`, `client/display-store.ts`). |
 | `client/home-list.tsx`, `shared/list-entries.ts` | The one virtualised list, used by Home and the sidebar view; `listEntries` builds what it draws, in order. A desktop row's badges and PR chip sit in `ChipRail`, which yields (shrinks, drops the last chip in `railChips`' red-amber-green-grey order, truncates) before the time column moves (invariant `row-chips-never-cover-the-time`, `tests/row-chips.test.ts`). A red chip (Conflict, failed checks) never folds: the rail holds its width (`railHolds`, capped by the room the row leaves, `holdsCss`) and the line gives way first (invariant `a-red-chip-never-folds`, `tests/red-chip-never-folds.test.ts`). A phone row draws the same chips as text in its meta line, badges and the PR in the rail's order, from `metaChips` (`shared/home.ts`); the sidebar view's one-line rows keep the PR alone (invariant `a-phone-row-says-what-the-desktop-row-says`, `tests/phone-row-says-the-rail.test.ts`). A row draws again only when what it shows moved: `Row` compares its search hit by value (`sameHit`), the result pick is one stable callback, and `ChipRail` and the time are memoised on the row's `sig`, so a key in the search redraws only rows whose highlight moved (invariant `typing-never-redraws-unchanged-rows`, `tests/search-rows.test.ts`). |
@@ -143,9 +144,10 @@ still controls focus. `tests/move-testids.test.ts` pins the strings, every rende
 | `client/off-screen-hold.tsx` | The sidebar view while it is off screen: Paseo keeps it mounted under a closed phone drawer or a collapsed sidebar, so `HoldWhileHidden` holds its list in React's `Activity` (hidden) while the host says `visible: false` or, on web, an IntersectionObserver can't see it; the list catches up in one render when it shows. A host that says neither, or a React without `Activity`, draws as before (invariant 949, `tests/off-screen-hold.test.ts`). |
 | `client/list-keys.ts`, `shared/list-keys.ts` | The keyboard walk through a list's rows, for Home and the sidebar view. See [Keyboard walk](#keyboard-walk). |
 | `client/current-row.tsx`, `shared/current-row.ts` | Where am I (AGENTS.md invariant 355): the current row's foreground bar and once-only pulse (`CurrentMark`), the edge marker with its name while it is scrolled off (`CurrentWaypoint`), and the reveal on a switch that never moves a list being scrolled (`useCurrentRow`, `mayReveal`). `listEntries`' `current` keeps the row drawn through folds, pages and Display's filters. |
-| `client/row-menu.tsx`, `client/menu-item.tsx`, `client/row-actions.ts`, `shared/row-menu.ts`, `client/panel-menu.tsx`, `client/rename.tsx` | The row menu: right-click, long-press or the menu key (Shift+F10) on a Home row or search result. See [Row menu](#row-menu). |
+| `client/row-menu.tsx`, `client/submenu.tsx`, `client/menu-item.tsx`, `client/row-actions.ts`, `shared/row-menu.ts`, `client/panel-menu.tsx`, `client/rename.tsx` | The row menu: right-click, long-press or the menu key (Shift+F10) on a Home row or search result. See [Row menu](#row-menu). |
 | `client/home-view.ts` | Home's derived model: sort choice, priorities, titles for search, limits. |
 | `client/home-data.ts` | Paseo's own workspace list, for untracked rows (Quiet) and header buttons; `useHomeModel`, Home's model for every surface that draws it (Home, Catch up, the sidebar view, the sidebar rows' count), built once per store change and shared (`sharedHome`, invariant 141). |
+| `client/count-pace.ts` | The sidebar rows' Needs-you number (`useSidebarNeeds`) wakes once per burst: the first change after a quiet moment at once, the rest together 250 ms later, a click's own change never waits (invariant `the-sidebar-count-wakes-once-per-burst`). Home, Catch up and the sidebar view follow every change |
 | `client/sidebar-view.tsx`, `client/sidebar-visibility.ts`, `shared/sidebar-hosts.ts` | Home's list as Paseo's sidebar (on hosts that support it), and its registration. With two hosts or more it draws one list over every host: each host's copy registers its fleet entry (`registerSidebarSection`, placed by `assignHostSections`), `client/fleet.ts` merges them into one `HomeSources` and routes every action to the owning copy, a host without a compatible copy adds its workspaces as plain Quiet rows, and rows from hosts other than the main one carry the host's label (AGENTS.md invariants 356, 363, 364). `client/fleet-view.tsx` is the gate: the registry, the last-seen memory and `WithFleet`, through which Home, the Catch up it draws and the sidebar rows' badges read the same merged sources (one host: their own copy's, unchanged), with every action routed to the owning host and the detail pane naming the host (invariants 401-403). On a phone the list ends with room for Paseo's floating controls only where they float over the view: `FrameGuard` reports the window under the view's frame and `phoneEnd` drops the room on Paseo 0.21.2+, which bounds the view above them itself (invariant 413). |
 | `client/tab-showing.ts` | Whether a workspace's Follow-up tab is on screen (`useTabShowing`) and whether the side panel's column is (`useColumnShowing`); each reports its own root (web only). Beside the tab the side panel draws the new view's column, which drives the tab's reader (`tabLink`: the tab publishes its row, the panel sends picks); the tab gives the reader its whole width while the column shows (invariant 278). Pure part: `shared/tab-showing.ts`. |
 | `client/open-steps.ts` | Runs a picked row's open steps (`rowOpenSteps`, invariant 135): the workspace view's tab alone, or the agent's chat with the view docked in the side panel; `openRowChat` is Open chat's plan wherever it's offered (the view's More, the tab's Open chat). |
@@ -154,6 +156,7 @@ still controls focus. `tests/move-testids.test.ts` pins the strings, every rende
 | `client/fold.tsx` | The one fold (panel-sections-fold): `useFold` (open or closed per device, per section) and `FoldButton` (the header button with its expanded state), used by every panel section (`Card`'s `fold`, Your questions) and settings' `Disclosure`. Section ids are `PANEL_FOLDS` (`shared/settings-nav.ts`). |
 | `client/recovery-actions.ts` | The Recovery block's one primary action per state (`recovery-offers-one-primary-action`): Retry recovery after a failure, Run recovery (or Run queued recovery) otherwise, plus Open recovery agent when an agent exists. |
 | `client/large.tsx` | The retired larger view's screen id, redirecting to the workspace and its view tab. |
+| `client/item-reply.tsx`, `client/field-handoff.ts` | The one Reply on every Needs-you row and shown card ([needs-you.md](needs-you.md#reply-to-anything)): the link in the row, the field under it, the sender the boxes beside a card use, and a pasted key's move to the row's own field. |
 | `client/agent-card.tsx` | The workspace view's agent card: each agent's row, then the Chat section (`RecentSteps`, the peek's `TurnView` rows) and the reply box. |
 | `shared/workspace-layout.ts` | The workspace view's tiers from width (`layoutFor`) and its card placement into the shorter column (`placeCards`). |
 | `client/hint.tsx` | A section's help behind a ? after its title (`useHint`, `HintIcon`, `HintBubble`). |
@@ -218,6 +221,14 @@ still controls focus. `tests/move-testids.test.ts` pins the strings, every rende
 
 Right-click a Home row or search result (or long-press it on a phone, or press the menu key or Shift+F10 on a focused
 row) for quick moves without opening it. `rowMenu()` in `shared/row-menu.ts` lists only what applies to that row:
+
+An item with choices of its own (Later, a section's Sort) opens them as a submenu beside the menu, and so do the Display
+menu's rows (`submenus-open-beside-their-item`). `useSubmenu` (`client/submenu.tsx`) is the one submenu, since the plugin
+API has none, with Paseo's own menus' timings and overlap (`shared/submenu.ts`): it opens 90 ms after the pointer rests
+on the item, or at once on a click, and closes 260 ms after the pointer leaves. A pointer inside the triangle toward it
+changes nothing on the items it crosses. It flips left without room on the right. Right or Enter opens it on its first
+choice, Left or Esc closes only it, the arrows, Home, End and typed letters move in it. On touch, and in a window with
+no room on either side, the choices open in place on a tap or click, so it never covers its own item.
 
 1. Triage: Later (the same four choices as the detail pane and the pill, `LATER_CHOICES`), Bring back now on a
    snoozed row (`inbox_act` `unsnooze`; the detail pane offers it too), then Sign off. Later and Sign off show the
@@ -759,6 +770,12 @@ an open brief card, the PR controls and Summary's pending back-off. A created-ag
 stream on 0.16 (`watchAgent` in `client/home-view.ts`) and polls `follow.created-items` every 20 s on 0.15. Clock
 ticks (ages, the pill's 60 s re-render) make no RPC.
 
+**A run of changes** (`feeds-pace-a-burst`). The list's and Needs you's feeds push a change at once. After
+`FEED_BURST` (4) pushes in quick succession they push at most every `FEED_PACE_MS` (250 ms, `server/feeds.ts`), with
+everything that moved since, until it is quiet again. So a pass over
+every workspace, which saves them one by one, is a few pushes a second and not one per workspace. A client that just
+subscribed and a read the developer asked for never wait.
+
 **What a feed costs on a slow link** (invariant 253, `a-change-sends-only-what-changed`). The live store subscribes
 with `patch: true`, so a change inside a busy workspace arrives as the items that moved, not its whole entry
 ([architecture](architecture.md)). Home's extras open Paseo's agent subscription with a one-agent first page
@@ -788,8 +805,17 @@ worker answers with what changed since instead of the whole list; a worker that 
 from that revision and answers whole, as before. The kept list (`last-known`, invariant 213) is the worker's copy at a
 revision: bare entries, their read stamps and the revision. A client that recalls it at once (the web's
 `localStorage`) holds it as if it had just read it and subscribes from that revision; the phone's device records arrive
-after the feed has subscribed, so there it only draws the first frame. A list over the keep caps isn't kept, so a large
-host resumes only on reconnects until the list is smaller.
+after the feed has subscribed, so there it only draws the first frame.
+
+**A big list is kept too** (`a-big-list-is-kept-too`, `tests/kept-large.test.ts`). A list past localStorage's cap
+(`LAST_KNOWN_MAX_CHARS`) goes to IndexedDB on web and desktop (`client/kept-large.ts`): the same text under the same key,
+so the same host, age, format, schema and fingerprint checks read it, and `localStorage` holds a marker that one is there.
+A client that finds the marker holds its feed for up to `LARGE_WAIT_MS` while the record is read, then subscribes from its
+revision; one without a marker subscribes at once. A record that comes later only draws. It is written when the page
+hides or the client stops, and on screen at most every `LARGE_KEEP_MS` and when the page is idle, never on a push and
+never when nothing changed. Chromium drops a write of this size that starts as the page unloads, so after a reload the
+last on-screen copy is the one that counts, and the feed sends what changed since. A failed or full store keeps nothing, and the client asks for the whole list as before. The
+phone app has no IndexedDB: a list over the caps isn't kept there.
 
 ## Paseo's lists at open
 
@@ -889,6 +915,9 @@ group no longer counts it, the same as the Done card (a transform can only repla
   and a chevron, then "New agent · <model> · <workspace>" or "New workspace · <branch> · <repo>". A Follow-up line
   shows only when there is something to say: the workspace's first open question, up to two PR chips, or its live
   line. An agent's card shows it only when that agent is the workspace's main agent.
+- **`start_workspace` too:** its result with a `workspaceId` draws the same card (direct, through Codex, or through
+  `run_action`); a dry run stays Paseo's plain row. A workspace's card says "Open" beside its chevron.
+  Once a turn ends, Paseo folds its calls, these cards included, behind the turn's summary row; the agent's reply has the link.
 - **States:** starting and creating (Follow-up's spinner); working and idle (tappable); closed, a session Paseo ended
   (the idle unload or a plugin reload), reads "Closed · Open chat" with a hollow dot and stays tappable, since the
   developer's tap is the only load and nothing reads, prefetches or previews it; archived (words only, no chevron);
@@ -1013,7 +1042,7 @@ agent. Catch up's question and More context fields are `QuestionBody` and `MoreP
   A paste past a cap is refused at once with the reason under the field ("6 images is the most one message takes.",
   "That image is 7.2 MB; the most is 5 MB." then "Nothing was added."), and nothing is added.
 - **Before Send**: when the first image is added, the field asks `follow.image-support` once for its recipient (cached
-  per recipient for the session). A recipient that can't take images says so on the field ("Acme Agent can't take
+  per recipient for the session; a Reply asks about its item each time, since who answers it can change). A recipient that can't take images says so on the field ("Acme Agent can't take
   images; remove them to send.") and Send waits until they are removed. Never after Send.
 - **Home's search** stays one line: a paste or drop on it while the Assistant is on adds images, drawn on their own line
   under the search row with "Sent with your ask to the Assistant."

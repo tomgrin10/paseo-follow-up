@@ -26,8 +26,12 @@ paseo plugin install npm:paseo-follow-up
 ```
 
 Installing from Paseo's plugin list (`paseo plugin install tomgrin10/follow-up`, or Install on its page) works the same
-way: both get automatic updates, the Beta channel and rollback. The first update Follow-up installs on a plugin-list copy
-switches it to npm, keeping its settings and data, so later versions don't wait for the list's review.
+way: both get updates, the Beta channel and rollback. Follow-up tells you when a new version is out and you install it;
+it updates on its own only once you turn on Install automatically, in setup or Settings → General. The first update on a
+plugin-list copy switches it to npm, keeping its settings and data, so later versions don't wait for the list's review.
+
+npm and Paseo's plugin list are the supported installs. A Git URL isn't: the repository doesn't hold the built files. To
+run it from source, clone it, run `npm install` in the clone, then `paseo plugin install <folder>`.
 
 You need Paseo 0.15 or later and Node 22+ on the machine Paseo runs on; a signed-in GitHub CLI (`gh`) there is optional and turns on PR tracking, and a signed-in GitLab CLI (`glab`) does the same for [GitLab merge requests](#gitlab-merge-requests). It works with any agent Paseo runs. Then open
 Follow-up in Paseo's sidebar. A short setup says what Follow-up adds to your agents, chats and pull requests, checks
@@ -259,14 +263,16 @@ click Install or approve an agent's request.
 
 ## Works well with
 
-Follow-up works fully on its own. Two more Paseo plugins make it nicer to use, and setup's last page (also in
-Settings → General) installs either with one click through Paseo's own plugin install:
+Follow-up works fully on its own. Three more Paseo plugins make it nicer to use, and setup's last page (also in
+Settings → General) installs each with one click through Paseo's own plugin install:
 
 - [Navigator](https://paseo.sh/plugins/tomgrin10/switcher): back and forward between Follow-up's pages, pull requests
   and workspaces, from arrows at the top of the sidebar, your mouse's side buttons or the keyboard.
 - [Smart Session](https://paseo.sh/plugins/tomgrin10/smart-session): long-running main agents save their task state and
   compact at a safe point, so they keep their place; its Session Guard pauses them at your plan's limit and resumes
   them after the reset.
+- [MCP Proxy](https://paseo.sh/plugins/lerenn/mcp-proxy), by lerenn: one place to connect and sign in to Linear, Slack
+  and other tools, for all your agents. It shows once Paseo's plugin list has a version that installs.
 
 A plugin you already have doesn't show, and nothing asks again. With the
 [Dictation](https://github.com/tomgrin10/paseo-dictation) plugin, Follow-up's text boxes get a mic too: answers,

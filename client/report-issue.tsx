@@ -21,6 +21,7 @@ import { createHostSlot } from "./host-slot";
 import { Field } from "./field";
 import { DictatedField } from "./dictation";
 import { hoverTitle } from "./hover-title";
+import { dateText } from "../shared/kept-intl";
 
 /**
  * Report an issue: the small sheet behind Settings → General → Report an issue, ⌘K, /report-issue, the row menu and
@@ -146,7 +147,7 @@ export function ReportSheet({ request, theme, layout, openAgent, onClose }: { re
       {error && <View style={{ flexDirection: "row", gap: 8, alignItems: "flex-start", backgroundColor: c.surface2, borderRadius: 8, padding: 10 }}>
         <Icon name="CircleAlert" size={16} color={c.statusDanger} />
         <View style={{ flex: 1, minWidth: 0 }}>
-          <Text style={t.meta}>{tr("app.reportIssue.fromTheErrorYouSaw")}{request.at ? ` · ${new Date(request.at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}` : ""}</Text>
+          <Text style={t.meta}>{tr("app.reportIssue.fromTheErrorYouSaw")}{request.at ? ` · ${dateText(new Date(request.at), [], { hour: "2-digit", minute: "2-digit" })}` : ""}</Text>
           <Text selectable numberOfLines={3} style={{ color: c.foreground, fontSize: 12, lineHeight: 17, fontFamily: Platform.select({ ios: "Menlo", android: "monospace", default: "ui-monospace, SFMono-Regular, Menlo, monospace" }) }}>{error}</Text>
         </View>
         <Pressable {...hoverTitle(tr("app.reportIssue.removeTheError"))} accessibilityRole="button" accessibilityLabel={tr("app.reportIssue.removeTheError")} hitSlop={8} onPress={() => setError(null)}><Icon name="X" size={14} color={c.foregroundMuted} /></Pressable>

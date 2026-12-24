@@ -60,14 +60,14 @@ test("drift window: the last DRIFT_HOURS, at least DRIFT_MIN_READINGS, at most D
 });
 
 // A probe job's log: each tree's marker, then its run's scale-diag line, in the job's order.
-const diag = (peakMb: number, idleMb: number, inPhase = true) => `2026-01-05T06:00:00.000Z scale-diag ${JSON.stringify({ judgedPeakMb: peakMb, idleMedianMb: idleMb, idleInPhase: inPhase, runner: { node: "v24.0.0", kernel: "6.0.0-1-acme" } })}`;
+const diag = (peakMb: number, idleMb: number, inPhase = true) => `2026-01-05T06:00:00.000Z scale-diag ${JSON.stringify({ judgedPeakMb: peakMb, idleMedianMb: idleMb, idleInPhase: inPhase, forcedFloorMb: idleMb - 25, runner: { node: "v24.0.0", kernel: "6.0.0-1-acme" } })}`;
 const jobLog = (n: number, base: [number, number, boolean?], head: [number, number, boolean?]) => {
   const parts = { base: `PROBE-TREE base\n> acme-probe@1.0.0 test:scale\n${diag(...base)}`, head: `PROBE-TREE head\n${diag(...head)}` };
   return (n % 2 ? [parts.base, parts.head] : [parts.head, parts.base]).join("\nnoise line\n");
 };
 // Four runners at different levels (cross-runner ±5 MB): each pair shares its runner's level.
 const RUNNERS = [-4, 3, 0, 5];
-const noiseOnly = RUNNERS.map((lvl, i) => jobLog(i + 1, [P50 + lvl, 240 + lvl], [P50 + lvl + [1, -1, 2, 0][i], 240 + lvl + [2, -3, 0, 1][i]]));
+const noiseOnly = RUNNERS.map((lvl, i) => jobLog(i + 1, [P50 + lvl, 240 + lvl], [P50 + lvl + [1, -1, 2, 0][i], 240 + lvl + [1, -3, 0, 0][i]]));
 const realStep = RUNNERS.map((lvl, i) => jobLog(i + 1, [P50 + lvl, 240 + lvl], [P50 + lvl + 9 + [1, -1, 0, 0][i], 240 + lvl]));
 
 /**
@@ -81,16 +81,13 @@ test("paired probe: cross-runner noise clears, a real step confirms, too few pai
   assert.equal(cleared.state, "cleared", JSON.stringify(cleared));
   const confirmed = b.probeVerdict(realStep.map(b.probePair));
   assert.equal(confirmed.state, "confirmed", JSON.stringify(confirmed));
-  assert.ok(confirmed.peakStepMb! > b.PEAK_DRIFT_LIMIT_MB);
+  assert.ok(confirmed.peak!.stepMb > b.PEAK_DRIFT_LIMIT_MB);
   // A job whose tree printed no scale-diag line (it failed before judging) is no pair.
   assert.equal(b.probePair("PROBE-TREE base\nnpm ERR! boom\nPROBE-TREE head\n" + diag(P50, 240)), null);
   assert.equal(b.probeVerdict([...noiseOnly.slice(0, 2).map(b.probePair), null, null]).state, "inconclusive");
-  // Idle reads in-phase pairs only: a settle in one window (~40 MB) never confirms an idle step.
-  const settled = RUNNERS.map((lvl, i) => jobLog(i + 1, [P50 + lvl, 240 + lvl, i > 0], [P50 + lvl, 200 + lvl + 60, i > 0]));
-  assert.equal(b.probeVerdict(settled.map(b.probePair)).state, "confirmed", "an idle step on in-phase pairs confirms");
-  const outOfPhase = RUNNERS.map((lvl, i) => jobLog(i + 1, [P50 + lvl, 240 + lvl, false], [P50 + lvl, 290 + lvl, false]));
-  assert.equal(b.probeVerdict(outOfPhase.map(b.probePair)).idleStepMb, null);
-  assert.equal(b.probeVerdict(outOfPhase.map(b.probePair)).state, "cleared");
+  // A step only in the memory a forced collection leaves confirms too, whatever the idle windows' phase.
+  const held = RUNNERS.map((lvl, i) => jobLog(i + 1, [P50 + lvl, 240 + lvl, false], [P50 + lvl, 255 + lvl, false]));
+  assert.equal(b.probeVerdict(held.map(b.probePair)).state, "confirmed");
 });
 
 test("release drift check: green releases; red is suspect; the probe clears noise, refuses a real step, and refuses when it can't run", () => {
@@ -124,7 +121,7 @@ else if (/check-runs\\?check_name=scale-drift/.test(p)) out({ check_runs: [{ sta
 else if (/commits\\/main$/.test(p)) out({ sha: "c0ffee0000000000000000000000000000000001" });
 else if (/workflows\\/scale-probe.yml\\/runs/.test(p)) out({ workflow_runs: started ? [run] : [] });
 else if (/workflows\\/scale-planted.yml\\/runs/.test(p)) out({ workflow_runs: [] });
-else if (/runs\\/77\\/jobs/.test(p)) out({ jobs: logs.map((_, i) => ({ id: 100 + i, name: "pair (" + (i + 1) + ")" })) });
+else if (/runs\\/77\\/jobs/.test(p)) out({ jobs: logs.map((_, i) => ({ id: 100 + i, name: "pair (" + (i + 1) + ")", status: run.status })) });
 else if (/runs\\/77$/.test(p)) out(run);
 else if (/jobs\\/(\\d+)\\/logs$/.test(p)) out(logs[Number(/jobs\\/(\\d+)/.exec(p)[1]) - 100]);
 else { process.stderr.write("fake gh: unexpected " + a.join(" ")); process.exit(1); }
@@ -152,7 +149,7 @@ test("scale-probe --release-check: a probe still running at --wait-min refuses n
   const first = release();
   assert.equal(first.status, 3, first.stdout + first.stderr);
   assert.match(first.stdout, /started the probe .*waiting up to 0\.002 min/);
-  assert.match(first.stdout, /didn't finish within .*is still running; rerun the release when it's done.*SKIP_DRIFT_OK/s);
+  assert.match(first.stdout, /didn't finish within .*is still running.*Rerun the release when it's done.*SKIP_DRIFT_OK/s);
   const second = release();
   assert.equal(second.status, 3, second.stdout + second.stderr);
   assert.match(second.stdout, /reusing the probe https:\/\/github\.com\/acme\/app\/actions\/runs\/77/);
@@ -165,7 +162,7 @@ test("scale-probe.yml: started by hand or by a release only, read-only, pinned, 
   assert.match(on, /^\s{2}workflow_dispatch:/m);
   assert.doesNotMatch(on, /pull_request|push|schedule/, "never part of a PR's or main's checks");
   assert.match(wf, /^permissions:\n\s{2}contents: read\n/m, "a read-only token");
-  assert.doesNotMatch(wf, /permissions:[\s\S]*?(write)/, "nothing writes");
+  assert.doesNotMatch(wf.split("\n  judge:")[0]!, /permissions:[\s\S]*?(write)/, "no job that runs a tree writes; the last one only starts the judge (tests/judge-every-probe.test.ts)");
   assert.doesNotMatch(wf, /secrets\./, "no secrets");
   for (const [, ref] of wf.matchAll(/uses: \S+@(\S+)/g)) assert.match(ref!, /^[0-9a-f]{40}$/, "every action pinned to a commit");
   // follow-up-leaves-runner-headroom: its pairs share two runner slots with planted runs (tests/runner-headroom.test.ts).
@@ -180,7 +177,7 @@ test("scale-probe.yml: started by hand or by a release only, read-only, pinned, 
 });
 
 // A real step down (main got smaller): confirmed the other way, so the budget sits loose.
-const stepDown = RUNNERS.map((lvl, i) => jobLog(i + 1, [P50 + lvl, 240 + lvl], [P50 + lvl - 9 + [1, -1, 0, 0][i], 240 + lvl]));
+const stepDown = RUNNERS.map((lvl, i) => jobLog(i + 1, [P50 + lvl, 240 + lvl], [P50 + lvl - 9 + [1, -1, 0, 0][i], 230 + lvl]));
 
 /**
  * probe-base-holds-both-budgets (2026-12-20): SCALE_PROBE_BASE is v2.10.0-beta.0, the first release cut holding #1022's
@@ -190,7 +187,7 @@ const stepDown = RUNNERS.map((lvl, i) => jobLog(i + 1, [P50 + lvl, 240 + lvl], [
  */
 test("probe base v2.10.0-beta.0: one tree for both budgets; level clears, a peak step confirms", () => {
   assert.equal(b.SCALE_PROBE_BASE, "v2.10.0-beta.0", "the first release holding #1022's merge (5fe48553) and the 12-19 idle code");
-  const atLevel = RUNNERS.map((lvl, i) => jobLog(i + 1, [P50 + lvl, 240 + lvl], [P50 + lvl + [1, -1, 0, 0][i], 240 + lvl + [1, -1, 0, 1][i]]));
+  const atLevel = RUNNERS.map((lvl, i) => jobLog(i + 1, [P50 + lvl, 240 + lvl], [P50 + lvl + [1, -1, 0, 0][i], 240 + lvl + [1, -1, 0, -2][i]]));
   const level = b.driftJudgement(b.probeVerdict(atLevel.map(b.probePair)));
   assert.equal(level.state, "cleared", level.line); assert.equal(level.allow, true, level.line);
   // A +9 peak step: against v2.9.0's tree it netted about -3 (lower, allowed); against one tree it confirms.
@@ -198,13 +195,13 @@ test("probe base v2.10.0-beta.0: one tree for both budgets; level clears, a peak
   const stepped = b.driftJudgement(b.probeVerdict(step.map(b.probePair)));
   assert.equal(stepped.state, "confirmed", stepped.line); assert.equal(stepped.allow, false, stepped.line);
   const interim = RUNNERS.map((lvl, i) => jobLog(i + 1, [P50 + lvl, 240 + lvl], [P50 + lvl - 12 + 9 + [1, -1, 0, 0][i], 240 + lvl]));
-  assert.equal(b.driftJudgement(b.probeVerdict(interim.map(b.probePair))).allow, true, "the interim base let the same step through");
+  assert.notEqual(b.driftJudgement(b.probeVerdict(interim.map(b.probePair))).state, "confirmed", "the interim base hid the same step");
 });
 
 /**
  * drift-is-judged-by-its-probe (2026-12-17): main's scale-drift went red on runner level alone (probe 49954926740
  * cleared it: peak +1.5, idle -2.5 over 4 pairs). A step is now only suspect: scale-drift warns, a probe is started,
- * and the workflow_run judge and a release read one verdict (driftJudgement), so they never disagree.
+ * and the judge and a release read one verdict (driftJudgement), so they never disagree.
  */
 test("drift judgement: the judge and a release read one verdict for every probe outcome", () => {
   const outcomes = {
@@ -267,7 +264,7 @@ else { process.stderr.write("fake gh: unexpected " + a.join(" ")); process.exit(
 }
 const SHA1 = "c0ffee0000000000000000000000000000000001", SHA2 = "c0ffee0000000000000000000000000000000002";
 const probeRun = (id: number, head: string, status = "completed", conclusion: string | null = "success", base = b.SCALE_PROBE_BASE) =>
-  ({ id, status, conclusion, display_title: `scale probe ${base} vs ${head}`, html_url: `https://github.com/acme/app/actions/runs/${id}` });
+  ({ id, status, conclusion, path: ".github/workflows/scale-probe.yml", display_title: `scale probe ${base} vs ${head}`, html_url: `https://github.com/acme/app/actions/runs/${id}` });
 
 test("scale-probe --ensure: a step starts a probe and passes as suspect; a running probe of main is reused; no probe fails", async () => {
   const fresh = await scenarioGh(fileTempDir("ensure-"), { startedRun: probeRun(77, SHA2, "queued", null) });
@@ -367,12 +364,14 @@ test("drift-is-judged-by-its-probe: least privilege; scale-drift warns, scale-dr
   assert.equal(ci.match(/actions: write/g)?.length, 1, "only the dispatch may start workflows");
   assert.doesNotMatch(ci, /issues: write/);
   const judge = await readFile(".github/workflows/scale-drift-judge.yml", "utf8");
-  assert.match(judge, /^on:\n {2}workflow_run:\n {4}workflows: \["Scale probe"\]\n {4}types: \[completed\]\n/m);
-  assert.match(await readFile(".github/workflows/scale-probe.yml", "utf8"), /^name: Scale probe$/m, "the workflow the judge listens to");
+  // every-finished-probe-is-judged: started by a dispatch from the probe itself, and by nothing else (tests/judge-every-probe.test.ts).
+  assert.match(judge, /^on:\n {2}workflow_dispatch:\n {4}inputs:\n {6}run:\n/m);
   assert.match(judge, /^permissions:\n {2}contents: read\n {2}actions: read\n {2}issues: write\n\n/m);
-  assert.doesNotMatch(judge, /actions: write|contents: write|secrets\./);
+  // The judge job itself starts nothing: actions: write is next-round's alone (tests/scale-probe-cant-tell.test.ts).
+  assert.doesNotMatch(judge.slice(0, judge.indexOf("\n  next-round:")), /actions: write/);
+  assert.doesNotMatch(judge, /contents: write|secrets\./);
   assert.match(judge, /scale-probe\.mjs --judge --run "\$RUN_ID"/);
-  assert.match(judge, /RUN_ID: \$\{\{ github\.event\.workflow_run\.id \}\}/, "its only input is the run id, passed through env");
+  assert.match(judge, /RUN_ID: \$\{\{ inputs\.run \}\}/, "its only input is the run id, passed through env");
   assert.doesNotMatch(judge, /scale-readings|rerun/, "it never re-runs scale-drift");
   for (const f of ["ci.yml", "scale-probe.yml", "scale-live.yml", "scale-planted.yml", "publish-npm.yml", "release-note.yml"]) {
     assert.doesNotMatch(await readFile(`.github/workflows/${f}`, "utf8"), /issues: write/, `${f}: no issue writes`);

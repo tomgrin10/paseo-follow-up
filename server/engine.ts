@@ -3,7 +3,7 @@ import { realPrError } from "../shared/pr-error";
 import { followUpObligations } from "../shared/follow-up";
 import { taskSchedule } from "../shared/task-trigger";
 import { STOP_WAIT_MS, settleWithin, type Deadline } from "./teardown";
-import { DEVELOPER, type Actor } from "../shared/actor";
+import { answeredBy, DEVELOPER, type Actor } from "../shared/actor";
 import { randomUUID } from "node:crypto";
 import { AUTO_BASELINE_MAX, AUTO_BASELINE_SETTLE_MS, completionBlockers, completionCheck, completionGate, DONE_CHECK_DECLARED, revokesDone, type CompletionGate, type Workspace, type State, type Batch, type Task, ASSISTANT_KEY, holderOf, questionHolders } from "../shared/model";
 import { Store } from "./store";
@@ -11,7 +11,7 @@ import { Github } from "./github";
 import { forgeOf, sameRepo } from "../shared/forge";
 import { prRoutes } from "../shared/coordination";
 import { batchPrompt, messageText, tasksFor, isRecovery, needsPrObservations, type TaskWording } from "./tasks";
-import { answerRecipients, developerAnswer, dismissQuestion, undoDismiss, syncTaskQuestions, type AnswerAction } from "./questions";
+import { answerRecipients, archivedAnswerError, developerAnswer, dismissQuestion, undoDismiss, syncTaskQuestions, type AnswerAction } from "./questions";
 import { answerMessage, isOpen as isOpenQuestion, type Question } from "../shared/questions";
 import { reconcileSubmittedStacks } from "./submissions";
 import { applyDiscovery, interruptionHold, startsWithAutoSend, type DiscoveredWorkspace } from "./discovery";
@@ -280,6 +280,9 @@ export class Engine {
       // while the machine was busy.
       const asked = !o.background && !o.affected && o.workspaceId ? (await this.store.snapshot()).workspaces.find(w => w.id === o.workspaceId && w.enable_tracking && !w.archived) : undefined;
       if (asked) await this.refreshPrs(asked); else this.skipped++;
+      // A reminder has its time (invariant 121): the held pass still looks for due ones, which reads nothing but the
+      // agent a due one is for, and ScheduledTasks says which may go on a busy machine. Nothing else runs here.
+      if (this.scheduledTasks && !this.stopped) await this.scheduledTasks.evaluate(o.affected).catch(error => console.warn(`[follow-up] couldn't send the scheduled tasks: ${error instanceof Error ? error.message : String(error)}`));
       return;
     }
     this.gateway.tickStarted?.();
@@ -591,7 +594,8 @@ export class Engine {
     // parked-names-its-wake: a "later" answer keeps its question for later (Parked work names its wake, gate parked-wakes:later).
     const later = action === "send" && await (this.laterAnswers?.() ?? Promise.resolve(false)).catch(() => false);
     await this.store.mutateWorkspace(workspaceId, w => {
-      if (!w.enable_tracking || w.archived) throw new Error("Follow-up isn't following this workspace. Turn it back on in Follow-up settings, under Workspace exceptions.");
+      if (w.archived) throw new Error(archivedAnswerError(questionId));
+      if (!w.enable_tracking) throw new Error("Follow-up isn't following this workspace. Turn it back on in Follow-up settings, under Workspace exceptions.");
       developerAnswer(w, questionId, choice, words, action, this.now(), actor, { later, timeZone: this.timeZone?.() ?? null, asked, askedText });
       if (!w.questions.some(isOpenQuestion)) w.updatedAt = new Date(this.now()).toISOString();
     });
@@ -634,7 +638,8 @@ export class Engine {
    */
   private async answerOutside(workspaceId: string, questionId: string, choice: string, words: string | undefined, action: AnswerAction, actor: Actor, images: ImageRef[]): Promise<{ workspace: Workspace; question: Question }> {
     const before = findWorkspace(await this.store.snapshot(), workspaceId);
-    if (!before.enable_tracking || before.archived) throw new Error("Follow-up isn't following this workspace. Turn it back on in Follow-up settings, under Workspace exceptions.");
+    if (before.archived) throw new Error(archivedAnswerError(questionId));
+    if (!before.enable_tracking) throw new Error("Follow-up isn't following this workspace. Turn it back on in Follow-up settings, under Workspace exceptions.");
     const fresh = this.gateway.outsideRun ? await this.gateway.outsideRun(before).catch(() => before.outsideRun) : before.outsideRun;
     const run = fresh === undefined ? before.outsideRun ?? null : fresh;
     let item: NewQueueItem | null = null;
@@ -690,7 +695,7 @@ export class Engine {
   private answerItem(workspaceId: string, q: Question, now = false): NewQueueItem {
     const a = q.answer!;
     return { id: answerItemId(workspaceId, q), kind: "answer", key: workspaceId, ref: { workspaceId, questionId: q.id }, messageId: a.delivery.messageId!,
-      text: answerMessage(q, a.choice, a.words), priority: "now", state: "queued", ...(now ? { nextAt: new Date(this.now()).toISOString() } : {}) };
+      text: answerMessage(q, a.choice, a.words), by: answeredBy(a), priority: "now", state: "queued", ...(now ? { nextAt: new Date(this.now()).toISOString() } : {}) };
   }
   /**
    * Every start: an answer its record still shows as on its way, with no queue item, joins the queue (the upgrade from

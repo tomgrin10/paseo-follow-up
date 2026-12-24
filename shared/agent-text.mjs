@@ -259,6 +259,7 @@ export const TOOL_EXAMPLES = {
   needs_you: { ask: "Pick the cache for the export", kind: "decision", decisions: [{ question: "Which cache?", options: [{ label: "Redis", consequence: "One more service" }, { label: "In memory", consequence: "Lost on restart" }], recommend: 0 }] },
   show_card: { id: "matrix", title: "Browser matrix", blocks: [{ type: "table", id: "grid", columns: ["Browser", "Linux"], rows: [["Chrome", { state: "done" }]] }] },
   ask_question: { title: "Cache for the export", question: "Which cache should the export use?", options: [{ letter: "A", label: "Redis" }, { letter: "B", label: "In memory" }], recommend: "A" },
+  start_workspace: { task: "Spin up a separate workspace to compare two CSV parsers." },
   acknowledge_batch: { batchId: "B7", outcome: "completed", result: "Fixed the failing lint check and pushed." },
   sync_workspace: { summary: "Export fix in review", milestone: { now: "Shipping the export fix" } },
   // key is optional only for the confirm (confirm=true and planId), so the example to copy is the dry run with a key.
@@ -293,6 +294,8 @@ function workspaceParagraphs({ contributor, workflow, clientEntry, bridge }) {
     ask,
     "Ask each decision once, with ask_question. Answers arrive as messages starting \"Follow-up answer Q<n>\" and are already recorded; Something else — \"…\" is the developer's own answer. " + ENVELOPE_GUIDANCE,
     secrets,
+    // any-agent-starts-a-workspace: the one line that stands in for a search of the tools and their documentation.
+    "Asked for a new workspace? start_workspace with the developer's words, not Paseo's create tools.",
     linkInstruction,
     "What the developer should see to decide or follow along (renders, results, progress, a report) goes in show_card, not chat or a page.",
     batchParagraph(workflow) + (elsewhereLine(workflow) ? " " + elsewhereLine(workflow) : "") + " Post-deploy work waits for a verified serving revision that contains every dependency. Acknowledge the batch with acknowledge_batch before finishing. " + mergeLine(workflow),
@@ -329,6 +332,40 @@ export const channelReplyInstructions = {
   slack: "Answer on Slack with slack_send (short, Slack mrkdwn: *bold*, _italic_, `code`; a new key per answer); a reply in this chat doesn't reach their phone.",
 };
 /**
+ * Words in a developer's message that aren't the developer's (invariant 1282): every line of a forwarded message, and
+ * Follow-up's own line about a part that didn't arrive, starts with one of these. A mark on each line, not a block with
+ * an end: whatever a forwarded message holds, it can't close the block and go on as the developer.
+ */
+export const FORWARD_MARK = "fwd> ";
+export const UNDELIVERED_MARK = "[undelivered] ";
+/** Starts the line naming an image attached to a channel message (shared/channel.ts). */
+export const IMAGE_MARK = "[image] ";
+const NOT_THEIRS = /^\s*(?:fwd(?:>|&gt;)|\[undelivered\])/;
+/** A channel message's header line (shared/channel.ts channelInput): its channel's name, then what the message holds. */
+export const CHANNEL_HEAD = /^(\w+), from .* \((?:a message|a voice note|\d+ messages(?:, (?:1 voice note|\d+ voice notes))?)\):$/;
+/** Paseo's marker after a message the developer sent (0.18.1+); an agent's keeps its own, so its words never pass here. */
+const USER_MARKER = /^<paseo-message\b[^<>]*\bkind="user-message"[^<>]*\/>$/;
+/**
+ * The developer's own words in a message: every line but the marked ones and what Follow-up and Paseo wrap a message in
+ * (a channel's header and reply line, Paseo's trailing marker), in each message of a batch. The one function everything
+ * that asks what the developer asked, approved or answered reads (invariant 1282); "" when none of it is theirs. A raw
+ * prompt goes through `wordsIn` or `developerWords` (shared/message-sender.ts), which open Paseo's envelope first.
+ */
+export function ownWords(text) {
+  const t = String(text ?? "");
+  const replies = Object.values(channelReplyInstructions).map(r => r.trim());
+  const wrap = l => NOT_THEIRS.test(l) || CHANNEL_HEAD.test(l.trim()) || replies.includes(l.trim()) || USER_MARKER.test(l.trim());
+  const lines = t.split("\n");
+  if (!lines.some(wrap)) return t;
+  // An image's file name is not the developer's words either: its line stays, without the name.
+  const channel = lines.some(l => CHANNEL_HEAD.test(l.trim()));
+  return lines.filter(l => !wrap(l)).map(l => channel && l.startsWith(IMAGE_MARK) ? IMAGE_MARK.trim() : l).join("\n").trim();
+}
+/** Whether a prompt holds a forwarded message and not one word of the developer's own. */
+export function onlyForwarded(text) {
+  return String(text ?? "").split("\n").some(l => NOT_THEIRS.test(l)) && !ownWords(text).trim();
+}
+/**
  * assistant-hands-big-work-to-a-workspace: the one nudge the Assistant gets when it starts a subagent anyway (PostToolUse
  * in server/agent-hook.mjs). No block: the subagent runs; the next big job goes to a workspace.
  */
@@ -339,6 +376,20 @@ export function startsSubagent(toolName, input) {
   if (name === "Agent" || name === "Task" || /(?:^|__)create_agent$/.test(name)) return true;
   const command = input && typeof input === "object" ? input.command : null;
   return /^(?:Bash|shell|exec_command)$/.test(name) && typeof command === "string" && /(?:^|[\s;&|(])paseo\s+(?:run|agent\s+(?:create|run))\b/.test(command);
+}
+/** any-agent-starts-a-workspace: once per request, after an agent made the workspace itself. No block: what it made stays. */
+export const ownWorkspaceNudge = "You made that workspace yourself. Finish there, and give its agent the developer's own words. Next time they ask for a new workspace, call start_workspace instead: one call, with its agent, following and link.";
+/** Whether a prompt asks for a new workspace, by its words alone: only decides who hears ownWorkspaceNudge (the tool's own check is startAsk). */
+export function mentionsNewWorkspace(text) {
+  const s = String(text ?? "");
+  return /\b(?:new|separate|own|another|fresh|dedicated|standalone|top[- ]level)\b[^.?!\n]{0,40}\bworkspace\b/i.test(s) && !/\b(?:don'?t|do not|never|no need|without)\b[^.?!\n]{0,60}\bworkspace\b/i.test(s);
+}
+/** Whether a tool call makes a workspace, or an agent in another one: Paseo's tools, or its CLI in a shell. */
+export function makesWorkspace(toolName, input, ownWorkspaceId) {
+  const name = String(toolName ?? ""), i = input && typeof input === "object" ? input : {};
+  if (/(?:^|__|[./:])create_workspace$/.test(name)) return true;
+  if (/(?:^|__|[./:])create_agent$/.test(name)) return typeof i.workspaceId === "string" && !!i.workspaceId && i.workspaceId !== ownWorkspaceId;
+  return /^(?:Bash|shell|exec_command)$/.test(name) && typeof i.command === "string" && /(?:^|[\s;&|(])paseo\s+(?:workspace\s+create\b|(?:run|agent\s+(?:create|run))\b[^\n]*--(?:worktree|new-workspace)\b)/.test(i.command);
 }
 export const overseerInstruction = "You are Follow-up's Assistant. Answer status questions yourself; route the rest with route_candidates and send_to_agent; ask with needs_you kind=decision when unsure; start_workspace only when the developer asked or approved, passing the keys, never your summary of an issue (the new agent reads it itself). Never merge, post to people or archive.";
 /** The action tools' role text (agent parity): every root agent. */

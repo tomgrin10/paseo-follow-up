@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { SCALE } from "../shared/scale";
 import { treeForAgent } from "../shared/agent-tree";
 import { JOB_IDS } from "../shared/activity-page";
@@ -26,6 +27,7 @@ import { WORKS_WELL_IDS } from "../shared/works-well";
 import { briefChoiceSchema, reportKindSchema, telegramSendInputSchema } from "../shared/contracts";
 import { actionChangeSchema, settingsChangeSchema } from "../shared/dispatch";
 import { linearQueueInputSchema } from "../shared/contracts";
+import { REPLY_MAX as ITEM_REPLY_MAX } from "../shared/item-reply";
 import { briefPlanInputSchema, compassSetSchema, planChangeSchema, queueChangeSchema } from "../shared/morning-brief";
 import { sourcesChangeSchema } from "../shared/brief-sources";
 import { connectInputSchema } from "../shared/source-setup";
@@ -74,6 +76,8 @@ export type RpcTool = {
   guard?: (args: Record<string, any>, caller: string) => string | null;
   /** A read's answer as the agent gets it, from the RPC's answer and the tool's arguments (bounding a list that grows). */
   view?: (out: any, args: Record<string, any>) => unknown;
+  /** Its RPC does one thing once however often it runs with one input (a reply id): a failed confirm keeps its plan, so the same planId tries again. */
+  again?: true;
   /** Arguments that are secrets (a row's field value): the dry run shows them as "(hidden)", never their text. */
   hidden?: readonly string[];
 };
@@ -135,7 +139,8 @@ export const RPC_TOOLS: readonly RpcTool[] = [
     input: z.strictObject({ key: prKeySchema("Use owner/repo#number keys from pr_inbox."), op: z.enum(REVIEW_OPS), quote: z.string().trim().min(1).max(QUOTE_MAX).optional(),
       image: z.number().int().min(1).max(REVIEW_IMAGES_MAX).optional(), box: boxSchema.strict().optional(), body: z.string().trim().min(1).max(REPLY_MAX).optional(),
       id: z.string().min(1).max(64).optional(), event: z.enum(REVIEW_EVENTS).optional(), summary: z.string().max(REPLY_MAX).optional(), ...confirm }), toRpc: a => reviewArgs(a) },
-  { name: "pr_batch", rpc: "follow.pr-batch", kind: "planned", before: { rpc: "follow.pr-batch-plan", input: a => ({ action: a.action, keys: a.keys, ...(a.reviewers ? { reviewers: a.reviewers } : {}) }) },
+  { name: "pr_batch", rpc: "follow.pr-batch", kind: "planned", before: { rpc: "follow.pr-batch-plan", input: a => ({ action: a.action, keys: a.keys, ...(a.reviewers ? { reviewers: a.reviewers } : {}), by: "agent" }) },
+    toRpc: a => ({ action: a.action, keys: a.keys, ...(a.reviewers ? { reviewers: a.reviewers } : {}), by: "agent" }),
     input: z.strictObject({ action: z.enum(BATCH_ACTIONS), keys: z.array(prKeySchema("Use owner/repo#number keys from pr_inbox.")).min(1).max(BATCH_KEYS_MAX), reviewers: z.array(reviewerLoginSchema).min(1).max(MAX_REVIEWERS).optional(), ...confirm })
       .refine(a => !a.reviewers || a.action === "add_reviewers" || a.action === "remove_reviewers", { message: "reviewers goes only with add_reviewers (Pick reviewers…) or remove_reviewers." })
       .refine(a => a.action !== "remove_reviewers" || !!a.reviewers?.length, { message: "remove_reviewers needs reviewers: the logins whose review request to take back." }) },
@@ -224,7 +229,7 @@ export const RPC_TOOLS: readonly RpcTool[] = [
     input: z.strictObject({ itemId: z.string().min(1).max(400).optional(), action: z.enum(["retry", "cancel"]).optional(), ...confirm }) },
   { name: "inbox_brief", rpc: "follow.inbox-brief", kind: "read", input: z.strictObject({ agentId: id }) },
   { name: "brief_action", rpc: "follow.brief-action", kind: "planned", before: { rpc: "follow.inbox-brief", input: a => ({ agentId: a.agentId }) },
-    input: z.strictObject({ agentId: id.optional(), briefId: z.string().max(300).optional(), decisionId: z.string().max(20).optional(), choice: briefChoiceSchema.optional(), words: z.string().trim().max(2000).optional(), move: z.enum(["retry", "done"]).optional(),
+    input: z.strictObject({ agentId: id.optional(), briefId: z.string().max(300).optional(), decisionId: z.string().max(20).optional(), choice: briefChoiceSchema.optional(), words: z.string().trim().max(2000).optional(), move: z.enum(["retry", "done"]).optional(), reply: z.string().trim().min(1).max(4000).optional(),
       choices: z.array(z.object({ decisionId: z.string().max(20), choice: briefChoiceSchema, words: z.string().trim().max(2000).optional() })).min(1).max(10).optional(), images: imagePaths, ...confirm }),
     guard: (a, caller) => a.agentId === caller ? "brief_action answers another agent's brief for the developer; your own brief is the developer's to answer." : null },
   { name: "inbox_act", rpc: "follow.inbox-act", kind: "planned",
@@ -236,7 +241,7 @@ export const RPC_TOOLS: readonly RpcTool[] = [
     toRpc: a => ({ workspaceId: a.workspaceId, questionId: a.questionId, choice: a.choice, words: a.words, action: "send", ...(a.images ? { images: a.images } : {}) }) },
   // dismissing-anything-in-needs-you-sends-the-agent-nothing: the small x on every Needs-you item and brief.
   { name: "dismiss_item", rpc: "follow.dismiss", kind: "planned",
-    input: z.strictObject({ workspaceId: id.optional(), key: z.string().min(1).max(400).optional(), agentId: id.optional(), issue: z.string().max(30).optional(), compass: z.string().min(1).max(80).optional(), alert: z.string().min(3).max(200).optional(), undo: z.boolean().optional(), ...confirm }),
+    input: z.strictObject({ workspaceId: id.optional(), key: z.string().min(1).max(400).optional(), agentId: id.optional(), issue: z.string().max(240).optional(), compass: z.string().min(1).max(80).optional(), alert: z.string().min(3).max(200).optional(), undo: z.boolean().optional(), ...confirm }),
     toRpc: a => ({ ...(a.agentId ? { agentId: a.agentId } : a.issue ? { issue: a.issue } : a.compass ? { compass: a.compass } : a.alert ? { alert: a.alert } : { workspaceId: a.workspaceId, key: a.key }), ...(a.undo ? { undo: true } : {}) }),
     guard: (a, caller) => a.agentId === caller ? "dismiss_item dismisses another agent's brief for the developer; your own brief is the developer's to dismiss." : null },
   // Another plugin's Needs-you row (shared/alerts.ts): its one button, run on the plugin that sent it.
@@ -246,6 +251,10 @@ export const RPC_TOOLS: readonly RpcTool[] = [
   { name: "alert_action", rpc: "follow.alert-act", kind: "planned", before: { rpc: "follow.alerts", input: () => ({}) }, hidden: ["value"],
     guard: a => typeof a.id === "string" && a.id.startsWith("follow-up/secret:") ? "A secret request is the developer's to fill: they paste the value in Needs you, so it never passes through an agent. Remove it with dismiss_item if it isn't needed." : null,
     input: z.strictObject({ id: z.string().min(3).max(200).optional(), value: z.string().max(4000).optional(), ...confirm }) },
+  // everything-in-needs-you-takes-a-reply: the Reply on any Needs-you row, old task or shown card.
+  { name: "reply_item", rpc: "follow.reply-item", kind: "planned", again: true,
+    input: z.strictObject({ workspaceId: id.optional(), key: z.string().min(1).max(400).optional(), task: id.optional(), card: id.optional(), alert: z.string().min(3).max(400).optional(), issue: z.string().min(1).max(240).optional(), words: z.string().trim().min(1).max(ITEM_REPLY_MAX).optional(), images: imagePaths, ...confirm }),
+    toRpc: a => ({ target: a.alert ? { alert: a.alert } : a.issue ? { issue: a.issue } : { workspaceId: a.workspaceId, ...(a.key ? { key: a.key } : a.task ? { task: a.task } : { card: a.card }) }, words: a.words, replyId: randomUUID(), ...(a.images ? { images: a.images } : {}) }) },
   { name: "dismiss_question", rpc: "follow.dismiss-question", kind: "planned",
     input: z.strictObject({ workspaceId: id.optional(), questionId: z.string().regex(QUESTION_REF).optional(), undo: z.boolean().optional(), ...confirm }),
     toRpc: a => ({ workspaceId: a.workspaceId, questionId: a.questionId, ...(a.undo ? { undo: true } : {}) }) },
@@ -471,6 +480,7 @@ export const PARITY: Record<string, { tools: readonly string[]; note?: string } 
   "follow.alert-act": { tools: ["alert_action"], note: "The button on another plugin's Needs-you row; the dry run lists every live item (follow.alerts)." },
   "follow.inbox-act": { tools: ["read", "sign_off", "snooze", "set_finish_flags", "inbox_act"] },
   "follow.brief-action": { tools: ["brief_action"] },
+  "follow.reply-item": { tools: ["reply_item"], note: "The Reply on any Needs-you row, old task or shown card. A denied permission's words are the developer's; an agent answers one with Paseo's respond_to_permission." },
   "follow.dismiss": { tools: ["dismiss_item", "dismiss_question"], note: "The small x on every Needs-you item and brief. The server refuses an agent's own brief, question or workspace; undo: true is the toast's Undo. dismiss_question (follow.dismiss-question, which the client no longer calls) stays as the question-only alias of dismiss_item with key question:Qn." },
   "follow.answer-question": { tools: ["answer_question"], note: "The tool sends (action send). Copy and Put in chat are client-only drafts that record nothing (invariant 292); an agent answers by sending, so it has no Put in chat." },
   "follow.workspace-about": { tools: ["workspace_about"] },
@@ -545,7 +555,7 @@ export const PARITY: Record<string, { tools: readonly string[]; note?: string } 
  */
 export const VIEW_PARITY: Record<string, { tools: readonly string[]; note: string }> = {
   "sidebar-view": { tools: ["use_sidebar_view"], note: "Use Follow-up's view (setup's In your sidebar and Settings → In the sidebar, Paseo 0.21+) calls Paseo's client.sidebarView.select on that device; Paseo keeps the choice per device, so there is no RPC. use_sidebar_view (planned, audited) writes Display sidebar_view_request and every open client switches once (invariant 801)." },
-  "catch-up": { tools: ["catch_up_deck", "answer_question", "dismiss_question", "dismiss_item", "brief_action", "inbox_act", "snooze", "ask_context"], note: "Catch up deals Needs you one card at a time; moving between cards (Skip, Back, the phone's drag) changes only the developer's view, so it has no server state and no tool. catch_up_deck reads the same deck, and every act on a card is a tool: answer_question, brief_action, inbox_act and snooze (Later), ask_context (More context). A permission is Paseo's own respond_to_permission, which answers only the calling agent's own subagents (its descendants); any other agent's permission is the developer's." },
+  "catch-up": { tools: ["catch_up_deck", "answer_question", "dismiss_question", "dismiss_item", "brief_action", "inbox_act", "snooze", "snooze_workspace", "ask_context"], note: "Catch up deals Needs you one card at a time; moving between cards (Skip, Back, the phone's drag) changes only the developer's view, so it has no server state and no tool. catch_up_deck reads the same deck, and every act on a card is a tool: answer_question, brief_action, inbox_act, snooze and snooze_workspace (Later), ask_context (More context). A permission is Paseo's own respond_to_permission, which answers only the calling agent's own subagents (its descendants); any other agent's permission is the developer's." },
   "agent-peek": { tools: ["workspace_now"], note: "Resting on an agent's line shows a small live view of its chat; it changes nothing and has no server state. workspace_now gives the same line, Paseo's get_agent_activity the agent's recent activity, and Allow/Deny in it is Paseo's own respond_to_permission (an agent answers only its own subagents' prompts; any other is the developer's)." },
   "section-search": { tools: ["workspace_status", "list_prs"], note: "The panel's Pull requests, Tasks and Activity search filters lists an agent already reads whole: workspace_status returns the workspace's PRs (title, branch, failed checks), tasks with their evidence, questions with their answers, and the sends, merges and PR actions the timeline is drawn from; list_prs returns every tracked PR with its checks." },
 };

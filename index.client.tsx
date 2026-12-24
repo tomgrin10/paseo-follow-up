@@ -19,6 +19,7 @@ import { bindOpenPrPage } from "./client/pr-link";
 import { linkParams } from "./shared/pr-link";
 import { contributePrsRow, prsEntryShown, prsNoun, PRS_SCREEN, subscribePrsNoun, subscribePrsOffered } from "./client/prs-entry";
 import { PrsPage } from "./client/prs";
+import { restorePaseoSidebar } from "./client/paseo-sidebar";
 import { useViewChoice } from "./client/view-choice";
 import { openSettingAt } from "./client/settings-reveal";
 import { openFold } from "./client/fold";
@@ -301,7 +302,7 @@ export default function contribute(host: PluginClientContext) {
     const stats = view === "stats" ? (link: StatsRepoLink) => <StatsPage key={params.n ?? "stats"} embedded link={link} theme={props.theme} compact={compact} params={{ repo: params.repo, period: params.period, person: params.person, sort: params.sort }}
       deps={{ onHome: () => openPrs({ view: "list" }), openSettings: () => openSettingAt(PRS_SETTINGS.stats, openSettings, openFold), openStats }} /> : undefined;
     return <PrsPage theme={props.theme} compact={compact} params={{ item: params.item, view, repo: params.repo, from: params.from, n: params.n, via: params.via }} stats={stats}
-      deps={{ openPr: key => openPrs({ item: key }), openSettings: () => openSettingAt(view === "stats" ? PRS_SETTINGS.stats : PRS_SETTINGS.list, openSettings, openFold), onView: v => { setView(v); if (v === "stats") openStats(); else openPrs({ view: v }); },
+      deps={{ openPr: key => openPrs({ item: key }), openSettings: () => openSettingAt(view === "stats" ? PRS_SETTINGS.stats : PRS_SETTINGS.list, openSettings, openFold), openQueueSetting: () => openSettingAt(PRS_SETTINGS.queue, openSettings, openFold), onView: v => { setView(v); if (v === "stats") openStats(); else openPrs({ view: v }); },
         // A workspace another host tracks opens there (Paseo's navigation to its host); this host's opens its view.
         openWorkspace: (id, hostId) => { if (hostId && props.host?.id && hostId !== props.host.id && props.navigation) props.navigation.openWorkspace({ workspaceId: id, serverId: hostId }); else openPanel(id); },
         copies, lead,
@@ -319,6 +320,7 @@ export default function contribute(host: PluginClientContext) {
   bindOpenLarge((workspaceId, card) => client.openScreen({ screenId: CARD_SCREEN, params: { workspaceId, card } }));
   // A PR link's press opens its page in Pull requests (invariant 462): the PR and that it came from a link.
   bindOpenPrPage(target => client.openScreen({ screenId: PRS_SCREEN, params: linkParams(target, Date.now()) }));
+  restorePaseoSidebar(PRS_SCREEN);
   const removers: (() => unknown)[] = [
     registerOpenOverseer(openOverseer),
     registerOpenAssistantChat(openAssistantChat),
@@ -383,7 +385,7 @@ export default function contribute(host: PluginClientContext) {
       archive: archiveAgent(client) } }),
     // Paseo 0.17.1+: Done on sidebar workspace rows, in place of the worker's Done label (client/row-badges.tsx).
     contributeRowBadges(scaled, store),
-    contributeInboxCommands(client, inbox, openNext),
+    contributeInboxCommands(client, inbox, store, openNext),
     contributeBrief(client, briefDeps),
     // Today's message's card in the Overseer's chat: a tap opens the Overseer panel (which marks it read).
     contributeDayCard(client, { openOverseer, sources }),

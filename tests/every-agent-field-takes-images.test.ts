@@ -9,6 +9,7 @@ import { readFileSync, readdirSync } from "node:fs";
 const AGENT_BOUND: Record<string, string> = {
   "new.tsx|\"Task\"": "New's task: the new agent's first message",
   "new.tsx|\"Note for the agent\"": "New's note: added to the first message",
+  "item-reply.tsx|{tr(\"needsYou.itemReply.yourReplyTo\", { title: reply.title }": "Reply on any Needs-you row or shown card",
   "questions.tsx|{draft.label}": "QuestionBody's answer or note (every question surface and Catch up)",
   "brief.tsx|{tr(\"home.briefBody.yourAnswerRequired\", { question: numbered ? tr(\"home.briefBody.toQuestion\", { number: i + 1 }": "the brief card's own answer",
   "brief.tsx|{tr(\"home.briefBody.noteForTheAgentOptional\", { decision: numbered ? tr(\"home.briefBody.onDecision\", { number: i + 1 }": "the brief card's note",
@@ -26,7 +27,7 @@ const NOT_AGENT_BOUND: Record<string, string> = {
   "issue-triage.tsx|{tr(\"issues.dupPlaceholder\")}": "the issue a duplicate closes into: its number goes to GitHub with the close, never to an agent",
   "issue-triage-settings.tsx|{label}": "Issue triage's repositories and labels in Settings: saved to the Display document and used in a GitHub search, never sent to an agent",
   "alert-press.tsx|{f.label}": "another plugin's row field: its value goes to that plugin's own RPC for one press and is never kept or sent to an agent (a secret, shared/alerts.ts)",
-  "shipping.tsx|{tr(\"prs.queue.settings.label\")}": "a repository's merge queue label in Settings: saved to pr-workflow.json, never sent to an agent",
+  "shipping.tsx|{label}": "a repository's merge queue in Settings (its labels and check): saved to pr-workflow.json, never sent to an agent",
   "pr-review.tsx|\"The quoted text\"": "a review comment's quote: sent to GitHub in the developer's review, never to an agent",
   "pr-review.tsx|\"Your comment\"": "a review comment on the PR's description: sent to GitHub as the developer's review, never to an agent",
   "pr-review.tsx|\"Edit your comment\"": "editing a pending review comment: sent to GitHub, never to an agent",

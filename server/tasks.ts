@@ -29,7 +29,7 @@ export function tasksFor(w: Workspace, now = Date.now(), wording: TaskWording = 
   const add = (kind: Task["kind"], target: string, title: string, value: unknown, parts?: string[]) => tasks.push({ key: `${kind}:${target}`, kind, target, title, fingerprint: fingerprint(value), ...(parts ? { parts } : {}) });
   for (const pr of w.prs) {
     // The same conditions taskGone (shared/send-decision.ts) reads: a task is yielded exactly while it isn't gone.
-    if (!repairable(pr)) continue;
+    if (!repairable(pr, now)) continue;
     // pr-events-go-to-the-pr-owner: a coordinator's own workspace repairs its PR; this one sends nothing for it.
     if (w.prRoutes?.[pr.key]) continue;
     const s = pr.snapshot!;

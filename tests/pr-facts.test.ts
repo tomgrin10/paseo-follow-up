@@ -217,7 +217,7 @@ test("agent parity: pr_detail returns the facts, and pr_batch's dry run plans th
   const view = (tool as { view: (out: PrDetail, a: Record<string, unknown>) => Record<string, unknown> }).view(d, { key: KEY });
   for (const k of ["assignees", "linked", "checks"]) assert.ok(k in view, `pr_detail returns ${k}`);
   const batch = RPC_TOOLS.find(t => t.name === "pr_batch") as { before: { input: (a: Record<string, unknown>) => Record<string, unknown> } };
-  assert.deepEqual(batch.before.input({ action: "add_reviewers", keys: [KEY], reviewers: ["mo-ops"] }), { action: "add_reviewers", keys: [KEY], reviewers: ["mo-ops"] });
+  assert.deepEqual(batch.before.input({ action: "add_reviewers", keys: [KEY], reviewers: ["mo-ops"] }), { action: "add_reviewers", keys: [KEY], reviewers: ["mo-ops"], by: "agent" });
   const mcp = await readFile(new URL("../server/mcp.mjs", import.meta.url), "utf8");
   assert.match(mcp, /\["pr_detail", "Read one PR's description \(markdown\), assignees, linked issues/);
 });

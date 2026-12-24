@@ -11,9 +11,9 @@ with the evidence for the feature PRs.
 | `shared/cards.ts` | The block schemas (input and stored), limits (`CARD_LIMITS`), `changedRows`, the folded summary (`cardSummary`), what a card holds (`cardContents`), `freshness` and `CARDS_NOTE`. |
 | `server/cards.ts` | `CardsStore` (`cards.json`), `Cards`: show (create, replace, replace blocks by id, remove), media copied by hash into `cards-media/`, `resolveInside` (paths stay inside the workspace after symlinks), Undo, Keep, the sweep, `forget` and the one-time spec migration. |
 | `shared/card-view.ts` | The view's layout math, pure and unit-tested (`tests/card-view.test.ts`): `cardMode` (pairs side by side from 520 px, freshness in the subtitle under 440), `tableLayout` (fit, or scroll with the first column pinned), `fitInto`/`singleBox` (never cropped, never blown up past 2×), `textClips`, `barFractions`, `linePoints`, `foldedBudget`, `stableOrder`, `pointedCards`, `startsFolded`, `freshLabel`. |
-| `shared/card-md.ts` | `parseMd`: a text block's Markdown (paragraphs, lists, headings, bold, italic, code, http(s) links); raw HTML stays text. |
+| `shared/card-md.ts` | `parseMd`: a text block's Markdown (paragraphs, lists, headings, fenced code, bold, italic, code, http(s) links); raw HTML stays text. |
 | `client/card-data.ts` | `useCards` (re-read `follow.cards` when the workspace's `shownCards` stamp moves; never a poll), `useCardAct`, `useMediaData` (bytes by hash, the newest 48 kept in memory), `readVideo`, and going to a card (`goToCard`: scroll on desktop, its own screen on a phone). |
-| `client/card-blocks.tsx` | The eight blocks (`BlockView`), each at its limits: clipped text with Read all, pairs and grids, tables with a pinned first column and edge fades, facts, lists, bar and line charts, files (Copy path), code. |
+| `client/card-blocks.tsx` | The eight blocks (`BlockView`), each at its limits: clipped text with Read all, pairs and grids, tables with a pinned first column and edge fades, facts, lists, bar and line charts, files (Copy path), code (Copy takes the whole block, invariant 1250). |
 | `client/card-viewer.tsx` | `MediaViewer`: an image large inside Paseo; a pair side by side from 900 px, else one Before/After switch and press-and-hold to flip. |
 | `client/shown-cards.tsx` | `ShownCard` (head, fold, freshness, ⋯ menu), `useShownCards` (pointed vs. the rest, stable order), and `CardScreen` (Open large: the `follow-up-card` screen, the question's answers docked). |
 | `client/card-link.tsx`, `client/spec-card-chip.tsx`, `client/before-after.tsx` | `CardLinkRow` (a question's "below" row) and `CardOpenContext`, the header's `SpecCardChip`, and the Before / After switch the blocks and the viewer share. Modules of their own so questions and the viewer don't import the cards (invariant 357). |
@@ -91,7 +91,8 @@ update unless kept; else "Updated 25 m ago". Never a ticking clock.
   blue edge, cleared after 3 s on screen.
 - The question's card row (thumbnail, title, contents, "below") scrolls to the card on desktop; on a phone it opens
   the card's screen with the answers docked. Only the card the question points at docks its answers; any other card's
-  screen has a reply box to its agent.
+  screen has a reply box to its agent. In the workspace view a card has a Reply at its foot, and a list of PRs in a chat
+  has one too; both go through `follow.reply-item` ([needs-you.md](needs-you.md#reply-to-anything)).
 - Couldn't build with the plugin SDK: a video player on phones (the poster says "Play on your computer"), opening a
   file in Paseo's file panel, and viewing Markdown or PDF files (only images and videos are copied): file rows offer
   Copy path.

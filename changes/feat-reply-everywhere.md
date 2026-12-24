@@ -1,0 +1,2 @@
+- Reply to anything in Needs you and to any card an agent shows: secret requests, merges, permissions, old tasks. Your words go to the agent that asked, and the row stays until it's done.
+- A secret request shows its whole reason.

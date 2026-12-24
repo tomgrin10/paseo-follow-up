@@ -5,7 +5,7 @@
    approves the keys the Overseer proposed since the developer's previous message (its reply and its card); a card
    answer approves exactly the decisions answered New workspace. A key the developer didn't approve, or declined (Skip,
    "not ACME-14"), is refused by name; questions ("which open workspaces need me?") and refusals ("don't start a
-   workspace yet") approve nothing. The refusal says what counts and suggests one plain ask, never that only the card
+   workspace yet") approve nothing, and "but not yet" or "not now" takes back the request before it. The refusal says what counts and suggests one plain ask, never that only the card
    counts. Deterministic: no model call. The new agent gets the issue by its key and the developer's own words
    (`developerNote`), never the Overseer's paraphrase. New's built-ins are short: the source, one line telling the
    agent to read all of it itself (dropped for typed words, which have no key), what to do, and only Follow-up's own

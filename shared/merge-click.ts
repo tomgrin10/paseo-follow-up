@@ -1,6 +1,6 @@
 import { english } from "./i18n";
-import { queueButton } from "./merge-queue";
-import { downstack, forgeMerges, prQueue, type ActionPlan, type MergeStage } from "./pr-actions";
+import { inQueue, labelQueue, queueButton } from "./merge-queue";
+import { downstack, forgeMerges, prQueue, prQueueState, type ActionPlan, type MergeStage } from "./pr-actions";
 import type { ListPr as Pr, ListWorkspace as Workspace } from "./list";
 import { refOf, prRef, changeNoun } from "./forge";
 
@@ -16,6 +16,8 @@ import { refOf, prRef, changeNoun } from "./forge";
 export type MergeScope = {
   /** The PRs the click merges, bottom of the stack first; the button's PR last. */
   prs: { key: string; number: number; head: string }[];
+  /** A label queue (invariant 1234): the click puts the label on the top PR, and the ones under it land with it. */
+  byLabel?: true;
   /** Graphite's queue (invariant 829): the click queues the whole stack at once. */
   graphite?: true;
   /** GitHub's merge queue: the click adds the bottom PR, and the queue merges it; the rest follow after it lands. */
@@ -46,6 +48,14 @@ export function mergeScope(w: Pick<Workspace, "prs">, prKey: string): MergeScope
   const q = prQueue(prs.at(-1)!.snapshot);
   const rows = prs.map(p => ({ key: p.key, number: p.number, head: p.snapshot?.head ?? "" }));
   const first = numbers[0];
+  if (labelQueue(q)) {
+    const top = numbers.at(-1)!; const under = numbers.slice(0, -1);
+    // PRs under it already queued go in by themselves: the button counts what this click adds.
+    const adds = prs.filter(p => p === prs.at(-1) || !inQueue(prQueueState(p))).length;
+    const detail = under.length ? english(under.length > 1 ? "prs.queue.labelDetailMany" : "prs.queue.labelDetail", { top, under: under.length > 1 ? `${under.slice(0, -1).join(", ")} and ${under.at(-1)}` : under[0]! }) : null;
+    return { prs: rows, queue: true, byLabel: true, label: adds > 1 ? queueButton(adds) : english("prs.queue.addPr", { pr: top }),
+      a11y: `Add ${adds > 1 ? `${adds} ${noun.many}` : `${noun.one} ${top}`} to the merge queue${detail ? `. ${detail}` : ""}`, detail };
+  }
   if (q.kind === "graphite" && q.label) return { prs: rows, queue: true, graphite: true, label: prs.length > 1 ? queueButton(prs.length) : english("prs.queue.addPr", { pr: first }),
     a11y: prs.length > 1 ? `Add ${prs.length} ${noun.many} to the merge queue on Graphite, in order: ${list(numbers)}` : `Add ${noun.one} ${first} to the merge queue on Graphite`,
     detail: prs.length > 1 ? `Queues ${list(numbers)} in order` : null };
@@ -115,7 +125,8 @@ export function mergeWords(scope: MergeScope, outcome: MergeClickResult | null, 
   switch (outcome.stage) {
     case "merged": if (outcome.already) return { button: "Merged", toast: { text: outcome.result, variant: "success" } };
       return { button: "Merged", toast: { text: `Merged ${list(numbers)}.`, variant: "success" } };
-    case "queued": if (scope.graphite) return { button: "Queued", toast: { text: `Queued ${list(numbers)} in the merge queue on Graphite.`, variant: "success" } };
+    case "queued": if (scope.byLabel) return { button: "Queued", toast: { text: `Queued ${list(numbers)} to merge.`, variant: "success" } };
+      if (scope.graphite) return { button: "Queued", toast: { text: `Queued ${list(numbers)} in the merge queue on Graphite.`, variant: "success" } };
       return { button: "Queued", toast: { text: `Queued ${numbers.length > 1 ? `${numbers[0]} to merge; ${list(numbers.slice(1))} follow after it lands` : `${numbers[0]} to merge`}.`, variant: "success" } };
     case "requested": return { button: compact ? "Requested" : "Merge requested", toast: { text: `Merge requested: ${list(numbers)}. Waiting for the merge result.`, variant: "success" } };
   }

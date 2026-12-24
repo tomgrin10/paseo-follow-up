@@ -81,6 +81,7 @@ test("follow-up-leaves-runner-headroom: Follow-up's jobs at once stay at half th
   for (const file of ["release-note.yml", "runner-headroom.yml", "scale-drift-judge.yml"]) {
     for (const job of jobs(wf(file))) assert.equal(jobGroup(job.body), "follow-up-short-runner", `${file} ${job.id}: the shared short slot`);
   }
+  assert.equal(jobGroup(jobs(wf("scale-probe.yml")).find(j => j.id === "judge")!.body), "follow-up-short-runner", "scale-probe.yml judge: the shared short slot");
   assert.equal(jobGroup(jobs(wf("ci.yml")).find(j => j.id === "gate")!.body), "follow-up-short-runner", "ci.yml gate: the shared short slot");
   for (const file of ["ci.yml", "scale-live.yml"]) assert.equal(jobGroup(jobs(wf(file)).find(j => j.id === "slot")!.body), "follow-up-short-runner", `${file} slot: the shared short slot`);
   const SHORT_SLOTS = 1;

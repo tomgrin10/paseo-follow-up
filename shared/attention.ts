@@ -1,4 +1,5 @@
 import { MERGE_QUEUED_STATUSES as QUEUED, checksState } from "./pr-status";
+import { dateText } from "./kept-intl";
 export { mergeQueued } from "./pr-status";
 import { sendItems } from "./send-words";
 import { githubOffLine } from "./github-setup";
@@ -18,8 +19,10 @@ import { clockLabel } from "./task-trigger";
 import { pendingAt } from "./task-due";
 import { followUpObligations, recoveryBatch } from "./follow-up";
 import { orderedStacks, prLink, settledForDisplay, type PrLink } from "./presentation";
-import { downstackScan, forgeName, graphiteReady, forgeMerges, mergeBlockers, prActionBlocks, realPrError } from "./pr-actions";
+import { blockedByDesign, inQueue, labelQueue, prQueue, prQueueState } from "./merge-queue";
+import { downstackScan, forgeName, githubApproved, graphiteReady, forgeMerges, mergeBlockers, prActionBlocks, realPrError } from "./pr-actions";
 import { groupNeeds, waitingItems, waitsOnOthers } from "./needs-group";
+import { repliedAt } from "./item-reply";
 import { askedFor, askedFrom, noReviewers, reviewerLabel, reviewersAsk } from "./reviewers";
 import { developerMerges, maintainersWait, whoMerges } from "./pr-workflow";
 import { isOpen as questionOpen, questionState, type QuestionState, deferredNow } from "./questions";
@@ -146,12 +149,19 @@ export function mergeReady(pr: Pr, w: Pick<Workspace, "prActions">, now = Date.n
   const s = pr.snapshot;
   const queued = QUEUED.includes(s?.graphiteMergeStatus ?? "");
   const recentlySubmitted = w.prActions.some(a => a.kind === "merge" && a.state === "submitted" && a.heads[pr.key] === s?.head && now - Date.parse(a.createdAt) < 30_000);
+  // A label queue, or a main only an app may push to: what keeps the PR out of the queue, whatever ships it.
+  if (blockedByDesign(prQueue(s))) return mergeBlockers(pr).length === 0 && !recentlySubmitted;
   // GitHub mode: the same verdict Needs you and the merge plan use, so the sheet never offers Merge on a draft, conflict or red check.
   if (forgeMerges(s)) return mergeBlockers(pr).length === 0 && !recentlySubmitted;
   return !realPrError(pr.error) && !!s?.complete && s.state === "OPEN" && s.reviewDecision === "APPROVED" && !s.draft && !s.conflict && !s.failedChecks?.length && !s.checksPending && !queued && !recentlySubmitted;
 }
-/** Whether the workflow that ships this PR says it can merge now: Graphite's readiness, or GitHub's own verdict. */
-export const workflowReady = (pr: Pr) => forgeMerges(pr.snapshot) ? mergeBlockers(pr).length === 0 : graphiteReady(pr.snapshot?.graphiteMergeStatus);
+/**
+ * Whether the workflow that ships this PR says it can merge now: Graphite's readiness, or GitHub's own verdict. A label
+ * queue takes a PR earlier than that, but the developer is asked only for one that would land now: approved, its
+ * required checks done.
+ */
+export const workflowReady = (pr: Pr) => blockedByDesign(prQueue(pr.snapshot)) ? mergeBlockers(pr).length === 0 && githubApproved({ reviewDecision: pr.snapshot?.reviewDecision ?? "" }) && !pr.snapshot?.checksPending
+  : forgeMerges(pr.snapshot) ? mergeBlockers(pr).length === 0 : graphiteReady(pr.snapshot?.graphiteMergeStatus);
 
 /** Why a pending batch cannot be sent right now, or null when Send is available. Mirrors the server's guards. */
 export function sendBlocker(w: Workspace, batch: Batch): string | null {
@@ -222,7 +232,7 @@ type NeedItemBase =
  * Every Needs-you item that is about one PR carries `pr`: the row's one-click open of it, and what an agent hands the
  * developer (invariant a-row-that-names-a-pr-opens-it-in-one-click).
  */
-export type NeedItem = NeedItemBase & { pr?: PrLink };
+export type NeedItem = NeedItemBase & { pr?: PrLink; /** When the developer replied about it (shared/item-reply.ts); it still waits on its own action. */ replied?: string };
 
 const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 /** The main agent as the developer knows it: its Paseo title, else "the main agent". */
@@ -264,6 +274,16 @@ export function workspaceSnoozed(w: Pick<Workspace, "snooze">, items: readonly N
   if (z.until !== "next-event" && !(Date.parse(z.until) > now)) return false;
   const known = new Set(z.keys);
   return items.every(i => known.has(needKey(i)));
+}
+
+/**
+ * later-goes-where-the-need-is: what a Later on this row puts off. The agent's inbox flag, when it has one; else the
+ * workspace's own needs, on the workspace's own row; null when there is nothing to put off, so no Later is offered. The
+ * inbox ignores a Later on an agent it holds no flag for, so a surface never sends one without asking this first.
+ */
+export function laterTarget(s: { key: string }, row: { needs: unknown } | null | undefined, w: Pick<Workspace, "id"> | null | undefined, needs: readonly NeedItem[]): "agent" | "workspace" | null {
+  if (row?.needs) return "agent";
+  return w && s.key === `ws:${w.id}` && needs.length ? "workspace" : null;
 }
 
 /** The needs that count right now: none while the workspace is in Later. Every count (dot, pill, Home) uses this. */
@@ -402,13 +422,19 @@ export function reviewersAskStands(pr: Pr, w: Pick<Workspace, "prActions" | "dis
  * Every Needs-you item, dismissed ones included: what Dismiss looks an item up in (server/dismiss.ts) and what
  * workspace_status reads to say what the developer dismissed. Every count and surface reads needsYou.
  */
-const allNeedsOnce = perSnapshot(computeAllNeeds);
+const allNeedsOnce = perSnapshot((w: Workspace, now: number): NeedItem[] => {
+  const items = computeAllNeeds(w, now);
+  return markReplied(w, items);
+});
+const markReplied = (w: Pick<Workspace, "replies">, items: NeedItem[]): NeedItem[] => !w.replies ? items : items.map(i => { const at = repliedAt(w.replies, i.key, i.title); return at ? { ...i, replied: at } : i; });
+/** A workspace's rows with alike asks folded (groupNeeds), each group with its own "You replied": it is a new item, so it has no mark until it is looked up. */
+export const groupedNeeds = (w: Pick<Workspace, "replies">, items: readonly NeedItem[]): NeedItem[] => markReplied(w, groupNeeds(items));
 export const allNeeds = (w: Workspace, now = Date.now()): NeedItem[] => [...allNeedsOnce(w, now)];
 /** What needs the developer, most urgent first, without what they dismissed. Answered once per store snapshot and clock reading (perSnapshot); each caller gets its own array. */
 const needsYouOnce = perSnapshot((w: Workspace, now: number) => {
   const all = allNeedsOnce(w, now);
   // alike-asks-are-one-row: alike items fold into one row, and items waiting on others leave the list (waitingOnOthers).
-  return groupNeeds(liveNeeds(w, all));
+  return groupedNeeds(w, liveNeeds(w, all));
 });
 const liveNeeds = (w: Workspace, all: readonly NeedItem[]) => w.dismissed?.length ? all.filter(i => !isDismissedNeed(w, i.key, dismissPrint(i, w))) : [...all];
 /**
@@ -448,10 +474,12 @@ export function alertsOnCards(w: Pick<Workspace, "alerts" | "questions" | "oblig
 export const liveAlerts = (w: Pick<Workspace, "alerts">, now: number): Alert[] => (w.alerts ?? []).filter(a => alertLive(a, now)).sort(alertOrder);
 /** The Assistant's own open rows (a secret it asked for): live and not removed. Its questions are `assistantAsks`. */
 export const assistantAlerts = (state: Pick<State, "assistant">, now: number): Alert[] => !state.assistant ? []
-  : liveAlerts(state.assistant, now).filter(a => !isDismissedNeed(state.assistant!, alertNeedKey(a), dismissPrint(alertItem(a), state.assistant!))).slice(0, SCALE.perWorkspace);
+  : liveAlerts(state.assistant, now).filter(a => !isDismissedNeed(state.assistant!, alertNeedKey(a), dismissPrint(alertItem(a), state.assistant!))).slice(0, SCALE.perWorkspace)
+    // The app gets these rows without the record, so the developer's Reply travels on them.
+    .map(a => { const at = repliedAt(state.assistant!.replies, alertNeedKey(a), a.title); return at ? { ...a, repliedAt: at } : a; });
 const alertItem = (a: Alert): NeedItem => ({ kind: "alert", key: alertNeedKey(a), source: a.source, alertKey: a.key, severity: a.severity, label: a.action?.label ?? null,
   failed: alertFailed(a), agentId: a.agentId, title: a.title, detail: a.detail ?? "",
-  ...(a.action?.opens ? { opens: a.action.opens } : {}), ...(a.action?.field ? { field: a.action.field } : {}) });
+  ...(a.action?.opens ? { opens: a.action.opens } : {}), ...(a.action?.field ? { field: a.action.field } : {}), ...(a.repliedAt ? { replied: a.repliedAt } : {}) });
 /** A workspace whose Needs you is shown: tracked and not archived. Every other one lists nothing, on purpose. */
 export const needsYouShown = (w: Pick<Workspace, "enable_tracking" | "archived">): boolean => !!w.enable_tracking && !w.archived;
 function computeAllNeeds(w: Workspace, now: number): NeedItem[] {
@@ -550,7 +578,7 @@ function computeAllNeeds(w: Workspace, now: number): NeedItem[] {
   // check cubic (invariant a-check-costs-linear-in-its-workspace; tests/pr-scale.test.ts).
   const own = new Map<string, boolean>();
   const canMerge = (p: Pr) => { let v = own.get(p.key); if (v === undefined) own.set(p.key, v = mergeReady(p, w, now) && workflowReady(p) && !blocking(p)); return v; };
-  const holding = downstackScan(w.prs, canMerge);
+  const holding = downstackScan(w.prs, p => canMerge(p) || queuedBelow(p));
   const stackReady = (pr: Pr) => { const by = holding(pr.key); return by === "unreadable" || by === null; };
   for (const pr of stackOrder(w.prs)) {
     // Only offer Merge here when the PR's workflow (Graphite, or GitHub itself) agrees; otherwise the PR sheet explains what is missing.
@@ -577,6 +605,8 @@ function computeAllNeeds(w: Workspace, now: number): NeedItem[] {
   return items.filter(i => i.kind !== "merge" || !covered.has(i.prKey));
 }
 
+/** Already in a label queue: the PRs above it join on their own, so it never holds their merge (invariant 1234). */
+const queuedBelow = (p: Pr): boolean => labelQueue(prQueue(p.snapshot)) && inQueue(prQueueState(p));
 /** Why a downstack PR holds a merge, in a few words, in the rows' words ("checks failed"). */
 function holdReason(p: Pr): string {
   const s = p.snapshot;
@@ -602,7 +632,7 @@ export function heldMerges(w: Workspace, now = Date.now()): { pr: Pr; by: Pr; li
   const blocking = (pr: Pr) => w.prActions.some(a => prActionBlocks(a, [pr.key]));
   const own = new Map<string, boolean>();
   const canMerge = (p: Pr) => { let v = own.get(p.key); if (v === undefined) own.set(p.key, v = mergeReady(p, w, now) && workflowReady(p) && !blocking(p)); return v; };
-  const holding = downstackScan(w.prs, canMerge);
+  const holding = downstackScan(w.prs, p => canMerge(p) || queuedBelow(p));
   const out: { pr: Pr; by: Pr; line: string }[] = [];
   for (const pr of stackOrder(w.prs)) {
     if (!developerMerges(pr) || !canMerge(pr)) continue;
@@ -679,7 +709,8 @@ export function headerLine(w: Workspace, now = Date.now()): { icon: LiveIcon; te
   return { icon: live.icon, text: `${sendItems(view.batch.tasks)} queued for ${to}`, since: null };
 }
 
-export function liveLine(w: Workspace, now = Date.now()): { icon: LiveIcon; text: string; since: string | null } {
+export const liveLine = perSnapshot(computeLiveLine);
+function computeLiveLine(w: Workspace, now: number): { icon: LiveIcon; text: string; since: string | null } {
   const state = summary(w, now);
   if (state.status === "done") {
     const unconfirmed = w.completion?.unconfirmed ?? [];
@@ -780,7 +811,7 @@ export function ago(iso: string | null | undefined, now = Date.now()): string {
   const h = Math.floor(m / 60);
   if (h < 24) return m % 60 && h < 6 ? `${h}h ${m % 60}m ago` : `${h}h ago`;
   const d = Math.floor(h / 24);
-  return d < 30 ? `${d}d ago` : new Date(at).toLocaleDateString([], { month: "short", day: "numeric" });
+  return d < 30 ? `${d}d ago` : dateText(new Date(at), [], { month: "short", day: "numeric" });
 }
 
 /** "Fix checks on acme/app#4" reads as "Fix checks on #4" when the workspace only has one repository. */

@@ -1,6 +1,5 @@
 import { reviewerLabel, type ReviewerConfig, type ReviewerEntry } from "./reviewers";
 import { NEW_OF, NEW_ICON, NEW_WORK } from "./new-name";
-import { SETUP_CLOSED_KEY } from "./setup-popup";
 import { SPLIT_FIELDS, type SplitField } from "./split";
 
 /**
@@ -27,7 +26,7 @@ export const DEFAULT_CATEGORY: SettingsCategory = "general";
  * Where the Pull requests page's gear lands (invariant 427, `a-gear-lands-on-its-settings`): the settings index entry
  * holding the page's own settings, per view, revealed in its category like a Settings search pick.
  */
-export const PRS_SETTINGS = { list: "reviewers.pull-requests", stats: "reviewers.pr-statistics" } as const;
+export const PRS_SETTINGS = { list: "reviewers.pull-requests", stats: "reviewers.pr-statistics", queue: "reviewers.repositories.merge-queue" } as const;
 export const isCategory = (v: unknown): v is SettingsCategory => typeof v === "string" && SETTINGS_CATEGORIES.some(c => c.id === v);
 export const categoryTitle = (id: SettingsCategory) => SETTINGS_CATEGORIES.find(c => c.id === id)!.title;
 
@@ -137,8 +136,7 @@ export const homeGroupOpen = (group: string, store: KeyValue = deviceStorage): b
 };
 export const writeHomeGroupOpen = (group: string, open: boolean, store: KeyValue = deviceStorage) => { if (group !== "needs") store.set(homeFoldKey(group), open ? "1" : "0"); };
 /** Every key that is view state: what a device copies into its document the first time (never home_sort). */
-// Setup's Close (shared/setup-popup.ts) is this device's: a put-away popup stays away after a reload.
-export const isViewKey = (key: string) => key === CATEGORY_KEY || key.startsWith("follow-up.settings.fold.") || (key.startsWith("follow-up.home.fold.") && key !== homeFoldKey("needs")) || key === "follow-up.whats-new.seen" || key === SETUP_CLOSED_KEY || key === INDEX_FRACTION_KEY || key.startsWith("follow-up.split.");
+export const isViewKey = (key: string) => key === CATEGORY_KEY || key.startsWith("follow-up.settings.fold.") || (key.startsWith("follow-up.home.fold.") && key !== homeFoldKey("needs")) || key === "follow-up.whats-new.seen" || key === "follow-up.whats-new.seen-up-to" || key === INDEX_FRACTION_KEY || key.startsWith("follow-up.split.");
 
 const names = (list: readonly ReviewerEntry[], max = 3) => list.length <= max ? list.map(reviewerLabel).join(", ") : `${list.slice(0, max).map(reviewerLabel).join(", ")} +${list.length - max}`;
 /** Anything saved: then Reviewers starts collapsed, since it's set up. */

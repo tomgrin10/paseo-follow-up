@@ -85,6 +85,9 @@ export class DaemonDirectory {
   private archived = new Map<string, Agent>();
   /** Ids `lookup` has asked Paseo about: each at most once per worker, including ones Paseo reported gone. */
   private looked = new Set<string>();
+  /** Agents Paseo answered it doesn't have (a null fetch_agent, never a failed one), until one is seen again. */
+  private gone = new Set<string>();
+  isGone(id: string): boolean { return this.gone.has(id) && !this.cached(id); }
   /**
    * The engine's tick (a-send-lists-agents-at-most-once-per-tick). A decision that needs current status (`fresh:
    * "agents"`: a send) re-lists agents at most once per tick, then reads that list, which lifecycle events keep patched.
@@ -315,6 +318,7 @@ export class DaemonDirectory {
   live(client: Daemon, id: string): Promise<Agent | null> { return this.reading(async settle => {
     this.count("fetch_agent_request");
     const agent = (await client.fetchAgent(id))?.agent ?? null;
+    if (agent) this.gone.delete(id); else this.gone.add(id);
     if (agent) { settle([{ agent }]); this.onAgentsSeen([agent]); }
     // A helper is never remembered as an archived agent either: nothing names it (background-only-workspaces-never-list).
     if (agent?.archivedAt && !isBackgroundAgent(agent)) this.remember(agent);
@@ -342,6 +346,17 @@ export class DaemonDirectory {
     if (this.trusted() && this.cached(agent.id) === agent && !(agent.status === "closed" && isLoaded(agent))) return isLoaded(agent) ? agent : null;
     const current = await this.live(client, agent.id);
     return current && isLoaded(current) ? current : null;
+  }
+
+  /**
+   * Whether Paseo has this agent loaded, asked of Paseo now (one fetch_agent, which never loads it). For a decision made
+   * while the engine's ticks are held: `listedThisTick` then stays true for the whole hold, so `confirmLoaded` would
+   * answer from a list as old as the hold, and no event is sure to report an idle unload.
+   */
+  async loadedNow(id: string): Promise<boolean> {
+    if (!isLoaded(this.cached(id))) return false;
+    const now = await this.connect(client => this.live(client, id));
+    return !!now && !now.archivedAt && isLoaded(now);
   }
 
   private patch(id: string, change: (agent: Agent) => void): boolean {

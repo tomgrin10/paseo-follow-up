@@ -18,7 +18,7 @@ import { decodeLastKnown, encodeLastKnown } from "./last-known";
 import { answerMessage, chatPick, duplicateOpenQuestions, findTaskCover, isOpen, isOther, pointedQuestions, TASK_DONE, taskCardsFor, taskNeed, turnQuestions, parseAnswerMessage, parseAnswersMessage } from "./questions";
 import { BRIEF_KINDS, BRIEF_STATES, askExpired, briefAnswer, briefAnswers, briefAsks, briefStep, pickBrief, quietDone, reviewersBriefPr, shouldReopen, shownBrief, stillAsked, selectsFirst, pickedCount, sendBar, type Brief } from "./brief";
 import { workspaceHeadline, sayNew, repeatsRow, flagHeadline, HEADLINE_WORD, FYI_KEYS, isAsk } from "./headline";
-import { endedPrs, finishOutlived, flagFate, inboxRowSchema, newEntry, prEndEvent, REASONS, reduce, subagentsOf, type InboxRow } from "./inbox";
+import { endedPrs, finishOutlived, flagFate, inboxParent, inboxRowSchema, newEntry, prEndEvent, REASONS, reduce, subagentsOf, type InboxRow } from "./inbox";
 import { blockedOnDeveloper, completionCheck, liveWorkingTask, summary, type Pr } from "./model";
 import { isDismissedNeed, liveLine, liveNeedItems, needsYou, needsYouShown, reviewersAskStands, type NeedItem } from "./attention";
 import { alertLive, alertNeedKey } from "./alerts";
@@ -46,7 +46,7 @@ import { cadence, movingReason, OBSERVATION_FRESH_MS, POLL_IDLE_MS, RUNNING_POLL
 import { staleUpdatePhase, type UpdatePhase } from "./updates";
 import { foldedAsk, needsYouBlock, onceViolation } from "./needs-block";
 import { cardHolds, cardItemKeys, settledQuestions } from "./card-items";
-import { askPrs, compactPrStatus, prLink, prPresentation } from "./presentation";
+import { askPrsFor, compactPrStatus, prLink, prPresentation } from "./presentation";
 import { checksState } from "./pr-status";
 import { agentMerges, whoMerges } from "./pr-workflow";
 import { mergeScope } from "./merge-click";
@@ -95,6 +95,24 @@ const keptList = lazySchema(() => z.array(listEntrySchema));
 export const CHANGE_SAMPLE = 3;
 
 export const INVARIANTS: Invariant[] = [
+  {
+    id: "delegated-finishes-stay-quiet-across-hosts",
+    why: "A child whose parent ran on another host raised a second finish because its inbox could not find the parent locally. A delegated root reports routine work to its parent and still flags its own asks.",
+    check() {
+      const child = { id: "child", workspaceId: "work", parentAgentId: "parent", parentServerId: "host-a" };
+      const parent = { id: "parent", workspaceId: "other" };
+      if (inboxParent(child, undefined, "host-b") !== "independent") return "a failed lookup hid a finish";
+      if (inboxParent(child, { ...parent, workspaceId: child.workspaceId }, "host-b") !== "subagent") return "a stale host label overruled a local parent";
+      for (const local of [parent, null]) {
+        const delegated = inboxParent(child, local, "host-b") === "delegated";
+        const event = { type: "turn_end", outcome: "completed", detail: "", delegated } as const;
+        const at = "2026-12-22T00:00:00Z";
+        if (reduce(newEntry(child.id), event, at).needs) return "a routine delegated finish flagged";
+        if (!reduce(newEntry(child.id), { ...event, hasAsk: true }, at).needs) return "a delegated ask disappeared";
+      }
+      return null;
+    },
+  },
   {
     id: "no-task-waits-on-an-excluded-pr",
     why: "2026-12-21, exclude_stack: a waived task that waited only on two PRs refused their exclusion, and a retry wrote the exclusion then crashed building its reply. An excluded PR never comes back, so a task still naming one waits forever: every task, open or finished, leaves an excluded PR's ref behind with it.",
@@ -367,11 +385,15 @@ export const INVARIANTS: Invariant[] = [
     id: "one-question-block",
     why: "2026-12-02, the developer: \"The artifact link is also in the question and in the 'attachment'\". The question block shows a link its text names by the link's title and never again below it; every other link stays below, none is lost.",
     check(w) {
+      // The workspace's PRs are read once, and only for a question with links: without any there is nothing to find
+      // (what-an-ask-names-is-built-once).
+      let names: ReturnType<typeof askPrsFor> | null = null;
       for (const q of w.questions) {
         const links = q.links ?? [];
-        const known = askPrs(w.prs, links).changes ?? [];
-        const { text, below } = questionText(q.question, links, false, known);
-        const named = new Set(linkify(q.question, askPrs(w.prs, links)).flatMap(r => { const c = changeOfUrl(r.url); return c ? [changeKey(c)] : []; }));
+        if (!links.length) continue;
+        const known = (names ??= askPrsFor(w.prs))(links);
+        const { text, below } = questionText(q.question, links, false, known.changes ?? []);
+        const named = new Set(linkify(q.question, known).flatMap(r => { const c = changeOfUrl(r.url); return c ? [changeKey(c)] : []; }));
         for (const l of links) {
           // "#83" in the text is this PR's link there (an-ask-shows-its-links).
           const change = plainChangeLink(l);

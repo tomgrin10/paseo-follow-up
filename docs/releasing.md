@@ -52,9 +52,15 @@ stop.
    Main's `scale-drift` must not stand on an unconfirmed step: `node scripts/scale-probe.mjs --release-check` passes a
    green one that saw no step, and treats a step (scale-drift warns and its `scale-drift-probe` job ran) or a red one as
    suspect until a same-runner paired probe (`.github/workflows/scale-probe.yml`, main against `SCALE_PROBE_BASE`) reads
-   it, with the verdict `scale-drift-judge.yml` gives (`driftJudgement`, drift-is-judged-by-its-probe). Cross-runner level alone clears; a confirmed step, or a probe that can't
-   decide within `PROBE_WAIT_MIN` (45 min; a release runs under a 5300 s timeout; its probe goes first in the probe slots, invariant 1176), refuses (`SKIP_DRIFT_OK="<why>"` only when the step is understood;
+   it, with the verdict `scale-drift-judge.yml` gives (`driftJudgement`, drift-is-judged-by-its-probe). Cross-runner level alone clears; a confirmed step refuses. When the probe can't
+   tell yet, or isn't read within `PROBE_WAIT_MIN` (45 min; a release runs under a 5300 s timeout; its probe goes first in the probe slots, invariant 1176), more pairs
+   start (about `PROBE_ROUND_MIN` min a round, at most `PROBE_ROUNDS`, plus one top-up when pairs were lost): a beta (`--version`) goes on and says so, an rc or a stable exits 3 and is rerun, and after
+   `PROBE_MAX_PAIRS` undecided pairs it goes on with the numbers in its log and on the drift alert (a-probe-says-when-it-cant-tell) (`SKIP_DRIFT_OK="<why>"` only when the step is understood;
    confirm-drift-with-a-paired-probe).
+   Still short of `PROBE_MAX_PAIRS` pairs after the top-up: nothing more starts by itself, and a rerun reads the same pairs.
+   Start more by hand, `node scripts/scale-probe.mjs --start --head <sha>` (the refusal prints it with the sha), and release
+   again once that run is done, or use `SKIP_DRIFT_OK`. Fewer than `PROBE_PAIRS` pairs read and none coming is no verdict, so
+   it stops a beta too.
 2. **Notes come in two tiers.**
    - **A beta** gets no CHANGELOG section. Its fragments stay in `changes/` for the next stable or rc, and its GitHub
      release shows them as they are.

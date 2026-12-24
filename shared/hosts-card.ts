@@ -1,6 +1,6 @@
 import type { Tr } from "./i18n";
 import { compareVersions } from "./version";
-import { selfUpdates, sentence, type UpdatesView } from "./updates";
+import { selfUpdates, sentence, switchLine, type UpdatesView } from "./updates";
 import { cacheAge } from "./cache-age";
 import { syncedLine } from "./settings-sync";
 
@@ -13,6 +13,7 @@ import { syncedLine } from "./settings-sync";
  */
 
 import { HOSTS_CARD_MAX, type HostsSeen } from "./hosts-seen";
+import { dateText } from "./kept-intl";
 export { HOSTS_CARD_MAX, hostsSeenSchema, seenKey, type HostsSeen } from "./hosts-seen";
 
 /** What the card knows about one host. `view` is its copy's `follow.updates`, null while it hasn't answered or has no copy. */
@@ -72,7 +73,7 @@ const INSTALLED_FROM = { git: "a Git checkout", directory: "a local folder", unk
 export function seenAt(at: number, now: number): string {
   const d = new Date(at), n = new Date(now);
   const hm = `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
-  return d.toDateString() === n.toDateString() ? hm : `${hm} on ${d.toLocaleDateString("en-GB", { day: "numeric", month: "short" })}`;
+  return d.toDateString() === n.toDateString() ? hm : `${hm} on ${dateText(d, "en-GB", { day: "numeric", month: "short" })}`;
 }
 
 /** One host's row: its tags, its Follow-up line in its own updater's words, and the action that fits. */
@@ -94,6 +95,7 @@ export function hostRow(h: HostFacts, target: string | null, now: number, t: Tr,
   const p = v.phase;
   const goal = target ?? v.version;
   const behind = compareVersions(v.version, goal) < 0;
+  if (behind) base.hint = switchLine(v.installKind);
   switch (p.kind) {
     case "installing": return { ...base, behind: true, line: t("settings.hosts.installing", { target: p.version }) };
     case "settling": return { ...base, line: t("settings.hosts.settling", { version: p.version, from: p.from }) };

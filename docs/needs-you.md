@@ -112,6 +112,16 @@ one-group filter, keyboard walk, Display's filters, search, phones), but its num
 - **Storage and loop.** `server/inbox.ts` stores `inbox.json` (`InboxStore`). `Inbox` turns lifecycle events into
   reducer events (`turnStarted`, `turnEnded`, `permissionRequested`…). `tick()` runs every 15 s from `inboxLoop`
   in `index.server.ts`.
+- **Delegated agents.** A child launched into another workspace reports routine finishes to its parent, even
+  across hosts. Its own ask, permission or failure still appears in Needs you. Turn events get the parent host
+  from the local agent snapshot. The inbox uses the same rule (`inboxParent` in `shared/inbox.ts`) at startup
+  and when it lists rows. A local parent decides by workspace, even with a stale host label. Only when the
+  local daemon confirms the parent is absent and the two known host IDs differ does the inbox treat the
+  launch as remote. A failed or slow lookup (5 s, `parentMs`) leaves the child independent; an answered
+  one is kept 10 minutes. An ask it made in a turn that ended while the worker was down still shows at startup,
+  the first run included, on a card linked to its questions, unless all of them were settled since.
+  The flag and its card are one write.
+  The inbox never contacts the parent host.
 - **Who wrote a message** (`shared/message-sender.ts`): the one classifier for user-role text. Paseo delivers more
   than the developer's words as user messages, so nothing may treat "user role" as "the developer" without it.
   `messageSender(text)` returns:
@@ -119,7 +129,7 @@ one-group filter, keyboard walk, Display's filters, search, phones), but its num
     the source agent's id and title, the event (`message`, `finished`, `errored`, `permission-required`, `closed`)
     and the body unescaped and stripped (a notification's `<agent-response>` reply when it has one).
   - `follow-up`: Follow-up's batch (`Follow-up batch`, legacy `Workspace Follow-up batch`), recovery
-    (`Follow-up recovery`), answer (`Follow-up answer`), or its provider hook's feedback (`what: "hook"`,
+    (`Follow-up recovery`), answer (`Follow-up answer`), notice (`Follow-up notice: `), or its provider hook's feedback (`what: "hook"`,
     `HOOK_TEXT_PREFIXES`): Claude Code records the Stop-hook bookkeeping nudge as an isMeta
     `Stop hook feedback:` line (Paseo's timeline drops it, the transcript keeps it), Codex as a
     `<hook_prompt hook_run_id="stop:…">` user message. `workItems` drops that feedback and everything the agent did in
@@ -181,6 +191,9 @@ one-group filter, keyboard walk, Display's filters, search, phones), but its num
   over the needs it covers (`needKey`). `workspaceSnoozed()` in `shared/attention.ts` keeps the row in Later until the time passes or a new need
   appears; Bring back now clears it. Every count (the header dot, the pill, Home) goes through `activeNeeds()`, so none
   counts a workspace in Later; the panel's card stays, reading "Later until …". The Undo bar undoes it like an agent's Later. Invariant `snooze-can-wake`.
+- **One path for every Later** (invariant 1231, `later-goes-where-the-need-is`). The row menu, Catch up and ⌘K's Later
+  all call `putOff` (`client/row-actions.ts`), which puts off what `laterTarget` (`shared/attention.ts`) names: the
+  agent's flag, else the workspace's own needs. With neither, Later is off.
 - **A workspace Later under an agent flag.** If the main agent raises a flag while the workspace's own items are in
   Later, the agent's row shows and the workspace Later stays: it covers the workspace's items, which the flag doesn't
   change, and the developer chose its time. The agent's pane lists it under the agent's own Later, one row each
@@ -357,6 +370,10 @@ Queued with when it retries, Retrying, Failed with **Retry**, Not sent) and clea
   message, until Done, the card's Reply or `record_answer` settles it. A card stored as "You replied" while its question is open reads open (`shownBrief`), and the one-time
   repair `reopen-collapsed-briefs-2` reopens it on the server. 2026-12-06: an unrelated message collapsed a card to
   "Answered · You replied" while its question stayed open in Needs you; the same on Action cards.
+- **An archived workspace asks nothing** (invariant 1226, `an-archived-workspace-asks-nothing`). Archiving closes its open
+  questions (`settleArchivedAsks` in `server/questions.ts`, part of `Store.normalize`, so a question an earlier version
+  left open closes at load) and unarchiving opens those same ones again. No agent is woken or told. An answer that
+  arrives anyway is refused with what happened ("This workspace was archived. Your pick wasn't sent."), nothing recorded.
 - **A moot refusal reconciles.** "Already answered", "replaced" and "withdrawn" refusals (`isMoot` in
   `shared/errors.ts`) aren't failures: `runAction`'s `reconcile` refreshes the card instead of offering Retry
   (`tests/stale-brief.test.ts`).
@@ -383,6 +400,37 @@ Queued with when it retries, Retrying, Failed with **Retry**, Not sent) and clea
   Settings → Plugins → Smart Session → Session Guard (Paseo lets a plugin open only its own settings screens); not
   installed, it links the plugin's page. A group (or a search's results) draws that line once, on its first quota row
   of each kind (`quotaHintOnce`, `shared/list-entries.ts`): the line says the same on every row. The row clears on any message to the agent or its next turn end.
+- **A full conversation is compacted, never retried** (`a-full-conversation-is-compacted-never-retried`). A turn that
+  failed with a provider's own words for a conversation its model can't read any more (`conversationFull`,
+  `shared/full-conversation.ts`; Codex's error code counts too) gets a card that says so, with **Compact and continue**
+  in place of Retry the turn. The click is saved on the inbox entry (`compacting`), then
+  `server/full-conversations.ts` reads the chat, puts every refused message in the queue and sends `/compact` after
+  them. A refused message is a prompt after the last thing the agent did (`refusedMessages`), from the developer, an
+  agent, the Assistant or an answer; a schedule, a hook, Follow-up's own batch and an earlier Retry aren't. Each goes
+  once, in its order, under a new message id and as who wrote it, after the one before it shows in the chat and never into a turn
+  that shows nothing yet. With none refused, the agent is told to pick up from the last step. Only the
+  chat from this press's own `/compact` on decides (`watchOwn`, found by the ids it was sent under): until it shows
+  there the compaction is running, whatever an older `/compact` or another turn did. The chat is read every `LOOK_MS`,
+  as Codex runs `/compact` outside any turn. A turn that ends completed while its text says compacting failed
+  (`COMPACT_SAID`) is a failure, never the agent finishing, whoever sent the `/compact` (`compactionFailed`): no
+  Finished beside the card and no turn-end check. So is Codex's completed one with its error right behind it; one with nothing
+  behind it yet is read once more after `SURE_MS`. If it fails, or says nothing for `COMPACT_MAX_MS` (15 min), nothing
+  is sent, a `/compact` still in the queue is dropped with the messages, and the card says so: start a new agent, or
+  Compact again. A `/compact` that had already left and works after that still brings its messages (kept in memory
+  only). A message that fails again for another reason keeps that error's card, and the ones behind it wait until a
+  turn works. A provider whose command list has no `compact` gets that advice and no button. On a card
+  that only advises a new agent no button is green (`adviceOnly`): Follow-up can't start one.
+  - **Smart Session does it by itself** when its `compactions.json` says so for that provider (`handlesFull`,
+    `handlesFullFor`): no card and no hold in Needs you, the row says "Compacting…" under Working, between
+    turns too, and Smart Session resends. Its record (`origin: "full"`) must come within `SMART_GRACE_MS`; without one, or with a failed
+    one, the card comes. Smart Session asks `follow.full-conversation` whether there is a card and which `/compact`
+    was Follow-up's, so only one of them speaks and only one resends.
+  - A subagent's full conversation stays an ordinary error on its parent's card: compacting the parent wouldn't help.
+- **The same error after Retry** (`sameError`: request ids and counts aside): the card says it failed again, offers Copy
+  error first and Retry anyway second. A turn that completed in between starts over.
+- **A refused message is told** (`a-refused-message-is-told`): when a turn fails before it did anything, each agent
+  whose message it refused gets one "Follow-up notice: …" with the reason and whether it is sent again, once ever per
+  message. Never for a usage limit (the message waits with the turn), a prompt another one replaced, or an archived sender.
 - **The brief counts and lists what Needs you lists** (invariant 311, `the-brief-counts-and-lists-what-needs-you-lists`):
   the one Needs-you count takes the Home-level rows (`raisedLeads`: other plugins' asks, then issues nobody's on), so
   it is never zero while Needs you lists one; the Assistant panel never says "Nothing needs you", and its Catch up says
@@ -1029,7 +1077,64 @@ Follow-up holds:
 | `check` (a PR action Follow-up couldn't confirm) | Hides the ask; the action record stays | Its result changing | `dismissedItems` |
 | `answer` (failed or unconfirmed) | Hides the ask; the answer and its delivery stay as they are | Its delivery state changing (sent, failed again) | `dismissedItems` |
 | `message` (an undelivered forward or report) | Hides the ask; the queue item keeps retrying, Retry and Cancel stay in the queue | Its state changing (queued to failed) | `dismissedItems` |
-| Nobody's on it: a raised Linear issue (decision Q8) or an urgent Compass ask, no workspace | Hides the row (`follow.dismiss` with `issue`; `linear-queue.json` `dismissed` and `compass.json` `removed`) | A later raise, or a later Compass note on the issue | Nothing: no agent owns it ([morning-brief.md](morning-brief.md#in-the-brief)) |
+| Nobody's on it: a raised Linear issue (decision Q8) or an urgent Compass ask, no workspace | Hides the row (`follow.dismiss` with `issue`: its key, or `<organization>/<key>` where two organizations' issues share it; `linear-queue.json` `dismissed` and `compass.json` `removed`) | A later raise, or a later Compass note on the issue | Nothing: no agent owns it ([morning-brief.md](morning-brief.md#in-the-brief)) |
+
+## Reply to anything
+
+Every Needs-you row, every old task in Still needed? and every card an agent shows has a **Reply** in the same place with
+the same look (invariant `everything-in-needs-you-takes-a-reply`). It is a quiet link in the row's own button line; it
+opens one field under the row, with the same dictation, pasted images, kept draft and send key as the other reply
+fields. Code: `shared/item-reply.ts` (who gets the words and what they read), `server/item-reply.ts` (the send),
+`client/item-reply.tsx` (`ItemReplyLink`, `ItemReplyForm`, `useSendItemReply`), `follow.reply-item` and the
+`reply_item` agent tool.
+
+- **What the agent reads.** One message, "Reply about "<title>" (<kind>; <id>). It's still open." and the words, so
+  "why do you need this?" is clear without a lookup. It goes through the message queue, once per press and its retries.
+  A retry with other words or images is a new send.
+- **Its draft** keeps as much as the field takes (`REPLY_MAX`; a question's draft keeps 2,000 characters). Cancel and Send
+  drop its images from the device too. A Send clears only what it sent: words typed in another copy meanwhile stay.
+  A key longer than the row's own field takes (`FIELD_VALUE_MAX`) is never cut to fit: the reply says so and keeps it.
+- **A reply settles only what words can answer.** Everything else stays where it is, keeps its own button and says
+  "You replied · 5m" (`Workspace.replies`; Home's rows in `attention.json`). A new item under the same key starts clean:
+  the mark holds the title it was about, in the app too, and a permission goes by its request, since many share a title.
+- **Who gets it** is one function, `replyRecipient`. The agent that asked, when it can still take a message; else the
+  workspace's main agent; for a Home row with no workspace, the Assistant. An agent Follow-up's kept list lacks is
+  looked up in Paseo before anything goes out (`recipient`, server/item-reply.ts), so the words never go to another
+  agent because that list was empty or left it out; when Paseo can't say, the agent counts as there and the message waits
+  for it in the queue.
+
+| Kind | Who gets the words | Does a reply settle it? |
+| --- | --- | --- |
+| Question | The agent that asked | Yes: Something else and Reply instead are its answer, on its own card |
+| An agent's turn-end card | That agent | Yes: its own Reply ("You replied") |
+| Permission | The agent that asked | Yes. The agent is blocked until Allow or Deny, so the link reads **Deny and reply** and its button **Deny and send**: the denial, then the words as a message (only some providers pass a denial's own words on) |
+| Secret request | The agent that asked, else the main agent | No: it waits for the value |
+| Another plugin's row | The agent it names, else the main agent (Home: the Assistant) | No: its plugin clears it |
+| Install or start request | The agent that asked | No: Approve or Decline |
+| Stuck item of an outside run | The run's agent | No |
+| An answer that may not have arrived | The agent that asked the question | No: Send again |
+| Merge, reviewers, send, finish, retry, capped, paused, check, message, waiting on others | The main agent | No: each keeps its own button |
+| Alike rows in one | The main agent, about all of them; each row inside has its own | No |
+| Still needed? | Per task: that workspace's main agent | No: Keep or Drop |
+| Nobody's on it, the sources invite | The Assistant, told which issue: its key, or `<organization>/<key>` where two organizations' issues share it (`issueRef`) | No |
+| A shown card | The agent that made it, else the main agent; the Assistant's own cards, the Assistant | Nothing to settle |
+
+- **Nobody to read it.** A Home row that names no live agent has no Reply while the Assistant is off (`canReply`):
+  nobody would read it.
+- **The Assistant on another host.** With several hosts there is one Assistant (invariant 478). A Home row with no agent
+  of its own has a Reply only on the Assistant's host: the other hosts' workers can't put a message in its queue.
+- **The Assistant's own asks.** A secret the Assistant asked for (invariant 1246) is a row on its own record, not a
+  workspace's: its Reply goes to the Assistant that runs now, and "You replied" comes with the row (`assistantAlerts`).
+- **A secret never goes in a reply** (invariant `a-reply-never-carries-a-secret`). On a row with a secret field the
+  words are checked for the secret as they are typed and again by the worker (`shared/secret-shape.ts`). The check runs
+  on those rows only, so it is strict: known key shapes, a PEM or PGP private key (to the end of the text when its END
+  line is missing), a JWT, a Bearer token, a URL with a password, a value after `NAME=` or `NAME:`, a random-looking run
+  among words, and a reply that is one long unbroken token. A 40-character commit hash, a UUID, a plain URL, a path, a
+  variable (`NAME=$OTHER`) and ordinary words go through. A secret can't be sent; **Put it in the field** moves it to
+  the row's own masked field (`client/field-handoff.ts`), all of the reply when that is all it is. That row's
+  draft is held in memory only, never on the device, and the refusal never quotes what it found.
+- **Agents.** `reply_item` (planned) replies for the developer to all the same things; its replies don't mark the row
+  as yours. An agent answers a permission with Paseo's `respond_to_permission`.
 
 ## Opening the PR a row names
 
@@ -1157,7 +1262,7 @@ An agent that needs a secret the developer has (an API key, a token, a password,
 
 - **One row per secret.** Each secret in the ask is one Follow-up row in the agent's workspace's Needs you, so it shows
   wherever Needs you does (Home, the pill above the composer, the side panel, the phone and the PR page): the name (and
-  its label), why, who asked ("the main agent", or a contributor by title), and where the value goes, whole (never cut): "Saved to
+  its label), why (whole on every width, never cut), who asked ("the main agent", or a contributor by title), and where the value goes: "Saved to
   ~/.paseo/secrets/…/STRIPE_SECRET_KEY on dev-box. The agent never sees the value." The folder is the store's (the same
   as Attach Secrets), `…` is the new folder Write makes for it, and the host is always named (Paseo's label, else the
   machine's name), so a fleet's rows say which host gets the file. The row is the same field another plugin's row can carry
