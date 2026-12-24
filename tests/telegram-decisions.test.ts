@@ -11,7 +11,7 @@ const CHAT = 5150, BOT = "4242";
 const ROUTE: DecisionRoute = { chatId: CHAT, bot: BOT };
 const Q: DecisionQuestion = { id: "Q7", title: "Which retry policy?", question: "The flaky upload job needs a policy before the rc.", options: [{ letter: "A", label: "Retry twice" }, { letter: "B", label: "Fail fast" }], recommend: "B" };
 
-async function setup(t: { after(fn: () => unknown): void }, over: { bot?: string | null; answer?: (ws: string, q: string, l: string, words?: string) => Promise<void>; pictures?: (ws: string, q: DecisionQuestion) => Promise<readonly OutPicture[]> } = {}) {
+async function setup(t: { after(fn: () => unknown): void }, over: { bot?: string | null; answer?: (ws: string, q: string, l: string, words?: string) => Promise<void>; pictures?: (ws: string, q: DecisionQuestion) => Promise<{ pictures: readonly OutPicture[]; left: string[] }> } = {}) {
   const directory = await tempDir(t, "decisions-");
   const sent: { route: DecisionRoute; text: string; key: string; agentId: string; buttons: { text: string; data: string }[][]; pictures: readonly unknown[] }[] = [];
   const edits: { chatId: number; messageId: number; text: string }[] = [];
@@ -124,7 +124,7 @@ test("decisions: a restart keeps what was sent, so a press after it still answer
 test("decisions (1077, #1076): a decision whose card has pictures sends them with the question; none, none asked for", async t => {
   const asked: [string, string][] = [];
   const album: OutPicture[] = [{ bytes: new Uint8Array([1, 2, 3]), name: "round.png", mime: "image/png", caption: "<b>A</b>" }, { bytes: new Uint8Array([4, 5, 6]), name: "square.png", mime: "image/png", caption: "<b>B</b>" }];
-  const { d, sent } = await setup(t, { pictures: async (ws, q) => { asked.push([ws, q.id]); return q.id === "Q7" ? album : []; } });
+  const { d, sent } = await setup(t, { pictures: async (ws, q) => { asked.push([ws, q.id]); return { pictures: q.id === "Q7" ? album : [], left: [] }; } });
   await d.forward(ROUTE, "agent-uploads", "ws-uploads", Q);
   await d.forward(ROUTE, "agent-uploads", "ws-uploads", { ...Q, id: "Q9" });
   assert.deepEqual(asked, [["ws-uploads", "Q7"], ["ws-uploads", "Q9"]]);
@@ -144,7 +144,7 @@ test("decisions (1077, #1076): when the album can't go (a retryable failure), th
     directory, cards: async () => [], bot: async () => BOT, token: () => "toka",
     send: async (_route, _text, key, _agentId, _buttons, pictures) => { tries.push({ key, pictures: pictures.length }); if (pictures.length) throw new Error("Telegram: 502 Bad Gateway"); return 41000; },
     edit: async () => undefined, answer: async () => undefined, name: async () => "acme uploads",
-    pictures: async () => album,
+    pictures: async () => ({ pictures: album, left: [] }),
   });
   assert.equal(await d.forward(ROUTE, "agent-uploads", "ws-uploads", Q), true, "the question is on Telegram");
   assert.deepEqual(tries, [{ key: "decision:ws-uploads:Q7", pictures: 1 }, { key: "decision:ws-uploads:Q7", pictures: 0 }]);

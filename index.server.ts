@@ -1184,6 +1184,7 @@ export default function contribute(host: PluginServerContext) {
       const messageId = randomUUID();
       queue.enqueue({ id: turnEndItemId(agentId, turnId, messageId), kind: "message", key: workspaceId, ref: { agentId, ...(turnId ? { turnId } : {}) }, messageId, text, priority: "now", state: "queued" });
     },
+    joined: ids => { const { items, recent } = queue.list(); return [...items, ...recent].some(i => isTurnEndItem(i.id) && i.sentIds.some(id => ids.includes(id))); },
     print: async agentId => {
       const w = agentTrackedWorkspace(await store.snapshot(), agentId);
       // Also before a run starts (the file's would-be path), so the turn that starts it is told apart.
@@ -2451,13 +2452,11 @@ export default function contribute(host: PluginServerContext) {
     name: workspaceName,
     cards: decisionCards, prs: decisionPrs,
     // Invariant 1077: the pictures on the cards the question points at (in its workspace), one album at most.
-    pictures: async (workspaceId, q) => {
-      const ids = (q.links ?? []).flatMap(l => l.card ? [l.card] : []);
-      if (!ids.length) return [];
-      const shown = (await cards.list(workspaceId)).cards;
-      const { cardAlbum, loadPictures } = await import("./server/telegram-pictures");
-      const items = ids.flatMap(id => { const card = shown.find(c => c.id === id); return card ? cardAlbum(card, rpc.TELEGRAM_ALBUM_MAX).pictures : []; }).slice(0, rpc.TELEGRAM_ALBUM_MAX);
-      return items.length ? loadPictures(items, { root: null, cardFile: hash => cards.pictureFile(hash) }) : [];
+    pictures: async (workspaceId, q, room) => {
+      if (!q.links?.some(l => l.card)) return { pictures: [], left: [] };
+      const { askAlbum, loadPictures } = await import("./server/telegram-pictures");
+      const { pictures, left } = askAlbum(q, (await cards.list(workspaceId)).cards, room);
+      return { pictures: pictures.length ? await loadPictures(pictures, { root: null, cardFile: hash => cards.pictureFile(hash) }) : [], left };
     },
   }));
   const questionsBefore = store.onChanged;
@@ -3147,7 +3146,7 @@ export default function contribute(host: PluginServerContext) {
   const overseerOn = () => gate("overseer:run");
   handoffs = new Handoffs({
     directory,
-    tell: (text, key, chat) => tellAssistant(text, key, async () => chat ?? undefined),
+    tell: (text, key, chat) => tellAssistant(text, key, async () => chat),
     link: async workspaceId => workspaceLink(await serverIdFrom(paseoHome)(), workspaceId),
     name: async workspaceId => (await paseoWorkspaces()).find(w => w.id === workspaceId)?.name ?? "",
     log: line => console.warn(`[follow-up] ${line}`),
@@ -3161,10 +3160,10 @@ export default function contribute(host: PluginServerContext) {
       if ("error" in to) return { refused: to.error };
       const { id } = (await contextRequests.ask({ workspaceId: to.workspaceId, agentId, cardKey: null, card: "", target: "agent", ask: ask.slice(0, 2000), via: "assistant", origin: origin && { channel: origin.channel, ...(origin.thread ? { thread: origin.thread } : {}) } }, "developer", to.agentId)).request;
       // Whose message it was stays in the line's own folder, on disk before the agent has the question.
-      if (origin?.chat) await (await telegramRelay()).bind(id, Number(origin.chat)).catch(error => telegramLog(`telegram: who asked couldn't be saved: ${String((error as Error)?.message ?? error).slice(0, 200)}`));
+      if (origin?.chat !== undefined) await (await telegramRelay()).bind(id, origin.chat === null ? null : Number(origin.chat)).catch(error => telegramLog(`telegram: who asked couldn't be saved: ${String((error as Error)?.message ?? error).slice(0, 200)}`));
       return { id };
     },
-    asker: async (channel, prompt) => (await lineOwed()).askedBy(channel, prompt),
+    asker: async (channel, prompt) => await (await lineOwed()).askedBy(channel, prompt) ?? ((await telegram.chats()).length > 1 ? null : undefined),
     sources: senderSources, priorities: priorityStore, workspaces: paseoWorkspaces, enabled: overseerOn, linearTeams: async () => knownTeams(await linkedStore.read()), catalog: () => providerCatalog.read(), paseoHome, tight: async () => !governor.allowsBackground(),
     windowMs: async () => activeWindowMs(await store.snapshot()), agent: () => agentSettings.role("overseer"),
     // Compass's digest block (compass-without-the-overseer): built only with the digest, only when a note is live.

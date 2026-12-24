@@ -308,7 +308,8 @@ Several people can be paired on Telegram. What one of them asked for goes to tha
   there it goes along to the answer's notice, the decisions' (one notice per person) and what goes [straight](#straight).
 - **Told to the Assistant.** With several people paired, a notice ends with whose it is, for `telegram_send`'s `to`.
 - **Looked up once, when it goes out** (`askersChat`). Until then the chat stays as it was kept (`keptChat`), so an asker
-  who was unpaired since is never mistaken for nobody, and theirs never goes to the one person left.
+  who was unpaired since is never mistaken for nobody, and theirs never goes to the one person left. That several were there and nobody knows
+  who asked is kept too (`chat: null`), for the same reason.
 - **Never guessed.** Two people's messages in one prompt, a request from before this was kept, or someone unpaired since:
   the Assistant still hears of it, and Follow-up itself sends nothing there. It is in Paseo. With one person paired and
   nobody recorded, it is that person's.
@@ -412,7 +413,8 @@ The Assistant's message with its buttons (`buttons-under-the-assistants-message`
   decision. In a Slack thread, where a reply names no message, that message is also the last one sent there and its
   decision the only one open there. Everything else, a bare letter in the chat included, goes to the Assistant.
 - **With it.** A question's text to copy goes just before as its own message, and its card's pictures too (Telegram);
-  what can't go is named under the words ("In Paseo: Two layouts"). So `images` and `decisions` don't go together.
+  what can't go is named under the words ("In Paseo: Two layouts"), and so is each
+  card with pictures that didn't fit the message's one album of ten. So `images` and `decisions` don't go together.
 - **Once per key**, across a crash right after the send: the buttons' handles come from the key.
 - **Sent before this.** An entry of `decisions.json` without the message's key (`put`) works as below.
 
