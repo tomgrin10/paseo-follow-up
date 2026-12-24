@@ -220,7 +220,7 @@ function NpmMove({ view, theme, compact }: { view: UpdatesView; theme: Theme; co
   const [confirm, setConfirm] = useState(false);
   const run = useMutation({ mutationFn: () => install({ npm: true }), onSuccess: v => { setConfirm(false); cache.setQueryData(updatesKey, v); }, onError: e => toast.error(errorText(e)) });
   if (!confirm) return <SettingsAction label={tr("settings.pluginList.label")} hint={tr("settings.pluginList.hint")} actionLabel={tr("settings.pluginList.move")} onPress={() => setConfirm(true)} />;
-  return <View testID="follow-up-npm-move" style={{ paddingHorizontal: 16, paddingVertical: 12, gap: 10, borderTopWidth: 1, borderTopColor: c.border }}>
+  return <View testID="follow-up-npm-move" style={{ paddingHorizontal: 16, paddingVertical: 12, gap: 10 }}>
     <View style={{ gap: 2 }}>
       <Text style={t.label}>{tr("settings.pluginList.moveTitle")}</Text>
       <Text style={t.meta}>{npmMoveConfirm(view)}</Text>
