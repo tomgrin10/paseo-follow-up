@@ -104,7 +104,8 @@ redaction, the dry run refuses. Guarded by `tests/report-issue-redact.test.ts` a
 
 Collected only while a report is prepared, never in the background, inside a collapsed `<details>`:
 
-- **Versions and install:** Follow-up's version, channel, install source and update mode, the last update, Paseo's
+- **Versions and install:** Follow-up's version, channel, install source and update mode, the last update (with
+  the stored reason, cut before anything that could be a path, a host or a credential: `server/report-reason.ts`), Paseo's
   daemon version (from server_info), the Paseo CLI.
 - **Environment:** OS, arch, kernel, distribution, Node, gh (version, signed in and to how many accounts, never a
   token), Claude Code, Codex, Graphite.
