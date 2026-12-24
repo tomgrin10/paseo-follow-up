@@ -6,7 +6,7 @@ import { readFile as fsReadFile, stat as fsStat } from "node:fs/promises";
 import { basename, isAbsolute, join } from "node:path";
 import { JsonFileStore } from "./json-file-store";
 import { NoSourceError, type SourceDirectory } from "./source-tools";
-import type { AiJobs } from "./ai-jobs";
+import { heldBy, HeldError, type AiJobs } from "./ai-jobs";
 import type { MorningBriefStore } from "./morning-brief";
 import { artifactLinks, parseChatRefs } from "../shared/morning-brief";
 import { isWorkday, priorityName, refsOf, zoned, type Clock, type QueueIssue } from "../shared/linear-queue";
@@ -83,6 +83,9 @@ function readError(e: unknown): string {
 /** The cursor a page reply carries for the next page ("cursor: `...`", or JSON next_cursor). */
 const nextCursor = (reply: string) => /next_cursor"?\s*[:=]\s*"([^"]+)"/.exec(reply)?.[1] ?? /cursor[^`\n]{0,40}`([^`]{4,200})`/.exec(reply)?.[1] ?? null;
 
+/** How a place's read ended when it didn't work: waiting for room (held-is-not-failed), or failed and why. */
+const unread = (e: unknown, why: string) => e instanceof HeldError ? { status: "paused" as const, error: e.message, heldUntil: e.until } : { status: "failed" as const, error: why };
+
 export type FindKind = "people" | "channels" | "docs" | "file" | "trackers" | "calendars";
 
 /** A docs tool's text: the JSON reply's text field when it has one (markdown, text, content), else the reply itself. */
@@ -124,7 +127,7 @@ export type CompassView = {
   presets: ReturnType<typeof presetsView>;
   /** Null: Compass reads. Else the one line why it doesn't (the Summaries provider has no guard). */
   blocked: string | null;
-  places: Record<string, { status: string; readAt: string | null; at: string | null; error: string | null }>;
+  places: Record<string, { status: string; readAt: string | null; at: string | null; error: string | null; heldUntil?: string | null }>;
   notes: CompassNote[];
   /** The titles of the workspaces the live notes went to, so a note names where it went. */
   workspaces: Record<string, string>;
@@ -133,6 +136,10 @@ export type CompassView = {
   today: { extractions: number; cap: number };
   running: boolean;
 };
+
+/** The enabled sources' places whose hold is over. */
+const heldPlaces = (settings: CompassSettings, file: Pick<CompassFile, "cursors">, now: number): string[] =>
+  settings.sources.filter(s => s.enabled).flatMap(s => s.places.map(placeKey)).filter(k => { const until = file.cursors[k]?.heldUntil; return !!until && Date.parse(until) <= now; });
 
 /**
  * Compass (docs/compass.md): reads the places its sources name, by cursor in time order (compass-reads-only-what-was-named),
@@ -176,7 +183,7 @@ export class Compass {
     const workspaces = placed.size ? Object.fromEntries((await this.d.index().catch(() => ({ workspaces: [] as { id: string; title: string }[] }))).workspaces.filter(w => placed.has(w.id)).map(w => [w.id, w.title])) : {};
     return {
       settings, readers, presets: presetsView(readers), blocked,
-      places: Object.fromEntries(Object.entries(file.cursors).map(([k, c]) => [k, { status: c.status, readAt: c.readAt, at: c.at, error: c.error }])),
+      places: Object.fromEntries(Object.entries(file.cursors).map(([k, c]) => [k, { status: c.status, readAt: c.readAt, at: c.at, error: c.error, heldUntil: c.heldUntil ?? null }])),
       notes: live, workspaces, unplaced: live.filter(n => !n.match.workspace).length, lastRead: file.lastRead,
       today: { extractions: file.day?.date === today ? file.day.extractions : 0, cap: COMPASS.extractionsPerDay }, running: !!this.reading,
     };
@@ -226,9 +233,16 @@ export class Compass {
         return this.read("morning");
       }
     }
+    // What waited for room goes on once there is some, and only that: the other places were read (held-is-not-failed).
+    const held = heldPlaces(settings, file, now);
+    if (held.length) {
+      // The hold is spent before the read, so one that ends early never comes round again on every tick.
+      await this.d.store.mutate(f => { for (const k of held) if (f.cursors[k]) f.cursors[k].heldUntil = null; });
+      return this.read("held", { only: held });
+    }
     const period = cadenceMs(settings.cadence);
     if (!period || !this.d.appOpen?.() || z.hour < COMPASS.dayStartHour || z.hour >= COMPASS.dayEndHour) return null;
-    const last = Math.max(Date.parse(file.dayReadAt ?? "") || 0, Date.parse(file.lastRead?.at ?? "") || 0);
+    const last = Math.max(Date.parse(file.dayReadAt ?? "") || 0, file.lastRead?.trigger === "held" ? 0 : Date.parse(file.lastRead?.at ?? "") || 0);
     if (now - last < period) return null;
     await this.d.store.mutate(f => { f.dayReadAt = new Date(now).toISOString(); });
     return this.read("day");
@@ -239,9 +253,9 @@ export class Compass {
    * a read someone asked for (a new place, Read now) waits for it and runs after, once for every such ask meanwhile, so
    * a source added during another's first read still gets its own.
    */
-  read(trigger: "morning" | "day" | "manual" | "agent" | "added", opts: { source?: string; plans?: boolean } = {}): Promise<CompassFile["lastRead"]> {
+  read(trigger: "morning" | "day" | "held" | "manual" | "agent" | "added", opts: { source?: string; plans?: boolean; only?: readonly string[] } = {}): Promise<CompassFile["lastRead"]> {
     if (!this.reading) return this.reading = this.readOnce(trigger, opts).finally(() => { this.reading = null; });
-    if (trigger === "morning" || trigger === "day") return this.reading;
+    if (trigger === "morning" || trigger === "day" || trigger === "held") return this.reading;
     return this.queued ??= this.reading.catch(() => undefined).then(() => { this.queued = null; return this.read(trigger, opts.plans ? opts : {}); });
   }
   /** Drain active and queued reads before disposing of their dependencies. Callers must stop starting new work. */
@@ -261,7 +275,7 @@ export class Compass {
   private usageTrigger(): UsageTrigger { return this.readTrigger === "manual" || this.readTrigger === "added" ? "developer" : this.readTrigger === "agent" ? "agent" : "background"; }
   /** The read under way's trigger, for the usage record and the hourly ceiling (reads run one at a time). */
   private readTrigger = "morning";
-  private async readOnce(trigger: string, opts: { source?: string; plans?: boolean }): Promise<CompassFile["lastRead"]> {
+  private async readOnce(trigger: string, opts: { source?: string; plans?: boolean; only?: readonly string[] }): Promise<CompassFile["lastRead"]> {
     this.readTrigger = trigger;
     const at = new Date(this.now()).toISOString();
     const settings = await this.settings();
@@ -279,8 +293,9 @@ export class Compass {
     let made = 0; const errors: string[] = [];
     for (const source of sources) {
       for (const place of source.places) {
+        if (opts.only && !opts.only.includes(placeKey(place))) continue;
         try { made += await this.readPlace(source, place, settings, index, trigger); }
-        catch (e) { errors.push(`${source.label}: ${readError(e)}`); }
+        catch (e) { if (!(e instanceof HeldError)) errors.push(`${source.label}: ${readError(e)}`); }
       }
     }
     if (made) this.d.onChange?.();
@@ -295,11 +310,11 @@ export class Compass {
     const file = await this.d.store.read();
     const cursor = file.cursors[key];
     const setCursor = (patch: Partial<CompassFile["cursors"][string]> & { status: CompassFile["cursors"][string]["status"] }) =>
-      this.d.store.mutate(f => { const was = f.cursors[key]; f.cursors[key] = { at: was?.at ?? cursor?.at ?? null, readAt, error: null, hash: was?.hash ?? null, seen: was?.seen ?? [], stat: was?.stat ?? null, ...patch }; });
+      this.d.store.mutate(f => { const was = f.cursors[key]; f.cursors[key] = { at: was?.at ?? cursor?.at ?? null, readAt, error: null, hash: was?.hash ?? null, seen: was?.seen ?? [], stat: was?.stat ?? null, heldUntil: null, ...patch }; });
     if (place.kind === "tracker" || place.kind === "calendar") {
       // Structured places become notes by rule, with no model: they use none of the day's extractions.
       try { return place.kind === "tracker" ? await this.readTracker(source, place, settings, index, cursor, trigger, setCursor) : await this.readCalendar(source, place, index, setCursor); }
-      catch (e) { await setCursor({ status: "failed", error: e instanceof NoSourceError ? READER_MISSING[place.kind] : readError(e) }); throw e; }
+      catch (e) { await setCursor(unread(e, e instanceof NoSourceError ? READER_MISSING[place.kind] : readError(e))); throw e; }
     }
     const clock = await this.d.clock();
     const today = zoned(now, clock.timeZone).day;
@@ -312,7 +327,7 @@ export class Compass {
     try { read = await this.readConversation(place, since); }
     catch (e) {
       // A read that can't reach the cursor keeps it, and the next read covers the gap.
-      await setCursor({ status: "failed", error: e instanceof NoSourceError ? "No connected chat tool can read this conversation." : readError(e) });
+      await setCursor(unread(e, e instanceof NoSourceError ? "No connected chat tool can read this conversation." : readError(e)));
       throw e;
     }
     const self = await this.d.tools.selfId(await this.d.allowed?.("chat")).catch(() => null);
@@ -357,7 +372,7 @@ export class Compass {
       return 0;
     }
     const r = await this.extract(source, key, items, settings, index, { used, today, clock, once: source.who.kind === "anyone" });
-    if (r.failed) { await setCursor({ status: "failed", at: r.cursorAt > since ? new Date(r.cursorAt).toISOString() : cursor?.at ?? null, error: r.failed }); return r.made; }
+    if (r.failed) { await setCursor({ ...unread(r.held, r.failed), at: r.cursorAt > since ? new Date(r.cursorAt).toISOString() : cursor?.at ?? null }); return r.made; }
     await setCursor({ status: r.all ? status : "paused", at: new Date(r.all ? newest : r.cursorAt).toISOString(), error: r.all ? note : `Paused until tomorrow: ${COMPASS.extractionsPerDay} reads today.` });
     return r.made;
   }
@@ -367,7 +382,7 @@ export class Compass {
    * they're done, the day's extractions run out, or `once`. Each batch's notes are validated, placed and settled.
    */
   private async extract(source: CompassSource, key: string, items: CompassItem[], settings: CompassSettings, index: PlaceIndex, o: { used: number; today: string; clock: Clock; once?: boolean }):
-    Promise<{ made: number; all: boolean; cursorAt: number; done: Set<string>; failed: string | null }> {
+    Promise<{ made: number; all: boolean; cursorAt: number; done: Set<string>; failed: string | null; held?: HeldError | null }> {
     const now = this.now(); const readAt = new Date(now).toISOString();
     const role = await this.d.role();
     const open = (await this.d.store.read()).notes.filter(n => n.state === "live" && n.source === source.id);
@@ -381,6 +396,9 @@ export class Compass {
         name: "compass-extract", trigger: this.usageTrigger(), outside: true, system: EXTRACT_SYSTEM, schema: extractReplySchema, provider: role.provider, model: role.model ?? undefined, thinking: role.thinking,
         prompt: extractPrompt({ source, global: settings.instructions, items: batch, open, now, clock: o.clock }), maxPromptChars: 24_000, maxOutputChars: 8_000, timeoutMs: 90_000,
       });
+      // It never ran, so it is none of the day's extractions.
+      const held = heldBy(r);
+      if (held) return { made, all: false, cursorAt, done, failed: held.message, held };
       extractions++;
       await this.d.store.mutate(f => { f.day = { date: o.today, extractions }; });
       if (!r.ok) return { made, all: false, cursorAt, done, failed: r.reason === "model" ? r.error : `The model couldn't read it (${r.reason}).` };
@@ -425,8 +443,8 @@ export class Compass {
       }
     } catch (e) {
       const why = e instanceof NoSourceError ? READER_MISSING.doc : place.path ? fileError(e) : readError(e);
-      await setCursor({ status: "failed", error: why });
-      throw new Error(why);
+      await setCursor(unread(e, why));
+      throw e instanceof HeldError ? e : new Error(why);
     }
     text = text.slice(0, COMPASS.docBytes);
     const hash = shortHash(text);
@@ -447,7 +465,7 @@ export class Compass {
     if (!items.length) { await setCursor({ status: "ok", at, hash, stat, seen: keep(new Set()) }); return 0; }
     const r = await this.extract(source, placeKey(place), items, settings, index, o);
     const doneHashes = new Set(fresh.filter((_, i) => r.done.has(`d${i + 1}`)).map(b => b.hash));
-    if (r.failed) { await setCursor({ status: "failed", error: r.failed, seen: keep(doneHashes) }); return r.made; }
+    if (r.failed) { await setCursor({ ...unread(r.held, r.failed), seen: keep(doneHashes) }); return r.made; }
     // Not every block was read (the day's cap): the hash stays unset, so the next read takes the rest.
     await setCursor({ status: r.all ? "ok" : "paused", at, hash: r.all ? hash : null, stat: r.all ? stat : null, seen: keep(doneHashes), error: r.all ? null : `Paused until tomorrow: ${COMPASS.extractionsPerDay} reads today.` });
     return r.made;

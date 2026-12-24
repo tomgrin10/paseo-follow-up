@@ -8,7 +8,7 @@ import { refusedCalls, withGuard, type ToolGrant } from "./job-guard";
 import { claudeEndpoint, codexEndpoint, forgetPiPlan, modelProblem, piPlan } from "./job-models";
 import { guardedProvider } from "../shared/agent-settings";
 import { GUARDED_PHRASE, baseProvider, providerKind } from "../shared/provider-support";
-import { isBackground, MODEL_CEILING, type UsageRow, type UsageTrigger } from "../shared/usage-record";
+import { HOUR_MS, isBackground, MODEL_CEILING, type UsageRow, type UsageTrigger } from "../shared/usage-record";
 import { UsageRecord } from "./usage-record";
 
 /**
@@ -60,12 +60,23 @@ export type JobSpec<T> = {
   trigger?: UsageTrigger;
   /** The workspace the job is about, for the usage record. */
   workspaceId?: string | null;
+  /** Room a background job must leave in the hour for the step after it (STEP_AFTER_READ), else it is held. */
+  keep?: { tokens: number; calls: number };
 };
 export type JobResult<T> =
   | { ok: true; value: T; costUsd: number | null; durationMs: number; inputTokens?: number | null; outputTokens?: number | null }
-  | { ok: false; error: string; reason: "timeout" | "too-large" | "invalid-json" | "invalid-shape" | "failed" | "model" | "stopped" | "unguarded" | "ceiling" | "usage"; /** With `unguarded`: the check itself failed this once, so the next job may run. */ passing?: boolean; costUsd: number | null; durationMs: number; inputTokens?: number | null; outputTokens?: number | null };
+  | { ok: false; error: string; reason: "timeout" | "too-large" | "invalid-json" | "invalid-shape" | "failed" | "model" | "stopped" | "unguarded" | "ceiling" | "usage"; /** Held (`ceiling`, `usage`): when it may run (ISO). */ heldUntil?: string; /** With `unguarded`: the check itself failed this once, so the next job may run. */ passing?: boolean; costUsd: number | null; durationMs: number; inputTokens?: number | null; outputTokens?: number | null };
 /** One job's row in the usage record (shared/usage-record.ts). */
 export type JobLog = UsageRow;
+
+/** With a Claude account near its limit no one says when it has room: the held work asks again after this. */
+export const USAGE_AGAIN_MS = 30 * 60_000;
+/** What a held job says. Held is not failed (held-is-not-failed): nothing is wrong, and `heldUntil` is when it goes on. */
+const HELD_TEXT = { ceiling: "Waiting: Follow-up's hourly budget for background AI work is used.", usage: "Waiting: a Claude account is near its usage limit." } as const;
+/** Background work that waits for room. It travels as an error through the readers, and is never kept as a failure. */
+export class HeldError extends Error { constructor(message: string, readonly until: string) { super(message); } }
+/** The hold in a job's result, or null when it ran or failed. */
+export const heldBy = (r: JobResult<unknown>): HeldError | null => !r.ok && r.heldUntil ? new HeldError(r.error, r.heldUntil) : null;
 
 export const DEFAULT_SYSTEM = "You turn the material you are given into the JSON object the user asks for. Reply with that JSON object only: no prose, no code fence. Use only facts in the material; never guess names, numbers or links.";
 
@@ -93,15 +104,18 @@ export class AiJobs {
    * Whether a background job may start now: the hour's ceiling and the account's usage. A caller with a backlog
    * (Summaries) asks before each item and stops for the hour, instead of queueing them all.
    */
-  async room(): Promise<"ok" | "ceiling" | "usage"> {
-    if (this.record && !(await this.record.ceiling(this.opts.ceiling ?? MODEL_CEILING)).allowed) return "ceiling";
-    if (this.opts.usageAllows && !await this.opts.usageAllows().catch(() => true)) return "usage";
-    return "ok";
+  async room(): Promise<"ok" | "ceiling" | "usage"> { return (await this.hold())?.reason ?? "ok"; }
+  /** Why a background job waits and until when, or null when it may start. */
+  private async hold(keep?: { tokens: number; calls: number }): Promise<{ reason: "ceiling" | "usage"; until: string } | null> {
+    const after = (ms: number) => new Date((this.opts.now ?? Date.now)() + ms).toISOString();
+    const hour = await this.record?.ceiling(this.opts.ceiling ?? MODEL_CEILING, { keep });
+    if (hour && !hour.allowed) return { reason: "ceiling", until: hour.resetsAt ?? after(HOUR_MS) };
+    return this.opts.usageAllows && !await this.opts.usageAllows().catch(() => true) ? { reason: "usage", until: after(USAGE_AGAIN_MS) } : null;
   }
 
   /** Whether the jobs named `name` are under a share of their own in this rolling hour, beside `room()`: one feature with a long backlog leaves the rest of the hour to the others. */
   async under(name: string, share: { tokensPerHour: number; callsPerHour: number }): Promise<boolean> {
-    return !this.record || (await this.record.ceiling(share, r => r.name === name)).allowed;
+    return !this.record || (await this.record.ceiling(share, { only: r => r.name === name })).allowed;
   }
 
   get active(): number { return this.running; }
@@ -127,8 +141,8 @@ export class AiJobs {
     // Background work is bounded (invariant 203): past the hour's ceiling, or with a Claude account near its limit, it
     // waits; the caller tries again later. A click or an agent's call is never held.
     if (isBackground(spec.trigger ?? "background")) {
-      const room = await this.room();
-      if (room !== "ok") return done({ ok: false, reason: room, error: room === "ceiling" ? "Follow-up's hourly budget for background AI work is used; it tries again later." : "A Claude account is near its usage limit; background AI work waits.", costUsd: null, durationMs: 0 });
+      const held = await this.hold(spec.keep);
+      if (held) return done({ ok: false, reason: held.reason, error: HELD_TEXT[held.reason], heldUntil: held.until, costUsd: null, durationMs: 0 });
     }
     const provider = spec.provider ?? "claude";
     // Someone else's words never reach a model that has tools: refused before any runner, the tests' included.
@@ -377,7 +391,7 @@ export function codexRunner(command = "codex", prefix: string[] = [], env: Recor
  * stdout capped at `opts.maxStdout` (MAX_STDOUT). Exported for the source reader (server/source-hosts.ts), whose
  * event stream carries whole tool results.
  */
-export function spawnJob(command: string, args: string[], stdin: string, parse: (stdout: string) => RunOutput, input: RunInput, env: NodeJS.ProcessEnv, opts: { cwd?: string; maxStdout?: number } = {}): Promise<RunOutput> {
+export function spawnJob(command: string, args: string[], stdin: string, parse: (stdout: string) => RunOutput, input: RunInput, env: NodeJS.ProcessEnv, opts: { cwd?: string; maxStdout?: number; /** Each piece of stdout as it comes, while the CLI still runs. */ onStdout?: (chunk: string) => void } = {}): Promise<RunOutput> {
   const cap = opts.maxStdout ?? MAX_STDOUT;
   return new Promise((resolve, reject) => {
     const name = basename(command);
@@ -386,7 +400,7 @@ export function spawnJob(command: string, args: string[], stdin: string, parse: 
     let stdout = "", stderr = "", capped = false;
     const kill = () => { try { if (child.pid) process.kill(-child.pid, "SIGKILL"); } catch { child.kill("SIGKILL"); } };
     input.signal.addEventListener("abort", kill, { once: true });
-    child.stdout.on("data", d => { if (capped) return; stdout += d; if (stdout.length > cap) { capped = true; kill(); } });
+    child.stdout.on("data", d => { if (capped) return; stdout += d; opts.onStdout?.(String(d)); if (stdout.length > cap) { capped = true; kill(); } });
     child.stderr.on("data", d => { stderr = (stderr + d).slice(-2000); });
     child.on("error", reject);
     child.on("close", code => {

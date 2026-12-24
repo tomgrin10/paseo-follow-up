@@ -16,13 +16,15 @@ import { settleTime } from "./hanging-host";
  * A call that is never clean is `tainted`: it neither fails the budget nor proves an exemption stale.
  */
 export const GRACE_MS = 100;
+/** How often a call may run. One that can't run twice (an answer is taken once) needs its own input for each run. */
+export const TRIES = 3;
 
 export type AckTiming =
   | { verdict: "late" }
   | { verdict: "fast"; ms: number; error: string | null }
   | { verdict: "tainted"; ms: number; error: string | null };
 
-export async function timeAck(call: () => unknown, budgetMs: number, giveUps: () => number, tries = 3): Promise<AckTiming & { runs: number }> {
+export async function timeAck(call: () => unknown, budgetMs: number, giveUps: () => number, tries = TRIES): Promise<AckTiming & { runs: number }> {
   let last: AckTiming = { verdict: "late" };
   for (let run = 1; run <= tries; run++) {
     const before = giveUps();
