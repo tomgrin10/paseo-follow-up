@@ -6,19 +6,20 @@
 import { prRowName } from "./ui-home.mjs";
 import assert from 'node:assert/strict';
 import { readFile, writeFile, chmod, mkdir, mkdtemp, rm, access } from 'node:fs/promises';
-import { join } from 'node:path';
+import { basename, join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { createRequire } from 'node:module';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { DaemonClient } from '@getpaseo/client/internal/daemon-client';
-import { harness } from "./harness.mjs";
+import { harness, waitUntil } from "./harness.mjs";
 import { harnessEnv } from "./harness-env.mjs";
 import { launchPersistentContext } from "./harness-browser.mjs";
 await harness();
 const exec = promisify(execFile);
 const preview = JSON.parse(await readFile('.preview-isolated.json', 'utf8'));
-assert.ok(preview.root.startsWith('/tmp/follow-install-') && preview.home === preview.root + '/home', 'Requires the isolated preview.');
+// check-install makes it in the system temp folder, which isn't always /tmp.
+assert.ok(/^follow-install-\w+$/.test(basename(preview.root)) && preview.home === preview.root + '/home', 'Requires the isolated preview.');
 const shots = process.env.FOLLOW_SHOTS ?? 'docs/screenshots/github-mode';
 await mkdir(shots, { recursive: true });
 const env = harnessEnv(preview.root, { home: preview.home, set: { PASEO_DAEMON_URL: `ws://127.0.0.1:${preview.port}/ws` }, strip: ['NODE_OPTIONS'] });
@@ -33,8 +34,9 @@ const initial = { repo: { squashMergeAllowed: true, mergeCommitAllowed: false, r
   21: pr(21, 'Tidy the vendor settings copy', 'tidy-copy', 'main'),
   22: pr(22, 'Add vendor aliases table', 'vendor-aliases', 'main', { reviewDecision: 'APPROVED', mergeStateStatus: 'CLEAN' }),
   23: pr(23, 'Resolve vendor aliases in search', 'alias-search', 'vendor-aliases', { reviewDecision: 'APPROVED', mergeStateStatus: 'CLEAN' }),
-  // Left by the install suite in the same preview workspace: shown as earlier, merged work.
+  // Left by the install suite in the same preview workspace: every PR it registers is here, shown as earlier, merged work.
   1: pr(1, 'Record migration rollout versions', 'fixture-bottom', 'main', { state: 'MERGED', mergedAt: '2026-11-01T10:00:00Z', mergeCommit: { oid: 'merge-1' } }),
+  2: pr(2, 'Resolve the rollout conflict', 'fixture-2', 'main', { state: 'MERGED', mergedAt: '2026-11-01T10:30:00Z', mergeCommit: { oid: 'merge-2' } }),
   99: pr(99, 'Backfill rollout audit rows', 'fixture-99', 'main', { state: 'MERGED', mergedAt: '2026-11-01T11:00:00Z', mergeCommit: { oid: 'merge-99' } }),
 } };
 await writeFile(fixture, JSON.stringify(initial));
@@ -67,18 +69,25 @@ const logged = async () => (await readFile(writes, 'utf8')).trim().split('\n').f
 
 const client = new DaemonClient({ url: env.PASEO_DAEMON_URL, clientId: 'github-mode-test', clientType: 'cli', reconnect: { enabled: false } }); await client.connect();
 const call = (name, input = {}) => client.invokePluginRpc('follow-up', name, input);
-// Refresh runs in the background: wait until every PR was observed after the call.
+// Refresh runs in the background: wait until every PR it reads was observed after the call. A merged PR is final and
+// never read again (a-full-read-never-bursts), so its time stays where it was.
 const refresh = async () => {
   const since = new Date().toISOString();
   await call('follow.refresh', { workspaceId: preview.workspaceId });
+  let waiting = [];
   for (let i = 0; i < 60; i++) {
     const w = (await call('follow.get', { workspaceId: preview.workspaceId })).workspace;
-    if (w.prs.every(p => p.error || (p.snapshot && p.snapshot.observedAt >= since))) return w;
+    waiting = w.prs.filter(p => !p.error && p.snapshot?.state !== 'MERGED' && !(p.snapshot?.observedAt >= since));
+    if (!waiting.length) return w;
     await new Promise(r => setTimeout(r, 500));
   }
-  throw new Error('PRs were not observed after refresh');
+  throw new Error(`PRs were not observed after refresh: ${waiting.map(p => `#${p.number}`).join(', ')}`);
 };
 const errors = [];
+// The sheet's button reads "Merge #21"; its accessible name spells it out (shared/merge-click.ts).
+// On a phone Paseo's sheet has no dialog role, so there the whole page is searched; the sheet is drawn last.
+const sheet = (page, mobile) => mobile ? page.locator('body') : page.getByRole('dialog');
+const mergeButton = (page, mobile) => sheet(page, mobile).getByRole('button', { name: 'Merge pull request #21', exact: true }).last();
 try {
   await call('follow.activate', { workspaceId: preview.workspaceId });
   await call('follow.control', { workspaceId: preview.workspaceId, enable_auto_sends: false });
@@ -146,16 +155,14 @@ try {
       }
       await capture('panel', mobile);
       await page.getByRole('button', { name: prRowName(21) }).first().click();
-      await page.getByRole('button', { name: 'Merge #21' }).first().waitFor();
-      // GitHub refuses auto-merge on a PR it can already merge, so a ready PR shows Merge alone.
-      assert.equal(await page.getByRole('dialog').getByText('Auto-merge', { exact: true }).count(), 0, 'no Auto-merge switch next to an enabled Merge');
+      // On a phone a row behind the sheet has the same button: the sheet's own link says the sheet is open.
       await page.getByText('Open on GitHub', { exact: true }).first().waitFor();
+      await mergeButton(page, mobile).waitFor();
+      // GitHub refuses auto-merge on a PR it can already merge, so a ready PR shows Merge alone.
+      assert.equal(await sheet(page, mobile).getByText('Auto-merge', { exact: true }).count(), 0, 'no Auto-merge switch next to an enabled Merge');
       assert.equal(await page.getByText('Open in Graphite').count(), 0, 'no Graphite link in GitHub mode');
-      assert.equal(await page.getByRole('dialog').getByText(/graphite/i).count(), 0, 'nothing on the sheet mentions Graphite');
+      assert.equal(await sheet(page, mobile).getByText(/graphite/i).count(), 0, 'nothing on the sheet mentions Graphite');
       await capture('pr-sheet', mobile);
-      await page.getByRole('button', { name: 'Merge #21' }).first().click();
-      await page.getByText(/GitHub will squash and merge/).first().waitFor();
-      await capture('merge-confirm', mobile);
       await page.keyboard.press('Escape');
     }
 
@@ -179,11 +186,13 @@ try {
     assert.equal((await call('follow.confirm-pr-action', { planId: plan.id, scope: 'target' })).state, 'submitted');
     w = await refresh(); assert.equal(byNumber(21).snapshot.mergeWhenReady, 'off');
 
-    // ── Merge #21.
+    // ── Merge #21 from its sheet: one click merges, with no second confirm (a-click-on-merge-merges).
     plan = await call('follow.prepare-pr-action', { workspaceId: preview.workspaceId, prKey: 'example/app#21', kind: 'merge' });
     assert.deepEqual(plan.prs[0].blockers, []); assert.equal(plan.via, 'github'); assert.equal(plan.method, 'squash');
-    const merged = await call('follow.confirm-pr-action', { planId: plan.id, scope: 'target' });
-    assert.equal(merged.state, 'submitted', merged.result);
+    await open();
+    await page.getByRole('button', { name: prRowName(21) }).first().click();
+    await mergeButton(page, false).click();
+    await waitUntil('the click on Merge did not merge #21', async () => (await logged()).some(l => l.startsWith('pr merge 21 --squash')), { baseMs: 15_000 });
     w = await refresh(); assert.equal(byNumber(21).snapshot.state, 'MERGED');
 
     // ── The stack: merging #23 merges #22 first, retargets #23 to main, then merges #23.
@@ -221,5 +230,5 @@ try {
     await call('follow.set-pr-workflow', { repo: 'example/app', setting: null });
   } finally { await context.close(); await rm(profile, { recursive: true, force: true }); }
   assert.deepEqual(errors, []);
-  console.log(`PASS: auto→GitHub without sign-in; GitHub blockers; panel/sheet/confirm screenshots in ${shots}; auto-merge on/off; merge; 2-PR base-chain stack merged in order with retarget; Graphite mode restored on override.`);
+  console.log(`PASS: auto→GitHub without sign-in; GitHub blockers; panel/sheet screenshots in ${shots}; auto-merge on/off; merge by one click; 2-PR base-chain stack merged in order with retarget; Graphite mode restored on override.`);
 } finally { await client.close().catch(() => undefined); }
