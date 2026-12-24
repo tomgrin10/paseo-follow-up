@@ -1,5 +1,6 @@
 import { constants, open, type FileHandle } from "node:fs/promises";
 import { matchRecipe, parseReadTools, type ReadTool } from "../shared/brief-sources";
+import { linearData } from "./linear-agent";
 import { isWriteShaped } from "../shared/source-hosts";
 import { mcpEndpointProblem, type McpEndpoint } from "../shared/http-mcp";
 
@@ -190,6 +191,8 @@ export function callText(result: unknown, key = ""): string {
   const r = (result ?? {}) as { content?: { type?: string; text?: string }[]; isError?: boolean; structuredContent?: unknown };
   const text = (r.content ?? []).map(b => b?.text ?? "").join("\n");
   if (r.isError) throw new Error(errorLine(text.split("\n").find(l => l.trim()) ?? "The tool returned an error.", key));
+  const linear = linearData(r.structuredContent);
+  if (linear) return linear;
   const wrapped = /^\[map\[text:([\s\S]*) type:text\]\]$/.exec(text.trim());
   if (wrapped) return wrapped[1];
   return text || (r.structuredContent !== undefined ? JSON.stringify(r.structuredContent) : "");

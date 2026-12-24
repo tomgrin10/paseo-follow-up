@@ -114,6 +114,27 @@ test("Home's rows: Reply on every one somebody can answer, none where nobody can
   }
 });
 
+test("the weekly archive review's card takes a Reply: to the Assistant, in every state, and the next review starts clean", async () => {
+  const { reviewTitle } = await import("../shared/archive-review");
+  const view = (patch = {}) => ({ id: "r1", state: "done", when: "Mon 09:00", at: "2026-01-05T09:00:00.000Z", count: 1, read: 1, later: 0, reason: null, rows: [{ workspaceId: "w1", title: "Export retries", verdict: "proven", line: "Goal met", state: "open", note: null, agentId: null }], ...patch });
+  const row = (v: ReturnType<typeof view>, over = {}) => homeAlert({ source: "follow-up", key: "archive-review", title: reviewTitle(v), detail: null, review: v as never, ...over });
+  for (const stacked of [false, true]) for (const v of [view(), view({ state: "running", rows: [] }), view({ state: "failed", reason: "It stopped", rows: [] })]) {
+    forgetSentReplies(); answers();
+    const r = await draw(createElement(AlertRows, { theme, compact: stacked, stacked, alerts: [row(v)], onDismissed: () => {} }));
+    await press(r, /^Reply about Archive review of 2026-01-05/); await type(r, "Keep the export one"); await press(r, /^Send reply$/);
+    assert.deepEqual(sentReplies().map(i => i.target), [{ alert: "follow-up/archive-review" }], v.state);
+    await act(async () => { r.unmount(); });
+    const off = await draw(createElement(AlertRows, { theme, compact: stacked, stacked, alerts: [row(v, { canReply: false })], onDismissed: () => {} }));
+    assert.equal(pressable(off, /^Reply about /).length, 0, "nobody would read it");
+    await act(async () => { off.unmount(); });
+  }
+  const to = replyRecipient({ alert: "follow-up/archive-review" }, world({ home: [row(view())] })); assert.ok(!("refusal" in to));
+  assert.equal(to.agentId, "assistant-agent");
+  assert.match(replyMessage({ alert: "follow-up/archive-review" }, to, "Keep it"), /^Reply about "Archive review of 2026-01-05" \(the weekly archive review; archive_review shows it; alert:follow-up\/archive-review\)\. It's still open\.\nKeep it$/);
+  const next = view({ id: "r2", at: "2026-01-12T09:00:00.000Z" });
+  assert.equal(repliedAt(withReply({}, "follow-up/archive-review", reviewTitle(view()), t0), "follow-up/archive-review", reviewTitle(next)), null);
+});
+
 test("a Nobody's-on-it row takes a Reply, on desktop and on a phone", async () => {
   const { NobodyRows } = await import("../client/brief-since");
   const need = { key: "EX-7", title: "Renewal email is broken", url: null, due: null, raisedTo: 1, at: t0, reasons: [{ from: "queue", line: "Raised Low → Urgent", source: "Linear queue", note: null }], canReply: true };

@@ -3,13 +3,14 @@ import { createHash, randomInt, timingSafeEqual } from "node:crypto";
 import { lstat, readFile, realpath, rm } from "node:fs/promises";
 import { join, resolve, sep } from "node:path";
 import { writeFileAtomic } from "./atomic-write";
+import { homeScreen } from "./slack-text";
 import { appKey, SlackSocket, type Envelope, type SocketLike } from "./slack-socket";
 import { slackContent, type SlackContent } from "./slack-content";
 import { redactAll, SlackError, slackApi, worthRetry, SLACK_API, type SlackApi, type SlackAuth } from "./slack-api";
 import { UnreadableVoice } from "./slack-voice";
 import { collect, PictureRefused } from "./line-images";
 import { TRANSPORT_OFF, type SlackPaste, type SlackStatus } from "../shared/channel";
-import { APP_ID, APP_TOKEN_SHAPE, BOT_SCOPES, BOT_TOKEN_SHAPE, MEMBER_ID, SLACK_APP_TOKEN, SLACK_BOT_TOKEN, TEAM_ID, slackBackoffReason, slackCreateLink, slackDmLink, slackDmUrl, slackManifest, slackSenderIs } from "../shared/slack";
+import { APP_ID, APP_TOKEN_SHAPE, BOT_SCOPES, BOT_TOKEN_SHAPE, MEMBER_ID, SLACK_APP_TOKEN, SLACK_BOT_TOKEN, TEAM_ID, slackBackoffReason, slackChatLink, slackCreateLink, slackDmLink, slackDmUrl, slackManifest, slackSenderIs } from "../shared/slack";
 import { cacheAge } from "../shared/cache-age";
 import { appPages, cleanName, explainSlackError, readToken } from "../shared/slack-setup/index.mjs";
 
@@ -94,6 +95,8 @@ export type SlackChannelOptions = {
   onPress?: (press: SlackPress) => Promise<void>;
   /** The code just named the member, or they sent it again: greet them in that DM. */
   onPaired?: (m: { dm: string; ts: string; user: string }) => Promise<void>;
+  /** The member's DM with this app, once they wrote in it, or null. Shown only inside the status's link, never logged. */
+  dm?: () => Promise<string | null>;
   /** Whether ffmpeg runs on this host (AAC clips), or null while unknown: it returns at once and starts the one check. */
   ffmpeg?: () => boolean | null;
   /** A first name to suggest for the app's names, known without asking anyone (gitFirstName), or null. */
@@ -311,9 +314,10 @@ export class SlackChannel {
     const why = appBox === "refused" ? explainSlackError(later(transport.reason), "app") : botBox === "refused" ? explainSlackError(later(this.botRefused), "bot") : null;
     const open = connected && l.code ? l.code : null;
     const state = !open ? null : open.expiresAt <= this.now() || !this.shown ? "expired" : "open";
+    const dm = connected ? await this.o.dm?.().catch(() => null) ?? null : null;
     return {
       connected, team: connected ? l.team : null, app: connected ? l.app : null, user: l.user,
-      dmLink: connected ? slackDmLink(l.team?.id, l.app) : null, dmUrl: connected ? slackDmUrl(l.team?.id, appId) : null, dropped: l.dropped.count,
+      dmLink: connected ? slackDmLink(l.team?.id, l.app, dm) : null, homeScreen: connected ? homeScreen(slackChatLink(l.team?.id, dm)) : null, dmUrl: connected ? slackDmUrl(l.team?.id, appId) : null, dropped: l.dropped.count,
       aacVoice: aacVoice(connected ? this.o.ffmpeg?.() ?? null : null),
       setup: name === null ? null : { name, manifest: slackManifest(name), link: slackCreateLink(name) },
       tokens: { app: appBox, bot: botBox, why, pages: appPages(next.app ? next.app.appId : appId) },

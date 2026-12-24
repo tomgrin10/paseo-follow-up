@@ -55,7 +55,7 @@ export const SETTING_SCOPE = {
   /** `state.json` (shared/model.ts `stateSchema`): Settings -> Following's fields; the rest is tracked work. */
   state: {
     version: "record", workspaces: "record", projectDefaults: "project", enable_follow_every: "yours", enable_auto_sends_default: "yours",
-    workspaceOptOuts: "workspace", migrations: "record", activeWindowDays: "yours", maxAutoSends: "yours", autoSendsParked: "workspace",
+    workspaceOptOuts: "workspace", migrations: "record", activeWindowDays: "yours", maxAutoSends: "yours", archive_review: "yours", autoSendsParked: "workspace",
     reportWorkspaceId: "machine", assistant: "record",
   },
   /** `agents.json` (shared/agent-settings.ts): each role's provider, model, effort and mode; Wait; Progress runs. */

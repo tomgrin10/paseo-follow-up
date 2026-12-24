@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { readdir, readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { testQueryClient } from "./support/query-client";
-import { INSTALL_SCOPED_KEYS, onboardingKey, releaseNotesKey, reportInstalledVersion, updatesKey, watchInstalledVersion } from "../client/install-scope";
+import { INSTALL_SCOPED_KEYS, notesStartKey, onboardingKey, releaseNotesKey, reportInstalledVersion, updatesKey, watchInstalledVersion } from "../client/install-scope";
 
 /**
  * Invariant 198 (`install-scoped-reads-follow-the-installed-version`). 2026-12-01, the developer after a live update
@@ -19,6 +19,7 @@ test("a read kept for the session refetches when the installed version changes, 
   const stop = watchInstalledVersion(cache);
   try {
     cache.setQueryData(releaseNotesKey, { version: "9.1.0-beta.3", notes: [] });
+    cache.setQueryData(notesStartKey, { version: "9.1.0-beta.3", notes: [] });
     cache.setQueryData(onboardingKey, { show: false });
     cache.setQueryData(updatesKey, { version: "9.1.0-beta.3" });
     await settle();
@@ -46,6 +47,7 @@ test("the worker's own report counts: an app that reconnects after missing the u
   const stop = watchInstalledVersion(cache);
   try {
     cache.setQueryData(releaseNotesKey, { version: "9.1.0-beta.3", notes: [] });
+    cache.setQueryData(notesStartKey, { version: "9.1.0-beta.3", notes: [] });
     cache.setQueryData(onboardingKey, { show: false });
     cache.setQueryData(updatesKey, { version: "9.1.0-beta.3" });
     reportInstalledVersion("9.1.0-beta.3");
@@ -61,7 +63,7 @@ test("the worker's own report counts: an app that reconnects after missing the u
 test("every client read kept for the session is one the installed version refetches", async () => {
   const dir = join(import.meta.dirname, "..", "client");
   const keys = new Set(INSTALL_SCOPED_KEYS.map(k => k.join("/")));
-  const named: Record<string, readonly string[]> = { releaseNotesKey, onboardingKey };
+  const named: Record<string, readonly string[]> = { releaseNotesKey, notesStartKey, onboardingKey };
   const found: string[] = [];
   for (const file of await readdir(dir)) {
     if (!/\.tsx?$/.test(file)) continue;
@@ -73,5 +75,5 @@ test("every client read kept for the session is one the installed version refetc
       found.push(key!);
     }
   }
-  assert.deepEqual(found.sort(), ["onboardingKey", "releaseNotesKey"]);
+  assert.deepEqual(found.sort(), ["notesStartKey", "onboardingKey", "releaseNotesKey"]);
 });

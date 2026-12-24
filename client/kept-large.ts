@@ -50,13 +50,15 @@ export const readLarge = async (key: string): Promise<string | null> => { const 
 export const writeLarge = async (key: string, text: string): Promise<boolean> => (await run("readwrite", t => t.put(text, key))).ok;
 
 const TURN_MS = 25;
+/** The most the wait takes by the clock: a hidden tab stretches every short timer to a second or more. */
+export const FREE_WAIT_MAX_MS = 5_000;
 /**
  * Calls `done` once the page has been free for `ms`, counted in short turns: one timer over the whole wait is due the
- * moment a freeze ends, before IndexedDB's answer gets its turn. Returns the cancel.
+ * moment a freeze ends, before IndexedDB's answer gets its turn. `FREE_WAIT_MAX_MS` ends it anyway. Returns the cancel.
  */
 export function freeWait(ms: number, done: () => void): () => void {
-  let left = Math.ceil(ms / TURN_MS); let timer: ReturnType<typeof setTimeout>;
-  const turn = () => { if (left-- > 0) timer = setTimeout(turn, TURN_MS); else done(); };
+  let left = Math.ceil(ms / TURN_MS); const end = Date.now() + FREE_WAIT_MAX_MS; let timer: ReturnType<typeof setTimeout>;
+  const turn = () => { if (left-- > 0 && Date.now() < end) timer = setTimeout(turn, TURN_MS); else done(); };
   turn();
   return () => clearTimeout(timer);
 }

@@ -1,7 +1,7 @@
 // --only slack-settings: Settings → Agents → Slack (docs/channels.md#slack), every step of its setup against a local
 // fake Slack (tests/support/fake-slack.ts, every id, name and token invented): off (the switch alone, nothing read),
 // create (the name, the button that opens Slack), pressed (Create was: the app's icon), the two boxes (one good, one wrong), checking, the one-time code, a
-// wrong code, five of them, a code that ran out, tokens of two apps, another app's token over a working line (waiting with Change, then dropped), both boxes at once, connected (and its Details), reconnecting, and a token revoked later. 1440 light and dark, and the phone (light too where the icon is the point).
+// wrong code, five of them, a code that ran out, tokens of two apps, another app's token over a working line (waiting with Change, then dropped), both boxes at once, connected (its Details, and the home-screen help before and after the first message), reconnecting, and a token revoked later. 1440 light and dark, and the phone (light too where the icon is the point).
 // Checks: no horizontal overflow; no token on the page or left in a box. Writes slack-settings.json, with the pixels of
 // what each shot is about, so scripts can draw a box around it.
 import * as fs from "node:fs/promises";
@@ -88,6 +88,11 @@ async function slackSettingsShots({ shoot, call, out }) {
     while (!(await check())) { if (Date.now() > end) fail(`slack-settings: timed out waiting for ${label}`); await new Promise(r => setTimeout(r, 200)); }
   };
   const status = () => call("follow.slack-status", {});
+  const details = async page => {
+    const fold = visible(page.getByText("Details", { exact: true }));
+    if (!(await page.getByTestId("slack-disconnect").count())) await fold.click();
+    await visible(page.getByTestId("slack-disconnect")).waitFor({ timeout: 10_000 });
+  };
   try {
     await state("off", "Slack line", [words("Turn it on to set it up")]);
     if (fake.calls.length) fail("slack-settings: a Slack call while off");
@@ -140,18 +145,17 @@ async function slackSettingsShots({ shoot, call, out }) {
     await setDaemonClock(Math.round(clock.fake + (Date.now() - clock.real) * clock.rate) + 11 * 60_000);
     await until(async () => (await status()).code.state === "expired", "the code expired");
     await state("expired", "That code ran out", [words("That code ran out"), id("slack-new-code")]);
+    // The member named by id, and nobody wrote to the app yet: the home-screen help asks for one message, with no script.
+    await call("follow.slack-act", { action: "user", user: FAKE_DEVELOPER });
+    await state("home-before", "It answers only you", [id("slack-home-screen")], async page => { await details(page); if (await page.getByTestId("slack-home-copy").count()) fail("slack-settings: a script before the DM is known"); }, null, "slack-home-screen");
     const good = (await call("follow.slack-act", { action: "code" })).code.code;
     fake.push("events_api", dmEvent(good));
     await until(async () => (await status()).user === FAKE_DEVELOPER, "the member known");
     await until(() => fake.posts().length > 0, "the first answer");
     await fs.writeFile(join(out, "first-answer.txt"), `${fake.posts().map(p => p.body.text).join("\n---\n")}\n`);
     await state("connected", "It answers only you", [id("slack-status"), id("slack-open-dm")]);
-    const details = async page => {
-      const fold = visible(page.getByText("Details", { exact: true }));
-      if (!(await page.getByTestId("slack-disconnect").count())) await fold.click();
-      await visible(page.getByTestId("slack-disconnect")).waitFor({ timeout: 10_000 });
-    };
     await state("details", "It answers only you", [id("slack-app-icon"), words("Details"), id("slack-other-member")], details);
+    await state("home", "It answers only you", [id("slack-home-screen")], async page => { await details(page); await visible(page.getByTestId("slack-home-copy")).waitFor({ timeout: 10_000 }); }, null, "slack-home-screen");
     // The two tokens come from two apps: both are good and the line is up, but the bot can't post in the app's DM.
     fake.fail("chat.postMessage", { error: "channel_not_found" }, 100);
     fake.push("events_api", dmEvent(good));
