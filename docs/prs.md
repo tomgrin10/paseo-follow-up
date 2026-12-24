@@ -658,7 +658,8 @@ where every repository is GitLab's (`changeNoun`, `shared/forge.ts`).
   (`shared/prs-fleet.ts`, `client/prs-fleet.tsx`): one row per PR key, the row whose host tracks the PR in a workspace
   first, read marks the latest any host holds. A PR's actions (Send fix, Add to repairs, any batch) and its pane reads
   go to its owner, the host whose workspace tracks it, else the Assistant's host, whose sections the page shows; Open
-  workspace opens another host's workspace there. Read marks are written to every host. A batch split across hosts
+  workspace opens another host's workspace there. Each merged row names its owner (`host`), so a cached or kept list
+  knows it too. Read marks are written to every host. A batch split across hosts
   reads as one page batch. One host: no merge, the page calls its own copy as before.
 - **Rows hold still under the pointer** (invariant 489). The page draws the worker's last list at once and the fresh
   search a moment later; while the pointer is over the list, that read changes no row's place (`shared/steady-rows.ts`,

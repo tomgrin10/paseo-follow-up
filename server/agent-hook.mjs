@@ -30,10 +30,11 @@ export function isFollowTool(tool) { return [ "follow-up", runtime.legacyMcpServ
 export function isBridgeCall(args, bridgePath) { return args.includes(bridgePath) || ["FOLLOW_UP_", runtime.legacyEnvPrefix].some(prefix => prefix && new RegExp(`\\$\\{?${prefix}CLI\\b`).test(args)) || /mcp\.mjs["']?\s+call\b/.test(args); }
 /**
  * Native tools are attached by one worker; a plugin reload or update drops them from open sessions until each reopens
- * (Paseo 0.15.2 reopens a session before that agent's next prompt). The worker records its instance and the instance
- * that attached each session's tools; a mismatch means this session's follow_ tools are gone. Pure, so it's testable.
+ * (before that agent's next prompt). The worker records its instance and the instance that attached each session's tools;
+ * a mismatch means this session's follow_ tools are gone, unless this Paseo attaches them again at the agent's next
+ * request (`reattaches`, Paseo 0.17.5+). Pure, so it's testable.
  */
-export function toolsDetached(isNative, current, mine) { return isNative && !!current?.instance && mine?.instance !== current.instance; }
+export function toolsDetached(isNative, current, mine) { return isNative && !!current?.instance && !current.reattaches && mine?.instance !== current.instance; }
 
 /**
  * The Overseer's per-turn digest (1.4.0-beta.0). The daemon rewrites overseer-digest.json only when it changes (one line and a hash

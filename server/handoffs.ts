@@ -82,7 +82,10 @@ export class Handoffs {
     });
   }
 
-  /** A handed-over workspace's agent opened questions for the developer (ask_question, needs_you decisions). */
+  /**
+   * A handed-over workspace's agent opened questions for the developer (ask_question, needs_you decisions). Those that
+   * belong on a line go to the Assistant with the others there instead (server/decision-bundle.ts).
+   */
   asked(workspaceId: string | null, questions: readonly { id: string; title: string }[]): Promise<void> {
     if (!workspaceId || !questions.length) return Promise.resolve();
     return this.serial(async () => {
@@ -91,6 +94,11 @@ export class Handoffs {
       if (!h) return;
       for (const q of questions) await this.report(s, h, `ask:${q.id}`, { kind: "asks", question: q.title });
     });
+  }
+
+  /** Where the developer asked for a handed-over workspace's work; null when that was in Paseo, or nobody handed it over. */
+  originOf(workspaceId: string): Promise<HandoffOrigin> {
+    return this.serial(async () => (await this.read()).handoffs.find(x => x.workspaceId === workspaceId)?.origin ?? null);
   }
 
   /** A handed-over workspace declared Done (and it held: no blockers). Each later Done is told again. */

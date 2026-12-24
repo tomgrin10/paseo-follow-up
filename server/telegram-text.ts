@@ -1,5 +1,7 @@
 import type { TextRun } from "../shared/links";
-import { partsList } from "./line-notes";
+import { clipText } from "../shared/clip-text";
+import type { StraightAnswer } from "../shared/straight";
+import { partsList, straightWords } from "./line-notes";
 /**
  * What the Telegram bot says to whoever writes to it. Only the worker ever sends these, so they live here, beside
  * the bot, and never in `shared/text/` (every area there ships in the client bundle; the worker sent its earlier
@@ -8,17 +10,28 @@ import { partsList } from "./line-notes";
 const TRIES = 5, CODE_MINUTES = 10;
 /** Telegram HTML: the developer's and an agent's words go as text, never as markup. */
 const esc = (t: string) => t.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
-const ASK = "In Paseo, ask the Assistant";
+const ASK = "In Paseo, open Follow-up's settings (Agents, Telegram) or ask the Assistant";
+/** What is wrong with a token pasted into Settings' box, and what to do about it: never what was pasted. */
+export const tokenText = {
+  shape: { problem: "That isn't a bot token.", fix: "Copy BotFather's message about your new bot: the token is in it, digits, a colon, then letters." },
+  several: { problem: "There is more than one token in that.", fix: "Paste only your bot's own." },
+  refused: { problem: "Telegram refused this token.", fix: "In BotFather, send /token, pick your bot, and copy the token it answers with." },
+  overtaken: { problem: "This token wasn't saved: the bot was disconnected, or another token was saved, while Telegram checked it.", fix: null },
+  unreachable: { problem: "Couldn't reach Telegram.", fix: null },
+} as const;
 /** A named link; a bare address links itself. */
 const link = (url: string, text: string) => url === text ? esc(url) : `<a href="${esc(url).replace(/"/g, "&quot;")}">${esc(text)}</a>`;
 /** An option as the decision shows it; the agent's pick says Recommended, as the card does. */
 const optionLine = (o: { letter: string; label: string }, recommend?: string | null) => `${o.letter}. ${o.label}${recommend === o.letter ? " (Recommended)" : ""}`;
 
+const straight = (name: string) => `Straight from <b>${esc(name)}</b>, because the Assistant can't answer now.`;
+
 export const botText = {
+  escaped: esc,
   /** How to pair, in telegram_act pair's and telegram_status's result (`pairing.say`); the Assistant passes it on word for word. */
   pairSteps: (bot: string, code: string) => `Tap this link on your phone, then tap Start. That's all: https://t.me/${bot}?start=${code}\nIf the link doesn't open, send the bot this code instead: ${code} (works for ${CODE_MINUTES} minutes).`,
   /** To someone not paired who wrote without a code (/start, or anything else), while pairing is possible. */
-  askForCode: `Send me the code the Follow-up Assistant gave you. No code yet? ${ASK}: pair my Telegram.`,
+  askForCode: `Send me the code Follow-up shows you in Paseo. No code yet? ${ASK}: pair my Telegram.`,
   /** To a right pairing code. */
   paired: "Paired. Write or send a voice note here and it goes to your Assistant; its answers come back here.",
   /** After the paired answer, only while message reactions are on: what the bot's two reactions mean. */
@@ -26,13 +39,13 @@ export const botText = {
   /** Last line of the paired answer: the /to command. */
   pairedTo: "/to sends to a workspace instead.",
   /** To a wrong pairing code; `left` is how many tries are left. */
-  wrongCode: (left: number) => `That code doesn't match. Check it and send it again (${left} ${left === 1 ? "try" : "tries"} left), or ask the Assistant for a new one.`,
+  wrongCode: (left: number) => `That code doesn't match. Check it and send it again (${left} ${left === 1 ? "try" : "tries"} left), or get a new one in Follow-up's settings.`,
   /** Once a pairing code had its wrong tries. */
-  usedUp: `That code doesn't match, and after ${TRIES} wrong tries it no longer works. ${ASK} for a new one: pair my Telegram.`,
+  usedUp: `That code doesn't match, and after ${TRIES} wrong tries it no longer works. ${ASK} for a new one.`,
   /** To the right pairing code after its 10 minutes. */
-  expired: `That code has expired (codes work for ${CODE_MINUTES} minutes). ${ASK} for a new one: pair my Telegram.`,
+  expired: `That code has expired (codes work for ${CODE_MINUTES} minutes). ${ASK} for a new one.`,
   /** To something code-shaped when no pairing code is waiting. */
-  unexpectedCode: `That isn't a code I'm expecting. ${ASK} for one: pair my Telegram.`,
+  unexpectedCode: `That isn't a code I'm expecting. ${ASK} for one.`,
   /** After pictures an agent sent (telegram_send) when some didn't go: how many, and why (Telegram's words or the file's). */
   picturesFailed: (count: number, why: string) => `(${count} ${count === 1 ? "picture" : "pictures"} couldn't be sent: ${why})`,
   /** When redaction refuses such a line: that something is missing, without its name. */
@@ -45,12 +58,10 @@ export const botText = {
   imagesNotTaken: (n: number, who: string) => `${n === 1 ? "The image" : `The ${n} images`} didn't arrive: ${esc(who)} can't take images. The rest of the message did.`,
   /** To someone already paired who sends /start or a pairing code again. */
   alreadyPaired: "Already connected. Just write or send a voice note.",
-  /** A question asked on Telegram, answered by the agent it went to (a-request-ends-where-it-started). */
-  relayAnswer: (name: string, answer: string) => `<b>${esc(name)}</b> answered:\n\n${esc(answer)}`,
-  /** It answered in its own chat, and that answer couldn't be read. */
-  relayInChat: (name: string) => `${esc(name)} answered in its own chat, and I couldn't read it from here. Open it in Paseo to see the answer.`,
-  /** The question couldn't reach the agent. */
-  relayFailed: (name: string, why: string) => `${esc(name)} couldn't take your question${why ? ` (${esc(why)})` : ""}. Ask again, or open it in Paseo.`,
+  /** What goes here without the Assistant, because it's still out (shared/straight.ts): whose words these are, and why. */
+  straight,
+  /** An agent's answer that way, with what they asked. */
+  straightAnswer: (a: StraightAnswer) => [straight(a.name), `You asked: ${esc(clipText(a.ask, 200))}`, "", a.kind === "answered" ? esc(straightWords(a.text)) : a.kind === "unread" ? `<b>${esc(a.name)}</b> answered only in its own chat in Paseo.` : `<b>${esc(a.name)}</b> couldn't be asked${a.text ? `: ${esc(a.text)}` : "."}`].join("\n"),
   /**
    * A decision an agent opened (telegram-decisions): its question and lettered options, the agent's pick marked with
    * the card's word (app.optionList.recommended), and how to answer from here: a button, a letter, or own words
@@ -64,16 +75,18 @@ export const botText = {
   /** A button: the option line as the message shows it. */
   decisionButton: (o: { letter: string; label: string }, recommend?: string | null) => optionLine(o, recommend).slice(0, 60),
   /** The decision's message once it's settled: the question stays, the way to answer becomes who answered what. */
-  decided: (decision: string, how: { by: "here" | "telegram" | "paseo"; letter: string | null; label: string | null; words?: string | null } | "closed") => {
+  decided: (decision: string, how: { by: "here" | "telegram" | "paseo" | "agent"; letter: string | null; label: string | null; words?: string | null } | "closed") => {
     const head = decision.slice(0, decision.lastIndexOf("\n") + 1);
     if (how === "closed") return `${head}Closed in Paseo.`;
+    const where = how.by === "agent" ? "Answered" : "Answered in Paseo"; // an agent: the Assistant recorded the developer's words
     const choice = how.letter ? `<b>${esc(how.letter)}. ${esc(how.label ?? "")}</b>` : how.words ? `<i>${esc(how.words)}</i>` : null;
-    if (how.by !== "paseo") return how.letter ? `${head}You chose ${choice}.` : `${head}You answered: ${choice}`;
-    return `${head}${choice ? `Answered in Paseo: ${choice}${how.letter ? "." : ""}` : "Answered in Paseo."}`;
+    if (how.by !== "paseo" && how.by !== "agent") return how.letter ? `${head}You chose ${choice}.` : `${head}You answered: ${choice}`;
+    return `${head}${choice ? `${where}: ${choice}${how.letter ? "." : ""}` : `${where}.`}`;
   },
   /** The toast on a button press. */
   decisionSent: (letter: string, label: string) => `Sent: ${letter}. ${label}`.slice(0, 190),
   decisionAlready: "Already answered.",
+  decisionClosed: "That question is closed.",
   /** A bare letter while more than one decision is open in the chat: which one isn't guessed. */
   decisionWhich: (open: number) => `${open === 2 ? "Two" : open} decisions are open here. Reply to the one you're answering.`,
   decisionChanged: "That question has changed since. Press the option you mean on the new one, or reply to it.",

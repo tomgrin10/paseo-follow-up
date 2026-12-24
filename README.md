@@ -142,14 +142,15 @@ for you: Set up has it find what your agents can already reach (Slack, Linear, y
 and add what's missing after you OK the exact change. Today's message shows the sources it read as logos, red or amber
 when one failed or needs a sign-in, and every item in it shows what it's based on, one click away.
 
-You can also talk to it from your phone over Telegram, with text or voice notes, once you connect a bot and pair
-your account. A question you ask there gets its answer there, a decision comes with a button per option, and agents can
+You can also talk to it from your phone over Telegram, with text or voice notes, once you connect a bot in
+Settings (Agents, Telegram): make it with one button, paste its token, and press Start in its chat. A question you ask there gets its answer there, a decision comes with a button per option, and agents can
 send you pictures. Telegram bot chats are cloud chats, not end-to-end encrypted: Telegram keeps them on its servers, and
 the Assistant's words go there as written, from every workspace. Only the bot token is always cut out; anything else
 an agent writes, a secret included, goes as written unless a redaction rule rewrites it. Rules are off by default.
 
 Or, in beta and off by default, in a Slack DM through your own Slack app: turn it on in Settings → Agents → Slack. It
-answers only you. [Slack setup and details](docs/channels.md#slack).
+answers only you. [Slack setup and details](docs/channels.md#slack), and how to put
+[the chat on your phone's home screen](docs/channels.md#the-chat-on-your-phones-home-screen).
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/tomgrin10/paseo-follow-up/main/docs/screenshots/follow-up-frame-overseer-dark.png">

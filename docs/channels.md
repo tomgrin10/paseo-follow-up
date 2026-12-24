@@ -33,7 +33,15 @@ transport files and nothing else, so another channel fits later without new conc
 
 ### The token
 
-The developer attaches the bot token with Attach Secrets (`TELEGRAM_BOT_TOKEN`), and Connect (`follow.telegram-act` `connect`) gets that file's path. Attach Secrets deletes its file after a day, so the worker reads it once:
+In Settings the developer pastes it into one masked box (`follow.telegram-token`, `TelegramChannel.paste`): the token
+alone or BotFather's whole message with it. It is checked with Telegram as it is pasted and kept only when it works; the
+box is emptied with the answer, which is plain words and never the text. No agent tool reaches that call. A refused token
+changes nothing, so a working line stays up. With nobody paired, the one-time code is made at once.
+The call waits for Telegram's answer (15 s at most): the person is looking at "Checking…" for exactly that. A Disconnect, or
+a newer token that was kept, wins over a check that ends after it (the box's or Connect's): that token isn't saved, and the
+answer says so.
+
+An agent takes the file way: the developer attaches the token with Attach Secrets (`TELEGRAM_BOT_TOKEN`), and Connect (`follow.telegram-act` `connect`) gets that file's path. Attach Secrets deletes its file after a day, so the worker reads it once:
 only a regular, token-shaped file under `$PASEO_HOME/secrets`, never a link out of that folder. It checks the token
 with Telegram (`getMe`, which must be a bot) and keeps its own copy at `telegram/token`, mode 0600
 (`server/telegram.ts`, `TelegramChannel`).
@@ -43,7 +51,8 @@ with Telegram (`getMe`, which must be a bot) and keeps its own copy at `telegram
 - The copy stays out of settings sync, workspace transfer bundles and Report an issue's diagnostics. None of them
   reads `telegram/` (tests/telegram-pairing.test.ts guards it).
 - Disconnect (`follow.telegram-act` `disconnect`) deletes the copy, the offset, the journal and pairing. Connecting another
-  bot replaces the copy and resets pairing (the same bot again keeps it).
+  bot replaces the copy and resets pairing. The same bot keeps it, also with a new token (BotFather's /revoke): the bot's id
+  decides, not the token.
 
 ### Pairing
 
@@ -62,7 +71,8 @@ Its hints (what to send, a code used up, expired or not expected) go at most onc
 is open, at most 5 times per code. These answers go through the redaction rules like every text the line sends, and
 only through the bot that got the message. A paired person who sends `/start` or the code again
 hears "Already connected". Groups and other bots are never answered. Everything that didn't pair is counted. Unpair
-(`unpair`) removes one person or everyone.
+(`unpair`) removes one person or everyone: `who` is a name (everyone who shares it), a user id, or a pairing's `at` from the
+status, which is that person alone. Settings' Remove sends `at`.
 
 **Consumed (invariant 1021).** An update the pairing step handles, whatever came of it, never reaches the Assistant: its
 id is saved as consumed in the same write as its effect (`pairing.json`), so the poller's replay or retry of it does
@@ -70,6 +80,21 @@ nothing. The code that just paired someone stays known for an hour: the link pai
 after it is consumed too (beta.9 forwarded it to the Assistant).
 
 ### Settings and tools
+
+Settings → Agents → Telegram (`client/telegram-settings.tsx`, text in `shared/text/telegram.ts`) sets the line up on one
+card, without a chat or a Save button. Until then it is one row, **Set up**: nothing runs before a bot is connected, so
+there is no switch. Its steps:
+
+1. **Make your bot:** a button that opens BotFather's chat with `/newbot` already written.
+2. **Paste its token:** the masked box ([The token](#the-token)).
+3. **Say hello:** a button that opens the bot's chat with the one-time code in the link, so Start is all there is to press.
+   The code is under it for another device, with the tries left after a wrong one (`code` in the status), and **Get a new
+   code** once it is used up or ran out.
+
+Then it is one line, which bot it is and whom it answers, and **Open the chat**. **Details** has the people (Remove, Add
+someone), the reactions and questions switches, replacing the token, what a bot chat is, and Disconnect. A revoked token
+opens its box again; a bot another program reads says so. The status is read on open and on focus, every 1.5 s while a code
+waits, and every 5 s while the line is in trouble. Redaction rules are set by an agent only.
 
 `follow.telegram-status` (`telegram_status`) reads the channel. `follow.telegram-act` (`telegram_act`, planned) runs the
 same handler as each button: `connect` (it takes the secret's path, and the agent never reads the file), `pair`,
@@ -147,10 +172,12 @@ message and button press from the poller's journal.
   network goes again with backoff, and only the latest one for a message is sent, so a late 👀 never replaces a 👍.
   The reactions setting (`telegram_act` `reactions`) turns them all off. A voice note's transcript comes back as a reply under it, in an expandable
   quote. An unreadable note gets "Couldn't read that voice note" and stays out of the batch.
-- **Routing.** To the Assistant by default. `/to` shows buttons (the Assistant and the tracked workspaces' main
-  agents), and `/to <words>` matches a workspace by name (`shared/search.ts`). Both set where messages go from then
-  on, and `/to assistant` goes back. A reply to a bot message that's about a workspace (each is remembered with its
-  target) goes to that workspace's agent. Only a paired person's button press counts.
+- **Routing.** To the Assistant, a reply to an agent's message too (invariant 1342): the line keeps what each agent sent
+  (the last 500 messages, the newest 50 whole), and the reply brings it along in lines marked `[thread]`, with the
+  agent's id and workspace, so the Assistant can pass the reply on. It brings the whole text once, then only its start.
+  The developer's own `/to` is the one way to write to an agent directly: `/to` shows buttons (the Assistant and the
+  tracked workspaces' main agents), `/to <words>` matches a workspace by name (`shared/search.ts`), and both hold until
+  `/to assistant`. Only a paired person's button press counts.
 - **Delivery.** Through the message queue (`MessageQueue.enqueueOnce`): saved before it's sent, and taken once per
   batch key (`telegram:<bot>:<chat>:<first update>-<last update>`), whatever agent it's for. The Assistant gets it as a message from the developer, and so
   does an agent; when the Assistant isn't running, `overseer.ask` starts it. A failed delivery goes again with the
@@ -190,8 +217,8 @@ until a message arrives and reaches whichever agent the developer routed to.
   last 500 sends in `inbound.json`. The same key again returns the first send (`duplicate`) and sends nothing. A
   failed send throws and records nothing, so the agent can call again with the same key.
 - **Who gets it.** `to` is a paired person's name; without it, whoever wrote last, else the only paired person.
-- **Replies come back.** The sent message is remembered with its sender as the target, so the developer's reply to
-  it goes to that agent (the Assistant's to the Assistant).
+- **Replies go to the Assistant.** The sent message is remembered with its sender and its words, and the developer's
+  reply brings both to the Assistant, who passes on what is for that agent.
 - **Audited and the same hook.** It's a `write` tool, so every send is in the agent's activity, and the text goes
   through the same `filter` hook as everything else the line sends.
 - **Pictures (invariant 1077).** `images` takes up to 10, each a `path` in the sender's own folder (resolved like
@@ -216,7 +243,9 @@ until a message arrives and reaches whichever agent the developer routed to.
 
 ### Answers come back
 
-A request that starts on a channel ends there. When the Assistant relays something the developer asked to an agent
+The developer phones their assistant; the assistant does the talking with everyone else. An agent's answer never goes
+to a line by itself: it comes back to the Assistant, which tells the developer what matters, where they asked
+(`answers-come-back-to-the-assistant`). When the Assistant relays something the developer asked to an agent
 (`send_to_agent`: anything from a channel, or a question typed to the Assistant, `question`), the relay is a
 Your-questions request (`via: "assistant"`), and its message follows one contract,
 `shared/relay.ts` (invariant 1061, `a-relay-carries-its-id-and-how-to-answer`):
@@ -226,11 +255,12 @@ Your-questions request (`via: "assistant"`), and its message follows one contrac
   (`context_reply {requestId, text}`). `parseRelay` reads the id and origin back from any message; the turn-end
   capture finds the message by the same id.
 - **Where it was asked.** The worker reads it from the prompt the Assistant is answering (its tail, on the tool call
-  only): `channelOf` in `shared/channel.ts` recognises `channelInput`'s header. The request keeps it as `origin`
-  (`{ channel: "telegram" }`, or null for Paseo). The model never has to say where it was asked.
+  only): `channelOf` in `shared/channel.ts` recognises `channelInput`'s header, `threadOf` Slack's thread, and `noticeOrigin`
+  (`shared/relay.ts`) the first line of one of Follow-up's notices, so a question asked again keeps its place. The
+  request keeps it as `origin` (`{ channel: "slack", thread }`, or null for Paseo). Only with several Slack threads
+  open does the Assistant name one (`send_to_agent`'s `thread`), and it must be one a recent message came from.
 - **How it settles.** Like any question: `context_reply`, `note_question` (it matches the open request), or the
-  turn's end (the agent's last message). The channel side sends the settled answer to `origin`; a Paseo request
-  lands in Your questions.
+  turn's end (the agent's last message). Your questions lists it too, with where it was asked.
 - **Not a request.** The Assistant's own task forwards from Paseo and `reply_to_ask` (the developer answering that
   agent's own ask) stay plain forwards: no request, no Your-questions row. An agent
   that can't answer with `context_reply` (no tracked workspace's main agent or contributor) gets a plain forward,
@@ -239,32 +269,133 @@ Your-questions request (`via: "assistant"`), and its message follows one contrac
   answer from what it can read: `workstreams` (PRs, checks, the current ask) and `agent_digest` (open asks, open
   tasks, last steps). It relays only when an agent's judgement is needed.
 
-On Telegram, the channel side is `server/relay-return.ts` (`a-request-ends-where-it-started`). Whichever way the
-agent answers a request whose `origin` is Telegram, the answer goes back to the chat that asked:
+`server/answers-back.ts` brings it back. For Slack, Telegram and the Assistant's own chat in Paseo alike:
 
-- **Bound when asked.** The first time an asking request with a Telegram origin is seen (the same save that made it),
-  it is bound to the chat that wrote last, the developer's newest message there, and the bot connected then, in
-  `telegram/relays.json`. Everything sent about it (the answer, the status, a decision) quotes that message
-  (`reply_parameters`, sent anyway if it was deleted). Nothing about the
-  chat goes into the request itself. A request first seen already settled (a restart in between) is never guessed a
-  chat.
-- **Once, through the one path.** A settled request sends one message through `TelegramInbound.reply` (the redaction
-  filter, once per key `relay:<id>`): the answer, or that it was answered in a chat that couldn't be read, or why the
-  ask failed. A withdrawn one sends nothing. A reply to that message goes to the agent that answered.
-- **Never silence.** A request still unanswered 10 minutes after it reached its agent gets one short status
-  (`relay-status:<id>`); the answer still follows when it comes.
-- **Only its own bot.** Another bot connected since the question means the answer stays in Paseo (Your questions).
-  A send Telegram refused for now is tried again a minute later.
-- **Off is zero work.** Without a request from Telegram nothing loads: no module, no read, no file, no timer.
+- **One notice per answer.** A settled request sends the Assistant one message (`answerReport` in
+  `shared/answer-report.ts`, key `answer:<id>`): where it was asked, their question, the workspace and agent, the
+  answer, and how to answer there (`slack_send` with the thread, `telegram_send`, or its chat). It is told to read it,
+  ask the agent again if it is unclear, and say what matters in its own words.
+- **Why there is none, too.** An ask that failed, or was answered in a chat that couldn't be read, comes back the same
+  way. A withdrawn one says nothing.
+- **Never silence.** Ten minutes after the agent got the question without an answer, the Assistant hears so once
+  (`answer-slow:<id>`) and tells the developer where it stands; the answer still follows.
+- **Never the developer's words.** The notice opens `Follow-up notice: `, which no reader takes for the developer
+  (`shared/message-sender.ts`), the question and the agent's words are on `[thread] ` lines (invariant 1282), and it is
+  never sent in one envelope with the developer's own message.
+- **Once, across restarts.** `answers.json` keeps the ids of the requests seen while they were asking. One first seen
+  settled is old and isn't told. The first run after an update takes over what a line still owed (`relays.json`).
+- **No Assistant to tell:** the answer waits and is tried again, a minute later, then less often. Asked on a line, it goes
+  there itself after ten minutes ([below](#straight)).
+- **Off is zero work.** Without a request through the Assistant nothing loads: no module, no read, no file, no timer.
+  Each answer costs one Assistant turn and no other model run.
+
+`server/relay-return.ts` keeps where on a line a question was asked, for the decisions below
+(`a-request-ends-where-it-started`): the first time an asking request from a line is seen (the same save that made it),
+it is bound to the chat that wrote last, the developer's newest message there and the bot connected then, in the line's
+`relays.json`. Another bot connected since means a decision stays in Paseo. A settled request is marked answered there,
+so an older version after a rollback doesn't send its answer again.
+
+### Assistant out
+
+What the developer writes on a line is kept until the Assistant answered it, and when it can't, Follow-up says so there
+itself, without AI (`a-line-message-is-kept-until-answered`, `server/line-owed.ts`). Slack and Telegram run the same code.
+
+- **Kept.** The message is in `owed.json` before it is handed to the Assistant. It leaves once the Assistant
+  finished the turn that had it, or was stopped after it sent something in that conversation (on Slack: in that thread).
+  A turn that failed after a first "on it" didn't finish: the message stays, and the plain line says so.
+  An agent's answer on its way to the Assistant for a line is kept the same way.
+- **Sent again.** A turn that failed or was stopped before that leaves the message owed. The same words go again, still
+  as the developer's, with one `[thread] ` line under the header that says so and asks not to repeat what was done or written, and to write nothing if it had answered in full. When:
+  a minute after the usage limit resets, else after 5, 15, 30 and then every 60 minutes, and at once when the Assistant
+  finishes another turn. While Session Guard holds the Assistant nothing is sent; the turn it resumes counts. An
+  Assistant archived meanwhile: the one that starts next gets it. Each try has a key of its own
+  (`<key>:again:<n>`), which the message queue takes once, so a restart in between never sends it twice.
+- **Stopped twice.** After a second stop of the same message someone stops it on purpose: it isn't sent again, and one
+  plain line says so and to write again. A stop by Session Guard, or by Follow-up's own next message, doesn't count.
+- **Is it in a turn?** Only its turn events say so (`server/turns-seen.ts`), in any order: turns that fail at once can have
+  their ends told before their starts, and an Assistant that looked busy for good would leave every message waiting.
+- **First after a start.** Nothing else has to happen in Paseo first: the hand-over uses the worker's own connection until
+  an event brings Paseo's API.
+- **Said once.** One plain line per outage on each line, in the message's thread: why (out of usage, stopped, an error,
+  off, on another host, a permission in Paseo, Paseo not reachable), until when if that is known (in the developer's time
+  zone), and that the message is kept. After a failed or stopped turn it takes 15 seconds, so a turn that takes its place
+  says nothing; a message that hasn't started gets it after two minutes. The outage ends when the Assistant finishes a
+  turn.
+- **Busy.** Two minutes behind a turn on something else: one line per such turn, that this message is next. The
+  Assistant's own long turn on the message says nothing.
+- **Someone else's line.** When the line's chat or member changed, what the one before wrote is dropped: nothing is said
+  or sent. While the line isn't connected everything waits.
+- With nothing owed there is no timer, and with no line `server/line-owed.ts` is never loaded.
+
+### Straight
+
+Ten minutes into an outage, an agent's answer or an open decision that waits goes to the line itself
+(`still-out-after-ten-minutes-it-goes-straight`, `server/line-owed.ts`, `shared/straight.ts`), the same on Slack and
+Telegram:
+
+- **What.** An answer to something they asked on the line, with their question, and each decision still open, with its
+  buttons, in the thread it belongs to. The first line says "Straight from Acme export, because the Assistant can't
+  answer now." An answer past 3,000 characters is cut and says the rest is in Paseo. It passes the line's filter.
+  The developer's own messages and news of handed-over work keep waiting for the Assistant.
+- **When.** Ten minutes after Follow-up saw that the Assistant is out. One that comes later in the same outage goes as
+  soon as the Assistant hasn't started on it for two minutes. Busy with another turn isn't out. The plain line above
+  says "you get it in about ten minutes at the latest".
+- **Never twice.** What still waits in the queue is taken out first; one leaving at that moment stays the Assistant's.
+  An answer the Assistant already wrote about, and a decision it already put, don't go. Settled meanwhile: nothing goes.
+- **The Assistant is told.** Its notice stays, but instead of asking it to tell the developer it says what already went
+  out and not to send it again. That is the one turn it costs. `slack_send` and `telegram_send` turn down a decision that
+  is on the line already. A notice never starts an Assistant that isn't there.
+- **Across a restart.** `owed.json` says that it goes before anything is taken out or sent, and the line's keys send it
+  once. The content is read from the notice, so what an earlier version saved goes the same way.
+- **The filter dropped it:** the Assistant gets it as before, to say in other words.
 
 ### Decisions
 
-A decision asked while the developer is on Telegram is answered there (`a-decision-asked-on-telegram-is-answered-there`,
-`server/telegram-decisions.ts`):
+Agents don't post their decisions on a line. The Assistant gets them and puts them to the developer in its own words
+(`decisions-go-through-the-assistant`, `server/decision-bundle.ts`), on Slack and Telegram alike:
 
-- **Which go.** A question an agent opens (`ask_question`, a `needs_you` decision) while it handles a request asked on
-  Telegram goes to that request's chat. With the `questions` setting on (off by default), any open question goes to
-  the chat that wrote last, while the developer wrote there in the last 30 minutes.
+- **Which.** A question an agent opens (`ask_question`, a `needs_you` decision) while it handles a request asked on a
+  line, or in work the Assistant handed over from there. With Telegram's `questions` setting on (off by default), also
+  any other open one while the developer wrote there in the last 30 minutes. Every other question stays in Paseo.
+- **Together.** A line's decisions are collected for two minutes from the first. What was answered, withdrawn or put
+  off meanwhile drops out; the rest is one notice, so one Assistant turn and no other model run.
+- **What it gets.** Per question: its id, workspace and agent, Slack's thread, the whole question with its options and
+  the agent's pick, the PRs and pages it names, its cards, whether it has a text to send, and its link in Paseo
+  (`server/decision-links.ts`, `shared/decision-report.ts`). All of the agent's words are on `[thread] ` lines (invariant 1282). `send_to_agent`
+  takes a thread the notice names, so a question back to an agent keeps its place.
+- **Kept.** `decision-bundle.json` holds what waits, and is gone when nothing does. The notice's key is on disk before
+  it is handed over, so a restart never tells it twice. From there it is kept like an answer ([above](#assistant-out)).
+- **Told once.** A decision in handed-over work that goes this way gets no second word that points at its card.
+- **Still out after ten minutes:** the open ones go to the line themselves ([above](#straight)).
+- **No Assistant here** (off, on another host, never started), or the Assistant's own question: it goes to the line
+  itself, as below.
+- **Off is zero work.** Without a decision for a line the module is never loaded.
+
+The Assistant's message with its buttons (`buttons-under-the-assistants-message`, `ChannelDecisions.put` in
+`server/telegram-decisions.ts`), the same on Slack and Telegram:
+
+- **Sent.** `slack_send` and `telegram_send` take `decisions: [{ workspaceId, questionId }]` (up to 5, by workspace too,
+  as two workspaces can both have a Q1). The words are the Assistant's; a button per option goes under them. Only the
+  Assistant passes them: another agent is told to use `ask_question`. One that isn't open any more, or that went
+  [straight](#straight) and is still open there, sends nothing, and the error names it.
+- **Several in one message** are listed under the words by number and title, and their buttons carry the number
+  ("2B. Tonight"), each decision's in rows of their own.
+- **A press** records the developer's answer as the card does and starts no Assistant turn. The message then says "You
+  chose B. JSON." under the words; with several, on that decision's line, and the others keep their buttons. The same
+  decision put in two messages is settled in both.
+- **Answered or withdrawn first.** The message says so in one line and loses that decision's buttons; a press after it
+  isn't recorded. When the message couldn't be rewritten then, the press does it. An answer the Assistant recorded from
+  the developer's words reads "Answered: ...", one given in Paseo "Answered in Paseo: ...".
+- **A letter** counts only when it can mean one thing: a reply that is just an option's letter, to a message with one
+  decision. In a Slack thread, where a reply names no message, that message is also the last one sent there and its
+  decision the only one open there. Everything else, a bare letter in the chat included, goes to the Assistant.
+- **With it.** A question's text to copy goes just before as its own message, and its card's pictures too (Telegram);
+  what can't go is named under the words ("In Paseo: Two layouts"). So `images` and `decisions` don't go together.
+- **Once per key**, across a crash right after the send: the buttons' handles come from the key.
+- **Sent before this.** An entry of `decisions.json` without the message's key (`put`) works as below.
+
+One that goes to the line itself (`a-decision-asked-on-telegram-is-answered-there`, `server/telegram-decisions.ts`):
+
 - **One message, a button per option.** The title, the question and the lettered options, the agent's pick marked
   "(Recommended)" as on the card, through `TelegramInbound.reply` (the filter, once per key
   `decision:<workspace>:<question>`, quoting the developer's message when it answers a request); every button label
@@ -322,8 +453,8 @@ The developer chose (Q315, 2026-12-16): the Assistant's words go to Telegram eve
 - **The token is cut out always**, whether redaction is on or not (`TelegramChannel.outgoing`), however it is
   written (raw, or with entities), and the cut reads `<token>` in either mode. The worker reads no other secret.
 - **Agent parity.** `telegram_status` shows the setting. `telegram_act` action `redaction` (planned, audited) turns
-  it on or off and replaces the rules; it's the only control (there's no Settings screen for Telegram yet). Changes go
-  one at a time (`changeSettings`), so two at once both land.
+  it on or off and replaces the rules; it's the only control (Settings doesn't show the rules). Changes go one at a
+  time (`changeSettings`), so two at once both land.
 - **What it is, in plain words.** The status carries `privacy` (`settings.telegram.cloud`): Telegram bot chats are
   cloud chats, not end-to-end encrypted, and only the bot token is always cut out. The README says the same.
 
@@ -435,13 +566,31 @@ The manifest (`slackManifest`) can be pasted instead. It and the link are served
 isn't connected, so agents read both from `slack_status` and neither ships in the client: Socket Mode and interactivity on, the App Home's Messages tab on
 and writable, the bot subscribed to `message.im`, and three bot scopes, `chat:write`, `im:history` and `files:read` (only to fetch the voice clips and images the developer sends it). No
 channel, user or search scope: the app reads nothing but the DMs sent to it, their clips and their images. The app id comes from Socket Mode's hello
-and the workspace id from `auth.test`, so the "open this DM" link, `slack://app?team=<team>&id=<app>&tab=messages`
-(`slackDmLink`), is filled in once connected. Android has no built-in pin for a Slack conversation; a home-screen
-shortcut app takes this link.
+and the workspace id from `auth.test`, so the "open this DM" link (`slackDmLink`) is filled in once connected. Until the developer has written to the app it is
+`slack://app?team=<team>&id=<app>&tab=messages`, which on Android only opens Slack; from then on the line knows the DM
+(`SlackInbound.dm`, invariant 1338) and the link is `slack://channel?team=<team>&id=<DM>`, which opens the chat. Another app or member
+goes back to the first form until they write. Android has no built-in pin for a Slack conversation; a home-screen
+shortcut app takes this link ([steps](#the-chat-on-your-phones-home-screen)).
 
 **Voice and images.** See [Slack voice](#slack-voice) and [Images on a line](#images-on-a-line). The manifest asks for
 `files:read` for both; an app made before voice needs the scope added under OAuth & Permissions and a reinstall (until
 then a clip or an image gets a line saying so).
+
+### The chat on your phone's home screen
+
+On Android, a shortcut can open the DM with one tap (tried on one phone, 2026-12-24):
+
+1. Install the [HTTP Shortcuts](https://play.google.com/store/apps/details?id=ch.rmy.android.http_shortcuts) app (Google
+   Play calls it HTTP Request Shortcuts).
+2. In it, create a new shortcut of the type **Scripting Shortcut**.
+3. Its whole script is one line, which Settings → Agents → Slack → Details has ready to copy, with your own ids in it, once
+   you have sent the app a message: `openUrl('slack://channel?team=<TEAM_ID>&id=<DM_CHANNEL_ID>', 'com.Slack');`
+4. Save it, then long-press the shortcut and place it on the home screen.
+
+Settings and `slack_status` (`homeScreen`: the steps, the app's link and the script, null until the DM is known) both take
+it from `homeScreen` in `server/slack-text.ts`, so the Assistant can hand you the same line. An iPhone, a computer and other
+launcher apps are untested. [Slack's docs](https://docs.slack.dev/interactivity/deep-linking) list `slack://` for iPhone,
+Android, Mac and Windows, and show `slack://channel` with a channel's id; they don't say it takes a DM's.
 
 ### Settings
 
@@ -461,7 +610,7 @@ without a chat or a Save button:
    (`slack.com/app_redirect`, `slackDmUrl`). The member id by hand is folded under it.
 
 Then it is one line, who it is connected to and **Open the DM**, with the rest under **Details**: the member id, Answer
-someone else, the DM link for a phone's home screen, the app's icon, replacing a token, Disconnect. A refused token opens its box
+someone else, the DM link, the steps that put it on a phone's home screen, the app's icon, replacing a token, Disconnect. A refused token opens its box
 again. The status is read on open and on focus, every 1.5 s while it connects or waits for the code, and every 5 s
 while the line reconnects.
 
@@ -478,19 +627,25 @@ or at start when `slack/inbound.json` is there; with the switch off it never loa
 - **Only the member.** The one-user rule holds on every inbound path twice: the socket drops a DM or a button press from
   anyone else (`slackSenderIs`), and `SlackInbound` ignores one too. The DM answers go to is bound to the member who
   wrote it: when the member changes, nothing goes out (not even `slack_send`) until the new member writes.
-- **Threads.** Every answer goes in the thread of the developer's message it answers. A reply in a thread where an
-  agent answered goes to that agent; a top-level message goes to the Assistant. The text it gets says to answer with
-  `slack_send` (`channelReplyInstructions` in `shared/agent-text.mjs`).
+- **Threads.** Every answer goes in the thread of the developer's message it answers. Everything the developer writes
+  goes to the Assistant, whoever answered in the thread (invariant 1342). The text it gets names the thread (its id and
+  first words) and brings what agents sent there, each with its id and workspace (`threadInput` in
+  `shared/channel.ts`): the whole text once, then its start. Every such line is marked `[thread]`, so nothing in it
+  counts as the developer's words (invariant 1282). The last 500 threads are kept with an agent's last 5 messages in
+  each, whole in the newest 50. A file from before 2.11.0 pointed threads at agents: it's read into the new shape, and a
+  reply that was waiting for an agent goes to the Assistant under the key it had. The text ends by saying to answer
+  with `slack_send` (`channelReplyInstructions` in `shared/agent-text.mjs`).
 - **slack_send** (`follow.slack-send`, `SlackInbound.reply`): Slack mrkdwn, at most once per `key` (per sender), in the
-  thread of the developer's newest DM, through the line's outgoing filter (the tokens are always cut out). Text over
+  thread of the developer's newest DM or the one `thread` names (one the line knows, else an error that says so),
+  through the line's outgoing filter (the tokens are always cut out). Text over
   Slack's 3000 characters per section goes as several sections, never cut off. Once Slack took a message it counts as
   sent, even when the save after it fails, so a retry never posts it twice. The Assistant lists it directly, natively
   and on the stdio bridge alike (`withOverseer` in `server/mcp.mjs`); other agents reach it through `run_action`. Off
   with the switch.
-- **Answers come back** (`a-request-ends-where-it-started`): a question the Assistant relays with a Slack origin gets
-  its answer, or why there is none, in the thread it was asked in (`server/relay-return.ts` with `channel: "slack"`,
-  its state in `slack/`): the route saved with the request, never the thread of a newer DM.
-- **Decisions** asked while handling such a question go there as a message with one Block Kit button per option
+- **Answers come back to the Assistant** ([above](#answers-come-back)), which answers in the thread the question was
+  asked in. Where that is stays in `slack/relays.json` for the decisions.
+- **Decisions** asked while handling such a question reach the Assistant ([above](#decisions)). One that goes to the
+  line itself is a message in the request's thread with one Block Kit button per option
   (value `qa:<token>:<letter>`, the same `ChannelDecisions` as Telegram's, its state in `slack/decisions.json`), in
   rows of 25 so every option is pressable. A press or a typed letter in the request's thread answers it as the card
   does (a reply there carries the thread's root, `threadOf`); other words in that thread go to the agent as a message.

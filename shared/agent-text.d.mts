@@ -60,6 +60,7 @@ export const FORWARD_MARK: string;
 export const UNDELIVERED_MARK: string;
 export const CHANNEL_HEAD: RegExp;
 export const IMAGE_MARK: string;
+export const THREAD_MARK: string;
 export function ownWords(text: unknown): string;
 export function onlyForwarded(text: unknown): boolean;
 export const slackConnectAsk: string;

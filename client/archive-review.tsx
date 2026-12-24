@@ -11,6 +11,7 @@ import { useText } from "./i18n";
 import { ItemReplyForm, ItemReplyLink, type ItemReplyOf } from "./item-reply";
 import { Button, type Theme } from "./kit";
 import { Spinner } from "./motion";
+import { RichText } from "./rich-text";
 import { useSteadyWidth } from "./steady-width";
 import { Pressable, Text } from "./text";
 import { withAlpha } from "./theme";
@@ -20,7 +21,8 @@ import { runAction } from "./toast-store";
  * The weekly archive review's card in Needs you (shared/archive-review.ts): Proven safe, Loose ends and Can't prove,
  * each workspace with the reviewer's one line. Archive N proven opens a confirm with every one of them in view, and
  * sends exactly those; a Can't prove row is archived alone; a loose end can only be opened or kept
- * (`review-archives-only-picks`). What stayed says why on its row. The reviewer's words are plain text.
+ * (`review-archives-only-picks`). What stayed says why on its row. The reviewer read other
+ * people's words, so its line is plain text: nothing in it is a link to press.
  */
 const FIRST = 3;
 /** Each group's glyph; and the order of its rows: one that needs a look is never under the fold, what is settled goes last. */
@@ -71,7 +73,7 @@ export function ArchiveReviewCard({ theme, compact, stacked: narrow, view, reply
     const words = [waits ? r.note ?? r.line : r.state === "archived" ? tr("app.archiveReview.archived") : tr("app.archiveReview.archiving"), !waits && r.note, r.suggested && tr("app.archiveReview.suggested")].filter(Boolean).join(" · ");
     return <View key={r.workspaceId} testID={`archive-review-${r.state}`} style={{ ...pair, gap: stacked ? 6 : 10, minHeight: 42, paddingVertical: compact ? 10 : 5, borderTopWidth: 1, borderTopColor: withAlpha(c.border, 0.5) }}>
       <View style={{ ...pair, flex: stacked ? undefined : 1, minWidth: 0 }}>
-        <Text numberOfLines={2} style={{ ...strong, fontWeight: "500", ...(stacked ? {} : { flexShrink: 0, maxWidth: "45%" }), ...(waits ? {} : { color: c.foregroundMuted }) }}>{r.title}</Text>
+        <RichText plain numberOfLines={2} style={{ ...strong, fontWeight: "500", ...(stacked ? {} : { flexShrink: 0, maxWidth: "45%" }), ...(waits ? {} : { color: c.foregroundMuted }) }}>{r.title}</RichText>
         <Text style={{ ...muted, flexShrink: 1, ...(stayed || (waits && r.verdict === "loose_ends") ? { color: c.statusWarning } : {}) }}>{words}</Text>
       </View>
       {r.state === "archiving" ? <Spinner color={c.foregroundMuted} label={words} /> : waits && <View style={{ flexDirection: "row", gap: 6 }}>

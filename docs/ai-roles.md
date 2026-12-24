@@ -255,8 +255,8 @@ it answers itself, bigger work goes to a new workspace.
   Follow-up adds nothing. The prompt points "when did we decide X" questions at them with scope `host`, since the
   default scope (its own workspace) holds only its own chats.
 - **Questions are requests.** What the developer asked (anything from Telegram, or `send_to_agent` with `question`)
-  carries a request id and how to answer, and the answer goes back to where the developer asked
-  ([channels.md](channels.md#answers-come-back)). `agent_digest` lists the workspace's open tasks, so status
+  carries a request id and how to answer, and the answer comes back to the Assistant, which tells the developer what
+  matters where they asked, never "Sent to <workspace>" or an agent's raw answer ([channels.md](channels.md#answers-come-back)). `agent_digest` lists the workspace's open tasks, so status
   questions are answered without asking the agent.
 - **Who counts as the Assistant** (invariant 1246, `server/assistant-caller.ts`): the agent it runs as now, never one that
   only carries its label. `needs_you`, `show_card` and `request_secrets` use its own record, since its workspace is
@@ -277,7 +277,9 @@ it answers itself, bigger work goes to a new workspace.
   question its agent opens (`ask_question`, `needs_you` decisions) and each Done that holds, Follow-up queues the
   Assistant one message (once per key, to the live Assistant only, never one it starts for this) with the workspace's
   name and link (`workspaceLink`: `https://app.paseo.sh/h/<server id>/workspace/<id>`, Paseo's own route), and the
-  Assistant says it there in one line. The ask stays the workspace's card in Needs you; nothing is copied. A handoff
+  Assistant says it there in one line. The ask stays the workspace's card in Needs you; nothing is copied. A question in
+  work that was asked for on Slack or Telegram goes the way of every decision there instead
+  ([docs/channels.md](channels.md#decisions)). A handoff
   queued for another host isn't reported back. If the Assistant starts a subagent anyway (Claude Code's Agent, Paseo's
   `create_agent`, `paseo run`), the hook's PostToolUse adds one plain line pointing at `start_workspace` pr=false, at
   most once in 10 minutes (`assistantSubagentNudge`); nothing is blocked.

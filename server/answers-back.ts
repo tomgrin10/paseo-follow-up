@@ -1,0 +1,132 @@
+import { readFile } from "node:fs/promises";
+import { join } from "node:path";
+import { answerReport, type AnswerEvent } from "../shared/answer-report";
+import type { RelayOrigin } from "../shared/relay";
+import { cacheAge } from "../shared/cache-age";
+import { writeFileAtomic } from "./atomic-write";
+import { RELAY_FILE, type RelayRequest } from "./relay-return";
+
+/**
+ * answers-come-back-to-the-assistant (docs/channels.md#answers-come-back): what the Assistant asked an agent for the
+ * developer comes back to the Assistant as a message, wherever they asked (Slack, Telegram, its chat in Paseo), and the
+ * Assistant tells them. One when the request settles (the answer, or why there is none), and one when an agent has had
+ * it for ten minutes. A withdrawn request says nothing.
+ *
+ * Only a request seen while it was asking is told: `answers.json` keeps the ids, so an old answer is never told again.
+ * Without a request through the Assistant nothing is read, written or timed.
+ */
+
+export type AnswerRequest = Omit<RelayRequest, "origin"> & { ask: string; via?: string; origin?: RelayOrigin | null };
+
+type Asked = { id: string; at: number; told: number | null; slow: number | null };
+type State = { version: 1; asked: Asked[] };
+
+export const ANSWERS_FILE = "answers.json";
+/** How long an agent may have a question before the Assistant hears that it's still out. */
+export const ANSWER_SLOW_MS = 10 * 60_000;
+/** A message that couldn't be queued (no Assistant right now) is tried again this much later, then twice that, at most an hour. */
+export const ANSWER_RETRY_MS = 60_000;
+const RETRY_MAX_MS = 3_600_000;
+const KEPT = 300;
+const KEEP_MS = 7 * 24 * 3_600_000;
+
+export type AnswersBackOptions = {
+  /** Follow-up's data folder: answers.json, and the lines' relays.json from before it existed. */
+  directory: string;
+  /** Sends the Assistant one message, once per key (the message queue's `enqueueOnce`). */
+  tell(text: string, key: string): Promise<void>;
+  /** The workspace's name as Home shows it. */
+  name(workspaceId: string | null): Promise<string>;
+  now?: () => number;
+  log?: (line: string) => void;
+};
+
+const mine = (r: AnswerRequest) => r.via === "assistant";
+
+export class AnswersBack {
+  private state: State | null = null;
+  private running: Promise<void> | null = null;
+  private again = false;
+  private latest: readonly AnswerRequest[] = [];
+  private timer: ReturnType<typeof setTimeout> | null = null;
+  private stopped = false;
+  private failures = 0;
+  private readonly now: () => number;
+  constructor(private readonly o: AnswersBackOptions) { this.now = o.now ?? Date.now; }
+
+  stop(): void { this.stopped = true; if (this.timer) clearTimeout(this.timer); this.timer = null; }
+
+  /** The requests changed. One run at a time; a change during a run runs once more after it. */
+  changed(requests: readonly AnswerRequest[]): Promise<void> {
+    if (this.stopped || !requests.some(mine)) return this.running ?? Promise.resolve();
+    this.latest = requests;
+    if (this.running) { this.again = true; return this.running; }
+    this.running = (async () => {
+      try { do { this.again = false; await this.sweep(this.latest.filter(mine)); } while (this.again && !this.stopped); }
+      finally { this.running = null; }
+    })();
+    return this.running;
+  }
+
+  private async sweep(requests: readonly AnswerRequest[]): Promise<void> {
+    const s = await this.read();
+    const now = this.now();
+    let dirty = false, due = Infinity, failed = false;
+    // Every open one is on disk before anything is told, so a restart in between still knows it was open.
+    for (const r of requests) if (r.state === "asking" && !s.asked.some(a => a.id === r.id)) { s.asked.push({ id: r.id, at: now, told: null, slow: null }); dirty = true; }
+    if (dirty) await this.save(s);
+    for (const r of requests) {
+      const a = s.asked.find(x => x.id === r.id);
+      if (!a || a.told !== null) continue;
+      const event = settled(r);
+      if (event === "asking") {
+        if (a.slow !== null || !r.deliveredAt) continue;
+        const at = Date.parse(r.deliveredAt) + ANSWER_SLOW_MS;
+        if (at > now) { due = Math.min(due, at); continue; }
+        if (await this.tell(r, { kind: "slow", minutes: Math.round((now - Date.parse(r.deliveredAt)) / 60_000) }, `answer-slow:${r.id}`)) a.slow = now; else { failed = true; continue; }
+      } else {
+        if (event && !await this.tell(r, event, `answer:${r.id}`)) { failed = true; continue; }
+        a.told = now;
+      }
+      await this.save(s);
+    }
+    this.failures = failed ? this.failures + 1 : 0;
+    if (failed) due = Math.min(due, now + Math.min(RETRY_MAX_MS, ANSWER_RETRY_MS * 2 ** (this.failures - 1)));
+    if (this.timer) { clearTimeout(this.timer); this.timer = null; }
+    if (this.stopped || due === Infinity) return;
+    this.timer = setTimeout(() => { this.timer = null; void this.changed(this.latest).catch(error => this.o.log?.(`an answer for the Assistant waits: ${why(error)}`)); }, Math.max(0, due - now));
+    (this.timer as { unref?: () => void }).unref?.();
+  }
+
+  private async tell(r: AnswerRequest, event: AnswerEvent, key: string): Promise<boolean> {
+    try {
+      await this.o.tell(answerReport({ ask: r.ask, name: await this.o.name(r.workspaceId), agentId: r.askedOf, origin: r.origin ?? null, event }), key);
+      return true;
+    } catch (error) { this.o.log?.(`an answer for the Assistant waits: ${why(error)}`); return false; }
+  }
+
+  private async read(): Promise<State> {
+    if (this.state) return this.state;
+    const saved = await json<State>(join(this.o.directory, ANSWERS_FILE));
+    if (saved?.version === 1 && Array.isArray(saved.asked)) return this.state = saved;
+    // From before 2.11.0: a line answered by itself and kept what it still owed in its own file.
+    const lines = await Promise.all(["telegram", "slack"].map(c => json<{ bound?: { id: string; at: number; answered: number | null; status: number | null }[] }>(join(this.o.directory, c, RELAY_FILE))));
+    return this.state = { version: 1, asked: lines.flatMap(l => Array.isArray(l?.bound) ? l.bound : []).map(b => ({ id: b.id, at: b.at, told: b.answered ?? null, slow: b.status ?? null })) };
+  }
+  private async save(s: State): Promise<void> {
+    const now = this.now();
+    s.asked = s.asked.filter(a => a.told === null ? cacheAge(now, a.at) < 31 * 24 * 3_600_000 : cacheAge(now, a.told) < KEEP_MS).slice(-KEPT);
+    await writeFileAtomic(join(this.o.directory, ANSWERS_FILE), JSON.stringify(s), { mkdir: true });
+  }
+}
+
+const why = (error: unknown) => String((error as Error)?.message ?? error).slice(0, 200);
+const json = async <T>(path: string): Promise<T | null> => { try { return JSON.parse(await readFile(path, "utf8")) as T; } catch { return null; } };
+
+/** What the Assistant hears about a request as it is now; null once the developer withdrew it. */
+function settled(r: AnswerRequest): AnswerEvent | "asking" | null {
+  if (r.state === "asking") return "asking";
+  if (r.state === "failed") return { kind: "failed", why: r.error };
+  if (r.state !== "answered" && r.state !== "chat") return null;
+  return r.answer?.trim() ? { kind: "answered", answer: r.answer } : { kind: "unread" };
+}

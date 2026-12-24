@@ -106,15 +106,16 @@ test("slack-off-means-zero: Settings reads the line's status only while the swit
   assert.doesNotMatch(src, /openAssistant|request_secrets|app_token_file/);
 });
 
-test("slack-off-means-zero: off, nothing of the line runs; a relayed answer keeps its thread; decisions survive a restart", async () => {
+test("slack-off-means-zero: off, nothing of the line runs; a decision keeps its thread; decisions survive a restart", async () => {
   const src = await readFile(join(root, "index.server.ts"), "utf8");
   // Decision updates ask the switch (and need the line built) before touching Slack.
   assert.match(src, /store\.onChanged = async state => \{ await slackQuestionsBefore\(state\); if \(slackDecisionsMade && slackKept && !stopped\) void gate\("slack:run"\)/);
-  // A relayed answer goes to the thread its request was asked in (the saved route), not the newest DM's.
-  assert.match(src, /send: async \(route, text, key, agentId\) => \{\n\s+const r = await \(await slackInbound\(\)\)\.reply\([^\n]*route\.replyTo \?\? undefined\);/);
+  // A decision goes to the thread its request was asked in (the saved route), not the newest DM's. An answer goes to the
+  // Assistant, which is told the thread (tests/answers-back.test.ts).
+  assert.match(src, /const r = await \(await slackInbound\(\)\)\.reply\(text, key, await lineAuthor\(agentId\), route\.replyTo \?\? null, buttons\.flat\(\), plain\);/);
   // After a restart the relay is built for a decision too (it reads its saved routes), not only on a request change.
-  const decided = src.slice(src.lastIndexOf("relayDecided = async (agentId, workspaceId, questions) => {"));
-  assert.match(decided.slice(0, 900), /await \(await slackRelay\(\)\)\.routeFor\(agentId, requests\)/);
+  const decided = src.slice(src.indexOf("const slackAsked = async (agentId: string) => {"));
+  assert.match(decided.slice(0, 900), /\(await slackRelay\(\)\)\.routeFor\(agentId, requests\)/);
   assert.doesNotMatch(decided.slice(0, 900), /!slackRelayMade/);
   // Back on, work left from before runs through the same gated path.
   assert.match(src, /void slackRelayChanged\(\)\.catch/);

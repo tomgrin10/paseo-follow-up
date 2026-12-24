@@ -100,6 +100,14 @@ test("each area of text has its own file and namespaces, all registered", async 
   }
 });
 
+test("a text key starts with its area's name where it is written, so the packed client can shorten it", async () => {
+  // The build (shortenTextKeys, invariant 1092) finds a key by its first words. 2026-12-23: tr(`${id}Hint`) read fine in
+  // tests and drew nothing in the shipped client: both hints under Telegram's switches were missing.
+  const dir = fileURLToPath(new URL("../client/", import.meta.url));
+  for (const file of (await readdir(dir)).filter(f => /\.tsx?$/.test(f)))
+    assert.doesNotMatch(await readFile(`${dir}${file}`, "utf8"), /\b(?:t|tr)\(`\$\{/, `${file}: write the area first, as in tr(\`area.\${id}Hint\`)`);
+});
+
 test("npm run i18n:export's English files are generated, never committed", async () => {
   // Committed, every PR that added a string rewrote neighbouring lines in both files and parallel PRs conflicted there.
   const exported = exportEnglish();

@@ -19,12 +19,13 @@ import { testStore, tempDir } from "./support/store-temp-dir";
 import { quiesce } from "./support/queue";
 
 const FULL = "Prompt is too long";
+const OLD_WORDS = "Compaction failed Â· conversation could not be reduced below the context limit";
 const START = Date.parse("2026-12-20T09:00:00.000Z");
 type T = { after(fn: () => unknown): void };
 type Smart = { version: 1; handlesFull?: boolean; handlesFullFor?: string[]; items: Record<string, unknown>[] };
 
-/** `compact`: what /compact does here. "codex": it runs outside any turn. "codex-fails": as Codex shows a failed one, completed and then the error. */
-async function world(t: T, o: { compact?: "works" | "fails" | "codex" | "codex-fails" | "words" | "hangs" | "says-failed"; canCompact?: boolean; smart?: Smart; provider?: string; holdsAgents?: boolean } = {}) {
+/** `compact`: what /compact does here. "repeats": it works, and Claude Code repeats its answer to an earlier failed one behind it. "codex": it runs outside any turn. "codex-fails": as Codex shows a failed one, completed and then the error. */
+async function world(t: T, o: { compact?: "works" | "fails" | "codex" | "codex-fails" | "words" | "hangs" | "says-failed" | "repeats"; canCompact?: boolean; smart?: Smart; provider?: string; holdsAgents?: boolean } = {}) {
   const dir = await tempDir(t, "full-");
   const base = (id: string, title: string, workspaceId: string) => ({ id, title, workspaceId, parentAgentId: null, status: "idle", archivedAt: null, updatedAt: new Date(START).toISOString(), lastUserMessageAt: null, requiresAttention: false, attentionReason: null, provider: o.provider ?? "claude" }) as unknown as AgentInfo;
   const agents = [base("map", "Harbour map", "w1"), base("tides", "Tide tables", "w2"), base("fares", "Winter fares", "w3")];
@@ -85,7 +86,8 @@ async function world(t: T, o: { compact?: "works" | "fails" | "codex" | "codex-f
     await inbox.turnStarted(agents[0]! as never, turnId);
     let outcome: { kind: "completed" } | { kind: "failed"; error: { message: string } } = { kind: "completed" };
     if (text === "/compact" && compact === "hangs") return;
-    if (text === "/compact" && compact === "works") { full = false; rows.push({ item: { type: "compaction", status: "completed" }, turnId }); }
+    if (text === "/compact" && compact === "repeats") { full = false; rows.push({ item: { type: "compaction", status: "loading" }, turnId }, { item: { type: "compaction", status: "completed" }, turnId }); say(OLD_WORDS, turnId); }
+    else if (text === "/compact" && compact === "works") { full = false; rows.push({ item: { type: "compaction", status: "completed" }, turnId }); }
     else if (text === "/compact" && compact === "says-failed") say("Error during compaction: Could not compact", turnId);
     else if (text === "/compact" && compact === "words") { full = false; say("There is room again.", turnId); }
     else if (full) { say(`[System Error] ${FULL}`, turnId); outcome = { kind: "failed", error: { message: FULL } }; }
@@ -337,6 +339,26 @@ test("a compaction Follow-up can't start comes back as a card, never Compactingâ
   w.q.queue.enqueueOnce = async () => { throw new Error("no space left on device"); };
   await w.press(); await w.pass(COMPACT_MAX_MS + 60_000);
   assert.equal((await w.entry()).compacting ?? null, null); assert.equal((await w.card())!.state, "open");
+});
+
+test("a /compact that worked with the answer to an earlier failed one repeated behind it: it worked, and every message goes", async t => {
+  const w = await world(t, { compact: "says-failed" });
+  await stuck(w); await w.press(); await w.pass(60_000);
+  assert.match((await w.card())!.ask, /compacting it failed/);
+  w.setCompact("repeats"); await w.press(); await w.pass(60_000);
+  assert.deepEqual(w.did(), ["Draw the harbour.", ...THREE]);
+  assert.equal((await w.entry()).compacting ?? null, null);
+  assert.equal((await w.card())?.kind === "error" && (await w.card())!.state === "open", false, "no error card");
+});
+
+test("behind a completed compaction only a real error row says it failed; with none completed, the provider's words do", () => {
+  const row = (text: string): RowEntry => ({ item: { type: "assistant_message", text } }), ask: RowEntry = { item: { type: "user_message", text: "/compact", messageId: "c1" } };
+  const done: RowEntry = { item: { type: "compaction", status: "completed" } }, loading: RowEntry = { item: { type: "compaction", status: "loading" } };
+  const result = (...rows: RowEntry[]) => compactionResult([ask, ...rows], ["c1"]);
+  assert.deepEqual(result(loading, done, row(OLD_WORDS)), { state: "done", sure: false }, "read once more, for an error may still come");
+  assert.deepEqual(result(done, row(OLD_WORDS), row(`[System Error] ${FULL}`)), { state: "failed", reason: FULL });
+  assert.deepEqual(result(done, row(OLD_WORDS), row("There is room again.")), { state: "done", sure: true });
+  assert.deepEqual(result(loading, row(OLD_WORDS)), { state: "failed", reason: OLD_WORDS });
 });
 
 test("a compaction that never ends comes back as a card", async t => {

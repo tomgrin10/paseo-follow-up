@@ -21,9 +21,12 @@ export type FinishArchiveDeps = {
 /**
  * What the weekly archive review adds to a workspace's archive (server/archive-review.ts, `review-rereads-before-archive`):
  * its own live check first (never the declared-Done shortcut below), and a `.mcp.json` edit that is saved before it is
- * restored and put back when the workspace stays.
+ * restored and put back when the workspace stays (`putBackMcp`: what to say when it couldn't be). `latest` is the
+ * workspace as the store has it right before the archive, null once it isn't followed.
  */
-export type ArchiveGuard = { check: (git: FinishGit) => Promise<string | null>; saveMcp: () => Promise<void>; putBackMcp: () => Promise<void> };
+export type ArchiveGuard = { check: (git: FinishGit) => Promise<string | null>; saveMcp: () => Promise<void>; putBackMcp: () => Promise<string | null>; latest: () => Promise<Workspace | null> };
+
+export const UNFOLLOWED = "Follow-up no longer follows it, so it wasn't archived";
 
 /** One workspace: git re-read, `.mcp.json` restored, still finished, Paseo's archive request. Never forced. */
 export async function archiveOne(w: Workspace, title: string, deps: FinishArchiveDeps, guard?: ArchiveGuard): Promise<ArchiveOutcome> {
@@ -41,7 +44,9 @@ export async function archiveOne(w: Workspace, title: string, deps: FinishArchiv
       }
       // A declared Done is ready to archive on the agent's word; anything else must still be finished on this read.
       if (guard || !w.completion) {
-        const now = finished({ ...w, finishGit: git });
+        const latest = guard ? await guard.latest() : w;
+        if (!latest) return done("skipped", UNFOLLOWED);
+        const now = finished({ ...latest, finishGit: git });
         if (!now.finished) return done("skipped", now.stay.line);
       }
       const r = await deps.archive(w.id);
@@ -52,8 +57,8 @@ export async function archiveOne(w: Workspace, title: string, deps: FinishArchiv
     }
   };
   const out = await run();
-  if (saved && out.outcome !== "archived") await guard!.putBackMcp().catch(() => undefined);
-  return out;
+  const kept = saved && out.outcome !== "archived" ? await guard!.putBackMcp() : null;
+  return kept ? { ...out, line: out.line ? `${out.line}. ${kept}` : kept } : out;
 }
 
 export async function archiveFinished(workspaces: readonly Workspace[], titles: ReadonlyMap<string, string>, deps: FinishArchiveDeps): Promise<ArchiveOutcome[]> {

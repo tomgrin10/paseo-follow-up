@@ -233,11 +233,12 @@ export async function keepTranscripts(provider, cwd, found) {
 /**
  * Starts the daemon, runs `runProvider` for Claude (unless --codex-only) and Codex (with a harness login), then
  * `finish` (the verdict), and always cleans up and writes the evidence. `followUp: false` runs without the plugin.
+ * `env` goes to the daemon and the worker (check-lines points the chat lines at its fakes).
  * `note` is the one line added to Claude's system prompt (check-start-workspace asks for a new agent, so it says another).
  */
-export async function runChecks(runProvider, { followUp = true, finish, note = "This is an isolated synthetic test. Do only what each message asks; do not inspect unrelated files, modify configuration, or create agents." }) {
+export async function runChecks(runProvider, { followUp = true, finish, env = {}, note = "This is an isolated synthetic test. Do only what each message asks; do not inspect unrelated files, modify configuration, or create agents." }) {
   try {
-    harnessed = harnessEnv(root, { home: userHome, paseoHome: home, set: { PASEO_DAEMON_URL: url, PATH: [bin, process.env.PATH].join(delimiter) }, real: REAL });
+    harnessed = harnessEnv(root, { home: userHome, paseoHome: home, set: { PASEO_DAEMON_URL: url, PATH: [bin, process.env.PATH].join(delimiter), ...env }, real: REAL });
     applyEnv(harnessed);
     if (withCodex) report.codex = codexLogin
       ? { cli: (await exec("codex", ["--version"], { timeout: 30000 }).then(r => r.stdout.trim(), () => null)), login: "harness-only, in place", model: codexModel }

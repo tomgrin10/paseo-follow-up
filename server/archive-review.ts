@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
-import { mkdir, readdir, unlink, writeFile } from "node:fs/promises";
-import { join } from "node:path";
+import { mkdir, readFile, readdir, stat, unlink, writeFile } from "node:fs/promises";
+import { dirname, join } from "node:path";
 import { z } from "zod";
 import { JsonFileStore } from "./json-file-store";
 import { lazySchema } from "../shared/lazy-schema";
@@ -10,11 +10,12 @@ import { MODEL_CEILING, type UsageTrigger } from "../shared/usage-record";
 import { finished, type FinishGit } from "../shared/finish";
 import type { Workspace } from "../shared/model";
 import { REVIEW_MAX, VERDICTS, localStamp, pickRefusal, reviewDue, reviewWhen, type ArchiveReviewSetting, type ReviewRow, type ReviewView } from "../shared/archive-review";
-import { changedSince, readVerdict, seenSchema, unread, type Judged, type Seen } from "../shared/archive-verdicts";
+import { changedSince, readVerdict, seenSchema, unread, withUnchecked, type Judged, type Seen } from "../shared/archive-verdicts";
 import type { AiJobs, JobResult } from "./ai-jobs";
 import type { Agent } from "./daemon";
-import { chatBytes, gitFacts, seenNow, writeDigest, type Digest, type GitFacts, type Locate } from "./archive-review-digest";
-import { archiveOne, type ArchiveResult } from "./finish-archive";
+import { isLive } from "../shared/agent-load";
+import { chatBytes, gitFacts, seenNow, writeDigest, type Digest, type GitFacts, type IgnoredLimits, type Locate } from "./archive-review-digest";
+import { archiveOne, UNFOLLOWED, type ArchiveResult } from "./finish-archive";
 import { REVIEW_GUIDE, reviewPrompt } from "./archive-review-guide";
 
 /**
@@ -40,6 +41,11 @@ const JOB_MS = 5 * 60_000;
 /** A digest is capped by its parts (archive-review-digest.ts); one past this has more agents than one read can hold. */
 const PROMPT_CHARS = 320_000;
 const REPORTS_KEPT = 8;
+/** `.mcp.json` edits that couldn't go back because the file was edited since. Never pruned: they are the developer's. */
+const KEPT = join("archive-review", "kept");
+/** How long Review now waits for the whole answer before it says it is looking (`rpc-ack`). */
+const ASK_MS = 300;
+const CHARS_A_TOKEN = 4;
 /** Any one part of the read before an archive; past it the workspace stays. */
 export const REREAD_MS = 30_000;
 
@@ -82,8 +88,6 @@ const fileSchema = lazySchema(() => z.object({
 type ReviewFile = z.infer<typeof fileSchema>;
 const empty = (): ReviewFile => ({ version: 1, armed: null, lastWeek: null, run: null, rows: [], held: {}, leftover: [] });
 
-const UNFOLLOWED = "Follow-up no longer follows it, so it wasn't archived";
-
 const HELD_LINE: Record<Hold, string> = {
   share: "Waits for its part of the hourly AI budget, then carries on", ceiling: "Waits for room in the hourly AI budget, then carries on",
   usage: "Waits: a Claude account is near its usage limit", host: "Waits: this computer is busy",
@@ -125,6 +129,7 @@ export type ArchiveReviewDeps = {
   log?: (line: string) => void;
   now?: () => number;
   rereadMs?: number;
+  ignoredLimits?: IgnoredLimits;
 };
 
 const errorText = (e: unknown) => (e instanceof Error ? e.message : String(e)).replace(/\s+/g, " ").slice(0, 200);
@@ -132,8 +137,8 @@ function within<T>(ms: number, what: string, work: Promise<T>): Promise<T> {
   let timer: ReturnType<typeof setTimeout>;
   return Promise.race([work, new Promise<never>((_, reject) => { timer = setTimeout(() => reject(new Error(`${what} took too long`)), ms); })]).finally(() => clearTimeout(timer));
 }
-/** Work in a workspace, from Paseo's own list: a turn, a prompt that waits, or background work. */
-export const atWork = (agents: readonly Agent[]): boolean => agents.some(a => !a.archivedAt && (a.status === "running" || a.status === "initializing" || a.pendingPermissions?.length > 0 || Number(a.backgroundWork?.count ?? 0) > 0));
+/** Work in a workspace, from Paseo's own list: a turn, a prompt that waits, or work it waits on (`waiting-is-working`). */
+export const atWork = (agents: readonly Agent[]): boolean => agents.some(a => !a.archivedAt && (isLive(a) || a.pendingPermissions?.length > 0));
 
 export class ArchiveReview {
   private store: JsonFileStore<ReviewFile>;
@@ -142,6 +147,8 @@ export class ArchiveReview {
   private starting = false;
   private working: Promise<void> | null = null;
   private wasOn = false;
+  /** About how many tokens a held workspace's digest came to: it is made again only once that much is free. */
+  private sizes = new Map<string, number>();
   private stopped = false;
   constructor(private d: ArchiveReviewDeps) {
     this.store = new JsonFileStore({ path: join(d.directory, "archive-review.json"), schema: fileSchema, empty });
@@ -164,6 +171,11 @@ export class ArchiveReview {
     this.wasOn = !!s;
     if (!s) await this.turnedOff();
     this.d.onChange();
+  }
+  /** The settings' sync wrote Settings -> Following: like `settingChanged`, but only when this setting is what moved. */
+  async synced(): Promise<void> {
+    const s = await this.d.setting(), { armed } = await this.store.read();
+    if (s ? armed?.day !== s.day || armed.hour !== s.hour : armed || this.wasOn) await this.settingChanged();
   }
   private async turnedOff() {
     const { run } = await this.store.read();
@@ -189,7 +201,9 @@ export class ArchiveReview {
     if (!await this.d.setting() && !(await this.store.read()).rows.some(r => r.mcpHeld)) return;
     for (const r of (await this.store.read()).rows) if (r.mcpHeld) {
       const w = await this.d.workspace(r.workspaceId);
-      if (w && !w.archived) await this.putBack(r.workspaceId); else await this.patch(r.workspaceId, x => { x.mcpHeld = null; });
+      if (!w || w.archived) { await this.patch(r.workspaceId, x => { x.mcpHeld = null; }); continue; }
+      const kept = await this.putBack(r.workspaceId);
+      if (kept) await this.patch(r.workspaceId, x => { x.outcome = { kind: "stayed", line: kept, at: this.iso() }; });
     }
   }
 
@@ -198,6 +212,24 @@ export class ArchiveReview {
     if (this.starting) return { started: false, text: "A review is already running." };
     this.starting = true;
     try { return await this.begin(by, week); } finally { this.starting = false; }
+  }
+  /**
+   * `start` for a caller that waits for the reply (Review now on the card, an agent's call): finding the workspaces reads
+   * Paseo, chats and git, so past `ms` it goes on behind the reply. A failure after it is on the card.
+   */
+  async ask(by: Exclude<Run["by"], "weekly">, ms = ASK_MS): Promise<{ started: boolean; text: string }> {
+    let replied = false, timer: ReturnType<typeof setTimeout>;
+    const going = this.start(by).catch(async e => {
+      if (!replied) throw e;
+      const at = this.iso(), reason = `The finished workspaces couldn't be read: ${errorText(e)}`;
+      await this.store.mutate(f => { if (f.run?.state !== "running") f.run = { id: `r-${randomUUID().slice(0, 8)}`, by, state: "failed", startedAt: at, endedAt: at, reason, total: 0, later: f.leftover.length, closed: false, todo: [], read: 0, failed: 0, error: null, held: null, waited: null }; });
+      this.d.onChange();
+      return { started: false, text: `${reason}.` };
+    });
+    const soon = new Promise<{ started: boolean; text: string }>(done => { timer = setTimeout(() => { replied = true; done({ started: true, text: "Looking for finished workspaces. The result comes to Needs you." }); }, ms); });
+    const out = await Promise.race([going, soon]).finally(() => clearTimeout(timer));
+    going.catch(e => this.d.log?.(`[follow-up] archive review: ${errorText(e)}`));
+    return out;
   }
   private async begin(by: Run["by"], week: string | null): Promise<{ started: boolean; text: string }> {
     const going = (await this.store.read()).run;
@@ -214,13 +246,15 @@ export class ArchiveReview {
     // the week open for the next minute, and the clock never starts a second one.
     const save = (change: (f: ReviewFile) => void) => this.store.mutate(f => { if (week) f.lastWeek = week; change(f); });
     await this.queue;
+    // A file still held from an archive that didn't happen: its row may go with this review, so it is settled first.
+    for (const r of (await this.store.read()).rows) if (r.mcpHeld && await this.putBack(r.workspaceId)) await this.keepMcp(r.workspaceId);
     const before = await this.store.read();
     const candidates = await this.d.candidates();
     const carried: Row[] = [], toRead: { w: Workspace; title: string }[] = [], held: ReviewFile["held"] = {};
     for (const c of candidates) {
       const row = before.rows.find(r => r.workspaceId === c.w.id && r.judged && r.verdict !== "loose_ends" && r.outcome?.kind !== "archived"), hold = before.held[c.w.id];
       if (row || hold) {
-        const now = await this.look(c.w, false).catch(() => null);
+        const now = await this.look(c.w, false, { was: (hold ?? row)!.seen }).catch(() => null);
         if (hold && now && !changedSince(hold.seen, now.seen)) { held[c.w.id] = hold; continue; }
         if (row && now && !changedSince(row.seen, now.seen)) { carried.push({ ...structuredClone(row), title: c.title, pick: null, outcome: null }); continue; }
       }
@@ -253,10 +287,10 @@ export class ArchiveReview {
   async blocked(): Promise<string | null> { const r = await this.d.reviewer(); return guardedProvider(r.provider) ? null : reviewUnguarded(r.label); }
 
   /** A workspace as it is now: what the verdict saw, and what the read before an archive compares with it. */
-  private async look(w: Workspace, fresh: boolean, git?: FinishGit): Promise<{ seen: Seen; agents: Agent[]; git: FinishGit; facts: GitFacts }> {
+  private async look(w: Workspace, fresh: boolean, o: { git?: FinishGit; /** What the verdict saw, when this is compared with it. */ was?: Seen } = {}): Promise<{ seen: Seen; agents: Agent[]; git: FinishGit; facts: GitFacts }> {
     const agents = await this.d.agents(w.id, fresh);
-    const read = git ?? await this.d.readGit(w);
-    const facts = await gitFacts(this.d.cwds(w.id), { ignored: !git });
+    const read = o.git ?? await this.d.readGit(w);
+    const facts = await gitFacts(this.d.cwds(w.id), { limits: this.d.ignoredLimits, known: o.was?.unlisted });
     return { seen: await seenNow(w, agents, read, facts, this.d.locate), agents, git: read, facts };
   }
 
@@ -268,23 +302,28 @@ export class ArchiveReview {
     while (!this.stopped) {
       const { run } = await this.store.read();
       if (run?.state !== "running") return;
+      // Off can come from another host's settings: nothing past it is read, whoever wrote it.
+      if (!await this.d.setting()) return this.turnedOff();
       const next = run.todo[0], weekly = run.by === "weekly";
       if (!next || weekly && this.now() - Date.parse(run.startedAt) >= REVIEW_END_MS) return this.end(run.id);
       if (weekly) {
         // Asked before the digest is made: a held run reads no chat.
-        const hold = await this.hold();
+        const hold = await this.hold(this.sizes.get(next.workspaceId));
         if (hold !== run.held) await this.holds(run.id, hold);
         if (hold) return;
       }
       if (!await this.readOne(run, next)) return;
     }
   }
-  /** The hour's room for any background job, and the review's own half of it (`follow-up-model-use-is-bounded`). */
-  private async hold(): Promise<Hold | null> {
+  /**
+   * The hour's room for any background job, and the review's own half of it (`follow-up-model-use-is-bounded`): with
+   * `need`, what the next job will take must fit in what is left of the half. One past the whole half runs alone.
+   */
+  private async hold(need = 0): Promise<Hold | null> {
     if (!(this.d.background?.() ?? true)) return "host";
     const room = await this.d.jobs.room();
     if (room !== "ok") return room;
-    return await this.d.jobs.under(REVIEW_JOB, REVIEW_SHARE) ? null : "share";
+    return await this.d.jobs.under(REVIEW_JOB, { ...REVIEW_SHARE, tokensPerHour: Math.max(1, REVIEW_SHARE.tokensPerHour - need + 1) }) ? null : "share";
   }
   private async holds(id: string, hold: Hold | null): Promise<void> {
     await this.store.mutate(f => { if (f.run?.id === id && f.run.by === "weekly") { f.run.held = hold; f.run.waited = hold ?? f.run.waited; } });
@@ -314,10 +353,17 @@ export class ArchiveReview {
       seen = at.seen; mcp = at.facts.mcp?.diff ?? null;
       digest = await writeDigest({ w, title: item.title, agents: at.agents, git: at.git, facts: at.facts, locate: this.d.locate });
     } catch { return settle(f => { f.leftover.push(id); }); }
+    if (!await this.d.setting()) { await this.turnedOff(); return false; }
+    const prompt = reviewPrompt(id, digest.text);
+    if (run.by === "weekly") {
+      const need = Math.ceil((REVIEW_GUIDE.length + prompt.length) / CHARS_A_TOKEN), hold = await this.hold(need);
+      if (hold) { this.sizes.set(id, need); await this.holds(run.id, hold); return false; }
+    }
+    this.sizes.delete(id);
     const { provider } = await this.d.reviewer(), { model, thinking } = await this.d.model(provider);
     const trigger: UsageTrigger = run.by === "weekly" ? "schedule" : run.by === "agent" ? "agent" : "developer";
     const out = await this.d.jobs.run<Record<string, unknown>>({
-      name: REVIEW_JOB, system: REVIEW_GUIDE, prompt: reviewPrompt(id, digest.text), schema: z.record(z.string(), z.unknown()), strict: true,
+      name: REVIEW_JOB, system: REVIEW_GUIDE, prompt, schema: z.record(z.string(), z.unknown()), strict: true,
       outside: true, provider, model, thinking, trigger, workspaceId: id, timeoutMs: JOB_MS, maxPromptChars: PROMPT_CHARS,
     });
     if (this.stopped) return false;
@@ -327,7 +373,7 @@ export class ArchiveReview {
       // The provider can't be held to no tools after all: so it is for every other workspace.
       if (out.reason === "unguarded" && !out.passing) { await this.end(run.id, { why: out.error.replace(/\.$/, "") }); return false; }
     }
-    const why = out.ok ? null : jobError(out), verdict: Judged = out.ok ? readVerdict(out.value, { id, gap: digest.gap }) : unread(why!);
+    const why = out.ok ? null : jobError(out), verdict = withUnchecked(out.ok ? readVerdict(out.value, { id, gap: digest.gap }) : unread(why!), seen.unlisted ?? []);
     return settle(f => {
       if (verdict.judged) f.run.read++; else { f.run.failed++; f.run.error = why ?? verdict.line; }
       f.rows.push({ workspaceId: id, title: item.title, ...verdict, seen, mcp, pick: null, outcome: null, suggested: null, mcpHeld: null });
@@ -359,7 +405,8 @@ export class ArchiveReview {
   private async report(id: string): Promise<void> {
     const dir = join(this.d.directory, REPORTS), f = await this.store.read();
     await mkdir(dir, { recursive: true, mode: 0o700 });
-    await writeFile(join(dir, `${f.run!.startedAt.slice(0, 10)}-${id}.json`), JSON.stringify({ review: id, endedAt: f.run!.endedAt, rows: f.rows.map(({ workspaceId, title, verdict, line, evidence, mcp }) => ({ workspaceId, title, verdict, line, evidence, mcp })) }, null, 2), { mode: 0o600 });
+    await writeFile(join(dir, `${f.run!.startedAt.replace(/[:.]/g, "-")}-${id}.json`), JSON.stringify({ review: id, endedAt: f.run!.endedAt, rows: f.rows.map(({ workspaceId, title, verdict, line, evidence, mcp }) => ({ workspaceId, title, verdict, line, evidence, mcp })) }, null, 2), { mode: 0o600 });
+    // By name: the time each run started comes first.
     const all = (await readdir(dir)).filter(n => n.endsWith(".json")).sort();
     for (const n of all.slice(0, Math.max(0, all.length - REPORTS_KEPT))) await unlink(join(dir, n)).catch(() => undefined);
   }
@@ -443,34 +490,67 @@ export class ArchiveReview {
       if (!w?.enable_tracking) return await settle("stayed", UNFOLLOWED);
       w = await within(ms, "Reading its pull requests", this.d.refreshPrs(w));
     } catch (e) { return settle("stayed", `Couldn't check it again: ${errorText(e)}`); }
+    // An edit an earlier try couldn't put back goes first, so it is compared, and never replaced by a later one.
+    const kept = await this.putBack(id);
+    if (kept) return settle("stayed", kept);
     const live = w;
+    /** The workspace as the store has it now, with the PRs just read; null once it isn't followed. */
+    const latest = async (): Promise<Workspace | null> => {
+      const x = await this.d.workspace(id);
+      return x?.enable_tracking ? { ...x, prs: x.prs.map(p => live.prs.find(l => l.key === p.key) ?? p).concat(live.prs.filter(l => !x.prs.some(p => p.key === l.key))) } : null;
+    };
     let mcp: GitFacts["mcp"] = null;
     const out = await archiveOne(live, row.title, {
       readGit: x => within(ms, "Reading git", this.d.readGit(x)), restoreMcp: this.d.restoreMcp, archive: this.d.archive,
     }, {
       // `review-rereads-before-archive`: agents, git, PRs and tasks as they are now, against what the verdict saw.
       check: async git => {
-        const now = await within(ms, "Reading its agents and git", this.look(live, true, git));
+        const now = await within(ms, "Reading its agents and git", this.look(live, true, { git, was: row.seen }));
         if (atWork(now.agents)) return "An agent is at work";
         // Unfollowed while it was being read: the developer's own word on it, newer than the pick.
-        if (!(await this.d.workspace(id))?.enable_tracking) return UNFOLLOWED;
-        const f = finished({ ...live, finishGit: git });
+        const x = await latest();
+        if (!x) return UNFOLLOWED;
+        const f = finished({ ...x, finishGit: git });
         if (!f.finished) return f.stay.line;
         if (now.facts.failed) return "Couldn't read git status";
         mcp = now.facts.mcp;
-        return changedSince(row.seen, now.seen);
+        // Tasks and questions as the store has them after those reads, not from before them.
+        return changedSince(row.seen, await seenNow(x, now.agents, git, now.facts, this.d.locate));
       },
       saveMcp: async () => { if (!mcp) throw new Error(".mcp.json couldn't be read, so it wasn't touched"); await this.patch(id, r => { r.mcpHeld = { path: mcp!.path, content: mcp!.content }; }); },
-      putBackMcp: () => this.putBack(id),
+      putBackMcp: () => this.putBack(id), latest,
     });
     await this.patch(id, r => { r.outcome = { kind: out.outcome === "archived" ? "archived" : "stayed", line: out.line, at: this.iso() }; if (out.outcome === "archived") r.mcpHeld = null; });
   }
   private patch(id: string, change: (r: Row) => void): Promise<void> { return this.store.mutate(f => { const r = f.rows.find(x => x.workspaceId === id); if (r) change(r); }); }
-  private async putBack(id: string): Promise<void> {
+  /**
+   * Puts a held `.mcp.json` back, only over the committed copy the archive left there: an edit made since is newer, so it
+   * stays and the held one goes to a file of its own. Null when it is settled, else what the row says; never throws.
+   */
+  private async putBack(id: string): Promise<string | null> {
     const held = (await this.store.read()).rows.find(r => r.workspaceId === id)?.mcpHeld;
-    if (!held) return;
-    await writeFile(held.path, held.content);
-    await this.patch(id, r => { r.mcpHeld = null; });
+    if (!held) return null;
+    try {
+      const folder = dirname(held.path);
+      if (await stat(folder).then(() => true, e => { if ((e as NodeJS.ErrnoException).code === "ENOENT") return false; throw e; }) && await readFile(held.path, "utf8").catch(() => null) !== held.content) {
+        const now = await gitFacts([folder]);
+        if (now.failed || !now.head) throw new Error("git status couldn't be read");
+        if (now.mcp) return `.mcp.json was edited meanwhile, so that edit stays; the one before it is in Follow-up's data folder, ${await this.keepMcp(id)}`;
+        await writeFile(held.path, held.content);
+      }
+      await this.patch(id, r => { r.mcpHeld = null; });
+      return null;
+    } catch (e) { return `.mcp.json couldn't be put back: ${errorText(e)}`; }
+  }
+  /** Moves a held `.mcp.json` to a file of its own, for the developer. Its name, from Follow-up's data folder. */
+  private async keepMcp(id: string): Promise<string> {
+    const held = (await this.store.read()).rows.find(r => r.workspaceId === id)?.mcpHeld, name = join(KEPT, `${this.iso().replace(/[:.]/g, "-")}-${id.replace(/[^\w-]/g, "_")}.mcp.json`);
+    if (held) {
+      await mkdir(join(this.d.directory, KEPT), { recursive: true, mode: 0o700 });
+      await writeFile(join(this.d.directory, name), held.content, { mode: 0o600 });
+      await this.patch(id, r => { r.mcpHeld = null; });
+    }
+    return name;
   }
 
   /** Keep: off the card, and not reviewed again until the workspace changes. */

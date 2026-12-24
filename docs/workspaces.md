@@ -1065,11 +1065,19 @@ on the developer's clock, the one the morning brief and Compass use.
    Dispatch has none of its own). The reply is the verdict, read as data (`readVerdict`): one JSON object for that
    workspace, bounded plain text; anything malformed or without evidence is Can't prove. A job that fails makes its
    workspace Can't prove, with why, and it is read again next time.
-5. The verdicts, their evidence and any `.mcp.json` edit stay in `archive-review/reports/` for the last 8 runs.
+5. Archiving deletes what git ignores, and git lists an ignored folder as one entry, so `listIgnored` walks those folders:
+   names only, up to 50,000 in a folder and 4 seconds in all (`IGNORED_LIMITS`; 49,000 files took about 0.2 s). A build
+   that writes the same names again changes nothing. Installed packages (`node_modules`, a Python environment, `vendor`)
+   and folders with a standard `CACHEDIR.TAG` (Cargo's `target`), which say themselves that they can be made again, count
+   as one name. That is a known limit: a file someone puts inside one isn't noticed, and the archive deletes it. A folder
+   past a limit is named on the row, which is then Can't prove at best; one that grows past it after the review keeps the
+   workspace.
+6. The verdicts, their evidence and any `.mcp.json` edit stay in `archive-review/reports/` for the last 8 runs.
 
 **Its budget** (invariant 203). A digest can be about 60,000 tokens, half of what all background AI work may use in an
 hour. So a weekly run has a share of its own, half the hour's tokens and half its calls (`REVIEW_SHARE`), beside the
-hour's ceiling: the next digest is made only when the review is under its share and the hour has room, and Summaries and
+hour's ceiling: the next digest is made only when the review is under its share and the hour has room, its job starts only when it
+fits in what is left of the share (at about four characters a token; one larger than the whole share runs alone), and Summaries and
 AI priority get the rest. While it waits the card says so. What is still to read is in `archive-review.json`, so a
 restart carries on. Twelve hours after it started (`REVIEW_END_MS`, on the clock) a weekly run ends with the verdicts it
 has: the card says how many wait for the next review, which reads them first. If it read none, it says so and why.

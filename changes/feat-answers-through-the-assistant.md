@@ -1,0 +1,1 @@
+- Ask your Assistant something only an agent knows and it now does the talking: the answer goes to the Assistant, which tells you what matters in its own words, where you asked. Slack, Telegram and its chat work the same.
