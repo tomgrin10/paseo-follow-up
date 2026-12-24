@@ -25,7 +25,7 @@ const NOW = Date.parse("2026-12-15T09:00:00.000Z");
 
 // ---------- every field has a kind ----------
 
-const FULL_AGENTS: Required<AgentSettingsFile> = { version: 1, roles: {}, enable_wait: false, enable_outside_runs: false, enable_coordination_tips: false, enable_task_links: false, enable_task_movers: false, enable_task_wakes: false, task_wakes: { dry_run: false }, enable_task_nudges: false, enable_landed_closes: false, landed_closes: {dry_run: false}, enable_turn_dispositions: false, turn_dispositions: {dry_run: false}, enable_parked_wakes: false, agent_messages_per_hour: 40 };
+const FULL_AGENTS: Required<AgentSettingsFile> = { version: 1, roles: {}, enable_wait: false, enable_outside_runs: false, enable_coordination_tips: false, enable_task_links: false, enable_task_movers: false, enable_task_wakes: false, task_wakes: { dry_run: false }, enable_task_updates: false, task_updates: { dry_run: false }, enable_task_nudges: false, enable_landed_closes: false, landed_closes: {dry_run: false}, enable_turn_dispositions: false, turn_dispositions: {dry_run: false}, enable_parked_wakes: false, agent_messages_per_hour: 40 };
 test("481: every field of every settings store has a kind, so a new setting picks one once", () => {
   const shapes: [keyof typeof SETTING_SCOPE, Record<string, unknown>][] = [
     ["display", (displayPreferences.schema as unknown as { shape: Record<string, unknown> }).shape],
@@ -250,6 +250,8 @@ test("481: every agents.json switch and the load threshold travel between hosts 
     setParkedWakes: set("enable_parked_wakes"),
     setTurnDispositions: set("enable_turn_dispositions"),
     setTurnDispositionSettings: async (v: unknown) => { if (v === null) delete file.turn_dispositions; else file.turn_dispositions = { ...(file.turn_dispositions as object ?? {}), ...(v as object) }; },
+    setTaskUpdates: set("enable_task_updates"),
+    setTaskUpdateSettings: async (v: unknown) => { if (v === null) delete file.task_updates; else file.task_updates = v; },
     setLandedCloses: set("enable_landed_closes"),
     setLandedCloseSettings: async (v: unknown) => { if (v === null) delete file.landed_closes; else file.landed_closes = { ...(file.landed_closes as object ?? {}), ...(v as object) }; },
     setTaskNudges: set("enable_task_nudges"),

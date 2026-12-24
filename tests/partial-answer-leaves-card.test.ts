@@ -63,8 +63,8 @@ test("the card draws, counts and sends only what is still asked, on every surfac
   assert.match(source, /const multi = selectsFirst\(open\);/);
   assert.match(source, /<BriefBody b=\{open\}/);
   assert.match(source, /<SendBar b=\{open\}/);
-  assert.match(source, /pickedCount\(open, sendable\), total: askedDecisions\(open\)\.length/);
-  assert.doesNotMatch(source, /selectsFirst\(b\)|pickedCount\(b,|<SendBar b=\{b\}|sendBar\(b, sendable/, "no open-card path reads the whole brief");
+  assert.match(source, /pickedCount\(open, sendablePicks\), total: askedDecisions\(open\)\.length/);
+  assert.doesNotMatch(source, /selectsFirst\(b\)|pickedCount\(b,|<SendBar b=\{b\}|sendBar\(b, sendablePicks/, "no open-card path reads the whole brief");
   // Only the past (read-only) card draws the whole brief: every decision with what was picked.
   assert.deepEqual([...source.matchAll(/<BriefBody b=\{b\}[^\n]*/g)].map(m => /mode="readonly"/.test(m[0])), [true]);
 });

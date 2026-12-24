@@ -1,3 +1,4 @@
+import { retryOf } from "../shared/new-view";
 import test, { type TestContext } from "node:test";
 import assert from "node:assert/strict";
 import { join } from "node:path";
@@ -467,4 +468,19 @@ test("invariant 369: a partial pick keeps the configured agent's rest, on the pr
   assert.deepEqual(asked.at(-1), { provider: "codex", model: "lumen-9-mini", mode: "full-access" }, "mode kept; thinking the model lacks dropped");
   const { record } = await service.dispatch({ source: "ACME-142", projectId: "web", agent: { thinking: "Extra high" } });
   assert.deepEqual(record.agent, { ...configured, thinking: "xhigh" });
+});
+
+// In review of #1221: Try again read "work that was only images" back from the title, so a typed one was lost.
+test("Try again starts empty only for work that was only its images, by what was sent, never by its title", async t => {
+  const ref = { id: "3f0c1f5e-1111-4222-8333-444455556666", mimeType: "image/png" as const, bytes: 4, name: "map.png" };
+  const { service } = await setup(t, { images: { save: async u => (u ?? []).map(() => ref), read: async () => [], remove: async () => {} } });
+  const upload = { name: "map.png", mimeType: "image/png" as const, data: "AAAA" };
+  const start = async (source: string, images?: typeof upload[]) => (await service.dispatch({ source, projectId: "web", ...(images ? { images } : {}) })).record;
+  const lone = await start("The task is the attached image.", [upload]);
+  assert.deepEqual([lone.source.title, lone.nameFrom, retryOf(lone)], ["From an image", null, ""]);
+  await service.settle();
+  const after = (await service.records()).find(r => r.id === lone.id)!;
+  assert.deepEqual([after.images, retryOf(after)], [[], ""], "also once its images are gone");
+  for (const typed of ["From 3 images", "The task is the attached image"]) assert.equal(retryOf(await start(typed)), typed);
+  assert.equal(retryOf(await start("From 3 images", [upload])), "From 3 images", "words with an image keep the words");
 });

@@ -557,9 +557,9 @@ the reply, for an approved PR GitHub blocks without saying why. `detectQueue` an
 
 A sure answer is kept (`label-queues.json`) for a week (`SURE_MS`), an unsure one for a day, either until Settings' Check
 again or until main's rule is gone. Read again, a sure one stays while its label is there and on most of the five newest
-stacks. A label is looked up before it is added (`needLabel`, one REST read): GitHub makes one that is missing. The developer's setting always wins: `{ kind: "label", label, check?, needsYou?, fast? }`:
+stacks. A label is looked up before it is added (`needLabel`, one REST read): GitHub makes one that is missing. The developer's setting always wins: `{ kind: "label", label, check?, needsYou?, fast?, every? }`:
 `check` is the name of the queue's own check (left out, the check the repository itself shows is used, `needsCheck`),
-`needsYou` the label it puts on a PR it can't land, `fast` the one that jumps its line. The last two come only from the
+`needsYou` the label it puts on a PR it can't land, `fast` the one that jumps its line. Those two come only from the
 setting; Settings suggests labels whose words say so (`likelyOthers`).
 
 - **Joining.** Add to merge queue puts the label on the top PR. Only a draft, a conflict, a failed check, requested changes
@@ -570,8 +570,15 @@ setting; Settings suggests labels whose words say so (`likelyOthers`).
   stack and the pane print the check's title as the queue wrote it (`queueCheck`), linked to its page; nothing is read out of
   the words.
 - **The queue's check is never one of the PR's checks** (`splitQueueCheck`): it may run for as long as the PR is queued.
-  Checks counts, required checks, Ready to merge and `wait_for_checks` all leave it out. A PR with more than 50 checks on the
-  page (100 in a tracked read) whose queue check is past them still counts it in GitHub's own totals.
+  Checks counts, required checks, Ready to merge and `wait_for_checks` all leave it out.
+- **Its line stays current** (invariant 1239, `server/queue-reads.ts`). The cheap change check counts checks by state, so it
+  never sees a new title on the queue's check, and the page's search runs once a minute. One more query reads every PR in a
+  label queue at once, the tracked ones and the open page's together: state, head, base, labels and that one check by name
+  (about 1 point per 30 PRs). It runs every 15 s while the page is open or an agent waits on one of them, every 30 s
+  otherwise, never with nothing queued, and not while the account is under its reserve. A new line or label is laid over the
+  last read (`withQueueRead`); a PR that landed, left or moved is read in full at once,
+  and the open page searches again when its row has an older head or base. An engine pass waits on this read as little as the
+  page does (`LOOK_WAIT_MS`), and a read asked before Follow-up's own label write ended is dropped.
 - **Leaving.** Undo in the toast after a join, then Remove from merge queue on the row that has the label. A PR under it says
   which one that is. What the join said on those PRs goes with it, and a row that reads as queued shows the queue's line, not
   "Added to merge queue" (`outcomeOver`).
@@ -587,6 +594,16 @@ setting; Settings suggests labels whose words say so (`likelyOthers`).
   item with Retry, and the row is in Returned to you, in red. With no agent on it the row is there at once.
 - **The next step** (`server/queue-next.ts`) is the first plain line of the check's summary: one read per stuck PR and line
   (1 point, path PR status, quick checks), since a summary is too long to ask for with every check.
+- **Every PR gets the label** (invariant 1243). Some queues take one PR at a time and know nothing of stacks. With `every`
+  (Settings: Label goes on, Every PR) a join puts the label on each PR the click names, the lowest first, one request each;
+  if one fails, the result says which got it. A PR is in the queue only by its own label (`coveredBelow` is empty), so each
+  row has its own Remove, which takes the labelled PRs stacked on it along and counts them (`leavesWith`), and the join's
+  Undo takes all of them out. Both go top first and try each PR once: one GitHub refuses stops none of the others. It is never detected: where the lower PRs of landed stacks had the label too, the answer is `other`.
+- **Only its status** (invariant 1243.2). A queue joined by a comment or by the repository's own conditions is set as
+  `{ kind: "other", check }`. A ready PR's row, its pane and the workspace show what that check says, with its link
+  (`otherWords`), the check is never one of the PR's, and Merge, Auto-merge and Fast-track aren't offered. Follow-up never
+  says such a PR is in the queue: only the queue's own words do. While that check runs (`lineMoves`), the PR rides the same
+  narrow read as a label queue's, at the same ages, for its line alone; once the check ends, the PR is read in full once more.
 - **Fast-track** puts `fast` on with the queue's label in one request, on the same PR, on a stack ready to merge or already
   queued. Undo and Remove take both off (`joinLabels`).
 - **Agents** add either label only in a No review repository (`mayLabel`): it is the merge. `merge`, `enable_merge_when_ready`

@@ -561,7 +561,8 @@ export class PrActions {
   /**
    * A queue joined by a label (invariant 829): the label on the stack's top PR. Graphite labels the PRs below it and
    * queues the stack as one, in order; a label queue lands them through that one label. A PR not ready yet waits. GitHub's answer to the label
-   * write is the confirmation (a write it refused says so; one that timed out is uncertain, never a Retry).
+   * write is the confirmation (a write it refused says so; one that timed out is uncertain, never a Retry). Where every PR
+   * needs the label (invariant 1243) each gets it, the lowest first, so a write that fails leaves none queued over one that isn't.
    */
   private async labelEnqueue(prs: Pr[], [label, ...also]: string[], by?: "agent"): Promise<{ state: "submitted" | "failed" | "uncertain"; result: string; merge?: MergeStage }> {
     const top = prs.at(-1)!;
@@ -570,11 +571,15 @@ export class PrActions {
     if (by === "agent" && labelQueue(prQueue(top.snapshot)) && !await this.agentMayLabel(prs)) return { state: "failed", result: `Can't: ${AGENTS_ASK}` };
     await this.needGithub("Adding to the merge queue", true, top.repo);
     if (!this.github.queueLabel) throw new Error("Adding to the merge queue isn't available here.");
+    const refs = (list: Pr[]) => prRefs(list.map(p => refOf(p.repo, p.number)));
+    const on = prQueue(top.snapshot).every ? prs.filter(p => p === top || ![label!, ...also].every(l => hasLabel(p.snapshot!.labels, l))) : [top];
+    const done: Pr[] = [];
     try {
-      await this.github.queueLabel(top, label!, true, also);
-      return { state: "submitted", result: `Added ${prRefs(prs.map(p => refOf(p.repo, p.number)))} to the merge queue${prQueue(top.snapshot).kind === "graphite" ? " on Graphite" : ""} (label${also.length ? "s" : ""} ${[label, ...also].join(" and ")}).`, merge: "queued" };
+      for (const p of on) { await this.github.queueLabel(p, label!, true, also); done.push(p); }
+      return { state: "submitted", result: `Added ${refs(prQueue(top.snapshot).every ? on : prs)} to the merge queue${prQueue(top.snapshot).kind === "graphite" ? " on Graphite" : ""} (label${also.length ? "s" : ""} ${[label, ...also].join(" and ")}).`, merge: "queued" };
     } catch (error) {
-      return { state: error instanceof GithubWriteError && !error.uncertain ? "failed" : "uncertain", result: error instanceof Error ? errorText(plainError(error)) : "GitHub did not confirm the merge queue label." };
+      const why = error instanceof Error ? errorText(plainError(error)) : "GitHub did not confirm the merge queue label.";
+      return { state: error instanceof GithubWriteError && !error.uncertain ? "failed" : "uncertain", result: done.length ? `Added ${refs(done)} to the merge queue. Then ${refOf(on[done.length]!.repo, on[done.length]!.number)}: ${why}` : why };
     }
   }
   /** Whether agents merge every one of these PRs (`mayLabel`), a tracked one by what its workspace says of it. */

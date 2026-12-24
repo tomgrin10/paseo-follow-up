@@ -7,6 +7,7 @@ import { testQueryClient } from "./support/query-client";
 import { act, create, createElement, theme, type TestNode } from "./support/render";
 import { unsentWords } from "../shared/send-behavior";
 import { needsYou } from "../shared/attention";
+import { imageLine } from "../shared/images";
 import { clock, workspace } from "./fixtures";
 
 const { NoteRow } = await import("../client/catch-up");
@@ -15,7 +16,8 @@ const { keptImages, ownText } = await import("../client/reply-draft");
 const { NeedsYouList } = await import("../client/needs-you");
 const { forgetKept } = await import("../client/kept");
 const { paseoHost } = await import("./support/native/plugin-client.mjs" as string) as { paseoHost: { set(api: unknown): void } };
-beforeEach(() => forgetKept());
+const idle = { pendingPermissions: [], status: "idle", subscribe: () => () => {}, refresh: async () => ({ agent: { status: "idle" } }), timeline: { refetch: async () => ({ entries: [] }) }, send: async () => {} };
+beforeEach(() => { forgetKept(); paseoHost.set({ agents: { ref: () => idle } }); });
 
 async function mount(el: unknown) {
   let r!: ReturnType<typeof create>;
@@ -110,5 +112,60 @@ for (const stopped of [true, false]) test(`the ${stopped ? "stopped" : "undelive
   const titles = new Set(r.root.findAll((n: TestNode) => typeof n.props.onPress === "function" && typeof n.props.title === "string").map(n => n.props.title));
   assert.equal(titles.has(stopped ? "Resend" : "Retry"), true); assert.equal(titles.has("Cancel"), !stopped);
   assert.ok(r.root.findAll((n: TestNode) => /^Remove .*: it no longer needs you/.test(String(n.props.accessibilityLabel ?? ""))).length, "the x");
+  await act(() => r.unmount());
+});
+
+// a-send-never-replaces-a-turn with an image alone (invariant 1221): the plain line goes with it, once, and what was
+// typed or attached meanwhile stays.
+for (const box of ["note", "reply box"] as const) test(`an image alone goes once, and what was added meanwhile stays: ${box}`, async () => {
+  const agentId = `ferry-${box.replaceAll(" ", "-")}`;
+  const sent: { text: string; images: string[] }[] = []; let land!: () => void;
+  const going = new Promise<void>(resolve => { land = resolve; });
+  const took = async (text: string, images?: readonly { data: string }[]) => { sent.push({ text, images: (images ?? []).map(i => i.data) }); await going; };
+  const r = await mount(box === "note"
+    ? createElement(NoteRow, { theme, compact: false, agentId, workspaceId: "w1", cardKey: "card", sendNote: async (n: { text: string; images?: { data: string }[] }) => { await took(n.text, n.images); return {}; } })
+    : createElement(ReplyBox, { theme, compact: false, agentName: "Harbour map", hint: null, placeholder: "Reply", target: { kind: "agent", agentId }, onSend: took }));
+  const model = () => r.root.findAll((n: TestNode) => typeof n.type !== "string" && typeof (n.props.model as { add?: unknown } | undefined)?.add === "function")[0]!.props.model as { images: { name: string }[]; add(i: unknown[]): Promise<void> };
+  const field = () => r.root.findAll((n: TestNode) => typeof n.type !== "string" && typeof n.props.onChangeText === "function")[0]!;
+  const button = () => r.root.findAll((n: TestNode) => typeof n.type !== "string" && typeof n.props.onPress === "function" && n.props.label === (box === "note" ? "Send to the agent" : "Send"))[0]!;
+  const paste = (name: string, data: string) => act(async () => { await model().add([{ name, mimeType: "image/png", bytes: 4, read: async () => data }]); });
+  assert.equal(button().props.disabled, true, "nothing to send yet");
+  await paste("piers.png", "AAAA");
+  assert.equal(button().props.disabled, false, "an image alone is enough");
+  const press = button().props.onPress;
+  await act(async () => { press(); if (box === "note") press(); });
+  assert.deepEqual(sent, [{ text: imageLine("message", 1), images: ["AAAA"] }]);
+  await paste("night-boat.png", "BBBB");
+  await act(() => { field().props.onChangeText("And the night boat"); });
+  await act(async () => { land(); await going; });
+  assert.equal(field().props.value, "And the night boat");
+  assert.deepEqual(model().images.map(i => i.name), ["night-boat.png"]);
+  await act(() => r.unmount());
+});
+
+// In review of #1221: a send under way when the box turns to another agent settled the wrong one's words.
+test("a send that lands after the box turned to another agent clears the first one's draft and leaves the second's", async () => {
+  let land!: () => void; const going = new Promise<void>(resolve => { land = resolve; });
+  const el = (agentId: string) => createElement(QueryClientProvider, { client }, createElement(ReplyBox, { theme, compact: false, agentName: agentId, hint: null, placeholder: "Reply", target: { kind: "agent", agentId }, draft: agentId, onSend: async () => { await going; } }));
+  const client = testQueryClient();
+  let r!: ReturnType<typeof create>;
+  await act(() => { r = create(el("north-pier")); });
+  const field = () => r.root.findAll((n: TestNode) => typeof n.type !== "string" && typeof n.props.onChangeText === "function")[0]!;
+  const model = () => r.root.findAll((n: TestNode) => typeof n.type !== "string" && typeof (n.props.model as { add?: unknown } | undefined)?.add === "function")[0]!.props.model as { images: { name: string }[]; add(i: unknown[]): Promise<void> };
+  const paste = (name: string, data: string) => act(async () => { await model().add([{ name, mimeType: "image/png", bytes: 4, read: async () => data }]); });
+  await act(() => { field().props.onChangeText("Draw the piers"); });
+  await paste("piers.png", "AAAA");
+  await act(async () => { r.root.findAll((n: TestNode) => typeof n.type !== "string" && typeof n.props.onPress === "function" && n.props.label === "Send")[0]!.props.onPress(); });
+  await act(() => { field().props.onChangeText("Draw the piers\nand the night boat"); });
+  await paste("night-boat.png", "BBBB");
+  await act(async () => { r.update(el("south-pier")); });
+  await act(() => { field().props.onChangeText("Something for the south"); });
+  await act(async () => { land(); await going; });
+  assert.equal(field().props.value, "Something for the south");
+  assert.equal(ownText("south-pier"), "Something for the south");
+  assert.equal(ownText("north-pier"), "and the night boat", "only what went is cleared");
+  assert.deepEqual(keptImages("north-pier")?.map(i => i.name), ["night-boat.png"]);
+  await act(async () => { r.update(el("north-pier")); });
+  assert.equal(field().props.value, "and the night boat");
   await act(() => r.unmount());
 });

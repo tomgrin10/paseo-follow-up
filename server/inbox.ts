@@ -10,7 +10,7 @@ import { randomUUID } from "node:crypto";
 import { WriteBehind } from "./write-behind";
 import { stableMessageId, withDeadline } from "./delivery";
 import type { MessageQueue, Resolution } from "./message-queue";
-import type { ImageRef } from "../shared/images";
+import { wordsOrImages, type ImageRef } from "../shared/images";
 import { deliveryOf, type QueueItem, type QueueItemInput } from "../shared/queue";
 import { BackgroundAgents } from "./background-agents";
 import { deepFreeze } from "./store";
@@ -270,6 +270,8 @@ export interface Directory {
   tail(id: string, limit: number): Promise<unknown[]>;
   /** A tail read off a turn: re-checks the agent is loaded with a fresh fetch first (never wakes one). */
   liveTail?(id: string, limit: number): Promise<unknown[]>;
+  /** The same with each entry's time, oldest first: the last page, or back to `since` (a few pages at most). Null when the agent isn't loaded. */
+  liveEntries?(id: string, since: string | null): Promise<{ item: unknown; timestamp?: string }[] | null>;
   /** The ended turn's items, oldest first, read once per turn end and shared with the engine (inbox-directory.ts). */
   turnItems?(id: string, turnId: string | null): Promise<unknown[]>;
   /** A turn start's read: what's new since the agent's last read, normally the prompt (a-turn-s-timeline-is-read-once). */
@@ -606,7 +608,7 @@ export class Inbox {
     const sender = prompt.from ?? await classify(prompt.message, agent.id, at, this.o.sources);
     // The messages of the turn before (a stopped one is read only now) come first: one may be that turn's own prompt.
     await this.countJoined(agent.id, at);
-    this.o.load?.record(agent.id, sender, at, true);
+    this.o.load?.record(agent.id, sender, at, true, prompt.by);
     // Only the developer's own message answers the open brief. Another agent's message, Follow-up's prompts, a
     // continuation after compaction or a schedule start a turn but leave the card open: its questions still are.
     // A developer's /compact asks for a compaction, not an answer: the ask stays open (a-compaction-is-not-a-finish).
@@ -640,12 +642,12 @@ export class Inbox {
   private async countJoined(agentId: string, now: number): Promise<void> {
     if (!this.o.load) return;
     for (const { item, at, started } of this.o.directory.joined?.(agentId) ?? []) {
-      const { message, from } = turnPrompt([item]);
-      if (started && this.o.load.startedBy(agentId, from ?? await classify(message, agentId, at ?? now, this.o.sources))) continue;
+      const { message, from, by } = turnPrompt([item]);
+      if (started && this.o.load.startedBy(agentId, from ?? await classify(message, agentId, at ?? now, this.o.sources), by)) continue;
       const text = message ? messageSender(message.text) : null;
       if (text?.kind === "system" && text.source === "harness" || text?.kind === "follow-up" && text.what === "hook") continue;
       const when = Math.min(at ?? now, now);
-      this.o.load.record(agentId, from ?? await classify(message, agentId, when, this.o.sources), when);
+      this.o.load.record(agentId, from ?? await classify(message, agentId, when, this.o.sources), when, false, by);
     }
   }
 
@@ -913,6 +915,14 @@ export class Inbox {
       const [id, how] = [...settled][0] ?? [];
       if (id) throw new Error(`${id} was already ${how}, so nothing was sent. Reload to see the card as it is now.`);
     }
+    // an-image-alone-is-enough: an image with no words is the answer (or the reply), said in a plain line.
+    const pictures = input.images?.length ?? 0;
+    // It answers one decision: with several left without words nothing says which, so each is asked for its own.
+    const wordless = (input.choices ?? []).filter(p => isOther(p.choice) && !p.words?.trim()).length;
+    const said = (choice: string | undefined, words: string | undefined) => choice && isOther(choice) ? wordsOrImages(words, wordless > 1 ? 0 : pictures, "answer") || undefined : words;
+    if (input.reply !== undefined) input = { ...input, reply: wordsOrImages(input.reply, pictures, "message") };
+    if (input.choices) input = { ...input, choices: input.choices.map(p => ({ ...p, words: said(p.choice, p.words) })) };
+    else if (input.choice) input = { ...input, words: said(input.choice, input.words) };
     let text: string; let event: BriefEvent;
     if (input.move === "retry") {
       if (b.kind !== "error") throw new Error("Only a failed turn can be retried from its brief.");
@@ -922,7 +932,7 @@ export class Inbox {
       // stored question takes its words as that question's answer (Something else), so the two never disagree.
       if (b.kind === "done") throw new Error("This card asks nothing to reply to.");
       if (b.questionIds.length) throw new Error(`This card asks ${b.questionIds.join(", ")}: answer it with Something else and your words.`);
-      if (!input.reply.trim()) throw new Error("Write your reply first.");
+      if (!input.reply?.trim()) throw new Error("Write your reply first.");
       text = briefReply(b.ask, input.reply); event = { type: "reply" };
     } else if (input.move === "done") {
       if (b.kind !== "action") throw new Error("Only an Action brief can be marked done. Answer a decision with its options.");
@@ -967,13 +977,14 @@ export class Inbox {
       const brief = s.entries[agentId]?.brief;
       if (brief?.id === b.id) {
         brief.answerId = answerId;
+        if (input.images?.length) brief.answerImages = input.images;
         if (compacts === null) brief.delivery = { state: "sending", error: null };
         if (brief.state !== "open") {
           brief.answeredBy = ledgerBy(actor);
           if (actor.kind === "agent") brief.answeredByTitle = actor.title;
           if (actor.kind === "agent" && brief.outcome) brief.outcome = brief.outcome.replace(/^You /, `${actor.title ?? "Another agent"} `);
         }
-        for (const a of appends) if (a.brief.id === b.id) Object.assign(a.brief, { answeredBy: brief.answeredBy, answeredByTitle: brief.answeredByTitle, outcome: brief.outcome, answerId, delivery: brief.delivery });
+        for (const a of appends) if (a.brief.id === b.id) Object.assign(a.brief, { answeredBy: brief.answeredBy, answeredByTitle: brief.answeredByTitle, outcome: brief.outcome, answerId, delivery: brief.delivery, ...(brief.answerImages ? { answerImages: brief.answerImages } : {}) });
       }
       return s.entries[agentId]?.brief ?? b;
     });

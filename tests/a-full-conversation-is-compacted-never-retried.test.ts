@@ -323,6 +323,22 @@ test("a stopped prompt's error behind a completed compaction says nothing about 
   assert.deepEqual(compactionResult(chat(note, row("There is room again.")), ["c1"]), { state: "done", sure: true });
 });
 
+test("a refused message too long for the queue doesn't stop the compaction: its beginning goes, and says it was cut", async t => {
+  const w = await world(t); w.fill();
+  await w.receive("Harbour log.\n".repeat(4_000).trim(), { messageId: "m1" }); await w.receive("And the winter hours.", { messageId: "m2" });
+  await w.settle(); await w.press(); await w.pass(60_000);
+  const [compact, cut, next] = w.toMap();
+  assert.equal(compact, "/compact"); assert.match(cut!, /^Harbour log\.[^]*51,999 characters, too long to send again whole/); assert.equal(next, "And the winter hours.");
+  assert.equal((await w.entry()).compacting ?? null, null);
+});
+
+test("a compaction Follow-up can't start comes back as a card, never Compacting… for good", async t => {
+  const w = await world(t); await stuck(w);
+  w.q.queue.enqueueOnce = async () => { throw new Error("no space left on device"); };
+  await w.press(); await w.pass(COMPACT_MAX_MS + 60_000);
+  assert.equal((await w.entry()).compacting ?? null, null); assert.equal((await w.card())!.state, "open");
+});
+
 test("a compaction that never ends comes back as a card", async t => {
   const w = await world(t, { compact: "hangs" });
   await stuck(w); await w.press(); await w.pass(COMPACT_MAX_MS + 2 * LOOK_MS);

@@ -1,4 +1,4 @@
-import type { NewQueueItem, QueueItem } from "../shared/queue";
+import { textAgain, type NewQueueItem, type QueueItem } from "../shared/queue";
 import type { Entry } from "../shared/inbox";
 import { COMPACT_MAX_MS, compactionResult, failedOn, refusedMessages, REFUSED_NOTICE, RESUME_TEXT, rowOf, SMART_GRACE_MS, smartCompaction, turnShows, type RefusedMessage, type RowEntry } from "../shared/full-conversation";
 import { endsOnStoppedPrompt } from "../shared/stopped-prompt";
@@ -58,7 +58,11 @@ export class FullConversations {
     if (this.timer) { this.timers.clear(this.timer); this.timer = null; }
     let left = 0;
     for (const [agentId, c] of await this.o.compacting()) {
-      const over = c.by === "smart-session" ? await this.watchSmart(agentId, c) : c.held === null ? await this.begin(agentId, c) : await this.watchOwn(agentId, c);
+      const over = await (c.by === "smart-session" ? this.watchSmart(agentId, c) : c.held === null ? this.begin(agentId, c) : this.watchOwn(agentId, c)).catch(error => {
+        // It is tried again, and given up in time like one that never ended: never Compacting... for good.
+        console.warn(`[follow-up] couldn't follow a compaction: ${error instanceof Error ? error.message : String(error)}`);
+        return this.late(agentId, c, "Follow-up couldn't start it.");
+      });
       if (!over) left++;
     }
     if (left && !this.stopped) this.timer = this.timers.set(() => { this.timer = null; void this.look(); }, this.unsure.size ? SURE_MS : LOOK_MS);
@@ -102,7 +106,7 @@ export class FullConversations {
   }
   /** Each message in the queue once, held behind the one before; `ids` grows by their items. */
   private async queueAgain(agentId: string, workspaceId: string | null, press: string, messages: readonly RefusedMessage[], ids: string[]): Promise<void> {
-    for (const m of messages) await this.put(agentId, workspaceId, press, m.id, m.images ? `${m.text}\n\n(${m.images === 1 ? "An image" : `${m.images} images`} sent with this message ${m.images === 1 ? "is" : "are"} no longer available.)` : m.text, m, ids);
+    for (const m of messages) await this.put(agentId, workspaceId, press, m.id, textAgain(m.text, m.images), m, ids);
   }
   private async put(agentId: string, workspaceId: string | null, press: string, id: string, text: string, m: Pick<RefusedMessage, "from" | "by">, ids: string[]): Promise<void> {
     const item = `resend:${agentId}:${press}:${id}`.slice(0, 400);

@@ -1,0 +1,1 @@
+- The Reply on any item in Needs you, or on a card, now sends an image on its own too.

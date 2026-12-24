@@ -3,6 +3,8 @@ import { TASK_AUDIT_MAX, TASK_LINKS_MAX, type Obligation, type State, type Works
 import { finishedTask } from "./finished";
 import { TASK_ID_PREFIX_MIN } from "./task-dup";
 import { idWords } from "./turn-checks.mjs";
+import { samePrKey } from "./forge";
+import { isAgentNote } from "./message-sender";
 
 /**
  * a-hand-off-carries-its-task (docs/coordination.md, Hand-offs link themselves): a new agent whose first prompt names
@@ -15,7 +17,8 @@ import { idWords } from "./turn-checks.mjs";
  * a-task-s-agent-updates-its-task: the same narrow write is open to the task's working agent (`workingAgentId`), when
  * it isn't a root agent, and any agent it started, at any depth (`ownerChain`, `writerTask`), so a status change no longer goes through the root agent. Either way
  * the write may set status, evidence, recheck, afterPrs and waitsFor of that one task, never create, reassign or waive
- * (`linkedUpdate`), and each write is audited on the task with its caller (`auditTask`).
+ * (`linkedUpdate`), and each write is audited on the task with its caller (`auditTask`). The same agents register their
+ * task's PRs (`registerTasks`), never one that another task has (`prRefusal`).
  *
  * Everything here is pure: the worker reads the first prompt and calls these.
  */
@@ -201,11 +204,65 @@ export function ownsOpenTask(state: Pick<State, "workspaces">, chain: readonly s
   return state.workspaces.some(w => live(w) && w.obligations.some(o => open(o) && !!o.workingAgentId && chain.includes(o.workingAgentId)));
 }
 
-/** The first prompt of a timeline page: the text of its first user message, or null. */
+/**
+ * The first prompt of a timeline page, or null: the text of its first user message or, when another agent wrote the
+ * brief, of its first agent note (Paseo keeps create_agent's prompt as one; a finish notice is no brief).
+ */
 export function firstPrompt(items: readonly unknown[]): string | null {
   for (const item of items) {
-    const i = item as { type?: unknown; text?: unknown } | null;
-    if (i && i.type === "user_message" && typeof i.text === "string") return i.text;
+    const i = item as { type?: unknown; text?: unknown; agentMessage?: { event?: unknown; text?: unknown }; detail?: { text?: unknown } } | null;
+    if (!i) continue;
+    const text = i.type === "user_message" ? i.text
+      : isAgentNote(i) && (i.agentMessage?.event ?? "message") === "message" ? i.agentMessage?.text ?? i.detail?.text
+      : null;
+    if (typeof text === "string") return text;
+  }
+  return null;
+}
+
+/** The open tasks a non-root agent registers PRs for, all of one workspace. */
+export type RegisterCall = { workspaceId: string; taskIds: string[] };
+/**
+ * The tasks a non-root agent may register a PR for, or null: the task it is linked to and those it is the working agent
+ * of; with none of its own, those of the nearest agent above it (`owners`, ownerChain) that has some. Tasks in several
+ * workspaces: the one that has the PR (`key`), else the linked task's, else the agent's own, else the last updated one's.
+ */
+export function registerTasks(state: Pick<State, "workspaces">, agentId: string, owners: readonly string[], key: string, home: string | null = null): RegisterCall | null {
+  const link = openLink(state, agentId);
+  const tasksOf = (id: string) => state.workspaces.filter(live).map(w => ({ w, tasks: w.obligations.filter(o => open(o) && (o.workingAgentId === id || (id === agentId && link?.workspaceId === w.id && link.taskId === o.id))) })).filter(x => x.tasks.length);
+  for (const id of [agentId, ...owners.filter(o => o !== agentId)]) {
+    const found = tasksOf(id);
+    if (!found.length) continue;
+    const newest = (x: (typeof found)[number]) => x.tasks.map(o => o.updatedAt ?? "").sort().at(-1)!;
+    const at = found.find(x => x.w.prs.some(p => samePrKey(p.key, key))) ?? found.find(x => x.w.id === link?.workspaceId) ?? found.find(x => x.w.id === home)
+      ?? [...found].sort((a, b) => newest(b).localeCompare(newest(a)))[0];
+    return { workspaceId: at.w.id, taskIds: at.tasks.map(o => o.id) };
+  }
+  return null;
+}
+
+/**
+ * Why a non-root agent may not register a PR Follow-up already follows, or null when it may: it registered it itself,
+ * an agent of its own task did, or its task lists it (afterPrs) and no other task has it. Another task has a PR when it
+ * lists it or one of its agents registered it. A PR nobody follows yet is the caller's.
+ */
+export function prRefusal(state: Pick<State, "workspaces">, agentId: string, owners: readonly string[], call: RegisterCall, key: string): string | null {
+  const agentsOf = (o: Obligation) => [o.workingAgentId, ...(o.linked ?? []).map(l => l.agentId)];
+  const mine = (w: Workspace, o: Obligation) => w.id === call.workspaceId && call.taskIds.includes(o.id);
+  const all = state.workspaces.filter(live).flatMap(w => w.obligations.map(o => ({ w, o })));
+  for (const w of state.workspaces.filter(live)) for (const p of w.prs) {
+    if (!samePrKey(p.key, key)) continue;
+    const by = p.registeredAgentId ?? w.mainAgentId;
+    if (by === agentId) continue;
+    const listed = w.obligations.filter(o => o.afterPrs.some(k => samePrKey(k, key)));
+    const listsMine = listed.some(o => mine(w, o));
+    const other = listed.find(o => !mine(w, o));
+    const teammate = owners.includes(by) || all.some(({ w, o }) => mine(w, o) && agentsOf(o).includes(by));
+    if (teammate && (listsMine || !other)) continue;
+    const theirs = other ?? all.find(({ w, o }) => !mine(w, o) && open(o) && agentsOf(o).includes(by))?.o;
+    if (listsMine && !theirs) continue;
+    const whose = theirs ? `belongs to task ${theirs.id.slice(0, TASK_ID_PREFIX_MIN)} "${clipText(theirs.title, 80)}"` : `was registered by another agent (${by})`;
+    return `You can't register ${p.key}: it ${whose}. You register only your own task's PRs. If it is yours, tell the agent that started you${owners[1] ? ` (${owners[1]})` : ""}.`;
   }
   return null;
 }

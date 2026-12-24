@@ -1,4 +1,5 @@
 import { NAME_FROM_MAX } from "./workspace-name";
+import { imagesNamed, imageTask } from "./images";
 import { z } from "zod";
 import { imageRefSchema, imageUploadsSchema, MAX_IMAGES } from "./images";
 import { classifyLink, linearKey, teamOf } from "./linked";
@@ -302,7 +303,7 @@ export function firstSentence(text: string, max = TITLE_MAX): string {
 }
 
 /** What was pasted or typed, before any read: a Linear key or URL, a GitHub issue or PR, another link, or text. */
-export function parseSource(raw: string): DispatchSource {
+export function parseSource(raw: string, /** How many images go with it. Unset (the dialog's preview doesn't say): our line is taken as ours. */ images?: number): DispatchSource {
   const text = raw.trim();
   const base = { url: null, body: "", team: null, repo: null, number: null, branchHint: null, state: null, read: false };
   const c = /\s/.test(text) ? null : classifyLink(text);
@@ -321,7 +322,7 @@ export function parseSource(raw: string): DispatchSource {
   // github.com link names its repository like an issue does.
   const link = c ?? (/^https?:\/\/\S+$/i.test(text) ? classifyLink(text, true) ?? { kind: "link" as const, key: text, url: text } : null);
   if (link) return { ...base, kind: "link", key: link.key, title: link.url ?? link.key, url: link.url, repo: githubRepoOf(link.url ?? "") };
-  return { ...base, kind: "text", key: null, title: firstSentence(text) || "New work", body: text, read: true };
+  return { ...base, kind: "text", key: null, title: imagesNamed(text) && images !== 0 ? imageTask(imagesNamed(text)) : firstSentence(text) || "New work", body: text, read: true };
 }
 /** A Linear issue read as a source. */
 export function linearSource(issue: LinearIssue): DispatchSource {
@@ -572,6 +573,8 @@ export const dispatchRecordSchema = lazySchema(() => z.object({
   prompt: z.string().max(INSTRUCTIONS_MAX + BODY_MAX_BYTES * 2 + 4096).nullable(),
   /** Pasted images (server/image-store.ts refs), kept with the prompt until the agent is created or the dispatch fails. */
   images: z.array(imageRefSchema).max(MAX_IMAGES).optional(),
+  /** The work was only its images, so `source.title` is ours: Try again starts empty. Outlives `images`. */
+  imagesOnly: z.boolean().optional(),
   state: z.enum(DISPATCH_STATES),
   /** The step in progress or that failed, in the developer's words. */
   step: z.string().max(200).nullable(),

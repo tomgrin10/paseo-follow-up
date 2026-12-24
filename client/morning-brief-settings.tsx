@@ -140,6 +140,8 @@ function ConnectionsSection({ sources, theme, compact }: { sources: SourcesState
   const tr = useText();
   const c = theme.colors; const t = text(c, compact);
   const { query, change } = sources;
+  const cache = useQueryClient();
+  const onView = (view: SourcesView) => { cache.setQueryData(briefSourcesKey, view); void cache.invalidateQueries({ queryKey: compassKey }); };
   const data = query.data;
   const [showNotRead, setShowNotRead] = useState(false);
   if (!data) return null;
@@ -161,7 +163,7 @@ function ConnectionsSection({ sources, theme, compact }: { sources: SourcesState
         {row.canToggle && <Switch theme={theme} compact={compact} label={compact ? "" : row.on ? "On" : "Off"} accessibilityLabel={`Read ${row.label}`} value={row.on} onChange={on => change.mutate({ on: { [row.id]: on } })} />}
       </View>} />}
     </View>}
-    <EndpointFold data={data} busy={change.isPending && change.variables?.endpoint !== undefined} onChange={input => change.mutate(input)}
+    <EndpointFold data={data} busy={change.isPending && change.variables?.endpoint !== undefined} onChange={input => change.mutate(input)} onView={onView}
       warn={line => <Warning text={line} theme={theme} compact={compact} />} theme={theme} compact={compact} />
     <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 8 }}>
       <Button title="Check sources again" icon="RotateCcw" theme={theme} compact={compact} loading={checking} onPress={() => change.mutate({ check: true })} />

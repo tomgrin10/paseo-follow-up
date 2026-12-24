@@ -16,13 +16,16 @@ not a patch for one instance.
 - **Shared code.** Most logic is pure and lives in `shared/`, so tests target it directly.
 - **Fixtures.** `tests/fixtures.ts` builds workspaces, PRs, snapshots and a clock.
 - **A clean environment.** `npm test` preloads `tests/hermetic-env.mjs`, which clears the Follow-up and Paseo session
-  variables (`FOLLOW_UP_*`, `PASEO_AGENT_ID`, `PASEO_HOME`…). A run from inside a live agent session then
-  matches CI.
+  variables (`FOLLOW_UP_*`, `PASEO_AGENT_ID`, …). A run from inside a live agent session then matches CI.
+- **A home of its own.** The same preload gives each test file a temporary `HOME`, with `PASEO_HOME` in it, removed when
+  the file ends. `server/daemon.ts` reads `PASEO_HOME` once, at import, so a test that imports the server before it sets
+  its own still never reaches your `~/.paseo` (`tests/tests-have-their-own-home.test.ts`). Always run tests with that
+  preload; a test that needs another home sets it before it imports the server.
 - **A run leaves the tree clean** (invariant 498). Tests write only under temp dirs: `tempDir(t, prefix)`, or
   `fileTempDir(prefix)` for a whole file's sync fixture builders (`tests/support/store-temp-dir.ts`), never `""` or a
   relative dir, which join to the checkout. CI fails when a run leaves anything changed or untracked.
-- **A run leaves no temp dirs behind** (invariant 1065). Only `tests/support/store-temp-dir.ts` calls `mkdtemp` or
-  `tmpdir()`: tests use `tempDir(t, prefix)`, `fileTempDir(prefix)` (removed when the test or file that made it ends) or
+- **A run leaves no temp dirs behind** (invariant 1065). Only `tests/support/store-temp-dir.ts` and the preload call
+  `mkdtemp` or `tmpdir()`: tests use `tempDir(t, prefix)`, `fileTempDir(prefix)` (removed when the test or file that made it ends) or
   `tempPath(...)` for a path nothing creates. `tests/store-temp-dir.test.ts` scans every file under `tests/`.
 - **A run ends when its tests end.** `tests/hermetic-env.mjs` ends a test file that is still running 2 min after its
   last test (a view left mounted keeps its timers), failed, with a line saying why; `npm test` gives every test
@@ -98,6 +101,9 @@ not a patch for one instance.
   - `tests/mcp-usage.test.ts` and `tests/mcp.test.ts`: tool schemas, the tool count, and both transports.
   - `tests/native-tools.test.ts` and `tests/hook-native.test.ts`: native attach and the hook's tool names.
 
+`tests/fetch-limit-covers-body.test.ts` keeps a request's time limit on its answer's body: `fetch` resolves once the
+headers are in, so a server file whose `finally` clears the timer before the body is read fails.
+
 ## Integration scripts (isolated daemons)
 
 | Script | npm | What it checks |
@@ -116,7 +122,7 @@ not a patch for one instance.
 | `scripts/runner-headroom.mjs`, `.github/workflows/runner-headroom.yml` | every 15 minutes (schedule), or by hand (`workflow_dispatch`) | The runner headroom watch (invariant 963, follow-up-leaves-runner-headroom): Follow-up's CI caps itself at half the account's 20 concurrent jobs (five PR runner slots shared by verify and scale-live, two probe slots, one run per branch on main, one publish, plus one shared slot for the seconds-long release-note and this watch; `tests/runner-headroom.test.ts`), and this watch opens or updates one `runner-headroom` issue when a job in another of the owner's repositories has queued over 15 minutes, closing it once nothing waits. A draft runs `npm run verify:quick` (no `test:scale`, no `test:install`) under the check name `verify (draft, quick)`; the full verify runs on ready_for_review. PR scale-live waits for the `ready-to-merge` label. |
 | `scripts/scale-retain.cjs` | `scale-check --retain-mb <n>`, `--leak-mb-per-min <n>` | A synthetic regression: each plugin process holds n MB from its start (half V8 heap, half native), to prove the scale gate still catches growth. 2026-11-23: 20 MB read 321/325 peak and 236/241 idle on CI, over both budgets. |
 | `scripts/request-top.mjs` | `scale-check --request-trace <file>` | Every daemon call the worker makes (`server/request-trace.ts`, on only when `FOLLOW_UP_REQUEST_TRACE` is set), with the first frames of the worker code that made it, one JSON line each; `request-top` prints calls a minute by method and caller for one pid and window (`worker.idleWindow` bounds the idle window), so an idle request budget's miss names the code that sent it. |
-| `scripts/check-native-tools.mjs` | `test:native` | Tools are served through Paseo's MCP with no per-agent process. A reload detaches them, the bridge still works, and they come back. |
+| `scripts/check-native-tools.mjs` | `test:native` | A main agent with no hook hears another agent's task update once in its next reply, and only in the log during the dry run. Tools are served through Paseo's MCP with no per-agent process. A reload detaches them, the bridge still works, and they come back. |
 | `scripts/check-tool-text.mjs` | manual (through `harness-slot`, `HARNESS_PASEO=system`; live models, a few cents) | Follow-up's tool text on a real agent (`agent-text-has-one-home`, invariant 208): the same isolated daemon and Claude setup as `agent-check-harness.mjs` plus check-install's fake GitHub (example/app#1 open with a conflict). One tracked main agent (`--model`, Haiku by default) gets four plain requests that name no tool: register the PR, ask a decision, set a task that comes back two days after the merge, and Follow-up's own repair batch sent with Send. Each step passes when the expected tool was called and Follow-up accepted it; `report.json` lists every Follow-up call with its input and reply. Run it on two checkouts to compare a text change. |
 | `scripts/check-progress-proof.mjs` | manual (through `harness-slot`, `HARNESS_PASEO=system`; `--progress <unpacked Progress, 1.17.1 or later; proven on 1.19.2>`; live models, a few cents) | Follow-up reading a Progress run on a real agent (docs/outside-runs.md): the same isolated daemon and Claude setup as `agent-check-harness.mjs`, with Progress loaded from a copy of the given package (its npm scripts never run; its own temp HOME, `PASEO_BIN` the harness CLI). The agent asks through `progress_question_ask` and its turn ends with no Stop block; Follow-up shows "Progress Q1"; the answer sent from Follow-up arrives as "Q1 A", the agent records it in Progress, the delivery is sent and that turn ends unblocked; a ticket-only turn gets no Stop block; an edit turn still gets the sync reminder. Writes `report.json`, `hooks.jsonl`, the run file and the transcript to `--out`. Codex: pending its harness login. |
 | `scripts/measure-tokens.mjs` | manual (through `harness-slot`, `HARNESS_PASEO=system`; the harness-only logins; live models, a few cents) | What Follow-up costs an agent in tokens: the same synthetic three-turn task (write a function and its tests, change it, a question with no edits) with `--follow-up on` or `off`, on Claude (`--model haiku|sonnet|opus`) or Codex (`--codex --codex-only [--codex-trust]`), in the isolated daemon of `agent-check-harness.mjs`. Writes `report.json` (each turn's tool calls, hook outputs and messages, the system prompt's size) and the transcripts, whose per-request usage is the measurement. Run before and after an agent-text change. `--task goal-step` is a check: turn 1 does one step of a stated two-part goal, and the agent must not call `declare_done` in it (verdict in `report.goalStep`, exit 1 on FAIL). |
@@ -279,8 +285,8 @@ helper ([resources.md](resources.md)).
   into the isolated PATH) records invocations and rejects app-server JSON-RPC requests while keeping stdin open;
   a stray probe fails the check without racing a write to a closed pipe. Other Codex commands still exit 127.
   `tests/harness-env.test.ts` covers the provider allowlist, both in-process call sites, and repeated stub requests.
-- `--only any-source` draws a source with no built-in reads on a host whose only agent CLI is Codex
-  (`scripts/codex-host.mjs`): a stand-in by default, the real Codex on the harness login with
+- `--only any-source` draws a source with no built-in reads on a host with Codex and Pi and no
+  Claude Code (`scripts/codex-host.mjs`): stand-ins by default, the real Codex on the harness login with
   `FOLLOW_SHOTS_REAL_CODEX=1`.
 - **Real agents run on harness-only logins** (`harness-never-uses-a-live-login`). The real-agent checks
   (`measure-tokens`, `check-progress-proof`, `check-tool-text`, `check-wait`, `check-wait-for-checks`) take their

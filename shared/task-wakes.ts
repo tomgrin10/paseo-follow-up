@@ -2,7 +2,14 @@ import { z } from "zod";
 import type { ListObligation, ListWorkspace } from "./list";
 import type { Obligation, Workspace } from "./model";
 import { lazySchema } from "./lazy-schema";
+import { agentJobSchema, quietAgentSchema } from "./quiet-agents";
 import { movable, taskBacking, MOVER_DEPTH, type MoverAgent } from "./task-movers";
+import { checksState, type ChecksState } from "./pr-status";
+import { reviewAsks, someoneElses } from "./pr-ownership";
+import { forgeMerges, mergeBlockers } from "./pr-actions";
+import { whoMerges } from "./pr-workflow";
+import { findPr } from "./forge";
+import { queuedToMerge } from "./coordination";
 
 /**
  * A stopped task wakes its owner (docs/coordination.md "When nothing moves a task"; invariants
@@ -17,11 +24,12 @@ import { movable, taskBacking, MOVER_DEPTH, type MoverAgent } from "./task-mover
  * Resource-safe: an archived agent never gets one (the wake goes one level up); an agent inside a Session Guard hold
  * gets none until the hold ends (the hold's own hand-back continues it); each agent gets at most `perHour` wakes an
  * hour, and the tasks over the cap fold into its next wake's list, never dropped. When a workspace has open tasks and
- * nothing moves any of them, its main agent gets one list, at most once per `nothingMovesHours`.
+ * nothing moves any of them, its main agent gets one list of those it hasn't heard of in their current stop, at most
+ * once per `nothingMovesHours`.
  *
- * Pure: the worker (server/task-wakes.ts) keeps the book, sends (or, while `dryRun` is on, only logs) the result.
- * `clockOnly` keeps only each task's stop clock (stoppedAt, recheckHold) and plans no wake: the nothing-moving list
- * (shared/task-nudges.ts) reads that clock while the wakes' switch is off.
+ * A task that waits isn't stopped (`waitsNow`): its open PRs need nothing from their author, or its agent chose a date
+ * to look again. 2026-12-22: nearly all of the first planned wakes were false, a third of those for such tasks and
+ * over half the same list again.
  */
 
 export type WakeSettings = { dryRun: boolean; stopMinutes: number; escalateMinutes: number; perHour: number; nothingMovesHours: number };
@@ -59,6 +67,10 @@ const taskWakeSchema = lazySchema(() => z.object({
   movedAt: z.string().optional(),
   /** The main agent got this task in its nothing-moves list during this stop: its own ladder step is done. */
   toldMain: z.string().optional(),
+  /** It waits (`waitsNow`) since then: no wake, and after `escalateMinutes` of it the ladder starts over. */
+  waitsSince: z.string().optional(),
+  /** The wait ended then: the wake's own clock, while `stoppedAt` stays the moment nothing moved the task. */
+  wakeFrom: z.string().optional(),
   /** Why the due wake waits, last logged (each reason is logged once). */
   held: z.string().optional(),
   /**
@@ -78,13 +90,19 @@ export const wakeBookSchema = lazySchema(() => z.object({
   sent: z.record(z.string(), z.array(z.string())),
   /** The last "nothing moves" list per workspace. */
   main: z.record(z.string(), z.string()),
+  /** Agents another agent started (shared/quiet-agents.ts): seen at work, or since when they are quiet. By agent id. */
+  agents: z.record(z.string(), quietAgentSchema).default({}),
+  /** Agents idle on background jobs, and since when those are gone. By agent id. */
+  jobs: z.record(z.string(), agentJobSchema).default({}),
 }));
 export type WakeBook = z.infer<typeof wakeBookSchema>;
-export const emptyWakeBook = (dryRun = WAKE_DEFAULTS.dryRun): WakeBook => ({ version: 1, mode: dryRun ? "dry-run" : "live", tasks: {}, sent: {}, main: {} });
+export const emptyWakeBook = (dryRun = WAKE_DEFAULTS.dryRun): WakeBook => ({ version: 1, mode: dryRun ? "dry-run" : "live", tasks: {}, sent: {}, main: {}, agents: {}, jobs: {} });
 
-export type WakeTask = { workspaceId: string; taskId: string; title: string; agentId: string | null; agentTitle: string | null; agentState: MoverAgent["state"] | null; jobEnded: boolean; stoppedAt: string; level: number; from: string | null };
+export type WakeTask = { workspaceId: string; taskId: string; title: string; agentId: string | null; agentTitle: string | null; agentState: MoverAgent["state"] | null; jobEnded: boolean; stoppedAt: string; level: number; from: string | null; status: Obligation["status"]; prs: WakePr[] };
+/** A task's open PR as the wake saw it, for reading the log later. */
+export type WakePr = { key: string; draft: boolean; checks: ChecksState | "unread"; conflict: boolean; asks: boolean; /** Its agent merges it itself, and could now. */ merge: boolean };
 export type Wake = { workspaceId: string; to: string; toTitle: string | null; kind: "owner" | "nothing-moves"; tasks: WakeTask[]; text: string; messageId: string; at: string };
-export type WakeHold = { workspaceId: string; taskId: string; to: string | null; why: "archived" | "held" | "capped" | "unknown" | "top" };
+export type WakeHold = { workspaceId: string; taskId: string; to: string | null; why: "archived" | "held" | "capped" | "unknown" | "top" | "pr" | "date" };
 export type WakePlan = { book: WakeBook; wakes: Wake[]; holds: WakeHold[] };
 
 const HOUR = 3_600_000;
@@ -130,9 +148,48 @@ const ASK_MANY = "For each one: continue it yourself or with the agent that had 
 
 /** The wake's words. They never tell an agent to halt: they name the task and ask it to move it again. */
 export function wakeText(kind: Wake["kind"], tasks: readonly WakeTask[], now: number, open = tasks.length): string {
-  if (kind === "nothing-moves") return [`Follow-up: nothing is moving any of this workspace's ${open} open task${open === 1 ? "" : "s"}: no agent at work on them, no checks running, no question or check-back pending.`, ...tasks.map(t => `- ${taskLine(t, now)}`), ASK_MANY].join("\n");
+  const before = open - tasks.length;
+  if (kind === "nothing-moves") return [`Follow-up: nothing is moving any of this workspace's ${open} open task${open === 1 ? "" : "s"}: no agent at work on them, no checks running, no question or check-back pending.`, ...tasks.map(t => `- ${taskLine(t, now)}`), ...(before > 0 ? [`You heard about the other ${before} before.`] : []), ASK_MANY].join("\n");
   if (tasks.length === 1) return `Follow-up: task ${taskLine(tasks[0]!, now)} ${ASK}`;
   return [`Follow-up: ${tasks.length} tasks you're the nearest owner of have nothing moving them:`, ...tasks.map(t => `- ${taskLine(t, now)}`), ASK_MANY].join("\n");
+}
+
+type Pr = Workspace["prs"][number];
+const prSettled = (p: Pr) => p.snapshot?.state === "MERGED" || p.snapshot?.state === "CLOSED" ? p.snapshot.state : p.recordedState === "MERGED" || p.recordedState === "CLOSED" ? p.recordedState : null;
+/**
+ * A PR its agent merges itself (`whoMerges`: a No review repository, or register_pr's agentMerges) that could merge now:
+ * nobody else will. Under an open parent only when that could too. The developer's and the maintainers' merges are theirs.
+ */
+function agentCanMerge(p: Pr, prs: readonly Pr[], depth = 0): boolean {
+  const s = p.snapshot;
+  if (!s?.complete || s.state !== "OPEN" || s.draft || whoMerges(p) !== "agent" || queuedToMerge(p)) return false;
+  if (forgeMerges(s) ? mergeBlockers(p).length : s.conflict || s.baseMerged || checksState(s) !== "passed" || ["REVIEW_REQUIRED", "CHANGES_REQUESTED"].includes(s.reviewDecision ?? "")) return false;
+  const parent = p.parent ? findPr(prs, p.parent) : null;
+  return !parent || !!prSettled(parent) || depth < 100 && agentCanMerge(parent, prs, depth + 1);
+}
+const prFacts = (p: Pr, prs: readonly Pr[]): WakePr => {
+  const s = p.snapshot;
+  return { key: p.key, draft: !!s?.draft, checks: s?.complete ? checksState(s) : "unread", conflict: !!s?.conflict, asks: !!s && reviewAsks(s), merge: agentCanMerge(p, prs) };
+};
+/**
+ * What a task nothing moves waits for, or null when it only stopped:
+ * - "date": a waiting task whose agent chose the date to look again, still ahead (the default one, RECHECK_DAYS after
+ *   any update, is on nearly every task and says nothing);
+ * - "pr": at least one open PR, and none that needs its author: no failed or cancelled checks, no conflict, no review
+ *   that asks for a fix, no draft under a task its agent still calls "working", and none its agent could merge itself now.
+ *   An unread PR counts as waiting.
+ */
+export function waitsNow(o: Obligation, w: Pick<Workspace, "prs">, now: number): "pr" | "date" | null {
+  if (o.status === "waiting" && o.recheckChosen && o.recheckChosen === o.recheckAt && Date.parse(o.recheckAt) > now) return "date";
+  const prs = o.afterPrs.flatMap(k => w.prs.find(p => p.key === k) ?? []);
+  if (prs.some(p => prSettled(p) === "CLOSED")) return null;
+  const open = prs.filter(p => !prSettled(p));
+  const needsAuthor = (p: Pr) => {
+    if (someoneElses(p.snapshot)) return false;
+    const f = prFacts(p, w.prs);
+    return f.checks === "failed" || f.checks === "cancelled" || f.conflict || f.asks || f.merge || f.draft && o.status === "working";
+  };
+  return open.length && !open.some(needsAuthor) ? "pr" : null;
 }
 
 type Due = { w: Workspace; o: Obligation; rec: TaskWake; task: WakeTask; to: string; step: number };
@@ -172,13 +229,23 @@ export function planWakes(workspaces: readonly Workspace[], saved: WakeBook, set
         continue;
       }
       if (!rec) rec = book.tasks[key] = { stoppedAt: at, level: 0 };
-      else if (rec.movedAt) { delete rec.movedAt; delete rec.toldMain; delete rec.recheckHold; rec.stoppedAt = at; }
+      // What the main agent heard stays heard: a turn that left nothing behind is no new stop (the record goes once the task moved for escalateMs).
+      else if (rec.movedAt) { delete rec.movedAt; delete rec.recheckHold; delete rec.wakeFrom; rec.stoppedAt = at; }
       if (rec.recheckHold === undefined && o.status === "waiting" && o.recheckAt && Date.parse(o.recheckAt) > now) rec.recheckHold = o.recheckAt;
       // Clock only (the wakes' switch off, the nothing-moving list on): the stop clock and its hold, no ladder.
       if (opts.clockOnly) { allQuiet = false; continue; }
+      const waits = waitsNow(o, w, now);
+      if (waits) {
+        allQuiet = false;
+        rec.waitsSince ??= at;
+        hold(rec, { workspaceId: w.id, taskId: o.id, to: null, why: waits });
+        if (now - Date.parse(rec.waitsSince) >= escalateMs) { rec.level = 0; delete rec.lastAt; delete rec.lastTo; delete rec.toldMain; }
+        continue;
+      }
+      if (rec.waitsSince) { delete rec.waitsSince; delete rec.held; rec.wakeFrom = at; }
       const leaf = b.stopped.agentId;
-      const task: WakeTask = { workspaceId: w.id, taskId: o.id, title: o.title, agentId: leaf, agentTitle: leaf ? name(agents[leaf]) : null, agentState: leaf ? agents[leaf]?.state ?? null : null, jobEnded: !!(leaf && agents[leaf]?.jobEnded), stoppedAt: rec.stoppedAt, level: rec.level, from: null };
-      if (now - Date.parse(rec.stoppedAt) < stopMs) { allQuiet = false; continue; }
+      const task: WakeTask = { workspaceId: w.id, taskId: o.id, title: o.title, agentId: leaf, agentTitle: leaf ? name(agents[leaf]) : null, agentState: leaf ? agents[leaf]?.state ?? null : null, jobEnded: !!(leaf && agents[leaf]?.jobEnded), stoppedAt: rec.stoppedAt, level: rec.level, from: null, status: o.status, prs: o.afterPrs.flatMap(k => w.prs.find(p => p.key === k) ?? []).filter(p => !prSettled(p)).map(p => prFacts(p, w.prs)) };
+      if (now - Math.max(Date.parse(rec.stoppedAt), rec.wakeFrom ? Date.parse(rec.wakeFrom) : 0) < stopMs) { allQuiet = false; continue; }
       quietTasks.push({ rec, task });
       if (rec.lastAt && now - Date.parse(rec.lastAt) < escalateMs) continue;
       const ladder = wakeLadder(o, leaf, agents, w.mainAgentId);
@@ -212,20 +279,22 @@ export function planWakes(workspaces: readonly Workspace[], saved: WakeBook, set
   const send = (kind: Wake["kind"], w: Workspace, to: string, tasks: WakeTask[], open?: number) => {
     const agents = w.taskAgents as Readonly<Record<string, MoverAgent>>;
     (book.sent[to] ??= []).push(at);
-    wakes.push({ workspaceId: w.id, to, toTitle: agents[to]?.title?.trim() || null, kind, tasks, text: wakeText(kind, tasks, now, open), messageId: `wake-${id8(to)}-${now.toString(36)}`, at });
+    wakes.push({ workspaceId: w.id, to, toTitle: agents[to]?.title?.trim() || null, kind, tasks, text: wakeText(kind, tasks, now, open), messageId: `wake-${id8(to)}-${w.id}-${now.toString(36)}`, at });
   };
   const mark = (d: Pick<Due, "rec" | "to" | "step">) => { d.rec.level = d.step + 1; d.rec.lastAt = at; d.rec.lastTo = d.to; delete d.rec.held; };
 
-  // Nothing moves any open task: one list to the main agent, at most once per nothingMovesHours. Its own due wakes fold in.
+  // Nothing moves any open task: one list to the main agent, each task once per stop, at most once per nothingMovesHours.
+  // Its own due wakes fold in.
   for (const q of quiet) {
     const main = q.w.mainAgentId;
     const last = q.w.id in book.main ? Date.parse(book.main[q.w.id]!) : NaN;
-    if (!main || Number.isFinite(last) && now - last < settings.nothingMovesHours * HOUR) continue;
+    const news = q.tasks.filter(t => !t.rec.toldMain);
+    if (!news.length || !main || Number.isFinite(last) && now - last < settings.nothingMovesHours * HOUR) continue;
     const a = (q.w.taskAgents as Readonly<Record<string, MoverAgent>>)[main];
     if (!a || a.state === "archived" || a.paused || capped(main)) continue;
     book.main[q.w.id] = at;
-    for (const t of q.tasks) t.rec.toldMain = at;
-    send("nothing-moves", q.w, main, q.tasks.map(t => t.task), q.open);
+    for (const t of news) t.rec.toldMain = at;
+    send("nothing-moves", q.w, main, news.map(t => t.task), q.open);
   }
   // One wake per agent per workspace and pass, every due task listed; over the cap they wait and fold into the next.
   const groups = new Map<string, Due[]>();
@@ -236,7 +305,7 @@ export function planWakes(workspaces: readonly Workspace[], saved: WakeBook, set
   for (const g of groups.values()) {
     const { w, to } = g[0]!;
     if (capped(to)) { for (const d of g) hold(d.rec, { workspaceId: w.id, taskId: d.o.id, to, why: "capped" }); continue; }
-    for (const d of g) mark(d);
+    for (const d of g) { mark(d); if (to === w.mainAgentId) d.rec.toldMain = at; }
     send("owner", w, to, g.map(d => d.task));
   }
   for (const id of Object.keys(book.main)) if (!workspaces.some(w => w.id === id)) delete book.main[id];

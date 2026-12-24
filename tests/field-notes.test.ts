@@ -30,7 +30,7 @@ test("agent-text-has-one-home: update_obligation's reply says the trigger and co
     return compact("update_obligation", args, await run("follow.obligation", { agentId: FIXTURE.agentId, ...args })) as { note?: string };
   };
 
-  // This test is about the field rules; the third open task would add the coordination band note (its own test).
+  // This test is about the field rules; a file several tasks change would add its own note (tests/coordination-lanes.test.ts).
   await run("follow.set-feature", { id: "coordination", on: false });
   const plain = await update({});
   // parked-names-its-wake: a waiting task with nothing named to wake it carries the one teach note, no field rules.

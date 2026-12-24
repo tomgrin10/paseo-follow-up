@@ -236,6 +236,8 @@ export const obligationSchema = lazySchema(() => z.object({
    * earliest a PR-made due fact nudges it again. ISO time.
    */
   recheckAt: z.string().optional(),
+  /** The re-check date an agent chose itself, while it is still `recheckAt`: only that one holds a wake (waitsNow). */
+  recheckChosen: z.string().optional(),
   /**
    * While blocked on the developer: when it became blocked with its current ask (ISO). Its card takes this as its asked
    * time, so a card made later (a-task-ask-is-always-answerable: at load, for a resting workspace) keeps the ask's age.
@@ -289,6 +291,11 @@ export const obligationSchema = lazySchema(() => z.object({
    * (`actorBy` form). It counts as a change, so the task is quiet again only after another period.
    */
   kept: z.object({ at: z.string(), by: z.string().max(200) }).optional(),
+  /**
+   * the-task-is-the-report (shared/task-updates.ts): the last update by anyone but the main agent, until the main agent
+   * hears it: when, by whom (null: Follow-up closed it), and since when an unheard update leaves something to do.
+   */
+  unheard: z.object({ at: z.string(), by: idSchema.nullable(), wakeAt: z.string().optional() }).optional(),
   /** every-developer-turn-has-a-disposition: the developer turns (4 hex characters) this task records, oldest first, at most 10. */
   turns: z.array(z.string().max(8)).max(10).optional(),
 }));

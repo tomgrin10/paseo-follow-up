@@ -6,7 +6,8 @@
    this press's own `/compact`, found in the chat by its ids, says how compacting went: never an older one, never another
    turn, and never a completed turn whose text says it failed (that turn, Smart Session's too, isn't the agent finishing), nor an
    error about an earlier, stopped message (invariant 1300: its turn goes on). A compaction that failed or was given up sends none of it,
-   takes back a `/compact` still queued and says so; the next try finds it in the chat again, under ids of its own press
+   takes back a `/compact` still queued and says so; one Follow-up can't even start is given up in time too, and a message
+   too long to queue goes as its beginning and says it was cut; the next try finds it in the chat again, under ids of its own press
    (else it sent nothing). Codex shows a failed one as completed with the error right behind it, so completed alone is read
    once more. `follow.full-conversation` tells Smart Session whether there is a card and which `/compact` was Follow-up's,
    so nothing is said or sent by both. `/compact` and a

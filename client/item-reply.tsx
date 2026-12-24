@@ -20,7 +20,7 @@ import { withAlpha } from "./theme";
 import { NoteLink } from "./note-link";
 import { clearDraft, useDraft } from "./question-draft";
 import { setImages } from "./reply-draft";
-import { ImageField, useImageAttachments } from "./image-attach";
+import { ImageField, sendable, useImageAttachments, wordsToSend } from "./image-attach";
 import { DictatedField } from "./dictation";
 import { PRIMARY_FORM } from "./dock";
 import { putInField } from "./field-handoff";
@@ -129,16 +129,16 @@ function OpenForm({ reply, theme, compact, style }: { reply: ItemReplyOf; theme:
   const [error, setError] = useState<string | null>(null);
   const [denied, setDenied] = useState(false);
   const found = reply.secret ? keyIn(words, reply.secret.name) : null;
-  const ready = !!words.trim() && !busy && !img.blocked && !found;
+  const ready = sendable(words, img) && !busy && !found;
   // The kept copy goes here, not through the field's own save: closing the form unmounts it first.
   const dropImages = () => { img.clear(); if (!reply.secret) setImages(key, []); };
   const press = async () => {
     if (!ready) return;
     setBusy(true); setError(null);
     let gone = denied;
-    const images = img.uploads();
+    const images = img.uploads(), said = wordsToSend(words, img, "message");
     const go = async () => {
-      const to = await send(reply, words, images);
+      const to = await send(reply, said, images);
       if (images) dropImages();
       clearDraft(key, { words });
       // Words typed in another copy meanwhile keep the field open.
@@ -167,7 +167,7 @@ function OpenForm({ reply, theme, compact, style }: { reply: ItemReplyOf; theme:
       <ImageField model={img} theme={theme} compact={compact}>
         <DictatedField theme={theme} compact={compact} accessibilityLabel={tr("needsYou.itemReply.yourReplyTo", { title: reply.title })} placeholder={tr(reply.deny ? "needsYou.itemReply.sayWhatToDoInstead" : "needsYou.itemReply.yourReply")} placeholderTextColor={c.foregroundMuted}
           autoFocus multiline maxLength={REPLY_MAX} value={words} editable={!busy} onChangeText={(v: string) => setDraft({ words: v })}
-          style={{ minHeight: compact ? 66 : 58, paddingHorizontal: 10, paddingVertical: 8, borderRadius: 8, borderWidth: 1, borderColor: words.trim() ? c.border : withAlpha(c.accent, 0.7), color: c.foreground, backgroundColor: c.surface0, fontSize: 14, lineHeight: 20, textAlignVertical: "top" }} />
+          style={{ minHeight: compact ? 66 : 58, paddingHorizontal: 10, paddingVertical: 8, borderRadius: 8, borderWidth: 1, borderColor: words.trim() || img.images.length ? c.border : withAlpha(c.accent, 0.7), color: c.foreground, backgroundColor: c.surface0, fontSize: 14, lineHeight: 20, textAlignVertical: "top" }} />
       </ImageField>
       {!!found && <View accessibilityRole="alert" style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 8 }}>
         <Text style={[t.meta, { flexShrink: 1, color: c.foreground }]}>{tr("needsYou.itemReply.looksLikeTheSecret")}{tooLong ? ` ${tr("needsYou.itemReply.tooLongForTheField", { max: FIELD_VALUE_MAX })}` : ""}</Text>

@@ -152,12 +152,15 @@ export function latestPrompt(items: unknown[]): { message: Message; sender: Mess
  * call; only a developer's own words stay a user message. If the previous turn's output comes before any prompt, the
  * new prompt isn't in the tail yet: unknown, so nothing is answered on a guess.
  */
-export function turnPrompt(items: unknown[]): { message: Message | null; from: "agent" | "schedule" | null } {
+export function turnPrompt(items: unknown[]): { message: Message | null; from: "agent" | "schedule" | null; /** The agent that wrote it, when another agent did. */ by?: string } {
   for (let i = items.length - 1; i >= 0; i--) {
-    const item = (forwardNote(items[i]) ?? items[i]) as { type?: string; name?: string; callId?: string; text?: unknown; agentMessage?: { text?: unknown }; messageId?: string; clientMessageId?: string } | null;
+    const item = (forwardNote(items[i]) ?? items[i]) as { type?: string; name?: string; callId?: string; text?: unknown; agentMessage?: { text?: unknown; sender?: { id?: unknown } }; messageId?: string; clientMessageId?: string } | null;
     if (!item || typeof item !== "object") continue;
-    if (item.type === "user_message" && typeof item.text === "string") return { message: { text: item.text, messageId: item.messageId ?? null, clientMessageId: item.clientMessageId ?? null }, from: null };
-    if (isAgentNote(item)) return { message: null, from: "agent" };
+    if (item.type === "user_message" && typeof item.text === "string") {
+      const sender = messageSender(item.text);
+      return { message: { text: item.text, messageId: item.messageId ?? null, clientMessageId: item.clientMessageId ?? null }, from: null, ...(sender.kind === "agent" && sender.agentId ? { by: sender.agentId } : {}) };
+    }
+    if (isAgentNote(item)) { const by = item.agentMessage?.sender?.id; return { message: null, from: "agent", ...(typeof by === "string" ? { by } : {}) }; }
     if (item.type === "tool_call" && item.name === "heartbeat" && item.callId?.startsWith("paseo-system:")) return { message: null, from: "schedule" };
     if (item.type === "assistant_message" || item.type === "tool_call") return { message: null, from: null };
   }
