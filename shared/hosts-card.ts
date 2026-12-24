@@ -1,6 +1,6 @@
 import type { Tr } from "./i18n";
 import { compareVersions } from "./version";
-import { selfUpdates, sentence, switchLine, type UpdatesView } from "./updates";
+import { REVIEWED_LINE, selfUpdates, sentence, type UpdatesView } from "./updates";
 import { cacheAge } from "./cache-age";
 import { syncedLine } from "./settings-sync";
 
@@ -27,7 +27,7 @@ export type HostFacts = {
   assistant: boolean;
   /** A Follow-up copy on this page is placed on this host. */
   copy: boolean;
-  view: Pick<UpdatesView, "version" | "installKind" | "phase" | "mode"> | null;
+  view: Pick<UpdatesView, "version" | "installKind" | "phase" | "mode" | "catalog"> | null;
   /** The version the app last saw it run, and when (from the summary its copies keep), for an offline host. */
   lastSeen: { version: string; at: number } | null;
 };
@@ -41,7 +41,8 @@ const pendingOf = (v: NonNullable<HostFacts["view"]>): string | null => {
 /**
  * The one version every host updates to: the newest any host runs or has been offered on your channel (a phase on its
  * way to it). Never a downgrade: a host already past it is left alone. Installs that can't update themselves count for
- * what they run, never for an offer. Null when no host answered.
+ * what they run, never for an offer. Null when no host answered. A copy from Paseo's plugin list has a target of its own
+ * (`goalOf`): it goes only to the version the list has reviewed, whatever the other hosts run.
  */
 export function targetVersion(hosts: readonly HostFacts[]): string | null {
   let best: string | null = null;
@@ -53,8 +54,14 @@ export function targetVersion(hosts: readonly HostFacts[]): string | null {
   return best;
 }
 
+/** The version this host's Update installs: the shared target, or for a plugin-list copy the version its own list offers. */
+export function goalOf(h: HostFacts, target: string | null): string | null {
+  return h.view?.catalog ? pendingOf(h.view) ?? h.view.version : target;
+}
+
 /** A host the card's Update reaches now: online, its copy answered, self-updating, behind the target, not already installing. */
-export function canUpdate(h: HostFacts, target: string | null): boolean {
+export function canUpdate(h: HostFacts, shared: string | null): boolean {
+  const target = goalOf(h, shared);
   if (!target || !h.online || !h.copy || !h.view || !selfUpdates(h.view.installKind)) return false;
   if (compareVersions(h.view.version, target) >= 0) return false;
   const k = h.view.phase.kind;
@@ -93,9 +100,11 @@ export function hostRow(h: HostFacts, target: string | null, now: number, t: Tr,
   // U7: an install that can't update itself says so and is never offered Update (Update all skips it).
   if (!selfUpdates(v.installKind)) return { ...base, tone: "muted", line: t("settings.hosts.pinned", { version: v.version, source: INSTALLED_FROM[v.installKind] }) };
   const p = v.phase;
-  const goal = target ?? v.version;
+  const goal = goalOf(h, target) ?? v.version;
   const behind = compareVersions(v.version, goal) < 0;
-  if (behind) base.hint = switchLine(v.installKind);
+  if (behind && v.catalog) base.hint = REVIEWED_LINE;
+  // An older Follow-up on that host still switches a plugin-list copy to npm: say so (invariant 468).
+  else if (behind && v.installKind === "registry") base.hint = "This update moves that copy from Paseo's plugin list to npm.";
   switch (p.kind) {
     case "installing": return { ...base, behind: true, line: t("settings.hosts.installing", { target: p.version }) };
     case "settling": return { ...base, line: t("settings.hosts.settling", { version: p.version, from: p.from }) };

@@ -16,7 +16,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useOptimisticSetting } from "./optimistic-setting";
 import { agentSettingsRpc, dismissUpdateNoticeRpc, installUpdateRpc, retryMoveRpc, setUpdatesRpc, updatesRpc } from "../shared/contracts";
 import { moveLine } from "../shared/plugin-move";
-import { MODE_HINT, MODE_LABEL, REINSTALL_COMMAND, UPDATE_MODES, WHATS_NEW_LABEL, channelHint, checkedText, copyCommand, selfUpdates, sourceLine, statusCopy, switchLine, updatesDisabledHint, versionMark, whatsNewHint, type StatusAction, type UpdateMode, type UpdatesChange, type UpdatesView } from "../shared/updates";
+import { MODE_HINT, MODE_LABEL, REINSTALL_COMMAND, UPDATE_MODES, WHATS_NEW_LABEL, channelHint, checkedText, copyCommand, NPM_MOVE, REVIEWED_LINE, npmMoveConfirm, selfUpdates, statusCopy, updatesDisabledHint, versionMark, whatsNewHint, type StatusAction, type UpdateMode, type UpdatesChange, type UpdatesView } from "../shared/updates";
 import type { SettingsCategory } from "../shared/settings-nav";
 import type { Channel } from "../shared/version";
 import { Button, errorText, space, text, useNow, type Theme } from "./kit";
@@ -55,8 +55,9 @@ export function UpdateNotice({ theme, compact, openSettings }: { theme: Theme; c
   const n = query.data?.notice;
   if (!n) return null;
   const rolled = n.kind === "rolled-back";
-  const title = rolled ? `Update to ${n.version} failed, rolled back` : `Follow-up ${n.version} is available`;
-  const detail = rolled ? `You're on ${n.from} again. Nothing to do.` : ["Installing reloads Follow-up for a few seconds.", switchLine(query.data?.installKind)].filter(Boolean).join(" ");
+  const listed = query.data?.catalog;
+  const title = rolled && listed ? `${n.version} had a problem, so Follow-up went back to ${n.from}` : rolled ? `Update to ${n.version} failed, rolled back` : `Follow-up ${n.version} is available`;
+  const detail = rolled ? listed?.parked ? "Nothing to do. This copy comes from npm until Paseo's plugin list has a newer version." : `You're on ${n.from} again. Nothing to do.` : `${listed ? `${REVIEWED_LINE} ` : ""}Installing reloads Follow-up for a few seconds.`;
   return <View accessibilityRole="summary" style={{ marginHorizontal: compact ? space(true).gutter : 24, marginTop: 8, marginBottom: 4, borderRadius: 8, borderWidth: 1,
     borderColor: rolled ? withAlpha(c.statusWarning, 0.6) : c.border, backgroundColor: c.surface1, paddingHorizontal: 12, paddingVertical: 10, gap: 8 }}>
     <View style={{ flexDirection: "row", alignItems: "flex-start", gap: 10 }}>
@@ -192,7 +193,6 @@ function StatusCard({ view, theme, compact, onWhatsNew }: { view: UpdatesView; t
       <VersionNotes note={pending[0]!} theme={theme} max={6} />
       {pending.length > 1 && <Text style={t.small}>{`and ${pending.length - 1} earlier version${pending.length === 2 ? "" : "s"} since yours`}</Text>}
     </View>}
-    <SourceLine view={view} theme={theme} compact={compact} />
   </View>;
 }
 
@@ -210,13 +210,26 @@ function MoveLine({ view, theme, compact }: { view: UpdatesView; theme: Theme; c
   </View>;
 }
 
-/** A registry install's one line on what installing an update changes (invariant 468). Nothing for other installs. */
-function SourceLine({ view, theme, compact }: { view: UpdatesView; theme: Theme; compact: boolean }) {
-  const t = text(theme.colors);
-  const line = sourceLine(view);
-  if (!line) return null;
-  // Inside the status card, on its text column (the 16 px icon plus its 10 px gap), so it reads as the card's own note.
-  return <Text style={[t.small, { marginTop: compact ? 12 : 10, paddingLeft: 26 }]}>{line}</Text>;
+/**
+ * Move to npm, for a copy from Paseo's plugin list (invariant 468): the one way it leaves the list, said before it
+ * happens. Its own row, not the channel: the channel is the same on every host, and this moves only this copy.
+ */
+function NpmMove({ view, theme, compact }: { view: UpdatesView; theme: Theme; compact: boolean }) {
+  const c = theme.colors; const t = text(c);
+  const install = useRpc(installUpdateRpc); const cache = useQueryClient(); const toast = useToast();
+  const [confirm, setConfirm] = useState(false);
+  const run = useMutation({ mutationFn: () => install({ npm: true }), onSuccess: v => { setConfirm(false); cache.setQueryData(updatesKey, v); }, onError: e => toast.error(errorText(e)) });
+  if (!confirm) return <SettingsAction label={NPM_MOVE.label} hint={NPM_MOVE.hint} actionLabel={NPM_MOVE.action} onPress={() => setConfirm(true)} />;
+  return <View testID="follow-up-npm-move" style={{ paddingHorizontal: 16, paddingVertical: 12, gap: 10, borderTopWidth: 1, borderTopColor: c.border }}>
+    <View style={{ gap: 2 }}>
+      <Text style={t.label}>Move this copy to npm?</Text>
+      <Text style={t.meta}>{npmMoveConfirm(view)}</Text>
+    </View>
+    <View style={{ flexDirection: compact ? "column" : "row", gap: 8 }}>
+      <Button title={NPM_MOVE.action} kind="primary" theme={theme} compact={compact} loading={run.isPending} onPress={() => run.mutate()} />
+      <Button title="Cancel" kind="ghost" theme={theme} compact={compact} onPress={() => setConfirm(false)} />
+    </View>
+  </View>;
 }
 
 const HISTORY_RESULT: Record<string, string> = { updated: "Updated", "rolled-back": "Rolled back", failed: "Failed", skipped: "Skipped" };
@@ -254,9 +267,10 @@ export function UpdatesSections({ theme, compact, hostLabel }: { theme: Theme; c
         {/* Never hidden (invariant 469): an install that can't update itself shows both, disabled, with why. */}
         <SettingsSelect<UpdateMode> label={!multi ? "When a new version is out" : tr("settings.hosts.modeEvery")} hint={updatable ? MODE_HINT[view.mode] : updatesDisabledHint(view)} value={view.mode} disabled={!updatable}
           options={UPDATE_MODES.map(m => ({ value: m, label: MODE_LABEL[m] }))} onValueChange={mode => save.mutate({ mode })} />
-        <SettingsSelect<Channel> label="Channel" hint={updatable ? channelHint(view) : updatesDisabledHint(view)} value={view.channel} disabled={!updatable}
+        <SettingsSelect<Channel> label="Channel" hint={updatable ? channelHint(view) : updatesDisabledHint(view)} value={view.channel} disabled={!updatable || !!view.catalog}
           options={[{ value: "stable", label: "Stable" }, { value: "beta", label: "Beta" }]}
           onValueChange={channel => save.mutate({ channel }, { onSuccess: () => toast.show(channel === "stable" ? "Switched to Stable. Nothing changes until a newer stable is out." : "Switched to Beta. The next check looks for betas.") })} />
+        {view.catalog && <NpmMove view={view} theme={theme} compact={compact} />}
         <SettingsSwitch label={WHATS_NEW_LABEL} hint={whatsNewHint(view.enable_whats_new)} value={view.enable_whats_new} onValueChange={enable_whats_new => save.mutate({ enable_whats_new })} />
         <SettingsAction label="Release notes" hint={`Every version up to ${view.version}, newest first.`} actionLabel="See all" onPress={() => setSheet(true)} />
       </SettingsCard>
@@ -297,10 +311,10 @@ export function UpdatesStep({ theme, compact }: { theme: Theme; compact: boolean
         selected={view.mode === card.mode} disabled={!updatable} onPress={() => view.mode !== card.mode && save.mutate({ mode: card.mode })} />)}
     </OptionList>
     <SettingsCard>
-      <SettingsSelect<Channel> label="Channel" hint={updatable ? channelHint(view) : updatesDisabledHint(view)} value={view.channel} disabled={!updatable}
+      <SettingsSelect<Channel> label="Channel" hint={updatable ? channelHint(view) : updatesDisabledHint(view)} value={view.channel} disabled={!updatable || !!view.catalog}
         options={[{ value: "stable", label: "Stable" }, { value: "beta", label: "Beta" }]} onValueChange={channel => save.mutate({ channel })} />
     </SettingsCard>
-    {sourceLine(view) && <Text style={t.small}>{sourceLine(view)}</Text>}
+    {view.catalog && <Text style={t.small}>{NPM_MOVE.hint}</Text>}
     <Text style={t.small}>Follow-up only installs versions npm confirms were built from github.com/tomgrin10/paseo-follow-up.</Text>
   </View>;
 }

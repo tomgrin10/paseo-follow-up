@@ -8,7 +8,7 @@ import { Button, errorText, text, useNow, type Theme } from "./kit";
 import { useText } from "./i18n";
 import { SkeletonText, skeletonColor } from "./motion";
 import { hostsSeenRpc, installUpdateRpc, updatesRpc } from "../shared/contracts";
-import { canUpdate, hostRow, hostsSeen, lastSeenOf, seenKey, targetVersion, updateAllHosts, type HostFacts, type HostRow } from "../shared/hosts-card";
+import { canUpdate, goalOf, hostRow, hostsSeen, lastSeenOf, seenKey, targetVersion, updateAllHosts, type HostFacts, type HostRow } from "../shared/hosts-card";
 import type { UpdatesView } from "../shared/updates";
 import { updatesKey } from "./release-notes";
 
@@ -76,7 +76,7 @@ export function HostsCard({ hosts, ownId, assistantId, title, lines, notice, the
     if (!h?.rpc || !f?.view || !target) return;
     const anyway = row.action === "update-anyway";
     // Every host lands on one version: Update now installs the target too, not an older one the host was waiting on.
-    const version = target;
+    const version = goalOf(f, target) ?? target;
     setBusy(row.hostId);
     install(h, version, anyway)
       .then(() => toast.show(tr("settings.hosts.sent", { host: h.label, target: version }), { variant: "success" }))
@@ -85,7 +85,7 @@ export function HostsCard({ hosts, ownId, assistantId, title, lines, notice, the
   const updateAll = () => {
     if (!target) return;
     setBusy("all");
-    Promise.allSettled(behind.map(f => install(hosts.find(h => h.hostId === f.hostId)!, target, false))).then(out => {
+    Promise.allSettled(behind.map(f => install(hosts.find(h => h.hostId === f.hostId)!, goalOf(f, target) ?? target, false))).then(out => {
       const failed = out.find(o => o.status === "rejected") as PromiseRejectedResult | undefined;
       if (failed) toast.error(errorText(failed.reason)); else toast.show(tr("settings.hosts.sentAll", { count: behind.length, target }), { variant: "success" });
     }).finally(() => setBusy(null));
@@ -113,7 +113,7 @@ export function HostsCard({ hosts, ownId, assistantId, title, lines, notice, the
         </View>
         {r.action && canUpdate(facts[i]!, target) || r.action === "update-anyway"
           ? <Button testID={`follow-up-hosts-update-${r.hostId}`} theme={theme} compact={compact} kind={r.action === "update" && behind.length < 2 ? "primary" : "secondary"}
-            title={actionTitle(r.action)} accessibilityLabel={r.action === "update" ? tr("settings.hosts.updateLabel", { host: r.label, target: target ?? "" }) : undefined}
+            title={actionTitle(r.action)} accessibilityLabel={r.action === "update" ? tr("settings.hosts.updateLabel", { host: r.label, target: goalOf(facts[i]!, target) ?? "" }) : undefined}
             accessibilityHint={r.action === "update-anyway" ? tr("settings.hosts.anywayHint") : undefined}
             loading={busy === r.hostId} disabled={!!busy} onPress={() => act(r)} />
           : null}

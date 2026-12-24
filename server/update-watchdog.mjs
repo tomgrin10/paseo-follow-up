@@ -6,7 +6,7 @@
 // version fails to load, reports an error, or never reports in, it installs the old version again the same way.
 // Every step goes to updates.jsonl, which Settings → General reads. Plain JavaScript with no dependencies besides
 // Paseo's own daemon client (its path comes from the worker), so it runs whichever Follow-up version is installed.
-import { appendFile, cp, readFile, rm, stat, writeFile } from "node:fs/promises";
+import { appendFile, cp, readFile, rename, rm, stat, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { createRequire } from "node:module";
 import { realpathSync } from "node:fs";
@@ -53,6 +53,11 @@ const installedFrom = row => {
 /** The terminal reason when the installer finds someone else's install. */
 export const leftAlone = row => `Follow-up is now installed from ${installedFrom(row)}, so the installer left it alone.`;
 
+/** How long the installer waits for Paseo to come back when it goes away between a remove and its install. */
+export const RECONNECT_MS = 5 * 60_000;
+/** Files in plugin-data/follow-up: the settings kept across a reinstall, "a reinstall is under way", "on npm for now". */
+export const SETTINGS_COPY = "plugin-settings.before-switch", SWITCH_PENDING = "switch-pending.json", CATALOG_HOME = "catalog-home.json";
+
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
 /** A watchdog DaemonClient's options, rebuilt at each connect; passwords come from the env it inherits. */
 export function jobClientOptions(job, clientId) {
@@ -65,18 +70,21 @@ const clip = (text, n = 300) => String(text ?? "").replace(/\s+/g, " ").trim().s
  * `job.timing` ({ probationMs, loadTimeoutMs, watchEveryMs }) shortens the watch for the isolated update harness only.
  * `io` is injectable for tests: { connect(), now(), sleep(ms), integrityOf(row) }.
  *
- * A registry install (Paseo's plugin list; `job.registry` is present, `{ url, id }` or null) can't take a version Paseo's
- * list hasn't pinned: Paseo refuses an update target for it. So the update switches it to npm under the same id
- * (`switchInstall`): save its plugin settings (Paseo deletes them on remove), remove it, put the settings back, install
- * `npm:<packageName>@<to>`, check the installed artifact is the one Follow-up checked, then the same probation. Going
- * back reinstalls from the same registry (owner/slug, then host/owner/slug), else `npm:<packageName>@<from>`.
- * plugin-data is never touched, so tracked work stays. Invariant 468.
+ * `job.registry` ({ url, id }) is there when the copy belongs to Paseo's plugin list (invariant 468). `job.route` says how:
+ *   "catalog": the ordinary update. Paseo installs its list's reviewed version; the copy stays a plugin-list install.
+ *   "return":  Follow-up had put the copy on npm after a bad version; this reinstalls it from the plugin list.
+ *   none:      the developer chose Move to npm.
+ * The last two remove and reinstall under the same id (`switchInstall`). Going back (`switchBack`) can't ask the plugin
+ * list for the old version, since it only has the new one. So it installs the old version from npm, only when npm serves
+ * the very file that ran before (its hash is read from Paseo's lockfile before the update, and compared before anything
+ * is removed), and leaves catalog-home.json: "on npm for now". plugin-data is never touched, so tracked work stays.
  */
 export async function run(job, io = {}) {
   const now = io.now ?? Date.now;
   const timing = job.timing ?? {};
   const wait = io.sleep ?? sleep;
   const switching = job.registry !== undefined;
+  const route = switching ? job.route ?? "npm" : null;
   const log = event => appendFile(join(job.directory, "updates.jsonl"), `${JSON.stringify({ at: now(), from: job.from, to: job.to, ...event })}\n`, { mode: 0o600 });
   const connect = io.connect ?? (async () => {
     const { DaemonClient } = createRequire(import.meta.url)(job.clientEntry);
@@ -97,26 +105,32 @@ export async function run(job, io = {}) {
   /** preview + apply to `version`; `expect` pins the reviewed artifact. Returns null or the reason it failed. */
   const install = async (version, expect) => {
     const c = await daemon();
-    const previews = await c.previewPluginUpdates({ pluginId: job.pluginId, target: { kind: "npm", version } });
+    // Paseo refuses a target for a plugin-list install: it offers the list's reviewed version, which must be the checked one.
+    const previews = await c.previewPluginUpdates({ pluginId: job.pluginId, ...(route === "catalog" ? {} : { target: { kind: "npm", version } }) });
     const preview = previews.find(p => p.id === job.pluginId);
     if (!preview) return "Paseo doesn't list Follow-up.";
     if (preview.outcome === "error") return clip(preview.error) || "Paseo couldn't prepare it.";
     if (preview.outcome === "current") return null;
     if (preview.outcome !== "update" || !preview.proposal) return `Paseo can't update this install (${preview.outcome}).`;
     const target = preview.proposal.target;
-    if (expect && (target.kind !== "npm" || target.integrity !== expect.integrity || target.resolved !== expect.tarball)) return "npm now serves a different file than the one Follow-up checked.";
+    if (route === "catalog" && (target.kind !== "npm" || target.version !== version || target.integrity !== expect.integrity)) return "Paseo's plugin list now has a different file than the one Follow-up checked.";
+    if (route !== "catalog" && expect && (target.kind !== "npm" || target.integrity !== expect.integrity || target.resolved !== expect.tarball)) return "npm now serves a different file than the one Follow-up checked.";
     const [result] = await c.applyPluginUpdates([preview.proposal]);
     if (!result || result.outcome !== "updated") return clip(result?.error) || "Paseo couldn't install it.";
     return null;
   };
 
-  // ── The switch from a registry install to npm ──
+  // ── Reinstalling: a plugin-list install to npm, and back ──
   const settingsDir = job.settingsRoot ? join(job.settingsRoot, job.pluginId) : null;
-  const settingsCopy = join(job.directory, "plugin-settings.before-switch");
+  const settingsCopy = join(job.directory, SETTINGS_COPY);
+  const pendingFile = join(job.directory, SWITCH_PENDING), homeFile = join(job.directory, CATALOG_HOME);
   const saveSettings = io.saveSettings ?? (async () => {
     if (!settingsDir || !await stat(settingsDir).then(() => true, () => false)) return;
+    // Copied beside, then swapped in: a stop halfway never leaves half a copy as the only one.
+    await rm(`${settingsCopy}.new`, { recursive: true, force: true });
+    await cp(settingsDir, `${settingsCopy}.new`, { recursive: true, preserveTimestamps: true });
     await rm(settingsCopy, { recursive: true, force: true });
-    await cp(settingsDir, settingsCopy, { recursive: true, preserveTimestamps: true });
+    await rename(`${settingsCopy}.new`, settingsCopy);
   });
   const restoreSettings = io.restoreSettings ?? (async () => {
     if (!settingsDir || !await stat(settingsCopy).then(() => true, () => false)) return;
@@ -129,35 +143,103 @@ export async function run(job, io = {}) {
     const lock = await readFile(join(row.path.slice(0, i), "package-lock.json"), "utf8").then(JSON.parse, () => null);
     return lock?.packages?.[`node_modules/${job.packageName}`]?.integrity ?? null;
   });
+  /** The hash npm serves for a version now, or null when npm doesn't say (asked three times). */
+  const npmIntegrity = io.npmIntegrity ?? (async version => {
+    for (let i = 0; i < 3; i++) {
+      if (i) await wait(3_000);
+      try {
+        const res = await fetch(`${job.npmRegistry}${job.packageName}/${encodeURIComponent(version)}`, { signal: AbortSignal.timeout(20_000) });
+        if (res.ok) return (await res.json())?.dist?.integrity ?? null;
+        if (res.status === 404) return null;
+      } catch { /* ask again */ }
+    }
+    return null;
+  });
   const ownRow = async () => (await retry(c => c.listPlugins())).find(p => p.id === job.pluginId) ?? null;
+  // Paseo can restart between a remove and its install. The answer to a call it dropped is what its list says once it's
+  // back, for up to five minutes: `landed(row)` tells whether the call went through.
+  const lost = e => dropped(e) && !/^Request failed/.test(String(e?.message ?? e));
+  const settled = async (action, landed) => {
+    const until = now() + (timing.reconnectMs ?? RECONNECT_MS);
+    for (;;) {
+      try { return await action(await daemon()); } catch (e) {
+        if (!lost(e)) throw e;
+        await drop();
+        for (;;) {
+          const row = await ownRow().then(r => ({ r }), () => null);
+          if (row) { if (landed(row.r)) return; break; }
+          await drop();
+          if (now() >= until) throw e;
+          await wait(2_000);
+        }
+        if (now() >= until) throw e;
+      }
+    }
+  };
   /** Remove whatever runs under the id (if anything), with its settings put back for the next install. */
   const clear = async () => {
-    const row = await ownRow().catch(() => null);
+    const row = await settled(async c => (await c.listPlugins()).find(p => p.id === job.pluginId) ?? null, () => false);
     if (row && !fromNpm(row)) throw new Error(leftAlone(row));
-    if (row) await retry(c => c.removePlugin(job.pluginId));
+    // On disk before the remove: if this installer stops here, the next Follow-up start puts the settings back.
+    await writeFile(pendingFile, JSON.stringify({ at: now() }), { mode: 0o600 });
+    if (row) await settled(c => c.removePlugin(job.pluginId), r => !r);
     await restoreSettings();
   };
-  const installSource = source => retry(c => c.installPluginSource({ source }));
+  const installSource = async source => { await settled(c => c.installPluginSource({ source }), r => !!r); await rm(pendingFile, { force: true }); };
+  /** Installs what the plugin list has now: the bare id, then host/owner/slug. */
+  const installFromCatalog = async () => {
+    let last = null;
+    for (const source of registrySources(job.registry)) {
+      try { await installSource(source); return; } catch (e) { last = e; await clear(); }
+    }
+    throw last ?? new Error("Nothing to reinstall from.");
+  };
   /** The switch itself. Returns null, or why it failed; `removed` tells the caller the old install is gone. */
   const switchInstall = async state => {
     await saveSettings();
-    await retry(c => c.removePlugin(job.pluginId));
+    await clear();
     state.removed = true;
-    await restoreSettings();
-    await installSource(`npm:${job.packageName}@${job.to}`);
-    const installed = await integrityOf(await ownRow());
-    if (installed !== job.integrity) return { rollback: "npm now serves a different file than the one Follow-up checked." };
+    if (route === "return") await installFromCatalog(); else await installSource(`npm:${job.packageName}@${job.to}`);
+    state.removed = false;
+    const row = await ownRow().catch(() => null);
+    if (await integrityOf(row).catch(() => null) !== job.integrity) return { rollback: `${route === "return" ? "Paseo's plugin list" : "npm"} now serves a different file than the one Follow-up checked.` };
+    if (route === "return" && row?.installation?.identity?.registry?.id !== job.registry.id) return { rollback: "Paseo didn't install it from its plugin list." };
     return null;
   };
-  /** Back to how it was installed: the same registry, else the old version from npm. Null, or why that failed too. */
-  const switchBack = async () => {
-    try { await clear(); } catch (e) { return clip(e?.message ?? e); }
-    const sources = [...(job.registry ? registrySources(job.registry) : []), `npm:${job.packageName}@${job.from}`];
-    let last = null;
-    for (const source of sources) {
-      try { await installSource(source); return null; } catch (e) { last = clip(e?.message ?? e); await clear().catch(() => undefined); }
-    }
-    return last ?? "Nothing to reinstall from.";
+  /**
+   * Back to the old version. Null, or `{ why, stayed }`: why it couldn't, and whether the new version is still installed.
+   * `gone`: nothing is installed right now, so something has to go in whatever npm says.
+   */
+  const switchBack = async (oldIntegrity, gone) => {
+    let removed = gone;
+    const catalogAgain = async why => {
+      // Never end with no Follow-up: what the plugin list has now is better than nothing.
+      try { await clear(); removed = true; await rm(homeFile, { force: true }); await installFromCatalog(); return { why, stayed: true }; }
+      catch (e) { return { why: `${why} Reinstalling from Paseo's plugin list failed too: ${clip(e?.message ?? e)}`, stayed: false }; }
+    };
+    try {
+      // Moving to npm failed and the list still has the old version: back to exactly how it was installed.
+      if (route === "npm" && job.registry && (job.pin ?? job.from) === job.from) {
+        if (!removed) await saveSettings();
+        await clear(); removed = true;
+        try {
+          await installFromCatalog();
+          return null;
+        } catch { /* the old version from npm, below */ }
+      }
+      const served = oldIntegrity ? await npmIntegrity(job.from) : null;
+      const why = !oldIntegrity ? `Paseo has no checksum for ${job.from}, so Follow-up can't tell whether npm's copy is the same file.`
+        : !served ? `npm didn't answer for ${job.from}.`
+        : served !== oldIntegrity ? `npm serves a different file for ${job.from} than the one that ran here.` : null;
+      if (why) return removed ? await catalogAgain(why) : { why, stayed: true };
+      if (!removed) await saveSettings();
+      // "On npm for now", on disk before the remove. Written by this installer alone; server/updater.ts reads it.
+      if (job.registry) await writeFile(homeFile, JSON.stringify({ registry: job.registry, version: job.from, integrity: oldIntegrity, refused: route === "npm" ? null : job.to, at: now() }), { mode: 0o600 });
+      await clear(); removed = true;
+      try { await installSource(`npm:${job.packageName}@${job.from}`); } catch (e) { return await catalogAgain(`Installing ${job.from} from npm failed: ${clip(e?.message ?? e)}`); }
+      if (await integrityOf(await ownRow()) !== oldIntegrity) return await catalogAgain(`npm installed a different file for ${job.from} than the one that ran here.`);
+      return null;
+    } catch (e) { return { why: clip(e?.message ?? e), stayed: !removed }; }
   };
 
   const observe = async () => {
@@ -177,33 +259,39 @@ export async function run(job, io = {}) {
   /** Someone else's install under the id: log it as the end and touch nothing. */
   const leave = async row => { await log({ event: "failed", reason: leftAlone(row) }); return "failed"; };
   const rollback = async reason => {
-    const row = await ownRow().catch(() => null);
-    if (row && !fromNpm(row)) return leave(row);
+    const look = await ownRow().then(row => ({ row }), () => null);
+    if (look?.row && !fromNpm(look.row)) return leave(look.row);
     await log({ event: "rolling-back", reason });
     let failed = null;
-    if (switching) failed = await switchBack();
-    else { try { failed = await install(job.from, null); } catch (e) { failed = clip(e?.message ?? e); await drop(); } }
+    if (switching) {
+      const back = await switchBack(oldIntegrity, !!look && !look.row);
+      if (back) { await log({ event: "rollback-failed", ...(back.stayed ? { stayed: true } : {}), reason: `${reason} Follow-up couldn't go back to ${job.from}: ${back.why}` }); return "rolled-back"; }
+    } else { try { failed = await install(job.from, null); } catch (e) { failed = clip(e?.message ?? e); await drop(); } }
     if (failed) await log({ event: "rollback-failed", reason: `${reason} Going back to ${job.from} failed too: ${failed}` });
     else await log({ event: "rolled-back", reason });
     return "rolled-back";
   };
 
+  let oldIntegrity = null;
   try {
     // The job was decided on an earlier look at Paseo's list: look again before changing anything.
     const before = await ownRow().catch(() => null);
     if (before && !fromNpm(before)) return await leave(before);
-    await log({ event: "installing", pid: process.pid, ...(switching ? { switch: "registry-to-npm" } : {}) });
+    // The version running now, as Paseo recorded it when it went in: what going back must match. Paseo deletes it on update.
+    if (switching) oldIntegrity = job.fromIntegrity ?? await integrityOf(before).catch(() => null);
+    const noWayBack = switching && !oldIntegrity ? ` Paseo has no checksum for ${job.from}, so Follow-up can't go back to it by itself.` : "";
+    await log({ event: "installing", pid: process.pid, ...(route === "npm" ? { switch: "registry-to-npm" } : route === "return" ? { switch: "npm-to-registry" } : {}) });
     // The new worker can report in before apply returns, so probation counts from before the install started.
     const appliedAt = now();
-    if (switching) {
+    if (switching && route !== "catalog") {
       const state = { removed: false };
       let outcome;
       try { outcome = await switchInstall(state); } catch (e) { outcome = { failed: clip(e?.message ?? e) || "Paseo couldn't install it." }; await drop(); }
       if (outcome?.rollback) return rollback(outcome.rollback);
       if (outcome?.failed) {
         // Nothing went in. If the old install was already removed, put it back before saying so.
-        const back = state.removed ? await switchBack() : null;
-        await log(back ? { event: "rollback-failed", reason: `${outcome.failed} Going back to ${job.from} failed too: ${back}` } : { event: "failed", reason: outcome.failed });
+        const back = state.removed ? await switchBack(oldIntegrity, true) : null;
+        await log(back ? { event: "rollback-failed", ...(back.stayed ? { stayed: true } : {}), reason: `${outcome.failed} Follow-up couldn't go back to ${job.from}: ${back.why}` } : { event: "failed", reason: outcome.failed });
         return back ? "rolled-back" : "failed";
       }
     } else {
@@ -218,7 +306,12 @@ export async function run(job, io = {}) {
       if (!seen) { if (now() - appliedAt >= (timing.loadTimeoutMs ?? LOAD_TIMEOUT_MS) * 2) return rollback("Paseo stopped answering after the update."); continue; }
       if (seen.local) return leave(seen.local);
       const verdict = probation({ now: now(), appliedAt, to: job.to, ...seen, ...timing });
-      if (verdict.verdict === "ok") { await log({ event: "updated", ...(switching ? { reason: "Now installed from npm, so updates come straight from npm. Settings and data kept." } : {}) }); return "updated"; }
+      if (verdict.verdict === "ok") {
+        if (route === "return" || route === "npm") await rm(homeFile, { force: true });
+        const reason = route === "npm" ? "Now installed from npm, so updates come straight from npm. Settings and data kept."
+          : route === "return" ? "Installed from Paseo's plugin list again. Settings and data kept." : "";
+        await log({ event: "updated", ...(reason || noWayBack ? { reason: `${reason}${noWayBack}`.trim() } : {}) }); return "updated";
+      }
       if (verdict.verdict === "rollback") return rollback(verdict.reason);
     }
   } finally {

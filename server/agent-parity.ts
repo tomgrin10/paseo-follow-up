@@ -321,8 +321,9 @@ export const RPC_TOOLS: readonly RpcTool[] = [
     input: z.strictObject({ mode: z.enum(UPDATE_MODES).optional(), channel: z.enum(["stable", "beta"]).optional(), enable_whats_new: z.boolean().optional(), ...confirm }) },
   { name: "install_update", rpc: "follow.install-update", kind: "planned", before: { rpc: "follow.updates", input: () => ({}) },
     // `host` (invariant 493, U8): this host installs as before; another host is refused with how it gets the update.
-    input: z.strictObject({ version: z.string().trim().min(1).max(64), anyway: z.boolean().optional(), host: z.string().trim().max(200).optional(), ...confirm }),
-    guard: a => installHostRefusal(a.host, hostsSeenNow()), toRpc: ({ host: _host, ...a }) => a },
+    // `npm: true` is Move to npm (invariant 468): only when the developer asked for it. It takes no version.
+    input: z.strictObject({ version: z.string().trim().min(1).max(64).optional(), npm: z.literal(true).optional(), anyway: z.boolean().optional(), host: z.string().trim().max(200).optional(), ...confirm }),
+    guard: a => installHostRefusal(a.host, hostsSeenNow()) ?? (!!a.version === !!a.npm ? "install_update: give version, or npm: true to move a copy from Paseo's plugin list to npm. Nothing changed." : null), toRpc: ({ host: _host, ...a }) => a },
   // Settings -> General: 2.0's move to the new plugin id (status is in updates_status), Try again
   { name: "retry_move", rpc: "follow.retry-move", kind: "planned", before: { rpc: "follow.updates", input: () => ({}) }, input: z.strictObject({ ...confirm }) },
   // Report an issue's Send: opens a workspace for the report with one agent that does the work (server/report-send.ts).
