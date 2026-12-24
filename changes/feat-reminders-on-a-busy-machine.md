@@ -1,0 +1,1 @@
+- A reminder now reaches your agent on time while the machine is busy, as long as the agent is still open in Paseo. When the machine is very short on memory, or the agent was unloaded, it waits.

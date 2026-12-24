@@ -6,6 +6,7 @@ import { providerCaps } from "../shared/provider-support";
 import { messageSender } from "../shared/message-sender";
 import { startsTurn } from "./turn-timeline";
 import { askedElsewhere, isFollowUpCall, readOnlyCall } from "../shared/ask-shape";
+import { compactionFailed } from "../shared/full-conversation";
 import { compactionOnly } from "./inbox-classifier";
 
 /**
@@ -222,7 +223,8 @@ export class TurnEnd {
     if (this.answering.delete(agent.id)) return null;
     if (outcome.kind !== "completed") return null;
     // A turn that only compacted isn't the agent finishing: nothing to check (a-compaction-is-not-a-finish).
-    if (items && compactionOnly(items)) return null;
+    // One that failed to is still full: a check would only be refused.
+    if (items && (compactionOnly(items) || compactionFailed(items))) return null;
     const base = await this.d.input(agent.id, agent.provider, items, startedAt);
     if (!base?.entry) return null;
     const now = (this.d.now ?? Date.now)();
