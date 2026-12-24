@@ -6,6 +6,8 @@
    the check was queued). The newer turn's end is told from our message's reply by its prompt, never by the send alone:
    a prompt with a check in any of its joined parts is our message (`tests/newer-turn-is-checked.test.ts`). A cancel that follows Follow-up's own send to that agent within `OUR_SEND_CANCEL_MS`
    reads as `replaced`, never the developer's Stop (`ourSendCanceled`, `MessageQueue.lastSendTo`), even before the
-   newer turn is seen. 2026-12-03 harness: the check went into the developer's next turn, Paseo force-canceled it, the
-   newer turn wasn't visible yet, and the workspace was held with "You stopped the main agent". Guarded by
-   `tests/turn-end-never-interrupts.test.ts` ([docs/workspaces.md](docs/workspaces.md), [docs/hooks.md](docs/hooks.md)).
+   newer turn is seen. A turn that began after that send is the one it started, so a Stop there is a person's and holds,
+   however soon (2026-12-24: within 15 s of our send it read as ours, and Follow-up went on). 2026-12-03 harness: the
+   check went into the developer's next turn, Paseo force-canceled it, the newer turn wasn't visible yet, and the
+   workspace was held with "You stopped the main agent". Guarded by `tests/turn-end-never-interrupts.test.ts`
+   ([docs/workspaces.md](docs/workspaces.md), [docs/hooks.md](docs/hooks.md)).
