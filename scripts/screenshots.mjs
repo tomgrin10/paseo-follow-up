@@ -59,6 +59,7 @@ import { writeCodexHost } from "./codex-host.mjs";
 import { numberedLine } from "./numbered-line.mjs";
 
 import { linkRuntimeDeps } from "./plugin-deps.mjs";
+import { packLock } from "./pack-lock.mjs";
 const exec = promisify(execFile);
 const argv = process.argv.slice(2);
 const arg = (name, fallback) => { const i = argv.indexOf(name); return i >= 0 ? argv[i + 1] : fallback; };
@@ -8553,8 +8554,7 @@ try {
   // One pack at a time per checkout: prepack writes the shipped client entry (index.client.ts) into the checkout and
   // postpack deletes it, so a run packing beside another lost it to the other's postpack. Its tarball then had only the
   // source entry, and Paseo 0.21.5's build refused shared/own-version.ts's package.json import (outside-runs, 2026-12-18).
-  const packLock = join(tmpdir(), `follow-shots-pack-${createHash("sha1").update(process.cwd()).digest("hex").slice(0, 12)}.lock`);
-  const packed = JSON.parse((await exec("flock", [packLock, "npm", "pack", "--json", "--pack-destination", root], { timeout: 300000 })).stdout)[0];
+  const packed = JSON.parse((await exec("flock", [packLock(), "npm", "pack", "--json", "--pack-destination", root], { timeout: 300000 })).stdout)[0];
   await exec("tar", ["-xzf", join(root, packed.filename), "--strip-components=1", "-C", plugin]);
   await linkRuntimeDeps(plugin);
   if (argv.includes("--menus-before")) {
