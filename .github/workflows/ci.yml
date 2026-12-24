@@ -285,7 +285,7 @@ jobs:
           if [ "$TESTS" != "success" ]; then echo "::error::The tests job did not pass ($TESTS)."; exit 1; fi
           if [ "$PAIRED" != "success" ] && [ "$PAIRED" != "skipped" ]; then echo "::error::The same-runner round did not pass ($PAIRED): see the same-runner round job."; exit 1; fi
 
-  # idle-budget-follows-main: main's latest test:scale idle readings against the budget's median
+  # idle-budget-follows-main: main's latest forced floors and judged peaks against their levels
   # (scripts/scale-readings.mjs --drift), on main, where its commits are, instead of leaving later PRs that change
   # nothing to fail test:scale by chance. drift-is-judged-by-its-probe: CI's pool reads one tree ±5 MB apart by runner,
   # so a step is only suspect here: scale-drift warns and stays green, scale-drift-probe gets a same-runner paired probe,
