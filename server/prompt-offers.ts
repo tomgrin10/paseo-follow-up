@@ -3,7 +3,7 @@ import type { PromptRecord } from "./session-prompt";
 
 /**
  * Which workspace text a session was given (`hook-state/prompt-<agent>.json`). A text put in a system prompt is only
- * offered: since Paseo 0.18 (getpaseo/paseo#10106) a plugin reload runs `agent.open.before` again for an open session
+ * offered: since Paseo 0.17.5 (getpaseo/paseo#10106) a plugin reload runs `agent.open.before` again for an open session
  * and keeps only its tools, and a real open can fail after the handler. 2026-12-24, v2.10.1: the re-run was recorded as
  * given, so an agent never got instructions that had changed before the reload.
  *
