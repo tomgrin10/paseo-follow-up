@@ -250,6 +250,12 @@ export default texts(() => ({
         "The update-mode row's label with two hosts or more."],
     },
     pluginList: {
+      label: ["Updates from Paseo's plugin list",
+        "Settings → General → How Follow-up updates. Row label on a copy installed from Paseo's plugin list; its button is Move to npm."],
+      hint: ["Only versions Paseo's team has reviewed.",
+        "Hint under that row, and in setup: which versions this copy gets."],
+      move: ["Move to npm",
+        "That row's button, and the button that confirms it."],
       wentBack: ["{{version}} had a problem, so Follow-up went back to {{from}}",
         "Home's top line on a copy from Paseo's plugin list, after a reviewed version failed. {{version}} failed, {{from}} runs again."],
       onNpmForNow: ["Nothing to do. This copy comes from npm until Paseo's plugin list has a newer version.",

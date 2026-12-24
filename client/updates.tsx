@@ -16,7 +16,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useOptimisticSetting } from "./optimistic-setting";
 import { agentSettingsRpc, dismissUpdateNoticeRpc, installUpdateRpc, retryMoveRpc, setUpdatesRpc, updatesRpc } from "../shared/contracts";
 import { moveLine } from "../shared/plugin-move";
-import { MODE_HINT, MODE_LABEL, REINSTALL_COMMAND, UPDATE_MODES, WHATS_NEW_LABEL, channelHint, checkedText, copyCommand, NPM_MOVE, REVIEWED_LINE, npmMoveConfirm, selfUpdates, statusCopy, updatesDisabledHint, versionMark, whatsNewHint, type StatusAction, type UpdateMode, type UpdatesChange, type UpdatesView } from "../shared/updates";
+import { MODE_HINT, MODE_LABEL, REINSTALL_COMMAND, UPDATE_MODES, WHATS_NEW_LABEL, channelHint, checkedText, copyCommand, REVIEWED_LINE, npmMoveConfirm, selfUpdates, statusCopy, updatesDisabledHint, versionMark, whatsNewHint, type StatusAction, type UpdateMode, type UpdatesChange, type UpdatesView } from "../shared/updates";
 import type { SettingsCategory } from "../shared/settings-nav";
 import type { Channel } from "../shared/version";
 import { Button, errorText, space, text, useNow, type Theme } from "./kit";
@@ -219,14 +219,14 @@ function NpmMove({ view, theme, compact }: { view: UpdatesView; theme: Theme; co
   const install = useRpc(installUpdateRpc); const cache = useQueryClient(); const toast = useToast();
   const [confirm, setConfirm] = useState(false);
   const run = useMutation({ mutationFn: () => install({ npm: true }), onSuccess: v => { setConfirm(false); cache.setQueryData(updatesKey, v); }, onError: e => toast.error(errorText(e)) });
-  if (!confirm) return <SettingsAction label={NPM_MOVE.label} hint={NPM_MOVE.hint} actionLabel={NPM_MOVE.action} onPress={() => setConfirm(true)} />;
+  if (!confirm) return <SettingsAction label={tr("settings.pluginList.label")} hint={tr("settings.pluginList.hint")} actionLabel={tr("settings.pluginList.move")} onPress={() => setConfirm(true)} />;
   return <View testID="follow-up-npm-move" style={{ paddingHorizontal: 16, paddingVertical: 12, gap: 10, borderTopWidth: 1, borderTopColor: c.border }}>
     <View style={{ gap: 2 }}>
       <Text style={t.label}>{tr("settings.pluginList.moveTitle")}</Text>
       <Text style={t.meta}>{npmMoveConfirm(view)}</Text>
     </View>
     <View style={{ flexDirection: compact ? "column" : "row", gap: 8 }}>
-      <Button title={NPM_MOVE.action} kind="primary" theme={theme} compact={compact} loading={run.isPending} onPress={() => run.mutate()} />
+      <Button title={tr("settings.pluginList.move")} kind="primary" theme={theme} compact={compact} loading={run.isPending} onPress={() => run.mutate()} />
       <Button title={tr("settings.pluginList.cancel")} kind="ghost" theme={theme} compact={compact} onPress={() => setConfirm(false)} />
     </View>
   </View>;
@@ -295,7 +295,7 @@ const SETUP_CARDS: { mode: UpdateMode; hint: string }[] = [
  * Saves on change; skipping it saves nothing, and Tell me applies until something is saved (invariant 1260).
  */
 export function UpdatesStep({ theme, compact }: { theme: Theme; compact: boolean }) {
-  const c = theme.colors; const t = text(c);
+  const c = theme.colors; const t = text(c); const tr = useText();
   const query = useUpdates();
   const write = useRpc(setUpdatesRpc); const cache = useQueryClient(); const toast = useToast();
   const save = useOptimisticSetting({ queryKey: updatesKey, write: (input: { mode?: UpdateMode; channel?: Channel }) => write(input), apply: (v: UpdatesView, input: { mode?: UpdateMode; channel?: Channel }) => ({ ...v, ...input }) });
@@ -314,7 +314,7 @@ export function UpdatesStep({ theme, compact }: { theme: Theme; compact: boolean
       <SettingsSelect<Channel> label="Channel" hint={updatable ? channelHint(view) : updatesDisabledHint(view)} value={view.channel} disabled={!updatable || !!view.catalog}
         options={[{ value: "stable", label: "Stable" }, { value: "beta", label: "Beta" }]} onValueChange={channel => save.mutate({ channel })} />
     </SettingsCard>
-    {view.catalog && <Text style={t.small}>{NPM_MOVE.hint}</Text>}
+    {view.catalog && <Text style={t.small}>{tr("settings.pluginList.hint")}</Text>}
     <Text style={t.small}>Follow-up only installs versions npm confirms were built from github.com/tomgrin10/paseo-follow-up.</Text>
   </View>;
 }

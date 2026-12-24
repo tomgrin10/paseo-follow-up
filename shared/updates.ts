@@ -123,8 +123,7 @@ export const REINSTALL_COMMAND = "paseo plugin remove follow-up && paseo plugin 
 const INSTALLED_FROM: Record<InstallKind, string> = { npm: "npm", registry: "Paseo's plugin list", git: "a Git checkout", directory: "a local folder", unknown: "a source Follow-up can't tell" };
 /** Said beside an update on offer to a copy from Paseo's plugin list. */
 export const REVIEWED_LINE = "Reviewed by Paseo's plugin list.";
-/** Move to npm (Settings → General): the row, its button and what it says before anything happens. */
-export const NPM_MOVE = { label: "Updates from Paseo's plugin list", hint: "Only versions Paseo's team has reviewed.", action: "Move to npm" };
+/** What Move to npm (Settings → General) says before anything happens. */
 export const npmMoveConfirm = (view: Pick<UpdatesView, "catalog">) =>
   `New versions will come straight from npm, before Paseo's team reviews them. ${view.catalog?.savedBeta ? "Your channel is Beta, so this installs the newest beta. " : "The Beta channel works too. "}Follow-up reloads for a few seconds; open agent chats lose its tools until you reopen them. Your settings and data stay.`;
 /** The hint on the disabled mode and channel controls. */
