@@ -274,15 +274,18 @@ so an older version after a rollback doesn't send its answer again.
 What the developer writes on a line is kept until the Assistant answered it, and when it can't, Follow-up says so there
 itself, without AI (`a-line-message-is-kept-until-answered`, `server/line-owed.ts`). Slack and Telegram run the same code.
 
-- **Kept.** The message is in `owed.json` before it is handed to the Assistant. It leaves once the Assistant sent
-  something in that conversation (on Slack: in that thread) after it had the message, or finished the turn that had it.
+- **Kept.** The message is in `owed.json` before it is handed to the Assistant. It leaves once the Assistant
+  finished the turn that had it, or was stopped after it sent something in that conversation (on Slack: in that thread).
+  A turn that failed after a first "on it" didn't finish: the message stays, and the plain line says so.
   An agent's answer on its way to the Assistant for a line is kept the same way.
 - **Sent again.** A turn that failed or was stopped before that leaves the message owed. The same words go again, still
-  as the developer's, with one `[thread] ` line under the header that says so and asks not to repeat what was done. When:
+  as the developer's, with one `[thread] ` line under the header that says so and asks not to repeat what was done or written, and to write nothing if it had answered in full. When:
   a minute after the usage limit resets, else after 5, 15, 30 and then every 60 minutes, and at once when the Assistant
   finishes another turn. While Session Guard holds the Assistant nothing is sent; the turn it resumes counts. An
   Assistant archived meanwhile: the one that starts next gets it. Each try has a key of its own
   (`<key>:again:<n>`), which the message queue takes once, so a restart in between never sends it twice.
+- **Stopped twice.** After a second stop of the same message someone stops it on purpose: it isn't sent again, and one
+  plain line says so and to write again. A stop by Session Guard, or by Follow-up's own next message, doesn't count.
 - **First after a start.** Nothing else has to happen in Paseo first: the hand-over uses the worker's own connection until
   an event brings Paseo's API.
 - **Said once.** One plain line per outage on each line, in the message's thread: why (out of usage, stopped, an error,

@@ -11,8 +11,8 @@
 //   - `prompt`: the prompt's text blocks;
 //   - `mcp`: on a prompt that names `follow_workspace_status`, the tools listed by every http MCP server it was given
 //     and the result of calling that tool on the server that lists it.
-// FAKE_ACP_CONTROL names a JSON file read at every prompt: `{"error": "<text>"}` fails the turn with that text, and
-// `{"hold": true}` keeps it running until the file says otherwise or the turn is cancelled.
+// FAKE_ACP_CONTROL names a JSON file read at every prompt: `{"error": "<text>"}` fails the turn with that text,
+// `{"errorAfter": "<text>"}` fails it after the tool call its prompt asked for, and `{"hold": true}` keeps it running until the file says otherwise or the turn is cancelled.
 // Used by scripts/check-multi-host.mjs and scripts/check-assistant-out.mjs.
 import { appendFileSync, readFileSync } from "node:fs";
 import { createInterface } from "node:readline";
@@ -80,6 +80,7 @@ async function prompt(id, params) {
     record("mcp", { tool: match[1], ...out });
     reply = out.result ? `Called ${match[1]}: ${out.result.content?.[0]?.text?.slice(0, 200) ?? "(no text)"}` : `Couldn't call ${match[1]}${out.error ? `: ${out.error}` : ""}.`;
   }
+  if (control().errorAfter) throw new Error(control().errorAfter);
   notify("session/update", { sessionId: params.sessionId, update: { sessionUpdate: "agent_message_chunk", content: { type: "text", text: reply } } });
   send({ id, result: { stopReason: "end_turn" } });
 }

@@ -13,9 +13,10 @@ import { writeFileAtomic } from "./atomic-write";
  * a-line-message-is-kept-until-answered (docs/channels.md#assistant-out): what the developer writes on Slack or Telegram
  * is remembered here from before it is handed to the Assistant until the Assistant answered it.
  *
- * - **Answered**: the Assistant sent something in that conversation after it had the message, or finished the turn that
- *   had it. Nothing else clears it.
- * - **Kept and sent again**: a turn that failed or was stopped before that leaves it owed. It goes again, with a line
+ * - **Answered**: the Assistant finished the turn that had it, or was stopped after it sent something in that
+ *   conversation. A turn that failed after a first "on it" didn't finish the work.
+ * - **Stopped twice** by someone: that's on purpose. It isn't sent again, and one line says so.
+ * - **Kept and sent again**: a turn that failed, or was stopped before that, leaves it owed. It goes again, with a line
  *   saying so, when the usage limit resets, else after 5, 15, 30, then every 60 minutes, and at once when the Assistant
  *   finishes another turn. While Session Guard holds the turn, the turn it resumes is the one that counts.
  * - **One plain line per outage and line**, written by Follow-up without AI: why, until when, and that the message is
@@ -34,7 +35,7 @@ export type OwedMessage = {
   /** One of Follow-up's notices about something they asked there (an agent's answer), not their own words. */
   notice?: true;
 };
-type Stopped = { at: number; kind: "failed" | "canceled" | "unseen"; why: string | null; provider: string | null; until: number | null; planned: boolean };
+type Stopped = { at: number; kind: "failed" | "canceled" | "unseen"; why: string | null; provider: string | null; until: number | null; planned: boolean; /** Follow-up's own next message stopped it, nobody did. */ ours?: true };
 type Owed = OwedMessage & {
   /** Since when it waits for a start: when it came, or when it was sent again. */
   since: number;
@@ -45,6 +46,8 @@ type Owed = OwedMessage & {
   stopped: Stopped | null;
   /** When it goes again; `guarded`: someone else continues the turn; `free`: they no longer hold it. */
   due: number | null; guarded?: true; free?: true; again: number;
+  /** How many of its turns someone stopped. */
+  stops?: number;
 };
 type Line = { key: string; line: ChannelId; chat: string | null; thread: string | null; text: string };
 type State = { version: 1; owed: Owed[]; outage: { at: number; told: ChannelId[] } | null; busy: string[]; done: string[]; /** Lines to say that aren't out yet. */ lines: Line[] };
@@ -90,8 +93,9 @@ export const OWED_SETTLE_MS = 15_000;
 export const OWED_AGAIN_MS = [5, 15, 30, 60].map(m => m * 60_000);
 const MINUTE = 60_000, GUARD_CHECK_MS = 5 * MINUTE, KEPT = 200;
 /** Every message sent again says so under its first line: Follow-up's words, never theirs (invariant 1282). */
-export const AGAIN_LINE = `${THREAD_MARK}Follow-up sends this again: your turn on it stopped before you answered. Don't repeat what you already did.`;
+export const AGAIN_LINE = `${THREAD_MARK}Follow-up sends this again: your turn on it stopped before it finished. Don't repeat what you already did or wrote; if you had already answered in full, write nothing more.`;
 export const againText = (text: string): string => { const at = text.indexOf("\n"); return at < 0 ? `${text}\n${AGAIN_LINE}` : `${text.slice(0, at)}\n\n${AGAIN_LINE}\n${text.slice(at + 1)}`; };
+const GIVEN_UP = "owed:stopped:";
 const againKey = (o: Owed) => o.again ? `${o.key}:again:${o.again}` : o.key;
 
 export class LineOwed {
@@ -128,8 +132,8 @@ export class LineOwed {
   turnEnded(end: OwedTurnEnd): Promise<void> {
     this.last = end;
     return this.change(s => {
+      if (end.kind === "completed") { s.outage = null; s.lines = s.lines.filter(l => l.key.startsWith(GIVEN_UP)); } // the outage is over; that one stands
       for (const o of [...s.owed]) this.ended(s, o, end);
-      if (end.kind === "completed") { s.outage = null; s.lines = []; }
     });
   }
 
@@ -140,9 +144,21 @@ export class LineOwed {
     if ((o.behind || end.forSend) && end.startedAt !== null && end.startedAt < o.left) return;
     if (end.kind === "completed") {
       if (!o.stopped || o.guarded) this.done(s, o);
-      else { o.due = this.now(); o.stopped.planned = true; } // it works again: what an earlier turn left goes now
-    } else if (o.spoke) this.done(s, o);
-    else o.stopped = { at: this.now(), kind: end.kind, why: end.why, provider: end.provider, until: null, planned: false };
+      else if (o.stopped.planned || !this.givenUp(s, o)) { o.due = this.now(); o.stopped.planned = true; } // it works again: what an earlier turn left goes now
+    } else if (o.spoke && end.kind === "canceled") this.done(s, o);
+    else o.stopped = { at: this.now(), kind: end.kind, why: end.why, provider: end.provider, until: null, planned: false, ...(end.forSend ? { ours: true } : {}) };
+  }
+  /** Someone stopped its turn. The second time is on purpose: it isn't sent again, and one line there says so. */
+  private givenUp(s: State, o: Owed): boolean {
+    if (o.stopped?.kind !== "canceled" || o.stopped.ours) return false;
+    o.stops = (o.stops ?? 0) + 1;
+    if (o.stops < 2) return false;
+    const text = o.notice ? "The Assistant was stopped again before it told you an answer you asked for, so the answer isn't sent to it again. Ask it again to get it."
+      : "The Assistant was stopped again before it answered, so your message isn't sent to it again. Write again to have it answered.";
+    if (!s.lines.some(l => l.line === o.line && l.chat === o.chat && l.thread === o.thread && l.text === text)) this.say(s, o, `${GIVEN_UP}${againKey(o)}`, text);
+    s.outage = null; // nothing of it goes again by itself: the next message that can't be answered says so anew
+    this.done(s, o);
+    return true;
   }
   private done(s: State, o: Owed): void {
     s.owed = s.owed.filter(x => x !== o); s.done = [...s.done, o.key].slice(-KEPT);
@@ -167,7 +183,7 @@ export class LineOwed {
 
   private later(error: unknown): void {
     this.o.log?.(`a message on a line still waits: ${why(error)}`);
-    if (this.state?.owed.length) this.arm(this.now() + MINUTE * this.scale);
+    if (this.state?.owed.length || this.state?.lines.length) this.arm(this.now() + MINUTE * this.scale);
   }
 
   /** Where each message that hasn't reached the chat is in the queue. */
@@ -189,7 +205,7 @@ export class LineOwed {
 
   /** What is due now, then one timer for what comes next. */
   private async look(s: State): Promise<void> {
-    if (!s.owed.length) { this.arm(Infinity); return; }
+    if (!s.owed.length && !s.lines.length) { this.arm(Infinity); return; }
     const now = this.now(), t = (ms: number) => ms * this.scale;
     let next = Infinity;
     const at = (when: number) => { next = Math.min(next, when); return when <= now; };
@@ -216,7 +232,7 @@ export class LineOwed {
     for (const l of [...s.lines]) {
       const theirs = await this.o.theirs(l.line, l.chat);
       if (theirs === false) s.lines = s.lines.filter(x => x !== l);
-      if (!theirs) { at(now + t(MINUTE)); continue; }
+      if (!theirs) continue; // someone else's, or not connected: no timer
       try { await this.o.post(l.line, l.chat, l.thread, l.text, l.key); s.lines = s.lines.filter(x => x !== l); }
       catch (error) { this.o.log?.(`a line about the Assistant waits: ${why(error)}`); at(now + t(MINUTE)); }
     }
@@ -247,13 +263,14 @@ export class LineOwed {
     const guard = agent ? await this.o.guard(agent) : null, family = quotaStop(x.why, x.provider);
     x.planned = true;
     if (guard) { o.guarded = true; x.until = guard.until; o.due = now + t(GUARD_CHECK_MS); this.tell(s, o, "The Assistant is paused at its usage limit", guard.until); return; }
+    if (this.givenUp(s, o)) return;
     // Follow-up or Smart Session makes room and sends the same message again (server/full-conversations.ts).
     if (conversationFull(x.why)) o.guarded = true;
     x.until = family ? await this.o.resets(family) : null;
     o.due = x.until !== null ? Math.max(now, x.until) + t(MINUTE) : later;
     if (family) return this.tell(s, o, `The Assistant is out of ${family === "codex" ? "Codex" : "Claude"} usage`, x.until);
     const error = x.why?.replace(/\s+/g, " ").trim().slice(0, 160).replace(/[.\s]+$/, "");
-    this.tell(s, o, x.kind === "failed" ? `The Assistant stopped with an error before it answered${error ? ` (${error})` : ""}.`
+    this.tell(s, o, x.kind === "failed" ? `The Assistant stopped with an error before it ${o.spoke ? "finished" : "answered"}${error ? ` (${error})` : ""}.`
       : x.kind === "canceled" ? "The Assistant was stopped before it answered." : "The Assistant hasn't started on this yet.", null, o.due);
   }
 
@@ -280,9 +297,9 @@ export class LineOwed {
     if (s.outage.told.includes(o.line)) return;
     s.outage.told.push(o.line);
     const when = until !== null ? this.when(until) : null;
-    const kept = o.notice ? "An answer you asked for is here, and you get it" : "Your message is kept, and it gets answered";
+    const kept = o.notice ? "An answer you asked for is here, and you get it" : `Your message is kept, and it gets ${o.spoke ? "finished" : "answered"}`;
     this.say(s, o, `owed:${s.outage.at}:${o.line}`, [
-      /\.$/.test(why) ? why : `${why}${when ? ` until ${when}` : ""}.`,
+      /\.$/.test(why) ? why : `${why}${when ? ` until ${when}` : ""}${o.spoke ? `${when ? "," : ""} and stopped before it finished` : ""}.`,
       `${kept} ${when ? "then" : "once the Assistant can"}${due !== null ? ` (next try ${this.when(due, true)})` : ""}.`,
       "The same goes for anything you write meanwhile.",
     ].join(" "));

@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { againText, AGAIN_LINE, chatOfKey, LineOwed, OWED_FILE, OWED_SETTLE_MS, OWED_START_MS, type LineOwedOptions, type OwedItem, type OwedMessage, type OwedTurnEnd } from "../server/line-owed";
 import { channelInput } from "../shared/channel";
 import { ownWords } from "../shared/agent-text.mjs";
+import { ourSendCanceled } from "../shared/status";
 import { tempDir } from "./support/store-temp-dir";
 
 const START = Date.parse("2026-12-24T10:00:00.000Z"), MIN = 60_000;
@@ -93,6 +94,89 @@ test("stopped: its message goes again; one it had answered by then doesn't", asy
   assert.match(f.said[0]!.text, /^The Assistant was stopped before it answered\. Your message is kept/);
   await pass(5 * MIN);
   assert.deepEqual(f.sent.map(x => x.key), [`${open.key}:again:1`]);
+});
+
+test("it wrote 'on it' and then its turn failed: the message stays owed, the line says it stopped before it finished, and it goes again", async t => {
+  for (const [why, resets, line] of [
+    [QUOTA, START + 90 * MIN, "The Assistant is out of Claude usage until 12:30, and stopped before it finished. Your message is kept, and it gets finished then. The same goes for anything you write meanwhile."],
+    ["API Error: Overloaded.", null, "The Assistant stopped with an error before it finished (API Error: Overloaded). Your message is kept, and it gets finished once the Assistant can (next try at 11:05). The same goes for anything you write meanwhile."],
+  ] as const) {
+    const { f, message, take, reach, end, pass, kept, spoke } = await fixture(t);
+    const m = message(1); f.resets = resets;
+    await take(m); await reach(m.key); await spoke(m.thread); await end("failed", why); await pass(OWED_SETTLE_MS);
+    assert.deepEqual([await kept(), f.said.map(x => [x.thread, x.text])], [[m.key], [[m.thread, line]]]);
+    await pass(resets ? 91 * MIN : 5 * MIN);
+    assert.deepEqual(f.sent.map(x => [x.key, x.text]), [[`${m.key}:again:1`, againText(m.text)]]);
+    // It had said everything the first time: it writes nothing more, and its finished turn settles the message.
+    await reach(`${m.key}:again:1`); await end("completed");
+    assert.deepEqual([await kept(), f.said.length], [[], 1]);
+  }
+  assert.match(AGAIN_LINE, /before it finished\. Don't repeat what you already did or wrote; if you had already answered in full, write nothing more\.$/);
+});
+
+test("stopped a second time: it isn't sent again, and one line says so; the next message starts afresh", async t => {
+  const { f, message, take, reach, end, pass, kept } = await fixture(t);
+  const m = message(1), n = message(2);
+  for (const x of [m, n]) { await take(x); await reach(x.key); }
+  await end("canceled"); await pass(OWED_SETTLE_MS); await pass(5 * MIN); assert.equal(f.sent.length, 2);
+  await reach(`${m.key}:again:1`); await reach(`${n.key}:again:1`); await end("canceled"); await pass(OWED_SETTLE_MS);
+  assert.deepEqual(await kept(), []);
+  assert.deepEqual(f.said.slice(1).map(x => [x.thread, x.text]), [m, n].map(x => [x.thread, "The Assistant was stopped again before it answered, so your message isn't sent to it again. Write again to have it answered."]));
+  await pass(24 * 60 * MIN); assert.deepEqual([f.sent.length, f.said.length], [2, 3]);
+  const next = message(3); await take(next); await reach(next.key); await end("canceled"); await pass(OWED_SETTLE_MS);
+  assert.deepEqual([await kept(), f.said.length], [[next.key], 4], "a new message is kept, and its line is said");
+});
+
+test("stopped twice in one chat without threads: one line for both messages", async t => {
+  const { f, message, take, reach, end, pass, kept } = await fixture(t);
+  const two = [1, 2].map(i => message(i, { key: `telegram:9:7:4${i}-4${i}`, line: "telegram", chat: "7", thread: null }));
+  for (const x of two) { await take(x); await reach(x.key); }
+  await end("canceled"); await pass(OWED_SETTLE_MS); await pass(5 * MIN);
+  for (const x of two) await reach(`${x.key}:again:1`);
+  await end("canceled"); await pass(OWED_SETTLE_MS);
+  assert.deepEqual([await kept(), f.said.length], [[], 2]);
+});
+
+test("the second stop counts when another turn follows it, and across a restart", async t => {
+  const { f, message, take, reach, end, pass, restart, kept } = await fixture(t);
+  const m = message(1);
+  await take(m); await reach(m.key); await end("canceled"); f.turn = { at: f.now + 100 }; await pass(MIN); await end("completed");
+  await restart(); await reach(`${m.key}:again:1`); await end("canceled"); f.turn = { at: f.now + 100 }; await pass(MIN);
+  f.postFails = true; await end("completed"); await restart();
+  assert.deepEqual([await kept(), f.sent.length, f.said.length], [[], 1, 0]);
+  f.turn = { at: f.now }; await end("completed"); f.postFails = false; await pass(MIN); // a line that couldn't be posted still goes, after another good turn too
+  assert.match(f.said.at(-1)!.text, /^The Assistant was stopped again before it answered/);
+});
+
+test("only a person's stop counts: Follow-up's own next message, Session Guard and an error don't", async t => {
+  const { f, message, take, reach, end, stoppedForIt, pass, kept } = await fixture(t);
+  const m = message(1); let i = 0;
+  const again = async () => { i++; for (let k = 0; k < 90 && f.sent.length < i; k++) await pass(MIN); assert.equal(f.sent.length, i, "it goes again"); f.now += 5_000; await reach(`${m.key}:again:${i}`); };
+  await take(m); await reach(m.key);
+  for (let k = 0; k < 2; k++) { const at = f.turn!.at!; f.now += 1_000; f.turn = { at: f.now }; await stoppedForIt(at); await end("completed"); await again(); }
+  f.guard = { until: null }; await end("canceled"); await pass(OWED_SETTLE_MS); f.guard = null; await again();
+  await end("failed", "API Error: Overloaded."); await again();
+  await end("canceled"); await pass(OWED_SETTLE_MS);
+  assert.deepEqual(await kept(), [m.key], "the first real stop");
+  await again(); await end("canceled"); await pass(OWED_SETTLE_MS);
+  assert.deepEqual(await kept(), []);
+});
+
+test("a Stop just after Follow-up's send is the person's when that send started the turn", async () => {
+  const sent = START, end = sent + 6_000;
+  assert.equal(ourSendCanceled(sent, end, sent + 900), false, "it stopped the turn the send began");
+  assert.equal(ourSendCanceled(sent, end, sent - MIN), true, "a send into a running turn");
+  assert.equal(ourSendCanceled(sent, end, 0), true, "a newer turn took its place");
+  assert.equal(ourSendCanceled(sent, end, null), true, "not known when it started");
+  assert.match(await readFile(new URL("../index.server.ts", import.meta.url), "utf8"), /forSend: event\.outcome\.kind === "canceled" && ourSendCanceled\(queue\.lastSendTo\(event\.agent\.id\), endedAt, startedAt\)/);
+});
+
+test("an agent's answer stopped twice says what to do in its own words", async t => {
+  const { f, message, take, reach, end, pass, kept } = await fixture(t);
+  const m = message(1, { key: "answer:ctx-1", notice: true });
+  await take(m); await reach(m.key); await end("canceled"); await pass(OWED_SETTLE_MS); await pass(5 * MIN);
+  await reach("answer:ctx-1:again:1"); await end("canceled"); await pass(OWED_SETTLE_MS);
+  assert.deepEqual([await kept(), f.said.at(-1)!.text], [[], "The Assistant was stopped again before it told you an answer you asked for, so the answer isn't sent to it again. Ask it again to get it."]);
 });
 
 test("a stopped turn another one follows says nothing, and what it left goes as soon as that one ends", async t => {

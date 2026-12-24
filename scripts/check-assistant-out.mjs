@@ -1,7 +1,9 @@
 // The chat lines while the Assistant can't answer (a-line-message-is-kept-until-answered, docs/testing.md): an isolated
 // Paseo whose Assistant is the fake ACP agent (no model) and whose Slack and Telegram are the tests' local fakes. On each
 // line the developer writes while the Assistant is out of usage, stopped mid-turn, and off. Each time: one plain line in
-// the conversation saying why, and once it can work again, exactly one answer to that same message. Written during a
+// the conversation saying why, and once it can work again, exactly one answer to that same message. Out of usage after it
+// had written: the line says it stopped before it finished, and the message goes again without a second answer. Stopped
+// twice: it isn't sent a third time, one line says so, and the next message is answered. Written during a
 // turn on something else, which Paseo stops for it here (this provider can't take a message mid-turn): only the answer.
 // Waiting behind a turn is check-lines.mjs's, with a provider that takes one. Waits run at a tenth of their length (FOLLOW_UP_QUEUE_TIME_SCALE). Every name, id and token is invented.
 //   HARNESS_PASEO=system ~/paseo-harness/tools/harness-slot node scripts/check-assistant-out.mjs [--pack <tgz>]
@@ -86,6 +88,44 @@ async function outage(name, what, why, { before, during, after }) {
   if (asked && said) assert.equal(said.thread, asked, `${name}, ${what}: in the message's thread`);
 }
 
+/** What was sent to it for the message `answer-<k>`. */
+const tried = async k => (await prompts()).filter(t => t.includes(`answer-${k}"`)).length;
+/** It writes, and then its turn fails: what it still had to do isn't lost. */
+async function halfDone(name) {
+  const line = LINES[name], from = line.said().length, words = `On it, on ${name}.`, said = () => line.said().slice(from);
+  await assistantIs({ errorAfter: "Claude AI usage limit reached|1800000000" });
+  const asked = line.write(`Please call ${line.answer(++n, words)}`), k = n;
+  const why = await until(`${name}, half done: the line says it stopped`, () => said().find(m => /^The Assistant is out of Claude usage and stopped before it finished\. Your message is kept, and it gets finished/.test(m.text)));
+  await assistantIs({});
+  await until(`${name}, half done: the message goes again`, async () => await tried(k) === 2, 180_000);
+  await until(`${name}, half done: the Assistant rests`, async () => (await assistant())?.status !== "running");
+  await new Promise(r => setTimeout(r, 4_000));
+  const r = { line: name, what: "failed after it wrote", asked, tries: await tried(k), all: said() };
+  report.cases.push(r); log("half-done", r);
+  assert.deepEqual([r.tries, r.all.length, r.all.filter(m => m.text === words).length], [2, 2, 1]);
+  if (asked) assert.equal(why.thread, asked);
+}
+/** Someone stops it twice on the same message: not a third time. */
+async function stoppedTwice(name) {
+  const line = LINES[name], from = line.said().length, words = `Never said on ${name}.`, said = () => line.said().slice(from);
+  await assistantIs({ hold: true });
+  const asked = line.write(`Please call ${line.answer(++n, words)}`), k = n;
+  for (const i of [1, 2]) {
+    await until(`${name}, stopped twice: turn ${i} runs`, async () => await tried(k) === i && (await assistant())?.status === "running", 180_000);
+    await client.cancelAgent((await assistant()).id);
+    await until(`${name}, stopped twice: line ${i}`, () => said().find(m => (i === 1 ? /^The Assistant was stopped before it answered\. Your message is kept/ : /^The Assistant was stopped again before it answered, so your message isn't sent to it again\. Write again/).test(m.text)));
+  }
+  await assistantIs({});
+  const next = `Done with the next one on ${name}.`; line.write(`Please call ${line.answer(++n, next)}`);
+  await until(`${name}, stopped twice: the next message is answered`, () => said().some(m => m.text === next));
+  await new Promise(r => setTimeout(r, 10_000));
+  const owed = JSON.parse(await fs.readFile(join(home, "plugin-data", "follow-up", "owed.json"), "utf8")).owed;
+  const r = { line: name, what: "stopped twice", asked, tries: await tried(k), owed: owed.length, all: said() };
+  report.cases.push(r); log("stopped-twice", r);
+  assert.deepEqual([r.tries, r.owed, r.all.length], [2, 0, 3]);
+  if (asked) for (const m of r.all.slice(0, 2)) assert.equal(m.thread, asked);
+}
+
 try {
   const pack = arg("--pack") ? resolve(arg("--pack")) : join(root, JSON.parse((await exec("npm", ["pack", "--json", "--pack-destination", root], { timeout: 180_000 })).stdout)[0].filename);
   const plugin = join(root, "follow-up"); await fs.mkdir(plugin);
@@ -113,6 +153,8 @@ try {
       during: async () => { await until(`${name}: its turn runs`, async () => (await assistant())?.status === "running"); await client.cancelAgent((await assistant()).id); },
       after: () => assistantIs({}),
     });
+    await halfDone(name);
+    await stoppedTwice(name);
     await outage(name, "a turn on something else", null, {
       before: async () => { await assistantIs({ hold: true }); const { id } = await assistant(); await client.sendMessage(id, "Sort the acme notes."); await until(`${name}: it works on something else`, async () => (await assistant())?.status === "running"); },
       during: () => until(`${name}: its own turn runs`, async () => (await prompts()).at(-1)?.includes(`answer-${n}`)),

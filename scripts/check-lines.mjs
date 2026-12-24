@@ -104,6 +104,8 @@ async function question(name, assistantId) {
     await refresh(assistantId); const all = items(assistantId), at = all.findLastIndex(i => promptOf(i) === notice);
     return all.slice(at + 1).filter(i => i.type === "assistant_message").map(i => ({ id: null, text: i.text })).find(m => m.text.includes(word));
   }, { baseMs: 240_000 });
+  // Collected until the line is quiet for 30 seconds, so it can come after the answer: it mustn't wait into the next check.
+  if (line) await waitUntil(`${name}: the message after it reaches the Assistant`, async () => (await prompts(assistantId)).slice(had).some(t => t.includes("good work today")), { baseMs: 120_000 });
   await idle(assistantId, `${name}: the Assistant ends`);
   const all = line ? line.said().slice(before).map(m => ({ ...m, text: m.text.slice(0, 300) })) : [said], r = { asked, notice, said, all };
   log("question", { name, ...r });
