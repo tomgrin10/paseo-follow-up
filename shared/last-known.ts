@@ -33,8 +33,11 @@ export const LAST_KNOWN_MAX_CHARS = 400_000;
 export const LAST_KNOWN_MAX_LARGE_CHARS = 16_000_000;
 /** Between two keeps of a large record while the app is on screen. */
 export const LARGE_KEEP_MS = 30_000;
-/** How long the list's first read waits for its large record: past this it asks for the whole list, as without one. */
-export const LARGE_WAIT_MS = 250;
+/**
+ * How long the list's first read waits for its large record: past this it asks for the whole list, as without one. Only
+ * time the page is free counts (client/kept-large.ts `freeWait`): a page that starts freezes for a second or two.
+ */
+export const LARGE_WAIT_MS = 500;
 /** Every store together; a store that would go past it keeps nothing (stores are kept in registration order). */
 export const LAST_KNOWN_MAX_TOTAL_CHARS = 900_000;
 /**
