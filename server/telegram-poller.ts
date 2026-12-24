@@ -14,7 +14,8 @@ import { redact, TelegramError, telegramApi, type TelegramApi, type TgUpdate } f
  *   (with backoff, and on the next start), never dropped; an update Telegram sends twice or late is recognised by its
  *   id and handled once. After `MAX_TRIES` failures an update is set aside as `failed` (kept, counted, logged) so one
  *   bad message never blocks the ones behind it.
- * - **Per bot.** The journal and the offset are keyed by a one-way hash of the token: update ids are per bot.
+ * - **Per bot.** The journal and the offset are keyed by a one-way hash of the token: update ids are per bot. A renewed
+ *   token of the same bot takes both over (`renew`).
  * - **Backoff.** A failed request waits `backoffMs(failures)` (1 s doubling to 60 s, jittered); Telegram's 429
  *   `retry_after` wins when it is longer. 409 (another poller or a webhook holds the bot) waits the maximum.
  *   401/404 (the token was revoked or is wrong) stops polling until `wake()`; a wrong token never hammers Telegram.
@@ -43,12 +44,16 @@ export const STOP_WAIT_MS = 2_000;
 /** Done update ids kept for dedupe: far more than Telegram ever redelivers (it keeps updates 24 h, 100 a poll). */
 export const DONE_KEPT = 1000;
 
-type Saved = { version: 1; bot: string; offset: number };
+/** Whose file it is: the token's `botKey`, and the one it had before the last renewal, in case the token's own file wasn't written after it. */
+type Owner = { bot: string; was?: string };
+type Saved = { version: 1; offset: number } & Owner;
 type Entry = { update: TgUpdate; tries: number; state: "pending" | "failed"; at: number; error?: string };
-type Journal = { version: 1; bot: string; entries: Entry[]; done: number[] };
+type Journal = { version: 1; entries: Entry[]; done: number[] } & Owner;
 
 /** A short, one-way id for a token: tells bots apart without keeping the token. */
 export const botKey = (token: string) => createHash("sha256").update(token).digest("hex").slice(0, 16);
+
+const owns = (file: Owner, key: string) => file.bot === key || file.was === key;
 
 export class TelegramPoller {
   private status_: TransportStatus = { ...TRANSPORT_OFF };
@@ -114,8 +119,15 @@ export class TelegramPoller {
       const token = await this.o.token().catch(() => null);
       if (!token) { this.status_ = { ...TRANSPORT_OFF }; lastToken = null; this.journal = null; await this.idle(); continue; }
       if (token !== lastToken) {
-        lastToken = token; offset = await this.readOffset(token);
-        this.journal = await this.readJournal(token);
+        // Under the lock, and only if it's still the token: a renewal rewrites both files and the token as one step.
+        const now = await this.locked(async () => {
+          if (await this.o.token().catch(() => null) !== token) return false;
+          offset = await this.readOffset(botKey(token));
+          this.journal = await this.journalOf(botKey(token));
+          return true;
+        });
+        if (!now) continue;
+        lastToken = token;
         this.status_ = { ...TRANSPORT_OFF, state: "polling" };
         this.drain(token); // what a crash or a throw left pending
       }
@@ -130,7 +142,7 @@ export class TelegramPoller {
           // The journal first, then the offset: a crash between them only means Telegram sends them again (deduped).
           await this.record(token, updates);
           offset = Math.max(...updates.map(u => u.update_id)) + 1;
-          await this.saveOffset(token, offset);
+          await this.locked(() => this.saveOffset(token, offset!));
           this.drain(token);
         }
       } catch (error) {
@@ -153,10 +165,25 @@ export class TelegramPoller {
     this.status_ = { ...TRANSPORT_OFF };
   }
 
+  /**
+   * The same bot under a new token (BotFather's /revoke): what still waits in the journal, what was handled and the
+   * offset stay, under the new token's key. `commit` writes the token, last: until it has, the old token finds both too.
+   */
+  async renew(from: string, token: string, commit: () => Promise<void>): Promise<void> {
+    await this.locked(async () => {
+      const owner: Owner = { bot: botKey(token), was: from };
+      const j = await this.journalOf(from), offset = await this.readOffset(from);
+      // The same object a drain in progress holds: what it marks done lands in the journal the new token reads.
+      await this.saveJournal(Object.assign(j, owner));
+      if (offset !== undefined) await writeFileAtomic(this.o.offsetFile, JSON.stringify({ version: 1, offset, ...owner } satisfies Saved), { mkdir: true });
+      await commit();
+    });
+  }
+
   /** Add new updates to the journal (skipping ids already pending, failed or done) and save it. */
   private async record(token: string, updates: TgUpdate[]): Promise<void> {
     await this.locked(async () => {
-      const j = this.journal ??= this.emptyJournal(token);
+      const j = this.journal ??= this.emptyJournal(botKey(token));
       const known = new Set([...j.done, ...j.entries.map(e => e.update.update_id)]);
       const fresh = updates.filter(u => !known.has(u.update_id) && (known.add(u.update_id), true));
       if (!fresh.length) return;
@@ -219,29 +246,32 @@ export class TelegramPoller {
     return run;
   }
 
-  private emptyJournal(token: string): Journal { return { version: 1, bot: botKey(token), entries: [], done: [] }; }
+  private emptyJournal(key: string): Journal { return { version: 1, bot: key, entries: [], done: [] }; }
 
-  private async readJournal(token: string): Promise<Journal> {
+  /** The journal of the token with this key: the one in memory when it's that token's (a drain may hold it), else the file's. */
+  private async journalOf(key: string): Promise<Journal> {
+    if (this.journal && owns(this.journal, key)) return this.journal;
     try {
       const j = JSON.parse(await readFile(this.o.journalFile, "utf8")) as Journal;
-      if (j?.version === 1 && j.bot === botKey(token) && Array.isArray(j.entries) && Array.isArray(j.done)) return j;
+      if (j?.version === 1 && owns(j, key) && Array.isArray(j.entries) && Array.isArray(j.done)) return j;
     } catch { /* none yet */ }
-    return this.emptyJournal(token);
+    return this.emptyJournal(key);
   }
 
   private async saveJournal(j: Journal): Promise<void> {
     await writeFileAtomic(this.o.journalFile, JSON.stringify(j), { mkdir: true });
   }
 
-  private async readOffset(token: string): Promise<number | undefined> {
+  private async readOffset(key: string): Promise<number | undefined> {
     try {
       const saved = JSON.parse(await readFile(this.o.offsetFile, "utf8")) as Saved;
-      return saved?.version === 1 && saved.bot === botKey(token) && Number.isSafeInteger(saved.offset) ? saved.offset : undefined;
+      return saved?.version === 1 && owns(saved, key) && Number.isSafeInteger(saved.offset) ? saved.offset : undefined;
     } catch { return undefined; }
   }
 
   private async saveOffset(token: string, offset: number): Promise<void> {
-    const saved: Saved = { version: 1, bot: botKey(token), offset };
+    // A poll that was out during a renewal saves under the key its journal has by now.
+    const j = this.journal, saved: Saved = { version: 1, offset, bot: j?.bot ?? botKey(token), ...(j?.was ? { was: j.was } : {}) };
     await writeFileAtomic(this.o.offsetFile, JSON.stringify(saved), { mkdir: true }).catch(error => this.o.log?.(`telegram: saving the offset failed: ${redact(String((error as Error)?.message ?? error), token)}`));
   }
 }
