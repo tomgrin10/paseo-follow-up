@@ -1,0 +1,1 @@
+- When an agent runs `codex exec` or `claude -p` itself, the answer no longer comes back empty: Follow-up's instructions stay with the agent.
