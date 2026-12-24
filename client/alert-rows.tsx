@@ -21,6 +21,7 @@ import type { Theme } from "./kit";
 import { withAlpha } from "./theme";
 import { isStillNeeded } from "../shared/still-needed-setting";
 import { StillNeededRow } from "./still-needed";
+import { ArchiveReviewCard } from "./archive-review";
 import { ItemReplyForm, ItemReplyLink, type ItemReplyOf } from "./item-reply";
 
 /**
@@ -58,6 +59,8 @@ export function AlertRows({ theme, compact, stacked = compact, alerts, titleOf, 
     const id = alertId(a);
     // Old tasks (shared/still-needed.ts, one-row-for-old-tasks): one row, opened to Keep or Drop each task.
     if (isStillNeeded(a)) return <StillNeededRow key={id} theme={theme} compact={compact} stacked={stacked} alert={a} index={items.indexOf(a)} onAnswered={() => onDismissed(true)} />;
+    if (a.review) return <ArchiveReviewCard key={id} theme={theme} compact={compact} stacked={stacked} view={a.review} openAgent={openAgent}
+      reply={a.canReply ? { target: { alert: id }, title: a.title, repliedAt: a.repliedAt } : null} onChanged={() => onDismissed(true)} />;
     const words = alertRowWords(a, a.workspaceId ? titleOf?.(a.workspaceId) ?? null : null);
     const critical = a.severity === "critical";
     const tone = critical ? c.statusDanger : c.statusWarning;

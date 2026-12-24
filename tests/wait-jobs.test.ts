@@ -1,8 +1,9 @@
 // Ported from the standalone paseo-wait plugin (tests/jobs.test.ts) when Follow-up absorbed Wait.
-import { test } from 'node:test';
+import { test, type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
 import { writeFile, symlink, readFile, access, mkdir } from 'node:fs/promises';
 import { rm, fileTempDir } from './support/store-temp-dir';
+import { until } from './support/until';
 import { join } from 'node:path';
 import { spawn, spawnSync } from 'node:child_process';
 import { nodeRuntime } from '../server/job-guard';
@@ -15,31 +16,45 @@ async function fixture(runtime?: (directory: string) => ReturnType<typeof nodeRu
   return { directory, owner, jobs, async close() { jobs.close(); await rm(directory, { recursive: true, force: true }); } };
 }
 function run(command: string) {
-  const child = spawn('bash', ['-c', command], { stdio: 'pipe' });
+  const child = spawn('bash', ['--norc', '-c', command], { stdio: 'pipe' });
   const finished = new Promise<number | null>((resolve, reject) => { child.once('error', reject); child.once('exit', resolve); });
   return { child, finished };
 }
 
-async function waitForFile(path: string) {
-  const deadline = Date.now() + 10_000;
-  while (!await access(path).then(() => true, () => false)) {
-    assert.ok(Date.now() < deadline, 'the command starts');
-    await new Promise(r => setTimeout(r, 25));
-  }
+const waitForFile = (path: string) => until(() => access(path).then(() => true, () => false), 'the command starts');
+/**
+ * Waits for the job's receipt, never for a fixed time (`a-test-waits-on-the-event`). The 60 s ceiling is a hang guard
+ * for a loaded runner, not the expected wait; a stop that never reached the job still fails, as `completed` once its
+ * sleep ends. 2026-12-05 (#527, run 47580073649): a 5 s ceiling read `still_pending` for a stop the job only acted on
+ * at 8 s.
+ */
+async function settled(f: Awaited<ReturnType<typeof fixture>>, jobId: string) {
+  const receipt = await f.jobs.wait(f.owner, { jobId, max_wait_seconds: HARD_MAX_WAIT_SECONDS });
+  assert.notEqual(receipt.outcome, 'still_pending', "the job's receipt settles");
+  return receipt;
 }
 /**
- * Waits for the job's receipt, never for a fixed time (`a-test-waits-on-the-event`): wait_for_job again until it isn't
- * still_pending. The budget is a hang guard for a loaded runner, not the expected wait; a stop that never reached the
- * job still fails, as `completed` once its sleep ends. 2026-12-05 (#527, run 47580073649): a fixed 5 s ceiling read
- * `still_pending` for a stop the job only acted on at 8 s.
+ * One 1 s wait on a clock the test moves, so a slow machine can't stretch it: it holds at 999 ms and answers at its
+ * own ceiling, not the default's 30 s. The clock moves only once the job's status is read, or the wait would answer
+ * that it couldn't verify it.
  */
-async function settled(f: Awaited<ReturnType<typeof fixture>>, jobId: string, budgetMs = 60_000) {
-  const end = Date.now() + budgetMs;
-  for (;;) {
-    const receipt = await f.jobs.wait(f.owner, { jobId, max_wait_seconds: 1 });
-    if (receipt.outcome !== 'still_pending') return receipt;
-    assert.ok(Date.now() < end, `the job's receipt settles within ${budgetMs} ms`);
-  }
+async function oneSecondWait(t: TestContext, f: Awaited<ReturnType<typeof fixture>>, jobId: string, options: Parameters<WaitJobs['wait']>[2] = {}) {
+  const turn = () => new Promise(r => setImmediate(r));
+  const status = t.mock.method(f.jobs, 'status');
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'], now: Date.now() });
+  try {
+    let answered = false;
+    const waiting = f.jobs.wait(f.owner, { jobId, max_wait_seconds: 1 }, options);
+    waiting.then(() => { answered = true; }, () => { answered = true; });
+    await status.mock.calls[0]!.result; await turn();
+    t.mock.timers.tick(999); await turn();
+    assert.equal(answered, false, 'the wait holds until its ceiling');
+    t.mock.timers.tick(1); await turn();
+    assert.equal(answered, true, 'the wait ends at its ceiling');
+    const receipt = await waiting;
+    assert.equal(receipt.waitedSeconds, 1);
+    return receipt;
+  } finally { t.mock.timers.reset(); status.mock.restore(); }
 }
 
 /**
@@ -67,17 +82,21 @@ async function shellEnv(directory: string, noTimeout: boolean) {
   return env;
 }
 
-test('a finite job periodically wakes the caller, completes, and survives store recreation', async () => {
+test('a finite job periodically wakes the caller, completes, and survives store recreation', async t => {
   const f = await fixture();
   try {
-    const prepared = await f.jobs.prepare(f.owner, { description: 'finite verification', command: 'sleep 2.4; printf verified' });
+    // The job is up once it writes `up`, and ends when the test removes it.
+    const up = join(f.directory, 'up');
+    const prepared = await f.jobs.prepare(f.owner, { description: 'finite verification', command: `printf up > '${up}'; while test -e '${up}'; do sleep 0.05; done; printf verified` });
     assert.equal((await f.jobs.status(f.owner, prepared.jobId)).status, 'prepared');
     const execution = run(prepared.bashCommand);
-    const first = await f.jobs.wait(f.owner, { jobId: prepared.jobId, max_wait_seconds: 1 });
-    assert.equal(first.outcome, 'still_pending'); assert.match(first.instruction, /Inspect/); assert.ok(first.waitedSeconds < 1.5);
-    const second = await f.jobs.wait(f.owner, { jobId: prepared.jobId, max_wait_seconds: 1 });
+    await waitForFile(up);
+    const first = await oneSecondWait(t, f, prepared.jobId);
+    assert.equal(first.outcome, 'still_pending'); assert.equal(first.status, 'running'); assert.match(first.instruction, /Inspect/);
+    const second = await oneSecondWait(t, f, prepared.jobId);
     assert.equal(second.outcome, 'still_pending');
-    const third = await f.jobs.wait(f.owner, { jobId: prepared.jobId, max_wait_seconds: 1 });
+    await rm(up);
+    const third = await settled(f, prepared.jobId);
     assert.equal(third.outcome, 'completed'); assert.equal(third.exitCode, 0);
     assert.equal(await execution.finished, 0);
     assert.equal(f.jobs.activeWaits, 0);
@@ -87,16 +106,15 @@ test('a finite job periodically wakes the caller, completes, and survives store 
   } finally { await f.close(); }
 });
 
-test('ceilings are fixed, strict, and cannot be extended by a hung message transport', async () => {
+test('ceilings are fixed, strict, and cannot be extended by a hung message transport', async t => {
   assert.equal(DEFAULT_WAIT_SECONDS, 30); assert.equal(HARD_MAX_WAIT_SECONDS, 60);
   const f = await fixture();
   try {
     const job = await f.jobs.prepare(f.owner, { description: 'not started', command: 'true' });
     assert.equal(waitInput.parse({ jobId: job.jobId }).max_wait_seconds, 30);
     for (const max_wait_seconds of [0, -1, 61, 3600, 1.5]) assert.throws(() => waitInput.parse({ jobId: job.jobId, max_wait_seconds }));
-    const start = Date.now();
-    const receipt = await f.jobs.wait(f.owner, { jobId: job.jobId, max_wait_seconds: 1 }, { hasNewMessage: () => new Promise(() => {}) });
-    assert.equal(receipt.outcome, 'still_pending'); assert.equal(receipt.status, 'prepared'); assert.ok(Date.now() - start < 1500); assert.equal(f.jobs.activeWaits, 0);
+    const receipt = await oneSecondWait(t, f, job.jobId, { hasNewMessage: () => new Promise(() => {}) });
+    assert.equal(receipt.outcome, 'still_pending'); assert.equal(receipt.status, 'prepared'); assert.equal(f.jobs.activeWaits, 0);
   } finally { await f.close(); }
 });
 
@@ -107,7 +125,7 @@ test('native shell quoting preserves the command, failure exit codes, and single
     const job = await f.jobs.prepare(f.owner, { description: 'failure receipt', command: `printf '%s' "a'b $ literal" > '${marker}'; exit 7` });
     assert.equal(await run(job.bashCommand).finished, 7);
     assert.equal(await readFile(marker, 'utf8'), "a'b $ literal");
-    const receipt = await f.jobs.wait(f.owner, { jobId: job.jobId, max_wait_seconds: 1 });
+    const receipt = await settled(f, job.jobId);
     assert.equal(receipt.outcome, 'failed'); assert.equal(receipt.exitCode, 7);
     assert.equal(await run(job.bashCommand).finished, 125);
     assert.equal((await f.jobs.status(f.owner, job.jobId)).exitCode, 7);
@@ -144,17 +162,17 @@ test('ownership, invalid receipts, and symlinked receipts cannot report success'
   } finally { await f.close(); }
 });
 
-test('a prepared job stops at its time limit and its receipt says it timed out', async () => {
+test('a prepared job stops at its time limit and its receipt says it timed out', { timeout: 60_000 }, async () => {
   const f = await fixture();
   try {
     assert.equal(DEFAULT_JOB_TIMEOUT_SECONDS, 3 * 3600); assert.equal(MAX_JOB_TIMEOUT_SECONDS, 12 * 3600);
     await assert.rejects(f.jobs.prepare(f.owner, { description: 'too long', command: 'true', timeoutSeconds: MAX_JOB_TIMEOUT_SECONDS + 1 }));
     // The VM sleep report's case: a poll loop whose marker never comes.
     const loop = await f.jobs.prepare(f.owner, { description: 'endless poll', command: 'while ! grep -q EXIT /nonexistent 2>/dev/null; do sleep 0.2; done', timeoutSeconds: 1 });
-    const started = Date.now();
-    assert.equal(await run(loop.bashCommand).finished, 124);
-    assert.ok(Date.now() - started < 5000, 'stopped at the limit, not left running');
-    const receipt = await f.jobs.wait(f.owner, { jobId: loop.jobId, max_wait_seconds: 1 });
+    // The loop never ends by itself: 124 says the limit's TERM ended it (the later KILL would say 137), and one left
+    // running fails on this test's own timeout.
+    assert.equal(await run(loop.bashCommand).finished, 124, 'stopped at the limit, not left running');
+    const receipt = await settled(f, loop.jobId);
     assert.equal(receipt.outcome, 'failed'); assert.equal(receipt.exitCode, 124); assert.equal(receipt.timedOut, true);
     assert.match(receipt.instruction, /time limit/);
     const quick = await f.jobs.prepare(f.owner, { description: 'quick', command: 'exit 3' });
@@ -169,29 +187,23 @@ test('a prepared job stops at its time limit and its receipt says it timed out',
 test('a TERM to the runner, or to its process group, stops the timed job and still writes a receipt', async () => {
   const f = await fixture();
   const alive = (pid: number) => { try { process.kill(pid, 0); return true; } catch { return false; } };
-  const gone = async (marker: string) => {
-    for (let i = 0; i < 50; i++) {
-      const left = await new Promise<string>(ok => { const p = spawn('pgrep', ['-f', marker]); let out = ''; p.stdout.on('data', c => out += c); p.once('exit', () => ok(out.trim())); });
-      if (!left) return true;
-      await new Promise(r => setTimeout(r, 100));
-    }
-    return false;
-  };
+  const gone = (marker: string) => until(() => new Promise<boolean>(ok => { const p = spawn('pgrep', ['-f', marker]); let out = ''; p.stdout.on('data', c => out += c); p.once('exit', () => ok(!out.trim())); }), `no job process left behind (${marker})`);
   try {
     for (const target of ['runner', 'group'] as const) {
       const marker = `follow-wait-term-${target}-${process.pid}`;
-      const job = await f.jobs.prepare(f.owner, { description: target, command: `: ${marker}; while :; do sleep 0.2; done`, timeoutSeconds: 600 });
+      const ready = join(f.directory, `ready-${target}`);
+      const command = `: ${marker}; printf ready > '${ready}'; while :; do sleep 0.2; done`;
+      const job = await f.jobs.prepare(f.owner, { description: target, command, timeoutSeconds: 600 });
       // detached: the runner leads its own process group, as under Claude Code's background Bash.
       // Signal the runner itself: killing the launcher is shell cleanup and must leave the runner alone.
-      const child = spawn('sh', [join(f.directory, 'run-job.sh'), join(f.directory, 'jobs', f.owner.id, job.jobId), f.owner.cwd, `: ${marker}; while :; do sleep 0.2; done`], { stdio: 'ignore', detached: true });
+      const child = spawn('sh', [join(f.directory, 'run-job.sh'), join(f.directory, 'jobs', f.owner.id, job.jobId), f.owner.cwd, command], { stdio: 'ignore', detached: true });
       const exited = new Promise<number | null>(ok => child.once('exit', (code, signal) => ok(code ?? (signal ? 128 : null))));
-      while (!(await readFile(join(f.directory, 'jobs', f.owner.id, job.jobId, 'started'), 'utf8').then(() => true, e => e.code === 'EISDIR'))) await new Promise(r => setTimeout(r, 50));
-      await new Promise(r => setTimeout(r, 300));
+      await waitForFile(ready); // the job itself runs, so the runner has long set its traps
       process.kill(target === 'runner' ? child.pid! : -child.pid!, 'SIGTERM');
       const ended = await Promise.race([exited.then(() => true), new Promise<false>(r => setTimeout(() => r(false), 10_000))]);
       if (!ended) { spawn('pkill', ['-f', marker]); try { process.kill(-child.pid!, 'SIGKILL'); } catch {} }
       assert.ok(ended, `${target}: the runner ends on TERM`);
-      assert.ok(await gone(marker), `${target}: no job process left behind`);
+      await gone(marker);
       assert.equal(alive(child.pid!), false);
       const status = await f.jobs.status(f.owner, job.jobId);
       assert.equal(status.status, 'failed', `${target}: the receipt is written`);
@@ -200,9 +212,7 @@ test('a TERM to the runner, or to its process group, stops the timed job and sti
     }
     // The job's stdin is /dev/null: a command that reads it ends instead of hanging.
     const reads = await f.jobs.prepare(f.owner, { description: 'reads stdin', command: 'cat; exit 5', timeoutSeconds: 60 });
-    const started = Date.now();
-    assert.equal(await run(reads.bashCommand).finished, 5);
-    assert.ok(Date.now() - started < 5000);
+    assert.equal(await run(reads.bashCommand).finished, 5, 'ended by itself: a hang would be stopped at the limit, as 124');
   } finally { await f.close(); }
 });
 
@@ -216,7 +226,7 @@ for (const [shell, native, noTimeout] of [['sh', false, false], ['bash', false, 
     let launcher: ReturnType<typeof spawn> | undefined;
     try {
       const job = await f.jobs.prepare(f.owner, {
-        description: 'survive shell cleanup', timeoutSeconds: 5,
+        description: 'survive shell cleanup', timeoutSeconds: 60,
         command: `printf ready > '${ready}'; while ! test -e '${release}'; do sleep 0.05; done; printf survived; exit 7`,
       }, native ? 'background-bash' : 'detached');
       const env = await shellEnv(f.directory, noTimeout);
@@ -279,7 +289,7 @@ for (const signal of ['SIGTERM', 'SIGINT', 'SIGHUP'] as const) for (const group 
         description: 'native termination', timeoutSeconds: 15,
         command: stoppable(ready, stopped),
       }, 'background-bash');
-      launcher = spawn('bash', ['-c', job.bashCommand], { detached: true, stdio: 'ignore', cwd: f.owner.cwd, env: await shellEnv(f.directory, noTimeout) });
+      launcher = spawn('bash', ['--norc', '-c', job.bashCommand], { detached: true, stdio: 'ignore', cwd: f.owner.cwd, env: await shellEnv(f.directory, noTimeout) });
       const exited = new Promise<number | null>((resolve, reject) => { launcher!.once('exit', resolve); launcher!.once('error', reject); });
       await waitForFile(ready);
       process.kill(group ? -launcher.pid! : launcher.pid!, signal);
@@ -341,7 +351,7 @@ for (const signal of ['SIGTERM', 'SIGINT', 'SIGHUP'] as const) {
         description: 'reaped before the check', timeoutSeconds: 15,
         command: stoppable(ready, stopped),
       }, 'background-bash');
-      launcher = spawn('bash', ['-c', job.bashCommand], { detached: true, stdio: 'ignore', cwd: f.owner.cwd, env: { ...process.env, LD_PRELOAD: shim } });
+      launcher = spawn('bash', ['--norc', '-c', job.bashCommand], { detached: true, stdio: 'ignore', cwd: f.owner.cwd, env: { ...process.env, LD_PRELOAD: shim } });
       const exited = new Promise<number | null>((resolve, reject) => { launcher!.once('exit', resolve); launcher!.once('error', reject); });
       await waitForFile(ready);
       process.kill(launcher.pid!, signal);
@@ -379,7 +389,7 @@ cp.spawn = (...args) => { const child = spawn(...args); const until = Date.now()
         description: 'early termination', timeoutSeconds: 15,
         command: stoppable(ready, stopped),
       }, 'background-bash');
-      launcher = spawn('bash', ['-c', job.bashCommand], { detached: true, stdio: 'ignore', cwd: f.owner.cwd, env: { ...process.env, NODE_OPTIONS: `--require ${stall}` } });
+      launcher = spawn('bash', ['--norc', '-c', job.bashCommand], { detached: true, stdio: 'ignore', cwd: f.owner.cwd, env: { ...process.env, NODE_OPTIONS: `--require ${stall}` } });
       const exited = new Promise<number | null>((resolve, reject) => { launcher!.once('exit', resolve); launcher!.once('error', reject); });
       await waitForFile(ready);
       process.kill(-launcher.pid!, signal);

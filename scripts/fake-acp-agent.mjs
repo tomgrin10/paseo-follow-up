@@ -11,8 +11,10 @@
 //   - `prompt`: the prompt's text blocks;
 //   - `mcp`: on a prompt that names `follow_workspace_status`, the tools listed by every http MCP server it was given
 //     and the result of calling that tool on the server that lists it.
-// Used by scripts/check-multi-host.mjs.
-import { appendFileSync } from "node:fs";
+// FAKE_ACP_CONTROL names a JSON file read at every prompt: `{"error": "<text>"}` fails the turn with that text,
+// `{"errorAfter": "<text>"}` fails it after the tool call its prompt asked for, and `{"hold": true}` keeps it running until the file says otherwise or the turn is cancelled.
+// Used by scripts/check-multi-host.mjs and scripts/check-assistant-out.mjs.
+import { appendFileSync, readFileSync } from "node:fs";
 import { createInterface } from "node:readline";
 
 const RECORD = process.env.FAKE_ACP_RECORD;
@@ -25,6 +27,9 @@ record("spawn", {
   envNames: Object.keys(process.env).filter(k => /^(FOLLOW_UP_|PASEO_)/.test(k)).sort(),
   followUpEnv: Object.fromEntries(Object.entries(process.env).filter(([k]) => k.startsWith("FOLLOW_UP_"))),
 });
+
+const control = () => { try { return JSON.parse(readFileSync(process.env.FAKE_ACP_CONTROL, "utf8")); } catch { return {}; } };
+const cancelled = new Set(); // sessions whose running turn was cancelled
 
 const MODES = { currentModeId: "default", availableModes: [{ id: "default", name: "Default", description: "Asks before edits" }] };
 const MODELS = { currentModelId: "acme-1", availableModels: [{ modelId: "acme-1", name: "Acme 1", description: "The fake ACP agent's only model" }] };
@@ -62,6 +67,10 @@ async function callTool(servers, tool, args = {}) {
 async function prompt(id, params) {
   const text = (params.prompt ?? []).filter(b => b.type === "text").map(b => b.text).join("\n");
   record("prompt", { sessionId: params.sessionId, text, blocks: params.prompt?.length ?? 0 });
+  cancelled.delete(params.sessionId);
+  while (control().hold && !cancelled.has(params.sessionId)) await new Promise(r => setTimeout(r, 100));
+  if (cancelled.delete(params.sessionId)) { send({ id, result: { stopReason: "cancelled" } }); return; }
+  if (control().error) throw new Error(control().error);
   let reply = "Fake ACP agent: nothing to do.";
   // "call follow_x {json}": the JSON object after the tool's name (same line) is its arguments.
   const match = /\b(follow_[a-z_]+)\b(?:[ \t]+(\{[^\n]*\}))?/.exec(text);
@@ -71,6 +80,7 @@ async function prompt(id, params) {
     record("mcp", { tool: match[1], ...out });
     reply = out.result ? `Called ${match[1]}: ${out.result.content?.[0]?.text?.slice(0, 200) ?? "(no text)"}` : `Couldn't call ${match[1]}${out.error ? `: ${out.error}` : ""}.`;
   }
+  if (control().errorAfter) throw new Error(control().errorAfter);
   notify("session/update", { sessionId: params.sessionId, update: { sessionUpdate: "agent_message_chunk", content: { type: "text", text: reply } } });
   send({ id, result: { stopReason: "end_turn" } });
 }
@@ -105,7 +115,8 @@ createInterface({ input: process.stdin }).on("line", line => {
   let msg; try { msg = JSON.parse(line); } catch { return; }
   if (msg.method === undefined) return; // a reply to something we never ask
   const handler = handlers[msg.method];
-  if (msg.id === undefined) return; // notifications (session/cancel): nothing to do
+  if (msg.method === "session/cancel") cancelled.add(msg.params?.sessionId);
+  if (msg.id === undefined) return; // a notification
   if (handler) handler(msg.id, msg.params ?? {});
   else send({ id: msg.id, error: { code: -32601, message: `Method not found: ${msg.method}` } });
 });

@@ -153,6 +153,7 @@ function useInboxRead(on: boolean, fleet: PrsFleet | null = null) {
   useEffect(() => { if (q.data && !q.isPlaceholderData) notePrsRead(hosts, q.data); }, [q.data, q.isPlaceholderData, hosts]);
   // A worker still on its first read answers with nothing yet: the kept list stays up until a read that finished.
   const data = kept && q.data && q.data.at === null && q.data.reading ? kept : q.data;
+  if (fleet && data) fleet.adopt(data);
   return { data, error: q.error, kept: isKeptPrs(data) };
 }
 
@@ -194,7 +195,7 @@ function PrsPageBody({ theme, compact, params, deps, stats, fleet, sidebar }: Pr
   const batch = (fleet ? fleet.batch : ownBatch) as typeof ownBatch;
   const seenRpc = fleet ? fleet.seen : ownSeen;
   const saveSections = (fleet ? fleet.saveSections : ownSections) as typeof ownSections;
-  const openWorkspace = deps.openWorkspace ? (id: string) => deps.openWorkspace!(id, fleet?.hostOfWorkspace(id) ?? null) : undefined;
+  const openWorkspace = deps.openWorkspace;
   const openLink = useOpenLink();
   const now = useNow(30_000);
   useEffect(() => markPrsShown(), []);
@@ -468,7 +469,7 @@ function PrsPageBody({ theme, compact, params, deps, stats, fleet, sidebar }: Pr
     const row = menuRow; if (!row) return;
     void runPrAction(item, {
       url: row.pr.url, title: row.pr.title, openLink,
-      openWorkspace: row.pr.workspace && openWorkspace ? () => openWorkspace(row.pr.workspace!) : undefined,
+      openWorkspace: row.pr.workspace && openWorkspace ? () => openWorkspace(row.pr.workspace!, row.pr.host) : undefined,
       act: action => act(action, [row.key]),
       pickReviewers: () => { setPicking(row.key); openRow(row.key); },
     });
@@ -698,7 +699,7 @@ type RowCtx = {
   guard: (key: string, run: () => void) => void;
   /** Settings at a repository's Merge queue line (Set merge queue…, invariant 1234). */ setQueue?: () => void;
   /** Why a press was just refused, above the phone's dock: its PR page has no list to say it under. */ notice: ReactNode;
-  savePref: (id: string, patch: SectionPref) => void; openLink: (url: string) => void; openWorkspace?: (workspaceId: string) => void; waitingFor?: (workspaceId: string, prKey?: string) => Waiting | null; waitingForPr?: (key: string) => boolean;
+  savePref: (id: string, patch: SectionPref) => void; openLink: (url: string) => void; openWorkspace?: PrsDeps["openWorkspace"]; waitingFor?: (workspaceId: string, prKey?: string) => Waiting | null; waitingForPr?: (key: string) => boolean;
   /** The keyboard's row (desktop web). */ cursor?: string | null;
   /** ⇧click: select every row from where the range started to this one. */ extendTo?: (key: string) => void;
   /** Dispatch is on: Send to an agent opens its form. */ dispatchOn: boolean;
@@ -1653,7 +1654,7 @@ function ActionsRow({ ctx, row, state, dock = false }: { ctx: RowCtx; row: Row; 
   const spins = (b: PaneButton) => busy && b.action === now.action;
   // Open workspace when a tracked workspace owns the PR, else Send to an agent: Dispatch's form with the PR and the
   // page's words, which starts nothing until the developer picks an action there (invariant 371).
-  const workspace = p.workspace && ctx.openWorkspace ? { title: "Open workspace", icon: "PanelRightOpen", run: () => ctx.openWorkspace!(p.workspace!) }
+  const workspace = p.workspace && ctx.openWorkspace ? { title: "Open workspace", icon: "PanelRightOpen", run: () => ctx.openWorkspace!(p.workspace!, p.host) }
     : ctx.dispatchOn ? { title: "Send to an agent", icon: "Bot", run: () => openNew({ source: p.url, note: sendWords(row) }) } : null;
   // The owning workspace waits on the developer: its Needs-you item, one press from here (Home's word and line).
   const waiting = p.workspace ? ctx.waitingFor?.(p.workspace, row.key) ?? null : null;

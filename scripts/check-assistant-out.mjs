@@ -1,0 +1,177 @@
+// The chat lines while the Assistant can't answer (a-line-message-is-kept-until-answered, docs/testing.md): an isolated
+// Paseo whose Assistant is the fake ACP agent (no model) and whose Slack and Telegram are the tests' local fakes. On each
+// line the developer writes while the Assistant is out of usage, stopped mid-turn, and off. Each time: one plain line in
+// the conversation saying why, and once it can work again, exactly one answer to that same message. Out of usage after it
+// had written: the line says it stopped before it finished, and the message goes again without a second answer. Stopped
+// twice: it isn't sent a third time, one line says so, and the next message is answered. Written during a
+// turn on something else, which Paseo stops for it here (this provider can't take a message mid-turn): only the answer.
+// Waiting behind a turn is check-lines.mjs's, with a provider that takes one. Waits run at a tenth of their length (FOLLOW_UP_QUEUE_TIME_SCALE). Every name, id and token is invented.
+//   HARNESS_PASEO=system ~/paseo-harness/tools/harness-slot node scripts/check-assistant-out.mjs [--pack <tgz>]
+//     [--only slack|telegram] --out <dir>
+import assert from "node:assert/strict";
+import { execFile } from "node:child_process";
+import { openSync, promises as fs } from "node:fs";
+import { join, resolve } from "node:path";
+import { tmpdir } from "node:os";
+import { promisify } from "node:util";
+import { DaemonClient } from "@getpaseo/client/internal/daemon-client";
+import { harness, onShutdown, spawnDaemon, waitUntil } from "./harness.mjs";
+import { harnessEnv, harnessConfig } from "./harness-env.mjs";
+import { freePort } from "./free-port.mjs";
+import { linkRuntimeDeps } from "./plugin-deps.mjs";
+import { dmEvent, fakeSlack } from "../tests/support/fake-slack.ts";
+import { fakeTelegram } from "../tests/support/fake-telegram.ts";
+
+await harness();
+const exec = promisify(execFile), argv = process.argv.slice(2);
+const arg = (name, fallback) => { const i = argv.indexOf(name); return i >= 0 ? argv[i + 1] : fallback; };
+const root = await fs.mkdtemp(join(tmpdir(), "follow-assistant-out-")), out = resolve(arg("--out", join(root, "evidence"))), only = arg("--only", null);
+const home = join(root, "home"), bin = join(root, "bin"), control = join(root, "control.json"), record = join(out, "assistant.jsonl"), logFile = join(out, "daemon.log");
+for (const dir of [home, bin, out]) await fs.mkdir(dir, { recursive: true });
+const log = (event, data = {}) => console.log(JSON.stringify({ event, ...data }));
+const slack = await fakeSlack(), telegram = await fakeTelegram(), report = { cases: [] };
+let daemon, client;
+onShutdown(async () => { await client?.close().catch(() => {}); daemon?.kill("SIGTERM"); });
+const call = (method, input) => client.invokePluginRpc("follow-up", method, input);
+const assistantIs = state => fs.writeFile(control, JSON.stringify(state));
+const prompts = async () => (await fs.readFile(record, "utf8").catch(() => "")).split("\n").filter(Boolean).map(l => JSON.parse(l)).filter(r => r.kind === "prompt").map(r => r.text);
+const DANA = { id: 7001, is_bot: false, first_name: "Dana" };
+
+let messageId = 100;
+const LINES = {
+  slack: {
+    async connect() {
+      await call("follow.set-feature", { id: "slack", on: true });
+      for (const [box, text] of [["app", slack.appToken], ["bot", slack.botToken]]) { const { paste } = await call("follow.slack-token", { box, text }); assert.ok(paste.ok, `${box} token: ${paste.problem}`); }
+      slack.push("events_api", dmEvent(await waitUntil("slack: a code", async () => (await call("follow.slack-status", {})).code?.code, { baseMs: 60_000 })));
+      await waitUntil("slack: paired", async () => (await call("follow.slack-status", {})).user, { baseMs: 60_000 });
+    },
+    write(text) { const ts = `${1_700_000_500 + messageId++}.000100`; slack.push("events_api", dmEvent(text, { ts })); return ts; },
+    said: () => slack.posts().map(p => ({ thread: p.body.thread_ts ?? null, text: String(p.body.text ?? "") })),
+    answer: (n, text) => `follow_run_action ${JSON.stringify({ action: "slack_send", args: { key: `answer-${n}`, text } })}`,
+  },
+  telegram: {
+    async connect() {
+      const dir = join(home, "secrets", "s"), file = join(dir, "TELEGRAM_BOT_TOKEN");
+      await fs.mkdir(dir, { recursive: true, mode: 0o700 }); await fs.writeFile(file, telegram.token, { mode: 0o600 });
+      await call("follow.telegram-act", { action: "connect", secret_file: file });
+      this.write((await call("follow.telegram-act", { action: "pair" })).pairing.code);
+      await waitUntil("telegram: paired", async () => (await call("follow.telegram-status", {})).paired.length === 1, { baseMs: 60_000 });
+    },
+    write(text) { telegram.push({ message: { message_id: messageId++, date: 1_700_000_000, chat: { id: DANA.id, type: "private" }, from: DANA, text } }); return null; },
+    said: () => telegram.sent.map(m => ({ thread: null, text: m.text })),
+    answer: (n, text) => `follow_telegram_send ${JSON.stringify({ key: `answer-${n}`, text })}`,
+  },
+};
+
+const assistant = async () => { const id = (await call("follow.overseer-status", {})).agentId; return id ? { id, status: (await client.fetchAgent(id))?.agent?.status } : null; };
+const until = (what, fn, baseMs = 90_000) => waitUntil(what, fn, { baseMs });
+let n = 0;
+/** One outage: `before` breaks the Assistant, the developer writes, the line must say `why`, `after` mends it. */
+async function outage(name, what, why, { before, during, after }) {
+  const line = LINES[name], from = line.said().length, words = `Done with ${what} on ${name}.`;
+  await before();
+  const asked = line.write(`Please call ${line.answer(++n, words)}`), wrote = Date.now();
+  if (during) await during();
+  const said = why && await until(`${name}, ${what}: the line says why`, () => line.said().slice(from).find(m => why.test(m.text)));
+  const saidAfterMs = Date.now() - wrote;
+  assert.ok(!line.said().slice(from).some(m => m.text === words), `${name}, ${what}: answered while it couldn't`);
+  await after();
+  await until(`${name}, ${what}: the same message is answered`, () => line.said().slice(from).some(m => m.text === words), 180_000);
+  await until(`${name}, ${what}: the Assistant rests`, async () => (await assistant())?.status !== "running");
+  await new Promise(r => setTimeout(r, 4_000));
+  const all = line.said().slice(from), tries = (await prompts()).filter(t => t.includes(`answer-${n}"`) || t.includes(`answer-${n}\\"`)).length;
+  const r = { line: name, what, asked, said, saidAfterMs, tries, all };
+  report.cases.push(r); log("outage", r);
+  assert.equal(all.length, why ? 2 : 1, `${name}, ${what}: one line and one answer`);
+  if (!why) assert.equal(tries, 1, `${name}, ${what}: sent once`);
+  if (asked && said) assert.equal(said.thread, asked, `${name}, ${what}: in the message's thread`);
+}
+
+/** What was sent to it for the message `answer-<k>`. */
+const tried = async k => (await prompts()).filter(t => t.includes(`answer-${k}"`)).length;
+/** It writes, and then its turn fails: what it still had to do isn't lost. */
+async function halfDone(name) {
+  const line = LINES[name], from = line.said().length, words = `On it, on ${name}.`, said = () => line.said().slice(from);
+  await assistantIs({ errorAfter: "Claude AI usage limit reached|1800000000" });
+  const asked = line.write(`Please call ${line.answer(++n, words)}`), k = n;
+  const why = await until(`${name}, half done: the line says it stopped`, () => said().find(m => /^The Assistant is out of Claude usage and stopped before it finished\. Your message is kept, and it gets finished/.test(m.text)));
+  await assistantIs({});
+  await until(`${name}, half done: the message goes again`, async () => await tried(k) === 2, 180_000);
+  await until(`${name}, half done: the Assistant rests`, async () => (await assistant())?.status !== "running");
+  await new Promise(r => setTimeout(r, 4_000));
+  const r = { line: name, what: "failed after it wrote", asked, tries: await tried(k), all: said() };
+  report.cases.push(r); log("half-done", r);
+  assert.deepEqual([r.tries, r.all.length, r.all.filter(m => m.text === words).length], [2, 2, 1]);
+  if (asked) assert.equal(why.thread, asked);
+}
+/** Someone stops it twice on the same message: not a third time. */
+async function stoppedTwice(name) {
+  const line = LINES[name], from = line.said().length, words = `Never said on ${name}.`, said = () => line.said().slice(from);
+  await assistantIs({ hold: true });
+  const asked = line.write(`Please call ${line.answer(++n, words)}`), k = n;
+  for (const i of [1, 2]) {
+    await until(`${name}, stopped twice: turn ${i} runs`, async () => await tried(k) === i && (await assistant())?.status === "running", 180_000);
+    await client.cancelAgent((await assistant()).id);
+    await until(`${name}, stopped twice: line ${i}`, () => said().find(m => (i === 1 ? /^The Assistant was stopped before it answered\. Your message is kept/ : /^The Assistant was stopped again before it answered, so your message isn't sent to it again\. Write again/).test(m.text)));
+  }
+  await assistantIs({});
+  const next = `Done with the next one on ${name}.`; line.write(`Please call ${line.answer(++n, next)}`);
+  await until(`${name}, stopped twice: the next message is answered`, () => said().some(m => m.text === next));
+  await new Promise(r => setTimeout(r, 10_000));
+  const owed = JSON.parse(await fs.readFile(join(home, "plugin-data", "follow-up", "owed.json"), "utf8")).owed;
+  const r = { line: name, what: "stopped twice", asked, tries: await tried(k), owed: owed.length, all: said() };
+  report.cases.push(r); log("stopped-twice", r);
+  assert.deepEqual([r.tries, r.owed, r.all.length], [2, 0, 3]);
+  if (asked) for (const m of r.all.slice(0, 2)) assert.equal(m.thread, asked);
+}
+
+try {
+  const pack = arg("--pack") ? resolve(arg("--pack")) : join(root, JSON.parse((await exec("npm", ["pack", "--json", "--pack-destination", root], { timeout: 180_000 })).stdout)[0].filename);
+  const plugin = join(root, "follow-up"); await fs.mkdir(plugin);
+  await exec("tar", ["-xzf", pack, "--strip-components=1", "-C", plugin]);
+  await linkRuntimeDeps(plugin);
+  await fs.copyFile("scripts/fake-acp-agent.mjs", join(bin, "fake-acp-agent.mjs"));
+  await assistantIs({});
+  const port = await freePort(), url = `ws://127.0.0.1:${port}/ws`;
+  const acme = { extends: "acp", label: "Acme ACP", description: "A fictional ACP agent (harness only)", command: [process.execPath, join(bin, "fake-acp-agent.mjs")], env: { FAKE_ACP_RECORD: record, FAKE_ACP_CONTROL: control } };
+  await fs.writeFile(join(home, "config.json"), JSON.stringify(harnessConfig({ port, mcp: true, providers: { "acme-acp": acme } })));
+  const env = harnessEnv(root, { home, set: { PASEO_DAEMON_URL: url, PASEO_RELAY_ENABLED: "false", FOLLOW_UP_OVERSEER_PROVIDER: "acme-acp/acme-1", FOLLOW_UP_QUEUE_TIME_SCALE: "0.1", FOLLOW_UP_SLACK_API: slack.base, FOLLOW_UP_TELEGRAM_API: telegram.base } });
+  const cli = async (...args) => JSON.parse((await exec("paseo", ["--home", home, "--json", ...args], { env, timeout: 600_000, maxBuffer: 8 << 20 })).stdout);
+  daemon = spawnDaemon(["daemon", "run", "--home", home], { env, stdio: ["ignore", openSync(logFile, "a"), openSync(logFile, "a")] });
+  await waitUntil("the daemon", async () => { assert.equal(daemon.exitCode, null, "the daemon exited"); return cli("workspace", "ls").then(() => true, () => false); }, { baseMs: 240_000 });
+  await cli("plugin", "install", plugin);
+  client = new DaemonClient({ url, clientId: "follow-assistant-out", clientType: "cli", reconnect: { enabled: false }, suppressSendErrors: true });
+  await client.connect();
+  await until("Follow-up answers", () => call("follow.overseer-start", {}).then(() => true, () => false));
+  for (const name of Object.keys(LINES)) if (!only || only === name) {
+    await LINES[name].connect();
+    await until(`${name}: the Assistant is idle`, async () => { const a = await assistant(); return a && a.status !== "running"; });
+    await outage(name, "out of usage", /^The Assistant is out of Claude usage\. Your message is kept/, { before: () => assistantIs({ error: "Claude AI usage limit reached|1800000000" }), after: () => assistantIs({}) });
+    await outage(name, "stopped", /^The Assistant was stopped before it answered\. Your message is kept/, {
+      before: () => assistantIs({ hold: true }),
+      during: async () => { await until(`${name}: its turn runs`, async () => (await assistant())?.status === "running"); await client.cancelAgent((await assistant()).id); },
+      after: () => assistantIs({}),
+    });
+    await halfDone(name);
+    await stoppedTwice(name);
+    await outage(name, "a turn on something else", null, {
+      before: async () => { await assistantIs({ hold: true }); const { id } = await assistant(); await client.sendMessage(id, "Sort the acme notes."); await until(`${name}: it works on something else`, async () => (await assistant())?.status === "running"); },
+      during: () => until(`${name}: its own turn runs`, async () => (await prompts()).at(-1)?.includes(`answer-${n}`)),
+      after: () => assistantIs({}),
+    });
+    await outage(name, "off", /^The Assistant is off\. Turn it on in Follow-up settings\. Your message is kept/, { before: () => call("follow.set-feature", { id: "overseer", on: false }), after: () => call("follow.set-feature", { id: "overseer", on: true }) });
+  }
+  log("DONE", { cases: report.cases.length });
+} catch (error) {
+  report.error = error.stack; log("FAIL", { message: error.message, root }); process.exitCode = 1;
+  report.said = Object.fromEntries(Object.entries(LINES).map(([k, l]) => [k, l.said()])); report.prompts = await prompts();
+  report.owed = await fs.readFile(join(home, "plugin-data", "follow-up", "owed.json"), "utf8").then(JSON.parse, () => null);
+} finally {
+  await client?.close().catch(() => {});
+  if (daemon && daemon.exitCode === null) { daemon.kill("SIGTERM"); for (let i = 0; i < 40 && daemon.exitCode === null; i++) await new Promise(r => setTimeout(r, 250)); if (daemon.exitCode === null) daemon.kill("SIGKILL"); }
+  await slack.close?.(); await telegram.close?.();
+  await fs.writeFile(join(out, "report.json"), JSON.stringify(report, null, 2));
+  if (!process.exitCode) await fs.rm(root, { recursive: true, force: true });
+  process.exit(process.exitCode ?? 0);
+}

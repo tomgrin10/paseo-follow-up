@@ -1118,6 +1118,7 @@ fields. Code: `shared/item-reply.ts` (who gets the words and what they read), `s
 | Alike rows in one | The main agent, about all of them; each row inside has its own | No |
 | Still needed? | Per task: that workspace's main agent | No: Keep or Drop |
 | Nobody's on it, the sources invite | The Assistant, told which issue: its key, or `<organization>/<key>` where two organizations' issues share it (`issueRef`) | No |
+| The weekly archive review | The Assistant | No: only a pick on the card archives |
 | A shown card | The agent that made it, else the main agent; the Assistant's own cards, the Assistant | Nothing to settle |
 
 - **Nobody to read it.** A Home row that names no live agent has no Reply while the Assistant is off (`canReply`):
@@ -1330,6 +1331,27 @@ shows it again too.
 Each Keep or Drop goes to the host that owns the task's workspace. What counts as a change and which tasks are left out: [workspaces.md](workspaces.md#tasks-obligations). Agents read the same
 list with `still_needed` and answer with `keep_or_drop_task` (planned); the setting is `set_question_mode`
 `still_needed_after`, and hiding is its `still_needed_hide` (`2w`, or `show` to bring the row back).
+
+## The weekly archive review
+
+Off by default; [workspaces.md](workspaces.md#the-weekly-archive-review) has the run and the rules. The card is a
+Home-level row of its own (source `follow-up`, key `archive-review`), with three groups: **Proven safe**, **Loose ends** and
+**Can't prove**, each row with the reviewer's one line. A group shows three rows and "N more"; a row that stayed is never
+under the fold.
+
+- **Archive N proven** opens a confirm with every one of those rows in view, and archives exactly them.
+- A **Can't prove** row has its own Archive. A **loose end** has Open and Keep, no Archive.
+- **Keep** takes a row off the card until its workspace changes. The **x** hides the card; its open rows come back with
+  the next review.
+- While a run is at work the card says how many it has read, and why it waits when it does. When it ends, the footer says how
+  many workspaces wait for the next review.
+- Its **Reply** goes to the Assistant, about the whole review, and archives nothing. The row's title holds the review's
+  date, so the next review starts without "You replied".
+- After a pick each row reads Archiving…, then Archived, or why it stayed, with Archive to try again.
+
+It counts once in every Needs-you count while it asks something. A run at work and a card with nothing left to decide
+are drawn and count nowhere. It stays on its card (`review-stays-on-its-card`, 1223.7): the daily message, the
+Assistant's brief, Telegram and Slack never carry it.
 
 ## An agent's request to install or start code
 

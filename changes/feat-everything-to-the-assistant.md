@@ -1,0 +1,1 @@
+- Everything you write on Slack or Telegram now goes to the Assistant, in every thread. A reply to an agent's message brings that message along, so the Assistant knows what you mean and passes it on.

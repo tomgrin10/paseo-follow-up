@@ -48,11 +48,11 @@ async function slack(t: T, o: { fake?: FakeSlack; decide?: boolean; dir?: string
   const dir = o.dir ?? await tempDir(t as never, "fwd-slack-");
   const secrets = join(dir, "secrets", "acme"); await mkdir(secrets, { recursive: true });
   await writeFile(join(secrets, "APP"), fake.appToken); await writeFile(join(secrets, "BOT"), fake.botToken);
-  const delivered: { target: ChannelTarget; text: string }[] = [], claimed: string[] = [], seen: SlackMessage[] = [];
+  const delivered: { text: string }[] = [], claimed: string[] = [], seen: SlackMessage[] = [];
   const api = slackApi({ token: fake.botToken, base: fake.base });
   const make = () => new SlackInbound({
     directory: join(dir, "slack-in"), app: async () => "appkey1", member: async () => FAKE_DEVELOPER, withApi: fn => fn(api), quietMs: 60, firstMs: 10, retryMs: 20,
-    deliver: async (target, text) => { delivered.push({ target, text }); },
+    deliver: async text => { delivered.push({ text }); },
     ...(o.transcribe ? { transcribe: o.transcribe } : {}),
     ...(o.decide ? { decide: { press: async () => null, claims: async (_d: string, _t: string | null, text: string) => { claimed.push(text); return true; }, typed: async () => null } } : {}),
   });
@@ -71,7 +71,7 @@ test("Slack: a forward with no comment reaches the Assistant with who wrote it, 
   r.send("", { attachments: [share("The importer drops rows with a blank total.\nCan somebody look?")] });
   await until(() => r.delivered.length === 1, "delivered");
   const text = r.delivered[0].text;
-  assert.match(text, /^Slack, from the developer \(a message\):\n\nfwd> Forwarded message from Robin Vale in a direct message, 2023-11-14 21:56 UTC\. Someone else's words/);
+  assert.match(text, /^Slack, from the developer \(a message\):\n\n\[thread\] Slack thread [\d.]+\n\nfwd> Forwarded message from Robin Vale in a direct message, 2023-11-14 21:56 UTC\. Someone else's words/);
   assert.match(text, /\nfwd> The importer drops rows with a blank total\.\nfwd> Can somebody look\?\n/);
   assert.equal(ownWords(text), "", "nothing of it is the developer's");
   assert.equal(r.fake.posts().length, 0, "all of it arrived: nothing to say");
@@ -270,6 +270,7 @@ test("whoever reads the developer's words goes through one function", async () =
     "shared/full-conversation.ts": "sends a refused message again whole, marks included; nothing acts on what it says",
     "server/turn-events.ts": "userTexts reads wordsIn",
     "server/about.ts": "Summary's input for a model: the lines keep their marks",
+    "server/archive-review-digest.ts": "the archive reviewer's digest, for a model: the lines keep their marks, and its guide says what they mean",
     "shared/linked-extract.ts": "vouches for the links in wordsIn only",
     "shared/home.ts": "draws the message, marks included",
     "shared/turn-rows.ts": "a message that never ran goes out again whole, marks included; never read for what it says",

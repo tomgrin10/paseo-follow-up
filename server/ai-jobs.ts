@@ -3,7 +3,7 @@ import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
 import type { z } from "zod";
-import { codexPlan, UnguardedError } from "./codex-tools";
+import { CheckFailedError, codexPlan, UnguardedError } from "./codex-tools";
 import { refusedCalls, withGuard, type ToolGrant } from "./job-guard";
 import { claudeEndpoint, codexEndpoint, forgetPiPlan, modelProblem, piPlan } from "./job-models";
 import { guardedProvider } from "../shared/agent-settings";
@@ -49,6 +49,8 @@ export type JobSpec<T> = {
    * (a-job-that-reads-outside-content-can-only-read).
    */
   outside?: boolean;
+  /** The reply must be one JSON object, bare or fenced: nothing is cut out of prose, repaired, or picked from several. */
+  strict?: boolean;
   /** A privacy-safe rule code for a parsed reply, never its name, prompt or response text. Logging cannot fail a job. */
   diagnose?: (value: T) => string | null;
   /**
@@ -61,7 +63,7 @@ export type JobSpec<T> = {
 };
 export type JobResult<T> =
   | { ok: true; value: T; costUsd: number | null; durationMs: number; inputTokens?: number | null; outputTokens?: number | null }
-  | { ok: false; error: string; reason: "timeout" | "too-large" | "invalid-json" | "invalid-shape" | "failed" | "model" | "stopped" | "unguarded" | "ceiling" | "usage"; costUsd: number | null; durationMs: number; inputTokens?: number | null; outputTokens?: number | null };
+  | { ok: false; error: string; reason: "timeout" | "too-large" | "invalid-json" | "invalid-shape" | "failed" | "model" | "stopped" | "unguarded" | "ceiling" | "usage"; /** With `unguarded`: the check itself failed this once, so the next job may run. */ passing?: boolean; costUsd: number | null; durationMs: number; inputTokens?: number | null; outputTokens?: number | null };
 /** One job's row in the usage record (shared/usage-record.ts). */
 export type JobLog = UsageRow;
 
@@ -95,6 +97,11 @@ export class AiJobs {
     if (this.record && !(await this.record.ceiling(this.opts.ceiling ?? MODEL_CEILING)).allowed) return "ceiling";
     if (this.opts.usageAllows && !await this.opts.usageAllows().catch(() => true)) return "usage";
     return "ok";
+  }
+
+  /** Whether the jobs named `name` are under a share of their own in this rolling hour, beside `room()`: one feature with a long backlog leaves the rest of the hour to the others. */
+  async under(name: string, share: { tokensPerHour: number; callsPerHour: number }): Promise<boolean> {
+    return !this.record || (await this.record.ceiling(share, r => r.name === name)).allowed;
   }
 
   get active(): number { return this.running; }
@@ -142,7 +149,7 @@ export class AiJobs {
       out = result;
       if (this.stopped) return done({ ok: false, reason: "stopped", error: "Follow-up is stopping.", costUsd: out.costUsd, durationMs }, out);
       if (out.text.length > (spec.maxOutputChars ?? 6000)) return done({ ok: false, reason: "too-large", error: "The reply was longer than allowed.", costUsd: out.costUsd, durationMs }, out);
-      const json = parseJsonReply(out.text);
+      const json = spec.strict ? parseStrictReply(out.text) : parseJsonReply(out.text);
       if (json === undefined) return done({ ok: false, reason: "invalid-json", error: "The reply wasn't JSON.", costUsd: out.costUsd, durationMs }, out);
       const parsed = spec.schema.safeParse(json);
       if (!parsed.success) return done({ ok: false, reason: "invalid-shape", error: `The reply didn't match: ${parsed.error.issues.slice(0, 2).map(i => `${i.path.join(".") || "reply"} ${i.message}`).join("; ")}`.slice(0, 300), costUsd: out.costUsd, durationMs }, out);
@@ -151,7 +158,7 @@ export class AiJobs {
       // The model itself can't run: say which one and where to change it, never a CLI's last line (an-offered-model-can-run-a-job).
       const cause = controller.signal.aborted || error instanceof UnguardedError ? null : modelProblem(error);
       if (cause) return done({ ok: false, reason: "model", error: `${providerName(provider)} can't run ${model || "its default model"}: ${cause}. You can pick another model in Settings → Agents.`, costUsd: out?.costUsd ?? null, durationMs: now() - started }, out);
-      return done({ ok: false, reason: controller.signal.aborted && this.stopped ? "stopped" : error instanceof UnguardedError ? "unguarded" : "failed", error: (error instanceof Error ? error.message : String(error)).slice(0, 300), costUsd: out?.costUsd ?? null, durationMs: now() - started }, out);
+      return done({ ok: false, reason: controller.signal.aborted && this.stopped ? "stopped" : error instanceof UnguardedError ? "unguarded" : "failed", ...(error instanceof CheckFailedError ? { passing: true } : {}), error: (error instanceof Error ? error.message : String(error)).slice(0, 300), costUsd: out?.costUsd ?? null, durationMs: now() - started }, out);
     } finally {
       if (timer) clearTimeout(timer);
       this.controllers.delete(controller);
@@ -172,13 +179,19 @@ export class AiJobs {
   }
 }
 
+const FENCED = /^```(?:json)?\s*([\s\S]*?)\s*```$/;
+/** A reply that is JSON and nothing else (JobSpec `strict`), bare or in one fence; undefined otherwise. */
+export function parseStrictReply(text: string): unknown {
+  const trimmed = text.trim();
+  try { return JSON.parse(FENCED.exec(trimmed)?.[1] ?? trimmed); } catch { return undefined; }
+}
 const PROVIDER_NAME: Record<string, string> = { claude: "Claude", codex: "Codex", pi: "Pi" };
 const providerName = (provider: string) => PROVIDER_NAME[provider] ?? provider;
 
 /** The JSON object in a reply: bare, fenced, or the outermost {…} in surrounding prose. Undefined when there is none. */
 export function parseJsonReply(text: string): unknown {
   const trimmed = text.trim();
-  const fenced = /^```(?:json)?\s*([\s\S]*?)\s*```$/.exec(trimmed);
+  const fenced = FENCED.exec(trimmed);
   const candidates = [fenced ? fenced[1] : trimmed];
   const start = trimmed.indexOf("{"), end = trimmed.lastIndexOf("}");
   if (start >= 0 && end > start) candidates.push(trimmed.slice(start, end + 1));
