@@ -1,7 +1,7 @@
 import { useRef } from "react";
 import { Image, Platform, View } from "react-native";
 import { useRoutedRpc as useRpc } from "./fleet";
-import { Icon, SettingsSection, copyText, useToast } from "@getpaseo/plugin/client/ui";
+import { Icon, copyText, useToast } from "@getpaseo/plugin/client/ui";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { installRecommendedRpc, worksWellRpc } from "../shared/contracts";
 import { recommendedById, worksWellCards, worksWellLine, worksWellPolls, type WorksWellPlugin, type WorksWellView } from "../shared/works-well";
@@ -11,6 +11,7 @@ import { openLink } from "./open-link";
 import { SkeletonText, Spinner, skeletonColor } from "./motion";
 import { Text } from "./text";
 import { raised } from "./theme";
+import { OpenRow, Row, SubBody } from "./settings-rows";
 
 /**
  * Works well with (`works-well-with-is-optional`, shared/works-well.ts): one list, the same on setup's last step and in
@@ -45,13 +46,25 @@ function useInstalledHere(view: WorksWellView | undefined): Set<string> {
   return seen.current;
 }
 
+/** Where this Paseo can't install for Follow-up: the command, with Copy. */
+function InstallCommand({ theme, compact, command }: { theme: Theme; compact: boolean; command: string }) {
+  const c = theme.colors; const tr = useText(); const toast = useToast();
+  const copy = () => { void copyText(command).then(() => toast.show(tr("onboarding.worksWell.copied"), { variant: "success" }), () => toast.error(tr("onboarding.worksWell.copyFailed"))); };
+  return <View style={{ gap: 4 }}>
+    <Text style={text(c, compact).meta}>{tr("onboarding.worksWell.runCommand")}</Text>
+    <View style={{ flexDirection: "row", alignItems: "center", gap: 6, alignSelf: "flex-start", maxWidth: "100%", paddingLeft: 10, borderRadius: 6, backgroundColor: c.surface2 }}>
+      <Text selectable numberOfLines={1} style={{ flexShrink: 1, color: c.foreground, fontSize: 12, lineHeight: 17, fontFamily: mono }}>{command}</Text>
+      <IconButton theme={theme} compact={compact} icon="Copy" label={tr("onboarding.worksWell.copy", { command })} onPress={copy} />
+    </View>
+  </View>;
+}
+
 function PluginCard({ theme, compact, plugin, canInstall, first, busy, onInstall }: { theme: Theme; compact: boolean; plugin: WorksWellPlugin; canInstall: boolean; first: boolean; busy: boolean; onInstall: () => void }) {
-  const c = theme.colors; const t = text(c, compact); const tr = useText(); const toast = useToast();
+  const c = theme.colors; const t = text(c, compact); const tr = useText();
   const info = recommendedById(plugin.id);
   const line = worksWellLine(plugin, tr);
   const color = line?.tone === "success" ? c.statusSuccess : line?.tone === "warning" ? c.statusWarning : c.foregroundMuted;
   const spinning = plugin.state === "installing";
-  const copy = (command: string) => { void copyText(command).then(() => toast.show(tr("onboarding.worksWell.copied"), { variant: "success" }), () => toast.error(tr("onboarding.worksWell.copyFailed"))); };
   return <View style={{ flexDirection: "row", gap: 12, paddingHorizontal: compact ? 14 : 16, paddingVertical: 14, borderTopWidth: first ? 0 : 1, borderTopColor: c.border }}>
     <View style={{ width: 36, height: 36, borderRadius: 8, overflow: "hidden", alignItems: "center", justifyContent: "center", backgroundColor: c.surface2 }}>
       {info && <Icon name={info.icon} size={18} color={c.foregroundMuted} />}
@@ -73,13 +86,7 @@ function PluginCard({ theme, compact, plugin, canInstall, first, busy, onInstall
             <Button theme={theme} compact={compact} kind="ghost" icon="ExternalLink" title={tr("onboarding.worksWell.source")} accessibilityLabel={tr("onboarding.worksWell.sourceLabel", { name: plugin.name })}
               onPress={() => { void openLink(info.url).catch(() => undefined); }} />
         </View>
-        : <View style={{ gap: 4 }}>
-          <Text style={t.meta}>{tr("onboarding.worksWell.runCommand")}</Text>
-          <View style={{ flexDirection: "row", alignItems: "center", gap: 6, alignSelf: "flex-start", maxWidth: "100%", paddingLeft: 10, borderRadius: 6, backgroundColor: c.surface2 }}>
-            <Text selectable numberOfLines={1} style={{ flexShrink: 1, color: c.foreground, fontSize: 12, lineHeight: 17, fontFamily: mono }}>{info.command}</Text>
-            <IconButton theme={theme} compact={compact} icon="Copy" label={tr("onboarding.worksWell.copy", { command: info.command })} onPress={() => copy(info.command)} />
-          </View>
-        </View>)}
+        : <InstallCommand theme={theme} compact={compact} command={info.command} />)}
     </View>
   </View>;
 }
@@ -103,13 +110,19 @@ export function WorksWellList({ theme, compact }: { theme: Theme; compact: boole
   </View>;
 }
 
-/** Settings → General's section: the same list, gone once every plugin was installed before Settings opened. */
-export function WorksWellSection({ theme, compact }: { theme: Theme; compact: boolean }) {
-  const tr = useText();
-  const state = useWorksWell();
-  const here = useInstalledHere(state.data);
-  if (state.data && !worksWellCards(state.data, here).length) return null;
-  return <SettingsSection title={tr("onboarding.worksWell.title")} info={tr("onboarding.worksWell.lead")}>
-    <WorksWellList theme={theme} compact={compact} />
-  </SettingsSection>;
+/** Settings → Connections → Works well with: a row each, Install on it; one that is there already says so. */
+export function WorksWellRows({ theme, compact }: { theme: Theme; compact: boolean }) {
+  const c = theme.colors; const tr = useText(); const toast = useToast();
+  const state = useWorksWell(); const cache = useQueryClient();
+  const act = useRpc(installRecommendedRpc);
+  const install = useMutation({ mutationFn: (pluginId: string) => act({ pluginId: pluginId as never }), onSuccess: v => cache.setQueryData(worksWellKey, v), onError: e => toast.error(errorText(e)) });
+  const look = { theme, compact };
+  return <>{state.data?.plugins.map(p => {
+    const info = recommendedById(p.id), said = worksWellLine(p, tr), busy = p.state === "installing" || install.isPending && install.variables === p.id;
+    const head = { ...look, title: p.name, mark: <Icon name={info?.icon ?? "Puzzle"} size={15} color={c.foreground} />, line: said?.text ?? (info ? tr(info.lineKey) : p.line), tone: said?.tone === "success" ? "ok" as const : said?.tone === "warning" ? "warn" as const : null };
+    if (p.state !== "absent" || !info) return <Row key={p.id} {...head} controls={busy && <Spinner color={c.foregroundMuted} size={14} />} />;
+    const source = <Button {...look} kind="ghost" icon="ExternalLink" title={tr("onboarding.worksWell.source")} accessibilityLabel={tr("onboarding.worksWell.sourceLabel", { name: p.name })} onPress={() => { void openLink(info.url).catch(() => undefined); }} />;
+    return state.data!.canInstall ? <Row key={p.id} {...head} wide controls={<>{source}<Button {...look} icon="Download" title={tr("onboarding.worksWell.install")} loading={busy} accessibilityLabel={`${tr("onboarding.worksWell.install")} ${p.name}`} accessibilityHint={tr("onboarding.worksWell.installHint", { name: p.name })} onPress={() => install.mutate(p.id)} /></>} />
+      : <OpenRow key={p.id} id={`brief.plugin:${p.id}`} {...head}><SubBody {...look}><InstallCommand {...look} command={info.command} />{source}</SubBody></OpenRow>;
+  })}</>;
 }

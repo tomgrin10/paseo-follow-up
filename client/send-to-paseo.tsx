@@ -8,11 +8,14 @@ import { Button, IconButton, errorText, text, type Theme } from "./kit";
 import { openLink } from "./open-link";
 import { SkeletonText, Spinner, skeletonColor } from "./motion";
 import { Text } from "./text";
+import { useText } from "./i18n";
+import { openFold } from "./fold";
+import { OpenRow, SubBody } from "./settings-rows";
 import { isLight, raised, type Colors } from "./theme";
 
 /**
  * Send to Paseo on the pull request (invariant 260, shared/send-to-paseo.ts): one card, the same in setup's last group
- * and in Settings → Connections → On pull requests. What it gives in one line, one picture, then two steps, each
+ * and in Settings → Connections → Works well with. What it gives in one line, one picture, then two steps, each
  * with its own detected state: the plugin (one-click Install, or Turn on), then the Chrome extension and pairing.
  * Once it works, Settings shows only the quiet Working line.
  *
@@ -138,4 +141,18 @@ export function SendToPaseoCard({ theme, compact, quiet = false, picture = true,
       </Step>
     </View>
   </View>;
+}
+
+/** Settings → Connections → Works well with: one row; Install is on it, and what is left to do in Chrome opens under it. */
+export function SendToPaseoRow({ theme, compact }: { theme: Theme; compact: boolean }) {
+  const tr = useText(); const toast = useToast(); const cache = useQueryClient();
+  const view = useSendToPaseo().data; const act = useRpc(setUpSendToPaseoRpc);
+  const run = useMutation({ mutationFn: () => act({ action: "install" }), onSuccess: v => cache.setQueryData(sendToPaseoKey, v), onError: e => toast.error(errorText(e)) });
+  const line = view ? sendToPaseoLine(view) : null, plain = !line || view!.state === "absent" && !view!.detail;
+  const busy = run.isPending || view?.state === "installing";
+  return <OpenRow theme={theme} compact={compact} id="brief.send" testID="send-to-paseo-row" title={tr("settings.connections.send")} line={plain ? tr("settings.connections.sendGives") : line!.text} tone={plain ? null : line!.tone === "success" ? "ok" : line!.tone === "warning" ? "warn" : null}
+    mark={<Icon name="Chrome" size={15} color={theme.colors.foreground} />}
+    opener={(busy || view?.state === "absent" && view.canInstall) && <Button theme={theme} compact={compact} icon="Download" title={tr("onboarding.worksWell.install")} accessibilityLabel={`${tr("onboarding.worksWell.install")}: ${tr("settings.connections.send")}`} loading={busy} onPress={() => { openFold("brief.send"); run.mutate(); }} />}>
+    <SubBody theme={theme} compact={compact}><SendToPaseoCard theme={theme} compact={compact} quiet picture={false} /></SubBody>
+  </OpenRow>;
 }

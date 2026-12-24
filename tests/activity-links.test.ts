@@ -45,14 +45,14 @@ test("a-failure-links-to-its-story: each failure line links to a section the pag
   const links = [
     ["client/home-list.tsx", "home.holdLine.why", "now", "follow-up-hold-why"],
     ["client/prs.tsx", "See GitHub use →", "github", "follow-up-prs-github-use"],
-    ["client/morning-brief-settings.tsx", "History →", "jobs", "follow-up-source-history"],
+    ["client/morning-brief-settings.tsx", "settings.connections.pastReads", "jobs", "follow-up-source-history"],
     ["client/updates.tsx", "Details →", "jobs", "follow-up-update-details"],
   ] as const;
   for (const [file, title, section, id] of links) {
     const src = readFileSync(new URL(`../${file}`, import.meta.url), "utf8");
     const tag = src.match(new RegExp(`<ActivityLink[^>]*testID="${id}"[^>]*/>`))?.[0];
     assert.ok(tag, `${file} draws ${title}`);
-    if (file === "client/home-list.tsx") assert.ok(tag!.includes(`title={tr("${title}")}`));
+    if (/^\w+\.\w+\.?\w*$/.test(title)) assert.ok(tag!.includes(`title={tr("${title}")}`));
     else assert.match(tag!, new RegExp(`title="${title}"`));
     assert.match(tag!, new RegExp(`section="${section}"`));
     assert.ok((SECTIONS as readonly string[]).includes(section), `${section} is one of the page's sections`);

@@ -17,8 +17,9 @@ test("categories: six, General first, in order (Pull requests keeps the id revie
   assert.ok(/title=\{tr\("settings\.questions\.withYourAgents"\)\}[\s\S]*<AgentDisplaySwitches theme=\{theme\} \/>[\s\S]*<WaitSettings theme=\{theme\} \/>/.test(source), "the nudge, approving prompts and Wait sit in With your agents");
   assert.ok(/<WorkspacesFold[\s\S]*<AdvancedSection[\s\S]*\n  <\/>;/.test(source), "Q177: Advanced is the followed workspaces' last section, no page of its own");
   assert.match(source, /function AgentsCategory[\s\S]*?return <>\s*<FollowingSections/, "which workspaces lead Agents");
-  // Connections: each line, extension and plugin is outside Sources' own body, so Sources off or unread hides none of them.
-  assert.match(source, /function ConnectionsCategory[\s\S]*?<GithubSignIn [\s\S]*?<SlackSettings [\s\S]*?<TelegramSettings [\s\S]*?<MorningBriefCategory [\s\S]*?<SendToPaseoCard [\s\S]*?<WorksWellSection /);
+  // Connections: one list. Each service is drawn whatever Sources says, in Connected and in Add, whichever is so.
+  const connections = await readFile("client/connections.tsx", "utf8");
+  assert.match(connections, /connections\.connected"\)\}>[\s\S]*?<GithubSignIn [\s\S]*?\n        <SlackSettings [\s\S]*?\n        <TelegramSettings [\s\S]*?<CompassRows [\s\S]*?<InputRows [\s\S]*?connections\.add"\)\}>[\s\S]*?<GithubSignIn [\s\S]*?\n        <SlackSettings [\s\S]*?\n        <TelegramSettings [\s\S]*?\n        <OpenRow [\s\S]*?connections\.decides"\)\}>[\s\S]*?<SendToPaseoRow [\s\S]*?<WorksWellRows /);
   assert.ok(/function PullRequestsCategory[\s\S]*<PrsSettings[\s\S]*<ShippingSettings[\s\S]*title=\{tr\("settings\.reviewers\.reviewerLists"\)\}[\s\S]*<PrStatsSettings/.test(source), "Pull requests holds them, in that order");
   // The Overseer's and AI priority's switches sit in their job rows, as feature switches (invariant 242).
   assert.ok(/overseer: "overseer", ranker: "ranker"/.test(source), "the Assistant and AI priority switches sit in their job rows");
@@ -89,5 +90,5 @@ test("P3-21: Settings copy reads as settings: whole words, notes as notes, switc
   const agents = await readFile("client/agents.tsx", "utf8");
   assert.match(agents, /wait\.host && <Text style=\{\[t\.meta,/, "Paseo's background-jobs note is muted meta text, not a setting's label");
   const brief = await readFile("client/morning-brief-settings.tsx", "utf8");
-  assert.match(brief, /: <View style=\{\{ width: compact \? 44 : 28 \}\} \/>\}/, "a row without a chevron keeps its slot, so the switches line up");
+  assert.match(brief, /<Row key=\{row\.id\} \{\.\.\.head\} slot \/>/, "a row without a chevron keeps its slot, so the switches line up");
 });

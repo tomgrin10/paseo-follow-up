@@ -38,6 +38,8 @@ export const githubSignInSchema = lazySchema(() => z.object({
   looking: z.boolean(),
   /** The computer gh runs on, by name, when Follow-up knows more than one. */
   computer: z.string().nullable(),
+  /** gh's accounts here, once one works; empty with a GH_TOKEN, which names none. */
+  accounts: z.array(z.string()).default([]),
   step: githubStepSchema.nullable(),
 }));
 export type GithubSignInView = z.infer<typeof githubSignInSchema>;

@@ -4,6 +4,9 @@ import { texts } from "./define";
 export default texts(() => ({
   githubSignIn: {
     section: ["GitHub", "Settings → Connections. Heading of the section that signs this computer in to GitHub; shown only while it isn't."],
+    onAs: ["Signed in as {{names}}", "The GitHub row under Settings → Connections. {{names}} is one account or several, with commas."],
+    accounts: ["Accounts", "Under the GitHub row once signed in: the accounts on this computer."],
+    accountsHint: ["{{names}}. Each repository is read with the account that can see it.", "Under Accounts. {{names}} is one account or several, with commas."],
     signedOut: ["Sign in to GitHub", "The section's one row while nobody is signed in to GitHub on this computer."],
     signedOutHint: ["For pull requests, checks and reviews in Follow-up. It takes a minute, with a one-time code.", "Under Sign in to GitHub."],
     refused: ["GitHub refused this computer's sign-in", "The section's one row when the kept login expired or was revoked."],

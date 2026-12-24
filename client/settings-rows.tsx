@@ -1,0 +1,101 @@
+import type { ReactNode } from "react";
+import { View } from "react-native";
+import { useText } from "./i18n";
+import { FoldButton, useFold } from "./fold";
+import { IconButton, text, type Theme } from "./kit";
+import { Pressable, Text } from "./text";
+import { raised, readable } from "./theme";
+
+/**
+ * The rows a settings page is made of (docs/settings.md#rows): a card of rows, a row that opens in place for its own
+ * options, one option under it, and the one fold for what few people change, which says what is inside and how much
+ * of it was changed. Settings search reads `OpenRow` and `MoreRow` as folds and `SubRow` as a setting
+ * (scripts/settings-index.mjs), and opens them by `id`.
+ */
+type Look = { theme: Theme; compact: boolean };
+
+/** Every row draws its own line on top; the card hides the first one's, so a row that draws nothing leaves no gap. */
+export function RowsCard({ theme, children, testID }: { theme: Theme; children: ReactNode; testID?: string }) {
+  const c = theme.colors;
+  return <View testID={testID} style={{ ...raised(c), borderRadius: 10, backgroundColor: c.surface1, overflow: "hidden" }}><View style={{ marginTop: -1 }}>{children}</View></View>;
+}
+
+const pad = (compact: boolean) => ({ paddingHorizontal: compact ? 14 : 16, paddingVertical: compact ? 12 : 10 }) as const;
+
+export type RowTone = "ok" | "warn" | "bad" | null;
+type RowProps = Look & { title: string; /** Its mark, 28 wide. */ mark?: ReactNode; /** What is so now, or what it gives. */ line?: ReactNode; /** A dot before the line: it works, or it needs you. */ tone?: RowTone;
+  controls?: ReactNode; /** Two buttons: on a phone they get their own line. */ wide?: boolean; /** Keeps the chevron's room, so a list's switches line up. */ slot?: boolean; testID?: string };
+
+function RowHead({ theme, compact, title, mark, line, tone, controls, wide, slot, testID, open, onToggle, opener }: RowProps & { open?: boolean; onToggle?: () => void; opener?: ReactNode }) {
+  const c = theme.colors; const t = text(c, compact); const tr = useText();
+  const under = compact && wide && !!controls;
+  const color = tone === "warn" ? c.statusWarning : tone === "bad" ? c.statusDanger : c.statusSuccess;
+  const words = <>
+    {mark && <View style={{ width: 28, height: 28, borderRadius: 7, backgroundColor: c.surface2, alignItems: "center", justifyContent: "center" }}>{mark}</View>}
+    <View style={{ flex: 1, minWidth: 0, gap: 1 }}>
+      <Text style={t.label}>{title}</Text>
+      {!!line && <View style={{ flexDirection: "row", gap: 6 }}>
+        {tone && <View style={{ width: 7, height: 7, borderRadius: 4, marginTop: ((t.meta.lineHeight ?? 16) - 7) / 2, backgroundColor: color }} />}
+        <Text style={[t.meta, { flex: 1, minWidth: 0 }, tone === "warn" || tone === "bad" ? { color: readable(color, c) } : null]}>{line}</Text>
+      </View>}
+    </View>
+  </>;
+  const row = { flex: 1, minWidth: 0, flexDirection: "row", alignItems: "center", gap: 12 } as const;
+  return <View testID={testID} style={[pad(compact), { borderTopWidth: 1, borderTopColor: c.border, gap: 10 }]}>
+    <View style={{ flexDirection: "row", alignItems: "center", gap: compact ? 6 : 10 }}>
+      {/* The words open it too; the chevron is the one button a keyboard or a screen reader meets. */}
+      {onToggle ? <Pressable accessible={false} {...({ tabIndex: -1 } as object)} onPress={onToggle} style={row}>{words}</Pressable> : <View style={row}>{words}</View>}
+      {!under && controls}
+      {slot && <View style={{ width: compact ? 44 : 28 }} />}
+      {!open && opener}
+      {onToggle && !(opener && !open) && <IconButton theme={theme} compact={compact} icon={open ? "ChevronUp" : "ChevronDown"} expanded={open} label={tr(open ? "settings.rows.hide" : "settings.rows.show", { name: title })} onPress={onToggle} />}
+    </View>
+    {under && <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}>{controls}</View>}
+  </View>;
+}
+
+export const Row = (p: RowProps) => <RowHead {...p} />;
+
+/** A row whose own options open under it; open or closed is kept per device, like every fold. `opener`: a button that says what is inside (Set up), in the chevron's place while it's closed. */
+export function OpenRow({ id, children, startOpen = false, ...p }: RowProps & { id: string; startOpen?: boolean; opener?: ReactNode; children: ReactNode }) {
+  const { open, toggle } = useFold(id, startOpen);
+  return <><RowHead {...p} open={open} onToggle={toggle} />{open && children}</>;
+}
+
+/** One option of the row above it. `below`: a control that needs the whole width. */
+export function SubRow({ theme, compact, label, hint, children, below, testID, lead = false }: Look & { label: string; hint?: ReactNode; children?: ReactNode; below?: ReactNode; testID?: string;
+  /** For Settings search alone: the fold it sits in, where that row's id is data. */ fold?: string; /** Kept out of search: one thing's own row (a person's messages), not a setting. */ unlisted?: boolean; /** A row of its own, not one under another. */ lead?: boolean }) {
+  const c = theme.colors; const t = text(c, compact);
+  return <View testID={testID} style={[pad(compact), { borderTopWidth: 1, borderTopColor: c.border, gap: 8 }, lead ? null : { paddingLeft: compact ? 22 : 56 }]}>
+    <View style={{ flexDirection: "row", alignItems: "center", gap: 10 }}>
+      <View style={{ flex: 1, minWidth: 0, gap: 1 }}><Text style={t.label}>{label}</Text>{!!hint && <Text style={t.meta}>{hint}</Text>}</View>
+      {children}
+    </View>
+    {below}
+  </View>;
+}
+
+/** One of Paseo's own setting rows in the card, with the line every row draws. */
+export function Lined({ theme, sub = false, compact, children }: Look & { sub?: boolean; children: ReactNode; /** As SubRow's. */ fold?: string }) {
+  return <View style={{ borderTopWidth: 1, borderTopColor: theme.colors.border, paddingLeft: sub ? compact ? 8 : 40 : 0 }}>{children}</View>;
+}
+
+/** Anything else under a row, at its options' indent. */
+export function SubBody({ theme, compact, children, testID, plain = false }: Look & { children: ReactNode; testID?: string; /** Rows of their own, not under another. */ plain?: boolean }) {
+  return <View testID={testID} style={[pad(compact), { borderTopWidth: 1, borderTopColor: theme.colors.border, gap: 10 }, plain ? { paddingVertical: 0 } : { paddingLeft: compact ? 22 : 56 }]}>{children}</View>;
+}
+
+/** What few people change: `title` names what is inside, `changed` how many of them aren't as they came. */
+export function MoreRow({ theme, compact, id, title, changed = 0, children }: Look & { id: string; title: string; changed?: number; children: ReactNode }) {
+  const c = theme.colors; const t = text(c, compact); const tr = useText();
+  const { open, toggle } = useFold(id, false);
+  const news = changed ? tr("settings.rows.changed", { count: changed }) : null;
+  return <View style={{ borderTopWidth: 1, borderTopColor: c.border }}>
+    <FoldButton open={open} onToggle={toggle} label={news ? `${title}, ${news}` : title} theme={theme} chevron="end"
+      style={(hovered, pressed) => [pad(compact), { flexDirection: "row", alignItems: "center", gap: 10, minHeight: 44, backgroundColor: pressed || hovered ? c.surface2 : "transparent" }]}>
+      <Text style={[t.meta, { flex: 1, minWidth: 0 }]}>{title}</Text>
+      {news && <Text style={[t.meta, { color: c.foreground, fontWeight: "600" }]}>{news}</Text>}
+    </FoldButton>
+    {open && children}
+  </View>;
+}

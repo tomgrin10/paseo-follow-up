@@ -39,8 +39,11 @@ const ROWS = {
   SettingsSwitch: "switch", SettingsSelect: "select", SettingsAction: "action", SettingsInput: "input", SettingsRow: "row",
   // client/kit.tsx's compact switch, where a settings screen uses it with a static label.
   Switch: "switch",
+  // client/settings-rows.tsx: one option of a row. `unlisted`: one thing's own, not a setting.
+  SubRow: "row",
 };
-const SECTIONS = new Set(["SettingsSection", "Disclosure"]);
+/** Blocks with a heading; Disclosure and OpenRow are folds, opened by their `id`. */
+const SECTIONS = new Set(["SettingsSection", "Disclosure", "OpenRow"]);
 /** Rows that are states, not settings: a load error and its Retry or Reset, the loading line. */
 const STATE_ROW = /^(Couldn't|Could not|Try loading|Replace invalid|Use the default|Loading|Type a team key)\b/;
 /**
@@ -59,6 +62,9 @@ export const UNREAD_OK = {
   'client/new-settings.tsx:tr("settings.routing.issues", { team: rule.team })': "a team's rule; the rules section is the setting",
   "client/new-settings.tsx:`${l.team} → ${l.project}`": "a learned team, shown under the rules",
   "client/new-settings.tsx:name": "a project's base branch; the bases section is the setting",
+  "client/compass-settings.tsx:source.label": "a picked source's own row; Another source is the setting",
+  "client/morning-brief-settings.tsx:undefined": "a source's own row, named by its product; its options are rows of their own",
+  "client/works-well.tsx:undefined": "a recommended plugin's row; Works well with is the section",
   // Only shown once another plugin's run file was seen; Progress is the one Follow-up reads (docs/outside-runs.md).
   "client/agents.tsx:copy.label": { label: "Show Progress runs", hintKey: "settings.hints.progressRuns" },
 };
@@ -309,7 +315,7 @@ export function buildSettingsIndex(root = ROOT) {
   };
 
   let settingsFile = null;
-  const entries = []; const unread = []; const seen = new Set(); const reached = new Set();
+  const entries = []; const unread = []; const seen = new Set(); const reached = new Set(); const placed = new Set();
   const where = (file, node) => `${relative(root, file.path)}:${file.sf.getLineAndCharacterOfPosition(node.getStart(file.sf)).line + 1}`;
   const add = entry => {
     const key = `${entry.category}|${entry.section ?? ""}|${entry.label}|${entry.kind}`;
@@ -366,9 +372,12 @@ export function buildSettingsIndex(root = ROOT) {
     const tag = tagName(el);
     const children = ts.isJsxElement(node) ? node.children : [];
     const walkAttrs = c => { for (const p of el.attributes.properties) ts.forEachChild(p, n => walk(file, n, c, stack)); };
+    // A row under one whose id is data names the fold it is in.
+    const inside = attr(el, "fold") && strings(file, attr(el, "fold"), ctx.env)?.[0];
+    if (inside && !ctx.folds.includes(inside)) ctx = { ...ctx, folds: [...ctx.folds, inside] };
     if (tag && SECTIONS.has(tag)) {
       const titles = strings(file, attr(el, "title"), ctx.env);
-      const fold = tag === "Disclosure" ? strings(file, attr(el, "id"), ctx.env)?.[0] ?? null : null;
+      const fold = tag !== "SettingsSection" ? strings(file, attr(el, "id"), ctx.env)?.[0] ?? null : null;
       const okTitle = !titles && UNREAD_OK[`${relative(root, file.path)}:${attr(el, "title")?.getText(file.sf)}`];
       if (!titles && okTitle && typeof okTitle === "object" && okTitle.section) {
         add({ kind: "section", category: ctx.category, label: okTitle.section, ...keyHint(okTitle.hintKey), section: ctx.section, folds: ctx.folds, options: [] });
@@ -387,6 +396,9 @@ export function buildSettingsIndex(root = ROOT) {
       for (const c of children) walk(file, c, inner, stack);
       return;
     }
+    // A fold named after what is in it is no setting of its own: its rows keep the section they are in.
+    if (tag === "MoreRow") { const inner = { ...ctx, folds: [...ctx.folds, strings(file, attr(el, "id"), ctx.env)[0]] }; for (const c of children) walk(file, c, inner, stack); return; }
+    if (attr(el, "unlisted") !== undefined) { walkAttrs(ctx); for (const c of children) walk(file, c, ctx, stack); return; }
     if (tag && ROWS[tag]) {
       const labelExpr = attr(el, "label");
       const labels = labelExpr === undefined ? null : strings(file, labelExpr, ctx.env);
@@ -413,6 +425,12 @@ export function buildSettingsIndex(root = ROOT) {
     // A component of the plugin's own: walk what it renders, in this place.
     if (tag && /^[A-Z]/.test(tag)) {
       const hit = lookup(file, tag);
+      // A service's row sits under Connected or under Add, whichever is so (`place`): one entry, under neither heading.
+      if (attr(el, "place") && hit) {
+        const key = `${ctx.category}|${tag}`;
+        if (placed.has(key)) return;
+        placed.add(key); ctx = { ...ctx, section: null, parentSection: null };
+      }
       for (const t of TABLES) if (t.drawnBy === tag && hit) {
         const obj = objectsOf(load(resolve(root, t.file)), ts.factory.createIdentifier(t.table))[0];
         if (!obj) throw new Error(`settings-index: no table ${t.table} in ${t.file}`);
