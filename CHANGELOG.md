@@ -2,6 +2,26 @@
 
 What changed in each version of Follow-up, newest first. Follow-up shows "What's new" after an update that brings new release notes: the curated part of each stable release since you last looked (betas install quietly; Settings → General can turn it off), and every version's notes from Home's version line.
 
+## 2.10.3 (2026-12-24)
+
+We fixed Linear issues that went missing after Linear changed its tools, and workspaces missed while Paseo starts.
+
+- Your Linear issues are back. Linear renamed its tools, so Follow-up said Linear wasn't connected. It now reads both the new tools and the old ones.
+- Workspaces you open while Paseo is still starting are followed once it is up. Before, the ones opened in its first seconds could be left out.
+
+<details><summary>All 3 changes since 2.10.2</summary>
+
+### Summary and Linked items
+
+- Your Linear issues are back. Linear renamed its MCP tools, so Follow-up said Linear wasn't connected. It now reads both the new tools and the old ones.
+- When a connected tool changes in a way Follow-up doesn't know, New says so instead of "isn't connected".
+
+### Agents and tools
+
+- Workspaces you open while Paseo is still starting are followed once it is up. Before, the ones opened in its first seconds could be left out.
+
+</details>
+
 ## 2.10.2 (2026-12-24)
 
 We fixed how updates and What's new behave, setup on phones, and messages you forward to the Assistant.
