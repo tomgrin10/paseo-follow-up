@@ -53,6 +53,8 @@ export type UsageRow = z.infer<typeof usageRowSchema>;
  * next hour instead of bursting. The developer's clicks and an agent's calls are never held, but they count.
  */
 export const MODEL_CEILING = { tokensPerHour: 120_000, callsPerHour: 30 } as const;
+/** Background work also waits while the account it would run on is above this share of a limit (server/account-room.ts). */
+export const USAGE_CEILING_PCT = 85;
 /** Background Summaries an hour: a fresh install with many workspaces in Needs you fills them over hours, not at once. */
 export const SUMMARIES_PER_HOUR = 6;
 /** Turns Auto-send starts in an hour, across every workspace (beside invariant 133's turns at once). */

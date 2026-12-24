@@ -221,7 +221,8 @@ import type { Went } from "./server/telegram-decisions";
 import type { BundleRoute, DecisionRow } from "./server/decision-bundle";
 import { TurnsSeen } from "./server/turns-seen";
 import { issueWorkspaces, sourceHolder } from "./shared/issue-workspace";
-import { currentSummary, usageAllows } from "./shared/about";
+import { accountHold, jobAccount } from "./server/account-room";
+import { currentSummary } from "./shared/about";
 import { RpcTiming } from "./server/rpc-timing";
 import { hostAtLeast, hostFeature, hostVersionAtLeast, ROW_BADGES_SINCE, TOOLS_REATTACH_SINCE, type ServerInfo } from "./server/host-features";
 import { ToolsInstance } from "./server/tools-instance";
@@ -3812,9 +3813,9 @@ export default function contribute(host: PluginServerContext) {
   };
   // Summary: small model jobs through the shared runner, cached per workspace in about.json.
   // Every model call lands in the usage record (usage.jsonl, invariant 203); background jobs stop at the hourly
-  // ceiling and while a Claude account is above its usage ceiling (Smart Session's meters).
+  // ceiling and while the account they run on is near a limit (Smart Session's meters, server/account-room.ts).
   const aiJobs = new AiJobs({ concurrency: 1, logPath: join(directory, USAGE_FILE), generic: jobAgentRunner({ paseo: () => api as unknown as JobPaseo | null, directory, launch: helperLaunch }),
-    usageAllows: async () => usageAllows((await usage.read()).accounts) });
+    accountHold: async job => accountHold(await usage.withLogins(), await jobAccount(job.provider, job.model), Date.now()) });
   // The ranker behind Home's Priority sort (1.4.0-beta.0). Its provider, model and limits come from the ranker role
   // in Settings -> Agents. Inputs are read-only: Follow-up's state, mcpproxy, gh, the plan.
   const installKind = () => onboarding.init().then(f => f.install, () => null);
@@ -4151,7 +4152,7 @@ export default function contribute(host: PluginServerContext) {
     role: () => agentSettings.role("about"),
     store: aboutStore, jobs: aiJobs, sources: liveSources(),
     workspace: async id => (await store.snapshot()).workspaces.find(w => w.id === id && w.enable_tracking && !w.archived) ?? null,
-    context: aboutContext, usage: () => usage.read(),
+    context: aboutContext,
     firstMessage: async agentId => { await historyCache.load(); return historyCache.get(agentId)?.history.goal ?? null; }, roomForBackground: async () => governor.allowsBackground(), roomOnDemand: async () => governor.allowsExtras(),
     enabled: summariesOn,
   });

@@ -5,7 +5,7 @@ import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { z } from "zod";
 import {
-  summaryDisplay, summaryLine, classifyUrl, dailyBudget, extractLinks, footerText, keysFromBranch, needsOverview, stableJson, usageAllows,
+  summaryDisplay, summaryLine, classifyUrl, dailyBudget, extractLinks, footerText, keysFromBranch, needsOverview, stableJson,
   ABOUT_TTL_MS, ABOUT_RETRY_MS, summaryOutputSchema, type AboutRecord, type AboutView,
 } from "../shared/about";
 import { AiJobs, claudeArgs, parseClaudeEnvelope, parseJsonReply, type Runner } from "../server/ai-jobs";
@@ -92,14 +92,11 @@ test("staleness: none → write; same inputs → keep; changed inputs only after
   assert.equal(needsOverview(null, "h1", NOW, { failedAt: NOW - ABOUT_RETRY_MS }), true);
 });
 
-test("the daily background cap resets with the date; usage above 85% stops background work", () => {
+test("the daily background cap resets with the date", () => {
   let state: { date: string; count: number } | null = null;
   for (let i = 0; i < 3; i++) { const b = dailyBudget(state, NOW, 3); assert.ok(b.allowed); state = b.next; }
   assert.equal(dailyBudget(state, NOW, 3).allowed, false);
   assert.equal(dailyBudget(state, NOW + 86_400_000, 3).allowed, true);
-  assert.equal(usageAllows([{ family: "claude", windows: [{ pct: 85 }, { pct: 40 }] }]), true);
-  assert.equal(usageAllows([{ family: "claude", windows: [{ pct: 86 }] }]), false);
-  assert.equal(usageAllows([{ family: "codex", windows: [{ pct: 99 }] }]), true);
 });
 
 // ---------- the job runner ----------
@@ -277,18 +274,18 @@ test("older long overviews are never shown; the first view writes the sentence",
   } finally { await rm(dir, { recursive: true, force: true }); }
 });
 
-async function service(over: { runner?: Runner; sources?: AboutSources; usage?: number; room?: boolean; enabled?: () => Promise<boolean>; ws?: ReturnType<typeof workspace>[]; role?: () => Promise<{ provider: string; model: string | null; thinking: string | null; dailyCap: number | null; maxPromptChars: number | null }> } = {}) {
+async function service(over: { runner?: Runner; sources?: AboutSources; full?: boolean; room?: boolean; enabled?: () => Promise<boolean>; ws?: ReturnType<typeof workspace>[]; role?: () => Promise<{ provider: string; model: string | null; thinking: string | null; dailyCap: number | null; maxPromptChars: number | null }> } = {}) {
   const dir = fileTempDir("about-");
   let now = NOW;
   const all = over.ws ?? [workspace({ id: "w1", title: "Investigate and plan database query fix", goal: "Investigate why the vendor activity query is slow (ACME-1312)", mainAgentId: "a1", prs: [] })];
-  let calls = 0;
+  let calls = 0; const asked: { provider: string; model: string }[] = [];
   const runner: Runner = over.runner ?? (async () => { calls++; return { text: JSON.stringify({ sentence: "Speed up the vendor activity query so the vendor page loads fast." }), costUsd: 0.0012, inputTokens: 1500, outputTokens: 80 }; });
   const s = new AboutService({
-    store: testStore(AboutStore, dir), jobs: new AiJobs({ runner }), sources: over.sources ?? fakeSources(),
+    store: testStore(AboutStore, dir), jobs: new AiJobs({ runner, accountHold: async job => { asked.push(job); return over.full ? { why: "Waiting.", until: null } : null; } }), sources: over.sources ?? fakeSources(),
     workspace: async id => all.find(w => w.id === id) ?? null, context: () => ctx(),
-    usage: async () => ({ accounts: [{ family: "claude", windows: [{ pct: over.usage ?? 10 }] }] }), roomForBackground: async () => over.room ?? true, now: () => now, ...(over.role ? { role: over.role } : {}), ...(over.enabled ? { enabled: over.enabled } : {}),
+    roomForBackground: async () => over.room ?? true, now: () => now, ...(over.role ? { role: over.role } : {}), ...(over.enabled ? { enabled: over.enabled } : {}),
   });
-  return { s, dir, advance: (ms: number) => { now += ms; }, calls: () => calls };
+  return { s, dir, advance: (ms: number) => { now += ms; }, calls: () => calls, asked };
 }
 
 test("the service: collapsed reads only the cache; open writes once; unchanged inputs reuse it; refresh writes again", async () => {
@@ -326,16 +323,17 @@ test("the service: a failed job is reported, never filled in, and retried only a
   } finally { await rm(dir, { recursive: true, force: true }); }
 });
 
-test("background: under the daily cap, skipped above 85% usage", async () => {
+test("background: under the daily cap, skipped while the account its own provider uses has no room", async () => {
   const many = Array.from({ length: DAILY_BACKGROUND_CAP + 2 }, (_, i) => workspace({ id: `w${i}`, title: `W${i}`, goal: `Goal ${i}`, mainAgentId: `a${i}` }));
   const { s, dir, calls } = await service({ ws: many });
   try {
     const r = await s.background(many.map(w => w.id));
     assert.equal(r.started, DAILY_BACKGROUND_CAP); assert.equal(r.skipped, "daily-cap"); assert.equal(calls(), DAILY_BACKGROUND_CAP);
   } finally { await rm(dir, { recursive: true, force: true }); }
-  const hot = await service({ usage: 90 });
+  const hot = await service({ full: true, role: async () => ({ provider: "codex", model: "gpt-6-luna", thinking: null, dailyCap: null, maxPromptChars: null }) });
   try {
     assert.deepEqual(await hot.s.background(["w1"]), { started: 0, skipped: "usage" }); assert.equal(hot.calls(), 0);
+    assert.ok(hot.asked.length && hot.asked.every(j => j.provider === "codex" && j.model === "gpt-6-luna"), "asked for the Summary's own provider and model");
   } finally { await rm(hot.dir, { recursive: true, force: true }); }
   const full = await service({ room: false });
   try {
@@ -419,7 +417,7 @@ test("above the governor's on-demand threshold, opening serves the cache and sta
     let calls = 0;
     const w = workspace({ id: "w1", title: "T", goal: "G", mainAgentId: "a1", prs: [] });
     const s = new AboutService({ store: testStore(AboutStore, dir), jobs: new AiJobs({ runner: async () => { calls++; return { text: "{}", costUsd: 0, inputTokens: 0, outputTokens: 0 }; } }), sources: fakeSources(),
-      workspace: async () => w, context: () => ctx(), usage: async () => ({ accounts: [] }), roomOnDemand: async () => false });
+      workspace: async () => w, context: () => ctx(), roomOnDemand: async () => false });
     const v = await s.view("w1", { open: true, refresh: true, wait: true });
     assert.equal(v.status, "idle"); assert.equal(calls, 0);
   } finally { await rm(dir, { recursive: true, force: true }); }
@@ -457,7 +455,7 @@ test("an overview younger than an hour is served without reading the agent's his
     let now = NOW;
     const w = workspace({ id: "w1", title: "T", goal: "G", mainAgentId: "a1", prs: [] });
     const s = new AboutService({ store: testStore(AboutStore, dir), jobs: new AiJobs({ runner: reply(JSON.stringify({ sentence: "A sentence about the workspace." })) }), sources: fakeSources(),
-      workspace: async () => w, context: () => ctx({ async history() { reads++; return { first: [], items, source: "live" as const }; } }), usage: async () => ({ accounts: [] }), now: () => now });
+      workspace: async () => w, context: () => ctx({ async history() { reads++; return { first: [], items, source: "live" as const }; } }), now: () => now });
     await s.view("w1", { open: true, wait: true });
     assert.equal(reads, 1);
     for (let i = 0; i < 5; i++) await s.view("w1", { open: true });
@@ -473,7 +471,7 @@ test("the excerpt is the developer's first message, never the workspace title re
   const dir = fileTempDir("about-first-");
   try {
     const w = workspace({ id: "w1", title: "Asset inventory filters", goal: "Asset inventory filters", mainAgentId: "a1", prs: [] });
-    const make = (first: string | null) => new AboutService({ store: testStore(AboutStore, dir), jobs: new AiJobs({ runner: reply("{}") }), sources: fakeSources(), workspace: async () => w, context: () => null, usage: async () => ({ accounts: [] }), firstMessage: async () => first });
+    const make = (first: string | null) => new AboutService({ store: testStore(AboutStore, dir), jobs: new AiJobs({ runner: reply("{}") }), sources: fakeSources(), workspace: async () => w, context: () => null, firstMessage: async () => first });
     assert.equal((await make(null).view("w1")).firstMessage, null);
     assert.equal((await make("Add saved filters to the asset inventory.").view("w1")).firstMessage, "Add saved filters to the asset inventory.");
   } finally { await rm(dir, { recursive: true, force: true }); }

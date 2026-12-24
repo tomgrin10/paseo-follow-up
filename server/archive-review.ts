@@ -11,6 +11,7 @@ import { finished, type FinishGit } from "../shared/finish";
 import type { Workspace } from "../shared/model";
 import { REVIEW_MAX, VERDICTS, localStamp, pickRefusal, reviewDue, reviewWhen, type ArchiveReviewSetting, type ReviewRow, type ReviewView } from "../shared/archive-review";
 import { changedSince, readVerdict, seenSchema, unread, withUnchecked, type Judged, type Seen } from "../shared/archive-verdicts";
+import { heldLine } from "./account-room";
 import type { AiJobs, JobResult } from "./ai-jobs";
 import type { Agent } from "./daemon";
 import { isLive } from "../shared/agent-load";
@@ -62,7 +63,7 @@ const rowSchema = lazySchema(() => z.object({
   mcpHeld: z.object({ path: z.string(), content: z.string() }).nullable(),
 }));
 type Row = z.infer<typeof rowSchema>;
-/** Why a weekly run waits: its own share, the hour's ceiling, a Claude account near its limit, a busy host. */
+/** Why a weekly run waits: its own share, the hour's ceiling, its own account near a limit, a busy host. */
 const HOLDS = ["share", "ceiling", "usage", "host"] as const;
 type Hold = (typeof HOLDS)[number];
 const runSchema = lazySchema(() => z.object({
@@ -75,8 +76,11 @@ const runSchema = lazySchema(() => z.object({
   read: z.number().int(), failed: z.number().int(), error: z.string().nullable(),
   /** Why it waits now, and the last reason it did. */
   held: z.enum(HOLDS).nullable(), waited: z.enum(HOLDS).nullable(),
+  /** Held by `usage`: what it waits for and until when, as every held job says it (server/account-room.ts). */
+  account: z.object({ why: z.string(), until: z.string() }).nullable().default(null),
 }));
 type Run = z.infer<typeof runSchema>;
+type Held = { reason: Hold; account: Run["account"] };
 const fileSchema = lazySchema(() => z.object({
   version: z.literal(1), armed: z.object({ day: z.string(), hour: z.number(), at: z.string() }).nullable(), lastWeek: z.string().nullable(),
   run: runSchema.nullable(), rows: z.array(rowSchema),
@@ -90,11 +94,12 @@ const empty = (): ReviewFile => ({ version: 1, armed: null, lastWeek: null, run:
 
 const HELD_LINE: Record<Hold, string> = {
   share: "Waits for its part of the hourly AI budget, then carries on", ceiling: "Waits for room in the hourly AI budget, then carries on",
-  usage: "Waits: a Claude account is near its usage limit", host: "Waits: this computer is busy",
+  usage: "Waits: the account background work uses is near its usage limit", host: "Waits: this computer is busy",
 };
 const NONE_READ: Record<Hold, string> = {
-  share: "its part of the hourly AI budget was used", ceiling: "other work used the hourly AI budget", usage: "a Claude account stayed near its usage limit", host: "this computer stayed busy",
+  share: "its part of the hourly AI budget was used", ceiling: "other work used the hourly AI budget", usage: "the account background work uses stayed near its usage limit", host: "this computer stayed busy",
 };
+const heldAs = (reason: "ceiling" | "usage", why: string, until: string): Held => ({ reason, account: reason === "usage" ? { why, until } : null });
 /** Why a review can't run on this provider: chats are other people's words (`a-job-that-reads-outside-content-can-only-read`). */
 export const reviewUnguarded = (label: string) => `${label} can't do the archive review. It reads other people's messages, so it runs only where Follow-up can take every tool away: pick ${GUARDED_PHRASE} for Dispatch in Settings \u2192 Agents`;
 /** A failed job in the card's words. */
@@ -122,7 +127,7 @@ export type ArchiveReviewDeps = {
   reviewer: () => Promise<{ provider: string; label: string }>;
   /** The model that provider reads with; "": the provider's own default. */
   model: (provider: string) => Promise<{ model: string; thinking: string | null }>;
-  jobs: Pick<AiJobs, "run" | "room" | "under">;
+  jobs: Pick<AiJobs, "run" | "hold" | "under">;
   /** False while the governor holds background work. */
   background?: () => boolean;
   onChange: () => void;
@@ -224,7 +229,7 @@ export class ArchiveReview {
     const going = this.start(by).catch(async e => {
       if (!replied) throw e;
       const at = this.iso(), reason = `The finished workspaces couldn't be read: ${errorText(e)}`;
-      await this.store.mutate(f => { if (f.run?.state !== "running") f.run = { id: `r-${randomUUID().slice(0, 8)}`, by, state: "failed", startedAt: at, endedAt: at, reason, total: 0, later: f.leftover.length, closed: false, todo: [], read: 0, failed: 0, error: null, held: null, waited: null }; });
+      await this.store.mutate(f => { if (f.run?.state !== "running") f.run = { id: `r-${randomUUID().slice(0, 8)}`, by, state: "failed", startedAt: at, endedAt: at, reason, total: 0, later: f.leftover.length, closed: false, todo: [], read: 0, failed: 0, error: null, held: null, waited: null, account: null }; });
       this.d.onChange();
       return { started: false, text: `${reason}.` };
     });
@@ -267,7 +272,7 @@ export class ArchiveReview {
     for (const c of toRead) size.set(c.w.id, await chatBytes(c.w, await this.d.agents(c.w.id, false), this.d.locate).catch(() => 0));
     toRead.sort((a, b) => Number(first.has(b.w.id)) - Number(first.has(a.w.id)) || size.get(a.w.id)! - size.get(b.w.id)!);
     const todo = toRead.slice(0, REVIEW_MAX).map(c => ({ workspaceId: c.w.id, title: c.title })), leftover = toRead.slice(REVIEW_MAX).map(c => c.w.id);
-    const run: Run = { id, by, state: "running", startedAt: this.iso(), endedAt: null, reason: null, total: todo.length, later: leftover.length, closed: false, todo, read: 0, failed: 0, error: null, held: null, waited: null };
+    const run: Run = { id, by, state: "running", startedAt: this.iso(), endedAt: null, reason: null, total: todo.length, later: leftover.length, closed: false, todo, read: 0, failed: 0, error: null, held: null, waited: null, account: null };
     const blocked = todo.length ? await this.blocked() : null;
     if (blocked) {
       // No digest is made and no job starts. The rows of earlier reviews stay for the next one that can run.
@@ -311,7 +316,8 @@ export class ArchiveReview {
       if (weekly) {
         // Asked before the digest is made: a held run reads no chat.
         const hold = await this.hold(this.sizes.get(next.workspaceId));
-        if (hold !== run.held) await this.holds(run.id, hold);
+        // Not on every tick: with no reset known, "until" moves on with the clock.
+        if (hold?.reason !== (run.held ?? undefined) || hold?.account?.why !== run.account?.why || run.account && Date.parse(run.account.until) <= this.now()) await this.holds(run.id, hold);
         if (hold) return;
       }
       if (!await this.readOne(run, next)) return;
@@ -321,14 +327,14 @@ export class ArchiveReview {
    * The hour's room for any background job, and the review's own half of it (`follow-up-model-use-is-bounded`): with
    * `need`, what the next job will take must fit in what is left of the half. One past the whole half runs alone.
    */
-  private async hold(need = 0): Promise<Hold | null> {
-    if (!(this.d.background?.() ?? true)) return "host";
-    const room = await this.d.jobs.room();
-    if (room !== "ok") return room;
-    return await this.d.jobs.under(REVIEW_JOB, { ...REVIEW_SHARE, tokensPerHour: Math.max(1, REVIEW_SHARE.tokensPerHour - need + 1) }) ? null : "share";
+  private async hold(need = 0): Promise<Held | null> {
+    if (!(this.d.background?.() ?? true)) return { reason: "host", account: null };
+    const { provider } = await this.d.reviewer(), room = await this.d.jobs.hold({ provider, model: (await this.d.model(provider)).model });
+    if (room) return heldAs(room.reason, room.why, room.until);
+    return await this.d.jobs.under(REVIEW_JOB, { ...REVIEW_SHARE, tokensPerHour: Math.max(1, REVIEW_SHARE.tokensPerHour - need + 1) }) ? null : { reason: "share", account: null };
   }
-  private async holds(id: string, hold: Hold | null): Promise<void> {
-    await this.store.mutate(f => { if (f.run?.id === id && f.run.by === "weekly") { f.run.held = hold; f.run.waited = hold ?? f.run.waited; } });
+  private async holds(id: string, hold: Held | null): Promise<void> {
+    await this.store.mutate(f => { if (f.run?.id === id && f.run.by === "weekly") { f.run.held = hold?.reason ?? null; f.run.waited = hold?.reason ?? f.run.waited; f.run.account = hold?.account ?? null; } });
     this.d.onChange();
   }
 
@@ -371,7 +377,7 @@ export class ArchiveReview {
     if (this.stopped) return false;
     if (!out.ok) {
       if (out.reason === "stopped") return false;
-      if (out.reason === "ceiling" || out.reason === "usage") { await this.holds(run.id, out.reason); return false; }
+      if (out.reason === "ceiling" || out.reason === "usage") { await this.holds(run.id, heldAs(out.reason, out.error, out.heldUntil!)); return false; }
       // The provider can't be held to no tools after all: so it is for every other workspace.
       if (out.reason === "unguarded" && !out.passing) { await this.end(run.id, { why: out.error.replace(/\.$/, "") }); return false; }
     }
@@ -434,7 +440,7 @@ export class ArchiveReview {
       shown.push({ workspaceId: r.workspaceId, title: r.title, verdict: r.verdict, line: r.line, agentId: w?.mainAgentId ?? null, ...state, ...(r.suggested && state.state === "open" ? { suggested: true } : {}) });
     }
     if (run.state === "done" && !shown.length) return null;
-    return { id: run.id, state: run.state, when: reviewWhen(s), at: run.endedAt ?? run.startedAt, count: run.state === "done" ? shown.length : run.total, read: run.read + run.failed, later: run.later, reason: run.held ? HELD_LINE[run.held] : run.reason, rows: shown };
+    return { id: run.id, state: run.state, when: reviewWhen(s), at: run.endedAt ?? run.startedAt, count: run.state === "done" ? shown.length : run.total, read: run.read + run.failed, later: run.later, reason: run.held === "usage" && run.account ? heldLine(run.account, this.now(), await this.d.timeZone()) : run.held ? HELD_LINE[run.held] : run.reason, rows: shown };
   }
   /** The evidence behind each row, for `archive_review`. */
   async evidence(): Promise<Record<string, string[]>> { return Object.fromEntries((await this.store.read()).rows.map(r => [r.workspaceId, [...r.evidence]])); }

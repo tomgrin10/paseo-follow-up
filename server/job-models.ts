@@ -36,6 +36,11 @@ export async function claudeEndpoint(env: NodeJS.ProcessEnv): Promise<ClaudeEndp
 
 // ---------- Codex: the model provider in config.toml ----------
 
+const codexHome = (env: NodeJS.ProcessEnv) => env.CODEX_HOME?.trim() || join(homedir(), ".codex");
+/** Whether this Codex's config.toml sends its models somewhere of its own. */
+export const codexConfigNamesEndpoint = async (env: NodeJS.ProcessEnv) =>
+  /^\s*(model_provider|openai_base_url)\s*=/m.test(await readFile(join(codexHome(env), "config.toml"), "utf8").catch(() => ""));
+
 export type CodexEndpoint = { args: string[]; env: Record<string, string> };
 const NONE: CodexEndpoint = { args: [], env: {} };
 
@@ -67,9 +72,8 @@ export function codexProviderArgs(id: string, provider: Record<string, unknown>)
 export async function codexEndpoint(o: { provider: string; command: string; prefix: string[]; env: NodeJS.ProcessEnv; own: Record<string, string> }): Promise<CodexEndpoint> {
   const base = o.own.OPENAI_BASE_URL?.trim().replace(/\/+$/, "");
   if (base) return codexProviderArgs(o.provider, { name: o.provider, base_url: base.endsWith("/v1") ? base : `${base}/v1`, wire_api: "responses", ...(o.own.OPENAI_API_KEY?.trim() ? { env_key: "OPENAI_API_KEY", requires_openai_auth: false } : {}) });
-  const home = o.env.CODEX_HOME?.trim() || join(homedir(), ".codex");
-  const text = await readFile(join(home, "config.toml"), "utf8").catch(() => "");
-  if (!/^\s*(model_provider|openai_base_url)\s*=/m.test(text)) return NONE;
+  if (!await codexConfigNamesEndpoint(o.env)) return NONE;
+  const home = codexHome(o.env);
   const read = await codexRequest<{ config?: { model_provider?: unknown; model_providers?: Record<string, unknown> | null; openai_base_url?: unknown } }>(
     { codexHome: home, command: o.command, prefix: o.prefix, env: o.env }, "config/read", {});
   const config = read?.config;

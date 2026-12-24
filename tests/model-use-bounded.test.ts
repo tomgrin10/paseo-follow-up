@@ -44,10 +44,10 @@ test("background jobs stop at the hourly ceiling; a click still runs and counts 
   assert.ok(rows.some(r => r.trigger === "open" && r.ok));
 });
 
-test("a Claude account near its limit holds background jobs, never a click", async t => {
+test("the job's own account near its limit holds background jobs, never a click", async t => {
   const dir = await tempDir(t, "model-use-");
   const m = model(1000);
-  const jobs = new AiJobs({ runner: m.runner, logPath: join(dir, USAGE_FILE), usageAllows: async () => false });
+  const jobs = new AiJobs({ runner: m.runner, logPath: join(dir, USAGE_FILE), accountHold: async () => ({ why: "Waiting.", until: null }) });
   assert.equal((await jobs.run({ name: "about", prompt: "x", schema })).ok, false);
   assert.equal((await jobs.run({ name: "about", trigger: "developer", prompt: "x", schema })).ok, true);
   assert.equal(m.calls(), 1);
@@ -61,7 +61,7 @@ test("Summaries ahead of time are paced per hour on a fresh install with many wo
   const s = new AboutService({
     store: testStore(AboutStore, dir), jobs: new AiJobs({ runner, logPath: join(dir, USAGE_FILE), now: () => clock }), sources: { linear: async () => null, slack: async () => null, pr: async () => null } as never,
     workspace: async id => many.find(w => w.id === id) ?? null, context: () => ({ async history() { return { first: [], items: [], source: "live" as const }; }, async subagents() { return []; } }),
-    usage: async () => ({ accounts: [] }), roomForBackground: async () => true, now: () => clock,
+    roomForBackground: async () => true, now: () => clock,
   });
   const r = await s.background(many.map(w => w.id));
   assert.equal(r.started, SUMMARIES_PER_HOUR); assert.equal(r.skipped, "paced"); assert.equal(calls, SUMMARIES_PER_HOUR);

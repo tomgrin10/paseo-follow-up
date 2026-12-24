@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { z } from "zod";
 import { mkdir } from "node:fs/promises";
 import { atomic } from "./overseer";
+import { heldLine } from "./account-room";
 import { claudeArgs, claudeRunner, type AiJobs, type RunInput } from "./ai-jobs";
 import { NoSourceError, sourceDirectory, type SourceDirectory } from "./source-tools";
 import { chatJsonMessages, chatSearchArgs, parseEvents, parseMail, rangeArgs, type ChatQuery } from "../shared/brief-sources";
@@ -444,8 +445,9 @@ export class Ranker {
     const usage = { provider: role.provider, costUsd: cost, inputTokens: inTok, outputTokens: outTok, durationMs, retried, timing };
     // Held by the hourly ceiling or an account near its limit (invariant 203): not a run, so it doesn't count today.
     if (!r.ok && (r.reason === "ceiling" || r.reason === "usage")) {
-      await save({ last: last({ ok: false, skipped: "ceiling", error: r.error }) });
-      return base({ skipped: "ceiling", health, healthLine: healthLine(health), error: r.error });
+      const error = r.heldUntil ? heldLine({ why: r.error, until: r.heldUntil }, this.now(), clock.timeZone) : r.error;
+      await save({ last: last({ ok: false, skipped: "ceiling", error }) });
+      return base({ skipped: "ceiling", health, healthLine: healthLine(health), error });
     }
     if (!r.ok) {
       await save({ runsToday: runsToday + 1, last: last({ ok: false, error: r.error, ...usage }) });
