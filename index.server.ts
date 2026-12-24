@@ -210,7 +210,7 @@ import { workspaceLink } from "./shared/handoff";
 import { issueWorkspaces, sourceHolder } from "./shared/issue-workspace";
 import { currentSummary, usageAllows } from "./shared/about";
 import { RpcTiming } from "./server/rpc-timing";
-import { hostAtLeast, hostFeature, ROW_BADGES_SINCE, type ServerInfo } from "./server/host-features";
+import { hostAtLeast, hostFeature, ROW_BADGES_SINCE, TOOLS_REATTACH_SINCE, type ServerInfo } from "./server/host-features";
 import { WorkspaceStatePublisher } from "./server/workspace-state";
 import { workspaceStates as statesOf, WORKSPACE_STATE_KEY } from "./shared/workspace-state";
 import { CHANGED_INSTRUCTIONS_HEADER, CODEX_PROMPT_MIN, atLeast, changedInstructions, codexVersion, promptRecordPath, withSystemPrompt, type BridgeTexts, type PromptDeps, type PromptRecord } from "./server/session-prompt";
@@ -319,16 +319,22 @@ export default function contribute(host: PluginServerContext) {
   // hook's must be the same words, or every session start says it all again under a symlinked Paseo home.
   const bridge = realpathNearest(join(directory, "mcp.mjs"));
   /**
-   * Native tools live in this process: a reload or update drops them from every open session (Paseo 0.15.2 re-attaches
-   * only when a session reopens, which it does before that agent's next prompt). Each worker gets an instance id and each
-   * native session records the instance that attached its tools, so the agent hook can tell an agent mid-turn that its
-   * follow_ tools are gone and the bridge still works. Written synchronously, before any session can open.
+   * Native tools live in this process: a reload or update drops them from every open session. Each worker gets an
+   * instance id and each native session records the instance that attached its tools, so the agent hook can tell an agent
+   * mid-turn that its follow_ tools are gone and the bridge still works. Written synchronously, before any session can
+   * open. `reattaches`: this Paseo gives the session its tools again at its next request (TOOLS_REATTACH_SINCE), so they
+   * are never gone; the last worker's answer stands until this one has read the host's version.
    */
   const toolsInstance = randomUUID();
+  const markTools = (reattaches: boolean) => {
+    writeFileSync(join(directory, `tools-instance.json.${toolsInstance}`), JSON.stringify({ instance: toolsInstance, ...(reattaches ? { reattaches } : {}) }), { mode: 0o600 });
+    renameSync(join(directory, `tools-instance.json.${toolsInstance}`), join(directory, "tools-instance.json"));
+  };
+  let toolsReattach = false;
+  try { toolsReattach = JSON.parse(readFileSync(join(directory, "tools-instance.json"), "utf8")).reattaches === true; } catch { /* the first worker here */ }
   try {
     mkdirSync(join(directory, "hook-state"), { recursive: true, mode: 0o700 });
-    writeFileSync(join(directory, `tools-instance.json.${toolsInstance}`), JSON.stringify({ instance: toolsInstance }), { mode: 0o600 });
-    renameSync(join(directory, `tools-instance.json.${toolsInstance}`), join(directory, "tools-instance.json"));
+    markTools(toolsReattach);
   } catch { /* Without it the hook assumes the tools are attached, as before. */ }
   // Invariant 439: the GitHub request counts live beside the rest of the data; agents' gh commands come in from the
   // provider hook's file every 10 minutes (and on each read), so the file stays small.
@@ -1283,6 +1289,8 @@ export default function contribute(host: PluginServerContext) {
   const hostMultiplicity = hostFeature("workspaceMultiplicity", () => withDaemon(async client => (client as ServerInfoClient).getLastServerInfoMessage?.()));
   gateway.backgroundAgents = hostFeature("backgroundAgents", () => withDaemon(async client => (client as ServerInfoClient).getLastServerInfoMessage?.()));
   // Paseo 0.17.1+: the client draws Done as a sidebar row badge, so the engine writes no Done label (docs/workspaces.md).
+  void hostAtLeast(TOOLS_REATTACH_SINCE, () => withDaemon(async client => (client as ServerInfoClient).getLastServerInfoMessage?.()))()
+    .then(reattaches => { if (reattaches !== toolsReattach && !stopped) markTools(reattaches); }).catch(() => undefined);
   gateway.rowBadges = hostAtLeast(ROW_BADGES_SINCE, () => withDaemon(async client => (client as ServerInfoClient).getLastServerInfoMessage?.()));
   const wait = new Wait(join(directory, "wait"), { enabled: () => gate("wait:run"), config: async () => await paseoConfig() as WaitPaseoConfig | null, hostBackgroundWork, legacyDirectory: existsSync(dataDirs(paseoHome).legacy) ? join(dataDirs(paseoHome).legacy, "wait") : null });
   const currentWait = async () => waitStatus(await gate("wait:run"), await paseoConfig() as WaitPaseoConfig | null, await hostBackgroundWork());

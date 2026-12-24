@@ -37,5 +37,7 @@ export function hostAtLeast(min: string, read: () => Promise<ServerInfo>): () =>
     return known = compareVersions(version, min) >= 0;
   };
 }
+/** The first Paseo that gives an open session a reloaded plugin's tools at its next tool request (getpaseo/paseo#10106). */
+export const TOOLS_REATTACH_SINCE = "0.17.5";
 /** The first Paseo that draws plugin workspace-row badges. */
 export const ROW_BADGES_SINCE = "0.17.1";

@@ -67,7 +67,7 @@ token code of your own.
    prompt (`reloadStalePluginSession`). An agent mid-turn keeps listing the tools and every call fails with
    `-32602 Tool <name> not found` until the turn ends. Follow-up writes a per-worker instance id
    (`tools-instance.json`) and, at each native attach, the instance that attached that session
-   (`hook-state/native-<agentId>.json`); when they differ the agent hook tells the agent once to use the stdio bridge
+   (`hook-state/native-<agentId>.json`); when they differ, on a Paseo that doesn't re-attach (before 0.17.5), the agent hook tells the agent once to use the stdio bridge
    until the session reopens, and names the bridge's tools in its Stop text. `scripts/check-native-tools.mjs` reloads the
    plugin under an open session and checks all three: the native call fails, the bridge works, and the native call
    works again after the next prompt.
