@@ -208,11 +208,6 @@ export function dailyBudget(state: { date: string; count: number } | null, now: 
   return count >= cap ? { allowed: false, next: { date, count } } : { allowed: true, next: { date, count: count + 1 } };
 }
 
-/** Background generation stops when any Claude account window is above this. */
-export const USAGE_CEILING_PCT = 85;
-export function usageAllows(accounts: readonly { family: string; windows: readonly { pct: number }[] }[]): boolean {
-  return !accounts.some(a => a.family === "claude" && a.windows.some(w => w.pct > USAGE_CEILING_PCT));
-}
 
 // ---------- what the Summary line says ----------
 

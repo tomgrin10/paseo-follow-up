@@ -8,7 +8,7 @@ import {
   claudeAiLogin, claudeAuthStatusIsSafe, isWriteShaped, LISTING_SYSTEM, listedTools, listingPrompt, listingReplySchema, mergeFound, parseClaudeMcpList, parseCodexMcpList, parsePiMcpConfig, parsePiMcpList, parseReaderStream, piHasMcpList, piReadsItself, plannedResults,
   READ_SYSTEM, readPrompt, savedResultFile, savedResultText, streamResults, toolPrefix, type FoundServer,
 } from "../shared/source-hosts";
-import { childEnv, heldBy, HeldError, MAX_STDOUT, parseJsonReply, spawnJob, type AiJobs, type Runner } from "./ai-jobs";
+import { childEnv, heldBy, HeldError, MAX_STDOUT, parseJsonReply, spawnJob, type AiJobs, type Hold, type Runner } from "./ai-jobs";
 import { claudeReads, codexReads, codexTools, NoDirectReads, piFlat, piReads, piTools, type CliCall, type CliResult } from "./cli-reads";
 import { refusedCalls, withGuard, type ToolGrant } from "./job-guard";
 import { claudeEndpoint } from "./job-models";
@@ -299,6 +299,14 @@ export class AgentReader {
     } catch (e) { for (const s of names) this.listErrors.set(s, `Couldn't list its tools: ${oneLine(e)}`); }
   }
 
+  private async model(): Promise<string> { const role = await this.d.role(); return role.provider === "claude" && role.model ? role.model : "haiku"; }
+  /** Whether listings that waited still do, asked without listing: what holds them now, on their rows too. */
+  async listingHold(): Promise<Hold | null> {
+    const hold = await this.d.jobs.hold({ provider: "claude", model: await this.model() }, STEP_AFTER_READ);
+    if (hold) for (const s of this.listHeld.keys()) this.listHeld.set(s, new HeldError(hold.why, hold.until));
+    return hold;
+  }
+
   private async list(all: string[], trigger: UsageTrigger, timeoutMs?: number): Promise<void> {
     const hosts = new Map((await this.servers()).map(s => [s.name, s.host]));
     await Promise.all((["codex", "pi"] as const).map(async host => { const mine = all.filter(n => hosts.get(n) === host); if (mine.length) await this.listItself(host, mine, timeoutMs); }));
@@ -435,8 +443,7 @@ export class AgentReader {
 
   private async turn(t: { name: string; prompt: string; system: string; grant: ToolGrant; servers: string[]; maxTurns: number; timeoutMs: number; trigger: UsageTrigger; maxOutputChars: number }): Promise<StreamReply> {
     this.turns++;
-    const role = await this.d.role();
-    const model = role.provider === "claude" && role.model ? role.model : "haiku";
+    const model = await this.model();
     const mcp = await this.mcpConfig(t.servers);
     const command = this.d.claude ?? "claude";
     const configDir = this.configDir();

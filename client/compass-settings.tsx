@@ -24,6 +24,7 @@ import { DictatedField } from "./dictation";
 import { hoverTitle } from "./hover-title";
 import { useText } from "./i18n";
 import { dateText } from "../shared/kept-intl";
+import { resetLabel } from "../shared/usage";
 
 export const compassKey = ["follow-up", "compass"];
 
@@ -195,7 +196,7 @@ function SourceRow({ view, source, first, onEdit, onToggle, theme, compact }: { 
       <RichText plain style={[t.label, { color: source.enabled ? c.foreground : c.foregroundMuted }]}>{source.label}</RichText>
       <RichText plain style={t.meta}>{meta}</RichText>
       {source.enabled && bad?.error && <Line icon="TriangleAlert" tone={c.statusWarning} text={bad.error} theme={theme} compact={compact} />}
-      {source.enabled && !bad && held && <Line icon="Clock" tone={c.foregroundMuted} text={tr("settings.hints.heldUntil", { why: held.error!, time: clock(held.heldUntil!) })} theme={theme} compact={compact} />}
+      {source.enabled && !bad && held && <Line icon="Clock" tone={c.foregroundMuted} text={tr("settings.hints.heldUntil", { why: held.error!, time: resetLabel(held.heldUntil!, Date.now())! })} theme={theme} compact={compact} />}
       {source.enabled && !bad && !held && info && <Text style={t.meta}>{info}</Text>}
       {open && <View style={{ gap: 8, paddingTop: 8 }}>
         {source.enabled && source.roles.includes("plan") && <PlanLine source={source} plan={view.plan} theme={theme} compact={compact} />}

@@ -6,7 +6,7 @@ import { readFile as fsReadFile, stat as fsStat } from "node:fs/promises";
 import { basename, isAbsolute, join } from "node:path";
 import { JsonFileStore } from "./json-file-store";
 import { NoSourceError, type SourceDirectory } from "./source-tools";
-import { heldBy, HeldError, type AiJobs } from "./ai-jobs";
+import { askAgainAt, heldBy, HeldError, type AiJobs } from "./ai-jobs";
 import type { MorningBriefStore } from "./morning-brief";
 import { artifactLinks, parseChatRefs } from "../shared/morning-brief";
 import { isWorkday, priorityName, refsOf, zoned, type Clock, type QueueIssue } from "../shared/linear-queue";
@@ -137,9 +137,9 @@ export type CompassView = {
   running: boolean;
 };
 
-/** The enabled sources' places whose hold is over. */
+/** The enabled sources' held places that ask for room now (askAgainAt). */
 const heldPlaces = (settings: CompassSettings, file: Pick<CompassFile, "cursors">, now: number): string[] =>
-  settings.sources.filter(s => s.enabled).flatMap(s => s.places.map(placeKey)).filter(k => { const until = file.cursors[k]?.heldUntil; return !!until && Date.parse(until) <= now; });
+  settings.sources.filter(s => s.enabled).flatMap(s => s.places.map(placeKey)).filter(k => { const c = file.cursors[k]; return !!c?.heldUntil && askAgainAt(c.heldUntil, c.askedAt ?? c.readAt) <= now; });
 
 /**
  * Compass (docs/compass.md): reads the places its sources name, by cursor in time order (compass-reads-only-what-was-named),
@@ -234,8 +234,11 @@ export class Compass {
       }
     }
     // What waited for room goes on once there is some, and only that: the other places were read (held-is-not-failed).
-    const held = heldPlaces(settings, file, now);
-    if (held.length) {
+    const held = heldPlaces(settings, file, now), role = held.length ? await this.d.role() : null;
+    const hold = role && await this.d.jobs.hold({ provider: role.provider, model: role.model });
+    // Still none: the places say what holds them now, and nothing is read.
+    if (hold) await this.d.store.mutate(f => { for (const k of held) if (f.cursors[k]) Object.assign(f.cursors[k], { heldUntil: hold.until, error: hold.why, askedAt: new Date(now).toISOString() }); });
+    else if (held.length) {
       // The hold is spent before the read, so one that ends early never comes round again on every tick.
       await this.d.store.mutate(f => { for (const k of held) if (f.cursors[k]) f.cursors[k].heldUntil = null; });
       return this.read("held", { only: held });
@@ -310,7 +313,7 @@ export class Compass {
     const file = await this.d.store.read();
     const cursor = file.cursors[key];
     const setCursor = (patch: Partial<CompassFile["cursors"][string]> & { status: CompassFile["cursors"][string]["status"] }) =>
-      this.d.store.mutate(f => { const was = f.cursors[key]; f.cursors[key] = { at: was?.at ?? cursor?.at ?? null, readAt, error: null, hash: was?.hash ?? null, seen: was?.seen ?? [], stat: was?.stat ?? null, heldUntil: null, ...patch }; });
+      this.d.store.mutate(f => { const was = f.cursors[key]; f.cursors[key] = { at: was?.at ?? cursor?.at ?? null, readAt, error: null, hash: was?.hash ?? null, seen: was?.seen ?? [], stat: was?.stat ?? null, heldUntil: null, askedAt: null, ...patch }; });
     if (place.kind === "tracker" || place.kind === "calendar") {
       // Structured places become notes by rule, with no model: they use none of the day's extractions.
       try { return place.kind === "tracker" ? await this.readTracker(source, place, settings, index, cursor, trigger, setCursor) : await this.readCalendar(source, place, index, setCursor); }

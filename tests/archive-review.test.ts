@@ -535,12 +535,12 @@ test("a job that fails makes its workspace Can't prove, with why; the run fails 
   await assert.rejects(bad.review.pick(failed.id, ["a"]));
   bad.gate = async () => {}; assert.equal((await bad.run({})).state, "done");
   for (const [reason, words] of [["timeout", /no answer in time/], ["too-large", /too long/]] as const) {
-    const one = await world(t, ["a"], { jobs: { room: async () => "ok", under: async () => true, run: async () => ({ ok: false, reason, error: "", costUsd: null, durationMs: 0 }) } });
+    const one = await world(t, ["a"], { jobs: { hold: async () => null, under: async () => true, run: async () => ({ ok: false, reason, error: "", costUsd: null, durationMs: 0 }) } });
     assert.match((await one.run({})).reason!, words);
   }
   // A model that can't run says so to the end: the last words are where to change it (invariant 1194).
   const error = `Codex can't run example-large: ${"the endpoint doesn't list it ".repeat(6).trim()}. You can pick another model in Settings → Agents.`;
-  const model = await world(t, ["a"], { jobs: { room: async () => "ok", under: async () => true, run: async () => ({ ok: false, reason: "model", error, costUsd: null, durationMs: 0 }) } });
+  const model = await world(t, ["a"], { jobs: { hold: async () => null, under: async () => true, run: async () => ({ ok: false, reason: "model", error, costUsd: null, durationMs: 0 }) } });
   assert.match((await model.run({})).reason!, /can't run example-large.*You can pick another model in Settings → Agents$/);
 });
 
@@ -647,10 +647,15 @@ test("a weekly run ends after 12 hours with the verdicts it has; the rest wait, 
 
 test("a weekly run that read nothing in 12 hours says so and why, and lists nothing to archive", async t => {
   const { w, ticks } = await weekly(t, ["a", "b"], 1_000);
-  w.ai.under = async () => true; w.ai.room = async () => "usage";
-  await ticks(12 * 60 + 1);
+  // The words every held job uses, with when it goes on in the developer's zone: Sunday 04:00 UTC.
+  const asked: unknown[] = [], why = "Waiting: the Claude account background work uses is at 91% of its weekly limit.";
+  w.ai.under = async () => true; w.ai.hold = async job => { asked.push(job); return { reason: "usage", why, until: "2026-01-11T04:00:00.000Z" }; };
+  await ticks(1);
+  assert.equal((await w.review.view())!.reason, `${why} It continues at about Sun 04:00.`);
+  assert.deepEqual(asked[0], { provider: "claude", model: "opus" }, "asked for the account and model the review itself runs on");
+  await ticks(12 * 60);
   const v = (await w.review.view())!;
-  assert.deepEqual([v.state, v.reason, v.rows, v.later, w.read], ["failed", "No workspace was read in 12 hours: a Claude account stayed near its usage limit", [], 2, []]);
+  assert.deepEqual([v.state, v.reason, v.rows, v.later, w.read], ["failed", "No workspace was read in 12 hours: the account background work uses stayed near its usage limit", [], 2, []]);
 });
 
 test("work that starts again while a run waits takes its workspace off the run, unread", async t => {

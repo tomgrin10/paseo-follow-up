@@ -1175,7 +1175,7 @@ export default texts(() => ({
       routingOff: ["Notes still reorder AI priority; none suggests an issue.",
         "Hint under Settings → Sources → When → Issues nobody's on when it's off."],
       heldUntil: ["{{why}} It continues at about {{time}}.",
-        "Under a source in Settings → Sources whose background read waits for room in the hourly AI budget. {{why}} is one full sentence saying what it waits for; {{time}} is a clock time like 14:20."],
+        "Under a source in Settings → Sources whose background read waits for room in the hourly AI budget or in the AI account's usage limit. {{why}} is one full sentence saying what it waits for; {{time}} is a time like 14:20, Sun 06:00 or Dec 31."],
       chatWindow: ["How far back AI priority reads your DMs and mentions.",
         "Hint under the chat source's AI priority reads chat from choice (Settings → Sources)."],
       meetingsWindow: ["Which meetings AI priority reads.",

@@ -55,7 +55,7 @@ export type JobSpec<T> = {
   diagnose?: (value: T) => string | null;
   /**
    * Who asked (shared/usage-record.ts): "background" (the default) and "schedule" are held by the hourly ceiling and by
-   * a Claude account near its limit; a click ("open", "developer") or an agent's call ("agent") never is, but counts.
+   * the limits of the account the job runs on; a click ("open", "developer") or an agent's call ("agent") never is, but counts.
    */
   trigger?: UsageTrigger;
   /** The workspace the job is about, for the usage record. */
@@ -69,16 +69,30 @@ export type JobResult<T> =
 /** One job's row in the usage record (shared/usage-record.ts). */
 export type JobLog = UsageRow;
 
-/** With a Claude account near its limit no one says when it has room: the held work asks again after this. */
+/** The account's limit with no reset known: the held work asks again after this. */
 export const USAGE_AGAIN_MS = 30 * 60_000;
-/** What a held job says. Held is not failed (held-is-not-failed): nothing is wrong, and `heldUntil` is when it goes on. */
-const HELD_TEXT = { ceiling: "Waiting: Follow-up's hourly budget for background AI work is used.", usage: "Waiting: a Claude account is near its usage limit." } as const;
+/** What a job held by the hour's ceiling says; one held by its account gets its words from accountHold. Held is not failed (held-is-not-failed): nothing is wrong, and `heldUntil` is when it goes on. */
+const CEILING_TEXT = "Waiting: Follow-up's hourly budget for background AI work is used.";
+/**
+ * When held work asks for room again: at its time, and at the latest an hour after it last asked
+ * (a-hold-is-asked-again-within-the-hour). The time shown can be days away, and the developer may pick another agent,
+ * sign in to another account or get an early reset. Asked by `AiJobs.hold` first, so it costs no read and no model call.
+ */
+export function askAgainAt(until: string, askedAt: string | null | undefined): number {
+  const at = Date.parse(until), asked = Date.parse(askedAt ?? "");
+  return !Number.isFinite(asked) ? 0 : asked >= at ? asked + HOUR_MS : Math.min(at, asked + HOUR_MS);
+}
+export type Hold = { reason: "ceiling" | "usage"; why: string; until: string };
 /** Background work that waits for room. It travels as an error through the readers, and is never kept as a failure. */
 export class HeldError extends Error { constructor(message: string, readonly until: string) { super(message); } }
 /** The hold in a job's result, or null when it ran or failed. */
 export const heldBy = (r: JobResult<unknown>): HeldError | null => !r.ok && r.heldUntil ? new HeldError(r.error, r.heldUntil) : null;
 
 export const DEFAULT_SYSTEM = "You turn the material you are given into the JSON object the user asks for. Reply with that JSON object only: no prose, no code fence. Use only facts in the material; never guess names, numbers or links.";
+
+/** What a job is asked to run on; nothing: the default provider and model. */
+export type JobOn = { provider?: string; model?: string | null };
+const runsOn = (job: JobOn) => { const provider = job.provider ?? "claude"; return { provider, model: job.model ?? DEFAULT_MODEL[baseProvider(provider)] ?? "" }; };
 
 export class AiJobs {
   private running = 0;
@@ -96,21 +110,22 @@ export class AiJobs {
     logPath?: string | null; now?: () => number;
     /** The hourly ceiling for background jobs (MODEL_CEILING). */
     ceiling?: { tokensPerHour: number; callsPerHour: number };
-    /** False while a Claude account is above its usage ceiling (Smart Session's meters): background jobs wait. */
-    usageAllows?: () => Promise<boolean>;
+    /** Why the account this job would run on has no room, and until when; null: it has (server/account-room.ts). */
+    accountHold?: (job: { provider: string; model: string }) => Promise<{ why: string; until: string | null } | null>;
   } = {}) { this.record = opts.logPath ? new UsageRecord(opts.logPath, opts.now ?? Date.now) : null; }
 
   /**
-   * Whether a background job may start now: the hour's ceiling and the account's usage. A caller with a backlog
+   * Whether a background job may start now: the hour's ceiling and the usage of the account it would run on. A caller with a backlog
    * (Summaries) asks before each item and stops for the hour, instead of queueing them all.
    */
-  async room(): Promise<"ok" | "ceiling" | "usage"> { return (await this.hold())?.reason ?? "ok"; }
-  /** Why a background job waits and until when, or null when it may start. */
-  private async hold(keep?: { tokens: number; calls: number }): Promise<{ reason: "ceiling" | "usage"; until: string } | null> {
+  async room(job: JobOn = {}): Promise<"ok" | "ceiling" | "usage"> { return (await this.hold(job))?.reason ?? "ok"; }
+  /** Why a background job waits, in one sentence, and until when; null when it may start. */
+  async hold(job: JobOn = {}, keep?: { tokens: number; calls: number }): Promise<Hold | null> {
     const after = (ms: number) => new Date((this.opts.now ?? Date.now)() + ms).toISOString();
     const hour = await this.record?.ceiling(this.opts.ceiling ?? MODEL_CEILING, { keep });
-    if (hour && !hour.allowed) return { reason: "ceiling", until: hour.resetsAt ?? after(HOUR_MS) };
-    return this.opts.usageAllows && !await this.opts.usageAllows().catch(() => true) ? { reason: "usage", until: after(USAGE_AGAIN_MS) } : null;
+    if (hour && !hour.allowed) return { reason: "ceiling", why: CEILING_TEXT, until: hour.resetsAt ?? after(HOUR_MS) };
+    const full = await this.opts.accountHold?.(runsOn(job)).catch(() => null);
+    return full ? { reason: "usage", why: full.why, until: full.until ?? after(USAGE_AGAIN_MS) } : null;
   }
 
   /** Whether the jobs named `name` are under a share of their own in this rolling hour, beside `room()`: one feature with a long backlog leaves the rest of the hour to the others. */
@@ -123,8 +138,7 @@ export class AiJobs {
 
   async run<T>(spec: JobSpec<T>): Promise<JobResult<T>> {
     const now = this.opts.now ?? Date.now;
-    const provider = spec.provider ?? "claude";
-    const model = spec.model ?? DEFAULT_MODEL[baseProvider(provider)] ?? "";
+    const { provider, model } = runsOn(spec);
     const started = now();
     let entry: JobLog | null = null;
     const done = (r: JobResult<T>, out?: RunOutput | null) => {
@@ -138,11 +152,11 @@ export class AiJobs {
     const now = this.opts.now ?? Date.now;
     if (spec.prompt.length > (spec.maxPromptChars ?? 60_000)) return done({ ok: false, reason: "too-large", error: `The prompt is ${spec.prompt.length} characters; the cap is ${spec.maxPromptChars ?? 60_000}.`, costUsd: null, durationMs: 0 });
     if (this.stopped) return done({ ok: false, reason: "stopped", error: "Follow-up is stopping.", costUsd: null, durationMs: 0 });
-    // Background work is bounded (invariant 203): past the hour's ceiling, or with a Claude account near its limit, it
+    // Background work is bounded (invariant 203): past the hour's ceiling, or with its own account near a limit, it
     // waits; the caller tries again later. A click or an agent's call is never held.
     if (isBackground(spec.trigger ?? "background")) {
-      const held = await this.hold(spec.keep);
-      if (held) return done({ ok: false, reason: held.reason, error: HELD_TEXT[held.reason], heldUntil: held.until, costUsd: null, durationMs: 0 });
+      const held = await this.hold(spec, spec.keep);
+      if (held) return done({ ok: false, reason: held.reason, error: held.why, heldUntil: held.until, costUsd: null, durationMs: 0 });
     }
     const provider = spec.provider ?? "claude";
     // Someone else's words never reach a model that has tools: refused before any runner, the tests' included.
