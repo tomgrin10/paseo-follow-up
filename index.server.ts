@@ -887,6 +887,7 @@ export default function contribute(host: PluginServerContext) {
   // a-message-is-saved-before-sent-and-arrives-once: every message to an agent goes through one queue (queue.json).
   // Pasted images (every-agent-field-takes-images): files under images/, refs on the queue item and the dispatch record.
   const imageStore = new ImageStore(directory);
+  engine.answerPictures = imageStore;
   trustHarnessImageProviders(directory);
   // Other plugins' asks (follow.attention-set, server/alerts.ts): the button calls the owning plugin through the
   // kit's callPlugin on the shared daemon connection (a-worker-builds-one-daemon-client).
