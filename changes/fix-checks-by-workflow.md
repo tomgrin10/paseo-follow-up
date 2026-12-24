@@ -1,0 +1,1 @@
+- A failed check is no longer hidden when another workflow has a passing job with the same name. Follow-up could say all checks passed on such a PR.
