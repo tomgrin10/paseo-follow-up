@@ -4,6 +4,7 @@ import { writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { planCatchUp, type SyncView } from "../shared/settings-sync";
 import { fakeServer, hangingHost, HUNG_TOOLS, type Registered } from "./support/hanging-host";
+import { testStore } from "./support/store-temp-dir";
 import { until } from "./support/until";
 
 /**
@@ -26,7 +27,7 @@ test("a base branch and a team rule cleared in Settings go to the other host", {
   g.require = Object.assign((id: string) => id === "@getpaseo/client/internal/daemon-client" ? { DaemonClient } : load(id), load); t.after(() => { g.require = load; });
   // Another project's settings, stored here since before that project left Paseo.
   const { DispatchStore } = await import("../server/dispatch"); const { dispatchFileSchema } = await import("../shared/dispatch");
-  await writeFile(join(host.directory, "dispatch.json"), JSON.stringify({ ...dispatchFileSchema.parse(await new DispatchStore(host.directory).read()), bases: { "project-lost": "main" }, rules: { LOST: "project-lost" } }));
+  await writeFile(join(host.directory, "dispatch.json"), JSON.stringify({ ...dispatchFileSchema.parse(await testStore(DispatchStore, host.directory).read()), bases: { "project-lost": "main" }, rules: { LOST: "project-lost" } }));
   const { default: contribute } = await import("../index.server");
   const { server, handlers } = fakeServer(); const stop = contribute(server as never) as unknown as () => Promise<void>; t.after(() => stop());
   const call = async (name: string, input: unknown) => { const rpc = handlers.get(name) as Registered; return rpc.run(await rpc.input.parseAsync(input), { paseo: {} }); };
