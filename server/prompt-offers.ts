@@ -55,60 +55,80 @@ export type OfferDeps = {
   watch(launched: (agentId: string) => void): Promise<LaunchWatch | null>;
 };
 
+/** How long one watch may hold the worker's connection. Past it its offers aren't certain any more. */
+export const WATCH_MAX_MS = 3 * 60_000;
+
 export class PromptOffers {
   /** Offers whose launch the watch would show. Nothing runs while there are none. */
   private held = new Map<string, string>();
+  /** Agents whose open waits for the watch to start; held once the offer is on file. */
+  private opening = new Set<string>();
   private watching: LaunchWatch | null = null;
   private starting: Promise<void> | null = null;
+  private limit: NodeJS.Timeout | null = null;
   private stopped = false;
   private tail: Promise<unknown> = Promise.resolve();
   constructor(private deps: OfferDeps, private now = Date.now) {}
 
-  /** One write at a time, so a launch and a tool call never record over each other. */
-  private inTurn<T>(run: () => Promise<T>): Promise<T> { const next = this.tail.then(run, run); this.tail = next.catch(() => undefined); return next; }
+  /** One step at a time: what a step reads is still so when it writes, however many calls and launches come at once. */
+  private step<T>(run: () => Promise<T>): Promise<T> { const next = this.tail.then(run, run); this.tail = next.catch(() => undefined); return next; }
+  private read(agentId: string): Promise<PromptRecord | null> { return this.deps.read(agentId).catch(() => null); }
   /** The offer is watched, so no launch seen means none happened. */
   private seen(agentId: string): boolean { return this.held.has(agentId) && !!this.watching?.alive(); }
   /** What the session surely has: "" when that isn't certain, so its text counts as changed. */
-  private known(agentId: string, record: PromptRecord | null): string { return !record || record.offered !== undefined && !this.seen(agentId) ? "" : record.hash; }
-  private drop(agentId: string): void { this.held.delete(agentId); if (!this.held.size) { this.watching?.end(); this.watching = null; } }
-  private async watch(agentId: string): Promise<boolean> {
-    if (this.stopped) return false;
-    if (this.watching && !this.watching.alive()) { this.watching.end(); this.watching = null; for (const id of this.held.keys()) if (id !== agentId) this.held.delete(id); }
-    if (!this.watching) await (this.starting ??= this.deps.watch(id => { void this.launched(id); }).then(w => { if (this.stopped) w?.end(); else this.watching = w; }, () => undefined).finally(() => { this.starting = null; }));
-    return !!this.watching;
+  private sure(record: PromptRecord | null, seen: boolean): string { return !record || record.offered !== undefined && !seen ? "" : record.hash; }
+  private unwatch(): void { if (this.limit) clearTimeout(this.limit); this.limit = null; this.watching?.end(); this.watching = null; }
+  private drop(agentId: string): void { this.held.delete(agentId); this.opening.delete(agentId); if (!this.held.size && !this.opening.size) this.unwatch(); }
+  private async watch(): Promise<void> {
+    if (this.stopped || this.watching) return;
+    await (this.starting ??= this.deps.watch(id => { void this.launched(id); }).then(started => {
+      // Everything on offer may have been settled meanwhile.
+      if (this.stopped || !this.opening.size) return started?.end();
+      this.watching = started;
+      if (started) (this.limit = setTimeout(() => { this.held.clear(); this.unwatch(); }, WATCH_MAX_MS)).unref();
+    }, () => undefined).finally(() => { this.starting = null; }));
   }
 
   /** A session open puts the text with this hash in its system prompt ("" for none). */
   async opened(agentId: string, hash: string, reason?: string): Promise<void> {
-    const before = await this.record(agentId);
-    // An agent's first launch: no earlier session of it could run on without the text.
-    if (!before && reason !== "refresh") return this.told(agentId, hash);
-    const given = this.known(agentId, before);
-    if (given === hash) { if (before!.offered !== undefined) await this.told(agentId, hash); return; }
+    const before = await this.step(() => this.read(agentId));
+    if (this.watching && !this.watching.alive()) { this.held.clear(); this.unwatch(); }
+    const seen = this.seen(agentId);
     // Another text is still on offer: a launch seen now could be that one's, so it can't confirm this one.
     const other = this.held.has(agentId) && this.held.get(agentId) !== hash;
-    if (other) this.drop(agentId);
-    else { this.held.set(agentId, hash); if (!await this.watch(agentId)) this.drop(agentId); }
-    await this.inTurn(() => this.deps.write(agentId, { hash: given, offered: hash, at: this.now() }));
+    // An agent's first launch: no earlier session of it could run on without the text.
+    const first = !before && reason !== "refresh";
+    if (other || first || this.sure(before, seen) === hash) this.drop(agentId);
+    else { this.opening.add(agentId); await this.watch(); }
+    await this.step(async () => {
+      const record = await this.read(agentId); const given = this.sure(record, seen);
+      if (first || given === hash) { this.drop(agentId); if (!record || record.offered !== undefined) await this.deps.write(agentId, { hash, at: this.now() }); }
+      else {
+        await this.deps.write(agentId, { hash: given, offered: hash, at: this.now() });
+        if (this.opening.delete(agentId) && this.watching) this.held.set(agentId, hash);
+      }
+    });
   }
-  /** The text with this hash was said in a tool result. */
-  told(agentId: string, hash: string): Promise<void> {
-    this.drop(agentId);
-    return this.inTurn(() => this.deps.write(agentId, { hash, at: this.now() }));
+  /** Whether a tool result must say the text with this hash. It is recorded as said in the same step, so one call does. */
+  tell(agentId: string, hash: string): Promise<boolean> {
+    return this.step(async () => {
+      const record = await this.read(agentId);
+      if (!record) return false;
+      const changed = this.sure(record, this.seen(agentId)) !== hash;
+      if (changed || record.offered !== undefined) await this.deps.write(agentId, { hash, at: this.now() });
+      this.drop(agentId);
+      return changed;
+    });
   }
-  /** The record as a tool call may trust it. */
-  async given(agentId: string): Promise<PromptRecord | null> {
-    const record = await this.record(agentId);
-    return record && { ...record, hash: this.known(agentId, record) };
-  }
-  private record(agentId: string): Promise<PromptRecord | null> { return this.inTurn(() => this.deps.read(agentId).catch(() => null)); }
-  private async launched(agentId: string): Promise<void> {
-    const hash = this.held.get(agentId);
-    if (hash === undefined) return;
-    this.drop(agentId);
-    await this.inTurn(async () => { if ((await this.deps.read(agentId).catch(() => null))?.offered === hash) await this.deps.write(agentId, { hash, at: this.now() }); }).catch(() => undefined);
+  private launched(agentId: string): Promise<void> {
+    return this.step(async () => {
+      const hash = this.held.get(agentId);
+      if (hash === undefined) return;
+      if ((await this.read(agentId))?.offered === hash) await this.deps.write(agentId, { hash, at: this.now() });
+      this.drop(agentId);
+    }).catch(() => undefined);
   }
   /** The agent closed or was archived: nothing is left to see. */
   forget(agentId: string): void { this.drop(agentId); }
-  stop(): void { this.stopped = true; this.held.clear(); this.watching?.end(); this.watching = null; }
+  stop(): void { this.stopped = true; this.held.clear(); this.opening.clear(); this.unwatch(); }
 }

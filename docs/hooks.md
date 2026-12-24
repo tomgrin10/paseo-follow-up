@@ -82,8 +82,9 @@ this path the SessionStart hook adds nothing.
   only `offered` in that record; `hash` stays what the session was given. A plugin reload runs the open again for a live
   session and keeps only its tools (getpaseo/paseo#10106), a real open can fail after the handler, and the request
   doesn't say which it is. The agent's status does: Paseo sets `initializing` only when a launched session takes over,
-  and that makes the offer given. The worker watches for it (`watchLaunches`) only while something is on offer. When it
-  isn't certain (the status never seen, the worker stopped), the next Follow-up tool result gives the text once more,
+  and that makes the offer given. The worker watches for it (`watchLaunches`) only while something is on offer, for
+  `WATCH_MAX_MS` at most, so the watch never keeps a retired daemon connection open for long. When it isn't certain (the
+  status never seen, the worker stopped), the next Follow-up tool result gives the text once more,
   then never again for that text. The hook can't see a launch, so it says nothing about a text that is only on offer.
 - **Compaction and resume:** the system prompt survives both as it is, and SessionStart, which re-runs on each, adds
   nothing (it used to re-add the workspace text: ~1.8k tokens for a main agent on every compaction, resume and plugin

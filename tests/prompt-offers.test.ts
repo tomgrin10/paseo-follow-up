@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import * as agentText from "../shared/agent-text.mjs";
-import { PromptOffers, watchLaunches, type LaunchWatch } from "../server/prompt-offers";
+import { PromptOffers, WATCH_MAX_MS, watchLaunches, type LaunchWatch } from "../server/prompt-offers";
 import { changedInstructions, textHash, withSystemPrompt, type PromptDeps, type PromptRecord } from "../server/session-prompt";
 import { tempDir } from "./support/store-temp-dir";
 import { until } from "./support/until";
@@ -20,20 +20,21 @@ async function agent(t: TestContext, scope: Scope, { watched = true } = {}) {
   const text = () => now.scope && agentText.workspaceText({ contributor: now.scope.contributor, workflow: now.scope.workflow, native: true, clientEntry: "/fixture/client.js", bridge: "/fixture/mcp.mjs" });
   const watches: { alive: boolean; ended: boolean; launched(id: string): void }[] = [];
   const worker = () => new PromptOffers({
-    read: async () => JSON.parse(await readFile(file, "utf8")) as PromptRecord,
-    write: async (_id, record) => writeFile(file, JSON.stringify(record)),
+    read: async id => id === "a1" ? JSON.parse(await readFile(file, "utf8")) as PromptRecord : null,
+    write: async (id, record) => { if (id === "a1") await writeFile(file, JSON.stringify(record)); },
     watch: async launched => {
-      if (!now.watched) return null;
+      now.asked++; await now.start; if (!now.watched) return null;
       const w = { alive: true, ended: false, launched }; watches.push(w);
       return { alive: () => w.alive, end: () => { w.ended = true; } } satisfies LaunchWatch;
     },
   });
-  const now = { scope, watched, offers: worker() };
+  const now = { scope, watched, start: Promise.resolve() as Promise<void>, asked: 0, offers: worker() };
   const open = async (reason: string) => {
     const deps: PromptDeps = { hostSupports: async () => true, providerSupports: async () => true, bridge: async () => agentText as never, workspace: async () => text(), record: (id, hash, why) => now.offers.opened(id, hash, why) };
     return (await withSystemPrompt({ agentId: "a1", provider: "opencode", purpose: "interactive", reason, env: { ...ENV } }, deps)).appendSystemPrompt?.join("\n\n") ?? "";
   };
-  const launch = async () => { for (const w of watches) if (!w.ended && w.alive) w.launched("a1"); await now.offers.given("a1"); };
+  /** The launch is on file once a later step ran. */
+  const launch = async () => { for (const w of watches) if (!w.ended && w.alive) w.launched("a1"); await now.offers.tell("nobody", "x"); };
   const session = {
     now, watches, text, open, launch,
     record: async () => JSON.parse(await readFile(file, "utf8")) as PromptRecord,
@@ -42,7 +43,7 @@ async function agent(t: TestContext, scope: Scope, { watched = true } = {}) {
     reopen: async (reason = "refresh") => { const prompt = await open(reason); await launch(); return prompt; },
     /** Follow-up reloads or updates: a new worker, which remembers only the file. */
     reload: () => { now.offers.stop(); now.offers = worker(); },
-    toolCall: () => changedInstructions("a1", { recorded: id => now.offers.given(id), workspace: async () => text(), record: (id, hash) => now.offers.told(id, hash) }),
+    toolCall: () => changedInstructions("a1", { workspace: async () => text(), tell: (id, hash) => now.offers.tell(id, hash) }),
     running: () => watches.filter(w => !w.ended).length,
   };
   await session.reopen("create");
@@ -129,6 +130,44 @@ test("the watch runs only while something is on offer, one for all agents, and a
     if (name !== "worker stops") s.now.offers.forget("a2");
     await end(s); assert.equal(s.running(), 0, name);
   }
+});
+
+test("a watch that starts after its offer was settled ends at once, and that tool call's record stands", async t => {
+  for (const how of ["tool call", "closed"] as const) {
+    const s = await agent(t, null); s.now.scope = {};
+    let start = () => {}; s.now.start = new Promise(resolve => { start = resolve; });
+    const opening = s.reattach(); await until(() => s.now.asked === 1, "the open waits for the watch");
+    if (how === "tool call") assert.equal(await s.toolCall(), s.text()); else s.now.offers.forget("a1");
+    start(); await opening;
+    assert.equal(s.running(), 0, how);
+    assert.equal(await s.toolCall(), how === "closed" ? s.text() : null, how); assert.equal(await s.toolCall(), null, how);
+  }
+});
+
+test("two tool calls at once bring the text once", async t => {
+  for (const uncertain of [false, true]) {
+    const s = await agent(t, { contributor: true }); s.now.scope = {};
+    if (uncertain) { await s.reattach(); s.reload(); }
+    assert.deepEqual((await Promise.all([s.toolCall(), s.toolCall(), s.toolCall()])).filter(Boolean), [s.text()]);
+  }
+});
+
+test("a watch holds the connection for minutes at most; its offers then count as uncertain", async t => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const s = await agent(t, { contributor: true }); s.now.scope = {}; await s.reattach();
+  t.mock.timers.tick(WATCH_MAX_MS - 1); assert.equal(s.running(), 1);
+  t.mock.timers.tick(1); assert.equal(s.running(), 0);
+  await s.launch(); // too late to be seen
+  assert.equal(await s.toolCall(), s.text()); assert.equal(await s.toolCall(), null);
+  s.now.scope = null; await s.reattach(); s.now.scope = { contributor: true }; await s.reopen();
+  assert.equal(s.running(), 0, "a settled watch leaves no timer behind"); t.mock.timers.tick(WATCH_MAX_MS);
+});
+
+test("an agent opened before its text was recorded, and tracked later, gets the text once", async t => {
+  const s = await agent(t, null); await s.write(null as never); // no record
+  s.reload(); await s.reattach();
+  assert.equal((await s.record()).hash, "", "nothing given yet");
+  s.now.scope = {}; assert.equal(await s.toolCall(), s.text()); assert.equal(await s.toolCall(), null);
 });
 
 test("records work both ways across an update and a rollback", async t => {

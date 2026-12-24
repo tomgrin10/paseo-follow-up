@@ -4809,7 +4809,7 @@ export default function contribute(host: PluginServerContext) {
   };
   changedLead = async agentId => {
     const text = await changedInstructions(agentId, {
-      recorded: id => promptOffers.given(id), workspace: promptDeps.workspace!, record: (id, hash) => promptOffers.told(id, hash),
+      workspace: promptDeps.workspace!, tell: (id, hash) => promptOffers.tell(id, hash),
     });
     const run = await runLineFor(agentId, true).catch(() => null);
     // Invariant 921: a role that lists tools this session wasn't opened with is said plainly, once per role, whichever

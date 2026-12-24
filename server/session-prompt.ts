@@ -224,18 +224,9 @@ async function sessionText<R extends OpenRequest>(request: R, deps: PromptDeps, 
  * host or provider: the hook carries it), or the agent has no workspace text now. Records what it returns, so the
  * hook's next prompt and later tool results stay quiet.
  */
-export async function changedInstructions(agentId: string, deps: { recorded(agentId: string): Promise<PromptRecord | null>; workspace(agentId: string, native: boolean): Promise<string | null>; record(agentId: string, hash: string): Promise<void> }): Promise<string | null> {
-  const record = await deps.recorded(agentId).catch(() => null);
-  if (!record) return null;
+export async function changedInstructions(agentId: string, deps: { workspace(agentId: string, native: boolean): Promise<string | null>; tell(agentId: string, hash: string): Promise<boolean> }): Promise<string | null> {
   const text = await deps.workspace(agentId, true).catch(() => null);
-  if (!text) return null;
-  if (textHash(text) === record.hash) {
-    // Back to what the session has: nothing is on offer any more.
-    if (record.offered !== undefined) await deps.record(agentId, record.hash);
-    return null;
-  }
-  await deps.record(agentId, textHash(text));
-  return text;
+  return text && await deps.tell(agentId, textHash(text)) ? text : null;
 }
 /** How a changed text leads a tool result. */
 export const CHANGED_INSTRUCTIONS_HEADER = "Follow-up's instructions for this session changed (your role or this workspace's PR workflow did). They replace the earlier workspace instructions:";

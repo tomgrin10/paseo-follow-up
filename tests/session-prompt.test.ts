@@ -6,6 +6,7 @@ import { join, resolve } from "node:path";
 import * as bridge from "../shared/agent-text.mjs";
 import { pathToFileURL } from "node:url";
 import { SYSTEM_PROMPT_ENV, atLeast, changedInstructions, promptParts, withSystemPrompt, type PromptDeps } from "../server/session-prompt";
+import { PromptOffers } from "../server/prompt-offers";
 import { shipped } from "./support/shipped";
 import { rm, tempDir } from "./support/store-temp-dir";
 import { hookEnv } from "./support/hook-env";
@@ -142,7 +143,9 @@ test("a changed workspace text is said once: the next tool result, or the hook's
     scope = { role: "main" };
     await writeFile(join(directory, "scopes.json"), JSON.stringify({ agents: { a1: { role: "main", workspaceId: "w1" } } }));
     const prompt = (env: Record<string, string>) => fireEvent(directory, { ...env, FOLLOW_UP_PROVIDER: provider }, { hook_event_name: "UserPromptSubmit", prompt: "next" });
-    const recorded = { recorded: async (a: string) => JSON.parse(await readFile(join(directory, "hook-state", `prompt-${a}.json`), "utf8")), workspace: deps.workspace!, record: deps.record! };
+    const file = join(directory, "hook-state", "prompt-a1.json");
+    const offers = new PromptOffers({ read: async () => JSON.parse(await readFile(file, "utf8")), write: async (_id, record) => writeFile(file, JSON.stringify(record)), watch: async () => null });
+    const recorded = { workspace: deps.workspace!, tell: (id: string, hash: string) => offers.tell(id, hash) };
     if (first === "tool") {
       const lead = await changedInstructions("a1", recorded);
       assert.match(lead ?? "", /Maintain this tracked workspace's Follow-up sidebar/, `${provider}: the tool result carries it`);
