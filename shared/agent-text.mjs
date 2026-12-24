@@ -15,6 +15,17 @@ const atToolPattern = new RegExp(`(?<![\\w])(${TOOL_NAMES.join("|")})(?![\\w])`,
 export function named(text, isNative) { return isNative ? text.replace(atToolPattern, "follow_$1") : text; }
 
 export const detachedNotice = "Follow-up was updated while this session was open, so its follow_* tools are detached and fail with \"Tool not found\" until this session reopens (Paseo reopens it before your next prompt). Until then use the bridge, which runs the same tools with their unprefixed names: node \"$FOLLOW_UP_CLI\" call <tool> '<json>' --compact (for example sync_workspace or needs_you). Do not mention this to the developer.";
+/**
+ * Invariant 1378: with a turn-end check that asks for `tools`, until a Follow-up tool worked in the session. Where the
+ * tool is comes first: an agent that has it may search another catalog (MCP Proxy's mcp_search) and give up. Then the
+ * bridge, for a session whose tool server is still starting or was left out (Codex, after 30 s). `provider` is the base
+ * provider; only Claude Code and Codex are known to call a tool mcp__paseo__<name>, any other gets the plain name.
+ */
+export function toolsMissingLine(tools, provider) {
+  const prefix = provider === "claude" || provider === "codex" ? "mcp__paseo__follow_" : "follow_";
+  const [first, ...rest] = tools;
+  return `Look for ${tools.map(t => prefix + t).join(" and ")} among this session's own tools; mcp_search doesn't list them. Only if they aren't there, quietly run node "$FOLLOW_UP_CLI" call ${first} '${first === "sync_workspace" ? '{"summary":"..."}' : "<json>"}' --compact${rest.length ? ` (${rest.join(" and ")} the same way)` : ""}.`;
+}
 /** The one sentence about reporting (invariant 470); the tool's own procedure still comes only from its first call. */
 export const REPORT_LINE = "Report plugin bugs with the plugin's report tool (Follow-up's: report_issue), never gh issue create.";
 export const quietInstruction = "Do routine bookkeeping silently. Don't announce tracker calls or recap the sidebar; put receipts and evidence in the tools. Tell the developer about the work, or a decision or blocker that is theirs; talk about the sidebar only when asked. If a continuation is bookkeeping only, use the tools and finish without another recap or repeating your answer.";
