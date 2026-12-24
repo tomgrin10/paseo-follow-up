@@ -94,7 +94,7 @@ test("a turn whose end overtakes a slow start handler is checked like any other"
   await w.waiting();
   await t.test("a turn that starts and ends while the previous worker holds the lock: the state isn't read yet", async () => {
     const turn = await w.shortTurn("early"); void turn.start();
-    await Promise.race([turn.end, new Promise(r => setTimeout(r, 300))]);
+    await w.waiting(); // the worker answered a call after both were told; a read at the start or end would have begun
     assert.equal(w.readEarly(), 0);
     await w.unlock(); await turn.end;
   });
