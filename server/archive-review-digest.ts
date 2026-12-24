@@ -1,12 +1,12 @@
 import { createHash } from "node:crypto";
 import { createReadStream } from "node:fs";
-import { readFile, stat } from "node:fs/promises";
-import { join } from "node:path";
+import { opendir, readFile, stat } from "node:fs/promises";
+import { basename, join } from "node:path";
 import { MCP_CONFIG, type FinishGit } from "../shared/finish";
 import { clipText } from "../shared/clip-text";
 import { finishedPr, finishedQuestion, prState } from "../shared/finished";
 import { messageSender, senderLabel } from "../shared/message-sender";
-import type { Seen } from "../shared/archive-verdicts";
+import { uncheckedLine, type Seen } from "../shared/archive-verdicts";
 import type { Workspace } from "../shared/model";
 import type { Agent } from "./daemon";
 import { providerKind, baseProvider } from "../shared/provider-support";
@@ -40,17 +40,19 @@ const IGNORED_MAX = 60;
 /**
  * Whether a record too long to hold carries words of its own beside its tool output: a text block, or a plain string, as
  * `message.content`. One record can hold both. Read byte by byte, keeping no more than a key: depth 1 is the record,
- * 2 its message, 3 the content list, 4 a block. Not knowing (a record cut short) counts as words.
+ * 2 its message, 3 the content list, 4 a block. Not knowing (a record cut short) counts as words. It also takes the ids
+ * of the tool calls it answers, wherever they are in it (`answers`): Claude Code's in a block, Codex's in its payload.
  */
 class SpokenScan {
   private depth = 0; private inString = false; private escaped = false; private text: number[] = []; private last = "";
   private isKey = false; private path: string[] = []; private spoke = false;
+  readonly answers: string[] = [];
   feed(b: Buffer): void {
     for (const c of b) {
       if (this.inString) {
         if (this.escaped) this.escaped = false; else if (c === 92) this.escaped = true;
         else if (c === 34) { this.inString = false; this.last = String.fromCharCode(...this.text); if (!this.isKey) this.value(); continue; }
-        if (this.depth <= 4 && this.text.length < 16) this.text.push(c);
+        if (this.depth <= 4 && this.text.length < 200) this.text.push(c);
       } else if (c === 34) { this.inString = true; this.text = []; }
       else if (c === 58) this.path[this.depth] = this.last;
       else if (c === 123 || c === 91) { this.depth++; this.isKey = c === 123; if (this.depth <= 4) this.path[this.depth] = ""; this.kinds[this.depth] = c; }
@@ -61,6 +63,7 @@ class SpokenScan {
   }
   private kinds: number[] = [];
   private value(): void {
+    if (this.depth === 4 && this.path[2] === "content" && this.path[4] === "tool_use_id" || this.depth === 2 && this.path[1] === "payload" && this.path[2] === "call_id") this.answers.push(this.last);
     if (this.path[1] !== "message" || this.path[2] !== "content") return;
     if (this.depth === 2 || this.depth === 4 && this.path[4] === "type" && this.last === "text") this.spoke = true;
   }
@@ -68,8 +71,8 @@ class SpokenScan {
   get spoken(): boolean { return this.spoke || this.depth !== 0 || this.inString; }
 }
 
-/** Calls `line` for each line of a file, `long` with the first bytes of one too long to hold and whether it carries words. True when all of it was read. */
-export async function streamLines(path: string, on: { line: (text: string) => void; long: (head: string, spoken: boolean) => void }, limits = { line: LINE_BYTES, file: CHAT_BYTES }): Promise<boolean> {
+/** Calls `line` for each line of a file, `long` with the first bytes of one too long to hold whether it carries words, and the tool calls it answers. True when all of it was read. */
+export async function streamLines(path: string, on: { line: (text: string) => void; long: (head: string, spoken: boolean, answers: readonly string[]) => void }, limits = { line: LINE_BYTES, file: CHAT_BYTES }): Promise<boolean> {
   let parts: Buffer[] = [], held = 0, over: SpokenScan | null = null, read = 0;
   const push = (b: Buffer) => {
     if (!b.length) return;
@@ -80,7 +83,7 @@ export async function streamLines(path: string, on: { line: (text: string) => vo
     parts = [Buffer.from(Buffer.concat([...parts, b]).subarray(0, 4_096))];
   };
   const end = () => {
-    if (over) on.long(parts[0]!.toString("utf8"), over.spoken); else if (held) on.line(Buffer.concat(parts, held).toString("utf8"));
+    if (over) on.long(parts[0]!.toString("utf8"), over.spoken, over.answers); else if (held) on.line(Buffer.concat(parts, held).toString("utf8"));
     parts = []; held = 0; over = null;
   };
   for await (const chunk of createReadStream(path, { highWaterMark: 1 << 18 }) as AsyncIterable<Buffer>) {
@@ -99,6 +102,8 @@ export type Chat = { said: Said[]; /** What isn't in `said`, one line each; `gap
 
 /** A long line that can't be a message: tool output, or the harness's own records. */
 const TOOL_LINE = /"tool_result"|"tool_use_id"|"function_call_output"|"type":"(?:attachment|file-history-snapshot|progress|system|queue-operation|event_msg|turn_context|session_meta|compacted)"/;
+/** One that holds an output, so it should name the call it answers. */
+const TOOL_OUTPUT = /"tool_result"|"function_call_output"/;
 const ASKS = /^(?:AskUserQuestion|ExitPlanMode|request_user_input)$/;
 const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
 
@@ -127,7 +132,10 @@ export async function readChat(path: string, budget: number, limits?: { line: nu
   };
   const whole = await streamLines(path, {
     // Routine only when it is known to hold nothing but tool output, and not the answer to a question the agent asked.
-    long: (head, spoken) => { if (TOOL_LINE.test(head) && !spoken && ![...asks].some(id => head.includes(id))) longTools++; else long++; },
+    long: (head, spoken, answers) => {
+      const answered = asks.size > 0 && (answers.length ? answers.some(id => asks.has(id)) : TOOL_OUTPUT.test(head));
+      if (TOOL_LINE.test(head) && !spoken && !answered) longTools++; else long++;
+    },
     line: line => {
       const at = /"timestamp":"([^"]{10,40})"/.exec(line)?.[1] ?? null;
       if (at && !startedAt) startedAt = at;
@@ -183,15 +191,17 @@ function askParts(line: string): AskPart[] {
 
 export type GitFacts = {
   head: string | null; branch: string | null; commits: string[]; ignored: string[]; ignoredMore: number;
-  /** Of every ignored file, listed above or not: archiving deletes them with the worktree. */
+  /** Of every ignored file, listed above or not, down to the names inside ignored folders: archiving deletes them with the worktree. */
   ignoredPrint: string;
+  /** Ignored folders whose files weren't all checked, now or already for the verdict (`listIgnored`). */
+  unlisted: string[];
   /** `.mcp.json` differs from its committed copy: the diff, and the file itself to put back if the workspace stays. */
   mcp: { diff: string; content: string; path: string } | null;
   failed: boolean;
 };
-export async function gitFacts(cwds: readonly string[], opts: { git?: GitRun } = {}): Promise<GitFacts> {
+export async function gitFacts(cwds: readonly string[], opts: { git?: GitRun; limits?: IgnoredLimits; /** Folders the verdict already couldn't check: left out again, so the rest compares. */ known?: readonly string[] } = {}): Promise<GitFacts> {
   const git = opts.git ?? runGit;
-  const none: GitFacts = { head: null, branch: null, commits: [], ignored: [], ignoredMore: 0, ignoredPrint: "", mcp: null, failed: false };
+  const none: GitFacts = { head: null, branch: null, commits: [], ignored: [], ignoredMore: 0, ignoredPrint: "", unlisted: [], mcp: null, failed: false };
   let cwd: string | null = null;
   for (const c of cwds) if (await stat(c).then(s => s.isDirectory(), () => false)) { cwd = c; break; }
   if (!cwd) return { ...none, failed: true };
@@ -204,9 +214,57 @@ export async function gitFacts(cwds: readonly string[], opts: { git?: GitRun } =
     const mcp = status ? { diff: status.startsWith("??") ? "(not in git)" : await git(top, ["diff", "HEAD", "--", MCP_CONFIG]), content: await readFile(path, "utf8").catch(() => ""), path } : null;
     const commits = (await git(top, ["log", "-15", "--format=%h %cs %s"])).split("\n").filter(Boolean);
     const all = (await git(top, ["status", "--porcelain=v1", "-z", "--ignored", "--untracked-files=normal"])).split("\0").filter(l => l.startsWith("!! ")).map(l => l.slice(3)).filter(l => !/(?:^|\/)node_modules\/$/.test(l));
-    return { head, branch, commits, ignored: all.slice(0, IGNORED_MAX), ignoredMore: Math.max(0, all.length - IGNORED_MAX), ignoredPrint: print([...all].sort()), mcp, failed: false };
+    const known = (opts.known ?? []).filter(f => all.includes(f)), inside = await listIgnored(top, all, opts.limits, known);
+    return { head, branch, commits, ignored: all.slice(0, IGNORED_MAX), ignoredMore: Math.max(0, all.length - IGNORED_MAX), ignoredPrint: inside.print, unlisted: [...known, ...inside.unlisted], mcp, failed: false };
   } catch { return { ...none, failed: true }; }
 }
+/** For one ignored folder's names, and for all of a workspace's folders together (server CPU and disk are shared). */
+export type IgnoredLimits = { names: number; ms: number };
+export const IGNORED_LIMITS: IgnoredLimits = { names: 50_000, ms: 4_000 };
+/** Folders that only hold installed packages: an install brings them back, and one can be a million files. */
+const PACKAGES = new Set(["node_modules", "bower_components", "jspm_packages", "site-packages", "__pypackages__", ".pnpm-store", "Pods", ".tox", ".nox"]);
+/** Files that say the same of their folder: a Python environment, and Composer's and Go's `vendor`. */
+const PACKAGE_MARKS: Record<string, RegExp> = { "pyvenv.cfg": /./, "autoload.php": /^vendor$/, "modules.txt": /^vendor$/ };
+/** The first bytes of a CACHEDIR.TAG (bford.info/cachedir): its folder is a cache its tool makes again (Cargo's target, pytest's). */
+const CACHE_TAG = "Signature: 8a477f597d28d172789f06886806bc55";
+
+/**
+ * The names git ignores in a checkout, folders walked: git lists a wholly ignored folder as one entry, so a report written
+ * into one would be deleted unseen. Names only, no contents: a build that writes the same files again changes nothing.
+ * Folders of installed packages and tagged caches are one name each, links aren't followed. A folder past a limit, or that
+ * can't be read, is `unlisted`: never taken as unchanged.
+ */
+export async function listIgnored(top: string, entries: readonly string[], limits: IgnoredLimits = IGNORED_LIMITS, skip: readonly string[] = []): Promise<{ print: string; unlisted: string[] }> {
+  const until = performance.now() + limits.ms, all = createHash("sha256"), unlisted: string[] = [];
+  for (const entry of [...entries].sort()) {
+    all.update(`${entry}\0`);
+    if (!entry.endsWith("/") || skip.includes(entry)) continue;
+    const one = await walkNames(join(top, entry), limits.names, until).catch(() => null);
+    if (one === null) unlisted.push(entry); else all.update(`${one}\0`);
+  }
+  return { print: all.digest("hex").slice(0, 24), unlisted };
+}
+/** Every name under a folder as one print; null past `most` names or `until`. */
+async function walkNames(root: string, most: number, until: number): Promise<string | null> {
+  const out = createHash("sha256"), todo = [root];
+  let left = most;
+  while (todo.length) {
+    const dir = todo.pop()!, name = basename(dir);
+    if (performance.now() >= until) return null;
+    if (PACKAGES.has(name)) continue;
+    const files: string[] = [], folders: string[] = [];
+    for await (const e of await opendir(dir, { bufferSize: 512 })) {
+      if (--left < 0) return null;
+      (e.isDirectory() ? folders : files).push(e.name);
+    }
+    if (files.some(f => PACKAGE_MARKS[f]?.test(name)) || files.includes("CACHEDIR.TAG") && (await readFile(join(dir, "CACHEDIR.TAG"), "utf8")).startsWith(CACHE_TAG)) { out.update(`${dir.slice(root.length)}\0=\0`); continue; }
+    out.update(`${dir.slice(root.length)}\0${files.sort().join("\0")}\0/${folders.sort().join("\0")}\0`);
+    // A repository inside: its files count, not git's own.
+    for (const f of folders) if (f !== ".git") todo.push(join(dir, f));
+  }
+  return out.digest("hex");
+}
+
 /** Git's own lines around a diff of this one file, and one JSON token: a key, a value, a word or punctuation. */
 const DIFF_HEAD = /^(?:diff --git a\/\.mcp\.json b\/\.mcp\.json|index [0-9a-f]+\.\.[0-9a-f]+(?: \d+)?|--- (?:a\/\.mcp\.json|\/dev\/null)|\+\+\+ (?:b\/\.mcp\.json|\/dev\/null)|\\ No newline at end of file|\(not in git\)|)$/;
 const JSON_TOKEN = /("[^"\\]*(?:\\.[^"\\]*)*")(\s*:)?|-?\d[\d.eE+-]*(?=[\s,\]}]|$)|(?:true|false|null)(?=[\s,\]}]|$)|[{}[\],\s]/y;
@@ -252,7 +310,7 @@ export async function seenNow(w: Workspace, agents: readonly Agent[], git: Finis
   return {
     chats: print(chats), prs: print(w.prs.map(p => [p.key, prState(p), p.snapshot?.mergedAt ?? null]).sort()),
     tasks: print(w.obligations.map(o => [o.id, o.status, o.title]).sort()), questions: print((w.questions ?? []).map(q => [q.id, !!q.answer, !!q.closed]).sort()),
-    git: print([facts.head, git.state, git.changed, git.unpushed, git.stash, !!git.noGit]), ignored: facts.ignoredPrint, mcp: print(facts.mcp ? [facts.mcp.diff, facts.mcp.content] : null),
+    git: print([facts.head, git.state, git.changed, git.unpushed, git.stash, !!git.noGit]), ignored: facts.ignoredPrint, unlisted: facts.unlisted, mcp: print(facts.mcp ? [facts.mcp.diff, facts.mcp.content] : null),
   };
 }
 const childOf = (a: Agent) => a.parentAgentId ?? a.labels?.["paseo.parent-agent-id"] ?? null;
@@ -293,6 +351,7 @@ export async function writeDigest(o: { w: Workspace; title: string; agents: read
   }
   if (!roots.length) missing.push({ line: "No agent chat is known for this workspace", gap: true });
   if (facts.failed) missing.push({ line: "Git's details couldn't be read", gap: true });
+  if (facts.unlisted.length) missing.push({ line: uncheckedLine(facts.unlisted), gap: true });
   if (facts.ignoredMore) missing.push({ line: `${facts.ignoredMore} more ignored files not listed`, gap: false });
   out.push(`# ${clipText(o.title, 200)}`, "", `id: ${w.id}`, "", "## What Follow-up left out", "", ...list(missing.filter(m => m.gap).map(m => `${m.line} (this alone rules out proven)`)), "",
     "Also left out, and no reason against proven:", ...list(missing.filter(m => !m.gap).map(m => m.line)), "",

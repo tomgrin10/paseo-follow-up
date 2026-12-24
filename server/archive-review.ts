@@ -10,11 +10,11 @@ import { MODEL_CEILING, type UsageTrigger } from "../shared/usage-record";
 import { finished, type FinishGit } from "../shared/finish";
 import type { Workspace } from "../shared/model";
 import { REVIEW_MAX, VERDICTS, localStamp, pickRefusal, reviewDue, reviewWhen, type ArchiveReviewSetting, type ReviewRow, type ReviewView } from "../shared/archive-review";
-import { changedSince, readVerdict, seenSchema, unread, type Judged, type Seen } from "../shared/archive-verdicts";
+import { changedSince, readVerdict, seenSchema, unread, withUnchecked, type Judged, type Seen } from "../shared/archive-verdicts";
 import type { AiJobs, JobResult } from "./ai-jobs";
 import type { Agent } from "./daemon";
 import { isLive } from "../shared/agent-load";
-import { chatBytes, gitFacts, seenNow, writeDigest, type Digest, type GitFacts, type Locate } from "./archive-review-digest";
+import { chatBytes, gitFacts, seenNow, writeDigest, type Digest, type GitFacts, type IgnoredLimits, type Locate } from "./archive-review-digest";
 import { archiveOne, UNFOLLOWED, type ArchiveResult } from "./finish-archive";
 import { REVIEW_GUIDE, reviewPrompt } from "./archive-review-guide";
 
@@ -129,6 +129,7 @@ export type ArchiveReviewDeps = {
   log?: (line: string) => void;
   now?: () => number;
   rereadMs?: number;
+  ignoredLimits?: IgnoredLimits;
 };
 
 const errorText = (e: unknown) => (e instanceof Error ? e.message : String(e)).replace(/\s+/g, " ").slice(0, 200);
@@ -253,7 +254,7 @@ export class ArchiveReview {
     for (const c of candidates) {
       const row = before.rows.find(r => r.workspaceId === c.w.id && r.judged && r.verdict !== "loose_ends" && r.outcome?.kind !== "archived"), hold = before.held[c.w.id];
       if (row || hold) {
-        const now = await this.look(c.w, false).catch(() => null);
+        const now = await this.look(c.w, false, { was: (hold ?? row)!.seen }).catch(() => null);
         if (hold && now && !changedSince(hold.seen, now.seen)) { held[c.w.id] = hold; continue; }
         if (row && now && !changedSince(row.seen, now.seen)) { carried.push({ ...structuredClone(row), title: c.title, pick: null, outcome: null }); continue; }
       }
@@ -286,10 +287,10 @@ export class ArchiveReview {
   async blocked(): Promise<string | null> { const r = await this.d.reviewer(); return guardedProvider(r.provider) ? null : reviewUnguarded(r.label); }
 
   /** A workspace as it is now: what the verdict saw, and what the read before an archive compares with it. */
-  private async look(w: Workspace, fresh: boolean, git?: FinishGit): Promise<{ seen: Seen; agents: Agent[]; git: FinishGit; facts: GitFacts }> {
+  private async look(w: Workspace, fresh: boolean, o: { git?: FinishGit; /** What the verdict saw, when this is compared with it. */ was?: Seen } = {}): Promise<{ seen: Seen; agents: Agent[]; git: FinishGit; facts: GitFacts }> {
     const agents = await this.d.agents(w.id, fresh);
-    const read = git ?? await this.d.readGit(w);
-    const facts = await gitFacts(this.d.cwds(w.id));
+    const read = o.git ?? await this.d.readGit(w);
+    const facts = await gitFacts(this.d.cwds(w.id), { limits: this.d.ignoredLimits, known: o.was?.unlisted });
     return { seen: await seenNow(w, agents, read, facts, this.d.locate), agents, git: read, facts };
   }
 
@@ -372,7 +373,7 @@ export class ArchiveReview {
       // The provider can't be held to no tools after all: so it is for every other workspace.
       if (out.reason === "unguarded" && !out.passing) { await this.end(run.id, { why: out.error.replace(/\.$/, "") }); return false; }
     }
-    const why = out.ok ? null : jobError(out), verdict: Judged = out.ok ? readVerdict(out.value, { id, gap: digest.gap }) : unread(why!);
+    const why = out.ok ? null : jobError(out), verdict = withUnchecked(out.ok ? readVerdict(out.value, { id, gap: digest.gap }) : unread(why!), seen.unlisted ?? []);
     return settle(f => {
       if (verdict.judged) f.run.read++; else { f.run.failed++; f.run.error = why ?? verdict.line; }
       f.rows.push({ workspaceId: id, title: item.title, ...verdict, seen, mcp, pick: null, outcome: null, suggested: null, mcpHeld: null });
@@ -504,7 +505,7 @@ export class ArchiveReview {
     }, {
       // `review-rereads-before-archive`: agents, git, PRs and tasks as they are now, against what the verdict saw.
       check: async git => {
-        const now = await within(ms, "Reading its agents and git", this.look(live, true, git));
+        const now = await within(ms, "Reading its agents and git", this.look(live, true, { git, was: row.seen }));
         if (atWork(now.agents)) return "An agent is at work";
         // Unfollowed while it was being read: the developer's own word on it, newer than the pick.
         const x = await latest();

@@ -2,13 +2,13 @@ import test, { type TestContext } from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { existsSync } from "node:fs";
-import { chmod, mkdir, readFile, readdir, writeFile } from "node:fs/promises";
+import { chmod, mkdir, readFile, readdir, symlink, unlink, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { REVIEW_MAX, isArchiveReview, lastSlot, pickRefusal, reviewAsks, reviewDue, weekOf, type ArchiveReviewSetting, type ReviewView, type Verdict } from "../shared/archive-review";
 import { changedSince, readVerdict } from "../shared/archive-verdicts";
 import { ArchiveReview, REVIEW_END_MS, REVIEW_JOB, REVIEW_SHARE, type ArchiveReviewDeps } from "../server/archive-review";
 import { AiJobs, parseStrictReply, type JobSpec, type RunInput, type RunOutput } from "../server/ai-jobs";
-import { maskMcp, readChat, streamLines, writeDigest } from "../server/archive-review-digest";
+import { listIgnored, maskMcp, readChat, streamLines, writeDigest } from "../server/archive-review-digest";
 import { Engine } from "../server/engine";
 import { Github } from "../server/github";
 import { REVIEW_GUIDE } from "../server/archive-review-guide";
@@ -338,6 +338,55 @@ test("review-rereads-before-archive: a task added while the agents and git are r
   assert.deepEqual([await state(w, "late"), await state(w, "waits"), await state(w, "ignored")], [["stayed", "Task open: Tell the team"], ["stayed", "An agent is at work"], ["stayed", "Files git ignores changed since this review"]]);
 });
 
+const ignoring = async (w: World, id: string, ...names: string[]) => writeFile(join(w.cwd(id), ".git", "info", "exclude"), names.join("\n"));
+const put = async (w: World, id: string, name: string, text = "x") => { const at = join(w.cwd(id), name); await mkdir(join(at, ".."), { recursive: true }); await writeFile(at, text); };
+
+test("review-rereads-before-archive: a file new inside a folder git already ignored keeps the workspace; build output, caches and installed packages don't", async t => {
+  const ids = ["new", "gone", "built", "caches"], w = await world(t, ids);
+  for (const id of ids) {
+    await ignoring(w, id, "out/", "dist/", "coverage/", "__pycache__/", ".venv/", "node_modules/", "target/", "vendor/");
+    for (const f of ["out/deep/a.pdf", "dist/app.3f2a.js", "dist/assets/x.css", "coverage/lcov.info", "src/__pycache__/m.cpython-312.pyc", ".venv/pyvenv.cfg", "node_modules/a/index.js", "out/node_modules/b/index.js", "vendor/autoload.php"]) await put(w, id, f);
+    await put(w, id, "target/CACHEDIR.TAG", "Signature: 8a477f597d28d172789f06886806bc55\n");
+  }
+  const v = await w.run(Object.fromEntries(ids.map(id => [id, "proven" as const])));
+  assert.ok(v.rows.every(r => r.verdict === "proven"), "ordinary ignored folders rule nothing out");
+  await put(w, "new", "out/deep/report.pdf"); await unlink(join(w.cwd("gone"), "out/deep/a.pdf"));
+  // A build writes the same names again; a tool fills its cache; an install adds a package.
+  await put(w, "built", "dist/app.3f2a.js", "built again"); await put(w, "built", "coverage/lcov.info", "again");
+  for (const f of ["target/debug/app.o", ".venv/lib/python3/site-packages/x.py", "node_modules/c/index.js", "out/node_modules/d/index.js", "vendor/acme/x.php"]) await put(w, "caches", f);
+  await w.review.pick(v.id, ids); await w.review.idle();
+  assert.deepEqual(w.archived, ["built", "caches"]);
+  for (const id of ["new", "gone"]) assert.deepEqual(await state(w, id), ["stayed", "Files git ignores changed since this review"]);
+});
+
+test("review-rereads-before-archive: an ignored folder too big to check is never taken as unchanged: the row names it, and the developer decides", async t => {
+  const w = await world(t, ["big", "grows", "failed"], { ignoredLimits: { names: 5, ms: 5_000 } });
+  for (const id of ["big", "grows", "failed"]) { await ignoring(w, id, "data/", "small/"); await put(w, id, "small/a"); await put(w, id, "data/0"); }
+  for (const id of ["big", "failed"]) for (let i = 1; i < 8; i++) await put(w, id, `data/${i}`);
+  const v = await w.run({ big: "proven", grows: "proven", failed: { verdict: "cant_prove", line: "The last answer is cut short", evidence: [] } });
+  const row = (id: string) => v.rows.find(r => r.workspaceId === id)!;
+  const why = "Not every file in data/ could be checked (git ignores it); archiving deletes them";
+  assert.deepEqual([row("big").verdict, row("big").line, row("grows").verdict], ["cant_prove", why, "proven"]);
+  assert.equal(row("failed").line, `${why}. The last answer is cut short`, "named whatever else the row says");
+  assert.match(w.jobs.find(j => / big\.$/.test(j.prompt))!.prompt, /data\/.*\(this alone rules out proven\)/);
+  for (let i = 1; i < 8; i++) await put(w, "grows", `data/${i}`);
+  await put(w, "failed", "small/b");
+  for (const id of ["big", "grows", "failed"]) { await w.review.pick(v.id, [id]); await w.review.idle(); }
+  assert.deepEqual(w.archived, ["big"], "the row said so before the pick");
+  assert.deepEqual(await state(w, "grows"), ["stayed", why]);
+  assert.deepEqual(await state(w, "failed"), ["stayed", "Files git ignores changed since this review"], "the folders that were checked still count");
+});
+
+test("an ignored folder is walked only as far as its limits: names, time, and a folder that can't be read", async t => {
+  const dir = await tempDir(t, "archive-review-walk-"); await mkdir(join(dir, "a", "b"), { recursive: true }); await mkdir(join(dir, "c"));
+  for (let i = 0; i < 20; i++) await writeFile(join(dir, "a", "b", `${i}`), "");
+  await writeFile(join(dir, "c", "x"), ""); await symlink(dir, join(dir, "c", "loop"));
+  assert.deepEqual((await listIgnored(dir, ["a/", "c/", "file"])).unlisted, []);
+  assert.deepEqual((await listIgnored(dir, ["a/", "c/"], { names: 10, ms: 5_000 })).unlisted, ["a/"], "one big folder leaves room to check the others");
+  assert.deepEqual((await listIgnored(dir, ["a/", "c/"], { names: 100, ms: 0 })).unlisted, ["a/", "c/"]);
+  assert.deepEqual((await listIgnored(dir, ["gone/"])).unlisted, ["gone/"]);
+});
+
 test("a pick never trusts a pull request's last known state: a closed one GitHub didn't answer for keeps the workspace", async () => {
   const old = new Date(clock - 3_600_000).toISOString();
   const read = async (state: "CLOSED" | "OPEN" | "MERGED", answer: () => unknown) => {
@@ -637,7 +686,7 @@ test("review-digest-says-what-is-missing: cut, dropped, oversized, broken and ab
   const asked = await chat([JSON.stringify({ type: "assistant", message: { content: [{ type: "tool_use", id: "q1", name: "AskUserQuestion", input: { questions: [{ question: "Which region?" }] } }] } }), JSON.stringify({ type: "user", message: { content: [{ type: "tool_result", tool_use_id: "q1", content: "Europe" }] } })]);
   assert.deepEqual(asked.said.map(s => s.who), ["Agent, asking the developer", "Developer, answering"]);
   const w = workspace({ id: "w1", mainAgentId: "gone" });
-  const facts = { head: "h", branch: "main", commits: [], ignored: ["report/"], ignoredMore: 0, ignoredPrint: "", mcp: null, failed: false }, clean = { at: "", state: "clean" as const, changed: 0, unpushed: 0, stash: 0 };
+  const facts = { head: "h", branch: "main", commits: [], ignored: ["report/"], ignoredMore: 0, ignoredPrint: "", unlisted: [], mcp: null, failed: false }, clean = { at: "", state: "clean" as const, changed: 0, unpushed: 0, stash: 0 };
   const absent = await writeDigest({ w, title: "T", agents: [], git: clean, facts, locate: async () => null });
   assert.match(absent.gap!, /not found on disk/); assert.match(absent.text, /What Follow-up left out\n\n- Chat of gone \(main agent\): not found on disk \(this alone rules out proven\)/);
   // Seen on a real run: a hidden reminder listed beside the real gaps made a finished workspace Can't prove.
@@ -668,6 +717,12 @@ test("review-digest-says-what-is-missing: a line that isn't JSON, and a long too
   assert.deepEqual(await gaps(user([output]).slice(0, -3)), ["1 message too large to read"], "a record cut short says nothing certain");
   const ask = JSON.stringify({ type: "assistant", message: { content: [{ type: "tool_use", id: "t1", name: "AskUserQuestion", input: { q: "Ship?" } }] } });
   assert.deepEqual(await gaps(ask, user([output])), ["1 message too large to read"], "the answer to a question it asked");
+  const { tool_use_id: toolId, ...rest } = output, late = (id?: string) => user([{ ...rest, ...(id ? { tool_use_id: id } : {}) }]);
+  assert.deepEqual(await gaps(ask, late(toolId)), ["1 message too large to read"], "wherever its id is in the record");
+  assert.deepEqual(await gaps(ask, late()), ["1 message too large to read"], "an answer that names no question may be the one");
+  assert.deepEqual(await gaps(ask, late("t2")), [], "another tool's output");
+  const call = (o: object) => JSON.stringify({ type: "response_item", payload: o });
+  assert.deepEqual(await gaps(call({ type: "function_call", name: "request_user_input", call_id: "c1", arguments: "Ship?" }), call({ type: "function_call_output", output: "x".repeat(9_000), call_id: "c1" })), ["1 message too large to read"], "Codex's answers too");
 });
 
 test("a workspace whose chat isn't on disk is never Proven, whatever the reviewer says", async t => {
@@ -691,7 +746,7 @@ test("many helpers and agents never make a digest past the job's cap", async t =
   const dir = await tempDir(t, "review-many-"), file = join(dir, "c.jsonl");
   await writeFile(file, Array.from({ length: 200 }, (_, i) => line(i % 2 ? "assistant" : "user", `${i} ${"m".repeat(3_000)}`)).join("\n"));
   const agents = [agent("main", "w"), ...Array.from({ length: 60 }, (_, i) => agent(`h${i}`, "w", { parentAgentId: "main" }))];
-  const d = await writeDigest({ w: workspace({ id: "w", mainAgentId: "main" }), title: "T", agents, git: { at: "", state: "clean", changed: 0, unpushed: 0, stash: 0 }, facts: { head: "h", branch: "main", commits: [], ignored: [], ignoredMore: 0, ignoredPrint: "", mcp: null, failed: false }, locate: async () => file });
+  const d = await writeDigest({ w: workspace({ id: "w", mainAgentId: "main" }), title: "T", agents, git: { at: "", state: "clean", changed: 0, unpushed: 0, stash: 0 }, facts: { head: "h", branch: "main", commits: [], ignored: [], ignoredMore: 0, ignoredPrint: "", unlisted: [], mcp: null, failed: false }, locate: async () => file });
   assert.ok(d.text.length < 320_000 && d.gap, String(d.text.length));
 });
 
