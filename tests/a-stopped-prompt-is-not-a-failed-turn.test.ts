@@ -223,7 +223,7 @@ for (const starts of ["before the end is read", "just before the hold is written
 });
 
 // An older turn's failure can be handled after the turn that followed it was already stopped.
-for (const hold of ["the developer's Stop of the newer turn", "a hold the developer set"] as const) test(`a late failure of an older turn leaves ${hold} alone`, async t => {
+for (const hold of ["the developer's Stop of the newer turn", "a hold that is already there"] as const) test(`a late failure of an older turn leaves ${hold} alone`, async t => {
   const store = testStore(Store, await tempDir(t, "stopped-late-"));
   await store.mutate(s => { s.workspaces.push(workspace({ id: "w1", mainAgentId: "main", ...(hold.startsWith("a hold") ? { hold: "Waiting for the new map" } : {}) })); });
   if (!hold.startsWith("a hold")) await turnEnded(store, "main", { kind: "canceled", reason: "Interrupted" }, "t2", [], { interruption: { turnId: "t2", at: T0, kind: "canceled" }, guarded: false, newerTurn: () => false });

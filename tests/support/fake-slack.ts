@@ -34,6 +34,8 @@ export type FakeSlack = {
   fail(method: string, how: { error?: string; status?: number; retryAfter?: number }, count?: number): void;
   /** Every answer to `method` waits this long (a check in progress); 0 ends it. */
   slow(method: string, ms: number): void;
+  /** The next call to `method` waits for its answer until the returned function is called. */
+  hold(method: string): () => void;
   /** The next `count` answers to `method` send their headers and half their body, then nothing. */
   stall(method: string, count?: number): void;
   /** Withhold the hello on new sockets (a socket that never comes up). */
@@ -88,6 +90,7 @@ export async function fakeSlack({ port: wanted = 0 }: { port?: number } = {}): P
   const failures = new Map<string, { how: { error?: string; status?: number; retryAfter?: number }; count: number }>();
   const appTokens = new Set([appToken]), botTokens = new Map([[botToken, FAKE_BOT_USER]]);
   const slowed = new Map<string, number>(), stalls = new Map<string, number>();
+  const holds = new Map<string, Promise<void>[]>();
   let closing = false, revoked = false, hold = false, ts = 1_700_000_000;
   const raw = new Set<Duplex>();
   const scopes = ["chat:write", "im:history", "files:read"];
@@ -119,6 +122,7 @@ export async function fakeSlack({ port: wanted = 0 }: { port?: number } = {}): P
     calls.push({ method, token, body });
     const wait = slowed.get(method);
     if (wait) await new Promise(resolve => setTimeout(resolve, wait));
+    await holds.get(method)?.shift();
     const stalled = stalls.get(method) ?? 0;
     if (stalled > 0) { stalls.set(method, stalled - 1); res.writeHead(200, { "content-type": "application/json" }); res.write('{"ok":true,'); return; }
     const f = failures.get(method);
@@ -188,6 +192,7 @@ export async function fakeSlack({ port: wanted = 0 }: { port?: number } = {}): P
     accept(token) { appTokens.add(token); },
     acceptBot(token, userId) { botTokens.set(token, userId); },
     slow(method, ms) { slowed.set(method, ms); },
+    hold(method) { let release!: () => void; holds.set(method, [...holds.get(method) ?? [], new Promise<void>(r => { release = r; })]); return release; },
     stall(method, count = 1) { stalls.set(method, count); },
     holdHello(on) { hold = on; },
     posts: () => calls.filter(c => c.method === "chat.postMessage" || c.method === "chat.update"),
