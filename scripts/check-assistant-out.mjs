@@ -186,8 +186,9 @@ async function straight(name) {
   report.cases.push(r); log("straight", r);
   for (const [i, x] of [answer, decision].entries()) { assert.match(x.text, new RegExp(`^Straight from (?:\\*|<b>)?${agents[i].name}(?:\\*|</b>)?, because the Assistant can't answer now\\.\\n`)); if (asked[i]) assert.equal(x.thread, asked[i], `${name}: where it was asked`); }
   assert.deepEqual([r.chosen, r.told], ["B", [1, 1]], `${name}: told once each`);
-  // One line that it's out, both agents' answers, the decision: nothing else, before or after it was back.
-  assert.deepEqual([r.all.length, r.all.filter(x => x.text.startsWith("Straight from")).length], [4, 3], `${name}: once each`);
+  // One line that it's out, both agents' answers, the decision: nothing else, before or after it was back. (The fake Slack lists the pressed one's rewrite too.)
+  const sent = r.all.filter(x => !(asked[0] && x.thread === null && /You chose /.test(x.text)));
+  assert.deepEqual([sent.length, sent.filter(x => x.text.startsWith("Straight from")).length], [4, 3], `${name}: once each`);
 }
 
 /** What was sent to it for the message `answer-<k>`. */
