@@ -147,7 +147,7 @@ message and button press from the poller's journal.
   network goes again with backoff, and only the latest one for a message is sent, so a late 👀 never replaces a 👍.
   The reactions setting (`telegram_act` `reactions`) turns them all off. A voice note's transcript comes back as a reply under it, in an expandable
   quote. An unreadable note gets "Couldn't read that voice note" and stays out of the batch.
-- **Routing.** To the Assistant, a reply to an agent's message too (invariant 1341): the line keeps what each agent sent
+- **Routing.** To the Assistant, a reply to an agent's message too (invariant 1342): the line keeps what each agent sent
   (the last 500 messages, the newest 50 whole), and the reply brings it along in lines marked `[thread]`, with the
   agent's id and workspace, so the Assistant can pass the reply on. It brings the whole text once, then only its start.
   The developer's own `/to` is the one way to write to an agent directly: `/to` shows buttons (the Assistant and the
@@ -481,7 +481,7 @@ or at start when `slack/inbound.json` is there; with the switch off it never loa
   anyone else (`slackSenderIs`), and `SlackInbound` ignores one too. The DM answers go to is bound to the member who
   wrote it: when the member changes, nothing goes out (not even `slack_send`) until the new member writes.
 - **Threads.** Every answer goes in the thread of the developer's message it answers. Everything the developer writes
-  goes to the Assistant, whoever answered in the thread (invariant 1341). The text it gets names the thread (its id and
+  goes to the Assistant, whoever answered in the thread (invariant 1342). The text it gets names the thread (its id and
   first words) and brings what agents sent there, each with its id and workspace (`threadInput` in
   `shared/channel.ts`): the whole text once, then its start. Every such line is marked `[thread]`, so nothing in it
   counts as the developer's words (invariant 1282). The last 500 threads are kept with an agent's last 5 messages in

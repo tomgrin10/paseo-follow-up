@@ -1,4 +1,4 @@
-1341. **Everything written on a line goes to the Assistant** (`everything-goes-to-the-assistant`). On Slack and Telegram
+1342. **Everything written on a line goes to the Assistant** (`everything-goes-to-the-assistant`). On Slack and Telegram
    alike, whatever the developer writes goes to the Assistant, whoever posted in that thread or sent the message they
    reply to. What agents sent there is kept and comes with the reply, with each agent's id and workspace, whole once and
    then its start, and Slack's thread is named by its id. Every one of those lines is marked `[thread]`: never the
