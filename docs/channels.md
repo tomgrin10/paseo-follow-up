@@ -460,13 +460,31 @@ The manifest (`slackManifest`) can be pasted instead. It and the link are served
 isn't connected, so agents read both from `slack_status` and neither ships in the client: Socket Mode and interactivity on, the App Home's Messages tab on
 and writable, the bot subscribed to `message.im`, and three bot scopes, `chat:write`, `im:history` and `files:read` (only to fetch the voice clips and images the developer sends it). No
 channel, user or search scope: the app reads nothing but the DMs sent to it, their clips and their images. The app id comes from Socket Mode's hello
-and the workspace id from `auth.test`, so the "open this DM" link, `slack://app?team=<team>&id=<app>&tab=messages`
-(`slackDmLink`), is filled in once connected. Android has no built-in pin for a Slack conversation; a home-screen
-shortcut app takes this link.
+and the workspace id from `auth.test`, so the "open this DM" link (`slackDmLink`) is filled in once connected. Until the developer has written to the app it is
+`slack://app?team=<team>&id=<app>&tab=messages`, which on Android only opens Slack; from then on the line knows the DM
+(`SlackInbound.dm`, invariant 1338) and the link is `slack://channel?team=<team>&id=<DM>`, which opens the chat. Another app or member
+goes back to the first form until they write. Android has no built-in pin for a Slack conversation; a home-screen
+shortcut app takes this link ([steps](#the-chat-on-your-phones-home-screen)).
 
 **Voice and images.** See [Slack voice](#slack-voice) and [Images on a line](#images-on-a-line). The manifest asks for
 `files:read` for both; an app made before voice needs the scope added under OAuth & Permissions and a reinstall (until
 then a clip or an image gets a line saying so).
+
+### The chat on your phone's home screen
+
+On Android, a shortcut can open the DM with one tap (tried on one phone, 2026-12-24):
+
+1. Install the [HTTP Shortcuts](https://play.google.com/store/apps/details?id=ch.rmy.android.http_shortcuts) app (Google
+   Play calls it HTTP Request Shortcuts).
+2. In it, create a new shortcut of the type **Scripting Shortcut**.
+3. Its whole script is one line, which Settings → Agents → Slack → Details has ready to copy, with your own ids in it, once
+   you have sent the app a message: `openUrl('slack://channel?team=<TEAM_ID>&id=<DM_CHANNEL_ID>', 'com.Slack');`
+4. Save it, then long-press the shortcut and place it on the home screen.
+
+Settings and `slack_status` (`homeScreen`: the steps, the app's link and the script, null until the DM is known) both take
+it from `homeScreen` in `server/slack-text.ts`, so the Assistant can hand you the same line. An iPhone, a computer and other
+launcher apps are untested. [Slack's docs](https://docs.slack.dev/interactivity/deep-linking) list `slack://` for iPhone,
+Android, Mac and Windows, and show `slack://channel` with a channel's id; they don't say it takes a DM's.
 
 ### Settings
 
@@ -486,7 +504,7 @@ without a chat or a Save button:
    (`slack.com/app_redirect`, `slackDmUrl`). The member id by hand is folded under it.
 
 Then it is one line, who it is connected to and **Open the DM**, with the rest under **Details**: the member id, Answer
-someone else, the DM link for a phone's home screen, the app's icon, replacing a token, Disconnect. A refused token opens its box
+someone else, the DM link, the steps that put it on a phone's home screen, the app's icon, replacing a token, Disconnect. A refused token opens its box
 again. The status is read on open and on focus, every 1.5 s while it connects or waits for the code, and every 5 s
 while the line reconnects.
 

@@ -84,6 +84,11 @@ export function SlackSettings({ theme, compact }: { theme: Theme; compact: boole
   const kit: Kit = { theme, compact, t, tr };
   const tokens = s && <TokenBoxes kit={kit} s={s} broken={refused} />;
   const lost = s && !refused ? undelivered(s) : null;
+  const home = s?.homeScreen;
+  const line = (value: string, testID: string, lines?: number) => <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
+    <Text style={[mono(c.foreground), { flex: 1, minWidth: 0 }]} selectable numberOfLines={lines}>{value}</Text>
+    <Button theme={theme} compact={compact} title={tr("slack.setup.copy")} onPress={() => copy(tr, value)} testID={testID} />
+  </View>;
   const tone = refused ? c.statusDanger : s?.transport.state === "connected" && !lost ? c.statusSuccess : s?.transport.failures || lost ? c.statusWarning : c.foregroundMuted;
 
   return <SettingsSection title={tr("slack.section")}>
@@ -128,11 +133,13 @@ export function SlackSettings({ theme, compact }: { theme: Theme; compact: boole
             <View style={{ flexDirection: "row" }}><Button theme={theme} compact={compact} title={tr("slack.otherMember")} loading={change.isPending} onPress={() => change.mutate({ action: "code" })} testID="slack-other-member" /></View>
             {s.dmLink && <View style={{ gap: 6 }}>
               <Text style={t.label}>{tr("slack.dm")}</Text>
-              <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
-                <Text style={[mono(c.foreground), { flex: 1, minWidth: 0 }]} selectable numberOfLines={1}>{s.dmLink}</Text>
-                <Button theme={theme} compact={compact} title={tr("slack.setup.copy")} onPress={() => copy(tr, s.dmLink!)} testID="slack-dm-copy" />
-              </View>
-              <Text style={t.meta}>{tr("slack.dmHint")}</Text>
+              {line(s.dmLink, "slack-dm-copy", 1)}
+            </View>}
+            {home && <View style={{ gap: 6 }} testID="slack-home-screen">
+              <Text style={t.label}>{tr("slack.homeScreen")}</Text>
+              {home.steps.map((step, i) => <Text key={i} style={t.meta}>{home.script ? `${i + 1}. ` : ""}{step}</Text>)}
+              {home.script && line(home.script, "slack-home-copy")}
+              {home.link && <Link kit={kit} title={home.link.title} url={home.link.url} />}
             </View>}
             <AppIcon kit={kit} pages={s.tokens.pages} />
             {!refused && !lost?.fix && tokens}

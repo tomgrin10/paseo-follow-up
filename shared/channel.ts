@@ -120,7 +120,7 @@ export const telegramStatusSchema = lazySchema(() => z.object({
 /**
  * The Slack channel as Settings and agents see it (docs/channels.md#slack): never a token. `team` and `app` are the
  * workspace and app ids Slack reported, `user` the one member the line answers, `dmLink` the "open this DM" link
- * (filled in once both ids are known), `dropped` how many messages from anyone else were counted and ignored. `setup`,
+ * (filled in once both ids are known; it names the DM itself once the member wrote), `dropped` how many messages from anyone else were counted and ignored. `setup`,
  * while the line isn't connected (or Slack refused its tokens): the owner's name (kept, or suggested from git), the app
  * manifest and Slack's create link with that name in both;
  * served here so none of it ships in the client.
@@ -133,6 +133,7 @@ export const slackStatusSchema = lazySchema(() => z.object({
   app: z.string().nullable(),
   user: z.string().nullable(),
   dmLink: z.string().nullable(),
+  homeScreen: z.object({ steps: z.array(z.string()), link: z.object({ title: z.string(), url: z.string() }).nullable(), script: z.string().nullable() }).nullable().optional(),
   dropped: z.number(),
   /** AAC clips (Slack's phone apps) need ffmpeg on the host: "ready", "needs-ffmpeg", or null before it was checked. */
   aacVoice: z.enum(["ready", "needs-ffmpeg"]).nullable().optional(),
@@ -153,6 +154,8 @@ export type SlackStatus = {
   app: string | null;
   user: string | null;
   dmLink: string | null;
+  /** How to put the DM on an Android phone's home screen (server/slack-text.ts); `script` null until the member wrote. */
+  homeScreen?: { steps: string[]; link: { title: string; url: string } | null; script: string | null } | null;
   dropped: number;
   aacVoice?: "ready" | "needs-ffmpeg" | null;
   /** The DM as a web link (opens in the browser or the Slack app). */

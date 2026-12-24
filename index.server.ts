@@ -2411,6 +2411,7 @@ export default function contribute(host: PluginServerContext) {
     onMessage: async m => (await slackInbound()).message(m), onPress: async p => (await slackInbound()).press(p),
     ffmpeg: () => slackFfmpegReady(), suggestName: gitFirstName,
     onPaired: async m => (await slackInbound()).greet(m),
+    dm: async () => await slackInboundKept?.dm() ?? null, // a status read never builds the inbound part
   }));
   // Voice clips (docs/channels.md#slack-voice): ffmpeg for AAC, checked on first need and kept; a decoder pool of the line's own.
   let slackFfmpegMade: Promise<import("./server/slack-voice").Ffmpeg> | null = null;
