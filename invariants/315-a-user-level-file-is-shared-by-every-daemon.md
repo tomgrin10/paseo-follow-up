@@ -11,3 +11,11 @@
    2026-12-08 (the multi-host audit): each start dropped every Follow-up hook and added its own, so the last worker to
    start won, the other daemon's agents ran a hook reading the wrong data dir (no workspace context, no turn-end nudge,
    the wrong brief), and either stop removed both. Guarded by `tests/hooks-per-daemon.test.ts`.
+315.2. **A hook acts only for the agent's own session** (`a-hook-acts-only-for-the-agents-own-session`). A model CLI the
+   agent runs itself (`codex exec`, `claude -p`) inherits its environment, `PASEO_AGENT_ID` included, and runs the same
+   user-level hooks. They say nothing there and record nothing (`nestedSession`, `server/agent-hook.mjs`): the environment
+   names another session than the event's (`CODEX_THREAD_ID`, `CLAUDE_CODE_SESSION_ID`, or `FOLLOW_UP_SESSION`, which the
+   SessionStart hook puts in `CLAUDE_ENV_FILE`), or the CLI isn't the agent's provider. Every launch starts with the three
+   empty (`NO_SESSION`), so a daemon started from an agent's shell doesn't silence its agents; an agent opened before that
+   is served as before. 2026-12-24: the Stop hook asked an agent's own `codex exec` reviewers for the sidebar's
+   bookkeeping, and most answer files came back empty. Guarded by `tests/nested-model-cli.test.ts`.
