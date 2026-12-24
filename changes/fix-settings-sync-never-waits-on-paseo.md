@@ -1,1 +1,1 @@
-- With Follow-up on several hosts, settings sync no longer waits for a slow Paseo, and a project's settings are no longer cleared on your other hosts when Paseo couldn't list the projects.
+- With Follow-up on several hosts, a project's tracking, base branch and team rule are no longer cleared on your other hosts when one host can't read its projects. Settings sync also no longer waits for a slow Paseo.

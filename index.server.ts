@@ -111,7 +111,7 @@ import { Github } from "./server/github";
 import { PrStats } from "./server/pr-stats";
 import { FleetStore } from "./server/fleet";
 import { HostsSeenStore } from "./server/hosts-seen";
-import { SettingsSync, agentsAdapter, dispatchAdapter, documentAdapter, followAdapter, mapStoreAdapter, updatesAdapter, type ProjectRepos } from "./server/settings-sync";
+import { SettingsSync, agentsAdapter, dispatchAdapter, documentAdapter, followAdapter, mapStoreAdapter, updatesAdapter, KnownProjects } from "./server/settings-sync";
 import { SCALE } from "./shared/scale";
 import { ASSISTANT_FLEET_CONTRACT, assistantHereLine } from "./shared/assistant-host";
 import { pendingRepair, repairOf } from "./server/pr-send-fix";
@@ -195,7 +195,6 @@ import { QueueReads } from "./server/queue-reads";
 import { anyNoReview, commandName, handsMergeBack, mayLabel, reviewRules } from "./shared/pr-workflow";
 import { applyChange, configReviewRules, emptyPrWorkflowConfig, mergeMethodFor, noReviewRepos } from "./shared/workflows";
 import { gitProjectRepo } from "./server/daemon";
-import { cacheAge } from "./shared/cache-age";
 import { gitlabHosts, glabSetupStatus } from "./server/gitlab-hosts";
 import { batchArchive, pruneUnsent } from "./server/batch-archive";
 import { statusCheck } from "./server/status-check";
@@ -304,8 +303,6 @@ const MAIN_WORK = new Set(["follow.sync", "follow.register-pr", "follow.obligati
 
 /** RPCs that may change a setting (invariant 481): the settings sync stamps right after one succeeds. */
 const SETTINGS_TOUCH = /^follow\.(set-|save-reviewers$|agent-act$|overseer-act$|run-action$)/;
-/** How long the projects' repositories read for settings sync are reused (they change only when a project is added). */
-const PROJECT_REPOS_MS = 60_000;
 
 export default function contribute(host: PluginServerContext) {
   // Every handler's `paseo` sees workspaces with no project too (server/whole-paseo.ts, a-workspace-needs-no-project).
@@ -4131,27 +4128,9 @@ export default function contribute(host: PluginServerContext) {
   // your-settings-are-the-same-on-every-host (invariant 481, server/settings-sync.ts): each store as flat fields with
   // stamps; the app reads them (follow.settings-sync, follow.settings-feed) and writes each field's newest value to
   // the copies that differ (follow.settings-sync-apply). Workers never reach each other.
-  // settings-sync-never-waits-on-paseo: the projects as last read, re-read in the background when they are a minute old.
-  let repos: ReturnType<ProjectRepos> = null, reposAt = 0, reposReading = false;
-  const projectRepos: ProjectRepos = () => {
-    if (!reposReading && cacheAge(Date.now(), reposAt) > PROJECT_REPOS_MS) {
-      reposReading = true;
-      void (async () => {
-        const repoOf = new Map<string, string>(), idsOf = new Map<string, string[]>();
-        // Dispatch's own project read (one gitProjectRepo reader, a-source-names-its-own-repo-and-holder).
-        for (const p of await dispatchProjects()) {
-          if (!p.repo) continue;
-          const key = repoKey(p.repo);
-          repoOf.set(p.id, key); idsOf.set(key, [...idsOf.get(key) ?? [], p.id]);
-        }
-        const changed = !repos || JSON.stringify([...repos.repoOf]) !== JSON.stringify([...repoOf]);
-        repos = { repoOf, idsOf }; reposAt = Date.now();
-        // What the sync left out, or read by the old list, goes to the app now.
-        if (changed && !stopped) void settingsFeed.changed();
-      })().catch(() => undefined).finally(() => { reposReading = false; }); // unread: the last list stands, and the next look asks again
-    }
-    return repos;
-  };
+  // Dispatch's own project read (one gitProjectRepo reader, a-source-names-its-own-repo-and-holder). A list that differs
+  // brings back what the sync left out: the app gets the settings again.
+  const projectRepos = new KnownProjects({ read: dispatchProjects, changed: () => { if (!stopped) void settingsFeed.changed(); } }).get;
   const settingsSync = new SettingsSync({
     directory,
     here: () => fleet.record()?.here ?? null,
