@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { chmod, mkdir, readdir, readFile, stat } from "node:fs/promises";
 import { randomUUID } from "node:crypto";
 import { join } from "node:path";
-import { testStore, tempDir } from "./support/store-temp-dir";
+import { testStore, tempDir, trackPersistence } from "./support/store-temp-dir";
 import { Alerts, type AlertsStore, type CallPluginFn } from "../server/alerts";
 import { SecretRequests, withSecretWrites, writtenText } from "../server/secret-requests";
 import { createSecretStore, SecretGuard } from "../server/secret-core/index";
@@ -68,9 +68,11 @@ async function setup(t: { after(fn: () => Promise<void> | void): void }) {
   const requests = new SecretRequests({
     directory: data, store: secrets, guard: null, lifetime: async () => lifetime,
     tell: (agentId, text) => told.push({ agentId, text }),
-    changed: () => void publish(),
+    changed: () => { published = Promise.all([published, publish()]); },
     host: () => "dev-box", home: dir,
   });
+  let published: Promise<unknown> = Promise.resolve();
+  trackPersistence(data, { flush: async () => { await published; } }); // before the alerts' own: it queues their last save
   const publish = async () => alerts.set({ source: SECRET_SOURCE, ttlMs: ALERT_TTL.max, items: await requests.rows() });
   const callPlugin = (async (plugin: string, method: string) => { others.push(`${plugin}:${method}`); return { status: "ok", value: {} }; }) as CallPluginFn;
   alerts = testStore(Alerts, data, workspaces, withSecretWrites(callPlugin, requests), () => clock);
