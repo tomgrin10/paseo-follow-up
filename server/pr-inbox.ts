@@ -10,7 +10,7 @@ import { z } from "zod";
 import { cacheAge } from "../shared/cache-age";
 import { isGithubOff } from "../shared/github-setup";
 import { MAX_IMAGE_BYTES } from "../shared/images";
-import { GITHUB_IMAGE_HOSTS, PrImages, SIGNED_FRESH_MS, SIGNED_HOSTS, fetchPublicImage, imageDataUrl, pairImages } from "./pr-images";
+import { GITHUB_IMAGE_HOSTS, PrImages, SIGNED_FRESH_MS, SIGNED_HOSTS, IMAGE_LIMIT_MS, fetchPublicImage, imageDataUrl, pairImages } from "./pr-images";
 import { mergedKey, samePrKey, changeNoun, forgeOf, gitlabUpload, gitlabUploadOfUrl, isGithubRepo, NOT_ARCHIVED, parsePrKey, prKeyOf, refOf, prRef } from "../shared/forge";
 import type { Pr } from "../shared/model";
 import { checkSections, filtersChanged } from "../shared/pr-sections";
@@ -333,6 +333,8 @@ export type PrInboxDeps = {
   /** When each PR a tracked workspace knows merged did (invariant merged-stays-merged): merged from the panel, Home or the forge's own page. */
   mergedAt?: () => Promise<ReadonlyMap<string, number>>;
   fetchImage?: typeof fetch;
+  /** One image's limit, its bytes included (IMAGE_LIMIT_MS unless a test says). */
+  imageLimitMs?: number;
   /**
    * Send fix (invariant 397): how many of a tracked PR's workspace's queued repairs are about it (`repairOf`,
    * server/pr-send-fix.ts), read from stored state at every view; and the send itself, the workspace's queued message
@@ -1458,10 +1460,16 @@ export class PrInbox {
     let bytes: Uint8Array;
     if (lab) bytes = await this.d.gitlab!.image!(lab.host, lab.api, MAX_IMAGE_BYTES).catch((e: unknown) => { throw new Error(`GitLab didn't give the image: ${(e as Error).message}`); });
     else if (github || this.d.fetchImage) {
-      const response = await (this.d.fetchImage ?? fetch)(u.toString(), { redirect: "error" });
-      if (!response.ok) throw new Error(github && SIGNED_HOSTS.includes(u.hostname) && (response.status === 403 || response.status === 404)
-        ? "GitHub's link to the image expired. Read the PR again." : `${github ? "GitHub" : "The image's host"} answered ${response.status} for the image.`);
-      bytes = new Uint8Array(await response.arrayBuffer());
+      const host = github ? "GitHub" : "The image's host", abort = new AbortController();
+      const timer = setTimeout(() => abort.abort(), this.d.imageLimitMs ?? IMAGE_LIMIT_MS);
+      try {
+        const response = await (this.d.fetchImage ?? fetch)(u.toString(), { redirect: "error", signal: abort.signal });
+        if (!response.ok) throw new Error(github && SIGNED_HOSTS.includes(u.hostname) && (response.status === 403 || response.status === 404)
+          ? "GitHub's link to the image expired. Read the PR again." : `${host} answered ${response.status} for the image.`);
+        bytes = new Uint8Array(await response.arrayBuffer());
+      } catch (error) {
+        throw abort.signal.aborted ? new Error(`${host} didn't send the image in time.`) : error;
+      } finally { clearTimeout(timer); }
     } else bytes = await fetchPublicImage(u.toString());
     const dataUrl = imageDataUrl(bytes);
     this.images.keep(url, dataUrl);
