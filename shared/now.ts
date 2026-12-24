@@ -82,6 +82,7 @@ export type NowWorkspace = {
   contributorAgentIds?: readonly string[];
   milestones?: Readonly<Record<string, StoredMilestone>>;
   batches: readonly (Pick<Batch, "state" | "recipientAgentId" | "sentAt" | "settledAt"> & { tasks: readonly Pick<Task, "kind" | "target" | "title">[] })[];
+  ownerRepairs?: readonly { agentId: string; state: string; tasks: readonly Pick<Task, "kind" | "target" | "title">[] }[];
   obligations: readonly Pick<Obligation, "title" | "status" | "workingAgentId">[];
   taskAgents?: Readonly<Record<string, { title: string | null; state: "working" | "idle" | "closed" | "archived" }>>;
   prs: readonly ListPr[];
@@ -116,7 +117,9 @@ const VERB: Partial<Record<Task["kind"], string>> = { checks: "Fixing CI on", re
 /** Work Follow-up handed this agent and it hasn't settled: a sent batch addressed to it (the main agent's when unaddressed). */
 function handedWork(w: NowWorkspace, agent: AgentFacts): string | null {
   if (agent.status !== "running") return null;
-  const batch = [...w.batches].reverse().find(b => b.state === "sent" && !b.settledAt && (b.recipientAgentId ?? w.mainAgentId) === agent.agentId);
+  const batch = [...w.batches].reverse().find(b => b.state === "sent" && !b.settledAt && (b.recipientAgentId ?? w.mainAgentId) === agent.agentId)
+    // Its own PR's repair (shared/owner-repairs.ts).
+    ?? w.ownerRepairs?.find(r => r.state === "sent" && r.agentId === agent.agentId);
   if (!batch) return null;
   const tasks = batch.tasks.filter(t => t.kind !== "inventory");
   if (!tasks.length) return null;
