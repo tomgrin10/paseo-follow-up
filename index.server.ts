@@ -2443,13 +2443,11 @@ export default function contribute(host: PluginServerContext) {
     name: workspaceName,
     cards: decisionCards, prs: decisionPrs,
     // Invariant 1077: the pictures on the cards the question points at (in its workspace), one album at most.
-    pictures: async (workspaceId, q) => {
-      const ids = (q.links ?? []).flatMap(l => l.card ? [l.card] : []);
-      if (!ids.length) return [];
-      const shown = (await cards.list(workspaceId)).cards;
-      const { cardAlbum, loadPictures } = await import("./server/telegram-pictures");
-      const items = ids.flatMap(id => { const card = shown.find(c => c.id === id); return card ? cardAlbum(card, rpc.TELEGRAM_ALBUM_MAX).pictures : []; }).slice(0, rpc.TELEGRAM_ALBUM_MAX);
-      return items.length ? loadPictures(items, { root: null, cardFile: hash => cards.pictureFile(hash) }) : [];
+    pictures: async (workspaceId, q, room) => {
+      if (!q.links?.some(l => l.card)) return { pictures: [], left: [] };
+      const { askAlbum, loadPictures } = await import("./server/telegram-pictures");
+      const { pictures, left } = askAlbum(q, (await cards.list(workspaceId)).cards, room);
+      return { pictures: pictures.length ? await loadPictures(pictures, { root: null, cardFile: hash => cards.pictureFile(hash) }) : [], left };
     },
   }));
   const questionsBefore = store.onChanged;

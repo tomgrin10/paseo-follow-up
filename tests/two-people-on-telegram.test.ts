@@ -146,6 +146,15 @@ test("Dana's question while Telegram can't be reached is still Dana's once it ca
   f.bot = "43"; assert.equal(await later.routeFor("agent-export", [ask()]), null, "another bot connected since: it stays in Paseo");
 });
 
+test("nobody known and Telegram not connected yet: the bot follows, the person never does", async t => {
+  const directory = await tempDir(t, "two-people-nobody-"), f = { bot: null as string | null };
+  const make = () => { const r = new RelayReturn({ directory, now: () => T0, route: async chat => { if (!f.bot) return null; const chatId = askersChat(chat, [SAM]); return { chatId, bot: f.bot, replyTo: chatId && chatId + 90_000 }; } }); t.after(() => r.stop()); return r; };
+  const before = make(); await before.bind("ctx-0000000a", null); await before.changed([ask()]);
+  assert.equal(await before.routeFor("agent-export", [ask()]), null);
+  f.bot = BOT; const later = make(); await later.changed([ask()]);
+  assert.deepEqual(await later.routeFor("agent-export", [ask()]), { chatId: null, bot: BOT, replyTo: null }, "as one kept while connected: the Assistant hears of it, Sam gets nothing");
+});
+
 test("what a notice passes as `to` always means that person: a name that reads as another's id, or that quoting changes, gives the id", () => {
   const odd = [{ ...DANA, name: "7002" }, SAM, { userId: 7003, chatId: 7003, name: "Kim  Lee", at: 3 }, { userId: 7004, chatId: 7004, name: "Al ".repeat(40), at: 4 }];
   for (const u of odd) assert.equal(personFor(JSON.parse(/pass to: ("[^"]+")/.exec(whoAskedLine(u.chatId, odd))![1]!) as string, odd), u);

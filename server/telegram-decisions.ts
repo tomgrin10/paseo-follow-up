@@ -107,8 +107,8 @@ export type DecisionsOptions<C extends number | string = number> = {
   send: (route: DecisionRoute<C>, text: string, key: string, agentId: string, buttons: { text: string; data: string }[][], pictures: readonly OutPicture[],
     /** The words are the developer's text to copy: a line with markup of its own (Slack) sends them as plain text. */
     plain?: boolean) => Promise<C | null>;
-  /** The pictures on the card(s) the question points at, read when it is sent (none: text only). */
-  pictures?: (workspaceId: string, q: DecisionQuestion) => Promise<readonly OutPicture[]>;
+  /** The pictures on the card(s) the question points at, at most `room`, read when it is sent (none: text only), and the titles of the cards it had to cut (`left`), which the message names. */
+  pictures?: (workspaceId: string, q: DecisionQuestion, room: number) => Promise<{ pictures: readonly OutPicture[]; left: readonly string[] }>;
   /**
    * The workspace's shown cards. A linked card whose pictures don't go along (it has none, or the line sends no pictures:
    * Slack) is named in the message, so nothing it points at is missing. Required, so no line can leave it out.
@@ -169,14 +169,15 @@ export class TelegramDecisions<C extends number | string = number> {
       const options = q.options.map(o => ({ letter: o.letter, label: o.label }));
       const key = `decision:${workspaceId}:${q.id}`;
       const token = this.o.token?.() ?? handle(key, workspaceId, q.id);
-      const cards = [...await this.unsent(workspaceId, q), ...await this.copy(route, q, `${key}:text`, agentId)];
+      const album = await this.album(workspaceId, q);
+      const cards = [...await this.unsent(workspaceId, q), ...album.left, ...await this.copy(route, q, `${key}:text`, agentId)];
       // an-ask-shows-its-links: what the words name is a link in them; every other page the question links stands under it.
       const known = askPrs(this.o.prs ? await this.o.prs(workspaceId).catch(() => []) : [], q.links ?? []);
       const links = questionText(q.question, q.links ?? [], false, known.changes).below.flatMap(l => l.url ? [{ url: l.url, label: l.label?.trim() || l.url }] : []);
       const name = await this.o.name(workspaceId);
       const text = (marked ? `${this.text.straight(name)}\n` : "") + this.text.decision(name, { title: q.title, question: q.question, options, recommend: q.recommend ?? null, cards, asked: linkify(q.question, known), links });
       const buttons = options.map(o => [{ text: this.text.decisionButton(o, q.recommend), data: `qa:${token}:${o.letter}` }]);
-      const messageId = await this.withAlbum(await this.album(workspaceId, q), with_ => this.o.send(route, text, key, agentId, buttons, with_));
+      const messageId = await this.withAlbum(album.pictures, with_ => this.o.send(route, text, key, agentId, buttons, with_));
       if (messageId === null) return "refused";
       await this.keep(s, [{ token, chatId: route.chatId, bot: route.bot, messageId, ...(this.o.threadOf ? { thread: this.o.threadOf(route, messageId) } : {}), workspaceId, questionId: q.id, agentId, text, options, at: this.now(), settled: null }]);
       return "sent";
@@ -185,12 +186,8 @@ export class TelegramDecisions<C extends number | string = number> {
 
   /** Cards a question links whose pictures don't go along: named, so nothing it points at is missing. */
   private async unsent(workspaceId: string, q: DecisionQuestion): Promise<string[]> {
-    return this.linked(workspaceId, q, c => !(c.pictures && this.o.pictures));
-  }
-  /** The titles of the cards a question links, those `which` takes. */
-  private async linked(workspaceId: string, q: DecisionQuestion, which: (c: { pictures: boolean }) => boolean): Promise<string[]> {
     if (!q.links?.some(l => l.card)) return [];
-    return (await this.o.cards(workspaceId).catch(() => [])).filter(c => q.links!.some(l => l.card === c.id) && which(c)).map(c => c.title);
+    return (await this.o.cards(workspaceId).catch(() => [])).filter(c => q.links!.some(l => l.card === c.id) && !(c.pictures && this.o.pictures)).map(c => c.title);
   }
   /** Its text to copy, in its own message, so a long press copies or forwards exactly it. When it can't go, the question says where it is. */
   private async copy(route: DecisionRoute<C>, q: DecisionQuestion, key: string, by: string): Promise<string[]> {
@@ -200,8 +197,9 @@ export class TelegramDecisions<C extends number | string = number> {
       return [TEXT_IN_PASEO];
     });
   }
-  private async album(workspaceId: string, q: DecisionQuestion): Promise<readonly OutPicture[]> {
-    return this.o.pictures ? this.o.pictures(workspaceId, q).catch(error => { this.o.log?.(`${this.line}: a decision's pictures couldn't be read: ${why(error)}`); return []; }) : [];
+  private async album(workspaceId: string, q: DecisionQuestion, room = ALBUM_MAX): Promise<{ pictures: readonly OutPicture[]; left: readonly string[] }> {
+    const none = { pictures: [], left: [] };
+    return this.o.pictures ? this.o.pictures(workspaceId, q, room).catch(error => { this.o.log?.(`${this.line}: a decision's pictures couldn't be read: ${why(error)}`); return none; }) : none;
   }
   /**
    * The album failing (a network error, or anything else that throws) never keeps the question off the line: it goes
@@ -245,9 +243,9 @@ export class TelegramDecisions<C extends number | string = number> {
       for (const { workspaceId, questionId, question: q } of asks) {
         missing.push(...await this.unsent(workspaceId, q), ...await this.copy(route, q, `${key}:text:${workspaceId}:${questionId}`, by));
         // One album holds ten: a question whose pictures don't all fit names the cards they're on.
-        const album = await this.album(workspaceId, q), room = ALBUM_MAX - pictures.length;
-        if (album.length > room) missing.push(...await this.linked(workspaceId, q, c => c.pictures));
-        pictures.push(...album.slice(0, room));
+        const album = await this.album(workspaceId, q, ALBUM_MAX - pictures.length);
+        missing.push(...album.left);
+        pictures.push(...album.pictures);
       }
       const now = this.now();
       const words = [text.trim(), ...(missing.length ? [missing.map(m => this.text.escaped(`In Paseo: ${m}`)).join("\n")] : []), ""].join("\n\n");

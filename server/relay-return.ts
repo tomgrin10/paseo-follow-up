@@ -117,10 +117,11 @@ export class RelayReturn<C extends number | string = number> {
         b = { id: r.id, chatId: route.chatId, bot: route.bot, replyTo: route.replyTo ?? null, at: now, answered: null, status: null };
         s.bound.push(b); dirty = true;
       }
-      // The first bot it is connected with where that person is paired.
-      if (b.bot === null && b.chatId !== null && r.state === "asking") {
-        const route = await this.o.route(b.chatId).catch(() => null);
-        if (route && route.chatId !== null) { b.bot = route.bot; b.replyTo = route.replyTo ?? null; dirty = true; }
+      // The first bot it is connected with where that person is paired; with nobody known, only the bot, never who is there.
+      if (b.bot === null && r.state === "asking") {
+        const route = await this.o.route(b.chatId ?? undefined).catch(() => null);
+        if (route && b.chatId === null) { b.bot = route.bot; dirty = true; }
+        else if (route && route.chatId !== null) { b.bot = route.bot; b.replyTo = route.replyTo ?? null; dirty = true; }
       }
       if (r.state !== "asking" && b.answered === null) { b.answered = now; dirty = true; }
     }

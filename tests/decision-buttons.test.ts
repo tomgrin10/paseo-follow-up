@@ -6,7 +6,7 @@ import { ChannelDecisions, DECISIONS_FILE, type DecisionQuestion } from "../serv
 import { messageBlocks, SlackInbound } from "../server/slack-inbound";
 import { slackText } from "../server/slack-text";
 import { SENT_DECISIONS_MAX, slackSendInputSchema, telegramSendInputSchema } from "../shared/contracts";
-import type { OutPicture } from "../server/telegram-pictures";
+import { askAlbum, type OutPicture } from "../server/telegram-pictures";
 import { tempDir } from "./support/store-temp-dir";
 
 // buttons-under-the-assistants-message: the Assistant puts agents' decisions in its own words, and Follow-up puts a
@@ -29,6 +29,7 @@ test("slack: each decision's buttons start a row of their own", () => {
   assert.deepEqual(blocks.slice(1).map(b => (b as { elements: { action_id: string; value: string }[] }).elements.map(e => [e.action_id, e.value])), [[["follow-up-0", "qa:t1:A"], ["follow-up-1", "qa:t1:B"]], [["follow-up-2", "qa:t2:A"]]]);
 });
 
+const CARDS = [{ id: "c1", title: "Two layouts" }, { id: "c2", title: "Three headers" }, { id: "c3", title: "Not linked" }];
 const CHAT = 5150, BOT = "4242";
 type Sent<C> = { replyTo: C | null | undefined; text: string; key: string; agentId: string; buttons: { text: string; data: string }[][]; pictures: number };
 type Edit<C> = { id: C; text: string; buttons: string[] };
@@ -40,8 +41,13 @@ async function line<C extends string | number>(t: { after(fn: () => unknown): vo
   const make = () => new ChannelDecisions<C>({
     directory, bot: async () => slack ? APP : BOT, name: async () => "acme", ...(slack ? { text: slackText, channel: "slack", threadOf: (r, ts) => r.replyTo ?? ts, newest: async () => f.newest } : {}),
     ...(over.now ? { now: over.now } : {}),
-    cards: async () => [{ id: "c1", title: "Two layouts", pictures: true }, { id: "c2", title: "Three headers", pictures: true }, { id: "c3", title: "Not linked", pictures: true }],
-    ...(over.pictures ? { pictures: async (_ws, q) => q.links?.some(l => l.card) ? over.pictures! : [] } : {}),
+    cards: async () => CARDS.map(c => ({ ...c, pictures: true })),
+    // Every card holds the same pictures, cut as index.server.ts cuts them.
+    ...(over.pictures ? { pictures: async (_ws, q, room) => {
+      const media = [{ type: "media", items: over.pictures!.map((_, i) => ({ src: { hash: `${i}`, mime: "image/png" } })) }];
+      const { pictures, left } = askAlbum(q, CARDS.map(c => ({ ...c, blocks: media })), room);
+      return { pictures: pictures.map(p => over.pictures![Number(p.hash)]!), left };
+    } } : {}),
     send: async (route, text, key, agentId, buttons, pictures) => {
       over.send?.(key, pictures.length);
       const before = keys.get(key); if (before !== undefined) return before;
@@ -240,6 +246,13 @@ test("buttons: pictures that don't fit the one album are said: the card they're 
   const over = await telegramLine(t, { pictures: six });
   await over.d.put(chat, "assistant-1", "Two things.", "k1", [first, second]);
   assert.deepEqual(over.sent.map(s => [s.pictures, s.text]), [[10, "Two things.\n\nIn Paseo: Three headers\n\n1. Which export format?\n2. Resend the invoices"]]);
+  const alone = await telegramLine(t, { pictures: six }), both = { ...EXPORT, links: [{ card: "c1" }, { card: "c2" }] };
+  await alone.d.put(chat, "assistant-1", "CSV or JSON?", "k1", [exp(both)]);
+  await alone.d.forward(chat, "agent-1", "ws-other", both);
+  assert.deepEqual(alone.sent.map(s => s.pictures), [10, 10]);
+  assert.equal(alone.sent[0]!.text, "CSV or JSON?\n\nIn Paseo: Three headers", "one question's own two cards");
+  assert.match(alone.sent[1]!.text, /In Paseo: .*Three headers/, "an agent's own card on the line too");
+  assert.doesNotMatch(alone.sent[1]!.text, /Two layouts/, "a card whose pictures all went isn't named");
   const fits = await telegramLine(t, { pictures: six.slice(0, 5) });
   await fits.d.put(chat, "assistant-1", "Two things.", "k1", [first, second]);
   assert.deepEqual(fits.sent.map(s => [s.pictures, s.text]), [[10, "Two things.\n\n1. Which export format?\n2. Resend the invoices"]], "all ten go: nothing to name");

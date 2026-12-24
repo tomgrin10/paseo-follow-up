@@ -413,8 +413,8 @@ The Assistant's message with its buttons (`buttons-under-the-assistants-message`
   decision. In a Slack thread, where a reply names no message, that message is also the last one sent there and its
   decision the only one open there. Everything else, a bare letter in the chat included, goes to the Assistant.
 - **With it.** A question's text to copy goes just before as its own message, and its card's pictures too (Telegram);
-  what can't go is named under the words ("In Paseo: Two layouts"), the cards of a question whose pictures don't all fit
-  the message's one album of ten too. So `images` and `decisions` don't go together.
+  what can't go is named under the words ("In Paseo: Two layouts"), and so is each
+  card with pictures that didn't fit the message's one album of ten. So `images` and `decisions` don't go together.
 - **Once per key**, across a crash right after the send: the buttons' handles come from the key.
 - **Sent before this.** An entry of `decisions.json` without the message's key (`put`) works as below.
 
