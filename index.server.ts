@@ -5046,7 +5046,7 @@ export default function contribute(host: PluginServerContext) {
     },
     record: (agentId, hash, reason) => promptOffers.opened(agentId, hash, reason),
     carry: (agentId, text, hash) => promptOffers.carry(agentId, text, hash),
-    read: agentId => promptOffers.take(agentId),
+    read: (agentId, hash) => promptOffers.take(agentId, hash),
   };
   // A workspace text that changed since the session's system prompt leads the agent's next Follow-up tool result, once.
   const restartNotice = async (agentId: string, native: boolean): Promise<string | null> => {
@@ -5059,15 +5059,16 @@ export default function contribute(host: PluginServerContext) {
     return notice.text;
   };
   changedLead = async agentId => {
-    // First: a text that changed since the open is compared with this one.
+    // First: a text that changed since the open is compared with this one. It is given from here on, so a later part that
+    // fails is left out and never takes it along.
     const first = await promptOffers.take(agentId).catch(() => null);
     const text = await changedInstructions(agentId, {
       workspace: promptDeps.workspace!, tell: (id, hash) => promptOffers.tell(id, hash),
-    });
+    }).catch(() => null);
     const run = await runLineFor(agentId, true).catch(() => null);
     // Invariant 921: a role that lists tools this session wasn't opened with is said plainly, once per role, whichever
     // path comes first (this result, the bridge's, the hook's prompt); not tied to the changed text, which the hook may have said.
-    const missing = /^[\w-]+$/.test(agentId) ? await restartNotice(agentId, true) : null;
+    const missing = /^[\w-]+$/.test(agentId) ? await restartNotice(agentId, true).catch(() => null) : null;
     // the-task-is-the-report: where no hook runs, the task updates it hasn't heard come with this result.
     const provider = gateway.directory.cached(agentId)?.provider;
     const hookless = !!provider && providerCaps(provider, { hooksRun: baseProvider(provider) === "codex" ? codexHooks.hooksRun(codexHomeNow) : null }).turnEnd === "event";

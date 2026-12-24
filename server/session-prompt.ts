@@ -116,10 +116,11 @@ export type PromptDeps = {
   record?(agentId: string, hash: string, reason?: string): Promise<void>;
   /**
    * A session whose instructions are a tool: nothing makes the agent call it, so its first Follow-up result carries
-   * them (PromptOffers.carry; `hash` is the workspace text's, "" for none). `read`: the agent called the tool.
+   * them (PromptOffers.carry; `hash` is the workspace text's, "" for none). `read`: the agent called the tool, which
+   * gave it the text with this hash.
    */
   carry?(agentId: string, text: string, hash: string): Promise<void>;
-  read?(agentId: string): Promise<unknown>;
+  read?(agentId: string, hash: string): Promise<unknown>;
   /** Paseo runs this provider over ACP (shared/provider-support.ts isAcp, from Paseo's config): it drops a plugin's system prompt. */
   acp?(provider: string): Promise<boolean>;
   /**
@@ -211,9 +212,9 @@ async function sessionText<R extends OpenRequest>(request: R, deps: PromptDeps, 
       if (request.agentId && deps.pending) deps.pending(request.agentId, all);
       return request;
     }
-    const id = request.agentId;
-    if (id) await deps.carry?.(id, all, workspace ? textHash(workspace) : "").catch(() => undefined);
-    return { ...request, tools: [...request.tools, instructionsTool(all, id && deps.read ? () => deps.read!(id) : undefined)] };
+    const id = request.agentId, hash = workspace ? textHash(workspace) : "";
+    if (id) await deps.carry?.(id, all, hash).catch(() => undefined);
+    return { ...request, tools: [...request.tools, instructionsTool(all, id && deps.read ? () => deps.read!(id, hash) : undefined)] };
   }
   if (!promptTakes) return request;
   const bridge = await deps.bridge().catch(() => null);

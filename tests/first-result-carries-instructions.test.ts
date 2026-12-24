@@ -1,16 +1,21 @@
-import test, { type TestContext } from "node:test";
+import test, { after, type TestContext } from "node:test";
 import assert from "node:assert/strict";
 import { readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import type { AgentToolDefinition } from "@getpaseo/plugin/server";
 import * as agentText from "../shared/agent-text.mjs";
 import { fakeServer, hangingHost, HUNG_TOOLS } from "./support/hanging-host";
-import { PromptOffers } from "../server/prompt-offers";
-import { changedInstructions, FIRST_INSTRUCTIONS_HEADER, INSTRUCTIONS_TOOL, withSystemPrompt, type PromptDeps, type PromptRecord } from "../server/session-prompt";
+import type { PromptDeps, PromptRecord } from "../server/session-prompt";
 import { tempDir } from "./support/store-temp-dir";
 
 // the-first-result-carries-the-instructions: a session that takes no system prompt (an ACP agent) has its instructions
 // in a tool nothing makes it call. Its first Follow-up result carries them, once for the agent.
+
+// First: the server reads its data folder's place at import.
+const host = await hangingHost(); after(() => host.close());
+const { PromptOffers } = await import("../server/prompt-offers");
+const { changedInstructions, FIRST_INSTRUCTIONS_HEADER, INSTRUCTIONS_TOOL, withSystemPrompt } = await import("../server/session-prompt");
+const { sessionToolsPath } = await import("../server/session-tools");
 
 const ENV = { FOLLOW_UP_TOOLS: "native", FOLLOW_UP_ROOT: "1", FOLLOW_UP_BRIEF: "acp" };
 async function agent(t: TestContext, record?: object) {
@@ -24,7 +29,7 @@ async function agent(t: TestContext, record?: object) {
   const open = async () => {
     const deps: PromptDeps = {
       hostSupports: async () => true, providerSupports: async () => true, bridge: async () => agentText as never, workspace: async () => now.workspace,
-      record: (id, hash, why) => now.offers.opened(id, hash, why), carry: (id, text, hash) => now.offers.carry(id, text, hash), read: id => now.offers.take(id),
+      record: (id, hash, why) => now.offers.opened(id, hash, why), carry: (id, text, hash) => now.offers.carry(id, text, hash), read: (id, hash) => now.offers.take(id, hash),
     };
     const out = await withSystemPrompt({ agentId: "a1", provider: "example-acp", purpose: "interactive", env: { ...ENV }, tools: [] as AgentToolDefinition[], capabilities: { tools: true, disabledTools: [], appendSystemPrompt: false, mcpServers: true } }, deps);
     return out.tools!.find(tool => tool.name === INSTRUCTIONS_TOOL)!;
@@ -59,13 +64,18 @@ test("a workspace text that changes later reaches the agent once, and the first 
   s.reload(); await s.open(); assert.equal(await s.take(), null); assert.equal(await s.changed(), null);
 });
 
+test("an agent that reads a changed text in the instructions tool isn't told it again", async t => {
+  const s = await agent(t); await s.open(); assert.ok(await s.take());
+  s.now.workspace = "Now a contributor."; assert.match(await read(await s.open()), /Now a contributor\./); assert.equal(await s.changed(), null);
+  s.now.workspace = "Changed once more."; assert.equal(await s.changed(), "Changed once more.");
+});
+
 test("an agent that reopens before it called a tool is still owed the text, whichever of close and open comes last", async t => {
   const s = await agent(t); await s.open(); s.now.offers.forget("a1");
   assert.ok(await s.take()); s.now.offers.forget("a1", true); assert.equal(await s.take(), null);
 });
 
 test("the real worker: the first Follow-up result leads with the instructions, the second doesn't", { timeout: 60_000 }, async t => {
-  const host = await hangingHost(); t.after(() => host.close());
   for (const tool of HUNG_TOOLS) await writeFile(join(host.root, "bin", tool), "#!/bin/sh\nexit 1\n");
   const page = { hasMore: false, nextCursor: null };
   class DaemonClient {
@@ -87,6 +97,9 @@ test("the real worker: the first Follow-up result leads with the instructions, t
   const opened = await before.get("agent.session_open")!({ request }, { paseo }) as { tools: AgentToolDefinition[] };
   const tool = (name: string) => opened.tools.find(x => x.name === name)!;
   const call = async () => await tool("follow_find_action").execute({ query: "merge" } as never, { agent: self } as never) as { text: string; isError?: boolean };
+  // A later part of what leads the result fails: the instructions still come.
+  await readFile(join(host.directory, sessionToolsPath(self.id)), "utf8"); // recorded at the open
+  await writeFile(join(host.directory, sessionToolsPath(self.id)), "{ broken");
   const first = await call(), second = await call();
   assert.equal(first.isError, undefined, first.text);
   assert.ok(first.text.startsWith(FIRST_INSTRUCTIONS_HEADER), first.text.slice(0, 200));

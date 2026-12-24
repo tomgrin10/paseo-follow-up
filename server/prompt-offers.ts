@@ -130,11 +130,18 @@ export class PromptOffers {
   carry(agentId: string, text: string, hash: string): Promise<void> {
     return this.step(async () => { if (!this.stopped && !(await this.read(agentId))?.told) this.owed.set(agentId, { text, hash }); });
   }
-  /** The text this agent still has to get, null when it has it. Recorded as told in the same step, so one call says it. */
-  take(agentId: string): Promise<string | null> {
+  /**
+   * The text this agent still has to get, null when it has it. Recorded as told in the same step, so one call says it.
+   * `read`: the agent just read the text with this hash itself, so that one counts as said even when nothing was owed.
+   */
+  take(agentId: string, read?: string): Promise<string | null> {
     return this.step(async () => {
       const owed = this.owed.get(agentId);
-      if (!owed) return null;
+      if (!owed) {
+        const record = read === undefined ? null : await this.read(agentId);
+        if (record?.told && record.hash !== read) await this.deps.write(agentId, { hash: read!, at: this.now(), told: true });
+        return null;
+      }
       this.owed.delete(agentId);
       await this.deps.write(agentId, { hash: owed.hash, at: this.now(), told: true }).catch(() => undefined);
       return owed.text;
