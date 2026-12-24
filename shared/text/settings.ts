@@ -1225,7 +1225,7 @@ export default texts(() => ({
       sinceWorkday: ["What moved since the last workday's sweep, however often you look.",
         "Hint under Settings → Connections → When → Changes since when Your last workday is picked."],
       connections: ["What your MCP servers (Claude Code's and claude.ai's connectors) and GitHub let Follow-up read. Each source is found by the tools it offers, never by its name, and only its read-only tools are ever called.",
-        "Help under Settings → Connections → Connections. claude.ai and Claude Code are product names."],
+        "Help under Settings → Connections → Where your sources come from. claude.ai and Claude Code are product names."],
       workflows: ["Each workflow: how its PRs ship, merge and get reviewed.",
         "Settings search's hint for the Workflows heading (Settings → Pull requests), whose folds the developer names."],
       progressRuns: ["Each agent line shows its Progress step and count, and Progress questions and stuck items join Needs you.",

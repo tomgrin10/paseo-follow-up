@@ -449,7 +449,7 @@ mcp list` ~8 s for 23 servers.
 
 ### The MCP endpoint
 
-In Settings → Connections → Connections, the MCP endpoint fold takes the address and the key itself, in a masked box
+In Settings → Connections → Where your sources come from, the MCP endpoint fold takes the address and the key itself, in a masked box
 (`follow.endpoint-key`, `server/endpoint-key.ts`). The key is checked at that address as it is pasted and kept only when
 it works, in Follow-up's own file (`mcp-endpoint/key-…`, mode 0600, a new name per key, so a session opened with the old
 one is never used again); its box is emptied with the answer, which never carries it. When nothing answered, the key stays

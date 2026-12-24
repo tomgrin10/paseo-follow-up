@@ -70,7 +70,12 @@ test("off still leaves Dispatch reachable: Home's + New, ⌘K and the key open i
   assert.ok(!/enable_new_sidebar_row/.test(home), "Home's + New never reads the row's switch");
   // One switch, in Display's In the sidebar, with the tip about Paseo's own row beside it; Dispatch's page points there.
   const display = await readFile(join(root, "client/display.tsx"), "utf8"), page = await readFile(join(root, "client/new-settings.tsx"), "utf8");
-  assert.match(display, /<SidebarSetup [^\n]*\n[^\n]*enable_new_sidebar_row !== false && <Text[^\n]*NEW_ROW\.paseo/);
+  // Never while Dispatch is off (it would recommend what isn't there), and right under the rows, above the whole-sidebar offer.
+  assert.match(display, /const dispatchOn = useFeatureOn\("dispatch"\)/);
+  assert.match(display, /<SidebarSetup [^\n]*tip=\{dispatchOn && settings\.values\.enable_new_sidebar_row !== false \? NEW_ROW\.paseo : undefined\}/);
+  const rows = await readFile(join(root, "client/sidebar-rows.tsx"), "utf8");
+  const at = ["<SidebarRowsCard theme", "{tip && ", "orMakeFollowUpTheWholeSidebar"].map(x => rows.lastIndexOf(x));
+  assert.ok(at.every((x, i) => x > (at[i - 1] ?? 0)), "rows, tip, then Or make Follow-up the whole sidebar");
   assert.match(NEW_ROW.paseo, /Paseo Settings → Sidebar → Header/);
   assert.match(page, /ROW_POINTER/); assert.doesNotMatch(page, /enable_new_sidebar_row|useNewRowSetting/);
 });

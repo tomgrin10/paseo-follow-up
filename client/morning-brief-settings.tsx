@@ -40,7 +40,7 @@ const MODE_LABEL: Record<PlanMode, string> = { compass: "From a source", link: "
  * Settings → Connections (docs/compass.md#settings, one-place-for-priority-inputs): the one place for what sets the
  * developer's priorities. What sets your priorities lists every input AI priority reads (the Compass sources, then the
  * Linear queue, DMs and mentions, the calendar, mail, review requests and Ask servers, each with its role); then this
- * week's plan, How to read your Compass, When, and Connections. Every change goes through the RPCs the agent tools run
+ * week's plan, How to read your Compass, When, and Where your sources come from. Every change goes through the RPCs the agent tools run
  * (set_compass, and set_brief_settings for the brief's own When).
  */
 export function MorningBriefCategory({ theme, compact }: { theme: Theme; compact: boolean }) {
@@ -134,7 +134,7 @@ function InputRows({ view, sources, theme, compact }: { view: BriefSettingsView;
 }
 
 /**
- * Connections: what your MCP servers and GitHub let Follow-up read. One line (how many inputs read, or what failed), the
+ * Where your sources come from: what your MCP servers and GitHub let Follow-up read. One line (how many inputs read, or what failed), the
  * servers it can't read (folded), and Check sources again.
  */
 function ConnectionsSection({ sources, theme, compact }: { sources: SourcesState; theme: Theme; compact: boolean }) {
@@ -148,8 +148,8 @@ function ConnectionsSection({ sources, theme, compact }: { sources: SourcesState
   if (!data) return null;
   const notRead = data.sources.filter(r => r.kind === "skipped");
   const checking = !!data.checking || !!(change.isPending && change.variables?.check);
-  return <SettingsSection title="Connections" info={tr("settings.hints.connections")}>
-    {/* Each input's own failure is on its row above; Connections says only what no row can: the host itself failing. */}
+  return <SettingsSection title="Where your sources come from" info={tr("settings.hints.connections")}>
+    {/* Each input's own failure is on its row above; this section says only what no row can: the host itself failing. */}
     {data.error ? <Warning text={data.error} theme={theme} compact={compact} /> : <Text style={t.meta}>{connectionsLine(data.sources)}</Text>}
     {notRead.length > 0 && <View style={{ gap: 6 }}>
       <Pressable accessibilityRole="button" aria-expanded={showNotRead} accessibilityState={{ expanded: showNotRead }} onPress={() => setShowNotRead(v => !v)}

@@ -213,7 +213,7 @@ function SidebarPicture({ theme, compact }: { theme: Theme; compact: boolean }) 
  * with sidebar views while Follow-up isn't the sidebar yet (invariant 289), how to make it the whole sidebar: one click
  * on Paseo 0.21+ (`client.sidebarView.select`, invariant 801; agents: use_sidebar_view), else the place and its picture.
  */
-export function SidebarSetup({ theme, compact }: { theme: Theme; compact: boolean }) {
+export function SidebarSetup({ theme, compact, tip }: { theme: Theme; compact: boolean; /** One more line about the rows, right under them (Display's, about Paseo's own New workspace row). */ tip?: string }) {
   const tr = useText();
   const c = theme.colors;
   const view = sidebarSetupShown({ offered: useSidebarViewOffered(), chosen: useSidebarViewActive() });
@@ -232,6 +232,7 @@ export function SidebarSetup({ theme, compact }: { theme: Theme; compact: boolea
   return <View style={{ gap: 10 }}>
     <SidebarRowsCard theme={theme} compact={compact} />
     <Text style={[meta, { paddingHorizontal: 4 }]}>{tr("app.sidebarRows.paseoOrder")}</Text>
+    {tip && <Text style={[meta, { paddingHorizontal: 4 }]}>{tip}</Text>}
     {!view && done && <View accessibilityLiveRegion="polite" style={{ flexDirection: "row", gap: 8, alignItems: "flex-start", marginTop: 6, paddingHorizontal: 4 }}>
       <Icon name="CircleCheck" size={15} color={c.statusSuccess} />
       <Text style={[meta, { flex: 1 }]}><Text style={{ color: c.foreground }}>{tr("app.sidebarRows.followUpIsYourSidebarNow")}</Text> {tr("app.sidebarRows.switchBackAnyTime")}</Text>

@@ -20,6 +20,7 @@ import { SidebarSetup } from "./sidebar-rows";
 import { AgentsPillSetup } from "./agent-tree";
 import { appVisible, onVisible } from "./visibility";
 import { NEW_NAME, NEW_ROW } from "../shared/new-name";
+import { useFeatureOn } from "./features";
 import { useOnboarding } from "./onboarding-read";
 import { isLanguageChoice, languageOptions, languageRowShown, localesNow, SAME_AS_PASEO } from "../shared/i18n";
 import { useAppLocale, useText } from "./i18n";
@@ -139,6 +140,7 @@ export function KeyboardSection({ theme }: Pick<PluginSurfaceProps, "theme">) {
 export function DisplaySections({ theme, compact = false }: Pick<PluginSurfaceProps, "theme"> & { compact?: boolean }) {
   const tr = useText();
   const settings = useSettings(displayPreferences);
+  const dispatchOn = useFeatureOn("dispatch");
   const list = useRpc(inboxListRpc);
   const share = useQuery({ queryKey: ["follow-up", "brief-share"], queryFn: () => list({}), refetchInterval: 60_000 });
   const values = settings.status === "ready" ? settings.values : undefined;
@@ -174,8 +176,7 @@ export function DisplaySections({ theme, compact = false }: Pick<PluginSurfacePr
       {settings.saveError && <Text accessibilityRole="alert" style={{ color: theme.colors.statusDanger }}>{settings.saveError}</Text>}
     </SettingsSection>
     <SettingsSection title={tr("settings.display.inTheSidebar")} info={tr("app.sidebarRows.info")}>
-      <SidebarSetup theme={theme} compact={compact} />
-      {settings.values.enable_new_sidebar_row !== false && <Text style={{ color: theme.colors.foregroundMuted, fontSize: 12, lineHeight: 17, paddingHorizontal: 4 }}>{NEW_ROW.paseo}</Text>}
+      <SidebarSetup theme={theme} compact={compact} tip={dispatchOn && settings.values.enable_new_sidebar_row !== false ? NEW_ROW.paseo : undefined} />
     </SettingsSection>
     <SettingsSection title={tr("settings.display.whereItShows")} info={tr("settings.display.commandKCtrlKOnWindowsAnd")}>
       <SettingsCard>

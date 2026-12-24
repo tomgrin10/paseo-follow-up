@@ -235,6 +235,8 @@ export const ROW_ONLY: Record<string, string> = {
  */
 export const MOVED: Record<string, string> = {
   "general.works-well-with": "brief.works-well-with",
+  "brief.connections": "brief.where-your-sources-come-from",
+  "brief.connections.mcp-endpoint": "brief.where-your-sources-come-from.mcp-endpoint",
   "following.defaults": "agents.defaults",
   "following.defaults.follow-every-workspace": "agents.defaults.follow-every-workspace",
   "following.defaults.send-fixes-to-agents-on-their-own": "agents.defaults.send-fixes-to-agents-on-their-own",
