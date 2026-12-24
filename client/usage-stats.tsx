@@ -15,6 +15,7 @@ import { PagedRows } from "./paged-list";
 import { Pressable, Text } from "./text";
 import { withAlpha } from "./theme";
 import { STABLE_GUTTER } from "./scroll-gutter";
+import { dateText } from "../shared/kept-intl";
 
 /**
  * Follow-up's own model use (docs/usage.md), Home's view `usage`. One number first (its part
@@ -300,7 +301,7 @@ function Timeline({ theme, compact, s }: { theme: Theme; compact: boolean; s: Us
   const now = Date.parse(s.now);
   const label = (iso: string) => {
     const d = new Date(iso);
-    return s.period === "week" ? d.toLocaleDateString([], { weekday: "short" }) : d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", hour12: false });
+    return s.period === "week" ? dateText(d, [], { weekday: "short" }) : dateText(d, [], { hour: "2-digit", minute: "2-digit", hour12: false });
   };
   const busyFrom = s.busiest ? Date.parse(s.busiest.from) : NaN, busyTo = s.busiest ? Date.parse(s.busiest.to) : NaN;
   const n = s.buckets.length;
@@ -328,7 +329,7 @@ function Timeline({ theme, compact, s }: { theme: Theme; compact: boolean; s: Us
       </View>
     </View>
     {s.busiest && <Text style={t.meta}>
-      <Text style={[t.meta, { color: c.foreground, fontWeight: "600" }]}>{tr("app.usageStats.busiest", { time: s.period === "week" ? new Date(s.busiest.from).toLocaleDateString([], { weekday: "long" }) : `${label(s.busiest.from)}–${label(s.busiest.to)}` })}</Text>
+      <Text style={[t.meta, { color: c.foreground, fontWeight: "600" }]}>{tr("app.usageStats.busiest", { time: s.period === "week" ? dateText(new Date(s.busiest.from), [], { weekday: "long" }) : `${label(s.busiest.from)}–${label(s.busiest.to)}` })}</Text>
       {tr("app.usageStats.tokensOfTheMostly", { tokens: tokenWords(s.busiest.tokens), share: Math.round(s.busiest.tokens / s.tokens * 100), period: s.period === "window" ? tr("app.usageStats.window") : s.period === "today" ? tr("app.usageStats.day") : tr("app.usageStats.week"), feature: FEATURE_INFO[s.busiest.feature].title, count: s.busiest.calls })}
     </Text>}
   </View>;

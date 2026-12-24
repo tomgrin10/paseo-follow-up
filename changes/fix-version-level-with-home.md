@@ -1,0 +1,1 @@
+- The version beside **Home** no longer sometimes sits lower than the title on a busy computer.

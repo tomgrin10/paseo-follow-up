@@ -3,7 +3,7 @@
 // (invariant 323, the-day-is-one-message). Pure: the worker builds it from what it already holds plus one fast-model
 // pick of the asks in what the morning round read; nothing here reads anything.
 //
-// Its title is the date and what's in it ("Tue, Dec 8 · 2 asks from Slack, ACME-311 raised to Urgent"), built in code,
+// Its title is the date and what's in it ("Tue, Dec 8 - 2 asks from Slack, ACME-311 raised to Urgent"), built in code,
 // never a concept name: no "Morning brief", no "daily message" on screen.
 import { clipText } from "./clip-text";
 import { z } from "zod";
@@ -16,9 +16,10 @@ import type { NobodyNeed } from "./nobody";
 import type { BriefRead, Evidence } from "./source-display";
 import { lazySchema } from "./lazy-schema";
 import { english, type Tr } from "./i18n";
+import { dateText } from "./kept-intl";
 
 /** Where a line goes when tapped: a Home row, an issue (Dispatch, Start…), or a link. */
-export type MessageOpen = { kind: "row"; key: string } | { kind: "issue"; key: string; url: string | null } | { kind: "url"; url: string };
+export type MessageOpen = { kind: "row"; key: string } | { kind: "issue"; key: string; url: string | null; /** What starts it, if not the key. */ start?: string } | { kind: "url"; url: string };
 export type MessageLine = { id: string; icon: string; warn: boolean; title: string; meta: string | null; open: MessageOpen | null; evidence?: Evidence[] };
 export type MainTask = { id: string; title: string; why: string; open: MessageOpen; evidence?: Evidence[] };
 /**
@@ -28,7 +29,7 @@ export type MainTask = { id: string; title: string; why: string; open: MessageOp
 export type ActionItem = { id: string; kind: "chat" | "issue"; title: string;
   /**
    * The meta line: where it came from and why it is an action item, from the rule that picked it (`actionWhy`):
-   * "Slack · Dana asked you in DM", "Linear · raised to Urgent · assigned to you, no workspace on it".
+   * "Slack - Dana asked you in DM", "Linear - raised to Urgent - assigned to you, no workspace on it".
    */
   who: string; quote: string | null; url: string | null; source: string;
   /** The workspace already on it: the item shows it instead of Open a workspace. */
@@ -44,7 +45,7 @@ export type DailyMessage = {
   date: string;
   /** What's in it, the title's second half: "2 asks from Slack, ACME-311 raised to Urgent". */
   headline: string;
-  /** `${date} · ${headline}`: the Overseer row's line and the chat card's title. */
+  /** `${date} - ${headline}`: the Overseer row's line and the chat card's title. */
   title: string;
   since: MessageLine[];
   tasks: MainTask[];
@@ -80,7 +81,7 @@ const words = (n: number, one: string, many = `${one}s`) => n === 1 ? `${/^[aeio
 
 /** "Tue, Dec 8" in the developer's zone. */
 export function dateWords(now: number, timeZone: string): string {
-  return new Date(now).toLocaleDateString("en-US", { weekday: "short", month: "short", day: "numeric", timeZone });
+  return dateText(new Date(now), "en-US", { weekday: "short", month: "short", day: "numeric", timeZone });
 }
 
 /** A merged PR, a review asked of the developer, a workspace finished: what the round found outside Linear. */
@@ -119,7 +120,7 @@ const prEvidence = (p: { repo: string; number: number; url: string | null }, at:
 /** Evidence is something to open: an item with no link carries none, never a dead chip. */
 const linked = (e: Evidence[]): Evidence[] => e.filter(x => !!x.url);
 
-const issueLine = (l: SinceLine): MessageLine => ({ id: `linear:${l.id}`, icon: l.icon, warn: l.warn, title: [l.head, l.sub].filter(Boolean).join(" · "), meta: l.meta, open: l.source ? { kind: "issue", key: l.source, url: l.url } : l.workspace ? { kind: "row", key: `ws:${l.workspace.workspaceId}` } : l.url ? { kind: "url", url: l.url } : null,
+const issueLine = (l: SinceLine): MessageLine => ({ id: `linear:${l.id}`, icon: l.icon, warn: l.warn, title: [l.head, l.sub].filter(Boolean).join(" · "), meta: l.meta, open: l.source ? { kind: "issue", key: l.source, url: l.url, ...(l.start ? { start: l.start } : {}) } : l.workspace ? { kind: "row", key: `ws:${l.workspace.workspaceId}` } : l.url ? { kind: "url", url: l.url } : null,
   evidence: linked([{ source: LINEAR, label: l.source ?? l.id, url: l.url, at: null }]) });
 
 /** Since yesterday: Linear's changes, merges, workspaces that finished (reviews asked are main tasks). */
@@ -142,7 +143,7 @@ export function sinceLines(input: Pick<MessageInput, "linear" | "merged" | "revi
  */
 export function mainTasks(needs: readonly Workstream[], others: readonly Workstream[], nobody: readonly NobodyNeed[], reviews: readonly ReviewAsk[]): MainTask[] {
   const out: MainTask[] = [];
-  for (const n of nobody) out.push({ id: `issue:${n.key}`, title: `${n.key} ${n.title}`, why: n.raisedTo === 1 ? "Urgent · nobody's on it" : n.raisedTo === 2 ? "High · nobody's on it" : "Nobody's on it", open: { kind: "issue", key: n.key, url: n.url }, evidence: linked([{ source: LINEAR, label: n.key, url: n.url, at: n.at ?? null }]) });
+  for (const n of nobody) out.push({ id: `issue:${n.ref ?? n.key}`, title: `${n.key} ${n.title}`, why: n.raisedTo === 1 ? "Urgent · nobody's on it" : n.raisedTo === 2 ? "High · nobody's on it" : "Nobody's on it", open: { kind: "issue", key: n.key, url: n.url, ...(n.start ? { start: n.start } : {}) }, evidence: linked([{ source: LINEAR, label: n.key, url: n.url, at: n.at ?? null }]) });
   for (const r of reviews) out.push({ id: `review:${prKeyOf(r.repo, r.number)}`, title: `Review ${refOf(r.repo, r.number)} ${r.title}`, why: [r.author ? `${r.author} asked you` : "Asked of you", r.repo].join(" · "), open: { kind: "url", url: r.url ?? prUrl(r.repo, r.number) }, evidence: [prEvidence(r)] });
   const seen = new Set(needs.map(w => w.workspaceId ?? w.key));
   for (const w of others) {
@@ -176,7 +177,7 @@ export function sourceErrorLine(label: string, error: unknown): string {
     return `${label} ${words} (HTTP ${code})`;
   }
   const lead = label.toLowerCase();
-  const rest = raw.toLowerCase().startsWith(lead) ? raw.slice(label.length).replace(/^[\s:·-]+/, "") : raw;
+  const rest = raw.toLowerCase().startsWith(lead) ? raw.slice(label.length).replace(/^[\s:\u00b7-]+/, "") : raw;
   return `${label}: ${rest.slice(0, 160) || "the read failed"}`;
 }
 
@@ -198,7 +199,7 @@ export function issueWhy(n: Pick<NobodyNeed, "raisedTo" | "reasons">): string {
   return to ? `Linear · raised to ${to} · assigned to you, no workspace on it` : "No workspace on it";
 }
 
-/** Why a chat ask is an action item: someone asked the developer, and where ("Slack · Dana asked you in DM"). */
+/** Why a chat ask is an action item: someone asked the developer, and where ("Slack - Dana asked you in DM"). */
 export function askWhy(who: string | null, where: string, label: string | null = null): string {
   const asked = `${who ? `${who} asked you` : "Asked of you"}${where ? ` in ${where}` : ""}`;
   return label ? `${label} · ${asked}` : asked;
@@ -217,7 +218,7 @@ export function quoteSaysMore(title: string, quote: string | null): boolean {
 
 /** Issues nobody's on, as action items (no model: the rule that picked each says why). */
 export function issueActions(nobody: readonly NobodyNeed[]): ActionItem[] {
-  return nobody.map(n => ({ id: `issue:${n.key}`, kind: "issue" as const, title: `${n.key} ${n.title}`, who: issueWhy(n), quote: null, url: n.url, source: n.key, workspace: null,
+  return nobody.map(n => ({ id: `issue:${n.ref ?? n.key}`, kind: "issue" as const, title: `${n.key} ${n.title}`, who: issueWhy(n), quote: null, url: n.url, source: n.start ?? n.key, workspace: null,
     evidence: linked([{ source: LINEAR, label: n.key, url: n.url, at: n.at ?? null }]) }));
 }
 
@@ -239,14 +240,14 @@ export function messageHeadline(input: Pick<MessageInput, "linear" | "merged" | 
 
 /** A chat ask's evidence: the message it came from ("Dana in DM"), its link and when it was sent. */
 function askEvidence(a: ActionItem, chat: string | null): Evidence[] {
-  const m = /^(?:.* · )?(.+?) asked you(?: in (.+))?$/.exec(a.who);
+  const m = /^(?:.* \u00b7 )?(.+?) asked you(?: in (.+))?$/.exec(a.who);
   const label = m ? [m[1], m[2]].filter(Boolean).join(" in ") : clipText(a.title, 40);
   return linked([{ source: { label: chat ?? "Chat", recipe: "chat" }, label, url: a.url, at: a.at ?? null }]);
 }
 
 /**
  * Today's headline (or title) with what still waits on the developer (#884, invariant 904): "Nothing new since
- * yesterday · 3 need you". `needs` is the pill's number (`homeCounts(...).needs`, read live: the app's
+ * yesterday - 3 need you". `needs` is the pill's number (`homeCounts(...).needs`, read live: the app's
  * `useHomeCounts`, the worker's `needsNow`), in the badge's own words; 0 adds nothing. Joined where the words are drawn
  * or returned, never into the stored message, which a count would leave stale.
  */
@@ -263,7 +264,7 @@ export function liveDay<M extends { headline: string; title: string }>(m: M, nee
 export function buildDailyMessage(input: MessageInput): DailyMessage {
   const z = zoned(input.now, input.timeZone);
   const date = dateWords(input.now, input.timeZone);
-  // A chat ask's meta line names the chat it came from ("Slack · Dana asked you in DM").
+  // A chat ask's meta line names the chat it came from ("Slack - Dana asked you in DM").
   const chat = (input.asks?.filter(a => a.kind === "chat") ?? []).map(a => ({ ...(input.chatLabel && !a.who.startsWith(`${input.chatLabel} · `) ? { ...a, who: `${input.chatLabel} · ${a.who}` } : a), evidence: askEvidence(a, input.chatLabel) }));
   const actions = input.asks === null ? null : [...chat, ...issueActions(input.nobody)].slice(0, ACTIONS_MAX);
   const headline = messageHeadline({ ...input, chatAsks: chat.length });
@@ -341,7 +342,7 @@ export function daySignal(message: Pick<DailyMessage, "day" | "title" | "created
 
 /** The chat card's second line: what's inside, counted. */
 export function cardLine(m: Pick<DailyMessage, "since" | "tasks" | "actions" | "readAt">, timeZone: string): string {
-  const read = m.readAt ? `updated ${new Date(m.readAt).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit", timeZone })}` : "from GitHub and your workspaces";
+  const read = m.readAt ? `updated ${dateText(new Date(m.readAt), "en-GB", { hour: "2-digit", minute: "2-digit", timeZone })}` : "from GitHub and your workspaces";
   return [m.since.length ? `${m.since.length} since yesterday` : null, m.tasks.length ? plural(m.tasks.length, "main task") : null, m.actions?.length ? plural(m.actions.length, "action item") : null, read].filter(Boolean).join(" · ");
 }
 

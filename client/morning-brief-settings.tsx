@@ -24,10 +24,12 @@ import {
   PLAN_MODES, planCard, queueStateLabel, type BriefSettingsView, type PlanChange, type PlanMode, type PlanView, type QueueChange,
 } from "../shared/morning-brief";
 import { useOptimisticSetting } from "./optimistic-setting";
+import { settingUnsettled } from "./setting-mutation";
 import { inputsShown, planShown, queueShown } from "./settings-shown";
 import { Field } from "./field";
 import { EndpointFold } from "./mcp-endpoint";
 import { useText } from "./i18n";
+import { dateText } from "../shared/kept-intl";
 
 export const briefSettingsKey = ["follow-up", "brief-settings"];
 export const briefSourcesKey = ["follow-up", "brief-sources"];
@@ -84,7 +86,7 @@ type SourcesState = ReturnType<typeof useSourcesView>;
 /**
  * The built-in inputs as rows of What sets your priorities, after the Compass sources: each with its role, its switch,
  * its health, and (behind its chevron) its own setting: the queue's states, the chat window, the calendar's days.
- * Servers no recipe fits follow under "Other servers", for Ask.
+ * Servers Follow-up has no built-in reads for follow under "Other servers", for Ask.
  */
 function InputRows({ view, sources, theme, compact }: { view: BriefSettingsView; sources: SourcesState; theme: Theme; compact: boolean }) {
   const tr = useText();
@@ -119,7 +121,7 @@ function InputRows({ view, sources, theme, compact }: { view: BriefSettingsView;
     <PagedRows items={[...used, ...askable]} theme={theme} compact={compact} noun="sources" row={(row, i) => <View key={row.id}>
       {i === used.length && <View style={{ paddingHorizontal: compact ? 14 : 12, paddingTop: 12, paddingBottom: 2, borderTopWidth: 1, borderTopColor: c.border, gap: 2 }}>
         <Text style={[t.meta, { color: c.foreground, fontWeight: "600" }]}>Other servers</Text>
-        <Text style={t.meta}>No recipe fits these. Preview one to see what a fast model would pick out for you.</Text>
+        <Text style={t.meta}>Your agents can also reach these. Preview one to see what it would add to your day.</Text>
       </View>}
       <SourceRow row={row} first={false} theme={theme} compact={compact} checking={checking} sweepAt={q.sweepAt} detail={detail(row)}
         busy={data!.retrying.includes(row.id) || pending?.retry === row.id}
@@ -180,7 +182,7 @@ function connectionsLine(rows: readonly BriefSource[]): string {
 
 const MONO = { fontFamily: "ui-monospace, Menlo, monospace", fontSize: 11 } as const;
 /** 24-hour time, like the sweep's "07:00". */
-const clock = (iso: string) => new Date(iso).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
+const clock = (iso: string) => dateText(new Date(iso), [], { hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
 
 /** An amber line: the icon stays beside the first line, the text wraps under itself, an action follows it. */
 function Warning({ text: line, action, theme, compact }: { text: string; action?: ReactNode; theme: Theme; compact: boolean }) {
@@ -260,7 +262,7 @@ function dueText(due: string): string {
   if (Number.isNaN(d.getTime())) return due.slice(0, 10);
   const day = (x: Date) => x.toDateString();
   const now = new Date(); const tomorrow = new Date(now.getTime() + 86_400_000);
-  return day(d) === day(now) ? "today" : day(d) === day(tomorrow) ? "tomorrow" : d.toLocaleDateString([], { weekday: "short", day: "numeric", month: "short" });
+  return day(d) === day(now) ? "today" : day(d) === day(tomorrow) ? "tomorrow" : dateText(d, [], { weekday: "short", day: "numeric", month: "short" });
 }
 
 /**
@@ -415,7 +417,7 @@ const SWEEP_TIMES = ["05:00", "05:30", "06:00", "06:30", "07:00", "07:30", "08:0
 function WhenSection({ view, theme, compact }: { view: BriefSettingsView; theme: Theme; compact: boolean }) {
   const tr = useText();
   const c = theme.colors; const t = text(c, compact);
-  const change = useQueueChange();
+  const change = useQueueChange(); const cache = useQueryClient();
   const q = view.queue;
   const times = [...new Set([...SWEEP_TIMES, q.sweepAt])].sort();
   const zoneFrom = view.clock.zoneFrom === "setting" ? "set here" : view.clock.zoneFrom === "device" ? "this device's" : "the host's";
@@ -431,7 +433,8 @@ function WhenSection({ view, theme, compact }: { view: BriefSettingsView; theme:
     </SettingsCard>
     <ZoneField view={view} zoneFrom={zoneFrom} busy={change.isPending} onChange={timeZone => change.mutate({ timeZone })} theme={theme} compact={compact} />
     <ChipGroup label="Workdays" hint={q.workdays ? "Set here." : "The zone's usual week."} options={WEEKDAYS.map(d => ({ value: d, label: d }))} value={q.workdays ?? usual}
-      onChange={days => change.mutate({ workdays: sameDays(days, usual) ? null : days as Weekday[] })} theme={theme} compact={compact} />
+      // null follows the zone, so it is these days only once the zone is known: while one is being saved, the days go as picked.
+      onChange={days => change.mutate({ workdays: sameDays(days, usual) && !settingUnsettled<QueueChange>(cache, briefSettingsKey, c => c.timeZone !== undefined) ? null : days as Weekday[] })} theme={theme} compact={compact} />
   </SettingsSection>;
 }
 const sameDays = (a: readonly string[], b: readonly string[]) => a.length === b.length && a.every(d => b.includes(d));

@@ -544,14 +544,6 @@ export default texts(() => ({
         "Brief card in chat or Home detail pane. Optimistic outcome label on the past card while the developer’s reply is being delivered."],
       "replyNotSent": ["Reply not sent",
         "Brief card in chat or Home detail pane. Error toast when the card reply fails to send."],
-      "addNote": ["Add note",
-        "Brief card in chat or Home detail pane. Button label; pressing opens an optional note field sent with the decision or Done."],
-      "addANoteSentWithDone": ["Add a note, sent with Done",
-        "Brief card in chat or Home detail pane. Accessible name of Add note; pressing opens a note sent with Done."],
-      "replyInstead": ["Reply instead",
-        "Brief card in chat or Home detail pane. Button label; pressing opens a reply field in place of marking Done."],
-      "writeAReplyInsteadOfDone": ["Write a reply instead of Done",
-        "Brief card in chat or Home detail pane. Accessible name of Reply instead; pressing opens the reply field."],
       "reply": ["Reply",
         "Brief card in chat or Home detail pane. Button label; pressing opens the card’s reply field."],
       "replyToThisCard": ["Reply to this card",
@@ -989,6 +981,7 @@ export default texts(() => ({
         "Question card, More context icon. Icon button accessible name identifying the question; pressing opens More context for this question. {{id}} is the question identifier."],
     },
 
+    compacting: ["Compacting…", "Home, a workspace row's line: the agent's conversation got too long, so it is being shortened to a summary (Claude Code's /compact). Nothing is needed from the developer. Keep it one or two words with the ellipsis."],
     quota: {
       resets: ["Waiting for provider quota · resets {{time}}", "Home, a row under Waiting on others: the agent's last turn stopped at its provider's usage limit (Claude, Codex). {{time}} is when the limit resets, a clock time, with a weekday when it isn't today."],
       unknown: ["Waiting for provider quota · reset time unknown", "Home, a row under Waiting on others: the agent's last turn stopped at its provider's usage limit, and Follow-up can't tell when the limit resets."],

@@ -26,8 +26,12 @@ paseo plugin install npm:paseo-follow-up
 ```
 
 Installing from Paseo's plugin list (`paseo plugin install tomgrin10/follow-up`, or Install on its page) works the same
-way: both get automatic updates, the Beta channel and rollback. The first update Follow-up installs on a plugin-list copy
-switches it to npm, keeping its settings and data, so later versions don't wait for the list's review.
+way: both get updates, the Beta channel and rollback. Follow-up tells you when a new version is out and you install it;
+it updates on its own only once you turn on Install automatically, in setup or Settings → General. The first update on a
+plugin-list copy switches it to npm, keeping its settings and data, so later versions don't wait for the list's review.
+
+npm and Paseo's plugin list are the supported installs. A Git URL isn't: the repository doesn't hold the built files. To
+run it from source, clone it, run `npm install` in the clone, then `paseo plugin install <folder>`.
 
 You need Paseo 0.15 or later and Node 22+ on the machine Paseo runs on; a signed-in GitHub CLI (`gh`) there is optional and turns on PR tracking, and a signed-in GitLab CLI (`glab`) does the same for [GitLab merge requests](#gitlab-merge-requests). It works with any agent Paseo runs. Then open
 Follow-up in Paseo's sidebar. A short setup says what Follow-up adds to your agents, chats and pull requests, checks
@@ -75,7 +79,7 @@ themselves. Where your team wants every GitHub comment written by a person, set 
 pushes the fix and never replies) or Off. Workflows in Settings → Pull requests → Shipping PRs bundle that with the merge
 method and review, one per repository, and a repository you can't merge in never asks you to. After it, the tasks an agent recorded come due when the PR merges, when it's deployed, a set number of days
 later or at a time you pick, and go back to the agent that owns them: verify it in production, reply in the Slack
-thread once it's live, check the numbers again next week. A task nobody touched for two weeks asks you once, in one "Still needed?" row for all of them: Keep or Drop each, and none is dropped without your answer. Work isn't done when the agent stops, or even when the PR merges. Merging
+thread once it's live, check the numbers again next week. A task nobody touched for two weeks asks you once, in one "Still needed?" row for all of them: Keep or Drop each, or press × to hide the row for 2 weeks or stop it asking. None is dropped without your answer. Work isn't done when the agent stops, or even when the PR merges. Merging
 and answering stay yours: see [what it never does on its own](#what-it-never-does-on-its-own).
 
 ### Every pull request you're on
@@ -128,9 +132,8 @@ answerable right there.
 ### An Assistant that knows all of it
 
 One agent with every workspace's context. Ask it anything from Home's search box, like "what's blocked on review?",
-and it answers or passes your words to the agent doing the work. A bigger job it moves to a new workspace of its own,
-tells you where it went, and tells you again when that work finishes or needs you. What it needs from you sits at the
-top of its panel, and an answer there, in its chat or from your phone settles it everywhere. It can re-rank the inbox too. Each morning it has a
+and it answers or passes your words to the agent doing the work. Bigger jobs run in their own workspace, and it tells
+you when they finish. What it needs from you is listed at the top of its panel. It can re-rank the inbox too. Each morning it has a
 message for your day: what changed since yesterday and your main tasks, each a click from its workspace. It also connects your tools
 for you: Set up has it find what your agents can already reach (Slack, Linear, your calendar), test each with one read,
 and add what's missing after you OK the exact change. Today's message shows the sources it read as logos, red or amber
@@ -142,15 +145,12 @@ send you pictures. Telegram bot chats are cloud chats, not end-to-end encrypted:
 the Assistant's words go there as written, from every workspace. Only the bot token is always cut out; anything else
 an agent writes, a secret included, goes as written unless a redaction rule rewrites it. Rules are off by default.
 
-Or, in beta, in a Slack DM with your own Slack app (off by default; turn it on in Settings → Agents → Slack). Settings shows
-the app's manifest. The app connects over Socket Mode, so the host needs no public address, and it answers one member,
-you, in one workspace. Answers come in the thread, decisions come with a button per option, and voice clips are
-transcribed with your dictation engine. AAC clips (Slack's phone apps) need ffmpeg on the host. The tokens go in as
-secrets through the Assistant, never typed into a chat.
+Or, in beta and off by default, in a Slack DM through your own Slack app: turn it on in Settings → Agents → Slack. It
+answers only you. [Slack setup and details](docs/channels.md#slack).
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/tomgrin10/paseo-follow-up/main/docs/screenshots/follow-up-frame-overseer-dark.png">
-  <img alt="Home with the Assistant selected: asked what's blocked on review, it names the two workspaces waiting and why" src="https://raw.githubusercontent.com/tomgrin10/paseo-follow-up/main/docs/screenshots/follow-up-frame-overseer-light.png">
+  <img alt="The Assistant's chat beside Today: it says what happened since yesterday, and asks whether to release billing today or tomorrow, with two options to pick from" src="https://raw.githubusercontent.com/tomgrin10/paseo-follow-up/main/docs/screenshots/follow-up-frame-overseer-light.png">
 </picture>
 
 ### Agents show their work, and you can ask them
@@ -263,14 +263,16 @@ click Install or approve an agent's request.
 
 ## Works well with
 
-Follow-up works fully on its own. Two more Paseo plugins make it nicer to use, and setup's last page (also in
-Settings → General) installs either with one click through Paseo's own plugin install:
+Follow-up works fully on its own. Three more Paseo plugins make it nicer to use, and setup's last page (also in
+Settings → General) installs each with one click through Paseo's own plugin install:
 
 - [Navigator](https://paseo.sh/plugins/tomgrin10/switcher): back and forward between Follow-up's pages, pull requests
   and workspaces, from arrows at the top of the sidebar, your mouse's side buttons or the keyboard.
 - [Smart Session](https://paseo.sh/plugins/tomgrin10/smart-session): long-running main agents save their task state and
   compact at a safe point, so they keep their place; its Session Guard pauses them at your plan's limit and resumes
   them after the reset.
+- [MCP Proxy](https://paseo.sh/plugins/lerenn/mcp-proxy), by lerenn: one place to connect and sign in to Linear, Slack
+  and other tools, for all your agents. It shows once Paseo's plugin list has a version that installs.
 
 A plugin you already have doesn't show, and nothing asks again. With the
 [Dictation](https://github.com/tomgrin10/paseo-dictation) plugin, Follow-up's text boxes get a mic too: answers,

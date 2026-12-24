@@ -17,6 +17,7 @@ import { HAND_LABEL, HAND_SOURCE, STRENGTHS, noteWho, type CompassNote, type Com
 import { PRIORITY_SOURCE_LABEL, type PrioritySourceKind } from "../shared/priorities";
 import { compassKey } from "./compass-settings";
 import { Field } from "./field";
+import { dateText } from "../shared/kept-intl";
 
 type View_ = {
   settings: { sources: CompassSource[] };
@@ -26,8 +27,8 @@ type View_ = {
 };
 
 const ordinal = (n: number) => `${n}${n % 100 >= 11 && n % 100 <= 13 ? "th" : ["th", "st", "nd", "rd"][n % 10] ?? "th"}`;
-const when = (iso: string) => new Date(iso).toLocaleString([], { weekday: "short", hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
-const dayOf = (d: string) => new Date(`${d}T12:00:00`).toLocaleDateString([], { weekday: "short", month: "short", day: "numeric" });
+const when = (iso: string) => dateText(new Date(iso), [], { weekday: "short", hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
+const dayOf = (d: string) => dateText(new Date(`${d}T12:00:00`), [], { weekday: "short", month: "short", day: "numeric" });
 const where = (p: Place | undefined) => !p ? null : p.kind === "conversation" ? (p.sub === "dm" ? "in your DM" : `in #${p.name}`) : `in ${p.name}`;
 const STRENGTH_LABEL = { high: "High", normal: "Normal", low: "Low" } as const;
 /** Dates the editor offers, relative to today: the words a person would use, as dates. */

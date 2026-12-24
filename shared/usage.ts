@@ -2,6 +2,7 @@ import { z } from "zod";
 import { resourcesSchema } from "./resources";
 import { ownWindowSchema } from "./usage-stats";
 import { lazySchema } from "./lazy-schema";
+import { dateText } from "./kept-intl";
 
 /**
  * Provider session limits at a glance (1.3.0-beta.2), read from the Smart Session plugin. One meter per provider
@@ -127,10 +128,10 @@ export function usageKey(usage: Usage | null): string {
 export function resetLabel(at: string | null, now: number): string | null {
   if (!at) return null;
   const d = new Date(at); const n = new Date(now);
-  const time = d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", hour12: false });
+  const time = dateText(d, [], { hour: "2-digit", minute: "2-digit", hour12: false });
   if (d.toDateString() === n.toDateString()) return time;
-  if (d.getTime() - now < 6 * 86_400_000) return `${d.toLocaleDateString([], { weekday: "short" })} ${time}`;
-  return d.toLocaleDateString([], { month: "short", day: "numeric" });
+  if (d.getTime() - now < 6 * 86_400_000) return `${dateText(d, [], { weekday: "short" })} ${time}`;
+  return dateText(d, [], { month: "short", day: "numeric" });
 }
 
 /** "Claude 5h 62% · 7d 41% · resets 14:10" (plus "· 40m old" when stale). */

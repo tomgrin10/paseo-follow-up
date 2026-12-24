@@ -2,6 +2,7 @@ import type { TreeCounts } from "./agent-tree";
 import { realPrError } from "./pr-error";
 import { z } from "zod";
 import { briefAsks, briefSchema, cardHoldsRow, BRIEF_KINDS, BRIEF_SOURCES, BRIEF_STATES, reviewersBriefPr, reviewersBriefWithdrawn } from "./brief";
+import { dateFormat, dateText } from "./kept-intl";
 export { reviewersBriefPr, reviewersBriefWithdrawn };
 import { agentMergesKey, developerMerges } from "./pr-workflow";
 import { parsePrKey, refOf, prRef, KEY_PREFIX_SOURCE } from "./forge";
@@ -18,6 +19,21 @@ export const REASONS = ["permission", "error", "paused", "ci", "review", "review
 export type Reason = typeof REASONS[number];
 /** Most urgent first. The displayed reason is the first unresolved one in this order. */
 export const reasonRank = (reason: Reason) => REASONS.indexOf(reason);
+
+export type InboxAgent = { id: string; workspaceId: string | null; parentAgentId?: string | null; parentServerId?: string | null };
+
+/** A local parent wins over a stale host label. Only an explicit miss (null), never a failed read
+ * (undefined), can establish that the parent is on another host. */
+export function inboxParent(child: InboxAgent, parent: InboxAgent | null | undefined, localServerId?: string | null): "subagent" | "delegated" | "independent" {
+  if (!child.parentAgentId?.trim() || child.parentAgentId === child.id) return "independent";
+  if (parent?.id === child.parentAgentId) {
+    if (parent.workspaceId === child.workspaceId) return "subagent";
+    return parent.workspaceId ? "delegated" : "independent";
+  }
+  const host = child.parentServerId?.trim();
+  const local = localServerId?.trim();
+  return parent === null && child.workspaceId && host && local && host !== local ? "delegated" : "independent";
+}
 
 const isoSchema = lazySchema(() => z.string());
 export const reasonEntrySchema = lazySchema(() => z.object({ reason: z.enum(REASONS), at: isoSchema, detail: z.string(), dedupeKey: z.string(),
@@ -45,7 +61,7 @@ export const entrySchema = lazySchema(() => z.object({
    * while the snooze it set (`set`) still stands: a flag that broke it since stays broken.
    */
   undo: z.object({ kind: z.enum(["sign_off", "snooze"]).default("sign_off"), seq: z.number().int(), prev: needsSchema.nullable(), prevSnooze: snoozeSchema.nullable().default(null), set: snoozeSchema.nullable().default(null), expires: isoSchema }).nullable().default(null),
-  /** D2: "Sign off · mute this turn". The next turn end is absorbed once. */
+  /** D2: "Sign off - mute this turn". The next turn end is absorbed once. */
   muteTurn: z.boolean().default(false),
   /**
    * The ask the developer dismissed (dismissing-anything-in-needs-you-sends-the-agent-nothing): a needs_you that states it
@@ -75,6 +91,12 @@ export const entrySchema = lazySchema(() => z.object({
    * gave for it, kept once known. Cleared by any message to the agent or its next turn end.
    */
   quota: z.object({ at: isoSchema, provider: z.enum(["claude", "codex"]), resetsAt: isoSchema.nullable().default(null) }).nullable().optional(),
+  /**
+   * The agent's full conversation is being compacted (a-full-conversation-is-compacted-never-retried), by Smart Session
+   * itself or because the developer asked: no card meanwhile. `turnId`: the turn that failed. `held`: the queue items
+   * that wait for it, null until the refused messages were read. server/full-conversations.ts ends it.
+   */
+  compacting: z.object({ /** The card pressed: each press sends its own. */ card: z.string().optional(), by: z.enum(["smart-session", "follow-up"]), turnId: z.string().nullable(), at: isoSchema, message: z.string(), held: z.array(z.string()).nullable().default(null) }).nullable().optional(),
 }));
 export type Entry = z.infer<typeof entrySchema>;
 
@@ -96,7 +118,7 @@ export const inboxStateSchema = lazySchema(() => z.object({
   batchUndo: z.object({ at: isoSchema, expires: isoSchema, entries: z.array(z.object({ agentId: z.string(), seq: z.number().int(), prev: needsSchema.nullable(), prevSnooze: snoozeSchema.nullable().default(null) })), unsorted: z.array(z.string()).nullable().default(null) }).nullable().default(null),
   /** Follow-up's own deliveries, written before sending, so its messages never count as the developer's. */
   ledger: z.array(z.object({ agentId: z.string(), messageId: z.string().nullable(), at: isoSchema,
-    /** "developer": a brief option or move the developer clicked. It counts as their message (design §6, F6). */
+    /** "developer": a brief option or move the developer clicked. It counts as their message (design section 6, F6). */
     /** "agent:<id>": a Follow-up action another agent took through its tools (agent parity). Never the developer's. */
     by: z.union([z.enum(["follow-up", "developer"]), z.string().regex(/^agent:[\w-]+$/)]).optional(),
     /** Set on an agent action's record (no message was sent), so the classifier never matches it to a message. */
@@ -129,6 +151,8 @@ export const emptyInbox = (): InboxState => inboxStateSchema.parse({ version: 1 
 
 export type InboxEvent =
   | { type: "turn_end"; outcome: "completed"; detail: string; delegated?: boolean;
+      /** An explicit ask (including the turn's open questions) needs a row even on a delegated agent. */
+      hasAsk?: boolean;
       /** F7: the agent said there is nothing for the developer (needs_you kind=done), or Paseo still shows it running. No finish flag. */
       quiet?: boolean;
       /** newest-brief-decides: the agent said so itself (needs_you kind=done), not only a still-running turn. */
@@ -141,7 +165,9 @@ export type InboxEvent =
   | { type: "turn_end"; outcome: "failed"; detail: string }
   | { type: "turn_end"; outcome: "canceled"; guard: "attention" | "waiting" | null; detail: string;
       /** Invariant 494: a failed turn the provider's usage limit stopped, on Session Guard's waiting path (no flag). */
-      quota?: { provider: "claude" | "codex"; resetsAt: string | null } }
+      quota?: { provider: "claude" | "codex"; resetsAt: string | null };
+      /** A full conversation Smart Session compacts by itself: the same quiet wait. */
+      compacting?: { turnId: string | null; message: string } }
   | { type: "message"; from: "tom" | "automation" }
   | { type: "permission"; requestId: string; detail: string }
   | { type: "permission_resolved"; requestId: string }
@@ -272,7 +298,7 @@ export function liveFlag<B extends { kind: string; state: string; questionIds?: 
   // it (Follow-up's own message, another agent, a schedule). Shown, not erased: the stored flag stays, and the next turn
   // end replaces it. A finish with a real ask or an open question still stands while the agent works.
   const outlived = finishOutlived(needs, brief, turnStartedAt);
-  // Its card goes with it: Home's detail and the chat drew "Finished · No ask stated" above a working agent.
+  // Its card goes with it: Home's detail and the chat drew "Finished - No ask stated" above a working agent.
   const outlivedCard = outlived && brief?.state === "open" && (!brief.at || brief.at < turnStartedAt);
   return { needs: withoutRunState(outlived ? withoutFinishBefore(needs, turnStartedAt) : needs, turnStartedAt), brief: stale || outlivedCard ? null : brief };
 }
@@ -294,7 +320,7 @@ export function withoutWithdrawnAsks<R extends Pick<InboxRow, "needs" | "brief">
 }
 /**
  * Whether a running agent's newer turn outlived this open brief, which asked nothing (no ask in words, no question):
- * every surface reads it as the turn before ("No ask was stated · the agent kept going"), never "Finished · No ask
+ * every surface reads it as the turn before ("No ask was stated - the agent kept going"), never "Finished - No ask
  * stated" above the work (a-running-agent-is-not-finished). The chat's card reads the stored brief, so it asks this
  * of the agent's inbox row.
  */
@@ -339,7 +365,7 @@ export function withoutRunState(needs: Needs | null, before?: string): Needs | n
 }
 
 /**
- * Apply one event to one agent's entry (design §2.3). Returns the next entry; the input is not mutated.
+ * Apply one event to one agent's entry (design section 2.3). Returns the next entry; the input is not mutated.
  * Throws StaleSignOff when a sign-off carries a seq that moved, so an offline replay never clears newer news.
  */
 /**
@@ -378,6 +404,10 @@ export function reduce(prev: Entry, event: InboxEvent, now: string): Entry {
       // Invariant 494: only the newest turn end says whether the agent waits on its provider's quota.
       if (event.outcome === "canceled" && event.quota) e.quota = { at: now, provider: event.quota.provider, resetsAt: event.quota.resetsAt };
       else if (e.quota) e.quota = null;
+      // A second refusal while Smart Session is at it changes nothing; any other turn end says the compaction is over.
+      if (event.outcome === "canceled" && event.compacting) e.compacting ??= { by: "smart-session", turnId: event.compacting.turnId, at: now, message: event.compacting.message, held: null };
+      // Follow-up's own ends only by what its /compact did (server/full-conversations.ts), never by another turn's end.
+      else if (e.compacting && (event.outcome === "failed" || event.outcome === "completed" && e.compacting.by !== "follow-up")) e.compacting = null;
       if (event.outcome === "completed") {
         // #1, #1b. D2 mute absorbs one finish; "Don't flag finishes" and D3 delegated agents skip it.
         if (e.muteTurn) { e.muteTurn = false; break; }
@@ -390,7 +420,7 @@ export function reduce(prev: Entry, event: InboxEvent, now: string): Entry {
           break;
         }
         if (!e.enable_finish_flags) break;
-        if (event.delegated && !e.lastTomMessageAt) break;
+        if (event.delegated && !event.hasAsk && !e.lastTomMessageAt) break;
         flag("finished", event.detail, "finished");
       } else if (event.outcome === "failed") flag("error", event.detail, "error"); // #2
       else if (event.guard === "attention") flag("paused", event.detail, "paused"); // #3b -> #7
@@ -537,7 +567,7 @@ export function age(iso: string | null | undefined, now: number): string {
  * offset, including across a daylight-saving change between now and then.
  */
 function zonedAt(now: Date, timeZone: string, dayOffset: number, hour: number): Date {
-  const parts = (t: Date) => Object.fromEntries(new Intl.DateTimeFormat("en-US", { timeZone, hourCycle: "h23", year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", second: "2-digit" })
+  const parts = (t: Date) => Object.fromEntries(dateFormat("en-US", { timeZone, hourCycle: "h23", year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", second: "2-digit" })
     .formatToParts(t).map(p => [p.type, Number(p.value)])) as Record<string, number>;
   const offset = (t: Date) => { const p = parts(t); return Date.UTC(p.year, p.month - 1, p.day, p.hour, p.minute, p.second) - Math.floor(t.getTime() / 1000) * 1000; };
   const today = parts(now);
@@ -616,9 +646,9 @@ export function wakeLabel(snooze: Snooze, now: number): string {
   if (!Number.isFinite(at.getTime())) return "";
   const sameDay = new Date(now).toDateString() === at.toDateString();
   const next = new Date(now); next.setDate(next.getDate() + 1);
-  const time = at.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", hour12: false });
+  const time = dateText(at, [], { hour: "2-digit", minute: "2-digit", hour12: false });
   // "Tomorrow 09:00" reads back as "tomorrow 09:00", not the weekday the developer has to work out.
-  return sameDay ? time : next.toDateString() === at.toDateString() ? `tomorrow ${time}` : `${at.toLocaleDateString([], { weekday: "short" })} ${time}`;
+  return sameDay ? time : next.toDateString() === at.toDateString() ? `tomorrow ${time}` : `${dateText(at, [], { weekday: "short" })} ${time}`;
 }
 
 /** An optimistic action queued while the host was unreachable. */
@@ -658,7 +688,7 @@ export const inboxRowSchema = lazySchema(() => z.object({
   seq: z.number().int(),
   muteTurn: z.boolean(),
   enable_finish_flags: z.boolean(),
-  /** The open or collapsed brief's one-liner, so every surface says the same thing (§4). */
+  /** The open or collapsed brief's one-liner, so every surface says the same thing (section 4). */
   brief: z.object({ kind: z.enum(BRIEF_KINDS), source: z.enum(BRIEF_SOURCES), state: z.enum(BRIEF_STATES), ask: z.string(), questionIds: z.array(z.string()).optional(), at: z.string().optional(),
     /** An add-reviewers brief's PR, so the client withdraws it with the PR's reviewers flag (`withoutWithdrawnAsks`). */ prKey: z.string().optional() }).nullable().optional(),
   /** When the agent's current turn started, if the worker saw it start (status invariant running-is-not-stale). */
@@ -667,11 +697,13 @@ export const inboxRowSchema = lazySchema(() => z.object({
   backgroundWork: z.number().int().positive().optional(),
   /**
    * Invariant 494: the agent's last turn stopped at its provider's usage limit. Home lists it under Waiting on others
-   * ("Waiting for provider quota · resets 15:40"), never Needs you or Catch up. `hint`: the quiet Smart Session line.
+   * ("Waiting for provider quota - resets 15:40"), never Needs you or Catch up. `hint`: the quiet Smart Session line.
    */
   quota: z.object({ provider: z.enum(["claude", "codex"]), resetsAt: z.string().nullable(), hint: z.enum(["none", "settings", "readme"]) }).nullable().optional(),
+  /** Its full conversation is being compacted: the row says "Compacting" and asks nothing. */
+  compacting: z.boolean().optional(),
   /**
-   * The main agent's load (docs/coordination.md section 3), only while its agent-started turns in the last hour are at
+   * The main agent's load (docs/coordination.md section 3), only while its messages from agents in the last hour are at
    * or above `threshold`: those turns' start times and the rest's (ms). The line counts them on its own clock, so the
    * phrase leaves on time with no new read.
    */

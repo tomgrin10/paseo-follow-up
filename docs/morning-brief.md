@@ -16,7 +16,26 @@ build on Dispatch's dialog and actions; every source the proxy can reach and Ask
 
 ## The sweep
 
-- **What it reads:** for each state type that counts as the queue (Triage, Backlog, Todo, In Progress by default),
+- **Every Linear server** (`every-linear-server-feeds-the-queue`, invariant 1228): the sweep reads every server that
+  matches the Linear recipe and isn't turned off in Settings → Sources, side by side and in name order, so the order the
+  host lists them in never matters. The recipe is the tools' shape, never a name: a `list_issues` that takes `assignee`
+  and a `get_issue` that takes `id`, neither needing an input the sweep doesn't send (`sends`). A code host's
+  `list_issues` that wants a repository isn't one. Their issues are one queue, which AI priority, Compass and the brief read as before.
+  - **One issue, once:** an issue is its organization (from its link, with the address when that isn't linear.app) and key (`issueId`). Two connections to one
+    organization count it once; two organizations' ENG-42 are two issues. Where only a key fits and two issues share it
+    (a row's Remove, a line's id), the name is `<organization>/<key>` (`refsOf`).
+  - **Its own server:** each issue keeps the server that listed it (`source`). Its pages' cursors, the lookup when it
+    leaves and the developer's user id are that server's. With several servers, Start… sends Dispatch the issue's link,
+    which is read on the server that listed it (`serverOf`); a typed key still goes to the first server.
+  - **One server fails:** the others refresh, and its issues stay as they were last read whole, never as "left". The
+    sweep says it is partial and names the server; Settings → Sources shows each server's own read. A server the host
+    stops listing is treated the same while it is still set up there (`SourceDirectory.configured`), for at most
+    `QUEUE.logDays`. Turned off or removed, its issues go without a line each. A server's first whole read is where its
+    changes start, so its issues aren't all "new".
+  - **Finding them:** a discovery older than `MISS_REDISCOVER_MS` is asked again before a sweep (not on the agent
+    reader, whose morning check does it), so a server that connected later is read.
+  - A workspace holds an issue by its key alone, so a workspace on one organization's ENG-42 counts for the other's too.
+- **What it reads:** on each server, for each state type that counts as the queue (Triage, Backlog, Todo, In Progress by default),
   `linear:list_issues {assignee: "me", state, orderBy: "createdAt", limit: 25, fields: QUEUE_FIELDS}`, following the
   cursor until Linear says there is no next page. Pages stay at 25 because mcpproxy cuts replies near 20 k characters.
   A queue of 150 costs about 7 reads. **By creation time, never update time:** an issue updated while the sweep walks
@@ -24,7 +43,7 @@ build on Dispatch's dialog and actions; every source the proxy can reach and Ask
   doesn't move. (Dispatch's list keeps `updatedAt`: it reads one page, not a walk.)
 - **A cut-off page** (`parseIssuePage(...).whole` false: the JSON didn't parse and only whole issues were salvaged) is
   read again with 10, then 5 issues. Still cut off, the sweep is partial: its end can't be trusted.
-- **Bounded:** at most `QUEUE.pagesMax` (40) pages across every state. Past that the sweep is partial ("1000+ issues").
+- **Bounded:** at most `QUEUE.pagesMax` (40) pages across every state on one server. Past that the sweep is partial ("1000+ issues").
 - **Issues that left:** an issue in the last complete sweep that is missing now gets one `get_issue` (the most urgent
   `QUEUE.lookupsMax`, 20, a sweep) to say why: done, canceled, reassigned (to whom), moved to a state that isn't the
   queue, or gone. The rest read "left your queue".
@@ -32,12 +51,13 @@ build on Dispatch's dialog and actions; every source the proxy can reach and Ask
   means the walk missed it (a page that moved under it). It goes back into this sweep with the lookup's facts, and
   nothing is logged for it beyond what really changed. "Assigned to the developer" is exact, not a name match: the
   lookup asks for `assigneeId`, compared with the developer's Linear user id from `linear:get_user {query: "me"}`
-  (read-only; one call, only in a sweep that has issues to look up, then cached in `linear-queue.json` as `viewer`).
+  (read-only; one call a server, only in a sweep that has issues to look up, then cached in `linear-queue.json` under
+  `sources`).
   With no viewer id (the read failed) the issue reads as left, as before.
 - **Who opened it and when:** QUEUE_FIELDS asks for `createdAt`, `createdBy` and `createdById`; the snapshot keeps them
   as `createdAt`, `creator` and `creatorId` (null in a snapshot from before). They are display only: the diff compares
   priority, due and state as before, so the first sweep that reads them logs nothing. The queue screen says "opened by
-  you" when `creatorId` is the cached `viewer` (a sweep reads `get_user` once when it has creators and no viewer yet),
+  you" when `creatorId` is the cached viewer id on the issue's own server (a sweep reads `get_user` once when it has creators and no viewer yet),
   the creator's name otherwise, and only the age with no creator known. Ages are relative under two weeks ("today",
   "yesterday", "5 days ago"), else a date ("Oct 14", with the year when it isn't this year); the exact date and time are
   the desktop tooltip and part of the row's accessibility label. `linear_queue` returns the same fields per issue, plus
@@ -276,8 +296,8 @@ it as "Today so far".
 | Turn on | Ready: what your day reads: a switch per source (on for what passed a test, with its tested line), Build today's message (sets the switches, regenerates today's message, finishes setup) | `set_compass` dry run of `inputs.on` only |
 
 Apply and Cancel, I signed in and Finish sign-in tell the Assistant what happened in one line, so it carries on (tests
-again after a sign-in or a connect). Connect targets Claude Code only: reads go through Claude Code
-([Sources](#sources)), so a server added to Codex alone wouldn't be read.
+again after a sign-in or a connect). Connect targets Claude Code only: that is where a new server is
+added, whichever CLI reads the ones already there ([Sources](#sources)).
 
 **setup-changes-config-only-after-confirm** (invariant 340): nothing changes the developer's agent config without their
 Apply on the exact command shown, or an agent's confirmed `source_connect` (a stdio command also needs their Approve,
@@ -423,7 +443,8 @@ error.
 
 **Discovery:** the host's tool list (every read-only tool: its server, name, description and input schema) and its
 server list (each server's own state). The tool list is read the first time any reader
-needs a tool, and again only when Settings → Morning brief opens, on Check sources again and once on a workday morning
+needs a tool, and again only when Settings → Morning brief opens, on Check sources again, before a sweep when it is over 10 minutes
+old (another Linear server may have connected since) and once on a workday morning
 after the sweep time (`BriefSources.tick`, from the worker's loop: `the-brief-has-one-timer`). The RPCs answer at once
 from what is known; a check or a Retry runs after the reply and the card polls every 1.5 s until it's done.
 
@@ -444,6 +465,15 @@ is listed under "more Follow-up can't read", folded, with no switch. On the agen
 aren't listed yet is folded there too ("more not read"), with a switch: turning it on lists its tools (one fast-model
 turn), and an Ask source found that way stays off until previewed. The developer's own chat id is read
 from the chat tool's description at run time.
+
+**A read through Codex needs no model** (`a-read-needs-no-model`, `server/cli-reads.ts`): `codex app-server` lists its
+servers' tools and makes each read itself, with the sign-in it already has; Follow-up never reads its tokens. No turn
+starts. The developer's Codex hooks and the servers not being read are off for the run (a plugin's too:
+`switchedOff`; one with a dot in its name stays on, and a Codex that refuses reads with all of them on). A round's reads share one run (`runCodex`), each call with its own time, so
+one that hangs or fails costs only itself; then Codex's input is closed and it ends its servers before it is killed. A
+check lists Codex's servers again each time, and opening Settings lists a new one once, for `VIEW_LIST_MS` (10 s) at
+most, Codex's start included, since neither takes a model. A server that didn't start keeps its last listing and its row says why
+(`listError`); its reads go on, since a failed listing isn't the server's own health.
 
 **Only reads** (`sources-are-read-only`): `SourceDirectory` is the one place that reads: `mcpproxy call` is always
 `tool-read`, and the agent reader's grant is the one planned tool; never a tool whose name has a write shape
@@ -471,7 +501,7 @@ that was down when the worker first asked is found once it's back. A failed disc
 **Health per source:** `ok`; `sign-in` (the server waits for an OAuth sign-in, in its host's words: a claude.ai
 connector is connected in claude.ai's Connectors settings, a Claude Code server with /mcp, an mcpproxy one through
 mcpproxy, since a headless host can't open a browser); `failed` (not connected, quarantined, or the last read's one
-line, with Retry; a sign-in row has Check again and the command to copy); `off` (turned off here, in mcpproxy, or a Codex-only server: "Reads need Claude Code or mcpproxy."). The last read is the newest of the ranker's run (chat,
+line, with Retry; a sign-in row has Check again and the command to copy); `off` (turned off here, in mcpproxy, or a Pi-only server: Follow-up can't read through Pi yet). The last read is the newest of the ranker's run (chat,
 calendar, mail, GitHub; `ranker.json` keeps each failed source's line), the sweep (Linear) and a Retry. A source turned
 off is skipped by the ranker (shown as off, not failed) and by Compass.
 
@@ -485,14 +515,24 @@ per source (Q5). Each ask, on a workday morning after the sweep time (`BriefSour
 preview and on Retry:
 
 1. **Plan.** A fast model (the Summaries role in Settings → Agents, Claude Haiku by default: simple AI jobs run on fast
-   models) sees that server's read-only tools, names, descriptions and inputs with their types, trimmed
-   (`askPlanPrompt`), and proposes at most `ASK.calls` (3) reads for what needs the developer today. The plan is kept in
-   `morning-brief.json` (`sources.plans`) and reused for `ASK.planMs` (a week) while the server's tools hash the same,
-   so most mornings are reads plus one model call.
-2. **Check.** Every call is validated (`validateCall`): the tool is one of that server's read tools (a write it proposes
-   is refused), each argument is one its schema takes, of its type, strings capped, and every required one is there. A
-   cached plan is checked again against the tools as they are now.
+   models) sees that server's read-only tools, names, descriptions and inputs with their types and allowed values, trimmed
+   (`askPlanPrompt`), and proposes at most `ASK.calls` (3) reads for what needs the developer today. When a tool needs an
+   id that another of its tools gives (a tracker with several sites), the model first names up to `ASK.lookups` (2) calls
+   whose replies it wants to see, once; Follow-up makes them and shows it the replies. It gets `ASK.turns` (3) turns in
+   all, and a refused answer goes back to it with why.
+2. **Check.** Every call, a lookup's too, is validated (`validateCall`): the tool is one of that server's read tools (a
+   write it proposes is refused), each argument is one its schema takes, of its type, strings capped, and every required
+   one is there. An id must be one a reply holds, or one that stands in the text of the server's own read tools
+   (`toStep`): code finds it, so a made-up id is never sent. After a look, an address in any argument must be one a
+   reply or that text has, exactly (`madeUpAddress`), so nothing the model read can leave in a link it wrote. When the id can't be had, the row says which input is missing ("search_items needs siteId,
+   and none of its other tools gave it.").
 3. **Read.** Valid calls run through `SourceDirectory.callTool` (`tool-read`, 20 s each).
+
+   The plan is kept as steps (`shared/source-plan.ts`: each call as the model wrote it, and where each value came from) in `morning-brief.json`
+   (`sources.stepPlans`) and reused for `ASK.planMs` (a week) while the server's tools hash the same, checked again against
+   the tools as they are now. So most mornings are the reads, with today's times, plus one model call. When a read that
+   takes an id from a lookup fails, the lookups run again with no model, and the read once more if the id changed; an id
+   the new reply no longer gives is planned again, once.
 4. **Items.** A second short call turns the replies into at most `ASK.items` (5) items `{title, why, url, due}`,
    validated (`validateItems`): a link is kept only when a reply carries it verbatim, a due date only when it reads as one.
 
@@ -512,12 +552,12 @@ the model does with them, a call still has to pass validation and a link still h
 
 | | Reads | Model calls |
 | --- | --- | --- |
-| A morning sweep of 150 issues | about 7, plus up to 20 for issues that left (and one `get_user`, once ever) | 0 |
+| A morning sweep of 150 issues (per Linear server) | about 7, plus up to 20 for issues that left (and one `get_user`, once ever) | 0 |
 | The ranker | none of its own (it reads the snapshot) | unchanged |
 | This week's plan | none of its own: it arrives with Compass's read | 0; a new link's title is the ranker's daily plan read |
 | Chat, calendar, mail (in the ranker's run) | 2 chat, 1 calendar, 1 mail (off by default) | 0 |
 | Discovery | 2 calls: on Settings open, Check sources again and once a workday morning | 0 |
 | The daily message | none of its own: the round's reads (on the agent reader, one turn for the round) | 1 fast call a day for the asks, only when the chat read found messages; one more per Regenerate |
-| An Ask source (each one turned on) | at most 3, once a workday morning | 1 (the items), plus 1 when its plan is made (weekly, or when its tools change); about 3 k tokens |
+| An Ask source (each one turned on) | at most 3, once a workday morning; at most 2 lookups more when it is planned or a read that needs one fails | 1 (the items), plus 1 when its plan is made (weekly, or when its tools change), 3 at most when it has to look something up; about 3 k tokens each |
 
 Idle, the queue costs one file stat per 15 s tick. Tests: `tests/linear-queue.test.ts`, `tests/ranker.test.ts`, `tests/morning-brief.test.ts`, `tests/brief-sources.test.ts`, `tests/ask.test.ts`.

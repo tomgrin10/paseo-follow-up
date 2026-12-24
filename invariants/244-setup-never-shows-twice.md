@@ -1,7 +1,6 @@
 244. **Setup never shows twice** (`setup-never-shows-twice`). Setup's popup opens only when the host says setup is under
-   way and nobody put it away, never while either is unknown: no host answer yet, or this device's saved Close still
-   loading (`setupPopup` with `closed` undefined, `setupClosed` in `client/setup-ui.ts`; the phone's device document
-   arrives after the first paint). Close is the host's (`close` in `applyOnboarding`, `onboarding.json` `closed`), so a
+   way and nobody put it away, never before the host has answered (`setupPopup` with `view` undefined).
+   Close is the host's (`close` in `applyOnboarding`, `onboarding.json` `closed`), so a
    Close on one device holds on every device. A finished or skipped setup goes back to under way only on an explicit
    restart (Set up Follow-up again, or an agent's confirmed `set_onboarding restart`), which records `reopenedAt`;
    `start`, `step` and `close` never reopen it, and closing a reopened setup without finishing it puts the host back as

@@ -52,16 +52,23 @@ stop.
    Main's `scale-drift` must not stand on an unconfirmed step: `node scripts/scale-probe.mjs --release-check` passes a
    green one that saw no step, and treats a step (scale-drift warns and its `scale-drift-probe` job ran) or a red one as
    suspect until a same-runner paired probe (`.github/workflows/scale-probe.yml`, main against `SCALE_PROBE_BASE`) reads
-   it, with the verdict `scale-drift-judge.yml` gives (`driftJudgement`, drift-is-judged-by-its-probe). Cross-runner level alone clears; a confirmed step, or a probe that can't
-   decide within `PROBE_WAIT_MIN` (45 min; a release runs under a 5300 s timeout; its probe goes first in the probe slots, invariant 1176), refuses (`SKIP_DRIFT_OK="<why>"` only when the step is understood;
+   it, with the verdict `scale-drift-judge.yml` gives (`driftJudgement`, drift-is-judged-by-its-probe). Cross-runner level alone clears; a confirmed step refuses. When the probe can't
+   tell yet, or isn't read within `PROBE_WAIT_MIN` (45 min; a release runs under a 5300 s timeout; its probe goes first in the probe slots, invariant 1176), more pairs
+   start (about `PROBE_ROUND_MIN` min a round, at most `PROBE_ROUNDS`, plus one top-up when pairs were lost): a beta (`--version`) goes on and says so, an rc or a stable exits 3 and is rerun, and after
+   `PROBE_MAX_PAIRS` undecided pairs it goes on with the numbers in its log and on the drift alert (a-probe-says-when-it-cant-tell) (`SKIP_DRIFT_OK="<why>"` only when the step is understood;
    confirm-drift-with-a-paired-probe).
+   Still short of `PROBE_MAX_PAIRS` pairs after the top-up: nothing more starts by itself, and a rerun reads the same pairs.
+   Start more by hand, `node scripts/scale-probe.mjs --start --head <sha>` (the refusal prints it with the sha), and release
+   again once that run is done, or use `SKIP_DRIFT_OK`. Fewer than `PROBE_PAIRS` pairs read and none coming is no verdict, so
+   it stops a beta too.
 2. **Notes come in two tiers.**
    - **A beta** gets no CHANGELOG section. Its fragments stay in `changes/` for the next stable or rc, and its GitHub
      release shows them as they are.
    - **Pick the version right before releasing, and keep the notes short** (AGENTS.md, "Versioning" and "Release
      notes"). Run `npm run release:version` to get the version; a minor or major goes to Tom as an rc with its
      notes (see Permission). After an rc it prints the rc's own version (`2.6.0` once `v2.6.0-rc.N` is tagged and
-     `v2.6.0` isn't), never one counted past the section the rc wrote. Features ship in a minor, never a patch, and a minor or patch gets one intro line and
+     `v2.6.0` isn't), never one counted past the section the rc wrote. The same goes for any curated section with no tag
+     yet, unless it's a patch and a feature note is pending: that makes a minor. Features ship in a minor, never a patch, and a minor or patch gets one intro line and
      at most 6 bullets; a minor may add up to 3 screenshots (image lines, not counted toward its characters). A minor
      that carries a lot may instead go by area: one `###` heading per area (at most 9), 1 to 5 bullets each, under 4500
      characters, up to 6 screenshots under the areas they show (AGENTS.md, "Release notes").
@@ -92,6 +99,9 @@ stop.
      images that still show the current UI? Fold a new capability into the section it belongs to, in the README's
      own words. It stays a general front page, never release notes: no version numbers, no "new", no changelog
      lists, and it cuts what is stale. The README ships in the npm package, so fix it in a PR before the tag.
+   - **Check the newest agent CLIs** for a stable or an rc, and before a pin in `scripts/agent-pins.json` moves:
+     `npm run check:newest-agents` installs the newest Claude Code, Codex, Pi and OpenCode into a temp folder and fails
+     with the tool's name when one of them offers an AI job a tool (about 30 s, no credentials).
    - `check:notes` also fails when a stable version or an rc has no section for the version it carries. Never edit a released
      section, except to fix wording.
 3. **For a beta, render every kept scene once** on the VM, before its notes images are picked. Run each scene on its own, so no
