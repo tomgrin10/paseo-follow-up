@@ -490,6 +490,7 @@ export const PARITY: Record<string, { tools: readonly string[]; note?: string } 
   "follow.set-linked-items": { tools: ["set_linked_items", "link_item", "unlink_item"] },
   // What agents show in the workspace view (client/shown-cards.tsx, docs/cards.md).
   "follow.cards": { tools: ["workspace_cards"] },
+  "follow.endpoint-key": { exempt: "The MCP endpoint's key typed into Settings' masked box goes to the worker only (invariant 930: no secret passes through an agent). An agent sets the endpoint with set_compass inputs.endpoint and the path of a key file." },
   "follow.slack-token": { exempt: "A Slack token typed into Settings' masked box goes to the worker only, and Change there drops it again (invariant 930: no secret passes through an agent). An agent connects with slack_act connect and the files request_secrets wrote." },
   "follow.secret-reveal": { exempt: "A given secret's eye and Copy return its value to the developer's screen only (invariant 1020, and invariant 930: no value reaches an agent). The agent that gave it has its store path from show_card's reply; any agent reads that path with workspace_cards and uses the file by path." },
   "follow.card-act": { tools: ["card_action", "show_card"], note: "The card's ⋯ menu: Remove (with Undo) and Keep are card_action's remove, undo, keep and unkeep; the card's own agent removes it with show_card remove: true and keeps it current by showing it again." },

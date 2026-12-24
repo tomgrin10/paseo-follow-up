@@ -4,11 +4,11 @@ import { join } from "node:path";
 import { z } from "zod";
 import type { ReadTool, Upstream } from "../shared/brief-sources";
 import {
-  isWriteShaped, LISTING_SYSTEM, listedTools, listingPrompt, listingReplySchema, mergeFound, parseClaudeMcpList, parseCodexMcpList, parsePiMcpConfig, parsePiMcpList, parseReaderStream, piHasMcpList, plannedResults,
+  isWriteShaped, LISTING_SYSTEM, listedTools, listingPrompt, listingReplySchema, mergeFound, parseClaudeMcpList, parseCodexMcpList, parsePiMcpConfig, parsePiMcpList, parseReaderStream, piHasMcpList, piReadsItself, plannedResults,
   READ_SYSTEM, readPrompt, toolPrefix, type FoundServer,
 } from "../shared/source-hosts";
 import { childEnv, parseJsonReply, spawnJob, type AiJobs, type Runner } from "./ai-jobs";
-import { codexReads, codexTools, type CliCall, type CliResult } from "./cli-reads";
+import { claudeReads, codexReads, codexTools, NoDirectReads, piFlat, piReads, piTools, type CliCall, type CliResult } from "./cli-reads";
 import { refusedCalls, withGuard, type ToolGrant } from "./job-guard";
 import { claudeEndpoint } from "./job-models";
 import { JsonFileStore } from "./json-file-store";
@@ -21,12 +21,13 @@ import { englishText } from "../shared/i18n";
  * without mcpproxy. The servers are the ones the developer's own agent CLIs list, asking only the harnesses that are on
  * in Paseo's provider settings (every one Follow-up knows while Paseo's providers aren't read yet): `claude mcp list`,
  * which includes the claude.ai connectors; `codex mcp list --json`; `pi mcp list --json` on Pi 0.99+, else
- * pi-mcp-adapter's own config file. Each comes with its CLI's own health. Only Claude Code's servers are read: Codex
- * and Pi have no per-call guard Follow-up can put on a read yet, so theirs are listed with a line saying so. What tools a server has comes from one
- * guarded fast-model turn per new server (`source-list`), kept in `source-tools.json`; a read is one guarded turn
- * (`source-read`) whose result is taken from Claude Code's event stream (`tool_use_result`), never from the model's
- * words. Both turns run through the AI-jobs runner (the hourly ceiling, the usage record, the job guard): `outside`,
- * always Claude (the servers are Claude Code's), on the Summaries role's model when that role is Claude, else Haiku.
+ * pi-mcp-adapter's own config file. Each comes with its CLI's own health. Each CLI makes
+ * the reads of its own servers itself, with no turn and no model (a-read-needs-no-model, server/cli-reads.ts), and
+ * Codex and Pi list their servers' tools the same way. Two things still take one guarded fast-model turn, both on
+ * Claude Code: listing a new server's tools (`source-list`, kept in `source-tools.json`), and a read when its version
+ * can't make one itself (`source-read`), whose result is taken from the event stream (`tool_use_result`), never from
+ * the model's words. Both turns run through the AI-jobs runner (the hourly ceiling, the usage record, the job guard):
+ * `outside`, always Claude, on the Summaries role's model when that role is Claude, else Haiku.
  * Nothing here creates a Paseo agent or wakes one, and with mcpproxy installed none of it runs (its host wins).
  *
  * Nothing runs unset (nothing-runs-unset): a background caller lists only servers the developer turned on, and reads
@@ -54,8 +55,10 @@ export const LIST_MAX_AGE_MS = 24 * 60 * 60_000;
 export const LIST_BATCH = 4;
 /** How long opening Settings may wait for one new server's tools; Check sources again waits longer. */
 export const VIEW_LIST_MS = 10_000;
-/** A Pi-only server: Pi has no per-call guard Follow-up can put on a read yet. */
-export const piOnly = (): string => englishText().settings.sourceHosts.piOnly;
+/** A Claude Code that says it can't make a read itself is asked again after this: it may have been updated. */
+export const CLAUDE_AGAIN_MS = 24 * 60 * 60_000;
+/** A server only an older Pi lists: that Pi can't make a read without a model. */
+export const piTooOld = (): string => englishText().settings.sourceHosts.piTooOld;
 /** The harnesses (Paseo provider ids) whose MCP servers the reader can list. */
 export const HARNESSES = ["claude", "codex", "pi"] as const;
 
@@ -80,6 +83,9 @@ const streamReplySchema = z.object({
 });
 type StreamReply = z.infer<typeof streamReplySchema>;
 
+const CLI_READS = { claudeReads, codexReads, codexTools, piReads, piTools };
+export type CliReads = typeof CLI_READS;
+
 export type AgentReaderDeps = {
   jobs: AiJobs;
   store: SourceToolsStore;
@@ -95,9 +101,8 @@ export type AgentReaderDeps = {
    * while Paseo's providers aren't read yet: then every harness Follow-up knows is asked. Absent: every harness.
    */
   harnesses?: () => Promise<ReadonlySet<string> | null>;
-  /** Codex's own reads, with no model (server/cli-reads.ts); tests pass fakes. */
-  codexTools?: typeof codexTools;
-  codexReads?: typeof codexReads;
+  /** The reads each CLI makes itself, with no model (server/cli-reads.ts); tests pass fakes. */
+  cli?: Partial<CliReads>;
   /** Pi's agent folder, where pi-mcp-adapter keeps its config (PI_CODING_AGENT_DIR, else ~/.pi/agent). */
   piAgentDir?: string;
   /** Where Claude Code keeps user-scoped servers (`~/.claude.json`), so a read can load them under `--setting-sources ""`. */
@@ -158,7 +163,7 @@ export class AgentReader {
         asked("codex") ? ask("codex", ["mcp", "list", "--json"], parseCodexMcpList).catch(() => null) : null,
         asked("pi") ? this.piServers().catch(() => null) : null,
       ]);
-      this.codexServers = codex ?? [];
+      this.names = { claude: claude ?? [], codex: codex ?? [], pi: pi ?? [] };
       const servers = mergeFound(claude ?? [], codex ?? [], pi ?? []);
       this.found = { at: this.now(), servers };
       return servers;
@@ -173,6 +178,7 @@ export class AgentReader {
   private async piServers(): Promise<FoundServer[] | null> {
     let version: string;
     try { version = await this.d.run("pi", ["--version"], 15_000); } catch (e) { if (missing(e)) return null; throw e; }
+    this.piOld = !piReadsItself(version);
     if (piHasMcpList(version)) {
       try { return parsePiMcpList(await this.d.run("pi", ["mcp", "list", "--json"], 30_000)); } catch (e) {
         const stdout = (e as { stdout?: unknown })?.stdout;
@@ -190,27 +196,28 @@ export class AgentReader {
     const [servers, file] = await Promise.all([this.servers(fresh), this.d.store.read()]);
     return servers.map(s => {
       const listed = file.servers[s.name];
-      const note = s.host === "pi" ? piOnly() : this.listErrors.get(s.name) ?? (listed ? (listed.tools.length ? null : "Only has tools that change things, so the brief stays away.") : FOUND_NOT_LISTED);
+      const old = s.host === "pi" && this.piOld;
+      const note = old ? piTooOld() : this.listErrors.get(s.name) ?? (listed ? (listed.tools.length ? null : "Only has tools that change things, so the brief stays away.") : FOUND_NOT_LISTED);
       return { name: s.name, host: s.host, connector: s.connector, enabled: true, connected: s.state === "connected", authenticated: s.state !== "sign-in", oauth: s.state === "sign-in", quarantined: false,
-        action: s.state === "sign-in" ? "login" : s.state === "pending" ? "pending" : null, summary: note, listError: this.listErrors.get(s.name) ?? null, tools: listed?.tools.length ?? 0, listed: s.host === "pi" || !!listed };
+        action: old ? "pending" : s.state === "sign-in" ? "login" : s.state === "pending" ? "pending" : null, summary: note, listError: this.listErrors.get(s.name) ?? null, tools: listed?.tools.length ?? 0, listed: old || !!listed };
     });
   }
 
   /**
-   * The read tools of every connected Claude Code and Codex server. A server not listed yet is listed (one turn per
+   * The read tools of every connected server. A server not listed yet is listed (one turn per
    * LIST_BATCH servers) when `list` is "all" (Check sources again), or when it's one they turned on ("wanted").
-   * "none" (viewing: Settings opening) takes no turn, so viewing never spends. Codex lists its own servers with no turn:
+   * "none" (viewing: Settings opening) takes no turn, so viewing never spends. Codex and Pi list their own servers with no turn:
    * a check asks those again each time, so a changed tool is seen the same day, and viewing asks a new one once, for
    * VIEW_LIST_MS at most: one that failed waits for the developer's check.
    */
   async tools(opts: { fresh?: boolean; list: ListScope; trigger?: UsageTrigger }): Promise<ReadTool[]> {
-    const servers = (await this.servers(opts.fresh)).filter(s => s.host !== "pi" && s.state === "connected");
+    const servers = (await this.servers(opts.fresh)).filter(s => s.state === "connected" && !(s.host === "pi" && this.piOld));
     const file = await this.d.store.read();
     const wanted = opts.list === "wanted" ? await this.d.wanted() : null;
     // The developer's Check sources again also lists again a server kept with no tools: an empty listing may be a turn
     // that never loaded the server, not a server with only write tools, and only an explicit action spends on it.
     const stale = (name: string) => { const l = file.servers[name]; return !l || (opts.list === "all" && opts.fresh && (!l.tools.length || cacheAge(this.now(), Date.parse(l.at)) > LIST_MAX_AGE_MS)); };
-    const free = (s: FoundServer) => s.host === "codex" && !!opts.fresh;
+    const free = (s: FoundServer) => s.host !== "claude" && !!opts.fresh;
     const due = opts.list === "none" ? servers.filter(s => free(s) && !file.servers[s.name] && !this.listErrors.has(s.name)) : servers.filter(s => (stale(s.name) || free(s)) && (!wanted || wanted.has(s.name)));
     if (due.length) await (this.listing ??= this.list(due.map(s => s.name), opts.trigger ?? (opts.list === "all" ? "developer" : "background"), opts.list === "none" ? VIEW_LIST_MS : undefined).finally(() => { this.listing = null; }));
     const now = await this.d.store.read();
@@ -227,10 +234,10 @@ export class AgentReader {
     if (due.length) await this.list(due, trigger);
   }
 
-  /** Codex says its servers' tools itself: no turn. A server that didn't answer keeps what was listed before. */
-  private async listCodex(names: string[], timeoutMs?: number): Promise<void> {
+  /** Codex and Pi say their servers' tools themselves: no turn. A server that didn't answer keeps what was listed before. */
+  private async listItself(host: "codex" | "pi", names: string[], timeoutMs?: number): Promise<void> {
     try {
-      const { tools, errors } = await (this.d.codexTools ?? codexTools)(names, { timeoutMs });
+      const { tools, errors } = await this.cli[host === "pi" ? "piTools" : "codexTools"](names, { others: this.names[host], timeoutMs });
       const at = new Date(this.now()).toISOString();
       const listed = names.filter(s => !errors[s]);
       if (listed.length) await this.d.store.mutate(f => { for (const s of listed) f.servers[s] = { at, tools: tools.filter(t => t.server === s) }; });
@@ -239,9 +246,9 @@ export class AgentReader {
   }
 
   private async list(all: string[], trigger: UsageTrigger, timeoutMs?: number): Promise<void> {
-    const codex = new Set((await this.servers()).filter(s => s.host === "codex").map(s => s.name));
-    const [mine, names] = [all.filter(n => codex.has(n)), all.filter(n => !codex.has(n))];
-    if (mine.length) await this.listCodex(mine, timeoutMs);
+    const hosts = new Map((await this.servers()).map(s => [s.name, s.host]));
+    await Promise.all((["codex", "pi"] as const).map(async host => { const mine = all.filter(n => hosts.get(n) === host); if (mine.length) await this.listItself(host, mine, timeoutMs); }));
+    const names = all.filter(n => !["codex", "pi"].includes(hosts.get(n) ?? ""));
     for (let i = 0; i < names.length; i += LIST_BATCH) {
       const batch = names.slice(i, i + LIST_BATCH);
       try {
@@ -261,16 +268,16 @@ export class AgentReader {
    * the same call's result for READ_REUSE_MS; `fresh` (a Retry, the developer's own read) never does.
    *
    * A morning is one read (invariant 324, a-morning-is-one-read): reads asked within ROUND_GATHER_MS of each other
-   * gather into ONE `source-read` turn (the morning round's Linear pages, chat, calendar and Compass reads together);
+   * gather into ONE run of each CLI (the morning round's Linear pages, chat, calendar and Compass reads together);
    * each caller still gets its own call's result. The same call asked twice in a round is made once.
    */
   async read(server: string, tool: string, args: Record<string, unknown>, opts: { reason: string; timeoutMs: number; fresh?: boolean; trigger: UsageTrigger }): Promise<string> {
     if (isWriteShaped(tool)) throw new Error(`${tool} changes things, so Follow-up never calls it.`);
     const s = (await this.servers()).find(x => x.name === server);
     if (!s) throw new Error(`${server} isn't listed by your agent CLI any more.`);
-    if (s.host === "pi") throw new Error(piOnly());
+    if (s.host === "pi" && this.piOld) throw new Error(piTooOld());
     const name = toolPrefix(server) + tool;
-    if (s.host === "claude" && await this.reachesAnother(server, tool)) throw new Error(`${tool} could be read as another server's tool, so Follow-up doesn't call it.`);
+    if (this.reachesAnother(s.host, server, tool)) throw new Error(`${tool} could be read as another server's tool, so Follow-up doesn't call it.`);
     // The server's own name: `a.b` and `a_b` are one in `name`, and one server's reply is never another's.
     const key = JSON.stringify([s.host, server, tool, args]);
     const kept = this.reads.get(key);
@@ -285,31 +292,43 @@ export class AgentReader {
     return result;
   }
 
-  /**
-   * Claude Code calls a tool by one flat name, so server `a.b`'s tool is also server `a_b`'s, and server `a`'s tool
-   * `b__x` is also server `a__b`'s `x`. Such a call is never made (a-reply-leads-only-to-its-own-server).
-   */
-  private async reachesAnother(server: string, tool: string): Promise<boolean> {
-    const mine = toolPrefix(server);
-    return (await this.servers()).some(o => o.host === "claude" && o.name !== server && toolPrefix(o.name).length >= mine.length && (mine + tool).startsWith(toolPrefix(o.name)));
-  }
-
   private rounds = 0;
   private round: { n: number; calls: GatheredRead[] } | null = null;
   private openRound(): { n: number; calls: GatheredRead[] } {
     const round = { n: ++this.rounds, calls: [] as GatheredRead[] };
-    setTimeout(() => { if (this.round === round) this.round = null; void this.runCodex(round.calls.filter(c => c.host === "codex")); void this.runRound(round.calls.filter(c => c.host !== "codex")); }, this.d.gatherMs ?? ROUND_GATHER_MS);
+    setTimeout(() => { if (this.round === round) this.round = null; for (const host of HARNESSES) void this.runHost(host, round.calls.filter(c => c.host === host)); }, this.d.gatherMs ?? ROUND_GATHER_MS);
     return round;
   }
-  /** What Codex itself listed last, a server Claude Code lists too included: a read switches off the ones it doesn't read. */
-  private codexServers: readonly FoundServer[] = [];
-  /** A round's reads of Codex's servers, made by Codex in one run with no model (a-read-needs-no-model). */
-  private async runCodex(calls: GatheredRead[]): Promise<void> {
+  /** What each CLI itself listed last, a server two of them list included: a read switches off the ones it doesn't read. */
+  private names: Record<FoundServer["host"], readonly FoundServer[]> = { claude: [], codex: [], pi: [] };
+  /** Pi here is older than its own reads (piReadsItself): its servers are listed with a line saying to update it. */
+  private piOld = false;
+  /** Until then Claude Code's reads are the guarded turn: the one here couldn't make a read itself. */
+  private claudeTurnsUntil = 0;
+  private get cli(): CliReads { return { ...CLI_READS, ...this.d.cli }; }
+  /**
+   * Claude Code and Pi call a tool by one flat name, so server `a.b`'s tool is also server `a_b`'s, and server
+   * `a`'s tool `b__x` is also server `a__b`'s `x`. Such a call is never made: nothing meant for one server may reach another (a-reply-leads-only-to-its-own-server).
+   */
+  private reachesAnother(host: FoundServer["host"], server: string, tool: string): boolean {
+    if (host === "codex") return false;
+    const flat = (s: string, t: string) => host === "pi" ? piFlat(s, t) : toolPrefix(s) + t;
+    return this.names[host].some(({ name: o }) => o !== server && flat(o, "").length >= flat(server, "").length && flat(server, tool).startsWith(flat(o, "")));
+  }
+  /**
+   * One CLI's reads of a round, made by the CLI in one run with no model (a-read-needs-no-model). Only a Claude Code too
+   * old for that falls back to the guarded reader turn; Codex and Pi have none, so an old one says to update it.
+   */
+  private async runHost(host: FoundServer["host"], calls: GatheredRead[]): Promise<void> {
     if (!calls.length) return;
+    if (host === "claude" && this.now() < this.claudeTurnsUntil) return this.runRound(calls);
+    const planned = calls.map((c): CliCall => ({ server: c.server, tool: c.tool, args: c.args, timeoutMs: c.timeoutMs }));
     try {
-      this.settle(calls, await (this.d.codexReads ?? codexReads)(calls.map((c): CliCall => ({ server: c.server, tool: c.tool, args: c.args, timeoutMs: c.timeoutMs })),
-        { others: this.codexServers, onResult: (i, r) => this.settle([calls[i]], [r]) }));
+      const onResult = (i: number, r: CliResult) => this.settle([calls[i]], [r]);
+      this.settle(calls, host === "claude" ? await this.cli.claudeReads(planned, { command: this.d.claude, env: childEnv({}), mcp: await this.mcpConfig([...new Set(calls.map(c => c.server))]), onResult })
+        : await this.cli[host === "pi" ? "piReads" : "codexReads"](planned, { others: this.names[host], onResult }));
     } catch (e) {
+      if (host === "claude" && e instanceof NoDirectReads) { if (e.old) this.claudeTurnsUntil = this.now() + CLAUDE_AGAIN_MS; return this.runRound(calls); }
       const error = e instanceof Error ? e : new Error(String(e));
       for (const c of calls) c.reject(error);
     }
@@ -326,8 +345,8 @@ export class AgentReader {
     });
     for (const [k, v] of this.reads) if (cacheAge(this.now(), v.at) >= READ_REUSE_MS) this.reads.delete(k);
   }
+  /** The guarded reader turn, for a Claude Code that can't make a read itself. */
   private async runRound(calls: GatheredRead[]): Promise<void> {
-    if (!calls.length) return;
     const planned = calls.map(c => ({ name: c.name, args: c.args }));
     // The developer's own read in the round makes the turn theirs in the usage record.
     const trigger = calls.find(c => c.trigger !== "background")?.trigger ?? "background";
