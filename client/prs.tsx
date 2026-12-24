@@ -1236,6 +1236,11 @@ function SortLabel({ ctx, section }: { ctx: RowCtx; section: Section }) {
   </View>;
 }
 
+/** What the merge queue says to do about a PR it can't land (invariant 1235), whole: a row is where it's acted on. */
+function NextLine({ theme, compact, text }: { theme: Theme; compact: boolean; text: string }) {
+  return <Text numberOfLines={3} style={{ color: theme.colors.foreground, fontSize: compact ? 13 : 12, lineHeight: compact ? 18 : 16 }}>{text}</Text>;
+}
+
 function WideRow({ ctx, row, first, grid, section, rail, }: { ctx: RowCtx; row: Row; first: boolean; grid: Grid; section: string;
   /** Its place on its stack's rail (shared/pr-stacks.ts `railLinks`), when it is in a stack. */ rail?: { up: boolean; down: boolean } }) {
   const { cols, widths, hoverAction } = grid;
@@ -1298,6 +1303,7 @@ function WideRow({ ctx, row, first, grid, section, rail, }: { ctx: RowCtx; row: 
           {(draft || !!word.text || !!row.stack || p.threads.total > 0) && <MetaDot theme={theme} />}
           <Text numberOfLines={1} style={{ flexShrink: 1, minWidth: 0, color: c.foregroundMuted, fontSize: 12, lineHeight: 16 }}>{rowSubLine(row, inbox.oneRepo || grid.repo, inbox.matchedBy?.get(row.key))}</Text>
         </View>
+        {!!row.next && <NextLine theme={theme} compact={false} text={row.next} />}
         {failed && <FailLine ctx={ctx} row={row} />}
       </View>
       {grid.repo && <Text numberOfLines={1} style={{ width: REPO_W, color: c.foregroundMuted, fontSize: 12 }}>{p.repo}</Text>}
@@ -1358,6 +1364,7 @@ function NarrowRow({ ctx, row, first, section, rail }: { ctx: RowCtx; row: Row; 
       <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
         <Text numberOfLines={compact ? 2 : 1} style={{ color: merged ? c.foregroundMuted : c.foreground, fontSize: compact ? 15 : 13, lineHeight: compact ? 20 : 18, fontWeight: row.unread ? "600" : "500" }}>{p.title}</Text>
         <MetaLine ctx={ctx} row={row} section={section} />
+        {!!row.next && <NextLine theme={theme} compact={compact} text={row.next} />}
         {ctx.outcomes[row.key]?.phase === "failed" && <FailLine ctx={ctx} row={row} />}
         {/* A phone's button goes under the text: beside it, it took the width the approval and the status need. */}
         {under && <View style={{ flexDirection: "row", marginTop: 4 }}><ActionCell ctx={ctx} row={row} show /></View>}
@@ -1657,6 +1664,8 @@ function ActionsRow({ ctx, row, state, dock = false }: { ctx: RowCtx; row: Row; 
     {rerun}
     {!!row.word.url && <Text accessibilityRole="link" onPress={() => ctx.openLink(row.word.url!)} style={{ color: c.foregroundMuted, fontSize: compact ? 13 : 12, textDecorationLine: "underline" }}>{tr("prs.queue.openQueue")}</Text>}
   </View>;
+  // The queue's next step right under its line, on a PR it can't land (invariant 1235).
+  const nextLine = row.next ? <NextLine theme={theme} compact={dock || compact} text={row.next} /> : null;
   // The review button (invariant 384): Approve split with Request changes… and Comment…, Submit review · N once written.
   const reviewTarget = { key: row.key, repo: p.repo, headSha: p.headSha, url: p.url, mine: row.mine, review: row.section === "review", open: p.state === "OPEN" };
   const reviewOn = forgeActs(p.repo, "approve") && p.state === "OPEN" && (row.section === "review" || !!row.reviewing);
@@ -1669,6 +1678,7 @@ function ActionsRow({ ctx, row, state, dock = false }: { ctx: RowCtx; row: Row; 
   const stacked = !review && !!workspace && docked.some(b => b.title.length > 16);
   if (dock) return <View style={{ gap: 8 }}>
     {stateWord}
+    {nextLine}
     {waiting && <WaitingLine theme={theme} compact waiting={waiting} />}
     {(docked.length > 0 || workspace || review) && <View style={{ flexDirection: stacked ? "column" : "row", gap: 8 }}>
       {review}
@@ -1680,6 +1690,7 @@ function ActionsRow({ ctx, row, state, dock = false }: { ctx: RowCtx; row: Row; 
     {review}
     {buttons.map(b => <Button key={b.title} theme={theme} kind={b.primary ? "primary" : "secondary"} icon={b.icon} title={b.title} loading={spins(b)} disabled={busy} onPress={b.run} />)}
     {stateWord}
+    {nextLine && <View style={{ flexBasis: "100%" }}>{nextLine}</View>}
     <View style={{ flex: 1 }} />
     {/* Together, so a narrow pane cuts the waiting line short instead of pushing Open workspace to its own row. */}
     {(waiting || workspace) && <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "flex-end", gap: 4, flexGrow: 1, flexBasis: waiting ? 260 : "auto", minWidth: 0 }}>

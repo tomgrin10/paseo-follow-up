@@ -1,3 +1,6 @@
+import { StoppedPrompts } from "./server/stopped-prompts";
+import { endsOnStoppedPrompt } from "./shared/stopped-prompt";
+import type { TurnEntry } from "./shared/turn-rows";
 import { FullConversations } from "./server/full-conversations";
 import { smartHandles, type RowEntry } from "./shared/full-conversation";
 import { conversationFull, refusesNothing } from "./shared/full-words";
@@ -57,7 +60,7 @@ import { buildHome, followUpLog, lastWorkdayEnd, raisedLeads, type Workstream } 
 import { arrangeHome, needsNow, parseHomeView } from "./shared/home-arrange";
 import { filterOf } from "./shared/filters";
 import { workspaceNow } from "./shared/now";
-import { assistantAlerts, liveNeedItems, needsYou } from "./shared/attention";
+import { assistantAlerts, liveNeedItems, needsYou, queueFixing } from "./shared/attention";
 import { homeReplies, issueRef, repliedAt, replyKey } from "./shared/item-reply";
 import { replyReader, sendReply, type ItemReplyDeps } from "./server/item-reply";
 import { stableMessageId } from "./server/delivery";
@@ -183,6 +186,7 @@ import { turnPrint } from "./server/outside-runs/turn-print";
 import { maintainTasks, type NudgeReceipt } from "./shared/task-due";
 import { PrWorkflowStore } from "./server/pr-workflow";
 import { LabelQueues } from "./server/label-queues";
+import { QueueNext } from "./server/queue-next";
 import { anyNoReview, commandName, handsMergeBack, mayLabel, reviewRules } from "./shared/pr-workflow";
 import { applyChange, configReviewRules, emptyPrWorkflowConfig, mergeMethodFor, noReviewRepos } from "./shared/workflows";
 import { gitProjectRepo } from "./server/daemon";
@@ -487,6 +491,9 @@ export default function contribute(host: PluginServerContext) {
   void labelQueues.load();
   labelQueues.onChanged = repo => { github.fullReadNext(repoKey(repo)); prInboxKept?.queueChanged(); };
   github.labelQueues = labelQueues;
+  const queueNext = new QueueNext(githubApi());
+  queueNext.onChanged = () => prInboxKept?.queueChanged();
+  github.queueNext = queueNext;
   workspaceRepos = gateway.workspaceRepos;
   prWorkflow.paths = async () => {
     const paths = new Map<string, string[]>();
@@ -878,6 +885,12 @@ export default function contribute(host: PluginServerContext) {
   const alerts = new Alerts(directory, store, callAlertPlugin, Date.now, writeHealth);
   const queue = new MessageQueue(directory, { deliverTo: (target, text, messageId, by, images, from) => gateway.deliverTo(target, text, messageId, by, images, from), arrived: (agentId, messageId, since, marker) => gateway.arrivedMessage(agentId, messageId, since, marker), probe: () => gateway.probe() }, { health: writeHealth, images: imageStore });
   engine.attachQueue(queue);
+  // a-stopped-prompt-is-not-a-failed-turn: the message that never ran, as a row with Resend.
+  const stoppedPrompts = new StoppedPrompts({
+    entries: agentId => withDaemon(async client => (await client.fetchAgentTimeline(agentId, { direction: "tail", limit: 200, projection: "canonical", timeout: 10_000 })).entries as TurnEntry[]),
+    keyOf: agentId => gateway.directory.cached(agentId)?.workspaceId ?? `agent:${agentId}`,
+    park: item => queue.park(item),
+  });
   // a-full-conversation-is-compacted-never-retried, and a-refused-message-is-told.
   const smartCompactions = () => readSharedJson(join(paseoHome, "plugin-data/smart-session/compactions.json"), raw => raw).catch(() => null);
   const fullConversations = new FullConversations({
@@ -891,6 +904,7 @@ export default function contribute(host: PluginServerContext) {
   // alone marks Follow-up's turn (sentTurn). A delivery confirmed late never clears a turn that runs now.
   queue.onSent = (items, to, recovered) => {
     if (!to) return;
+    if (!recovered) stoppedPrompts.sent(items, to);
     fullConversations.sent(items);
     const turn = sentTurn(items, { recovered, running: runningTurns.has(to) });
     if (turn === "own") { if (!recovered) repairTurns.delete(to); void noteInUse(to).catch(() => undefined); }
@@ -2548,8 +2562,8 @@ export default function contribute(host: PluginServerContext) {
   };
   const prWorkflowView = async (fresh = false) => {
     // Check again asks the repositories whose main takes pushes from an app only what merges there (invariant 1234).
-    if (fresh) await settleWithin(Promise.allSettled([...await prWorkflowRepos()].filter(r => labelQueues.asked(r)).map(r => labelQueues.detect(r, true))), 5_000);
-    const [merges, access, queues] = await Promise.all([repoMerges(), repoAccess(), repoQueues()]); return prWorkflow.view(await prWorkflowRepos(), fresh, repo => merges.get(repo)?.value ?? null, repo => access.get(repo)?.canMerge ?? null, repo => { const read = queues.get(repo)?.value; return read && read.from !== "setting" ? read : labelQueues.known(repo); }, repo => labelQueues.likely(repo)); };
+    if (fresh) await settleWithin(Promise.allSettled([...await prWorkflowRepos()].filter(r => labelQueues.asked(r) || prWorkflow.queueSetting(r)?.kind === "label").map(r => labelQueues.detect(r, true))), 5_000);
+    const [merges, access, queues] = await Promise.all([repoMerges(), repoAccess(), repoQueues()]); return prWorkflow.view(await prWorkflowRepos(), fresh, repo => merges.get(repo)?.value ?? null, repo => access.get(repo)?.canMerge ?? null, repo => { const read = queues.get(repo)?.value; return read && read.from !== "setting" ? read : labelQueues.known(repo); }, repo => labelQueues.likely(repo), repo => labelQueues.others(repo)); };
   handle(rpc.prWorkflowRpc, async ({ refresh }) => {
     await requireReady();
     const view = await prWorkflowView(!!refresh);
@@ -2669,6 +2683,7 @@ export default function contribute(host: PluginServerContext) {
       known: repo => { const setting = prWorkflow.queueSetting(repo); return setting ? resolveQueue({ setting, graphite: false, found: labelQueues.known(repo) }) : labelQueues.known(repo); },
       want: repo => { const setting = prWorkflow.queueSetting(repo); if (!setting || needsCheck(setting)) labelQueues.want(repo); },
     },
+    queueNext, queueFixingOf: async (workspaceId, key) => { const w = (await store.snapshot()).workspaces.find(x => x.id === workspaceId); return !!w && queueFixing(w, key); },
     // Invariant 1234.3: only in a No review repository, and never a PR handed back.
     agentMayMerge: async key => { const p = (await store.snapshot()).workspaces.filter(w => !w.archived).flatMap(w => w.prs).find(x => samePrKey(x.key, key)); return mayLabel(p ?? { repo: repoOfKey(key) }); },
     queueFor: async (repo, found) => {
@@ -4909,6 +4924,7 @@ export default function contribute(host: PluginServerContext) {
     // 111), and a dormant workspace becomes active again.
     server.on("agent.turn_started", async event => {
       turnStartedAt.set(event.agent.id, Date.now());
+      stoppedPrompts.turnStarted(event.agent.id, event.turnId ?? null);
       if (event.turnId) { startedTurns.set(event.agent.id, event.turnId); runningTurns.set(event.agent.id, event.turnId); }
       engine.outsideTurnStarted(event.agent.id);
       await ready;
@@ -4983,8 +4999,12 @@ export default function contribute(host: PluginServerContext) {
     server.on("agent.turn_ended", async (event, { paseo, signal }) => {
       if (!event.turnId || runningTurns.get(event.agent.id) === event.turnId) runningTurns.delete(event.agent.id);
       repairTurns.delete(event.agent.id);
+      const settled = stoppedPrompts.turnEnded(event.agent.id, event.outcome, event.turnId ?? null);
       await ready;
       if (stopped || loadError) return;
+      await settled.catch(error => console.warn(`[follow-up] couldn't look up a stopped message: ${error instanceof Error ? error.message : String(error)}`));
+      // This turn goes on, so nothing failed: no hold, no stopped recovery, and an ask still waits for its answer.
+      if (endsOnStoppedPrompt(event.outcome)) { gateway.markDirty(event.agent.id); return; }
       const interruption = event.outcome.kind === "canceled" || event.outcome.kind === "failed" ? { turnId: event.turnId, at: new Date().toISOString(), kind: event.outcome.kind } : null;
       const assigned = (await store.snapshot()).workspaces.find(w => w.enable_tracking && w.batches.some(b => b.recipientAgentId === event.agent.id && b.tasks.every(t => t.kind === "inventory") && ["sending", "sent", "uncertain"].includes(b.state)));
       if (assigned) {
@@ -5002,8 +5022,8 @@ export default function contribute(host: PluginServerContext) {
       const guarded = !!interruption && await sessionGuardOwnsInterruption(event.agent.id, interruption).catch(() => false);
       // Only the developer's Stop holds (shared/status.ts cancelCause): a turn already replaced by a newer one (the
       // developer's or another agent's message), a /compact, or a closed or reloaded session never does.
-      const started = startedTurns.get(event.agent.id);
-      const newerTurn = !!started && started !== event.turnId;
+      // Asked when the hold is written: the turn that took this one's place can start during the reads here.
+      const newerTurn = () => { const started = startedTurns.get(event.agent.id); return !!started && started !== event.turnId; };
       // Smart Session's own record of a /compact it just delivered: the canceled turn was that compaction.
       const compaction = event.outcome.kind === "canceled" && await compactionJustDelivered(event.agent.id, Date.parse(interruption!.at)).catch(() => false);
       // Invariant 247: a cancel right after Follow-up's own send to this agent is that send's, never the developer's Stop.

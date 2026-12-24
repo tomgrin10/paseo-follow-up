@@ -83,7 +83,7 @@ test("a-send-never-clones-the-whole-state: a turn event touches only its own wor
   const saved = (await store.snapshot()).workspaces;
   const before = copies();
   await turnStarted(store, { id: "a3", workspaceId: "w3" }, "new");
-  await turnEnded(store, "a5", { kind: "canceled", reason: "user" }, "t5", null, { interruption: { turnId: "t5", at: new Date(clock).toISOString(), kind: "canceled" }, guarded: false, newerTurn: false, compaction: false });
+  await turnEnded(store, "a5", { kind: "canceled", reason: "user" }, "t5", null, { interruption: { turnId: "t5", at: new Date(clock).toISOString(), kind: "canceled" }, guarded: false, newerTurn: () => false, compaction: false });
   assert.equal(copies() - before, 0, "whole-state store.mutate calls for turn events");
   const after = (await store.snapshot()).workspaces;
   assert.equal(after[3].hold, null, "the superseded hold lifted");

@@ -20,8 +20,9 @@ import {
   needsYourReview, patchLines,
 } from "../shared/pr-inbox";
 import { AGENTS_ASK, type ReviewComments } from "../shared/pr-workflow";
-import { blockedByDesign, coveredBelow, hasLabel, inQueue, labelQueue, NO_QUEUE, queueCheckOf, queueEventsOf, resolveQueue, splitQueueCheck, type RepoQueue } from "../shared/merge-queue";
-import { inboxQueueState } from "../shared/pr-inbox";
+import { blockedByDesign, coveredBelow, hasLabel, inQueue, labelQueue, NO_QUEUE, queueCheckOf, queueEventsOf, queueStuck, resolveQueue, splitQueueCheck, type RepoQueue } from "../shared/merge-queue";
+import type { QueueNext } from "./queue-next";
+import { inboxQueueState, mergesStack } from "../shared/pr-inbox";
 import type { Actor } from "../shared/actor";
 import { WriteBehind } from "./write-behind";
 import { afterWrite, writeSlot, WRITE_KEEP_MS } from "../shared/pr-undo";
@@ -354,6 +355,10 @@ export type PrInboxDeps = {
    * detection; and `want`, which reads a repository behind the page when a PR there is blocked and nothing says why.
    */
   labelQueues?: { known(repo: string): RepoQueue | null; want(repo: string): void };
+  /** What a label queue says to do about a PR it can't land, once read (invariant 1235). */
+  queueNext?: Pick<QueueNext, "of">;
+  /** Whether the PR's workspace has its agent on what the queue says (`queueFixing`). */
+  queueFixingOf?: (workspace: string, key: string) => boolean | Promise<boolean>;
   /** Whether an agent may add a label queue's label to this PR (`mayLabel`, invariant 1234.3). */
   agentMayMerge?: (key: string) => boolean | Promise<boolean>;
   /** Whether a GitHub repository ships through Graphite (Shipping PRs): its rows carry `graphite`, so Copy link copies Graphite's page. */
@@ -836,6 +841,8 @@ export class PrInbox {
     return settled.map(p => {
       const number = byKey.get(prKey(p));
       if (number) p = { ...p, queueAbove: number };
+      const next = this.d.queueNext?.of({ repo: p.repo, number: p.number, head: p.headSha, queue: p.queue, state: inboxQueueState(p, this.now()) });
+      if (next) p = { ...p, queueNext: next };
       if (!blockedByDesign(p.queue)) {
         // Blocked with nothing on the PR to say why: its repository may merge through an app of its own.
         if (p.queue?.kind !== "github" && p.state === "OPEN" && !p.draft && p.canMerge && p.blockedBy === RULES_BLOCK && (p.decision === "approved" || p.decision === "none")) this.d.labelQueues?.want(p.repo);
@@ -861,12 +868,14 @@ export class PrInbox {
   }
   /** Each tracked PR's queued repair, read now (a send or a new repair moves it between reads of GitHub). */
   private async withRepairs(prs: InboxPr[]): Promise<InboxPr[]> {
-    if (!this.d.repairOf && !this.d.optionalChecks && !this.d.trackedChecks) return prs;
+    if (!this.d.repairOf && !this.d.optionalChecks && !this.d.trackedChecks && !this.d.queueFixingOf) return prs;
     return Promise.all(prs.map(async p => {
       const workspace = p.workspace;
       if (!workspace) return p;
       const key = prKeyOf(p.repo, p.number);
       p = await this.withTrackedChecks(p, workspace, key);
+      const fixing = queueStuck(inboxQueueState(p, this.now())) && !!await Promise.resolve(this.d.queueFixingOf?.(workspace, key)).catch(() => false);
+      if (fixing !== !!p.queueFixing) { const { queueFixing: _q, ...rest } = p; p = fixing ? { ...rest, queueFixing: true } : rest; }
       const repair = this.d.repairOf ? await Promise.resolve(this.d.repairOf(workspace, key)).catch(() => null) : null;
       // Add to repairs from the pane (invariant 222): its failing optional checks, from the workspace's stored read.
       const optional = this.d.optionalChecks ? await Promise.resolve(this.d.optionalChecks(workspace, key)).catch(() => null) : null;
@@ -1046,7 +1055,8 @@ export class PrInbox {
     const results: { key: string; state: string; result: string; reviewers?: string[]; undo?: boolean }[] = [];
     const failedStacks = new Set<string>();
     // A merge acts once per stack, on the top PR it reaches: the chain base→top merges in one githubExecute.
-    const targets = action === "merge" ? plan.runs.filter((r, i) => { const next = plan.runs[i + 1]; return !next || inbox.stacks.get(next.key)?.id !== inbox.stacks.get(r.key)?.id; }) : plan.runs;
+    const stacked = mergesStack(action, plan.runs.map(r => inbox.rows.get(r.key)?.pr));
+    const targets = stacked ? plan.runs.filter((r, i) => { const next = plan.runs[i + 1]; return !next || inbox.stacks.get(next.key)?.id !== inbox.stacks.get(r.key)?.id; }) : plan.runs;
     // Send fix sends each workspace's queued message once, however many of its PRs were picked.
     const sentFix = new Map<string, { state: "submitted" | "failed" | "uncertain"; result: string }>();
     for (const run of targets) {
@@ -1087,7 +1097,7 @@ export class PrInbox {
         results.push({ key: run.key, state: "failed", result });
         continue;
       }
-      const chain = action === "merge" ? plan.runs.filter(r => (inbox.stacks.get(r.key)?.id ?? r.key) === stack) : [run];
+      const chain = stacked ? plan.runs.filter(r => (inbox.stacks.get(r.key)?.id ?? r.key) === stack) : [run];
       const prs = chain.map((r, i) => asPr(r.key, i ? chain[i - 1]!.key : null));
       const heads = Object.fromEntries(chain.map(r => [r.key, r.head]));
       for (const r of chain) this.put(r.key, batch, { batch, action, state: "running", result: "", at: this.now() });
@@ -1118,11 +1128,11 @@ export class PrInbox {
           continue;
         }
         // A label queue's label went on the top PR alone, so that one row's Undo takes the whole stack out again.
-        const undo = action === "merge" && out.state === "submitted" && out.merge === "queued" && r === chain.at(-1) && labelQueue(inbox.rows.get(r.key)?.pr.queue);
+        const undo = stacked && out.state === "submitted" && out.merge === "queued" && r === chain.at(-1) && labelQueue(inbox.rows.get(r.key)?.pr.queue);
         this.put(r.key, batch, { batch, action, state: out.state, result: out.result, at: this.now(), ...(out.state === "submitted" && out.merge === "queued" ? { queued: true } : {}), ...(out.state === "submitted" && out.merge === "requested" ? { requested: true } : {}), ...(undo ? { undo: true } : {}), ...(action === "add_reviewers" && out.state === "submitted" && who.length ? { reviewers: who } : {}) });
         results.push({ key: r.key, state: out.state, result: out.result, ...(action === "add_reviewers" && out.state === "submitted" && who.length ? { reviewers: who } : {}), ...(undo ? { undo: true } : {}) });
         const slot = writeSlot(action);
-        if (slot && (action !== "merge" || undo) && out.state === "submitted") this.writes.set(`${r.key}|${slot}`, { key: r.key, action, reviewers: who, at: this.now(), ...(out.from ? { from: out.from } : {}) });
+        if (slot && (!stacked || undo) && out.state === "submitted") this.writes.set(`${r.key}|${slot}`, { key: r.key, action, reviewers: who, at: this.now(), ...(out.from ? { from: out.from } : {}) });
       }
       if (action === "dequeue" && out.state === "submitted") this.clearJoined(run.key, inbox);
       if (out.state !== "submitted") failedStacks.add(stack);

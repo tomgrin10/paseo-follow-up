@@ -5,7 +5,7 @@ import { cacheAge } from "../shared/cache-age";
 import { clipText } from "../shared/clip-text";
 import { forgeOf } from "../shared/forge";
 import { lazySchema } from "../shared/lazy-schema";
-import { LIKELY_LABELS_MAX, repoQueueSchema, type RepoLabel, type RepoQueue } from "../shared/merge-queue";
+import { LIKELY_LABELS_MAX, queueOthersSchema, repoQueueSchema, type QueueOthers, type RepoLabel, type RepoQueue } from "../shared/merge-queue";
 import { repoKey } from "../shared/reviewers";
 import type { GithubApi } from "./github-api";
 import { withGithub } from "./github-usage";
@@ -49,6 +49,8 @@ export const detectionSchema = lazySchema(() => z.object({
   queue: repoQueueSchema.nullable(),
   /** Labels that may be the queue's, best first, for Settings' list. Never added by Follow-up. */
   likely: z.array(z.string().max(100)).max(LIKELY_LABELS_MAX).default([]),
+  /** The same for its other two labels: needs a person, fast-track. */
+  others: queueOthersSchema.optional(),
 }));
 export type Detection = z.infer<typeof detectionSchema>;
 
@@ -68,6 +70,15 @@ export function likelyLabels(labels: readonly RepoLabel[]): string[] {
     const score = saysMerges(l);
     return score ? [{ name: l.name, score, at }] : [];
   }).sort((a, b) => b.score - a.score || a.at - b.at).slice(0, LIKELY_LABELS_MAX).map(l => clipText(l.name, 100));
+}
+
+const PERSON = /\b(needs? (a |an )?(human|person|you|attention|author|action|fix)|must act|failed|failing|stuck|ejected|kicked)\b/i;
+const FAST = /\b(fast ?track|jumps?|front of|skip the line|expedite|urgent|priority|first)\b/i;
+/** Labels that may be the queue's other two, by the same words of theirs: a suggestion to pick, never used unpicked. */
+export function likelyOthers(labels: readonly RepoLabel[]): QueueOthers {
+  const said = (l: RepoLabel) => `${l.name} ${l.description ?? ""}`.replace(/[_:/-]+/g, " ");
+  const pick = (re: RegExp) => labels.filter(l => l.name?.trim() && re.test(said(l)) && ENTERS.test(said(l))).slice(0, LIKELY_LABELS_MAX).map(l => clipText(l.name, 100));
+  return { needsYou: pick(PERSON), fast: pick(FAST) };
 }
 
 const botOf = (pr: Node): string | null => pr?.mergedBy?.__typename === "Bot" && typeof pr.mergedBy.login === "string" ? pr.mergedBy.login.replace(/\[bot\]$/, "") : null;
@@ -116,7 +127,7 @@ export function detectQueue(repository: Node | null | undefined, before: RepoQue
   const labels: RepoLabel[] = (repository!.labels?.nodes ?? []).filter((l: Node) => typeof l?.name === "string");
   const names = [...new Set([...landed, ...open].flatMap(p => checksOf(p, app)))];
   const check = names.length === 1 ? { check: clipText(names[0]!, 100) } : {};
-  const other = { queue: { kind: "other" as const, label: null, ...check, from: "rules" as const }, likely: likelyLabels(labels) };
+  const other = { queue: { kind: "other" as const, label: null, ...check, from: "rules" as const }, likely: likelyLabels(labels), others: likelyOthers(labels) };
 
   // What this app landed: the PR it merged, and the ones under it, which GitHub shows as merged by nobody.
   const everyone = [...landed, ...open];
@@ -137,11 +148,11 @@ export function detectQueue(repository: Node | null | undefined, before: RepoQue
   const exists = ((shared ?? []) as string[]).filter(l => labels.some(x => x.name === l));
   if (before?.kind === "label" && before.label && !!before.check && names.includes(before.check) && labels.some(l => l.name === before.label)) {
     const newest = [...stacks.values()].slice(0, SURE_STACKS);
-    if (newest.length && newest.filter(on => on.has(before.label!)).length * 2 > newest.length) return { queue: before, likely: [] };
+    if (newest.length && newest.filter(on => on.has(before.label!)).length * 2 > newest.length) return { queue: before, likely: [], others: likelyOthers(labels) };
   }
   if (stacks.size < SURE_STACKS || exists.length !== 1 || !("check" in check) || !mine.filter(p => botOf(p) === app).every(p => checksOf(p, app).length)) return other;
   if (!saysMerges(labels.find(l => l.name === exists[0])!)) return { ...other, likely: [...new Set([clipText(exists[0]!, 100), ...other.likely])].slice(0, LIKELY_LABELS_MAX) };
-  return { queue: { kind: "label", label: exists[0]!, ...check, from: "history" }, likely: [] };
+  return { queue: { kind: "label", label: exists[0]!, ...check, from: "history" }, likely: [], others: likelyOthers(labels) };
 }
 
 const fileSchema = lazySchema(() => z.object({ version: z.literal(1), repos: z.record(z.string(), detectionSchema) }));
@@ -171,6 +182,7 @@ export class LabelQueues {
   likely(repo: string): string[] { return this.repos.get(repoKey(repo))?.likely ?? []; }
   /** Whether this repository was ever read, whatever the answer was (Check again reads those anew). */
   asked(repo: string): boolean { return this.repos.has(repoKey(repo)); }
+  others(repo: string): QueueOthers | null { return this.repos.get(repoKey(repo))?.others ?? null; }
   private fresh(repo: string): boolean {
     const d = this.repos.get(repoKey(repo));
     return !!d && cacheAge(this.now(), d.at) < (d.queue?.kind === "label" ? SURE_MS : UNSURE_MS);

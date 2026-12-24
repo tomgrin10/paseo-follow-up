@@ -1,11 +1,11 @@
 import { withLayouts } from "./layout-swap/index.mjs";
-import { queryTokens, tokenize, tokenMatch } from "./match.mjs";
+import { queryTokens, tokenize, tokenMatch } from "./workspace-search/index.mjs";
 import { SETTINGS_INDEX_CATEGORIES } from "./settings-index.mjs";
 
 /**
  * Settings search (invariant 268, `every-setting-is-findable`). Pure, over the index the build reads from the settings
  * screens themselves (shared/settings-index.mjs, scripts/settings-index.mjs), with the one word matcher every search
- * uses (`tokenMatch`, shared/match.mjs). Settings' own field, Home's search ("Setting" rows) and the agent's
+ * uses (`tokenMatch`, shared/workspace-search/). Settings' own field, Home's search ("Setting" rows) and the agent's
  * find_action all call `searchSettings`, so the three agree.
  *
  * Every query token must match a word of the setting: its label, its section, its category, a select's choices, its
@@ -88,7 +88,7 @@ function prepare(index) {
 const PREPARED = new WeakMap();
 const prepared = index => { let p = PREPARED.get(index); if (!p) { p = prepare(index); PREPARED.set(index, p); } return p; };
 
-const merge = ranges => {
+const mergeRanges = ranges => {
   const out = [];
   for (const r of [...ranges].sort((a, b) => a[0] - b[0])) { const last = out.at(-1); if (last && r[0] <= last[1]) last[1] = Math.max(last[1], r[1]); else out.push([...r]); }
   return out;
@@ -104,12 +104,12 @@ const merge = ranges => {
  * @returns {import("./settings-search.d.mts").SettingHit[]}
  */
 export function searchSettings(query, index, limit = 50, physical = null) {
-  return withLayouts(query, q => searchTyped(q, index), { keyOf: h => h.entry.id, physical })
+  return withLayouts(query, q => searchSettingsTyped(q, index), { keyOf: h => h.entry.id, physical })
     .map(r => r.layoutQuery ? { ...r.hit, layoutQuery: r.layoutQuery } : r.hit).slice(0, limit);
 }
 
 /** @param {string} query @param {readonly import("./settings-search.d.mts").SettingEntry[]} index */
-function searchTyped(query, index) {
+function searchSettingsTyped(query, index) {
   const all = queryTokens(query);
   if (!all.length) return [];
   // "turn off Compass", "enable the pill": the verb says what to do with a switch, not which setting it is. Such words
@@ -146,13 +146,13 @@ function searchTyped(query, index) {
     if (label.text.toLowerCase() === qs.join(" ")) score += 20;
     // A section ranks just above its own settings for the same words: it's where they live.
     if (entry.kind === "section") score += 5;
-    const labelRanges = merge(ranges.get(label) ?? []);
+    const labelRanges = mergeRanges(ranges.get(label) ?? []);
     // Where else it matched, when the label doesn't explain every word: the best other field, with its words marked.
     const explained = qs.every(q => label.tokens.some(t => tokenMatch(q, t.t)));
     let via = null;
     if (!explained) {
       const other = fields.filter(f => f !== label && ranges.get(f)?.length).sort((a, b) => FIELD[a.field].tier - FIELD[b.field].tier || ranges.get(b).length - ranges.get(a).length)[0];
-      if (other) via = { field: other.field, label: FIELD[other.field].name, text: other.text, ranges: merge(ranges.get(other)) };
+      if (other) via = { field: other.field, label: FIELD[other.field].name, text: other.text, ranges: mergeRanges(ranges.get(other)) };
     }
     hits.push({ entry, score, rank: { tier, strength }, order, labelRanges, via });
   }

@@ -1,0 +1,37 @@
+# CI readings after #1244 (2026-12-22 and 12-23), capped: main's own tests jobs (oldest first), then the heads of scale probes.
+# job, tree, forced floor MB, judged peak MB, idle median MB, late (1: the idle window waited). drift-reads-the-forced-floor.
+main e29d360d 208.7 234 241 1
+main 0fbbca92 211 234 231 0
+main ed0b6452 204.1 234 230 0
+main 51ada887 204.5 232 231 0
+main 1b29df3d 206.7 230 232 0
+main a0044c16 210.4 232 236 1
+main 7d286ba1 202.5 228 225 0
+main 08521e59 207 230 213 0
+main c1ce9bad 211.2 235 236 1
+main 0f260d26 201.3 235 228 1
+main 1d2b746e 210.3 239 240 1
+main 06d98887 209.7 237 237 1
+main a3f988b2 209.9 235 231 0
+probe de0219c1 209.6 235 237 1
+probe de0219c1 208.7 233 236 1
+probe e29d360d 210.6 233 239 1
+probe e29d360d 204.3 232 225 0
+probe e29d360d 205.9 232 235 1
+probe e29d360d 200.8 230 226 0
+probe ed0b6452 204.7 233 231 1
+probe ed0b6452 194.3 233 218 0
+probe ed0b6452 203.9 231 228 1
+probe ed0b6452 207.6 231 237 1
+probe 1b29df3d 212 233 236 1
+probe 1b29df3d 210.6 231 238 1
+probe 1b29df3d 212.1 234 236 1
+probe 1b29df3d 200 231 224 0
+probe 1b29df3d 197.3 229 220 0
+probe 1b29df3d 206 226 232 1
+probe 1b29df3d 205.2 228 233 1
+probe 1b29df3d 201.5 231 211 0
+probe 0f260d26 216.1 233 242 1
+probe 0f260d26 214 236 242 1
+probe 0f260d26 212.7 238 241 1
+probe 0f260d26 212.7 234 240 1
