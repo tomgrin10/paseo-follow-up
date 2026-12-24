@@ -22,3 +22,12 @@ export function defaultWorkdays(timeZone: string): Weekday[] {
 export const defaultWorkdayNumbers = (timeZone: string): number[] => defaultWorkdays(timeZone).map(d => WEEKDAYS.indexOf(d));
 /** The day the zone's week starts on: its first workday (0 = Sunday, 1 = Monday). */
 export const defaultWeekStart = (timeZone: string): 0 | 1 => FRI_SAT_WEEKEND.has(timeZone) ? 0 : 1;
+
+const formats = new Map<string, Intl.DateTimeFormat>();
+/** The calendar day, weekday and time of day of a moment in a zone. */
+export function zoned(now: number, timeZone: string): { day: string; weekday: Weekday; hour: number; minute: number } {
+  let f = formats.get(timeZone);
+  if (!f) formats.set(timeZone, f = new Intl.DateTimeFormat("en-US", { timeZone, weekday: "short", hour: "2-digit", minute: "2-digit", hourCycle: "h23", year: "numeric", month: "2-digit", day: "2-digit" }));
+  const p = Object.fromEntries(f.formatToParts(new Date(now)).map(x => [x.type, x.value]));
+  return { day: `${p.year}-${p.month}-${p.day}`, weekday: p.weekday as Weekday, hour: Number(p.hour) % 24, minute: Number(p.minute) };
+}

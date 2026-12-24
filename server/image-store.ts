@@ -78,6 +78,21 @@ export class ImageStore {
       for (const ref of refs) await link(this.path(ref), this.answerPath(ref)).catch(() => copyFile(this.path(ref), this.answerPath(ref)));
     } catch (error) { console.warn(`[follow-up] an answer's picture wasn't kept: ${(error as NodeJS.ErrnoException).code ?? "unknown error"}`); }
   }
+  /** Which of a recorded answer's pictures are still kept. */
+  async kept(refs: readonly ImageRef[]): Promise<ImageRef[]> {
+    const there = await Promise.all(refs.map(ref => stat(this.answerPath(ref)).then(() => true, () => false)));
+    return refs.filter((_, i) => there[i]);
+  }
+  /** Puts a recorded answer's kept pictures back for the queue, which cleared its own copies when the first send arrived. */
+  async restore(refs: readonly ImageRef[]): Promise<void> {
+    if (!refs.length) return;
+    await mkdir(this.dir, { recursive: true, mode: 0o700 });
+    for (const ref of refs) {
+      this.fresh.add(ref.id);
+      await link(this.answerPath(ref), this.path(ref)).catch(() => copyFile(this.answerPath(ref), this.path(ref)))
+        .catch(error => console.warn(`[follow-up] an answer's picture can't go again: ${(error as NodeJS.ErrnoException).code ?? "unknown error"}`));
+    }
+  }
   async drop(refs: readonly ImageRef[]): Promise<void> { for (const ref of refs) await rm(this.answerPath(ref), { force: true }).catch(() => undefined); }
   /** Past either cap the oldest pictures go. */
   async trim(): Promise<void> {

@@ -194,6 +194,7 @@ const BACKGROUND_ONLY: Record<string, string> = {
   "autoSendsHeld: () => !governor.allowsBackground()": "a label: says auto-sends are held",
   "if (governor.allowsBackground()) try {": "the local-title recovery loop",
   "else if (!governor.allowsBackground()) jobRuns().hold(": "only records on Follow-up activity that the Pull requests page's warm read waited for memory; nothing reads or waits on it",
+  "jobs: aiJobs, background: () => governor.allowsBackground()": "a weekly archive review starts and reads on only then (invariant 1223.8); Review now and every pick never ask it",
   "governor.allowsBackground() && await gate(\"prs:read\")": "the Pull requests page's 10-minute warm read (invariant 398); the page's own read and Refresh never ask it",
 };
 

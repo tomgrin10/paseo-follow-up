@@ -1,0 +1,2 @@
+- Your Linear issues are back. Linear renamed its MCP tools, so Follow-up said Linear wasn't connected. It now reads both the new tools and the old ones.
+- When a connected tool changes in a way Follow-up doesn't know, it says so instead of "isn't connected".

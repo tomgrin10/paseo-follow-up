@@ -27,7 +27,7 @@ import { MERGED_BASE_FIELDS, mergedBase } from "../shared/pr-actions";
 import { mergeUnread, supersedes } from "./deployment-anchor";
 const exec = promisify(execFile);
 type Node = Record<string, any>;
-export type Observation = { snapshot: Snapshot | null; error: string | null };
+export type Observation = { snapshot: Snapshot | null; error: string | null; /** When the host last said a closed PR is still closed: its kept snapshot has an older `observedAt`. */ checkedAt?: string };
 /** `action`: a PR action's readiness read (prepare, confirm); on GitLab under the reserve it reuses a read REFRESH_REUSE_MS old or newer. */
 export type ObserveOptions = { background?: boolean; fresh?: Set<string>; hot?: Set<string>; watched?: ReadonlyMap<string, number>; action?: boolean };
 export class ReviewRequestError extends Error { constructor(message: string, readonly uncertain: boolean) { super(message); } }
@@ -848,7 +848,7 @@ export class Github {
               if (data?.state && data.state !== "CLOSED") { reread(p, data.headRefOid); continue; }
               if (data?.state) { this.closedAt.set(p.key, Date.parse(askedAt)); this.unread.succeeded(p.key); }
               else if (o.watched?.has(p.key)) this.unread.failed(p.key, "not found");
-              result.set(p.key, { snapshot: { ...p.snapshot! }, error: null }); continue;
+              result.set(p.key, { snapshot: { ...p.snapshot! }, error: null, ...(data?.state ? { checkedAt: askedAt } : {}) }); continue;
             }
             const seen = data ? fingerprint(data) : null;
             const before = this.fingerprints.get(p.key)!;

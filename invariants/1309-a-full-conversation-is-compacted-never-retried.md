@@ -9,7 +9,8 @@
    takes back a `/compact` still queued and says so; one Follow-up can't even start is given up in time too, and a message
    too long to queue goes as its beginning and says it was cut; the next try finds it in the chat again, under ids of its own press
    (else it sent nothing). Codex shows a failed one as completed with the error right behind it, so completed alone is read
-   once more. `follow.full-conversation` tells Smart Session whether there is a card and which `/compact` was Follow-up's,
+   once more. Behind a completed one only an error row counts, never the provider's words alone: Claude Code can repeat its
+   answer to an earlier failed `/compact` there (2026-12-24). `follow.full-conversation` tells Smart Session whether there is a card and which `/compact` was Follow-up's,
    so nothing is said or sent by both. `/compact` and a
    message sent again never share an envelope (`ref.alone`). A card saved by this version holds no new move, so an older
    one still reads it. Any other error that comes back the same after Retry doesn't offer that Retry first. 2026-12-23:
