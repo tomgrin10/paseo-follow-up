@@ -36,6 +36,7 @@ test("bridge calls are recognised however they're spelled; detached tools are to
   assert.equal(hook.toolsDetached(true, { instance: "b" }, { instance: "a" }), true, "attached by an earlier worker");
   assert.equal(hook.toolsDetached(true, { instance: "b" }, null), true, "opened before markers existed, so before this worker");
   assert.equal(hook.toolsDetached(true, { instance: "b" }, { instance: "b" }), false);
+  assert.equal(hook.toolsDetached(true, { instance: "b", reattaches: true }, { instance: "a" }), false, "Paseo 0.17.5+ attaches them again at the next request");
   assert.equal(hook.toolsDetached(false, { instance: "b" }, null), false, "stdio sessions keep their own server");
   assert.equal(hook.toolsDetached(true, null, null), false, "no worker record: assume attached");
 });
@@ -82,6 +83,21 @@ test("stdio and pre-upgrade sessions keep the bridge names; Codex and unknown pr
   }
   const nudge = JSON.parse(await fire({ hook_event_name: "Stop" }, {}));
   assert.ok(stopSaid(nudge)!.includes(NEEDS_YOU_NUDGE), "old sessions are nudged with the name they have");
+});
+
+// 2026-12-24, Paseo 0.22: the hook said "detached" after every reload though the next call worked, and a Codex agent went
+// through the bridge for the rest of its turn.
+test("after a reload mid-turn on a Paseo that re-attaches tools: nothing is said, and Stop keeps the native names", async t => {
+  for (const provider of ["claude", "codex"]) {
+    const fire = await home(t); const data = lastDirectory;
+    const env = { FOLLOW_UP_TOOLS: "native", FOLLOW_UP_PROVIDER: provider, FOLLOW_UP_ROOT: "1" };
+    await fire({ hook_event_name: "UserPromptSubmit", prompt: "a" }, env);
+    await writeFile(join(data, "tools-instance.json"), JSON.stringify({ instance: "new", reattaches: true }));
+    await writeFile(join(data, "hook-state", "native-a1.json"), JSON.stringify({ instance: "old" }));
+    assert.doesNotMatch(await fire({ hook_event_name: "PostToolUse", tool_name: "Bash", tool_input: { command: "make" } }, env), /detached/, provider);
+    const stop = JSON.parse(await fire({ hook_event_name: "Stop" }, env));
+    assert.doesNotMatch(stopSaid(stop)!, /detached/); assert.match(stopSaid(stop)!, /follow_needs_you/, provider);
+  }
 });
 
 test("after a reload mid-turn: the agent is told once to use the bridge, and Stop names the bridge's tools", async t => {
