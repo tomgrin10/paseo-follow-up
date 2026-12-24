@@ -23,7 +23,7 @@ one-group filter, keyboard walk, Display's filters, search, phones), but its num
   developer's own message started (`Inbox.turnStarted`, `asked`), and such a turn's Done flags `finished` (the
   `turn_end` event's `asked`); the row reads "Done · <the agent's words>". An agent's own follow-up turns, Follow-up's,
   a schedule's and a turn whose start the worker missed (a reload) stay quiet. A failed turn stays an error in Needs
-  you.
+  you; one that only reports an earlier message as stopped is no failure (`a-stopped-prompt-is-not-a-failed-turn`).
 - **The workspace view** (`updateEntry`, `shared/view-r.ts`) draws the workspace's update as a quiet row with Read
   under Needs you, never counted; none while something there needs the developer.
 - **Agents** clear other agents' updates with `read` (`sign_off` stays as its alias for one release, same plan,
@@ -1076,7 +1076,7 @@ Follow-up holds:
 | `hold` (Follow-up is paused) | Hides the ask; Follow-up stays paused and the panel still says so | A different pause reason | `dismissedItems` |
 | `check` (a PR action Follow-up couldn't confirm) | Hides the ask; the action record stays | Its result changing | `dismissedItems` |
 | `answer` (failed or unconfirmed) | Hides the ask; the answer and its delivery stay as they are | Its delivery state changing (sent, failed again) | `dismissedItems` |
-| `message` (an undelivered forward or report) | Hides the ask; the queue item keeps retrying, Retry and Cancel stay in the queue | Its state changing (queued to failed) | `dismissedItems` |
+| `message` (an undelivered forward or report, or a message stopped before it ran) | Hides the ask; the queue item keeps retrying (a stopped one stays unsent), Retry and Cancel stay in the queue | Its state changing (queued to failed) | `dismissedItems` |
 | Nobody's on it: a raised Linear issue (decision Q8) or an urgent Compass ask, no workspace | Hides the row (`follow.dismiss` with `issue`: its key, or `<organization>/<key>` where two organizations' issues share it; `linear-queue.json` `dismissed` and `compass.json` `removed`) | A later raise, or a later Compass note on the issue | Nothing: no agent owns it ([morning-brief.md](morning-brief.md#in-the-brief)) |
 
 ## Reply to anything

@@ -1,3 +1,4 @@
+import { STOPPED_REASON } from "./stopped-prompt";
 import { MERGE_QUEUED_STATUSES as QUEUED, checksState } from "./pr-status";
 import { dateText } from "./kept-intl";
 export { mergeQueued } from "./pr-status";
@@ -220,7 +221,7 @@ type NeedItemBase =
   | { kind: "answer"; key: string; questionId: string; title: string; detail: string }
   | { kind: "check"; key: string; actionId: string; title: string; detail: string }
   /** A forward or report to an agent that didn't go out (Workspace.undelivered): Retry or Cancel its queue item. */
-  | { kind: "message"; key: string; itemId: string; title: string; detail: string }
+  | { kind: "message"; key: string; itemId: string; title: string; detail: string; /** It got to the agent and never ran: its button is Resend. */ stopped?: true }
   | { kind: "merge"; key: string; prKey: string; number: number; title: string; detail: string }
   | { kind: "reviewers"; key: string; prKey: string; number: number; /** Whom Follow-up suggests (reviewerLabel). */ suggested: string[]; title: string; detail: string }
   /**
@@ -542,7 +543,8 @@ function computeAllNeeds(w: Workspace, now: number): NeedItem[] {
     items.push({ kind: "answer", key: `answer:${q.id}`, questionId: q.id, title: `Your ${q.id} answer: Failed`, detail: deliveryStatus({ state: "failed", reason: q.answer!.delivery.reason }).detail });
   // A message with no card of its own that didn't go out (a-message-is-saved-before-sent-and-arrives-once).
   for (const m of w.undelivered ?? [])
-    items.push({ kind: "message", key: `message:${m.id}`, itemId: m.id, title: `A message to ${m.agentTitle?.trim() || "an agent"} didn't go out`,
+    if (m.text !== undefined) items.push({ kind: "message", key: `message:${m.id}`, itemId: m.id, title: STOPPED_REASON, detail: `To ${m.agentTitle?.trim() || "an agent"}: ${m.text.replace(/\s+/g, " ").trim()}`, stopped: true });
+    else items.push({ kind: "message", key: `message:${m.id}`, itemId: m.id, title: `A message to ${m.agentTitle?.trim() || "an agent"} didn't go out`,
       detail: m.state === "failed" ? deliveryStatus({ state: "failed", reason: m.reason }).detail : `${m.reason ? `${sentence(m.reason)} ` : ""}Follow-up keeps retrying; Retry tries now, Cancel drops it.` });
   // An answer delivered to the agent that its owner's file still shows open after the agent's next turn: back once for
   // that delivery, with Send again (server/outside-answers.ts comebacks).
