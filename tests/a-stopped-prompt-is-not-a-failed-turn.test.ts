@@ -86,7 +86,7 @@ async function watcher(t: { after(fn: () => unknown): void }, entries: TurnEntry
   q.queue.register("message", { resolve: async i => ({ target: { workspaceId: null, recipients: [i.ref.agentId!] } }), project: async i => { rows.set(i.id, undeliveredEntry(i, clock, "Ferry agent", null)); } });
   t.after(async () => { q.queue.stop(); await q.queue.flush(); });
   const time = { now: Date.parse(T0) };
-  const prompts = new StoppedPrompts({ entries: async () => entries, keyOf: () => "w1", park: i => q.queue.park(i), now: () => time.now });
+  const prompts = new StoppedPrompts({ entries: async () => entries, keyOf: () => "w1", park: i => q.queue.park(i), lost: async () => {}, now: () => time.now });
   /** The incident: t1 is replaced by t2, whose end carries t1's error. */
   const replaced = async (gap = 200) => { prompts.turnStarted("main", "t1"); time.now += 3_000; await prompts.turnEnded("main", { kind: "canceled" }, "t1"); time.now += gap; prompts.turnStarted("main", "t2"); time.now += 9_000; return prompts.turnEnded("main", FAILED, "t2"); };
   return { ...q, dir, rows, prompts, time, replaced };

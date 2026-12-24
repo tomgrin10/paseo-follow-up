@@ -777,7 +777,9 @@ waiting one, and a waiting one says what moves it ("Check alert emails in stagin
     `hook-state/updates-sent-<workspace>.json`. The worker's also claims what a queued message is about to say, before
     it goes, so the turn that message starts doesn't repeat it; a message cancelled or lost gives its claims back. They
     belong to the workspace, so a new main agent hears what the last one didn't and nothing twice. The worker drops the
-    marks both have said on its next pass (at most once a minute).
+    marks both have said on its next pass (at most once a minute). What its own message said keeps its mark until the
+    main agent's turn ends: when that shows the message was stopped before it ran (invariant 1300,
+    `StoppedPrompts.lost`), its claims are given back and its updates go with the next text.
 
     **Dry run** (`task_updates.dry_run`, `set_agent_setting` `task_updates`, on by default): the same path runs, hook
     included, and every text goes to `task-updates.jsonl` (`how`: `prompt`, `turn-end`, `reply` or `idle`) instead of the
