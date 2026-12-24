@@ -3866,6 +3866,7 @@ export default function contribute(host: PluginServerContext) {
     },
     // Ask (server/ask.ts): the Summary's role, a fast model; the reads go through the same directory (tool-read only).
     ask: (server, opts) => askSource({ tools: sourceDirectory(), jobs: aiJobs, role: () => agentSettings.role("about") }, server, { ...opts, now: Date.now() }),
+    room: async () => { const r = await agentSettings.role("about"); return aiJobs.hold({ provider: r.provider, model: r.model }); },
     tight: () => !governor.allowsBackground(),
     // Today's Ask items reach today's rank: the ranker's next tick (this loop) runs once, inside its cadence or not.
     onAsked: () => ranker?.markDue(),

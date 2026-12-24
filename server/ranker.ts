@@ -6,7 +6,7 @@ import { z } from "zod";
 import { mkdir } from "node:fs/promises";
 import { atomic } from "./overseer";
 import { heldLine } from "./account-room";
-import { claudeArgs, claudeRunner, type AiJobs, type RunInput } from "./ai-jobs";
+import { askAgainAt, claudeArgs, claudeRunner, type AiJobs, type RunInput } from "./ai-jobs";
 import { NoSourceError, sourceDirectory, type SourceDirectory } from "./source-tools";
 import { chatJsonMessages, chatSearchArgs, parseEvents, parseMail, rangeArgs, type ChatQuery } from "../shared/brief-sources";
 import {
@@ -211,7 +211,7 @@ export const rankerStateSchema = z.object({
   day: z.string().nullable(), runsToday: z.number().int(),
   health: z.record(z.string(), healthSchema), notStarted: z.array(z.object({ key: z.string(), title: z.string(), url: z.string().nullable(), reason: z.string() })),
   last: z.object({ ok: z.boolean(), trigger: z.string(), costUsd: z.number().nullable(), durationMs: z.number(), skipped: z.string().nullable(), error: z.string().nullable(),
-    provider: z.string().nullable().default(null), inputTokens: z.number().nullable().default(null), outputTokens: z.number().nullable().default(null), top: z.string().nullable().default(null), retried: z.boolean().default(false),
+    provider: z.string().nullable().default(null), inputTokens: z.number().nullable().default(null), outputTokens: z.number().nullable().default(null), top: z.string().nullable().default(null), /** Held for room: until then (ISO). */ heldUntil: z.string().nullable().default(null), retried: z.boolean().default(false),
     /** Where the time went: reading inputs, the ranking call, the reasons follow-up. */
     timing: z.object({ inputsMs: z.number(), modelMs: z.number(), reasonsMs: z.number() }).nullable().default(null) }).nullable(),
   /** The last ranking that called a model: who ranked and what it cost (null for Codex, billed to its plan). */
@@ -299,13 +299,20 @@ export class Ranker {
 
   /** New input that should reach today's rank (the morning's Ask items): the next scheduled tick runs once, cadence or not. */
   private dueNow = false;
+  /** When a held ranking last asked for room without reading its sources. */
+  private askedAt = "";
   markDue(): void { this.dueNow = true; }
 
   /** The scheduled run: in the window, at the role's cadence (or once after markDue), only with room to spare. */
   async tick(): Promise<RankResult | null> {
     if (this.running || !inRankWindow(this.now(), await this.clock()) || !await this.d.enabled()) return null;
     const [s, role] = await Promise.all([this.state(), this.d.role()]);
-    if (!this.dueNow && s.lastRunAt && this.now() - Date.parse(s.lastRunAt) < role.cadenceMinutes * 60_000) return null;
+    if (!this.dueNow && s.lastRunAt && this.now() - Date.parse(s.lastRunAt) < role.cadenceMinutes * 60_000) {
+      // Held: it asks for room before its next turn too, and reads its sources only once there is some.
+      const until = s.last?.heldUntil;
+      if (!until || askAgainAt(until, [s.lastRunAt, this.askedAt].sort().at(-1)) > this.now()) return null;
+      if (await this.d.jobs.hold({ provider: role.provider, model: role.model })) { this.askedAt = new Date(this.now()).toISOString(); return null; }
+    }
     if (await this.d.tight?.()) return null;
     return this.run({ trigger: "schedule" });
   }
@@ -384,7 +391,7 @@ export class Ranker {
     const inputs: RankInputs = { workstreams: rows.map(rankWorkstream), linear, slack, github, planning, ...(rankCalendar.length ? { calendar: rankCalendar } : {}), ...(mail.length ? { mail } : {}), ...(asks.length ? { asks } : {}), ...(compass.length ? { compass } : {}), ...(chatHours !== 48 ? { chatHours } : {}) };
     const hash = rankKey(inputs, role);
     const inputsMs = this.now() - started;
-    const last = (l: Partial<NonNullable<RankerState["last"]>> & { ok: boolean }): NonNullable<RankerState["last"]> => ({ trigger, costUsd: null, durationMs: this.now() - started, skipped: null, error: null, provider: role.provider, inputTokens: null, outputTokens: null, top: null, retried: false, timing: null, ...l });
+    const last = (l: Partial<NonNullable<RankerState["last"]>> & { ok: boolean }): NonNullable<RankerState["last"]> => ({ trigger, costUsd: null, durationMs: this.now() - started, skipped: null, error: null, heldUntil: null, provider: role.provider, inputTokens: null, outputTokens: null, top: null, retried: false, timing: null, ...l });
     const save = async (patch: Partial<RankerState>) => dryRun ? undefined : (await mkdir(this.d.directory, { recursive: true, mode: 0o700 }), atomic(this.path, { ...s, day, runsToday, health, planning: planCache, calendar: calendarKept, slackSince, errors, lastRunAt: new Date(started).toISOString(), ...patch }));
 
     // Nothing from outside could be read (no logins, mcpproxy down, an isolated test daemon): a ranking would have
@@ -446,7 +453,7 @@ export class Ranker {
     // Held by the hourly ceiling or an account near its limit (invariant 203): not a run, so it doesn't count today.
     if (!r.ok && (r.reason === "ceiling" || r.reason === "usage")) {
       const error = r.heldUntil ? heldLine({ why: r.error, until: r.heldUntil }, this.now(), clock.timeZone) : r.error;
-      await save({ last: last({ ok: false, skipped: "ceiling", error }) });
+      await save({ last: last({ ok: false, skipped: "ceiling", error, heldUntil: r.heldUntil ?? null }) });
       return base({ skipped: "ceiling", health, healthLine: healthLine(health), error });
     }
     if (!r.ok) {

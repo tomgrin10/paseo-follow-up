@@ -73,6 +73,15 @@ export type JobLog = UsageRow;
 export const USAGE_AGAIN_MS = 30 * 60_000;
 /** What a job held by the hour's ceiling says; one held by its account gets its words from accountHold. Held is not failed (held-is-not-failed): nothing is wrong, and `heldUntil` is when it goes on. */
 const CEILING_TEXT = "Waiting: Follow-up's hourly budget for background AI work is used.";
+/**
+ * When held work asks for room again: at its time, and at the latest an hour after it last asked
+ * (a-hold-is-asked-again-within-the-hour). The time shown can be days away, and the developer may pick another agent,
+ * sign in to another account or get an early reset. Asked by `AiJobs.hold` first, so it costs no read and no model call.
+ */
+export function askAgainAt(until: string, askedAt: string | null | undefined): number {
+  const at = Date.parse(until), asked = Date.parse(askedAt ?? "");
+  return !Number.isFinite(asked) ? 0 : asked >= at ? asked + HOUR_MS : Math.min(at, asked + HOUR_MS);
+}
 export type Hold = { reason: "ceiling" | "usage"; why: string; until: string };
 /** Background work that waits for room. It travels as an error through the readers, and is never kept as a failure. */
 export class HeldError extends Error { constructor(message: string, readonly until: string) { super(message); } }

@@ -192,3 +192,6 @@ the Assistant, a recovery agent). Invariant 203 (`follow-up-model-use-is-bounded
   is above the ceiling. With no reading at all it runs.
 - `heldUntil` is the reset of the limit that ends last (for an unknown account, when the first one has room). With no
   reset known the job asks again after `USAGE_AGAIN_MS` (30 min).
+- That time is what the app shows, not the only time to ask: held work asks for room again at the latest an hour after
+  it last did (`askAgainAt`, `a-hold-is-asked-again-within-the-hour`, invariant 1381.2). It asks `AiJobs.hold` before
+  it reads anything, so while the hold stands an hour costs no read and no model call.
