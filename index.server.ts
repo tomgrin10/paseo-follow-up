@@ -139,7 +139,7 @@ import { lifecycleWrite, recoveryBatch } from "./shared/follow-up";
 import { Deployments } from "./server/deployments";
 import { AgentHooks } from "./server/agent-hooks";
 import { CodexHooks } from "./server/codex-hooks";
-import { withSessionMcp } from "./server/session-mcp";
+import { NO_SESSION, withSessionMcp } from "./server/session-mcp";
 import { attachableTools, nativeTools, nativeToolsAvailable, PREFIX, toolDelivery, type Invoke, type Live } from "./server/native-tools";
 import { openFlags, sessionToolsPath, sessionToolsRecord, sweepSessionFiles } from "./server/session-tools";
 import { restartNoticeFor, sessionToolsFor, type SessionToolsRecord } from "./shared/turn-checks.mjs";
@@ -401,6 +401,7 @@ export default function contribute(host: PluginServerContext) {
     await store.mutate(state => { markInUse(state, agentId, now, opts); });
   };
   const store = new Store(directory, 1_000);
+  store.awaitLock(); // the previous worker may still be saving: `ready` takes the lock
   store.normalize = settleAsks;
   const onboarding = new OnboardingStore(directory);
   // PR workflow (Graphite or plain GitHub) per repository; scopes.json carries each agent's so its instructions match.
@@ -1532,7 +1533,7 @@ export default function contribute(host: PluginServerContext) {
   const withTools = async <R extends Parameters<typeof withSessionMcp>[0]>(launch: R, recovery: boolean, brief: string | null, root: boolean, overseer = false, linked = false, promotable = false): Promise<R> => {
     // a-user-level-file-is-shared-by-every-daemon: the provider hooks in the user's settings run for every daemon's
     // agents; this stamp tells this worker's hook which agents are its own (server/agent-hook.mjs ownAgent).
-    const request = { ...launch, env: { ...launch.env, FOLLOW_UP_DATA_DIR: directory } } as R;
+    const request = { ...launch, env: { ...launch.env, FOLLOW_UP_DATA_DIR: directory, ...NO_SESSION } } as R;
     // FOLLOW_UP_TOOL_PROVIDERS / FOLLOW_UP_FORCE_STDIO exist for the isolated harness (scripts/check-native-tools.mjs).
     // Every provider gets the tools (an-agent-on-any-provider-gets-follow-up): Paseo serves them through its agent MCP to
     // any provider that takes MCP servers. FOLLOW_UP_TOOL_PROVIDERS narrows it for the isolated harness only.
@@ -5281,6 +5282,7 @@ export default function contribute(host: PluginServerContext) {
       turnStartedAt.set(event.agent.id, Date.now());
       turnsSeen.started(event.agent.id, event.turnId ?? null);
       stoppedPrompts.turnStarted(event.agent.id, event.turnId ?? null);
+      taskUpdates.turnStarted(event.agent.id, Date.now());
       if (event.turnId) startedTurns.set(event.agent.id, event.turnId);
       engine.outsideTurnStarted(event.agent.id);
       await ready;
@@ -5355,6 +5357,8 @@ export default function contribute(host: PluginServerContext) {
       const startedAt = replaced ? 0 : open ? turnStartedAt.get(event.agent.id) ?? null : null;
       repairTurns.delete(event.agent.id);
       const settled = stoppedPrompts.turnEnded(event.agent.id, event.outcome, event.turnId ?? null);
+      // At once, before the next turn's start is handled.
+      if (event.outcome.kind === "canceled") taskUpdates.turnCanceled(event.agent.id, endedAt, replaced);
       await ready;
       if (stopped || loadError) return;
       await settled.catch(error => console.warn(`[follow-up] couldn't look up a stopped message: ${error instanceof Error ? error.message : String(error)}`));

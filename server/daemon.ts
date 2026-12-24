@@ -771,9 +771,11 @@ export class PaseoGateway implements Gateway {
   /**
    * A PR's own agent for its repairs (Gateway.repairAgent). Busy is what `mainBusy` is for the main agent (Q96 = A): its own
    * turn, its own job while Wait for background jobs is on, a permission prompt, a Guard pause, a compaction. Agents it
-   * awaits never hold a repair.
+   * awaits never hold a repair. `fresh`: a send is about to go, so the list is read again (once a tick): a turn's end
+   * says nothing of a job it left running.
    */
-  async repairAgent(id: string): Promise<RepairAgent | null> {
+  async repairAgent(id: string, o: { fresh?: boolean } = {}): Promise<RepairAgent | null> {
+    if (o.fresh) await this.directory.listAgentsNow();
     const a = this.directory.cached(id) ?? await this.connect(client => this.directory.live(client, id));
     if (!a || a.archivedAt || a.status === "error" || conversationGone(a.lastError) || !isLive(a) && !recentlyUsed(a, this.windowMs, this.now())) return null;
     const turn = ["running", "initializing"].includes(a.status);

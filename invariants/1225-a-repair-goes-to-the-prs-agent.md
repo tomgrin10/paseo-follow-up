@@ -11,7 +11,10 @@
    Auto-send wouldn't send by itself (off, a hold, the backlog, a repair set to stay with the developer, a developer's
    Send) is the main agent's as before. It waits for what holds a repair to the main agent (invariant 56), at most two
    hours past the send unless the agent's own turn runs, and reads on every surface as the main agent's does
-   (`a-repair-with-the-prs-agent-reads-as-handled`). It counts in Auto-send's turns at once and hourly pace.
+   (`a-repair-with-the-prs-agent-reads-as-handled`). It counts in Auto-send's turns at once and hourly pace,
+   from the moment it is on its way. A send that never arrived goes again only once the agent's own turn is over. While
+   it is queued it has a row with its Auto-send switch, and says since when it waits. A condition only a person can move
+   goes to no agent.
    2026-12-22: "Repairs to the agent that owns the PR … an archived or missing agent always falls back to the main
    agent" (the approved design); before, only for a coordinator with a workspace of its own, which most agents don't
    have. Guarded by `tests/owner-repairs.test.ts`, `tests/send-to-idle-main.test.ts` and `INVARIANTS`

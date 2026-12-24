@@ -269,3 +269,18 @@ test("telegram poller: a poll whose answer stalls is asked again, and stopping n
   await other.p.stop();
   assert.equal(other.p.status().state, "off");
 });
+
+test("telegram poller: a renewal whose token was never written leaves the old token its journal and offset", async t => {
+  const fake = await fakeTelegram(); t.after(() => fake.close());
+  const dir = await tempDir(t, "tg-renew-"), journal = join(dir, "inbox.json"), offset = join(dir, "offset.json");
+  const update = { ...text("still waiting"), update_id: 8 } as TgUpdate;
+  await writeFile(journal, JSON.stringify({ version: 1, bot: botKey(fake.token), entries: [{ update, tries: 1, state: "pending", at: 1 }], done: [7] }));
+  await writeFile(offset, JSON.stringify({ version: 1, bot: botKey(fake.token), offset: 9 }));
+  const { p, got } = poller(fake, dir);
+  await assert.rejects(p.renew(botKey(fake.token), "4242:renewed-and-invented", async () => { throw new Error("disk full"); }), /disk full/);
+  p.start(); t.after(() => p.stop());
+  await until(() => got.length === 1);
+  await until(() => fake.calls.some(c => c.method === "getUpdates"));
+  assert.equal(fake.calls.find(c => c.method === "getUpdates")!.body.offset, 9);
+  assert.ok(!(await readFile(journal, "utf8")).includes("renewed-and-invented"), "keys only, never a token");
+});

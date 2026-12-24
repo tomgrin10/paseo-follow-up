@@ -1,6 +1,12 @@
 import type { PluginSessionOpenRequest } from "@getpaseo/plugin/server";
 import { mcpDefinition } from "./agent-mcp";
 
+/**
+ * a-hook-acts-only-for-the-agents-own-session: no launch starts inside another session, even when the daemon was started
+ * from an agent's shell. A CLI sets its own again for what it runs (server/agent-hook.mjs nestedSession).
+ */
+export const NO_SESSION = { FOLLOW_UP_SESSION: "", CODEX_THREAD_ID: "", CLAUDE_CODE_SESSION_ID: "" };
+
 /** The bridge and caller identity belong to this launch, never global CLI config. */
 export function withSessionMcp(request: PluginSessionOpenRequest, directory: string, clientEntry: string, home: string, recovery: boolean, env: NodeJS.ProcessEnv = process.env, brief: string | null = null, root = false, overseer = false, providers: string[] | null = null): PluginSessionOpenRequest {
   // Any provider (null); a list narrows it (the isolated harness's FOLLOW_UP_TOOL_PROVIDERS).

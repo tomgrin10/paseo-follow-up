@@ -150,3 +150,14 @@ test("an Assistant ask left open by 2.2.0-beta.3 settles as chat on load, so not
   assert.equal(JSON.parse(await readFile(join(directory, CONTEXT_FILE), "utf8")).requests[0].state, "chat", "and it is saved");
   now += 1;
 });
+
+test("a /compact that worked answers no waiting question, even with an earlier failure's words repeated behind it", async t => {
+  const { store, tick } = await fixture(t);
+  const { request } = await store.ask(input, "developer", "a1");
+  await store.delivered(request.id, "2026-11-17T10:00:00.000Z");
+  tick(1_000);
+  await store.turnEnded("a1", [{ type: "user_message", text: "/compact" }, { type: "compaction", status: "completed" }, { type: "assistant_message", text: "Compaction failed · conversation could not be reduced below the context limit" }]);
+  assert.equal((await store.list())[0]!.state, "asking");
+  await store.turnEnded("a1", [{ type: "assistant_message", text: "Three tries, a minute apart." }]);
+  assert.equal((await store.list())[0]!.state, "chat");
+});

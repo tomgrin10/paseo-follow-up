@@ -2,6 +2,63 @@
 
 What changed in each version of Follow-up, newest first. Follow-up shows "What's new" after an update that brings new release notes: the curated part of each stable release since you last looked (betas install quietly; Settings → General can turn it off), and every version's notes from Home's version line.
 
+## 2.10.3 (2026-12-24)
+
+We fixed Linear issues that went missing after Linear changed its tools, and workspaces missed while Paseo starts.
+
+- Your Linear issues are back. Linear renamed its tools, so Follow-up said Linear wasn't connected. It now reads both the new tools and the old ones.
+- Workspaces you open while Paseo is still starting are followed once it is up. Before, the ones opened in its first seconds could be left out.
+
+<details><summary>All 3 changes since 2.10.2</summary>
+
+### Summary and Linked items
+
+- Your Linear issues are back. Linear renamed its MCP tools, so Follow-up said Linear wasn't connected. It now reads both the new tools and the old ones.
+- When a connected tool changes in a way Follow-up doesn't know, New says so instead of "isn't connected".
+
+### Agents and tools
+
+- Workspaces you open while Paseo is still starting are followed once it is up. Before, the ones opened in its first seconds could be left out.
+
+</details>
+
+## 2.10.2 (2026-12-24)
+
+We fixed how updates and What's new behave, setup on phones, and messages you forward to the Assistant.
+
+- Follow-up now tells you about a new version and waits for you to install it, unless you turn on Install automatically. A choice you already saved stays.
+- What's new stays closed after you close it, also when Follow-up runs on two machines with different versions.
+- In a phone browser, setup opened again from Settings now appears instead of closing by itself.
+- A message you forward to the Assistant on Slack or Telegram arrives whole, with who wrote it, and never counts as your answer. If an image or file can't be delivered, you're told.
+- The Assistant can start a workspace right after you approve it on its card.
+- Archiving a workspace closes its open questions, and Later in Catch up holds for a merge the workspace is waiting on.
+
+<details><summary>All 10 changes since 2.10.1</summary>
+
+### Home and Needs you
+
+- Later in Catch up now holds for a merge or anything else the workspace itself is waiting on. The card used to come back on the next refresh.
+- Installing Follow-up from a source folder works again on Paseo 0.21.5 and later. Paseo used to refuse to build it.
+
+### Questions and answers
+
+- Archiving a workspace now closes its open questions, and unarchiving opens them again. An answer to one still on screen says the workspace was archived instead of only "not sent".
+- A message you forward to the Assistant on Slack or Telegram now arrives whole, with who wrote it, and never counts as your answer or approval. If an image or file can't be delivered, you're told.
+
+### Setup, Settings and updates
+
+- Follow-up now tells you about a new version and waits for you to install it. It installs updates on its own only if you turn on Install automatically, in setup or Settings → General. A choice you already saved stays.
+
+### Fixes
+
+- An agent whose role or PR workflow changed just before a Follow-up update now gets its new instructions. Before, they could be marked as delivered without reaching it.
+- The Assistant can start a workspace right after you approve it on its card. It no longer says you didn't ask for it.
+- In a phone browser, setup opened again from Settings now appears instead of closing by itself, and What's new is no longer marked as read before you see it.
+- The version beside **Home** no longer sometimes sits lower than the title on a busy computer.
+- What's new no longer comes back after you close it when Follow-up runs on two machines with different versions. Once closed, it stays closed on that device.
+
+</details>
+
 ## 2.10.1 (2026-12-23)
 
 We fixed the things people hit in 2.10.0, mostly in pull requests, Needs you and AI jobs, plus many smaller things.

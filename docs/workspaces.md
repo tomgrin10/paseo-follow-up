@@ -238,7 +238,7 @@ Tests: `tests/main-claim.test.ts`, `tests/main-handover.test.ts`.
    - Follow-up's automatic hold is run state: a newer main-agent turn (a different turn id, from anyone) means the
      agent was resumed and lifts it, on the turn start and, as a repair, on the next refresh (`holdSuperseded`,
      invariant `automatic-hold-is-not-stale`). A hold from before the interruption was recorded lifts on any
-     main-agent turn. A hold the developer set stays until they resume; Resume and the `clear_hold` tool clear any hold.
+     main-agent turn. Any other hold stays until the developer resumes; Resume and the `clear_hold` tool clear any hold.
    - A lost provider conversation sets `goneAgent` (`server/delivery.ts`, `conversationGone`), and Follow-up stops
      sending to that agent.
 7. **Done label.** Paseo's Done label is set only when the label changes. On Paseo 0.17.1 and later the worker sets
@@ -1098,6 +1098,8 @@ reason on its row. So does a workspace Follow-up no longer follows; only an arch
 Archiving is Paseo's own request, never forced (`review-never-forces`, 1223.3), through the same `archiveOne` Archive N
 uses; a declared Done skips nothing here. A lone `.mcp.json` edit is restored only when it is the one the verdict saw,
 is kept in the report, and is put back if the workspace stays (after a crash, at the next start).
+A restart cuts it short: the stopping worker checks after each read, and again right before Paseo's archive, that it is
+still the one running; if not, it archives nothing and writes nothing on the row, and the next worker says so there.
 
 Keep, and a loose end, hold until that workspace changes. Open rows come back with the next review.
 

@@ -62,12 +62,13 @@ export class StoppedPrompts {
     if (!endsOnStoppedPrompt(outcome) || !canceled.length) return [];
     const entries = await this.o.entries(agentId).catch(() => null);
     if (!entries) return [];
-    const parked: NewQueueItem[] = [];
+    const parked: NewQueueItem[] = [], lost: OwnSend["items"] = [];
     for (const c of canceled) {
-      const lost = this.lostWith(c, entries, s.own);
-      if (lost.length) await this.o.lost(agentId, lost);
+      lost.push(...this.lostWith(c, entries, s.own));
       for (const item of this.resend(agentId, c, entries, s.own)) { await this.o.park(item); parked.push(item); }
     }
+    // Last: a receipt that can't be written never costs an answer its row.
+    if (lost.length) await this.o.lost(agentId, lost);
     return parked;
   }
 

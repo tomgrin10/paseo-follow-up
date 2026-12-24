@@ -1,1 +1,0 @@
-- In a phone browser, setup opened again from Settings now appears instead of closing by itself, and What's new is no longer marked as read before you see it.

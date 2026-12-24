@@ -4,7 +4,7 @@ import { handedOff } from "./coordination";
 import { finishedPr } from "./finished";
 import { ownerRepairText } from "./agent-text.mjs";
 import { openOwnerRepair, ownerRepairFor } from "./owner-line";
-import { backlogOnly, conditionId, holdsQueue, IN_PROGRESS_MAX_MS, inProgressHolds, queueTask, readSince, SETTLE_MS, UNACKNOWLEDGED_MS } from "./send-decision";
+import { backlogOnly, conditionId, holdsQueue, IN_PROGRESS_MAX_MS, inProgressHolds, personHeld, queueTask, readSince, SETTLE_MS, UNACKNOWLEDGED_MS } from "./send-decision";
 import { isRepair, sendItems } from "./send-words";
 export { openOwnerRepair };
 
@@ -29,7 +29,7 @@ export type RepairAgent = { title: string | null; busy: boolean; turn?: boolean 
 /** An agent Paseo couldn't be asked about has no entry: an open repair waits for the next read, a new one stays with the main agent. */
 export type RepairAgents = Readonly<Record<string, RepairAgent | null>>;
 
-/** How many settled entries a workspace keeps: they are what makes a condition's try the only one. */
+/** How many settled entries a workspace keeps beside those whose conditions are still open. */
 export const OWNER_REPAIRS_KEPT = 40;
 /** How long a finished try waits for GitHub to be read again before it is judged on the last read. */
 export const OWNER_READ_MAX_MS = 15 * 60_000;
@@ -62,13 +62,14 @@ export const withOwner = (w: Pick<Workspace, "ownerRepairs">): Set<string> => ne
  * Brings the workspace's owner repairs up to date. `tasks`: everything open now, those an agent has included. `held`:
  * Auto-send is held everywhere (setup). `onQueue`: that repair's message is still on the queue.
  */
-export function planOwnerRepairs(w: Workspace, tasks: readonly Task[], agents: RepairAgents, o: { now: number; held: boolean; onQueue: (id: string) => boolean; /** Its message still waits on the queue, so taking it back means it never went. */ unsent: (id: string) => boolean; /** The main agent's message (a batch id) is on the queue: the developer sent it, or Auto-send did. */ mainQueued: (batchId: string) => boolean; id: () => string }): void {
+export function planOwnerRepairs(w: Workspace, tasks: readonly Task[], agents: RepairAgents, o: { now: number; held: boolean; onQueue: (id: string) => boolean; /** Its message still waits on the queue, so taking it back means it never went. */ unsent: (id: string) => boolean; /** When the queue delivered it, if its record doesn't say so yet (a crash in between). */ delivered: (id: string) => string | null; /** The main agent's message (a batch id) is on the queue: the developer sent it, or Auto-send did. */ mainQueued: (batchId: string) => boolean; id: () => string }): void {
   const at = new Date(o.now).toISOString();
   const openNow = new Set(tasks.map(conditionId));
   const list = w.ownerRepairs ?? [];
   const settle = (r: OwnerRepair) => { r.state = r.tasks.some(t => openNow.has(conditionId(t))) ? "returned" : "done"; r.settledAt = at; };
   for (const r of list) {
-    const a = agents[r.agentId];
+    const a = agents[r.agentId], went = r.state === "sending" ? o.delivered(r.id) : null;
+    if (went) { r.state = "sent"; r.sentAt = r.activityAt = went; }
     // Its message left the queue without a word (a lost queue file): never sent, so the main agent gets it.
     if (r.state === "sending" && !o.onQueue(r.id)) settle(r);
     // A signal that can't clear never holds it (IN_PROGRESS_MAX_MS, as for a message to the main agent): a job, a permission
@@ -99,7 +100,7 @@ export function planOwnerRepairs(w: Workspace, tasks: readonly Task[], agents: R
   const fresh = new Map<string, Task[]>();
   for (const t of tasks) {
     const agentId = isRepair(t) ? owners.get(t.target) : undefined;
-    if (!agentId || !agents[agentId] || manual.has(t.key) || tried.has(conditionId(t)) || withMain.has(t.target) || backlogOnly(w, { tasks: [t] })) continue;
+    if (!agentId || !agents[agentId] || manual.has(t.key) || personHeld(w, t) || tried.has(conditionId(t)) || withMain.has(t.target) || backlogOnly(w, { tasks: [t] })) continue;
     // Another agent had the PR first and is still on it.
     if (list.some(r => r.agentId !== agentId && ["sending", "sent"].includes(r.state) && r.tasks.some(x => x.target === t.target))) continue;
     fresh.set(agentId, [...(fresh.get(agentId) ?? []), t]);
@@ -111,8 +112,10 @@ export function planOwnerRepairs(w: Workspace, tasks: readonly Task[], agents: R
     if (r) { r.tasks = mine; r.title = title; }
     else next.push({ id: o.id(), agentId, title, tasks: mine, state: "queued", createdAt: at, sentAt: null, activityAt: null, settledAt: null });
   }
-  const settled = next.filter(r => !openOwnerRepair(r)).slice(-OWNER_REPAIRS_KEPT);
-  const kept = next.filter(r => openOwnerRepair(r) || settled.includes(r));
+  // A try whose condition is still open is what keeps it the only one, so it never makes room for later ones.
+  const needed = (r: OwnerRepair) => openOwnerRepair(r) || r.tasks.some(t => openNow.has(conditionId(t)));
+  const settled = next.filter(r => !needed(r)).slice(-OWNER_REPAIRS_KEPT);
+  const kept = next.filter(r => needed(r) || settled.includes(r));
   if (kept.length) w.ownerRepairs = kept; else delete w.ownerRepairs;
 }
 

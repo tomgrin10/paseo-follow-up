@@ -95,8 +95,10 @@ and the developer decides when those go out.
   re-run or another push event adds more, all under the same check names. `parsePr` keeps one entry per check, the
   newest (`latestChecks`, `shared/latest-checks.ts`: GitHub's `databaseId`, then `startedAt`, a queued run beating a
   finished one), so the older run's failure, or its cancellation by the newer run, never ends a wait while the newer
-  one is queued. The Pull requests page, Rerun failed checks and GitLab's jobs read through the same helper. Guarded by
-  `tests/superseded-runs.test.ts`.
+  one is queued. A check is its name and the workflow it belongs to (outside Actions, its app): two workflows' jobs of
+  one name are two checks, and the wait ends as passed only when both passed. The Pull requests page, Rerun failed
+  checks and GitLab's jobs read through the same helper. Guarded by `tests/superseded-runs.test.ts` and
+  `tests/checks-by-workflow.test.ts`.
 - **A cancelled check is never a failed one** (`a-cancelled-check-never-failed`, invariant 855). Each check's newest
   run is judged by one rule (`checkVerdict`, `shared/latest-checks.ts`). A newer run that cancels an older one leaves
   the older run's jobs cancelled, including a job only the older event runs, and before the newer run lists its own
