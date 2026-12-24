@@ -397,6 +397,7 @@ export default function contribute(host: PluginServerContext) {
     await store.mutate(state => { markInUse(state, agentId, now, opts); });
   };
   const store = new Store(directory, 1_000);
+  store.awaitLock(); // the previous worker may still be saving: `ready` takes the lock
   store.normalize = settleAsks;
   const onboarding = new OnboardingStore(directory);
   // PR workflow (Graphite or plain GitHub) per repository; scopes.json carries each agent's so its instructions match.

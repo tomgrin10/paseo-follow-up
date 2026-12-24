@@ -1,0 +1,1 @@
+- A change saved just before Paseo stops unexpectedly is no longer lost when an agent or the app asks Follow-up something as it starts again.

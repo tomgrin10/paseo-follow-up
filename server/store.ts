@@ -81,6 +81,7 @@ export function processStart(pid: number): number | null {
 }
 const existsProc = () => { try { readFileSync("/proc/self/cmdline"); return true; } catch { return false; } };
 const stopping = () => new Error("Follow-up is stopping; nothing was saved.");
+const unlocked = () => new Error("Follow-up is waiting for its previous worker to exit; nothing was saved.");
 
 /**
  * a-developer-write-never-waits-on-a-tick: the developer's own requests (client RPCs, `asked` in index.server.ts) run
@@ -114,6 +115,14 @@ export class Store {
    */
   private closing = false;
   private sealed = false;
+  /**
+   * nothing-from-before-the-lock-is-kept: true from awaitLock() (the worker, as it makes the store) or lock() until the
+   * lock is held. Another worker may still save, so a read is answered from the file, never from here once
+   * the lock is taken, and a mutation is refused. A store that is never locked (tools, tests) stays false.
+   */
+  private unowned = false;
+  /** Counts the locks taken, so a read that began before one is never kept after it. */
+  private era = 0;
   /**
    * Called inside each mutation with the new state, before it returns, so files derived from it (scopes.json)
    * are current as soon as the mutation is, independent of the batched state.json write. It runs inside the write
@@ -152,18 +161,38 @@ export class Store {
   /** `writeMs` 0 writes through inside each mutation (tools, tests); the worker batches with 1000. */
   constructor(readonly directory: string, private writeMs = 0, private volatileMs = VOLATILE_WRITE_MS) {}
   private async load(): Promise<State> {
+    if (this.unowned) return this.glance();
     if (this.state) return this.state;
+    const era = this.era;
+    const state = await this.parsed();
+    // Begun before the lock was taken, landed after: the previous worker may have saved in between.
+    if (era !== this.era || this.unowned) return this.load();
+    if (!this.state) { this.state = state; this.saved = state; for (const w of state.workspaces) this.owned.add(w); }
+    return this.state;
+  }
+  private async parsed(): Promise<State> {
     let text: string | null = null;
-    try { text = await readFile(join(this.directory, "state.json"), "utf8"); }
+    try { text = await readFile(this.path, "utf8"); }
     catch (error) { if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw new Error("Saved follow-up state could not be read. Restore state.json before continuing."); }
     let state: State;
     try { state = text === null ? { version: 1, workspaces: [] } : stateSchema.parse(JSON.parse(text)); }
     catch { throw new Error("Saved follow-up state could not be read. Restore state.json before continuing."); }
     // Loaded state is validated whole; it is also what the next write's per-workspace validation compares against.
     if (this.normalize) for (const w of state.workspaces) this.normalize(w);
-    if (!this.state) { this.state = deepFreeze(state); this.saved = this.state; for (const w of state.workspaces) this.owned.add(w); }
-    return this.state;
+    return deepFreeze(state);
   }
+  /** The file as it is while another worker may still save it: parsed once per save, shared by the calls in flight. */
+  private async glance(): Promise<State> {
+    const print = await stat(this.path).then(s => `${s.ino}:${s.mtimeMs}:${s.size}`, () => null);
+    if (this.unowned && this.glanced?.print !== print) this.glanced = { print, state: this.parsed() };
+    const mine = this.glanced;
+    if (!this.unowned || !mine) return this.load();
+    try { const state = await mine.state; return this.unowned ? state : this.load(); }
+    catch (error) { if (this.glanced === mine) this.glanced = null; throw error; }
+  }
+  private glanced: { print: string | null; state: Promise<State> } | null = null;
+  /** This store will be locked: until then nothing read is kept and nothing is written (`unowned`). */
+  awaitLock(): void { this.unowned = true; }
   /** A private, mutable copy of the saved state (the old per-call read). */
   async read(): Promise<State> { return structuredClone(await this.load()); }
   async mutate<T>(work: (state: State) => T | Promise<T>): Promise<T> {
@@ -216,6 +245,7 @@ export class Store {
   /** Runs a mutation in order. A null `next` means nothing changed: the state, the pending write and derived files stay as they are. */
   private apply<T>(work: (current: State) => Promise<{ value: T; next: State | null; volatile?: boolean }>): Promise<T> {
     if (this.closing) return Promise.reject(stopping());
+    if (this.unowned) return Promise.reject(unlocked());
     // a-developer-write-never-waits-on-a-tick: a click's write commits even inside a tick's batch, and its caller has
     // the value once the write is applied; onChanged still runs next in the queue, before any later write.
     // An agent's write commits there too, but its reply keeps the old order (an-agent-write-never-waits-on-a-tick).
@@ -272,8 +302,8 @@ export class Store {
     this.tail = next.catch(() => undefined);
     return next.catch(() => undefined);
   }
-  /** The state in memory now, frozen, without waiting for a commit on its way; null before the first load. For a caller that can't await. */
-  peek(): State | null { return this.state; }
+  /** The state in memory now, frozen, without waiting for a commit on its way; null before the first load, or the lock. For a caller that can't await. */
+  peek(): State | null { return this.unowned ? null : this.state; }
   /** The current state, shared and frozen. */
   async snapshot(): Promise<State> { await this.tail; return this.load(); }
   /** Writes pending changes now; call before reading state.json directly or on shutdown. */
@@ -404,6 +434,11 @@ export class Store {
    * close() ends the wait.
    */
   async lock({ onWait, owner = workerOwner, pollMs = LOCK_POLL_MS }: LockOptions = {}): Promise<() => Promise<void>> {
+    // What this store accepted before anyone said it would be locked is saved first, then forgotten with the rest.
+    if (!this.unowned) {
+      for (let last: unknown = null; last !== this.tail;) { last = this.tail; await this.flush(); }
+      this.unowned = true;
+    }
     await mkdir(this.directory, { recursive: true, mode: 0o700 });
     const path = join(this.directory, "worker.lock");
     const token = `${process.pid}:${randomUUID()}`;
@@ -451,6 +486,8 @@ export class Store {
         if (await readFile(path, "utf8").catch(() => null) === prior) await unlink(path);
       } finally { await recovery.close(); await unlink(`${path}.recovery`); }
     }
+    this.state = this.saved = this.written = this.glanced = null;
+    this.era++; this.unowned = false;
     return async () => this.releaseLock();
   }
   /** This store's worker.lock claim, known from before it is written (invariant 380). */
