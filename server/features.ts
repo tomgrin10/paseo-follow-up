@@ -1,4 +1,4 @@
-import { FEATURES, featureById, featureOfGate, featureOn, featureStates, type FeatureId, type FeatureState } from "../shared/features.mjs";
+import { FEATURES, featureById, featureOfGate, featureOn, featureParts, featureStates, type FeatureId, type FeatureState } from "../shared/features.mjs";
 
 /**
  * The worker's side of the feature registry (shared/features.mjs, invariant 242 one-switch-per-big-feature): every
@@ -59,9 +59,13 @@ export class FeatureSwitches {
   async set(id: FeatureId, on: boolean): Promise<FeatureState[]> {
     const f = featureById(id);
     if (!f) throw new Error(`No feature ${id}. Features: ${FEATURES.map(x => x.id).join(", ")}.`);
+    // On inside a switch that is off would read as done and change nothing.
+    if (on && f.part && !await this.on(f.part as FeatureId)) throw new Error(`${f.label} is part of ${featureById(f.part)!.label}, which is off. Turn on ${f.part} first.`);
     if (f.store === "agents") await this.d.writeAgents(f.field, on); else await this.d.writeDisplay(f.field, on);
-    for (const l of this.listeners) { try { l(id, on); } catch { /* a listener never fails the write */ } }
-    return this.states();
+    const states = await this.states();
+    const now: [FeatureId, boolean][] = [[id, on], ...featureParts(id).map((p): [FeatureId, boolean] => [p.id, states.find(s => s.id === p.id)!.on])];
+    for (const [changed, value] of now) for (const l of this.listeners) { try { l(changed, value); } catch { /* a listener never fails the write */ } }
+    return states;
   }
 
   /** Called after each switch this worker writes (a Display write from elsewhere arrives on the Display feed). */
