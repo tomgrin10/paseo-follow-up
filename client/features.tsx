@@ -79,7 +79,7 @@ export function useFeature(id: FeatureId, host: LineHost | null = null): { state
 export function FeatureSwitch({ id, label, host, look }: { id: FeatureId; label?: string; host?: LineHost | null; /** One option of a row (client/settings-rows.tsx) instead of a card of its own. */ look?: { theme: Theme; compact: boolean; lead?: boolean } }) {
   const f = useFeature(id, host);
   const def = featureById(id)!;
-  if (look) return <SubRow {...look} testID={`feature-switch-${id}`} label={label ?? def.label} hint={f.on ? def.does : def.off}><Switch theme={look.theme} compact={look.compact} label="" accessibilityLabel={label ?? def.label} value={f.on} disabled={f.busy} onChange={on => f.set(on)} /></SubRow>;
+  if (look) return <SubRow {...look} testID={`feature-switch-${id}`} label={label ?? def.label} hint={f.on ? def.does : def.off}><Switch theme={look.theme} compact={look.compact} label="" accessibilityLabel={label ?? def.label} value={f.on} onChange={f.set} /></SubRow>;
   return <SettingsCard testID={`feature-switch-${id}`}>
     <SettingsSwitch label={label ?? def.label} hint={f.on ? def.does : def.off} value={f.on} disabled={f.busy} onValueChange={on => f.set(on)} />
   </SettingsCard>;

@@ -34,9 +34,12 @@ export function ConnectionsCategory({ theme, compact }: { theme: Theme; compact:
   const all = on ? sources.query.data?.sources ?? [] : [], slack = settings ? slackInput(all) : null, reviews = all.find(r => r.id === GITHUB_SOURCE);
   const rows = listedInputs(all).filter(r => r !== slack);
   const picked = on ? compass?.settings.sources.length ?? 0 : 0;
+  const connected = () => { void cache.invalidateQueries({ queryKey: briefSourcesKey }); void cache.invalidateQueries({ queryKey: compassKey }); };
+  // What reading Slack's messages adds to its row: the source's options, or the way to connect it.
+  const reads = slack && settings ? { on: slack.on, line: slackReadLine(slack, tr), bad: inputBad(slack), rows: <SlackReadRows {...look} row={slack} view={settings} sources={sources} /> }
+    : on ? { on: false, line: null, bad: false, rows: <ConnectRows {...look} only="slack" onConnected={connected} frame={x => <SubBody {...look}>{x}</SubBody>} /> } : null;
   const setup = useStartSetup(openOverseerPanel);
   const [adding, setAdding] = useState(false);
-  const connected = () => { void cache.invalidateQueries({ queryKey: briefSourcesKey }); void cache.invalidateQueries({ queryKey: compassKey }); };
   // Asking for a source turns them on: it would be added and never read.
   const add = () => { if (!on) feature.set(true); setAdding(true); openFold(ANOTHER); };
   const first = !rows.length && !picked && !slack?.on;
@@ -48,8 +51,7 @@ export function ConnectionsCategory({ theme, compact }: { theme: Theme; compact:
             <Switch {...look} label="" accessibilityLabel={tr("settings.connections.reviews")} value={reviews.on} onChange={v => sources.change.mutate({ on: { [reviews.id]: v } })} />
           </SubRow>}
         </GithubSignIn>
-        <SlackSettings {...look} place="connected" reads={slack && settings ? { on: slack.on, line: slackReadLine(slack, tr), bad: inputBad(slack), rows: <SlackReadRows {...look} row={slack} view={settings} sources={sources} /> }
-          : on ? { on: false, line: null, bad: false, rows: <ConnectRows {...look} only="slack" onConnected={connected} frame={x => <SubBody {...look}>{x}</SubBody>} /> } : null} />
+        <SlackSettings {...look} place="connected" reads={reads} />
         <TelegramSettings {...look} place="connected" />
         {on && compass && <CompassRows {...look} view={compass} />}
         {on && settings && <InputRows {...look} rows={rows} view={settings} sources={sources} />}
@@ -59,8 +61,7 @@ export function ConnectionsCategory({ theme, compact }: { theme: Theme; compact:
     <SettingsSection title={tr("settings.connections.add")}>
       <RowsCard theme={theme} testID="follow-up-connect-tools">
         <GithubSignIn {...look} place="add" />
-        <SlackSettings {...look} place="add" reads={slack && settings ? { on: slack.on, line: null, bad: false, rows: <SlackReadRows {...look} row={slack} view={settings} sources={sources} /> }
-          : on ? { on: false, line: null, bad: false, rows: <ConnectRows {...look} only="slack" onConnected={connected} frame={x => <SubBody {...look}>{x}</SubBody>} /> } : null} />
+        <SlackSettings {...look} place="add" reads={reads} />
         <TelegramSettings {...look} place="add" />
         {on && <ConnectRows {...look} onConnected={connected} listed={new Set(all.filter(r => r.kind !== "skipped" && r.server).map(r => r.server!))} frame={x => <SubBody {...look} plain>{x}</SubBody>} />}
         <OpenRow {...look} id={ANOTHER} title={tr("settings.connections.another")} line={tr(first ? "settings.connections.firstHint" : "settings.connections.anotherHint")} wide

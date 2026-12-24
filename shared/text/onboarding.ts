@@ -15,7 +15,6 @@ export default texts(() => ({
       installHint: ["Paseo installs {{name}} and starts it. No restart.", "Accessibility hint of a recommended plugin's Install button. {{name}} is the plugin's name."],
       source: ["Source", "Button that opens a recommended plugin's source on GitHub."],
       sourceLabel: ["{{name}}'s source on GitHub", "Accessibility label of the Source button. {{name}} is the plugin's name."],
-      checkAgain: ["Check again", "Button that reads Paseo's plugin list again."],
       runCommand: ["Run this on the computer running Paseo:", "Shown instead of Install when this Paseo can't install plugins for Follow-up."],
       copy: ["Copy {{command}}", "Accessibility label of the button that copies the install command."],
       copied: ["Copied", "Toast after the install command was copied."],

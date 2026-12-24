@@ -180,8 +180,6 @@ export default texts(() => ({
         "Settings' host line, shown for three days after the Assistant's host lost Follow-up. {{gone}} is that host, {{now}} the host the Assistant moved to."],
     },
     hosts: {
-      title: ["Hosts",
-        "Title of the card at the top of Settings → General when Follow-up runs on two hosts or more: one row per host Paseo knows, with its Follow-up version."],
       here: ["You're here",
         "Tag on the row of the host whose settings entry opened this page."],
       assistant: ["The Assistant runs here",
@@ -194,8 +192,6 @@ export default texts(() => ({
         "A row's state: the host runs the newest version. {{version}} is a version number like 2.9.0."],
       ready: ["{{version}} · {{target}} is ready",
         "A row's state: the host is behind. {{version}} is what it runs, {{target}} the version every host updates to."],
-      newer: ["{{version}} · Newer than the rest",
-        "A row's state when this host runs a newer version than the others' update target (it never goes down)."],
       waiting: ["{{version}} · Installs {{target}} when its agents are idle",
         "A row's state: the update is ready and waits for a quiet moment on that host."],
       waitingBusy: ["{{version}} · Installs {{target}} when its agents are idle ({{busy}})",

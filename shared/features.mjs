@@ -62,8 +62,8 @@ export const FEATURES = [
     // Shown as "Sources" (setup by conversation); `compass` stays the internal id. A fresh install starts off, written
     // once at its first start (server/source-setup.ts freshDefault), and turning a source on turns it on.
     id: "compass", label: "Sources", category: "brief", store: "display", field: "enable_compass", default: true,
-    does: "What sets your priorities: your connected tools (Slack, Linear, your calendar…), your Linear queue and the other inputs, read each workday and while Follow-up is open.",
-    off: "Off: nothing is read (no sources, queue sweep or inputs), no model calls, no notes, suggestions or Nobody's-on-it rows, and AI priority ranks from Paseo alone. Sources and notes are kept.",
+    does: "Your connected tools (Slack, Linear, your calendar…), read each workday and while Follow-up is open, set your priorities.",
+    off: "Off: no source is read and AI priority ranks from Paseo alone. Sources and notes are kept.",
     tools: ["compass_find", "read_compass", "compass_note", "why_suggested", "brief_chat_search"],
     gates: [
       { id: "compass:read", kind: "background", where: "index.server.ts", guards: ["compass.tick()", "linearQueue.tick()", "briefSources.tick()", "compass?.read(", "compass!.readWithin(", "compass!.find(", "briefSources!.set(", "linearQueue!.open()", "linearQueue!.sweepNow("], what: "the morning and daytime reads, the queue sweep, the inputs' daily check, Read now and the plan's read" },

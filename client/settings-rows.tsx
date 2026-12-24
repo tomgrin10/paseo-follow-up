@@ -20,6 +20,8 @@ export function RowsCard({ theme, children, testID }: { theme: Theme; children: 
   return <View testID={testID} style={{ ...raised(c), borderRadius: 10, backgroundColor: c.surface1, overflow: "hidden" }}><View style={{ marginTop: -1 }}>{children}</View></View>;
 }
 
+/** As Paseo's own setting rows, which stand between these. */
+const rowTitle = (t: ReturnType<typeof text>) => [t.label, { fontSize: 14, fontWeight: "400" as const }];
 const pad = (compact: boolean) => ({ paddingHorizontal: compact ? 14 : 16, paddingVertical: compact ? 12 : 10 }) as const;
 
 export type RowTone = "ok" | "warn" | "bad" | null;
@@ -33,7 +35,7 @@ function RowHead({ theme, compact, title, mark, line, tone, controls, wide, slot
   const words = <>
     {mark && <View style={{ width: 28, height: 28, borderRadius: 7, backgroundColor: c.surface2, alignItems: "center", justifyContent: "center" }}>{mark}</View>}
     <View style={{ flex: 1, minWidth: 0, gap: 1 }}>
-      <Text style={t.label}>{title}</Text>
+      <Text style={rowTitle(t)}>{title}</Text>
       {!!line && <View style={{ flexDirection: "row", gap: 6 }}>
         {tone && <View style={{ width: 7, height: 7, borderRadius: 4, marginTop: ((t.meta.lineHeight ?? 16) - 7) / 2, backgroundColor: color }} />}
         <Text style={[t.meta, { flex: 1, minWidth: 0 }, tone === "warn" || tone === "bad" ? { color: readable(color, c) } : null]}>{line}</Text>
@@ -45,9 +47,9 @@ function RowHead({ theme, compact, title, mark, line, tone, controls, wide, slot
     <View style={{ flexDirection: "row", alignItems: "center", gap: compact ? 6 : 10 }}>
       {/* The words open it too; the chevron is the one button a keyboard or a screen reader meets. */}
       {onToggle ? <Pressable accessible={false} {...({ tabIndex: -1 } as object)} onPress={onToggle} style={row}>{words}</Pressable> : <View style={row}>{words}</View>}
-      {!under && controls}
+      {!under && !!controls && <View style={{ flexDirection: "row", alignItems: "center", gap: 10 }}>{controls}</View>}
       {slot && <View style={{ width: compact ? 44 : 28 }} />}
-      {!open && opener}
+      {!open && !!opener && <View>{opener}</View>}
       {onToggle && !(opener && !open) && <IconButton theme={theme} compact={compact} icon={open ? "ChevronUp" : "ChevronDown"} expanded={open} label={tr(open ? "settings.rows.hide" : "settings.rows.show", { name: title })} onPress={onToggle} />}
     </View>
     {under && <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}>{controls}</View>}
@@ -68,7 +70,7 @@ export function SubRow({ theme, compact, label, hint, children, below, testID, l
   const c = theme.colors; const t = text(c, compact);
   return <View testID={testID} style={[pad(compact), { borderTopWidth: 1, borderTopColor: c.border, gap: 8 }, lead ? null : { paddingLeft: compact ? 22 : 56 }]}>
     <View style={{ flexDirection: "row", alignItems: "center", gap: 10 }}>
-      <View style={{ flex: 1, minWidth: 0, gap: 1 }}><Text style={t.label}>{label}</Text>{!!hint && <Text style={t.meta}>{hint}</Text>}</View>
+      <View style={{ flex: 1, minWidth: 0, gap: 1 }}><Text style={rowTitle(t)}>{label}</Text>{!!hint && <Text style={t.meta}>{hint}</Text>}</View>
       {children}
     </View>
     {below}
