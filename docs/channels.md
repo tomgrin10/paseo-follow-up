@@ -450,6 +450,25 @@ One that goes to the line itself (`a-decision-asked-on-telegram-is-answered-ther
 - **Kept per bot.** `telegram/decisions.json` keeps what was sent; another bot connected since never answers or edits.
 - **Off is zero work.** Nothing loads before the first decision goes, or at start unless `decisions.json` is there.
 
+### Two hosts
+
+With Follow-up on two hosts or more, the Assistant runs on one of them (invariant 478), and a line to it is connected
+there. This holds for Telegram and Slack; with one host nothing here applies, neither words nor calls.
+
+- **The card is the Assistant's host's, on every screen.** Under its heading it says which ("On dev-box, where your Assistant runs"), and its reads, its
+  changes and what is pasted go straight to that host's copy (`useLineRpc`, `client/fleet.ts`). Slack's switch is the
+  same host's.
+- **That host is offline:** the card says so and has no box. A call that fails on the way says why under the box. Nothing is
+  tried on another host, queued or kept, so a token is only ever where it works.
+- **A line another host already had** keeps working and has its own card under that host's name ("Telegram on laptop"). The update moves and
+  disconnects nothing. What is written to the Assistant there waits, and the line says once where to connect
+  (`Overseer.away`). Once the Assistant's host has a line too, that card has one button to disconnect the old one.
+- **Telegram lets one program read a bot.** When the other reader is Follow-up on another host, the status names it.
+- **The worker holds it too.** On a host that isn't the Assistant's, `follow.telegram-token`, `follow.slack-token` and
+  `connect` in `telegram_act` and `slack_act` are refused with the right host's name, unless that host has the line
+  already. A secret's file is on the host of the agent that asked, so there it isn't read at all, and it is never
+  carried across: connect in Settings, or with an agent on the Assistant's host.
+
 ### Redaction
 
 The developer chose (Q315, 2026-12-16): the Assistant's words go to Telegram everywhere, work workspaces included,
@@ -496,7 +515,7 @@ Telegram is untouched, and both lines can run at once.
 ### Off by default
 
 The line is a feature switch, `slack` (Display `enable_slack`, off), per machine: the tokens are kept on the host that
-connected, so the switch is never copied to another host. While it is off (invariant 1110,
+connected, so the switch is never copied to another host. Settings shows the Assistant's host's ([Two hosts](#two-hosts)). While it is off (invariant 1110,
 `slack-off-means-zero`) Settings' Slack section is only its switch and reads nothing, agents are not offered
 `slack_status`, `slack_act` or `slack_send` (a call by name gets the switch's words), and the worker never loads `server/slack*.ts`, reads `slack/` or calls Slack.
 Turning it on starts the connection when the tokens are there; turning it off closes it. The kept tokens and the

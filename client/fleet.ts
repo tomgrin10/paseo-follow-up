@@ -1,12 +1,15 @@
 import { ASSISTANT_CARDS } from "../shared/cards";
-import { useMemo } from "react";
+import { useCallback, useMemo } from "react";
+import type { ZodType } from "zod";
+import type { PluginRpcContract } from "@getpaseo/plugin";
+import { textNow } from "./i18n";
 import { useRpc } from "@getpaseo/plugin/client";
 import type { PluginClientContext } from "@getpaseo/plugin/client";
 import { followUpLog, type PaseoWorkspaceLite } from "../shared/home";
 import { labeledHosts, type SidebarHost } from "../shared/sidebar-hosts";
 import type { HomeSources } from "./home-data";
 import { contractName, ONE_HOST_RPCS } from "../shared/assistant-host";
-import { assistantRpc } from "./assistant-host";
+import { assistantRpc, type LineHost } from "./assistant-host";
 import { setFleetContextSource } from "./context-source";
 
 /** How long the Activity page waits for one host's log before showing the others without it. */
@@ -330,3 +333,15 @@ export const useRoutedRpc: typeof useRpc = contract => {
   const local = useRpc(contract);
   return useMemo(() => routed(contract, local), [local]);
 };
+
+/**
+ * A line's call (Telegram, Slack) on `host`, with no fleet the mounted one. An offline host is refused here, never
+ * tried on another: the call may carry a token (a-line-is-set-up-on-the-assistants-host).
+ */
+export function useLineRpc<I extends ZodType, O extends ZodType>(contract: PluginRpcContract<I, O>, host: LineHost | null) {
+  const here = useRoutedRpc(contract), rpc = host?.rpc ?? null, away = host && !rpc ? host.label : null;
+  return useCallback<typeof here>(async input => {
+    if (away) throw new Error(textNow()("telegram.host.away", { host: away }));
+    return rpc ? rpc(contract, input) : here(input);
+  }, [here, rpc, away]);
+}

@@ -318,10 +318,11 @@ export class Overseer {
     return s;
   }
 
-  /** Why it can't take a message until the developer changes something, in words for them; null when it can. */
-  async away(): Promise<string | null> {
+  /** Why it can't take a message until the developer changes something, in words for them; null when it can. `line`: said on that line, with where to connect it. */
+  async away(line?: ChannelId): Promise<string | null> {
     if (!await this.d.enabled()) return "The Assistant is off. Turn it on in Follow-up settings.";
     const host = this.d.fleet?.elsewhere();
+    if (host && line) return `Your Assistant runs on ${host} now. Connect ${line === "slack" ? "Slack" : "this bot"} there, in Follow-up's settings under Agents.`;
     return host ? `The Assistant runs on ${host}. Ask it there.` : null;
   }
 
