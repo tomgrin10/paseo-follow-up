@@ -111,7 +111,7 @@ import { Github } from "./server/github";
 import { PrStats } from "./server/pr-stats";
 import { FleetStore } from "./server/fleet";
 import { HostsSeenStore } from "./server/hosts-seen";
-import { SettingsSync, agentsAdapter, dispatchAdapter, documentAdapter, followAdapter, mapStoreAdapter, updatesAdapter } from "./server/settings-sync";
+import { SettingsSync, agentsAdapter, dispatchAdapter, documentAdapter, followAdapter, mapStoreAdapter, updatesAdapter, type ProjectRepos } from "./server/settings-sync";
 import { SCALE } from "./shared/scale";
 import { ASSISTANT_FLEET_CONTRACT, assistantHereLine } from "./shared/assistant-host";
 import { pendingRepair, repairOf } from "./server/pr-send-fix";
@@ -4131,22 +4131,26 @@ export default function contribute(host: PluginServerContext) {
   // your-settings-are-the-same-on-every-host (invariant 481, server/settings-sync.ts): each store as flat fields with
   // stamps; the app reads them (follow.settings-sync, follow.settings-feed) and writes each field's newest value to
   // the copies that differ (follow.settings-sync-apply). Workers never reach each other.
-  let reposAt = 0, reposRead: Promise<{ repoOf: Map<string, string>; idsOf: Map<string, string[]> }> | null = null;
-  const projectRepos = () => {
-    if (!reposRead || cacheAge(Date.now(), reposAt) > PROJECT_REPOS_MS) {
-      reposAt = Date.now();
-      // Dispatch's own project read (one gitProjectRepo reader, a-source-names-its-own-repo-and-holder).
-      reposRead = (async () => {
+  // settings-sync-never-waits-on-paseo: the projects as last read, re-read in the background when they are a minute old.
+  let repos: ReturnType<ProjectRepos> = null, reposAt = 0, reposReading = false;
+  const projectRepos: ProjectRepos = () => {
+    if (!reposReading && cacheAge(Date.now(), reposAt) > PROJECT_REPOS_MS) {
+      reposReading = true;
+      void (async () => {
         const repoOf = new Map<string, string>(), idsOf = new Map<string, string[]>();
-        for (const p of await dispatchProjects().catch(() => [])) {
+        // Dispatch's own project read (one gitProjectRepo reader, a-source-names-its-own-repo-and-holder).
+        for (const p of await dispatchProjects()) {
           if (!p.repo) continue;
           const key = repoKey(p.repo);
           repoOf.set(p.id, key); idsOf.set(key, [...idsOf.get(key) ?? [], p.id]);
         }
-        return { repoOf, idsOf };
-      })();
+        const changed = !repos || JSON.stringify([...repos.repoOf]) !== JSON.stringify([...repoOf]);
+        repos = { repoOf, idsOf }; reposAt = Date.now();
+        // What the sync left out, or read by the old list, goes to the app now.
+        if (changed && !stopped) void settingsFeed.changed();
+      })().catch(() => undefined).finally(() => { reposReading = false; }); // unread: the last list stands, and the next look asks again
     }
-    return reposRead;
+    return repos;
   };
   const settingsSync = new SettingsSync({
     directory,
