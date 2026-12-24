@@ -175,6 +175,8 @@ export async function run(job, io = {}) {
   const settingsCopy = join(job.directory, SETTINGS_COPY);
   const pendingFile = join(job.directory, SWITCH_PENDING), homeFile = join(job.directory, CATALOG_HOME);
   const saveSettings = io.saveSettings ?? (async () => {
+    // Still pending: the kept copy never went back, so it is the only whole one.
+    if (await stat(pendingFile).then(() => true, () => false)) return;
     if (!settingsDir || !await stat(settingsDir).then(() => true, () => false)) return;
     // Copied beside, then swapped in: a stop halfway never leaves half a copy as the only one.
     await rm(`${settingsCopy}.new`, { recursive: true, force: true });
@@ -184,7 +186,9 @@ export async function run(job, io = {}) {
   });
   const restoreSettings = io.restoreSettings ?? (async () => {
     if (!settingsDir || !await stat(settingsCopy).then(() => true, () => false)) return;
-    await cp(settingsCopy, settingsDir, { recursive: true, preserveTimestamps: true, force: true });
+    try { await cp(settingsCopy, settingsDir, { recursive: true, preserveTimestamps: true, force: true }); }
+    // Nothing is installed now, so all that's there is a part of the copy; the next start only adds what is missing.
+    catch (e) { await rm(settingsDir, { recursive: true, force: true }).catch(() => undefined); throw e; }
   });
   /** The installed package's integrity, from Paseo's lockfile beside it (`<version root>/package-lock.json`). */
   const integrityOf = io.integrityOf ?? (async row => {
@@ -206,19 +210,22 @@ export async function run(job, io = {}) {
     return null;
   });
   const ownRow = async () => (await retry(c => c.listPlugins())).find(p => p.id === job.pluginId) ?? null;
+  let settingsBack = true;
   /** Remove whatever runs under the id (if anything), with its settings put back for the next install. */
   const clear = async () => {
     let row = null;
     await step(async c => { row = (await c.listPlugins()).find(p => p.id === job.pluginId) ?? null; }, () => false);
     if (row && !fromNpm(row)) throw new Error(leftAlone(row));
     // On disk before the remove: if this installer stops here, the next Follow-up start puts the settings back.
-    await writeFile(pendingFile, JSON.stringify({ at: now() }), { mode: 0o600 });
+    // With nothing installed it can only be there already or not at all, and an install matters more.
+    await writeFile(pendingFile, JSON.stringify({ at: now() }), { mode: 0o600 }).catch(e => { if (row) throw e; });
     if (row) await removeOwn();
-    await restoreSettings();
+    // Settings that can't go back now (a full disk) never stop the install: the pending file stays for the next start.
+    settingsBack = await restoreSettings().then(() => true, () => false);
   };
   const removeOwn = () => step(c => c.removePlugin(job.pluginId), row => !row);
   // Only ever run with nothing under the id, so any row there is this install.
-  const installSource = async source => { await step(c => c.installPluginSource({ source }), row => !!row); await rm(pendingFile, { force: true }); };
+  const installSource = async source => { await step(c => c.installPluginSource({ source }), row => !!row); if (settingsBack) await rm(pendingFile, { force: true }); };
   /** Installs what the plugin list has now: the bare id, then host/owner/slug. */
   const installFromCatalog = async () => {
     let last = null;
@@ -258,7 +265,9 @@ export async function run(job, io = {}) {
         await clear(); removed = true;
         try {
           await installFromCatalog();
-          return null;
+          // job.pin is from before the install: the list can have moved on since, and then this isn't the old version.
+          const row = await ownRow();
+          if (row?.installation?.currentRevision === job.from && (!oldIntegrity || await integrityOf(row) === oldIntegrity)) return null;
         } catch { /* the old version from npm, below */ }
       }
       const served = oldIntegrity ? await npmIntegrity(job.from) : null;
@@ -268,7 +277,9 @@ export async function run(job, io = {}) {
       if (why) return removed ? await catalogAgain(why) : { why, stayed: true };
       if (!removed) await saveSettings();
       // "On npm for now", on disk before the remove. Written by this installer alone; server/updater.ts reads it.
-      if (job.registry) await writeFile(homeFile, JSON.stringify({ registry: job.registry, version: job.from, integrity: oldIntegrity, refused: route === "npm" ? null : ran ? job.to : refusedBefore, at: now() }), { mode: 0o600 });
+      if (job.registry) { try { await writeFile(homeFile, JSON.stringify({ registry: job.registry, version: job.from, integrity: oldIntegrity, refused: route === "npm" ? null : ran ? job.to : refusedBefore, at: now() }), { mode: 0o600 }); }
+      // Without the mark it would silently be a plain npm copy: the list's version instead, when something must go in.
+      catch (e) { if (!removed) throw e; return await catalogAgain(`Follow-up couldn't write its mark: ${clip(e?.message ?? e)}`); } }
       await clear(); removed = true;
       try { await installSource(`npm:${job.packageName}@${job.from}`); } catch (e) { return await catalogAgain(`Installing ${job.from} from npm failed: ${clip(e?.message ?? e)}`); }
       if (await integrityOf(await ownRow()) !== oldIntegrity) return await catalogAgain(`npm installed a different file for ${job.from} than the one that ran here.`);

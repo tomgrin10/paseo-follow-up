@@ -56,7 +56,16 @@ export function targetVersion(hosts: readonly HostFacts[]): string | null {
 
 /** The version this host's Update installs: the shared target, or for a plugin-list copy the version its own list offers. */
 export function goalOf(h: HostFacts, target: string | null): string | null {
-  return h.view?.catalog ? pendingOf(h.view) ?? h.view.version : target;
+  const v = h.view;
+  if (!v?.catalog) return target;
+  // An install that failed never ran, so that version stays on offer (Retry). One that was rolled back doesn't.
+  return pendingOf(v) ?? (v.phase.kind === "install-failed" ? v.phase.version : v.version);
+}
+
+/** The version Update all can name: the one every host in `behind` gets, or null when they get different ones. */
+export function sharedGoal(behind: readonly HostFacts[], target: string | null): string | null {
+  const goals = new Set(behind.map(h => goalOf(h, target)));
+  return goals.size === 1 ? [...goals][0]! : null;
 }
 
 /** A host the card's Update reaches now: online, its copy answered, self-updating, behind the target, not already installing. */
