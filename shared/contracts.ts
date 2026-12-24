@@ -750,7 +750,7 @@ export const whatsNewSeenRpc = defineRpc({ name: "follow.whats-new-seen", input:
 export const updatesRpc = defineRpc({ name: "follow.updates", input: lazySchema(() => z.strictObject({ check: z.enum(["settings", "manual"]).optional() })), output: updatesViewSchema });
 export const setUpdatesRpc = defineRpc({ name: "follow.set-updates", input: setUpdatesInputSchema, output: updatesViewSchema });
 /** Install now. Without `anyway` it still waits for a quiet moment; `anyway` installs even with agents mid-turn. */
-export const installUpdateRpc = defineRpc({ name: "follow.install-update", input: lazySchema(() => z.strictObject({ version: z.string().max(64), anyway: z.boolean().optional() })), output: updatesViewSchema });
+export const installUpdateRpc = defineRpc({ name: "follow.install-update", input: lazySchema(() => z.strictObject({ version: z.string().max(64).optional(), anyway: z.boolean().optional(), /** Move to npm: a copy from Paseo's plugin list leaves it (invariant 468). No version: it takes npm's newest. */ npm: z.literal(true).optional() })), output: updatesViewSchema });
 /** The Hosts card hands each host what it saw of every host (invariant 493): updates_status's `hosts`, "when last seen". */
 export const hostsSeenRpc = defineRpc({ name: "follow.hosts-seen", input: hostsSeenSchema, output: lazySchema(() => z.object({ ok: z.boolean() })) });
 /** Hides a Home update notice on every device (until the next version, for "available"). */

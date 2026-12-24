@@ -1,0 +1,1 @@
+- Installed from Paseo's plugin list? Follow-up now gets only versions that list has reviewed; for betas, use **Move to npm** in Settings → General. Updating from inside 2.10 or older still moves that copy to npm once.

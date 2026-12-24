@@ -297,6 +297,7 @@ import { execFile, spawn } from "node:child_process";
 import { compactHeap, watchMemory, writeHeartbeat } from "./server/memory";
 import { UpdatesStore } from "./server/updates";
 import { Updater } from "./server/updater";
+import { dropCatalogHome, finishSwitch, readCatalogHome } from "./server/catalog-home";
 import { RegistryChecker, registryUrl, type RegistrySnapshot } from "./server/update-registry";
 import { checkProvenance, tarballChangelog } from "./server/update-provenance";
 import { watchdogSource } from "./server/update-watchdog-source";
@@ -3467,6 +3468,8 @@ export default function contribute(host: PluginServerContext) {
   const versions = new VersionsStore(directory);
   const updatesStore = new UpdatesStore(directory);
   let self: Promise<SelfInstall & { name: string | null; notes: ReleaseNote[]; releases: string | null }> | null = null;
+  // An installer that stopped between Paseo's remove and its end (invariant 468): the settings it kept go back.
+  void finishSwitch(directory, join(paseoHome, "plugin-settings", PLUGIN_ID)).catch(() => undefined);
   const selfInstall = () => self ??= pluginList.read().then(rows => describeSelf((rows ?? []) as unknown as Parameters<typeof describeSelf>[0])).then(async row => {
     const pkg = row.path ? await readPackage(row.path) : { version: null, name: null, notes: [], releases: null };
     const version = pkg.version ?? row.version;
@@ -3485,7 +3488,9 @@ export default function contribute(host: PluginServerContext) {
   handle(rpc.releaseNotesRpc, async ({ start }) => { const view = await releaseNotesView(); return start ? { ...view, notes: versionsOnly(view.notes) } : view; });
   handle(rpc.whatsNewSeenRpc, async ({ version }) => { await versions.seen(version); return releaseNotesView(); });
   // Settings -> General: see server/updater.ts. The registry snapshot lives in registry.json; installs run detached.
-  const registry = new RegistryChecker({ packageName: "paseo-follow-up", fetch: (url, init) => fetch(url, init),
+  // A copy from Paseo's plugin list asks that list; one that is on npm for now still does (server/catalog-home.ts).
+  const catalogOf = async () => { const me = await selfInstall(); if (me.installKind === "registry") return me.registry ?? null; const home = me.installKind === "npm" ? await readCatalogHome(directory) : null; return home?.version === me.version ? home.registry : null; };
+  const registry = new RegistryChecker({ packageName: "paseo-follow-up", fetch: (url, init) => fetch(url, init), source: catalogOf,
     load: () => readFile(join(directory, "registry.json"), "utf8").then(t => JSON.parse(t) as RegistrySnapshot, () => null),
     save: snap => writeFileAtomic(join(directory, "registry.json"), JSON.stringify(snap)) });
   const watchdogLock = join(directory, "update-watchdog.lock");
@@ -3523,6 +3528,7 @@ export default function contribute(host: PluginServerContext) {
   };
   const updater = new Updater({
     directory, read: () => updatesStore.read(), write: next => updatesStore.write(next), self: () => selfInstall(), registry,
+    home: { read: () => readCatalogHome(directory), drop: () => dropCatalogHome(directory) },
     changelog: (tarball, integrity) => tarballChangelog({ fetch: (url, init) => fetch(url, init), tarball, integrity }),
     provenance: version => checkProvenance({ fetch: (url, init) => fetch(url, init), registry: registryUrl(), name: "paseo-follow-up", version }),
     busy: busyNow,
@@ -3530,8 +3536,9 @@ export default function contribute(host: PluginServerContext) {
     onChecked: r => r.ok ? jobRuns().ok("updates", r.nextAt) : jobRuns().fail("updates", r.error, r.nextAt),
     spawn: async job => {
       if (await installerAlive()) return false;
-      // A registry install switches to npm (invariant 468): the installer needs the package and where its settings live.
-      const switching = job.registry !== undefined ? { packageName: "paseo-follow-up", settingsRoot: join(paseoHome, "plugin-settings") } : {};
+      // A copy from Paseo's plugin list may be reinstalled (invariant 468): the installer needs the package, npm's address
+      // (to compare the old version's file before going back) and where its settings live.
+      const switching = job.registry !== undefined ? { packageName: "paseo-follow-up", settingsRoot: join(paseoHome, "plugin-settings"), npmRegistry: registryUrl() } : {};
       await startWatchdog({ ...job, ...switching, pluginId: (await selfInstall()).id ?? PLUGIN_ID }, job.to);
       return true;
     },
@@ -3573,9 +3580,17 @@ export default function contribute(host: PluginServerContext) {
     if (check) await updater.check(check).catch(() => undefined);
     return updatesView();
   });
-  handle(rpc.setUpdatesRpc, async ({ mode, channel, enable_whats_new }) => { await updater.setSettings({ mode, channel, enable_whats_new }); return updatesView(); });
+  handle(rpc.setUpdatesRpc, async ({ mode, channel, enable_whats_new }) => {
+    if (channel === "beta" && await catalogOf()) throw new Error("This copy follows Paseo's plugin list, which has no betas. Move it to npm first (Settings → General, or install_update with npm: true).");
+    await updater.setSettings({ mode, channel, enable_whats_new }); return updatesView();
+  });
   handle(rpc.hostsSeenRpc, async input => { await hostsSeen.set(input); return { ok: true }; });
-  handle(rpc.installUpdateRpc, async ({ version, anyway }) => { await updater.install(version, !!anyway); return updatesView(); });
+  handle(rpc.installUpdateRpc, async ({ version, anyway, npm }) => {
+    if (npm) await updater.moveToNpm();
+    else if (version) await updater.install(version, !!anyway);
+    else throw new Error("Say which version to install.");
+    return updatesView();
+  });
   handle(rpc.retryMoveRpc, async () => { await pluginMove.retry(); return updatesView(); });
   handle(rpc.dismissUpdateNoticeRpc, async ({ id }) => { await updater.dismiss(id); return updatesView(); });
   handle(rpc.agentSettingsRpc, async ({ catalog, fresh }, { paseo }) => { await requireReady(); seen(paseo); return agentSettingsView(!!catalog, !!fresh); });
