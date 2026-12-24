@@ -1,6 +1,6 @@
 // --only owner-repairs (a-repair-goes-to-the-prs-agent, invariant 1225): a second agent opened #4821 for its task, its
 // checks fail after Auto-send turned on, and the real engine sends the repair to that agent, never to the main agent.
-// The Messages to the agent card while it waits and once sent, at 1440 and 390, light and dark. All data fictional.
+// The Messages to the agent card while it waits (its row's sheet too) and once sent, at 1440 and 390, light and dark. All data fictional.
 import * as fs from "node:fs/promises";
 import { join } from "node:path";
 import { openHomeRow } from "../ui-home.mjs";
@@ -43,7 +43,7 @@ async function shots({ shoot, call, seeded, home }) {
   let last = null;
   await until(() => `the repair waits for its agent (${JSON.stringify(last)})`, async () => (last = await state()).theirs === "queued", { tries: 240, every: 500 });
   const TALL = { width: DESKTOP.width, height: 1040 };
-  const views = async (name, words) => {
+  const views = async (name, words, then) => {
     for (const theme of ["light", "dark"]) for (const [vp, size] of [[TALL, "1440"], [PHONE, "390"]]) {
       await shoot(`or-${name}-${size}-${theme}`, vp, theme, async page => {
         // From Home's row: the detail pane at 1440, the full view on a phone (the chat would open the second agent's tab).
@@ -55,10 +55,15 @@ async function shots({ shoot, call, seeded, home }) {
         const line = page.getByText(words).filter({ visible: true }).first();
         await line.waitFor({ timeout: 30_000 }); await fold.evaluate(el => el.scrollIntoView({ block: "start" })); await page.waitForTimeout(600);
         if (await page.evaluate(() => document.documentElement.scrollWidth) > page.viewportSize().width) throw new Error("owner-repairs scrolls sideways");
+        await then?.(page);
       });
     }
   };
   await views("queued", new RegExp(`Next message to ${HELPER}`));
+  await views("switch", new RegExp(`Next message to ${HELPER}`), async page => {
+    await page.getByRole("button", { name: /^Repair: / }).filter({ visible: true }).first().click();
+    await page.getByText(new RegExp(`for ${HELPER}, goes when`)).filter({ visible: true }).first().waitFor({ timeout: 30_000 }); await page.waitForTimeout(500);
+  });
   let n = 0;
   await until(() => `the repair goes to its agent (${JSON.stringify(last)})`, async () => { if (n++ % 10 === 0 && n < 80) await step(35_000); return (last = await state()).theirs === "sent"; }, { tries: 240, every: 500 });
   const got = async id => (await kit.client.fetchAgentTimeline(id, { projection: "canonical", limit: 100 })).entries.filter(e => e.item.type === "user_message" && /your PR needs work/.test(e.item.text ?? ""));
