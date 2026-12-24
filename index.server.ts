@@ -4,7 +4,7 @@ import type { TurnEntry } from "./shared/turn-rows";
 import { FullConversations } from "./server/full-conversations";
 import { smartHandles, type RowEntry } from "./shared/full-conversation";
 import { conversationFull, refusesNothing } from "./shared/full-words";
-import { quotaStop } from "./shared/quota-stop";
+import { quotaResetsAt, quotaStop } from "./shared/quota-stop";
 import { readSharedJson } from "./server/shared-file";
 import { machineCostOf, ownWindow, usageStats, type MeterWindow, type UsagePeriod, type UsageStats } from "./shared/usage-stats";
 import { FOLDED_CONTEXT_NOTE, foldedLinksNote } from "./shared/one-ask";
@@ -38,7 +38,7 @@ import { PluginMove } from "./server/plugin-move";
 import { recordDrop } from "./server/client-drops";
 import { TelegramChannel } from "./server/telegram";
 import type { OutPicture } from "./server/telegram-pictures";
-import type { ChannelTarget } from "./shared/channel";
+import type { ChannelAuthor, ChannelTarget } from "./shared/channel";
 import { searchRows } from "./shared/search";
 import { moveData, dataDirs, writeLegacyHeartbeat, type DataMove } from "./server/data-move";
 import { isRecovery, withRuntimePrelude, invokeSelf, PLUGIN_ID } from "./shared/legacy";
@@ -129,7 +129,7 @@ import { ListedPlugin } from "./server/listed-plugin";
 import { PluginList, type DaemonPluginRow } from "./server/plugin-list";
 import { Forgejo, forgejoInstalled, FORGEJO_DETAIL_RPC, FORGEJO_PLUGIN_ID, FORGEJO_TIMEOUT_MS } from "./server/forgejo";
 import type { PluginRow } from "./shared/send-to-paseo";
-import { PaseoGateway, paseoHome, clientEntry, daemonOptions, closeConnections, sessionGuardOwnsInterruption, compactionJustDelivered } from "./server/daemon";
+import { PaseoGateway, paseoHome, clientEntry, daemonOptions, closeConnections, apiOver, sessionGuardHolds, sessionGuardOwnsInterruption, compactionJustDelivered } from "./server/daemon";
 import { mcpSource } from "./server/mcp-source";
 import * as agentText from "./shared/agent-text.mjs";
 import { excludeStack } from "./server/exclusions";
@@ -215,6 +215,7 @@ import { LinearQueue, LinearQueueStore } from "./server/linear-queue";
 import { HANDOFF_ACTION, learnedTeams } from "./shared/dispatch";
 import { Handoffs } from "./server/handoffs";
 import { workspaceLink } from "./shared/handoff";
+import { TurnsSeen } from "./server/turns-seen";
 import { issueWorkspaces, sourceHolder } from "./shared/issue-workspace";
 import { currentSummary, usageAllows } from "./shared/about";
 import { RpcTiming } from "./server/rpc-timing";
@@ -306,6 +307,8 @@ import { TRIAGE_DEFAULTS, triageSettingsOf } from "./shared/issue-triage";
 import { findPr, forgeOf, gitlabParts, mergedKey, prOfUrl, repoOfKey, prKeyOf, refOf, samePrKey } from "./shared/forge";
 import { ALREADY_MERGED, alreadyMergedText } from "./shared/merge-click";
 
+/** Why the queue lets a message go whose agent was archived meanwhile. */
+const AGENT_ARCHIVED = "The agent was archived, so the message wasn't sent.";
 /** Agent calls that only the main agent makes: one of these from a successor means the handover is in use. */
 const MAIN_WORK = new Set(["follow.sync", "follow.register-pr", "follow.obligation", "follow.done", "follow.acknowledge", "follow.exclude-stack", "follow.ask-question", "follow.record-answer", "follow.withdraw-question", "follow.needs-you"]);
 
@@ -536,7 +539,8 @@ export default function contribute(host: PluginServerContext) {
   /** Set once Telegram is wired below: a question asked there gets its answer back there (docs/channels.md#answers-come-back). */
   let relayChanged: (() => Promise<void>) | null = null;
   let relayDecided: ((agentId: string, workspaceId: string | null, questions: readonly Question[]) => Promise<void>) | null = null;
-  contextRequests.onChange = () => { feeds.home(); void relayChanged?.().catch(error => telegramLog(`telegram: an answer couldn't go back: ${String((error as Error)?.message ?? error).slice(0, 200)}`)); };
+  // The Assistant's side reads first: what a line still owed from before an update is in the file the line's own side settles.
+  contextRequests.onChange = () => { feeds.home(); void answersChanged().catch(error => console.warn(`[follow-up] an answer for the Assistant waits: ${String((error as Error)?.message ?? error).slice(0, 200)}`)).then(() => relayChanged?.()).catch(error => telegramLog(`telegram: an answer couldn't go back: ${String((error as Error)?.message ?? error).slice(0, 200)}`)); };
   // an-ack-never-waits-on-the-disk (server/write-behind.ts): these files save behind the reply; one still failing after
   // SURFACE_AFTER attempts shows as the worker's error line until it lands.
   const writeHealth = new WriteHealth();
@@ -781,6 +785,53 @@ export default function contribute(host: PluginServerContext) {
   let overseer: Overseer | null = null;
   // The Assistant's handoffs (assistant-hands-big-work-to-a-workspace): built with the Assistant, below.
   let handoffs: Handoffs | null = null;
+  // What the Assistant asked an agent for the developer comes back to it (answers-come-back-to-the-assistant): built on the first such request.
+  let answersKept: import("./server/answers-back").AnswersBack | null = null;
+  let answersMade: Promise<import("./server/answers-back").AnswersBack> | null = null;
+  // What the developer wrote on a line, kept until the Assistant answered it (a-line-message-is-kept-until-answered):
+  // built with the first such message, or at start when some are still owed.
+  const owedFile = join(directory, "owed.json");
+  let owedKept: import("./server/line-owed").LineOwed | null = null;
+  let owedMade: Promise<import("./server/line-owed").LineOwed> | null = null;
+  const lineOwed = () => owedMade ??= import("./server/line-owed").then(({ LineOwed }) => {
+    owedKept = new LineOwed({
+      directory, scale: queue.scale, timeZone: () => clientTimeZone, log: line => console.warn(`[follow-up] ${line}`),
+      agent: async () => (await overseer?.state().catch(() => null))?.agentId ?? null,
+      // A turn from before this worker started is known only from Paseo's list, without when it began.
+      turn: id => turnsSeen.open(id) ? { at: turnStartedAt.get(id) ?? null } : !turnsSeen.known(id) && gateway.directory.cached(id)?.status === "running" ? { at: null } : null,
+      away: async () => overseer ? overseer.away() : null,
+      send: m => handToAssistant(m.text, m.key, m.images, m.notice),
+      item: async key => {
+        const i = await queue.taken(key, key);
+        if (!i) return null;
+        const gone = i.state === "failed" && !!i.gone || i.state === "cancelled" && i.reason === AGENT_ARCHIVED;
+        return { state: gone ? "gone" : i.state === "sent" || i.state === "cancelled" ? i.state : "waiting", reason: i.reason ?? null, leftAt: i.envelope ? Date.parse(i.envelope.at) : null, behind: i.receipt?.deliveryStatus === "queued", to: i.to ?? null };
+      },
+      guard: async id => {
+        const pause = await sessionGuardHolds(id).catch(() => undefined);
+        const until = Date.parse(pause?.anchorResetsAt ?? "");
+        return pause ? { until: Number.isFinite(until) ? until : null } : null;
+      },
+      resets: async provider => { const u = await usage.read().catch(() => null), at = u?.available ? quotaResetsAt(u.accounts, provider, Date.now()) : null; return at ? Date.parse(at) : null; },
+      theirs: async (line, chat) => {
+        if (line === "slack") { const dm = await gate("slack:run") && existsSync(slackInboundFile) ? await (await slackInbound()).dm() : null; return dm === null ? null : dm === chat; }
+        const chats = await telegram.chats();
+        return chats.length ? chats.some(c => String(c.chatId) === chat) : null;
+      },
+      post: async (line, chat, thread, text, key) => {
+        if (line === "slack") await (await slackInbound()).reply(text, key, { kind: "assistant" }, thread, [], true);
+        else await (await telegramInbound()).reply(Number(chat), (await import("./server/telegram-text")).botText.escaped(text), key, { kind: "assistant" }); // their own chat: someone is paired
+      },
+      drop: images => imageStore.remove(images),
+    });
+    if (stopped) owedKept.stop();
+    return owedKept;
+  });
+  const answersChanged = async () => {
+    const requests = await contextRequests.list();
+    if (stopped || !requests.some(r => r.via === "assistant")) return;
+    await (await (answersMade ??= import("./server/answers-back").then(({ AnswersBack }) => answersKept = new AnswersBack({ directory, tell: tellAssistant, name: workspaceName, log: line => console.warn(`[follow-up] ${line}`) })))).changed(requests);
+  };
   let ranker: Ranker | null = null;
   let linearQueue: LinearQueue | null = null;
   let morningBrief: MorningBrief | null = null;
@@ -933,7 +984,7 @@ export default function contribute(host: PluginServerContext) {
   // plugin or agent can reach the write (server/secret-requests.ts withSecretWrites).
   const callAlertPlugin = withSecretWrites(callPlugin, secretRequests);
   const alerts = new Alerts(directory, store, callAlertPlugin, Date.now, writeHealth);
-  const queue = new MessageQueue(directory, { deliverTo: (target, text, messageId, by, images, from) => gateway.deliverTo(target, text, messageId, by, images, from), arrived: (agentId, messageId, since, marker) => gateway.arrivedMessage(agentId, messageId, since, marker), probe: () => gateway.probe() }, { health: writeHealth, images: imageStore });
+  const queue = new MessageQueue(directory, { deliverTo: (target, text, messageId, by, images, from) => gateway.deliverTo(target, text, messageId, by, images, from), arrived: (agentId, messageId, since, marker) => gateway.arrivedMessage(agentId, messageId, since, marker), probe: () => gateway.probe() }, { health: writeHealth, images: { read: ref => imageStore.read(ref), remove: refs => imageStore.remove(refs?.filter(r => !owedKept?.holds(r.id))) } });
   engine.attachQueue(queue);
   // a-stopped-prompt-is-not-a-failed-turn: the message that never ran, as a row with Resend.
   const stoppedPrompts = new StoppedPrompts({
@@ -956,7 +1007,7 @@ export default function contribute(host: PluginServerContext) {
     if (!to) return;
     if (!recovered) stoppedPrompts.sent(items, to);
     fullConversations.sent(items);
-    const turn = sentTurn(items, { recovered, running: runningTurns.has(to) });
+    const turn = sentTurn(items, { recovered, running: turnsSeen.running(to) });
     if (turn === "own") { if (!recovered) repairTurns.delete(to); void noteInUse(to).catch(() => undefined); }
     else if (turn) repairTurns.add(to);
   };
@@ -972,11 +1023,11 @@ export default function contribute(host: PluginServerContext) {
       const rows = await gateway.directory.read().catch(() => null);
       if (!rows) return { defer: "Paseo unreachable" };
       const agent = rows.agents.find(r => r.agent.id === item.ref.agentId)?.agent;
-      if (!agent || agent.archivedAt) return { cancel: "The agent was archived, so the message wasn't sent." };
+      if (!agent || agent.archivedAt) return { cancel: AGENT_ARCHIVED };
       // Invariant 247: a turn-end check never interrupts a running turn, and one a newer turn followed is dropped.
       if (isTurnEndItem(item.id)) {
         const startedAt = turnStartedAt.get(item.ref.agentId!);
-        const held = turnEndDelivery({ turnId: item.ref.turnId ?? null, latestTurn: startedTurns.get(item.ref.agentId!) ?? null, running: runningTurns.has(item.ref.agentId!) || agent.status === "running", startedSince: startedAt !== undefined && startedAt > Date.parse(item.createdAt) });
+        const held = turnEndDelivery({ turnId: item.ref.turnId ?? null, latestTurn: startedTurns.get(item.ref.agentId!) ?? null, running: turnsSeen.running(item.ref.agentId!) || agent.status === "running", startedSince: startedAt !== undefined && startedAt > Date.parse(item.createdAt) });
         if (held) return held;
       }
       const waits = await fullConversations.waits(item);
@@ -986,6 +1037,8 @@ export default function contribute(host: PluginServerContext) {
     // No card of its own: one that didn't go out (Failed, or Queued past MESSAGE_STUCK_MS) shows in its workspace's
     // Needs you with Retry and Cancel, and leaves it once sent or cancelled.
     async project(item) {
+      // A message from a line settled: whether the Assistant has it now (never awaited: it may wait for this very send).
+      if (owedKept && item.messageId && ["sent", "cancelled", "failed"].includes(item.state) && /^(?:slack|telegram|answer|handoff):/.test(item.messageId)) void owedKept.settled();
       // A More context ask rides the queue under its request id: the send's settle is its delivery, a send that can't
       // happen fails it (context-never-blocks-the-deck: the card comes back either way).
       if (item.messageId?.startsWith("ctx-")) {
@@ -1011,6 +1064,24 @@ export default function contribute(host: PluginServerContext) {
   const messageItem = (agentId: string, text: string, messageId: string, by?: string, images: ImageRef[] = [], from?: string) => {
     const key = gateway.directory.cached(agentId)?.workspaceId ?? `agent:${agentId}`;
     return { id: `message:${agentId}:${messageId}`, kind: "message" as const, key, ref: { agentId }, messageId, text, ...(by ? { by } : {}), ...(from ? { from } : {}), ...(images.length ? { images } : {}), priority: "now" as const, state: "queued" as const };
+  };
+  /**
+   * One of Follow-up's notices to the Assistant (shared/relay.ts), once per key and never in one envelope with the
+   * developer's own message. To the live Assistant only: a notice is never a reason to start a new one.
+   */
+  const noticeToAssistant = async (agentId: string, text: string, key: string) => {
+    const item = messageItem(agentId, text, key);
+    await queue.enqueueOnce(key, { ...item, ref: { ...item.ref, alone: "1" } });
+  };
+  const tellAssistant = async (text: string, key: string) => {
+    const agentId = (await overseer?.state().catch(() => null))?.agentId;
+    if (!agentId) throw new Error("No Assistant to tell.");
+    // Asked on a line: kept until the Assistant told them, like their own messages there.
+    const origin = (await import("./shared/relay")).noticeOrigin(text);
+    const chat = origin?.channel === "telegram" ? existsSync(inboundFile) ? await (await telegramInbound()).lastChat() : null
+      : origin && await gate("slack:run") && existsSync(slackInboundFile) ? await (await slackInbound()).dm() : null;
+    if (origin && chat !== null && !key.startsWith("answer-slow:")) await (await lineOwed()).took({ key, line: origin.channel, chat: String(chat), thread: origin.thread ?? null, text, images: [], notice: true });
+    await noticeToAssistant(agentId, text, key);
   };
   const enqueueMessage = (agentId: string, text: string, messageId: string, by?: string, images: ImageRef[] = [], from?: string) => { queue.enqueue(messageItem(agentId, text, messageId, by, images, from)); };
   onDaemonReconnect(() => { queue.reconnected(); missedOpens.now(); });
@@ -1129,8 +1200,8 @@ export default function contribute(host: PluginServerContext) {
   let stopped = false;
   /** Each agent's latest started turn, so a turn end can tell it was already replaced (holdOnTurnEnd). */
   const startedTurns = new Map<string, string>();
-  /** Each agent's turn running now, from the turn events (invariant 247: a turn-end check waits for it). */
-  const runningTurns = new Map<string, string>();
+  /** Which agents are in a turn, from the turn events (invariant 247: a turn-end check waits for it). */
+  const turnsSeen = new TurnsSeen();
   /** When each agent's latest turn started (invariant 247: a turn end Paseo reports without a turn id). */
   const turnStartedAt = new Map<string, number>();
   let timer: ReturnType<typeof setTimeout> | null = null;
@@ -1314,6 +1385,7 @@ export default function contribute(host: PluginServerContext) {
     void (async () => {
       const rows = await gateway.directory.read().catch(() => null);
       const status = new Map((rows?.agents ?? []).map(({ agent }) => [agent.id, agent.status]));
+      await answersChanged().catch(() => undefined); // first: what is open now is known before any of it settles
       await contextRequests.reconcile(r => {
         const item = queue.get(`message:${r.askedOf}:${r.id}`);
         return { sent: item?.state === "sent" ? item.settledAt ?? null : null, failed: item?.state === "cancelled" || item?.state === "failed" && item.gone ? item.reason ?? "The ask couldn't reach the agent." : null,
@@ -2220,17 +2292,25 @@ export default function contribute(host: PluginServerContext) {
    * keeps the batch in inbound.json (docs/channels.md#inbound, issue #998). Its images ride it under invariant 97; an
    * agent known not to take them gets the words, and the line tells the developer (invariant 1282).
    */
-  const deliverLine = async (target: import("./shared/channel").ChannelTarget, text: string, key: string, images: ImageRef[]): Promise<{ noImages: string } | void> => {
-    let agentId: string;
-    if (target.kind === "agent") agentId = target.agentId;
-    else {
-      if (!overseer) throw new Error("The Assistant isn't ready yet.");
-      if (!api) throw new Error("Follow-up isn't connected to Paseo yet.");
-      agentId = (await overseer.begin(api as unknown as OverseerPaseo)).agentId!;
-    }
+  const deliverLine = async (target: ChannelTarget, text: string, key: string, images: ImageRef[]): Promise<{ noImages: string } | void> => {
+    if (target.kind === "agent") return handLine(target.agentId, text, key, images);
+    const line = key.startsWith("slack:") ? "slack" as const : "telegram" as const, [{ chatOfKey }, { threadsOf }] = await Promise.all([import("./server/line-owed"), import("./shared/channel")]);
+    // Kept first: whatever happens to the hand-over or the turn, it's answered or said (a-line-message-is-kept-until-answered).
+    await (await lineOwed()).took({ key, line, chat: chatOfKey(key), thread: line === "slack" ? threadsOf(text).at(-1) ?? null : null, text, images });
+    return handToAssistant(text, key, images);
+  };
+  /** One message to the Assistant, started first when it isn't running. A `notice` is Follow-up's, never the developer's words. */
+  const handToAssistant = async (text: string, key: string, images: ImageRef[], notice = false): Promise<{ noImages: string } | void> => {
+    if (!overseer) throw new Error("The Assistant isn't ready yet.");
+    // A line's message can be the first thing after a start, before any event brought Paseo's API: the worker's own connection has it too.
+    const begin = (paseo: object) => overseer!.begin(paseo as OverseerPaseo);
+    const agentId = (await (api ? begin(api) : withDaemon(client => begin(apiOver(client))))).agentId!;
+    return notice ? noticeToAssistant(agentId, text, key) : handLine(agentId, text, key, images, true);
+  };
+  const handLine = async (agentId: string, text: string, key: string, images: ImageRef[], assistant = false): Promise<{ noImages: string } | void> => {
     const agent = !images.length ? null : gateway.directory.cached(agentId)
       ?? (await gateway.directory.read({ fresh: "agents" }).catch(() => null))?.agents.find(r => r.agent.id === agentId)?.agent
-      ?? (target.kind === "assistant" ? { provider: (await overseer!.agentInfo()).configured.provider } : null);
+      ?? (assistant ? { provider: (await overseer!.agentInfo()).configured.provider } : null);
     const { batchFor } = await import("./server/line-images");
     const batch = batchFor(agent, text, images);
     await queue.enqueueOnce(key, messageItem(agentId, batch.text, key, "developer", batch.images));
@@ -2277,12 +2357,12 @@ export default function contribute(host: PluginServerContext) {
   });
   const telegram = new TelegramChannel({ directory: join(directory, "telegram"), secretsDirectory: join(paseoHome, "secrets"), log: telegramLog,
     onMessage: async m => (await telegramInbound()).message(m), onPress: async p => (await telegramInbound()).press(p) });
-  // a-request-ends-where-it-started (docs/channels.md#answers-come-back): a question the developer asked on Telegram
-  // (a context request with a Telegram origin) gets its answer, or why there is none, back on Telegram, and a slow one
-  // one status. Nothing asked there means nothing loads: no module, no read, no timer.
-  const agentLabel = async (agentId: string) => {
+  /** Who says something on a line, for the Assistant when the developer replies to it (everything-goes-to-the-assistant). Null, or its own id: the Assistant. */
+  const lineAuthor = async (agentId: string | null, title?: string | null): Promise<ChannelAuthor> => {
+    if (!agentId || agentId === (overseer ? (await overseer.state()).agentId : null)) return { kind: "assistant" };
     const owner = (await store.snapshot()).workspaces.find(w => w.mainAgentId === agentId);
-    return owner ? (await paseoWorkspaces()).find(w => w.id === owner.id)?.name || owner.title || "Agent" : "Agent";
+    const name = owner ? (await paseoWorkspaces()).find(w => w.id === owner.id)?.name || owner.title : null;
+    return { kind: "agent", agentId, label: name || title || "Agent", ...(owner ? { workspace: owner.id } : {}) };
   };
   const workspaceName = async (workspaceId: string | null) => workspaceId === ASSISTANT_KEY ? "Assistant" : (workspaceId ? (await paseoWorkspaces()).find(w => w.id === workspaceId)?.name : null) || "The agent";
   // a-decision-asked-on-telegram-is-answered-there (docs/channels.md#decisions): a decision sent to Telegram with a
@@ -2299,7 +2379,7 @@ export default function contribute(host: PluginServerContext) {
     directory: join(directory, "telegram"), log: telegramLog,
     bot: () => telegram.botId(),
     send: async (route, text, key, agentId, buttons, pictures) => {
-      const r = await (await telegramInbound()).reply(route.chatId, text, key, { kind: "agent", agentId, label: await agentLabel(agentId) }, route.replyTo ?? null, buttons, pictures); // a decision goes only to a chat someone is paired in
+      const r = await (await telegramInbound()).reply(route.chatId, text, key, await lineAuthor(agentId), route.replyTo ?? null, buttons, pictures); // a decision goes only to a chat someone is paired in
       return r.sent ? r.messageId : null;
     },
     edit: async (chatId, messageId, text) => (await telegramInbound()).edit(chatId, messageId, text), // a sent decision: someone is paired
@@ -2319,6 +2399,8 @@ export default function contribute(host: PluginServerContext) {
   }));
   const questionsBefore = store.onChanged;
   store.onChanged = async state => { await questionsBefore(state); if (decisionsMade) void decisionsMade.then(d => d.questionsChanged(questionHolders(state))).catch(error => telegramLog(`telegram: a decision's message couldn't be updated: ${String((error as Error)?.message ?? error).slice(0, 200)}`)); };
+  // a-request-ends-where-it-started (docs/channels.md#answers-come-back): where a question was asked on Telegram, for a decision
+  // an agent opens about it. Nothing asked there means nothing loads: no module, no read, no timer.
   let relayKept: import("./server/relay-return").RelayReturn | null = null;
   let relayMade: Promise<import("./server/relay-return").RelayReturn> | null = null;
   relayChanged = async () => {
@@ -2326,19 +2408,12 @@ export default function contribute(host: PluginServerContext) {
     if (stopped || !requests.some(r => r.origin?.channel === "telegram")) return;
     const relay = await (relayMade ??= import("./server/relay-return").then(({ RelayReturn }) => relayKept = new RelayReturn({
       directory: join(directory, "telegram"),
-      log: telegramLog,
       route: async () => {
         const bot = await telegram.botId();
         if (!bot) return null;
         const last = await (await telegramInbound()).lastMessage(); // a question came from Telegram: someone is paired
         return last ? { chatId: last.chatId, bot, replyTo: last.messageId } : null;
       },
-      // Through the line's one outgoing path (redaction, once per key). A reply to it goes to the agent that answered.
-      send: async (route, text, key, agentId) => {
-        const r = await (await telegramInbound()).reply(route.chatId, text, key, agentId ? { kind: "agent", agentId, label: await agentLabel(agentId) } : { kind: "assistant" }, route.replyTo ?? null); // someone is paired
-        return r.sent || "filtered" in r;
-      },
-      name: workspaceName,
     })));
     await relay.changed(requests);
   };
@@ -2363,6 +2438,7 @@ export default function contribute(host: PluginServerContext) {
   void ready.then(() => {
     if (stopped || loadError) return;
     if (existsSync(inboundFile)) void telegramInbound();
+    if (existsSync(owedFile)) void lineOwed().then(owed => owed.start());
     if (existsSync(decisionsFile)) void telegramDecisions();
     telegram.start();
   }, () => undefined);
@@ -2375,7 +2451,7 @@ export default function contribute(host: PluginServerContext) {
     return action === "pair" ? telegram.pair() : action === "unpair" ? telegram.unpair(who) : telegram.disconnect();
   });
   // telegram_send (docs/channels.md#outbound): to a paired person (by name, else whoever wrote last, else the only
-  // one), once per key. A reply to it goes back to the agent that sent it; the Assistant's to the Assistant.
+  // one), once per key. A reply to it goes to the Assistant, with what it answers.
   handle(rpc.telegramTokenRpc, async ({ text }) => ({ paste: await telegram.paste(text), status: await telegram.status() }));
   handle(rpc.telegramSendRpc, async ({ text, key, to, images }, context) => {
     const paired = await telegram.chats();
@@ -2387,17 +2463,17 @@ export default function contribute(host: PluginServerContext) {
     const chatId = named?.chatId ?? (paired.some(u => u.chatId === last) ? last! : paired.length === 1 ? paired[0].chatId : null);
     if (chatId === null) throw new Error(`Several people are paired; pass to: ${paired.map(u => u.name).join(", ")}.`);
     const actor = actorOf(context);
-    const assistantId = overseer ? (await overseer.state()).agentId : null;
-    const target: ChannelTarget = actor.kind === "agent" && actor.agentId !== assistantId ? { kind: "agent", agentId: actor.agentId, label: actor.title || "Agent" } : { kind: "assistant" };
+    const by = await lineAuthor(actor.kind === "agent" ? actor.agentId : null, actor.kind === "agent" ? actor.title : null);
     // Images (invariant 1077): a path in the sender's own folder (the Assistant has none: card pictures only), or a
     // card picture by its hash. One that can't be read is named in the note, never thrown.
     let pictures: OutPicture[] = [];
     if (images?.length) {
-      const root = target.kind === "agent" ? (await context.paseo.agents.ref(target.agentId).refresh().catch(() => null))?.agent?.cwd ?? null : null;
+      const root = by.kind === "agent" ? (await context.paseo.agents.ref(by.agentId).refresh().catch(() => null))?.agent?.cwd ?? null : null;
       const { loadPictures } = await import("./server/telegram-pictures");
       pictures = await loadPictures(images, { root, cardFile: hash => cards.pictureFile(hash) });
     }
-    const result = await inbound.reply(chatId, text ?? "", `${actorBy(actor)}:${key}`, target, null, [], pictures);
+    const result = await inbound.reply(chatId, text ?? "", `${actorBy(actor)}:${key}`, by, null, [], pictures);
+    if (result.sent && actor.kind === "agent" && by.kind === "assistant") void owedKept?.spoke("telegram", String(chatId), null);
     return result; // its notes name every picture that didn't go (unreadable or refused), as the developer read them
   });
 
@@ -2449,7 +2525,7 @@ export default function contribute(host: PluginServerContext) {
         const pool = slackVoicePool ??= new voice.DecoderPool();
         return transcribeClip(line.download(clip, CLIP_MAX_BYTES, signal), { pool, engine: abortableEngine(voice.engineTranscriber(engineLink, "follow-up-slack", { signal }), signal), ffmpeg: await slackFfmpeg(), directory: join(directory, "slack") });
       },
-      deliver: deliverLine,
+      deliver: (text, key, images) => deliverLine({ kind: "assistant" }, text, key, images),
       decide: {
         press: async (dm, value) => slackDecisionsMade ? (await slackDecisions()).press(dm, value) : null,
         claims: async (dm, threadTs, text) => !!slackDecisionsMade && (await slackDecisions()).claims(dm, threadTs, text),
@@ -2472,7 +2548,7 @@ export default function contribute(host: PluginServerContext) {
     // Posted in the request's thread: a reply there carries the thread's root.
     threadOf: (route, ts) => route.replyTo ?? ts,
     send: async (route, text, key, agentId, buttons, _pictures, plain) => {
-      const r = await (await slackInbound()).reply(text, key, { kind: "agent", agentId, label: await agentLabel(agentId) }, route.replyTo ?? null, buttons.flat(), plain);
+      const r = await (await slackInbound()).reply(text, key, await lineAuthor(agentId), route.replyTo ?? null, buttons.flat(), plain);
       return r.sent ? r.ts : null;
     },
     edit: async (dm, ts, text) => (await slackInbound()).edit(dm, ts, text),
@@ -2482,7 +2558,7 @@ export default function contribute(host: PluginServerContext) {
   const slackQuestionsBefore = store.onChanged;
   // Only while the line is on: off, the settled decisions stay saved and are updated when it is on again.
   store.onChanged = async state => { await slackQuestionsBefore(state); if (slackDecisionsMade && slackKept && !stopped) void gate("slack:run").then(on => on && slackDecisionsMade ? slackDecisionsMade.then(d => d.questionsChanged(questionHolders(state))) : undefined).catch(error => telegramLog(`slack: a decision's message couldn't be updated: ${String((error as Error)?.message ?? error).slice(0, 200)}`)); };
-  // a-request-ends-where-it-started, for Slack: a question asked there gets its answer back in its thread.
+  // a-request-ends-where-it-started, for Slack: a decision an agent opens for a question asked there goes in its thread.
   let slackRelayKept: import("./server/relay-return").RelayReturn<string> | null = null;
   let slackRelayMade: Promise<import("./server/relay-return").RelayReturn<string>> | null = null;
   const slackRoute = async () => {
@@ -2491,20 +2567,15 @@ export default function contribute(host: PluginServerContext) {
     return app && last ? { chatId: last.dm, bot: app, replyTo: last.root } : null;
   };
   /** The relay (built on first need, again after a restart or a switch back on): it reads the routes it saved. */
-  const slackRelay = () => slackRelayMade ??= Promise.all([import("./server/relay-return"), import("./server/slack-text")]).then(([{ RelayReturn }, { slackText }]) => slackRelayKept = new RelayReturn<string>({
-    directory: join(directory, "slack"), log: telegramLog, channel: "slack", text: slackText,
+  const slackRelay = () => slackRelayMade ??= import("./server/relay-return").then(({ RelayReturn }) => slackRelayKept = new RelayReturn<string>({
+    directory: join(directory, "slack"), channel: "slack",
     route: slackRoute,
-    // The thread the request was asked in (its saved route), never just the newest DM's.
-    send: async (route, text, key, agentId) => {
-      const r = await (await slackInbound()).reply(text, key, agentId ? { kind: "agent", agentId, label: await agentLabel(agentId) } : { kind: "assistant" }, route.replyTo ?? undefined);
-      return r.sent || !!r.filtered;
-    },
-    name: workspaceName,
   }));
   /** Slack's part of a relay change: only with a request from Slack and the line on. */
   const slackRelayChanged = async () => {
     const requests = await contextRequests.list();
     if (stopped || !requests.some(r => r.origin?.channel === "slack") || !await gate("slack:run")) return;
+    await answersChanged().catch(() => undefined);
     await (await slackRelay()).changed(requests);
   };
   const telegramRelayChanged = relayChanged;
@@ -2563,15 +2634,17 @@ export default function contribute(host: PluginServerContext) {
   });
   // Settings' two boxes: the text goes to the line for this one call and is never logged or answered back.
   handle(rpc.slackTokenRpc, async ({ text, box }) => { const line = await slackOn(); const paste = text === null ? (await line.forget(box), null) : await line.paste(text, box); line.start(); return { paste, status: await line.status() }; });
-  // slack_send (docs/channels.md#slack-conversation): in the thread of the developer's newest DM, once per key. A reply
-  // in that thread goes back to the agent that sent it; the Assistant's to the Assistant.
-  handle(rpc.slackSendRpc, async ({ text, key }, context) => {
+  // slack_send (docs/channels.md#slack-conversation): in the thread of the developer's newest DM, or the one
+  // `thread` names, once per key. A reply there goes to the Assistant, with what it answers.
+  handle(rpc.slackSendRpc, async ({ text, key, thread }, context) => {
     const line = await slackOn();
     if (!(await line.status()).connected) throw new Error("Slack isn't connected. slack_act { action: \"connect\" } sets it up.");
-    const actor = actorOf(context);
-    const assistantId = overseer ? (await overseer.state()).agentId : null;
-    const target: ChannelTarget = actor.kind === "agent" && actor.agentId !== assistantId ? { kind: "agent", agentId: actor.agentId, label: actor.title || "Agent" } : { kind: "assistant" };
-    return (await slackInbound()).reply(text, `${actorBy(actor)}:${key}`, target);
+    const actor = actorOf(context), inbound = await slackInbound();
+    if (thread && !await inbound.knows(thread)) throw new Error(`No Slack thread ${thread} on this line. thread is the id in the message's "Slack thread" line; leave it out for the thread of their newest message.`);
+    const by = await lineAuthor(actor.kind === "agent" ? actor.agentId : null, actor.kind === "agent" ? actor.title : null);
+    const result = await inbound.reply(text, `${actorBy(actor)}:${key}`, by, thread);
+    if (result.sent && actor.kind === "agent" && by.kind === "assistant") void owedKept?.spoke("slack", await inbound.dm(), thread ?? null);
+    return result;
   });
   handle(rpc.sendToPaseoRpc, async ({ fresh }) => sendToPaseo.view(!!fresh));
   handle(rpc.setUpSendToPaseoRpc, async ({ action }) => action === "install" ? sendToPaseo.install() : sendToPaseo.enable());
@@ -2942,17 +3015,12 @@ export default function contribute(host: PluginServerContext) {
   const overseerOn = () => gate("overseer:run");
   handoffs = new Handoffs({
     directory,
-    // To the live Assistant only: a handoff whose Assistant is gone is never a reason to start a new one.
-    tell: async (text, key) => {
-      const agentId = (await overseer?.state().catch(() => null))?.agentId;
-      if (!agentId) throw new Error("No Assistant to tell.");
-      await queue.enqueueOnce(key, messageItem(agentId, text, key));
-    },
+    tell: tellAssistant,
     link: async workspaceId => workspaceLink(await serverIdFrom(paseoHome)(), workspaceId),
     name: async workspaceId => (await paseoWorkspaces()).find(w => w.id === workspaceId)?.name ?? "",
     log: line => console.warn(`[follow-up] ${line}`),
   });
-  overseer = new Overseer({ directory, store, launch: helperLaunch, inbox, handoffs,
+  overseer = new Overseer({ directory, store, launch: helperLaunch, inbox, handoffs, turnStart: id => turnsSeen.open(id) ? turnStartedAt.get(id) ?? null : null,
     fleet: { elsewhere: () => oneHost() ? null : fleet.record()?.assistantLabel || fleet.record()?.assistantHost || null, merged: rows => fleet.merged(rows), hostOfAgent: id => fleet.hostOfAgent(id) as never, queue: (host, agentId, text, by) => fleet.queue(host, agentId, text, by), record: () => fleet.record(), queueDispatch: (host, input, text) => fleet.queueDispatch(host, input, text) }, titles: renameDaemon(withDaemon as never, () => gateway.directory.markDirty()), renameAgent: (agentId, name) => withDaemon(c => c.updateAgent(agentId, { name })), renameProject: async (projectId, name) => { if (await withDaemon(async c => { if (typeof c.renameProject !== "function") return false; await c.renameProject(projectId, name); return true; })) gateway.directory.markDirty(); }, enqueue: (agentId, text, messageId, by, from) => enqueueMessage(agentId, text, messageId, by, [], from),
     // A relayed request (shared/relay.ts): recorded as a Your-questions request of an agent that has context_reply
     // (an-ask-goes-only-to-an-agent-that-can-answer-it); the Assistant enqueues the relay with the request's id.
@@ -3528,7 +3596,7 @@ export default function contribute(host: PluginServerContext) {
     // Pasted images no queue item or waiting dispatch references (a crash between saving and queueing) are removed.
     const removed = await imageStore.sweep(async () => {
       // The chat lines' files first, the queue after: a batch that moves meanwhile is in one or the other.
-      const lines = [...await lineImageIds(inboundFile), ...await lineImageIds(slackInboundFile)];
+      const lines = [...await lineImageIds(inboundFile), ...await lineImageIds(slackInboundFile), ...await lineImageIds(owedFile)];
       return [...lines, ...queue.imageIds(), ...await dispatcher.imageIds()];
     }).catch(error => { console.warn(`[follow-up] pasted images weren't cleaned up: ${String((error as Error)?.message ?? error)}`); return 0; });
     if (removed) console.warn(`[follow-up] removed ${removed} pasted image${removed === 1 ? "" : "s"} nothing referenced`);
@@ -5085,7 +5153,7 @@ export default function contribute(host: PluginServerContext) {
     server.on("agent.closed", async event => gateway.directory.agentClosed(event.agent.id)),
     () => promptOffers.stop(),
     server.on("agent.closed", async event => promptOffers.forget(event.agent.id)),
-    server.on("agent.archived", async event => promptOffers.forget(event.agent.id)),
+    server.on("agent.archived", async event => { promptOffers.forget(event.agent.id); turnsSeen.forget(event.agent.id); }),
     // 0.16: the background flag first shows up here (it isn't in session_open yet), so the hook learns it now.
     server.on("agent.created", async (event, { paseo }) => { const background = ready.then(() => isBackground(event.agent.id, paseo)); taskLinks.created({ id: event.agent.id, parentAgentId: event.agent.parentAgentId, workspaceId: event.agent.workspaceId, title: event.agent.title, background }); await background; await gateway.directory.agentCreated(event.agent); }),
     // a-hand-off-carries-its-task: a new agent's first turn reads its first prompt once and links the task it names.
@@ -5104,8 +5172,9 @@ export default function contribute(host: PluginServerContext) {
     // 111), and a dormant workspace becomes active again.
     server.on("agent.turn_started", async event => {
       turnStartedAt.set(event.agent.id, Date.now());
+      turnsSeen.started(event.agent.id, event.turnId ?? null);
       stoppedPrompts.turnStarted(event.agent.id, event.turnId ?? null);
-      if (event.turnId) { startedTurns.set(event.agent.id, event.turnId); runningTurns.set(event.agent.id, event.turnId); }
+      if (event.turnId) startedTurns.set(event.agent.id, event.turnId);
       engine.outsideTurnStarted(event.agent.id);
       await ready;
       if (stopped || loadError) return;
@@ -5173,7 +5242,10 @@ export default function contribute(host: PluginServerContext) {
       return withTools({ ...request, env: { ...request.env, FOLLOW_UP_CLI: bridge, FOLLOW_UP_CLIENT_ENTRY: clientEntry(), ...(recovery ? { FOLLOW_UP_RECOVERY: "1" } : {}), ...(main ? { FOLLOW_UP_BRIEF: main } : {}) } }, recovery, main, root && !recovery, false, false, root && !recovery && !!brief);
     })),
     server.on("agent.turn_ended", async (event, { paseo, signal }) => {
-      if (!event.turnId || runningTurns.get(event.agent.id) === event.turnId) runningTurns.delete(event.agent.id);
+      // When it started: null while its start wasn't told, 0 for one a newer turn already took the place of.
+      const endedAt = Date.now();
+      const open = turnsSeen.open(event.agent.id), replaced = turnsSeen.ended(event.agent.id, event.turnId ?? null);
+      const startedAt = replaced ? 0 : open ? turnStartedAt.get(event.agent.id) ?? null : null;
       repairTurns.delete(event.agent.id);
       const settled = stoppedPrompts.turnEnded(event.agent.id, event.outcome, event.turnId ?? null);
       await ready;
@@ -5181,6 +5253,9 @@ export default function contribute(host: PluginServerContext) {
       await settled.catch(error => console.warn(`[follow-up] couldn't look up a stopped message: ${error instanceof Error ? error.message : String(error)}`));
       // This turn goes on, so nothing failed: no hold, no stopped recovery, and an ask still waits for its answer.
       if (endsOnStoppedPrompt(event.outcome)) { gateway.markDirty(event.agent.id); return; }
+      if (owedKept && event.agent.id === (await overseer?.state().catch(() => null))?.agentId)
+        void owedKept.turnEnded({ agent: event.agent.id, startedAt, endedAt, kind: event.outcome.kind, why: event.outcome.kind === "failed" ? event.outcome.error.message : null, provider: event.agent.provider ?? null,
+          forSend: event.outcome.kind === "canceled" && ourSendCanceled(queue.lastSendTo(event.agent.id), endedAt, startedAt) });
       const interruption = event.outcome.kind === "canceled" || event.outcome.kind === "failed" ? { turnId: event.turnId, at: new Date().toISOString(), kind: event.outcome.kind } : null;
       const assigned = (await store.snapshot()).workspaces.find(w => w.enable_tracking && w.batches.some(b => b.recipientAgentId === event.agent.id && b.tasks.every(t => t.kind === "inventory") && ["sending", "sent", "uncertain"].includes(b.state)));
       if (assigned) {
@@ -5233,7 +5308,7 @@ export default function contribute(host: PluginServerContext) {
     gateway.directory.onAgentsChanged = () => {};
     gateway.directory.onWorkspacesRead = () => {}; workspaceStates.stop();
     clearInterval(reviewTimer); archiveReview.stop();
-    stopped = true; wait.close(); updater.stop(); pluginMove.stop(); governor.stop(); if (timer) clearTimeout(timer); if (aboutTimer) clearTimeout(aboutTimer); if (linkedTimer) clearTimeout(linkedTimer); if (titleTimer) clearTimeout(titleTimer); if (reportTimer) clearTimeout(reportTimer); aiJobs.stop(); inboundKept?.stop(); relayKept?.stop(); void telegram.stop(); void slackKept?.stop(); slackInboundKept?.stop(); slackRelayKept?.stop(); slackVoicePool?.close(); voicePoolKept?.close(); dispatcher.stop(); ranker = null; if (inboxTimer) clearTimeout(inboxTimer); inbox.stop(); fullConversations.stop(); queue.stop(); rpcTiming.stop(); if (hookTimer) clearInterval(hookTimer); clearInterval(ghCommandsTimer); if (dueTimer) clearInterval(dueTimer); if (prsWarmTimer) clearTimeout(prsWarmTimer); memoryWatch?.stop(); displayOff?.(); usageWatch?.close(); removers.forEach(remove => remove());
+    stopped = true; wait.close(); updater.stop(); pluginMove.stop(); governor.stop(); if (timer) clearTimeout(timer); if (aboutTimer) clearTimeout(aboutTimer); if (linkedTimer) clearTimeout(linkedTimer); if (titleTimer) clearTimeout(titleTimer); if (reportTimer) clearTimeout(reportTimer); aiJobs.stop(); inboundKept?.stop(); relayKept?.stop(); answersKept?.stop(); owedKept?.stop(); void telegram.stop(); void slackKept?.stop(); slackInboundKept?.stop(); slackRelayKept?.stop(); slackVoicePool?.close(); voicePoolKept?.close(); dispatcher.stop(); ranker = null; if (inboxTimer) clearTimeout(inboxTimer); inbox.stop(); fullConversations.stop(); queue.stop(); rpcTiming.stop(); if (hookTimer) clearInterval(hookTimer); clearInterval(ghCommandsTimer); if (dueTimer) clearInterval(dueTimer); if (prsWarmTimer) clearTimeout(prsWarmTimer); memoryWatch?.stop(); displayOff?.(); usageWatch?.close(); removers.forEach(remove => remove());
     // One deadline for every wait (worker-stop-never-waits-on-a-stuck-pass, server/teardown.ts): start-up and the work
     // in flight may be stuck on a daemon or CLI that never answers. Work that ends inside the deadline is saved; what
     // outlives it can't write, because the store closes before the lock is released. Nothing is awaited before

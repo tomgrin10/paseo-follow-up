@@ -376,7 +376,9 @@ export const FORWARD_MARK = "fwd> ";
 export const UNDELIVERED_MARK = "[undelivered] ";
 /** Starts the line naming an image attached to a channel message (shared/channel.ts). */
 export const IMAGE_MARK = "[image] ";
-const NOT_THEIRS = /^\s*(?:fwd(?:>|&gt;)|\[undelivered\])/;
+/** Starts every line that names what a channel message replies to: its thread, and what an agent said there. */
+export const THREAD_MARK = "[thread] ";
+const NOT_THEIRS = /^\s*(?:fwd(?:>|&gt;)|\[undelivered\]|\[thread\])/;
 /** A channel message's header line (shared/channel.ts channelInput): its channel's name, then what the message holds. */
 export const CHANNEL_HEAD = /^(\w+), from .* \((?:a message|a voice note|\d+ messages(?:, (?:1 voice note|\d+ voice notes))?)\):$/;
 /** Paseo's marker after a message the developer sent (0.18.1+); an agent's keeps its own, so its words never pass here. */

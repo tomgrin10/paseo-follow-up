@@ -73,8 +73,8 @@ export function compactionDelivered(items: readonly unknown[], agentId: string, 
  * the turn doesn't settle within 2 s (agent-manager `cancelAgentRun`); the margin covers the send's own round trip.
  */
 export const OUR_SEND_CANCEL_MS = 15_000;
-/** Whether a turn that ended canceled at `endedAt` follows Follow-up's own send to that agent (`sentAt`, the send's start). */
-export const ourSendCanceled = (sentAt: number | null | undefined, endedAt: number) => typeof sentAt === "number" && sentAt - 1_000 <= endedAt && endedAt - sentAt <= OUR_SEND_CANCEL_MS;
+/** Whether a turn that ended canceled at `endedAt` follows Follow-up's own send to that agent (`sentAt`, the send's start). `startedAt`, when known: a turn that began after the send is the one it started, so a Stop there is a person's. */
+export const ourSendCanceled = (sentAt: number | null | undefined, endedAt: number, startedAt?: number | null) => typeof sentAt === "number" && !(typeof startedAt === "number" && startedAt >= sentAt) && sentAt - 1_000 <= endedAt && endedAt - sentAt <= OUR_SEND_CANCEL_MS;
 /** Only the developer's own Stop pauses Follow-up. When unsure it doesn't: a missed pause is cheap, a stuck one silently stops repairs. */
 export const cancelHolds = (cause: CancelCause) => cause === "stop";
 export type TurnOutcome = { kind: "completed" } | { kind: "failed"; error: { message: string } } | { kind: "canceled"; reason: string };

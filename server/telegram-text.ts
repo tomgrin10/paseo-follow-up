@@ -23,6 +23,7 @@ const link = (url: string, text: string) => url === text ? esc(url) : `<a href="
 const optionLine = (o: { letter: string; label: string }, recommend?: string | null) => `${o.letter}. ${o.label}${recommend === o.letter ? " (Recommended)" : ""}`;
 
 export const botText = {
+  escaped: esc,
   /** How to pair, in telegram_act pair's and telegram_status's result (`pairing.say`); the Assistant passes it on word for word. */
   pairSteps: (bot: string, code: string) => `Tap this link on your phone, then tap Start. That's all: https://t.me/${bot}?start=${code}\nIf the link doesn't open, send the bot this code instead: ${code} (works for ${CODE_MINUTES} minutes).`,
   /** To someone not paired who wrote without a code (/start, or anything else), while pairing is possible. */
@@ -53,12 +54,6 @@ export const botText = {
   imagesNotTaken: (n: number, who: string) => `${n === 1 ? "The image" : `The ${n} images`} didn't arrive: ${esc(who)} can't take images. The rest of the message did.`,
   /** To someone already paired who sends /start or a pairing code again. */
   alreadyPaired: "Already connected. Just write or send a voice note.",
-  /** A question asked on Telegram, answered by the agent it went to (a-request-ends-where-it-started). */
-  relayAnswer: (name: string, answer: string) => `<b>${esc(name)}</b> answered:\n\n${esc(answer)}`,
-  /** It answered in its own chat, and that answer couldn't be read. */
-  relayInChat: (name: string) => `${esc(name)} answered in its own chat, and I couldn't read it from here. Open it in Paseo to see the answer.`,
-  /** The question couldn't reach the agent. */
-  relayFailed: (name: string, why: string) => `${esc(name)} couldn't take your question${why ? ` (${esc(why)})` : ""}. Ask again, or open it in Paseo.`,
   /**
    * A decision an agent opened (telegram-decisions): its question and lettered options, the agent's pick marked with
    * the card's word (app.optionList.recommended), and how to answer from here: a button, a letter, or own words

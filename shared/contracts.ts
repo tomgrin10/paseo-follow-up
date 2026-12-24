@@ -634,7 +634,7 @@ export const telegramTokenRpc = defineRpc({ name: "follow.telegram-token", input
 /**
  * An agent's message to the developer on Telegram (telegram_send, docs/channels.md#outbound): HTML, once per `key`,
  * with up to 10 images (a path in the sender's folder or a card picture's hash, each with an optional caption),
- * to `to` (a paired person's name) or whoever wrote last. A reply to it comes back to the sender.
+ * to `to` (a paired person's name) or whoever wrote last. A reply to it goes to the Assistant, with what it answers.
  */
 /** Telegram's largest album (sendMediaGroup): one message's own pictures, never a list that grows with a workspace. */
 export const TELEGRAM_ALBUM_MAX = 10;
@@ -661,9 +661,14 @@ export const slackActRpc = defineRpc({ name: "follow.slack-act", input: lazySche
 export const slackTokenRpc = defineRpc({ name: "follow.slack-token", input: lazySchema(() => z.strictObject({ text: z.string().max(4000).nullable(), box: z.enum(["app", "bot"]) })), output: lazySchema(() => z.object({ paste: slackPasteSchema.nullable(), status: slackStatusSchema })) });
 /**
  * An agent's message to the developer on Slack (slack_send, docs/channels.md#slack-conversation): mrkdwn, once per
- * `key`, in the thread of the developer's newest DM. A reply in that thread comes back to the sender.
+ * `key`, in the thread of the developer's newest DM, or in `thread` (one the line knows). A reply there goes to the
+ * Assistant, with what it answers.
  */
-export const slackSendRpc = defineRpc({ name: "follow.slack-send", input: lazySchema(() => z.strictObject({ text: z.string().trim().min(1).max(3000), key: z.string().trim().min(1).max(120) })),
+export const slackSendInputSchema = lazySchema(() => z.strictObject({
+  text: z.string().trim().min(1).max(3000), key: z.string().trim().min(1).max(120),
+  thread: z.string().trim().regex(/^\d+\.\d+$/, "thread is a Slack thread's id, as in 1700000000.000100.").optional(),
+}));
+export const slackSendRpc = defineRpc({ name: "follow.slack-send", input: slackSendInputSchema,
   output: lazySchema(() => z.object({ sent: z.boolean(), ts: z.string().nullable(), duplicate: z.literal(true).optional(), filtered: z.literal(true).optional() })) });
 export const setUpSendToPaseoRpc = defineRpc({ name: "follow.set-up-send-to-paseo", input: lazySchema(() => z.strictObject({ action: z.enum(["install", "turn-on"]) })), output: sendToPaseoViewSchema });
 /**

@@ -36,7 +36,7 @@ async function slack(t: T, o: { noImages?: string; decide?: boolean; ms?: number
   const make = (over: { fail?: () => boolean } = {}) => new SlackInbound({
     directory: join(dir, "slack-in"), app: async () => "appkey1", member: async () => FAKE_DEVELOPER, withApi: fn => fn(api), quietMs: 60, firstMs: 10, retryMs: 10,
     images: { store, ms: o.ms, load: async (url, max, signal) => { await o.hold?.(); return channel.image(url, max, signal); } },
-    deliver: async (_target, text, key, images) => {
+    deliver: async (text, key, images) => {
       if (over.fail?.()) throw new Error("not ready");
       sent.push({ text, key, images, files: (await store.read(images)).length });
       if (o.noImages && images.length) return { noImages: o.noImages };
@@ -67,7 +67,7 @@ test("Slack: an image goes with its words, and one without words goes too; nothi
   assert.equal(r.fake.calls.find(c => c.method === "file:plan.png")?.token, r.fake.botToken);
   r.send("", { files: [r.image("only.png", png())] });
   await until(() => r.sent.length === 2, "delivered");
-  assert.match(r.sent[1].text, /\(a message\):\n\n\[image\] only\.png\n/);
+  assert.match(r.sent[1].text, /\(a message\):\n\n\[thread\] Slack thread [\d.]+\n\n\[image\] only\.png\n/);
   assert.deepEqual(r.said(), []);
 });
 

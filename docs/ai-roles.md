@@ -255,8 +255,8 @@ it answers itself, bigger work goes to a new workspace.
   Follow-up adds nothing. The prompt points "when did we decide X" questions at them with scope `host`, since the
   default scope (its own workspace) holds only its own chats.
 - **Questions are requests.** What the developer asked (anything from Telegram, or `send_to_agent` with `question`)
-  carries a request id and how to answer, and the answer goes back to where the developer asked
-  ([channels.md](channels.md#answers-come-back)). `agent_digest` lists the workspace's open tasks, so status
+  carries a request id and how to answer, and the answer comes back to the Assistant, which tells the developer what
+  matters where they asked, never "Sent to <workspace>" or an agent's raw answer ([channels.md](channels.md#answers-come-back)). `agent_digest` lists the workspace's open tasks, so status
   questions are answered without asking the agent.
 - **Who counts as the Assistant** (invariant 1246, `server/assistant-caller.ts`): the agent it runs as now, never one that
   only carries its label. `needs_you`, `show_card` and `request_secrets` use its own record, since its workspace is
