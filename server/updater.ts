@@ -108,9 +108,12 @@ export class Updater {
   private checking = false;
   private stopped = false;
   private evaluating: Promise<void> | null = null;
+  private turn: Promise<unknown> = Promise.resolve();
   constructor(private readonly d: UpdaterDeps) {}
   private now() { return (this.d.now ?? Date.now)(); }
   private setTimer(fn: () => void, ms: number) { return (this.d.setTimer ?? ((f, m) => { const t = setTimeout(f, m); t.unref?.(); return t; }))(fn, Math.max(1_000, ms)); }
+  /** Starting an installer and choosing Reviewed versions only take turns: each looks at what the other just did. */
+  private inTurn<T>(fn: () => Promise<T>): Promise<T> { const run = this.turn.then(fn); this.turn = run.catch(() => undefined); return run; }
   private clearTimer(h: unknown) { if (h != null) (this.d.clearTimer ?? (x => clearTimeout(x as NodeJS.Timeout)))(h); }
 
   /** Starts the six-hour schedule (nothing when Off, or when this install can't update itself). */
@@ -251,13 +254,17 @@ export class Updater {
    * list (the same path as after going back).
    */
   async reviewedOnly(): Promise<void> {
-    const { me, catalog } = await this.settings();
-    if (catalog) return;
-    if (me.installKind !== "npm" || !updatable(me) || !this.d.home?.follow) throw new Error("Only a copy of Follow-up installed from npm can switch to Paseo's plugin list.");
-    if (await this.d.installerAlive()) throw new Error("An update is being installed. Try again when it's done.");
-    await this.d.home.follow(me);
-    const { ready: _, ...rest } = await this.d.read();
-    await this.d.write(rest);
+    const chosen = await this.inTurn(async () => {
+      const { me, catalog } = await this.settings();
+      if (catalog) return false;
+      if (me.installKind !== "npm" || !updatable(me) || !this.d.home?.follow) throw new Error("Only a copy of Follow-up installed from npm can switch to Paseo's plugin list.");
+      if (await this.d.installerAlive()) throw new Error("An update is being installed. Try again when it's done.");
+      await this.d.home.follow(me);
+      const { ready: _, ...rest } = await this.d.read();
+      await this.d.write(rest);
+      return true;
+    });
+    if (!chosen) return;
     await this.check("settings");
     await this.schedule();
   }
@@ -292,15 +299,19 @@ export class Updater {
     await this.d.write({ ...latest, notes: Object.fromEntries(entries) });
   }
 
-  private async launch(from: string, to: string): Promise<void> {
+  private launch(from: string, to: string): Promise<void> { return this.inTurn(() => this.startInstaller(from, to)); }
+
+  private async startInstaller(from: string, to: string): Promise<void> {
     const file = await this.d.read();
     const known = file.provenance?.[to];
     if (!known?.ok) throw new Error(`Not installing ${to}: its provenance wasn't confirmed.`);
     this.clearTimer(this.quietTimer); this.quietTimer = null;
     // updates-replace-only-npm-installs: the developer may have linked a local build since the check; this look decides.
-    const { me, parked } = await this.settings();
+    const { me, parked, catalog } = await this.settings();
     if (!selfUpdates(me.installKind)) throw new Error(`This copy of Follow-up isn't installed from npm or Paseo's plugin list, so it can't update itself. To get updates, run: ${REINSTALL_COMMAND}`);
     if (!updatable(me)) throw new Error("Follow-up first moves to its new plugin id; updates install after that.");
+    // Reviewed versions only was chosen since `to` was picked from npm: the list decides from here, at the next look.
+    if (this.differs(catalog, to, known.integrity, await this.d.registry.snapshot())) return;
     await this.spawnJob({ from, to, integrity: known.integrity, tarball: known.tarball,
       ...(me.installKind === "registry" ? { registry: me.registry ?? null, route: "catalog" as const } : parked ? { registry: parked.registry, route: "return" as const, fromIntegrity: parked.integrity } : {}) });
   }
@@ -417,17 +428,18 @@ export class Updater {
     const { file, mode } = s, running = s.me.version;
     if (this.checking) return { kind: "checking" };
     const last = events[events.length - 1];
+    const offer = this.offer(s, snap, events);
     if (last && !TERMINAL.has(last.event)) {
       if (await this.d.installerAlive()) {
         const applied = [...events].reverse().find(e => e.event === "applied" && e.to === last.to);
         if (last.event === "applied" || last.event === "rolling-back") return applied ? { kind: "settling", version: last.to, from: last.from, at: applied.at, until: applied.at + (this.d.timing?.probationMs ?? PROBATION_MS) } : { kind: "installing", version: last.to, since: last.at };
         return { kind: "installing", version: last.to, since: last.at };
       }
-      // The installer stopped without saying how it went: report what is running now.
-      if (running !== last.to) return { kind: "install-failed", version: last.to, reason: "The installer stopped before it finished.", at: last.at };
+      // The installer stopped without saying how it went: report what is running now. A plugin-list copy can only
+      // install what the list has now, so a newer version there replaces the one that was interrupted.
+      if (running !== last.to && !(s.catalog && offer.kind === "update" && offer.version !== last.to)) return { kind: "install-failed", version: last.to, reason: "The installer stopped before it finished.", at: last.at };
     }
     const terminal = [...events].reverse().find(e => TERMINAL.has(e.event));
-    const offer = this.offer(s, snap, events);
     if (offer.kind === "update") {
       const v = offer.version;
       const known = file.provenance?.[v];
@@ -446,7 +458,8 @@ export class Updater {
       return { kind: "available", version: v, publishedAt: null };
     }
     if (terminal && TERMINAL.has(terminal.event) && terminal.event !== "updated" && terminal.to !== running && compareVersions(terminal.to, running) > 0 && (terminal.event === "rolled-back" || terminal.event === "rollback-failed"))
-      return { kind: "rolled-back", version: terminal.to, from: terminal.from, reason: terminal.reason ?? "It didn't start cleanly.", at: terminal.at };
+      // What runs now, not where it started: going back can have ended on the list's version instead.
+      return { kind: "rolled-back", version: terminal.to, from: running, reason: terminal.reason ?? "It didn't start cleanly.", at: terminal.at };
     return this.settled(terminal, running, now);
   }
 }

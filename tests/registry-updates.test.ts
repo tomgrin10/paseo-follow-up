@@ -17,6 +17,7 @@ import { fieldKey } from "../shared/settings-sync";
 import { canUpdate, goalOf, hostRow, targetVersion, type HostFacts } from "../shared/hosts-card";
 import { english } from "../shared/i18n";
 import type { Busy } from "../shared/update-policy";
+import { until } from "./support/until";
 import type { UpdatesFile } from "../server/updates";
 import type { InstallKind } from "../shared/changelog";
 import { REINSTALL_COMMAND, copyCommand, generalSummary, npmMoveConfirm, selfUpdates, statusCopy, updatesDisabledHint, type UpdatesView } from "../shared/updates";
@@ -28,7 +29,7 @@ const PIN_URL = "https://plugins.example.test/plugins/acme/follow-up.json";
 const NPM_NOW: RegistrySnapshot = { ...EMPTY_SNAPSHOT, etag: "x", checkedAt: 1, okAt: 1, tags: { latest: "3.4.0", beta: "3.5.0-beta.2" }, versions: ["3.0.0", "3.1.0", "3.2.0", "3.4.0", "3.5.0-beta.2"] };
 
 /** The real checker over a fake network: `pin` is what the plugin list has, `null` makes it unreachable. */
-async function rig(kind: InstallKind, o: { id?: string; file?: UpdatesFile; version?: string; pin?: string | null; home?: CatalogHome; trust?: string; events?: object[]; busy?: Busy[] } = {}) {
+async function rig(kind: InstallKind, o: { id?: string; file?: UpdatesFile; version?: string; pin?: string | null; home?: CatalogHome; trust?: string; events?: object[]; busy?: Busy[]; /** Awaited while the updater looks for busy agents, and while the installer starts. */ onBusy?: () => Promise<void>; onSpawn?: () => Promise<void> } = {}) {
   const directory = fileTempDir("registry-updates-");
   if (o.events) await writeFile(join(directory, "updates.jsonl"), o.events.map(e => JSON.stringify(e)).join("\n") + "\n");
   let file: UpdatesFile = o.file ?? {}, home = o.home ?? null, snap: RegistrySnapshot | null = null, now = 1_000_000_000_000;
@@ -50,13 +51,15 @@ async function rig(kind: InstallKind, o: { id?: string; file?: UpdatesFile; vers
     self: async () => ({ id: o.id ?? "follow-up", path: "/x", version, installKind: kind, status: "running", error: null, registry: kind === "registry" ? REGISTRY : null }),
     registry, home: { read: async () => home, drop: async () => { home = null; }, follow: async me => { home = { registry: REGISTRY, version: me.version, integrity: INTEGRITY, refused: null, at: 1 }; } },
     provenance: async v => ({ ok: true, version: v, integrity: o.trust ?? INTEGRITY, tarball: `https://r/${v}.tgz`, workflow: "w@t", publishedAt: null }),
-    busy: async () => o.busy ?? [],
-    spawn: async job => { if (alive) return false; spawned.push(job); alive = true; return true; },
+    busy: async () => { await o.onBusy?.(); return o.busy ?? []; },
+    spawn: async job => { if (alive) return false; spawned.push(job); await o.onSpawn?.(); alive = true; return true; },
     installerAlive: async () => alive,
     now: () => now, setTimer: () => null, clearTimer: () => undefined, timing: { quietMs: 0, probationMs: 1 },
   });
   return { updater, urls, spawned, at, directory, later: (ms: number) => { now += ms; }, get file() { return file; }, get home() { return home; } };
 }
+/** A wait the test ends itself. */
+const held = () => { let resolve = () => {}; const promise = new Promise<void>(r => { resolve = r; }); return { promise, resolve: () => resolve() }; };
 const PARKED: CatalogHome = { registry: REGISTRY, version: "3.0.0", integrity: INTEGRITY, refused: "3.1.0", at: 1 };
 const FAILED = { at: 1, from: "3.0.0", to: "3.1.0", event: "rolled-back", reason: "It reported an error." };
 
@@ -200,6 +203,49 @@ test("468: Reviewed versions only on an npm copy: never a downgrade, then the ne
   assert.deepEqual(r.spawned.map(j => [j.from, j.to, j.route]), [["3.4.0", "3.6.0", "return"]]);
   view = await r.updater.view();
   for (const kind of ["git", "directory"] as const) await assert.rejects((await rig(kind)).updater.reviewedOnly(), /installed from npm/);
+});
+
+test("468: Reviewed versions only while an automatic npm update is being decided: that update doesn't start", async () => {
+  const gate = held(); let looking = false;
+  const r = await rig("npm", { version: "3.2.0", file: { mode: "auto" }, pin: "3.1.0", onBusy: async () => { looking = true; await gate.promise; } });
+  const checking = r.updater.check("manual");
+  await until(() => looking, "the updater looks for busy agents");
+  const chosen = r.updater.reviewedOnly();
+  await until(() => r.home !== null, "the choice is saved");
+  gate.resolve(); await Promise.all([checking, chosen]);
+  assert.deepEqual(r.spawned, [], "npm's 3.4.0 would have gone in as the list's older 3.1.0");
+  assert.equal(r.home?.version, "3.2.0");
+});
+
+test("468: Reviewed versions only while an installer is starting is refused, not lost", async () => {
+  const gate = held();
+  const r = await rig("npm", { version: "3.2.0", file: { mode: "auto" }, pin: "3.1.0", onSpawn: () => gate.promise });
+  const checking = r.updater.check("manual");
+  await until(() => r.spawned.length === 1, "the installer is starting");
+  const chosen = assert.rejects(r.updater.reviewedOnly(), /being installed/);
+  // Room to save the choice too early, if it doesn't wait for the installer's lock.
+  for (let i = 0; i < 20; i++) await new Promise(setImmediate);
+  gate.resolve(); await Promise.all([checking, chosen]);
+  assert.equal(r.home, null);
+});
+
+test("468: an installer that stopped halfway: once the list has a newer version, that one is on offer", async () => {
+  const events = [{ at: 1, from: "3.0.0", to: "3.1.0", event: "installing" }];
+  for (const [pin, phase] of [["3.1.0", "install-failed"], ["3.2.0", "available"]] as const) {
+    const r = await rig("registry", { file: { mode: "notify" }, events, pin });
+    await r.updater.check("manual");
+    const view = await r.updater.view();
+    assert.deepEqual([view.phase.kind, "version" in view.phase && view.phase.version], [phase, pin]);
+    await r.updater.install(pin, true);
+    assert.deepEqual(r.spawned.map(j => j.to), [pin]);
+  }
+});
+
+test("468: when going back put in another version, Home names the one that runs", async () => {
+  const events = [{ at: 1, from: "3.0.0", to: "3.4.0", event: "rollback-failed", stayed: true, reason: "It reported an error. npm didn't answer for 3.0.0." }];
+  const r = await rig("registry", { version: "3.1.0", file: { mode: "notify" }, events });
+  const { notice } = await r.updater.view();
+  assert.deepEqual([notice?.kind, notice?.version, notice?.from], ["rolled-back", "3.4.0", "3.1.0"]);
 });
 
 test("468: a return whose install failed: the same version is offered, Retry installs it, and automatic doesn't loop", async () => {
