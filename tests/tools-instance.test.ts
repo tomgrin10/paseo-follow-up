@@ -6,9 +6,11 @@ import { hostVersionAtLeast, TOOLS_REATTACH_SINCE } from "../server/host-feature
 import { ToolsInstance } from "../server/tools-instance";
 import { tempDir } from "./support/store-temp-dir";
 
+/** A worker in `dir` that holds the lock. */
+const holder = (dir: string) => { const tools = new ToolsInstance(dir); tools.hold(); return tools; };
 /** One worker's start in `dir`; `reads` are what the daemon answers, one per ask (an Error: the read fails). */
 function worker(dir: string, reads: unknown[]) {
-  const tools = new ToolsInstance(dir); let asked = 0;
+  const tools = holder(dir); let asked = 0;
   const reattaches = hostVersionAtLeast(TOOLS_REATTACH_SINCE, async () => {
     const version = reads[asked++]; if (version instanceof Error) throw version;
     return version === null ? null : { version };
@@ -38,10 +40,26 @@ test("with no earlier answer an unknown version counts as an older Paseo", async
 });
 
 test("an answer that comes after the worker stopped doesn't replace the next worker's id", async t => {
-  const dir = await tempDir(t, "tools-instance-"); const old = new ToolsInstance(dir);
+  const dir = await tempDir(t, "tools-instance-"); const old = holder(dir);
   let answer!: (v: boolean) => void;
   const asking = old.ask(() => new Promise(done => { answer = done; }));
-  old.stop(); const next = new ToolsInstance(dir);
+  old.stop(); const next = holder(dir);
   answer(true); await asking;
   assert.deepEqual(await mark(dir), { instance: next.id });
+});
+
+// only-the-lock-holder-names-the-instance: 2026-12-24, a second worker on a live folder replaced the live worker's id.
+test("a worker without the lock writes neither its id nor what it learns of Paseo", async t => {
+  const dir = await tempDir(t, "tools-instance-"); const live = holder(dir); const second = new ToolsInstance(dir);
+  assert.deepEqual(await mark(dir), { instance: live.id });
+  await second.ask(async () => true); assert.deepEqual(await mark(dir), { instance: live.id });
+  // What it learned waits for the lock, and a worker that stopped meanwhile never takes the file.
+  second.hold(); assert.deepEqual(await mark(dir), { instance: second.id, reattaches: true });
+  const stopped = new ToolsInstance(dir); stopped.stop(); stopped.hold(); assert.deepEqual(await mark(dir), { instance: second.id, reattaches: true });
+});
+
+test("the last worker's answer is read when the lock is taken, not when the worker loads", async t => {
+  const dir = await tempDir(t, "tools-instance-"); const live = holder(dir); const second = new ToolsInstance(dir);
+  await live.ask(async () => true); second.hold();
+  assert.deepEqual(await mark(dir), { instance: second.id, reattaches: true });
 });
