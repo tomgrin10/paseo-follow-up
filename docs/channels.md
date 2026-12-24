@@ -21,7 +21,8 @@ transport files and nothing else, so another channel fits later without new conc
   aside as failed (kept, counted and logged), so one bad message never blocks the rest. An update Telegram sends
   twice or late is recognised by its id (the last `DONE_KEPT` done ids are kept) and handled once. Stopping waits
   `STOP_WAIT_MS` at most for the update in hand. Both files key their content by a one-way hash of the token
-  (`botKey`), because update ids are per bot.
+  (`botKey`), because update ids are per bot. A renewed token of the same bot takes both over (`renew`: under the
+  journal's lock, the token file last), so what still waits is handled once; another bot's start empty.
 - **Backoff.** A failed request waits 1 s, doubling up to 60 s with jitter. Telegram's 429 `retry_after` wins when
   it is longer. A 409 (another poller or a webhook holds the bot) is `conflict` and waits the maximum. A 401/404
   (the token is wrong or revoked) is `unauthorized`: polling stops until the token changes.
@@ -400,7 +401,8 @@ member stay while off.
 The worker takes them two ways and checks them the same: the bot token with `auth.test` (which names the workspace and
 the bot user), the app token with `apps.connections.open`. It keeps its own 0600 copies, `slack/app-token` and
 `slack/bot-token`. No reply, tool, status, log line or error carries one; they stay out of settings sync, workspace
-transfer and Report an issue. Disconnect deletes them.
+transfer and Report an issue. Disconnect deletes them, and a token still being checked at that moment (Settings' box or
+`connect`) isn't kept.
 
 - **Settings' two masked boxes** (`follow.slack-token`, `SlackChannel.paste`): one token at a time, sent as it is pasted.
   `readToken` tells them apart by their prefix, so the wrong box is fine. The answer is data: which box it belongs in,
