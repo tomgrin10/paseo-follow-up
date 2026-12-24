@@ -15,7 +15,7 @@ async function fixture(runtime?: (directory: string) => ReturnType<typeof nodeRu
   return { directory, owner, jobs, async close() { jobs.close(); await rm(directory, { recursive: true, force: true }); } };
 }
 function run(command: string) {
-  const child = spawn('bash', ['-c', command], { stdio: 'pipe' });
+  const child = spawn('bash', ['--norc', '-c', command], { stdio: 'pipe' });
   const finished = new Promise<number | null>((resolve, reject) => { child.once('error', reject); child.once('exit', resolve); });
   return { child, finished };
 }
@@ -220,7 +220,7 @@ for (const [shell, native, noTimeout] of [['sh', false, false], ['bash', false, 
         command: `printf ready > '${ready}'; while ! test -e '${release}'; do sleep 0.05; done; printf survived; exit 7`,
       }, native ? 'background-bash' : 'detached');
       const env = await shellEnv(f.directory, noTimeout);
-      launcher = spawn(shell, ['-c', job.bashCommand], { detached: true, stdio: 'ignore', env });
+      launcher = spawn(shell, [...(shell === 'bash' ? ['--norc'] : []), '-c', job.bashCommand], { detached: true, stdio: 'ignore', env });
       const exited = new Promise(resolve => launcher!.once('exit', resolve));
       if (!native) await exited; // The detached launch command has returned, as in exec_command.
       await waitForFile(ready);
@@ -279,7 +279,7 @@ for (const signal of ['SIGTERM', 'SIGINT', 'SIGHUP'] as const) for (const group 
         description: 'native termination', timeoutSeconds: 15,
         command: stoppable(ready, stopped),
       }, 'background-bash');
-      launcher = spawn('bash', ['-c', job.bashCommand], { detached: true, stdio: 'ignore', cwd: f.owner.cwd, env: await shellEnv(f.directory, noTimeout) });
+      launcher = spawn('bash', ['--norc', '-c', job.bashCommand], { detached: true, stdio: 'ignore', cwd: f.owner.cwd, env: await shellEnv(f.directory, noTimeout) });
       const exited = new Promise<number | null>((resolve, reject) => { launcher!.once('exit', resolve); launcher!.once('error', reject); });
       await waitForFile(ready);
       process.kill(group ? -launcher.pid! : launcher.pid!, signal);
@@ -341,7 +341,7 @@ for (const signal of ['SIGTERM', 'SIGINT', 'SIGHUP'] as const) {
         description: 'reaped before the check', timeoutSeconds: 15,
         command: stoppable(ready, stopped),
       }, 'background-bash');
-      launcher = spawn('bash', ['-c', job.bashCommand], { detached: true, stdio: 'ignore', cwd: f.owner.cwd, env: { ...process.env, LD_PRELOAD: shim } });
+      launcher = spawn('bash', ['--norc', '-c', job.bashCommand], { detached: true, stdio: 'ignore', cwd: f.owner.cwd, env: { ...process.env, LD_PRELOAD: shim } });
       const exited = new Promise<number | null>((resolve, reject) => { launcher!.once('exit', resolve); launcher!.once('error', reject); });
       await waitForFile(ready);
       process.kill(launcher.pid!, signal);
@@ -379,7 +379,7 @@ cp.spawn = (...args) => { const child = spawn(...args); const until = Date.now()
         description: 'early termination', timeoutSeconds: 15,
         command: stoppable(ready, stopped),
       }, 'background-bash');
-      launcher = spawn('bash', ['-c', job.bashCommand], { detached: true, stdio: 'ignore', cwd: f.owner.cwd, env: { ...process.env, NODE_OPTIONS: `--require ${stall}` } });
+      launcher = spawn('bash', ['--norc', '-c', job.bashCommand], { detached: true, stdio: 'ignore', cwd: f.owner.cwd, env: { ...process.env, NODE_OPTIONS: `--require ${stall}` } });
       const exited = new Promise<number | null>((resolve, reject) => { launcher!.once('exit', resolve); launcher!.once('error', reject); });
       await waitForFile(ready);
       process.kill(-launcher.pid!, signal);

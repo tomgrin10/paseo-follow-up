@@ -18,6 +18,8 @@ not a patch for one instance.
 - **A clean environment.** `npm test` preloads `tests/hermetic-env.mjs`, which clears the Follow-up and Paseo session
   variables (`FOLLOW_UP_*`, `PASEO_AGENT_ID`, `PASEO_HOME`…). A run from inside a live agent session then
   matches CI.
+- **`bash -c` gets `--norc`.** Started from Node, bash can read `~/.bashrc` first, which may put the real `gh` ahead of a
+  test's stand-in on `PATH`. `tests/bash-reads-no-rc.test.ts` scans `tests/` and `scripts/` for it; `sh -c` needs nothing.
 - **A run leaves the tree clean** (invariant 498). Tests write only under temp dirs: `tempDir(t, prefix)`, or
   `fileTempDir(prefix)` for a whole file's sync fixture builders (`tests/support/store-temp-dir.ts`), never `""` or a
   relative dir, which join to the checkout. CI fails when a run leaves anything changed or untracked.

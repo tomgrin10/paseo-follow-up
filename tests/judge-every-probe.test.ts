@@ -25,14 +25,17 @@ test("the judge is reached by a dispatch from the probe's own last job, never by
   assert.match(probe, /^permissions:\n {2}contents: read\n\n/m); assert.doesNotMatch(pairs, /: write/, "the jobs that run the trees stay read-only");
 });
 
-/** The last job's script, run as the runner would, against a gh that refuses `failures` times first. */
+/**
+ * The last job's script, run as the runner would, against a gh that refuses `failures` times first. The HOME and SHLVL are
+ * the case that once ran the real gh: bash read ~/.bashrc, which put its own folder first on PATH (tests/bash-reads-no-rc.test.ts).
+ */
 async function lastJob(failures: number) {
   const dir = fileTempDir("judge-dispatch-"), calls = join(dir, "calls");
-  await writeFile(calls, "");
+  await writeFile(calls, ""); await writeFile(join(dir, ".bashrc"), "echo bash read .bashrc; exit 9\n");
   await writeFile(join(dir, "gh"), `#!/bin/sh\necho "$@" >> "${calls}"\n[ "$(wc -l < "${calls}")" -gt ${failures} ]\n`); await chmod(join(dir, "gh"), 0o755);
   const last = (await workflow("scale-probe.yml")).split("\n  judge:\n")[1]!;
   const script = /run: \|\n((?: {10}.*\n?)+)/.exec(last)![1]!.replace(/^ {10}/gm, "");
-  const r = spawnSync("bash", ["-e", "-c", script], { encoding: "utf8", timeout: 30_000, env: { ...process.env, PATH: `${dir}:${process.env.PATH}`, GITHUB_REPOSITORY: "acme/app", GITHUB_RUN_ID: "77", RETRY_S: "0" } });
+  const r = spawnSync("bash", ["--norc", "-e", "-c", script], { encoding: "utf8", timeout: 30_000, env: { ...process.env, HOME: dir, SHLVL: "0", PATH: `${dir}:${process.env.PATH}`, GITHUB_REPOSITORY: "acme/app", GITHUB_RUN_ID: "77", RETRY_S: "0" } });
   return { status: r.status, out: r.stdout + r.stderr, calls: (await readFile(calls, "utf8")).trim().split("\n") };
 }
 test("the last job starts the judge once with its own run id, tries again when GitHub refuses, and goes red when it can't", async () => {
