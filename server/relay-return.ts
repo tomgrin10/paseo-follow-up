@@ -8,8 +8,10 @@ import { writeFileAtomic } from "./atomic-write";
  * (server/answers-back.ts), which tells the developer.
  *
  * The request says only which channel it came from. Who it goes to stays here, in the line's own folder: when an
- * asking request from that line first shows up (the same save that created it), it is bound to the chat that wrote
- * last and the bot that was connected then. A decision never goes to another bot, or to nobody.
+ * asking request from that line first shows up (the same save that created it), it is bound to the bot connected then
+ * and to whoever can be told without knowing who asked; the Assistant's side then says whose message it was (`bind`).
+ * With several people and nobody known to have asked, the chat is null: it is never guessed
+ * (a-line-answers-the-person-who-asked). A decision never goes to another bot.
  */
 
 /** What this needs of a context request (shared/catch-up.ts). */
@@ -29,10 +31,10 @@ export type RelayRequest = {
  * ids are numbers; Slack's DM and message ts are strings (it goes in that message's thread). Kept here only;
  * never printed.
  */
-export type RelayRoute<C extends number | string = number> = { chatId: C; bot: string; replyTo?: C | null };
+export type RelayRoute<C extends number | string = number> = { /** Null: several people are there, and which of them asked isn't known. */ chatId: C | null; bot: string; replyTo?: C | null };
 
 /** `answered`: when it settled. Kept with `status` in the shape 2.11.0-beta.4 reads, so after a rollback it never sends an answer the Assistant had. */
-type Bound<C> = { id: string; chatId: C; bot: string; replyTo?: C | null; at: number; answered: number | null; status: number | null };
+type Bound<C> = { id: string; chatId: C | null; bot: string; replyTo?: C | null; at: number; answered: number | null; status: number | null };
 type State<C> = { version: 1; bound: Bound<C>[] };
 
 export const RELAY_FILE = "relays.json";
@@ -45,13 +47,13 @@ export type RelayReturnOptions<C extends number | string = number> = {
   directory: string;
   /** The channel whose requests this binds (Telegram by default). */
   channel?: "telegram" | "slack";
-  /** The chat that wrote last and the connected bot; null when Telegram isn't connected or nobody wrote yet. */
-  route: () => Promise<RelayRoute<C> | null>;
+  /** The connected bot, and `chat` or (not given) the chat there is no doubt about; null when the line isn't connected or nobody wrote yet. */
+  route: (chat?: C) => Promise<RelayRoute<C> | null>;
   now?: () => number;
 };
 
 export class RelayReturn<C extends number | string = number> {
-  private state: State<C> | null = null;
+  private state: Promise<State<C>> | null = null;
   private running: Promise<void> | null = null;
   private again = false;
   private stopped = false;
@@ -82,6 +84,23 @@ export class RelayReturn<C extends number | string = number> {
   }
   private latest: readonly RelayRequest[] = [];
 
+  /** The chat of the person who asked this, before its agent has it: from here on that is where it belongs. */
+  async bind(id: string, chat: C): Promise<void> {
+    await this.running?.catch(() => undefined);
+    if (this.stopped) return;
+    const route = await this.o.route(chat).catch(() => null);
+    if (!route) return;
+    const s = await this.read(), b = s.bound.find(x => x.id === id);
+    if (b) Object.assign(b, { chatId: chat, bot: route.bot, replyTo: route.replyTo ?? null });
+    else s.bound.push({ id, chatId: chat, bot: route.bot, replyTo: route.replyTo ?? null, at: this.now(), answered: null, status: null });
+    await this.save(s);
+  }
+  /** The chat a request was asked in; null when several could have asked it, undefined when nothing was kept. */
+  async chatOf(id: string): Promise<C | null | undefined> {
+    await this.running?.catch(() => undefined);
+    return (await this.read()).bound.find(x => x.id === id)?.chatId;
+  }
+
   private async sweep(requests: readonly RelayRequest[]): Promise<void> {
     const s = await this.read();
     let dirty = false;
@@ -93,6 +112,8 @@ export class RelayReturn<C extends number | string = number> {
         if (r.state !== "asking") continue;
         const route = await this.o.route().catch(() => null);
         if (!route) continue;
+        // Its own message's chat came meanwhile (`bind`): that one counts.
+        if (s.bound.some(x => x.id === r.id)) continue;
         b = { id: r.id, chatId: route.chatId, bot: route.bot, replyTo: route.replyTo ?? null, at: now, answered: null, status: null };
         s.bound.push(b); dirty = true;
       }
@@ -116,15 +137,14 @@ export class RelayReturn<C extends number | string = number> {
     return b && now?.bot === b.bot ? { chatId: b.chatId, bot: b.bot, replyTo: b.replyTo ?? null } : null;
   }
 
-  private async read(): Promise<State<C>> {
-    if (this.state) return this.state;
-    try {
-      const s = JSON.parse(await readFile(join(this.o.directory, RELAY_FILE), "utf8")) as State<C>;
-      this.state = s?.version === 1 && Array.isArray(s.bound) ? s : { version: 1, bound: [] };
-    } catch { this.state = { version: 1, bound: [] }; }
-    return this.state;
+  private read(): Promise<State<C>> {
+    return this.state ??= readFile(join(this.o.directory, RELAY_FILE), "utf8").then(text => JSON.parse(text) as State<C>).then(s => s?.version === 1 && Array.isArray(s.bound) ? s : null, () => null).then(s => s ?? { version: 1, bound: [] });
   }
-  private async save(s: State<C>): Promise<void> {
-    await writeFileAtomic(join(this.o.directory, RELAY_FILE), JSON.stringify(s), { mkdir: true });
+  private saving: Promise<void> = Promise.resolve();
+  /** One write at a time, each with everything known by then. */
+  private save(s: State<C>): Promise<void> {
+    const run = this.saving.then(() => writeFileAtomic(join(this.o.directory, RELAY_FILE), JSON.stringify(s), { mkdir: true }));
+    this.saving = run.catch(() => undefined);
+    return run;
   }
 }

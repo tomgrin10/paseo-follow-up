@@ -433,7 +433,12 @@ the Summaries role's model when it is Claude and Haiku otherwise, with `--settin
 skills or CLAUDE.md; the claude.ai connectors still load), user-scoped servers passed with `--mcp-config` from Claude
 Code's own file, and the job guard granting exactly ToolSearch and the planned tool. Each read names whose it is
 (`a-source-read-names-whose-it-is`, invariant 996): the turn takes that trigger, so a developer's Ask preview or Retry
-is never held by the background ceiling. Nothing runs unset
+is never held by the background ceiling. A turn is offered ToolSearch alone (`--tools`), with the other listed servers
+off, and a reply over `RESULT_TOKENS` goes to a file Follow-up reads itself, so a long reply costs no more than a short
+one (`one-read-keeps-the-budget`, invariant 1308); a background turn also leaves `STEP_AFTER_READ` of the hour for the
+job that reads its words. Held for room, a listing or a morning's ask keeps what it had, its row says when it goes on,
+and the loop does it then (`held-is-not-failed`, invariant 1308.2). When `claude mcp list` fails, Codex's and Pi's
+servers read on; Claude Code's stay as rows with the kind of failure, and none is read until the list answers. Nothing runs unset
 (`nothing-runs-unset`, invariant 322): on the agent reader a recipe starts off, a read uses only servers the developer
 turned on, and the morning's background check lists only those. Viewing never spends: Settings opening asks only the
 CLIs' lists, so a server no turn has looked at shows as found, with the CLI's health and a switch; turning it on lists

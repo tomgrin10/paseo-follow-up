@@ -1,4 +1,4 @@
-import { applySourcesChange, briefSources, GITHUB_SOURCE, recipe, sourceId, sourcesLine, upstreamHealth, type BriefSource, type RecipeId, type SourceRead, type SourcesChange, type SourcesView, type Upstream } from "../shared/brief-sources";
+import { applySourcesChange, briefSources, GITHUB_SOURCE, recipe, sourceId, sourcesLine, upstreamHealth, type AskedEntry, type BriefSource, type RecipeId, type SourceRead, type SourcesChange, type SourcesView, type Upstream } from "../shared/brief-sources";
 import { isGithubOff, type GithubOff } from "../shared/github-setup";
 import type { AskItem } from "../shared/ask";
 import type { AskPlan, AskResult } from "./ask";
@@ -94,7 +94,7 @@ export class BriefSources {
         // from the discovery before (another host's names), and a server that host doesn't name read "no longer list it"
         // until the next check. The agent reader's notes (listed, not yet, failed) are written by the discovery too.
         await this.d.tools.discover("always", { list, renew: opts.renew });
-        this.upstreamList = await this.d.tools.upstreams(this.d.tools.host() !== "agent"); this.lastError = null;
+        this.upstreamList = await this.d.tools.upstreams(this.d.tools.host() !== "agent"); this.lastError = this.d.tools.listError?.() ?? null;
         this.listedAt = new Date(this.now()).toISOString();
       } catch (e) {
         this.lastError = this.d.tools.host() === "agent" ? `Couldn't list your MCP servers: ${oneLine(e)}` : `mcpproxy couldn't list its servers: ${oneLine(e)}`;
@@ -239,7 +239,9 @@ export class BriefSources {
     const timeZone = clockFor(file.queue, this.d.deviceZone()).timeZone;
     const r = await this.d.ask(row.server, { since, plan: file.sources.stepPlans[row.server] ?? null, timeZone, trigger });
     await this.d.store.mutate(f => {
-      f.sources.asked[row.id] = { at: r.at, preview, items: r.items, calls: r.calls, error: r.error ? r.error.slice(0, 300) : null };
+      // Held is not failed: the last ask stands, so the next one still covers everything since it, and it goes on then.
+      if (r.held) f.sources.asked[row.id] = { ...(f.sources.asked[row.id] ?? { at: new Date(since).toISOString(), preview: false, items: [], calls: [] }), error: null, held: { until: r.held.until, why: r.held.why.slice(0, 300) } };
+      else f.sources.asked[row.id] = { at: r.at, preview, items: r.items, calls: r.calls, error: r.error ? r.error.slice(0, 300) : null };
       if (r.plan) f.sources.stepPlans[row.server!] = r.plan;
     });
   }
@@ -253,6 +255,17 @@ export class BriefSources {
       .map(([id, a]) => ({ source: id.replace(/^mcp:/, ""), items: a.items }));
   }
 
+  /** Not asked since this morning's sweep time; one held for room is due again when it has some. */
+  private askDue(last: AskedEntry | undefined, dayStart: number): boolean {
+    if (last?.held) return Date.parse(last.held.until) <= this.now();
+    return !(last && !last.preview && Date.parse(last.at) >= dayStart);
+  }
+  /** A listing that waited for room, of a server that's on, has some now. Each check asks once: the next hold is later. */
+  private async listingDue(): Promise<boolean> {
+    const f = (await this.d.store.read()).sources;
+    return (this.upstreamList ?? []).some(u => !!u.heldUntil && f.on[sourceId(u.name)] === true && Date.parse(u.heldUntil) <= this.now() && Date.parse(f.checkedAt ?? "") < Date.parse(u.heldUntil));
+  }
+
   /** The morning's asks: each Ask source that's on, once a workday after the sweep time, one at a time. */
   private async morningAsks(dayStart: number): Promise<void> {
     // Cheap first (the loop runs every 15 s): only Ask sources that are on, whose upstream is fine in the last list
@@ -261,7 +274,7 @@ export class BriefSources {
     const file0 = await this.d.store.read();
     const upstreamOk = (server: string) => !this.upstreamList || upstreamHealth(this.upstreamList.find(u => u.name === server)).health === "ok";
     const due = (this.d.tools.cached()?.matched ?? []).some(m => !m.recipe && m.readTools > 0 && file0.sources.on[sourceId(m.server)] === true && upstreamOk(m.server)
-      && !((a => a && !a.preview && Date.parse(a.at) >= dayStart)(file0.sources.asked[sourceId(m.server)])));
+      && this.askDue(file0.sources.asked[sourceId(m.server)], dayStart));
     if (!due || !this.d.ask) return;
     return this.asking ??= (async () => {
       const rows = (await this.rows()).filter(r => r.kind === "ask" && r.on && r.server && upstreamOk(r.server));
@@ -269,7 +282,7 @@ export class BriefSources {
       let changed = false;
       for (const row of rows) {
         const last = file.sources.asked[row.id];
-        if (last && !last.preview && Date.parse(last.at) >= dayStart) continue;
+        if (!this.askDue(last, dayStart)) continue;
         if (this.d.tight?.()) break;
         const before = last && !last.preview ? JSON.stringify(last.items) : null;
         await this.ask(row, false, "background");
@@ -301,7 +314,7 @@ export class BriefSources {
     const [h, m] = file.queue.sweepAt.split(":").map(Number);
     if (z.hour * 60 + z.minute < h * 60 + m) return;
     const sweptAt = now - (z.hour * 60 + z.minute - h * 60 - m) * 60_000;
-    if (!(file.sources.checkedAt && zoned(Date.parse(file.sources.checkedAt), clock.timeZone).day === z.day && Date.parse(file.sources.checkedAt) >= sweptAt)) await this.check({ list: "wanted" });
+    if (!(file.sources.checkedAt && zoned(Date.parse(file.sources.checkedAt), clock.timeZone).day === z.day && Date.parse(file.sources.checkedAt) >= sweptAt) || await this.listingDue()) await this.check({ list: "wanted" });
     await this.morningAsks(sweptAt);
   }
 }

@@ -6,7 +6,7 @@ import {
 import type { ReadTool } from "../shared/brief-sources";
 import { isIdInput, madeUpAddress, replyJson, runSteps, toStep, VALUE_GONE, type Clock, type PlanStep, type SourcePlan, type StepResult } from "../shared/source-plan";
 import { isWriteShaped } from "../shared/source-hosts";
-import type { AiJobs } from "./ai-jobs";
+import { heldBy, HeldError, type AiJobs } from "./ai-jobs";
 import type { SourceDirectory } from "./source-tools";
 
 /** Changes when the server's read tools change, so a cached plan is dropped then. */
@@ -14,7 +14,7 @@ export const toolsHash = (tools: readonly ReadTool[]) =>
   createHash("sha256").update(JSON.stringify(tools.map(t => [t.name, t.props, t.required, t.params ?? null]).sort((a, b) => String(a[0]).localeCompare(String(b[0]))))).digest("hex").slice(0, 16);
 
 export type AskPlan = SourcePlan;
-export type AskResult = { at: string; items: AskItem[]; calls: AskCall[]; error: string | null; plan: AskPlan | null };
+export type AskResult = { at: string; items: AskItem[]; calls: AskCall[]; error: string | null; plan: AskPlan | null; /** It waits for room in the hour's budget (`error` says so too): nothing failed. */ held?: { until: string; why: string } };
 export type AskDeps = {
   tools: SourceDirectory;
   jobs: AiJobs;
@@ -37,7 +37,9 @@ type AskOpts = { since: number; now: number; timeZone: string; plan: AskPlan | n
  */
 export async function askSource(d: AskDeps, server: string, opts: AskOpts): Promise<AskResult> {
   const at = new Date(opts.now).toISOString();
-  const fail = (error: string, plan: AskPlan | null = null, calls: AskCall[] = []): AskResult => ({ at, items: [], calls, error, plan });
+  // A read or a job that waits for room holds the whole ask: part of a morning is never taken for all of it.
+  let held: HeldError | null = null;
+  const fail = (error: string, plan: AskPlan | null = null, calls: AskCall[] = []): AskResult => ({ at, items: [], calls, error: held?.message ?? error, plan, ...(held ? { held: { until: held.until, why: held.message } } : {}) });
   try {
     // A tool whose name says it changes things is never offered, even when the server doesn't mark it.
     const tools = (await d.tools.serverTools(server)).filter(t => !isWriteShaped(t.name));
@@ -53,7 +55,7 @@ export async function askSource(d: AskDeps, server: string, opts: AskOpts): Prom
       const v = validateCall(tools, { tool, args });
       if (!v.ok) throw new Error(v.error);
       const key = JSON.stringify(v.call);
-      if (!made.has(key)) made.set(key, d.tools.callTool(server, v.call.tool, v.call.args, { reason: "morning brief ask", timeoutMs: ASK.callTimeoutMs, trigger: job.trigger }));
+      if (!made.has(key)) made.set(key, d.tools.callTool(server, v.call.tool, v.call.args, { reason: "morning brief ask", timeoutMs: ASK.callTimeoutMs, trigger: job.trigger }).catch(e => { if (e instanceof HeldError) held = e; throw e; }));
       return made.get(key)!;
     };
     let plan = opts.plan && opts.plan.hash === hash && opts.now - Date.parse(opts.plan.at) < ASK.planMs ? opts.plan : null;
@@ -70,18 +72,20 @@ export async function askSource(d: AskDeps, server: string, opts: AskOpts): Prom
       reads = ran.reads;
     }
     if (!plan) {
-      const planned = await planSteps(d, server, tools, { ...opts, job, call });
+      const planned = await planSteps(d, server, tools, { ...opts, job, call, onHeld: h => { held = h; } });
       if (!planned.ok) return fail(planned.error);
       const ran = await runSteps(planned.steps, { clock, lookups: false, call });
       plan = { v: 2, at, hash, says: planned.says, steps: ran.steps };
       reads = ran.reads;
     }
     const calls = reads.map(r => ({ tool: r.tool, args: r.args }));
+    if (held) return fail("", plan, calls);
     if (!reads.length) return { at, items: [], calls: [], error: null, plan };
     const ok = reads.filter(r => !r.error);
     if (!ok.length) return fail(`Its reads didn't run: ${reads[0].error}`, plan, calls);
     const since = new Date(opts.since).toISOString();
     const r = await d.jobs.run({ name: "ask-items", outside: true, prompt: askItemsPrompt(server, ok.map(x => ({ call: { tool: x.tool, args: x.args }, reply: x.reply })), since, at), system: ASK_ITEMS_SYSTEM, schema: askItemsReplySchema, ...job, maxPromptChars: 24_000, maxOutputChars: 6_000, timeoutMs: 90_000 });
+    held = heldBy(r);
     if (!r.ok) return fail(r.reason === "model" ? r.error : `The model couldn't read the replies (${r.reason}).`, plan, calls);
     return { at, items: validateItems(r.value, ok.map(x => x.reply)), calls, error: null, plan };
   } catch (e) { return fail(oneLine(e)); }
@@ -94,7 +98,7 @@ type PlanJob = { provider: string; model: string | undefined; thinking: string |
  * the replies to (an id another tool gives). The model only names calls. Code finds where each value came from
  * (`toStep`), so an id that no reply holds and the tool itself doesn't offer is refused, with why, on its next turn.
  */
-async function planSteps(d: AskDeps, server: string, tools: readonly ReadTool[], o: AskOpts & { job: PlanJob; call: Call }): Promise<{ ok: true; steps: PlanStep[]; says: string | null } | { ok: false; error: string }> {
+async function planSteps(d: AskDeps, server: string, tools: readonly ReadTool[], o: AskOpts & { job: PlanJob; call: Call; onHeld: (h: HeldError) => void }): Promise<{ ok: true; steps: PlanStep[]; says: string | null } | { ok: false; error: string }> {
   // Planned with a day between the two times, so which one a bare date means is never in doubt; run with the real ones.
   const clock: Clock = { now: o.now, since: Math.min(o.since, o.now - DAY_MS) };
   const base = askPlanPrompt(server, tools, new Date(clock.since).toISOString(), new Date(o.now).toISOString(), o.timeZone);
@@ -119,6 +123,7 @@ async function planSteps(d: AskDeps, server: string, tools: readonly ReadTool[],
   };
   for (let turn = 1; turn <= ASK.turns; turn++) {
     const r = await d.jobs.run({ name: "ask-plan", outside: true, prompt: base + askSeenPrompt(seen, note, turn === ASK.turns), system: ASK_PLAN_SYSTEM, schema: askPlanReplySchema, ...o.job, maxPromptChars: 48_000, maxOutputChars: 4_000, timeoutMs: 90_000 });
+    const waits = heldBy(r); if (waits) o.onHeld(waits);
     if (!r.ok) return { ok: false, error: r.reason === "model" ? r.error : `The model couldn't plan the reads (${r.reason}).` };
     const { look, says, missing } = r.value;
     const before: string | null = lacks; note = null; lacks = null;
