@@ -270,6 +270,7 @@ test("whoever reads the developer's words goes through one function", async () =
     "shared/full-conversation.ts": "sends a refused message again whole, marks included; nothing acts on what it says",
     "server/turn-events.ts": "userTexts reads wordsIn",
     "server/about.ts": "Summary's input for a model: the lines keep their marks",
+    "server/archive-review-digest.ts": "the archive reviewer's digest, for a model: the lines keep their marks, and its guide says what they mean",
     "shared/linked-extract.ts": "vouches for the links in wordsIn only",
     "shared/home.ts": "draws the message, marks included",
     "shared/turn-rows.ts": "a message that never ran goes out again whole, marks included; never read for what it says",

@@ -80,6 +80,8 @@ export type HomeListProps = {
   afterNeeds?: ReactNode;
   /** Decision Q8's raised Linear issues, drawn first in Needs you when `model.raised` counts any. */
   raised?: ReactNode;
+  /** `raised` holds a row even when the model counts none (a running archive review). */
+  uncounted?: boolean;
   /** A suggestion row drawn last in Needs you, counted nowhere (the sources invite). */
   suggested?: ReactNode;
   /** Phones: the action under the "Nothing followed yet" empty state. */
@@ -138,7 +140,7 @@ const noMenu: OpenRowMenu = () => undefined;
 /** Where a phone row's text starts: its 14 padding, the 18 glyph, the 10 gap. Older's explainer lines up with it. */
 export const TOUCH_ROW_TEXT = 14 + 18 + 10;
 
-export function HomeList({ model, theme, dense = false, touch, selectedKey, onSelect, renderExpanded, header, footer, endRoom = 8, top, afterNeeds, raised, suggested, emptyAction, results, hits = null, activeResult = 0, onResult, filter = null, arranged = null, view = DEFAULT_HOME_VIEW, facts, overseer = null, stackOverseer = false, asking = false, menu, onSendNow, keys, selectedBg, overseerInResults = false, overseerActive = false, activeBg, onChip, onArchiveAll }: HomeListProps) {
+export function HomeList({ model, theme, dense = false, touch, selectedKey, onSelect, renderExpanded, header, footer, endRoom = 8, top, afterNeeds, raised, uncounted, suggested, emptyAction, results, hits = null, activeResult = 0, onResult, filter = null, arranged = null, view = DEFAULT_HOME_VIEW, facts, overseer = null, stackOverseer = false, asking = false, menu, onSendNow, keys, selectedBg, overseerInResults = false, overseerActive = false, activeBg, onChip, onArchiveAll }: HomeListProps) {
   const tr = useText();
   const c = theme.colors;
   const onOpen = useRowOpen(keys?.onOpen);
@@ -160,9 +162,9 @@ export function HomeList({ model, theme, dense = false, touch, selectedKey, onSe
   const toggleProject = useCallback((p: string) => setOpenProjects(s => { const n = new Set(s); if (n.has(p)) n.delete(p); else n.add(p); return n; }), []);
 
   // the-current-row-is-always-drawn: folds, pages and Display's filters never hide the selected (open) row.
-  const entries = useMemo(() => listEntries({ model, closed, openProjects, pages, results, hits, filter, overseer: !!overseer, touch, afterNeeds: !!afterNeeds, suggested: !!suggested, arranged, overseerInResults, current: selectedKey }),
+  const entries = useMemo(() => listEntries({ model, closed, openProjects, pages, results, hits, filter, overseer: !!overseer, touch, afterNeeds: !!afterNeeds, suggested: !!suggested, uncounted, arranged, overseerInResults, current: selectedKey }),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [model, closed, openProjects, pages, results, hits, filter, !!overseer, touch, !!afterNeeds, !!suggested, arranged, overseerInResults, selectedKey]);
+    [model, closed, openProjects, pages, results, hits, filter, !!overseer, touch, !!afterNeeds, !!suggested, uncounted, arranged, overseerInResults, selectedKey]);
   // a-clicked-row-holds-its-place (#397): a row whose chip just sent stays where it was, showing "Sent", until its
   // line clears, even when the send takes it out of Needs you; rows nobody touched come and go as usual.
   const heldV = useHeldVersion();

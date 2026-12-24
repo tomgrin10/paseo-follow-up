@@ -252,6 +252,21 @@ export class Engine {
       }
     });
   }
+  /**
+   * Reads one workspace's PRs from their host now and returns the workspace with them; throws when one didn't answer.
+   * A reader answers with the last known status, and no error, when it held back or a closed PR's check failed: only a
+   * merge is final, so anything else must have been read just now (a read others made in the last minute counts).
+   */
+  async readPrsNow(w: Workspace): Promise<Workspace> {
+    if (!w.prs.length) return w;
+    const from = this.now() - 60_000;
+    const observations = await this.github.observe(w.prs, { background: true, fresh: new Set(w.prs.map(p => p.key)) });
+    const failed = w.prs.find(p => { const o = observations.get(p.key); return !o || o.error || !o.snapshot || o.snapshot.state !== "MERGED" && !(Date.parse(o.checkedAt ?? o.snapshot.observedAt) >= from); });
+    // GitHub off answers with its own error, for GitHub's PRs only: a GitLab or Forgejo one is read all the same.
+    if (failed) { const why = observations.get(failed.key)?.error; throw new Error(why ? `${failed.key} couldn't be read: ${why}` : `${failed.key} didn't answer`); }
+    await this.store.mutateWorkspace(w.id, current => { for (const p of current.prs) { const o = observations.get(p.key); if (o?.snapshot) { p.error = null; recordSnapshot(p, o.snapshot, this.now()); } } });
+    return findWorkspace(await this.store.snapshot(), w.id);
+  }
   private nudged: Set<string> | "all" | null = null;
   private nudgeTimer: ReturnType<typeof setTimeout> | null = null;
   private nudgeWaiters: (() => void)[] = [];
