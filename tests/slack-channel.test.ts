@@ -241,3 +241,22 @@ test("slack api: Slack's answer is a typed result: the body when ok, else the re
   assert.deepEqual(slackReply(null), { refused: null }, "an answer that wasn't JSON");
   assert.deepEqual(slackReply("<html>"), { refused: null });
 });
+
+test("slack channel: Disconnect while the tokens are being checked stays disconnected, for a first line and a working one", async t => {
+  for (const working of [false, true]) {
+    const fake = await fakeSlack(); t.after(() => fake.close());
+    const r = await rig(t, fake), both = { app_token_file: r.appFile, bot_token_file: r.botFile, user: FAKE_DEVELOPER };
+    r.channel.start();
+    if (working) { await r.channel.connect(both); await until(async () => (await r.channel.status()).transport.state === "connected"); }
+    const asked = fake.calls.filter(c => c.method === "auth.test").length, answer = fake.hold("auth.test");
+    const checked = r.channel.connect(both).then(() => "connected", (e: Error) => e.message);
+    await until(() => fake.calls.filter(c => c.method === "auth.test").length > asked, "Slack was asked");
+    await r.channel.disconnect();
+    answer();
+    assert.match(await checked, /wasn't saved: Slack was disconnected/);
+    assert.equal((await r.channel.status()).connected, false);
+    for (const f of ["app-token", "bot-token"]) await assert.rejects(stat(join(r.dir, "slack", f)), `${f} (working: ${working})`);
+    await until(() => fake.open() === 0, "no socket");
+    assert.equal((await r.channel.connect(both)).connected, true, "connecting again works");
+  }
+});
