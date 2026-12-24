@@ -1,8 +1,9 @@
 import type { Store } from "./store";
 import type { State, Workspace } from "../shared/model";
-import { holdOnTurnEnd, holdSuperseded, liftHold } from "../shared/status";
+import { automaticHold, holdOnTurnEnd, holdSuperseded, liftHold } from "../shared/status";
 import { applyHistory, extractHistory } from "./discovery";
 import { turnPrompt } from "./inbox-classifier";
+import { messageSender, wordsIn } from "../shared/message-sender";
 import { conversationGone } from "./agent-load";
 import { answeredInChat, anyAnsweredInChat } from "../shared/questions";
 
@@ -47,8 +48,10 @@ export async function turnStarted(store: Store, agent: { id: string; workspaceId
 /**
  * A turn ended: record the history its tail shows, and a developer's Stop or a failed turn on the main agent holds (or
  * marks the conversation gone). `items` is the bounded tail read outside the state lock; null when it couldn't be read.
+ * `newerTurn` is asked as the hold is written and once after: the turn that took this one's place can start in between,
+ * and its own start then found no hold to lift (a-stopped-prompt-is-not-a-failed-turn).
  */
-export async function turnEnded(store: Store, agentId: string, outcome: TurnOutcome, turnId: string | null, items: unknown[] | null, o: { interruption: { turnId: string | null; at: string; kind: string } | null; guarded: boolean; newerTurn?: boolean; compaction?: boolean; ourSend?: boolean }): Promise<string | null> {
+export async function turnEnded(store: Store, agentId: string, outcome: TurnOutcome, turnId: string | null, items: unknown[] | null, o: { interruption: { turnId: string | null; at: string; kind: string } | null; guarded: boolean; newerTurn?: () => boolean; compaction?: boolean; ourSend?: boolean }): Promise<string | null> {
   const w = agentTrackedWorkspace(await store.snapshot(), agentId);
   if (!w) return null;
   if (items) await store.mutateWorkspace(w.id, current => {
@@ -65,8 +68,9 @@ export async function turnEnded(store: Store, agentId: string, outcome: TurnOutc
       if (!tracksAgent(current, agentId) || current.mainAgentId !== agentId) return;
       // The provider lost the conversation: every later send fails the same way, so stop sending instead of holding.
       if (outcome.kind === "failed" && conversationGone(outcome.error.message)) { current.goneAgent = { agentId, at: interruption.at, reason: outcome.error.message }; current.completion = null; current.declaration = null; return; }
-      holdOnTurnEnd(current, { agentId, turnId: interruption.turnId, at: interruption.at, outcome, prompt, newerTurn: !!o.newerTurn, compaction: !!o.compaction, ourSend: !!o.ourSend });
+      holdOnTurnEnd(current, { agentId, turnId: interruption.turnId, at: interruption.at, outcome, prompt, newerTurn: !!o.newerTurn?.(), compaction: !!o.compaction, ourSend: !!o.ourSend });
     });
+    if (interruption.turnId && o.newerTurn?.()) await store.mutateWorkspace(w.id, current => { if (current.interruption?.turnId === interruption.turnId && automaticHold(current)) liftHold(current); });
   }
   return w.id;
 }
@@ -76,12 +80,15 @@ export async function settleFromChat(store: Store, workspaceId: string, agentId:
   await store.mutateWorkspace(workspaceId, current => { if (tracksAgent(current, agentId)) answeredInChat(current.questions, agentId, texts, new Date().toISOString()); });
 }
 
-/** The text of every user message in a timeline tail: the developer's own words (an agent's message is a tool call). */
+/** The developer's own words in every message of theirs in a timeline tail, an answer Follow-up sent for them included; never an agent's, nor a message they forwarded (invariant 1282). */
 export function userTexts(items: unknown[]): string[] {
   const texts: string[] = [];
   for (const item of items) {
     const i = item as { type?: string; text?: unknown } | null;
-    if (i && i.type === "user_message" && typeof i.text === "string") texts.push(i.text);
+    if (i && i.type === "user_message" && typeof i.text === "string") {
+      const s = messageSender(i.text), words = s.kind === "developer" || s.kind === "overseer-forward" || s.kind === "follow-up" && s.what === "answer" ? wordsIn(i.text) : "";
+      if (words) texts.push(words);
+    }
   }
   return texts;
 }

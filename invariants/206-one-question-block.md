@@ -13,6 +13,9 @@
    the follow-up panel looks a bit different than the one on chat, I kinda prefer it in chat where it shows the option
    letter", "the whole 'Your answer' block can be part of the 'Something else' option section", "The 'More context'
    could be an icon button", "'Write your answer, then send it' - why is this written?", "The artifact link is also in
-   the question and in the 'attachment'". Guarded by `tests/one-question-block.test.ts`, `INVARIANTS` and
+   the question and in the 'attachment'". The worker checks this for every question, so what an ask can name is
+   built once for a workspace, and only when a question has a link (`what-an-ask-names-is-built-once`, `askPrsFor`).
+   2026-12-23: it was built twice for every question, and the idle worker's self-checks took twice the CPU. Guarded by
+   `tests/one-question-block.test.ts`, `tests/ask-links-built-once.test.ts` (counts the builds), `INVARIANTS` and
    `scripts/screenshots.mjs --only question-block` (the side panel, the 1440 tab, the chat and a 390 phone, light and
    dark; logs each block's height and element counts as `qb-cost`).

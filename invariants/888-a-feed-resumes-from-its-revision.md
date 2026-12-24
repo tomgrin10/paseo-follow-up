@@ -6,6 +6,6 @@
    made (no fingerprint, or another one) was parsed with that build's schemas, so fields it doesn't know are gone. It
    draws the first frame and is never the delta base: the feed and the poll ask for the whole list, and only that
    fresh copy is kept with its revision. 2026-12-18, PR #1045 review: a question's answer time added to the list would
-   never reach a client that resumed from an older client's copy. Without a revision the worker can diff from (a restart, another host, an older worker, a list over
-   the keep caps) the feed reads whole, as before. 2026-12-16, the mobile readout's #8: a reconnect resent the whole
+   never reach a client that resumed from an older client's copy. Without a revision the worker can diff from (a restart, another host, an older worker, a list that
+   wasn't kept) the feed reads whole, as before. 2026-12-16, the mobile readout's #8: a reconnect resent the whole
    list (435 KB phone, 627 KB Mac) and settled 3-5 s after the new socket. Guarded by `tests/feed-resume.test.ts`.

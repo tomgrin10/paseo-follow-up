@@ -15,11 +15,13 @@ import { useRoutedRpc as useRpc } from "./fleet";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { resyncLists } from "./live-copies";
 import { AlertAction } from "./alert-press";
+import { ItemReplyForm, ItemReplyLink, type ItemReplyOf } from "./item-reply";
+import { takesReply } from "../shared/item-reply";
 import { CardAlert } from "./card-alert";
 import { alertFailed } from "../shared/alerts";
 import { answerQuestionRpc, checkPrActionRpc, controlRpc, queueActionRpc, sendRpc } from "../shared/contracts";
-import { agentName, ungroupedNeeds, waitingOnOthers, workspaceSnoozed, type NeedItem } from "../shared/attention";
-import { groupNeeds, memberItems, waitingLine } from "../shared/needs-group";
+import { agentName, groupedNeeds, ungroupedNeeds, waitingOnOthers, workspaceSnoozed, type NeedItem } from "../shared/attention";
+import { memberItems, waitingLine } from "../shared/needs-group";
 import { laterLabel } from "./inbox";
 import { sameText } from "../shared/home";
 import type { ListWorkspace as Workspace } from "../shared/list";
@@ -116,7 +118,7 @@ export function NeedsYouList({ workspace: w, theme, compact, actions, now = Date
   // a-clicked-row-holds-its-place: a row clicked here keeps its spot (with its outcome) after the next read drops it,
   // so a run of clicks down the list lands on the rows aimed at. A surface passing `rows` held them itself (the block).
   // Held before grouping (alike-asks-are-one-row), so a group keeps a clicked member's row while its request runs.
-  const held = groupNeeds(useHeldNeeds(w.id, rows ? [] : ungroupedNeeds(w, now)));
+  const held = groupedNeeds(w, useHeldNeeds(w.id, rows ? [] : ungroupedNeeds(w, now)));
   const items = rows ?? held;
   const mergeControl = useMergeButtons(w);
   const dismiss = useDismiss();
@@ -146,8 +148,9 @@ export function NeedsYouList({ workspace: w, theme, compact, actions, now = Date
         : null;
       case "check": return <Button theme={theme} compact={compact} icon="RefreshCw" title={tr("needsYou.needsYou.checkState")} loading={inspect.isPending} disabled={busy} onPress={() => inspect.mutate(item.actionId)} />;
       case "message": return <>
-        <Button theme={theme} compact={compact} kind="primary" icon="RotateCcw" title={tr("needsYou.needsYou.retry")} accessibilityLabel={tr("needsYou.needsYou.sendItAgain", { title: item.title })} loading={queueAct.isPending && queueAct.variables?.action === "retry"} disabled={busy} onPress={() => queueAct.mutate({ itemId: item.itemId, action: "retry" })} />
-        <Button theme={theme} compact={compact} kind="ghost" icon="X" title={tr("needsYou.needsYou.cancel")} accessibilityLabel={tr("needsYou.needsYou.donTSendIt", { title: item.title })} loading={queueAct.isPending && queueAct.variables?.action === "cancel"} disabled={busy} onPress={() => queueAct.mutate({ itemId: item.itemId, action: "cancel" })} />
+        <Button theme={theme} compact={compact} kind="primary" icon="RotateCcw" title={tr(item.stopped ? "needsYou.needsYou.resend" : "needsYou.needsYou.retry")} accessibilityLabel={tr("needsYou.needsYou.sendItAgain", { title: item.title })} loading={queueAct.isPending && queueAct.variables?.action === "retry"} disabled={busy} onPress={() => queueAct.mutate({ itemId: item.itemId, action: "retry" })} />
+        {/* Nothing sends a stopped message by itself, so the x is its one way to close; Cancel ends the others' retries. */}
+        {!item.stopped && <Button theme={theme} compact={compact} kind="ghost" icon="X" title={tr("needsYou.needsYou.cancel")} accessibilityLabel={tr("needsYou.needsYou.donTSendIt", { title: item.title })} loading={queueAct.isPending && queueAct.variables?.action === "cancel"} disabled={busy} onPress={() => queueAct.mutate({ itemId: item.itemId, action: "cancel" })} />}
       </>;
       // The run's own agent (who keeps it moving), named for screen readers when several rows are stuck.
       case "stuck": { const to = w.outsideRun?.agentId ?? w.mainAgentId;
@@ -215,6 +218,9 @@ export function NeedsYouList({ workspace: w, theme, compact, actions, now = Date
       // The action and its link are one group, so the link never wraps under the button (a long "Add reviewers").
       const pair = act && link ? <View style={{ flexDirection: "row", alignItems: "center", gap: 4, flexShrink: 0 }}>{act}{link}</View> : null;
       const more = secondary(item);
+      // everything-in-needs-you-takes-a-reply: every kind but a question, whose own answer takes words.
+      const reply = replyOf(w, item);
+      const say = reply && <ItemReplyLink reply={reply} theme={theme} compact={compact} disabled={busy} />;
       const button = act || link || more ? <>{pair ?? <>{act}{link}</>}{more}</> : null;
       const said = !!untitled?.has(item.key);
       // A reviewers row whose request went out reads as a receipt: muted title, nothing left to remove.
@@ -239,12 +245,14 @@ export function NeedsYouList({ workspace: w, theme, compact, actions, now = Date
           <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
             {!said && (item.kind === "question" ? <QuestionTitle question={{ id: item.questionId, title: item.title }} colors={c} numberOfLines={2} style={titleStyle(t.label)} /> : <RichText textRole="ui" numberOfLines={2} style={titleStyle(t.label)}>{item.title}</RichText>)}
             {"detail" in item && !!item.detail && !sameText(item.detail, item.title) && <RichText linkColor={c.foreground} numberOfLines={1} style={t.meta}>{item.detail}</RichText>}
+            {say}
           </View>
           <View>{pair ?? button}</View>
           {/* Top right, a step away from the action so a thumb aimed at it doesn't land here. */}
           {/* Flush (Catch up's bordered card): no pull to the edge, so the armed Dismiss pill keeps clear of the border. */}
           <View style={{ alignSelf: "flex-start", marginTop: -4, marginRight: flush ? 0 : -6, marginLeft: 2 }}>{x}</View>
         </RevealScope>
+        {reply && <ItemReplyForm reply={reply} theme={theme} compact={compact} style={{ marginTop: 8 }} />}
       </CardRow>;
       return <CardRow key={item.key} theme={theme} compact={compact} first={index === 0 && flush} style={flush ? { paddingHorizontal: 0 } : undefined}>
         <RevealScope style={{ flexDirection: "row", gap: 9 }}>
@@ -257,11 +265,14 @@ export function NeedsYouList({ workspace: w, theme, compact, actions, now = Date
             {item.kind === "question" && item.alerts?.map(a => a.failed && <Text key={`failed:${a.key}`} style={[t.small, { color: c.statusDanger }]}>{alertFailed(a)}</Text>)}
             {item.kind === "question" && <QuestionState workspace={w} questionId={item.questionId} theme={theme} />}
             {(item.kind === "reviewers" || item.kind === "merge") && <NoReviewLink repo={repoOfKey(item.prKey)} theme={theme} compact={compact} />}
-            {(button || ((item.kind === "send" || item.kind === "finish") && item.blocker)) && <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 8, marginTop: 5 }}>
+            {(button || say || ((item.kind === "send" || item.kind === "finish") && item.blocker)) && <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 8, marginTop: 5 }}>
               {button}
+              {say}
               {(item.kind === "send" || item.kind === "finish") && item.blocker && <Text style={[t.small, { flexShrink: 1 }]}>{item.blocker}</Text>}
             </View>}
             {notice ?? asked}
+            {/* Clear of the buttons above it: the focused field draws its ring outside its own edge. */}
+            {reply && <ItemReplyForm reply={reply} theme={theme} compact={compact} style={{ marginTop: 8 }} />}
             {/* The group's one action stays under its title; the expand lists each PR below it, each still its own row. */}
             {item.kind === "group" && <Fold theme={theme} compact={compact} show={tr("needsYou.needsYou.showThePRs", { length: item.members.length })} hide={tr("needsYou.needsYou.hideThePRs")}>
               <NeedsYouList workspace={w} theme={theme} compact={compact} actions={actions} now={now} rows={item.members} />
@@ -272,6 +283,13 @@ export function NeedsYouList({ workspace: w, theme, compact, actions, now = Date
       </CardRow>;
     }} />
   </View></PrLinksProvider></LinkWorkspaceProvider>;
+}
+
+/** What the shared Reply needs to know about a workspace's row; null for a question, which its own answer replies to. */
+export function replyOf(w: Pick<Workspace, "id">, item: NeedItem): ItemReplyOf | null {
+  if (!takesReply(item.kind)) return null;
+  return { target: { workspaceId: w.id, key: item.key }, title: item.title, repliedAt: item.replied ?? null,
+    secret: item.kind === "alert" && item.field?.secret ? { id: item.key.slice("alert:".length), name: item.field.label } : null };
 }
 
 function QuestionState({ workspace: w, questionId, theme }: { workspace: Workspace; questionId: string; theme: Theme }) {
@@ -336,7 +354,7 @@ export function NeedsYouBlock({ workspace: w, theme, compact, actions, now, brie
   const mine = ownNeed(w, agentId);
   const live = ungroupedNeeds(w, now).filter(i => mine(i) && (!card || cardHolds(card.keys, i.key)));
   const flat = useHeldNeeds(w.id, live);
-  const all = groupNeeds(flat);
+  const all = groupedNeeds(w, flat);
   // The open row's copy may be the lite list form: its link forms say which questions ended (askEnded).
   // The brief is the main agent's on the panel and Home, the chat's own agent's in a chat.
   const asking = brief && briefCard ? { ...brief, agentId: agentId ?? w.mainAgentId } : null;

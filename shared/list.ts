@@ -34,7 +34,7 @@ const WORKSPACE_DETAIL = { inventory: true, excludedStacks: true, nextMessage: t
  * and its deploy state (stack bars, "N more merged", deploy waits, search), never its checks, threads or reviewers.
  * Optional in the list type, so a list view that reads one must handle a merged PR without it.
  */
-const OPEN_ONLY = { head: true, draft: true, graphiteMergeStatus: true, conflict: true, reviewDecision: true, changesRequested: true, mine: true, reviewers: true, mergeWhenReady: true, threads: true, failedChecks: true, otherFailedChecks: true, checksPending: true, checksRunning: true, mergeStateStatus: true, inMergeQueue: true, queueEntry: true, labels: true, queueEvents: true, baseMerged: true } as const;
+const OPEN_ONLY = { head: true, draft: true, graphiteMergeStatus: true, conflict: true, reviewDecision: true, changesRequested: true, mine: true, reviewers: true, mergeWhenReady: true, threads: true, failedChecks: true, otherFailedChecks: true, checksPending: true, checksRunning: true, mergeStateStatus: true, inMergeQueue: true, queueEntry: true, labels: true, queueEvents: true, queueCheck: true, queueAbove: true, queueMovedAt: true, baseMerged: true } as const;
 export const listSnapshotSchema = lazySchema(() => snapshotSchema.omit(SNAPSHOT_DETAIL).partial(OPEN_ONLY).extend({
   // Read stamps travel apart from the entry (splitReadStamps, read-stamps-never-count): optional on the wire, filled
   // back in by the client store before any reader sees the entry.
@@ -218,7 +218,9 @@ export function provisionalWorkspace(entry: ListWorkspace): Workspace {
  * every few minutes. ListCache sends a client that asks for patches (`patch: true`) only what moved in an entry it
  * already holds: changed top-level fields (`set`, `unset`) and, for each list of items with an id (`key` for PRs, `id`
  * for tasks, batches, questions, PR actions), the items that changed or arrived (`items[field].set`), the ids that
- * left (`drop`) and the order when it isn't the old order with new items appended (`order`).
+ * left (`drop`) and the order when it isn't the old order with new items appended (`order`). A record by id
+ * (`BY_KEY`: the agents a workspace's tasks name) goes the same way in `maps`, to a client that asks for it
+ * (`maps: true`): 2026-12-23, one agent changing state resent every agent, 24 of a patch's 25 KB.
  *
  * `from`..`to` is the revision range in which the client's copy is the base the patch was made from: the client
  * applies it only when the revision it holds that entry at is in the range, and otherwise reads the list whole once
@@ -229,9 +231,12 @@ export const entryPatchSchema = lazySchema(() => z.object({
   id: z.string(), from: z.number(), to: z.number(),
   set: z.record(z.string(), z.unknown()).optional(), unset: z.array(z.string()).optional(),
   items: z.record(z.string(), itemsPatchSchema).optional(),
+  maps: z.record(z.string(), z.object({ set: z.record(z.string(), z.unknown()).optional(), drop: z.array(z.string()).optional() })).optional(),
 }));
 export type EntryPatch = z.infer<typeof entryPatchSchema>;
 type Body = Omit<EntryPatch, "id" | "from" | "to">;
+/** The entry's records keyed by an id, patched by key (`maps`). */
+const BY_KEY: ReadonlySet<string> = new Set(["taskAgents"]);
 
 /** An item's id in a list the patch can address by id: a PR's `key`, everything else's `id`. */
 const itemId = (x: unknown): string | null => {
@@ -277,10 +282,21 @@ export function sameJson(a: unknown, b: unknown): boolean {
 const absent = (v: unknown) => v === undefined || typeof v === "function" || typeof v === "symbol";
 const slot = (v: unknown) => absent(v) ? null : v;
 
-/** What changed from `prev` to `next` (both list entries of one workspace); null when nothing did. Pure. */
-export function diffEntry(prev: ListEntry, next: ListEntry): Body | null {
+/** The keys of a record that changed or left; null when only their order did, so the caller sends the record whole. */
+function diffMap(was: Record<string, unknown>, value: Record<string, unknown>): NonNullable<Body["maps"]>[string] | null {
+  const set = Object.fromEntries(Object.entries(value).filter(([id, v]) => v !== undefined && JSON.stringify(was[id]) !== JSON.stringify(v)));
+  const drop = Object.keys(was).filter(id => was[id] !== undefined && value[id] === undefined);
+  if (!Object.keys(set).length && !drop.length) return null;
+  return { ...(Object.keys(set).length ? { set } : {}), ...(drop.length ? { drop } : {}) };
+}
+
+/**
+ * What changed from `prev` to `next` (both list entries of one workspace); null when nothing did. `maps`: the client
+ * takes records by key; without it (an older client) a changed record goes whole. Pure.
+ */
+export function diffEntry(prev: ListEntry, next: ListEntry, opts: { maps?: boolean } = {}): Body | null {
   const a = prev as Record<string, unknown>, b = next as Record<string, unknown>;
-  const set: Record<string, unknown> = {}; const unset: string[] = []; const items: NonNullable<Body["items"]> = {};
+  const set: Record<string, unknown> = {}; const unset: string[] = []; const items: NonNullable<Body["items"]> = {}; const maps: NonNullable<Body["maps"]> = {};
   for (const k of Object.keys(a)) if (b[k] === undefined && a[k] !== undefined) unset.push(k);
   for (const [k, value] of Object.entries(b)) {
     if (value === undefined) continue;
@@ -295,10 +311,12 @@ export function diffEntry(prev: ListEntry, next: ListEntry): Body | null {
       if (changed.length || drop.length || order) items[k] = { ...(changed.length ? { set: changed } : {}), ...(drop.length ? { drop } : {}), ...(order ? { order } : {}) };
       continue;
     }
-    if (was === undefined || JSON.stringify(was) !== JSON.stringify(value)) set[k] = value;
+    if (was !== undefined && JSON.stringify(was) === JSON.stringify(value)) continue;
+    const map = opts.maps && BY_KEY.has(k) && was ? diffMap(was as Record<string, unknown>, value as Record<string, unknown>) : null;
+    if (map) maps[k] = map; else set[k] = value;
   }
-  if (!Object.keys(set).length && !unset.length && !Object.keys(items).length) return null;
-  return { ...(Object.keys(set).length ? { set } : {}), ...(unset.length ? { unset } : {}), ...(Object.keys(items).length ? { items } : {}) };
+  if (!Object.keys(set).length && !unset.length && !Object.keys(items).length && !Object.keys(maps).length) return null;
+  return { ...(Object.keys(set).length ? { set } : {}), ...(unset.length ? { unset } : {}), ...(Object.keys(items).length ? { items } : {}), ...(Object.keys(maps).length ? { maps } : {}) };
 }
 
 /** `base` with `patch` applied: the entry the patch was made toward, before parsing (client/live.tsx parses it). Pure. */
@@ -306,6 +324,11 @@ export function applyEntryPatch(base: ListEntry, patch: Body): ListEntry {
   const out = { ...base } as Record<string, unknown>;
   for (const k of patch.unset ?? []) delete out[k];
   for (const [k, v] of Object.entries(patch.set ?? {})) out[k] = v;
+  for (const [k, p] of Object.entries(patch.maps ?? {})) {
+    const held = { ...(out[k] as Record<string, unknown> | undefined), ...p.set };
+    for (const id of p.drop ?? []) delete held[id];
+    out[k] = held;
+  }
   for (const [k, p] of Object.entries(patch.items ?? {})) {
     const held = Array.isArray(out[k]) ? out[k] as unknown[] : [];
     const byId = new Map(held.map(x => [itemId(x) ?? "", x]));

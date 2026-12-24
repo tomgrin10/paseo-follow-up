@@ -81,7 +81,8 @@
   when absent) or `tree`. The pane's List / Tree switch writes it; `set_display` sets it with
   `{ values: { prs_files_view: "tree" } }` ([prs](prs.md#the-pull-requests-page)).
 - **Choices kept on Follow-up's pages** are the Display field `view_choices` (invariant 500, `shared/view-choices.ts`,
-  `client/view-choice.ts`): the Pull requests page's repository (`prs_repo`) and its List / Stats tab (`prs_view`), PR
+  `client/view-choice.ts`): the Pull requests page's repository (`prs_repo`) and its List / Stats tab (`prs_view`), whether it hides
+  Paseo's own sidebar (`prs_sidebar`), PR
   stats' period (`stats_period`) and sort (`stats_sort`), and Follow-up activity's period (`usage_period`). Each is
   absent until the developer picks one, saved on the host so a reload, an update or another device opens the page the
   way it was left. A link's own params (a repository, a period, a sort) apply to that visit only and never write here,
@@ -303,7 +304,7 @@ category, not only the open tab (invariant 268, `every-setting-is-findable`).
   `shared/settings-agent.mjs`; the client never imports either. A help text written in a screen fails
   `tests/settings-help-once.test.ts` with its file and line: put its words in `shared/text/settings.ts` and read them
   with `tr("settings.…")`. 2026-12-21: 86 help texts (about 11 KB, ~4 KB gzip) were in the compiled client twice.
-- **Matching** (`shared/settings-search.mjs`) is the one matcher every search uses (`tokenMatch`, `shared/match.mjs`):
+- **Matching** (`shared/settings-search.mjs`) is the one matcher every search uses (`tokenMatch`, `shared/workspace-search/`):
   every word must match the label, the section, a choice, a plain synonym (`SYNONYMS`, keyed by index id), the hint or
   the category, by word, prefix, one typo or inside a word. "turn off", "enable", "the" and the like are optional and
   lift switches. A label match ranks first, then section, choices and synonyms, then hint and category.
@@ -399,13 +400,13 @@ First, pick where it lives:
   Models, AI priority, shipping, reviewer lists, cards and the pill are Settings only.
 - **Works well with** (`works-well-with-is-optional`, invariant 917): setup's last step (`works`) and Settings →
   General show one list, `WorksWellList` (`client/works-well.tsx`), of the Paseo plugins Follow-up recommends:
-  Navigator (`paseo-switcher`) and Smart Session (`smart-session`), `WORKS_WELL` in `shared/works-well.ts`. One card per
+  Navigator (`paseo-switcher`), Smart Session (`smart-session`) and MCP Proxy (`paseo-mcp-proxy`, by lerenn, not offered before Paseo 0.17, nor while the version in Paseo's list can't be installed: `server/listed-plugin.ts`), `WORKS_WELL` in `shared/works-well.ts`. One card per
   plugin that isn't installed: its icon and name, what it adds with Follow-up (worded from its own README), its state
   (`absent`, `installing`, `installed`, `unknown`: an unreadable plugin list is never absent) and Install, which is
-  Paseo's own plugin install of its npm package (`installPluginSource`, the path Send to Paseo's Install takes), or, only
-  where this Paseo can't, the `paseo plugin install npm:<package>` command. No state line for a plain absent card. A plugin already installed when the list opened never shows;
+  Paseo's own plugin install of its npm package, or of its reviewed copy in Paseo's plugin list (`installPluginSource`, the path Send to Paseo's Install takes), or, only
+  where this Paseo can't, the `paseo plugin install <source>` command. No state line for a plain absent card. A plugin already installed when the list opened never shows;
   one installed from it reads Installed until the page closes (`worksWellCards`). The step is in the list only while
-  one plugin isn't installed (`setupSteps`), so setup counts 1 of 5, or 1 of 4 when both are there; a saved `works`
+  one plugin isn't installed (`setupSteps`), so setup counts 1 of 5, or 1 of 4 when all are there; a saved `works`
   step whose page left resumes on Send to Paseo (`stepOn`). Settings' section goes the same way. The worker reads
   Paseo's shared plugin list (`server/works-well.ts`, 10 s cache, answers within 300 ms) only when the list is on
   screen, every 2 s only while an install it started runs; nothing is in Needs you, Home or a notice. Agents:
@@ -433,11 +434,11 @@ First, pick where it lives:
   step is its welcome page (the logo, the pitch, four features, Set up Follow-up, a quiet What's new link), the one
   step follows with "2 of 2" and a progress rule, and Finish shows a done page. `SetupGate` (`client/setup-gate.tsx`)
   draws it on whichever surface mounts first (Home, the panel, the sidebar item), once per app session. Close puts it
-  away on every device (`set-onboarding` `close`; the older per-device `follow-up.setup.closed` view key is still read
-  and told to the host once): setup stays on its step and Home shows "Finish setup" (`start`), which opens it there.
+  away on every device (`set-onboarding` `close`), and only this host's setup: nothing about it is kept on the device,
+  whose storage every host shares (`setup-close-is-one-hosts`). Setup stays on its step and Home shows "Finish setup" (`start`), which opens it there.
   Setup ending or Set up again clears the Close.
 - **Setup never shows twice** (`setup-never-shows-twice`, invariant 244): the gate decides nothing while the host's view
-  or this device's saved Close is unknown. A finished or skipped setup reopens only on `restart` (recorded as
+  is unknown. A finished or skipped setup reopens only on `restart` (recorded as
   `reopenedAt`); `start` never reopens it, and Close on a reopened setup puts it back as it was (`reopenedFrom`). The worker logs every status change with its action, and repairs once a
   settled record left on its welcome page with no recorded restart (`repairReopened`). The rules are
   `shared/setup-popup.ts`; the frame, welcome and done pages are `client/setup-dialog.tsx`; the session (which surface
@@ -454,11 +455,18 @@ First, pick where it lives:
 - **What's new opens after every stable update.** The rule: What's new opens after a stable update that brings new release notes, unless the switch is off; betas never do (only
   stables carry notes). New notes means a CHANGELOG.md section newer than the version that device last saw; with none,
   no sheet. `whatsNew()` in `shared/changelog.ts` is the one place it lives. The sheet opens once per device (an rc,
-  a minor's as much as a major's, carries its version's section and counts as its release; betas stay quiet). A first install, onboarding and a downgrade are recorded quietly too. Settings → General's **Show What's new after updates**
+  a minor's as much as a major's, carries its version's section and counts as its release; betas stay quiet). A first install, onboarding and a downgrade are quiet too. Settings → General's **Show What's new after updates**
   switch (`enable_whats_new` in `updates.json`, default on; agents: `updates_status`, `set_updates`) turns it off:
   each update is then recorded as seen without the sheet, so turning it back on never brings old notes, and Home's
   footer and Release notes still open it by hand. The invariant is `whats-new-after-every-stable-update`, with a grid
   test in `tests/update-announcements.test.ts`. Home's "Updated to X · What's new" needs notes of X's own.
+- **Closed notes stay closed on a device, whichever host shows them** (`closed-notes-stay-closed`,
+  `client/notes-seen.ts`). The device keeps one mark for every host the app shows: the newest version whose notes it is
+  done with (`NOTES_SEEN_KEY`). It only goes up, so a host on an older version, or a downgrade, never brings notes
+  back; betas leave it alone, so a beta on one host doesn't hide a stable's notes on another. Follow-up up to 2.10.1
+  set `LAST_SEEN_KEY` to whatever its host ran, up or down, and a host still on one of those keeps doing it, so that
+  key is only read. The mark and the open window are also the page's, since each host's copy of Follow-up is its own
+  module: two copies open one window, and closing it holds in both at once.
 - **Home announces every newer stable in Tell me mode.** `announcesUpdate(from, to)` decides the
   "Follow-up X is available" line for major, minor and patch releases, including a beta to its stable release.
   Prereleases stay in Settings → General. First installs, unchanged versions and downgrades get no available-update

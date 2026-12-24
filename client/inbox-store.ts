@@ -1,3 +1,4 @@
+import { countNow } from "./count-pace";
 import type { PluginClientContext } from "@getpaseo/plugin/client";
 import { dismissRpc, inboxActRpc, inboxFeed, inboxListRpc } from "../shared/contracts";
 import { openFeed, type Feed } from "./feeds";
@@ -53,7 +54,10 @@ export function createInboxStore(client: PluginClientContext) {
   let timer: ReturnType<typeof setTimeout> | null = null;
   let stopped = false;
   const listeners = new Set<() => void>();
-  const emit = () => { version++; for (const l of listeners) l(); };
+  /** What the worker sent. */
+  const fed = () => { version++; for (const l of listeners) l(); };
+  /** What the developer did here: the sidebar's count follows at once (the-sidebar-count-wakes-once-per-burst). */
+  const emit = () => { fed(); countNow(); };
   const dones = createDoneWindows(emit);
   const rpcList = (): Promise<List> => client.rpc(inboxListRpc, data?.etag ? { etag: data.etag } : {});
   const act = (input: RpcInput<typeof inboxActRpc>) => client.rpc(inboxActRpc, input);
@@ -62,7 +66,7 @@ export function createInboxStore(client: PluginClientContext) {
   // its etag, so the first read is never answered "unchanged" against it; the feed's first event replaces it.
   // On the phone the records arrive a moment later (invariant 873): drawn then, unless the worker answered first.
   const seedKept = (kept: List) => { data = { ...kept, etag: undefined }; setHandedBackPrs(kept.handedBack ?? []); };
-  const recalled = recallLastKnown("inbox", inboxListRpc.output, kept => { if (stopped || data) return; seedKept(kept); emit(); });
+  const recalled = recallLastKnown("inbox", inboxListRpc.output, kept => { if (stopped || data) return; seedKept(kept); fed(); });
   if (recalled.value) seedKept(recalled.value);
   const offKeep = registerLastKnown("inbox", () => data ? { ...data, etag: undefined, unchanged: undefined } : null);
 
@@ -81,7 +85,7 @@ export function createInboxStore(client: PluginClientContext) {
   let held: ReadonlySet<string> = new Set();
   const apply = (next: List) => {
       // Nothing changed since the answer this store holds: keep it, and only re-render if we were offline.
-      if (next.unchanged && data) { if (offlineSince !== null || failures) { offlineSince = null; failures = 0; emit(); } return; }
+      if (next.unchanged && data) { if (offlineSince !== null || failures) { offlineSince = null; failures = 0; fed(); } return; }
       // Remembered before the rows change: only an inbox that had a Stop following's agents settles it (another host's never had them).
       const patches = pendingPatches();
       held = new Set([...held, ...heldFollows(patches, [...data?.rows ?? [], ...next.rows])].filter(k => k in patches));
@@ -93,7 +97,7 @@ export function createInboxStore(client: PluginClientContext) {
       // A Stop following settles once the worker's rows no longer carry Follow-up's flags on its agents.
       settlePatches(settledFollows(patches, next.rows, held));
       // Rows signed off while offline stay hidden until the replay lands.
-      emit();
+      fed();
   };
   // Paseo 0.15 polls the etag'd list; 0.16 gets it pushed (follow.inbox-feed) and polls nothing.
   const poll = async () => {
@@ -104,7 +108,7 @@ export function createInboxStore(client: PluginClientContext) {
       apply(next);
     } catch {
       failures++;
-      if (failures >= 2 && offlineSince === null) { offlineSince = Date.now(); emit(); }
+      if (failures >= 2 && offlineSince === null) { offlineSince = Date.now(); fed(); }
     } finally { if (!stopped && !pushed()) { if (timer) clearTimeout(timer); timer = whileVisible(POLL_MS, () => void poll()); } }
   };
   /** After an action: the feed pushes the change by itself (only queued sign-offs go out); polling hosts read at once. */
@@ -277,7 +281,7 @@ export function createInboxStore(client: PluginClientContext) {
         const before = shown.rows;
         shown = null;
         const after = view().rows;
-        if (after.length !== before.length || after.some((r, i) => r.brief?.state !== before[i]?.brief?.state || r.needs !== before[i]?.needs)) emit();
+        if (after.length !== before.length || after.some((r, i) => r.brief?.state !== before[i]?.brief?.state || r.needs !== before[i]?.needs)) fed();
       });
       emit();
       return () => { off(); workspaceOf = null; shown = null; };

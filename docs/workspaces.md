@@ -728,8 +728,10 @@ waiting one, and a waiting one says what moves it ("Check alert emails in stagin
   archived agent or gone agent cancels, and the row says why ("Didn't go out · the agent was archived") in amber.
   Old stored cancellation reasons stay as recorded. The engine's untouched-pass skip ends at the earliest due time
   (`nextDue`), so it fires within a tick and never before; a worker down at the time fires it once on its first pass,
-  and the message says it is late. Paused with the rest of background work while the governor holds it, so a time
-  inside a hold goes out on the first pass after it. A message more than 5 min late says why (`lateReason`): Follow-up
+  and the message says it is late. While the governor holds background work the pass does nothing but look for due times
+  (`mayStart`): at `constrained` a reminder goes out on time to an agent Paseo has loaded, one at a time (the next
+  waits until that agent's turn is over or the agent is gone; another for the same agent goes with it), and one for an unloaded agent waits for the first pass after the hold, since
+  reopening it takes the memory the hold protects. At `critical` they all wait. A message more than 5 min late says why (`lateReason`): Follow-up
   only started after the time, or the machine was short on memory or CPU. When those leave more than 5 min unexplained
   it gives no reason. Developer lines (row "Sends 12:15", then "Sent 12:15"; the live line and Home's Waiting row "<title> · checks back 12:15")
   use the device's clock; what an agent reads is ISO. Once it went out, due by fact holds the task again.
@@ -841,13 +843,24 @@ waiting one, and a waiting one says what moves it ("Check alert emails in stagin
     call.
   - Candidates are the same workspace's open questions from the same asker, plus `needs_you` ones. Another agent's
     question matches only when it's near-identical. Blocked-task questions keep their own identity.
+  - What an ask is about counts, not only how it reads (`decisions-never-merge-unsaid`). Two asks stay apart when each
+    names something the other doesn't (an issue key, a number, a repo, a path), or when one repeats the other with a
+    word or two swapped ("staging" / "production"). A title or a body alone never carries a match when it says nothing
+    of its own. When in doubt they stay apart: two cards cost a click, a merged one loses a decision.
+  - A swapped word can't say whether it is a new decision ("Start" / "Create" a workspace, "Merge" / "Close" #12), and
+    agents repeat themselves that way. So a swap alone gets its own card beside an open question, and the reply names
+    that one (`findNearMatch`: "Q4 reads almost like Q1, still open"); it never brings back a dismissed one
+    (`findDismissedMatch`), and the reply says how to ask when it really is another decision.
+  - The decisions of one `needs_you` call are different ones. Only a decision given twice, word for word, is one.
+  - Nothing merges unsaid: the `needs_you` reply's `note` names each decision that was read as an open question, given
+    twice, or that replaced an open one (`mergedDecisionsNote`), beside any other note.
   - Outcomes (`outcome` in the `follow.ask-question` reply, with `of`):
     - `duplicate`: the same question returns the open one ("Already open as Qn").
     - `superseded`: changed options replace it. An agent can also pass `supersedes: "Qn"` to replace one
       explicitly.
     - `asked`: a new question.
   - Two versions are never open at once. The invariant is `no-duplicate-open-question`
-    (`duplicateOpenQuestions`). Tests: `tests/question-dedupe.test.ts`.
+    (`duplicateOpenQuestions`). Tests: `tests/question-dedupe.test.ts` and `tests/decisions-never-merge-unsaid.test.ts`.
 
 ### Dismissing a question
 
@@ -994,13 +1007,33 @@ a steer that fell back to interrupt (`deliveryStatus`, `receiptNote` in `shared/
 answer nothing, and nothing changes. A harness on an older host can render the wording with
 `FOLLOW_UP_HARNESS_RECEIPT` (a receipt as JSON in the harness daemon's env), honoured only under the temp dir.
 
+**A send never replaces a turn** (`a-send-never-replaces-a-turn`, `shared/send-behavior.ts`). Paseo's default for a
+message with no sender interrupts the running turn, and a steer it can't make replaces it. So every send names what it
+does: `queue` to an agent that isn't running (it starts at once), `steer` into a turn that shows a row, `queue` for a
+slash command. A turn Paseo announced that shows nothing yet can't be steered: Follow-up's own queue waits and tries
+again (`TURN_STARTING`), a reply box queues behind it. A failed read counts as running. A host before Paseo 0.18.2 can't
+queue: the message steers only while nothing runs; otherwise it isn't sent (`TurnBusy`; the box keeps the words).
+
+**A message that was stopped before it ran** (`a-stopped-prompt-is-not-a-failed-turn`, `server/stopped-prompts.ts`).
+When Paseo says so ("prompt_check: the turn was stopped before its prompt was checked"), it is about an earlier message
+and lands on the turn that goes on, so that turn is no failure: no flag, card, hold or stopped recovery. The message
+that never ran becomes a parked item (`MessageQueue.park`, `stopped`), shown in Needs you as "Stopped before it ran" with
+its words, Resend and the x; nothing sends it by itself, and Resend uses a new messageId. It is known only from the
+canceled turn's prompt in the timeline with nothing after it, or from Follow-up's own send that started that turn (kept in
+memory until the turn ends). It shows nothing for the developer's Stop, a `/compact`, a repair or turn-end check, a message
+sent again since, or one nobody recorded.
+
 - **One message per agent.** Everything due for one agent goes as one envelope, answers first (Q and brief answers,
   then forwards, reports and turn-end checks, then repairs; `envelopeRank`), each part with its own
   header and contract, separated by a line holding only `---` (`ENVELOPE_SEPARATOR`, `envelopeParts` in
   `shared/queue.ts`). A lone part keeps its own messageId; several share one derived from their ids. The chat splits an
   envelope back into a card per part (`client/chat.tsx`), and the hook's SessionStart text tells agents the format
   (`ENVELOPE_GUIDANCE`, `server/agent-hook.mjs`; `tests/message-envelope.test.ts` holds the two together).
-- **Priorities.** Answers and forwards (`now`) never wait behind repairs and steer into a running turn. Repairs
+  An answer always says who gave it (`by`, required by `NewQueueItem`), and one another agent gave goes in a message of
+  its own, so the ledger never reads it as the developer's (a-card-answer-is-the-developers). A line inside an answer's
+  note that looks like Follow-up's own (`---`, an answer's head, a byline) is sent quoted, `> ---`, and read back
+  without the mark (`answerWords`, `shared/questions.ts`).
+- **Priorities.** Answers and forwards (`now`) never wait behind repairs and steer into a running turn that shows a row. Repairs
   (`idle`) go only to an idle main agent: `resolveRepair` reads the agent when it goes out and defers while it is busy;
   the engine's tick retries a deferred repair as soon as it sees the agent idle. **Ride-along:** an answer going to an
   idle main agent takes the pending repair with it when `sendDecision` would send it but for its settle window (and the

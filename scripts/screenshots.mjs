@@ -54,6 +54,7 @@ import { seedOrder, seedClock } from "./seed-order.mjs";
 import { launchBrowser } from "./harness-browser.mjs";
 import { isNodesRead, isPageSearch, nodesReply, rememberSearch } from "./split-search-stub.mjs";
 import { loadScenes, seedConflict, traitsFor } from "./shots/index.mjs";
+import { writeCodexHost } from "./codex-host.mjs";
 import { numberedLine } from "./numbered-line.mjs";
 
 import { linkRuntimeDeps } from "./plugin-deps.mjs";
@@ -7111,8 +7112,9 @@ function briefSinceQueue() {
 /** `stacks` (prs-group-by-stack, invariants 1003, 1101): the seats stack gets a second open PR, example/web a stack of two, and the roles stack splits over two sections. */
 /** `staleBase` (prs-stale-base, invariant 1014): #2236 merged into main, its branch kept; #2237 still based on it. */
 /** `queue` (prs-queue, invariant 829): example/app on a Graphite merge queue (label merge-queue), example/web on GitHub's. */
+/** `edit` (a scene's own open PRs, prs-label-queue): changes the list before it is answered. `detect`: a repository's rule and landed PRs, for server/label-queues.ts's read. */
 /** `assistant` (assistant-cards, docs/assistant-cards.md): eight ready PRs nobody was asked on and five still running checks; `later` adds the live changes (one asked elsewhere, one merged). */
-const PRS_FIXTURE = { empty: false, reviewers: false, drafts: false, stackMerged: only.includes("prs-stack-merged") || only.includes("prs-group-by-stack"), stacks: only.includes("prs-group-by-stack"), staleBase: only.includes("prs-stale-base"), assistant: only.includes("assistant-cards"), later: false, queue: false, steady: { resort: false, gate: null } };
+const PRS_FIXTURE = { empty: false, reviewers: false, drafts: false, stackMerged: only.includes("prs-stack-merged") || only.includes("prs-group-by-stack"), stacks: only.includes("prs-group-by-stack"), staleBase: only.includes("prs-stale-base"), assistant: only.includes("assistant-cards"), later: false, queue: false, edit: null, detect: null, steady: { resort: false, gate: null } };
 /** The fake glab's fixture file when a GitLab flow (gitlab, prs-gitlab) shares the run, so the empty page can empty it too. */
 let GL_FIXTURE_FILE = null;
 /** prs only: the PRs left unread (the rest are marked read before the shots), so each section mixes read and unread rows. */
@@ -7198,6 +7200,7 @@ function prsSearchReply(variables = {}) {
   if (PRS_FIXTURE.queue) open.push(
     node({ repo: "example/web", n: 336, title: "Split the invoice totals helper", hours: 5, head: "kai/web-totals-1", decision: "APPROVED", merge: "CLEAN", reviews: [[omar, "APPROVED", 4]], add: 58, del: 21, files: 3 }),
     node({ repo: "example/web", n: 337, title: "Round invoice totals per line", hours: 4, base: "kai/web-totals-1", head: "kai/web-totals-2", decision: "APPROVED", merge: "CLEAN", reviews: [[omar, "APPROVED", 3]], add: 24, del: 6, files: 2 }));
+  PRS_FIXTURE.edit?.(open, { node, green, check, people: { dana, rin, omar, kai } });
   if (PRS_FIXTURE.assistant) {
     const running = [check("test", "RUNNING"), check("lint"), check("build", "RUNNING")];
     const ready = [
@@ -7668,6 +7671,7 @@ function prsHandle({ path, body }) {
   if (PRS_SEARCH_LIMITED && isPageSearch(body.query)) return { status: 200, headers: { "x-ratelimit-remaining": "0", "x-ratelimit-reset": String(Math.floor(PRS_SEARCH_LIMITED / 1000)), "x-ratelimit-resource": "graphql" }, body: { errors: [{ type: "RATE_LIMITED", message: "API rate limit already exceeded for user ID 1." }] } };
   if (isPageSearch(body.query)) return { status: 200, body: rememberSearch(prsSearchReply(body.variables), PRS_KNOWN) };
   if (isNodesRead(body.query)) return { status: 200, body: nodesReply(body.variables?.ids, PRS_KNOWN) };
+  if (PRS_FIXTURE.detect && /\blanded:pullRequests\(/.test(body.query)) return { status: 200, body: { data: { repository: PRS_FIXTURE.detect } } };
   // prs-limit (invariant 438): GitHub's GraphQL limit, as it answers it (HTTP 200, RATE_LIMITED, x-ratelimit-reset).
   if (PRS_LIMIT_RESET && /\bbodyHTML\b/.test(body.query)) return { status: 200, headers: { "x-ratelimit-remaining": "0", "x-ratelimit-reset": String(Math.floor(PRS_LIMIT_RESET / 1000)), "x-ratelimit-resource": "graphql" }, body: { errors: [{ type: "RATE_LIMITED", message: "API rate limit already exceeded for user ID 1." }] } };
   if (/\bbodyHTML\b/.test(body.query)) return { status: 200, body: prsDetailReply(Number(/pullRequest\(number: (\d+)\)/.exec(body.query)?.[1])) };
@@ -8534,9 +8538,10 @@ try {
   // A stranger's Paseo has its defaults: the agent MCP on, and Claude and Codex on, found on PATH or not. Each points at
   // this run's own path (the stand-in, or nothing), so the host's real CLI is never found.
   // Claude and Codex stay on (`real`) because their command is this run's own, never the host's.
-  const onboardingProviders = variant ? Object.keys(PROVIDER_TOOLS) : [];
+  // codex-host: Codex is on in this Paseo (Follow-up asks only the agent CLIs that are).
+  const onboardingProviders = variant ? Object.keys(PROVIDER_TOOLS) : wants("codex-host") ? ["codex"] : [];
   await fs.writeFile(join(home, "config.json"), JSON.stringify(harnessConfig({ port, webUi: true, mcp: !!variant, real: onboardingProviders,
-    providers: Object.fromEntries(onboardingProviders.map(id => [id, { command: { mode: "replace", argv: [join(variant.providers.includes(id) ? bin : join(root, "not-installed"), id)] } }])) })));
+    providers: Object.fromEntries(onboardingProviders.map(id => [id, { command: { mode: "replace", argv: [join(!variant || variant.providers.includes(id) ? bin : join(root, "not-installed"), id)] } }])) })));
   // One pack at a time per checkout: prepack writes the shipped client entry (index.client.ts) into the checkout and
   // postpack deletes it, so a run packing beside another lost it to the other's postpack. Its tarball then had only the
   // source entry, and Paseo 0.21.5's build refused shared/own-version.ts's package.json import (outside-runs, 2026-12-18).
@@ -8594,7 +8599,8 @@ try {
   if (variant?.gh) await fs.writeFile(join(root, "gh-auth"), `#!/bin/sh\n[ "$1" = auth ] && [ "$2" = token ] && echo fixture-token-example && exit 0\nexit 1\n`);
   // No mcpproxy for a stranger: harnessEnv's stub, which exits like a missing tool. overseer-setup: a teammate's host,
   // where mcpproxy isn't installed at all (ENOENT, below), so the agent reader is the host and the invite shows.
-  const noMcpproxy = !!variant || only.includes("overseer-setup");
+  const bareHost = only.includes("overseer-setup") || wants("codex-host");
+  const noMcpproxy = !!variant || bareHost;
   await fs.writeFile(join(home, "linear-fixture.json"), JSON.stringify(linearIssues()));
   await fs.writeFile(join(home, "linear-list.json"), JSON.stringify(wants("linear-new-issues") ? newIssues() : []));
   if (!noMcpproxy) {
@@ -8607,6 +8613,8 @@ try {
   else if (only.includes("morning-brief")) { await fs.writeFile(join(bin, "claude"), fakeAskClaude()); await fs.chmod(join(bin, "claude"), 0o700); summariesOnClaude = true; }
   // overseer-setup: Claude Code with no MCP servers yet (`claude mcp list`), and nothing else it answers: no model runs.
   else if (only.includes("overseer-setup")) { await fs.writeFile(join(bin, "claude"), `#!/bin/sh\ncase "$1 $2" in "mcp list") echo "No MCP servers configured."; exit 0;; esac\ncase "$1" in --version|-v) echo "claude 1.0.0 (stand-in)"; exit 0;; esac\nexit 1\n`); await fs.chmod(join(bin, "claude"), 0o700); }
+  // any-source: a host with Codex and one invented MCP server of an odd shape, and no other agent CLI.
+  else if (wants("codex-host")) await writeCodexHost({ bin, home, now: BASE + VIEW });
   else if (wants("compass-claude")) { await fs.writeFile(join(bin, "claude"), fakeCompassClaude()); await fs.chmod(join(bin, "claude"), 0o700); summariesOnClaude = true; }
   // switches only: every mcpproxy and claude run is logged (real ms, its arguments), for the off-means-off count.
   if (only.includes("switches")) for (const name of ["mcpproxy", "claude"]) {
@@ -8629,7 +8637,7 @@ try {
   if (variant && !variant.gh) await fs.rm(join(root, ".harness-stubs", "gh"), { force: true });
   // overseer-setup: no mcpproxy anywhere on PATH (spawning it is ENOENT, as on a host that never installed it): the stub
   // goes, and so does every directory outside the run that holds a real one (the stubs still shadow claude, gh and the rest).
-  if (only.includes("overseer-setup")) {
+  if (bareHost) {
     await fs.rm(join(root, ".harness-stubs", "mcpproxy"), { force: true });
     // A directory that holds one is replaced by a copy of its links without it, so paseo, node and the rest still resolve.
     const dirs = [];

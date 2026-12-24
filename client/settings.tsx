@@ -19,6 +19,7 @@ import { DATA_ACCESS_URL } from "../shared/github-setup";
 import { ScrollView } from "./keyboard";
 import { QUESTION_MODES, QUESTION_MODE_RULES, questionPreferences, type QuestionMode } from "../shared/questions";
 import { SECRET_LIFETIMES, secretLifetimeOf, type SecretLifetime } from "../shared/secret-requests";
+import { dateText } from "../shared/kept-intl";
 const STILL_NEEDED_KEYS = { "7d": "settings.questions.stillNeeded7d", "14d": "settings.questions.stillNeeded14d", "30d": "settings.questions.stillNeeded30d", "60d": "settings.questions.stillNeeded60d", never: "settings.questions.stillNeededNever" } as const;
 const SECRET_LIFETIME_KEYS = { "1d": "settings.questions.secretLifetime1d", "7d": "settings.questions.secretLifetime7d", "30d": "settings.questions.secretLifetime30d", archive: "settings.questions.secretLifetimeArchive" } as const;
 import { skipToken, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -65,7 +66,7 @@ export function QuestionSettings({ theme }: Pick<PluginSurfaceProps, "theme">) {
   const c = theme.colors;
   const settings = useSettings(questionPreferences);
   const hiddenUntil = settings.status === "ready" ? stillNeededValues(settings.values, Date.now()).still_needed_hidden_until : null;
-  const date = hiddenUntil && new Date(hiddenUntil).toLocaleDateString("en-US", { month: "short", day: "numeric" });
+  const date = hiddenUntil && dateText(new Date(hiddenUntil), "en-US", { month: "short", day: "numeric" });
   const toast = useToast();
   const info = tr("settings.questions.agentsAskDecisionsTheyCanTMake");
   return <SettingsSection title={tr("settings.questions.withYourAgents")} info={tr("settings.questions.whatFollowUpTellsYourAgentsOr", { info: info })}>

@@ -1,3 +1,4 @@
+import { promptNeverChecked } from "./stopped-prompt";
 import { checkedText } from "./ask-text";
 import { clipText } from "./clip-text";
 import { realPrError } from "./pr-error";
@@ -8,7 +9,7 @@ import { z } from "zod";
 import type { ListPr as Pr, ListWorkspace as Workspace } from "./list";
 import { agentMergesKey } from "./pr-workflow";
 import { reviewersAsk } from "./reviewers";
-import { ANSWER_PREFIX, CONTINUE_LINES, NOT_AN_OPTION, OTHER_LABEL, answerLabel, answerTitle, isArchivedAsk, isOther, repeatsTitle, type Question } from "./questions";
+import { ANSWER_PREFIX, CONTINUE_LINES, NOT_AN_OPTION, OTHER_LABEL, answerLabel, answerTitle, answerWords, isArchivedAsk, isOther, repeatsTitle, type Question } from "./questions";
 import { numberOfKey, prRef, refsIn } from "./forge";
 import { lazySchema } from "./lazy-schema";
 import { checkedCommand, commandFromContext } from "./terminal-command";
@@ -115,6 +116,8 @@ export const briefSchema = lazySchema(() => z.object({
    */
   /** The answer's delivery while the message queue has it (shared/queue.ts deliveryOf); null once sent. */
   delivery: z.object({ state: z.enum(["queued", "sending", "retrying", "failed", "cancelled"]), error: z.string().nullable().default(null), nextAt: z.string().optional() }).nullable().optional(),
+  /** The turn failed because the conversation is full (a-full-conversation-is-compacted-never-retried): Retry compacts it. `tried`: that failed too. */
+  full: z.object({ canCompact: z.boolean(), tried: z.boolean().optional() }).optional(),
   /** The card's items as this ask closed (shared/card-items.ts): its card stays while one is open, and none that came later joins it. */
   beside: z.array(z.string()).optional(),
 }));
@@ -240,7 +243,8 @@ export type BriefSources = {
   permission?: { title: string; subagent: { id: string; title: string | null } | null } | null;
   /** Only Session Guard's `attention` phase: a self-resuming pause isn't a flag. */
   paused?: { note: string | null; resetsAt: string | null } | null;
-  error?: { message: string } | null;
+  /** `full`: the conversation is full; `again`: the developer's Retry just failed with the same error. */
+  error?: { message: string; full?: { canCompact: boolean; tried?: boolean }; again?: boolean } | null;
   agent?: NeedsYouCall | null;
   /** When that call was made (NeedsYouRecord.at). */
   askedAt?: string;
@@ -312,7 +316,10 @@ export function askExpired(brief: Pick<Brief, "state" | "source" | "kind" | "que
  * otherwise the agent's needs_you, with the facts of the PR it references (subjectPr); a PR event headlines on its own
  * when nothing else exists; otherwise the honest fallback. Never invents an ask.
  */
-export function pickBrief(s: BriefSources): BriefContent {
+/** A full conversation's card whose advice is to start a new agent: Follow-up has no button for that, so none leads. */
+export const adviceOnly = (b: Pick<Brief, "full" | "moves">): boolean => !!b.full && b.moves[0]?.kind === "copy_error";
+
+export function pickBrief(s: BriefSources): BriefContent & Pick<Brief, "full"> {
   const base = { decisions: [], context: null, mono: null, command: null, facts: [], factsPr: null, links: [], moves: [], also: null } satisfies Partial<BriefContent>;
   const also = s.agent ? { ask: line(s.agent.ask), context: s.agent.context ?? null } : null;
   if (s.permission) {
@@ -326,6 +333,20 @@ export function pickBrief(s: BriefSources): BriefContent {
     return { ...base, also, source: "paused", kind: "paused", slim: false, ask: "Hit the usage limit. Pick an account to continue on.",
       context: s.paused.note ? line(s.paused.note, 400) : null, facts: s.paused.resetsAt ? [{ icon: "Gauge", label: `At its limit until ${s.paused.resetsAt}`, tone: "warn" }] : [],
       sourceLine: "Session Guard's automatic switch found no account it was allowed to use." };
+  }
+  if (s.error?.full) {
+    // a-full-conversation-is-compacted-never-retried: the same prompt fails the same way, so Retry isn't on this card.
+    const { canCompact, tried } = s.error.full; const mono = line(s.error.message, 400);
+    const compact = (label: string) => move("retry", label);
+    return { ...base, also, source: "error", kind: "error", slim: false, mono, full: s.error.full, sourceLine: null,
+      ask: tried ? "The conversation is full, and compacting it failed." : "The conversation is full, so the agent can't read new messages.",
+      context: canCompact && !tried ? "Compacting shortens it to a summary. Messages the agent couldn't read are then sent again." : `${tried ? "" : "This agent can't compact its conversation. "}Start a new agent in this workspace and ask it to carry on from this chat.`,
+      moves: !canCompact ? [move("copy_error", "Copy error")] : tried ? [move("copy_error", "Copy error"), compact("Compact again")] : [compact("Compact and continue"), move("copy_error", "Copy error")] };
+  }
+  if (s.error?.again) {
+    const message = line(s.error.message.trim() || "Turn failed", 400);
+    return { ...base, also, source: "error", kind: "error", slim: false, ask: line(`Failed again after Retry: ${message}`), mono: message,
+      context: "The same error came back, so another retry is unlikely to help.", moves: [move("copy_error", "Copy error"), move("retry", "Retry anyway")], sourceLine: null };
   }
   if (s.error) {
     const message = s.error.message.trim() || "Turn failed";
@@ -439,6 +460,9 @@ export function pastAsk(ask: string): string {
  */
 export const outcomeLabel = (outcome: string | null): string | null => outcome === "Dismissed" ? "Removed" : outcome;
 
+/** A failed-turn card saved over a prompt that was stopped before it was checked: no turn failed, so nothing draws it (a-stopped-prompt-is-not-a-failed-turn). */
+export const reportsStoppedPrompt = (b: Pick<Brief, "source" | "ask"> & { mono?: string | null }): boolean => b.source === "error" && (promptNeverChecked(b.mono) || promptNeverChecked(b.ask));
+
 export function collapsedLine(b: Pick<Brief, "state" | "source" | "outcome" | "ask">): string {
   if (b.state === "superseded" && b.outcome && OWN_OUTCOMES.includes(b.outcome)) return outcomeLabel(b.outcome)!;
   if (b.outcome === PERMISSION_ANSWERED) return `${PERMISSION_ANSWERED} · ${pastAsk(b.ask).replace(/^Accept or deny: /, "")}`;
@@ -490,7 +514,7 @@ export type BriefEvent =
   | { type: "turn_start" }
   | { type: "message"; text: string | null }
   /** The developer's Retry on a failed turn's card. */
-  | { type: "retry" }
+  | { type: "retry"; outcome?: string }
   /** Invariant 280: the card's Reply sent, or the agent's record_answer saying the developer's chat message answered it. */
   | { type: "reply" }
   | { type: "option"; decisionId: string; choice: string; words?: string }
@@ -560,7 +584,7 @@ export function briefStep(prev: Brief | null, event: BriefEvent, now: string): {
     case "retry":
       // The developer's Retry on a failed turn's card (briefAction): it sends the retry, so the card is answered.
       if (prev?.state !== "open" || prev.kind !== "error") return keep;
-      { const b = collapse(prev, "answered", "You replied"); return { brief: b, appends: [b] }; }
+      { const b = collapse(prev, "answered", event.outcome ?? "You replied"); return { brief: b, appends: [b] }; }
     case "option": {
       if (prev?.state !== "open") return keep;
       const d = prev.decisions.find(d => d.id === event.decisionId);
@@ -790,9 +814,9 @@ export function briefReply(ask: string, words: string): string {
 /** The developer's option click, in the existing answer format so Follow-up's answer card renders it. */
 export function briefAnswer(id: string, question: string, letter: string, label: string, words?: string): string {
   const title = clipText(answerTitle(question), 80);
-  if (isOther(letter)) return `${ANSWER_PREFIX} ${id} (${title}): ${OTHER_LABEL} — "${(words ?? "").trim()}"\n${NOT_AN_OPTION}`;
-  const note = words?.trim() ? `\nThe developer added: ${words.trim()}` : "";
-  return `${ANSWER_PREFIX} ${id} (${title}): ${letter} — ${label}${note}\n${CONTINUE_LINES[4]}`;
+  if (isOther(letter)) return `${ANSWER_PREFIX} ${id} (${title}): ${OTHER_LABEL} — "${answerWords(words ?? "")}"\n${NOT_AN_OPTION}`;
+  const note = words?.trim() ? `\nThe developer added: ${answerWords(words)}` : "";
+  return `${ANSWER_PREFIX} ${id} (${title}): ${letter} — ${answerWords(label)}${note}\n${CONTINUE_LINES[4]}`;
 }
 /**
  * Several decisions answered together (1.4.0): one message, a summary line the developer reads at a glance, then one
@@ -803,7 +827,7 @@ export function briefAnswers(ask: string, decisions: { id: string; question: str
   const asked = decisions.filter(d => d.options.length);
   // Something else stays on its decision's one line: the developer's words with line breaks folded to spaces.
   const other = (d: typeof asked[number]) => isOther(picks[d.id]) && words[d.id]?.trim() ? `${OTHER_LABEL} — "${words[d.id].replace(/\s+/g, " ").trim()}"` : null;
-  const picked = (d: typeof asked[number]) => { const o = d.options.find(o => o.letter === picks[d.id]); return other(d) ?? (o ? `${o.letter} — ${o.label}` : null); };
+  const picked = (d: typeof asked[number]) => { const o = d.options.find(o => o.letter === picks[d.id]); return other(d) ?? (o ? `${o.letter} — ${o.label.replace(/\s+/g, " ").trim()}` : null); };
   const summary = asked.map((d, i) => { const p = picked(d); return `${i + 1}. ${other(d) ? OTHER_LABEL : p ?? "skipped"}`; }).join(" · ");
   const lines = [`${ANSWER_PREFIX} ${asked.map(d => d.id).join(", ")} (${clean(ask)}): ${summary}`];
   for (const d of asked) {

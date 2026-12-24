@@ -1,3 +1,4 @@
+import { rulesChanged } from "./rules-version";
 import { z } from "zod";
 import { noReviewers, repoKey } from "./reviewers";
 import type { Pr } from "./model";
@@ -132,7 +133,7 @@ export function setReviewRules(next: Partial<ReviewRules>): void {
     assigned: next.assigned ? Object.fromEntries(Object.entries(next.assigned).map(([k, v]) => [repoKey(k), v])) : rules.assigned,
   };
   if (sameRules(merged, rules)) return;
-  rules = merged; noReviewVersion++;
+  rules = merged; noReviewVersion++; rulesChanged();
   for (const l of noReviewListeners) l();
 }
 export const reviewRules = (): ReviewRules => rules;
@@ -168,6 +169,14 @@ export function agentMerges(pr: { repo: string; agentMerges?: boolean }): boolea
   return pr.agentMerges ?? isNoReview(pr.repo);
 }
 /**
+ * Whether an agent may put a label queue's label on this PR (invariant 1234.3, `agents-never-add-the-merge-label`): that
+ * label is the merge, so only in a No review repository, and never on a PR handed back (register_pr agentMerges false).
+ * Stricter than `agentMerges`: an agent's own word that it merges a PR doesn't unlock the label where a person merges.
+ */
+export const mayLabel = (pr: { repo: string; agentMerges?: boolean }): boolean => pr.agentMerges !== false && isNoReview(pr.repo);
+/** Why an agent's merge is refused where a label merges the PR and a person decides that. */
+export const AGENTS_ASK = "the merge queue's label merges it, and the developer merges here: ask them with needs_you";
+/**
  * Who merges this PR. `maintainers`: the developer's GitHub permission in its repository is below WRITE
  * (`snapshot.maintainersMerge`), so neither they nor their agent can, whatever the review mode or register_pr says.
  * `agent`: `agentMerges`. Else `developer`, the only one Follow-up asks to add reviewers or merge.
@@ -197,7 +206,7 @@ let handedBack: ReadonlySet<string> = new Set();
 export function setHandedBackPrs(keys: Iterable<string>): void {
   const next = new Set(keys);
   if (next.size === handedBack.size && [...next].every(k => handedBack.has(k))) return;
-  handedBack = next; noReviewVersion++;
+  handedBack = next; noReviewVersion++; rulesChanged();
   for (const l of noReviewListeners) l();
 }
 /**

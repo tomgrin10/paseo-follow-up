@@ -1,4 +1,6 @@
-import { agentNoteId, forwardUnderSender } from "../shared/message-sender";
+import { isRunningStatus, isSlashCommand, LIVE_TURN_ROWS, sendBehavior, sendWith, TurnBusy, type SendBehavior } from "../shared/send-behavior";
+import { agentNoteId, forwardUnderSender, messageSender } from "../shared/message-sender";
+import { sentAgainFor } from "../shared/full-conversation";
 import type { OutsideRuns } from "./outside-runs";
 import { MAIN_UNAVAILABLE } from "../shared/coordination";
 import type { OutsideRun } from "../shared/outside-run";
@@ -111,7 +113,7 @@ export interface Daemon {
   fetchWorkspaces(options?: unknown): Promise<{ entries: WorkspaceRow[]; pageInfo: { hasMore: boolean; nextCursor: string | null } }>;
   fetchAgentTimeline(id: string, options: unknown): Promise<{ entries: { item: unknown; seqStart: number; timestamp?: string }[]; startCursor: { epoch: string; seq: number } | null; endCursor?: { epoch: string; seq: number } | null; epoch?: string; reset?: boolean; hasOlder: boolean; hasNewer?: boolean; error: string | null; gap: boolean; staleCursor: boolean }>;
   listProviderSubagents(id: string): Promise<{ subagents: { status: string }[]; error?: string | null }>;
-  sendMessage(id: string, text: string, options: { messageId: string; activeTurnBehavior: "steer"; sourceAgentId?: string }): Promise<void>;
+  sendMessage(id: string, text: string, options: { messageId: string; activeTurnBehavior: SendBehavior; sourceAgentId?: string }): Promise<void>;
   setWorkspaceLabel(input: { workspaceId: string; label: { name: string; color: "emerald" }; assigned: boolean }): Promise<unknown>;
   invokePluginRpc(id: string, method: string, input: unknown): Promise<unknown>;
   listPlugins?(): Promise<{ id: string; path: string; status?: string; error?: string; source?: string; installation?: { identity: { kind: string; registry?: unknown }; currentRevision?: string } }[]>;
@@ -251,6 +253,10 @@ async function openDaemon(): Promise<Daemon> {
   const client = traceDaemon(new module.DaemonClient(options));
   try { await client.connect(); return client; }
   catch (error) { await client.close().catch(() => undefined); throw new DaemonConnectError(String(options.url), error); }
+}
+/** Paseo's own API over one of the worker's clients: what a handler's `paseo` is, on a connection that sees everything. */
+export function apiOver(client: Daemon): object {
+  return (require(["@getpaseo", "client"].join("/")) as { createPaseoApi(client: unknown): object }).createPaseoApi(client);
 }
 /** A daemon connection that didn't open, with the client's own reason (logged once by sharedDaemon). */
 export class DaemonConnectError extends Error {
@@ -761,7 +767,8 @@ export class PaseoGateway implements Gateway {
       if (guarded) throw new DeliveryDeferred("Waiting for Session Guard to resume the assigned session.");
       if (conversationGone(a.lastError)) throw new ConversationGone(recipient, a.lastError!);
       await beforeSend(recipient, batch.messageId).catch(() => undefined);
-      try { await client.sendMessage(recipient, text, { messageId: batch.messageId, activeTurnBehavior: "steer" }); }
+      // Idle when it was read: `queue` starts at once, and never replaces a turn that started since (a-send-never-replaces-a-turn).
+      try { await sendWith("queue", false, activeTurnBehavior => client.sendMessage(recipient, text, { messageId: batch.messageId, activeTurnBehavior })); }
       catch (error) { if (conversationGone(error)) throw new ConversationGone(recipient, error instanceof Error ? error.message : String(error)); throw error; }
     });
   }
@@ -782,6 +789,11 @@ export class PaseoGateway implements Gateway {
         if (guarded) throw new DeliveryDeferred("waiting for Session Guard to resume the agent");
         if (a.pendingPermissions.length) throw new DeliveryDeferred("waiting for the agent's permission prompt");
         if (conversationGone(a.lastError)) throw new ConversationGone(id, a.lastError!);
+        // a-send-never-replaces-a-turn: a turn that shows nothing yet can't take a message, and Paseo would drop its prompt.
+        // It waits here, so the agent still reads it soon after; a slash command waits in Paseo until the turn ends.
+        const running = isRunningStatus(a.status), command = isSlashCommand(text);
+        const behavior = running && !command ? sendBehavior({ status: a.status, turnId: turnIdOf(a.activeTurn) }, await liveRows(client, id), text) : "queue";
+        if (running && !command && behavior === "queue") throw new DeliveryDeferred(TURN_STARTING);
         attempted = true;
         await beforeSend(id, messageId, by).catch(() => undefined);
         // Paseo 0.17.2+ answers with a receipt (queued behind the turn, or the behavior a provider fell back to); kept on
@@ -793,9 +805,11 @@ export class PaseoGateway implements Gateway {
         // As the sender only where Paseo can name it (assistant-forwards-come-from-the-assistant); otherwise today's plain
         // message with the long line, never dropped and never an error.
         const sender = from && await namedSender(client, from) ? from : null;
-        const body = sender ? forwardUnderSender(words) : words;
-        try { receipt = await client.sendMessage(id, body, { messageId, activeTurnBehavior: "steer", ...(sender ? { sourceAgentId: sender } : {}), ...(images?.length && support?.ok ? { images } : {}) }); }
-        catch (error) { if (conversationGone(error)) throw new ConversationGone(id, error instanceof Error ? error.message : String(error)); throw error; }
+        // An agent's own message sent again (server/full-conversations.ts) must never read as the developer's: with no header to say so, its first line does.
+        const unsigned = !sender && !!from && by === `agent:${from}` && messageSender(words).kind === "developer";
+        const body = sender ? forwardUnderSender(words) : unsigned ? sentAgainFor(from!, (await client.fetchAgent(from!).catch(() => null))?.agent?.title ?? null, words) : words;
+        try { receipt = await sendWith(behavior, running, activeTurnBehavior => client.sendMessage(id, body, { messageId, activeTurnBehavior, ...(sender ? { sourceAgentId: sender } : {}), ...(images?.length && support?.ok ? { images } : {}) })); }
+        catch (error) { if (error instanceof TurnBusy) throw new DeliveryDeferred("waiting for the agent's turn to end"); if (conversationGone(error)) throw new ConversationGone(id, error instanceof Error ? error.message : String(error)); throw error; }
         return { to: id, receipt: deliveryReceipt(receipt) };
       }
       throw new DeliveryDeferred("no agent in this workspace can take it right now");
@@ -959,6 +973,14 @@ async function namedSender(client: Daemon, agentId: string): Promise<boolean> {
     const a = (await client.fetchAgent(agentId))?.agent;
     return !!a && !a.archivedAt && isLoaded(a);
   } catch { return false; }
+}
+/** Why a message waits while its agent's turn is starting. */
+export const TURN_STARTING = "the agent's turn is still starting";
+/** A running agent's newest rows. A read that fails is Paseo not answering: nothing was sent, so the message waits. */
+async function liveRows(client: Daemon, agentId: string) {
+  const page = await client.fetchAgentTimeline(agentId, { direction: "tail", limit: LIVE_TURN_ROWS, projection: "canonical", timeout: 10_000 }).catch(() => null);
+  if (!page || page.error) throw new DeliveryDeferred("the agent's chat couldn't be read");
+  return page.entries as { item: unknown; turnId?: string }[];
 }
 async function timelineHas(client: Daemon, agentId: string, messageId: string, sinceMs: number): Promise<boolean | null> {
   let cursor: Cursor | null = null;

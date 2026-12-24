@@ -96,6 +96,9 @@ test("every row action goes through the copy that owns the row (fleet-sources-ro
   const off = setFleetRouter(fleet);
   try {
     assert.equal(ownerRpcFor({ workspaceId: "wks_b1" }), beta.copy.rpc);
+    // A Reply and its image check name the item one and two levels down.
+    assert.equal(ownerRpcFor({ target: { workspaceId: "wks_b1", key: "hold" }, words: "Wait" }), beta.copy.rpc);
+    assert.equal(ownerRpcFor({ target: { kind: "reply", about: { workspaceId: "wks_b1", key: "hold" } } }), beta.copy.rpc);
     assert.equal(ownerRpcFor({ agentId: "agt_b1" }), beta.copy.rpc);
     assert.equal(ownerRpcFor({ workspaceId: "wks_a1" }), null, "the mounted copy's own rows keep its own RPCs");
     assert.equal(ownerRpcFor({}), null);

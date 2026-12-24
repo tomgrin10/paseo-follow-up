@@ -188,7 +188,8 @@ export function Button({ title, shortTitle, onPress, theme, kind = "secondary", 
   // form is drawn, so the choice never feeds back into the room.
   const [widths, setWidths] = useState<{ full?: number; title?: number; short?: number }>({});
   const [room, setRoom] = useState<number | null>(null);
-  const measure = (key: "full" | "title" | "short") => (e: { nativeEvent: { layout: { width: number } } }) => {
+  const measure = (key: "full" | "title" | "short") => (e: { nativeEvent: { layout: { width: number; height: number } } }) => {
+    if (wasHidden(e)) return;
     // +1: onLayout reports whole pixels on web, and a label a fraction wider than its slot is drawn with an ellipsis.
     const w = Math.ceil(e.nativeEvent.layout.width) + 1;
     setWidths(prev => prev[key] === w ? prev : { ...prev, [key]: w });
@@ -212,7 +213,7 @@ export function Button({ title, shortTitle, onPress, theme, kind = "secondary", 
   const form = (key: "full" | "title" | "short", text: string, withHint: boolean) => <View key={key} onLayout={measure(key)} style={[chrome({ pressed: false, hovered: false }), { alignSelf: "flex-start", flexShrink: 0 }]}>
     {glyph}{words(text, true)}{withHint && showBadge ? <View style={{ marginLeft: 2, flexShrink: 0 }}>{keyBadge}</View> : null}{withHint ? hint(true) : null}
   </View>;
-  return <View ref={slotRef} testID="kit-button-slot" onLayout={e => setRoom(Math.floor(e.nativeEvent.layout.width))}
+  return <View ref={slotRef} testID="kit-button-slot" onLayout={e => { if (!wasHidden(e)) setRoom(Math.floor(e.nativeEvent.layout.width)); }}
     // a-split-pane-fits-its-column: never wider than the row or column it sits in; in a tight row the slot gives way.
     style={{ ...(grow ? { flexGrow: 1 } : { alignSelf: "flex-start" }), ...(widths.full !== undefined && !grow ? { width: widths.full } : null), flexShrink: 1, maxWidth: "100%", minWidth: 0, flexDirection: "row", justifyContent: iconAlign === "end" ? "flex-end" : "flex-start" }}>
     {/* Web only (where a column can be narrower than a label); the inner box is wide enough that a form's width is
@@ -237,19 +238,27 @@ export function Button({ title, shortTitle, onPress, theme, kind = "secondary", 
 }
 
 /**
+ * A size onLayout read while the element was hidden (0 by 0) is no size (a-hidden-read-is-no-size). On web the size is
+ * read a moment after the browser reports a change: when the screen is hidden for just that moment, the read is 0 and
+ * no report follows to correct it.
+ */
+const wasHidden = (e: { nativeEvent: { layout: { width: number; height: number } } }) => !e.nativeEvent.layout.width && !e.nativeEvent.layout.height;
+
+/**
  * Something that is drawn whole or not at all (a-button-never-cuts-a-word): a caption beside a title (Home's version)
  * takes its whole width in a row and gives way before its neighbours (`shrink`); once the room it gets is less than its
- * width it isn't drawn, never cut. It keeps its slot either way, so hiding it never feeds back into the room.
+ * width it isn't drawn, never cut. It keeps its slot either way, so hiding it never feeds back into the room. The slot
+ * is as tall as its row and centres what it holds, so a caption stays level with its title whatever was measured.
  */
 export function WholeOrNone({ children, shrink = KEY_HINT_SHRINK, grow = 0, style }: { children: ReactNode; shrink?: number; grow?: number; style?: ViewStyle }) {
-  const [size, setSize] = useState<{ width: number; height: number } | null>(null);
+  const [width, setWidth] = useState<number | null>(null);
   const [room, setRoom] = useState<number | null>(null);
-  const shown = size === null || room === null || size.width <= room + 0.5;
-  return <View testID="kit-whole-or-none" onLayout={e => setRoom(Math.floor(e.nativeEvent.layout.width))}
-    style={{ ...style, flexGrow: grow, flexShrink: shrink, minWidth: 0, ...(size ? { width: size.width, height: size.height } : { alignSelf: "stretch" }) }}>
-    <View onLayout={e => { const { width, height } = e.nativeEvent.layout; const next = { width: Math.ceil(width) + 1, height: Math.ceil(height) }; setSize(prev => prev && prev.width === next.width && prev.height === next.height ? prev : next); }}
+  const shown = width === null || room === null || width <= room + 0.5;
+  return <View testID="kit-whole-or-none" onLayout={e => { if (!wasHidden(e)) setRoom(Math.floor(e.nativeEvent.layout.width)); }}
+    style={{ ...style, flexGrow: grow, flexShrink: shrink, minWidth: 0, alignSelf: "stretch", ...(width !== null ? { width } : null) }}>
+    <View onLayout={e => { if (!wasHidden(e)) setWidth(Math.ceil(e.nativeEvent.layout.width) + 1); }}
       accessibilityElementsHidden={!shown} importantForAccessibility={shown ? "auto" : "no-hide-descendants"} pointerEvents={shown ? "auto" : "none"}
-      style={{ position: "absolute", left: 0, top: 0, flexDirection: "row", alignItems: "center", opacity: shown ? 1 : 0 }}>{children}</View>
+      style={{ position: "absolute", left: 0, top: 0, bottom: 0, flexDirection: "row", alignItems: "center", opacity: shown ? 1 : 0 }}>{children}</View>
   </View>;
 }
 
@@ -283,10 +292,10 @@ export function Glyph({ icon, size, color }: { icon: string | PluginSvgIcon; siz
 }
 
 /** An icon-only button: its label is its accessibility label, its hover title and its long-press text (an-icon-says-what-it-is). */
-export function IconButton({ icon, label, onPress, theme, compact = false, disabled = false, spinning = false, color, nativeID }: { icon: string; label: string; onPress: () => void; theme: Theme; compact?: boolean; disabled?: boolean; spinning?: boolean; color?: string; nativeID?: string }) {
+export function IconButton({ icon, label, onPress, theme, compact = false, disabled = false, spinning = false, expanded, color, nativeID }: { icon: string; label: string; onPress: () => void; theme: Theme; compact?: boolean; disabled?: boolean; spinning?: boolean; /** A button that opens a menu: whether it is open. */ expanded?: boolean; color?: string; nativeID?: string }) {
   const c = theme.colors;
   const size = compact ? 44 : 28;
-  return <PressScale {...hoverTitle(label)} nativeID={nativeID} accessibilityRole="button" accessibilityLabel={label} disabled={disabled} onPress={onPress} hitSlop={compact ? 0 : 6}
+  return <PressScale {...hoverTitle(label)} nativeID={nativeID} accessibilityRole="button" accessibilityLabel={label} aria-expanded={expanded} disabled={disabled} onPress={onPress} hitSlop={compact ? 0 : 6}
     style={({ pressed, hovered }) => ({ width: size, height: size, borderRadius: 6, alignItems: "center", justifyContent: "center", backgroundColor: pressed ? c.surface2 : hovered ? c.surface1 : "transparent", opacity: disabled && !spinning ? 0.45 : 1 })}>
     {spinning ? <Spinner color={color ?? c.foregroundMuted} size={14} label={label} /> : <Icon name={icon} size={compact ? 18 : 15} color={color ?? c.foregroundMuted} />}
   </PressScale>;

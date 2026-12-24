@@ -112,7 +112,7 @@ test("without New's dispatch the pick is checked and starts the agent it names",
 
 test("the tool lists take the pick", () => {
   const mcp = readFileSync(join(import.meta.dirname, "..", "server", "mcp.mjs"), "utf8");
-  const start = mcp.split("\n").find(l => l.includes('["start_workspace"'))!;
+  const start = mcp.split("\n").find(l => l.includes('["start_workspace", "Start a new workspace with an agent'))!; // the Assistant's
   for (const k of ["provider: string", "model: string", "thinking: string"]) assert.ok(start.includes(k), k);
   const dispatch = mcp.split("\n").find(l => l.includes('["dispatch", "Start work like New'))!;
   assert.match(dispatch, /agent: \{ type: "object"/);

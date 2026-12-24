@@ -13,7 +13,15 @@ export const TELEGRAM_API = "https://api.telegram.org";
 export type TgUser = { id: number; is_bot: boolean; first_name: string; last_name?: string; username?: string; language_code?: string };
 export type TgChat = { id: number; type: "private" | "group" | "supergroup" | "channel"; title?: string; username?: string; first_name?: string };
 export type TgVoice = { file_id: string; file_unique_id: string; duration: number; mime_type?: string; file_size?: number };
-export type TgMessage = { message_id: number; date: number; chat: TgChat; from?: TgUser; text?: string; caption?: string; photo?: TgPhotoSize[]; voice?: TgVoice; audio?: TgVoice; message_thread_id?: number; reply_to_message?: TgMessage };
+/** A file a message holds; Follow-up names it. */
+export type TgFileInfo = { file_id?: string; file_name?: string; title?: string; mime_type?: string; file_size?: number };
+/** Who wrote a forwarded message, and where, as far as their privacy settings let Telegram say. */
+export type TgOrigin = { date: number } & (
+  { type: "user"; sender_user: TgUser } | { type: "hidden_user"; sender_user_name: string }
+  | { type: "chat"; sender_chat: TgChat; author_signature?: string } | { type: "channel"; chat: TgChat; author_signature?: string });
+/** What a message can hold that Follow-up names but doesn't read. */
+export type TgOtherParts = { document?: TgFileInfo; video?: TgFileInfo; animation?: TgFileInfo; video_note?: object; sticker?: { emoji?: string }; location?: object; venue?: object; contact?: object; poll?: object; dice?: object; story?: object; paid_media?: object; checklist?: object; external_reply?: object };
+export type TgMessage = TgOtherParts & { forward_origin?: TgOrigin; media_group_id?: string;  message_id: number; date: number; chat: TgChat; from?: TgUser; text?: string; caption?: string; photo?: TgPhotoSize[]; voice?: TgVoice; audio?: TgFileInfo; message_thread_id?: number; reply_to_message?: TgMessage };
 export type TgFile = { file_id: string; file_unique_id: string; file_size?: number; file_path?: string };
 export type TgCallbackQuery = { id: string; from: TgUser; message?: TgMessage; data?: string };
 export type TgUpdate = { update_id: number; message?: TgMessage; edited_message?: TgMessage; callback_query?: TgCallbackQuery };
@@ -122,18 +130,19 @@ export function telegramApi({ token, base = TELEGRAM_API, fetch = globalThis.fet
     const timer = setTimeout(() => { timedOut = true; controller.abort(); }, timeoutMs + waitS * 1000);
     const stop = () => controller.abort();
     if (signal?.aborted) controller.abort(); else signal?.addEventListener("abort", stop, { once: true });
-    let response: Response;
+    let response: Response, json: { ok?: boolean; result?: T; description?: string; parameters?: { retry_after?: number } } | null;
     try {
       response = await fetch(`${base}/bot${token}/${method}`, {
         method: "POST", signal: controller.signal,
         // An upload is multipart; everything else is JSON.
         ...(body.multipart === true ? (({ type, body: bytes }) => ({ headers: { "content-type": type }, body: bytes }))(encode(body as Multipart)) : { headers: { "content-type": "application/json" }, body: JSON.stringify(body) }),
       });
+      // Read within the limit: a body that stalls after its headers is no answer either. A refusal's status says enough.
+      json = await response.json().catch((error: unknown) => { if (response.ok && controller.signal.aborted) throw error; return null; }) as typeof json;
     } catch (error) {
       if (signal?.aborted) throw new TelegramError(0, "Stopped.");
       throw new TelegramError(0, timedOut ? `No answer from Telegram in ${Math.round(timeoutMs / 1000 + waitS)} s.` : `Couldn't reach Telegram (${redact(String((error as Error)?.message ?? error), token)}).`);
     } finally { clearTimeout(timer); signal?.removeEventListener("abort", stop); }
-    const json = await response.json().catch(() => null) as { ok?: boolean; result?: T; description?: string; parameters?: { retry_after?: number } } | null;
     if (!response.ok || !json?.ok) {
       const description = redact(String(json?.description ?? response.statusText ?? "no description"), token).slice(0, 300);
       throw new TelegramError(response.status || 500, description, json?.parameters?.retry_after ?? null);

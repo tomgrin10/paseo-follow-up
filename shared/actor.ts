@@ -18,6 +18,9 @@ export function actorOf(context: unknown): Actor {
 
 /** The ledger's `by` (shared/inbox.ts): "developer", or "agent:<id>" for an agent acting on the developer's behalf. */
 export const ledgerBy = (a: Actor): "developer" | `agent:${string}` => a.kind === "developer" ? "developer" : `agent:${a.agentId}`;
+/** `ledgerBy` for a recorded answer (a question's or an outside ask's): the agent that gave it, else the developer. */
+export const answeredBy = (a: { by?: "developer" | "agent"; agentId?: string }): "developer" | `agent:${string}` =>
+  a.by === "agent" ? `agent:${a.agentId ?? "unknown"}` : "developer";
 /** A record's `by` string for stores that keep a free-form actor (linked items, a question's answer). */
 export const actorBy = (a: Actor): string => a.kind === "developer" ? "developer" : `agent:${a.agentId}`;
 

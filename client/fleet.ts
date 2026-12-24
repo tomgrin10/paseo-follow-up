@@ -1,3 +1,4 @@
+import { ASSISTANT_CARDS } from "../shared/cards";
 import { useMemo } from "react";
 import { useRpc } from "@getpaseo/plugin/client";
 import type { PluginClientContext } from "@getpaseo/plugin/client";
@@ -270,8 +271,15 @@ export function ownerRpcFor(input: unknown, contract?: unknown): PluginClientCon
   // The Assistant and its one-host jobs go to the Assistant's host from any route (invariant 478), fleet drawn or not.
   const name = contractName(contract);
   if (name && ONE_HOST_RPCS.has(name)) { const rpc = assistantRpc(); if (rpc) return rpc; }
-  if (!router || !input || typeof input !== "object") return null;
-  const { workspaceId, agentId } = input as { workspaceId?: unknown; agentId?: unknown };
+  if (!input || typeof input !== "object") return null;
+  // A Reply names its item in `target` (follow.reply-item): the same ids, one level down.
+  const named = "target" in input && input.target && typeof input.target === "object" ? input.target : input;
+  // Its image check names the same item in `target.about` (follow.image-support).
+  const about = "about" in named && named.about && typeof named.about === "object" ? named.about : named;
+  // The Assistant's own cards are on its host (invariant 478).
+  if ((about as { workspaceId?: unknown }).workspaceId === ASSISTANT_CARDS) return assistantRpc();
+  const { workspaceId, agentId } = about as { workspaceId?: unknown; agentId?: unknown };
+  if (!router) return null;
   const owner = typeof workspaceId === "string" ? router.ownerOf(workspaceId) : typeof agentId === "string" ? router.ownerOfAgent(agentId) : null;
   return owner && owner !== router.lead ? owner.rpc : null;
 }

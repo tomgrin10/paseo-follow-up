@@ -6,7 +6,7 @@ import { tempDir, testStore } from "./support/store-temp-dir";
 import { mergeFound, parseClaudeMcpList, parsePiMcpConfig, parsePiMcpList, piHasMcpList } from "../shared/source-hosts";
 import { briefSources, upstreamHealth } from "../shared/brief-sources";
 import { scanCard } from "../shared/source-setup";
-import { AgentReader, CODEX_ONLY, piOnly, SourceToolsStore } from "../server/source-hosts";
+import { AgentReader, piOnly, SourceToolsStore } from "../server/source-hosts";
 import { AiJobs } from "../server/ai-jobs";
 import { enabledHarnesses } from "../server/agent-settings";
 
@@ -79,7 +79,6 @@ test("Pi's servers are listed with their health and a line saying why the brief 
   assert.deepEqual(ups.map(u => [u.host, u.name]), [["claude", "acme-cc"], ["codex", "acme-cx"], ["pi", "acme-notes"], ["pi", "acme-tracker"], ["pi", "acme-broken"]]);
   const notes = ups.find(u => u.name === "acme-notes")!;
   assert.equal(notes.summary, piOnly());
-  assert.notEqual(piOnly(), CODEX_ONLY);
   assert.deepEqual(upstreamHealth(notes), { health: "off", detail: piOnly() });
   await assert.rejects(h.reader.read("acme-notes", "list_notes", {}, { reason: "test", timeoutMs: 1000, trigger: "background" }), new RegExp(piOnly().replace(/[.*+?^${}()|[\]\\]/g, "\\$&")));
   assert.equal(h.reader.turns, 0, "no model turn for a Pi server");

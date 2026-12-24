@@ -1,3 +1,4 @@
+import { dateFormat } from "./kept-intl";
 import { z } from "zod";
 import { type Clock, BRIEF_SETTINGS_DEFAULT, QUEUE_STATE_TYPES, SINCE_MODES, WEEKDAYS, briefSettingsSchema, isZone, type BriefSettings } from "./linear-queue";
 import { ASK, askCallSchema, askItemSchema } from "./ask";
@@ -342,7 +343,7 @@ export function shortWhen(iso: string | null, now: number, timeZone: string): st
   const t = Date.parse(iso);
   if (Number.isNaN(t)) return null;
   const opts: Intl.DateTimeFormatOptions = now - t < 6 * 86_400_000 ? { weekday: "short", hour: "2-digit", minute: "2-digit", hourCycle: "h23" } : { month: "short", day: "numeric" };
-  try { return new Intl.DateTimeFormat("en-US", { ...opts, timeZone }).format(t).replace(",", ""); } catch { return null; }
+  try { return dateFormat("en-US", { ...opts, timeZone }).format(t).replace(",", ""); } catch { return null; }
 }
 
 export type PlanCard =

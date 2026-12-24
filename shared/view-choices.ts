@@ -6,7 +6,7 @@ import { lazySchema } from "./lazy-schema";
 
 /**
  * The view choices the developer makes on Follow-up's pages (invariant 500, `view-choices-are-kept`): the Pull requests
- * page's repository, its List / Stats tab and its grouping, the PR stats period and sort, and the period of Follow-up activity
+ * page's repository, its List / Stats tab, its grouping and whether it hides Paseo's sidebar, the PR stats period and sort, and the period of Follow-up activity
  * (its usage). Saved per developer on the host, in Display `view_choices`, so they survive a reload, a plugin update
  * and another device, and an agent reads them with display_settings and sets them with set_display.
  *
@@ -21,6 +21,8 @@ export const VIEW_CHOICES = {
   prs_view: (v: unknown): v is "list" | "stats" | "issues" => v === "list" || v === "stats" || v === "issues",
   /** The Pull requests page's Group by stack: `stack` joins each stack's PRs inside their sections (shared/pr-stacks.ts, invariant 1101). Absent: the flat list. */
   prs_group: (v: unknown): v is "stack" => v === "stack",
+  /** Paseo's own sidebar while the Pull requests page is open: `hidden` closes it and opens it again on leaving (client/paseo-sidebar.ts, wide web and desktop only). Absent: left alone. */
+  prs_sidebar: (v: unknown): v is "hidden" => v === "hidden",
   /** PR stats' period. Absent: week. */
   stats_period: (v: unknown): v is string => typeof v === "string" && (STATS_PERIODS as readonly string[]).includes(v),
   /** PR stats' sort column. Absent: opened. */
