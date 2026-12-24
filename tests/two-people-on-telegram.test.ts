@@ -130,6 +130,25 @@ test("a bundle saved before this with two people's decisions under one key goes 
   await make().look(); assert.deepEqual(told, each, "the same keys on the next try, after a restart too");
 });
 
+test("Dana's question while Telegram can't be reached is still Dana's once it can", async t => {
+  const directory = await tempDir(t, "two-people-late-"), f = { bot: null as string | null, paired: BOTH };
+  const make = () => { const r = new RelayReturn({ directory, now: () => T0, route: async chat => { if (!f.bot) return null; const chatId = askersChat(chat, f.paired); return { chatId, bot: f.bot, replyTo: chatId && chatId + 90_000 }; } }); t.after(() => r.stop()); return r; };
+  const relay = make(); await relay.bind("ctx-0000000a", DANA.chatId); await relay.changed([ask()]);
+  assert.equal(await relay.chatOf("ctx-0000000a"), 7001);
+  assert.equal(await relay.routeFor("agent-export", [ask()]), null, "nothing goes out without a bot");
+  const later = make(); f.paired = [SAM]; f.bot = BOT; await later.changed([ask()]);
+  assert.equal(await later.routeFor("agent-export", [ask()]), null, "a bot Dana isn't paired with doesn't become theirs");
+  f.paired = BOTH; await later.changed([ask()]);
+  assert.deepEqual(await later.routeFor("agent-export", [ask()]), { chatId: 7001, bot: BOT, replyTo: 97_001 });
+  f.bot = "43"; assert.equal(await later.routeFor("agent-export", [ask()]), null, "another bot connected since: it stays in Paseo");
+});
+
+test("what a notice passes as `to` always means that person: a name that reads as another's id, or that quoting changes, gives the id", () => {
+  const odd = [{ ...DANA, name: "7002" }, SAM, { userId: 7003, chatId: 7003, name: "Kim  Lee", at: 3 }, { userId: 7004, chatId: 7004, name: "Al ".repeat(40), at: 4 }];
+  for (const u of odd) assert.equal(personFor(JSON.parse(/pass to: ("[^"]+")/.exec(whoAskedLine(u.chatId, odd))![1]!) as string, odd), u);
+  assert.throws(() => personFor(undefined, odd), /Pass to: 7001 \(7002\), Sam, 7003 \(Kim {2}Lee\), 7004/);
+});
+
 test("telegram_send with several people paired needs to know who: nothing goes to the last writer", () => {
   assert.equal(personFor(undefined, [DANA]), DANA);
   assert.throws(() => personFor(undefined, BOTH), /Nothing was sent: several people are paired, so say who it's for\. Pass to: Dana, Sam\./);

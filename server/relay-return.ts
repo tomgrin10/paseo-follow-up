@@ -34,7 +34,7 @@ export type RelayRequest = {
 export type RelayRoute<C extends number | string = number> = { /** Null: several people are there, and which of them asked isn't known. */ chatId: C | null; bot: string; replyTo?: C | null };
 
 /** `answered`: when it settled. Kept with `status` in the shape 2.11.0-beta.4 reads, so after a rollback it never sends an answer the Assistant had. */
-type Bound<C> = { id: string; chatId: C | null; bot: string; replyTo?: C | null; at: number; answered: number | null; status: number | null };
+type Bound<C> = { id: string; chatId: C | null; /** Null: the line wasn't connected yet when it was asked. */ bot: string | null; replyTo?: C | null; at: number; answered: number | null; status: number | null };
 type State<C> = { version: 1; bound: Bound<C>[] };
 
 export const RELAY_FILE = "relays.json";
@@ -88,11 +88,11 @@ export class RelayReturn<C extends number | string = number> {
   async bind(id: string, chat: C): Promise<void> {
     await this.running?.catch(() => undefined);
     if (this.stopped) return;
+    // Not connected now: whose it is stays known, and the bot follows (`sweep`).
     const route = await this.o.route(chat).catch(() => null);
-    if (!route) return;
     const s = await this.read(), b = s.bound.find(x => x.id === id);
-    if (b) Object.assign(b, { chatId: chat, bot: route.bot, replyTo: route.replyTo ?? null });
-    else s.bound.push({ id, chatId: chat, bot: route.bot, replyTo: route.replyTo ?? null, at: this.now(), answered: null, status: null });
+    if (b) Object.assign(b, { chatId: chat, bot: route?.bot ?? b.bot, replyTo: route?.replyTo ?? null });
+    else s.bound.push({ id, chatId: chat, bot: route?.bot ?? null, replyTo: route?.replyTo ?? null, at: this.now(), answered: null, status: null });
     await this.save(s);
   }
   /** The chat a request was asked in; null when several could have asked it, undefined when nothing was kept. */
@@ -117,6 +117,11 @@ export class RelayReturn<C extends number | string = number> {
         b = { id: r.id, chatId: route.chatId, bot: route.bot, replyTo: route.replyTo ?? null, at: now, answered: null, status: null };
         s.bound.push(b); dirty = true;
       }
+      // The first bot it is connected with where that person is paired.
+      if (b.bot === null && b.chatId !== null && r.state === "asking") {
+        const route = await this.o.route(b.chatId).catch(() => null);
+        if (route && route.chatId !== null) { b.bot = route.bot; b.replyTo = route.replyTo ?? null; dirty = true; }
+      }
       if (r.state !== "asking" && b.answered === null) { b.answered = now; dirty = true; }
     }
     if (dirty) {
@@ -134,7 +139,7 @@ export class RelayReturn<C extends number | string = number> {
     if (!r || this.stopped) return null;
     const b = (await this.read()).bound.find(x => x.id === r.id);
     const now = b ? await this.o.route().catch(() => null) : null;
-    return b && now?.bot === b.bot ? { chatId: b.chatId, bot: b.bot, replyTo: b.replyTo ?? null } : null;
+    return b?.bot && now?.bot === b.bot ? { chatId: b.chatId, bot: b.bot, replyTo: b.replyTo ?? null } : null;
   }
 
   private read(): Promise<State<C>> {

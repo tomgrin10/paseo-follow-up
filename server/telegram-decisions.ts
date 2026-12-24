@@ -161,6 +161,7 @@ export class TelegramDecisions<C extends number | string = number> {
     return this.locked(async () => {
       const s = await this.read();
       const here = s.open.filter(x => x.workspaceId === workspaceId && x.questionId === q.id);
+      if (here.length && this.unsaved) await this.save(s);
       // Straight: what counts is this bot's, as in `put`. Open under the one the line had before, nobody sees it here.
       const seen = marked ? here.filter(x => x.bot === route.bot) : [];
       if (seen.some(x => !x.put && x.settled === null)) return "sent";
@@ -216,12 +217,12 @@ export class TelegramDecisions<C extends number | string = number> {
   private async keep(s: State<C>, sent: readonly Open<C>[]): Promise<void> {
     const now = this.now(), asking = new Set(s.open.flatMap(x => x.put && x.settled === null ? [x.put] : []));
     // One settled long ago stays while its message still asks another: the message is drawn from both.
-    const was = s.open, all = [...was.filter(x => x.settled === null || now - x.settled < KEEP_MS || !!x.put && asking.has(x.put)), ...sent];
+    const all = [...s.open.filter(x => x.settled === null || now - x.settled < KEEP_MS || !!x.put && asking.has(x.put)), ...sent];
     // A message of `put`'s is kept with every decision it asks, or not at all: it is drawn from all of them.
     const from = Math.max(0, all.length - KEPT), puts = new Set(all.slice(from).flatMap(x => x.put ? [x.put] : []));
     s.open = all.filter((x, i) => i >= from || !!x.put && puts.has(x.put));
-    // Not on disk: not known here either, so the next try sends under the same key and saves it.
-    try { await this.save(s); } catch (error) { s.open = was; throw error; }
+    // It went out, so its buttons work also when this fails: the sender hears so, and its next try only saves (`unsaved`).
+    await this.save(s);
   }
 
   /**
@@ -233,6 +234,7 @@ export class TelegramDecisions<C extends number | string = number> {
     return this.locked(async () => {
       const s = await this.read();
       const before = s.open.find(x => x.put === key);
+      if (before && this.unsaved) { await this.save(s); return { id: before.messageId }; }
       if (before) return { id: before.messageId, duplicate: true as const };
       const gone = items.flatMap(({ workspaceId, questionId, question: q }) => !q ? [`No question ${questionId} in ${workspaceId}.`]
         : q.answer ? [`${questionId} in ${workspaceId} is already answered (${said(q)}).`] : q.closed ? [`${questionId} in ${workspaceId} is closed.`]
@@ -445,8 +447,12 @@ export class TelegramDecisions<C extends number | string = number> {
     } catch { this.state = { version: 1, open: [] }; }
     return this.state;
   }
+  /** The last save failed: what is known here isn't all on disk yet. */
+  private unsaved = false;
   private async save(s: State<C>): Promise<void> {
+    this.unsaved = true;
     await writeFileAtomic(join(this.o.directory, DECISIONS_FILE), JSON.stringify(s), { mkdir: true });
+    this.unsaved = false;
   }
 }
 

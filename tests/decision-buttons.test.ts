@@ -289,6 +289,16 @@ test("a message whose record couldn't be saved is sent again under its key, not 
   assert.equal(JSON.parse(await readFile(join(directory, DECISIONS_FILE), "utf8")).open.length, 1);
 });
 
+test("a press between a save that failed and the next try is still recorded, and the next save keeps the message", async t => {
+  const { d, make, sent, answers, directory } = await telegramLine(t);
+  await mkdir(join(directory, DECISIONS_FILE));
+  await assert.rejects(d.put(chat, "assistant-1", "CSV or JSON?", "k1", [exp()]));
+  await rmdir(join(directory, DECISIONS_FILE));
+  assert.equal(await d.press(CHAT, data(sent[0]!, 0)), "Sent: A. CSV", "the message is there, so its buttons work");
+  assert.deepEqual(answers, ["ws-export/Q1/A"]);
+  assert.equal(await make().press(CHAT, data(sent[0]!, 0)), "Already answered.", "after a restart too");
+});
+
 test("with a full record, a message is kept with every decision it asks", async t => {
   const { d, edits, directory } = await telegramLine(t);
   const two = [{ workspaceId: "ws-export", questionId: "Q1", question: EXPORT }, { workspaceId: "ws-billing", questionId: "Q1", question: BILLING }];
