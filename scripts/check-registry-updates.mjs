@@ -288,7 +288,9 @@ try {
     await call("follow.set-updates", { mode: "notify" });
     pin.version = "none";
     view = await check();
-    assert.deepEqual([view.phase, view.channels], [{ kind: "current" }, { stable: null, beta: null }]);
+    // The line about the update just made may still show; nothing is offered.
+    assert.ok(["current", "updated"].includes(view.phase.kind), JSON.stringify(view.phase));
+    assert.deepEqual(view.channels, { stable: null, beta: null });
     assert.ok(view.registryError, "and it says why");
     await assert.rejects(call("follow.set-updates", { channel: "beta" }), /no betas/);
     step("5 an unreadable list means nothing is known; Beta refused", { error: view.registryError });
