@@ -230,9 +230,9 @@ export class Updater {
     if (!catalog) throw new Error("This copy of Follow-up isn't from Paseo's plugin list, so there's nothing to move.");
     if (!updatable(me)) throw new Error("Follow-up first moves to its new plugin id; this works after that.");
     if (await this.d.installerAlive()) throw new Error("An update is already being installed.");
-    const npm = await this.d.registry.npm?.();
-    if (!npm || npm.error) throw new Error(`Couldn't move to npm: ${npm?.error ?? "npm wasn't asked."} Nothing changed.`);
-    const offer = offerFor(me.version, savedChannel, npm.tags, npm.versions);
+    const answer = await this.d.registry.npm?.();
+    if (!answer || answer.error) throw new Error(`Couldn't move to npm: ${answer?.error ?? "npm wasn't asked."} Nothing changed.`);
+    const offer = offerFor(me.version, savedChannel, answer.tags, answer.versions);
     const to = offer.kind === "update" ? offer.version : me.version;
     if (parked && to === me.version) { await this.d.home!.drop(); await this.schedule(); return; } // already npm's file
     const trust = await this.trust(to);

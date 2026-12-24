@@ -1,0 +1,1 @@
+- If Follow-up restarts while the weekly archive review is archiving a workspace you picked, that workspace now stays, as its row says, instead of sometimes being archived anyway.

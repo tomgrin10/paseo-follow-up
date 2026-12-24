@@ -5,11 +5,11 @@
 // plugin's settings, an id that is configured refuses an install, and each install has its own lockfile on disk.
 import test from "node:test";
 import assert from "node:assert/strict";
-import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { CATALOG_HOME, SETTINGS_COPY, SWITCH_PENDING, finishSwitch, readCatalogHome } from "../server/catalog-home";
 import * as watchdog from "../server/update-watchdog.mjs";
-import { fileTempDir } from "./support/store-temp-dir";
+import { fileTempDir, rmSync } from "./support/store-temp-dir";
 
 const REGISTRY = { url: "https://plugins.example.test", id: "acme/follow-up" };
 const hash = (version: string) => `sha512-${version}`;

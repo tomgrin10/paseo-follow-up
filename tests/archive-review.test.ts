@@ -134,12 +134,44 @@ test("review-archives-only-picks: a run's end, a tick, a restart, Keep and closi
 test("review-archives-only-picks: a pick a restart cut short is not carried on by itself; the row says so", async t => {
   const w = await world(t, ["a"]);
   const v = await w.run({ a: "proven" });
-  let free = () => {}; w.prsAnswer = x => new Promise(r => { free = () => r(x); });
+  let free: (() => void) | null = null; w.prsAnswer = x => new Promise(r => { free = () => r(x); });
   await w.review.pick(v.id, ["a"]);
+  // Only once the old worker is inside the held read: stopped sooner, it would never ask, or get the next worker's answer.
+  await until(() => !!free);
   const before = w.review; before.stop(); w.review = w.make(); w.prsAnswer = async x => x;
   await w.review.recover(); await w.review.tick(); await w.review.idle();
-  assert.deepEqual([w.archived, await state(w, "a")], [[], ["stayed", "Follow-up restarted before archiving it"]]);
-  free();
+  const cut = [[], ["stayed", "Follow-up restarted before archiving it"]];
+  assert.deepEqual([w.archived, await state(w, "a")], cut);
+  free!(); await before.idle();
+  assert.deepEqual([w.archived, await state(w, "a")], cut, "the held read came back after the stop");
+});
+
+test("review-archives-only-picks: a worker stopped at any step before Paseo's archive archives nothing and leaves the row to the next one", async t => {
+  type Gate = () => Promise<void>;
+  const steps: Record<string, (d: ArchiveReviewDeps, gate: Gate) => void> = {
+    "its pull requests": (d, gate) => { d.refreshPrs = async x => { await gate(); return x; }; },
+    "its pull requests, and the read fails": (d, gate) => { d.refreshPrs = async () => { await gate(); throw new Error("offline"); }; },
+    "git": (d, gate) => { const real = d.readGit; d.readGit = async x => { await gate(); return real(x); }; },
+    "its agents": (d, gate) => { const real = d.agents; d.agents = async (id, fresh) => { await gate(); return real(id, fresh); }; },
+    "the .mcp.json restore": (d, gate) => { const real = d.restoreMcp; d.restoreMcp = async id => { const done = await real(id); await gate(); return done; }; },
+    "Paseo's refusal": (d, gate) => { d.archive = async () => { await gate(); return { archivedAt: null, error: "The worktree is in use" }; }; },
+    // Reads: the card's view, the pick, the check, and the one right before the archive.
+    "the workspace, last of all": (d, gate) => { const real = d.workspace; let n = 0; d.workspace = async id => { if (++n === 4) await gate(); return real(id); }; },
+  };
+  for (const [step, hold] of Object.entries(steps)) {
+    const w = await world(t, ["a"]), edit = join(w.cwd("a"), ".mcp.json");
+    await writeFile(edit, '{ "mcpServers": {} }\n');
+    const v = await w.run({ a: "proven" }), before = w.review;
+    let held = false, free = () => {};
+    const open = new Promise<void>(r => { free = r; });
+    hold((before as unknown as { d: ArchiveReviewDeps }).d, async () => { held = true; await open; });
+    await before.pick(v.id, ["a"]);
+    await until(() => held);
+    before.stop(); w.review = w.make(); await w.review.recover();
+    free(); await before.idle();
+    assert.deepEqual([w.archived, await state(w, "a")], [[], ["stayed", "Follow-up restarted before archiving it"]], step);
+    assert.equal(await readFile(edit, "utf8"), '{ "mcpServers": {} }\n', `${step}: the edit is where it was`);
+  }
 });
 
 test("review-archives-only-picks: Proven rows together, a Can't prove row alone, a loose end or an unknown id never", async t => {
