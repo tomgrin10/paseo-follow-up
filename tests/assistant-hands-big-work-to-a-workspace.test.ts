@@ -45,7 +45,7 @@ test("New's hidden Do the work action: no PR line, the handoff's line, offered o
   assert.doesNotMatch(prompt, /open a PR from/);
 });
 
-async function fixture(t: { after(fn: () => unknown): void }) {
+async function fixture(t: { after(fn: () => unknown): void }, over: Record<string, unknown> = {}) {
   const dir = await tempDir(t, "handoff-");
   let tail: unknown[] = [];
   let n = 0;
@@ -66,7 +66,7 @@ async function fixture(t: { after(fn: () => unknown): void }) {
   const inbox = { async list() { return { rows: [] }; }, async brief() { return null; }, async noteDelivery() {} };
   const started: unknown[] = [];
   const overseer = new Overseer({ directory: dir, store: { snapshot: async () => ({ version: 1, workspaces: [] }) as unknown as State }, inbox, priorities: { read: async () => [] }, enabled: async () => true,
-    provider: "demo/claude", now: () => NOW, tight: async () => false, workspaces: async () => [], handoffs: { started: async (x: unknown) => { started.push(x); } } } as never);
+    provider: "demo/claude", now: () => NOW, tight: async () => false, workspaces: async () => [], handoffs: { started: async (x: unknown) => { started.push(x); } }, ...over } as never);
   await overseer.start(paseo);
   const ov = (await overseer.state()).agentId!;
   const typed = (text: string) => { tail = [{ type: "user_message", text }]; };
@@ -105,6 +105,19 @@ test("a handoff asked on Slack is told on Slack", async t => {
   const report = handoffReport({ name: "acme review queue", link: null, origin: { channel: "slack", thread: "1700000001.000100" }, event: { kind: "done", summary: "yes, start ACME-12" } });
   assert.deepEqual(noticeOrigin(report), { channel: "slack", thread: "1700000001.000100" }, "what the Assistant asks an agent about it goes back there");
   assert.equal(messageSender(report).kind, "follow-up", "never the developer's own message, whatever the workspace said");
+});
+
+test("a handoff asked on Telegram keeps whose message it was, and what it says about the work goes with it (a-line-answers-the-person-who-asked)", async t => {
+  const text = channelInput({ channel: "telegram", name: "Dana", items: [{ kind: "text", text: "go through the review queue and nudge the stale ones", at: NOW }] }), asked: unknown[] = [];
+  const f = await fixture(t, { asker: async (channel: string, prompt: string) => { asked.push([channel, prompt]); return "7001"; } });
+  f.typed(text);
+  const plan = await f.start({ task: "Go through the review queue; nudge the stale ones.", pr: false });
+  const out = await f.confirm(plan.planId!);
+  assert.deepEqual([(f.started[0] as { origin: unknown }).origin, asked[0]], [{ channel: "telegram", chat: "7001" }, ["telegram", text]]);
+  assert.doesNotMatch(out.note!, /7001/, "never printed");
+  const told: unknown[] = [], h = new Handoffs({ directory: await tempDir(t, "handoffs-"), now: () => NOW, tell: async (_text, key, chat) => { told.push([key, chat]); }, link: async () => null, name: async () => "Review queue" });
+  await h.started({ workspaceId: "ws-9", title: "Review queue", origin: { channel: "telegram", chat: "7001" } }); await h.started({ workspaceId: "ws-10", title: "Old one", origin: { channel: "telegram" } });
+  assert.deepEqual(told, [["handoff:ws-9:started", "7001"], ["handoff:ws-10:started", null]]);
 });
 
 test("Handoffs: the Assistant hears of the start, each new ask and the Done once, with the link; nothing is copied", async t => {

@@ -456,3 +456,24 @@ test("a file saved by the version before: its waiting answer goes straight too",
   const { f, look } = await fixture(t, {}, dir); await look();
   assert.deepEqual([f.straight.map(x => x.key), f.said.length], [["answer:ctx-9"], 0]);
 });
+
+test("a straight send that couldn't go isn't tried again while a turn runs, nor once the Assistant said the answer itself", async t => {
+  { // it wrote the answer in the turn that came meanwhile
+    const { f, message, take, reach, end, pass, spoke, kept } = await fixture(t), m = message(1, answer(1));
+    f.resets = START + 5 * 60 * MIN; f.straightDoes = "fails";
+    await take(m); await reach(m.key); await end("failed", QUOTA); await pass(OWED_SETTLE_MS); await pass(TEN);
+    f.straightDoes = "sent"; f.turn = { at: f.now }; await pass(MIN);
+    assert.equal(f.straight.length, 0, "a turn runs: it may say it");
+    await spoke(m.thread); await end("completed"); await pass(5 * MIN);
+    assert.equal(f.straight.length, 0, "they have it from the Assistant");
+    assert.deepEqual(f.sent.map(x => x.text), [againText(m.text)], "and it is asked to write nothing more if it had answered in full");
+    await reach(`${m.key}:again:1`); await end("completed"); assert.deepEqual(await kept(), []);
+  }
+  { // the turn was about something else and said nothing there
+    const { f, message, take, end, pass } = await fixture(t), m = message(1, answer(1));
+    f.straightDoes = "fails"; await take(m); await pass(OWED_START_MS); await pass(TEN);
+    f.straightDoes = "sent"; f.turn = { at: f.now }; await pass(3 * MIN); assert.equal(f.straight.length, 0);
+    await end("completed"); await pass(MIN);
+    assert.deepEqual([f.straight.map(x => x.key), f.sent.map(x => x.text)], [[m.key], [straightNotice(m.text)]], "it goes, once, and the Assistant hears so");
+  }
+});

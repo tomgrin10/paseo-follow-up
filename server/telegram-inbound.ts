@@ -476,7 +476,10 @@ export class TelegramInbound {
     const kept = this.o.filter ? await this.o.filter(text, "html") : text;
     if (kept === null) return;
     const rows = await this.keyboard(buttons);
-    const once = (body: string, html: boolean) => this.o.withApi(api => api.editMessageText(chatId, messageId, body, { ...(html ? { parse_mode: "HTML" as const } : {}), link_preview_options: { is_disabled: true }, reply_markup: { inline_keyboard: rows } }));
+    // Not connected: thrown like any failed rewrite, so the caller knows the message still says the old thing.
+    const once = async (body: string, html: boolean) => {
+      if (await this.o.withApi(api => api.editMessageText(chatId, messageId, body, { ...(html ? { parse_mode: "HTML" as const } : {}), link_preview_options: { is_disabled: true }, reply_markup: { inline_keyboard: rows } }).then(() => true)) === null) throw new Error("Telegram isn't connected.");
+    };
     try { await once(kept, true); } catch (error) {
       if (!(error instanceof TelegramError) || error.status !== 400 || !/parse entities/i.test(error.description)) throw error;
       await once(untag(kept), false);
@@ -489,14 +492,12 @@ export class TelegramInbound {
     return s.chats.reduce<number | null>((n, c) => n === null || c.lastAt > n ? c.lastAt : n, null);
   }
 
-  /** The chat the developer wrote from last and their newest message there (what an answer quotes), or null. */
-  async lastMessage(): Promise<{ chatId: number; messageId: number | null } | null> {
-    const s = await this.read();
-    const c = [...s.chats].sort((a, b) => b.lastAt - a.lastAt)[0];
-    return c ? { chatId: c.chatId, messageId: c.lastMessageId ?? null } : null;
+  /** Their newest message in this chat (what an answer quotes), or null. */
+  async lastMessage(chatId: number): Promise<number | null> {
+    return (await this.read()).chats.find(c => c.chatId === chatId)?.lastMessageId ?? null;
   }
 
-  /** The chat the developer wrote from last (where a reply goes by default), or null before any message. */
+  /** The chat the developer wrote from last ("while I'm on Telegram"), or null before any message. */
   async lastChat(): Promise<number | null> {
     const s = await this.read();
     return [...s.chats].sort((a, b) => b.lastAt - a.lastAt)[0]?.chatId ?? null;
