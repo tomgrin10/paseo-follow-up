@@ -2,6 +2,20 @@
 // session's Follow-up and Paseo variables (FOLLOW_UP_CLI, PASEO_AGENT_ID, PASEO_HOME…) never leak into tests or
 // the hooks and bridges they spawn. Tests that need one set it themselves.
 for (const key of Object.keys(process.env)) if (/^(FOLLOW_UP_|FOLLOW_UP_|PASEO_)/.test(key)) delete process.env[key];
+// And each test file gets a home of its own, removed when it ends, with its Paseo home in it (tests-have-their-own-home,
+// tests/tests-have-their-own-home.test.ts). server/daemon.ts reads PASEO_HOME once, at import. 2026-12-24: a test imported
+// it before setting its own; PASEO_HOME was only deleted here, so the worker it started ran on the developer's ~/.paseo
+// and replaced the live worker's tools-instance.json, and live agents were told their tools were gone.
+{
+  const { mkdtempSync, realpathSync, rmSync } = await import("node:fs");
+  const { tmpdir } = await import("node:os");
+  const { join } = await import("node:path");
+  const home = realpathSync(mkdtempSync(join(tmpdir(), "fu-home-")));
+  // These name the developer's own folders ahead of HOME.
+  for (const key of ["CLAUDE_CONFIG_DIR", "CLAUDE_SECURESTORAGE_CONFIG_DIR", "CODEX_HOME", "XDG_CONFIG_HOME"]) delete process.env[key];
+  Object.assign(process.env, { HOME: home, PASEO_HOME: join(home, ".paseo") });
+  process.on("exit", () => { try { rmSync(home, { recursive: true, force: true, maxRetries: 10, retryDelay: 20 }); } catch { /* a child still writes there: the temp dir's own cleanup takes it */ } });
+}
 // Every Store write is also validated whole and compared with the per-workspace validation it uses in the worker.
 process.env.FOLLOW_UP_STORE_FULL_VALIDATION = "1";
 // A file's run ends when its tests end (docs/testing.md, tests/test-run-ends.test.ts). 2026-12-06: three render tests

@@ -16,13 +16,16 @@ not a patch for one instance.
 - **Shared code.** Most logic is pure and lives in `shared/`, so tests target it directly.
 - **Fixtures.** `tests/fixtures.ts` builds workspaces, PRs, snapshots and a clock.
 - **A clean environment.** `npm test` preloads `tests/hermetic-env.mjs`, which clears the Follow-up and Paseo session
-  variables (`FOLLOW_UP_*`, `PASEO_AGENT_ID`, `PASEO_HOME`…). A run from inside a live agent session then
-  matches CI.
+  variables (`FOLLOW_UP_*`, `PASEO_AGENT_ID`, …). A run from inside a live agent session then matches CI.
+- **A home of its own.** The same preload gives each test file a temporary `HOME`, with `PASEO_HOME` in it, removed when
+  the file ends. `server/daemon.ts` reads `PASEO_HOME` once, at import, so a test that imports the server before it sets
+  its own still never reaches your `~/.paseo` (`tests/tests-have-their-own-home.test.ts`). Always run tests with that
+  preload; a test that needs another home sets it before it imports the server.
 - **A run leaves the tree clean** (invariant 498). Tests write only under temp dirs: `tempDir(t, prefix)`, or
   `fileTempDir(prefix)` for a whole file's sync fixture builders (`tests/support/store-temp-dir.ts`), never `""` or a
   relative dir, which join to the checkout. CI fails when a run leaves anything changed or untracked.
-- **A run leaves no temp dirs behind** (invariant 1065). Only `tests/support/store-temp-dir.ts` calls `mkdtemp` or
-  `tmpdir()`: tests use `tempDir(t, prefix)`, `fileTempDir(prefix)` (removed when the test or file that made it ends) or
+- **A run leaves no temp dirs behind** (invariant 1065). Only `tests/support/store-temp-dir.ts` and the preload call
+  `mkdtemp` or `tmpdir()`: tests use `tempDir(t, prefix)`, `fileTempDir(prefix)` (removed when the test or file that made it ends) or
   `tempPath(...)` for a path nothing creates. `tests/store-temp-dir.test.ts` scans every file under `tests/`.
 - **A run ends when its tests end.** `tests/hermetic-env.mjs` ends a test file that is still running 2 min after its
   last test (a view left mounted keeps its timers), failed, with a line saying why; `npm test` gives every test
