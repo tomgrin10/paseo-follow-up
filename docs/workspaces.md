@@ -768,6 +768,11 @@ waiting one, and a waiting one says what moves it ("Check alert emails in stagin
     closes count, dry-run ones never do; only finishes after the count first ran, `rollup-done-since.json`), each
     once, while One list of tasks nothing moves is on (invariant 876.2). The count never continues a turn by itself:
     it rides on a turn end that continues anyway, else on the next prompt's hook text (invariant 876.3).
+    The workspace's own PRs that merged ride the same way ("Merged since you last heard: example/app#41.", `mergesOf`,
+    `rollup.merged`, receipt `merged`; the last 72 hours, only after `rollup-merged-since.json`), each once, whoever
+    merged them and with no switch (invariant 876.4). A merge something waits for still starts a turn as before: a
+    stacked PR to restack, a task whose PRs landed, a `wait_for_checks`. Guarded by
+    `tests/merges-told-once.test.ts`.
     Providers without the hook don't hear the roll-up yet.
   - **The task is the report** (invariant 1217, `the-task-is-the-report`; `shared/task-updates.ts` the rule, `server/task-updates.ts`
     the worker's side; feature `task-updates`, gate `task-updates:say`, on by default, and in a dry run by default). An

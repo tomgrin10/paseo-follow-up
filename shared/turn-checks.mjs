@@ -7,7 +7,7 @@
  * Plain JS that imports only ./agent-text.mjs, so scripts/build.mjs can inline it into the hook (types:
  * turn-checks.d.mts). Internal helpers carry a `tc` prefix so the inlined copy can't collide with the file it lands in.
  */
-import { UPDATES_SHOWN, closedHeader, doneRollupLine, dueHeader, named, nothingMovingAsk, nothingMovingHeader, restartToolsLine, ownerDueHeader, ownerDueUpdateHeader, nudgeReasonFor, stillOpenLine, stopReason, syncBookkeeping, syncCall, turnEndPrefix } from "./agent-text.mjs";
+import { UPDATES_SHOWN, closedHeader, doneRollupLine, mergedRollupLine, dueHeader, named, nothingMovingAsk, nothingMovingHeader, restartToolsLine, ownerDueHeader, ownerDueUpdateHeader, nudgeReasonFor, stillOpenLine, stopReason, syncBookkeeping, syncCall, turnEndPrefix } from "./agent-text.mjs";
 
 const tcRecord = v => typeof v === "object" && v !== null && !Array.isArray(v);
 const tcAsks = v => tcRecord(v) && typeof v.question === "string" && v.question.trim().length > 0 && Array.isArray(v.options) && v.options.length > 0;
@@ -351,7 +351,9 @@ export function turnEndDecision(f) {
   // a-count-never-costs-a-turn: it rides only on a turn end that continues for something else; otherwise the next
   // prompt's hook text says it (`promptDone`), so it never makes a turn of its own.
   const fresh = f.role === "main" && others ? freshDone(f.rollup, f.rollupDoneSaid) : 0;
-  const rollup = [prNews ? f.rollup.line : null, fresh ? doneRollupLine(fresh) : null].filter(Boolean).join(" ") || null;
+  // 876.4: a merge it hasn't heard of rides the same way.
+  const merges = f.role === "main" && others ? freshMerges(f.rollup, f.rollupMergedSaid) : [];
+  const rollup = [prNews ? f.rollup.line : null, merges.length ? mergedRollupLine(merges) : null, fresh ? doneRollupLine(fresh) : null].filter(Boolean).join(" ") || null;
   // the-task-is-the-report: the task updates it hasn't heard ride on a turn end that continues for something else.
   const updates = f.role === "main" && others && f.updates?.length ? f.updates : [];
   // The nudge's update_obligation clause only for a session that has it (nudgeReasonFor).
@@ -365,14 +367,35 @@ export function freshDone(rollup, heard) {
   return Object.keys(done).filter(k => !Object.hasOwn(said, k)).length;
 }
 
+/** 876.4: the merged PRs in the roll-up (`rollup.merged`) the agent hasn't heard of (`heard`, the receipt's `merged`). */
+export function freshMerges(rollup, heard) {
+  const merged = rollup?.merged && typeof rollup.merged === "object" ? rollup.merged : {};
+  const said = heard && typeof heard === "object" ? heard : {};
+  return Object.keys(merged).filter(k => !Object.hasOwn(said, k));
+}
+
+const record = v => v && typeof v === "object" && !Array.isArray(v) ? v : null;
+/** How long a said merge stays in the receipt: longer than the roll-up lists it (DONE_ROLLUP.hours). */
+const MERGED_KEEP_MS = 7 * 24 * 3_600_000;
+/**
+ * The next roll-up receipt (hook-state/rollup-<agent>.json) after saying `said`: each part it says is replaced, `merged`
+ * is added to (the worker writes it too), and a part it doesn't say stays as heard. Every writer goes through here.
+ */
+export function rollupReceipt(heard, said, now) {
+  const done = record(said.done) ?? record(heard?.done);
+  const merged = Object.fromEntries(Object.entries({ ...record(heard?.merged), ...record(said.merged) }).filter(([, at]) => !(now - Date.parse(at) > MERGED_KEEP_MS)));
+  return { prs: record(said.prs) ?? record(heard?.prs) ?? {}, ...(done ? { done } : {}), ...(Object.keys(merged).length ? { merged } : {}), at: now };
+}
+
 /**
  * a-count-never-costs-a-turn (876.2): the main agent's finished-task count for the hook text at its next prompt, when a
- * turn end didn't carry it. `line` null when nothing is new; `receipt` the roll-up receipt to save with the count said.
+ * turn end didn't carry it, and the merges it hasn't heard of (876.4). `line` null when nothing is new; `receipt` the roll-up receipt to save with the count said.
  */
 export function promptDone(role, rollup, heard) {
   if (role !== "main") return { line: null, receipt: null };
-  const n = freshDone(rollup, heard?.done);
-  return n ? { line: doneRollupLine(n), receipt: { prs: heard?.prs && typeof heard.prs === "object" ? heard.prs : {}, done: rollup.done, at: Date.now() } } : { line: null, receipt: null };
+  const n = freshDone(rollup, heard?.done), merges = freshMerges(rollup, heard?.merged);
+  if (!n && !merges.length) return { line: null, receipt: null };
+  return { line: [merges.length ? mergedRollupLine(merges) : null, n ? doneRollupLine(n) : null].filter(Boolean).join(" "), receipt: rollupReceipt(heard, { done: rollup.done, merged: rollup.merged }, Date.now()) };
 }
 
 /**

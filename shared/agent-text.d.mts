@@ -90,6 +90,7 @@ export function loadLine(agents: number, total: number, who?: { count: number; t
 export function hotFileLine(path: string, where: string): string;
 export function rollupLine(green: readonly string[], failing: number, who: string, running: number): string;
 export function doneRollupLine(n: number): string;
+export function mergedRollupLine(keys: readonly string[]): string;
 export function routedVerdictLine(who: string, failing: boolean): string;
 export function routedWaitLine(refs: readonly string[]): string;
 export const taskCardLine: (id: string, action: boolean) => string;
