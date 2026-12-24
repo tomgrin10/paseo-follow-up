@@ -13,6 +13,24 @@ const optionLine = (o: { letter: string; label: string }, recommend?: string | n
 /** A quote block: each line behind `>`. */
 const quote = (t: string) => t.split("\n").map(l => `>${l}`).join("\n");
 
+/**
+ * Put the chat on an Android phone's home screen, as Settings shows it and slack_status gives it to an agent: one text for
+ * both. Only what was tried on a phone (2026-12-24), so Android alone. Without the DM's own link there is no script yet.
+ */
+export function homeScreen(chat: string | null): { steps: string[]; link: { title: string; url: string } | null; script: string | null } {
+  if (!chat) return { steps: ["Send your app one message in Slack first. Then the steps show here, with a line to copy."], link: null, script: null };
+  return {
+    steps: [
+      "On Android, install the HTTP Shortcuts app. Google Play calls it HTTP Request Shortcuts.",
+      "In it, create a new shortcut of the type Scripting Shortcut.",
+      "Paste the line below as its whole script, and save.",
+      "Long-press the shortcut and place it on the home screen.",
+    ],
+    link: { title: "HTTP Shortcuts on Google Play", url: "https://play.google.com/store/apps/details?id=ch.rmy.android.http_shortcuts" },
+    script: `openUrl('${chat}', 'com.Slack');`,
+  };
+}
+
 export const slackText = {
   /** The first answer: whoever sent the one-time code is the one person the app talks to. */
   hello: "Hi, I'm your Paseo Assistant. This is our DM now: I answer only you, and I ignore everyone else.\n\nWrite or record a clip whenever you like. For example: _What needs me today?_",

@@ -74,7 +74,7 @@ test("no words about a tool that is off reach the agent", () => {
 test("the worker, the hook and the bridge each pass the switches on", async () => {
   const server = await src("index.server.ts");
   assert.match(server, /enable_cards: values\.enable_cards, enable_chat_questions: values\.enable_chat_questions/, "brief.json carries them");
-  assert.match(server, /off: agentText\.featuresOff\(await inboxSettings\(\)\) \}\);/, "the system prompt's workspace text");
+  assert.match(server, /off: agentText\.featuresOff\(await agentSwitches\(\)\) \}\);/, "the system prompt's workspace text");
   assert.match(server, /off: agentText\.featuresOff\(display\)/, "the per-call check");
   assert.match(await src("server/agent-hook.mjs"), /workspaceInstructions\(\{ contributor, workflow, clientEntry: lease\.clientEntry, off \}\)/);
   assert.match(await src("server/mcp.mjs"), /bridgeInstructions\(\{ role, brief, acting, overseeing, workflow, off \}\)/);

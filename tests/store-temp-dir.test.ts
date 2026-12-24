@@ -135,10 +135,11 @@ async function testSources(dir: string): Promise<string[]> {
   }
   return out;
 }
-test("tests-never-leave-temp-dirs: only the temp-dir helper calls mkdtemp or tmpdir() under tests/", async () => {
+test("tests-never-leave-temp-dirs: only the temp-dir helper and the preload call mkdtemp or tmpdir() under tests/", async () => {
   const problems: string[] = [];
   for (const file of await testSources("tests")) {
-    if (file === join("tests", "support", "store-temp-dir.ts")) continue;
+    // The preload makes each file's home before any test code loads, and removes it on exit (tests-have-their-own-home).
+    if (file === join("tests", "support", "store-temp-dir.ts") || file === join("tests", "hermetic-env.mjs")) continue;
     problems.push(...tempDirProblems(file, await readFile(file, "utf8")));
   }
   assert.deepEqual(problems, []);

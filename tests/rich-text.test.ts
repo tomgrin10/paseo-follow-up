@@ -55,6 +55,7 @@ const AGENT_FIELDS = [
   // Invariant 187: titles and lines agents write, drawn one line in rows (RichText plain keeps their marks styled).
   /\b(?:card|listed)\.title\b/, /\bprsTitle\b/, // cards an agent shows (prsTitle: an Assistant card of PRs)
   /\btitleText\b/, /\bs\.title\b/, // PR titles
+  /\br\.title\b/, // the archive review's rows: a workspace's title
   /\bws\.title\b/, // workspace titles (an agent renames them)
   /\br\.text\b/, // Activity's timeline lines ("Task done · <the agent's title>"), turn rows
   /\bissue\.title\b/, // a PR's linked issues (invariant 376): an agent's link_item may set the title
@@ -71,6 +72,7 @@ const EXEMPT: [string, RegExp, string][] = [
   ["pr-detail.tsx", /\bg\.words\b/, "a PR status glyph's words, Follow-up's own (shared/pr-inbox.ts statusGlyphs: \"Checks failed: lint\", the pane's Status fact)"],
   ["activity.tsx", /\bb\.hold\.words\b/, "a GitHub hold's reason, Follow-up's own (shared/github-usage.ts: \"GitHub's limit is used up\")"],
   ["new.tsx", /^\{o\.label\}$/, "a Dispatch Host chip's name, the host's label from Paseo's registry (invariant 505), never agent text"],
+  ["new.tsx", /^\{r\.title\} · \{r\.actionName\}/, "Dispatch's recent starts: the title it gave the work, one line beside the action's name"],
   ["kit.tsx", /^\{o\.label\}$/, "a Segmented option's label, Follow-up's own copy (Description, Conversation, List, Stats)"],
   ["dictation.tsx", /\bbar\.words\b/, "the dictation bar's line: Follow-up's own state words, or the developer's own dictated words (shared/dictation.ts engineBar)"],
   ["view-r.tsx", /\bd\.words\b/, "a dock tile's state, Follow-up's own counts (sectionSummary: \"1 to fix\", \"in review\")"],

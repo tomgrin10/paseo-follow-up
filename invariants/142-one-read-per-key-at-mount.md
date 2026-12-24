@@ -6,9 +6,13 @@
    `followDisplayDoc`, which hands a late follower the last document), and a
    read they share goes through `sharedRead` (`client/shared-read.ts`), which joins the one in flight or reuses its
    answer for a stated window (the usage meters, `USAGE_SHARED_MS`). A store re-reads when what it shows moved, never
-   when a value arrives for the first time (the brief pane's queue, `queueMoved`). A write never goes through
+   when a value arrives for the first time (the brief pane's queue, `queueMoved`). What a feed carries isn't read
+   beside it: the asks come with the home feed, so the first question card and Catch up read them only on a 0.15 host,
+   from an older worker or while the feed is down. Start reads no more than it shows: the release notes' versions, not
+   their words, until a sheet opens (`useNotesStart`); the Pull requests badge once for its row and its count. A write never goes through
    `sharedRead`. 2026-11-27 (live-sized seed, the broad perf check, Home's first open): `settings.display.read` three
    times in one millisecond, `follow.usage` twice within 3 s and `follow.linear-queue` three times; then live beta.4's
    first Home open subscribed `follow.display-feed` twice (the Display store and Home's order each opened it). Guarded
    by `tests/one-read-per-key.test.ts` (the real stores on a 0.16 and a 0.15 host, each read at most once and each feed
-   subscribed once, Home's order following pushes whichever store starts first).
+   subscribed once, Home's order following pushes whichever store starts first). 2026-12-24, a big install: the asks,
+   the badge's second read and the notes' words were 0.9 MB of every open. Guarded by `tests/reads-at-start.test.ts` too.

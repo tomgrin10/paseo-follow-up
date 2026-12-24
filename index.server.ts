@@ -111,7 +111,7 @@ import { Github } from "./server/github";
 import { PrStats } from "./server/pr-stats";
 import { FleetStore } from "./server/fleet";
 import { HostsSeenStore } from "./server/hosts-seen";
-import { SettingsSync, agentsAdapter, dispatchAdapter, documentAdapter, followAdapter, mapStoreAdapter, updatesAdapter } from "./server/settings-sync";
+import { SettingsSync, agentsAdapter, dispatchAdapter, documentAdapter, followAdapter, mapStoreAdapter, updatesAdapter, KnownProjects } from "./server/settings-sync";
 import { SCALE } from "./shared/scale";
 import { ASSISTANT_FLEET_CONTRACT, assistantHereLine } from "./shared/assistant-host";
 import { pendingRepair, repairOf } from "./server/pr-send-fix";
@@ -195,7 +195,6 @@ import { QueueReads } from "./server/queue-reads";
 import { anyNoReview, commandName, handsMergeBack, mayLabel, reviewRules } from "./shared/pr-workflow";
 import { applyChange, configReviewRules, emptyPrWorkflowConfig, mergeMethodFor, noReviewRepos } from "./shared/workflows";
 import { gitProjectRepo } from "./server/daemon";
-import { cacheAge } from "./shared/cache-age";
 import { gitlabHosts, glabSetupStatus } from "./server/gitlab-hosts";
 import { batchArchive, pruneUnsent } from "./server/batch-archive";
 import { statusCheck } from "./server/status-check";
@@ -238,6 +237,9 @@ import { inboxAnswer } from "./server/etag";
 import { CheckWatches } from "./server/check-watches";
 import { ScheduledTasks } from "./server/scheduled-tasks";
 import { githubOffChecksAnswer, waitForChecksAnswer } from "./server/wait-for-checks";
+import { ArchiveReview } from "./server/archive-review";
+import { chatFile } from "./server/archive-review-digest";
+import { REVIEW_KEY, REVIEW_SOURCE, isArchiveReview, reviewTitle } from "./shared/archive-review";
 import { jobAgentRunner, type JobPaseo } from "./server/job-agent";
 import { AiJobs } from "./server/ai-jobs";
 import { USAGE_FILE, readUsage } from "./server/usage-record";
@@ -292,7 +294,7 @@ import { watchdogSource } from "./server/update-watchdog-source";
 import { busyAgents, type Busy } from "./shared/update-policy";
 import { VersionsStore, demoOverride, describeSelf, readPackage, type SelfInstall } from "./server/release-notes";
 import { updatesViewSchema, type UpdatesView } from "./shared/updates";
-import { PLUGIN_NAME, releaseNotesViewSchema, type ReleaseNote, type ReleaseNotesView } from "./shared/changelog";
+import { PLUGIN_NAME, releaseNotesViewSchema, versionsOnly, type ReleaseNote, type ReleaseNotesView } from "./shared/changelog";
 import { BRIEF_KIND, BRIEF_VERSION, cardHoldsRow, prState, prStates, validateNeedsYou, type NeedsYouRecord } from "./shared/brief";
 import { POINTER_FOLD_MIGRATION, foldedAsk } from "./shared/needs-block";
 import { cardItemKeys } from "./shared/card-items";
@@ -309,8 +311,6 @@ const MAIN_WORK = new Set(["follow.sync", "follow.register-pr", "follow.obligati
 
 /** RPCs that may change a setting (invariant 481): the settings sync stamps right after one succeeds. */
 const SETTINGS_TOUCH = /^follow\.(set-|save-reviewers$|agent-act$|overseer-act$|run-action$)/;
-/** How long the projects' repositories read for settings sync are reused (they change only when a project is added). */
-const PROJECT_REPOS_MS = 60_000;
 
 export default function contribute(host: PluginServerContext) {
   // Every handler's `paseo` sees workspaces with no project too (server/whole-paseo.ts, a-workspace-needs-no-project).
@@ -683,6 +683,8 @@ export default function contribute(host: PluginServerContext) {
   const usage = new UsageReader(paseoHome);
   // Unknown is not off: an unreadable document keeps the inbox on with its defaults.
   const inboxSettings = async () => { try { const state = await displaySettings.read(); if (state.status === "ready") return state.values; } catch {} return displayPreferences.schema.parse({}); };
+  /** The Display document as agents' tool lists read it: the archive review's tools go while its setting is Off (review-ships-off). */
+  const agentSwitches = async () => ({ ...await inboxSettings(), enable_archive_review: !!(await store.snapshot()).archive_review });
   /** Display `enable_summaries` (off-means-fully-off): false only on an explicit off. */
   // The big features' switches (shared/features.mjs, invariant 242): every gate below asks `gate("<feature>:<what>")`.
   const features = new FeatureSwitches({
@@ -884,6 +886,7 @@ export default function contribute(host: PluginServerContext) {
   // a-message-is-saved-before-sent-and-arrives-once: every message to an agent goes through one queue (queue.json).
   // Pasted images (every-agent-field-takes-images): files under images/, refs on the queue item and the dispatch record.
   const imageStore = new ImageStore(directory);
+  engine.answerPictures = imageStore;
   trustHarnessImageProviders(directory);
   // Other plugins' asks (follow.attention-set, server/alerts.ts): the button calls the owning plugin through the
   // kit's callPlugin on the shared daemon connection (a-worker-builds-one-daemon-client).
@@ -1083,9 +1086,9 @@ export default function contribute(host: PluginServerContext) {
    * switches that take a feature from agents (shared/agent-text.mjs featuresOff: enable_cards, enable_chat_questions, enable_summaries).
    */
   const writeBriefState = async () => {
-    const values = await inboxSettings();
+    const values = await agentSwitches();
     const path = join(directory, "brief.json");
-    await writeFileAtomic(path, JSON.stringify({ enable_inbox: values.enable_inbox, enable_brief_nudge: values.enable_brief_nudge, enable_cards: values.enable_cards, enable_chat_questions: values.enable_chat_questions, enable_prs: values.enable_prs, enable_issues: values.enable_issues, enable_summaries: values.enable_summaries, enable_dispatch: values.enable_dispatch, enable_compass: values.enable_compass, pending: inbox.pendingPermissions(), at: Date.now() }));
+    await writeFileAtomic(path, JSON.stringify({ enable_inbox: values.enable_inbox, enable_brief_nudge: values.enable_brief_nudge, enable_cards: values.enable_cards, enable_chat_questions: values.enable_chat_questions, enable_prs: values.enable_prs, enable_issues: values.enable_issues, enable_archive_review: values.enable_archive_review, enable_summaries: values.enable_summaries, enable_dispatch: values.enable_dispatch, enable_compass: values.enable_compass, pending: inbox.pendingPermissions(), at: Date.now() }));
   };
   let inboxError: string | null = null;
   let inboxTimer: ReturnType<typeof setTimeout> | null = null;
@@ -1394,7 +1397,7 @@ export default function contribute(host: PluginServerContext) {
   };
   // a-task-s-agent-updates-its-task: linked, or an agent of its owner chain works on an open task. A new agent whose
   // brief wasn't readable at its turn's start is linked here (nothing is read once it is known).
-  const live = async (agentId: string): Promise<Live> => { await taskLinks.firstTurn(agentId).catch(() => undefined); const display = await inboxSettings(); const state = await store.snapshot(); const roles = scopes(state); return { role: roles[agentId]?.role ?? null, inbox: display.enable_inbox, off: agentText.featuresOff(display), linked: (!!openLink(state, agentId) || (!roles[agentId] && ownsOpenTask(state, await cachedChain(agentId, roles)))) && await gate("task-links:tools") }; };
+  const live = async (agentId: string): Promise<Live> => { await taskLinks.firstTurn(agentId).catch(() => undefined); const display = await agentSwitches(); const state = await store.snapshot(); const roles = scopes(state); return { role: roles[agentId]?.role ?? null, inbox: display.enable_inbox, off: agentText.featuresOff(display), linked: (!!openLink(state, agentId) || (!roles[agentId] && ownsOpenTask(state, await cachedChain(agentId, roles)))) && await gate("task-links:tools") }; };
   const invoke: Invoke = async (method, input, context) => {
     const handler = handlers.get(method); if (!handler) throw new Error(`Unknown Follow-up method ${method}.`);
     // Native agent tools run as an agent's request (invariant 439).
@@ -1422,7 +1425,7 @@ export default function contribute(host: PluginServerContext) {
     if (delivery === "off") return { ...request, env: { ...request.env, FOLLOW_UP_TOOLS: "off", FOLLOW_UP_PROVIDER: baseProvider(request.provider) } };
     if (process.env.FOLLOW_UP_FORCE_STDIO !== "1" && delivery === "native") {
       toolTransport = "native (Paseo's agent MCP)";
-      const flags = { ...openFlags({ recovery, root, overseer, inbox: promotable, mainBrief: !!brief, off: agentText.featuresOff(await inboxSettings()) }), ...(linked ? { linked: true } : {}) };
+      const flags = { ...openFlags({ recovery, root, overseer, inbox: promotable, mainBrief: !!brief, off: agentText.featuresOff(await agentSwitches()) }), ...(linked ? { linked: true } : {}) };
       const env = { ...request.env, FOLLOW_UP_TOOLS: "native", FOLLOW_UP_PROVIDER: baseProvider(request.provider), ...(flags.root ? { FOLLOW_UP_ROOT: "1" } : {}), ...(flags.overseer ? { FOLLOW_UP_OVERSEER: "1" } : {}) };
       if (/^[\w-]+$/.test(request.agentId)) await writeFile(join(directory, "hook-state", `native-${request.agentId}.json`), JSON.stringify({ instance: toolsInstance.id }), { mode: 0o600 }).catch(() => undefined);
       await recordSessionTools(request.agentId, sessionToolsRecord(flags, true, blockedTools(openCapabilities(request), attachableTools(flags).map(t => PREFIX + t[0]))));
@@ -1431,7 +1434,7 @@ export default function contribute(host: PluginServerContext) {
     // A linked agent's tools are native only (a-hand-off-carries-its-task): without Paseo's agent MCP it gets none.
     if (linked) return launch;
     // The bridge lists per call, but needs_you only with FOLLOW_UP_BRIEF, fixed at launch (server/mcp.mjs briefEnabled).
-    await recordSessionTools(request.agentId, sessionToolsRecord(openFlags({ recovery, root, overseer, inbox: false, mainBrief: !!brief, off: agentText.featuresOff(await inboxSettings()) }), false));
+    await recordSessionTools(request.agentId, sessionToolsRecord(openFlags({ recovery, root, overseer, inbox: false, mainBrief: !!brief, off: agentText.featuresOff(await agentSwitches()) }), false));
     return withSessionMcp({ ...request, env: { ...request.env, FOLLOW_UP_TOOLS: "stdio", FOLLOW_UP_PROVIDER: baseProvider(request.provider) } }, directory, clientEntry(), paseoHome, recovery, process.env, brief, root, overseer, providers) as R;
   };
   let compacted = false; let memoryWatch: { stop(): void } | null = null;
@@ -1572,12 +1575,12 @@ export default function contribute(host: PluginServerContext) {
   });
   const followSettings = async () => {
     const state = await store.snapshot();
-    return { enable_follow_every: followsEvery(state), enable_auto_sends_default: autoSendsByDefault(state), activeWindowDays: state.activeWindowDays ?? DEFAULT_ACTIVE_WINDOW_DAYS, maxAutoSends: state.maxAutoSends ?? DEFAULT_MAX_AUTO_SENDS,
+    return { enable_follow_every: followsEvery(state), enable_auto_sends_default: autoSendsByDefault(state), activeWindowDays: state.activeWindowDays ?? DEFAULT_ACTIVE_WINDOW_DAYS, maxAutoSends: state.maxAutoSends ?? DEFAULT_MAX_AUTO_SENDS, archive_review: state.archive_review ?? null, review_blocked: await archiveReview.blocked().then(why => why && `${why}.`, () => null),
       workspaces: state.workspaces.filter(w => !w.archived).map(w => ({ id: w.id, title: w.title, enable_tracking: w.enable_tracking, enable_auto_sends: w.enable_auto_sends, optedOut: optedOut(state, w.id), dormant: !!w.dormant, parked: !!state.autoSendsParked?.includes(w.id) }))
         .sort((a, b) => a.title.localeCompare(b.title) || a.id.localeCompare(b.id)) };
   };
   handle(rpc.followSettingsRpc, async () => { await requireReady(); return followSettings(); });
-  handle(rpc.setFollowSettingsRpc, async ({ enable_follow_every, enable_auto_sends_default, activeWindowDays, maxAutoSends, workspace, workspaces }) => {
+  handle(rpc.setFollowSettingsRpc, async ({ enable_follow_every, enable_auto_sends_default, activeWindowDays, maxAutoSends, archive_review, workspace, workspaces }) => {
     await requireReady();
     // One write for one workspace's exception or several (`workspaces`, Settings' "Change N followed").
     const changes = oneChangePerWorkspace([...workspace ? [workspace] : [], ...workspaces ?? []]);
@@ -1585,6 +1588,7 @@ export default function contribute(host: PluginServerContext) {
     await store.mutate(state => {
       if (activeWindowDays !== undefined) state.activeWindowDays = activeWindowDays;
       if (maxAutoSends !== undefined) state.maxAutoSends = maxAutoSends;
+      if (archive_review === null) delete state.archive_review; else if (archive_review) state.archive_review = archive_review;
       if (enable_follow_every !== undefined) state.enable_follow_every = enable_follow_every;
       if (enable_auto_sends_default !== undefined) state.enable_auto_sends_default = enable_auto_sends_default;
       // Follow on starts tracking here, with its default Auto-send, so the reply holds the choice (server/follow-choices.ts).
@@ -1595,6 +1599,7 @@ export default function contribute(host: PluginServerContext) {
     if (follows.length) void (async () => {
       for (const { workspaceId, choice } of follows) await engine.activate(workspaceId, { choice }).catch(e => { if (!(e instanceof Error && e.message === FOLLOW_TURNED_OFF)) console.warn(`[follow-up] activating ${workspaceId} after the reply failed: ${e instanceof Error ? e.message : String(e)}`); });
     })();
+    if (archive_review !== undefined) { await archiveReview.settingChanged(); await writeBriefState().catch(() => undefined); }
     if (changes.length === 1) void engine.nudge(changes[0]!.workspaceId); else void engine.nudge(undefined);
     return followSettings();
   });
@@ -2374,6 +2379,7 @@ export default function contribute(host: PluginServerContext) {
   });
   // telegram_send (docs/channels.md#outbound): to a paired person (by name, else whoever wrote last, else the only
   // one), once per key. A reply to it goes to the Assistant, with what it answers.
+  handle(rpc.telegramTokenRpc, async ({ text }) => ({ paste: await telegram.paste(text), status: await telegram.status() }));
   handle(rpc.telegramSendRpc, async ({ text, key, to, images }, context) => {
     const paired = await telegram.chats();
     if (!paired.length) throw new Error("Nobody is paired on Telegram yet. telegram_act { action: \"pair\" } makes a code.");
@@ -2407,6 +2413,7 @@ export default function contribute(host: PluginServerContext) {
     onMessage: async m => (await slackInbound()).message(m), onPress: async p => (await slackInbound()).press(p),
     ffmpeg: () => slackFfmpegReady(), suggestName: gitFirstName,
     onPaired: async m => (await slackInbound()).greet(m),
+    dm: async () => await slackInboundKept?.dm() ?? null, // a status read never builds the inbound part
   }));
   // Voice clips (docs/channels.md#slack-voice): ffmpeg for AAC, checked on first need and kept; a decoder pool of the line's own.
   let slackFfmpegMade: Promise<import("./server/slack-voice").Ffmpeg> | null = null;
@@ -3144,7 +3151,8 @@ export default function contribute(host: PluginServerContext) {
   // The Needs-you number the pill shows (useHomeCounts: Display's arrangement, raised issues in Needs you), built when read.
   const homeNeedsNow = async (): Promise<number> => {
     const [state, list, paseoList, priorities, settings, context, queue] = await Promise.all([store.snapshot(), inbox.list(), paseoWorkspaces(), priorityStore.read(), inboxSettings(), contextRequests.list(), nobodyOnIt().catch(() => undefined)]);
-    const raised = raisedLeads(countedAlerts(await homeAlerts().catch(() => [])), queue?.needs ?? []);
+    // Read by the Assistant (daily_message), which may be answering from outside: the archive review isn't in it.
+    const raised = raisedLeads(countedAlerts(await homeAlerts().catch(() => [])).filter(a => !isArchiveReview(a)), queue?.needs ?? []);
     const model = buildHome({ rows: list.rows, tracked: state.workspaces.filter(w => w.enable_tracking), paseo: paseoList, now: Date.now(), sort: (settings as { home_sort?: SortMode }).home_sort, priorities, questions: context, raised: raised.length });
     const byPaseo = new Map(paseoList.map(w => [w.id, w]));
     return needsNow(model, parseHomeView((settings as { home_view?: unknown }).home_view), id => byPaseo.get(id));
@@ -3243,7 +3251,7 @@ export default function contribute(host: PluginServerContext) {
     const [me, file, updates] = await Promise.all([selfInstall(), versions.read(), updatesStore.read()]);
     return demoOverride(directory, "release-notes", releaseNotesViewSchema, { version: me.version, name: me.name ?? PLUGIN_NAME, installKind: me.installKind, previous: file.previous ?? null, updatedAt: file.startedAt ?? null, hostSeen: file.hostSeen ?? null, enable_whats_new: updates.enable_whats_new !== false, notes: me.notes, releases: me.releases });
   };
-  handle(rpc.releaseNotesRpc, async () => releaseNotesView());
+  handle(rpc.releaseNotesRpc, async ({ start }) => { const view = await releaseNotesView(); return start ? { ...view, notes: versionsOnly(view.notes) } : view; });
   handle(rpc.whatsNewSeenRpc, async ({ version }) => { await versions.seen(version); return releaseNotesView(); });
   // Settings -> General: see server/updater.ts. The registry snapshot lives in registry.json; installs run detached.
   const registry = new RegistryChecker({ packageName: "paseo-follow-up", fetch: (url, init) => fetch(url, init),
@@ -3738,7 +3746,8 @@ export default function contribute(host: PluginServerContext) {
     const [state, list, paseoList, priorities, settings, context, queue, kept, clock] = await Promise.all([store.snapshot(), inbox.list(), paseoWorkspaces(), priorityStore.read(), inboxSettings(),
       contextRequests.list(), nobodyOnIt().catch(() => undefined), ranker?.calendarToday(now).catch(() => null) ?? Promise.resolve(null), briefClock()]);
     const tracked = state.workspaces.filter(w => w.enable_tracking);
-    const home = await homeAlerts().catch(() => []);
+    // The archive review stays on its card: nothing about it goes into the day's message (review-stays-on-its-card).
+    const home = (await homeAlerts().catch(() => [])).filter(a => !isArchiveReview(a));
     const raised = raisedLeads(countedAlerts(home), queue?.needs ?? []);
     const model = buildHome({ rows: list.rows, tracked, paseo: paseoList, now, sort: (settings as { home_sort?: SortMode }).home_sort, priorities, questions: context, raised: raised.length });
     const since = lastWorkdayEnd(now);
@@ -4052,7 +4061,7 @@ export default function contribute(host: PluginServerContext) {
   // Its x hides it for two weeks (the-still-needed-row-can-be-hidden); still_needed keeps listing the tasks meanwhile.
   const stillNeededRows = async () => { const now = Date.now(); const row = await stillNeededRow(await stillNeededSaved(now), now, stillNeededTasks); return row ? [row] : []; };
   // The invite goes last: a suggestion, after every row that needs the developer, and no count includes it (countedAlerts).
-  const homeRows = async () => [...agentApprovals.rows(), ...await stillNeededRows().catch(() => []), ...await alerts.homeRows(), ...await sourcesInvite().catch(() => [])];
+  const homeRows = async () => [...agentApprovals.rows(), ...await stillNeededRows().catch(() => []), ...await archiveReviewRows().catch(() => []), ...await alerts.homeRows(), ...await sourcesInvite().catch(() => [])];
   // everything-in-needs-you-takes-a-reply: who a Reply can reach, and each Home row stamped with whether somebody can answer it.
   const replyAssistant = async () => overseer && await overseerOn() ? (await overseer.state().catch(() => null))?.agentId ?? null : null;
   const replyAlive = (id: string) => { const a = gateway.directory.cached(id); return !!a && !a.archivedAt; };
@@ -4157,23 +4166,9 @@ export default function contribute(host: PluginServerContext) {
   // your-settings-are-the-same-on-every-host (invariant 481, server/settings-sync.ts): each store as flat fields with
   // stamps; the app reads them (follow.settings-sync, follow.settings-feed) and writes each field's newest value to
   // the copies that differ (follow.settings-sync-apply). Workers never reach each other.
-  let reposAt = 0, reposRead: Promise<{ repoOf: Map<string, string>; idsOf: Map<string, string[]> }> | null = null;
-  const projectRepos = () => {
-    if (!reposRead || cacheAge(Date.now(), reposAt) > PROJECT_REPOS_MS) {
-      reposAt = Date.now();
-      // Dispatch's own project read (one gitProjectRepo reader, a-source-names-its-own-repo-and-holder).
-      reposRead = (async () => {
-        const repoOf = new Map<string, string>(), idsOf = new Map<string, string[]>();
-        for (const p of await dispatchProjects().catch(() => [])) {
-          if (!p.repo) continue;
-          const key = repoKey(p.repo);
-          repoOf.set(p.id, key); idsOf.set(key, [...idsOf.get(key) ?? [], p.id]);
-        }
-        return { repoOf, idsOf };
-      })();
-    }
-    return reposRead;
-  };
+  // Dispatch's own project read (one gitProjectRepo reader, a-source-names-its-own-repo-and-holder). A list that differs
+  // brings back what the sync left out: the app gets the settings again.
+  const projectRepos = new KnownProjects({ read: dispatchProjects, changed: () => { if (!stopped) void settingsFeed.changed(); } }).get;
   const settingsSync = new SettingsSync({
     directory,
     here: () => fleet.record()?.here ?? null,
@@ -4181,7 +4176,7 @@ export default function contribute(host: PluginServerContext) {
     adapters: [
       documentAdapter("display", displayBridge, displayPreferences.schema.parse({}) as Record<string, unknown>),
       documentAdapter("questions", questionsBridge, questionPreferences.schema.parse({}) as Record<string, unknown>),
-      followAdapter(store as never, projectRepos, () => { void engine.nudge(); }),
+      followAdapter(store as never, projectRepos, async () => { void engine.nudge(); await archiveReview.synced().catch(e => console.warn(`[follow-up] archive review: ${e instanceof Error ? e.message : String(e)}`)); }),
       agentsAdapter(agentSettings as never),
       mapStoreAdapter("prWorkflow", { read: () => prWorkflow.read() as never, mutate: fn => prWorkflow.mutate(fn as never), defaults: emptyPrWorkflowConfig() as never, maps: ["repos"] }),
       mapStoreAdapter("reviewers", { read: () => reviewerStore.read() as never, mutate: fn => reviewerStore.mutate(fn as never), defaults: { defaults: [] }, maps: ["repos"] }),
@@ -4426,6 +4421,62 @@ export default function contribute(host: PluginServerContext) {
     gateway.directory.markDirty();
     return { outcomes, line: archiveResultLine(outcomes) };
   });
+  // The weekly archive review (server/archive-review.ts): off unless the developer chose a day and hour.
+  // Its jobs run on Dispatch's provider and model, or the Assistant's when Dispatch has none of its own.
+  const reviewerRole = async () => {
+    const own = await agentSettings.role("dispatch").catch(() => null);
+    const role = !own || own.same ? await agentSettings.role("overseer").catch(() => null) : own;
+    return { provider: role?.provider?.split("/")[0] ?? "claude", model: role?.model || null, thinking: role?.thinking ?? null };
+  };
+  const archiveReview: ArchiveReview = new ArchiveReview({
+    directory,
+    setting: async () => (await store.snapshot()).archive_review ?? null,
+    timeZone: async () => (await briefClock()).timeZone,
+    candidates: async () => (await finishModel()).rows.filter(r => r.finished).map(r => ({ w: r.w, title: r.title })),
+    workspace: async id => (await store.snapshot()).workspaces.find(w => w.id === id) ?? null,
+    agents: async (id, fresh) => (await gateway.directory.read(fresh ? { fresh: "agents" } : undefined)).agents.map(r => r.agent).filter(a => a.workspaceId === id),
+    cwds: id => gateway.workspaceCwds.get(id) ?? [],
+    readGit: w => finishGit.read(w),
+    restoreMcp: id => restoreMcpConfig(gateway.workspaceCwds.get(id) ?? []),
+    refreshPrs: w => engine.readPrsNow(w),
+    locate: chatFile(paseoHome),
+    archive: async id => {
+      if (!api?.workspaces || typeof api.workspaces.archive !== "function") throw new Error("This Paseo can't archive from a plugin; archive from Paseo's sidebar.");
+      const out = await api.workspaces.archive(id) as ArchiveResult;
+      gateway.directory.markDirty();
+      return out;
+    },
+    reviewer: async () => { const { provider } = await reviewerRole(); return { provider, label: providerLabel(provider) }; },
+    // Named outright: a job with no model would take the job runner's own default, the cheapest one.
+    model: async provider => { const { model, thinking } = await reviewerRole(); const id = model ?? (await providerModel(api as unknown as OverseerPaseo, provider)).slice(provider.length + 1); return { model: id === "default" ? "" : id, thinking }; },
+    jobs: aiJobs, background: () => governor.allowsBackground(),
+    onChange: () => feeds.home(), log: line => console.warn(line),
+  });
+  const archiveReviewRows = async (): Promise<Alert[]> => {
+    const review = await archiveReview.view();
+    return review ? [{ source: REVIEW_SOURCE, key: REVIEW_KEY, workspaceId: null, agentId: null, title: reviewTitle(review), detail: null, severity: "warning" as const, action: null, since: review.at, expiresAt: "9999-12-31T00:00:00.000Z", failed: null, review }] : [];
+  };
+  const reviewOn = async () => { await requireReady(); if (!(await store.snapshot()).archive_review) throw new Error("The weekly archive review is off. The developer turns it on in Settings → Following."); };
+  handle(rpc.archiveReviewRpc, async () => { await requireReady(); const setting = (await store.snapshot()).archive_review ?? null; return { setting, review: await archiveReview.view(), evidence: setting ? await archiveReview.evidence() : {} }; });
+  handle(rpc.archiveReviewActRpc, async ({ action, workspaceIds = [] }, context) => {
+    await reviewOn();
+    if (action === "start") return { text: (await archiveReview.ask(actorOf(context).kind === "agent" ? "agent" : "now")).text };
+    if (action === "close" || action === "open") { await archiveReview.close(action === "close"); return { text: action === "close" ? "Hidden. Its open rows come back with the next review." : "Shown again." }; }
+    if (!workspaceIds.length) throw new Error("Name the workspaces: workspaceIds, from archive_review.");
+    if (action === "keep") { const n = await archiveReview.keep(workspaceIds); return { text: `Kept ${n}. Not reviewed again until ${n === 1 ? "it changes" : "they change"}.` }; }
+    const r = await archiveReview.retry(workspaceIds, actorBy(actorOf(context)));
+    return { text: [r.again.length ? `Trying ${r.again.length} the developer picked again.` : "", r.suggested.length ? `${r.suggested.length} marked suggested; nothing archived. Only the developer's click on the card picks a workspace.` : "", r.refused.length ? `${r.refused.length} can't be archived from the review.` : ""].filter(Boolean).join(" ") };
+  });
+  // Served to the app only: never in `handlers`, so no agent tool, run_action, bridge call or approval can reach it.
+  server.handle(rpc.archiveReviewPickRpc, (async ({ review, workspaceIds }: { review: string; workspaceIds: string[] }, context: PluginHandlerContext) => {
+    await reviewOn();
+    if (actorOf(context).kind === "agent") throw new Error("Only the developer's click on the card picks a workspace.");
+    await archiveReview.pick(review, workspaceIds);
+    return { ok: true as const };
+  }) as never);
+  const reviewTimer = setInterval(() => { if (!stopped && !loadError) void archiveReview.tick().catch(() => undefined); }, 60_000);
+  reviewTimer.unref?.();
+  void ready.then(() => { if (!loadError && !stopped) return archiveReview.recover(); }).catch(() => undefined);
   // Settings -> General -> Developer (invariant 470): where reports go. set_report_destination is the same handler, planned.
   handle(rpc.reportDestinationRpc, async () => { await requireReady(); return reportDestinationView(await store.snapshot()); });
   handle(rpc.setReportDestinationRpc, async ({ workspaceId }) => {
@@ -4924,7 +4975,7 @@ export default function contribute(host: PluginServerContext) {
     workspace: async (agentId, native) => {
       const entry = scopes(await store.snapshot(), w => prWorkflow.agentWorkflow(workspaceRepo(w), touchedRepos(w)))[agentId];
       if (!entry || entry.role === "recovery") return null;
-      return agentText.workspaceText({ contributor: entry.role === "contributor", workflow: entry.workflow, native, clientEntry: clientEntry(), bridge, off: agentText.featuresOff(await inboxSettings()) });
+      return agentText.workspaceText({ contributor: entry.role === "contributor", workflow: entry.workflow, native, clientEntry: clientEntry(), bridge, off: agentText.featuresOff(await agentSwitches()) });
     },
     record: (agentId, hash, reason) => promptOffers.opened(agentId, hash, reason),
   };
@@ -5182,6 +5233,7 @@ export default function contribute(host: PluginServerContext) {
     if (secretTimer) clearInterval(secretTimer); missedOpens.stop(); toolsInstance.stop();
     gateway.directory.onAgentsChanged = () => {};
     gateway.directory.onWorkspacesRead = () => {}; workspaceStates.stop();
+    clearInterval(reviewTimer); archiveReview.stop();
     stopped = true; wait.close(); updater.stop(); pluginMove.stop(); governor.stop(); if (timer) clearTimeout(timer); if (aboutTimer) clearTimeout(aboutTimer); if (linkedTimer) clearTimeout(linkedTimer); if (titleTimer) clearTimeout(titleTimer); if (reportTimer) clearTimeout(reportTimer); aiJobs.stop(); inboundKept?.stop(); relayKept?.stop(); void telegram.stop(); void slackKept?.stop(); slackInboundKept?.stop(); slackRelayKept?.stop(); slackVoicePool?.close(); voicePoolKept?.close(); dispatcher.stop(); ranker = null; if (inboxTimer) clearTimeout(inboxTimer); inbox.stop(); fullConversations.stop(); queue.stop(); rpcTiming.stop(); if (hookTimer) clearInterval(hookTimer); clearInterval(ghCommandsTimer); if (dueTimer) clearInterval(dueTimer); if (prsWarmTimer) clearTimeout(prsWarmTimer); memoryWatch?.stop(); displayOff?.(); usageWatch?.close(); removers.forEach(remove => remove());
     // One deadline for every wait (worker-stop-never-waits-on-a-stuck-pass, server/teardown.ts): start-up and the work
     // in flight may be stuck on a daemon or CLI that never answers. Work that ends inside the deadline is saved; what

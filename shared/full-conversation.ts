@@ -26,9 +26,12 @@ const itemOf = (e: RowEntry) => (e.item ?? {}) as Item;
 const isPrompt = (item: Item) => item.type === "user_message" || isAgentNote(item);
 /** How a provider says a /compact failed when its turn ends as if nothing did: Claude Code's own words, Codex, Pi and OMP (a leading "[Error]" or tag aside). */
 const COMPACT_SAID = /^\s*(?:<[^>]+>|\[error\])?\W*(?:error during compaction|compaction (?:failed|error)|(?:failed|could not|unable) to compact|could not compact|conversation too long|(?:no|not enough) messages to compact)\b/i;
-/** What a failed turn leaves behind: Paseo's "[System Error] …" row, and the provider's own reply that only says it is full or couldn't compact. */
-const isErrorRow = (item: Item) => !isStoppedNote(item) && (item.type === "error" || item.type === "assistant_message" && typeof item.text === "string"
-  && (/^\s*\[System Error\]/.test(item.text) || item.text.length < 300 && (conversationFull(item.text) || COMPACT_SAID.test(item.text))));
+/** An error Paseo itself put in the chat: its "[System Error] …" row. */
+const isSystemError = (item: Item) => !isStoppedNote(item) && (item.type === "error" || item.type === "assistant_message" && typeof item.text === "string" && /^\s*\[System Error\]/.test(item.text));
+/** The provider's own reply that only says it is full or couldn't compact. Claude Code can repeat one from an earlier try. */
+const onlySaysSo = (item: Item) => item.type === "assistant_message" && typeof item.text === "string" && item.text.length < 300 && !/^\s*\[System Error\]/.test(item.text) && (conversationFull(item.text) || COMPACT_SAID.test(item.text));
+/** What a failed turn leaves behind. */
+const isErrorRow = (item: Item) => isSystemError(item) || onlySaysSo(item);
 /** a-stopped-prompt-is-not-a-failed-turn: this row is about an earlier message, and the turn it stands in goes on. */
 const isStoppedNote = (item: Item) => (item.type === "error" || item.type === "assistant_message" && typeof item.text === "string" && /^\s*\[System Error\]/.test(item.text)) && refusesNothing(String(item.text ?? ""));
 /** A turn that did nothing but fail to compact, though it may end as completed: the agent finished nothing. */
@@ -41,12 +44,13 @@ const isQuiet = (item: Item) => isErrorRow(item) || isStoppedNote(item) || item.
 
 /**
  * What came of the compaction at `at`. Codex shows a failed one as completed too, with the error right behind it, so
- * with nothing behind it yet it isn't sure.
+ * with nothing behind it yet it isn't sure. Only an error row counts there: the provider's words alone can be an earlier
+ * try's answer, repeated.
  */
 function compactionAt(items: readonly Item[], at: number): "running" | "unsure" | "done" | "failed" {
   if (items[at]!.status === "loading") return "running";
-  const next = items.slice(at + 1).find(i => i.type !== "plugin" && typeof i.pluginId !== "string" && !isStoppedNote(i));
-  return !next ? "unsure" : isErrorRow(next) ? "failed" : "done";
+  const next = items.slice(at + 1).find(i => i.type !== "plugin" && typeof i.pluginId !== "string" && !isStoppedNote(i) && !onlySaysSo(i));
+  return !next ? "unsure" : isSystemError(next) ? "failed" : "done";
 }
 
 /** `id`: the message's own id, stable across reads. `from`: the agent that wrote it; `by`: the ledger's sender. */
@@ -115,7 +119,7 @@ export function compactionResult(entries: readonly RowEntry[], ids?: readonly st
   const ended = after.findIndex(i => i.type === "compaction" && i.status !== "loading"), how = ended < 0 ? null : compactionAt(after, ended);
   if (how === "done" || how === "unsure") return { state: "done", sure: how === "done" };
   // A later message's error is its own.
-  const next = after.findIndex(isPrompt), said = (next < 0 ? after : after.slice(0, next)).find(isErrorRow) ?? (how === "failed" ? after.slice(ended + 1).find(isErrorRow) : undefined);
+  const next = after.findIndex(isPrompt), said = how === "failed" ? after.slice(ended + 1).find(isSystemError) : (next < 0 ? after : after.slice(0, next)).find(isErrorRow);
   if (said) return { state: "failed", reason: String(said.text ?? "The provider refused it.").replace(/^\s*\[System Error\]\s*/, "").trim().slice(0, 300) };
   return { state: "running" };
 }

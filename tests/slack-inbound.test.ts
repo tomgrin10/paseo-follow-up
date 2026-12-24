@@ -207,7 +207,7 @@ test("slack inbound: another app's state never carries over", async t => {
   await r.inbound.message(m);
   await until(() => r.delivered.length === 1, "delivered");
   r.setApp("appkey2");
-  assert.equal(await r.inbound.dm(), DM);
+  assert.equal(await r.inbound.dm(), null, "that DM is with the other app");
   await assert.rejects(r.inbound.reply("x", "k", { kind: "assistant" }), /hasn't written/);
 });
 
@@ -351,4 +351,25 @@ test("slack inbound: messages collected under one app never merge with the next 
   await r.inbound.message(two);
   await until(() => r.delivered.length === 2, "two batches");
   assert.deepEqual(r.delivered.map(d => d.key).sort(), [`slack:appkey1:${DM}:${one.ts}-${one.ts}`, `slack:appkey2:D0ACMEDM02:${two.ts}-${two.ts}`]);
+});
+
+test("slack-link-opens-the-chat: the DM is only this app's and this member's, and a state from before members were kept still counts", async t => {
+  const fake = await fakeSlack(); t.after(() => fake.close());
+  let member: string | null = null;
+  const r = await rig(t, fake, { member: () => member });
+  await r.inbound.message(msg("hello"));
+  assert.equal(await r.inbound.dm(), null, "no member: nobody's DM");
+  member = FAKE_DEVELOPER;
+  await r.inbound.message(msg("hello again"));
+  assert.equal(await r.inbound.dm(), DM);
+  r.setApp("appkey2");
+  assert.equal(await r.inbound.dm(), null, "another app: that DM isn't with it");
+  r.setApp("appkey1");
+  assert.equal(await r.inbound.dm(), DM, "asking changed nothing");
+  await until(() => r.delivered.length > 0, "delivered");
+  r.inbound.stop();
+  const file = join(r.dir, "slack", "inbound.json"), saved = JSON.parse(await readFile(file, "utf8"));
+  delete saved.member; await writeFile(file, JSON.stringify(saved));
+  const again = r.make(); t.after(() => again.stop());
+  assert.equal(await again.dm(), DM);
 });
