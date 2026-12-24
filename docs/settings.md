@@ -81,7 +81,8 @@
   when absent) or `tree`. The pane's List / Tree switch writes it; `set_display` sets it with
   `{ values: { prs_files_view: "tree" } }` ([prs](prs.md#the-pull-requests-page)).
 - **Choices kept on Follow-up's pages** are the Display field `view_choices` (invariant 500, `shared/view-choices.ts`,
-  `client/view-choice.ts`): the Pull requests page's repository (`prs_repo`) and its List / Stats tab (`prs_view`), PR
+  `client/view-choice.ts`): the Pull requests page's repository (`prs_repo`) and its List / Stats tab (`prs_view`), whether it hides
+  Paseo's own sidebar (`prs_sidebar`), PR
   stats' period (`stats_period`) and sort (`stats_sort`), and Follow-up activity's period (`usage_period`). Each is
   absent until the developer picks one, saved on the host so a reload, an update or another device opens the page the
   way it was left. A link's own params (a repository, a period, a sort) apply to that visit only and never write here,
@@ -203,7 +204,7 @@ follow the Display feed, so a switch flipped anywhere takes effect live without 
 | Progress runs | agents.json `enable_outside_runs` | `progress:read` |
 | Issue triage (id `issues`) | Display `enable_issues`, top of its section in Settings → Pull requests; **off by default** | `issues:read` (the Issues tab's read, every decision and Undo: zero GitHub issue reads while off, invariant 1012), `issues:tab` (the tab); tools `triage_issues`, `decide_issue` ([prs.md](prs.md#issues)) |
 | Wait for background jobs | agents.json `enable_wait` | `wait:run` |
-| Coordination tips | agents.json `enable_coordination_tips`, Settings → Agents under Wait for background jobs | `coordination:note` (the tip in `update_obligation`'s reply), `coordination:load` (the load line in `sync_workspace`'s reply; task owners, quiet hand-offs and the load counts stay on, [workspaces.md](workspaces.md#tasks-obligations)) |
+| Coordination tips | agents.json `enable_coordination_tips`, Settings → Agents under Wait for background jobs | `coordination:note` (a file several pieces of work change, in `update_obligation`'s reply), `coordination:how-to` (the how-to when a main agent runs a second agent), `coordination:load` (the load line in `sync_workspace`'s reply; task owners, quiet hand-offs and the load counts stay on, [workspaces.md](workspaces.md#tasks-obligations)) |
 
 - **One switch, one write path.** Settings (`FeatureSwitch`, the first card of the feature's section, with
   `FeatureBody` muting the rest while it's off, but not while anything inside is live: a recording's bar raises
@@ -303,7 +304,7 @@ category, not only the open tab (invariant 268, `every-setting-is-findable`).
   `shared/settings-agent.mjs`; the client never imports either. A help text written in a screen fails
   `tests/settings-help-once.test.ts` with its file and line: put its words in `shared/text/settings.ts` and read them
   with `tr("settings.…")`. 2026-12-21: 86 help texts (about 11 KB, ~4 KB gzip) were in the compiled client twice.
-- **Matching** (`shared/settings-search.mjs`) is the one matcher every search uses (`tokenMatch`, `shared/match.mjs`):
+- **Matching** (`shared/settings-search.mjs`) is the one matcher every search uses (`tokenMatch`, `shared/workspace-search/`):
   every word must match the label, the section, a choice, a plain synonym (`SYNONYMS`, keyed by index id), the hint or
   the category, by word, prefix, one typo or inside a word. "turn off", "enable", "the" and the like are optional and
   lift switches. A label match ranks first, then section, choices and synonyms, then hint and category.
@@ -399,13 +400,13 @@ First, pick where it lives:
   Models, AI priority, shipping, reviewer lists, cards and the pill are Settings only.
 - **Works well with** (`works-well-with-is-optional`, invariant 917): setup's last step (`works`) and Settings →
   General show one list, `WorksWellList` (`client/works-well.tsx`), of the Paseo plugins Follow-up recommends:
-  Navigator (`paseo-switcher`) and Smart Session (`smart-session`), `WORKS_WELL` in `shared/works-well.ts`. One card per
+  Navigator (`paseo-switcher`), Smart Session (`smart-session`) and MCP Proxy (`paseo-mcp-proxy`, by lerenn, not offered before Paseo 0.17, nor while the version in Paseo's list can't be installed: `server/listed-plugin.ts`), `WORKS_WELL` in `shared/works-well.ts`. One card per
   plugin that isn't installed: its icon and name, what it adds with Follow-up (worded from its own README), its state
   (`absent`, `installing`, `installed`, `unknown`: an unreadable plugin list is never absent) and Install, which is
-  Paseo's own plugin install of its npm package (`installPluginSource`, the path Send to Paseo's Install takes), or, only
-  where this Paseo can't, the `paseo plugin install npm:<package>` command. No state line for a plain absent card. A plugin already installed when the list opened never shows;
+  Paseo's own plugin install of its npm package, or of its reviewed copy in Paseo's plugin list (`installPluginSource`, the path Send to Paseo's Install takes), or, only
+  where this Paseo can't, the `paseo plugin install <source>` command. No state line for a plain absent card. A plugin already installed when the list opened never shows;
   one installed from it reads Installed until the page closes (`worksWellCards`). The step is in the list only while
-  one plugin isn't installed (`setupSteps`), so setup counts 1 of 5, or 1 of 4 when both are there; a saved `works`
+  one plugin isn't installed (`setupSteps`), so setup counts 1 of 5, or 1 of 4 when all are there; a saved `works`
   step whose page left resumes on Send to Paseo (`stepOn`). Settings' section goes the same way. The worker reads
   Paseo's shared plugin list (`server/works-well.ts`, 10 s cache, answers within 300 ms) only when the list is on
   screen, every 2 s only while an install it started runs; nothing is in Needs you, Home or a notice. Agents:
@@ -433,11 +434,11 @@ First, pick where it lives:
   step is its welcome page (the logo, the pitch, four features, Set up Follow-up, a quiet What's new link), the one
   step follows with "2 of 2" and a progress rule, and Finish shows a done page. `SetupGate` (`client/setup-gate.tsx`)
   draws it on whichever surface mounts first (Home, the panel, the sidebar item), once per app session. Close puts it
-  away on every device (`set-onboarding` `close`; the older per-device `follow-up.setup.closed` view key is still read
-  and told to the host once): setup stays on its step and Home shows "Finish setup" (`start`), which opens it there.
+  away on every device (`set-onboarding` `close`), and only this host's setup: nothing about it is kept on the device,
+  whose storage every host shares (`setup-close-is-one-hosts`). Setup stays on its step and Home shows "Finish setup" (`start`), which opens it there.
   Setup ending or Set up again clears the Close.
 - **Setup never shows twice** (`setup-never-shows-twice`, invariant 244): the gate decides nothing while the host's view
-  or this device's saved Close is unknown. A finished or skipped setup reopens only on `restart` (recorded as
+  is unknown. A finished or skipped setup reopens only on `restart` (recorded as
   `reopenedAt`); `start` never reopens it, and Close on a reopened setup puts it back as it was (`reopenedFrom`). The worker logs every status change with its action, and repairs once a
   settled record left on its welcome page with no recorded restart (`repairReopened`). The rules are
   `shared/setup-popup.ts`; the frame, welcome and done pages are `client/setup-dialog.tsx`; the session (which surface

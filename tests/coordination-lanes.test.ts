@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { bandNote, COORDINATION, hotFilesLine, hotNote, hotWhere, lanesOf, normPath, overlaps } from "../shared/coordination";
-import { BAND_NOTES, fieldNotes, hotFileLine, touchesNote } from "../shared/agent-text.mjs";
+import { COORDINATION, hotFilesLine, hotNote, hotWhere, lanesOf, normPath, overlaps } from "../shared/coordination";
+import { fieldNotes, hotFileLine, touchesNote } from "../shared/agent-text.mjs";
 import { updateObligation } from "../server/obligations";
 import { FILES_FIELD, keptFiles, needsFiles, parsePr } from "../server/github";
 import { listEntry } from "../shared/list";
@@ -87,14 +87,11 @@ test("coordination-lanes-follow-files: a hot file is in 3+ open PRs and tasks, e
   assert.equal(hotFileLine("AGENTS.md", "4 open PRs"), "AGENTS.md is in 4 open PRs: give its edits to one owner, or land them in one PR after the rest.");
 });
 
-test("coordination-lanes-follow-files: the write's note names a file once, when it turns hot or with the band tip", () => {
+test("coordination-lanes-follow-files: the write's note names a file once, when it turns hot", () => {
   const was = [{ path: "AGENTS.md", prs: 3, tasks: 0 }];
   const now = [...was, { path: "docs/list.md", prs: 2, tasks: 1 }];
-  assert.equal(hotNote(was, now, false)?.path, "docs/list.md", "turned hot with this write");
-  assert.equal(hotNote(now, now, false), null, "already hot: nothing again");
-  assert.equal(hotNote(now, now, true)?.path, "AGENTS.md", "the band tip names the hottest");
-  assert.equal(bandNote(2, 3), BAND_NOTES.team, "the band note's rule is unchanged; it's fed lanes now");
-  for (const note of Object.values(BAND_NOTES)) assert.match(note, /groups that touch different files/);
+  assert.equal(hotNote(was, now)?.path, "docs/list.md", "turned hot with this write");
+  assert.equal(hotNote(now, now), null, "already hot: nothing again");
 });
 
 test("coordination-lanes-follow-files: touches are stored, kept and cleared by update_obligation", () => {

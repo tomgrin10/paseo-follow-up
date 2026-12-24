@@ -9,7 +9,10 @@
    the Stop hook (Claude Code, Codex) and the turn-end event (every other provider) pass the facts they can see, and
    exactly one of them acts for any agent. One delivery path: on Paseo 0.17 every provider's session text, the workspace
    instructions included, is in its system prompt (the hook adds none of it, and nothing after a compaction or resume);
-   a changed workspace text reaches the agent once, in its next Follow-up tool result or the hook's next prompt. Rules
+   a changed workspace text reaches the agent once, in its next Follow-up tool result or the hook's next prompt. It
+   counts as given only when a session launched with it or it was said, never because an open returned it (a plugin
+   reload's re-attach keeps only the tools); while that isn't certain it is said once more
+   (`tests/prompt-offers.test.ts`). Rules
    that matter only when a field is set come in the reply of the call that sets it (invariant 208).
    One rule for "changed" (`sync-only-after-a-changing-turn`): the sync check applies only after a turn that called a
    tool that isn't Follow-up's, an ask or read-only (`readOnlyCall`: `READ_ONLY_TOOL`, a closed list: ToolSearch, Read,

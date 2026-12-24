@@ -4,6 +4,7 @@ import { z } from "zod";
 import { compareVersions, type Channel } from "./version";
 import { INSTALL_KINDS, releaseNoteSchema as noteSchema, type InstallKind } from "./changelog";
 import { lazySchema } from "./lazy-schema";
+import { dateText } from "./kept-intl";
 export type { InstallKind } from "./changelog";
 
 /**
@@ -98,7 +99,7 @@ const clock = (at: number, now: number) => {
   const hm = `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
   const sameDay = d.toDateString() === n.toDateString();
   const tomorrow = new Date(n.getFullYear(), n.getMonth(), n.getDate() + 1).toDateString() === d.toDateString();
-  return sameDay ? hm : tomorrow ? `${hm} tomorrow` : `${hm} on ${d.toLocaleDateString(undefined, { day: "numeric", month: "short" })}`;
+  return sameDay ? hm : tomorrow ? `${hm} tomorrow` : `${hm} on ${dateText(d, undefined, { day: "numeric", month: "short" })}`;
 };
 const channelName = (c: Channel) => c === "beta" ? "Beta" : "Stable";
 
@@ -146,7 +147,7 @@ export function statusCopy(view: UpdatesView, now: number): StatusCopy {
     case "available":
       if (view.mode === "auto") return { icon: "CircleArrowUp", tone: "muted", title: `Update available: ${p.version}`, detail: "Installs at the next quiet moment, when no agent is using Follow-up.", primary: null, secondary: ["install", "check"] };
       return { icon: "CircleArrowUp", tone: "warning", title: `Update available: ${p.version}`,
-        detail: view.mode === "off" ? "Automatic updates are off." : `${p.publishedAt ? `Released ${new Date(p.publishedAt).toLocaleDateString(undefined, { day: "numeric", month: "short" })}. ` : ""}Installing reloads Follow-up for a few seconds.`,
+        detail: view.mode === "off" ? "Automatic updates are off." : `${p.publishedAt ? `Released ${dateText(new Date(p.publishedAt), undefined, { day: "numeric", month: "short" })}. ` : ""}Installing reloads Follow-up for a few seconds.`,
         primary: "install", secondary: ["check"] };
     case "waiting": {
       const why = p.busy ? `${p.busy[0]!.toUpperCase()}${p.busy.slice(1)}.` : p.idleAt ? `Waiting for 5 idle minutes (${inAbout(p.idleAt - now)} left).` : "Waiting for 5 idle minutes.";

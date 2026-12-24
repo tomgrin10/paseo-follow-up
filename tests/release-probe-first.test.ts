@@ -288,8 +288,9 @@ test("one probe per head: --start by hand always runs a new probe, never dedupli
 });
 
 test("a-release-probe-goes-first: the probes' own token cancels nothing; the judge's file has one job that may start a round", async () => {
+  // The jobs that run the trees under test: scale-probe.yml's last job may start the judge, and checks out nothing.
   for (const f of ["scale-probe.yml", "scale-planted.yml"]) {
-    assert.doesNotMatch(await readFile(`.github/workflows/${f}`, "utf8"), /actions: write/, `${f}: its token can't cancel a run`);
+    assert.doesNotMatch((await readFile(`.github/workflows/${f}`, "utf8")).split("\n  judge:")[0]!, /actions: write/, `${f}: its token can't cancel a run`);
   }
   const judge = await readFile(".github/workflows/scale-drift-judge.yml", "utf8");
   assert.equal(judge.match(/actions: write/g)?.length, 1);

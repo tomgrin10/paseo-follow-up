@@ -1,5 +1,6 @@
 import { MIN_N, type Period } from "./pr-stats";
 import { statsWaitWords, type PrStatsOutput } from "./pr-stats-settings";
+import { dateText } from "./kept-intl";
 
 /**
  * The PR stats page's words and orders (docs/pr-stats.md#the-page), pure so tests read them without a renderer. The
@@ -76,7 +77,7 @@ export function columnMax(people: readonly Person[]): Record<SortKey, number> {
   const max = (key: SortKey) => Math.max(0, ...people.map(p => cellValue(p, key) ?? 0));
   return { opened: max("opened"), merged: max("merged"), wait: max("wait"), reviews: max("reviews"), turnaround: max("turnaround") };
 }
-const day = (s: number, timeZone: string, o: Intl.DateTimeFormatOptions) => { try { return new Date(s * 1000).toLocaleDateString("en-US", { ...o, timeZone }); } catch { return new Date(s * 1000).toISOString().slice(0, 10); } };
+const day = (s: number, timeZone: string, o: Intl.DateTimeFormatOptions) => { try { return dateText(new Date(s * 1e3), "en-US", { ...o, timeZone }); } catch { return new Date(s * 1e3).toISOString().slice(0, 10); } };
 /** What the period covers, in the zone: "Sun, Jan 11 – now" (the week's real first day), "Jan 4 – Jan 10". */
 export function rangeWords(out: Pick<PrStatsOutput, "period" | "range" | "timeZone">): string {
   const from = day(out.range.start, out.timeZone, { weekday: "short", month: "short", day: "numeric" });

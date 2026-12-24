@@ -3,7 +3,9 @@ import { join } from "node:path";
 import { writeFileAtomic } from "./atomic-write";
 import { backoffMs, channelInput, type ChannelTarget, type Forward } from "../shared/channel";
 import { LineNotes } from "./line-notes";
-import { MemberChanged, MissingFilesScope, type SlackClip, type SlackMessage, type SlackPress } from "./slack";
+import { failedLines, imageNames, imagesFit, inOrder, ITEM_IMAGES, LineImages, type LineImage, type LineImagesOptions, type Picture } from "./line-images";
+import type { ImageRef } from "../shared/images";
+import { MemberChanged, MissingFilesScope, NoFileAccess, NotSlackFile, type SlackClip, type SlackMessage, type SlackPress } from "./slack";
 import { NeedsFfmpeg } from "./slack-voice";
 import { UnreadableVoice, type VoiceResult } from "./telegram-voice";
 import { worthRetry, type SlackApi, type SlackBlock } from "./slack-api";
@@ -21,8 +23,10 @@ import { slackText } from "./slack-text";
  *   journal. A batch is frozen before its first try and goes again unchanged under the same key
  *   (`slack:<app>:<dm>:<first ts>-<last ts>`); the receiver's queue takes each key once. The state is per app.
  * - **Nothing disappears without a word (invariant 1282).** A forwarded message goes whole, marked as someone else's
- *   words, and never answers a decision. A part that can't be delivered (an image, a file, an unknown kind) gets one line
- *   in the thread naming it, saved with the message and sent until Slack takes it.
+ *   words, and never answers a decision. A part that can't be delivered (a file, an image Slack won't serve, an unknown kind) gets
+ *   one line in the thread naming it, saved with the message and sent until Slack takes it.
+ * - **Images** are fetched while the batch waits (server/line-images.ts) and go with it to the agent: `inbound.json` keeps
+ *   what to fetch, then only the stored files' refs, so a restart goes on where it was.
  */
 
 export type SlackInboundOptions = {
@@ -38,8 +42,10 @@ export type SlackInboundOptions = {
   /** The Web API with the kept bot token, or null when not connected. */
   /** `member`: who a send is for, checked by the line under its own lock right before the request goes. */
   withApi: <T>(fn: (api: SlackApi) => Promise<T>, member?: string | null) => Promise<T | null>;
-  /** One batch to its target, idempotent by `key`. */
-  deliver: (target: ChannelTarget, text: string, key: string) => Promise<void>;
+  /** One batch to its target, idempotent by `key`, with its images. `noImages`: who can't take them, so the words went alone. */
+  deliver: (target: ChannelTarget, text: string, key: string, images: ImageRef[]) => Promise<{ noImages: string } | void>;
+  /** Where fetched images are kept, and one's bytes from Slack; absent, an image is named as not delivered. */
+  images?: Pick<LineImagesOptions, "store" | "load" | "ms">;
   /** The hook every outgoing text passes through (the tokens always cut out). Null drops it. */
   filter?: (text: string) => string | null | Promise<string | null>;
   /** Decisions sent here (server/telegram-decisions.ts as ChannelDecisions): a press, and typed answers they claim. */
@@ -64,7 +70,7 @@ export type SlackInboundOptions = {
 };
 
 /** `app` and `dm`: the conversation it came from, so a batch never mixes two apps' messages. */
-type Item = { key: string; ts: string; root: string; text: string; at: number; target: ChannelTarget; kind?: "text" | "voice"; seconds?: number; transcribing?: SlackClip; app?: string | null; dm?: string; forwards?: Forward[]; undelivered?: string[] };
+type Item = { key: string; ts: string; root: string; text: string; at: number; target: ChannelTarget; kind?: "text" | "voice"; seconds?: number; transcribing?: SlackClip; app?: string | null; dm?: string; forwards?: Forward[]; undelivered?: string[]; /** Its images: still to fetch, then stored. */ fetching?: Picture[]; images?: LineImage[] };
 /** A line to the developer that must not get lost: for this member, in this DM, on this app only. */
 type Note = { key: string; dm: string; root: string; text: string; member: string | null; app: string | null };
 type Batch = { key: string; target: ChannelTarget; items: Item[] };
@@ -137,7 +143,11 @@ export class SlackInbound {
   private failures = 0;
   private flushing: Promise<unknown> = Promise.resolve();
   private stopped = false;
+  /** Ends every clip in progress when the line stops; each stays saved as transcribing. */
+  private readonly stopping = new AbortController();
   private readonly notes: LineNotes<Note>;
+  private readonly pictures: LineImages | null;
+  private readonly fetches = new Set<string>();
   private readonly now: () => number;
   private readonly quietMs: number;
   private readonly firstMs: number;
@@ -149,6 +159,12 @@ export class SlackInbound {
     this.firstMs = Math.min(o.firstMs ?? FIRST_MS, this.quietMs);
     this.retryMs = o.retryMs ?? 5_000;
     this.transcribeMs = o.transcribeMs ?? TRANSCRIBE_MAX_MS;
+    this.pictures = o.images ? new LineImages({
+      ...o.images, retryMs: this.retryMs, log: line => o.log?.(`slack: ${line}`),
+      final: error => error instanceof MissingFilesScope || error instanceof NoFileAccess || error instanceof NotSlackFile,
+      why: error => error instanceof MissingFilesScope ? slackText.imageNeedsScope : error instanceof NoFileAccess ? slackText.imageNoAccess
+        : error instanceof NotSlackFile ? slackText.imageElsewhere : slackText.imageFetchFailed(String((error as Error)?.message ?? error)),
+    }) : null;
     this.notes = new LineNotes<Note>({
       list: async () => (await this.read()).notes ?? [], retryMs: this.retryMs, log: line => o.log?.(`slack: ${line}`),
       // A member who changed while it was on its way gets nothing: that refusal is final too.
@@ -167,17 +183,19 @@ export class SlackInbound {
   /** Resume after a start: frozen batches go again, collected ones wait out their quiet. */
   async start(): Promise<void> {
     const s = await this.read();
-    for (const item of s.items) if (item.transcribing) this.clip(item.key);
+    for (const item of s.items) { if (item.transcribing) this.clip(item.key); if (item.fetching) this.fetch(item.key); }
     if (s.batches.length) void this.flush(false); else this.schedule();
     if (s.notes?.length) this.notes.kick();
   }
 
   stop(): void {
     this.stopped = true;
+    this.stopping.abort();
     if (this.timer) clearTimeout(this.timer);
     if (this.retryTimer) clearTimeout(this.retryTimer);
     this.timer = this.retryTimer = null;
     this.notes.stop();
+    this.pictures?.stop();
   }
 
   /** The developer's DM (the socket's journal: a throw retries it, so everything is saved first). */
@@ -185,12 +203,20 @@ export class SlackInbound {
     if (!await this.isMember(m.user)) return;
     const text = m.text.trim();
     const forwards = m.forwards ?? [], clip = m.clip && this.o.transcribe ? m.clip : null;
-    const undelivered = [...(m.undelivered ?? []), ...(m.clip && !clip ? ["a voice clip"] : [])];
+    const pictures = this.pictures ? m.pictures ?? [] : [];
+    const undelivered = [...(m.undelivered ?? []), ...(this.pictures ? [] : (m.pictures ?? []).map(p => p.words)), ...(m.clip && !clip ? ["a voice clip"] : [])];
     const missing = slackText.undelivered(undelivered, m.cut);
     const root = m.threadTs ?? m.ts;
-    // Words with a forward or a clip beside them go on whole: only words on their own are an answer to a decision.
-    const decides = !!text && !forwards.length && !clip && !!this.o.decide && await this.o.decide.claims(m.dm, m.threadTs, text);
+    // Words with a forward, a clip or an image beside them go on whole: only words on their own are an answer to a decision.
+    const decides = !!text && !forwards.length && !clip && !pictures.length && !!this.o.decide && await this.o.decide.claims(m.dm, m.threadTs, text);
     const clipKey = `${m.key}:clip`;
+    // One item holds as many images as always fit one message to an agent; the rest follow as items of their own, a
+    // forwarded one still under its forward.
+    const parts: { key: string; fetching?: Picture[]; forwards: Forward[] }[] = [{ key: m.key, forwards, ...(pictures.length ? { fetching: pictures.slice(0, ITEM_IMAGES) } : {}) }];
+    for (let i = ITEM_IMAGES; i < pictures.length; i += ITEM_IMAGES) {
+      const some = pictures.slice(i, i + ITEM_IMAGES), from = [...new Set(some.flatMap(p => p.forward ?? []))];
+      parts.push({ key: `${m.key}:images${i}`, forwards: from.map(f => ({ ...forwards[f]!, text: "", cut: undefined })), fetching: some.map(p => p.forward === undefined ? p : { ...p, forward: from.indexOf(p.forward) }) });
+    }
     const fresh = await this.locked(async () => {
       const s = await this.current();
       const resumed = this.unfinished(s, m.key);
@@ -203,12 +229,12 @@ export class SlackInbound {
       s.dm = m.dm;
       if (decides) { this.begin(s, m.key); await this.save(); return { kind: "letter" as const }; }
       if (missing) this.note(s, m.key, m.dm, root, missing);
-      if (!text && !clip && !forwards.length) { await this.save(); return { kind: "nothing" as const }; }
+      if (!text && !clip && !forwards.length && !pictures.length) { await this.save(); return { kind: "nothing" as const }; }
       const target = (m.threadTs ? s.threads.find(t => t.root === m.threadTs)?.target : null) ?? ASSISTANT;
       const item = { ts: m.ts, root, at: m.at, target, app: s.app ?? null, dm: m.dm };
-      const extra = { ...(forwards.length ? { forwards } : {}), ...(undelivered.length ? { undelivered } : {}) };
-      const words = !!text || forwards.length > 0;
-      if (words) s.items.push({ ...item, key: m.key, text, ...extra });
+      const extra = undelivered.length ? { undelivered } : {};
+      const words = !!text || forwards.length > 0 || pictures.length > 0;
+      if (words) for (const [i, p] of parts.entries()) s.items.push({ ...item, key: p.key, text: i ? "" : text, ...(p.forwards.length ? { forwards: p.forwards } : {}), ...(p.fetching ? { fetching: p.fetching } : {}), ...(i ? {} : extra) });
       if (clip) s.items.push({ ...item, key: clipKey, text: "", kind: "voice", transcribing: clip, ...(words ? {} : extra) });
       s.prevAt = s.lastAt;
       s.lastAt = this.now();
@@ -226,6 +252,7 @@ export class SlackInbound {
     this.notes.kick();
     if (fresh.kind === "nothing") return;
     if (clip) this.clip(clipKey);
+    for (const p of parts) if (p.fetching) this.fetch(p.key);
     this.schedule();
   }
 
@@ -349,21 +376,23 @@ export class SlackInbound {
    */
   private async transcribeItem(key: string): Promise<void> {
     const item = (await this.read()).items.find(i => i.key === key);
-    if (!item?.transcribing || !this.o.transcribe) return;
+    if (!item?.transcribing || !this.o.transcribe || this.stopped) return;
     let result: VoiceResult | null = null, why: string | null = null;
     const abort = new AbortController();
-    let timer: ReturnType<typeof setTimeout> | undefined;
+    let end!: (error: Error) => void;
+    const over = new Promise<never>((_, reject) => { end = error => { abort.abort(); reject(error); }; });
     const minutes = Math.max(1, Math.round(this.transcribeMs / 60_000));
-    const deadline = new Promise<never>((_, reject) => {
-      timer = setTimeout(() => { abort.abort(); reject(new UnreadableVoice(`it took longer than ${minutes} min`)); }, this.transcribeMs);
-      (timer as { unref?: () => void }).unref?.();
-    });
-    try { result = await Promise.race([this.o.transcribe(item.transcribing, abort.signal), deadline]); } catch (error) {
+    const timer = setTimeout(() => end(new UnreadableVoice(`it took longer than ${minutes} min`)), this.transcribeMs);
+    (timer as { unref?: () => void }).unref?.();
+    const stop = () => end(new Error("The line stopped."));
+    this.stopping.signal.addEventListener("abort", stop, { once: true });
+    try { result = await Promise.race([this.o.transcribe(item.transcribing, abort.signal), over]); } catch (error) {
+      if (this.stopped) return; // saved as transcribing: the next start runs it again
       const message = String((error as Error)?.message ?? error);
       why = error instanceof NeedsFfmpeg ? slackText.clipNeedsFfmpeg : error instanceof MissingFilesScope ? slackText.clipNeedsScope
         : error instanceof UnreadableVoice ? slackText.clipUnreadable(/\((.*)\)\.$/.exec(message)?.[1] ?? message) : slackText.clipFailed(message);
       this.o.log?.(`slack: a clip couldn't be transcribed: ${message.slice(0, 200)}`);
-    } finally { clearTimeout(timer); } // the signal aborts only at the deadline: a finished clip's recording stays
+    } finally { clearTimeout(timer); this.stopping.signal.removeEventListener("abort", stop); } // the signal aborts only at the deadline or a stop: a finished clip's recording stays
     for (let attempt = 1; !this.stopped; attempt++) {
       try {
         await this.locked(async () => {
@@ -390,6 +419,45 @@ export class SlackInbound {
     this.schedule(0);
   }
 
+  /** Fetch an item's images unless that already runs here; the batch waits for them, each bounded in time. */
+  private fetch(key: string): void {
+    if (this.stopped || !this.pictures || this.fetches.has(key)) return;
+    this.fetches.add(key);
+    void this.fetchItem(key, this.pictures)
+      .catch(error => this.o.log?.(`slack: fetching images stopped: ${String((error as Error)?.message ?? error).slice(0, 200)}`))
+      .finally(() => this.fetches.delete(key));
+  }
+  /** The item with its images stored; one that couldn't be fetched is named in the thread with why, and to the agent. */
+  private async fetchItem(key: string, pictures: LineImages): Promise<void> {
+    const item = (await this.read()).items.find(i => i.key === key);
+    if (!item?.fetching) return;
+    const { images, failed } = await pictures.get(item.fetching);
+    let kept = false;
+    // Stopping: what's saved still says "fetching", so the next worker fetches again.
+    for (let attempt = 1; !this.stopped && !kept; attempt++) {
+      try {
+        kept = await this.locked(async () => {
+          const s = await this.current(), at = s.items.findIndex(i => i.key === key);
+          if (at < 0) return false;
+          const { fetching: _, ...mine } = s.items[at];
+          const next: Item = { ...mine, ...(images.length ? { images } : {}), ...(failed.length ? { undelivered: [...(mine.undelivered ?? []), ...failed.map(f => f.words)] } : {}) };
+          if (next.text || images.length || next.forwards?.some(f => f.text)) s.items[at] = next; else s.items.splice(at, 1);
+          if (failed.length && mine.dm && s.dm === mine.dm && (mine.app ?? null) === (s.app ?? null)) this.note(s, `${key}:images`, mine.dm, mine.root, slackText.imagesFailed(failedLines(failed)));
+          await this.save();
+          return true;
+        });
+        break;
+      } catch (error) {
+        this.o.log?.(`slack: fetched images couldn't be saved yet: ${String((error as Error)?.message ?? error).slice(0, 200)}`);
+        await new Promise<void>(resolve => { const t = setTimeout(resolve, backoffMs(attempt, { min: this.retryMs, max: 60_000 })); (t as { unref?: () => void }).unref?.(); });
+      }
+    }
+    if (!kept) await pictures.remove(images);
+    if (this.stopped) return;
+    this.notes.kick();
+    this.schedule(0);
+  }
+
   /** The DM and the thread of the developer's newest message (where an answer goes), or null before any. */
   async lastMessage(): Promise<{ dm: string; root: string } | null> {
     const s = await this.read();
@@ -407,7 +475,7 @@ export class SlackInbound {
   }
 
   private schedule(delayMs?: number): void {
-    if (this.stopped || !this.state?.items.length || this.transcribing(this.state)) return; // a clip in transcription reschedules when it ends
+    if (this.stopped || !this.state?.items.length || this.transcribing(this.state)) return; // a clip in transcription, or images on their way, reschedule when they end
     if (this.timer) clearTimeout(this.timer);
     const s = this.state;
     const wait = delayMs ?? Math.max(0, s.lastAt + this.waitFor(s) - this.now());
@@ -415,7 +483,7 @@ export class SlackInbound {
     (this.timer as { unref?: () => void }).unref?.();
   }
 
-  private transcribing(s: State): boolean { return s.items.some(i => i.transcribing); }
+  private transcribing(s: State): boolean { return s.items.some(i => i.transcribing || i.fetching); }
 
   private waitFor(s: State): number {
     const lone = s.items.every(i => i.ts === s.items[0].ts) && /* words with a clip are one message */ s.lastAt - (s.prevAt ?? 0) >= this.quietMs;
@@ -438,10 +506,12 @@ export class SlackInbound {
         for (const item of s.items) {
           const last = out[out.length - 1];
           // One batch is one conversation: the same target, app and DM (an app switched meanwhile never merges).
-          if (last && sameTarget(last.target, item.target) && from(last.items[0]) === from(item)) last.items.push(item);
+          if (last && sameTarget(last.target, item.target) && from(last.items[0]) === from(item) && imagesFit(last.items, item)) last.items.push(item);
           else out.push({ key: "", target: item.target, items: [item] });
         }
         for (const b of out) b.key = `slack:${from(b.items[0])}:${b.items[0].ts}-${b.items[b.items.length - 1].ts}`;
+        // One message's images can fill two batches: the same first and last ts, never the same key.
+        for (const b of out) { const same = out.filter(x => x.key === b.key); for (let n = 1; n < same.length; n++) same[n].key += "#" + (n + 1); }
         s.batches = [...s.batches, ...out];
         s.items = [];
         await this.save();
@@ -449,9 +519,12 @@ export class SlackInbound {
       return { batches: [...s.batches], early: s.items.length > 0 && !due };
     });
     for (const batch of plan.batches) {
+      let noImages: string | null = null;
+      const images = batch.items.flatMap(i => inOrder(i.images));
       if (!(await this.read()).delivered.includes(batch.key)) {
         try {
-          await this.o.deliver(batch.target, channelInput({ channel: "slack", name: "", items: batch.items.map(i => ({ kind: i.kind ?? "text", text: i.text, at: i.at, ...(i.seconds !== undefined ? { seconds: i.seconds } : {}), ...(i.forwards ? { forwards: i.forwards } : {}), ...(i.undelivered ? { undelivered: i.undelivered } : {}) })) }), batch.key);
+          const done = await this.o.deliver(batch.target, channelInput({ channel: "slack", name: "", items: batch.items.map(i => ({ kind: i.kind ?? "text", text: i.text, at: i.at, ...(i.seconds !== undefined ? { seconds: i.seconds } : {}), ...imageNames(i), ...(i.undelivered ? { undelivered: i.undelivered } : {}) })) }), batch.key, images.map(({ forward: _, ...ref }) => ref));
+          noImages = done?.noImages ?? null;
         } catch (error) {
           this.o.log?.(`slack: delivering a batch failed: ${String((error as Error)?.message ?? error)}`);
           this.retry();
@@ -463,8 +536,11 @@ export class SlackInbound {
         const st = await this.read();
         st.delivered = [...st.delivered.filter(k => k !== batch.key), batch.key].slice(-DELIVERED_KEPT);
         st.batches = st.batches.filter(b => b.key !== batch.key);
+        const first = batch.items.find(i => i.images?.length);
+        if (noImages && first?.dm && st.dm === first.dm && (first.app ?? null) === (st.app ?? null)) this.note(st, `${batch.key}:images`, first.dm, first.root, slackText.imagesNotTaken(images.length, noImages));
         await this.save();
       });
+      if (noImages) { await this.pictures?.remove(images); this.notes.kick(); }
     }
     this.failures = 0;
     if (plan.early) this.schedule();
@@ -509,7 +585,7 @@ export class SlackInbound {
     if (this.state) return this.state;
     this.state = loaded;
     // A clip saved as transcribing with nothing running here (a restart, a reload after a failed save) starts again.
-    for (const item of loaded.items) if (item.transcribing) queueMicrotask(() => this.clip(item.key));
+    for (const item of loaded.items) if (item.transcribing || item.fetching) queueMicrotask(() => { this.clip(item.key); this.fetch(item.key); });
     return loaded;
   }
   /** The state for this app: another app's (or workspace's) ts, threads and keys mean nothing here. */

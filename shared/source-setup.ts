@@ -54,9 +54,9 @@ export function scanCard(view: ScanView): ScanCard {
     if (!s.server || s.id === GITHUB_SOURCE || s.id === PASEO_SOURCE) continue;
     const named = VIA[(s.via ?? "claude") as keyof typeof VIA] ?? "Claude Code";
     const via = view.connectors.has(s.server) ? "claude.ai connector" : typeof named === "function" ? named() : named;
-    // Codex's and Pi's servers are listed, never read (no per-call guard on their turns yet).
-    const codex = s.via === "codex" || s.via === "pi";
-    const [state, tone]: [string, FoundRow["tone"]] = codex ? ["Reads need Claude Code", "off"]
+    // A server only an older Pi lists can't be read (its row says to update it).
+    const old = s.via === "pi" && s.live === "off";
+    const [state, tone]: [string, FoundRow["tone"]] = old ? ["Update Pi to read it", "off"]
       : s.health === "sign-in" ? ["Needs sign-in", "warn"]
       : s.health === "failed" ? ["Couldn't connect", "warn"]
       : ["Connected", "ok"];

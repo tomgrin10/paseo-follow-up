@@ -33,7 +33,7 @@ export function sendWords(row: Row): string {
   const short = changeNoun([row.pr.repo]).short;
   if (!row.mine) return `Review this ${short}`;
   const p = row.pr;
-  return changesAsk(p) || p.threads.fromOthers && p.threads.total > p.threads.resolved ? "Fix review comments" : `Work on this ${short}`;
+  return changesAsk(p) || p.threads.fromOthers && p.threads.total > p.threads.resolved ? "Fix review comments" : row.section === "returned" && row.word.queue ? `Fix what keeps this ${short} from merging. Its merge queue says: ${[row.word.text, row.next].filter(Boolean).join(". ")}` : `Work on this ${short}`;
 }
 
 /** A stack PR as Copy stack reads it: counts may be missing (a PR read before they were known). */
@@ -94,7 +94,7 @@ export function prRowMenu({ row, workspace, dispatch, noHover = false }: PrMenuI
   // Graphite runs the queue, its own queue dialog on Graphite, the only place it offers one).
   // A PR on a merged PR's branch (invariant 1014): the row's own Retarget, here too for a phone's long-press.
   if (refuseWhy("retarget", row) === null && p.baseMerged) items.push({ key: "retarget", action: "pr_retarget", label: english("prs.baseMerged.retarget", { branch: p.baseMerged.into }), icon: "GitBranch", arg: p.baseMerged.into });
-  if (refuseWhy("dequeue", row) === null) items.push({ key: "dequeue", action: "pr_dequeue", label: english("prs.queue.remove"), icon: "ListX" });
+  if (refuseWhy("dequeue", row) === null) items.push({ key: "dequeue", action: "pr_dequeue", label: row.primary?.action === "dequeue" ? row.primary.label : english("prs.queue.remove"), icon: "ListX" });
   if (refuseWhy("fast_track", row) === null) items.push({ key: "fast", action: "pr_fast_track", label: english("prs.queue.fastTrack"), icon: "Zap", hint: english("prs.queue.fastTrackHint") });
   else if (p.queue?.kind === "graphite" && s === "ready" && !row.parent) items.push({ key: "fast", action: "pr_fast_track_graphite", label: english("prs.queue.fastTrackGraphite"), icon: "Zap", hint: english("prs.queue.fastTrackGraphiteHint"), arg: graphiteUrl(p.repo, p.number) });
   return items;

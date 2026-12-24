@@ -123,7 +123,7 @@ test("slack inbound: a file with no words gets one note that names it and goes n
   await r.inbound.message(clip);
   await r.inbound.message(clip);
   await until(() => fake.posts().length === 1, "the note");
-  assert.equal(fake.posts()[0].body.text, "An image (plan.png) didn't arrive: only text and one voice clip of your own per message reach Follow-up from Slack.");
+  assert.equal(fake.posts()[0].body.text, "An image (plan.png) didn't arrive: only text, images and one voice clip of your own per message reach Follow-up from Slack.");
   assert.equal(fake.posts()[0].body.thread_ts, clip.ts);
   assert.equal(r.delivered.length, 0);
 });

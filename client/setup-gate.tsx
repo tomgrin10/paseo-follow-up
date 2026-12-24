@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useRoutedRpc as useRpc } from "./fleet";
 import { setOnboardingRpc } from "../shared/contracts";
@@ -10,51 +10,43 @@ import { Button, text, type Theme } from "./kit";
 import { finishSetupLine, setupOwner, setupPopup } from "../shared/setup-popup";
 import { Setup, TITLES, onboardingKey, useOnboarding, type SetupDeps } from "./onboarding";
 import { ReleaseNotesSheet, useReleaseNotes } from "./release-notes";
-import { reopenSetup, resetSetupSession, setupClosed, setupSession, useSetupSession } from "./setup-ui";
-import { useViewVersion } from "./view-store";
-import { useHostOverlayClear } from "./layer";
+import { reopenSetup, resetSetupSession, setupSession, useSetupSession } from "./setup-ui";
+import { SheetProbe, useHostOverlayClear, useRefused } from "./layer";
 
 export { resetSetupSession };
 
 /**
  * Setup's popup (setup-is-one-popup) on whichever Follow-up surface mounts first: Home, the workspace panel or the
  * sidebar item, like What's new. It opens by itself while setup is under way (a first install, or Set up again) and
- * Close hasn't put it away on this device; the done page stays up after Finish. The rules are shared/setup-popup.ts;
+ * Close hasn't put it away; the done page stays up after Finish. The rules are shared/setup-popup.ts;
  * the steps and their moves are client/onboarding.tsx `Setup`, the same set-onboarding calls agents' tools make.
  */
 export function SetupGate({ surface, theme, compact, deps = {} }: { surface: string; theme: Theme; compact: boolean; deps?: Partial<SetupDeps> }) {
   const onboarding = useOnboarding();
   const session = useSetupSession();
-  useViewVersion();
-  const closed = setupClosed();
   const view = onboarding.data;
-  const decision = setupPopup({ view, closed, done: session.done });
+  const decision = setupPopup({ view, closed: session.closed, done: session.done });
   const notes = useReleaseNotes().data;
   const [notesOpen, setNotesOpen] = useState(false);
   // Setup over (finished, skipped, or by an agent): forget Close, so the next Set up again opens the popup by itself.
   useEffect(() => { if (view && !view.show && !session.done) reopenSetup(); }, [view, session.done]);
-  // A Close made on this device before Close was the host's: tell the host once, so every other device keeps it away.
-  const act = useRpc(setOnboardingRpc); const cache = useQueryClient();
-  const told = useRef(false);
+  // A surface whose sheet the host refused (a closed phone sidebar) leaves setup to one on screen (invariant a-close-is-a-press).
+  const { refused, probing, onRefused, onDrawn } = useRefused(() => { if (setupSession.get().owner === surface) setupSession.set({ owner: null }); });
   useEffect(() => {
-    if (told.current || !view?.show || view.closed || closed !== true) return;
-    told.current = true;
-    void act({ action: "close" }).then(next => cache.setQueryData(onboardingKey, next), () => { told.current = false; });
-  }, [view?.show, view?.closed, closed, act, cache]);
-  useEffect(() => {
-    if (decision === "open" && session.owner == null) setupSession.set({ owner: setupOwner(session.owner, surface) });
-  }, [decision, session.owner, surface]);
+    if (decision === "open" && !refused && session.owner == null) setupSession.set({ owner: setupOwner(session.owner, surface) });
+  }, [decision, session.owner, surface, refused]);
   useEffect(() => () => { if (setupSession.get().owner === surface) setupSession.set({ owner: null }); }, [surface]);
   // It opens by itself, so never over a host overlay (Paseo's plugin approval sheet, a host dialog): it waits, and steps
   // aside while one opens over it (our-layers-never-fight-the-host, invariant 431).
   const clear = useHostOverlayClear(decision === "open" && session.owner === surface && !!view);
   if (decision !== "open" || session.owner !== surface || !view) return null;
+  if (probing) return <SheetProbe open={clear} onRefused={onRefused} onDrawn={onDrawn} />;
   const full: SetupDeps = {
     openSettings: deps.openSettings ?? (() => undefined), openHome: deps.openHome, name: notes?.name,
     whatsNew: notes ? { version: notes.version, open: () => setNotesOpen(true) } : null,
   };
   return <>
-    <Setup theme={theme} compact={compact} view={view} deps={full} open={clear} />
+    <Setup theme={theme} compact={compact} view={view} deps={full} open={clear} onRefused={onRefused} />
     {notesOpen && <ReleaseNotesSheet theme={theme} compact={compact} onClose={() => setNotesOpen(false)} />}
   </>;
 }
@@ -64,8 +56,7 @@ export function FinishSetupLine({ theme, compact }: { theme: Theme; compact: boo
   const c = theme.colors; const t = text(c, compact);
   const view = useOnboarding().data;
   const reopen = useReopenSetup();
-  useViewVersion();
-  const line = finishSetupLine(view, setupClosed());
+  const line = finishSetupLine(view, useSetupSession().closed);
   if (!line) return null;
   // Where setup stopped, by the step's own title, so the line says what is left.
   const meta = line.step === "intro" ? "Setup hasn't started yet." : `Next: ${TITLES[line.step]}`;

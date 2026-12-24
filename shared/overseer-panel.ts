@@ -7,6 +7,7 @@
 import { FINISHED_WORD } from "./finish";
 import type { HomeModel, Workstream } from "./home";
 import type { ActionItem, MainTask } from "./daily-message";
+import { dateFormat, dateText } from "./kept-intl";
 
 /** Running workspaces shown; the rest are a count. */
 export const MOVING_MAX = 5;
@@ -22,12 +23,12 @@ const wsOf = (s: Pick<Workstream, "workspaceId" | "key">) => s.workspaceId ?? s.
 
 /** Midnight of `now`'s day in `timeZone`, as epoch ms. */
 function dayStart(now: number, timeZone: string): number {
-  const parts = new Intl.DateTimeFormat("en-US", { timeZone, hour12: false, hour: "2-digit", minute: "2-digit", second: "2-digit" }).formatToParts(new Date(now));
+  const parts = dateFormat("en-US", { timeZone, hour12: false, hour: "2-digit", minute: "2-digit", second: "2-digit" }).formatToParts(new Date(now));
   const n = (t: string) => Number(parts.find(p => p.type === t)?.value ?? 0) % 24;
   return now - ((n("hour") * 60 + Number(parts.find(p => p.type === "minute")?.value ?? 0)) * 60 + Number(parts.find(p => p.type === "second")?.value ?? 0)) * 1000 - (now % 1000);
 }
 
-const clock = (iso: string, timeZone: string) => new Date(iso).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit", timeZone });
+const clock = (iso: string, timeZone: string) => dateText(new Date(iso), "en-GB", { hour: "2-digit", minute: "2-digit", timeZone });
 
 /**
  * What's moving: workspaces running now with what they're on (the now-line, else the row's line), then those finished

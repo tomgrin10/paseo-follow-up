@@ -1,7 +1,7 @@
 import { workspaceKey } from "./keys";
 import { useState } from "react";
 import { View } from "react-native";
-import { CopyButton } from "./copy-text";
+import { CopyBlock } from "./copy-text";
 import { Pressable, Text } from "./text";
 import { Icon, Modal, useToast } from "@getpaseo/plugin/client/ui";
 import { useRoutedRpc as useRpc } from "./fleet";
@@ -17,6 +17,7 @@ import type { Colors } from "./theme";
 import { RichText } from "./rich-text";
 import { SkeletonText, skeletonColor } from "./motion";
 import { useDetailPending } from "./workspace-data";
+import { dateText } from "../shared/kept-intl";
 
 // The send queue: what Follow-up sends the main agent next, or just sent, and the PR repairs it carries (invariant
 // tasks-are-the-agent-s). It used to be the first rows of Tasks; it is Follow-up's message, not the agent's to-do list,
@@ -25,7 +26,7 @@ import { useDetailPending } from "./workspace-data";
 /** The one-line hint under a repair's Auto-send switch (the approved mock). */
 const AUTO_OFF_HINT = "Off: it stays here for you";
 /** "14:32": a time on this device's clock. */
-const clock = (iso: string | null | undefined) => iso ? new Date(iso).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }) : "";
+const clock = (iso: string | null | undefined) => iso ? dateText(new Date(iso), [], { hour: "2-digit", minute: "2-digit" }) : "";
 
 /** The status column reads one way for every task: dashed ring = queued, send glyph = sent (accent while the agent works on it). Never Running's spinner (Q51). */
 export function DeliveryGlyph({ state, w, colors }: { state: "queued" | "sent"; w: Workspace; colors: Colors }) {
@@ -71,10 +72,9 @@ function MessageText({ text: body, highlight, theme }: { text: string; highlight
   const c = theme.colors;
   // The list copy leaves the message's text out: its lines read in place when the full read lands.
   const reading = useDetailPending() && !body;
-  return <View style={{ borderRadius: 8, borderWidth: 1, borderColor: c.border, backgroundColor: c.surface1, paddingHorizontal: 12, paddingVertical: 10, gap: 2 }}>
+  return <CopyBlock text={reading ? "" : body} colors={c} style={{ borderRadius: 8, borderWidth: 1, borderColor: c.border, backgroundColor: c.surface1, gap: 2 }}>
     {reading ? <SkeletonText lines={4} lineHeight={17} color={skeletonColor(c)} widths={["48%", "86%", "78%", "60%"]} label="Loading the message" /> : body.split("\n").map((line, i) => <Text key={i} selectable style={{ fontFamily: "monospace", fontSize: 12, lineHeight: 17, color: c.foreground, borderRadius: 3, ...(highlight && line.endsWith(highlight) ? { backgroundColor: tint(c.accent, c) } : {}) }}>{line}</Text>)}
-    {!reading && <View style={{ flexDirection: "row", justifyContent: "flex-end" }}><CopyButton text={body} colors={c} /></View>}
-  </View>;
+  </CopyBlock>;
 }
 
 function PreviewSheet({ open, w, strip, theme, compact, onClose }: { open: boolean; w: Workspace; strip: MessageStrip | null; theme: Theme; compact: boolean; onClose: () => void }) {

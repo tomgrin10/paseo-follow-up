@@ -1,7 +1,7 @@
 1282. **Nothing sent to the line disappears without a word** (`nothing-sent-to-the-line-disappears`). Whatever the paired
    developer sends the Assistant on Slack or Telegram either reaches it or is named in one plain line in the thread. A
    forwarded message arrives with who wrote it, where and when, beside the developer's own comment. A part that can't be
-   delivered (an image, a file, a kind nobody knew of) is named, and so is a cut. That line is saved with the message and
+   delivered (a file, an image nobody can fetch, a kind nobody knew of) is named, and so is a cut. That line is saved with the message and
    sent until the service takes it or refuses it for good, across restarts. A pasted link's preview is no forward,
    and only an attachment whose address is in the text is one.
    A forward is someone else's words: content to read, never the developer's request, approval or answer. Every line of it
