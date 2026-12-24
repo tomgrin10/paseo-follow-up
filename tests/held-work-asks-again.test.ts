@@ -26,9 +26,9 @@ const EVERY_DAY = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"] as const;
 
 /** A job runner whose Claude account is full for three days, and Codex's has room. */
 function world(reply: (prompt: string) => object) {
-  const w = { now: START, provider: "claude", full: true, fullOn: "claude", reset: RESET, asked: 0, ran: [] as string[] };
+  const w = { now: START, provider: "claude", full: true, fullOn: "claude", reset: RESET, why: WHY, asked: 0, ran: [] as string[] };
   const jobs = new AiJobs({ now: () => w.now, runner: async i => { w.ran.push(i.provider); return { text: JSON.stringify(reply(i.prompt)), costUsd: null, inputTokens: 1, outputTokens: 1 }; },
-    accountHold: async job => { w.asked++; return w.full && job.provider === w.fullOn ? { why: WHY, until: w.reset } : null; } });
+    accountHold: async job => { w.asked++; return w.full && job.provider === w.fullOn ? { why: w.why, until: w.reset } : null; } });
   const role = async () => ({ provider: w.provider, model: null, thinking: null, label: w.provider });
   /** The worker's loop for this long, a pass every ten minutes. */
   const pass = async (tick: () => Promise<unknown>, ms: number) => { for (const end = w.now + ms; w.now < end;) { w.now += 10 * MINUTE; await tick(); } };
@@ -164,9 +164,11 @@ test("AI priority held: a reset that moved closer is shown and kept to", async t
   const ranker = new Ranker({ directory: dir, jobs: w.jobs, priorities: new PriorityStore(dir), workstreams: none, enabled: async () => true, now: () => w.now, log: () => {}, role: async () => ({ ...await w.role(), dailyCap: 9, maxPromptChars: 60_000, cadenceMinutes: 480 }),
     clock: async () => ({ timeZone: "UTC", workdays: [...EVERY_DAY] }), sources: { linear: none, slack: none, github: async () => { reads++; return [{ repo: "example/app", number: 7, title: "Export", url: "https://github.com/example/app/pull/7", author: "bob" }]; }, planning: async () => null } } as never);
   await ranker.tick(); const first = (await ranker.state()).lastRunAt;
-  w.reset = iso(START + 90 * MINUTE); await w.pass(() => ranker.tick(), HOUR);
-  const s = await ranker.state(); assert.equal(s.last!.heldUntil, w.reset); assert.match(s.last!.error!, /about 10:30\.$/); assert.equal(s.lastRunAt, first, "asking for room isn't a run");
-  w.full = false; await w.pass(() => ranker.tick(), 30 * MINUTE); assert.equal(reads, 2, "at 10:30, not an hour after 10:00");
+  w.why = WHY.replace("91%", "96%"); await w.pass(() => ranker.tick(), HOUR);
+  assert.match((await ranker.state()).last!.error!, /at 96% /, "the same reset, another reading");
+  w.reset = iso(START + 150 * MINUTE); await w.pass(() => ranker.tick(), HOUR);
+  const s = await ranker.state(); assert.equal(s.last!.heldUntil, w.reset); assert.match(s.last!.error!, /about 11:30\.$/); assert.equal(s.lastRunAt, first, "asking for room isn't a run");
+  w.full = false; await w.pass(() => ranker.tick(), 30 * MINUTE); assert.equal(reads, 2, "at 11:30, not an hour after 11:00");
 });
 
 test("AI priority held: within the hour it asks again, reading its sources only when there is room", async t => {

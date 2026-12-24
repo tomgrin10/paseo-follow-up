@@ -13,7 +13,7 @@ import { JsonFileStore } from "./json-file-store";
  */
 export const LONG_HOLD_MS = 24 * 3_600_000;
 /** `models`: every one of the provider's that this limit holds, so no two holds share one. */
-const kept = z.object({ provider: z.string(), models: z.array(z.string().nullable()).min(1), since: z.number(), why: z.string(), until: z.string(), told: z.boolean() });
+const kept = z.object({ provider: z.string(), models: z.array(z.string().nullable()).min(1), since: z.number(), why: z.string(), until: z.string(), /** `until` is only when to ask again (Hold): it passing lets nothing run. */ retry: z.boolean(), told: z.boolean() });
 type Kept = z.infer<typeof kept>;
 const fileSchema = z.object({ v: z.literal(1), holds: z.array(kept) });
 type Job = { provider: string; model: string | null };
@@ -54,10 +54,10 @@ export class DayHolds {
     for (const { jobs, ...job } of await this.d.used()) {
       const hold = await this.d.hold(job), now = this.now();
       // The same limit, whatever model asks. One whose time has passed let work run, so a hold after it is a new one.
-      const was = before.find(k => k.provider === job.provider && Date.parse(k.until) > now && (k.models.includes(job.model) || k.until === hold?.until));
+      const was = before.find(k => k.provider === job.provider && (k.retry || Date.parse(k.until) > now) && (k.models.includes(job.model) || k.until === hold?.until));
       // The hour's own budget answers first, so it says nothing about the account: what was known stands.
-      const is = hold?.reason === "usage" ? { provider: job.provider, models: [job.model], since: was?.since ?? now, why: hold.why, until: hold.until, told: was?.told ?? false } : hold && was ? { ...was, models: [job.model] } : null;
-      const same = is && next.find(k => k.provider === is.provider && k.until === is.until);
+      const is = hold?.reason === "usage" ? { provider: job.provider, models: [job.model], since: was?.since ?? now, why: hold.why, until: hold.until, retry: !!hold.retry, told: was?.told ?? false } : hold && was ? { ...was, models: [job.model] } : null;
+      const same = is && next.find(k => k.provider === is.provider && (k.until === is.until || k.retry && is.retry && k.why === is.why));
       if (same) { same.jobs = [...new Set([...same.jobs, ...jobs])]; same.models = [...new Set([...same.models, ...is!.models])]; } else if (is) next.push({ ...is, jobs });
     }
     this.holds = next;

@@ -664,10 +664,12 @@ test("a held weekly run shows the reset as it is now, and an unknown one doesn't
   await ticks(1); assert.equal((await w.review.view())!.reason, `${why} It continues at about Sun 04:00.`);
   until = "2026-01-10T09:00:00.000Z"; await ticks(1);
   assert.equal((await w.review.view())!.reason, `${why} It continues at about Sat 09:00.`);
+  until = "2026-01-10T09:10:00.000Z"; await ticks(1);
+  assert.equal((await w.review.view())!.reason, `${why} It continues at about Sat 09:10.`, "ten minutes is a change too");
   // No reset known: "until" is half an hour from now, each time it is asked.
   const kept = async () => JSON.parse(await readFile(join(w.dir, "archive-review.json"), "utf8")).run.account.until as string;
-  w.ai.hold = async () => ({ reason: "usage", why, until: new Date(w.now + 30 * 60_000).toISOString() });
-  await ticks(1); const said = await kept(); await ticks(20); assert.equal(await kept(), said);
+  w.ai.hold = async () => ({ reason: "usage", why, until: new Date(w.now + 30 * 60_000).toISOString(), retry: true });
+  w.now = at("2026-01-10T09:10:00Z"); await ticks(1); const said = await kept(); await ticks(20); assert.equal(await kept(), said);
 });
 
 test("work that starts again while a run waits takes its workspace off the run, unread", async t => {

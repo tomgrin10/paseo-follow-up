@@ -79,6 +79,15 @@ test("the hourly budget in between keeps every job a shared limit holds, not onl
   w.restart(); await w.pass(10 * MINUTE); assert.deepEqual(w.long().map(h => h.jobs), [["summaries", "ranker"]]);
 });
 
+test("with no reset known, a worker stopped past the next ask keeps since when, and two agents behind it are one hold", async t => {
+  const w = await world(t); w.hold = null; await w.pass(10 * MINUTE); const from = w.now + 10 * MINUTE;
+  w.used = [{ provider: "claude", model: "haiku", jobs: ["summaries"] }, { provider: "claude", model: "sonnet", jobs: ["ranker"] }];
+  // What AiJobs.hold answers then: half an hour from the moment it was asked, never the same twice.
+  let ms = 0; w.limitOf = () => ({ reason: "usage", why: usage(91).why, until: iso(w.now + 30 * MINUTE + ms++), retry: true });
+  await w.pass(23 * HOUR); w.restart(); w.now += HOUR; await w.pass(10 * MINUTE);
+  assert.deepEqual(w.long().map(h => [h.since, h.jobs]), [[from, ["summaries", "ranker"]]]); assert.equal(w.told.length, 1);
+});
+
 test("two limits that began together are two messages, each with its own key", async t => {
   const w = await world(t); w.hold = null; await w.pass(10 * MINUTE);
   w.used = [{ provider: "claude", model: "haiku", jobs: ["summaries"] }, { provider: "claude", model: "sonnet", jobs: ["ranker"] }];

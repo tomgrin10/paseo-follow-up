@@ -82,7 +82,8 @@ export function askAgainAt(until: string, askedAt: string | null | undefined): n
   const at = Date.parse(until), asked = Date.parse(askedAt ?? "");
   return !Number.isFinite(asked) ? 0 : asked >= at ? asked + HOUR_MS : Math.min(at, asked + HOUR_MS);
 }
-export type Hold = { reason: "ceiling" | "usage"; why: string; until: string };
+/** `retry`: no reset is known, so `until` is only when to ask again, and moves on with each ask. */
+export type Hold = { reason: "ceiling" | "usage"; why: string; until: string; retry?: true };
 /** Background work that waits for room. It travels as an error through the readers, and is never kept as a failure. */
 export class HeldError extends Error { constructor(message: string, readonly until: string) { super(message); } }
 /** The hold in a job's result, or null when it ran or failed. */
@@ -125,7 +126,7 @@ export class AiJobs {
     const hour = await this.record?.ceiling(this.opts.ceiling ?? MODEL_CEILING, { keep });
     if (hour && !hour.allowed) return { reason: "ceiling", why: CEILING_TEXT, until: hour.resetsAt ?? after(HOUR_MS) };
     const full = await this.opts.accountHold?.(runsOn(job)).catch(() => null);
-    return full ? { reason: "usage", why: full.why, until: full.until ?? after(USAGE_AGAIN_MS) } : null;
+    return full ? { reason: "usage", why: full.why, until: full.until ?? after(USAGE_AGAIN_MS), ...(full.until ? {} : { retry: true as const }) } : null;
   }
 
   /** Whether the jobs named `name` are under a share of their own in this rolling hour, beside `room()`: one feature with a long backlog leaves the rest of the hour to the others. */

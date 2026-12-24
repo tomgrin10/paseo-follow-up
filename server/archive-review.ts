@@ -12,7 +12,7 @@ import type { Workspace } from "../shared/model";
 import { REVIEW_MAX, VERDICTS, localStamp, pickRefusal, reviewDue, reviewWhen, type ArchiveReviewSetting, type ReviewRow, type ReviewView } from "../shared/archive-review";
 import { changedSince, readVerdict, seenSchema, unread, withUnchecked, type Judged, type Seen } from "../shared/archive-verdicts";
 import { heldLine } from "./account-room";
-import { USAGE_AGAIN_MS, type AiJobs, type JobResult } from "./ai-jobs";
+import type { AiJobs, JobResult } from "./ai-jobs";
 import type { Agent } from "./daemon";
 import { isLive } from "../shared/agent-load";
 import { chatBytes, gitFacts, seenNow, writeDigest, type Digest, type GitFacts, type IgnoredLimits, type Locate } from "./archive-review-digest";
@@ -80,7 +80,7 @@ const runSchema = lazySchema(() => z.object({
   account: z.object({ why: z.string(), until: z.string() }).nullable().default(null),
 }));
 type Run = z.infer<typeof runSchema>;
-type Held = { reason: Hold; account: Run["account"] };
+type Held = { reason: Hold; account: Run["account"]; retry?: boolean };
 const fileSchema = lazySchema(() => z.object({
   version: z.literal(1), armed: z.object({ day: z.string(), hour: z.number(), at: z.string() }).nullable(), lastWeek: z.string().nullable(),
   run: runSchema.nullable(), rows: z.array(rowSchema),
@@ -316,9 +316,8 @@ export class ArchiveReview {
       if (weekly) {
         // Asked before the digest is made: a held run reads no chat.
         const hold = await this.hold(this.sizes.get(next.workspaceId));
-        // Not on every tick: with no reset known, "until" is USAGE_AGAIN_MS from now, so it never gets further than that
-        // from the one kept before that one has passed. A known reset that moved further is said.
-        const was = run.account, moved = was && hold?.account && Math.abs(Date.parse(hold.account.until) - Date.parse(was.until)) > USAGE_AGAIN_MS;
+        // Not on every tick: with no reset known, "until" moves on with the clock. A known one that moved a minute is said.
+        const was = run.account, moved = was && hold?.account && !hold.retry && Math.abs(Date.parse(hold.account.until) - Date.parse(was.until)) >= 60_000;
         if (hold?.reason !== (run.held ?? undefined) || hold?.account?.why !== was?.why || moved || was && Date.parse(was.until) <= this.now()) await this.holds(run.id, hold);
         if (hold) return;
       }
@@ -332,7 +331,7 @@ export class ArchiveReview {
   private async hold(need = 0): Promise<Held | null> {
     if (!(this.d.background?.() ?? true)) return { reason: "host", account: null };
     const { provider } = await this.d.reviewer(), room = await this.d.jobs.hold({ provider, model: (await this.d.model(provider)).model });
-    if (room) return heldAs(room.reason, room.why, room.until);
+    if (room) return { ...heldAs(room.reason, room.why, room.until), retry: room.retry };
     return await this.d.jobs.under(REVIEW_JOB, { ...REVIEW_SHARE, tokensPerHour: Math.max(1, REVIEW_SHARE.tokensPerHour - need + 1) }) ? null : { reason: "share", account: null };
   }
   private async holds(id: string, hold: Held | null): Promise<void> {
