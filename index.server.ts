@@ -217,6 +217,7 @@ import { HANDOFF_ACTION, learnedTeams } from "./shared/dispatch";
 import { Handoffs } from "./server/handoffs";
 import { workspaceLink } from "./shared/handoff";
 import type { ChannelId } from "./shared/channel-id";
+import { TurnsSeen } from "./server/turns-seen";
 import type { BundleRoute, DecisionRow } from "./server/decision-bundle";
 import { issueWorkspaces, sourceHolder } from "./shared/issue-workspace";
 import { currentSummary, usageAllows } from "./shared/about";
@@ -798,7 +799,7 @@ export default function contribute(host: PluginServerContext) {
       directory, scale: queue.scale, timeZone: () => clientTimeZone, log: line => console.warn(`[follow-up] ${line}`),
       agent: async () => (await overseer?.state().catch(() => null))?.agentId ?? null,
       // A turn from before this worker started is known only from Paseo's list, without when it began.
-      turn: id => turnSeen.get(id)?.open ? { at: turnStartedAt.get(id) ?? null } : !turnSeen.has(id) && gateway.directory.cached(id)?.status === "running" ? { at: null } : null,
+      turn: id => turnsSeen.open(id) ? { at: turnStartedAt.get(id) ?? null } : !turnsSeen.known(id) && gateway.directory.cached(id)?.status === "running" ? { at: null } : null,
       away: async () => overseer ? overseer.away() : null,
       send: m => handToAssistant(m.text, m.key, m.images, m.notice),
       item: async key => {
@@ -1033,7 +1034,7 @@ export default function contribute(host: PluginServerContext) {
     if (!to) return;
     if (!recovered) stoppedPrompts.sent(items, to);
     fullConversations.sent(items);
-    const turn = sentTurn(items, { recovered, running: runningTurns.has(to) });
+    const turn = sentTurn(items, { recovered, running: turnsSeen.running(to) });
     if (turn === "own") { if (!recovered) repairTurns.delete(to); void noteInUse(to).catch(() => undefined); }
     else if (turn) repairTurns.add(to);
   };
@@ -1053,7 +1054,7 @@ export default function contribute(host: PluginServerContext) {
       // Invariant 247: a turn-end check never interrupts a running turn, and one a newer turn followed is dropped.
       if (isTurnEndItem(item.id)) {
         const startedAt = turnStartedAt.get(item.ref.agentId!);
-        const held = turnEndDelivery({ turnId: item.ref.turnId ?? null, latestTurn: startedTurns.get(item.ref.agentId!) ?? null, running: runningTurns.has(item.ref.agentId!) || agent.status === "running", startedSince: startedAt !== undefined && startedAt > Date.parse(item.createdAt) });
+        const held = turnEndDelivery({ turnId: item.ref.turnId ?? null, latestTurn: startedTurns.get(item.ref.agentId!) ?? null, running: turnsSeen.running(item.ref.agentId!) || agent.status === "running", startedSince: startedAt !== undefined && startedAt > Date.parse(item.createdAt) });
         if (held) return held;
       }
       const waits = await fullConversations.waits(item);
@@ -1226,16 +1227,10 @@ export default function contribute(host: PluginServerContext) {
   let stopped = false;
   /** Each agent's latest started turn, so a turn end can tell it was already replaced (holdOnTurnEnd). */
   const startedTurns = new Map<string, string>();
-  /** Each agent's turn running now, from the turn events (invariant 247: a turn-end check waits for it). */
-  const runningTurns = new Map<string, string>();
+  /** Which agents are in a turn, from the turn events (invariant 247: a turn-end check waits for it). */
+  const turnsSeen = new TurnsSeen();
   /** When each agent's latest turn started (invariant 247: a turn end Paseo reports without a turn id). */
   const turnStartedAt = new Map<string, number>();
-  /**
-   * Whether an agent is in a turn, from its turn events alone: `ended` names the last one that ended, because a turn that
-   * fails at once can end before its start is told (2026-12-24: such an agent looked busy for good). Absent: no turn seen
-   * since this worker started.
-   */
-  const turnSeen = new Map<string, { open: boolean; ended: string | null }>();
   let timer: ReturnType<typeof setTimeout> | null = null;
   let hookTimer: ReturnType<typeof setInterval> | null = null;
   // Whether this Paseo re-attaches a reloaded worker's tools: read from the worker's own connection as soon as it has one,
@@ -3081,7 +3076,7 @@ export default function contribute(host: PluginServerContext) {
     name: async workspaceId => (await paseoWorkspaces()).find(w => w.id === workspaceId)?.name ?? "",
     log: line => console.warn(`[follow-up] ${line}`),
   });
-  overseer = new Overseer({ directory, store, launch: helperLaunch, inbox, handoffs, turnStart: id => turnSeen.get(id)?.open ? turnStartedAt.get(id) ?? null : null,
+  overseer = new Overseer({ directory, store, launch: helperLaunch, inbox, handoffs, turnStart: id => turnsSeen.open(id) ? turnStartedAt.get(id) ?? null : null,
     fleet: { elsewhere: () => oneHost() ? null : fleet.record()?.assistantLabel || fleet.record()?.assistantHost || null, merged: rows => fleet.merged(rows), hostOfAgent: id => fleet.hostOfAgent(id) as never, queue: (host, agentId, text, by) => fleet.queue(host, agentId, text, by), record: () => fleet.record(), queueDispatch: (host, input, text) => fleet.queueDispatch(host, input, text) }, titles: renameDaemon(withDaemon as never, () => gateway.directory.markDirty()), renameAgent: (agentId, name) => withDaemon(c => c.updateAgent(agentId, { name })), renameProject: async (projectId, name) => { if (await withDaemon(async c => { if (typeof c.renameProject !== "function") return false; await c.renameProject(projectId, name); return true; })) gateway.directory.markDirty(); }, enqueue: (agentId, text, messageId, by, from) => enqueueMessage(agentId, text, messageId, by, [], from),
     // A relayed request (shared/relay.ts): recorded as a Your-questions request of an agent that has context_reply
     // (an-ask-goes-only-to-an-agent-that-can-answer-it); the Assistant enqueues the relay with the request's id.
@@ -5169,7 +5164,7 @@ export default function contribute(host: PluginServerContext) {
     server.on("agent.closed", async event => gateway.directory.agentClosed(event.agent.id)),
     () => promptOffers.stop(),
     server.on("agent.closed", async event => promptOffers.forget(event.agent.id)),
-    server.on("agent.archived", async event => { promptOffers.forget(event.agent.id); turnSeen.delete(event.agent.id); }),
+    server.on("agent.archived", async event => { promptOffers.forget(event.agent.id); turnsSeen.forget(event.agent.id); }),
     // 0.16: the background flag first shows up here (it isn't in session_open yet), so the hook learns it now.
     server.on("agent.created", async (event, { paseo }) => { const background = ready.then(() => isBackground(event.agent.id, paseo)); taskLinks.created({ id: event.agent.id, parentAgentId: event.agent.parentAgentId, workspaceId: event.agent.workspaceId, title: event.agent.title, background }); await background; await gateway.directory.agentCreated(event.agent); }),
     // a-hand-off-carries-its-task: a new agent's first turn reads its first prompt once and links the task it names.
@@ -5188,10 +5183,9 @@ export default function contribute(host: PluginServerContext) {
     // 111), and a dormant workspace becomes active again.
     server.on("agent.turn_started", async event => {
       turnStartedAt.set(event.agent.id, Date.now());
-      const over = !!event.turnId && turnSeen.get(event.agent.id)?.ended === event.turnId;
-      if (!over) turnSeen.set(event.agent.id, { open: true, ended: null });
+      turnsSeen.started(event.agent.id, event.turnId ?? null);
       stoppedPrompts.turnStarted(event.agent.id, event.turnId ?? null);
-      if (event.turnId) { startedTurns.set(event.agent.id, event.turnId); if (!over) runningTurns.set(event.agent.id, event.turnId); }
+      if (event.turnId) startedTurns.set(event.agent.id, event.turnId);
       engine.outsideTurnStarted(event.agent.id);
       await ready;
       if (stopped || loadError) return;
@@ -5261,10 +5255,8 @@ export default function contribute(host: PluginServerContext) {
     server.on("agent.turn_ended", async (event, { paseo, signal }) => {
       // When it started: null while its start wasn't told, 0 for one a newer turn already took the place of.
       const endedAt = Date.now();
-      const replaced = !!event.turnId && runningTurns.has(event.agent.id) && runningTurns.get(event.agent.id) !== event.turnId;
-      const startedAt = replaced ? 0 : turnSeen.get(event.agent.id)?.open ? turnStartedAt.get(event.agent.id) ?? null : null;
-      if (!event.turnId || !runningTurns.has(event.agent.id) || runningTurns.get(event.agent.id) === event.turnId) turnSeen.set(event.agent.id, { open: false, ended: event.turnId ?? null });
-      if (!event.turnId || runningTurns.get(event.agent.id) === event.turnId) runningTurns.delete(event.agent.id);
+      const open = turnsSeen.open(event.agent.id), replaced = turnsSeen.ended(event.agent.id, event.turnId ?? null);
+      const startedAt = replaced ? 0 : open ? turnStartedAt.get(event.agent.id) ?? null : null;
       repairTurns.delete(event.agent.id);
       const settled = stoppedPrompts.turnEnded(event.agent.id, event.outcome, event.turnId ?? null);
       await ready;
