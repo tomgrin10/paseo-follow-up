@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { repoKey } from "./reviewers";
-import { LIKELY_LABELS_MAX, mergeQueueSettingSchema, repoQueueSchema } from "./merge-queue";
+import { LIKELY_LABELS_MAX, queueOthersSchema, mergeQueueSettingSchema, repoQueueSchema } from "./merge-queue";
 import { forgeOf, repoSchema } from "./forge";
 import {
   BUILTIN_REVIEW_FIX, commandName, deployConfigSchema, isOwnRepo, MERGE_METHOD_SHORT, mergeMethodSchema, PR_WORKFLOW_LABELS, prWorkflowSchema,
@@ -293,6 +293,8 @@ export const repoWorkflowViewSchema = lazySchema(() => z.object({
   queueSetting: mergeQueueSettingSchema.nullable().default(null),
   /** Labels that may be its queue's, by what GitHub says of them, for the developer to pick from (never added by Follow-up). */
   queueLabels: z.array(z.string()).max(LIKELY_LABELS_MAX).optional(),
+  /** Labels that may be the queue's needs-a-person and fast-track ones (invariant 1235). */
+  queueOthers: queueOthersSchema.optional(),
 }));
 export type RepoWorkflowView = z.infer<typeof repoWorkflowViewSchema>;
 export const prWorkflowViewSchema = lazySchema(() => z.object({

@@ -54,8 +54,11 @@ test("the last job's script runs the test's gh, whatever the developer's .bashrc
   assert.equal(r.status, 0, r.out); assert.equal(r.calls.length, 1);
 });
 
-/** A gh with one probe run, still finishing for its first `busy` reads. */
-async function judge(o: { busy: number; id?: string; path?: string; conclusion?: string }) {
+/**
+ * A gh with one probe run, still finishing for its first `busy` reads. The judge's wait is long beside the reads, so a busy
+ * machine never cuts one short; only a run that never finishes takes a short one (`minuteMs`).
+ */
+async function judge(o: { busy: number; minuteMs?: number; id?: string; path?: string; conclusion?: string }) {
   const dir = fileTempDir("judge-run-"), reads = join(dir, "reads"), gh = join(dir, "gh"), output = join(dir, "output");
   const line = (mb: number) => `scale-diag ${JSON.stringify({ judgedPeakMb: 230, idleMedianMb: mb + 25, idleInPhase: true, forcedFloorMb: mb, idleWaitS: 0 })}`;
   const log = `PROBE-TREE base\n${line(200)}\nPROBE-TREE head\n${line(203)}`;
@@ -72,7 +75,7 @@ else if (/jobs\\/\\d\\/logs$/.test(p)) out(${JSON.stringify(log)});
 else if (/issues\\?labels=/.test(p)) out([]);
 else { process.stderr.write("fake gh: unexpected " + process.argv.slice(2).join(" ")); process.exit(1); }
 `); await chmod(gh, 0o755);
-  const r = spawnSync(process.execPath, ["scripts/scale-probe.mjs", "--judge", "--run", o.id ?? "77"], { encoding: "utf8", timeout: 30_000, env: { ...process.env, GH_TOKEN: "", GITHUB_REPOSITORY: "acme/app", GITHUB_OUTPUT: output, SCALE_PROBE_GH: gh, SCALE_PROBE_POLL_MS: "1", SCALE_PROBE_MINUTE_MS: "200" } });
+  const r = spawnSync(process.execPath, ["scripts/scale-probe.mjs", "--judge", "--run", o.id ?? "77"], { encoding: "utf8", timeout: 30_000, env: { ...process.env, GH_TOKEN: "", GITHUB_REPOSITORY: "acme/app", GITHUB_OUTPUT: output, SCALE_PROBE_GH: gh, SCALE_PROBE_POLL_MS: "1", SCALE_PROBE_MINUTE_MS: String(o.minuteMs ?? 5_000) } });
   return { status: r.status, out: r.stdout + r.stderr, output: (await readFile(output, "utf8")).trim(), reads: (await readFile(reads, "utf8")).length };
 }
 test("the judge waits for the probe that started it, then asks for the next round", async () => {
@@ -80,7 +83,7 @@ test("the judge waits for the probe that started it, then asks for the next roun
   assert.equal(r.status, 0, r.out); assert.equal(r.output, `head=${HEAD}\nround=2`, `not taken for a round still running: ${r.out}`);
   const cancelled = await judge({ busy: 1, conclusion: "cancelled" });
   assert.equal(cancelled.status, 1); assert.match(cancelled.out, /the probe was cancelled/); assert.equal(cancelled.output, "");
-  const stuck = await judge({ busy: 1e6 });
+  const stuck = await judge({ busy: 1e6, minuteMs: 50 });
   assert.equal(stuck.status, 1); assert.match(stuck.out, /::error::.*runs\/77 is still running.*scale-drift-judge\.yml .*run=77/); assert.equal(stuck.output, "");
 });
 
