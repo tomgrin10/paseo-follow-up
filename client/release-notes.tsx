@@ -8,13 +8,13 @@ import { useRoutedRpc as useRpc } from "./fleet";
 import { Icon, ScrollView } from "@getpaseo/plugin/client/ui";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { releaseNotesRpc, whatsNewSeenRpc } from "../shared/contracts";
-import { fullCount, inlineRuns, offersFullList, seeAllLabel, notesFeed, plainInline, richRuns, versionReleaseUrl, whatsNew, type FeedNote, type InlineRun, type NoteBlock, type ReleaseNote } from "../shared/changelog";
+import { PLUGIN_NAME, fullCount, inlineRuns, offersFullList, seeAllLabel, notesFeed, plainInline, richRuns, versionReleaseUrl, whatsNew, type FeedNote, type InlineRun, type NoteBlock, type ReleaseNote } from "../shared/changelog";
 import { claimNotes, holdsNotes, notesPageVersion, persistent, raiseSeen, releaseNotes, seenOnDevice, subscribeNotes } from "./notes-seen";
 import { useViewVersion } from "./view-store";
-import { Button, text, type Theme } from "./kit";
+import { Button, errorText, text, type Theme } from "./kit";
 import { useOnboarding } from "./onboarding";
-import { releaseNotesKey, updatesKey, useInstalledVersion } from "./install-scope";
-import { useReducedMotion } from "./motion";
+import { notesStartKey, releaseNotesKey, updatesKey, useInstalledVersion } from "./install-scope";
+import { SkeletonText, skeletonColor, useReducedMotion } from "./motion";
 import { NOTES_SCROLL_ATTR, notesScrollbarCss } from "../shared/notes-scrollbar";
 import { ImageViewer, ImageViewerContext, refocus, useImageViewer, type ViewedImage } from "./image-viewer";
 import { STABLE_GUTTER } from "./scroll-gutter";
@@ -29,10 +29,22 @@ import { dateText } from "../shared/kept-intl";
  */
 
 export { releaseNotesKey, updatesKey };
-export function useReleaseNotes() {
+/** Every note in full, read when notes open. */
+export function useReleaseNotes(enabled = true) {
   const read = useRpc(releaseNotesRpc);
   useInstalledVersion();
-  return useQuery({ queryKey: releaseNotesKey, queryFn: () => read({}), staleTime: Infinity, retry: 1 });
+  return useQuery({ queryKey: releaseNotesKey, queryFn: () => read({}), staleTime: Infinity, retry: 1, enabled });
+}
+/**
+ * What start needs: this host's version record and which versions have notes, not their words (they only grow: 261 KB
+ * for 24 versions, 2026-12-24). An older worker answers with the words too.
+ */
+export function useNotesStart() {
+  const read = useRpc(releaseNotesRpc);
+  useInstalledVersion();
+  const start = useQuery({ queryKey: notesStartKey, queryFn: () => read({ start: true }), staleTime: Infinity, retry: 1 });
+  const whole = useReleaseNotes(false);
+  return start.data ?? whole.data;
 }
 
 /** A version's date in full, as Paseo's notes write it: "November 26, 2026". */
@@ -287,17 +299,17 @@ function NotesDialog({ title, open, onDismiss, theme, width, releases, openUrl, 
  * release pages stay in thumb reach however long the notes are. A tapped screenshot opens the image viewer over the
  * notes; Esc or a click closes the viewer first, then the notes.
  */
-export function WhatsNewSheet({ open, name, feed, releases, theme, compact, onClose, onRefused, openUrl = openReleases }: { open: boolean; name: string; feed: readonly FeedNote[]; releases: string | null; theme: Theme; compact: boolean; onClose: () => void; onRefused?: () => void; openUrl?: (url: string) => void }) {
+export function WhatsNewSheet({ open, name, feed, waiting, releases, theme, compact, onClose, onRefused, openUrl = openReleases }: { /** Drawn in place of the notes while they are read. */ waiting?: ReactNode; open: boolean; name: string; feed: readonly FeedNote[]; releases: string | null; theme: Theme; compact: boolean; onClose: () => void; onRefused?: () => void; openUrl?: (url: string) => void }) {
   const tr = useText();
   const c = theme.colors;
   const [viewing, setViewing] = useState<{ image: ViewedImage; from: unknown } | null>(null);
   const win = useWindowDimensions();
-  if (!feed.length) return null;
+  if (!feed.length && !waiting) return null;
   const closeViewer = () => { const from = viewing?.from; setViewing(null); refocus(from); };
   const dismiss = () => { if (viewing) closeViewer(); else onClose(); };
   const viewer = viewing && <ImageViewer image={viewing.image} onClose={closeViewer} />;
   const body = <ImageViewerContext.Provider value={(image, from) => setViewing({ image, from })}>
-    <NotesFeed feed={feed} theme={theme} compact={compact} releases={releases} openUrl={openUrl} />
+    {feed.length ? <NotesFeed feed={feed} theme={theme} compact={compact} releases={releases} openUrl={openUrl} /> : waiting}
   </ImageViewerContext.Provider>;
   const title = notesTitle(name);
   // The viewer is a Modal of its own over the notes (FullWindow), so Esc and the dim close it first.
@@ -330,7 +342,7 @@ function usePendingNotes(): { pending: readonly ReleaseNote[]; offered: string |
  * closed on this device, whichever host shows next (closed-notes-stay-closed, client/notes-seen.ts).
  */
 export function WhatsNewGate({ theme, compact }: { surface: string; theme: Theme; compact: boolean }) {
-  const query = useReleaseNotes();
+  const view = useNotesStart();
   // Pending counts as showing, so What's new never flashes up before the setup flow takes the screen.
   const ob = useOnboarding();
   const onboarding = ob.isPending || !!ob.data?.show;
@@ -338,7 +350,6 @@ export function WhatsNewGate({ theme, compact }: { surface: string; theme: Theme
   const me = useRef({}).current;
   const seen = useRpc(whatsNewSeenRpc); const cache = useQueryClient();
   const { pending, offered } = usePendingNotes();
-  const view = query.data;
   const viewVersion = useViewVersion();
   const decision = useMemo(() => {
     const deviceSeen = view ? seenOnDevice(view) : undefined;
@@ -356,19 +367,29 @@ export function WhatsNewGate({ theme, compact }: { surface: string; theme: Theme
   const wants = !!view && !!decision?.show && holdsNotes(me);
   // Never over a host overlay (the plugin approval sheet, a host dialog): wait, and step aside while one opens (invariant 431).
   const clear = useHostOverlayClear(wants);
+  // The words are read once this sheet is the one to open; notes of the version before an update don't count.
+  const read = useReleaseNotes(wants).data;
+  const words = read?.version === view?.version ? read : undefined;
   if (!view || !wants) return null;
   if (probing) return <SheetProbe open={clear} onRefused={onRefused} onDrawn={onDrawn} />;
+  if (!words) return null;
   const close = () => {
     raiseSeen(view.version);
-    void seen({ version: view.version }).then(v => cache.setQueryData(releaseNotesKey, v), () => undefined);
+    void seen({ version: view.version }).then(v => { cache.setQueryData(releaseNotesKey, v); cache.setQueryData(notesStartKey, v); }, () => undefined);
   };
-  return <WhatsNewSheet open={clear} name={view.name} feed={notesFeed(view.notes, view.version, pending, offered)} releases={view.releases} theme={theme} compact={compact} onClose={close} onRefused={onRefused} />;
+  return <WhatsNewSheet open={clear} name={view.name} feed={notesFeed(words.notes, words.version, pending, offered)} releases={words.releases} theme={theme} compact={compact} onClose={close} onRefused={onRefused} />;
 }
 
 /** What's new opened by hand (Home's version line, Settings → General): the same scroll, opened at the newest version. */
 export function ReleaseNotesSheet({ theme, compact, onClose }: { theme: Theme; compact: boolean; onClose: () => void }) {
-  const view = useReleaseNotes().data;
+  const tr = useText();
+  const start = useNotesStart();
+  const { data: words, error } = useReleaseNotes();
+  const view = words ?? start ?? { name: PLUGIN_NAME, releases: null };
   const { pending, offered } = usePendingNotes();
-  if (!view) return null;
-  return <WhatsNewSheet open name={view.name} feed={notesFeed(view.notes, view.version, pending, offered)} releases={view.releases} theme={theme} compact={compact} onClose={onClose} />;
+  // It opens on the press; the words arrive a moment later the first time.
+  const waiting = words ? undefined : error
+    ? <Text accessibilityRole="alert" style={[text(theme.colors, compact).body, { color: theme.colors.statusDanger }]}>{tr("app.releaseNotes.readFailed", { error: errorText(error) })}</Text>
+    : <SkeletonText lines={8} lineHeight={24} color={skeletonColor(theme.colors)} label={tr("app.releaseNotes.reading")} />;
+  return <WhatsNewSheet open name={view.name} feed={words ? notesFeed(words.notes, words.version, pending, offered) : []} waiting={waiting} releases={view.releases} theme={theme} compact={compact} onClose={onClose} />;
 }

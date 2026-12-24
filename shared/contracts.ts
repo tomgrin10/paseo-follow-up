@@ -710,7 +710,7 @@ export const prWorkflowRpc = defineRpc({ name: "follow.pr-workflow", input: lazy
 /** `{ repo, setting }` sets one repository (`setting: null` inherits the default); `default` sets the default. */
 export const setPrWorkflowRpc = defineRpc({ name: "follow.set-pr-workflow", input: setPrWorkflowInputSchema, output: prWorkflowViewSchema });
 /** What's new and the release notes: this host's version record and every shipped note. Never polled. */
-export const releaseNotesRpc = defineRpc({ name: "follow.release-notes", input: lazySchema(() => z.object({})), output: releaseNotesViewSchema });
+export const releaseNotesRpc = defineRpc({ name: "follow.release-notes", input: lazySchema(() => z.object({ start: z.boolean().optional() })), output: releaseNotesViewSchema });
 /** What's new was closed for `version`: the host-wide record, for apps without local storage. Only moves forward. */
 export const whatsNewSeenRpc = defineRpc({ name: "follow.whats-new-seen", input: lazySchema(() => z.strictObject({ version: z.string().max(64) })), output: releaseNotesViewSchema });
 /**
