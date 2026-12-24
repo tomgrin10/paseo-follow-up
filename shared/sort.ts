@@ -1,3 +1,4 @@
+import { compareText } from "./kept-intl";
 import type { HomeGroupId, Workstream } from "./home";
 import type { Priority } from "./priorities";
 
@@ -29,12 +30,12 @@ export const isSortMode = (v: unknown): v is SortMode => typeof v === "string" &
  * read as numbers, so Q140 comes before Q17 and Q17 before Q9. 2026-11-26 review: the timeline broke ties by key as a
  * string, oldest first ("…Q140, Q17"), while the Questions tab went newest first by number.
  */
-export const newestId = (a: string, b: string) => b.localeCompare(a, "en", { numeric: true });
+export const newestId = (a: string, b: string) => compareText(b, a, "en", { numeric: true });
 
 const time = (iso: string | null | undefined) => { const t = iso ? Date.parse(iso) : NaN; return Number.isFinite(t) ? t : null; };
 const oldestFirst = (a: string | null | undefined, b: string | null | undefined) => (time(a) ?? Infinity) - (time(b) ?? Infinity);
 const newestFirst = (a: string | null | undefined, b: string | null | undefined) => (time(b) ?? -Infinity) - (time(a) ?? -Infinity);
-const byName = (a: Workstream, b: Workstream) => a.title.localeCompare(b.title, undefined, { sensitivity: "base", numeric: true }) || (a.agent ?? "").localeCompare(b.agent ?? "");
+const byName = (a: Workstream, b: Workstream) => compareText(a.title, b.title, undefined, { sensitivity: "base", numeric: true }) || (a.agent ?? "").localeCompare(b.agent ?? "");
 const tie = (a: Workstream, b: Workstream) => a.key.localeCompare(b.key);
 const score = (s: Workstream, p: Map<string, Priority>) => s.workspaceId ? p.get(s.workspaceId)?.score ?? -1 : -1;
 

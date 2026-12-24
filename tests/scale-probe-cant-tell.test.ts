@@ -129,13 +129,13 @@ const log = (floor: number, server: string | null = FP) => {
 };
 type Run = { id: number; head: string; by?: string; base?: string; status?: string; conclusion?: string | null; logs: string[] };
 /** A fake gh over a list of probe runs. A dispatched run is added as queued; every write is logged. */
-async function fakeGh(runs: Run[], o: { dispatchFails?: boolean; jobsFail?: boolean; cancelsOnWait?: boolean; main?: string; files?: string[]; alert?: { number: number; body: string } } = {}) {
+async function fakeGh(runs: Run[], o: { dispatchFails?: boolean; jobsFail?: boolean; cancelsOnWait?: boolean; short?: string; main?: string; files?: string[]; alert?: { number: number; body: string } } = {}) {
   const dir = fileTempDir("probe-rounds-"); const state = join(dir, "state.json"), writes = join(dir, "writes"), path = join(dir, "gh"), output = join(dir, "output");
-  await writeFile(state, JSON.stringify({ runs, main: o.main ?? HEAD, files: o.files ?? [], alert: o.alert ?? null, dispatchFails: !!o.dispatchFails, jobsFail: !!o.jobsFail, cancelsOnWait: !!o.cancelsOnWait, order: [OLD, HEAD, NEXT] })); await writeFile(writes, ""); await writeFile(output, "");
+  await writeFile(state, JSON.stringify({ runs, main: o.main ?? HEAD, files: o.files ?? [], alert: o.alert ?? null, dispatchFails: !!o.dispatchFails, jobsFail: !!o.jobsFail, cancelsOnWait: !!o.cancelsOnWait, short: o.short ?? null, order: [OLD, HEAD, NEXT] })); await writeFile(writes, ""); await writeFile(output, "");
   await writeFile(path, `#!/usr/bin/env node
 const fs = require("fs"); const a = process.argv.slice(2); const out = x => process.stdout.write(typeof x === "string" ? x : JSON.stringify(x));
 const S = JSON.parse(fs.readFileSync(${JSON.stringify(state)}, "utf8")); const log = l => fs.appendFileSync(${JSON.stringify(writes)}, l + "\\n");
-const view = r => ({ id: r.id, status: r.status ?? "completed", conclusion: r.conclusion === undefined ? "success" : r.conclusion, created_at: new Date(Date.UTC(2026, 0, 5) + r.id * 6e4).toISOString(), html_url: "https://github.com/acme/app/actions/runs/" + r.id, display_title: "scale probe " + (r.base ?? ${JSON.stringify(b.SCALE_PROBE_BASE)}) + " vs " + r.head + (r.by ? " [" + r.by + "]" : "") });
+const view = r => ({ id: r.id, path: ".github/workflows/scale-probe.yml", status: r.status ?? "completed", conclusion: r.conclusion === undefined ? "success" : r.conclusion, created_at: new Date(Date.UTC(2026, 0, 5) + r.id * 6e4).toISOString(), html_url: "https://github.com/acme/app/actions/runs/" + r.id, display_title: "scale probe " + (r.base ?? ${JSON.stringify(b.SCALE_PROBE_BASE)}) + " vs " + r.head + (r.by ? " [" + r.by + "]" : "") });
 if (a[0] === "workflow" && S.dispatchFails) { process.stderr.write("dispatch refused"); process.exit(1); }
 if (a[0] === "workflow") { const f = {}; a.forEach((x, i) => { if (x === "-f") { const [k, v] = a[i + 1].split("="); f[k] = v; } }); const id = Math.max(...S.runs.map(r => r.id)) + 1; S.runs.push({ id, ...f, status: "queued", conclusion: null, logs: [] }); fs.writeFileSync(${JSON.stringify(state)}, JSON.stringify(S)); log("dispatch " + f.head + " " + f.by); process.exit(0); }
 if (a.includes("-X")) { log(a.slice(1).join(" ")); out("{}"); process.exit(0); }
@@ -144,11 +144,12 @@ if (/commits\\?sha=main/.test(p)) out([{ sha: S.main }]);
 else if (/check_name=scale-drift-probe$/.test(p)) out({ check_runs: [{ status: "completed", conclusion: "success", completed_at: "2026-01-05T00:00:00Z" }] });
 else if (/check_name=scale-drift$/.test(p)) out({ check_runs: [{ status: "completed", conclusion: "success" }] });
 else if (/commits\\/main$/.test(p)) out({ sha: S.main });
-else if (m = /compare\\/(\\w+)\\.\\.\\.(\\w+)$/.exec(p)) out({ status: S.order.indexOf(m[1]) <= S.order.indexOf(m[2]) ? "ahead" : "behind", files: S.files.map(filename => ({ filename })) });
+else if (S.short && p.endsWith("/commits/" + S.short)) out({ sha: ${JSON.stringify(HEAD)} });
+else if (m = /compare\\/(\\w+)\\.\\.\\.(\\w+)$/.exec(p)) out({ status: S.order.indexOf(m[1] === S.short ? S.order[1] : m[1]) <= S.order.indexOf(m[2]) ? "ahead" : "behind", files: S.files.map(filename => ({ filename })) });
 else if (m = /workflows\\/([\\w.-]+)\\/runs/.exec(p)) out({ workflow_runs: m[1] === "scale-probe.yml" ? S.runs.map(view).sort((x, y) => y.id - x.id) : [] });
 else if (S.jobsFail && /runs\\/\\d+\\/jobs/.test(p)) { process.stderr.write("jobs refused"); process.exit(1); }
 else if (m = /runs\\/(\\d+)\\/jobs/.exec(p)) { const r = S.runs.find(r => r.id === +m[1]); out({ jobs: r.logs.map((_, i) => ({ id: r.id * 10 + i, name: "pair (" + (i + 1) + ")", status: "completed", started_at: view(r).created_at })) }); }
-else if (S.cancelsOnWait && (m = /runs\\/(\\d+)$/.exec(p))) out({ ...view(S.runs.find(r => r.id === +m[1])), status: "completed", conclusion: "cancelled" });
+else if (S.cancelsOnWait && (m = /runs\\/(\\d+)$/.exec(p))) { const r = S.runs.find(r => r.id === +m[1]); r.status = "completed"; r.conclusion = "cancelled"; fs.writeFileSync(${JSON.stringify(state)}, JSON.stringify(S)); out(view(r)); }
 else if (m = /runs\\/(\\d+)$/.exec(p)) out(view(S.runs.find(r => r.id === +m[1])));
 else if (m = /jobs\\/(\\d+)\\/logs$/.exec(p)) out(S.runs.find(r => r.id === Math.floor(+m[1] / 10)).logs[+m[1] % 10]);
 else if (/issues\\?labels=/.test(p)) out(S.alert ? [S.alert] : []);
@@ -264,8 +265,8 @@ test("a release without a verdict names the true cause: never started, cancelled
     ["cancelled", [{ id: 1, head: HEAD, by: "ensure", status: "in_progress", conclusion: null, logs: [] }], { dispatchFails: true, cancelsOnWait: true }, /the probe was cancelled \(https:.*runs\/1\)/],
   ];
   for (const [what, runs, o, cause] of cases) {
-    const g = await fakeGh(runs, o);
     for (const version of ["2.11.0-beta.1", "2.11.0"]) {
+      const g = await fakeGh(runs, o);
       const r = g.run("--release-check", "--wait-min", "5", "--version", version);
       assert.equal(r.status, 3, `${what}: ${r.stdout}${r.stderr}`);
       const last = r.stdout.trim().split("\n").at(-1)!;
@@ -273,6 +274,40 @@ test("a release without a verdict names the true cause: never started, cancelled
       if (what === "no reading in any run") { assert.doesNotMatch(last, /rerun/i); assert.match(last, /--start --head/); }
     }
   }
+});
+
+test("a probe cancelled with one readable pair and no replacement round refuses a beta", async () => {
+  const cancelled: Run = { id: 1, head: HEAD, by: "ensure", status: "in_progress", conclusion: null, logs: [log(3)] };
+  for (const version of ["2.11.0-beta.1", "2.11.0"]) {
+    const g = await fakeGh([cancelled], { dispatchFails: true, cancelsOnWait: true });
+    const r = g.run("--release-check", "--wait-min", "5", "--version", version);
+    assert.equal(r.status, 3, version + r.stdout + r.stderr);
+    assert.match(r.stdout.trim().split("\n").at(-1)!, /^refused: the probe was cancelled \(https:.*runs\/1\), so nothing was judged \(no step is confirmed\)/);
+  }
+  // Too few pairs in every run and no round left: the same, and it says how many it read.
+  const lost = "the runner died";
+  const spent = await fakeGh([1, 2, 3, 4].map(id => ({ id, head: HEAD, by: id === 1 ? "ensure" : `round${id}`, logs: [id === 1 ? log(3) : lost, lost, lost, lost] })));
+  const s = spent.run("--release-check", "--wait-min", "5", "--version", "2.11.0-beta.1");
+  assert.equal(s.status, 3, s.stdout + s.stderr); assert.match(s.stdout, /refused: the probe could not be judged \(1 pair read, a verdict needs 4\)[\s\S]*--start --head/);
+  // Pairs on their way: a beta goes on, whether the round was just started or still runs.
+  const started = await fakeGh([cancelled], { cancelsOnWait: true });
+  const b1 = started.run("--release-check", "--wait-min", "5", "--version", "2.11.0-beta.1");
+  assert.equal(b1.status, 0, b1.stdout + b1.stderr); assert.deepEqual(await started.written(), [`dispatch ${HEAD} round1`]);
+  const running = await fakeGh([cancelled]);
+  const b2 = running.run("--release-check", "--wait-min", "5", "--version", "2.11.0-beta.1");
+  assert.equal(b2.status, 0, b2.stdout + b2.stderr); assert.match(b2.stdout, /runs\/1 is still running/);
+});
+
+test("the judge names a commit by its full sha, whatever the probe's title says", async () => {
+  const short = HEAD.slice(0, 12);
+  const g = await fakeGh([{ id: 1, head: short, logs: four(3) }], { short });
+  const r = g.run("--judge", "--run", "1");
+  assert.equal(r.status, 0, r.stdout + r.stderr); assert.deepEqual(await g.output(), [`head=${HEAD}`, "round=2"]);
+  // The next job takes exactly what the judge wrote.
+  const [head, round] = (await g.output()).map(l => l.split("=")[1]!);
+  assert.equal(g.run("--next-round", "--head", head!, "--round", round!).status, 0); assert.deepEqual(await g.written(), [`dispatch ${HEAD} round2`]);
+  const step = await fakeGh([{ id: 1, head: short, logs: four(12) }], { short });
+  assert.equal(step.run("--judge", "--run", "1").status, 1); assert.match((await step.written()).join("\n"), new RegExp(`scale-drift-head: ${HEAD} `), "the alert names it in full too");
 });
 
 test("a release pools other probes of the same server, and only those", async () => {
@@ -283,6 +318,8 @@ test("a release pools other probes of the same server, and only those", async ()
   assert.match(await check([{ id: 1, head: OLD, by: "ensure", logs: four(12) }]), /refused: the paired probe confirms[\s\S]*over 8 pairs/);
   // A cancelled probe's finished pairs count too: leaving them out would be choosing.
   assert.match(await check([{ id: 1, head: OLD, by: "ensure", conclusion: "cancelled", logs: four(12) }]), /confirms[\s\S]*over 8 pairs/);
+  // One job that printed no fingerprint hides none of the others, and stays out itself.
+  assert.match(await check([{ id: 1, head: OLD, by: "ensure", logs: [log(12, null), ...four(-8)] }]), /rules out \+5 MB[\s\S]*over 8 pairs(?! \()/);
   for (const other of [{ logs: four(12, "e".repeat(64)) }, { logs: four(12, null) }, { base: "v0.0.1", logs: four(12) }]) assert.match(await check([{ id: 1, head: OLD, by: "ensure", ...other }]), /not cleared[\s\S]*over 4 pairs/);
 });
 

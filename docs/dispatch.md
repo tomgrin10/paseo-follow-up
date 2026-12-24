@@ -128,6 +128,37 @@ never creates again blind, which could make a second workspace.
 - `an-action-is-data` and `new-never-switches-the-project-silently`: see AGENTS.md's invariants.
 - The Assistant's own dispatches keep its new-workspace gate: the developer's latest message must ask for or approve a
   new workspace. Its `start_workspace` is an alias of `dispatch` with Create PR for one release.
+- `any-agent-starts-a-workspace`: any followed main agent's `start_workspace` is the same dispatch in one call
+  ([below](#an-agent-starts-a-workspace)).
+
+## An agent starts a workspace
+
+A developer tells the agent they're talking to: "spin up a separate workspace for this". Every followed main agent lists
+`start_workspace` for that (`server/start-workspace.ts`), one call on top of the dispatch above. `task` is the
+developer's words; `brief`, `title`, `project`, `host`, `model` (an id, or `provider/model`) and `thinking` are optional.
+
+- **When it runs at once.** `startAsk` (`shared/overseer.ts`) reads the developer's last three messages in that chat
+  (`developerTurns`: only theirs, by sender and by Follow-up's own record of what it sent). It is stricter than the
+  Assistant's check (invariant 105), because a wrong start costs a workspace and an agent and a dry run costs one call.
+  Only a plain request runs it: a start verb whose object is the workspace ("open a new workspace for the flaky test"),
+  or work sent to a separate, dedicated or top-level workspace or its own ("look into the export in a separate
+  workspace"), or a yes when the agent's last question offered one. "In a new workspace" after other work, a "workspace
+  button" and "but not yet" don't. Anything else is a dry run with a plan id, as `dispatch` is. The sentences are rows
+  in `tests/start-approval-corpus.test.ts`. An older message that already started a workspace asks for nothing more.
+- **The words arrive as they were said.** `task` goes as it is when it's in the developer's messages. When it isn't,
+  the developer's messages go whole and the agent's text goes below them as background, labelled as not the
+  developer's. `brief` is always background. A single Linear key in the words makes the issue the source and the words
+  its note.
+- **Defaults.** The caller's project (a worktree when it's a repository), or no project when the caller has none or `project` is `"no-project"` (a blank or `"none"` follows the developer's words: agents also send it for "nothing to say"); New's agent,
+  model and mode. A mode stricter than the caller's is lifted to the caller's (`liftedMode`).
+- **What it makes.** A top-level workspace with no parent in Paseo, followed at once, with its goal set from the
+  developer's words and a main agent of its own that reports to the developer.
+- **The answer** waits up to 45 s (`START_WAIT_MS`) for the workspace and gives its id, title and link. The caller's chat
+  draws it as a card with Open ([client.md](client.md#created-agent-and-workspace-cards)). The same words again within an hour return the first
+  one. A workspace that already has the issue is named, with its link, before a second one is made. On another host it is queued, as `dispatch` is.
+- **Finding it.** One line in the main agent's text. An agent that uses Paseo's own create tools for such a request is
+  told once in that turn ([hooks.md](hooks.md)); nothing is blocked.
+- `scripts/check-start-workspace.mjs` measures it with real agents ([testing.md](testing.md)).
 
 ## The dialog
 

@@ -162,7 +162,7 @@ test("scale-probe.yml: started by hand or by a release only, read-only, pinned, 
   assert.match(on, /^\s{2}workflow_dispatch:/m);
   assert.doesNotMatch(on, /pull_request|push|schedule/, "never part of a PR's or main's checks");
   assert.match(wf, /^permissions:\n\s{2}contents: read\n/m, "a read-only token");
-  assert.doesNotMatch(wf, /permissions:[\s\S]*?(write)/, "nothing writes");
+  assert.doesNotMatch(wf.split("\n  judge:")[0]!, /permissions:[\s\S]*?(write)/, "no job that runs a tree writes; the last one only starts the judge (tests/judge-every-probe.test.ts)");
   assert.doesNotMatch(wf, /secrets\./, "no secrets");
   for (const [, ref] of wf.matchAll(/uses: \S+@(\S+)/g)) assert.match(ref!, /^[0-9a-f]{40}$/, "every action pinned to a commit");
   // follow-up-leaves-runner-headroom: its pairs share two runner slots with planted runs (tests/runner-headroom.test.ts).
@@ -201,7 +201,7 @@ test("probe base v2.10.0-beta.0: one tree for both budgets; level clears, a peak
 /**
  * drift-is-judged-by-its-probe (2026-12-17): main's scale-drift went red on runner level alone (probe 49954926740
  * cleared it: peak +1.5, idle -2.5 over 4 pairs). A step is now only suspect: scale-drift warns, a probe is started,
- * and the workflow_run judge and a release read one verdict (driftJudgement), so they never disagree.
+ * and the judge and a release read one verdict (driftJudgement), so they never disagree.
  */
 test("drift judgement: the judge and a release read one verdict for every probe outcome", () => {
   const outcomes = {
@@ -264,7 +264,7 @@ else { process.stderr.write("fake gh: unexpected " + a.join(" ")); process.exit(
 }
 const SHA1 = "c0ffee0000000000000000000000000000000001", SHA2 = "c0ffee0000000000000000000000000000000002";
 const probeRun = (id: number, head: string, status = "completed", conclusion: string | null = "success", base = b.SCALE_PROBE_BASE) =>
-  ({ id, status, conclusion, display_title: `scale probe ${base} vs ${head}`, html_url: `https://github.com/acme/app/actions/runs/${id}` });
+  ({ id, status, conclusion, path: ".github/workflows/scale-probe.yml", display_title: `scale probe ${base} vs ${head}`, html_url: `https://github.com/acme/app/actions/runs/${id}` });
 
 test("scale-probe --ensure: a step starts a probe and passes as suspect; a running probe of main is reused; no probe fails", async () => {
   const fresh = await scenarioGh(fileTempDir("ensure-"), { startedRun: probeRun(77, SHA2, "queued", null) });
@@ -364,14 +364,14 @@ test("drift-is-judged-by-its-probe: least privilege; scale-drift warns, scale-dr
   assert.equal(ci.match(/actions: write/g)?.length, 1, "only the dispatch may start workflows");
   assert.doesNotMatch(ci, /issues: write/);
   const judge = await readFile(".github/workflows/scale-drift-judge.yml", "utf8");
-  assert.match(judge, /^on:\n {2}workflow_run:\n {4}workflows: \["Scale probe"\]\n {4}types: \[completed\]\n/m);
-  assert.match(await readFile(".github/workflows/scale-probe.yml", "utf8"), /^name: Scale probe$/m, "the workflow the judge listens to");
+  // every-finished-probe-is-judged: started by a dispatch from the probe itself, and by nothing else (tests/judge-every-probe.test.ts).
+  assert.match(judge, /^on:\n {2}workflow_dispatch:\n {4}inputs:\n {6}run:\n/m);
   assert.match(judge, /^permissions:\n {2}contents: read\n {2}actions: read\n {2}issues: write\n\n/m);
   // The judge job itself starts nothing: actions: write is next-round's alone (tests/scale-probe-cant-tell.test.ts).
   assert.doesNotMatch(judge.slice(0, judge.indexOf("\n  next-round:")), /actions: write/);
   assert.doesNotMatch(judge, /contents: write|secrets\./);
   assert.match(judge, /scale-probe\.mjs --judge --run "\$RUN_ID"/);
-  assert.match(judge, /RUN_ID: \$\{\{ github\.event\.workflow_run\.id \}\}/, "its only input is the run id, passed through env");
+  assert.match(judge, /RUN_ID: \$\{\{ inputs\.run \}\}/, "its only input is the run id, passed through env");
   assert.doesNotMatch(judge, /scale-readings|rerun/, "it never re-runs scale-drift");
   for (const f of ["ci.yml", "scale-probe.yml", "scale-live.yml", "scale-planted.yml", "publish-npm.yml", "release-note.yml"]) {
     assert.doesNotMatch(await readFile(`.github/workflows/${f}`, "utf8"), /issues: write/, `${f}: no issue writes`);

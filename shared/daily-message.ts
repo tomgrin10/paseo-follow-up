@@ -16,6 +16,7 @@ import type { NobodyNeed } from "./nobody";
 import type { BriefRead, Evidence } from "./source-display";
 import { lazySchema } from "./lazy-schema";
 import { english, type Tr } from "./i18n";
+import { dateText } from "./kept-intl";
 
 /** Where a line goes when tapped: a Home row, an issue (Dispatch, Start…), or a link. */
 export type MessageOpen = { kind: "row"; key: string } | { kind: "issue"; key: string; url: string | null; /** What starts it, if not the key. */ start?: string } | { kind: "url"; url: string };
@@ -80,7 +81,7 @@ const words = (n: number, one: string, many = `${one}s`) => n === 1 ? `${/^[aeio
 
 /** "Tue, Dec 8" in the developer's zone. */
 export function dateWords(now: number, timeZone: string): string {
-  return new Date(now).toLocaleDateString("en-US", { weekday: "short", month: "short", day: "numeric", timeZone });
+  return dateText(new Date(now), "en-US", { weekday: "short", month: "short", day: "numeric", timeZone });
 }
 
 /** A merged PR, a review asked of the developer, a workspace finished: what the round found outside Linear. */
@@ -341,7 +342,7 @@ export function daySignal(message: Pick<DailyMessage, "day" | "title" | "created
 
 /** The chat card's second line: what's inside, counted. */
 export function cardLine(m: Pick<DailyMessage, "since" | "tasks" | "actions" | "readAt">, timeZone: string): string {
-  const read = m.readAt ? `updated ${new Date(m.readAt).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit", timeZone })}` : "from GitHub and your workspaces";
+  const read = m.readAt ? `updated ${dateText(new Date(m.readAt), "en-GB", { hour: "2-digit", minute: "2-digit", timeZone })}` : "from GitHub and your workspaces";
   return [m.since.length ? `${m.since.length} since yesterday` : null, m.tasks.length ? plural(m.tasks.length, "main task") : null, m.actions?.length ? plural(m.actions.length, "action item") : null, read].filter(Boolean).join(" · ");
 }
 

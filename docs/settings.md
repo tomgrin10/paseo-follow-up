@@ -81,7 +81,8 @@
   when absent) or `tree`. The pane's List / Tree switch writes it; `set_display` sets it with
   `{ values: { prs_files_view: "tree" } }` ([prs](prs.md#the-pull-requests-page)).
 - **Choices kept on Follow-up's pages** are the Display field `view_choices` (invariant 500, `shared/view-choices.ts`,
-  `client/view-choice.ts`): the Pull requests page's repository (`prs_repo`) and its List / Stats tab (`prs_view`), PR
+  `client/view-choice.ts`): the Pull requests page's repository (`prs_repo`) and its List / Stats tab (`prs_view`), whether it hides
+  Paseo's own sidebar (`prs_sidebar`), PR
   stats' period (`stats_period`) and sort (`stats_sort`), and Follow-up activity's period (`usage_period`). Each is
   absent until the developer picks one, saved on the host so a reload, an update or another device opens the page the
   way it was left. A link's own params (a repository, a period, a sort) apply to that visit only and never write here,
@@ -433,11 +434,11 @@ First, pick where it lives:
   step is its welcome page (the logo, the pitch, four features, Set up Follow-up, a quiet What's new link), the one
   step follows with "2 of 2" and a progress rule, and Finish shows a done page. `SetupGate` (`client/setup-gate.tsx`)
   draws it on whichever surface mounts first (Home, the panel, the sidebar item), once per app session. Close puts it
-  away on every device (`set-onboarding` `close`; the older per-device `follow-up.setup.closed` view key is still read
-  and told to the host once): setup stays on its step and Home shows "Finish setup" (`start`), which opens it there.
+  away on every device (`set-onboarding` `close`), and only this host's setup: nothing about it is kept on the device,
+  whose storage every host shares (`setup-close-is-one-hosts`). Setup stays on its step and Home shows "Finish setup" (`start`), which opens it there.
   Setup ending or Set up again clears the Close.
 - **Setup never shows twice** (`setup-never-shows-twice`, invariant 244): the gate decides nothing while the host's view
-  or this device's saved Close is unknown. A finished or skipped setup reopens only on `restart` (recorded as
+  is unknown. A finished or skipped setup reopens only on `restart` (recorded as
   `reopenedAt`); `start` never reopens it, and Close on a reopened setup puts it back as it was (`reopenedFrom`). The worker logs every status change with its action, and repairs once a
   settled record left on its welcome page with no recorded restart (`repairReopened`). The rules are
   `shared/setup-popup.ts`; the frame, welcome and done pages are `client/setup-dialog.tsx`; the session (which surface

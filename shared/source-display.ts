@@ -3,6 +3,7 @@
 // developer asks: what today's brief was built from, and what the Assistant can read now. Pure.
 import { GITHUB_SOURCE, PASEO_SOURCE, type BriefSource, type RecipeId } from "./brief-sources";
 import { english, type Tr } from "./i18n";
+import { dateText } from "./kept-intl";
 
 /** The marks client/brand-icons.ts carries (Simple Icons, CC0). */
 export type BrandKey = "linear" | "slack" | "github" | "notion" | "googleDocs" | "claude" | "gmail" | "googleCalendar";
@@ -117,9 +118,9 @@ export function agoWords(at: string | null, now: number, timeZone: string): stri
   if (ms < 3600_000) return `${Math.round(ms / 60_000)}m ago`;
   if (ms < 12 * 3600_000) return `${Math.round(ms / 3600_000)}h ago`;
   const d = new Date(at);
-  const clock = d.toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit", timeZone });
+  const clock = dateText(d, "en-GB", { hour: "2-digit", minute: "2-digit", timeZone });
   if (ms < 36 * 3600_000) return `yesterday ${clock}`;
-  return `${d.toLocaleDateString("en-US", { weekday: "short", timeZone })} ${clock}`;
+  return `${dateText(d, "en-US", { weekday: "short", timeZone })} ${clock}`;
 }
 
 /** The status line under the header row: "All 6 live" until something isn't, then what isn't. */

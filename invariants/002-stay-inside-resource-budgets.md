@@ -3,6 +3,7 @@
    - No polling while the app is hidden.
    - Background work (scans, auto-sends, AI jobs) waits while the governor reports the VM constrained
      (Paseo's cgroup working set ≥ 75 %, or pressure). A read the developer starts is not background work (invariant 106).
+     A reminder that is due goes at constrained to an agent already loaded, one at a time, never at critical (invariant 121).
    - Extras stop at critical (≥ 85 %).
    - `test:scale` budgets (the gate in `verify`), on the realistic seed (`--realistic`: 140 workspaces, ~280 agents,
      three PRs with full snapshots per workspace, a fake GitHub with live-sized PR bodies): **`REALISTIC_PEAK_BUDGET_MB` peak RSS**

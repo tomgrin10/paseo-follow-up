@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { lazySchema } from "./lazy-schema";
+import { dateText } from "./kept-intl";
 
 /**
  * Pasted images (every-agent-field-takes-images, docs/client.md#pasted-images). Every field that sends words to an agent
@@ -61,7 +62,7 @@ export const imageTask = (n: number) => n === 1 ? "From an image" : `From ${n} i
 const IMAGE_TASK = /^From (?:an image|\d+ images)$/;
 export const isImageTask = (title: string | null | undefined) => IMAGE_TASK.test(title ?? "");
 /** The same with the time it was added, on the developer's clock, so two of them read apart in the sidebar. */
-export const imageTitle = (n: number, at: number) => `${imageTask(n)}, ${new Date(at).toLocaleString(undefined, { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" })}`;
+export const imageTitle = (n: number, at: number) => `${imageTask(n)}, ${dateText(at, undefined, { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" })}`;
 /** How many images that line names, or 0 when it is something else. */
 export const imagesNamed = (words: string | null | undefined) => isImageLine(words) ? Number(/\d+/.exec(words!)?.[0] ?? 1) : 0;
 /** What a field sends: its words, else the line for its images, else nothing. */

@@ -3,4 +3,5 @@
    plain `.mjs` that tsc never checks, and many run only by hand, so a dropped export breaks a script without any test
    failing. 2026-12-16: `scripts/measure-tokens.mjs` and the agent-guidance check (retired since) failed at load because
    `scripts/agent-check-harness.mjs` stopped exporting `codexLog` (ac8430c7); it was found while remeasuring the turn-end
-   report's token cost. Guarded by `tests/script-imports-resolve.test.ts`, which parses the scripts and never loads them.
+   report's token cost. A script also imports every other script's function it calls: 2026-12-23, the same harness called
+   `linkRuntimeDeps` whose import sat inside the text of a file it writes, so every real-agent run failed. Guarded by `tests/script-imports-resolve.test.ts`, which parses the scripts and never loads them.

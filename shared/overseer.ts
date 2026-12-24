@@ -385,6 +385,57 @@ const YES = /^(?:yes|yeah|yep|yup|ya|y|sure|ok(?:ay)?|k|go(?: ahead| for it)?|do
 // A sentence ends at punctuation before a space or the end, so a link's dots never split it (invariant 417).
 const clauses = (text: string, keepCase = false) => (keepCase ? text : text.toLowerCase()).split(/[.!?;]+(?=\s|$)|\n+|,?\s+but\s+|,\s+(?=not\b)/i).map(c => c.trim()).filter(Boolean);
 
+// ---------- a plain request for a new workspace (any-agent-starts-a-workspace) ----------
+//
+// Words can't tell "look into the export in a new workspace" from "check the row in a new workspace", and a wrong start
+// costs a workspace and an agent while a dry run costs one call. So only two forms start at once: a start verb whose
+// object is the workspace, and work sent to "a separate / dedicated / top-level workspace" or "its own workspace".
+
+const NEW_WORD = String.raw`(?:(?:brand[- ])?new|separate|dedicated|top[- ]level|standalone|fresh|own|different|another|isolated|independent|clean|empty|extra|second)`;
+const PLACE_WORD = String.raw`(?:separate|dedicated|top[- ]level)`;
+/** What may follow the workspace, so a "workspace button", "workspace dialog" or "workspace test" is never one. */
+const AFTER = String.raw`(?=\s*(?:$|[,:)]|[-\u2013\u2014]\s)|\s+(?:for|to|and|so|now|please|asap|today|instead|without (?:a|any) project)\b`;
+const OBJECT_AFTER = AFTER + String.raw`|\s+(?:that|which|where|with|about|on|in|called|named)\b)`;
+const PLACE_AFTER = AFTER + ")";
+/** "spin up a separate top-level workspace ...", "create workspaces for these", "give this its own workspace". */
+const STARTS_WORKSPACE = new RegExp(String.raw`^(?:(?:start|create|open|spin|set|fire)(?: up)?|kick off|launch|begin|make|get me|give (?:me|it|this|that|these|those|them|each)) (?:me |us )?(?:(?:(?:an?|one|two|three|some|\d+|its|their) (?:${NEW_WORD},? ){0,4}|(?:${NEW_WORD},? ){1,4})workspaces?${OBJECT_AFTER}|workspaces(?= for\b))`);
+/** The work, then its place: "look into the export in a separate workspace". */
+const PLACE = String.raw`(?:(?:an? )?(?:${NEW_WORD},? ){0,3}?${PLACE_WORD}(?:,? ${NEW_WORD}){0,3} workspaces?|its own(?: ${NEW_WORD}){0,3} workspace)${PLACE_AFTER}`;
+const WORK_IN_PLACE = new RegExp(String.raw`^((?:do|look|fix|investigate|run|handle|build|try|write|review|refactor|compare|research|explore|draft|work|implement|debug|prototype|continue|tackle|dig|finish|update|upgrade|migrate|design|plan|start|move|hand|take|put|split|prepare|analy[sz]e|measure|profile|rewrite|port|redo|solve|address|pick)\b.*?) in ${PLACE}`);
+const WORK_TO_PLACE = new RegExp(String.raw`^((?:move|hand|take|send|split|put|pull|break|spin|pass|give|push|delegate)\b.*?) (?:in)?to ${PLACE}`);
+/** A clause about where something shows or how it behaves, and work that says it isn't to be done. */
+const ABOUT = /\b(?:whether|why|how|what|that|when|where|which|who|if|is|are|was|were)\b|\b(?:ends? up|lands?|happens?|appears?|shows?|opens?|runs|lives|goes)$/;
+/** "do that", "look into that", "hand that off": "that" is the whole object, so it opens no clause. */
+const DOES_THAT = /^[a-z]+(?: into| on)? that(?: off| out| up| over)?$/;
+/** "start one later", "once it lands": asked for, not for now. */
+const LATER = /\bworkspaces?(?: for (?:this|that|it|these|those|them))?,? (?:later|tomorrow|next|when|once|after|if|unless|until|soon|at some point)\b/;
+const PLAIN_CLAUSE = /[.!?;]+(?=\s|$)|\n+|,?\s+but\s+|,\s+(?=not\b)|,?\s+and\s+(?=(?:don'?t|do not|never)\b)/i;
+
+/** One clause that plainly asks for a new workspace, past its polite opener. */
+function asksForNewWorkspace(c: string): boolean {
+  if (LATER.test(c)) return false;
+  if (STARTS_WORKSPACE.test(c)) return true;
+  const work = (WORK_IN_PLACE.exec(c) ?? WORK_TO_PLACE.exec(c))?.[1];
+  return !!work && (DOES_THAT.test(work) || !ABOUT.test(work)) && !NEGATION.test(work);
+}
+/** A message that plainly asks for a new workspace. A list's items are often steps to reproduce, so they never do. */
+const plainlyAsks = (message: string) => message.toLowerCase().replace(/^\s*(?:\d+[.)]|[-*\u2022])\s.*$/gm, "").split(PLAIN_CLAUSE).some(c => asksForNewWorkspace(c.trim().replace(OPENER, "").trim()));
+
+/** "... but not yet", "not now", "don't start it yet": a clause of its own that takes back the request before it. */
+const NOT_YET = /^(?:(?:just|actually|maybe|please|and|ok(?:ay)?|oh|well|no|wait|hmm+)\b[\s,]*)*(?:not (?:just |quite |right )?(?:yet|now|today|away|at the moment)(?:[\s,]+(?:please|though|thanks))?$|never ?mind|hold (?:off|on)\b|scratch that|cancel (?:it|that|this)\b|wait(?:$|[\s,]+(?:until|till|for (?:me|my|us)\b))|(?:don'?t|do not) (?:start|open|create|launch|begin|do|spin|kick|run)(?: (?:it|that|this|one|them|anything))?(?: (?:up|off))?(?: (?:yet|now|until|till|before)\b|$))/;
+const BUT_LATER = /\bbut (?:first|later|tomorrow|only (?:when|after|if|once)|ask me|let me)\b/;
+/** Whether the developer put off, further on in the same message, what they had just asked for. */
+function putOff(message: string): boolean {
+  const m = message.toLowerCase();
+  return BUT_LATER.test(m) || m.split(PLAIN_CLAUSE).flatMap(c => c.split(/[(\u2013\u2014]|\s-\s/)).map(c => c.replace(/\)/g, "").trim()).filter(Boolean).slice(1).some(c => NOT_YET.test(c));
+}
+
+/** The work in "spin up a separate workspace for this: <the work>"; the words themselves when they don't open so. */
+export function workAsked(words: string): string {
+  const m = /^([^:\n]{3,160}):\s+(\S[\s\S]*)$/.exec(words.trim());
+  return m && asksForNewWorkspace(m[1]!.toLowerCase().replace(OPENER, "").trim().replace(/,? without (?:a|any) project$/, "")) ? m[2]! : words;
+}
+
 /** A clause that asks for new work: an imperative or polite request with a start verb and something to start. */
 function requests(clause: string): boolean {
   const c = clause.replace(OPENER, "").trim();
@@ -403,8 +454,44 @@ function requests(clause: string): boolean {
   return STRONG.has(verb) && (linearKeyMatches(object, { anyCase: true }).length > 0 || workRefs([object]).length > 0 || ANAPHOR.test(object) || object === "work");
 }
 
+/** One of the developer's messages, newest first, and what the agent said between it and the one before. */
+export type AskTurn = { message: string; proposal: string };
+const SAYS_WORKSPACE = /\bworkspaces?\b/;
+/** The agent's own offer to start one, as the last thing it asked: "Should I start a new workspace for this?" */
+const OFFER = /^(?:.*[,:]\s+)?(?:(?:should|shall|can|may) i|(?:do you )?want me to|would you like me to|ok(?:ay)? (?:to|if i))\s+(.+)$/;
+const DOES_THIS_THERE = /^(?:start|do|move|handle|run|look into|work on|take|put) (?:this|that|it|these|those|them)\b.{0,20} (?:in|into|to) (?:a |its own )?(?:new|separate|own|another|fresh|dedicated)\b.{0,20}\bworkspace\b/;
+function offersWorkspace(proposal: string): boolean {
+  const asked = proposal.toLowerCase().match(/[^.?!\n]+\?/g)?.at(-1)?.slice(0, -1).trim();
+  if (!asked) return false;
+  const c = OFFER.exec(asked)?.[1] ?? asked;
+  return asksForNewWorkspace(c) || DOES_THIS_THERE.test(c);
+}
+/** "No", "never mind", "hold off": takes back an earlier request, so nothing older than it counts. */
+const TAKES_BACK = /^(?:no\b(?! (?:need to ask|problem|rush))|nope|nah|never ?mind|cancel|stop|wait|hold (?:off|on)|don'?t|do not|not (?:yet|now)|forget (?:it|that))/;
+
+/**
+ * The message in which the developer asked an ordinary agent for a new workspace (any-agent-starts-a-workspace), or
+ * null. Stricter than the Assistant's check (startApproval), because "start it" to an agent that does the work itself
+ * means do the work: a request has to be a plain one (plainlyAsks), a "yes" counts only when the agent's last question
+ * offered one, and a card answer only when the card is about one. Messages since may add to
+ * the request ("and use the small fixture"), so older ones are read until one asks or one takes it back.
+ */
+export function startAsk(turns: readonly AskTurn[], teams?: Teams): { index: number; approval: StartApproval } | null {
+  for (const [index, t] of turns.entries()) {
+    const message = ownWords(t.message.trim());
+    const approval = startApproval(message, t.proposal, teams);
+    const named = !approval ? false
+      : approval.via === "card" ? cardStartsWorkspace(message, teams)
+      : plainlyAsks(message) || (offersWorkspace(t.proposal) && YES.test(clauses(message)[0] ?? ""));
+    if (approval && named) return { index, approval };
+    if (putOff(message)) return null;
+    if (TAKES_BACK.test((clauses(message)[0] ?? "").replace(/^(?:ok(?:ay)?|actually|hmm+|oh|and|but|please)\b[\s,]*/, ""))) return null;
+  }
+  return null;
+}
+
 /** Keys named in clauses that say no ("not ACME-14", "skip ACME-14", "don't start ACME-14"). */
-const negatedKeys = (text: string, teams?: Teams) => clauses(text, true).filter(c => NEGATION.test(c.toLowerCase())).flatMap(c => startKeys([c], teams));
+const negatedKeys = (parts: string[], teams?: Teams) => parts.filter(c => NEGATION.test(c.toLowerCase())).flatMap(c => startKeys([c], teams));
 
 /** A card decision's pick that starts a workspace: "New workspace", or yes/start on a question about starting one. */
 const startsWork = (label: string | null, question: string) => !!label && (/\bnew (workspace|worktree|agent)s?\b/i.test(label) || (/^(yes|start|go|do it)\b/i.test(label) && /\b(start|new|workspace|worktree)\b/i.test(question)));
@@ -446,6 +533,10 @@ function decisionStart(d: AnsweredDecision, teams?: Teams): string[] | null {
   return own?.keys ?? startKeys([d.question], teams);
 }
 
+/** Whether a decision answered with a start is about a workspace: never another decision in the message, or a report after it. */
+const cardStartsWorkspace = (text: string, teams?: Teams) => !!answeredDecisions(text)?.some(d =>
+  decisionStart(d, teams) && SAYS_WORKSPACE.test([d.question, d.label, d.words].join(" ").toLowerCase()));
+
 /** A Follow-up answer from the Overseer's own card: exactly the decisions answered with a start pick. */
 function cardApproval(text: string, teams?: Teams): StartApproval | null | undefined {
   const decisions = answeredDecisions(text);
@@ -468,14 +559,17 @@ export function startApproval(message: string | null | undefined, proposal?: str
   if (!m) return null;
   const card = cardApproval(m, teams);
   if (card !== undefined) return card;
-  const declined = negatedKeys(m, teams);
+  if (putOff(m)) return null;
+  // "Start a new workspace for ACME-12, and don't touch the importer" declines no issue; elsewhere a "don't" says no to its whole clause.
+  const plain = plainlyAsks(m);
+  const declined = negatedKeys(plain ? m.split(PLAIN_CLAUSE).filter(Boolean) : clauses(m, true), teams);
   const named = startKeys([m], teams).filter(k => !declined.includes(k));
   // What the Assistant proposed, of either kind: "start them" after a list of GitHub issues approves those issues.
   const proposed = startKeys([proposal], teams).filter(k => !declined.includes(k));
   const parts = clauses(m);
-  if (parts.some(requests)) {
+  if (plain || parts.some(requests)) {
     // Named keys win; "these"/"this"/"both" points at what the Overseer proposed; otherwise any work they described.
-    const keys = named.length ? named : proposed.length && parts.some(c => requests(c) && ANAPHOR.test(c)) ? proposed : null;
+    const keys = named.length ? named : proposed.length && parts.some(c => (plain || requests(c)) && ANAPHOR.test(c)) ? proposed : null;
     return { keys, declined, via: "request" };
   }
   const first = (parts[0] ?? "").replace(/^(?:ok(?:ay)?|great|cool|thanks|perfect)\b[\s,]*/, "").trim() || (parts[0] ?? "");
@@ -494,7 +588,7 @@ export function startApproval(message: string | null | undefined, proposal?: str
  */
 export function asksForWork(message: string | null | undefined): boolean {
   const m = ownWords((message ?? "").trim());
-  if (!m || m.startsWith(ANSWER_PREFIX)) return false;
+  if (!m || m.startsWith(ANSWER_PREFIX) || putOff(m)) return false;
   return clauses(m).some(clause => {
     const c = clause.replace(OPENER, "").trim();
     return c.split(/\s+/).length >= 2 && !WH_QUESTION.test(c) && !NEGATION.test(c);

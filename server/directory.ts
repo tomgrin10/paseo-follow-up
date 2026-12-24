@@ -348,6 +348,17 @@ export class DaemonDirectory {
     return current && isLoaded(current) ? current : null;
   }
 
+  /**
+   * Whether Paseo has this agent loaded, asked of Paseo now (one fetch_agent, which never loads it). For a decision made
+   * while the engine's ticks are held: `listedThisTick` then stays true for the whole hold, so `confirmLoaded` would
+   * answer from a list as old as the hold, and no event is sure to report an idle unload.
+   */
+  async loadedNow(id: string): Promise<boolean> {
+    if (!isLoaded(this.cached(id))) return false;
+    const now = await this.connect(client => this.live(client, id));
+    return !!now && !now.archivedAt && isLoaded(now);
+  }
+
   private patch(id: string, change: (agent: Agent) => void): boolean {
     const agent = this.cached(id);
     if (!agent) { this.dirty = true; return false; }
