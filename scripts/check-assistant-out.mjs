@@ -72,10 +72,13 @@ const LINES = {
       await waitUntil("telegram: paired", async () => (await call("follow.telegram-status", {})).paired.length === 1, { baseMs: 60_000 });
     },
     write(text, _thread, from = DANA) { telegram.push({ message: { message_id: messageId++, date: 1_700_000_000, chat: { id: from.id, type: "private" }, from, text } }); return null; },
-    /** Someone else is paired too, and writes last. */
+    async pairAnother() {
+      this.write((await call("follow.telegram-act", { action: "pair" })).pairing.code, null, SAM);
+      await waitUntil("telegram: a second person", async () => (await call("follow.telegram-status", {})).paired.length === 2, { baseMs: 60_000 });
+      await waitUntil("telegram: they hear so", () => this.elsewhere().length === 1, { baseMs: 60_000 });
+    },
+    /** The other one writes last. */
     async someoneElse() {
-      const paired = async () => (await call("follow.telegram-status", {})).paired.length;
-      if (await paired() === 1) { this.write((await call("follow.telegram-act", { action: "pair" })).pairing.code, null, SAM); await waitUntil("telegram: a second person", async () => await paired() === 2, { baseMs: 60_000 }); }
       const text = "Morning from Sam."; this.write(text, null, SAM);
       await until("telegram: the Assistant has Sam's message", async () => (await prompts()).some(t => t.includes(text)));
     },
@@ -171,7 +174,9 @@ async function buttons(name, asked) {
  * button works meanwhile. Back again, the Assistant is told once what went, and the line gets nothing twice.
  */
 async function straight(name) {
-  const line = LINES[name], from = line.said().length, title = `Which backup on ${name}?`, how = `How is the export on ${name}?`, asked = [], said = () => line.said().slice(from);
+  const line = LINES[name];
+  if (line.pairAnother) await line.pairAnother();
+  const from = line.said().length, title = `Which backup on ${name}?`, how = `How is the export on ${name}?`, asked = [], said = () => line.said().slice(from);
   const ask = `follow_ask_question ${JSON.stringify({ title, question: "The backup can go two ways.", options: [{ letter: "A", label: "Keep it" }, { letter: "B", label: "Change it" }], recommend: "B" })}`;
   await assistantIs({ holdIf: "context_reply {requestId" });
   for (const [i, a] of agents.entries()) {
