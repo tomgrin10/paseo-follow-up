@@ -111,7 +111,7 @@ import { Github } from "./server/github";
 import { PrStats } from "./server/pr-stats";
 import { FleetStore } from "./server/fleet";
 import { HostsSeenStore } from "./server/hosts-seen";
-import { SettingsSync, agentsAdapter, dispatchAdapter, documentAdapter, followAdapter, mapStoreAdapter, updatesAdapter } from "./server/settings-sync";
+import { SettingsSync, agentsAdapter, dispatchAdapter, documentAdapter, followAdapter, mapStoreAdapter, updatesAdapter, KnownProjects } from "./server/settings-sync";
 import { SCALE } from "./shared/scale";
 import { ASSISTANT_FLEET_CONTRACT, assistantHereLine } from "./shared/assistant-host";
 import { pendingRepair, repairOf } from "./server/pr-send-fix";
@@ -195,7 +195,6 @@ import { QueueReads } from "./server/queue-reads";
 import { anyNoReview, commandName, handsMergeBack, mayLabel, reviewRules } from "./shared/pr-workflow";
 import { applyChange, configReviewRules, emptyPrWorkflowConfig, mergeMethodFor, noReviewRepos } from "./shared/workflows";
 import { gitProjectRepo } from "./server/daemon";
-import { cacheAge } from "./shared/cache-age";
 import { gitlabHosts, glabSetupStatus } from "./server/gitlab-hosts";
 import { batchArchive, pruneUnsent } from "./server/batch-archive";
 import { statusCheck } from "./server/status-check";
@@ -312,8 +311,6 @@ const MAIN_WORK = new Set(["follow.sync", "follow.register-pr", "follow.obligati
 
 /** RPCs that may change a setting (invariant 481): the settings sync stamps right after one succeeds. */
 const SETTINGS_TOUCH = /^follow\.(set-|save-reviewers$|agent-act$|overseer-act$|run-action$)/;
-/** How long the projects' repositories read for settings sync are reused (they change only when a project is added). */
-const PROJECT_REPOS_MS = 60_000;
 
 export default function contribute(host: PluginServerContext) {
   // Every handler's `paseo` sees workspaces with no project too (server/whole-paseo.ts, a-workspace-needs-no-project).
@@ -2378,6 +2375,7 @@ export default function contribute(host: PluginServerContext) {
   });
   // telegram_send (docs/channels.md#outbound): to a paired person (by name, else whoever wrote last, else the only
   // one), once per key. A reply to it goes back to the agent that sent it; the Assistant's to the Assistant.
+  handle(rpc.telegramTokenRpc, async ({ text }) => ({ paste: await telegram.paste(text), status: await telegram.status() }));
   handle(rpc.telegramSendRpc, async ({ text, key, to, images }, context) => {
     const paired = await telegram.chats();
     if (!paired.length) throw new Error("Nobody is paired on Telegram yet. telegram_act { action: \"pair\" } makes a code.");
@@ -4165,23 +4163,9 @@ export default function contribute(host: PluginServerContext) {
   // your-settings-are-the-same-on-every-host (invariant 481, server/settings-sync.ts): each store as flat fields with
   // stamps; the app reads them (follow.settings-sync, follow.settings-feed) and writes each field's newest value to
   // the copies that differ (follow.settings-sync-apply). Workers never reach each other.
-  let reposAt = 0, reposRead: Promise<{ repoOf: Map<string, string>; idsOf: Map<string, string[]> }> | null = null;
-  const projectRepos = () => {
-    if (!reposRead || cacheAge(Date.now(), reposAt) > PROJECT_REPOS_MS) {
-      reposAt = Date.now();
-      // Dispatch's own project read (one gitProjectRepo reader, a-source-names-its-own-repo-and-holder).
-      reposRead = (async () => {
-        const repoOf = new Map<string, string>(), idsOf = new Map<string, string[]>();
-        for (const p of await dispatchProjects().catch(() => [])) {
-          if (!p.repo) continue;
-          const key = repoKey(p.repo);
-          repoOf.set(p.id, key); idsOf.set(key, [...idsOf.get(key) ?? [], p.id]);
-        }
-        return { repoOf, idsOf };
-      })();
-    }
-    return reposRead;
-  };
+  // Dispatch's own project read (one gitProjectRepo reader, a-source-names-its-own-repo-and-holder). A list that differs
+  // brings back what the sync left out: the app gets the settings again.
+  const projectRepos = new KnownProjects({ read: dispatchProjects, changed: () => { if (!stopped) void settingsFeed.changed(); } }).get;
   const settingsSync = new SettingsSync({
     directory,
     here: () => fleet.record()?.here ?? null,

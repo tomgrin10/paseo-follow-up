@@ -84,6 +84,8 @@ export class TelegramPoller {
 
   /** Re-read the token now: after connect, disconnect or a token change, and to retry after `unauthorized`. */
   wake(): void {
+    // A status read right after a new token never says the old one's refusal.
+    if (this.running && this.status_.state === "unauthorized") this.status_ = { ...TRANSPORT_OFF, state: "polling" };
     this.abort?.abort();
     this.wakeUp?.();
   }

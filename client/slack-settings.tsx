@@ -148,13 +148,13 @@ export function SlackSettings({ theme, compact }: { theme: Theme; compact: boole
   </SettingsSection>;
 }
 
-type Kit = { theme: Theme; compact: boolean; t: ReturnType<typeof text>; tr: Tr };
+export type Kit = { theme: Theme; compact: boolean; t: ReturnType<typeof text>; tr: Tr };
 const mono = (color: string) => ({ fontFamily: "monospace", fontSize: 12, lineHeight: 16, color }) as const;
-const copy = (tr: Tr, value: string, done?: () => void) => { void copyText(value).then(() => { notice(tr("slack.setup.copied")); done?.(); }, () => notice(tr("slack.setup.copyFailed"))); };
-const fieldStyle = ({ theme: { colors: c }, compact }: Kit) => ({ flex: 1, minWidth: 0, minHeight: compact ? 44 : 32, paddingHorizontal: 10, borderRadius: 6, borderWidth: 1, borderColor: c.border, color: c.foreground, fontSize: compact ? 15 : 13, backgroundColor: c.surface0 }) as const;
+export const copy = (tr: Tr, value: string, done?: () => void) => { void copyText(value).then(() => { notice(tr("slack.setup.copied")); done?.(); }, () => notice(tr("slack.setup.copyFailed"))); };
+export const fieldStyle = ({ theme: { colors: c }, compact }: Kit) => ({ flex: 1, minWidth: 0, minHeight: compact ? 44 : 32, paddingHorizontal: 10, borderRadius: 6, borderWidth: 1, borderColor: c.border, color: c.foreground, fontSize: compact ? 15 : 13, backgroundColor: c.surface0 }) as const;
 
 /** One setup step: its number (a tick once done), its title and what to do. A later step is only its two lines. */
-function Step({ kit: { theme, compact, t }, n, title, hint, state, children }: { kit: Kit; n: number | null; title: string; hint: string | null; state: "done" | "now" | "later"; children?: ReactNode }) {
+export function Step({ kit: { theme, compact, t }, n, title, hint, state, children }: { kit: Kit; n: number | null; title: string; hint: string | null; state: "done" | "now" | "later"; children?: ReactNode }) {
   const c = theme.colors;
   return <View style={{ flexDirection: "row", gap: 10, paddingHorizontal: compact ? 16 : 14, paddingVertical: 14, borderTopWidth: n === 1 ? 0 : 1, borderTopColor: c.border, opacity: state === "later" ? 0.6 : 1 }}>
     {n !== null && <View style={{ width: 22, height: 22, borderRadius: 11, alignItems: "center", justifyContent: "center", backgroundColor: c.surface2 }}>
@@ -171,7 +171,7 @@ function Step({ kit: { theme, compact, t }, n, title, hint, state, children }: {
 }
 
 /** A real link: the page's name, opened in the browser. */
-function Link({ kit: { theme, t }, title, url }: { kit: Kit; title: string; url: string }) {
+export function Link({ kit: { theme, t }, title, url }: { kit: Kit; title: string; url: string }) {
   return <Text accessibilityRole="link" onPress={() => openLinkQuietly(url)} style={[t.meta, { color: theme.colors.foreground, fontWeight: "600", textDecorationLine: "underline" }]}>{title}</Text>;
 }
 

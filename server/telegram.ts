@@ -5,17 +5,18 @@ import { lstat, readFile, realpath, rm } from "node:fs/promises";
 import { join, resolve, sep } from "node:path";
 import { writeFileAtomic } from "./atomic-write";
 import { botKey, TelegramPoller } from "./telegram-poller";
-import { redact, telegramApi, TELEGRAM_API, withRetries, type TelegramApi, type TgMessage, type TgUpdate } from "./telegram-api";
-import { REDACTION_OFF, redactionSchema, type Redaction, type TransportStatus } from "../shared/channel";
+import { redact, telegramApi, TELEGRAM_API, withRetries, worthRetry, type TelegramApi, type TgMessage, type TgUpdate, type TgUser } from "./telegram-api";
+import { REDACTION_OFF, redactionSchema, type Redaction, type TelegramCode, type TelegramPaste, type TelegramStatus } from "../shared/channel";
 import { cacheAge } from "../shared/cache-age";
-import { botText } from "./telegram-text";
+import { botText, tokenText } from "./telegram-text";
 import { applyHtml, applyPlain, substitute, type Find } from "./telegram-html";
 import { englishText } from "../shared/i18n";
 
 /**
  * The Telegram channel (docs/channels.md#telegram): the bot token Follow-up keeps, pairing, and which messages count.
  *
- * - **The token.** Connect reads an attached secret's file once (Attach Secrets deletes its file after a day) and keeps
+ * - **The token.** It comes from Settings' masked box (`paste`), or Connect reads an attached secret's file once (Attach
+ *   Secrets deletes its file after a day). Either way it is checked with Telegram first, and this module keeps
  *   a copy at `telegram/token`, mode 0600. It's read by this module and the poller only: never returned, logged,
  *   synced, exported or put in a report. Disconnect deletes it; connecting another bot replaces it and resets pairing.
  * - **Pairing.** Paseo shows a one-time code (10 minutes, five wrong tries over all senders); the developer sends it
@@ -79,6 +80,8 @@ const CONSUMED_KEPT = 200;
 const CODE_ALPHABET = "23456789ABCDEFGHJKMNPQRSTUVWXYZ";
 const CODE_LENGTH = 6;
 const TOKEN_SHAPE = /^\d{3,20}:[A-Za-z0-9_-]{30,64}$/;
+/** The tokens in a pasted text: BotFather's whole message holds one, between its own words. */
+const TOKENS_IN = /(?<![A-Za-z0-9_:-])\d{3,20}:[A-Za-z0-9_-]{30,64}(?![A-Za-z0-9_-])/g;
 
 export type PairedUser = { userId: number; chatId: number; name: string; at: number };
 type Pairing = {
@@ -101,20 +104,6 @@ type CodeOutcome = { kind: "paired" } | { kind: "wrong"; left: number } | { kind
  * question goes to Telegram while the developer is on it (`questions`, off by default; telegram-decisions).
  */
 type TelegramSettings = { redaction: Redaction; reactions: boolean; questions: boolean };
-
-/** What the channel tells Settings and agents. Never the token. */
-export type TelegramStatus = {
-  connected: boolean;
-  bot: string | null;
-  paired: { name: string; at: number }[];
-  pairing: { code: string; link: string; expiresAt: number; say: string } | null;
-  dropped: number;
-  transport: TransportStatus;
-  redaction: Redaction;
-  reactions: boolean;
-  questions: boolean;
-  privacy: string;
-};
 
 /** A message from a paired developer, as the rest of Follow-up sees it. */
 export type InboundMessage = { channel: "telegram"; updateId: number; chatId: number; messageId: number; userId: number; name: string; at: number; message: TgMessage };
@@ -196,9 +185,20 @@ export class TelegramChannel {
         code, link: `https://t.me/${p.bot!.username}?start=${code}`, expiresAt: p.code.expiresAt,
         say: botText.pairSteps(p.bot!.username, code),
       } : null,
+      code: connected ? this.codeState(p) : null,
       dropped: p.dropped.count, transport: this.poller.status(),
       redaction: await this.redaction(), reactions: await this.reactions(), questions: await this.questions(), privacy: englishText().settings.telegram.cloud,
     };
+  }
+
+  /**
+   * What became of the newest code, for the card in Settings: open (and the tries left once one was wrong), used up, or
+   * gone (its time ran out, or a restart forgot it: only its hash is on disk). Null with none, or long after it ended.
+   */
+  private codeState(p: Pairing): TelegramCode | null {
+    if (!p.code || p.code.expiresAt + CODE_TTL_MS <= this.now()) return null;
+    if (p.code.tries >= CODE_TRIES) return { state: "used-up", left: 0 };
+    return { state: this.shown && p.code.expiresAt > this.now() ? "open" : "gone", left: p.code.tries ? CODE_TRIES - p.code.tries : null };
   }
 
   /** The redaction setting: off with no rules until the developer (or an agent, planned) sets it. */
@@ -270,24 +270,65 @@ export class TelegramChannel {
    * A different bot than before resets pairing and the offset.
    */
   async connect(secretFile: string): Promise<TelegramStatus> {
+    const check = ++this.checks;
     const token = await this.readSecret(secretFile);
     let me;
     try { me = await this.api(token).getMe(); } catch (error) { throw new Error(`Telegram didn't accept that token: ${redact(String((error as Error)?.message ?? error), token)}`); }
     if (!me.is_bot || !me.username) throw new Error("That token isn't a bot's. Make one with @BotFather and attach its token.");
-    await this.locked(async () => {
-      const p = await this.read();
-      const key = botKey(token);
-      const same = p.bot?.key === key;
-      await writeFileAtomic(join(this.o.directory, TOKEN_FILE), token + "\n", { mode: 0o600, mkdir: true });
-      if (!same) { this.shown = null; await this.forgetUpdates(); }
-      await this.save(same ? { ...p, bot: { id: me.id, username: me.username!, key } } : { ...EMPTY, bot: { id: me.id, username: me.username!, key } });
-    });
-    this.poller.wake();
+    if (!await this.keep(token, me, check)) throw new Error(tokenText.overtaken.problem);
     return this.status();
+  }
+
+  /**
+   * Telegram's answer about a token can take seconds. Each check and each Disconnect takes the next number; `settled` is
+   * the newest one that decided the line. A check that ends after a newer one decided keeps nothing (invariant 1299).
+   */
+  private checks = 0;
+  private settled = 0;
+
+  /** Keep a token Telegram accepted, and start polling with it. False when a Disconnect or a newer token came first. */
+  private async keep(token: string, me: TgUser, check: number): Promise<boolean> {
+    const kept = await this.locked(async () => {
+      if (check <= this.settled) return false;
+      const p = await this.read();
+      const key = botKey(token), bot = { id: me.id, username: me.username!, key };
+      await writeFileAtomic(join(this.o.directory, TOKEN_FILE), token + "\n", { mode: 0o600, mkdir: true });
+      this.settled = Math.max(this.settled, check); // a Disconnect that is waiting for this lock stays the newest
+      // Updates are kept per token. Who is paired belongs to the bot: a new token for the same one (BotFather's /revoke) keeps them.
+      if (p.bot?.key !== key) await this.forgetUpdates();
+      if (p.bot?.id === me.id) await this.save({ ...p, bot });
+      else { this.shown = null; await this.save({ ...EMPTY, bot }); }
+      return true;
+    });
+    if (kept) this.poller.wake();
+    return kept;
+  }
+
+  /**
+   * A token pasted into Settings' masked box (docs/channels.md#the-token), or BotFather's whole message with one in it:
+   * checked with Telegram, kept only when it works, and never answered back. A refused one changes nothing, so a working
+   * line stays up. With nobody paired yet the one-time code is made at once, so the card's next step is ready.
+   */
+  async paste(text: string): Promise<TelegramPaste> {
+    const found = [...new Set(text.match(TOKENS_IN) ?? [])];
+    if (found.length !== 1) return { ok: false, retry: false, ...(found.length ? tokenText.several : tokenText.shape) };
+    const token = found[0]!, check = ++this.checks;
+    let me: TgUser;
+    try { me = await this.api(token).getMe(); } catch (error) {
+      return worthRetry(error) ? { ok: false, retry: true, ...tokenText.unreachable } : { ok: false, retry: false, ...tokenText.refused };
+    }
+    if (!me.is_bot || !me.username) return { ok: false, retry: false, ...tokenText.refused };
+    if (await this.keep(token, me, check)) {
+      const p = await this.read();
+      if (!p.paired.length && !(this.shown && this.codeOpen(p))) await this.newCode(check);
+    }
+    if (this.settled !== check) return { ok: false, retry: false, ...tokenText.overtaken };
+    return { ok: true, retry: false, problem: null, fix: null };
   }
 
   /** Delete the kept token and forget pairing; the poller stops. */
   async disconnect(): Promise<TelegramStatus> {
+    this.settled = ++this.checks; // before the lock: a token still being checked is no longer wanted
     await this.locked(async () => {
       await rm(join(this.o.directory, TOKEN_FILE), { force: true });
       await this.forgetUpdates();
@@ -300,21 +341,26 @@ export class TelegramChannel {
 
   /** A new one-time code (replacing any open one). */
   async pair(): Promise<TelegramStatus> {
-    if (!await this.token()) throw new Error("Connect a Telegram bot first.");
+    if (!await this.newCode()) throw new Error("Connect a Telegram bot first.");
+    return this.status();
+  }
+  /** False with no bot, or when `check` is given and no longer the one that decided the line. */
+  private newCode(check?: number): Promise<boolean> {
     const code = Array.from({ length: CODE_LENGTH }, () => CODE_ALPHABET[randomInt(CODE_ALPHABET.length)]).join("");
-    await this.locked(async () => {
+    return this.locked(async () => {
+      if (check !== undefined && check !== this.settled || !await this.token()) return false;
       const p = await this.read();
       await this.save({ ...p, code: { hash: sha(code), expiresAt: this.now() + CODE_TTL_MS, tries: 0 } });
       this.shown = code; // only once the hash it matches is on disk
+      return true;
     });
-    return this.status();
   }
 
-  /** Remove one paired person (by name or user id), or everyone. */
+  /** Remove one paired person, or everyone. By name (all who share it), user id, or `at` from the status: theirs alone. */
   async unpair(who?: string | number): Promise<TelegramStatus> {
     await this.locked(async () => {
       const p = await this.read();
-      const keep = who === undefined ? [] : p.paired.filter(u => u.userId !== who && u.name !== who);
+      const keep = who === undefined ? [] : p.paired.filter(u => ![u.name, String(u.userId), String(u.at)].includes(String(who)));
       await this.save({ ...p, paired: keep });
     });
     return this.status();

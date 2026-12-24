@@ -46,6 +46,8 @@ export class LinearIssues {
 
   /** Every Linear server the host has, by name: each is one signed-in account, and the sweep reads them all. */
   servers(): Promise<string[]> { return this.tools.servers("linear"); }
+  /** The connected servers that are (`known`: read before) or look like Linear, but whose tools Follow-up doesn't recognize. */
+  unrecognized(known: readonly string[]): Promise<string[]> { return this.tools.unrecognized("linear", known); }
   /** Which of these servers are still set up on the host, connected or not. */
   configured(names: readonly string[]): Promise<string[]> { return this.tools.configured(names); }
 
@@ -90,7 +92,8 @@ export class LinearIssues {
       const pages = Math.min(PAGES_MAX, Math.ceil(limit / PAGE_SIZE) * OPEN_PAGES_PER_LIMIT);
       for (let page = 0; page < pages && openIssues(issues).length < limit; page++) {
         const r = parseIssuePage(await this.call("list_issues", { assignee: "me", orderBy: "updatedAt", limit: PAGE_SIZE, fields: LIST_FIELDS, ...(cursor ? { cursor } : {}) }, `your Linear issues for ${NEW_NAME}`), true);
-        if (!r.readable && page === 0) throw new Error("Linear's reply couldn't be read.");
+        // Unreadable is a failure, never an empty list; after a page that was read, what is missing is "more".
+        if (!r.readable) { if (page === 0) throw new Error("Linear's reply couldn't be read."); break; }
         issues.push(...r.issues);
         cursor = r.next;
         if (!cursor) break;
@@ -105,6 +108,7 @@ export class LinearIssues {
     const at = this.now();
     try {
       const r = parseIssuePage(await this.call("list_issues", { query: query.slice(0, 200), orderBy: "updatedAt", limit: Math.min(limit, PAGE_SIZE), fields: LIST_FIELDS }, `search Linear for ${NEW_NAME}`), null);
+      if (!r.readable) throw new Error("Linear's reply couldn't be read.");
       return { status: "ok", issues: r.issues, at, more: !!r.next };
     } catch (error) {
       return { status: linearMissing(error) ? "missing" : "error", issues: [], at, error: readError(error), more: false };
