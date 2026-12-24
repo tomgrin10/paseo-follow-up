@@ -223,7 +223,7 @@ import { hostAtLeast, hostFeature, ROW_BADGES_SINCE, type ServerInfo } from "./s
 import { WorkspaceStatePublisher } from "./server/workspace-state";
 import { workspaceStates as statesOf, WORKSPACE_STATE_KEY } from "./shared/workspace-state";
 import { PromptOffers, watchLaunches } from "./server/prompt-offers";
-import { CHANGED_INSTRUCTIONS_HEADER, CODEX_PROMPT_MIN, atLeast, changedInstructions, codexVersion, promptRecordPath, withSystemPrompt, type BridgeTexts, type PromptDeps, type PromptRecord } from "./server/session-prompt";
+import { CHANGED_INSTRUCTIONS_HEADER, CODEX_PROMPT_MIN, FIRST_INSTRUCTIONS_HEADER, atLeast, changedInstructions, codexVersion, promptRecordPath, withSystemPrompt, type BridgeTexts, type PromptDeps, type PromptRecord } from "./server/session-prompt";
 import { configuredAutoAccept, launchConfig, picksOwnMode, type HelperLaunch } from "./shared/launch-mode";
 import { baseProvider, blockedTools, isAcp, openCapabilities, providerCaps, providerKinds, providerNotes, setProviderKinds } from "./shared/provider-support";
 import { SessionCapabilities, withoutCapabilities } from "./server/session-capabilities";
@@ -4930,6 +4930,8 @@ export default function contribute(host: PluginServerContext) {
       return agentText.workspaceText({ contributor: entry.role === "contributor", workflow: entry.workflow, native, clientEntry: clientEntry(), bridge, off: agentText.featuresOff(await inboxSettings()) });
     },
     record: (agentId, hash, reason) => promptOffers.opened(agentId, hash, reason),
+    carry: (agentId, text, hash) => promptOffers.carry(agentId, text, hash),
+    read: agentId => promptOffers.take(agentId),
   };
   // A workspace text that changed since the session's system prompt leads the agent's next Follow-up tool result, once.
   const restartNotice = async (agentId: string, native: boolean): Promise<string | null> => {
@@ -4942,6 +4944,8 @@ export default function contribute(host: PluginServerContext) {
     return notice.text;
   };
   changedLead = async agentId => {
+    // First: a text that changed since the open is compared with this one.
+    const first = await promptOffers.take(agentId).catch(() => null);
     const text = await changedInstructions(agentId, {
       workspace: promptDeps.workspace!, tell: (id, hash) => promptOffers.tell(id, hash),
     });
@@ -4955,7 +4959,7 @@ export default function contribute(host: PluginServerContext) {
     const updates = hookless ? await taskUpdates.forReply(agentId, turnStartedAt.get(agentId) ?? null).catch(() => null) : null;
     // the-how-to-comes-once, on the same seam.
     const runs = hookless ? await howTo.forReply(agentId).catch(() => null) : null;
-    return [text ? `${CHANGED_INSTRUCTIONS_HEADER}\n\n${text}` : null, missing, run, updates, runs].filter(Boolean).join("\n\n") || null;
+    return [first ? `${FIRST_INSTRUCTIONS_HEADER}\n\n${first}` : null, text ? `${CHANGED_INSTRUCTIONS_HEADER}\n\n${text}` : null, missing, run, updates, runs].filter(Boolean).join("\n\n") || null;
   };
   const opensBackground = (request: Parameters<BackgroundAgents["checkOpen"]>[0], paseo: PluginHandlerContext["paseo"]) =>
     background.checkOpen(request, async id => (await paseo.agents.ref(id).refresh())?.agent as { background?: unknown } | undefined);
@@ -5038,7 +5042,7 @@ export default function contribute(host: PluginServerContext) {
     server.on("agent.closed", async event => gateway.directory.agentClosed(event.agent.id)),
     () => promptOffers.stop(),
     server.on("agent.closed", async event => promptOffers.forget(event.agent.id)),
-    server.on("agent.archived", async event => promptOffers.forget(event.agent.id)),
+    server.on("agent.archived", async event => promptOffers.forget(event.agent.id, true)),
     // 0.16: the background flag first shows up here (it isn't in session_open yet), so the hook learns it now.
     server.on("agent.created", async (event, { paseo }) => { const background = ready.then(() => isBackground(event.agent.id, paseo)); taskLinks.created({ id: event.agent.id, parentAgentId: event.agent.parentAgentId, workspaceId: event.agent.workspaceId, title: event.agent.title, background }); await background; await gateway.directory.agentCreated(event.agent); }),
     // a-hand-off-carries-its-task: a new agent's first turn reads its first prompt once and links the task it names.
