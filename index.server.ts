@@ -1046,6 +1046,7 @@ export default function contribute(host: PluginServerContext) {
     entries: agentId => withDaemon(async client => (await client.fetchAgentTimeline(agentId, { direction: "tail", limit: 200, projection: "canonical", timeout: 10_000 })).entries as TurnEntry[]),
     keyOf: agentId => gateway.directory.cached(agentId)?.workspaceId ?? `agent:${agentId}`,
     park: item => queue.park(item),
+    lost: (agentId, items) => taskUpdates.neverRan(agentId, items),
   });
   // a-full-conversation-is-compacted-never-retried, and a-refused-message-is-told.
   const smartCompactions = () => readSharedJson(join(paseoHome, "plugin-data/smart-session/compactions.json"), raw => raw).catch(() => null);
@@ -5320,6 +5321,7 @@ export default function contribute(host: PluginServerContext) {
       turnStartedAt.set(event.agent.id, Date.now());
       turnsSeen.started(event.agent.id, event.turnId ?? null);
       stoppedPrompts.turnStarted(event.agent.id, event.turnId ?? null);
+      taskUpdates.turnStarted(event.agent.id, Date.now());
       if (event.turnId) startedTurns.set(event.agent.id, event.turnId);
       engine.outsideTurnStarted(event.agent.id);
       await ready;
@@ -5394,9 +5396,12 @@ export default function contribute(host: PluginServerContext) {
       const startedAt = replaced ? 0 : open ? turnStartedAt.get(event.agent.id) ?? null : null;
       repairTurns.delete(event.agent.id);
       const settled = stoppedPrompts.turnEnded(event.agent.id, event.outcome, event.turnId ?? null);
+      // At once, before the next turn's start is handled.
+      if (event.outcome.kind === "canceled") taskUpdates.turnCanceled(event.agent.id, endedAt, replaced);
       await ready;
       if (stopped || loadError) return;
       await settled.catch(error => console.warn(`[follow-up] couldn't look up a stopped message: ${error instanceof Error ? error.message : String(error)}`));
+      if (event.outcome.kind !== "canceled") taskUpdates.turnEnded(event.agent.id, endedAt);
       // This turn goes on, so nothing failed: no hold, no stopped recovery, and an ask still waits for its answer.
       if (endsOnStoppedPrompt(event.outcome)) { gateway.markDirty(event.agent.id); return; }
       if (owedKept && event.agent.id === (await overseer?.state().catch(() => null))?.agentId)
@@ -5423,8 +5428,8 @@ export default function contribute(host: PluginServerContext) {
       const newerTurn = () => { const started = startedTurns.get(event.agent.id); return !!started && started !== event.turnId; };
       // Smart Session's own record of a /compact it just delivered: the canceled turn was that compaction.
       const compaction = event.outcome.kind === "canceled" && await compactionJustDelivered(event.agent.id, Date.parse(interruption!.at)).catch(() => false);
-      // Invariant 247: a cancel right after Follow-up's own send to this agent is that send's, never the developer's Stop.
-      const ourSend = event.outcome.kind === "canceled" && ourSendCanceled(queue.lastSendTo(event.agent.id), Date.parse(interruption!.at));
+      // Invariant 247: a cancel right after Follow-up's own send to this agent is that send's, never the developer's Stop, unless the send began this turn.
+      const ourSend = event.outcome.kind === "canceled" && ourSendCanceled(queue.lastSendTo(event.agent.id), Date.parse(interruption!.at), startedAt);
       const nudged = await turnEnded(store, event.agent.id, event.outcome, event.turnId ?? null, items, { interruption, guarded, newerTurn, compaction, ourSend });
       if (nudged) void engine.nudge(nudged);
       // a-working-agent-is-in-use: a turn the main agent started on its own (another agent, its schedule, a message it

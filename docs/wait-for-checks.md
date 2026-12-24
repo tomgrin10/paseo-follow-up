@@ -35,7 +35,9 @@ caller's own workspace (the caller is `context.agent.id`; there is no `agentId` 
    - in a queue joined by a label (invariant 1239.2), checks passing isn't the end: the wait goes on until the PR merges,
      has been out of the queue for a minute (`WATCH_OUT_MS`; a landing takes the label off seconds before it reads
      merged), the queue can't merge it, or only an approval is missing. One the queue already couldn't merge when the wait
-     began is said after 10 minutes (`WATCH_RETRY_MS`): the agent may have just pushed the fix;
+     began is said after 10 minutes (`WATCH_RETRY_MS`): the agent may have just pushed the fix. While the workspace's
+     main agent has that repair or gets it (`queueRepairer`, `server/tasks.ts`), any other agent is told so and to start
+     nothing (invariant 1225);
    - the time limit ran out (3 h by default, at most 12 h, like Wait's jobs).
 5. One-shot: a verdict, the PR leaving the workspace, or `cancel: true` ends the watch. Asking again for the same PR
    restarts its clock.
@@ -73,7 +75,9 @@ and the developer decides when those go out.
   the main agent isn't repeated by its roll-up. Guarded by `tests/pr-routing.test.ts`.
 - **A waited-for failure is sent once** (`a-waited-for-failure-is-sent-once`). When the agent waiting is the main agent,
   Auto-send is on and a repair batch carrying this PR's checks task is queued or out, the repair is the one message and
-  the watch ends quietly (`coveredByRepair`). With Auto-send off, or a contributor waiting, the watch sends it.
+  the watch ends quietly (`coveredByRepair`). The same goes for a PR's own agent that has its repair
+  (`a-repair-goes-to-the-prs-agent`), until that repair is out: a wait it starts after that is about a rerun, so it
+  hears the result. With Auto-send off, or a contributor waiting, the watch sends it.
 - **Checks belong to the current head** (`checks-belong-to-the-current-head`, invariant 152). A pass, a failure or a
   conflict is reported only for results read for the PR's head at a read asked after the wait began. The full read and
   the probe ask for the rollup's commit (`commits(last:1){commit{oid}}`) beside `headRefOid`; when they differ (after
