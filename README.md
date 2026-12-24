@@ -146,7 +146,8 @@ the Assistant's words go there as written, from every workspace. Only the bot to
 an agent writes, a secret included, goes as written unless a redaction rule rewrites it. Rules are off by default.
 
 Or, in beta and off by default, in a Slack DM through your own Slack app: turn it on in Settings → Agents → Slack. It
-answers only you. [Slack setup and details](docs/channels.md#slack).
+answers only you. [Slack setup and details](docs/channels.md#slack), and how to put
+[the chat on your phone's home screen](docs/channels.md#the-chat-on-your-phones-home-screen).
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/tomgrin10/paseo-follow-up/main/docs/screenshots/follow-up-frame-overseer-dark.png">
