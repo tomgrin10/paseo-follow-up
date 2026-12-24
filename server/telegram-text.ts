@@ -14,6 +14,7 @@ export const tokenText = {
   shape: { problem: "That isn't a bot token.", fix: "Copy BotFather's message about your new bot: the token is in it, digits, a colon, then letters." },
   several: { problem: "There is more than one token in that.", fix: "Paste only your bot's own." },
   refused: { problem: "Telegram refused this token.", fix: "In BotFather, send /token, pick your bot, and copy the token it answers with." },
+  overtaken: { problem: "This token wasn't saved: the bot was disconnected, or another token was saved, while Telegram checked it.", fix: null },
   unreachable: { problem: "Couldn't reach Telegram.", fix: null },
 } as const;
 /** A named link; a bare address links itself. */

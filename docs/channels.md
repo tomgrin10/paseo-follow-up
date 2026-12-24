@@ -37,6 +37,9 @@ In Settings the developer pastes it into one masked box (`follow.telegram-token`
 alone or BotFather's whole message with it. It is checked with Telegram as it is pasted and kept only when it works; the
 box is emptied with the answer, which is plain words and never the text. No agent tool reaches that call. A refused token
 changes nothing, so a working line stays up. With nobody paired, the one-time code is made at once.
+The call waits for Telegram's answer (15 s at most): the person is looking at "Checking…" for exactly that. A Disconnect, or
+a newer token that was kept, wins over a check that ends after it (the box's or Connect's): that token isn't saved, and the
+answer says so.
 
 An agent takes the file way: the developer attaches the token with Attach Secrets (`TELEGRAM_BOT_TOKEN`), and Connect (`follow.telegram-act` `connect`) gets that file's path. Attach Secrets deletes its file after a day, so the worker reads it once:
 only a regular, token-shaped file under `$PASEO_HOME/secrets`, never a link out of that folder. It checks the token
@@ -68,7 +71,8 @@ Its hints (what to send, a code used up, expired or not expected) go at most onc
 is open, at most 5 times per code. These answers go through the redaction rules like every text the line sends, and
 only through the bot that got the message. A paired person who sends `/start` or the code again
 hears "Already connected". Groups and other bots are never answered. Everything that didn't pair is counted. Unpair
-(`unpair`) removes one person or everyone.
+(`unpair`) removes one person or everyone: `who` is a name (everyone who shares it), a user id, or a pairing's `at` from the
+status, which is that person alone. Settings' Remove sends `at`.
 
 **Consumed (invariant 1021).** An update the pairing step handles, whatever came of it, never reaches the Assistant: its
 id is saved as consumed in the same write as its effect (`pairing.json`), so the poller's replay or retry of it does

@@ -12,7 +12,7 @@ import { fileTempDir } from "./store-temp-dir";
  * A host where everything slow hangs, for the RPC acknowledgement invariant (tests/rpc-ack.test.ts):
  * - the handler context's `paseo` API (agents.ref(id).send, refresh, timeline…) never settles;
  * - `withDaemon` connects to a socket that accepts and never answers (the client gives up after its connect timeout);
- * - `gh` and `gt` on PATH block until the test process exits; the GitHub API (FOLLOW_UP_GITHUB_API) is the black hole.
+ * - `gh` and `gt` on PATH block until the test process exits; the GitHub API (FOLLOW_UP_GITHUB_API) and Telegram's are the black hole.
  * The worker itself is the real one: `contribute()` from index.server.ts with its real stores, in a temp PASEO_HOME.
  *
  * Hanging is not forever: the worker gives up on some of these (the daemon client's 10 s connect timeout, a CLI it
@@ -65,7 +65,9 @@ export async function hangingHost(): Promise<HangingHost> {
   const env = harnessEnv(root, { set: { PASEO_DAEMON_URL: `ws://127.0.0.1:${port}/ws`, PASEO_PASSWORD: "test", PATH: `${bin}:${dirname(process.execPath)}:/usr/bin:/bin`,
     // GitHub reads are in-process HTTPS (server/github-api.ts): the API is the same black hole, and token lookups run
     // the hung gh instead of /usr/bin/gh.
-    FOLLOW_UP_GITHUB_API: `http://127.0.0.1:${port}`, FOLLOW_UP_GH_BIN: join(bin, "gh") } }) as Record<string, string>;
+    FOLLOW_UP_GITHUB_API: `http://127.0.0.1:${port}`, FOLLOW_UP_GH_BIN: join(bin, "gh"),
+    // Telegram hangs the same way (a pasted token's getMe), and is never the real one.
+    FOLLOW_UP_TELEGRAM_API: `http://127.0.0.1:${port}` } }) as Record<string, string>;
   for (const key of Object.keys(process.env)) if (!(key in env)) delete process.env[key];
   Object.assign(process.env, env);
   // The worker runs as CommonJS in Paseo, where server/daemon.ts's require() exists; under tsx's ESM it doesn't, and

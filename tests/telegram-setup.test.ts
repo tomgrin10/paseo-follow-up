@@ -2,7 +2,7 @@
 // chat. Against the local fake; every name, id and token is invented.
 import test from "node:test";
 import assert from "node:assert/strict";
-import { readFile, readdir, stat } from "node:fs/promises";
+import { mkdir, readFile, readdir, stat, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { CODE_TRIES, CODE_TTL_MS, TelegramChannel, TOKEN_FILE } from "../server/telegram";
 import { tokenText } from "../server/telegram-text";
@@ -71,6 +71,79 @@ test("telegram setup: a refused token pasted over a working one changes nothing"
   assert.equal((await r.channel.paste(WRONG)).ok, false);
   const s = await r.channel.status();
   assert.deepEqual([s.connected, s.paired.length, (await r.kept())!.trim()], [true, 1, r.fake.token]);
+});
+
+const asked = (r: { fake: FakeTelegram }, n: number) => until(() => r.fake.calls.filter(c => c.method === "getMe").length === n, `check ${n} reached Telegram`);
+
+test("telegram setup: Disconnect while a token is being checked stays disconnected, from the box and from an agent's file", async t => {
+  const secret = async (r: Awaited<ReturnType<typeof rig>>) => {
+    const file = join(r.directory, "..", "secrets", "s1", "TELEGRAM_BOT_TOKEN");
+    await mkdir(join(file, ".."), { recursive: true });
+    await writeFile(file, RENEWED + "\n", { mode: 0o600 });
+    return file;
+  };
+  for (const [from, start] of Object.entries({
+    box: async (r: Awaited<ReturnType<typeof rig>>) => { const check = r.channel.paste(RENEWED); return check.then(a => [a.ok, a.retry, a.problem]); },
+    file: async (r: Awaited<ReturnType<typeof rig>>) => r.channel.connect(await secret(r)).then(() => "connected", (e: Error) => [false, false, e.message]),
+  })) {
+    const r = await rig(t);
+    await r.channel.paste(r.fake.token); await r.pair();
+    const answer = r.fake.hold("getMe"), checked = start(r);
+    await asked(r, 2);
+    assert.equal((await r.channel.disconnect()).connected, false);
+    answer();
+    assert.deepEqual(await checked, [false, false, tokenText.overtaken.problem], from);
+    const s = await r.channel.status();
+    assert.deepEqual([s.connected, s.paired, s.code, s.pairing, await r.kept()], [false, [], null, null, null], `${from}: no token file, nobody connected, no code`);
+    assert.equal(JSON.parse(await readFile(join(r.directory, "pairing.json"), "utf8")).code, null, `${from}: no code on disk either`);
+    await until(async () => (await r.channel.status()).transport.state === "off", "the poller is off");
+    assert.equal(r.fake.calls.filter(c => c.method === "getUpdates" && c.token === RENEWED).length, 0, `${from}: never polled`);
+    // Nothing is stuck: the same token connects again when it's pasted again.
+    assert.equal((await r.channel.paste(RENEWED)).ok, true);
+    assert.deepEqual([(await r.channel.status()).connected, (await r.channel.status()).code?.state], [true, "open"]);
+  }
+});
+
+test("telegram setup: the newer of two tokens wins when the older one's check ends later; a refused newer one doesn't count", async t => {
+  const r = await rig(t);
+  const answer = r.fake.hold("getMe"), older = r.channel.paste(r.fake.token);
+  await asked(r, 1);
+  assert.equal((await r.channel.paste(RENEWED)).ok, true);
+  const { code } = (await r.channel.status()).pairing!;
+  answer();
+  assert.equal((await older).problem, tokenText.overtaken.problem);
+  assert.deepEqual([(await r.kept())!.trim(), (await r.channel.status()).pairing!.code], [RENEWED, code], "the newer token and its code stay");
+  const again = r.fake.hold("getMe"), good = r.channel.paste(r.fake.token);
+  await asked(r, 3);
+  assert.equal((await r.channel.paste(WRONG)).problem, tokenText.refused.problem);
+  again();
+  assert.equal((await good).ok, true);
+  assert.equal((await r.kept())!.trim(), r.fake.token);
+});
+
+test("telegram setup: two people with one name: Remove takes the one it was pressed for, an id its owner, the name both", async t => {
+  const r = await rig(t);
+  await r.channel.paste(r.fake.token);
+  const twins = [7001, 7002];
+  const pairTwins = async () => {
+    await r.channel.unpair();
+    for (const [i, id] of twins.entries()) {
+      const code = (await r.channel.pair()).pairing!.code;
+      const m = said(id, `/start ${code}`); m.message.from.first_name = "Alice";
+      r.fake.push(m);
+      await until(async () => (await r.channel.status()).paired.length === i + 1, `person ${i + 1}`);
+    }
+    return (await r.channel.status()).paired;
+  };
+  const left = async () => (await r.channel.chats()).map(u => u.userId);
+  const people = await pairTwins();
+  assert.deepEqual(people.map(p => p.name), ["Alice", "Alice"]);
+  await r.channel.unpair(String(people[1]!.at));
+  assert.deepEqual(await left(), [7001]);
+  await pairTwins(); await r.channel.unpair("7001");
+  assert.deepEqual(await left(), [7002]);
+  await pairTwins(); await r.channel.unpair("Alice");
+  assert.deepEqual(await left(), []);
 });
 
 test("telegram setup: a new token for the same bot keeps who is paired, and the old one's refusal is gone at once", async t => {

@@ -140,7 +140,7 @@ function TokenBox({ kit, refused = false }: { kit: Kit; refused?: boolean }) {
   return <View style={{ gap: 6 }} testID="telegram-box">
     {refused && <Text style={t.meta}>{tr("telegram.setup.renew")} <Link kit={kit} title={tr("telegram.setup.open")} url={botFather("token")} /></Text>}
     <View style={{ flexDirection: "row", alignItems: "center", gap: 8, maxWidth: compact ? undefined : 520 }}>
-      <Field accessibilityLabel={label} value={value} onChangeText={v => { const whole = pasted(value, v); setTyped(!whole && !!v.trim()); turns.later("token", whole); hold(v); }} onSubmitEditing={() => turns.now("token")} placeholder={tr("telegram.setup.shape")} placeholderTextColor={c.foregroundMuted}
+      <Field accessibilityLabel={label} value={value} onChangeText={v => { const whole = pasted(value, v); setTyped(!whole && !!v.trim()); turns.later("token", whole); if (v !== held.current) setSaid(null); hold(v); }} onSubmitEditing={() => turns.now("token")} placeholder={tr("telegram.setup.shape")} placeholderTextColor={c.foregroundMuted}
         secureTextEntry autoCapitalize="none" autoCorrect={false} autoComplete="off" spellCheck={false} editable={!checking} maxLength={4000} style={[fieldStyle(kit), wrong ? { borderColor: c.statusDanger } : null]} />
       {(again || typed && !!value.trim() && !checking) && <Button theme={theme} compact={compact} title={tr(again ? "telegram.setup.retry" : "telegram.setup.check")} onPress={() => turns.now("token")} />}
     </View>
@@ -193,9 +193,10 @@ function Details({ kit, s, refused, busy, change, pad }: { kit: Kit; s: Telegram
   return <View style={[pad, { gap: 14 }]} testID="telegram-more">
     {!!s.paired.length && <View style={{ gap: 6 }}>
       <Text style={t.label}>{tr("telegram.people")}</Text>
+      {/* Two people can share a name: Remove names the pairing by its time, never the person by name. */}
       {s.paired.map(p => <View key={`${p.name}:${p.at}`} style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
         <Text style={[t.body, { flex: 1, minWidth: 0 }]} numberOfLines={1}>{p.name}</Text>
-        <Button theme={theme} compact={compact} title={tr("telegram.remove")} accessibilityLabel={`${tr("telegram.remove")}: ${p.name}`} disabled={busy} onPress={() => change({ action: "unpair", who: p.name })} />
+        <Button theme={theme} compact={compact} title={tr("telegram.remove")} accessibilityLabel={`${tr("telegram.remove")}: ${p.name}`} disabled={busy} onPress={() => change({ action: "unpair", who: String(p.at) })} />
       </View>)}
       {!refused && !s.code && <View style={{ flexDirection: "row" }}><Button theme={theme} compact={compact} title={tr("telegram.someoneElse")} loading={busy} onPress={() => change({ action: "pair" })} testID="telegram-someone" /></View>}
     </View>}
