@@ -385,7 +385,8 @@ export class SlackInbound {
     const kept = this.o.filter ? await this.o.filter(text) : text;
     if (kept === null) return;
     const labels = await this.labels(buttons);
-    await this.o.withApi(api => api.update({ channel: dm, ts, text: kept, blocks: messageBlocks(kept, labels) }));
+    // Not connected: thrown like any failed rewrite, so the caller knows the message still says the old thing.
+    if (await this.o.withApi(api => api.update({ channel: dm, ts, text: kept, blocks: messageBlocks(kept, labels) }).then(() => true)) === null) throw new Error("Slack isn't connected.");
   }
 
   /** A button's label is outgoing text too: through the filter, and one it drops isn't offered. */

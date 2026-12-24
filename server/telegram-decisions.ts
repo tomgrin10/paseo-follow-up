@@ -146,9 +146,9 @@ export class TelegramDecisions<C extends number | string = number> {
   private readonly line: string;
   constructor(private readonly o: DecisionsOptions<NoInfer<C>>) { this.now = o.now ?? Date.now; this.text = o.text ?? botText; this.line = o.channel ?? "telegram"; }
 
-  /** One message per question (the key), with a button per option. False: not sent now (nothing to retry: Paseo has it). */
+  /** One message per question (the key), with a button per option. False: it doesn't go (settled, there already, or filtered). Throws when it can't go now; tried again, it goes once. */
   forward(route: DecisionRoute<C>, agentId: string, workspaceId: string, q: DecisionQuestion): Promise<boolean> {
-    return this.post(route, agentId, workspaceId, q, false).then(r => r === "sent", error => { this.o.log?.(`${this.line}: a decision couldn't go out: ${why(error)}`); return false; });
+    return this.post(route, agentId, workspaceId, q, false).then(r => r === "sent");
   }
   /**
    * The same because the Assistant is still out (still-out-after-ten-minutes-it-goes-straight), and saying so. "nothing":
@@ -212,8 +212,12 @@ export class TelegramDecisions<C extends number | string = number> {
   private async keep(s: State<C>, sent: readonly Open<C>[]): Promise<void> {
     const now = this.now(), asking = new Set(s.open.flatMap(x => x.put && x.settled === null ? [x.put] : []));
     // One settled long ago stays while its message still asks another: the message is drawn from both.
-    s.open = [...s.open.filter(x => x.settled === null || now - x.settled < KEEP_MS || !!x.put && asking.has(x.put)), ...sent].slice(-KEPT);
-    await this.save(s);
+    const was = s.open, all = [...was.filter(x => x.settled === null || now - x.settled < KEEP_MS || !!x.put && asking.has(x.put)), ...sent];
+    // A message of `put`'s is kept with every decision it asks, or not at all: it is drawn from all of them.
+    const from = Math.max(0, all.length - KEPT), puts = new Set(all.slice(from).flatMap(x => x.put ? [x.put] : []));
+    s.open = all.filter((x, i) => i >= from || !!x.put && puts.has(x.put));
+    // Not on disk: not known here either, so the next try sends under the same key and saves it.
+    try { await this.save(s); } catch (error) { s.open = was; throw error; }
   }
 
   /**

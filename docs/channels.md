@@ -216,7 +216,8 @@ until a message arrives and reaches whichever agent the developer routed to.
 - **Once per key.** The agent passes its own `key`; the worker keys it by sender (`agent:<id>:<key>`) and keeps the
   last 500 sends in `inbound.json`. The same key again returns the first send (`duplicate`) and sends nothing. A
   failed send throws and records nothing, so the agent can call again with the same key.
-- **Who gets it.** `to` is a paired person's name; without it, whoever wrote last, else the only paired person.
+- **Who gets it.** `to` is a paired person's name (or user id, when two share one). Without it, the only paired person;
+  with several, nothing is sent and the refusal names them ([below](#who-asked)).
 - **Replies go to the Assistant.** The sent message is remembered with its sender and its words, and the developer's
   reply brings both to the Assistant, who passes on what is for that agent.
 - **Audited and the same hook.** It's a `write` tool, so every send is in the agent's activity, and the text goes
@@ -291,9 +292,25 @@ Your-questions request (`via: "assistant"`), and its message follows one contrac
 
 `server/relay-return.ts` keeps where on a line a question was asked, for the decisions below
 (`a-request-ends-where-it-started`): the first time an asking request from a line is seen (the same save that made it),
-it is bound to the chat that wrote last, the developer's newest message there and the bot connected then, in the line's
+it is bound to the person who asked ([below](#who-asked)), their newest message there and the bot connected then, in the line's
 `relays.json`. Another bot connected since means a decision stays in Paseo. A settled request is marked answered there,
 so an older version after a rollback doesn't send its answer again.
+
+### Who asked
+
+Several people can be paired on Telegram. What one of them asked for goes to that person, whoever wrote last
+(`a-line-answers-the-person-who-asked`, `server/telegram-people.ts`):
+
+- **Read where it's certain.** When the Assistant asks an agent or hands over work, the worker looks up the message it
+  is answering among those the line still keeps (`LineOwed.askedBy`), with the chat each came from.
+- **Kept with the request.** In `relays.json` for a question to an agent, in `handoffs.json` for handed-over work. From
+  there it goes along to the answer's notice, the decisions' (one notice per person) and what goes [straight](#straight).
+- **Told to the Assistant.** With several people paired, a notice ends with whose it is, for `telegram_send`'s `to`.
+- **Never guessed.** Two people's messages in one prompt, a request from before this was kept, or someone unpaired since:
+  the Assistant still hears of it, and Follow-up itself sends nothing there. It is in Paseo. With one person paired and
+  nobody recorded, it is that person's.
+- Open questions while the developer is on Telegram (the `questions` setting) were asked by nobody there: they go to who
+  wrote last. Slack has one member.
 
 ### Assistant out
 
@@ -340,7 +357,8 @@ Telegram:
 - **When.** Ten minutes after Follow-up saw that the Assistant is out. One that comes later in the same outage goes as
   soon as the Assistant hasn't started on it for two minutes. Busy with another turn isn't out. The plain line above
   says "you get it in about ten minutes at the latest".
-- **Never twice.** What still waits in the queue is taken out first; one leaving at that moment stays the Assistant's.
+- **Never twice.** What still waits in the queue is taken out first; one leaving at that moment, or that may have left,
+  stays the Assistant's. One that couldn't go is tried again, but not while a turn runs, nor once the Assistant wrote about it.
   An answer the Assistant already wrote about, and a decision it already put, don't go. Settled meanwhile: nothing goes.
 - **The Assistant is told.** Its notice stays, but instead of asking it to tell the developer it says what already went
   out and not to send it again. That is the one turn it costs. `slack_send` and `telegram_send` turn down a decision that
@@ -368,7 +386,7 @@ Agents don't post their decisions on a line. The Assistant gets them and puts th
 - **Told once.** A decision in handed-over work that goes this way gets no second word that points at its card.
 - **Still out after ten minutes:** the open ones go to the line themselves ([above](#straight)).
 - **No Assistant here** (off, on another host, never started), or the Assistant's own question: it goes to the line
-  itself, as below.
+  itself, as below. One that can't go now (no network) waits and is tried again.
 - **Off is zero work.** Without a decision for a line the module is never loaded.
 
 The Assistant's message with its buttons (`buttons-under-the-assistants-message`, `ChannelDecisions.put` in

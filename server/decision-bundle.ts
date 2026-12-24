@@ -17,8 +17,8 @@ import { writeFileAtomic } from "./atomic-write";
 
 /** What this needs of a question (shared/questions.ts). */
 export type DecisionRow = Pick<Question, "id" | "title" | "question" | "options" | "recommend" | "links" | "text"> & { answer: unknown; closed: unknown; later?: { until: string } | null };
-/** Where it belongs on the line: the chat and bot the request came in on, and the developer's message there. */
-export type BundleRoute = { chatId: number | string; bot: string; replyTo?: number | string | null };
+/** Where it belongs on the line: the chat and bot the request came in on, and the developer's message there. Chat null: several people are there, and which of them asked isn't known. */
+export type BundleRoute = { chatId: number | string | null; bot: string; replyTo?: number | string | null };
 export type BundledDecision = { line: ChannelId; route: BundleRoute; agentId: string; workspaceId: string; questionId: string };
 /** `key`: the notice it went into, on disk before that is handed over, so a restart hands over the same one. */
 type Waiting = BundledDecision & { at: number; key?: string };
@@ -40,7 +40,7 @@ export type DecisionBundleOptions = {
   assistant(): Promise<string | null>;
   /** One notice to the Assistant, once per key (the message queue's `enqueueOnce`). */
   tell(line: ChannelId, items: readonly (BundledDecision & { row: DecisionRow })[], key: string): Promise<void>;
-  /** Straight to the line, with its buttons. */
+  /** Straight to the line, with its buttons. Throws when it can't go now: it waits here and is tried again. */
   direct(decision: BundledDecision, row: DecisionRow): Promise<void>;
   now?: () => number;
   /** Multiplies every wait (a harness runs faster). */
@@ -92,10 +92,10 @@ export class DecisionBundle {
     });
   }
 
-  /** What waits, as it goes out: what already has a notice's key, and each line's new ones from the first on. */
+  /** What waits, as it goes out: what already has a notice's key, and each person's new ones on a line, from the first on. */
   private bundles(s: State): { of: Waiting[]; due: number }[] {
     const by = new Map<string, Waiting[]>();
-    for (const w of s.waiting) { const k = w.key ?? w.line; by.set(k, [...by.get(k) ?? [], w]); }
+    for (const w of s.waiting) { const k = w.key ?? `${w.line}:${w.route.chatId}`; by.set(k, [...by.get(k) ?? [], w]); }
     return [...by.values()].map(of => ({ of, due: of[0]!.key ? 0 : of[0]!.at + BUNDLE_MS * this.scale }));
   }
 

@@ -9,7 +9,7 @@ import { CHANNELS, CHANNEL_NAMES, type ChannelId } from "./channel-id";
 export const RELAY_REPLY_TOOL = "context_reply";
 
 /** Where a relayed request was asked: a channel, with Slack's thread when one is known, or null for Paseo itself. */
-export type RelayOrigin = { channel: ChannelId; thread?: string | null };
+export type RelayOrigin = { channel: ChannelId; thread?: string | null; /** Telegram: the chat of the person who asked, when known. Kept in the worker, never printed. */ chat?: string | null };
 
 /**
  * What Follow-up tells the Assistant about something the developer asked for: an agent's answer
