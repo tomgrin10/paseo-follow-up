@@ -18,3 +18,13 @@
    smaller steps are the drift check's. Guarded by `tests/scale-budget.test.ts` (no fixture window fires any verdict; a window wholly
    on either image group or on a new image stays quiet; ±6 MB on the known image (a synthetic entry if the fixture has none) and ±12 MB on every image fire; the
    job log names each reading's image and the image that moved).
+
+   **Since 2026-12-23 scale-drift prints these idle levels and judges main's forced floor** (`drift-reads-the-forced-floor`,
+   `floorDriftVerdict`): the median, over main's last `DRIFT_WINDOW` readings that have one, of each forced floor minus the
+   level of its own kind, early or late (`CI_FLOOR_MB`), at `FLOOR_DRIFT_LIMIT_MB` (3 MB), either way. Late readings sit
+   higher on one tree and their share moves by itself, so the idle median flagged unchanged code (61 % of windows at 64 %
+   late, redrawn from main's readings). The levels come from main's own `tests` jobs only, with their counts beside them,
+   never from a probe's jobs, which read early floors about 6 MB lower; re-derive at `FLOOR_REDERIVE_READINGS` of each kind.
+   A step down flags too: a stale level hides the next step up. A reading without a floor is left out and counted in the
+   log; under `DRIFT_WINDOW` floors there is no verdict. The gap: growth that a full collection frees starts no probe,
+   only `test:scale`'s 250 MB idle budget reads it. Guarded by `tests/drift-reads-the-forced-floor.test.ts`.

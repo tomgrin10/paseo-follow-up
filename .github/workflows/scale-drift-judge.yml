@@ -8,11 +8,16 @@ name: Scale drift judge
 # Can't tell yet: green with a warning in those words, and next-round starts more pairs, up to PROBE_ROUNDS rounds
 # (and one top-up when pairs were lost); 12 pairs still undecided go on the alert with their numbers. A cancelled probe:
 # red, unconfirmed. Probes of another base, or of a commit not on main, are skipped.
-# Never re-runs scale-drift. workflow_run runs this file from main, on main's code; its only input is the run's id.
+# Never re-runs scale-drift. Every probe's last job starts it (scale-probe.yml, every-finished-probe-is-judged); by hand:
+# gh workflow run scale-drift-judge.yml -f run=<the probe run's id>. Not workflow_run as well: GitHub starts none for a
+# probe that a job's own token started, and a probe a person started would be judged twice.
 on:
-  workflow_run:
-    workflows: ["Scale probe"]
-    types: [completed]
+  workflow_dispatch:
+    inputs:
+      run:
+        description: "The Scale probe run to judge (its id)"
+        required: true
+        type: string
 
 # Read-only but for the one issue it keeps.
 permissions:
@@ -22,6 +27,7 @@ permissions:
 
 jobs:
   judge:
+    if: ${{ github.ref == 'refs/heads/main' }}
     # follow-up-leaves-runner-headroom: seconds long, so it takes the shared short slot (tests/runner-headroom.test.ts).
     concurrency:
       group: follow-up-short-runner
@@ -43,7 +49,7 @@ jobs:
         run: node scripts/scale-probe.mjs --judge --run "$RUN_ID"
         env:
           GH_TOKEN: ${{ github.token }}
-          RUN_ID: ${{ github.event.workflow_run.id }}
+          RUN_ID: ${{ inputs.run }}
 
   # a-probe-says-when-it-cant-tell: the one job here whose token may start a workflow, and only when the judge asked for
   # another round of a commit it can't tell about. The round waits in the probe slots like any probe, so a release's own

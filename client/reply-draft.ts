@@ -56,12 +56,6 @@ export async function loadImages(agentId: string): Promise<ImageUpload[]> {
   return mem.get(agentId)!.images!;
 }
 
-/** Sent: the words and images go. */
-export function clearDraft(agentId: string): void {
-  setOwnText(agentId, "");
-  setImages(agentId, []);
-}
-
 export { DraftSync };
 
 // ---------- IndexedDB (web only; elsewhere a no-op) ----------

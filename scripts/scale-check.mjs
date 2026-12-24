@@ -33,7 +33,7 @@ import { seedProgressRuns } from "./scale-progress.mjs";
 import { harnessEnv, harnessConfig } from "./harness-env.mjs";
 import { fakeGithub } from "./fake-github.mjs";
 import { scaleGh } from "./scale-github.mjs";
-import { budgetLine, ACK_READ_MS, distinctSettles, floorGcAts, forcedFloor, FORCED_GC_WAIT_MS, FLOOR_SAMPLES, FLOOR_SETTLE_MS, idleFloorMb, idleGcFloors, IDLE_EXTRA_WINDOWS, IDLE_SETTLE_WAIT_MS, idleSettleState, idleInPhase, phasedWindowStart, SETTLE_CLEAR_MS, SETTLE_DROP_SAMPLES, settleDrops, BUSY_GROWTH_BUDGET_MB, BUSY_ITEM_BYTES, BUSY_TURN_ITEMS, BUSY_TURNS_PER_MIN, burstBaselineMb, burstReturnVerdict, burstSettleMb, BURST_RETURN_GROWTH_MB, busyVerdict, feedIdleVerdict, listPollEvent, pagedReplyVerdict, DRAIN_BOUND_MS, DRAIN_QUIET_MS, drainPlan, drainState, cpuBudgetPct, idleBudgetMb, idleVerdict, peakBudgetMb, peakVerdict, COLD_START_WINDOW_MS, PEAK_COLD_STARTS, LIVE_MALLOC_ENV, ONE_START_PEAK_MB, SEND_SETTLE_MS, settleBoundMs, settlesAround, settleState, idleFeedVerdict, idleWindowEvents } from "./scale-budget.mjs";
+import { budgetLine, ACK_READ_MS, distinctSettles, floorGcAts, forcedFloor, FORCED_GC_WAIT_MS, floorSamples, idleFloorMb, idleGcFloors, IDLE_EXTRA_WINDOWS, IDLE_SETTLE_WAIT_MS, idleSettleState, idleInPhase, phasedWindowStart, SETTLE_CLEAR_MS, SETTLE_DROP_SAMPLES, settleDrops, BUSY_GROWTH_BUDGET_MB, BUSY_ITEM_BYTES, BUSY_TURN_ITEMS, BUSY_TURNS_PER_MIN, burstBaselineMb, burstReturnVerdict, burstSettleMb, BURST_RETURN_GROWTH_MB, busyVerdict, feedIdleVerdict, listPollEvent, pagedReplyVerdict, DRAIN_BOUND_MS, DRAIN_QUIET_MS, drainPlan, drainState, cpuBudgetPct, idleBudgetMb, idleVerdict, peakBudgetMb, peakVerdict, COLD_START_WINDOW_MS, PEAK_COLD_STARTS, LIVE_MALLOC_ENV, ONE_START_PEAK_MB, SEND_SETTLE_MS, settleBoundMs, settlesAround, settleState, windowYoungMb, idleFeedVerdict, idleWindowEvents } from "./scale-budget.mjs";
 
 import { linkRuntimeDeps } from "./plugin-deps.mjs";
 import { deadline } from "./deadline.mjs";
@@ -450,7 +450,8 @@ try {
     const beatPath = join(home, "plugin-data/follow-up/heartbeat.json");
     // idle-reads-after-a-settle (scale-budget.mjs idleSettleState): the window is held until the heartbeat reports a
     // settle, or that none is owed, for at most IDLE_SETTLE_WAIT_MS.
-    const beatMemory = async () => JSON.parse(await readFile(beatPath, "utf8").catch(() => "{}")).memory ?? null;
+    const beats = new Map(); // every heartbeat this phase read, by its own time (idleYoungMb)
+    const beatMemory = async () => { const m = JSON.parse(await readFile(beatPath, "utf8").catch(() => "{}")).memory ?? null; if (m?.at) beats.set(m.at, m); return m; };
     const beatSettles = async () => { const m = await beatMemory(); settleState = idleSettleState(m); return (m?.settles ?? []).map(x => x.at); };
     let settleState = "owed"; const settleWaitUntil = started + IDLE_SETTLE_WAIT_MS;
     const sampleAts = [Date.now()]; const settleAts = new Set(phased ? await beatSettles() : []); let nextBeat = Date.now() + 5_000;
@@ -514,6 +515,7 @@ try {
     // so a settle before or inside the window moves the median. Each settle the heartbeat reports, in seconds from the
     // window's start (negative: before it), rides the scale-diag line so CI's readings say which phase they read.
     worker.idleSettles = settlesAround(JSON.parse(await readFile(join(home, "plugin-data/follow-up/heartbeat.json"), "utf8").catch(() => "{}")).memory?.settles ?? [], worker.idleWindow);
+    worker.idleYoungMb = phased ? windowYoungMb([...beats.values()], judgedFrom, ended) : null;
     // In phase: no settle from SETTLE_CLEAR_MS before the judged window to its end, by the heartbeat's times or a drop
     // seen in the samples (the heartbeat lags up to a minute). Live-load windows aren't phased: null.
     const windowS = Math.round((ended - judgedFrom) / 1000);
@@ -568,7 +570,7 @@ try {
     const first = trace.coldPeakMb ?? worker.lifetimePeakRssMb; const later = [];
     for (let k = 1; k < COLD_STARTS; k++) { phase = `cold start ${k + 1} of ${COLD_STARTS}`; later.push(await laterColdStart()); }
     worker.coldPeaks = peakVerdict([first, ...later], budget.rssMb);
-    console.log(`scale-diag ${JSON.stringify({ peakMb: worker.lifetimePeakRssMb, coldPeaksMb: worker.coldPeaks.peaksMb, judgedPeakMb: worker.coldPeaks.medianMb, idleMedianMb: worker.idleMedianRssMb, cpuPct: worker.cpuPct, idleSettles: worker.idleSettles, idleInPhase: worker.idleInPhase, idleSettle: worker.idleSettle, idleWindows: worker.idleWindows, idleWaitS: worker.idleWaitS, idleWindowS: worker.idleWindowS, idleFloorMb: worker.idleFloorMb, idleFloors: worker.idleFloors, forcedFloorMb: worker.forcedFloor.mb, forcedFloorWhy: worker.forcedFloor.why, peakSplit: trace.peakSplit, heapTotalMb: trace.peakHeapTotalMb, runner: worker.runner, youngCapMb: YOUNG_CAP_MB || null })}`);
+    console.log(`scale-diag ${JSON.stringify({ peakMb: worker.lifetimePeakRssMb, coldPeaksMb: worker.coldPeaks.peaksMb, judgedPeakMb: worker.coldPeaks.medianMb, idleMedianMb: worker.idleMedianRssMb, cpuPct: worker.cpuPct, idleSettles: worker.idleSettles, idleInPhase: worker.idleInPhase, idleSettle: worker.idleSettle, idleWindows: worker.idleWindows, idleWaitS: worker.idleWaitS, idleWindowS: worker.idleWindowS, idleYoungMb: worker.idleYoungMb, idleFloorMb: worker.idleFloorMb, idleFloors: worker.idleFloors, forcedFloorMb: worker.forcedFloor.mb, forcedFloorWhy: worker.forcedFloor.why, ...(worker.forcedFloor.samples ? { forcedFloorSamples: worker.forcedFloor.samples } : {}), peakSplit: trace.peakSplit, heapTotalMb: trace.peakHeapTotalMb, runner: worker.runner, youngCapMb: YOUNG_CAP_MB || null })}`);
   }
   // The peak budget judges the cold starts' median (coldPeaks, below), start-up tick included: 2026-11-12's spike was over before idle began.
   // The idle budget judges the window's median (a GC sawtooth's one spike decides nothing); the peak is reported.
@@ -639,15 +641,8 @@ async function readForcedFloor(pid) {
   const askedAt = Date.now(); process.kill(pid, "SIGUSR2");
   let answer = null;
   while (!answer && Date.now() - askedAt < FORCED_GC_WAIT_MS) { await sleep(100); answer = await readFile(forcedGcFile, "utf8").then(JSON.parse, () => null); }
-  const timed = [];
-  if (answer?.ok) {
-    await sleep(Math.max(0, answer.at + FLOOR_SETTLE_MS - Date.now()));
-    while (timed.length < FLOOR_SAMPLES) {
-      const kb = Number(/VmRSS:\s+(\d+)/.exec(await readFile(`/proc/${pid}/status`, "utf8"))?.[1]);
-      timed.push({ at: Date.now(), mb: kb / 2 ** 10 });
-      await sleep(500);
-    }
-  }
+  const readMb = async () => Number(/VmRSS:\s+(\d+)/.exec(await readFile(`/proc/${pid}/status`, "utf8"))?.[1]) / 2 ** 10;
+  const timed = answer?.ok ? await floorSamples({ at: answer.at, readMb, now: Date.now, sleep }) : [];
   return forcedFloor({ answer, askedAt, pid, timed });
 }
 

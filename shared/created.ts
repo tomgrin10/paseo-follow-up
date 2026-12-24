@@ -2,6 +2,7 @@ import { z } from "zod";
 import { modelName } from "./agent-settings";
 import { PRESENCE, type TaskAgentState } from "./task-status";
 import { toolResult } from "./tool-result";
+import { mcpIdentity } from "./tool-name";
 import { lazySchema } from "./lazy-schema";
 
 /**
@@ -32,10 +33,22 @@ export const createdCardSchema = lazySchema(() => z.object({
 }));
 export type CreatedCard = z.infer<typeof createdCardSchema>;
 
-type ToolCallLike = { name: string; status: "running" | "completed" | "failed" | "canceled"; error: unknown; detail: unknown };
+type ToolCallLike = { name: string; mcp?: unknown; status: "running" | "completed" | "failed" | "canceled"; error: unknown; detail: unknown };
 
 const record = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object" && !Array.isArray(v);
 const str = (v: unknown) => typeof v === "string" && v.trim() ? v.trim() : null;
+/** start_workspace (server/start-workspace.ts) on Paseo's server or Follow-up's own, called directly or through run_action. */
+const START_TOOL = /^(?:mcp__)?(?:paseo(?:__|\.|\/|:)follow_|follow-up(?:__|\.|\/|:))(start_workspace|run_action)$/;
+/** The card for a workspace it made: only once the result has an id, so a dry run stays Paseo's plain row. */
+function startedCard(item: ToolCallLike): CreatedCard | null {
+  const mcp = mcpIdentity(item);
+  const tool = START_TOOL.exec(mcp ? `${mcp.server}.${mcp.tool}` : item.name)?.[1];
+  if (!tool || item.status !== "completed" || !record(item.detail)) return null;
+  if (tool === "run_action" && !(record(item.detail.input) && item.detail.input.action === "start_workspace")) return null;
+  const result = toolResult(item.detail.output);
+  const id = result.isError ? null : str(result.object?.workspaceId);
+  return id ? { kind: "workspace", phase: "created", id, title: str(result.object!.title), model: null, provider: null, workspaceId: id, branch: str(result.object!.branch), repo: str(result.object!.project), error: null } : null;
+}
 const CREATE_TOOL = /^(?:mcp__)?paseo(?:__|\.|\/|:)create_(agent|workspace)$/;
 
 /** Which create call this is, by tool name across providers ("mcp__paseo__create_agent", "paseo.create_workspace"). */
@@ -62,7 +75,8 @@ function providerModel(provider: unknown, model: unknown): { provider: string | 
 /** The card for one create call, or null to keep Paseo's row (not a create call, canceled, or no id in the result). */
 export function createdCard(item: ToolCallLike): CreatedCard | null {
   const kind = createdKind(item.name);
-  if (!kind || item.status === "canceled") return null;
+  if (!kind) return startedCard(item);
+  if (item.status === "canceled") return null;
   const detail = record(item.detail) ? item.detail : {};
   const input = record(detail.input) ? detail.input : {};
   const output = "output" in detail ? detail.output : undefined;
@@ -99,7 +113,7 @@ export type FollowLine = { question: { id: string; title: string } | null; chips
 export function cardPresence(card: CreatedCard, live: CreatedLive | undefined): { word: string; tone: TaskAgentState | "pending" | "failed" | "unknown"; opens: boolean; link: string | null } {
   if (card.phase === "starting") return { word: "", tone: "pending", opens: false, link: null };
   if (card.phase === "failed" || !card.id) return { word: "", tone: "failed", opens: false, link: null };
-  if (card.kind === "workspace") return { word: "", tone: "unknown", opens: true, link: null };
+  if (card.kind === "workspace") return { word: "Open", tone: "unknown", opens: true, link: null };
   const state = live?.agents[card.id]?.state;
   // Unknown (not read yet, or Paseo no longer lists it): words only, like the task line's "Agent unavailable".
   if (!state) return { word: "", tone: "unknown", opens: false, link: null };

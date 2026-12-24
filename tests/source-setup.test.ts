@@ -33,7 +33,7 @@ test("What I found: each server with how it's reached and its health in plain wo
     sources: [
       src({ id: "mcp:claude.ai Ovenbird Tracker", label: "Linear", recipe: "linear", via: "claude", health: "off" }),
       src({ id: "mcp:claude.ai Ovenbird Chat", label: "claude.ai Ovenbird Chat", kind: "skipped", via: "claude", health: "sign-in" }),
-      src({ id: "mcp:acme-cal", label: "acme-cal", kind: "skipped", via: "codex", health: "off", detail: "Reads need Claude Code or an MCP endpoint." }),
+      src({ id: "mcp:acme-cal", label: "acme-cal", kind: "skipped", via: "codex", health: "off" }),
       src({ id: "gh", label: "GitHub", kind: "builtin", server: null, via: null, on: true, health: "ok" }),
       src({ id: "paseo", label: "Paseo", kind: "builtin", server: null, via: null, on: true, health: "ok", canToggle: false }),
     ],
@@ -44,7 +44,7 @@ test("What I found: each server with how it's reached and its health in plain wo
   assert.deepEqual(card.found.map(r => [r.label, r.via, r.state, r.tone]), [
     ["Ovenbird Tracker", "claude.ai connector", "Connected", "ok"],
     ["Ovenbird Chat", "claude.ai connector", "Needs sign-in", "warn"],
-    ["acme-cal", "Codex", "Reads need Claude Code", "off"],
+    ["acme-cal", "Codex", "Connected", "ok"],
   ]);
   assert.equal(card.found[0].tested, "Read 23 issues");
   assert.equal(card.github, "Already on: merges and reviews asked of you");

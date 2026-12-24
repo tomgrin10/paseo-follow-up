@@ -145,8 +145,11 @@ test("no step that can't work: without a claude.ai account, or behind mcpproxy o
     assert.equal(v.rows.some(r => r.id === "other"), false);
     await assert.rejects(h.card.start("linear"), /needs Claude Code signed in/);
   }
-  // Codex's and Pi's own servers aren't read, so they turn nothing green and are never offered.
-  assert.equal(connectRows({ sources: [src("linear", { via: "codex", recipe: "linear" })], tested: {}, waits: {}, way: "claude" })[0].state, "off");
+  // Codex's and Pi's own servers are read too, so they are offered and turn a row green, also with no Claude Code here.
+  const row = (o: Partial<BriefSource>) => connectRows({ sources: [src("linear", { recipe: "linear", ...o })], tested: {}, waits: {}, way: "none" })[0].state;
+  for (const via of ["codex", "pi"] as const) { assert.equal(row({ via }), "found"); assert.equal(row({ via, on: true, health: "ok" }), "on"); }
+  // An older Pi can't read its own: nothing to offer.
+  assert.equal(connectRows({ sources: [found("linear", { via: "pi", live: "off" })], tested: {}, waits: {}, way: "none" })[0].state, "off");
 });
 
 test("claude.ai's connectors come only with a claude.ai login; a Claude Code too old to be asked isn't", () => {

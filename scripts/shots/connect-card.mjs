@@ -35,29 +35,31 @@ const TOOLS = {
 };
 const COUNT = { linear: 23, slack: 6, calendar: 4, notion: 9, database: 0 };
 const prefix = s => "mcp__" + s.replace(/[^A-Za-z0-9_-]/g, "_") + "__";
-let input = ""; process.stdin.on("data", d => input += d); process.stdin.on("end", () => {
-  const out = []; const emit = o => out.push(JSON.stringify(o));
-  if (/Tool name prefixes/.test(input)) {
-    const loaded = []; const tools = [];
-    for (const [server, s] of Object.entries(servers)) if (input.includes(prefix(server))) for (const [name, inputs, description] of TOOLS[s.kind]) {
-      loaded.push(prefix(server) + name);
-      tools.push({ name: prefix(server) + name, description: description || name.replace(/_/g, " "), inputs: inputs.map(i => ({ name: i, type: i === "limit" ? "integer" : "string", required: false })) });
-    }
-    emit({ type: "assistant", message: { content: [{ type: "tool_use", id: "t0", name: "ToolSearch", input: {} }] } });
-    emit({ type: "user", message: { content: [{ type: "tool_result", tool_use_id: "t0", content: [] }] }, tool_use_result: { matches: loaded } });
-    emit({ type: "result", subtype: "success", result: JSON.stringify({ tools }), total_cost_usd: 0.001, usage: { input_tokens: 10, output_tokens: 10 } });
-  } else {
-    let n = 0;
-    for (const m of input.matchAll(/^\\d+\\. (\\S+) (.*)$/gm)) {
-      const id = "t" + (++n);
-      const s = Object.entries(servers).find(([name]) => m[1].startsWith(prefix(name)))?.[1] || { kind: "linear" };
-      const items = Array.from({ length: COUNT[s.kind] }, (_, i) => ({ id: "ACME-" + (i + 1), title: "Example item " + (i + 1), url: "https://tracker.acme.example/ACME-" + (i + 1), status: "Todo", statusType: "unstarted", start: { dateTime: "2026-03-04T1" + i % 10 + ":00:00Z" } }));
-      emit({ type: "assistant", message: { content: [{ type: "tool_use", id, name: m[1], input: JSON.parse(m[2]) }] } });
-      emit({ type: "user", message: { content: [{ type: "tool_result", tool_use_id: id, is_error: !!s.fails, content: s.fails || "pointer" }] }, tool_use_result: s.fails ? "Error: " + s.fails : [{ type: "text", text: JSON.stringify({ [{ linear: "issues", slack: "messages", calendar: "events" }[s.kind] || "items"]: items, hasNextPage: false }) }] });
-    }
-    emit({ type: "result", subtype: "success", result: "done", total_cost_usd: 0.001, usage: { input_tokens: 5, output_tokens: 2 } });
+const send = (o, after = 0) => setTimeout(() => process.stdout.write(JSON.stringify(o) + "\\n"), after);
+// A read: the CLI makes the call itself on its control channel (server/cli-reads.ts), so no model runs.
+const read = r => {
+  const s = Object.entries(servers).find(([name]) => r.tool.startsWith(prefix(name)))?.[1];
+  if (!s || s.fails) return { content: [{ type: "text", text: s ? s.fails : "No such tool" }], isError: true };
+  const items = Array.from({ length: COUNT[s.kind] }, (_, i) => ({ id: "ACME-" + (i + 1), title: "Example item " + (i + 1), url: "https://tracker.acme.example/ACME-" + (i + 1), status: "Todo", statusType: "unstarted", start: { dateTime: "2026-03-04T1" + i % 10 + ":00:00Z" } }));
+  return { content: [{ type: "text", text: JSON.stringify({ [{ linear: "issues", slack: "messages", calendar: "events" }[s.kind] || "items"]: items, hasNextPage: false }) }] };
+};
+let turn = "";
+require("node:readline").createInterface({ input: process.stdin }).on("line", l => {
+  const m = (() => { try { return JSON.parse(l); } catch { return {}; } })();
+  if (m.type !== "control_request") { turn += l + "\\n"; return; }
+  const response = m.request.subtype === "initialize" ? { capabilities: ["mcp_call_result_not_for_model_v1"] } : m.request.subtype === "mcp_call" ? read(m.request) : {};
+  send({ type: "control_response", response: { subtype: "success", request_id: m.request_id, response } }, m.request.subtype === "mcp_call" ? world.slowMs : 0);
+}).on("close", () => {
+  // A server's tools are listed by a turn.
+  if (!/Tool name prefixes/.test(turn)) return;
+  const loaded = []; const tools = [];
+  for (const [server, s] of Object.entries(servers)) if (turn.includes(prefix(server))) for (const [name, inputs, description] of TOOLS[s.kind]) {
+    loaded.push(prefix(server) + name);
+    tools.push({ name: prefix(server) + name, description: description || name.replace(/_/g, " "), inputs: inputs.map(i => ({ name: i, type: i === "limit" ? "integer" : "string", required: false })) });
   }
-  setTimeout(() => process.stdout.write(out.join("\\n") + "\\n"), world.slowMs || 0);
+  send({ type: "assistant", message: { content: [{ type: "tool_use", id: "t0", name: "ToolSearch", input: {} }] } });
+  send({ type: "user", message: { content: [{ type: "tool_result", tool_use_id: "t0", content: [] }] }, tool_use_result: { matches: loaded } });
+  send({ type: "result", subtype: "success", result: JSON.stringify({ tools }), total_cost_usd: 0.001, usage: { input_tokens: 10, output_tokens: 10 } });
 });
 `;
 
@@ -98,7 +100,7 @@ async function connectCardShots({ shoot, call, home }) {
     settings: async (page, vp) => { await openSettingsAt(page, "brief", vp); await visible(card(page)).waitFor({ timeout: 60_000 }); },
   };
   /** One state in both places on both sizes; `check` runs on the open card, `act` once before the first shot. */
-  const shots = async (name, check, where = Object.keys(places)) => {
+  const shots = async (name, check, where = Object.keys(places), opts) => {
     for (const place of where) for (const [device, vp] of [["desktop", DESKTOP], ["phone", PHONE]]) await shoot(`connect-card-${name}-${place}-${device}`, vp, "dark", async page => {
       await places[place](page, vp);
       const c = visible(card(page));
@@ -109,7 +111,7 @@ async function connectCardShots({ shoot, call, home }) {
       if (/localhost|I signed in|acme-database|mcpproxy/i.test(words)) throw new Error(`${name}: ${words}`);
       if ((words.match(new RegExp(ONLY, "g")) ?? []).length > 1) throw new Error(`${name}: says the Claude line more than once`);
       const b = await c.boundingBox(); console.log(`BOX connect-card-${name}-${place}-${device} ${[b.x, b.y, b.width, b.height].map(Math.round).join(",")}`);
-    });
+    }, opts);
   };
   const button = (c, name) => c.getByRole("button", { name, exact: true });
 
@@ -170,11 +172,11 @@ async function connectCardShots({ shoot, call, home }) {
   await call("follow.connect-tool", { service: "slack" }); await settle("Slack's read failed", s => s.slack === "failed");
   await shots("failed", async c => { await button(c, "Try again: Slack").waitFor(); });
 
-  // Being read once: held long enough to see.
+  // Being read once: held long enough to see, and pressed again for each shot, as a read ends at its own limit.
   await world({ ...DB, ...LINEAR, ...SLACK }, { slowMs: 90_000 });
-  await call("follow.connect-tool", { service: "slack" });
-  await shots("testing", async c => { await c.getByText("Reading it once to check", { exact: true }).waitFor(); }, ["chat"]);
-  await world({ ...DB, ...LINEAR, ...SLACK }); await until("Slack is on", async () => (await state()).slack === "on", { tries: 130, every: 1_500 });
+  const press = () => call("follow.connect-tool", { service: "slack" });
+  await shots("testing", async c => { await c.getByText("Reading it once to check", { exact: true }).waitFor(); }, ["chat"], { setup: press });
+  await world({ ...DB, ...LINEAR, ...SLACK }); await press(); await until("Slack is on", async () => (await state()).slack === "on", { tries: 130, every: 1_500 });
 
   // Something else: another source gets its own row.
   await call("follow.connect-tool", { service: "other" });

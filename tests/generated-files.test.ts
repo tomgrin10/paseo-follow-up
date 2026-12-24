@@ -19,7 +19,7 @@ test("every file a build step writes is listed in scripts/generated-files.mjs", 
   const fromBuild = [...build.matchAll(/\["[^"]+", "([^"]+)", "\w+"\]/g)].map(m => m[1]);
   assert.ok(fromBuild.length >= 5, "read scripts/build.mjs's GENERATED pairs");
   assert.match(build, /await vendor\.vendorAscii\(\)/, "scripts/build.mjs builds server/vendored/");
-  for (const file of [...fromBuild, FINGERPRINT_FILE, SETTINGS_INDEX_FILE, ...(runtimeDependencies() as string[]).map(vendoredPath as (name: string) => string), "invariants/INDEX.md"]) {
+  for (const file of [...fromBuild, "shared/own-version.ts", FINGERPRINT_FILE, SETTINGS_INDEX_FILE, ...(runtimeDependencies() as string[]).map(vendoredPath as (name: string) => string), "invariants/INDEX.md"]) {
     assert.ok(BUILT_FILES.includes(file), `${file} is built by scripts/build.mjs: add it to BUILT_FILES in scripts/generated-files.mjs`);
   }
 });

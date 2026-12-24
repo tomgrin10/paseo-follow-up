@@ -60,8 +60,8 @@ export type ConnectWait = { since: number; testing: string | null; error: { serv
 export type Tested = Readonly<Record<string, { line: string; ok: boolean } | undefined>>;
 
 const serves = (service: Named, s: BriefSource) => s.kind === "skipped" ? !!s.server && HINT[service].test(s.server) : s.recipe === RECIPE[service];
-/** Only a server Follow-up can read can turn a row green: Codex's and Pi's own aren't read. */
-const readable = (s: BriefSource) => !!s.server && s.via !== "codex" && s.via !== "pi";
+/** Only a server Follow-up can read can turn a row green. Every agent CLI's are, but for a Pi too old to read its own. */
+const readable = (s: BriefSource) => !!s.server && !(s.via === "pi" && s.live === "off");
 const connected = (s: BriefSource) => (s.live ?? s.health) === "ok" || (s.live === undefined && s.health === "off");
 /** A server a test may be tried on: connected, readable, and not known to hold only tools that change things. */
 export const canTry = (s: BriefSource) => readable(s) && connected(s) && (s.kind !== "skipped" || s.canToggle);

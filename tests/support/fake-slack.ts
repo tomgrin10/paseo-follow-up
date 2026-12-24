@@ -34,6 +34,8 @@ export type FakeSlack = {
   fail(method: string, how: { error?: string; status?: number; retryAfter?: number }, count?: number): void;
   /** Every answer to `method` waits this long (a check in progress); 0 ends it. */
   slow(method: string, ms: number): void;
+  /** The next `count` answers to `method` send their headers and half their body, then nothing. */
+  stall(method: string, count?: number): void;
   /** Withhold the hello on new sockets (a socket that never comes up). */
   holdHello(on: boolean): void;
   posts(): Call[];
@@ -85,7 +87,7 @@ export async function fakeSlack({ port: wanted = 0 }: { port?: number } = {}): P
   const sockets: Socket[] = [];
   const failures = new Map<string, { how: { error?: string; status?: number; retryAfter?: number }; count: number }>();
   const appTokens = new Set([appToken]), botTokens = new Map([[botToken, FAKE_BOT_USER]]);
-  const slowed = new Map<string, number>();
+  const slowed = new Map<string, number>(), stalls = new Map<string, number>();
   let closing = false, revoked = false, hold = false, ts = 1_700_000_000;
   const raw = new Set<Duplex>();
   const scopes = ["chat:write", "im:history", "files:read"];
@@ -117,6 +119,8 @@ export async function fakeSlack({ port: wanted = 0 }: { port?: number } = {}): P
     calls.push({ method, token, body });
     const wait = slowed.get(method);
     if (wait) await new Promise(resolve => setTimeout(resolve, wait));
+    const stalled = stalls.get(method) ?? 0;
+    if (stalled > 0) { stalls.set(method, stalled - 1); res.writeHead(200, { "content-type": "application/json" }); res.write('{"ok":true,'); return; }
     const f = failures.get(method);
     if (f && f.count > 0) {
       f.count--;
@@ -184,6 +188,7 @@ export async function fakeSlack({ port: wanted = 0 }: { port?: number } = {}): P
     accept(token) { appTokens.add(token); },
     acceptBot(token, userId) { botTokens.set(token, userId); },
     slow(method, ms) { slowed.set(method, ms); },
+    stall(method, count = 1) { stalls.set(method, count); },
     holdHello(on) { hold = on; },
     posts: () => calls.filter(c => c.method === "chat.postMessage" || c.method === "chat.update"),
     file: (name, bytes, o = {}) => { files.set(name, { bytes: Buffer.from(bytes), type: o.type ?? "audio/webm", scope: o.scope ?? true, lie: !!o.lie }); return `http://127.0.0.1:${port}/api/files/${name}`; },
@@ -191,7 +196,7 @@ export async function fakeSlack({ port: wanted = 0 }: { port?: number } = {}): P
       closing = true;
       for (const s of live()) s.close(1001);
       for (const r of raw) r.destroy();
-      await new Promise<void>(resolve => server.close(() => resolve()));
+      await new Promise<void>(resolve => { server.close(() => resolve()); server.closeAllConnections(); }); // a stalled answer never ends by itself
     },
   };
 }

@@ -99,6 +99,23 @@ test("the plugin API's none is asked again on the worker's connection", async ()
   assert.equal(worker.requests.fetchAgent, asked, "an agent the plugin API has costs no second read");
 });
 
+// 2026-12-23, a live agent run: "Projectless workspaces require a newer client", from the plugin API's own connection.
+test("a workspace without a project is created, and gets its agent, on the worker's connection", async () => {
+  const plugin = { workspaces: { ref: (id: string) => ({ id, refresh: async () => null }), create: async (o: { source: { kind: string } }) => {
+    if (o.source.kind === "managed_directory") throw new Error("Projectless workspaces require a newer client");
+    return { id: "ws-plugin" };
+  } } };
+  const calls: unknown[] = [];
+  const over = () => ({ workspaces: { create: async (o: unknown) => { calls.push(o); return { id: "ws-free" }; }, ref: (id: string) => ({ agents: { create: async (o: unknown) => { calls.push([id, o]); return { id: "a-1" }; } } }) } });
+  const connect = (async (work: (client: never) => Promise<unknown>) => work({} as never)) as typeof withDaemon;
+  const api = wholePaseo(plugin, connect, over);
+  const made = await api.workspaces.create({ source: { kind: "managed_directory" } }) as unknown as { id: string; agents: { create(o: unknown): Promise<{ id: string }> } };
+  assert.equal(made.id, "ws-free");
+  assert.equal((await made.agents.create({ prompt: "hi" })).id, "a-1");
+  assert.deepEqual(calls, [{ source: { kind: "managed_directory" } }, ["ws-free", { prompt: "hi" }]]);
+  assert.equal((await api.workspaces.create({ source: { kind: "directory" } })).id, "ws-plugin", "every other one stays on the plugin API");
+});
+
 test("a Paseo without the feature is never asked twice, and a failed second look is no answer, never none", async () => {
   const old = paseo(false, false);
   assert.equal(await wholePaseo(paseo(false).api, old.connect).agents.ref("notes-main").refresh(), null); assert.equal(old.requests.fetchAgent, 0);

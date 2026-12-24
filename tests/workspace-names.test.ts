@@ -137,6 +137,7 @@ test("458: the rule", () => {
 // The class: every place Follow-up creates a workspace names it through workspaceName, or is a workspace of Follow-up's
 // own with a fixed name that says what it is for.
 const FIXED: Record<string, string> = {
+  "server/whole-paseo.ts:?": "passes on the options its caller named, on the worker's connection (a workspace without a project)",
   "server/overseer.ts:OVERSEER_TITLE": "the Assistant's own home workspace: its name is the Assistant's",
   "server/job-agent.ts:JOBS_TITLE": "Follow-up's background jobs workspace",
   "server/report-issue/session.ts:title": "Report an issue's workspace: \"Bug: …\" says it is a report about Follow-up, tracked by id",

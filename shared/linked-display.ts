@@ -1,5 +1,6 @@
 import { filterWithLayouts, layoutHint } from "./layout-swap/index.mjs";
 import { LIMITS, LINKED_FULL, LINKED_KINDS, classifyLink, type LinkedKind, type LinkedViewItem } from "./linked";
+import { dateText } from "./kept-intl";
 
 /**
  * What the Linked chip, the Linked sheet and Home's search show (design §5). Pure, so every rule here (counts, order,
@@ -163,12 +164,12 @@ export function linkedWho(i: LinkedViewItem, mainAgentId: string | null): string
 /** Slack thread ts (in the key) as "Nov 3". */
 function threadDate(key: string): string | null {
   const ts = /\/(\d{10})\.\d{6}$/.exec(key)?.[1];
-  return ts ? new Date(Number(ts) * 1000).toLocaleDateString("en-US", { month: "short", day: "numeric", timeZone: "UTC" }) : null;
+  return ts ? dateText(new Date(Number(ts) * 1e3), "en-US", { month: "short", day: "numeric", timeZone: "UTC" }) : null;
 }
 /** UTC calendar date keeps untitled references distinguishable without exposing their opaque ids. */
 function seenDate(at: string): string | null {
   const date = new Date(at);
-  return Number.isFinite(date.getTime()) && date.getTime() > 0 ? date.toLocaleDateString("en-US", { month: "short", day: "numeric", timeZone: "UTC" }) : null;
+  return Number.isFinite(date.getTime()) && date.getTime() > 0 ? dateText(date, "en-US", { month: "short", day: "numeric", timeZone: "UTC" }) : null;
 }
 const lower = (s: string) => s.charAt(0).toLowerCase() + s.slice(1);
 

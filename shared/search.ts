@@ -1,5 +1,6 @@
 import { layoutHint, withLayouts } from "./layout-swap/index.mjs";
-import { queryTokens, tokenize, tokenMatch, withinOneEdit, type Token } from "./match.mjs";
+import { byRank, excerpt, FIELD_LABEL, indexDocs as indexAny, queryTokens, search as searchDocs, tokenize, tokenMatch, withinOneEdit } from "./workspace-search/index.mjs";
+import type { Range, SearchDoc as Doc, SearchField, SearchHit as Hit, SearchIndex as Index } from "./workspace-search/index.mjs";
 import type { HomeGroupId, HomeModel, PaseoWorkspaceLite } from "./home";
 import type { ArchivedListWorkspace, ListWorkspace as Workspace } from "./list";
 import type { SettledPr } from "./lite-list";
@@ -10,89 +11,31 @@ import { prRef, bareRef } from "./forge";
  * Home's omnibox search (1.3.0-beta.2). Pure and client-side: the index is built once per model change and every
  * keystroke only walks it, so 100 workspaces and 200 agents stay instant with no RPC.
  *
- * Matching is token based and case-insensitive: every query token must match a token of the workstream, by exact
- * word, prefix, a single typo (four letters or more) or, from three characters, inside a word. "#1402", "1402",
- * "ACME-1312" and "scim okta" all work. Ranking weighs the field the token matched (name above branch and PR above
- * agent, project and ask), adds a bonus when the query appears as one phrase, and a little for recency.
+ * The matcher and the ranking are the kit's `workspace-search` (shared/workspace-search/, vendored from
+ * paseo-plugin-kit), the same one Send to Paseo uses, so the same words find the same workspaces in the same order in
+ * both. This file builds Follow-up's documents and rows, and adds the wrong-keyboard-layout search. Change how words
+ * match or rank in the kit, never here.
  *
- * Every search over workspaces orders by one rank first (`rankOf`, `byRank`; invariant
+ * Every search over workspaces orders by one rank first (`byRank`; invariant
  * one-ranking-for-every-workspace-search): a title match, then linked items, branch and PR, then the rest of the row.
  * Ties break by score. The sidebar view's filter lists Home's search results (`homeSearchResults`).
  */
 
-export type SearchField = "name" | "branch" | "pr" | "linked" | "agent" | "project" | "ask";
-/** `linked`: a linked item's key and title (Linear, Slack, docs), so "ACME-1312" finds the workspace that links it. */
-export const FIELD_WEIGHT: Record<SearchField, number> = { name: 100, branch: 70, pr: 70, linked: 60, agent: 55, project: 40, ask: 30 };
-/** The rank tier a field's match puts a workspace in: 0 the title, 1 linked items, branch and PR, 2 the rest. */
-export const FIELD_TIER: Record<SearchField, 0 | 1 | 2> = { name: 0, branch: 1, pr: 1, linked: 1, agent: 2, project: 2, ask: 2 };
-export const FIELD_LABEL: Record<SearchField, string> = { name: "Name", branch: "Branch", pr: "PR", linked: "Linked", agent: "Agent", project: "Project", ask: "Ask" };
+export { byRank, excerpt, FIELD_LABEL, queryTokens, tokenMatch, withinOneEdit };
+export type { Range, SearchField };
+/** `key`: the Home row key the result selects. "archived" only shows while searching, under its own header at the bottom. */
+export type SearchDoc = Doc<HomeGroupId>;
+export type SearchIndex = Index<HomeGroupId>;
+export type SearchHit = Hit<HomeGroupId>;
+export const indexDocs: (docs: readonly SearchDoc[]) => SearchIndex = indexAny;
 
-export type SearchDoc = {
-  /** The Home row key the result selects. */
-  key: string;
-  title: string;
-  /** "archived" only shows while searching, under its own header at the bottom. */
-  group: HomeGroupId | "archived";
-  at: string | null;
-  fields: { field: SearchField; text: string }[];
-};
-export type Range = [start: number, end: number];
-
-type Part = { field: SearchField; text: string; tokens: Token[]; joined: string };
-type Entry = { doc: SearchDoc; parts: Part[] };
-export type SearchIndex = { entries: Entry[] };
-
-export { queryTokens, tokenMatch, withinOneEdit };
-
-export function indexDocs(docs: SearchDoc[]): SearchIndex {
-  return { entries: docs.map(doc => ({ doc, parts: doc.fields.filter(f => f.text.trim()).map(f => {
-    const tokens = tokenize(f.text);
-    return { field: f.field, text: f.text, tokens, joined: tokens.map(t => t.t).join(" ") };
-  }) })) };
-}
-
-export type SearchHit = {
-  key: string;
-  title: string;
-  group: SearchDoc["group"];
-  score: number;
-  /** Matched words inside the title. */
-  titleRanges: Range[];
-  /** Where it matched when that's not the title: the field and its text with the matched words. */
-  via: { field: SearchField; text: string; ranges: Range[] } | null;
-  /**
-   * How it ranks against other hits (`byRank`): `tier` is the worst tier any query token needed (0 every token in the
-   * title, 1 linked items, branch or PR, 2 the rest); in the title tier, `strength` 2 is a whole word or a word start,
-   * 1 a typo, 0 inside a word (the weakest token decides). Optional only for rows built outside `search`.
-   */
-  rank?: Rank;
-  /** Query reconstructed from another keyboard layout; absent on direct hits. */
-  layoutQuery?: string;
-};
-export type Rank = { tier: 0 | 1 | 2; strength: 0 | 1 | 2 };
-const strengthOf = (m: number): 0 | 1 | 2 => m >= 0.85 ? 2 : m >= 0.45 ? 1 : 0;
-const LAST: Rank = { tier: 2, strength: 0 };
 /**
- * The one ranking for every search over workspaces (one-ranking-for-every-workspace-search): a lower tier first, then
- * a stronger title match. Equal ranks are a tie each caller breaks its own way (score, or the list's order).
+ * Every workstream matching all the query's tokens, best first. Archived ones come last, after every live one; inside
+ * each, matches of the words as typed come before those of another keyboard layout. An empty query returns nothing:
+ * Home shows its groups instead.
  */
-export function byRank(a: Pick<SearchHit, "rank" | "layoutQuery"> | undefined, b: Pick<SearchHit, "rank" | "layoutQuery"> | undefined): number {
-  const x = a?.rank ?? LAST, y = b?.rank ?? LAST;
-  return Number(!!a?.layoutQuery) - Number(!!b?.layoutQuery) || x.tier - y.tier || y.strength - x.strength;
-}
-
-const DAY = 86_400_000;
-/**
- * Every workstream matching all the query's tokens, best first. Archived ones come last, after every live one.
- * An empty query returns nothing: Home shows its groups instead.
- */
-export function search(index: SearchIndex, query: string, now = Date.now(), limit = 60, physical?: string | null): SearchHit[] {
-  if (!queryTokens(query).length) return [];
-  const all = withLayouts(query, q => searchTyped(index, q, now, Infinity), { keyOf: h => h.key, physical })
-    .map(r => r.layoutQuery ? { ...r.hit, layoutQuery: r.layoutQuery } : r.hit);
-  // Keep archived rows under their own heading at the bottom. Inside each group, direct matches come first.
-  return all.sort((a, b) => Number(a.group === "archived") - Number(b.group === "archived") || byScore(a, b)).slice(0, limit);
-}
+export const search = (index: SearchIndex, query: string, now = Date.now(), limit = 60, physical?: string | null): SearchHit[] =>
+  searchDocs(index, query, { now, limit, withLayouts, physical });
 
 /** The quiet "Showing results for" line (shared/layout-swap/): only when a converted query finds more. */
 export { layoutHint };
@@ -104,59 +47,7 @@ export function searchRows<T>(rows: readonly T[], fields: (row: T) => SearchDoc[
   return search(index, query, now, Infinity).map(h => rows[Number(h.key)]);
 }
 
-function searchTyped(index: SearchIndex, query: string, now: number, limit: number): SearchHit[] {
-  const qs = queryTokens(query);
-  if (!qs.length) return [];
-  const phrase = qs.join(" ");
-  const hits: SearchHit[] = [];
-  for (const { doc, parts } of index.entries) {
-    let score = 0;
-    let ok = true;
-    const matched = new Map<Part, Range[]>();
-    const rank: Rank = { tier: 0, strength: 2 };
-    for (const q of qs) {
-      let best = 0;
-      let at: { part: Part; token: Token } | null = null;
-      // This token's best tier, and its best title strength.
-      let tier: 0 | 1 | 2 = 2, strength: 0 | 1 | 2 = 0;
-      for (const part of parts) for (const token of part.tokens) {
-        const m = tokenMatch(q, token.t);
-        if (!m) continue;
-        tier = Math.min(tier, FIELD_TIER[part.field]) as 0 | 1 | 2;
-        if (part.field === "name") strength = Math.max(strength, strengthOf(m)) as 0 | 1 | 2;
-        const s = m * FIELD_WEIGHT[part.field];
-        if (s > best) { best = s; at = { part, token }; }
-        // Highlight every word the token matches in a part, not only the best one.
-        const list = matched.get(part) ?? [];
-        if (token.end > token.start && !list.some(r => r[0] === token.start)) list.push([token.start, token.end]);
-        matched.set(part, list);
-      }
-      if (!at) { ok = false; break; }
-      score += best;
-      rank.tier = Math.max(rank.tier, tier) as 0 | 1 | 2;
-      rank.strength = Math.min(rank.strength, strength) as 0 | 1 | 2;
-    }
-    if (!ok) continue;
-    const phraseIn = parts.filter(p => p.joined.includes(phrase)).map(p => FIELD_WEIGHT[p.field]);
-    if (qs.length > 1 && phraseIn.length) score += Math.max(...phraseIn) * 0.3;
-    // A name that starts with the query beats one that only contains it.
-    if (parts.some(p => p.field === "name" && p.joined.startsWith(phrase))) score += 15;
-    const t = doc.at ? Date.parse(doc.at) : NaN;
-    if (Number.isFinite(t)) score += 8 * Math.exp(-Math.max(0, now - t) / (7 * DAY));
-    const name = parts.find(p => p.field === "name");
-    const titleRanges = name ? merge(matched.get(name) ?? []) : [];
-    const others = parts.filter(p => p.field !== "name" && matched.has(p))
-      .sort((a, b) => (matched.get(b)!.length - matched.get(a)!.length) || FIELD_WEIGHT[b.field] - FIELD_WEIGHT[a.field]);
-    // Show "via" only when the title alone doesn't explain the match.
-    const coveredByTitle = qs.every(q => name?.tokens.some(tk => tokenMatch(q, tk.t) > 0));
-    const via = !coveredByTitle && others[0] ? { field: others[0].field, text: others[0].text, ranges: merge(matched.get(others[0])!) } : null;
-    hits.push({ key: doc.key, title: doc.title, group: doc.group, score, titleRanges, via, rank: rank.tier ? { tier: rank.tier, strength: 0 } : rank });
-  }
-  const live = hits.filter(h => h.group !== "archived").sort(byScore);
-  const archived = hits.filter(h => h.group === "archived").sort(byScore);
-  return [...live, ...archived].slice(0, limit);
-}
-const byScore = (a: SearchHit, b: SearchHit) => byRank(a, b) || b.score - a.score || a.title.localeCompare(b.title) || a.key.localeCompare(b.key);
+/** Overlapping and touching ranges as one, in order. */
 function merge(ranges: Range[]): Range[] {
   const sorted = [...ranges].sort((a, b) => a[0] - b[0]);
   const out: Range[] = [];
@@ -175,21 +66,6 @@ export function highlightRuns(text: string, ranges: Range[]): { text: string; hi
   }
   if (i < text.length) out.push({ text: text.slice(i), hit: false });
   return out;
-}
-
-/** A long field (an ask, a PR title list) cut around its first match so the highlight stays visible. */
-export function excerpt(text: string, ranges: Range[], max = 80, lead = 20): { text: string; ranges: Range[] } {
-  if (text.length <= max || !ranges.length) return { text: text.length <= max ? text : `${text.slice(0, max - 1)}…`, ranges: ranges.filter(r => r[1] <= max - 1) };
-  // `lead`: the words kept before the match; a narrow row (a panel section) keeps fewer so the match stays on screen.
-  let start = Math.max(0, Math.min(ranges[0][0] - lead, text.length - max));
-  // Never cut into an id ("#143", "APP-139"): from the start when the match already fits, else at a word boundary.
-  // (A one-line row shows roughly the first 60% of `max` beside its badges, so "fits" means it ends inside that.)
-  if (ranges[0][1] <= Math.floor(max * 0.6)) start = 0;
-  else if (start > 0 && /\S/.test(text[start - 1])) { const next = text.indexOf(" ", start); if (next >= 0 && next < ranges[0][0]) start = next + 1; }
-  const end = Math.min(text.length, start + max);
-  const pre = start > 0 ? "…" : "";
-  const shift = pre.length - start;
-  return { text: `${pre}${text.slice(start, end)}${end < text.length ? "…" : ""}`, ranges: ranges.filter(r => r[0] >= start && r[1] <= end).map(r => [r[0] + shift, r[1] + shift] as Range) };
 }
 
 // ---------- the omnibox seam ----------

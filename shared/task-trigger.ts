@@ -6,6 +6,7 @@ import { dueLabel } from "./task-due";
 import { pendingAt } from "./task-due";
 import { lazySchema } from "./lazy-schema";
 import { refOf } from "./forge";
+import { dateText } from "./kept-intl";
 
 /**
  * A task's trigger: what sends it to its agent as a message. now, merge and deploy join the next message and follow
@@ -81,12 +82,12 @@ export function scheduledText(o: Pick<Obligation, "id" | "title" | "evidence">, 
 export function clockLabel(iso: string, now: number, timeZone?: string): string {
   const ms = Date.parse(iso);
   if (!Number.isFinite(ms)) return "";
-  const day = (t: number) => new Date(t).toLocaleDateString("en-CA", { timeZone });
-  const time = new Date(ms).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit", hourCycle: "h23", timeZone });
+  const day = (t: number) => dateText(new Date(t), "en-CA", { timeZone });
+  const time = dateText(new Date(ms), "en-GB", { hour: "2-digit", minute: "2-digit", hourCycle: "h23", timeZone });
   if (day(ms) === day(now)) return time;
   if (day(ms) === day(now + 86_400_000)) return `tomorrow ${time}`;
   if (day(ms) === day(now - 86_400_000)) return `yesterday ${time}`;
-  return `${new Date(ms).toLocaleDateString("en-US", { month: "short", day: "numeric", timeZone })}, ${time}`;
+  return `${dateText(new Date(ms), "en-US", { month: "short", day: "numeric", timeZone })}, ${time}`;
 }
 /** Words a time trigger's row starts with when it couldn't go out: never "Not sent", the sheet's word for no trigger. */
 export const DIDNT_GO_OUT = "Didn't go out";

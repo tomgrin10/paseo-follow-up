@@ -498,12 +498,13 @@ the cold start's spawns and compares).
 ### Merge queues
 
 Invariant 829 (`shared/merge-queue.ts`). A repository's queue is resolved once per read (`resolveQueue`) and carried on
-every snapshot and Pull requests page row as `queue` {kind `none` | `github` | `graphite`, label, from}:
+every snapshot and Pull requests page row as `queue` {kind `none` | `github` | `graphite` | `label` | `other`, label, check, from}:
 
 | Source | How it's read | Reliability |
 | --- | --- | --- |
 | The developer's override | `pr-workflow.json` `repos[key].mergeQueue`, Settings → Shipping PRs → Repositories, `set_pr_workflow` `mergeQueue` | decides |
 | GitHub's merge queue | `repository.mergeQueue { id }` in the PR read (no extra request) | reliable |
+| A label queue | the rule on main and the PRs that landed there ([label queues](#label-queues)) | certain, or `other`: Merge isn't offered |
 | Graphite's queue | a label among `repository.labels(query: "queue")` that Graphite's description names, else one named like `merge-queue`; only for a repository that ships through Graphite | heuristic: Graphite has no public API for its queue settings |
 | Nothing found | today's Merge | fallback |
 
@@ -518,9 +519,9 @@ every snapshot and Pull requests page row as `queue` {kind `none` | `github` | `
   label off is a removal). A removal shows for `REMOVED_SHOWN_MS` (3 days) as "Removed from queue: <reason>".
   The row status, the pane head, the hover preview and Needs you cards all read it (`queueWords`).
 - **Leaving.** Remove from merge queue (`pr_dequeue`, `pr_batch` `dequeue`): Graphite's label taken off, or GitHub's
-  `dequeuePullRequest`. Fast-track (`pr_fast_track`, `pr_batch` `fast_track`) on GitHub; on Graphite the menu item opens
+  `dequeuePullRequest`. Fast-track (`pr_fast_track`, `pr_batch` `fast_track`) on GitHub and on a label queue whose fast label is set; on Graphite the menu item opens
   the PR on Graphite (`pr_fast_track_graphite`), whose queue dialog is the only place it fast-tracks.
-- **One route** (`mergeRoute`, `server/pr-actions.ts`): Graphite's label, else the forge, which is also how GitHub's
+- **One route** (`mergeRoute`, `server/pr-actions.ts`): the queue's label (Graphite's, or a label queue's), else the forge, which is also how GitHub's
   queue is entered whatever the shipping workflow, else Graphite's merge. The button, the plan, the dispatch, the
   pending line and the check that settles an unconfirmed merge all read it. A queued read settles one in either
   workflow and says "Added to merge queue". GitHub's queue takes a stack's base first, so its button names that PR.
@@ -532,6 +533,81 @@ every snapshot and Pull requests page row as `queue` {kind `none` | `github` | `
 - **Settings.** A repository's Merge queue line (what was found and from where, and the override) shows only where a
   queue was found or the developer set one (`RepoRow`, `client/shipping.tsx`). Elsewhere the repository's workflow
   menu ends with "Set merge queue…", which opens the line, so many repositories without a queue stay one row each.
+
+### Label queues
+
+Some repositories merge by a label: a person puts it on the top PR of a stack, an app tests the stack, lands it, and says
+how it goes in one check. Main takes pushes from that app only, so GitHub calls every PR there blocked and any other merge
+is refused. Invariants 1234 to 1234.3.
+
+**How Follow-up knows** (`server/label-queues.ts`). The full PR read already carries the rules on main. When one of them
+lets only named bypassers push (`UPDATE`), `LabelQueues.detect` makes one GraphQL read of the repository: who may bypass
+the rule, its labels, its last 20 merged PRs and 20 open ones (2 points, path Branch rules). The page asks for it too, behind
+the reply, for an approved PR GitHub blocks without saying why. `detectQueue` answers:
+
+- **`label`** when nothing is left to guess: the app that owns main is known (the only one its rule lets push, or the bot
+  that merged the newest PRs), it keeps one check on what it landed, it landed at least `SURE_STACKS` (5) stacks, and
+  exactly one label, put on by people, covers every one of them, on the PR or on one above it in its stack. Its name or
+  description must say it merges (`saysMerges`): one that is only always there ("reviewed") makes the answer `other`, with
+  that label first in the list.
+- **`other`** when an app owns main but the label isn't certain, which is what a repository that just switched reads as. The
+  row says "Merges another way here" with **Set merge queue…**, and Settings lists the likely labels by what GitHub says of
+  them. Follow-up never adds one of those by itself.
+- **nothing new** when people or Graphite's app merge there, people who may bypass the rule on a PR included.
+
+A sure answer is kept (`label-queues.json`) for a week (`SURE_MS`), an unsure one for a day, either until Settings' Check
+again or until main's rule is gone. Read again, a sure one stays while its label is there and on most of the five newest
+stacks. A label is looked up before it is added (`needLabel`, one REST read): GitHub makes one that is missing. The developer's setting always wins: `{ kind: "label", label, check?, needsYou?, fast?, every? }`:
+`check` is the name of the queue's own check (left out, the check the repository itself shows is used, `needsCheck`),
+`needsYou` the label it puts on a PR it can't land, `fast` the one that jumps its line. Those two come only from the
+setting; Settings suggests labels whose words say so (`likelyOthers`).
+
+- **Joining.** Add to merge queue puts the label on the top PR. Only a draft, a conflict, a failed check, requested changes
+  or a merged base hold it (`joinBlockers`, `joinable`): the queue itself waits for running checks and a missing approval, so
+  the button is on a waiting PR too, in Auto-merge's place, which does nothing there. The Needs-you ask still comes only
+  when everything under the PR is approved and its required checks are done (`workflowReady`).
+- **In the queue.** The label on the PR, or on one above it (`queueAbove`, from `coveredBelow`), is what counts. The row, the
+  stack and the pane print the check's title as the queue wrote it (`queueCheck`), linked to its page; nothing is read out of
+  the words.
+- **The queue's check is never one of the PR's checks** (`splitQueueCheck`): it may run for as long as the PR is queued.
+  Checks counts, required checks, Ready to merge and `wait_for_checks` all leave it out.
+- **Its line stays current** (invariant 1239, `server/queue-reads.ts`). The cheap change check counts checks by state, so it
+  never sees a new title on the queue's check, and the page's search runs once a minute. One more query reads every PR in a
+  label queue at once, the tracked ones and the open page's together: state, head, base, labels and that one check by name
+  (about 1 point per 30 PRs). It runs every 15 s while the page is open or an agent waits on one of them, every 30 s
+  otherwise, never with nothing queued, and not while the account is under its reserve. A new line or label is laid over the
+  last read (`withQueueRead`); a PR that landed, left or moved is read in full at once,
+  and the open page searches again when its row has an older head or base. An engine pass waits on this read as little as the
+  page does (`LOOK_WAIT_MS`), and a read asked before Follow-up's own label write ended is dropped.
+- **Leaving.** Undo in the toast after a join, then Remove from merge queue on the row that has the label. A PR under it says
+  which one that is. What the join said on those PRs goes with it, and a row that reads as queued shows the queue's line, not
+  "Added to merge queue" (`outcomeOver`).
+- **Landing starts nothing** (`landing`, `QUEUE_LANDING_MS`). The queue moves a PR's base onto main and rewrites its head
+  seconds before GitHub shows it merged. For any PR in a queue, a new head or base stamps `queueMovedAt`: until it reads
+  merged, or two minutes pass, no repair, restack or check verdict comes from it. A PR in a queue is never asked to restack.
+- **When it needs a person** (invariant 1235). With `needsYou` set, that label on a queued PR (`queueStuck`) is the only sign
+  Follow-up acts on: a title's words are shown, never understood, and waiting for an approval never sets it. The PR's agent
+  gets one repair (`queue:<PR>` in `tasksFor`), in the queue's words with its next step, and is told to leave the labels
+  alone. Until then, and for `QUEUE_RETRY_MS` (10 minutes) after its answer unless the label is put on again, the row stays
+  in Merging (`queueFixing`). The queue's line moves by itself meanwhile, so it stays the same problem until the queue puts its label on again
+  after the answer (`queueSameProblem`). The label still on after that, or back with the same line without its numbers (`queueProblem`), is one Needs-you
+  item with Retry, and the row is in Returned to you, in red. With no agent on it the row is there at once.
+- **The next step** (`server/queue-next.ts`) is the first plain line of the check's summary: one read per stuck PR and line
+  (1 point, path PR status, quick checks), since a summary is too long to ask for with every check.
+- **Every PR gets the label** (invariant 1243). Some queues take one PR at a time and know nothing of stacks. With `every`
+  (Settings: Label goes on, Every PR) a join puts the label on each PR the click names, the lowest first, one request each;
+  if one fails, the result says which got it. A PR is in the queue only by its own label (`coveredBelow` is empty), so each
+  row has its own Remove, which takes the labelled PRs stacked on it along and counts them (`leavesWith`), and the join's
+  Undo takes all of them out. Both go top first and try each PR once: one GitHub refuses stops none of the others. It is never detected: where the lower PRs of landed stacks had the label too, the answer is `other`.
+- **Only its status** (invariant 1243.2). A queue joined by a comment or by the repository's own conditions is set as
+  `{ kind: "other", check }`. A ready PR's row, its pane and the workspace show what that check says, with its link
+  (`otherWords`), the check is never one of the PR's, and Merge, Auto-merge and Fast-track aren't offered. Follow-up never
+  says such a PR is in the queue: only the queue's own words do. While that check runs (`lineMoves`), the PR rides the same
+  narrow read as a label queue's, at the same ages, for its line alone; once the check ends, the PR is read in full once more.
+- **Fast-track** puts `fast` on with the queue's label in one request, on the same PR, on a stack ready to merge or already
+  queued. Undo and Remove take both off (`joinLabels`).
+- **Agents** add either label only in a No review repository (`mayLabel`): it is the merge. `merge`, `enable_merge_when_ready`
+  and `pr_batch` refuse it anywhere else, whatever `register_pr` said, on the plan and again where the label is added (`labelEnqueue`); the developer's own click is never held.
 
 ### Rerun failed checks
 
@@ -990,6 +1066,14 @@ where every repository is GitLab's (`changeNoun`, `shared/forge.ts`).
 - **Merged PRs in a stack** (invariant 488): the Stack section folds each run of two or more merged PRs into one
   "N merged" row where they sit, above the trunk (`railItems`); a press shows them inline and "Hide N merged" folds
   them again. The PR on screen always keeps its row.
+- <a id="paseos-sidebar"></a>**Hide Paseo's sidebar on this page** (the header's Display button, kept per developer as the `prs_sidebar` view
+  choice, `hidden`, off by default; `shared/sidebar-hold.ts`, `client/paseo-sidebar.ts`, `client/prs-display.tsx`, invariant 1301). On, opening
+  the page closes Paseo's sidebar and leaving it, for another screen or a workspace, opens it again, but only when
+  Follow-up closed it and it is still closed: one the person opens on the page is theirs for that visit. The plugin API
+  can't reach the sidebar, so it presses Paseo's own button (`data-testid="menu-button"`, open or not by
+  `aria-expanded`); without one nothing happens. Paseo remembers a closed sidebar across restarts, so the note that
+  Follow-up closed it is kept on the device too, and the next start opens it unless it lands on this page. Wide web and
+  desktop only: on a phone the sidebar is a drawer, and the page has no Display button.
 - **Group by stack** (the header's switch, invariants 1003 and 1101, kept per developer on the host as the `prs_group`
   view choice, invariant 500, off by default, so a choice saved under 2.9.0 carries over; `shared/pr-stacks.ts`,
   `client/prs-stacks.tsx`). The sections stay exactly as they are, with the same PRs and counts; on, inside each section a stack's PRs sit together as one block, head first and the base (next to

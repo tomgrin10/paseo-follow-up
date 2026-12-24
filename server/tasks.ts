@@ -12,7 +12,8 @@ import { reportLine } from "./report-local";
 import { stackRoot } from "../shared/pr-actions";
 import { reachedDependency } from "../shared/task-due";
 import { isWorkspaceRoot, type WorkspaceAgent } from "./workspace-agent";
-import { addedChecks, mergedParent, personPart, repairable, reviewAsks, taskUpdate, threadsToFix } from "../shared/send-decision";
+import { addedChecks, mergedParent, personPart, QUEUE_TASK, queueSameProblem, repairable, reviewAsks, taskUpdate, threadsToFix } from "../shared/send-decision";
+import { prQueueState, queueProblem, queueStuck } from "../shared/merge-queue";
 import { FIX_ONLY_LINE, type ReviewComments } from "../shared/pr-workflow";
 import { fullRefOf } from "../shared/forge";
 
@@ -26,10 +27,10 @@ export type TaskWording = { reviewFix?: (repo: string) => string | null; github?
   reviewComments?: (repo: string) => ReviewComments };
 export function tasksFor(w: Workspace, now = Date.now(), wording: TaskWording = {}): Task[] {
   const tasks: Task[] = [];
-  const add = (kind: Task["kind"], target: string, title: string, value: unknown, parts?: string[]) => tasks.push({ key: `${kind}:${target}`, kind, target, title, fingerprint: fingerprint(value), ...(parts ? { parts } : {}) });
+  const add = (kind: Task["kind"], target: string, title: string, value: unknown, parts?: string[], as?: { key: string; fingerprint: string | null }) => tasks.push({ key: as?.key ?? `${kind}:${target}`, kind, target, title, fingerprint: as?.fingerprint ?? fingerprint(value), ...(parts ? { parts } : {}) });
   for (const pr of w.prs) {
     // The same conditions taskGone (shared/send-decision.ts) reads: a task is yielded exactly while it isn't gone.
-    if (!repairable(pr)) continue;
+    if (!repairable(pr, now)) continue;
     // pr-events-go-to-the-pr-owner: a coordinator's own workspace repairs its PR; this one sends nothing for it.
     if (w.prRoutes?.[pr.key]) continue;
     const s = pr.snapshot!;
@@ -58,6 +59,10 @@ export function tasksFor(w: Workspace, now = Date.now(), wording: TaskWording = 
     const added = addedChecks(pr);
     if (s.failedChecks.length && !added.length) add("checks", pr.key, `Fix required checks on ${fullRefOf(pr.repo, pr.number)}: ${s.failedChecks.join(", ")}`, [s.head, s.failedChecks.slice().sort()]);
     else if (added.length) add("checks", pr.key, `Fix ${s.failedChecks.length ? "checks" : "optional checks"} on ${fullRefOf(pr.repo, pr.number)}: ${[...s.failedChecks, ...added].join(", ")}${s.failedChecks.length ? ` (${added.join(", ")} optional, added by the developer)` : " (added by the developer)"}`, [s.head, s.failedChecks.slice().sort(), added.slice().sort()]);
+    // Its merge queue can't land it (invariant 1235): the queue's own words and next step, whatever is wrong. Until the
+    // queue puts its label on again, it stays the problem the last repair went out for (queueSameProblem).
+    const stuck = prQueueState(pr, now);
+    if (queueStuck(stuck)) add("checks", pr.key, `Fix what keeps ${fullRefOf(pr.repo, pr.number)} from merging: ${stuck.line ? `its merge queue says "${stuck.line}"` : "its merge queue says it needs someone"}${stuck.next ? ` and "${stuck.next}"` : ""}${/[.!?\u2026]$/.test(stuck.next ?? stuck.line ?? "") ? "" : "."} Push the fix; the queue tries again by itself, so leave its labels alone`, [queueProblem(stuck)], undefined, { key: `${QUEUE_TASK}${pr.key}`, fingerprint: queueSameProblem(w, pr.key) });
     const parent = mergedParent(w, pr);
     // Where the stack landed: the base of its bottom PR, past every merged parent, never a merged parent's own base
     // (that may be another merged PR's branch, its copy not re-read after a retarget): the default branch or an

@@ -46,7 +46,7 @@ async function featureSwitchShots({ shoot, call, seeded }) {
       await vis(page, "Opening from the sidebar and Home").evaluate(el => el.scrollIntoView({ block: "start" }));
       await page.waitForTimeout(600); await noSideways(page, "fs-settings-display");
     });
-    // Settings → Agents → With your agents: the Coordination tips switch (the band note and quiet hand-offs).
+    // Settings → Agents → With your agents: the Coordination tips switch (the how-to and the load line).
     await shoot(`fs-settings-coordination-${device}-${theme}`, size, theme, async page => {
       await page.setViewportSize(size); await openSettingsAt(page, "agents", size);
       const sw = vis(page, "Coordination tips");

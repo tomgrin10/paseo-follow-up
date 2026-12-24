@@ -12,10 +12,11 @@ import { regenerateDayRpc, setCompassRpc, sourceSetupStartRpc, sourceSetupStateR
 import { errorText } from "../shared/errors";
 import { stateInline, VALUE_LINES, VALUE_MORE_FROM, type SetupCard } from "../shared/source-setup";
 import { Button, Switch, text, type Theme } from "./kit";
-import { CopyButton } from "./copy-text";
+import { CopyBlock } from "./copy-text";
 import { Pressable, Text } from "./text";
 import type { Colors } from "./theme";
 import { ConnectTools } from "./connect-tools";
+import { dateText } from "../shared/kept-intl";
 
 const stateKey = ["follow-up", "source-setup-state"];
 
@@ -70,7 +71,7 @@ export function SetupProvider({ theme, send, children }: SetupCtx & { children: 
 const mono = "ui-monospace, Menlo, monospace";
 /** Every setup card's frame: the panel scrolls the newest one into view (web). */
 export const SETUP_CARD_ID = "follow-up-setup-card";
-const clock = (iso: string) => { try { return new Date(iso).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }); } catch { return ""; } };
+const clock = (iso: string) => { try { return dateText(new Date(iso), [], { hour: "2-digit", minute: "2-digit" }); } catch { return ""; } };
 
 function Frame({ c, compact, icon, title, tone, children }: { c: Colors; compact: boolean; icon: string; title: string; tone?: string; children?: ReactNode }) {
   const t = text(c, compact);
@@ -124,10 +125,9 @@ function Line({ c, compact, name, via, state, tone, detail, more }: { c: Colors;
       {!!detail && <LongText c={c} style={t.meta}>{detail}</LongText>}
       {!inline && <LongText c={c} style={[t.meta, { color: col }]}>{state}</LongText>}
       {!!more && <Toggle c={c} open={details} label="Details" openLabel="Hide details" onPress={() => setDetails(v => !v)} />}
-      {!!more && details && <View style={{ padding: 8, borderRadius: 6, backgroundColor: c.surface2 }}>
+      {!!more && details && <CopyBlock text={more} colors={c} style={{ borderRadius: 6, backgroundColor: c.surface2 }}>
         <Text selectable style={[t.small, { fontFamily: mono }, breaksAll]}>{more}</Text>
-        <View style={{ flexDirection: "row", justifyContent: "flex-end" }}><CopyButton text={more} colors={c} compact={compact} /></View>
-      </View>}
+      </CopyBlock>}
     </View>
   </View>;
 }

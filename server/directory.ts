@@ -1,3 +1,4 @@
+import { endsOnStoppedPrompt, promptNeverChecked } from "../shared/stopped-prompt";
 import type { Project } from "../shared/settings";
 import { pages, withDaemon, type Agent, type Daemon } from "./daemon";
 import { isBackgroundAgent } from "./background-agents";
@@ -43,6 +44,14 @@ function withoutHelpers<T extends { agents: { agent: Agent }[] }>(rows: T, seen:
   return rows.agents.some(r => isBackgroundAgent(r.agent)) ? { ...rows, agents: rows.agents.filter(r => !isBackgroundAgent(r.agent)) } : rows;
 }
 
+/** a-stopped-prompt-is-not-a-failed-turn: an agent Paseo shows in error over that one line is an idle agent. */
+const settleStopped = (agent: Agent): void => {
+  if (!promptNeverChecked(agent.lastError)) return;
+  const a = agent as Agent & { requiresAttention?: boolean; attentionReason?: string | null };
+  a.lastError = null;
+  if (a.status === "error") a.status = "idle";
+  if (a.attentionReason === "error") { a.requiresAttention = false; a.attentionReason = null; }
+};
 const markClosed = (agent: Agent): void => { agent.status = "closed"; delete agent.activeTurn; };
 
 export class DaemonDirectory {
@@ -85,6 +94,9 @@ export class DaemonDirectory {
   private archived = new Map<string, Agent>();
   /** Ids `lookup` has asked Paseo about: each at most once per worker, including ones Paseo reported gone. */
   private looked = new Set<string>();
+  /** Agents Paseo answered it doesn't have (a null fetch_agent, never a failed one), until one is seen again. */
+  private gone = new Set<string>();
+  isGone(id: string): boolean { return this.gone.has(id) && !this.cached(id); }
   /**
    * The engine's tick (a-send-lists-agents-at-most-once-per-tick). A decision that needs current status (`fresh:
    * "agents"`: a send) re-lists agents at most once per tick, then reads that list, which lifecycle events keep patched.
@@ -125,7 +137,7 @@ export class DaemonDirectory {
    */
   private async reading<T>(work: (settle: (agents: readonly { agent: Agent }[]) => void) => Promise<T>): Promise<T> {
     const closed = new Set<string>(); this.closedDuring.add(closed);
-    try { return await work(agents => { for (const { agent } of agents) if (closed.has(agent.id)) markClosed(agent); }); }
+    try { return await work(agents => { for (const { agent } of agents) if (closed.has(agent.id)) markClosed(agent); else settleStopped(agent); }); }
     finally { this.closedDuring.delete(closed); }
   }
   /** Every page of Paseo's agent list, with where it stands among the others. */
@@ -315,6 +327,7 @@ export class DaemonDirectory {
   live(client: Daemon, id: string): Promise<Agent | null> { return this.reading(async settle => {
     this.count("fetch_agent_request");
     const agent = (await client.fetchAgent(id))?.agent ?? null;
+    if (agent) this.gone.delete(id); else this.gone.add(id);
     if (agent) { settle([{ agent }]); this.onAgentsSeen([agent]); }
     // A helper is never remembered as an archived agent either: nothing names it (background-only-workspaces-never-list).
     if (agent?.archivedAt && !isBackgroundAgent(agent)) this.remember(agent);
@@ -344,6 +357,17 @@ export class DaemonDirectory {
     return current && isLoaded(current) ? current : null;
   }
 
+  /**
+   * Whether Paseo has this agent loaded, asked of Paseo now (one fetch_agent, which never loads it). Unlike
+   * `confirmLoaded`, it doesn't take a row listed as running at its word: that can be a failed turn, or an agent deleted
+   * since, and only Paseo can say.
+   */
+  async loadedNow(id: string): Promise<boolean> {
+    if (!isLoaded(this.cached(id))) return false;
+    const now = await this.connect(client => this.live(client, id));
+    return !!now && !now.archivedAt && isLoaded(now);
+  }
+
   private patch(id: string, change: (agent: Agent) => void): boolean {
     const agent = this.cached(id);
     if (!agent) { this.dirty = true; return false; }
@@ -361,9 +385,9 @@ export class DaemonDirectory {
     this.patch(agent.id, a => { a.status = "running"; a.activeTurn = { id: turnId }; a.archivedAt = null; if (agent.title) a.title = agent.title; });
     this.dirty = true;
   }
-  turnEnded(agent: HookAgent, outcome: { kind: string }): void {
+  turnEnded(agent: HookAgent, outcome: { kind: string; error?: { message?: unknown } | null }): void {
     // A failed turn may leave the agent in error; until the re-read says so, keep it busy rather than guess idle.
-    this.patch(agent.id, a => { if (outcome.kind !== "failed") a.status = "idle"; a.activeTurn = null; if (agent.title) a.title = agent.title; });
+    this.patch(agent.id, a => { if (outcome.kind !== "failed" || endsOnStoppedPrompt(outcome)) a.status = "idle"; a.activeTurn = null; if (agent.title) a.title = agent.title; });
     this.dirty = true;
   }
   permissionRequested(agentId: string, request: { id?: string }): void {

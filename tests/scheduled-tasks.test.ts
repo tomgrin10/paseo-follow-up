@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { queueEngine } from "./support/queue";
 import { Engine, type Gateway, type Runtime } from "../server/engine";
 import { Store } from "../server/store";
-import { ScheduledTasks, NOT_SENT, scheduledItemId, type ScheduledAgent } from "../server/scheduled-tasks";
+import { ScheduledTasks, NOT_SENT, NO_ROOM, STARTING_MS, scheduledItemId, type ScheduledAgent } from "../server/scheduled-tasks";
 import { updateObligation } from "../server/obligations";
 import { tasksFor } from "../server/tasks";
 import { atLabel, clockLabel, lateReason, storedTrigger, taskTriggerInputSchema, SCHEDULED_HEADER } from "../shared/task-trigger";
@@ -13,6 +13,8 @@ import { taskDue } from "../shared/task-due";
 import { taskViewRow } from "../shared/task-view";
 import { liveLine } from "../shared/attention";
 import { QUEUE_KINDS } from "../shared/queue";
+import { DaemonDirectory } from "../server/directory";
+import type { Daemon, withDaemon } from "../server/daemon";
 import type { Obligation, Workspace } from "../shared/model";
 import { clock, workspace } from "./fixtures";
 
@@ -24,19 +26,19 @@ const MIN = 60_000;
 const iso = (ms: number) => new Date(ms).toISOString();
 const timed = (at: number, patch: Partial<Obligation> = {}): Obligation => ({ id: "registry", title: "Recheck the registry publish", status: "waiting", afterPrs: [], evidence: "Published 1.4.0; the CDN lags.", enable_follow_up: true, revision: 0, trigger: { event: "at", delayDays: 0, at: iso(at) }, ...patch });
 
-async function fixture(t: { after: (f: () => Promise<void>) => void }, w: Workspace, o: { agent?: (id: string) => ScheduledAgent; now?: number; held?: () => { from: number; to: number | null }[] } = {}) {
+async function fixture(t: { after: (f: () => Promise<void>) => void }, w: Workspace, o: { agent?: (id: string) => ScheduledAgent; now?: number; held?: () => { from: number; to: number | null }[]; hold?: () => "constrained" | "critical" | null; loaded?: (id: string) => boolean | Promise<boolean> } = {}) {
   const root = fileTempDir("follow-scheduled-");
   const store = testStore(Store, root); await store.mutate(s => { s.workspaces.push(w); });
   t.after(() => rm(root, { recursive: true, force: true }));
   let now = o.now ?? clock; let agent = o.agent ?? (() => ({ status: "idle", archived: false, workspaceId: w.id }));
   const runtime: Runtime = { busy: false, reason: null, archived: false };
-  const sends: string[] = [];
-  const gateway: Gateway = { prepareRecovery: async () => ({ agentId: "recovery-agent", contextPath: "/fixture/recovery.json" }), observe: async () => runtime, send: async (_w, _b, text) => { sends.push(text); }, label: async () => undefined };
-  const github = { observe: async (prs: { key: string }[]) => new Map(prs.map(p => [p.key, { snapshot: { ...w.prs.find(x => x.key === p.key)!.snapshot!, observedAt: iso(now) }, error: null }])) };
+  const sends: string[] = []; const reads: string[] = [];
+  const gateway: Gateway = { prepareRecovery: async () => ({ agentId: "recovery-agent", contextPath: "/fixture/recovery.json" }), discover: async () => { reads.push("discover"); return [{ id: w.id, agentId: w.mainAgentId, title: w.title, cwd: "/w", active: true }] as never; }, observe: async () => { reads.push("agent"); return runtime; }, send: async (_w, _b, text) => { sends.push(text); }, label: async () => undefined };
+  const github = { observe: async (prs: { key: string }[]) => (reads.push("github"), new Map(prs.map(p => [p.key, { snapshot: { ...w.prs.find(x => x.key === p.key)!.snapshot!, observedAt: iso(now) }, error: null }]))) };
   const build = () => {
     const startedAt = now;
     const engine = new Engine(store, github as never, gateway, () => now);
-    const scheduled = new ScheduledTasks({ snapshot: () => store.snapshot(), mutateWorkspace: (id, work) => store.mutateWorkspace(id, work), agent: async id => agent(id), running: () => ({ startedAt, held: o.held?.() ?? [] }), now: () => now });
+    const scheduled = new ScheduledTasks({ snapshot: () => store.snapshot(), mutateWorkspace: (id, work) => store.mutateWorkspace(id, work), agent: async id => agent(id), running: () => ({ startedAt, held: o.held?.() ?? [] }), hold: () => o.hold?.() ?? null, loaded: async id => { reads.push(`loaded:${id}`); return o.loaded?.(id) ?? true; }, now: () => now });
     engine.scheduledTasks = scheduled;
     return { engine, scheduled };
   };
@@ -49,7 +51,7 @@ async function fixture(t: { after: (f: () => Promise<void>) => void }, w: Worksp
   q.queue.enqueue = input => { const item = enqueue(input); if (item.kind === "scheduled" && !enqueued.some(i => i.id === item.id)) enqueued.push({ ...item }); return item; };
   const items = () => enqueued;
   return {
-    store, sends, items, delivered: q.delivered, get engine() { return engine; }, get scheduled() { return scheduled; },
+    store, sends, reads, items, queue: q.queue, timers: q.timers, delivered: q.delivered, get engine() { return engine; }, get scheduled() { return scheduled; },
     get: async () => (await store.snapshot()).workspaces[0],
     advance: (ms: number) => { now += ms; }, at: () => now,
     setAgent: (f: (id: string) => ScheduledAgent) => { agent = f; },
@@ -171,10 +173,10 @@ test("a worker down at the time fires once, late, on its first pass, and a secon
 test("a late message held by a busy machine says so, never that Follow-up was down", async t => {
   // 2026-12-22: the governor held every pass over a due time; the message blamed a worker that was up.
   const held: { from: number; to: number | null }[] = [];
-  const f = await fixture(t, workspace({ obligations: [timed(clock + 41 * MIN)] }), { held: () => held });
+  const f = await fixture(t, workspace({ obligations: [timed(clock + 41 * MIN)] }), { held: () => held, hold: () => held.at(-1)?.to === null ? "constrained" : null, loaded: () => false });
   f.advance(40 * MIN); held.push({ from: f.at(), to: null }); f.engine.paused = () => true;
   f.advance(MIN); await f.engine.tick({ background: true }); f.advance(8 * MIN); await f.engine.tick({ background: true });
-  assert.equal(f.items().length, 0, "held with the rest of background work");
+  assert.equal(f.items().length, 0, "held: its agent isn't loaded");
   held[0].to = f.at(); f.engine.paused = () => false; f.advance(MIN / 2); await f.engine.tick({ background: true });
   assert.equal(f.items().length, 1);
   assert.match(f.items()[0].text, new RegExp(`\\(late: it went out at ${iso(f.at())}, because the machine was short on memory or CPU\\): `));
@@ -200,6 +202,174 @@ test("the reason for a late message is only what accounts for the delay", () => 
   assert.equal(late(20, [], 40), null, "up for 20 minutes: having started late isn't the whole story");
   assert.equal(late(20, [[21, 40]], 41), `${down(20)} and ${busy}`);
   assert.equal(late(0.5, [[1, 13]], 13), busy, "a reload around the time isn't the reason");
+});
+
+/** A held machine over a due time: `hold` sets the level, as the governor does with Engine.paused. */
+async function heldFixture(t: Parameters<typeof fixture>[0], w: Workspace, o: { loaded?: (id: string) => boolean | Promise<boolean>; agent?: (id: string) => ScheduledAgent } = {}) {
+  let level: "constrained" | "critical" | null = null; const held: { from: number; to: number | null }[] = [];
+  const f = await fixture(t, w, { ...o, hold: () => level, held: () => held });
+  return Object.assign(f, { hold: (next: typeof level) => {
+    if (next && !level) held.push({ from: f.at(), to: null });
+    if (!next && held.length) held[held.length - 1].to = f.at();
+    level = next; f.engine.paused = () => level !== null;
+  } });
+}
+
+test("a constrained machine: a reminder goes to a loaded agent at its time, and the held pass does nothing else", async t => {
+  const f = await heldFixture(t, workspace({ obligations: [timed(clock + 3 * MIN)] }));
+  await f.engine.tick({ background: true });
+  f.hold("constrained"); f.reads.length = 0;
+  f.advance(2 * MIN); await f.engine.tick({ background: true });
+  assert.deepEqual([f.items().length, f.reads], [0, []], "nothing due: nothing is read");
+  f.advance(MIN); await f.engine.tick({ background: true });
+  assert.equal(f.items().length, 1); assert.equal(f.delivered.length, 1, "delivered during the hold");
+  assert.doesNotMatch(f.items()[0].text, /late/);
+  const main = (await f.get()).mainAgentId!;
+  assert.deepEqual([...new Set(f.reads)], [`loaded:${main}`], "no discovery, agent observation or GitHub read");
+});
+
+test("a constrained machine: an unloaded agent's reminder waits for the hold to end, and says why it is late", async t => {
+  const f = await heldFixture(t, workspace({ obligations: [timed(clock + MIN)] }), { loaded: () => false, agent: () => ({ status: "closed", archived: false, workspaceId: "w" }) });
+  f.hold("constrained"); f.advance(MIN); await f.engine.tick({ background: true }); f.advance(7 * MIN); await f.engine.tick({ background: true });
+  assert.equal(f.items().length, 0); assert.equal((await f.get()).obligations[0].trigger?.queuedAt, undefined, "still due, not marked");
+  f.hold(null); await f.engine.tick({ background: true });
+  assert.equal(f.delivered.length, 1, "it reopens the agent once the machine has room");
+  assert.match(f.items()[0].text, /because the machine was short on memory or CPU\)/);
+});
+
+test("a critical machine holds every reminder, a loaded agent's too", async t => {
+  let looked = 0;
+  const f = await heldFixture(t, workspace({ obligations: [timed(clock + MIN)] }), { agent: () => { looked++; return { status: "idle", archived: false, workspaceId: "w" }; } });
+  f.hold("critical"); f.reads.length = 0; f.advance(2 * MIN); await f.engine.tick({ background: true });
+  assert.deepEqual([f.items().length, f.reads, looked], [0, [], 0], "not even its agent is looked at");
+  f.hold("constrained"); await f.engine.tick({ background: true });
+  assert.equal(f.delivered.length, 1);
+});
+
+test("a constrained machine starts one reminder at a time, across workspaces", async t => {
+  const status: Record<string, string> = {};
+  const f = await heldFixture(t, workspace({ obligations: [timed(clock + MIN)] }), { agent: id => ({ status: status[id] ?? "idle", archived: false, workspaceId: "w" }) });
+  const first = (await f.get()).mainAgentId!;
+  await f.store.mutate(s => { s.workspaces.push(workspace({ id: "other", mainAgentId: "other-agent", obligations: [timed(clock + MIN, { id: "second", title: "Second" })] })); });
+  const to = () => f.delivered.map(d => d.to);
+  f.hold("constrained"); f.advance(MIN); await f.engine.tick({ background: true }); await f.engine.tick({ background: true });
+  assert.deepEqual(to(), [first], "its agent hasn't had time to start");
+  status[first] = "running"; f.advance(STARTING_MS); await f.engine.tick({ background: true });
+  assert.deepEqual(to(), [first], "its agent is on it");
+  status[first] = "idle"; f.advance(MIN / 4); await f.engine.tick({ background: true });
+  assert.deepEqual(to(), [first, "other-agent"], "the next goes once that turn is over");
+});
+
+test("a constrained machine: a reminder that waits for a turn takes no place, and an old hold's place is gone", async t => {
+  const status: Record<string, string> = {};
+  const f = await heldFixture(t, workspace({ obligations: [timed(clock + MIN), timed(clock + 5 * MIN, { id: "later" })] }), { agent: id => ({ status: status[id] ?? "idle", archived: false, workspaceId: "w" }) });
+  const first = (await f.get()).mainAgentId!; status[first] = "running";
+  await f.store.mutate(s => { s.workspaces.push(workspace({ id: "other", mainAgentId: "other-agent", obligations: [timed(clock + MIN, { id: "second" })] })); });
+  f.hold("constrained"); f.advance(MIN); await f.engine.tick({ background: true });
+  assert.deepEqual(f.delivered.map(d => d.to), ["other-agent"], "the other agent's goes in the same pass");
+  // The hold ends and a new one starts while that agent works on something else: it isn't starting a reminder any more.
+  f.hold(null); status[first] = "idle"; await f.queue.retry(f.items().find(i => i.ref.agentId === first)!.id); await f.queue.idle();
+  status["other-agent"] = "running"; f.advance(4 * MIN); f.hold("constrained"); await f.engine.tick({ background: true });
+  assert.deepEqual(f.delivered.map(d => d.to), ["other-agent", first, first]);
+});
+
+test("a reminder queued behind a turn asks again when it goes: critical, or an agent unloaded since, waits", async t => {
+  let loaded = true, status = "running";
+  const f = await heldFixture(t, workspace({ obligations: [timed(clock + MIN)] }), { loaded: () => loaded, agent: () => ({ status, archived: false, workspaceId: "w" }) });
+  f.hold("constrained"); f.advance(MIN); await f.engine.tick({ background: true });
+  const id = f.items()[0].id, again = async () => { await f.queue.retry(id); await f.queue.idle(); return f.queue.get(id)!; };
+  assert.match(f.queue.get(id)!.reason!, /turn to end/);
+  status = "idle"; f.hold("critical"); assert.equal((await again()).reason, NO_ROOM);
+  f.hold("constrained"); status = "closed"; loaded = false; assert.equal((await again()).reason, NO_ROOM);
+  assert.equal(f.delivered.length, 0);
+  f.hold(null); await again(); assert.equal(f.delivered.length, 1);
+});
+
+/** Paseo's own directory over a fake daemon whose agents the test changes; `fetched` are the single-agent reads. */
+async function paseo(ids: string[]) {
+  const rows = new Map(ids.map(id => [id, { id, title: id, status: "idle", activeTurn: null, archivedAt: null, labels: {}, workspaceId: "w", pendingPermissions: [] } as Record<string, unknown>]));
+  const fetched: string[] = []; const down = new Set<string>();
+  const page = { hasMore: false, nextCursor: null };
+  const client = {
+    fetchAgents: async () => ({ entries: [...rows.values()].map(r => ({ agent: { ...r } })), pageInfo: page }), fetchWorkspaces: async () => ({ entries: [], pageInfo: page }), listProjects: async () => ({ projects: [] }),
+    fetchAgent: async (id: string) => { if (down.has(id)) throw new Error("Paseo is down"); fetched.push(id); const r = rows.get(id); return r ? { agent: { ...r } } : null; },
+  } as unknown as Daemon;
+  const directory = new DaemonDirectory((async work => work(client)) as typeof withDaemon, () => clock);
+  directory.tickStarted(); await directory.read({ fresh: "agents" });
+  return { rows, fetched, down, directory, loaded: (id: string) => directory.loadedNow(id), agent: (id: string): ScheduledAgent => {
+    const a = directory.cached(id);
+    if (!a) throw new Error("not read while the machine is busy");
+    return { status: a.status, archived: !!a.archivedAt, workspaceId: "w" };
+  } };
+}
+const twoAgents = async (f: Awaited<ReturnType<typeof heldFixture>>) => f.store.mutate(s => { s.workspaces.push(workspace({ id: "other", mainAgentId: "other-agent", obligations: [timed(clock + MIN, { id: "second" })] })); });
+const MAIN = workspace({}).mainAgentId;
+
+test("an agent Paseo unloaded during the hold isn't reopened, though the last list before the hold had it loaded", async t => {
+  const p = await paseo([MAIN]);
+  const f = await heldFixture(t, workspace({ obligations: [timed(clock + MIN)] }), { loaded: p.loaded, agent: p.agent });
+  f.hold("constrained");
+  const row = p.rows.get(MAIN)!; delete row.activeTurn;
+  f.advance(20 * MIN); await f.engine.tick({ background: true });
+  assert.deepEqual([f.items().length, p.fetched], [0, [MAIN]], "Paseo was asked, not the list");
+  await f.engine.tick({ background: true });
+  assert.deepEqual(p.fetched, [MAIN], "and once: the list knows now");
+  f.hold(null); await f.engine.tick({ background: true });
+  assert.equal(f.delivered.length, 1);
+});
+
+for (const relisted of [true, false]) test(`a constrained machine: an agent gone after its reminder frees the place for the next (${relisted ? "listed again since" : "still listed as running"})`, async t => {
+  const p = await paseo([MAIN, "other-agent"]);
+  const f = await heldFixture(t, workspace({ obligations: [timed(clock + MIN)] }), { loaded: p.loaded, agent: p.agent });
+  await twoAgents(f);
+  f.hold("constrained"); f.advance(MIN); await f.engine.tick({ background: true });
+  p.directory.turnStarted({ id: MAIN } as never, "turn"); p.rows.delete(MAIN);
+  if (relisted) { p.directory.tickStarted(); await p.directory.read({ fresh: "agents" }); }
+  f.advance(STARTING_MS / 2); await f.engine.tick({ background: true });
+  assert.deepEqual(f.delivered.map(d => d.to), [MAIN], "it still gets its time to start");
+  f.advance(STARTING_MS / 2); await f.engine.tick({ background: true });
+  assert.deepEqual(f.delivered.map(d => d.to), [MAIN, "other-agent"]);
+});
+
+test("a constrained machine: a failed turn frees the place, though the list says running; a Paseo that doesn't answer keeps it", async t => {
+  const p = await paseo([MAIN, "other-agent"]);
+  const f = await heldFixture(t, workspace({ obligations: [timed(clock + MIN)] }), { loaded: p.loaded, agent: p.agent });
+  await twoAgents(f);
+  f.hold("constrained"); f.advance(MIN); await f.engine.tick({ background: true });
+  p.directory.turnStarted({ id: MAIN } as never, "turn"); p.directory.turnEnded({ id: MAIN } as never, { kind: "failed" });
+  assert.equal(p.directory.cached(MAIN)!.status, "running");
+  p.down.add(MAIN); // only the first agent's read fails: the second's own check isn't what keeps it waiting
+  f.advance(STARTING_MS); await f.engine.tick({ background: true });
+  assert.deepEqual(f.delivered.map(d => d.to), [MAIN]);
+  p.down.delete(MAIN); await f.engine.tick({ background: true });
+  assert.deepEqual(f.delivered.map(d => d.to), [MAIN, "other-agent"]);
+});
+
+test("a constrained machine: reminders due together for one agent go in one message, and hold one place", async t => {
+  const status: Record<string, string> = {};
+  const f = await heldFixture(t, workspace({ obligations: [timed(clock + MIN), timed(clock + MIN, { id: "with-it", title: "Goes with it" }), timed(clock + 2 * MIN, { id: "after", title: "Due during the turn" })] }), { agent: id => ({ status: status[id] ?? "idle", archived: false, workspaceId: "w" }) });
+  await twoAgents(f);
+  f.hold("constrained"); f.advance(MIN); await f.engine.tick({ background: true });
+  assert.deepEqual(f.delivered.map(d => d.to), [MAIN]);
+  assert.match(f.delivered[0].text, /Recheck the registry publish[^]*Goes with it/);
+  // One queued behind that turn doesn't give the place away.
+  status[MAIN] = "running"; f.advance(MIN); await f.engine.tick({ background: true }); await f.engine.tick({ background: true });
+  assert.deepEqual(f.delivered.map(d => d.to), [MAIN]);
+  status[MAIN] = "idle"; f.advance(MIN / 4); await f.engine.tick({ background: true });
+  assert.ok(f.delivered.some(d => d.to === "other-agent"), "the other agent's goes once the turn is over");
+});
+
+test("a constrained machine: a second reminder that meets the first one's turn leaves the first its place", async t => {
+  const status: Record<string, string> = {}; let starts = false;
+  const f = await heldFixture(t, workspace({ obligations: [timed(clock + MIN), timed(clock + MIN + STARTING_MS / 2, { id: "meets-it" })] }), {
+    agent: id => ({ status: status[id] ?? "idle", archived: false, workspaceId: "w" }),
+    loaded: id => { if (starts && id === MAIN) status[MAIN] = "running"; return true; } });
+  f.hold("constrained"); f.advance(MIN); await f.engine.tick({ background: true });
+  await twoAgents(f);
+  starts = true; f.advance(STARTING_MS / 2); await f.engine.tick({ background: true });
+  assert.match(f.queue.get(f.items().find(i => i.ref.obligationId === "meets-it")!.id)!.reason!, /turn to end/);
+  f.advance(STARTING_MS); await f.engine.tick({ background: true });
+  assert.deepEqual(f.delivered.map(d => d.to), [MAIN]);
 });
 
 test("the row, the live line and due by fact read a time trigger in the developer's words", () => {
