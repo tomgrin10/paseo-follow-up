@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { type DueEntry, type NudgeReceipt } from "../shared/task-due";
 import { stopReason, turnEndPrefix } from "../shared/agent-text.mjs";
 import { answerPrompt, bookkeepingTurn, reportCall, turnCalls, turnEndDecision, turnEndMessage, type TurnPrint } from "../shared/turn-checks.mjs";
@@ -176,8 +177,12 @@ export type TurnEndDeps = {
   runLine?(agentId: string, say: boolean): Promise<string | null>;
   /** Whether this provider runs Follow-up's Stop hook (server/codex-hooks.ts); null or absent: it does, or not known yet. */
   hooksRun?(provider: string): boolean | null;
+  /** The hash of the instructions a turn-end message last brought this agent, kept across reloads (turn-end-instructions-come-once). */
+  given?(agentId: string): Promise<string | null>;
+  give?(agentId: string, hash: string): Promise<void>;
   now?: () => number;
 };
+const instructionsHash = (text: string) => createHash("sha256").update(text).digest("hex").slice(0, 16);
 
 /**
  * Providers a harness daemon treats as running Follow-up's Stop hook (`FOLLOW_UP_HOOKED_PROVIDERS`, comma-separated;
@@ -199,12 +204,36 @@ export class TurnEnd {
   private answering = new Set<string>();
   /** Instructions each session still has to get from a turn-end message (TurnEndInput.instructions), by agent. */
   private instructions = new Map<string, string>();
+  /** Agents whose message with instructions is queued: not sent again unless it is dropped. */
+  private sending = new Set<string>();
   constructor(private d: TurnEndDeps) {}
   /** Who runs this provider's turn-end checks now: the Stop hook, or this event when the provider won't run the hook. */
   private byEvent(provider: string): boolean { return !hookStandIn(provider) && providerCaps(provider, { hooksRun: this.d.hooksRun?.(provider) ?? null }).turnEnd === "event"; }
 
   /** A session that opened without its instructions: its next turn-end message carries them (replacing any older ones). */
   pending(agentId: string, text: string): void { this.instructions.set(agentId, text); }
+  /**
+   * The instructions this agent still has to get. A plugin reload opens every session again, so the ones a message
+   * already brought are left out (turn-end-instructions-come-once).
+   */
+  private async owed(agentId: string): Promise<string | null> {
+    const text = this.instructions.get(agentId);
+    if (text === undefined || this.sending.has(agentId)) return null;
+    if (await this.d.given?.(agentId).catch(() => null) !== instructionsHash(text)) return text;
+    if (this.instructions.get(agentId) === text) this.instructions.delete(agentId);
+    return null;
+  }
+  /** The queue delivered a turn-end message, or dropped it: only delivered instructions count as given. */
+  async settled(agentId: string, message: string, delivered: boolean): Promise<void> {
+    const at = message.indexOf(`${INSTRUCTIONS_LEAD}\n\n`);
+    if (at < 0) return;
+    const text = message.slice(at + INSTRUCTIONS_LEAD.length + 2);
+    if (delivered) {
+      if (this.instructions.get(agentId) === text) this.instructions.delete(agentId);
+      await this.d.give?.(agentId, instructionsHash(text)).catch(() => undefined);
+    }
+    this.sending.delete(agentId);
+  }
 
   private prints = new Map<string, Promise<TurnPrint | null>>();
   turnStarted(agentId: string, provider?: string): void {
@@ -232,14 +261,15 @@ export class TurnEnd {
     const start = before ? await before : null;
     const bookkeeping = !!start && !!this.d.print && bookkeepingTurn(start, await this.d.print(agent.id).catch(() => null), turnCalls(items).some((c: unknown) => isFollowUpCall(c as { name?: unknown })));
     const runLine = base.entry.run ? await this.d.runLine?.(agent.id, false).catch(() => null) ?? null : null;
-    const { text, receipt } = turnEndCheck({ ...base, provider: agent.provider, items, startedAt, now, bookkeeping, runLine, hooksRun, instructions: this.instructions.get(agent.id) ?? null });
+    const instructions = await this.owed(agent.id);
+    const { text, receipt } = turnEndCheck({ ...base, provider: agent.provider, items, startedAt, now, bookkeeping, runLine, hooksRun, instructions });
     if (text && runLine) await this.d.runLine?.(agent.id, true).catch(() => null);
     if (!text) return null;
     if (receipt) await this.d.saveReceipt(base.entry.workspaceId, receipt).catch(() => undefined);
     this.answering.add(agent.id);
+    if (instructions) this.sending.add(agent.id);
     try { await this.d.send(agent.id, base.entry.workspaceId, text, turnId); }
-    catch { this.answering.delete(agent.id); return null; }
-    this.instructions.delete(agent.id);
+    catch { this.answering.delete(agent.id); this.sending.delete(agent.id); return null; }
     return text;
   }
 }

@@ -130,7 +130,7 @@ provider id of its own.
   comes from Paseo's config (`isAcp`): a built-in ACP id, or any provider whose `extends` chain reaches one. On Paseo
   0.21+ the session says itself (`request.capabilities`, `openCapabilities`): `appendSystemPrompt` picks the system
   prompt or the tool, and a session with no plugin tools (or with the tool blocked) gets the text in its first
-  turn-end message; the config and the list are only the fallback for an older host (invariant 484). The result never
+  turn-end message, once ([below](#instructions-in-a-turn-end-message)); the config and the list are only the fallback for an older host (invariant 484). The result never
   carries `capabilities` (`withoutCapabilities`): Paseo fails the hook on a changed one.
 - **Tool policies** (Paseo 0.21+, `capabilities.tools` and `disabledTools`): Follow-up's own tools the developer's Paseo
   tool policy blocks on a session are named to the agent (`blockedToolsInstruction`, in its system prompt or the
@@ -205,6 +205,14 @@ and no due tasks. Invariant 179, a-hook-codex-doesnt-run-falls-back:
   doesn't run: Codex skips Follow-up's hooks until you approve them; type `/hooks` in Codex and approve the ones that run
   `agent-hook.mjs` (`toolsCheck`, `shared/onboarding.ts`).
 - **Not covered:** a `CODEX_HOME` set per agent in its own launch env rather than the provider's settings.
+
+## Instructions in a turn-end message
+
+A session that can have neither a system prompt nor the instructions tool gets its text in a turn-end message
+(`TurnEnd.pending`, set at every session open). A plugin reload opens every session again, so the worker keeps the hash of
+the text a message brought (`hook-state/message-<agent>.json`) and sends it again only when the text changed. It counts as
+given once the queue delivered the message (`TurnEnd.settled`). A message dropped because the agent had started a newer
+turn doesn't count, so a later turn end carries the text.
 
 ## One place for the words, one turn-end decision
 
