@@ -562,8 +562,7 @@ export class SlackChannel {
       const l = JSON.parse(await readFile(join(this.o.directory, LINE_FILE), "utf8")) as Line;
       if (l?.version === 1) read = { ...EMPTY, ...l, dropped: l.dropped ?? EMPTY.dropped };
     } catch { /* none yet */ }
-    if (keep) this.line = read;
-    return read;
+    return keep ? this.line ??= read : read; // a save that landed meanwhile wins
   }
   private async save(l: Line): Promise<void> {
     await writeFileAtomic(join(this.o.directory, LINE_FILE), JSON.stringify(l), { mkdir: true });

@@ -526,8 +526,7 @@ export class TelegramChannel {
       const p = JSON.parse(await readFile(join(this.o.directory, PAIRING_FILE), "utf8")) as Pairing;
       if (p?.version === 1) read = { ...EMPTY, ...p, dropped: p.dropped ?? EMPTY.dropped, paired: Array.isArray(p.paired) ? p.paired : [], consumed: Array.isArray(p.consumed) ? p.consumed : [] };
     } catch { /* none yet */ }
-    if (keep) this.pairing = read;
-    return read;
+    return keep ? this.pairing ??= read : read; // a save that landed meanwhile wins, as in settings()
   }
   /** Disk first, then memory: a failed write never leaves someone paired (or an update consumed) in memory only. */
   private async save(p: Pairing): Promise<void> {

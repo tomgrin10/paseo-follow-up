@@ -79,15 +79,16 @@ test("while the previous worker holds the lock a line answers its status, and no
 });
 
 for (const { line, file, make } of [
-  { line: "Telegram", file: "pairing.json", make: async (o: Common) => new (await import("../server/telegram")).TelegramChannel(o) },
-  { line: "Slack", file: "line.json", make: async (o: Common) => new (await import("../server/slack")).SlackChannel(o) },
-]) test(`${line}: a status read that began before the lock and lands after it isn't kept`, async t => {
-  const directory = await tempDir(t, "follow-line-lock-"), path = join(directory, file); let held = false;
+  { line: "Telegram", file: "pairing.json", make: async (o: Common) => { const c = new (await import("../server/telegram")).TelegramChannel(o); return { status: () => c.status(), save: () => c.unpair() }; } },
+  { line: "Slack", file: "line.json", make: async (o: Common) => { const c = new (await import("../server/slack")).SlackChannel(o); return { status: () => c.status(), save: () => c.setName("Example") }; } },
+]) for (const saved of [false, true]) test(`${line}: a status read that ${saved ? "lands after a save" : "began before the lock and lands after it"} isn't kept`, async t => {
+  const directory = await tempDir(t, "follow-line-lock-"), path = join(directory, file); let held = saved;
   const channel = await make({ directory, secretsDirectory: directory, mine: () => held });
   const text = (count: number) => JSON.stringify({ version: 1, dropped: { count, lastAt: 1 } });
-  // A pipe holds the read open: its text is the older one, and it ends only once the lock is held.
+  // A pipe holds the read open: its text is the older one, and it ends only once the lock is held (or a save is done).
   execFileSync("mkfifo", [path]); const early = channel.status(); const pipe = await open(path, "w");
   await pipe.write(text(1)); await writeFile(`${path}.new`, text(2)); await rename(`${path}.new`, path);
-  held = true; await pipe.close();
-  assert.equal((await early).dropped, 1); assert.equal((await channel.status()).dropped, 2);
+  held = true; if (saved) await channel.save();
+  await pipe.close(); await early;
+  assert.equal((await channel.status()).dropped, 2);
 });
