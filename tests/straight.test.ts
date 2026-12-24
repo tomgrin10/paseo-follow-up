@@ -57,6 +57,15 @@ test("both lines mark it as straight from the workspace, with the words as text"
   for (const t of [slackText, botText]) { const long = t.straightAnswer({ ...a, text: "&".repeat(9_000) }); assert.ok(long.replace(/&amp;/g, "&").length < 3_300); assert.match(long, /The rest is in Paseo\.$/); }
 });
 
+test("a long answer is cut at a word, never inside an emoji", () => {
+  const a = { name: "Acme", agentId: null, ask: "Is it done?", kind: "answered" as const };
+  // An emoji is two units: one of the two starts puts the cut in its middle.
+  for (const t of [slackText, botText]) {
+    for (const start of ["", "x"]) assert.doesNotMatch(t.straightAnswer({ ...a, text: start + "\u{1F680}".repeat(4_000) }), /\p{Cs}/u);
+    assert.match(t.straightAnswer({ ...a, text: "export ".repeat(1_000) }), /export\u2026\n\nThe rest is in Paseo\.$/);
+  }
+});
+
 const Q: DecisionQuestion = { id: "Q1", title: "Which format?", question: "CSV or JSON?", options: [{ letter: "A", label: "CSV" }, { letter: "B", label: "JSON" }], recommend: "B" };
 async function line(t: { after(fn: () => unknown): void }, over: { fails?: () => boolean } = {}) {
   const directory = await tempDir(t, "straight-"), sent: { text: string; key: string; to: unknown; buttons: string[] }[] = [], edits: string[] = [], answers: string[] = [];
@@ -86,6 +95,17 @@ test("one the Assistant already put, or that is settled, isn't sent again; one t
   assert.equal(await d.straight(at(B), "agent-2", "ws-billing", { ...Q, closed: {} }), "nothing");
   fails = true; await assert.rejects(d.straight(at(B), "agent-2", "ws-billing", Q), /no network/);
   fails = false; assert.equal(await d.straight(at(B), "agent-2", "ws-billing", Q), "sent"); assert.equal(sent.length, 2);
+});
+
+test("still open under the bot the line had before: it isn't on this line, so the Assistant still says it", async t => {
+  const { d, sent } = await line(t), moved = { ...at(A), bot: "app2" };
+  await d.straight(at(A), "agent-1", "ws-export", Q);
+  await d.put(at(B), "assistant-1", "CSV or JSON?", "k1", [{ workspaceId: "ws-billing", questionId: "Q1", question: Q }]);
+  assert.equal(await d.straight(moved, "agent-1", "ws-export", Q), "refused"); assert.equal(await d.straight(moved, "agent-2", "ws-billing", Q), "refused");
+  assert.equal(await d.straight(moved, "agent-1", "ws-export", { ...Q, closed: {} }), "nothing"); assert.equal(sent.length, 2);
+  // The Assistant can put it there, and then it is on this line.
+  await d.put(moved, "assistant-1", "CSV or JSON?", "k2", [{ workspaceId: "ws-export", questionId: "Q1", question: Q }]);
+  assert.equal(sent.length, 3); assert.equal(await d.straight(moved, "agent-1", "ws-export", Q), "nothing");
 });
 
 test("one that went straight isn't put again by the Assistant while it's open", async t => {

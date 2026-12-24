@@ -1,4 +1,5 @@
 import { backoffMs } from "../shared/channel";
+import { clipText } from "../shared/clip-text";
 
 /**
  * A channel's notes about what didn't arrive (invariant 1282, `nothing-sent-to-the-line-disappears`), sent one at a
@@ -62,4 +63,4 @@ export function partsList(parts: readonly string[], more = 5): string {
 
 /** An agent's answer in one message of either line: past this it is cut, and says where the rest is. */
 const STRAIGHT_MAX = 3_000;
-export const straightWords = (text: string): string => text.length > STRAIGHT_MAX ? `${text.slice(0, STRAIGHT_MAX).trimEnd()}...\n\nThe rest is in Paseo.` : text;
+export const straightWords = (text: string): string => text.length > STRAIGHT_MAX ? `${clipText(text, STRAIGHT_MAX)}\n\nThe rest is in Paseo.` : text;

@@ -152,15 +152,19 @@ export class TelegramDecisions<C extends number | string = number> {
   }
   /**
    * The same because the Assistant is still out (still-out-after-ten-minutes-it-goes-straight), and saying so. "nothing":
-   * it's answered, closed, or under a message of the Assistant's. "refused": the filter dropped it. Throws when it can't
-   * go now; tried again, it goes once.
+   * it's answered, closed, or under a message of the Assistant's. "refused": it isn't on this line, so the Assistant still
+   * says it (the filter dropped it, or it went out under the bot the line had before). Throws when it can't go now; tried
+   * again, it goes once.
    */
   straight(route: DecisionRoute<C>, agentId: string, workspaceId: string, q: DecisionQuestion): Promise<Went> { return this.post(route, agentId, workspaceId, q, true); }
   private post(route: DecisionRoute<C>, agentId: string, workspaceId: string, q: DecisionQuestion, marked: boolean): Promise<Went> {
     return this.locked(async () => {
       const s = await this.read();
       const here = s.open.filter(x => x.workspaceId === workspaceId && x.questionId === q.id);
-      if (here.length || q.answer || q.closed) return marked && here.some(x => !x.put && x.settled === null) ? "sent" : "nothing";
+      // Straight: what counts is this bot's, as in `put`. Open under the one the line had before, nobody sees it here.
+      const seen = marked ? here.filter(x => x.bot === route.bot) : [];
+      if (seen.some(x => !x.put && x.settled === null)) return "sent";
+      if (here.length || q.answer || q.closed) return marked && !seen.length && !q.answer && !q.closed ? "refused" : "nothing";
       const options = q.options.map(o => ({ letter: o.letter, label: o.label }));
       const key = `decision:${workspaceId}:${q.id}`;
       const token = this.o.token?.() ?? handle(key, workspaceId, q.id);

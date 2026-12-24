@@ -85,7 +85,7 @@ export type LineOwedOptions = {
   theirs(line: ChannelId, chat: string | null): Promise<boolean | null>;
   /** One plain line there, once per key, as text (no markup), through the line's redaction. */
   post(line: ChannelId, chat: string | null, thread: string | null, text: string, key: string): Promise<void>;
-  /** Sends what a notice carries to the line itself, once however often it's called. "nothing": it's all settled or there. "refused": the line's filter dropped it. Throws when it can't go now. */
+  /** Sends what a notice carries to the line itself, once however often it's called. "nothing": it's all settled or there. "refused": it isn't on the line (its filter dropped it, or the line moved to another bot). Throws when it can't go now. */
   straight(o: { key: string; line: ChannelId; chat: string | null; thread: string | null; text: string }): Promise<"sent" | "nothing" | "refused">;
   /** Takes a message for the Assistant out of the queue; false when it left, or is leaving this moment. */
   withdraw(key: string): Promise<boolean>;
