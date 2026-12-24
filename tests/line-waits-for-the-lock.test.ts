@@ -8,11 +8,13 @@ import { fakeServer, hangingHost, HUNG_TOOLS, type Registered } from "./support/
 import { until } from "./support/until";
 
 /**
- * A send on a chat line builds the line's inbound side, which reads its saved messages and goes on with them. While the
- * previous worker still holds the lock those are its own, so telegram_send and slack_send wait their turn like every
- * other call: refused, with nothing loaded. The real worker runs here on a folder another process holds.
+ * a-line-waits-for-the-lock. A send on a chat line builds the line's inbound side, which goes on with its saved
+ * messages; connecting a line or changing it starts it and writes its files. While the previous worker still holds the
+ * lock all of that is its own, so those calls are refused with nothing loaded or written, and turning the Slack switch
+ * on starts the line only later. Settings still reads the status. The real worker runs here on a folder another
+ * process holds.
  */
-test("a send while the previous worker holds the lock is refused and starts no inbound work", { timeout: 60_000 }, async t => {
+test("while the previous worker holds the lock a line answers its status, and nothing starts or changes it", { timeout: 60_000 }, async t => {
   const host = await hangingHost(); t.after(() => host.close());
   // Only the lock matters: the CLIs, Paseo and both chat services fail at once, and nothing real is ever asked.
   const nowhere = "http://127.0.0.1:9";
@@ -34,21 +36,27 @@ test("a send while the previous worker holds the lock is refused and starts no i
   t.after(() => { holder.kill("SIGKILL"); }); await once(holder.stdout, "data");
 
   // Imported only now: they read the data folder's place as they load.
-  const [{ default: contribute }, { TelegramInbound }, { SlackInbound }] = await Promise.all([import("../index.server"), import("../server/telegram-inbound"), import("../server/slack-inbound")]);
-  const starts = [TelegramInbound, SlackInbound].map(line => t.mock.method(line.prototype as { start(): Promise<void> }, "start", async () => {}));
+  const [{ default: contribute }, { TelegramInbound }, { SlackInbound }, { TelegramPoller }, { SlackSocket }] = await Promise.all([import("../index.server"), import("../server/telegram-inbound"), import("../server/slack-inbound"), import("../server/telegram-poller"), import("../server/slack-socket")]);
+  const starts = [TelegramInbound, SlackInbound, TelegramPoller, SlackSocket].map(line => t.mock.method(line.prototype as { start(): unknown }, "start", () => undefined));
   const started = () => starts.map(s => s.mock.callCount());
-  const { server, handlers } = fakeServer(); const settings = server.registerSettings;
+  const { server, handlers } = fakeServer(); const settings = server.registerSettings; const switched: (() => void)[] = [];
   // The Slack line is off by default; here its switch is on.
-  server.registerSettings = definition => { const s = settings(definition); return { ...s, read: async () => { const now = await s.read(); return "enable_inbox" in (now.values as object) ? { ...now, values: { ...now.values as object, enable_slack: true } } : now; } }; };
+  server.registerSettings = definition => { const s = settings(definition); return { ...s, subscribe: ((changed: () => void) => { switched.push(changed); return () => undefined; }) as unknown as typeof s.subscribe, read: async () => { const now = await s.read(); return "enable_inbox" in (now.values as object) ? { ...now, values: { ...now.values as object, enable_slack: true } } : now; } }; };
   const stop = contribute(server as never) as unknown as () => Promise<void>; t.after(() => stop());
   const call = async (name: string, input: unknown) => { const h = handlers.get(name) as Registered; return h.run(await h.input.parseAsync(input), { paseo: {} }); };
   const listed = async () => ((await Promise.race([call("follow.list", {}), new Promise(r => setImmediate(() => r({})))])) as { error?: string | null }).error ?? "";
   await until(async () => /previous Follow-up worker/.test(await listed()), "the worker waits for the lock");
 
-  for (const name of ["follow.telegram-send", "follow.slack-send"]) await assert.rejects(call(name, { text: "Hello", key: "one" }), /previous Follow-up worker/, name);
-  assert.deepEqual(started(), [0, 0], "no inbound side was built");
+  for (const [name, input] of [
+    ["telegram-send", { text: "Hello", key: "one" }], ["slack-send", { text: "Hello", key: "one" }],
+    ["telegram-act", { action: "connect", secret_file: "/nowhere" }], ["telegram-act", { action: "disconnect" }], ["telegram-token", { text: saved["telegram/token"] }],
+    ["slack-act", { action: "connect", app_token_file: "/nowhere", bot_token_file: "/nowhere" }], ["slack-act", { action: "disconnect" }], ["slack-token", { text: null, box: "app" }],
+  ] as const) await assert.rejects(call(`follow.${name}`, input), /previous Follow-up worker/, `${name} ${JSON.stringify(input)}`);
+  assert.ok(switched.length, "the worker listens to its switches"); for (const changed of switched) changed(); // Slack's switch turned on
+  for (const name of ["telegram", "slack"]) assert.equal((await call(`follow.${name}-status`, {}) as { connected: boolean }).connected, true, `Settings still shows ${name}'s status`);
+  assert.deepEqual(started(), [0, 0, 0, 0], "no line was started and no inbound side built");
   for (const [file, text] of Object.entries(saved)) assert.equal(await readFile(join(host.directory, file), "utf8"), text, `${file} is as the previous worker left it`);
 
   holder.kill("SIGKILL"); await once(holder, "exit");
-  await until(() => started().every(n => n === 1), "both lines go on with their saved work once this worker has the lock", 30_000);
+  await until(() => started().every(n => n > 0), "both lines start and go on with their saved work once this worker has the lock", 30_000);
 });

@@ -2444,7 +2444,9 @@ export default function contribute(host: PluginServerContext) {
     telegram.start();
   }, () => undefined);
   handle(rpc.telegramStatusRpc, async () => telegram.status());
+  // a-line-waits-for-the-lock: what changes or starts a line waits for this worker's lock; the status answers meanwhile.
   handle(rpc.telegramActRpc, async ({ action, secret_file, who, enable_redaction, enable_reactions, enable_questions, rules }) => {
+    await requireReady();
     if (action === "connect") { if (!secret_file) throw new Error("Connect needs secret_file: the file Attach Secrets wrote for the bot token."); return telegram.connect(secret_file); }
     if (action === "redaction") return telegram.setRedaction({ enable_redaction, rules });
     if (action === "reactions") { if (enable_reactions === undefined) throw new Error("Reactions needs enable_reactions: true or false."); return telegram.setReactions(enable_reactions); }
@@ -2453,7 +2455,7 @@ export default function contribute(host: PluginServerContext) {
   });
   // telegram_send (docs/channels.md#outbound): to a paired person (by name, else whoever wrote last, else the only
   // one), once per key. A reply to it goes to the Assistant, with what it answers.
-  handle(rpc.telegramTokenRpc, async ({ text }) => ({ paste: await telegram.paste(text), status: await telegram.status() }));
+  handle(rpc.telegramTokenRpc, async ({ text }) => { await requireReady(); return { paste: await telegram.paste(text), status: await telegram.status() }; });
   handle(rpc.telegramSendRpc, async ({ text, key, to, images }, context) => {
     await requireReady(); // it builds inbound, whose files are the previous worker's until this one has the lock
     const paired = await telegram.chats();
@@ -2599,6 +2601,7 @@ export default function contribute(host: PluginServerContext) {
   /** Start or stop the line to match its switch: at start (once this worker is the one) and on every switch change. */
   let slackSyncing: Promise<void> = Promise.resolve();
   const slackSync = () => slackSyncing = slackSyncing.then(async () => {
+    await ready; // the switch can turn on while the previous worker still has the line
     if (stopped || loadError) return;
     if (await gate("slack:run")) {
       (await slackChannel()).start();
@@ -2614,7 +2617,7 @@ export default function contribute(host: PluginServerContext) {
       await line.stop();
     }
   }).catch(error => telegramLog(`slack: ${String((error as Error)?.message ?? error).slice(0, 200)}`));
-  void ready.then(() => slackSync(), () => undefined);
+  void slackSync();
   /** The line, only while its switch is on: a call while off gets the switch's words and reads nothing. */
   const slackOn = async () => {
     if (!await gate("slack:run")) throw new Error(featureOffMessage("slack"));
@@ -2622,7 +2625,7 @@ export default function contribute(host: PluginServerContext) {
   };
   handle(rpc.slackStatusRpc, async () => (await slackOn()).status());
   handle(rpc.slackActRpc, async ({ action, app_token_file, bot_token_file, user, name }) => {
-    const line = await slackOn();
+    await requireReady(); const line = await slackOn();
     if (action === "connect") {
       if (!app_token_file || !bot_token_file) throw new Error("Connect needs app_token_file and bot_token_file: the files request_secrets wrote for SLACK_APP_TOKEN and SLACK_BOT_TOKEN.");
       const status = await line.connect({ app_token_file, bot_token_file, ...(user ? { user } : {}) });
@@ -2635,7 +2638,7 @@ export default function contribute(host: PluginServerContext) {
     return line.disconnect();
   });
   // Settings' two boxes: the text goes to the line for this one call and is never logged or answered back.
-  handle(rpc.slackTokenRpc, async ({ text, box }) => { const line = await slackOn(); const paste = text === null ? (await line.forget(box), null) : await line.paste(text, box); line.start(); return { paste, status: await line.status() }; });
+  handle(rpc.slackTokenRpc, async ({ text, box }) => { await requireReady(); const line = await slackOn(); const paste = text === null ? (await line.forget(box), null) : await line.paste(text, box); line.start(); return { paste, status: await line.status() }; });
   // slack_send (docs/channels.md#slack-conversation): in the thread of the developer's newest DM, or the one
   // `thread` names, once per key. A reply there goes to the Assistant, with what it answers.
   handle(rpc.slackSendRpc, async ({ text, key, thread }, context) => {
