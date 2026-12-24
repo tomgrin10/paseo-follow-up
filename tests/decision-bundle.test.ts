@@ -181,3 +181,13 @@ test("wiring: a decision asked on a line goes to the bundle, one place tells of 
   assert.equal([...src.matchAll(/await putDecisions\(decisions, by\)/g)].length, 2, "both lines take the Assistant's decisions, checked the same way");
   assert.match(src, /if \(by\.kind !== "assistant"\) throw new Error\("Only the Assistant sends decisions here/);
 });
+
+test("bundle: no Assistant and the line can't take it now: it waits and is tried again, and goes once", async t => {
+  const directory = await tempDir(t, "decision-bundle-"); let now = T0, up = false; const direct: string[] = [];
+  const b = new DecisionBundle({ directory, now: () => now, assistant: async () => null, row: async (_w, id) => q(id), tell: async () => undefined, direct: async (_d, row) => { if (!up) throw new Error("no network"); direct.push(row.id); } });
+  t.after(() => b.stop());
+  await b.add([from("Q1"), from("Q2")]); now += BUNDLE_MS; await b.look();
+  assert.deepEqual([direct, JSON.parse(await readFile(join(directory, BUNDLE_FILE), "utf8")).waiting.length], [[], 2], "kept on disk");
+  up = true; now += BUNDLE_RETRY_MS; await b.look(); now += BUNDLE_MS; await b.look();
+  assert.deepEqual([direct, existsSync(join(directory, BUNDLE_FILE))], [["Q1", "Q2"], false]);
+});

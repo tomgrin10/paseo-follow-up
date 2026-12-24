@@ -20,6 +20,7 @@ type World = {
   bad: Set<string>; served: Map<string, string | null>; installs: Map<string, string>;
   /** Called before each daemon call: throw to refuse it, or change the world. */
   before?: (call: string) => void;
+  /** The worker hasn't reported in yet. */ silent?: () => boolean;
 };
 
 function world(o: { listed: boolean; version?: string; pin: string }): World {
@@ -67,7 +68,7 @@ async function run(w: World, route: Route | null, to: string, extra: Partial<wat
   const job = { directory: w.dir, pluginId: "follow-up", from: w.row!.version, to, integrity: hash(to), tarball: `https://r/${to}.tgz`, clientEntry: "", daemon: {}, packageName: "paseo-follow-up", settingsRoot: join(w.dir, "plugin-settings"), npmRegistry: "https://npm.example.test/",
     ...(route ? { registry: REGISTRY, route, pin: w.pin } : {}), timing: { probationMs: 60, loadTimeoutMs: 1_000, watchEveryMs: 10, reconnectMs: 60_000 }, ...extra };
   const result = await watchdog.run(job, { connect: async () => client(w), now: () => now, npmIntegrity: async v => w.served.has(v) ? w.served.get(v)! : hash(v),
-    sleep: async ms => { now += ms; if (w.row) writeFileSync(join(w.dir, "heartbeat.json"), JSON.stringify({ version: w.row.version, at: now, error: w.bad.has(w.row.version) ? "Broken on purpose." : null })); } });
+    sleep: async ms => { now += ms; if (w.row && !w.silent?.()) writeFileSync(join(w.dir, "heartbeat.json"), JSON.stringify({ version: w.row.version, at: now, error: w.bad.has(w.row.version) ? "Broken on purpose." : null })); } });
   const events = readFileSync(join(w.dir, "updates.jsonl"), "utf8").trim().split("\n").map(l => JSON.parse(l) as { event: string; reason?: string; stayed?: boolean; switch?: string });
   return { result, events, last: events.at(-1)! };
 }
@@ -142,6 +143,39 @@ test("when that one is bad too, it goes back to the same old version", async () 
   const r = await run(w, "return", "3.2.0", { fromIntegrity: hash("3.0.0") });
   assert.deepEqual([r.last.event, now(w), setting(w)], ["rolled-back", ["3.0.0", "npm"], "changed-by-hand"]);
   assert.deepEqual([(await readCatalogHome(w.dir))?.version, (await readCatalogHome(w.dir))?.refused], ["3.0.0", "3.2.0"]);
+});
+
+test("a version whose install from the list failed never ran, so it isn't refused; what was refused before still is", async () => {
+  const w = world({ listed: false, pin: "3.2.0" });
+  writeFileSync(join(w.dir, CATALOG_HOME), JSON.stringify({ registry: REGISTRY, version: "3.0.0", integrity: hash("3.0.0"), refused: "3.1.0", at: 1 }));
+  w.before = c => { if (c.startsWith("install ") && !c.startsWith("install npm:")) throw pretendsToFail("npm error ETIMEDOUT"); };
+  const r = await run(w, "return", "3.2.0", { fromIntegrity: hash("3.0.0") });
+  assert.deepEqual([r.result, r.last.event, now(w), setting(w)], ["failed", "failed", ["3.0.0", "npm"], "changed-by-hand"]);
+  assert.match(r.last.reason!, /ETIMEDOUT/);
+  assert.deepEqual([(await readCatalogHome(w.dir))?.version, (await readCatalogHome(w.dir))?.refused], ["3.0.0", "3.1.0"]);
+  // The list answers again: the same version goes in.
+  w.before = undefined;
+  const again = await run(w, "return", "3.2.0", { fromIntegrity: hash("3.0.0") });
+  assert.deepEqual([again.result, now(w), setting(w), await readCatalogHome(w.dir)], ["updated", ["3.2.0", "list"], "changed-by-hand", null]);
+});
+
+test("a wrong file from the list went in, so that version is refused", async () => {
+  const w = world({ listed: false, pin: "3.2.0" }); w.installs.set("3.2.0", "sha512-other");
+  const r = await run(w, "return", "3.2.0", { fromIntegrity: hash("3.0.0") });
+  assert.deepEqual([r.last.event, now(w), (await readCatalogHome(w.dir))?.refused], ["rolled-back", ["3.0.0", "npm"], "3.2.0"]);
+  assert.match(r.last.reason!, /different file/);
+});
+
+test("return: after Paseo was away for minutes, the new version still gets its full time to report in", async () => {
+  const w = world({ listed: false, pin: "3.1.0" }); let away = 0, starting = 3;
+  // Paseo comes back, and the worker needs a moment more to report in.
+  w.silent = () => away > 0 || starting-- > 0;
+  w.before = c => {
+    if (c === "list" && away > 0) { away--; throw new Error("WebSocket closed"); }
+    if (c === "install acme/follow-up" && !w.calls.includes("dropped")) { w.calls.push("dropped"); put(w, "3.1.0", true); away = 10; throw new Error("WebSocket closed"); }
+  };
+  const r = await run(w, "return", "3.1.0", { fromIntegrity: hash("3.0.0"), timing: { probationMs: 60, loadTimeoutMs: 5, watchEveryMs: 1, reconnectMs: 60_000 } });
+  assert.deepEqual([r.result, now(w)], ["updated", ["3.1.0", "list"]], JSON.stringify(r.events));
 });
 
 for (const route of ["catalog", "return"] as const) {

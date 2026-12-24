@@ -38,6 +38,7 @@ import { freePort } from "./free-port.mjs";
 import { harness, spawnDaemon } from "./harness.mjs";
 import { harnessEnv, harnessConfig } from "./harness-env.mjs";
 import { launchBrowser } from "./harness-browser.mjs";
+import { openHome } from "./ui-home.mjs";
 await harness();
 
 const exec = promisify(execFile);
@@ -161,6 +162,29 @@ async function renderGeneral(name, act = null) {
   return out;
 }
 
+/** Home with its line about a bad version that is still installed. */
+async function renderHome(name) {
+  const serverId = (await readFile(join(home, "server-id"), "utf8")).trim();
+  const out = [];
+  for (const scheme of ["light", "dark"]) for (const [label, vp] of VIEWPORTS) {
+    const context = await browser.newContext({ viewport: vp, colorScheme: scheme, deviceScaleFactor: 1 });
+    const page = await context.newPage();
+    const file = join(shots, `${name}-${label}-${scheme}.png`);
+    try {
+      await openHome(page, { origin: `http://127.0.0.1:${port}`, serverId, timeout: 60_000 });
+      await page.getByText(/had a problem and is still installed/).filter({ visible: true }).first().waitFor({ timeout: 60_000 });
+      await page.mouse.move(0, 0); await page.waitForTimeout(1_200);
+      await page.screenshot({ path: file });
+      const overflow = await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth);
+      out.push({ file, overflow }); say(`render ${file}${overflow ? " (OVERFLOW)" : ""}`);
+      // Its button opens Settings → General, where the reason is.
+      await page.getByRole("button", { name: "Open Settings", exact: true }).filter({ visible: true }).first().click();
+      await page.getByText("Show What's new after updates", { exact: true }).filter({ visible: true }).first().waitFor({ timeout: 30_000 });
+    } catch (e) { await page.screenshot({ path: file.replace(/\.png$/, "-FAILED.png") }).catch(() => {}); throw e; } finally { await context.close(); }
+  }
+  return out;
+}
+
 const result = { steps: [], renders: {} };
 const step = (name, detail = {}) => { result.steps.push({ name, ...detail }); say(`ok: ${name} ${JSON.stringify(detail)}`); };
 try {
@@ -235,13 +259,14 @@ try {
       available: { phase: { kind: "available", version: "2.12.0", publishedAt: null } },
       "went-back": { installKind: "npm", catalog: { parked: true, savedBeta: false }, phase: failed },
       "still-installed": { version: "2.12.0", phase: { kind: "current", problem: "It reported an error: the inbox file couldn't be read. Follow-up couldn't go back to 2.11.0: npm didn't answer for 2.11.0." } },
+      "home-still-installed": { version: "2.12.0", phase: { kind: "current", problem: "It reported an error: the inbox file couldn't be read. Follow-up couldn't go back to 2.11.0: npm didn't answer for 2.11.0." }, notice: { id: "still-installed:2.12.0", kind: "rolled-back", version: "2.12.0", from: null, stayed: true } },
       "list-unreadable": { phase: { kind: "current" }, registryError: "Couldn't reach Paseo's plugin list.", checkedAt: "-25200000" },
       "move-to-npm": { phase: { kind: "current" } },
       npm: { installKind: "npm", catalog: null, phase: { kind: "current" }, channels: { stable: "2.11.0", beta: null } },
     };
     for (const [name, state] of Object.entries(states).filter(([name]) => !arg("state") || name === arg("state"))) {
       await writeFile(join(dataDir, "updates-demo.json"), JSON.stringify({ ...demo, ...state }));
-      result.renders[name] = await renderGeneral(name, name === "move-to-npm" ? page => page.getByRole("button", { name: "Move to npm", exact: true }).filter({ visible: true }).first().click() : null);
+      result.renders[name] = name.startsWith("home-") ? await renderHome(name) : await renderGeneral(name, name === "move-to-npm" ? page => page.getByRole("button", { name: "Move to npm", exact: true }).filter({ visible: true }).first().click() : null);
     }
     await rm(join(dataDir, "updates-demo.json"), { force: true });
   } else {

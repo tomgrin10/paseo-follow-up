@@ -1,19 +1,20 @@
+import { readFileSync, realpathSync, statSync } from "node:fs";
 import { mkdtemp, readFile, realpath, rm } from "node:fs/promises";
 import { homedir, tmpdir } from "node:os";
-import { join } from "node:path";
+import { basename, dirname, join, sep } from "node:path";
 import { z } from "zod";
 import type { ReadTool, Upstream } from "../shared/brief-sources";
 import {
   claudeAiLogin, claudeAuthStatusIsSafe, isWriteShaped, LISTING_SYSTEM, listedTools, listingPrompt, listingReplySchema, mergeFound, parseClaudeMcpList, parseCodexMcpList, parsePiMcpConfig, parsePiMcpList, parseReaderStream, piHasMcpList, piReadsItself, plannedResults,
-  READ_SYSTEM, readPrompt, toolPrefix, type FoundServer,
+  READ_SYSTEM, readPrompt, savedResultFile, savedResultText, streamResults, toolPrefix, type FoundServer,
 } from "../shared/source-hosts";
-import { childEnv, parseJsonReply, spawnJob, type AiJobs, type Runner } from "./ai-jobs";
+import { childEnv, heldBy, HeldError, MAX_STDOUT, parseJsonReply, spawnJob, type AiJobs, type Runner } from "./ai-jobs";
 import { claudeReads, codexReads, codexTools, NoDirectReads, piFlat, piReads, piTools, type CliCall, type CliResult } from "./cli-reads";
 import { refusedCalls, withGuard, type ToolGrant } from "./job-guard";
 import { claudeEndpoint } from "./job-models";
 import { JsonFileStore } from "./json-file-store";
 import { cacheAge } from "../shared/cache-age";
-import type { UsageTrigger } from "../shared/usage-record";
+import { STEP_AFTER_READ, type UsageTrigger } from "../shared/usage-record";
 import { englishText } from "../shared/i18n";
 
 /**
@@ -53,6 +54,11 @@ export const SERVERS_TTL_MS = 60_000;
 export const LIST_MAX_AGE_MS = 24 * 60 * 60_000;
 /** Servers per listing turn: each tool's shape is in the reply, so a turn's reply stays small. */
 export const LIST_BATCH = 4;
+/**
+ * The most of one result the guarded turn puts in front of its model, in Claude Code's own setting (tokens). A longer
+ * one goes to a file, which Follow-up reads itself: the model only makes the call, so it never needs the words.
+ */
+export const RESULT_TOKENS = 1_000;
 /** How long opening Settings may wait for one new server's tools; Check sources again waits longer. */
 export const VIEW_LIST_MS = 10_000;
 /** A Claude Code that says it can't make a read itself is asked again after this: it may have been updated. */
@@ -134,11 +140,29 @@ export function claudeJsonPath(env: NodeJS.ProcessEnv = process.env, home: strin
 const missing = (e: unknown) => (e as { code?: unknown })?.code === "ENOENT";
 const oneLine = (e: unknown) => String((e as Error)?.message ?? e).split("\n")[0].replace(/\s+/g, " ").slice(0, 200);
 
+/** Why `claude mcp list` failed, by kind: never its arguments or what it printed, which can hold a server's address. */
+export function claudeListFailure(e: unknown): string {
+  const x = e as { killed?: unknown; signal?: unknown; code?: unknown } | null;
+  if (x?.killed || x?.signal === "SIGTERM" || x?.code === "ETIMEDOUT") return "Claude Code didn't list its servers in time.";
+  if (typeof x?.code === "number") return `Claude Code couldn't list its servers (exit code ${x.code}).`;
+  return "Claude Code's list of servers couldn't be read.";
+}
+
 export class AgentReader {
   private found: { at: number; servers: FoundServer[] } | null = null;
   private pendingServers: Promise<FoundServer[]> | null = null;
   private listing: Promise<void> | null = null;
   private listErrors = new Map<string, string>();
+  /** Servers whose listing turn waits for room in the hour, and until when. */
+  private listHeld = new Map<string, HeldError>();
+  /** Why Claude Code's last server list failed, in one line with no argument or output; null when it answered. */
+  private claudeDown: string | null = null;
+  /** What Claude Code listed when it last answered: its rows stay, saying why, and nothing takes them as reachable now. */
+  private lastClaude: FoundServer[] = [];
+  /** The servers Claude Code listed before and couldn't be asked about now. */
+  private unchecked(servers: readonly FoundServer[]): FoundServer[] { return this.claudeDown ? this.lastClaude.filter(s => !servers.some(x => x.name === s.name)) : []; }
+  /** The one agent CLI whose server list failed while the others answered, for the Sources card. */
+  listError(): string | null { return this.claudeDown; }
   /** `round`: which round read it; a later one's reply is the newer one, whichever ends first. */
   private reads = new Map<string, { at: number; text: string; round: number }>();
   /** Turns started, for tests and the scale check. */
@@ -184,12 +208,14 @@ export class AgentReader {
         try { return parse(await this.d.run(command, args, 30_000)); } catch (e) { if (missing(e)) return null; throw e; }
       };
       const [claude, codex, pi] = await Promise.all([
-        asked("claude") ? ask(this.d.claude ?? "claude", ["mcp", "list"], parseClaudeMcpList) : null,
+        asked("claude") ? ask(this.d.claude ?? "claude", ["mcp", "list"], parseClaudeMcpList).then(s => { this.claudeDown = null; this.lastClaude = s ?? []; return s; }, e => { this.claudeDown = claudeListFailure(e); return null; }) : (this.claudeDown = null, this.lastClaude = [], null),
         asked("codex") ? ask("codex", ["mcp", "list", "--json"], parseCodexMcpList).catch(() => null) : null,
         asked("pi") ? this.piServers().catch(() => null) : null,
       ]);
       this.names = { claude: claude ?? [], codex: codex ?? [], pi: pi ?? [] };
       const servers = mergeFound(claude ?? [], codex ?? [], pi ?? []);
+      // One CLI's failure is its own: the others' servers read on. With nothing else to show, it is the whole answer.
+      if (this.claudeDown && !servers.length && !this.lastClaude.length) throw new Error(this.claudeDown);
       this.found = { at: this.now(), servers };
       return servers;
     })().finally(() => { this.pendingServers = null; });
@@ -219,11 +245,12 @@ export class AgentReader {
   /** Each server as the Sources card's health reads it, with what the reader knows about its tools. */
   async upstreams(fresh = false): Promise<Upstream[]> {
     const [servers, file] = await Promise.all([this.servers(fresh), this.d.store.read()]);
-    return servers.map(s => {
-      const listed = file.servers[s.name];
+    const down = new Set(this.unchecked(servers).map(s => s.name));
+    return [...servers, ...this.unchecked(servers)].map(s => {
+      const listed = file.servers[s.name]; const held = down.has(s.name) ? undefined : this.listHeld.get(s.name);
       const old = s.host === "pi" && this.piOld;
-      const note = old ? piTooOld() : this.listErrors.get(s.name) ?? (listed ? (listed.tools.length ? null : "Only has tools that change things, so the brief stays away.") : FOUND_NOT_LISTED);
-      return { name: s.name, host: s.host, connector: s.connector, enabled: true, connected: s.state === "connected", authenticated: s.state !== "sign-in", oauth: s.state === "sign-in", quarantined: false,
+      const note = old ? piTooOld() : held?.message ?? this.listErrors.get(s.name) ?? (listed ? (listed.tools.length ? null : "Only has tools that change things, so the brief stays away.") : FOUND_NOT_LISTED);
+      return { name: s.name, host: s.host, connector: s.connector, enabled: true, connected: s.state === "connected" && !down.has(s.name), ...(down.has(s.name) ? { unchecked: this.claudeDown! } : {}), ...(held ? { heldUntil: held.until } : {}), authenticated: s.state !== "sign-in", oauth: s.state === "sign-in", quarantined: false,
         action: old ? "pending" : s.state === "sign-in" ? "login" : s.state === "pending" ? "pending" : null, summary: note, listError: this.listErrors.get(s.name) ?? null, tools: listed?.tools.length ?? 0, listed: old || !!listed };
     });
   }
@@ -236,7 +263,8 @@ export class AgentReader {
    * VIEW_LIST_MS at most: one that failed waits for the developer's check.
    */
   async tools(opts: { fresh?: boolean; list: ListScope; trigger?: UsageTrigger }): Promise<ReadTool[]> {
-    const servers = (await this.servers(opts.fresh)).filter(s => s.state === "connected" && !(s.host === "pi" && this.piOld));
+    const all = await this.servers(opts.fresh);
+    const servers = all.filter(s => s.state === "connected" && !(s.host === "pi" && this.piOld));
     const file = await this.d.store.read();
     const wanted = opts.list === "wanted" ? await this.d.wanted() : null;
     // The developer's Check sources again also lists again a server kept with no tools: an empty listing may be a turn
@@ -246,7 +274,8 @@ export class AgentReader {
     const due = opts.list === "none" ? servers.filter(s => free(s) && !file.servers[s.name] && !this.listErrors.has(s.name)) : servers.filter(s => (stale(s.name) || free(s)) && (!wanted || wanted.has(s.name)));
     if (due.length) await (this.listing ??= this.list(due.map(s => s.name), opts.trigger ?? (opts.list === "all" ? "developer" : "background"), opts.list === "none" ? VIEW_LIST_MS : undefined).finally(() => { this.listing = null; }));
     const now = await this.d.store.read();
-    return servers.flatMap(s => now.servers[s.name]?.tools ?? []);
+    // A server Claude Code couldn't be asked about keeps its source; read() asks again and says why when it still can't.
+    return [...servers, ...this.unchecked(all)].flatMap(s => now.servers[s.name]?.tools ?? []);
   }
 
   /**
@@ -283,8 +312,12 @@ export class AgentReader {
         const tools = listedTools(reply.data, new Set(r.loaded), batch);
         const at = new Date(this.now()).toISOString();
         await this.d.store.mutate(f => { for (const s of batch) f.servers[s] = { at, tools: tools.filter(t => t.server === s) }; });
-        for (const s of batch) this.listErrors.delete(s);
-      } catch (e) { for (const s of batch) this.listErrors.set(s, `Couldn't list its tools: ${oneLine(e)}`); }
+        for (const s of batch) { this.listErrors.delete(s); this.listHeld.delete(s); }
+      } catch (e) {
+        // Held: this batch and the ones after it wait for the same room, and none of them failed.
+        if (e instanceof HeldError) { for (const s of names.slice(i)) { this.listErrors.delete(s); this.listHeld.set(s, e); } return; }
+        for (const s of batch) this.listHeld.delete(s);
+        for (const s of batch) this.listErrors.set(s, `Couldn't list its tools: ${oneLine(e)}`); }
     }
   }
 
@@ -299,6 +332,7 @@ export class AgentReader {
   async read(server: string, tool: string, args: Record<string, unknown>, opts: { reason: string; timeoutMs: number; fresh?: boolean; trigger: UsageTrigger }): Promise<string> {
     if (isWriteShaped(tool)) throw new Error(`${tool} changes things, so Follow-up never calls it.`);
     const s = (await this.servers()).find(x => x.name === server);
+    if (!s && this.claudeDown) throw new Error(`${server} couldn't be checked: ${this.claudeDown}`);
     if (!s) throw new Error(`${server} isn't listed by your agent CLI any more.`);
     if (s.host === "pi" && this.piOld) throw new Error(piTooOld());
     const name = toolPrefix(server) + tool;
@@ -406,24 +440,62 @@ export class AgentReader {
     const mcp = await this.mcpConfig(t.servers);
     const command = this.d.claude ?? "claude";
     const configDir = this.configDir();
+    // The other servers' tools never reach the turn: some Claude Code versions put every one in each request.
+    const flat = t.servers.map(s => toolPrefix(s));
+    const others = this.names.claude.map(s => toolPrefix(s.name)).filter(o => !flat.some(f => f.startsWith(o) || o.startsWith(f))).map(o => o.slice(0, -2));
     const runner: Runner = async input => {
       const cwd = await realpath(await mkdtemp(join(tmpdir(), "follow-up-read-")));
       try {
-        const read = (guard: { args: string[]; env: Record<string, string> }) => spawnJob(command, [...readerArgs({ model: input.model, system: input.system, maxTurns: t.maxTurns, allowed: Object.keys(t.grant), mcp }), ...guard.args], input.prompt, stdout => {
+        const saved = new SavedResults(join(configDir, "projects", projectFolder(cwd)), t.maxOutputChars);
+        const read = (guard: { args: string[]; env: Record<string, string> }) => spawnJob(command, [...readerArgs({ model: input.model, system: input.system, maxTurns: t.maxTurns, allowed: Object.keys(t.grant), mcp, others }), ...guard.args], input.prompt, stdout => {
           const s = parseReaderStream(stdout);
           if (s.error && !s.calls.length) throw new Error(`Claude returned no reply (${s.error}).`);
-          const reply: StreamReply = { loaded: s.loaded, calls: s.calls.map(c => ({ id: c.id, name: c.name, input: c.input, ok: c.ok, text: c.text })), reply: s.reply ?? "" };
+          const reply: StreamReply = { loaded: s.loaded, calls: s.calls.map(c => ({ id: c.id, name: c.name, input: c.input, ...saved.result(c) })), reply: s.reply ?? "" };
           return { text: JSON.stringify(reply), costUsd: s.costUsd, inputTokens: s.inputTokens, cachedInputTokens: s.cachedInputTokens, outputTokens: s.outputTokens, ...(refusedCalls(s.denials).length ? { refused: refusedCalls(s.denials) } : {}) };
-        }, input, childEnv(guard.env), { cwd, maxStdout: t.maxOutputChars + 2 * 1024 * 1024 });
+        }, input, childEnv({ MAX_MCP_OUTPUT_TOKENS: String(RESULT_TOKENS), ...guard.env }), { cwd, maxStdout: t.maxOutputChars + 4 * MAX_STDOUT, onStdout: chunk => saved.heard(chunk) });
         return await withGuard(t.grant, await claudeEndpoint(process.env), read);
       } finally {
         // Claude Code keeps a large tool result on disk under its project folder for this cwd: none of it stays.
-        await Promise.all([rm(cwd, { recursive: true, force: true }), rm(join(configDir, "projects", cwd.replace(/[^A-Za-z0-9]/g, "-")), { recursive: true, force: true })]).catch(() => undefined);
+        await Promise.all([rm(cwd, { recursive: true, force: true }), rm(join(configDir, "projects", projectFolder(cwd)), { recursive: true, force: true })]).catch(() => undefined);
       }
     };
-    const r = await this.d.jobs.run({ name: t.name, outside: true, provider: "claude", model, thinking: null, prompt: t.prompt, system: t.system, schema: streamReplySchema, runner, timeoutMs: t.timeoutMs, maxPromptChars: 20_000, maxOutputChars: t.maxOutputChars, trigger: t.trigger });
-    if (!r.ok) throw new Error(r.error);
+    const r = await this.d.jobs.run({ name: t.name, outside: true, provider: "claude", model, thinking: null, prompt: t.prompt, system: t.system, schema: streamReplySchema, runner, timeoutMs: t.timeoutMs, maxPromptChars: 20_000, maxOutputChars: t.maxOutputChars, trigger: t.trigger, keep: STEP_AFTER_READ });
+    if (!r.ok) throw heldBy(r) ?? new Error(r.error);
     return r.value;
+  }
+}
+
+/** The folder Claude Code keeps a working directory's files under, in its `projects`. */
+const projectFolder = (cwd: string) => cwd.replace(/[^A-Za-z0-9]/g, "-");
+/**
+ * The results a reader turn's Claude Code put in a file because they were over RESULT_TOKENS. Read as soon as the stream
+ * names one: a newer Claude Code deletes it when it exits. The name comes from a tool's text, so only a file in this
+ * turn's own folder, named after the call's own tool, is that call's result.
+ */
+class SavedResults {
+  private files = new Map<string, string>(); private line = "";
+  constructor(private folder: string, private maxBytes: number) {}
+  heard(chunk: string): void {
+    const lines = (this.line + chunk).split("\n"); this.line = lines.pop()!;
+    for (const line of lines) if (line.includes("Output has been saved to ")) for (const c of streamResults(line)) { const file = savedResultFile(c); if (file) this.keep(file); }
+  }
+  private keep(file: string): void {
+    if (this.files.has(file)) return;
+    try {
+      const real = realpathSync(file);
+      if (!real.startsWith(realpathSync(this.folder) + sep) || basename(dirname(real)) !== "tool-results" || statSync(real).size > this.maxBytes) return;
+      this.files.set(file, readFileSync(real, "utf8"));
+    } catch { /* gone: result() says so */ }
+  }
+  result(c: { name: string; ok: boolean | null; text: string | null }): { ok: boolean | null; text: string | null } {
+    const file = c.ok ? savedResultFile(c.text) : null;
+    if (!file) return { ok: c.ok, text: c.text };
+    this.keep(file);
+    // "mcp-<server>-<tool>-<its own mark>.txt"
+    const plain = (s: string) => s.replace(/[^A-Za-z0-9]+/g, "-");
+    const text = plain(basename(file).replace(/-[^-]*$/, "")) === plain(c.name) ? this.files.get(file) : undefined;
+    this.files.delete(file); // One call's, once.
+    return text === undefined ? { ok: false, text: "The reply was too long for this Claude Code to hand over whole. Update it, or ask for less." } : { ok: true, text: savedResultText(text) };
   }
 }
 
@@ -431,8 +503,10 @@ export class AgentReader {
  * One reader turn's flags: the event stream (whole tool results), no saved session, no settings, hooks, skills or
  * CLAUDE.md (`--setting-sources ""`, which still loads the claude.ai connectors), user-scoped servers by
  * `--mcp-config`, and only the granted tools allowed. The job guard's hook refuses anything else before it runs.
+ * `--tools ToolSearch`: of Claude Code's own tools only the search is offered (the servers' tools stay): the rest were
+ * 50,000 to 84,000 characters sent again with every step (2026-12-24, 2.1.220 to 2.1.354). `others`: servers switched off.
  */
-export function readerArgs(o: { model: string; system: string; maxTurns: number; allowed: string[]; mcp: string | null }): string[] {
+export function readerArgs(o: { model: string; system: string; maxTurns: number; allowed: string[]; mcp: string | null; others?: string[] }): string[] {
   return ["-p", "--model", o.model, "--output-format", "stream-json", "--verbose", "--max-turns", String(o.maxTurns), "--no-session-persistence",
-    "--setting-sources", "", "--disable-slash-commands", "--system-prompt", o.system, "--allowedTools", o.allowed.join(","), ...(o.mcp ? ["--mcp-config", o.mcp] : [])];
+    "--setting-sources", "", "--disable-slash-commands", "--system-prompt", o.system, "--tools", "ToolSearch", "--allowedTools", o.allowed.join(","), ...(o.others?.length ? ["--disallowedTools", o.others.join(",")] : []), ...(o.mcp ? ["--mcp-config", o.mcp] : [])];
 }

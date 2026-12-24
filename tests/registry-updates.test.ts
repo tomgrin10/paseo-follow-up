@@ -202,6 +202,35 @@ test("468: Reviewed versions only on an npm copy: never a downgrade, then the ne
   for (const kind of ["git", "directory"] as const) await assert.rejects((await rig(kind)).updater.reviewedOnly(), /installed from npm/);
 });
 
+test("468: a return whose install failed: the same version is offered, Retry installs it, and automatic doesn't loop", async () => {
+  const at = 1_000_000_000_000;
+  const events = [FAILED, { at, from: "3.0.0", to: "3.2.0", event: "failed", reason: "npm error ETIMEDOUT" }];
+  for (const mode of ["auto", "notify"] as const) {
+    const r = await rig("npm", { file: { mode }, home: PARKED, events, pin: "3.2.0" });
+    // Opening Settings, Check now, agents ending turns: none of them brings it on.
+    for (let i = 0; i < 5; i++) { r.later(5 * 60_000); await r.updater.check(i % 2 ? "manual" : "settings"); r.updater.activity(); await r.updater.evaluate(); }
+    assert.equal(r.spawned.length, 0, `${mode}: no try by itself at every look`);
+    const view = await r.updater.view();
+    assert.deepEqual([view.phase.kind, "version" in view.phase && view.phase.version], ["install-failed", "3.2.0"]);
+    const card = statusCopy(view, 0);
+    assert.ok(card.secondary.includes("retry"), "Try again is there");
+    await r.updater.install("3.2.0", true);
+    assert.deepEqual(r.spawned.map(j => [j.to, j.route]), [["3.2.0", "return"]]);
+  }
+  const later = await rig("npm", { file: { mode: "auto" }, home: PARKED, events, pin: "3.2.0" });
+  later.later(6 * 3_600_000); await later.updater.check("scheduled");
+  assert.deepEqual(later.spawned.map(j => j.to), ["3.2.0"], "the next scheduled check tries once more");
+});
+
+test("468: a bad version that is still installed says so on Home, until dismissed", async () => {
+  const events = [{ at: 1, from: "3.0.0", to: "3.1.0", event: "rollback-failed", stayed: true, reason: "It reported an error. npm didn't answer for 3.0.0." }];
+  const r = await rig("registry", { version: "3.1.0", file: { mode: "notify" }, events });
+  const { notice } = await r.updater.view();
+  assert.deepEqual(notice, { id: "still-installed:3.1.0", kind: "rolled-back", version: "3.1.0", from: null, stayed: true });
+  await r.updater.dismiss(notice!.id);
+  assert.equal((await r.updater.view()).notice, null);
+});
+
 test("468: npm installs are unchanged: npm asked, both channels, no plugin list in the job", async () => {
   const r = await rig("npm", { file: { mode: "notify" } });
   await r.updater.check("manual");

@@ -387,6 +387,8 @@ export const compassFileSchema = lazySchema(() => z.object({
     seen: z.array(z.string().max(16)).max(COMPASS.docBlocks).default([]),
     /** A local file: its modified time and size when last read (an unchanged file isn't opened). */
     stat: z.string().max(60).nullable().default(null),
+    /** `paused` for room in the hour's budget (held-is-not-failed): when it goes on (ISO). Null: any other pause. */
+    heldUntil: z.string().nullable().optional(),
   })).default({}),
   notes: z.array(noteSchema).default([]),
   /** Model calls today, against `COMPASS.extractionsPerDay`. */

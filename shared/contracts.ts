@@ -634,7 +634,7 @@ export const telegramTokenRpc = defineRpc({ name: "follow.telegram-token", input
 /**
  * An agent's message to the developer on Telegram (telegram_send, docs/channels.md#outbound): HTML, once per `key`,
  * with up to 10 images (a path in the sender's folder or a card picture's hash, each with an optional caption),
- * to `to` (a paired person's name) or whoever wrote last. A reply to it goes to the Assistant, with what it answers.
+ * to `to` (a paired person's name), which it needs when several are paired. A reply to it goes to the Assistant, with what it answers.
  */
 /** Telegram's largest album (sendMediaGroup): one message's own pictures, never a list that grows with a workspace. */
 export const TELEGRAM_ALBUM_MAX = 10;
