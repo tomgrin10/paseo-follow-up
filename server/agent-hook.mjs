@@ -375,7 +375,8 @@ async function main() {
     const text = context();
     if (!inPrompt.has("workspace")) return text;
     const record = await json(recordPath).catch(() => null);
-    return record?.hash === digest(text) ? null : text;
+    // Only offered by an open the hook can't see launch (server/prompt-offers.ts): the next Follow-up tool result settles it.
+    return record && [record.hash, record.offered].includes(digest(text)) ? null : text;
   };
   const recordSaid = async text => { if (inPrompt.has("workspace") && workspace && text.includes(context())) await save(recordPath, { hash: digest(context()), at: Date.now() }).catch(() => undefined); };
   const sessionText = async () => [await workspacePart(), ...await nativeExtras(brief), ...await waitExtras(), (workspace || env("ROOT") === "1") && !inPrompt.has("checks") ? say(checksLineFor(workflow)) : null].filter(Boolean).join("\n\n");
