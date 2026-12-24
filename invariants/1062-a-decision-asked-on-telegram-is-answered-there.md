@@ -13,3 +13,5 @@ opened while answering one could only be answered in Paseo. Guarded by `tests/te
 Recommended, press once, typed letter, own words, two open, answered or closed elsewhere, a refused answer, another bot, a restart) and
 `tests/telegram-inbound.test.ts` (end to end on the fake Bot API: an unpaired press does nothing, the developer's
 press answers and edits, a typed letter answers and is never delivered, a Paseo answer updates the message).
+Since 2026-12-24 an agent's decision goes through the Assistant first (`decisions-go-through-the-assistant`); this is
+how one goes when there is no Assistant, or when it is the Assistant's own.

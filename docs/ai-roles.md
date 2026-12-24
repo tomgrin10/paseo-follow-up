@@ -277,7 +277,9 @@ it answers itself, bigger work goes to a new workspace.
   question its agent opens (`ask_question`, `needs_you` decisions) and each Done that holds, Follow-up queues the
   Assistant one message (once per key, to the live Assistant only, never one it starts for this) with the workspace's
   name and link (`workspaceLink`: `https://app.paseo.sh/h/<server id>/workspace/<id>`, Paseo's own route), and the
-  Assistant says it there in one line. The ask stays the workspace's card in Needs you; nothing is copied. A handoff
+  Assistant says it there in one line. The ask stays the workspace's card in Needs you; nothing is copied. A question in
+  work that was asked for on Slack or Telegram goes the way of every decision there instead
+  ([docs/channels.md](channels.md#decisions)). A handoff
   queued for another host isn't reported back. If the Assistant starts a subagent anyway (Claude Code's Agent, Paseo's
   `create_agent`, `paseo run`), the hook's PostToolUse adds one plain line pointing at `start_workspace` pr=false, at
   most once in 10 minutes (`assistantSubagentNudge`); nothing is blocked.

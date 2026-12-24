@@ -13,11 +13,11 @@ export type RelayOrigin = { channel: ChannelId; thread?: string | null };
 
 /**
  * What Follow-up tells the Assistant about something the developer asked for: an agent's answer
- * (shared/answer-report.ts) or handed-over work (shared/handoff.ts). It opens as every notice does
+ * (shared/answer-report.ts), handed-over work (shared/handoff.ts) or open decisions (shared/decision-report.ts). It opens as every notice does
  * (shared/message-sender.ts), so it is never read as the developer's own message, and its first line names where they
  * asked, so what the Assistant asks an agent next goes back there too (`noticeOrigin`).
  */
-export const NOTICE = { answer: "an answer for the developer", handoff: "about work you handed over" } as const;
+export const NOTICE = { answer: "an answer for the developer", handoff: "about work you handed over", decision: "open decisions for the developer" } as const;
 export function noticeHead(about: keyof typeof NOTICE, origin: RelayOrigin | null): string {
   const where = origin ? `on ${CHANNEL_NAMES[origin.channel]}${origin.thread ? ` in thread ${origin.thread}` : ""}` : "in this chat";
   return `Follow-up notice: ${NOTICE[about]}, asked ${where}:`;
@@ -27,6 +27,14 @@ const NOTICE_HEAD = new RegExp(`^Follow-up notice: (?:${Object.values(NOTICE).jo
 export function noticeOrigin(text: string): RelayOrigin | null {
   const m = NOTICE_HEAD.exec(text.trimStart()), channel = m?.[1] ? NAME_TO_CHANNEL.get(m[1]) : undefined;
   return channel ? { channel, ...(m![2] ? { thread: m![2] } : {}) } : null;
+}
+/** A notice's own line that names one question and Slack's thread it belongs to: what an agent wrote never starts a line. */
+export const threadLine = (question: string, thread: string | null) => `${question}${thread ? `, asked in thread ${thread}` : ""}:`;
+/** Every Slack thread a notice names: its first line's, and each question's. None for any other text. */
+export function noticeThreads(text: string): string[] {
+  const origin = noticeOrigin(text);
+  if (origin?.channel !== "slack") return [];
+  return [...new Set([...(origin.thread ? [origin.thread] : []), ...[...text.matchAll(/^Q\d+, asked in thread (\d+\.\d+):$/gm)].map(m => m[1]!)])];
 }
 /** How the Assistant answers there: the channel's send tool, in the thread they asked in, or its own reply in Paseo. */
 export const answerThere = (origin: RelayOrigin | null) => origin

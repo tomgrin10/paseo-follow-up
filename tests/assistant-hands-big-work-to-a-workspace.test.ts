@@ -125,6 +125,8 @@ test("Handoffs: the Assistant hears of the start, each new ask and the Done once
   await h.asked("ws-other", [{ id: "Q1", title: "Not ours" }]);
   assert.equal(told.filter(x => /asks the developer/.test(x.text)).length, 1, "one message per ask, none for other workspaces");
   assert.match(told[1].text, /Needs you; tell the developer .* Don't answer it yourself/);
+  assert.deepEqual(await h.originOf("ws-9"), { channel: "telegram" }, "its decisions go where the work was asked for");
+  assert.equal(await h.originOf("ws-other"), null);
   // A new worker reads the file: the Done is told once, and the start isn't told again.
   const again = make();
   await again.done("ws-9", "Archived 7 workspaces; 2 with open PRs left for you.");
