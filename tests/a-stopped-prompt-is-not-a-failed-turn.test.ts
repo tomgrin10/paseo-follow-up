@@ -86,10 +86,11 @@ async function watcher(t: { after(fn: () => unknown): void }, entries: TurnEntry
   q.queue.register("message", { resolve: async i => ({ target: { workspaceId: null, recipients: [i.ref.agentId!] } }), project: async i => { rows.set(i.id, undeliveredEntry(i, clock, "Ferry agent", null)); } });
   t.after(async () => { q.queue.stop(); await q.queue.flush(); });
   const time = { now: Date.parse(T0) };
-  const prompts = new StoppedPrompts({ entries: async () => entries, keyOf: () => "w1", park: i => q.queue.park(i), now: () => time.now });
+  const lost: [string, string[]][] = [];
+  const prompts = new StoppedPrompts({ entries: async () => entries, keyOf: () => "w1", park: i => q.queue.park(i), lost: async (id, items) => { lost.push([id, items.map(i => i.id)]); }, now: () => time.now });
   /** The incident: t1 is replaced by t2, whose end carries t1's error. */
   const replaced = async (gap = 200) => { prompts.turnStarted("main", "t1"); time.now += 3_000; await prompts.turnEnded("main", { kind: "canceled" }, "t1"); time.now += gap; prompts.turnStarted("main", "t2"); time.now += 9_000; return prompts.turnEnded("main", FAILED, "t2"); };
-  return { ...q, dir, rows, prompts, time, replaced };
+  return { ...q, dir, rows, lost, prompts, time, replaced };
 }
 const own = (patch: Partial<QueueItem>, at: string): QueueItem => ({ id: "answer:w1:Q4:m9", kind: "answer", key: "w1", ref: { agentId: "main" }, messageId: "m9", text: "Follow-up answer Q4: B, the night boat", by: "developer", priority: "now", state: "sent", images: [], envelope: { messageId: "m9", to: "main", at }, createdAt: at, ...patch } as QueueItem);
 
@@ -120,6 +121,15 @@ test("Follow-up's own answer that Paseo never recorded is known from its send, w
   const [item] = await f.replaced();
   assert.equal(item!.text, "Follow-up answer Q4: B, the night boat"); assert.equal(item!.by, "developer");
   assert.equal(f.prompts.held, 0, "its text is not kept once the turn ended");
+});
+
+for (const seen of ["recorded in the chat", "never recorded"] as const) test(`one send holding an answer and task updates, ${seen}: the answer gets the row, the updates go back to whoever sent them`, async t => {
+  const answer = "Follow-up answer Q4: B, the night boat", update = "Follow-up: 1 task was updated since you last heard:\n- Done: aaaaaaaa \"Paint the pier\"";
+  const f = await watcher(t, [...(seen === "never recorded" ? [] : [user("t1", envelopeText([answer, update]), "m9")]), user("t2", "Next"), said("t2")]);
+  f.prompts.sent([own({ text: answer }, T0), own({ id: "updates:w1:m9", kind: "updates", text: update, by: undefined }, T0)], "main");
+  const parked = await f.replaced();
+  assert.deepEqual(parked.map(i => [i.text, i.by, i.ref.alone]), [[answer, "developer", "1"]], "without the updates' words");
+  assert.deepEqual(f.lost, [["main", ["updates:w1:m9"]]]);
 });
 
 test("Resend goes out by itself: an answer due at the same time never turns a /command into plain words", async t => {

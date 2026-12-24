@@ -8,7 +8,7 @@ import { useRoutedRpc as useRpc } from "./fleet";
 import { useQueryClient } from "@tanstack/react-query";
 import type { Workspace } from "../shared/model";
 import { controlRpc, sendRpc } from "../shared/contracts";
-import { ALREADY_ON_IT, heldStrip, messageStrip, repairRows, shortTitle, type MessageStrip, type RepairRow } from "../shared/task-rows";
+import { ALREADY_ON_IT, heldStrip, messageStrip, ownerStrips, repairRows, shortTitle, type MessageStrip, type RepairRow } from "../shared/task-rows";
 import { SETTLE_REASON } from "../shared/send-decision";
 import { Button, Card, Chip, Switch, text, type Theme } from "./kit";
 import { usePagedList } from "./paged-list";
@@ -41,7 +41,7 @@ export function stripLine(s: MessageStrip): { lead: string; rest: string } {
 }
 
 /** Always the first row of Tasks while a message is queued or out. Preview and Send now are quiet; the normal case needs no click. */
-function StripRow({ strip, w, theme, compact, onPreview, openAgent }: { strip: MessageStrip; w: Workspace; theme: Theme; compact: boolean; onPreview: () => void; openAgent?: (agentId: string) => void }) {
+function StripRow({ strip, w, theme, compact, onPreview, openAgent }: { strip: MessageStrip; w: Workspace; theme: Theme; compact: boolean; onPreview?: () => void; openAgent?: (agentId: string) => void }) {
   const c = theme.colors; const t = text(c, compact);
   const send = useRpc(sendRpc); const cache = useQueryClient(); const toast = useToast();
   const [busy, setBusy] = useState(false);
@@ -60,7 +60,7 @@ function StripRow({ strip, w, theme, compact, onPreview, openAgent }: { strip: M
   return <View accessibilityRole="summary" style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 8, rowGap: 8, paddingHorizontal: compact ? 14 : 12, paddingVertical: compact ? 12 : 8, borderTopWidth: 1, borderTopColor: c.border, backgroundColor: c.surface1 }}>
     <Text style={[t.meta, { flexGrow: 1, flexShrink: 1, flexBasis: compact ? "80%" : 240, minWidth: 0 }]}><Text style={{ color: c.foreground, fontWeight: "500" }}>{line.lead}</Text>{line.rest}</Text>
     <View style={{ flexDirection: "row", gap: 8, marginLeft: "auto" }}>
-      {strip.phase === "queued" && <Button theme={theme} compact={compact} title="Preview" accessibilityLabel={`Preview the next message to ${strip.to}`} onPress={onPreview} />}
+      {strip.phase === "queued" && onPreview && <Button theme={theme} compact={compact} title="Preview" accessibilityLabel={`Preview the next message to ${strip.to}`} onPress={onPreview} />}
       {strip.phase === "queued" && strip.sendNow && <Button theme={theme} compact={compact} title="Send now" accessibilityLabel={`Send ${strip.what} to ${strip.to} now`} loading={busy} disabled={busy} onPress={() => void sendNow()} />}
       {strip.phase === "sent" && openAgent && <Button theme={theme} compact={compact} title="Open agent" accessibilityLabel={`Open ${strip.to}`} onPress={() => openAgent(strip.recipientId)} />}
     </View>
@@ -165,14 +165,17 @@ export function MessagesCard({ workspace: w, theme, compact, openAgent, now = Da
   const repairs = repairRows(w, 20, now);
   // A broken stack can hold hundreds of repairs: page them (client/paged-list.tsx), the strip stays on top.
   const page = usePagedList({ items: repairs.open, theme, compact, noun: "repairs" });
-  if (!strip && !repairs.open.length) return null;
+  // Repairs the PR's own agent has: a line each, with who and which PRs.
+  const owners = ownerStrips(w);
+  if (!strip && !repairs.open.length && !owners.length) return null;
   const repairRow = repairs.open.find(r => r.task.key === repair) ?? null;
   // The card's title and icon say what it is; the strip under it says to whom, how many, when and why.
   // Folded, the header says what is in the next message and where it stands ("2 repairs queued").
-  const folded = strip ? `${strip.what} ${strip.phase}` : `${repairs.open.length} repair${repairs.open.length === 1 ? "" : "s"} open`;
+  const folded = strip ?? (repairs.open.length ? null : owners[0]) ? `${(strip ?? owners[0]!).what} ${(strip ?? owners[0]!).phase}` : `${repairs.open.length} repair${repairs.open.length === 1 ? "" : "s"} open`;
   return <Card theme={theme} compact={compact} icon="Send" title="Messages to the agent" fold={{ id: "messages", summary: folded, label: folded }}>
     {strip && <StripRow strip={strip} w={w} theme={theme} compact={compact} onPreview={() => setPreview(true)} openAgent={openAgent} />}
     {held && <StripRow strip={held} w={w} theme={theme} compact={compact} onPreview={() => setPreview(true)} openAgent={openAgent} />}
+    {owners.map(s => <StripRow key={s.batchId} strip={s} w={w} theme={theme} compact={compact} openAgent={openAgent} />)}
     {page.shown.map(r => <RepairTaskRow key={r.task.key} row={r} w={w} theme={theme} compact={compact} onOpen={() => setRepair(r.task.key)} />)}
     {page.footer}
     <RepairSheet row={repairRow} w={w} strip={strip} theme={theme} compact={compact} onClose={() => setRepair(null)} />

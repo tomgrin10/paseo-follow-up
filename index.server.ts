@@ -1029,6 +1029,7 @@ export default function contribute(host: PluginServerContext) {
     entries: agentId => withDaemon(async client => (await client.fetchAgentTimeline(agentId, { direction: "tail", limit: 200, projection: "canonical", timeout: 10_000 })).entries as TurnEntry[]),
     keyOf: agentId => gateway.directory.cached(agentId)?.workspaceId ?? `agent:${agentId}`,
     park: item => queue.park(item),
+    lost: (agentId, items) => taskUpdates.neverRan(agentId, items),
   });
   // a-full-conversation-is-compacted-never-retried, and a-refused-message-is-told.
   const smartCompactions = () => readSharedJson(join(paseoHome, "plugin-data/smart-session/compactions.json"), raw => raw).catch(() => null);
@@ -5356,6 +5357,7 @@ export default function contribute(host: PluginServerContext) {
       await ready;
       if (stopped || loadError) return;
       await settled.catch(error => console.warn(`[follow-up] couldn't look up a stopped message: ${error instanceof Error ? error.message : String(error)}`));
+      if (event.outcome.kind !== "canceled") taskUpdates.turnEnded(event.agent.id, endedAt);
       // This turn goes on, so nothing failed: no hold, no stopped recovery, and an ask still waits for its answer.
       if (endsOnStoppedPrompt(event.outcome)) { gateway.markDirty(event.agent.id); return; }
       if (owedKept && event.agent.id === (await overseer?.state().catch(() => null))?.agentId)

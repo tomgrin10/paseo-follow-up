@@ -586,6 +586,8 @@ function currentWork(w) {
     // plugin's own tools, never record_answer. answeredThere: answered in that plugin's own UI, on its way to the agent.
     ...(w.outsideRun ? { outsideRun: outsideRunView(w.outsideRun, w.outsideAnswers) } : {}),
     nextMessage: w.nextMessageInfo ?? null, sending: w.sending ?? null, heldTasks: w.heldTasks ?? [],
+    // Repairs a PR's own agent has instead of you: don't fix them too. What its try leaves open comes to you.
+    ...(w.ownerRepairs?.some(r => ["queued", "sending", "sent"].includes(r.state)) ? { repairsWithTheirAgents: w.ownerRepairs.filter(r => ["queued", "sending", "sent"].includes(r.state)).map(r => ({ agentId: r.agentId, agent: r.title, state: r.state, tasks: r.tasks.map(t => t.title) })) } : {}),
     // The cards shown in this workspace's view (id, title, when, who); show_card {id} reads one back whole.
     ...(w.cards?.length ? { cards: w.cards } : {}),
     // GitHub budget low: Follow-up's PR reads wait until this time (null: they run); PR statuses are from the last read.

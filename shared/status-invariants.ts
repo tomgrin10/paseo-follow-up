@@ -34,6 +34,7 @@ import { freshPriorities, type Priority } from "./priorities";
 import { agentCard, automaticHold, batchView, finishLine, holdSuperseded } from "./status";
 import { agentAnswered, conditionId, isCapped, LIMIT_REASON, mainWait, NO_PROGRESS_CAP, PACED_REASON, paceExempt, personHeld, personPart, sendDecision, SETTLE_MS, stuckRepair, taskGone } from "./send-decision";
 import { sendingOf } from "./sending";
+import { ownerLine, ownerName, ownerRepairFor, ownerSent } from "./owner-line";
 import { messageStrip, obligationDelivery, repairRows } from "./task-rows";
 import { followUpObligations } from "./follow-up";
 import { changeRequestAnswer, reviewAsks as reviewAsksOf, someoneElses, threadsToFix as fixThreads } from "./pr-ownership";
@@ -63,7 +64,9 @@ import { fieldNotes, workspaceText } from "./agent-text.mjs";
 import { spinAngle, spinStart } from "./spin";
 import { linkify } from "./links";
 import { changeKey, changeOfUrl, plainChangeLink } from "./change-refs";
-import { questionText, repeatsTitle } from "./questions";
+import { questionState, questionText, repeatsTitle } from "./questions";
+import { isRepair } from "./send-words";
+import { shownTone } from "./overview-waits";
 import { estFormHeight, footPin, pinnedHeight, PIN_SHARE, questionLayout, questionColumns, MEASURE_PX, PANE_PX, WIDE_MIN, WIDE_READERS } from "./question-layout";
 import { refOf, prRef, refsIn } from "./forge";
 import { lazySchema } from "./lazy-schema";
@@ -87,7 +90,7 @@ function filterFixture(): HomeModel {
  */
 export type Invariant = { id: string; why: string; check(w: Workspace, now: number): string | null };
 
-const inFlight = (w: Workspace) => w.batches.some(b => ["sending", "sent"].includes(b.state));
+const inFlight = (w: Workspace) => w.batches.some(b => ["sending", "sent"].includes(b.state)) || !!w.ownerRepairs?.some(ownerSent);
 const lines = (w: Workspace, now: number) => [liveLine(w, now).text, agentCard(w, now)?.line ?? "", batchView(w, now)?.line ?? "", ...liveNeedItems(w, now).flatMap(i => [i.title, "blocker" in i ? i.blocker ?? "" : ""])];
 
 const keptList = lazySchema(() => z.array(listEntrySchema));
@@ -960,14 +963,39 @@ export const INVARIANTS: Invariant[] = [
   },
   {
     id: "on-it-means-sent", why: "2026-11-10 wks_4b27f268: \"Main agent is on it\" while the agent was idle and nothing had been sent",
-    check: (w, now) => { const card = agentCard(w, now); return card && /is on it$/.test(card.title) && !inFlight(w) ? card.title : null; },
+    check: (w, now) => { const card = agentCard(w, now); return card && /is on it$/.test(card.title) && !w.batches.some(b => ["sending", "sent"].includes(b.state)) ? card.title : null; },
   },
   {
     id: "sending-never-waits-on-you", why: "2026-11-10 wks_4b27f268: Home said \"Follow-up is fixing\" while it only waited on its own check; Q51 (2026-11-13): Sending holds only a message out with the agent or going out on its own, and a send that waits on you lives in Needs you only",
     check: (w, now) => {
       if (trackedGroup(w, now) !== "sending") return null;
+      if (ownerLine(w)) return null;
       const v = batchView(w, now);
       return v && (v.phase === "sent" || v.phase === "queued" && v.kind === "repairs" && v.waitingOn !== "you" && w.enable_auto_sends) ? null : `sending with ${v ? `${v.kind}/${v.phase}/${v.waitingOn}` : "no batch"}`;
+    },
+  },
+  {
+    id: "a-repair-with-the-prs-agent-reads-as-handled",
+    why: "Invariant 1225, review of its PR: with a repair queued for or out with the PR's own agent, the live line named the task, the stack bar and the headline showed the PR red as if nobody had it, and Home filed the workspace under Waiting. Every surface reads it as it reads a repair with the main agent (shared/owner-line.ts).",
+    check(w, now) {
+      const own = ownerLine(w);
+      if (!own || w.archived || !w.enable_tracking) return null;
+      for (const p of w.prs) {
+        if (ownerRepairFor(w, p.key) && shownTone(p, w, now) === "danger") return `${p.key} is red while ${own.to} has its repair`;
+      }
+      if (w.hold || summary(w, now).status === "done") return null;
+      const group = trackedGroup(w, now), live = liveLine(w, now).text;
+      if (!liveNeedItems(w, now).length && group !== "sending") return `"${own.line}" shown in ${group}`;
+      const said = [own.line, batchView(w, now)?.line].includes(live) || own.phase === "queued" && live === w.runtimeReason;
+      return said || w.questions.some(q => questionState(q) === "stopped") ? null : `"${own.line}" but the live line says "${live}"`;
+    },
+  },
+  {
+    id: "one-agent-per-pr",
+    why: "Invariant 1225, review of its PR: a PR's own agent got a new conflict while the main agent had the failed check it left open, so two agents worked on one branch. A PR's repairs are with one agent at a time.",
+    check(w) {
+      const main = w.batches.filter(b => ["pending", "sending", "sent", "uncertain"].includes(b.state)).flatMap(b => b.tasks).find(t => isRepair(t) && !!ownerRepairFor(w, t.target));
+      return main ? `${main.key} is in the main agent's message while ${ownerName(ownerRepairFor(w, main.target)!)} has a repair of that PR` : null;
     },
   },
   {

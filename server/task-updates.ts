@@ -35,6 +35,10 @@ export class TaskUpdates {
   private queue: MessageQueue | null = null;
   private lastPass = -Infinity;
   private running: Promise<void> | null = null;
+  /** Messages sent to a main agent whose turn hasn't ended yet: until it does, one may turn out never to have run. */
+  private sends = new Map<string, { item: string; workspaceId: string; keys: string[]; at: number }[]>();
+  /** The updates each workspace had at the last pass. The hook's list is written after the store, so it can still name one that was just replaced: its claim stays for one more pass. */
+  private listed = new Map<string, Set<string>>();
   /** Receipt changes, one at a time. */
   private tail: Promise<unknown> = Promise.resolve();
   readonly logPath: string;
@@ -61,18 +65,23 @@ export class TaskUpdates {
   private async pass(): Promise<void> {
     const mode = await this.deps.mode();
     for (const w of (await this.deps.snapshot()).workspaces) {
-      if (!safe(w.id) || !w.obligations.some(o => o.unheard)) continue;
+      if (!safe(w.id) || !w.obligations.some(o => o.unheard)) { this.listed.delete(w.id); continue; }
       if (mode === "off") { await this.deps.clear(w.id, null); continue; }
       if (!w.enable_tracking || w.archived) continue;
       const all = unheardUpdates(w);
       const hook = await this.hookReceipt(w.id);
+      const before = this.listed.get(w.id);
+      this.listed.set(w.id, new Set(all.map(u => u.key)));
       const claims = await this.change(w.id, c => {
         for (const [key, claim] of Object.entries(c.keys)) {
           // Heard and cleared, or a message that is gone without having been sent: not claimed any more.
-          if (!all.some(u => u.key === key) || claim.item && !this.queue?.get(claim.item)) delete c.keys[key];
+          if (!all.some(u => u.key === key) && !before?.has(key) || claim.item && !this.queue?.get(claim.item)) delete c.keys[key];
         }
       });
-      const heard = new Set(all.map(u => u.key).filter(k => hook?.said && Object.hasOwn(hook.said, k) || claims.keys[k]?.item === null));
+      // Another main agent now: the last one's turns say nothing about these any more.
+      for (const [agentId, sends] of this.sends) if (agentId !== w.mainAgentId && sends.some(s => s.workspaceId === w.id)) this.sends.delete(agentId);
+      const open = new Set((this.sends.get(w.mainAgentId) ?? []).flatMap(s => s.keys));
+      const heard = new Set(all.map(u => u.key).filter(k => hook?.said && Object.hasOwn(hook.said, k) || claims.keys[k]?.item === null && !open.has(k)));
       if (heard.size) await this.deps.clear(w.id, heard);
       const fresh = freshUpdates(all, hook, claims);
       const heardAt = Math.max(...[hook?.at, claims.at].map(t => t ? Date.parse(t) : 0));
@@ -175,7 +184,26 @@ export class TaskUpdates {
       for (const [k, v] of Object.entries(c.keys)) if (v.item === item.id) { mine.push(k); if (sent) c.keys[k] = { at: this.iso(), item: null }; else delete c.keys[k]; }
       if (sent && mine.length) c.at = this.iso();
     });
+    if (sent && mine.length) {
+      const agentId = item.ref.agentId!;
+      this.sends.set(agentId, [...(this.sends.get(agentId) ?? []), { item: item.id, workspaceId: item.ref.workspaceId!, keys: mine, at: this.now() }]);
+    }
     if (sent && mine.length) await this.log({ dryRun: false, how: "idle", workspaceId: item.ref.workspaceId!, agentId: item.ref.agentId!, keys: mine, text: item.text });
+  }
+
+  /**
+   * Messages that reached `agentId` and were stopped before they ran (server/stopped-prompts.ts): their updates are
+   * unheard again, so they go with whatever it hears next. Their marks are still there: `pass` keeps them until then.
+   */
+  async neverRan(agentId: string, items: readonly { id: string }[]): Promise<void> {
+    for (const s of this.sends.get(agentId) ?? []) if (items.some(i => i.id === s.item)) await this.change(s.workspaceId, c => {
+      for (const k of s.keys) if (c.keys[k]?.item === null) delete c.keys[k];
+    });
+  }
+  /** A turn of `agentId` ended other than by a cancel, at `at`: what was sent before that was heard, but for `neverRan`. */
+  turnEnded(agentId: string, at: number): void {
+    const later = (this.sends.get(agentId) ?? []).filter(s => s.at > at);
+    if (later.length) this.sends.set(agentId, later); else this.sends.delete(agentId);
   }
 
   /** Receipts the updates this text named as heard, and logs them. */

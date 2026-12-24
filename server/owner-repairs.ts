@@ -1,0 +1,95 @@
+import type { State, Task, Workspace } from "../shared/model";
+import type { QueueItem } from "../shared/queue";
+import { ownerRepairMessage, prAgents, type RepairAgent } from "../shared/owner-repairs";
+import { conditionId } from "../shared/send-decision";
+import type { MessageQueue, Resolution } from "./message-queue";
+import { messageText, openTasks, type TaskWording } from "./tasks";
+
+const itemId = (workspaceId: string, id: string) => `pr-repair:${workspaceId}:${id}`;
+
+/**
+ * Sends a repair to the PR's own agent (shared/owner-repairs.ts has the rule and the record, Workspace.ownerRepairs).
+ * The message is checked again when it goes: anything that changed takes it off the queue, and the next pass plans anew.
+ */
+export class OwnerRepairs {
+  private queue: MessageQueue | null = null;
+  constructor(private deps: {
+    snapshot: () => Promise<State>;
+    mutate: (workspaceId: string, work: (w: Workspace) => void) => Promise<unknown>;
+    agent: (agentId: string) => Promise<RepairAgent | null>;
+    /** Auto-send is held everywhere, or the engine stopped. */
+    held: () => boolean;
+    wording: () => TaskWording;
+    now: () => number;
+  }) {}
+
+  onQueue(workspaceId: string, id: string): boolean {
+    const item = this.queue?.get(itemId(workspaceId, id));
+    // "sent" too: the queue says it a moment before the record does.
+    return !!item && ["queued", "sending", "uncertain", "sent"].includes(item.state);
+  }
+
+  /** Its message waits on the queue: nothing went out yet. */
+  unsent(workspaceId: string, id: string): boolean { return this.queue?.get(itemId(workspaceId, id))?.state === "queued"; }
+
+  /** Puts a queued repair on the queue. It is `sending` from here: the plan no longer edits it. */
+  async send(workspaceId: string, id: string): Promise<void> {
+    if (!this.queue) return;
+    const w = await this.workspace(workspaceId), r = w?.ownerRepairs?.find(r => r.id === id);
+    if (!w || r?.state !== "queued") return;
+    this.queue.enqueue({ id: itemId(workspaceId, id), kind: "pr-repair", key: workspaceId, ref: { workspaceId, repairId: id, agentId: r.agentId },
+      messageId: `pr-repair-${id}`, text: this.text(w, r), priority: "idle", state: "queued" });
+    await this.deps.mutate(workspaceId, w => { const r = w.ownerRepairs?.find(r => r.id === id); if (r?.state === "queued") r.state = "sending"; });
+  }
+
+  attachQueue(queue: MessageQueue): void {
+    this.queue = queue;
+    queue.register("pr-repair", { resolve: item => this.resolve(item), project: item => this.project(item), beforeResend: item => this.moved(item) });
+  }
+
+  private async workspace(id: string): Promise<Workspace | undefined> { return (await this.deps.snapshot()).workspaces.find(w => w.id === id); }
+  private text(w: Workspace, r: { agentId: string; tasks: Task[] }): string { return ownerRepairMessage(w, r, messageText(w, { tasks: r.tasks })); }
+
+  /** Why the message no longer goes, or null. */
+  private async moved(item: QueueItem): Promise<string | null> {
+    const w = await this.workspace(item.ref.workspaceId!), r = w?.ownerRepairs?.find(r => r.id === item.ref.repairId);
+    if (!w || !r) return "The repair is gone.";
+    if (r.state === "returned" || r.state === "done") return "The main agent has it now.";
+    if (!w.enable_tracking || w.archived || w.hold || !w.enable_auto_sends || this.deps.held()) return "Auto-send is off or paused here.";
+    const owners = prAgents(w);
+    if (r.tasks.some(t => owners.get(t.target) !== r.agentId)) return "The PR has another agent now.";
+    const open = new Set(openTasks(w, this.deps.now(), this.deps.wording()).map(conditionId));
+    return r.tasks.every(t => open.has(conditionId(t))) ? null : "GitHub shows something else now.";
+  }
+
+  private async resolve(item: QueueItem): Promise<Resolution> {
+    // The agent runs in whatever workspace it was started in, so none is asked for.
+    const target = { target: { workspaceId: null, recipients: [item.ref.agentId!] } };
+    // Sent already, maybe: only the arrival check decides (a-message-is-saved-before-sent-and-arrives-once).
+    if (item.state !== "queued") return target;
+    let agent: RepairAgent | null;
+    try { agent = await this.deps.agent(item.ref.agentId!); }
+    catch { return { defer: "Paseo unreachable" }; }
+    const why = await this.moved(item);
+    if (why) return { cancel: why };
+    if (!agent) return { cancel: UNAVAILABLE };
+    if (agent.busy) return { defer: "waits for the agent's turn to end" };
+    const w = await this.workspace(item.ref.workspaceId!), r = w?.ownerRepairs?.find(r => r.id === item.ref.repairId);
+    if (w && r) item.text = this.text(w, r);
+    return target;
+  }
+
+  private async project(item: QueueItem): Promise<void> {
+    if (!["sent", "failed", "cancelled"].includes(item.state)) return;
+    const at = new Date(this.deps.now()).toISOString();
+    await this.deps.mutate(item.ref.workspaceId!, w => {
+      const r = w.ownerRepairs?.find(r => r.id === item.ref.repairId);
+      if (!r || !["queued", "sending"].includes(r.state)) return;
+      if (item.state === "sent") { r.state = "sent"; r.sentAt = r.activityAt = at; return; }
+      // Its agent can't take it: the main agent's from now on. Anything else that changed is planned anew.
+      if (item.state === "failed" || item.reason === UNAVAILABLE) { r.state = "returned"; r.settledAt = at; }
+      else w.ownerRepairs = w.ownerRepairs!.filter(x => x !== r);
+    });
+  }
+}
+const UNAVAILABLE = "The PR's agent isn't available, so the main agent gets it.";
