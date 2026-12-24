@@ -1,1 +1,0 @@
-- An agent whose role or PR workflow changed just before a Follow-up update now gets its new instructions. Before, they could be marked as delivered without reaching it.
