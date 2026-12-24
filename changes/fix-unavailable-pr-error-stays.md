@@ -1,0 +1,1 @@
+- When GitHub no longer finds a pull request, Follow-up keeps saying when it last checked it, instead of only for a moment after each try.

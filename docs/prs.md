@@ -433,7 +433,8 @@ stand in instead of errors.
   flight per token. Every failed read is logged (`[follow-up] GitHub read failed: <repo> HTTP <status>: …`).
 - **Never blanks a known PR.** Any failed read (a limit, a timeout, a 5xx) keeps each PR's last known status: the last
   observation, else the stored snapshot (after a restart nothing is in memory). Only a PR never read says why it has
-  none (invariant `a-github-limit-never-blanks-a-known-pr`, `tests/github-rate-limit.test.ts`). 2026-11-12: the
+  none (invariant `a-github-limit-never-blanks-a-known-pr`, `tests/github-rate-limit.test.ts`). A PR GitHub answers it
+  can't find keeps that error beside its last status until a read works, between tries too. 2026-11-12: the
   account's GraphQL budget ran out, GitHub answered `RATE_LIMIT`, and every PR on it showed Unknown.
 - **Merged (and closed) is final.** A merged or closed PR with a known status isn't read again, not even on a cold start (closed joined merged on 2026-11-19: closed PRs were re-read every minute forever), and not
   on a Refresh either (2026-12-16, `a-full-read-never-bursts`): its deploy status comes from the deploy check, not from this read. A

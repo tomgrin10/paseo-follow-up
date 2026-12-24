@@ -154,6 +154,23 @@ test("a partial GraphQL response fails only the PRs its errors point at", async 
   assert.equal(observed.get(prs[2].key)!.error, null);
 });
 
+test("a known PR GitHub no longer finds keeps saying so between its tries, and stops once it's found", async () => {
+  let now = clock;
+  const { rows, prs } = fleet(1, 1);
+  const f = fakeGithub(rows);
+  const github = new Github(undefined, undefined, undefined, f.api, () => now);
+  prs[0].snapshot = (await github.observe(prs)).get(prs[0].key)!.snapshot;
+  rows.get(prs[0].key)!.missing = true; now += TICK_MS;
+  assert.match((await github.observe(prs, { fresh: new Set([prs[0].key]), background: true })).get(prs[0].key)!.error!, /PR unavailable/);
+  // The next pass comes before the next try: nothing is read, and the error stays beside the last known status.
+  const reads = f.calls.graphql; now += 1_000;
+  const between = (await github.observe(prs, { background: true })).get(prs[0].key)!;
+  assert.equal(f.calls.graphql, reads, "no read between tries");
+  assert.equal(between.snapshot?.state, "OPEN"); assert.match(between.error ?? "", /PR unavailable/);
+  rows.get(prs[0].key)!.missing = false; now += POLL_IDLE_MS;
+  assert.equal((await github.observe(prs, { background: true })).get(prs[0].key)!.error, null);
+});
+
 test("rules that don't come back whole fall back to one REST read per branch per TTL", async () => {
   let now = clock;
   const { rows, prs } = fleet(3, 1, () => ({ base: "release", rules: "error" }));
