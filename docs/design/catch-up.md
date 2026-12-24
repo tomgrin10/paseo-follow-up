@@ -213,7 +213,7 @@ the mode is on screen, ⌘⇧K stays Search from anywhere, and nothing takes a m
 
 ## The picks
 
-Tom, 2026-11-17:
+The maintainer, 2026-11-17:
 
 1. **Name: Catch up.** "people know the name". Home "Catch up · 17 asks", ⌘K "Follow-up: Catch up on what needs you",
    progress "Catch up 3 of 17", finished "All caught up". The Home button's accessible name and tooltip say the number

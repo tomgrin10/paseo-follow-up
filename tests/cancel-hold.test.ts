@@ -10,24 +10,24 @@ const at = new Date(clock).toISOString();
 const main = () => ({ ...workspace({ id: "w1", mainAgentId: "main" }) }) as Workspace;
 
 /**
- * 2026-11-11, wks_5dfd3a653ad3c305 (main agent 37bc4ab1): Smart Session's queued /compact ran as turn …-3. An agent's
+ * 2026-11-11, wks_1111111111111111 (main agent aaaaaaaa): Smart Session's queued /compact ran as turn …-3. An agent's
  * notification arrived 10 ms later, Paseo replaced the turn ("Compaction canceled.", outcome reason "Interrupted") and
  * started turn …-5. Follow-up read the cancel as the developer pressing Stop and held auto-sends until Resume.
  */
 const live = {
   hold: interruptionHold("canceled"),
-  interruption: { turnId: "foreground-turn-46063a91-6bed-4356-ad05-22718d502be0-3", at: "2026-11-11T11:27:10.646Z", kind: "canceled" as const, agentId: "main" },
+  interruption: { turnId: "foreground-turn-00000000-0000-4000-8000-000000000001-3", at: "2026-11-11T11:27:10.646Z", kind: "canceled" as const, agentId: "main" },
 };
 
 test("the replaced compaction's Stop hold lifts on the main agent's next turn", () => {
   const w = { ...main(), ...live };
-  assert.equal(holdSuperseded(w, { agentId: "main", turnId: "autonomous-turn-46063a91-6bed-4356-ad05-22718d502be0-5" }), true);
-  if (holdSuperseded(w, { agentId: "main", turnId: "autonomous-turn-46063a91-6bed-4356-ad05-22718d502be0-5" })) liftHold(w);
+  assert.equal(holdSuperseded(w, { agentId: "main", turnId: "autonomous-turn-00000000-0000-4000-8000-000000000001-5" }), true);
+  if (holdSuperseded(w, { agentId: "main", turnId: "autonomous-turn-00000000-0000-4000-8000-000000000001-5" })) liftHold(w);
   assert.equal(w.hold, null);
-  assert.deepEqual(holdViolations({ ...main(), ...live }, "autonomous-turn-46063a91-6bed-4356-ad05-22718d502be0-5").map(v => v.id), ["automatic-hold-is-not-stale"]);
+  assert.deepEqual(holdViolations({ ...main(), ...live }, "autonomous-turn-00000000-0000-4000-8000-000000000001-5").map(v => v.id), ["automatic-hold-is-not-stale"]);
 });
 
-test("a hold from before Follow-up recorded the interruption (wks_e68ccc7b52c57d1f) lifts on a main-agent turn", () => {
+test("a hold from before Follow-up recorded the interruption (wks_3333333333333333) lifts on a main-agent turn", () => {
   const w = { ...main(), hold: interruptionHold("canceled"), interruption: undefined };
   assert.equal(holdSuperseded(w, { agentId: "main", turnId: null }), false, "no turn running: nothing says the agent resumed");
   assert.equal(holdSuperseded(w, { agentId: "helper", turnId: "t2" }), false, "another agent's turn is not the main agent resuming");
@@ -84,7 +84,7 @@ test("only-a-stop-holds: a workspace never holds for a cancel that wasn't the de
 });
 
 /**
- * 2026-11-12 08:06, wks_5dfd3a653ad3c305: Smart Session delivered a /compact (queue item settled 08:06:23.965) and a
+ * 2026-11-12 08:06, wks_1111111111111111: Smart Session delivered a /compact (queue item settled 08:06:23.965) and a
  * second one replaced it 22 ms later ("Compaction canceled."). The canceled turn's prompt need not be in the timeline
  * tail when its end is handled, and the replacing turn may not have started yet: Smart Session's own queue says a
  * /compact was just delivered, so the cancel is the compaction's, never the developer's Stop.

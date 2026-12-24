@@ -36,7 +36,7 @@ test("optional CI failures are visible without implying required CI failed or sc
       assert.deepEqual(tasksFor(workspace({ prs: [required] })).map(t => t.title), ["Fix required checks on example/app#1: Required test"]);
     }
   }
-  const bad = pr({ stack: "Failing CI", snapshot: snapshot({ otherFailedChecks: ["backend-prek"] }) });
+  const bad = pr({ stack: "Failing CI", snapshot: snapshot({ otherFailedChecks: ["unit-tests"] }) });
   const good = pr({ stack: "Passing CI", snapshot: snapshot({ reviewDecision: "APPROVED" }) });
   assert.deepEqual(orderedStacks([good, bad]).map(s => s.name), ["Failing CI", "Passing CI"]);
 });

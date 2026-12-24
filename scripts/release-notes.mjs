@@ -344,7 +344,7 @@ export async function release(version, date, allowEmpty, { since = null, allowFe
   let changelog = await readFile(CHANGELOG, "utf8");
   const pending = await fragments();
   const patchProblem = allowFeatures ? null : featuresInPatch(version, pending.map(f => f.name));
-  if (patchProblem) throw new Error(`${patchProblem} (--allow-features only with Tom's OK for a patch.)`);
+  if (patchProblem) throw new Error(`${patchProblem} (--allow-features only with the maintainer's OK for a patch.)`);
   const bullets = pending.flatMap(f => f.bullets);
   for (const b of bullets) { const p = lintBullet(b); if (p.length) throw new Error(`${p.join(", ")}: ${b}`); }
   const lines = changelog.split("\n");
@@ -382,7 +382,7 @@ if (isMain) {
     if (args.includes("--next-version")) {
       const tags = spawnSync("git", ["tag", "--list", "v*"], { cwd: ROOT, encoding: "utf8" });
       const { last, version, reason } = nextVersion(await readFile(CHANGELOG, "utf8"), (await fragments()).map(f => f.name), tags.status === 0 ? tags.stdout.split("\n").filter(Boolean) : null);
-      console.log(`${version}  (${reason}; last stable ${last}. A major is Tom's call. A minor or major ships only after Tom approves its notes in an rc; a patch needs no ask. See docs/releasing.md "Permission".)`);
+      console.log(`${version}  (${reason}; last stable ${last}. A major is the maintainer's call. A minor or major ships only after the maintainer approves its notes in an rc; a patch needs no ask. See docs/releasing.md "Permission".)`);
     } else if (args.includes("--fix-counts")) {
       const { changelog, fixed } = recount(await readFile(CHANGELOG, "utf8"));
       if (fixed.length) await writeFile(CHANGELOG, changelog);

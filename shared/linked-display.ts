@@ -211,8 +211,8 @@ export const LINKED_EMPTY = "Nothing linked yet. Agents link the issues and thre
 /** An item as Home's search index needs it. */
 export type LinkedSearchItem = { key: string; kind: LinkedKind; title: string | null };
 /**
- * The text a linked item is searched by and shown as on the result's second line ("Linked · ACME-1312 Vendor sync drops
- * SCIM groups"). Keys that are URLs or Slack ids are never shown; the title stands in.
+ * The text a linked item is searched by and shown as on the result's second line ("Linked · ACME-2468 Parcel sync drops
+ * moss pots"). Keys that are URLs or Slack ids are never shown; the title stands in.
  */
 export function linkedSearchText(i: LinkedSearchItem): string | null {
   if (i.kind === "linear" || i.kind === "issue") return i.title ? `${i.key} ${i.title}` : i.key;

@@ -818,10 +818,10 @@ test("Follow-up events: red CI per head SHA, threads, conflicts and merges, supp
 // Sender classification (§2.4): one fixture per sender.
 const NOW = Date.parse(T0);
 const sources = (patch: Partial<Sources> = {}): Sources => ({ ledger: async () => [], defer: async () => false, session: async () => false, schedule: async () => false, ...patch });
-test("classifier: the developer typing in the app is Tom", async () => {
+test("classifier: a message typed in the app is the developer's", async () => {
   assert.equal(await classify({ text: "Looks good, also handle empty filters", messageId: "u1" }, "a1", NOW, sources()), "tom");
 });
-test("classifier: an agent envelope is the orchestrator, not Tom", async () => {
+test("classifier: an agent envelope is the orchestrator, not the developer", async () => {
   assert.equal(await classify({ text: '<paseo-system version="1" kind="agent-message" source-agent-id="x" message-id="m">\nDo the thing\n</paseo-system>' }, "a1", NOW, sources()), "agent");
   assert.equal(await classify({ text: '<paseo-system version="1" kind="agent-notification" message-id="m">\nChild finished\n</paseo-system>' }, "a1", NOW, sources()), "agent");
 });

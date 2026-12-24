@@ -218,7 +218,7 @@ A live note about an issue (`match.issue`) that has no workspace (invariant 95's
 The brief's "Since" block is one block for every source (design §8): "Since Friday · Dana, your Linear queue". Against
 the brief's own stored point (a-change-is-against-what-you-last-saw), Compass's lines (`compassSince`) come first:
 workspaces it heard about (at most 3, with the quote), what went to Needs you (named once, no second Start…), other
-suggestions (at most 2, with Dispatch's actions), then the queue's changes, then notes dropped ("Dana dropped Okta SSO"),
+suggestions (at most 2, with Dispatch's actions), then the queue's changes, then notes dropped ("Dana dropped Fern catalog"),
 "N notes aren't on any workspace" and a failed read. The same lines lead the daily message's Since yesterday
 ([morning-brief.md](morning-brief.md#the-daily-message)).
 

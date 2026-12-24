@@ -45,7 +45,7 @@ test("one-ask-one-item: a task that asks the developer to do something gets a Do
 
 test("one-ask-one-item: what a task asks for is read from the ask unless the agent says (need)", () => {
   assert.equal(taskNeed(ACTION), "action");
-  assert.equal(taskNeed("Approve the vendor contract in the portal"), "action", "something to do, no question");
+  assert.equal(taskNeed("Approve the parcel contract in the portal"), "action", "something to do, no question");
   assert.equal(taskNeed("Can the migration run during Thursday's 22:00 window?"), "decision");
   assert.equal(taskNeed("Which region should the replica live in?"), "decision");
   assert.equal(taskNeed("Share the deck with the board?"), "decision", "a question about doing something is still a question");

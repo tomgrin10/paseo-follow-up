@@ -70,24 +70,24 @@ test("Follow every workspace is on by default: discovery follows any project's n
 
 function fixture() {
   const tracked = [
-    ws("okta", { title: "Okta SCIM sync", prs: [pr({ key: "acme/app#1402", number: 1402, stack: "feat/okta-scim", snapshot: snapshot({ title: "Add SCIM provisioning for Okta" }) })] }),
-    ws("globex", { title: "Fix ACME-1312 Globex custom status approvals", updatedAt: at(10) }),
-    ws("billing", { title: "Billing cleanup", goal: "Ask finance about okta invoices" }),
+    ws("fern", { title: "Fern moss sync", prs: [pr({ key: "acme/app#7002", number: 7002, stack: "feat/fern-moss", snapshot: snapshot({ title: "Add Moss provisioning for Fern" }) })] }),
+    ws("globex", { title: "Fix ACME-2468 Globex sticker colour picker", updatedAt: at(10) }),
+    ws("billing", { title: "Billing cleanup", goal: "Ask finance about fern invoices" }),
   ];
-  const paseo = [lite("okta", { name: "Okta SCIM sync", branch: "feat/okta-scim" }), lite("globex", { name: "Fix ACME-1312 Globex custom status approvals", branch: "tom/acme-1312-globex" }),
-    lite("billing", { name: "Billing cleanup", branch: "chore/billing" }), lite("ramp", { name: "Ramp export", branch: "feat/okta-adjacent", project: "ledger" })];
+  const paseo = [lite("fern", { name: "Fern moss sync", branch: "feat/fern-moss" }), lite("globex", { name: "Fix ACME-2468 Globex sticker colour picker", branch: "tom/acme-2468-globex" }),
+    lite("billing", { name: "Billing cleanup", branch: "chore/billing" }), lite("ramp", { name: "Ramp export", branch: "feat/fern-adjacent", project: "ledger" })];
   const model = buildHome({ rows: [], tracked, paseo, now: NOW });
-  const archived = [listEntry(ws("gone", { title: "Okta legacy connector", archived: true }))].filter(isArchivedEntry);
+  const archived = [listEntry(ws("gone", { title: "Fern legacy connector", archived: true }))].filter(isArchivedEntry);
   const docs = homeSearchDocs({ model, paseo, tracked, archived, agents: [{ id: "sub", title: "Write the SAML adapter", workspaceId: "billing" }] });
   return { index: indexDocs(docs), model };
 }
 const keys = (q: string) => { const { index } = fixture(); return search(index, q, NOW).map(h => h.key); };
 
 test("search matches name, branch, PR number and title, Linear keys, agents and project, token-based and case-insensitive", () => {
-  assert.equal(keys("scim okta")[0], "ws:okta", "tokens in any order");
-  assert.equal(keys("#1402")[0], "ws:okta"); assert.equal(keys("1402")[0], "ws:okta");
-  assert.equal(keys("provisioning")[0], "ws:okta", "PR title");
-  assert.equal(keys("ACME-1312")[0], "ws:globex"); assert.equal(keys("acme 1312")[0], "ws:globex");
+  assert.equal(keys("moss fern")[0], "ws:fern", "tokens in any order");
+  assert.equal(keys("#7002")[0], "ws:fern"); assert.equal(keys("7002")[0], "ws:fern");
+  assert.equal(keys("provisioning")[0], "ws:fern", "PR title");
+  assert.equal(keys("ACME-2468")[0], "ws:globex"); assert.equal(keys("acme 2468")[0], "ws:globex");
   assert.equal(keys("chore/billing")[0], "ws:billing", "branch");
   assert.equal(keys("saml adapter")[0], "ws:billing", "a subagent's title");
   assert.deepEqual(keys("ledger"), ["ws:ramp"], "project");
@@ -97,25 +97,25 @@ test("search matches name, branch, PR number and title, Linear keys, agents and 
 });
 
 test("search ranks the name above branch and PR above the ask, keeps archived last, and forgives one typo", () => {
-  const order = keys("okta");
-  assert.equal(order[0], "ws:okta", "name match first");
+  const order = keys("fern");
+  assert.equal(order[0], "ws:fern", "name match first");
   assert.ok(order.indexOf("ws:ramp") < order.indexOf("ws:billing"), "branch beats the goal");
   assert.equal(order.at(-1), "ws:gone", "archived at the bottom");
-  assert.equal(keys("otka scim")[0], "ws:okta", "swapped letters");
+  assert.equal(keys("fren moss")[0], "ws:fern", "swapped letters");
   assert.equal(keys("glovex")[0], "ws:globex", "one substitution");
-  assert.equal(withinOneEdit("okta", "otka"), true); assert.equal(withinOneEdit("okta", "orca"), false);
-  assert.equal(tokenMatch("ok", "okta") > tokenMatch("okt", "lookta"), true);
+  assert.equal(withinOneEdit("fern", "fren"), true); assert.equal(withinOneEdit("fern", "farm"), false);
+  assert.equal(tokenMatch("fe", "fern") > tokenMatch("fer", "lofern"), true);
 });
 
 test("results highlight the title or say where they matched, and providers list in order", () => {
   const { index } = fixture();
-  const [hit] = search(index, "scim", NOW);
+  const [hit] = search(index, "moss", NOW);
   assert.deepEqual(hit.titleRanges, [[5, 9]]); assert.equal(hit.via, null);
   const [branch] = search(index, "chore", NOW);
   assert.equal(branch.via?.field, "branch"); assert.deepEqual(branch.via?.ranges, [[0, 5]]);
   const overseer: OmniboxProvider = { id: "overseer", results: q => [{ provider: "overseer", key: `ask:${q}`, hit: { key: "ask", title: `Ask: ${q}`, group: "needs", score: 0, titleRanges: [], via: null } }] };
-  const rows = omniboxResults([workspaceProvider(index, NOW), overseer], "1402");
-  assert.equal(rows[0].key, "ws:okta"); assert.equal(rows.at(-1)!.provider, "overseer");
+  const rows = omniboxResults([workspaceProvider(index, NOW), overseer], "7002");
+  assert.equal(rows[0].key, "ws:fern"); assert.equal(rows.at(-1)!.provider, "overseer");
 });
 
 /**
@@ -124,7 +124,7 @@ test("results highlight the title or say where they matched, and providers list 
  */
 test("the sidebar filter and Home's search return the same rows in the same order", () => {
   const { index } = fixture();
-  for (const q of ["okta", "1402", "acme-1312", "saml", "chore", "legacy connector", "nothing-like-this"]) {
+  for (const q of ["fern", "7002", "acme-2468", "saml", "chore", "legacy connector", "nothing-like-this"]) {
     const home = omniboxResults([workspaceProvider(index, NOW)], q).map(r => r.key);
     assert.deepEqual(homeSearchResults(index, q, { now: NOW }).map(r => r.key), home, `"${q}": Home's rows, Home's order`);
   }
@@ -146,15 +146,15 @@ test("excerpt never starts inside an id, and keeps the match visible", () => {
 
 test("rowHit: the match is highlighted where the row shows it, or named as line 2 when it doesn't", () => {
   const { index } = fixture();
-  const [scim] = search(index, "scim", NOW);
-  assert.deepEqual(rowHit(scim, { title: "Okta SCIM sync" }).titleRanges, [[5, 9]], "title words in place");
+  const [moss] = search(index, "moss", NOW);
+  assert.deepEqual(rowHit(moss, { title: "Fern moss sync" }).titleRanges, [[5, 9]], "title words in place");
   const [branch] = search(index, "chore", NOW);
   const hit = rowHit(branch, { title: "Billing cleanup", line: "" });
   assert.equal(hit.via?.field, "branch", "a hidden field becomes line 2");
   const ask = { key: "k", title: "Billing retries", group: "needs" as const, score: 1, titleRanges: [], via: { field: "ask" as const, text: "Pick whether declined cards retry", ranges: [[28, 33]] as [number, number][] } };
   const inPlace = rowHit(ask, { title: "Billing retries", line: "Pick whether declined cards retry" });
   assert.deepEqual(inPlace.lineRanges, [[28, 33]]); assert.equal(inPlace.via, null, "the ask the row shows is highlighted there, not repeated");
-  const agent = rowHit({ ...ask, title: "Okta SCIM sync › Reviewer", titleRanges: [[17, 25]], via: null }, { title: "Okta SCIM sync", agent: "Reviewer" });
+  const agent = rowHit({ ...ask, title: "Fern moss sync › Reviewer", titleRanges: [[17, 25]], via: null }, { title: "Fern moss sync", agent: "Reviewer" });
   assert.deepEqual(agent.agentRanges, [[0, 8]]); assert.deepEqual(agent.titleRanges, []);
 });
 
@@ -208,20 +208,20 @@ test("fresh priorities rank Needs you but never above a blocking ask; stale ones
 });
 
 test("set_priorities plans first, then stores what it showed", async () => {
-  const state: State = { version: 1, workspaces: [ws("okta", { title: "Okta SCIM sync" })] };
+  const state: State = { version: 1, workspaces: [ws("fern", { title: "Fern moss sync" })] };
   const stored: Priority[][] = [];
   const actions = new AgentActions({ store: { snapshot: async () => state, mutate: async fn => fn(state) }, prActions: {} as never, engine: {} as never,
     inbox: { list: async () => ({ enabled: true, rows: [] }), act: async () => ({ results: [] }), noteAction: async () => {} },
     priorities: { write: async (batch, replace) => { stored.push(batch); assert.equal(replace, false); return batch; } }, now: () => NOW });
   const plan = await actions.run("ranker", "set_priorities", { priorities: [
-    { workspace: "Okta SCIM sync", score: 80, reason: "Blocks the Okta launch", sources: [{ kind: "linear", label: "ACME-1402" }] },
+    { workspace: "Fern moss sync", score: 80, reason: "Blocks the Fern launch", sources: [{ kind: "linear", label: "ACME-7002" }] },
     { workspace: "nope", score: 10, reason: "x" },
   ] }) as { planId: string; rows: { workspaceId: string | null; blockers: string[] }[] };
-  assert.equal(plan.rows[0].workspaceId, "okta"); assert.equal(plan.rows[1].blockers.length, 1); assert.equal(stored.length, 0);
-  await assert.rejects(actions.run("ranker", "set_priorities", { priorities: [{ workspace: "okta", score: 101, reason: "x" }] }));
-  await assert.rejects(actions.run("ranker", "set_priorities", { priorities: [{ workspace: "okta", score: 1, reason: "two\nlines" }] }));
+  assert.equal(plan.rows[0].workspaceId, "fern"); assert.equal(plan.rows[1].blockers.length, 1); assert.equal(stored.length, 0);
+  await assert.rejects(actions.run("ranker", "set_priorities", { priorities: [{ workspace: "fern", score: 500, reason: "x" }] }));
+  await assert.rejects(actions.run("ranker", "set_priorities", { priorities: [{ workspace: "fern", score: 1, reason: "two\nlines" }] }));
   const done = await actions.run("ranker", "set_priorities", { confirm: true, planId: plan.planId }) as { stored: number };
-  assert.equal(done.stored, 1); assert.equal(stored[0][0].workspaceId, "okta"); assert.equal(stored[0][0].by, "agent:ranker");
+  assert.equal(done.stored, 1); assert.equal(stored[0][0].workspaceId, "fern"); assert.equal(stored[0][0].by, "agent:ranker");
 });
 
 // ---------- status at a glance ----------

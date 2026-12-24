@@ -5,29 +5,32 @@ import { join } from "node:path";
 import { FORWARD_PREFIX, FORWARD_PREFIXES, forwardText, isForwarded } from "../shared/overseer";
 
 // Follow-up is a public plugin: what it says to agents, models and the developer never names one person. Comments may
-// (they record who asked for what); prompts, prefixes, tool descriptions, receipts and UI copy may not.
+// (they record who asked for what); prompts, prefixes, tool descriptions, receipts and UI copy may not,
+// and neither may a test's example or a doc.
 const ROOT = join(import.meta.dirname, "..");
 const DENY = /\b(Tom|Tom's|Gringauz)\b/; // the repository owner's handle in its URL is an identity, not prose
-// The only allowed occurrence: the earlier forward prefix, kept so old transcripts are still recognised.
-const LEGACY = ['"From Tom via Overseer:"'];
+// The only allowed occurrence: the earlier forward prefix, kept so old transcripts are still recognised, and only where it is.
+const LEGACY = "From Tom via Overseer:";
+const KEEPS_LEGACY = new Set(["shared/overseer.ts", "shared/message-sender.ts", "tests/message-sender.test.ts", "tests/no-overseer-in-ui.test.ts"].map(f => join(f)));
+const SELF = "tests/no-personal-names.test.ts";
 
 const shipped = (dir: string): string[] => readdirSync(join(ROOT, dir)).flatMap(name => {
   const rel = join(dir, name);
   if (statSync(join(ROOT, rel)).isDirectory()) return shipped(rel);
-  return /\.(ts|tsx|mjs|md)$/.test(name) ? [rel] : [];
+  return /\.(ts|tsx|mjs|md|json)$/.test(name) ? [rel] : [];
 });
 /** Blanks comments, keeping line numbers. `//` right after `:` or a quote is a URL or a string, not a comment. */
 const code = (text: string) => text.replace(/\/\*[\s\S]*?\*\//g, m => m.replace(/[^\n]/g, " ")).replace(/(^|[^:"'`\\])\/\/[^\n]*/g, "$1");
 
-test("no personal name in anything Follow-up says (prompts, prefixes, tool text, UI)", () => {
-  const files = [...shipped("shared"), ...shipped("server"), ...shipped("client"), ...shipped("skills"), "index.server.ts", "index.client.tsx"];
+test("no personal name in anything Follow-up says (prompts, prefixes, tool text, UI), nor in its tests, scripts and docs", () => {
+  const files = [...shipped("shared"), ...shipped("server"), ...shipped("client"), ...shipped("skills"), ...shipped("tests"), ...shipped("scripts"), ...shipped("docs"), "index.server.ts", "index.client.tsx"].filter(f => f !== SELF);
   assert.ok(files.length > 50, "the scan found the sources");
   const hits: string[] = [];
   for (const file of files) {
     const raw = readFileSync(join(ROOT, file), "utf8");
-    const text = file.endsWith(".md") ? raw : code(raw);
+    const text = /\.(md|json)$/.test(file) ? raw : code(raw);
     text.split("\n").forEach((line, i) => {
-      const clean = LEGACY.reduce((l, allowed) => l.split(allowed).join(""), line);
+      const clean = KEEPS_LEGACY.has(file) ? line.split(LEGACY).join("") : line;
       if (DENY.test(clean)) hits.push(`${file}:${i + 1}: ${line.trim().slice(0, 120)}`);
     });
   }

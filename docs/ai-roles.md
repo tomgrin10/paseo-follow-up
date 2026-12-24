@@ -186,7 +186,7 @@ thinking with job-only environment settings; it does not change Summaries or sav
   `supportsBackgroundWorkspaces() === true`; omit that option on older clients or unsupported hosts. Never use `idPrefix`: the server accepts but ignores it. No agent or timeline reads.
 - **The name.** One rule, `nameRule(limits)` ("Start with a verb. Up to 8 words."), stated word for word under the
   dialog's field and in the prompt, and enforced by `checkName`: sentence case, at most 60 characters by default, no quotes or
-  branch shapes. A linked Linear key may go inline after the verb (`Verify ABC-123 vendor mismatch`, not counted as a
+  branch shapes. A linked Linear key may go inline after the verb (`Verify ABC-123 parcel mismatch`, not counted as a
   word), never first and never alone; an unlinked key is refused. The prompt carries two short examples. Before `checkName`, `normalizeSuggestion` removes quotes and trailing punctuation,
   drops unlinked keys, moves a leading linked key after the verb, and cuts to the word and character limits on a word
   boundary. Only empty, unchanged or branch-like content needs one retry. If it is still unusable, the best candidate

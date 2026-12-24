@@ -28,9 +28,9 @@ const prFacts: PrState = { key: "acme/app#813", number: 813, url: "https://examp
 // ---------- §5.2 precedence, one test per row ----------
 
 test("§5.2 row 1: a permission takes the headline over a pause, an error and the agent's statement, which stays below", () => {
-  const b = pickBrief({ permission: { title: "run the vendor-merge migration on staging", subagent: null }, paused: { note: null, resetsAt: null }, error: { message: "boom" }, agent: decision });
+  const b = pickBrief({ permission: { title: "run the parcel-merge migration on staging", subagent: null }, paused: { note: null, resetsAt: null }, error: { message: "boom" }, agent: decision });
   assert.equal(b.source, "permission"); assert.equal(b.kind, "permission"); assert.equal(b.slim, true);
-  assert.equal(b.ask, "Accept or deny: run the vendor-merge migration on staging");
+  assert.equal(b.ask, "Accept or deny: run the parcel-merge migration on staging");
   assert.deepEqual(b.moves, [], "Paseo's own prompt is the control (F9)");
   assert.equal(b.also?.ask, decision.ask);
   const sub = pickBrief({ permission: { title: "edit config.ts", subagent: { id: "sub1", title: "Reviewer" } } });
@@ -448,7 +448,7 @@ test("an Action brief made while the agent's PR is in flight shows none of that 
   assert.equal(b.kind, "action"); assert.deepEqual(b.facts, []); assert.equal(b.sourceLine, null);
   await s.done();
 });
-test("invariant 280, Tom's three paths on an Action card: an unrelated message leaves it open; Reply settles it (You replied, words tied to the card); record_answer card settles it", async () => {
+test("invariant 280, the three paths on an Action card: an unrelated message leaves it open; Reply settles it (You replied, words tied to the card); record_answer card settles it", async () => {
   const actionCall = { ask: "Rotate the staging API key", kind: "action" as const };
   const s = await service([agent({ id: "main" })], { calls: { main: { at: Date.parse(at(1)), turnId: "t1", call: actionCall } }, tails: { main: [{ type: "user_message", text: "Unrelated: bump the banner copy" }] } });
   await s.inbox.turnEnded(main, { kind: "completed" }, "t1");

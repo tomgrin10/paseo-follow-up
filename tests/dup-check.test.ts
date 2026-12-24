@@ -83,7 +83,7 @@ test("a-new-task-is-checked-once: two long titles sharing their first 60 charact
   // #287 review: templated titles ("… after deploy of #283" / "… #290") cut at 60 characters were one title, so the
   // second write renamed and updated the first.
   const w = empty();
-  const stem = "Verify the vendors table migration after the deploy of the billing service ";
+  const stem = "Verify the parcels table migration after the deploy of the billing service ";
   assert.ok(stem.length > 60);
   const first = add(w, `${stem}#283`);
   assert.throws(() => add(w, `${stem}#290`), new RegExp(`Similar open task: ${first.id} `), "close enough to ask, not the same task");

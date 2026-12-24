@@ -1170,7 +1170,7 @@ where every repository is GitLab's (`changeNoun`, `shared/forge.ts`).
   `SKELETON_DELAY_MS` (250 ms) before showing so a fast read never flashes, breathe through `Skeleton` and hold still
   under reduced motion. A failed read shows its error with Retry; the forge button takes the head's actions row after
   `FALLBACK_MS` (3 s) or at once on a failure.
-  Nothing on the page loads as static text (invariant 819, Tom 12-15: "I don't want to see static text"): the
+  Nothing on the page loads as static text (invariant 819, the maintainer 12-15: "I don't want to see static text"): the
   hover preview's unread title, a patch, the reviewer picker's suggestions and PR stats load as skeletons from the
   shared set in `client/motion.tsx` (`AfterDelay`, `Skeleton`, `SkeletonText`, `skeletonColor`); Show more, Reply,
   the review box's buttons, Add reviewers and Merge keep their names and spin (`loading`); a row's action in flight
@@ -1208,7 +1208,7 @@ or it fails; a team request keeps the team glyph.
 ## Issues
 
 Issue triage is the Pull requests page's third tab (List · Stats · Issues), **off by default** (feature `issues`,
-Display `enable_issues`; Tom, 2026-12-17: "Sure, just make it all configurable and off by default, for example I have
+Display `enable_issues`; the maintainer, 2026-12-17: "Sure, just make it all configurable and off by default, for example I have
 no need for the issues page"). While it is off there is no Issues tab, `triage_issues` and `decide_issue` are not
 offered, and nothing about issues is read from GitHub (invariant 1012, `tests/issue-triage-off.test.ts`).
 

@@ -337,7 +337,7 @@ helper ([resources.md](resources.md)).
   process's `os.hostname()` and `HOSTNAME` read `HARNESS_HOST`. `tests/harness-env.test.ts` fails when a harness
   process can read the real name.
 - **Fictional names everywhere** (`no-real-names-in-renders-or-fixtures`). Fixtures use `acme-*` names (the project
-  `acme-project`, the repository `acme/acme-poc`, `linear.app/acme`, `acme.slack.com`), never the company's. Every
+  `acme-project`, the repository `acme/parcel-tracker`, `linear.app/acme`, `acme.slack.com`), never the company's. Every
   render path (`screenshots.mjs`) passes its page text
   through `assertNoRealNames` (`scripts/real-names.mjs`), which fails a shot naming the real hostname, its user, the
   company, its people, customers or ticket keys; `tests/no-real-names.test.ts` fails any committed file (PNG text

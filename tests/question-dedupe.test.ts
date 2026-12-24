@@ -57,11 +57,11 @@ test("needs_you questions=[Qn] points at an open question; a closed one is refus
 
 test("reworded re-ask with the same options is the same question; changed options supersede, never two open", () => {
   const w = workspace();
-  const gate = opts("Memoize the gate, replies and forwards", "Accept as is (no memo)", "Cut it: prefilter or v6-first");
-  askQuestion(w, "main-agent", { title: "How should the gate's added cost be handled?", question: "The gate adds a model call per email.", options: gate, recommend: "A" }, "work-around", clock);
-  const reworded = askQuestion(w, "main-agent", { title: "How should PR 6's gate handle the cost increase?", question: "PR 6 adds a gate call for every email.", options: opts("A: memoize", "B: as is", "C: prefilter / v6-first"), recommend: "A" }, "work-around", clock);
+  const glaze = opts("Memoize the glaze, handles and rims", "Accept as is (no memo)", "Cut it: precheck or kiln-first");
+  askQuestion(w, "main-agent", { title: "How should the glaze's added cost be handled?", question: "The glaze adds a second firing per mug.", options: glaze, recommend: "A" }, "work-around", clock);
+  const reworded = askQuestion(w, "main-agent", { title: "How should PR 6's glaze handle the cost increase?", question: "PR 6 adds a glaze firing for every mug.", options: opts("A: memoize", "B: as is", "C: precheck / kiln-first"), recommend: "A" }, "work-around", clock);
   assert.equal(reworded.outcome, "duplicate"); assert.equal(reworded.question.id, "Q1");
-  const changed = askQuestion(w, "main-agent", { title: "How should the gate's added cost be handled?", question: "The gate adds a model call per email.", options: opts("Batch the gate nightly", "Drop the gate"), recommend: "A" }, "work-around", clock);
+  const changed = askQuestion(w, "main-agent", { title: "How should the glaze's added cost be handled?", question: "The glaze adds a second firing per mug.", options: opts("Batch the glaze nightly", "Drop the glaze"), recommend: "A" }, "work-around", clock);
   assert.equal(changed.outcome, "superseded"); assert.equal(changed.question.id, "Q2"); assert.equal(changed.of, "Q1");
   assert.equal(w.questions[0].closed?.reason, "Superseded by Q2.");
   assert.deepEqual(open(w), ["Q2"]);
@@ -74,10 +74,10 @@ test("different questions stay apart: generic options, one call's several decisi
   const w = workspace();
   const r = needsYouQuestions(w, "main-agent", { decisions: [
     decision("Archive #3, #10, #11 and #20?", ["Yes, archive the 4", "No, keep them"]),
-    decision("#4 (CI merge gate, never started):", ["Archive it", "Keep as backlog"]),
+    decision("#4 (CI merge queue, never started):", ["Archive it", "Keep as backlog"]),
     decision("The 13 Keep workspaces:", ["Send each agent its read-only check", "Leave them for now"]) ] }, "work-around", clock, null);
   assert.deepEqual(r.questionIds, ["Q1", "Q2", "Q3"]);
-  assert.equal(compareQuestions({ title: "Deploy the vendor sync?", question: "Deploy it?", options: [{ label: "Yes" }, { label: "No" }] }, { title: "Archive the vendor export?", question: "Archive it?", options: [{ label: "Yes" }, { label: "No" }] }), null, "Yes/No says nothing about which question");
+  assert.equal(compareQuestions({ title: "Deploy the parcel sync?", question: "Deploy it?", options: [{ label: "Yes" }, { label: "No" }] }, { title: "Archive the parcel export?", question: "Archive it?", options: [{ label: "Yes" }, { label: "No" }] }), null, "Yes/No says nothing about which question");
   // A former main agent's question in the same workspace: only a near-identical ask merges with it.
   const other = workspace({ mainAgentId: "new-main" });
   askQuestion(other, "new-main", archive, "work-around", clock);
@@ -121,17 +121,17 @@ test("after a merge the answer reaches the agent once, on the surviving question
 test("migration: open duplicates collapse to the oldest; answered ones are untouched; a second run does nothing", () => {
   const at = (m: number) => new Date(clock + m * 60_000).toISOString();
   const q = (id: string, title: string, labels: string[], m: number, patch: Partial<Question> = {}): Question => questionSchema.parse({ id, title, question: title, options: opts(...labels), recommend: "A", askedBy: "main-agent", askedAt: at(m), mode: "work-around", ...patch });
-  const n1 = ["Yes (recommended)", "No"], gate = ["Memoize the gate, replies", "Accept as is (no memo)", "Cut it: prefilter or v6-first"], gate2 = ["A: memoize", "B: as is", "C: prefilter / v6-first"];
-  const vendor = [q("Q1", "N1: does a manual VendorScope N also retract the vendor status record?", n1, 0), q("Q3", "N1: does a manual VendorScope N also retract the vendor status record?", n1, 5, { closed: { at: at(6), reason: "Replaced", by: null } }), q("Q5", "N1: does a manual VendorScope N also retract the vendor status record?", n1, 6)];
-  const email = [q("Q1", "How should the gate's added cost be handled?", gate, 0), q("Q3", "How should PR 6's gate handle the cost increase?", gate2, 14), q("Q4", "How should PR 6's gate handle the cost increase?", gate2, 38)];
+  const n1 = ["Yes (recommended)", "No"], glaze = ["Memoize the glaze, handles", "Accept as is (no memo)", "Cut it: precheck or kiln-first"], glaze2 = ["A: memoize", "B: as is", "C: precheck / kiln-first"];
+  const parcel = [q("Q1", "P1: does reprinting a label also void the old parcel label?", n1, 0), q("Q3", "P1: does reprinting a label also void the old parcel label?", n1, 5, { closed: { at: at(6), reason: "Replaced", by: null } }), q("Q5", "P1: does reprinting a label also void the old parcel label?", n1, 6)];
+  const mug = [q("Q1", "How should the glaze's added cost be handled?", glaze, 0), q("Q3", "How should PR 6's glaze handle the cost increase?", glaze2, 14), q("Q4", "How should PR 6's glaze handle the cost increase?", glaze2, 38)];
   const answered = [q("Q7", archive.title, ["Show me the list first", "Archive all 26 now", "Don't archive"], 0, { answer: { choice: "A", at: at(1), by: "developer", delivery: { state: "sent", to: "main-agent", messageId: null, at: at(1), reason: null } } }), q("Q8", archive.title, ["Show me the list first", "Archive all 26 now", "Don't archive"], 2)];
-  assert.deepEqual(collapseDuplicateQuestions(vendor, clock), [{ closed: "Q5", of: "Q1" }]);
-  assert.deepEqual(collapseDuplicateQuestions(email, clock), [{ closed: "Q3", of: "Q1" }, { closed: "Q4", of: "Q1" }]);
-  assert.equal(email[1].closed?.reason, "Duplicate of Q1.");
+  assert.deepEqual(collapseDuplicateQuestions(parcel, clock), [{ closed: "Q5", of: "Q1" }]);
+  assert.deepEqual(collapseDuplicateQuestions(mug, clock), [{ closed: "Q3", of: "Q1" }, { closed: "Q4", of: "Q1" }]);
+  assert.equal(mug[1].closed?.reason, "Duplicate of Q1.");
   assert.deepEqual(collapseDuplicateQuestions(answered, clock), [], "an answered question is never a duplicate's survivor or victim");
   assert.equal(answered[0].answer?.choice, "A");
-  for (const list of [vendor, email, answered]) assert.deepEqual(collapseDuplicateQuestions(list, clock), [], "idempotent");
-  for (const list of [vendor, email]) assert.deepEqual(duplicateOpenQuestions(list), []);
+  for (const list of [parcel, mug, answered]) assert.deepEqual(collapseDuplicateQuestions(list, clock), [], "idempotent");
+  for (const list of [parcel, mug]) assert.deepEqual(duplicateOpenQuestions(list), []);
 });
 
 test("the agent-facing texts say to point at an open question instead of restating it", async () => {

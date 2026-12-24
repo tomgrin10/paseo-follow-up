@@ -31,9 +31,9 @@ const fixture = join(preview.home, 'github-fixture.json');
 const writes = join(preview.home, 'github-writes.log');
 const pr = (number, title, headRefName, baseRefName, patch = {}) => ({ number, title, url: `https://github.com/example/app/pull/${number}`, state: 'OPEN', headRefName, headRefOid: `head-${number}`, baseRefName, isDraft: false, mergeable: 'MERGEABLE', mergeStateStatus: 'BLOCKED', reviewDecision: 'REVIEW_REQUIRED', autoMergeRequest: null, isInMergeQueue: false, author: { login: 'dev' }, reviewRequests: { pageInfo: { hasNextPage: false }, nodes: [{ requestedReviewer: { __typename: 'User', login: 'reviewer' } }] }, latestReviews: { pageInfo: { hasNextPage: false }, nodes: [] }, baseRef: null, reviewThreads: { nodes: [], pageInfo: { hasNextPage: false } }, commits: { nodes: [] }, ...patch });
 const initial = { repo: { squashMergeAllowed: true, mergeCommitAllowed: false, rebaseMergeAllowed: true, autoMergeAllowed: true, viewerDefaultMergeMethod: 'SQUASH' }, prs: {
-  21: pr(21, 'Tidy the vendor settings copy', 'tidy-copy', 'main'),
-  22: pr(22, 'Add vendor aliases table', 'vendor-aliases', 'main', { reviewDecision: 'APPROVED', mergeStateStatus: 'CLEAN' }),
-  23: pr(23, 'Resolve vendor aliases in search', 'alias-search', 'vendor-aliases', { reviewDecision: 'APPROVED', mergeStateStatus: 'CLEAN' }),
+  21: pr(21, 'Tidy the parcel settings copy', 'tidy-copy', 'main'),
+  22: pr(22, 'Add parcel aliases table', 'parcel-aliases', 'main', { reviewDecision: 'APPROVED', mergeStateStatus: 'CLEAN' }),
+  23: pr(23, 'Resolve parcel aliases in search', 'alias-search', 'parcel-aliases', { reviewDecision: 'APPROVED', mergeStateStatus: 'CLEAN' }),
   // Left by the install suite in the same preview workspace: every PR it registers is here, shown as earlier, merged work.
   1: pr(1, 'Record migration rollout versions', 'fixture-bottom', 'main', { state: 'MERGED', mergedAt: '2026-11-01T10:00:00Z', mergeCommit: { oid: 'merge-1' } }),
   2: pr(2, 'Resolve the rollout conflict', 'fixture-2', 'main', { state: 'MERGED', mergedAt: '2026-11-01T10:30:00Z', mergeCommit: { oid: 'merge-2' } }),
@@ -91,9 +91,9 @@ const mergeButton = (page, mobile) => sheet(page, mobile).getByRole('button', { 
 try {
   await call('follow.activate', { workspaceId: preview.workspaceId });
   await call('follow.control', { workspaceId: preview.workspaceId, enable_auto_sends: false });
-  for (const n of [21, 22]) await call('follow.register-pr', { agentId: preview.agentId, repo: 'example/app', number: n, stack: n === 21 ? 'Settings copy' : 'Vendor aliases', parentNumber: null });
+  for (const n of [21, 22]) await call('follow.register-pr', { agentId: preview.agentId, repo: 'example/app', number: n, stack: n === 21 ? 'Settings copy' : 'Parcel aliases', parentNumber: null });
   // #23 is registered without a parent: its base branch is #22's head, so the stack comes from the base chain.
-  await call('follow.register-pr', { agentId: preview.agentId, repo: 'example/app', number: 23, stack: 'Vendor aliases', parentNumber: null });
+  await call('follow.register-pr', { agentId: preview.agentId, repo: 'example/app', number: 23, stack: 'Parcel aliases', parentNumber: null });
 
   await call('follow.set-pr-workflow', { repo: 'example/app', setting: null });
   // ── Auto resolves to GitHub (no sign-in), with a reason that doesn't mention Graphite.
@@ -134,8 +134,8 @@ try {
       // The sidebar's Follow-up row opens Home; the workspace header's button (the last one) docks its panel.
       await page.waitForTimeout(2000);
       // The panel stays docked across reloads; the header button toggles it, so press it only when it's closed.
-      if (!await page.getByText('Tidy the vendor settings copy').first().isVisible()) await page.getByRole('button', { name: 'Follow-up', exact: true }).last().click();
-      await page.getByText('Tidy the vendor settings copy').first().waitFor({ timeout: 30000 });
+      if (!await page.getByText('Tidy the parcel settings copy').first().isVisible()) await page.getByRole('button', { name: 'Follow-up', exact: true }).last().click();
+      await page.getByText('Tidy the parcel settings copy').first().waitFor({ timeout: 30000 });
     };
     const capture = async (name, mobile) => {
       for (const scheme of ['dark', 'light']) {
@@ -150,8 +150,8 @@ try {
       await open();
       if (mobile) {
         await page.setViewportSize({ width: 390, height: 844 }); await page.waitForTimeout(800);
-        if (!await page.getByText('Tidy the vendor settings copy').first().isVisible()) await page.getByRole('button', { name: 'Open Explorer sidebar' }).first().click();
-        await page.getByText('Tidy the vendor settings copy').first().waitFor({ timeout: 15000 });
+        if (!await page.getByText('Tidy the parcel settings copy').first().isVisible()) await page.getByRole('button', { name: 'Open Explorer sidebar' }).first().click();
+        await page.getByText('Tidy the parcel settings copy').first().waitFor({ timeout: 15000 });
       }
       await capture('panel', mobile);
       await page.getByRole('button', { name: prRowName(21) }).first().click();

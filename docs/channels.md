@@ -509,7 +509,7 @@ Tests and CI never call the real API. Every name and number in them is invented.
 
 ## Slack
 
-The Assistant in a Slack DM (Tom, 2026-12-20: "is it possible to have the telegram assistant experience in slack
+The Assistant in a Slack DM (the maintainer, 2026-12-20: "is it possible to have the telegram assistant experience in slack
 instead", for "telegram impersonation concerns" and "sensitive work stuff on my paseo"). The developer makes their own
 Slack app from a manifest Follow-up shows; Follow-up talks to it only over Socket Mode, so the host needs no public URL.
 Telegram is untouched, and both lines can run at once.
