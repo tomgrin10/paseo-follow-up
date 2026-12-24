@@ -17,7 +17,7 @@ export function askersChat(chat: string | number | null | undefined, paired: rea
   return chat === null ? null : paired.find(u => String(u.chatId) === String(chat))?.chatId ?? null;
 }
 /** What a route keeps until then: the asker's chat as it was kept with their request, paired still or not. */
-export const keptChat = (chat: string | null | undefined, paired: readonly PairedUser[]): number | null => chat ? Number(chat) : askersChat(undefined, paired);
+export const keptChat = (chat: string | null | undefined, paired: readonly PairedUser[]): number | null => chat ? Number(chat) : askersChat(chat, paired);
 
 const named = (to: string, paired: readonly PairedUser[]) => { const by = paired.filter(u => String(u.userId) === to); return by.length ? by : paired.filter(u => u.name === to); };
 const oneLine = (text: string) => clipText(text.replace(/\s+/g, " ").trim(), 80);

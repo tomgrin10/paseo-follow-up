@@ -95,6 +95,9 @@ test("one person: no doubt, as before; one who was unpaired since gets nothing a
   const several = relayFor(await tempDir(t, "two-people-both-")); t.after(() => several.stop());
   await several.changed([ask()]); assert.equal(await several.chatOf("ctx-0000000a"), null, "never the last one to write");
   assert.deepEqual(await several.routeFor("agent-export", [ask()]), { chatId: null, bot: BOT, replyTo: null });
+  const late = relayFor(await tempDir(t, "two-people-gone-"), [SAM]); t.after(() => late.stop());
+  await late.bind("ctx-0000000a", null); await late.changed([ask()]);
+  assert.equal(await late.chatOf("ctx-0000000a"), null, "said by the Assistant's side before the first look, with one already gone");
   assert.equal(askersChat(await several.chatOf("ctx-0000000a"), [SAM]), null, "one of two leaves: the other still isn't known to have asked");
 });
 

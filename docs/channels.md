@@ -308,7 +308,8 @@ Several people can be paired on Telegram. What one of them asked for goes to tha
   there it goes along to the answer's notice, the decisions' (one notice per person) and what goes [straight](#straight).
 - **Told to the Assistant.** With several people paired, a notice ends with whose it is, for `telegram_send`'s `to`.
 - **Looked up once, when it goes out** (`askersChat`). Until then the chat stays as it was kept (`keptChat`), so an asker
-  who was unpaired since is never mistaken for nobody, and theirs never goes to the one person left.
+  who was unpaired since is never mistaken for nobody, and theirs never goes to the one person left. That several were there and nobody knows
+  who asked is kept too (`chat: null`), for the same reason.
 - **Never guessed.** Two people's messages in one prompt, a request from before this was kept, or someone unpaired since:
   the Assistant still hears of it, and Follow-up itself sends nothing there. It is in Paseo. With one person paired and
   nobody recorded, it is that person's.

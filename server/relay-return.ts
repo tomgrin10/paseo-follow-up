@@ -84,15 +84,15 @@ export class RelayReturn<C extends number | string = number> {
   }
   private latest: readonly RelayRequest[] = [];
 
-  /** The chat of the person who asked this, before its agent has it: from here on that is where it belongs. */
-  async bind(id: string, chat: C): Promise<void> {
+  /** The chat of the person who asked this (null: one of several, not known which), before its agent has it: from here on that is where it belongs. */
+  async bind(id: string, chat: C | null): Promise<void> {
     await this.running?.catch(() => undefined);
     if (this.stopped) return;
     // Not connected now: whose it is stays known, and the bot follows (`sweep`).
-    const route = await this.o.route(chat).catch(() => null);
+    const route = await this.o.route(chat ?? undefined).catch(() => null);
     const s = await this.read(), b = s.bound.find(x => x.id === id);
-    if (b) Object.assign(b, { chatId: chat, bot: route?.bot ?? b.bot, replyTo: route?.replyTo ?? null });
-    else s.bound.push({ id, chatId: chat, bot: route?.bot ?? null, replyTo: route?.replyTo ?? null, at: this.now(), answered: null, status: null });
+    if (b) Object.assign(b, { chatId: chat, bot: route?.bot ?? b.bot, replyTo: chat === null ? null : route?.replyTo ?? null });
+    else s.bound.push({ id, chatId: chat, bot: route?.bot ?? null, replyTo: chat === null ? null : route?.replyTo ?? null, at: this.now(), answered: null, status: null });
     await this.save(s);
   }
   /** The chat a request was asked in; null when several could have asked it, undefined when nothing was kept. */
