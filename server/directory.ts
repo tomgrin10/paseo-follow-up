@@ -349,9 +349,9 @@ export class DaemonDirectory {
   }
 
   /**
-   * Whether Paseo has this agent loaded, asked of Paseo now (one fetch_agent, which never loads it). For a decision made
-   * while the engine's ticks are held: `listedThisTick` then stays true for the whole hold, so `confirmLoaded` would
-   * answer from a list as old as the hold, and no event is sure to report an idle unload.
+   * Whether Paseo has this agent loaded, asked of Paseo now (one fetch_agent, which never loads it). Unlike
+   * `confirmLoaded`, it doesn't take a row listed as running at its word: that can be a failed turn, or an agent deleted
+   * since, and only Paseo can say.
    */
   async loadedNow(id: string): Promise<boolean> {
     if (!isLoaded(this.cached(id))) return false;
