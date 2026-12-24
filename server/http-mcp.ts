@@ -40,6 +40,9 @@ export class EndpointUnreachable extends Error {
   constructor(readonly reason: unknown) { super((reason as Error)?.message ?? String(reason)); this.name = "EndpointUnreachable"; }
 }
 
+/** The endpoint answered that this key isn't good there (401 or 403). */
+export class EndpointRefused extends Error { constructor(status: number) { super(`The endpoint refused the key (HTTP ${status}).`); this.name = "EndpointRefused"; } }
+
 export class KeyFileError extends Error { constructor(message: string) { super(message); this.name = "KeyFileError"; } }
 
 /**
@@ -202,7 +205,7 @@ export class HttpMcpHost {
   private wire = new Map<string, string>();
   /** Requests sent, for tests. */
   requests = 0;
-  constructor(private config: () => Promise<McpEndpoint | null>, private fetcher: HttpFetch = (url, init) => fetch(url, init), private listTimeoutMs = LIST_TIMEOUT_MS) {}
+  constructor(private config: () => Promise<McpEndpoint | null>, private fetcher: HttpFetch = (url, init) => fetch(url, init), private listTimeoutMs = LIST_TIMEOUT_MS, private readKey: (path: string) => Promise<string> = readKeyFile) {}
 
   /** The endpoint in use (null when none is set or it is invalid). */
   async endpoint(): Promise<McpEndpoint | null> {
@@ -229,7 +232,7 @@ export class HttpMcpHost {
   }
 
   private async open(c: McpEndpoint, deadline: number): Promise<Session> {
-    const key = await readKeyFile(c.keyFile);
+    const key = await this.readKey(c.keyFile);
     try {
       const id = this.nextId++;
       const res = await this.post(c, key, null, { jsonrpc: "2.0", id, method: "initialize", params: { protocolVersion: PROTOCOL, capabilities: {}, clientInfo: { name: "paseo-follow-up", version: "1" } } }, deadline);
@@ -340,7 +343,7 @@ function byDeadline<T>(p: Promise<T>, deadline: number): Promise<T> {
  * while the endpoint keeps the stream open.
  */
 async function readReply(res: Response, id: number): Promise<Reply> {
-  if (!res.ok) { await res.body?.cancel().catch(() => undefined); throw new Error(res.status === 401 || res.status === 403 ? `The endpoint refused the key (HTTP ${res.status}).` : `The endpoint answered HTTP ${res.status}.`); }
+  if (!res.ok) { await res.body?.cancel().catch(() => undefined); throw res.status === 401 || res.status === 403 ? new EndpointRefused(res.status) : new Error(`The endpoint answered HTTP ${res.status}.`); }
   const contentType = res.headers.get("content-type") ?? "";
   if (Number(res.headers.get("content-length") ?? 0) > MAX_REPLY_BYTES) { await res.body?.cancel().catch(() => undefined); throw new Error("The endpoint's reply is too big."); }
   const sse = /text\/event-stream/i.test(contentType);

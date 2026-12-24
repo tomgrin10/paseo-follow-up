@@ -461,11 +461,16 @@ waiting one, and a waiting one says what moves it ("Check alert emails in stagin
     already said; a new owner does.
     This backstop is what the main agent hears only while One list of tasks nothing moves is off (or What moves a task
     is off for the workspace); on, the list below replaces it.
-  - **Tips** (invariant `coordination-tips-say-it-once`, the Coordination tips switch, `coordination:note`).
-    `update_obligation`'s reply `note` carries one tip (`BAND_NOTES` in `shared/agent-text.mjs`) only on the write that
-    moves the workspace's lanes into a bigger band (`bandNote`: Team from 3, Coordinators from 6, data in
-    `COORDINATION.bands`); Solo, a move down and a move within a band say nothing. Each tip ends "The developer's own
-    instructions win." Off drops the tip only.
+  - **How to run agents** (invariant 1224 `the-how-to-comes-once`, the Coordination tips switch, `coordination:how-to`;
+    `server/how-to.ts`, `howToText` in `shared/agent-text.mjs`). When a second agent a main agent started
+    (`parentAgentId`) is at work, that main agent gets one short text, once in its life: split by files, a task per
+    agent with its id in the brief, brief the goal, how results come back, check the evidence, one lead per area, what
+    to do with one that went idle. Checked only when an agent another agent started begins a turn, on the directory's
+    rows. The scope writer puts the text on the main agent's `scopes.json` entry (`howTo`); the hook says it after the
+    next tool call or with the next prompt, and where no hook runs the next Follow-up tool result carries it. Both make
+    one receipt, `hook-state/how-to-<agent>.json`. It starts no turn, and isn't repeated after a compaction. It says
+    only what is true now: "messages you only when it needs an answer" needs task updates live and Hand-offs link their
+    task on; else it asks for one message per finished job. The hottest file is named when there is one.
   - **Lanes and hot files** (invariant `coordination-lanes-follow-files`, docs/coordination.md section 2). A task's
     files are `touches` (`update_obligation`: paths or globs, a trailing `/` covers a folder; left out keeps them, `[]`
     clears them; its rule is `touchesNote` in the reply) plus the files its open `afterPrs` change: an open PR's
@@ -473,13 +478,13 @@ waiting one, and a waiting one says what moves it ("Check alert emails in stagin
     head move (`needsFiles`; a head that moves unseen drops them, `keptFiles`, and the next read asks); merged, closed
     and GitLab PRs carry none, and the lists leave them out. `lanesOf` joins open tasks whose
     files overlap (`overlaps`: equal, a glob that covers the other, a `**` over a narrower glob) into one **lane**; a task
-    with no files is a lane of its own, so lanes never outnumber open tasks. The band counts lanes. A **hot file** is a
+    with no files is a lane of its own, so lanes never outnumber open tasks. `band` counts lanes (no advice hangs on it). A **hot file** is a
     path in `COORDINATION.hotFile` (3) or more pieces of work: open PRs that change it and open tasks that declare it,
     a task counted once when it already counts through one of those PRs. Facts, kept with Coordination tips off:
     `workspace_status` `coordination` = `band`, `lanes` (task short ids, owners, `shared`: the files that joined them;
     two owners in one lane is two agents on the same files) and `hotFiles` (`path`, `prs`, `tasks`, hottest first), and
     one line at the top of the opened Agent's tasks card: "AGENTS.md is in 4 open PRs and 2 tasks" (`hotFilesLine`).
-    Advice, `coordination:note`: the write that makes a file hot (or, with a band tip, the hottest file) adds
+    Advice, `coordination:note`: the write that makes a file hot adds
     `hotFileLine` to the reply: "AGENTS.md is in 4 open PRs and 2 tasks: give its edits to one owner, or land them in
     one PR after the rest." Computed on demand (the write, the status read, the panel), nothing kept between calls.
   - **The main agent's load** (invariant 886, `the-main-agents-load-is-counted`, `server/turn-load.ts`). The inbox's
@@ -495,8 +500,10 @@ waiting one, and a waiting one says what moves it ("Check alert emails in stagin
     classifies), `handoffsWaiting` (open tasks handed to another agent) and `agentMessagesPerHour` (the threshold,
     agents.json `agent_messages_per_hour`, default 12, set with `set_agent_setting`). Advice, gated by
     `coordination:load`: when the main agent's messages from agents reach the threshold, its next `sync_workspace` reply
-    carries `coordination` (`loadLine`): "14 of the 20 messages you got this hour came from other agents: give each area a
-    coordinator so its reports stop there. The developer's own instructions win.", at most once an hour. The
+    carries `coordination` (`loadLine`): "14 of the 20 messages you got this hour came from other agents, 9 of them
+    from Docs and Billing. Ask for one message per finished piece of work, or give that work one lead. The developer's
+    own instructions win." (the two that wrote most, by title, each more than once; "Ask for results in their tasks
+    instead" while task updates are live), at most once an hour. The
     developer's phrase: above the threshold only, the main agent's line in the workspace view adds "20 messages in the
     last hour · 14 from agents" (the inbox row carries the turn times, `load`, and the client counts them on its own
     clock, so the phrase leaves when the hour passes with no new read; a time ahead of that clock, from a device behind
@@ -505,15 +512,17 @@ waiting one, and a waiting one says what moves it ("Check alert emails in stagin
     `enable_task_links`, feature `task-links`, on by default). `shared/task-links.ts` holds the rules, `server/task-links.ts`
     the worker's side. Paseo's `agent.created` carries no prompt and the session opens before the first one, so a
     created agent (not a background one) is remembered for up to 10 minutes and its first turn's start reads its
-    timeline tail once (6 items; the agent is live) for the first user message (`firstPrompt`). `briefTask` finds the
+    timeline tail once (6 items; the agent is live) for the first prompt (`firstPrompt`): a user message, or the agent
+    note Paseo keeps for a brief another agent wrote. A turn can be announced before its prompt is in the timeline, so
+    the agent's first tool call and its turn's end ask again (100 items, at most 4 reads in all). `briefTask` finds the
     first id in it (a full task id or its 8-character head, as a whole word) that names exactly one open task of the
     agent's or its parent's workspace, or one its parent owns (`workingAgentId`) anywhere; an agent with no parent
     (another workspace's main agent made on purpose, `paseo run` with no caller) may name any tracked workspace's open
     task. The link goes on the task (`Obligation.linked`: agent id, title, time; at most 20, linked once), which
     `workspace_status` lists with the task, and on the agent's Paseo metadata (`follow-up.task` = workspace and task
     ids; a host without entity metadata keeps only the task's). A linked agent that isn't a root agent gets the linked
-    role's tools ([rpcs-and-tools.md](rpcs-and-tools.md)); its calls take their own path (`linkedCaller`, never the
-    root path's recovery hand-off or contributor claim) and re-check the link inside the write (`linkedWorkspace`).
+    role's tools ([rpcs-and-tools.md](rpcs-and-tools.md)); its calls take their own path (`nonRootCaller`, never the
+    root path's recovery hand-off or contributor claim) and re-check the link inside the write.
     Root agents keep their own roles. A brief in Paseo's `create_agent` or a shell `paseo run` that names none of the
     caller's open tasks (its workspace's, from `scopes.json` `tasks`, written only while the switch is on, and the
     tasks handed to it) gets one hook line after the call (`unlinkedHandoff`, `unlinkedBriefLine`). Off: no new link,
@@ -532,7 +541,13 @@ waiting one, and a waiting one says what moves it ("Check alert emails in stagin
     evidence, the decision sent to the agent that started it), and each write is audited on the task (`Obligation.audit`: caller, `via`, the
     status it set, time; at most 20, `auditTask`). A root agent always keeps its usual path. The session gets the
     linked role's tools when an agent of its owner chain works on an open task (`linkPossible`, `ownsOpenTask`, the
-    chain read from the directory the worker holds, so nothing wakes); a root agent's tasks alone give none. register_pr stays link-only, and every other tool keeps the root guard.
+    chain read from the directory the worker holds, so nothing wakes); a root agent's tasks alone give none.
+    register_pr takes the same agents: `registerTasks` finds the caller's own task (its link, or the one it is the
+    working agent of), else the nearest agent's above it, and the PR goes in that task's workspace with the caller as
+    its owner. A PR Follow-up already follows is refused (`prRefusal`) unless the caller or an agent of its task
+    registered it, or its task lists it in afterPrs and no other task has it; a task has a PR when it lists it or one of
+    its agents registered it. So an agent never moves or takes over another task's PR. Every other tool keeps the root
+    guard.
   - **What moves a task** (invariant `working-means-something-is-moving`, with `waiting-is-working-only-while-the-wait-is-alive`
     and `a-queue-claim-is-a-fact`; switch `enable_task_movers`, feature `task-movers`, gate `task-movers:rows`, on by
     default). A task's stored status is only what an agent last wrote, so a working task's row says what moves it now
@@ -555,7 +570,7 @@ waiting one, and a waiting one says what moves it ("Check alert emails in stagin
     reads idle with `jobEnded` and its row "Stopped 20m ago · Render pass idle, its job ended". `workspace_status`
     carries `moving`: each working or waiting task's row, its movers and `stoppedSince` (agent parity). Off: the rows
     name only the recorded agent, as before, and nothing extra is read.
-  - **When nothing moves a task, its owner hears it** (invariants 982 `a-stopped-task-wakes-its-owner`,
+  - **When nothing moves a task, its owner hears it** (invariants 982 `a-stopped-task-wakes-its-owner`, 1222,
     `a-wake-never-reaches-an-archived-or-held-agent`, `wakes-are-capped-per-agent`; switch `enable_task_wakes`, feature
     `task-wakes`, gates `task-wakes:send` and `task-wakes:ladder`, on by default, and dry run on by default).
     `shared/task-wakes.ts` `planWakes` holds the rules, `server/task-wakes.ts` the worker's side; it reads What moves a
@@ -569,19 +584,43 @@ waiting one, and a waiting one says what moves it ("Check alert emails in stagin
     An archived agent is skipped (the wake goes one level up); an agent inside a Session Guard hold, or one the
     directory hasn't answered for yet, gets nothing until that ends. Each agent gets at most `per_hour` (3) wakes an
     hour; one wake lists every task due for that agent, and tasks over the cap wait and fold into its next one. When a
-    workspace has open tasks and nothing moves any of them, its main agent gets one list (`nothing-moves`), at most
-    once per `nothing_moves_hours` (2); the tasks it names count as the main agent's step. The words name each task, how
+    workspace has open tasks and nothing moves any of them, its main agent gets one list (`nothing-moves`) of those it
+    hasn't heard of in their current stop, at most once per `nothing_moves_hours` (2); the tasks it names count as the
+    main agent's step. **A task that waits isn't stopped** (`waitsNow`, `a-waiting-task-is-not-stopped`): no wake while
+    its open PRs need nothing from their author (no failed or cancelled checks, no conflict, no review that asks for a
+    fix, no draft under a task still "working", none its agent merges itself and could now), or until the re-check date its agent chose (`recheckChosen`; the
+    default one, on nearly every task, doesn't count). Its row and the list below still read it as before. The words name each task, how
     long nothing moved it and its idle agent, and ask to pick it back up (continue it, hand it on, record `waitsFor`
     or a trigger, or mark it done); they never tell an agent to halt. The worker reads the agents above each owner and
     the main agent into `taskAgents` with the same directory snapshot (`wakeLadderIds`, gate `task-wakes:ladder`).
     **Dry run** (`task_wakes.dry_run`, on by default): every wake is planned and logged but nothing is sent. Every wake
     (whom, its tasks, the exact words) and the first reason each due wake waits (`archived`, `held`, `capped`,
-    `unknown`, `top`) is appended to `task-wakes.jsonl` either way; the book is `task-wakes.json`, and turning dry
+    `unknown`, `top`, or what it waits for: `pr`, `date`) is appended to `task-wakes.jsonl` either way; the book is `task-wakes.json`, and turning dry
     run off starts a fresh book. Live, each wake is one `wake` queue message: it waits for a running turn to end,
     cancels for an archived agent or when every task it names moved again or closed; a closed agent is reopened by the
     send (owed work, as for a scheduled task). The thresholds and dry run are `set_agent_setting` `task_wakes` (agent
     parity; `agent_settings` shows them as `taskWakes` with the log's path), and `workspace_status` carries `wakes`:
-    each such task's stop time, ladder step, last wake (with `dryRun`) and why a due one waits.
+    each such task's stop time, ladder step, last wake (with `dryRun`) and why a due one waits. A logged wake keeps its
+    task's status and each open PR's draft state, checks, conflict, whether its review asks for something and whether its agent could merge it.
+  - **An agent on no task that goes quiet is heard about** (invariants 1222.2 `an-agent-that-goes-quiet-is-heard`,
+    1222.3 `a-lost-job-is-heard-by-its-agent`; `shared/quiet-agents.ts` `planQuiet` the rules, `server/task-wakes.ts` the
+    worker's side). Planned in the same pass as the wakes above, with their switch, dry run, minutes and hourly cap.
+    - *Quiet:* an agent another agent started, seen at work, then without a turn for `stop_minutes`. It counts only when
+      its starter asked for the work last, and got no message and no task update (or when it was cut off mid-work), and
+      nothing in the starter's timeline since shows it heard: no finish notice, no call about that agent. The starter
+      hears once; if it runs no turn for `escalate_minutes`, the next agent up hears once; then nobody. An agent that something
+      will bring back is not quiet: a job, an agent it awaits or one below it at work, a
+      heartbeat, a permission, its own open question, a check watch, a Session Guard pause. Nor is one an open task
+      covers (its own, or of an agent above it below the main agent), or a workspace's main agent.
+    - *Lost job:* any agent of a followed workspace that was idle on background jobs, whose jobs are gone for five
+      minutes with no turn after them, gets one message itself; a turn before that message goes cancels it. Paseo keeps the count in memory, so a restart ends them
+      without a word. At most five such messages a pass, because each opens an agent.
+    - *Reads:* agents come from the directory's rows. Only an agent that just went quiet, and its starter (then, and
+      once more when it is due), have their timelines read: loaded ones only, three at a time, never waited for by the
+      pass. One that isn't loaded counts as quiet; one whose read fails goes behind the others and is given up on after
+      three tries (`unread` in the log).
+    - The log gets each message and, for every quiet agent that wasn't news, why (`quiet-settled`). `workspace_status`
+      shows them as `quietAgents`.
   - **One list of tasks nothing moves** (invariants `a-nudge-checks-the-leaf-first`, `a-recheck-holds-a-nudge-once`;
     switch `enable_task_nudges`, feature `task-nudges`, gate `task-nudges:list`, on by default). It replaces the
     "Hand-off quiet" due line, which rode every `sync_workspace` and `needs_you` reply, checked only the owner, and was
@@ -699,7 +738,35 @@ waiting one, and a waiting one says what moves it ("Check alert emails in stagin
     once, while One list of tasks nothing moves is on (invariant 876.2). The count never continues a turn by itself:
     it rides on a turn end that continues anyway, else on the next prompt's hook text (invariant 876.3).
     Providers without the hook don't hear the roll-up yet.
-  Guarded by `tests/coordination.test.ts`, `tests/pr-routing.test.ts` (invariant 876), `tests/rollup-done-tasks.test.ts` (invariants 876.2, 876.3), `tests/coordination-load.test.ts` (invariant 886) and `tests/coordination-lanes.test.ts` (invariant 934).
+  - **The task is the report** (invariant 1217, `the-task-is-the-report`; `shared/task-updates.ts` the rule, `server/task-updates.ts`
+    the worker's side; feature `task-updates`, gate `task-updates:say`, on by default, and in a dry run by default). An
+    `update_obligation` by anyone but the main agent that changes the task's status, evidence or ask marks it
+    (`Obligation.unheard`: when, by whom, and `wakeAt` when it leaves something to do), as does Follow-up's own close of
+    another agent's task; the main agent's own write clears the mark. `scopes.json` carries the marks on the main
+    agent's entry (`updates`, a key `<id8>@<when>` and a line each: state, id, title, who, the evidence cut to one line;
+    a text names ten; the rest count as unheard and come next), and it hears each once, at the first of:
+    - its next prompt (the hook's text), whatever started the turn;
+    - a turn end that already continues for something else (the Stop hook);
+    - where no hook runs, its next Follow-up tool result, except updates newer than the running turn;
+    - one message (queue kind `updates`), 10 minutes after the first unheard update with `wakeAt`, while it is idle. It
+      carries every unheard update. `wakeAt` is set only for work another agent handed over that is done, or stuck
+      (waiting or not started, with nothing named that moves it, `namedWake`); never for work still going, an agent's
+      own task or Follow-up's close.
+
+    An update during a turn the developer started waits for that turn's end like any other. Two receipts, each with one
+    writer, say what was heard: the hook's `hook-state/updates-<workspace>.json` and the worker's
+    `hook-state/updates-sent-<workspace>.json`. The worker's also claims what a queued message is about to say, before
+    it goes, so the turn that message starts doesn't repeat it; a message cancelled or lost gives its claims back. They
+    belong to the workspace, so a new main agent hears what the last one didn't and nothing twice. The worker drops the
+    marks both have said on its next pass (at most once a minute).
+
+    **Dry run** (`task_updates.dry_run`, `set_agent_setting` `task_updates`, on by default): the same path runs, hook
+    included, and every text goes to `task-updates.jsonl` (`how`: `prompt`, `turn-end`, `reply` or `idle`) instead of the
+    agent. Live, the finished-task count above is off (the lines say more), `update_obligation` tells another agent that
+    no message is needed (`UPDATE_HEARD_NOTE`), and an owner's turn-end line asks it to update the task
+    (`ownerUpdateLine`) instead of messaging the agent that handed it over, unless it is a root agent of another
+    workspace, which can't write the task (invariant 1041), or Hand-offs link their task is off.
+  Guarded by `tests/coordination.test.ts`, `tests/task-updates.test.ts` (`the-task-is-the-report`), `tests/pr-routing.test.ts` (invariant 876), `tests/rollup-done-tasks.test.ts` (invariants 876.2, 876.3), `tests/coordination-load.test.ts` (invariant 886) and `tests/coordination-lanes.test.ts` (invariant 934).
 - **Writing tasks.** `update_obligation` writes tasks (`server/obligations.ts`). `afterPrs` uses `owner/repo#number`
   keys. `title` is for a new task; an update by id keeps the stored title unless it passes a new one (invariant 256,
   `title-kept-by-id`). A refusal ends with one valid call, unless it already names the tasks by id (`tasksListed`).
@@ -1007,6 +1074,22 @@ a steer that fell back to interrupt (`deliveryStatus`, `receiptNote` in `shared/
 answer nothing, and nothing changes. A harness on an older host can render the wording with
 `FOLLOW_UP_HARNESS_RECEIPT` (a receipt as JSON in the harness daemon's env), honoured only under the temp dir.
 
+**A send never replaces a turn** (`a-send-never-replaces-a-turn`, `shared/send-behavior.ts`). Paseo's default for a
+message with no sender interrupts the running turn, and a steer it can't make replaces it. So every send names what it
+does: `queue` to an agent that isn't running (it starts at once), `steer` into a turn that shows a row, `queue` for a
+slash command. A turn Paseo announced that shows nothing yet can't be steered: Follow-up's own queue waits and tries
+again (`TURN_STARTING`), a reply box queues behind it. A failed read counts as running. A host before Paseo 0.18.2 can't
+queue: the message steers only while nothing runs; otherwise it isn't sent (`TurnBusy`; the box keeps the words).
+
+**A message that was stopped before it ran** (`a-stopped-prompt-is-not-a-failed-turn`, `server/stopped-prompts.ts`).
+When Paseo says so ("prompt_check: the turn was stopped before its prompt was checked"), it is about an earlier message
+and lands on the turn that goes on, so that turn is no failure: no flag, card, hold or stopped recovery. The message
+that never ran becomes a parked item (`MessageQueue.park`, `stopped`), shown in Needs you as "Stopped before it ran" with
+its words, Resend and the x; nothing sends it by itself, and Resend uses a new messageId. It is known only from the
+canceled turn's prompt in the timeline with nothing after it, or from Follow-up's own send that started that turn (kept in
+memory until the turn ends). It shows nothing for the developer's Stop, a `/compact`, a repair or turn-end check, a message
+sent again since, or one nobody recorded.
+
 - **One message per agent.** Everything due for one agent goes as one envelope, answers first (Q and brief answers,
   then forwards, reports and turn-end checks, then repairs; `envelopeRank`), each part with its own
   header and contract, separated by a line holding only `---` (`ENVELOPE_SEPARATOR`, `envelopeParts` in
@@ -1017,7 +1100,7 @@ answer nothing, and nothing changes. A harness on an older host can render the w
   its own, so the ledger never reads it as the developer's (a-card-answer-is-the-developers). A line inside an answer's
   note that looks like Follow-up's own (`---`, an answer's head, a byline) is sent quoted, `> ---`, and read back
   without the mark (`answerWords`, `shared/questions.ts`).
-- **Priorities.** Answers and forwards (`now`) never wait behind repairs and steer into a running turn. Repairs
+- **Priorities.** Answers and forwards (`now`) never wait behind repairs and steer into a running turn that shows a row. Repairs
   (`idle`) go only to an idle main agent: `resolveRepair` reads the agent when it goes out and defers while it is busy;
   the engine's tick retries a deferred repair as soon as it sees the agent idle. **Ride-along:** an answer going to an
   idle main agent takes the pending repair with it when `sendDecision` would send it but for its settle window (and the

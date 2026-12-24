@@ -1,3 +1,4 @@
+import { endsOnStoppedPrompt } from "../shared/stopped-prompt";
 import type { TurnLoad } from "./turn-load";
 import { realPrError } from "../shared/pr-error";
 import { withLiveStatus } from "../shared/agent-load";
@@ -29,7 +30,7 @@ import { changingTurn } from "./turn-end";
 import { isCompactCommand } from "../shared/status";
 import { STALE_BRIEF } from "../shared/errors";
 import type { Question } from "../shared/questions";
-import { OFFLINE_FINISH, askExpired, cardHoldsRow, briefAnswer, briefReply, briefAsks, briefAnswers, briefOrigin, briefQuestionsEvent, briefStep, sealedStep, pickBrief, shouldReopen, validPick, wholeBrief, type Brief, type BriefEvent, type BriefKind, type BriefSources, type NeedsYouRecord, type PrState } from "../shared/brief";
+import { reportsStoppedPrompt, OFFLINE_FINISH, askExpired, cardHoldsRow, briefAnswer, briefReply, briefAsks, briefAnswers, briefOrigin, briefQuestionsEvent, briefStep, sealedStep, pickBrief, shouldReopen, validPick, wholeBrief, type Brief, type BriefEvent, type BriefKind, type BriefSources, type NeedsYouRecord, type PrState } from "../shared/brief";
 import { OTHER_LABEL, isOther } from "../shared/questions";
 import { foldPointerBrief } from "../shared/needs-block";
 import { compactionFailed, RETRY_TEXT } from "../shared/full-conversation";
@@ -269,6 +270,8 @@ export interface Directory {
   tail(id: string, limit: number): Promise<unknown[]>;
   /** A tail read off a turn: re-checks the agent is loaded with a fresh fetch first (never wakes one). */
   liveTail?(id: string, limit: number): Promise<unknown[]>;
+  /** The same with each entry's time, oldest first: the last page, or back to `since` (a few pages at most). Null when the agent isn't loaded. */
+  liveEntries?(id: string, since: string | null): Promise<{ item: unknown; timestamp?: string }[] | null>;
   /** The ended turn's items, oldest first, read once per turn end and shared with the engine (inbox-directory.ts). */
   turnItems?(id: string, turnId: string | null): Promise<unknown[]>;
   /** A turn start's read: what's new since the agent's last read, normally the prompt (a-turn-s-timeline-is-read-once). */
@@ -605,7 +608,7 @@ export class Inbox {
     const sender = prompt.from ?? await classify(prompt.message, agent.id, at, this.o.sources);
     // The messages of the turn before (a stopped one is read only now) come first: one may be that turn's own prompt.
     await this.countJoined(agent.id, at);
-    this.o.load?.record(agent.id, sender, at, true);
+    this.o.load?.record(agent.id, sender, at, true, prompt.by);
     // Only the developer's own message answers the open brief. Another agent's message, Follow-up's prompts, a
     // continuation after compaction or a schedule start a turn but leave the card open: its questions still are.
     // A developer's /compact asks for a compaction, not an answer: the ask stays open (a-compaction-is-not-a-finish).
@@ -639,12 +642,12 @@ export class Inbox {
   private async countJoined(agentId: string, now: number): Promise<void> {
     if (!this.o.load) return;
     for (const { item, at, started } of this.o.directory.joined?.(agentId) ?? []) {
-      const { message, from } = turnPrompt([item]);
-      if (started && this.o.load.startedBy(agentId, from ?? await classify(message, agentId, at ?? now, this.o.sources))) continue;
+      const { message, from, by } = turnPrompt([item]);
+      if (started && this.o.load.startedBy(agentId, from ?? await classify(message, agentId, at ?? now, this.o.sources), by)) continue;
       const text = message ? messageSender(message.text) : null;
       if (text?.kind === "system" && text.source === "harness" || text?.kind === "follow-up" && text.what === "hook") continue;
       const when = Math.min(at ?? now, now);
-      this.o.load.record(agentId, from ?? await classify(message, agentId, when, this.o.sources), when);
+      this.o.load.record(agentId, from ?? await classify(message, agentId, when, this.o.sources), when, false, by);
     }
   }
 
@@ -659,6 +662,14 @@ export class Inbox {
     // A turn whose start this worker missed (a reload) still reopens the row, once Paseo shows the agent unarchived:
     // a turn the archive itself ended leaves it archived.
     if (!root.subagent) await this.apply(await this.reopening(root.rootId, false));
+    // a-stopped-prompt-is-not-a-failed-turn: the error is about an earlier message, and this agent's turn goes on. No
+    // flag, no card and no "Earlier ask" line; a message that never ran has its own row (server/stopped-prompts.ts).
+    if (endsOnStoppedPrompt(outcome)) {
+      if (root.subagent) return;
+      this.turns.delete(agent.id);
+      await this.apply([{ agentId: root.rootId, event: { type: "turn_end", outcome: "canceled", guard: null, detail: "" } }]);
+      return;
+    }
     if (root.subagent) {
       // Subagent finishes are covered by the parent's own turn end; failures surface on the parent's brief.
       if (outcome.kind === "failed") {
@@ -1243,6 +1254,12 @@ export class Inbox {
         state.revision = REVISION;
       } else {
         if (state.revision < REVISION) migrateFirstRun(state, new Map(agents.map(a => [a.id, a])), now);
+        // A failed-turn card an older version made of a stopped prompt never reported a failure: it and its flag go.
+        for (const [id, e] of Object.entries(state.entries)) {
+          if (!e.brief || !reportsStoppedPrompt(e.brief)) continue;
+          const needs = e.brief.state === "open" ? withoutRunState(e.needs) : e.needs;
+          state.entries[id] = { ...e, brief: null, needs, snooze: needs ? e.snooze : null, seq: e.seq + 1 };
+        }
         // A failure or pause from before a restart is history for an agent that is running now (RUN_STATE_REASONS);
         // a 0.16 host resumes the turns a restart cut off, 0.15 leaves them stopped, so those flags stay.
         for (const { agent } of roots) {

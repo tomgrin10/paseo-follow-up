@@ -1,3 +1,4 @@
+import { sendToAgent } from "../shared/send-behavior";
 import { useContext, useEffect, useReducer, useRef, useState, type ReactNode } from "react";
 import { View, type NativeScrollEvent, type NativeSyntheticEvent, type ScrollView as NativeScrollView } from "react-native";
 import { Icon, ScrollView } from "@getpaseo/plugin/client/ui";
@@ -180,7 +181,7 @@ function ChatBody({ chat, agentId, name, theme, compact, steps, height, reply, p
         prs={prs} turns={chat.turns} onEarlier={chat.earlier} />}
     </View>
     {reply && agentId && <ReplyBox theme={theme} compact={compact} agentName={name} hint={null} placeholder={`Reply to ${name}`} target={{ kind: "agent", agentId }} draft={agentId}
-      onSend={async (text, images) => { await paseo.agents.ref(agentId).send(text, images?.length ? { images } : undefined); onSent?.(); }} />}
+      onSend={async (text, images) => { await sendToAgent(paseo.agents.ref(agentId), text, images?.length ? { images } : undefined); onSent?.(); }} />}
   </>;
 }
 

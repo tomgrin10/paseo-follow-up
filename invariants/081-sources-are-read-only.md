@@ -2,8 +2,8 @@
    reader, the ranker's chat, calendar and mail, the Summary's issue and thread, Linked's teams, Compass, Ask) goes
    through `SourceDirectory` (server/source-tools.ts), the one place that runs `mcpproxy call` (only `tool-read`, with
    a tool from `mcpproxy tools list --risk read`; a tool whose annotations say it writes is dropped even if the list
-   has it) or hands a read to the agent reader (invariant 321), whose reads through Codex are Codex's own calls, with no
-   turn (a-read-needs-no-model). A tool name with a write shape (`WRITE_SHAPE`,
+   has it) or hands a read to the agent reader (invariant 321), whose reads each agent CLI makes itself,
+   with no turn (a-read-needs-no-model). A tool name with a write shape (`WRITE_SHAPE`,
    shared/source-hosts.ts: create, update, send, post…) is never matched, listed, granted or called on either host,
    even when a recipe's pattern would take it. Each call carries only the inputs that tool's schema takes. Two reads don't go through
    mcpproxy and are reads too: a local file a Compass source names (decision R2: Markdown or text, at most 64 KB, opened

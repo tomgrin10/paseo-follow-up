@@ -312,6 +312,8 @@ function pulls() {
       280: { title: "Add the ledger migration", state: "OPEN", author: "dana", conflict: true, checks: [ok("test"), ok("lint")] },
       281: { title: "Backfill ledger rows", state: "OPEN", author: "dana", conflict: true, checks: [ok("test"), ok("lint")] },
     } : {}),
+    // queue-needs-you only (invariant 1235): a PR its merge queue can't land; the scene moves its queue's line and label.
+    ...(only.includes("queue-needs-you") ? { 286: { title: "Round invoice totals to the cent", state: "OPEN", author: "dana", approved: true, reviewed: ["ravi"], checks: [ok("test"), ok("lint")] } } : {}),
     // closed-settled only (closed-prs-are-settled): an all-closed workspace and one with merged, closed and open PRs.
     ...(only.includes("closed-settled") ? {
       301: { title: "Parse the legacy CSV importer format", state: "CLOSED", author: "dana", checks: [ok("test"), ok("lint")] },
@@ -501,8 +503,12 @@ for (const m of query.matchAll(/(p\\d+):pullRequest\\(number:(\\d+)\\)/g)) {
     baseRef: { branchProtectionRule: base === "main" ? { requiredStatusCheckContexts: ["test", "lint"] } : null, associatedPullRequests: { nodes: base === "main" ? [] : [{ number: Number(base.slice(7)), headRefName: base, state: d[Number(base.slice(7))]?.state ?? "OPEN", headRepository: { nameWithOwner: p.repo ?? "example/app" } }] } },
     reviewThreads: { pageInfo: { hasNextPage: false }, nodes: Array.from({ length: p.threads ?? 0 }, (_, i) => ({ id: "thread-" + n + "-" + i, isResolved: false, comments: { nodes: [{ updatedAt: (p.replies && p.replies[i]) || "2026-03-04T08:30:00Z" }] } })) },
     commits: { nodes: [{ commit: { statusCheckRollup: { contexts: { pageInfo: { hasNextPage: false }, nodes: p.checks ?? [] } } } }] },
+    ...(p.labels ? { labels: { nodes: p.labels.map(name => ({ name })) }, queueEvents: { nodes: (p.labelled ?? []).map(e => ({ __typename: "LabeledEvent", createdAt: e.at, label: { name: e.label }, actor: { __typename: "Bot" } })) } } : {}),
     ...(p.files ? { files: { nodes: p.files.map(path => ({ path })) } } : {}) };
 }
+// A label queue's next step, read for the one PR it can't land (server/queue-next.ts).
+const asked = /[^:]pullRequest\\(number:(\\d+)\\)/.exec(query);
+if (asked && query.includes("checkSuites(first:5")) repository.pullRequest = { commits: { nodes: [{ commit: { checkSuites: { nodes: [{ checkRuns: { nodes: [{ summary: d[asked[1]]?.next ?? "", startedAt: "2026-03-04T08:00:00Z" }] } }] } } }] } };
 // pr-stats-settings: the opt-in sheet's estimate (search issueCount + repository id, with GitHub's rateLimit).
 const stats = query.includes("search(") ? { search: { issueCount: d._statsSearch ?? 0 }, rateLimit: d._rate ?? { cost: 1, remaining: 4800, resetAt: new Date(Date.now() + 3600000).toISOString(), limit: 5000 } } : {};
 if (stats.search) repository.id = "R_kgDOexample";
@@ -7112,9 +7118,9 @@ function briefSinceQueue() {
 /** `stacks` (prs-group-by-stack, invariants 1003, 1101): the seats stack gets a second open PR, example/web a stack of two, and the roles stack splits over two sections. */
 /** `staleBase` (prs-stale-base, invariant 1014): #2236 merged into main, its branch kept; #2237 still based on it. */
 /** `queue` (prs-queue, invariant 829): example/app on a Graphite merge queue (label merge-queue), example/web on GitHub's. */
-/** `edit` (a scene's own open PRs, prs-label-queue): changes the list before it is answered. `detect`: a repository's rule and landed PRs, for server/label-queues.ts's read. */
+/** `edit` (a scene's own open PRs, prs-label-queue): changes the list before it is answered. `detect`: a repository's rule and landed PRs, for server/label-queues.ts's read. `next`: the queue check's summary, for server/queue-next.ts. */
 /** `assistant` (assistant-cards, docs/assistant-cards.md): eight ready PRs nobody was asked on and five still running checks; `later` adds the live changes (one asked elsewhere, one merged). */
-const PRS_FIXTURE = { empty: false, reviewers: false, drafts: false, stackMerged: only.includes("prs-stack-merged") || only.includes("prs-group-by-stack"), stacks: only.includes("prs-group-by-stack"), staleBase: only.includes("prs-stale-base"), assistant: only.includes("assistant-cards"), later: false, queue: false, edit: null, detect: null, steady: { resort: false, gate: null } };
+const PRS_FIXTURE = { empty: false, reviewers: false, drafts: false, stackMerged: only.includes("prs-stack-merged") || only.includes("prs-group-by-stack"), stacks: only.includes("prs-group-by-stack"), staleBase: only.includes("prs-stale-base"), assistant: only.includes("assistant-cards"), later: false, queue: false, edit: null, detect: null, next: null, steady: { resort: false, gate: null } };
 /** The fake glab's fixture file when a GitLab flow (gitlab, prs-gitlab) shares the run, so the empty page can empty it too. */
 let GL_FIXTURE_FILE = null;
 /** prs only: the PRs left unread (the rest are marked read before the shots), so each section mixes read and unread rows. */
@@ -7671,6 +7677,7 @@ function prsHandle({ path, body }) {
   if (PRS_SEARCH_LIMITED && isPageSearch(body.query)) return { status: 200, headers: { "x-ratelimit-remaining": "0", "x-ratelimit-reset": String(Math.floor(PRS_SEARCH_LIMITED / 1000)), "x-ratelimit-resource": "graphql" }, body: { errors: [{ type: "RATE_LIMITED", message: "API rate limit already exceeded for user ID 1." }] } };
   if (isPageSearch(body.query)) return { status: 200, body: rememberSearch(prsSearchReply(body.variables), PRS_KNOWN) };
   if (isNodesRead(body.query)) return { status: 200, body: nodesReply(body.variables?.ids, PRS_KNOWN) };
+  if (PRS_FIXTURE.next && /checkSuites\(first:5,filterBy/.test(body.query)) return { status: 200, body: { data: { repository: { pullRequest: { commits: { nodes: [{ commit: { checkSuites: { nodes: [{ checkRuns: { nodes: [{ summary: PRS_FIXTURE.next, startedAt: "2026-03-01T00:00:00Z" }] } }] } } }] } } } } } };
   if (PRS_FIXTURE.detect && /\blanded:pullRequests\(/.test(body.query)) return { status: 200, body: { data: { repository: PRS_FIXTURE.detect } } };
   // prs-limit (invariant 438): GitHub's GraphQL limit, as it answers it (HTTP 200, RATE_LIMITED, x-ratelimit-reset).
   if (PRS_LIMIT_RESET && /\bbodyHTML\b/.test(body.query)) return { status: 200, headers: { "x-ratelimit-remaining": "0", "x-ratelimit-reset": String(Math.floor(PRS_LIMIT_RESET / 1000)), "x-ratelimit-resource": "graphql" }, body: { errors: [{ type: "RATE_LIMITED", message: "API rate limit already exceeded for user ID 1." }] } };
@@ -8538,8 +8545,8 @@ try {
   // A stranger's Paseo has its defaults: the agent MCP on, and Claude and Codex on, found on PATH or not. Each points at
   // this run's own path (the stand-in, or nothing), so the host's real CLI is never found.
   // Claude and Codex stay on (`real`) because their command is this run's own, never the host's.
-  // codex-host: Codex is on in this Paseo (Follow-up asks only the agent CLIs that are).
-  const onboardingProviders = variant ? Object.keys(PROVIDER_TOOLS) : wants("codex-host") ? ["codex"] : [];
+  // codex-host: Codex and Pi are on in this Paseo (Follow-up asks only the agent CLIs that are).
+  const onboardingProviders = variant ? Object.keys(PROVIDER_TOOLS) : wants("codex-host") ? ["codex", "pi"] : [];
   await fs.writeFile(join(home, "config.json"), JSON.stringify(harnessConfig({ port, webUi: true, mcp: !!variant, real: onboardingProviders,
     providers: Object.fromEntries(onboardingProviders.map(id => [id, { command: { mode: "replace", argv: [join(!variant || variant.providers.includes(id) ? bin : join(root, "not-installed"), id)] } }])) })));
   // One pack at a time per checkout: prepack writes the shipped client entry (index.client.ts) into the checkout and
@@ -8613,7 +8620,7 @@ try {
   else if (only.includes("morning-brief")) { await fs.writeFile(join(bin, "claude"), fakeAskClaude()); await fs.chmod(join(bin, "claude"), 0o700); summariesOnClaude = true; }
   // overseer-setup: Claude Code with no MCP servers yet (`claude mcp list`), and nothing else it answers: no model runs.
   else if (only.includes("overseer-setup")) { await fs.writeFile(join(bin, "claude"), `#!/bin/sh\ncase "$1 $2" in "mcp list") echo "No MCP servers configured."; exit 0;; esac\ncase "$1" in --version|-v) echo "claude 1.0.0 (stand-in)"; exit 0;; esac\nexit 1\n`); await fs.chmod(join(bin, "claude"), 0o700); }
-  // any-source: a host with Codex and one invented MCP server of an odd shape, and no other agent CLI.
+  // any-source: a host with Codex and Pi, each with one invented MCP server of an odd shape, and no Claude Code.
   else if (wants("codex-host")) await writeCodexHost({ bin, home, now: BASE + VIEW });
   else if (wants("compass-claude")) { await fs.writeFile(join(bin, "claude"), fakeCompassClaude()); await fs.chmod(join(bin, "claude"), 0o700); summariesOnClaude = true; }
   // switches only: every mcpproxy and claude run is logged (real ms, its arguments), for the off-means-off count.

@@ -29,9 +29,9 @@ import { tempDir } from "./support/store-temp-dir";
  * and 2,309,677 / 721,605 after (-151,579 / -28,527); main after it 2,313,005 / 722,658. 2026-12-19: main d83a6e60 (after issue triage and other 12-18 merges) 2,378,427 /
  * 743,068, set to main + CAP_HEADROOM. 2026-12-21: main cae4b6d5 (after train w5: Telegram images and others) 2,390,226 /
  * 752,933, set to main + CAP_HEADROOM (PR #1113, the Slack section). 2026-12-23: main e4d0de18 (2.11.0-beta.1) 2,482,365 /
- * 783,140, set to main + CAP_HEADROOM.
+ * 783,140, set to main + CAP_HEADROOM. 2026-12-24: main 8bfdef42a (after 2.11.0-beta.2) 2,504,633 / 791,353, set to main + CAP_HEADROOM.
  */
-export const CLIENT_BUDGET = { raw: 2_531_517, gzip: 795_428 };
+export const CLIENT_BUDGET = { raw: 2_553_785, gzip: 803_641 };
 
 const root = fileURLToPath(new URL("..", import.meta.url));
 const shipped: string = await buildClientEntry();

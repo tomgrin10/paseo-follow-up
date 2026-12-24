@@ -111,18 +111,18 @@ test("scale paired: the check says the budget, the measured value and the paired
 test("scale paired: creep under the paired limit, PR after PR, still turns main's scale-drift red", () => {
   const step = Math.floor(b.PAIRED_IDLE_LIMIT_MB) - 1; const flat = { idleMb: 230, peakMb: 248 };
   assert.equal(b.pairedVerdict(round(flat, flat, flat, flat, step), { leg: "idle" }).over, false, "each PR passes the round");
-  const readings: number[] = []; let level = b.CI_IDLE_P50_MB; let red = -1;
+  const readings: { forcedFloorMb: number; waitS: number }[] = []; let level = 0; let red = -1;
   for (let merge = 0; merge < 6 && red < 0; merge++) {
-    for (let k = 0; k < b.DRIFT_WINDOW; k++) readings.push(level + [0, 1, -1][k % 3]);
-    if (b.idleDriftVerdicts(readings.map(idleMb => ({ idleMb, image: null }))).some(v => v.over)) red = merge;
+    for (let k = 0; k < b.DRIFT_WINDOW; k++) { const kind = k % 2 ? "late" : "early"; readings.push({ forcedFloorMb: b.CI_FLOOR_MB[kind].p50Mb + level + [0, 1, -1][k % 3]!, waitS: k % 2 ? 190 : 0 }); }
+    if (b.floorDriftVerdict(readings).over) red = merge;
     level += step;
   }
-  assert.ok(red > 0, `red after ${red} steps of ${step} MB (limit ${b.DRIFT_LIMIT_MB})`);
+  assert.ok(red > 0, `red after ${red} steps of ${step} MB (limit ${b.FLOOR_DRIFT_LIMIT_MB})`);
 });
 
 test("scale paired: only PR CI's verify pairs; test:scale is capped and test:scale:live, the users' path, is not", async () => {
   const readings = await readFile("scripts/scale-readings.mjs", "utf8");
-  assert.match(readings, /idleDriftVerdicts\(all\)/, "--drift judges against the absolute CI_IDLE_P50_MB, never a base");
+  assert.match(readings, /floorDriftVerdict\(read\)/, "--drift judges against the absolute CI_FLOOR_MB, never a base");
   assert.match(readings, /peakDriftVerdict\(read\)/);
   const ci = await readFile(".github/workflows/ci.yml", "utf8");
   assert.match(ci, /- run: npm run verify\n\s+env:\n\s+SCALE_PAIRED_FALLBACK: \$\{\{ runner\.temp \}\}\/scale-over-budget\.json/);

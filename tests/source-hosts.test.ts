@@ -131,6 +131,8 @@ async function fakeClaude(dir: string, calendar = false): Promise<{ command: str
   const script = `#!${process.execPath}
 const fs = require("node:fs");
 const argv = process.argv.slice(2);
+// An older Claude Code: it has no control channel, so every read here is the guarded turn (tests/cli-reads.test.ts reads without one).
+if (argv.includes("--input-format")) process.exit(1);
 let input = ""; process.stdin.on("data", d => input += d); process.stdin.on("end", () => {
   fs.appendFileSync(${JSON.stringify(log)}, JSON.stringify({ argv, grant: process.env.${GRANT_ENV} || "", cwd: process.cwd() }) + "\\n");
   const tools = ${JSON.stringify(tools)};
@@ -236,7 +238,7 @@ test("mcpproxy installed: its host wins and the agent reader never runs (nothing
   assert.ok(!h.cli.some(c => c[0] === h.fake.command), "no agent CLI asked");
 });
 
-test("a Codex-only server is found with its health, and turned on like any other (tests/codex-reads.test.ts reads one)", async t => {
+test("a Codex-only server is found with its health, and turned on like any other (tests/cli-reads.test.ts reads one)", async t => {
   const h = await agentHost(t, { codexOnly: true, on: ["acme-cx"] });
   const ups = await h.reader.upstreams(true);
   assert.deepEqual(ups.map(u => [u.name, u.host]), [["acme-cx", "codex"]]);
@@ -390,13 +392,13 @@ test("a signed-out CLI's refusal is the reader's error in its own words, not \"s
 
 test("two servers Claude Code gives the same tool names: neither is read, so no reply is ever another's", async t => {
   const dir = await tempDir(t, "source-hosts-"); let turns = 0;
-  const reader = new AgentReader({ jobs: new AiJobs({ runner: async () => { turns++; throw new Error("a turn ran"); } }), store: testStore(SourceToolsStore, dir), gatherMs: 5, claudeJson: join(dir, "none.json"),
+  const reader = new AgentReader({ jobs: new AiJobs(), cli: { claudeReads: async () => { turns++; throw new Error("a read ran"); } }, store: testStore(SourceToolsStore, dir), gatherMs: 5, claudeJson: join(dir, "none.json"),
     run: async (c, a) => { if (c === "claude" && a[0] === "mcp") return ["a.b", "a_b", "acme", "acme__notes"].map(n => `${n}: npx x - ✔ Connected`).join("\n"); throw Object.assign(new Error("ENOENT"), { code: "ENOENT" }); },
     role: async () => ({ provider: "claude", model: null }), wanted: async () => new Set() });
   const read = (server: string, tool: string) => reader.read(server, tool, {}, { reason: "t", timeoutMs: 1_000, trigger: "background" });
   for (const [server, tool] of [["a.b", "list_notes"], ["a_b", "list_notes"], ["acme", "notes__list"]]) await assert.rejects(read(server, tool), /another server's tool/, `${server} ${tool}`);
   assert.equal(turns, 0);
-  await assert.rejects(read("acme", "list_notes"), /a turn ran/, "a name only one server has is read");
+  await assert.rejects(read("acme", "list_notes"), /a read ran/, "a name only one server has is read");
 });
 
 test("a server whose own name holds a colon is read as itself, never as the part before it", async () => {

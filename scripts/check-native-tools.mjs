@@ -6,9 +6,10 @@
 // server (one node mcp.mjs per agent once a real Claude/Codex runs it) and how many get the daemon's MCP. Then it
 // calls Follow-up's tools over that MCP as the first agent, the way Claude or Codex would.
 //
-//   node scripts/check-native-tools.mjs [--agents 10] [--stdio] [--json]
+//   node scripts/check-native-tools.mjs [--agents 10] [--stdio] [--hand-off] [--json]
 //
 // --stdio forces the per-agent bridge (the pre-1.4.0-beta.2 behaviour) for comparison.
+// --hand-off runs only the case of an agent that starts another agent.
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
 import { createHash } from "node:crypto";
@@ -33,7 +34,7 @@ try { version = (await exec("paseo", ["--version"], { timeout: 30_000 })).stdout
   console.warn(`${message} Skipping.`); process.exit(0);
 }
 const arg = (name, fallback) => { const i = process.argv.indexOf(`--${name}`); return i > 0 ? process.argv[i + 1] : fallback; };
-const N = Number(arg("agents", "10")); const STDIO = process.argv.includes("--stdio");
+const N = Number(arg("agents", "10")); const STDIO = process.argv.includes("--stdio"); const HAND_OFF = process.argv.includes("--hand-off");
 // From this Paseo (getpaseo/paseo#10106) an open session gets a reloaded plugin's tools again at its next MCP request.
 const parts = text => /(\d+)\.(\d+)\.(\d+)/.exec(text ?? "")?.slice(1).map(Number);
 const host = parts(version); assert.ok(host, `paseo --version names a version: ${version}`);
@@ -87,6 +88,16 @@ async function changed(text, agentId, where) {
   return JSON.parse(text.slice(end + 2));
 }
 
+/** A tool call's JSON reply. Follow-up can put changed session instructions before it, in the same text or its own part. */
+const replyJson = reply => {
+  const text = (reply.content ?? []).map(p => p.text ?? "").join("\n");
+  for (let at = text.startsWith("{") ? 0 : text.indexOf("\n{") + 1; at > 0 || text.startsWith("{"); at = text.indexOf("\n{", at) + 1) {
+    try { return JSON.parse(text.slice(at)); } catch {}
+    if (text.indexOf("\n{", at) < 0) break;
+  }
+  throw new Error(`no JSON in the reply: ${text.slice(0, 300)}`);
+};
+
 try {
   await mkdir(home, { recursive: true }); await mkdir(fixture, { recursive: true }); await mkdir(plugin);
   await writeFile(join(home, "config.json"), JSON.stringify(harnessConfig({ port, mcp: true })));
@@ -117,7 +128,7 @@ try {
   const result = { mode: STDIO ? "stdio" : "native", agents: N, followUpStdioServers: stdioServers, agentsWithPaseoMcp: paseoMcp, followTools: 0, call: null };
   // Call Follow-up's tools over the daemon's MCP as the first agent, after tracking its workspace.
   const server = Object.values(configs[0].mcpServers ?? {}).find(s => s?.type === "http");
-  if (server) {
+  if (server && !HAND_OFF) {
     await client.invokePluginRpc("follow-up", "follow.activate", { workspaceId: created[0].workspaceId });
     const call = await openMcp(configs[0]);
     const tools = (await call({ id: 2, method: "tools/list" })).tools.map(t => t.name);
@@ -193,9 +204,51 @@ try {
     assert.equal(own.id, trackedWorkspace.id, "its first call answers for its own workspace");
   }
   result.firstSession = { tools: first.env.FOLLOW_UP_TOOLS, tracked: true };
+  // a-hand-off-carries-its-task, a-task-s-agent-updates-its-task: an agent another agent starts with Paseo's create_agent links to the task its brief names,
+  // and registers that task's PR itself. Paseo keeps such a brief as an agent note, so only a real daemon proves the path.
+  if (!STDIO) {
+    const asAgent = async agentId => {
+      const config = JSON.parse(await readFile(join(home, `fixture-agent-config-${agentId}.json`), "utf8"));
+      const at = Object.values(config.mcpServers ?? {}).find(s => s?.type === "http"); const session = {}; let id = 1;
+      await mcp(at, session, { id: id++, method: "initialize", params: { protocolVersion: "2025-03-26", capabilities: {}, clientInfo: { name: "follow-native-check", version: "1" } } });
+      await mcp(at, session, { method: "notifications/initialized" });
+      const raw = async (name, args) => {
+        const reply = await mcp(at, session, { id: id++, method: "tools/call", params: { name, arguments: args } });
+        if (reply.isError) throw new Error(`${name}: ${reply.content?.map(p => p.text).join(" ")}`);
+        return reply;
+      };
+      const call = async (name, args) => { const reply = await raw(name, args); return reply.structuredContent ?? replyJson(reply); };
+      return Object.assign(call, { text: async (name, args) => (await raw(name, args)).content?.map(p => p.text ?? "").join("\n") ?? "" });
+    };
+    const main = await asAgent(trackedAgent.id);
+    const made = await main("follow_update_obligation", { title: "Tidy the copy", status: "working" });
+    const taskId = (made.obligation ?? made).id;
+    const child = await main("create_agent", { title: "Copy tidier", provider: "followup-fixture/fixture", initialPrompt: `Task ${taskId.slice(0, 8)}: tidy the copy.`, relationship: { kind: "subagent" }, workspace: { kind: "current" } });
+    const childId = child.agentId ?? child.id;
+    const task = async () => (await client.invokePluginRpc("follow-up", "follow.get", { workspaceId: trackedWorkspace.id })).workspace.obligations.find(o => o.id === taskId);
+    for (let i = 0; i < 60 && !(await task())?.linked?.length; i++) await sleep(250);
+    assert.deepEqual((await task()).linked?.map(l => l.agentId), [childId], "the agent another agent started is linked to the task its brief names");
+    const worker = await asAgent(childId);
+    await worker("follow_register_pr", { repo: "example/app", number: 7, stack: "tidy-copy" });
+    const pr = (await client.invokePluginRpc("follow-up", "follow.get", { workspaceId: trackedWorkspace.id })).workspace.prs.find(p => p.number === 7);
+    assert.equal(pr?.registeredAgentId, childId, "and registers its task's PR as its owner");
+    // the-task-is-the-report: the main agent (no hook runs in this provider) hears the update in its next Follow-up reply,
+    // once; in the dry run it hears nothing and task-updates.jsonl has the words.
+    const report = (status, evidence) => worker.text("follow_update_obligation", { id: taskId, status, evidence });
+    const look = () => main.text("follow_workspace_status", {});
+    assert.doesNotMatch(await report("working", "Half the copy tidied"), /will hear this/, "a dry run promises nothing");
+    assert.doesNotMatch(await look(), /since you last heard/, "a dry run says nothing");
+    const updateLog = async () => (await readFile(join(home, "plugin-data/follow-up/task-updates.jsonl"), "utf8")).trim().split("\n").map(l => JSON.parse(l));
+    assert.deepEqual((await updateLog()).map(l => [l.how, l.dryRun]), [["reply", true]], "and logs it");
+    await client.invokePluginRpc("follow-up", "follow.set-agent-setting", { task_updates: { dry_run: false } });
+    assert.match(await report("done", "Copy tidied and checked"), /will hear this/, "live: the agent is told no message is needed");
+    assert.match(await look(), /1 task was updated since you last heard:\n- Done: .*Copy tidied and checked/, "the main agent hears it");
+    assert.doesNotMatch(await look(), /since you last heard/, "once");
+    result.handOff = { linked: true, registered: true, heard: true };
+  }
   const pid = Number((await readFile(join(home, "plugin-data/follow-up/worker.lock"), "utf8").catch(() => "")).split(":")[0]);
   if (pid > 0) result.workerRssMb = Math.round(Number(/VmRSS:\s+(\d+)/.exec(await readFile(`/proc/${pid}/status`, "utf8"))[1]) / 1024);
-  if (STDIO) assert.equal(stdioServers, N, "stdio mode: one bridge per root agent"); else { assert.equal(stdioServers, 0, "native mode: no per-agent bridge"); assert.equal(result.followTools > 0, true); }
+  if (STDIO) assert.equal(stdioServers, N, "stdio mode: one bridge per root agent"); else { assert.equal(stdioServers, 0, "native mode: no per-agent bridge"); if (!HAND_OFF) assert.equal(result.followTools > 0, true); }
   console.log(process.argv.includes("--json") ? JSON.stringify(result) : result);
 } catch (error) { process.exitCode = 1; throw error; } finally {
   await client?.close().catch(() => {});

@@ -204,7 +204,7 @@ follow the Display feed, so a switch flipped anywhere takes effect live without 
 | Progress runs | agents.json `enable_outside_runs` | `progress:read` |
 | Issue triage (id `issues`) | Display `enable_issues`, top of its section in Settings → Pull requests; **off by default** | `issues:read` (the Issues tab's read, every decision and Undo: zero GitHub issue reads while off, invariant 1012), `issues:tab` (the tab); tools `triage_issues`, `decide_issue` ([prs.md](prs.md#issues)) |
 | Wait for background jobs | agents.json `enable_wait` | `wait:run` |
-| Coordination tips | agents.json `enable_coordination_tips`, Settings → Agents under Wait for background jobs | `coordination:note` (the tip in `update_obligation`'s reply), `coordination:load` (the load line in `sync_workspace`'s reply; task owners, quiet hand-offs and the load counts stay on, [workspaces.md](workspaces.md#tasks-obligations)) |
+| Coordination tips | agents.json `enable_coordination_tips`, Settings → Agents under Wait for background jobs | `coordination:note` (a file several pieces of work change, in `update_obligation`'s reply), `coordination:how-to` (the how-to when a main agent runs a second agent), `coordination:load` (the load line in `sync_workspace`'s reply; task owners, quiet hand-offs and the load counts stay on, [workspaces.md](workspaces.md#tasks-obligations)) |
 
 - **One switch, one write path.** Settings (`FeatureSwitch`, the first card of the feature's section, with
   `FeatureBody` muting the rest while it's off, but not while anything inside is live: a recording's bar raises
@@ -304,7 +304,7 @@ category, not only the open tab (invariant 268, `every-setting-is-findable`).
   `shared/settings-agent.mjs`; the client never imports either. A help text written in a screen fails
   `tests/settings-help-once.test.ts` with its file and line: put its words in `shared/text/settings.ts` and read them
   with `tr("settings.…")`. 2026-12-21: 86 help texts (about 11 KB, ~4 KB gzip) were in the compiled client twice.
-- **Matching** (`shared/settings-search.mjs`) is the one matcher every search uses (`tokenMatch`, `shared/match.mjs`):
+- **Matching** (`shared/settings-search.mjs`) is the one matcher every search uses (`tokenMatch`, `shared/workspace-search/`):
   every word must match the label, the section, a choice, a plain synonym (`SYNONYMS`, keyed by index id), the hint or
   the category, by word, prefix, one typo or inside a word. "turn off", "enable", "the" and the like are optional and
   lift switches. A label match ranks first, then section, choices and synonyms, then hint and category.

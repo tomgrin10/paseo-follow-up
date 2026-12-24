@@ -869,11 +869,11 @@ test("scale drift: a peak step on main fails the scale-drift job (exit 1, ::erro
 });
 
 /**
- * idle-is-judged-per-runner-image, what someone sees (2026-12-10): a red idle drift named no runner, so a -10 that was
+ * idle-is-judged-per-runner-image, what someone sees (2026-12-10): an idle drift named no runner, so a -10 that was
  * the runner mix read like a code step. scale-readings --drift prints each judged reading with its image, one verdict
  * line per known image plus the pooled one, and a note for an image too new for its own entry. Run on recorded readings.
  */
-test("scale drift: the job log names each reading's runner image, and a red idle verdict names the image that moved", async () => {
+test("scale drift: the job log names each reading's runner image and prints each image's idle level, judging none", async () => {
   const { writeFile } = await import("node:fs/promises");
   const { join } = await import("node:path");
   const { spawnSync } = await import("node:child_process");
@@ -895,18 +895,21 @@ test("scale drift: the job log names each reading's runner image, and a red idle
   for (const image of [newcomer, known].filter(i => !b.CI_IDLE_IMAGES[i])) assert.match(mixed.stdout, new RegExp(`runner image ${image.replace(/\./g, "\\.")}: \\d+ of the last ${b.DRIFT_WINDOW}; fewer than MIN_READINGS`), `${image} is judged only in the pooled window, and the log says so`);
   assert.match(mixed.stdout, /idle medians pooled \(every runner image\)/);
   if (b.CI_IDLE_IMAGES[known]) assert.match(mixed.stdout, new RegExp(`idle medians on runner image ${known.replace(/\./g, "\\.")}: median ${level} MB`), "a known image gets its own verdict line");
-  // A step on every image: red, and the error says the pooled level moved.
+  // A step on every image: the log shows the pooled level moved, but the idle median no longer decides
+  // (drift-reads-the-forced-floor: it moves with the share of late readings).
   const step = await run(i => ({ idleMb: level + (i < 20 ? 0 : 6) + (i % 3) - 1, image: i % 2 ? newcomer : known }));
-  assert.equal(step.status, 1, "the job fails");
-  assert.match(step.stderr, /::error::main's test:scale idle level pooled \(every runner image\) moved up \d+ MB/);
+  assert.equal(step.status, 0, step.stderr);
+  assert.match(step.stdout, /idle medians pooled \(every runner image\): median \d+ MB, budget median \d+ \(\+[4-9]/);
+  assert.match(step.stdout, /^the idle medians above are printed, not judged/m);
 });
 
 /**
  * #929 review (2026-12-16): the known image's own limit came out at 1.5 MB from whole-MB readings (MAD 1), so it is
  * floored at the pooled limit (imageLimitMb). Replayed through scale-readings --drift on the fixture's own readings:
- * the fixture as it was stays green, and a +5 MB level step on that image alone goes red and names it.
+ * the fixture as it was reads inside the limit, and a +5 MB level step on that image alone is over it. Printed since
+ * drift-reads-the-forced-floor, not judged.
  */
-test("scale drift: with the floor, a +5 MB step on the known image still goes red, and the fixture's own readings don't", async t => {
+test("scale drift: with the floor, a +5 MB step on the known image still reads over its limit, and the fixture's own readings don't", async t => {
   const { writeFile, readFile } = await import("node:fs/promises");
   const { join } = await import("node:path");
   const { tempDir } = await import("./support/store-temp-dir.ts");
@@ -928,9 +931,10 @@ test("scale drift: with the floor, a +5 MB step on the known image still goes re
   const own = rows.filter(r => r.image === known).slice(-b.DRIFT_WINDOW);
   const off = median(own.map(r => r.idleMb)) - b.CI_IDLE_IMAGES[known].p50Mb;
   const stepped = rows.map(r => own.includes(r) ? { ...r, idleMb: r.idleMb + 5 - off } : r);
-  const red = await replay(stepped);
-  assert.equal(red.status, 1, "a +5 MB step on the known image fails scale-drift");
-  assert.match(red.stderr, new RegExp(`::error::main's test:scale idle level on runner image ${known.replace(/\./g, "\\.")} moved up 5 MB`));
+  assert.deepEqual(b.idleDriftVerdicts(stepped).filter(v => v.over).map(v => v.image).filter(Boolean), [known], "a +5 MB step on the known image is over its limit");
+  const shown = await replay(stepped);
+  assert.equal(shown.status, 0, shown.stderr);
+  assert.match(shown.stdout, new RegExp(`on runner image ${known.replace(/\./g, "\\.")}: median \\d+ MB, budget median \\d+ \\(\\+5, limit`));
 });
 
 /**

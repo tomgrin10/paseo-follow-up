@@ -4,8 +4,8 @@ import { join, resolve } from "node:path";
 import { harnessLogin } from "./harness-agents.mjs";
 
 /**
- * A host whose only agent CLI is Codex, with one invented MCP server whose notes need a space's id first (the
- * `codex-host` trait). By default Codex is the tests' stand-in, which also plays the model. FOLLOW_SHOTS_REAL_CODEX=1
+ * A host with Codex and Pi and no Claude Code, each with one invented MCP server whose notes need a space's id first
+ * (the `codex-host` trait). Pi is always the tests' stand-in, its version read from `pi-version`. By default Codex is the tests' stand-in, which also plays the model. FOLLOW_SHOTS_REAL_CODEX=1
  * runs the real Codex on the harness-only login (never a live one) against the same invented server.
  */
 export async function writeCodexHost({ bin, home, now }) {
@@ -22,6 +22,9 @@ export async function writeCodexHost({ bin, home, now }) {
     body = `export CODEX_HOME=${q(harnessLogin("codex"))}\ncase "$1" in app-server|mcp) exec ${q(real)} ${server} "$@";; esac\nexec ${q(real)} "$@"`;
   } else body = `${Object.entries(env).map(([k, v]) => `export ${k}=${q(v)}`).join("\n")}\nexec ${q(process.execPath)} ${q(join(fixtures, "fake-codex-app-server.mjs"))} "$@"`;
   await fs.writeFile(join(bin, "codex"), `#!/bin/sh\n${body}\n`, { mode: 0o700 });
-  // No other agent CLI answers here.
-  for (const cli of ["claude", "pi"]) await fs.writeFile(join(bin, cli), "#!/bin/sh\nexit 127\n", { mode: 0o700 });
+  const pi = { ...env, FAKE_SERVER: "cellar-notes", VERSION_FILE: join(home, "pi-version") };
+  await fs.writeFile(pi.VERSION_FILE, "1.11.0");
+  await fs.writeFile(join(bin, "pi"), `#!/bin/sh\n${Object.entries(pi).map(([k, v]) => `export ${k}=${q(v)}`).join("\n")}\nexec ${q(process.execPath)} ${q(join(fixtures, "fake-pi.mjs"))} "$@"\n`, { mode: 0o700 });
+  // No Claude Code answers here.
+  await fs.writeFile(join(bin, "claude"), "#!/bin/sh\nexit 127\n", { mode: 0o700 });
 }
