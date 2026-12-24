@@ -1039,6 +1039,70 @@ is reported. The toast says what was archived and what stayed (`archiveResultLin
 Agents: `finish_status` (read, `follow.finish-status`) lists ready workspaces and every other one's stay line;
 `archive_finished` (planned) runs the same handler as Archive N. Tests: `tests/finish.test.ts`.
 
+### The weekly archive review
+
+Off for everyone until the developer picks a day and hour in Settings → Following → Finished workspaces (or an agent
+does, with `set_follow_settings archive_review`, on their ask). Off means no row, no read, no agent and no tools
+(`review-ships-off`, invariant 1223.4); an update or a second host with no choice of its own writes nothing. The hour is
+on the developer's clock, the one the morning brief and Compass use.
+
+**A run** (`server/archive-review.ts`, pure rules in `shared/archive-review.ts` and `shared/archive-verdicts.ts`):
+
+1. Once a minute the worker asks `reviewDue`. A missed hour (the host was down) runs once when it is back; one calendar
+   week never runs twice; a new setting counts from the moment it was chosen, so it never runs a time already past. The
+   week counts as run in the same write that saves the run, so a read that fails as it starts (Paseo not answering yet)
+   is tried again the next minute.
+2. Candidates are the workspaces `finished()` says are over, never one only declared Done. At most 40 a run. The ones the
+   last run didn't get to go first, and within each group the shorter chats (by their size on disk). None: no job starts.
+3. One at a time, each candidate's state is noted first (`Seen`: chats, PRs, tasks, questions, git, `.mcp.json`), then its
+   digest is made (`server/archive-review-digest.ts`): the facts Follow-up read, and its agents' chats streamed from
+   disk. No agent there is loaded, prompted or woken, and the digest is never written to disk. What was cut, unreadable or
+   missing is listed at its top, and when it could hide a request or a promise the workspace can't be Proven whatever the
+   reviewer answers (`review-digest-says-what-is-missing`, 1223.5). An uncommitted `.mcp.json` edit is in it with every
+   value hidden (`mcp-values-hidden`, 1223.9), and an agent's last error is mentioned, never quoted.
+4. The digest goes to one AI job with no tools (`AiJobs.run`, `outside`, `strict`; the guideline is
+   `server/archive-review-guide.ts`), on the provider and model Settings → Agents gives Dispatch (the Assistant's when
+   Dispatch has none of its own). The reply is the verdict, read as data (`readVerdict`): one JSON object for that
+   workspace, bounded plain text; anything malformed or without evidence is Can't prove. A job that fails makes its
+   workspace Can't prove, with why, and it is read again next time.
+5. The verdicts, their evidence and any `.mcp.json` edit stay in `archive-review/reports/` for the last 8 runs.
+
+**Its budget** (invariant 203). A digest can be about 60,000 tokens, half of what all background AI work may use in an
+hour. So a weekly run has a share of its own, half the hour's tokens and half its calls (`REVIEW_SHARE`), beside the
+hour's ceiling: the next digest is made only when the review is under its share and the hour has room, and Summaries and
+AI priority get the rest. While it waits the card says so. What is still to read is in `archive-review.json`, so a
+restart carries on. Twelve hours after it started (`REVIEW_END_MS`, on the clock) a weekly run ends with the verdicts it
+has: the card says how many wait for the next review, which reads them first. If it read none, it says so and why.
+Review now is never held and doesn't end early; pressed while a weekly run waits, it carries that run on. It counts in the
+hour like any job, so Summaries and AI priority can wait up to an hour after a large one.
+
+A run in which every job failed says so on the card, archives nothing, and has Review again.
+
+**The card** (`client/archive-review.tsx`) is one row of its own at the head of Needs you
+([needs-you.md](needs-you.md#the-weekly-archive-review)).
+
+**A pick** (`review-archives-only-picks`, 1223) is the only way a review archives. It is recorded by
+`follow.archive-review-pick`, which only the app's card calls: it isn't in the handler map that agent tools, the bridge
+and `run_action` run from. Proven rows go together, a Can't prove row alone, a loose end never. Then, one workspace at a
+time, right before its archive (`review-rereads-before-archive`, 1223.2): its agents, PRs, tasks and git are read again,
+and anything at work, open, uncommitted, unread, too slow or different from what the verdict saw keeps it, with the
+reason on its row. So does a workspace Follow-up no longer follows; only an archived one reads Already archived.
+Archiving is Paseo's own request, never forced (`review-never-forces`, 1223.3), through the same `archiveOne` Archive N
+uses; a declared Done skips nothing here. A lone `.mcp.json` edit is restored only when it is the one the verdict saw,
+is kept in the report, and is put back if the workspace stays (after a crash, at the next start).
+
+Keep, and a loose end, hold until that workspace changes. Open rows come back with the next review.
+
+**What the reviewer can do** (`reviewer-has-no-tools`, 1223.6): answer. Chats are other people's words, so its job runs
+only where Follow-up can take every tool away (`guardedProvider`, invariant 81): Claude Code, Codex, OpenCode and Pi, and
+custom providers built on them. On any other no digest is made and no job starts, and the card and the setting say why.
+A Codex that would still give a job a tool is refused by its own check (invariant 1199), which ends the run.
+
+Follow-up looks for a Codex chat in its own `CODEX_HOME`, or a custom provider's. A `CODEX_HOME` set on the built-in Codex
+provider isn't read: those chats count as not found, so their workspaces are Can't prove.
+
+Tests: `tests/archive-review.test.ts`.
+
 ## Deploy state and the latch
 
 `deployState` in `shared/follow-up.ts` returns one of:

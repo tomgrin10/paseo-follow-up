@@ -206,6 +206,7 @@ test("pr-scale: prRefs and browserBatches", () => {
  * until someone decides which it is (invariant pr-scale-lists-batch-not-throw).
  */
 const FIXED_CAPS: Record<string, string> = {
+  "shared/archive-verdicts.ts:evidence:200": "one verdict's evidence lines in the reviewer's verdicts.json (at most EVIDENCE_MAX are kept): a file read once a run, it doesn't grow with a workspace",
   "shared/secret-requests.ts:secrets:SECRETS_PER_ASK": "one request_secrets call's secrets (at most 8): what the agent asks at once, not a list that grows with a workspace",
   "shared/secret-requests.ts:requests:500": "secret-requests.json: at most 300 open (MAX_OPEN, a new ask past it is refused) plus the newest 200 settled (KEEP_SETTLED)",
   "shared/model.ts:labels:100": "one PR's labels (GitHub's read asks for its first 30): a PR's own list, it doesn't grow with a workspace",
@@ -223,7 +224,6 @@ const FIXED_CAPS: Record<string, string> = {
   "shared/cards.ts:keys:CARD_LIMITS.prs": "PRs one Assistant card lists (a show_card prs block, docs/assistant-cards.md): the agent picks a few to show, the rest stay on the Pull requests page; never grows with a workspace",
   "shared/cards.ts:more:CARD_LIMITS.prs": "the same card's quiet more-line keys, under the same bound; never grows with a workspace",
   "shared/contracts.ts:keys:AVATARS_PER_READ": "faces one follow.avatars read asks for (invariant 393); the client batches past it (AvatarLoader), so a big page sends several reads",
-  "shared/source-setup.ts:args:20": "a server's command-line arguments in setup's connect plan (one `claude mcp add`), never grows with a workspace",
   "shared/contracts.ts:seen:50": "report outcomes the sheet just toasted; reports.json keeps at most 50 reports, never grows with a workspace",
   "shared/model.ts:alerts:ALERT_SOURCES_MAX * ALERT_ITEMS_MAX": "what other plugins send about one workspace (follow.attention-set): at most 20 items per plugin and 32 plugins, never grows with a workspace",
   "server/alerts.ts:dismissed:200": "Home-level rows the developer removed, pruned to the live ones on every tick; at most 32 plugins times 20 items, never grows with a workspace",

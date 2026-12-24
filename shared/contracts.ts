@@ -1,3 +1,4 @@
+import { CONNECT_SERVICES, connectViewSchema } from "./connect-tools";
 import { TEXT_MAX } from "./ask-text";
 import { STILL_NEEDED_CHOICES, STILL_NEEDED_HIDES } from "./still-needed-setting";
 import { archiveOutcomeSchema } from "./finish";
@@ -15,7 +16,6 @@ import { queueViewSchema } from "./queue";
 import { QUESTION_REF } from "./outside-run";
 import type { Turn } from "./turn";
 import { briefPlanInputSchema, compassSetSchema, planChangeSchema, queueChangeSchema } from "./morning-brief";
-import { connectInputSchema } from "./source-setup";
 import { sourcesChangeSchema } from "./brief-sources";
 import { endpointKeyAnswerSchema, endpointKeyInputSchema } from "./http-mcp";
 import { noteActionSchema } from "./compass";
@@ -64,6 +64,7 @@ import { REPLY_MAX as ITEM_REPLY_MAX, replyImageTargetSchema, replyTargetSchema 
 import { IMAGE_TYPES, imageSupportSchema, imageTargetSchema, imageUploadsSchema } from "./images";
 import { actionPlanSchema, actionResultSchema, browserCommandSchema, browserExchangeSchema, browserPrSchema, browserStatusSchema, prActionKind } from "./pr-actions";
 import { agentCommandSchema, COMMAND_SOURCES } from "./agent-commands";
+import { REVIEW_ACTIONS, archiveReviewSettingSchema, archiveReviewViewSchema } from "./archive-review";
 import { FIELD_VALUE_MAX, alertSchema, attentionSetInput, attentionSetOutput } from "./alerts";
 import { GITHUB_REPO, prKeySchema, repoSchema } from "./forge";
 import { wakeSettingsSchema } from "./task-wakes";
@@ -220,6 +221,10 @@ const followSettingsSchema = lazySchema(() => z.object({
   activeWindowDays: z.number().int().optional(),
   /** Invariant 133: the most Auto-send turns running at once, machine-wide (Settings -> Following -> Advanced). */
   maxAutoSends: z.number().int().optional(),
+  /** The weekly archive review's day and hour (shared/archive-review.ts), on the developer's own clock; null: Off. */
+  archive_review: archiveReviewSettingSchema.nullable().optional(),
+  /** Why no review can run on the provider it would use (server/archive-review.ts `reviewUnguarded`); null: it can. */
+  review_blocked: z.string().nullable().optional(),
   workspaces: z.array(z.object({ id: idSchema, title: z.string(), enable_tracking: z.boolean(), enable_auto_sends: z.boolean(), optedOut: z.boolean(), dormant: z.boolean().optional(), parked: z.boolean().optional() })),
 }));
 export const followSettingsRpc = defineRpc({ name: "follow.follow-settings", input: lazySchema(() => z.object({})), output: followSettingsSchema });
@@ -227,6 +232,7 @@ export const setFollowSettingsRpc = defineRpc({ name: "follow.set-follow-setting
   enable_follow_every: z.boolean().optional(), enable_auto_sends_default: z.boolean().optional(),
   activeWindowDays: z.number().int().min(1).max(60).optional(),
   maxAutoSends: z.number().int().min(1).max(10).optional(),
+  archive_review: archiveReviewSettingSchema.nullable().optional(),
   workspace: z.object({ workspaceId: idSchema, follow: z.boolean().optional(), enable_auto_sends: z.boolean().optional() }).optional(),
   /** Several workspaces' exceptions in one write (Settings' "Change N followed", setup's Auto-send): one store write, not N. */
   workspaces: z.array(z.object({ workspaceId: idSchema, follow: z.boolean().optional(), enable_auto_sends: z.boolean().optional() })).max(SCALE.workspaces).optional(),
@@ -834,16 +840,18 @@ export const setBriefSourcesRpc = defineRpc({ name: "follow.set-brief-sources", 
 export const sourcesScanRpc = defineRpc({ name: "follow.sources-scan", input: lazySchema(() => z.strictObject({})), output: lazySchema(() => z.unknown()) });
 /** One read of one server, shown as a count (its listing turn first if none looked at it). */
 export const sourceTestRpc = defineRpc({ name: "follow.source-test", input: lazySchema(() => z.strictObject({ server: z.string().trim().min(1).max(200) })), output: lazySchema(() => z.unknown()) });
-/** The connect dry run: the exact `claude mcp add` command and its scope. Runs nothing. */
-export const sourceConnectPlanRpc = defineRpc({ name: "follow.source-connect-plan", input: connectInputSchema, output: lazySchema(() => z.unknown()) });
-/** Connect (invariant 340): the developer's Apply, or an agent's confirmed source_connect. */
-export const sourceConnectRpc = defineRpc({ name: "follow.source-connect", input: connectInputSchema, output: lazySchema(() => z.unknown()) });
-/** A sign-in link; with `callback`, finish a CLI login with the pasted address (invariant 341). */
-export const sourceSignInRpc = defineRpc({ name: "follow.source-sign-in", input: lazySchema(() => z.strictObject({ server: z.string().trim().min(1).max(200), callback: z.string().max(4000).optional() })), output: lazySchema(() => z.unknown()) });
+/** The connect card (shared/connect-tools.ts): each tool's row; `look` when the card opens or comes back into view. */
+export const connectToolsRpc = defineRpc({ name: "follow.connect-tools", input: lazySchema(() => z.strictObject({ look: z.boolean().optional() }).default({})), output: connectViewSchema });
+/**
+ * Connect, Use it and Try again: a server that is there is tested, else the row waits for it. `cancel` stops waiting.
+ * `address` finishes a waiting sign-in with where its last page ended; it carries a one-time code, so it is never logged or kept.
+ * Without a service: `through` shows the MCP Proxy side of the card or goes back, `install` installs MCP Proxy.
+ */
+export const connectToolRpc = defineRpc({ name: "follow.connect-tool", input: lazySchema(() => z.union([z.strictObject({ service: z.enum(CONNECT_SERVICES), cancel: z.boolean().optional() }), z.strictObject({ service: z.enum(CONNECT_SERVICES), address: z.string().trim().min(1).max(8_192) }), z.strictObject({ through: z.boolean() }), z.strictObject({ install: z.literal(true) })])), output: connectViewSchema });
 /** Set up: start the Overseer if needed (this click is the consent) and ask it to set up the developer's sources. */
 export const sourceSetupStartRpc = defineRpc({ name: "follow.source-setup-start", input: lazySchema(() => z.strictObject({ ask: z.string().trim().max(300).optional() }).default({})), output: lazySchema(() => z.object({ agentId: z.string().nullable() })) });
 /** Whether setup is running (the panel's layout) and when it last finished. */
-export const sourceSetupStateRpc = defineRpc({ name: "follow.source-setup-state", input: lazySchema(() => z.strictObject({ finish: z.boolean().optional() }).default({})), output: lazySchema(() => z.object({ startedAt: z.string().nullable(), finishedAt: z.string().nullable(), active: z.boolean(), tested: z.record(z.string(), z.string()), applied: z.record(z.string(), z.string()) })) });
+export const sourceSetupStateRpc = defineRpc({ name: "follow.source-setup-state", input: lazySchema(() => z.strictObject({ finish: z.boolean().optional() }).default({})), output: lazySchema(() => z.object({ startedAt: z.string().nullable(), finishedAt: z.string().nullable(), active: z.boolean(), tested: z.record(z.string(), z.string()) })) });
 export const briefChatSearchRpc = defineRpc({ name: "follow.brief-chat-search", input: lazySchema(() => z.strictObject({ kind: z.enum(["people", "channels", "docs", "file", "trackers", "calendars"]), query: z.string().trim().min(1).max(1_000) })), output: lazySchema(() => z.unknown()) });
 // Compass (shared/compass.ts, server/compass.ts, docs/compass.md): the sources that set the developer's priorities.
 export const compassRpc = defineRpc({ name: "follow.compass", input: lazySchema(() => z.strictObject({ workspace: z.string().min(1).max(200).optional() })), output: lazySchema(() => z.unknown()) });
@@ -1014,3 +1022,13 @@ export const finishStatusRpc = defineRpc({ name: "follow.finish-status", input: 
   output: lazySchema(() => z.object({ toArchive: z.number().int().nonnegative(), confirm: z.string(), workspaces: z.array(finishRowSchema) })) });
 export const archiveFinishedRpc = defineRpc({ name: "follow.archive-finished", input: lazySchema(() => z.object({ workspaceIds: z.array(idSchema).max(SCALE.workspaces).optional() })),
   output: lazySchema(() => z.object({ outcomes: z.array(archiveOutcomeSchema), line: z.string() })) });
+// The weekly archive review (shared/archive-review.ts): the card's data rides Home's alerts; this read is the agent's.
+export const archiveReviewRpc = defineRpc({ name: "follow.archive-review", input: lazySchema(() => z.object({})),
+  output: lazySchema(() => z.object({ setting: archiveReviewSettingSchema.nullable(), review: archiveReviewViewSchema.nullable(), evidence: z.record(z.string(), z.array(z.string())) })) });
+// The card's own click, and the only call that records a pick. index.server.ts serves it to the app alone, never through
+// the handlers agent tools and the bridge run (`review-archives-only-picks`). It answers once the picks are saved.
+export const archiveReviewPickRpc = defineRpc({ name: "follow.archive-review-pick", input: lazySchema(() => z.strictObject({ review: z.string().min(1).max(100), workspaceIds: z.array(idSchema).min(1).max(SCALE.workspaces) })),
+  output: lazySchema(() => z.object({ ok: z.literal(true) })) });
+// Everything else the card does, and `archive_review_act`: `archive` only tries again what the developer already picked.
+export const archiveReviewActRpc = defineRpc({ name: "follow.archive-review-act", input: lazySchema(() => z.strictObject({ action: z.enum(REVIEW_ACTIONS), workspaceIds: z.array(idSchema).max(SCALE.workspaces).optional() })),
+  output: lazySchema(() => z.object({ text: z.string() })) });

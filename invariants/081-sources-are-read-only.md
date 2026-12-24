@@ -26,7 +26,7 @@
    OpenCode jobs as an agent whose session denies every permission (`lockedConfig`). Compass's extraction runs only on
    those: with Summaries on any other provider it reads nothing at all and says why (compass-text-is-data). Any other
    provider (ACP agents among them) runs a job as a Paseo agent with its own tools and can't promise otherwise, so a job
-   that reads outside content (`outside` on its spec: AI priority, Ask, Compass, the plan reader, a Summary with linked
+   that reads outside content (`outside` on its spec: AI priority, Ask, Compass, the plan reader, the archive review, a Summary with linked
    issues or threads) never starts there: `AiJobs.run` refuses it
    before any runner (`guardedProvider`, reason `unguarded`), the Summary leaves the linked text out and runs on the
    workspace's own work, and Settings → Agents and the source say why in one line. 2026-11-23: the plan reader kept the

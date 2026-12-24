@@ -64,6 +64,8 @@ export type ListEntriesInput = {
   results: OmniboxItem[] | null | undefined; hits: Map<string, SearchHit> | null; filter: HomeFilter | null; overseer: boolean; touch: boolean; afterNeeds: boolean;
   /** A suggestion row (the sources invite) to draw last in Needs you; it counts nowhere. */
   suggested?: boolean;
+  /** The raised slot has a row that counts nowhere (a running archive review): the slot is drawn even at zero. */
+  uncounted?: boolean;
   /**
    * The Display arrangement (shared/home-arrange.ts): Pinned, then status groups, projects or one flat list. Ignored
    * by a search's results; a status filter lists its group from `byGroup` (pinned rows included, filters kept).
@@ -159,7 +161,7 @@ function placeFiltered(out: Entry[], s: Workstream, model: HomeModel, arranged: 
   return list;
 }
 
-function drawEntries({ model, closed, openProjects, pages, results, hits, filter, overseer, touch, afterNeeds, suggested = false, arranged = null, overseerInResults = false, current = null }: ListEntriesInput): Entry[] {
+function drawEntries({ model, closed, openProjects, pages, results, hits, filter, overseer, touch, afterNeeds, suggested = false, uncounted = false, arranged = null, overseerInResults = false, current = null }: ListEntriesInput): Entry[] {
   const out: Entry[] = [];
   // the-current-row-is-always-drawn: a fold, page or cap that hides the current row still draws it.
   const live = !results && !hits && !filter ? current : null;
@@ -218,20 +220,21 @@ function drawEntries({ model, closed, openProjects, pages, results, hits, filter
   }
   // Raised issues (Q8) are Needs-you items with no workspace row: they open the group, or make it when it has no rows.
   const raised = model.raised ?? 0;
+  const slot = !hits && (raised > 0 || uncounted);
   // A status filter lists its group whole (pinned rows included) but keeps what Display's filters hide hidden, so
   // the badge's count is the rows shown.
   const base = filter && arranged ? arranged.byGroup.map(g => ({ ...g, count: groupLines(g.items) }))
     : arrange ? arrange.sections.map(x => ({ id: x.group!, title: x.title, items: x.items, count: x.count })) : model.groups.map(g => ({ ...g, count: groupLines(g.items) }));
   const suggest = suggested && !hits;
-  const groups = (raised || suggest) && !base.some(g => g.id === "needs") ? [{ id: "needs" as const, title: GROUP_TITLE.needs, items: [] as Workstream[], count: 0 }, ...base] : base;
+  const groups = (raised || slot || suggest) && !base.some(g => g.id === "needs") ? [{ id: "needs" as const, title: GROUP_TITLE.needs, items: [] as Workstream[], count: 0 }, ...base] : base;
   for (const g of groups) {
     if (filter && g.id !== filter) continue;
     const open = !!filter || !!hits || !closed.has(g.id);
     const extra = g.id === "needs" && !hits ? raised : 0;
     // Phones with one group filtered: the chip above already says "N Needs you ×"; no header repeating it.
-    if (!(touch && filter)) out.push({ type: "header", key: `h:${g.id}`, group: g.id, title: g.title, count: g.id === "needs" && suggest && !(g.count + extra) ? null : g.count + extra, open, ...(g.id === "updates" ? { rows: g.items } : {}) });
+    if (!(touch && filter)) out.push({ type: "header", key: `h:${g.id}`, group: g.id, title: g.title, count: g.id === "needs" && (suggest || slot) && !(g.count + extra) ? null : g.count + extra, open, ...(g.id === "updates" ? { rows: g.items } : {}) });
     if (!open) { folded(g.items); if (g.id === "needs" && afterNeeds && !filter) out.push({ type: "slot", key: "s:afterNeeds" }); continue; }
-    if (extra) out.push({ type: "raised", key: "s:raised" });
+    if (slot && g.id === "needs") out.push({ type: "raised", key: "s:raised" });
     // One hold line per machine, once, at the top of Sending (the model has it only while Sending has rows).
     if (g.id === "sending" && model.hold) out.push({ type: "hold", key: "l:hold", text: model.hold });
     // briefs-from-closed-agents: Older says why its rows are there, since their ages alone can't.
@@ -268,6 +271,6 @@ function drawEntries({ model, closed, openProjects, pages, results, hits, filter
   if (hits && !out.some(e => e.type === "row")) out.push({ type: "label", key: "l:none", text: "No workspace matches." });
   // Only when the list has nothing at all: raised issues (Needs you's own rows) are something.
   else if (filter && !hits && !out.some(e => e.type === "row" || e.type === "fold" || e.type === "raised" || e.type === "suggested")) out.push({ type: "label", key: "l:empty", text: `Nothing in ${GROUP_TITLE[filter]} right now.` });
-  else if (!filter && !hits && (arrange ? !arrange.sections.length && !arrange.pinned?.length : model.groups.every(g => !g.items.length)) && !raised) out.push(arrange?.hidden ? { type: "label", key: "l:filtered", text: "No workspace matches these filters." } : { type: "empty", key: "l:nothing" });
+  else if (!filter && !hits && (arrange ? !arrange.sections.length && !arrange.pinned?.length : model.groups.every(g => !g.items.length)) && !raised && !slot) out.push(arrange?.hidden ? { type: "label", key: "l:filtered", text: "No workspace matches these filters." } : { type: "empty", key: "l:nothing" });
   return out;
 }

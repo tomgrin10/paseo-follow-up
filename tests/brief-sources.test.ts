@@ -124,6 +124,20 @@ test("the ranker's chat, calendar and mail reads: the discovered servers, the se
   assert.equal(calls.length, before);
 });
 
+test("BriefSources: a tool connected again is healthy at its test read, not at the next sweep; an older or failed test changes nothing", async () => {
+  const issues = async (tested: { at: string; ok: boolean }) => {
+    const sources = new BriefSources({
+      store: testStore(MorningBriefStore, fileTempDir("brief-sources-")), tools: new SourceDirectory(async (_c: string, args: string[]) => discoveryReply(args) ?? wrap("{}")), deviceZone: () => "UTC", now: () => Date.parse("2026-11-24T05:00:00Z"),
+      ranker: async () => ({ lastRunAt: null, health: {}, errors: {} }), sweep: async () => ({ at: "2026-11-24T04:30:00Z", ok: false, error: "Linear isn't connected." }),
+      tested: async () => ({ [FAKE_SERVERS.issues]: tested }), githubAccounts: async () => ["alice"], probe: async () => {},
+    });
+    await sources.view({ check: true }); await sources.settled();
+    return (await sources.view()).sources.find(r => r.server === FAKE_SERVERS.issues)!;
+  };
+  assert.equal((await issues({ at: "2026-11-24T04:40:00Z", ok: true })).health, "ok");
+  for (const t of [{ at: "2026-11-24T04:20:00Z", ok: true }, { at: "2026-11-24T04:40:00Z", ok: false }]) assert.equal((await issues(t)).detail, "Linear isn't connected.");
+});
+
 test("BriefSources: the card answers at once and asks mcpproxy after; switches, Retry and the morning check", async () => {
   const dir = fileTempDir("brief-sources-");
   let release: () => void = () => {};

@@ -2,6 +2,7 @@ import { z } from "zod";
 import { lazySchema } from "./lazy-schema";
 import type { Alert } from "./alerts";
 import type { NeedItem } from "./attention";
+import { isArchiveReview } from "./archive-review";
 import { ASSISTANT_KEY } from "./assistant-key";
 import type { Workspace } from "./model";
 import { clipText } from "./clip-text";
@@ -128,7 +129,7 @@ const homeAgent = (a: Pick<Alert, "agentId">, x: Pick<ReplyWorld, "assistant" | 
 export const homeReplies = (a: Pick<Alert, "agentId" | "tasks">, x: Pick<ReplyWorld, "assistant" | "alive">): boolean => !!a.tasks || !!homeAgent(a, x);
 
 const alertWhat = (a: { source: string; key: string }) => a.source !== SECRET_SOURCE ? `a request from the ${a.source} plugin`
-  : isSecretRowKey(a.key) ? "your secret request" : a.key.startsWith("approval/") ? "your request to install or start something" : "a suggestion from Follow-up";
+  : isSecretRowKey(a.key) ? "your secret request" : a.key.startsWith("approval/") ? "your request to install or start something" : isArchiveReview(a) ? "the weekly archive review; archive_review shows it" : "a suggestion from Follow-up";
 
 /** Who gets the words about `target`, and what they're told it is about; `{ refusal }` when it is gone or nobody can answer. */
 export function replyRecipient(target: ReplyTarget, x: ReplyWorld): ReplyTo | { refusal: string } {

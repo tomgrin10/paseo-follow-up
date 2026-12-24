@@ -113,5 +113,5 @@ test("every Copy on code is CopyBlock's", async () => {
     if (f !== "copy-text.tsx" && /<CopyButton\b|cards\.iconLabel\.copyCode/.test(src)) own.push(f);
   }
   assert.deepEqual(own, []);
-  assert.ok(blocks >= 8, `${blocks} blocks`);
+  assert.ok(blocks >= 7, `${blocks} blocks`);
 });

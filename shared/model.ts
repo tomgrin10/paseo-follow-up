@@ -1,3 +1,4 @@
+import { archiveReviewSettingSchema } from "./archive-review";
 import { realPrError } from "./pr-error";
 import { finishedPr, finishedTask, recordedSettled } from "./finished";
 import { sendItems } from "./send-words";
@@ -561,6 +562,8 @@ export const stateSchema = lazySchema(() => z.object({
   activeWindowDays: z.number().int().min(1).max(60).optional(),
   /** Invariant 133: the most Auto-send turns running at once, machine-wide (Settings -> Following -> Advanced). Absent means 2. */
   maxAutoSends: z.number().int().min(1).max(10).optional(),
+  /** The weekly archive review's day and hour (Settings -> Following). Absent means Off; only the developer's choice writes it. */
+  archive_review: archiveReviewSettingSchema.optional(),
   /** Workspaces whose auto-send the active-scope migration turned off; it turns back on when they become active. */
   autoSendsParked: z.array(idSchema).optional(),
   /**
