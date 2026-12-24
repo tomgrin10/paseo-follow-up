@@ -181,6 +181,11 @@ export const REOPEN_GAP_MS = PROBE_MS - 1_000;
  * start-up read's failed open left every workspace opened in the next 14 s unfollowed.
  */
 export const FIRST_OPEN_RETRY_MS = 250;
+/**
+ * Only an open refused this quickly means "not listening yet". One that hung until its connect timeout (Paseo accepts
+ * and doesn't answer) holds the whole gap: a retry right after would keep every caller waiting out another timeout.
+ */
+export const QUICK_REFUSAL_MS = 2_000;
 let reopenGapMs = REOPEN_GAP_MS;
 /** The worker scales the gap with the queue's harness time scale (FOLLOW_UP_QUEUE_TIME_SCALE), as it does the probe. */
 export function daemonReopenGap(ms: number): void { reopenGapMs = ms; }
@@ -193,9 +198,9 @@ export function sharedDaemon(open: () => Promise<Daemon> = openDaemon, o: { maxM
   let current: Shared | null = null;
   let lost = false;
   /** When the last open failed, and why: a new open waits out gapMs from it. */
-  let failed: { at: number; error: unknown } | null = null;
-  let everOpened = false, firstFailures = 0;
-  const holdMs = () => everOpened ? gapMs() : Math.min(gapMs(), FIRST_OPEN_RETRY_MS * 2 ** (firstFailures - 1));
+  let failed: { at: number; error: unknown; startingUp: boolean } | null = null;
+  let everOpened = false, refusals = 0;
+  const holdMs = () => failed?.startingUp ? Math.min(gapMs(), FIRST_OPEN_RETRY_MS * 2 ** (refusals - 1)) : gapMs();
   // A failed open logs its real cause once (callers like deliverTo only say "Paseo unreachable"); the same cause
   // again is quiet until a connection opens or the cause changes.
   let logged: string | null = null;
@@ -217,7 +222,7 @@ export function sharedDaemon(open: () => Promise<Daemon> = openDaemon, o: { maxM
       current = entry;
       void client.catch(error => {
         lost = true; if (current === entry) current = null;
-        if (!stopped) { failed = { at: now(), error }; if (!everOpened) firstFailures++; }
+        if (!stopped) { const startingUp = !everOpened && now() - entry.opened < QUICK_REFUSAL_MS; if (startingUp) refusals++; failed = { at: now(), error, startingUp }; }
         const line = error instanceof Error ? error.message : String(error);
         if (!stopped && line !== logged) { logged = line; log(`[follow-up] ${line}`); }
       });

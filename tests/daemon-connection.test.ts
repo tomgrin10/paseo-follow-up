@@ -119,3 +119,15 @@ test("before the first connection a refused open is tried again soon, with pause
   now += REOPEN_GAP_MS - 1; await attempt(); assert.equal(tries.length, lost, "no try inside the gap");
   now += 1; await attempt(); assert.equal(tries.length, lost + 1);
 });
+
+test("a first open that Paseo accepts and never answers holds the full gap: no call waits out a second timeout", async () => {
+  let now = 0; const tries: number[] = []; let timeOut = () => {};
+  const connect = sharedDaemon(() => { tries.push(now); return new Promise((_, reject) => { timeOut = () => reject(new Error("timed out")); }); }, { now: () => now, log: () => undefined });
+  const attempt = () => connect(async () => true).catch(() => false);
+  const first = attempt(); now = 10_000; timeOut(); assert.equal(await first, false);
+  // Each of these would hang here if it opened a connection of its own.
+  for (; now < 10_000 + REOPEN_GAP_MS; now += 250) assert.equal(await attempt(), false);
+  assert.deepEqual(tries, [0], "refused at once inside the gap");
+  now = 10_000 + REOPEN_GAP_MS; const next = attempt(); assert.equal(tries.length, 2, "then one more try");
+  now += 10_000; timeOut(); await next; now += REOPEN_GAP_MS - 1; await attempt(); assert.equal(tries.length, 2, "which holds the gap again");
+});
