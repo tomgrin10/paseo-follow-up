@@ -1076,6 +1076,7 @@ export default function contribute(host: PluginServerContext) {
     async project(item) {
       // A message from a line settled: whether the Assistant has it now (never awaited: it may wait for this very send).
       if (owedKept && item.messageId && ["sent", "cancelled", "failed"].includes(item.state) && /^(?:slack|telegram|answer|handoff|decisions):/.test(item.messageId)) void owedKept.settled();
+      if (isTurnEndItem(item.id) && (item.state === "sent" || item.state === "cancelled")) await turnEnd.settled(item.ref.agentId!, item.text ?? "", item.state === "sent");
       // A More context ask rides the queue under its request id: the send's settle is its delivery, a send that can't
       // happen fails it (context-never-blocks-the-deck: the card comes back either way).
       if (item.messageId?.startsWith("ctx-")) {
@@ -1177,6 +1178,8 @@ export default function contribute(host: PluginServerContext) {
       return file ? turnPrint(file, gateway.workspaceCwds.get(w!.id)?.[0] ?? null) : null;
     },
     runLine: (agentId, say) => runLineFor(agentId, say),
+    given: async agentId => /^[\w-]+$/.test(agentId) ? (JSON.parse(await readFile(join(directory, "hook-state", `message-${agentId}.json`), "utf8")) as { hash?: string }).hash ?? null : null,
+    give: async (agentId, hash) => { if (/^[\w-]+$/.test(agentId)) await writeFileAtomic(join(directory, "hook-state", `message-${agentId}.json`), JSON.stringify({ hash, at: Date.now() }), { mode: 0o600 }); },
     hooksRun: provider => baseProvider(provider) === "codex" ? codexHooks.hooksRun(codexHomeNow) : null,
   });
   /** Whether a reply's recorded answer carries this image (a question's answer, or a brief's). */

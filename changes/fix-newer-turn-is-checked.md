@@ -1,0 +1,1 @@
+- On agents without Follow-up's hook, writing to the agent just as it finishes no longer makes Follow-up skip its reminders at the end of that next turn.
