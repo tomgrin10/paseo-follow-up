@@ -68,7 +68,8 @@ import { alertId, type Alert } from "./shared/alerts";
 import type { SortMode } from "./shared/sort";
 import type { ZodType, output as zOutput } from "zod";
 import { mkdir, writeFile } from "node:fs/promises";
-import { DISMISSED_ASK_NOTE, isTimeZone, sameAsk } from "./shared/inbox";
+import { DISMISSED_ASK_NOTE, sameAsk } from "./shared/inbox";
+import { DeviceZoneStore } from "./server/device-zone";
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { randomUUID } from "node:crypto";
@@ -336,8 +337,7 @@ export default function contribute(host: PluginServerContext) {
   try { dataMove = moveData(paseoHome); if (dataMove.status === "moved") console.warn(`[follow-up] moved data from ${dataMove.from} to ${dataMove.to}`); }
   catch (error) { console.error("[follow-up] couldn't move 1.x's data; starting on whatever the new directory holds", error); }
   const directory = dataDirs(paseoHome).directory;
-  const timeZonePath = join(directory, "client-time-zone.json");
-  let clientTimeZone: string | null = (() => { try { const z = JSON.parse(readFileSync(timeZonePath, "utf8")).timeZone; return isTimeZone(z) ? z : null; } catch { return null; } })();
+  const deviceZone = new DeviceZoneStore(directory);
   // Resolved, as the agent hook names it (its own import.meta.url): the workspace text in the system prompt and the
   // hook's must be the same words, or every session start says it all again under a symlinked Paseo home.
   const bridge = realpathNearest(join(directory, "mcp.mjs"));
@@ -557,7 +557,7 @@ export default function contribute(host: PluginServerContext) {
   const engine = new Engine(store, github, gateway);
   // parked-names-its-wake: a "later" answer keeps its question for later, in the developer's zone.
   engine.laterAnswers = () => gate("parked-wakes:later");
-  engine.timeZone = () => clientTimeZone;
+  engine.timeZone = () => deviceZone.value;
   // Wait for checks (docs/wait-for-checks.md): judged after each engine pass from the reads it made; a verdict is one
   // queued message. The agent is read from the directory's list (no load), live only when the list lacks it.
   const checkWatches = new CheckWatches(directory, {
@@ -685,7 +685,7 @@ export default function contribute(host: PluginServerContext) {
   const listCache = new ListCache();
   engine.paused = () => !governor.allowsBackground();
   // PR statistics (docs/pr-stats.md): every request through the stats gate, which reads and feeds the PR poller's budget.
-  const prStats = new PrStats({ directory, api: githubApi(), githubOff: () => github.off(), onRun: r => r.ok ? jobRuns().ok("pr-stats") : jobRuns().fail("pr-stats", r.error), clientTimeZone: () => clientTimeZone, graphite: repo => prWorkflow.cachedWorkflow(repo) === "graphite",
+  const prStats = new PrStats({ directory, api: githubApi(), githubOff: () => github.off(), onRun: r => r.ok ? jobRuns().ok("pr-stats") : jobRuns().fail("pr-stats", r.error), clientTimeZone: () => deviceZone.value, graphite: repo => prWorkflow.cachedWorkflow(repo) === "graphite",
     gate: { budget: owner => github.budget(owner), noteRateLimit: (owner, rate) => github.noteRateLimit(owner, rate), noteLimited: (owner, at) => github.noteLimited(owner, at), allowsBackground: () => governor.allowsBackground() } });
   engine.autoSendsHeld = () => onboarding.holdsAutoSends();
   const archive = batchArchive(directory);
@@ -802,7 +802,7 @@ export default function contribute(host: PluginServerContext) {
   let owedMade: Promise<import("./server/line-owed").LineOwed> | null = null;
   const lineOwed = () => owedMade ??= import("./server/line-owed").then(({ LineOwed }) => {
     owedKept = new LineOwed({
-      directory, scale: queue.scale, timeZone: () => clientTimeZone, log: line => console.warn(`[follow-up] ${line}`),
+      directory, scale: queue.scale, timeZone: () => deviceZone.value, log: line => console.warn(`[follow-up] ${line}`),
       agent: async () => (await overseer?.state().catch(() => null))?.agentId ?? null,
       // A turn from before this worker started is known only from Paseo's list, without when it began.
       turn: id => turnsSeen.open(id) ? { at: turnStartedAt.get(id) ?? null } : !turnsSeen.known(id) && gateway.directory.cached(id)?.status === "running" ? { at: null } : null,
@@ -1450,7 +1450,7 @@ export default function contribute(host: PluginServerContext) {
       });
     })().catch(error => console.warn(`[follow-up] couldn't re-check open context asks: ${error instanceof Error ? error.message : String(error)}`));
   })().catch(() => { loadError = "Follow-up could not start. Check its saved state and worker lock."; });
-  for (const file of [store, contextRequests.persist, reviewerStore.persist, agentSettings.persist, prWorkflow.persist, inbox.store.persist]) file.health = writeHealth;
+  for (const file of [store, contextRequests.persist, reviewerStore.persist, agentSettings.persist, prWorkflow.persist, inbox.store.persist, deviceZone.persist]) file.health = writeHealth;
   /**
    * Follows the workspace of an agent that opens, when it is followed by default. `asOpened`, the state at an open that
    * couldn't be read (a-missed-open-is-followed-later), means this comes later: only what would have been followed then
@@ -2253,7 +2253,7 @@ export default function contribute(host: PluginServerContext) {
   });
   handle(rpc.controlRpc, async input => {
     await requireReady();
-    const w = await controlAndSend(store, engine, input, Date.now(), clientTimeZone);
+    const w = await controlAndSend(store, engine, input, Date.now(), deviceZone.value);
     // An added check reaches the next message on this nudge, not the next tick (invariant 222).
     if (input.repairCheck) void engine.nudge(w.id);
     return w;
@@ -3559,11 +3559,7 @@ export default function contribute(host: PluginServerContext) {
     void selfInstall().then(m => m.version, () => null).then(version => recordDrop(join(directory, "client-drops.jsonl"), drop, version)).catch(() => undefined);
     return { ok: true };
   });
-  handle(rpc.clientTimeZoneRpc, async ({ timeZone }) => {
-    if (!isTimeZone(timeZone)) return { ok: false };
-    if (timeZone !== clientTimeZone) { clientTimeZone = timeZone; await writeFile(timeZonePath, JSON.stringify({ timeZone }), { mode: 0o600 }).catch(() => undefined); }
-    return { ok: true };
-  });
+  handle(rpc.clientTimeZoneRpc, async ({ timeZone }) => ({ ok: deviceZone.set(timeZone) }));
   // "Show Progress runs": off drops every Progress item at the next tick (the reader returns nothing), on reads again.
   // The big features' switches (invariant 242): one read and one write for Settings, the usage page and set_feature.
   handle(rpc.featuresRpc, async () => ({ features: await features.states() }));
@@ -3747,7 +3743,7 @@ export default function contribute(host: PluginServerContext) {
     return g.allowed;
   };
   morningBrief = new MorningBrief({
-    store: morningBriefStore, chat: mcpproxyChat({ allowed: chatAllowed }), env: () => process.env.FOLLOW_UP_PLAN_URL, deviceZone: () => clientTimeZone,
+    store: morningBriefStore, chat: mcpproxyChat({ allowed: chatAllowed }), env: () => process.env.FOLLOW_UP_PLAN_URL, deviceZone: () => deviceZone.value,
     readPlan: url => ranker!.readPlan(url),
     // The plan's items matched to issues and workspaces (the one predicate New reads): "14 items, 3 without an issue".
     lastRead: async () => {
@@ -3849,7 +3845,7 @@ export default function contribute(host: PluginServerContext) {
   sourceDirectory().useLinked(new HttpMcpHost(async () => (await morningBriefStore.read()).sources.linked ?? null));
   // The brief's sources (server/brief-sources.ts): what the host has, the switches, each source's health, Retry.
   briefSources = new BriefSources({
-    store: morningBriefStore, tools: sourceDirectory(), deviceZone: () => clientTimeZone, keys: new EndpointKeys(join(directory, "mcp-endpoint")),
+    store: morningBriefStore, tools: sourceDirectory(), deviceZone: () => deviceZone.value, keys: new EndpointKeys(join(directory, "mcp-endpoint")),
     ranker: async () => { const s = await ranker!.state(); return { lastRunAt: s.lastRunAt, health: s.health, errors: s.errors }; },
     sweep: () => linearQueue!.lastSweep(), tested: async () => await sourceSetup?.testedLines() ?? {},
     githubAccounts: () => githubApi().accounts(),
@@ -3875,7 +3871,7 @@ export default function contribute(host: PluginServerContext) {
   sourceSetup = new SourceSetup({
     store: new SourceSetupStore(directory), tools: sourceDirectory(), reader: () => agentReader,
     sources: { view: opts => briefSources!.view(opts), check: opts => briefSources!.check(opts), set: change => setInputs(change), settled: () => briefSources!.settled() },
-    timeZone: () => clientTimeZone ?? Intl.DateTimeFormat().resolvedOptions().timeZone,
+    timeZone: () => deviceZone.value ?? Intl.DateTimeFormat().resolvedOptions().timeZone,
   });
   // The connect card (server/connect-tools.ts): a row turns green once what the developer connected on claude.ai answers
   // a test read. During the Assistant's setup it is told, so it goes on by itself.
@@ -4495,7 +4491,7 @@ export default function contribute(host: PluginServerContext) {
     fleet: { record: () => fleet.record(), queueDispatch: (host, input, text) => fleet.queueDispatch(host, input, text) },
     link: async workspaceId => workspaceLink(await serverIdFrom(paseoHome)(), workspaceId),
   });
-  const agentActions = new AgentActions({ startWorkspace, fleet: { record: () => fleet.record(), queueDispatch: (host, input, text) => fleet.queueDispatch(host, input, text) }, timeZone: () => clientTimeZone, autoSendsHeld: () => !governor.allowsBackground(), store, prActions: actions, engine, inbox, priorities: priorityStore, about, agentSettings, wait: { status: currentWait }, outsideRuns, toolsOff: toolsOffRows, prWorkflows: () => prWorkflowView(), rpc: rpcBridge, approvals: agentApprovals, display: displayBridge, questions: questionsBridge, filters: filtersNow, installKind: () => onboarding.init().then(f => f.install, () => null), report: { run: (caller, args) => reportKit.reporter.run(caller, args) }, secrets: { ask: askSecrets }, agentTitle: async id => (await api?.agents.ref(id).refresh().catch(() => null))?.agent?.title ?? null,
+  const agentActions = new AgentActions({ startWorkspace, fleet: { record: () => fleet.record(), queueDispatch: (host, input, text) => fleet.queueDispatch(host, input, text) }, timeZone: () => deviceZone.value, autoSendsHeld: () => !governor.allowsBackground(), store, prActions: actions, engine, inbox, priorities: priorityStore, about, agentSettings, wait: { status: currentWait }, outsideRuns, toolsOff: toolsOffRows, prWorkflows: () => prWorkflowView(), rpc: rpcBridge, approvals: agentApprovals, display: displayBridge, questions: questionsBridge, filters: filtersNow, installKind: () => onboarding.init().then(f => f.install, () => null), report: { run: (caller, args) => reportKit.reporter.run(caller, args) }, secrets: { ask: askSecrets }, agentTitle: async id => (await api?.agents.ref(id).refresh().catch(() => null))?.agent?.title ?? null,
     pins: {
       async read(workspaceId) {
         const w = await api?.workspaces.ref(workspaceId).refresh().catch(() => null) as { name?: string; title?: string | null; pinnedAt?: string | null } | null | undefined;
@@ -5448,7 +5444,7 @@ export default function contribute(host: PluginServerContext) {
     // outlives it can't write, because the store closes before the lock is released. Nothing is awaited before
     // stopWorker: a wait here has a deadline of its own on top (2026-12-22: 1.5 s for the secrets guard, past Paseo's 2 s).
     engineLink.close();
-    await stopWorker({ prs: prInboxKept ?? undefined, files: [contextRequests, checkWatches, reviewerStore, agentSettings, prWorkflow, labelQueues, queue, prStats, alerts, prInboxFile, githubUsage(), jobRuns()], ready, guard: () => secretsStarted.then(() => secretGuard.stop()), hooks: hooksStarted ? () => agentHooks.stop() : undefined, actions, closeConnections, engine, store, inbox: inbox.store, unlock: async () => store.releaseLock() });
+    await stopWorker({ prs: prInboxKept ?? undefined, files: [contextRequests, checkWatches, reviewerStore, agentSettings, prWorkflow, labelQueues, queue, prStats, alerts, deviceZone, prInboxFile, githubUsage(), jobRuns()], ready, guard: () => secretsStarted.then(() => secretGuard.stop()), hooks: hooksStarted ? () => agentHooks.stop() : undefined, actions, closeConnections, engine, store, inbox: inbox.store, unlock: async () => store.releaseLock() });
   })();
   return stop;
 }

@@ -901,7 +901,8 @@ The first frame after Follow-up loads is one long task on a phone: Paseo decodes
 starts, and the sidebar renders, with nothing painted in between (about 1.9 s at 4x CPU on about 170 workspaces). It carries
 only what that frame shows (`shared/first-paint.ts`): on a touch layout the list's first commit draws
 `FIRST_DRAW_ROWS.touch` rows (a phone shows about five) and the rest come in its next batches below the fold, and work
-the frame never reads, such as the timezone report, runs `afterFirstPaint` (invariant 885, `a-phone-open-paints-first`). `tests/first-paint.test.ts`.
+the frame never reads, such as the phone app's timezone report, runs `afterFirstPaint` (invariant 885, `a-phone-open-paints-first`). `tests/first-paint.test.ts`.
+On the web and desktop that report waits for the first press or key (`client/clock-report.ts`, invariant 885.1).
 `tests/last-known.test.ts` restarts the real stores against a fake host; `scripts/screenshots.mjs --only restart` measures each
 surface's blank frames after a plugin reload and, on 0.19.0 to 0.20.2, a popstate restart; on 0.20.3 and later it checks
 that a popstate stops no client and blanks no surface.

@@ -40,9 +40,9 @@ test("a phone's first commit draws a screenful of rows, not the desktop's 30", (
   assert.equal(firstDrawRows(true), FIRST_DRAW_ROWS.touch);
   assert.equal(firstDrawRows(false), 30);
   assert.ok(FIRST_DRAW_ROWS.touch >= 8 && FIRST_DRAW_ROWS.touch < 30, "covers a phone screen (about five rows) with room to scroll");
-  // The list and the client entry use them (a later edit can't put the 30 rows or the report back in the first frame).
+  // The list uses them, and the client entry reports the zone from use, never while it starts (the-clock-comes-from-real-use).
   assert.match(readFileSync(new URL("../client/home-list.tsx", import.meta.url), "utf8"), /initialNumToRender=\{firstDrawRows\(touch\)\}/);
   const entry = readFileSync(new URL("../index.client.tsx", import.meta.url), "utf8");
-  assert.match(entry, /afterFirstPaint\(\(\) => reportTimeZone\(\)\)/);
-  assert.doesNotMatch(entry, /^\s*reportTimeZone\(\);/m);
+  assert.match(entry, /onDomUse\(clock\.use\)/);
+  assert.doesNotMatch(entry, /clock\.use\(\)/);
 });
