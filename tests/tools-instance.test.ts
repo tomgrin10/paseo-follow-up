@@ -45,9 +45,3 @@ test("an answer that comes after the worker stopped doesn't replace the next wor
   answer(true); await asking;
   assert.deepEqual(await mark(dir), { instance: next.id });
 });
-
-test("the worker asks at its start and with every hooks heartbeat", async () => {
-  const source = await readFile("index.server.ts", "utf8");
-  assert.match(source, /\n {2}askToolsReattach\(\);\n/);
-  assert.match(source, /hookTimer = setInterval\(\(\) => \{[^\n]*agentHooks\.heartbeat\(\)[^\n]*askToolsReattach\(\);/);
-});

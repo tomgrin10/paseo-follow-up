@@ -177,7 +177,7 @@ import { sinceBlock } from "./shared/brief-since";
 import { zoned } from "./shared/linear-queue";
 import { daemonDirectory, guardPath } from "./server/inbox-directory";
 import { fileSources } from "./server/inbox-classifier";
-import { daemonReopenGap, onBeforeSend, onDaemonReconnect, REOPEN_GAP_MS, type OpeningAgent } from "./server/daemon";
+import { daemonReopenGap, onBeforeSend, onDaemonConnect, onDaemonReconnect, openConnection, REOPEN_GAP_MS, type OpeningAgent } from "./server/daemon";
 import { MissedOpens } from "./server/missed-opens";
 import { MessageQueue, undeliveredEntry } from "./server/message-queue";
 import { queueView } from "./shared/queue";
@@ -1123,10 +1123,11 @@ export default function contribute(host: PluginServerContext) {
   const turnStartedAt = new Map<string, number>();
   let timer: ReturnType<typeof setTimeout> | null = null;
   let hookTimer: ReturnType<typeof setInterval> | null = null;
-  // Whether this Paseo re-attaches a reloaded worker's tools: asked now, then with the hooks' heartbeat until it is known.
-  const toolsReattach = hostVersionAtLeast(TOOLS_REATTACH_SINCE, () => withDaemon(async client => (client as ServerInfoClient).getLastServerInfoMessage?.()));
+  // Whether this Paseo re-attaches a reloaded worker's tools: read from the worker's own connection as soon as it has one,
+  // then with the hooks' heartbeat until it is known. It never opens one (openConnection).
+  const toolsReattach = hostVersionAtLeast(TOOLS_REATTACH_SINCE, async () => (openConnection() as ServerInfoClient | null)?.getLastServerInfoMessage?.());
   const askToolsReattach = () => void toolsInstance.ask(toolsReattach).catch(() => undefined);
-  askToolsReattach();
+  onDaemonConnect(askToolsReattach);
   let dueTimer: ReturnType<typeof setInterval> | null = null;
   /**
    * due-by-fact, every 10 minutes: the agent hook's nudge receipts become each task's `nudged` (stale needs two), tasks
