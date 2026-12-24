@@ -434,7 +434,7 @@ export const workspaceSchema = lazySchema(() => z.object({
   /** pr-events-go-to-the-pr-owner (shared/coordination.ts prRoutes): open PRs a coordinator owns in its own workspace, by
    * PR key, written by the engine's pass. Their repairs and check results go there; this workspace sends none. */
   prRoutes: z.record(z.string(), z.object({ agentId: idSchema, workspaceId: idSchema, title: z.string().nullable() })).optional(),
-  interruption: z.object({ turnId: z.string().nullable(), at: z.string(), kind: z.enum(["canceled", "failed"]), /** Why a canceled turn stopped (shared/status.ts cancelCause); only "stop" holds. */ cause: z.enum(CANCEL_CAUSES).optional(), guardPauseId: z.string().optional(), /** The agent whose turn stopped (since 1.4.0-beta.16). */ agentId: idSchema.optional(), /** Invariant 494: its provider's usage limit stopped it; the hold waits with the quota row, never a Needs-you item. */ quota: z.boolean().optional() }).optional(),
+  interruption: z.object({ turnId: z.string().nullable(), at: z.string(), kind: z.enum(["canceled", "failed"]), /** Why a canceled turn stopped (shared/status.ts cancelCause); only "stop" holds. */ cause: z.enum(CANCEL_CAUSES).optional(), guardPauseId: z.string().optional(), /** The agent whose turn stopped (since 1.4.0-beta.16). */ agentId: idSchema.optional(), /** Invariant 494: its provider's usage limit stopped it; the hold waits with the quota row, never a Needs-you item. */ quota: z.boolean().optional(), /** Its conversation is full: the card or the compaction says so, never the hold as well. */ full: z.boolean().optional() }).optional(),
   // Added with questions; older saved states parse with none.
   questions: z.array(questionSchema).default([]),
   /**
@@ -628,8 +628,8 @@ export const FAILED_TURN_HOLD = "The main agent's turn failed. Check it before r
  * holds auto-sends, but it waits with the agent's quota row (Waiting on others), never a Needs-you item or count; the
  * developer's message or the agent's next turn lifts it as any automatic hold.
  */
-export const quotaHold = (w: { hold?: string | null; interruption?: { kind: string; quota?: boolean } }): boolean =>
-  w.hold === FAILED_TURN_HOLD && w.interruption?.kind === "failed" && !!w.interruption.quota;
+export const quotaHold = (w: { hold?: string | null; interruption?: { kind: string; quota?: boolean; full?: boolean } }): boolean =>
+  w.hold === FAILED_TURN_HOLD && w.interruption?.kind === "failed" && !!(w.interruption.quota || w.interruption.full);
 export type Status = "active" | "handling" | "waiting" | "needs-you" | "done";
 /** The first working task whose recorded agent is running right now (invariant `a-task-only-says-working-when-its-agent-is`). */
 export function liveWorkingTask<W extends ListWorkspace>(w: W): W["obligations"][number] | undefined {

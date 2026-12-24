@@ -78,8 +78,12 @@ export const lineBasis = (text: string, ratio = 1): number => Math.min(Math.roun
 /**
  * The most a line grows to: its whole text (plus a character of slack), so leftover room goes to the chip rail. Not
  * wider: at 6.5 px a character the line kept blank room the rail's second chip needed (r7, 1440).
+ * A short line is counted by its letters: the average cut "Compacting" and its ellipsis short beside an empty rail.
  */
-export const lineWidth = (text: string, ratio = 1): number => Math.ceil((text.length + 1) * CHAR_PX * ratio);
+export const lineWidth = (text: string, ratio = 1): number => Math.ceil(Math.max((text.length + 1) * CHAR_PX, text.length <= SHORT_LINE ? lettersPx(text) : 0) * ratio);
+const SHORT_LINE = 20;
+/** The widths at 12 px of the letters a sans font draws narrow, wide and as capitals; the rest are 6.7. */
+const lettersPx = (text: string): number => [...text].reduce((px, ch) => px + (/[\sfijlrtI.,:;'|!\u00b7]/.test(ch) ? 4 : /[mwMW@%\u2026]/.test(ch) ? 12 : /[A-Z]/.test(ch) ? 8.7 : 6.7), 0);
 export type BadgeTone = "warning" | "danger" | "success" | "merged" | "muted";
 export type Badge = { text: string; tone: BadgeTone };
 /**
@@ -726,10 +730,15 @@ export function buildHome(input: { rows: InboxRow[]; tracked: Workspace[]; paseo
       const sending = w && w.mainAgentId === row.agentId ? sendingOf(w, now, { held }) : null;
       if (sending) out.push(make({ ...base, group: "sending", tier: null, icon: sendingIcon(sending), tone: "running", word: null, line: sending.line, badges: [], pr: prChip(w), at: sending.state === "sent" ? sending.when ?? row.lastActivityAt : row.lastActivityAt, sendNow: sendNowOf(sending) }));
       else out.push(make({ ...base, group: "running", tier: null, icon: row.resumesAt ? "CirclePause" : "LoaderCircle", tone: "running",
-        word: null, ...(row.resumesAt ? { line: "Paused at the usage limit" } : agentLine(w, row.agentId, row, now, "Working")), badges: [], pr: prChip(w), at: row.lastActivityAt }));
+        word: null, ...(row.resumesAt ? { line: "Paused at the usage limit" } : row.compacting ? { line: tr("home.compacting") } : agentLine(w, row.agentId, row, now, "Working")), badges: [], pr: prChip(w), at: row.lastActivityAt }));
       // running-and-needs-you-are-separate: a running agent never hides what its workspace asks of the developer (an
       // approved PR to merge, a question). The workspace's own row goes to Needs you below, with "· N running", and
       // this Working row folds into it (invariant 240). 2026-12-03: an approved PR read as a plain Working row.
+      if (row.workspaceId && !(w && eligible(w).length)) covered.add(row.workspaceId);
+    } else if (row.compacting) {
+      // a-full-conversation-is-compacted-never-retried: nothing for the developer while it runs, so it is work, also
+      // in the moments with no turn: before the /compact starts, and Codex, which runs it outside any.
+      out.push(make({ ...base, group: "running", tier: null, icon: "LoaderCircle", tone: "running", word: null, line: tr("home.compacting"), badges: [], pr: prChip(w), at: row.lastActivityAt }));
       if (row.workspaceId && !(w && eligible(w).length)) covered.add(row.workspaceId);
     } else if (row.quota) {
       // Invariant 494 (a-quota-stop-waits): a turn the provider's usage limit stopped waits under Waiting on others,
