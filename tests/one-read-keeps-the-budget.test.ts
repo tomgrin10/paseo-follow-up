@@ -42,6 +42,28 @@ test("a held job goes on when enough of the hour has passed for it to fit, not w
   assert.equal(ceilingVerdict([], NOW).resetsAt, null);
 });
 
+test("a job with a share of its own counts only its own jobs, a job that keeps room counts them all: each holds at its own line", async t => {
+  const dir = await tempDir(t, "own-share-"), CEILING = { tokensPerHour: 100_000, callsPerHour: 50 }, share = { tokensPerHour: 60_000, callsPerHour: 50 };
+  const jobs = new AiJobs({ logPath: join(dir, "usage.jsonl"), now: () => NOW, ceiling: CEILING });
+  const run = (name: string, inputTokens: number, keep?: { tokens: number; calls: number }) =>
+    jobs.run({ name, prompt: "x", schema: z.object({}), keep, runner: async () => ({ text: "{}", costUsd: null, inputTokens, outputTokens: 0 }) });
+  // The other feature spends more than the share: it never counts against the backlog's own.
+  assert.equal((await run("other", 70_000)).ok, true);
+  assert.equal((await run("backlog", 15_000)).ok, true);
+  assert.equal(await jobs.under("backlog", share), true, "15,000 of its 60,000, whatever the others spent");
+  assert.equal(await jobs.under("other", share), false, "70,000 of 60,000: its own line");
+  assert.equal(await jobs.room(), "ok", "the hour itself has room");
+  // 85,000 of 100,000: a read that must leave 12,000 still fits, and 3,000 later it doesn't, while a plain job does.
+  assert.equal((await run("read", 3_000, STEP_AFTER_READ)).ok, true, "it counts every job, and still fits");
+  const held = await run("read", 1, STEP_AFTER_READ);
+  assert.equal(!held.ok && held.reason, "ceiling"); assert.equal(!held.ok && held.heldUntil, iso(NOW + 3_600_000), "held, with when it goes on");
+  assert.equal(await jobs.under("backlog", share), true, "the held read takes nothing from the share");
+  assert.equal((await run("backlog", 1)).ok, true, "a job that keeps nothing uses the room that was left");
+  // Both at once: only its own rows, and the room it must leave of its own share.
+  const both = (tokens: number) => jobs.record!.ceiling(share, { only: r => r.name === "backlog", keep: { tokens, calls: 0 } });
+  assert.deepEqual([(await both(44_000)).allowed, (await both(45_000)).allowed, (await both(0)).tokens], [true, false, 15_001]);
+});
+
 // ---------- the guarded reader turn (a Claude Code that can't make a read itself) ----------
 
 const TRACKER = "Acme Tracker", CHAT = "Acme Chat";

@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { REVIEW_ACTIONS, archiveReviewSettingSchema, type ReviewView } from "../shared/archive-review";
 import { SCALE } from "../shared/scale";
 import { treeForAgent } from "../shared/agent-tree";
 import { JOB_IDS } from "../shared/activity-page";
@@ -95,7 +96,7 @@ export const RPC_TOOLS: readonly RpcTool[] = [
   { name: "follow_settings", rpc: "follow.follow-settings", kind: "read", input: none },
   { name: "set_follow_settings", rpc: "follow.set-follow-settings", kind: "planned", before: { rpc: "follow.follow-settings" },
     input: z.strictObject({ enable_follow_every: z.boolean().optional(), enable_auto_sends_default: z.boolean().optional(), activeWindowDays: z.number().int().min(1).max(60).optional(),
-      maxAutoSends: z.number().int().min(1).max(10).optional(),
+      maxAutoSends: z.number().int().min(1).max(10).optional(), archive_review: archiveReviewSettingSchema.nullable().optional(),
       workspace: z.strictObject({ workspaceId: id, follow: z.boolean().optional(), enable_auto_sends: z.boolean().optional() }).optional(),
       workspaces: z.array(z.strictObject({ workspaceId: id, follow: z.boolean().optional(), enable_auto_sends: z.boolean().optional() })).max(SCALE.workspaces).optional(), ...confirm }) },
   // Settings -> General -> Developer: where Follow-up's reports go (invariant 470)
@@ -108,6 +109,11 @@ export const RPC_TOOLS: readonly RpcTool[] = [
       stays: (out.workspaces ?? []).filter(w => !w.readyToArchive).slice(0, 200).map(w => ({ workspaceId: w.workspaceId, title: w.title, why: w.line })) }) },
   { name: "archive_finished", rpc: "follow.archive-finished", kind: "planned", before: { rpc: "follow.finish-status" },
     input: z.strictObject({ workspaceIds: z.array(id).min(1).max(SCALE.workspaces).optional(), ...confirm }), toRpc: a => a.workspaceIds ? { workspaceIds: a.workspaceIds } : {} },
+  // The weekly archive review (shared/archive-review.ts): read, and what an agent may do. No tool records a pick.
+  { name: "archive_review", rpc: "follow.archive-review", kind: "read", input: none,
+    view: (out: { review: ReviewView | null; evidence: Record<string, string[]> }) => out.review ? { ...out.review, rows: out.review.rows.map(r => ({ ...r, evidence: out.evidence[r.workspaceId] ?? [] })) } : { review: null } },
+  { name: "archive_review_act", rpc: "follow.archive-review-act", kind: "planned", before: { rpc: "follow.archive-review" },
+    input: z.strictObject({ action: z.enum(REVIEW_ACTIONS), workspaceIds: z.array(id).max(SCALE.workspaces).optional(), ...confirm }), toRpc: a => ({ action: a.action, ...(a.workspaceIds ? { workspaceIds: a.workspaceIds } : {}) }) },
   { name: "project_settings", rpc: "follow.project-settings", kind: "read", input: none },
   { name: "set_project_tracking", rpc: "follow.set-project-tracking", kind: "planned", before: { rpc: "follow.project-settings" },
     input: z.strictObject({ projectId: id.optional(), enable_default_tracking: z.boolean().optional(), ...confirm }) },
@@ -379,6 +385,9 @@ export const PARITY: Record<string, { tools: readonly string[]; note?: string } 
   // Turn on Paseo's tools (tools-turn-on-waits-for-a-person): the agent's confirm only files an Approve in Needs you.
   "follow.turn-on-tools": { tools: ["turn_on_paseo_tools"] },
   "follow.recover": { tools: ["run_recovery"] },
+  // Settings -> Agents -> Telegram: the card's buttons are the tools the Assistant uses.
+  "follow.telegram-status": { tools: ["telegram_status"] },
+  "follow.telegram-act": { tools: ["telegram_act"] },
   // Settings -> Agents -> Slack: the status line and Connect/member/Disconnect are the same tools the Assistant uses.
   "follow.slack-status": { tools: ["slack_status"] },
   "follow.slack-act": { tools: ["slack_act"] },
@@ -396,6 +405,8 @@ export const PARITY: Record<string, { tools: readonly string[]; note?: string } 
   "follow.install-recommended": { tools: ["install_recommended"] },
   "follow.follow-settings": { tools: ["follow_settings"] },
   "follow.archive-finished": { tools: ["archive_finished"] },
+  "follow.archive-review-act": { tools: ["archive_review_act"], note: "The card's Keep, x and Try again. archive only retries what the developer picked; any other id is marked suggested." },
+  "follow.archive-review-pick": { exempt: "The archive review card's Archive: the developer's own pick, never an agent's (invariant review-archives-only-picks). archive_review_act retries a pick or marks a row suggested." },
   "follow.set-follow-settings": { tools: ["set_follow_settings"] },
   "follow.report-destination": { tools: ["set_report_destination"], note: "its dry run shows the current destination as before" },
   "follow.set-report-destination": { tools: ["set_report_destination"] },
@@ -487,6 +498,7 @@ export const PARITY: Record<string, { tools: readonly string[]; note?: string } 
   "follow.set-linked-items": { tools: ["set_linked_items", "link_item", "unlink_item"] },
   // What agents show in the workspace view (client/shown-cards.tsx, docs/cards.md).
   "follow.cards": { tools: ["workspace_cards"] },
+  "follow.telegram-token": { exempt: "A bot token typed into Settings' masked box goes to the worker only (invariant 930: no secret passes through an agent). An agent connects with telegram_act connect and the file request_secrets or Attach Secrets wrote." },
   "follow.endpoint-key": { exempt: "The MCP endpoint's key typed into Settings' masked box goes to the worker only (invariant 930: no secret passes through an agent). An agent sets the endpoint with set_compass inputs.endpoint and the path of a key file." },
   "follow.slack-token": { exempt: "A Slack token typed into Settings' masked box goes to the worker only, and Change there drops it again (invariant 930: no secret passes through an agent). An agent connects with slack_act connect and the files request_secrets wrote." },
   "follow.secret-reveal": { exempt: "A given secret's eye and Copy return its value to the developer's screen only (invariant 1020, and invariant 930: no value reaches an agent). The agent that gave it has its store path from show_card's reply; any agent reads that path with workspace_cards and uses the file by path." },

@@ -498,11 +498,21 @@ after the sweep time (`BriefSources.tick`, from the worker's loop: `the-brief-ha
 from what is known; a check or a Retry runs after the reply and the card polls every 1.5 s until it's done.
 
 **Recipes, as data** (`RECIPES`): a server takes the first recipe whose required tools it has, matched by tool-name
-shape and input schema.
+shape and input schema. A name is read by its words (`toolWords`), so `ListIssues`, `list-issues` and `list_issues` are one;
+calls use the server's own spelling. A server that by its own name, or by an earlier sweep, is Linear but whose tools fit
+no recipe reads "Linear is connected, but Follow-up doesn't recognize its tools", never "isn't connected".
+
+**Two Linear servers** (`a-source-answer-we-cant-read-is-a-failure`, invariant 1337; `server/linear-agent.ts`): in December 2026
+Linear's MCP server replaced `list_issues {assignee, state, fields, cursor}` with `ListIssues {view, filter, select, skip}`,
+`get_issue` with `RetrieveEntities {entities}` and `get_user` with `GetCurrentUser`. `SourceDirectory.call` turns a caller's older
+arguments into the newer tool's, and its answer into the older JSON, so every reader below knows one Linear; a server with
+the older tools passes through untouched. The answer's `structuredContent` is read when the host passes it on, else its
+text: an outline, one space a level, with values neither quoted nor escaped. A page is found by `skip`, so an issue that
+leaves the queue mid-walk can move another past it: the sweep's lookup puts that one back, as any missed read.
 
 | Recipe | Required tools | Adds | Default |
 | --- | --- | --- | --- |
-| Linear | `list_issues`, `get_issue` (plus `get_user`, `list_teams`) | the queue (the sweep), Dispatch, the Summary, Linked | on |
+| Linear | `list_issues`, `get_issue` (plus `get_user`, `list_teams`), or the newer server's `ListIssues`, `RetrieveEntities` (plus `GetCurrentUser`, `ListTeams`) | the queue (the sweep), Dispatch, the Summary, Linked | on |
 | Chat | a message search taking `filters` and a query, or Slack's own server's `query` with `channel_types` and no `filters` (the one that also reaches private channels and DMs, when there are several; every search is built for the shape the tool takes, `chatSearchArgs`, and a JSON reply is read by one reader, `chatJsonMessages`), a channel search (plus people search, read thread) | DMs and mentions over the chat window; Compass's conversation reader | on |
 | Calendar | an events list taking a time range | today's meetings (or today and tomorrow); a Compass calendar place's next two weeks | on |
 | Mail | a mail or message search taking a query, described as e-mail or inbox | unread mail to you | off |

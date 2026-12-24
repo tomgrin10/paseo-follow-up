@@ -76,6 +76,24 @@ export type Redaction = { enable_redaction: boolean; rules: RedactionRule[] };
 export const REDACTION_OFF: Redaction = { enable_redaction: false, rules: [] };
 
 
+export type TelegramCode = { state: "open" | "used-up" | "gone"; left: number | null };
+/** What became of a token pasted into Settings' box, in plain words and never the text. `retry`: Telegram couldn't be reached. */
+export const telegramPasteSchema = lazySchema(() => z.object({ ok: z.boolean(), retry: z.boolean(), problem: z.string().nullable(), fix: z.string().nullable() }));
+export type TelegramPaste = { ok: boolean; retry: boolean; problem: string | null; fix: string | null };
+/** What the channel tells Settings and agents. Never the token. */
+export type TelegramStatus = {
+  connected: boolean;
+  bot: string | null;
+  paired: { name: string; at: number }[];
+  pairing: { code: string; link: string; expiresAt: number; say: string } | null;
+  code: TelegramCode | null;
+  dropped: number;
+  transport: TransportStatus;
+  redaction: Redaction;
+  reactions: boolean;
+  questions: boolean;
+  privacy: string;
+};
 export const telegramStatusSchema = lazySchema(() => z.object({
   connected: z.boolean(),
   /** The bot's @username while connected. */
@@ -85,6 +103,8 @@ export const telegramStatusSchema = lazySchema(() => z.object({
   pairing: z.object({ code: z.string(), link: z.string(), expiresAt: z.number(),
     /** What to tell the developer, word for word: the link to tap, and the code to send if it doesn't open. */
     say: z.string() }).nullable(),
+  /** What became of the newest code (`gone`: its time ran out or a restart forgot it), and the tries left after a wrong one. */
+  code: z.object({ state: z.enum(["open", "used-up", "gone"]), left: z.number().nullable() }).nullable(),
   /** Messages from anyone not paired that didn't pair (wrong or expired codes, anything else). */
   dropped: z.number(),
   transport: z.object({ state: z.enum(["off", "polling", "backoff", "conflict", "unauthorized"]), failures: z.number(), lastError: z.string().nullable(), lastOkAt: z.number().nullable(), retryInMs: z.number().nullable() }),
@@ -100,7 +120,7 @@ export const telegramStatusSchema = lazySchema(() => z.object({
 /**
  * The Slack channel as Settings and agents see it (docs/channels.md#slack): never a token. `team` and `app` are the
  * workspace and app ids Slack reported, `user` the one member the line answers, `dmLink` the "open this DM" link
- * (filled in once both ids are known), `dropped` how many messages from anyone else were counted and ignored. `setup`,
+ * (filled in once both ids are known; it names the DM itself once the member wrote), `dropped` how many messages from anyone else were counted and ignored. `setup`,
  * while the line isn't connected (or Slack refused its tokens): the owner's name (kept, or suggested from git), the app
  * manifest and Slack's create link with that name in both;
  * served here so none of it ships in the client.
@@ -113,6 +133,7 @@ export const slackStatusSchema = lazySchema(() => z.object({
   app: z.string().nullable(),
   user: z.string().nullable(),
   dmLink: z.string().nullable(),
+  homeScreen: z.object({ steps: z.array(z.string()), link: z.object({ title: z.string(), url: z.string() }).nullable(), script: z.string().nullable() }).nullable().optional(),
   dropped: z.number(),
   /** AAC clips (Slack's phone apps) need ffmpeg on the host: "ready", "needs-ffmpeg", or null before it was checked. */
   aacVoice: z.enum(["ready", "needs-ffmpeg"]).nullable().optional(),
@@ -133,6 +154,8 @@ export type SlackStatus = {
   app: string | null;
   user: string | null;
   dmLink: string | null;
+  /** How to put the DM on an Android phone's home screen (server/slack-text.ts); `script` null until the member wrote. */
+  homeScreen?: { steps: string[]; link: { title: string; url: string } | null; script: string | null } | null;
   dropped: number;
   aacVoice?: "ready" | "needs-ffmpeg" | null;
   /** The DM as a web link (opens in the browser or the Slack app). */

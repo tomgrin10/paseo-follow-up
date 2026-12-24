@@ -1,11 +1,12 @@
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
-import { fitArgs, matchServers, parseReadTools, parseUpstreams, recipe, selfIdFrom, toolFor, type Matched, type ReadTool, type RecipeId, type Upstream } from "../shared/brief-sources";
+import { fitArgs, matchServers, parseReadTools, parseUpstreams, recipe, selfIdFrom, toolFor, unrecognized, unrecognizedLine, type Matched, type ReadTool, type RecipeId, type Upstream } from "../shared/brief-sources";
 import { cacheAge } from "../shared/cache-age";
 import { isWriteShaped } from "../shared/source-hosts";
 import { shapeArgs, ToolArgsError } from "../shared/tool-args";
 import type { UsageTrigger } from "../shared/usage-record";
 import type { AgentReader, ListScope } from "./source-hosts";
+import { linearArgs, linearData, linearReply } from "./linear-agent";
 import { EndpointUnreachable, type HttpMcpHost } from "./http-mcp";
 
 /**
@@ -39,9 +40,11 @@ import { EndpointUnreachable, type HttpMcpHost } from "./http-mcp";
 export function mcpproxyText(stdout: string): string {
   const at = stdout.search(/\{\s*"content"\s*:/);
   if (at < 0) throw new Error("mcpproxy returned no result");
-  const data = JSON.parse(stdout.slice(at)) as { content?: { text?: string }[]; isError?: boolean };
+  const data = JSON.parse(stdout.slice(at)) as { content?: { text?: string }[]; isError?: boolean; structuredContent?: unknown };
   const text = (data.content ?? []).map(b => b.text ?? "").join("\n");
   if (data.isError) throw new Error(text.slice(0, 200) || "mcpproxy tool error");
+  const linear = linearData(data.structuredContent);
+  if (linear) return linear;
   const wrapped = /^\[map\[text:([\s\S]*) type:text\]\]$/.exec(text.trim());
   return wrapped ? wrapped[1] : text;
 }
@@ -54,6 +57,11 @@ export const liveRun: Run = async (command, args, timeout) => (await exec(comman
 /** The error a reader gets when no server has a recipe's tools. Its wording reads as "not set up" to the readers' checks. */
 export class NoSourceError extends Error {
   constructor(id: RecipeId, role: string) { super(`${recipe(id).label} tools not found (no connected read-only server has ${role}).`); this.name = "NoSourceError"; }
+}
+
+/** A server is connected, but none of its tools are ones Follow-up knows (it renamed them, say): never "isn't connected". */
+export class ToolsUnknownError extends Error {
+  constructor(id: RecipeId) { super(unrecognizedLine(id)); this.name = "ToolsUnknownError"; }
 }
 
 /** The host that served a discovery. */
@@ -197,6 +205,8 @@ export class SourceDirectory {
     const allowed = await this.readable(d);
     return has(d).filter(s => !allowed || allowed(s)).sort();
   }
+  /** The connected servers that are (`known`) or look like this recipe's, but whose tools don't match it. */
+  async unrecognized(id: RecipeId, known: readonly string[] = []): Promise<string[]> { return unrecognized((await this.discover()).matched, id, known); }
   /** Which of these servers the host still has set up, connected or not. A host that can't tell (the endpoint lists only what answers): all of them. */
   async configured(names: readonly string[]): Promise<string[]> {
     const up = this.host() === "http" ? null : await this.upstreams().catch(() => null);
@@ -294,12 +304,16 @@ export class SourceDirectory {
       if (!tool) return null;
       const schema = await this.schema(tool);
       // Arguments built from the tool's own inputs (a chat search's two shapes, chatSearchArgs), then shaped to its schema.
-      const built = typeof args === "function" ? args(schema?.props ?? []) : args;
+      const given = typeof args === "function" ? args(schema?.props ?? []) : args, built = id === "linear" ? linearArgs(role, schema, given) : given;
       return { tool, json: schema ? shapeArgs(schema, built, { fit: opts.fit }) : opts.fit === false ? built : fitArgs([], built) };
     };
     const first = await resolve();
-    if (!first) throw new NoSourceError(id, role);
-    return this.read(first.tool, first.json, opts, resolve);
+    if (!first) {
+      const matched = this.found?.matched ?? [];
+      throw !matched.some(m => m.recipe === id) && unrecognized(matched, id).length ? new ToolsUnknownError(id) : new NoSourceError(id, role);
+    }
+    const text = await this.read(first.tool, first.json, opts, resolve);
+    return id === "linear" ? linearReply(text) : text;
   }
 }
 
