@@ -1,12 +1,13 @@
 import type { TextRoleName } from "./type-scale";
 import { useText } from "./i18n";
-import { Children, isValidElement, useSyncExternalStore, type ReactNode } from "react";
+import { Children, isValidElement, type ReactNode } from "react";
 import { Platform, View } from "react-native";
 import { Icon } from "@getpaseo/plugin/client/ui";
 import { Pressable, Text, copyable } from "./text";
 import { RichText } from "./rich-text";
 import { OptionLabel, optionWords } from "./option-label";
 import { focusRing } from "./kit";
+import { useMediaQuery } from "./hover-within";
 import { Spinner } from "./motion";
 import { withAlpha, type Colors } from "./theme";
 import { optionMetrics } from "../shared/option-rows";
@@ -16,16 +17,8 @@ import { optionMetrics } from "../shared/option-rows";
  * dividers. OptionList holds the rows; OptionRow is one option (a letter, the label, Recommended, the consequence).
  */
 
-type MQ = { matches: boolean; addEventListener?(t: "change", f: () => void): void; removeEventListener?(t: "change", f: () => void): void };
-const fineQuery = (): MQ | null => { const w = globalThis as { matchMedia?(q: string): MQ }; return Platform.OS === "web" && typeof w.matchMedia === "function" ? w.matchMedia("(pointer: fine)") : null; };
 /** A fine pointer (a mouse or trackpad, so a keyboard to pick by letter); never on native or a touch screen. */
-export function useFinePointer(): boolean {
-  return useSyncExternalStore(
-    on => { const m = fineQuery(); m?.addEventListener?.("change", on); return () => m?.removeEventListener?.("change", on); },
-    () => fineQuery()?.matches ?? false,
-    () => false,
-  );
-}
+export const useFinePointer = (): boolean => useMediaQuery("(pointer: fine)");
 
 export function OptionList({ c, children, radio, label }: { c: Colors; children: ReactNode;
   /** A radiogroup (pick, then send) with this accessible name; omitted, the rows act on their own. */ radio?: boolean; label?: string }) {

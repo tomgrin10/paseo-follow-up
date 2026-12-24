@@ -10,6 +10,7 @@
  * entries under `ISSUES` (withPendingIssues).
  */
 import { clipText } from "./clip-text";
+import { issueRef } from "./item-reply";
 import { allNeeds, dismissPrint, type NeedItem } from "./attention";
 import { groupMembers, isGroupKey } from "./needs-group";
 import { DISMISS_REASON } from "./questions";
@@ -142,18 +143,19 @@ export const ISSUES = "~issues";
  * so the rows, Needs you's count and the brief line agree): a removed row is gone, an Undo puts it back where it stood.
  * The same object when nothing applies.
  */
-export function withPendingIssues<Q extends { needs: readonly { key: string }[] }>(queue: Q, pending: Pending): Q {
+type IssueRow = { key: string; ref?: string };
+export function withPendingIssues<Q extends { needs: readonly IssueRow[] }>(queue: Q, pending: Pending): Q {
   const all = entriesFor(ISSUES, pending);
   if (!all.length) return queue;
   let needs = queue.needs as Q["needs"][number][];
-  for (const [key, p] of all) if (p.restore?.need) needs = putBack(needs, p.restore.need as Q["needs"][number], p.restore.index, x => x.key === key);
+  for (const [key, p] of all) if (p.restore?.need) needs = putBack(needs, p.restore.need as Q["needs"][number], p.restore.index, x => issueRef(x) === key);
   const gone = new Set(all.filter(([, p]) => !p.restore).map(([key]) => key));
-  if (gone.size && needs.some(n => gone.has(n.key))) needs = needs.filter(n => !gone.has(n.key));
+  if (gone.size && needs.some(n => gone.has(issueRef(n)))) needs = needs.filter(n => !gone.has(issueRef(n)));
   return needs === queue.needs ? queue : { ...queue, needs };
 }
 /** The worker's queue settled these: a removed row is gone from it, a confirmed Undo's row is back. */
-export function settledIssues(queue: { needs: readonly { key: string }[] }, pending: Pending): string[] {
-  return entriesFor(ISSUES, pending).filter(([key, p]) => p.restore ? !!p.confirmed && queue.needs.some(n => n.key === key) : !queue.needs.some(n => n.key === key)).map(([key]) => `${ISSUES}/${key}`);
+export function settledIssues(queue: { needs: readonly IssueRow[] }, pending: Pending): string[] {
+  return entriesFor(ISSUES, pending).filter(([key, p]) => p.restore ? !!p.confirmed && queue.needs.some(n => issueRef(n) === key) : !queue.needs.some(n => issueRef(n) === key)).map(([key]) => `${ISSUES}/${key}`);
 }
 
 // ---------- Other plugins' Home-level rows (shared/alerts.ts) ----------
@@ -172,10 +174,13 @@ export function withPendingAlerts<A extends Keyed>(alerts: readonly A[], pending
   if (gone.size && out.some(a => gone.has(alertRef(a)))) out = out.filter(a => !gone.has(alertRef(a)));
   return out;
 }
-/** The worker's list settled these: a removed row is gone from it, a confirmed Undo's row is back. */
-export function settledAlerts(alerts: readonly Keyed[], pending: Pending): string[] {
-  const has = (id: string) => alerts.some(a => alertRef(a) === id);
-  return entriesFor(ALERTS, pending).filter(([id, p]) => p.restore ? !!p.confirmed && has(id) : !has(id)).map(([id]) => `${ALERTS}/${id}`);
+/**
+ * The worker's list settled these: a removed row it had (`before`) is gone from it, a confirmed Undo's row is back. The
+ * removals are shared by every host's lists on the page, so a list that never had the row says nothing about it.
+ */
+export function settledAlerts(alerts: readonly Keyed[], pending: Pending, before: readonly Keyed[]): string[] {
+  const has = (id: string, list = alerts) => list.some(a => alertRef(a) === id);
+  return entriesFor(ALERTS, pending).filter(([id, p]) => p.restore ? !!p.confirmed && has(id) : has(id, before) && !has(id)).map(([id]) => `${ALERTS}/${id}`);
 }
 
 // ---------- Archived workspaces (an-archive-hides-the-row-at-once, invariant 1139) ----------

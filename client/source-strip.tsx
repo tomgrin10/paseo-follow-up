@@ -19,6 +19,7 @@ import { withAlpha } from "./theme";
 import { openLinkQuietly } from "./open-link";
 import { hoverTitle } from "./hover-title";
 import { useText } from "./i18n";
+import { dateText } from "../shared/kept-intl";
 
 type Hover = { hovered?: boolean; pressed?: boolean; focused?: boolean };
 export type LiveSource = { id: string; face: SourceFace; state: SourceState; row: BriefSource };
@@ -130,7 +131,7 @@ function SourceChip({ theme, compact, named, live, selected, inBrief, onPress }:
 /** One source, both answers: what today's brief did with it, and whether the Assistant can read it now, and the fix. */
 function SourceDetail({ theme, compact, live, read, timeZone, onClose, onFix, onSettings }: { theme: Theme; compact: boolean; live: LiveSource; read: BriefRead | null; timeZone: string; onClose: () => void; onFix?: () => void; onSettings?: () => void }) {
   const c = theme.colors; const t = text(c, compact);
-  const clock = (iso: string | null) => iso ? new Date(iso).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit", timeZone }) : null;
+  const clock = (iso: string | null) => iso ? dateText(new Date(iso), "en-GB", { hour: "2-digit", minute: "2-digit", timeZone }) : null;
   const briefWords = !read ? "Not in today's brief" : read.state === "read" ? `Read at ${clock(read.at)}${read.detail ? ` · ${read.detail}` : ""}`
     : read.state === "skipped" ? `Skipped${read.detail ? `: ${read.detail}` : ""}` : `Couldn't be read at ${clock(read.at)}${read.detail ? `: ${read.detail}` : ""}`;
   const nowWords = live.state === "ok" ? "Live: the Assistant can read it" : live.state === "off" ? (live.row.detail ?? "Off") : (live.row.detail ?? stateWords(live.state));

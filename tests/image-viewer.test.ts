@@ -23,7 +23,8 @@ test("a notes screenshot tap never calls a URL opener", async () => {
 test("the notes dialog's close shuts the viewer first", async () => {
   const notes = await source("release-notes.tsx");
   assert.match(notes, /const dismiss = \(\) => \{ if \(viewing\) closeViewer\(\); else onClose\(\); \};/);
-  assert.match(notes, /onOpenChange=\{next => \{ if \(!next\) dismiss\(\); \}\}/, "the host's Esc and backdrop go through dismiss");
+  assert.match(notes, /<AutoSheet [^\n]*onClose=\{dismiss\}/, "the phone sheet closes through dismiss");
+  assert.match(await source("layer.tsx"), /onOpenChange=\{next => \{\s*if \(next \|\| !open\) return;\s*if \(drawn\.current\) onClose\(\);/, "the host's Esc and backdrop reach it");
   assert.match(notes, /onDismiss=\{dismiss\}/, "the wide dialog too");
 });
 

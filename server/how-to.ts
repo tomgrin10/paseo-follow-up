@@ -30,6 +30,7 @@ export class HowTo {
   async turnStarted(agentId: string): Promise<void> {
     const rows = await this.deps.rows().catch(() => null);
     const main = rows?.find(r => r.id === agentId)?.parentAgentId;
+    if (main) this.forget(rows!);
     if (!main || this.due.has(main) || this.said.has(main) || !safe(main)) return;
     if (rows!.filter(r => r.parentAgentId === main && !r.archived && (r.live || r.id === agentId)).length < HOW_TO_AGENTS) return;
     if (!(await this.deps.snapshot()).workspaces.some(w => followed(w) && w.mainAgentId === main) || !await this.deps.on()) return;
@@ -60,6 +61,13 @@ export class HowTo {
   }
   /** The switch went off: nothing stays waiting. */
   clear(): void { this.due.clear(); }
+
+  /** Agents that are gone leave the lists: the receipt on disk still says who got it. */
+  private forget(rows: readonly AgentRow[]): void {
+    const here = new Set(rows.filter(r => !r.archived).map(r => r.id));
+    this.due = new Set([...this.due].filter(id => here.has(id)));
+    this.said = new Set([...this.said].filter(id => here.has(id)));
+  }
 
   private path(agentId: string): string { return join(this.directory, "hook-state", `how-to-${agentId}.json`); }
   private async receipt(agentId: string): Promise<boolean> {

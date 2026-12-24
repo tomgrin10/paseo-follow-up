@@ -1,4 +1,5 @@
 import { onBehalfOf } from "./actor";
+import { ownWords } from "./agent-text.mjs";
 import { BATCH_PREFIXES, RECOVERY_TITLES, LEGACY_HOOK_TEXT_PREFIXES } from "./legacy";
 /**
  * Who wrote a user-role message, from its text alone. Pure and shared by every surface that reads a conversation.
@@ -27,7 +28,7 @@ export type MessageSender =
    * its provider hook's feedback (the Stop-hook bookkeeping continuation and the other hook texts). A hook message's
    * `text` is the hook's words, unwrapped.
    */
-  | { kind: "follow-up"; what: "batch" | "recovery" | "answer" | "hook"; text: string }
+  | { kind: "follow-up"; what: "batch" | "recovery" | "answer" | "notice" | "hook"; text: string }
   /** The developer's words routed by the Overseer. `text` has the "From … via Overseer:" prefix stripped. */
   | { kind: "overseer-forward"; text: string }
   /** Paseo's own injected prompts (schedule fires, unknown kinds) and the provider harness's wrappers. */
@@ -65,10 +66,12 @@ export function forwardMarker(line: string): string {
 }
 const escapeRe = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 /** Follow-up's own message prefixes, any version's spelling (shared/legacy.ts keeps 1.x's). */
-const FOLLOW_UP: { prefix: RegExp; what: "batch" | "recovery" | "answer" }[] = [
+const FOLLOW_UP: { prefix: RegExp; what: "batch" | "recovery" | "answer" | "notice" }[] = [
   { prefix: new RegExp(`^(?:${BATCH_PREFIXES.map(escapeRe).join("|")})\\b`), what: "batch" },
   { prefix: new RegExp(`^(?:${RECOVERY_TITLES.map(escapeRe).join("|")})\\b`), what: "recovery" },
   { prefix: /^Follow-up answer\b/, what: "answer" },
+  // A message that was refused, said to the agent that wrote it, or sent again for it (shared/full-conversation.ts).
+  { prefix: /^Follow-up notice: /, what: "notice" },
 ];
 /**
  * How every text Follow-up's provider hook (server/agent-hook.mjs) can feed back to an agent begins. A provider shows
@@ -238,12 +241,17 @@ export function messageSender(raw: string): MessageSender {
 
 /**
  * The developer's words in a message, for goals and Summary inputs: their own message, or what the Overseer
- * forwarded for them (prefix stripped). Null for agents, Follow-up and system text.
+ * forwarded for them (prefix stripped), without a chat message they forwarded. Null for agents, Follow-up and system text.
  */
 export function developerWords(raw: string): string | null {
   const s = messageSender(raw);
-  return s.kind === "developer" || s.kind === "overseer-forward" ? s.text || null : null;
+  return s.kind === "developer" || s.kind === "overseer-forward" ? ownWords(s.text) || null : null;
 }
+/**
+ * The developer's words in a raw prompt already known to be theirs (`classify`): Paseo's envelope opened, then `ownWords`.
+ * "" when it holds none, only a forwarded message (invariant 1282).
+ */
+export const wordsIn = (raw: string): string => ownWords(messageSender(raw).text);
 
 /** "From Reviewer", "Reviewer finished", "Follow-up batch", "You, via Overseer": the label a non-developer message shows. */
 export function senderLabel(s: MessageSender): string | null {
@@ -253,7 +261,7 @@ export function senderLabel(s: MessageSender): string | null {
       const who = s.title ?? "another agent";
       return s.event === "message" ? `From ${who}` : `${s.title ?? "A child agent"} ${{ finished: "finished", errored: "errored", "permission-required": "needs permission", closed: "closed" }[s.event]}`;
     }
-    case "follow-up": return s.what === "batch" ? "Follow-up batch" : s.what === "recovery" ? "Follow-up recovery" : s.what === "answer" ? (onBehalfOf(s.text) ? `Answer from ${onBehalfOf(s.text)!.title}` : "Follow-up answer") : null;
+    case "follow-up": return s.what === "batch" ? "Follow-up batch" : s.what === "recovery" ? "Follow-up recovery" : s.what === "answer" ? (onBehalfOf(s.text) ? `Answer from ${onBehalfOf(s.text)!.title}` : "Follow-up answer") : s.what === "notice" ? "Follow-up" : null;
     case "overseer-forward": return "You, via the Assistant";
     case "system": return null;
   }

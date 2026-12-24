@@ -90,7 +90,7 @@
   `tests/helper-workspaces.test.ts`.
 - **Roles:**
   - **Main agent:** owns goal, tasks, questions, the spec and Done.
-  - **Contributors** (other root agents): get PR status, registration and sync only.
+  - **Contributors** (other root agents): get PR status, registration and sync, and the few actions their role lists ([rpcs-and-tools.md](rpcs-and-tools.md)).
   - **Recovery agents:** a separate agent that reads history for missed PRs and tasks, and never edits code.
     `server/recovery-config.ts` applies Settings → Agents' recovery role; `server/recovery-handoff.ts` proves a
     handoff without reading timelines.
@@ -690,7 +690,8 @@ waiting one, and a waiting one says what moves it ("Check alert emails in stagin
     (or "Dropped: not needed any more (no change for 14+ days).") and `waivedBy`. Both are
     `follow.answer-still-needed` (`answerStillNeeded` in `server/obligations.ts`), the row's buttons and the agent's
     `keep_or_drop_task` alike; `still_needed` reads the list (`follow.still-needed`). No answer leaves the task open and
-    in the row; nothing here archives a workspace.
+    in the row; nothing here archives a workspace. The row's x (`follow.hide-still-needed`, 1165.3) hides the row for two
+    weeks (`still_needed_hidden_until`, beside the setting) or sets Never; `stillNeededRow` then reads no task.
   - **A request becomes a task** (`every-developer-turn-has-a-disposition`, [hooks.md](hooks.md#a-request-with-no-task)). The line starts as a dry run (`turn_dispositions.dry_run`, on by default): logged to `turn-dispositions.jsonl`, never said; `agent_settings` shows it as `turnDispositions`.
     A main agent's turn that started with the developer's request and recorded nothing hears one line at its Stop hook;
     `update_obligation` `fromTurn` records the turn on the task (`turns`, at most 10), and `sync_workspace` `answered`
@@ -813,8 +814,12 @@ waiting one, and a waiting one says what moves it ("Check alert emails in stagin
   archived agent or gone agent cancels, and the row says why ("Didn't go out · the agent was archived") in amber.
   Old stored cancellation reasons stay as recorded. The engine's untouched-pass skip ends at the earliest due time
   (`nextDue`), so it fires within a tick and never before; a worker down at the time fires it once on its first pass,
-  and the message says it is late. Paused with the rest of background work while the governor holds it. Developer
-  lines (row "Sends 12:15", then "Sent 12:15"; the live line and Home's Waiting row "<title> · checks back 12:15")
+  and the message says it is late. While the governor holds background work the pass does nothing but look for due times
+  (`mayStart`): at `constrained` a reminder goes out on time to an agent Paseo has loaded, one at a time (the next
+  waits until that agent's turn is over or the agent is gone; another for the same agent goes with it), and one for an unloaded agent waits for the first pass after the hold, since
+  reopening it takes the memory the hold protects. At `critical` they all wait. A message more than 5 min late says why (`lateReason`): Follow-up
+  only started after the time, or the machine was short on memory or CPU. When those leave more than 5 min unexplained
+  it gives no reason. Developer lines (row "Sends 12:15", then "Sent 12:15"; the live line and Home's Waiting row "<title> · checks back 12:15")
   use the device's clock; what an agent reads is ISO. Once it went out, due by fact holds the task again.
 - **Due by fact** (`shared/task-due.ts`, invariant `due-by-fact`). Every open task knows what moves it, and none is
   "Manual". With `afterPrs` it comes due when every PR reaches `dependencyStage` (merged, or deployed; a repository
@@ -859,7 +864,7 @@ waiting one, and a waiting one says what moves it ("Check alert emails in stagin
   `settleTaskAsks` (`syncTaskQuestions`) through `Store.normalize` on each workspace a commit changed and on each
   workspace at load, so a task an older version stored without a card, one in a dormant workspace (no tick observes
   it), or one changed by Refine tasks, a trigger edit or a restored stack has its Done or question card at once, with
-  Done, options and Add note on every surface and `answer_question` for agents. The card is asked at the task's
+  Done and Reply, or its options, on every surface and `answer_question` for agents. The card is asked at the task's
   `blockedAt` (when it blocked with its current ask), so a late card keeps the ask's age; tasks saved before that field
   get the time the card is made. Needs you has no other row for a task's
   ask: the bare "decision" item (Answer in chat only) is gone. 2.7.0-beta.4, the developer: "why is this a thing? no
@@ -924,13 +929,24 @@ waiting one, and a waiting one says what moves it ("Check alert emails in stagin
     call.
   - Candidates are the same workspace's open questions from the same asker, plus `needs_you` ones. Another agent's
     question matches only when it's near-identical. Blocked-task questions keep their own identity.
+  - What an ask is about counts, not only how it reads (`decisions-never-merge-unsaid`). Two asks stay apart when each
+    names something the other doesn't (an issue key, a number, a repo, a path), or when one repeats the other with a
+    word or two swapped ("staging" / "production"). A title or a body alone never carries a match when it says nothing
+    of its own. When in doubt they stay apart: two cards cost a click, a merged one loses a decision.
+  - A swapped word can't say whether it is a new decision ("Start" / "Create" a workspace, "Merge" / "Close" #12), and
+    agents repeat themselves that way. So a swap alone gets its own card beside an open question, and the reply names
+    that one (`findNearMatch`: "Q4 reads almost like Q1, still open"); it never brings back a dismissed one
+    (`findDismissedMatch`), and the reply says how to ask when it really is another decision.
+  - The decisions of one `needs_you` call are different ones. Only a decision given twice, word for word, is one.
+  - Nothing merges unsaid: the `needs_you` reply's `note` names each decision that was read as an open question, given
+    twice, or that replaced an open one (`mergedDecisionsNote`), beside any other note.
   - Outcomes (`outcome` in the `follow.ask-question` reply, with `of`):
     - `duplicate`: the same question returns the open one ("Already open as Qn").
     - `superseded`: changed options replace it. An agent can also pass `supersedes: "Qn"` to replace one
       explicitly.
     - `asked`: a new question.
   - Two versions are never open at once. The invariant is `no-duplicate-open-question`
-    (`duplicateOpenQuestions`). Tests: `tests/question-dedupe.test.ts`.
+    (`duplicateOpenQuestions`). Tests: `tests/question-dedupe.test.ts` and `tests/decisions-never-merge-unsaid.test.ts`.
 
 ### Dismissing a question
 
@@ -1083,6 +1099,10 @@ answer nothing, and nothing changes. A harness on an older host can render the w
   `shared/queue.ts`). A lone part keeps its own messageId; several share one derived from their ids. The chat splits an
   envelope back into a card per part (`client/chat.tsx`), and the hook's SessionStart text tells agents the format
   (`ENVELOPE_GUIDANCE`, `server/agent-hook.mjs`; `tests/message-envelope.test.ts` holds the two together).
+  An answer always says who gave it (`by`, required by `NewQueueItem`), and one another agent gave goes in a message of
+  its own, so the ledger never reads it as the developer's (a-card-answer-is-the-developers). A line inside an answer's
+  note that looks like Follow-up's own (`---`, an answer's head, a byline) is sent quoted, `> ---`, and read back
+  without the mark (`answerWords`, `shared/questions.ts`).
 - **Priorities.** Answers and forwards (`now`) never wait behind repairs and steer into a running turn. Repairs
   (`idle`) go only to an idle main agent: `resolveRepair` reads the agent when it goes out and defers while it is busy;
   the engine's tick retries a deferred repair as soon as it sees the agent idle. **Ride-along:** an answer going to an

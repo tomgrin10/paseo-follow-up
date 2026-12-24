@@ -31,6 +31,7 @@ import type { LayoutChangeEvent } from "react-native";
 import { useText } from "./i18n";
 import { FleetNeeds } from "./fleet-view";
 import type { HomeSources } from "./home-data";
+import { dateText } from "../shared/kept-intl";
 
 type Hover = { hovered?: boolean; pressed?: boolean; focused?: boolean };
 type Nav = { openWorkspace(r: { workspaceId: string }): void } | null | undefined;
@@ -66,7 +67,7 @@ export function useDailyMessage(revision: string): { view: DayView | null; error
   return { view, error, regenerate, seen };
 }
 
-const clockOf = (iso: string, timeZone?: string) => new Date(iso).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit", ...(timeZone ? { timeZone } : {}) });
+const clockOf = (iso: string, timeZone?: string) => dateText(new Date(iso), "en-GB", { hour: "2-digit", minute: "2-digit", ...(timeZone ? { timeZone } : {}) });
 
 /**
  * A section header in Home's small caps (the kit's desktop `section`, Follow-up's one group-head style), on desktop and
@@ -166,7 +167,7 @@ const faceOf = (e: Evidence) => sourceFace(e.source);
 
 /** Where a line goes: its Home row, Dispatch on its issue, or its link. */
 const opener = (open: MessageOpen | null, onRow: (key: string) => void, dispatchOn: boolean): (() => void) | undefined =>
-  !open ? undefined : open.kind === "row" ? () => onRow(open.key) : open.kind === "issue" ? (dispatchOn ? () => openNew({ source: open.key }) : open.url ? () => openLinkQuietly(open.url!) : undefined) : () => openLinkQuietly(open.url);
+  !open ? undefined : open.kind === "row" ? () => onRow(open.key) : open.kind === "issue" ? (dispatchOn ? () => openNew({ source: open.start ?? open.key }) : open.url ? () => openLinkQuietly(open.url!) : undefined) : () => openLinkQuietly(open.url);
 
 /** The "Updated 09:02 · Linear, Slack" words for the date line; no reads: where it came from instead. */
 export function readWords(m: Pick<DailyMessage, "readAt" | "sources">, timeZone: string, tr: Tr = english): string {

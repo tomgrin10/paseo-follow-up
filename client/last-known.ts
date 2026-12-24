@@ -1,5 +1,6 @@
 import type { z } from "zod";
-import { LAST_KNOWN_MAX_AGE_MS, LAST_KNOWN_MAX_CHARS, LAST_KNOWN_MAX_TOTAL_CHARS, LAST_KNOWN_PREFIX, LEGACY_LAST_KNOWN_PREFIX, decodeLastKnown, decodeFleetMark, encodeFleetMark, fleetMarkKey, isFleetMarkKey, readFleetMarks, encodeLastKnown, fleetMarked, hostOfKey, hostShare, hostedKey, isHostedKey, keptHost, lastKnownAllowed, routeHost } from "../shared/last-known";
+import { LARGE_KEEP_MS, LAST_KNOWN_MAX_AGE_MS, LAST_KNOWN_MAX_CHARS, LAST_KNOWN_MAX_LARGE_CHARS, LAST_KNOWN_MAX_TOTAL_CHARS, LAST_KNOWN_PREFIX, LEGACY_LAST_KNOWN_PREFIX, decodeLastKnown, decodeFleetMark, encodeFleetMark, fleetMarkKey, isFleetMarkKey, readFleetMarks, encodeLargeMark, encodeLastKnown, isLargeMark, fleetMarked, hostOfKey, hostShare, hostedKey, isHostedKey, keptHost, lastKnownAllowed, routeHost } from "../shared/last-known";
+import { largeStorage, pruneLarge, readLarge, writeLarge } from "./kept-large";
 
 /**
  * a-client-restart-never-blanks-follow-up (invariant 213, shared/last-known.ts). A store registers what it would keep;
@@ -63,7 +64,10 @@ export function setDeviceSaver(save: Device["save"]): void { device().save = sav
 /** Tests: the phone app reopened (nothing loaded yet; the document is what the device kept). */
 export function resetDeviceRecords(): void { const d = device(); d.records.clear(); d.loaded = false; d.save = null; d.waiting.clear(); }
 
+/** `large`: past the size cap its record goes to IndexedDB; the value it returns changes whenever the store's does. */
+type Large = { stamp: () => unknown };
 const sources = new Map<string, () => unknown>();
+const larges = new Map<string, Large & { timer: ReturnType<typeof setTimeout> | null; kept?: unknown; key?: string; at: number; big: boolean }>();
 /**
  * This client's host: the serverId a mounted surface was given (`noteLastKnownHost`), else the one in the route when
  * the client started. Records carry it, and a client that knows its host draws only records kept for it.
@@ -120,15 +124,25 @@ export function noteFleetHost(id: string | null | undefined): void {
  * The store's last value, if one was kept on this device and still fits `schema`. Where the records are still loading
  * (the phone, before a surface mounted), or with several hosts before this copy knows its own, returns null and calls
  * `late` with the value once it can; the returned `cancel` (call it when the store's own data comes first, and when it
- * stops) drops that call.
+ * stops) drops that call. A record kept in IndexedDB comes through `late` too; `loading` settles once it did or can't.
  */
-export function recallLastKnown<S extends z.ZodTypeAny>(name: string, schema: S, late?: (value: z.output<S>) => void, now = Date.now()): { value: z.output<S> | null; cancel: () => void } {
+export function recallLastKnown<S extends z.ZodTypeAny>(name: string, schema: S, late?: (value: z.output<S>) => void, now = Date.now()): { value: z.output<S> | null; cancel: () => void; loading?: Promise<void> } {
   const none = { value: null, cancel: () => undefined };
-  const single = (at: number) => { try { return decodeLastKnown(storage()?.getItem(LAST_KNOWN_PREFIX + name) ?? null, schema, at, LAST_KNOWN_MAX_AGE_MS, host); } catch { return null; } };
-  const hosted = (id: string, at: number) => { try { return decodeLastKnown(storage()?.getItem(hostedKey(id, name)) ?? null, schema, at, LAST_KNOWN_MAX_AGE_MS, id); } catch { return null; } };
+  let loading: Promise<void> | undefined; let cancelled = false;
+  const read = (key: string, at: number, id: string | null): z.output<S> | null => {
+    try {
+      const text = storage()?.getItem(key) ?? null;
+      if (!late || !isLargeMark(text)) return decodeLastKnown(text, schema, at, LAST_KNOWN_MAX_AGE_MS, id);
+      if (largeStorage()) loading = readLarge(key).then(kept => { if (cancelled) return; const v = decodeLastKnown(kept, schema, Date.now(), LAST_KNOWN_MAX_AGE_MS, id); if (v != null) late(v); }).catch(() => undefined);
+    } catch { /* storage unavailable */ }
+    return null;
+  };
+  const single = (at: number) => read(LAST_KNOWN_PREFIX + name, at, host);
+  const hosted = (id: string, at: number) => read(hostedKey(id, name), at, id);
+  const cancel = () => { cancelled = true; };
   if (readable() || !deviceExpected) {
-    if (!fleetMode()) return { value: single(now), cancel: () => undefined };
-    if (fleetHost) return { value: hosted(fleetHost, now), cancel: () => undefined };
+    if (!fleetMode()) return { value: single(now), cancel, loading };
+    if (fleetHost) return { value: hosted(fleetHost, now), cancel, loading };
   }
   if (!late) return none;
   // Resolved once the records are readable and, with several hosts, this copy knows its host.
@@ -142,7 +156,7 @@ export function recallLastKnown<S extends z.ZodTypeAny>(name: string, schema: S,
   };
   pending.add(attempt);
   if (deviceExpected && !device().loaded) device().waiting.add(tryPending);
-  return { value: null, cancel: () => { pending.delete(attempt); } };
+  return { value: null, cancel: () => { cancel(); pending.delete(attempt); } };
 }
 
 /** The host a mounted surface of this client was given (`props.host.id`): what this client keeps is that host's. */
@@ -152,10 +166,47 @@ let noted: string | null = null;
 export const notedHost = (): string | null => noted;
 
 /** Registers what `name` keeps; read only when the client stops, the page hides or the app goes to the background. */
-export function registerLastKnown(name: string, read: () => unknown): () => void {
+export function registerLastKnown(name: string, read: () => unknown, large?: Large): () => void {
   sources.set(name, read);
-  return () => { if (sources.get(name) === read) sources.delete(name); };
+  if (large) larges.set(name, { ...large, timer: null, at: 0, big: true });
+  return () => { if (sources.get(name) !== read) return; sources.delete(name); const l = larges.get(name); if (l?.timer) clearTimeout(l.timer); larges.delete(name); };
 }
+
+/**
+ * A `large` store changed: its record is kept again at most every `LARGE_KEEP_MS`, when the page is idle (serializing a
+ * few MB on every change would be lag). A page that closes before IndexedDB is done then still has a recent copy.
+ */
+export function largeChanged(name: string): void {
+  const l = larges.get(name); if (!l || l.timer || !l.big || !largeStorage()) return;
+  l.timer = setTimeout(() => {
+    const idle = (globalThis as { requestIdleCallback?: (run: () => void, o: { timeout: number }) => void }).requestIdleCallback;
+    const keep = () => { l.timer = null; if (larges.get(name) !== l) return; const fleet = fleetMode(); if (fleet && !fleetHost) return; const id = fleet ? fleetHost : host; l.big = keepLarge(name, fleet ? hostedKey(id!, name) : LAST_KNOWN_PREFIX + name, id, Date.now()) !== false; };
+    if (idle) idle(keep, { timeout: 5_000 }); else keep();
+  }, LARGE_KEEP_MS);
+}
+
+/**
+ * Keeps a `large` store's record in IndexedDB, then its marker. True: IndexedDB has it or is writing it. False: it fits
+ * localStorage. Null: not such a store, nothing held, or past even this cap. Unchanged since the last one: not
+ * serialized again (the record's age is renewed hourly).
+ */
+function keepLarge(name: string, key: string, id: string | null, now: number): boolean | null {
+  const l = larges.get(name); const read = sources.get(name); if (!l || !read || !largeStorage()) return null;
+  const stamp = l.stamp();
+  if (l.key === key && l.kept === stamp && Math.abs(now - l.at) < 3600_000) return true;
+  const text = encodeLastKnown(read(), now, LAST_KNOWN_MAX_LARGE_CHARS, id);
+  if (!text) return null;
+  if (text.length <= LAST_KNOWN_MAX_CHARS) { l.key = undefined; return false; }
+  l.kept = stamp; l.key = key; l.at = now;
+  void writeLarge(key, text).then(ok => {
+    if (!ok) { if (l.kept === stamp) l.key = undefined; return; }
+    webStorage()?.setItem(key, encodeLargeMark(now, id));
+    prune();
+  }).catch(() => undefined);
+  return true;
+}
+/** IndexedDB holds only what a marker names: a cleared, replaced or other host's record goes with its marker. */
+const prune = () => { if (largeStorage()) void pruneLarge(k => { try { return isLargeMark(webStorage()?.getItem(k) ?? null); } catch { return true; } }).catch(() => undefined); };
 
 /**
  * Writes every registered store's value. A value too large, past the total, or unreadable removes its record instead.
@@ -168,10 +219,11 @@ export function keepLastKnown(now = Date.now()): void {
   // The phone before its document loaded: writing now would save over what the device kept with nothing.
   if (!readable()) return;
   if (fleetMode()) { keepHosted(s, now); saveDevice(); return; }
-  let total = 0; let wrote = false;
+  let total = 0; let wrote = false; const marked = largeMarks(s);
   for (const [name, read] of sources) {
     const key = LAST_KNOWN_PREFIX + name;
     try {
+      if (keepLarge(name, key, host, now)) { wrote = true; continue; }
       const text = encodeLastKnown(read(), now, LAST_KNOWN_MAX_CHARS, host);
       if (text && total + text.length <= LAST_KNOWN_MAX_TOTAL_CHARS) { s.setItem(key, text); total += text.length; wrote = true; }
       // Nothing to keep clears this host's record, never another host's (switching back draws that host's own).
@@ -181,8 +233,10 @@ export function keepLastKnown(now = Date.now()): void {
   if (wrote) {
     for (const k of s.keys()) if (k.startsWith(LAST_KNOWN_PREFIX) && (isHostedKey(k) || isFleetMarkKey(k) || (host && keptForOtherHost(s.getItem(k))))) s.removeItem(k);
   }
+  if (largeMarks(s) < marked) prune();
   saveDevice();
 }
+const largeMarks = (s: KeptStorage): number => larges.size && largeStorage() ? s.keys().filter(k => k.startsWith(LAST_KNOWN_PREFIX) && isLargeMark(s.getItem(k))).length : 0;
 
 /** Several hosts: this copy's records under its host's keys. A copy that doesn't know its host yet keeps nothing. */
 function keepHosted(s: KeptStorage, now: number): void {
@@ -190,10 +244,11 @@ function keepHosted(s: KeptStorage, now: number): void {
   try {
     const hosts = marker(s, now); hosts.set(id, now);
     const share = hostShare(Math.max(2, hosts.size));
-    let total = 0;
+    let total = 0; const marked = largeMarks(s);
     for (const [name, read] of sources) {
       const key = hostedKey(id, name);
       try {
+        if (keepLarge(name, key, id, now)) continue;
         const text = encodeLastKnown(read(), now, LAST_KNOWN_MAX_CHARS, id);
         if (text && total + text.length <= share) { s.setItem(key, text); total += text.length; }
         else s.removeItem(key);
@@ -207,6 +262,7 @@ function keepHosted(s: KeptStorage, now: number): void {
       const of = hostOfKey(k);
       if (of === null ? !isHostedKey(k) : !hosts.has(of)) s.removeItem(k);
     }
+    if (largeMarks(s) < marked) prune();
     s.setItem(fleetMarkKey(id), encodeFleetMark(now));
   } catch { /* storage unavailable */ }
 }
@@ -215,7 +271,7 @@ function keepHosted(s: KeptStorage, now: number): void {
 function clearSingle(): void {
   const s = storage(); if (!s) return;
   try { for (const k of s.keys()) if (k.startsWith(LAST_KNOWN_PREFIX) && !isHostedKey(k) && !isFleetMarkKey(k)) s.removeItem(k); } catch { /* storage unavailable */ }
-  saveDevice();
+  prune(); saveDevice();
 }
 
 const keptForOtherHost = (text: string | null): boolean => { const kept = keptHost(text); return !!kept && !!host && kept !== host; };
@@ -230,7 +286,7 @@ const saveDevice = () => {
 export function clearLastKnown(): void {
   const s = storage(); if (!s) return;
   try { for (const k of s.keys()) if (k.startsWith(LAST_KNOWN_PREFIX)) s.removeItem(k); } catch { /* storage unavailable */ }
-  saveDevice();
+  prune(); saveDevice();
 }
 
 /** The 2.9 and earlier records (sessionStorage, and any localStorage left over): never read again, so removed. */

@@ -3,7 +3,7 @@ import { realPrError } from "../shared/pr-error";
 import { followUpObligations } from "../shared/follow-up";
 import { taskSchedule } from "../shared/task-trigger";
 import { STOP_WAIT_MS, settleWithin, type Deadline } from "./teardown";
-import { DEVELOPER, type Actor } from "../shared/actor";
+import { answeredBy, DEVELOPER, type Actor } from "../shared/actor";
 import { randomUUID } from "node:crypto";
 import { AUTO_BASELINE_MAX, AUTO_BASELINE_SETTLE_MS, completionBlockers, completionCheck, completionGate, DONE_CHECK_DECLARED, revokesDone, type CompletionGate, type Workspace, type State, type Batch, type Task, ASSISTANT_KEY, holderOf, questionHolders } from "../shared/model";
 import { Store } from "./store";
@@ -13,7 +13,7 @@ import { prRoutes } from "../shared/coordination";
 import { dueOwnerRepairs, ownerPrs, planOwnerRepairs, repairAgentIds, withOwner, type RepairAgent, type RepairAgents } from "../shared/owner-repairs";
 import { OwnerRepairs } from "./owner-repairs";
 import { batchPrompt, messageText, openTasks, tasksFor, isRecovery, needsPrObservations, type TaskWording } from "./tasks";
-import { answerRecipients, developerAnswer, dismissQuestion, undoDismiss, syncTaskQuestions, type AnswerAction } from "./questions";
+import { answerRecipients, archivedAnswerError, developerAnswer, dismissQuestion, undoDismiss, syncTaskQuestions, type AnswerAction } from "./questions";
 import { answerMessage, isOpen as isOpenQuestion, type Question } from "../shared/questions";
 import { reconcileSubmittedStacks } from "./submissions";
 import { applyDiscovery, interruptionHold, startsWithAutoSend, type DiscoveredWorkspace } from "./discovery";
@@ -170,10 +170,10 @@ export class Engine {
   /** Where pruned never-sent batches go (see pruneUnsent); the worker appends them to an archive file. */
   archive: (workspaceId: string, batches: Batch[]) => Promise<void> = async () => {};
   /** Set by the worker: logs a workspace whose status surfaces contradict each other (server/status-check.ts). */
-  statusCheck: (w: Workspace, now: number, inputs?: string) => Promise<void> = async () => {};
+  statusCheck: ((w: Workspace, now: number, inputs?: string) => Promise<void>) & { keep?(ids: ReadonlySet<string>): void } = async () => {};
   /** Background refreshes skipped while paused, for tests and the resource check. */
   skipped = 0;
-  constructor(readonly store: Store, private github: Pick<Github, "observe"> & Partial<Pick<Github, "waitUntil" | "off" | "onForgejo">>, private gateway: Gateway, private now = Date.now, private settleMs = 60_000, private nudgeMs = NUDGE_MS) {}
+  constructor(readonly store: Store, private github: Pick<Github, "observe"> & Partial<Pick<Github, "waitUntil" | "off" | "onForgejo" | "keepTracked">>, private gateway: Gateway, private now = Date.now, private settleMs = 60_000, private nudgeMs = NUDGE_MS) {}
   async recover(): Promise<void> {
     await this.store.mutate(state => {
       for (const w of state.workspaces) {
@@ -288,6 +288,9 @@ export class Engine {
       // while the machine was busy.
       const asked = !o.background && !o.affected && o.workspaceId ? (await this.store.snapshot()).workspaces.find(w => w.id === o.workspaceId && w.enable_tracking && !w.archived) : undefined;
       if (asked) await this.refreshPrs(asked); else this.skipped++;
+      // A reminder has its time (invariant 121): the held pass still looks for due ones, which reads nothing but the
+      // agent a due one is for, and ScheduledTasks says which may go on a busy machine. Nothing else runs here.
+      if (this.scheduledTasks && !this.stopped) await this.scheduledTasks.evaluate(o.affected).catch(error => console.warn(`[follow-up] couldn't send the scheduled tasks: ${error instanceof Error ? error.message : String(error)}`));
       return;
     }
     this.gateway.tickStarted?.();
@@ -310,7 +313,11 @@ export class Engine {
     // Dormant workspaces stay listed but cost nothing: no PR or agent observation until they're active again.
     let current = await this.store.snapshot();
     if (this.gateway.reopenable && current.workspaces.some(w => w.enable_tracking && w.archived) && await this.reopenArchived(current)) current = await this.store.snapshot();
+    // a-map-by-id-forgets-what-is-gone: a PR an agent waits on is kept too, tracked or not.
+    if (!o.affected) { const all = current.workspaces; this.github.keepTracked?.(() => new Set([...all.flatMap(w => w.enable_tracking && !w.archived ? w.prs.map(p => p.key) : []), ...(this.checkWatches?.watched().keys() ?? [])])); }
     const active = current.workspaces.filter(w => w.enable_tracking && !w.archived && !w.dormant);
+    // A workspace's last pass goes with it. One that comes back has a new state object, so its first pass is a full one anyway.
+    if (!o.affected) { const ids = new Set(active.map(w => w.id)); for (const id of this.observedPass.keys()) if (!ids.has(id)) this.observedPass.delete(id); this.statusCheck.keep?.(ids); }
     // pr-events-go-to-the-pr-owner: which open PRs a coordinator owns, from this pass's starting state (no read).
     const routes = prRoutes(current.workspaces);
     // The developer's Refresh of a dormant workspace still reads its PRs (only its PRs: no agent observation, repairs or
@@ -616,13 +623,14 @@ export class Engine {
   /** The developer's IANA zone, for a "later" answer's "tomorrow" (index.server.ts sets it). Unset: the host's. */
   timeZone?: () => string | null | undefined;
   /** Records the developer's answer, then queues it unless they chose to copy it or put it in chat. */
-  async answer(workspaceId: string, questionId: string, choice: string, words: string | undefined, action: AnswerAction, actor: Actor = DEVELOPER, images: ImageRef[] = [], asked?: string): Promise<{ workspace: Workspace; question: Question }> {
+  async answer(workspaceId: string, questionId: string, choice: string, words: string | undefined, action: AnswerAction, actor: Actor = DEVELOPER, images: ImageRef[] = [], asked?: string, askedText?: string): Promise<{ workspace: Workspace; question: Question }> {
     if (parseOutsideId(questionId)) return this.answerOutside(workspaceId, questionId, choice, words, action, actor, images);
     // parked-names-its-wake: a "later" answer keeps its question for later (Parked work names its wake, gate parked-wakes:later).
     const later = action === "send" && await (this.laterAnswers?.() ?? Promise.resolve(false)).catch(() => false);
     await this.store.mutateWorkspace(workspaceId, w => {
-      if (!w.enable_tracking || w.archived) throw new Error("Follow-up isn't following this workspace. Turn it back on in Follow-up settings, under Workspace exceptions.");
-      developerAnswer(w, questionId, choice, words, action, this.now(), actor, { later, timeZone: this.timeZone?.() ?? null, asked });
+      if (w.archived) throw new Error(archivedAnswerError(questionId));
+      if (!w.enable_tracking) throw new Error("Follow-up isn't following this workspace. Turn it back on in Follow-up settings, under Workspace exceptions.");
+      developerAnswer(w, questionId, choice, words, action, this.now(), actor, { later, timeZone: this.timeZone?.() ?? null, asked, askedText });
       if (!w.questions.some(isOpenQuestion)) w.updatedAt = new Date(this.now()).toISOString();
     });
     // Recorded: the reply goes back now. The message goes through the queue (server/message-queue.ts), which saves it
@@ -664,7 +672,8 @@ export class Engine {
    */
   private async answerOutside(workspaceId: string, questionId: string, choice: string, words: string | undefined, action: AnswerAction, actor: Actor, images: ImageRef[]): Promise<{ workspace: Workspace; question: Question }> {
     const before = findWorkspace(await this.store.snapshot(), workspaceId);
-    if (!before.enable_tracking || before.archived) throw new Error("Follow-up isn't following this workspace. Turn it back on in Follow-up settings, under Workspace exceptions.");
+    if (before.archived) throw new Error(archivedAnswerError(questionId));
+    if (!before.enable_tracking) throw new Error("Follow-up isn't following this workspace. Turn it back on in Follow-up settings, under Workspace exceptions.");
     const fresh = this.gateway.outsideRun ? await this.gateway.outsideRun(before).catch(() => before.outsideRun) : before.outsideRun;
     const run = fresh === undefined ? before.outsideRun ?? null : fresh;
     let item: NewQueueItem | null = null;
@@ -721,7 +730,7 @@ export class Engine {
   private answerItem(workspaceId: string, q: Question, now = false): NewQueueItem {
     const a = q.answer!;
     return { id: answerItemId(workspaceId, q), kind: "answer", key: workspaceId, ref: { workspaceId, questionId: q.id }, messageId: a.delivery.messageId!,
-      text: answerMessage(q, a.choice, a.words), priority: "now", state: "queued", ...(now ? { nextAt: new Date(this.now()).toISOString() } : {}) };
+      text: answerMessage(q, a.choice, a.words), by: answeredBy(a), priority: "now", state: "queued", ...(now ? { nextAt: new Date(this.now()).toISOString() } : {}) };
   }
   /**
    * Every start: an answer its record still shows as on its way, with no queue item, joins the queue (the upgrade from
