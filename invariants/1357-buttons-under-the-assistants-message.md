@@ -6,6 +6,7 @@
    letter counts only when it can mean one thing: a reply that is just the letter, to a message with one decision (in a
    Slack thread also the last one sent there, with no other open). Everything else goes to the Assistant. A decision that
    isn't open sends nothing; the same key sends once, across a crash. One sent by an agent before this works as it did.
+   Pictures that don't fit the message's one album are never left out silently: the cards they're on are named.
    2026-12-24, the developer: "think of it like this - I'm phoning my personal assistant". `ChannelDecisions.put` in
    `server/telegram-decisions.ts`. Guarded by `tests/decision-buttons.test.ts` (two threads and two agents, both with a
    Q1, a file saved by the version before) and `scripts/check-assistant-out.mjs`.

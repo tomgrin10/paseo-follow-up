@@ -1,0 +1,2 @@
+- Two decisions in one Telegram message with more than ten pictures between them: the message now names the cards whose pictures were left out.
+- A reminder you paste back to an agent no longer stops the check at the end of that turn.

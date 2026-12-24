@@ -1182,6 +1182,7 @@ export default function contribute(host: PluginServerContext) {
       const messageId = randomUUID();
       queue.enqueue({ id: turnEndItemId(agentId, turnId, messageId), kind: "message", key: workspaceId, ref: { agentId, ...(turnId ? { turnId } : {}) }, messageId, text, priority: "now", state: "queued" });
     },
+    joined: ids => { const { items, recent } = queue.list(); return [...items, ...recent].some(i => isTurnEndItem(i.id) && i.sentIds.some(id => ids.includes(id))); },
     print: async agentId => {
       const w = agentTrackedWorkspace(await store.snapshot(), agentId);
       // Also before a run starts (the file's would-be path), so the turn that starts it is told apart.

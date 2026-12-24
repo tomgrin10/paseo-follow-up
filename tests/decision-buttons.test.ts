@@ -40,7 +40,7 @@ async function line<C extends string | number>(t: { after(fn: () => unknown): vo
   const make = () => new ChannelDecisions<C>({
     directory, bot: async () => slack ? APP : BOT, name: async () => "acme", ...(slack ? { text: slackText, channel: "slack", threadOf: (r, ts) => r.replyTo ?? ts, newest: async () => f.newest } : {}),
     ...(over.now ? { now: over.now } : {}),
-    cards: async () => [{ id: "c1", title: "Two layouts", pictures: true }],
+    cards: async () => [{ id: "c1", title: "Two layouts", pictures: true }, { id: "c2", title: "Three headers", pictures: true }, { id: "c3", title: "Not linked", pictures: true }],
     ...(over.pictures ? { pictures: async (_ws, q) => q.links?.some(l => l.card) ? over.pictures! : [] } : {}),
     send: async (route, text, key, agentId, buttons, pictures) => {
       over.send?.(key, pictures.length);
@@ -232,6 +232,17 @@ test("buttons: its text to copy goes first, and the card's pictures before the q
   const slack = await slackLine(t);
   await slack.d.put(inA, "assistant-1", "CSV or JSON?", "k1", [exp({ ...EXPORT, links: [{ card: "c1" }] })]);
   assert.equal(slack.sent[0]!.text, "CSV or JSON?\n\nIn Paseo: Two layouts", "a line without pictures names the card");
+});
+
+test("buttons: pictures that don't fit the one album are said: the card they're on is named under the words", async t => {
+  const six: OutPicture[] = Array.from({ length: 6 }, (_, i) => ({ bytes: new Uint8Array([1]), name: `p${i}.png`, mime: "image/png" as const }));
+  const first = exp({ ...EXPORT, links: [{ card: "c1" }] }), second = bill({ ...BILLING, links: [{ card: "c2" }] });
+  const over = await telegramLine(t, { pictures: six });
+  await over.d.put(chat, "assistant-1", "Two things.", "k1", [first, second]);
+  assert.deepEqual(over.sent.map(s => [s.pictures, s.text]), [[10, "Two things.\n\nIn Paseo: Three headers\n\n1. Which export format?\n2. Resend the invoices"]]);
+  const fits = await telegramLine(t, { pictures: six.slice(0, 5) });
+  await fits.d.put(chat, "assistant-1", "Two things.", "k1", [first, second]);
+  assert.deepEqual(fits.sent.map(s => [s.pictures, s.text]), [[10, "Two things.\n\n1. Which export format?\n2. Resend the invoices"]], "all ten go: nothing to name");
 });
 
 test("buttons: a message that can't go out throws, so the Assistant can send it again", async t => {

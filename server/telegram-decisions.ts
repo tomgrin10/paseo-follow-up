@@ -184,8 +184,12 @@ export class TelegramDecisions<C extends number | string = number> {
 
   /** Cards a question links whose pictures don't go along: named, so nothing it points at is missing. */
   private async unsent(workspaceId: string, q: DecisionQuestion): Promise<string[]> {
+    return this.linked(workspaceId, q, c => !(c.pictures && this.o.pictures));
+  }
+  /** The titles of the cards a question links, those `which` takes. */
+  private async linked(workspaceId: string, q: DecisionQuestion, which: (c: { pictures: boolean }) => boolean): Promise<string[]> {
     if (!q.links?.some(l => l.card)) return [];
-    return (await this.o.cards(workspaceId).catch(() => [])).filter(c => q.links!.some(l => l.card === c.id) && !(c.pictures && this.o.pictures)).map(c => c.title);
+    return (await this.o.cards(workspaceId).catch(() => [])).filter(c => q.links!.some(l => l.card === c.id) && which(c)).map(c => c.title);
   }
   /** Its text to copy, in its own message, so a long press copies or forwards exactly it. When it can't go, the question says where it is. */
   private async copy(route: DecisionRoute<C>, q: DecisionQuestion, key: string, by: string): Promise<string[]> {
@@ -238,7 +242,10 @@ export class TelegramDecisions<C extends number | string = number> {
       const missing: string[] = [], pictures: OutPicture[] = [];
       for (const { workspaceId, questionId, question: q } of asks) {
         missing.push(...await this.unsent(workspaceId, q), ...await this.copy(route, q, `${key}:text:${workspaceId}:${questionId}`, by));
-        pictures.push(...await this.album(workspaceId, q));
+        // One album holds ten: a question whose pictures don't all fit names the cards they're on.
+        const album = await this.album(workspaceId, q), room = ALBUM_MAX - pictures.length;
+        if (album.length > room) missing.push(...await this.linked(workspaceId, q, c => c.pictures));
+        pictures.push(...album.slice(0, room));
       }
       const now = this.now();
       const words = [text.trim(), ...(missing.length ? [missing.map(m => this.text.escaped(`In Paseo: ${m}`)).join("\n")] : []), ""].join("\n\n");
@@ -248,7 +255,7 @@ export class TelegramDecisions<C extends number | string = number> {
         options: q.options.map(o => ({ letter: o.letter, label: o.label })), at: now, settled: null, put: key, title: q.title, recommend: q.recommend ?? null,
       }));
       const drawn = this.draw(open);
-      const messageId = await this.withAlbum(pictures.slice(0, ALBUM_MAX), with_ => this.o.send(route, drawn.text, key, by, drawn.buttons, with_));
+      const messageId = await this.withAlbum(pictures, with_ => this.o.send(route, drawn.text, key, by, drawn.buttons, with_));
       if (messageId === null) return null;
       for (const x of open) { x.messageId = messageId; if (this.o.threadOf) x.thread = this.o.threadOf(route, messageId); }
       await this.keep(s, open);
