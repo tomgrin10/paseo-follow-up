@@ -84,6 +84,11 @@ export function SlackSettings({ theme, compact }: { theme: Theme; compact: boole
   const kit: Kit = { theme, compact, t, tr };
   const tokens = s && <TokenBoxes kit={kit} s={s} broken={refused} />;
   const lost = s && !refused ? undelivered(s) : null;
+  const home = s?.homeScreen;
+  const line = (value: string, testID: string, lines?: number) => <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
+    <Text style={[mono(c.foreground), { flex: 1, minWidth: 0 }]} selectable numberOfLines={lines}>{value}</Text>
+    <Button theme={theme} compact={compact} title={tr("slack.setup.copy")} onPress={() => copy(tr, value)} testID={testID} />
+  </View>;
   const tone = refused ? c.statusDanger : s?.transport.state === "connected" && !lost ? c.statusSuccess : s?.transport.failures || lost ? c.statusWarning : c.foregroundMuted;
 
   return <SettingsSection title={tr("slack.section")}>
@@ -128,11 +133,13 @@ export function SlackSettings({ theme, compact }: { theme: Theme; compact: boole
             <View style={{ flexDirection: "row" }}><Button theme={theme} compact={compact} title={tr("slack.otherMember")} loading={change.isPending} onPress={() => change.mutate({ action: "code" })} testID="slack-other-member" /></View>
             {s.dmLink && <View style={{ gap: 6 }}>
               <Text style={t.label}>{tr("slack.dm")}</Text>
-              <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
-                <Text style={[mono(c.foreground), { flex: 1, minWidth: 0 }]} selectable numberOfLines={1}>{s.dmLink}</Text>
-                <Button theme={theme} compact={compact} title={tr("slack.setup.copy")} onPress={() => copy(tr, s.dmLink!)} testID="slack-dm-copy" />
-              </View>
-              <Text style={t.meta}>{tr("slack.dmHint")}</Text>
+              {line(s.dmLink, "slack-dm-copy", 1)}
+            </View>}
+            {home && <View style={{ gap: 6 }} testID="slack-home-screen">
+              <Text style={t.label}>{tr("slack.homeScreen")}</Text>
+              {home.steps.map((step, i) => <Text key={i} style={t.meta}>{home.script ? `${i + 1}. ` : ""}{step}</Text>)}
+              {home.script && line(home.script, "slack-home-copy")}
+              {home.link && <Link kit={kit} title={home.link.title} url={home.link.url} />}
             </View>}
             <AppIcon kit={kit} pages={s.tokens.pages} />
             {!refused && !lost?.fix && tokens}
@@ -148,13 +155,13 @@ export function SlackSettings({ theme, compact }: { theme: Theme; compact: boole
   </SettingsSection>;
 }
 
-type Kit = { theme: Theme; compact: boolean; t: ReturnType<typeof text>; tr: Tr };
+export type Kit = { theme: Theme; compact: boolean; t: ReturnType<typeof text>; tr: Tr };
 const mono = (color: string) => ({ fontFamily: "monospace", fontSize: 12, lineHeight: 16, color }) as const;
-const copy = (tr: Tr, value: string, done?: () => void) => { void copyText(value).then(() => { notice(tr("slack.setup.copied")); done?.(); }, () => notice(tr("slack.setup.copyFailed"))); };
-const fieldStyle = ({ theme: { colors: c }, compact }: Kit) => ({ flex: 1, minWidth: 0, minHeight: compact ? 44 : 32, paddingHorizontal: 10, borderRadius: 6, borderWidth: 1, borderColor: c.border, color: c.foreground, fontSize: compact ? 15 : 13, backgroundColor: c.surface0 }) as const;
+export const copy = (tr: Tr, value: string, done?: () => void) => { void copyText(value).then(() => { notice(tr("slack.setup.copied")); done?.(); }, () => notice(tr("slack.setup.copyFailed"))); };
+export const fieldStyle = ({ theme: { colors: c }, compact }: Kit) => ({ flex: 1, minWidth: 0, minHeight: compact ? 44 : 32, paddingHorizontal: 10, borderRadius: 6, borderWidth: 1, borderColor: c.border, color: c.foreground, fontSize: compact ? 15 : 13, backgroundColor: c.surface0 }) as const;
 
 /** One setup step: its number (a tick once done), its title and what to do. A later step is only its two lines. */
-function Step({ kit: { theme, compact, t }, n, title, hint, state, children }: { kit: Kit; n: number | null; title: string; hint: string | null; state: "done" | "now" | "later"; children?: ReactNode }) {
+export function Step({ kit: { theme, compact, t }, n, title, hint, state, children }: { kit: Kit; n: number | null; title: string; hint: string | null; state: "done" | "now" | "later"; children?: ReactNode }) {
   const c = theme.colors;
   return <View style={{ flexDirection: "row", gap: 10, paddingHorizontal: compact ? 16 : 14, paddingVertical: 14, borderTopWidth: n === 1 ? 0 : 1, borderTopColor: c.border, opacity: state === "later" ? 0.6 : 1 }}>
     {n !== null && <View style={{ width: 22, height: 22, borderRadius: 11, alignItems: "center", justifyContent: "center", backgroundColor: c.surface2 }}>
@@ -171,7 +178,7 @@ function Step({ kit: { theme, compact, t }, n, title, hint, state, children }: {
 }
 
 /** A real link: the page's name, opened in the browser. */
-function Link({ kit: { theme, t }, title, url }: { kit: Kit; title: string; url: string }) {
+export function Link({ kit: { theme, t }, title, url }: { kit: Kit; title: string; url: string }) {
   return <Text accessibilityRole="link" onPress={() => openLinkQuietly(url)} style={[t.meta, { color: theme.colors.foreground, fontWeight: "600", textDecorationLine: "underline" }]}>{title}</Text>;
 }
 

@@ -9,6 +9,8 @@ import {
 import { JsonFileStore } from "./json-file-store";
 import { type AgentReader } from "./source-hosts";
 import type { SourceDirectory } from "./source-tools";
+import { linearArgs, linearReply } from "./linear-agent";
+import { parseIssuePage } from "../shared/linear-issues";
 
 /**
  * Setup by conversation's worker side (docs/morning-brief.md#setup-by-conversation, shared/source-setup.ts). The
@@ -138,8 +140,11 @@ export class SourceSetup {
     const plan = testCall(m.recipe, props(m.roles.events ?? ""), this.now(), this.d.timeZone?.() ?? Intl.DateTimeFormat().resolvedOptions().timeZone);
     const tool = m.roles[plan.role];
     if (!tool) return done({ ok: false, error: "It has no tool for a test read" });
+    const linear = m.recipe === "linear";
+    const args = linear ? linearArgs(plan.role, discovery.tools.find(t => t.server === server && t.name === tool) ?? null, plan.args) : plan.args;
     try {
-      const text = await this.d.tools.callTool(server, tool, fitArgs(props(tool), plan.args), { reason: "setup: one test read", timeoutMs: 60_000, trigger: "developer" });
+      let text = await this.d.tools.callTool(server, tool, fitArgs(props(tool), args), { reason: "setup: one test read", timeoutMs: 60_000, trigger: "developer" });
+      if (linear && !parseIssuePage(text = linearReply(text)).readable) throw new Error("Linear's reply couldn't be read.");
       return done({ ok: true, ...countRead(m.recipe, text) });
     } catch (e) { return done({ ok: false, error: oneLine(e), detail: readDetail(e) }); }
   }

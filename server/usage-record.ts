@@ -41,9 +41,10 @@ export class UsageRecord {
     await this.writes;
   }
 
-  /** Whether one more background job fits the rolling hour. */
-  async ceiling(limits: { tokensPerHour: number; callsPerHour: number } = MODEL_CEILING): Promise<CeilingVerdict> {
-    return ceilingVerdict(await this.hour(), this.now(), limits);
+  /** Whether one more background job fits the rolling hour; `only` counts just those rows (one feature's own share). */
+  async ceiling(limits: { tokensPerHour: number; callsPerHour: number } = MODEL_CEILING, only?: (r: UsageRow) => boolean): Promise<CeilingVerdict> {
+    const rows = await this.hour();
+    return ceilingVerdict(only ? rows.filter(only) : rows, this.now(), limits);
   }
   async countLastHour(match: (r: UsageRow) => boolean): Promise<number> {
     return countLastHour(await this.hour(), this.now(), match);

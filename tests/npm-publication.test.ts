@@ -143,7 +143,7 @@ test("retrying an old tag uses the verifier from the workflow commit, without ch
   git("checkout", "-q", "--detach", release);
   const output = join(dir, "runner"); await mkdir(output);
   // Only extract the helper. Never execute its real npm publish entry point in a test.
-  execFileSync("bash", ["-c", extract], { cwd: dir, env: { ...process.env, PUBLISH_WORKFLOW_SHA: workflowSha, RUNNER_TEMP: output } });
+  execFileSync("bash", ["--norc", "-c", extract], { cwd: dir, env: { ...process.env, PUBLISH_WORKFLOW_SHA: workflowSha, RUNNER_TEMP: output } });
   assert.equal(await readFile(join(output, "publish-npm.mjs"), "utf8"), source);
   assert.equal(JSON.parse(await readFile(join(dir, "package.json"), "utf8")).version, "1.0.0");
   assert.equal(git("rev-parse", "HEAD").trim(), release);

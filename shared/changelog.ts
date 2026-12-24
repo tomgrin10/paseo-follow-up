@@ -171,6 +171,9 @@ export function parseChangelog(text: string): ReleaseNote[] {
   return notes.sort((a, b) => compareVersions(b.version, a.version));
 }
 
+/** The notes without their words, for the read at start: whether What's new opens needs only which versions have notes. */
+export const versionsOnly = (notes: readonly ReleaseNote[]): ReleaseNote[] => notes.map(n => ({ version: n.version, date: n.date, items: [] }));
+
 /** Whether a note has anything to show: bullets, or a curated section's headings and paragraphs. */
 export const hasContent = (n: ReleaseNote): boolean => n.items.length > 0 || !!n.blocks?.length;
 

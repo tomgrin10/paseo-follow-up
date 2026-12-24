@@ -1,3 +1,4 @@
+import { unrecognizedLine } from "../shared/brief-sources";
 import { join } from "node:path";
 import { JsonFileStore } from "./json-file-store";
 import { readError, linearMissing } from "./linear-issues";
@@ -20,6 +21,8 @@ export type QueueReader = {
   servers?(): Promise<string[]>;
   /** Which of these are still set up on the host, connected or not. */
   configured?(servers: readonly string[]): Promise<string[]>;
+  /** The connected ones that were read before (`known`) or look like Linear, but whose tools aren't recognized. */
+  unrecognized?(known: readonly string[]): Promise<string[]>;
   queuePage(state: string, cursor: string | null, limit?: number, server?: string | null): Promise<{ issues: LinearIssue[]; next: string | null; readable: boolean; whole: boolean }>;
   leftIssue(key: string, server?: string | null): Promise<LinearIssue | null>;
   /** The developer's Linear user id on that server; read once, cached in the store. */
@@ -161,12 +164,13 @@ export class LinearQueue {
     const started = this.now();
     const at = new Date(started).toISOString();
     const [settings, file] = await Promise.all([this.settings(), this.read()]);
-    let walks: Walk[] = [], down: string[] = [], off: string[] = [], forget: string[] = [], error: string | null = null;
+    let walks: Walk[] = [], down: string[] = [], off: string[] = [], forget: string[] = [], odd: string[] = [], error: string | null = null;
     try {
       const named = await this.d.linear.servers?.();
       const allowed = await this.d.allowed?.() ?? (() => true);
       const servers: (string | null)[] = named ? named.filter(allowed) : [null];
-      if (!servers.length) throw new Error(named!.length ? "Linear is turned off in Sources." : "Linear tools not found.");
+      odd = await this.d.linear.unrecognized?.(Object.keys(file.sources)) ?? [];
+      if (!servers.length) throw new Error(named!.length ? "Linear is turned off in Sources." : odd.length ? unrecognizedLine("linear") : "Linear tools not found.");
       // A server read before that the host doesn't list now is down (its issues stay), unless it was turned off, removed
       // from the host, or not heard from for as long as the log is kept.
       const absent = Object.keys(file.sources).filter(s => !servers.includes(s));
@@ -180,7 +184,7 @@ export class LinearQueue {
     const pages = walks.reduce((n, w) => n + w.pages, 0);
     let reads = walks.reduce((n, w) => n + w.reads, 0);
     // What went wrong, each server named when there are several.
-    const outcomes = [...walks.map(w => ({ server: w.server, why: w.why, ok: !w.failed })), ...down.map(server => ({ server: server as string | null, why: "Linear isn't connected." as string | null, ok: false }))];
+    const outcomes = [...walks.map(w => ({ server: w.server, why: w.why, ok: !w.failed })), ...down.map(server => ({ server: server as string | null, why: (odd.includes(server) ? unrecognizedLine("linear") : "Linear isn't connected.") as string | null, ok: false }))];
     const partial = outcomes.filter(o => o.why).map(o => outcomes.length > 1 && o.server ? `${o.server}: ${o.why}` : o.why).join(" · ") || null;
     const sources = Object.fromEntries(outcomes.flatMap(o => o.server ? [[o.server, { ok: o.ok, error: o.why }]] : []));
     if (!error && outcomes.every(o => !o.ok)) error = partial;
