@@ -1,0 +1,1 @@
+- A change saved just as Follow-up restarts or updates is no longer lost when an agent or the app asks it something during the restart.
